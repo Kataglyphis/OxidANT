@@ -33,6 +33,7 @@ usage: ci-container-steps.sh <step>
   riscv64-test    the workspace tests, cross-built for riscv64 and run under QEMU
   web-browser     webgpu-demo-browser.sh    - the web demo's every mode drawn in headless Chrome
   vision-web      vision-core-web.sh        - the browser's vision module on wasm32: ModelANT's contract in node, bit for bit against native (GATING)
+  text-web        text-web.sh               - the browser's tokenizer on wasm32: text-generation-v1's prompt ids in node against native and GenAI (GATING)
   mutants <group> run-mutants.sh            - one group of docs/testing.md's cargo-mutants commands, reported, not gated
 
 Run inside the family Linux CI image, from the repository root.
@@ -111,8 +112,8 @@ case "$step" in
         bash "${SCRIPT_DIR}/frb-codegen.sh" check --hub "${ANTFRASTRUCTURE_DIR}"
         export CARGO_CLIPPY_ARGS="${CARGO_CLIPPY_ARGS---workspace --locked}"
         bash "$(antfrastructure_path "${RUST_DRIVERS}/cargo_fmt_clippy.sh")" "$@"
-        # The renderer's wasm32-only code (the browser's tracer build) and the browser's vision module get no wasm32 build from the host clippy above.
-        exec cargo clippy -p kataglyphis_webgpu_renderer -p kataglyphis_vision_core -p kataglyphis_vision_core_web \
+        # The renderer's wasm32-only code (the browser's tracer build) and the browser's vision and tokenizer modules get no wasm32 build from the host clippy above.
+        exec cargo clippy -p kataglyphis_webgpu_renderer -p kataglyphis_vision_core -p kataglyphis_vision_core_web -p kataglyphis_text_web \
             --locked --target wasm32-unknown-unknown -- -D warnings
         ;;
 
@@ -140,6 +141,7 @@ case "$step" in
 
     web-browser) exec bash "${SCRIPT_DIR}/webgpu-demo-browser.sh" "$@" ;;
     vision-web) exec bash "${SCRIPT_DIR}/vision-core-web.sh" "$@" ;;
+    text-web) exec bash "${SCRIPT_DIR}/text-web.sh" "$@" ;;
 
     mutants) exec bash "${SCRIPT_DIR}/run-mutants.sh" "$@" ;;
 

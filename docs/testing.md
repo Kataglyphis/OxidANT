@@ -319,6 +319,24 @@ Both Linux lanes run it right after `fmt-clippy`. It needs `node`, which the ima
 pinned `wasm-bindgen-cli` into `CARGO_HOME` when it is missing. `cargo test -p kataglyphis_vision_core_web`
 checks the exports against `vision_core` on the host, and the class names against `kataglyphis_core::coco::NAMES`.
 
+## The tokenizer in the browser
+
+`bash scripts/linux/ci-container-steps.sh text-web` in the family image builds `crates/text_web` for wasm32 the
+same way and runs `scripts/linux/text-web-contract.mjs` on it in node. `kataglyphis_text_web` wraps HF
+`tokenizers` (`unstable_wasm`, no onig) and renders the model's own `chat_template.jinja` with minijinja, as GenAI
+does. The step:
+
+1. Fetches `llm.lock`'s models (`fetch-models.sh --llm`).
+2. Writes the native report of `crates/text_web/examples/contract_report.rs`: for each case of ModelANT's
+   `text-generation-v1.json` whose model directory is present, the chat prompt's ids and the decode of its
+   expected ids. A case whose model this repository does not lock is listed as skipped, and the script prints it.
+3. Writes GenAI's own prompt ids per model with the hub's `genai-contract-fixture.py` (hub d101bf16 or later).
+4. Fails unless the wasm module's ids equal both, its decode equals native's, and that decode holds the case's
+   `must_contain`.
+
+`cargo test -p kataglyphis_text_web` covers the template, the encode without extra special tokens, the decode with
+and without them, and each refusal kind (`Tokenizer`, `Template`, `Messages`) on a word-level fixture.
+
 ## Where the suites live
 
 - Unit tests inside the workspace crates (`kataglyphis_telemetry`, `kataglyphis_inference`,

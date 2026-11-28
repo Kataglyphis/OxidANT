@@ -13,6 +13,17 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-11-28, the browser's tokenizer: OmniAccelerANT browser port step 11)
+
+- `crates/text_web` (`kataglyphis_text_web`): a wasm-bindgen `ChatTokenizer` over HF `tokenizers` 0.22
+  (`unstable_wasm`, no onig) and minijinja 2.24, built from a GenAI model directory's `tokenizer.json` and
+  `chat_template.jinja`: `chatIds` (the template rendered, encoded without extra special tokens, as GenAI does),
+  `prompt`, `encode` and `decode`. Refusals throw an `Error` named `Tokenizer`, `Template` or `Messages`.
+- `scripts/linux/text-web.sh`, the gating CI step *The tokenizer on wasm32 against native and GenAI* (action
+  `text-web`): ModelANT's `text-generation-v1` prompt ids in node equal to native and to GenAI's, and the expected
+  ids' decode holding `must_contain`. Cases for models `llm.lock` does not pin are skipped and printed. The
+  wasm32 clippy of `fmt-clippy` covers the crate. It needs the hub's `genai-contract-fixture.py` (d101bf16).
+
 ### Added (2026-11-28, ObservANT `read_origins`: a read-only origin list, owner decision)
 
 - **`read_origins` in ObservANT's config** lists origins, such as the hosted web app's, that may read

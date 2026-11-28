@@ -18,6 +18,7 @@ members = [
     "crates/render_core",
     "crates/vision_core",
     "crates/vision_core_web",
+    "crates/text_web",
     "crates/bridge_support",
     "crates/accel_bridge",
 ]
