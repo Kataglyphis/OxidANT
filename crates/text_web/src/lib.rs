@@ -82,17 +82,18 @@ pub fn parse_messages(messages_json: &str) -> Result<Value, TextWebError> {
     Ok(value)
 }
 
+// No wasm_bindgen under rustdoc: its impls of the doc(hidden) describe traits link anchors no page has.
 /// A model directory's tokenizer and its chat template.
-#[wasm_bindgen]
+#[cfg_attr(not(doc), wasm_bindgen)]
 pub struct ChatTokenizer {
     tokenizer: Tokenizer,
     template: String,
 }
 
-#[wasm_bindgen]
+#[cfg_attr(not(doc), wasm_bindgen)]
 impl ChatTokenizer {
     /// From the bytes of `tokenizer.json` and the chat template's text (`chat_template.jinja`).
-    #[wasm_bindgen(constructor)]
+    #[cfg_attr(not(doc), wasm_bindgen(constructor))]
     pub fn new(tokenizer_json: &[u8], chat_template: &str) -> Result<ChatTokenizer, TextWebError> {
         let tokenizer = Tokenizer::from_bytes(tokenizer_json)
             .map_err(|e| TextWebError::Tokenizer(e.to_string()))?;
@@ -122,7 +123,7 @@ impl ChatTokenizer {
     }
 
     /// The prompt's token ids; GenAI encodes the rendered text without adding special tokens of its own.
-    #[wasm_bindgen(js_name = chatIds)]
+    #[cfg_attr(not(doc), wasm_bindgen(js_name = chatIds))]
     pub fn chat_ids(
         &self,
         messages_json: &str,
