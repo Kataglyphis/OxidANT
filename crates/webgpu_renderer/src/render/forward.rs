@@ -42,7 +42,7 @@ use crate::render::render_scale::RenderScale;
 use crate::render::shadow_settings::ShadowSettings;
 use crate::render::texture::create_2d_texture;
 pub use crate::render::texture_stream::{TextureResidency, TextureStreaming};
-use crate::render::tonemap::{TonemapPass, TonemapShaders};
+use crate::render::tonemap::{TonemapPass, TonemapShaders, Tonemapper};
 use crate::render::tracer::{RenderMode, TraceSettings, Tracer};
 use crate::scene::camera::OrbitCamera;
 use crate::scene::CpuScene;
@@ -118,6 +118,10 @@ pub struct ForwardRenderer {
     animation: SceneAnimation,
     /// Bloom contribution mixed in by the tonemap pass.
     pub bloom_strength: f32,
+    /// The display transform the tonemap pass applies.
+    pub tonemapper: Tonemapper,
+    /// Whether the tonemap pass dithers its encoded output, so an 8-bit target shows no bands.
+    pub dither: bool,
     /// SSAO strength applied by the tonemap pass (0 = off).
     pub ssao_strength: f32,
     /// Exposure in EV stops (0 = neutral).
@@ -210,6 +214,8 @@ impl ForwardRenderer {
             texture_streaming: TextureStreaming::default(),
             animation: SceneAnimation::default(),
             bloom_strength: 0.6,
+            tonemapper: Tonemapper::Aces,
+            dither: true,
             ssao_strength: 0.7,
             exposure_ev: 0.0,
             auto_exposure: false,

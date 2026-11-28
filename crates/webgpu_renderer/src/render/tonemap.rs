@@ -1,4 +1,4 @@
-//! Fullscreen ACES tonemap pass: HDR (Rgba16Float) input -> display target.
+//! Fullscreen tonemap pass: HDR (Rgba16Float) input -> display target, through the picked tonemapper.
 
 use std::sync::Arc;
 
@@ -24,6 +24,65 @@ pub fn aces_tonemap_inverse(display: f32) -> f32 {
     let y = display.clamp(0.0, 1.0);
     let (qa, qb) = (a - c * y, b - d * y);
     (-qb + (qb * qb + 4.0 * qa * e * y).sqrt()) / (2.0 * qa)
+}
+
+/// The display transform the tonemap applies, `tonemappers.slang`'s `TONEMAPPER_*` in this order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tonemapper {
+    /// Narkowicz's ACES fit; the photo skybox enters as its inverse whatever the pick.
+    #[default]
+    Aces,
+    /// Khronos PBR Neutral: a base colour under unit white light shows unchanged below its compression.
+    PbrNeutral,
+    /// Troy Sobotka's AgX with its default look: highlights desaturate towards white.
+    Agx,
+}
+
+impl Tonemapper {
+    /// The editor's order.
+    pub const ALL: [Self; 3] = [Self::Aces, Self::PbrNeutral, Self::Agx];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Aces => "ACES",
+            Self::PbrNeutral => "PBR Neutral",
+            Self::Agx => "AgX",
+        }
+    }
+
+    /// The value `TonemapUniforms.display.x` carries.
+    pub fn shader_index(self) -> u32 {
+        match self {
+            Self::Aces => 0,
+            Self::PbrNeutral => 1,
+            Self::Agx => 2,
+        }
+    }
+}
+
+/// What the tonemap shows and how it encodes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DisplaySettings {
+    pub tonemapper: Tonemapper,
+    /// An 8x8 Bayer dither in the encoded domain, so an 8-bit target shows no bands in a gradient.
+    pub dither: bool,
+}
+
+impl Default for DisplaySettings {
+    fn default() -> Self {
+        Self {
+            tonemapper: Tonemapper::Aces,
+            dither: true,
+        }
+    }
+}
+
+/// `tonemap.slang`'s `TonemapUniforms`.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct TonemapUniforms {
+    params: [f32; 4],
+    display: [u32; 4],
 }
 
 /// The tonemap and FXAA WGSL a pass builds from; a reload in the renderer hands every pass new ones.
@@ -103,7 +162,11 @@ impl TonemapPass {
             ..Default::default()
         });
 
-        let uniform_buffer = buffer_desc::uniform(device, "tonemap_uniforms", 16);
+        let uniform_buffer = buffer_desc::uniform(
+            device,
+            "tonemap_uniforms",
+            std::mem::size_of::<TonemapUniforms>() as u64,
+        );
 
         Self {
             pipeline,
@@ -177,19 +240,30 @@ impl TonemapPass {
     }
 
     /// Per-frame parameters; `clouds` composites the cloud input over the scene.
-    pub fn set_params(&self, queue: &wgpu::Queue, bloom_strength: f32, clouds: bool) {
-        queue.write_buffer(
-            &self.uniform_buffer,
-            0,
-            bytemuck::bytes_of(&[
+    pub fn set_params(
+        &self,
+        queue: &wgpu::Queue,
+        bloom_strength: f32,
+        clouds: bool,
+        display: DisplaySettings,
+    ) {
+        let uniforms = TonemapUniforms {
+            params: [
                 bloom_strength,
                 // params.y: SSAO, which the scene passes apply to the ambient light since it stopped compositing here.
                 0.0,
                 if clouds { 1.0 } else { 0.0 },
                 // params.w: `encode_srgb`, fixed at creation but carried in the spare slot.
                 if self.encode_srgb { 1.0 } else { 0.0 },
-            ]),
-        );
+            ],
+            display: [
+                display.tonemapper.shader_index(),
+                u32::from(display.dither),
+                0,
+                0,
+            ],
+        };
+        queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
     }
 
     /// (Re)binds the HDR, bloom, exposure and cloud inputs; call whenever they are recreated.
@@ -295,8 +369,41 @@ fn tonemap_pipeline(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::pod_layout::{assert_matches_wgsl, pod_layout, wgsl};
+
+    #[test]
+    fn tonemap_uniforms_matches_its_wgsl() {
+        assert_matches_wgsl(
+            &pod_layout!(TonemapUniforms { params, display }),
+            &wgsl("tonemap.wgsl"),
+            "TonemapUniforms_std140_0",
+        );
+    }
 
     const ACES_SLANG: &str = include_str!("../../../../shaders/common/aces.slang");
+    const TONEMAPPERS_SLANG: &str = include_str!("../../../../shaders/common/tonemappers.slang");
+
+    #[test]
+    fn each_tonemapper_carries_its_tonemappers_slang_index() {
+        let names = [
+            (Tonemapper::Aces, "ACES"),
+            (Tonemapper::PbrNeutral, "PBR_NEUTRAL"),
+            (Tonemapper::Agx, "AGX"),
+        ];
+        for (tonemapper, name) in names {
+            let needle = format!("static const uint TONEMAPPER_{name} = ");
+            let value: u32 = TONEMAPPERS_SLANG
+                .split(&needle)
+                .nth(1)
+                .and_then(|rest| rest.split("u;").next())
+                .unwrap_or_else(|| panic!("tonemappers.slang no longer declares TONEMAPPER_{name}"))
+                .trim()
+                .parse()
+                .expect("an unsigned literal");
+            assert_eq!(tonemapper.shader_index(), value, "{name}");
+        }
+        assert_eq!(Tonemapper::ALL.map(Tonemapper::shader_index), [0, 1, 2]);
+    }
 
     #[test]
     fn the_cpu_aces_pair_carries_aces_slangs_coefficients() {

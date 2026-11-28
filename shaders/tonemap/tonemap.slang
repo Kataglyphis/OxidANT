@@ -1,6 +1,6 @@
-import aces;
 import exposure;
 import fullscreen;
+import tonemappers;
 
 // Rust/WebGPU tonemap: tonemap.wgsl is generated from this file; bindings match forward.rs's TonemapPass.
 
@@ -14,6 +14,8 @@ struct TonemapUniforms
 {
     // x: bloom strength, y: unused (SSAO scales the lit ambient), z: 1 composites clouds, w: 1 encodes sRGB (web).
     float4 params;
+    // x: the tonemapper, tonemappers.slang's TONEMAPPER_*; y: 1 dithers the encoded display.
+    uint4 display;
 };
 [vk::binding(3, 0)] ConstantBuffer<TonemapUniforms> tonemapUniforms;
 
@@ -36,15 +38,20 @@ float4 fs_main(FullscreenVsOut In) : SV_Target
     float4 cloud = float4(0.0);
     if (tonemapUniforms.params.z > 0.5)
         cloud = cloudTex.Sample(hdrSampler, In.uv);
-    // Premultiplied-over in linear HDR, before exposure and ACES, so sky and geometry get the same composite.
+    // Premultiplied-over in linear HDR, before exposure and the tonemap, so sky and geometry get the same composite.
     float transmittance = 1.0 - cloud.a;
-    // ACES saturates long before 1e4, and capping there keeps its x*x terms off Inf/Inf = NaN.
+    // Every tonemapper is flat long before 1e4, and capping there keeps ACES's x*x terms off Inf/Inf = NaN.
     float3 scene = min((cloud.rgb + hdr * transmittance) * exposure
                        + bloom * tonemapUniforms.params.x, float3(1e4));
-    float3 mapped = aces_tonemap(scene);
+    float3 mapped = apply_tonemapper(tonemapUniforms.display.x, scene);
+    uint2 pixel = uint2(In.svPosition.xy);
+    bool dither = tonemapUniforms.display.y != 0u;
 
     // WebGPU canvases have no sRGB surface format, so the web encodes here (docs/shaders.md#color-space).
     if (tonemapUniforms.params.w > 0.5)
-        return float4(linear_to_srgb(mapped), 1.0);
+        return float4(encode_display(mapped, pixel, dither), 1.0);
+    // An sRGB target encodes what it is given, so the dithered code goes back to linear for it.
+    if (dither)
+        return float4(srgb_to_linear(encode_display(mapped, pixel, true)), 1.0);
     return float4(mapped, 1.0);
 }

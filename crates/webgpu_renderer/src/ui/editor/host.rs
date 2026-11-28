@@ -17,6 +17,7 @@ use crate::render::model_transform::ModelTransform;
 use crate::render::quality::{QualityKnobs, QualityPreset};
 use crate::render::render_scale::RenderScale;
 use crate::render::shadow_settings::ShadowSettings;
+use crate::render::tonemap::Tonemapper;
 use crate::render::tracer::{RenderMode, TraceSettings, TraceStatus};
 
 /// The renderer's editable settings, and its context's VSync: read before the egui pass, written back after it.
@@ -28,6 +29,8 @@ pub struct RendererSettings {
     pub light_color_intensity: Vec4,
     pub ibl_intensity: f32,
     pub bloom_strength: f32,
+    pub tonemapper: Tonemapper,
+    pub dither: bool,
     pub ssao_strength: f32,
     pub exposure_ev: f32,
     pub auto_exposure: bool,
@@ -59,6 +62,8 @@ impl Default for RendererSettings {
             light_color_intensity: SunSettings::default().light_color_intensity(),
             ibl_intensity: 1.0,
             bloom_strength: 0.6,
+            tonemapper: Tonemapper::Aces,
+            dither: true,
             ssao_strength: 0.7,
             exposure_ev: 0.0,
             auto_exposure: false,
@@ -88,6 +93,8 @@ impl RendererSettings {
             light_color_intensity: renderer.light_color_intensity,
             ibl_intensity: renderer.ibl_intensity,
             bloom_strength: renderer.bloom_strength,
+            tonemapper: renderer.tonemapper,
+            dither: renderer.dither,
             ssao_strength: renderer.ssao_strength,
             exposure_ev: renderer.exposure_ev,
             auto_exposure: renderer.auto_exposure,
@@ -114,6 +121,8 @@ impl RendererSettings {
         renderer.light_color_intensity = self.light_color_intensity;
         renderer.ibl_intensity = self.ibl_intensity;
         renderer.bloom_strength = self.bloom_strength;
+        renderer.tonemapper = self.tonemapper;
+        renderer.dither = self.dither;
         renderer.ssao_strength = self.ssao_strength;
         renderer.exposure_ev = self.exposure_ev;
         renderer.auto_exposure = self.auto_exposure;
@@ -488,6 +497,8 @@ mod tests {
             light_color_intensity: Vec4::new(0.5, 0.25, 1.0, 2.0),
             ibl_intensity: 0.25,
             bloom_strength: 0.1,
+            tonemapper: Tonemapper::Agx,
+            dither: !defaults.dither,
             ssao_strength: 0.1,
             exposure_ev: 1.5,
             auto_exposure: !defaults.auto_exposure,
@@ -544,6 +555,8 @@ mod tests {
             light_color_intensity,
             ibl_intensity,
             bloom_strength,
+            tonemapper,
+            dither,
             ssao_strength,
             exposure_ev,
             auto_exposure,

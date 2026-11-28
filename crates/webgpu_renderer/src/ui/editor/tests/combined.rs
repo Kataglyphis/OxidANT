@@ -51,7 +51,8 @@ fn the_render_menu_holds_the_raster_path_radios_and_the_frustum_culling_switch()
 
 #[test]
 fn the_renderer_tab_switches_the_raster_path_and_frustum_culling_together() {
-    let mut studio = Harness::new((1600.0, 900.0), 1.0);
+    // Tall enough for the culling sections below POST.
+    let mut studio = Harness::new((1600.0, 1100.0), 1.0);
     studio.editor.select(SceneObject::Renderer);
     studio.frame(Vec::new());
     click_text(&mut studio, "Deferred");
@@ -78,6 +79,30 @@ fn the_renderer_tab_picks_fxaa_in_every_mode() {
     assert_eq!(studio.settings.fxaa, FxaaMode::Deferred);
     click_text(&mut studio, "Always");
     assert_eq!(studio.settings.fxaa, FxaaMode::Always);
+}
+
+/// The POST rows pick the tonemapper by the C++ editor's names and switch the dither.
+#[test]
+fn the_renderer_tab_picks_the_tonemapper_and_switches_the_dither() {
+    use crate::render::tonemap::Tonemapper;
+    // Tall, so the POST rows below path tracing are on screen.
+    let mut studio = Harness::new((1600.0, 2400.0), 1.0);
+    studio.editor.select(SceneObject::Renderer);
+    studio.frame(Vec::new());
+    assert_eq!(studio.settings.tonemapper, Tonemapper::Aces);
+    assert!(
+        studio.settings.dither,
+        "on by default, as in the C++ engine"
+    );
+    click_text(&mut studio, "AgX");
+    assert_eq!(studio.settings.tonemapper, Tonemapper::Agx);
+    click_text(&mut studio, "PBR Neutral");
+    assert_eq!(studio.settings.tonemapper, Tonemapper::PbrNeutral);
+    click_text(&mut studio, "ACES");
+    assert_eq!(studio.settings.tonemapper, Tonemapper::Aces);
+    let knob = super::settings::switch_of(&mut studio, "Dither");
+    studio.frame(click(knob.x, knob.y));
+    assert!(!studio.settings.dither, "the switch turns it off");
 }
 
 #[test]

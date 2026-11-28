@@ -24,6 +24,19 @@ on 2026-09-15, verbatim. Nothing was deleted.
   ids' decode holding `must_contain`. Cases for models `llm.lock` does not pin are skipped and printed. The
   wasm32 clippy of `fmt-clippy` covers the crate. It needs the hub's `genai-contract-fixture.py` (d101bf16).
 
+### Added (2026-11-28, a tonemapper choice and dither: BeschleunigerBallett plan N2)
+
+- **`shaders/common/tonemappers.slang`**: ACES, Khronos PBR Neutral and AgX (Wrensch's sixth-order fit of the default
+  look) behind `apply_tonemapper`, and `encode_display`, the sRGB encode with an 8x8 Bayer dither under half a code,
+  whose every aligned tile sums to zero. `tonemap.slang` picks both from `TonemapUniforms.display` (now 32 bytes);
+  on an sRGB target it decodes the dithered code back to linear (`srgb_to_linear`). BeschleunigerBallett's post pass
+  imports the same module. `ForwardRenderer::tonemapper` (ACES) and `dither` (on), and the Renderer tab's POST rows
+  Tonemapper and Dither, as in the C++ editor. The photo skybox stays ACES's inverse under every pick, so a switch
+  re-bakes nothing. `tests/tonemappers_test.slang` checks every function per case of `vectors/tonemappers.json`
+  (27 cases), what each pick shows of the photo sky included; `tests/tonemappers.rs` ramps a grey card from black
+  to white under each, holds PBR Neutral's identity below its compression, pales a bright red under Neutral and AgX,
+  and shows the dither mixing a shallow ramp's bands without moving its mean.
+
 ### Added (2026-11-28, ObservANT `read_origins`: a read-only origin list, owner decision)
 
 - **`read_origins` in ObservANT's config** lists origins, such as the hosted web app's, that may read

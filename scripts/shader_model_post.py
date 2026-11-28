@@ -1,7 +1,26 @@
-"""The f64 model of the post chain's shared modules: exposure.slang's histogram and adaptation, bloom_filter.slang."""
+"""The f64 model of the post chain's shared modules: exposure.slang's histogram and adaptation, bloom_filter.slang,
+tonemappers.slang."""
 import math
 
-from shader_model import Model, Real, Vec, clamp, dot, f32, real, visit
+from shader_model import (
+    M32,
+    Model,
+    Real,
+    Vec,
+    aces_tonemap,
+    below,
+    clamp,
+    dot,
+    each,
+    f32,
+    lerp,
+    linear_to_srgb,
+    pow_,
+    real,
+    rmax,
+    rmin,
+    visit,
+)
 
 # ---- common/exposure.slang ----
 
@@ -112,3 +131,104 @@ def bloom_tap_weight_sum() -> Real:
     for offset in range(-BLOOM_TAP_RADIUS - 1, BLOOM_TAP_RADIUS + 2):
         total = total + bloom_tap_weight(offset)
     return total
+
+
+# ---- common/tonemappers.slang ----
+
+TONEMAPPER_ACES, TONEMAPPER_PBR_NEUTRAL, TONEMAPPER_AGX = 0, 1, 2
+NEUTRAL_START_COMPRESSION = 0.76
+NEUTRAL_DESATURATION = 0.15
+AGX_MIN_EV = -12.47393
+AGX_MAX_EV = 4.026069
+AGX_INSET = ((0.842479062, 0.0784336, 0.0792237451), (0.0423282423, 0.878468637, 0.0791661275),
+             (0.0423756549, 0.0784336, 0.879142974))
+AGX_OUTSET = ((1.19687901, -0.0980208811, -0.0990297441), (-0.0528968518, 1.15190313, -0.0989611768),
+              (-0.0529716355, -0.0980434501, 1.15107367))
+
+
+def pbr_neutral_tonemap(radiance: Vec) -> Vec:
+    color = each(lambda a: rmax(a, 0.0), radiance)
+    low = rmin(color.x, rmin(color.y, color.z))
+    if below(low, 0.08, "neutral toe"):
+        visit("neutral toe")
+        offset = low - 6.25 * low * low
+    else:
+        visit("neutral flat offset")
+        offset = real(0.04)
+    color = color - offset
+    peak = rmax(color.x, rmax(color.y, color.z))
+    if below(peak, NEUTRAL_START_COMPRESSION, "neutral compression"):
+        visit("below the compression")
+        return color
+    visit("compressed")
+    d = 1.0 - real(NEUTRAL_START_COMPRESSION)
+    new_peak = 1.0 - d * d / (peak + d - NEUTRAL_START_COMPRESSION)
+    color = color * (new_peak / peak)
+    g = 1.0 - 1.0 / (NEUTRAL_DESATURATION * (peak - new_peak) + 1.0)
+    return lerp(color, Vec(new_peak, new_peak, new_peak), g)
+
+
+def agx_window(inset: Real) -> Real:
+    ev = log2(rmax(inset, 1e-10))
+    if ev.v <= f32(AGX_MIN_EV):
+        visit("agx black clamp")
+    elif ev.v >= f32(AGX_MAX_EV):
+        visit("agx white clamp")
+    return clamp(ev, AGX_MIN_EV, AGX_MAX_EV)
+
+
+def mat_mul(rows: tuple[tuple[float, float, float], ...], v: Vec) -> Vec:
+    return Vec(*(r[0] * v.x + r[1] * v.y + r[2] * v.z for r in rows))
+
+
+def agx_tonemap(radiance: Vec) -> Vec:
+    ev = each(agx_window, mat_mul(AGX_INSET, radiance))
+    x = (ev - AGX_MIN_EV) / (real(AGX_MAX_EV) - AGX_MIN_EV)
+    curve = x * (x * (x * (x * (x * (15.5 * x - 40.14) + 31.96) - 6.868) + 0.4298) + 0.1191) - 0.00232
+    outset = mat_mul(AGX_OUTSET, curve)
+    return each(lambda a: clamp(pow_(rmax(a, 0.0), 2.2), 0.0, 1.0), outset)
+
+
+def apply_tonemapper(tonemapper: int, radiance: Vec) -> Vec:
+    if tonemapper == TONEMAPPER_PBR_NEUTRAL:
+        visit("PBR Neutral")
+        return pbr_neutral_tonemap(radiance)
+    if tonemapper == TONEMAPPER_AGX:
+        visit("AgX")
+        return agx_tonemap(radiance)
+    visit("ACES" if tonemapper == TONEMAPPER_ACES else "an unknown pick draws ACES")
+    return aces_tonemap(radiance)
+
+
+def dither_offset(x: int, y: int) -> Real:
+    y &= 7
+    v = (x & 7) ^ y
+    rank = ((v & 1) << 5) | ((y & 1) << 4) | ((v & 2) << 2) | ((y & 2) << 1) | ((v & 4) >> 1) | ((y & 4) >> 2)
+    return (Real(float(rank)) + 0.5) / 64.0 - 0.5
+
+
+def dither_tile_sum(x: int, y: int) -> Real:
+    total = Real(0.0)
+    for k in range(64):
+        total = total + dither_offset(((x & M32) & ~7) + (k & 7), ((y & M32) & ~7) + (k >> 3))
+    return total
+
+
+def encode_display(display: Vec, x: int, y: int, dither: bool) -> Vec:
+    encoded = linear_to_srgb(display)
+    if dither:
+        visit("dithered")
+        encoded = encoded + dither_offset(x, y) / 255.0
+    return encoded
+
+
+def srgb_to_linear(encoded: Vec) -> Vec:
+    out: list[Real] = []
+    for c in encoded.c:
+        if below(c, 0.04045, "srgb decode segment"):
+            visit("decodes the linear segment")
+            out.append(c / 12.92)
+        else:
+            visit("decodes the power segment")
+            out.append(pow_((rmax(c, 0.0) + 0.055) / 1.055, 2.4))
+    return Vec(*out)
