@@ -102,6 +102,17 @@ at an offset (`BLOOM_TAP_RADIUS` 4, nothing past it; the nine sum to one within 
 `bloom/bloom.slang`'s bright pass and blurs use them, and the C++ renderer compiles its three fragment entries to
 SPIR-V behind its own vertex entry.
 
+`common/tonemappers.slang` is the display transform both post passes pick by a uniform (`TONEMAPPER_*`, the
+editors' order): `apply_tonemapper` over `aces_tonemap`, `pbr_neutral_tonemap` (Khronos PBR Neutral: below 0.76 a
+colour shows as it is, less a 0.04 toe offset) and `agx_tonemap` (Sobotka's AgX with its default look, Wrensch's
+sixth-order sigmoid fit, a 2.2 decode to linear), any other value drawing ACES. `encode_display` is the sRGB encode
+with an 8x8 Bayer dither after it (`dither_offset`: centred, under half a code, every aligned tile summing to
+zero), and `srgb_to_linear` undoes the encode for a target whose format encodes again. The photo skybox stays
+`aces_tonemap_inverse`'s radiance under every pick: the scene, its IBL bake and the traced misses never depend on
+the display transform. `tonemap.slang` reads the pick and the dither from `TonemapUniforms.display`, the C++ post
+pass from its push constants; `render::tonemap::Tonemapper` is the Rust pick, whose unit test reads the indices
+from the module.
+
 `fxaa/fxaa.slang`'s `fs_main` is the C++ renderer's FXAA too, behind its own
 `SV_VulkanVertexID` fullscreen vertex, with the same three bindings and
 `FxaaUniforms`; a change to either reaches its `FxaaStage` with the pin. Its manifest
@@ -242,7 +253,7 @@ checks this on the GPU and stays enabled.
 `tests/<module>_test.slang` runs every public function of `common/<module>.slang`
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
-`surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure` and `bloom_filter` today. A generic's interface is a kernel's own struct, a
+`surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter` and `tonemappers` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, and `sun_mask`'s a sky with one disk, alike at every mip. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes
@@ -284,7 +295,8 @@ the generator; a `KERNELS` row in `shader_vectors.rs`, whose
 
 Lighting and tonemapping operate in linear space. An sRGB render target encodes
 the result in hardware; the web canvas needs the piecewise IEC 61966-2-1 encode
-in `tonemap.slang` when `params.w` enables it. The headless regression
+in `tonemap.slang` when `params.w` enables it. The dither works on the encoded value, so on an sRGB target the
+tonemap decodes the dithered code back to linear for the hardware to encode again. The headless regression
 `non_srgb_target_is_gamma_encoded_like_an_srgb_one` compares both target formats.
 BeschleunigerBallett retains the broader
 [texture and swapchain audit](https://github.com/Kataglyphis/BeschleunigerBallett/blob/develop/docs/source/webgpu-srgb-audit.md).

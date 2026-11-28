@@ -1,4 +1,4 @@
-"""The post chain's modules' cases and evaluations for generate-shader-vectors.py: exposure and bloom_filter."""
+"""The post chain's modules' cases and evaluations for generate-shader-vectors.py: exposure, bloom_filter, tonemappers."""
 import math
 
 import shader_model as sm
@@ -95,6 +95,61 @@ def bloom_filter_cases() -> list[tuple[str, Values]]:
     return merged(base, rows)
 
 
+def evaluate_tonemappers(i: Values) -> dict[str, list[float]]:
+    radiance, tonemapper = sm.vec3(i["radiance"]), word(i, "tonemapper")
+    x, y = int(i["pixel"][0]), int(i["pixel"][1])
+    display = sm.vec3(i["display"])
+    return {
+        "pbr_neutral_tonemap": flat(sp.pbr_neutral_tonemap(radiance)),
+        "agx_tonemap": flat(sp.agx_tonemap(radiance)),
+        "apply_tonemapper": flat(sp.apply_tonemapper(tonemapper, radiance)),
+        "apply_tonemapper.photo_sky": flat(
+            sp.apply_tonemapper(tonemapper, sm.aces_tonemap_inverse(sm.vec3(i["photo"])))),
+        "dither_offset": flat(sp.dither_offset(x, y)),
+        "dither_offset.tile_sum": flat(sp.dither_tile_sum(x, y)),
+        "encode_display": flat(sp.encode_display(display, x, y, word(i, "dither") != 0)),
+        "srgb_to_linear": flat(sp.srgb_to_linear(display)),
+        "srgb_to_linear.round_trip": flat(sp.srgb_to_linear(sm.linear_to_srgb(display))),
+    }
+
+
+def tonemappers_cases() -> list[tuple[str, Values]]:
+    base: Values = {
+        "radiance": [0.18, 0.5, 1.0], "tonemapper": [0], "photo": [0.2, 0.5, 0.8], "display": [0.2, 0.5, 0.8],
+        "pixel": [3, 5], "dither": [1],
+    }
+    rows: list[tuple[str, Values]] = [
+        ("mid grey and its neighbours under ACES, a dithered mid-tone", {}),
+        ("PBR Neutral keeps a dark base colour but for its toe", {"radiance": [0.05, 0.2, 0.4], "tonemapper": [1]}),
+        ("PBR Neutral's flat offset below the compression", {"radiance": [0.3, 0.5, 0.7], "tonemapper": [1]}),
+        ("PBR Neutral compresses and desaturates a bright red", {"radiance": [12.0, 0.5, 0.2], "tonemapper": [1]}),
+        ("PBR Neutral approaches white far past it", {"radiance": [500.0, 400.0, 450.0], "tonemapper": [1]}),
+        ("AgX at middle grey", {"radiance": [0.18, 0.18, 0.18], "tonemapper": [2]}),
+        ("AgX clamps black and zero to its window's floor", {"radiance": [0.0, 1.0e-7, 0.02], "tonemapper": [2]}),
+        ("AgX clamps far past white to its window's ceiling", {"radiance": [100.0, 40.0, 2000.0], "tonemapper": [2]}),
+        ("AgX desaturates a bright saturated green", {"radiance": [0.1, 30.0, 0.1], "tonemapper": [2]}),
+        ("negative radiance shows black in every tonemapper", {"radiance": [-1.0, -0.01, 0.4], "tonemapper": [1]}),
+        ("negative radiance under AgX", {"radiance": [-1.0, -0.01, 0.4], "tonemapper": [2]}),
+        ("an unknown pick draws ACES", {"radiance": [2.0, 0.3, 0.05], "tonemapper": [7]}),
+        ("the photo sky reproduces itself under ACES", {"photo": [0.05, 0.6, 0.99]}),
+        ("the photo sky under PBR Neutral", {"photo": [0.05, 0.6, 0.99], "tonemapper": [1]}),
+        ("the photo sky under AgX", {"photo": [0.05, 0.6, 0.99], "tonemapper": [2]}),
+        ("the skybox navy under AgX", {"photo": [0.0, 0.0, 0.5], "tonemapper": [2]}),
+        ("an undithered encode is linear_to_srgb", {"dither": [0], "display": [0.001, 0.18, 1.0]}),
+        ("the tile's first pixel takes the lowest threshold", {"pixel": [0, 0]}),
+        ("the tile's last rank", {"pixel": [1, 1], "display": [0.0, 0.002, 0.03]}),
+        ("a pixel far right and down wraps into the tile", {"pixel": [1925, 1083], "display": [0.9, 0.95, 0.99]}),
+        ("the largest coordinates", {"pixel": [0xFFFFFFFF, 0xFFFFFFF8], "display": [0.04, 0.05, 0.06]}),
+    ]
+    draw = Draw(97)
+    for index in range(6):
+        rows.append((f"seeded pixel {index}", {
+            "radiance": draw.nums(0.0, 24.0), "tonemapper": [index % 3], "photo": draw.nums(0.0, 1.0),
+            "display": draw.nums(0.0, 1.0), "pixel": [draw.whole(0, 4096), draw.whole(0, 4096)],
+            "dither": [index % 2]}))
+    return merged(base, rows)
+
+
 MODULES = [
     Module("exposure", ports(
         "color:3 lum bin/u32 log2_mean current_ev target_ev dt speed ev"), [
@@ -106,4 +161,13 @@ MODULES = [
     Module("bloom_filter", ports("exposed:3 offset/i32"), [
         out("bloom_bright", 3, SMOOTH), out("bloom_tap_weight", 1, SMOOTH), out("bloom_tap_weight.sum", 1, SMOOTH),
     ], evaluate_bloom_filter, bloom_filter_cases(), {"below the threshold", "capped at HDR_MAX", "past the kernel"}),
+    Module("tonemappers", ports("radiance:3 tonemapper/u32 photo:3 display:3 pixel:2/u32 dither/u32"), [
+        out("pbr_neutral_tonemap", 3, SMOOTH), out("agx_tonemap", 3, CHAINED), out("apply_tonemapper", 3, CHAINED),
+        out("apply_tonemapper.photo_sky", 3, CHAINED), out("dither_offset", 1, SMOOTH),
+        out("dither_offset.tile_sum", 1, SMOOTH), out("encode_display", 3, CHAINED), out("srgb_to_linear", 3, CHAINED),
+        out("srgb_to_linear.round_trip", 3, CHAINED),
+    ], evaluate_tonemappers, tonemappers_cases(), {
+        "neutral toe", "neutral flat offset", "below the compression", "compressed", "agx black clamp",
+        "agx white clamp", "PBR Neutral", "AgX", "ACES", "an unknown pick draws ACES", "dithered",
+        "decodes the linear segment", "decodes the power segment"}),
 ]

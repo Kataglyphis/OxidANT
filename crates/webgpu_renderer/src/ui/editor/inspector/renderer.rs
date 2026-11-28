@@ -10,6 +10,7 @@ use crate::render::forward::RasterPath;
 use crate::render::fxaa::FxaaMode;
 use crate::render::quality::QualityPreset;
 use crate::render::render_scale::{RENDER_SCALE_RANGE, TARGET_FPS_RANGE};
+use crate::render::tonemap::Tonemapper;
 use crate::render::tracer::modes::{MAX_BOUNCES, SAMPLES_PER_PIXEL};
 use crate::render::tracer::RenderMode;
 use crate::ui::widgets::{
@@ -233,6 +234,23 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             ui.add(FillSlider::new(&mut settings.auto_exposure_speed, 0.1..=10.0).decimals(1))
         });
     });
+    let mut tonemapper = Tonemapper::ALL
+        .iter()
+        .position(|pick| *pick == settings.tonemapper)
+        .unwrap_or(0);
+    property_row(
+        ui,
+        "Tonemapper",
+        Some("ACES keeps the photo sky as shot; PBR Neutral keeps base colours; AgX desaturates highlights"),
+        |ui| Segmented::new(&Tonemapper::ALL.map(Tonemapper::label)).show(ui, &mut tonemapper),
+    );
+    settings.tonemapper = Tonemapper::ALL[tonemapper];
+    property_row(
+        ui,
+        "Dither",
+        Some("Breaks the bands of an 8-bit gradient with under half a code of noise"),
+        |ui| toggle(ui, &mut settings.dither),
+    );
 }
 
 fn culling(ui: &mut Ui, cx: &mut EditorContext<'_>) {

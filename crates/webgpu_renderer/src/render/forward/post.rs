@@ -11,7 +11,7 @@ use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
 use crate::render::histogram::{ExposureSettings, HistogramPass};
 use crate::render::ssao::{SsaoPass, SsaoTargets};
-use crate::render::tonemap::TonemapPass;
+use crate::render::tonemap::{DisplaySettings, TonemapPass};
 
 pub(super) struct PostChain {
     pub(super) bloom: BloomPass,
@@ -110,9 +110,18 @@ impl ForwardRenderer {
         }
     }
 
-    /// This frame's bloom mix and the exposure mode the reduce pass applies.
+    /// This frame's bloom mix, display transform and the exposure mode the reduce pass applies.
     pub(super) fn write_post_settings(&self, gpu: &GpuContext, tonemap: &TonemapPass) {
-        tonemap.set_params(&gpu.queue, self.bloom_strength, self.clouds.enabled);
+        let display = DisplaySettings {
+            tonemapper: self.tonemapper,
+            dither: self.dither,
+        };
+        tonemap.set_params(
+            &gpu.queue,
+            self.bloom_strength,
+            self.clouds.enabled,
+            display,
+        );
         self.post.bloom.set_clouds(&gpu.queue, self.clouds.enabled);
         self.post.histogram.set_exposure_settings(
             &gpu.queue,

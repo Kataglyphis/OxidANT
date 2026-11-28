@@ -146,7 +146,8 @@ fn reset_transform_zeroes_what_the_model_tab_shows() {
 
 #[test]
 fn frustum_culling_is_one_switch_in_the_renderer_tab_and_the_visibility_tab() {
-    let mut studio = Harness::new((1600.0, 900.0), 1.0);
+    // Tall enough for the culling sections below POST.
+    let mut studio = Harness::new((1600.0, 1100.0), 1.0);
     studio.stats.primitives = (3, 7);
     studio.editor.select(SceneObject::Renderer);
     studio.frame(Vec::new());
