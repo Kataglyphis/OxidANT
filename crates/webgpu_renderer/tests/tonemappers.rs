@@ -244,6 +244,30 @@ fn tile_mean_error(frame: &[u8], exact: &[[f64; 3]]) -> f64 {
     total / tiles
 }
 
+/// The most any byte moved between two frames.
+fn widest_move(a: &[u8], b: &[u8]) -> u8 {
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| x.abs_diff(*y))
+        .max()
+        .unwrap_or(0)
+}
+
+/// How far a frame's mean RGB byte sits from the exact levels' mean.
+fn mean_bias(frame: &[u8], exact: &[[f64; 3]]) -> f64 {
+    let count = (exact.len() * 3) as f64;
+    let exact_mean = exact.iter().flatten().sum::<f64>() / count;
+    frame
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|p| &p[..3])
+        .map(|&b| f64::from(b))
+        .sum::<f64>()
+        / count
+        - exact_mean
+}
+
 /// A shallow ramp, half a level per tile: undithered, each band rounds to one level; dithered, each tile's mean tracks
 /// the exact value, no pixel moves by more than one level, and the mean stays where the target's encode puts it. The
 /// non-sRGB target encodes in the shader, exactly; an sRGB target re-encodes the decoded code in its own rounding.
@@ -272,25 +296,9 @@ fn the_dither_breaks_a_gradients_bands_and_keeps_its_mean() {
             tile_mean_error(&dithered, &exact),
         );
         let moved = banded.iter().zip(&dithered).filter(|(a, b)| a != b).count();
-        let widest = banded
-            .iter()
-            .zip(&dithered)
-            .map(|(a, b)| a.abs_diff(*b))
-            .max()
-            .unwrap_or(0);
-        let exact_mean = exact.iter().flatten().sum::<f64>() / (exact.len() * 3) as f64;
-        let bias = |frame: &[u8]| {
-            frame
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .flat_map(|p| &p[..3])
-                .map(|&b| f64::from(b))
-                .sum::<f64>()
-                / (exact.len() * 3) as f64
-                - exact_mean
-        };
-        let (banded_bias, dithered_bias) = (bias(&banded), bias(&dithered));
+        let widest = widest_move(&banded, &dithered);
+        let (banded_bias, dithered_bias) =
+            (mean_bias(&banded, &exact), mean_bias(&dithered, &exact));
         eprintln!(
             "{format:?}: tile mean error banded {banded_error:.4}, dithered {dithered_error:.4}; {moved} bytes \
              moved, at most {widest}; mean against the exact levels: banded {banded_bias:.4}, dithered \
