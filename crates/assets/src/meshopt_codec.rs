@@ -1,23 +1,29 @@
-//! EXT_meshopt_compression's bitstreams and filters, read as meshoptimizer's scalar decoder reads them.
+//! The meshopt bitstreams and filters of EXT_ and KHR_meshopt_compression, read as meshoptimizer's scalar decoder
+//! reads them.
 
 use anyhow::{bail, ensure, Context as _};
 
 const VERTEX_HEADER: u8 = 0xa0;
 const TRIANGLES_HEADER: u8 = 0xe0;
 const SEQUENCE_HEADER: u8 = 0xd0;
+/// The highest attribute codec version this decoder reads; meshoptimizer's own limit.
+const VERTEX_VERSION: u8 = 1;
 /// The highest index codec version this decoder reads; meshoptimizer's own limit.
 const INDEX_VERSION: u8 = 1;
 const BLOCK_BYTES: usize = 8192;
 const BLOCK_MAX_ELEMENTS: usize = 256;
 const GROUP: usize = 16;
-/// Version 0's tail: the baseline element, padded to this many bytes.
-const TAIL_MIN: usize = 32;
+/// The tail, padded to this many bytes: the baseline element, and in version 1 its channel modes.
+const TAIL_MIN: [usize; 2] = [32, 24];
 /// The 16-byte `codeaux` table that ends a triangle stream.
 const CODEAUX_BYTES: usize = 16;
 /// The reserved bytes that end an index sequence.
 const SEQUENCE_TAIL: usize = 4;
-/// Bits per delta for each 2-bit group header.
-const GROUP_BITS: [usize; 4] = [0, 2, 4, 8];
+/// Bits per delta for each 2-bit group header: version 0's, then version 1's under control modes 0 and 1.
+const GROUP_BITS: [[usize; 4]; 3] = [[0, 2, 4, 8], [0, 1, 2, 4], [1, 2, 4, 8]];
+/// Version 1's control modes 2 and 3: a byte's deltas all zero, or stored as they are.
+const CONTROL_ZERO: u8 = 2;
+const CONTROL_LITERAL: u8 = 3;
 
 /// The bytes of one stream, read forward; `None` once a read would pass its end.
 struct Bytes<'a> {
@@ -61,28 +67,87 @@ pub fn block_elements(stride: usize) -> usize {
     ((BLOCK_BYTES / stride) & !(GROUP - 1)).min(BLOCK_MAX_ELEMENTS)
 }
 
-/// The shortest ATTRIBUTES stream that holds `count` elements of `stride` bytes: every group all zero.
-pub fn min_vertex_stream_bytes(count: usize, stride: usize) -> Option<usize> {
+/// The tail's length: the baseline element, then in version 1 a channel mode per 4 bytes.
+fn tail_bytes(stride: usize, version: u8) -> usize {
+    stride + if version == 0 { 0 } else { stride / 4 }
+}
+
+/// The shortest ATTRIBUTES stream of `version` (0 or 1) that holds `count` elements of `stride` bytes.
+pub fn min_vertex_stream_bytes(count: usize, stride: usize, version: u8) -> Option<usize> {
     let block = block_elements(stride);
-    let header = |elements: usize| elements.div_ceil(GROUP).div_ceil(4);
+    // Version 0 spends a header byte per 64 elements on every byte; version 1 one control byte per 4 bytes.
+    let header = |elements: usize| match version {
+        0 => elements.div_ceil(GROUP).div_ceil(4).checked_mul(stride),
+        _ => Some(stride / 4),
+    };
     let rest = count % block;
     let headers = (count / block)
-        .checked_mul(header(block))?
-        .checked_add(if rest == 0 { 0 } else { header(rest) })?;
-    headers
-        .checked_mul(stride)?
-        .checked_add(1 + stride.max(TAIL_MIN))
+        .checked_mul(header(block)?)?
+        .checked_add(if rest == 0 { 0 } else { header(rest)? })?;
+    let tail = tail_bytes(stride, version).max(TAIL_MIN[usize::from(version.min(1))]);
+    headers.checked_add(1 + tail)
 }
 
 fn unzigzag8(value: u8) -> u8 {
     (value >> 1) ^ 0u8.wrapping_sub(value & 1)
 }
 
+fn unzigzag16(value: u16) -> u16 {
+    (value >> 1) ^ 0u16.wrapping_sub(value & 1)
+}
+
 fn unzigzag32(value: u32) -> u32 {
     (value >> 1) ^ 0u32.wrapping_sub(value & 1)
 }
 
-/// Mode 0: `out` gets `out.len() / stride` elements of `stride` bytes, a multiple of 4 up to 256, from `data`.
+/// A 4-byte channel's delta encoding, from version 1's tail; version 0 has byte deltas alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Channel {
+    Bytes,
+    Shorts,
+    /// XOR with the previous value, rotated right by this many bits.
+    Xor(u32),
+}
+
+impl Channel {
+    /// The specification's rule: modes 0 and 1 with a zero high nibble, mode 2 with any rotation, nothing else.
+    fn parse(mode: u8) -> anyhow::Result<Channel> {
+        Ok(match (mode & 15, mode >> 4) {
+            (0, 0) => Channel::Bytes,
+            (1, 0) => Channel::Shorts,
+            (2, rotation) => Channel::Xor(u32::from(rotation)),
+            _ => bail!("channel mode {mode:#04x}, not 0x00, 0x01 or 0xr2"),
+        })
+    }
+
+    /// Element `e`'s value from its four delta bytes in `columns` and the previous element in `last`.
+    fn apply(self, columns: &[[u8; BLOCK_MAX_ELEMENTS]; 4], e: usize, last: &mut [u8; 4]) {
+        let delta = |k: usize| columns[k][e];
+        match self {
+            Channel::Bytes => {
+                for (k, previous) in last.iter_mut().enumerate() {
+                    *previous = previous.wrapping_add(unzigzag8(delta(k)));
+                }
+            }
+            Channel::Shorts => {
+                for k in [0, 2] {
+                    let previous = u16::from_le_bytes([last[k], last[k + 1]]);
+                    let value = previous
+                        .wrapping_add(unzigzag16(u16::from_le_bytes([delta(k), delta(k + 1)])));
+                    last[k..k + 2].copy_from_slice(&value.to_le_bytes());
+                }
+            }
+            Channel::Xor(rotation) => {
+                let previous = u32::from_le_bytes(*last);
+                let bits = u32::from_le_bytes([delta(0), delta(1), delta(2), delta(3)]);
+                *last = (previous ^ bits.rotate_right(rotation)).to_le_bytes();
+            }
+        }
+    }
+}
+
+/// Mode 0, attribute codec version 0 or 1: `out` gets `out.len() / stride` elements of `stride` bytes, a multiple of
+/// 4 up to 256, from `data`.
 pub fn decode_vertex_buffer(out: &mut [u8], stride: usize, data: &[u8]) -> anyhow::Result<()> {
     ensure!(
         stride > 0 && stride <= 256 && stride.is_multiple_of(4),
@@ -93,36 +158,37 @@ pub fn decode_vertex_buffer(out: &mut [u8], stride: usize, data: &[u8]) -> anyho
         "{} bytes are no whole number of {stride}-byte elements",
         out.len()
     );
-    match data.first() {
-        Some(&VERTEX_HEADER) => {}
-        Some(&header) => bail!("attribute header {header:#04x}, not version 0's 0xa0"),
+    let version = match data.first() {
+        Some(&header) if header & 0xf0 == VERTEX_HEADER && header & 0x0f <= VERTEX_VERSION => {
+            header & 0x0f
+        }
+        Some(&header) => bail!("attribute header {header:#04x}, not 0xa0 or 0xa1"),
         None => bail!("an empty attribute stream"),
-    }
-    let tail = stride.max(TAIL_MIN);
+    };
+    let (tail, padded) = (
+        tail_bytes(stride, version),
+        tail_bytes(stride, version).max(TAIL_MIN[usize::from(version)]),
+    );
     ensure!(
-        data.len() > tail,
-        "{} bytes cannot hold a {tail}-byte tail",
+        data.len() > padded,
+        "{} bytes cannot hold a {padded}-byte tail",
         data.len()
     );
-    let body_end = data.len() - tail;
+    let body_end = data.len() - padded;
+    let tail = &data[data.len() - tail..];
     let mut last = [0u8; 256];
-    last[..stride].copy_from_slice(&data[data.len() - stride..]);
+    last[..stride].copy_from_slice(&tail[..stride]);
+    let channels = tail[stride..]
+        .iter()
+        .map(|&mode| Channel::parse(mode))
+        .collect::<anyhow::Result<Vec<_>>>()?;
     let mut reader = Bytes {
         data: &data[..body_end],
         at: 1,
     };
-    let mut deltas = [0u8; BLOCK_MAX_ELEMENTS];
     for (index, block) in out.chunks_mut(block_elements(stride) * stride).enumerate() {
-        let elements = block.len() / stride;
-        let groups = &mut deltas[..elements.div_ceil(GROUP) * GROUP];
-        for (k, previous) in last[..stride].iter_mut().enumerate() {
-            decode_byte_column(&mut reader, groups)
-                .with_context(|| format!("attribute block {index} ends early at byte {k}"))?;
-            for (element, &delta) in groups[..elements].iter().enumerate() {
-                *previous = previous.wrapping_add(unzigzag8(delta));
-                block[element * stride + k] = *previous;
-            }
-        }
+        decode_vertex_block(&mut reader, block, stride, &mut last, &channels)
+            .with_context(|| format!("attribute block {index}"))?;
     }
     ensure!(
         reader.at == body_end,
@@ -132,22 +198,86 @@ pub fn decode_vertex_buffer(out: &mut [u8], stride: usize, data: &[u8]) -> anyho
     Ok(())
 }
 
-/// One byte of every element in a block: the group headers, then each group's deltas.
-fn decode_byte_column(reader: &mut Bytes<'_>, deltas: &mut [u8]) -> anyhow::Result<()> {
-    let groups = deltas.len() / GROUP;
-    let header = reader
-        .take(groups.div_ceil(4))
-        .context("no room for the group headers")?;
-    for (group, out) in deltas.as_chunks_mut::<GROUP>().0.iter_mut().enumerate() {
-        let mode = (header[group / 4] >> ((group % 4) * 2)) & 3;
-        decode_group(reader, out, GROUP_BITS[usize::from(mode)])
-            .with_context(|| format!("group {group} ends early"))?;
+/// One block: version 1's control bytes, then each 4-byte channel's columns, combined by its mode (`channels` is
+/// empty in version 0).
+fn decode_vertex_block(
+    reader: &mut Bytes<'_>,
+    block: &mut [u8],
+    stride: usize,
+    last: &mut [u8; 256],
+    channels: &[Channel],
+) -> anyhow::Result<()> {
+    let elements = block.len() / stride;
+    let controls = if channels.is_empty() {
+        None
+    } else {
+        Some(
+            reader
+                .take(stride / 4)
+                .context("ends in its control bytes")?,
+        )
+    };
+    let mut columns = [[0u8; BLOCK_MAX_ELEMENTS]; 4];
+    for word in 0..stride / 4 {
+        for (j, column) in columns.iter_mut().enumerate() {
+            let control = controls.map(|controls| (controls[word] >> (j * 2)) & 3);
+            decode_byte_column(reader, &mut column[..elements], control)
+                .with_context(|| format!("ends early at byte {}", word * 4 + j))?;
+        }
+        let channel = channels.get(word).copied().unwrap_or(Channel::Bytes);
+        let mut previous = [0u8; 4];
+        previous.copy_from_slice(&last[word * 4..word * 4 + 4]);
+        for e in 0..elements {
+            channel.apply(&columns, e, &mut previous);
+            block[e * stride + word * 4..][..4].copy_from_slice(&previous);
+        }
+        last[word * 4..word * 4 + 4].copy_from_slice(&previous);
     }
     Ok(())
 }
 
-/// Sixteen deltas of `bits` each, most significant first; an all-ones value is a sentinel for a following full byte.
-fn decode_group(reader: &mut Bytes<'_>, out: &mut [u8], bits: usize) -> Option<()> {
+/// One byte of every element in a block, under its control mode (`None` in version 0): the group headers, then each
+/// group's deltas; or nothing for all-zero deltas; or the deltas as they are.
+fn decode_byte_column(
+    reader: &mut Bytes<'_>,
+    deltas: &mut [u8],
+    control: Option<u8>,
+) -> anyhow::Result<()> {
+    let bits = match control {
+        None => &GROUP_BITS[0],
+        Some(CONTROL_ZERO) => {
+            deltas.fill(0);
+            return Ok(());
+        }
+        Some(CONTROL_LITERAL) => {
+            deltas.copy_from_slice(
+                reader
+                    .take(deltas.len())
+                    .context("no room for its literal deltas")?,
+            );
+            return Ok(());
+        }
+        Some(mode) => &GROUP_BITS[1 + usize::from(mode)],
+    };
+    let groups = deltas.len().div_ceil(GROUP);
+    let header = reader
+        .take(groups.div_ceil(4))
+        .context("no room for the group headers")?;
+    let mut padded = [0u8; GROUP];
+    for group in 0..groups {
+        let mode = (header[group / 4] >> ((group % 4) * 2)) & 3;
+        decode_group(reader, &mut padded, bits[usize::from(mode)])
+            .with_context(|| format!("group {group} ends early"))?;
+        let out = &mut deltas[group * GROUP..];
+        let count = out.len().min(GROUP);
+        out[..count].copy_from_slice(&padded[..count]);
+    }
+    Ok(())
+}
+
+/// Sixteen deltas of `bits` each, 1-bit ones least significant first and wider ones most significant first; an
+/// all-ones value is a sentinel for a following full byte.
+fn decode_group(reader: &mut Bytes<'_>, out: &mut [u8; GROUP], bits: usize) -> Option<()> {
     match bits {
         0 => out.fill(0),
         8 => out.copy_from_slice(reader.take(GROUP)?),
@@ -155,7 +285,11 @@ fn decode_group(reader: &mut Bytes<'_>, out: &mut [u8], bits: usize) -> Option<(
             let packed = reader.take(GROUP * bits / 8)?;
             let sentinel = (1u8 << bits) - 1;
             for (i, delta) in out.iter_mut().enumerate() {
-                let shift = 8 - bits - (i * bits) % 8;
+                let shift = if bits == 1 {
+                    i % 8
+                } else {
+                    8 - bits - (i * bits) % 8
+                };
                 let value = (packed[i * bits / 8] >> shift) & sentinel;
                 *delta = if value == sentinel {
                     reader.byte()?
@@ -506,6 +640,56 @@ pub fn filter_exponential(data: &mut [u8]) {
     }
 }
 
+/// Filter 4 (KHR_meshopt_compression's), in place: Y, Co, Cg and an alpha whose highest set bit marks its scale, as
+/// 8-bit (stride 4) or 16-bit (stride 8) components, to unsigned normalized RGBA of the same width.
+pub fn filter_color(data: &mut [u8], stride: usize) -> anyhow::Result<()> {
+    match stride {
+        4 => {
+            for element in data.as_chunks_mut::<4>().0 {
+                let [y, co, cg, alpha] = *element;
+                let ycocg = [
+                    i32::from(y),
+                    i32::from(co as i8),
+                    i32::from(cg as i8),
+                    i32::from(alpha),
+                ];
+                for (byte, value) in element.iter_mut().zip(rgba(ycocg, 255.0)) {
+                    *byte = value as u8;
+                }
+            }
+        }
+        8 => {
+            for element in data.as_chunks_mut::<8>().0 {
+                let pairs = element.as_chunks_mut::<2>().0;
+                let [y, co, cg, alpha] = std::array::from_fn(|i| u16::from_le_bytes(pairs[i]));
+                let ycocg = [
+                    i32::from(y),
+                    i32::from(co as i16),
+                    i32::from(cg as i16),
+                    i32::from(alpha),
+                ];
+                for (pair, value) in pairs.iter_mut().zip(rgba(ycocg, 65535.0)) {
+                    *pair = (value as u16).to_le_bytes();
+                }
+            }
+        }
+        _ => bail!("a COLOR stride of {stride} bytes, not 4 or 8"),
+    }
+    Ok(())
+}
+
+/// YCoCg-R in K bits, K from alpha's highest set bit, scaled to `max`; alpha gains its lowest bit again.
+fn rgba([y, co, cg, alpha]: [i32; 4], max: f32) -> [i32; 4] {
+    let mut scale = alpha;
+    for shift in [1, 2, 4, 8] {
+        scale |= scale >> shift;
+    }
+    let a = ((alpha << 1) & scale) | (alpha & 1);
+    let factor = max / scale as f32;
+    // C's int(x + 0.5f) in f32, as the scalar decoder rounds; Rust casts saturate where C's would be undefined.
+    [y + co - cg, y + cg, y - co - cg, a].map(|value| (value as f32 * factor + 0.5) as i32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -525,6 +709,79 @@ mod tests {
             signed,
             [-1, -4, -3, 26, -91, 0, -6, 6, -4, -4, 5, -5, 1, -1, 0, 0]
         );
+    }
+
+    #[test]
+    fn one_bit_groups_read_their_least_significant_bit_first() {
+        // Deltas 0, 1 and 15 are sentinels, each followed by its byte; the rest are zero.
+        let stream = [0b0000_0011, 0b1000_0000, 7, 9, 11];
+        let mut reader = Bytes {
+            data: &stream,
+            at: 0,
+        };
+        let mut deltas = [0u8; GROUP];
+        decode_group(&mut reader, &mut deltas, 1).unwrap();
+        assert_eq!(reader.at, stream.len());
+        assert_eq!(deltas, [7, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11]);
+    }
+
+    #[test]
+    fn version_one_controls_and_channels_decode_by_hand() {
+        // Two elements of 8 bytes: word 0 XOR rotated by 8, word 1 16-bit deltas; the baseline is all 0x10.
+        let mut stream = vec![0xa1];
+        // Bytes 0-3: literal, zero, literal, zero; bytes 4-7: zero, zero, literal (the high byte of a short), zero.
+        stream.extend([0b1011_1011, 0b1011_1010]);
+        stream.extend([0x01, 0x02]);
+        stream.extend([0x80, 0x00]);
+        stream.extend([0x02, 0x04]);
+        stream.resize(stream.len() + 24 - 10, 0);
+        stream.extend([0x10; 8]);
+        stream.extend([0x82, 0x01]);
+        assert_eq!(min_vertex_stream_bytes(2, 8, 1), Some(1 + 2 + 24));
+        let mut out = [0u8; 16];
+        decode_vertex_buffer(&mut out, 8, &stream).unwrap();
+        // Word 0: 0x00800001 and 0x00000002, rotated right by 8, XOR the previous; word 1's high short +1, then +2.
+        let words: Vec<u32> = out
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|w| u32::from_le_bytes(*w))
+            .collect();
+        let first = 0x1010_1010 ^ 0x0100_8000u32;
+        assert_eq!(
+            words,
+            [first, 0x1011_1010, first ^ 0x0200_0000, 0x1013_1010]
+        );
+        for bad in [0x03, 0x10, 0x11, 0x04] {
+            let mut broken = stream.clone();
+            *broken.last_mut().unwrap() = bad;
+            assert!(
+                decode_vertex_buffer(&mut out, 8, &broken).is_err(),
+                "channel mode {bad:#04x}"
+            );
+        }
+    }
+
+    #[test]
+    fn color_decodes_ycocg_and_the_scaled_alpha() {
+        // 8 bits: Y 100, Co 20, Cg -10, alpha 0x80 | 0x40, full scale; 16 bits: K = 12, a 12-bit grey at quarter alpha.
+        let mut narrow = [100, 20, (-10i8) as u8, 0xc0];
+        filter_color(&mut narrow, 4).unwrap();
+        assert_eq!(narrow, [130, 90, 90, 0x80]);
+        let mut wide: Vec<u8> = [2000u16, 0, 0, 0x800 | 0x200]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        filter_color(&mut wide, 8).unwrap();
+        let wide: Vec<u16> = wide
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|p| u16::from_le_bytes(*p))
+            .collect();
+        // 2000 and 1024 times 65535 / 4095, rounded.
+        assert_eq!(wide, [32007, 32007, 32007, 16388]);
+        assert!(filter_color(&mut [0; 12], 12).is_err());
     }
 
     #[test]
@@ -550,9 +807,9 @@ mod tests {
         // Header, one block of 20 elements: two groups, one header byte of mode 0 per byte, then the tail.
         let stride = 4;
         let mut stream = vec![VERTEX_HEADER, 0, 0, 0, 0];
-        stream.extend([0u8; TAIL_MIN - 4]);
+        stream.extend([0u8; TAIL_MIN[0] - 4]);
         stream.extend([1, 2, 3, 4]);
-        assert_eq!(min_vertex_stream_bytes(20, stride), Some(stream.len()));
+        assert_eq!(min_vertex_stream_bytes(20, stride, 0), Some(stream.len()));
         let mut out = vec![0u8; 20 * stride];
         decode_vertex_buffer(&mut out, stride, &stream).unwrap();
         assert!(out
@@ -573,7 +830,7 @@ mod tests {
     fn headers_of_another_mode_or_version_are_refused() {
         // Streams that decode under the right header: three zero elements, two triangles, six zero indices.
         let mut vertex = vec![VERTEX_HEADER, 0, 0, 0, 0];
-        vertex.extend([0u8; TAIL_MIN]);
+        vertex.extend([0u8; TAIL_MIN[0]]);
         let mut triangles = vec![0xe1, 0xf0, 0x00];
         triangles.extend([0u8; CODEAUX_BYTES]);
         let mut sequence = vec![0xd1];
@@ -583,7 +840,7 @@ mod tests {
         assert!(decode_index_buffer(&mut out, 6, 2, &triangles).is_ok());
         assert!(decode_index_sequence(&mut out, 6, 2, &sequence).is_ok());
         for (stream, header) in [
-            (&mut vertex, 0xa1),
+            (&mut vertex, 0xa2),
             (&mut triangles, 0xe2),
             (&mut sequence, 0xd2),
         ] {
@@ -591,7 +848,7 @@ mod tests {
         }
         assert!(
             decode_vertex_buffer(&mut out, 4, &vertex).is_err(),
-            "vertex codec version 1"
+            "vertex codec version 2"
         );
         assert!(
             decode_index_buffer(&mut out, 6, 2, &triangles).is_err(),

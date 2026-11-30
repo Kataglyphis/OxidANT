@@ -1,4 +1,5 @@
-//! EXT_meshopt_compression: every compressed bufferView decoded into its parent's range before an accessor reads it.
+//! EXT_ and KHR_meshopt_compression: every compressed bufferView decoded into its parent's range before an accessor
+//! reads it.
 
 use anyhow::{bail, ensure, Context as _};
 use gltf::json::Value;
@@ -6,10 +7,55 @@ use gltf::json::Value;
 use crate::meshopt_codec as codec;
 
 pub(crate) const EXTENSION: &str = "EXT_meshopt_compression";
+pub(crate) const KHR_EXTENSION: &str = "KHR_meshopt_compression";
 /// All of one file's compressed views, decoded: an all-zero attribute stream inflates 64-fold.
 const MAX_DECODED_BYTES: u64 = 1 << 30;
 /// The padding a placeholder buffer may hold after each view it backs; gltfpack aligns them to 4 bytes.
 const VIEW_ALIGNMENT: usize = 16;
+
+/// Which of the two extensions compresses a view: KHR adds the attribute codec's version 1 and the COLOR filter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Extension {
+    Ext,
+    Khr,
+}
+
+impl Extension {
+    fn name(self) -> &'static str {
+        match self {
+            Extension::Ext => EXTENSION,
+            Extension::Khr => KHR_EXTENSION,
+        }
+    }
+
+    /// The stream headers a view may start with: EXT's are meshoptimizer's 2021 set, KHR's its 2025 one.
+    fn headers(self, mode: Mode) -> &'static [u8] {
+        match (self, mode) {
+            (Extension::Ext, Mode::Attributes) => &[0xa0],
+            (Extension::Khr, Mode::Attributes) => &[0xa0, 0xa1],
+            (Extension::Ext, Mode::Triangles) => &[0xe0, 0xe1],
+            (Extension::Khr, Mode::Triangles) => &[0xe1],
+            (Extension::Ext, Mode::Indices) => &[0xd0, 0xd1],
+            (Extension::Khr, Mode::Indices) => &[0xd1],
+        }
+    }
+}
+
+/// A view's compression object and the extension it sits under; a view may not use both.
+fn compression<'a>(view: &'a gltf::buffer::View) -> anyhow::Result<Option<(Extension, &'a Value)>> {
+    match (
+        view.extension_value(EXTENSION),
+        view.extension_value(KHR_EXTENSION),
+    ) {
+        (None, None) => Ok(None),
+        (Some(json), None) => Ok(Some((Extension::Ext, json))),
+        (None, Some(json)) => Ok(Some((Extension::Khr, json))),
+        (Some(_), Some(_)) => bail!(
+            "bufferViews[{}] uses both {EXTENSION} and {KHR_EXTENSION}",
+            view.index()
+        ),
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
@@ -24,6 +70,7 @@ enum Filter {
     Octahedral,
     Quaternion,
     Exponential,
+    Color,
 }
 
 /// A byte range of one buffer.
@@ -50,6 +97,7 @@ struct CompressedView {
     count: usize,
     mode: Mode,
     filter: Filter,
+    extension: Extension,
 }
 
 /// The file's compressed views and the buffers they decode into.
@@ -68,11 +116,16 @@ impl Plan {
         let mut views = Vec::new();
         let mut decoded: u64 = 0;
         for view in document.views() {
-            let Some(json) = view.extension_value(EXTENSION) else {
+            let Some((extension, json)) = compression(&view)? else {
                 continue;
             };
-            let compressed = parse(&view, json)
-                .with_context(|| format!("bufferViews[{}].extensions.{EXTENSION}", view.index()))?;
+            let compressed = parse(&view, json, extension).with_context(|| {
+                format!(
+                    "bufferViews[{}].extensions.{}",
+                    view.index(),
+                    extension.name()
+                )
+            })?;
             ensure!(
                 compressed.stream.buffer < buffers,
                 "bufferViews[{}] decodes from buffer {}, which does not exist",
@@ -103,10 +156,10 @@ impl Plan {
             );
             backs[source] = false;
         }
-        for view in document
-            .views()
-            .filter(|view| view.extension_value(EXTENSION).is_none())
-        {
+        for view in document.views().filter(|view| {
+            view.extension_value(EXTENSION).is_none()
+                && view.extension_value(KHR_EXTENSION).is_none()
+        }) {
             let buffer = view.buffer().index();
             ensure!(
                 !fallback[buffer],
@@ -177,11 +230,13 @@ impl Plan {
 }
 
 fn is_fallback(buffer: &gltf::Buffer) -> bool {
-    buffer
-        .extension_value(EXTENSION)
-        .and_then(|json| json.get("fallback"))
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
+    [EXTENSION, KHR_EXTENSION].iter().any(|name| {
+        buffer
+            .extension_value(name)
+            .and_then(|json| json.get("fallback"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+    })
 }
 
 /// The stream lies in its buffer's data and the decoded range in its target's declared length.
@@ -247,6 +302,14 @@ fn decode_in_place(
 
 fn decode_view(compressed: &CompressedView, stream: &[u8], out: &mut [u8]) -> anyhow::Result<()> {
     let (count, stride) = (compressed.count, compressed.stride);
+    let headers = compressed.extension.headers(compressed.mode);
+    let header = stream.first().copied().unwrap_or_default();
+    ensure!(
+        headers.contains(&header),
+        "a {:?} stream with header {header:#04x}, which {} does not allow",
+        compressed.mode,
+        compressed.extension.name()
+    );
     match compressed.mode {
         Mode::Attributes => codec::decode_vertex_buffer(out, stride, stream)?,
         Mode::Triangles => codec::decode_index_buffer(out, count, stride, stream)?,
@@ -257,6 +320,7 @@ fn decode_view(compressed: &CompressedView, stream: &[u8], out: &mut [u8]) -> an
         Filter::Octahedral => codec::filter_octahedral(out, stride)?,
         Filter::Quaternion => codec::filter_quaternion(out),
         Filter::Exponential => codec::filter_exponential(out),
+        Filter::Color => codec::filter_color(out, stride)?,
     }
     Ok(())
 }
@@ -278,7 +342,11 @@ fn required_size(json: &Value, name: &str) -> anyhow::Result<usize> {
 }
 
 /// The extension object, held to the rules its specification lists for a valid one.
-fn parse(view: &gltf::buffer::View, json: &Value) -> anyhow::Result<CompressedView> {
+fn parse(
+    view: &gltf::buffer::View,
+    json: &Value,
+    extension: Extension,
+) -> anyhow::Result<CompressedView> {
     let mode = match json.get("mode").and_then(Value::as_str) {
         Some("ATTRIBUTES") => Mode::Attributes,
         Some("TRIANGLES") => Mode::Triangles,
@@ -293,6 +361,7 @@ fn parse(view: &gltf::buffer::View, json: &Value) -> anyhow::Result<CompressedVi
         Some(Some("OCTAHEDRAL")) => Filter::Octahedral,
         Some(Some("QUATERNION")) => Filter::Quaternion,
         Some(Some("EXPONENTIAL")) => Filter::Exponential,
+        Some(Some("COLOR")) if extension == Extension::Khr => Filter::Color,
         Some(_) => bail!(
             "filter is {:?}, not a filter this extension defines",
             json.get("filter")
@@ -314,6 +383,7 @@ fn parse(view: &gltf::buffer::View, json: &Value) -> anyhow::Result<CompressedVi
         count: required_size(json, "count")?,
         mode,
         filter,
+        extension,
     };
     check_layout(&compressed, view.stride())?;
     Ok(compressed)
@@ -351,13 +421,18 @@ fn check_layout(compressed: &CompressedView, parent_stride: Option<usize>) -> an
         Filter::Octahedral => mode == Mode::Attributes && (stride == 4 || stride == 8),
         Filter::Quaternion => mode == Mode::Attributes && stride == 8,
         Filter::Exponential => mode == Mode::Attributes && stride.is_multiple_of(4),
+        Filter::Color => mode == Mode::Attributes && (stride == 4 || stride == 8),
     };
     ensure!(
         filtered,
         "the {filter:?} filter cannot apply to {mode:?} of {stride} bytes"
     );
     let shortest = match mode {
-        Mode::Attributes => codec::min_vertex_stream_bytes(count, stride),
+        Mode::Attributes => match compressed.extension {
+            Extension::Ext => codec::min_vertex_stream_bytes(count, stride, 0),
+            Extension::Khr => codec::min_vertex_stream_bytes(count, stride, 0)
+                .min(codec::min_vertex_stream_bytes(count, stride, 1)),
+        },
         Mode::Triangles => (count / 3).checked_add(17),
         Mode::Indices => count.checked_add(5),
     };

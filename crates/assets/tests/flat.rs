@@ -1058,11 +1058,14 @@ const FUZZ_SEEDS: [&str; 11] = [
     "skinned_mirrored.gltf",
 ];
 
-/// gltfpack's EXT_meshopt_compression output, apart so the regression file's seeds keep naming the files they did.
-const MESHOPT_FUZZ_SEEDS: [&str; 3] = [
+/// gltfpack's EXT_ and KHR_meshopt_compression output, apart so the regression file's seeds keep naming the files they
+/// did.
+const MESHOPT_FUZZ_SEEDS: [&str; 5] = [
     "cube_meshopt.glb",
     "cube_meshopt_filters.glb",
     "skinned_bar_meshopt.glb",
+    "cube_meshopt_khr.glb",
+    "cube_colors_meshopt_khr.glb",
 ];
 
 #[derive(Clone, Debug)]
