@@ -27,12 +27,10 @@ esac
 
 results="${out}/${group}/mutants.out"
 
-# The image pins no cargo-mutants yet (hub CON238): the job leaves a note to upload instead of a score.
+# :latest pins cargo-mutants since hub CON238, so an image without it is a broken image, not a skipped score.
 if ! command -v cargo-mutants > /dev/null 2>&1; then
-    mkdir -p "${results}"
-    echo "not run: the image has no cargo-mutants (hub CON238)" > "${results}/not-run.txt"
-    echo "::warning title=No cargo-mutants::the image has no cargo-mutants (hub CON238); group ${group} did not run"
-    exit 0
+    echo "::error title=No cargo-mutants::the image has no cargo-mutants; pull a :latest from 2026-11-27 or later" >&2
+    exit 1
 fi
 
 file_args=()

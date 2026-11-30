@@ -1,7 +1,7 @@
 # The cargo-mutants groups from docs/testing.md, once a week: the scores as artifacts, nothing gated.
 name: Rust mutation scores
 
-# A no-op with a warning until the image pins cargo-mutants (hub CON238).
+# :latest pins cargo-mutants (hub CON238); an image without it fails the job.
 on:
   schedule:
     - cron: "30 2 * * 0"
@@ -44,7 +44,7 @@ jobs:
           extra-args: --platform linux/amd64 -e CARGO_HOME=/tmp/cargo-home -e CARGO_TERM_COLOR=always ${{ steps.cc.outputs.docker-args }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh mutants ${{ matrix.group }} logs/mutants'
 
-      # Without the tool it holds not-run.txt, so an empty upload is a broken run.
+      # A group that ran writes mutants.out, so an empty upload is a broken run.
       - name: Upload mutants.out
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

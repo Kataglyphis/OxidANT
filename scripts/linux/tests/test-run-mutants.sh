@@ -59,11 +59,10 @@ suite_run env PATH="${with_tool}" bash "${script}" everything "${work}/mut"
 t_assert_eq 2 "$(cat "${work}/rc")"
 t_assert_contains "$(cat "${work}/out")" "unknown group 'everything'"
 
-t_case "without cargo-mutants in the image the job warns and runs nothing"
+t_case "an image without cargo-mutants fails the job"
 suite_run env PATH="${without_tool}" bash "${script}" arrival "${work}/mut"
-t_assert_eq 0 "$(cat "${work}/rc")"
-t_assert_contains "$(cat "${work}/out")" "::warning title=No cargo-mutants::"
+t_assert_eq 1 "$(cat "${work}/rc")"
+t_assert_contains "$(cat "${work}/out")" "::error title=No cargo-mutants::"
 t_assert_no_grep "${work}/out" "^ARG="
-t_assert_grep "${work}/mut/arrival/mutants.out/not-run.txt" "hub CON238"
 
 t_summary
