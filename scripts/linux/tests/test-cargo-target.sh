@@ -40,4 +40,22 @@ t_case "a failed build returns its status and binds nothing"
 t_assert_eq 3 "$(cat "${work}/rc")"
 t_assert_no_grep "${FAKE_LOG}" '^BINDGEN'
 
+# The hub's toolchain helpers as stubs: the real ones are the hub's suite's.
+antfrastructure_source() { printf 'SOURCE %s\n' "$1" >> "${FAKE_LOG}"; }
+ensure_wasm32_target() { printf 'TARGET\n' >> "${FAKE_LOG}"; return "${FAKE_TARGET_RC:-0}"; }
+ensure_wasm_bindgen() { printf 'BINDGEN_CLI %s\n' "$1" >> "${FAKE_LOG}"; }
+
+: > "${FAKE_LOG}"
+suite_run wasm_web_tools
+t_case "wasm_web_tools puts cargo's bin on PATH, then provides the target and Cargo.lock's wasm-bindgen"
+t_assert_eq 0 "$(cat "${work}/rc")"
+t_assert_eq "SOURCE linux/scripts/lib/rust-toolchain.sh TARGET BINDGEN_CLI Cargo.lock" "$(tr '\n' ' ' < "${FAKE_LOG}" | sed 's/ $//')"
+t_assert_eq first "$([[ "${PATH}" == "${CARGO_HOME:-${HOME}/.cargo}/bin:"* ]] && echo first)"
+
+: > "${FAKE_LOG}"
+FAKE_TARGET_RC=1 suite_run wasm_web_tools
+t_case "a missing wasm32 target is 2, and no wasm-bindgen is looked for"
+t_assert_eq 2 "$(cat "${work}/rc")"
+t_assert_no_grep "${FAKE_LOG}" '^BINDGEN_CLI'
+
 t_summary

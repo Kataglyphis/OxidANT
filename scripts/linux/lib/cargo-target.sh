@@ -7,6 +7,16 @@ cargo_target_dir() {
         | python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])'
 }
 
+# wasm_web_tools: the wasm32 target and Cargo.lock's wasm-bindgen CLI that wasm_web_build needs; 2 when either is missing.
+wasm_web_tools() {
+    # cargo install puts the pinned CLI here, which the image's PATH leaves out.
+    export PATH="${CARGO_HOME:-${HOME}/.cargo}/bin:${PATH}"
+    antfrastructure_source linux/scripts/lib/rust-toolchain.sh
+    # A bare runner's rustup has the host target only, and rustc then fails on cfg-if with "can't find crate for core".
+    ensure_wasm32_target || return 2
+    ensure_wasm_bindgen Cargo.lock || return 2
+}
+
 # wasm_web_build PACKAGE OUT_DIR TARGET_DIR: the package's release wasm32 module, bound for a browser into OUT_DIR.
 wasm_web_build() {
     cargo build --locked -p "$1" --target wasm32-unknown-unknown --release || return $?
