@@ -226,7 +226,7 @@ per-engine system prompts.
 ## Target parity (OmniAccelerANT owner plan 2026-11-30)
 
 The OxidANT half of OmniAccelerANT's target-parity plan: same feature IDs on every target, an agentic LLM, a clean
-frontend. The owner's decisions and the app's rows: OmniAccelerANT `BACKLOG.md` § *Open — target parity*; the IDs
+frontend. The owner's decisions and the app's rows: [OmniAccelerANT's BACKLOG](https://github.com/Kataglyphis/OmniAccelerANT/blob/develop/BACKLOG.md) § Open — target parity; the IDs
 match. Owner decisions that bind here: the agent loop lives in Rust here, shared by the app, ObservANT `/ask` and
 the browser; read tools run freely and every action asks first; Qwen3-0.6B is the baseline model; no MCP; a named
 device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 row *CUDA still loads the old way*.
