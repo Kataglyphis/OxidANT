@@ -123,3 +123,12 @@ fn a_model_that_names_another_preprocessing_or_layout_is_refused_before_any_back
     let err = load_error(model.path(), Some("tract"));
     assert!(!err.contains("kataglyphis."), "{err}");
 }
+
+#[cfg(any(target_os = "linux", windows))]
+#[test]
+fn a_device_load_names_a_missing_model() {
+    match PersonDetector::with_ort_device("/nonexistent/deim.onnx", "cpu") {
+        Ok(_) => panic!("a missing model loaded"),
+        Err(e) => assert_eq!(format!("{e:#}"), "no ONNX model at /nonexistent/deim.onnx"),
+    }
+}

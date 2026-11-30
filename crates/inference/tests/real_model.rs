@@ -51,6 +51,23 @@ fn tract_finds_both_cats_in_the_photo_too() {
     assert_eq!(detector.backend_name(), "tract");
     let found = detector.infer_rgba(&rgba, w, h, 0.4, None).unwrap();
     assert_both_cats(&found, h, w);
+    #[cfg(any(target_os = "linux", windows))]
+    {
+        let error = detector.end_ort_profiling().unwrap_err();
+        assert_eq!(
+            format!("{error:#}"),
+            "ORT profiling requires the ORT backend"
+        );
+    }
+}
+
+#[test]
+fn the_person_wrapper_keeps_only_class_zero() {
+    let Some(path) = model() else { return };
+    let (rgba, w, h) = photo();
+    let mut detector = PersonDetector::with_backend(&path, Some("tract")).unwrap();
+    let found = detector.infer_persons_rgba(&rgba, w, h, 0.1).unwrap();
+    assert!(found.iter().all(|d| d.class_id == PERSON), "{found:?}");
 }
 
 #[test]

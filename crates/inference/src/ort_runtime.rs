@@ -41,3 +41,47 @@ pub fn ensure_ort_loaded() -> Result<PathBuf> {
 pub fn environment() -> Result<&'static ort::environment::Environment> {
     loaded().map(|(_, environment)| environment)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch_file(name: &str, bytes: &[u8]) -> PathBuf {
+        let path =
+            std::env::temp_dir().join(format!("oxidant-ort-runtime-{name}-{}", std::process::id()));
+        std::fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    #[test]
+    fn the_wrapper_refuses_a_foreign_build_with_its_reason() {
+        let path = scratch_file("foreign", b"built under /home/runner/work/onnxruntime");
+        let error = verify_chain_build(&path).unwrap_err();
+        std::fs::remove_file(&path).unwrap();
+        assert!(
+            error.to_string().contains(&path.display().to_string()),
+            "{error:#}"
+        );
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    #[test]
+    fn the_wrapper_accepts_the_chain_build() {
+        let marker = kataglyphis_core::ort_dylib::CHAIN_SOURCE_MARKER.unwrap();
+        let path = scratch_file("chain", format!("\0{marker}session\0").as_bytes());
+        let result = verify_chain_build(&path);
+        std::fs::remove_file(&path).unwrap();
+        result.unwrap();
+    }
+
+    #[test]
+    fn loading_and_the_environment_agree() {
+        match ensure_ort_loaded() {
+            Ok(path) => {
+                assert!(path.is_file(), "{}", path.display());
+                environment().unwrap();
+            }
+            Err(error) => assert!(environment().is_err(), "{error:#}"),
+        }
+    }
+}
