@@ -28,6 +28,12 @@ fn a_phone_folds_the_bar_into_one_menu_and_gives_the_scene_the_whole_room() {
     let mut studio = phone();
     let viewport = studio.frame(Vec::new()).viewport;
     assert!(studio.editor.is_compact() && studio.editor.is_touch_sized());
+    // Laid out, not the style's number: a later style install that shrinks the rows shows here.
+    assert!(
+        studio.editor.menu_height() >= TOUCH_TARGET,
+        "the Menu button is {} points high",
+        studio.editor.menu_height()
+    );
     let expected = Rect::from_min_max(pos2(0.0, BAR), pos2(390.0, 800.0 - TOUCH_TARGET));
     assert_near(studio.scene_rect(viewport), expected);
     let texts = painted_texts(&mut studio);

@@ -45,6 +45,7 @@ pub(super) fn menu_bar(ui: &mut Ui, editor: &mut Editor, cx: &mut EditorContext<
                     .style(menu_bar::bar_style)
                     .ui(ui, |ui| {
                         let menu = ui.menu_button("Menu", |ui| menu(ui, editor, cx));
+                        editor.menu_height = menu.response.rect.height();
                         menu.response.rect.right()
                     })
                     .inner

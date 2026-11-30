@@ -21,7 +21,9 @@ wasm_web_build kataglyphis_webgpu_renderer "${web}/pkg" "${target_dir}"
 # The site as BeschleunigerBallett's docs build publishes it: stamped page, manifest, icons, service worker, and the Colosseum.
 site="${target_dir}/webgpu-demo-site"
 rm -rf "${site}"
-bash "${script_dir}/webgpu-demo-stage.sh" "${web}/pkg" "${site}" >/dev/null
+mkdir -p "${site}"
 bash "${script_dir}/fetch-models.sh" --scenes --only Colosseum-web
 cp resources/scenes/Colosseum-web/Colosseum-web.glb "${site}/"
+# Last, so the scene is in the hash the worker's cache carries.
+bash "${script_dir}/webgpu-demo-stage.sh" "${web}/pkg" "${site}" >/dev/null
 exec node "${script_dir}/webgpu-demo-browser.js" "${site}" "$@"

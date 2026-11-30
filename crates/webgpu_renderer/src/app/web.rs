@@ -93,6 +93,8 @@ pub(crate) struct DemoReport {
     pub(crate) layout: &'static str,
     /// The editor took the finger-sized style.
     pub(crate) touch: bool,
+    /// The compact bar's Menu button as laid out, in points: what a finger hits, 0 when docked.
+    pub(crate) menu_height: f32,
     pub(crate) auto_scale: bool,
     pub(crate) scale: f32,
     /// The orbit camera: yaw and pitch in degrees, radius and target in world units.
@@ -172,6 +174,7 @@ impl StudioApp {
                 (true, false) => "docked",
             },
             touch: self.editor.is_touch_sized(),
+            menu_height: self.editor.menu_height(),
             auto_scale: self.renderer.render_scale.auto,
             scale: self.renderer.render_scale.scale,
             camera: (
@@ -278,7 +281,7 @@ mod dom {
         for (key, value) in camera_fields {
             let _ = js_sys::Reflect::set(&camera, &JsValue::from_str(key), &value);
         }
-        let fields: [(&str, JsValue); 18] = [
+        let fields: [(&str, JsValue); 19] = [
             ("drawn", report.drawn.into()),
             ("picked", report.picked.into()),
             ("path", report.path.into()),
@@ -294,6 +297,10 @@ mod dom {
             ("notice", report.notice.as_str().into()),
             ("layout", report.layout.into()),
             ("touch", report.touch.into()),
+            (
+                "menu_height",
+                JsValue::from_f64(f64::from(report.menu_height)),
+            ),
             ("auto_scale", report.auto_scale.into()),
             ("scale", JsValue::from_f64(f64::from(report.scale))),
             ("camera", camera.into()),
@@ -511,7 +518,10 @@ mod tests {
             ),
             ("Colosseum", false, "")
         );
-        assert_eq!((report.layout, report.touch), ("docked", false));
+        assert_eq!(
+            (report.layout, report.touch, report.menu_height),
+            ("docked", false, 0.0)
+        );
         let (yaw, pitch, radius, target) = report.camera;
         assert_eq!((yaw, pitch), (30.0, 10.0));
         assert_eq!(

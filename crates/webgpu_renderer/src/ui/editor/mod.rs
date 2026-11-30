@@ -199,6 +199,8 @@ pub struct Editor {
     ///
     /// [`theme::touch_style`]: crate::ui::theme::touch_style
     touch_sized: bool,
+    /// The compact bar's Menu button as the last pass laid it out, in points; 0 when docked.
+    menu_height: f32,
 }
 
 impl Default for Editor {
@@ -216,6 +218,7 @@ impl Default for Editor {
             compact: false,
             sheet: None,
             touch_sized: false,
+            menu_height: 0.0,
         }
     }
 }
@@ -270,6 +273,11 @@ impl Editor {
         self.touch_sized
     }
 
+    /// How high the last pass laid out the compact bar's Menu button, in points; 0 when docked.
+    pub fn menu_height(&self) -> f32 {
+        self.menu_height
+    }
+
     pub fn show_about(&mut self) {
         self.windows.about = true;
     }
@@ -315,6 +323,7 @@ impl Editor {
             };
         }
         self.compact = layout::is_compact(frame.size(), cx.caps.touch);
+        self.menu_height = 0.0;
         if self.compact {
             compact::menu_bar(ui, self, cx);
         } else {

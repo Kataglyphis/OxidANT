@@ -362,7 +362,7 @@ pub fn set_demo_render_scale(scale: f32) -> Result<(), JsValue> {
 }
 
 /// What the demo draws now: `{drawn, picked, path, clouds, skybox, fxaa, trace, detail, samples, viewport,`
-/// `model, loading, notice, layout, touch, auto_scale, scale, camera: {yaw, pitch, radius, target}}`.
+/// `model, loading, notice, layout, touch, menu_height, auto_scale, scale, camera: {yaw, pitch, radius, target}}`.
 #[wasm_bindgen]
 pub fn demo_view() -> Result<JsValue, JsValue> {
     with_app(|app| web::report_to_js(&app.demo_report()))

@@ -55,6 +55,8 @@ const MIN_SWIPE_YAW_DEG = 5;
 const MIN_PAN_RADII = 0.02;
 const MAX_PAN_RADIUS_CHANGE = 0.02;
 const MAX_PINCH_RADIUS_RATIO = 0.9;
+// A finger's target in CSS pixels, Apple's and the editor's TOUCH_TARGET; egui's points are CSS pixels at zoom 1.
+const MIN_TARGET_PT = 44;
 
 function fail(message, code = 2) {
   process.stderr.write(`webgpu-demo-browser: ${message}\n`);
@@ -421,6 +423,7 @@ function phoneVerdicts({ phone, state, m, page, moves }) {
   const out = [];
   if (state.layout !== 'compact') out.push(`the editor is ${state.layout}, not compact`);
   if (!state.touch) out.push('the editor did not take the finger-sized style');
+  if (!(state.menu_height >= MIN_TARGET_PT)) out.push(`the Menu button is laid out ${state.menu_height} points high, under ${MIN_TARGET_PT}`);
   if (!state.auto_scale) out.push('the render scale is fixed on a three-times backing store');
   if (m.colours < MIN_COLOURS) out.push(`${m.colours} colours in the scene viewport, fewer than ${MIN_COLOURS}: nothing drawn`);
   if (page.overflow) out.push(`the page scrolls sideways at ${phone.width} CSS pixels`);
@@ -437,7 +440,7 @@ function phoneVerdicts({ phone, state, m, page, moves }) {
 
 function phoneReport({ phone, frame, state, m, page, moves }) {
   const cam = (c) => (c ? `yaw ${c.yaw.toFixed(1)} radius ${c.radius.toFixed(2)} target ${c.target.map((v) => v.toFixed(2)).join(',')}` : 'no camera');
-  return `${phone.name}: ${state.layout} editor, touch ${state.touch}, scale ${state.scale ?? '?'}${state.auto_scale ? ' (auto)' : ''}, canvas ${page.canvas[2]}x${page.canvas[3]} CSS, backing ${frame.width}x${frame.height}, coarse pointer ${page.coarse}, ${m.colours} colours, viewport ${state.viewport.map((v) => v.toFixed(2)).join(',')}; start ${cam(moves.start)}; swipe ${cam(moves.swipe)}; pan ${cam(moves.pan)}; pinch ${cam(moves.pinch)}`;
+  return `${phone.name}: ${state.layout} editor, touch ${state.touch}, menu ${state.menu_height} pt, scale ${state.scale ?? '?'}${state.auto_scale ? ' (auto)' : ''}, canvas ${page.canvas[2]}x${page.canvas[3]} CSS, backing ${frame.width}x${frame.height}, coarse pointer ${page.coarse}, ${m.colours} colours, viewport ${state.viewport.map((v) => v.toFixed(2)).join(',')}; start ${cam(moves.start)}; swipe ${cam(moves.swipe)}; pan ${cam(moves.pan)}; pinch ${cam(moves.pinch)}`;
 }
 
 // Offline: the server gone, the page reloads from the service worker's cache and draws.

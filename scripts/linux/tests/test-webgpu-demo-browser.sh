@@ -158,14 +158,15 @@ const { phoneVerdicts } = require(process.argv[1]);
 const cam = (yaw, radius, target) => ({ yaw, pitch: 25, radius, target });
 const good = {
   phone: { name: 'phone-portrait', width: 390 },
-  state: { layout: 'compact', touch: true, auto_scale: true },
+  state: { layout: 'compact', touch: true, menu_height: 44, auto_scale: true },
   m: { colours: 900 },
   page: { overflow: false, touchAction: 'none' },
   moves: { start: cam(45, 6, [0, 0, 0]), swipe: cam(60, 6, [0, 0, 0]), pan: cam(60, 6, [0, 0.5, 0]), pinch: cam(60, 2, [0, 0.5, 0]) },
 };
 const cases = {
   good,
-  docked: { ...good, state: { layout: 'docked', touch: false, auto_scale: false }, page: { overflow: true, touchAction: 'auto' } },
+  docked: { ...good, state: { layout: 'docked', touch: false, menu_height: 0, auto_scale: false }, page: { overflow: true, touchAction: 'auto' } },
+  shrunk: { ...good, state: { ...good.state, menu_height: 26 } },
   still: { ...good, moves: { start: good.moves.start, swipe: cam(46, 6, [0, 0, 0]), pan: cam(46, 7, [0, 0, 0]), pinch: cam(46, 7, [0, 0, 0]) } },
   blind: { ...good, moves: {} },
 };
@@ -177,6 +178,10 @@ t_assert_no_grep "${work}/out" '^GOOD '
 t_case "a docked editor at mouse size, a fixed scale, a page that scrolls sideways and a canvas the browser's fingers take fail"
 t_assert_grep "${work}/out" '^DOCKED the editor is docked, not compact$'
 t_assert_grep "${work}/out" '^DOCKED the editor did not take the finger-sized style$'
+t_assert_grep "${work}/out" '^DOCKED the Menu button is laid out 0 points high, under 44$'
+t_case 'a finger-sized flag over rows a later style shrank fails'
+t_assert_grep "${work}/out" '^SHRUNK the Menu button is laid out 26 points high, under 44$'
+t_assert_no_grep "${work}/out" '^SHRUNK the editor did not take'
 t_assert_grep "${work}/out" '^DOCKED the render scale is fixed on a three-times backing store$'
 t_assert_grep "${work}/out" '^DOCKED the page scrolls sideways at 390 CSS pixels$'
 t_assert_grep "${work}/out" "^DOCKED the canvas's touch-action is auto: the browser takes the fingers$"

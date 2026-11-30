@@ -174,7 +174,8 @@ cargo build -p kataglyphis_webgpu_renderer --target wasm32-unknown-unknown --rel
 wasm-bindgen target/wasm32-unknown-unknown/release/kataglyphis_webgpu_renderer.wasm \
   --out-dir crates/webgpu_renderer/web/pkg --target web
 python -m http.server 8931 --directory crates/webgpu_renderer/web
-# The same page as a site serves it, installable and offline: stamped with its content hash, with its service worker
+# The same page as a site serves it, installable and offline: stamped with its content hash, with its service worker;
+# stage a scene into the site first, so the hash covers it
 scripts/linux/webgpu-demo-stage.sh crates/webgpu_renderer/web/pkg /tmp/webgpu-demo
 ```
 

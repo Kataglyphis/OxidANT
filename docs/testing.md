@@ -262,7 +262,7 @@ cargo test -p kataglyphis_webgpu_renderer --test tracer the_full_colosseum -- --
 `bash scripts/linux/ci-container-steps.sh web-browser [--frames DIR] [--mobile-only]` in the family image builds
 the wasm demo (release, `wasm-bindgen` pinned to `Cargo.lock`), stages it as a site serves it
 (`scripts/linux/webgpu-demo-stage.sh`: the page, manifest, icons and service worker stamped with the build's
-content hash) with `Colosseum-web.glb` beside it (`fetch-models.sh --scenes --only Colosseum-web`), and runs
+content hash, which covers the scene staged before it) with `Colosseum-web.glb` beside it (`fetch-models.sh --scenes --only Colosseum-web`), and runs
 `scripts/linux/webgpu-demo-browser.js` against it: the image's headless Chrome on SwiftShader's
 WebGPU (the hub's `webgpu-canvas-readback.js` flags and read-back, `check-docs-sidebars.js`'s launcher).
 It turns the camera to 5° so half the scene is sky and fixes the render scale at 1 (the browser
@@ -296,7 +296,7 @@ After the five modes the same page, at the same 960x600:
   Colosseum, with no older release's cache left.
 
 Then a phone, 390x844 and 844x390 CSS pixels at three device pixels each, `mobile` and touch emulated: it fails
-unless `demo_view()` reports the compact editor, finger-sized and with Auto render scale, the frame has colours, the
+unless `demo_view()` reports the compact editor, finger-sized (its Menu button laid out 44 points high or more) and with Auto render scale, the frame has colours, the
 page scrolls no wider than the screen, the canvas's `touch-action` is `none`, a 60 px swipe turns the orbit 5° or more,
 two fingers dragged 60 px together move the target 0.02 radii or more and the radius under 2 %, and two fingers spread
 from 60 to 180 px take the radius under 0.9 of its start. With `--frames` each phone leaves a screenshot of the page

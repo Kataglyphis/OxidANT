@@ -294,7 +294,7 @@ wide, or 480 high under a finger, the editor turns compact: one Menu in the bar,
 Inspector or Profiler as a sheet over the scene. A finger (`(pointer: coarse)`) gets 44-point rows, one finger
 orbits, two pinch to zoom and pan when dragged together, and a phone's canvas starts with Auto render scale.
 Staged by `scripts/linux/webgpu-demo-stage.sh`, the page is installable (`manifest.json`) and its service worker
-(`sw.js`) keeps the build, and each scene once loaded, for offline use; a new build is a new content hash.
+(`sw.js`) keeps the build, and each scene once loaded, for offline use; a new build or a new scene beside it is a new content hash.
 
 ## Checking the wasm32 and Android builds
 

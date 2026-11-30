@@ -1,5 +1,4 @@
-// The demo's service worker: the build precached under its content hash, a scene cached when it loads, the page offline.
-// webgpu-demo-stage.sh stamps the hash; a new release is a new sw.js, so the browser installs it and the old cache goes.
+// The demo's worker: the build precached under webgpu-demo-stage.sh's hash, a scene cached on load; a new hash drops the old cache.
 'use strict';
 
 const VERSION = '__DEMO_VERSION__';
