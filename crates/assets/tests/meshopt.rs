@@ -1,4 +1,5 @@
-//! EXT_meshopt_compression against gltfpack's originals and meshoptimizer's own streams; provenance: docs/testing.md.
+//! EXT_ and KHR_meshopt_compression against gltfpack's originals and meshoptimizer's own streams; provenance:
+//! docs/testing.md.
 
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
@@ -24,9 +25,10 @@ struct Twin {
     normal: f32,
     /// `None` where gltfpack quantized UVs for a material with no texture to carry their transform.
     uv: Option<f32>,
+    color: f32,
 }
 
-const TWINS: [Twin; 3] = [
+const TWINS: [Twin; 5] = [
     // Floats through the attribute and triangle codecs alone: every bit survives.
     Twin {
         packed: "cube_meshopt.glb",
@@ -34,6 +36,7 @@ const TWINS: [Twin; 3] = [
         position: 0.0,
         normal: 0.0,
         uv: Some(0.0),
+        color: 0.0,
     },
     // EXPONENTIAL keeps 15 mantissa bits of a position; OCTAHEDRAL an 8-bit normal.
     Twin {
@@ -42,6 +45,7 @@ const TWINS: [Twin; 3] = [
         position: 2e-5,
         normal: 1e-2,
         uv: None,
+        color: 0.0,
     },
     // 14-bit positions dequantized by the node, bent by the joints at rest; 8-bit OCTAHEDRAL normals, two steps.
     Twin {
@@ -50,6 +54,25 @@ const TWINS: [Twin; 3] = [
         position: 2e-4,
         normal: 1.5e-2,
         uv: None,
+        color: 0.0,
+    },
+    // KHR (`-cz`): the attribute codec's version 1 with its channel modes, floats again exact.
+    Twin {
+        packed: "cube_meshopt_khr.glb",
+        original: "cube.gltf",
+        position: 0.0,
+        normal: 0.0,
+        uv: Some(0.0),
+        color: 0.0,
+    },
+    // KHR's COLOR filter: 8-bit YCoCg within half a step, 7-bit alpha within one and a half; EXPONENTIAL, OCTAHEDRAL.
+    Twin {
+        packed: "cube_colors_meshopt_khr.glb",
+        original: "cube_colors.gltf",
+        position: 2e-5,
+        normal: 1e-2,
+        uv: None,
+        color: 1.51 / 255.0,
     },
 ];
 
@@ -76,6 +99,7 @@ fn distance<const N: usize>(a: [f32; N], b: [f32; N]) -> f32 {
 fn corner_matches(a: &FlatVertex, b: &FlatVertex, twin: &Twin) -> bool {
     near(a.position, b.position, twin.position)
         && near(a.normal, b.normal, twin.normal)
+        && near(a.color, b.color, twin.color)
         && twin
             .uv
             .is_none_or(|tolerance| near(a.uv0, b.uv0, tolerance))
@@ -94,7 +118,7 @@ fn each_packed_fixture_draws_its_originals_triangles() {
         let mut unmatched = triangles(&packed);
         let expected = triangles(&original);
         assert_eq!(unmatched.len(), expected.len(), "{}", twin.packed);
-        let mut worst = (0f32, 0f32);
+        let mut worst = (0f32, 0f32, 0f32);
         for (t, triangle) in expected.iter().enumerate() {
             let found = unmatched
                 .iter()
@@ -109,6 +133,7 @@ fn each_packed_fixture_draws_its_originals_triangles() {
                 if corner_matches(a, b, twin) {
                     worst.0 = worst.0.max(distance(a.position, b.position));
                     worst.1 = worst.1.max(distance(a.normal, b.normal));
+                    worst.2 = worst.2.max(distance(a.color, b.color));
                 }
             }
         }
@@ -119,8 +144,8 @@ fn each_packed_fixture_draws_its_originals_triangles() {
             twin.packed
         );
         eprintln!(
-            "{}: positions within {:e}, normals within {:e}",
-            twin.packed, worst.0, worst.1
+            "{}: positions within {:e}, normals within {:e}, colours within {:e}",
+            twin.packed, worst.0, worst.1, worst.2
         );
     }
 }
@@ -309,6 +334,7 @@ fn meshoptimizers_own_streams_decode_as_its_decoder_decodes_them() {
     let reference = std::fs::read(fixture("meshopt_codec_reference.json")).unwrap();
     let reference: Value = gltf::json::deserialize::from_slice(&reference).unwrap();
     let mut headers = Vec::new();
+    let mut modes = [[false; 4]; 2];
     for case in reference["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let count = case["count"].as_u64().unwrap() as usize;
@@ -322,17 +348,42 @@ fn meshoptimizers_own_streams_decode_as_its_decoder_decodes_them() {
             mode => panic!("{name}: mode {mode}"),
         }
         .unwrap_or_else(|error| panic!("{name}: {error:#}"));
+        match case.get("filter").and_then(Value::as_str) {
+            None => {}
+            Some("COLOR") => codec::filter_color(&mut decoded, stride).unwrap(),
+            Some(filter) => panic!("{name}: filter {filter}"),
+        }
         assert!(
             decoded == unhex(case["decoded"].as_str().unwrap()),
             "{name} decodes unlike meshoptimizer"
         );
+        if stream[0] == 0xa1 {
+            version_one_modes(&stream, stride, &mut modes);
+        }
         headers.push(stream[0]);
     }
-    for header in [0xa0, 0xe0, 0xe1, 0xd0, 0xd1] {
+    for header in [0xa0, 0xa1, 0xe0, 0xe1, 0xd0, 0xd1] {
         assert!(
             headers.contains(&header),
             "no stream with header {header:#04x}"
         );
+    }
+    assert_eq!(
+        modes,
+        [[true; 4], [true, true, true, false]],
+        "control and channel modes seen"
+    );
+}
+
+/// Marks the control modes of a version 1 stream's first block and its channel modes, so the cases cover them all.
+fn version_one_modes(stream: &[u8], stride: usize, seen: &mut [[bool; 4]; 2]) {
+    for control in &stream[1..1 + stride / 4] {
+        for shift in [0, 2, 4, 6] {
+            seen[0][usize::from((control >> shift) & 3)] = true;
+        }
+    }
+    for channel in &stream[stream.len() - stride / 4..] {
+        seen[1][usize::from(channel & 3)] = true;
     }
 }
 
@@ -349,7 +400,10 @@ fn broken() -> Vec<(&'static str, Edit)> {
             set_member(json, 0, "mode", "LINES".into())
         }),
         ("an unknown filter", |json, _| {
-            set_member(json, 0, "filter", "COLOR".into())
+            set_member(json, 0, "filter", "LINEAR".into())
+        }),
+        ("COLOR, which only KHR defines, on 8-byte UVs", |json, _| {
+            set_member(json, 2, "filter", "COLOR".into())
         }),
         ("OCTAHEDRAL on 12-byte elements", |json, _| {
             set_member(json, 0, "filter", "OCTAHEDRAL".into());
@@ -394,11 +448,196 @@ fn a_view_that_breaks_the_extensions_rules_is_refused() {
     }
 }
 
+fn set_khr(json: &mut Value, view: usize, member: &str, value: Value) {
+    json["bufferViews"][view]["extensions"]["KHR_meshopt_compression"][member] = value;
+}
+
+/// A byte offset of a view's KHR_meshopt_compression stream into the binary chunk.
+fn khr_offset(json: &Value, view: usize) -> usize {
+    json["bufferViews"][view]["extensions"]["KHR_meshopt_compression"]["byteOffset"]
+        .as_u64()
+        .unwrap() as usize
+}
+
+/// Each breaks a rule KHR_meshopt_compression adds or keeps; `cube_meshopt_khr.glb` is refused for each.
+fn broken_khr() -> Vec<(&'static str, Edit)> {
+    vec![
+        ("COLOR on 12-byte elements", |json, _| {
+            set_khr(json, 0, "filter", "COLOR".into())
+        }),
+        ("an index codec version 0 header", |json, bin| {
+            bin[khr_offset(json, 3)] = 0xe0
+        }),
+        ("an attribute codec version 2 header", |_, bin| {
+            bin[0] = 0xa2
+        }),
+        ("channel mode 3", |json, bin| bin[last_channel(json)] = 0x03),
+        ("byte deltas with a rotation", |json, bin| {
+            bin[last_channel(json)] = 0x10
+        }),
+        ("a view under both extensions", |json, _| {
+            let khr = json["bufferViews"][0]["extensions"]["KHR_meshopt_compression"].clone();
+            json["bufferViews"][0]["extensions"]["EXT_meshopt_compression"] = khr;
+        }),
+        ("a stream in the fallback buffer", |json, _| {
+            set_khr(json, 0, "buffer", 1.into())
+        }),
+        ("an uncompressed view of the fallback", |json, _| {
+            let view = gltf::json::deserialize::from_str(r#"{"buffer":1,"byteLength":4}"#).unwrap();
+            json["bufferViews"].as_array_mut().unwrap().push(view);
+        }),
+    ]
+}
+
+#[test]
+fn a_khr_view_that_breaks_its_rules_is_refused() {
+    edited_glb("cube_meshopt_khr.glb", |json, bin| {
+        let header = |view| bin[khr_offset(json, view)];
+        assert_eq!(
+            [header(0), header(1), header(3)],
+            [0xa1, 0xa1, 0xe1],
+            "-cz's codec versions"
+        );
+        assert!(
+            bin[last_channel(json)] & 15 < 3,
+            "view 0 ends in a channel mode"
+        );
+    });
+    assert!(load_gltf_slice(&edited_glb("cube_meshopt_khr.glb", |_, _| {})).is_ok());
+    for (name, edit) in broken_khr() {
+        match load_gltf_slice(&edited_glb("cube_meshopt_khr.glb", edit)) {
+            Ok(_) => panic!("{name} loaded"),
+            Err(error) => eprintln!("{name}: {error:#}"),
+        }
+    }
+}
+
+/// Where view 0's stream ends: its last channel mode.
+fn last_channel(json: &Value) -> usize {
+    khr_offset(json, 0) + khr_member(json, 0, "byteLength") - 1
+}
+
+fn khr_member(json: &Value, view: usize, member: &str) -> usize {
+    json["bufferViews"][view]["extensions"]["KHR_meshopt_compression"][member]
+        .as_u64()
+        .unwrap() as usize
+}
+
+/// A block's four delta columns for one 4-byte channel: byte, 16-bit or rotated 32-bit XOR deltas, groups padded.
+fn channel_deltas(
+    block: &[u8],
+    stride: usize,
+    word: usize,
+    channel: u8,
+    last: &mut [u8],
+) -> [Vec<u8>; 4] {
+    let elements = block.len() / stride;
+    let mut columns: [Vec<u8>; 4] = std::array::from_fn(|_| vec![0u8; elements.div_ceil(16) * 16]);
+    for e in 0..elements {
+        let value: [u8; 4] = block[e * stride + word * 4..][..4].try_into().unwrap();
+        let previous: [u8; 4] = last[word * 4..word * 4 + 4].try_into().unwrap();
+        let short = |k: usize| {
+            let d = u16::from_le_bytes([value[k], value[k + 1]])
+                .wrapping_sub(u16::from_le_bytes([previous[k], previous[k + 1]]));
+            ((d << 1) ^ 0u16.wrapping_sub(d >> 15)).to_le_bytes()
+        };
+        let delta: [u8; 4] = match channel & 15 {
+            0 => std::array::from_fn(|k| zigzag(value[k].wrapping_sub(previous[k]))),
+            1 => {
+                let (low, high) = (short(0), short(2));
+                [low[0], low[1], high[0], high[1]]
+            }
+            _ => (u32::from_le_bytes(value) ^ u32::from_le_bytes(previous))
+                .rotate_left(u32::from(channel >> 4))
+                .to_le_bytes(),
+        };
+        for (column, delta) in columns.iter_mut().zip(delta) {
+            column[e] = delta;
+        }
+        last[word * 4..word * 4 + 4].copy_from_slice(&value);
+    }
+    columns
+}
+
+/// One delta column under a control mode `choose` picks among the valid ones; returns that mode.
+fn encode_column(
+    column: &[u8],
+    elements: usize,
+    choose: &mut impl FnMut(usize) -> usize,
+    out: &mut Vec<u8>,
+) -> u8 {
+    let control = if column.iter().all(|&d| d == 0) {
+        choose(4)
+    } else {
+        [0, 1, 3][choose(3)]
+    };
+    match control {
+        2 => {}
+        3 => out.extend_from_slice(&column[..elements]),
+        _ => {
+            let widths = [[0, 1, 2, 4], [1, 2, 4, 8]][control];
+            let mut header = vec![0u8; column.len().div_ceil(64)];
+            let mut body = Vec::new();
+            for (group, values) in column.as_chunks::<16>().0.iter().enumerate() {
+                let zero = values.iter().all(|&d| d == 0);
+                let valid: Vec<usize> = (0..4).filter(|&m| widths[m] != 0 || zero).collect();
+                let mode = valid[choose(valid.len())];
+                header[group / 4] |= (mode as u8) << ((group % 4) * 2);
+                encode_group(values, widths[mode], &mut body);
+            }
+            out.extend(header);
+            out.extend(body);
+        }
+    }
+    control as u8
+}
+
+/// The attribute codec's version 1 under the given channel modes, its controls and group widths at `choose`'s pick.
+fn encode_vertex_buffer_v1(
+    data: &[u8],
+    stride: usize,
+    channels: &[u8],
+    choose: &mut impl FnMut(usize) -> usize,
+) -> Vec<u8> {
+    let baseline: Vec<u8> = data.get(..stride).map_or(vec![0; stride], <[u8]>::to_vec);
+    let mut last = baseline.clone();
+    let mut out = vec![0xa1];
+    for block in data.chunks(codec::block_elements(stride) * stride) {
+        let elements = block.len() / stride;
+        let controls = out.len();
+        out.resize(controls + stride / 4, 0);
+        for word in 0..stride / 4 {
+            let columns = channel_deltas(block, stride, word, channels[word], &mut last);
+            for (k, column) in columns.iter().enumerate() {
+                let control = encode_column(column, elements, choose, &mut out);
+                out[controls + word] |= control << (k * 2);
+            }
+        }
+    }
+    let tail = stride + stride / 4;
+    out.extend(std::iter::repeat_n(0, tail.max(24) - tail));
+    out.extend(baseline);
+    out.extend(channels);
+    out
+}
+
+/// A deterministic picker over `n` choices, from a seed.
+fn chooser(seed: u64) -> impl FnMut(usize) -> usize {
+    let mut state = seed | 1;
+    move |n: usize| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % n as u64) as usize
+    }
+}
+
 fn zigzag(delta: u8) -> u8 {
     (delta << 1) ^ 0u8.wrapping_sub(delta >> 7)
 }
 
-/// Sixteen deltas at `bits` each, most significant first, with a sentinel for each that does not fit.
+/// Sixteen deltas at `bits` each, 1-bit ones least significant first, wider ones most significant first, with a
+/// sentinel for each that does not fit.
 fn encode_group(group: &[u8], bits: usize, out: &mut Vec<u8>) {
     match bits {
         0 => {}
@@ -414,7 +653,12 @@ fn encode_group(group: &[u8], bits: usize, out: &mut Vec<u8>) {
                 } else {
                     delta
                 };
-                packed[i * bits / 8] |= value << (8 - bits - (i * bits) % 8);
+                let shift = if bits == 1 {
+                    i % 8
+                } else {
+                    8 - bits - (i * bits) % 8
+                };
+                packed[i * bits / 8] |= value << shift;
             }
             out.extend(packed);
             out.extend(escaped);
@@ -522,18 +766,65 @@ proptest! {
         let stride = words * 4;
         let deltas: Vec<i8> = deltas.iter().copied().cycle().take(elements * stride).collect();
         let data = walk(&deltas, stride);
-        let mut state = seed | 1;
-        let mut choose = |n: usize| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            (state % n as u64) as usize
-        };
-        let stream = encode_vertex_buffer(&data, stride, &mut choose);
-        prop_assert!(stream.len() >= codec::min_vertex_stream_bytes(elements, stride).unwrap());
+        let stream = encode_vertex_buffer(&data, stride, &mut chooser(seed));
+        prop_assert!(stream.len() >= codec::min_vertex_stream_bytes(elements, stride, 0).unwrap());
         let mut decoded = vec![0u8; data.len()];
         codec::decode_vertex_buffer(&mut decoded, stride, &stream).unwrap();
         prop_assert_eq!(decoded, data);
+    }
+
+    #[test]
+    fn version_one_streams_round_trip_whatever_modes_they_take(
+        words in 1usize..=64,
+        elements in 0usize..600,
+        deltas in proptest::collection::vec(delta(), 1..2048),
+        modes in proptest::collection::vec(0u8..18, 64),
+        seed in any::<u64>(),
+    ) {
+        let stride = words * 4;
+        let deltas: Vec<i8> = deltas.iter().copied().cycle().take(elements * stride).collect();
+        let data = walk(&deltas, stride);
+        // Byte deltas, 16-bit deltas, or XOR at each of the sixteen rotations.
+        let channels: Vec<u8> = modes[..words].iter().map(|&m| if m < 2 { m } else { 0x02 | ((m - 2) << 4) }).collect();
+        let stream = encode_vertex_buffer_v1(&data, stride, &channels, &mut chooser(seed));
+        prop_assert!(stream.len() >= codec::min_vertex_stream_bytes(elements, stride, 1).unwrap());
+        let mut decoded = vec![0u8; data.len()];
+        codec::decode_vertex_buffer(&mut decoded, stride, &stream).unwrap();
+        prop_assert_eq!(decoded, data);
+    }
+
+    #[test]
+    fn colors_decode_within_a_unit_of_the_specification(
+        bits in 2u32..=16,
+        rgba in proptest::array::uniform4(any::<u16>()),
+    ) {
+        // meshopt_encodeFilterColor's YCoCg-R over K-bit integers, alpha in K - 1 bits under a leading one.
+        let wide = bits > 8;
+        let max_in = (1i32 << bits) - 1;
+        let [r, g, b, a] = rgba.map(|c| i32::from(c) & max_in);
+        let co = (r - b) / 2;
+        let cg = (g - (b + co)) / 2;
+        let y = b + co + cg;
+        let alpha = (a >> 1) | (1 << (bits - 1));
+        let stride = if wide { 8 } else { 4 };
+        let mut element: Vec<u8> = if wide {
+            [y, co, cg, alpha].iter().flat_map(|&c| (c as u16).to_le_bytes()).collect()
+        } else {
+            [y, co, cg, alpha].iter().map(|&c| c as u8).collect()
+        };
+        codec::filter_color(&mut element, stride).unwrap();
+        let got: Vec<f64> = if wide {
+            element.as_chunks::<2>().0.iter().map(|&p| f64::from(u16::from_le_bytes(p))).collect()
+        } else {
+            element.iter().map(|&c| f64::from(c)).collect()
+        };
+        let max_out = if wide { 65535.0 } else { 255.0 };
+        let restored_alpha = ((alpha << 1) & max_in) | (alpha & 1);
+        // The truncated Co and Cg lose a unit of RGB, so the reference decodes the stored values, not the inputs.
+        for (got, value) in got.iter().zip([y + co - cg, y + cg, y - co - cg, restored_alpha]) {
+            let expected = (f64::from(value) * max_out / f64::from(max_in)).round();
+            prop_assert!((got - expected).abs() <= 1.0, "{got} against {expected} at {bits} bits");
+        }
     }
 
     #[test]
@@ -557,7 +848,7 @@ proptest! {
     #[test]
     fn arbitrary_streams_decode_or_fail(
         stream in proptest::collection::vec(any::<u8>(), 0..1024),
-        header in prop_oneof![Just(0xa0u8), Just(0xe0), Just(0xe1), Just(0xd1), any::<u8>()],
+        header in prop_oneof![Just(0xa0u8), Just(0xa1), Just(0xe0), Just(0xe1), Just(0xd1), any::<u8>()],
         elements in 0usize..300,
         words in 1usize..=64,
         wide in any::<bool>(),
@@ -578,6 +869,7 @@ proptest! {
         let _ = codec::filter_octahedral(&mut filtered, if wide { 8 } else { 4 });
         codec::filter_quaternion(&mut filtered);
         codec::filter_exponential(&mut filtered);
+        let _ = codec::filter_color(&mut filtered, if wide { 8 } else { 4 });
     }
 
     #[test]
@@ -643,7 +935,7 @@ proptest! {
     /// The loader's fuzz target aimed at the streams: a byte of the binary chunk flipped, the file refused or drawn.
     #[test]
     fn a_mutated_stream_is_refused_or_flattens(
-        packed in 0usize..3,
+        packed in 0usize..TWINS.len(),
         flips in proptest::collection::vec((any::<proptest::sample::Index>(), any::<u8>()), 1..6),
     ) {
         let name = TWINS[packed].packed;

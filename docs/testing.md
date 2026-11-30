@@ -366,17 +366,21 @@ and without them, and each refusal kind (`Tokenizer`, `Template`, `Messages`) on
   and on the ESP32 frame codec (any split into reads, noise before a frame, a single bit
   error) in `crates/esp32-protocol/tests/framing.rs`; and on `load_flat`, the glTF loader
   BeschleunigerBallett's engine calls, over mutated copies of ten self-contained renderer
-  assets (512 per run, `crates/assets/tests/flat.rs`), and in a second property over the three meshopt fixtures
+  assets (512 per run, `crates/assets/tests/flat.rs`), and in a second property over the five meshopt fixtures
   below: a mutant is an error or consistent arrays. There is no `cargo-fuzz`/libFuzzer target.
-- `EXT_meshopt_compression`: `crates/assets/tests/meshopt.rs` reads gltfpack 1.3's output, built from
-  `meshoptimizer-1.3.tar.gz` (SHA-256 `d50a0b5e1323ba4379cdb32f89436c20652b7393445f8e18c88ae64445b67b77`), next to
-  its original: `gltfpack -i cube.gltf -o cube_meshopt.glb -noq -kv -c`,
-  `gltfpack -i cube.gltf -o cube_meshopt_filters.glb -kv -cc -vpf` and
-  `gltfpack -i skinned_bar.gltf -o skinned_bar_meshopt.glb -kv -cc` (`-kv` keeps every attribute).
-  `meshopt_codec_reference.json` holds the same release's own streams over fixed inputs, from
-  `meshopt_encodeIndexBuffer` at index versions 0 and 1, `meshopt_encodeIndexSequence` at both and
-  `meshopt_encodeVertexBufferLevel` at version 0, each with what the matching decoder returns. Neither tool is
-  committed.
+- `EXT_` and `KHR_meshopt_compression`: `crates/assets/tests/meshopt.rs` reads gltfpack 1.3's output, built from
+  `meshoptimizer-1.3.tar.gz` (SHA-256 `d50a0b5e1323ba4379cdb32f89436c20652b7393445f8e18c88ae64445b67b77`) with
+  `-ffp-contract=off`, next to its original: `gltfpack -i cube.gltf -o cube_meshopt.glb -noq -kv -c`,
+  `gltfpack -i cube.gltf -o cube_meshopt_filters.glb -kv -cc -vpf`,
+  `gltfpack -i skinned_bar.gltf -o skinned_bar_meshopt.glb -kv -cc`,
+  `gltfpack -i cube.gltf -o cube_meshopt_khr.glb -noq -kv -cz` and
+  `gltfpack -i cube_colors.gltf -o cube_colors_meshopt_khr.glb -kv -cz -vpf` (`-kv` keeps every attribute;
+  `cube_colors.gltf` is `cube.gltf` with a `COLOR_0` of 0.1 + 0.8 times each corner's position plus 0.5, and an
+  alpha per face). `meshopt_codec_reference.json` holds the same release's own streams over fixed inputs, written by
+  `python3 crates/assets/tests/assets/meshopt_codec_reference.py meshoptimizer-1.3.tar.gz`: index buffers and
+  sequences at index versions 0 and 1, attributes at vertex codec versions 0 and 1 (levels 1 and 3, every control
+  and channel mode), and the COLOR filter at 6, 8, 12 and 16 bits, each with what the scalar decoder returns (the
+  SIMD one agrees on the codecs and filters within a unit). Neither gltfpack nor meshoptimizer is committed.
 
 - Script suites: `scripts/linux/tests/test-*.sh`. A harness suite sources `lib-suite.sh`
   (`tests_dir`, `work`, `suite_run`); the GPU check suites source `lib-fake-gpu.sh`
