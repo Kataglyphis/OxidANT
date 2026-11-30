@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use glam::{DVec3, Mat4, Vec3, Vec4};
 use kataglyphis_webgpu_renderer::asset::skybox::CubemapFaces;
-use kataglyphis_webgpu_renderer::render::forward::ShaderSources;
+use kataglyphis_webgpu_renderer::render::forward::{RasterPath, ShaderSources};
 use kataglyphis_webgpu_renderer::render::ibl::half_to_f32;
 use kataglyphis_webgpu_renderer::render::tonemap::aces_tonemap;
 use kataglyphis_webgpu_renderer::render::tracer::{FurnaceSettings, RenderMode, TraceSettings};
@@ -718,6 +718,54 @@ fn a_mask_cutout_lets_the_sun_through_in_both_traced_modes() {
         assert!(
             (0.3..0.7).contains(&ratio),
             "{mode:?}: masked against opaque shadow {ratio}"
+        );
+    }
+}
+
+/// BLEND casts the opaque card's whole shadow in every mode (owner 2026-11-19); the C++ golden is
+/// `BlendSlabCastsAnOpaqueShadowInEveryMode`. The bound's 10 % below is room for traced noise; lavapipe matched exactly.
+#[test]
+fn a_blend_card_casts_the_opaque_shadow_in_every_mode() {
+    let [plane, opaque] = card_over_plane(AlphaMode::Opaque);
+    let [_, blended] = card_over_plane(AlphaMode::Blend);
+    let modes = [
+        ("forward", RenderMode::Raster, RasterPath::Forward, 0.5),
+        ("deferred", RenderMode::Raster, RasterPath::Deferred, 0.5),
+        (
+            "ray traced",
+            RenderMode::RayTraced,
+            RasterPath::Forward,
+            0.5,
+        ),
+        (
+            "path traced",
+            RenderMode::PathTraced,
+            RasterPath::Forward,
+            0.85,
+        ),
+    ];
+    for (name, mode, path, keep) in modes {
+        let render = |scene: &CpuScene| -> Option<Vec<u8>> {
+            let mut rig = Rig::new(scene, 96, above_the_plane())?;
+            rig.renderer.light_dir_ambient = LOW_SUN;
+            // The whole sun leaves a raster shadow, as a traced shadow ray takes it.
+            rig.renderer.shadows.strength = 1.0;
+            rig.renderer.raster_path = path;
+            Some(rig.frames(mode, 4))
+        };
+        let Some(baseline) = render(&plane) else {
+            return;
+        };
+        let full = shadowed(&baseline, &render(&opaque).expect("renders"), keep);
+        let blend = shadowed(&baseline, &render(&blended).expect("renders"), keep);
+        eprintln!("{name}: the BLEND card shadows {blend} pixels, the opaque one {full}");
+        assert!(
+            full > 200,
+            "{name}: the opaque card casts no shadow the camera sees"
+        );
+        assert!(
+            blend >= full * 9 / 10 && blend < full * 2,
+            "{name}: the BLEND card's shadow ({blend} pixels) is not the opaque card's ({full})"
         );
     }
 }

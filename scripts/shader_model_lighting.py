@@ -59,6 +59,25 @@ def cascade_hit(rows: Sequence[Vec], world: Vec) -> tuple[Vec, Real, bool]:
     return uv, proj.z, inside
 
 
+def scaled_cascade_rows(rows: Sequence[Vec], cascade: int) -> list[Vec]:
+    """cascade_visibility_test.slang's ScaledSpaces: cascades 1 and 2 scale the x and y rows by 3/8 and 1/8."""
+    scale = (1.0, 0.375, 0.125)[cascade]
+    return [rows[0] * scale, rows[1] * scale, rows[2], rows[3]]
+
+
+def find_cascade(rows: Sequence[Vec], world: Vec, view_depth: Real, splits: Vec, count: int) -> int:
+    if count <= 0:
+        return -1
+    selected = select_cascade(view_depth, splits, count)
+    for cascade in range(selected, count):
+        if cascade_hit(scaled_cascade_rows(rows, cascade), world)[2]:
+            if cascade > selected:
+                visit("a coarser cascade holds it")
+            return cascade
+    visit("no cascade holds it")
+    return -1
+
+
 def cascade_bias(n_dot_l: Real, bias_scale: Real) -> Real:
     return rmax(0.002 * (1.0 - n_dot_l), 0.0005) * bias_scale
 

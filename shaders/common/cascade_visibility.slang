@@ -2,7 +2,7 @@ import fullscreen;
 // Callers implement shadow_pcf.slang's IShadowTaps.
 __exported import shadow_pcf;
 
-// The sun's cascaded shadow for both renderers: each binds its own map through IShadowTaps and keeps its own search.
+// The sun's cascaded shadow for both renderers: each binds its own map through IShadowTaps; both search with find_cascade.
 
 // A world point in one cascade: its map uv on this target, its depth, and whether the cascade's box holds it.
 struct CascadeHit
@@ -32,6 +32,41 @@ CascadeHit cascade_hit(float4x4 lightSpace, float3 worldPos)
     hit.inside = hit.uv.x >= 0.0 && hit.uv.x <= 1.0 && hit.uv.y >= 0.0 && hit.uv.y <= 1.0 && proj.z >= 0.0
                  && proj.z <= 1.0;
     return hit;
+}
+
+// One cascade's light matrix by index, from the renderer's own uniforms.
+interface ICascadeSpaces
+{
+    float4x4 light_space(int cascade);
+};
+
+// The cascade that holds a point and its hit there; cascade is -1 when none does.
+struct CascadeSearch
+{
+    int cascade;
+    CascadeHit hit;
+};
+
+// The selected cascade, else the first coarser one whose box holds worldPos, so a miss is lit only past the last.
+CascadeSearch find_cascade<S : ICascadeSpaces>(S spaces, float3 worldPos, float viewDepth, float2 splits, int count)
+{
+    CascadeSearch found;
+    found.cascade = -1;
+    found.hit.uv = float2(0.0);
+    found.hit.depth = 0.0;
+    found.hit.inside = false;
+    if (count <= 0) return found;
+    for (int cascade = select_cascade(viewDepth, splits, count); cascade < count; cascade++)
+    {
+        CascadeHit hit = cascade_hit(spaces.light_space(cascade), worldPos);
+        if (hit.inside)
+        {
+            found.cascade = cascade;
+            found.hit = hit;
+            return found;
+        }
+    }
+    return found;
 }
 
 // The slope-scaled depth bias, times a cascade's depth range against the reference box's.
