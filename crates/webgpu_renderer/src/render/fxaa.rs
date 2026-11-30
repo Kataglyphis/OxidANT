@@ -6,38 +6,8 @@ use crate::render::buffer_desc;
 use crate::render::gpu_timing::PassScope;
 use crate::render::pipeline_desc::{self, FullscreenPipeline};
 
-/// Which frames FXAA smooths; the deferred path shades one sample, the forward one resolves 4x MSAA.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum FxaaMode {
-    Off,
-    /// Deferred raster frames only, which have no other anti-aliasing.
-    Deferred,
-    /// Every frame: forward on top of its MSAA, and the traced modes; the default, as in BeschleunigerBallett.
-    #[default]
-    Always,
-}
-
-impl FxaaMode {
-    /// The editor's order.
-    pub const ALL: [Self; 3] = [Self::Off, Self::Deferred, Self::Always];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Off => "Off",
-            Self::Deferred => "Deferred only",
-            Self::Always => "Always",
-        }
-    }
-
-    /// Whether a frame filters, `deferred_raster` when it rasters on the deferred path.
-    pub fn filters(self, deferred_raster: bool) -> bool {
-        match self {
-            Self::Off => false,
-            Self::Deferred => deferred_raster,
-            Self::Always => true,
-        }
-    }
-}
+// Moved to kataglyphis_render_core, which the C++ engine links without wgpu.
+pub use kataglyphis_render_core::fxaa_mode::FxaaMode;
 
 /// The tonemapped frame FXAA reads, sized to the output, and the group that samples it.
 struct Intermediate {

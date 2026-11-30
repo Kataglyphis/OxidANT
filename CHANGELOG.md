@@ -23,6 +23,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
   An `--eye` with a component that is no number, or `--yaw`/`--pitch` without `--eye`, is refused; the example's
   unit tests (`test = true`) hold that and the orbit that returns the camera to the eye.
 
+### Changed (2026-11-30, the quality presets cross the bridge: BeschleunigerBallett's Renderer tab)
+
+- `QualityPreset` and `QualityKnobs` moved, unchanged, from `webgpu_renderer`'s `render/quality.rs` to
+  `kataglyphis_render_core::quality`, with the `RasterPath` and `FxaaMode` they set (`raster_path`, `fxaa_mode`); the
+  renderer re-exports all four under their old paths and keeps `quality::for_adapter`, which reads the wgpu adapter.
+- `cxx_bridge`'s new `quality.rs` (`kataglyphis::oxidant::quality`): `quality_presets` (each preset's label and
+  knobs, the editor's order) and `matching_preset` (the preset a set of knobs is at, Custom for an edit, an enum value
+  outside the bridge's or a panic), so the C++ editor shows Rust's Low, Medium, High, Ultra and Custom.
+
 ### Added (2026-11-28, the browser's tokenizer: OmniAccelerANT browser port step 11)
 
 - `crates/text_web` (`kataglyphis_text_web`): a wasm-bindgen `ChatTokenizer` over HF `tokenizers` 0.22

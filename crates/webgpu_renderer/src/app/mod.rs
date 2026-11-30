@@ -25,7 +25,7 @@ use crate::render::forward::{ForwardRenderer, TextureStreaming};
 use crate::render::frame_clock::FrameClock;
 use crate::render::ibl::EquirectImage;
 use crate::render::overlay::Overlay;
-use crate::render::quality::QualityPreset;
+use crate::render::quality;
 use crate::render::render_scale::AutoScaler;
 use crate::render::tonemap::TonemapPass;
 use crate::render::tracer::TraceStatus;
@@ -203,10 +203,10 @@ impl StudioApp {
     }
 }
 
-/// The preset the adapter starts at ([`QualityPreset::for_adapter`]): natively High, the renderer's defaults.
+/// The preset the adapter starts at ([`quality::for_adapter`]): natively High, the renderer's defaults.
 fn start_preset(gpu: &mut GpuContext, renderer: &mut ForwardRenderer) {
     let browser = gpu.adapter_info.backend == wgpu::Backend::BrowserWebGpu;
-    let preset = QualityPreset::for_adapter(gpu.identity.class, browser);
+    let preset = quality::for_adapter(gpu.identity.class, browser);
     log::info!(
         "Quality preset {} for {} ({:?})",
         preset.label(),

@@ -13,28 +13,8 @@ use crate::render::buffer_desc;
 use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
 
-/// The C++ engine's two raster paths, switched at run time like its Forward/Deferred control.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum RasterPath {
-    /// Shades every draw as it rasterises, at 4x MSAA.
-    #[default]
-    Forward,
-    /// Writes a G-buffer at one sample, then shades each covered pixel once.
-    Deferred,
-}
-
-impl RasterPath {
-    /// Both paths, in the C++ editor's order.
-    pub const ALL: [Self; 2] = [Self::Forward, Self::Deferred];
-
-    /// The C++ editor's name for the path.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Forward => "Forward",
-            Self::Deferred => "Deferred",
-        }
-    }
-}
+// Moved to kataglyphis_render_core, which the C++ engine links without wgpu.
+pub use kataglyphis_render_core::raster_path::RasterPath;
 
 /// `fs_gbuffer`'s targets in order: normal and metallic, albedo and occlusion, roughness and emissive.
 pub(super) const GBUFFER_FORMATS: [wgpu::TextureFormat; 3] = [
