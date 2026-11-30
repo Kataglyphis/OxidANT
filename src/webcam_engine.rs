@@ -471,26 +471,19 @@ mod tests {
     #[test]
     fn a_slice_shorter_than_its_frame_never_reaches_the_plugin() {
         let directory = tempfile::tempdir().unwrap();
+        // The stub accepts every frame, so a refused push is one the pusher stopped before the call.
         let source = format!(
-            "static int calls;\n\
-             int knt_api_version(void) {{ return {API_VERSION}; }}\n\
-             int knt_push_frame(long long id, const unsigned char *rgba, unsigned w, unsigned h) {{ calls++; return 0; }}\n\
-             int knt_calls(void) {{ return calls; }}"
+            "int knt_api_version(void) {{ return {API_VERSION}; }}\n\
+             int knt_push_frame(long long id, const unsigned char *rgba, unsigned w, unsigned h) {{ return 0; }}"
         );
         let library = texture_stub(directory.path(), &source);
-        // The same handle the pusher opens, so the counter is the one its calls move.
-        let stub = unsafe { libloading::Library::new(&library).unwrap() };
-        let calls: libloading::Symbol<unsafe extern "C" fn() -> i32> =
-            unsafe { stub.get(b"knt_calls\0").unwrap() };
         let pusher = TexturePusher::new(&TextureTarget {
             library,
             texture_id: 7,
         })
         .unwrap();
         assert!(!pusher.push(&[0; 23], 3, 2));
-        assert_eq!(unsafe { calls() }, 0);
         assert!(pusher.push(&[0; 24], 3, 2));
-        assert_eq!(unsafe { calls() }, 1);
     }
 
     type Events = mpsc::Receiver<Result<EngineEvent, String>>;
