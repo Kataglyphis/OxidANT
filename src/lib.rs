@@ -16,10 +16,6 @@ pub mod platform;
 pub mod texture_abi;
 pub mod utils;
 
-#[cfg(target_os = "windows")]
-#[allow(unused_imports)]
-pub(crate) use kataglyphis_telemetry::gpu_wmi;
-
 #[cfg(any(target_os = "linux", windows))]
 pub use kataglyphis_inference::ort_ext;
 #[cfg(any(target_os = "linux", windows))]

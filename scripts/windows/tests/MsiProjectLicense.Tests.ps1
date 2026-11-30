@@ -25,9 +25,8 @@ Describe 'MSI project license source' {
   }
 
   It 'keeps the existing installer flow and installs the generated RTF' {
+    (Get-RepoXmlElement $script:repoRoot 'wix\main.wxs' 'File' 'LicenseFile').Source | Should -Be '$(var.LicenseRtf)'
     $document = [xml](Get-Content -LiteralPath (Join-Path $script:repoRoot 'wix\main.wxs') -Raw)
-    $file = $document.SelectSingleNode("//*[local-name()='File' and @Id='LicenseFile']")
-    $file.Source | Should -Be '$(var.LicenseRtf)'
     $document.SelectNodes("//*[local-name()='Publish' and @Dialog='WelcomeDlg' and @Value='CustomizeDlg']").Count | Should -Be 1
   }
 

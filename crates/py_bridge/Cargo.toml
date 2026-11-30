@@ -1,0 +1,30 @@
+[package]
+name = "kataglyphis_py_bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What OrchestrANT's PyO3 module orchestrant._oxidant calls: OxidANT's detector on every ORT device and tract, the chain GenAI pulled piece by piece, and the ESP32-S3-EYE, as plain Rust."
+
+[dependencies]
+anyhow = { workspace = true }
+log = { workspace = true }
+kataglyphis_core = { path = "../core" }
+kataglyphis_inference = { path = "../inference" }
+
+# The chain GenAI exists for Linux and Windows only, as in accel_bridge.
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+kataglyphis_text = { path = "../text" }
+
+# The serial companion is desktop only, as in the root crate.
+[target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dependencies]
+kataglyphis_esp32 = { path = "../esp32" }
+
+[dev-dependencies]
+# png: inference's shared golden helpers read ModelANT's lossless two_cats.png.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+# The text suites' shared helpers read the tiny model's fixture.json.
+serde_json = "1"
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

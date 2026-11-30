@@ -3,14 +3,13 @@
 
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '..\..\..\third_party\ANTfrastructure\windows\scripts\tests\TestHarness.psm1') `
-      -Function ConvertTo-TestScriptAst, Get-TestAstCommands, Get-TestCommandArguments, Get-ScriptFunctionDefinition, Import-FunctionModule, Assert-Throws -ErrorAction Stop
+      -Function ConvertTo-TestScriptAst, Get-TestAstCommands, Get-TestAstFunction, Import-FunctionModule, Assert-Throws -ErrorAction Stop
     Import-Module (Join-Path $PSScriptRoot '..\..\..\third_party\ANTfrastructure\windows\scripts\modules\WindowsConfig.Common.psm1') -ErrorAction Stop
+    Import-Module (Join-Path $PSScriptRoot 'PackageWiring.Fixture.psm1') -ErrorAction Stop
     # The setup table as key -> value source text.
     function Get-NsisSetupTable($Ast) {
-      $assignment = @($Ast.FindAll({ param($node)
-        $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -eq '$setup' }, $true))
-      if ($assignment.Count -ne 1) { throw "Expected one `$setup assignment, found $($assignment.Count)" }
-      $table = $assignment[0].Right.Find({ param($node) $node -is [System.Management.Automation.Language.HashtableAst] }, $true)
+      $assignment = Get-OneAssignment $Ast '$setup' 'Expected one $setup assignment'
+      $table = $assignment.Right.Find({ param($node) $node -is [System.Management.Automation.Language.HashtableAst] }, $true)
       $map = @{}
       foreach ($pair in $table.KeyValuePairs) { $map[$pair.Item1.Extent.Text] = $pair.Item2.Extent.Text }
       return $map
@@ -30,10 +29,8 @@ Describe 'NSIS setup wiring' {
 
   It 'starts gui from the setup, the MSI and the MSIX shortcut alike' {
     $script:setup['ShortcutArguments'] | Should -Be "'gui'"
-    $wix = [xml](Get-Content -LiteralPath (Join-Path $script:repoRoot 'wix\main.wxs') -Raw)
-    $wix.SelectSingleNode("//*[local-name()='Shortcut' and @Id='ApplicationStartMenuShortcut']").GetAttribute('Arguments') | Should -Be 'gui'
-    $manifest = [xml](Get-Content -LiteralPath (Join-Path $script:repoRoot 'packaging\msix\AppxManifest.template.xml') -Raw)
-    $application = $manifest.SelectSingleNode("//*[local-name()='Application' and @Id='App']")
+    (Get-RepoXmlElement $script:repoRoot 'wix\main.wxs' 'Shortcut' 'ApplicationStartMenuShortcut').GetAttribute('Arguments') | Should -Be 'gui'
+    $application = Get-RepoXmlElement $script:repoRoot 'packaging\msix\AppxManifest.template.xml' 'Application' 'App'
     $application.GetAttribute('Parameters', 'http://schemas.microsoft.com/appx/manifest/uap/windows10/10') | Should -Be 'gui'
   }
 
@@ -44,7 +41,7 @@ Describe 'NSIS setup wiring' {
       "`$workspacePath = '$script:repoRoot'; `$binary = 'kataglyphis_cli'; `$msixDisplayName = 'unused'; `$msixPublisherDisplayName = 'Kataglyphis'"
     $text = Get-Content -LiteralPath $script:scriptPath -Raw
     $null = Import-FunctionModule -Text $text -Dir $TestDrive -FunctionName 'Get-MsiIdentity' -Prelude $prelude -ArgumentList @('wix/main.wxs')
-    $wixCode = ([xml](Get-Content -LiteralPath (Join-Path $script:repoRoot 'wix\main.wxs') -Raw)).SelectSingleNode("//*[local-name()='Package']").GetAttribute('UpgradeCode')
+    $wixCode = (Get-RepoXmlElement $script:repoRoot 'wix\main.wxs' 'Package').GetAttribute('UpgradeCode')
     $identity = Get-MutMsiIdentity
     $identity.UpgradeCode | Should -Be "{$($wixCode.Trim('{}').ToUpperInvariant())}"
     $identity.Manufacturer | Should -Be 'Kataglyphis'
@@ -58,11 +55,8 @@ Describe 'NSIS setup wiring' {
 
   It 'signs with the per-build certificate, its password only in the environment' {
     $script:setup['SignPfx'] | Should -Be '$signing.Pfx'
-    $build = @(Get-TestAstCommands -Ast $script:ast -Name 'Invoke-NsisPackage')
-    $build.Count | Should -Be 1
-    (Get-TestCommandArguments -Command $build[0]).Setup | Should -Be '$setup'
-    $step = @($script:ast.FindAll({ param($node)
-      $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-NsisPackagingStep' }, $true))[0]
+    (Get-PackageBinding -Ast $script:ast -Name 'Invoke-NsisPackage').Setup | Should -Be '$setup'
+    $step = @(Get-TestAstFunction -Ast $script:ast -Name 'Invoke-NsisPackagingStep')[0]
     $try = @($step.FindAll({ param($node) $node -is [System.Management.Automation.Language.TryStatementAst] }, $true))
     $try.Count | Should -Be 1
     $try[0].Finally.Extent.Text.Contains('$env:MSIX_PFX_PASSWORD = $savedPassword') | Should -Be $true

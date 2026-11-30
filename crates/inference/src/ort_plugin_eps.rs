@@ -108,6 +108,14 @@ pub fn plugin_library_path(
     canonical_module(&bundled.join(plugin.filename), false)
 }
 
+struct ProviderRequest<'a> {
+    plugin: &'a PluginLibrary,
+    index: usize,
+    bundled: &'a Path,
+    advertised: Option<&'a OsStr>,
+    values: &'a [(&'a str, &'a str)],
+}
+
 /// Share one registry for one environment; this cache does not coordinate external unregistration.
 pub struct PluginRegistry<B> {
     binding: B,
@@ -167,7 +175,14 @@ impl<B: RuntimeBinding> PluginRegistry<B> {
         advertised: Option<&OsStr>,
         values: &[(&str, &str)],
     ) -> Result<(), String> {
-        self.append(options, plugin, index, bundled, advertised, values, false)
+        let request = ProviderRequest {
+            plugin,
+            index,
+            bundled,
+            advertised,
+            values,
+        };
+        self.append(options, &request, false)
     }
 
     /// Uses a device another library of the process already registered instead of registering the module again.
@@ -180,20 +195,29 @@ impl<B: RuntimeBinding> PluginRegistry<B> {
         advertised: Option<&OsStr>,
         values: &[(&str, &str)],
     ) -> Result<(), String> {
-        self.append(options, plugin, index, bundled, advertised, values, true)
+        let request = ProviderRequest {
+            plugin,
+            index,
+            bundled,
+            advertised,
+            values,
+        };
+        self.append(options, &request, true)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn append(
         &self,
         options: &mut B::Options,
-        plugin: &PluginLibrary,
-        index: usize,
-        bundled: &Path,
-        advertised: Option<&OsStr>,
-        values: &[(&str, &str)],
+        request: &ProviderRequest,
         reuse_existing: bool,
     ) -> Result<(), String> {
+        let &ProviderRequest {
+            plugin,
+            index,
+            bundled,
+            advertised,
+            values,
+        } = request;
         let mut registered = self
             .registered
             .lock()

@@ -9,11 +9,7 @@ source "${script_dir}/lib/antfrastructure.sh"
 source "${script_dir}/lib/cargo-target.sh"
 cd "${KATAGLYPHIS_REPO_ROOT}"
 
-# cargo install puts the pinned CLI here, which the image's PATH leaves out.
-export PATH="${CARGO_HOME:-${HOME}/.cargo}/bin:${PATH}"
-antfrastructure_source linux/scripts/lib/rust-toolchain.sh
-ensure_wasm32_target || exit 2
-ensure_wasm_bindgen Cargo.lock || exit 2
+wasm_web_tools || exit 2
 
 contract="third_party/ModelANT/contracts/text-generation-v1.json"
 models="${KATAGLYPHIS_LLM_MODELS:-resources/models}"

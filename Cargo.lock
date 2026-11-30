@@ -5421,6 +5421,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "kataglyphis_py_bridge"
+version = "3.0.0"
+dependencies = [
+ "anyhow",
+ "image 0.25.10",
+ "kataglyphis_core",
+ "kataglyphis_esp32",
+ "kataglyphis_inference",
+ "kataglyphis_text",
+ "log",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "kataglyphis_render_core"
 version = "3.0.0"
 dependencies = [

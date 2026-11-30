@@ -9,12 +9,7 @@ source "${script_dir}/lib/antfrastructure.sh"
 source "${script_dir}/lib/cargo-target.sh"
 cd "${KATAGLYPHIS_REPO_ROOT}"
 
-# cargo install puts the pinned CLI here, which the image's PATH leaves out.
-export PATH="${CARGO_HOME:-${HOME}/.cargo}/bin:${PATH}"
-antfrastructure_source linux/scripts/lib/rust-toolchain.sh
-# A bare runner's rustup has the host target only, and rustc then fails on cfg-if with "can't find crate for core".
-ensure_wasm32_target || exit 2
-ensure_wasm_bindgen Cargo.lock || exit 2
+wasm_web_tools || exit 2
 
 contract="third_party/ModelANT/contracts/inference-v1.json"
 target_dir="$(cargo_target_dir)"

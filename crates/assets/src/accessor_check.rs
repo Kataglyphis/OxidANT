@@ -13,9 +13,8 @@ pub(crate) fn check_primitive_accessors(document: &gltf::Document) -> anyhow::Re
         for primitive in mesh.primitives() {
             let at = || format!("meshes[{}].primitives[{}]", mesh.index(), primitive.index());
             for (semantic, accessor) in primitive.attributes() {
-                if let Some(rule) = attribute_rule(&semantic) {
-                    check(&accessor, rule).with_context(|| format!("{}.{semantic:?}", at()))?;
-                }
+                let rule = attribute_rule(&semantic);
+                check(&accessor, rule).with_context(|| format!("{}.{semantic:?}", at()))?;
             }
             if let Some(indices) = primitive.indices() {
                 check(&indices, INDICES).with_context(|| format!("{}.indices", at()))?;
@@ -101,18 +100,16 @@ const INVERSE_BINDS: Rule = any(&[(F32, Mat4)]);
 /// Morph NORMAL and TANGENT deltas, both vec3.
 const MORPH_DIRECTIONS: Rule = unit(&[(F32, Vec3), (I8, Vec3), (I16, Vec3)]);
 
-/// The rules the readers cover; an application-specific attribute is never read.
-fn attribute_rule(semantic: &Semantic) -> Option<Rule> {
+/// The rule per semantic; exhaustive, so gltf's `extras` feature (application attributes) must choose one here.
+fn attribute_rule(semantic: &Semantic) -> Rule {
     match semantic {
-        Semantic::Positions => Some(POSITIONS),
-        Semantic::Normals => Some(NORMALS),
-        Semantic::Tangents => Some(TANGENTS),
-        Semantic::TexCoords(_) => Some(TEX_COORDS),
-        Semantic::Colors(_) => Some(COLORS),
-        Semantic::Joints(_) => Some(JOINTS),
-        Semantic::Weights(_) => Some(WEIGHTS),
-        #[allow(unreachable_patterns)]
-        _ => None,
+        Semantic::Positions => POSITIONS,
+        Semantic::Normals => NORMALS,
+        Semantic::Tangents => TANGENTS,
+        Semantic::TexCoords(_) => TEX_COORDS,
+        Semantic::Colors(_) => COLORS,
+        Semantic::Joints(_) => JOINTS,
+        Semantic::Weights(_) => WEIGHTS,
     }
 }
 
