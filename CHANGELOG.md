@@ -13,6 +13,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-11-30, `headless_render` draws another renderer's view: BeschleunigerBallett's brightness item)
+
+- `examples/headless_render.rs` takes `--eye X,Y,Z --yaw DEG --pitch DEG` (a fly camera's angles, yaw -90 looking
+  along -Z) with `--fov`, `--near` and `--far`, `--skybox DIR` (the six faces as the sky and the image-based light,
+  as the app loads them) and `--plain-post` (bloom, SSAO, dither and FXAA off, a fixed 0 EV). BeschleunigerBallett's
+  pixel comparison draws its golden's view with them: its Rust frame read 1.87 times the C++ mean because the
+  example orbited among the skeletons under the procedural sky, and the two means now agree within 0.2 %.
+  An `--eye` with a component that is no number, or `--yaw`/`--pitch` without `--eye`, is refused; the example's
+  unit tests (`test = true`) hold that and the orbit that returns the camera to the eye.
+
 ### Added (2026-11-28, the browser's tokenizer: OmniAccelerANT browser port step 11)
 
 - `crates/text_web` (`kataglyphis_text_web`): a wasm-bindgen `ChatTokenizer` over HF `tokenizers` 0.22
