@@ -58,14 +58,10 @@ its open work is here.
 
 ## P2 — medium
 
-- [ ] **Rust mutation scores wait for cargo-mutants in the image** (S, ★★). The owner accepted a weekly job
-      (2026-11-16): `rust-mutants.yml` runs the five per-file groups of `docs/testing.md` on Sundays through
-      `scripts/linux/run-mutants.sh` and uploads `mutants.out`. It warned and ran nothing until the hub's `:latest`
-      `abb3030d…` (2026-11-27) carried cargo-mutants 27.1.0 (hub CON238). The `cargo mutants` scores in
-      `docs/testing.md` are from 2026-10-15. The next weekly run writes `capture.rs`'s and `capture/logic.rs`'s new counts (six capture tests since 2026-11-15) into
-      `docs/testing.md`. Since 2026-11-28 a sixth group, `session`, grades the root crate's `src/session_slot.rs`, and
-      `quality-report.toml` counts each group's `missed.txt` (`mutants_missed_<group>`). Done when a weekly run has
-      uploaded all six groups and the table holds its counts.
+- [ ] **Close the mutation gaps the first weekly run found** (M, ★★). Run 46508210070 (2026-11-30, `:latest` with
+      cargo-mutants 27.1.0) scored all six groups and `docs/testing.md` holds its counts. Missed against the
+      2026-10-15 table: camera 20 (was 11), media 22 (was 12), capture 29, arrival 6 (was 4), network 4 (was 3),
+      session 0. Done when each new miss has a test or a reason in the table's "Left, and why" column.
 
 - [ ] **No packaged ObservANT has answered 502 to a panicking question yet** (S, ★★). Since 2026-11-14 every
       ObservANT build uses its own profile (`[profile.observant]`, release with `panic = "unwind"`, owner decision of
