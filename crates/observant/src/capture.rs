@@ -723,7 +723,8 @@ mod tests {
             ..Config::default()
         };
         let running = Capturing::start(config, Some(PersonDetector::new(&model).unwrap()));
-        let deadline = Instant::now() + Duration::from_secs(60);
+        // Generous: under the riscv64 lane's QEMU 60 s held a single model run and no visit (run 46215862579).
+        let deadline = Instant::now() + Duration::from_secs(300);
         let mut health = serde_json::Value::Null;
         while Instant::now() < deadline {
             let _ = running.frame(Duration::from_millis(100));

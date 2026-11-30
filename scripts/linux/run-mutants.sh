@@ -38,6 +38,8 @@ fi
 file_args=()
 for file in "${files[@]}"; do file_args+=(--file "${src}/${file}"); done
 rc=0
+# cargo-mutants creates only the last component of --output.
+mkdir -p "${out}"
 cargo mutants -p "${package}" "${file_args[@]}" --jobs 1 --output "${out}/${group}" -- --lib || rc=$?
 # 2 is missed mutants and 3 timed-out ones: the score this job reports, not a broken run.
 case "${rc}" in
