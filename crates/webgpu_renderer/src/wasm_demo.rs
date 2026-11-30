@@ -203,9 +203,14 @@ fn spawn_app_init(slot: AppSlot, window: Arc<Window>, size: (u32, u32)) {
         gpu.resize(size.0, size.1);
         let (name, bytes) = EMBEDDED_SCENES[0];
         let scene = load_gltf_slice(bytes).expect("embedded demo scene must load");
-        // No quit, screenshot or shader files in a browser tab.
-        let mut app = StudioApp::new(&window, gpu, &scene, home_camera(), HostCaps::default())
+        // No quit, screenshot or shader files in a browser tab; a finger sizes the editor.
+        let caps = HostCaps {
+            touch: web::coarse_pointer(),
+            ..HostCaps::default()
+        };
+        let mut app = StudioApp::new(&window, gpu, &scene, home_camera(), caps)
             .expect("failed to set up the renderer");
+        app.steer_dense_canvas(web_sys::window().map_or(1.0, |w| w.device_pixel_ratio()));
         app.editor_mut().set_layout(DockPrefs::web());
         app.set_library(ModelLibrary::web(&scene_base()), Some(0));
         app.model = Some(ModelSource {
@@ -356,7 +361,8 @@ pub fn set_demo_render_scale(scale: f32) -> Result<(), JsValue> {
     with_app(|app| app.apply_demo_render_scale(scale))?.map_err(|e| JsValue::from_str(&e))
 }
 
-/// What the demo draws now: `{drawn, picked, path, clouds, fxaa, trace, detail, samples, viewport}`.
+/// What the demo draws now: `{drawn, picked, path, clouds, skybox, fxaa, trace, detail, samples, viewport,`
+/// `model, loading, notice, layout, touch, menu_height, auto_scale, scale, camera: {yaw, pitch, radius, target}}`.
 #[wasm_bindgen]
 pub fn demo_view() -> Result<JsValue, JsValue> {
     with_app(|app| web::report_to_js(&app.demo_report()))

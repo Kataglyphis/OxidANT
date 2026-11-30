@@ -49,7 +49,7 @@ pub(super) fn show(ui: &mut Ui, editor: &mut Editor, cx: &mut EditorContext<'_>)
 }
 
 /// egui's menu style, with the C++ spacing: labels 16 points apart.
-fn bar_style(style: &mut Style) {
+pub(super) fn bar_style(style: &mut Style) {
     egui::containers::menu::menu_style(style);
     style.spacing.button_padding = vec2(4.0, 0.0);
     style.spacing.item_spacing.x = 8.0;
@@ -69,18 +69,20 @@ fn menus(ui: &mut Ui, editor: &mut Editor, cx: &mut EditorContext<'_>) -> f32 {
     ui.menu_button("File", |ui| file_menu(ui, cx, &mut editor.actions));
     ui.menu_button("View", |ui| view_menu(ui, editor));
     ui.menu_button("Render", |ui| render_menu(ui, cx));
-    let help = ui.menu_button("Help", |ui| {
-        if ui.button("Key bindings").clicked() {
-            editor.select(SceneObject::Camera);
-        }
-        if ui.button("About").clicked() {
-            editor.show_about();
-        }
-    });
+    let help = ui.menu_button("Help", |ui| help_menu(ui, editor));
     help.response.rect.right()
 }
 
-fn file_menu(ui: &mut Ui, cx: &EditorContext<'_>, actions: &mut Vec<EditorAction>) {
+pub(super) fn help_menu(ui: &mut Ui, editor: &mut Editor) {
+    if ui.button("Key bindings").clicked() {
+        editor.select(SceneObject::Camera);
+    }
+    if ui.button("About").clicked() {
+        editor.show_about();
+    }
+}
+
+pub(super) fn file_menu(ui: &mut Ui, cx: &EditorContext<'_>, actions: &mut Vec<EditorAction>) {
     let reload = ui
         .add_enabled(
             cx.caps.hot_reload,
@@ -99,7 +101,7 @@ fn file_menu(ui: &mut Ui, cx: &EditorContext<'_>, actions: &mut Vec<EditorAction
     }
 }
 
-fn view_menu(ui: &mut Ui, editor: &mut Editor) {
+pub(super) fn view_menu(ui: &mut Ui, editor: &mut Editor) {
     ui.checkbox(&mut editor.prefs.show_scene, "Scene");
     ui.checkbox(&mut editor.prefs.show_inspector, "Inspector");
     ui.checkbox(&mut editor.prefs.show_profiler, "Profiler");
@@ -134,7 +136,7 @@ fn view_menu(ui: &mut Ui, editor: &mut Editor) {
 }
 
 /// The C++ Render menu, its radio on the drawn mode; the raster path applies while the frame rasters.
-fn render_menu(ui: &mut Ui, cx: &mut EditorContext<'_>) {
+pub(super) fn render_menu(ui: &mut Ui, cx: &mut EditorContext<'_>) {
     for (option, label) in RenderMode::ALL.into_iter().zip(RENDER_MODES) {
         if ui.radio(cx.stats.drawn_mode == option, label).clicked() {
             cx.settings.render_mode = option;
@@ -187,7 +189,7 @@ fn renderer_switch(
 }
 
 /// `N FPS · x ms`, muted and right-aligned, when it fits beside whatever is left of it.
-fn frame_rate(ui: &Ui, bar: Rect, occupied_right: f32, cx: &EditorContext<'_>) {
+pub(super) fn frame_rate(ui: &Ui, bar: Rect, occupied_right: f32, cx: &EditorContext<'_>) {
     let Some(frame_ms) = cx.frames.mean_ms(FRAME_RATE_WINDOW) else {
         return;
     };

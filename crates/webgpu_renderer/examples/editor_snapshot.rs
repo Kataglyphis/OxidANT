@@ -1,4 +1,4 @@
-//! The Studio editor rendered headless into PNGs: `editor_snapshot -- [out_dir] [--model=PATH] [--web-model=PATH] [WxH@scale[,tab][,about][,hidden][,web][,deferred][,cloudy][,rt|pt][,spp=N][,frames=N][,pitch=DEG][,zoom=F] ...]`.
+//! The Studio editor rendered headless into PNGs: `editor_snapshot -- [out_dir] [--model=PATH] [--web-model=PATH] [WxH@scale[,tab][,about][,hidden][,web][,phone][,sheet=NAME][,deferred][,cloudy][,rt|pt][,spp=N][,frames=N][,pitch=DEG][,zoom=F] ...]`.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -8,7 +8,7 @@ use kataglyphis_webgpu_renderer::app::discovery::{native_startup, skybox_dir};
 use kataglyphis_webgpu_renderer::app::library::{ModelLibrary, SceneSource, WEB_COLOSSEUM};
 use kataglyphis_webgpu_renderer::render::forward::RasterPath;
 use kataglyphis_webgpu_renderer::render::tracer::RenderMode;
-use kataglyphis_webgpu_renderer::ui::{DockPrefs, ModelSource, SceneObject};
+use kataglyphis_webgpu_renderer::ui::{DockPrefs, ModelSource, SceneObject, Sheet};
 use kataglyphis_webgpu_renderer::{
     load_gltf, GpuContext, HostCaps, OffscreenFrame, OrbitCamera, StudioApp,
 };
@@ -36,6 +36,10 @@ struct Shot {
     about: bool,
     hidden: bool,
     web: bool,
+    /// The browser's host under a finger: the compact editor below its width, touch-sized rows.
+    touch: bool,
+    /// The compact editor's open sheet.
+    sheet: Option<Sheet>,
     path: RasterPath,
     cloudy: bool,
     pitch: Option<f32>,
@@ -60,6 +64,8 @@ fn parse(spec: &str) -> anyhow::Result<Shot> {
         about: false,
         hidden: false,
         web: false,
+        touch: false,
+        sheet: None,
         path: RasterPath::Forward,
         cloudy: false,
         pitch: None,
@@ -81,6 +87,15 @@ fn parse(spec: &str) -> anyhow::Result<Shot> {
             shot.spp = Some(spp.parse()?);
             continue;
         }
+        if let Some(name) = option.strip_prefix("sheet=") {
+            shot.sheet = Some(
+                Sheet::ALL
+                    .into_iter()
+                    .find(|sheet| sheet.label().eq_ignore_ascii_case(name))
+                    .with_context(|| format!("no sheet named {name}"))?,
+            );
+            continue;
+        }
         if let Some(frames) = option.strip_prefix("frames=") {
             shot.frames = Some(frames.parse()?);
             continue;
@@ -89,6 +104,7 @@ fn parse(spec: &str) -> anyhow::Result<Shot> {
             "about" => shot.about = true,
             "hidden" => shot.hidden = true,
             "web" => shot.web = true,
+            "phone" => (shot.web, shot.touch) = (true, true),
             "deferred" => shot.path = RasterPath::Deferred,
             "cloudy" => shot.cloudy = true,
             "rt" => shot.mode = RenderMode::RayTraced,
@@ -127,6 +143,8 @@ fn aim(camera: &mut OrbitCamera, start: &OrbitCamera, shot: &Shot) {
 /// `host.now_s` runs on across shots, so the frame clock never steps back.
 fn render(app: &mut StudioApp, host: &mut Host, shot: &Shot, path: &Path) -> anyhow::Result<()> {
     app.editor_mut().select(shot.object);
+    // After the select, which opens the Inspector sheet on a compact editor.
+    app.editor_mut().open_sheet(shot.sheet);
     app.renderer.raster_path = shot.path;
     app.editor_mut().set_visible(!shot.hidden);
     app.renderer.clouds.enabled = shot.cloudy;
@@ -209,12 +227,12 @@ fn main() -> anyhow::Result<()> {
     };
     std::fs::create_dir_all(&out_dir)?;
     // Each host keeps its own clock, so its frame history never sees the other's frames.
-    let mut hosts: [Option<(StudioApp, Host)>; 2] = [None, None];
+    let mut hosts: [Option<(StudioApp, Host)>; 3] = [None, None, None];
     for spec in specs {
         let shot = parse(spec)?;
-        let slot = &mut hosts[usize::from(shot.web)];
+        let slot = &mut hosts[usize::from(shot.web) + usize::from(shot.touch)];
         if slot.is_none() {
-            let app = studio(shot.web, &models)?;
+            let app = studio(shot.web, shot.touch, &models)?;
             let start = app.camera.clone();
             *slot = Some((app, Host { now_s: 0.0, start }));
         }
@@ -225,12 +243,16 @@ fn main() -> anyhow::Result<()> {
 }
 
 /// Native: an sRGB surface, every shell action live; web: a plain canvas format (egui blends in gamma space), none.
-fn studio(web: bool, models: &Models) -> anyhow::Result<StudioApp> {
+fn studio(web: bool, touch: bool, models: &Models) -> anyhow::Result<StudioApp> {
     let model = Path::new(env!("CARGO_MANIFEST_DIR")).join(MODEL);
     let gpu = GpuContext::new_headless()?;
     let scene = load_gltf(&model)?;
     let (caps, format) = if web {
-        (HostCaps::default(), wgpu::TextureFormat::Rgba8Unorm)
+        let caps = HostCaps {
+            touch,
+            ..HostCaps::default()
+        };
+        (caps, wgpu::TextureFormat::Rgba8Unorm)
     } else {
         let all = HostCaps {
             quit: true,
@@ -238,6 +260,7 @@ fn studio(web: bool, models: &Models) -> anyhow::Result<StudioApp> {
             hot_reload: true,
             relaunch: true,
             vsync: true,
+            touch: false,
         };
         (all, wgpu::TextureFormat::Rgba8UnormSrgb)
     };

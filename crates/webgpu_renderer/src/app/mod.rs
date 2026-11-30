@@ -50,6 +50,8 @@ pub struct HostCaps {
     pub relaunch: bool,
     /// VSync can be switched off: a native surface, never a browser canvas, which presents with the display.
     pub vsync: bool,
+    /// The primary pointer is a finger, a browser's `(pointer: coarse)`: the editor's rows and buttons grow to its size.
+    pub touch: bool,
 }
 
 /// What a frame asks its shell to do.

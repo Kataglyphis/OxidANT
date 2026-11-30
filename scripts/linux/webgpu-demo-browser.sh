@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# webgpu-demo-browser.sh [webgpu-demo-browser.js options]: builds the web demo, then draws every mode in headless Chrome. See docs/testing.md#the-web-demo-in-a-browser
+# webgpu-demo-browser.sh [webgpu-demo-browser.js options]: builds and stages the web demo with the Colosseum beside it, then checks it in headless Chrome. See docs/testing.md#the-web-demo-in-a-browser
 set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,4 +18,12 @@ ensure_wasm_bindgen Cargo.lock || exit 2
 # The release profile, as the docs site publishes it.
 target_dir="$(cargo_target_dir)"
 wasm_web_build kataglyphis_webgpu_renderer "${web}/pkg" "${target_dir}"
-exec node "${script_dir}/webgpu-demo-browser.js" "${web}" "$@"
+# The site as BeschleunigerBallett's docs build publishes it: stamped page, manifest, icons, service worker, and the Colosseum.
+site="${target_dir}/webgpu-demo-site"
+rm -rf "${site}"
+mkdir -p "${site}"
+bash "${script_dir}/fetch-models.sh" --scenes --only Colosseum-web
+cp resources/scenes/Colosseum-web/Colosseum-web.glb "${site}/"
+# Last, so the scene is in the hash the worker's cache carries.
+bash "${script_dir}/webgpu-demo-stage.sh" "${web}/pkg" "${site}" >/dev/null
+exec node "${script_dir}/webgpu-demo-browser.js" "${site}" "$@"

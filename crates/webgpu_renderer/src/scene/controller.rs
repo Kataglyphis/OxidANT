@@ -1,5 +1,5 @@
 //! Orbit/zoom controls for [`OrbitCamera`], shared by the native viewer and the browser demo.
-//! Mouse: left-drag orbits, wheel zooms. Touch: one finger orbits, two pinch to zoom.
+//! Mouse: left-drag orbits, wheel zooms. Touch: one finger orbits, two pinch to zoom and drag together to pan.
 
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
 
@@ -9,6 +9,8 @@ use crate::scene::camera::OrbitCamera;
 pub const DEFAULT_RADIUS_RANGE: (f32, f32) = (0.2, 500.0);
 /// Logical pixels of a pixel-precise scroll per wheel notch.
 const WHEEL_POINTS_PER_NOTCH: f64 = 60.0;
+/// Radii the target moves per logical pixel of a two-finger drag: about the target's plane under a 45-degree, 550-point view.
+pub const PAN_RADII_PER_POINT: f32 = 0.0015;
 
 pub struct OrbitController {
     /// Keep spinning until the user interacts.
@@ -161,7 +163,7 @@ impl OrbitController {
         self.last_pinch_distance = None;
     }
 
-    /// One finger orbits, two pinch to zoom, at `position` in physical pixels; true when the camera moved.
+    /// One finger orbits, two pinch to zoom and pan by their midpoint, at `position` in physical pixels; true when the camera moved.
     pub fn handle_touch(
         &mut self,
         id: u64,
@@ -182,8 +184,8 @@ impl OrbitController {
                 } else {
                     self.touches.push((id, position));
                 }
-                // A stale pinch distance would jump the camera when a second finger lands.
-                self.last_pinch_distance = None;
+                // The spread from the moment two fingers rest, so the first move of either pinches from it and nothing lurches.
+                self.last_pinch_distance = self.pinch_spread();
                 false
             }
             TouchPhase::Moved => {
@@ -209,18 +211,20 @@ impl OrbitController {
                     }
                     2 => {
                         let distance = touch_distance(self.touches[0].1, self.touches[1].1);
-                        let moved = match self.last_pinch_distance {
-                            // Relative change, so zoom per finger travel is DPI-independent.
-                            Some(previous_distance)
-                                if previous_distance > 1.0 && distance > 1.0 =>
-                            {
+                        // Relative change, so zoom per finger travel is DPI-independent.
+                        if let Some(previous_distance) = self.last_pinch_distance {
+                            if previous_distance > 1.0 && distance > 1.0 {
                                 self.apply_pinch(camera, previous_distance as f32, distance as f32);
-                                true
                             }
-                            _ => false,
-                        };
+                        }
                         self.last_pinch_distance = Some(distance);
-                        moved
+                        // The midpoint moves half as far as the one finger that moved.
+                        self.apply_pan(
+                            camera,
+                            ((position.0 - previous.0) * 0.5) as f32,
+                            ((position.1 - previous.1) * 0.5) as f32,
+                        );
+                        true
                     }
                     // Three or more fingers: tracked, not interpreted.
                     _ => false,
@@ -228,10 +232,18 @@ impl OrbitController {
             }
             TouchPhase::Ended | TouchPhase::Cancelled => {
                 self.touches.retain(|(existing, _)| *existing != id);
-                // As in Started: a stale distance would lurch the camera.
-                self.last_pinch_distance = None;
+                // As in Started: the two fingers left, if two are, pinch from their own spread.
+                self.last_pinch_distance = self.pinch_spread();
                 false
             }
+        }
+    }
+
+    /// The two resting fingers' distance; none for any other count.
+    fn pinch_spread(&self) -> Option<f64> {
+        match self.touches.as_slice() {
+            [(_, a), (_, b)] => Some(touch_distance(*a, *b)),
+            _ => None,
         }
     }
 
@@ -240,6 +252,18 @@ impl OrbitController {
         let deg_per_px = self.rotate_speed_deg_per_px / self.scale_factor as f32;
         camera.yaw_deg += dx_px * deg_per_px;
         camera.pitch_deg = (camera.pitch_deg + dy_px * deg_per_px).clamp(-89.0, 89.0);
+    }
+
+    /// Moves the target with the fingers' midpoint, `dx_px` right and `dy_px` down in physical pixels, so the scene follows them.
+    pub fn apply_pan(&self, camera: &mut OrbitCamera, dx_px: f32, dy_px: f32) {
+        let forward = (camera.target - camera.eye()).normalize_or_zero();
+        let right = forward.cross(glam::Vec3::Y).normalize_or_zero();
+        let up = right.cross(forward);
+        let world_per_px = camera.radius * PAN_RADII_PER_POINT / self.scale_factor as f32;
+        let shift = (up * dy_px - right * dx_px) * world_per_px;
+        if shift.is_finite() {
+            camera.target += shift;
+        }
     }
 
     /// Positive amount zooms in, each unit by `zoom_step`. Exposed for tests.
@@ -442,6 +466,54 @@ mod tests {
             "pinch out and back should return to {start}, got {}",
             camera.radius
         );
+    }
+
+    #[test]
+    fn two_fingers_dragged_together_pan_and_keep_the_radius_and_the_view() {
+        let mut controller = OrbitController::default();
+        controller.set_scale_factor(3.0);
+        let mut camera = OrbitCamera {
+            radius: 10.0,
+            yaw_deg: 90.0,
+            pitch_deg: 0.0,
+            ..OrbitCamera::default()
+        };
+        controller.handle_touch(1, TouchPhase::Started, (300.0, 600.0), &mut camera);
+        controller.handle_touch(2, TouchPhase::Started, (600.0, 600.0), &mut camera);
+        // Both fingers 180 physical pixels down in six moves each: the midpoint travels 60 logical pixels.
+        for step in 1..=6 {
+            let y = 600.0 + 30.0 * f64::from(step);
+            controller.handle_touch(1, TouchPhase::Moved, (300.0, y), &mut camera);
+            controller.handle_touch(2, TouchPhase::Moved, (600.0, y), &mut camera);
+        }
+        assert!(
+            (camera.radius - 10.0).abs() < 1e-4,
+            "an unchanged spread must not zoom"
+        );
+        assert_eq!((camera.yaw_deg, camera.pitch_deg), (90.0, 0.0));
+        // Looking down -Z at the horizon: fingers down drag the scene down, so the target climbs.
+        let expected = 60.0 * 10.0 * PAN_RADII_PER_POINT;
+        assert!(camera.target.x.abs() < 1e-5 && camera.target.z.abs() < 1e-5);
+        // Each finger's move swings the spread and the radius a little until the other follows.
+        assert!(
+            (camera.target.y / expected - 1.0).abs() < 0.02,
+            "{:?}",
+            camera.target
+        );
+        // Sideways, to the right: the scene follows, so the target moves left, against the view's right, +X.
+        controller.handle_touch(1, TouchPhase::Moved, (330.0, 780.0), &mut camera);
+        controller.handle_touch(2, TouchPhase::Moved, (630.0, 780.0), &mut camera);
+        assert!(camera.target.x < -0.01, "{:?}", camera.target);
+        assert!((camera.radius - 10.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn one_finger_never_pans() {
+        let mut controller = OrbitController::default();
+        let mut camera = OrbitCamera::default();
+        controller.handle_touch(1, TouchPhase::Started, (100.0, 100.0), &mut camera);
+        controller.handle_touch(1, TouchPhase::Moved, (180.0, 160.0), &mut camera);
+        assert_eq!(camera.target, glam::Vec3::ZERO);
     }
 
     #[test]

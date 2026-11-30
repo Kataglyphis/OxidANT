@@ -208,6 +208,7 @@ impl ApplicationHandler for Viewer {
             hot_reload: true,
             relaunch: true,
             vsync: true,
+            touch: false,
         };
         // The environment is read here, at the start, and nowhere in the shared loader.
         let load_options = load_options_from_env();

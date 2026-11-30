@@ -65,6 +65,8 @@ web-sys = { version = "0.3", features = [
     "Headers",
     "ReadableStream",
     "ReadableStreamDefaultReader",
+    # `(pointer: coarse)`: a finger sizes the editor for touch.
+    "MediaQueryList",
 ] }
 
 [[bench]]

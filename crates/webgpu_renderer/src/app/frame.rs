@@ -43,6 +43,18 @@ impl OffscreenFrame {
     }
 }
 
+/// egui lays out over the surface's asked size, not winit's: Chrome's device emulation reports a canvas in the host's pixels,
+/// which left a phone's editor in the top left third of its three-times canvas.
+fn fit_screen(raw: &mut egui::RawInput, requested: Option<(u32, u32)>, pixels_per_point: f32) {
+    let Some((width, height)) = requested else {
+        return;
+    };
+    if pixels_per_point.is_finite() && pixels_per_point > 0.0 {
+        let points = egui::vec2(width as f32, height as f32) / pixels_per_point;
+        raw.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, points));
+    }
+}
+
 impl StudioApp {
     /// Draws one frame and returns what the shell must do; a frame without a surface texture is skipped whole.
     pub fn frame(&mut self, window: &Window, now_s: f64) -> Vec<AppSignal> {
@@ -61,7 +73,9 @@ impl StudioApp {
             }
         };
         let size = [frame.texture.width(), frame.texture.height()];
-        let raw = self.overlay.take_input(window);
+        let mut raw = self.overlay.take_input(window);
+        let points_per_pixel = self.overlay.context().zoom_factor() * window.scale_factor() as f32;
+        fit_screen(&mut raw, self.gpu.requested_size(), points_per_pixel);
         let (mut output, signals) = self.pass(raw, now_s, size);
         let platform = std::mem::take(&mut output.platform_output);
         self.overlay.handle_platform_output(window, platform);
@@ -268,6 +282,30 @@ fn auto_orbit_yaw(home_yaw_deg: f32, elapsed_s: f64) -> f32 {
 pub(in crate::app) mod tests {
     use super::*;
     use crate::app::HostCaps;
+
+    #[test]
+    fn egui_covers_the_surface_asked_for_whatever_the_window_reports() {
+        // An emulated phone: winit says 844 x 333 pixels at a scale of 3, the canvas is asked at 2532 x 999.
+        let mut raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(281.3, 111.0),
+            )),
+            ..Default::default()
+        };
+        fit_screen(&mut raw, Some((2532, 999)), 3.0);
+        assert_eq!(
+            raw.screen_rect.map(|r| r.size()),
+            Some(egui::vec2(844.0, 333.0))
+        );
+        let before = raw.screen_rect;
+        fit_screen(&mut raw, None, 3.0);
+        fit_screen(&mut raw, Some((2532, 999)), 0.0);
+        assert_eq!(
+            raw.screen_rect, before,
+            "no size asked or no scale keeps what egui-winit said"
+        );
+    }
     use crate::scene::camera::OrbitCamera;
     use crate::scene::viewport::SceneViewport;
     use crate::{load_gltf, GpuContext};
@@ -292,6 +330,7 @@ pub(in crate::app) mod tests {
             hot_reload: true,
             relaunch: true,
             vsync: true,
+            touch: false,
         };
         Some(StudioApp::headless(
             gpu,
