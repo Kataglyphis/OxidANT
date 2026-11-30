@@ -13,6 +13,21 @@ struct RampTaps : IShadowTaps
     }
 };
 
+// Cascades 1 and 2 span 8/3 and 8 times the input box in x and y, as each coarser cascade covers more.
+struct ScaledSpaces : ICascadeSpaces
+{
+    float4x4 lightSpace;
+
+    float4x4 light_space(int cascade)
+    {
+        float scale = cascade == 0 ? 1.0 : (cascade == 1 ? 0.375 : 0.125);
+        float4x4 m = lightSpace;
+        m[0] = m[0] * scale;
+        m[1] = m[1] * scale;
+        return m;
+    }
+};
+
 [shader("compute")]
 [numthreads(1, 1, 1)]
 void cascade_visibility_test_main(uint3 tid : SV_DispatchThreadID)
@@ -45,4 +60,6 @@ void cascade_visibility_test_main(uint3 tid : SV_DispatchThreadID)
     // y in NDC's direction on both targets only while the slope takes the target's sign.
     outputs.put(cascade_depth_slope(lightSpace, n) * float2(1.0, fullscreen_ndc_uv_y_sign()));
     outputs.put(cascade_visibility(taps, lightSpace, hit, n, nDotL, biasScale, texel, radius));
+    ScaledSpaces spaces = { lightSpace };
+    outputs.put(uint(find_cascade(spaces, world, viewDepth, splits, count).cascade + 1));
 }

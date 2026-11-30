@@ -148,8 +148,8 @@ the statement that samples, where the C++ suite's
 
 `common/cascade_visibility.slang` is the sun's cascades over it for both renderers: `select_cascade` by the view
 depth, `cascade_hit` (the map uv through `fullscreen_ndc_to_uv`, so each target reads the rows its shadow pass
-rasterised), `cascade_bias` and `cascade_visibility`. The WebGPU pass retries coarser cascades on a miss; the C++
-engine takes the selected one. `common/punctual_shadow.slang`'s `punctual_shadow_visibility` is both renderers'
+rasterised), `find_cascade` (the selected cascade, else the first coarser one whose box holds the point, each
+renderer's light matrices behind an `ICascadeSpaces`; none counts as lit), `cascade_bias` and `cascade_visibility`. `common/punctual_shadow.slang`'s `punctual_shadow_visibility` is both renderers'
 five-tap cube shadow behind an `IPunctualShadowTaps`: this renderer's 2D face array through
 `punctual_shadow_face_coord`, the C++ engine's cube array. `common/surface_lighting.slang` holds the
 `SurfacePoint`, its f0, how its terms combine (the sun shadowed by strength, then punctual, ambient and

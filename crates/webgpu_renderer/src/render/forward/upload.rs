@@ -420,11 +420,10 @@ fn assemble_primitive(prim: &CpuPrimitive, parts: PrimitiveParts) -> GpuPrimitiv
         material: PrimMaterial::from_cpu(material),
         double_sided: material.double_sided,
         alpha_blend: material.alpha_mode == AlphaMode::Blend,
-        // Blend casts no shadow; a MASK whose base alpha is below the cutoff is invisible.
+        // BLEND casts an opaque shadow, as the tracers do (owner 2026-11-19); a MASK below its cutoff is invisible.
         casts_shadow: match material.alpha_mode {
-            AlphaMode::Blend => false,
             AlphaMode::Mask(cutoff) => material.base_color[3] >= cutoff,
-            AlphaMode::Opaque => true,
+            AlphaMode::Opaque | AlphaMode::Blend => true,
         },
         // AABB centre, not vertex centroid: `world_center` must stay one metric everywhere.
         world_center: (min + max) * 0.5,

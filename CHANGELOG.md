@@ -21,6 +21,19 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The chain-ORT search and its source-path check move from `kataglyphis_inference::ort_runtime` to
   `kataglyphis_core::ort_dylib`, with `chain_ort_path()`; `ort_runtime` keeps its API over them.
 
+### Changed (2026-11-30, the cross-renderer rules: BeschleunigerBallett plan C11)
+
+- **`cascade_visibility.slang`'s `find_cascade<S : ICascadeSpaces>`** is both renderers' cascade search: the
+  selected cascade, else the first coarser one whose box holds the point; a point no box holds counts as lit.
+  `forward_lighting.slang`'s `shadow_visibility` calls it over `FrameCascadeSpaces` in place of its own loop, and the
+  C++ engine's `cascaded_shadow.slang`, which took the selected cascade only, over its scene UBO. The vector kernel
+  checks it over three scaled boxes (`find_cascade.cascade_plus_one`, four new cases), and
+  `check-shared-shader-copies.py` fails a private copy.
+- **A BLEND primitive casts the opaque shadow in the raster modes too** (owner rule 2026-11-19), into the cascades and
+  the punctual cubes, through the unmasked shadow pipeline, as the tracers already treated it. It cast none.
+  `traced_modes::a_blend_card_casts_the_opaque_shadow_in_every_mode` (forward, deferred, ray and path traced) and
+  `punctual_shadows::a_blend_card_shadows_the_point_light_onto_the_ground_in_{forward,deferred}`.
+
 ### Added (2026-11-30, `headless_render` draws another renderer's view: BeschleunigerBallett's brightness item)
 
 - `examples/headless_render.rs` takes `--eye X,Y,Z --yaw DEG --pitch DEG` (a fly camera's angles, yaw -90 looking

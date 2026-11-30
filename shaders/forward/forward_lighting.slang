@@ -85,29 +85,30 @@ struct CascadeTaps : IShadowTaps
     }
 }
 
-// Visibility (1 = lit) of the sun; a fragment the selected box misses retries coarser cascades before counting as lit.
+// This frame's three light matrices.
+struct FrameCascadeSpaces : ICascadeSpaces
+{
+    float4x4 light_space(int cascade)
+    {
+        return light_space_for(cascade);
+    }
+};
+
+// Visibility (1 = lit) of the sun; find_cascade retries coarser cascades before a miss counts as lit.
 float shadow_visibility(float3 worldPos, float3 n, float nDotL)
 {
     int count = clamp(int(frame.shadow_params.x), 0, CASCADE_COUNT);
-    if (count == 0) return 1.0;
     float viewDepth = dot(worldPos - frame.camera_position.xyz, frame.shadow_view_dir.xyz);
-
-    int cascade = select_cascade(viewDepth, frame.cascade_splits.xy, count);
-    CascadeHit hit;
-    hit.inside = false;
-    for (; cascade < count; cascade++)
-    {
-        hit = cascade_hit(light_space_for(cascade), worldPos);
-        if (hit.inside) break;
-    }
-    if (!hit.inside) return 1.0;
+    FrameCascadeSpaces spaces;
+    CascadeSearch found = find_cascade(spaces, worldPos, viewDepth, frame.cascade_splits.xy, count);
+    if (found.cascade < 0) return 1.0;
 
     int radius = clamp(int(frame.shadow_params.y), 0, MAX_PCF_RADIUS);
     uint shadowWidth, shadowHeight, shadowLayers;
     shadowMap.GetDimensions(shadowWidth, shadowHeight, shadowLayers);
-    CascadeTaps taps = { float(cascade) };
-    return cascade_visibility(taps, light_space_for(cascade), hit, n, nDotL, bias_scale_for(cascade),
-        float2(1.0 / float(shadowWidth), 1.0 / float(shadowHeight)), radius);
+    CascadeTaps taps = { float(found.cascade) };
+    return cascade_visibility(taps, light_space_for(found.cascade), found.hit, n, nDotL,
+        bias_scale_for(found.cascade), float2(1.0 / float(shadowWidth), 1.0 / float(shadowHeight)), radius);
 }
 
 // This pass's 2D array of cube faces, one 2x2 PCF tap of a light's slot.

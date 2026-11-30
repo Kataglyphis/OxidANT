@@ -70,7 +70,7 @@ RULES = [
      "a texture transform"),
     ("common/gltf_material.slang", r"\bfloat3x3\(\s*t\s*,\s*b\s*,", "a tangent frame"),
     ("common/cascade_visibility.slang",
-     defines("select_cascade|cascade_hit|cascade_bias|cascade_depth_slope|cascade_visibility"),
+     defines("select_cascade|cascade_hit|find_cascade|cascade_bias|cascade_depth_slope|cascade_visibility"),
      "a cascade lookup"),
     ("common/cascade_visibility.slang", r"\bmax\(\s*0\.002\s*\*", "the cascades' depth bias"),
     ("common/punctual_shadow.slang", defines(
