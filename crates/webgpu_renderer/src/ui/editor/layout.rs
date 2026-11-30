@@ -17,6 +17,23 @@ const MAX_PROFILER_SHARE: f32 = 0.45;
 /// The least of the scene a dock may leave; a smaller window drops docks instead of overlapping them.
 pub const MIN_SCENE_VIEW: Vec2 = Vec2::new(320.0, 180.0);
 pub const SPLITTER_THICKNESS: f32 = 6.0;
+/// Narrower than this many points, a phone held upright, the editor folds its menus into one and opens its docks over the scene.
+pub const COMPACT_WIDTH: f32 = 520.0;
+/// Lower than this under a finger, a phone held sideways, it folds too; a mouse keeps its docks in a short docs iframe.
+pub const COMPACT_TOUCH_HEIGHT: f32 = 480.0;
+/// The widest a compact editor's sheet gets: an upright phone's whole width, a sideways one's half.
+pub const SHEET_WIDTH: f32 = 430.0;
+
+/// Whether a `window` of this many points, under a finger or not, takes the compact editor.
+pub fn is_compact(window: Vec2, touch: bool) -> bool {
+    window.x < COMPACT_WIDTH || (touch && window.y < COMPACT_TOUCH_HEIGHT)
+}
+
+/// The compact editor's sheet: the scene's left part, its full height, on whole pixels.
+pub fn sheet_rect(scene: Rect, pixels_per_point: f32) -> Rect {
+    let width = snap(scene.width().min(SHEET_WIDTH), pixels_per_point);
+    Rect::from_min_size(scene.min, egui::vec2(width, scene.height()))
+}
 
 /// Which side dock a narrow window gives up first.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -359,6 +376,35 @@ mod tests {
         };
         let plan = DockPlan::new(inner(800.0, 600.0), &hidden, 1.0);
         assert_eq!((plan.scene, plan.inspector), (Some(240.0), None));
+    }
+
+    #[test]
+    fn a_phone_is_compact_both_ways_and_a_mouse_only_when_narrow() {
+        // 390 x 844 CSS pixels upright, 844 x 390 sideways, less the page's header.
+        assert!(is_compact(vec2(390.0, 800.0), true));
+        assert!(is_compact(vec2(844.0, 350.0), true));
+        assert!(is_compact(vec2(390.0, 800.0), false), "a narrow window");
+        // A docs iframe of 16:10 under a mouse keeps its docks, however short; a tablet under a finger too.
+        assert!(!is_compact(vec2(800.0, 456.0), false));
+        assert!(
+            !is_compact(vec2(800.0 / 1.5, 400.0), false),
+            "the iframe on a 150 % display"
+        );
+        assert!(!is_compact(vec2(1024.0, 700.0), true));
+        assert!(!is_compact(vec2(COMPACT_WIDTH, COMPACT_TOUCH_HEIGHT), true));
+    }
+
+    #[test]
+    fn the_sheet_takes_the_scene_height_and_at_most_its_width() {
+        let phone = Rect::from_min_max(pos2(0.0, 50.0), pos2(390.0, 800.0));
+        assert_eq!(sheet_rect(phone, 3.0), phone);
+        let sideways = Rect::from_min_max(pos2(0.0, 50.0), pos2(844.0, 302.0));
+        let sheet = sheet_rect(sideways, 3.0);
+        assert_eq!(
+            (sheet.min, sheet.height()),
+            (sideways.min, sideways.height())
+        );
+        assert_eq!(sheet.width(), SHEET_WIDTH);
     }
 
     #[test]

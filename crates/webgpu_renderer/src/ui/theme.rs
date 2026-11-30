@@ -25,6 +25,8 @@ pub const FRAME_HEIGHT: f32 = fonts::LINE_HEIGHT + 2.0 * FRAME_PADDING.y;
 pub const WINDOW_PADDING: egui::Vec2 = egui::Vec2::new(12.0, 10.0);
 /// The C++ ItemInnerSpacing.
 pub const INNER_SPACING: egui::Vec2 = egui::Vec2::new(6.0, 4.0);
+/// A finger's target, Apple's and Material's 44 points: every frame-height row and button under [`touch_style`].
+pub const TOUCH_TARGET: f32 = 44.0;
 
 /// Installs the style for the dark theme and pins that theme, so an OS in light mode cannot swap it out.
 pub fn install(ctx: &egui::Context) {
@@ -58,6 +60,26 @@ fn text_styles() -> BTreeMap<TextStyle, FontId> {
         (TextStyle::Monospace, fonts::mono_font()),
         (TextStyle::Name(FIGURE_STYLE.into()), fonts::figure_font()),
     ])
+}
+
+/// The studio style with finger-sized rows: frames, buttons, menu entries and checkboxes [`TOUCH_TARGET`] high.
+pub fn touch_style() -> Style {
+    let mut style = studio_style();
+    let spacing = &mut style.spacing;
+    spacing.interact_size = vec2(TOUCH_TARGET, TOUCH_TARGET);
+    spacing.button_padding.y = (TOUCH_TARGET - fonts::LINE_HEIGHT) * 0.5;
+    spacing.icon_width = 22.0;
+    spacing.scroll.bar_width = 16.0;
+    style
+}
+
+/// The style for a primary pointer: the C++ sizes for a mouse, [`touch_style`] for a finger.
+pub fn style_for(touch: bool) -> Style {
+    if touch {
+        touch_style()
+    } else {
+        studio_style()
+    }
 }
 
 fn spacing(spacing: &mut Spacing) {
@@ -155,5 +177,20 @@ mod tests {
         assert!((line(TextStyle::Name(FIGURE_STYLE.into())) - 27.0).abs() < 1e-4);
         assert_eq!(styles[&TextStyle::Monospace], fonts::mono_font());
         assert_eq!(FRAME_HEIGHT, 23.0);
+    }
+
+    #[test]
+    fn a_finger_gets_44_point_rows_and_a_mouse_the_cpp_ones() {
+        let touch = style_for(true);
+        assert_eq!(touch.spacing.interact_size.y, TOUCH_TARGET);
+        // A button is its line and its padding: 15 + 2 x 14.5.
+        assert_eq!(
+            fonts::LINE_HEIGHT + 2.0 * touch.spacing.button_padding.y,
+            TOUCH_TARGET
+        );
+        assert_eq!(touch.visuals.panel_fill, pal::PANEL);
+        let mouse = style_for(false);
+        assert_eq!(mouse.spacing.interact_size.y, FRAME_HEIGHT);
+        assert_eq!(mouse.spacing.button_padding, FRAME_PADDING);
     }
 }

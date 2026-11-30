@@ -15,6 +15,14 @@ pub(crate) const PAGE_LOST: &str = "webgpuDemoLost";
 /// The page's hook for a dropped file, which no picker entry names.
 pub(crate) const PAGE_DROPPED: &str = "webgpuDemoDropped";
 
+/// More device pixels per CSS pixel than this, a phone's canvas, steers the render scale whatever the preset.
+pub(crate) const DENSE_PIXEL_RATIO: f64 = 2.0;
+
+/// A phone's backing store, three times its CSS size: nine times the pixels a desktop canvas of that size shades.
+pub(crate) fn dense_backing_store(device_pixel_ratio: f64) -> bool {
+    device_pixel_ratio > DENSE_PIXEL_RATIO
+}
+
 /// `set_demo_view`'s mode names, in the editor's order.
 const MODE_NAMES: [(&str, RenderMode); 3] = [
     ("raster", RenderMode::Raster),
@@ -76,6 +84,19 @@ pub(crate) struct DemoReport {
     pub(crate) detail: String,
     pub(crate) samples: u64,
     pub(crate) viewport: SceneViewport,
+    /// The loaded model's library name, and whether another one is loading.
+    pub(crate) model: String,
+    pub(crate) loading: bool,
+    /// The last load's error, or empty.
+    pub(crate) notice: String,
+    /// The editor's layout: docked, compact or hidden.
+    pub(crate) layout: &'static str,
+    /// The editor took the finger-sized style.
+    pub(crate) touch: bool,
+    pub(crate) auto_scale: bool,
+    pub(crate) scale: f32,
+    /// The orbit camera: yaw and pitch in degrees, radius and target in world units.
+    pub(crate) camera: (f32, f32, f32, [f32; 3]),
 }
 
 impl StudioApp {
@@ -106,6 +127,13 @@ impl StudioApp {
         Ok(())
     }
 
+    /// Auto render scale on a phone's dense canvas, from the preset's scale; a desktop keeps its preset's choice.
+    pub(crate) fn steer_dense_canvas(&mut self, device_pixel_ratio: f64) {
+        if dense_backing_store(device_pixel_ratio) {
+            self.renderer.render_scale.auto = true;
+        }
+    }
+
     pub(crate) fn demo_report(&self) -> DemoReport {
         let status = self.renderer.trace_status();
         let trace = match status {
@@ -128,6 +156,30 @@ impl StudioApp {
                 .unwrap_or_else(|| status.text()),
             samples: self.renderer.accumulated_samples(),
             viewport: self.camera.viewport,
+            model: self
+                .model
+                .as_ref()
+                .map(|model| model.name.clone())
+                .unwrap_or_default(),
+            loading: self.is_loading(),
+            notice: match self.notice() {
+                Some(super::Notice::Error(text)) => text.clone(),
+                _ => String::new(),
+            },
+            layout: match (self.editor.is_visible(), self.editor.is_compact()) {
+                (false, _) => "hidden",
+                (true, true) => "compact",
+                (true, false) => "docked",
+            },
+            touch: self.editor.is_touch_sized(),
+            auto_scale: self.renderer.render_scale.auto,
+            scale: self.renderer.render_scale.scale,
+            camera: (
+                self.camera.yaw_deg,
+                self.camera.pitch_deg,
+                self.camera.radius,
+                self.camera.target.to_array(),
+            ),
         }
     }
 }
@@ -142,7 +194,7 @@ pub(crate) fn is_browser_key(key: &str, command: bool) -> bool {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub(crate) use dom::{adapter_info, leave_browser_keys, notify_page, report_to_js};
+pub(crate) use dom::{adapter_info, coarse_pointer, leave_browser_keys, notify_page, report_to_js};
 
 #[cfg(target_arch = "wasm32")]
 mod dom {
@@ -162,6 +214,13 @@ mod dom {
                 log::error!("The page's {name} hook failed: {err:?}");
             }
         }
+    }
+
+    /// The page's primary pointer is a finger: `(pointer: coarse)`, a phone's or a tablet's.
+    pub(crate) fn coarse_pointer() -> bool {
+        web_sys::window()
+            .and_then(|window| window.match_media("(pointer: coarse)").ok().flatten())
+            .is_some_and(|query| query.matches())
     }
 
     /// `GPUAdapterInfo`'s vendor and architecture, which wgpu drops; a second `requestAdapter` returns the same GPU.
@@ -204,7 +263,22 @@ mod dom {
             .into_iter()
             .map(|f| JsValue::from_f64(f64::from(f)))
             .collect();
-        let fields: [(&str, JsValue); 10] = [
+        let (yaw, pitch, radius, target) = report.camera;
+        let camera = js_sys::Object::new();
+        let target: js_sys::Array = target
+            .into_iter()
+            .map(|v| JsValue::from_f64(f64::from(v)))
+            .collect();
+        let camera_fields: [(&str, JsValue); 4] = [
+            ("yaw", JsValue::from_f64(f64::from(yaw))),
+            ("pitch", JsValue::from_f64(f64::from(pitch))),
+            ("radius", JsValue::from_f64(f64::from(radius))),
+            ("target", target.into()),
+        ];
+        for (key, value) in camera_fields {
+            let _ = js_sys::Reflect::set(&camera, &JsValue::from_str(key), &value);
+        }
+        let fields: [(&str, JsValue); 18] = [
             ("drawn", report.drawn.into()),
             ("picked", report.picked.into()),
             ("path", report.path.into()),
@@ -215,6 +289,14 @@ mod dom {
             ("detail", report.detail.as_str().into()),
             ("samples", JsValue::from_f64(report.samples as f64)),
             ("viewport", viewport.into()),
+            ("model", report.model.as_str().into()),
+            ("loading", report.loading.into()),
+            ("notice", report.notice.as_str().into()),
+            ("layout", report.layout.into()),
+            ("touch", report.touch.into()),
+            ("auto_scale", report.auto_scale.into()),
+            ("scale", JsValue::from_f64(f64::from(report.scale))),
+            ("camera", camera.into()),
         ];
         for (key, value) in fields {
             let _ = js_sys::Reflect::set(&object, &JsValue::from_str(key), &value);
@@ -247,6 +329,8 @@ mod tests {
     use super::*;
 
     const PAGE: &str = include_str!("../../web/index.html");
+    const WORKER: &str = include_str!("../../web/sw.js");
+    const MANIFEST: &str = include_str!("../../web/manifest.json");
 
     #[test]
     fn the_page_defines_every_hook_the_demo_calls() {
@@ -257,6 +341,63 @@ mod tests {
             PAGE.contains("selectedIndex = -1"),
             "a drop must clear the picker, or its scene cannot be picked again"
         );
+    }
+
+    #[test]
+    fn the_page_links_its_manifest_and_worker_and_versions_what_they_cache() {
+        assert!(PAGE.contains(r#"<link rel="manifest" href="manifest.json">"#));
+        assert!(PAGE.contains(r#"<meta name="demo-version" content="__DEMO_VERSION__">"#));
+        assert!(PAGE.contains("register('./sw.js', { updateViaCache: 'none' })"));
+        assert!(PAGE.contains("import(`./pkg/kataglyphis_webgpu_renderer.js${query}`)"));
+        assert!(
+            PAGE.contains("module_or_path: `./pkg/kataglyphis_webgpu_renderer_bg.wasm${query}`")
+        );
+        assert!(WORKER.contains("`./pkg/kataglyphis_webgpu_renderer.js?v=${VERSION}`"));
+        assert!(WORKER.contains("`./pkg/kataglyphis_webgpu_renderer_bg.wasm?v=${VERSION}`"));
+        assert!(
+            PAGE.contains("touch-action: none"),
+            "a finger on the canvas would scroll the page"
+        );
+    }
+
+    #[test]
+    fn every_file_the_worker_precaches_ships_and_each_icon_has_its_declared_size() {
+        let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
+        let precached: Vec<&str> = WORKER
+            .lines()
+            .filter_map(|line| line.trim().strip_prefix("'./")?.strip_suffix("',"))
+            .collect();
+        assert!(precached.contains(&"index.html"), "{precached:?}");
+        for path in &precached {
+            assert!(web.join(path).is_file(), "sw.js precaches {path}");
+        }
+        let manifest: serde_json::Value =
+            serde_json::from_str(MANIFEST).expect("manifest.json parses");
+        assert_eq!(manifest["display"], "standalone");
+        assert_eq!(
+            (manifest["start_url"].as_str(), manifest["scope"].as_str()),
+            (Some("./index.html"), Some("./"))
+        );
+        let icons = manifest["icons"].as_array().expect("icons");
+        for icon in icons {
+            let src = icon["src"].as_str().expect("src");
+            assert!(precached.contains(&src), "sw.js precaches the icon {src}");
+            let bytes = std::fs::read(web.join(src)).expect("the icon ships");
+            if icon["type"] == "image/png" {
+                let side =
+                    |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().expect("IHDR"));
+                assert_eq!(icon["sizes"], format!("{}x{}", side(16), side(20)), "{src}");
+            }
+        }
+        // Chrome installs a page whose manifest has a 192 and a 512 PNG.
+        for size in ["192x192", "512x512"] {
+            assert!(
+                icons
+                    .iter()
+                    .any(|icon| icon["sizes"] == size && icon["type"] == "image/png"),
+                "{size}"
+            );
+        }
     }
 
     #[test]
@@ -331,6 +472,59 @@ mod tests {
             ("path", "ready", true)
         );
         assert!(ready.detail.starts_with("Tracer ready"), "{}", ready.detail);
+    }
+
+    #[test]
+    fn a_phones_dense_canvas_steers_the_scale_and_a_desktop_keeps_its_preset() {
+        assert!(!dense_backing_store(1.0));
+        assert!(!dense_backing_store(DENSE_PIXEL_RATIO), "a 200 % laptop");
+        assert!(dense_backing_store(2.625));
+        assert!(dense_backing_store(3.0));
+        let Some(mut app) = super::super::frame::tests::studio() else {
+            return;
+        };
+        app.renderer.render_scale.auto = false;
+        app.steer_dense_canvas(2.0);
+        assert!(!app.demo_report().auto_scale);
+        app.steer_dense_canvas(3.0);
+        let report = app.demo_report();
+        assert!(report.auto_scale);
+        assert_eq!(report.scale, app.renderer.render_scale.scale);
+    }
+
+    #[test]
+    fn the_report_names_the_model_the_layout_and_the_camera() {
+        let Some(mut app) = super::super::frame::tests::studio() else {
+            return;
+        };
+        app.model = Some(crate::ui::editor::ModelSource {
+            name: "Colosseum".into(),
+            path: "Colosseum-web.glb".into(),
+        });
+        app.apply_demo_camera(30.0, 10.0);
+        let report = app.demo_report();
+        assert_eq!(
+            (
+                report.model.as_str(),
+                report.loading,
+                report.notice.as_str()
+            ),
+            ("Colosseum", false, "")
+        );
+        assert_eq!((report.layout, report.touch), ("docked", false));
+        let (yaw, pitch, radius, target) = report.camera;
+        assert_eq!((yaw, pitch), (30.0, 10.0));
+        assert_eq!(
+            (radius, target),
+            (app.camera.radius, app.camera.target.to_array())
+        );
+        app.set_notice(Some(super::super::Notice::Error("Could not load x".into())));
+        app.editor_mut().set_visible(false);
+        let report = app.demo_report();
+        assert_eq!(
+            (report.notice.as_str(), report.layout),
+            ("Could not load x", "hidden")
+        );
     }
 
     #[test]

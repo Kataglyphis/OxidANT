@@ -109,4 +109,111 @@ evaluate(browser, '7').then((v) => console.log('VALUE ' + v + (bounds[0] === CAL
 t_case "a page call waits out a traced frame: its bound is the driver's, longer than the hub's 30 s"
 t_assert_grep "${work}/out" '^VALUE 7 OWN BOUND$'
 
+suite_run node -e "
+const { pwaVerdicts } = require(process.argv[1]);
+const v = '0123456789abcdef';
+const dir = 'http://127.0.0.1:1/';
+const good = {
+  page: dir + 'index.html', manifestUrl: dir + 'manifest.json', version: v, scope: dir, active: true, controlled: true,
+  manifest: { display: 'standalone', start_url: './index.html', scope: './' },
+  icons: [{ src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png', natural: [192, 192] }],
+  caches: { ['webgpu-demo-' + v]: ['/index.html', '/pkg/kataglyphis_webgpu_renderer.js?v=' + v, '/pkg/kataglyphis_webgpu_renderer_bg.wasm?v=' + v, '/Colosseum-web.glb'] },
+};
+const cases = {
+  good: [good, []],
+  error: [{ error: 'the page links no manifest' }, []],
+  browser: [{ ...good, manifest: { ...good.manifest, display: 'browser' } }, [{ message: 'bad icon' }]],
+  scope: [{ ...good, scope: 'http://127.0.0.1:1/other/', controlled: false }, []],
+  icon: [{ ...good, icons: [{ src: 'icons/icon-192.png', sizes: '512x512', type: 'image/png', natural: [192, 192] }, { src: 'x.png', sizes: '1x1', natural: null }] }, []],
+  unstaged: [{ ...good, version: '__DEMO_VERSION__' }, []],
+  stale: [{ ...good, caches: { ['webgpu-demo-' + v]: ['/index.html'], 'webgpu-demo-1111111111111111': [] } }, []],
+};
+for (const [name, [probe, errors]] of Object.entries(cases)) for (const out of pwaVerdicts(probe, errors)) console.log(name.toUpperCase() + ' ' + out);
+console.log('DONE');
+" "${check}"
+t_case 'a staged, installable, controlled demo with its build and the Colosseum cached passes'
+t_assert_no_grep "${work}/out" '^GOOD '
+t_assert_grep "${work}/out" '^DONE$'
+t_case 'a page without a manifest says so'
+t_assert_grep "${work}/out" '^ERROR the page links no manifest$'
+t_case "Chrome's manifest errors and a display other than standalone fail"
+t_assert_grep "${work}/out" '^BROWSER manifest: bad icon$'
+t_assert_grep "${work}/out" '^BROWSER the manifest.s display is browser, not standalone$'
+t_case 'a worker scoped elsewhere, or not controlling the page, fails'
+t_assert_grep "${work}/out" "^SCOPE the service worker's scope is http://127.0.0.1:1/other/, not the demo's http://127.0.0.1:1/$"
+t_assert_grep "${work}/out" '^SCOPE the service worker is active and does not control the page$'
+t_case 'an icon that decodes at another size than it declares, or not at all, fails'
+t_assert_grep "${work}/out" '^ICON no PNG icon of 192 px or more decodes at its declared size$'
+t_assert_grep "${work}/out" '^ICON the icon x.png does not load$'
+t_case 'an unstaged page has no content hash'
+t_assert_grep "${work}/out" '^UNSTAGED the page.s version __DEMO_VERSION__ is no content hash: the demo was not staged$'
+t_case "a cache without the build's module and wasm, an uncached Colosseum and an old release's cache fail"
+t_assert_grep "${work}/out" '^STALE the cache holds no pkg/kataglyphis_webgpu_renderer_bg.wasm.v=0123456789abcdef$'
+t_assert_no_grep "${work}/out" '^UNSTAGED older caches'
+t_assert_grep "${work}/out" '^STALE the Colosseum was loaded but not cached$'
+t_assert_grep "${work}/out" '^STALE older caches stay: webgpu-demo-1111111111111111$'
+
+suite_run node -e "
+const { phoneVerdicts } = require(process.argv[1]);
+const cam = (yaw, radius, target) => ({ yaw, pitch: 25, radius, target });
+const good = {
+  phone: { name: 'phone-portrait', width: 390 },
+  state: { layout: 'compact', touch: true, auto_scale: true },
+  m: { colours: 900 },
+  page: { overflow: false, touchAction: 'none' },
+  moves: { start: cam(45, 6, [0, 0, 0]), swipe: cam(60, 6, [0, 0, 0]), pan: cam(60, 6, [0, 0.5, 0]), pinch: cam(60, 2, [0, 0.5, 0]) },
+};
+const cases = {
+  good,
+  docked: { ...good, state: { layout: 'docked', touch: false, auto_scale: false }, page: { overflow: true, touchAction: 'auto' } },
+  still: { ...good, moves: { start: good.moves.start, swipe: cam(46, 6, [0, 0, 0]), pan: cam(46, 7, [0, 0, 0]), pinch: cam(46, 7, [0, 0, 0]) } },
+  blind: { ...good, moves: {} },
+};
+for (const [name, r] of Object.entries(cases)) for (const out of phoneVerdicts(r)) console.log(name.toUpperCase() + ' ' + out);
+console.log('DONE');
+" "${check}"
+t_case 'a compact, finger-sized phone that orbits, pans and pinches passes'
+t_assert_no_grep "${work}/out" '^GOOD '
+t_case "a docked editor at mouse size, a fixed scale, a page that scrolls sideways and a canvas the browser's fingers take fail"
+t_assert_grep "${work}/out" '^DOCKED the editor is docked, not compact$'
+t_assert_grep "${work}/out" '^DOCKED the editor did not take the finger-sized style$'
+t_assert_grep "${work}/out" '^DOCKED the render scale is fixed on a three-times backing store$'
+t_assert_grep "${work}/out" '^DOCKED the page scrolls sideways at 390 CSS pixels$'
+t_assert_grep "${work}/out" "^DOCKED the canvas's touch-action is auto: the browser takes the fingers$"
+t_case 'a swipe that barely turns, a two-finger drag that zooms instead of panning and a pinch that keeps the radius fail'
+t_assert_grep "${work}/out" '^STILL a 60 px swipe turned the orbit 1.00 degrees, under 5$'
+t_assert_grep "${work}/out" '^STILL a two-finger drag moved the target 0.0000 radii, under 0.02$'
+t_assert_grep "${work}/out" '^STILL a two-finger drag zoomed: radius 6.000 -> 7.000$'
+t_assert_grep "${work}/out" '^STILL spreading two fingers kept the radius at 1.000 of its start$'
+t_case 'a demo that reports no camera cannot be judged'
+t_assert_grep "${work}/out" '^BLIND the demo reports no camera$'
+
+suite_run node -e "
+const { colosseumVerdicts, offlineVerdicts, problemOf } = require(process.argv[1]);
+const out = [
+  ...colosseumVerdicts({ state: { model: 'Colosseum' }, m: { colours: 3000, dominant: 0.3, changed: 0.8 } }).map((v) => 'GOODCOL ' + v),
+  ...colosseumVerdicts({ state: { model: 'cube_on_plane' }, m: { colours: 3000, dominant: 0.3, changed: 0.05 } }).map((v) => 'CUBE ' + v),
+  ...offlineVerdicts({ m: { colours: 900 }, controlled: true }).map((v) => 'GOODOFF ' + v),
+  ...offlineVerdicts({ m: { colours: 1 }, controlled: false }).map((v) => 'GONE ' + v),
+];
+out.forEach((line) => console.log(line));
+const sw = { method: 'Log.entryAdded', params: { entry: { source: 'network', level: 'error', text: 'net::ERR_CONNECTION_REFUSED', url: 'http://127.0.0.1:1/sw.js' } } };
+console.log('ONLINE ' + problemOf(sw));
+console.log('OFFLINE ' + problemOf(sw, { offline: true }));
+const sky = { method: 'Runtime.consoleAPICalled', params: { type: 'warning', args: [{ type: 'string', value: 'Keeping the procedural sky: kloofendal_43d_clear_puresky/RT.png: HTTP 504' }] } };
+console.log('SKY ' + problemOf(sky, { offline: true }));
+" "${check}"
+t_case 'the Colosseum drawn passes; the cube still on screen fails on its name and its pixels'
+t_assert_no_grep "${work}/out" '^GOODCOL '
+t_assert_grep "${work}/out" '^CUBE the loaded model is cube_on_plane, not the Colosseum$'
+t_assert_grep "${work}/out" "^CUBE 5.0 % of pixels differ from the cube's forward frame, under 20 %: the cube is still drawn$"
+t_case 'an offline reload that draws under its worker passes; one that has neither fails on both'
+t_assert_no_grep "${work}/out" '^GOODOFF '
+t_assert_grep "${work}/out" '^GONE the reloaded page has no service worker$'
+t_assert_grep "${work}/out" '^GONE 1 colours offline, fewer than 256: nothing drawn$'
+t_case "sw.js unreachable is a problem online and the browser's update check offline; the unstaged sky's 504 offline is not"
+t_assert_grep "${work}/out" '^ONLINE network error: net::ERR_CONNECTION_REFUSED .http://127.0.0.1:1/sw.js.$'
+t_assert_grep "${work}/out" '^OFFLINE null$'
+t_assert_grep "${work}/out" '^SKY null$'
+
 t_summary

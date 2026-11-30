@@ -22,10 +22,12 @@ pub enum StudioIcon {
     Gauge,
     Keyboard,
     Layers,
+    Menu,
+    Close,
 }
 
 impl StudioIcon {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 13] = [
         Self::Cube,
         Self::Camera,
         Self::Sun,
@@ -37,6 +39,8 @@ impl StudioIcon {
         Self::Gauge,
         Self::Keyboard,
         Self::Layers,
+        Self::Menu,
+        Self::Close,
     ];
 }
 
@@ -139,6 +143,13 @@ pub fn shapes(icon: StudioIcon, rect: Rect, colour: Color32, pixels_per_point: f
         StudioIcon::Layers => vec![
             grid.closed(&[(12.0, 4.5), (21.0, 9.5), (12.0, 14.5), (3.0, 9.5)]),
             grid.open(&[(3.0, 14.5), (12.0, 19.5), (21.0, 14.5)]),
+        ],
+        StudioIcon::Menu => [6.0, 12.0, 18.0]
+            .map(|y| grid.open(&[(3.0, y), (21.0, y)]))
+            .to_vec(),
+        StudioIcon::Close => vec![
+            grid.open(&[(5.0, 5.0), (19.0, 19.0)]),
+            grid.open(&[(19.0, 5.0), (5.0, 19.0)]),
         ],
     }
 }

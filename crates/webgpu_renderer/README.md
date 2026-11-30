@@ -164,15 +164,18 @@ cargo run -p kataglyphis_webgpu_renderer --example export_shaders -- out_dir
 cargo run --release -p kataglyphis_webgpu_renderer --example trace_build -- model.gltf
 
 # The editor rendered headless to PNGs (default: 1600x900 at 100 % and 150 %, 2400x1350, the 800x600 docs iframe);
-# rt and pt render the ray- or path-traced mode, spp= and frames= set the path tracer's samples and frames
+# rt and pt render the ray- or path-traced mode, spp= and frames= set the path tracer's samples and frames;
+# phone is the browser under a finger (390x800@3,phone is an upright phone), sheet= opens its Scene, Inspector or Profiler
 cargo run -p kataglyphis_webgpu_renderer --example editor_snapshot -- out_dir \
-  [--model=scene.gltf] [--web-model=Colosseum-web.glb] [1600x900@1.5,sun,about,web,deferred,cloudy,pt,spp=2,pitch=0,zoom=4 ...]
+  [--model=scene.gltf] [--web-model=Colosseum-web.glb] [1600x900@1.5,sun,about,web,phone,sheet=scene,deferred,cloudy,pt,spp=2,pitch=0,zoom=4 ...]
 
 # Browser demo (drop a self-contained .glb onto the page; the Colosseum row fetches Colosseum-web.glb beside it)
 cargo build -p kataglyphis_webgpu_renderer --target wasm32-unknown-unknown --release
 wasm-bindgen target/wasm32-unknown-unknown/release/kataglyphis_webgpu_renderer.wasm \
   --out-dir crates/webgpu_renderer/web/pkg --target web
 python -m http.server 8931 --directory crates/webgpu_renderer/web
+# The same page as a site serves it, installable and offline: stamped with its content hash, with its service worker
+scripts/linux/webgpu-demo-stage.sh crates/webgpu_renderer/web/pkg /tmp/webgpu-demo
 ```
 
 Controls (also listed in the inspector's Camera tab): **W A S D** fly, **Q E**

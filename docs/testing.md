@@ -259,8 +259,10 @@ cargo test -p kataglyphis_webgpu_renderer --test tracer the_full_colosseum -- --
 
 ## The web demo in a browser
 
-`bash scripts/linux/ci-container-steps.sh web-browser [--frames DIR]` in the family image builds
-the wasm demo (release, `wasm-bindgen` pinned to `Cargo.lock`) and runs
+`bash scripts/linux/ci-container-steps.sh web-browser [--frames DIR] [--mobile-only]` in the family image builds
+the wasm demo (release, `wasm-bindgen` pinned to `Cargo.lock`), stages it as a site serves it
+(`scripts/linux/webgpu-demo-stage.sh`: the page, manifest, icons and service worker stamped with the build's
+content hash) with `Colosseum-web.glb` beside it (`fetch-models.sh --scenes --only Colosseum-web`), and runs
 `scripts/linux/webgpu-demo-browser.js` against it: the image's headless Chrome on SwiftShader's
 WebGPU (the hub's `webgpu-canvas-readback.js` flags and read-back, `check-docs-sidebars.js`'s launcher).
 It turns the camera to 5° so half the scene is sky and fixes the render scale at 1 (the browser
@@ -282,6 +284,26 @@ second frame back, and fails when:
 - the page logged any console error or warning, a browser log error or warning (WebGPU's
   validation messages arrive there) or an uncaught exception; Chrome's favicon 404 alone is let pass.
 
+After the five modes the same page, at the same 960x600:
+
+- loads the library's Colosseum row in the raster forward path (10 min at most): it fails when another model is
+  loaded, a load error shows, the frame has the cleared target's colours, or under 20 % of its pixels differ from the
+  cube's forward frame;
+- reads the PWA: Chrome's own manifest errors (`Page.getAppManifest`), `display: standalone`, `start_url` and `scope`
+  inside the demo's folder, a PNG icon of 192 px or more that decodes at its declared size and no icon that fails to
+  load, the worker's scope (the demo's folder), that it is active and controls the page, a 16-digit hash in the page's
+  `demo-version`, and the cache `webgpu-demo-<hash>` holding the page, the `?v=<hash>` module and wasm and the
+  Colosseum, with no older release's cache left.
+
+Then a phone, 390x844 and 844x390 CSS pixels at three device pixels each, `mobile` and touch emulated: it fails
+unless `demo_view()` reports the compact editor, finger-sized and with Auto render scale, the frame has colours, the
+page scrolls no wider than the screen, the canvas's `touch-action` is `none`, a 60 px swipe turns the orbit 5° or more,
+two fingers dragged 60 px together move the target 0.02 radii or more and the radius under 2 %, and two fingers spread
+from 60 to 180 px take the radius under 0.9 of its start. With `--frames` each phone leaves a screenshot of the page
+over its read-back. Last, the server is closed and the page reloaded: the worker must control it and the frame have
+colours. Offline, the browser's failed update check of `sw.js` and the unstaged sky's `504` are let pass.
+`--mobile-only` runs the phones alone.
+
 The traced modes are judged by those shadows, not by a share of changed pixels: a traced frame differs
 from forward by only 2.6 to 3.2 %, too close to any floor.
 
@@ -289,9 +311,10 @@ Every DevTools call into the page waits up to 3 min (`CALL_TIMEOUT_MS`), not the
 slow runner one path-traced frame held the page's main thread longer, and an unpolled call failed on
 `develop` and on a branch alike (2026-11-25).
 
-`--frames DIR` keeps each read-back as a PNG. `web-browser.yml` runs it on request (`[ci web]`,
+`--frames DIR` keeps each read-back as a PNG (the Colosseum's too) and each phone's screenshot. `web-browser.yml` runs it on request (`[ci web]`,
 `[ci browser]`) and by hand, and uploads the frames. `scripts/linux/tests/test-webgpu-demo-browser.sh`
-checks the verdicts and the console filter without a browser.
+checks the verdicts (the modes', the Colosseum's, the PWA's, the phones' and the offline reload's) and the console
+filter without a browser.
 
 Receipt, 2026-11-16 (Chrome for Testing 157.0.8103.38 in `:latest`, arm64 host, canvas 960x528):
 forward 1095 colours, deferred with FXAA 1474, clouds 4449 and 33.0 % changed; the ray tracer's black
@@ -300,6 +323,13 @@ tinted 28.3 (forward 0.8); no console or WebGPU message. The path-tracing kernel
 of its 124 s step, the others 3-7 s. The same views from
 `editor_snapshot` on lavapipe look alike, the clouds' grain included (the shared estimator's, fixed the
 same day: `CHANGELOG.md`).
+
+Receipt, 2026-11-30 (the same Chrome, x64 runner): the Colosseum 39736 colours and 98.0 % changed against forward
+after 248 s; the cache `webgpu-demo-<hash>` held eight entries, no manifest error; both phones compact and
+finger-sized at an auto scale of 0.5 and 0.6, canvases 390x797.8 and 844x343.8 CSS pixels on 1170x2394 and 2532x1032
+backing stores, the swipe 15°, the pan 0.09 radii, the pinch from 15.46 to 5.15; offline 1541 colours. Before the
+mobile view (OxidANT `664b6a3`) the same phones showed the editor in the top left third of the canvas and a header
+that scrolled the page sideways.
 
 ## vision_core in the browser
 

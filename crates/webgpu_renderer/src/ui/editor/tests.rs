@@ -14,6 +14,7 @@ const NATIVE: HostCaps = HostCaps {
     hot_reload: true,
     relaunch: true,
     vsync: true,
+    touch: false,
 };
 
 /// The editor, the data a host hands it, and a frame loop in the host's order.
@@ -610,5 +611,6 @@ fn the_outliner_eye_switches_the_clouds_and_their_row_opens_the_clouds_section()
 
 mod adapter;
 mod combined;
+mod compact;
 mod quality;
 mod settings;

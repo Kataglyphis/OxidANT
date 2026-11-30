@@ -1,0 +1,16 @@
+{
+  "name": "Kataglyphis WebGPU glTF demo",
+  "short_name": "WebGPU demo",
+  "description": "OxidANT's WebGPU renderer and its editor in the browser: glTF scenes, raster, ray and path tracing.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b1510",
+  "theme_color": "#2ad488",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

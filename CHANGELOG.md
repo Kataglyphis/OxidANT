@@ -13,6 +13,39 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-11-30, the web demo on a phone, installable and offline: BeschleunigerBallett's mobile-view and PWA items)
+
+- The compact editor (`ui/editor/compact.rs`): a window under 520 points, or under 480 points high beneath a finger
+  (`layout::is_compact`), folds the menu bar into one Menu (the Scene, Inspector and Profiler sheets, then File, View,
+  Render and Help) and opens a dock as a sheet over the scene's left part, up to 430 points, instead of dropping it; the
+  scene keeps the whole room between the bars. A row picked on the Scene sheet opens its Inspector sheet.
+- `HostCaps::touch`: the browser sets it from `(pointer: coarse)`, and the editor takes `theme::touch_style`, every
+  frame-height row, button and menu entry 44 points high. `StudioIcon::Menu` and `StudioIcon::Close`.
+- Two fingers dragged together pan the orbit's target with their midpoint (`OrbitController::apply_pan`, 0.0015 radii per
+  point); a pinch now measures from the spread at which the second finger landed, so the first move pinches too.
+- A canvas over two device pixels per CSS pixel, a phone's, starts with Auto render scale on whatever the preset.
+- egui lays out over the surface's asked size, not winit's: under Chrome's device emulation winit reported a phone's
+  canvas in the host's pixels, and the editor sat in the top left third of its three-times backing store.
+- The page: `touch-action: none` on the canvas (winit sets none, so a finger scrolled the page), one short header row on
+  a phone, the touch hints in the status, a web app manifest (`display: standalone`, icons of 192 and 512 px from
+  `images/logo.png`, and `images/logo.svg`) and a service worker, `web/sw.js`: it precaches the page, the manifest, the
+  icons, the module and the wasm under the build's content hash (`?v=<hash>`, cache `webgpu-demo-<hash>`), the sky where
+  it is staged, caches a `.glb` when it loads, serves the page from the network first and from the cache offline, and
+  deletes an older release's cache. `scripts/linux/webgpu-demo-stage.sh <pkg dir> <site dir>` stages the page as a site
+  serves it and stamps the hash; the unstaged page registers no worker.
+- `demo_view()` reports `model`, `loading`, `notice`, `layout`, `touch`, `auto_scale`, `scale` and the orbit `camera`;
+  `editor_snapshot` takes `phone` and `sheet=NAME`.
+- `web-browser.yml` checks the staged site: after the five modes it loads the Colosseum (Colosseum-web v2, meshopt) and
+  checks its frame, the manifest (Chrome's own errors too), the icons, the worker's scope and control and what its cache
+  holds, then a phone at 390x844 and 844x390 CSS pixels at three device pixels each with touch (the compact,
+  finger-sized editor, auto scale, no sideways scroll, a swipe, a two-finger pan and a pinch, a screenshot each), then a
+  reload with the server gone.
+
+### Changed (2026-11-30, the browser's Colosseum is AssetANT's Colosseum-web v2)
+
+- `resources/scenes/scenes.lock` pins `Colosseum-web-v2`: gltfpack's `EXT_meshopt_compression`, 25.1 MB against v1's
+  61.2. The page's picker says so.
+
 ### Changed (2026-11-30, GenAI runs on the chain ORT outside the image: OmniAccelerANT TP-W2.1)
 
 - GenAI opens ORT by bare name (`dlopen("libonnxruntime.so")`), so an installed package would find no ORT or a

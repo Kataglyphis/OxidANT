@@ -21,7 +21,7 @@ t_assert_eq "--lock ${repo}/resources/scenes/scenes.lock --extract --only Coloss
 t_case 'the scene lock pins both Colosseums by SHA-256, in the format the fetcher reads'
 rows="$(grep -v '^#' "${repo}/resources/scenes/scenes.lock")"
 t_assert_contains "${rows}" 'Colosseum-gltf-v1/Colosseum-gltf.tar.xz' 'the native scene'
-t_assert_contains "${rows}" 'Colosseum-web-v1/Colosseum-web.tar.xz' 'the browser scene'
+t_assert_contains "${rows}" 'Colosseum-web-v2/Colosseum-web.tar.xz' 'the browser scene'
 t_assert_eq 2 "$(grep -cE '^[0-9a-f]{64}  [^ ]+\.tar\.xz +https://' <<< "${rows}")" 'two well-formed rows'
 
 t_summary

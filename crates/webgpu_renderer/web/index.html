@@ -2,8 +2,14 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- The staged build's content hash (scripts/linux/webgpu-demo-stage.sh); the unstaged page keeps the placeholder and no service worker. -->
+  <meta name="demo-version" content="__DEMO_VERSION__">
+  <meta name="theme-color" content="#2ad488">
   <title>Kataglyphis WebGPU glTF demo</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
   <style>
     /* Kataglyphis brand palette - mirrors docs/source/_static/css/custom.css so
        the standalone demo (and its docs iframe) reads as part of the site. */
@@ -21,6 +27,8 @@
     html, body {
       margin: 0;
       height: 100%;
+      /* A finger at the page's edge must not pull it or bounce it. */
+      overscroll-behavior: none;
       background:
         radial-gradient(1200px 600px at 50% -10%, rgba(106, 240, 173, 0.12), transparent 60%),
         linear-gradient(180deg, var(--bg-top) 0%, var(--bg-bottom) 100%);
@@ -34,8 +42,9 @@
       display: flex;
       align-items: center;
       gap: 0.75rem;
-      padding: 0.7rem 1.2rem;
+      padding: 0.7rem max(1.2rem, env(safe-area-inset-right)) 0.7rem max(1.2rem, env(safe-area-inset-left));
       flex: none;
+      min-width: 0;
       background: linear-gradient(135deg, var(--brand-accent), var(--brand-accent-strong));
       color: #08251a;
       box-shadow: 0 4px 18px rgba(15, 60, 40, 0.35);
@@ -67,6 +76,9 @@
     header #scene:focus-visible { outline: 2px solid #06231a; outline-offset: 1px; }
     header #status {
       margin-left: auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
       font-size: 0.82rem;
       font-weight: 600;
       padding: 0.2rem 0.7rem;
@@ -77,7 +89,16 @@
     }
 
     #demo { flex: 1 1 auto; min-height: 0; }
-    #demo canvas { display: block; outline: none; width: 100%; height: 100%; }
+    /* winit sets no touch-action: without it a phone pans and zooms the page under the finger that orbits. */
+    #demo canvas { display: block; outline: none; width: 100%; height: 100%; touch-action: none; }
+
+    /* A phone either way up: one short row, the brand's tail and the drop hint gone, the status cut. */
+    @media (max-width: 600px), (max-height: 500px) {
+      header { gap: 0.5rem; padding-top: 0.35rem; padding-bottom: 0.35rem; }
+      header .hint, header .brand .long { display: none; }
+      header #scene { max-width: 40vw; }
+      header #status { font-size: 0.72rem; }
+    }
 
     #unsupported {
       padding: 1.4rem 1.6rem;
@@ -111,7 +132,7 @@
 </head>
 <body>
   <header>
-    <span class="brand">Kataglyphis <span class="spark">&#9670;</span> WebGPU + glTF demo</span>
+    <span class="brand">Kataglyphis <span class="spark">&#9670;</span><span class="long"> WebGPU + glTF demo</span></span>
     <span class="hint">drop a self-contained <code>.glb</code> anywhere to view it</span>
     <select id="scene" title="Switch the loaded showcase scene" disabled>
       <option>Shadows (cube on plane)</option>
@@ -119,7 +140,7 @@
       <option>Animation</option>
       <option>Morph targets</option>
       <option>Unlit</option>
-      <option>Colosseum (fetches 58 MiB)</option>
+      <option>Colosseum (fetches 25 MB)</option>
     </select>
     <span id="status">checking WebGPU support&#8230;</span>
   </header>
@@ -148,6 +169,15 @@
     window.addEventListener('unhandledrejection', (e) => append('unhandledrejection', [e.reason]));
 
     const statusEl = document.getElementById('status');
+    const version = document.querySelector('meta[name="demo-version"]').content;
+    // A staged build names its module and wasm by its hash, so a cached copy of another release never answers for them.
+    const staged = /^[0-9a-f]{16}$/.test(version);
+    const query = staged ? `?v=${version}` : '';
+    const finger = matchMedia('(pointer: coarse)').matches;
+    if (staged && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+        .catch((err) => console.warn('The demo has no offline copy: ' + err));
+    }
     const select = document.getElementById('scene');
     const showUnsupported = (status) => {
       // Graceful fallback instead of a silently black canvas.
@@ -157,7 +187,9 @@
     };
     // The demo reports through these hooks (src/app/web.rs); the page owns its DOM.
     window.webgpuDemoReady = () => {
-      statusEl.textContent = 'WASD to fly · right-drag to look · drag to orbit';
+      statusEl.textContent = finger
+        ? 'drag to orbit · pinch to zoom · two fingers to pan'
+        : 'WASD to fly · right-drag to look · drag to orbit';
       select.disabled = false;
     };
     window.webgpuDemoFailed = (reason) => {
@@ -177,9 +209,9 @@
       showUnsupported('unsupported browser');
     } else {
       statusEl.textContent = 'starting WebGPU…';
-      const module = await import('./pkg/kataglyphis_webgpu_renderer.js');
+      const module = await import(`./pkg/kataglyphis_webgpu_renderer.js${query}`);
       const init = module.default;
-      init().then(() => {
+      init({ module_or_path: `./pkg/kataglyphis_webgpu_renderer_bg.wasm${query}` }).then(() => {
         // Option order is the editor library's: the showcase scenes, then the Colosseum.
         select.addEventListener('change', () => {
           module.select_demo_scene(select.selectedIndex);

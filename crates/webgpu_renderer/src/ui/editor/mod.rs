@@ -1,6 +1,7 @@
 //! The Studio Pro editor, BeschleunigerBallett's docked C++ editor in egui; one module per dock.
 
 mod chip;
+mod compact;
 mod docks;
 mod host;
 mod inspector;
@@ -16,6 +17,7 @@ mod windows;
 
 use egui::{Context, Rect, Ui};
 
+pub use compact::Sheet;
 pub use host::{
     DeviceInfo, FrameHistory, ModelSource, RendererSettings, SceneStats, SceneStatus,
     FRAME_HISTORY, FRAME_RATE_WINDOW,
@@ -189,6 +191,14 @@ pub struct Editor {
     default_prefs: DockPrefs,
     /// What this pass asks of the host, handed out with its output.
     actions: Vec<EditorAction>,
+    /// The last pass folded the bar into one menu and the docks into [`Self::sheet`].
+    compact: bool,
+    /// The dock a compact editor shows over the scene, if any.
+    sheet: Option<Sheet>,
+    /// The context carries [`theme::touch_style`]; set from the host's pointer, once.
+    ///
+    /// [`theme::touch_style`]: crate::ui::theme::touch_style
+    touch_sized: bool,
 }
 
 impl Default for Editor {
@@ -203,6 +213,9 @@ impl Default for Editor {
             library: LibraryState::default(),
             default_prefs: DockPrefs::default(),
             actions: Vec::new(),
+            compact: false,
+            sheet: None,
+            touch_sized: false,
         }
     }
 }
@@ -229,10 +242,32 @@ impl Editor {
         self.selection
     }
 
-    /// Selects `object` in the outliner, which opens its inspector tab.
+    /// Selects `object` in the outliner, which opens its inspector tab, on a phone as the sheet.
     pub fn select(&mut self, object: SceneObject) {
         self.selection = object;
         self.prefs.show_inspector = true;
+        if self.compact {
+            self.sheet = Some(Sheet::Inspector);
+        }
+    }
+
+    /// The last pass laid out for a phone: one menu, the docks as a sheet over the scene.
+    pub fn is_compact(&self) -> bool {
+        self.compact
+    }
+
+    /// The dock a compact editor shows over the scene.
+    pub fn sheet(&self) -> Option<Sheet> {
+        self.sheet
+    }
+
+    pub fn open_sheet(&mut self, sheet: Option<Sheet>) {
+        self.sheet = sheet;
+    }
+
+    /// The rows and buttons are finger-sized.
+    pub fn is_touch_sized(&self) -> bool {
+        self.touch_sized
     }
 
     pub fn show_about(&mut self) {
@@ -266,6 +301,7 @@ impl Editor {
         esc_armed: bool,
     ) -> EditorOutput {
         let was_visible = self.visible;
+        self.size_for(ui, cx.caps.touch);
         self.actions = keys::shortcuts(ui.ctx(), esc_armed, cx.caps, &mut self.visible);
         if self.visible && !was_visible {
             self.library.scroll_to_loaded();
@@ -278,15 +314,39 @@ impl Editor {
                 actions: std::mem::take(&mut self.actions),
             };
         }
-        menu_bar::show(ui, self, cx);
+        self.compact = layout::is_compact(frame.size(), cx.caps.touch);
+        if self.compact {
+            compact::menu_bar(ui, self, cx);
+        } else {
+            menu_bar::show(ui, self, cx);
+        }
         status_bar::show(ui, cx);
-        let scene = self.docks(ui, cx);
+        let scene = if self.compact {
+            // No splitter shows, so none may keep a drag for the docked layout to resume.
+            self.drags = [SplitterDrag::default(); 3];
+            let scene = ui.available_rect_before_wrap();
+            compact::sheet(ui, self, cx, scene);
+            scene
+        } else {
+            self.docks(ui, cx)
+        };
         chip::paint(ui, scene, cx);
         windows::show(ui.ctx(), self, cx);
         EditorOutput {
             viewport: layout::viewport_of(scene, frame),
             actions: std::mem::take(&mut self.actions),
         }
+    }
+
+    /// A finger's style once the host says its pointer is one; egui's areas and menus read the context's, the bars this pass's.
+    fn size_for(&mut self, ui: &mut Ui, touch: bool) {
+        if touch == self.touch_sized {
+            return;
+        }
+        self.touch_sized = touch;
+        let style = crate::ui::theme::style_for(touch);
+        ui.ctx().set_style_of(egui::Theme::Dark, style.clone());
+        ui.set_style(style);
     }
 
     /// A hidden editor holds no focus and no drag, so neither resumes when it comes back.
