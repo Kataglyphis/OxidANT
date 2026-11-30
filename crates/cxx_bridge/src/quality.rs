@@ -233,4 +233,17 @@ mod tests {
         stray.raster_path = ffi::RasterPath { repr: 9 };
         assert!(matching_preset(stray).custom);
     }
+
+    #[test]
+    fn every_fxaa_mode_crosses_to_render_cores() {
+        let mut knobs = row(ffi::QualityPreset::High).knobs;
+        for (mode, core_mode) in [
+            (ffi::FxaaMode::Off, CoreFxaaMode::Off),
+            (ffi::FxaaMode::Deferred, CoreFxaaMode::Deferred),
+            (ffi::FxaaMode::Always, CoreFxaaMode::Always),
+        ] {
+            knobs.fxaa = mode;
+            assert_eq!(core(knobs).map(|knobs| knobs.fxaa), Some(core_mode));
+        }
+    }
 }
