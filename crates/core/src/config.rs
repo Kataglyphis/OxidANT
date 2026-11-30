@@ -38,7 +38,6 @@ macro_rules! env_cached {
 // Preprocessing
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code)]
 pub enum PreprocessMode {
     Letterbox,
     #[default]
@@ -47,7 +46,6 @@ pub enum PreprocessMode {
 
 env_cached!(
     /// `KATAGLYPHIS_PREPROCESS`: `"letterbox"` | `"stretch"` (default `"stretch"`).
-    #[allow(dead_code)]
     pub fn preprocess_mode -> PreprocessMode, || {
         parse_preprocess(std::env::var("KATAGLYPHIS_PREPROCESS").ok().as_deref())
     }

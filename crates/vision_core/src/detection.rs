@@ -1,6 +1,5 @@
 /// A single detection in *original image pixel coordinates*; `kataglyphis_core::detection` re-exports it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-#[allow(dead_code)]
 pub struct Detection {
     pub x1: f32,
     pub y1: f32,

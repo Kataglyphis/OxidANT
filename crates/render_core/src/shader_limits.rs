@@ -4,57 +4,50 @@
 pub const LIMITS_SLANG: &str = include_str!("../../../shaders/common/limits.slang");
 
 /// Shadow cascades, one light_space matrix each.
-#[allow(
-    clippy::panic,
-    reason = "a const-evaluation panic is a compile error, never a runtime one"
-)]
-pub const CASCADE_COUNT: usize = match slang_int(LIMITS_SLANG, "CASCADE_COUNT") {
-    Some(value) => value as usize,
-    None => panic!("limits.slang declares no `static const int CASCADE_COUNT = <n>;`"),
-};
+pub const CASCADE_COUNT: usize = declared(slang_int(LIMITS_SLANG, "CASCADE_COUNT")) as usize;
+const _: () = assert!(
+    slang_int(LIMITS_SLANG, "CASCADE_COUNT").is_some(),
+    "limits.slang declares no `static const int CASCADE_COUNT = <n>;`"
+);
 
 /// The widest PCF kernel radius.
-#[allow(
-    clippy::panic,
-    reason = "a const-evaluation panic is a compile error, never a runtime one"
-)]
-pub const MAX_PCF_RADIUS: u32 = match slang_int(LIMITS_SLANG, "MAX_PCF_RADIUS") {
-    Some(value) => value,
-    None => panic!("limits.slang declares no `static const int MAX_PCF_RADIUS = <n>;`"),
-};
+pub const MAX_PCF_RADIUS: u32 = declared(slang_int(LIMITS_SLANG, "MAX_PCF_RADIUS"));
+const _: () = assert!(
+    slang_int(LIMITS_SLANG, "MAX_PCF_RADIUS").is_some(),
+    "limits.slang declares no `static const int MAX_PCF_RADIUS = <n>;`"
+);
 
 /// glTF's alpha modes as both renderers' materials code them, which C++ includes too.
 pub const ALPHA_MODE_SLANG: &str = include_str!("../../../shaders/common/alpha_mode.slang");
 
 /// OPAQUE: alpha is ignored.
-#[allow(
-    clippy::panic,
-    reason = "a const-evaluation panic is a compile error, never a runtime one"
-)]
-pub const ALPHA_OPAQUE: u32 = match slang_int(ALPHA_MODE_SLANG, "ALPHA_OPAQUE") {
-    Some(value) => value,
-    None => panic!("alpha_mode.slang declares no `static const int ALPHA_OPAQUE = <n>;`"),
-};
+pub const ALPHA_OPAQUE: u32 = declared(slang_int(ALPHA_MODE_SLANG, "ALPHA_OPAQUE"));
+const _: () = assert!(
+    slang_int(ALPHA_MODE_SLANG, "ALPHA_OPAQUE").is_some(),
+    "alpha_mode.slang declares no `static const int ALPHA_OPAQUE = <n>;`"
+);
 
 /// MASK: cut out below the cutoff.
-#[allow(
-    clippy::panic,
-    reason = "a const-evaluation panic is a compile error, never a runtime one"
-)]
-pub const ALPHA_MASK: u32 = match slang_int(ALPHA_MODE_SLANG, "ALPHA_MASK") {
-    Some(value) => value,
-    None => panic!("alpha_mode.slang declares no `static const int ALPHA_MASK = <n>;`"),
-};
+pub const ALPHA_MASK: u32 = declared(slang_int(ALPHA_MODE_SLANG, "ALPHA_MASK"));
+const _: () = assert!(
+    slang_int(ALPHA_MODE_SLANG, "ALPHA_MASK").is_some(),
+    "alpha_mode.slang declares no `static const int ALPHA_MASK = <n>;`"
+);
 
 /// BLEND: composited back to front.
-#[allow(
-    clippy::panic,
-    reason = "a const-evaluation panic is a compile error, never a runtime one"
-)]
-pub const ALPHA_BLEND: u32 = match slang_int(ALPHA_MODE_SLANG, "ALPHA_BLEND") {
-    Some(value) => value,
-    None => panic!("alpha_mode.slang declares no `static const int ALPHA_BLEND = <n>;`"),
-};
+pub const ALPHA_BLEND: u32 = declared(slang_int(ALPHA_MODE_SLANG, "ALPHA_BLEND"));
+const _: () = assert!(
+    slang_int(ALPHA_MODE_SLANG, "ALPHA_BLEND").is_some(),
+    "alpha_mode.slang declares no `static const int ALPHA_BLEND = <n>;`"
+);
+
+/// A declared limit; each const's `assert!` beside it turns a missing one into a compile error.
+const fn declared(value: Option<u32>) -> u32 {
+    match value {
+        Some(value) => value,
+        None => 0,
+    }
+}
 
 /// The value of the first `static const int <name> = <digits>;` line of `source`, or `None`.
 #[must_use]
@@ -157,6 +150,12 @@ mod tests {
             slang_int("static const int A = 4294967295;\n", "A"),
             Some(u32::MAX)
         );
+    }
+
+    #[test]
+    fn a_declared_limit_is_its_value_and_a_missing_one_is_zero() {
+        assert_eq!(declared(Some(7)), 7);
+        assert_eq!(declared(None), 0);
     }
 
     #[test]
