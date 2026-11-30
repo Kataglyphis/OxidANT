@@ -81,5 +81,10 @@ test = true
 name = "editor_snapshot"
 test = true
 
+# Its option parser and camera have unit tests.
+[[example]]
+name = "headless_render"
+test = true
+
 [lints]
 workspace = true
