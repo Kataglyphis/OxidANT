@@ -222,3 +222,66 @@ The loop itself (config, runner wrappers, `scripts/agentic-loop/`) is not set up
 Copy-and-edit templates live in ANTfrastructure's `shared/agentic-loop/templates/`; a
 consumer supplies this file, a config JSON, thin runner wrappers, and optionally
 per-engine system prompts.
+
+## Target parity (OmniAccelerANT owner plan 2026-11-30)
+
+The OxidANT half of OmniAccelerANT's target-parity plan: same feature IDs on every target, an agentic LLM, a clean
+frontend. The owner's decisions and the app's rows: OmniAccelerANT `BACKLOG.md` § *Open — target parity*; the IDs
+match. Owner decisions that bind here: the agent loop lives in Rust here, shared by the app, ObservANT `/ask` and
+the browser; read tools run freely and every action asks first; Qwen3-0.6B is the baseline model; no MCP; a named
+device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 row *CUDA still loads the old way*.
+
+- [ ] **TP-W4.1: the devices this package and host can load, and a `device` on `WebcamStreamConfig`** (M, ★★★).
+      A bridge call lists the registered providers that pass a one-kernel probe; `WebcamStreamConfig`
+      (`src/api/webcam.rs`) gains a `device` field instead of the `KATAGLYPHIS_ORT_DEVICE` variable; text providers
+      come from the same list. Regenerate OmniAccelerANT's `lib/src/rust` in the same pin move. Done when a test
+      lists only loadable devices and a named device that cannot load fails by name.
+- [ ] **TP-W6.2: tool calls in `crates/text`** (L, ★★★). The `tool` role already passes (`crates/text/src/lib.rs`,
+      `ChatMessage` and `ROLES`). Add `tools`, `tool_choice`, `tool_calls` and `tool_call_id`: the endpoint sends
+      tools and keeps a `tool_calls` finish (`endpoint.rs` reads it as `Stop` today); GenAI passes tools to the chat
+      template (`genai.rs` passes null tools), parses the calls and forces them with llguidance; bridge types.
+      Depends on hub CON308. Done when the hub's tool-call cases replay on both backends.
+- [ ] **TP-W6.3: the agent loop in Rust** (L, ★★★). Multi-step with a step, token and time budget; cancel from any
+      thread; a timeout per tool; an event stream (piece, tool_call, tool_result, done, failed) and a trace. One crate
+      for the app's bridge, ObservANT `/ask` and wasm. Depends on TP-W6.2. Done when a fake model's fixed call
+      sequence runs against a mocked registry natively and in wasm, and cancel and each budget end it.
+- [ ] **TP-W6.4: a detection history the agent's tools read** (M, ★★★). The webcam engine keeps detections and
+      per-class counts over a time window, with the EP that ran them, behind a bridge call. OmniAccelerANT's tool
+      registry (its TP-W6.4) reads it. Depends on TP-W6.3 and TP-W4.1. Done when a test reads counts over a window
+      from a test-pattern stream.
+- [ ] **TP-W6.7: llguidance and tools in the browser** (L, ★★). llguidance in `kataglyphis_text_web` produces the
+      token mask the hub's `ort-web-generate.mjs` applies (hub CON316), the chat template gets the tools, and the loop
+      of TP-W6.3 runs as wasm. Lifts the browser's `json_schema_unsupported` refusal (owner decision). Depends on hub
+      CON308. Done when the browser answers the tiny model's schema case and a tool-call case.
+- [ ] **TP-W6.8: an agentic `/ask`** (M, ★★). ObservANT's `/ask` answers once (`crates/observant/src/ask.rs`); it runs
+      the TP-W6.3 loop over ObservANT's state (visits, summary, status) with the read tools; actions ask first.
+      Local model first, a configured endpoint second, and the answer names which one answered. Depends on TP-W6.3.
+      Done when a packaged ObservANT answers a question that needs two tool calls.
+- [ ] **TP-W2.4: local text on Android** (L, ★★). `text_local_available` and the GenAI path are
+      `cfg(any(target_os = "linux", windows))` (`src/api/text.rs`); widen them to Android once the image builds
+      GenAI for Android (hub LAI-H6). Done when the APK on the emulator decodes the tiny model locally.
+- [ ] **TP-W5.3: Android detection on the chain ORT with XNNPACK** (L, ★★). The image's Android ORT in the Rust
+      core, `DetectionEvent`s to the plugin's appsink tee (OmniAccelerANT TP-W5.3); tract runs today. Done when the
+      emulator check reports the ORT backend on a test-pattern frame.
+- [ ] **TP-W5.4: move ObservANT's libcamerasrc capture into `crates/media`** (M, ★★). `crates/observant/src/capture.rs`
+      already builds `libcamerasrc` with caps and device discovery (`capture/logic.rs`); move it, do not rewrite it,
+      so the app's webcam engine opens a Pi CSI camera. Done when ObservANT and the webcam engine share that source
+      and its tests move with it.
+- [ ] **TP-W8.5: the ESP32 protocol crate as wasm for Web Serial** (M, ★★). `crates/esp32-protocol` is `no_std`;
+      build it for wasm32 with a JS binding, so the browser frames and parses the same messages as the desktop
+      bridge. Done when its cases replay in node bit for bit against native.
+- [b] **TP-W3.7: a `tensorrt` device** (M, ★★). A `tensorrt` row beside `cuda` in the device parse
+      (`crates/inference/src/person_detection/ort_backend.rs`) and `crates/inference/src/ort_plugin.rs`, on the hub's
+      TensorRT plugin EP. Blocked on TP-W3.6. Done when a request by name registers it or fails by name, and a
+      receipt on the owner's RTX 2080 shows the detector's operators on `TensorrtExecutionProvider`.
+- [b] **TP-W7.2: a Hailo backend through libhailort** (L, ★). libhailort directly, not GStreamer `hailonet`, which
+      Windows lacks: a verified library path, `/dev/hailo0`, the HEF, decoding through `vision_core`. A `hailo` device
+      is opt-in, labelled "Hailo (experimental, unverified)" on x64, offered only when a device is found, never chosen
+      by `auto`, and a failing device errors instead of falling back. Blocked on the HEF (hub CON315). Done when the
+      Pi 5 AI HAT+ 2 (Hailo-10H) matches the CPU's cats on `two_cats.jpg`.
+- [ ] **TP-W11.1: a `qnn` device** (M, ★). Snapdragon X on Windows arm64; the hub's Linux arm64 `:latest` ships the
+      QNN plugin EP too, so one row serves both. Needs a QDQ model (ModelANT). Done when a Snapdragon receipt shows
+      the detector on QNN.
+- [ ] **TP-W11.3: a `migraphx` device on Windows** (M, ★). `migraphx` parses on Linux only today; register the
+      `:winamd64-rocm` plugin module (hub CON314) on Windows for win-x64-amd parity. Done when a receipt on the
+      RX 9070 XT under Windows shows the detector on MIGraphX.
