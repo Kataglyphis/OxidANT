@@ -32,7 +32,7 @@ dependencies](#targets-and-their-system-dependencies)). Every crate, what `src/`
 `tests/` hold, and the two vendored crates under `third_party/`:
 [`docs/crates.md`](docs/crates.md). The crates are `crates/accel_bridge`, `crates/assets`, `crates/bridge_support`,
 `crates/burn_demos`, `crates/cli`, `crates/core`, `crates/cxx_bridge`, `crates/esp32`, `crates/esp32-protocol`,
-`crates/gui`, `crates/inference`, `crates/media`, `crates/observant`, `crates/render_core`, `crates/telemetry`,
+`crates/gui`, `crates/inference`, `crates/media`, `crates/observant`, `crates/py_bridge`, `crates/render_core`, `crates/telemetry`,
 `crates/text`, `crates/text_web`, `crates/vision_core`, `crates/vision_core_web` and `crates/webgpu_renderer`;
 the root package's modules are `src/api` (the flutter_rust_bridge surface) and `src/platform`. The tooling submodule, `third_party/ANTfrastructure`,
 is **the ground truth for every container and PowerShell concern**; read § 2 before
@@ -62,6 +62,10 @@ into each of them **in the same change**:
   linked and shipped for one function.
   It links only wgpu-free crates: `crates/assets` and `crates/render_core`, where a renderer module
   moves, re-exported under its old path, in the change that bridges it, and `crates/bridge_support`.
+- [OrchestrANT](https://github.com/Kataglyphis/OrchestrANT), for OmniAccelerANT's two tasks and devices in Python:
+  `crates/py_bridge` (`kataglyphis_py_bridge`), plain Rust its PyO3 module `orchestrant._oxidant` (OrchestrANT's
+  `native/`) calls through a path dependency on the submodule. Its `devices()`, `Detector`, `Generator` and `Board`
+  are that repository's API, and the module's own lock starts from this one.
 - [AccelerANTgine](https://github.com/Kataglyphis/AccelerANTgine), for its text pilot:
   `crates/accel_bridge` (`kataglyphis_accel_bridge`) through Corrosion, as BeschleunigerBallett imports its
   bridge, with the files `src/text.rs` and `src/diagnostics.rs` in the C++ namespace

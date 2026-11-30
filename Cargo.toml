@@ -21,6 +21,7 @@ members = [
     "crates/text_web",
     "crates/bridge_support",
     "crates/accel_bridge",
+    "crates/py_bridge",
 ]
 
 [workspace.package]

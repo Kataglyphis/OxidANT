@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-11-30, `crates/py_bridge`: OmniAccelerANT's devices and tasks for OrchestrANT's Python)
+
+- `kataglyphis_py_bridge`, the plain Rust behind OrchestrANT's PyO3 module: the detector on `auto`, every ORT device
+  this target parses (`cpu`, `cuda`, `migraphx` or `directml`, `xnnpack`, `dnnl`) and `tract`, the chain GenAI
+  pulled piece by piece, and the ESP32-S3-EYE link with its events queued for polling. A named device runs or fails;
+  only `auto` falls back to tract, with ORT's reason. In `:winamd64` the module OrchestrANT builds over it finds both
+  cats on `auto`, `cpu` and `tract` and loads the chain GenAI, under Python 3.15.
+
 ### Changed (2026-11-30, GenAI runs on the chain ORT outside the image: OmniAccelerANT TP-W2.1)
 
 - GenAI opens ORT by bare name (`dlopen("libonnxruntime.so")`), so an installed package would find no ORT or a
