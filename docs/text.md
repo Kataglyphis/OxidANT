@@ -18,6 +18,9 @@ The CLI and the flutter_rust_bridge surface use it; OmniAccelerANT's AI Playgrou
   loads OxidANT's code ships one beside its library (`genai::module_dir`, through the hub's
   `loaded_module.rs`). There is no bare-name fallback, which would take whatever copy the loader
   finds first.
+  GenAI itself opens ORT by bare name, so before loading it the crate loads the verified chain ORT by
+  path (`kataglyphis_core::ort_dylib::chain_ort_path`, the search `ort` uses); GenAI then takes that
+  one. Without a chain ORT the load fails with `LibraryUnavailable`, never on a foreign copy.
 - **`endpoint::Endpoint`** talks to an OpenAI-compatible server: `/v1/chat/completions` with a
   server-sent stream, and `/v1/embeddings`. `EndpointChoice` resolves it in the hub tools' order:
   a URL, `LLM_BASE_URL` or `OLLAMA_BASE_URL`, a backend named in

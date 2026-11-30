@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-11-30, GenAI runs on the chain ORT outside the image: OmniAccelerANT TP-W2.1)
+
+- GenAI opens ORT by bare name (`dlopen("libonnxruntime.so")`), so an installed package would find no ORT or a
+  foreign one. `kataglyphis_text` now loads the verified chain ORT by path before GenAI, and GenAI reuses it
+  (checked in `:latest` with `LD_DEBUG=files`: no second ORT is opened).
+- The chain-ORT search and its source-path check move from `kataglyphis_inference::ort_runtime` to
+  `kataglyphis_core::ort_dylib`, with `chain_ort_path()`; `ort_runtime` keeps its API over them.
+
 ### Added (2026-11-30, `headless_render` draws another renderer's view: BeschleunigerBallett's brightness item)
 
 - `examples/headless_render.rs` takes `--eye X,Y,Z --yaw DEG --pitch DEG` (a fly camera's angles, yaw -90 looking

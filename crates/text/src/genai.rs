@@ -263,9 +263,23 @@ pub fn module_dir() -> Option<PathBuf> {
     path.parent().map(Path::to_path_buf)
 }
 
+/// Loads the verified chain ORT by path first: GenAI opens ORT by bare name and then reuses this one instead.
+fn preload_chain_ort() -> Result<(), String> {
+    static ORT: OnceLock<Result<libloading::Library, String>> = OnceLock::new();
+    ORT.get_or_init(|| {
+        let path = kataglyphis_core::ort_dylib::chain_ort_path()?;
+        // SAFETY: ORT's initialisers run here and make no assumption about the loading program.
+        unsafe { libloading::Library::new(&path) }.map_err(|e| format!("{}: {e}", path.display()))
+    })
+    .as_ref()
+    .map(|_| ())
+    .map_err(Clone::clone)
+}
+
 fn api() -> Result<&'static Api, TextError> {
     static API: OnceLock<Result<Api, String>> = OnceLock::new();
     API.get_or_init(|| {
+        preload_chain_ort()?;
         let exe_dir = std::env::current_exe()
             .ok()
             .and_then(|p| p.parent().map(Path::to_path_buf));
