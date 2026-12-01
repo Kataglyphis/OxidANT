@@ -1,7 +1,10 @@
 #requires -Version 7.0
 # The x64 lane's tests in the container; the renderer's are only built here, for Invoke-HostTests.ps1 to run.
 [CmdletBinding()]
-param()
+param(
+  # Also fetch llm.lock's -dml archives, which no test of this lane loads.
+  [switch]$IncludeDirectML
+)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -16,7 +19,7 @@ if (-not $env:KATAGLYPHIS_REQUIRE_GENAI) { $env:KATAGLYPHIS_REQUIRE_GENAI = '1' 
 & (Join-Path $PSScriptRoot 'Get-Models.ps1')
 # The text contract's model goes outside resources\, which Build-Windows.ps1 copies into the bundle.
 $llmModels = Join-Path $repoRoot 'target\llm-models'
-& (Join-Path $PSScriptRoot 'Get-Models.ps1') -Lock (Join-Path $repoRoot 'resources\models\llm.lock') -Destination $llmModels -Extract
+& (Join-Path $PSScriptRoot 'Get-Models.ps1') -Lock (Join-Path $repoRoot 'resources\models\llm.lock') -Destination $llmModels -Extract -IncludeDirectML:$IncludeDirectML
 $env:KATAGLYPHIS_LLM_MODELS = $llmModels
 
 Write-Host '==> Workspace tests, the WebGPU renderer excluded'

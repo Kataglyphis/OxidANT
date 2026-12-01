@@ -46,8 +46,9 @@ pub(crate) fn read_tools() -> Vec<ToolSpec> {
     vec![
         spec(
             DETECTION_HISTORY,
-            "What the webcam detected over the last window_ms (up to one hour, across sessions): frames, per-class \
-             counts with the most in one frame, the latest boxes, and the engine that ran them.",
+            "What the webcam detected over the last window_ms (up to one hour, across webcam sessions since the \
+             app started): frames, per-class counts with the most in one frame, the latest boxes, and the engine \
+             that ran them.",
             &window,
             false,
         ),

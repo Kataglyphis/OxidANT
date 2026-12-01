@@ -88,7 +88,8 @@ thread of its own, and the next start waits until the camera is free.
 `detection_history(window_ms, max_recent)` is the agent's read tool over the stream.
 It counts each class over the window, in one-second buckets for up to an hour.
 It returns the newest boxes with their time, and the engine that ran them.
-The history spans sessions. The inference worker writes it, never the texture path.
+It lives in memory for one app run, up to 1 h. It spans webcam sessions. A restart empties it.
+The inference worker writes it, never the texture path.
 `clear_detection_history()` forgets it.
 `webcam_status()` says whether the stream runs, its engine, its rate and its latest frame.
 

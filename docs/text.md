@@ -242,6 +242,7 @@ The bridge, `src/api/agent.rs`: `agent_run(source, messages, tools, options, sin
 `agent_approve`, `agent_deny` and `agent_cancel` answer it. Every run offers the read tools of `agent_read_tools()`,
 which Rust answers (`src/agent_tools.rs`): `detection_history`, `webcam_status`, `image_detection_status` and
 `esp32_status`. Each target lists all four. One without the data answers `{"available": false, "reason": ...}`.
+The detection history lives in memory for one app run, up to 1 h.
 Dart adds only its acts. It answers each with `agent_tool_result(call_id, ok, content_json)` once the user approved
 it. `agent_clear_detection_history_tool()` is one: Dart runs `clear_detection_history()`. A host tool with a read
 tool's name fails the run as `invalid_options`. `tests/agent.rs` runs in wasm32 too (`wasm_test` in `text-web.sh`).
@@ -265,6 +266,7 @@ hub's `fetch-data-lock.py`, so either fetcher reuses a directory the other unpac
 events per MiB and ends with `done` (the directory) or `failed` (`TextModelFailureKind`), and
 `text_model_cancel()`. One download runs at a time. Other targets list no model and fail as `unsupported`.
 A `-dml` model needs DirectML, so only Windows lists it. `scripts/linux/fetch-models.sh --llm` skips it too.
+On Windows `Get-Models.ps1 -IncludeDirectML` fetches the 310 MB `-dml` archive. No lane test loads it.
 
 ## Tests
 

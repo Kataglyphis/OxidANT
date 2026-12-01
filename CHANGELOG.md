@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-01, the DirectML Qwen3 archive only on request; the detection history is per app run)
+
+- `Get-Models.ps1` leaves a lock's `-dml` rows out unless `-IncludeDirectML` asks for them, and
+  `Invoke-DebugTests.ps1` passes the switch on, so the Windows lane no longer fetches the ~310 MB
+  `qwen3_0_6b-dml` archive no test loads. `GetModels.Tests.ps1` covers both ways.
+- `docs/running.md`, `docs/text.md` and the `detection_history` tool's description say the history lives in
+  memory within one app run, up to 1 h; a restart starts it empty.
+
 ### Fixed (2026-12-01, a bridge doc comment names no `docs/` path: OmniAccelerANT TP-W6.4)
 
 - `AgentEventItem`'s comment pointed at `docs/text.md`, which frb copies into OmniAccelerANT's `lib/src/rust/`,
