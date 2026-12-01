@@ -91,3 +91,9 @@ fn a_threshold_below_the_floor_keeps_the_floor() {
     let found = detector.detect(&rgba, w, h, 0.0, None).unwrap();
     assert!(found.iter().all(|d| d.score >= SCORE_FLOOR), "{found:?}");
 }
+
+#[test]
+fn a_named_ort_device_fails_on_its_own_without_trying_tract() {
+    let error = Detector::load("missing.onnx", "cpu").err().unwrap();
+    assert!(!format!("{error:#}").contains("tract"), "{error:#}");
+}

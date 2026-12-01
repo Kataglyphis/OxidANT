@@ -1,3 +1,5 @@
+#requires -Version 7.0
+
 # Shared AST selection keeps package wiring tests on the same parsed source.
 Import-Module (Join-Path $PSScriptRoot '..\..\..\third_party\ANTfrastructure\windows\scripts\tests\TestHarness.psm1') `
   -Function ConvertTo-TestScriptAst, Get-TestAstCommands, Get-TestCommandArguments, Get-TestAstAssignment -ErrorAction Stop

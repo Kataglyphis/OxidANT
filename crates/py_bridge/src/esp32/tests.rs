@@ -117,3 +117,23 @@ fn a_silent_board_queues_nothing_and_takes_pings_with_rising_ids() {
     board.set_led(1, 2, 3, 0).unwrap();
     board.notify_detection(1, 0.9);
 }
+
+#[test]
+fn a_port_that_does_not_exist_is_refused() {
+    assert!(Board::open("/dev/no-such-esp32").is_err());
+}
+
+#[test]
+fn the_telemetry_period_reaches_the_writer() {
+    let sent = Sent::default();
+    let (_sender, events) = mpsc::channel();
+    let link = Link::start("mem", Silent, sent.clone(), |_| {}).unwrap();
+    let board = Board::new(link, events);
+    let before = sent.0.lock().unwrap().len();
+    board.set_telemetry_period(500).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while sent.0.lock().unwrap().len() == before && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(sent.0.lock().unwrap().len() > before);
+}

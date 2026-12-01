@@ -66,32 +66,12 @@ impl Generator {
 
 /// The finish reason's name, as the app's `TextFinishReason` spells it.
 pub fn finish_name(reason: FinishReason) -> &'static str {
-    match reason {
-        FinishReason::Stop => "stop",
-        FinishReason::Length => "length",
-        FinishReason::Cancelled => "cancelled",
-    }
+    reason.as_str()
 }
 
-/// The error kind's name, snake case as the app's `TextFailureKind`; a new kind fails to compile here.
+/// The error kind's name, snake case as the app's `TextFailureKind`.
 pub fn error_kind(error: &TextError) -> &'static str {
-    match error {
-        TextError::LibraryUnavailable(_) => "library_unavailable",
-        TextError::ModelLoadFailed(_) => "model_load_failed",
-        TextError::ProviderUnavailable(_) => "provider_unavailable",
-        TextError::TokenizerFailed(_) => "tokenizer_failed",
-        TextError::ChatTemplateFailed(_) => "chat_template_failed",
-        TextError::EncodeFailed(_) => "encode_failed",
-        TextError::InvalidOptions(_) => "invalid_options",
-        TextError::GenerationFailed(_) => "generation_failed",
-        TextError::EndpointUnreachable(_) => "endpoint_unreachable",
-        TextError::EndpointStatus(..) => "endpoint_status",
-        TextError::EndpointTimedOut(_) => "endpoint_timed_out",
-        TextError::StreamLineTooLong(_) => "stream_line_too_long",
-        TextError::JsonSchemaUnsupported(_) => "json_schema_unsupported",
-        TextError::EmbeddingsUnsupported(_) => "embeddings_unsupported",
-        TextError::ContextLengthExceeded(_) => "context_length_exceeded",
-    }
+    error.kind()
 }
 
 #[cfg(test)]

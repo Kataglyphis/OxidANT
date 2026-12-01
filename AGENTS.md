@@ -20,7 +20,7 @@ This file is what to do now; that file is what happened when.
 
 ## 1. What this project is
 
-The Kataglyphis family's **Rust workspace**: the crates two other repositories build as
+The Kataglyphis family's **Rust workspace**: the crates four other repositories build as
 a submodule, plus the gates, packaging and practices they inherit with them. It started
 as a project template and the scaffolding is still here, but the crates have real
 consumers, which makes renames expensive ([Consumers](#consumers)).
@@ -53,7 +53,7 @@ into each of them **in the same change**:
   is in `Src/CMakeLists.txt`: `corrosion_import_crate(MANIFEST_PATH
   ../third_party/OxidANT/Cargo.toml CRATE_TYPES staticlib CRATES kataglyphis_cxx_bridge)`,
   then `corrosion_add_cxxbridge(oxidant_bridge ...)` over the crate's bridge files, one per
-  area (`src/gltf.rs`, `src/settings.rs`, `src/render_scale.rs`, `src/parity.rs`,
+  area (`src/gltf.rs`, `src/settings.rs`, `src/render_scale.rs`, `src/quality.rs`, `src/parity.rs`,
   `src/diagnostics.rs`, each in the C++ namespace `kataglyphis::oxidant::<file stem>`), so its
   package name, the **staticlib** and those file names are part of that repository's build: a
   new bridge file joins its `FILES` in the same change. Its non-Debug builds select
@@ -97,12 +97,8 @@ which maps topic → owning document, so one hop survives upstream reorganisatio
 | How long may a code comment be? One line, only the why; API docs short; gated | [the hub rule, Comments](third_party/ANTfrastructure/AGENTS.md#comments-one-line-only-the-why) |
 | Searching the tree: `rg`, not `grep -r` | [the hub rule, Searching](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/AGENTS.md#searching-the-tree-ripgrep-rg) |
 
-**When this file contradicts one of those, the submodule wins.** It happened twice, both
-times because a procedure was retyped here instead of linked: this file once claimed Dev
-Drive volumes *refuse* bind mounts (they work; create-then-rename fails), and it carried
-an `fsutil devdrv` command that lacked `/volume` and split its filter list on a space, so
-it could never have worked. That is why § *Build & test in the Stevedore Windows
-container* links rather than restates.
+**When this file contradicts one of those, the submodule wins.** Link procedures; never retype
+them here (retyped copies went wrong twice, see [`CHANGELOG.md`](CHANGELOG.md)).
 
 ### Reach for these before writing a helper
 
@@ -113,17 +109,9 @@ Read it before writing a PowerShell function, a cargo step or a CI action. The M
 is a hub call too: `Invoke-MsiPackage` in `WindowsMsix.Common`, first called from this
 repo.
 
-Nothing here needs Windows PowerShell 5.1 semantics: every script carries
-`#requires -Version 7.0` and CI invokes `pwsh`.
-The arm64 Cargo staging suite passes its script and reset callback to ANTfrastructure's
-shared stage-directory fixture; keep its checks for cleanup and failed allocation armed.
-Its source-copy suite also uses the hub's parsed loop and fixture helpers; keep the
-shader-path assertions and removed-shader mutant here. The Windows build driver uses
-`Get-BuildWorkspaceConfig` for config and workspace-root selection, then validates the path here.
-`Stage-CrossTests.ps1` also stages `shaders/forward` beside the mirrored renderer sources:
-the native shader-constant tests read `forward_lighting.slang` through embedded `CARGO_MANIFEST_DIR`.
-Both Windows build lanes request direct submodules to avoid the hub's cyclic
-documentation subtree during the short-path checkout.
+Nothing here needs Windows PowerShell 5.1 semantics: every script and module carries
+`#requires -Version 7.0` and CI invokes `pwsh`. The arm64 test staging, its Pester fixtures and
+the shader copy: [`docs/windows.md` § The rules, and the host side](docs/windows.md#the-rules-and-the-host-side).
 
 ## 3. Critical invariant: submodule pins
 
@@ -179,14 +167,9 @@ is `pwsh`: [`docs/windows.md`](docs/windows.md#inside-the-stevedore-windows-cont
 
 ### `cargo_fmt_clippy.sh`
 
-**The `fmt-clippy` step runs ANTfrastructure's `cargo_fmt_clippy.sh`** like every other
-cargo step; it was the one that did not delegate until 2026-09-15. Both reasons this repo
-hand-rolled `cargo fmt` / `cargo clippy` were fixed upstream first: the driver's old first
-line `rustup component add rustfmt` exited 127 on an image without rustup (it probes
-first now; its header says PROBE, DO NOT ADD), and `--all-features` was hard-coded at its
-line 40 (now the `CARGO_CLIPPY_ARGS` knob). That exit 127 was masked by
-`continue-on-error: true` for months and let an entire crate reach the default branch
-unformatted and with 12 clippy errors; the step gates now.
+**The `fmt-clippy` step runs ANTfrastructure's `cargo_fmt_clippy.sh`** and gates on it. Pass
+clippy flags through `CARGO_CLIPPY_ARGS`, never by editing the driver. Why it once passed while
+exiting 127: [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Scope:** `scripts/linux/ci-container-steps.sh` sets `CARGO_CLIPPY_ARGS` to
   `--workspace --locked`, the whole workspace with nothing left out.
@@ -220,10 +203,10 @@ a target `cfg` or the root's `cfg(desktop)` (Linux, Windows, macOS, set by `buil
 - **ORT is `load-dynamic` everywhere** and `download-binaries` (pyke's prebuilt ORT, plus
   `openssl-sys` for its TLS) is banned by the owner rule of 2026-09-23;
   `scripts/linux/check-ort-chain-only.sh` gates it in CI. At run time
-  `crates/inference/src/ort_runtime.rs` finds the chain ORT (`ORT_DYLIB_PATH`, the exe's
-  directory and its `lib/`, then the image prefix: `/usr/local/lib/onnxruntime-cpu/lib`,
-  `$env:ONNX_ROOT\bin`; never a bare-name load) and refuses a file without the chain's
-  source path.
+  `crates/core/src/ort_dylib.rs` finds the chain ORT for `ort` and GenAI (`ORT_DYLIB_PATH`, the
+  exe's directory and its `lib/`, then `$env:ONNX_ROOT\bin` on Windows or `ORT_LIB_LOCATION`
+  elsewhere, then the image prefix `/usr/local/lib/onnxruntime-cpu/lib`; never a bare-name load)
+  and refuses a file without the chain's source path.
 - **tract is the fallback, and says so.** With `KATAGLYPHIS_ONNX_BACKEND` unset the detector
   loads ORT; when that fails it warns `Falling back to tract: <ORT's reason>` and loads tract.
   `ort` refuses the fallback, `tract` skips ORT. On Android tract is the backend.
@@ -239,7 +222,7 @@ A plain Ubuntu box (e.g. the WSL recipe below) *does* need the distro packages, 
 
 ### Known gaps
 
-- **On arm64 the renderer tests run llvmpipe at 128-bit vectors**. The image sets `LP_NATIVE_VECTOR_WIDTH=256` on every arch for Mesa's BVH sort (hub CON44), and at that width LLVM's AArch64 JIT killed a renderer test binary in about one arm64 run in five: `LLVM ERROR: Do not know how to split this operator's operand!` (SIGABRT; runs 37367760093, 37382902869, 37005853556) and a SIGSEGV in `forward_ambient` (run 37428962397). Nothing here uses ray tracing or subgroups, so `scripts/linux/ci-container-steps.sh` exports 128, arm64's native width, for every step on an aarch64 host. Since 2026-11-16 the GPU tests refuse llvmpipe wider than 128 bits on aarch64, after a local loop reproduced the heap corruption at 256 and none at 128 ([testing.md § The GPU tests must render](docs/testing.md#the-gpu-tests-must-render)).
+- **On arm64 the renderer tests run llvmpipe at 128-bit vectors**. The image sets `LP_NATIVE_VECTOR_WIDTH=256` on every arch for Mesa's BVH sort (hub CON44), and at that width LLVM's AArch64 JIT killed a renderer test binary in about one arm64 run in five: `LLVM ERROR: Do not know how to split this operator's operand!` (SIGABRT) or a SIGSEGV in `forward_ambient` (runs: [CHANGELOG.md](CHANGELOG.md)). Nothing here uses ray tracing or subgroups, so `scripts/linux/ci-container-steps.sh` exports 128, arm64's native width, for every step on an aarch64 host. The GPU tests refuse llvmpipe wider than 128 bits on aarch64 ([testing.md § The GPU tests must render](docs/testing.md#the-gpu-tests-must-render)).
 - **The Linux lanes render the golden tests on a software Vulkan device.** The
   image supplies lavapipe on amd64 and arm64. `KATAGLYPHIS_REQUIRE_GPU=1` fails rather
   than silently passing a test that found no adapter; Windows uses WARP. The formerly
@@ -299,18 +282,18 @@ environment fault. Verify in WSL instead:
 
 ## 5. Build, run, test
 
-`bash scripts/linux/quality-report.sh` measures this checkout into `logs/code-quality/measurements.json`
-and `queue.md`; `--compare <file>` or `--compare previous-develop` grades it (exit 0 ok, 1 regressed,
-2 incomplete). `quality-report.toml` declares this repo's lane outputs and metrics, the coverage and
-rustdoc-warning ones and the tests passed and skipped (`cargo-test`, a JUnit) from the x64 lane's
-`lane-reports-ubuntu-26.04-x64` artifact: hub
-`docs/code-quality-tooling.md` § quality-report. A regressed verdict on develop is fixed or recorded
-in `BACKLOG.md` before new feature work. `bash scripts/linux/quality-report.sh --perf-host` runs the
-latency commands that toml declares inside `:latest` and grades them against `perf/baseline-<cpu>.json`;
-it refuses a dirty tree, a loaded host or a running image chain. It times two-cats p50/p95 per CPU provider (CPU, XNNPACK; DNNL reports not collected while the image
-lacks `libdnnl.so.3`) through `kataglyphis_cli detect-latency`, and SmolLM2-135M time to first token and decode
-rate through `crates/text`; run it as a
-`systemd-run --user` unit, and `--update-baseline` rewrites the baseline: hub `docs/fleet-health.md` § perf-host.
+- **`bash scripts/linux/quality-report.sh`** measures this checkout into
+  `logs/code-quality/measurements.json` and `queue.md`; `--compare <file>` or `--compare previous-develop`
+  grades it (exit 0 ok, 1 regressed, 2 incomplete). `quality-report.toml` declares the lane outputs and
+  metrics it reads (coverage, rustdoc warnings, the tests passed and skipped from the `cargo-test` JUnit) from
+  the x64 lane's `lane-reports-ubuntu-26.04-x64` artifact: hub `docs/code-quality-tooling.md` § quality-report.
+- **A regressed verdict on develop is fixed or recorded in `BACKLOG.md` before new feature work.**
+- **`--perf-host`** runs the toml's latency commands inside `:latest` and grades them against
+  `perf/baseline-<cpu>.json`: two-cats p50/p95 per CPU provider (CPU, XNNPACK; DNNL reports not collected
+  while the image lacks `libdnnl.so.3`) through `kataglyphis_cli detect-latency`, and SmolLM2-135M time to
+  first token and decode rate through `crates/text`. It refuses a dirty tree, a loaded host or a running image
+  chain; run it as a `systemd-run --user` unit. `--update-baseline` rewrites the baseline: hub
+  `docs/fleet-health.md` § perf-host.
 
 ```bash
 cargo build --workspace --locked                      # dev/debug
@@ -338,25 +321,21 @@ files, secrets) in seconds; a push runs `scripts/linux/run-lint-gates.sh` and th
 minutes on a Pi 5. The gates print one warning line in a clone without the setting. Stage files by name, never
 `git add -A`: that is how a core file reached a commit once.
 
-**Benchmarks are Criterion's, run by `cargo bench`**. `crates/observant/benches/frame_stages.rs`
-times what a frame pays before the model (I420 to RGBA, the privacy blocks, a box, the snapshot JPEG, the
-motion thumbnail), `crates/inference/benches/detector.rs` a whole detection on the real model at
-ObservANT's two threads, `crates/assets/benches/load_flat.rs` the bridge's glTF load from a file (`cube.glb`, and
-a generated grid of 294,912 triangles), and `crates/webgpu_renderer/benches/cpu_passes.rs` the renderer's CPU passes the
-bridge is to share: QEM taking a 32,768-triangle height field to a quarter, the tile-light grid of 256 point lights at
-1080p, the cascade fit, and a BVH over 262,088 triangles. The Linux lanes' *Run benchmarks* step (`ci-container-steps.sh bench`) fetches the
-model and runs only the `[[bench]]` targets (`cargo bench --workspace --locked --bench '*'`; `--benches` also
-ran every library's unit tests) in the *Benchmarks* job, on its own runner with its own sccache key
-(`<arch>-bench`): the bench profile builds every dependency with `panic=unwind`, unlike the release
-build's `abort`, and the build job's 1.5 GB cache always evicted those entries. The hub's
-`bench-history` action then puts the table in the run's summary, each mean against the **median** of the
-default branch's last 20 runs on that arch, read from the artifacts of earlier runs. **bench-history keys:**
-`criterion-x64` and `criterion-arm64` (artifacts `bench-history-criterion-<arch>`, kept 90 days). More than
-25 % slower warns; a gated mean (the detector, I420 to RGBA, the privacy blocks, the snapshot JPEG, the motion
-thumbnail, the grid's `load_flat`, QEM, the tile grid and the BVH, all from 100 µs) that doubles fails the lane once 3 earlier runs exist, and such a run is stored as
-failed, never as a yardstick. `draw_box` (1 µs), `load_flat/cube_glb` and the cascade fit (0.25 µs) only warn. Locally:
-`cargo bench --workspace --bench '*'`, where Criterion compares against your last local run. Benches need a library: `kataglyphis_observant`
-is one since that day, `main.rs` only wiring its modules into the service.
+**Benchmarks are Criterion's, run by `cargo bench`**, in `crates/{observant,inference,assets,webgpu_renderer}/benches/`
+(what each times: [testing.md](docs/testing.md#where-the-suites-live)). The Linux lanes' *Run benchmarks* step
+(`ci-container-steps.sh bench`) fetches the model and runs only the `[[bench]]` targets
+(`cargo bench --workspace --locked --bench '*'`; `--benches` also runs every library's unit tests) in the
+*Benchmarks* job, on its own runner with its own sccache key (`<arch>-bench`): the bench profile builds every
+dependency with `panic=unwind`, unlike the release build's `abort`, and the build job's 1.5 GB cache evicted those
+entries. The hub's `bench-history` action then puts the table
+in the run's summary, each mean against the **median** of the default branch's last 20 runs on that arch.
+**bench-history keys:** `criterion-x64` and `criterion-arm64` (artifacts `bench-history-criterion-<arch>`, kept 90
+days). More than 25 % slower warns; a gated mean (the detector, I420 to RGBA, the privacy blocks, the snapshot JPEG,
+the motion thumbnail, the grid's `load_flat`, QEM, the tile grid and the BVH, all from 100 µs) that doubles fails the
+lane once 3 earlier runs exist, and such a run is stored as failed, never as a yardstick. `draw_box` (1 µs),
+`load_flat/cube_glb` and the cascade fit (0.25 µs) only warn. Locally: `cargo bench --workspace --bench '*'`, where
+Criterion compares against your last local run. A bench needs a library: `kataglyphis_observant`'s `main.rs` only
+wires its modules into the service.
 
 **The detector meets its real model in every lane**. `crates/inference/tests/real_model.rs`
 runs DEIM-D-FINE-N on `tests/fixtures/two_cats.jpg` and checks that both cats are found, where they
@@ -385,7 +364,7 @@ what its camera, capture, stream and web parts must keep doing:
 The driver is `scripts\windows\container\Invoke-StevedoreBuild.ps1`. **No image reference is written
 in this repository**, this file included; `verify_ci_image_refs.py` check D fails a copy. Host-side
 mechanics are the hub's, so never copy their commands back here:
-[`docs/windows.md`](docs/windows.md#build--test-in-the-stevedore-windows-container).
+[`docs/windows.md`](docs/windows.md#the-rules-and-the-host-side).
 
 ### Continuous integration
 
@@ -410,7 +389,7 @@ code only those lanes build asks for its lane. Lane by lane: [`docs/ci.md`](docs
 | `code-quality-report.yml` | `quality-report.sh` on every push and PR; uploads `code-quality-measurements` |
 | `security-audit.yml` | The hub's lockfile audit, below |
 | `ort-license-mutations.yml` | The package-license and ORT mutation recipes |
-| `rust-mutants.yml` | Sundays and by hand: ObservANT's five `cargo mutants` groups of [testing.md](docs/testing.md), `mutants.out` as artifacts, nothing gated; an image without cargo-mutants (hub CON238) fails the job |
+| `rust-mutants.yml` | Sundays and by hand: the six `cargo mutants` groups of [testing.md](docs/testing.md) (five ObservANT, one root `session`), `mutants.out` as artifacts, nothing gated; an image without cargo-mutants (hub CON238) fails the job |
 | `settings-sweep.yml` | Sundays and by hand: the renderer's all-maximum settings sweep (`tests/settings_sweep.rs`) on lavapipe, gated on `KATAGLYPHIS_SETTINGS_SWEEP=1` |
 | `renovate-entrypoint.yml` | Checks the Renovate wrapper and config; runs no upgrade |
 | `submodule-pins.yml` | The hub's pin suite when a gitlink moves |
@@ -467,8 +446,8 @@ Everything else is a guide in `docs/`, one row each in the README's *Documentati
 table: [`getting-started.md`](docs/getting-started.md), [`crates.md`](docs/crates.md),
 [`testing.md`](docs/testing.md), [`running.md`](docs/running.md),
 [`observant.md`](docs/observant.md), [`windows.md`](docs/windows.md),
-[`packaging.md`](docs/packaging.md), [`text.md`](docs/text.md), [`ci.md`](docs/ci.md) and
-[`updates.md`](docs/updates.md). A new guide
+[`packaging.md`](docs/packaging.md), [`text.md`](docs/text.md), [`shaders.md`](docs/shaders.md),
+[`ci.md`](docs/ci.md) and [`updates.md`](docs/updates.md). A new guide
 gets a row there too, and a line in `docs.yml`'s `guides`. **The README links with absolute GitHub URLs**, because it is
 also the `oxidant` crate's rustdoc front page (`#![doc = include_str!("../README.md")]`
 in `src/lib.rs`), where a relative link resolves under rust.jonasheinle.de and is a 404.

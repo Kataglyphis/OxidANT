@@ -30,11 +30,8 @@ model the text contract replays ([text.md](text.md#tests)).
 The Linux test and coverage steps require GTK under Xvfb. The GTK lifecycle test posts a real EOS
 message and checks that the retained bus watch stops the pipeline, then verifies
 session shutdown. `gui-gtk --help` is covered by the CLI integration suite.
-Coverage keeps the workspace's 70% floor and every per-crate floor; a missing display
-must fail rather than silently omit the GTK lifecycle from the measurement.
-Each per-crate floor in `COVERAGE_FLOORS` stays within 3 points of its printed figure:
-`check-crate-coverage.py --max-slack 3` warns about a larger slack without failing, and a crate
-that has no floor fails the step. The lane uploads `cobertura.xml`, the `rustdoc-log` step's
+A missing display fails coverage rather than silently leaving the GTK lifecycle out of the
+measurement; the floors: [§ Coverage and mutation testing](#coverage-and-mutation-testing). The lane uploads `cobertura.xml`, the `rustdoc-log` step's
 `logs/code-quality/rustdoc.txt`, written without colours so its `warning:` lines count, and the
 `test` step's `logs/test-results/cargo-test.xml` as `lane-reports-<suffix>`, which quality-report reads.
 The hub's `cargo_test.sh` (its `cargo-test-junit.py`, ANTfrastructure CON250) writes that JUnit from the step's log, also after a failed run:
@@ -377,7 +374,7 @@ and without them, and each refusal kind (`Tokenizer`, `Template`, `Messages`) on
   `crates/media/tests/capture_test.rs` (a `videotestsrc` pipeline and camera
   enumeration); `crates/inference/tests/` (the real model on both backends, the fallback,
   the load errors); `crates/burn_demos/tests/` (each demo's result, the detector demo on the
-  real model); and the renderer's 45 binaries under `crates/webgpu_renderer/tests/`, where
+  real model); and the renderer's binaries under `crates/webgpu_renderer/tests/`, where
   `shader_vectors.rs` runs the shared Slang modules' vector kernels ([shaders.md](shaders.md#vector-kernels)),
   `feature_matrix.rs` runs the shadow settings, the cube skybox, the clouds, the model transform and
   frustum culling on both raster paths and in both traced modes. `settings_sweep.rs`, BeschleunigerBallett's twin,
@@ -416,8 +413,15 @@ and without them, and each refusal kind (`Tokenizer`, `Template`, `Messages`) on
   (`tests_dir`, `work`, `suite_run`); the GPU check suites source `lib-fake-gpu.sh`
   for their fake launchers and refusal checks.
 
-Benchmarks (the `[[bench]]` targets only, graded by the hub's `bench-history` action under keys
-`criterion-x64` and `criterion-arm64`) and the detector's real-model test: [AGENTS.md § 5](../AGENTS.md#5-build-run-test);
+- Benchmarks (Criterion): `crates/observant/benches/frame_stages.rs` times what a frame pays before the model
+  (I420 to RGBA, the privacy blocks, a box, the snapshot JPEG, the motion thumbnail);
+  `crates/inference/benches/detector.rs` a whole detection on the real model at ObservANT's two threads;
+  `crates/assets/benches/load_flat.rs` the bridge's glTF load from a file (`cube.glb`, and a generated grid of
+  294,912 triangles); `crates/webgpu_renderer/benches/cpu_passes.rs` the renderer's CPU passes the bridge is to
+  share: QEM taking a 32,768-triangle height field to a quarter, the tile-light grid of 256 point lights at 1080p,
+  the cascade fit, and a BVH over 262,088 triangles.
+
+How CI runs and grades the benchmarks, and the detector's real-model test: [AGENTS.md § 5](../AGENTS.md#5-build-run-test);
 coverage floors and mutation testing:
 [§ Coverage and mutation testing](#coverage-and-mutation-testing); the riscv64
 lane's QEMU run: [§ The riscv64 lane](ci.md#the-riscv64-lane).
@@ -447,7 +451,7 @@ The lane's build and run sequence is in
 
 ## Coverage and mutation testing
 
-- **Coverage measures the workspace** (since 2026-10-01). The hub's `cargo_coverage.sh` runs tarpaulin without `--workspace`, so it measured only the root package, which has no unit tests: `0.00% coverage, 0/754 lines covered` (run 36868485805). The `coverage` step passes `--workspace`, and sets `KATAGLYPHIS_REQUIRE_GPU=1` like the `test` step. It fails below 70 % of the workspace's lines, the vendored crates under `third_party/` and flutter_rust_bridge's `src/frb_generated.rs` left out (tarpaulin `--fail-under` and `--exclude-files`; the generated file was 1157 of `src`'s 1795 lines, none run by a Rust test, so `src` read 24 % with it and 67.6 % without on 2026-11-15; 72.9 % measured 2026-10-19, 71.0 % on 2026-10-20 once the GUI, which needs a window for most of its code, joined the figure); raise the floor as tests are added. Since 2026-10-15 it also grades each crate and `src/` against its own floor (`COVERAGE_FLOORS`, read by `scripts/linux/check-crate-coverage.py` from `cobertura.xml`), so the renderer's 90 % no longer carries telemetry's 8 %, and gives tarpaulin `--timeout 300` (its 60 s per test binary was too short on the Pi for an instrumented ObservANT). Each floor sits within 3 points of the figure the step prints; `--max-slack 3` prints a `warning: floor slack` line for a crate further above its floor, without failing, so raise that floor, and a crate with no floor fails the step.
+- **Coverage measures the workspace.** The `coverage` step runs the hub's `cargo_coverage.sh` with `--workspace` (without it tarpaulin measures only the root package), `KATAGLYPHIS_REQUIRE_GPU=1` like the `test` step, and tarpaulin `--timeout 300` (its 60 s default is too short on the Pi for an instrumented ObservANT). It fails below 70 % of the workspace's lines (`--fail-under`), with the vendored crates under `third_party/` and flutter_rust_bridge's `src/frb_generated.rs` left out (`--exclude-files`). `scripts/linux/check-crate-coverage.py` then holds each crate and `src/` to its own floor in `COVERAGE_FLOORS`, read from `cobertura.xml`: a crate with no floor fails the step, and `--max-slack 3` prints a `warning: floor slack` line, without failing, for a crate more than 3 points above its floor; raise that floor. Raise the floors as tests are added. Measured figures: [CHANGELOG.md](../CHANGELOG.md).
 - **Every module counts since 2026-10-20.** Tarpaulin leaves out every module behind `#[cfg(feature = …)]` (measured 2026-10-15, tarpaulin 0.37.5), so `crates/media` and `src/webcam_engine.rs` were absent from the report while their tests passed; with no features left they, the GUI and the burn demos are in it, each with a floor of its own.
 - **A test binary must not see the distro's `libstdc++` first.** Tarpaulin puts every `rustc-link-search` path a build script prints on `LD_LIBRARY_PATH`; font-kit's fontconfig and freetype printed `/usr/lib/x86_64-linux-gnu`, its `libstdc++` (GCC 15) won over GCC 16.2's, and the chain ORT failed to `dlopen` there alone (2026-10-20), which `real_model.rs`'s backend check caught. The burn demos' plots use plotters' `ab_glyph` instead; a new system library linked through pkg-config brings the same trap back.
 - **Mutation testing measures whether the tests notice a change** (2026-10-15). `cargo mutants -p kataglyphis_observant --file crates/observant/src/web.rs --file crates/observant/src/static_files.rs --jobs 1 -- --lib` (cargo-mutants 27.1.0, installed with `cargo install --locked cargo-mutants`) plants small bugs in ObservANT's code, one at a time; that command covers its network-facing code. Run it after changing the files below. Caught, of the mutants that compile:
