@@ -1,5 +1,6 @@
-//! Quality presets over the renderers' existing knobs; the WebGPU renderer picks the one an adapter starts at.
+//! Quality presets over the renderers' existing knobs, and the one each renderer starts at on an adapter.
 
+use crate::adapter_class::AdapterClass;
 use crate::fxaa_mode::FxaaMode;
 use crate::raster_path::RasterPath;
 use crate::render_scale::RenderScale;
@@ -93,6 +94,20 @@ impl QualityPreset {
         Self::ALL
             .into_iter()
             .find(|preset| preset.knobs().same_as(knobs))
+    }
+}
+
+/// Natively High; in a browser High on a discrete GPU, Medium where it may share power with the CPU, Low on a CPU.
+pub fn for_adapter(class: AdapterClass, browser: bool) -> QualityPreset {
+    if !browser {
+        return QualityPreset::High;
+    }
+    match class {
+        AdapterClass::Discrete => QualityPreset::High,
+        AdapterClass::Cpu => QualityPreset::Low,
+        AdapterClass::Integrated | AdapterClass::Virtual | AdapterClass::Unknown => {
+            QualityPreset::Medium
+        }
     }
 }
 
@@ -208,5 +223,18 @@ mod tests {
         let mut applied = shadows;
         high.apply_shadows(&mut applied);
         assert_eq!(applied, shadows);
+    }
+
+    #[test]
+    fn the_startup_preset_follows_the_adapter_in_a_browser_only() {
+        use AdapterClass as A;
+        for class in [A::Discrete, A::Integrated, A::Virtual, A::Cpu, A::Unknown] {
+            assert_eq!(for_adapter(class, false), QualityPreset::High);
+        }
+        assert_eq!(for_adapter(A::Discrete, true), QualityPreset::High);
+        assert_eq!(for_adapter(A::Integrated, true), QualityPreset::Medium);
+        assert_eq!(for_adapter(A::Virtual, true), QualityPreset::Medium);
+        assert_eq!(for_adapter(A::Unknown, true), QualityPreset::Medium);
+        assert_eq!(for_adapter(A::Cpu, true), QualityPreset::Low);
     }
 }

@@ -16,6 +16,7 @@
     )
 )]
 
+pub mod adapter_class;
 pub mod clouds;
 pub mod fly_speed;
 pub mod framing;
