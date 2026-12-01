@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use crate::answer::Answer;
 use crate::loaded_module;
+use crate::tools::{forced_call, forced_call_schema, parse_template_calls, CALL_TAGS};
 use crate::{
     check_request, decode_rate, messages_json, unit_length, CancelToken, ChatMessage, FinishReason,
     GenerationOptions, GenerationResult, TextBackend, TextError,
@@ -391,7 +392,101 @@ pub(crate) fn configure(
     if let Some(schema) = &options.json_schema {
         params.set_guidance(c"json_schema", &c_string(schema, "json_schema")?)?;
     }
+    // llguidance holds a forced reply to one call's JSON; check_request refused a schema beside it.
+    if forces_call(options) {
+        let schema = forced_call_schema(&options.tools, &options.tool_choice).to_string();
+        params.set_guidance(c"json_schema", &c_string(&schema, "the tool call schema")?)?;
+    }
     Ok(())
+}
+
+/// The reply must be one call of the offered tools.
+fn forces_call(options: &GenerationOptions) -> bool {
+    options.tool_choice.forced() && !options.tools.is_empty()
+}
+
+/// The tools the chat template shows the model: none under `tool_choice` none.
+fn template_tools(options: &GenerationOptions) -> Option<String> {
+    let offered = !options.tools.is_empty() && options.tool_choice != crate::ToolChoice::None;
+    offered.then(|| {
+        let tools: Vec<_> = options.tools.iter().map(|t| t.to_openai()).collect();
+        serde_json::Value::Array(tools).to_string()
+    })
+}
+
+/// What a reader sees of a reply that may hold calls: all of it, none of a forced one, or the text before a call's tag.
+#[derive(Debug)]
+struct CallHold {
+    mode: Hold,
+    text: String,
+    shown: usize,
+    found: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hold {
+    Off,
+    Template,
+    Silent,
+}
+
+impl CallHold {
+    fn new(options: &GenerationOptions) -> Self {
+        let mode = if forces_call(options) {
+            Hold::Silent
+        } else if template_tools(options).is_some() {
+            Hold::Template
+        } else {
+            Hold::Off
+        };
+        Self {
+            mode,
+            text: String::new(),
+            shown: 0,
+            found: false,
+        }
+    }
+
+    fn show(&mut self, piece: &str, on_text: &mut dyn FnMut(&str)) {
+        match self.mode {
+            Hold::Off => on_text(piece),
+            Hold::Silent => {}
+            Hold::Template if self.found => {}
+            Hold::Template => {
+                self.text.push_str(piece);
+                let (at, safe) = crate::stop_scan(&self.text, &CALL_TAGS);
+                if safe > self.shown {
+                    on_text(&self.text[self.shown..safe]);
+                    self.shown = safe;
+                }
+                self.found = at.is_some();
+            }
+        }
+    }
+
+    /// Gives what was held for a tag that never came, and turns the result's text into its calls.
+    fn finish(&mut self, on_text: &mut dyn FnMut(&str), result: &mut GenerationResult) {
+        if self.mode == Hold::Template && !self.found && self.shown < self.text.len() {
+            on_text(&self.text[self.shown..]);
+        }
+        let calls = match self.mode {
+            Hold::Off => return,
+            Hold::Silent => {
+                let call = forced_call(&result.text);
+                result.text.clear();
+                call.into_iter().collect()
+            }
+            Hold::Template => {
+                let (visible, calls) = parse_template_calls(&result.text);
+                result.text = visible;
+                calls
+            }
+        };
+        if !calls.is_empty() {
+            result.tool_calls = calls;
+            result.finish_reason = FinishReason::ToolCalls;
+        }
+    }
 }
 
 /// The error of a refused generator: [`TextError::JsonSchemaUnsupported`] when this build has no llguidance.
@@ -534,7 +629,7 @@ pub fn thread_overlay(threads: u32) -> String {
 
 /// Sampling and guidance carry state a continued generator would not reset, so only a greedy turn continues one.
 fn continues(options: &GenerationOptions) -> bool {
-    options.temperature <= 0.0 && options.json_schema.is_none()
+    options.temperature <= 0.0 && options.json_schema.is_none() && !forces_call(options)
 }
 
 /// The turn's token budget as a length.
@@ -665,7 +760,7 @@ impl GenaiGenerator {
         })
     }
 
-    fn prompt(&self, messages: &[ChatMessage]) -> Result<Owned, TextError> {
+    fn prompt(&self, messages: &[ChatMessage], tools: Option<&str>) -> Result<Owned, TextError> {
         let api = self.api;
         // The template's output is read up to its first NUL, so one in a message would cut the prompt short.
         if messages
@@ -677,15 +772,16 @@ impl GenaiGenerator {
             ));
         }
         let chat = c_string(&messages_json(messages).to_string(), "a message")?;
+        let tools = tools.map(|t| c_string(t, "the tools")).transpose()?;
         let mut templated = std::ptr::null();
-        // SAFETY: tokenizer and chat are live; null template and tools select the model's own and none.
+        // SAFETY: tokenizer, chat and tools are live; a null template selects the model's own, null tools none.
         api.check(
             unsafe {
                 (api.tokenizer_apply_chat_template)(
                     self.tokenizer.handle,
                     std::ptr::null(),
                     chat.as_ptr(),
-                    std::ptr::null(),
+                    tools.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
                     true,
                     &mut templated,
                 )
@@ -999,7 +1095,7 @@ impl GenaiGenerator {
         cancel.reset();
         // The clock starts before the prompt goes in, so the first token's time includes the prefill.
         let start = Instant::now();
-        let prompt = self.prompt(messages)?;
+        let prompt = self.prompt(messages, template_tools(options).as_deref())?;
         // SAFETY: prompt is a live sequences handle holding one sequence.
         let prompt_tokens = unsafe { (self.api.sequences_get_sequence_count)(prompt.handle, 0) };
         let needed = prompt_tokens + budget(options);
@@ -1038,6 +1134,7 @@ impl GenaiGenerator {
             budget: budget(options),
             cancel: cancel.clone(),
             answer: Answer::new(&options.stop),
+            calls: CallHold::new(options),
             result: GenerationResult {
                 text: String::new(),
                 tokens: Vec::new(),
@@ -1047,6 +1144,7 @@ impl GenaiGenerator {
                 time_to_first_token_ms: 0.0,
                 decode_tokens_per_second: 0.0,
                 thinking_chars: 0,
+                tool_calls: Vec::new(),
             },
             start,
             first: start,
@@ -1069,7 +1167,10 @@ impl GenaiGenerator {
         if turn.result.tokens.len() == 1 {
             turn.first = Instant::now();
         }
-        Ok(!turn.answer.push(&piece, on_text))
+        let calls = &mut turn.calls;
+        Ok(!turn
+            .answer
+            .push(&piece, &mut |shown| calls.show(shown, on_text)))
     }
 
     fn run(&self, turn: &mut Turn, on_text: &mut dyn FnMut(&str)) -> Result<(), TextError> {
@@ -1083,6 +1184,7 @@ impl GenaiGenerator {
         let Turn {
             continuation,
             answer,
+            mut calls,
             mut result,
             start,
             first,
@@ -1091,7 +1193,7 @@ impl GenaiGenerator {
         if let Some(c) = continuation {
             self.remember(c);
         }
-        if answer.finish(on_text, &mut result) {
+        if answer.finish(&mut |shown| calls.show(shown, on_text), &mut result) {
             result.finish_reason = FinishReason::Stop;
         } else if result.finish_reason != FinishReason::Cancelled {
             let stopped = result
@@ -1104,6 +1206,7 @@ impl GenaiGenerator {
                 FinishReason::Length
             };
         }
+        calls.finish(on_text, &mut result);
         result.completion_tokens = result.tokens.len();
         if !result.tokens.is_empty() {
             result.time_to_first_token_ms = first.duration_since(start).as_secs_f64() * 1000.0;
@@ -1180,6 +1283,7 @@ struct Turn {
     budget: usize,
     cancel: CancelToken,
     answer: Answer,
+    calls: CallHold,
     result: GenerationResult,
     start: Instant,
     first: Instant,
@@ -1397,6 +1501,76 @@ mod tests {
             recorded(&options).last().map(String::as_str),
             Some(r#"guidance json_schema={"type":"object"}"#)
         );
+    }
+
+    #[test]
+    fn a_forced_call_reaches_genai_as_the_calls_schema_and_auto_as_none() {
+        let pick = crate::ToolSpec {
+            name: "pick".into(),
+            parameters: r#"{"type":"object"}"#.into(),
+            ..crate::ToolSpec::default()
+        };
+        let forced = GenerationOptions {
+            tools: vec![pick.clone()],
+            tool_choice: crate::ToolChoice::Required,
+            ..GenerationOptions::default()
+        };
+        let guidance = recorded(&forced).pop().unwrap();
+        assert!(
+            guidance.starts_with("guidance json_schema=") && guidance.contains(r#""const":"pick""#),
+            "{guidance}"
+        );
+        assert!(!continues(&forced), "guidance state cannot continue");
+        let auto = GenerationOptions {
+            tools: vec![pick],
+            ..GenerationOptions::default()
+        };
+        assert!(!recorded(&auto).iter().any(|c| c.starts_with("guidance")));
+        assert!(template_tools(&auto).is_some_and(|t| t.contains("pick")));
+        let none = GenerationOptions {
+            tool_choice: crate::ToolChoice::None,
+            ..auto
+        };
+        assert_eq!(template_tools(&none), None);
+    }
+
+    #[test]
+    fn a_held_reply_shows_the_text_before_a_call_and_ends_in_the_call() {
+        let options = GenerationOptions {
+            tools: vec![crate::ToolSpec {
+                name: "read".into(),
+                parameters: "{}".into(),
+                ..crate::ToolSpec::default()
+            }],
+            ..GenerationOptions::default()
+        };
+        let mut hold = CallHold::new(&options);
+        let mut shown = String::new();
+        for piece in [
+            "Reading.",
+            "\n<tool",
+            "_call>{\"name\":\"read\",\"arguments\":{}}</tool_call>",
+        ] {
+            hold.show(piece, &mut |t| shown.push_str(t));
+        }
+        let mut result = GenerationResult {
+            text: "Reading.\n<tool_call>{\"name\":\"read\",\"arguments\":{}}</tool_call>".into(),
+            tokens: Vec::new(),
+            finish_reason: FinishReason::Stop,
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            time_to_first_token_ms: 0.0,
+            decode_tokens_per_second: 0.0,
+            thinking_chars: 0,
+            tool_calls: Vec::new(),
+        };
+        hold.finish(&mut |t| shown.push_str(t), &mut result);
+        assert_eq!(shown, "Reading.\n");
+        assert_eq!(
+            (result.text.as_str(), result.finish_reason),
+            ("Reading.", FinishReason::ToolCalls)
+        );
+        assert_eq!(result.tool_calls[0].name, "read");
     }
 
     #[test]

@@ -217,6 +217,30 @@ fields, plus an `api_key` for platforms without the key's variable. One generati
 and the last local model stays loaded for the next turn. Android and macOS reach endpoints only;
 the web build reaches language models from Dart, not through this bridge.
 
+## Tool calls and the agent loop
+
+`GenerationOptions.tools` offers functions (`ToolSpec`: name, description, JSON Schema parameters, and `acts`, the
+family's consent flag that never leaves the process); `tool_choice` is `auto`, `none`, `required` or one function.
+A reply that calls ends with `FinishReason::ToolCalls`, its calls in `GenerationResult.tool_calls`. The hub's
+`shared/contracts/openai-tool-calls.json` holds the cases, which `tests/tool_calls.rs` replays.
+
+- The endpoint sends `tools` and `tool_choice`, joins streamed call deltas by index and fails a call without a name.
+- GenAI passes the tools to the chat template. A forced choice is held to one call's JSON by llguidance, compact,
+  since the default white space lets a small model pad until its budget ends. Under `auto` it reads Qwen's
+  `<tool_call>` blocks from the text and shows the reader nothing from the first tag on.
+
+`kataglyphis_text::agent` is the loop the app, ObservANT and the browser share. The host advances an `Agent` state
+machine with a model, a `ToolRegistry` and a `Clock`; natively `run_blocking` does it. Read tools run at once, a tool
+that acts waits for `AgentControl::approve` or `deny`, and `cancel` works from any thread. Budgets: steps, completion
+tokens over the run, wall time; a tool past its timeout is a failure the model reads. Events: `piece`, `tool_call`,
+`approval_needed`, `tool_result`, `step`, `done` (`stop`, `length`, `budget`, `cancelled`) and `failed`; the run keeps
+them as its trace. Time is checked between moves, so a running generation ends only at a cancel.
+
+The bridge, `src/api/agent.rs`: `agent_run(source, messages, tools, options, sink)` streams `AgentEventItem`s;
+`agent_approve`, `agent_deny` and `agent_cancel` answer it. Dart runs the tools: it answers each `tool_call` with
+`agent_tool_result(call_id, ok, content_json)`, an acting one only after the user approved it. `tests/agent.rs` runs
+in wasm32 too (`wasm_test` in `text-web.sh`).
+
 ## Downloading a model
 
 `kataglyphis_text::download` (Linux and Windows) fetches the archive rows of `resources/models/llm.lock`, which

@@ -25,9 +25,10 @@ fn the_finish_reasons_keep_the_apps_names() {
         FinishReason::Stop,
         FinishReason::Length,
         FinishReason::Cancelled,
+        FinishReason::ToolCalls,
     ]
     .map(finish_name);
-    assert_eq!(names, ["stop", "length", "cancelled"]);
+    assert_eq!(names, ["stop", "length", "cancelled", "tool_calls"]);
 }
 
 fn generator() -> Option<Generator> {

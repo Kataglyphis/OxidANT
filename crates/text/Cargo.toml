@@ -25,5 +25,9 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 [dev-dependencies]
 tempfile = { workspace = true }
 
+# The agent tests run in wasm32 too, in node through wasm-bindgen-test-runner; it moves with wasm-bindgen.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"
+
 [lints]
 workspace = true

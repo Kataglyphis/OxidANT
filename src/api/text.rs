@@ -6,6 +6,37 @@ pub struct TextMessage {
     /// `system`, `user`, `assistant` or `tool`.
     pub role: String,
     pub content: String,
+    /// The calls an assistant turn made.
+    pub tool_calls: Vec<TextToolCall>,
+    /// The call a `tool` turn answers.
+    pub tool_call_id: Option<String>,
+}
+
+/// One call a reply made; `arguments` is the model's JSON text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: String,
+}
+
+/// A function the model may call (hub CON308): `parameters` is its JSON Schema text, `acts` the consent flag.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextTool {
+    pub name: String,
+    pub description: String,
+    pub parameters: String,
+    /// True for a tool that changes something, which runs only once the user approved it.
+    pub acts: bool,
+}
+
+/// OpenAI's `tool_choice`; `Function` names its tool in [`TextOptions::tool_choice_name`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextToolChoice {
+    Auto,
+    None,
+    Required,
+    Function,
 }
 
 pub struct TextOptions {
@@ -20,6 +51,10 @@ pub struct TextOptions {
     pub json_schema: Option<String>,
     /// Generation ends before the first of these strings, which the answer leaves out.
     pub stop: Vec<String>,
+    pub tools: Vec<TextTool>,
+    pub tool_choice: TextToolChoice,
+    /// The tool a `Function` choice names.
+    pub tool_choice_name: Option<String>,
 }
 
 /// Where the answer comes from: `model_dir` runs the chain's GenAI in process (Linux and Windows); without it the
@@ -51,6 +86,8 @@ pub enum TextFinishReason {
     Stop,
     Length,
     Cancelled,
+    /// The reply ended in calls, which the `done` event carries.
+    ToolCalls,
 }
 
 /// `TextError::kind` as a plain enum, so the app words every kind and a new one fails its build; plus `NoAnswer`.
@@ -94,6 +131,8 @@ pub struct TextEvent {
     pub decode_tokens_per_second: Option<f64>,
     /// Characters of reasoning the answer leaves out.
     pub thinking_chars: Option<u32>,
+    /// The calls of a `done` that ended in calls.
+    pub tool_calls: Vec<TextToolCall>,
     pub failure: Option<TextFailure>,
 }
 
@@ -107,6 +146,7 @@ fn event(kind: TextEventKind) -> TextEvent {
         time_to_first_token_ms: None,
         decode_tokens_per_second: None,
         thinking_chars: None,
+        tool_calls: Vec::new(),
         failure: None,
     }
 }
@@ -129,6 +169,9 @@ pub fn text_default_options() -> TextOptions {
         seed: defaults.seed,
         json_schema: defaults.json_schema,
         stop: defaults.stop,
+        tools: Vec::new(),
+        tool_choice: TextToolChoice::Auto,
+        tool_choice_name: None,
     }
 }
 
@@ -158,6 +201,27 @@ pub fn text_cancel() {
     enabled::cancel();
 }
 
+/// Runs `run` on the backend `source` names, under the one-turn lock and with the cached local model (the agent's way in).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn with_text_backend<R>(
+    source: &TextSource,
+    run: impl FnOnce(&mut dyn kataglyphis_text::TextBackend) -> R,
+) -> Result<R, kataglyphis_text::TextError> {
+    enabled::with_backend(source, run)
+}
+
+/// Maps the bridge's messages and options onto the text crate's.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn text_request(
+    messages: Vec<TextMessage>,
+    options: &TextOptions,
+) -> (
+    Vec<kataglyphis_text::ChatMessage>,
+    kataglyphis_text::GenerationOptions,
+) {
+    enabled::request(messages, options)
+}
+
 /// One L2-normalised vector per text, from the model directory or the endpoint the source names.
 pub fn text_embed(source: TextSource, texts: Vec<String>) -> Result<Vec<Vec<f32>>, String> {
     enabled::embed(source, texts).map_err(enabled::describe)
@@ -170,12 +234,12 @@ mod enabled {
     use kataglyphis_text::endpoint::{Endpoint, EndpointChoice};
     use kataglyphis_text::{
         CancelToken, ChatMessage, FinishReason, GenerationOptions, GenerationResult, TextBackend,
-        TextError,
+        TextError, ToolCall, ToolChoice, ToolSpec,
     };
 
     use super::{
         event, failed, TextEvent, TextEventKind, TextFailure, TextFailureKind, TextFinishReason,
-        TextMessage, TextOptions, TextSource,
+        TextMessage, TextOptions, TextSource, TextToolCall, TextToolChoice,
     };
     use crate::frb_generated::StreamSink;
 
@@ -261,9 +325,11 @@ mod enabled {
             FinishReason::Stop => TextFinishReason::Stop,
             FinishReason::Length => TextFinishReason::Length,
             FinishReason::Cancelled => TextFinishReason::Cancelled,
+            FinishReason::ToolCalls => TextFinishReason::ToolCalls,
         };
         TextEvent {
             finish_reason: Some(reason),
+            tool_calls: result.tool_calls.iter().map(text_call).collect(),
             prompt_tokens: Some(result.prompt_tokens as u32),
             completion_tokens: Some(result.completion_tokens as u32),
             time_to_first_token_ms: Some(result.time_to_first_token_ms),
@@ -285,14 +351,43 @@ mod enabled {
         }
     }
 
+    pub(super) fn text_call(call: &ToolCall) -> TextToolCall {
+        TextToolCall {
+            id: call.id.clone(),
+            name: call.name.clone(),
+            arguments: call.arguments.clone(),
+        }
+    }
+
+    pub(super) fn tool_call(call: TextToolCall) -> ToolCall {
+        ToolCall {
+            id: call.id,
+            name: call.name,
+            arguments: call.arguments,
+        }
+    }
+
     pub(super) fn request(
         messages: Vec<TextMessage>,
         options: &TextOptions,
     ) -> (Vec<ChatMessage>, GenerationOptions) {
         let messages = messages
             .into_iter()
-            .map(|m| ChatMessage::new(m.role, m.content))
+            .map(|m| ChatMessage {
+                tool_calls: m.tool_calls.into_iter().map(tool_call).collect(),
+                tool_call_id: m.tool_call_id,
+                ..ChatMessage::new(m.role, m.content)
+            })
             .collect();
+        let tool_choice = match options.tool_choice {
+            TextToolChoice::Auto => ToolChoice::Auto,
+            TextToolChoice::None => ToolChoice::None,
+            TextToolChoice::Required => ToolChoice::Required,
+            // An empty name names no tool, which the request check refuses.
+            TextToolChoice::Function => {
+                ToolChoice::Function(options.tool_choice_name.clone().unwrap_or_default())
+            }
+        };
         let options = GenerationOptions {
             max_new_tokens: options.max_new_tokens,
             temperature: options.temperature,
@@ -301,6 +396,17 @@ mod enabled {
             seed: options.seed,
             json_schema: options.json_schema.clone(),
             stop: options.stop.clone(),
+            tools: options
+                .tools
+                .iter()
+                .map(|t| ToolSpec {
+                    name: t.name.clone(),
+                    description: t.description.clone(),
+                    parameters: t.parameters.clone(),
+                    acts: t.acts,
+                })
+                .collect(),
+            tool_choice,
         };
         (messages, options)
     }
@@ -324,6 +430,19 @@ mod enabled {
         idle: std::time::Duration,
     ) -> bool {
         now.saturating_duration_since(used) >= idle
+    }
+
+    pub(super) fn with_backend<R>(
+        source: &TextSource,
+        run: impl FnOnce(&mut dyn TextBackend) -> R,
+    ) -> Result<R, TextError> {
+        let mut cached = turn();
+        let out = match &source.model_dir {
+            Some(dir) => local::backend(&mut cached, dir, &source.provider).map(|b| run(b)),
+            None => endpoint(source).map(|mut e| run(&mut e)),
+        };
+        local::touch(&mut cached);
+        out
     }
 
     pub(super) fn generate(
@@ -372,6 +491,7 @@ mod enabled {
             time_to_first_token_ms: 0.0,
             decode_tokens_per_second: 0.0,
             thinking_chars: 0,
+            tool_calls: Vec::new(),
         }))
     }
 
@@ -596,6 +716,7 @@ mod tests {
                     time_to_first_token_ms: 0.0,
                     decode_tokens_per_second: 0.0,
                     thinking_chars: 0,
+                    tool_calls: Vec::new(),
                 })
             },
         )
@@ -629,6 +750,7 @@ mod tests {
             time_to_first_token_ms: 2.5,
             decode_tokens_per_second: 0.0,
             thinking_chars: 4,
+            tool_calls: Vec::new(),
         };
         let event = enabled::last(&result);
         assert_eq!(event.kind, TextEventKind::Done);
@@ -651,6 +773,7 @@ mod tests {
             time_to_first_token_ms: 2.5,
             decode_tokens_per_second: 0.0,
             thinking_chars: 0,
+            tool_calls: Vec::new(),
         };
         let event = enabled::last(&result);
         assert_eq!(event.kind, TextEventKind::Failed);
@@ -748,10 +871,30 @@ mod tests {
     #[test]
     fn messages_and_options_map_onto_the_text_crate() {
         let (messages, options) = enabled::request(
-            vec![TextMessage {
-                role: "system".into(),
-                content: "be brief".into(),
-            }],
+            vec![
+                TextMessage {
+                    role: "system".into(),
+                    content: "be brief".into(),
+                    tool_calls: Vec::new(),
+                    tool_call_id: None,
+                },
+                TextMessage {
+                    role: "assistant".into(),
+                    content: String::new(),
+                    tool_calls: vec![TextToolCall {
+                        id: "call_1".into(),
+                        name: "look".into(),
+                        arguments: "{}".into(),
+                    }],
+                    tool_call_id: None,
+                },
+                TextMessage {
+                    role: "tool".into(),
+                    content: "a cat".into(),
+                    tool_calls: Vec::new(),
+                    tool_call_id: Some("call_1".into()),
+                },
+            ],
             &TextOptions {
                 max_new_tokens: 7,
                 temperature: 0.5,
@@ -760,7 +903,22 @@ mod tests {
                 seed: Some(11),
                 json_schema: Some(r#"{"type":"object"}"#.into()),
                 stop: vec!["END".into()],
+                tools: vec![super::TextTool {
+                    name: "look".into(),
+                    description: "What the camera sees.".into(),
+                    parameters: r#"{"type":"object"}"#.into(),
+                    acts: false,
+                }],
+                tool_choice: TextToolChoice::Function,
+                tool_choice_name: Some("look".into()),
             },
+        );
+        assert_eq!(messages[1].tool_calls[0].name, "look");
+        assert_eq!(messages[2].tool_call_id.as_deref(), Some("call_1"));
+        assert_eq!(options.tools[0].name, "look");
+        assert_eq!(
+            options.tool_choice,
+            kataglyphis_text::ToolChoice::Function("look".into())
         );
         assert_eq!(
             (messages[0].role.as_str(), messages[0].content.as_str()),

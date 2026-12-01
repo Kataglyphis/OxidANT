@@ -307,6 +307,8 @@ fn generation_options(options: &ffi::Options) -> Result<GenerationOptions, TextE
         seed,
         json_schema,
         stop,
+        // The C++ engine offers no tools.
+        ..GenerationOptions::default()
     })
 }
 
@@ -382,6 +384,8 @@ fn stats(result: &GenerationResult) -> ffi::Stats {
             FinishReason::Stop => ffi::Finish::Stop,
             FinishReason::Length => ffi::Finish::Length,
             FinishReason::Cancelled => ffi::Finish::Cancelled,
+            // This bridge offers the model no tools, so no reply of its ends in calls.
+            FinishReason::ToolCalls => ffi::Finish::Stop,
         },
         prompt_tokens: result.prompt_tokens,
         completion_tokens: result.completion_tokens,

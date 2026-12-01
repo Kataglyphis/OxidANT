@@ -809,6 +809,7 @@ pub(crate) mod tests {
                 time_to_first_token_ms: 0.0,
                 decode_tokens_per_second: 0.0,
                 thinking_chars: self.thinking_chars,
+                tool_calls: Vec::new(),
             })
         }
     }
@@ -1120,6 +1121,7 @@ pub(crate) mod tests {
             time_to_first_token_ms: 0.0,
             decode_tokens_per_second: 0.0,
             thinking_chars: 0,
+            tool_calls: Vec::new(),
         };
         let refusal = no_words(&result).expect("a blank reply is no answer");
         assert_eq!(refusal.status(), StatusCode::BAD_GATEWAY);
@@ -1141,6 +1143,7 @@ pub(crate) mod tests {
             time_to_first_token_ms: 0.0,
             decode_tokens_per_second: 0.0,
             thinking_chars: 412,
+            tool_calls: Vec::new(),
         };
         let hint = no_words_text(&result).unwrap();
         for part in [

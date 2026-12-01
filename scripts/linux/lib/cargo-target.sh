@@ -22,3 +22,8 @@ wasm_web_build() {
     cargo build --locked -p "$1" --target wasm32-unknown-unknown --release || return $?
     wasm-bindgen "$3/wasm32-unknown-unknown/release/$1.wasm" --out-dir "$2" --target web
 }
+
+# wasm_test PACKAGE TEST: one integration test built for wasm32 and run in node by Cargo.lock's wasm-bindgen-test-runner.
+wasm_test() {
+    CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER=wasm-bindgen-test-runner         cargo test --locked -p "$1" --target wasm32-unknown-unknown --test "$2"
+}

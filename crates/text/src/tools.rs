@@ -1,0 +1,378 @@
+//! Tool calls in the family text contract (hub CON308, `shared/contracts/openai-tool-calls.json`): the tools a
+//! request offers, the calls a reply makes, and how a local model's chat-template text reads as calls.
+
+use serde_json::{json, Value};
+
+#[cfg(not(target_arch = "wasm32"))]
+use crate::ChatMessage;
+use crate::{stop_scan, TextError};
+
+/// One function a model may call; `acts` is the family's consent flag, which never leaves the process.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    /// The arguments' JSON Schema, as JSON text.
+    pub parameters: String,
+    /// True for a tool that changes something: it runs only once the user approved it.
+    pub acts: bool,
+}
+
+/// Whether the model may, must or must not call, OpenAI's `tool_choice`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum ToolChoice {
+    #[default]
+    Auto,
+    None,
+    Required,
+    Function(String),
+}
+
+/// One call a reply makes; `arguments` is the JSON text as the model wrote it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ToolCall {
+    pub id: String,
+    pub name: String,
+    pub arguments: String,
+}
+
+impl ToolSpec {
+    /// An OpenAI function tool, with the family's `acts` beside `type`.
+    pub fn from_openai(tool: &Value) -> Result<Self, TextError> {
+        let function = &tool["function"];
+        let name = function["name"].as_str().unwrap_or_default();
+        if tool["type"] != "function" || name.is_empty() {
+            return Err(TextError::InvalidOptions(format!(
+                "a tool is not a named function: {tool}"
+            )));
+        }
+        let parameters = match &function["parameters"] {
+            Value::Null => json!({"type": "object", "properties": {}}),
+            schema => schema.clone(),
+        };
+        Ok(Self {
+            name: name.to_string(),
+            description: function["description"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+            parameters: parameters.to_string(),
+            acts: tool["acts"].as_bool().unwrap_or(false),
+        })
+    }
+
+    /// The tool as an OpenAI server and a chat template read it, without `acts`.
+    pub fn to_openai(&self) -> Value {
+        let parameters: Value =
+            serde_json::from_str(&self.parameters).unwrap_or_else(|_| json!({}));
+        json!({"type": "function", "function": {
+            "name": self.name, "description": self.description, "parameters": parameters}})
+    }
+}
+
+impl ToolChoice {
+    pub fn from_openai(choice: &Value) -> Result<Self, TextError> {
+        match choice {
+            Value::Null => Ok(Self::Auto),
+            Value::String(s) if s == "auto" => Ok(Self::Auto),
+            Value::String(s) if s == "none" => Ok(Self::None),
+            Value::String(s) if s == "required" => Ok(Self::Required),
+            other => other["function"]["name"]
+                .as_str()
+                .filter(|n| !n.is_empty() && other["type"] == "function")
+                .map(|n| Self::Function(n.to_string()))
+                .ok_or_else(|| {
+                    TextError::InvalidOptions(format!("an unknown tool_choice: {other}"))
+                }),
+        }
+    }
+
+    pub fn to_openai(&self) -> Value {
+        match self {
+            Self::Auto => json!("auto"),
+            Self::None => json!("none"),
+            Self::Required => json!("required"),
+            Self::Function(name) => json!({"type": "function", "function": {"name": name}}),
+        }
+    }
+
+    /// The model must call: a local backend forces the call with guidance.
+    pub fn forced(&self) -> bool {
+        matches!(self, Self::Required | Self::Function(_))
+    }
+}
+
+impl ToolCall {
+    /// The call as OpenAI's assistant message and a chat template hold it.
+    pub fn to_openai(&self) -> Value {
+        json!({"id": self.id, "type": "function",
+               "function": {"name": self.name, "arguments": self.arguments}})
+    }
+}
+
+/// Refuses tools no backend can offer: unnamed or twice named, parameters that are no object, a choice naming
+/// none of them, a tool answer without the call it answers, and a forced call beside a schema.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn check_tools(
+    messages: &[ChatMessage],
+    tools: &[ToolSpec],
+    choice: &ToolChoice,
+    json_schema: bool,
+) -> Result<(), TextError> {
+    let invalid = |d: String| Err(TextError::InvalidOptions(d));
+    let mut names = std::collections::HashSet::new();
+    for tool in tools {
+        if tool.name.is_empty() || !names.insert(tool.name.as_str()) {
+            return invalid(format!(
+                "the tool name {:?} is empty or repeated",
+                tool.name
+            ));
+        }
+        if !serde_json::from_str::<Value>(&tool.parameters).is_ok_and(|v| v.is_object()) {
+            return invalid(format!(
+                "the parameters of {} are not a JSON object",
+                tool.name
+            ));
+        }
+    }
+    match choice {
+        ToolChoice::Function(name) if !names.contains(name.as_str()) => {
+            return invalid(format!("tool_choice names {name}, which the tools lack"));
+        }
+        ToolChoice::Required if tools.is_empty() => {
+            return invalid("tool_choice is required, and there are no tools".into());
+        }
+        c if c.forced() && json_schema => {
+            return invalid("a forced tool call and json_schema exclude each other".into());
+        }
+        _ => {}
+    }
+    let mut asked = std::collections::HashSet::new();
+    for message in messages {
+        asked.extend(message.tool_calls.iter().map(|c| c.id.as_str()));
+        if message.role == "tool"
+            && !message
+                .tool_call_id
+                .as_deref()
+                .is_some_and(|id| asked.contains(id))
+        {
+            return invalid("a tool message answers no call before it".into());
+        }
+    }
+    Ok(())
+}
+
+/// The JSON Schema of the one call a forced choice allows: `{"name": …, "arguments": …}` of one offered tool.
+pub fn forced_call_schema(tools: &[ToolSpec], choice: &ToolChoice) -> Value {
+    let each = tools
+        .iter()
+        .filter(|t| !matches!(choice, ToolChoice::Function(n) if *n != t.name))
+        .map(|t| {
+            let parameters: Value =
+                serde_json::from_str(&t.parameters).unwrap_or_else(|_| json!({}));
+            json!({"type": "object", "properties": {"name": {"const": t.name}, "arguments": parameters},
+                   "required": ["name", "arguments"], "additionalProperties": false})
+        })
+        .collect::<Vec<_>>();
+    let mut schema = match <[Value; 1]>::try_from(each) {
+        Ok([one]) => one,
+        Err(each) => json!({ "anyOf": each }),
+    };
+    // llguidance's JSON allows any white space by default, which a small model fills until its budget runs out.
+    schema["x-guidance"] = json!({"whitespace_flexible": false});
+    schema
+}
+
+/// The call of a forced reply, which guidance held to [`forced_call_schema`]; none when the budget cut it.
+pub fn forced_call(text: &str) -> Option<ToolCall> {
+    call_object(text.trim(), 1)
+}
+
+/// `{"name": …, "arguments": …}` as call `call_<n>`, its arguments as compact JSON text.
+fn call_object(text: &str, n: usize) -> Option<ToolCall> {
+    let obj: Value = serde_json::from_str(text).ok()?;
+    let name = obj["name"].as_str().filter(|n| !n.is_empty())?;
+    let arguments = match &obj["arguments"] {
+        Value::String(s) => s.clone(),
+        Value::Null => "{}".into(),
+        other => other.to_string(),
+    };
+    Some(ToolCall {
+        id: format!("call_{n}"),
+        name: name.to_string(),
+        arguments,
+    })
+}
+
+/// Where a template call may start; text from here on is held back from the reader until the reply ends.
+pub(crate) const CALL_TAGS: [&str; 2] = ["<tool_call>", "<function="];
+
+/// A reply's visible text and the calls its chat template wrote: Qwen's `<tool_call>{json}</tool_call>`, or the
+/// coder form `<function=name><parameter=key>value</parameter></function>` (OrchestrANT's GenieX shim). Markdown
+/// is never a call, and a call cut mid-template runs nothing and shows no markup.
+pub fn parse_template_calls(text: &str) -> (String, Vec<ToolCall>) {
+    let mut visible = String::new();
+    let mut calls = Vec::new();
+    let mut rest = text;
+    while let (Some(at), _) = stop_scan(rest, &CALL_TAGS) {
+        visible.push_str(&rest[..at]);
+        let block = &rest[at..];
+        let Some((body, after)) = call_block(block) else {
+            // Cut before its closing tag: nothing to run, and its markup is not the user's.
+            rest = "";
+            break;
+        };
+        if let Some(call) = template_call(body, calls.len() + 1) {
+            calls.push(call);
+        }
+        rest = after;
+    }
+    visible.push_str(rest);
+    (visible.trim().to_string(), calls)
+}
+
+/// The inside of one call block and the text after it, or `None` when the block never closed.
+fn call_block(block: &str) -> Option<(&str, &str)> {
+    if let Some(inner) = block.strip_prefix("<tool_call>") {
+        let end = inner.find("</tool_call>")?;
+        return Some((&inner[..end], &inner[end + "</tool_call>".len()..]));
+    }
+    let end = block.find("</function>")? + "</function>".len();
+    Some((&block[..end], &block[end..]))
+}
+
+/// One call from a block's inside: JSON, or the coder form, whose values lose only the template's newlines.
+fn template_call(body: &str, n: usize) -> Option<ToolCall> {
+    let body = body.trim();
+    if body.starts_with('{') {
+        return call_object(body, n);
+    }
+    let after = body.strip_prefix("<function=")?;
+    let (name, mut params) = after.split_once('>')?;
+    let mut arguments = serde_json::Map::new();
+    while let Some(start) = params.find("<parameter=") {
+        let (key, value) = params[start + "<parameter=".len()..].split_once('>')?;
+        let end = value.find("</parameter>")?;
+        arguments.insert(
+            key.trim().to_string(),
+            Value::String(value[..end].trim_matches('\n').to_string()),
+        );
+        params = &value[end + "</parameter>".len()..];
+    }
+    Some(ToolCall {
+        id: format!("call_{n}"),
+        name: name.trim().to_string(),
+        arguments: Value::Object(arguments).to_string(),
+    })
+}
+
+/// A streamed reply's calls, from deltas that join by `index` (OpenAI's `delta.tool_calls`).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct ToolCallDeltas {
+    slots: std::collections::BTreeMap<u64, ToolCall>,
+}
+
+impl ToolCallDeltas {
+    /// Takes one delta: an id or a name sets it, arguments append.
+    pub fn push(&mut self, index: u64, id: Option<&str>, name: Option<&str>, arguments: &str) {
+        let slot = self.slots.entry(index).or_default();
+        if let Some(id) = id.filter(|s| !s.is_empty()) {
+            slot.id = id.to_string();
+        }
+        if let Some(name) = name.filter(|s| !s.is_empty()) {
+            slot.name = name.to_string();
+        }
+        slot.arguments.push_str(arguments);
+    }
+
+    /// The calls in index order; a call whose name never arrived fails the reply.
+    pub fn finish(self) -> Result<Vec<ToolCall>, TextError> {
+        self.slots
+            .into_iter()
+            .map(|(index, call)| {
+                if call.name.is_empty() {
+                    Err(TextError::GenerationFailed(format!(
+                        "tool call {index} has no name"
+                    )))
+                } else {
+                    Ok(call)
+                }
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tool(name: &str) -> ToolSpec {
+        ToolSpec {
+            name: name.into(),
+            parameters: r#"{"type":"object"}"#.into(),
+            ..ToolSpec::default()
+        }
+    }
+
+    #[test]
+    fn a_forced_schema_names_one_tool_or_any_of_them() {
+        let tools = [tool("a"), tool("b")];
+        let one = forced_call_schema(&tools, &ToolChoice::Function("b".into()));
+        assert_eq!(one["properties"]["name"]["const"], "b");
+        let any = forced_call_schema(&tools, &ToolChoice::Required);
+        assert_eq!(any["anyOf"].as_array().map(Vec::len), Some(2));
+        assert_eq!(
+            any["x-guidance"]["whitespace_flexible"], false,
+            "a compact call"
+        );
+    }
+
+    #[test]
+    fn a_forced_reply_reads_as_its_call_and_a_cut_one_as_none() {
+        let call = forced_call(r#"{"name":"pick","arguments":{"n":7}}"#).unwrap();
+        assert_eq!(
+            (
+                call.id.as_str(),
+                call.name.as_str(),
+                call.arguments.as_str()
+            ),
+            ("call_1", "pick", r#"{"n":7}"#)
+        );
+        assert_eq!(forced_call(r#"{"name":"pick","argu"#), None);
+    }
+
+    #[test]
+    fn a_choice_round_trips_and_an_unknown_one_is_refused() {
+        for choice in [
+            ToolChoice::Auto,
+            ToolChoice::None,
+            ToolChoice::Required,
+            ToolChoice::Function("f".into()),
+        ] {
+            assert_eq!(ToolChoice::from_openai(&choice.to_openai()), Ok(choice));
+        }
+        assert_eq!(ToolChoice::from_openai(&Value::Null), Ok(ToolChoice::Auto));
+        assert!(ToolChoice::from_openai(&json!("sometimes")).is_err());
+    }
+
+    #[test]
+    fn checks_refuse_parameters_that_are_no_object_and_a_schema_beside_a_forced_call() {
+        let mut bad = tool("a");
+        bad.parameters = "[1]".into();
+        assert!(check_tools(&[], &[bad], &ToolChoice::Auto, false).is_err());
+        assert!(check_tools(&[], &[], &ToolChoice::Required, false).is_err());
+        assert!(check_tools(&[], &[tool("a")], &ToolChoice::Required, true).is_err());
+        assert_eq!(
+            check_tools(&[], &[tool("a")], &ToolChoice::Required, false),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn a_tool_without_parameters_takes_an_empty_object() {
+        let spec = ToolSpec::from_openai(&json!({"type": "function", "function": {"name": "now"}}))
+            .unwrap();
+        assert_eq!(spec.parameters, r#"{"properties":{},"type":"object"}"#);
+        assert!(!spec.acts);
+    }
+}

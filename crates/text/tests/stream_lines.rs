@@ -27,6 +27,8 @@ fn replay(lines: &[Value]) -> Result<Value, TextError> {
                 StreamEvent::Usage { prompt, completion } => {
                     usage = serde_json::json!([prompt, completion])
                 }
+                // The tool cases are their own file, replayed in tool_calls.rs.
+                StreamEvent::ToolCall { .. } => panic!("a stream case without tools made a call"),
                 // The endpoint backend stops reading here too (owner D8).
                 StreamEvent::Done => {
                     done = true;

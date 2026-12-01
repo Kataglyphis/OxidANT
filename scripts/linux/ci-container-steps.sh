@@ -112,8 +112,8 @@ case "$step" in
         bash "${SCRIPT_DIR}/frb-codegen.sh" check --hub "${ANTFRASTRUCTURE_DIR}"
         export CARGO_CLIPPY_ARGS="${CARGO_CLIPPY_ARGS---workspace --locked}"
         bash "$(antfrastructure_path "${RUST_DRIVERS}/cargo_fmt_clippy.sh")" "$@"
-        # The renderer's wasm32-only code (the browser's tracer build) and the browser's vision and tokenizer modules get no wasm32 build from the host clippy above.
-        exec cargo clippy -p kataglyphis_webgpu_renderer -p kataglyphis_vision_core -p kataglyphis_vision_core_web -p kataglyphis_text_web \
+        # The renderer's wasm32-only code (the browser's tracer build), the agent loop and the browser's vision and tokenizer modules get no wasm32 build from the host clippy above.
+        exec cargo clippy -p kataglyphis_webgpu_renderer -p kataglyphis_vision_core -p kataglyphis_vision_core_web -p kataglyphis_text_web -p kataglyphis_text \
             --locked --target wasm32-unknown-unknown -- -D warnings
         ;;
 

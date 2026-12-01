@@ -78,7 +78,10 @@ The top 5 of `logs/code-quality/queue.md` (`bash scripts/linux/quality-report.sh
 and two rows the owner kept on 2026-11-17: `large-files.allow`'s `images/Rust.webp` (lossy VP8 already; smaller is a visibly worse hero image)
 and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alone). Re-sync when it moves.
 
-Empty on 2026-11-17: nothing else is in the queue.
+- [ ] **`a_changed_archive_ends_in_a_hash_mismatch_after_its_progress` failed once in four runs** (S, ★★). In
+      `:latest` on 2026-12-01, `cargo test -p oxidant --lib api::` failed it at `src/api/text_models.rs:277` (the
+      last event's failure kind) and passed it three times after. Done when the cause is found and a parallel run
+      cannot reach it.
 
 ## P3 — ideas, chores and blocked work
 
@@ -230,15 +233,6 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
       (`src/api/webcam.rs`) gains a `device` field instead of the `KATAGLYPHIS_ORT_DEVICE` variable; text providers
       come from the same list. Regenerate OmniAccelerANT's `lib/src/rust` in the same pin move. Done when a test
       lists only loadable devices and a named device that cannot load fails by name.
-- [ ] **TP-W6.2: tool calls in `crates/text`** (L, ★★★). The `tool` role already passes (`crates/text/src/lib.rs`,
-      `ChatMessage` and `ROLES`). Add `tools`, `tool_choice`, `tool_calls` and `tool_call_id`: the endpoint sends
-      tools and keeps a `tool_calls` finish (`endpoint.rs` reads it as `Stop` today); GenAI passes tools to the chat
-      template (`genai.rs` passes null tools), parses the calls and forces them with llguidance; bridge types.
-      Depends on hub CON308. Done when the hub's tool-call cases replay on both backends.
-- [ ] **TP-W6.3: the agent loop in Rust** (L, ★★★). Multi-step with a step, token and time budget; cancel from any
-      thread; a timeout per tool; an event stream (piece, tool_call, tool_result, done, failed) and a trace. One crate
-      for the app's bridge, ObservANT `/ask` and wasm. Depends on TP-W6.2. Done when a fake model's fixed call
-      sequence runs against a mocked registry natively and in wasm, and cancel and each budget end it.
 - [ ] **TP-W6.7: llguidance and tools in the browser** (L, ★★). llguidance in `kataglyphis_text_web` produces the
       token mask the hub's `ort-web-generate.mjs` applies (hub CON316), the chat template gets the tools, and the loop
       of TP-W6.3 runs as wasm. Lifts the browser's `json_schema_unsupported` refusal (owner decision). Depends on hub

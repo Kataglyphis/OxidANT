@@ -17,14 +17,22 @@ pub mod endpoint;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod genai;
 // The hub's exact copy (`loaded-module-rust`), which finds the library this code runs from.
+pub mod agent;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod loaded_module;
+pub mod tools;
+
+pub use tools::{ToolCall, ToolChoice, ToolSpec};
 
 /// One turn of a chat; `role` is `system`, `user`, `assistant` or `tool`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ChatMessage {
     pub role: String,
     pub content: String,
+    /// The calls an assistant turn made.
+    pub tool_calls: Vec<ToolCall>,
+    /// The call a `tool` turn answers.
+    pub tool_call_id: Option<String>,
 }
 
 impl ChatMessage {
@@ -32,6 +40,23 @@ impl ChatMessage {
         Self {
             role: role.into(),
             content: content.into(),
+            ..Self::default()
+        }
+    }
+
+    /// An assistant turn that made `calls`, beside its text.
+    pub fn assistant_calls(content: impl Into<String>, calls: Vec<ToolCall>) -> Self {
+        Self {
+            tool_calls: calls,
+            ..Self::new("assistant", content)
+        }
+    }
+
+    /// A tool's answer to the call `call_id`.
+    pub fn tool_result(call_id: impl Into<String>, content: impl Into<String>) -> Self {
+        Self {
+            tool_call_id: Some(call_id.into()),
+            ..Self::new("tool", content)
         }
     }
 
@@ -53,6 +78,9 @@ pub struct GenerationOptions {
     pub json_schema: Option<String>,
     /// Generation ends before the first of these strings, which the answer leaves out.
     pub stop: Vec<String>,
+    /// The functions the model may call.
+    pub tools: Vec<ToolSpec>,
+    pub tool_choice: ToolChoice,
 }
 
 impl Default for GenerationOptions {
@@ -65,6 +93,8 @@ impl Default for GenerationOptions {
             seed: None,
             json_schema: None,
             stop: Vec::new(),
+            tools: Vec::new(),
+            tool_choice: ToolChoice::Auto,
         }
     }
 }
@@ -87,6 +117,8 @@ pub enum FinishReason {
     Length,
     /// A [`CancelToken`] ended the run after its current token.
     Cancelled,
+    /// The reply ended in calls, which [`GenerationResult::tool_calls`] holds.
+    ToolCalls,
 }
 
 /// Runs `run` on what `load` opened, or gives `None` when `cancel` fired while it loaded: a backend clears the
@@ -104,12 +136,13 @@ pub fn after_load<B, T>(
 }
 
 impl FinishReason {
-    /// The name every surface reports: `stop`, `length` or `cancelled`.
+    /// The name every surface reports: `stop`, `length`, `cancelled` or `tool_calls`.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Stop => "stop",
             Self::Length => "length",
             Self::Cancelled => "cancelled",
+            Self::ToolCalls => "tool_calls",
         }
     }
 }
@@ -127,13 +160,19 @@ pub struct GenerationResult {
     pub decode_tokens_per_second: f64,
     /// Characters of the reply that were thinking: a server's reasoning deltas, and `<think>` blocks with their tags.
     pub thinking_chars: usize,
+    /// The calls the reply made, in order.
+    pub tool_calls: Vec<ToolCall>,
 }
 
 impl GenerationResult {
     /// Why a reply has no words, naming `budget_knob` when a larger budget would help; `None` for words, or a run its
     /// caller cancelled, which owes no answer (owner D5 and the oxidation roadmap step 2).
     pub fn no_answer(&self, budget_knob: &str) -> Option<String> {
-        if self.finish_reason == FinishReason::Cancelled || !self.text.trim().is_empty() {
+        // A call is an answer: the agent loop runs it.
+        if self.finish_reason == FinishReason::Cancelled
+            || !self.text.trim().is_empty()
+            || !self.tool_calls.is_empty()
+        {
             return None;
         }
         let reason = self.finish_reason.as_str();
@@ -151,7 +190,7 @@ impl GenerationResult {
                 "it spent its budget thinking",
                 format!("set a larger {budget_knob} or switch thinking off at the endpoint"),
             ),
-            FinishReason::Stop | FinishReason::Cancelled => (
+            FinishReason::Stop | FinishReason::Cancelled | FinishReason::ToolCalls => (
                 "it only thought",
                 "switch thinking off at the endpoint".to_owned(),
             ),
@@ -346,11 +385,15 @@ pub(crate) fn check_request(
             "json_schema is not a JSON object".into(),
         ));
     }
-    Ok(())
+    tools::check_tools(
+        messages,
+        &options.tools,
+        &options.tool_choice,
+        options.json_schema.is_some(),
+    )
 }
 
 /// Where a stop string first starts in `text`, and how much of `text` is safe to show: the rest may begin one.
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn stop_scan<S: AsRef<str>>(text: &str, stops: &[S]) -> (Option<usize>, usize) {
     let each = || stops.iter().map(AsRef::<str>::as_ref);
     if let Some(at) = each().filter_map(|stop| text.find(stop)).min() {
@@ -372,12 +415,24 @@ pub(crate) fn stop_scan<S: AsRef<str>>(text: &str, stops: &[S]) -> (Option<usize
 /// Messages as the OpenAI chat format, which GenAI's chat template reads too.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn messages_json(messages: &[ChatMessage]) -> serde_json::Value {
-    serde_json::Value::Array(
-        messages
-            .iter()
-            .map(|m| serde_json::json!({ "role": m.role, "content": m.content }))
-            .collect(),
-    )
+    serde_json::Value::Array(messages.iter().map(message_json).collect())
+}
+
+/// One message; an assistant's calls without text send `content` null, as OpenAI does.
+#[cfg(not(target_arch = "wasm32"))]
+fn message_json(m: &ChatMessage) -> serde_json::Value {
+    let mut json = serde_json::json!({ "role": m.role, "content": m.content });
+    if !m.tool_calls.is_empty() {
+        let calls: Vec<_> = m.tool_calls.iter().map(ToolCall::to_openai).collect();
+        json["tool_calls"] = calls.into();
+        if m.content.is_empty() {
+            json["content"] = serde_json::Value::Null;
+        }
+    }
+    if let Some(id) = &m.tool_call_id {
+        json["tool_call_id"] = id.clone().into();
+    }
+    json
 }
 
 /// `vector` scaled to length 1, or `None` when it has no direction: empty, all zero or not finite.
@@ -531,6 +586,7 @@ mod tests {
             time_to_first_token_ms: 0.0,
             decode_tokens_per_second: 0.0,
             thinking_chars,
+            tool_calls: Vec::new(),
         }
     }
 
@@ -552,6 +608,9 @@ mod tests {
             None,
             "thinking beside an answer is no refusal"
         );
+        let mut called = wordless(FinishReason::ToolCalls, 0);
+        called.tool_calls = vec![ToolCall::default()];
+        assert_eq!(called.no_answer("knob"), None, "a call is an answer");
     }
 
     #[test]
@@ -634,10 +693,11 @@ mod tests {
             [
                 FinishReason::Stop,
                 FinishReason::Length,
-                FinishReason::Cancelled
+                FinishReason::Cancelled,
+                FinishReason::ToolCalls
             ]
             .map(FinishReason::as_str),
-            ["stop", "length", "cancelled"]
+            ["stop", "length", "cancelled", "tool_calls"]
         );
     }
 }

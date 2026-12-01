@@ -11,7 +11,8 @@ use common::{
 };
 use kataglyphis_text::genai::{GenaiGenerator, Provider};
 use kataglyphis_text::{
-    CancelToken, ChatMessage, FinishReason, GenerationOptions, TextBackend, TextError,
+    CancelToken, ChatMessage, FinishReason, GenerationOptions, TextBackend, TextError, ToolChoice,
+    ToolSpec,
 };
 
 /// From the byte 0xBF the model counts up to the end token, 256, in 65 tokens.
@@ -510,5 +511,73 @@ fn every_fixture_case_answers_as_the_hub_says() {
                 }
             }
         }
+    }
+}
+
+/// The hub's `tool_cases` (ANTfrastructure CON308): a forced call only llguidance produces, and auto that leaves the
+/// model its text, read back as calls the way the endpoint reads a server's.
+#[test]
+fn every_fixture_tool_case_calls_as_the_hub_says() {
+    let Some(mut generator) = generator() else {
+        return;
+    };
+    let text = std::fs::read_to_string(tiny_model_dir().join("fixture.json")).unwrap();
+    let fixture: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let cases = fixture["tool_cases"]
+        .as_array()
+        .expect("the fixture lists its tool cases");
+    assert!(
+        cases.len() >= 4,
+        "the tool case list shrank: {}",
+        cases.len()
+    );
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let messages: Vec<ChatMessage> = case["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| ChatMessage::new(m["role"].as_str().unwrap(), m["content"].as_str().unwrap()))
+            .collect();
+        let tools = case["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| ToolSpec::from_openai(t).unwrap())
+            .collect();
+        let options = GenerationOptions {
+            max_new_tokens: case["options"]["max_new_tokens"].as_u64().unwrap() as u32,
+            tools,
+            tool_choice: ToolChoice::from_openai(&case["options"]["tool_choice"]).unwrap(),
+            ..GenerationOptions::default()
+        };
+        let mut shown = String::new();
+        let got = generator.generate(&messages, &options, &CancelToken::default(), &mut |t| {
+            shown.push_str(t)
+        });
+        let expect = &case["expect"];
+        if expect["error"].as_str() == Some("invalid_options") {
+            assert!(
+                matches!(got, Err(TextError::InvalidOptions(_))),
+                "{name}: {got:?}"
+            );
+            continue;
+        }
+        let result = got.unwrap_or_else(|e| panic!("{name}: {e}"));
+        let calls: Vec<serde_json::Value> = result
+            .tool_calls
+            .iter()
+            .map(|c| {
+                let arguments: serde_json::Value = serde_json::from_str(&c.arguments)
+                    .unwrap_or_else(|e| panic!("{name}: {:?}: {e}", c.arguments));
+                serde_json::json!({"name": c.name, "arguments": arguments})
+            })
+            .collect();
+        assert_eq!(
+            serde_json::json!({"text": result.text, "tool_calls": calls, "finish": result.finish_reason.as_str()}),
+            *expect,
+            "{name}"
+        );
+        assert_eq!(shown, result.text, "{name}: a reader sees no call markup");
     }
 }

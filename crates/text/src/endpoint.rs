@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 
 use crate::answer::Answer;
+use crate::tools::ToolCallDeltas;
 use crate::{
     check_request, decode_rate, messages_json, unit_length, CancelToken, ChatMessage, FinishReason,
     GenerationOptions, GenerationResult, TextBackend, TextError,
@@ -201,6 +202,7 @@ impl Endpoint {
         messages: &[ChatMessage],
         options: &GenerationOptions,
     ) -> Result<Value, TextError> {
+        check_request(messages, options)?;
         let mut body = self.request_extra.clone();
         body.insert("model".into(), json!(self.model()?));
         body.insert("messages".into(), messages_json(messages));
@@ -226,6 +228,12 @@ impl Endpoint {
         }
         if let Some(schema) = options.schema_value() {
             body.insert("response_format".into(), response_format(schema));
+        }
+        // No tools sends neither key: a server without tool support refuses one it does not know.
+        if !options.tools.is_empty() {
+            let tools: Vec<Value> = options.tools.iter().map(|t| t.to_openai()).collect();
+            body.insert("tools".into(), tools.into());
+            body.insert("tool_choice".into(), options.tool_choice.to_openai());
         }
         Ok(Value::Object(body))
     }
@@ -342,7 +350,8 @@ pub fn read_stream_line(reader: &mut impl BufRead) -> Result<Option<String>, Tex
 #[derive(Debug, Clone, PartialEq)]
 pub enum StreamEvent {
     Text(String),
-    /// `raw` is the server's `finish_reason` as sent (owner D8); `reason` reads `length` as Length, any other as Stop.
+    /// `raw` is the server's `finish_reason` as sent (owner D8); `reason` reads `length` and `tool_calls` as
+    /// theirs, any other as Stop.
     Finish {
         reason: FinishReason,
         raw: String,
@@ -354,6 +363,13 @@ pub enum StreamEvent {
     Done,
     /// A thinking model's reasoning, which the server sends apart from the answer text.
     Thinking(String),
+    /// A piece of call `index`: its id and name once, its arguments in order (hub CON308).
+    ToolCall {
+        index: u64,
+        id: Option<String>,
+        name: Option<String>,
+        arguments: String,
+    },
 }
 
 /// A delta's thinking: llama-server and vLLM name it `reasoning_content`, Ollama `reasoning`.
@@ -422,11 +438,12 @@ pub fn parse_stream_line(line: &str) -> Result<Vec<StreamEvent>, TextError> {
         {
             events.push(StreamEvent::Text(text.to_string()));
         }
+        events.extend(tool_call_deltas(&choice["delta"]));
         if let Some(raw) = choice["finish_reason"].as_str() {
-            let reason = if raw == "length" {
-                FinishReason::Length
-            } else {
-                FinishReason::Stop
+            let reason = match raw {
+                "length" => FinishReason::Length,
+                "tool_calls" => FinishReason::ToolCalls,
+                _ => FinishReason::Stop,
             };
             events.push(StreamEvent::Finish {
                 reason,
@@ -443,6 +460,26 @@ pub fn parse_stream_line(line: &str) -> Result<Vec<StreamEvent>, TextError> {
         events.push(StreamEvent::Usage { prompt, completion });
     }
     Ok(events)
+}
+
+/// The call pieces of one delta; a server that sends a whole call in one delta (the GenieX shim) sends one piece.
+fn tool_call_deltas(delta: &Value) -> Vec<StreamEvent> {
+    let text = |v: &Value| v.as_str().map(str::to_string);
+    delta["tool_calls"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(position, part)| StreamEvent::ToolCall {
+            index: part["index"].as_u64().unwrap_or(position as u64),
+            id: text(&part["id"]),
+            name: text(&part["function"]["name"]),
+            arguments: part["function"]["arguments"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+        })
+        .collect()
 }
 
 /// The vectors of an `/v1/embeddings` answer, by index, each scaled to unit length.
@@ -505,9 +542,11 @@ impl TextBackend for Endpoint {
             time_to_first_token_ms: 0.0,
             decode_tokens_per_second: 0.0,
             thinking_chars: 0,
+            tool_calls: Vec::new(),
         };
         // The server ends the reply at a stop string itself, so none is looked for here.
         let mut answer = Answer::new(&[]);
+        let mut calls = ToolCallDeltas::default();
         let (mut pieces, mut first, mut finished, mut usage) = (0usize, start, false, None);
         'read: loop {
             let line = incoming.recv_timeout(CANCEL_POLL);
@@ -542,6 +581,12 @@ impl TextBackend for Endpoint {
                         finished = true;
                     }
                     StreamEvent::Usage { prompt, completion } => usage = Some((prompt, completion)),
+                    StreamEvent::ToolCall {
+                        index,
+                        id,
+                        name,
+                        arguments,
+                    } => calls.push(index, id.as_deref(), name.as_deref(), &arguments),
                     // Nothing after [DONE] is read (owner D8): a late line cannot fail a finished reply.
                     StreamEvent::Done => break 'read,
                 }
@@ -553,6 +598,7 @@ impl TextBackend for Endpoint {
             ));
         }
         answer.finish(on_text, &mut result);
+        result.tool_calls = calls.finish()?;
         // A server without usage reports leaves the piece count, which undercounts merged tokens.
         let (prompt, completion) = usage.unwrap_or((0, pieces));
         result.prompt_tokens = prompt;

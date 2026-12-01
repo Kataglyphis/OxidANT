@@ -262,6 +262,7 @@ fn a_finished_pull_carries_the_figures_and_every_token() {
         time_to_first_token_ms: 1.5,
         decode_tokens_per_second: 40.0,
         thinking_chars: 4,
+        tool_calls: Vec::new(),
     };
     let last = piece(Ok(Pulled {
         text: "e".into(),

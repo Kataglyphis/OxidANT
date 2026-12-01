@@ -20,6 +20,19 @@ on 2026-09-15, verbatim. Nothing was deleted.
   engine's inference worker in `src/detection_history.rs` (3600 one-second buckets, 256 boxes; about 0.1 µs a frame
   in release) ([running.md](docs/running.md)).
 
+### Added (2026-12-01, tool calls and the agent loop: OmniAccelerANT TP-W6.2 and TP-W6.3)
+
+- `kataglyphis_text::tools`: `ToolSpec`, `ToolChoice` and `ToolCall` on `GenerationOptions`, `ChatMessage` and
+  `GenerationResult`, and `FinishReason::ToolCalls`. The endpoint sends tools and keeps a `tool_calls` finish, which
+  it read as `stop`; GenAI passes tools to the chat template, forces a call with llguidance and reads Qwen's template
+  calls. `tests/tool_calls.rs` replays the hub's `openai-tool-calls.json` (hub CON308), `tests/genai.rs` its tiny
+  model's `tool_cases` ([text.md](docs/text.md#tool-calls-and-the-agent-loop)).
+- `kataglyphis_text::agent`: the agent loop, with step, token and time budgets, approval for tools that act, cancel
+  from any thread, a per-tool timeout, the shared event stream and a trace, on native and wasm32. The bridge:
+  `src/api/agent.rs`; `TextMessage`, `TextOptions`, `TextEvent` and `TextFinishReason` gain the tool fields, so
+  OmniAccelerANT regenerates `lib/src/rust` at its next pin. `text-web.sh` runs `tests/agent.rs` in node through
+  `wasm-bindgen-test`, a new dev-dependency at the locked wasm-bindgen's version.
+
 ### Added (2026-12-01, the in-app model download: OmniAccelerANT TP-W2.2)
 
 - `kataglyphis_text::download`: the archive rows of `llm.lock`, compiled in, fetched into an app's directory with

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# text-web.sh [pkg dir]: builds the browser's tokenizer module for wasm32 and checks ModelANT's text-generation-v1 on it in node, against native and GenAI. See docs/testing.md#the-tokenizer-in-the-browser
+# text-web.sh [pkg dir]: runs the agent suite on wasm32, builds the browser's tokenizer module and checks ModelANT's text-generation-v1 on it in node, against native and GenAI. See docs/testing.md#the-tokenizer-in-the-browser
 set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
@@ -10,6 +10,8 @@ source "${script_dir}/lib/cargo-target.sh"
 cd "${KATAGLYPHIS_REPO_ROOT}"
 
 wasm_web_tools || exit 2
+# The agent loop the browser will drive, its fake-model suite in node (OmniAccelerANT TP-W6.3).
+wasm_test kataglyphis_text agent
 
 contract="third_party/ModelANT/contracts/text-generation-v1.json"
 models="${KATAGLYPHIS_LLM_MODELS:-resources/models}"

@@ -1,0 +1,438 @@
+//! The agent loop on a fake model's fixed calls and a mocked registry; the same tests run natively and in wasm32.
+
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+use kataglyphis_text::agent::{
+    Agent, AgentControl, AgentEvent, AgentFinish, AgentOptions, Clock, Progress, ToolRegistry,
+};
+use kataglyphis_text::{
+    CancelToken, ChatMessage, FinishReason, GenerationOptions, GenerationResult, TextBackend,
+    TextError, ToolCall, ToolSpec,
+};
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_test::wasm_bindgen_test as test;
+
+/// A clock the fakes move: the model by `model_millis` a turn, a tool by its own cost.
+#[derive(Clone, Default)]
+struct FakeClock(Rc<Cell<u64>>);
+
+impl FakeClock {
+    fn pass(&self, millis: u64) {
+        self.0.set(self.0.get() + millis);
+    }
+}
+
+impl Clock for FakeClock {
+    fn now_millis(&self) -> u64 {
+        self.0.get()
+    }
+}
+
+/// Answers each turn with the next of `turns`: calls by tool name, or words; the last turn repeats.
+struct FakeModel {
+    turns: Vec<Vec<&'static str>>,
+    seen: Rc<RefCell<Vec<Vec<ChatMessage>>>>,
+    clock: FakeClock,
+    model_millis: u64,
+    tokens: usize,
+}
+
+impl TextBackend for FakeModel {
+    fn generate(
+        &mut self,
+        messages: &[ChatMessage],
+        options: &GenerationOptions,
+        _cancel: &CancelToken,
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<GenerationResult, TextError> {
+        let turn = self.seen.borrow().len().min(self.turns.len() - 1);
+        self.seen.borrow_mut().push(messages.to_vec());
+        self.clock.pass(self.model_millis);
+        let names = &self.turns[turn];
+        let calls: Vec<ToolCall> = names
+            .iter()
+            .filter(|n| **n != "words")
+            .enumerate()
+            .map(|(i, name)| ToolCall {
+                id: format!("t{turn}c{i}"),
+                name: (*name).to_string(),
+                arguments: r#"{"what":"cat"}"#.into(),
+            })
+            .collect();
+        let text = if calls.is_empty() { "all done" } else { "" };
+        if !text.is_empty() {
+            on_text(text);
+        }
+        let cut = (options.max_new_tokens as usize) < self.tokens;
+        let finish_reason = match (cut, calls.is_empty()) {
+            (true, _) => FinishReason::Length,
+            (false, true) => FinishReason::Stop,
+            (false, false) => FinishReason::ToolCalls,
+        };
+        Ok(GenerationResult {
+            text: text.into(),
+            tokens: Vec::new(),
+            finish_reason,
+            prompt_tokens: 0,
+            completion_tokens: self.tokens.min(options.max_new_tokens as usize),
+            time_to_first_token_ms: 0.0,
+            decode_tokens_per_second: 0.0,
+            thinking_chars: 0,
+            tool_calls: if cut { Vec::new() } else { calls },
+        })
+    }
+}
+
+/// `look` reads, `move` acts; each call costs `tool_millis` on the clock.
+struct FakeTools {
+    ran: Rc<RefCell<Vec<String>>>,
+    clock: FakeClock,
+    tool_millis: u64,
+}
+
+impl ToolRegistry for FakeTools {
+    fn tools(&self) -> Vec<ToolSpec> {
+        ["look", "move"]
+            .iter()
+            .map(|name| ToolSpec {
+                name: (*name).into(),
+                parameters: r#"{"type":"object"}"#.into(),
+                acts: *name == "move",
+                ..ToolSpec::default()
+            })
+            .collect()
+    }
+
+    fn call(
+        &mut self,
+        call: &ToolCall,
+        _timeout: u64,
+        _cancel: &CancelToken,
+    ) -> Result<String, String> {
+        self.clock.pass(self.tool_millis);
+        self.ran.borrow_mut().push(call.name.clone());
+        Ok(format!(r#"{{"{}":"ok"}}"#, call.name))
+    }
+}
+
+struct Run {
+    agent: Agent,
+    model: FakeModel,
+    tools: FakeTools,
+    clock: FakeClock,
+    control: AgentControl,
+    events: Vec<AgentEvent>,
+}
+
+fn run(turns: Vec<Vec<&'static str>>, options: AgentOptions) -> Run {
+    let clock = FakeClock::default();
+    let control = AgentControl::default();
+    Run {
+        agent: Agent::new(
+            vec![ChatMessage::user("find the cat")],
+            options,
+            control.clone(),
+        ),
+        model: FakeModel {
+            turns,
+            seen: Rc::default(),
+            clock: clock.clone(),
+            model_millis: 10,
+            tokens: 4,
+        },
+        tools: FakeTools {
+            ran: Rc::default(),
+            clock: clock.clone(),
+            tool_millis: 1,
+        },
+        clock,
+        control,
+        events: Vec::new(),
+    }
+}
+
+impl Run {
+    /// Advances until the run ends or waits for an answer.
+    fn go(&mut self) -> Progress {
+        loop {
+            let events = &mut self.events;
+            let progress =
+                self.agent
+                    .advance(&mut self.model, &mut self.tools, &self.clock, &mut |e| {
+                        events.push(e.clone())
+                    });
+            if progress != Progress::Continue {
+                return progress;
+            }
+        }
+    }
+
+    fn finish(&self) -> Option<AgentFinish> {
+        match self.events.last() {
+            Some(AgentEvent::Done { finish }) => Some(*finish),
+            _ => None,
+        }
+    }
+
+    fn kinds(&self) -> Vec<&'static str> {
+        self.events
+            .iter()
+            .map(|e| match e {
+                AgentEvent::Piece { .. } => "piece",
+                AgentEvent::ToolCall { .. } => "tool_call",
+                AgentEvent::ApprovalNeeded { .. } => "approval_needed",
+                AgentEvent::ToolResult { .. } => "tool_result",
+                AgentEvent::Step { .. } => "step",
+                AgentEvent::Done { .. } => "done",
+                AgentEvent::Failed { .. } => "failed",
+            })
+            .filter(|k| *k != "piece")
+            .collect()
+    }
+}
+
+#[test]
+fn a_fixed_call_sequence_reads_freely_asks_before_acting_and_ends_in_words() {
+    let mut r = run(
+        vec![vec!["look"], vec!["move"], vec!["words"]],
+        AgentOptions::default(),
+    );
+    assert_eq!(r.go(), Progress::WaitingForApproval("t1c0".into()));
+    assert_eq!(
+        *r.tools.ran.borrow(),
+        ["look"],
+        "the read tool ran without asking"
+    );
+    r.control.approve("t1c0");
+    assert_eq!(r.go(), Progress::Finished);
+    assert_eq!(*r.tools.ran.borrow(), ["look", "move"]);
+    assert_eq!(
+        r.kinds(),
+        [
+            "step",
+            "tool_call",
+            "tool_result",
+            "step",
+            "tool_call",
+            "approval_needed",
+            "tool_result",
+            "step",
+            "done"
+        ]
+    );
+    assert_eq!(r.finish(), Some(AgentFinish::Stop));
+    let last = r.model.seen.borrow().last().unwrap().clone();
+    let answers: Vec<_> = last
+        .iter()
+        .filter(|m| m.role == "tool")
+        .map(|m| m.tool_call_id.clone().unwrap())
+        .collect();
+    assert_eq!(
+        answers,
+        ["t0c0", "t1c0"],
+        "each tool answer reaches the model under its call"
+    );
+    assert!(matches!(
+        &r.events[1],
+        AgentEvent::ToolCall {
+            needs_approval: false,
+            ..
+        }
+    ));
+    assert_eq!(
+        r.agent.trace().len(),
+        r.events.len(),
+        "the trace holds every event"
+    );
+}
+
+#[test]
+fn a_denied_action_never_runs_and_the_model_reads_why() {
+    let mut r = run(vec![vec!["move"], vec!["words"]], AgentOptions::default());
+    assert_eq!(r.go(), Progress::WaitingForApproval("t0c0".into()));
+    r.control.deny("t0c0", Some("not now".into()));
+    assert_eq!(r.go(), Progress::Finished);
+    assert!(r.tools.ran.borrow().is_empty());
+    let denied = r.events.iter().find_map(|e| match e {
+        AgentEvent::ToolResult {
+            ok: false, error, ..
+        } => error.clone(),
+        _ => None,
+    });
+    assert_eq!(denied.as_deref(), Some("denied by the user: not now"));
+    assert_eq!(r.finish(), Some(AgentFinish::Stop));
+}
+
+#[test]
+fn a_cancel_ends_a_run_that_waits_for_approval() {
+    let mut r = run(vec![vec!["move"]], AgentOptions::default());
+    assert_eq!(r.go(), Progress::WaitingForApproval("t0c0".into()));
+    r.control.cancel();
+    assert_eq!(r.go(), Progress::Finished);
+    assert_eq!(r.finish(), Some(AgentFinish::Cancelled));
+    assert!(r.tools.ran.borrow().is_empty());
+}
+
+#[test]
+fn the_step_budget_ends_a_model_that_keeps_calling() {
+    let mut r = run(
+        vec![vec!["look"]],
+        AgentOptions {
+            max_steps: 3,
+            ..AgentOptions::default()
+        },
+    );
+    assert_eq!(r.go(), Progress::Finished);
+    assert_eq!(
+        (r.model.seen.borrow().len(), r.finish()),
+        (3, Some(AgentFinish::Budget))
+    );
+}
+
+#[test]
+fn the_token_budget_caps_the_last_turn_and_ends_the_run() {
+    let mut r = run(
+        vec![vec!["look"]],
+        AgentOptions {
+            max_tokens: 10,
+            ..AgentOptions::default()
+        },
+    );
+    assert_eq!(r.go(), Progress::Finished);
+    // 4 + 4 tokens, then a turn capped at 2 that the model could not finish.
+    assert_eq!(
+        (r.model.seen.borrow().len(), r.finish()),
+        (3, Some(AgentFinish::Budget))
+    );
+    let steps: Vec<u32> = r
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::Step { budget_left, .. } => Some(budget_left.tokens),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(steps, [10, 6, 2]);
+}
+
+#[test]
+fn the_time_budget_ends_the_run_between_moves() {
+    let mut r = run(
+        vec![vec!["look"]],
+        AgentOptions {
+            max_millis: 25,
+            ..AgentOptions::default()
+        },
+    );
+    assert_eq!(r.go(), Progress::Finished);
+    assert_eq!(r.finish(), Some(AgentFinish::Budget));
+    assert_eq!(
+        r.model.seen.borrow().len(),
+        3,
+        "10 ms a turn and 1 ms a call pass 25 ms in the third turn"
+    );
+}
+
+#[test]
+fn a_tool_that_outlasts_its_timeout_is_a_failure_the_model_reads() {
+    let mut r = run(
+        vec![vec!["look"], vec!["words"]],
+        AgentOptions {
+            tool_timeout_millis: 5,
+            ..AgentOptions::default()
+        },
+    );
+    r.tools.tool_millis = 6;
+    assert_eq!(r.go(), Progress::Finished);
+    let timed_out = r.events.iter().any(|e| matches!(e,
+        AgentEvent::ToolResult { ok: false, error: Some(why), .. } if why.contains("timed out after 5 ms")));
+    assert!(timed_out, "{:?}", r.events);
+}
+
+#[test]
+fn a_call_to_no_tool_is_answered_with_an_error_and_never_run() {
+    let mut r = run(vec![vec!["fly"], vec!["words"]], AgentOptions::default());
+    assert_eq!(r.go(), Progress::Finished);
+    assert!(r.tools.ran.borrow().is_empty());
+    assert!(r
+        .events
+        .iter()
+        .any(|e| matches!(e, AgentEvent::ToolResult { ok: false, .. })));
+}
+
+#[test]
+fn a_failed_generation_ends_the_run_with_its_kind() {
+    struct Broken;
+    impl TextBackend for Broken {
+        fn generate(
+            &mut self,
+            _: &[ChatMessage],
+            _: &GenerationOptions,
+            _: &CancelToken,
+            _: &mut dyn FnMut(&str),
+        ) -> Result<GenerationResult, TextError> {
+            Err(TextError::EndpointUnreachable("gone".into()))
+        }
+    }
+    let mut r = run(vec![vec!["words"]], AgentOptions::default());
+    let events = &mut r.events;
+    let progress = r
+        .agent
+        .advance(&mut Broken, &mut r.tools, &r.clock, &mut |e| {
+            events.push(e.clone())
+        });
+    assert_eq!(progress, Progress::Finished);
+    assert!(
+        matches!(r.events.last(), Some(AgentEvent::Failed { failure_kind, .. }) if failure_kind == "endpoint_unreachable")
+    );
+}
+
+/// Natively the loop waits on its control: a cancel from another thread ends the wait for an approval.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_cancel_from_another_thread_ends_a_blocking_run() {
+    use kataglyphis_text::agent::run_blocking;
+    let mut r = run(vec![vec!["move"]], AgentOptions::default());
+    let control = r.control.clone();
+    let canceller = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        control.cancel();
+    });
+    let events = &mut r.events;
+    run_blocking(
+        &mut r.agent,
+        &mut r.model,
+        &mut r.tools,
+        &r.clock,
+        &mut |e| events.push(e.clone()),
+    );
+    canceller.join().unwrap();
+    assert_eq!(r.finish(), Some(AgentFinish::Cancelled));
+}
+
+/// An approval from another thread lets a blocking run go on to its end.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn an_approval_from_another_thread_runs_the_action() {
+    use kataglyphis_text::agent::run_blocking;
+    let mut r = run(vec![vec!["move"], vec!["words"]], AgentOptions::default());
+    let control = r.control.clone();
+    let approver = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        control.approve("t0c0");
+    });
+    let events = &mut r.events;
+    run_blocking(
+        &mut r.agent,
+        &mut r.model,
+        &mut r.tools,
+        &r.clock,
+        &mut |e| events.push(e.clone()),
+    );
+    approver.join().unwrap();
+    assert_eq!(
+        (r.tools.ran.borrow().clone(), r.finish()),
+        (vec!["move".to_string()], Some(AgentFinish::Stop))
+    );
+}
