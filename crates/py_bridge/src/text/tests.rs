@@ -86,3 +86,19 @@ fn a_cancel_from_the_token_ends_the_generation_as_cancelled() {
     };
     assert_eq!(finish_name(result.finish_reason), "cancelled");
 }
+
+#[test]
+fn a_missing_model_directory_is_a_load_failure_or_no_library() {
+    let error = Generator::load(Path::new("no-such-model"), " CPU ")
+        .err()
+        .unwrap();
+    let kind = error_kind(&error);
+    assert!(
+        ["model_load_failed", "library_unavailable"].contains(&kind),
+        "{kind}: {error}"
+    );
+    assert_eq!(kind == "library_unavailable", !available());
+    // The failure's own words are taken once, so a second take is empty.
+    let _ = take_genai_failure();
+    assert_eq!(take_genai_failure(), None);
+}
