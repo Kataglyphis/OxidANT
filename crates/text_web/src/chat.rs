@@ -1,0 +1,391 @@
+//! One chat turn over the browser's own decode loop (hub `ort-web-generate.mjs`): the request in family terms, the
+//! prompt ids through the model's template with the tools, the schema the guide holds the answer to, and the reply's
+//! visible text and calls as GenAI's turn makes them ([`kataglyphis_text::reply::ReplyStream`]).
+
+use kataglyphis_text::reply::ReplyStream;
+use kataglyphis_text::tools::{forced_call_schema, forces_call, template_tools};
+use kataglyphis_text::{
+    check_request, messages_json, ChatMessage, FinishReason, GenerationOptions, GenerationResult,
+    TextError, ToolCall, ToolChoice, ToolSpec,
+};
+use serde_json::{json, Value};
+
+use crate::{ChatTokenizer, TextWebError};
+
+fn invalid(what: impl Into<String>) -> TextError {
+    TextError::InvalidOptions(what.into())
+}
+
+/// OpenAI chat messages as the family's: `content` null is empty text, an assistant's `tool_calls` keep their ids.
+pub fn chat_messages(messages: &Value) -> Result<Vec<ChatMessage>, TextError> {
+    let list = messages
+        .as_array()
+        .ok_or_else(|| invalid("messages are not a JSON array"))?;
+    list.iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let role = m["role"]
+                .as_str()
+                .ok_or_else(|| invalid(format!("message {i} has no string role")))?;
+            let content = match &m["content"] {
+                Value::Null => String::new(),
+                Value::String(s) => s.clone(),
+                _ => return Err(invalid(format!("message {i} has no string content"))),
+            };
+            let tool_calls = m["tool_calls"]
+                .as_array()
+                .map(|calls| calls.iter().map(openai_call).collect())
+                .unwrap_or_default();
+            Ok(ChatMessage {
+                tool_calls,
+                tool_call_id: m["tool_call_id"].as_str().map(str::to_owned),
+                ..ChatMessage::new(role, content)
+            })
+        })
+        .collect()
+}
+
+fn openai_call(call: &Value) -> ToolCall {
+    let function = &call["function"];
+    let arguments = match &function["arguments"] {
+        Value::String(s) => s.clone(),
+        Value::Null => "{}".into(),
+        other => other.to_string(),
+    };
+    ToolCall {
+        id: call["id"].as_str().unwrap_or_default().to_owned(),
+        name: function["name"].as_str().unwrap_or_default().to_owned(),
+        arguments,
+    }
+}
+
+fn number<T: TryFrom<u64>>(options: &Value, key: &str) -> Result<Option<T>, TextError> {
+    match &options[key] {
+        Value::Null => Ok(None),
+        v => v
+            .as_u64()
+            .and_then(|n| T::try_from(n).ok())
+            .map(Some)
+            .ok_or_else(|| invalid(format!("{key} is {v}, not a whole number in range"))),
+    }
+}
+
+fn float(options: &Value, key: &str, default: f64) -> Result<f64, TextError> {
+    match &options[key] {
+        Value::Null => Ok(default),
+        v => v
+            .as_f64()
+            .ok_or_else(|| invalid(format!("{key} is {v}, not a number"))),
+    }
+}
+
+/// The text contract's options (as OxidANT's `GenerationOptions` holds them) and OpenAI tools in family form.
+pub fn generation_options(options: &Value, tools: &Value) -> Result<GenerationOptions, TextError> {
+    let defaults = GenerationOptions::default();
+    let tools = match tools {
+        Value::Null => Vec::new(),
+        Value::Array(list) => list
+            .iter()
+            .map(ToolSpec::from_openai)
+            .collect::<Result<_, _>>()?,
+        _ => return Err(invalid("tools are not a JSON array")),
+    };
+    let stop = match &options["stop"] {
+        Value::Null => Vec::new(),
+        Value::Array(list) => list
+            .iter()
+            .map(|s| {
+                s.as_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| invalid("a stop is not a string"))
+            })
+            .collect::<Result<_, _>>()?,
+        _ => return Err(invalid("stop is not a JSON array")),
+    };
+    let json_schema = match &options["json_schema"] {
+        Value::Null => None,
+        Value::String(s) => Some(s.clone()),
+        _ => return Err(invalid("json_schema is not JSON text")),
+    };
+    Ok(GenerationOptions {
+        max_new_tokens: number(options, "max_new_tokens")?.unwrap_or(defaults.max_new_tokens),
+        temperature: float(options, "temperature", defaults.temperature)?,
+        top_p: float(options, "top_p", defaults.top_p)?,
+        top_k: number(options, "top_k")?.unwrap_or(defaults.top_k),
+        seed: number(options, "seed")?,
+        json_schema,
+        stop,
+        tools,
+        tool_choice: ToolChoice::from_openai(&options["tool_choice"])?,
+        max_millis: number(options, "max_millis")?,
+    })
+}
+
+/// What `ort-web-generate.mjs` takes for a turn: sampling, budget, time and the schema; stop strings stay here,
+/// where the answer splits off thinking first, as GenAI's turn does.
+pub fn loop_options(options: &GenerationOptions, json_schema: Option<&str>) -> Value {
+    let mut out = json!({"max_new_tokens": options.max_new_tokens, "temperature": options.temperature,
+                         "top_p": options.top_p, "top_k": options.top_k});
+    if let Some(seed) = options.seed {
+        out["seed"] = seed.into();
+    }
+    if let Some(millis) = options.max_millis {
+        out["max_millis"] = millis.into();
+    }
+    if let Some(schema) = json_schema {
+        out["json_schema"] = schema.into();
+    }
+    out
+}
+
+fn template_error(e: TextWebError) -> TextError {
+    match e {
+        TextWebError::Template(m) => TextError::ChatTemplateFailed(m),
+        other => TextError::EncodeFailed(other.to_string()),
+    }
+}
+
+/// One turn: its prompt ids, the schema the guide holds it to, and its reply as the decode loop's ids arrive.
+pub struct Turn {
+    pub prompt_ids: Vec<u32>,
+    pub json_schema: Option<String>,
+    reply: Option<ReplyStream>,
+    ids: Vec<u32>,
+    decoded: String,
+    stopped: bool,
+}
+
+impl ChatTokenizer {
+    /// Checks the request as every backend does, renders it with its tools and encodes it.
+    pub fn turn(
+        &self,
+        messages: &[ChatMessage],
+        options: &GenerationOptions,
+    ) -> Result<Turn, TextError> {
+        check_request(messages, options)?;
+        let tools = template_tools(options);
+        let text = self
+            .render(&messages_json(messages).to_string(), true, tools.as_deref())
+            .map_err(template_error)?;
+        let prompt_ids = self.encode(&text).map_err(template_error)?;
+        // llguidance holds a forced reply to one call's JSON; check_request refused a schema beside it.
+        let json_schema = if forces_call(options) {
+            Some(forced_call_schema(&options.tools, &options.tool_choice).to_string())
+        } else {
+            options.json_schema.clone()
+        };
+        Ok(Turn {
+            prompt_ids,
+            json_schema,
+            reply: Some(ReplyStream::new(options)),
+            ids: Vec::new(),
+            decoded: String::new(),
+            stopped: false,
+        })
+    }
+}
+
+impl Turn {
+    /// Takes the loop's next id and passes on the answer text it settles.
+    pub fn token(
+        &mut self,
+        tok: &ChatTokenizer,
+        id: u32,
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<(), TextError> {
+        self.ids.push(id);
+        let text = tok
+            .decode(&self.ids, true)
+            .map_err(|e| TextError::TokenizerFailed(e.to_string()))?;
+        // A piece that ends inside a UTF-8 character waits for the rest, as GenAI's stream does.
+        if text.ends_with('\u{FFFD}') || !text.starts_with(&self.decoded) {
+            return Ok(());
+        }
+        let piece = text[self.decoded.len()..].to_owned();
+        self.decoded = text;
+        if let Some(reply) = self.reply.as_mut() {
+            self.stopped |= reply.push(&piece, on_text);
+        }
+        Ok(())
+    }
+
+    /// A stop string ended the answer: the loop should stop.
+    pub fn stopped(&self) -> bool {
+        self.stopped
+    }
+
+    /// The reply once the loop ended with `finish` (`stop` for an end token, `length` or `cancelled`).
+    pub fn finish(&mut self, finish: &str, on_text: &mut dyn FnMut(&str)) -> GenerationResult {
+        let mut result = GenerationResult {
+            text: String::new(),
+            tokens: self
+                .ids
+                .iter()
+                .map(|&id| i32::try_from(id).unwrap_or(i32::MAX))
+                .collect(),
+            finish_reason: if finish == "cancelled" {
+                FinishReason::Cancelled
+            } else {
+                FinishReason::Length
+            },
+            prompt_tokens: self.prompt_ids.len(),
+            completion_tokens: self.ids.len(),
+            time_to_first_token_ms: 0.0,
+            decode_tokens_per_second: 0.0,
+            thinking_chars: 0,
+            tool_calls: Vec::new(),
+        };
+        if let Some(reply) = self.reply.take() {
+            reply.finish(&mut result, finish == "stop", on_text);
+        }
+        result
+    }
+}
+
+/// The reply as the browser reports it: OpenAI-style calls, the contract's finish name.
+pub fn reply_json(result: &GenerationResult) -> Value {
+    let calls: Vec<Value> = result
+        .tool_calls
+        .iter()
+        .map(|c| json!({"id": c.id, "name": c.name, "arguments": c.arguments}))
+        .collect();
+    json!({"text": result.text, "tool_calls": calls, "finish_reason": result.finish_reason.as_str(),
+           "thinking_chars": result.thinking_chars})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // A word-level vocabulary: each word one id; the template prints the tools' names before the messages.
+    const TOKENIZER: &str = r###"{"version":"1.0","truncation":null,"padding":null,
+      "added_tokens":[{"id":0,"content":"<s>","single_word":false,"lstrip":false,"rstrip":false,"normalized":false,"special":true}],
+      "normalizer":null,"pre_tokenizer":{"type":"Whitespace"},"post_processor":null,"decoder":{"type":"WordPiece","prefix":"##","cleanup":false},
+      "model":{"type":"WordLevel","vocab":{"<s>":0,"hello":1,"world":2,"pick":3,"<think>":4,"</think>":5,"7":6,"[unk]":7},"unk_token":"[unk]"}}"###;
+    const TEMPLATE: &str =
+        "{% if tools %}{% for t in tools %}{{ t.function.name }} {% endfor %}{% endif %}\
+        {% for m in messages %}{{ m.content }} {% endfor %}";
+
+    fn tok() -> ChatTokenizer {
+        ChatTokenizer::new(TOKENIZER.as_bytes(), TEMPLATE).unwrap()
+    }
+
+    fn pick() -> Value {
+        json!([{"type": "function", "function": {"name": "pick", "parameters": {"type": "object",
+            "properties": {"n": {"enum": [7]}}, "required": ["n"]}}}])
+    }
+
+    fn options(o: Value, tools: Value) -> GenerationOptions {
+        generation_options(&o, &tools).unwrap()
+    }
+
+    #[test]
+    fn a_turn_renders_the_tools_and_forces_a_call_through_the_schema() {
+        let messages = chat_messages(&json!([{"role": "user", "content": "hello"}])).unwrap();
+        let auto = tok().turn(&messages, &options(json!({}), pick())).unwrap();
+        assert_eq!(auto.prompt_ids, vec![3, 1], "the template sees the tools");
+        assert_eq!(auto.json_schema, None, "auto forces nothing");
+        let forced = tok()
+            .turn(
+                &messages,
+                &options(json!({"tool_choice": "required"}), pick()),
+            )
+            .unwrap();
+        let schema: Value = serde_json::from_str(forced.json_schema.as_deref().unwrap()).unwrap();
+        assert_eq!(schema["properties"]["name"]["const"], "pick");
+        assert_eq!(schema["x-guidance"]["whitespace_flexible"], false);
+        let none = tok()
+            .turn(&messages, &options(json!({"tool_choice": "none"}), pick()))
+            .unwrap();
+        assert_eq!(none.prompt_ids, vec![1], "tool_choice none shows no tools");
+    }
+
+    #[test]
+    fn the_request_is_refused_as_every_backend_refuses_it() {
+        let user = chat_messages(&json!([{"role": "user", "content": "hello"}])).unwrap();
+        let kind = |m: &[ChatMessage], o: Value, t: Value| {
+            tok().turn(m, &options(o, t)).err().map(|e| e.kind())
+        };
+        assert_eq!(kind(&[], json!({}), Value::Null), Some("invalid_options"));
+        let robot = chat_messages(&json!([{"role": "robot", "content": "hi"}])).unwrap();
+        assert_eq!(
+            kind(&robot, json!({}), Value::Null),
+            Some("invalid_options")
+        );
+        assert_eq!(
+            kind(&user, json!({"json_schema": "[]"}), Value::Null),
+            Some("invalid_options")
+        );
+        let rm = json!({"tool_choice": {"type": "function", "function": {"name": "rm"}}});
+        assert_eq!(kind(&user, rm, pick()), Some("invalid_options"));
+        assert!(generation_options(&json!({"max_new_tokens": -1}), &Value::Null).is_err());
+        assert!(generation_options(&json!({}), &json!({})).is_err());
+    }
+
+    #[test]
+    fn the_reply_streams_its_answer_and_reads_its_calls() {
+        let user = chat_messages(&json!([{"role": "user", "content": "hello"}])).unwrap();
+        let mut shown = String::new();
+        let mut turn = tok().turn(&user, &options(json!({}), Value::Null)).unwrap();
+        for id in [4, 2, 5, 1] {
+            turn.token(&tok(), id, &mut |t| shown.push_str(t)).unwrap();
+        }
+        let result = turn.finish("stop", &mut |t| shown.push_str(t));
+        assert_eq!(
+            (result.text.as_str(), result.finish_reason),
+            ("hello", FinishReason::Stop)
+        );
+        assert!(result.thinking_chars > 0, "the think block is split off");
+        assert_eq!(shown.trim(), "hello");
+        let mut forced = tok()
+            .turn(&user, &options(json!({"tool_choice": "required"}), pick()))
+            .unwrap();
+        forced.ids = Vec::new();
+        forced.decoded = r#"{"name":"pick","arguments":{"n":7}}"#.into();
+        let mut quiet = String::new();
+        forced
+            .reply
+            .as_mut()
+            .unwrap()
+            .push(&forced.decoded.clone(), &mut |t| quiet.push_str(t));
+        let call = forced.finish("stop", &mut |t| quiet.push_str(t));
+        assert_eq!(quiet, "", "a forced call shows no text");
+        assert_eq!(call.finish_reason, FinishReason::ToolCalls);
+        assert_eq!(
+            reply_json(&call)["tool_calls"][0]["arguments"],
+            r#"{"n":7}"#
+        );
+        let mut cut = tok().turn(&user, &options(json!({}), Value::Null)).unwrap();
+        assert_eq!(
+            cut.finish("cancelled", &mut |_| {}).finish_reason,
+            FinishReason::Cancelled
+        );
+    }
+
+    #[test]
+    fn a_stop_string_ends_the_answer_before_it() {
+        let user = chat_messages(&json!([{"role": "user", "content": "hello"}])).unwrap();
+        let mut turn = tok()
+            .turn(&user, &options(json!({"stop": ["world"]}), Value::Null))
+            .unwrap();
+        turn.token(&tok(), 1, &mut |_| {}).unwrap();
+        assert!(!turn.stopped());
+        turn.token(&tok(), 2, &mut |_| {}).unwrap();
+        assert!(turn.stopped(), "the loop is told to stop");
+        let result = turn.finish("cancelled", &mut |_| {});
+        assert_eq!(
+            (result.text.trim(), result.finish_reason),
+            ("hello", FinishReason::Stop)
+        );
+        let opts = loop_options(
+            &options(json!({"stop": ["x"], "seed": 3}), Value::Null),
+            Some("{}"),
+        );
+        assert_eq!(opts["seed"], 3);
+        assert_eq!(opts["json_schema"], "{}");
+        assert!(
+            opts.get("stop").is_none(),
+            "stop strings stay with the answer"
+        );
+    }
+}

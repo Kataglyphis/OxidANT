@@ -152,6 +152,7 @@ impl Answer {
     }
 
     /// Takes thinking a server sent apart from the text.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn push_thinking(&mut self, thinking: &str) {
         self.thinking_chars += thinking.chars().count();
     }

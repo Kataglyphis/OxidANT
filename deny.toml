@@ -33,6 +33,8 @@ allow = [
   "Ubuntu-font-1.0",
   "CDLA-Permissive-2.0",
   "Unlicense",
+  # borrow-or-share via llguidance's referencing (the browser's grammar engine): MIT without even the notice.
+  "MIT-0",
   # xxhash-rust via burn; permissive, with no binary attribution, unlike MIT/BSD/ISC.
   "BSL-1.0",
 ]

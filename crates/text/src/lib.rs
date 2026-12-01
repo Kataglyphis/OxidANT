@@ -8,7 +8,6 @@ use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-#[cfg(not(target_arch = "wasm32"))]
 mod answer;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod download;
@@ -16,6 +15,7 @@ pub mod download;
 pub mod endpoint;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod genai;
+pub mod reply;
 // The hub's exact copy (`loaded-module-rust`), which finds the library this code runs from.
 pub mod agent;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -105,7 +105,6 @@ impl Default for GenerationOptions {
 
 impl GenerationOptions {
     /// The schema as JSON; [`check_request`] has refused one that is not an object.
-    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn schema_value(&self) -> Option<serde_json::Value> {
         self.json_schema
             .as_deref()
@@ -339,12 +338,10 @@ pub trait TextBackend {
 }
 
 /// The message roles a request may hold, as the hub's fixture names them.
-#[cfg(not(target_arch = "wasm32"))]
 const ROLES: [&str; 4] = ["system", "user", "assistant", "tool"];
 
-/// Refuses what no backend can answer, so both report it the same way.
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn check_request(
+/// Refuses what no backend can answer, so every backend reports it the same way.
+pub fn check_request(
     messages: &[ChatMessage],
     options: &GenerationOptions,
 ) -> Result<(), TextError> {
@@ -417,13 +414,11 @@ pub(crate) fn stop_scan<S: AsRef<str>>(text: &str, stops: &[S]) -> (Option<usize
 }
 
 /// Messages as the OpenAI chat format, which GenAI's chat template reads too.
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn messages_json(messages: &[ChatMessage]) -> serde_json::Value {
+pub fn messages_json(messages: &[ChatMessage]) -> serde_json::Value {
     serde_json::Value::Array(messages.iter().map(message_json).collect())
 }
 
 /// One message; an assistant's calls without text send `content` null, as OpenAI does.
-#[cfg(not(target_arch = "wasm32"))]
 fn message_json(m: &ChatMessage) -> serde_json::Value {
     let mut json = serde_json::json!({ "role": m.role, "content": m.content });
     if !m.tool_calls.is_empty() {

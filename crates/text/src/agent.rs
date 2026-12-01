@@ -1,6 +1,8 @@
 //! The family's agent loop (OmniAccelerANT TP-W6.3): a model and its tools take turns under step, token and time
 //! budgets. Read tools run at once; a tool that acts waits for the user's approve or deny (owner, 2026-11-30). The loop
 //! is a state machine the host advances, so the browser drives it without threads; [`run_blocking`] drives it natively.
+//! [`Agent::advance`] runs the model and the tools itself; a host whose backends are async (the browser's ORT Web
+//! loop and tool round trips) takes [`Agent::next`] and answers with [`Agent::generated`] and [`Agent::tool_done`].
 //! Each generation gets the time left as its own `max_millis`, so it ends itself on every target; natively a timer
 //! cancels a generation that does not (owner, 2026-12-01).
 
@@ -9,8 +11,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 use crate::{
-    CancelToken, ChatMessage, FinishReason, GenerationOptions, TextBackend, TextError, ToolCall,
-    ToolSpec,
+    CancelToken, ChatMessage, FinishReason, GenerationOptions, GenerationResult, TextBackend,
+    TextError, ToolCall, ToolSpec,
 };
 
 /// What the loop reports, in order; every surface renders exactly these (the target-parity plan's event shape).
@@ -222,6 +224,38 @@ pub enum Progress {
     Finished,
 }
 
+/// What the host does next when it runs the model and the tools itself.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Next {
+    /// One model turn over `messages`; answer with [`Agent::generated`], streaming its words with [`Agent::piece`].
+    Generate {
+        messages: Vec<ChatMessage>,
+        options: GenerationOptions,
+    },
+    /// Run `call` and answer with [`Agent::tool_done`] within `timeout_millis`; an act comes only once approved.
+    Tool {
+        call: ToolCall,
+        timeout_millis: u64,
+    },
+    /// A generation or a tool runs; nothing moves until its answer.
+    Busy,
+    Progress(Progress),
+}
+
+/// What the run waits for while the host works.
+#[derive(Debug, Clone)]
+enum Running {
+    Generation {
+        specs: Vec<ToolSpec>,
+        capped: bool,
+    },
+    Tool {
+        call: ToolCall,
+        started: u64,
+        timeout: u64,
+    },
+}
+
 /// One entry of the run's trace: when it happened and what.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TraceEntry {
@@ -249,6 +283,7 @@ pub struct Agent {
     pending: VecDeque<Pending>,
     trace: Vec<TraceEntry>,
     finished: bool,
+    running: Option<Running>,
 }
 
 impl Agent {
@@ -263,6 +298,7 @@ impl Agent {
             pending: VecDeque::new(),
             trace: Vec::new(),
             finished: false,
+            running: None,
         }
     }
 
@@ -283,47 +319,153 @@ impl Agent {
         clock: &dyn Clock,
         emit: &mut dyn FnMut(&AgentEvent),
     ) -> Progress {
-        if self.finished {
-            return Progress::Finished;
+        match self.next(&tools.tools(), clock, emit) {
+            Next::Progress(progress) => progress,
+            Next::Busy => Progress::Continue,
+            Next::Generate { messages, options } => {
+                let token = self.control.0.generation.clone();
+                let result = self.recorded(clock, emit, |_, out| {
+                    model.generate(&messages, &options, &token, &mut |text| {
+                        out.send(AgentEvent::Piece {
+                            text: text.to_string(),
+                        });
+                    })
+                });
+                self.generated(result, clock, emit)
+            }
+            Next::Tool {
+                call,
+                timeout_millis,
+            } => {
+                let outcome = tools.call(&call, timeout_millis, &self.control.0.generation);
+                self.tool_done(&call.id, outcome, clock, emit)
+            }
         }
+    }
+
+    /// The next move for a host that runs the model and the tools; `tools` are the registry's specs.
+    pub fn next(
+        &mut self,
+        tools: &[ToolSpec],
+        clock: &dyn Clock,
+        emit: &mut dyn FnMut(&AgentEvent),
+    ) -> Next {
+        if self.finished {
+            return Next::Progress(Progress::Finished);
+        }
+        self.recorded(clock, emit, |agent, out| agent.move_once(tools, out))
+    }
+
+    /// One piece of the running generation's words, as the host's backend streams them.
+    pub fn piece(&mut self, text: &str, clock: &dyn Clock, emit: &mut dyn FnMut(&AgentEvent)) {
+        if matches!(self.running, Some(Running::Generation { .. })) {
+            self.recorded(clock, emit, |_, out| {
+                out.send(AgentEvent::Piece {
+                    text: text.to_string(),
+                });
+            });
+        }
+    }
+
+    /// The running generation's outcome; its calls queue, and the run ends unless it made any.
+    pub fn generated(
+        &mut self,
+        result: Result<GenerationResult, TextError>,
+        clock: &dyn Clock,
+        emit: &mut dyn FnMut(&AgentEvent),
+    ) -> Progress {
+        let Some(Running::Generation { specs, capped }) = self.running.take() else {
+            return self.idle();
+        };
+        self.recorded(clock, emit, |agent, out| {
+            agent.after_generation(result, &specs, capped, out)
+        })
+    }
+
+    /// The outcome of the running call `call_id`; one that came after its timeout is a failure the model reads.
+    pub fn tool_done(
+        &mut self,
+        call_id: &str,
+        outcome: Result<String, String>,
+        clock: &dyn Clock,
+        emit: &mut dyn FnMut(&AgentEvent),
+    ) -> Progress {
+        let Some(Running::Tool {
+            call,
+            started,
+            timeout,
+        }) = self
+            .running
+            .take_if(|r| matches!(r, Running::Tool { call, .. } if call.id == call_id))
+        else {
+            return self.idle();
+        };
+        let took = clock.now_millis().saturating_sub(started);
+        let outcome = if took > timeout {
+            Err(format!("{} timed out after {timeout} ms", call.name))
+        } else {
+            outcome
+        };
+        self.recorded(clock, emit, |agent, out| {
+            agent.answer(out, call_id, outcome)
+        });
+        Progress::Continue
+    }
+
+    /// What a stray answer leaves: the run as it was.
+    fn idle(&self) -> Progress {
+        if self.finished {
+            Progress::Finished
+        } else {
+            Progress::Continue
+        }
+    }
+
+    /// Runs `f` with an [`Out`] whose events join the trace.
+    fn recorded<R>(
+        &mut self,
+        clock: &dyn Clock,
+        emit: &mut dyn FnMut(&AgentEvent),
+        f: impl FnOnce(&mut Self, &mut Out<'_>) -> R,
+    ) -> R {
         let mut out = Out {
             trace: Vec::new(),
             clock,
             emit,
         };
-        let progress = self.move_once(model, tools, &mut out);
+        let r = f(self, &mut out);
         self.trace.append(&mut out.trace);
-        progress
+        r
     }
 
-    fn move_once(
-        &mut self,
-        model: &mut dyn TextBackend,
-        tools: &mut dyn ToolRegistry,
-        out: &mut Out<'_>,
-    ) -> Progress {
+    fn move_once(&mut self, tools: &[ToolSpec], out: &mut Out<'_>) -> Next {
         let now = out.clock.now_millis();
         let started = *self.started.get_or_insert(now);
         if self.control.is_cancelled() {
-            return self.end(out, AgentFinish::Cancelled);
+            self.running = None;
+            return Next::Progress(self.end(out, AgentFinish::Cancelled));
         }
         let left = self.left(now.saturating_sub(started));
         // Time also ends a run that waits for an answer; steps and tokens only stop the next generation.
         if left.millis == 0 || self.control.is_timed_out() {
-            return self.end(out, AgentFinish::Budget);
+            self.running = None;
+            return Next::Progress(self.end(out, AgentFinish::Budget));
+        }
+        if self.running.is_some() {
+            return Next::Busy;
         }
         if !self.pending.is_empty() {
             return self.next_call(tools, out);
         }
         if left.steps == 0 || left.tokens == 0 {
-            return self.end(out, AgentFinish::Budget);
+            return Next::Progress(self.end(out, AgentFinish::Budget));
         }
         out.send(AgentEvent::Step {
             index: self.steps,
             budget_left: left,
         });
         self.steps += 1;
-        self.generate(model, tools, left, out)
+        self.turn(tools, left)
     }
 
     fn left(&self, elapsed: u64) -> BudgetLeft {
@@ -357,14 +499,7 @@ impl Agent {
     }
 
     /// One model turn with the registry's tools; its calls queue, its words stream as pieces.
-    fn generate(
-        &mut self,
-        model: &mut dyn TextBackend,
-        tools: &dyn ToolRegistry,
-        left: BudgetLeft,
-        out: &mut Out<'_>,
-    ) -> Progress {
-        let specs = tools.tools();
+    fn turn(&mut self, tools: &[ToolSpec], left: BudgetLeft) -> Next {
         let mut options = self.options.generation.clone();
         let capped = left.tokens < options.max_new_tokens;
         options.max_new_tokens = options.max_new_tokens.min(left.tokens);
@@ -373,13 +508,24 @@ impl Agent {
                 .max_millis
                 .map_or(left.millis, |m| m.min(left.millis)),
         );
-        options.tools.clone_from(&specs);
-        let token = self.control.0.generation.clone();
-        let result = model.generate(&self.messages, &options, &token, &mut |text| {
-            out.send(AgentEvent::Piece {
-                text: text.to_string(),
-            });
+        options.tools = tools.to_vec();
+        self.running = Some(Running::Generation {
+            specs: tools.to_vec(),
+            capped,
         });
+        Next::Generate {
+            messages: self.messages.clone(),
+            options,
+        }
+    }
+
+    fn after_generation(
+        &mut self,
+        result: Result<GenerationResult, TextError>,
+        specs: &[ToolSpec],
+        capped: bool,
+        out: &mut Out<'_>,
+    ) -> Progress {
         let result = match result {
             Ok(result) => result,
             Err(e) => return self.fail(out, &e),
@@ -428,10 +574,10 @@ impl Agent {
         }
     }
 
-    /// The first queued call: asked about, waited for, denied, or run.
-    fn next_call(&mut self, tools: &mut dyn ToolRegistry, out: &mut Out<'_>) -> Progress {
+    /// The first queued call: asked about, waited for, denied, or handed to the host to run.
+    fn next_call(&mut self, tools: &[ToolSpec], out: &mut Out<'_>) -> Next {
         let Some(front) = self.pending.front_mut() else {
-            return Progress::Continue;
+            return Next::Progress(Progress::Continue);
         };
         let id = front.call.id.clone();
         if front.acts {
@@ -443,7 +589,7 @@ impl Agent {
                             call_id: id.clone(),
                         });
                     }
-                    return Progress::WaitingForApproval(id);
+                    return Next::Progress(Progress::WaitingForApproval(id));
                 }
                 Some(Decision::Deny(reason)) => {
                     self.pending.pop_front();
@@ -452,41 +598,31 @@ impl Agent {
                         |r| format!("denied by the user: {r}"),
                     );
                     self.answer(out, &id, Err(why));
-                    return Progress::Continue;
+                    return Next::Progress(Progress::Continue);
                 }
                 Some(Decision::Approve) => {}
             }
         }
         let Some(Pending { call, .. }) = self.pending.pop_front() else {
-            return Progress::Continue;
+            return Next::Progress(Progress::Continue);
         };
-        let known = tools.tools().iter().any(|t| t.name == call.name);
-        let outcome = if known {
-            self.run_tool(tools, &call, out.clock)
-        } else {
-            Err(format!("no tool is named {:?}", call.name))
-        };
-        self.answer(out, &id, outcome);
-        Progress::Continue
-    }
-
-    fn run_tool(
-        &self,
-        tools: &mut dyn ToolRegistry,
-        call: &ToolCall,
-        clock: &dyn Clock,
-    ) -> Result<String, String> {
+        if !tools.iter().any(|t| t.name == call.name) {
+            self.answer(out, &id, Err(format!("no tool is named {:?}", call.name)));
+            return Next::Progress(Progress::Continue);
+        }
         let timeout = self
             .options
             .tool_timeout_millis
-            .min(self.millis_left(clock));
-        let start = clock.now_millis();
-        let outcome = tools.call(call, timeout, &self.control.0.generation);
-        let took = clock.now_millis().saturating_sub(start);
-        if took > timeout {
-            return Err(format!("{} timed out after {timeout} ms", call.name));
+            .min(self.millis_left(out.clock));
+        self.running = Some(Running::Tool {
+            call: call.clone(),
+            started: out.clock.now_millis(),
+            timeout,
+        });
+        Next::Tool {
+            call,
+            timeout_millis: timeout,
         }
-        outcome
     }
 
     /// Reports a call's outcome and hands it to the model as the tool's message; an error is `{"error": …}`.

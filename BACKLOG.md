@@ -237,10 +237,15 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
       (`src/api/webcam.rs`) gains a `device` field instead of the `KATAGLYPHIS_ORT_DEVICE` variable; text providers
       come from the same list. Regenerate OmniAccelerANT's `lib/src/rust` in the same pin move. Done when a test
       lists only loadable devices and a named device that cannot load fails by name.
-- [ ] **TP-W6.7: llguidance and tools in the browser** (L, ★★). llguidance in `kataglyphis_text_web` produces the
-      token mask the hub's `ort-web-generate.mjs` applies (hub CON316), and the loop of TP-W6.3 runs as wasm. The
-      chat template gets the tools since 2026-12-01: Qwen3's prompt ids equal GenAI's with them. Lifts the browser's `json_schema_unsupported` refusal (owner decision). Depends on hub
-      CON308. Done when the browser answers the tiny model's schema case and a tool-call case.
+- [x] **TP-W6.7: llguidance and tools in the browser** (L, ★★). Done 2026-12-01: `kataglyphis_text_web` builds
+      llguidance 1.2.0 for wasm32 and masks the hub's `ort-web-generate.mjs` (hub CON316), and `WebAgent` runs the
+      TP-W6.3 loop with a JS backend (`js/text-web-agent.mjs`). Proof: `text-web.sh` in the image, the tiny model's 12
+      fixture and 4 tool cases agree in Chrome, the schema case `[55,256] stop`, the forced calls `pick {"n":7}`;
+      the node agent suite covers a read tool, approve, deny, cancel, a host timeout, words and a failure.
+- [ ] **Native and browser tool JSON keep one key order** (S, ★). On wasm32 llguidance turns on serde_json's
+      `preserve_order`, so `ToolSpec::to_openai` renders a tool's keys in source order there and sorted natively;
+      a chat template prints the tools differently on the two targets. Done when both print one order and a test
+      compares the native and the wasm prompt ids of an agent turn with tools.
 - [ ] **TP-W6.8: an agentic `/ask`** (S, ★★). The loop, the four read tools, `/ask/approve`, local first with the
       endpoint second and `answered_by` landed 2026-12-01 (`CHANGELOG.md`); Qwen3-0.6B answered a two-call question
       in the service under `cargo test`. Left: a packaged ObservANT doing the same (no package carries GenAI, so

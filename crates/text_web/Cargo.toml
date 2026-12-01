@@ -3,7 +3,7 @@ name = "kataglyphis_text_web"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The browser's tokenizer and chat template for a GenAI model directory: wasm-bindgen exports over HF tokenizers and minijinja."
+description = "The browser's tokenizer, chat template, llguidance mask and agent loop for a GenAI model directory: wasm-bindgen exports over HF tokenizers, minijinja and llguidance."
 
 [lib]
 # cdylib for wasm-bindgen; rlib for the native tests and the contract report.
@@ -22,6 +22,16 @@ serde_json = "1"
 wasm-bindgen = "0.2"
 # A refusal reaches JS as an Error whose name is its kind.
 js-sys = "0.3"
+# The family's chat turn, tool calls and agent loop, shared with the native backends.
+kataglyphis_text = { path = "../text" }
+
+# GenAI's llguidance version and default features but rayon, so the browser masks as native guidance does; `wasm`: the browser's clock.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+llguidance = { version = "=1.2.0", default-features = false, features = ["lark", "referencing", "wasm"] }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+# Moves with wasm-bindgen, as kataglyphis_text's agent tests do.
+wasm-bindgen-test = "=0.3.79"
 
 [lints]
 workspace = true

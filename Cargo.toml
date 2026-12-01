@@ -38,6 +38,8 @@ rust-version = "1.96.0"
 tract-linalg = { path = "third_party/tract-linalg-0.23.8" }
 # The unused Torch backend keeps vulnerable ZIP/Zstd crates in Cargo.lock; see third_party/burn-dispatch-0.22.1/PATCHED.md.
 burn-dispatch = { path = "third_party/burn-dispatch-0.22.1" }
+# llguidance's browser clock: instant is unmaintained (RUSTSEC-2024-0384); the shim re-exports web-time's; see third_party/instant-0.1.13/PATCHED.md.
+instant = { path = "third_party/instant-0.1.13" }
 
 [workspace.dependencies]
 # Benches only; without plotters and rayon, which no report here needs.

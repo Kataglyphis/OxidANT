@@ -230,7 +230,8 @@ A reply that calls ends with `FinishReason::ToolCalls`, its calls in `Generation
   `<tool_call>` blocks from the text and shows the reader nothing from the first tag on.
 
 `kataglyphis_text::agent` is the loop the app, ObservANT and the browser share. The host advances an `Agent` state
-machine with a model, a `ToolRegistry` and a `Clock`; natively `run_blocking` does it. Read tools run at once, a tool
+machine with a model, a `ToolRegistry` and a `Clock`; natively `run_blocking` does it, and an async host takes
+`Agent::next` and answers it ([The browser](#the-browser)). Read tools run at once, a tool
 that acts waits for `AgentControl::approve` or `deny`, and `cancel` works from any thread. Budgets: steps, completion
 tokens over the run, wall time; a tool past its timeout is a failure the model reads. Events: `piece`, `tool_call`,
 `approval_needed`, `tool_result`, `step`, `done` (`stop`, `length`, `budget`, `cancelled`) and `failed`; the run keeps
@@ -248,6 +249,45 @@ it. `agent_clear_detection_history_tool()` is one: Dart runs `clear_detection_hi
 tool's name fails the run as `invalid_options`. `tests/agent.rs` runs in wasm32 too (`wasm_test` in `text-web.sh`).
 ObservANT's `/ask` runs the same loop over its own read tools ([observant.md](observant.md#questions-about-the-visits)).
 Both registries read arguments with `tools::call_arguments` and `tools::whole_number`, whose errors the model reads.
+
+## The browser
+
+`kataglyphis_text_web` runs a turn and the agent loop in a web worker, over the hub's `ort-web-generate.mjs`
+(TP-W6.7). `crates/text_web/js/text-web-agent.mjs` drives it:
+
+```js
+import init, * as wasm from './kataglyphis_text_web.js';
+import { generate } from './ort-web-generate.mjs';
+import { agentRun, chatGenerate, loadChat } from './text-web-agent.mjs';
+
+await init();
+const chat = await loadChat(wasm, modelBase);          // tokenizer.json, the chat template, genai_config.json
+const loop = { gen: { generate }, ort, session, spec, chat };
+const reply = await chatGenerate({ ...loop, messages, tools, options, onText, signal });
+// reply: the loop's result plus text, tool_calls [{ id, name, arguments }] and finish_reason, or a thrown
+// TextGenerationError whose code is the contract's error name
+const run = agentRun({ ...loop, wasm, messages, tools, options, readTool, onEvent });
+run.approve(callId); run.deny(callId, reason); run.cancel(); run.toolResult(callId, ok, contentJson);
+await run.done;
+```
+
+- `WebChat` builds llguidance as GenAI does. The token bytes come from `tokenizer.json`, the vocabulary size and the
+  end token from `genai_config.json`. The model's tokenizer encodes a grammar's text. Its `constraint(schema)` is the
+  hub's `guide`, and a schema it cannot compile is `generation_failed`. The browser has no `json_schema_unsupported`.
+- A turn checks the request as every backend does (`check_request`). The template gets the tools, and a forced choice
+  is held to one call's JSON (`forced_call_schema`). The reply streams through `ReplyStream`, as GenAI's does:
+  thinking split off, stop strings, then the calls. Stop strings stay in Rust, so the loop gets none.
+- `agentRun` runs `kataglyphis_text::agent` through `Agent::next`, `generated` and `tool_done`. The loop and the
+  tool round trips are async here. `onEvent` gets the native `AgentEventItem` fields, `kind` in snake case. The
+  kinds: `piece`, `tool_call`, `approval_needed`, `tool_result`, `step`, `done` and `failed`. A `step` holds
+  `step_index`, `steps_left`, `tokens_left` and `millis_left`.
+- `options` holds the budgets `max_steps`, `max_tokens`, `max_millis` and `tool_timeout_millis`. Its `generation`
+  holds the contract's options. Tools are OpenAI's with the family's `acts` flag.
+- `readTool(call)` answers the read tools the worker knows, as a promise of JSON text. Every other call goes to the
+  host. It answers with `toolResult`, an act only after `approve`, even before the loop asks. A call unanswered by its
+  timeout is `<name> timed out after <ms> ms`.
+- llguidance builds for wasm32 only, at GenAI's version (1.2.0). Its `wasm` feature reads the browser's clock through
+  a web-time shim for `instant` (`third_party/instant-0.1.13`).
 
 ## Downloading a model
 

@@ -3,9 +3,7 @@
 
 use serde_json::{json, Map, Value};
 
-#[cfg(not(target_arch = "wasm32"))]
-use crate::ChatMessage;
-use crate::{stop_scan, TextError};
+use crate::{stop_scan, ChatMessage, FinishReason, GenerationOptions, GenerationResult, TextError};
 
 /// One function a model may call; `acts` is the family's consent flag, which never leaves the process.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -159,7 +157,6 @@ pub fn whole_number(
 
 /// Refuses tools no backend can offer: unnamed or twice named, parameters that are no object, a choice naming
 /// none of them, a tool answer without the call it answers, and a forced call beside a schema.
-#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn check_tools(
     messages: &[ChatMessage],
     tools: &[ToolSpec],
@@ -311,6 +308,95 @@ fn template_call(body: &str, n: usize) -> Option<ToolCall> {
         name: name.trim().to_string(),
         arguments: Value::Object(arguments).to_string(),
     })
+}
+
+/// The reply must be one call of the offered tools.
+pub fn forces_call(options: &GenerationOptions) -> bool {
+    options.tool_choice.forced() && !options.tools.is_empty()
+}
+
+/// The tools the chat template shows the model: none under `tool_choice` none.
+pub fn template_tools(options: &GenerationOptions) -> Option<String> {
+    let offered = !options.tools.is_empty() && options.tool_choice != ToolChoice::None;
+    offered.then(|| {
+        let tools: Vec<_> = options.tools.iter().map(|t| t.to_openai()).collect();
+        serde_json::Value::Array(tools).to_string()
+    })
+}
+
+/// What a reader sees of a reply that may hold calls: all of it, none of a forced one, or the text before a call's tag.
+#[derive(Debug)]
+pub struct CallHold {
+    mode: Hold,
+    text: String,
+    shown: usize,
+    found: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hold {
+    Off,
+    Template,
+    Silent,
+}
+
+impl CallHold {
+    pub fn new(options: &GenerationOptions) -> Self {
+        let mode = if forces_call(options) {
+            Hold::Silent
+        } else if template_tools(options).is_some() {
+            Hold::Template
+        } else {
+            Hold::Off
+        };
+        Self {
+            mode,
+            text: String::new(),
+            shown: 0,
+            found: false,
+        }
+    }
+
+    pub fn show(&mut self, piece: &str, on_text: &mut dyn FnMut(&str)) {
+        match self.mode {
+            Hold::Off => on_text(piece),
+            Hold::Silent => {}
+            Hold::Template if self.found => {}
+            Hold::Template => {
+                self.text.push_str(piece);
+                let (at, safe) = stop_scan(&self.text, &CALL_TAGS);
+                if safe > self.shown {
+                    on_text(&self.text[self.shown..safe]);
+                    self.shown = safe;
+                }
+                self.found = at.is_some();
+            }
+        }
+    }
+
+    /// Gives what was held for a tag that never came, and turns the result's text into its calls.
+    pub fn finish(&mut self, on_text: &mut dyn FnMut(&str), result: &mut GenerationResult) {
+        if self.mode == Hold::Template && !self.found && self.shown < self.text.len() {
+            on_text(&self.text[self.shown..]);
+        }
+        let calls = match self.mode {
+            Hold::Off => return,
+            Hold::Silent => {
+                let call = forced_call(&result.text);
+                result.text.clear();
+                call.into_iter().collect()
+            }
+            Hold::Template => {
+                let (visible, calls) = parse_template_calls(&result.text);
+                result.text = visible;
+                calls
+            }
+        };
+        if !calls.is_empty() {
+            result.tool_calls = calls;
+            result.finish_reason = FinishReason::ToolCalls;
+        }
+    }
 }
 
 /// A streamed reply's calls, from deltas that join by `index` (OpenAI's `delta.tool_calls`).

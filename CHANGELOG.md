@@ -13,6 +13,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-01, llguidance and the agent loop in the browser: TP-W6.7, hub CON316)
+
+- `kataglyphis_text_web` builds llguidance 1.2.0, GenAI's version, for wasm32. `WebChat` masks each draw of the hub's
+  `ort-web-generate.mjs` and runs one chat turn with tools; `WebAgent` runs `kataglyphis_text::agent` with that turn as
+  its model. `crates/text_web/js/text-web-agent.mjs` drives both (`chatGenerate`, `agentRun`). The browser answers a
+  JSON schema and a forced tool call instead of `json_schema_unsupported`.
+- `Agent::next`, `generated`, `tool_done` and `piece` let an async host run the model and the tools; `advance` is
+  built on them. `ReplyStream` is GenAI's think split, stop strings and call reading, shared with the browser.
+- `text-web.sh` runs the mask suite on wasm32, the turn and agent in node and the tiny model's fixture and tool
+  cases in Chrome through the hub's loader check (16 of 16). `third_party/instant-0.1.13` stands in for the
+  unmaintained `instant`; `deny.toml` allows MIT-0 for `borrow-or-share`. The hub pin moves to 264567ee3.
+
 ### Added (2026-12-01, an agentic `/ask`: TP-W6.8)
 
 - ObservANT's `/ask` runs `kataglyphis_text::agent`'s loop over four read tools,

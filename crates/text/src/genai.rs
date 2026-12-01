@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
 
-use crate::answer::Answer;
 use crate::loaded_module;
-use crate::tools::{forced_call, forced_call_schema, parse_template_calls, CALL_TAGS};
+use crate::reply::ReplyStream;
+use crate::tools::{forced_call_schema, forces_call, template_tools};
 use crate::{
     check_request, decode_rate, messages_json, unit_length, CancelToken, ChatMessage, FinishReason,
     GenerationOptions, GenerationResult, TextBackend, TextError,
@@ -398,95 +398,6 @@ pub(crate) fn configure(
         params.set_guidance(c"json_schema", &c_string(&schema, "the tool call schema")?)?;
     }
     Ok(())
-}
-
-/// The reply must be one call of the offered tools.
-fn forces_call(options: &GenerationOptions) -> bool {
-    options.tool_choice.forced() && !options.tools.is_empty()
-}
-
-/// The tools the chat template shows the model: none under `tool_choice` none.
-fn template_tools(options: &GenerationOptions) -> Option<String> {
-    let offered = !options.tools.is_empty() && options.tool_choice != crate::ToolChoice::None;
-    offered.then(|| {
-        let tools: Vec<_> = options.tools.iter().map(|t| t.to_openai()).collect();
-        serde_json::Value::Array(tools).to_string()
-    })
-}
-
-/// What a reader sees of a reply that may hold calls: all of it, none of a forced one, or the text before a call's tag.
-#[derive(Debug)]
-struct CallHold {
-    mode: Hold,
-    text: String,
-    shown: usize,
-    found: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Hold {
-    Off,
-    Template,
-    Silent,
-}
-
-impl CallHold {
-    fn new(options: &GenerationOptions) -> Self {
-        let mode = if forces_call(options) {
-            Hold::Silent
-        } else if template_tools(options).is_some() {
-            Hold::Template
-        } else {
-            Hold::Off
-        };
-        Self {
-            mode,
-            text: String::new(),
-            shown: 0,
-            found: false,
-        }
-    }
-
-    fn show(&mut self, piece: &str, on_text: &mut dyn FnMut(&str)) {
-        match self.mode {
-            Hold::Off => on_text(piece),
-            Hold::Silent => {}
-            Hold::Template if self.found => {}
-            Hold::Template => {
-                self.text.push_str(piece);
-                let (at, safe) = crate::stop_scan(&self.text, &CALL_TAGS);
-                if safe > self.shown {
-                    on_text(&self.text[self.shown..safe]);
-                    self.shown = safe;
-                }
-                self.found = at.is_some();
-            }
-        }
-    }
-
-    /// Gives what was held for a tag that never came, and turns the result's text into its calls.
-    fn finish(&mut self, on_text: &mut dyn FnMut(&str), result: &mut GenerationResult) {
-        if self.mode == Hold::Template && !self.found && self.shown < self.text.len() {
-            on_text(&self.text[self.shown..]);
-        }
-        let calls = match self.mode {
-            Hold::Off => return,
-            Hold::Silent => {
-                let call = forced_call(&result.text);
-                result.text.clear();
-                call.into_iter().collect()
-            }
-            Hold::Template => {
-                let (visible, calls) = parse_template_calls(&result.text);
-                result.text = visible;
-                calls
-            }
-        };
-        if !calls.is_empty() {
-            result.tool_calls = calls;
-            result.finish_reason = FinishReason::ToolCalls;
-        }
-    }
 }
 
 /// The error of a refused generator: [`TextError::JsonSchemaUnsupported`] when this build has no llguidance.
@@ -1136,8 +1047,7 @@ impl GenaiGenerator {
                 .max_millis
                 .map(|millis| start + std::time::Duration::from_millis(millis)),
             cancel: cancel.clone(),
-            answer: Answer::new(&options.stop),
-            calls: CallHold::new(options),
+            reply: ReplyStream::new(options),
             result: GenerationResult {
                 text: String::new(),
                 tokens: Vec::new(),
@@ -1177,10 +1087,7 @@ impl GenaiGenerator {
         if turn.result.tokens.len() == 1 {
             turn.first = Instant::now();
         }
-        let calls = &mut turn.calls;
-        Ok(!turn
-            .answer
-            .push(&piece, &mut |shown| calls.show(shown, on_text)))
+        Ok(!turn.reply.push(&piece, on_text))
     }
 
     fn run(&self, turn: &mut Turn, on_text: &mut dyn FnMut(&str)) -> Result<(), TextError> {
@@ -1193,8 +1100,7 @@ impl GenaiGenerator {
     fn end(&mut self, turn: Turn, on_text: &mut dyn FnMut(&str)) -> GenerationResult {
         let Turn {
             continuation,
-            answer,
-            mut calls,
+            reply,
             mut result,
             start,
             first,
@@ -1203,20 +1109,11 @@ impl GenaiGenerator {
         if let Some(c) = continuation {
             self.remember(c);
         }
-        if answer.finish(&mut |shown| calls.show(shown, on_text), &mut result) {
-            result.finish_reason = FinishReason::Stop;
-        } else if result.finish_reason != FinishReason::Cancelled {
-            let stopped = result
-                .tokens
-                .last()
-                .is_some_and(|t| self.eos_tokens.contains(t));
-            result.finish_reason = if stopped {
-                FinishReason::Stop
-            } else {
-                FinishReason::Length
-            };
-        }
-        calls.finish(on_text, &mut result);
+        let stopped = result
+            .tokens
+            .last()
+            .is_some_and(|t| self.eos_tokens.contains(t));
+        reply.finish(&mut result, stopped, on_text);
         result.completion_tokens = result.tokens.len();
         if !result.tokens.is_empty() {
             result.time_to_first_token_ms = first.duration_since(start).as_secs_f64() * 1000.0;
@@ -1294,8 +1191,7 @@ struct Turn {
     /// The options' `max_millis` from the turn's start.
     deadline: Option<Instant>,
     cancel: CancelToken,
-    answer: Answer,
-    calls: CallHold,
+    reply: ReplyStream,
     result: GenerationResult,
     start: Instant,
     first: Instant,
@@ -1556,7 +1452,7 @@ mod tests {
             }],
             ..GenerationOptions::default()
         };
-        let mut hold = CallHold::new(&options);
+        let mut hold = crate::tools::CallHold::new(&options);
         let mut shown = String::new();
         for piece in [
             "Reading.",

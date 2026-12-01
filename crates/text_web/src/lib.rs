@@ -3,7 +3,11 @@
 //! JS sees `ChatTokenizer`, built from the bytes of `tokenizer.json` and the text of the model's chat template.
 //! `chatIds` renders the messages, and the OpenAI-style tools when given, through the template and encodes the
 //! result as GenAI does, without special tokens of its own; `decode` turns ids back into text. A refusal throws an
-//! `Error` whose `name` is its kind (`Tokenizer`, `Template`, `Messages`, `Tools`) and whose `message` is the cause. It keeps no state but the tokenizer and needs no threads.
+//! `Error` whose `name` is its kind (`Tokenizer`, `Template`, `Messages`, `Tools`, `Grammar`) and whose `message` is the cause. It keeps no state but the tokenizer and needs no threads.
+//!
+//! On wasm32 `WebChat` adds llguidance's token mask and one chat turn over the hub's `ort-web-generate.mjs`, and
+//! `WebAgent` runs the family's agent loop with that turn as its model (TP-W6.7); a refusal of the text contract
+//! throws a `TextGenerationError` whose `code` is the contract's error name. See docs/text.md#the-browser.
 
 // The owner's hard gate on function size; clippy.toml holds the limit.
 #![warn(clippy::too_many_lines)]
@@ -28,6 +32,12 @@ use serde_json::Value;
 use tokenizers::Tokenizer;
 use wasm_bindgen::prelude::*;
 
+pub mod chat;
+#[cfg(target_arch = "wasm32")]
+mod guide;
+#[cfg(target_arch = "wasm32")]
+mod web;
+
 /// Why a call was refused; the variant is the JS error's name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TextWebError {
@@ -39,6 +49,10 @@ pub enum TextWebError {
     Messages(String),
     /// The tools are not a JSON array of objects.
     Tools(String),
+    /// llguidance refused the schema or the model's vocabulary.
+    Grammar(String),
+    /// The text contract refused the request or the generation.
+    Text(kataglyphis_text::TextError),
 }
 
 impl TextWebError {
@@ -48,14 +62,24 @@ impl TextWebError {
             Self::Template(_) => "Template",
             Self::Messages(_) => "Messages",
             Self::Tools(_) => "Tools",
+            Self::Grammar(_) => "Grammar",
+            Self::Text(_) => "TextGenerationError",
         }
     }
 }
 
 impl fmt::Display for TextWebError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (Self::Tokenizer(m) | Self::Template(m) | Self::Messages(m) | Self::Tools(m)) = self;
-        write!(f, "{}: {m}", self.kind())
+        match self {
+            Self::Tokenizer(m)
+            | Self::Template(m)
+            | Self::Messages(m)
+            | Self::Tools(m)
+            | Self::Grammar(m) => {
+                write!(f, "{}: {m}", self.kind())
+            }
+            Self::Text(e) => write!(f, "{}: {e}", e.kind()),
+        }
     }
 }
 
@@ -65,6 +89,10 @@ impl From<TextWebError> for JsValue {
     fn from(error: TextWebError) -> Self {
         let js = js_sys::Error::new(&error.to_string());
         js.set_name(error.kind());
+        if let TextWebError::Text(e) = &error {
+            // As the hub's TextGenerationError: `code` is the contract's error name.
+            let _ = js_sys::Reflect::set(&js, &"code".into(), &e.kind().into());
+        }
         js.into()
     }
 }
@@ -198,9 +226,19 @@ impl ChatTokenizer {
         tools_json: Option<String>,
     ) -> Result<String, TextWebError> {
         parse_messages(messages_json)?;
+        self.render(messages_json, add_generation_prompt, tools_json.as_deref())
+    }
+
+    /// The messages as OpenAI's JSON, an assistant's `content` null beside its calls, through the template.
+    pub(crate) fn render(
+        &self,
+        messages_json: &str,
+        add_generation_prompt: bool,
+        tools_json: Option<&str>,
+    ) -> Result<String, TextWebError> {
         let messages = ordered(messages_json, TextWebError::Messages)?;
         // Without tools the template's `tools` stays undefined, as in GenAI's render.
-        let context = match tools_json.as_deref().map(parse_tools).transpose()? {
+        let context = match tools_json.map(parse_tools).transpose()? {
             Some(tools) => minijinja::context! { messages, tools, add_generation_prompt },
             None => minijinja::context! { messages, add_generation_prompt },
         };
