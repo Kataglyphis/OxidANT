@@ -1,7 +1,7 @@
 //! Tool calls in the family text contract (hub CON308, `shared/contracts/openai-tool-calls.json`): the tools a
 //! request offers, the calls a reply makes, and how a local model's chat-template text reads as calls.
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 #[cfg(not(target_arch = "wasm32"))]
 use crate::ChatMessage;
@@ -107,6 +107,53 @@ impl ToolCall {
     pub fn to_openai(&self) -> Value {
         json!({"id": self.id, "type": "function",
                "function": {"name": self.name, "arguments": self.arguments}})
+    }
+}
+
+impl ToolSpec {
+    /// A tool whose `parameters` are the JSON Schema `parameters`.
+    pub fn new(name: &str, description: &str, parameters: &Value, acts: bool) -> Self {
+        Self {
+            name: name.to_owned(),
+            description: description.to_owned(),
+            parameters: parameters.to_string(),
+            acts,
+        }
+    }
+}
+
+/// The schema of a tool that takes no arguments.
+pub fn no_parameters() -> Value {
+    json!({"type": "object", "properties": {}, "additionalProperties": false})
+}
+
+/// A call's arguments as a JSON object; blank text is none. The error is the sentence the model reads.
+pub fn call_arguments(call: &ToolCall) -> Result<Map<String, Value>, String> {
+    if call.arguments.trim().is_empty() {
+        return Ok(Map::new());
+    }
+    match serde_json::from_str(&call.arguments) {
+        Ok(Value::Object(args)) => Ok(args),
+        _ => Err(format!(
+            "{} takes a JSON object of arguments, not {}",
+            call.name, call.arguments
+        )),
+    }
+}
+
+/// A whole number argument in `0..=max`, or `default` when absent or null.
+pub fn whole_number(
+    args: &Map<String, Value>,
+    key: &str,
+    default: u64,
+    max: u64,
+) -> Result<u64, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(default),
+        Some(value) => value
+            .as_u64()
+            .filter(|n| *n <= max)
+            .ok_or_else(|| format!("{key} is not a whole number from 0 to {max}: {value}")),
     }
 }
 

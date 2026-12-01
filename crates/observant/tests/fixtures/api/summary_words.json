@@ -1,10 +1,12 @@
 {
+  "answered_by": "local",
   "day": "2026-01-01",
   "decode_tokens_per_second": 0.0,
   "finish_reason": "stop",
   "first": "12:00",
   "last": "12:00",
   "longest_stay_s": 42,
+  "model": "stub",
   "summary": "Twice.",
   "time_to_first_token_ms": 0.0,
   "total_stay_s": 42,

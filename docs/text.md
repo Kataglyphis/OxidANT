@@ -246,6 +246,8 @@ The detection history lives in memory for one app run, up to 1 h.
 Dart adds only its acts. It answers each with `agent_tool_result(call_id, ok, content_json)` once the user approved
 it. `agent_clear_detection_history_tool()` is one: Dart runs `clear_detection_history()`. A host tool with a read
 tool's name fails the run as `invalid_options`. `tests/agent.rs` runs in wasm32 too (`wasm_test` in `text-web.sh`).
+ObservANT's `/ask` runs the same loop over its own read tools ([observant.md](observant.md#questions-about-the-visits)).
+Both registries read arguments with `tools::call_arguments` and `tools::whole_number`, whose errors the model reads.
 
 ## Downloading a model
 

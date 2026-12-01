@@ -1,4 +1,4 @@
-//! What the text suites share: a one-answer HTTP server and the hub's tiny GenAI model.
+//! What the text suites share: a scripted HTTP server and the hub's tiny GenAI model.
 #![allow(dead_code)]
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 /// Every wait here ends on its own, so an interrupted test leaves no thread behind.
 const BOUND: Duration = Duration::from_secs(30);
 
-/// Answers the first request with `status` and `body`, then hands the request it read to [`Self::request`].
+/// Answers each request with the next of its script, then hands the requests it read to [`Self::request`] in order.
 pub struct FakeServer {
     pub base_url: String,
     request: mpsc::Receiver<String>,
@@ -18,50 +18,56 @@ pub struct FakeServer {
 
 impl FakeServer {
     pub fn answer(status: u16, content_type: &str, body: impl Into<String>) -> Self {
+        Self::script(vec![(status, content_type.to_string(), body.into())])
+    }
+
+    /// One `(status, content type, body)` per request, on one connection each, as a turn of an agent loop.
+    pub fn script(answers: Vec<(u16, String, String)>) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let base_url = format!("http://{}", listener.local_addr().unwrap());
-        let (body, content_type) = (body.into(), content_type.to_string());
         let (sender, request) = mpsc::channel();
         std::thread::spawn(move || {
             let deadline = Instant::now() + BOUND;
-            let stream = loop {
-                match listener.accept() {
-                    Ok((stream, _)) => break stream,
-                    Err(_) if Instant::now() < deadline => {
-                        std::thread::sleep(Duration::from_millis(5))
+            for (status, content_type, body) in answers {
+                let stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(_) if Instant::now() < deadline => {
+                            std::thread::sleep(Duration::from_millis(5))
+                        }
+                        Err(_) => return,
                     }
-                    Err(_) => return,
+                };
+                stream.set_nonblocking(false).unwrap();
+                stream.set_read_timeout(Some(BOUND)).unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let (mut head, mut length) = (String::new(), 0usize);
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                        length = value.trim().parse().unwrap();
+                    }
+                    head.push_str(&line);
                 }
-            };
-            stream.set_nonblocking(false).unwrap();
-            stream.set_read_timeout(Some(BOUND)).unwrap();
-            let mut reader = BufReader::new(stream.try_clone().unwrap());
-            let (mut head, mut length) = (String::new(), 0usize);
-            loop {
-                let mut line = String::new();
-                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
-                    break;
-                }
-                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
-                    length = value.trim().parse().unwrap();
-                }
-                head.push_str(&line);
+                let mut sent = vec![0; length];
+                reader.read_exact(&mut sent).unwrap();
+                let _ = sender.send(format!("{head}\r\n{}", String::from_utf8_lossy(&sent)));
+                let mut stream = stream;
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
             }
-            let mut sent = vec![0; length];
-            reader.read_exact(&mut sent).unwrap();
-            let _ = sender.send(format!("{head}\r\n{}", String::from_utf8_lossy(&sent)));
-            let mut stream = stream;
-            let _ = write!(
-                stream,
-                "HTTP/1.1 {status} X\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
         });
         Self { base_url, request }
     }
 
-    /// The request line, headers and body the client sent.
+    /// The request line, headers and body of the next request the client sent.
     pub fn request(&self) -> String {
         self.request
             .recv_timeout(BOUND)

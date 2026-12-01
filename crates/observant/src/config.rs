@@ -125,9 +125,9 @@ pub struct Config {
     pub llm_model_dir: Option<PathBuf>,
     /// `cpu`, `cuda` or `dml`, for `llm_model_dir`.
     pub llm_provider: String,
-    /// An OpenAI-compatible server for `/ask` and `/summary`, instead of `llm_model_dir`.
+    /// An OpenAI-compatible server for `/ask` and `/summary`; beside `llm_model_dir` it answers when that one cannot.
     pub llm_base_url: Option<String>,
-    /// A backend named in `backends.json` (`LLM_BACKENDS`), instead of `llm_model_dir`.
+    /// A backend named in `backends.json` (`LLM_BACKENDS`), the same as `llm_base_url`.
     pub llm_backend: Option<String>,
     /// Overrides the endpoint's or backend's model.
     pub llm_model: Option<String>,
@@ -338,11 +338,6 @@ impl Config {
         if self.llm_timeout_s == 0 {
             bail!("llm_timeout_s must be non-zero");
         }
-        if self.llm_model_dir.is_some()
-            && (self.llm_base_url.is_some() || self.llm_backend.is_some())
-        {
-            bail!("llm_model_dir runs in process, so it excludes llm_base_url and llm_backend");
-        }
         if self.llm_base_url.is_some() && self.llm_backend.is_some() {
             bail!("llm_base_url and llm_backend exclude each other");
         }
@@ -386,6 +381,16 @@ mod tests {
         assert_eq!(Config::default().llm_threads, 1);
         assert_eq!(with(parsed), Ok(()));
         let url = Some("http://x".to_string());
+        let both = Config {
+            llm_model_dir: Some("/m".into()),
+            llm_base_url: url.clone(),
+            ..Config::default()
+        };
+        assert_eq!(
+            with(both),
+            Ok(()),
+            "the endpoint answers when the local model cannot"
+        );
         for (bad, says) in [
             (
                 Config {
@@ -407,22 +412,6 @@ mod tests {
                     ..Config::default()
                 },
                 "llm_timeout_s",
-            ),
-            (
-                Config {
-                    llm_model_dir: Some("/m".into()),
-                    llm_base_url: url.clone(),
-                    ..Config::default()
-                },
-                "excludes",
-            ),
-            (
-                Config {
-                    llm_model_dir: Some("/m".into()),
-                    llm_backend: Some("b".into()),
-                    ..Config::default()
-                },
-                "excludes",
             ),
             (
                 Config {

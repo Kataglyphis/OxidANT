@@ -49,7 +49,9 @@ exits; a packager runs it once, and the server then sends those files as they ar
 [`crates/text`](text.md). Name the model in the config or with the flag of the same name:
 `llm_model_dir` (a GenAI directory on the chain's GenAI, with `llm_provider` `cpu`, `cuda` or
 `dml`), `llm_base_url` or `llm_backend` (an OpenAI-compatible server; `backends.json` comes from
-`LLM_BACKENDS`), which exclude each other, and `llm_model` to override an endpoint's model.
+`LLM_BACKENDS`), which exclude each other, and `llm_model` to override an endpoint's model. With
+`llm_model_dir` and an endpoint both set, the local model answers first; the endpoint answers when it does not load
+or fails before its first word, and every reply names which one answered (owner decision, 2026-11-30).
 `llm_max_new_tokens` bounds an answer (128). `llm_threads` (1) holds `llm_model_dir`'s decoder to that many
 intra-op threads beside the detector's two, laid over the model's `genai_config.json` at load; 0 takes the text
 rule, half the family's ORT pool, 1 to 4 (`kataglyphis_core::config::text_threads`). On a Pi 5 one text thread
@@ -63,8 +65,9 @@ page cache, measured 2026-11-15); 0 keeps it loaded, and an endpoint holds nothi
 
 | Request | Answer |
 | --- | --- |
-| `POST /ask` `{"question", "tz_offset_min"?, "language"?}` | `answer`, the `facts` it was given, `finish_reason`, `prompt_tokens`, `completion_tokens`, `thinking_chars`, `time_to_first_token_ms`, `decode_tokens_per_second` |
-| The same with `Accept: application/x-ndjson` | One JSON object per line as the model decodes: `{"facts": ...}`, then `{"piece": ...}` for each piece, then `{"done": {...}}` with the figures above, or `{"error": ..., "status": ...}` |
+| `POST /ask` `{"question", "tz_offset_min"?, "language"?}` | `answer`, the `facts` it was given, `answered_by` (`local` or `endpoint`), `model`, `steps`, `tool_calls` (`name`, `arguments`, `ok`, `error`), `finish_reason` (`stop`, `length`, `budget`), `prompt_tokens` and the other figures of the last turn, `completion_tokens` over all turns; or 202 with `approval_needed` (`run_id`, `call_id`, `name`, `arguments`) when an act waits |
+| The same with `Accept: application/x-ndjson` | One JSON object per line: `{"facts": ...}`, then per turn `{"step": ...}`, its `{"piece": ...}`s, `{"tool_call": ...}`s and `{"tool_result": ...}`s, then `{"done": {...}}` with the fields above but `facts`, `{"approval_needed": {...}}`, or `{"error": ..., "status": ...}` |
+| `POST /ask/approve` `{"run_id", "call_id", "approve", "reason"?}` | The run goes on as `/ask` would, either way; 409 when no run waits for that call |
 | `GET /summary?day=YYYY-MM-DD&tz=<minutes>` | `day`, `visits`, `first`, `last`, `longest_stay_s`, `total_stay_s`; no model runs |
 | `POST /summary` `{"day"?, "tz_offset_min"?, "language"?}` | The same figures plus `summary`, `finish_reason`, `time_to_first_token_ms` and `decode_tokens_per_second`; a day without visits has `summary: null` and asks no model |
 
@@ -73,9 +76,15 @@ page cache, measured 2026-11-15); 0 keeps it loaded, and an endpoint holds nothi
   timeout or a reply without words is its last line, `error` with the status the JSON reply would have had. A
   client that closes the connection cancels the answer.
 - **The model sees the log, not the picture.** `facts` is one line about the camera and one per day
-  with visits, at most seven, so a month of history cannot outgrow its context. An answer is
+  with visits, at most seven, so a month of history cannot outgrow its context. The rest it reads through tools. An answer is
   the model's reading of those lines and may be wrong; show `facts` beside it. The figures in
   `GET /summary` are computed, not generated.
+- **`/ask` is the family's agent loop** ([text.md](text.md#tool-calls-and-the-agent-loop)), over four read tools
+  (`crates/observant/src/ask_tools.rs`): `camera_status`, `visits` (`days` up to 30, `max` up to 200),
+  `day_summary` (`day`) and `detection_history` (the latest 20 arrivals with their class). A question gets 4 turns,
+  4 × `llm_max_new_tokens` tokens and `llm_timeout_s`, the wait for an approval included. Reads run at once; an
+  act waits: the reply is `approval_needed`, and `/ask/approve` with `approve: false` hands the model `denied by the
+  user` and the reason instead. One run waits at a time; a new question drops it. No act is offered yet.
 - **A day is local to the caller.** `tz_offset_min` (`tz`) is minutes east of UTC, default 0, within
   14 hours. A daylight-saving change inside a day is not modelled. `language` is `de` or `en`.
 - **One answer at a time.** A second question while one runs gets 503. A client that leaves, and
@@ -97,7 +106,7 @@ page cache, measured 2026-11-15); 0 keeps it loaded, and an endpoint holds nothi
   off at the server, or with `llm_backend` through that backend's `request_extra`
   (`{"chat_template_kwargs": {"enable_thinking": false}}` on a Qwen server); `llm_base_url` sends
   no such key, and a model in `llm_model_dir` cannot switch it off.
-- **Only the page itself.** Both POSTs spend the board's CPU, so `own_page` guards them like
+- **Only the page itself.** The POSTs spend the board's CPU, so `own_page` guards them like
   `POST /settings`, and they take JSON only, up to 4 KiB and a 1000-character question. Peers read
   neither endpoint.
 - **What is not here.** Nothing sends a summary on a schedule, and no OmniAccelerANT package carries

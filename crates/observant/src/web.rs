@@ -231,7 +231,13 @@ pub async fn serve(listener: TcpListener, site: Arc<Site>) {
 
 /// A POST here changes something or spends the board's CPU, so only the page itself may send it.
 fn acting_post(path: &str) -> bool {
-    [SETTINGS_PATH, ask::ASK_PATH, ask::SUMMARY_PATH].contains(&path)
+    [
+        SETTINGS_PATH,
+        ask::ASK_PATH,
+        ask::ASK_APPROVE_PATH,
+        ask::SUMMARY_PATH,
+    ]
+    .contains(&path)
 }
 
 async fn handle(req: Request<Incoming>, site: Arc<Site>) -> Result<Response<Body>, Infallible> {
@@ -260,6 +266,8 @@ async fn handle(req: Request<Incoming>, site: Arc<Site>) -> Result<Response<Body
         settings(req, &site.status).await
     } else if path == ask::ASK_PATH {
         ask::ask(req, site.assistant.clone(), site.status.clone()).await
+    } else if path == ask::ASK_APPROVE_PATH {
+        ask::approve(req, site.assistant.clone()).await
     } else if path == ask::SUMMARY_PATH {
         ask::summary(req, site.assistant.clone(), site.status.clone()).await
     } else if req.method() != Method::GET && req.method() != Method::HEAD {
@@ -1685,13 +1693,15 @@ mod tests {
             lines[0]["facts"].as_str().unwrap().contains("1 visits"),
             "{lines:?}"
         );
-        let pieces: Vec<&str> = lines[1..lines.len() - 1]
+        assert_eq!(lines[1]["step"]["index"], 0, "{lines:?}");
+        let pieces: Vec<&str> = lines[2..lines.len() - 1]
             .iter()
             .map(|line| line["piece"].as_str().unwrap())
             .collect();
         assert_eq!(pieces, ["Twice ", "a ", "day."]);
         let done = &lines[lines.len() - 1]["done"];
         assert_eq!(done["finish_reason"], "stop");
+        assert_eq!(done["answered_by"], "local");
         assert_eq!(
             (
                 done["prompt_tokens"].as_u64(),
@@ -1699,6 +1709,173 @@ mod tests {
             ),
             (Some(11), Some(2))
         );
+    }
+
+    #[tokio::test]
+    async fn ask_reads_a_tool_and_answers_from_what_it_returned() {
+        let (assistant, seen) = crate::ask::tests::calling_assistant(
+            &[("day_summary", "{}")],
+            "None today.",
+            Vec::new(),
+        );
+        let mut with_model = site(4, Vec::new(), 9);
+        with_model.assistant = Some(assistant);
+        arrive_and_leave(&with_model.status);
+        let addr = start_with(with_model).await;
+        let reply = post(addr, "/ask", "application/json", r#"{"question":"Today?"}"#).await;
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        let json = body_json(&reply);
+        assert_eq!(
+            (json["answer"].as_str(), json["steps"].as_u64()),
+            (Some("None today."), Some(2))
+        );
+        assert_eq!(json["tool_calls"][0]["name"], "day_summary");
+        assert_eq!(json["tool_calls"][0]["ok"], true);
+        let sent = seen.lock().unwrap().clone();
+        let answered = sent
+            .iter()
+            .find(|m| m.role == "tool")
+            .expect("the tool's answer");
+        let day: serde_json::Value = serde_json::from_str(&answered.content).unwrap();
+        assert_eq!(day["visits"], 1, "{day}");
+    }
+
+    /// The act waits: 202 with what to approve, nothing done yet, then `/ask/approve` runs it and the run answers.
+    #[tokio::test]
+    async fn an_act_waits_for_approve_and_runs_only_then() {
+        let (assistant, _) = crate::ask::tests::calling_assistant(
+            &[("turn_upside_down", "{}")],
+            "Turned.",
+            vec![crate::ask::tests::turn_act()],
+        );
+        let mut with_model = site(4, Vec::new(), 9);
+        with_model.assistant = Some(assistant);
+        let status = with_model.status.clone();
+        let addr = start_with(with_model).await;
+        let reply = post(
+            addr,
+            "/ask",
+            "application/json",
+            r#"{"question":"Turn it"}"#,
+        )
+        .await;
+        assert!(reply.starts_with("HTTP/1.1 202"), "{reply}");
+        let waiting = body_json(&reply)["approval_needed"].clone();
+        assert_eq!(waiting["name"], "turn_upside_down");
+        assert_eq!(
+            status.rotation(),
+            0,
+            "an act never runs before its approval"
+        );
+        let approve = serde_json::json!({"run_id": waiting["run_id"], "call_id": waiting["call_id"], "approve": true});
+        let reply = post(
+            addr,
+            "/ask/approve",
+            "application/json",
+            &approve.to_string(),
+        )
+        .await;
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        let json = body_json(&reply);
+        assert_eq!(json["answer"], "Turned.");
+        assert_eq!(json["tool_calls"][0]["ok"], true);
+        assert_eq!(status.rotation(), 180);
+        let again = post(
+            addr,
+            "/ask/approve",
+            "application/json",
+            &approve.to_string(),
+        )
+        .await;
+        assert!(again.starts_with("HTTP/1.1 409"), "{again}");
+    }
+
+    #[tokio::test]
+    async fn a_denied_act_never_runs_and_the_model_reads_why() {
+        let (assistant, seen) = crate::ask::tests::calling_assistant(
+            &[("turn_upside_down", "{}")],
+            "Left as it is.",
+            vec![crate::ask::tests::turn_act()],
+        );
+        let mut with_model = site(4, Vec::new(), 9);
+        with_model.assistant = Some(assistant);
+        let status = with_model.status.clone();
+        let addr = start_with(with_model).await;
+        let reply = post_with(addr, "/ask", STREAMED, r#"{"question":"Turn it"}"#).await;
+        let lines = ndjson_lines(&reply);
+        let last = &lines[lines.len() - 1];
+        let waiting = &last["approval_needed"];
+        assert_eq!(waiting["name"], "turn_upside_down", "{lines:?}");
+        assert!(
+            lines
+                .iter()
+                .any(|l| l["tool_call"]["needs_approval"] == true),
+            "{lines:?}"
+        );
+        let wrong =
+            serde_json::json!({"run_id": "r0", "call_id": waiting["call_id"], "approve": true});
+        let refused = post(addr, "/ask/approve", "application/json", &wrong.to_string()).await;
+        assert!(refused.starts_with("HTTP/1.1 409"), "{refused}");
+        let deny = serde_json::json!({"run_id": waiting["run_id"], "call_id": waiting["call_id"],
+            "approve": false, "reason": "keep it"});
+        let reply = post_with(addr, "/ask/approve", STREAMED, &deny.to_string()).await;
+        let lines = ndjson_lines(&reply);
+        let result = lines
+            .iter()
+            .find(|l| l["tool_result"].is_object())
+            .expect("the denial");
+        assert_eq!(result["tool_result"]["ok"], false);
+        assert_eq!(
+            result["tool_result"]["error"],
+            "denied by the user: keep it"
+        );
+        assert_eq!(
+            lines[lines.len() - 1]["done"]["answer"],
+            "Left as it is.",
+            "{lines:?}"
+        );
+        assert_eq!(status.rotation(), 0);
+        let sent = seen.lock().unwrap().clone();
+        assert!(sent
+            .iter()
+            .any(|m| m.role == "tool" && m.content.contains("keep it")));
+    }
+
+    #[tokio::test]
+    async fn a_new_question_replaces_the_one_that_waits() {
+        let (assistant, _) = crate::ask::tests::calling_assistant(
+            &[("turn_upside_down", "{}")],
+            "Done.",
+            vec![crate::ask::tests::turn_act()],
+        );
+        let mut with_model = site(4, Vec::new(), 9);
+        with_model.assistant = Some(assistant);
+        let addr = start_with(with_model).await;
+        let reply = post(
+            addr,
+            "/ask",
+            "application/json",
+            r#"{"question":"Turn it"}"#,
+        )
+        .await;
+        let waiting = body_json(&reply)["approval_needed"].clone();
+        let next = post(
+            addr,
+            "/ask",
+            "application/json",
+            r#"{"question":"How often?"}"#,
+        )
+        .await;
+        assert!(next.starts_with("HTTP/1.1 200"), "{next}");
+        let approve = serde_json::json!({"run_id": waiting["run_id"], "call_id": waiting["call_id"], "approve": true});
+        let late = post(
+            addr,
+            "/ask/approve",
+            "application/json",
+            &approve.to_string(),
+        )
+        .await;
+        assert!(late.starts_with("HTTP/1.1 409"), "{late}");
     }
 
     #[tokio::test]

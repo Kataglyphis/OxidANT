@@ -1,4 +1,5 @@
-//! `/ask` against the backends for real: the chain GenAI on the hub's tiny model, and an endpoint that plays back one answer.
+//! `/ask` against the backends for real: the chain GenAI on the hub's tiny model, and an endpoint that plays back a
+//! script of turns, tool calls included.
 
 #[path = "../../text/tests/common/mod.rs"]
 mod common;
@@ -66,6 +67,15 @@ async fn the_chain_genai_answers_with_the_oracles_tokens_after_the_facts() {
     assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
     assert_eq!(json["answer"], continuation.as_str());
     assert_eq!(json["finish_reason"], "length");
+    assert_eq!(
+        (json["answered_by"].as_str(), json["steps"].as_u64()),
+        (Some("local"), Some(1))
+    );
+    let dir_name = common::tiny_model_dir()
+        .file_name()
+        .unwrap()
+        .to_string_lossy();
+    assert_eq!(json["model"], dir_name.as_ref());
     // The template joins the contents, so each byte of the facts must have reached the model as a token.
     let facts = json["facts"].as_str().unwrap();
     let prompt_tokens = json["prompt_tokens"].as_u64().unwrap() as usize;
@@ -225,4 +235,113 @@ async fn an_unreachable_endpoint_is_the_replys_error() {
     let (reply, _) = ask(addr, "How often?").await;
     assert!(reply.starts_with("HTTP/1.1 502"), "{reply}");
     assert!(reply.contains("unreachable"), "{reply}");
+}
+
+/// One endpoint turn that calls `calls` (name, arguments) instead of answering.
+fn calling_turn(calls: &[(&str, &str)]) -> String {
+    let deltas: Vec<serde_json::Value> = calls
+        .iter()
+        .enumerate()
+        .map(|(i, (name, arguments))| {
+            serde_json::json!({"tool_calls": [{"index": i, "id": format!("call{i}"), "type": "function",
+                "function": {"name": name, "arguments": arguments}}]})
+        })
+        .collect();
+    common::delta_stream(&deltas, "tool_calls", 40)
+}
+
+fn sse(body: String) -> (u16, String, String) {
+    (200, "text/event-stream".into(), body)
+}
+
+/// The owner's done-when for TP-W6.8, on a scripted endpoint: a question that needs two tool calls.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_endpoint_answers_after_two_read_tools_and_the_reply_names_it() {
+    let server = common::FakeServer::script(vec![
+        sse(calling_turn(&[
+            ("visits", r#"{"days":3}"#),
+            ("day_summary", "{}"),
+        ])),
+        sse(common::chat_stream(
+            &["No visits", " this week."],
+            "stop",
+            90,
+        )),
+    ]);
+    let addr = start(&Config {
+        llm_base_url: Some(server.base_url.clone()),
+        llm_model: Some("m".into()),
+        ..Config::default()
+    })
+    .await;
+    let (reply, json) = ask(addr, "How often this week, and today?").await;
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+    assert_eq!(json["answer"], "No visits this week.");
+    assert_eq!(
+        (json["answered_by"].as_str(), json["model"].as_str()),
+        (Some("endpoint"), Some("m"))
+    );
+    assert_eq!(
+        (json["steps"].as_u64(), json["finish_reason"].as_str()),
+        (Some(2), Some("stop"))
+    );
+    let calls = json["tool_calls"].as_array().unwrap();
+    let ran: Vec<(&str, bool)> = calls
+        .iter()
+        .map(|c| (c["name"].as_str().unwrap(), c["ok"].as_bool().unwrap()))
+        .collect();
+    assert_eq!(ran, [("visits", true), ("day_summary", true)], "{json}");
+    assert_eq!(calls[0]["arguments"]["days"], 3);
+    let first = server.request();
+    for tool in [
+        "camera_status",
+        "visits",
+        "day_summary",
+        "detection_history",
+    ] {
+        assert!(
+            first.contains(&format!("\"name\":\"{tool}\"")),
+            "{tool}: {first}"
+        );
+    }
+    // The second turn carries both answers, the visits' own window among them.
+    let second = server.request();
+    let body: serde_json::Value =
+        serde_json::from_str(&second[second.find("\r\n\r\n").unwrap() + 4..]).unwrap();
+    let answers: Vec<&serde_json::Value> = body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "tool")
+        .collect();
+    assert_eq!(answers.len(), 2, "{body}");
+    assert_eq!(answers[0]["tool_call_id"], "call0");
+    let visits: serde_json::Value =
+        serde_json::from_str(answers[0]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        (visits["days"].as_u64(), visits["count"].as_u64()),
+        (Some(3), Some(0))
+    );
+    let day: serde_json::Value =
+        serde_json::from_str(answers[1]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(day["visits"], 0, "{day}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_local_model_that_does_not_load_leaves_the_question_to_the_endpoint() {
+    let server = common::FakeServer::script(vec![sse(common::chat_stream(&["Once."], "stop", 30))]);
+    let addr = start(&Config {
+        llm_model_dir: Some("/absent/model".into()),
+        llm_base_url: Some(server.base_url.clone()),
+        llm_model: Some("m".into()),
+        ..Config::default()
+    })
+    .await;
+    let (reply, json) = ask(addr, "How often?").await;
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+    assert_eq!(
+        (json["answer"].as_str(), json["answered_by"].as_str()),
+        (Some("Once."), Some("endpoint"))
+    );
+    assert!(server.request().contains("How often?"));
 }

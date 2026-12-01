@@ -13,6 +13,23 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-01, an agentic `/ask`: TP-W6.8)
+
+- ObservANT's `/ask` runs `kataglyphis_text::agent`'s loop over four read tools,
+  `crates/observant/src/ask_tools.rs`: `camera_status`, `visits`, `day_summary` and `detection_history`. A question
+  gets 4 turns, 4 x `llm_max_new_tokens` tokens and `llm_timeout_s`. The reply adds `answered_by` (`local` or
+  `endpoint`), `model`, `steps` and `tool_calls`; the stream adds `step`, `tool_call` and `tool_result` lines.
+- An act waits: `/ask` answers 202 with `approval_needed`, and `POST /ask/approve` runs or denies it and the run goes
+  on. One run waits at a time; a new question drops it. No act is offered yet.
+- `llm_model_dir` and an endpoint may both be set: the local model answers first, the endpoint when it does not load
+  or fails before its first word (owner decision, 2026-11-30).
+- `kataglyphis_text::tools` gains `ToolSpec::new`, `no_parameters`, `call_arguments` and `whole_number`, moved out of
+  `src/agent_tools.rs` so ObservANT's tools read arguments the same way; the text suites' `FakeServer::script` plays
+  one answer per request.
+- Measured in `:latest` (amd64, CPU) with Qwen3-0.6B int4: "How many visits were there in the last 3 days, and how
+  long did the longest stay today last?" called `visits` and `day_summary` and answered in 2 turns, 1067 tokens at
+  55 tokens/s, with `llm_max_new_tokens` 2048; at 768 the thinking spent the budget (502).
+
 ### Changed (2026-12-01, the DirectML Qwen3 archive only on request; the detection history is per app run)
 
 - `Get-Models.ps1` leaves a lock's `-dml` rows out unless `-IncludeDirectML` asks for them, and

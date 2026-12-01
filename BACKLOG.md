@@ -241,10 +241,12 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
       token mask the hub's `ort-web-generate.mjs` applies (hub CON316), and the loop of TP-W6.3 runs as wasm. The
       chat template gets the tools since 2026-12-01: Qwen3's prompt ids equal GenAI's with them. Lifts the browser's `json_schema_unsupported` refusal (owner decision). Depends on hub
       CON308. Done when the browser answers the tiny model's schema case and a tool-call case.
-- [ ] **TP-W6.8: an agentic `/ask`** (M, ★★). ObservANT's `/ask` answers once (`crates/observant/src/ask.rs`); it runs
-      the TP-W6.3 loop over ObservANT's state (visits, summary, status) with the read tools; actions ask first.
-      Local model first, a configured endpoint second, and the answer names which one answered. Depends on TP-W6.3.
-      Done when a packaged ObservANT answers a question that needs two tool calls.
+- [ ] **TP-W6.8: an agentic `/ask`** (S, ★★). The loop, the four read tools, `/ask/approve`, local first with the
+      endpoint second and `answered_by` landed 2026-12-01 (`CHANGELOG.md`); Qwen3-0.6B answered a two-call question
+      in the service under `cargo test`. Left: a packaged ObservANT doing the same (no package carries GenAI, so
+      through an endpoint), and the first act, the settings act, which comes with TP-W6.7's browser loop. A local
+      Qwen3 cannot switch thinking off, so `llm_max_new_tokens`' default of 128 answers it 502: 2048 worked.
+      OmniAccelerANT's Stream page shows neither `answered_by` nor an `approval_needed`.
 - [ ] **TP-W2.4: local text on Android** (L, ★★). `text_local_available` and the GenAI path are
       `cfg(any(target_os = "linux", windows))` (`src/api/text.rs`); widen them to Android once the image builds
       GenAI for Android (hub LAI-H6). Done when the APK on the emulator decodes the tiny model locally.

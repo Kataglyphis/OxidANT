@@ -1,10 +1,14 @@
 {
   "answer": "Twice.",
+  "answered_by": "local",
   "completion_tokens": 2,
   "decode_tokens_per_second": 0.0,
   "facts": "<the facts the model was given>",
   "finish_reason": "stop",
+  "model": "stub",
   "prompt_tokens": 11,
+  "steps": 1,
   "thinking_chars": 0,
-  "time_to_first_token_ms": 0.0
+  "time_to_first_token_ms": 0.0,
+  "tool_calls": []
 }

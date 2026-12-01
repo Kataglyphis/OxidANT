@@ -5,8 +5,11 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::Mutex;
 
+use kataglyphis_text::tools::{
+    call_arguments as arguments, no_parameters, whole_number as integer,
+};
 use kataglyphis_text::{ToolCall, ToolSpec};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::api::webcam::{DetectionHistory, WebcamStatus};
 
@@ -22,19 +25,6 @@ const MAX_RECENT: u64 = 256;
 const DEFAULT_WINDOW_MS: u64 = 60_000;
 const DEFAULT_RECENT: u64 = 10;
 
-fn spec(name: &str, description: &str, parameters: &Value, acts: bool) -> ToolSpec {
-    ToolSpec {
-        name: name.to_owned(),
-        description: description.to_owned(),
-        parameters: parameters.to_string(),
-        acts,
-    }
-}
-
-fn no_parameters() -> Value {
-    json!({"type": "object", "properties": {}, "additionalProperties": false})
-}
-
 /// The read tools, in the order the model sees them; `acts` is false on each.
 pub(crate) fn read_tools() -> Vec<ToolSpec> {
     let window = json!({"type": "object", "properties": {
@@ -44,7 +34,7 @@ pub(crate) fn read_tools() -> Vec<ToolSpec> {
                        "description": "How many of the latest boxes to list, newest first; default 10."}},
         "additionalProperties": false});
     vec![
-        spec(
+        ToolSpec::new(
             DETECTION_HISTORY,
             "What the webcam detected over the last window_ms (up to one hour, across webcam sessions since the \
              app started): frames, per-class counts with the most in one frame, the latest boxes, and the engine \
@@ -52,19 +42,19 @@ pub(crate) fn read_tools() -> Vec<ToolSpec> {
             &window,
             false,
         ),
-        spec(
+        ToolSpec::new(
             WEBCAM_STATUS,
             "Whether the webcam runs, its inference backend, execution provider, frames per second and latest frame.",
             &no_parameters(),
             false,
         ),
-        spec(
+        ToolSpec::new(
             IMAGE_DETECTION_STATUS,
             "The latest still image the detector ran on: when, its size, per-class counts and the engine.",
             &no_parameters(),
             false,
         ),
-        spec(
+        ToolSpec::new(
             ESP32_STATUS,
             "Whether the ESP32-S3 companion's serial link is open and the board answered its handshake.",
             &no_parameters(),
@@ -75,7 +65,7 @@ pub(crate) fn read_tools() -> Vec<ToolSpec> {
 
 /// The act the host registers beside its own; it runs `clear_detection_history` once the user approved it.
 pub(crate) fn clear_detection_history_tool() -> ToolSpec {
-    spec(
+    ToolSpec::new(
         CLEAR_DETECTION_HISTORY,
         "Forgets everything the webcam detected so far. Asks the user first.",
         &no_parameters(),
@@ -165,30 +155,6 @@ fn label(class_id: i64) -> Value {
         .ok()
         .and_then(|i| kataglyphis_core::coco::NAMES.get(i))
         .map_or(Value::Null, |name| json!(name))
-}
-
-/// A whole number argument in `0..=max`, or its default when absent.
-fn integer(args: &Map<String, Value>, key: &str, default: u64, max: u64) -> Result<u64, String> {
-    match args.get(key) {
-        None | Some(Value::Null) => Ok(default),
-        Some(value) => value
-            .as_u64()
-            .filter(|n| *n <= max)
-            .ok_or_else(|| format!("{key} is not a whole number from 0 to {max}: {value}")),
-    }
-}
-
-fn arguments(call: &ToolCall) -> Result<Map<String, Value>, String> {
-    if call.arguments.trim().is_empty() {
-        return Ok(Map::new());
-    }
-    match serde_json::from_str(&call.arguments) {
-        Ok(Value::Object(args)) => Ok(args),
-        _ => Err(format!(
-            "{} takes a JSON object of arguments, not {}",
-            call.name, call.arguments
-        )),
-    }
 }
 
 fn history_json(history: &DetectionHistory) -> Value {

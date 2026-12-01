@@ -4,6 +4,7 @@
 #![warn(clippy::too_many_lines)]
 
 pub mod ask;
+mod ask_tools;
 pub mod camera;
 pub mod capture;
 pub mod clip;
