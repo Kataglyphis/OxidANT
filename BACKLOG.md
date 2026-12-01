@@ -142,11 +142,9 @@ Empty on 2026-11-17: nothing else is in the queue.
 
 - [ ] **A model run that hangs cannot be ended** (S, ★). A run in flight for over 20 s shows in `/healthz`, its
       boxes are dropped and a start in the app gives up after 10 s, but the run itself goes on: nothing calls
-      `RunOptions::terminate`. Leave it until a GPU provider ships; on the CPU no hung run is on record. The four
-      guards of 2026-11-13 are unit tests; add `capture.rs`, `capture/logic.rs` and `src/session_slot.rs` to the `cargo mutants` file
-      list in `docs/testing.md` at the next mutation run (75 minutes on a Pi 5, not run for this change).
+      `RunOptions::terminate`. Leave it until a GPU provider ships; on the CPU no hung run is on record.
 
-- [ ] **`status.rs` holds 31 fields** (S, ★). Audit 2026-11-12; `capture.rs` is split since 2026-11-16 (the camera
+- [ ] **`status.rs` holds 34 fields** (S, ★). Audit 2026-11-12; `capture.rs` is split since 2026-11-16 (the camera
       half and `capture/logic.rs`). Split `crates/observant/src/status.rs` when the next feature adds a field. Guard: the
       tests move unchanged, and the file names in the `cargo mutants` commands of `docs/testing.md` change in the same
       commit.

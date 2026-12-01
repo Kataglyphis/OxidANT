@@ -31,7 +31,7 @@ complexity and uploads its report; a manual run without `strict` only measures.
 
 [**Docs site**](https://rust.jonasheinle.de)
 
-OxidANT is the Kataglyphis family's **Rust workspace**: the crates two other
+OxidANT is the Kataglyphis family's **Rust workspace**: the crates four other
 repositories build as a submodule, plus the Rust practices, gates and packaging they
 all inherit. [OmniAccelerANT](https://github.com/Kataglyphis/OmniAccelerANT) calls the
 root package through flutter_rust_bridge and ships ObservANT, the cat cam;

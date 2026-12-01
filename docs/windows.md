@@ -2,17 +2,24 @@
 
 The workspace builds and tests inside the [Kataglyphis ANTfrastructure](https://github.com/Kataglyphis/ANTfrastructure)
 Windows developer image, with [Stevedore](https://github.com/slonopotamus/stevedore)'s
-`docker.exe`. No file here names the image ([AGENTS.md § Build & test in the Stevedore Windows container](#build--test-in-the-stevedore-windows-container));
-the hub's runner asks `Get-CiImageReference -Windows`, and `-Image` overrides it for a one-off.
-The current value:
+`docker.exe`.
+
+**No image reference is written in this repository**, this file and other prose included. The
+driver's `-Image` defaults to empty and is filled in by the hub's `Get-CiImageReference -Windows`,
+which composes `IMAGE_REGISTRY_PREFIX` + `CI_IMAGE_WINDOWS_TAG` from the submodule's
+`linux/scripts/01-core/versions.env`, so a tag bump arrives here with no edit; pass `-Image` for a
+one-off. `verify_ci_image_refs.py` check D fails a build on a copy in any tracked `*.sh`, `*.ps1`,
+`*.psm1` or workflow YAML. The current value:
 `pwsh -c "Import-Module third_party/ANTfrastructure/windows/scripts/modules/WindowsContainerImage.Common.psm1; Get-CiImageReference -Windows"`.
 
 ## The driver
 
 `scripts\windows\container\Invoke-StevedoreBuild.ps1` hands its spec to the hub's
 `Invoke-RepoContainerBuild.ps1`, which **streams this repository into a reused container**
-(`kata-rust-build`, workspace `C:\ws`) and the artifacts back out; nothing is
-bind-mounted. It builds all three profiles (`dev`/debug, `profile` = release + debuginfo,
+(`kata-rust-build`, workspace `C:\ws`), `third_party/` included, and the artifacts back out;
+nothing is bind-mounted. The in-container scripts (`Build-RustAll.ps1`, `Test-RustAll.ps1`)
+import ANTfrastructure modules through `Resolve-BuildModule.ps1` like every other script here.
+It builds all three profiles (`dev`/debug, `profile` = release + debuginfo,
 `release` = fat LTO) and optionally runs the debug test suite:
 
 The driver passes its root-only Rust output exclusions to the shared runner.
@@ -66,7 +73,7 @@ The requested arm64 lane runs `Stage-CrossTests.ps1` to collect its Cargo test b
 It resets the test destination through ANTfrastructure's `Initialize-BuildDirectory -Empty`
 before copying files. `scripts/windows/tests/StageDirectoryReuse.Tests.ps1` runs in lint gates
 and checks both stale-file cleanup and failed directory creation through the shared
-`WindowsStageDirectory.Fixture.psm1`. This repo supplies its Cargo stage script and reset
+`WindowsStageDirectory.Fixture.psm1`; keep both checks armed. This repo supplies its Cargo stage script and reset
 callback; ANTfrastructure owns the common AST and filesystem checks.
 The same staging script copies `shaders/forward` into the artifact because the renderer's
 native shader-constant tests read `forward_lighting.slang` relative to the embedded `CARGO_MANIFEST_DIR`.
@@ -74,52 +81,27 @@ native shader-constant tests read `forward_lighting.slang` relative to the embed
 the shader is absent when its path is removed from the loop. It does not build Cargo tests.
 The suite uses ANTfrastructure's `Get-TestSourceCopyLoopText` and
 `Invoke-TestSourceCopyLoop` for parsed selection and execution; the shader list and
-assertions stay here. `Build-Windows.ps1` uses the hub's `Get-BuildWorkspaceConfig`
+assertions stay here, with the removed-shader case. `Build-Windows.ps1` uses the hub's `Get-BuildWorkspaceConfig`
 for config-file and workspace-root selection, then validates the path locally.
 Both Windows build workflows request direct submodules, so their checkouts do not
 descend through ANTfrastructure's cyclic documentation subtree.
 
 The container rules this driver follows (the tar-pipe, cargo's trees outside the workspace,
 the delivery check):
-[AGENTS.md § Inside the Stevedore Windows container](#inside-the-stevedore-windows-container).
-**ANTfrastructure is the authority on the host side**:
-[setting up a Windows host for Stevedore](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/windows-host-setup.md)
+[§ Inside the Stevedore Windows container](#inside-the-stevedore-windows-container).
+**ANTfrastructure is the authority on the host side.** Read it before changing the driver, and
+never copy its commands back here: the last copied `fsutil devdrv` line was malformed through
+several edits.
+[Setting up a Windows host for Stevedore](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/windows-host-setup.md)
 (services, `docker-users`, CNI nat conf),
 [Windows container internals](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/windows-builds.md)
-(wcifs/bindFlt, process isolation, the layer-commit bug),
+(wcifs/bindFlt, why bind-mount writes fail while reads succeed, what `--isolation process` does
+to the CPU count, the wcifs teardown lock, hcsshim client-pipe drops, the layer-commit bug, and
+why Stevedore's `docker.exe` rather than nerdctl),
 [Dev Drive filter setup and bind mount vs tar-pipe](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/windows-container-build-performance.md),
 [Linux containers on Windows (Rancher Desktop)](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/rancher-desktop-linux-containers.md)
 and [wiring a new project to all of it](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/adopting-in-a-new-project.md).
 The rest: [AGENTS.md § 2](../AGENTS.md#2-what-antfrastructure-owns--links-only).
-
-## Build & test in the Stevedore Windows container
-
-The driver, `scripts\windows\container\Invoke-StevedoreBuild.ps1`, its switches and what
-it leaves behind: [`docs/windows.md`](windows.md). It runs the in-container scripts
-(`Build-RustAll.ps1`, `Test-RustAll.ps1`) in the family Windows CI image through the hub's
-`Invoke-RepoContainerBuild.ps1`, which streams the repository in, `third_party/` included,
-so they import ANTfrastructure modules through `Resolve-BuildModule.ps1` like every other
-script here.
-
-**No image reference is written in this repository, and that includes this file.** The
-driver's `-Image` parameter defaults to empty and is filled in by ANTfrastructure's
-`Get-CiImageReference -Windows`, which composes `IMAGE_REGISTRY_PREFIX` +
-`CI_IMAGE_WINDOWS_TAG` from the submodule's `linux/scripts/01-core/versions.env`, the
-fleet's single owner of both CI refs, so a tag bump lands in one file in one repo and
-arrives here with no edit. Pass `-Image` to override for a one-off. Prose is not exempt:
-a reference typed into a table or a README goes stale like one typed into code, and
-`verify_ci_image_refs.py` check D fails a build on a copy in any tracked `*.sh` /
-`*.ps1` / `*.psm1` or workflow YAML.
-
-**The host-side mechanics are upstream's.** Why writes through a bind mount fail while
-reads succeed, how to allow the Dev Drive filters, what `--isolation process` does to the
-CPU count, the wcifs teardown lock, the transient hcsshim client-pipe drops, and why the
-Windows lane is Stevedore's `docker.exe` rather than nerdctl:
-[`docs/windows-builds.md`](../third_party/ANTfrastructure/docs/windows-builds.md) and
-[`docs/windows-container-build-performance.md`](../third_party/ANTfrastructure/docs/windows-container-build-performance.md).
-Read those before changing the driver. **Do not copy their commands back into this
-file**: the last copy of the `fsutil devdrv` line that lived here was malformed and
-stayed that way through several edits.
 
 ## Inside the Stevedore Windows container
 

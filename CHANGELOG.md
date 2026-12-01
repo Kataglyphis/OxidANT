@@ -4839,7 +4839,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   `LLVM ERROR: Do not know how to split this operator's operand!` (`forward_ambient`,
   `occlusion`, `headless`) and one a SIGSEGV in `forward_ambient`. OxidANT uses no ray
   tracing and no subgroups, so `ci-container-steps.sh` exports `LP_NATIVE_VECTOR_WIDTH=128`
-  on aarch64, the native NEON width.
+  on aarch64, the native NEON width. The SIGABRT runs: 37367760093, 37382902869,
+  37005853556; the SIGSEGV: 37428962397.
 - **The arm64 parallel renderer crash has a name (2026-10-06).** Dispatch 37422053110 ran the
   renderer tests in parallel on `windows-11-arm`: `ibl.exe` died with `0xC0000005
   STATUS_ACCESS_VIOLATION`, faulting module `d3d10warp.dll` at offset 0x80528 (WARP
@@ -5044,7 +5045,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
   MSIX orchestration in `scripts/windows/Build-Windows.ps1` is one
   `Invoke-MsixPackage` call; and both of that script's inline version parses are
   one `Get-PackageVersion`. The vendored `scripts/linux/lib/antfrastructure.sh`
-  was re-synced to the rewritten template.
+  was re-synced to the rewritten template. Both reasons this repo had hand-rolled
+  `cargo fmt` / `cargo clippy` were fixed upstream first: the driver's old first line
+  `rustup component add rustfmt` exited 127 on an image without rustup (it probes first
+  now; its header says PROBE, DO NOT ADD), and `--all-features` was hard-coded at its
+  line 40. That exit 127 was masked by `continue-on-error: true` for months and let an
+  entire crate reach the default branch unformatted and with 12 clippy errors; the step
+  gates now.
+- **AGENTS.md links host procedures instead of retyping them.** Both times it
+  contradicted the hub, a procedure had been retyped: it claimed Dev Drive volumes
+  *refuse* bind mounts (they work; create-then-rename fails), and it carried an
+  `fsutil devdrv` command that lacked `/volume` and split its filter list on a space,
+  so it could never have worked.
 - **Both gate lanes are one `uses:` onto a reusable ANTfrastructure workflow**
   rather than a copied job — `lint-gates.yml` and `submodule-pins.yml`.
 - **`.gitmodules` uses an `https://` url**, not `git@github.com:`: an SSH pin is
