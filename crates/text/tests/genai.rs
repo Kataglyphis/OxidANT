@@ -181,6 +181,34 @@ fn a_cancel_from_another_thread_ends_the_run_after_its_token() {
 }
 
 #[test]
+fn a_time_budget_ends_a_running_generation_after_its_token_as_length() {
+    let Some(mut generator) = generator() else {
+        return;
+    };
+    let (prompt, _, ids) = tiny_fixture();
+    let options = GenerationOptions {
+        max_millis: Some(1000),
+        ..budget(ids.len())
+    };
+    let mut first = true;
+    let result = generator
+        .generate(
+            &[ChatMessage::user(&prompt)],
+            &options,
+            &CancelToken::default(),
+            &mut |_| {
+                // The first piece outlasts the budget, so the next step finds the time gone.
+                if std::mem::take(&mut first) {
+                    std::thread::sleep(Duration::from_millis(1200));
+                }
+            },
+        )
+        .unwrap();
+    assert_eq!(result.finish_reason, FinishReason::Length);
+    assert_eq!(result.tokens.len(), 1, "of a budget of {}", ids.len());
+}
+
+#[test]
 fn a_cancel_left_from_an_earlier_run_does_not_stop_the_next() {
     let Some(mut generator) = generator() else {
         return;

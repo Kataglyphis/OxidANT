@@ -18,6 +18,15 @@ pub(crate) trait Session: Send + 'static {
     fn request_stop(&self);
 }
 
+/// What [`SessionSlot::peek`] found.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Peek<R> {
+    Idle,
+    /// A start or a stop holds the slot.
+    Busy,
+    Live(R),
+}
+
 pub(crate) struct SessionSlot<S> {
     current: Mutex<Option<S>>,
     /// The thread that drops the session before; a start waits for it, since the camera is free only then.
@@ -88,6 +97,19 @@ impl<S: Session> SessionSlot<S> {
             self.retire(session);
         }
         Ok(())
+    }
+
+    /// The live session through `look`, without waiting: a start that opens one holds the slot meanwhile.
+    pub(crate) fn peek<R>(&self, look: impl FnOnce(&S) -> R) -> Peek<R> {
+        let current = match self.current.try_lock() {
+            Ok(current) => current,
+            Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+            Err(TryLockError::WouldBlock) => return Peek::Busy,
+        };
+        match current.as_ref() {
+            Some(session) if !session.is_finished() => Peek::Live(look(session)),
+            _ => Peek::Idle,
+        }
     }
 
     /// Never waits: for a model that loads, an inference that runs or a camera driver that closes.

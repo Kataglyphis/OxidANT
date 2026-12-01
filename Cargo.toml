@@ -91,6 +91,8 @@ env_logger = { workspace = true }
 flutter_rust_bridge = { workspace = true }
 anyhow = { workspace = true }
 sysinfo = { workspace = true }
+# The agent's read tools answer JSON on every target.
+serde_json = "1"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # tract everywhere, the chain ORT first where the family builds one; wasm32 has no file system to load a model from.
@@ -106,7 +108,6 @@ libloading = { workspace = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
-serde_json = "1"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # Its types and default options only: the crate leaves its endpoint and GenAI out of wasm32 itself.

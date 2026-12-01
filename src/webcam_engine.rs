@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,18 @@ pub struct EngineEvent {
 }
 
 /// Runs on the inference worker thread, once per inferred frame.
+/// The running session's engine and its latest frame, for the agent's `webcam_status`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EngineStatus {
+    pub backend: &'static str,
+    pub execution_provider: &'static str,
+    pub fps: f32,
+    /// `None` until the first frame is inferred.
+    pub frame_sequence: Option<u64>,
+    /// The latest inferred frame's wall-clock time, milliseconds since the Unix epoch.
+    pub unix_ms: Option<u64>,
+}
+
 pub type DetectionsHook = Arc<dyn Fn(&[Detection]) + Send + Sync>;
 
 pub struct EngineConfig {
@@ -134,12 +146,14 @@ fn rolling_fps(recent: &VecDeque<Instant>) -> f32 {
 
 pub struct WebcamEngine {
     capture: CaptureSession,
+    status: Arc<Mutex<EngineStatus>>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
 }
 
 /// One frame through the model: the detector in the app, a stand-in where a test needs a model that fails.
-type Detect = Box<dyn FnMut(&[u8], u32, u32, f32, Option<&[i64]>) -> Result<Vec<Detection>> + Send>;
+pub(crate) type Detect =
+    Box<dyn FnMut(&[u8], u32, u32, f32, Option<&[i64]>) -> Result<Vec<Detection>> + Send>;
 
 /// Hears every result, and once an `Err` when the session ends by itself.
 type OnEvent = Box<dyn Fn(Result<EngineEvent, String>) + Send + 'static>;
@@ -197,15 +211,33 @@ impl WebcamEngine {
         let frames = capture.frames();
         let stop = Arc::new(AtomicBool::new(false));
         let stop_worker = stop.clone();
+        let status = Arc::new(Mutex::new(EngineStatus {
+            backend: inference.backend,
+            execution_provider: inference.execution_provider,
+            fps: 0.0,
+            frame_sequence: None,
+            unix_ms: None,
+        }));
+        let status_worker = status.clone();
         let worker = std::thread::Builder::new()
             .name("webcam-inference".into())
-            .spawn(move || infer_until_done(&frames, &stop_worker, inference, &on_event))
+            .spawn(move || {
+                infer_until_done(&frames, &stop_worker, inference, &status_worker, &on_event);
+            })
             .context("failed to spawn webcam inference worker")?;
         Ok(Self {
             capture,
+            status,
             stop,
             worker: Some(worker),
         })
+    }
+
+    pub fn status(&self) -> EngineStatus {
+        *self
+            .status
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// Whether the session ended by itself: its worker left after a capture or model failure.
@@ -232,6 +264,7 @@ fn infer_until_done(
     frames: &kataglyphis_media::FrameSlot,
     stop: &AtomicBool,
     mut inference: Inference,
+    status: &Mutex<EngineStatus>,
     on_event: &OnEvent,
 ) {
     let mut recent: VecDeque<Instant> = VecDeque::with_capacity(32);
@@ -293,6 +326,7 @@ fn infer_until_done(
             recent.pop_front();
         }
         let fps = rolling_fps(&recent);
+        note_frame(status, fps, frame.sequence);
 
         on_event(Ok(EngineEvent {
             detections,
@@ -304,6 +338,16 @@ fn infer_until_done(
             fps,
         }));
     }
+}
+
+/// The latest frame into the session's status, for the agent's `webcam_status`.
+fn note_frame(status: &Mutex<EngineStatus>, fps: f32, sequence: u64) {
+    let mut latest = status
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    latest.fps = fps;
+    latest.frame_sequence = Some(sequence);
+    latest.unix_ms = Some(crate::utils::unix_ms_now());
 }
 
 impl crate::session_slot::Session for WebcamEngine {
@@ -323,7 +367,7 @@ impl Drop for WebcamEngine {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::mpsc;
 
     use super::*;
@@ -499,7 +543,7 @@ mod tests {
         assert!(pusher.push(&[0; 24], 3, 2));
     }
 
-    type Events = mpsc::Receiver<Result<EngineEvent, String>>;
+    pub(crate) type Events = mpsc::Receiver<Result<EngineEvent, String>>;
 
     /// A session over a launch line with `detect` in place of the model, and the events it sends.
     fn fake_session(launch: &str, detect: Detect) -> (WebcamEngine, Events) {
@@ -521,7 +565,7 @@ mod tests {
     }
 
     /// As [`fake_session_stalling`], keeping detections in `history`.
-    fn fake_session_with(
+    pub(crate) fn fake_session_with(
         launch: &str,
         detect: Detect,
         stall: Duration,

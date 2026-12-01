@@ -238,7 +238,16 @@ fn detect_rgba_impl(
         .get_or_init(ModelCache::new)
         .get_or_load(model_path, || PersonDetector::new(model_path))?;
     let mut guard = detector.lock().unwrap_or_else(|e| e.into_inner());
-    guard.infer_rgba(rgba, width, height, score_threshold, classes)
+    let found = guard.infer_rgba(rgba, width, height, score_threshold, classes)?;
+    crate::agent_tools::record_image(crate::agent_tools::ImageDetection {
+        unix_ms: crate::utils::unix_ms_now(),
+        width,
+        height,
+        class_ids: found.iter().map(|d| d.class_id).collect(),
+        backend: guard.backend_name(),
+        execution_provider: guard.execution_provider(),
+    });
+    Ok(found)
 }
 
 #[cfg(test)]

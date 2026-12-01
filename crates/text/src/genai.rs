@@ -1132,6 +1132,9 @@ impl GenaiGenerator {
             generator,
             continuation,
             budget: budget(options),
+            deadline: options
+                .max_millis
+                .map(|millis| start + std::time::Duration::from_millis(millis)),
             cancel: cancel.clone(),
             answer: Answer::new(&options.stop),
             calls: CallHold::new(options),
@@ -1160,6 +1163,13 @@ impl GenaiGenerator {
         }
         if turn.cancel.is_cancelled() {
             turn.result.finish_reason = FinishReason::Cancelled;
+            return Ok(false);
+        }
+        // Ends as a length budget does: `end` names it length unless the last token was the model's end.
+        if turn
+            .deadline
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
             return Ok(false);
         }
         // A piece that ends inside a UTF-8 character stays in the stream until it is complete.
@@ -1281,6 +1291,8 @@ struct Turn {
     generator: Handle,
     continuation: Option<Continuation>,
     budget: usize,
+    /// The options' `max_millis` from the turn's start.
+    deadline: Option<Instant>,
     cancel: CancelToken,
     answer: Answer,
     calls: CallHold,

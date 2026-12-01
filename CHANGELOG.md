@@ -21,6 +21,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
   file load's `LoadedScene::credit` takes `scene_meta::credit`, as the C++ engine's loader does.
 - `cxx_bridge`'s `gltf.rs` bridges `model_credit`, which the C++ library row's tooltip shows before a load.
 
+### Added (2026-12-01, the agent's read tools in Rust and its time budget per generation: TP-W6.4 follow-ups)
+
+- `src/agent_tools.rs`: `detection_history`, `webcam_status`, `image_detection_status` and `esp32_status`, which every
+  `agent_run` offers and answers in Rust; a target without the data answers `available: false`. Dart hosts only the
+  acts. New bridge calls: `agent_read_tools()`, `agent_clear_detection_history_tool()`, `webcam_status()` and
+  `clear_detection_history()` ([text.md](docs/text.md#tool-calls-and-the-agent-loop)).
+- `GenerationOptions.max_millis`: GenAI and the endpoint end a generation there with `length`. The agent passes each
+  generation the time left, and natively a timer cancels one past it; the run ends with `budget`.
+- A `-dml` model in `llm.lock` is listed and fetched only on Windows (`LockedModel::runs_here`, `fetch-models.sh`).
+
 ### Added (2026-12-01, tools in the browser's chat template: part of TP-W6.7)
 
 - `kataglyphis_text_web`'s `chatIds(messages, addGenerationPrompt, tools?)` renders OpenAI-style tools through the

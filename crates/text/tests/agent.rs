@@ -36,6 +36,10 @@ struct FakeModel {
     clock: FakeClock,
     model_millis: u64,
     tokens: usize,
+    /// Each turn's `max_millis`, as the loop passed it.
+    budgets: Rc<RefCell<Vec<Option<u64>>>>,
+    /// Ends a turn at its `max_millis` with `length`, as GenAI and the endpoint do.
+    honors_time: bool,
 }
 
 impl TextBackend for FakeModel {
@@ -48,6 +52,22 @@ impl TextBackend for FakeModel {
     ) -> Result<GenerationResult, TextError> {
         let turn = self.seen.borrow().len().min(self.turns.len() - 1);
         self.seen.borrow_mut().push(messages.to_vec());
+        self.budgets.borrow_mut().push(options.max_millis);
+        let allowed = options.max_millis.unwrap_or(u64::MAX);
+        if self.honors_time && allowed < self.model_millis {
+            self.clock.pass(allowed);
+            return Ok(GenerationResult {
+                text: String::new(),
+                tokens: Vec::new(),
+                finish_reason: FinishReason::Length,
+                prompt_tokens: 0,
+                completion_tokens: 1,
+                time_to_first_token_ms: 0.0,
+                decode_tokens_per_second: 0.0,
+                thinking_chars: 0,
+                tool_calls: Vec::new(),
+            });
+        }
         self.clock.pass(self.model_millis);
         let names = &self.turns[turn];
         let calls: Vec<ToolCall> = names
@@ -140,6 +160,8 @@ fn run(turns: Vec<Vec<&'static str>>, options: AgentOptions) -> Run {
             clock: clock.clone(),
             model_millis: 10,
             tokens: 4,
+            budgets: Rc::default(),
+            honors_time: false,
         },
         tools: FakeTools {
             ran: Rc::default(),
@@ -335,6 +357,42 @@ fn the_time_budget_ends_the_run_between_moves() {
 }
 
 #[test]
+fn each_generation_gets_the_time_left_as_its_own_budget() {
+    let mut r = run(
+        vec![vec!["look"], vec!["look"], vec!["words"]],
+        AgentOptions {
+            max_millis: 100,
+            ..AgentOptions::default()
+        },
+    );
+    assert_eq!(r.go(), Progress::Finished);
+    // 10 ms a turn and 1 ms a call.
+    assert_eq!(*r.model.budgets.borrow(), [Some(100), Some(89), Some(78)]);
+    assert_eq!(r.finish(), Some(AgentFinish::Stop));
+}
+
+#[test]
+fn a_generation_its_own_time_budget_ends_ends_the_run_as_budget() {
+    let mut r = run(
+        vec![vec!["look"]],
+        AgentOptions {
+            max_millis: 120,
+            ..AgentOptions::default()
+        },
+    );
+    r.model.model_millis = 50;
+    r.model.honors_time = true;
+    assert_eq!(r.go(), Progress::Finished);
+    assert_eq!(*r.model.budgets.borrow(), [Some(120), Some(69), Some(18)]);
+    assert_eq!(
+        r.finish(),
+        Some(AgentFinish::Budget),
+        "not length: time cut it"
+    );
+    assert_eq!(r.clock.now_millis(), 120);
+}
+
+#[test]
 fn a_tool_that_outlasts_its_timeout_is_a_failure_the_model_reads() {
     let mut r = run(
         vec![vec!["look"], vec!["words"]],
@@ -435,4 +493,64 @@ fn an_approval_from_another_thread_runs_the_action() {
         (r.tools.ran.borrow().clone(), r.finish()),
         (vec!["move".to_string()], Some(AgentFinish::Stop))
     );
+}
+
+/// Natively a timer backs the time budget up: a generation that ignores its own `max_millis` is cancelled at the
+/// deadline, and the run ends as `budget`, not `cancelled`.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn the_timer_ends_a_generation_that_ignores_its_time_budget() {
+    use kataglyphis_text::agent::{run_blocking, SystemClock};
+    use std::time::{Duration, Instant};
+    struct Endless;
+    impl TextBackend for Endless {
+        fn generate(
+            &mut self,
+            _: &[ChatMessage],
+            _: &GenerationOptions,
+            cancel: &CancelToken,
+            on_text: &mut dyn FnMut(&str),
+        ) -> Result<GenerationResult, TextError> {
+            let give_up = Instant::now() + Duration::from_secs(20);
+            while !cancel.is_cancelled() && Instant::now() < give_up {
+                on_text("a");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Ok(GenerationResult {
+                text: String::new(),
+                tokens: Vec::new(),
+                finish_reason: FinishReason::Cancelled,
+                prompt_tokens: 0,
+                completion_tokens: 1,
+                time_to_first_token_ms: 0.0,
+                decode_tokens_per_second: 0.0,
+                thinking_chars: 0,
+                tool_calls: Vec::new(),
+            })
+        }
+    }
+    let mut r = run(
+        vec![vec!["words"]],
+        AgentOptions {
+            max_millis: 200,
+            ..AgentOptions::default()
+        },
+    );
+    let started = Instant::now();
+    let events = &mut r.events;
+    run_blocking(
+        &mut r.agent,
+        &mut Endless,
+        &mut r.tools,
+        &SystemClock::default(),
+        &mut |e| events.push(e.clone()),
+    );
+    assert_eq!(r.finish(), Some(AgentFinish::Budget));
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(!r.control.is_cancelled(), "the timer is no user's cancel");
+    assert!(r.control.is_timed_out());
 }

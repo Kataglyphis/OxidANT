@@ -48,8 +48,8 @@ docs/packaging.md | avg-sentence | 20.9
 docs/packaging.md | long-share | 14.1
 docs/packaging.md | ids-per-k | 1.6
 docs/packaging.md | bold-per-k | 3.6
-docs/running.md | avg-sentence | 20.2
-docs/running.md | long-share | 17.5
+docs/running.md | avg-sentence | 20.0
+docs/running.md | long-share | 17.2
 docs/running.md | ids-per-k | 1.6
 docs/running.md | bold-per-k | 2.0
 docs/shaders.md | avg-sentence | 30.7
@@ -60,8 +60,8 @@ docs/testing.md | avg-sentence | 25.4
 docs/testing.md | long-share | 25.5
 docs/testing.md | ids-per-k | 2.7
 docs/testing.md | bold-per-k | 2.7
-docs/text.md | avg-sentence | 20.9
-docs/text.md | long-share | 16.8
+docs/text.md | avg-sentence | 20.0
+docs/text.md | long-share | 16.2
 docs/text.md | ids-per-k | 0.3
 docs/text.md | bold-per-k | 2.4
 docs/updates.md | avg-sentence | 16.3

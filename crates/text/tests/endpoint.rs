@@ -295,6 +295,34 @@ fn a_cancel_during_the_servers_silence_ends_the_run_without_waiting_for_its_next
 }
 
 #[test]
+fn a_time_budget_ends_the_run_during_the_servers_silence_as_length() {
+    for (reply, text) in [(HEAD, ""), (FIRST, "a")] {
+        let (mut endpoint, _release) = silent_after(reply);
+        let options = GenerationOptions {
+            max_millis: Some(300),
+            ..GenerationOptions::default()
+        };
+        let started = std::time::Instant::now();
+        let result = endpoint
+            .generate(
+                &[ChatMessage::user("x")],
+                &options,
+                &CancelToken::default(),
+                &mut |_| {},
+            )
+            .unwrap();
+        assert_eq!(result.finish_reason, FinishReason::Length, "{reply:?}");
+        assert_eq!(result.text, text, "{reply:?}");
+        let took = started.elapsed();
+        assert!(
+            took >= std::time::Duration::from_millis(300)
+                && took < std::time::Duration::from_secs(2),
+            "{reply:?}: {took:?}"
+        );
+    }
+}
+
+#[test]
 fn a_length_finish_is_reported_as_such() {
     let server = FakeServer::answer(200, "text/event-stream", chat_stream(&["x"], "length", 1));
     let result = endpoint(&server)

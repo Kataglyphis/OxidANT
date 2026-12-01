@@ -187,6 +187,18 @@ pub fn esp32_disconnect() {
     enabled::disconnect();
 }
 
+/// Whether a serial link is open, answered or not; the agent's `esp32_status`.
+pub(crate) fn esp32_link_open() -> bool {
+    #[cfg(desktop)]
+    {
+        enabled::link_open()
+    }
+    #[cfg(not(desktop))]
+    {
+        false
+    }
+}
+
 /// Whether the board answered the handshake on the live link.
 #[flutter_rust_bridge::frb(sync)]
 pub fn esp32_connected() -> bool {
@@ -331,6 +343,10 @@ mod enabled {
         if let Some(mut link) = link {
             link.close();
         }
+    }
+
+    pub(super) fn link_open() -> bool {
+        lock().is_some()
     }
 
     pub(super) fn connected() -> bool {

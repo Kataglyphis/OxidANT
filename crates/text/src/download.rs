@@ -37,6 +37,16 @@ impl LockedModel {
             .find_map(|suffix| self.file.strip_suffix(suffix))
             .filter(|name| !name.is_empty())
     }
+
+    /// Whether this target runs the model: a `-dml` directory needs DirectML, which only Windows has (owner,
+    /// 2026-12-01); `scripts/linux/fetch-models.sh` leaves it out the same way.
+    pub fn runs_here(&self) -> bool {
+        runs_on(self.name(), cfg!(windows))
+    }
+}
+
+fn runs_on(name: Option<&str>, windows: bool) -> bool {
+    name.is_some_and(|name| windows || !name.ends_with("-dml"))
 }
 
 /// Why a model is not on disk; the kind is what an app words.
@@ -120,13 +130,13 @@ pub fn read_lock(text: &str) -> Result<Vec<LockedModel>, DownloadError> {
     Ok(rows)
 }
 
-/// The archive rows of the compiled lock: the models an app offers.
+/// The archive rows of the compiled lock this target runs: the models an app offers.
 pub fn catalog() -> Vec<LockedModel> {
     // A broken lock fails this crate's tests, so the empty fallback never ships.
     read_lock(LLM_LOCK)
         .unwrap_or_default()
         .into_iter()
-        .filter(|row| row.name().is_some())
+        .filter(LockedModel::runs_here)
         .collect()
 }
 

@@ -116,6 +116,68 @@ pub fn detection_history(window_ms: u64, max_recent: u32) -> DetectionHistory {
     }
 }
 
+/// Forgets the detection history; the host runs it for the agent's `clear_detection_history` act, once approved.
+#[flutter_rust_bridge::frb(sync)]
+pub fn clear_detection_history() {
+    #[cfg(desktop)]
+    enabled::HISTORY.clear();
+}
+
+/// The webcam session as the agent's `webcam_status` reads it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WebcamStatus {
+    /// `running`, `starting` (a start or stop holds the session) or `stopped`; always `stopped` without the pipeline.
+    pub state: String,
+    /// The running session's `ort` or `tract`.
+    pub backend: Option<String>,
+    pub execution_provider: Option<String>,
+    pub fps: Option<f32>,
+    /// The latest inferred frame; `None` before the first.
+    pub frame_sequence: Option<u64>,
+    /// Its wall-clock time, milliseconds since the Unix epoch.
+    pub last_frame_unix_ms: Option<u64>,
+}
+
+/// Whether the webcam runs, on which engine and how fast; never waits for a start that loads its model.
+#[flutter_rust_bridge::frb(sync)]
+pub fn webcam_status() -> WebcamStatus {
+    #[cfg(desktop)]
+    {
+        enabled::status()
+    }
+    #[cfg(not(desktop))]
+    {
+        status_of(None, "stopped")
+    }
+}
+
+#[cfg(desktop)]
+pub(crate) fn status_of(
+    engine: Option<crate::webcam_engine::EngineStatus>,
+    state: &str,
+) -> WebcamStatus {
+    WebcamStatus {
+        state: state.to_owned(),
+        backend: engine.map(|e| e.backend.to_owned()),
+        execution_provider: engine.map(|e| e.execution_provider.to_owned()),
+        fps: engine.map(|e| e.fps),
+        frame_sequence: engine.and_then(|e| e.frame_sequence),
+        last_frame_unix_ms: engine.and_then(|e| e.unix_ms),
+    }
+}
+
+#[cfg(not(desktop))]
+fn status_of(_: Option<()>, state: &str) -> WebcamStatus {
+    WebcamStatus {
+        state: state.to_owned(),
+        backend: None,
+        execution_provider: None,
+        fps: None,
+        frame_sequence: None,
+        last_frame_unix_ms: None,
+    }
+}
+
 /// The score a detection needs unless the caller sets one (hub CON235), where a threshold slider starts.
 #[flutter_rust_bridge::frb(sync)]
 pub fn default_score_threshold() -> f32 {
@@ -177,20 +239,55 @@ pub fn stop_webcam_inference() {
     enabled::stop();
 }
 
+/// A log's window as the bridge and the agent's `detection_history` give it.
+#[cfg(desktop)]
+pub(crate) fn history_of(
+    log: &crate::detection_history::DetectionLog,
+    window_ms: u64,
+    max_recent: u32,
+) -> DetectionHistory {
+    let summary = log.summary(
+        std::time::Duration::from_millis(window_ms),
+        usize::try_from(max_recent).unwrap_or(usize::MAX),
+    );
+    DetectionHistory {
+        window_ms: u64::try_from(summary.window.as_millis()).unwrap_or(u64::MAX),
+        frames: summary.frames,
+        counts: summary
+            .counts
+            .into_iter()
+            .map(|c| ClassCount {
+                class_id: c.class_id,
+                detections: c.detections,
+                peak: c.peak,
+            })
+            .collect(),
+        recent: summary
+            .recent
+            .into_iter()
+            .map(|r| TimedDetection {
+                detection: r.detection.into(),
+                unix_ms: r.unix_ms,
+                frame_sequence: r.frame_sequence,
+                backend: r.ran_on.backend.to_owned(),
+                execution_provider: r.ran_on.execution_provider.to_owned(),
+            })
+            .collect(),
+        backend: summary.ran_on.map(|r| r.backend.to_owned()),
+        execution_provider: summary.ran_on.map(|r| r.execution_provider.to_owned()),
+    }
+}
+
 #[cfg(desktop)]
 mod enabled {
     use std::sync::{Arc, LazyLock};
-    use std::time::Duration;
 
     use anyhow::Result;
     use kataglyphis_media::CameraSource;
 
-    use super::{
-        ClassCount, DetectionEvent, DetectionHistory, StreamSink, TimedDetection,
-        WebcamStreamConfig,
-    };
+    use super::{DetectionEvent, DetectionHistory, StreamSink, WebcamStatus, WebcamStreamConfig};
     use crate::detection_history::DetectionLog;
-    use crate::session_slot::SessionSlot;
+    use crate::session_slot::{Peek, SessionSlot};
     use crate::webcam_engine::{EngineConfig, TextureTarget, WebcamEngine};
 
     static ENGINE: SessionSlot<WebcamEngine> = SessionSlot::new();
@@ -198,35 +295,14 @@ mod enabled {
     pub(super) static HISTORY: LazyLock<Arc<DetectionLog>> = LazyLock::new(Arc::default);
 
     pub(super) fn history(window_ms: u64, max_recent: u32) -> DetectionHistory {
-        let summary = HISTORY.summary(
-            Duration::from_millis(window_ms),
-            usize::try_from(max_recent).unwrap_or(usize::MAX),
-        );
-        DetectionHistory {
-            window_ms: u64::try_from(summary.window.as_millis()).unwrap_or(u64::MAX),
-            frames: summary.frames,
-            counts: summary
-                .counts
-                .into_iter()
-                .map(|c| ClassCount {
-                    class_id: c.class_id,
-                    detections: c.detections,
-                    peak: c.peak,
-                })
-                .collect(),
-            recent: summary
-                .recent
-                .into_iter()
-                .map(|r| TimedDetection {
-                    detection: r.detection.into(),
-                    unix_ms: r.unix_ms,
-                    frame_sequence: r.frame_sequence,
-                    backend: r.ran_on.backend.to_owned(),
-                    execution_provider: r.ran_on.execution_provider.to_owned(),
-                })
-                .collect(),
-            backend: summary.ran_on.map(|r| r.backend.to_owned()),
-            execution_provider: summary.ran_on.map(|r| r.execution_provider.to_owned()),
+        super::history_of(&HISTORY, window_ms, max_recent)
+    }
+
+    pub(super) fn status() -> WebcamStatus {
+        match ENGINE.peek(WebcamEngine::status) {
+            Peek::Live(engine) => super::status_of(Some(engine), "running"),
+            Peek::Busy => super::status_of(None, "starting"),
+            Peek::Idle => super::status_of(None, "stopped"),
         }
     }
 
@@ -314,10 +390,34 @@ mod tests {
         super::stop_webcam_inference();
     }
 
+    /// The tests that write the shared history take turns, so a clear cannot empty another's window.
+    #[cfg(desktop)]
+    fn history_turn() -> std::sync::MutexGuard<'static, ()> {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        TURN.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn a_clear_empties_the_history_the_agent_reads() {
+        let _turn = history_turn();
+        let ran_on = crate::detection_history::RanOn {
+            backend: "ort",
+            execution_provider: "cpu",
+        };
+        super::enabled::HISTORY.record(7, ran_on, &[crate::Detection::default()]);
+        super::clear_detection_history();
+        let history = super::detection_history(60_000, 10);
+        assert_eq!((history.frames, history.recent.len()), (0, 0));
+        assert_eq!(history.backend, None);
+    }
+
     #[cfg(desktop)]
     #[test]
     fn the_history_call_reads_the_engines_log() {
         use crate::detection_history::RanOn;
+        let _turn = history_turn();
         let ran_on = RanOn {
             backend: "ort",
             execution_provider: "cpu",
@@ -337,6 +437,13 @@ mod tests {
         assert_eq!(history.recent[0].frame_sequence, 41);
         assert_eq!(history.recent[0].detection.class_id, 15);
         assert_eq!(history.execution_provider.as_deref(), Some("cpu"));
+    }
+
+    #[test]
+    fn an_idle_webcam_reports_stopped_with_no_engine() {
+        let status = super::webcam_status();
+        assert_eq!(status.state, "stopped");
+        assert_eq!((status.backend, status.fps), (None, None));
     }
 
     #[cfg(desktop)]

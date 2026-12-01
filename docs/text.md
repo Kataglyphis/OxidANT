@@ -234,12 +234,17 @@ machine with a model, a `ToolRegistry` and a `Clock`; natively `run_blocking` do
 that acts waits for `AgentControl::approve` or `deny`, and `cancel` works from any thread. Budgets: steps, completion
 tokens over the run, wall time; a tool past its timeout is a failure the model reads. Events: `piece`, `tool_call`,
 `approval_needed`, `tool_result`, `step`, `done` (`stop`, `length`, `budget`, `cancelled`) and `failed`; the run keeps
-them as its trace. Time is checked between moves, so a running generation ends only at a cancel.
+them as its trace. Each generation gets the time left as `GenerationOptions.max_millis`. GenAI, the endpoint and the
+hub's `ort-web-generate.mjs` end there with `length`. Natively a timer also cancels a generation past it. Either way
+the run ends with `budget`.
 
 The bridge, `src/api/agent.rs`: `agent_run(source, messages, tools, options, sink)` streams `AgentEventItem`s;
-`agent_approve`, `agent_deny` and `agent_cancel` answer it. Dart runs the tools: it answers each `tool_call` with
-`agent_tool_result(call_id, ok, content_json)`, an acting one only after the user approved it. `tests/agent.rs` runs
-in wasm32 too (`wasm_test` in `text-web.sh`).
+`agent_approve`, `agent_deny` and `agent_cancel` answer it. Every run offers the read tools of `agent_read_tools()`,
+which Rust answers (`src/agent_tools.rs`): `detection_history`, `webcam_status`, `image_detection_status` and
+`esp32_status`. Each target lists all four. One without the data answers `{"available": false, "reason": ...}`.
+Dart adds only its acts. It answers each with `agent_tool_result(call_id, ok, content_json)` once the user approved
+it. `agent_clear_detection_history_tool()` is one: Dart runs `clear_detection_history()`. A host tool with a read
+tool's name fails the run as `invalid_options`. `tests/agent.rs` runs in wasm32 too (`wasm_test` in `text-web.sh`).
 
 ## Downloading a model
 
@@ -259,6 +264,7 @@ hub's `fetch-data-lock.py`, so either fetcher reuses a directory the other unpac
 `text_model_size(entry)` (a HEAD request), `text_model_download(entry, root, sink)`, which streams `progress`
 events per MiB and ends with `done` (the directory) or `failed` (`TextModelFailureKind`), and
 `text_model_cancel()`. One download runs at a time. Other targets list no model and fail as `unsupported`.
+A `-dml` model needs DirectML, so only Windows lists it. `scripts/linux/fetch-models.sh --llm` skips it too.
 
 ## Tests
 
@@ -274,7 +280,8 @@ vector. Where no GenAI loads they print `SKIP`; CI sets
 `third_party/ModelANT/contracts/text-generation-v1.json` at the recorded gitlink, on
 SmolLM2-135M-Instruct: greedy decoding of capital-of-france must yield exactly
 `[504, 3575, 282, 4649, 314, 7042, 30, 2]` and contain `Paris`. No lane stages the file: the
-test binary carries it. `resources/models/llm.lock` pins the archive with OrchestrANT's row;
+test binary carries it. `resources/models/llm.lock` pins SmolLM2 with OrchestrANT's row, and
+Qwen3-0.6B, the tool-calling baseline, as ModelANT's int4 CPU and DirectML archives;
 `scripts/linux/fetch-models.sh --llm` runs the hub's `fetch-data-lock.py --lock
 resources/models/llm.lock --extract` in the Linux test and coverage steps, and with
 `KATAGLYPHIS_REQUIRE_MODEL=1` a missing model fails. The riscv64 lane runs this suite on scalar

@@ -89,6 +89,8 @@ thread of its own, and the next start waits until the camera is free.
 It counts each class over the window, in one-second buckets for up to an hour.
 It returns the newest boxes with their time, and the engine that ran them.
 The history spans sessions. The inference worker writes it, never the texture path.
+`clear_detection_history()` forgets it.
+`webcam_status()` says whether the stream runs, its engine, its rate and its latest frame.
 
 Desktop Flutter consumers can call `profile_person_detection` through the Rust
 bridge to run the same detector on a synthetic frame and receive the completed
