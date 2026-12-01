@@ -1,9 +1,9 @@
 //! A GenAI model directory's tokenizer and chat template for the browser: the prompt ids and the decode.
 //!
 //! JS sees `ChatTokenizer`, built from the bytes of `tokenizer.json` and the text of the model's chat template.
-//! `chatIds` renders the messages through the template and encodes the result as GenAI does, without special tokens
-//! of its own; `decode` turns ids back into text. A refusal throws an `Error` whose `name` is its kind (`Tokenizer`,
-//! `Template`, `Messages`) and whose `message` is the cause. It keeps no state but the tokenizer and needs no threads.
+//! `chatIds` renders the messages, and the OpenAI-style tools when given, through the template and encodes the
+//! result as GenAI does, without special tokens of its own; `decode` turns ids back into text. A refusal throws an
+//! `Error` whose `name` is its kind (`Tokenizer`, `Template`, `Messages`, `Tools`) and whose `message` is the cause. It keeps no state but the tokenizer and needs no threads.
 
 // The owner's hard gate on function size; clippy.toml holds the limit.
 #![warn(clippy::too_many_lines)]
@@ -21,7 +21,9 @@
 )]
 
 use std::fmt;
+use std::io;
 
+use serde::Serialize;
 use serde_json::Value;
 use tokenizers::Tokenizer;
 use wasm_bindgen::prelude::*;
@@ -35,6 +37,8 @@ pub enum TextWebError {
     Template(String),
     /// The messages are not a JSON array of objects with a string `role` and `content`.
     Messages(String),
+    /// The tools are not a JSON array of objects.
+    Tools(String),
 }
 
 impl TextWebError {
@@ -43,13 +47,14 @@ impl TextWebError {
             Self::Tokenizer(_) => "Tokenizer",
             Self::Template(_) => "Template",
             Self::Messages(_) => "Messages",
+            Self::Tools(_) => "Tools",
         }
     }
 }
 
 impl fmt::Display for TextWebError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (Self::Tokenizer(m) | Self::Template(m) | Self::Messages(m)) = self;
+        let (Self::Tokenizer(m) | Self::Template(m) | Self::Messages(m) | Self::Tools(m)) = self;
         write!(f, "{}: {m}", self.kind())
     }
 }
@@ -62,6 +67,83 @@ impl From<TextWebError> for JsValue {
         js.set_name(error.kind());
         js.into()
     }
+}
+
+/// Python's `json.dumps` spacing, `", "` and `": "`, which the Python-rendered templates GenAI matches print.
+struct PythonJson;
+
+impl serde_json::ser::Formatter for PythonJson {
+    fn begin_array_value<W: ?Sized + io::Write>(
+        &mut self,
+        w: &mut W,
+        first: bool,
+    ) -> io::Result<()> {
+        if first {
+            Ok(())
+        } else {
+            w.write_all(b", ")
+        }
+    }
+
+    fn begin_object_key<W: ?Sized + io::Write>(
+        &mut self,
+        w: &mut W,
+        first: bool,
+    ) -> io::Result<()> {
+        if first {
+            Ok(())
+        } else {
+            w.write_all(b", ")
+        }
+    }
+
+    fn begin_object_value<W: ?Sized + io::Write>(&mut self, w: &mut W) -> io::Result<()> {
+        w.write_all(b": ")
+    }
+}
+
+/// `tojson` as a Python template prints it: Python's spacing, the keys in their order and no HTML escapes.
+fn python_tojson(value: &minijinja::Value) -> Result<minijinja::Value, minijinja::Error> {
+    let mut out = Vec::new();
+    value
+        .serialize(&mut serde_json::Serializer::with_formatter(
+            &mut out, PythonJson,
+        ))
+        .map_err(|e| {
+            minijinja::Error::new(minijinja::ErrorKind::InvalidOperation, e.to_string())
+        })?;
+    String::from_utf8(out)
+        .map(minijinja::Value::from_safe_string)
+        .map_err(|e| minijinja::Error::new(minijinja::ErrorKind::InvalidOperation, e.to_string()))
+}
+
+/// The template's environment: Python's string methods and Python's `tojson`, as model templates assume.
+fn environment() -> minijinja::Environment<'static> {
+    let mut env = minijinja::Environment::new();
+    env.set_unknown_method_callback(minijinja_contrib::pycompat::unknown_method_callback);
+    env.add_filter("tojson", python_tojson);
+    env
+}
+
+/// JSON text as a template value whose objects keep their key order.
+fn ordered(
+    json: &str,
+    refuse: fn(String) -> TextWebError,
+) -> Result<minijinja::Value, TextWebError> {
+    serde_json::from_str(json).map_err(|e| refuse(e.to_string()))
+}
+
+/// The tools a template reads: a JSON array of OpenAI-style tool objects.
+pub fn parse_tools(tools_json: &str) -> Result<minijinja::Value, TextWebError> {
+    let checked: Value =
+        serde_json::from_str(tools_json).map_err(|e| TextWebError::Tools(e.to_string()))?;
+    let list = checked
+        .as_array()
+        .ok_or_else(|| TextWebError::Tools("not a JSON array".into()))?;
+    if let Some(i) = list.iter().position(|tool| !tool.is_object()) {
+        return Err(TextWebError::Tools(format!("tool {i} is not an object")));
+    }
+    ordered(tools_json, TextWebError::Tools)
 }
 
 /// The messages as the template reads them, checked so a malformed list is refused before rendering.
@@ -98,7 +180,7 @@ impl ChatTokenizer {
         let tokenizer = Tokenizer::from_bytes(tokenizer_json)
             .map_err(|e| TextWebError::Tokenizer(e.to_string()))?;
         // Parsed once here, so a broken template is refused at load and not at the first message.
-        minijinja::Environment::new()
+        environment()
             .template_from_str(chat_template)
             .map_err(|e| TextWebError::Template(e.to_string()))?;
         Ok(Self {
@@ -107,18 +189,23 @@ impl ChatTokenizer {
         })
     }
 
-    /// The messages (a JSON array) through the chat template, as GenAI's `apply_chat_template` renders them.
+    /// The messages (a JSON array) and the tools (a JSON array, or none) through the chat template, as GenAI's
+    /// `apply_chat_template` renders them.
     pub fn prompt(
         &self,
         messages_json: &str,
         add_generation_prompt: bool,
+        tools_json: Option<String>,
     ) -> Result<String, TextWebError> {
-        let messages = parse_messages(messages_json)?;
-        minijinja::Environment::new()
-            .render_str(
-                &self.template,
-                minijinja::context! { messages => messages, add_generation_prompt => add_generation_prompt },
-            )
+        parse_messages(messages_json)?;
+        let messages = ordered(messages_json, TextWebError::Messages)?;
+        // Without tools the template's `tools` stays undefined, as in GenAI's render.
+        let context = match tools_json.as_deref().map(parse_tools).transpose()? {
+            Some(tools) => minijinja::context! { messages, tools, add_generation_prompt },
+            None => minijinja::context! { messages, add_generation_prompt },
+        };
+        environment()
+            .render_str(&self.template, context)
             .map_err(|e| TextWebError::Template(e.to_string()))
     }
 
@@ -128,8 +215,9 @@ impl ChatTokenizer {
         &self,
         messages_json: &str,
         add_generation_prompt: bool,
+        tools_json: Option<String>,
     ) -> Result<Vec<u32>, TextWebError> {
-        let text = self.prompt(messages_json, add_generation_prompt)?;
+        let text = self.prompt(messages_json, add_generation_prompt, tools_json)?;
         self.encode(&text)
     }
 
@@ -168,15 +256,15 @@ mod tests {
     fn the_prompt_is_the_template_rendered_and_encoded_without_extra_specials() {
         let messages = r#"[{"role":"user","content":"hello world"}]"#;
         assert_eq!(
-            chat().prompt(messages, true).unwrap(),
+            chat().prompt(messages, true, None).unwrap(),
             "<s> user hello world <s>"
         );
         assert_eq!(
-            chat().chat_ids(messages, true).unwrap(),
+            chat().chat_ids(messages, true, None).unwrap(),
             vec![0, 3, 1, 2, 0]
         );
         assert_eq!(
-            chat().chat_ids(messages, false).unwrap(),
+            chat().chat_ids(messages, false, None).unwrap(),
             vec![0, 3, 1, 2],
             "no generation prompt, no trailing <s>"
         );
@@ -191,12 +279,12 @@ mod tests {
     #[test]
     fn malformed_inputs_are_refused_by_kind() {
         let kind = |r: Result<Vec<u32>, TextWebError>| r.unwrap_err().kind();
-        assert_eq!(kind(chat().chat_ids("{}", true)), "Messages");
+        assert_eq!(kind(chat().chat_ids("{}", true, None)), "Messages");
         assert_eq!(
-            kind(chat().chat_ids("[{\"role\":\"user\"}]", true)),
+            kind(chat().chat_ids("[{\"role\":\"user\"}]", true, None)),
             "Messages"
         );
-        assert_eq!(kind(chat().chat_ids("not json", true)), "Messages");
+        assert_eq!(kind(chat().chat_ids("not json", true, None)), "Messages");
         assert!(matches!(
             ChatTokenizer::new(b"{}", TEMPLATE),
             Err(TextWebError::Tokenizer(_))
@@ -208,12 +296,47 @@ mod tests {
         let unknown =
             ChatTokenizer::new(TOKENIZER.as_bytes(), "{{ messages | nosuchfilter }}").unwrap();
         assert!(
-            matches!(unknown.prompt("[]", true), Err(TextWebError::Template(_))),
+            matches!(
+                unknown.prompt("[]", true, None),
+                Err(TextWebError::Template(_))
+            ),
             "an unknown filter fails at render"
         );
         assert_eq!(
             TextWebError::Messages("x".into()).to_string(),
             "Messages: x"
+        );
+        let tools = |json: &str| {
+            chat()
+                .chat_ids("[]", true, Some(json.into()))
+                .unwrap_err()
+                .kind()
+        };
+        assert_eq!(tools("{}"), "Tools");
+        assert_eq!(tools("[1]"), "Tools");
+        assert_eq!(tools("not json"), "Tools");
+    }
+
+    // Qwen3's template in small: Python's string methods, and the tools as Python's json.dumps prints them.
+    const TOOL_TEMPLATE: &str = "{% if tools %}{% for t in tools %}{{ t | tojson }}\n{% endfor %}{% endif %}\
+        {% for m in messages %}{% if m.content.startswith('<r>') %}R{% endif %}{{ m.content.split('|')[-1].strip() }}{% endfor %}";
+
+    #[test]
+    fn tools_render_as_python_prints_them_and_python_string_methods_work() {
+        let tok = ChatTokenizer::new(TOKENIZER.as_bytes(), TOOL_TEMPLATE).unwrap();
+        let tools = r#"[{"type":"function","function":{"name":"f","parameters":{"z":1,"a":[true,null,"<&>"]}}}]"#;
+        let messages = r#"[{"role":"user","content":"<r> x | hello "}]"#;
+        assert_eq!(
+            tok.prompt(messages, true, Some(tools.into())).unwrap(),
+            r#"{"type": "function", "function": {"name": "f", "parameters": {"z": 1, "a": [true, null, "<&>"]}}}"#
+                .to_owned()
+                + "\nRhello",
+            "Python's spacing, the given key order, no HTML escapes"
+        );
+        assert_eq!(
+            tok.prompt(messages, true, None).unwrap(),
+            "Rhello",
+            "no tools, no tool block"
         );
     }
 }

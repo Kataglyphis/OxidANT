@@ -234,8 +234,8 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
       come from the same list. Regenerate OmniAccelerANT's `lib/src/rust` in the same pin move. Done when a test
       lists only loadable devices and a named device that cannot load fails by name.
 - [ ] **TP-W6.7: llguidance and tools in the browser** (L, ★★). llguidance in `kataglyphis_text_web` produces the
-      token mask the hub's `ort-web-generate.mjs` applies (hub CON316), the chat template gets the tools, and the loop
-      of TP-W6.3 runs as wasm. Lifts the browser's `json_schema_unsupported` refusal (owner decision). Depends on hub
+      token mask the hub's `ort-web-generate.mjs` applies (hub CON316), and the loop of TP-W6.3 runs as wasm. The
+      chat template gets the tools since 2026-12-01: Qwen3's prompt ids equal GenAI's with them. Lifts the browser's `json_schema_unsupported` refusal (owner decision). Depends on hub
       CON308. Done when the browser answers the tiny model's schema case and a tool-call case.
 - [ ] **TP-W6.8: an agentic `/ask`** (M, ★★). ObservANT's `/ask` answers once (`crates/observant/src/ask.rs`); it runs
       the TP-W6.3 loop over ObservANT's state (visits, summary, status) with the read tools; actions ask first.

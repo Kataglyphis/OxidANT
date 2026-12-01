@@ -38,7 +38,7 @@ fn main() {
         let tokenizer =
             ChatTokenizer::new(&read("tokenizer.json"), &template).expect("the model's tokenizer");
         let ids = tokenizer
-            .chat_ids(&case["messages"].to_string(), true)
+            .chat_ids(&case["messages"].to_string(), true, None)
             .expect("the case's prompt ids");
         let expected: Vec<u32> =
             serde_json::from_value(case["expected_ids"].clone()).expect("the expected ids");

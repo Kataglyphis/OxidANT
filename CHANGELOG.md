@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-01, tools in the browser's chat template: part of TP-W6.7)
+
+- `kataglyphis_text_web`'s `chatIds(messages, addGenerationPrompt, tools?)` renders OpenAI-style tools through the
+  model's template. Python's string methods come from minijinja-contrib's pycompat, and `tojson` keeps Python's
+  spacing and key order. Qwen3-0.6B's prompt ids now equal GenAI's in wasm: 24 for the Paris case, 239 with the
+  tool-calling-v1 tools ([testing.md](docs/testing.md#the-tokenizer-in-the-browser)).
+
 ### Added (2026-12-01, a detection history the agent's tools read: TP-W6.4)
 
 - `detection_history(window_ms, max_recent)` in `src/api/webcam.rs`: per-class counts and peaks over a window of up to

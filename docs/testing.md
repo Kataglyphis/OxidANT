@@ -350,7 +350,8 @@ checks the exports against `vision_core` on the host, and the class names agains
 `bash scripts/linux/ci-container-steps.sh text-web` in the family image builds `crates/text_web` for wasm32 the
 same way and runs `scripts/linux/text-web-contract.mjs` on it in node. `kataglyphis_text_web` wraps HF
 `tokenizers` (`unstable_wasm`, no onig) and renders the model's own `chat_template.jinja` with minijinja, as GenAI
-does. The step:
+does. Qwen3's template calls Python's string methods; minijinja-contrib's pycompat has them. `tojson` keeps Python's
+spacing and key order. `chatIds` takes OpenAI-style tools as a third argument. The step:
 
 1. Fetches `llm.lock`'s models (`fetch-models.sh --llm`).
 2. Writes the native report of `crates/text_web/examples/contract_report.rs`: for each case of ModelANT's
@@ -361,7 +362,8 @@ does. The step:
    `must_contain`.
 
 `cargo test -p kataglyphis_text_web` covers the template, the encode without extra special tokens, the decode with
-and without them, and each refusal kind (`Tokenizer`, `Template`, `Messages`) on a word-level fixture.
+and without them, and each refusal kind (`Tokenizer`, `Template`, `Messages`, `Tools`) on a word-level fixture. It
+also renders tools as Python's `json.dumps` prints them.
 
 ## Where the suites live
 
