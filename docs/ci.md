@@ -284,6 +284,13 @@ Torch/ZIP/old Zstd packages from `Cargo.lock` and mutates the lock to prove the 
 Keep Burn's exact root version, the vendored dispatch version and Renovate's review rule together;
 the local Renovate wrapper rechecks the graph after `--apply`.
 
+`code-quality-report.yml` runs `bash scripts/linux/quality-report.sh` on every push and PR and uploads
+`code-quality-measurements`. `quality-report.toml` declares the lane outputs and metrics it reads: coverage,
+rustdoc warnings, and the tests passed and skipped from the `cargo-test` JUnit, all from the x64 lane's
+`lane-reports-ubuntu-26.04-x64` artifact. `--compare <file>` or `--compare previous-develop` grades a run:
+hub `docs/code-quality-tooling.md` § quality-report. The x64 and arm64 lanes set every
+`KATAGLYPHIS_REQUIRE_*` variable of [testing.md](testing.md#the-whole-suite); the riscv64 lane requires fewer.
+
 Lint the workflows locally with the submodule's pinned, SHA-verified actionlint (works from Git Bash on Windows):
 
 ```bash

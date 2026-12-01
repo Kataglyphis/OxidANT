@@ -54,7 +54,28 @@ The system libraries behind that: [AGENTS.md § Targets and their system depende
 [OrchestrANT](https://github.com/Kataglyphis/OrchestrANT) and
 [AccelerANTgine](https://github.com/Kataglyphis/AccelerANTgine) build this repository as a
 submodule, so a rename goes into each of them. What each one names, file by file:
-[AGENTS.md § Consumers](../AGENTS.md#consumers).
+
+- OmniAccelerANT builds the root package through flutter_rust_bridge: Cargokit, its podspecs and the
+  committed `frb_generated.dart` loader stem. Its Stream page uses `crates/observant`.
+- BeschleunigerBallett imports `crates/cxx_bridge` through Corrosion in its `Src/CMakeLists.txt`:
+  `corrosion_import_crate(MANIFEST_PATH ../third_party/OxidANT/Cargo.toml CRATE_TYPES staticlib CRATES
+  kataglyphis_cxx_bridge)`, then `corrosion_add_cxxbridge(oxidant_bridge ...)` over the bridge files.
+  There is one file per area: `src/gltf.rs`, `src/settings.rs`, `src/render_scale.rs`, `src/quality.rs`,
+  `src/parity.rs` and `src/diagnostics.rs`, each in the C++ namespace `kataglyphis::oxidant::<file stem>`.
+  The package name, the staticlib and those file names are part of that build. Its non-Debug builds
+  select `[profile.bridge]`. The bridge is its own crate because the root package links GStreamer and the
+  ORT loader, which the engine would otherwise link and ship for one function. It also builds
+  `crates/webgpu_renderer` through plain cargo: the wasm32 demo for its docs site, the test suite and the
+  wasm size budget (`scripts/linux/{docs-build-web,run-cargo-tests,wasm-size-budget}.sh` there).
+- OrchestrANT uses `crates/py_bridge` (`kataglyphis_py_bridge`) for OmniAccelerANT's two tasks and devices
+  in Python. Its PyO3 module `orchestrant._oxidant` (OrchestrANT's `native/`) calls it through a path
+  dependency on the submodule. `devices()`, `Detector`, `Generator` and `Board` are OrchestrANT's API, and
+  the module's own lock starts from this one.
+- AccelerANTgine imports `crates/accel_bridge` (`kataglyphis_accel_bridge`) through Corrosion for its text
+  pilot. The files are `src/text.rs` and `src/diagnostics.rs` in the C++ namespace
+  `kataglyphis::oxidant::accel::<file stem>`. The crate holds no unsafe code of its own and links
+  `crates/text`, whose GenAI binding is unsafe FFI. `guarded()` and the per-thread log records of both
+  bridges live in `crates/bridge_support`.
 
 ## The WebGPU renderer
 

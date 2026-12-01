@@ -203,8 +203,7 @@ capture, when it first gets a device: the adapter, and whether it offers BC text
 timestamp queries. Every CI adapter reports `bc=true timestamps=true`, so under the flag
 `ktx2::uploads_bc1_when_supported` and
 `gpu_timing::every_pass_reports_a_finite_non_negative_duration` fail instead of skipping
-without them. Since when each lane sets it, and the one test it cannot hold:
-[AGENTS.md § Known gaps](../AGENTS.md#known-gaps).
+without them. The rule for agents: [AGENTS.md § Known gaps](../AGENTS.md#known-gaps).
 
 **On arm64 llvmpipe runs at 128-bit vectors, or the tests refuse it.** The image sets
 `LP_NATIVE_VECTOR_WIDTH=256`, twice NEON's width, and at 256 bits LLVM 21's AArch64 backend
@@ -421,8 +420,29 @@ and without them, and each refusal kind (`Tokenizer`, `Template`, `Messages`) on
   share: QEM taking a 32,768-triangle height field to a quarter, the tile-light grid of 256 point lights at 1080p,
   the cascade fit, and a BVH over 262,088 triangles.
 
-How CI runs and grades the benchmarks, and the detector's real-model test: [AGENTS.md § 5](../AGENTS.md#5-build-run-test);
-coverage floors and mutation testing:
+The Linux lanes' *Run benchmarks* step (`ci-container-steps.sh bench`) fetches the model and runs only the
+`[[bench]]` targets: `cargo bench --workspace --locked --bench '*'`, since `--benches` also runs every library's
+unit tests. It runs in the *Benchmarks* job, on its own runner with its own sccache key (`<arch>-bench`). The
+bench profile builds every dependency with `panic=unwind`, unlike the release build's `abort`, and the build
+job's 1.5 GB cache evicted those entries. The hub's `bench-history` action then puts the table in the run's
+summary, each mean against the median of the default branch's last 20 runs on that arch. Its keys are
+`criterion-x64` and `criterion-arm64` (artifacts `bench-history-criterion-<arch>`, kept 90 days). More than
+25 % slower warns. A gated mean that doubles fails the lane once 3 earlier runs exist, and such a run is
+stored as failed, never as a yardstick. The gated means are the detector, I420 to RGBA, the privacy blocks,
+the snapshot JPEG, the motion thumbnail, the grid's `load_flat`, QEM, the tile grid and the BVH, all from
+100 µs. `draw_box` (1 µs), `load_flat/cube_glb` and the cascade fit (0.25 µs) only warn. Locally, `cargo bench
+--workspace --bench '*'` compares against your last local run. A bench needs a library: the `main.rs` of
+`kataglyphis_observant` only wires its modules into the service.
+
+The detector meets its real model in every lane. `crates/inference/tests/real_model.rs` runs DEIM-D-FINE-N
+on `tests/fixtures/two_cats.jpg` and checks that both cats are found, where they are, and taken for no dog or
+person. Without the model it skips. The `test` and `coverage` steps of `scripts/linux/ci-container-steps.sh`
+fetch it first (`scripts/linux/fetch-models.sh`) and set `KATAGLYPHIS_REQUIRE_MODEL=1`, so there a missing
+model fails. On Windows `Invoke-DebugTests.ps1`, `Test-RustAll.ps1` and the *Unit Tests* of
+`Build-Windows.ps1` fetch it (`Get-Models.ps1`) and require it, and `Stage-CrossTests.ps1` stages it for the
+arm64 device.
+
+Coverage floors and mutation testing:
 [§ Coverage and mutation testing](#coverage-and-mutation-testing); the riscv64
 lane's QEMU run: [§ The riscv64 lane](ci.md#the-riscv64-lane).
 
@@ -465,7 +485,7 @@ The lane's build and run sequence is in
   | `capture.rs`, the capture loop around a real camera, and `capture/logic.rs`, its part that needs none (the weakest; one file until 2026-11-16) | 87 of 124 | 98 | the arrival photo's privacy filter (decoded, so a swapped filter fails too), the bus's error and end of stream, the restart pause and a zero width | needs a Pi camera, a V4L2 device or a loaded model, or changes a log line | 100 / 29 / 4 / 38 |
   | `src/session_slot.rs` (the root crate) | first score with this run | | | | 9 / 0 / 0 / 6 |
 
-  `rust-mutants.yml` runs these commands on Sundays and by hand, one job per row (`bash scripts/linux/run-mutants.sh <network|arrival|camera|media|capture|session>` in the image), and uploads each group's `mutants.out`; it gates nothing, and an image without cargo-mutants (pinned since hub CON238) fails the job.
+  `rust-mutants.yml` runs these commands on Sundays and by hand, one job per row (five ObservANT groups and the root `session`: `bash scripts/linux/run-mutants.sh <network|arrival|camera|media|capture|session>` in the image), and uploads each group's `mutants.out`; it gates nothing, and an image without cargo-mutants (pinned since hub CON238) fails the job.
 
   The webhook tests fail after 10 s instead of hanging when no event comes, which a mutant that sends nothing first showed: each one cost the run its 300 s timeout. **Keep `--jobs 1` or give each job its own target dir**: two jobs sharing `CARGO_TARGET_DIR` overwrite each other's test binary and misreport, and so do two runs at once (a check run beside a long one reported caught mutants as missed on 2026-10-15), so each run gets a target dir of its own. The three arrival files take about 75 minutes on a Pi 5, a `--re` over the changed functions minutes. The capture loop's two files: `--file crates/observant/src/capture.rs --file crates/observant/src/capture/logic.rs`; `capture/logic.rs` alone grades `Visits`, `counted`, `Backoff` and the frame geometry without a camera. The `session` group grades the root crate's `src/session_slot.rs` against its five unit tests: `cargo mutants -p oxidant --file src/session_slot.rs --jobs 1 -- --lib`; its first score, 9 caught and none missed, came with run 46508210070. `quality-report.toml` counts each group's `missed.txt` as `mutants_missed_<group>`, read from that week's `mutants-<group>` artifact, so a report at any other commit says `not-collected` for them.
 
@@ -475,6 +495,9 @@ The lane's build and run sequence is in
 provider and `chat` through `crates/text` in the CI image, against `perf/baseline-<cpu>.json`:
 hub `docs/fleet-health.md` § perf-host. `detect-latency --image FILE --runs N` prints warm p50 and p95
 as one JSON line, or `not_collected` for a provider the runtime cannot load. It is not run in CI, whose
-hosted wall time varies too much to grade. On a host under 12 GB RAM the setup links the CLI with thin LTO and 16
+hosted wall time varies too much to grade. It grades two-cats p50 and p95 per CPU provider (CPU, XNNPACK;
+DNNL reports `not_collected` while the image lacks `libdnnl.so.3`), and SmolLM2-135M's time to first token
+and decode rate. It refuses a dirty tree, a loaded host or a running image chain, so run it as a
+`systemd-run --user` unit. `--update-baseline` rewrites the baseline. On a host under 12 GB RAM the setup links the CLI with thin LTO and 16
 codegen units: the release profile's fat-LTO link needs more than 6 GB, and that host's figures go to its
 own CPU's baseline file.
