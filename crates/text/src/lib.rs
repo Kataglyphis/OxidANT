@@ -10,6 +10,8 @@ use std::sync::Arc;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod answer;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub mod download;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod endpoint;
 #[cfg(any(target_os = "linux", target_os = "windows"))]

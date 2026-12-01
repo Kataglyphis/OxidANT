@@ -5459,10 +5459,15 @@ dependencies = [
 name = "kataglyphis_text"
 version = "3.0.0"
 dependencies = [
+ "flate2",
  "kataglyphis_core",
  "libloading 0.9.0",
+ "liblzma",
  "log",
  "serde_json",
+ "sha2",
+ "tar",
+ "tempfile",
  "ureq",
 ]
 

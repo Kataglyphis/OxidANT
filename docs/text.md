@@ -217,6 +217,25 @@ fields, plus an `api_key` for platforms without the key's variable. One generati
 and the last local model stays loaded for the next turn. Android and macOS reach endpoints only;
 the web build reaches language models from Dart, not through this bridge.
 
+## Downloading a model
+
+`kataglyphis_text::download` (Linux and Windows) fetches the archive rows of `resources/models/llm.lock`, which
+is compiled in, into a directory the app names. The lock rules and the `.assetant-sha256` stamp are those of the
+hub's `fetch-data-lock.py`, so either fetcher reuses a directory the other unpacked.
+
+- The body is hashed while it is written to `.<file>.part`; a SHA-256 other than the lock's deletes it and fails as
+  `HashMismatch` before anything is unpacked. A body shorter than its `Content-Length` is `Truncated`.
+- `.tar.xz` (liblzma, built static), `.tar.gz` and `.tgz` unpack into a scratch directory beside the target, which
+  one rename makes `<root>/<name>`. Only files and directories below `<name>/` are taken: `..`, an absolute path,
+  another top directory or a link fails as `Archive`, and nothing stays.
+- A directory whose stamp names the lock's hash and its file count is reused without a request.
+- `https`, `http` and `file` URLs; 30 s to connect, 60 s per read.
+
+`src/api/text_models.rs` is its bridge: `text_model_catalog()`, `text_model_installed(entry, root)`,
+`text_model_size(entry)` (a HEAD request), `text_model_download(entry, root, sink)`, which streams `progress`
+events per MiB and ends with `done` (the directory) or `failed` (`TextModelFailureKind`), and
+`text_model_cancel()`. One download runs at a time. Other targets list no model and fail as `unsupported`.
+
 ## Tests
 
 Only the contract suite loads a released model. The GenAI suites write

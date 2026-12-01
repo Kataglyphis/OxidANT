@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-01, the in-app model download: OmniAccelerANT TP-W2.2)
+
+- `kataglyphis_text::download`: the archive rows of `llm.lock`, compiled in, fetched into an app's directory with
+  progress, checked by SHA-256 before unpacking, unpacked through a scratch directory and one rename, refusing
+  entries outside `<name>/` and links; a stamped directory is reused. The bridge: `src/api/text_models.rs`
+  ([text.md](docs/text.md#downloading-a-model)). `crates/text` now depends on `sha2`, `tar`, `liblzma` (static) and
+  `flate2`, all already in `Cargo.lock`.
+
 ### Fixed (2026-12-01, twin adapters, the relaunch's `--` and the path tracer's seed: BeschleunigerBallett's BACKLOG P3)
 
 - `adapter::entry_labels` numbers the entries that repeat another one, `name (API) #1` and `#2` in the order wgpu lists

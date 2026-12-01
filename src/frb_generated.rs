@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -2114642906;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -654066662;
 
 // Section: executor
 
@@ -970,6 +970,175 @@ fn wire__crate__api__text__text_local_available_impl(
         },
     )
 }
+fn wire__crate__api__text_models__text_model_cancel_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "text_model_cancel",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>({
+                    crate::api::text_models::text_model_cancel();
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__text_models__text_model_catalog_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "text_model_catalog",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::text_models::text_model_catalog())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__text_models__text_model_download_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "text_model_download",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_entry =
+                <crate::api::text_models::TextModelEntry>::sse_decode(&mut deserializer);
+            let api_root = <String>::sse_decode(&mut deserializer);
+            let api_sink = <StreamSink<
+                crate::api::text_models::TextModelEvent,
+                flutter_rust_bridge::for_generated::SseCodec,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::text_models::text_model_download(
+                        api_entry, api_root, api_sink,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__text_models__text_model_installed_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "text_model_installed",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_entry =
+                <crate::api::text_models::TextModelEntry>::sse_decode(&mut deserializer);
+            let api_root = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::text_models::text_model_installed(
+                    api_entry, api_root,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__text_models__text_model_size_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "text_model_size",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_entry =
+                <crate::api::text_models::TextModelEntry>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::text_models::text_model_size(api_entry)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__webcam__webcam_inference_available_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -1058,6 +1227,19 @@ impl SseDecode
 
 impl SseDecode
     for StreamSink<crate::api::text::TextEvent, flutter_rust_bridge::for_generated::SseCodec>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return StreamSink::deserialize(inner);
+    }
+}
+
+impl SseDecode
+    for StreamSink<
+        crate::api::text_models::TextModelEvent,
+        flutter_rust_bridge::for_generated::SseCodec,
+    >
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1337,6 +1519,20 @@ impl SseDecode for Vec<crate::api::text::TextMessage> {
     }
 }
 
+impl SseDecode for Vec<crate::api::text_models::TextModelEntry> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::text_models::TextModelEntry>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Option<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1397,6 +1593,19 @@ impl SseDecode for Option<crate::api::text::TextFinishReason> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::text::TextFinishReason>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::text_models::TextModelFailure> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::text_models::TextModelFailure>::sse_decode(
                 deserializer,
             ));
         } else {
@@ -1543,6 +1752,86 @@ impl SseDecode for crate::api::text::TextMessage {
     }
 }
 
+impl SseDecode for crate::api::text_models::TextModelEntry {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_file = <String>::sse_decode(deserializer);
+        let mut var_sha256 = <String>::sse_decode(deserializer);
+        let mut var_url = <String>::sse_decode(deserializer);
+        return crate::api::text_models::TextModelEntry {
+            name: var_name,
+            file: var_file,
+            sha256: var_sha256,
+            url: var_url,
+        };
+    }
+}
+
+impl SseDecode for crate::api::text_models::TextModelEvent {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <crate::api::text_models::TextModelEventKind>::sse_decode(deserializer);
+        let mut var_bytes = <u64>::sse_decode(deserializer);
+        let mut var_total = <Option<u64>>::sse_decode(deserializer);
+        let mut var_modelDir = <Option<String>>::sse_decode(deserializer);
+        let mut var_failure =
+            <Option<crate::api::text_models::TextModelFailure>>::sse_decode(deserializer);
+        return crate::api::text_models::TextModelEvent {
+            kind: var_kind,
+            bytes: var_bytes,
+            total: var_total,
+            model_dir: var_modelDir,
+            failure: var_failure,
+        };
+    }
+}
+
+impl SseDecode for crate::api::text_models::TextModelEventKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::text_models::TextModelEventKind::Progress,
+            1 => crate::api::text_models::TextModelEventKind::Done,
+            2 => crate::api::text_models::TextModelEventKind::Failed,
+            _ => unreachable!("Invalid variant for TextModelEventKind: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::text_models::TextModelFailure {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind =
+            <crate::api::text_models::TextModelFailureKind>::sse_decode(deserializer);
+        let mut var_message = <String>::sse_decode(deserializer);
+        return crate::api::text_models::TextModelFailure {
+            kind: var_kind,
+            message: var_message,
+        };
+    }
+}
+
+impl SseDecode for crate::api::text_models::TextModelFailureKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::text_models::TextModelFailureKind::Unsupported,
+            1 => crate::api::text_models::TextModelFailureKind::Lock,
+            2 => crate::api::text_models::TextModelFailureKind::Unreachable,
+            3 => crate::api::text_models::TextModelFailureKind::HttpStatus,
+            4 => crate::api::text_models::TextModelFailureKind::Truncated,
+            5 => crate::api::text_models::TextModelFailureKind::HashMismatch,
+            6 => crate::api::text_models::TextModelFailureKind::Archive,
+            7 => crate::api::text_models::TextModelFailureKind::Storage,
+            8 => crate::api::text_models::TextModelFailureKind::Cancelled,
+            _ => unreachable!("Invalid variant for TextModelFailureKind: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::text::TextOptions {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1675,6 +1964,15 @@ fn pde_ffi_dispatcher_primary_impl(
         }
         26 => wire__crate__api__text__text_embed_impl(port, ptr, rust_vec_len, data_len),
         27 => wire__crate__api__text__text_generate_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__text_models__text_model_download_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        33 => {
+            wire__crate__api__text_models__text_model_size_impl(port, ptr, rust_vec_len, data_len)
+        }
         _ => unreachable!(),
     }
 }
@@ -1706,7 +2004,10 @@ fn pde_ffi_dispatcher_sync_impl(
         24 => wire__crate__api__text__text_cancel_impl(ptr, rust_vec_len, data_len),
         25 => wire__crate__api__text__text_default_options_impl(ptr, rust_vec_len, data_len),
         28 => wire__crate__api__text__text_local_available_impl(ptr, rust_vec_len, data_len),
-        29 => {
+        29 => wire__crate__api__text_models__text_model_cancel_impl(ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__text_models__text_model_catalog_impl(ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__text_models__text_model_installed_impl(ptr, rust_vec_len, data_len),
+        34 => {
             wire__crate__api__webcam__webcam_inference_available_impl(ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -1998,6 +2299,124 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::text::TextMessage>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::text_models::TextModelEntry {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.name.into_into_dart().into_dart(),
+            self.file.into_into_dart().into_dart(),
+            self.sha256.into_into_dart().into_dart(),
+            self.url.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::text_models::TextModelEntry
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::text_models::TextModelEntry>
+    for crate::api::text_models::TextModelEntry
+{
+    fn into_into_dart(self) -> crate::api::text_models::TextModelEntry {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::text_models::TextModelEvent {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.bytes.into_into_dart().into_dart(),
+            self.total.into_into_dart().into_dart(),
+            self.model_dir.into_into_dart().into_dart(),
+            self.failure.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::text_models::TextModelEvent
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::text_models::TextModelEvent>
+    for crate::api::text_models::TextModelEvent
+{
+    fn into_into_dart(self) -> crate::api::text_models::TextModelEvent {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::text_models::TextModelEventKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Progress => 0.into_dart(),
+            Self::Done => 1.into_dart(),
+            Self::Failed => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::text_models::TextModelEventKind
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::text_models::TextModelEventKind>
+    for crate::api::text_models::TextModelEventKind
+{
+    fn into_into_dart(self) -> crate::api::text_models::TextModelEventKind {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::text_models::TextModelFailure {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.message.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::text_models::TextModelFailure
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::text_models::TextModelFailure>
+    for crate::api::text_models::TextModelFailure
+{
+    fn into_into_dart(self) -> crate::api::text_models::TextModelFailure {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::text_models::TextModelFailureKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Unsupported => 0.into_dart(),
+            Self::Lock => 1.into_dart(),
+            Self::Unreachable => 2.into_dart(),
+            Self::HttpStatus => 3.into_dart(),
+            Self::Truncated => 4.into_dart(),
+            Self::HashMismatch => 5.into_dart(),
+            Self::Archive => 6.into_dart(),
+            Self::Storage => 7.into_dart(),
+            Self::Cancelled => 8.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::text_models::TextModelFailureKind
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::text_models::TextModelFailureKind>
+    for crate::api::text_models::TextModelFailureKind
+{
+    fn into_into_dart(self) -> crate::api::text_models::TextModelFailureKind {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::text::TextOptions {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -2118,6 +2537,18 @@ impl SseEncode
 
 impl SseEncode
     for StreamSink<crate::api::text::TextEvent, flutter_rust_bridge::for_generated::SseCodec>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        unimplemented!("")
+    }
+}
+
+impl SseEncode
+    for StreamSink<
+        crate::api::text_models::TextModelEvent,
+        flutter_rust_bridge::for_generated::SseCodec,
+    >
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2331,6 +2762,16 @@ impl SseEncode for Vec<crate::api::text::TextMessage> {
     }
 }
 
+impl SseEncode for Vec<crate::api::text_models::TextModelEntry> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::text_models::TextModelEntry>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<String> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2387,6 +2828,16 @@ impl SseEncode for Option<crate::api::text::TextFinishReason> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::text::TextFinishReason>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::text_models::TextModelFailure> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::text_models::TextModelFailure>::sse_encode(value, serializer);
         }
     }
 }
@@ -2514,6 +2965,75 @@ impl SseEncode for crate::api::text::TextMessage {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.role, serializer);
         <String>::sse_encode(self.content, serializer);
+    }
+}
+
+impl SseEncode for crate::api::text_models::TextModelEntry {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.file, serializer);
+        <String>::sse_encode(self.sha256, serializer);
+        <String>::sse_encode(self.url, serializer);
+    }
+}
+
+impl SseEncode for crate::api::text_models::TextModelEvent {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::text_models::TextModelEventKind>::sse_encode(self.kind, serializer);
+        <u64>::sse_encode(self.bytes, serializer);
+        <Option<u64>>::sse_encode(self.total, serializer);
+        <Option<String>>::sse_encode(self.model_dir, serializer);
+        <Option<crate::api::text_models::TextModelFailure>>::sse_encode(self.failure, serializer);
+    }
+}
+
+impl SseEncode for crate::api::text_models::TextModelEventKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::text_models::TextModelEventKind::Progress => 0,
+                crate::api::text_models::TextModelEventKind::Done => 1,
+                crate::api::text_models::TextModelEventKind::Failed => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::text_models::TextModelFailure {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::text_models::TextModelFailureKind>::sse_encode(self.kind, serializer);
+        <String>::sse_encode(self.message, serializer);
+    }
+}
+
+impl SseEncode for crate::api::text_models::TextModelFailureKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::text_models::TextModelFailureKind::Unsupported => 0,
+                crate::api::text_models::TextModelFailureKind::Lock => 1,
+                crate::api::text_models::TextModelFailureKind::Unreachable => 2,
+                crate::api::text_models::TextModelFailureKind::HttpStatus => 3,
+                crate::api::text_models::TextModelFailureKind::Truncated => 4,
+                crate::api::text_models::TextModelFailureKind::HashMismatch => 5,
+                crate::api::text_models::TextModelFailureKind::Archive => 6,
+                crate::api::text_models::TextModelFailureKind::Storage => 7,
+                crate::api::text_models::TextModelFailureKind::Cancelled => 8,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
     }
 }
 
