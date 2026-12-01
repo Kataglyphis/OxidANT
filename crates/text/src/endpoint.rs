@@ -520,6 +520,21 @@ pub fn parse_embeddings(answer: &Value, expected: usize) -> Result<Vec<Vec<f32>>
     Ok(vectors)
 }
 
+/// The result a stream fills in; one that ends without a finish reason is refused.
+fn unread() -> GenerationResult {
+    GenerationResult {
+        text: String::new(),
+        tokens: Vec::new(),
+        finish_reason: FinishReason::Length,
+        prompt_tokens: 0,
+        completion_tokens: 0,
+        time_to_first_token_ms: 0.0,
+        decode_tokens_per_second: 0.0,
+        thinking_chars: 0,
+        tool_calls: Vec::new(),
+    }
+}
+
 impl TextBackend for Endpoint {
     fn generate(
         &mut self,
@@ -533,17 +548,7 @@ impl TextBackend for Endpoint {
         let body = self.chat_body(messages, options)?;
         let start = Instant::now();
         let incoming = self.stream_lines(body)?;
-        let mut result = GenerationResult {
-            text: String::new(),
-            tokens: Vec::new(),
-            finish_reason: FinishReason::Length,
-            prompt_tokens: 0,
-            completion_tokens: 0,
-            time_to_first_token_ms: 0.0,
-            decode_tokens_per_second: 0.0,
-            thinking_chars: 0,
-            tool_calls: Vec::new(),
-        };
+        let mut result = unread();
         // The server ends the reply at a stop string itself, so none is looked for here.
         let mut answer = Answer::new(&[]);
         let mut calls = ToolCallDeltas::default();
