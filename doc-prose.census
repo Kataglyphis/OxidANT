@@ -4,8 +4,8 @@ AGENTS.md | long-share | 15.5
 AGENTS.md | ids-per-k | 1.3
 AGENTS.md | bold-per-k | 11.9
 AGENTS.md | words | 4624
-README.md | avg-sentence | 16.8
-README.md | long-share | 3.1
+README.md | avg-sentence | 15.1
+README.md | long-share | 0.0
 README.md | ids-per-k | 0.0
 README.md | bold-per-k | 10.0
 crates/webgpu_renderer/README.md | avg-sentence | 36.0
