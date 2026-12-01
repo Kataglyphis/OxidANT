@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -654066662;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1190456181;
 
 // Section: executor
 
@@ -185,6 +185,43 @@ fn wire__crate__api__onnx__detect_rgba_impl(
                     crate::api::onnx::detect_rgba(api_rgba, api_width, api_height, api_classes)?;
                 std::result::Result::Ok(output_ok)
             })())
+        },
+    )
+}
+fn wire__crate__api__webcam__detection_history_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "detection_history",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_window_ms = <u64>::sse_decode(&mut deserializer);
+            let api_max_recent = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::webcam::detection_history(
+                        api_window_ms,
+                        api_max_recent,
+                    ))?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
         },
     )
 }
@@ -1275,6 +1312,20 @@ impl SseDecode for crate::api::webcam::CameraDesc {
     }
 }
 
+impl SseDecode for crate::api::webcam::ClassCount {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_classId = <i64>::sse_decode(deserializer);
+        let mut var_detections = <u64>::sse_decode(deserializer);
+        let mut var_peak = <u32>::sse_decode(deserializer);
+        return crate::api::webcam::ClassCount {
+            class_id: var_classId,
+            detections: var_detections,
+            peak: var_peak,
+        };
+    }
+}
+
 impl SseDecode for crate::api::webcam::DetectionBox {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1313,6 +1364,26 @@ impl SseDecode for crate::api::webcam::DetectionEvent {
             pts_ms: var_ptsMs,
             inference_ms: var_inferenceMs,
             fps: var_fps,
+        };
+    }
+}
+
+impl SseDecode for crate::api::webcam::DetectionHistory {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_windowMs = <u64>::sse_decode(deserializer);
+        let mut var_frames = <u64>::sse_decode(deserializer);
+        let mut var_counts = <Vec<crate::api::webcam::ClassCount>>::sse_decode(deserializer);
+        let mut var_recent = <Vec<crate::api::webcam::TimedDetection>>::sse_decode(deserializer);
+        let mut var_backend = <Option<String>>::sse_decode(deserializer);
+        let mut var_executionProvider = <Option<String>>::sse_decode(deserializer);
+        return crate::api::webcam::DetectionHistory {
+            window_ms: var_windowMs,
+            frames: var_frames,
+            counts: var_counts,
+            recent: var_recent,
+            backend: var_backend,
+            execution_provider: var_executionProvider,
         };
     }
 }
@@ -1435,6 +1506,18 @@ impl SseDecode for Vec<crate::api::webcam::CameraDesc> {
     }
 }
 
+impl SseDecode for Vec<crate::api::webcam::ClassCount> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::webcam::ClassCount>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::webcam::DetectionBox> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1526,6 +1609,20 @@ impl SseDecode for Vec<crate::api::text_models::TextModelEntry> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::text_models::TextModelEntry>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::webcam::TimedDetection> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::webcam::TimedDetection>::sse_decode(
                 deserializer,
             ));
         }
@@ -1876,6 +1973,24 @@ impl SseDecode for crate::api::text::TextSource {
     }
 }
 
+impl SseDecode for crate::api::webcam::TimedDetection {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_detection = <crate::api::webcam::DetectionBox>::sse_decode(deserializer);
+        let mut var_unixMs = <u64>::sse_decode(deserializer);
+        let mut var_frameSequence = <u64>::sse_decode(deserializer);
+        let mut var_backend = <String>::sse_decode(deserializer);
+        let mut var_executionProvider = <String>::sse_decode(deserializer);
+        return crate::api::webcam::TimedDetection {
+            detection: var_detection,
+            unix_ms: var_unixMs,
+            frame_sequence: var_frameSequence,
+            backend: var_backend,
+            execution_provider: var_executionProvider,
+        };
+    }
+}
+
 impl SseDecode for u16 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1954,23 +2069,24 @@ fn pde_ffi_dispatcher_primary_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
         1 => wire__crate__api__simple__async_heavy_work_impl(port, ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__esp32__esp32_connect_impl(port, ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__esp32__esp32_disconnect_impl(port, ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__esp32__esp32_list_devices_impl(port, ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__webcam__list_cameras_impl(port, ptr, rust_vec_len, data_len),
-        22 => {
+        5 => wire__crate__api__webcam__detection_history_impl(port, ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__esp32__esp32_connect_impl(port, ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__esp32__esp32_disconnect_impl(port, ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__esp32__esp32_list_devices_impl(port, ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__webcam__list_cameras_impl(port, ptr, rust_vec_len, data_len),
+        23 => {
             wire__crate__api__webcam__start_webcam_inference_impl(port, ptr, rust_vec_len, data_len)
         }
-        26 => wire__crate__api__text__text_embed_impl(port, ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__text__text_generate_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__text_models__text_model_download_impl(
+        27 => wire__crate__api__text__text_embed_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__text__text_generate_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__text_models__text_model_download_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        33 => {
+        34 => {
             wire__crate__api__text_models__text_model_size_impl(port, ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -1988,26 +2104,26 @@ fn pde_ffi_dispatcher_sync_impl(
         2 => wire__crate__api__webcam__default_score_threshold_impl(ptr, rust_vec_len, data_len),
         3 => wire__crate__api__onnx__detect_persons_rgba_impl(ptr, rust_vec_len, data_len),
         4 => wire__crate__api__onnx__detect_rgba_impl(ptr, rust_vec_len, data_len),
-        5 => wire__crate__api__onnx__detector_labels_impl(ptr, rust_vec_len, data_len),
-        6 => wire__crate__api__onnx__detector_latency_json_impl(ptr, rust_vec_len, data_len),
-        7 => wire__crate__api__esp32__esp32_available_impl(ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__esp32__esp32_connected_impl(ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__esp32__esp32_notify_detection_impl(ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__esp32__esp32_ping_impl(ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__esp32__esp32_set_led_impl(ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__esp32__esp32_set_telemetry_period_impl(ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__simple__heavy_computation_impl(ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__onnx__profile_detector_image_impl(ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__onnx__profile_person_detection_impl(ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__webcam__stop_webcam_inference_impl(ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__text__text_cancel_impl(ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__text__text_default_options_impl(ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__text__text_local_available_impl(ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__text_models__text_model_cancel_impl(ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__text_models__text_model_catalog_impl(ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__text_models__text_model_installed_impl(ptr, rust_vec_len, data_len),
-        34 => {
+        6 => wire__crate__api__onnx__detector_labels_impl(ptr, rust_vec_len, data_len),
+        7 => wire__crate__api__onnx__detector_latency_json_impl(ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__esp32__esp32_available_impl(ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__esp32__esp32_connected_impl(ptr, rust_vec_len, data_len),
+        13 => wire__crate__api__esp32__esp32_notify_detection_impl(ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__esp32__esp32_ping_impl(ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__esp32__esp32_set_led_impl(ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__esp32__esp32_set_telemetry_period_impl(ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__simple__heavy_computation_impl(ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__onnx__profile_detector_image_impl(ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__onnx__profile_person_detection_impl(ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__webcam__stop_webcam_inference_impl(ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__text__text_cancel_impl(ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__text__text_default_options_impl(ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__text__text_local_available_impl(ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__text_models__text_model_cancel_impl(ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__text_models__text_model_catalog_impl(ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__text_models__text_model_installed_impl(ptr, rust_vec_len, data_len),
+        35 => {
             wire__crate__api__webcam__webcam_inference_available_impl(ptr, rust_vec_len, data_len)
         }
         _ => unreachable!(),
@@ -2049,6 +2165,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::webcam::CameraDesc>
     for crate::api::webcam::CameraDesc
 {
     fn into_into_dart(self) -> crate::api::webcam::CameraDesc {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::webcam::ClassCount {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.class_id.into_into_dart().into_dart(),
+            self.detections.into_into_dart().into_dart(),
+            self.peak.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::webcam::ClassCount
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::webcam::ClassCount>
+    for crate::api::webcam::ClassCount
+{
+    fn into_into_dart(self) -> crate::api::webcam::ClassCount {
         self
     }
 }
@@ -2100,6 +2238,31 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::webcam::DetectionEvent>
     for crate::api::webcam::DetectionEvent
 {
     fn into_into_dart(self) -> crate::api::webcam::DetectionEvent {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::webcam::DetectionHistory {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.window_ms.into_into_dart().into_dart(),
+            self.frames.into_into_dart().into_dart(),
+            self.counts.into_into_dart().into_dart(),
+            self.recent.into_into_dart().into_dart(),
+            self.backend.into_into_dart().into_dart(),
+            self.execution_provider.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::webcam::DetectionHistory
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::webcam::DetectionHistory>
+    for crate::api::webcam::DetectionHistory
+{
+    fn into_into_dart(self) -> crate::api::webcam::DetectionHistory {
         self
     }
 }
@@ -2463,6 +2626,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::text::TextSource>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::webcam::TimedDetection {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.detection.into_into_dart().into_dart(),
+            self.unix_ms.into_into_dart().into_dart(),
+            self.frame_sequence.into_into_dart().into_dart(),
+            self.backend.into_into_dart().into_dart(),
+            self.execution_provider.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::webcam::TimedDetection
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::webcam::TimedDetection>
+    for crate::api::webcam::TimedDetection
+{
+    fn into_into_dart(self) -> crate::api::webcam::TimedDetection {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::webcam::WebcamStreamConfig {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -2578,6 +2765,15 @@ impl SseEncode for crate::api::webcam::CameraDesc {
     }
 }
 
+impl SseEncode for crate::api::webcam::ClassCount {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i64>::sse_encode(self.class_id, serializer);
+        <u64>::sse_encode(self.detections, serializer);
+        <u32>::sse_encode(self.peak, serializer);
+    }
+}
+
 impl SseEncode for crate::api::webcam::DetectionBox {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2600,6 +2796,18 @@ impl SseEncode for crate::api::webcam::DetectionEvent {
         <Option<u64>>::sse_encode(self.pts_ms, serializer);
         <f64>::sse_encode(self.inference_ms, serializer);
         <f32>::sse_encode(self.fps, serializer);
+    }
+}
+
+impl SseEncode for crate::api::webcam::DetectionHistory {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u64>::sse_encode(self.window_ms, serializer);
+        <u64>::sse_encode(self.frames, serializer);
+        <Vec<crate::api::webcam::ClassCount>>::sse_encode(self.counts, serializer);
+        <Vec<crate::api::webcam::TimedDetection>>::sse_encode(self.recent, serializer);
+        <Option<String>>::sse_encode(self.backend, serializer);
+        <Option<String>>::sse_encode(self.execution_provider, serializer);
     }
 }
 
@@ -2692,6 +2900,16 @@ impl SseEncode for Vec<crate::api::webcam::CameraDesc> {
     }
 }
 
+impl SseEncode for Vec<crate::api::webcam::ClassCount> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::webcam::ClassCount>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::webcam::DetectionBox> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -2768,6 +2986,16 @@ impl SseEncode for Vec<crate::api::text_models::TextModelEntry> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::text_models::TextModelEntry>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::webcam::TimedDetection> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::webcam::TimedDetection>::sse_encode(item, serializer);
         }
     }
 }
@@ -3060,6 +3288,17 @@ impl SseEncode for crate::api::text::TextSource {
         <Option<String>>::sse_encode(self.backends_path, serializer);
         <Option<String>>::sse_encode(self.model, serializer);
         <Option<String>>::sse_encode(self.api_key, serializer);
+    }
+}
+
+impl SseEncode for crate::api::webcam::TimedDetection {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::webcam::DetectionBox>::sse_encode(self.detection, serializer);
+        <u64>::sse_encode(self.unix_ms, serializer);
+        <u64>::sse_encode(self.frame_sequence, serializer);
+        <String>::sse_encode(self.backend, serializer);
+        <String>::sse_encode(self.execution_provider, serializer);
     }
 }
 

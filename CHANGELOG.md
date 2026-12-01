@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-01, a detection history the agent's tools read: TP-W6.4)
+
+- `detection_history(window_ms, max_recent)` in `src/api/webcam.rs`: per-class counts and peaks over a window of up to
+  an hour, the latest boxes with their time, and the backend and execution provider that ran them, kept by the webcam
+  engine's inference worker in `src/detection_history.rs` (3600 one-second buckets, 256 boxes; about 0.1 µs a frame
+  in release) ([running.md](docs/running.md)).
+
 ### Added (2026-12-01, the in-app model download: OmniAccelerANT TP-W2.2)
 
 - `kataglyphis_text::download`: the archive rows of `llm.lock`, compiled in, fetched into an app's directory with

@@ -239,10 +239,6 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
       thread; a timeout per tool; an event stream (piece, tool_call, tool_result, done, failed) and a trace. One crate
       for the app's bridge, ObservANT `/ask` and wasm. Depends on TP-W6.2. Done when a fake model's fixed call
       sequence runs against a mocked registry natively and in wasm, and cancel and each budget end it.
-- [ ] **TP-W6.4: a detection history the agent's tools read** (M, ★★★). The webcam engine keeps detections and
-      per-class counts over a time window, with the EP that ran them, behind a bridge call. OmniAccelerANT's tool
-      registry (its TP-W6.4) reads it. Depends on TP-W6.3 and TP-W4.1. Done when a test reads counts over a window
-      from a test-pattern stream.
 - [ ] **TP-W6.7: llguidance and tools in the browser** (L, ★★). llguidance in `kataglyphis_text_web` produces the
       token mask the hub's `ort-web-generate.mjs` applies (hub CON316), the chat template gets the tools, and the loop
       of TP-W6.3 runs as wasm. Lifts the browser's `json_schema_unsupported` refusal (owner decision). Depends on hub

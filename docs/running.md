@@ -85,6 +85,10 @@ and `execution_provider` (`cpu`, `xnnpack`, `cuda`, ...). `detect_persons_rgba` 
 `start_webcam_inference` stay; the person filter is `classes: [0]`.
 `stop_webcam_inference()` only asks: it returns at once on Dart's UI thread, the session ends on a
 thread of its own, and the next start waits until the camera is free.
+`detection_history(window_ms, max_recent)` is the agent's read tool over the stream.
+It counts each class over the window, in one-second buckets for up to an hour.
+It returns the newest boxes with their time, and the engine that ran them.
+The history spans sessions. The inference worker writes it, never the texture path.
 
 Desktop Flutter consumers can call `profile_person_detection` through the Rust
 bridge to run the same detector on a synthetic frame and receive the completed

@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use kataglyphis_media::{CameraSource, CaptureConfig, CaptureSession};
 
+use crate::detection_history::{DetectionLog, RanOn};
 use crate::person_detection::PersonDetector;
 use crate::texture_abi::{ApiVersionFn, PushFrameFn, API_VERSION, OK};
 use crate::Detection;
@@ -43,6 +44,8 @@ pub struct EngineConfig {
     /// Called with every inference result; the ESP32 bridge hooks in here, so a
     /// detection reaches the board without a round trip through Dart.
     pub on_detections: Option<DetectionsHook>,
+    /// Where every inferred frame's detections are kept for the agent's read tools.
+    pub history: Option<Arc<DetectionLog>>,
 }
 
 pub struct TextureTarget {
@@ -149,6 +152,7 @@ struct Inference {
     score_threshold: f32,
     classes: Vec<i64>,
     on_detections: Option<DetectionsHook>,
+    history: Option<Arc<DetectionLog>>,
 }
 
 impl WebcamEngine {
@@ -183,6 +187,7 @@ impl WebcamEngine {
             score_threshold: config.score_threshold,
             classes: config.classes,
             on_detections: config.on_detections,
+            history: config.history,
         };
         Self::run(capture, inference, on_event)
     }
@@ -275,6 +280,13 @@ fn infer_until_done(
         if let Some(on_detections) = &inference.on_detections {
             on_detections(&detections);
         }
+        if let Some(history) = &inference.history {
+            let ran_on = RanOn {
+                backend: inference.backend,
+                execution_provider: inference.execution_provider,
+            };
+            history.record(frame.sequence, ran_on, &detections);
+        }
 
         recent.push_back(Instant::now());
         while recent.len() > 30 {
@@ -342,6 +354,7 @@ mod tests {
             classes: vec![0],
             texture,
             on_detections: None,
+            history: None,
         }
     }
 
@@ -490,7 +503,12 @@ mod tests {
 
     /// A session over a launch line with `detect` in place of the model, and the events it sends.
     fn fake_session(launch: &str, detect: Detect) -> (WebcamEngine, Events) {
-        fake_session_stalling(launch, detect, kataglyphis_media::capture::STALL_AFTER)
+        fake_session_with(
+            launch,
+            detect,
+            kataglyphis_media::capture::STALL_AFTER,
+            None,
+        )
     }
 
     /// As [`fake_session`], counting a source silent for `stall` as gone.
@@ -498,6 +516,16 @@ mod tests {
         launch: &str,
         detect: Detect,
         stall: Duration,
+    ) -> (WebcamEngine, Events) {
+        fake_session_with(launch, detect, stall, None)
+    }
+
+    /// As [`fake_session_stalling`], keeping detections in `history`.
+    fn fake_session_with(
+        launch: &str,
+        detect: Detect,
+        stall: Duration,
+        history: Option<Arc<DetectionLog>>,
     ) -> (WebcamEngine, Events) {
         let (tx, rx) = mpsc::channel();
         let capture = CaptureSession::from_launch(
@@ -519,6 +547,7 @@ mod tests {
             score_threshold: 0.5,
             classes: Vec::new(),
             on_detections: None,
+            history,
         };
         let engine = WebcamEngine::run(
             capture,
@@ -738,6 +767,87 @@ mod tests {
         let last = *inferred.last().unwrap();
         let pushed = unsafe { pushed() } as u64;
         assert!(pushed >= last, "{pushed} pushed, frame {last} inferred");
+    }
+
+    #[test]
+    fn the_history_counts_a_test_pattern_streams_detections_over_a_window() {
+        let history = Arc::new(DetectionLog::default());
+        // One cat and two dogs a frame, so the counts follow from the frames alone.
+        let detect: Detect = Box::new(|_, _, _, _, _| {
+            Ok([15, 16, 16]
+                .map(|class_id| Detection {
+                    class_id,
+                    score: 0.9,
+                    ..Detection::default()
+                })
+                .to_vec())
+        });
+        let (mut engine, events) = fake_session_with(
+            "videotestsrc is-live=true",
+            detect,
+            kataglyphis_media::capture::STALL_AFTER,
+            Some(history.clone()),
+        );
+        let inferred: Vec<u64> = (0..10)
+            .map(|_| {
+                events
+                    .recv_timeout(Duration::from_secs(20))
+                    .expect("no event within 20 s")
+                    .expect("the session ended by itself")
+                    .frame_sequence
+            })
+            .collect();
+        engine.stop();
+        let frames = 10 + events.try_iter().filter(Result::is_ok).count() as u64;
+
+        let summary = history.summary(Duration::from_secs(60), 4);
+        assert_eq!(summary.frames, frames);
+        let counts: Vec<(i64, u64, u32)> = summary
+            .counts
+            .iter()
+            .map(|c| (c.class_id, c.detections, c.peak))
+            .collect();
+        assert_eq!(counts, [(15, frames, 1), (16, 2 * frames, 2)]);
+        let ran_on = RanOn {
+            backend: "fake",
+            execution_provider: "none",
+        };
+        assert_eq!(summary.ran_on, Some(ran_on));
+        assert_eq!(summary.recent.len(), 4);
+        assert!(summary.recent.iter().all(|r| r.ran_on == ran_on));
+        assert!(summary.recent[0].frame_sequence >= *inferred.last().unwrap());
+        assert!(summary.recent[0].unix_ms > 0);
+        assert_eq!(history.summary(Duration::ZERO, 4).recent.len(), 0);
+    }
+
+    #[test]
+    fn the_history_names_the_models_backend_and_provider() {
+        let Some(model) = model() else { return };
+        let _turn = crate::model_turn();
+        let history = Arc::new(DetectionLog::default());
+        let (tx, rx) = mpsc::channel();
+        let mut engine = WebcamEngine::start(
+            EngineConfig {
+                classes: Vec::new(),
+                history: Some(history.clone()),
+                ..config(model, None)
+            },
+            Box::new(move |event| {
+                let _ = tx.send(
+                    event
+                        .expect("the session ended by itself")
+                        .execution_provider,
+                );
+            }),
+        )
+        .unwrap();
+        let provider = rx
+            .recv_timeout(Duration::from_secs(60))
+            .expect("no event within 60 s");
+        engine.stop();
+        let summary = history.summary(Duration::from_secs(600), 0);
+        assert!(summary.frames >= 1);
+        assert_eq!(summary.ran_on.map(|r| r.execution_provider), Some(provider));
     }
 
     #[derive(Debug)]

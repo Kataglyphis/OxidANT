@@ -28,6 +28,8 @@ pub use kataglyphis_inference::person_detection;
 pub use kataglyphis_text as text;
 
 #[cfg(desktop)]
+mod detection_history;
+#[cfg(desktop)]
 mod session_slot;
 #[cfg(desktop)]
 mod webcam_engine;

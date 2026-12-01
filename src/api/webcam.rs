@@ -63,6 +63,59 @@ pub struct DetectionEvent {
     pub fps: f32,
 }
 
+/// One class over a [`DetectionHistory`] window.
+pub struct ClassCount {
+    pub class_id: i64,
+    /// Detections of the class summed over every frame in the window.
+    pub detections: u64,
+    /// The most the class had in one frame.
+    pub peak: u32,
+}
+
+pub struct TimedDetection {
+    pub detection: DetectionBox,
+    /// Wall-clock time of the frame, milliseconds since the Unix epoch.
+    pub unix_ms: u64,
+    pub frame_sequence: u64,
+    pub backend: String,
+    pub execution_provider: String,
+}
+
+/// What the webcam saw over a window ending now, across sessions since the app started.
+pub struct DetectionHistory {
+    /// The window asked for, cut to the hour the history keeps.
+    pub window_ms: u64,
+    /// Inferred frames in the window, those without a detection too.
+    pub frames: u64,
+    /// By class id; counts have one-second resolution, so a window takes every second it overlaps.
+    pub counts: Vec<ClassCount>,
+    /// Newest first, at most the 256 latest boxes.
+    pub recent: Vec<TimedDetection>,
+    /// The newest frame's engine; `None` when the window holds no frame.
+    pub backend: Option<String>,
+    pub execution_provider: Option<String>,
+}
+
+/// The agent's read tool over the webcam: counts over the last `window_ms` and up to `max_recent` of its latest boxes.
+pub fn detection_history(window_ms: u64, max_recent: u32) -> DetectionHistory {
+    #[cfg(desktop)]
+    {
+        enabled::history(window_ms, max_recent)
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = max_recent;
+        DetectionHistory {
+            window_ms: window_ms.min(3_600_000),
+            frames: 0,
+            counts: Vec::new(),
+            recent: Vec::new(),
+            backend: None,
+            execution_provider: None,
+        }
+    }
+}
+
 /// The score a detection needs unless the caller sets one (hub CON235), where a threshold slider starts.
 #[flutter_rust_bridge::frb(sync)]
 pub fn default_score_threshold() -> f32 {
@@ -126,16 +179,56 @@ pub fn stop_webcam_inference() {
 
 #[cfg(desktop)]
 mod enabled {
-    use std::sync::Arc;
+    use std::sync::{Arc, LazyLock};
+    use std::time::Duration;
 
     use anyhow::Result;
     use kataglyphis_media::CameraSource;
 
-    use super::{DetectionEvent, StreamSink, WebcamStreamConfig};
+    use super::{
+        ClassCount, DetectionEvent, DetectionHistory, StreamSink, TimedDetection,
+        WebcamStreamConfig,
+    };
+    use crate::detection_history::DetectionLog;
     use crate::session_slot::SessionSlot;
     use crate::webcam_engine::{EngineConfig, TextureTarget, WebcamEngine};
 
     static ENGINE: SessionSlot<WebcamEngine> = SessionSlot::new();
+    /// Outlives each session, so the agent can still ask once the camera is off.
+    pub(super) static HISTORY: LazyLock<Arc<DetectionLog>> = LazyLock::new(Arc::default);
+
+    pub(super) fn history(window_ms: u64, max_recent: u32) -> DetectionHistory {
+        let summary = HISTORY.summary(
+            Duration::from_millis(window_ms),
+            usize::try_from(max_recent).unwrap_or(usize::MAX),
+        );
+        DetectionHistory {
+            window_ms: u64::try_from(summary.window.as_millis()).unwrap_or(u64::MAX),
+            frames: summary.frames,
+            counts: summary
+                .counts
+                .into_iter()
+                .map(|c| ClassCount {
+                    class_id: c.class_id,
+                    detections: c.detections,
+                    peak: c.peak,
+                })
+                .collect(),
+            recent: summary
+                .recent
+                .into_iter()
+                .map(|r| TimedDetection {
+                    detection: r.detection.into(),
+                    unix_ms: r.unix_ms,
+                    frame_sequence: r.frame_sequence,
+                    backend: r.ran_on.backend.to_owned(),
+                    execution_provider: r.ran_on.execution_provider.to_owned(),
+                })
+                .collect(),
+            backend: summary.ran_on.map(|r| r.backend.to_owned()),
+            execution_provider: summary.ran_on.map(|r| r.execution_provider.to_owned()),
+        }
+    }
 
     pub(super) fn start(
         config: WebcamStreamConfig,
@@ -173,6 +266,7 @@ mod enabled {
                 classes: config.classes,
                 texture,
                 on_detections: Some(Arc::new(crate::api::esp32::notify_detections)),
+                history: Some(HISTORY.clone()),
             },
             Box::new(move |event| {
                 let _ = match event {
@@ -218,6 +312,31 @@ mod tests {
         let cameras = super::list_cameras().unwrap();
         assert!(cameras.iter().all(|c| !c.name.is_empty()));
         super::stop_webcam_inference();
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn the_history_call_reads_the_engines_log() {
+        use crate::detection_history::RanOn;
+        let ran_on = RanOn {
+            backend: "ort",
+            execution_provider: "cpu",
+        };
+        let cat = crate::Detection {
+            class_id: 15,
+            score: 0.8,
+            ..crate::Detection::default()
+        };
+        super::enabled::HISTORY.record(41, ran_on, &[cat, cat]);
+        let history = super::detection_history(u64::MAX, 1);
+        assert_eq!(history.window_ms, 3_600_000);
+        assert!(history.frames >= 1);
+        let cats = history.counts.iter().find(|c| c.class_id == 15).unwrap();
+        assert!(cats.detections >= 2 && cats.peak >= 2);
+        assert_eq!(history.recent.len(), 1);
+        assert_eq!(history.recent[0].frame_sequence, 41);
+        assert_eq!(history.recent[0].detection.class_id, 15);
+        assert_eq!(history.execution_provider.as_deref(), Some("cpu"));
     }
 
     #[cfg(desktop)]
