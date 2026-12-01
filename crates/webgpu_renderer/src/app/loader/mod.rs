@@ -71,10 +71,12 @@ impl LoadProgress {
     }
 }
 
-/// A finished parse: the scene and what its glTF says about itself.
+/// A finished parse: the scene, what its glTF says about itself, and the credit to show for it.
 pub struct LoadedScene {
     pub scene: CpuScene,
     pub meta: SceneMeta,
+    /// `asset.copyright`, else, for a file, the `ATTRIBUTION.txt` beside it, as the C++ engine credits.
+    pub credit: Option<String>,
 }
 
 /// A finished load, handed out once: the request's library row and name, and the scene or why there is none.
@@ -87,9 +89,11 @@ pub struct LoadOutcome {
 /// Parses a whole .gltf or .glb in memory.
 pub(super) fn parse_bytes(bytes: &[u8], options: &LoadOptions) -> Result<LoadedScene, String> {
     let scene = load_gltf_slice_with(bytes, options).map_err(|error| format!("{error:#}"))?;
+    let meta = SceneMeta::parse(bytes);
     Ok(LoadedScene {
         scene,
-        meta: SceneMeta::parse(bytes),
+        credit: meta.copyright.clone(),
+        meta,
     })
 }
 

@@ -31,6 +31,8 @@ pub(super) struct SceneState {
     loader: SceneLoader,
     notice: Option<Notice>,
     meta: SceneMeta,
+    /// The loaded scene's credit: its `asset.copyright`, else the `ATTRIBUTION.txt` beside its file.
+    credit: Option<String>,
     /// The loaded scene's start view.
     framing: Option<Framing>,
     /// The shell's camera, whose direction and field of view a bounds fit keeps.
@@ -45,6 +47,7 @@ impl SceneState {
             loader: SceneLoader::default(),
             notice: None,
             meta: SceneMeta::default(),
+            credit: None,
             framing: None,
             base,
         }
@@ -57,7 +60,7 @@ impl SceneState {
             loaded: self.loaded,
             loading: self.loader.progress(),
             notice: self.notice.as_ref(),
-            credit: self.meta.copyright.as_deref(),
+            credit: self.credit.as_deref(),
         }
     }
 }
@@ -101,9 +104,9 @@ impl StudioApp {
         self.scene.loader.is_busy()
     }
 
-    /// The loaded scene's `asset.copyright`, which its licence asks to show.
+    /// The loaded scene's credit, which its licence asks to show: `asset.copyright`, else its folder's `ATTRIBUTION.txt`.
     pub fn scene_credit(&self) -> Option<&str> {
-        self.scene.meta.copyright.as_deref()
+        self.scene.credit.as_deref()
     }
 
     /// The loaded scene's start view and fly speed.
@@ -176,7 +179,7 @@ impl StudioApp {
 
     /// Swaps in `scene` at once, framed and lit as a load would be; no library row holds it.
     pub fn load_scene(&mut self, scene: CpuScene) {
-        self.upload_loaded(scene, SceneMeta::default());
+        self.upload_loaded(scene, SceneMeta::default(), None);
         self.scene.loaded = None;
     }
 
@@ -206,9 +209,7 @@ impl StudioApp {
             }
         };
         if let Some(row) = outcome.entry {
-            self.scene
-                .library
-                .set_credit(row, loaded.meta.copyright.clone());
+            self.scene.library.set_credit(row, loaded.credit.clone());
         }
         let entry = outcome.entry.and_then(|row| self.scene.library.entry(row));
         self.model = Some(match entry {
@@ -221,16 +222,17 @@ impl StudioApp {
                 path: outcome.name.clone(),
             },
         });
-        self.upload_loaded(loaded.scene, loaded.meta);
+        self.upload_loaded(loaded.scene, loaded.meta, loaded.credit);
         self.scene.loaded = outcome.entry;
     }
 
     /// A loaded scene's first directional light becomes the Sun, then the scene uploads without it.
-    fn upload_loaded(&mut self, mut scene: CpuScene, meta: SceneMeta) {
+    fn upload_loaded(&mut self, mut scene: CpuScene, meta: SceneMeta, credit: Option<String>) {
         if let Some(sun) = scene.take_sun() {
             self.adopt_sun(&sun);
         }
         self.upload(&scene, meta);
+        self.scene.credit = credit;
         self.renderer.set_trace_source(Arc::new(scene));
     }
 

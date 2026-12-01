@@ -61,6 +61,15 @@ pub fn credit(path: &std::path::Path, copyright: Option<String>) -> Option<Strin
         .or_else(|| attribution_credit(&read_attribution(&path.parent()?.join(ATTRIBUTION_FILE))?))
 }
 
+/// The credit for the model file at `path` before it loads: a glTF's `asset.copyright` from its JSON alone, else [`credit`]'s fallback.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn file_credit(path: &std::path::Path) -> Option<String> {
+    let copyright = (!crate::obj::is_obj_path(path))
+        .then(|| SceneMeta::read(path).copyright)
+        .flatten();
+    credit(path, copyright)
+}
+
 /// A regular file's text up to [`MAX_ATTRIBUTION_BYTES`], so a FIFO or a huge file beside a model cannot stall a load.
 #[cfg(not(target_arch = "wasm32"))]
 fn read_attribution(path: &std::path::Path) -> Option<String> {
@@ -222,6 +231,36 @@ mod tests {
         let padded = format!("{}\nAttribution: Far Away\n", "#".repeat(70 << 10));
         std::fs::write(dir.join(ATTRIBUTION_FILE), padded).unwrap();
         assert_eq!(credit(&model, None), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_file_is_credited_by_its_copyright_else_the_attribution_beside_it() {
+        let dir =
+            std::env::temp_dir().join(format!("kataglyphis-file-credit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let gltf = dir.join("scene.gltf");
+        std::fs::write(&gltf, COLOSSEUM_LIKE).unwrap();
+        // An OBJ's comment that reads like a copyright is not one.
+        let obj = dir.join("scene.OBJ");
+        std::fs::write(&obj, r#"# {"asset": {"copyright": "Not a field"}}"#).unwrap();
+        assert_eq!(file_credit(&obj), None);
+        std::fs::write(
+            dir.join(ATTRIBUTION_FILE),
+            "Attribution: Sulo456\nLicense: CC BY 4.0\n",
+        )
+        .unwrap();
+        assert_eq!(file_credit(&obj).as_deref(), Some("Sulo456, CC BY 4.0"));
+        assert_eq!(
+            file_credit(&gltf).as_deref(),
+            Some("Colosseum by Sulo456 (https://github.com/Sulo456), CC BY 4.0"),
+            "the copyright wins"
+        );
+        assert_eq!(
+            file_credit(&dir.join("missing.glb")).as_deref(),
+            Some("Sulo456, CC BY 4.0")
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

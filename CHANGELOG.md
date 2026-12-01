@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-01, a scene's credit from its ATTRIBUTION.txt: BeschleunigerBallett's BACKLOG P3)
+
+- The renderer credited from `asset.copyright` alone, so an OBJ scene, which has no such field, showed no credit in
+  the library's tooltip, the status bar or About. `kataglyphis_assets::scene_meta::file_credit` reads a file's credit
+  before a load (a glTF's copyright, else the `ATTRIBUTION.txt` beside it); the library scan and a drop take it, and a
+  file load's `LoadedScene::credit` takes `scene_meta::credit`, as the C++ engine's loader does.
+- `cxx_bridge`'s `gltf.rs` bridges `model_credit`, which the C++ library row's tooltip shows before a load.
+
 ### Added (2026-12-01, tools in the browser's chat template: part of TP-W6.7)
 
 - `kataglyphis_text_web`'s `chatIds(messages, addGenerationPrompt, tools?)` renders OpenAI-style tools through the

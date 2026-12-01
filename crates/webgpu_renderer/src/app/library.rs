@@ -49,7 +49,7 @@ pub struct LibraryEntry {
     /// The tooltip's path or URL.
     pub location: String,
     pub source: SceneSource,
-    /// The glTF `asset.copyright`, once a scan or a load has read it.
+    /// The glTF `asset.copyright`, else the `ATTRIBUTION.txt` beside the file, once a scan or a load has read it.
     pub credit: Option<String>,
 }
 

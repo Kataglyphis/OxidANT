@@ -48,6 +48,7 @@ fn every_bridge_file_keeps_the_contract() {
             "load_gltf_flat",
             "load_gltf_flat_with",
             "matching_preset",
+            "model_credit",
             "native_startup_preset",
             "new_auto_scaler",
             "oxidant_version",

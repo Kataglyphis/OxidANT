@@ -237,7 +237,7 @@ pub struct SceneStatus<'a> {
     pub loaded: Option<usize>,
     pub loading: Option<&'a LoadProgress>,
     pub notice: Option<&'a Notice>,
-    /// The loaded scene's `asset.copyright`, which CC BY asks to show.
+    /// The loaded scene's credit, `asset.copyright` else its `ATTRIBUTION.txt`, which CC BY asks to show.
     pub credit: Option<&'a str>,
 }
 

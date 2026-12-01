@@ -7,11 +7,12 @@ use kataglyphis_assets::flat::{
 use kataglyphis_assets::levels::{BlockSupport, ChainFormat};
 use kataglyphis_assets::obj::{is_obj_path, load_obj_flat};
 use kataglyphis_assets::scene::{AlphaMode, CompressedFormat, CpuSampler, CpuWrap};
+use kataglyphis_assets::scene_meta::file_credit;
 use kataglyphis_assets::LoadOptions;
 use kataglyphis_render_core::framing::{frame_for_cpp, CppPose, FramingSource, SceneCamera};
 use kataglyphis_render_core::shader_limits::{ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE};
 
-use crate::guarded;
+use crate::{guarded, nothing};
 
 #[cxx::bridge(namespace = "kataglyphis::oxidant::gltf")]
 pub mod ffi {
@@ -223,6 +224,9 @@ pub mod ffi {
         fn load_gltf_flat(path: &[u8]) -> GltfModel;
         /// `load_gltf_flat` with `options`, which the engine reads once at its start; the loader reads no environment.
         fn load_gltf_flat_with(path: &[u8], options: &GltfLoadOptions) -> GltfModel;
+        /// The credit a library row shows before a load: a glTF's `asset.copyright`, else the `ATTRIBUTION.txt`
+        /// beside the model at the UTF-8 `path`; empty for none.
+        fn model_credit(path: &[u8]) -> String;
         /// Where the camera starts on a loaded scene: framed only at its own camera, or at its bounds when `fixed`
         /// would need a far plane past 50 000 near planes; otherwise `fixed`, unframed.
         fn frame_scene(
@@ -246,6 +250,18 @@ pub fn load_gltf_flat_with(path: &[u8], options: &ffi::GltfLoadOptions) -> ffi::
     guarded(
         || model(load(path, &load_options(options))),
         loader_panicked,
+    )
+}
+
+pub fn model_credit(path: &[u8]) -> String {
+    guarded(
+        || {
+            std::str::from_utf8(path)
+                .ok()
+                .and_then(|path| file_credit(std::path::Path::new(path)))
+                .unwrap_or_default()
+        },
+        nothing,
     )
 }
 
@@ -960,6 +976,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(load_gltf_flat(&scene).credit, "Somebody, CC BY 4.0");
+        assert_eq!(model_credit(&scene), "Somebody, CC BY 4.0", "before a load");
+        assert_eq!(model_credit(b"/no/such/folder/model.glb"), "");
+        assert_eq!(model_credit(b"\xff.obj"), "", "a path that is not UTF-8");
         let failed = load_gltf_flat(b"/no/such/model.glb");
         assert_eq!((failed.active_camera, failed.bounds.valid), (-1, false));
     }

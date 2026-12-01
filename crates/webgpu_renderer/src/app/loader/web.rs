@@ -23,8 +23,8 @@ pub(super) enum State {
     Fetching(Rc<RefCell<Fetch>>, LoadOptions),
     /// Bytes in hand, parsed on the next poll so `parsing` shows for a frame first.
     Parse(Option<Arc<[u8]>>, LoadOptions),
-    /// Parsed, handed out on the next poll so `uploading` shows for a frame first.
-    Ready(Option<Result<LoadedScene, String>>),
+    /// Parsed, handed out on the next poll so `uploading` shows for a frame first; boxed, as a scene outweighs the rest.
+    Ready(Option<Box<Result<LoadedScene, String>>>),
 }
 
 impl SceneLoader {
@@ -38,7 +38,7 @@ impl SceneLoader {
             }
             SceneRequest::File(path) => {
                 let error = format!("{}: a browser tab reads no files", path.display());
-                (State::Ready(Some(Err(error))), LoadStage::Parsing)
+                (State::Ready(Some(Box::new(Err(error)))), LoadStage::Parsing)
             }
         }
     }
@@ -72,11 +72,11 @@ impl SceneLoader {
                 if result.is_err() {
                     return Some(result);
                 }
-                *state = State::Ready(Some(result));
+                *state = State::Ready(Some(Box::new(result)));
                 progress.stage = LoadStage::Uploading;
                 None
             }
-            State::Ready(result) => result.take(),
+            State::Ready(result) => result.take().map(|result| *result),
         }
     }
 }

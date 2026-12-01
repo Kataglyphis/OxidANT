@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use super::library::{LibraryEntry, ModelLibrary, SceneSource};
-use super::scene_meta::SceneMeta;
+use super::scene_meta::file_credit;
 
 /// The C++ engine's startup override: a path under `Resources/`, or absolute.
 pub const MODEL_OVERRIDE: &str = "KATAGLYPHIS_MODEL_OVERRIDE";
@@ -163,7 +163,7 @@ pub fn scan_library(roots: &SceneRoots, cwd: &Path) -> ModelLibrary {
             if recursive {
                 entry.display = display_under(root, &path).unwrap_or(entry.display);
             }
-            entry.credit = credit(&path);
+            entry.credit = file_credit(&path);
             entries.push(entry);
         }
     }
@@ -173,7 +173,7 @@ pub fn scan_library(roots: &SceneRoots, cwd: &Path) -> ModelLibrary {
 /// The library row for `path`, added unless a row reads it already: a command-line file or a drop.
 pub fn file_entry(path: &Path, cwd: &Path) -> LibraryEntry {
     let mut entry = LibraryEntry::file(path, shown(path, cwd));
-    entry.credit = credit(path);
+    entry.credit = file_credit(path);
     entry
 }
 
@@ -231,14 +231,6 @@ fn display_under(root: &Path, path: &Path) -> Option<String> {
     } else {
         format!("{}/{stem}", folders.join("/"))
     })
-}
-
-/// A glTF's credit, read from its JSON alone.
-fn credit(path: &Path) -> Option<String> {
-    let gltf = path
-        .extension()
-        .is_some_and(|extension| !extension.eq_ignore_ascii_case("obj"));
-    gltf.then(|| SceneMeta::read(path).copyright).flatten()
 }
 
 /// The path from the working directory when it lies below it.
@@ -363,6 +355,53 @@ mod tests {
             from_bb.notes[0].starts_with(MODEL_OVERRIDE),
             "{:?}",
             from_bb.notes
+        );
+    }
+
+    #[test]
+    fn a_model_without_a_copyright_is_credited_by_the_attribution_beside_it() {
+        let trees = Trees::new("credit");
+        let models = trees.path("bb/Resources/Models");
+        for folder in ["Dinosaurs", "GltfTest", "Colosseum-gltf"] {
+            std::fs::write(
+                models
+                    .join(folder)
+                    .join(kataglyphis_assets::scene_meta::ATTRIBUTION_FILE),
+                format!("Attribution: {folder} author\nLicense:     CC BY 4.0\n"),
+            )
+            .unwrap();
+        }
+        let cwd = trees.path("bb");
+        let library = scan_library(&SceneRoots::discover(&cwd, &trees.path("ox"), None), &cwd);
+        let credit_of = |display: &str| {
+            let entry = library.entries().iter().find(|e| e.display == display);
+            entry.and_then(|e| e.credit.clone())
+        };
+        assert_eq!(
+            credit_of("Dinosaurs/dinosaurs").as_deref(),
+            Some("Dinosaurs author, CC BY 4.0"),
+            "an OBJ has no copyright field"
+        );
+        assert_eq!(
+            credit_of("GltfTest/cube").as_deref(),
+            Some("GltfTest author, CC BY 4.0")
+        );
+        assert_eq!(
+            credit_of("GltfTest/sub/card"),
+            None,
+            "only the model's own folder"
+        );
+        assert_eq!(credit_of("plane"), None);
+        let colosseum = file_entry(&models.join("Colosseum-gltf/Colosseum-gltf.gltf"), &cwd);
+        assert_eq!(
+            colosseum.credit.as_deref(),
+            Some("Colosseum by Sulo456, CC BY 4.0"),
+            "the copyright wins"
+        );
+        let dropped = file_entry(&models.join("Dinosaurs/dinosaurs.obj"), &cwd);
+        assert_eq!(
+            dropped.credit.as_deref(),
+            Some("Dinosaurs author, CC BY 4.0")
         );
     }
 
