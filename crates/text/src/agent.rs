@@ -1,6 +1,8 @@
 //! The family's agent loop (OmniAccelerANT TP-W6.3): a model and its tools take turns under step, token and time
 //! budgets. Read tools run at once; a tool that acts waits for the user's approve or deny (owner, 2026-11-30). The loop
 //! is a state machine the host advances, so the browser drives it without threads; [`run_blocking`] drives it natively.
+//! Each generation gets the time left as its own `max_millis`, so it ends itself on every target; natively a timer
+//! cancels a generation that does not (owner, 2026-12-01).
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -147,6 +149,7 @@ pub struct AgentControl(Arc<Shared>);
 #[derive(Debug, Default)]
 struct Shared {
     cancelled: AtomicBool,
+    timed_out: AtomicBool,
     generation: CancelToken,
     decisions: Mutex<HashMap<String, Decision>>,
     answered: Condvar,
@@ -162,6 +165,17 @@ impl AgentControl {
 
     pub fn is_cancelled(&self) -> bool {
         self.0.cancelled.load(Ordering::SeqCst)
+    }
+
+    /// The time backstop: ends the running generation and the run with `budget`, not `cancelled`.
+    pub fn time_out(&self) {
+        self.0.timed_out.store(true, Ordering::SeqCst);
+        self.0.generation.cancel();
+        self.0.answered.notify_all();
+    }
+
+    pub fn is_timed_out(&self) -> bool {
+        self.0.timed_out.load(Ordering::SeqCst)
     }
 
     pub fn approve(&self, call_id: &str) {
@@ -195,7 +209,7 @@ impl AgentControl {
         let _ = self.0.answered.wait_timeout_while(
             guard,
             std::time::Duration::from_millis(millis),
-            |d| !d.contains_key(call_id) && !self.is_cancelled(),
+            |d| !d.contains_key(call_id) && !self.is_cancelled() && !self.is_timed_out(),
         );
     }
 }
@@ -295,7 +309,7 @@ impl Agent {
         }
         let left = self.left(now.saturating_sub(started));
         // Time also ends a run that waits for an answer; steps and tokens only stop the next generation.
-        if left.millis == 0 {
+        if left.millis == 0 || self.control.is_timed_out() {
             return self.end(out, AgentFinish::Budget);
         }
         if !self.pending.is_empty() {
@@ -318,6 +332,13 @@ impl Agent {
             tokens: self.options.max_tokens.saturating_sub(self.tokens),
             millis: self.options.max_millis.saturating_sub(elapsed),
         }
+    }
+
+    /// Wall time left now; the whole budget before the first move.
+    fn millis_left(&self, clock: &dyn Clock) -> u64 {
+        self.started.map_or(self.options.max_millis, |s| {
+            self.left(clock.now_millis().saturating_sub(s)).millis
+        })
     }
 
     fn end(&mut self, out: &mut Out<'_>, finish: AgentFinish) -> Progress {
@@ -347,6 +368,11 @@ impl Agent {
         let mut options = self.options.generation.clone();
         let capped = left.tokens < options.max_new_tokens;
         options.max_new_tokens = options.max_new_tokens.min(left.tokens);
+        options.max_millis = Some(
+            options
+                .max_millis
+                .map_or(left.millis, |m| m.min(left.millis)),
+        );
         options.tools.clone_from(&specs);
         let token = self.control.0.generation.clone();
         let result = model.generate(&self.messages, &options, &token, &mut |text| {
@@ -361,8 +387,17 @@ impl Agent {
         self.tokens = self
             .tokens
             .saturating_add(u32::try_from(result.completion_tokens).unwrap_or(u32::MAX));
-        if self.control.is_cancelled() || result.finish_reason == FinishReason::Cancelled {
+        if self.control.is_cancelled() {
             return self.end(out, AgentFinish::Cancelled);
+        }
+        let out_of_time = self.millis_left(out.clock) == 0 || self.control.is_timed_out();
+        if result.finish_reason == FinishReason::Cancelled {
+            let finish = if out_of_time {
+                AgentFinish::Budget
+            } else {
+                AgentFinish::Cancelled
+            };
+            return self.end(out, finish);
         }
         self.messages.push(ChatMessage::assistant_calls(
             result.text.clone(),
@@ -387,7 +422,7 @@ impl Agent {
         }
         match result.finish_reason {
             _ if !self.pending.is_empty() => Progress::Continue,
-            FinishReason::Length if capped => self.end(out, AgentFinish::Budget),
+            FinishReason::Length if capped || out_of_time => self.end(out, AgentFinish::Budget),
             FinishReason::Length => self.end(out, AgentFinish::Length),
             _ => self.end(out, AgentFinish::Stop),
         }
@@ -441,13 +476,10 @@ impl Agent {
         call: &ToolCall,
         clock: &dyn Clock,
     ) -> Result<String, String> {
-        let elapsed = self
-            .started
-            .map_or(0, |s| clock.now_millis().saturating_sub(s));
         let timeout = self
             .options
             .tool_timeout_millis
-            .min(self.left(elapsed).millis);
+            .min(self.millis_left(clock));
         let start = clock.now_millis();
         let outcome = tools.call(call, timeout, &self.control.0.generation);
         let took = clock.now_millis().saturating_sub(start);
@@ -506,11 +538,49 @@ pub fn run_blocking(
 ) {
     // Short, so the time budget ends a wait for an answer that never comes.
     const POLL_MILLIS: u64 = 50;
+    let _backstop = Backstop::start(agent.control.clone(), agent.millis_left(clock));
     loop {
         match agent.advance(model, tools, clock, emit) {
             Progress::Finished => return,
             Progress::Continue => {}
             Progress::WaitingForApproval(id) => agent.control.wait(&id, POLL_MILLIS),
+        }
+    }
+}
+
+/// Times the run out at its deadline, for a backend or a tool that does not end by itself; dropped, it stops waiting.
+#[cfg(not(target_arch = "wasm32"))]
+struct Backstop {
+    done: Option<std::sync::mpsc::Sender<()>>,
+    timer: Option<std::thread::JoinHandle<()>>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Backstop {
+    fn start(control: AgentControl, millis: u64) -> Self {
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        let timer = std::thread::Builder::new()
+            .name("agent-backstop".into())
+            .spawn(move || {
+                let at = std::time::Duration::from_millis(millis);
+                if wait.recv_timeout(at) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                    control.time_out();
+                }
+            })
+            .ok();
+        Self {
+            done: Some(done),
+            timer,
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for Backstop {
+    fn drop(&mut self) {
+        drop(self.done.take());
+        if let Some(timer) = self.timer.take() {
+            let _ = timer.join();
         }
     }
 }

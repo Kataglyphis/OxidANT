@@ -407,6 +407,7 @@ mod enabled {
                 })
                 .collect(),
             tool_choice,
+            max_millis: None,
         };
         (messages, options)
     }

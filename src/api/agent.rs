@@ -1,5 +1,9 @@
-//! flutter_rust_bridge surface for `kataglyphis_text::agent`: one run at a time, its events flat for Dart. Dart runs
-//! the tools: it answers each `tool_call` with `agent_tool_result`, an acting one only after the user approved it.
+//! flutter_rust_bridge surface for `kataglyphis_text::agent`: one run at a time, its events flat for Dart. Every run
+//! offers the read tools of [`agent_read_tools`], answered here in Rust; the host adds its acts and answers each
+//! with `agent_tool_result` once the user approved it (owner, 2026-12-01).
+
+use kataglyphis_text::agent::ToolRegistry;
+use kataglyphis_text::{CancelToken, ToolCall, ToolSpec};
 
 use crate::api::text::{TextMessage, TextOptions, TextSource, TextTool};
 use crate::frb_generated::StreamSink;
@@ -59,6 +63,63 @@ pub fn agent_default_options() -> AgentRunOptions {
     }
 }
 
+/// The read tools every run offers beside the host's `tools`, answered in Rust; the same names on every target.
+#[flutter_rust_bridge::frb(sync)]
+pub fn agent_read_tools() -> Vec<TextTool> {
+    crate::agent_tools::read_tools()
+        .into_iter()
+        .map(text_tool)
+        .collect()
+}
+
+/// The act a host registers to let the agent forget the detection history: once approved, the host calls
+/// `clear_detection_history` and answers through [`agent_tool_result`].
+#[flutter_rust_bridge::frb(sync)]
+pub fn agent_clear_detection_history_tool() -> TextTool {
+    text_tool(crate::agent_tools::clear_detection_history_tool())
+}
+
+fn text_tool(spec: kataglyphis_text::ToolSpec) -> TextTool {
+    TextTool {
+        name: spec.name,
+        description: spec.description,
+        parameters: spec.parameters,
+        acts: spec.acts,
+    }
+}
+
+/// The loop's tools: the read tools answered in Rust, every other name by `host`.
+pub(crate) struct AgentTools<H> {
+    pub(crate) host: H,
+}
+
+impl<H: ToolRegistry> ToolRegistry for AgentTools<H> {
+    fn tools(&self) -> Vec<ToolSpec> {
+        let mut tools = crate::agent_tools::read_tools();
+        tools.extend(self.host.tools());
+        tools
+    }
+
+    fn call(
+        &mut self,
+        call: &ToolCall,
+        timeout_millis: u64,
+        cancel: &CancelToken,
+    ) -> Result<String, String> {
+        crate::agent_tools::answer(&crate::agent_tools::Live, call)
+            .unwrap_or_else(|| self.host.call(call, timeout_millis, cancel))
+    }
+}
+
+/// A host tool may not take a read tool's name: its answers would never reach the model.
+fn shadowed_read_tool(tools: &[TextTool]) -> Option<String> {
+    let reads = crate::agent_tools::read_tools();
+    tools
+        .iter()
+        .find(|t| reads.iter().any(|r| r.name == t.name))
+        .map(|t| format!("the host's tool {:?} has a read tool's name", t.name))
+}
+
 /// Runs the agent to its end, its events into `sink`; a second run waits for the first.
 pub fn agent_run(
     source: TextSource,
@@ -67,9 +128,17 @@ pub fn agent_run(
     options: AgentRunOptions,
     sink: StreamSink<AgentEventItem>,
 ) -> Result<(), String> {
-    run::agent(source, messages, tools, options, &mut |event| {
+    let mut emit = |event: &kataglyphis_text::agent::AgentEvent| {
         let _ = sink.add(flat(event));
-    });
+    };
+    if let Some(message) = shadowed_read_tool(&tools) {
+        emit(&kataglyphis_text::agent::AgentEvent::Failed {
+            failure_kind: "invalid_options".into(),
+            message,
+        });
+        return Ok(());
+    }
+    run::agent(source, messages, tools, options, &mut emit);
     Ok(())
 }
 
@@ -188,7 +257,7 @@ mod run {
     };
     use kataglyphis_text::{CancelToken, ToolCall, ToolSpec};
 
-    use super::{AgentRunOptions, TextMessage, TextSource, TextTool};
+    use super::{AgentRunOptions, AgentTools, TextMessage, TextSource, TextTool};
 
     /// The running agent's control; a new run takes a fresh one, so a stale cancel ends nothing.
     static CONTROL: Mutex<Option<AgentControl>> = Mutex::new(None);
@@ -224,7 +293,7 @@ mod run {
         signal.notify_all();
     }
 
-    /// The host's tools: Dart runs each call and answers through `agent_tool_result`.
+    /// The host's tools: Dart runs each call and answers through `agent_tool_result`, an act once approved.
     pub(super) struct DartTools {
         pub(super) specs: Vec<ToolSpec>,
     }
@@ -298,8 +367,10 @@ mod run {
             generation,
         };
         let mut agent = Agent::new(messages, options, fresh);
-        let mut tools = DartTools {
-            specs: tools.into_iter().map(tool_spec).collect(),
+        let mut tools = AgentTools {
+            host: DartTools {
+                specs: tools.into_iter().map(tool_spec).collect(),
+            },
         };
         let ran = crate::api::text::with_text_backend(&source, |model| {
             run_blocking(&mut agent, model, &mut tools, &SystemClock::default(), emit);
@@ -344,8 +415,14 @@ mod run {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
-    use kataglyphis_text::agent::{AgentEvent, AgentFinish, BudgetLeft, ToolRegistry};
-    use kataglyphis_text::{CancelToken, ToolCall};
+    use kataglyphis_text::agent::{AgentControl, AgentEvent, AgentFinish, BudgetLeft};
+
+    /// The bridge keeps one run and its control; a test's `agent_cancel` must not end another test's run.
+    fn bridge_turn() -> std::sync::MutexGuard<'static, ()> {
+        static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        TURN.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 
     #[test]
     fn every_shared_event_flattens_to_its_kind_and_fields() {
@@ -474,6 +551,7 @@ mod tests {
 
     #[test]
     fn a_run_against_an_endpoint_streams_its_words_and_ends() {
+        let _turn = bridge_turn();
         let body = "data: {\"choices\":[{\"delta\":{\"content\":\"a cat\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
         let mut events = Vec::new();
         run::agent(
@@ -498,6 +576,7 @@ mod tests {
 
     #[test]
     fn a_run_whose_model_does_not_load_fails_with_its_kind() {
+        let _turn = bridge_turn();
         let mut events = Vec::new();
         let nowhere = TextSource {
             model_dir: Some("/absent/model".into()),
@@ -519,6 +598,7 @@ mod tests {
 
     #[test]
     fn the_defaults_and_the_tool_flag_reach_the_loop() {
+        let _turn = bridge_turn();
         let options = agent_default_options();
         assert_eq!(
             (options.max_steps, options.generation.max_new_tokens),
@@ -534,5 +614,184 @@ mod tests {
         agent_approve("nothing-runs".into());
         agent_deny("nothing-runs".into(), None);
         agent_cancel();
+    }
+    /// Answers each request in turn with the next of `bodies` as a server-sent stream.
+    fn answers(bodies: Vec<String>) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for body in bodies {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut head = [0u8; 65536];
+                let _ = stream.read(&mut head);
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn a_read_tool_the_endpoint_calls_is_answered_in_rust_without_dart() {
+        let _turn = bridge_turn();
+        let call = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"r1\",\"type\":\"function\",\"function\":{\"name\":\"webcam_status\",\"arguments\":\"{}\"}}]},\"finish_reason\":\"tool_calls\"}]}\n\ndata: [DONE]\n\n";
+        let words = "data: {\"choices\":[{\"delta\":{\"content\":\"idle\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n";
+        let mut events = Vec::new();
+        run::agent(
+            source(answers(vec![call.into(), words.into()])),
+            vec![user("is the camera on")],
+            Vec::new(),
+            agent_default_options(),
+            &mut |e| events.push(flat(e)),
+        );
+        let asked = events
+            .iter()
+            .find(|e| e.kind == AgentEventKind::ToolCall)
+            .unwrap();
+        assert_eq!(asked.name.as_deref(), Some("webcam_status"));
+        assert!(!asked.needs_approval);
+        let result = events
+            .iter()
+            .find(|e| e.kind == AgentEventKind::ToolResult)
+            .unwrap();
+        assert_eq!(result.ok, Some(true), "{events:?}");
+        let content: serde_json::Value =
+            serde_json::from_str(result.content_json.as_deref().unwrap()).unwrap();
+        assert_eq!(content["available"], cfg!(desktop));
+        assert_eq!(events.last().unwrap().finish.as_deref(), Some("stop"));
+    }
+
+    #[test]
+    fn the_read_tools_and_the_clear_act_carry_their_flags_and_no_host_tool_shadows_one() {
+        let reads = agent_read_tools();
+        assert!(!reads.is_empty() && reads.iter().all(|t| !t.acts));
+        let clear = agent_clear_detection_history_tool();
+        assert!(clear.acts && !reads.iter().any(|t| t.name == clear.name));
+        assert_eq!(shadowed_read_tool(std::slice::from_ref(&clear)), None);
+        let shadow = shadowed_read_tool(&reads[..1]).unwrap();
+        assert!(shadow.contains(&reads[0].name), "{shadow}");
+    }
+
+    /// Calls `clear_detection_history`, then `webcam_status`, then answers in words.
+    struct Asks {
+        turn: usize,
+    }
+
+    impl kataglyphis_text::TextBackend for Asks {
+        fn generate(
+            &mut self,
+            _: &[kataglyphis_text::ChatMessage],
+            _: &kataglyphis_text::GenerationOptions,
+            _: &CancelToken,
+            _: &mut dyn FnMut(&str),
+        ) -> Result<kataglyphis_text::GenerationResult, kataglyphis_text::TextError> {
+            self.turn += 1;
+            let calls = if self.turn == 1 {
+                ["clear_detection_history", "webcam_status"]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, name)| ToolCall {
+                        id: format!("a{i}"),
+                        name: (*name).into(),
+                        arguments: "{}".into(),
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            Ok(kataglyphis_text::GenerationResult {
+                text: String::new(),
+                tokens: Vec::new(),
+                finish_reason: kataglyphis_text::FinishReason::Stop,
+                prompt_tokens: 0,
+                completion_tokens: 1,
+                time_to_first_token_ms: 0.0,
+                decode_tokens_per_second: 0.0,
+                thinking_chars: 0,
+                tool_calls: calls,
+            })
+        }
+    }
+
+    /// The host's acts, recording every call that reaches it.
+    struct Host {
+        ran: Vec<String>,
+    }
+
+    impl ToolRegistry for Host {
+        fn tools(&self) -> Vec<kataglyphis_text::ToolSpec> {
+            vec![crate::agent_tools::clear_detection_history_tool()]
+        }
+
+        fn call(&mut self, call: &ToolCall, _: u64, _: &CancelToken) -> Result<String, String> {
+            self.ran.push(call.name.clone());
+            Ok("{\"cleared\":true}".into())
+        }
+    }
+
+    /// Runs `Asks` until the act waits, answers it with `decide`, and returns the host's calls and the results.
+    fn gated(decide: impl Fn(&AgentControl, &str)) -> (Vec<String>, Vec<AgentEvent>) {
+        use kataglyphis_text::agent::{Agent, Progress, SystemClock};
+        let control = AgentControl::default();
+        let mut agent = Agent::new(
+            vec![kataglyphis_text::ChatMessage::user("forget it all")],
+            kataglyphis_text::agent::AgentOptions::default(),
+            control.clone(),
+        );
+        let (mut model, clock) = (Asks { turn: 0 }, SystemClock::default());
+        let mut tools = AgentTools {
+            host: Host { ran: Vec::new() },
+        };
+        let mut events = Vec::new();
+        let mut waits = 0;
+        loop {
+            match agent.advance(&mut model, &mut tools, &clock, &mut |e| {
+                events.push(e.clone());
+            }) {
+                Progress::Finished => break,
+                Progress::Continue => {}
+                Progress::WaitingForApproval(id) => {
+                    waits += 1;
+                    assert!(tools.host.ran.is_empty(), "an act ran before its answer");
+                    // Asked twice: a wait without an answer runs nothing.
+                    if waits > 1 {
+                        decide(&control, &id);
+                    }
+                }
+            }
+        }
+        let results = events
+            .into_iter()
+            .filter(|e| matches!(e, AgentEvent::ToolResult { .. }))
+            .collect();
+        (tools.host.ran, results)
+    }
+
+    #[test]
+    fn no_act_runs_without_approve_and_the_read_beside_it_runs_at_once() {
+        let (ran, results) = gated(|control, id| control.deny(id, Some("keep it".into())));
+        assert!(ran.is_empty(), "a denied act reached the host: {ran:?}");
+        let AgentEvent::ToolResult { ok, error, .. } = &results[0] else {
+            unreachable!()
+        };
+        assert!(!ok && error.as_deref().unwrap().contains("keep it"));
+        let AgentEvent::ToolResult {
+            ok, content_json, ..
+        } = &results[1]
+        else {
+            unreachable!()
+        };
+        assert!(*ok && content_json.contains("available"), "{content_json}");
+
+        let (ran, results) = gated(AgentControl::approve);
+        assert_eq!(ran, ["clear_detection_history"]);
+        assert!(matches!(
+            &results[0],
+            AgentEvent::ToolResult { ok: true, .. }
+        ));
     }
 }

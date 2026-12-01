@@ -117,12 +117,34 @@ fn assert_empty(root: &Path) {
 #[test]
 fn the_compiled_lock_offers_smollm2() {
     let models = catalog();
-    assert_eq!(models.len(), read_lock(LLM_LOCK).expect("lock").len());
+    let here = read_lock(LLM_LOCK)
+        .expect("lock")
+        .into_iter()
+        .filter(LockedModel::runs_here)
+        .count();
+    assert_eq!(models.len(), here);
     let smol = models.first().expect("a model");
     assert_eq!(smol.name(), Some("smollm2_135m_instruct-cpu"));
     assert!(smol
         .url
         .starts_with("https://github.com/Kataglyphis/ModelANT/releases/download/"));
+}
+
+#[test]
+fn a_directml_model_runs_only_on_windows() {
+    assert!(!runs_on(Some("qwen3_0_6b-dml"), false));
+    assert!(runs_on(Some("qwen3_0_6b-dml"), true));
+    assert!(runs_on(Some("qwen3_0_6b-cpu"), false));
+    assert!(!runs_on(None, true), "a row that is no archive is no model");
+    let offered: Vec<_> = catalog()
+        .into_iter()
+        .filter_map(|m| m.name().map(str::to_owned))
+        .collect();
+    assert_eq!(
+        offered.iter().any(|name| name.ends_with("-dml")),
+        cfg!(windows) && LLM_LOCK.contains("-dml.tar"),
+        "{offered:?}"
+    );
 }
 
 #[test]

@@ -8,12 +8,24 @@ source "${root}/scripts/linux/lib/antfrastructure.sh"
 fetcher="$(antfrastructure_path linux/scripts/lib/fetch-data-lock.py)"
 lock="${root}/resources/models/models.lock"
 extract=()
+only=()
 # Packaging calls this for what a bundle carries, so the language models and the scenes come only on request.
 case "${1-}" in
     --llm)
         shift
         lock="${root}/resources/models/llm.lock"
         extract=(--extract)
+        # DirectML runs only on Windows, so elsewhere a -dml archive is left out unless the caller names one.
+        case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ;; *)
+            if [[ " $* " != *" --only "* ]]; then
+                while read -r sha file _; do
+                    [[ -z "${sha}" || "${sha}" == \#* || "${file}" == *-dml.t* ]] && continue
+                    name="${file%.tgz}"
+                    only+=(--only "${name%.tar.*}")
+                done < "${lock}"
+            fi
+            ;;
+        esac
         ;;
     --scenes)
         shift
@@ -21,4 +33,4 @@ case "${1-}" in
         extract=(--extract)
         ;;
 esac
-exec python3 -I "${fetcher}" --lock "${lock}" "${extract[@]}" "$@"
+exec python3 -I "${fetcher}" --lock "${lock}" "${extract[@]}" "${only[@]}" "$@"

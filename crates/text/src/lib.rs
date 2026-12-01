@@ -81,6 +81,9 @@ pub struct GenerationOptions {
     /// The functions the model may call.
     pub tools: Vec<ToolSpec>,
     pub tool_choice: ToolChoice,
+    /// The generation's wall time from its call, prefill included; past it the reply ends after its current token
+    /// with `finish_reason` length, so an agent's time budget ends the generation on every backend.
+    pub max_millis: Option<u64>,
 }
 
 impl Default for GenerationOptions {
@@ -95,6 +98,7 @@ impl Default for GenerationOptions {
             stop: Vec::new(),
             tools: Vec::new(),
             tool_choice: ToolChoice::Auto,
+            max_millis: None,
         }
     }
 }

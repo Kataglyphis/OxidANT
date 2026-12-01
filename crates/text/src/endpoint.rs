@@ -545,6 +545,7 @@ impl TextBackend for Endpoint {
     ) -> Result<GenerationResult, TextError> {
         check_request(messages, options)?;
         cancel.reset();
+        let deadline = time_budget_end(options);
         let body = self.chat_body(messages, options)?;
         let start = Instant::now();
         let incoming = self.stream_lines(body)?;
@@ -555,8 +556,11 @@ impl TextBackend for Endpoint {
         let (mut pieces, mut first, mut finished, mut usage) = (0usize, start, false, None);
         'read: loop {
             let line = incoming.recv_timeout(CANCEL_POLL);
-            if cancel.is_cancelled() {
-                result.finish_reason = FinishReason::Cancelled;
+            if let Some(reason) = cut_short(cancel, deadline) {
+                if reason == FinishReason::Cancelled || !finished {
+                    result.finish_reason = reason;
+                }
+                finished |= reason == FinishReason::Length;
                 break;
             }
             let line = match line {
@@ -611,6 +615,24 @@ impl TextBackend for Endpoint {
         result.decode_tokens_per_second = decode_rate(completion, first.elapsed().as_secs_f64());
         Ok(result)
     }
+}
+
+/// When the options' `max_millis`, counted from now, runs out.
+fn time_budget_end(options: &GenerationOptions) -> Option<Instant> {
+    options
+        .max_millis
+        .map(|millis| Instant::now() + Duration::from_millis(millis))
+}
+
+/// Why a stream ends before its next line: a cancel, or the time budget, which ends it as length. Checked each poll,
+/// so a silent server cannot hold the run past its time.
+fn cut_short(cancel: &CancelToken, deadline: Option<Instant>) -> Option<FinishReason> {
+    if cancel.is_cancelled() {
+        return Some(FinishReason::Cancelled);
+    }
+    deadline
+        .is_some_and(|d| Instant::now() >= d)
+        .then_some(FinishReason::Length)
 }
 
 #[cfg(test)]

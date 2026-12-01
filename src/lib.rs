@@ -5,6 +5,7 @@
 // The owner's hard gate on function size; clippy.toml holds the limit.
 #![warn(clippy::too_many_lines)]
 
+mod agent_tools;
 pub mod api;
 #[cfg(any(target_os = "linux", windows))]
 pub mod detector_profile;

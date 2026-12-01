@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use crate::Detection;
 
@@ -106,14 +106,6 @@ fn add_frame(bucket: &mut Bucket, frame: &[(i64, u32)]) {
     }
 }
 
-fn unix_ms_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| {
-            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-        })
-}
-
 impl DetectionLog {
     fn locked(&self) -> MutexGuard<'_, Log> {
         self.log
@@ -125,7 +117,7 @@ impl DetectionLog {
     pub(crate) fn record(&self, frame_sequence: u64, ran_on: RanOn, detections: &[Detection]) {
         self.record_at(
             Instant::now(),
-            unix_ms_now(),
+            crate::utils::unix_ms_now(),
             frame_sequence,
             ran_on,
             detections,
@@ -177,6 +169,13 @@ impl DetectionLog {
         while log.recent.len() > MAX_RECENT {
             log.recent.pop_front();
         }
+    }
+
+    /// Forgets every frame and box; the agent's `clear_detection_history`, once the user approved it.
+    pub(crate) fn clear(&self) {
+        let mut log = self.locked();
+        log.buckets.clear();
+        log.recent.clear();
     }
 
     /// The window ending now, with at most `max_recent` of its latest boxes.
@@ -321,6 +320,20 @@ mod tests {
             "{}",
             summary.frames
         );
+    }
+
+    #[test]
+    fn a_clear_forgets_every_frame_and_box() {
+        let log = DetectionLog::default();
+        log.record(1, CPU, &[of(15)]);
+        log.clear();
+        let summary = log.summary(Duration::from_secs(60), 10);
+        assert_eq!(
+            (summary.frames, summary.counts.len(), summary.recent.len()),
+            (0, 0, 0)
+        );
+        log.record(2, CUDA, &[of(16)]);
+        assert_eq!(log.summary(Duration::from_secs(60), 10).ran_on, Some(CUDA));
     }
 
     #[test]

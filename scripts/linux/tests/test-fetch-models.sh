@@ -16,9 +16,25 @@ seen="$(python3 -I -c 'import sys; print(sys.argv[1])' "${repo}")"
 
 t_case 'each flag names its lock, and the archives unpack'
 t_assert_eq "--lock ${seen}/resources/models/models.lock --dest out" "$(fetch --dest out)" 'the models, as files'
-t_assert_eq "--lock ${seen}/resources/models/llm.lock --extract" "$(fetch --llm)" 'the language models'
+t_assert_eq "--lock ${seen}/resources/models/llm.lock --extract --only x" "$(fetch --llm --only x)" \
+    'the language models, a named one alone'
 t_assert_eq "--lock ${seen}/resources/scenes/scenes.lock --extract --only Colosseum-web" \
     "$(fetch --scenes --only Colosseum-web)" 'the scenes, the rest of the line passed on'
+
+t_case 'off Windows --llm names every archive but the DirectML ones, which only Windows runs'
+expected="--lock ${seen}/resources/models/llm.lock --extract"
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) ;; *)
+    for name in $(awk '!/^#/ && NF == 3 && $2 !~ /-dml\.tar/ { sub(/\.tar\..*$/, "", $2); print $2 }' \
+        "${repo}/resources/models/llm.lock"); do
+        expected+=" --only ${name}"
+    done
+    t_assert_contains "${expected}" '--only qwen3_0_6b-cpu' 'the int4 CPU directory'
+    t_assert_eq 0 "$(grep -c -- '-dml' <<< "${expected}")" 'no DirectML directory'
+    ;;
+esac
+t_assert_eq "${expected}" "$(fetch --llm)" 'the rows this host runs, in lock order'
+t_assert_eq 1 "$(grep -c 'qwen3_0_6b-dml.tar.xz  *https://' "${repo}/resources/models/llm.lock")" \
+    'the DirectML row stays in the lock for Windows'
 
 t_case 'the scene lock pins both Colosseums by SHA-256, in the format the fetcher reads'
 rows="$(grep -v '^#' "${repo}/resources/scenes/scenes.lock")"
