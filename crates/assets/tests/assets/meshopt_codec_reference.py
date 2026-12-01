@@ -238,9 +238,9 @@ def main() -> None:
                 case["filter"] = filter_name
             written.append({**case, "stream": stream.hex(), "decoded": decoded.hex()})
     check_coverage(written)
-    lines = [f'  "source": "meshoptimizer 1.3 (meshoptimizer-1.3.tar.gz, SHA-256 {SHA256}): each stream from its '
-             'encoder, each decoded from its scalar decoder, which its SIMD decoder matches; written by '
-             'meshopt_codec_reference.py",', '  "cases": [']
+    lines = [(f'  "source": "meshoptimizer 1.3 (meshoptimizer-1.3.tar.gz, SHA-256 {SHA256}): each stream from its '
+              'encoder, each decoded from its scalar decoder, which its SIMD decoder matches; written by '
+              'meshopt_codec_reference.py",'), '  "cases": [']
     for i, case in enumerate(written):
         head = json.dumps({k: v for k, v in case.items() if k not in ("stream", "decoded")})[:-1]
         end = "," if i + 1 < len(written) else ""

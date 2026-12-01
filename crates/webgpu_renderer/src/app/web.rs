@@ -369,14 +369,31 @@ mod tests {
 
     #[test]
     fn every_file_the_worker_precaches_ships_and_each_icon_has_its_declared_size() {
-        let web = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
+        // Embedded, not read from CARGO_MANIFEST_DIR: a staged cross-built suite runs without the tree.
+        const SHIPPED: [(&str, &[u8]); 5] = [
+            ("index.html", include_bytes!("../../web/index.html")),
+            ("manifest.json", include_bytes!("../../web/manifest.json")),
+            (
+                "icons/icon-192.png",
+                include_bytes!("../../web/icons/icon-192.png"),
+            ),
+            (
+                "icons/icon-512.png",
+                include_bytes!("../../web/icons/icon-512.png"),
+            ),
+            ("icons/icon.svg", include_bytes!("../../web/icons/icon.svg")),
+        ];
+        let shipped = |path: &str| SHIPPED.iter().find(|(name, _)| *name == path).map(|f| f.1);
         let precached: Vec<&str> = WORKER
             .lines()
             .filter_map(|line| line.trim().strip_prefix("'./")?.strip_suffix("',"))
             .collect();
         assert!(precached.contains(&"index.html"), "{precached:?}");
         for path in &precached {
-            assert!(web.join(path).is_file(), "sw.js precaches {path}");
+            assert!(
+                shipped(path).is_some(),
+                "sw.js precaches {path}, which SHIPPED lacks"
+            );
         }
         let manifest: serde_json::Value =
             serde_json::from_str(MANIFEST).expect("manifest.json parses");
@@ -389,7 +406,7 @@ mod tests {
         for icon in icons {
             let src = icon["src"].as_str().expect("src");
             assert!(precached.contains(&src), "sw.js precaches the icon {src}");
-            let bytes = std::fs::read(web.join(src)).expect("the icon ships");
+            let bytes = shipped(src).expect("the icon ships");
             if icon["type"] == "image/png" {
                 let side =
                     |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().expect("IHDR"));
