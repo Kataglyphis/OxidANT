@@ -58,6 +58,10 @@ its open work is here.
 
 ## P2 — medium
 
+- [ ] **The pre-push suites stop a Git Bash push** (S, ★★). `pre-push-checks.sh` runs every `scripts/linux/tests/test-*.sh`
+      on the host, and on Git Bash (2026-12-01) `test-gpu-clean-host-env.sh` dies forking under `LD_PRELOAD=/wrong`
+      and `test-profile-gpu-packages.sh` finds no `dpkg-deb`, so every push goes through the image. Done when
+      image-only suites skip loudly on Git Bash as the hub's do (hub 3e0667f1) and a Git Bash push passes the hook.
 - [ ] **Close the mutation gaps the first weekly run found** (M, ★★). Run 46508210070 (2026-11-30, `:latest` with
       cargo-mutants 27.1.0) scored all six groups and `docs/testing.md` holds its counts. Missed against the
       2026-10-15 table: camera 20 (was 11), media 22 (was 12), capture 29, arrival 6 (was 4), network 4 (was 3),
