@@ -20,7 +20,7 @@ pub enum AgentEventKind {
     Failed,
 }
 
-/// One agent event; `kind` says which fields it sets, as `docs/text.md` § The agent loop lists them.
+/// One agent event; `kind` says which fields it sets, as the text guide's *Tool calls and the agent loop* lists them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AgentEventItem {
     pub kind: AgentEventKind,

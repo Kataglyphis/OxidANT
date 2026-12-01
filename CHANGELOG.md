@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-01, a bridge doc comment names no `docs/` path: OmniAccelerANT TP-W6.4)
+
+- `AgentEventItem`'s comment pointed at `docs/text.md`, which frb copies into OmniAccelerANT's `lib/src/rust/`,
+  where the hub's doc-links gate found no such page. It names the guide's heading instead.
+
 ### Fixed (2026-12-01, a scene's credit from its ATTRIBUTION.txt: BeschleunigerBallett's BACKLOG P3)
 
 - The renderer credited from `asset.copyright` alone, so an OBJ scene, which has no such field, showed no credit in
