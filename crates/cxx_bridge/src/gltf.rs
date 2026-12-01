@@ -10,6 +10,7 @@ use kataglyphis_assets::scene::{AlphaMode, CompressedFormat, CpuSampler, CpuWrap
 use kataglyphis_assets::scene_meta::file_credit;
 use kataglyphis_assets::LoadOptions;
 use kataglyphis_render_core::framing::{frame_for_cpp, CppPose, FramingSource, SceneCamera};
+use kataglyphis_render_core::load_notice::{self, LoadStage};
 use kataglyphis_render_core::shader_limits::{ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE};
 
 use crate::{guarded, nothing};
@@ -219,6 +220,15 @@ pub mod ffi {
         blocks: GltfBlockSupport,
     }
 
+    /// `LoadStage`, where a load is.
+    #[derive(Debug)]
+    #[repr(u8)]
+    enum LoadStage {
+        Fetching = 0,
+        Parsing = 1,
+        Uploading = 2,
+    }
+
     extern "Rust" {
         /// Parses the .gltf, .glb or .obj at the UTF-8 `path` with OxidANT's loaders, flattened for the engine.
         fn load_gltf_flat(path: &[u8]) -> GltfModel;
@@ -235,6 +245,10 @@ pub mod ffi {
             bounds: &GltfBounds,
             fixed: &CameraPose,
         ) -> SceneFraming;
+        /// The status bar's line for a load in flight of the UTF-8 `name`; a negative or NaN `fraction` counts nothing.
+        fn load_progress_text(name: &[u8], stage: LoadStage, fraction: f32) -> String;
+        /// The error notice a failed load of the UTF-8 `name` leaves, with the UTF-8 `error`.
+        fn load_failed_text(name: &[u8], error: &[u8]) -> String;
     }
 }
 
@@ -362,6 +376,33 @@ pub fn frame_scene(
     guarded(
         || framing(cameras, active_camera, bounds, fixed),
         kept_on_panic(fixed),
+    )
+}
+
+pub fn load_progress_text(name: &[u8], stage: ffi::LoadStage, fraction: f32) -> String {
+    guarded(
+        || {
+            let stage = match stage {
+                ffi::LoadStage::Fetching => LoadStage::Fetching,
+                ffi::LoadStage::Uploading => LoadStage::Uploading,
+                _ => LoadStage::Parsing,
+            };
+            let counted = (fraction >= 0.0).then_some(fraction);
+            load_notice::progress_text(&String::from_utf8_lossy(name), stage, counted)
+        },
+        nothing,
+    )
+}
+
+pub fn load_failed_text(name: &[u8], error: &[u8]) -> String {
+    guarded(
+        || {
+            load_notice::failed_text(
+                &String::from_utf8_lossy(name),
+                &String::from_utf8_lossy(error),
+            )
+        },
+        nothing,
     )
 }
 
@@ -582,6 +623,36 @@ mod tests {
 
     use super::*;
     use crate::diagnostics::{ffi::LogLevel, take_log_records};
+
+    #[test]
+    fn the_load_lines_are_render_cores() {
+        assert_eq!(
+            load_progress_text(b"card", ffi::LoadStage::Parsing, -1.0),
+            "Loading card  \u{b7}  parsing"
+        );
+        assert_eq!(
+            load_progress_text(b"Colosseum", ffi::LoadStage::Fetching, 0.424),
+            load_notice::progress_text("Colosseum", LoadStage::Fetching, Some(0.424))
+        );
+        assert_eq!(
+            load_progress_text(b"Colosseum", ffi::LoadStage::Fetching, f32::NAN),
+            "Loading Colosseum  \u{b7}  downloading",
+            "an uncounted fetch"
+        );
+        assert_eq!(
+            load_progress_text(b"card", ffi::LoadStage::Uploading, 0.0),
+            "Loading card  \u{b7}  uploading"
+        );
+        assert_eq!(
+            load_failed_text(b"broken", b"EOF while parsing"),
+            "Could not load broken: EOF while parsing"
+        );
+        assert_eq!(
+            load_failed_text(b"card\xff", b"x"),
+            "Could not load card\u{fffd}: x",
+            "a name that is no UTF-8 still reads"
+        );
+    }
 
     #[test]
     fn each_alpha_mode_crosses_as_alpha_mode_slangs_code() {

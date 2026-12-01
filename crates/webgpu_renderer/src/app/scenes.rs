@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use glam::{Vec3, Vec4};
+use kataglyphis_render_core::load_notice;
 
 use super::framing::{self, Framing};
 use super::library::{ModelLibrary, SceneSource};
@@ -201,9 +202,9 @@ impl StudioApp {
             Ok(loaded) => loaded,
             Err(error) => {
                 log::error!("Failed to load {}: {error}", outcome.name);
-                self.scene.notice = Some(Notice::Error(format!(
-                    "Could not load {}: {error}",
-                    outcome.name
+                self.scene.notice = Some(Notice::Error(load_notice::failed_text(
+                    &outcome.name,
+                    &error,
                 )));
                 return;
             }

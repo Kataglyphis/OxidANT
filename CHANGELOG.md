@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-01, a failed load and load progress on the C++ notice line: BeschleunigerBallett's BACKLOG ideas)
+
+- `kataglyphis_render_core::load_notice`: `LoadStage` (moved from the renderer, re-exported at `app::loader`),
+  `progress_text` (`Loading Colosseum  ·  42 %`) and `failed_text` (`Could not load Colosseum: HTTP 404`), which the
+  renderer's `LoadProgress::text` and failed load use. `cxx_bridge`'s `gltf.rs` bridges both as `load_progress_text`
+  and `load_failed_text`, so the C++ status bar shows the same lines.
+
 ### Added (2026-12-01, llguidance and the agent loop in the browser: TP-W6.7, hub CON316)
 
 - `kataglyphis_text_web` builds llguidance 1.2.0, GenAI's version, for wasm32. `WebChat` masks each draw of the hub's

@@ -7,6 +7,8 @@ mod web;
 
 use std::path::PathBuf;
 
+use kataglyphis_render_core::load_notice;
+
 use super::scene_meta::SceneMeta;
 use crate::asset::gltf_loader::{load_gltf_slice_with, LoadOptions};
 use crate::scene::CpuScene;
@@ -38,13 +40,7 @@ pub enum SceneRequest {
     Url(String),
 }
 
-/// Where a load is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LoadStage {
-    Fetching,
-    Parsing,
-    Uploading,
-}
+pub use kataglyphis_render_core::load_notice::LoadStage;
 
 /// A load's progress, for the status bar and the viewport chip.
 #[derive(Clone, Debug, PartialEq)]
@@ -59,15 +55,7 @@ pub struct LoadProgress {
 impl LoadProgress {
     /// `Loading Colosseum  ·  42 %`, or the stage when nothing is counted.
     pub fn text(&self) -> String {
-        let detail = match (self.stage, self.fraction) {
-            (LoadStage::Fetching, Some(fraction)) => {
-                format!("{:.0} %", (fraction * 100.0).clamp(0.0, 100.0))
-            }
-            (LoadStage::Fetching, None) => "downloading".to_owned(),
-            (LoadStage::Parsing, _) => "parsing".to_owned(),
-            (LoadStage::Uploading, _) => "uploading".to_owned(),
-        };
-        format!("Loading {}  ·  {detail}", self.name)
+        load_notice::progress_text(&self.name, self.stage, self.fraction)
     }
 }
 
