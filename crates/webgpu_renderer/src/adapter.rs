@@ -7,16 +7,8 @@ pub const ADAPTER_ENV: &str = "KATAGLYPHIS_ADAPTER";
 /// Ends the flags: what follows is positional, an `--adapter` too.
 pub const FLAG_TERMINATOR: &str = "--";
 
-/// What kind of GPU an adapter is, as far as its backend tells.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum AdapterClass {
-    Discrete,
-    Integrated,
-    Virtual,
-    Cpu,
-    #[default]
-    Unknown,
-}
+// Moved to kataglyphis_render_core, which the C++ engine links without wgpu.
+pub use kataglyphis_render_core::adapter_class::AdapterClass;
 
 /// What a browser's `GPUAdapterInfo` says; wgpu keeps only its description, which Chrome leaves empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

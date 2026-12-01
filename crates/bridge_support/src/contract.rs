@@ -1,6 +1,7 @@
 //! The bridge contract as checks on source text, which each bridge's `contract.rs` runs over its own files: one bridge
 //! per file in its area's namespace, every bridged function one `guarded` call with errors as values, text from C++
-//! as bytes, no call into C++, `unsafe_code` allowed only on a bridge's generated glue, and a crate root's lint policy.
+//! as bytes, no C++ keyword as a parameter name, no call into C++, `unsafe_code` allowed only on a bridge's generated
+//! glue, and a crate root's lint policy.
 
 use std::path::Path;
 
@@ -131,6 +132,21 @@ pub fn is_text(parameter_type: &str) -> bool {
         .any(|token| matches!(token, "str" | "String" | "CxxString"))
 }
 
+/// C++'s keywords: cxx copies a bridged parameter's name into the generated header.
+const CPP_KEYWORDS: &str = "alignas alignof and asm auto bitand bitor bool case catch char class compl concept const_cast \
+    consteval constexpr constinit co_await co_return co_yield decltype default delete double \
+    dynamic_cast explicit export float friend goto inline int long mutable namespace new noexcept not \
+    nullptr operator or private protected public register reinterpret_cast requires short signed sizeof \
+    static_assert static_cast switch template this throw try typedef typeid typename union unsigned \
+    volatile void using wchar_t char8_t char16_t char32_t thread_local xor xor_eq and_eq or_eq not_eq";
+
+/// Whether a name is a C++ keyword.
+pub fn is_cpp_keyword(name: &str) -> bool {
+    CPP_KEYWORDS
+        .split_whitespace()
+        .any(|keyword| keyword == name)
+}
+
 /// The 1-based lines that name `unsafe_code` other than a crate root's lint or an allowance directly on a bridge.
 pub fn stray_unsafe_lines(text: &str) -> Vec<usize> {
     let lines: Vec<&str> = text.lines().map(str::trim).collect();
@@ -195,7 +211,12 @@ fn signature_violations(stem: &str, name: &str, parameters: &str, returns: &str)
         .map(str::trim)
         .filter(|p| !p.is_empty())
     {
-        let parameter_type = parameter.split_once(':').map_or("", |(_, ty)| ty);
+        let (parameter_name, parameter_type) = parameter.split_once(':').unwrap_or(("", ""));
+        if is_cpp_keyword(parameter_name.trim()) {
+            found.push(format!(
+                "{stem}::{name}'s parameter is a C++ keyword: {parameter}"
+            ));
+        }
         if is_text(parameter_type) {
             found.push(format!(
                 "{stem}::{name} takes text, not UTF-8 bytes: {parameter}"
@@ -255,7 +276,7 @@ pub mod ffi {{
     extern "Rust" {{
         /// A doc comment with a (parenthesis) and a ; in it.
         fn text(path: &str, name: String) -> Result<u8>;
-        fn unguarded(path: &[u8]) -> u8;
+        fn unguarded(path: &[u8], class: u8) -> u8;
     }}
     unsafe extern "C++" {{
         fn callback(value: u8);
@@ -281,10 +302,12 @@ pub fn unguarded(path: &[u8]) -> u8 {{
             "area::text takes text, not UTF-8 bytes: path: &str",
             "area::text takes text, not UTF-8 bytes: name: String",
             "area::text's body is not one guarded() call",
+            "area::unguarded's parameter is a C++ keyword: class: u8",
             "area::unguarded's body is not one guarded() call",
         ];
         assert_eq!(found, expected);
         assert!(!is_text("&[u8]") && !is_text("&'static [u8]") && is_text("&'static str"));
+        assert!(is_cpp_keyword("new") && is_cpp_keyword("this") && !is_cpp_keyword("adapter"));
         assert_eq!(bridged(&breaches), ["text", "unguarded"]);
     }
 

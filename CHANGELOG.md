@@ -26,6 +26,17 @@ on 2026-09-15, verbatim. Nothing was deleted.
   samples a pixel drew. `path_tracing_splits_a_frame_without_changing_its_mean` (`tests/traced_modes.rs`) is the twin
   of the C++ `GoldenRender.PathTracingSplitsAFrameWithoutChangingItsMean`.
 
+### Changed (2026-12-01, the startup preset crosses the bridge: BeschleunigerBallett's adapter quality presets)
+
+- `AdapterClass` moved, unchanged, from `webgpu_renderer`'s `adapter.rs` to `kataglyphis_render_core::adapter_class`,
+  and `quality::for_adapter` to `kataglyphis_render_core::quality`; the renderer re-exports both under their old paths.
+- `cxx_bridge`'s `quality.rs` bridges `AdapterClass` and `native_startup_preset`: `for_adapter` outside a browser, so the
+  C++ editor starts at the preset this renderer starts at natively (High on every class today); a stray class is
+  Unknown, a panic High.
+- `bridge_support`'s contract rejects a bridged parameter named after a C++ keyword (`is_cpp_keyword`): cxx copies the
+  name into the generated header, and `native_startup_preset(class: AdapterClass)` passed `cargo test` but broke the
+  engine's C++ compile.
+
 ### Added (2026-11-30, the web demo on a phone, installable and offline: BeschleunigerBallett's mobile-view and PWA items)
 
 - The compact editor (`ui/editor/compact.rs`): a window under 520 points, or under 480 points high beneath a finger

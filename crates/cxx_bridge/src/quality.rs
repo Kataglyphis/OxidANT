@@ -1,9 +1,12 @@
 //! The Renderer tab's quality presets both renderers share, in the C++ namespace `kataglyphis::oxidant::quality`:
-//! each preset's label and knobs in the editor's order, and the preset a set of knobs is at, all
-//! `kataglyphis_render_core::quality`'s.
+//! each preset's label and knobs in the editor's order, the preset a set of knobs is at and the one a native viewer
+//! starts at on an adapter, all `kataglyphis_render_core::quality`'s.
 
+use kataglyphis_render_core::adapter_class::AdapterClass as CoreClass;
 use kataglyphis_render_core::fxaa_mode::FxaaMode as CoreFxaaMode;
-use kataglyphis_render_core::quality::{QualityKnobs as CoreKnobs, QualityPreset as CorePreset};
+use kataglyphis_render_core::quality::{
+    for_adapter, QualityKnobs as CoreKnobs, QualityPreset as CorePreset,
+};
 use kataglyphis_render_core::raster_path::RasterPath as CoreRasterPath;
 use kataglyphis_render_core::render_scale::RenderScale;
 
@@ -26,6 +29,17 @@ pub mod ffi {
         Off = 0,
         Deferred = 1,
         Always = 2,
+    }
+
+    /// `AdapterClass`'s kinds of GPU, which the engine reads from its Vulkan device type.
+    #[derive(Debug)]
+    #[repr(u8)]
+    enum AdapterClass {
+        Discrete = 0,
+        Integrated = 1,
+        Virtual = 2,
+        Cpu = 3,
+        Unknown = 4,
     }
 
     /// The presets, in the editor's order.
@@ -76,6 +90,8 @@ pub mod ffi {
         /// The preset `knobs` are at, else Custom; Auto's moving scale is not compared, and an unknown path or mode
         /// is Custom.
         fn matching_preset(knobs: QualityKnobs) -> PresetMatch;
+        /// The preset a native viewer starts at on `adapter`'s class, as Rust's does; a stray class is Unknown.
+        fn native_startup_preset(adapter: AdapterClass) -> QualityPreset;
     }
 }
 
@@ -108,6 +124,24 @@ pub fn matching_preset(knobs: ffi::QualityKnobs) -> ffi::PresetMatch {
         },
         |_| CUSTOM,
     )
+}
+
+/// `for_adapter` outside a browser; a panic starts at High, the defaults.
+pub fn native_startup_preset(adapter: ffi::AdapterClass) -> ffi::QualityPreset {
+    guarded(
+        || bridged_preset(for_adapter(core_class(adapter), false)),
+        |_| ffi::QualityPreset::High,
+    )
+}
+
+fn core_class(class: ffi::AdapterClass) -> CoreClass {
+    match class {
+        ffi::AdapterClass::Discrete => CoreClass::Discrete,
+        ffi::AdapterClass::Integrated => CoreClass::Integrated,
+        ffi::AdapterClass::Virtual => CoreClass::Virtual,
+        ffi::AdapterClass::Cpu => CoreClass::Cpu,
+        _ => CoreClass::Unknown,
+    }
 }
 
 /// What a panic and knobs no preset sets answer.
@@ -244,6 +278,21 @@ mod tests {
         ] {
             knobs.fxaa = mode;
             assert_eq!(core(knobs).map(|knobs| knobs.fxaa), Some(core_mode));
+        }
+    }
+
+    #[test]
+    fn a_native_viewer_starts_at_high_on_every_adapter_class() {
+        for (class, expected) in [
+            (ffi::AdapterClass::Discrete, CoreClass::Discrete),
+            (ffi::AdapterClass::Integrated, CoreClass::Integrated),
+            (ffi::AdapterClass::Virtual, CoreClass::Virtual),
+            (ffi::AdapterClass::Cpu, CoreClass::Cpu),
+            (ffi::AdapterClass::Unknown, CoreClass::Unknown),
+            (ffi::AdapterClass { repr: 9 }, CoreClass::Unknown),
+        ] {
+            assert_eq!(core_class(class), expected, "{class:?}");
+            assert_eq!(native_startup_preset(class), ffi::QualityPreset::High);
         }
     }
 }

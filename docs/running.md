@@ -253,8 +253,8 @@ gen-12lp`) and marks an integrated one with that hint.
 bloom, one 1024 cascade, Auto scale from 0.75), Medium (deferred and FXAA, SSAO and bloom, two 1024
 cascades, Auto scale from 1), High (the defaults: forward at 4x MSAA, FXAA on every frame, three 2048
 cascades, scale 1) and Ultra (High with 4096 cascades and PCF radius 3). Editing a setting a
-preset owns shows Custom. The browser starts at Medium on an integrated or unknown GPU, Low on a
-CPU one and High on a discrete one; the viewer starts at High. Nothing is persisted.
+preset owns shows Custom. The browser starts at Medium on an integrated, virtual or unknown GPU,
+Low on a CPU one and High on a discrete one; the viewer starts at High. Nothing is persisted.
 **VSync** is on (Fifo), as in the C++ engine; the Renderer tab's DISPLAY switch or the Render menu
 turns it off, which presents Mailbox where the surface offers it, else Immediate, else Fifo. The
 browser always presents in step with the display, so its switch stays on.
