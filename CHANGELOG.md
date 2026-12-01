@@ -13,6 +13,19 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-01, twin adapters, the relaunch's `--` and the path tracer's seed: BeschleunigerBallett's BACKLOG P3)
+
+- `adapter::entry_labels` numbers the entries that repeat another one, `name (API) #1` and `#2` in the order wgpu lists
+  them, and `choose` takes a request that is a whole entry before one it is a part of: two identical GPUs mapped back
+  to the first listed, and a relaunch on `Radeon Graphics (Vulkan)` picked a discrete `AMD Radeon Graphics`. `GpuContext::adapter_entries` holds the Renderer tab's rows,
+  numbered over every adapter listed, which the viewer relaunches with.
+- `relaunch_args` puts `--adapter` before a `--`, where it read as two positionals; `split_adapter_arg` keeps
+  everything from a `--` on, and the viewer's scene is `first_positional`, past it.
+- `traced.slang` seeds each path sample from its index in the mean (`path_rng_seed(pixel, accumulated + i)`), as the
+  C++ kernel does: it seeded a dispatch from its first sample and continued that stream, so the chunk size changed which
+  samples a pixel drew. `path_tracing_splits_a_frame_without_changing_its_mean` (`tests/traced_modes.rs`) is the twin
+  of the C++ `GoldenRender.PathTracingSplitsAFrameWithoutChangingItsMean`.
+
 ### Added (2026-11-30, the web demo on a phone, installable and offline: BeschleunigerBallett's mobile-view and PWA items)
 
 - The compact editor (`ui/editor/compact.rs`): a window under 520 points, or under 480 points high beneath a finger

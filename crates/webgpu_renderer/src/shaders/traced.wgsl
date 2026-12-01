@@ -1904,11 +1904,6 @@ fn cs_ray_trace(@builtin(global_invocation_id) id_0 : vec3<u32>)
     return;
 }
 
-fn path_rng_seed_0( pixel_index_1 : u32,  stream_0 : u32) -> u32
-{
-    return pixel_index_1 + stream_0 * u32(2654435769);
-}
-
 fn no_depth_0() -> PathDepth_0
 {
     var d_4 : PathDepth_0;
@@ -1937,6 +1932,11 @@ fn camera_segment_0( pixel_6 : vec2<f32>) -> TracedSegment_0
 {
     var ray_13 : CameraRay_0 = camera_ray_through_pixel_0(mat4x4<f32>(traceFrame_0.inv_view_proj_0.data_0[i32(0)][i32(0)], traceFrame_0.inv_view_proj_0.data_0[i32(1)][i32(0)], traceFrame_0.inv_view_proj_0.data_0[i32(2)][i32(0)], traceFrame_0.inv_view_proj_0.data_0[i32(3)][i32(0)], traceFrame_0.inv_view_proj_0.data_0[i32(0)][i32(1)], traceFrame_0.inv_view_proj_0.data_0[i32(1)][i32(1)], traceFrame_0.inv_view_proj_0.data_0[i32(2)][i32(1)], traceFrame_0.inv_view_proj_0.data_0[i32(3)][i32(1)], traceFrame_0.inv_view_proj_0.data_0[i32(0)][i32(2)], traceFrame_0.inv_view_proj_0.data_0[i32(1)][i32(2)], traceFrame_0.inv_view_proj_0.data_0[i32(2)][i32(2)], traceFrame_0.inv_view_proj_0.data_0[i32(3)][i32(2)], traceFrame_0.inv_view_proj_0.data_0[i32(0)][i32(3)], traceFrame_0.inv_view_proj_0.data_0[i32(1)][i32(3)], traceFrame_0.inv_view_proj_0.data_0[i32(2)][i32(3)], traceFrame_0.inv_view_proj_0.data_0[i32(3)][i32(3)]), pixel_6, vec2<f32>(traceFrame_0.size_0.xy));
     return TracedSegment_x24init_0(ray_13.origin_8, 0.0f, ray_13.direction_11, ray_13.length_0);
+}
+
+fn path_rng_seed_0( pixel_index_1 : u32,  stream_0 : u32) -> u32
+{
+    return pixel_index_1 + stream_0 * u32(2654435769);
 }
 
 fn trace_pixel_path_0( pixel_7 : vec2<u32>,  rng_5 : ptr<function, u32>,  depth_1 : ptr<function, PathDepth_0>) -> vec3<f32>
@@ -1973,7 +1973,6 @@ fn cs_path_trace(@builtin(global_invocation_id) id_1 : vec3<u32>)
         return;
     }
     var index_5 : u32 = pixel_index_0(pixel_8);
-    var rng_6 : u32 = path_rng_seed_0(index_5, traceTile_0.samples_0.z);
     var probe_0 : PathDepth_0 = no_depth_0();
     probe_0.wanted_0 = (traceTile_0.samples_0.x) == u32(0);
     probe_0.ray_3 = camera_segment_0(vec2<f32>(pixel_8) + vec2<f32>(0.5f));
@@ -1989,6 +1988,7 @@ fn cs_path_trace(@builtin(global_invocation_id) id_1 : vec3<u32>)
         {
             break;
         }
+        var rng_6 : u32 = path_rng_seed_0(index_5, traceTile_0.samples_0.z + i_3);
         var _S119 : vec3<f32> = trace_pixel_path_0(pixel_8, &(rng_6), &(probe_0));
         var sum_1 : vec3<f32> = sum_0 + hdr_safe_0(_S119);
         probe_0.wanted_0 = false;

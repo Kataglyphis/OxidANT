@@ -35,6 +35,8 @@ pub struct GpuContext {
     pub adapters: Vec<wgpu::AdapterInfo>,
     /// Which of [`Self::adapters`] the device runs on.
     pub adapter_index: Option<usize>,
+    /// Each of [`Self::adapters`]' rows as a relaunch names it ([`crate::adapter::entry_labels`] over every adapter listed).
+    pub adapter_entries: Vec<String>,
     /// An sRGB texture, and on a windowed context the surface, can be viewed as its linear twin.
     pub srgb_twin_views: bool,
     /// Present target; `None` for headless (render-to-texture) contexts.
@@ -109,6 +111,7 @@ impl GpuContext {
             identity,
             adapters: picked.listed,
             adapter_index: picked.index,
+            adapter_entries: picked.entries,
             srgb_twin_views,
             surface: Some(surface),
             surface_config: Some(surface_config),
@@ -157,6 +160,7 @@ impl GpuContext {
             adapter_info,
             adapters: picked.listed,
             adapter_index: picked.index,
+            adapter_entries: picked.entries,
             srgb_twin_views,
             surface: None,
             surface_config: None,
@@ -496,6 +500,7 @@ struct PickedAdapter {
     adapter: wgpu::Adapter,
     listed: Vec<wgpu::AdapterInfo>,
     index: Option<usize>,
+    entries: Vec<String>,
 }
 
 /// Every adapter logged, then `request`'s or the best usable one ([`crate::adapter::choose`]).
@@ -514,13 +519,10 @@ async fn pick_adapter(
             check_adapter(info).is_ok() && surface.is_none_or(|s| adapter.is_surface_supported(s))
         })
         .collect();
-    for (index, (info, usable)) in infos.iter().zip(&usable).enumerate() {
+    let entries = crate::adapter::entry_labels(&infos);
+    for (index, ((info, usable), entry)) in infos.iter().zip(&usable).zip(&entries).enumerate() {
         let note = if *usable { "" } else { ", unusable" };
-        log::info!(
-            "Adapter {index}: {} [{:?}]{note}",
-            crate::adapter::entry_label(info),
-            info.device_type
-        );
+        log::info!("Adapter {index}: {entry} [{:?}]{note}", info.device_type);
     }
     let choice = crate::adapter::choose(&infos, &usable, request)
         .context("No suitable GPU adapter found")?;
@@ -530,15 +532,12 @@ async fn pick_adapter(
             request.name.as_deref().unwrap_or_default()
         );
     }
-    log::info!(
-        "Using adapter {}: {}",
-        choice.index,
-        crate::adapter::entry_label(&infos[choice.index])
-    );
+    log::info!("Using adapter {}: {}", choice.index, entries[choice.index]);
     let listed = (0..infos.len()).filter(|i| usable[*i]).collect::<Vec<_>>();
     let index = listed.iter().position(|i| *i == choice.index);
     Ok(PickedAdapter {
         adapter: adapters.swap_remove(choice.index),
+        entries: listed.iter().map(|i| entries[*i].clone()).collect(),
         listed: listed.into_iter().map(|i| infos[i].clone()).collect(),
         index,
     })
@@ -565,6 +564,7 @@ async fn pick_adapter(
         adapter,
         listed: Vec::new(),
         index: None,
+        entries: Vec::new(),
     })
 }
 

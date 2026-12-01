@@ -341,7 +341,7 @@ pub struct DeviceInfo {
     pub class: AdapterClass,
     /// The status bar's word on an integrated adapter, with its tooltip.
     pub hint: Option<AdapterHint>,
-    /// Natively, the adapters a relaunch can pick, by [`crate::adapter::entry_label`]; empty in a browser.
+    /// Natively, the adapters a relaunch can pick, by [`crate::adapter::entry_labels`]; empty in a browser.
     pub adapters: Vec<String>,
     /// Which of `adapters` the renderer runs on.
     pub current: Option<usize>,
@@ -362,7 +362,7 @@ impl DeviceInfo {
             .iter()
             .any(|info| info.device_type == wgpu::DeviceType::DiscreteGpu);
         device.hint = adapter::hint(device.class, browser, discrete);
-        device.adapters = gpu.adapters.iter().map(adapter::entry_label).collect();
+        device.adapters = gpu.adapter_entries.clone();
         device.current = gpu.adapter_index;
         device
     }

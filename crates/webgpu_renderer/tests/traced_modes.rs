@@ -9,6 +9,7 @@ use kataglyphis_webgpu_renderer::asset::skybox::CubemapFaces;
 use kataglyphis_webgpu_renderer::render::forward::{RasterPath, ShaderSources};
 use kataglyphis_webgpu_renderer::render::ibl::half_to_f32;
 use kataglyphis_webgpu_renderer::render::tonemap::aces_tonemap;
+use kataglyphis_webgpu_renderer::render::tracer::modes::plan;
 use kataglyphis_webgpu_renderer::render::tracer::{FurnaceSettings, RenderMode, TraceSettings};
 use kataglyphis_webgpu_renderer::scene::{
     AlphaMode, CpuMaterial, CpuPrimitive, CpuSampler, CpuScene, CpuTexture, CpuTextureRef, Vertex,
@@ -540,6 +541,63 @@ fn path_tracing_accumulates_and_converges() {
         late < early / 4.0,
         "the mean does not settle: {early} then {late}"
     );
+}
+
+/// The largest and the mean relative difference over the RGB channels, as the C++ `hdr_difference` measures it.
+fn hdr_difference(a: &[[f32; 4]], b: &[[f32; 4]]) -> (f64, f64) {
+    let relative: Vec<f64> = a
+        .iter()
+        .zip(b)
+        .flat_map(|(p, q)| (0..3).map(move |c| (f64::from(p[c]), f64::from(q[c]))))
+        .map(|(x, y)| (x - y).abs() / x.abs().max(y.abs()).max(1e-3))
+        .collect();
+    let largest = relative.iter().copied().fold(0.0, f64::max);
+    (
+        largest,
+        relative.iter().sum::<f64>() / relative.len().max(1) as f64,
+    )
+}
+
+/// C++ `PathTracingSplitsAFrameWithoutChangingItsMean`: eight samples in two chunks of one frame draw what eight
+/// one-sample frames draw, because each sample seeds from its index in the mean.
+#[test]
+fn path_tracing_splits_a_frame_without_changing_its_mean() {
+    let Some(mut rig) = lone_card() else {
+        return;
+    };
+    // Head on: the sun's NEE, a bounce and the sky on the card, the sky around it.
+    rig.camera = OrbitCamera {
+        target: Vec3::ZERO,
+        radius: 2.0,
+        yaw_deg: 90.0,
+        pitch_deg: 0.0,
+        ..OrbitCamera::default()
+    };
+    const BOUNCES: u32 = 16;
+    let dispatches = |samples| plan((rig.size, rig.size), samples, BOUNCES, 0).len();
+    assert_eq!(
+        (dispatches(1), dispatches(8)),
+        (1, 2),
+        "at {BOUNCES} bounces a tile's eight samples must take two chunks"
+    );
+    rig.frames(RenderMode::PathTraced, 2);
+    let mut eight_samples = |samples_per_pixel: u32| {
+        rig.renderer.trace_settings = TraceSettings {
+            samples_per_pixel,
+            max_bounces: BOUNCES,
+            furnace: None,
+        };
+        rig.frames(RenderMode::PathTraced, 8 / samples_per_pixel);
+        assert_eq!(rig.renderer.accumulated_samples(), 8, "the mean restarted");
+        rig.hdr()
+    };
+    let one_a_frame = eight_samples(1);
+    let chunked = eight_samples(8);
+    let (largest, mean) = hdr_difference(&one_a_frame, &chunked);
+    eprintln!("chunked against one sample a frame: largest relative difference {largest:.3e}, mean {mean:.3e}");
+    // Half-float rounding of f32 means that differ in their last bits; a sample drawn differently moves far more.
+    assert!(largest < 0.01, "a chunk drew other samples: {largest}");
+    assert!(mean < 1e-4, "the chunked mean drifted: {mean}");
 }
 
 /// A premise of the path tracer's mean, and how a test changes it.

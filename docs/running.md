@@ -232,8 +232,9 @@ scripts/linux/fetch-models.sh --scenes   # Windows: scripts\windows\Get-Models.p
 cargo run -p kataglyphis_webgpu_renderer --example viewer [scene.gltf|scene.glb|model.obj] [--adapter <name>]
 ```
 
-**The adapter.** The viewer logs every adapter at startup (`RUST_LOG=info`) and takes the first
-that matches, case-insensitively, a part of its `name (API)` label:
+**The adapter.** The viewer logs every adapter at startup (`RUST_LOG=info`) and takes the one whose
+`name (API)` label the name is, case-insensitively, else the best-ranked usable one it is a part of;
+two adapters with the same label are `name (API) #1` and `#2`, in the order listed:
 
 1. `--adapter <name>` (or `--adapter=<name>`);
 2. `KATAGLYPHIS_ADAPTER`, else wgpu's `WGPU_ADAPTER_NAME`;
@@ -243,7 +244,7 @@ that matches, case-insensitively, a part of its `name (API)` label:
 
 A name that matches nothing logs a warning and falls back to 3. The Renderer tab's ADAPTER list
 marks the one in use; *Use* on another starts the viewer again with `--adapter <label>` and the
-original arguments, then exits. The browser offers one adapter: Chrome ignores the page's power
+original arguments, the flag before a `--`, then exits. The browser offers one adapter: Chrome ignores the page's power
 preference on Windows (crbug.com/369219127) and takes the GPU set under Windows Settings > System >
 Display > Graphics > Chrome. The status bar names it from `GPUAdapterInfo` (`WebGPU · intel
 gen-12lp`) and marks an integrated one with that hint.

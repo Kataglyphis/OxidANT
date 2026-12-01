@@ -4,6 +4,8 @@
 /// The CLI flag and variable that name an adapter by a case-insensitive part of its label.
 pub const ADAPTER_FLAG: &str = "--adapter";
 pub const ADAPTER_ENV: &str = "KATAGLYPHIS_ADAPTER";
+/// Ends the flags: what follows is positional, an `--adapter` too.
+pub const FLAG_TERMINATOR: &str = "--";
 
 /// What kind of GPU an adapter is, as far as its backend tells.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -163,15 +165,40 @@ pub fn api_name(backend: wgpu::Backend) -> &'static str {
     }
 }
 
-/// One row of the adapter list, and what `--adapter` matches: `NVIDIA RTX 2000 Ada (Vulkan)`.
+/// One adapter's row of the list before its twins are told apart: `NVIDIA RTX 2000 Ada (Vulkan)`.
 pub fn entry_label(info: &wgpu::AdapterInfo) -> String {
     format!("{} ({})", label(info, None), api_name(info.backend))
+}
+
+/// Each row of the adapter list, and what `--adapter` matches: twins get ` #1`, ` #2`, ... in the order listed.
+pub fn entry_labels(adapters: &[wgpu::AdapterInfo]) -> Vec<String> {
+    distinguish_entries(&adapters.iter().map(entry_label).collect::<Vec<_>>())
+}
+
+/// The entries with a ` #n` on each that another one repeats, `n` counting its twins in order.
+pub fn distinguish_entries(entries: &[String]) -> Vec<String> {
+    let mut twins = std::collections::HashMap::<&str, usize>::new();
+    for entry in entries {
+        *twins.entry(entry).or_default() += 1;
+    }
+    let mut nth = std::collections::HashMap::<&str, usize>::new();
+    entries
+        .iter()
+        .map(|entry| {
+            if twins[entry.as_str()] < 2 {
+                return entry.clone();
+            }
+            let n = nth.entry(entry).or_default();
+            *n += 1;
+            format!("{entry} #{n}")
+        })
+        .collect()
 }
 
 /// What the automatic choice and an explicit request read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdapterRequest {
-    /// A case-insensitive part of [`entry_label`].
+    /// A case-insensitive part of an [`entry_labels`] row, or a whole row, which goes first.
     pub name: Option<String>,
     /// `LowPower` puts integrated before discrete.
     pub power: wgpu::PowerPreference,
@@ -249,27 +276,30 @@ pub struct Choice {
     pub unmatched_request: bool,
 }
 
-/// The best usable adapter that `request` names, else the best usable one; the first listed wins a tie.
+/// The best usable adapter that `request` names, one whose whole entry it is first, else the best usable one;
+/// the first listed wins a tie.
 pub fn choose(
     adapters: &[wgpu::AdapterInfo],
     usable: &[bool],
     request: &AdapterRequest,
 ) -> Option<Choice> {
-    let candidates = || {
+    let entries: Vec<String> = entry_labels(adapters)
+        .iter()
+        .map(|entry| entry.to_lowercase())
+        .collect();
+    let best = |matches: &dyn Fn(&str) -> bool| {
         adapters
             .iter()
             .enumerate()
             .filter(|(index, _)| usable.get(*index).copied().unwrap_or(false))
-    };
-    let best = |matches: &dyn Fn(&wgpu::AdapterInfo) -> bool| {
-        candidates()
-            .filter(|(_, info)| matches(info))
+            .filter(|(index, _)| matches(&entries[*index]))
             .min_by_key(|(_, info)| rank(classify(info, None), request.power))
             .map(|(index, _)| index)
     };
     if let Some(name) = request.name.as_deref() {
         let wanted = name.trim().to_lowercase();
-        if let Some(index) = best(&|info| entry_label(info).to_lowercase().contains(&wanted)) {
+        let whole = best(&|entry| entry == wanted);
+        if let Some(index) = whole.or_else(|| best(&|entry| entry.contains(&wanted))) {
             return Some(Choice {
                 index,
                 unmatched_request: false,
@@ -282,13 +312,16 @@ pub fn choose(
     })
 }
 
-/// The command line without its `--adapter` (spaced or with `=`), and that adapter.
+/// The command line without its `--adapter` (spaced or with `=`), and that adapter; from a `--` on, all is positional.
 pub fn split_adapter_arg(args: &[String]) -> (Option<String>, Vec<String>) {
     let mut adapter = None;
     let mut rest = Vec::new();
     let mut args = args.iter();
     while let Some(arg) = args.next() {
-        if arg == ADAPTER_FLAG {
+        if arg == FLAG_TERMINATOR {
+            rest.push(arg.clone());
+            rest.extend(args.by_ref().cloned());
+        } else if arg == ADAPTER_FLAG {
             adapter = args.next().cloned();
         } else if let Some(value) = arg.strip_prefix("--adapter=") {
             adapter = Some(value.to_owned());
@@ -299,11 +332,24 @@ pub fn split_adapter_arg(args: &[String]) -> (Option<String>, Vec<String>) {
     (adapter.filter(|name| !name.trim().is_empty()), rest)
 }
 
-/// The arguments a relaunch on `entry` passes: the original ones with its `--adapter` replaced.
+/// The arguments a relaunch on `entry` passes: the original ones with its `--adapter` replaced, before a `--`.
 pub fn relaunch_args(args: &[String], entry: &str) -> Vec<String> {
     let (_, mut rest) = split_adapter_arg(args);
-    rest.extend([ADAPTER_FLAG.to_owned(), entry.to_owned()]);
+    let at = rest
+        .iter()
+        .position(|arg| arg == FLAG_TERMINATOR)
+        .unwrap_or(rest.len());
+    rest.splice(at..at, [ADAPTER_FLAG.to_owned(), entry.to_owned()]);
     rest
+}
+
+/// The first positional argument of [`split_adapter_arg`]'s rest, past the `--` that ends the flags.
+pub fn first_positional(rest: &[String]) -> Option<&String> {
+    let terminator = rest.iter().position(|arg| arg == FLAG_TERMINATOR);
+    rest.iter()
+        .enumerate()
+        .find(|(index, _)| Some(*index) != terminator)
+        .map(|(_, arg)| arg)
 }
 
 #[cfg(test)]
@@ -546,5 +592,86 @@ mod tests {
             entry_label(&laptop()[3]),
             "Intel(R) UHD Graphics (Direct3D 12)"
         );
+    }
+
+    /// A flag after `--` is a positional argument, so the new `--adapter` goes before it.
+    #[test]
+    fn a_relaunch_puts_the_adapter_before_the_flag_terminator() {
+        let args: Vec<String> = ["--adapter=uhd", "--", "--adapter", "scene.glb"]
+            .map(String::from)
+            .to_vec();
+        let (adapter, rest) = split_adapter_arg(&args);
+        assert_eq!(adapter.as_deref(), Some("uhd"));
+        assert_eq!(rest, ["--", "--adapter", "scene.glb"]);
+        assert_eq!(
+            relaunch_args(&args, "llvmpipe (Vulkan)"),
+            [
+                "--adapter",
+                "llvmpipe (Vulkan)",
+                "--",
+                "--adapter",
+                "scene.glb"
+            ]
+        );
+        assert_eq!(
+            first_positional(&rest).map(String::as_str),
+            Some("--adapter")
+        );
+        let scene: Vec<String> = ["--", "scene.glb"].map(String::from).to_vec();
+        assert_eq!(
+            relaunch_args(&scene, "uhd"),
+            ["--adapter", "uhd", "--", "scene.glb"]
+        );
+        assert_eq!(
+            first_positional(&split_adapter_arg(&scene).1).map(String::as_str),
+            Some("scene.glb")
+        );
+        assert_eq!(first_positional(&["--".to_owned()]), None);
+    }
+
+    /// Two identical GPUs on one backend: the list and a relaunch tell them apart by their order.
+    #[test]
+    fn twin_adapters_are_numbered_and_a_relaunch_finds_the_one_it_named() {
+        use wgpu::{Backend as B, DeviceType as T};
+        let twin = "NVIDIA GeForce RTX 4090";
+        let adapters = vec![
+            adapter("Intel(R) UHD Graphics", T::IntegratedGpu, B::Vulkan),
+            adapter(twin, T::DiscreteGpu, B::Vulkan),
+            adapter(twin, T::DiscreteGpu, B::Vulkan),
+            adapter(twin, T::DiscreteGpu, B::Dx12),
+        ];
+        let entries = entry_labels(&adapters);
+        assert_eq!(
+            entries,
+            [
+                "Intel(R) UHD Graphics (Vulkan)",
+                "NVIDIA GeForce RTX 4090 (Vulkan) #1",
+                "NVIDIA GeForce RTX 4090 (Vulkan) #2",
+                "NVIDIA GeForce RTX 4090 (Direct3D 12)",
+            ]
+        );
+        let all = [true; 4];
+        for (row, entry) in entries.iter().enumerate() {
+            let choice = choose(&adapters, &all, &named(entry)).expect("a choice");
+            assert_eq!(choice.index, row, "{entry}");
+        }
+        assert_eq!(
+            choose(&adapters, &all, &named("rtx 4090 (vulkan)")).map(|c| c.index),
+            Some(1),
+            "a part of both twins takes the first"
+        );
+    }
+
+    /// A relaunch names a whole entry, which another adapter's label may contain and the ranking prefer.
+    #[test]
+    fn a_whole_entry_goes_before_a_better_adapter_whose_label_contains_it() {
+        use wgpu::{Backend as B, DeviceType as T};
+        let adapters = vec![
+            adapter("AMD Radeon Graphics", T::DiscreteGpu, B::Vulkan),
+            adapter("Radeon Graphics", T::IntegratedGpu, B::Vulkan),
+        ];
+        let pick = |name: &str| choose(&adapters, &[true; 2], &named(name)).map(|c| c.index);
+        assert_eq!(pick("Radeon Graphics (Vulkan)"), Some(1), "the whole entry");
+        assert_eq!(pick("radeon graphics"), Some(0), "a part of both ranks");
     }
 }

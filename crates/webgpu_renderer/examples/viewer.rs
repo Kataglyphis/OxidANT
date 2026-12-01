@@ -11,7 +11,7 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowId};
 
 use kataglyphis_webgpu_renderer::adapter::{
-    entry_label, relaunch_args, split_adapter_arg, AdapterRequest,
+    first_positional, relaunch_args, split_adapter_arg, AdapterRequest,
 };
 use kataglyphis_webgpu_renderer::app::discovery::{native_startup, skybox_dir};
 use kataglyphis_webgpu_renderer::app::library::EMBEDDED_SCENES;
@@ -160,7 +160,7 @@ impl Viewer {
         let Some(app) = self.app.as_mut() else {
             return;
         };
-        let Some(entry) = app.gpu.adapters.get(row).map(entry_label) else {
+        let Some(entry) = app.gpu.adapter_entries.get(row).cloned() else {
             return;
         };
         let args: Vec<String> = std::env::args().skip(1).collect();
@@ -271,7 +271,7 @@ fn main() -> anyhow::Result<()> {
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (adapter, rest) = split_adapter_arg(&args);
-    let model_path = rest.first().map(PathBuf::from);
+    let model_path = first_positional(&rest).map(PathBuf::from);
 
     let event_loop = EventLoop::new()?;
     let mut viewer = Viewer::new(model_path, adapter);

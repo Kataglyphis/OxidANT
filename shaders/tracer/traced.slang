@@ -87,8 +87,6 @@ void cs_path_trace(uint3 id : SV_DispatchThreadID)
     if (!tile_pixel(id.xy, pixel))
         return;
     uint index = pixel_index(pixel);
-    // The samples already accumulated pick the stream, so each dispatch of each frame draws new ones.
-    uint rng = path_rng_seed(index, traceTile.samples.z);
     // The frame's first chunk probes the depth through its first sample's pass; its later chunks keep it.
     PathDepth probe = no_depth();
     probe.wanted = traceTile.samples.x == 0u;
@@ -96,6 +94,8 @@ void cs_path_trace(uint3 id : SV_DispatchThreadID)
     float3 sum = float3(0.0);
     for (uint i = 0u; i < traceTile.samples.y; i++)
     {
+        // The sample's index in the mean picks its stream, so tiles and chunks never change what a pixel draws.
+        uint rng = path_rng_seed(index, traceTile.samples.z + i);
         sum += hdr_safe(trace_pixel_path(pixel, rng, probe));
         probe.wanted = false;
     }
