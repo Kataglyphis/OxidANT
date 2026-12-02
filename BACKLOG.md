@@ -234,11 +234,14 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
       `the_probe_tries_every_named_device_and_the_cpu_loads`, `device_request.rs` (a refused device fails by name, `cpu`
       falls back to tract), `auto_keeps_the_package_s_device_and_is_directml_then_the_cpu_on_windows`. Unproven: the
       GPU rows on a card (the owner's receipts). OmniAccelerANT's half (regenerate `lib/src/rust`, the picker) is its TP-W4.1.
-- [b] **GenAI on MIGraphX, for OmniAccelerANT TP-W1.5's AMD Linux decode** (M, ★★). `genai::Provider`
+- [ ] **GenAI on MIGraphX, for OmniAccelerANT TP-W1.5's AMD Linux decode** (M, ★★). `genai::Provider`
       (`crates/text/src/genai.rs`) is `cpu`, `cuda` or `dml`, so the AMD Linux GPU receipt asks for `migraphx`, is
-      refused, and records the CPU decode (OmniAccelerANT `gpu_hand_results.py`). Blocked on a chain GenAI that
-      takes AMD's plugin module (hub CON332). Done when `migraphx` decodes the tiny model's `defg` through the
-      packaged `libmigraphx-ep.so`, and `text_providers_of` (`src/api/text.rs`) offers `migraphx` when it loads.
+      refused, and records the CPU decode (OmniAccelerANT `gpu_hand_results.py`). Unblocked 2026-12-02: the pinned
+      GenAI 0.19.0 appends a registered plugin by its name through `AppendExecutionProvider_V2` (hub CON332). Register
+      `libmigraphx-ep.so` as `MIGraphX` through `ort_plugin`'s registry (GenAI shares the process's ORT environment),
+      then `OgaConfigAppendProvider("MIGraphX")` with `device_id` 0; this route keeps GenAI's KV cache on the CPU.
+      Done when `migraphx` decodes the tiny model's `defg` through the packaged `libmigraphx-ep.so`, the decode's ORT
+      profile names `MIGraphX` nodes, and `text_providers_of` (`src/api/text.rs`) offers `migraphx` when it loads.
 - [ ] **TP-W6.8: an agentic `/ask`** (S, ★★). The loop, the four read tools, `/ask/approve`, local first with the
       endpoint second and `answered_by` landed 2026-12-01; the settings act `set_observant_settings` (OmniAccelerANT's
       web act by name and arguments) and thinking off for every agent turn landed 2026-12-02 (`CHANGELOG.md`):
