@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-02, the Images page on a named device: OmniAccelerANT TP-W4.2)
+
+- `detect_rgba_on(device, rgba, width, height, classes)`: `detect_rgba` on a device `inference_devices()` names. It
+  returns the boxes and the engine that ran them (`backend`, `execution_provider`). An empty device keeps the default
+  path; a device that cannot load fails with its name and never falls back to the CPU. `detect_rgba` is unchanged.
+
 ### Added (2026-12-02, GenAI on MIGraphX: OmniAccelerANT TP-W1.5's AMD Linux decode)
 
 - `genai::Provider::MigraphX` (`migraphx`): GenAI 0.19.0 appends AMD's plugin by its registered name `MIGraphX`, with
