@@ -100,10 +100,13 @@ caller can say that the budget went into thinking instead of showing nothing. Te
 a tag (`<thi`) is held back from `on_text` until the next piece decides it, as for a stop string,
 and is shown at the end of the reply when it was no tag. A thinking delta counts as a piece: the
 first one ends the time to the first token, and without a usage report it is in the completion
-count. Thinking still costs tokens and time; nothing here switches it off. An endpoint does that
-through its backend's `request_extra`, for example `{"chat_template_kwargs": {"enable_thinking":
-false}}` on a Qwen server; GenAI applies the chat template without arguments, so a model in
-process cannot.
+count. Thinking still costs tokens and time. `GenerationOptions::enable_thinking` sets the chat
+template's variable of that name (Qwen3's switch) for a local model and in the browser; unset, the
+template's default holds. GenAI's C API takes no template arguments, so a model whose template reads
+`enable_thinking` gets that template with `{%- set enable_thinking = ... %}` before it. The agent
+loop sets it to `false` unless its host chose. An endpoint ignores it and
+switches thinking off through its backend's `request_extra`, for example `{"chat_template_kwargs":
+{"enable_thinking": false}}` on a Qwen server.
 
 **A `</think>` without its `<think>`** (owner, 2026-11-12): some chat templates, Qwen3's on some
 servers, open the block in the prompt, so the reply holds only its end. Everything before that tag
@@ -339,7 +342,7 @@ local server that plays back one recorded answer and ends within 30 s on its own
 | --- | --- |
 | `crates/text/src/*.rs` | Option checks, the request body, stream lines and their 1 MiB bound, thinking deltas under both names, `<think>` blocks (whole, split over pieces, unclosed, beside a stop string), the redacted key, embeddings, endpoint resolution, the loader's search and its chain check |
 | `crates/text/tests/genai.rs` | The tiny model: the oracle's tokens and text, the end token, a cancel from another thread, invalid requests, a repeated seed's identical ids, at least two different 24-token answers across seeds 1 to 4 at temperature 1, a schema answer that parses and validates on Linux and `JsonSchemaUnsupported` on Windows, a stop string ending with `Stop`, the oracle's embedding, several texts in order, generation after embedding, a model without the output, texts that cannot be embedded |
-| `crates/text/tests/contract.rs` | ModelANT's text-generation-v1 on SmolLM2-135M: exact ids and `must_contain` |
+| `crates/text/tests/contract.rs` | ModelANT's text-generation-v1 on SmolLM2-135M: exact ids and `must_contain`; Qwen3-0.6B answers with `enable_thinking` false and thinks without it |
 | `crates/accel_bridge/tests/text.rs` | The tiny model through AccelerANTgine's bridge: pulls that give the oracle, a cancel between pulls after one token, every fixture case with the C ABI's status, a NUL byte in a stop string as OxidANT's own refusal, and a missing model directory with GenAI's words, their log record and the model loaded before kept |
 | `crates/text/tests/endpoint.rs` | Streaming, cancel, both finish reasons, the three thinking dialects giving one answer, a reply cut inside its thinking, HTTP errors, an over-long stream line, an unreachable port, a connection that never opens, a server silent before its head, after it and after a piece, a stream that ends only at the cap, embeddings, `seed`, `stop` and `response_format` in the request body |
 | `crates/cli/tests/text.rs` | `chat` and `embed` on both backends, a named backend, the missing-endpoint error, the `--seed`, `--json-schema` and `--stop` request body |

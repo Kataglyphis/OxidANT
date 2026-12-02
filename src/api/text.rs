@@ -408,6 +408,7 @@ mod enabled {
                 .collect(),
             tool_choice,
             max_millis: None,
+            enable_thinking: None,
         };
         (messages, options)
     }

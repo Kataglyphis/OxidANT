@@ -345,3 +345,40 @@ async fn a_local_model_that_does_not_load_leaves_the_question_to_the_endpoint() 
     );
     assert!(server.request().contains("How often?"));
 }
+
+/// Qwen3-0.6B answers at the default `llm_max_new_tokens`, since `/ask` switches its thinking off (owner 2026-12-02).
+#[cfg(any(target_os = "linux", windows))]
+#[cfg_attr(
+    target_arch = "riscv64",
+    ignore = "Qwen3-0.6B under QEMU on scalar MLAS"
+)]
+#[tokio::test(flavor = "multi_thread")]
+async fn qwen3_answers_at_the_default_budget() {
+    use kataglyphis_text::genai::GenaiGenerator;
+    if !GenaiGenerator::library_available() && !common::genai_required() {
+        eprintln!("SKIP: no chain GenAI loads here; CI sets KATAGLYPHIS_REQUIRE_GENAI=1");
+        return;
+    }
+    let Some(dir) = common::llm_model("qwen3_0_6b-cpu") else {
+        return;
+    };
+    let config = Config {
+        llm_model_dir: Some(dir),
+        ..Config::default()
+    };
+    assert_eq!(config.llm_max_new_tokens, 128);
+    let addr = start(&config).await;
+    let (reply, json) = ask(addr, "Is the camera working, and what does it watch for?").await;
+    eprintln!("{json}");
+    assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+    assert_eq!(json["thinking_chars"], 0, "{json}");
+    assert_eq!(json["answered_by"], "local");
+    assert!(
+        !json["answer"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .is_empty(),
+        "{json}"
+    );
+}

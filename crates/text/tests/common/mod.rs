@@ -177,3 +177,26 @@ pub fn genai_required() -> bool {
 pub fn model_required() -> bool {
     std::env::var("KATAGLYPHIS_REQUIRE_MODEL").as_deref() == Ok("1")
 }
+
+/// Where `fetch-models.sh --llm` unpacks, unless `KATAGLYPHIS_LLM_MODELS` names another directory.
+pub fn llm_models_dir() -> PathBuf {
+    std::env::var_os("KATAGLYPHIS_LLM_MODELS")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../resources/models"))
+}
+
+/// `llm.lock`'s model `name`, or `None` with a SKIP line; missing, it fails where `KATAGLYPHIS_REQUIRE_MODEL=1`.
+pub fn llm_model(name: &str) -> Option<PathBuf> {
+    let dir = llm_models_dir().join(name);
+    if dir.join("genai_config.json").is_file() {
+        return Some(dir);
+    }
+    assert!(
+        !model_required(),
+        "{} is missing: scripts/linux/fetch-models.sh --llm fetches it",
+        dir.display()
+    );
+    eprintln!("SKIP: no {}", dir.display());
+    None
+}

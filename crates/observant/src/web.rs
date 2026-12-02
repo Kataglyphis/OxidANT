@@ -1790,6 +1790,55 @@ mod tests {
         assert!(again.starts_with("HTTP/1.1 409"), "{again}");
     }
 
+    /// The settings act behind the approval: the rotation the model asked for, once approved, as `GET /settings` shows it.
+    #[tokio::test]
+    async fn the_settings_act_changes_the_camera_only_after_approve() {
+        let (assistant, seen) = crate::ask::tests::calling_assistant(
+            &[("set_observant_settings", r#"{"rotate":90,"score":0.6}"#)],
+            "Turned.",
+            vec![crate::ask_tools::settings_act()],
+        );
+        let mut with_model = site(4, Vec::new(), 9);
+        with_model.assistant = Some(assistant);
+        let addr = start_with(with_model).await;
+        let reply = post(
+            addr,
+            "/ask",
+            "application/json",
+            r#"{"question":"Turn it right"}"#,
+        )
+        .await;
+        assert!(reply.starts_with("HTTP/1.1 202"), "{reply}");
+        let waiting = body_json(&reply)["approval_needed"].clone();
+        assert_eq!(waiting["name"], "set_observant_settings");
+        assert_eq!(body_json(&get(addr, "/settings", "").await)["rotate"], 0);
+        let approve = serde_json::json!({"run_id": waiting["run_id"], "call_id": waiting["call_id"], "approve": true});
+        let reply = post(
+            addr,
+            "/ask/approve",
+            "application/json",
+            &approve.to_string(),
+        )
+        .await;
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        assert_eq!(body_json(&reply)["tool_calls"][0]["ok"], true);
+        let now = body_json(&get(addr, "/settings", "").await);
+        assert_eq!(
+            (now["rotate"].as_u64(), now["score"].as_f64()),
+            (Some(90), Some(0.6))
+        );
+        let sent = seen.lock().unwrap().clone();
+        let result = sent
+            .iter()
+            .find(|m| m.role == "tool")
+            .expect("the act's answer");
+        assert!(
+            result.content.contains("\"rotate\":90"),
+            "{}",
+            result.content
+        );
+    }
+
     #[tokio::test]
     async fn a_denied_act_never_runs_and_the_model_reads_why() {
         let (assistant, seen) = crate::ask::tests::calling_assistant(

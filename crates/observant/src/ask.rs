@@ -26,7 +26,7 @@ use kataglyphis_text::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::ask_tools::{Act, AskTools};
+use crate::ask_tools::{settings_act, Act, AskTools};
 use crate::config::Config;
 use crate::status::{Status, Stay};
 use crate::web::{full, plain, Body};
@@ -53,7 +53,7 @@ const LONGEST_OFFSET_MIN: i32 = 14 * 60;
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(300);
 
 const SYSTEM: &str = "You answer questions about a camera's visit log. Use only these facts, and say so when they do not answer the question.";
-const ASK_SYSTEM: &str = "You answer questions about a camera's visit log. The facts below are only a summary: for anything they do not state, call a tool. Never guess; say so when neither the facts nor the tools answer the question.";
+const ASK_SYSTEM: &str = "You answer questions about a camera's visit log. The facts below are only a summary: for anything they do not state, call a tool. Never guess; say so when neither the facts nor the tools answer the question. To change the camera's rotation, score, name or classes, call set_observant_settings; the user approves it first.";
 const SUMMARISE: &str = "Summarise this day's visits in at most two sentences.";
 
 type Opener = Box<dyn Fn() -> Result<Box<dyn TextBackend + Send>, TextError> + Send + Sync>;
@@ -467,7 +467,7 @@ impl Assistant {
             timeout: ANSWER_TIMEOUT,
             idle_unload: None,
             last_used: Mutex::new(Instant::now()),
-            acts: Vec::new(),
+            acts: vec![settings_act()],
             parked: Mutex::new(None),
             runs: AtomicU64::new(0),
         }
@@ -1522,6 +1522,17 @@ pub(crate) mod tests {
         (Arc::new(assistant), seen)
     }
 
+    #[test]
+    fn a_configured_assistant_offers_the_settings_act() {
+        let open: Opener = Box::new(|| Err(TextError::LibraryUnavailable("none".into())));
+        let names: Vec<_> = local_only(open, 1)
+            .acts
+            .into_iter()
+            .map(|a| a.spec.name)
+            .collect();
+        assert_eq!(names, [crate::ask_tools::SET_SETTINGS]);
+    }
+
     /// The act the approval tests offer: it turns the picture upside down, which `Status::rotation` shows.
     pub(crate) fn turn_act() -> Act {
         Act {
@@ -1531,7 +1542,7 @@ pub(crate) mod tests {
                 &kataglyphis_text::tools::no_parameters(),
                 true,
             ),
-            run: |status| {
+            run: |status, _| {
                 status.set_rotation(180).map_err(|e| e.to_string())?;
                 Ok(json!({ "rotate": 180 }).to_string())
             },

@@ -59,12 +59,26 @@ impl ToolSpec {
         })
     }
 
-    /// The tool as an OpenAI server and a chat template read it, without `acts`.
+    /// The tool as an OpenAI server and a chat template read it, without `acts`, its keys sorted at every level.
     pub fn to_openai(&self) -> Value {
         let parameters: Value =
             serde_json::from_str(&self.parameters).unwrap_or_else(|_| json!({}));
-        json!({"type": "function", "function": {
-            "name": self.name, "description": self.description, "parameters": parameters}})
+        sorted(json!({"type": "function", "function": {
+            "name": self.name, "description": self.description, "parameters": parameters}}))
+    }
+}
+
+/// `value` with its object keys sorted: on wasm32 llguidance turns on serde_json's `preserve_order`, so the template
+/// would print a tool's keys in source order there and sorted natively.
+fn sorted(value: Value) -> Value {
+    match value {
+        Value::Object(map) => {
+            let mut entries: Vec<_> = map.into_iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            Value::Object(entries.into_iter().map(|(k, v)| (k, sorted(v))).collect())
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(sorted).collect()),
+        other => other,
     }
 }
 

@@ -351,7 +351,8 @@ checks the exports against `vision_core` on the host, and the class names agains
 same way and runs `scripts/linux/text-web-contract.mjs` on it in node. `kataglyphis_text_web` wraps HF
 `tokenizers` (`unstable_wasm`, no onig) and renders the model's own `chat_template.jinja` with minijinja, as GenAI
 does. Qwen3's template calls Python's string methods; minijinja-contrib's pycompat has them. `tojson` keeps Python's
-spacing and key order. `chatIds` takes OpenAI-style tools as a third argument. The step:
+spacing and key order. `ToolSpec::to_openai` sorts a tool's keys. On wasm32 serde_json keeps source order
+(llguidance's `preserve_order`). `chatIds` takes OpenAI-style tools as a third argument. The step:
 
 1. Fetches `llm.lock`'s models (`fetch-models.sh --llm`).
 2. Writes the native report of `crates/text_web/examples/contract_report.rs`: for each case of ModelANT's

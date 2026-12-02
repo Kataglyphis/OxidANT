@@ -509,6 +509,8 @@ impl Agent {
                 .map_or(left.millis, |m| m.min(left.millis)),
         );
         options.tools = tools.to_vec();
+        // Thinking spent a turn's budget before the call or the answer came (owner 2026-12-02); a host may still ask.
+        options.enable_thinking.get_or_insert(false);
         self.running = Some(Running::Generation {
             specs: tools.to_vec(),
             capped,

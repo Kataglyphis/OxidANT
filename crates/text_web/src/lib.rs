@@ -226,7 +226,12 @@ impl ChatTokenizer {
         tools_json: Option<String>,
     ) -> Result<String, TextWebError> {
         parse_messages(messages_json)?;
-        self.render(messages_json, add_generation_prompt, tools_json.as_deref())
+        self.render(
+            messages_json,
+            add_generation_prompt,
+            tools_json.as_deref(),
+            None,
+        )
     }
 
     /// The messages as OpenAI's JSON, an assistant's `content` null beside its calls, through the template.
@@ -235,12 +240,17 @@ impl ChatTokenizer {
         messages_json: &str,
         add_generation_prompt: bool,
         tools_json: Option<&str>,
+        enable_thinking: Option<bool>,
     ) -> Result<String, TextWebError> {
         let messages = ordered(messages_json, TextWebError::Messages)?;
-        // Without tools the template's `tools` stays undefined, as in GenAI's render.
+        // Without tools the template's `tools` stays undefined, as in GenAI's render; so does an unset enable_thinking.
         let context = match tools_json.map(parse_tools).transpose()? {
             Some(tools) => minijinja::context! { messages, tools, add_generation_prompt },
             None => minijinja::context! { messages, add_generation_prompt },
+        };
+        let context = match enable_thinking {
+            Some(enable_thinking) => minijinja::context! { enable_thinking, ..context },
+            None => context,
         };
         environment()
             .render_str(&self.template, context)

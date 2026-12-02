@@ -118,6 +118,11 @@ pub fn generation_options(options: &Value, tools: &Value) -> Result<GenerationOp
         tools,
         tool_choice: ToolChoice::from_openai(&options["tool_choice"])?,
         max_millis: number(options, "max_millis")?,
+        enable_thinking: match &options["enable_thinking"] {
+            Value::Null => None,
+            Value::Bool(on) => Some(*on),
+            _ => return Err(invalid("enable_thinking is not a boolean")),
+        },
     })
 }
 
@@ -165,7 +170,12 @@ impl ChatTokenizer {
         check_request(messages, options)?;
         let tools = template_tools(options);
         let text = self
-            .render(&messages_json(messages).to_string(), true, tools.as_deref())
+            .render(
+                &messages_json(messages).to_string(),
+                true,
+                tools.as_deref(),
+                options.enable_thinking,
+            )
             .map_err(template_error)?;
         let prompt_ids = self.encode(&text).map_err(template_error)?;
         // llguidance holds a forced reply to one call's JSON; check_request refused a schema beside it.
@@ -277,6 +287,50 @@ mod tests {
 
     fn options(o: Value, tools: Value) -> GenerationOptions {
         generation_options(&o, &tools).unwrap()
+    }
+
+    /// Native serde_json sorts keys and wasm32's (llguidance's `preserve_order`) keeps them: the tools print one way.
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    #[cfg_attr(not(target_arch = "wasm32"), test)]
+    fn a_tool_prints_its_keys_in_one_order_on_every_target() {
+        let tools = json!([{"type": "function", "function": {"name": "pick", "description": "d",
+            "parameters": {"type": "object", "properties": {"z": {"type": "integer"}, "a": {"enum": [7]}}}}}]);
+        let options = options(json!({}), tools);
+        let tok = ChatTokenizer::new(TOKENIZER.as_bytes(), "{{ tools | tojson }}").unwrap();
+        let text = tok
+            .render("[]", false, template_tools(&options).as_deref(), None)
+            .unwrap();
+        assert_eq!(
+            text,
+            r#"[{"function": {"description": "d", "name": "pick", "parameters": {"properties": {"a": {"enum": [7]}, "z": {"type": "integer"}}, "type": "object"}}, "type": "function"}]"#
+        );
+    }
+
+    #[test]
+    fn enable_thinking_reaches_the_template_only_when_set() {
+        // Qwen3's switch in small: the off branch prints a word the vocabulary knows.
+        let template = "{% if enable_thinking is defined and enable_thinking is false %}world {% endif %}            {% for m in messages %}{{ m.content }} {% endfor %}";
+        let tok = ChatTokenizer::new(TOKENIZER.as_bytes(), template).unwrap();
+        let messages = chat_messages(&json!([{"role": "user", "content": "hello"}])).unwrap();
+        let off = tok
+            .turn(
+                &messages,
+                &options(json!({"enable_thinking": false}), Value::Null),
+            )
+            .unwrap();
+        assert_eq!(off.prompt_ids, vec![2, 1]);
+        let unset = tok
+            .turn(&messages, &options(json!({}), Value::Null))
+            .unwrap();
+        assert_eq!(unset.prompt_ids, vec![1]);
+        let on = tok
+            .turn(
+                &messages,
+                &options(json!({"enable_thinking": true}), Value::Null),
+            )
+            .unwrap();
+        assert_eq!(on.prompt_ids, vec![1]);
+        assert!(generation_options(&json!({"enable_thinking": "no"}), &Value::Null).is_err());
     }
 
     #[test]

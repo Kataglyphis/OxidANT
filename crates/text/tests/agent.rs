@@ -38,6 +38,8 @@ struct FakeModel {
     tokens: usize,
     /// Each turn's `max_millis`, as the loop passed it.
     budgets: Rc<RefCell<Vec<Option<u64>>>>,
+    /// Each turn's `enable_thinking`.
+    thinking: Rc<RefCell<Vec<Option<bool>>>>,
     /// Ends a turn at its `max_millis` with `length`, as GenAI and the endpoint do.
     honors_time: bool,
 }
@@ -53,6 +55,7 @@ impl TextBackend for FakeModel {
         let turn = self.seen.borrow().len().min(self.turns.len() - 1);
         self.seen.borrow_mut().push(messages.to_vec());
         self.budgets.borrow_mut().push(options.max_millis);
+        self.thinking.borrow_mut().push(options.enable_thinking);
         let allowed = options.max_millis.unwrap_or(u64::MAX);
         if self.honors_time && allowed < self.model_millis {
             self.clock.pass(allowed);
@@ -161,6 +164,7 @@ fn run(turns: Vec<Vec<&'static str>>, options: AgentOptions) -> Run {
             model_millis: 10,
             tokens: 4,
             budgets: Rc::default(),
+            thinking: Rc::default(),
             honors_time: false,
         },
         tools: FakeTools {
@@ -369,6 +373,18 @@ fn each_generation_gets_the_time_left_as_its_own_budget() {
     // 10 ms a turn and 1 ms a call.
     assert_eq!(*r.model.budgets.borrow(), [Some(100), Some(89), Some(78)]);
     assert_eq!(r.finish(), Some(AgentFinish::Stop));
+}
+
+#[test]
+fn every_turn_has_thinking_off_unless_the_host_asks_for_it() {
+    let mut r = run(vec![vec!["look"], vec!["words"]], AgentOptions::default());
+    assert_eq!(r.go(), Progress::Finished);
+    assert_eq!(*r.model.thinking.borrow(), [Some(false), Some(false)]);
+    let mut options = AgentOptions::default();
+    options.generation.enable_thinking = Some(true);
+    let mut r = run(vec![vec!["words"]], options);
+    assert_eq!(r.go(), Progress::Finished);
+    assert_eq!(*r.model.thinking.borrow(), [Some(true)]);
 }
 
 #[test]

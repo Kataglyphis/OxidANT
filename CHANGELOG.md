@@ -13,6 +13,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-02, `/ask`'s settings act and agent turns without thinking: TP-W6.8, owner decisions 1 and 2)
+
+- ObservANT's `/ask` offers `set_observant_settings` (`rotate`, `score`, `name`, `classes`), OmniAccelerANT's web act
+  by name and arguments. It waits for `/ask/approve` and changes the camera through `POST /settings`' checks.
+- `GenerationOptions::enable_thinking` sets the chat template's variable for GenAI and the browser's minijinja; the
+  agent loop sets it `false` unless its host chose. GenAI gets a template that reads it with a leading `set`.
+  Qwen3-0.6B int4 answers `/ask` at the default `llm_max_new_tokens` of 128.
+- `ToolSpec::to_openai` sorts a tool's keys, so a template prints tools alike natively and on wasm32, where
+  llguidance turns on serde_json's `preserve_order`.
+
 ### Added (2026-12-01, a failed load and load progress on the C++ notice line: BeschleunigerBallett's BACKLOG ideas)
 
 - `kataglyphis_render_core::load_notice`: `LoadStage` (moved from the renderer, re-exported at `app::loader`),

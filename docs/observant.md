@@ -84,7 +84,9 @@ page cache, measured 2026-11-15); 0 keeps it loaded, and an endpoint holds nothi
   `day_summary` (`day`) and `detection_history` (the latest 20 arrivals with their class). A question gets 4 turns,
   4 × `llm_max_new_tokens` tokens and `llm_timeout_s`, the wait for an approval included. Reads run at once; an
   act waits: the reply is `approval_needed`, and `/ask/approve` with `approve: false` hands the model `denied by the
-  user` and the reason instead. One run waits at a time; a new question drops it. No act is offered yet.
+  user` and the reason instead. One run waits at a time; a new question drops it. The one act is
+  `set_observant_settings` (`rotate`, `score`, `name`, `classes`), named as in OmniAccelerANT's web agent. It
+  changes only the fields given. `POST /settings`' checks apply, all or none.
 - **A day is local to the caller.** `tz_offset_min` (`tz`) is minutes east of UTC, default 0, within
   14 hours. A daylight-saving change inside a day is not modelled. `language` is `de` or `en`.
 - **One answer at a time.** A second question while one runs gets 503. A client that leaves, and
@@ -102,10 +104,10 @@ page cache, measured 2026-11-15); 0 keeps it loaded, and an endpoint holds nothi
   thinking only, the 502 says so: `the model gave no answer (finish_reason length): it spent its
   budget thinking (412 characters of thinking, 128 tokens); set a larger llm_max_new_tokens or
   switch thinking off at the endpoint`, or `it only thought (...)` without the budget advice when
-  the model ended by itself. Thinking is switched
-  off at the server, or with `llm_backend` through that backend's `request_extra`
-  (`{"chat_template_kwargs": {"enable_thinking": false}}` on a Qwen server); `llm_base_url` sends
-  no such key, and a model in `llm_model_dir` cannot switch it off.
+  the model ended by itself. `/ask` switches thinking off for a model in `llm_model_dir` whose template reads
+  `enable_thinking` (Qwen3's). `/summary` leaves it on. An endpoint switches it off at the server, or with
+  `llm_backend` through that backend's `request_extra` (`{"chat_template_kwargs": {"enable_thinking": false}}` on a
+  Qwen server). `llm_base_url` sends no such key.
 - **Only the page itself.** The POSTs spend the board's CPU, so `own_page` guards them like
   `POST /settings`, and they take JSON only, up to 4 KiB and a 1000-character question. Peers read
   neither endpoint.

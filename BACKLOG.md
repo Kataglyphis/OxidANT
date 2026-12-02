@@ -242,16 +242,16 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
       TP-W6.3 loop with a JS backend (`js/text-web-agent.mjs`). Proof: `text-web.sh` in the image, the tiny model's 12
       fixture and 4 tool cases agree in Chrome, the schema case `[55,256] stop`, the forced calls `pick {"n":7}`;
       the node agent suite covers a read tool, approve, deny, cancel, a host timeout, words and a failure.
-- [ ] **Native and browser tool JSON keep one key order** (S, ★). On wasm32 llguidance turns on serde_json's
-      `preserve_order`, so `ToolSpec::to_openai` renders a tool's keys in source order there and sorted natively;
-      a chat template prints the tools differently on the two targets. Done when both print one order and a test
-      compares the native and the wasm prompt ids of an agent turn with tools.
+- [x] **Native and browser tool JSON keep one key order** (S, ★). Done 2026-12-02: `ToolSpec::to_openai` sorts a
+      tool's keys at every level, so wasm32 (llguidance's `preserve_order`) prints what native prints. Proof:
+      `a_tool_prints_its_keys_in_one_order_on_every_target` renders `tools | tojson` to one string natively and on
+      wasm32 in node (`text-web.sh`); without the sort the wasm32 run fails.
 - [ ] **TP-W6.8: an agentic `/ask`** (S, ★★). The loop, the four read tools, `/ask/approve`, local first with the
-      endpoint second and `answered_by` landed 2026-12-01 (`CHANGELOG.md`); Qwen3-0.6B answered a two-call question
-      in the service under `cargo test`. Left: a packaged ObservANT doing the same (no package carries GenAI, so
-      through an endpoint), and the first act, the settings act, which comes with TP-W6.7's browser loop. A local
-      Qwen3 cannot switch thinking off, so `llm_max_new_tokens`' default of 128 answers it 502: 2048 worked.
-      OmniAccelerANT's Stream page shows neither `answered_by` nor an `approval_needed`.
+      endpoint second and `answered_by` landed 2026-12-01; the settings act `set_observant_settings` (OmniAccelerANT's
+      web act by name and arguments) and thinking off for every agent turn landed 2026-12-02 (`CHANGELOG.md`):
+      Qwen3-0.6B int4 CPU answers `/ask` at the default `llm_max_new_tokens` of 128 with `thinking_chars` 0
+      (`qwen3_answers_at_the_default_budget`). Left: a packaged ObservANT doing the same (no package carries GenAI, so
+      through an endpoint). OmniAccelerANT's Stream page shows neither `answered_by` nor an `approval_needed`.
 - [ ] **TP-W2.4: local text on Android** (L, ★★). `text_local_available` and the GenAI path are
       `cfg(any(target_os = "linux", windows))` (`src/api/text.rs`); widen them to Android once the image builds
       GenAI for Android (hub LAI-H6). Done when the APK on the emulator decodes the tiny model locally.

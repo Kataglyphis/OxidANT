@@ -84,6 +84,9 @@ pub struct GenerationOptions {
     /// The generation's wall time from its call, prefill included; past it the reply ends after its current token
     /// with `finish_reason` length, so an agent's time budget ends the generation on every backend.
     pub max_millis: Option<u64>,
+    /// The chat template's `enable_thinking` (Qwen3's); `None` leaves it unset. A local model and the browser pass it,
+    /// an endpoint leaves it to its server's `request_extra`.
+    pub enable_thinking: Option<bool>,
 }
 
 impl Default for GenerationOptions {
@@ -99,6 +102,7 @@ impl Default for GenerationOptions {
             tools: Vec::new(),
             tool_choice: ToolChoice::Auto,
             max_millis: None,
+            enable_thinking: None,
         }
     }
 }

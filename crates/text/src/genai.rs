@@ -504,6 +504,8 @@ pub struct GenaiGenerator {
     eos_tokens: Vec<i32>,
     /// `genai_config.json`'s `context_length`, 0 when it names none.
     context_tokens: usize,
+    /// The model's chat template when it reads `enable_thinking`, which GenAI's C API cannot pass.
+    thinking_template: Option<String>,
     /// The last greedy generator; a turn that extends what it holds appends only the rest.
     live: Option<Live>,
 }
@@ -546,6 +548,24 @@ fn continues(options: &GenerationOptions) -> bool {
 /// The turn's token budget as a length.
 fn budget(options: &GenerationOptions) -> usize {
     usize::try_from(options.max_new_tokens).unwrap_or(usize::MAX)
+}
+
+/// The template GenAI renders without one given (`chat_template.jinja`, else `tokenizer_config.json`'s), kept only
+/// when it reads `enable_thinking`.
+fn thinking_template(model_dir: &Path) -> Option<String> {
+    let template = std::fs::read_to_string(model_dir.join("chat_template.jinja"))
+        .ok()
+        .or_else(|| {
+            let text = std::fs::read_to_string(model_dir.join("tokenizer_config.json")).ok()?;
+            let config: serde_json::Value = serde_json::from_str(&text).ok()?;
+            config["chat_template"].as_str().map(str::to_owned)
+        })?;
+    template.contains("enable_thinking").then_some(template)
+}
+
+/// `template` rendering as with `enable_thinking` passed; GenAI's engine keeps a top-level `set`.
+fn with_thinking(template: &str, enable_thinking: bool) -> String {
+    format!("{{%- set enable_thinking = {enable_thinking} %}}{template}")
 }
 
 /// `genai_config.json`'s `model.context_length`, or 0: then a greedy generator is not capped by it.
@@ -667,11 +687,17 @@ impl GenaiGenerator {
             model,
             eos_tokens,
             context_tokens: context_length(model_dir),
+            thinking_template: thinking_template(model_dir),
             live: None,
         })
     }
 
-    fn prompt(&self, messages: &[ChatMessage], tools: Option<&str>) -> Result<Owned, TextError> {
+    fn prompt(
+        &self,
+        messages: &[ChatMessage],
+        tools: Option<&str>,
+        enable_thinking: Option<bool>,
+    ) -> Result<Owned, TextError> {
         let api = self.api;
         // The template's output is read up to its first NUL, so one in a message would cut the prompt short.
         if messages
@@ -684,13 +710,19 @@ impl GenaiGenerator {
         }
         let chat = c_string(&messages_json(messages).to_string(), "a message")?;
         let tools = tools.map(|t| c_string(t, "the tools")).transpose()?;
+        let template = match (enable_thinking, &self.thinking_template) {
+            (Some(on), Some(template)) => {
+                Some(c_string(&with_thinking(template, on), "the chat template")?)
+            }
+            _ => None,
+        };
         let mut templated = std::ptr::null();
-        // SAFETY: tokenizer, chat and tools are live; a null template selects the model's own, null tools none.
+        // SAFETY: tokenizer, chat, tools and template are live; a null template selects the model's own, null tools none.
         api.check(
             unsafe {
                 (api.tokenizer_apply_chat_template)(
                     self.tokenizer.handle,
-                    std::ptr::null(),
+                    template.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
                     chat.as_ptr(),
                     tools.as_ref().map_or(std::ptr::null(), |t| t.as_ptr()),
                     true,
@@ -1006,7 +1038,11 @@ impl GenaiGenerator {
         cancel.reset();
         // The clock starts before the prompt goes in, so the first token's time includes the prefill.
         let start = Instant::now();
-        let prompt = self.prompt(messages, template_tools(options).as_deref())?;
+        let prompt = self.prompt(
+            messages,
+            template_tools(options).as_deref(),
+            options.enable_thinking,
+        )?;
         // SAFETY: prompt is a live sequences handle holding one sequence.
         let prompt_tokens = unsafe { (self.api.sequences_get_sequence_count)(prompt.handle, 0) };
         let needed = prompt_tokens + budget(options);
@@ -1230,6 +1266,29 @@ impl TextBackend for GenaiGenerator {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_template_that_reads_enable_thinking_is_kept_and_the_switch_goes_before_it() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(thinking_template(dir.path()), None);
+        let reads = "{% if enable_thinking %}x{% endif %}";
+        std::fs::write(
+            dir.path().join("tokenizer_config.json"),
+            serde_json::json!({ "chat_template": reads }).to_string(),
+        )
+        .unwrap();
+        assert_eq!(thinking_template(dir.path()).as_deref(), Some(reads));
+        std::fs::write(dir.path().join("chat_template.jinja"), "{{ messages }}").unwrap();
+        assert_eq!(
+            thinking_template(dir.path()),
+            None,
+            "the .jinja comes first"
+        );
+        assert_eq!(
+            with_thinking("T", false),
+            "{%- set enable_thinking = false %}T"
+        );
+    }
 
     #[test]
     fn the_library_is_looked_for_beside_the_exe_then_in_the_chain_install() {

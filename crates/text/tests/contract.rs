@@ -3,9 +3,7 @@
 
 mod common;
 
-use std::path::PathBuf;
-
-use common::{genai_required, model_required};
+use common::{genai_required, llm_model, llm_models_dir, model_required};
 use kataglyphis_text::genai::{GenaiGenerator, Provider};
 use kataglyphis_text::{CancelToken, ChatMessage, FinishReason, GenerationOptions, TextBackend};
 
@@ -14,14 +12,6 @@ const CONTRACT: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../third_party/ModelANT/contracts/text-generation-v1.json"
 ));
-
-/// Where `fetch-models.sh --llm` unpacks, unless `KATAGLYPHIS_LLM_MODELS` names another directory.
-fn models_dir() -> PathBuf {
-    std::env::var_os("KATAGLYPHIS_LLM_MODELS")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../resources/models"))
-}
 
 #[test]
 fn every_contract_case_decodes_to_its_expected_ids() {
@@ -34,7 +24,7 @@ fn every_contract_case_decodes_to_its_expected_ids() {
     assert!(!cases.is_empty(), "the contract has no case");
     for case in cases {
         let name = case["name"].as_str().unwrap();
-        let dir = models_dir().join(case["model"].as_str().unwrap());
+        let dir = llm_models_dir().join(case["model"].as_str().unwrap());
         if !dir.join("genai_config.json").is_file() {
             assert!(
                 !model_required(),
@@ -75,4 +65,43 @@ fn every_contract_case_decodes_to_its_expected_ids() {
         eprintln!("{name}: {:?} {:?}", result.tokens, result.text);
         assert_ne!(result.finish_reason, FinishReason::Cancelled);
     }
+}
+
+/// Qwen3 thinks before it answers unless its template is told not to, which an agent turn does (owner 2026-12-02).
+// riscv64 runs 4-bit models on scalar MLAS under QEMU only (BACKLOG RVV MatMulNBits), too slow for a 0.6B model.
+#[cfg_attr(
+    target_arch = "riscv64",
+    ignore = "Qwen3-0.6B under QEMU on scalar MLAS"
+)]
+#[test]
+fn qwen3_answers_at_once_with_thinking_off() {
+    if !GenaiGenerator::library_available() && !genai_required() {
+        eprintln!("SKIP: no chain GenAI loads here; CI sets KATAGLYPHIS_REQUIRE_GENAI=1");
+        return;
+    }
+    let Some(dir) = llm_model("qwen3_0_6b-cpu") else {
+        return;
+    };
+    let mut generator = GenaiGenerator::load(&dir, Provider::Cpu).unwrap();
+    let messages = [ChatMessage::user(
+        "What is 2 + 2? Answer with the number only.",
+    )];
+    let mut generate = |enable_thinking| {
+        let options = GenerationOptions {
+            max_new_tokens: 24,
+            enable_thinking,
+            ..GenerationOptions::default()
+        };
+        generator
+            .generate(&messages, &options, &CancelToken::default(), &mut |_| {})
+            .unwrap()
+    };
+    let off = generate(Some(false));
+    assert_eq!(off.thinking_chars, 0, "{off:?}");
+    assert!(off.text.contains('4'), "{off:?}");
+    let default = generate(None);
+    assert!(
+        default.thinking_chars > 0,
+        "Qwen3 thinks by default: {default:?}"
+    );
 }

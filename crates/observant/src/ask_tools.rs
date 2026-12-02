@@ -8,15 +8,18 @@ use jiff::Zoned;
 use kataglyphis_text::agent::ToolRegistry;
 use kataglyphis_text::tools::{call_arguments, no_parameters, whole_number};
 use kataglyphis_text::{CancelToken, ToolCall, ToolSpec};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::ask::{chosen_day, day_facts, local};
-use crate::status::Status;
+use crate::status::{Settings, Status};
 
 pub(crate) const CAMERA_STATUS: &str = "camera_status";
 pub(crate) const VISITS: &str = "visits";
 pub(crate) const DAY_SUMMARY: &str = "day_summary";
 pub(crate) const DETECTION_HISTORY: &str = "detection_history";
+/// OmniAccelerANT's web agent offers the same act under this name with these arguments.
+pub(crate) const SET_SETTINGS: &str = "set_observant_settings";
+const SETTINGS_FIELDS: [&str; 4] = ["rotate", "score", "name", "classes"];
 
 /// The visit log's own reach, so the schema tells the model what an answer can hold.
 const MAX_DAYS: u64 = 30;
@@ -31,7 +34,41 @@ const DEFAULT_RECENT: u64 = 10;
 #[derive(Clone)]
 pub(crate) struct Act {
     pub(crate) spec: ToolSpec,
-    pub(crate) run: fn(&Status) -> Result<String, String>,
+    pub(crate) run: fn(&Status, Map<String, Value>) -> Result<String, String>,
+}
+
+/// The settings act: the fields given change, all or none, through the checks `POST /settings` runs.
+pub(crate) fn settings_act() -> Act {
+    let parameters = json!({"type": "object", "properties": {
+        "rotate": {"type": "integer", "enum": [0, 90, 180, 270]},
+        "score": {"type": "number", "minimum": 0.05, "maximum": 0.95},
+        "name": {"type": "string", "minLength": 1},
+        "classes": {"type": "array", "items": {"type": "string", "description": "a COCO class name"},
+                    "minItems": 1}},
+        "additionalProperties": false});
+    Act {
+        spec: ToolSpec::new(
+            SET_SETTINGS,
+            "Changes this camera's settings: its rotation, the score a detection needs, its name or the COCO classes it counts. Only the fields given change.",
+            &parameters,
+            true,
+        ),
+        run: set_settings,
+    }
+}
+
+fn set_settings(status: &Status, args: Map<String, Value>) -> Result<String, String> {
+    if let Some(unknown) = args.keys().find(|k| !SETTINGS_FIELDS.contains(&k.as_str())) {
+        return Err(format!("no setting {unknown}"));
+    }
+    if args.values().all(Value::is_null) {
+        return Err("name at least one of rotate, score, name or classes".into());
+    }
+    let update: Settings = serde_json::from_value(Value::Object(args))
+        .map_err(|e| format!("a setting has the wrong type: {e}"))?;
+    status.apply(update).map_err(|e| format!("{e:#}"))?;
+    let settings: Value = serde_json::from_str(&status.settings_json()).unwrap_or_default();
+    Ok(json!({ "settings": settings }).to_string())
 }
 
 /// The read tools, in the order the model sees them.
@@ -181,7 +218,7 @@ impl ToolRegistry for AskTools {
         }
         // The loop runs an act only once it was approved.
         match self.acts.iter().find(|a| a.spec.name == call.name) {
-            Some(act) => (act.run)(&self.status),
+            Some(act) => call_arguments(call).and_then(|args| (act.run)(&self.status, args)),
             None => Err(format!("no tool is named {:?}", call.name)),
         }
     }
@@ -251,6 +288,42 @@ mod tests {
         assert!(no_object.contains("takes a JSON object"), "{no_object}");
         let unknown = call(&mut tools, "open_door", "{}").unwrap_err();
         assert!(unknown.contains("no tool is named"), "{unknown}");
+    }
+
+    #[test]
+    fn the_settings_act_changes_only_what_it_names_and_refuses_a_bad_value_whole() {
+        let mut tools = tools();
+        tools.acts = vec![settings_act()];
+        let spec = tools.tools().pop().unwrap();
+        assert_eq!((spec.name.as_str(), spec.acts), (SET_SETTINGS, true));
+        let changed = call(
+            &mut tools,
+            SET_SETTINGS,
+            r#"{"rotate":90,"classes":["cat","dog"]}"#,
+        )
+        .unwrap();
+        assert_eq!(changed["settings"]["rotate"], 90, "{changed}");
+        assert_eq!(changed["settings"]["classes"], json!(["cat", "dog"]));
+        assert_eq!(changed["settings"]["name"], "Cam");
+        let before = tools.status.settings_json();
+        let refused = call(&mut tools, SET_SETTINGS, r#"{"score":0.5,"rotate":45}"#).unwrap_err();
+        assert!(
+            refused.contains("rotate must be 0, 90, 180 or 270"),
+            "{refused}"
+        );
+        assert_eq!(
+            tools.status.settings_json(),
+            before,
+            "a refused change changes nothing"
+        );
+        let unknown = call(&mut tools, SET_SETTINGS, r#"{"ignore":[]}"#).unwrap_err();
+        assert!(unknown.contains("no setting ignore"), "{unknown}");
+        let none = call(&mut tools, SET_SETTINGS, "{}").unwrap_err();
+        assert!(none.contains("at least one"), "{none}");
+        let typed = call(&mut tools, SET_SETTINGS, r#"{"name":7}"#).unwrap_err();
+        assert!(typed.contains("wrong type"), "{typed}");
+        let bird = call(&mut tools, SET_SETTINGS, r#"{"classes":["dragon"]}"#).unwrap_err();
+        assert!(bird.contains("no COCO class"), "{bird}");
     }
 
     #[test]
