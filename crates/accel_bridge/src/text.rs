@@ -15,7 +15,7 @@ use crate::{guarded, nothing};
 #[allow(unsafe_code)]
 #[cxx::bridge(namespace = "kataglyphis::oxidant::accel::text")]
 pub mod ffi {
-    /// The engine's `ExecutionProvider`, value for value; GenAI has a route to the CPU, CUDA and DirectML only.
+    /// The engine's `ExecutionProvider`, value for value; GenAI has a route to the CPU, CUDA, MIGraphX and DirectML only.
     #[derive(Debug)]
     enum Provider {
         Cpu = 0,
@@ -247,11 +247,12 @@ impl TextGenerator {
     }
 }
 
-/// GenAI's route for an engine provider; MIGraphX, XNNPACK and DNNL have none.
+/// GenAI's route for an engine provider; XNNPACK and DNNL have none. MIGraphX needs the module the engine registered.
 fn genai_provider(provider: ffi::Provider) -> Result<genai::Provider, TextError> {
     match provider {
         ffi::Provider::Cpu => Ok(genai::Provider::Cpu),
         ffi::Provider::Cuda => Ok(genai::Provider::Cuda),
+        ffi::Provider::MigraphX => Ok(genai::Provider::MigraphX),
         ffi::Provider::DirectMl => Ok(genai::Provider::DirectMl),
         other => Err(TextError::ProviderUnavailable(format!(
             "GenAI has no route to the engine's provider {}",

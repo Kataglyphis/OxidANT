@@ -61,7 +61,7 @@ pub struct TextOptions {
 /// endpoint fields resolve as the CLI's do.
 pub struct TextSource {
     pub model_dir: Option<String>,
-    /// `cpu`, `cuda` or `dml`, for `model_dir`.
+    /// `cpu`, `cuda`, `dml` or `migraphx`, for `model_dir`.
     pub provider: String,
     pub base_url: Option<String>,
     /// A backend named in `backends_path`, or `LLM_BACKENDS`.
@@ -180,7 +180,7 @@ pub fn text_providers() -> Vec<String> {
     text_providers_of(&crate::api::onnx::inference_devices())
 }
 
-/// GenAI's name for each device that loads: `cpu`, `cuda`, and `dml` for `directml`; GenAI runs no other.
+/// GenAI's name for each device that loads: `cpu`, `cuda`, `migraphx`, and `dml` for `directml`; GenAI runs no other.
 fn text_providers_of(devices: &[crate::api::onnx::InferenceDevice]) -> Vec<String> {
     devices
         .iter()
@@ -188,6 +188,7 @@ fn text_providers_of(devices: &[crate::api::onnx::InferenceDevice]) -> Vec<Strin
         .filter_map(|device| match device.name.as_str() {
             "cpu" => Some("cpu"),
             "cuda" => Some("cuda"),
+            "migraphx" => Some("migraphx"),
             "directml" => Some("dml"),
             _ => None,
         })
@@ -583,6 +584,10 @@ mod enabled {
             let key = (dir.to_string(), provider(provider_name)?);
             if cached.as_ref().is_none_or(|c| c.key != key) {
                 *cached = None;
+                #[cfg(target_os = "linux")]
+                kataglyphis_text::genai::set_plugin_registrar(
+                    kataglyphis_inference::ort_plugin::register,
+                );
                 let generator = GenaiGenerator::load(std::path::Path::new(dir), key.1)?;
                 *cached = Some(Cached {
                     key,
@@ -605,6 +610,30 @@ mod enabled {
 
         pub(super) fn available() -> bool {
             GenaiGenerator::library_available()
+        }
+
+        #[cfg(all(test, target_os = "linux"))]
+        mod tests {
+            /// The image has no AMD module: the refusal names it before GenAI or the model directory is read.
+            #[test]
+            fn migraphx_without_its_module_is_refused_and_never_runs_on_the_cpu() {
+                let loaded = kataglyphis_inference::ort_runtime::ensure_ort_loaded().is_ok();
+                let module = kataglyphis_inference::ort_plugin::module(
+                    &kataglyphis_inference::ort_plugin::MIGRAPHX,
+                );
+                if !loaded || module.is_ok() {
+                    return;
+                }
+                let mut cached = None;
+                let refused = super::backend(&mut cached, "/no/such/model", "migraphx")
+                    .err()
+                    .expect("migraphx loaded without its module");
+                assert!(
+                    matches!(&refused, super::TextError::ProviderUnavailable(d) if d.contains("libmigraphx-ep.so")),
+                    "{refused}"
+                );
+                assert!(cached.is_none());
+            }
         }
     }
 
@@ -706,7 +735,7 @@ mod tests {
             device("xnnpack", true),
             device("migraphx", true),
         ];
-        assert_eq!(text_providers_of(&devices), ["cpu", "dml"]);
+        assert_eq!(text_providers_of(&devices), ["cpu", "dml", "migraphx"]);
         assert_eq!(
             text_providers_of(&[device("cuda", true)]),
             ["cuda"],

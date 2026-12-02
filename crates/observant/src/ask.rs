@@ -409,6 +409,8 @@ fn local_backend(
     use kataglyphis_text::genai::{GenaiGenerator, Provider};
     let provider: Provider = provider.parse()?;
     let threads = (threads > 0).then_some(threads);
+    #[cfg(target_os = "linux")]
+    kataglyphis_text::genai::set_plugin_registrar(kataglyphis_inference::ort_plugin::register);
     Ok(Box::new(GenaiGenerator::load_with(dir, provider, threads)?))
 }
 

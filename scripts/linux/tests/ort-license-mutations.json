@@ -203,7 +203,7 @@
  {
   "id": "consumer.oxidant-text-unknown-provider-on-cpu",
   "target": "crates/text/src/genai.rs",
-  "find": "            other => Err(TextError::ProviderUnavailable(format!(\n                \"'{other}' is not cpu, cuda or dml\"\n            ))),",
+  "find": "            other => Err(TextError::ProviderUnavailable(format!(\n                \"'{other}' is not cpu, cuda, dml or migraphx\"\n            ))),",
   "replace": "            _ => Ok(Self::Cpu),",
   "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-text-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_text --lib genai",
   "timeout": 900,

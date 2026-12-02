@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-02, GenAI on MIGraphX: OmniAccelerANT TP-W1.5's AMD Linux decode)
+
+- `genai::Provider::MigraphX` (`migraphx`): GenAI 0.19.0 appends AMD's plugin by its registered name `MIGraphX`, with
+  `device_id` 0. The host registers `libmigraphx-ep.so` first through `ort_plugin::register`, the detector's registry
+  and HIP probe, set with `genai::set_plugin_registrar`; a missing module refuses the provider, never the CPU instead.
+  `text_providers()` offers `migraphx` when its device loads; AccelerANTgine's bridge maps its `MigraphX`, and
+  ObservANT's `llm_provider` takes it. GenAI and ORT stay at their pins.
+
 ### Added (2026-12-02, the devices a package and host can load: TP-W4.1)
 
 - `inference_devices()` probes each ORT device this target registers with one `Relu` and no model, and says why one

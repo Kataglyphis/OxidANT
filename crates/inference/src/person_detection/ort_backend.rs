@@ -95,6 +95,14 @@ fn register_provider(
     Ok(())
 }
 
+/// A plugin registered as a detector session gets it, on a builder no session uses: GenAI then appends it by name.
+#[cfg(target_os = "linux")]
+pub(crate) fn register_plugin(plugin: &'static crate::ort_plugin::PluginLibrary) -> Result<()> {
+    let mut unused = Session::builder(crate::ort_runtime::environment()?)
+        .with_ort_context("Failed to create ORT SessionBuilder")?;
+    register_provider(&mut unused, &crate::ort_plugin::PluginEp(plugin))
+}
+
 fn require_available(provider: &dyn crate::ort_ext::Provider) -> Result<()> {
     // GetAvailableProviders never lists a plugin: its module on disk makes it available.
     #[cfg(target_os = "linux")]

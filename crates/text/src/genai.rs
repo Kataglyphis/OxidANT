@@ -52,6 +52,8 @@ struct Api {
     create_config: unsafe extern "C" fn(*const c_char, *mut Handle) -> Status,
     config_clear_providers: unsafe extern "C" fn(Handle) -> Status,
     config_append_provider: unsafe extern "C" fn(Handle, *const c_char) -> Status,
+    config_set_provider_option:
+        unsafe extern "C" fn(Handle, *const c_char, *const c_char, *const c_char) -> Status,
     destroy_config: unsafe extern "C" fn(Handle),
     create_model_from_config: unsafe extern "C" fn(Handle, *mut Handle) -> Status,
     destroy_model: unsafe extern "C" fn(Handle),
@@ -136,6 +138,7 @@ impl Api {
             create_config: bind!(library, "OgaCreateConfig"),
             config_clear_providers: bind!(library, "OgaConfigClearProviders"),
             config_append_provider: bind!(library, "OgaConfigAppendProvider"),
+            config_set_provider_option: bind!(library, "OgaConfigSetProviderOption"),
             destroy_config: bind!(library, "OgaDestroyConfig"),
             create_model_from_config: bind!(library, "OgaCreateModelFromConfig"),
             destroy_model: bind!(library, "OgaDestroyModel"),
@@ -337,19 +340,22 @@ pub enum Provider {
     Cpu,
     Cuda,
     DirectMl,
+    /// AMD's plugin module, which GenAI appends by its registered name.
+    MigraphX,
 }
 
 impl std::str::FromStr for Provider {
     type Err = TextError;
 
-    /// `cpu` (or nothing), `cuda` or `dml`; any other name is refused, never taken for the CPU.
+    /// `cpu` (or nothing), `cuda`, `dml` or `migraphx`; any other name is refused, never taken for the CPU.
     fn from_str(name: &str) -> Result<Self, TextError> {
         match name {
             "" | "cpu" => Ok(Self::Cpu),
             "cuda" => Ok(Self::Cuda),
             "dml" => Ok(Self::DirectMl),
+            "migraphx" => Ok(Self::MigraphX),
             other => Err(TextError::ProviderUnavailable(format!(
-                "'{other}' is not cpu, cuda or dml"
+                "'{other}' is not cpu, cuda, dml or migraphx"
             ))),
         }
     }
@@ -361,8 +367,51 @@ impl Provider {
             Self::Cpu => None,
             Self::Cuda => Some(c"cuda"),
             Self::DirectMl => Some(c"dml"),
+            Self::MigraphX => Some(c"MIGraphX"),
         }
     }
+
+    /// The options a load sets on the provider: AMD's factory takes the card from `device_id`, not from the device.
+    fn options(self) -> &'static [(&'static CStr, &'static CStr)] {
+        match self {
+            Self::MigraphX => &[(c"device_id", c"0")],
+            Self::Cpu | Self::Cuda | Self::DirectMl => &[],
+        }
+    }
+
+    /// The plugin registration name the process's ONNX Runtime must know before GenAI appends this provider.
+    pub fn plugin(self) -> Option<&'static str> {
+        match self {
+            Self::MigraphX => Some("MIGraphX"),
+            Self::Cpu | Self::Cuda | Self::DirectMl => None,
+        }
+    }
+}
+
+/// Registers a plugin module by its registration name in the process's ONNX Runtime environment, which GenAI shares.
+pub type PluginRegistrar = fn(&str) -> Result<(), String>;
+
+static PLUGIN_REGISTRAR: OnceLock<PluginRegistrar> = OnceLock::new();
+
+/// The host's registrar, set once: this crate links no ONNX Runtime of its own, so the host's registry registers.
+pub fn set_plugin_registrar(registrar: PluginRegistrar) {
+    // Every host of the process names the same registry, so the first one stays.
+    let _ = PLUGIN_REGISTRAR.set(registrar);
+}
+
+/// Registers `provider`'s plugin before a load names it; a refusal refuses the provider, never runs the CPU instead.
+pub fn register_plugin(
+    provider: Provider,
+    registrar: Option<PluginRegistrar>,
+) -> Result<(), TextError> {
+    let Some(name) = provider.plugin() else {
+        return Ok(());
+    };
+    // Without one, a host such as AccelerANTgine's engine registered the module itself, or GenAI refuses the name.
+    let Some(register) = registrar else {
+        return Ok(());
+    };
+    register(name).map_err(|reason| TextError::ProviderUnavailable(format!("{name}: {reason}")))
 }
 
 /// What generation sets on GenAI's generator parameters; a test records the calls without the library.
@@ -620,6 +669,21 @@ impl GenaiGenerator {
                 "provider",
             )
             .map_err(TextError::ProviderUnavailable)?;
+            for (key, value) in provider.options() {
+                // SAFETY: config is live and every string is a static C string.
+                api.check(
+                    unsafe {
+                        (api.config_set_provider_option)(
+                            config.handle,
+                            name.as_ptr(),
+                            key.as_ptr(),
+                            value.as_ptr(),
+                        )
+                    },
+                    "provider option",
+                )
+                .map_err(TextError::ProviderUnavailable)?;
+            }
         }
         // Without a count, the text rule where this GenAI can take one and the model names none of its own.
         let threads = threads.or_else(|| {
@@ -649,6 +713,8 @@ impl GenaiGenerator {
         provider: Provider,
         threads: Option<u32>,
     ) -> Result<Self, TextError> {
+        // First, so a GenAI not loaded yet reuses the ONNX Runtime the registry loaded instead of finding its own.
+        register_plugin(provider, PLUGIN_REGISTRAR.get().copied())?;
         let api = api()?;
         let config = Self::open_config(api, model_dir, provider, threads)?;
         let mut raw_model = std::ptr::null_mut();
@@ -1601,6 +1667,33 @@ mod tests {
         assert_eq!(Provider::Cpu.name(), None);
         assert_eq!(Provider::Cuda.name(), Some(c"cuda"));
         assert_eq!(Provider::DirectMl.name(), Some(c"dml"));
+        assert_eq!(Provider::MigraphX.name(), Some(c"MIGraphX"));
+        assert_eq!(Provider::MigraphX.plugin(), Some("MIGraphX"));
+        assert_eq!(Provider::MigraphX.options(), [(c"device_id", c"0")]);
+        for provider in [Provider::Cpu, Provider::Cuda, Provider::DirectMl] {
+            assert_eq!(provider.plugin(), None, "{provider:?}");
+            assert!(provider.options().is_empty(), "{provider:?}");
+        }
+    }
+
+    #[test]
+    fn a_plugin_provider_is_registered_first_and_a_missing_module_refuses_it() {
+        fn missing(name: &str) -> Result<(), String> {
+            Err(format!("{name} has no module libmigraphx-ep.so"))
+        }
+        fn registers(name: &str) -> Result<(), String> {
+            assert_eq!(name, "MIGraphX");
+            Ok(())
+        }
+        let refused = register_plugin(Provider::MigraphX, Some(missing)).unwrap_err();
+        assert!(
+            matches!(&refused, TextError::ProviderUnavailable(d) if d.contains("has no module")),
+            "{refused}"
+        );
+        register_plugin(Provider::MigraphX, Some(registers)).unwrap();
+        for provider in [Provider::Cpu, Provider::Cuda, Provider::DirectMl] {
+            register_plugin(provider, Some(missing)).unwrap();
+        }
     }
 
     #[test]
@@ -1610,11 +1703,12 @@ mod tests {
             ("cpu", Provider::Cpu),
             ("cuda", Provider::Cuda),
             ("dml", Provider::DirectMl),
+            ("migraphx", Provider::MigraphX),
         ] {
             assert_eq!(name.parse::<Provider>().unwrap(), provider, "{name}");
         }
         // Taken for the CPU before, in ObservANT's ask: a typo ran a CUDA request on the CPU.
-        for name in ["gpu", "CUDA", "directml"] {
+        for name in ["gpu", "CUDA", "directml", "MIGraphX", "rocm"] {
             let err = name.parse::<Provider>().unwrap_err();
             assert!(
                 matches!(err, TextError::ProviderUnavailable(_)),

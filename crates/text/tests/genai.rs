@@ -262,6 +262,24 @@ fn a_missing_model_directory_fails_to_load() {
     );
 }
 
+/// No registrar and no registered module: GenAI refuses the name, so the tiny model never decodes on the CPU instead.
+#[test]
+fn migraphx_without_a_registered_module_is_refused() {
+    if generator().is_none() {
+        return;
+    }
+    let refused = GenaiGenerator::load(tiny_model_dir(), Provider::MigraphX)
+        .err()
+        .expect("migraphx loaded with no module registered");
+    assert!(
+        matches!(
+            refused,
+            TextError::ModelLoadFailed(_) | TextError::ProviderUnavailable(_)
+        ),
+        "{refused}"
+    );
+}
+
 /// Full-vocabulary sampling at temperature 1: the tiny model's successor keeps about 99 % of the mass.
 fn sampled(seed: u32) -> GenerationOptions {
     GenerationOptions {

@@ -21,6 +21,11 @@ The CLI and the flutter_rust_bridge surface use it; OmniAccelerANT's AI Playgrou
   GenAI itself opens ORT by bare name, so before loading it the crate loads the verified chain ORT by
   path (`kataglyphis_core::ort_dylib::chain_ort_path`, the search `ort` uses); GenAI then takes that
   one. Without a chain ORT the load fails with `LibraryUnavailable`, never on a foreign copy.
+  `migraphx` is AMD's plugin module, which GenAI appends by its registered name `MIGraphX` with `device_id` 0. The
+  host registers `libmigraphx-ep.so` in the shared ORT environment first, through
+  `genai::set_plugin_registrar(ort_plugin::register)`: the detector's path, HIP probe and registry, which takes a
+  registration another library made. A missing module fails with `ProviderUnavailable` naming it; with no registrar
+  and nothing registered, GenAI refuses the name. GenAI's KV cache stays on the CPU on this route.
 - **`endpoint::Endpoint`** talks to an OpenAI-compatible server: `/v1/chat/completions` with a
   server-sent stream, and `/v1/embeddings`. `EndpointChoice` resolves it in the hub tools' order:
   a URL, `LLM_BASE_URL` or `OLLAMA_BASE_URL`, a backend named in
@@ -216,7 +221,7 @@ kind, so a new kind fails the app's build until it has a sentence. `text_embed` 
 plain `kind: text` error. A `piece` holds answer text only; `done` carries the thinking count
 (`thinking_chars`). The generated Dart code mirrors these types, so a new field needs the bindings
 regenerated.
-`TextSource` names either a `model_dir` with a `provider` (`cpu`, `cuda`, `dml`) or the endpoint
+`TextSource` names either a `model_dir` with a `provider` (`cpu`, `cuda`, `dml`, `migraphx`) or the endpoint
 fields, plus an `api_key` for platforms without the key's variable. One generation runs at a time,
 and the last local model stays loaded for the next turn. Android and macOS reach endpoints only;
 the web build reaches language models from Dart, not through this bridge.
@@ -348,12 +353,12 @@ local server that plays back one recorded answer and ends within 30 s on its own
 | Suite | What it covers |
 | --- | --- |
 | `crates/text/src/*.rs` | Option checks, the request body, stream lines and their 1 MiB bound, thinking deltas under both names, `<think>` blocks (whole, split over pieces, unclosed, beside a stop string), the redacted key, embeddings, endpoint resolution, the loader's search and its chain check |
-| `crates/text/tests/genai.rs` | The tiny model: the oracle's tokens and text, the end token, a cancel from another thread, invalid requests, a repeated seed's identical ids, at least two different 24-token answers across seeds 1 to 4 at temperature 1, a schema answer that parses and validates on Linux and `JsonSchemaUnsupported` on Windows, a stop string ending with `Stop`, the oracle's embedding, several texts in order, generation after embedding, a model without the output, texts that cannot be embedded |
+| `crates/text/tests/genai.rs` | The tiny model: the oracle's tokens and text, the end token, a cancel from another thread, invalid requests, a repeated seed's identical ids, at least two different 24-token answers across seeds 1 to 4 at temperature 1, a schema answer that parses and validates on Linux and `JsonSchemaUnsupported` on Windows, a stop string ending with `Stop`, the oracle's embedding, several texts in order, generation after embedding, a model without the output, texts that cannot be embedded, `migraphx` with no module registered refused by GenAI |
 | `crates/text/tests/contract.rs` | ModelANT's text-generation-v1 on SmolLM2-135M: exact ids and `must_contain`; Qwen3-0.6B answers with `enable_thinking` false and thinks without it |
 | `crates/accel_bridge/tests/text.rs` | The tiny model through AccelerANTgine's bridge: pulls that give the oracle, a cancel between pulls after one token, every fixture case with the C ABI's status, a NUL byte in a stop string as OxidANT's own refusal, and a missing model directory with GenAI's words, their log record and the model loaded before kept |
 | `crates/text/tests/endpoint.rs` | Streaming, cancel, both finish reasons, the three thinking dialects giving one answer, a reply cut inside its thinking, HTTP errors, an over-long stream line, an unreachable port, a connection that never opens, a server silent before its head, after it and after a piece, a stream that ends only at the cap, embeddings, `seed`, `stop` and `response_format` in the request body |
 | `crates/cli/tests/text.rs` | `chat` and `embed` on both backends, a named backend, the missing-endpoint error, the `--seed`, `--json-schema` and `--stop` request body |
-| `src/api/text.rs` | The bridge's mapping |
+| `src/api/text.rs` | The bridge's mapping; `migraphx` without its module refused by name before GenAI |
 
 Eight mutation recipes in `scripts/linux/tests/ort-license-mutations.json` run on the hosted
 mutation lane without GenAI: dropping the seed or the guidance in `genai::configure`, switching
