@@ -48,9 +48,9 @@ docs/packaging.md | avg-sentence | 20.9
 docs/packaging.md | long-share | 14.1
 docs/packaging.md | ids-per-k | 1.6
 docs/packaging.md | bold-per-k | 3.6
-docs/running.md | avg-sentence | 19.8
-docs/running.md | long-share | 16.9
-docs/running.md | ids-per-k | 1.6
+docs/running.md | avg-sentence | 19.3
+docs/running.md | long-share | 15.9
+docs/running.md | ids-per-k | 1.5
 docs/running.md | bold-per-k | 1.9
 docs/shaders.md | avg-sentence | 30.7
 docs/shaders.md | long-share | 42.6

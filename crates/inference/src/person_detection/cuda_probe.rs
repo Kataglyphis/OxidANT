@@ -6,6 +6,7 @@ use crate::ort_ext::{Builtin, Provider};
 use anyhow::Result;
 use ort::ep::CUDA;
 use ort::logging::LogLevel;
+use ort::session::builder::SessionBuilder;
 use ort::session::Session;
 use ort::value::Tensor;
 
@@ -28,7 +29,12 @@ const CUDA_DRIVER: &str = "libcuda.so.1";
 pub(super) fn require_kernel(provider: &'static str) -> Result<()> {
     verdict(
         provider,
-        run_one_kernel(Some(&Builtin(CUDA::default()))),
+        run_one_kernel(|mut builder| {
+            Builtin(CUDA::default())
+                .register(&mut builder)
+                .map_err(|e| e.to_string())?;
+            Ok(builder)
+        }),
         || card_on(CUDA_DRIVER),
     )
 }
@@ -54,18 +60,20 @@ fn no_kernel(provider: &'static str, card: Option<String>) -> ProviderUnavailabl
     }
 }
 
-fn run_one_kernel(provider: Option<&dyn Provider>) -> Result<f32, String> {
+/// `Relu(-1)` on a session `prepare` gave its provider; `Ok(0.0)` when the kernel ran.
+pub(super) fn run_one_kernel(
+    prepare: impl FnOnce(SessionBuilder) -> Result<SessionBuilder, String>,
+) -> Result<f32, String> {
     let text = |error: ort::Error| error.to_string();
     // The verdict below says it better than ONNX Runtime's red line about a failed node.
-    let mut builder =
+    let builder =
         Session::builder(crate::ort_runtime::environment().map_err(|e| format!("{e:#}"))?)
             .map_err(text)?
             .with_log_level(LogLevel::Fatal)
             .map_err(|error| error.to_string())?;
-    if let Some(provider) = provider {
-        provider.register(&mut builder).map_err(text)?;
-    }
-    let mut session = builder.commit_from_memory(ONE_KERNEL).map_err(text)?;
+    let mut session = prepare(builder)?
+        .commit_from_memory(ONE_KERNEL)
+        .map_err(text)?;
     let input = Tensor::from_array(([1_usize], vec![-1.0_f32])).map_err(text)?;
     let outputs = session.run(ort::inputs![input]).map_err(text)?;
     let (_, values) = outputs[0].try_extract_tensor::<f32>().map_err(text)?;
@@ -210,6 +218,6 @@ mod tests {
         if crate::ort_runtime::ensure_ort_loaded().is_err() {
             return;
         }
-        assert_eq!(run_one_kernel(None), Ok(0.0));
+        assert_eq!(run_one_kernel(Ok), Ok(0.0));
     }
 }

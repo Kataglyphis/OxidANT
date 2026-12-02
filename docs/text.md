@@ -203,6 +203,7 @@ provider, on `embed --model-dir` too. `embed` prints one L2-normalised vector pe
 | `text_cancel()` | Cancels the running generation, also one whose local model is still loading |
 | `text_embed(source, texts)` | The vectors of the model directory or endpoint the source names |
 | `text_local_available()` | Whether this build loads the chain's GenAI |
+| `text_providers()` | The `provider` names whose device passes `inference_devices()`' probe (`directml` as `dml`), for a picker |
 | `text_default_options()` | The contract's defaults |
 
 `TextOptions` carries `seed`, `json_schema` and `stop` as above. `TextEvent.kind` and

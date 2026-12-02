@@ -175,6 +175,26 @@ pub fn text_default_options() -> TextOptions {
     }
 }
 
+/// The `TextSource.provider` names whose device loads here, from [`crate::api::onnx::inference_devices`]; never sync.
+pub fn text_providers() -> Vec<String> {
+    text_providers_of(&crate::api::onnx::inference_devices())
+}
+
+/// GenAI's name for each device that loads: `cpu`, `cuda`, and `dml` for `directml`; GenAI runs no other.
+fn text_providers_of(devices: &[crate::api::onnx::InferenceDevice]) -> Vec<String> {
+    devices
+        .iter()
+        .filter(|device| device.loads)
+        .filter_map(|device| match device.name.as_str() {
+            "cpu" => Some("cpu"),
+            "cuda" => Some("cuda"),
+            "directml" => Some("dml"),
+            _ => None,
+        })
+        .map(str::to_owned)
+        .collect()
+}
+
 /// Whether this build can run a model directory in process: the chain GenAI loads here.
 #[flutter_rust_bridge::frb(sync)]
 pub fn text_local_available() -> bool {
@@ -671,6 +691,35 @@ mod enabled {
 mod tests {
     use super::*;
     use kataglyphis_text::{FinishReason, GenerationResult};
+
+    #[test]
+    fn text_providers_are_genai_s_names_for_the_devices_that_load() {
+        let device = |name: &str, loads: bool| crate::api::onnx::InferenceDevice {
+            name: name.into(),
+            loads,
+            reason: (!loads).then(|| "absent".into()),
+        };
+        let devices = [
+            device("cpu", true),
+            device("cuda", false),
+            device("directml", true),
+            device("xnnpack", true),
+            device("migraphx", true),
+        ];
+        assert_eq!(text_providers_of(&devices), ["cpu", "dml"]);
+        assert_eq!(
+            text_providers_of(&[device("cuda", true)]),
+            ["cuda"],
+            "a loading CUDA is offered"
+        );
+        #[cfg(any(target_os = "linux", windows))]
+        for name in text_providers() {
+            assert!(
+                name.parse::<kataglyphis_text::genai::Provider>().is_ok(),
+                "{name}"
+            );
+        }
+    }
 
     #[test]
     #[cfg(any(target_os = "linux", windows))]

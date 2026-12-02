@@ -49,6 +49,8 @@ pub struct EngineConfig {
     pub framerate: u32,
     pub model_path: String,
     pub score_threshold: f32,
+    /// An ORT device name; `None` takes `KATAGLYPHIS_ORT_DEVICE`.
+    pub device: Option<String>,
     /// Class ids to keep; empty keeps every class.
     pub classes: Vec<i64>,
     /// Flutter texture to feed; `None` runs headless (container CI, tests).
@@ -169,11 +171,21 @@ struct Inference {
     history: Option<Arc<DetectionLog>>,
 }
 
+fn open_detector(model_path: &str, device: Option<&str>) -> Result<PersonDetector> {
+    match device {
+        #[cfg(any(target_os = "linux", windows))]
+        Some(device) => PersonDetector::on_device(model_path, device),
+        #[cfg(not(any(target_os = "linux", windows)))]
+        Some(device) => anyhow::bail!("no ORT device '{device}' on this target"),
+        None => PersonDetector::new(model_path),
+    }
+}
+
 impl WebcamEngine {
     /// Starts capture and inference; `on_event` gets every result, and once an `Err` when the session ends by itself.
     pub fn start(config: EngineConfig, on_event: OnEvent) -> Result<Self> {
         let model_path = crate::person_detection::resolve_model_path(Some(&config.model_path));
-        let mut detector = PersonDetector::new(&model_path)?;
+        let mut detector = open_detector(&model_path, config.device.as_deref())?;
 
         let pusher = config
             .texture
@@ -395,6 +407,7 @@ pub(crate) mod tests {
             framerate: 15,
             model_path,
             score_threshold: 0.5,
+            device: None,
             classes: vec![0],
             texture,
             on_detections: None,

@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-02, the devices a package and host can load: TP-W4.1)
+
+- `inference_devices()` probes each ORT device this target registers with one `Relu` and no model, and says why one
+  does not load; `text_providers()` offers GenAI only those. `WebcamStreamConfig.device` (Dart default `auto`)
+  picks one for the stream; `PersonDetector::on_device` loads on a device without the environment.
+- `auto` is DirectML alone before the CPU on Windows (owner, M2); it tried CUDA first before.
+
 ### Added (2026-12-02, the browser's agent loop on an endpoint: OmniAccelerANT TP-W6.11, hub CON339)
 
 - `agentRun` runs on the hub's `endpoint-generate.mjs` when its `gen` is of kind `endpoint`: `WebAgent` gains

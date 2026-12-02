@@ -75,6 +75,41 @@ pub fn detect_rgba(
         })
 }
 
+/// An ORT device as [`inference_devices`] found it in this package on this host.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InferenceDevice {
+    /// `cpu`, `cuda`, `migraphx`, `directml`, `xnnpack` or `dnnl`: what `WebcamStreamConfig.device` takes.
+    pub name: String,
+    pub loads: bool,
+    /// Why it does not load; `None` when it does.
+    pub reason: Option<String>,
+}
+
+/// Each ORT device this build registers, probed once per process with one kernel and no model.
+/// Not sync and never on a start path: with a GPU stack the probe takes seconds.
+pub fn inference_devices() -> Vec<InferenceDevice> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        static PROBED: OnceLock<Vec<InferenceDevice>> = OnceLock::new();
+        PROBED
+            .get_or_init(|| {
+                crate::person_detection::probe_devices()
+                    .into_iter()
+                    .map(|probe| InferenceDevice {
+                        name: probe.name.to_owned(),
+                        loads: probe.error.is_none(),
+                        reason: probe.error,
+                    })
+                    .collect()
+            })
+            .clone()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        Vec::new()
+    }
+}
+
 /// Times `runs` every-class [`detect_rgba`] calls on one frame as the `{"p50_ms":..,"p95_ms":..}` line of `--perf-host`.
 #[flutter_rust_bridge::frb(sync)]
 pub fn detector_latency_json(
@@ -253,6 +288,20 @@ fn detect_rgba_impl(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn the_devices_name_each_registered_device_and_the_cpu_loads_with_the_chain_ort() {
+        let devices = inference_devices();
+        let names: Vec<_> = devices.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, crate::person_detection::ort_devices());
+        for device in &devices {
+            assert_eq!(device.loads, device.reason.is_none(), "{device:?}");
+        }
+        let ort = crate::ort_runtime::ensure_ort_loaded();
+        assert_eq!(devices[0].loads, ort.is_ok(), "{:?}", devices[0]);
+        assert_eq!(inference_devices(), devices, "probed once");
+    }
 
     #[cfg(any(target_os = "linux", windows))]
     #[test]

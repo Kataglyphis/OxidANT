@@ -68,6 +68,44 @@ fn default_model_path() -> String {
     model_under(root).to_string_lossy().to_string()
 }
 
+/// A device [`probe_devices`] tried; `error` is `None` when it loaded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceProbe {
+    /// A `KATAGLYPHIS_ORT_DEVICE` name: `cpu`, `cuda`, `migraphx`, `directml`, `xnnpack` or `dnnl`.
+    pub name: &'static str,
+    pub error: Option<String>,
+}
+
+/// The ORT devices this target registers, `cpu` first; none where no chain ORT exists.
+pub fn ort_devices() -> &'static [&'static str] {
+    #[cfg(any(target_os = "linux", windows))]
+    {
+        ort_backend::NAMED
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        &[]
+    }
+}
+
+/// Runs one kernel on each of [`ort_devices`], loading no model; seconds with a GPU stack, so never on a start path.
+pub fn probe_devices() -> Vec<DeviceProbe> {
+    #[cfg(any(target_os = "linux", windows))]
+    {
+        ort_backend::probe()
+            .into_iter()
+            .map(|(name, result)| DeviceProbe {
+                name,
+                error: result.err().map(|e| format!("{e:#}")),
+            })
+            .collect()
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        Vec::new()
+    }
+}
+
 enum Backend {
     // tract's `run` takes `self: &Arc<Self>`, so the plan must live in an Arc.
     Tract {
@@ -130,20 +168,32 @@ impl PersonDetector {
 
     /// Loads `model_path` with `backend`: `"ort"`, `"tract"`, or `None` for ORT with tract as its fallback.
     pub fn with_backend(model_path: &str, backend: Option<&str>) -> Result<Self> {
+        let (preprocess, swap_xy) = Self::prepare(model_path)?;
+        let load = Self::load_backend(model_path, backend)?;
+        Ok(Self::from_parts(load, preprocess, swap_xy))
+    }
+
+    /// [`Self::new`] on `device` instead of `KATAGLYPHIS_ORT_DEVICE`: a named device runs or fails, `cpu` and `auto` fall back to tract.
+    #[cfg(any(target_os = "linux", windows))]
+    pub fn on_device(model_path: &str, device: &str) -> Result<Self> {
+        let device = ort_backend::Device::parse(device)?;
+        let (preprocess, swap_xy) = Self::prepare(model_path)?;
+        let load = Self::load_on(model_path, device)?;
+        Ok(Self::from_parts(load, preprocess, swap_xy))
+    }
+
+    fn prepare(model_path: &str) -> Result<(PreprocessMode, bool)> {
         info!("Loading ONNX model: {model_path}");
         // Checked first: a backend that cannot open the file would report itself missing instead.
         if !std::path::Path::new(model_path).is_file() {
             bail!("no ONNX model at {model_path}");
         }
-
         let preprocess = config::preprocess_mode();
         let swap_xy = config::swap_xy_enabled();
         log::debug!("Preprocess mode: {:?}, swap_xy: {}", preprocess, swap_xy);
         // Before the backend loads: a model that wants another fitting must not start at all.
         model_says::ModelSays::read(model_path).check(preprocess)?;
-
-        let load = Self::load_backend(model_path, backend)?;
-        Ok(Self::from_parts(load, preprocess, swap_xy))
+        Ok((preprocess, swap_xy))
     }
 
     /// Load ORT with profiling enabled; call [`Self::end_ort_profiling`] after inference.
@@ -255,8 +305,8 @@ impl PersonDetector {
 
     /// ORT first; when it fails, a warning with ORT's reason, then tract.
     #[cfg(any(target_os = "linux", windows))]
-    fn load_ort_or_tract(model_path: &str) -> Result<BackendLoad> {
-        let ort_err = match Self::load_ort(model_path) {
+    fn load_ort_or_tract(model_path: &str, device: ort_backend::Device) -> Result<BackendLoad> {
+        let ort_err = match Self::load_ort_on(model_path, None, device) {
             Ok(load) => return Ok(load),
             Err(err) => err,
         };
@@ -267,6 +317,15 @@ impl PersonDetector {
                 ..load
             }),
             Err(tract_err) => Err(anyhow::anyhow!("{ort_err:#}; {tract_err:#}")),
+        }
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    fn load_on(model_path: &str, device: ort_backend::Device) -> Result<BackendLoad> {
+        if device.is_explicit() {
+            Self::load_ort_on(model_path, None, device)
+        } else {
+            Self::load_ort_or_tract(model_path, device)
         }
     }
 
@@ -284,14 +343,10 @@ impl PersonDetector {
                 bail!("Unsupported KATAGLYPHIS_ONNX_BACKEND='{other}'. Use 'tract' or 'ort'.")
             }
             #[cfg(any(target_os = "linux", windows))]
-            None => {
-                let device = ort_backend::Device::parse(config::ort_device())?;
-                if device.is_explicit() {
-                    Self::load_ort(model_path)
-                } else {
-                    Self::load_ort_or_tract(model_path)
-                }
-            }
+            None => Self::load_on(
+                model_path,
+                ort_backend::Device::parse(config::ort_device())?,
+            ),
             // No chain ORT exists here, so tract is the backend, not a fallback.
             #[cfg(not(any(target_os = "linux", windows)))]
             None => Self::load_tract(model_path),

@@ -8,19 +8,10 @@ use kataglyphis_inference::person_detection::PersonDetector;
 /// The lowest score a detection may have, as the app's `detect_rgba` floor.
 pub const SCORE_FLOOR: f32 = 0.25;
 
-/// The ORT devices this target's `KATAGLYPHIS_ORT_DEVICE` parses, `cpu` first.
-#[cfg(target_os = "linux")]
-const ORT_DEVICES: &[&str] = &["cpu", "cuda", "migraphx", "xnnpack", "dnnl"];
-#[cfg(windows)]
-const ORT_DEVICES: &[&str] = &["cpu", "cuda", "directml", "xnnpack", "dnnl"];
-// No chain ORT exists here (Android, macOS), so tract is the only backend.
-#[cfg(not(any(target_os = "linux", windows)))]
-const ORT_DEVICES: &[&str] = &[];
-
 /// Every device name [`Detector::load`] takes on this target: `auto`, the ORT devices, then `tract`.
 pub fn devices() -> Vec<&'static str> {
     let mut names = vec!["auto"];
-    names.extend_from_slice(ORT_DEVICES);
+    names.extend_from_slice(kataglyphis_inference::person_detection::ort_devices());
     names.push("tract");
     names
 }

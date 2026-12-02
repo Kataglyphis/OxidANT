@@ -31,6 +31,7 @@ impl From<crate::Detection> for DetectionBox {
     }
 }
 
+#[flutter_rust_bridge::frb]
 pub struct WebcamStreamConfig {
     /// `videotestsrc` instead of a real camera (containers/CI have none).
     pub use_test_source: bool,
@@ -41,6 +42,10 @@ pub struct WebcamStreamConfig {
     pub framerate: u32,
     pub model_path: String,
     pub score_threshold: f32,
+    /// An `inference_devices` name, or `auto`: the package's `KATAGLYPHIS_ORT_DEVICE` when set, else DirectML
+    /// falling back to the CPU on Windows and the CPU elsewhere. A named device that cannot load fails the start.
+    #[frb(default = "auto")]
+    pub device: String,
     /// Class ids to report (see `detector_labels`); empty reports every class.
     pub classes: Vec<i64>,
     /// Texture id from the native plugin's `create` call; `0` = headless.
@@ -188,6 +193,17 @@ pub fn default_score_threshold() -> f32 {
 #[flutter_rust_bridge::frb(sync)]
 pub fn webcam_inference_available() -> bool {
     cfg!(desktop)
+}
+
+/// The engine's device for a config's `device`: `None` keeps `KATAGLYPHIS_ORT_DEVICE`, whose unset default is the CPU.
+#[cfg(any(desktop, test))]
+fn engine_device(device: &str, environment_names_one: bool, windows: bool) -> Option<String> {
+    let device = device.trim().to_ascii_lowercase();
+    match device.as_str() {
+        "" | "auto" if environment_names_one || !windows => None,
+        "" | "auto" => Some("auto".into()),
+        _ => Some(device),
+    }
 }
 
 /// Not sync on purpose: the device monitor starts libcamera, about a second the UI thread must not wait out.
@@ -339,6 +355,11 @@ mod enabled {
                 framerate: config.framerate,
                 model_path: config.model_path,
                 score_threshold: config.score_threshold,
+                device: super::engine_device(
+                    &config.device,
+                    std::env::var_os("KATAGLYPHIS_ORT_DEVICE").is_some(),
+                    cfg!(windows),
+                ),
                 classes: config.classes,
                 texture,
                 on_detections: Some(Arc::new(crate::api::esp32::notify_detections)),
@@ -437,6 +458,23 @@ mod tests {
         assert_eq!(history.recent[0].frame_sequence, 41);
         assert_eq!(history.recent[0].detection.class_id, 15);
         assert_eq!(history.execution_provider.as_deref(), Some("cpu"));
+    }
+
+    #[test]
+    fn auto_keeps_the_package_s_device_and_is_directml_then_the_cpu_on_windows() {
+        use super::engine_device;
+        for windows in [false, true] {
+            assert_eq!(engine_device("auto", true, windows), None, "the package's");
+            assert_eq!(
+                engine_device(" CUDA ", true, windows).as_deref(),
+                Some("cuda")
+            );
+            assert_eq!(engine_device("cpu", false, windows).as_deref(), Some("cpu"));
+        }
+        assert_eq!(engine_device("auto", false, false), None, "the CPU default");
+        assert_eq!(engine_device("", false, false), None);
+        assert_eq!(engine_device("auto", false, true).as_deref(), Some("auto"));
+        assert_eq!(engine_device("", false, true).as_deref(), Some("auto"));
     }
 
     #[test]

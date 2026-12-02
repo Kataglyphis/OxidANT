@@ -81,8 +81,8 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
 
 - [ ] **`a_changed_archive_ends_in_a_hash_mismatch_after_its_progress` failed once in four runs** (S, ★★). In
       `:latest` on 2026-12-01, `cargo test -p oxidant --lib api::` failed it at `src/api/text_models.rs:277` (the
-      last event's failure kind) and passed it three times after. Done when the cause is found and a parallel run
-      cannot reach it.
+      last event's failure kind) and passed it three times after; again on 2026-12-02, once in two full
+      `-p oxidant --lib` runs, passing alone. Done when the cause is found and a parallel run cannot reach it.
 
 ## P3 — ideas, chores and blocked work
 
@@ -227,16 +227,18 @@ match. Owner decisions that bind here: the agent loop lives in Rust here, shared
 the browser; read tools run freely and every action asks first; Qwen3-0.6B is the baseline model; no MCP; a named
 device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 row *CUDA still loads the old way*.
 
-- [ ] **TP-W4.1: the devices this package and host can load, and a `device` on `WebcamStreamConfig`** (M, ★★★).
-      A bridge call lists the registered providers that pass a one-kernel probe; `WebcamStreamConfig`
-      (`src/api/webcam.rs`) gains a `device` field instead of the `KATAGLYPHIS_ORT_DEVICE` variable; text providers
-      come from the same list. Regenerate OmniAccelerANT's `lib/src/rust` in the same pin move. Done when a test
-      lists only loadable devices and a named device that cannot load fails by name.
+- [x] **TP-W4.1: the devices this package and host can load, and a `device` on `WebcamStreamConfig`** (M, ★★★).
+      Done 2026-12-02: `inference_devices()` runs one `Relu` per registered ORT device, no model, once per process;
+      `WebcamStreamConfig.device` (default `auto`: the package's `KATAGLYPHIS_ORT_DEVICE`, else DirectML then the CPU
+      on Windows, the CPU elsewhere); `text_providers()` comes from the same list. Proof on `:latest` amd64:
+      `the_probe_tries_every_named_device_and_the_cpu_loads`, `device_request.rs` (a refused device fails by name, `cpu`
+      falls back to tract), `auto_keeps_the_package_s_device_and_is_directml_then_the_cpu_on_windows`. Unproven: the
+      GPU rows on a card (the owner's receipts). OmniAccelerANT's half (regenerate `lib/src/rust`, the picker) is its TP-W4.1.
 - [b] **GenAI on MIGraphX, for OmniAccelerANT TP-W1.5's AMD Linux decode** (M, ★★). `genai::Provider`
       (`crates/text/src/genai.rs`) is `cpu`, `cuda` or `dml`, so the AMD Linux GPU receipt asks for `migraphx`, is
       refused, and records the CPU decode (OmniAccelerANT `gpu_hand_results.py`). Blocked on a chain GenAI that
       takes AMD's plugin module (hub CON332). Done when `migraphx` decodes the tiny model's `defg` through the
-      packaged `libmigraphx-ep.so`.
+      packaged `libmigraphx-ep.so`, and `text_providers_of` (`src/api/text.rs`) offers `migraphx` when it loads.
 - [ ] **TP-W6.8: an agentic `/ask`** (S, ★★). The loop, the four read tools, `/ask/approve`, local first with the
       endpoint second and `answered_by` landed 2026-12-01; the settings act `set_observant_settings` (OmniAccelerANT's
       web act by name and arguments) and thinking off for every agent turn landed 2026-12-02 (`CHANGELOG.md`):

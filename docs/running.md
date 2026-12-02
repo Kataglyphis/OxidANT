@@ -69,6 +69,7 @@ KATAGLYPHIS_ORT_DEVICE=cuda cargo run -p kataglyphis_cli -- gui --backend vulkan
 CUDA first runs one kernel on the card. On a card the images' ONNX Runtime has no kernel for
 (an RTX 20xx today), `cuda` fails naming the card and its compute capability, and `auto` moves on,
 to the CPU in the end. An NVIDIA package defaults to `cuda`, so such a card sets `cpu` or `auto`.
+`auto` tries DirectML on Windows, CUDA then MIGraphX on Linux, then the CPU.
 
 To check the selected ONNX Runtime and device without a camera, run `oxidant onnx-check`.
 It loads the configured model and runs one synthetic frame. Set
@@ -92,6 +93,13 @@ It lives in memory for one app run, up to 1 h. It spans webcam sessions. A resta
 The inference worker writes it, never the texture path.
 `clear_detection_history()` forgets it.
 `webcam_status()` says whether the stream runs, its engine, its rate and its latest frame.
+`inference_devices()` lists this target's ORT devices with `loads` and a `reason`.
+It runs one `Relu` per device, no model, once per process.
+With a GPU stack that takes seconds, so a settings page calls it, never a stream's start.
+`WebcamStreamConfig.device` takes such a name or `auto`, the Dart default.
+`auto` is the package's `KATAGLYPHIS_ORT_DEVICE` when set.
+Unset, it is DirectML then the CPU on Windows, and the CPU elsewhere.
+A named device that cannot load fails the start with `ProviderUnavailable`.
 
 Desktop Flutter consumers can call `profile_person_detection` through the Rust
 bridge to run the same detector on a synthetic frame and receive the completed

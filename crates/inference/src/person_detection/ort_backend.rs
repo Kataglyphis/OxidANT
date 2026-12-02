@@ -21,6 +21,21 @@ pub(super) enum Device {
     Dnnl,
 }
 
+/// Every name [`Device::parse`] takes on this target but `auto`, `cpu` first.
+#[cfg(target_os = "linux")]
+pub(super) const NAMED: &[&str] = &["cpu", "cuda", "migraphx", "xnnpack", "dnnl"];
+#[cfg(windows)]
+pub(super) const NAMED: &[&str] = &["cpu", "cuda", "directml", "xnnpack", "dnnl"];
+
+/// What `auto` tries before the CPU: DirectML alone on Windows (owner, M2), else CUDA then MIGraphX.
+fn auto_devices(windows: bool) -> &'static [Device] {
+    if windows {
+        &[Device::Directml]
+    } else {
+        &[Device::Cuda, Device::Migraphx]
+    }
+}
+
 impl Device {
     pub(super) fn parse(value: &str) -> Result<Self> {
         match value {
@@ -137,11 +152,17 @@ fn providers_for_device(device: Device) -> Result<Vec<Box<dyn crate::ort_ext::Pr
         .into());
     }
     let mut providers: Vec<Box<dyn crate::ort_ext::Provider>> = Vec::new();
-    if matches!(device, Device::Auto | Device::Cuda) {
+    if device == Device::Auto {
+        for named in auto_devices(cfg!(windows)) {
+            providers.extend(providers_for_device(*named)?);
+        }
+        return Ok(providers);
+    }
+    if device == Device::Cuda {
         providers.push(Box::new(Builtin(CUDA::default())));
     }
     #[cfg(target_os = "linux")]
-    if matches!(device, Device::Auto | Device::Migraphx) {
+    if device == Device::Migraphx {
         providers.push(Box::new(crate::ort_plugin::PluginEp(
             &crate::ort_plugin::MIGRAPHX,
         )));
@@ -153,7 +174,7 @@ fn providers_for_device(device: Device) -> Result<Vec<Box<dyn crate::ort_ext::Pr
         providers.push(Box::new(Builtin(ort::ep::OneDNN::default())));
     }
     #[cfg(windows)]
-    if matches!(device, Device::Auto | Device::Directml) {
+    if device == Device::Directml {
         let value = match std::env::var("KATAGLYPHIS_DIRECTML_DEVICE_ID") {
             Ok(value) => Some(value),
             Err(std::env::VarError::NotPresent) => None,
@@ -185,6 +206,42 @@ fn try_device<T>(
     attempt(None)
 }
 
+fn with_provider(
+    mut builder: SessionBuilder,
+    provider: &dyn crate::ort_ext::Provider,
+) -> Result<SessionBuilder> {
+    if provider.name() == "DmlExecutionProvider" {
+        builder = builder
+            .with_memory_pattern(false)
+            .with_ort_context("Failed to disable ORT memory patterns for DirectML")?;
+    }
+    register_provider(&mut builder, provider)?;
+    Ok(builder)
+}
+
+/// Each of [`NAMED`] on a one-kernel session, no model: `Ok` when it registers and computes `Relu(-1)`.
+pub(super) fn probe() -> Vec<(&'static str, Result<()>)> {
+    NAMED.iter().map(|&name| (name, probe_one(name))).collect()
+}
+
+fn probe_one(name: &str) -> Result<()> {
+    crate::ort_runtime::ensure_ort_loaded()?;
+    let providers = providers_for_device(Device::parse(name)?)?;
+    let ran = super::cuda_probe::run_one_kernel(|builder| match providers.first() {
+        Some(provider) => with_provider(builder, provider.as_ref()).map_err(|e| format!("{e:#}")),
+        None => Ok(builder),
+    });
+    one_kernel_verdict(ran)
+}
+
+fn one_kernel_verdict(ran: Result<f32, String>) -> Result<()> {
+    match ran {
+        Ok(value) if value.abs() <= f32::EPSILON => Ok(()),
+        Ok(value) => Err(anyhow!("computed Relu(-1) = {value}, not 0")),
+        Err(reason) => Err(anyhow!(reason)),
+    }
+}
+
 fn create_session(
     path: &std::path::Path,
     provider: Option<&dyn crate::ort_ext::Provider>,
@@ -199,12 +256,7 @@ fn create_session(
             .with_ort_context("Failed to enable ORT profiling")?;
     }
     if let Some(provider) = provider {
-        if provider.name() == "DmlExecutionProvider" {
-            builder = builder
-                .with_memory_pattern(false)
-                .with_ort_context("Failed to disable ORT memory patterns for DirectML")?;
-        }
-        register_provider(&mut builder, provider)?;
+        builder = with_provider(builder, provider)?;
     }
     // Spinning suits back-to-back inference runs.
     builder = builder
@@ -294,10 +346,70 @@ mod dims_tests {
 #[cfg(test)]
 mod device_tests {
     use super::{
-        parse_directml_device_id, provider_label, providers_for_device, require_provider_available,
-        try_device, Device,
+        auto_devices, one_kernel_verdict, parse_directml_device_id, probe, provider_label,
+        providers_for_device, require_provider_available, try_device, Device, NAMED,
     };
     use crate::provider::ProviderUnavailable;
+
+    #[test]
+    fn auto_is_directml_alone_on_windows_and_cuda_then_migraphx_elsewhere() {
+        assert_eq!(auto_devices(true), [Device::Directml]);
+        assert_eq!(auto_devices(false), [Device::Cuda, Device::Migraphx]);
+        let names: Vec<_> = providers_for_device(Device::Auto)
+            .unwrap()
+            .iter()
+            .map(|p| p.name())
+            .collect();
+        let expected: &[&str] = if cfg!(windows) {
+            &["DmlExecutionProvider"]
+        } else {
+            &["CUDAExecutionProvider", "MIGraphX"]
+        };
+        assert_eq!(names, expected);
+    }
+
+    #[test]
+    fn the_probe_passes_only_a_kernel_that_computed_zero() {
+        assert!(one_kernel_verdict(Ok(0.0)).is_ok());
+        let wrong = one_kernel_verdict(Ok(-1.0)).unwrap_err().to_string();
+        assert!(wrong.contains("Relu(-1) = -1"), "{wrong}");
+        let failed = one_kernel_verdict(Err("no kernel image".into())).unwrap_err();
+        assert_eq!(failed.to_string(), "no kernel image");
+    }
+
+    #[test]
+    fn the_probe_tries_every_named_device_and_the_cpu_loads() {
+        let probes = probe();
+        let names: Vec<_> = probes.iter().map(|(name, _)| *name).collect();
+        assert_eq!(names, NAMED);
+        assert_eq!(NAMED[0], "cpu");
+        for name in NAMED.iter().filter(|&&n| n != "cpu") {
+            assert!(Device::parse(name).unwrap().is_explicit(), "{name}");
+        }
+        match crate::ort_runtime::ensure_ort_loaded() {
+            Ok(_) => assert!(probes[0].1.is_ok(), "{:?}", probes[0].1),
+            // Without the chain ORT nothing loads, the CPU neither.
+            Err(_) => assert!(probes.iter().all(|(_, result)| result.is_err())),
+        }
+    }
+
+    #[test]
+    fn the_probe_refuses_a_device_this_onnx_runtime_cannot_register() {
+        let probes = probe();
+        for (name, result) in &probes {
+            let refused_before_a_session = providers_for_device(Device::parse(name).unwrap())
+                .map(|providers| {
+                    providers
+                        .first()
+                        .is_some_and(|p| super::require_available(p.as_ref()).is_err())
+                })
+                .unwrap_or(true);
+            if refused_before_a_session {
+                let error = result.as_ref().unwrap_err().to_string();
+                assert!(!error.is_empty(), "{name}");
+            }
+        }
+    }
 
     #[test]
     fn unavailable_provider_or_availability_error_is_rejected() {
@@ -371,7 +483,8 @@ mod device_tests {
         assert_eq!(attempts, [Some("CUDAExecutionProvider")]);
         let mut attempts = Vec::new();
         try_device(Device::Auto, |p| attempt_without_a_gpu(&mut attempts, p)).unwrap();
-        assert_eq!(attempts.first(), Some(&Some("CUDAExecutionProvider")));
+        let first = providers_for_device(Device::Auto).unwrap()[0].name();
+        assert_eq!(attempts.first(), Some(&Some(first)));
         assert_eq!(attempts.last(), Some(&None));
     }
 
