@@ -21,6 +21,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
   `text_providers()` offers `migraphx` when its device loads; AccelerANTgine's bridge maps its `MigraphX`, and
   ObservANT's `llm_provider` takes it. GenAI and ORT stay at their pins.
 
+### Added (2026-12-02, orbit and wheel zoom in the C++ editor: BeschleunigerBallett's BACKLOG, plan C9)
+
+- `kataglyphis_render_core::orbit_controls`: the orbit's drag (`ROTATE_DEG_PER_POINT`), the wheel's step and power-law
+  zoom (`ZOOM_STEP`, `zoomed_radius`) and the radius clamp (`DEFAULT_RADIUS_RANGE`, `clamp_radius`), moved from the
+  renderer's `OrbitController`, which now uses them. `framing::orbit_reach` gives a camera's orbit on a scene: an
+  authored camera's target, ahead at the depth of the scene's centre, and the framing's radius range. `cxx_bridge`'s
+  new `camera.rs` bridges them as `orbit_controls`, `zoomed_radius` and `orbit_reach`, so the C++ editor orbits and
+  zooms with the same values.
+
 ### Added (2026-12-02, the devices a package and host can load: TP-W4.1)
 
 - `inference_devices()` probes each ORT device this target registers with one `Relu` and no model, and says why one
