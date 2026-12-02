@@ -272,6 +272,8 @@ const reply = await chatGenerate({ ...loop, messages, tools, options, onText, si
 const run = agentRun({ ...loop, wasm, messages, tools, options, readTool, onEvent });
 run.approve(callId); run.deny(callId, reason); run.cancel(); run.toolResult(callId, ok, contentJson);
 await run.done;
+// The same loop on an OpenAI-compatible endpoint: the hub's endpoint-generate.mjs, no model in the browser.
+agentRun({ gen: endpointGen({ url, model, apiKey }), wasm, messages, tools, options, readTool, onEvent });
 ```
 
 - `WebChat` builds llguidance as GenAI does. The token bytes come from `tokenizer.json`, the vocabulary size and the
@@ -284,6 +286,10 @@ await run.done;
   tool round trips are async here. `onEvent` gets the native `AgentEventItem` fields, `kind` in snake case. The
   kinds: `piece`, `tool_call`, `approval_needed`, `tool_result`, `step`, `done` and `failed`. A `step` holds
   `step_index`, `steps_left`, `tokens_left` and `millis_left`.
+- A `gen` of kind `endpoint` is the hub's `endpointGen`. It gets the turn as messages, not prompt ids.
+  `WebAgent.advanceMessages` gives `messages`, `tools`, `tool_choice` and `options`. A call is
+  `{id, name, arguments}`. `piece` streams the words, and `replied` takes the reply. A refusal keeps its name,
+  such as `endpoint_status`. The server switches thinking off, as natively.
 - `options` holds the budgets `max_steps`, `max_tokens`, `max_millis` and `tool_timeout_millis`. Its `generation`
   holds the contract's options. Tools are OpenAI's with the family's `acts` flag.
 - `readTool(call)` answers the read tools the worker knows, as a promise of JSON text. Every other call goes to the

@@ -14,6 +14,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const wasm = await import(pathToFileURL(resolve(pkgDir, 'kataglyphis_text_web.js')).href);
 wasm.initSync({ module: readFileSync(resolve(pkgDir, 'kataglyphis_text_web_bg.wasm')) });
 const gen = await import(pathToFileURL(resolve(generatorPath)).href);
+// The hub keeps its endpoint generate beside the decode loop, which it imports.
+const { endpointGen } = await import(pathToFileURL(resolve(dirname(generatorPath), 'endpoint-generate.mjs')).href);
 const { loadChat, chatGenerate, agentRun } = await import(pathToFileURL(resolve(here, '../../crates/text_web/js/text-web-agent.mjs')).href);
 const fixture = JSON.parse(readFileSync(resolve(tiny, 'fixture.json'), 'utf8'));
 const spec = gen.decoderSpec(JSON.parse(readFileSync(resolve(tiny, 'genai_config.json'), 'utf8')));
@@ -108,6 +110,38 @@ const cases = {
     assert.deepEqual(r.kinds(), ['step', 'piece', 'piece', 'piece', 'piece', 'done']);
     assert.equal(r.events.filter((e) => e.kind === 'piece').map((e) => e.text).join(''), fixture.continuation);
     assert.equal(r.events.at(-1).finish, 'length');
+  },
+  async endpoint() {
+    // A server that calls pick, then act, then answers; each act is approved and the host answers it.
+    const replies = [
+      { message: { content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'pick', arguments: '{"n":7}' } }] }, finish_reason: 'tool_calls' },
+      { message: { content: '', tool_calls: [{ id: 'c2', type: 'function', function: { name: 'act', arguments: '{}' } }] }, finish_reason: 'tool_calls' },
+      { message: { content: 'Seven.', reasoning_content: 'hm' }, finish_reason: 'stop' },
+    ];
+    const bodies = [];
+    const fetch = async (url, init) => {
+      bodies.push([url, JSON.parse(init.body)]);
+      const choice = replies[bodies.length - 1];
+      return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [choice], usage: { prompt_tokens: 20, completion_tokens: 4 } }) };
+    };
+    const remote = endpointGen({ url: 'http://server.test/', model: 'm' }, { fetch, stream: false });
+    const events = [];
+    const handle = agentRun({ gen: remote, wasm, messages: user, tools: [pick, act], options: { max_steps: 4, generation: { max_new_tokens: 16 } },
+      readTool: (call) => (call.name === 'pick' ? '{"n":7}' : undefined),
+      onEvent: (e) => { events.push(e); if (e.kind === 'approval_needed') { handle.approve(e.call_id); handle.toolResult(e.call_id, true, '{"done":true}'); } } });
+    await handle.done;
+    assert.deepEqual(events.map((e) => e.kind), ['step', 'tool_call', 'tool_result', 'step', 'tool_call', 'approval_needed', 'tool_result', 'step', 'piece', 'done']);
+    assert.deepEqual([events.at(-2).text, events.at(-1).finish], ['Seven.', 'stop']);
+    assert.equal(bodies[0][0], 'http://server.test/v1/chat/completions');
+    const [, first] = bodies[0];
+    assert.deepEqual([first.model, first.max_tokens, first.tool_choice, first.tools.map((t) => [t.function.name, 'acts' in t])], ['m', 16, 'auto', [['pick', false], ['act', false]]]);
+    const third = bodies[2][1].messages;
+    assert.deepEqual(third.map((m) => m.role), ['user', 'assistant', 'tool', 'assistant', 'tool'], 'each call and its answer go back to the server');
+    assert.deepEqual([third[1].tool_calls[0].function, third[2].tool_call_id, third[4].content], [{ name: 'pick', arguments: '{"n":7}' }, 'c1', '{"done":true}']);
+    const down = [];
+    const refused = endpointGen({ url: 'http://server.test', model: 'm' }, { fetch: async () => ({ ok: false, status: 503, text: async () => 'busy' }) });
+    await agentRun({ gen: refused, wasm, messages: user, tools: [], onEvent: (e) => down.push(e) }).done;
+    assert.deepEqual(down.map((e) => [e.kind, e.failure_kind]), [['step', undefined], ['failed', 'endpoint_status']]);
   },
   async failed() {
     const r = run([], { generation: { max_new_tokens: 4, json_schema: '[]' } });

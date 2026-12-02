@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-02, the browser's agent loop on an endpoint: OmniAccelerANT TP-W6.11, hub CON339)
+
+- `agentRun` runs on the hub's `endpoint-generate.mjs` when its `gen` is of kind `endpoint`: `WebAgent` gains
+  `advanceMessages`, `piece` and `replied`, so the turn goes out as messages and tools and its reply comes back as
+  text and calls. The hub pin moves to 33b5d4d63 for the endpoint module.
+
 ### Added (2026-12-02, `/ask`'s settings act and agent turns without thinking: TP-W6.8, owner decisions 1 and 2)
 
 - ObservANT's `/ask` offers `set_observant_settings` (`rotate`, `score`, `name`, `classes`), OmniAccelerANT's web act

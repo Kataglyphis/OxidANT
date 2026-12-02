@@ -8,7 +8,10 @@ use kataglyphis_text::{GenerationOptions, GenerationResult, TextError, ToolSpec}
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
-use crate::chat::{chat_messages, generation_options, loop_options, reply_json, Turn};
+use crate::chat::{
+    chat_messages, endpoint_move, endpoint_result, generation_options, loop_error, loop_options,
+    reply_json, Turn,
+};
 use crate::guide::{Constraint, Guidance};
 use crate::{ChatTokenizer, TextWebError};
 
@@ -258,6 +261,17 @@ impl WebAgent {
     /// The next move, as JSON: `generate` (with `prompt_ids` and `options`), `tool` (with `call_id`, `name`,
     /// `arguments_json`, `timeout_millis` and `acts`), `approval` (with `call_id`), `continue`, `busy` or `finished`.
     pub fn advance(&mut self, chat: &WebChat, now_millis: f64, emit: &js_sys::Function) -> String {
+        self.step(Some(chat), now_millis, emit)
+    }
+
+    /// `advance` for a host whose model is an endpoint: `generate` carries `messages`, `tools`, `tool_choice` and
+    /// `options` as the hub's `endpoint-generate.mjs` takes them; answer it with `piece` and `replied`.
+    #[wasm_bindgen(js_name = advanceMessages)]
+    pub fn advance_messages(&mut self, now_millis: f64, emit: &js_sys::Function) -> String {
+        self.step(None, now_millis, emit)
+    }
+
+    fn step(&mut self, chat: Option<&WebChat>, now_millis: f64, emit: &js_sys::Function) -> String {
         let clock = now(now_millis);
         let mut emit = emitter(emit);
         match self.agent.next(&self.tools, &clock, &mut emit) {
@@ -273,6 +287,9 @@ impl WebAgent {
                 .to_string()
             }
             Next::Generate { messages, options } => {
+                let Some(chat) = chat else {
+                    return endpoint_move(&messages, &options).to_string();
+                };
                 match chat.tokenizer.turn(&messages, &options) {
                     Ok(turn) => {
                         let web = WebTurn { turn, options };
@@ -287,6 +304,29 @@ impl WebAgent {
                 }
             }
         }
+    }
+
+    /// An endpoint's streamed words for the running generation, as `piece` events.
+    pub fn piece(&mut self, text: &str, now_millis: f64, emit: &js_sys::Function) {
+        self.agent.piece(text, &now(now_millis), &mut emitter(emit));
+    }
+
+    /// The reply to `advanceMessages`' generation as `endpoint-generate.mjs` gives it, or
+    /// `{"error": {"code", "message", "status"?}}`; gives the progress as `advance` does.
+    pub fn replied(
+        &mut self,
+        reply_json: &str,
+        now_millis: f64,
+        emit: &js_sys::Function,
+    ) -> String {
+        let clock = now(now_millis);
+        let outcome = parse(reply_json, "the reply")
+            .map_err(|e| match e {
+                TextWebError::Text(t) => t,
+                other => TextError::GenerationFailed(other.to_string()),
+            })
+            .and_then(|r| endpoint_result(&r));
+        progress_json(&self.agent.generated(outcome, &clock, &mut emitter(emit))).to_string()
     }
 
     /// The running generation's next id: its settled text streams as `piece` events; true once a stop string ended it.
@@ -384,18 +424,6 @@ fn finished(
     result.time_to_first_token_ms = r["time_to_first_token_ms"].as_f64().unwrap_or(0.0);
     result.decode_tokens_per_second = r["decode_tokens_per_s"].as_f64().unwrap_or(0.0);
     Ok(result)
-}
-
-/// A refusal of `ort-web-generate.mjs` by its contract name.
-fn loop_error(error: &Value) -> TextError {
-    let message = error["message"].as_str().unwrap_or_default().to_owned();
-    match error["code"].as_str().unwrap_or_default() {
-        "invalid_options" | "stop_unsupported" => TextError::InvalidOptions(message),
-        "json_schema_unsupported" => TextError::JsonSchemaUnsupported(message),
-        "context_length_exceeded" => TextError::ContextLengthExceeded(message),
-        "invalid_model" => TextError::ModelLoadFailed(message),
-        _ => TextError::GenerationFailed(message),
-    }
 }
 
 /// Each event to the host's callback as a plain object.

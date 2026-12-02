@@ -237,7 +237,12 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
       web act by name and arguments) and thinking off for every agent turn landed 2026-12-02 (`CHANGELOG.md`):
       Qwen3-0.6B int4 CPU answers `/ask` at the default `llm_max_new_tokens` of 128 with `thinking_chars` 0
       (`qwen3_answers_at_the_default_budget`). Left: a packaged ObservANT doing the same (no package carries GenAI, so
-      through an endpoint). OmniAccelerANT's Stream page shows neither `answered_by` nor an `approval_needed`.
+      through an endpoint). The Stream page's `answered_by` and `approval_needed` are OmniAccelerANT's (its TP-W6.12).
+- [x] **The browser's agent loop on an endpoint** (S, ★★). Done 2026-12-02 for OmniAccelerANT TP-W6.11: `agentRun`
+      takes the hub's `endpointGen` (hub CON339) through `WebAgent.advanceMessages`, `piece` and `replied`. Proof:
+      `text-web.sh` in the image, the node suite's `endpoint` case (a read call, an approved act, words, and a 503 as
+      `endpoint_status`) and `an_endpoint_turn_carries_messages_tools_and_options`,
+      `an_endpoint_reply_is_the_loops_result` natively.
 - [ ] **TP-W2.4: local text on Android** (L, ★★). `text_local_available` and the GenAI path are
       `cfg(any(target_os = "linux", windows))` (`src/api/text.rs`); widen them to Android once the image builds
       GenAI for Android (hub LAI-H6). Done when the APK on the emulator decodes the tiny model locally.

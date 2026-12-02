@@ -60,8 +60,8 @@ docs/testing.md | avg-sentence | 25.2
 docs/testing.md | long-share | 25.1
 docs/testing.md | ids-per-k | 2.7
 docs/testing.md | bold-per-k | 2.7
-docs/text.md | avg-sentence | 18.5
-docs/text.md | long-share | 13.3
+docs/text.md | avg-sentence | 18.2
+docs/text.md | long-share | 12.8
 docs/text.md | ids-per-k | 0.3
 docs/text.md | bold-per-k | 2.1
 docs/updates.md | avg-sentence | 16.3

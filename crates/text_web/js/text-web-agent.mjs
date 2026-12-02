@@ -44,10 +44,12 @@ const POLL_MILLIS = 100;
 
 /** The family's agent loop (kataglyphis_text::agent) in the worker. Events go to `onEvent` in the native bridge's
  * shape; `readTool(call)` answers the read tools it knows (a promise of JSON text) and leaves the rest to the host,
- * which answers with `toolResult` (an act only after `approve`). */
+ * which answers with `toolResult` (an act only after `approve`). A `gen` of kind `endpoint` (the hub's
+ * `endpoint-generate.mjs`) takes the turn's messages instead of token ids and needs no `ort`, `session`, `spec` or `chat`. */
 export function agentRun({ gen, ort, session, spec, chat, wasm, messages, tools = [], options = {}, readTool = () => undefined,
   onEvent = () => {}, now = () => performance.now() }) {
   const agent = new wasm.WebAgent(JSON.stringify(messages), JSON.stringify(tools), JSON.stringify(options));
+  const remote = gen.kind === 'endpoint';
   const waiting = new Map();
   const early = new Map();
   // Answers wait for the next move: an event handler that answers runs inside the agent's own call.
@@ -69,6 +71,17 @@ export function agentRun({ gen, ort, session, spec, chat, wasm, messages, tools 
   const step = async (move) => {
     if (move.kind === 'approval') {
       if (!decisions.length) await Promise.race([new Promise((resolve) => { wake = resolve; }), sleep(POLL_MILLIS)]);
+    } else if (move.kind === 'generate' && remote) {
+      generation = new AbortController();
+      let result;
+      try {
+        result = await gen.generate({ messages: move.messages, tools: move.tools, tool_choice: move.tool_choice, options: move.options,
+          signal: generation.signal, onText: (text) => agent.piece(text, now(), onEvent) });
+      } catch (error) {
+        result = { error: { code: (error && error.code) || 'generation_failed', message: String((error && error.message) || error), status: error && error.status } };
+      }
+      generation = null;
+      agent.replied(JSON.stringify(result), now(), onEvent);
     } else if (move.kind === 'generate') {
       generation = new AbortController();
       let result;
@@ -97,7 +110,7 @@ export function agentRun({ gen, ort, session, spec, chat, wasm, messages, tools 
   };
   const advance = () => {
     for (const apply of decisions.splice(0)) apply();
-    return JSON.parse(agent.advance(chat, now(), onEvent));
+    return JSON.parse(remote ? agent.advanceMessages(now(), onEvent) : agent.advance(chat, now(), onEvent));
   };
   handle.done = (async () => {
     try {

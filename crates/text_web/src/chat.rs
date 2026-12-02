@@ -263,6 +263,92 @@ pub fn reply_json(result: &GenerationResult) -> Value {
            "thinking_chars": result.thinking_chars})
 }
 
+/// One endpoint turn: the conversation with its calls as `{id, name, arguments}`, the OpenAI tools and the options.
+pub fn endpoint_move(messages: &[ChatMessage], options: &GenerationOptions) -> Value {
+    let mut messages = messages_json(messages);
+    for call in messages
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m["tool_calls"].as_array_mut())
+        .flatten()
+    {
+        let function = &call["function"];
+        *call =
+            json!({"id": call["id"], "name": function["name"], "arguments": function["arguments"]});
+    }
+    let tools: Vec<Value> = options.tools.iter().map(ToolSpec::to_openai).collect();
+    let mut out = loop_options(options, options.json_schema.as_deref());
+    if !options.stop.is_empty() {
+        out["stop"] = json!(options.stop);
+    }
+    json!({"kind": "generate", "messages": messages, "tools": tools,
+           "tool_choice": options.tool_choice.to_openai(), "options": out})
+}
+
+/// An endpoint's reply as the loop's result; an unknown finish reason or a nameless call is a failure.
+pub fn endpoint_result(r: &Value) -> Result<GenerationResult, TextError> {
+    if let Some(error) = r.get("error").filter(|e| !e.is_null()) {
+        return Err(loop_error(error));
+    }
+    let finish_reason = match r["finish_reason"].as_str() {
+        Some("stop") => FinishReason::Stop,
+        Some("length") => FinishReason::Length,
+        Some("cancelled") => FinishReason::Cancelled,
+        Some("tool_calls") => FinishReason::ToolCalls,
+        other => {
+            return Err(TextError::GenerationFailed(format!(
+                "the endpoint's reply has no known finish_reason: {other:?}"
+            )))
+        }
+    };
+    let tool_calls = r["tool_calls"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|c| match c["name"].as_str().filter(|n| !n.is_empty()) {
+            Some(name) => Ok(ToolCall {
+                id: c["id"].as_str().unwrap_or_default().to_owned(),
+                name: name.to_owned(),
+                arguments: c["arguments"].as_str().unwrap_or("{}").to_owned(),
+            }),
+            None => Err(TextError::GenerationFailed(format!(
+                "the endpoint's call has no name: {c}"
+            ))),
+        })
+        .collect::<Result<_, _>>()?;
+    let count = |key: &str| usize::try_from(r[key].as_u64().unwrap_or(0)).unwrap_or(usize::MAX);
+    Ok(GenerationResult {
+        text: r["text"].as_str().unwrap_or_default().to_owned(),
+        tokens: Vec::new(),
+        finish_reason,
+        prompt_tokens: count("prompt_tokens"),
+        completion_tokens: count("completion_tokens"),
+        time_to_first_token_ms: r["time_to_first_token_ms"].as_f64().unwrap_or(0.0),
+        decode_tokens_per_second: r["decode_tokens_per_s"].as_f64().unwrap_or(0.0),
+        thinking_chars: r["thinking"].as_str().map_or(0, |t| t.chars().count()),
+        tool_calls,
+    })
+}
+
+/// A refusal of `ort-web-generate.mjs` or `endpoint-generate.mjs` by its contract name.
+pub fn loop_error(error: &Value) -> TextError {
+    let message = error["message"].as_str().unwrap_or_default().to_owned();
+    match error["code"].as_str().unwrap_or_default() {
+        "invalid_options" | "stop_unsupported" => TextError::InvalidOptions(message),
+        "json_schema_unsupported" => TextError::JsonSchemaUnsupported(message),
+        "context_length_exceeded" => TextError::ContextLengthExceeded(message),
+        "invalid_model" => TextError::ModelLoadFailed(message),
+        "endpoint_unreachable" => TextError::EndpointUnreachable(message),
+        "endpoint_timed_out" => TextError::EndpointTimedOut(message),
+        "endpoint_status" => match error["status"].as_u64().and_then(|s| u16::try_from(s).ok()) {
+            Some(status) => TextError::EndpointStatus(status, message),
+            None => TextError::GenerationFailed(message),
+        },
+        _ => TextError::GenerationFailed(message),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -440,6 +526,92 @@ mod tests {
         assert!(
             opts.get("stop").is_none(),
             "stop strings stay with the answer"
+        );
+    }
+
+    #[test]
+    fn an_endpoint_turn_carries_messages_tools_and_options() {
+        let tools = json!([{"type": "function", "acts": true, "function": {"name": "act", "description": "Acts.",
+            "parameters": {"type": "object", "properties": {}}}}]);
+        let messages = chat_messages(&json!([{"role": "user", "content": "hello"},
+            {"role": "assistant", "content": null, "tool_calls": [{"id": "c1", "type": "function",
+                "function": {"name": "act", "arguments": "{}"}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": "{\"ok\":true}"}]))
+        .unwrap();
+        let opts = options(
+            json!({"max_new_tokens": 9, "stop": ["x"], "tool_choice": "required"}),
+            tools,
+        );
+        let out = endpoint_move(&messages, &opts);
+        assert_eq!(out["kind"], "generate");
+        assert_eq!(
+            out["messages"][1]["tool_calls"][0],
+            json!({"id": "c1", "name": "act", "arguments": "{}"}),
+            "calls in the family's flat shape, as endpoint-generate.mjs reads them"
+        );
+        assert_eq!(out["messages"][2]["tool_call_id"], "c1");
+        assert_eq!(out["tools"][0]["function"]["name"], "act");
+        assert!(
+            out["tools"][0].get("acts").is_none(),
+            "the consent bit stays here"
+        );
+        assert_eq!(out["tool_choice"], "required");
+        assert_eq!(
+            (&out["options"]["max_new_tokens"], &out["options"]["stop"]),
+            (&json!(9), &json!(["x"]))
+        );
+    }
+
+    #[test]
+    fn an_endpoint_reply_is_the_loops_result() {
+        let r = endpoint_result(&json!({"text": "hi", "thinking": "hmm", "finish_reason": "tool_calls",
+            "tool_calls": [{"id": "c1", "name": "act", "arguments": "{\"a\":1}"}], "prompt_tokens": 5,
+            "completion_tokens": 3, "time_to_first_token_ms": 12.5, "decode_tokens_per_s": null,
+            "answered_by": "endpoint"}))
+        .unwrap();
+        assert_eq!(
+            (
+                r.text.as_str(),
+                r.finish_reason,
+                r.prompt_tokens,
+                r.completion_tokens,
+                r.thinking_chars
+            ),
+            ("hi", FinishReason::ToolCalls, 5, 3, 3)
+        );
+        assert_eq!(r.time_to_first_token_ms, 12.5);
+        assert_eq!(
+            r.tool_calls,
+            vec![ToolCall {
+                id: "c1".into(),
+                name: "act".into(),
+                arguments: "{\"a\":1}".into()
+            }]
+        );
+        let refused = |reply: Value| endpoint_result(&reply).unwrap_err();
+        assert_eq!(
+            refused(
+                json!({"error": {"code": "endpoint_status", "status": 503, "message": "down"}})
+            ),
+            TextError::EndpointStatus(503, "down".into())
+        );
+        assert_eq!(
+            refused(json!({"error": {"code": "endpoint_unreachable", "message": "no"}})).kind(),
+            "endpoint_unreachable"
+        );
+        assert_eq!(
+            refused(json!({"error": {"code": "endpoint_timed_out", "message": "slow"}})).kind(),
+            "endpoint_timed_out"
+        );
+        assert_eq!(
+            refused(json!({"text": "", "finish_reason": "content_filter"})).kind(),
+            "generation_failed"
+        );
+        assert_eq!(
+            refused(json!({"finish_reason": "tool_calls", "tool_calls": [{"id": "c1", "arguments": "{}"}]}))
+                .kind(),
+            "generation_failed",
+            "a call without a name"
         );
     }
 }
