@@ -232,6 +232,11 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
       (`src/api/webcam.rs`) gains a `device` field instead of the `KATAGLYPHIS_ORT_DEVICE` variable; text providers
       come from the same list. Regenerate OmniAccelerANT's `lib/src/rust` in the same pin move. Done when a test
       lists only loadable devices and a named device that cannot load fails by name.
+- [b] **GenAI on MIGraphX, for OmniAccelerANT TP-W1.5's AMD Linux decode** (M, ★★). `genai::Provider`
+      (`crates/text/src/genai.rs`) is `cpu`, `cuda` or `dml`, so the AMD Linux GPU receipt asks for `migraphx`, is
+      refused, and records the CPU decode (OmniAccelerANT `gpu_hand_results.py`). Blocked on a chain GenAI that
+      takes AMD's plugin module (hub CON332). Done when `migraphx` decodes the tiny model's `defg` through the
+      packaged `libmigraphx-ep.so`.
 - [ ] **TP-W6.8: an agentic `/ask`** (S, ★★). The loop, the four read tools, `/ask/approve`, local first with the
       endpoint second and `answered_by` landed 2026-12-01; the settings act `set_observant_settings` (OmniAccelerANT's
       web act by name and arguments) and thinking off for every agent turn landed 2026-12-02 (`CHANGELOG.md`):
