@@ -25,18 +25,15 @@ its open work is here.
       `docs/gpu-artifact-receipts.md` has the commands. DirectML on an NVIDIA card is unproven too.
       The owner runs this on a machine with an NVIDIA GPU. No release until this and the Linux AMD check are done.
 
-- [ ] **AMD's MIGraphX plugin has not run from this repo, on a card or in its image** (S, ★★★). Hub CON231 step 2.
+- [ ] **AMD's MIGraphX plugin has not run on a card** (S, ★★★). Hub CON231 step 2.
       Since 2026-11-12 `migraphx` registers `libmigraphx-ep.so` by path (`crates/inference/src/ort_plugin.rs`) and the
       AMD package carries the module and its texts. Proved on arm64 only: the search for the module, the option keys,
       the registration guard, and that a missing or unloadable module and a module without a device fail a named request
-      and leave `auto` the CPU. Seen in `:latest-rocm` on a runner without a card (candidate run 43345664993,
-      2026-11-13): the package builds, the census passes with the launcher's library path, the packaged module is
-      found beside the packaged ONNX Runtime and registered, AMD's factory answers `HIP failure 100: no ROCm-capable
-      device is detected`, the request by name is refused with that text and `auto` runs on the CPU; the tarball and
-      the DEB pass the package check. The run stops at the AppImage: the hub's `verify-ort-appimage-payload.sh` asks
-      an AMD AppImage for the wheel's exact bytes, and the image strips its CPU core (hub CON256 i; the fix needs an
-      x86-64 host). Never run: a session on the module, and anything on a card. Next: when the hub's verifier is
-      fixed, move the pin and dispatch `linux-x64-amd-gpu.yml` again for the clean-host job; then, under native
+      and leave `auto` the CPU. Seen in `:latest-rocm` on a runner without a card (run 43345664993, 2026-11-13): the
+      packaged module is found beside the packaged ONNX Runtime and registered, AMD's factory answers `HIP failure 100:
+      no ROCm-capable device is detected`, the request by name is refused with that text and `auto` runs on the CPU.
+      Since hub bebbfd33 the tarball, the DEB and the AppImage build and pass the package check and the clean-host job
+      (run 45969846071, 2026-11-27). Never run: a session on the module, and anything on a card. Next: under native
       Ubuntu on the RX 9070 XT (under WSL even a plain HIP copy does not return, hub CON202), run
       `scripts/linux/profile-gpu-packages.sh <dir> migraphx crates/inference/tests/fixtures/two_cats.jpg`.
       The hub's `shared/python/verify_ort_profile.py`, which that parity run uses, expects `MIGraphX` since hub
@@ -194,14 +191,12 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       a commit asks for the Windows lane; the recorded case is `I420Layout`, a struct nothing
       used on Windows (run 38496162066). Of 43 commits to the Windows lane's paths since
       2026-10-16, 24 carried no Windows token; each was built by a later commit, after about a
-      day in the median, so the cost is a late find. Blocked on the hub image: the script
+      day in the median, so the cost is a late find. Blocked on hub CON239: the script
       installs mingw and adds the `x86_64-pc-windows-gnu` target as root, and the lane
-      container runs as uid 1001. Once the image carries both: one `clippy-windows` step for
+      container runs as uid 1001; both are in the image's source since 2026-11-17, not yet
+      in a published chain. Once the image carries both: one `clippy-windows` step for
       `kataglyphis_observant`, `kataglyphis_text` and the root package, with the added minutes
       measured (about 5 a package, `docs/observant.md`) before it runs on every push.
-
-- [b] **D16's shared cases wait for the hub** (S, ★). A usable CPU count is the smaller of the affinity mask and
-      cgroup `cpu.max`, at least 1; the hub's BACKLOG owns the case file that pins it in all three languages.
 
 ## Recorded probes
 
@@ -237,15 +232,6 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
       (`src/api/webcam.rs`) gains a `device` field instead of the `KATAGLYPHIS_ORT_DEVICE` variable; text providers
       come from the same list. Regenerate OmniAccelerANT's `lib/src/rust` in the same pin move. Done when a test
       lists only loadable devices and a named device that cannot load fails by name.
-- [x] **TP-W6.7: llguidance and tools in the browser** (L, ★★). Done 2026-12-01: `kataglyphis_text_web` builds
-      llguidance 1.2.0 for wasm32 and masks the hub's `ort-web-generate.mjs` (hub CON316), and `WebAgent` runs the
-      TP-W6.3 loop with a JS backend (`js/text-web-agent.mjs`). Proof: `text-web.sh` in the image, the tiny model's 12
-      fixture and 4 tool cases agree in Chrome, the schema case `[55,256] stop`, the forced calls `pick {"n":7}`;
-      the node agent suite covers a read tool, approve, deny, cancel, a host timeout, words and a failure.
-- [x] **Native and browser tool JSON keep one key order** (S, ★). Done 2026-12-02: `ToolSpec::to_openai` sorts a
-      tool's keys at every level, so wasm32 (llguidance's `preserve_order`) prints what native prints. Proof:
-      `a_tool_prints_its_keys_in_one_order_on_every_target` renders `tools | tojson` to one string natively and on
-      wasm32 in node (`text-web.sh`); without the sort the wasm32 run fails.
 - [ ] **TP-W6.8: an agentic `/ask`** (S, ★★). The loop, the four read tools, `/ask/approve`, local first with the
       endpoint second and `answered_by` landed 2026-12-01; the settings act `set_observant_settings` (OmniAccelerANT's
       web act by name and arguments) and thinking off for every agent turn landed 2026-12-02 (`CHANGELOG.md`):
