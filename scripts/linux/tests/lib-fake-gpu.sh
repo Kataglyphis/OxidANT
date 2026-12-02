@@ -9,6 +9,13 @@ fake_gpu_hub_dir() {
     printf '%s\n' "${ANTFRASTRUCTURE_DIR:-${fake_gpu_repo}/third_party/ANTfrastructure}"
 }
 
+# fake_gpu_skip_unless WHAT COMMAND...: the hub's t_skip_unless; call it before fake_gpu_workspace, whose trap replaces the harness's.
+fake_gpu_skip_unless() {
+    # shellcheck source=/dev/null
+    source "$(fake_gpu_hub_dir)/linux/scripts/tests/test-harness.sh"
+    t_skip_unless "$@"
+}
+
 # Publishes work; the EXIT trap outlives this function, so the suite keeps its cleanup.
 fake_gpu_workspace() {
     work="$(mktemp -d)"

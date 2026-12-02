@@ -4,6 +4,9 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/antfrastructure.sh
 source "${here}/../lib/antfrastructure.sh"
+# shellcheck source=third_party/ANTfrastructure/linux/scripts/tests/test-harness.sh
+source "$(antfrastructure_path linux/scripts/tests/test-harness.sh)"
+t_skip_unless "dpkg-deb, which builds the .deb fixture" command -v dpkg-deb
 shared_verify="$(antfrastructure_path shared/python/verify_locked_files.py)"
 shared_fetcher="$(antfrastructure_path linux/scripts/lib/fetch-data-lock.py)"
 shared_package_proof="$(antfrastructure_path linux/scripts/06-packaging/ort-package-proof.sh)"

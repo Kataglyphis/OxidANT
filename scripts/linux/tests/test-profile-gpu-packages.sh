@@ -3,6 +3,7 @@
 set -euo pipefail
 # shellcheck source=scripts/linux/tests/lib-fake-gpu.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib-fake-gpu.sh"
+fake_gpu_skip_unless "dpkg-deb, which builds the .deb fixture" command -v dpkg-deb
 # shellcheck source=/dev/null
 source "${fake_gpu_tests_dir}/../lib/ort-runtime-bundle.sh"
 repo="${fake_gpu_repo}"

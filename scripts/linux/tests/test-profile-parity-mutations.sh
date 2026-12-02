@@ -3,6 +3,7 @@
 set -euo pipefail
 # shellcheck source=scripts/linux/tests/lib-fake-gpu.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib-fake-gpu.sh"
+fake_gpu_skip_unless "dpkg-deb, which the mutated package suite needs" command -v dpkg-deb
 repo="$fake_gpu_repo"
 ANTFRASTRUCTURE_DIR=$(fake_gpu_hub_dir)
 export ANTFRASTRUCTURE_DIR
