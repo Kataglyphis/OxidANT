@@ -19,6 +19,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   returns the boxes, the engine that ran them (`backend`, `execution_provider`) and the model's file name (`model`). An
   empty device keeps the default path; a device that cannot load fails with its name and never falls back to the CPU.
   `detect_rgba` is unchanged.
+- `DetectionEvent.model` and `WebcamStatus.model` (`Option`, `None` without a session): the running stream's model file
+  name, from the resolved path that `person_detection::model_file_name` names. The Stream page's chip shows it.
 
 ### Added (2026-12-02, GenAI on MIGraphX: OmniAccelerANT TP-W1.5's AMD Linux decode)
 

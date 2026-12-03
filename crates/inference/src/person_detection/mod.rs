@@ -44,6 +44,13 @@ pub fn resolve_model_path(explicit: Option<&str>) -> String {
         .unwrap_or_else(default_model_path)
 }
 
+/// The model's file name, such as `yolov8n.onnx`: what the apps' chips name the model by.
+pub fn model_file_name(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+}
+
 /// `<exe dir>/resources/models/<MODEL_FILE>`, when that file exists.
 /// Every Windows package puts `resources\` beside the exe, so a packaged app needs nothing set.
 fn bundled_model_path() -> Option<String> {

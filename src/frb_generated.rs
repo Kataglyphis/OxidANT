@@ -1865,6 +1865,7 @@ impl SseDecode for crate::api::webcam::DetectionEvent {
         let mut var_detections = <Vec<crate::api::webcam::DetectionBox>>::sse_decode(deserializer);
         let mut var_backend = <String>::sse_decode(deserializer);
         let mut var_executionProvider = <String>::sse_decode(deserializer);
+        let mut var_model = <String>::sse_decode(deserializer);
         let mut var_frameSequence = <u64>::sse_decode(deserializer);
         let mut var_ptsMs = <Option<u64>>::sse_decode(deserializer);
         let mut var_inferenceMs = <f64>::sse_decode(deserializer);
@@ -1873,6 +1874,7 @@ impl SseDecode for crate::api::webcam::DetectionEvent {
             detections: var_detections,
             backend: var_backend,
             execution_provider: var_executionProvider,
+            model: var_model,
             frame_sequence: var_frameSequence,
             pts_ms: var_ptsMs,
             inference_ms: var_inferenceMs,
@@ -2686,6 +2688,7 @@ impl SseDecode for crate::api::webcam::WebcamStatus {
         let mut var_state = <String>::sse_decode(deserializer);
         let mut var_backend = <Option<String>>::sse_decode(deserializer);
         let mut var_executionProvider = <Option<String>>::sse_decode(deserializer);
+        let mut var_model = <Option<String>>::sse_decode(deserializer);
         let mut var_fps = <Option<f32>>::sse_decode(deserializer);
         let mut var_frameSequence = <Option<u64>>::sse_decode(deserializer);
         let mut var_lastFrameUnixMs = <Option<u64>>::sse_decode(deserializer);
@@ -2693,6 +2696,7 @@ impl SseDecode for crate::api::webcam::WebcamStatus {
             state: var_state,
             backend: var_backend,
             execution_provider: var_executionProvider,
+            model: var_model,
             fps: var_fps,
             frame_sequence: var_frameSequence,
             last_frame_unix_ms: var_lastFrameUnixMs,
@@ -2995,6 +2999,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::webcam::DetectionEvent {
             self.detections.into_into_dart().into_dart(),
             self.backend.into_into_dart().into_dart(),
             self.execution_provider.into_into_dart().into_dart(),
+            self.model.into_into_dart().into_dart(),
             self.frame_sequence.into_into_dart().into_dart(),
             self.pts_ms.into_into_dart().into_dart(),
             self.inference_ms.into_into_dart().into_dart(),
@@ -3544,6 +3549,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::webcam::WebcamStatus {
             self.state.into_into_dart().into_dart(),
             self.backend.into_into_dart().into_dart(),
             self.execution_provider.into_into_dart().into_dart(),
+            self.model.into_into_dart().into_dart(),
             self.fps.into_into_dart().into_dart(),
             self.frame_sequence.into_into_dart().into_dart(),
             self.last_frame_unix_ms.into_into_dart().into_dart(),
@@ -3769,6 +3775,7 @@ impl SseEncode for crate::api::webcam::DetectionEvent {
         <Vec<crate::api::webcam::DetectionBox>>::sse_encode(self.detections, serializer);
         <String>::sse_encode(self.backend, serializer);
         <String>::sse_encode(self.execution_provider, serializer);
+        <String>::sse_encode(self.model, serializer);
         <u64>::sse_encode(self.frame_sequence, serializer);
         <Option<u64>>::sse_encode(self.pts_ms, serializer);
         <f64>::sse_encode(self.inference_ms, serializer);
@@ -4431,6 +4438,7 @@ impl SseEncode for crate::api::webcam::WebcamStatus {
         <String>::sse_encode(self.state, serializer);
         <Option<String>>::sse_encode(self.backend, serializer);
         <Option<String>>::sse_encode(self.execution_provider, serializer);
+        <Option<String>>::sse_encode(self.model, serializer);
         <Option<f32>>::sse_encode(self.fps, serializer);
         <Option<u64>>::sse_encode(self.frame_sequence, serializer);
         <Option<u64>>::sse_encode(self.last_frame_unix_ms, serializer);

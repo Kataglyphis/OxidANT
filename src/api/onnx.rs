@@ -337,14 +337,6 @@ fn detect_rgba_impl(
     .map(|run| run.detections)
 }
 
-/// The model's file name, which the Images page's chip shows after the engine.
-#[cfg(not(target_arch = "wasm32"))]
-fn model_name(model_path: &str) -> String {
-    std::path::Path::new(model_path)
-        .file_name()
-        .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
-}
-
 #[cfg(not(target_arch = "wasm32"))]
 fn detect_rgba_run_impl(
     model_path: &str,
@@ -359,7 +351,7 @@ fn detect_rgba_run_impl(
 
     let resolved = crate::person_detection::resolve_model_path(Some(model_path));
     let model_path = resolved.as_str();
-    let model = model_name(model_path);
+    let model = crate::person_detection::model_file_name(model_path);
 
     static DETECTOR: OnceLock<ModelCache<PersonDetector>> = OnceLock::new();
     // One cached detector per model and device: a named device is a session of its own.
@@ -448,9 +440,13 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn the_model_is_named_by_its_file_name() {
-        assert_eq!(model_name("/models/yolo/detector.onnx"), "detector.onnx");
-        assert_eq!(model_name("detector.onnx"), "detector.onnx");
-        assert_eq!(model_name(""), "");
+        use crate::person_detection::model_file_name;
+        assert_eq!(
+            model_file_name("/models/yolo/detector.onnx"),
+            "detector.onnx"
+        );
+        assert_eq!(model_file_name("detector.onnx"), "detector.onnx");
+        assert_eq!(model_file_name(""), "");
     }
 
     #[cfg(any(target_os = "linux", windows))]
