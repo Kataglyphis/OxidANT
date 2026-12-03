@@ -135,7 +135,7 @@ def tonemappers_cases() -> list[tuple[str, Values]]:
         ("the photo sky under PBR Neutral", {"photo": [0.05, 0.6, 0.99], "tonemapper": [1]}),
         ("the photo sky under AgX", {"photo": [0.05, 0.6, 0.99], "tonemapper": [2]}),
         ("the skybox navy under AgX", {"photo": [0.0, 0.0, 0.5], "tonemapper": [2]}),
-        ("an undithered encode rounds linear_to_srgb to codes", {"dither": [0], "display": [0.001, 0.18, 1.0]}),
+        ("an undithered encode is linear_to_srgb", {"dither": [0], "display": [0.001, 0.18, 1.0]}),
         ("the tile's first pixel takes the lowest threshold", {"pixel": [0, 0]}),
         ("the tile's last rank", {"pixel": [1, 1], "display": [0.0, 0.002, 0.03]}),
         ("a pixel far right and down wraps into the tile", {"pixel": [1925, 1083], "display": [0.9, 0.95, 0.99]}),

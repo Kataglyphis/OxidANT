@@ -227,8 +227,8 @@ def encode_display(display: Vec, x: int, y: int, dither: bool) -> Vec:
     encoded = linear_to_srgb(display)
     if dither:
         visit("dithered")
-        encoded = encoded + dither_offset(x, y) / 255.0
-    return each(whole_code, encoded)
+        encoded = each(whole_code, encoded + dither_offset(x, y) / 255.0)
+    return encoded
 
 
 def srgb_to_linear(encoded: Vec) -> Vec:

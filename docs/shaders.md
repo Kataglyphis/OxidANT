@@ -102,17 +102,16 @@ at an offset (`BLOOM_TAP_RADIUS` 4, nothing past it; the nine sum to one within 
 `bloom/bloom.slang`'s bright pass and blurs use them, and the C++ renderer compiles its three fragment entries to
 SPIR-V behind its own vertex entry.
 
-`common/tonemappers.slang` is the display transform both post passes pick by a uniform (`TONEMAPPER_*`, the
-editors' order): `apply_tonemapper` over `aces_tonemap`, `pbr_neutral_tonemap` (Khronos PBR Neutral: below 0.76 a
-colour shows as it is, less a 0.04 toe offset) and `agx_tonemap` (Sobotka's AgX with its default look, Wrensch's
-sixth-order sigmoid fit, a 2.2 decode to linear), any other value drawing ACES. `encode_display` is the sRGB encode
-with an 8x8 Bayer dither after it (`dither_offset`: centred, under half a code, every aligned tile summing to
-zero), then rounds to a whole code (`floor(255 x + 1/2) / 255`), so a target that truncates through fp16 cannot write
-one code low; `srgb_to_linear` undoes the encode for a target whose format encodes again. The photo skybox stays
-`aces_tonemap_inverse`'s radiance under every pick: the scene, its IBL bake and the traced misses never depend on
-the display transform. `tonemap.slang` reads the pick and the dither from `TonemapUniforms.display`, the C++ post
-pass from its push constants; `render::tonemap::Tonemapper` is the Rust pick, whose unit test reads the indices
-from the module.
+`common/tonemappers.slang` is the display transform both post passes pick by a uniform (`TONEMAPPER_*`, the editors'
+order): `apply_tonemapper` over `aces_tonemap`, `pbr_neutral_tonemap` (Khronos PBR Neutral: below 0.76 a colour shows as
+it is, less a 0.04 toe offset) and `agx_tonemap` (Sobotka's AgX with its default look, Wrensch's sixth-order sigmoid
+fit, a 2.2 decode to linear), any other value drawing ACES. `encode_display` is the sRGB encode with an 8x8 Bayer dither
+after it (`dither_offset`: centred, under half a code, every aligned tile summing to zero); a dithered encode then
+rounds to a whole code (`floor(255 x + 1/2) / 255`), so a target that truncates through fp16 cannot write it one code
+low. `srgb_to_linear` undoes the encode for a target whose format encodes again. The photo skybox stays
+`aces_tonemap_inverse`'s radiance under every pick: the scene, its IBL bake and the traced misses never depend on the
+display transform. `tonemap.slang` reads the pick and the dither from `TonemapUniforms.display`, the C++ post pass from
+its push constants; `render::tonemap::Tonemapper` is the Rust pick, whose unit test reads the indices from the module.
 
 `fxaa/fxaa.slang`'s `fs_main` is the C++ renderer's FXAA too, behind its own
 `SV_VulkanVertexID` fullscreen vertex, with the same three bindings and
