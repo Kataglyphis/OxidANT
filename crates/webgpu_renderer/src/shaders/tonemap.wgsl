@@ -116,7 +116,8 @@ fn encode_display_0( display_1 : vec3<f32>,  pixel_1 : vec2<u32>,  dither_0 : bo
     var encoded_1 : vec3<f32>;
     if(dither_0)
     {
-        encoded_1 = encoded_0 + vec3<f32>((dither_offset_0(pixel_1) / 255.0f));
+        var _S11 : vec3<f32> = vec3<f32>(255.0f);
+        encoded_1 = floor((encoded_0 + vec3<f32>((dither_offset_0(pixel_1) / 255.0f))) * _S11 + vec3<f32>(0.5f)) / _S11;
     }
     else
     {
@@ -141,35 +142,35 @@ struct pixelInput_0
 };
 
 @fragment
-fn fs_main( _S11 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> pixelOutput_0
+fn fs_main( _S12 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> pixelOutput_0
 {
-    var hdr_0 : vec3<f32> = (textureSample((hdrTex_0), (hdrSampler_0), (_S11.uv_1))).xyz;
-    var bloom_0 : vec3<f32> = (textureSample((bloomTex_0), (hdrSampler_0), (_S11.uv_1))).xyz;
+    var hdr_0 : vec3<f32> = (textureSample((hdrTex_0), (hdrSampler_0), (_S12.uv_1))).xyz;
+    var bloom_0 : vec3<f32> = (textureSample((bloomTex_0), (hdrSampler_0), (_S12.uv_1))).xyz;
     var exposure_0 : f32 = exposure_scale_0(exposureState_0[i32(0)]);
-    var _S12 : vec4<f32> = vec4<f32>(0.0f);
+    var _S13 : vec4<f32> = vec4<f32>(0.0f);
     var cloud_0 : vec4<f32>;
     if((tonemapUniforms_0.params_0.z) > 0.5f)
     {
-        cloud_0 = (textureSample((cloudTex_0), (hdrSampler_0), (_S11.uv_1)));
+        cloud_0 = (textureSample((cloudTex_0), (hdrSampler_0), (_S12.uv_1)));
     }
     else
     {
-        cloud_0 = _S12;
+        cloud_0 = _S13;
     }
     var mapped_0 : vec3<f32> = apply_tonemapper_0(tonemapUniforms_0.display_0.x, min((cloud_0.xyz + hdr_0 * vec3<f32>((1.0f - cloud_0.w))) * vec3<f32>(exposure_0) + bloom_0 * vec3<f32>(tonemapUniforms_0.params_0.x), vec3<f32>(10000.0f)));
-    var _S13 : vec2<u32> = vec2<u32>(svPosition_1.xy);
+    var _S14 : vec2<u32> = vec2<u32>(svPosition_1.xy);
     var dither_1 : bool = (tonemapUniforms_0.display_0.y) != u32(0);
     if((tonemapUniforms_0.params_0.w) > 0.5f)
     {
-        var _S14 : pixelOutput_0 = pixelOutput_0( vec4<f32>(encode_display_0(mapped_0, _S13, dither_1), 1.0f) );
-        return _S14;
+        var _S15 : pixelOutput_0 = pixelOutput_0( vec4<f32>(encode_display_0(mapped_0, _S14, dither_1), 1.0f) );
+        return _S15;
     }
     if(dither_1)
     {
-        var _S15 : pixelOutput_0 = pixelOutput_0( vec4<f32>(srgb_to_linear_0(encode_display_0(mapped_0, _S13, true)), 1.0f) );
-        return _S15;
+        var _S16 : pixelOutput_0 = pixelOutput_0( vec4<f32>(srgb_to_linear_0(encode_display_0(mapped_0, _S14, true)), 1.0f) );
+        return _S16;
     }
-    var _S16 : pixelOutput_0 = pixelOutput_0( vec4<f32>(mapped_0, 1.0f) );
-    return _S16;
+    var _S17 : pixelOutput_0 = pixelOutput_0( vec4<f32>(mapped_0, 1.0f) );
+    return _S17;
 }
 
