@@ -684,7 +684,7 @@ def main() -> None:
         if not args.check:
             path.write_text(text, encoding="utf-8")
         elif not path.is_file() or not same(json.loads(path.read_text(encoding="utf-8")), json.loads(text)):
-            stale.append(str(path.relative_to(ROOT)))
+            stale.append(path.relative_to(ROOT).as_posix())
     if stale:
         sys.exit("Regenerate with scripts/generate-shader-vectors.py:\n  " + "\n  ".join(stale))
     print(f"All {len(MODULES)} shader vector files match their models")

@@ -26,6 +26,12 @@ pub fn named(name: &str) -> Option<&'static PluginLibrary> {
     PLUGINS.iter().copied().find(|plugin| plugin.name == name)
 }
 
+/// Registers the plugin `name` names, its GPU probed first, for a library such as GenAI that appends it by that name.
+pub fn register(name: &str) -> Result<(), String> {
+    let plugin = named(name).ok_or_else(|| format!("{name} is not a plugin provider"))?;
+    crate::person_detection::register_plugin(plugin).map_err(|err| format!("{err:#}"))
+}
+
 /// The module this process would register: the image's root when it names one, else beside the loaded ONNX Runtime.
 pub fn module(plugin: &'static PluginLibrary) -> anyhow::Result<PathBuf> {
     let bundled = bundled_directory()?;
@@ -217,6 +223,17 @@ mod tests {
         assert!(PLUGINS
             .iter()
             .all(|plugin| !plugin.name.ends_with(".virtual")));
+    }
+
+    #[test]
+    fn registering_an_unknown_name_or_a_missing_module_is_refused() {
+        let unknown = register("CUDAExecutionProvider").unwrap_err();
+        assert!(unknown.contains("is not a plugin provider"), "{unknown}");
+        if crate::ort_runtime::ensure_ort_loaded().is_err() || module(&MIGRAPHX).is_ok() {
+            return;
+        }
+        let missing = register("MIGraphX").unwrap_err();
+        assert!(missing.contains(MIGRAPHX.filename), "{missing}");
     }
 
     /// The CPU provider's device stands in: a plugin lists a device only on its own hardware.

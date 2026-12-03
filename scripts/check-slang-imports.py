@@ -91,9 +91,9 @@ def dead_imports(root):
         used = set(IDENT.findall(IMPORT.sub(" ", text)))
         for exported, module in IMPORT.findall(text):
             if module not in exports:
-                dead.append(f"{path.relative_to(root)}: import {module} resolves to no .slang file under {root}")
+                dead.append(f"{path.relative_to(root).as_posix()}: import {module} resolves to no .slang file under {root}")
             elif not exported and not exports[module] & used:
-                dead.append(f"{path.relative_to(root)}: import {module} is unused; no name it declares appears here")
+                dead.append(f"{path.relative_to(root).as_posix()}: import {module} is unused; no name it declares appears here")
     return dead
 
 

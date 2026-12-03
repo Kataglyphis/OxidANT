@@ -13,6 +13,42 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-03, the dither's sRGB encode rounds to a whole code, so every device writes the code it chose)
+
+- `common/tonemappers.slang`'s `encode_display` rounds a dithered encode to a whole code after the Bayer offset,
+  `floor(255 x + 1/2) / 255`, so the code is the `round(exact + offset)` the CPU model computes. A target that takes
+  the value through fp16 truncates it, and on the RX a dithered code landed one step low (about -0.04 steps on
+  average). A whole code survives that truncation, which stays under an eighth of a code below 1.
+- The vector expectations of the dithered `encode_display` rows are whole codes now; the undithered rows are
+  unchanged. `scripts/shader_model_post.py` models the round, and its edges count as branch margins under the
+  generator's 1e-5. The tolerances are unchanged.
+
+### Added (2026-12-02, the Images page on a named device: OmniAccelerANT TP-W4.2)
+
+- `detect_rgba_on(device, rgba, width, height, classes)`: `detect_rgba` on a device `inference_devices()` names. It
+  returns the boxes, the engine that ran them (`backend`, `execution_provider`) and the model's file name (`model`). An
+  empty device keeps the default path; a device that cannot load fails with its name and never falls back to the CPU.
+  `detect_rgba` is unchanged.
+- `DetectionEvent.model` and `WebcamStatus.model` (`Option`, `None` without a session): the running stream's model file
+  name, from the resolved path that `person_detection::model_file_name` names. The Stream page's chip shows it.
+
+### Added (2026-12-02, GenAI on MIGraphX: OmniAccelerANT TP-W1.5's AMD Linux decode)
+
+- `genai::Provider::MigraphX` (`migraphx`): GenAI 0.19.0 appends AMD's plugin by its registered name `MIGraphX`, with
+  `device_id` 0. The host registers `libmigraphx-ep.so` first through `ort_plugin::register`, the detector's registry
+  and HIP probe, set with `genai::set_plugin_registrar`; a missing module refuses the provider, never the CPU instead.
+  `text_providers()` offers `migraphx` when its device loads; AccelerANTgine's bridge maps its `MigraphX`, and
+  ObservANT's `llm_provider` takes it. GenAI and ORT stay at their pins.
+
+### Added (2026-12-02, orbit and wheel zoom in the C++ editor: BeschleunigerBallett's BACKLOG, plan C9)
+
+- `kataglyphis_render_core::orbit_controls`: the orbit's drag (`ROTATE_DEG_PER_POINT`), the wheel's step and power-law
+  zoom (`ZOOM_STEP`, `zoomed_radius`) and the radius clamp (`DEFAULT_RADIUS_RANGE`, `clamp_radius`), moved from the
+  renderer's `OrbitController`, which now uses them. `framing::orbit_reach` gives a camera's orbit on a scene: an
+  authored camera's target, ahead at the depth of the scene's centre, and the framing's radius range. `cxx_bridge`'s
+  new `camera.rs` bridges them as `orbit_controls`, `zoomed_radius` and `orbit_reach`, so the C++ editor orbits and
+  zooms with the same values.
+
 ### Added (2026-12-02, the devices a package and host can load: TP-W4.1)
 
 - `inference_devices()` probes each ORT device this target registers with one `Relu` and no model, and says why one

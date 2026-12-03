@@ -19,7 +19,6 @@ fn options<'a>(stop: &'a [ffi::Stop<'a>], json_schema: &'a [u8]) -> ffi::Options
 fn a_provider_without_a_genai_route_is_refused_before_the_library_loads() {
     let mut generator = new_text_generator();
     for provider in [
-        ffi::Provider::MigraphX,
         ffi::Provider::Xnnpack,
         ffi::Provider::Dnnl,
         ffi::Provider { repr: 42 },
@@ -42,10 +41,11 @@ fn a_provider_without_a_genai_route_is_refused_before_the_library_loads() {
 }
 
 #[test]
-fn the_cpu_cuda_and_directml_have_their_genai_route() {
+fn the_cpu_cuda_migraphx_and_directml_have_their_genai_route() {
     for (engine, route) in [
         (ffi::Provider::Cpu, genai::Provider::Cpu),
         (ffi::Provider::Cuda, genai::Provider::Cuda),
+        (ffi::Provider::MigraphX, genai::Provider::MigraphX),
         (ffi::Provider::DirectMl, genai::Provider::DirectMl),
     ] {
         assert_eq!(genai_provider(engine).unwrap(), route, "{engine:?}");

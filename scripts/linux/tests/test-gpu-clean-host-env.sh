@@ -3,6 +3,8 @@
 set -euo pipefail
 # shellcheck source=scripts/linux/tests/lib-fake-gpu.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib-fake-gpu.sh"
+# MSYS's loader aborts on a missing LD_PRELOAD where glibc's only warns, and the check poisons it on purpose.
+fake_gpu_skip_unless "a loader that runs past a missing LD_PRELOAD (glibc)" env LD_PRELOAD=/wrong true
 root="$fake_gpu_repo"
 fake_gpu_workspace
 fake_gpu_write_launcher "$work/oxidant fixture" <<'STUB'

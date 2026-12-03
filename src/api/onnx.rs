@@ -75,6 +75,48 @@ pub fn detect_rgba(
         })
 }
 
+/// What [`detect_rgba_on`] found, and the engine and model that ran it: `backend` and `execution_provider` as the webcam chips name them.
+#[derive(Clone)]
+pub struct ImageDetectionRun {
+    pub boxes: Vec<DetectionBox>,
+    pub backend: String,
+    pub execution_provider: String,
+    /// The model's file name, such as `yolov8n.onnx`.
+    pub model: String,
+}
+
+/// [`detect_rgba`] on a named device from [`inference_devices`]; an empty name keeps the default device. A device that cannot load fails with its name, it never falls back to the CPU.
+#[flutter_rust_bridge::frb(sync)]
+pub fn detect_rgba_on(
+    device: String,
+    rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+    classes: Vec<i64>,
+) -> Result<ImageDetectionRun, String> {
+    let filter = (!classes.is_empty()).then_some(classes.as_slice());
+    let device = device.trim();
+    detect_rgba_run_impl(
+        "",
+        (!device.is_empty()).then_some(device),
+        &rgba,
+        width,
+        height,
+        DETECT_SCORE_FLOOR,
+        filter,
+    )
+    .map(|run| ImageDetectionRun {
+        boxes: run.detections.into_iter().map(Into::into).collect(),
+        backend: run.backend.to_owned(),
+        execution_provider: run.execution_provider.to_owned(),
+        model: run.model,
+    })
+    .map_err(|e| {
+        error!("detect_rgba_on failed: {e:#}");
+        format!("detect_rgba_on failed: {e:#}")
+    })
+}
+
 /// An ORT device as [`inference_devices`] found it in this package on this host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InferenceDevice {
@@ -240,6 +282,14 @@ pub fn detect_persons_rgba(
     })
 }
 
+/// One run's boxes and the engine that ran them; [`detect_rgba_on`] hands both to Dart.
+struct DetectionRun {
+    detections: Vec<Detection>,
+    backend: &'static str,
+    execution_provider: &'static str,
+    model: String,
+}
+
 // The detector loads its model from a file, and wasm32-unknown-unknown has no file system.
 #[cfg(target_arch = "wasm32")]
 fn detect_rgba_impl(
@@ -253,6 +303,19 @@ fn detect_rgba_impl(
     anyhow::bail!("ONNX inference needs a file system for its model, which the web build lacks")
 }
 
+#[cfg(target_arch = "wasm32")]
+fn detect_rgba_run_impl(
+    _model_path: &str,
+    _device: Option<&str>,
+    _rgba: &[u8],
+    _width: u32,
+    _height: u32,
+    _score_threshold: f32,
+    _classes: Option<&[i64]>,
+) -> anyhow::Result<DetectionRun> {
+    anyhow::bail!("ONNX inference needs a file system for its model, which the web build lacks")
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn detect_rgba_impl(
     model_path: &str,
@@ -262,27 +325,83 @@ fn detect_rgba_impl(
     score_threshold: f32,
     classes: Option<&[i64]>,
 ) -> anyhow::Result<Vec<Detection>> {
+    detect_rgba_run_impl(
+        model_path,
+        None,
+        rgba,
+        width,
+        height,
+        score_threshold,
+        classes,
+    )
+    .map(|run| run.detections)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn detect_rgba_run_impl(
+    model_path: &str,
+    device: Option<&str>,
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    score_threshold: f32,
+    classes: Option<&[i64]>,
+) -> anyhow::Result<DetectionRun> {
     use crate::person_detection::PersonDetector;
 
     let resolved = crate::person_detection::resolve_model_path(Some(model_path));
     let model_path = resolved.as_str();
+    let model = crate::person_detection::model_file_name(model_path);
 
     static DETECTOR: OnceLock<ModelCache<PersonDetector>> = OnceLock::new();
+    // One cached detector per model and device: a named device is a session of its own.
+    let key = match device {
+        Some(device) => format!("{model_path}\u{1f}{device}"),
+        None => model_path.to_owned(),
+    };
     // Pin this request's detector even if another request replaces the one-entry cache.
     let detector = DETECTOR
         .get_or_init(ModelCache::new)
-        .get_or_load(model_path, || PersonDetector::new(model_path))?;
+        .get_or_load(&key, || match device {
+            Some(device) => load_on_device(model_path, device),
+            None => PersonDetector::new(model_path),
+        })?;
     let mut guard = detector.lock().unwrap_or_else(|e| e.into_inner());
     let found = guard.infer_rgba(rgba, width, height, score_threshold, classes)?;
+    let backend = guard.backend_name();
+    let execution_provider = guard.execution_provider();
     crate::agent_tools::record_image(crate::agent_tools::ImageDetection {
         unix_ms: crate::utils::unix_ms_now(),
         width,
         height,
         class_ids: found.iter().map(|d| d.class_id).collect(),
-        backend: guard.backend_name(),
-        execution_provider: guard.execution_provider(),
+        backend,
+        execution_provider,
     });
-    Ok(found)
+    Ok(DetectionRun {
+        detections: found,
+        backend,
+        execution_provider,
+        model,
+    })
+}
+
+/// A detector on `device` as the webcam engine loads one: a named device runs or fails, it never falls back to the CPU.
+#[cfg(all(not(target_arch = "wasm32"), any(target_os = "linux", windows)))]
+fn load_on_device(
+    model_path: &str,
+    device: &str,
+) -> anyhow::Result<crate::person_detection::PersonDetector> {
+    crate::person_detection::PersonDetector::on_device(model_path, device)
+}
+
+/// Without Linux or Windows there is no named device to load.
+#[cfg(all(not(target_arch = "wasm32"), not(any(target_os = "linux", windows))))]
+fn load_on_device(
+    _model_path: &str,
+    device: &str,
+) -> anyhow::Result<crate::person_detection::PersonDetector> {
+    anyhow::bail!("the device {device} needs Linux or Windows, which this build lacks")
 }
 
 #[cfg(test)]
@@ -316,6 +435,27 @@ mod tests {
         .unwrap_err();
         assert!(error.contains("missing.onnx"), "{error}");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_model_is_named_by_its_file_name() {
+        use crate::person_detection::model_file_name;
+        assert_eq!(
+            model_file_name("/models/yolo/detector.onnx"),
+            "detector.onnx"
+        );
+        assert_eq!(model_file_name("detector.onnx"), "detector.onnx");
+        assert_eq!(model_file_name(""), "");
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn a_named_device_that_does_not_exist_fails_with_its_name() {
+        let error = detect_rgba_on("no-such-device".into(), vec![0; 4], 1, 1, Vec::new())
+            .err()
+            .expect("an unknown device must not load");
+        assert!(error.contains("no-such-device"), "{error}");
     }
 
     #[cfg(not(target_arch = "wasm32"))]

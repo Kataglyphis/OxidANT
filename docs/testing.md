@@ -132,7 +132,8 @@ That is the scope of the lanes' `fmt-clippy` step (`CARGO_CLIPPY_ARGS` in
 `bash scripts/linux/ci-container-steps.sh fmt-clippy`
 inside the image reproduces the step itself. The shell, workflow, secret and config gates
 are `bash scripts/linux/run-lint-gates.sh`; with the hub's hook pair switched on (`AGENTS.md` § 5) a push
-runs them and `scripts/linux/pre-push-checks.sh`, the script suites of the lint lane.
+runs them and `scripts/linux/pre-push-checks.sh`, the script suites of the lint lane. On Git Bash an image-only
+suite skips, listed as `SKIPPED`. On Linux it fails.
 
 **Function size is a hard gate in every crate.** `crates/observant`, `crates/inference`,
 `crates/media`, the root crate `src` and, since 2026-11-14, `crates/text`, `crates/core`, `crates/esp32`, `crates/esp32-protocol`,

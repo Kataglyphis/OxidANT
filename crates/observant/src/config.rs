@@ -123,7 +123,7 @@ pub struct Config {
     pub read_origins: Vec<String>,
     /// A GenAI model directory `/ask` and `/summary` run in process on the chain's ONNX Runtime GenAI.
     pub llm_model_dir: Option<PathBuf>,
-    /// `cpu`, `cuda` or `dml`, for `llm_model_dir`.
+    /// `cpu`, `cuda`, `dml` or `migraphx`, for `llm_model_dir`.
     pub llm_provider: String,
     /// An OpenAI-compatible server for `/ask` and `/summary`; beside `llm_model_dir` it answers when that one cannot.
     pub llm_base_url: Option<String>,
@@ -326,9 +326,9 @@ impl Config {
     }
 
     fn validate_language(&self) -> anyhow::Result<()> {
-        if !["cpu", "cuda", "dml"].contains(&self.llm_provider.as_str()) {
+        if !["cpu", "cuda", "dml", "migraphx"].contains(&self.llm_provider.as_str()) {
             bail!(
-                "llm_provider must be cpu, cuda or dml (got {:?})",
+                "llm_provider must be cpu, cuda, dml or migraphx (got {:?})",
                 self.llm_provider
             );
         }

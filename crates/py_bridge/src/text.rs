@@ -31,9 +31,11 @@ pub struct Generator {
 }
 
 impl Generator {
-    /// Loads `model_dir` on `provider` (`cpu`, `cuda` or `dml`); another name is refused before the library loads.
+    /// Loads `model_dir` on `provider` (`cpu`, `cuda`, `dml` or `migraphx`); another name is refused before the library loads.
     pub fn load(model_dir: &Path, provider: &str) -> Result<Self, TextError> {
         let provider: Provider = provider.trim().to_ascii_lowercase().parse()?;
+        #[cfg(target_os = "linux")]
+        kataglyphis_text::genai::set_plugin_registrar(kataglyphis_inference::ort_plugin::register);
         Ok(Self {
             engine: GenaiGenerator::load(model_dir, provider)?,
             cancel: CancelToken::default(),

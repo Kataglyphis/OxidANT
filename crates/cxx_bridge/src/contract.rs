@@ -21,6 +21,7 @@ fn every_bridge_file_keeps_the_contract() {
     assert_eq!(
         stems,
         [
+            "camera",
             "diagnostics",
             "gltf",
             "parity",
@@ -53,6 +54,8 @@ fn every_bridge_file_keeps_the_contract() {
             "model_credit",
             "native_startup_preset",
             "new_auto_scaler",
+            "orbit_controls",
+            "orbit_reach",
             "oxidant_version",
             "parity_lens",
             "parity_model_transform",
@@ -63,7 +66,8 @@ fn every_bridge_file_keeps_the_contract() {
             "sanitize",
             "setting_ranges",
             "take_log_records",
-            "update"
+            "update",
+            "zoomed_radius"
         ]
     );
 }

@@ -62,6 +62,8 @@ pub struct DetectionEvent {
     pub backend: String,
     /// The execution provider: `cpu`, or e.g. `xnnpack` or `cuda`.
     pub execution_provider: String,
+    /// The model's file name, such as `yolov8n.onnx`.
+    pub model: String,
     pub frame_sequence: u64,
     pub pts_ms: Option<u64>,
     pub inference_ms: f64,
@@ -136,6 +138,8 @@ pub struct WebcamStatus {
     /// The running session's `ort` or `tract`.
     pub backend: Option<String>,
     pub execution_provider: Option<String>,
+    /// The running session's model file name, such as `yolov8n.onnx`; `None` without a session.
+    pub model: Option<String>,
     pub fps: Option<f32>,
     /// The latest inferred frame; `None` before the first.
     pub frame_sequence: Option<u64>,
@@ -165,6 +169,7 @@ pub(crate) fn status_of(
         state: state.to_owned(),
         backend: engine.map(|e| e.backend.to_owned()),
         execution_provider: engine.map(|e| e.execution_provider.to_owned()),
+        model: None,
         fps: engine.map(|e| e.fps),
         frame_sequence: engine.and_then(|e| e.frame_sequence),
         last_frame_unix_ms: engine.and_then(|e| e.unix_ms),
@@ -177,6 +182,7 @@ fn status_of(_: Option<()>, state: &str) -> WebcamStatus {
         state: state.to_owned(),
         backend: None,
         execution_provider: None,
+        model: None,
         fps: None,
         frame_sequence: None,
         last_frame_unix_ms: None,
@@ -307,6 +313,8 @@ mod enabled {
     use crate::webcam_engine::{EngineConfig, TextureTarget, WebcamEngine};
 
     static ENGINE: SessionSlot<WebcamEngine> = SessionSlot::new();
+    /// The running session's model file name, set when a session starts; the status reads it only while one runs.
+    static MODEL: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
     /// Outlives each session, so the agent can still ask once the camera is off.
     pub(super) static HISTORY: LazyLock<Arc<DetectionLog>> = LazyLock::new(Arc::default);
 
@@ -316,7 +324,15 @@ mod enabled {
 
     pub(super) fn status() -> WebcamStatus {
         match ENGINE.peek(WebcamEngine::status) {
-            Peek::Live(engine) => super::status_of(Some(engine), "running"),
+            Peek::Live(engine) => {
+                let mut status = super::status_of(Some(engine), "running");
+                let model = MODEL
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
+                status.model = (!model.is_empty()).then_some(model);
+                status
+            }
             Peek::Busy => super::status_of(None, "starting"),
             Peek::Idle => super::status_of(None, "stopped"),
         }
@@ -347,6 +363,13 @@ mod enabled {
             texture_id: config.texture_id,
         });
 
+        let model = crate::person_detection::model_file_name(
+            &crate::person_detection::resolve_model_path(Some(&config.model_path)),
+        );
+        *MODEL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = model.clone();
+
         WebcamEngine::start(
             EngineConfig {
                 source,
@@ -371,6 +394,7 @@ mod enabled {
                         detections: event.detections.into_iter().map(Into::into).collect(),
                         backend: event.backend.to_owned(),
                         execution_provider: event.execution_provider.to_owned(),
+                        model: model.clone(),
                         frame_sequence: event.frame_sequence,
                         pts_ms: event.pts_ms,
                         inference_ms: event.inference_ms,

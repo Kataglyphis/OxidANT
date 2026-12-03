@@ -55,10 +55,12 @@ its open work is here.
 
 ## P2 — medium
 
-- [ ] **The pre-push suites stop a Git Bash push** (S, ★★). `pre-push-checks.sh` runs every `scripts/linux/tests/test-*.sh`
-      on the host, and on Git Bash (2026-12-01) `test-gpu-clean-host-env.sh` dies forking under `LD_PRELOAD=/wrong`
-      and `test-profile-gpu-packages.sh` finds no `dpkg-deb`, so every push goes through the image. Done when
-      image-only suites skip loudly on Git Bash as the hub's do (hub 3e0667f1) and a Git Bash push passes the hook.
+- [x] **The pre-push suites stop a Git Bash push** (S, ★★). Done 2026-12-02: the four image-only suites call the
+      hub's `t_skip_unless` (`dpkg-deb`; glibc's loader for `test-gpu-clean-host-env.sh`), `pre-push-checks.sh` takes
+      exit 77 as a listed `SKIPPED` only on Git Bash, and the shader-vector and Slang-import reports print POSIX paths.
+      Proof: Git Bash `pre-push-checks.sh` exit 0 with four `SKIPPED` lines; in `:latest` exit 0, no skip; mutants in
+      the image: a missing prerequisite fails (rc 1), an exit-77 suite fails the script (rc 77); this push went
+      through the hook from Git Bash.
 - [ ] **Close the mutation gaps the first weekly run found** (M, ★★). Run 46508210070 (2026-11-30, `:latest` with
       cargo-mutants 27.1.0) scored all six groups and `docs/testing.md` holds its counts. Missed against the
       2026-10-15 table: camera 20 (was 11), media 22 (was 12), capture 29, arrival 6 (was 4), network 4 (was 3),
@@ -234,11 +236,16 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
       `the_probe_tries_every_named_device_and_the_cpu_loads`, `device_request.rs` (a refused device fails by name, `cpu`
       falls back to tract), `auto_keeps_the_package_s_device_and_is_directml_then_the_cpu_on_windows`. Unproven: the
       GPU rows on a card (the owner's receipts). OmniAccelerANT's half (regenerate `lib/src/rust`, the picker) is its TP-W4.1.
-- [b] **GenAI on MIGraphX, for OmniAccelerANT TP-W1.5's AMD Linux decode** (M, ★★). `genai::Provider`
-      (`crates/text/src/genai.rs`) is `cpu`, `cuda` or `dml`, so the AMD Linux GPU receipt asks for `migraphx`, is
-      refused, and records the CPU decode (OmniAccelerANT `gpu_hand_results.py`). Blocked on a chain GenAI that
-      takes AMD's plugin module (hub CON332). Done when `migraphx` decodes the tiny model's `defg` through the
-      packaged `libmigraphx-ep.so`, and `text_providers_of` (`src/api/text.rs`) offers `migraphx` when it loads.
+- [ ] **GenAI on MIGraphX, for OmniAccelerANT TP-W1.5's AMD Linux decode** (M, ★★). Code landed 2026-12-02
+      (`CHANGELOG.md`): `genai::Provider::MigraphX` appends `MIGraphX` with `device_id` 0 after the host registers
+      `libmigraphx-ep.so` through `ort_plugin::register` (`genai::set_plugin_registrar`; src/api, ObservANT and the
+      Python bridge set it), and `text_providers_of` offers `migraphx` when its device loads. Proof on `:latest` amd64
+      (no AMD module): `migraphx_without_its_module_is_refused_and_never_runs_on_the_cpu` (refused naming
+      `libmigraphx-ep.so`), `migraphx_without_a_registered_module_is_refused` (GenAI: "MIGraphX execution provider is
+      not supported in this build"), the mapping tests; ten mutants killed. Left, on the AMD card (the owner's hand
+      run): `migraphx` decodes the tiny model's `defg` through the packaged `libmigraphx-ep.so`, and the decode's ORT
+      profile names `MIGraphX` nodes. GenAI appends every `MIGraphX` device it lists, which AMD's factory refuses past
+      one: a host with two AMD cards needs GenAI's device filter.
 - [ ] **TP-W6.8: an agentic `/ask`** (S, ★★). The loop, the four read tools, `/ask/approve`, local first with the
       endpoint second and `answered_by` landed 2026-12-01; the settings act `set_observant_settings` (OmniAccelerANT's
       web act by name and arguments) and thinking off for every agent turn landed 2026-12-02 (`CHANGELOG.md`):

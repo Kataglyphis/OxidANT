@@ -12,6 +12,8 @@ mod cuda_probe;
 mod hip_probe;
 #[cfg(any(target_os = "linux", windows))]
 mod ort_backend;
+#[cfg(target_os = "linux")]
+pub(crate) use ort_backend::register_plugin;
 
 use anyhow::{bail, Context, Result};
 use log::info;
@@ -40,6 +42,13 @@ pub fn resolve_model_path(explicit: Option<&str>) -> String {
         .clone()
         .or_else(bundled_model_path)
         .unwrap_or_else(default_model_path)
+}
+
+/// The model's file name, such as `yolov8n.onnx`: what the apps' chips name the model by.
+pub fn model_file_name(path: &str) -> String {
+    std::path::Path::new(path)
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
 
 /// `<exe dir>/resources/models/<MODEL_FILE>`, when that file exists.

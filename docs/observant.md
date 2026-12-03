@@ -47,8 +47,8 @@ exits; a packager runs it once, and the server then sends those files as they ar
 
 `/ask` and `POST /summary` let a language model talk about the visit log, through
 [`crates/text`](text.md). Name the model in the config or with the flag of the same name:
-`llm_model_dir` (a GenAI directory on the chain's GenAI, with `llm_provider` `cpu`, `cuda` or
-`dml`), `llm_base_url` or `llm_backend` (an OpenAI-compatible server; `backends.json` comes from
+`llm_model_dir` (a chain GenAI directory, with `llm_provider` `cpu`, `cuda`, `dml` or
+`migraphx`), `llm_base_url` or `llm_backend` (an OpenAI-compatible server; `backends.json` comes from
 `LLM_BACKENDS`), which exclude each other, and `llm_model` to override an endpoint's model. With
 `llm_model_dir` and an endpoint both set, the local model answers first; the endpoint answers when it does not load
 or fails before its first word, and every reply names which one answered (owner decision, 2026-11-30).
