@@ -75,12 +75,14 @@ pub fn detect_rgba(
         })
 }
 
-/// What [`detect_rgba_on`] found, and the engine that ran it: `backend` and `execution_provider` as the webcam chips name them.
+/// What [`detect_rgba_on`] found, and the engine and model that ran it: `backend` and `execution_provider` as the webcam chips name them.
 #[derive(Clone)]
 pub struct ImageDetectionRun {
     pub boxes: Vec<DetectionBox>,
     pub backend: String,
     pub execution_provider: String,
+    /// The model's file name, such as `yolov8n.onnx`.
+    pub model: String,
 }
 
 /// [`detect_rgba`] on a named device from [`inference_devices`]; an empty name keeps the default device. A device that cannot load fails with its name, it never falls back to the CPU.
@@ -107,6 +109,7 @@ pub fn detect_rgba_on(
         boxes: run.detections.into_iter().map(Into::into).collect(),
         backend: run.backend.to_owned(),
         execution_provider: run.execution_provider.to_owned(),
+        model: run.model,
     })
     .map_err(|e| {
         error!("detect_rgba_on failed: {e:#}");
@@ -284,6 +287,7 @@ struct DetectionRun {
     detections: Vec<Detection>,
     backend: &'static str,
     execution_provider: &'static str,
+    model: String,
 }
 
 // The detector loads its model from a file, and wasm32-unknown-unknown has no file system.
@@ -333,6 +337,14 @@ fn detect_rgba_impl(
     .map(|run| run.detections)
 }
 
+/// The model's file name, which the Images page's chip shows after the engine.
+#[cfg(not(target_arch = "wasm32"))]
+fn model_name(model_path: &str) -> String {
+    std::path::Path::new(model_path)
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn detect_rgba_run_impl(
     model_path: &str,
@@ -347,6 +359,7 @@ fn detect_rgba_run_impl(
 
     let resolved = crate::person_detection::resolve_model_path(Some(model_path));
     let model_path = resolved.as_str();
+    let model = model_name(model_path);
 
     static DETECTOR: OnceLock<ModelCache<PersonDetector>> = OnceLock::new();
     // One cached detector per model and device: a named device is a session of its own.
@@ -377,6 +390,7 @@ fn detect_rgba_run_impl(
         detections: found,
         backend,
         execution_provider,
+        model,
     })
 }
 
@@ -429,6 +443,14 @@ mod tests {
         .unwrap_err();
         assert!(error.contains("missing.onnx"), "{error}");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_model_is_named_by_its_file_name() {
+        assert_eq!(model_name("/models/yolo/detector.onnx"), "detector.onnx");
+        assert_eq!(model_name("detector.onnx"), "detector.onnx");
+        assert_eq!(model_name(""), "");
     }
 
     #[cfg(any(target_os = "linux", windows))]

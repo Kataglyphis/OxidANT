@@ -1989,10 +1989,12 @@ impl SseDecode for crate::api::onnx::ImageDetectionRun {
         let mut var_boxes = <Vec<crate::api::webcam::DetectionBox>>::sse_decode(deserializer);
         let mut var_backend = <String>::sse_decode(deserializer);
         let mut var_executionProvider = <String>::sse_decode(deserializer);
+        let mut var_model = <String>::sse_decode(deserializer);
         return crate::api::onnx::ImageDetectionRun {
             boxes: var_boxes,
             backend: var_backend,
             execution_provider: var_executionProvider,
+            model: var_model,
         };
     }
 }
@@ -3098,6 +3100,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::onnx::ImageDetectionRun {
             self.boxes.into_into_dart().into_dart(),
             self.backend.into_into_dart().into_dart(),
             self.execution_provider.into_into_dart().into_dart(),
+            self.model.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -3850,6 +3853,7 @@ impl SseEncode for crate::api::onnx::ImageDetectionRun {
         <Vec<crate::api::webcam::DetectionBox>>::sse_encode(self.boxes, serializer);
         <String>::sse_encode(self.backend, serializer);
         <String>::sse_encode(self.execution_provider, serializer);
+        <String>::sse_encode(self.model, serializer);
     }
 }
 
