@@ -163,7 +163,8 @@ fn encode_display_0( display_1 : vec3<f32>,  pixel_1 : vec2<u32>,  dither_0 : bo
     var encoded_1 : vec3<f32>;
     if(dither_0)
     {
-        encoded_1 = encoded_0 + vec3<f32>((dither_offset_0(pixel_1) / 255.0f));
+        var _S12 : vec3<f32> = vec3<f32>(255.0f);
+        encoded_1 = floor((encoded_0 + vec3<f32>((dither_offset_0(pixel_1) / 255.0f))) * _S12 + vec3<f32>(0.5f)) / _S12;
     }
     else
     {
@@ -181,17 +182,17 @@ fn srgb_to_linear_0( encoded_2 : vec3<f32>) -> vec3<f32>
 @workgroup_size(1, 1, 1)
 fn tonemappers_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
 {
-    var _S12 : u32 = tid_0.x;
-    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S12);
+    var _S13 : u32 = tid_0.x;
+    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S13);
     var radiance_3 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var tonemapper_1 : u32 = VectorInputs_u32_0(&(inputs_1));
     var photo_0 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var display_2 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    var _S13 : u32 = VectorInputs_u32_0(&(inputs_1));
     var _S14 : u32 = VectorInputs_u32_0(&(inputs_1));
-    var pixel_2 : vec2<u32> = vec2<u32>(_S13, _S14);
+    var _S15 : u32 = VectorInputs_u32_0(&(inputs_1));
+    var pixel_2 : vec2<u32> = vec2<u32>(_S14, _S15);
     var dither_1 : u32 = VectorInputs_u32_0(&(inputs_1));
-    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S12);
+    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S13);
     VectorOutputs_put_3(&(outputs_1), pbr_neutral_tonemap_0(radiance_3));
     VectorOutputs_put_3(&(outputs_1), agx_tonemap_0(radiance_3));
     VectorOutputs_put_3(&(outputs_1), apply_tonemapper_0(tonemapper_1, radiance_3));

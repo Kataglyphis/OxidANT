@@ -3,10 +3,11 @@
 
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
 
-use crate::scene::camera::OrbitCamera;
+use kataglyphis_render_core::orbit_controls::{self, ROTATE_DEG_PER_POINT, ZOOM_STEP};
+// The C++ editor orbits and zooms through the bridge with the same values.
+pub use kataglyphis_render_core::orbit_controls::DEFAULT_RADIUS_RANGE;
 
-/// The radius range before a scene is framed: twice the default camera's 0.1 m near plane, half its 1 km far one.
-pub const DEFAULT_RADIUS_RANGE: (f32, f32) = (0.2, 500.0);
+use crate::scene::camera::OrbitCamera;
 /// Logical pixels of a pixel-precise scroll per wheel notch.
 const WHEEL_POINTS_PER_NOTCH: f64 = 60.0;
 /// Radii the target moves per logical pixel of a two-finger drag: about the target's plane under a 45-degree, 550-point view.
@@ -34,8 +35,8 @@ impl Default for OrbitController {
     fn default() -> Self {
         Self {
             auto_orbit: true,
-            rotate_speed_deg_per_px: 0.25,
-            zoom_step: 0.1,
+            rotate_speed_deg_per_px: ROTATE_DEG_PER_POINT,
+            zoom_step: ZOOM_STEP,
             radius_range: DEFAULT_RADIUS_RANGE,
             scale_factor: 1.0,
             dragging: false,
@@ -268,11 +269,8 @@ impl OrbitController {
 
     /// Positive amount zooms in, each unit by `zoom_step`. Exposed for tests.
     pub fn apply_zoom(&self, camera: &mut OrbitCamera, amount: f32) {
-        // A power, not `1 - amount * step`: that hit zero at ten notches, and in-then-out drifted.
-        let factor = (1.0 - self.zoom_step).max(f32::MIN_POSITIVE).powf(amount);
-        if factor.is_finite() {
-            camera.radius = self.clamp_radius(camera.radius * factor);
-        }
+        camera.radius =
+            orbit_controls::zoomed_radius(camera.radius, amount, self.zoom_step, self.radius_range);
     }
 
     /// Pinch zoom by the inverse separation ratio, so out-and-back returns to the start radius.
@@ -294,13 +292,7 @@ impl OrbitController {
 
     /// `radius` within [`Self::radius_range`], or the default range while that is not a positive interval.
     fn clamp_radius(&self, radius: f32) -> f32 {
-        let (low, high) = self.radius_range;
-        let (low, high) = if low > 0.0 && low <= high && high.is_finite() {
-            (low, high)
-        } else {
-            DEFAULT_RADIUS_RANGE
-        };
-        radius.clamp(low, high)
+        orbit_controls::clamp_radius(radius, self.radius_range)
     }
 }
 

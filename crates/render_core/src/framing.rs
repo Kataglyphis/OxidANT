@@ -323,6 +323,41 @@ pub fn frame_for_cpp(
     framed.then(|| (CppPose::of(&framing), framing.source))
 }
 
+/// Where an orbit turns about a camera and how far the wheel may take it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OrbitReach {
+    /// The target's distance ahead of the eye.
+    pub radius: f32,
+    /// The radius the wheel keeps to.
+    pub radius_range: (f32, f32),
+}
+
+/// A camera's orbit at `eye` along `forward`, as an authored camera's: ahead at the depth of the scene's centre.
+pub fn orbit_reach(
+    eye: Vec3,
+    forward: Vec3,
+    (near, far): (f32, f32),
+    bounds: Option<(Vec3, Vec3)>,
+) -> OrbitReach {
+    let base = OrbitCamera {
+        near,
+        far,
+        ..OrbitCamera::default()
+    };
+    let posed = SceneCamera {
+        eye,
+        forward,
+        yfov_rad: None,
+    };
+    // Without a usable pose the target is one unit ahead, as at_camera puts it without a scene.
+    let radius =
+        at_camera(&posed, bounds.and_then(bounding_sphere), &base).map_or(1.0, |c| c.radius);
+    OrbitReach {
+        radius,
+        radius_range: radius_range(&OrbitCamera { radius, ..base }),
+    }
+}
+
 /// The fixed pose would need a far plane whose depth precision z-fights at its own near plane.
 fn fixed_pose_far_too_large(fixed: &CppPose, centre: Vec3, half: f32) -> bool {
     let usable = fixed.near.is_finite() && fixed.near > 0.0 && fixed.eye.is_finite();
@@ -463,6 +498,47 @@ mod tests {
             None
         );
         assert!(frame_for_cpp(&[], None, Some(reach(limit * 1.01)), &release_pose()).is_some());
+    }
+
+    #[test]
+    fn the_orbit_reach_of_a_start_view_is_its_framings() {
+        let sponza = (Vec3::new(-19.2, -1.3, -11.9), Vec3::new(18.0, 15.4, 11.2));
+        for (cameras, bounds) in [
+            (vec![arena_camera()], Some(COLOSSEUM)),
+            (vec![arena_camera()], None),
+            (Vec::new(), Some(sponza)),
+        ] {
+            let framing = frame(&cameras, None, bounds, &release_pose().orbit());
+            let camera = &framing.camera;
+            let forward = (camera.target - camera.eye()).normalize();
+            let reach = orbit_reach(camera.eye(), forward, (camera.near, camera.far), bounds);
+            let tolerance = 1e-4 * camera.radius;
+            assert!(
+                (reach.radius - camera.radius).abs() < tolerance,
+                "{reach:?} vs {camera:?}"
+            );
+            assert!((reach.radius_range.0 - framing.radius_range.0).abs() < tolerance);
+            assert!((reach.radius_range.1 - framing.radius_range.1).abs() < tolerance);
+        }
+    }
+
+    #[test]
+    fn the_fixed_pose_orbits_at_the_scenes_depth_ahead() {
+        let pose = release_pose();
+        let room = (Vec3::new(-5.0, 0.0, -25.0), Vec3::new(5.0, 4.0, -15.0));
+        let reach = orbit_reach(pose.eye, pose.forward(), (pose.near, pose.far), Some(room));
+        assert!((reach.radius - 20.0).abs() < 1e-4, "{reach:?}");
+        assert_eq!(reach.radius_range, (0.2, 2000.0));
+        // Behind the eye: as far ahead as the centre is away; no scene: one unit; no pose: one unit too.
+        let behind = orbit_reach(pose.eye, -pose.forward(), (pose.near, pose.far), Some(room));
+        assert!((behind.radius - (Vec3::new(0.0, 2.0, -20.0) - pose.eye).length()).abs() < 1e-4);
+        let empty = orbit_reach(pose.eye, pose.forward(), (pose.near, pose.far), None);
+        assert_eq!(empty.radius, 1.0);
+        let lost = orbit_reach(Vec3::NAN, pose.forward(), (pose.near, pose.far), Some(room));
+        assert_eq!(lost.radius, 1.0);
+        // A radius under twice the near plane widens the range down to it.
+        let close = orbit_reach(pose.eye, pose.forward(), (1.0, 100.0), None);
+        assert_eq!(close.radius_range, (1.0, 50.0));
     }
 
     #[test]
