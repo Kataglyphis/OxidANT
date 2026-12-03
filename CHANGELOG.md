@@ -13,6 +13,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-03, the dither's sRGB encode rounds to a whole code, so every device writes the code it chose)
+
+- `common/tonemappers.slang`'s `encode_display` returns `floor(255 x + 1/2) / 255` after the Bayer offset, so a dithered
+  code is the `round(exact + offset)` the CPU model computes. A target that takes the value through fp16 truncates it,
+  and on the RX a dithered code landed one step low (about -0.04 steps on average). A whole code survives that
+  truncation, which stays under an eighth of a code below 1.
+- The vector expectations of `encode_display` are whole codes now. `scripts/shader_model_post.py` models the round and
+  its edges count as branch margins under the generator's 1e-5; the tolerances are unchanged. The undithered encode
+  rounds as well, so its case is renamed.
+
 ### Added (2026-12-02, GenAI on MIGraphX: OmniAccelerANT TP-W1.5's AMD Linux decode)
 
 - `genai::Provider::MigraphX` (`migraphx`): GenAI 0.19.0 appends AMD's plugin by its registered name `MIGraphX`, with

@@ -214,12 +214,21 @@ def dither_tile_sum(x: int, y: int) -> Real:
     return total
 
 
+def whole_code(c: Real) -> Real:
+    """floor(255 c + 1/2) / 255; its edges are branch margins, so a device that could flip one refuses it."""
+    scaled = c * 255.0 + 0.5
+    code = Real(math.floor(scaled.v))
+    edge = min(scaled.v - code.v, code.v + 1.0 - scaled.v)
+    Model.margins.append(("whole-code rounding edge", edge / max(1.0, abs(scaled.v))))
+    return code / 255.0
+
+
 def encode_display(display: Vec, x: int, y: int, dither: bool) -> Vec:
     encoded = linear_to_srgb(display)
     if dither:
         visit("dithered")
         encoded = encoded + dither_offset(x, y) / 255.0
-    return encoded
+    return each(whole_code, encoded)
 
 
 def srgb_to_linear(encoded: Vec) -> Vec:

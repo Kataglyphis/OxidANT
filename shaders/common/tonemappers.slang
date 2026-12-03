@@ -70,13 +70,13 @@ float dither_offset(uint2 pixel)
     return (float(rank) + 0.5) / 64.0 - 0.5;
 }
 
-// The sRGB encode an 8-bit target rounds; the dither moves it by under half a code, so a gradient's bands mix.
+// The sRGB encode and its dither, rounded to a whole code here: a target truncating through fp16 writes one low.
 float3 encode_display(float3 display, uint2 pixel, bool dither)
 {
     float3 encoded = linear_to_srgb(display);
     if (dither)
         encoded += dither_offset(pixel) / 255.0;
-    return encoded;
+    return floor(encoded * 255.0 + 0.5) / 255.0;
 }
 
 // linear_to_srgb's inverse, for a target whose format encodes the shader's output again.
