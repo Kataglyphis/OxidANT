@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-03, the ObservANT engine names its model: OmniAccelerANT TP-W4.2)
+
+- `/healthz` reports `model`, the file name of the model the camera runs (`yolov8n.onnx`), next to `backend` and
+  `execution_provider`; `null` without a model. The name is `person_detection::model_file_name` of the resolved model.
+
 ### Fixed (2026-12-03, the dither's sRGB encode rounds to a whole code, so every device writes the code it chose)
 
 - `common/tonemappers.slang`'s `encode_display` rounds a dithered encode to a whole code after the Bayer offset,

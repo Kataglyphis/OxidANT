@@ -25,6 +25,7 @@
   },
   "frame_age_s": 0,
   "inference": true,
+  "model": null,
   "model_age_s": null,
   "model_runs": 0,
   "name": "Cat Cam",

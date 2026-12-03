@@ -256,6 +256,8 @@ pub struct Status {
     inference: bool,
     /// The detector's backend and execution provider; `None` without a model.
     engine: Option<(&'static str, &'static str)>,
+    /// The model's file name, such as `yolov8n.onnx`; `None` without a model.
+    model: Option<String>,
     /// Why ONNX Runtime did not load, when tract runs in its place.
     fallback: Option<String>,
     privacy: Privacy,
@@ -316,6 +318,7 @@ impl Status {
             name: Mutex::new(name.to_owned()),
             inference,
             engine: None,
+            model: None,
             fallback: None,
             privacy: Privacy::Off,
             stats: Mutex::new(Stats::default()),
@@ -477,6 +480,12 @@ impl Status {
     /// Names in `/healthz` the backend and the execution provider the detector loaded with.
     pub fn running_on(mut self, engine: Option<(&'static str, &'static str)>) -> Self {
         self.engine = engine;
+        self
+    }
+
+    /// Names in `/healthz` the model the detector loaded, by its file name.
+    pub fn naming_model(mut self, model: Option<String>) -> Self {
+        self.model = model;
         self
     }
 
@@ -995,6 +1004,7 @@ impl Status {
             "inference": self.inference,
             "backend": self.engine.map(|(backend, _)| backend),
             "execution_provider": self.engine.map(|(_, provider)| provider),
+            "model": self.model.clone(),
             "dark": self.dark.load(Ordering::Relaxed),
             "privacy": self.privacy,
             "classes": self.classes(),
@@ -1274,11 +1284,15 @@ mod tests {
             |status: Status| serde_json::from_str::<serde_json::Value>(&status.to_json()).unwrap();
         let off = healthz(Status::new("Cam", false, 4, 4));
         assert!(off["backend"].is_null() && off["execution_provider"].is_null());
+        assert!(off["model"].is_null());
         for (backend, provider) in [("tract", "cpu"), ("ort", "xnnpack")] {
-            let status = Status::new("Cam", true, 4, 4).running_on(Some((backend, provider)));
+            let status = Status::new("Cam", true, 4, 4)
+                .running_on(Some((backend, provider)))
+                .naming_model(Some("yolov8n.onnx".into()));
             let on = healthz(status);
             assert_eq!(on["backend"], backend);
             assert_eq!(on["execution_provider"], provider);
+            assert_eq!(on["model"], "yolov8n.onnx");
         }
     }
 

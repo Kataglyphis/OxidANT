@@ -14,7 +14,9 @@ use anyhow::Context as _;
 use clap::Parser;
 use gstreamer as gst;
 use gstreamer::prelude::*;
-use kataglyphis_inference::person_detection::{resolve_model_path, PersonDetector};
+use kataglyphis_inference::person_detection::{
+    model_file_name, resolve_model_path, PersonDetector,
+};
 
 use kataglyphis_observant::config::{Config, Inference};
 use kataglyphis_observant::{
@@ -297,6 +299,7 @@ fn build_status(config: &Config, detector: Option<&PersonDetector>) -> Arc<statu
     .watching(config.classes.clone(), config.all_classes)
     .answering(config.names_a_language_model())
     .running_on(detector.map(engine))
+    .naming_model(detector.map(|_| model_file_name(&resolve_model_path(config.model.as_deref()))))
     .fell_back(detector.and_then(PersonDetector::fallback_reason))
     .peered(config.peers.clone());
     Arc::new(match state_dir() {
