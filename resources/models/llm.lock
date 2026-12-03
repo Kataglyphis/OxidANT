@@ -2,5 +2,6 @@
 # beside this lock, scripts/windows/Invoke-DebugTests.ps1 into target\llm-models. Built and released by ModelANT.
 # sha256                                                          file                               url
 b3853a1cd5c0af0d604fdae0b3d495a2f3d4ec7ab0653704b4e6b896d5a27f8f  smollm2_135m_instruct-cpu.tar.xz  https://github.com/Kataglyphis/ModelANT/releases/download/smollm2_135m_instruct-v1/smollm2_135m_instruct-cpu.tar.xz
+ea4d8b6816a7326d4f2147fc1f89edec2f548de9ddbfd41e21ff1534e87cc81a  smollm2_135m_instruct-web.tar.xz  https://github.com/Kataglyphis/ModelANT/releases/download/smollm2_135m_instruct_web-v1/smollm2_135m_instruct-web.tar.xz
 3ac33417031e5fdd629f71d24d6ac1e75abb6fe9716191c7b680062bb2027d69  qwen3_0_6b-cpu.tar.xz            https://github.com/Kataglyphis/ModelANT/releases/download/qwen3_0_6b-v1/qwen3_0_6b-cpu.tar.xz
 4bfd5765980a433796dd3531b6f5cf2b0df7464682e52e877ff32c6b9a61b697  qwen3_0_6b-dml.tar.xz            https://github.com/Kataglyphis/ModelANT/releases/download/qwen3_0_6b_dml-v1/qwen3_0_6b-dml.tar.xz

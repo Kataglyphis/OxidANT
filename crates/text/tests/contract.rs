@@ -4,6 +4,7 @@
 mod common;
 
 use common::{genai_required, llm_model, llm_models_dir, model_required};
+use kataglyphis_text::download;
 use kataglyphis_text::genai::{GenaiGenerator, Provider};
 use kataglyphis_text::{CancelToken, ChatMessage, FinishReason, GenerationOptions, TextBackend};
 
@@ -22,9 +23,21 @@ fn every_contract_case_decodes_to_its_expected_ids() {
     let contract: serde_json::Value = serde_json::from_str(CONTRACT).unwrap();
     let cases = contract["cases"].as_array().unwrap();
     assert!(!cases.is_empty(), "the contract has no case");
+    // The models llm.lock pins for this target; a case for any other is left out, as text-web-contract.mjs does.
+    let pinned: Vec<String> = download::catalog()
+        .iter()
+        .filter_map(|model| model.name().map(str::to_owned))
+        .collect();
     for case in cases {
         let name = case["name"].as_str().unwrap();
-        let dir = llm_models_dir().join(case["model"].as_str().unwrap());
+        let model = case["model"].as_str().unwrap();
+        if !pinned.iter().any(|pin| pin == model) {
+            eprintln!(
+                "SKIP: {name}: {model} is not in this repository's llm.lock or does not run here"
+            );
+            continue;
+        }
+        let dir = llm_models_dir().join(model);
         if !dir.join("genai_config.json").is_file() {
             assert!(
                 !model_required(),
