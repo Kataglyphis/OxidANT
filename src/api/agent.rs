@@ -512,7 +512,7 @@ mod tests {
 
     /// Answers one request with `body` as a server-sent stream, then closes.
     fn one_answer(body: String) -> String {
-        use std::io::{Read, Write};
+        use std::io::Write;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
@@ -670,7 +670,7 @@ mod tests {
 
     /// Answers each request in turn with the next of `bodies` as a server-sent stream.
     fn answers(bodies: Vec<String>) -> String {
-        use std::io::{Read, Write};
+        use std::io::Write;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
