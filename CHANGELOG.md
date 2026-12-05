@@ -13,6 +13,20 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-05, the Windows x64 lane fetches the DirectML model its text contract replays)
+
+- `Invoke-DebugTests.ps1` passes `-IncludeDirectML` to `Get-Models.ps1`. Since 2026-12-01 the lane had left llm.lock's
+  310 MB `qwen3_0_6b-dml` archive out, and the ModelANT bump of 2026-12-03 (#51) added a contract case for it, which
+  runs on the CPU. Once the py_bridge failure above no longer stopped cargo first, `windows-x64` failed on the missing
+  model. The owner chose to fetch it (2026-12-05), not to skip the case.
+
+### Fixed (2026-12-05, a plugin provider off Linux is refused before GenAI loads)
+
+- `py_bridge`'s `Generator::load` refuses `migraphx` off Linux with `provider_unavailable` before GenAI loads. Only
+  Linux installs the plugin registrar, so elsewhere the load went on and failed reading the model as
+  `model_load_failed`, which `a_provider_without_a_route_is_refused_before_the_library_loads` caught on both
+  Windows lanes.
+
 ### Added (2026-12-03, the ObservANT engine names its model: OmniAccelerANT TP-W4.2)
 
 - `/healthz` reports `model`, the file name of the model the camera runs (`yolov8n.onnx`), next to `backend` and
