@@ -13,6 +13,21 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-05, the irradiance bake takes a quarter of its taps)
+
+- `ibl.slang`'s `fs_irradiance` integrates on a 64 x 32 grid instead of 128 x 64. Each tap already reads the mip that
+  matches its patch, so the coarser grid only reads coarser mips. Against the old bake, a procedural sky moves by 0.18%
+  (median) and 1.5% at most. A hard edge between a bright and an 80 times darker half moves by 0.14% (median) and 7%
+  at most, in the dark texels beside the edge. A 32 x 16 grid moved that edge by 13%, so it was left out.
+- The result is the weighted sum over the weights' own sum, not over their integral, so a uniform sky stays exact on
+  the coarser grid. Both renderers bake from this file, so both goldens move with it.
+- Why: Phase 16's bake cost 1.6 s per renderer on llvmpipe, 1.24 s of it irradiance, and far more under QEMU. On the
+  weekly riscv64 lane the 74 raster tests that ran before and after it each grew by a median of 247 s (BeschleunigerBallett
+  BACKLOG, "The IBL bake's cost on emulated lanes").
+- `tests/ibl.rs`: the two constant-sky tests compare with the radiance the half-float environment holds, not the
+  value before it was stored. llvmpipe truncates the half-float result, so an exact result can still land one step
+  below the stored input. The 0.001 tolerance is unchanged.
+
 ### Added (2026-12-03, the ObservANT engine names its model: OmniAccelerANT TP-W4.2)
 
 - `/healthz` reports `model`, the file name of the model the camera runs (`yolov8n.onnx`), next to `backend` and

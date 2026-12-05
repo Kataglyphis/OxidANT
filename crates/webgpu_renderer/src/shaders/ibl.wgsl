@@ -472,36 +472,40 @@ fn fs_irradiance( _S44 : pixelInput_4, @builtin(position) svPosition_5 : vec4<f3
     var _S47 : f32 = 12.56637096405029297f / (6.0f * params_0.source_resolution_0.x * params_0.source_resolution_0.x);
     var phi_i_0 : u32 = u32(0);
     var irradiance_0 : vec3<f32> = _S46;
+    var weightSum_0 : f32 = 0.0f;
     for(;;)
     {
-        if(phi_i_0 < u32(128))
+        if(phi_i_0 < u32(64))
         {
         }
         else
         {
             break;
         }
-        var _S48 : f32 = 6.28318548202514648f * (f32(phi_i_0) + 0.5f) / 128.0f;
+        var _S48 : f32 = 6.28318548202514648f * (f32(phi_i_0) + 0.5f) / 64.0f;
         var theta_i_0 : u32 = u32(0);
         for(;;)
         {
-            if(theta_i_0 < u32(64))
+            if(theta_i_0 < u32(32))
             {
             }
             else
             {
                 break;
             }
-            var theta_0 : f32 = 1.57079637050628662f * (f32(theta_i_0) + 0.5f) / 64.0f;
+            var theta_0 : f32 = 1.57079637050628662f * (f32(theta_i_0) + 0.5f) / 32.0f;
             var _S49 : f32 = sin(theta_0);
-            var _S50 : vec3<f32> = vec3<f32>(cos(theta_0));
-            var irradiance_1 : vec3<f32> = irradiance_0 + (textureSampleLevel((srcCube_0), (srcSampler_0), (vec3<f32>((_S49 * cos(_S48))) * right_0 + vec3<f32>((_S49 * sin(_S48))) * _S45 + _S50 * dir_10), (max(0.5f * log2(0.00120478577446193f * _S49 / _S47) + 1.0f, 0.0f)))).xyz * _S50 * vec3<f32>(_S49);
+            var _S50 : f32 = cos(theta_0);
+            var weight_0 : f32 = _S50 * _S49;
+            var irradiance_1 : vec3<f32> = irradiance_0 + (textureSampleLevel((srcCube_0), (srcSampler_0), (vec3<f32>((_S49 * cos(_S48))) * right_0 + vec3<f32>((_S49 * sin(_S48))) * _S45 + vec3<f32>(_S50) * dir_10), (max(0.5f * log2(0.0048191430978477f * _S49 / _S47) + 1.0f, 0.0f)))).xyz * vec3<f32>(weight_0);
+            var weightSum_1 : f32 = weightSum_0 + weight_0;
             theta_i_0 = theta_i_0 + u32(1);
             irradiance_0 = irradiance_1;
+            weightSum_0 = weightSum_1;
         }
         phi_i_0 = phi_i_0 + u32(1);
     }
-    var _S51 : pixelOutput_4 = pixelOutput_4( vec4<f32>(vec3<f32>(3.14159274101257324f) * irradiance_0 / vec3<f32>(8192.0f), 1.0f) );
+    var _S51 : pixelOutput_4 = pixelOutput_4( vec4<f32>(irradiance_0 / vec3<f32>(weightSum_0), 1.0f) );
     return _S51;
 }
 
