@@ -4,10 +4,10 @@ AGENTS.md | long-share | 9.6
 AGENTS.md | ids-per-k | 0.0
 AGENTS.md | bold-per-k | 4.2
 AGENTS.md | words | 2992
-README.md | avg-sentence | 15.1
+README.md | avg-sentence | 14.6
 README.md | long-share | 0.0
 README.md | ids-per-k | 0.0
-README.md | bold-per-k | 10.0
+README.md | bold-per-k | 8.0
 crates/webgpu_renderer/README.md | avg-sentence | 36.0
 crates/webgpu_renderer/README.md | long-share | 46.2
 crates/webgpu_renderer/README.md | ids-per-k | 1.1
@@ -28,8 +28,8 @@ crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md | avg-sentence | 18.7
 crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md | long-share | 20.0
 crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md | ids-per-k | 1.0
 crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md | bold-per-k | 7.0
-docs/ci.md | avg-sentence | 24.9
-docs/ci.md | long-share | 29.3
+docs/ci.md | avg-sentence | 24.8
+docs/ci.md | long-share | 29.1
 docs/ci.md | ids-per-k | 8.7
 docs/ci.md | bold-per-k | 9.2
 docs/crates.md | avg-sentence | 17.7
@@ -44,9 +44,9 @@ docs/observant.md | avg-sentence | 23.5
 docs/observant.md | long-share | 29.9
 docs/observant.md | ids-per-k | 6.5
 docs/observant.md | bold-per-k | 7.4
-docs/packaging.md | avg-sentence | 20.9
-docs/packaging.md | long-share | 14.1
-docs/packaging.md | ids-per-k | 1.6
+docs/packaging.md | avg-sentence | 20.7
+docs/packaging.md | long-share | 13.8
+docs/packaging.md | ids-per-k | 1.5
 docs/packaging.md | bold-per-k | 3.6
 docs/running.md | avg-sentence | 19.3
 docs/running.md | long-share | 15.9
