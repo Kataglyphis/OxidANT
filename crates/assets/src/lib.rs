@@ -21,6 +21,7 @@ mod attributes;
 pub mod basis;
 #[doc(hidden)]
 pub mod bc_decode;
+mod etc2_decode;
 mod files;
 pub mod flat;
 mod gltf_images;

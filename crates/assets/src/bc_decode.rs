@@ -1,4 +1,5 @@
-//! CPU decoding of BC1, BC3, BC5 and BC7 blocks, for an adapter without TEXTURE_COMPRESSION_BC.
+//! CPU decoding of BC1, BC3, BC5 and BC7 blocks, for an adapter without TEXTURE_COMPRESSION_BC; ETC2 and ASTC 4x4
+//! blocks decode here too, through `etc2_decode` and basisu's ASTC decoder.
 //! Block layouts follow the D3D11 functional specification's BC sections; BC7's tables are its own.
 
 use crate::scene::CompressedFormat;
@@ -36,7 +37,7 @@ pub fn decode_level(
     Some(rgba8)
 }
 
-/// The 16 texels of one block, row by row; `None` for ETC2 and ASTC, which only exist where the adapter samples them.
+/// The 16 texels of one block, row by row; `None` for an ASTC block basisu does not decode.
 fn decode_block(format: CompressedFormat, block: &[u8]) -> Option<[[u8; 4]; 16]> {
     Some(match format {
         CompressedFormat::Bc1RgbaUnorm => bc1_block(block, false),
@@ -58,7 +59,15 @@ fn decode_block(format: CompressedFormat, block: &[u8]) -> Option<[[u8; 4]; 16]>
             bytes.copy_from_slice(block);
             bc7_block(&bytes)
         }
-        CompressedFormat::Etc2Rgba8Unorm | CompressedFormat::Astc4x4RgbaUnorm => return None,
+        CompressedFormat::Etc2Rgba8Unorm => {
+            crate::etc2_decode::etc2_rgba8_block(block.try_into().ok()?)
+        }
+        CompressedFormat::Astc4x4RgbaUnorm => {
+            let log = basisu::astc::unpack::unpack_block(block.try_into().ok()?, 4, 4)?;
+            let mut texels = [[0u8; 4]; 16];
+            basisu::astc::decode::decode_block_ldr8(&log, 4, 4, false, &mut texels)?;
+            texels
+        }
     })
 }
 
