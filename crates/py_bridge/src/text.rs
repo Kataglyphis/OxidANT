@@ -33,9 +33,16 @@ pub struct Generator {
 impl Generator {
     /// Loads `model_dir` on `provider` (`cpu`, `cuda`, `dml` or `migraphx`); another name is refused before the library loads.
     pub fn load(model_dir: &Path, provider: &str) -> Result<Self, TextError> {
-        let provider: Provider = provider.trim().to_ascii_lowercase().parse()?;
+        let name = provider.trim().to_ascii_lowercase();
+        let provider: Provider = name.parse()?;
         #[cfg(target_os = "linux")]
         kataglyphis_text::genai::set_plugin_registrar(kataglyphis_inference::ort_plugin::register);
+        // Only Linux has a registrar; elsewhere GenAI would load and read the model before refusing the name.
+        if cfg!(not(target_os = "linux")) && provider.plugin().is_some() {
+            return Err(TextError::ProviderUnavailable(format!(
+                "{name} needs a plugin module, and only Linux registers one"
+            )));
+        }
         Ok(Self {
             engine: GenaiGenerator::load(model_dir, provider)?,
             cancel: CancelToken::default(),
