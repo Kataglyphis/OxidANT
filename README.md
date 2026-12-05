@@ -25,12 +25,6 @@
 </table>
 <!-- readme-badges:end -->
 
-A push to `develop` and every PR run Linux x64; the other lanes run on request and before a release. A lane's
-badge therefore shows its runs started by hand, and a requested run is listed under *On request*
-([docs/ci.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/ci.md)).
-PowerShell lint stays strict. The separate quality workflow fails a push or PR on PowerShell
-complexity and uploads its report; a manual run without `strict` only measures.
-
 [**Docs site**](https://rust.jonasheinle.de)
 
 OxidANT is the Kataglyphis family's **Rust workspace**: the crates four other

@@ -17,7 +17,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - The *GPU package candidates* section moves to `docs/packaging.md` § GPU package candidates, with how to
   download one; the README links it from its documentation table. The Renovate and Burn-patch paragraph
-  leaves the front page for `docs/updates.md`, which already held both. Highlights stay at six.
+  leaves the front page for `docs/updates.md`, which already held both. Highlights stay at six. The badge
+  note (which runs a requested lane's badge shows) moves to `docs/ci.md`.
 
 ### Added (2026-12-03, the ObservANT engine names its model: OmniAccelerANT TP-W4.2)
 
