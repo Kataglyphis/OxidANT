@@ -39,9 +39,8 @@ fn every_contract_case_decodes_to_its_expected_ids() {
         }
         let dir = llm_models_dir().join(model);
         if !dir.join("genai_config.json").is_file() {
-            // The lanes fetch llm.lock's -dml archive only with -IncludeDirectML (~310 MB), so its absence is no failure.
             assert!(
-                !model_required() || model.ends_with("-dml"),
+                !model_required(),
                 "{} is missing: scripts/linux/fetch-models.sh --llm fetches it",
                 dir.display()
             );

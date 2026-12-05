@@ -13,12 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
-### Fixed (2026-12-05, the text contract does not require the DirectML model the Windows lane leaves out)
+### Fixed (2026-12-05, the Windows x64 lane fetches the DirectML model its text contract replays)
 
-- `crates/text/tests/contract.rs` skips the `qwen3_0_6b-dml` case when that directory is missing, even under
-  `KATAGLYPHIS_REQUIRE_MODEL`. Since 2026-12-01 the Windows lanes fetch llm.lock's -dml archive only with
-  `-IncludeDirectML`, and the ModelANT bump of 2026-12-03 (#51) added a contract case for it. Once the py_bridge
-  failure above no longer stopped cargo first, `windows-x64` failed on it. Every other model stays required.
+- `Invoke-DebugTests.ps1` passes `-IncludeDirectML` to `Get-Models.ps1`. Since 2026-12-01 the lane had left llm.lock's
+  310 MB `qwen3_0_6b-dml` archive out, and the ModelANT bump of 2026-12-03 (#51) added a contract case for it, which
+  runs on the CPU. Once the py_bridge failure above no longer stopped cargo first, `windows-x64` failed on the missing
+  model. The owner chose to fetch it (2026-12-05), not to skip the case.
 
 ### Fixed (2026-12-05, a plugin provider off Linux is refused before GenAI loads)
 
