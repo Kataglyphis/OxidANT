@@ -14,8 +14,7 @@ if (-not $env:KATAGLYPHIS_REQUIRE_MODEL) { $env:KATAGLYPHIS_REQUIRE_MODEL = '1' 
 # The image carries the chain GenAI, so the text suites, the schema refusal included, must load it rather than skip.
 if (-not $env:KATAGLYPHIS_REQUIRE_GENAI) { $env:KATAGLYPHIS_REQUIRE_GENAI = '1' }
 & (Join-Path $PSScriptRoot 'Get-Models.ps1')
-# The text contract's models go outside resources\, which Build-Windows.ps1 copies into the bundle.
-# -IncludeDirectML: the contract replays the -dml export on the CPU too (owner, 2026-12-05).
+# Outside resources\, which Build-Windows.ps1 bundles; with -dml, since the text contract replays that export too.
 $llmModels = Join-Path $repoRoot 'target\llm-models'
 & (Join-Path $PSScriptRoot 'Get-Models.ps1') -Lock (Join-Path $repoRoot 'resources\models\llm.lock') -Destination $llmModels -Extract -IncludeDirectML
 $env:KATAGLYPHIS_LLM_MODELS = $llmModels
