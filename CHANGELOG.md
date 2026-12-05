@@ -13,6 +13,17 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-05, a stored ETC2 RGBA8 or ASTC 4x4 KTX2 loads, and decodes on the CPU where the adapter lacks it)
+
+- `ktx2_loader` takes vkFormats 151/152 (ETC2 RGBA8) and 157/158 (ASTC 4x4) as stored blocks. Where the adapter samples
+  them they upload as they are, as BCn always did. Elsewhere, most desktop GPUs, `bc_decode::decode_level` decodes
+  them, so both renderers and the C++ engine's chain take them without a new crate.
+- `etc2_decode` decodes ETC2 RGB in the individual, differential, T, H and planar modes, and EAC alpha. It replaces
+  `basis.rs`'s test-only decoder, which panicked on T, H and planar. Its bit layouts were checked against Ericsson's
+  ETCPACK reference decoder. ETC1S retargeted to ETC2 still decodes exactly as basisu's RGBA32.
+- ASTC 4x4 decodes through basisu's ASTC decoder, which the build already carries.
+- ETC2 RGB8 and its punch-through alpha (8-byte blocks) are still refused; no `CompressedFormat` holds them.
+
 ### Fixed (2026-12-05, the Windows x64 lane fetches the DirectML model its text contract replays)
 
 - `Invoke-DebugTests.ps1` passes `-IncludeDirectML` to `Get-Models.ps1`. Since 2026-12-01 the lane had left llm.lock's
