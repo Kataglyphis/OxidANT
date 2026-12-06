@@ -512,13 +512,12 @@ mod tests {
 
     /// Answers one request with `body` as a server-sent stream, then closes.
     fn one_answer(body: String) -> String {
-        use std::io::{Read, Write};
+        use std::io::Write;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            let mut head = [0u8; 65536];
-            let _ = stream.read(&mut head);
+            read_request(&mut stream);
             let _ = write!(
                 stream,
                 "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -615,16 +614,69 @@ mod tests {
         agent_deny("nothing-runs".into(), None);
         agent_cancel();
     }
+    /// Reads one whole request: its head, then as many body bytes as `Content-Length` promises.
+    /// One read may stop at the head; answering then closes the socket under the client's body.
+    fn read_request(stream: &mut std::net::TcpStream) -> Vec<u8> {
+        use std::io::Read;
+        let mut seen = Vec::new();
+        let mut chunk = [0u8; 4096];
+        let mut complete_at = None;
+        loop {
+            let read = match stream.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(read) => read,
+            };
+            seen.extend_from_slice(&chunk[..read]);
+            if complete_at.is_none() {
+                if let Some(head_end) = seen.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let head = String::from_utf8_lossy(&seen[..head_end]).to_ascii_lowercase();
+                    let length = head
+                        .lines()
+                        .find_map(|line| line.strip_prefix("content-length:"))
+                        .and_then(|value| value.trim().parse::<usize>().ok())
+                        .unwrap_or(0);
+                    complete_at = Some(head_end + 4 + length);
+                }
+            }
+            if complete_at.is_some_and(|end| seen.len() >= end) {
+                break;
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn the_request_reader_waits_for_a_body_that_arrives_after_the_head() {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = std::thread::spawn(move || {
+            let mut socket = std::net::TcpStream::connect(addr).unwrap();
+            socket
+                .write_all(b"POST / HTTP/1.1\r\nContent-Length: 5\r\n\r\n")
+                .unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            socket.write_all(b"hello").unwrap();
+        });
+        let (mut stream, _) = listener.accept().unwrap();
+        let seen = read_request(&mut stream);
+        client.join().unwrap();
+        assert!(
+            seen.ends_with(b"hello"),
+            "the body was not read: {:?}",
+            String::from_utf8_lossy(&seen)
+        );
+    }
+
     /// Answers each request in turn with the next of `bodies` as a server-sent stream.
     fn answers(bodies: Vec<String>) -> String {
-        use std::io::{Read, Write};
+        use std::io::Write;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
             for body in bodies {
                 let (mut stream, _) = listener.accept().unwrap();
-                let mut head = [0u8; 65536];
-                let _ = stream.read(&mut head);
+                read_request(&mut stream);
                 let _ = write!(
                     stream,
                     "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",

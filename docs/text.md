@@ -323,7 +323,8 @@ hub's `fetch-data-lock.py`, so either fetcher reuses a directory the other unpac
 events per MiB and ends with `done` (the directory) or `failed` (`TextModelFailureKind`), and
 `text_model_cancel()`. One download runs at a time. Other targets list no model and fail as `unsupported`.
 A `-dml` model needs DirectML, so only Windows lists it. `scripts/linux/fetch-models.sh --llm` skips it too.
-On Windows `Get-Models.ps1 -IncludeDirectML` fetches the 310 MB `-dml` archive. No lane test loads it.
+On Windows `Get-Models.ps1 -IncludeDirectML` fetches the 310 MB `-dml` archive. The Windows lane fetches it too, since
+the text contract replays that export on the CPU.
 
 ## Tests
 
