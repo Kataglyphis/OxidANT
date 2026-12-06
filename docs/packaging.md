@@ -7,6 +7,15 @@ Windows the MSIX, the MSI and the NSIS setup are steps of `Build-Windows.ps1`, b
 on Linux `scripts/linux/package-linux.sh` packs one bundle four ways
 ([§ Linux](#linux-tar-deb-appimage-flatpak)).
 
+## GPU package candidates
+
+To get one, open a successful run of
+[Linux NVIDIA](https://github.com/Kataglyphis/OxidANT/actions/workflows/linux-nvidia-gpu.yml),
+[Linux AMD](https://github.com/Kataglyphis/OxidANT/actions/workflows/linux-x64-amd-gpu.yml) or
+[Windows NVIDIA/AMD](https://github.com/Kataglyphis/OxidANT/actions/workflows/windows-gpu-candidates.yml) and download
+its artifact under Artifacts (sign-in required). Linux candidates are tar, deb and AppImage; Windows candidates
+are portable ZIPs. Each needs the host's GPU driver and runtime. CPU packages stay on the usual lanes.
+
 Linux GPU packaging is experimental and is not part of the release workflow. The
 `Linux x64 · AMD GPU package candidate` workflow runs on request and builds a
 candidate requiring host ROCm. Its optional `verify-gpu` job runs packaged inference

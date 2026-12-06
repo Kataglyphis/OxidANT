@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-05, the README keeps to the family's README rule)
+
+- The *GPU package candidates* section moves to `docs/packaging.md` § GPU package candidates, with how to
+  download one; the README links it from its documentation table. The Renovate and Burn-patch paragraph
+  leaves the front page for `docs/updates.md`, which already held both. Highlights stay at six. The badge
+  note (which runs a requested lane's badge shows) moves to `docs/ci.md`.
 ### Fixed (2026-12-05, the Windows x64 lane fetches the DirectML model its text contract replays)
 
 - `Invoke-DebugTests.ps1` passes `-IncludeDirectML` to `Get-Models.ps1`. Since 2026-12-01 the lane had left llm.lock's
