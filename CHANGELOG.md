@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-06, the browser text check skips on arm64 as the hub's does)
+
+- `scripts/linux/text-web-chrome.sh` ran the hub's `stage-ort-web.py` on arm64 too, where the image has no
+  `ort.*.mjs` bundles, so the weekly `Linux arm64` lane failed in run 47604851562 (develop-red #563). It now skips
+  there without `ORT_WEB_JS_DIR`, as the hub's `ort-web-generate-chrome-check.sh` does, and passes that directory on
+  as `--js-dir` when it is set.
+
 ### Fixed (2026-12-05, the Windows x64 lane fetches the DirectML model its text contract replays)
 
 - `Invoke-DebugTests.ps1` passes `-IncludeDirectML` to `Get-Models.ps1`. Since 2026-12-01 the lane had left llm.lock's
