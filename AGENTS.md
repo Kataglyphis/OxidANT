@@ -214,6 +214,8 @@ Without MSVC nothing links, and `link: missing operand` is the coreutils `link` 
 
 ## 5. Build, run, test
 
+Prefer local runs: [how](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/consumer-image-contract.md#run-it-locally-first).
+
 ```bash
 cargo build --workspace --locked                      # dev/debug
 cargo build --workspace --locked --profile profile    # custom: release + debuginfo
