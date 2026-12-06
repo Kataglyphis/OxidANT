@@ -376,6 +376,7 @@ Then the step runs the browser's turn and agent loop ([text.md](text.md#the-brow
 3. `scripts/linux/text-web-chrome.sh` stages the image's ORT Web and replays the tiny model's fixture and tool cases
    in Chrome, through the hub's `ort-web-loader-check.js --chat scripts/linux/text-web-chat.mjs`. Every case must
    answer as the fixture says (`ort-web-fixture-verdict.js`).
+   The arm64 image has no `ort.*.mjs` bundles, so there the step skips unless `ORT_WEB_JS_DIR` names them, as the hub's suite does.
 
 ## Where the suites live
 
