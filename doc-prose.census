@@ -3,7 +3,7 @@ AGENTS.md | avg-sentence | 17.1
 AGENTS.md | long-share | 9.5
 AGENTS.md | ids-per-k | 0.0
 AGENTS.md | bold-per-k | 4.2
-AGENTS.md | words | 2996
+AGENTS.md | words | 2995
 README.md | avg-sentence | 14.6
 README.md | long-share | 0.0
 README.md | ids-per-k | 0.0
@@ -56,10 +56,10 @@ docs/shaders.md | avg-sentence | 30.7
 docs/shaders.md | long-share | 42.2
 docs/shaders.md | ids-per-k | 1.4
 docs/shaders.md | bold-per-k | 0.0
-docs/testing.md | avg-sentence | 25.0
-docs/testing.md | long-share | 24.8
-docs/testing.md | ids-per-k | 2.7
-docs/testing.md | bold-per-k | 2.7
+docs/testing.md | avg-sentence | 24.6
+docs/testing.md | long-share | 23.9
+docs/testing.md | ids-per-k | 2.6
+docs/testing.md | bold-per-k | 2.6
 docs/text.md | avg-sentence | 18.2
 docs/text.md | long-share | 12.5
 docs/text.md | ids-per-k | 0.3

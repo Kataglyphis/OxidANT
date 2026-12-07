@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-07, the ESP32 protocol in the browser, TP-W8.5)
+
+- `crates/esp32-protocol-web` (`kataglyphis_esp32_proto_web`) exports `encode`, `crc16`, `protocolVersion` and a
+  `Decoder` over `kataglyphis_esp32_proto` for wasm32, so a Web Serial page frames and parses the same bytes as the
+  desktop bridge. A message crosses as the shared enum's serde JSON; a refusal is an `Error` named by its kind.
+- `ci-container-steps.sh esp32-web` (gating on both Linux lanes) replays the native report's 24 frames, three split
+  streams with noise and broken frames, the CRCs and the refusals through the module in node, bit for bit.
+
 ### Changed (2026-12-05, the README keeps to the family's README rule)
 
 - The *GPU package candidates* section moves to `docs/packaging.md` § GPU package candidates, with how to

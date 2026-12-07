@@ -267,9 +267,10 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
       already builds `libcamerasrc` with caps and device discovery (`capture/logic.rs`); move it, do not rewrite it,
       so the app's webcam engine opens a Pi CSI camera. Done when ObservANT and the webcam engine share that source
       and its tests move with it.
-- [ ] **TP-W8.5: the ESP32 protocol crate as wasm for Web Serial** (M, ★★). `crates/esp32-protocol` is `no_std`;
+- [x] **TP-W8.5: the ESP32 protocol crate as wasm for Web Serial** (M, ★★). `crates/esp32-protocol` is `no_std`;
       build it for wasm32 with a JS binding, so the browser frames and parses the same messages as the desktop
-      bridge. Done when its cases replay in node bit for bit against native.
+      bridge. Done when its cases replay in node bit for bit against native. Done 2026-12-07: `crates/esp32-protocol-web`
+      and the gating `esp32-web` step (`docs/testing.md`).
 - [b] **TP-W3.7: a `tensorrt` device** (M, ★★). A `tensorrt` row beside `cuda` in the device parse
       (`crates/inference/src/person_detection/ort_backend.rs`) and `crates/inference/src/ort_plugin.rs`, on the hub's
       TensorRT plugin EP. Blocked on TP-W3.6. Done when a request by name registers it or fails by name, and a

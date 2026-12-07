@@ -118,6 +118,13 @@ jobs:
           extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh vision-web'
 
+      # Gating: the ESP32 protocol as the browser's wasm module for Web Serial, its cases equal to native bit for bit.
+      - name: The ESP32 protocol on wasm32 against native
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
+          script: bash -lc 'bash scripts/linux/ci-container-steps.sh esp32-web'
+
       # Gating: the browser's tokenizer as a wasm module, text-generation-v1's prompt ids equal to native and to GenAI.
       - name: The tokenizer on wasm32 against native and GenAI
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop

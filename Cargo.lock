@@ -5384,6 +5384,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kataglyphis_esp32_proto_web"
+version = "3.0.0"
+dependencies = [
+ "js-sys",
+ "kataglyphis_esp32_proto",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "kataglyphis_gui"
 version = "3.0.0"
 dependencies = [
