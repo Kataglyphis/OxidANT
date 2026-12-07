@@ -6,11 +6,11 @@ pub use kataglyphis_vision_core::{postprocess, preprocess};
 
 mod tract_backend;
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_os = "android", windows))]
 mod cuda_probe;
 #[cfg(target_os = "linux")]
 mod hip_probe;
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_os = "android", windows))]
 mod ort_backend;
 #[cfg(target_os = "linux")]
 pub(crate) use ort_backend::register_plugin;
@@ -18,7 +18,7 @@ pub(crate) use ort_backend::register_plugin;
 use anyhow::{bail, Context, Result};
 use log::info;
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_os = "android", windows))]
 use crate::ort_ext::{extract_first_f32_output, OrtResultExt};
 
 use kataglyphis_core::coco;
@@ -87,11 +87,11 @@ pub struct DeviceProbe {
 
 /// The ORT devices this target registers, `cpu` first; none where no chain ORT exists.
 pub fn ort_devices() -> &'static [&'static str] {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
     {
         ort_backend::NAMED
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
     {
         &[]
     }
@@ -99,7 +99,7 @@ pub fn ort_devices() -> &'static [&'static str] {
 
 /// Runs one kernel on each of [`ort_devices`], loading no model; seconds with a GPU stack, so never on a start path.
 pub fn probe_devices() -> Vec<DeviceProbe> {
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
     {
         ort_backend::probe()
             .into_iter()
@@ -109,7 +109,7 @@ pub fn probe_devices() -> Vec<DeviceProbe> {
             })
             .collect()
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
     {
         Vec::new()
     }
@@ -121,7 +121,7 @@ enum Backend {
         model: std::sync::Arc<TractPlan>,
     },
 
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
     Ort {
         session: ort::session::Session,
     },
@@ -183,7 +183,7 @@ impl PersonDetector {
     }
 
     /// [`Self::new`] on `device` instead of `KATAGLYPHIS_ORT_DEVICE`: a named device runs or fails, `cpu` and `auto` fall back to tract.
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
     pub fn on_device(model_path: &str, device: &str) -> Result<Self> {
         let device = ort_backend::Device::parse(device)?;
         let (preprocess, swap_xy) = Self::prepare(model_path)?;
@@ -206,7 +206,7 @@ impl PersonDetector {
     }
 
     /// Load ORT with profiling enabled; call [`Self::end_ort_profiling`] after inference.
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
     pub fn with_ort_profiling(model_path: &str, profile_prefix: &std::path::Path) -> Result<Self> {
         let device = ort_backend::Device::parse(config::ort_device())?;
         model_says::ModelSays::read(model_path).check(config::preprocess_mode())?;
@@ -219,7 +219,7 @@ impl PersonDetector {
     }
 
     /// Load ORT on `device`, a `KATAGLYPHIS_ORT_DEVICE` value, ignoring the environment's.
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
     pub fn with_ort_device(model_path: &str, device: &str) -> Result<Self> {
         if !std::path::Path::new(model_path).is_file() {
             bail!("no ONNX model at {model_path}");
@@ -234,7 +234,7 @@ impl PersonDetector {
     }
 
     /// Finish an ORT profile and return its generated JSON path.
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
     pub fn end_ort_profiling(&mut self) -> Result<String> {
         match &mut self.backend {
             Backend::Ort { session } => session
@@ -248,7 +248,7 @@ impl PersonDetector {
     pub fn backend_name(&self) -> &'static str {
         match self.backend {
             Backend::Tract { .. } => "tract",
-            #[cfg(any(target_os = "linux", windows))]
+            #[cfg(any(target_os = "linux", target_os = "android", windows))]
             Backend::Ort { .. } => "ort",
         }
     }
@@ -263,7 +263,7 @@ impl PersonDetector {
         self.provider
     }
 
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
     fn load_ort_on(
         model_path: &str,
         profile: Option<&std::path::Path>,
@@ -286,7 +286,7 @@ impl PersonDetector {
         })
     }
 
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
     fn load_ort(model_path: &str) -> Result<BackendLoad> {
         Self::load_ort_on(
             model_path,
@@ -295,7 +295,7 @@ impl PersonDetector {
         )
     }
 
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
     fn load_ort(model_path: &str) -> Result<BackendLoad> {
         bail!("ORT could not load {model_path}: the family builds no ONNX Runtime for this target")
     }
@@ -313,7 +313,7 @@ impl PersonDetector {
     }
 
     /// ORT first; when it fails, a warning with ORT's reason, then tract.
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
     fn load_ort_or_tract(model_path: &str, device: ort_backend::Device) -> Result<BackendLoad> {
         let ort_err = match Self::load_ort_on(model_path, None, device) {
             Ok(load) => return Ok(load),
@@ -329,7 +329,7 @@ impl PersonDetector {
         }
     }
 
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
     fn load_on(model_path: &str, device: ort_backend::Device) -> Result<BackendLoad> {
         if device.is_explicit() {
             Self::load_ort_on(model_path, None, device)
@@ -342,7 +342,7 @@ impl PersonDetector {
         match requested {
             Some("ort") | Some("onnxruntime") => Self::load_ort(model_path),
             Some("tract") => {
-                #[cfg(any(target_os = "linux", windows))]
+                #[cfg(any(target_os = "linux", target_os = "android", windows))]
                 if ort_backend::Device::parse(config::ort_device())?.is_explicit() {
                     bail!("KATAGLYPHIS_ONNX_BACKEND=tract conflicts with the requested ORT device");
                 }
@@ -351,13 +351,13 @@ impl PersonDetector {
             Some(other) => {
                 bail!("Unsupported KATAGLYPHIS_ONNX_BACKEND='{other}'. Use 'tract' or 'ort'.")
             }
-            #[cfg(any(target_os = "linux", windows))]
+            #[cfg(any(target_os = "linux", target_os = "android", windows))]
             None => Self::load_on(
                 model_path,
                 ort_backend::Device::parse(config::ort_device())?,
             ),
             // No chain ORT exists here, so tract is the backend, not a fallback.
-            #[cfg(not(any(target_os = "linux", windows)))]
+            #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
             None => Self::load_tract(model_path),
         }
     }
@@ -455,7 +455,7 @@ impl PersonDetector {
                 Ok((shape, data.to_vec()))
             }
 
-            #[cfg(any(target_os = "linux", windows))]
+            #[cfg(any(target_os = "linux", target_os = "android", windows))]
             Backend::Ort { session } => {
                 // A view of the preprocess buffer: an owned tensor would copy all of it for every frame.
                 let input_tensor = ort::value::TensorRef::from_array_view((
