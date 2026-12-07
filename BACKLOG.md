@@ -262,7 +262,8 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
       GenAI for Android (hub LAI-H6). Done when the APK on the emulator decodes the tiny model locally.
 - [ ] **TP-W5.3: Android detection on the chain ORT with XNNPACK** (L, ★★). The image's Android ORT in the Rust
       core, `DetectionEvent`s to the plugin's appsink tee (OmniAccelerANT TP-W5.3); tract runs today. Done when the
-      emulator check reports the ORT backend on a test-pattern frame.
+      emulator check reports the ORT backend on a test-pattern frame. The Rust side is in feat/tp-w5.3-android-chain-ort
+      (ORT beside the module, `auto` = XNNPACK then the CPU); left is the emulator run.
 - [ ] **TP-W5.4: move ObservANT's libcamerasrc capture into `crates/media`** (M, ★★). `crates/observant/src/capture.rs`
       already builds `libcamerasrc` with caps and device discovery (`capture/logic.rs`); move it, do not rewrite it,
       so the app's webcam engine opens a Pi CSI camera. Done when ObservANT and the webcam engine share that source

@@ -9,8 +9,8 @@ kataglyphis_core = { path = "../core" }
 log = { workspace = true }
 serde_json = "1"
 
-# The chain GenAI exists for Linux and Windows only, and it is loaded at run time, never linked.
-[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+# The chain GenAI exists for Linux, Windows and Android (hub LAI-H6), and it is loaded at run time, never linked.
+[target.'cfg(any(target_os = "linux", target_os = "android", target_os = "windows"))'.dependencies]
 libloading = { workspace = true }
 # The in-app model download: SHA-256 over the archive, then tar.xz (or tar.gz); all four are already in the lockfile.
 sha2 = "0.10"
