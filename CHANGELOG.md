@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-07, the Pi's CSI camera in the webcam engine, TP-W5.4)
+
+- `kataglyphis_media::libcamera` holds ObservANT's `libcamerasrc` caps (RGB from the ISP at the asked size and
+  rate), moved, not rewritten. A camera the device monitor lists through libcamera's provider now opens in the
+  webcam engine with those caps, as one bin, so `CameraSource::Device` reaches a Pi's CSI camera. ObservANT takes
+  the caps and the element name from there; its choice between rpicam, libcamera and v4l2 stays its own.
+
 ### Changed (2026-12-05, the README keeps to the family's README rule)
 
 - The *GPU package candidates* section moves to `docs/packaging.md` § GPU package candidates, with how to
