@@ -67,7 +67,8 @@ class ParityWiringTest(unittest.TestCase):
                 guard = next(
                     line.strip()
                     for line in preflight.splitlines()
-                    if line.strip().startswith('python3 -I "$ort_profile" --help')
+                    # The guard reads the help through a here-string (SC2337), not a pipe.
+                    if '<<<"$(python3 -I "$ort_profile" --help)"' in line
                 )
                 helper = (
                     root
