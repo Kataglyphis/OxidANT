@@ -13,6 +13,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-07, local text on Android: OmniAccelerANT TP-W2.4)
+
+- `kataglyphis_text` builds `genai`, `download` and `loaded_module` on Android as well. `text_local_available`, the
+  local chat and the model download now run there. They load `libonnxruntime-genai.so` from beside `liboxidant.so`
+  in the extracted APK, which the hub builds for Android under LAI-H6. With no library, `text_local_available` is
+  false, as before.
+- `loaded_module.rs` follows the hub's `loaded-module-rust` copy (ANTfrastructure #589), and the hub pin moves to it.
+- Checked: `cargo check` and `clippy -D warnings` for `aarch64-linux-android` in the cross image; the text crate's
+  87 and `api::text`'s 17 host tests.
+
 ### Changed (2026-12-05, the README keeps to the family's README rule)
 
 - The *GPU package candidates* section moves to `docs/packaging.md` § GPU package candidates, with how to

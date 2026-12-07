@@ -16,13 +16,13 @@ pub fn path_for_address(address: *const c_void) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 struct Mapping {
     range: String,
     path: PathBuf,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn field<'a>(line: &mut &'a [u8]) -> Result<&'a [u8], String> {
     *line = line.trim_ascii_start();
     let end = line
@@ -37,7 +37,7 @@ fn field<'a>(line: &mut &'a [u8]) -> Result<&'a [u8], String> {
     Ok(value)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn mapping_for_address(data: &[u8], address: usize) -> Result<Mapping, String> {
     use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
@@ -71,7 +71,7 @@ fn mapping_for_address(data: &[u8], address: usize) -> Result<Mapping, String> {
     Err("Cannot find the loaded module mapping".into())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn fallback_path(path: PathBuf) -> Result<PathBuf, String> {
     use std::os::unix::ffi::OsStrExt;
     if path
@@ -85,7 +85,7 @@ fn fallback_path(path: PathBuf) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn platform_path(address: *const c_void) -> Result<PathBuf, String> {
     let data = std::fs::read("/proc/self/maps").map_err(|error| error.to_string())?;
     let mapping = mapping_for_address(&data, address as usize)?;
@@ -123,7 +123,7 @@ fn platform_path(address: *const c_void) -> Result<PathBuf, String> {
     )))
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
 fn platform_path(_address: *const c_void) -> Result<PathBuf, String> {
     Err("Loaded-module lookup is unsupported on this target".into())
 }

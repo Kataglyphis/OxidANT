@@ -9,16 +9,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 mod answer;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "windows"))]
 pub mod download;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod endpoint;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "windows"))]
 pub mod genai;
 pub mod reply;
 // The hub's exact copy (`loaded-module-rust`), which finds the library this code runs from.
 pub mod agent;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "windows"))]
 mod loaded_module;
 pub mod tools;
 
