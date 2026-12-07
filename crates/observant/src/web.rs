@@ -189,7 +189,7 @@ fn keep_alive(stream: &TcpStream) {
     }
 }
 
-pub async fn serve(listener: TcpListener, site: Arc<Site>) {
+pub async fn serve(listener: TcpListener, site: Arc<Site>, tls: Option<tokio_rustls::TlsAcceptor>) {
     let slots = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
     let mut last_refusal: Option<std::time::Instant> = None;
     loop {
@@ -214,18 +214,35 @@ pub async fn serve(listener: TcpListener, site: Arc<Site>) {
         };
         keep_alive(&stream);
         let site = site.clone();
+        let tls = tls.clone();
         tokio::spawn(async move {
             let _slot = slot;
-            let service = hyper::service::service_fn(move |req| handle(req, site.clone()));
-            let connection = hyper::server::conn::http1::Builder::new()
-                .timer(TokioTimer::new())
-                .header_read_timeout(HEADER_READ_TIMEOUT)
-                .serve_connection(TokioIo::new(stream), service)
-                .with_upgrades();
-            if let Err(err) = connection.await {
-                log::debug!("connection from {peer}: {err}");
+            let Some(tls) = tls else {
+                return serve_one(stream, peer, site).await;
+            };
+            // The handshake has the header's deadline, so a silent client frees its place as a slow one does.
+            match tokio::time::timeout(HEADER_READ_TIMEOUT, tls.accept(stream)).await {
+                Ok(Ok(stream)) => serve_one(stream, peer, site).await,
+                Ok(Err(err)) => log::debug!("TLS from {peer}: {err}"),
+                Err(_) => log::debug!("TLS from {peer}: no handshake in time"),
             }
         });
+    }
+}
+
+/// One connection, plain or TLS, until it closes.
+async fn serve_one<S>(stream: S, peer: std::net::SocketAddr, site: Arc<Site>)
+where
+    S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
+{
+    let service = hyper::service::service_fn(move |req| handle(req, site.clone()));
+    let connection = hyper::server::conn::http1::Builder::new()
+        .timer(TokioTimer::new())
+        .header_read_timeout(HEADER_READ_TIMEOUT)
+        .serve_connection(TokioIo::new(stream), service)
+        .with_upgrades();
+    if let Err(err) = connection.await {
+        log::debug!("connection from {peer}: {err}");
     }
 }
 
@@ -746,7 +763,7 @@ mod tests {
             read_origins: Vec::new(),
             assistant: None,
         });
-        tokio::spawn(serve(listener, site));
+        tokio::spawn(serve(listener, site, None));
         addr
     }
 
@@ -1021,7 +1038,7 @@ mod tests {
             read_origins: Vec::new(),
             assistant: None,
         });
-        tokio::spawn(serve(listener, site));
+        tokio::spawn(serve(listener, site, None));
         assert!(get(addr, SNAPSHOT_PATH, "")
             .await
             .starts_with("HTTP/1.1 503"));
@@ -1053,7 +1070,7 @@ mod tests {
             read_origins: Vec::new(),
             assistant: None,
         });
-        tokio::spawn(serve(listener, site));
+        tokio::spawn(serve(listener, site, None));
         assert!(get(addr, ARRIVAL_PATH, "")
             .await
             .starts_with("HTTP/1.1 404"));
@@ -1465,7 +1482,7 @@ mod tests {
     async fn start_with(site: Site) -> std::net::SocketAddr {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        tokio::spawn(serve(listener, Arc::new(site)));
+        tokio::spawn(serve(listener, Arc::new(site), None));
         addr
     }
 

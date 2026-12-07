@@ -39,6 +39,8 @@ flate2 = "1"
 zopfli = { version = "0.8.3", default-features = false, features = ["gzip", "std"] }
 # notify_url's POSTs, https included; ureq, rustls and ring are already in the lockfile.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+# HTTPS for the page (TP-W8.10), over the rustls and ring ureq already brings.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 
 [dev-dependencies]
 criterion = { workspace = true }

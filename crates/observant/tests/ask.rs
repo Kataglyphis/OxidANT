@@ -28,7 +28,7 @@ async fn start(config: &Config) -> std::net::SocketAddr {
     };
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    tokio::spawn(serve(listener, Arc::new(site)));
+    tokio::spawn(serve(listener, Arc::new(site), None));
     addr
 }
 
