@@ -41,8 +41,10 @@ fn a_constant_environment_convolves_to_its_own_radiance() {
     };
 
     // Constant L gives E = PI * L and the map stores E / PI, so every texel reads back L.
-    let radiance = [0.25f32, 0.5, 0.7];
-    let environment = IblEnvironment::bake(&gpu, &EquirectImage::constant(64, 32, radiance));
+    let environment =
+        IblEnvironment::bake(&gpu, &EquirectImage::constant(64, 32, [0.25, 0.5, 0.7]));
+    // L as the half-float environment holds it: rounding 0.7 there and the result again would take two steps.
+    let radiance = environment.read_environment_face(&gpu, 0, 0)[0];
 
     let mut worst = 0.0f32;
     for face in 0..6u32 {
@@ -79,6 +81,8 @@ fn a_one_colour_skybox_lights_with_its_drawn_radiance() {
         "{radiance:?}"
     );
     let environment = IblEnvironment::bake(&gpu, &panorama);
+    // The colour as the half-float environment holds it, so the tolerance covers only the result's own rounding.
+    let radiance = environment.read_environment_face(&gpu, 0, 0)[0];
     for face in 0..6u32 {
         for texel in environment.read_irradiance_face(&gpu, face) {
             for channel in 0..3 {

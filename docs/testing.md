@@ -346,6 +346,16 @@ Both Linux lanes run it right after `fmt-clippy`. It needs `node`, which the ima
 pinned `wasm-bindgen-cli` into `CARGO_HOME` when it is missing. `cargo test -p kataglyphis_vision_core_web`
 checks the exports against `vision_core` on the host, and the class names against `kataglyphis_core::coco::NAMES`.
 
+## The ESP32 protocol in the browser
+
+`bash scripts/linux/ci-container-steps.sh esp32-web` in the family image builds `crates/esp32-protocol-web` for
+wasm32 and runs `scripts/linux/esp32-protocol-web.mjs` on the module in node. Its input is the native report of
+`crates/esp32-protocol-web/examples/replay_report.rs`. That report holds every message variant at its smallest and
+largest values, encoded. It also holds one stream with boot noise, a lone magic byte, broken frames and a cut tail,
+read in three split patterns. The CRCs and the refusals complete it. The script feeds the same inputs to the
+module. Every frame must match byte for byte, every decoded frame as JSON, and every refusal by its `Error` name.
+Both Linux lanes run it after `vision-web`.
+
 ## The tokenizer in the browser
 
 `bash scripts/linux/ci-container-steps.sh text-web` in the family image builds `crates/text_web` for wasm32 the

@@ -101,7 +101,7 @@ fn failed(kind: TextModelFailureKind, message: String) -> TextModelEvent {
     }
 }
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_os = "android", windows))]
 mod enabled {
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -193,8 +193,8 @@ mod enabled {
     }
 }
 
-/// Android and the web have no chain GenAI to run a downloaded model; the browser fetches its own in its worker.
-#[cfg(not(any(target_os = "linux", windows)))]
+/// The web has no chain GenAI to run a downloaded model; the browser fetches its own in its worker.
+#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
 mod enabled {
     use super::{failed, TextModelEntry, TextModelEvent, TextModelFailureKind};
 
@@ -222,7 +222,7 @@ mod enabled {
     pub(super) fn cancel() {}
 }
 
-#[cfg(all(test, any(target_os = "linux", windows)))]
+#[cfg(all(test, any(target_os = "linux", target_os = "android", windows)))]
 mod tests {
     use super::*;
     use kataglyphis_text::download::DownloadError;
