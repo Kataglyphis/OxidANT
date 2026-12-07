@@ -58,16 +58,16 @@ pub enum CpuWrap {
     ClampToEdge,
 }
 
-/// GPU block-compressed formats: KTX2 BCn as stored, Basis ETC1S/UASTC transcoded to BC7, ETC2 or ASTC.
+/// GPU block-compressed formats: KTX2 BCn, ETC2 RGBA8 or ASTC 4x4 as stored, Basis ETC1S/UASTC transcoded to BC7, ETC2 or ASTC.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum CompressedFormat {
     Bc1RgbaUnorm,
     Bc3RgbaUnorm,
     Bc5RgUnorm,
     Bc7RgbaUnorm,
-    /// ETC2 RGB plus EAC alpha; only a Basis payload transcodes to it, for an adapter without BC.
+    /// ETC2 RGB plus EAC alpha: stored in a KTX2, or a Basis payload's target for an adapter without BC.
     Etc2Rgba8Unorm,
-    /// ASTC 4x4 LDR; only a Basis payload transcodes to it, for an adapter without BC or ETC2.
+    /// ASTC 4x4 LDR: stored in a KTX2, or a Basis payload's target for an adapter without BC or ETC2.
     Astc4x4RgbaUnorm,
 }
 

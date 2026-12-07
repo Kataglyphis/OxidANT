@@ -628,92 +628,6 @@ mod tests {
         }
     }
 
-    /// ETC1 intensity modifiers per table: the small and the large step.
-    const ETC1_MODIFIERS: [[i32; 2]; 8] = [
-        [2, 8],
-        [5, 17],
-        [9, 29],
-        [13, 42],
-        [18, 60],
-        [24, 80],
-        [33, 106],
-        [47, 183],
-    ];
-
-    /// EAC alpha modifiers per table, from the ETC2 specification.
-    const EAC_MODIFIERS: [[i32; 8]; 16] = [
-        [-3, -6, -9, -15, 2, 5, 8, 14],
-        [-3, -7, -10, -13, 2, 6, 9, 12],
-        [-2, -5, -8, -13, 1, 4, 7, 12],
-        [-2, -4, -6, -13, 1, 3, 5, 12],
-        [-3, -6, -8, -12, 2, 5, 7, 11],
-        [-3, -7, -9, -11, 2, 6, 8, 10],
-        [-4, -7, -8, -11, 3, 6, 7, 10],
-        [-3, -5, -8, -11, 2, 4, 7, 10],
-        [-2, -6, -8, -10, 1, 5, 7, 9],
-        [-2, -5, -8, -10, 1, 4, 7, 9],
-        [-2, -4, -8, -10, 1, 3, 7, 9],
-        [-2, -5, -7, -10, 1, 4, 6, 9],
-        [-3, -4, -7, -10, 2, 3, 6, 9],
-        [-1, -2, -3, -10, 0, 1, 2, 9],
-        [-4, -6, -8, -9, 3, 5, 7, 8],
-        [-3, -5, -7, -9, 2, 4, 6, 8],
-    ];
-
-    /// One ETC2 RGBA8 block, row by row; panics on the T, H and planar modes, which Basis never emits.
-    fn etc2_rgba8_block(block: &[u8; 16]) -> [[u8; 4]; 16] {
-        let alpha = u64::from_be_bytes(block[..8].try_into().unwrap());
-        let color = u64::from_be_bytes(block[8..].try_into().unwrap());
-        let bits = |hi: u32, count: u32| ((color >> (hi + 1 - count)) & ((1 << count) - 1)) as i32;
-        let differential = bits(33, 1) == 1;
-        let flip = bits(32, 1) == 1;
-        let bases: [[i32; 3]; 2] = if differential {
-            let channel = |hi: u32| {
-                let base = bits(hi, 5);
-                let delta = (bits(hi - 5, 3) << 29) >> 29;
-                assert!(
-                    (0..32).contains(&(base + delta)),
-                    "an ETC2 T, H or planar block"
-                );
-                let expand = |v: i32| (v << 3) | (v >> 2);
-                [expand(base), expand(base + delta)]
-            };
-            let (r, g, b) = (channel(63), channel(55), channel(47));
-            [[r[0], g[0], b[0]], [r[1], g[1], b[1]]]
-        } else {
-            let nibble = |hi: u32| bits(hi, 4) * 17;
-            [
-                [nibble(63), nibble(55), nibble(47)],
-                [nibble(59), nibble(51), nibble(43)],
-            ]
-        };
-        let tables = [bits(39, 3) as usize, bits(36, 3) as usize];
-        let (alpha_base, multiplier, alpha_table) = (
-            (alpha >> 56) as i32,
-            ((alpha >> 52) & 15) as i32,
-            ((alpha >> 48) & 15) as usize,
-        );
-        std::array::from_fn(|texel| {
-            let (x, y) = (texel % 4, texel / 4);
-            // Both formats index texels column by column.
-            let column_major = (x * 4 + y) as u32;
-            let sub = usize::from(if flip { y >= 2 } else { x >= 2 });
-            let msb = (color >> (16 + column_major)) & 1;
-            let lsb = (color >> column_major) & 1;
-            let [small, large] = ETC1_MODIFIERS[tables[sub]];
-            let modifier = match (msb, lsb) {
-                (0, 0) => small,
-                (0, _) => large,
-                (_, 0) => -small,
-                _ => -large,
-            };
-            let rgb = bases[sub].map(|c| (c + modifier).clamp(0, 255) as u8);
-            let index = ((alpha >> (45 - 3 * column_major)) & 7) as usize;
-            let a = alpha_base + EAC_MODIFIERS[alpha_table][index] * multiplier;
-            [rgb[0], rgb[1], rgb[2], a.clamp(0, 255) as u8]
-        })
-    }
-
     /// One ASTC 4x4 LDR block through basisu's own decoder, independent of its UASTC and ETC1S transcoders.
     fn astc_4x4_block(block: &[u8; 16]) -> [[u8; 4]; 16] {
         let log = basisu::astc::unpack::unpack_block(block, 4, 4).expect("a valid ASTC 4x4 block");
@@ -748,7 +662,10 @@ mod tests {
     /// Retargets decode to the ramp; ETC1S is ETC1 and UASTC is ASTC, so those two match RGBA32 exactly.
     #[test]
     fn encoded_basis_retargets_to_etc2_and_astc_close_to_its_source() {
-        let etc2 = (CompressedFormat::Etc2Rgba8Unorm, etc2_rgba8_block as Decode);
+        let etc2 = (
+            CompressedFormat::Etc2Rgba8Unorm,
+            crate::etc2_decode::etc2_rgba8_block as Decode,
+        );
         let astc = (CompressedFormat::Astc4x4RgbaUnorm, astc_4x4_block as Decode);
         let cases: [(&str, &[u8], [Target; 2]); 2] = [
             (
