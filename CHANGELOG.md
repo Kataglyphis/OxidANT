@@ -20,6 +20,10 @@ on 2026-09-15, verbatim. Nothing was deleted.
   desktop bridge. A message crosses as the shared enum's serde JSON; a refusal is an `Error` named by its kind.
 - `ci-container-steps.sh esp32-web` (gating on both Linux lanes) replays the native report's 24 frames, three split
   streams with noise and broken frames, the CRCs and the refusals through the module in node, bit for bit.
+### Fixed (2026-12-07, serde_json 1.0.157)
+
+- `serde_json` 1.0.154 → 1.0.157 for RUSTSEC-2026-0649 (a `RawValue` from a map skipped validation) and
+  RUSTSEC-2026-0650 (stack overflow on untrusted input). `cargo audit` is clean again.
 
 ### Changed (2026-12-05, the README keeps to the family's README rule)
 
