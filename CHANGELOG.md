@@ -22,6 +22,10 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `loaded_module.rs` follows the hub's `loaded-module-rust` copy (ANTfrastructure #589), and the hub pin moves to it.
 - Checked: `cargo check` and `clippy -D warnings` for `aarch64-linux-android` in the cross image; the text crate's
   87 and `api::text`'s 17 host tests.
+### Fixed (2026-12-07, serde_json 1.0.157)
+
+- `serde_json` 1.0.154 → 1.0.157 for RUSTSEC-2026-0649 (a `RawValue` from a map skipped validation) and
+  RUSTSEC-2026-0650 (stack overflow on untrusted input). `cargo audit` is clean again.
 
 ### Changed (2026-12-05, the README keeps to the family's README rule)
 
