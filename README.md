@@ -25,27 +25,15 @@
 </table>
 <!-- readme-badges:end -->
 
-A push to `develop` and every PR run Linux x64; the other lanes run on request and before a release. A lane's
-badge therefore shows its runs started by hand, and a requested run is listed under *On request*
-([docs/ci.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/ci.md)).
-PowerShell lint stays strict. The separate quality workflow fails a push or PR on PowerShell
-complexity and uploads its report; a manual run without `strict` only measures.
-
 [**Docs site**](https://rust.jonasheinle.de)
 
 OxidANT is the Kataglyphis family's **Rust workspace**: the crates four other
-repositories build as a submodule, plus the Rust practices, gates and packaging they
+repositories build as a submodule. It also holds the Rust practices, gates and packaging they
 all inherit. [OmniAccelerANT](https://github.com/Kataglyphis/OmniAccelerANT) calls the
 root package through flutter_rust_bridge and ships ObservANT, the cat cam;
 [BeschleunigerBallett](https://github.com/Kataglyphis/BeschleunigerBallett) links the
 cxx bridge crate through Corrosion and builds the WebGPU renderer. It started as a project template and
 that scaffolding is still here, but the crates are real code with real consumers.
-
-Dependency updates: run `bash scripts/linux/renovate-local.sh` to report, `--apply --dry-run` to plan,
-and `--apply` to update. CI checks the wrapper and config; see
-[the shared Renovate guide](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/dependency-updates.md).
-The Burn demos use Flex; the [documented Burn patch](https://github.com/Kataglyphis/OxidANT/blob/develop/third_party/burn-dispatch-0.22.1/PATCHED.md)
-keeps their unused legacy Torch backend and its vulnerable ZIP/Zstd chain out of the lockfile.
 
 ## Highlights
 
@@ -54,21 +42,11 @@ keeps their unused legacy Torch backend and its vulnerable ZIP/Zstd chain out of
   also serves OmniAccelerANT's bundle packager.
 - **A WebGPU glTF renderer**, native and in the browser: PBR with IBL, shadows, SSAO, bloom, golden tests.
 - **ONNX inference** on the family's chain-built ONNX Runtime (CPU, DirectML, CUDA), with tract as its fallback.
-- **No feature flags**: every build carries everything its target can run.
+  No feature flags: every build carries everything its target can run.
 - **GStreamer capture**, a wgpu GUI overlay with FPS, latency and CPU, and a GTK4 camera GUI on Linux.
 - **Five build lanes**: Linux x64, arm64 and riscv64, Windows x64 and arm64.
-- **Packages** that carry their own GStreamer, ONNX Runtime, model and project license: tar, deb, AppImage and flatpak
-  on Linux; portable zip, MSI, MSIX and a test-signed NSIS setup on Windows.
-
-## GPU package candidates
-
-On demand: [Linux NVIDIA x64/arm64](https://github.com/Kataglyphis/OxidANT/actions/workflows/linux-nvidia-gpu.yml),
-[Linux AMD x64](https://github.com/Kataglyphis/OxidANT/actions/workflows/linux-x64-amd-gpu.yml), and
-[Windows NVIDIA/AMD x64](https://github.com/Kataglyphis/OxidANT/actions/workflows/windows-gpu-candidates.yml). Open a successful run and download
-its matching artifact under **Artifacts** (sign-in required). Linux candidates contain tar, DEB and AppImage; Windows
-candidates are portable ZIPs. They are experimental, separate from releases and require matching host GPU drivers and
-runtimes. The current infrastructure pin blocks the workflows. CPU packages remain available through the existing
-lanes. The inputs, profiling, prerequisites and verification: [packaging](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/packaging.md).
+- **Packages** carry their own GStreamer, ONNX Runtime, model and licence. Linux gets tar, deb, AppImage and
+  flatpak; Windows a portable zip, MSI, MSIX and a test-signed NSIS setup.
 
 ## Quick start
 
@@ -93,8 +71,9 @@ Prerequisites, the API docs and Linux containers locally:
 | ObservANT, the cat cam | [docs/observant.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/observant.md) |
 | Windows: sources, config, build, test, arm64 fixtures | [windows.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/windows.md#the-driver) |
 | Packages: tar, deb, AppImage, flatpak, MSIX, MSI, NSIS | [packaging.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/packaging.md) |
+| Unverified GPU package candidates, on request | [packaging.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/packaging.md#gpu-package-candidates) |
 | Continuous integration, lane by lane | [docs/ci.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/ci.md) |
-| Dependency updates | [docs/updates.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/updates.md) |
+| Dependency updates, the patched crates | [docs/updates.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/updates.md) |
 | The WebGPU renderer | [crates/webgpu_renderer/README.md](https://github.com/Kataglyphis/OxidANT/blob/develop/crates/webgpu_renderer/README.md) |
 | Shader ownership and regeneration | [docs/shaders.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/shaders.md) |
 | API docs (rustdoc) | [rust.jonasheinle.de](https://rust.jonasheinle.de) |

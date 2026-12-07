@@ -23,6 +23,7 @@ pub mod scenario;
 pub mod static_files;
 pub mod stats;
 pub mod status;
+pub mod tls;
 pub mod web;
 
 /// Tests: whether this GStreamer has every element; under `KATAGLYPHIS_REQUIRE_GST=1`, as CI sets it, a missing one fails.

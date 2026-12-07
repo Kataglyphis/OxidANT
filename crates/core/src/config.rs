@@ -87,10 +87,11 @@ env_cached!(
 );
 
 env_cached!(
-    /// `KATAGLYPHIS_ORT_DEVICE`: `"cpu"` (default) | `"auto"` | `"cuda"` | `"migraphx"` (Linux) | `"directml"` (Windows).
+    /// `KATAGLYPHIS_ORT_DEVICE`: `"cpu"` (default; `"auto"` on Android, so XNNPACK, then the CPU, then tract) |
+    /// `"auto"` | `"cuda"` | `"migraphx"` (Linux) | `"directml"` (Windows) | `"xnnpack"`.
     ref fn ort_device -> String, || {
         std::env::var("KATAGLYPHIS_ORT_DEVICE")
-            .unwrap_or_else(|_| "cpu".to_string())
+            .unwrap_or_else(|_| if cfg!(target_os = "android") { "auto" } else { "cpu" }.to_string())
             .to_ascii_lowercase()
     }
 );

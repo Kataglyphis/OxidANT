@@ -12,6 +12,7 @@ members = [
     "crates/observant",
     "crates/esp32",
     "crates/esp32-protocol",
+    "crates/esp32-protocol-web",
     "crates/burn_demos",
     "crates/cxx_bridge",
     "crates/assets",

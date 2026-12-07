@@ -26,10 +26,16 @@ pub(super) enum Device {
 pub(super) const NAMED: &[&str] = &["cpu", "cuda", "migraphx", "xnnpack", "dnnl"];
 #[cfg(windows)]
 pub(super) const NAMED: &[&str] = &["cpu", "cuda", "directml", "xnnpack", "dnnl"];
+/// The image's Android ORT carries XNNPACK alone beside the CPU (hub `build-android.sh`).
+#[cfg(target_os = "android")]
+pub(super) const NAMED: &[&str] = &["cpu", "xnnpack"];
 
-/// What `auto` tries before the CPU: DirectML alone on Windows (owner, M2), else CUDA then MIGraphX.
+/// What `auto` tries before the CPU: XNNPACK on Android (TP-W5.3), DirectML alone on Windows (owner, M2), else CUDA
+/// then MIGraphX.
 fn auto_devices(windows: bool) -> &'static [Device] {
-    if windows {
+    if cfg!(target_os = "android") {
+        &[Device::Xnnpack]
+    } else if windows {
         &[Device::Directml]
     } else {
         &[Device::Cuda, Device::Migraphx]
@@ -41,11 +47,11 @@ impl Device {
         match value {
             "cpu" => Ok(Self::Cpu),
             "auto" => Ok(Self::Auto),
-            "cuda" => Ok(Self::Cuda),
+            "cuda" if !cfg!(target_os = "android") => Ok(Self::Cuda),
             "migraphx" if cfg!(target_os = "linux") => Ok(Self::Migraphx),
             "directml" if cfg!(windows) => Ok(Self::Directml),
             "xnnpack" => Ok(Self::Xnnpack),
-            "dnnl" => Ok(Self::Dnnl),
+            "dnnl" if !cfg!(target_os = "android") => Ok(Self::Dnnl),
             _ => Err(anyhow!(
                 "Unsupported KATAGLYPHIS_ORT_DEVICE='{value}' on this platform"
             )),
@@ -362,7 +368,11 @@ mod device_tests {
     #[test]
     fn auto_is_directml_alone_on_windows_and_cuda_then_migraphx_elsewhere() {
         assert_eq!(auto_devices(true), [Device::Directml]);
-        assert_eq!(auto_devices(false), [Device::Cuda, Device::Migraphx]);
+        if cfg!(target_os = "android") {
+            assert_eq!(auto_devices(false), [Device::Xnnpack]);
+        } else {
+            assert_eq!(auto_devices(false), [Device::Cuda, Device::Migraphx]);
+        }
         let names: Vec<_> = providers_for_device(Device::Auto)
             .unwrap()
             .iter()

@@ -262,6 +262,14 @@ board runs it as one service unit. How to run and configure it:
   observations on this page by `synthesise.py`, not recorded, and say so in `provenance`: the
   drying rack still and with a cat in front, the cat behind the sofa, the feeding hour, the dark
   room. A recording replaces one: put the file there and write the visits seen into `EXPECTED`.
+- **It can serve the page over HTTPS** (TP-W8.10). With `web_cert` and `web_key` (`--web-cert`, `--web-key`; PEM,
+  both or neither) the same port speaks TLS 1.2 and 1.3 and refuses plain http. A browser on the LAN then has a
+  secure context, and the web build's model loader can use `crypto.subtle` to verify its downloads. The certificate
+  must be a leaf (`CA:FALSE`) naming the board's host name or address, for example
+  `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout key.pem -out cert.pem -days 825
+  -subj /CN=cat.local -addext "subjectAltName=DNS:cat.local,IP:192.168.1.20" -addext "basicConstraints=critical,CA:FALSE"`.
+  Each browser trusts it once by hand. `tests/web_tls.rs` checks `/healthz` over HTTPS and that plain http gets no
+  page, on a pair `openssl` makes per run.
 - **It serves the page itself.** `http_port` (8080) serves `web_root`, the OmniAccelerANT
   web build, with the MIME types and COOP/COEP that `serve.sh` adds, plus an SPA fallback
   and ETags; a revalidation reads no file. A client that accepts gzip gets the

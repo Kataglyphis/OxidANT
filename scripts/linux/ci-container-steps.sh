@@ -10,7 +10,7 @@ source "${SCRIPT_DIR}/lib/cargo-target.sh"
 
 RUST_DRIVERS='linux/scripts/02-toolchain/rust'
 # Each crate's own floor, just under its latest figure, so one well-tested crate cannot carry a weak one; raise them as tests come.
-COVERAGE_FLOORS='--floor crates/observant=83 --floor crates/webgpu_renderer=89 --floor crates/inference=85 --floor crates/text=94 --floor crates/cli=87 --floor crates/core=80 --floor crates/telemetry=89 --floor crates/esp32=91 --floor crates/esp32-protocol=97 --floor crates/burn_demos=95 --floor crates/cxx_bridge=100 --floor crates/bridge_support=99 --floor crates/accel_bridge=97 --floor crates/py_bridge=80 --floor crates/assets=91 --floor crates/render_core=100 --floor crates/vision_core=90 --floor crates/vision_core_web=83 --floor crates/text_web=86 --floor crates/media=72 --floor crates/gui=29 --floor src=65 --max-slack 3'
+COVERAGE_FLOORS='--floor crates/observant=83 --floor crates/webgpu_renderer=89 --floor crates/inference=85 --floor crates/text=94 --floor crates/cli=87 --floor crates/core=80 --floor crates/telemetry=89 --floor crates/esp32=91 --floor crates/esp32-protocol=97 --floor crates/esp32-protocol-web=62 --floor crates/burn_demos=95 --floor crates/cxx_bridge=100 --floor crates/bridge_support=99 --floor crates/accel_bridge=97 --floor crates/py_bridge=80 --floor crates/assets=91 --floor crates/render_core=100 --floor crates/vision_core=90 --floor crates/vision_core_web=83 --floor crates/text_web=86 --floor crates/media=72 --floor crates/gui=29 --floor src=65 --max-slack 3'
 # The vendored crates under third_party/ are upstream's code: tract-linalg's took the workspace figure from 71 % to 56 %.
 COVERAGE_EXCLUDE='third_party/*'
 # flutter_rust_bridge's output, 1157 of src's 1795 lines and never run by a Rust test: src read 24 % with it, 67.6 % without.
@@ -33,6 +33,7 @@ usage: ci-container-steps.sh <step>
   riscv64-test    the workspace tests, cross-built for riscv64 and run under QEMU
   web-browser     webgpu-demo-browser.sh    - the web demo's every mode drawn in headless Chrome
   vision-web      vision-core-web.sh        - the browser's vision module on wasm32: ModelANT's contract in node, bit for bit against native (GATING)
+  esp32-web       esp32-protocol-web.sh     - the ESP32 protocol on wasm32 for Web Serial: its cases replayed in node, bit for bit against native (GATING)
   text-web        text-web.sh               - the browser's tokenizer on wasm32: text-generation-v1's prompt ids in node against native and GenAI (GATING)
   mutants <group> run-mutants.sh            - one group of docs/testing.md's cargo-mutants commands, reported, not gated
 
@@ -112,8 +113,8 @@ case "$step" in
         bash "${SCRIPT_DIR}/frb-codegen.sh" check --hub "${ANTFRASTRUCTURE_DIR}"
         export CARGO_CLIPPY_ARGS="${CARGO_CLIPPY_ARGS---workspace --locked}"
         bash "$(antfrastructure_path "${RUST_DRIVERS}/cargo_fmt_clippy.sh")" "$@"
-        # The renderer's wasm32-only code (the browser's tracer build), the agent loop and the browser's vision and tokenizer modules get no wasm32 build from the host clippy above.
-        exec cargo clippy -p kataglyphis_webgpu_renderer -p kataglyphis_vision_core -p kataglyphis_vision_core_web -p kataglyphis_text_web -p kataglyphis_text \
+        # The renderer's wasm32-only code (the browser's tracer build), the agent loop and the browser's vision, tokenizer and ESP32 modules get no wasm32 build from the host clippy above.
+        exec cargo clippy -p kataglyphis_webgpu_renderer -p kataglyphis_vision_core -p kataglyphis_vision_core_web -p kataglyphis_text_web -p kataglyphis_text -p kataglyphis_esp32_proto_web \
             --locked --target wasm32-unknown-unknown -- -D warnings
         ;;
 
@@ -141,6 +142,7 @@ case "$step" in
 
     web-browser) exec bash "${SCRIPT_DIR}/webgpu-demo-browser.sh" "$@" ;;
     vision-web) exec bash "${SCRIPT_DIR}/vision-core-web.sh" "$@" ;;
+    esp32-web) exec bash "${SCRIPT_DIR}/esp32-protocol-web.sh" "$@" ;;
     text-web) exec bash "${SCRIPT_DIR}/text-web.sh" "$@" ;;
 
     mutants) exec bash "${SCRIPT_DIR}/run-mutants.sh" "$@" ;;

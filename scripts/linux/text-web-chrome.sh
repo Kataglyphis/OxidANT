@@ -8,10 +8,14 @@ source "${script_dir}/lib/antfrastructure.sh"
 pkg="$1" tiny="$2"
 source_dir="${ORT_WEB_SOURCE:-/usr/local/lib/onnxruntime-web}"
 [ -f "${source_dir}/ort-wasm-simd-threaded.wasm" ] || { printf 'text-web-chrome.sh: no ORT Web CPU build in %s; the family image carries it\n' "${source_dir}" >&2; exit 2; }
+# The image builds the ort.*.mjs bundles on amd64 only; elsewhere ORT_WEB_JS_DIR may name the npm package's JS of the same version.
+js=()
+if [ -n "${ORT_WEB_JS_DIR:-}" ]; then js=(--js-dir "${ORT_WEB_JS_DIR}")
+elif [ "$(uname -m)" != x86_64 ]; then printf 'text-web-chrome.sh: SKIP: no ort.*.mjs bundles on %s and no ORT_WEB_JS_DIR\n' "$(uname -m)"; exit 0; fi
 work="$(mktemp -d)"
 trap 'rm -rf "${work}"' EXIT
 
-python3 -I "$(antfrastructure_path linux/scripts/lib/stage-ort-web.py)" --source "${source_dir}" --out "${work}/site" > /dev/null
+python3 -I "$(antfrastructure_path linux/scripts/lib/stage-ort-web.py)" --source "${source_dir}" --out "${work}/site" ${js[@]+"${js[@]}"} > /dev/null
 mkdir -p "${work}/site/text-web"
 cp "${pkg}/kataglyphis_text_web.js" "${pkg}/kataglyphis_text_web_bg.wasm" "${script_dir}/../../crates/text_web/js/text-web-agent.mjs" "${work}/site/text-web/"
 node "$(antfrastructure_path linux/scripts/ort-web-loader-check.js)" --site "${work}/site" --case no-adapter --in worker \

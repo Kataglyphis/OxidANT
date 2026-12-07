@@ -42,7 +42,8 @@ both arm64 ones, `[ci linux]` arm64 and riscv64, `[ci riscv64]` and `[ci x64]` o
 `[ci all]` all four. A change to Windows-, arm64- or riscv64-only code asks for its lane in
 its commit message. `[ci web]` or `[ci browser]` starts `web-browser.yml`, the wasm demo drawn in
 headless Chrome ([testing.md](testing.md#the-web-demo-in-a-browser)). `[build-arm]` and `[build-win]`
-are dead tokens.
+are dead tokens. A requested lane's README badge shows its last run started by hand; the run is listed
+under *On request*.
 
 **Every push to `main` is a release** (`release.yml`): all five lanes once more, then
 `v<version>` with the Linux packages for both arches (each flatpak named for its arch), the
