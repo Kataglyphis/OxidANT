@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::bail;
 use gstreamer as gst;
 use gstreamer::prelude::*;
+use kataglyphis_media::libcamera::LIBCAMERA_SOURCE;
 
 /// What the config's `camera` key asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,7 +87,7 @@ impl DeviceInfo {
     /// A camera libcamera drives that is not a USB one (libcamera's UVC handler lists those too).
     pub fn is_csi_camera(&self) -> bool {
         let id = self.camera_id.as_deref().unwrap_or(&self.name);
-        self.factory == "libcamerasrc" && !id.to_ascii_lowercase().contains("usb")
+        self.factory == LIBCAMERA_SOURCE && !id.to_ascii_lowercase().contains("usb")
     }
 
     /// MJPEG when the device offers JPEG but no raw format at all.
@@ -146,7 +147,7 @@ impl Plan {
                     None => format!("{} ({}{format})", device.factory, device.name),
                 }
             }
-            Self::Libcamera => "libcamerasrc".into(),
+            Self::Libcamera => LIBCAMERA_SOURCE.into(),
             Self::V4l2Path(path) => format!("v4l2src {path}"),
             Self::Test(None) => "test pattern".into(),
             Self::Test(Some(reason)) => format!("test pattern ({reason})"),
@@ -323,7 +324,7 @@ fn describe_device(device: &gst::Device) -> DeviceInfo {
     };
     let camera_id = element
         .as_ref()
-        .filter(|_| factory == "libcamerasrc")
+        .filter(|_| factory == LIBCAMERA_SOURCE)
         .and_then(|e| e.find_property("camera-name").map(|_| e))
         .and_then(|e| e.property::<Option<String>>("camera-name"));
     let mut media_types: Vec<String> = device
