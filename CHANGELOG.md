@@ -13,6 +13,22 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-07, Android detection on the chain ORT: TP-W5.3)
+
+- `kataglyphis_inference` builds its ORT backend for Android. `kataglyphis_core::ort_dylib` looks for
+  `libonnxruntime.so` beside the module that holds this code, which is the APK's extracted native-library directory. It
+  accepts only a build embedding the hub's Android checkout path, `/opt/onnxruntime-android/onnxruntime/core/`.
+- `use_app_model(path)` (bridge, sync) names the detector model an app ships itself, once. An APK copies it from its
+  assets, because Android has no exe directory to look beside. `resolve_model_path` takes it after
+  `KATAGLYPHIS_ONNX_MODEL`. A second call may repeat the path but never change it.
+- `detect_frame(rgba, width, height)` is `detect_rgba_on` on the default device, async on Dart's side. It runs on the
+  bridge's worker pool, so a frame per tick leaves the UI thread free.
+- On Android `KATAGLYPHIS_ORT_DEVICE` defaults to `auto`, which tries XNNPACK, then ORT's CPU, then tract. Those are
+  also the only names it takes there besides `cpu`. An APK without the chain ORT runs tract as before, with ORT's
+  reason in `fallback`.
+- Checked: `clippy -D warnings --all-targets` for `aarch64-linux-android`, and host tests for core and inference.
+  Not checked yet: the emulator run (OmniAccelerANT TP-W5.3).
+
 ### Added (2026-12-07, local text on Android: OmniAccelerANT TP-W2.4)
 
 - `kataglyphis_text` builds `genai`, `download` and `loaded_module` on Android as well. `text_local_available`, the
