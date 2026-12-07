@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-07, serde_json 1.0.157)
+
+- `serde_json` 1.0.154 → 1.0.157 for RUSTSEC-2026-0649 (a `RawValue` from a map skipped validation) and
+  RUSTSEC-2026-0650 (stack overflow on untrusted input). `cargo audit` is clean again.
+
 ### Changed (2026-12-05, the README keeps to the family's README rule)
 
 - The *GPU package candidates* section moves to `docs/packaging.md` § GPU package candidates, with how to
