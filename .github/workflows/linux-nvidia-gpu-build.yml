@@ -96,8 +96,8 @@ jobs:
           if ! test -f "$parity_comparator" || ! test -f "$parity_tests"; then
             echo 'Pinned ANTfrastructure lacks detector parity comparison and tests' >&2; exit 1
           fi
-          python3 -I "$parity_comparator" --help | grep -q -- --pairwise || { echo 'Pinned ANTfrastructure lacks pairwise detector comparison' >&2; exit 1; }
-          python3 -I "$ort_profile" --help | grep -q -- --min-runs || { echo 'Pinned ANTfrastructure lacks per-run ORT profiling' >&2; exit 1; }
+          grep -q -- --pairwise <<<"$(python3 -I "$parity_comparator" --help)" || { echo 'Pinned ANTfrastructure lacks pairwise detector comparison' >&2; exit 1; }
+          grep -q -- --min-runs <<<"$(python3 -I "$ort_profile" --help)" || { echo 'Pinned ANTfrastructure lacks per-run ORT profiling' >&2; exit 1; }
           if ! test -f "$model_verifier" || ! test -f "$model_fetcher" || ! grep -q '^def read_lock(' "$model_fetcher" || ! grep -q '^def matches(' "$model_fetcher"; then
             echo 'Pinned ANTfrastructure lacks locked-model verification APIs' >&2; exit 1
           fi
@@ -108,7 +108,7 @@ jobs:
           if ! test -f "$hub/../01-core/platform.sh" || ! grep -q '^arch_normalize()' "$hub/../01-core/platform.sh"; then
             echo 'Pinned ANTfrastructure lacks GPU package architecture normalization' >&2; exit 1
           fi
-          python3 "$hub/stage-ort-wheel-licenses.py" --help | grep -q -- --require-unstripped || { echo 'Pinned ANTfrastructure lacks exact GPU wheel verification' >&2; exit 1; }
+          grep -q -- --require-unstripped <<<"$(python3 "$hub/stage-ort-wheel-licenses.py" --help)" || { echo 'Pinned ANTfrastructure lacks exact GPU wheel verification' >&2; exit 1; }
           bash scripts/linux/tests/test-verify-gpu-packages.sh
           bash scripts/linux/tests/test-profile-gpu-bundle.sh
           bash scripts/linux/tests/test-profile-gpu-packages.sh
@@ -152,7 +152,7 @@ jobs:
               test -f "$hub/verify-ort-appimage-payload.sh" || {
                 echo "Pinned ANTfrastructure lacks the finished GPU AppImage verifier" >&2; exit 1;
               }
-              python3 "$hub/stage-ort-wheel-licenses.py" --help | grep -q -- --require-unstripped || {
+              grep -q -- --require-unstripped <<<"$(python3 "$hub/stage-ort-wheel-licenses.py" --help)" || {
                 echo "Pinned ANTfrastructure lacks exact GPU wheel verification" >&2; exit 1;
               }
               ort=/usr/local/lib/onnxruntime-gpu/lib
