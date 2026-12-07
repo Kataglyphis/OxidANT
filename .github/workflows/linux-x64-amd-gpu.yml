@@ -108,8 +108,8 @@ jobs:
           if ! test -f "$parity_comparator" || ! test -f "$parity_tests"; then
             echo 'Pinned ANTfrastructure lacks detector parity comparison and tests' >&2; exit 1
           fi
-          python3 -I "$parity_comparator" --help | grep -q -- --pairwise || { echo 'Pinned ANTfrastructure lacks pairwise detector comparison' >&2; exit 1; }
-          python3 -I "$ort_profile" --help | grep -q -- --min-runs || { echo 'Pinned ANTfrastructure lacks per-run ORT profiling' >&2; exit 1; }
+          grep -q -- --pairwise <<<"$(python3 -I "$parity_comparator" --help)" || { echo 'Pinned ANTfrastructure lacks pairwise detector comparison' >&2; exit 1; }
+          grep -q -- --min-runs <<<"$(python3 -I "$ort_profile" --help)" || { echo 'Pinned ANTfrastructure lacks per-run ORT profiling' >&2; exit 1; }
           if ! test -f "$model_verifier" || ! test -f "$model_fetcher" || ! grep -q '^def read_lock(' "$model_fetcher" || ! grep -q '^def matches(' "$model_fetcher"; then
             echo 'Pinned ANTfrastructure lacks locked-model verification APIs' >&2; exit 1
           fi
