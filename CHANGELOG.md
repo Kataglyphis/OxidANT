@@ -20,6 +20,10 @@ on 2026-09-15, verbatim. Nothing was deleted.
   model loader needs. A handshake gets the header-read deadline.
 - Tests: `tests/web_tls.rs`: HTTPS `/healthz`, no page for plain http, and the acceptor's refusals.
   The tests make their certificate per run with the image's `openssl`, so no key is committed.
+### Fixed (2026-12-07, serde_json 1.0.157)
+
+- `serde_json` 1.0.154 → 1.0.157 for RUSTSEC-2026-0649 (a `RawValue` from a map skipped validation) and
+  RUSTSEC-2026-0650 (stack overflow on untrusted input). `cargo audit` is clean again.
 
 ### Changed (2026-12-05, the README keeps to the family's README rule)
 
