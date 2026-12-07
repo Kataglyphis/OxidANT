@@ -100,6 +100,9 @@ pub struct Config {
     /// TLS for the signalling server itself, for clients that connect to it directly.
     pub cert: Option<String>,
     pub key: Option<String>,
+    /// TLS for the page (PEM chain and key): the web server speaks HTTPS, so a LAN browser gets a secure context.
+    pub web_cert: Option<PathBuf>,
+    pub web_key: Option<PathBuf>,
     /// `stun://host:port`; empty or unset keeps the stream LAN-only, with no outside lookup.
     pub stun_server: Option<String>,
     /// An http(s) URL POSTed a JSON event whenever a cat arrives or leaves; empty or unset sends nothing.
@@ -181,6 +184,8 @@ impl Default for Config {
             signalling_port: 8443,
             cert: None,
             key: None,
+            web_cert: None,
+            web_key: None,
             stun_server: None,
             notify_url: None,
             clip_seconds: 10,
@@ -313,6 +318,9 @@ impl Config {
         }
         if self.cert.is_some() != self.key.is_some() {
             bail!("cert and key go together");
+        }
+        if self.web_cert.is_some() != self.web_key.is_some() {
+            bail!("web_cert and web_key go together");
         }
         if let Some(url) = self.notify() {
             if !url.starts_with("http://") && !url.starts_with("https://") {

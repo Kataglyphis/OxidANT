@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-07, ObservANT serves its page over HTTPS: TP-W8.10)
+
+- `web_cert` and `web_key` (`--web-cert`, `--web-key`) put the web server on TLS (rustls with ring, through the new
+  direct dependency `tokio-rustls`). A LAN browser then gets the secure context that the web build's verified
+  model loader needs. A handshake gets the header-read deadline.
+- Tests: `tests/web_tls.rs`: HTTPS `/healthz`, no page for plain http, and the acceptor's refusals.
+  The tests make their certificate per run with the image's `openssl`, so no key is committed.
+
 ### Added (2026-12-07, Android detection on the chain ORT: TP-W5.3)
 
 - `kataglyphis_inference` builds its ORT backend for Android. `kataglyphis_core::ort_dylib` looks for
@@ -2826,7 +2834,6 @@ on 2026-09-15, verbatim. Nothing was deleted.
   goldens do; `a_far_extra_caster_leaves_the_near_shadow_intact` now checks that caster culling engages, and
   `every_cascade_layer_is_rendered_with_its_own_light_matrix` and the orbit-fit tests of `render::cascades` gave way
   to the frustum-slice ones, since their probes assumed every cascade covers the whole scene.
-
 
 ### Fixed (2026-11-15, the app host after the two editor merges)
 - **The animation clock got f32 seconds**: `StudioApp::advance` narrowed its elapsed time before
