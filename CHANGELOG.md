@@ -24,6 +24,82 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - ASTC 4x4 decodes through basisu's ASTC decoder, which the build already carries.
 - ETC2 RGB8 and its punch-through alpha (8-byte blocks) are still refused; no `CompressedFormat` holds them.
 
+### Changed (2026-12-07, the Pi's CSI camera in the webcam engine, TP-W5.4)
+
+- `kataglyphis_media::libcamera` holds ObservANT's `libcamerasrc` caps (RGB from the ISP at the asked size and
+  rate), moved, not rewritten. A camera the device monitor lists through libcamera's provider now opens in the
+  webcam engine with those caps, as one bin, so `CameraSource::Device` reaches a Pi's CSI camera. ObservANT takes
+  the caps and the element name from there; its choice between rpicam, libcamera and v4l2 stays its own.
+
+### Changed (2026-12-05, the irradiance bake takes a quarter of its taps)
+
+- `ibl.slang`'s `fs_irradiance` integrates on a 64 x 32 grid instead of 128 x 64. Each tap already reads the mip that
+  matches its patch, so the coarser grid only reads coarser mips. Against the old bake, a procedural sky moves by 0.18%
+  (median) and 1.5% at most. A hard edge between a bright and an 80 times darker half moves by 0.14% (median) and 7%
+  at most, in the dark texels beside the edge. A 32 x 16 grid moved that edge by 13%, so it was left out.
+- The result is the weighted sum over the weights' own sum, not over their integral, so a uniform sky stays exact on
+  the coarser grid. Both renderers bake from this file, so both goldens move with it.
+- Why: Phase 16's bake cost 1.6 s per renderer on llvmpipe, 1.24 s of it irradiance, and far more under QEMU. On the
+  weekly riscv64 lane the 74 raster tests that ran before and after it each grew by a median of 247 s (BeschleunigerBallett
+  BACKLOG, "The IBL bake's cost on emulated lanes").
+- `tests/ibl.rs`: the two constant-sky tests compare with the radiance the half-float environment holds, not the
+  value before it was stored. llvmpipe truncates the half-float result, so an exact result can still land one step
+  below the stored input. The 0.001 tolerance is unchanged.
+
+### Added (2026-12-07, the ESP32 protocol in the browser, TP-W8.5)
+
+- `crates/esp32-protocol-web` (`kataglyphis_esp32_proto_web`) exports `encode`, `crc16`, `protocolVersion` and a
+  `Decoder` over `kataglyphis_esp32_proto` for wasm32, so a Web Serial page frames and parses the same bytes as the
+  desktop bridge. A message crosses as the shared enum's serde JSON; a refusal is an `Error` named by its kind.
+- `ci-container-steps.sh esp32-web` (gating on both Linux lanes) replays the native report's 24 frames, three split
+  streams with noise and broken frames, the CRCs and the refusals through the module in node, bit for bit.
+
+### Added (2026-12-07, ObservANT serves its page over HTTPS: TP-W8.10)
+
+- `web_cert` and `web_key` (`--web-cert`, `--web-key`) put the web server on TLS (rustls with ring, through the new
+  direct dependency `tokio-rustls`). A LAN browser then gets the secure context that the web build's verified
+  model loader needs. A handshake gets the header-read deadline.
+- Tests: `tests/web_tls.rs`: HTTPS `/healthz`, no page for plain http, and the acceptor's refusals.
+  The tests make their certificate per run with the image's `openssl`, so no key is committed.
+
+### Added (2026-12-07, Android detection on the chain ORT: TP-W5.3)
+
+- `kataglyphis_inference` builds its ORT backend for Android. `kataglyphis_core::ort_dylib` looks for
+  `libonnxruntime.so` beside the module that holds this code, which is the APK's extracted native-library directory. It
+  accepts only a build embedding the hub's Android checkout path, `/opt/onnxruntime-android/onnxruntime/core/`.
+- `use_app_model(path)` (bridge, sync) names the detector model an app ships itself, once. An APK copies it from its
+  assets, because Android has no exe directory to look beside. `resolve_model_path` takes it after
+  `KATAGLYPHIS_ONNX_MODEL`. A second call may repeat the path but never change it.
+- `detect_frame(rgba, width, height)` is `detect_rgba_on` on the default device, async on Dart's side. It runs on the
+  bridge's worker pool, so a frame per tick leaves the UI thread free.
+- On Android `KATAGLYPHIS_ORT_DEVICE` defaults to `auto`, which tries XNNPACK, then ORT's CPU, then tract. Those are
+  also the only names it takes there besides `cpu`. An APK without the chain ORT runs tract as before, with ORT's
+  reason in `fallback`.
+- Checked: `clippy -D warnings --all-targets` for `aarch64-linux-android`, and host tests for core and inference.
+  Not checked yet: the emulator run (OmniAccelerANT TP-W5.3).
+
+### Added (2026-12-07, local text on Android: OmniAccelerANT TP-W2.4)
+
+- `kataglyphis_text` builds `genai`, `download` and `loaded_module` on Android as well. `text_local_available`, the
+  local chat and the model download now run there. They load `libonnxruntime-genai.so` from beside `liboxidant.so`
+  in the extracted APK, which the hub builds for Android under LAI-H6. With no library, `text_local_available` is
+  false, as before.
+- `loaded_module.rs` follows the hub's `loaded-module-rust` copy (ANTfrastructure #589), and the hub pin moves to it.
+- Checked: `cargo check` and `clippy -D warnings` for `aarch64-linux-android` in the cross image; the text crate's
+  87 and `api::text`'s 17 host tests.
+
+### Fixed (2026-12-07, serde_json 1.0.157)
+
+- `serde_json` 1.0.154 → 1.0.157 for RUSTSEC-2026-0649 (a `RawValue` from a map skipped validation) and
+  RUSTSEC-2026-0650 (stack overflow on untrusted input). `cargo audit` is clean again.
+
+### Changed (2026-12-05, the README keeps to the family's README rule)
+
+- The *GPU package candidates* section moves to `docs/packaging.md` § GPU package candidates, with how to
+  download one; the README links it from its documentation table. The Renovate and Burn-patch paragraph
+  leaves the front page for `docs/updates.md`, which already held both. Highlights stay at six. The badge
+  note (which runs a requested lane's badge shows) moves to `docs/ci.md`.
+
 ### Fixed (2026-12-05, the Windows x64 lane fetches the DirectML model its text contract replays)
 
 - `Invoke-DebugTests.ps1` passes `-IncludeDirectML` to `Get-Models.ps1`. Since 2026-12-01 the lane had left llm.lock's
@@ -2799,7 +2875,6 @@ on 2026-09-15, verbatim. Nothing was deleted.
   goldens do; `a_far_extra_caster_leaves_the_near_shadow_intact` now checks that caster culling engages, and
   `every_cascade_layer_is_rendered_with_its_own_light_matrix` and the orbit-fit tests of `render::cascades` gave way
   to the frustum-slice ones, since their probes assumed every cascade covers the whole scene.
-
 
 ### Fixed (2026-11-15, the app host after the two editor merges)
 - **The animation clock got f32 seconds**: `StudioApp::advance` narrowed its elapsed time before

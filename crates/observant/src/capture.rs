@@ -13,6 +13,7 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 use kataglyphis_inference::person_detection::PersonDetector;
+use kataglyphis_media::libcamera::LIBCAMERA_SOURCE;
 
 #[cfg(unix)]
 use self::logic::I420Layout;
@@ -332,7 +333,7 @@ impl Source {
                     .with_context(|| format!("create {} for {}", info.factory, info.name))?;
                 let mut elements = vec![source];
                 match info.factory.as_str() {
-                    "libcamerasrc" => elements.push(capsfilter(libcamera_caps(config, size))?),
+                    LIBCAMERA_SOURCE => elements.push(capsfilter(libcamera_caps(config, size))?),
                     "v4l2src" if *mjpeg => {
                         elements.push(capsfilter(gst::Caps::builder("image/jpeg").build())?);
                         elements.push(make("jpegdec")?);
@@ -343,7 +344,7 @@ impl Source {
                 elements
             }
             Plan::Libcamera => vec![
-                make("libcamerasrc")
+                make(LIBCAMERA_SOURCE)
                     .context("libcamerasrc (is the libcamera plugin installed?)")?,
                 capsfilter(libcamera_caps(config, size))?,
             ],
@@ -553,14 +554,9 @@ fn raw_caps() -> gst::Caps {
     gst::Caps::builder("video/x-raw").build()
 }
 
-/// The ISP scales cheaper than videoscale, and without `RGB` libcamera hands back raw Bayer.
+/// The webcam engine's libcamera caps at ObservANT's size and rate (`kataglyphis_media::libcamera`).
 fn libcamera_caps(config: &Config, (width, height): (u32, u32)) -> gst::Caps {
-    gst::Caps::builder("video/x-raw")
-        .field("format", "RGB")
-        .field("width", width as i32)
-        .field("height", height as i32)
-        .field("framerate", gst::Fraction::new(config.fps as i32, 1))
-        .build()
+    kataglyphis_media::libcamera::libcamera_caps(width, height, config.fps)
 }
 
 /// Always in the pipeline, as a pass-through at 0, so a turn from the page needs no rebuild.

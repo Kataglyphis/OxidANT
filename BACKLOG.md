@@ -262,14 +262,18 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
       GenAI for Android (hub LAI-H6). Done when the APK on the emulator decodes the tiny model locally.
 - [ ] **TP-W5.3: Android detection on the chain ORT with XNNPACK** (L, ★★). The image's Android ORT in the Rust
       core, `DetectionEvent`s to the plugin's appsink tee (OmniAccelerANT TP-W5.3); tract runs today. Done when the
-      emulator check reports the ORT backend on a test-pattern frame.
-- [ ] **TP-W5.4: move ObservANT's libcamerasrc capture into `crates/media`** (M, ★★). `crates/observant/src/capture.rs`
+      emulator check reports the ORT backend on a test-pattern frame. The Rust side is in feat/tp-w5.3-android-chain-ort
+      (ORT beside the module, `auto` = XNNPACK then the CPU); left is the emulator run.
+- [x] **TP-W5.4: move ObservANT's libcamerasrc capture into `crates/media`** (M, ★★). `crates/observant/src/capture.rs`
       already builds `libcamerasrc` with caps and device discovery (`capture/logic.rs`); move it, do not rewrite it,
       so the app's webcam engine opens a Pi CSI camera. Done when ObservANT and the webcam engine share that source
-      and its tests move with it.
-- [ ] **TP-W8.5: the ESP32 protocol crate as wasm for Web Serial** (M, ★★). `crates/esp32-protocol` is `no_std`;
+      and its tests move with it. Done 2026-12-07: `crates/media/src/libcamera.rs` holds the source's caps and name,
+      the webcam engine wraps a listed libcamera device with them, and ObservANT's capture and plan use both; the
+      caps test moved too. A Pi 5 run is OmniAccelerANT's TP-W5.4.
+- [x] **TP-W8.5: the ESP32 protocol crate as wasm for Web Serial** (M, ★★). `crates/esp32-protocol` is `no_std`;
       build it for wasm32 with a JS binding, so the browser frames and parses the same messages as the desktop
-      bridge. Done when its cases replay in node bit for bit against native.
+      bridge. Done when its cases replay in node bit for bit against native. Done 2026-12-07: `crates/esp32-protocol-web`
+      and the gating `esp32-web` step (`docs/testing.md`).
 - [b] **TP-W3.7: a `tensorrt` device** (M, ★★). A `tensorrt` row beside `cuda` in the device parse
       (`crates/inference/src/person_detection/ort_backend.rs`) and `crates/inference/src/ort_plugin.rs`, on the hub's
       TensorRT plugin EP. Blocked on TP-W3.6. Done when a request by name registers it or fails by name, and a

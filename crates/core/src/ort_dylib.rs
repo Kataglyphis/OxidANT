@@ -21,7 +21,10 @@ pub const CHAIN_SOURCE_MARKER: Option<&str> = Some(r"C:\temp\onnx-src\onnxruntim
 #[cfg(target_os = "linux")]
 pub const CHAIN_SOURCE_MARKER: Option<&str> = Some("/opt/onnxruntime/onnxruntime/core/");
 /// The family builds ORT for no other target, so nothing may be loaded there.
-#[cfg(not(any(windows, target_os = "linux")))]
+/// The hub's Android ORT checkout (`build-android.sh`), which the image's `$ONNXRUNTIME_ROOT_ANDROID` comes from.
+#[cfg(target_os = "android")]
+pub const CHAIN_SOURCE_MARKER: Option<&str> = Some("/opt/onnxruntime-android/onnxruntime/core/");
+#[cfg(not(any(windows, target_os = "linux", target_os = "android")))]
 pub const CHAIN_SOURCE_MARKER: Option<&str> = None;
 
 use crate::provenance::embeds_marker;
@@ -71,6 +74,9 @@ impl DylibSearch {
         if let Some(dir) = std::env::var_os("ORT_LIB_LOCATION").filter(|v| !v.is_empty()) {
             chain_dirs.push(PathBuf::from(dir));
         }
+        // The app runs from app_process, so the APK's extracted libraries sit beside this module, not the executable.
+        #[cfg(target_os = "android")]
+        chain_dirs.extend(module_dir());
         chain_dirs.push(PathBuf::from(IMAGE_CHAIN_DIR));
         Self {
             explicit,
@@ -124,6 +130,39 @@ impl DylibSearch {
             tried.join(", ")
         ))
     }
+}
+
+/// The directory of the shared object that holds this code: on Android, the APK's extracted native-library directory.
+#[cfg(target_os = "android")]
+fn module_dir() -> Option<PathBuf> {
+    use std::ffi::{c_char, c_int, c_void, CStr, OsStr};
+    use std::os::unix::ffi::OsStrExt;
+    #[repr(C)]
+    struct DlInfo {
+        fname: *const c_char,
+        fbase: *mut c_void,
+        sname: *const c_char,
+        saddr: *mut c_void,
+    }
+    unsafe extern "C" {
+        fn dladdr(address: *const c_void, info: *mut DlInfo) -> c_int;
+    }
+    let mut info = DlInfo {
+        fname: std::ptr::null(),
+        fbase: std::ptr::null_mut(),
+        sname: std::ptr::null(),
+        saddr: std::ptr::null_mut(),
+    };
+    let address = module_dir as fn() -> Option<PathBuf> as *const c_void;
+    // SAFETY: dladdr only fills `info` for an address of this loaded module.
+    if unsafe { dladdr(address, &mut info) } == 0 || info.fname.is_null() {
+        return None;
+    }
+    // SAFETY: a non-null dli_fname is a NUL-terminated path that lives as long as the module, which holds this code.
+    let name = unsafe { CStr::from_ptr(info.fname) };
+    Path::new(OsStr::from_bytes(name.to_bytes()))
+        .parent()
+        .map(Path::to_path_buf)
 }
 
 /// The verified chain ORT this process may load, from the same search `ort` uses.

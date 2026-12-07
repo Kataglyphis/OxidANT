@@ -21,9 +21,9 @@ The root `Cargo.toml` is both the workspace and the root package `oxidant`: a li
 `cdylib`/`staticlib`/`rlib` crate types. No crate has a Cargo feature: every target builds what it
 can run ([§ Targets and their system dependencies](#targets-and-their-system-dependencies)). Every
 crate, what `src/` and `tests/` hold, and the two vendored crates under `third_party/`:
-[`docs/crates.md`](docs/crates.md). The crates are `crates/accel_bridge`, `crates/assets`, `crates/bridge_support`,
+[`docs/crates.md`](docs/crates.md). Crates: `crates/accel_bridge`, `crates/assets`, `crates/bridge_support`,
 `crates/burn_demos`, `crates/cli`, `crates/core`, `crates/cxx_bridge`, `crates/esp32`, `crates/esp32-protocol`,
-`crates/gui`, `crates/inference`, `crates/media`, `crates/observant`, `crates/py_bridge`, `crates/render_core`, `crates/telemetry`,
+`crates/esp32-protocol-web`, `crates/gui`, `crates/inference`, `crates/media`, `crates/observant`, `crates/py_bridge`, `crates/render_core`, `crates/telemetry`,
 `crates/text`, `crates/text_web`, `crates/vision_core`, `crates/vision_core_web` and `crates/webgpu_renderer`;
 the root package's modules are `src/api` (the flutter_rust_bridge surface) and `src/platform`.
 
@@ -213,6 +213,8 @@ Without MSVC nothing links, and `link: missing operand` is the coreutils `link` 
 [`docs/getting-started.md`](docs/getting-started.md#verifying-locally-on-a-windows-box-no-msvc-required).
 
 ## 5. Build, run, test
+
+Prefer local runs: [how](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/consumer-image-contract.md#run-it-locally-first).
 
 ```bash
 cargo build --workspace --locked                      # dev/debug

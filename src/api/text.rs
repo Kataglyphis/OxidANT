@@ -442,11 +442,11 @@ mod enabled {
     }
 
     /// A local model nobody asked for this long is unloaded (owner decision, as ObservANT's default).
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
     pub(super) const IDLE_UNLOAD: std::time::Duration = std::time::Duration::from_secs(600);
 
     /// Whether a model last used at `used` has rested at least `idle` by `now`.
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
     pub(super) fn rested(
         used: std::time::Instant,
         now: std::time::Instant,
@@ -518,7 +518,7 @@ mod enabled {
         }))
     }
 
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
     mod local {
         use std::sync::Once;
         use std::time::{Duration, Instant};
@@ -637,7 +637,7 @@ mod enabled {
         }
     }
 
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
     mod local {
         use kataglyphis_text::{TextBackend, TextError};
 
@@ -647,7 +647,7 @@ mod enabled {
 
         fn unavailable() -> TextError {
             TextError::LibraryUnavailable(
-                "the chain's ONNX Runtime GenAI exists for Linux and Windows only; use an endpoint"
+                "the chain's ONNX Runtime GenAI exists for Linux, Windows and Android only; use an endpoint"
                     .into(),
             )
         }
@@ -741,7 +741,7 @@ mod tests {
             ["cuda"],
             "a loading CUDA is offered"
         );
-        #[cfg(any(target_os = "linux", windows))]
+        #[cfg(any(target_os = "linux", target_os = "android", windows))]
         for name in text_providers() {
             assert!(
                 name.parse::<kataglyphis_text::genai::Provider>().is_ok(),
@@ -751,7 +751,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(any(target_os = "linux", windows))]
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
     fn a_local_model_counts_as_rested_from_the_idle_time_on() {
         let used = std::time::Instant::now();
         let idle = enabled::IDLE_UNLOAD;

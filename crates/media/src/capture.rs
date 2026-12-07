@@ -235,8 +235,19 @@ fn source_element(config: &CaptureConfig) -> Result<gst::Element> {
                 .property("device-index", index as i32)
                 .build()
         }
-        // Elsewhere the listed device builds its own source, so the index picks the camera it names.
-        CameraSource::Device(index) => return crate::devices::camera_element(index),
+        // Elsewhere the listed device builds its own source; a Pi's CSI camera, from libcamera's provider, needs its caps.
+        CameraSource::Device(index) => {
+            let source = crate::devices::camera_element(index)?;
+            if !crate::libcamera::is_libcamera(&source) {
+                return Ok(source);
+            }
+            return crate::libcamera::with_libcamera_caps(
+                source,
+                config.width,
+                config.height,
+                config.framerate,
+            );
+        }
         _ => gst::ElementFactory::make(factory).build(),
     }
     .with_context(|| format!("failed to create `{factory}`"))
