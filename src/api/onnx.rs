@@ -50,6 +50,13 @@ use crate::api::webcam::DetectionBox;
 pub const DETECT_SCORE_FLOOR: f32 = 0.25;
 
 /// The detector's class names, at their class ids.
+/// Names the detector model the app ships itself, such as the APK's copy in its files directory (TP-W5.3); call it
+/// once before the first detection. `KATAGLYPHIS_ONNX_MODEL` still wins.
+#[flutter_rust_bridge::frb(sync)]
+pub fn use_app_model(path: String) -> Result<(), String> {
+    kataglyphis_inference::person_detection::set_app_model_path(&path).map_err(|e| format!("{e:#}"))
+}
+
 #[flutter_rust_bridge::frb(sync)]
 pub fn detector_labels() -> Vec<String> {
     kataglyphis_core::coco::NAMES

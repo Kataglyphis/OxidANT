@@ -18,6 +18,9 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `kataglyphis_inference` builds its ORT backend for Android. `kataglyphis_core::ort_dylib` looks for
   `libonnxruntime.so` beside the module that holds this code, which is the APK's extracted native-library directory. It
   accepts only a build embedding the hub's Android checkout path, `/opt/onnxruntime-android/onnxruntime/core/`.
+- `use_app_model(path)` (bridge, sync) names the detector model an app ships itself, once. An APK copies it from its
+  assets, because Android has no exe directory to look beside. `resolve_model_path` takes it after
+  `KATAGLYPHIS_ONNX_MODEL`. A second call may repeat the path but never change it.
 - On Android `KATAGLYPHIS_ORT_DEVICE` defaults to `auto`, which tries XNNPACK, then ORT's CPU, then tract. Those are
   also the only names it takes there besides `cpu`. An APK without the chain ORT runs tract as before, with ORT's
   reason in `fallback`.

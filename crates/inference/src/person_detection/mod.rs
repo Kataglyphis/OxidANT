@@ -30,8 +30,27 @@ use preprocess::{rgba_to_nchw_f32_letterboxed, rgba_to_nchw_f32_stretched};
 pub const MODEL_FILE: &str =
     model_lock::onnx_row(include_str!("../../../../resources/models/models.lock"));
 
-/// The model to load: `explicit` when it is not blank, else `KATAGLYPHIS_ONNX_MODEL`,
-/// else the model beside the running exe, else the checkout's.
+/// The model an app ships itself and names once at start, such as an APK's copy in its files directory (TP-W5.3).
+static APP_MODEL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Names the app's own model file for every later load; a second call may repeat the path, never change it.
+pub fn set_app_model_path(path: &str) -> Result<()> {
+    set_once(&APP_MODEL, path)
+}
+
+fn set_once(cell: &std::sync::OnceLock<String>, path: &str) -> Result<()> {
+    if !std::path::Path::new(path).is_file() {
+        bail!("the app model {path} is no file");
+    }
+    let set = cell.get_or_init(|| path.to_string());
+    if set != path {
+        bail!("the app model is {set} already; it cannot become {path}");
+    }
+    Ok(())
+}
+
+/// The model to load: `explicit` when it is not blank, else `KATAGLYPHIS_ONNX_MODEL`, else the app's own
+/// ([`set_app_model_path`]), else the model beside the running exe, else the checkout's.
 pub fn resolve_model_path(explicit: Option<&str>) -> String {
     if let Some(p) = explicit {
         if !p.trim().is_empty() {
@@ -40,6 +59,7 @@ pub fn resolve_model_path(explicit: Option<&str>) -> String {
     }
     kataglyphis_core::config::onnx_model_override()
         .clone()
+        .or_else(|| APP_MODEL.get().cloned())
         .or_else(bundled_model_path)
         .unwrap_or_else(default_model_path)
 }
@@ -478,6 +498,28 @@ impl PersonDetector {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_app_model_is_set_once_to_a_file_and_may_only_repeat() {
+        let cell = std::sync::OnceLock::new();
+        let file =
+            std::env::temp_dir().join(format!("oxidant-app-model-{}.onnx", std::process::id()));
+        std::fs::write(&file, b"onnx").unwrap();
+        let path = file.to_string_lossy().into_owned();
+        assert!(set_once(&cell, "/no/such/model.onnx").is_err());
+        assert!(cell.get().is_none(), "a missing file sets nothing");
+        set_once(&cell, &path).unwrap();
+        set_once(&cell, &path).unwrap();
+        let other = std::env::temp_dir().join(format!(
+            "oxidant-app-model-other-{}.onnx",
+            std::process::id()
+        ));
+        std::fs::write(&other, b"onnx").unwrap();
+        let refused = set_once(&cell, &other.to_string_lossy()).unwrap_err();
+        assert!(refused.to_string().contains("already"), "{refused}");
+        std::fs::remove_file(file).unwrap();
+        std::fs::remove_file(other).unwrap();
+    }
 
     #[test]
     fn an_explicit_path_wins_and_a_blank_one_does_not() {
