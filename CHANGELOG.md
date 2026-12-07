@@ -22,6 +22,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `loaded_module.rs` follows the hub's `loaded-module-rust` copy (ANTfrastructure #589), and the hub pin moves to it.
 - Checked: `cargo check` and `clippy -D warnings` for `aarch64-linux-android` in the cross image; the text crate's
   87 and `api::text`'s 17 host tests.
+
 ### Fixed (2026-12-07, serde_json 1.0.157)
 
 - `serde_json` 1.0.154 → 1.0.157 for RUSTSEC-2026-0649 (a `RawValue` from a map skipped validation) and
@@ -33,6 +34,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
   download one; the README links it from its documentation table. The Renovate and Burn-patch paragraph
   leaves the front page for `docs/updates.md`, which already held both. Highlights stay at six. The badge
   note (which runs a requested lane's badge shows) moves to `docs/ci.md`.
+
 ### Fixed (2026-12-05, the Windows x64 lane fetches the DirectML model its text contract replays)
 
 - `Invoke-DebugTests.ps1` passes `-IncludeDirectML` to `Get-Models.ps1`. Since 2026-12-01 the lane had left llm.lock's
