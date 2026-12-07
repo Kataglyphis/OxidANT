@@ -21,6 +21,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `use_app_model(path)` (bridge, sync) names the detector model an app ships itself, once. An APK copies it from its
   assets, because Android has no exe directory to look beside. `resolve_model_path` takes it after
   `KATAGLYPHIS_ONNX_MODEL`. A second call may repeat the path but never change it.
+- `detect_frame(rgba, width, height)` is `detect_rgba_on` on the default device, async on Dart's side. It runs on the
+  bridge's worker pool, so a frame per tick leaves the UI thread free.
 - On Android `KATAGLYPHIS_ORT_DEVICE` defaults to `auto`, which tries XNNPACK, then ORT's CPU, then tract. Those are
   also the only names it takes there besides `cpu`. An APK without the chain ORT runs tract as before, with ORT's
   reason in `fallback`.
