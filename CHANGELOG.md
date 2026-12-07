@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-07, ObservANT serves its page over HTTPS: TP-W8.10)
+
+- `web_cert` and `web_key` (`--web-cert`, `--web-key`) put the web server on TLS (rustls with ring, through the new
+  direct dependency `tokio-rustls`). A LAN browser then gets the secure context that the web build's verified
+  model loader needs. A handshake gets the header-read deadline.
+- Tests: `tests/web_tls.rs`: HTTPS `/healthz`, no page for plain http, and the acceptor's refusals.
+  The tests make their certificate per run with the image's `openssl`, so no key is committed.
+
 ### Changed (2026-12-05, the README keeps to the family's README rule)
 
 - The *GPU package candidates* section moves to `docs/packaging.md` § GPU package candidates, with how to

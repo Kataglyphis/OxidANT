@@ -120,6 +120,12 @@ struct Args {
     /// TLS private key (PEM) matching --cert.
     #[arg(long)]
     key: Option<String>,
+    /// TLS certificate chain (PEM) for the web server: it then speaks HTTPS (TP-W8.10).
+    #[arg(long)]
+    web_cert: Option<PathBuf>,
+    /// TLS private key (PEM) matching --web-cert.
+    #[arg(long)]
+    web_key: Option<PathBuf>,
     /// Address the web server listens on.
     #[arg(long)]
     http_host: Option<String>,
@@ -370,6 +376,10 @@ fn apply_args(args: &Args, config: &mut Config) -> anyhow::Result<()> {
     if args.web_root.is_some() {
         config.web_root.clone_from(&args.web_root);
     }
+    if args.web_cert.is_some() || args.web_key.is_some() {
+        config.web_cert.clone_from(&args.web_cert);
+        config.web_key.clone_from(&args.web_key);
+    }
     if args.stun_server.is_some() {
         config.stun_server.clone_from(&args.stun_server);
     }
@@ -512,8 +522,13 @@ fn start_web(
                 config.http_host, config.http_port
             )
         })?;
+    let tls = match (&config.web_cert, &config.web_key) {
+        (Some(cert), Some(key)) => Some(kataglyphis_observant::tls::acceptor(cert, key)?),
+        _ => None,
+    };
     log::info!(
-        "web: http://{}:{}/ (proxying {} to the signalling server on port {})",
+        "web: {}://{}:{}/ (proxying {} to the signalling server on port {})",
+        if tls.is_some() { "https" } else { "http" },
         display_host(&config.http_host),
         config.http_port,
         web::SIGNALLING_PATH,
@@ -537,7 +552,7 @@ fn start_web(
     if let Some(assistant) = &assistant {
         runtime.spawn(ask::unload_when_idle(Arc::downgrade(assistant)));
     }
-    runtime.spawn(web::serve(listener, site));
+    runtime.spawn(web::serve(listener, site, tls));
     if config.cert.is_some() {
         log::warn!(
             "the signalling server speaks TLS, so {} cannot proxy to it",
