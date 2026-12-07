@@ -366,6 +366,21 @@ fn apply_args(args: &Args, config: &mut Config) -> anyhow::Result<()> {
     if let Some(port) = args.listen_port {
         config.signalling_port = port;
     }
+    apply_path_args(args, config);
+    apply_language_args(args, config);
+    if let Some(range) = &args.ice_ports {
+        let (min, max) = range
+            .split_once('-')
+            .with_context(|| format!("--ice-ports wants MIN-MAX (got {range:?})"))?;
+        config.ice_port_min = min.trim().parse().context("--ice-ports MIN")?;
+        config.ice_port_max = max.trim().parse().context("--ice-ports MAX")?;
+    }
+    Ok(())
+}
+
+/// The optional paths and URLs: the model, both certificate pairs, the web root, STUN, notify and the recording.
+/// A pair is taken together, so one flag cannot leave the other half from the file.
+fn apply_path_args(args: &Args, config: &mut Config) {
     if args.model.is_some() {
         config.model.clone_from(&args.model);
     }
@@ -389,15 +404,6 @@ fn apply_args(args: &Args, config: &mut Config) -> anyhow::Result<()> {
     if args.record_scenario.is_some() {
         config.record_scenario.clone_from(&args.record_scenario);
     }
-    apply_language_args(args, config);
-    if let Some(range) = &args.ice_ports {
-        let (min, max) = range
-            .split_once('-')
-            .with_context(|| format!("--ice-ports wants MIN-MAX (got {range:?})"))?;
-        config.ice_port_min = min.trim().parse().context("--ice-ports MIN")?;
-        config.ice_port_max = max.trim().parse().context("--ice-ports MAX")?;
-    }
-    Ok(())
 }
 
 /// `None` when inference is off, or when `auto` finds a small board or a model that does not load.
