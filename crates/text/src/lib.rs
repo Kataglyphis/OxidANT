@@ -167,6 +167,8 @@ pub struct GenerationResult {
     pub decode_tokens_per_second: f64,
     /// Characters of the reply that were thinking: a server's reasoning deltas, and `<think>` blocks with their tags.
     pub thinking_chars: usize,
+    /// The thinking itself, without its tags: a server's reasoning deltas and what a `<think>` block holds.
+    pub thinking: String,
     /// The calls the reply made, in order.
     pub tool_calls: Vec<ToolCall>,
 }
@@ -589,6 +591,7 @@ mod tests {
             time_to_first_token_ms: 0.0,
             decode_tokens_per_second: 0.0,
             thinking_chars,
+            thinking: String::new(),
             tool_calls: Vec::new(),
         }
     }

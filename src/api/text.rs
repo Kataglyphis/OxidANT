@@ -131,6 +131,8 @@ pub struct TextEvent {
     pub decode_tokens_per_second: Option<f64>,
     /// Characters of reasoning the answer leaves out.
     pub thinking_chars: Option<u32>,
+    /// The reasoning itself on a `done`, without its tags; the answer leaves it out.
+    pub thinking: Option<String>,
     /// The calls of a `done` that ended in calls.
     pub tool_calls: Vec<TextToolCall>,
     pub failure: Option<TextFailure>,
@@ -146,6 +148,7 @@ fn event(kind: TextEventKind) -> TextEvent {
         time_to_first_token_ms: None,
         decode_tokens_per_second: None,
         thinking_chars: None,
+        thinking: None,
         tool_calls: Vec::new(),
         failure: None,
     }
@@ -356,6 +359,7 @@ mod enabled {
             time_to_first_token_ms: Some(result.time_to_first_token_ms),
             decode_tokens_per_second: Some(result.decode_tokens_per_second),
             thinking_chars: Some(result.thinking_chars as u32),
+            thinking: Some(result.thinking.clone()),
             ..event(TextEventKind::Done)
         }
     }
@@ -514,6 +518,7 @@ mod enabled {
             time_to_first_token_ms: 0.0,
             decode_tokens_per_second: 0.0,
             thinking_chars: 0,
+            thinking: String::new(),
             tool_calls: Vec::new(),
         }))
     }
@@ -796,6 +801,7 @@ mod tests {
                     time_to_first_token_ms: 0.0,
                     decode_tokens_per_second: 0.0,
                     thinking_chars: 0,
+                    thinking: String::new(),
                     tool_calls: Vec::new(),
                 })
             },
@@ -830,6 +836,7 @@ mod tests {
             time_to_first_token_ms: 2.5,
             decode_tokens_per_second: 0.0,
             thinking_chars: 4,
+            thinking: String::new(),
             tool_calls: Vec::new(),
         };
         let event = enabled::last(&result);
@@ -853,6 +860,7 @@ mod tests {
             time_to_first_token_ms: 2.5,
             decode_tokens_per_second: 0.0,
             thinking_chars: 0,
+            thinking: String::new(),
             tool_calls: Vec::new(),
         };
         let event = enabled::last(&result);

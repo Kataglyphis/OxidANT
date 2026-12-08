@@ -531,6 +531,7 @@ fn unread() -> GenerationResult {
         time_to_first_token_ms: 0.0,
         decode_tokens_per_second: 0.0,
         thinking_chars: 0,
+        thinking: String::new(),
         tool_calls: Vec::new(),
     }
 }

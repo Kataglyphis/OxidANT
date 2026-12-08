@@ -9,15 +9,29 @@ const THINK_TAGS: (&str, &str) = ("<think>", "</think>");
 #[derive(Debug, PartialEq)]
 pub(crate) enum Part {
     Answer(String),
-    /// Characters that were thinking: a block's text, or one of its tags.
-    Thinking(usize),
+    /// Thinking: its characters, a block's tags included, and the text a block holds (empty for a tag).
+    Thinking {
+        chars: usize,
+        text: String,
+    },
     /// A closing tag came without its opening one, which the chat template wrote into the prompt: all answer text before it was thinking.
     EarlierWasThinking,
 }
 
 impl Part {
     fn thinking(text: &str) -> Option<Self> {
-        (!text.is_empty()).then(|| Self::Thinking(text.chars().count()))
+        (!text.is_empty()).then(|| Self::Thinking {
+            chars: text.chars().count(),
+            text: text.to_string(),
+        })
+    }
+
+    /// A `<think>` or `</think>` tag: thinking by its characters, with no text of its own.
+    fn tag(tag: &str) -> Option<Self> {
+        (!tag.is_empty()).then(|| Self::Thinking {
+            chars: tag.chars().count(),
+            text: String::new(),
+        })
     }
 }
 
@@ -54,7 +68,7 @@ impl ThinkingSplitter {
             if closing && !self.inside {
                 parts.push(Part::EarlierWasThinking);
             }
-            parts.extend(Part::thinking(tag));
+            parts.extend(Part::tag(tag));
             self.inside = !closing;
             self.after_close = closing;
         }
@@ -89,6 +103,7 @@ pub(crate) struct Answer {
     stops: Vec<String>,
     thinking: ThinkingSplitter,
     thinking_chars: usize,
+    thinking_text: String,
     text: String,
     shown: usize,
     stopped: bool,
@@ -101,6 +116,7 @@ impl Answer {
             stops: stops.to_vec(),
             thinking: ThinkingSplitter::default(),
             thinking_chars: 0,
+            thinking_text: String::new(),
             text: String::new(),
             shown: 0,
             stopped: false,
@@ -146,7 +162,10 @@ impl Answer {
         }
         for part in &mut parts[..late] {
             if let Part::Answer(text) = part {
-                *part = Part::Thinking(text.chars().count());
+                *part = Part::Thinking {
+                    chars: text.chars().count(),
+                    text: std::mem::take(text),
+                };
             }
         }
     }
@@ -155,15 +174,20 @@ impl Answer {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn push_thinking(&mut self, thinking: &str) {
         self.thinking_chars += thinking.chars().count();
+        self.thinking_text.push_str(thinking);
     }
 
     fn take(&mut self, part: Part, on_text: &mut dyn FnMut(&str)) -> bool {
         match part {
             Part::Answer(answer) => return self.show(&answer, on_text),
-            Part::Thinking(chars) => self.thinking_chars += chars,
+            Part::Thinking { chars, text } => {
+                self.thinking_chars += chars;
+                self.thinking_text.push_str(&text);
+            }
             // What `on_text` received stays shown: nothing could tell it was thinking before the tag came.
             Part::EarlierWasThinking => {
                 self.thinking_chars += self.text.chars().count();
+                self.thinking_text.push_str(&self.text);
                 self.text.clear();
                 self.shown = 0;
             }
@@ -201,6 +225,7 @@ impl Answer {
         }
         result.text = self.text;
         result.thinking_chars = self.thinking_chars;
+        result.thinking = self.thinking_text;
         self.stopped
     }
 }
@@ -220,6 +245,7 @@ mod tests {
             time_to_first_token_ms: 0.0,
             decode_tokens_per_second: 0.0,
             thinking_chars: 0,
+            thinking: String::new(),
             tool_calls: Vec::new(),
         }
     }
@@ -427,5 +453,46 @@ mod tests {
         answer.finish(&mut |text| shown.push_str(text), &mut result);
         assert_eq!((shown.as_str(), result.text.as_str()), ("Twice.", "Twice."));
         assert_eq!(result.thinking_chars, 7);
+    }
+
+    /// The thinking text of a reply, read in full; `replay` gives the count.
+    fn reasoning(pieces: &[&str]) -> String {
+        let mut result = empty_result();
+        let mut on_text = |_: &str| {};
+        let mut answer = Answer::new(&[]);
+        for piece in pieces {
+            if answer.push(piece, &mut on_text) {
+                break;
+            }
+        }
+        answer.finish(&mut on_text, &mut result);
+        result.thinking
+    }
+
+    #[test]
+    fn a_think_block_is_kept_as_thinking_text_without_its_tags() {
+        assert_eq!(reasoning(&["<think>plan it</think>", " Paris"]), "plan it");
+    }
+
+    #[test]
+    fn answer_text_before_a_late_close_is_thinking_text_too() {
+        assert_eq!(reasoning(&["I count.</think>", "Paris"]), "I count.");
+    }
+
+    #[test]
+    fn reasoning_a_server_sends_apart_is_thinking_text() {
+        let mut result = empty_result();
+        let mut shown = Vec::new();
+        let mut on_text = |text: &str| shown.push(text.to_string());
+        let mut answer = Answer::new(&[]);
+        answer.push_thinking("deep ");
+        answer.push("ok", &mut on_text);
+        answer.push_thinking("thought");
+        answer.finish(&mut on_text, &mut result);
+        assert_eq!(
+            (result.thinking.as_str(), result.text.as_str()),
+            ("deep thought", "ok")
+        );
+        assert_eq!(result.thinking_chars, "deep thought".chars().count());
     }
 }

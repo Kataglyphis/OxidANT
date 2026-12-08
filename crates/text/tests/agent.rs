@@ -68,6 +68,7 @@ impl TextBackend for FakeModel {
                 time_to_first_token_ms: 0.0,
                 decode_tokens_per_second: 0.0,
                 thinking_chars: 0,
+                thinking: String::new(),
                 tool_calls: Vec::new(),
             });
         }
@@ -102,6 +103,7 @@ impl TextBackend for FakeModel {
             time_to_first_token_ms: 0.0,
             decode_tokens_per_second: 0.0,
             thinking_chars: 0,
+            thinking: String::new(),
             tool_calls: if cut { Vec::new() } else { calls },
         })
     }
@@ -541,6 +543,7 @@ fn the_timer_ends_a_generation_that_ignores_its_time_budget() {
                 time_to_first_token_ms: 0.0,
                 decode_tokens_per_second: 0.0,
                 thinking_chars: 0,
+                thinking: String::new(),
                 tool_calls: Vec::new(),
             })
         }
