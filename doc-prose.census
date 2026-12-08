@@ -41,7 +41,7 @@ docs/getting-started.md | long-share | 13.3
 docs/getting-started.md | ids-per-k | 1.0
 docs/getting-started.md | bold-per-k | 4.0
 docs/observant.md | avg-sentence | 23.4
-docs/observant.md | long-share | 29.5
+docs/observant.md | long-share | 29.3
 docs/observant.md | ids-per-k | 6.3
 docs/observant.md | bold-per-k | 7.4
 docs/packaging.md | avg-sentence | 20.7
