@@ -28,10 +28,10 @@ crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md | avg-sentence | 18.7
 crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md | long-share | 20.0
 crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md | ids-per-k | 1.0
 crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md | bold-per-k | 7.0
-docs/ci.md | avg-sentence | 24.8
-docs/ci.md | long-share | 29.1
-docs/ci.md | ids-per-k | 8.7
-docs/ci.md | bold-per-k | 9.2
+docs/ci.md | avg-sentence | 24.7
+docs/ci.md | long-share | 28.8
+docs/ci.md | ids-per-k | 8.6
+docs/ci.md | bold-per-k | 9.1
 docs/crates.md | avg-sentence | 17.7
 docs/crates.md | long-share | 8.1
 docs/crates.md | ids-per-k | 7.3
@@ -41,7 +41,7 @@ docs/getting-started.md | long-share | 13.3
 docs/getting-started.md | ids-per-k | 1.0
 docs/getting-started.md | bold-per-k | 4.0
 docs/observant.md | avg-sentence | 23.4
-docs/observant.md | long-share | 29.5
+docs/observant.md | long-share | 29.3
 docs/observant.md | ids-per-k | 6.3
 docs/observant.md | bold-per-k | 7.4
 docs/packaging.md | avg-sentence | 20.7

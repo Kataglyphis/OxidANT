@@ -111,6 +111,14 @@ jobs:
           extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh fmt-clippy'
 
+      # Gating, never continue-on-error: the Windows target's clippy (CON239). The arm64 lane skips it.
+      - name: Type-check the Windows target
+        if: inputs.arch == 'x64'
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
+          script: bash -lc 'bash scripts/linux/ci-container-steps.sh clippy-windows'
+
       # Gating: vision_core as the browser's wasm module, ModelANT's contract in node equal to native bit for bit.
       - name: vision_core on wasm32 against native
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop

@@ -304,9 +304,9 @@ board runs it as one service unit. How to run and configure it:
   Windows lanes lint with `clippy --all-targets -- -D warnings`, and there an unused struct is
   an error: `I420Layout` (the rpicam path's) failed Windows arm64 run 38496162066 while every
   Linux lane passed. The Windows lint also runs on a Linux box, in about 5 minutes against
-  the Windows lane's hour: `bash scripts/linux/clippy-windows.sh` as root in `:latest`
-  (`--package` for another crate) installs mingw for ring's C, adds `x86_64-pc-windows-gnu`
-  and runs clippy with `-D warnings` for it.
+  the Windows lane's hour: `bash scripts/linux/clippy-windows.sh` in `:latest`
+  (`--package` for another crate) runs clippy with `-D warnings` for `x86_64-pc-windows-gnu`,
+  with the image's mingw for ring's C. It installs nothing: a host without either stops with a message.
 - **`rpicam-vid --codec yuv420` pads its rows** (2026-10-14) to 128 bytes, so a 480-wide
   frame has 512-byte rows, 276480 bytes. `I420Layout::rpicam` hands `rawvideoparse` the
   strides; a width that is a multiple of 128 (640) needs none, which is why 640x480 never

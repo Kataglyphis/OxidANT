@@ -30,6 +30,7 @@ usage: ci-container-steps.sh <step>
   docs        cargo_build_doc.sh        - rustdoc into target/doc
   rustdoc-log cargo_build_doc.sh        - docs, logged to logs/code-quality/rustdoc.txt for quality-report
   ort-chain-only  check-ort-chain-only.sh - no downloaded ONNX Runtime (GATING)
+  clippy-windows  clippy-windows.sh - clippy -D warnings for x86_64-pc-windows-gnu, the Windows lanes' type check (GATING)
   riscv64-test    the workspace tests, cross-built for riscv64 and run under QEMU
   web-browser     webgpu-demo-browser.sh    - the web demo's every mode drawn in headless Chrome
   vision-web      vision-core-web.sh        - the browser's vision module on wasm32: ModelANT's contract in node, bit for bit against native (GATING)
@@ -105,6 +106,8 @@ case "$step" in
         ;;
     # This repo's own gate, not a hub driver: the owner rule is chain-built ORT only.
     ort-chain-only) exec bash "${SCRIPT_DIR}/check-ort-chain-only.sh" "$@" ;;
+    # Gating: the Windows target's clippy, which the Windows lanes fail on an hour later (CON239).
+    clippy-windows) exec bash "${SCRIPT_DIR}/clippy-windows.sh" "$@" ;;
 
     # The workspace, not the driver's root-package default; exported, since the helper execs.
     fmt-clippy)
