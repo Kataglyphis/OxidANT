@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-08, the Windows lint uses the image's mingw and target: ANTfrastructure CON239)
+
+- `scripts/linux/clippy-windows.sh` installs nothing any more. It no longer runs apt or `rustup target add`, which its
+  lane container (uid 1001, no apt) could not do. `:latest` carries `gcc-mingw-w64-x86-64` and the
+  `x86_64-pc-windows-gnu` target, and the script stops with a message when either is missing.
+  `scripts/linux/tests/test-clippy-windows.sh` pins the three cases on stubs.
+
 ### Added (2026-12-05, a stored ETC2 RGBA8 or ASTC 4x4 KTX2 loads, and decodes on the CPU where the adapter lacks it)
 
 - `ktx2_loader` takes vkFormats 151/152 (ETC2 RGBA8) and 157/158 (ASTC 4x4) as stored blocks. Where the adapter samples
