@@ -19,6 +19,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   lane container (uid 1001, no apt) could not do. `:latest` carries `gcc-mingw-w64-x86-64` and the
   `x86_64-pc-windows-gnu` target, and the script stops with a message when either is missing.
   `scripts/linux/tests/test-clippy-windows.sh` pins the three cases on stubs.
+- The x64 lane runs it on every push as the *Type-check the Windows target* step (`ci-container-steps.sh clippy-windows`);
+  the arm64 lane skips it.
 
 ### Added (2026-12-05, a stored ETC2 RGBA8 or ASTC 4x4 KTX2 loads, and decodes on the CPU where the adapter lacks it)
 
