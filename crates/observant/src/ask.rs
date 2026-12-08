@@ -225,6 +225,7 @@ fn unanswered() -> GenerationResult {
         time_to_first_token_ms: 0.0,
         decode_tokens_per_second: 0.0,
         thinking_chars: 0,
+        thinking: String::new(),
         tool_calls: Vec::new(),
     }
 }
@@ -1344,6 +1345,7 @@ pub(crate) mod tests {
                 time_to_first_token_ms: 0.0,
                 decode_tokens_per_second: 0.0,
                 thinking_chars: self.thinking_chars,
+                thinking: String::new(),
                 tool_calls: Vec::new(),
             })
         }
@@ -1738,6 +1740,7 @@ pub(crate) mod tests {
             time_to_first_token_ms: 0.0,
             decode_tokens_per_second: 0.0,
             thinking_chars: 0,
+            thinking: String::new(),
             tool_calls: Vec::new(),
         };
         let refusal = no_words(&result).expect("a blank reply is no answer");
@@ -1760,6 +1763,7 @@ pub(crate) mod tests {
             time_to_first_token_ms: 0.0,
             decode_tokens_per_second: 0.0,
             thinking_chars: 412,
+            thinking: String::new(),
             tool_calls: Vec::new(),
         };
         let hint = no_words_text(&result).unwrap();

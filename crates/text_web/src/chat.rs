@@ -243,6 +243,7 @@ impl Turn {
             time_to_first_token_ms: 0.0,
             decode_tokens_per_second: 0.0,
             thinking_chars: 0,
+            thinking: String::new(),
             tool_calls: Vec::new(),
         };
         if let Some(reply) = self.reply.take() {
@@ -260,7 +261,7 @@ pub fn reply_json(result: &GenerationResult) -> Value {
         .map(|c| json!({"id": c.id, "name": c.name, "arguments": c.arguments}))
         .collect();
     json!({"text": result.text, "tool_calls": calls, "finish_reason": result.finish_reason.as_str(),
-           "thinking_chars": result.thinking_chars})
+           "thinking_chars": result.thinking_chars, "thinking": result.thinking})
 }
 
 /// One endpoint turn: the conversation with its calls as `{id, name, arguments}`, the OpenAI tools and the options.
@@ -327,6 +328,7 @@ pub fn endpoint_result(r: &Value) -> Result<GenerationResult, TextError> {
         time_to_first_token_ms: r["time_to_first_token_ms"].as_f64().unwrap_or(0.0),
         decode_tokens_per_second: r["decode_tokens_per_s"].as_f64().unwrap_or(0.0),
         thinking_chars: r["thinking"].as_str().map_or(0, |t| t.chars().count()),
+        thinking: String::new(),
         tool_calls,
     })
 }

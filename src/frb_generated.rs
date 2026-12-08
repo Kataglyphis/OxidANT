@@ -2416,6 +2416,7 @@ impl SseDecode for crate::api::text::TextEvent {
         let mut var_timeToFirstTokenMs = <Option<f64>>::sse_decode(deserializer);
         let mut var_decodeTokensPerSecond = <Option<f64>>::sse_decode(deserializer);
         let mut var_thinkingChars = <Option<u32>>::sse_decode(deserializer);
+        let mut var_thinking = <Option<String>>::sse_decode(deserializer);
         let mut var_toolCalls = <Vec<crate::api::text::TextToolCall>>::sse_decode(deserializer);
         let mut var_failure = <Option<crate::api::text::TextFailure>>::sse_decode(deserializer);
         return crate::api::text::TextEvent {
@@ -2427,6 +2428,7 @@ impl SseDecode for crate::api::text::TextEvent {
             time_to_first_token_ms: var_timeToFirstTokenMs,
             decode_tokens_per_second: var_decodeTokensPerSecond,
             thinking_chars: var_thinkingChars,
+            thinking: var_thinking,
             tool_calls: var_toolCalls,
             failure: var_failure,
         };
@@ -3223,6 +3225,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::text::TextEvent {
             self.time_to_first_token_ms.into_into_dart().into_dart(),
             self.decode_tokens_per_second.into_into_dart().into_dart(),
             self.thinking_chars.into_into_dart().into_dart(),
+            self.thinking.into_into_dart().into_dart(),
             self.tool_calls.into_into_dart().into_dart(),
             self.failure.into_into_dart().into_dart(),
         ]
@@ -4222,6 +4225,7 @@ impl SseEncode for crate::api::text::TextEvent {
         <Option<f64>>::sse_encode(self.time_to_first_token_ms, serializer);
         <Option<f64>>::sse_encode(self.decode_tokens_per_second, serializer);
         <Option<u32>>::sse_encode(self.thinking_chars, serializer);
+        <Option<String>>::sse_encode(self.thinking, serializer);
         <Vec<crate::api::text::TextToolCall>>::sse_encode(self.tool_calls, serializer);
         <Option<crate::api::text::TextFailure>>::sse_encode(self.failure, serializer);
     }
