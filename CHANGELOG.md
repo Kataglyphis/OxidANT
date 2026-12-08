@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-08, the MSI and the MSIX carry the VC++ runtime's notice: ANTfrastructure CON302)
+
+- The MSI and the MSIX ship `licenses\msvc-runtime\` as the bundle and the NSIS setup do, and the build reads each
+  package back for `Redist.txt` (`Assert-PackageMsvcRuntimeNotice`). Until now only the bundle and the setup carried
+  the notice. `NsisSetupWiring.Tests.ps1` pins the wiring.
+
 ### Added (2026-12-05, a stored ETC2 RGBA8 or ASTC 4x4 KTX2 loads, and decodes on the CPU where the adapter lacks it)
 
 - `ktx2_loader` takes vkFormats 151/152 (ETC2 RGBA8) and 157/158 (ASTC 4x4) as stored blocks. Where the adapter samples

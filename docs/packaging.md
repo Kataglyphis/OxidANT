@@ -331,8 +331,8 @@ hub's `Invoke-NsisPackage` builds it from its `setup.nsi`, with zlib and the mak
 - An installed MSI of OxidANT stops it too: the setup reads `wix/main.wxs`'s `UpgradeCode`.
 - An upgrade runs the old uninstaller in place, found under the stable key `Kataglyphis.OxidANT`.
 - The licence page is `LICENSE` plus the VC++ runtime's end-user notice, since the bundle carries
-  that runtime; the bundle ships both texts in `licenses\msvc-runtime\`. The MSI and the MSIX do
-  not carry that notice yet.
+  that runtime. The bundle, the MSI and the MSIX ship both texts in `licenses\msvc-runtime\`, and
+  the build reads each package back for the notice.
 - A throwaway test certificate made for each build signs the setup and its uninstaller, so
   Windows names an unknown publisher until the real certificate exists. Its random password
   reaches makensis's signer only through the environment.
