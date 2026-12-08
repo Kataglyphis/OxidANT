@@ -12,7 +12,10 @@ mkdir -p "${bin}"
 for tool in bash dirname grep cat; do ln -s "$(command -v "${tool}")" "${bin}/${tool}"; done
 
 # stub NAME BODY: an executable in ${bin}; the cases read what it logged from SUITE_WORK.
-stub() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "${bin}/$1" && chmod +x "${bin}/$1"; }
+stub() {
+  printf '#!/usr/bin/env bash\n%s\n' "$2" > "${bin}/$1"
+  chmod +x "${bin}/$1"
+}
 stub apt-get 'printf "%s\n" "$*" >> "${SUITE_WORK}/apt.log"'
 stub cargo 'printf "%s\n" "$*" >> "${SUITE_WORK}/cargo.log"'
 stub rustup 'printf "%s\n" "$*" >> "${SUITE_WORK}/rustup.log"
