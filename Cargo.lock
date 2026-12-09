@@ -7102,6 +7102,7 @@ dependencies = [
  "kataglyphis_esp32",
  "kataglyphis_inference",
  "kataglyphis_media",
+ "kataglyphis_speech",
  "kataglyphis_telemetry",
  "kataglyphis_text",
  "libloading 0.9.1",
