@@ -4,7 +4,7 @@
 
 A Rust toolchain, a C++ compiler and the submodule. The toolchain version the CI images
 and every gate use is `RUST_VERSION` in ANTfrastructure's
-[`linux/scripts/01-core/versions.env`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/linux/scripts/01-core/versions.env)
+[`third_party/ANTfrastructure/linux/scripts/01-core/versions.env`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/linux/scripts/01-core/versions.env)
 (`third_party/ANTfrastructure/linux/scripts/01-core/versions.env` in a checkout); read it
 there, since a number pinned here went stale. The C++ compiler is for `cxx`, which
 `crates/cxx_bridge` and `crates/accel_bridge` build (on Windows the Visual Studio C++ build tools, which the MSVC
