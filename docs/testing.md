@@ -59,13 +59,13 @@ omits the readiness signal and the launcher waits before starting Cargo.
 The script regression checks both handoffs, forwarded arguments, failure status and
 the coverage report's per-crate floor check.
 
-Inference preprocessing and decode live in `crates/vision_core`, whose `tests/contract.rs` reads ModelANT's
-pinned `contracts/inference-v1.json` through `third_party/ModelANT`: each tensor case's raw bytes, stride and plane
+Inference preprocessing and decode live in `crates/vision_core`, whose `crates/vision_core/tests/contract.rs` reads ModelANT's
+pinned `third_party/ModelANT/contracts/inference-v1.json` through `third_party/ModelANT`: each tensor case's raw bytes, stride and plane
 offset included, go through `preprocess_frame_into` as the camera hands them over; the four full-size frames match
 their SHA-256 bit for bit, and so do their RGB frames read as BGR with red and blue swapped; the decode cases go in
 as raw rows with the contract's class count and come out as detections in row order, under the five rules for
-end-to-end rows. The C++ and Python implementations use those same cases. `tests/preprocess_proptest.rs` is
-AccelerANTgine's `Test/fuzz/preprocess_fuzz.cpp` as a proptest: 2048 frames of any claimed geometry, none read
+end-to-end rows. The C++ and Python implementations use those same cases. `crates/vision_core/tests/preprocess_proptest.rs` is
+AccelerANTgine's Test/fuzz/preprocess_fuzz.cpp as a proptest: 2048 frames of any claimed geometry, none read
 outside its buffer, and what the entry point accepts equals the slow nearest-floor sampler bit for bit. The text
 contract is compiled in from the same pin ([text.md](text.md#tests)).
 `crates/inference/tests/fixtures/two_cats.jpg` stays here, as the original ModelANT's copy cites
@@ -89,7 +89,7 @@ a model neither loads names both reasons.
 `scripts/linux/check-backend-parity.sh LAUNCHER FIXTURE` runs `kataglyphis_cli onnx-detect`
 on `third_party/ModelANT/contracts/fixtures/two_cats.jpg` with ORT on the CPU provider, with
 `--tract`, with `KATAGLYPHIS_ORT_DEVICE=xnnpack` and with `dnnl`, and compares each against the
-ORT CPU result with the hub's `shared/python/compare_detector_parity.py` (IoU at least 0.90,
+ORT CPU result with the hub's `third_party/ANTfrastructure/shared/python/compare_detector_parity.py` (IoU at least 0.90,
 score difference at most 0.05). Each ORT run's profile must name its provider through the hub's
 `verify_ort_profile.py`, so an XNNPACK request that ran on the CPU provider fails. A DNNL run may
 fail only with `ProviderUnavailable: DnnlExecutionProvider` (arm64, and amd64 while `:latest`
@@ -113,7 +113,7 @@ function one `guarded()` call, no cxx `Result`, text from C++ as bytes and no ca
 pins its own files and functions and the unwinding `[profile.bridge]`. BeschleunigerBallett's bridge
 checks that every workspace crate it links forbids unsafe code and denies the panic lints.
 AccelerANTgine's bridge denies unsafe code itself, allows it only on the glue cxx generates for each
-bridge module, and may link crates with unsafe FFI. Its `tests/text.rs` drives the tiny GenAI model
+bridge module, and may link crates with unsafe FFI. Its `crates/accel_bridge/tests/text.rs` drives the tiny GenAI model
 through the bridge's own calls ([text.md](text.md#tests)). Nothing here compiles the C++ half of a
 bridge; the consumers' builds do.
 
@@ -155,7 +155,7 @@ counts for its importers. Slang compiles such an import silently, and `traced.sl
 
 **A private copy of a shared leaf module fails the lint lane.** `scripts/check-shared-shader-copies.py`,
 run by `pre-push-checks.sh`, fails a file under `shaders/` that redeclares or retypes what
-`common/constants.slang`, `hdr_safe.slang`, `trace_constants.slang`, `aces.slang`, `fullscreen.slang` or
+`shaders/common/constants.slang`, `hdr_safe.slang`, `trace_constants.slang`, `aces.slang`, `fullscreen.slang` or
 `camera_ray.slang` own ([shaders.md](shaders.md)), comments excluded. Its fixture suite is
 `scripts/linux/tests/test-shared-shader-copies.sh`.
 
@@ -168,7 +168,7 @@ verdicts; the lock-graph check does not exercise Burn at runtime.
 
 `src/frb_generated.rs` is generated code, and the `fmt-clippy` step fails when it is stale.
 `scripts/linux/frb-codegen.sh` holds the one flutter_rust_bridge input (`crate::api`) and flag
-set. OmniAccelerANT's `scripts/linux/generate-frb-bindings.sh` calls the same script with its
+set. OmniAccelerANT's scripts/linux/generate-frb-bindings.sh calls the same script with its
 own Rust root and Dart output, so neither repository carries a second copy.
 
 `frb-codegen.sh check --hub <ANTfrastructure>` is what the step runs:
@@ -239,10 +239,10 @@ WebGPU's defaults, on native too: a browser grants no more whatever the adapter 
 layout the web demo would reject (a fifth bind group, say) fails these tests. The two buffer
 sizes are the exception natively, so the tracer can bind a large scene; its own tests check
 its buffers against the defaults ([tracer.md](../crates/webgpu_renderer/docs/tracer.md#limits)).
-`tests/shader_export.rs` checks the WGSL without a GPU: no `@group` past 3, and no struct
+`crates/webgpu_renderer/tests/shader_export.rs` checks the WGSL without a GPU: no `@group` past 3, and no struct
 that repeats a `@location`, which naga accepts and Tint, the browsers' WGSL compiler, rejects.
 
-**The full Colosseum traces only on request.** `tests/tracer.rs`'s
+**The full Colosseum traces only on request.** `crates/webgpu_renderer/tests/tracer.rs`'s
 `the_full_colosseum_traces_on_this_device` is ignored by default: it needs the scene
 (`bash scripts/linux/fetch-models.sh --scenes`), about 3 GiB of memory and a minute and a half
 unoptimised. It builds the 5.9 M-triangle scene, checks that every tracer buffer fits the
@@ -265,7 +265,7 @@ WebGPU (the hub's `webgpu-canvas-readback.js` flags and read-back, `check-docs-s
 It turns the camera to 5° so half the scene is sky and fixes the render scale at 1 (the browser
 presets steer it down to a quarter on SwiftShader), then sets five views through the demo's
 `set_demo_view(mode, path, clouds)`, `set_demo_camera(yaw, pitch)` and `set_demo_render_scale(scale)`
-exports (`src/wasm_demo.rs`, test hooks the page never calls): forward, deferred, deferred with clouds, ray traced and path
+exports (`crates/webgpu_renderer/src/wasm_demo.rs`, test hooks the page never calls): forward, deferred, deferred with clouds, ray traced and path
 traced (2 samples at least). Each step waits until `demo_view()` reports that mode drawn, reads the
 second frame back, and fails when:
 
@@ -460,7 +460,7 @@ the snapshot JPEG, the motion thumbnail, the grid's `load_flat`, QEM, the tile g
 `kataglyphis_observant` only wires its modules into the service.
 
 The detector meets its real model in every lane. `crates/inference/tests/real_model.rs` runs DEIM-D-FINE-N
-on `tests/fixtures/two_cats.jpg` and checks that both cats are found, where they are, and taken for no dog or
+on `crates/inference/tests/fixtures/two_cats.jpg` and checks that both cats are found, where they are, and taken for no dog or
 person. Without the model it skips. The `test` and `coverage` steps of `scripts/linux/ci-container-steps.sh`
 fetch it first (`scripts/linux/fetch-models.sh`) and set `KATAGLYPHIS_REQUIRE_MODEL=1`, so there a missing
 model fails. On Windows `Invoke-DebugTests.ps1`, `Test-RustAll.ps1` and the *Unit Tests* of
@@ -507,18 +507,18 @@ The lane's build and run sequence is in
   | `motion.rs`, `presence.rs`, `status.rs`, the arrival logic (393 mutants) | about 92 % of the 379 that compile | 375 | exact box margins, the change and motion thresholds, an IoU of exactly 0.5, the visits file's fallback, the settings' limits, a stale frame at 21 s, the failure count | 4 only change a log line or a bound no test can see | 402 / 6 / 6 / 18 |
   | `camera.rs`, `config.rs`, `notify.rs` | about 90 % of 145 | 134 | a webcam by driver or bus, a format it can decode, rpicam-vid without a sensor, a configured `/dev/video` path, each config limit taken itself, a short webhook host | 11 read real camera devices, which no CI host has, or change a log line | 157 / 20 / 0 / 9 |
   | `clip.rs`, `frame.rs`, `stats.rs`, `output.rs`, `precompress.rs` | 376 of 412 | 400 | the privacy filter's margin, block mean and chroma planes, the box outline's exact pixels, the clip's frame counts, a pixel's own luma and chroma, and the stats sampler | of the 12, 9 only widen the privacy filter's whole-block shortcut, whose per-pixel path gives the same picture, and 3 change a log line or an encoder error no test can raise | 374 / 22 / 18 / 8 |
-  | `capture.rs`, the capture loop around a real camera, and `capture/logic.rs`, its part that needs none (the weakest; one file until 2026-11-16) | 87 of 124 | 98 | the arrival photo's privacy filter (decoded, so a swapped filter fails too), the bus's error and end of stream, the restart pause and a zero width | needs a Pi camera, a V4L2 device or a loaded model, or changes a log line | 100 / 29 / 4 / 38 |
+  | `capture.rs`, the capture loop around a real camera, and `crates/observant/src/capture/logic.rs`, its part that needs none (the weakest; one file until 2026-11-16) | 87 of 124 | 98 | the arrival photo's privacy filter (decoded, so a swapped filter fails too), the bus's error and end of stream, the restart pause and a zero width | needs a Pi camera, a V4L2 device or a loaded model, or changes a log line | 100 / 29 / 4 / 38 |
   | `src/session_slot.rs` (the root crate) | first score with this run | | | | 9 / 0 / 0 / 6 |
 
   `rust-mutants.yml` runs these commands on Sundays and by hand, one job per row (five ObservANT groups and the root `session`: `bash scripts/linux/run-mutants.sh <network|arrival|camera|media|capture|session>` in the image), and uploads each group's `mutants.out`; it gates nothing, and an image without cargo-mutants (pinned since hub CON238) fails the job.
 
-  The webhook tests fail after 10 s instead of hanging when no event comes, which a mutant that sends nothing first showed: each one cost the run its 300 s timeout. **Keep `--jobs 1` or give each job its own target dir**: two jobs sharing `CARGO_TARGET_DIR` overwrite each other's test binary and misreport, and so do two runs at once (a check run beside a long one reported caught mutants as missed on 2026-10-15), so each run gets a target dir of its own. The three arrival files take about 75 minutes on a Pi 5, a `--re` over the changed functions minutes. The capture loop's two files: `--file crates/observant/src/capture.rs --file crates/observant/src/capture/logic.rs`; `capture/logic.rs` alone grades `Visits`, `counted`, `Backoff` and the frame geometry without a camera. The `session` group grades the root crate's `src/session_slot.rs` against its five unit tests: `cargo mutants -p oxidant --file src/session_slot.rs --jobs 1 -- --lib`; its first score, 9 caught and none missed, came with run 46508210070. `quality-report.toml` counts each group's `missed.txt` as `mutants_missed_<group>`, read from that week's `mutants-<group>` artifact, so a report at any other commit says `not-collected` for them.
+  The webhook tests fail after 10 s instead of hanging when no event comes, which a mutant that sends nothing first showed: each one cost the run its 300 s timeout. **Keep `--jobs 1` or give each job its own target dir**: two jobs sharing `CARGO_TARGET_DIR` overwrite each other's test binary and misreport, and so do two runs at once (a check run beside a long one reported caught mutants as missed on 2026-10-15), so each run gets a target dir of its own. The three arrival files take about 75 minutes on a Pi 5, a `--re` over the changed functions minutes. The capture loop's two files: `--file crates/observant/src/capture.rs --file crates/observant/src/capture/logic.rs`; `crates/observant/src/capture/logic.rs` alone grades `Visits`, `counted`, `Backoff` and the frame geometry without a camera. The `session` group grades the root crate's `src/session_slot.rs` against its five unit tests: `cargo mutants -p oxidant --file src/session_slot.rs --jobs 1 -- --lib`; its first score, 9 caught and none missed, came with run 46508210070. `quality-report.toml` counts each group's `missed.txt` as `mutants_missed_<group>`, read from that week's `mutants-<group>` artifact, so a report at any other commit says `not-collected` for them.
 
 ## Latency on a quiet host
 
 `bash scripts/linux/quality-report.sh --perf-host` times `kataglyphis_cli detect-latency` per CPU
 provider and `chat` through `crates/text` in the CI image, against `perf/baseline-<cpu>.json`:
-hub `docs/fleet-health.md` § perf-host. `detect-latency --image FILE --runs N` prints warm p50 and p95
+hub `third_party/ANTfrastructure/docs/fleet-health.md` § perf-host. `detect-latency --image FILE --runs N` prints warm p50 and p95
 as one JSON line, or `not_collected` for a provider the runtime cannot load. It is not run in CI, whose
 hosted wall time varies too much to grade. It grades two-cats p50 and p95 per CPU provider (CPU, XNNPACK;
 DNNL reports `not_collected` while the image lacks `libdnnl.so.3`), and SmolLM2-135M's time to first token

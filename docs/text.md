@@ -2,7 +2,7 @@
 
 `crates/text` (`kataglyphis_text`) generates text through two backends that follow the family's
 text contract,
-[ANTfrastructure's `docs/language-ai.md` § The text contract](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/language-ai.md#the-text-contract):
+[ANTfrastructure's `third_party/ANTfrastructure/docs/language-ai.md` § The text contract](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/language-ai.md#the-text-contract):
 messages in, decoded text out as it is generated, a cancel from any thread, and speed figures.
 The CLI and the flutter_rust_bridge surface use it; OmniAccelerANT's AI Playground calls the latter, and
 [ObservANT's `/ask`](observant.md#questions-about-the-visits) calls it directly.
@@ -153,8 +153,8 @@ To add an error kind:
 2. `src/api/text.rs`: the `TextFailureKind` variant and its arm in `failure()`. Then regenerate the
    bindings ([testing.md](testing.md#the-bridge-bindings)).
 3. `crates/observant/src/ask.rs`: an arm in `status_of`, or the kind answers 502.
-4. OmniAccelerANT: its sentence in `lib/Pages/AiPlaygroundPage/text_failure.dart` and in
-   `lib/l10n/app_en.arb` and `lib/l10n/app_de.arb`. The app's build fails until the switch has it.
+4. OmniAccelerANT: its sentence in lib/Pages/AiPlaygroundPage/text_failure.dart and in
+   lib/l10n/app_en.arb and lib/l10n/app_de.arb. The app's build fails until the switch has it.
 5. If the hub's fixture `cases` use the kind: its arm in the replay in `crates/text/tests/genai.rs`, and in
    `crates/accel_bridge/tests/text.rs`.
 6. `crates/accel_bridge/src/text.rs`: its C ABI status in `status()`. The match lists every kind, so the
@@ -231,7 +231,7 @@ the web build reaches language models from Dart, not through this bridge.
 `GenerationOptions.tools` offers functions (`ToolSpec`: name, description, JSON Schema parameters, and `acts`, the
 family's consent flag that never leaves the process); `tool_choice` is `auto`, `none`, `required` or one function.
 A reply that calls ends with `FinishReason::ToolCalls`, its calls in `GenerationResult.tool_calls`. The hub's
-`shared/contracts/openai-tool-calls.json` holds the cases, which `tests/tool_calls.rs` replays.
+`third_party/ANTfrastructure/shared/contracts/openai-tool-calls.json` holds the cases, which `crates/text/tests/tool_calls.rs` replays.
 
 - The endpoint sends `tools` and `tool_choice`, joins streamed call deltas by index and fails a call without a name.
 - GenAI passes the tools to the chat template. A forced choice is held to one call's JSON by llguidance, compact,
@@ -255,7 +255,7 @@ which Rust answers (`src/agent_tools.rs`): `detection_history`, `webcam_status`,
 The detection history lives in memory for one app run, up to 1 h.
 Dart adds only its acts. It answers each with `agent_tool_result(call_id, ok, content_json)` once the user approved
 it. `agent_clear_detection_history_tool()` is one: Dart runs `clear_detection_history()`. A host tool with a read
-tool's name fails the run as `invalid_options`. `tests/agent.rs` runs in wasm32 too (`wasm_test` in `text-web.sh`).
+tool's name fails the run as `invalid_options`. `crates/text/tests/agent.rs` runs in wasm32 too (`wasm_test` in `text-web.sh`).
 ObservANT's `/ask` runs the same loop over its own read tools ([observant.md](observant.md#questions-about-the-visits)).
 Both registries read arguments with `tools::call_arguments` and `tools::whole_number`, whose errors the model reads.
 

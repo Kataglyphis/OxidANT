@@ -4,7 +4,7 @@
 defines the entry points, WGSL destinations, depth-texture patches and minimum
 compiler version. `crates/webgpu_renderer/src/shaders/`, the GUI's shader
 directory and the renderer's `tests/shaders/` contain generated WGSL, all of
-it: `histogram.wgsl` comes from `histogram/histogram.slang` since 2026-11-23.
+it: `histogram.wgsl` comes from `shaders/histogram/histogram.slang` since 2026-11-23.
 
 Every WebGPU pass is target-neutral Slang: a fullscreen pass takes its uv from
 `fullscreen_vs` (the IBL bake included, whose own triangle would have mirrored
@@ -55,7 +55,7 @@ coefficient, a ray bound) or a NaN check (`isnan`, the exponent mask, `x == x`),
 also may not convert between uv and NDC by hand. `render::tonemap`'s `aces_tonemap` and
 `aces_tonemap_inverse` are the CPU twins, whose unit test reads the coefficients from `aces.slang`.
 
-`common/camera_ray.slang` is the camera's ray in both renderers: `camera_ray(clip_to_world, ndc)` unprojects
+`shaders/common/camera_ray.slang` is the camera's ray in both renderers: `camera_ray(clip_to_world, ndc)` unprojects
 the near and far plane, so a traced ray starts on the near plane, where raster clips, with the far plane as
 its length; `camera_ray_through_pixel` takes a pixel through `fullscreen_uv_to_ndc`. The tracer's `pixel_ray`,
 the sky and the cloud march take it (the last two only its direction; the march starts at the eye), and so do
@@ -63,7 +63,7 @@ BeschleunigerBallett's ray-generation shader, path tracer and cloud compute pass
 `mul(inv_view, inv_projection)`. The copy gate also fails a near- or far-plane unprojection, inline or through a
 clip-space point declared a statement before, and the eye as a ray origin, written outside it.
 
-`common/ambient.slang` is the sky's share of a surface's light. `ambient_split_sum` combines an irradiance and a
+`shaders/common/ambient.slang` is the sky's share of a surface's light. `ambient_split_sum` combines an irradiance and a
 reflection by `brdf_direct`'s compensated albedo: the diffuse lobe takes `1 - E_spec` of the irradiance, the
 specular lobe `E_spec` of the reflection. `analytic_ambient` feeds it the procedural sky when no environment is
 baked: `sky_model.slang`'s `hemisphere_irradiance`, and the reflected gradient blurred towards that irradiance by
@@ -78,7 +78,7 @@ drawn skybox with `ibl.slang` (its `fs_skybox_to_cube`, `fs_find_sun` and `vs_vu
 the Sun's ambient, after the sun's shadow. Both path tracers get the sky through their bounces' misses. The copy
 gate fails a second definition of either function.
 
-`sky/sky.slang` is the sky both renderers draw into their HDR target, tonemapped with
+`shaders/sky/sky.slang` is the sky both renderers draw into their HDR target, tonemapped with
 the scene. The C++ renderer compiles `vs_vulkan_main` and `fs_main` to SPIR-V and fills
 `SkyUniforms` itself; its vertex entry takes `SV_VulkanVertexID`, because `SV_VertexID`
 subtracts the base vertex through draw parameters a Raspberry Pi 5's v3dv lacks. The
@@ -86,23 +86,23 @@ combined `sky.wgsl` carries that entry too; the Rust renderer draws `vs_main`. T
 manifest builds both C++ entries to SPIR-V here as well, so a change that breaks that
 target fails before the pin moves.
 
-`common/exposure.slang` is exposure in both renderers: the histogram's 64 bins over log2 luminance -10 to 4
+`shaders/common/exposure.slang` is exposure in both renderers: the histogram's 64 bins over log2 luminance -10 to 4
 (`HISTOGRAM_BINS`, `MIN_LOG_LUMINANCE`, `MAX_LOG_LUMINANCE`, `BLACK_THRESHOLD`, `EXPOSURE_KEY`), `exposure_luminance`
 (Rec. 709), `histogram_bin` and its inverse `bin_luminance`, `exposure_target_ev` (the EV that puts a log-average on
 middle grey 0.18), `adapt_exposure_ev` (exponential in the frame time, so 60 and 120 Hz settle alike; a non-finite
 EV takes the target, a frame of no time holds, speed 0 snaps) and `exposure_scale` (`exp2`). `render::auto_exposure`
-is its CPU twin, whose constants `tests/histogram_constants.rs` pins against the module. `histogram/histogram.slang`
+is its CPU twin, whose constants `crates/webgpu_renderer/tests/histogram_constants.rs` pins against the module. `shaders/histogram/histogram.slang`
 runs it over the HDR target into the two-float `[adapted EV, target EV]` buffer that `tonemap.slang` and
 `bloom.slang` read; its three kernels are the C++ renderer's auto exposure too, through their SPIR-V rows, and the
 C++ post pass reads the same buffer.
 
-`common/bloom_filter.slang` is bloom's arithmetic in both renderers: `bloom_bright`, the exposed radiance less
+`shaders/common/bloom_filter.slang` is bloom's arithmetic in both renderers: `bloom_bright`, the exposed radiance less
 `BLOOM_THRESHOLD` (1) per channel through `hdr_safe`, and `bloom_tap_weight`, the separable 9-tap Gaussian's weight
 at an offset (`BLOOM_TAP_RADIUS` 4, nothing past it; the nine sum to one within 6e-7, so the blur keeps the energy).
-`bloom/bloom.slang`'s bright pass and blurs use them, and the C++ renderer compiles its three fragment entries to
+`shaders/bloom/bloom.slang`'s bright pass and blurs use them, and the C++ renderer compiles its three fragment entries to
 SPIR-V behind its own vertex entry.
 
-`common/tonemappers.slang` is the display transform both post passes pick by a uniform (`TONEMAPPER_*`, the editors'
+`shaders/common/tonemappers.slang` is the display transform both post passes pick by a uniform (`TONEMAPPER_*`, the editors'
 order): `apply_tonemapper` over `aces_tonemap`, `pbr_neutral_tonemap` (Khronos PBR Neutral: below 0.76 a colour shows as
 it is, less a 0.04 toe offset) and `agx_tonemap` (Sobotka's AgX with its default look, Wrensch's sixth-order sigmoid
 fit, a 2.2 decode to linear), any other value drawing ACES. `encode_display` is the sRGB encode with an 8x8 Bayer dither
@@ -113,60 +113,60 @@ low. `srgb_to_linear` undoes the encode for a target whose format encodes again.
 display transform. `tonemap.slang` reads the pick and the dither from `TonemapUniforms.display`, the C++ post pass from
 its push constants; `render::tonemap::Tonemapper` is the Rust pick, whose unit test reads the indices from the module.
 
-`fxaa/fxaa.slang`'s `fs_main` is the C++ renderer's FXAA too, behind its own
+`shaders/fxaa/fxaa.slang`'s `fs_main` is the C++ renderer's FXAA too, behind its own
 `SV_VulkanVertexID` fullscreen vertex, with the same three bindings and
 `FxaaUniforms`; a change to either reaches its `FxaaStage` with the pin. Its manifest
 row builds `fs_main` to SPIR-V too.
 
-`common/volumetric_clouds.slang` is the volumetric clouds' mathematics for both
+`shaders/common/volumetric_clouds.slang` is the volumetric clouds' mathematics for both
 renderers: the noise texels, the unpack of the C++ `SceneUBO` cloud block, the
 box, the density and the march. Its functions take an `ICloudNoise`, which
 Slang specializes per caller, so each renderer binds the noise volume its own
-way: `clouds/cloud_march.slang` a texture and a sampler, the C++ `clouds_main` a
+way: `shaders/clouds/cloud_march.slang` a texture and a sampler, the C++ `clouds_main` a
 combined `Sampler3D`. `march_clouds` takes the sky's ambient as a `CloudAmbient`,
 which each host fills from the sky it draws. The block's `cloudLightMarch.yzw`
 is the wind's offset of the noise, its velocity times the app's clock wrapped to
 the noise's period, which both hosts pack (`CloudSettings::wind_offset`, the C++
 `cloudWindOffset`).
-`tests/volumetric_clouds_test.slang` compiles the C++ way to SPIR-V, so a change
+`shaders/tests/volumetric_clouds_test.slang` compiles the C++ way to SPIR-V, so a change
 that breaks that target fails here before it reaches the pin. WebGPU writes
 `rgba16float` only through a write-only storage texture, which Slang emits from
 `[format("rgba16f")] WTexture3D`; an `RWTexture3D` would emit `read_write`.
 
-`common/shadow_pcf.slang` is the directional shadows' PCF kernel for both
+`shaders/common/shadow_pcf.slang` is the directional shadows' PCF kernel for both
 renderers. `pcf_visibility` compares each tap at the receiver plane's depth
 beneath it, which `receiver_plane_depth_slope` derives from the shading normal
 and the affine light-space matrix (its cofactor rows), not from screen-space
 derivatives, so the deferred pass can call it after non-uniform control flow.
 The slope stops growing past `PCF_MIN_RECEIVER_COS` (84 degrees to the light
-axis). Taps go through an `IShadowTaps`, so `forward/forward_lighting.slang`
+axis). Taps go through an `IShadowTaps`, so `shaders/forward/forward_lighting.slang`
 binds a texture and a comparison sampler and the C++ `cascaded_shadow.slang` a
 combined `Sampler2DArrayShadow`. Each `lit` counts an out-of-map tap as lit in
 the statement that samples, where the C++ suite's
 `BuildIntegrity.EveryPcfKernelBoundsChecksItsTaps` looks for the check;
-`tests/shadow_pcf_test.slang` is the SPIR-V guard.
+`shaders/tests/shadow_pcf_test.slang` is the SPIR-V guard.
 
-`common/cascade_visibility.slang` is the sun's cascades over it for both renderers: `select_cascade` by the view
+`shaders/common/cascade_visibility.slang` is the sun's cascades over it for both renderers: `select_cascade` by the view
 depth, `cascade_hit` (the map uv through `fullscreen_ndc_to_uv`, so each target reads the rows its shadow pass
 rasterised), `find_cascade` (the selected cascade, else the first coarser one whose box holds the point, each
-renderer's light matrices behind an `ICascadeSpaces`; none counts as lit), `cascade_bias` and `cascade_visibility`. `common/punctual_shadow.slang`'s `punctual_shadow_visibility` is both renderers'
+renderer's light matrices behind an `ICascadeSpaces`; none counts as lit), `cascade_bias` and `cascade_visibility`. `shaders/common/punctual_shadow.slang`'s `punctual_shadow_visibility` is both renderers'
 five-tap cube shadow behind an `IPunctualShadowTaps`: this renderer's 2D face array through
-`punctual_shadow_face_coord`, the C++ engine's cube array. `common/surface_lighting.slang` holds the
+`punctual_shadow_face_coord`, the C++ engine's cube array. `shaders/common/surface_lighting.slang` holds the
 `SurfacePoint`, its f0, how its terms combine (the sun shadowed by strength, then punctual, ambient and
 emissive) and `screen_space_occlusion`, SSAO's factor on the ambient and IBL term alone (`lerp(1, texel, strength)`,
 1 for a BLEND surface, whose texel lies behind it), which both renderers' forward and deferred lighting multiply
-into their ambient only, and `common/gbuffer.slang` both deferred paths' G-buffer: rgba16f normal and metallic, whose sign -1
-marks unlit; rgba8 sRGB albedo and occlusion; rgba16f roughness and emissive. `common/cloud_upsample.slang` is
+into their ambient only, and `shaders/common/gbuffer.slang` both deferred paths' G-buffer: rgba16f normal and metallic, whose sign -1
+marks unlit; rgba8 sRGB albedo and occlusion; rgba16f roughness and emissive. `shaders/common/cloud_upsample.slang` is
 both cloud upsamples, behind an `ICloudUpsampleTexels`.
 
-`common/path_integrator.slang` is both path tracers: `trace_path<S : ITracedScene>` walks a path
+`shaders/common/path_integrator.slang` is both path tracers: `trace_path<S : ITracedScene>` walks a path
 over the renderer's scene (its closest hit, its shadow rays, its drawn sky and bounce sky, its sun,
 punctual lights and furnace), with `next_event`, `sun_sample` and `punctual_sample` shared with the
 ray tracers. A `PathDepth` probe takes the loop's first pass, so the clouds' depth ray needs no
-traversal of its own. `common/drawn_sky.slang` is the sky the sky pass draws, per direction, which
+traversal of its own. `shaders/common/drawn_sky.slang` is the sky the sky pass draws, per direction, which
 both path tracers' camera misses read.
 
-`common/sun_mask.slang` leaves a sky's sun out of both renderers' IBL bake, so the directional Sun alone lights
+`shaders/common/sun_mask.slang` leaves a sky's sun out of both renderers' IBL bake, so the directional Sun alone lights
 with it (BeschleunigerBallett's owner, 2026-11-25). `ibl.slang` draws the environment cube twice: `fs_find_sun`
 reads the first one's mips into a 2x1 target, the sun's direction and the ring around it, and the second
 `fs_equirect_to_cube` or `fs_skybox_to_cube` (`source_resolution.y` 1) brings every channel of a tap within 10
@@ -183,20 +183,20 @@ it as well, which saturate alike. An `.hdr`'s sun, far brighter, goes the same w
 would any patch within 10 degrees that outshines its ring three times, a window in an interior panorama say. The
 drawn sky keeps its sun: the sky pass, the path tracers' camera misses and the clouds' ambient never read the bake.
 
-`common/path_estimator.slang` is both path tracers' estimator, ported from the
+`shaders/common/path_estimator.slang` is both path tracers' estimator, ported from the
 C++ `path_tracing.slang`: the PCG RNG and its per-pixel seed, Russian roulette,
 the branchless orthonormal basis, visible-normal GGX sampling and its density,
 the lobe probability and `sample_bounce`, which picks a lobe, draws the next
 direction and weights it by `brdf_sampled` over the mixture's density. It names
-no binding, so `tracer/traced.slang` and the C++ kernel each trace their own
+no binding, so `shaders/tracer/traced.slang` and the C++ kernel each trace their own
 rays around it.
 
-`common/brdf.slang` compensates the GGX lobe's lost multiple scattering (Turquin 2019):
+`shaders/common/brdf.slang` compensates the GGX lobe's lost multiple scattering (Turquin 2019):
 the specular term is scaled by `1 + f0 (1 / E_ss - 1)`, and the diffuse term takes
 `1 - E_spec(mu)` of the light, not `1 - F`, keeping `1 - metallic`. A white surface then
 returns all of a uniform sky at every roughness and angle; single scattering returned 0.67
 of it for a white metal at roughness 0.7. `ggx_energy(n_dot_v, roughness)` evaluates E_ss
-split by Schlick's Fresnel (scale, bias) from `common/brdf_energy_fit.slang`: a 14 x 14
+split by Schlick's Fresnel (scale, bias) from `shaders/common/brdf_energy_fit.slang`: a 14 x 14
 cubic B-spline over coordinates uniform in n.v's cube root from brdf.slang's n.v floor 1e-4
 and in roughness's square root from `MIN_ROUGHNESS`. Its coefficients are a table that each
 call indexes by the coordinates' cell, so a call evaluates the 16 nonzero terms of the 196:
@@ -204,7 +204,7 @@ the whole tensor product, written out, took the web demo's path tracer past what
 Chrome on SwiftShader would run. It fits `brdf_sampled`'s own lobe and serves both remaps: the
 analytic remap's extra masking shapes a punctual highlight and loses no bounce, and its own
 E_ss would multiply a smooth metal's highlight by 13 at n.v 0.05 and 175 at 0.01 (the
-sampled lobe's: 1.04 and 1.21). `tests/brdf_energy_bake.slang`'s `cs_bake` integrates
+sampled lobe's: 1.04 and 1.21). `shaders/tests/brdf_energy_bake.slang`'s `cs_bake` integrates
 `ggx_single_scatter` on a 64 x 64 lattice with BeschleunigerBallett's furnace quadrature
 (`GoldenMetrics.hpp`: 2048 CDF rows over the floored lobe, 128 azimuth columns);
 `crates/webgpu_renderer/tests/brdf_energy.rs` fits the spline to it by least squares and fails
@@ -236,7 +236,7 @@ them), so `brdf.json` and `path_estimator.json` did not change. `shade_surface` 
 the sun, every punctual light and `ibl_ambient`, which branches on the environment flag, a
 uniform, instead of sampling the environment and evaluating the analytic sky for every
 fragment; the ray tracer evaluates it once per hit, the path tracer once per path vertex.
-`tests/brdf.rs`' `the_energy_fit_runs_once_per_shading_point` counts its call sites in
+`crates/webgpu_renderer/tests/brdf.rs`' `the_energy_fit_runs_once_per_shading_point` counts its call sites in
 `forward.wgsl` and `traced.wgsl`. On aarch64 lavapipe the light loop paid nothing extra before:
 LLVM already hoisted the loop-invariant fit, so a 512 x 512 plane under 0 to 64 point lights
 renders in the same GPU time (new against old within -2.3 % and +1.6 %). Pipelines compile about
@@ -258,11 +258,11 @@ texture-free stand-in whose result both targets share: `path_integrator`'s is a 
 end after one bounce, and `sun_mask`'s a sky with one disk, alike at every mip. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes
 only what both targets share: the positions, x, each mapping's round trip through its inverse, and its
-distance from `tests/clip_y.slang`'s own top row per target, so a swapped `__target_switch` branch fails;
+distance from `shaders/tests/clip_y.slang`'s own top row per target, so a swapped `__target_switch` branch fails;
 `camera_ray`'s writes its pixel ray's difference from the ray through that file's NDC of the same pixel.
-`tests/constants_test.slang` is the SPIR-V guard of the two constant-only modules. A file holds the inputs, the f64 references and each
+`shaders/tests/constants_test.slang` is the SPIR-V guard of the two constant-only modules. A file holds the inputs, the f64 references and each
 output's tolerance: an f32 passes within `abs + rel * |ref|`, a u32 or i32 must
-be equal. `tests/kernel_vectors.slang` reads the inputs and writes the outputs
+be equal. `shaders/tests/kernel_vectors.slang` reads the inputs and writes the outputs
 one 32-bit word per component, in the file's field order, after a header of
 input and output words per case. The references come from
 `scripts/shader_model.py`, a Python twin of each module with every literal at
@@ -270,7 +270,7 @@ its f32 value, never from the kernel: `scripts/generate-shader-vectors.py`
 evaluates each case in f64 and in emulated f32, stops on one an f32 kernel
 cannot meet or whose branch or whole-code rounding sits within 1e-5 of its edge, and writes the files;
 `--check`, in `pre-push-checks.sh`, fails a stale one. The brdf model reads
-the generated `common/brdf_energy_fit.slang`'s coefficient table and mirrors its
+the generated `shaders/common/brdf_energy_fit.slang`'s coefficient table and mirrors its
 cell evaluation, so a refit stales `brdf.json` and `path_estimator.json`.
 `crates/webgpu_renderer/tests/shader_vectors.rs` dispatches the committed WGSL
 (`crates/webgpu_renderer/tests/shaders/`) on the test device and names every

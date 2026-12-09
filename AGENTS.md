@@ -52,15 +52,15 @@ topic → owning document.
 
 | Question | Document |
 | --- | --- |
-| Setting up a Windows host for Stevedore | `docs/windows-host-setup.md` |
-| Layer commits, process isolation, wcifs and bindFlt | `docs/windows-builds.md` |
-| Dev Drive filter setup, bind mount vs tar-pipe, container reuse | `docs/windows-container-build-performance.md` |
-| sccache shared with the other build hosts | `docs/windows-build-resources.md` § *Two cache levels*, `linux/sccache-s3/README.md` |
-| How do I run Linux containers on Windows? | [`docs/rancher-desktop-linux-containers.md`](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md); this repo's command and its traps: [`docs/getting-started.md`](docs/getting-started.md#linux-containers-locally-rancher-desktop) |
-| Which image, which tag, which engine? | `docs/adopting-in-a-new-project.md` |
-| Which lanes run when, how to ask for one (`[ci windows]`, `[ci arm64]`, `[ci all]`), and when `main` is released | `docs/branch-and-release-strategy.md` |
-| Why did my lane not run? | `docs/ci-build-triggers.md` |
-| How do I upgrade a dependency, and what will `--apply` refuse to move? | `docs/dependency-updates.md` |
+| Setting up a Windows host for Stevedore | `third_party/ANTfrastructure/docs/windows-host-setup.md` |
+| Layer commits, process isolation, wcifs and bindFlt | `third_party/ANTfrastructure/docs/windows-builds.md` |
+| Dev Drive filter setup, bind mount vs tar-pipe, container reuse | `third_party/ANTfrastructure/docs/windows-container-build-performance.md` |
+| sccache shared with the other build hosts | `third_party/ANTfrastructure/docs/windows-build-resources.md` § *Two cache levels*, `third_party/ANTfrastructure/linux/sccache-s3/README.md` |
+| How do I run Linux containers on Windows? | [`third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md`](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md); this repo's command and its traps: [`docs/getting-started.md`](docs/getting-started.md#linux-containers-locally-rancher-desktop) |
+| Which image, which tag, which engine? | `third_party/ANTfrastructure/docs/adopting-in-a-new-project.md` |
+| Which lanes run when, how to ask for one (`[ci windows]`, `[ci arm64]`, `[ci all]`), and when `main` is released | `third_party/ANTfrastructure/docs/branch-and-release-strategy.md` |
+| Why did my lane not run? | `third_party/ANTfrastructure/docs/ci-build-triggers.md` |
+| How do I upgrade a dependency, and what will `--apply` refuse to move? | `third_party/ANTfrastructure/docs/dependency-updates.md` |
 | Helpers to reach for before writing a PowerShell function, a cargo step or a CI action | [adopting § *Reach for these before writing a helper*](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#reach-for-these-before-writing-a-helper); the MSI step is the hub's `Invoke-MsiPackage` in `WindowsMsix.Common` |
 | Code comments: one line, only the why; gated | [the hub rule, Comments](third_party/ANTfrastructure/AGENTS.md#comments-one-line-only-the-why) |
 | Searching the tree: `rg`, not `grep -r` | [the hub rule, Searching](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/AGENTS.md#searching-the-tree-ripgrep-rg) |
@@ -91,7 +91,7 @@ submodule is checked out, at its recorded commit, and pinned to a commit its rem
 stays separate from `lint-gates.yml` because the Pester pin (`3.4.0`) has no Linux release.
 
 `RUST_VERSION`, `CARGO_AUDIT_VERSION` and `CARGO_DENY_VERSION` are read from the hub's
-`linux/scripts/01-core/versions.env` at run time, never copied. No CI image reference is written here:
+`third_party/ANTfrastructure/linux/scripts/01-core/versions.env` at run time, never copied. No CI image reference is written here:
 `verify_ci_image_refs.py` check D fails one.
 
 ## 4. Pitfalls specific to this project
@@ -199,7 +199,7 @@ DNNL ([testing.md](docs/testing.md)).
 ### Tests and scripts that read source text
 
 - `crates/webgpu_renderer/tests/buffer_desc_single_definition.rs` pins the two `BufferDescriptor`
-  outliers in `render/occlusion.rs` and `render/histogram.rs` by line number: update its `assert_eq!` when you move one.
+  outliers in `crates/webgpu_renderer/src/render/occlusion.rs` and `crates/webgpu_renderer/src/render/histogram.rs` by line number: update its `assert_eq!` when you move one.
 - `TEXTURE_2D_SHAPE_OK` must stay on the first line of its `wgpu::TextureDescriptor {` body
   (`crates/webgpu_renderer/tests/texture_desc_single_definition.rs`).
 - `scripts/linux/check-ort-chain-only.sh --help` prints lines 2-10 of the file.
