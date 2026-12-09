@@ -13,6 +13,19 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-09, speech to text reaches the app through the bridge)
+
+- `src/api/speech.rs`: `transcribe_wav(path, language)` runs `kataglyphis_speech`'s Whisper base on the CPU over a 16-bit
+  PCM mono WAV and returns the transcript. The model loads once and stays loaded. Desktop only; elsewhere it returns an error.
+- `kataglyphis_speech` is a desktop-only dependency of the root package. The test in `src/api/speech.rs` reads
+  `STT_TEST_WAV` and passes with SKIP when it is not set.
+
+### Added (2026-12-09, a CPU speech-to-text proof: Whisper base on candle)
+
+- `crates/speech` (`kataglyphis_speech`): a 16-bit PCM mono WAV reader, a windowed-sinc resampler to 16 kHz, the Whisper log-mel front end (candle's `pcm_to_mel` with librosa's Slaney filters) and greedy decoding of Whisper base on the CPU. The `transcribe` binary prints a file's transcript.
+- The model stays out of the repository: `crates/speech/README.md` downloads the three `openai/whisper-base` files to the cache and checks them.
+- `scripts/linux/record-test-sentence.sh` records a test sentence with arecord. The recording test runs only when `STT_TEST_WAV` is set, and skips otherwise.
+
 ### Added (2026-12-05, a stored ETC2 RGBA8 or ASTC 4x4 KTX2 loads, and decodes on the CPU where the adapter lacks it)
 
 - `ktx2_loader` takes vkFormats 151/152 (ETC2 RGBA8) and 157/158 (ASTC 4x4) as stored blocks. Where the adapter samples

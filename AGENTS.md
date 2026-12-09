@@ -9,7 +9,7 @@ needed by multiple consumers, create or extend one shared owner module and call 
 Keep unique product logic in this repository.
 
 Laid out on the hub's [six-section template](third_party/ANTfrastructure/shared/templates/AGENTS.md.template):
-what would be true in another project is linked in § 2, the rest is written out in § 4. Dated history
+§ 2 links what other projects share, § 4 writes out the rest. Dated history
 lives in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## 1. What this project is
@@ -23,7 +23,7 @@ can run ([§ Targets and their system dependencies](#targets-and-their-system-de
 crate, what `src/` and `tests/` hold, and the two vendored crates under `third_party/`:
 [`docs/crates.md`](docs/crates.md). Crates: `crates/accel_bridge`, `crates/assets`, `crates/bridge_support`,
 `crates/burn_demos`, `crates/cli`, `crates/core`, `crates/cxx_bridge`, `crates/esp32`, `crates/esp32-protocol`,
-`crates/esp32-protocol-web`, `crates/gui`, `crates/inference`, `crates/media`, `crates/observant`, `crates/py_bridge`, `crates/render_core`, `crates/telemetry`,
+`crates/esp32-protocol-web`, `crates/gui`, `crates/inference`, `crates/media`, `crates/observant`, `crates/py_bridge`, `crates/render_core`, `crates/speech`, `crates/telemetry`,
 `crates/text`, `crates/text_web`, `crates/vision_core`, `crates/vision_core_web` and `crates/webgpu_renderer`;
 the root package's modules are `src/api` (the flutter_rust_bridge surface) and `src/platform`.
 
