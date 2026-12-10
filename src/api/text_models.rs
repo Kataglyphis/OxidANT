@@ -227,6 +227,9 @@ mod tests {
     use super::*;
     use kataglyphis_text::download::DownloadError;
 
+    // The cancel flag is process-wide: a cancel from one test must not end another test's download.
+    static CANCEL_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn entry(file: &str, url: String) -> TextModelEntry {
         TextModelEntry {
             name: String::new(),
@@ -258,6 +261,9 @@ mod tests {
 
     #[test]
     fn a_changed_archive_ends_in_a_hash_mismatch_after_its_progress() {
+        let _serial = CANCEL_SERIAL
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let root = tempfile::tempdir().expect("tmp");
         let file = root.path().join("m.tar.xz");
         std::fs::write(&file, b"not the locked bytes").expect("write");
@@ -280,6 +286,9 @@ mod tests {
 
     #[test]
     fn a_source_or_lock_row_that_cannot_work_fails_typed() {
+        let _serial = CANCEL_SERIAL
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let root = tempfile::tempdir().expect("tmp");
         let seen = events(&entry("m.tar.xz", "ftp://x/m.tar.xz".into()), root.path());
         assert_eq!(
