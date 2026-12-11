@@ -55,7 +55,7 @@ topic → owning document.
 | Setting up a Windows host for Stevedore | `docs/windows-host-setup.md` |
 | Layer commits, process isolation, wcifs and bindFlt | `docs/windows-builds.md` |
 | Dev Drive filter setup, bind mount vs tar-pipe, container reuse | `docs/windows-container-build-performance.md` |
-| sccache shared with the other build hosts | `docs/windows-build-resources.md` § *Two cache levels*, `linux/sccache-s3/README.md` |
+| The sccache standard: two cache levels on every host | [`sccache-standard.md`](third_party/ANTfrastructure/docs/sccache-standard.md) |
 | How do I run Linux containers on Windows? | [`docs/rancher-desktop-linux-containers.md`](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md); this repo's command and its traps: [`docs/getting-started.md`](docs/getting-started.md#linux-containers-locally-rancher-desktop) |
 | Which image, which tag, which engine? | `docs/adopting-in-a-new-project.md` |
 | Which lanes run when, how to ask for one (`[ci windows]`, `[ci arm64]`, `[ci all]`), and when `main` is released | `docs/branch-and-release-strategy.md` |
