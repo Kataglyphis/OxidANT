@@ -60,7 +60,7 @@ fn decode_block(format: CompressedFormat, block: &[u8]) -> Option<[[u8; 4]; 16]>
             bc7_block(&bytes)
         }
         CompressedFormat::Etc2Rgba8Unorm => {
-            crate::etc2_decode::etc2_rgba8_block(block.try_into().ok()?)
+            kataglyphis_etc2_decode::etc2_rgba8_block(block.try_into().ok()?)
         }
         CompressedFormat::Astc4x4RgbaUnorm => {
             let log = basisu::astc::unpack::unpack_block(block.try_into().ok()?, 4, 4)?;
@@ -351,6 +351,32 @@ fn bc7_block(block: &[u8; 16]) -> [[u8; 4]; 16] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An opaque ETC2 RGBA8 block around `color`: alpha base 255, multiplier 0.
+    fn opaque(color: [u8; 8]) -> [u8; 16] {
+        let mut block = [0u8; 16];
+        block[0] = 255;
+        block[8..].copy_from_slice(&color);
+        block
+    }
+
+    fn at(texels: &[[u8; 4]; 16], x: usize, y: usize) -> [u8; 4] {
+        texels[y * 4 + x]
+    }
+
+    #[test]
+    fn a_stored_etc2_level_decodes_through_the_block_decoder() {
+        let level = [0x40, 0x41, 0x04, 0xFF, 0x00, 0x00, 0x1F, 0xFF];
+        let block = kataglyphis_etc2_decode::etc2_rgba8_block(&opaque(level));
+        let bytes: Vec<u8> = (0..4).flat_map(|_| opaque(level)).collect();
+        let rgba8 = decode_level(CompressedFormat::Etc2Rgba8Unorm, 8, 8, &bytes)
+            .expect("four whole blocks");
+        assert_eq!(rgba8.len(), 8 * 8 * 4);
+        let texel =
+            |x: usize, y: usize| <[u8; 4]>::try_from(&rgba8[(y * 8 + x) * 4..][..4]).unwrap();
+        assert_eq!(texel(7, 7), at(&block, 3, 3), "the last block's last texel");
+        assert_eq!(texel(4, 0), at(&block, 0, 0));
+    }
 
     #[test]
     fn a_bc1_block_decodes_its_endpoints_and_its_punch_through_texel() {
