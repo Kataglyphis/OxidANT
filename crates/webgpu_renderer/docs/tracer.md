@@ -278,7 +278,7 @@ dielectric alike since `brdf.slang` compensates the lobe's multiple scattering
 ([shaders.md](../../../docs/shaders.md)); single scattering returned 0.67 for a white metal at
 roughness 0.7 and passed 1 for a dielectric at grazing angles. Neither renderer's furnace traces NEE.
 
-**Dispatch budget.** A frame's samples are split into chunks so a dispatch traces at most
+**Dispatch budget.** A frame whose whole work fits the budget is one dispatch. Otherwise its samples are split into chunks so a dispatch traces at most
 `DISPATCH_SEGMENTS` (4 M) path segments over one tile: milliseconds on a desktop GPU, far inside a
 browser's GPU watchdog. Each dispatch binds its tile and samples at a dynamic uniform offset.
 Each kernel compiles the first time its mode draws: SwiftShader, which backs WebGPU in a

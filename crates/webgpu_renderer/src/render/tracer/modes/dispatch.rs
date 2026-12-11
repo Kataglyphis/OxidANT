@@ -26,7 +26,7 @@ pub fn samples_per_dispatch(samples: u32, segments_per_sample: u32) -> u32 {
     fit.min(samples.max(1))
 }
 
-/// The frame's dispatches: every pixel of `size` gets `samples` more after `accumulated`, chunk by chunk, each chunk over every tile.
+/// The frame's dispatches: every pixel of `size` gets `samples` more after `accumulated`: one dispatch if the whole frame fits [`DISPATCH_SEGMENTS`], else chunk by chunk over every tile.
 pub fn plan(
     size: (u32, u32),
     samples: u32,
@@ -34,6 +34,22 @@ pub fn plan(
     accumulated: u64,
 ) -> Vec<TraceDispatch> {
     let (width, height) = (size.0.max(1), size.1.max(1));
+    let samples = samples.max(1);
+    let frame_segments = u64::from(width)
+        * u64::from(height)
+        * u64::from(segments_per_sample.max(1))
+        * u64::from(samples);
+    if frame_segments <= DISPATCH_SEGMENTS {
+        return vec![TraceDispatch {
+            x: 0,
+            y: 0,
+            width,
+            height,
+            first_sample: 0,
+            samples,
+            accumulated: u32::try_from(accumulated).unwrap_or(u32::MAX),
+        }];
+    }
     let chunk = samples_per_dispatch(samples, segments_per_sample);
     let mut dispatches = Vec::new();
     let mut first_sample = 0;
@@ -84,6 +100,27 @@ mod tests {
                 "{size:?} at {samples} samples"
             );
         }
+    }
+
+    #[test]
+    fn a_frame_that_fits_the_budget_is_one_dispatch() {
+        let small = plan((1200, 768), 1, 2, 7);
+        assert_eq!(
+            small,
+            vec![TraceDispatch {
+                x: 0,
+                y: 0,
+                width: 1200,
+                height: 768,
+                first_sample: 0,
+                samples: 1,
+                accumulated: 7
+            }]
+        );
+        // 256 x 256 pixels at 64 segments each is exactly one budget: still one dispatch.
+        assert_eq!(plan((256, 256), 1, 64, 0).len(), 1);
+        // 512 x 256 is over the budget, so it splits into its two tiles again.
+        assert_eq!(plan((512, 256), 1, 64, 0).len(), 2);
     }
 
     #[test]
