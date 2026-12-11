@@ -23,7 +23,7 @@ can run ([§ Targets and their system dependencies](#targets-and-their-system-de
 crate, what `src/` and `tests/` hold, and the two vendored crates under `third_party/`:
 [`docs/crates.md`](docs/crates.md). Crates: `crates/accel_bridge`, `crates/assets`, `crates/bridge_support`,
 `crates/burn_demos`, `crates/cli`, `crates/core`, `crates/cxx_bridge`, `crates/esp32`, `crates/esp32-protocol`,
-`crates/esp32-protocol-web`, `crates/gui`, `crates/inference`, `crates/media`, `crates/observant`, `crates/py_bridge`, `crates/render_core`, `crates/telemetry`,
+`crates/esp32-protocol-web`, `crates/etc2_decode`, `crates/gui`, `crates/inference`, `crates/media`, `crates/observant`, `crates/py_bridge`, `crates/render_core`, `crates/telemetry`,
 `crates/text`, `crates/text_web`, `crates/vision_core`, `crates/vision_core_web` and `crates/webgpu_renderer`;
 the root package's modules are `src/api` (the flutter_rust_bridge surface) and `src/platform`.
 
@@ -39,7 +39,7 @@ names, file by file: [`docs/crates.md` § Consumers](docs/crates.md#consumers).
   and the bridge file names are part of its build: a new bridge file joins its `FILES` in the same
   change. Its non-Debug builds select `[profile.bridge]`, without which `guarded()` catches no panic.
   The bridge links only wgpu-free crates (`crates/assets`, `crates/render_core`, `crates/bridge_support`);
-  a renderer module moves to `crates/render_core`, re-exported under its old path, in the change that bridges it.
+  a renderer module moves to `crates/render_core`, re-exported under its old path, in the change bridging it.
 - [OrchestrANT](https://github.com/Kataglyphis/OrchestrANT): `crates/py_bridge` through a path dependency.
 - [AccelerANTgine](https://github.com/Kataglyphis/AccelerANTgine): `crates/accel_bridge` through
   Corrosion, the same rules as BeschleunigerBallett's bridge.

@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-11, the ETC2 decoder is its own crate)
+
+- `etc2_decode` moves from `kataglyphis_assets` to `crates/etc2_decode` (`kataglyphis_etc2_decode`), which has no dependencies.
+  `assets` depends on it and `bc_decode::decode_level` calls it as before. The bridge links it through `assets`: one runtime
+  package more, so the consumer's runtime package budget goes from 62 to 63.
+- The stored-level test moves to `bc_decode`; the mode and layout tests stay with the decoder. This reverses the
+  2026-12-05 choice to keep the decoder in `assets` without a new crate, by the owner's decision.
+
 ### Added (2026-12-05, a stored ETC2 RGBA8 or ASTC 4x4 KTX2 loads, and decodes on the CPU where the adapter lacks it)
 
 - `ktx2_loader` takes vkFormats 151/152 (ETC2 RGBA8) and 157/158 (ASTC 4x4) as stored blocks. Where the adapter samples

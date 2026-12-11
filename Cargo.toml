@@ -16,6 +16,7 @@ members = [
     "crates/burn_demos",
     "crates/cxx_bridge",
     "crates/assets",
+    "crates/etc2_decode",
     "crates/render_core",
     "crates/vision_core",
     "crates/vision_core_web",
