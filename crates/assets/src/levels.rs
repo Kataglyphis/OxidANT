@@ -2,9 +2,9 @@
 //! space), Basis levels transcoded straight to RGBA8 or to a block format the consumer samples, BCn levels decoded or
 //! kept as stored.
 
-use crate::scene::{CompressedFormat, CompressedTexture, CpuTexture};
+use crate::scene::{AstcBlock, CompressedFormat, CompressedTexture, CpuTexture};
 
-/// What a chain's bytes hold: RGBA8 texels, or one block format's 4x4 blocks.
+/// What a chain's bytes hold: RGBA8 texels, or one block format's blocks.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum ChainFormat {
     #[default]
@@ -18,8 +18,9 @@ impl ChainFormat {
         match self {
             ChainFormat::Rgba8 => (width as usize) * (height as usize) * 4,
             ChainFormat::Blocks(format) => {
-                width.div_ceil(4) as usize
-                    * height.div_ceil(4) as usize
+                let (block_w, block_h) = format.block_extent();
+                width.div_ceil(block_w) as usize
+                    * height.div_ceil(block_h) as usize
                     * format.block_bytes() as usize
             }
         }
@@ -97,7 +98,9 @@ impl BlockSupport {
         match format {
             F::Bc1RgbaUnorm | F::Bc3RgbaUnorm | F::Bc5RgUnorm | F::Bc7RgbaUnorm => self.bc,
             F::Etc2Rgba8Unorm => self.etc2,
-            F::Astc4x4RgbaUnorm => self.astc,
+            F::Astc(AstcBlock::B4x4) => self.astc,
+            // Decoded on the CPU until their native upload is verified on a device that samples them.
+            F::Etc2Rgb8Unorm | F::Etc2Rgb8A1Unorm | F::Astc(_) => false,
         }
     }
 
@@ -106,7 +109,7 @@ impl BlockSupport {
         crate::basis::basis_target(self.bc, self.etc2, self.astc)
     }
 
-    /// Whether `levels` stored levels of `format` upload as they are: the format sampled, a base of whole 4x4 blocks,
+    /// Whether `levels` stored levels of `format` upload as they are: the format sampled, a base of whole blocks,
     /// and a level to start from within the side limit.
     pub fn uploads_blocks(
         &self,
@@ -115,19 +118,28 @@ impl BlockSupport {
         height: u32,
         levels: u32,
     ) -> bool {
+        let block = format.block_extent();
         self.samples(format)
-            && width.is_multiple_of(4)
-            && height.is_multiple_of(4)
-            && first_block_base(width, height, levels, self.max_side).is_some()
+            && width.is_multiple_of(block.0)
+            && height.is_multiple_of(block.1)
+            && first_block_base(width, height, levels, self.max_side, block).is_some()
     }
 }
 
-/// The first of `levels` levels a block texture can start from: whole 4x4 blocks with no side over `max_side` (0 for
-/// no limit), as the WebGPU renderer's `base_candidates` picks.
-pub fn first_block_base(width: u32, height: u32, levels: u32, max_side: u32) -> Option<u32> {
+/// The first of `levels` levels a block texture can start from: whole `block` footprints with no side over `max_side`
+/// (0 for no limit), as the WebGPU renderer's `base_candidates` picks.
+pub fn first_block_base(
+    width: u32,
+    height: u32,
+    levels: u32,
+    max_side: u32,
+    block: (u32, u32),
+) -> Option<u32> {
     (0..levels).find(|&level| {
         let (w, h) = level_size(width, height, level);
-        w.is_multiple_of(4) && h.is_multiple_of(4) && (max_side == 0 || w.max(h) <= max_side)
+        w.is_multiple_of(block.0)
+            && h.is_multiple_of(block.1)
+            && (max_side == 0 || w.max(h) <= max_side)
     })
 }
 
@@ -521,13 +533,22 @@ mod tests {
             !limited.uploads_blocks(F::Bc7RgbaUnorm, 64, 64, 2),
             "64 and 32 only"
         );
-        assert_eq!(first_block_base(64, 64, 7, 16), Some(2));
+        assert_eq!(first_block_base(64, 64, 7, 16, (4, 4)), Some(2));
         assert_eq!(
-            first_block_base(64, 64, 7, 2),
+            first_block_base(64, 64, 7, 2, (4, 4)),
             None,
             "4x4 is the last whole block"
         );
-        assert_eq!(first_block_base(64, 64, 7, 0), Some(0), "0 is no limit");
+        assert_eq!(
+            first_block_base(64, 64, 7, 0, (4, 4)),
+            Some(0),
+            "0 is no limit"
+        );
+        assert_eq!(
+            first_block_base(60, 60, 4, 20, (5, 5)),
+            Some(2),
+            "60 and 30 are over the limit, 15 is whole 5x5 blocks"
+        );
         assert!(!BlockSupport::default().uploads_blocks(F::Bc7RgbaUnorm, 32, 32, 6));
         assert_eq!(BlockSupport::default().basis_target(), None);
         let all = BlockSupport {
@@ -537,7 +558,7 @@ mod tests {
             max_side: 0,
         };
         assert_eq!(all.basis_target(), Some(F::Bc7RgbaUnorm));
-        assert!(all.samples(F::Astc4x4RgbaUnorm) && all.samples(F::Bc1RgbaUnorm));
+        assert!(all.samples(F::Astc(AstcBlock::B4x4)) && all.samples(F::Bc1RgbaUnorm));
     }
 
     #[test]

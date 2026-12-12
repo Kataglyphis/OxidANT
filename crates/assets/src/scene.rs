@@ -58,7 +58,7 @@ pub enum CpuWrap {
     ClampToEdge,
 }
 
-/// GPU block-compressed formats: KTX2 BCn, ETC2 RGBA8 or ASTC 4x4 as stored, Basis ETC1S/UASTC transcoded to BC7, ETC2 or ASTC.
+/// GPU block-compressed formats: KTX2 BCn, ETC2 or ASTC as stored, Basis ETC1S/UASTC transcoded to BC7, ETC2 or ASTC 4x4.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum CompressedFormat {
     Bc1RgbaUnorm,
@@ -67,16 +67,89 @@ pub enum CompressedFormat {
     Bc7RgbaUnorm,
     /// ETC2 RGB plus EAC alpha: stored in a KTX2, or a Basis payload's target for an adapter without BC.
     Etc2Rgba8Unorm,
-    /// ASTC 4x4 LDR: stored in a KTX2, or a Basis payload's target for an adapter without BC or ETC2.
-    Astc4x4RgbaUnorm,
+    /// ETC2 RGB, alpha 255: 8 bytes per 4x4 block.
+    Etc2Rgb8Unorm,
+    /// ETC2 RGB with punch-through alpha: 8 bytes per 4x4 block.
+    Etc2Rgb8A1Unorm,
+    /// ASTC LDR RGBA in one footprint: stored in a KTX2, or a Basis payload's 4x4 target for an adapter without BC or ETC2.
+    Astc(AstcBlock),
+}
+
+/// An ASTC block footprint in texels; every ASTC block is 16 bytes whatever its footprint.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum AstcBlock {
+    B4x4,
+    B5x4,
+    B5x5,
+    B6x5,
+    B6x6,
+    B8x5,
+    B8x6,
+    B8x8,
+    B10x5,
+    B10x6,
+    B10x8,
+    B10x10,
+    B12x10,
+    B12x12,
+}
+
+impl AstcBlock {
+    /// Every footprint, in the Vulkan enum's order (4x4 first).
+    pub const ALL: [AstcBlock; 14] = [
+        AstcBlock::B4x4,
+        AstcBlock::B5x4,
+        AstcBlock::B5x5,
+        AstcBlock::B6x5,
+        AstcBlock::B6x6,
+        AstcBlock::B8x5,
+        AstcBlock::B8x6,
+        AstcBlock::B8x8,
+        AstcBlock::B10x5,
+        AstcBlock::B10x6,
+        AstcBlock::B10x8,
+        AstcBlock::B10x10,
+        AstcBlock::B12x10,
+        AstcBlock::B12x12,
+    ];
+
+    /// The footprint's width and height in texels.
+    pub fn extent(self) -> (u32, u32) {
+        match self {
+            AstcBlock::B4x4 => (4, 4),
+            AstcBlock::B5x4 => (5, 4),
+            AstcBlock::B5x5 => (5, 5),
+            AstcBlock::B6x5 => (6, 5),
+            AstcBlock::B6x6 => (6, 6),
+            AstcBlock::B8x5 => (8, 5),
+            AstcBlock::B8x6 => (8, 6),
+            AstcBlock::B8x8 => (8, 8),
+            AstcBlock::B10x5 => (10, 5),
+            AstcBlock::B10x6 => (10, 6),
+            AstcBlock::B10x8 => (10, 8),
+            AstcBlock::B10x10 => (10, 10),
+            AstcBlock::B12x10 => (12, 10),
+            AstcBlock::B12x12 => (12, 12),
+        }
+    }
 }
 
 impl CompressedFormat {
-    /// Bytes per 4x4 block.
+    /// Bytes per block.
     pub fn block_bytes(self) -> u32 {
         match self {
-            CompressedFormat::Bc1RgbaUnorm => 8,
+            CompressedFormat::Bc1RgbaUnorm
+            | CompressedFormat::Etc2Rgb8Unorm
+            | CompressedFormat::Etc2Rgb8A1Unorm => 8,
             _ => 16,
+        }
+    }
+
+    /// The width and height of one block in texels: 4x4 except for an ASTC footprint.
+    pub fn block_extent(self) -> (u32, u32) {
+        match self {
+            CompressedFormat::Astc(block) => block.extent(),
+            _ => (4, 4),
         }
     }
 

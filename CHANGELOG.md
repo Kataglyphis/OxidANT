@@ -13,6 +13,21 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-12, ETC2 RGB8 and RGB8A1 and every ASTC footprint load as stored and decode on the CPU)
+
+- `ktx2_loader` takes vkFormats 147 to 150 (ETC2 RGB8 and RGB8A1) and 157 to 184 (every ASTC footprint, UNORM and SRGB)
+  as stored blocks. They decode to RGBA8 on the CPU on every adapter: `BlockSupport::samples` keeps them off the block
+  path until a device that samples them verifies their native upload. ASTC 4x4 keeps its native path.
+- `CompressedFormat` gains `Etc2Rgb8Unorm`, `Etc2Rgb8A1Unorm` and `Astc(AstcBlock)`, which replaces `Astc4x4RgbaUnorm`.
+  `AstcBlock` names the 14 footprints, `block_extent` gives a format's block size, and `decode_level` and the level
+  arithmetic use it. The wgpu mapping covers the new formats, so a later native upload needs no new mapping.
+- `etc2_decode` decodes RGB8 (`etc2_rgb8_block`) and RGB8A1 (`etc2_rgb8a1_block`). A punch-through block has no individual
+  mode, because bit 33 is its opaque bit. Unset, that bit selects the specification's Table 136 and Table 138 and makes
+  index 2 transparent black (in T and H mode, paint colour 2). Planar ignores it. The tests use the specification's
+  worked example and the T, H and planar vectors with bit 33 changed.
+- ASTC blocks of every footprint decode through basisu's ASTC decoder, which takes the footprint as an argument.
+  The `bc_decode` tests check a void-extent block in every footprint, with a partial block at the edge.
+
 ### Changed (2026-12-11, the ETC2 decoder is its own crate)
 
 - `etc2_decode` moves from `kataglyphis_assets` to `crates/etc2_decode` (`kataglyphis_etc2_decode`), which has no dependencies.

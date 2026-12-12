@@ -29,6 +29,7 @@ second UV set, skins, morph targets, animations, punctual lights, cameras,
 textures with BC1/3/5/7 passthrough, and Basis ETC1S/UASTC KTX2 (also through
 `KHR_texture_basisu`) transcoded to BC7, ETC2 or ASTC by adapter; WebP, also through `EXT_texture_webp`.
 Stored ETC2 RGBA8 and ASTC 4x4 KTX2 pass through too. The CPU decodes them where the adapter lacks them.
+Stored ETC2 RGB8, RGB8A1 and other ASTC footprints decode to RGBA8.
 Wavefront OBJ through `kataglyphis_assets::obj`,
 the C++ engine's OBJ reader too (`asset::obj_to_gltf`, the `obj2gltf` example).
 
