@@ -24,6 +24,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - ASTC 4x4 decodes through basisu's ASTC decoder, which the build already carries.
 - ETC2 RGB8 and its punch-through alpha (8-byte blocks) are still refused; no `CompressedFormat` holds them.
 
+### Changed (the path tracer traces a frame that fits the segment budget in one dispatch)
+
+- `dispatch::plan` returns one whole-frame dispatch when every sample of every pixel fits `DISPATCH_SEGMENTS`
+  (4,194,304 segments). A bigger frame still splits into tiles. The C++ engine's planner decides alike.
+
 ### Changed (2026-12-07, the Pi's CSI camera in the webcam engine, TP-W5.4)
 
 - `kataglyphis_media::libcamera` holds ObservANT's `libcamerasrc` caps (RGB from the ISP at the asked size and
