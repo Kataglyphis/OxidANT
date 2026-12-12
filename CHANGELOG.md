@@ -33,6 +33,9 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `kataglyphis_assets::skybox` decodes the six skybox faces, moved from the webgpu renderer, which re-exports them.
   The cxx bridge's `skybox` module hands the decoded faces to BeschleunigerBallett's C++ engine, and its
   `cloud_ambient` module hands both averages over.
+- The shadow-cascade fit moves from the webgpu renderer into `render_core::cascades`, which the webgpu renderer
+  re-exports. The cxx bridge's `cascades` module runs the same fit once a frame into a caller's buffer, with no
+  allocation, so the C++ engine's cascades reach the nearest caster as the webgpu renderer's do.
 
 ### Changed (2026-12-07, the Pi's CSI camera in the webcam engine, TP-W5.4)
 

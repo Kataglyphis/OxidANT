@@ -22,6 +22,7 @@ fn every_bridge_file_keeps_the_contract() {
         stems,
         [
             "camera",
+            "cascades",
             "cloud_ambient",
             "diagnostics",
             "gltf",
@@ -47,6 +48,7 @@ fn every_bridge_file_keeps_the_contract() {
         [
             "default_render_scale",
             "default_scene_settings",
+            "fit_cascades",
             "frame_scene",
             "load_faces",
             "load_failed_text",
