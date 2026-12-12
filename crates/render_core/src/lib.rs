@@ -18,6 +18,7 @@
 
 pub mod adapter_class;
 pub mod clouds;
+pub mod color;
 pub mod fly_speed;
 pub mod framing;
 pub mod frustum;

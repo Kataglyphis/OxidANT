@@ -5327,6 +5327,7 @@ dependencies = [
  "glam",
  "gltf",
  "image 0.25.10",
+ "kataglyphis_render_core",
  "ktx2",
  "log",
  "proptest",

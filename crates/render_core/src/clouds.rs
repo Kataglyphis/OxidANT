@@ -5,6 +5,8 @@ use std::ops::RangeInclusive;
 
 use glam::Vec3;
 
+use crate::color::{aces_tonemap_inverse, srgb_to_linear};
+
 /// March steps along each view ray; the shader clamps to the same bounds.
 pub const MARCH_STEPS: RangeInclusive<i32> = 4..=128;
 /// March steps from each view sample toward the sun; the shader clamps to the same bounds.
@@ -181,6 +183,82 @@ impl CloudSettings {
         self.offset = centre;
         self.scale = half_extents / BOX_EXTENT_PER_SCALE;
     }
+}
+
+/// `drawn_sky.slang`'s `SKYBOX_DISABLED`: the navy the switched-off sky shows.
+pub const SKY_OFF_DISPLAY: Vec3 = Vec3::new(0.0, 0.0, 0.5);
+/// Texels sampled per face edge at most when a cube map is averaged.
+pub const CUBEMAP_AVERAGE_EDGE: u32 = 64;
+
+/// The mean radiance of the drawn sky over its upper and its lower hemisphere, `CloudAmbient` in the shader.
+/// The march scatters it isotropically, so a cloud lit by it alone is as bright as that sky.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CloudAmbient {
+    pub top: Vec3,
+    pub bottom: Vec3,
+}
+
+impl CloudAmbient {
+    /// The switched-off sky: the navy, as the sky pass draws it.
+    pub fn sky_off() -> Self {
+        let navy = SKY_OFF_DISPLAY.to_array().map(aces_tonemap_inverse).into();
+        Self {
+            top: navy,
+            bottom: navy,
+        }
+    }
+
+    /// The cube map as the sky pass draws it: six square RGBA8 sRGB faces of `size` texels, in upload order (+X, -X,
+    /// +Y, -Y, +Z, -Z); sRGB-decoded, untonemapped and averaged per hemisphere. A side face's upper rows look up.
+    /// Short faces average nothing, so they give the zero ambient.
+    pub fn of_cubemap(faces: [&[u8]; 6], size: u32) -> Self {
+        let edge = size as usize;
+        let face_len = edge * edge * 4;
+        if edge == 0 || faces.iter().any(|face| face.len() < face_len) {
+            return Self::default();
+        }
+        let stride = (size / CUBEMAP_AVERAGE_EDGE).max(1) as usize;
+        let mut sums = [[0.0f64; 3]; 2];
+        let mut counts = [0.0f64; 2];
+        for (index, face) in faces.iter().enumerate() {
+            for row in (0..edge).step_by(stride) {
+                let v = (row as f32 + 0.5) / size as f32;
+                // A side face's row through its centre counts toward both hemispheres.
+                let weights = match index {
+                    2 => [1.0, 0.0],
+                    3 => [0.0, 1.0],
+                    _ if v < 0.5 => [1.0, 0.0],
+                    _ if v > 0.5 => [0.0, 1.0],
+                    _ => [0.5, 0.5],
+                };
+                for column in (0..edge).step_by(stride) {
+                    let texel = (row * edge + column) * 4;
+                    let radiance = [0, 1, 2]
+                        .map(|c| f64::from(aces_tonemap_inverse(srgb_to_linear(face[texel + c]))));
+                    for (half, weight) in weights.into_iter().enumerate() {
+                        for (sum, channel) in sums[half].iter_mut().zip(radiance) {
+                            *sum += channel * weight;
+                        }
+                        counts[half] += weight;
+                    }
+                }
+            }
+        }
+        Self {
+            top: mean(sums[0], counts[0]),
+            bottom: mean(sums[1], counts[1]),
+        }
+    }
+}
+
+/// The mean of a hemisphere's sum, over at least one sample.
+fn mean(sum: [f64; 3], count: f64) -> Vec3 {
+    let n = count.max(1.0);
+    Vec3::new(
+        (sum[0] / n) as f32,
+        (sum[1] / n) as f32,
+        (sum[2] / n) as f32,
+    )
 }
 
 #[cfg(test)]
@@ -402,5 +480,56 @@ mod tests {
             ..clouds
         };
         assert_eq!(still.params_at(1.0e6), still.params());
+    }
+}
+
+#[cfg(test)]
+mod ambient_tests {
+    use super::*;
+
+    /// Six square faces of one flat sRGB colour each, `size` texels on a side.
+    fn solid_faces(size: usize, colours: [[u8; 4]; 6]) -> Vec<Vec<u8>> {
+        colours
+            .iter()
+            .map(|colour| colour.repeat(size * size))
+            .collect()
+    }
+
+    fn views(faces: &[Vec<u8>]) -> [&[u8]; 6] {
+        std::array::from_fn(|i| faces[i].as_slice())
+    }
+
+    #[test]
+    fn a_solid_cube_averages_to_each_hemisphere_its_faces_radiance() {
+        let (grey, blue, red) = ([128, 128, 128, 255], [0, 0, 255, 255], [255, 0, 0, 255]);
+        let faces = solid_faces(1, [grey, grey, blue, red, grey, grey]);
+        let ambient = CloudAmbient::of_cubemap(views(&faces), 1);
+        let grey_radiance = aces_tonemap_inverse(srgb_to_linear(128));
+        let full = aces_tonemap_inverse(1.0);
+        // The side faces' single row lies on the horizon, so it counts half toward each hemisphere.
+        let expected_top = (Vec3::new(0.0, 0.0, full) + Vec3::splat(grey_radiance) * 2.0) / 3.0;
+        let expected_bottom = (Vec3::new(full, 0.0, 0.0) + Vec3::splat(grey_radiance) * 2.0) / 3.0;
+        assert!(ambient.top.abs_diff_eq(expected_top, 1e-4), "{ambient:?}");
+        assert!(
+            ambient.bottom.abs_diff_eq(expected_bottom, 1e-4),
+            "{ambient:?}"
+        );
+    }
+
+    #[test]
+    fn the_navy_is_the_radiance_of_the_switched_off_sky() {
+        let off = CloudAmbient::sky_off();
+        assert_eq!(off.top, off.bottom);
+        assert!((off.top.z - aces_tonemap_inverse(0.5)).abs() < 1e-6);
+        assert_eq!((off.top.x, off.top.y), (0.0, 0.0));
+    }
+
+    #[test]
+    fn short_faces_give_the_zero_ambient() {
+        let faces = solid_faces(2, [[9, 9, 9, 255]; 6]);
+        let mut views = views(&faces);
+        views[3] = &faces[3][..8];
+        assert_eq!(CloudAmbient::of_cubemap(views, 2), CloudAmbient::default());
+        assert_eq!(CloudAmbient::of_cubemap(views, 0), CloudAmbient::default());
     }
 }

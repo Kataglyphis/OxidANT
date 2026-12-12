@@ -3,15 +3,13 @@
 
 use glam::Vec3;
 pub use kataglyphis_render_core::clouds::{
-    CloudParams, CloudSettings, BOX_EXTENT_PER_SCALE, CIRRUS_RANGE, COVERAGE_RANGE, DENSITY_RANGE,
-    LIGHT_STEPS, MARCH_STEPS, NOISE_PERIOD, OFFSET_RANGE, PILLOWNESS_RANGE, SCALE_RANGE,
-    WIND_RANGE,
+    CloudAmbient, CloudParams, CloudSettings, BOX_EXTENT_PER_SCALE, CIRRUS_RANGE, COVERAGE_RANGE,
+    DENSITY_RANGE, LIGHT_STEPS, MARCH_STEPS, NOISE_PERIOD, OFFSET_RANGE, PILLOWNESS_RANGE,
+    SCALE_RANGE, WIND_RANGE,
 };
 
 use crate::asset::skybox::CubemapFaces;
 use crate::render::ibl::{SKY_GROUND, SKY_HORIZON, SKY_ZENITH};
-use crate::render::texture::srgb_to_linear;
-use crate::render::tonemap::aces_tonemap_inverse;
 
 /// Texels per axis of the noise volume; the shader's `NOISE_VOLUME_EXTENT`.
 pub const NOISE_VOLUME_EXTENT: u32 = 128;
@@ -20,79 +18,33 @@ pub const NOISE_WORKGROUP_SIZE: [u32; 3] = [8, 8, 4];
 /// The noise volume's texel format, the C++ engine's `R16G16B16A16Sfloat`; WebGPU writes it write-only.
 pub const NOISE_VOLUME_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
-/// `drawn_sky.slang`'s `SKYBOX_DISABLED`: the navy the switched-off sky shows.
-const SKY_OFF_DISPLAY: Vec3 = Vec3::new(0.0, 0.0, 0.5);
-/// Texels sampled per face edge at most when a cube map is averaged.
-const CUBEMAP_AVERAGE_EDGE: u32 = 64;
-
-/// The mean radiance of the drawn sky over its upper and its lower hemisphere, `CloudAmbient` in the shader.
-/// The march scatters it isotropically, so a cloud lit by it alone is as bright as that sky.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CloudAmbient {
-    pub top: Vec3,
-    pub bottom: Vec3,
+/// The procedural sky's ambient: `sky_gradient` averaged per hemisphere over solid angle, the integrals of pow(y, 0.7)
+/// and clamp(3y, 0, 1).
+pub fn analytic_sky_ambient() -> CloudAmbient {
+    let [horizon, zenith, ground] = [SKY_HORIZON, SKY_ZENITH, SKY_GROUND].map(Vec3::from);
+    CloudAmbient {
+        top: horizon.lerp(zenith, 1.0 / 1.7),
+        bottom: horizon.lerp(ground, 5.0 / 6.0),
+    }
 }
 
-impl CloudAmbient {
-    /// The procedural sky: `sky_gradient` averaged per hemisphere over solid angle, the integrals of pow(y, 0.7) and clamp(3y, 0, 1).
-    pub fn analytic_sky() -> Self {
-        let [horizon, zenith, ground] = [SKY_HORIZON, SKY_ZENITH, SKY_GROUND].map(Vec3::from);
-        Self {
-            top: horizon.lerp(zenith, 1.0 / 1.7),
-            bottom: horizon.lerp(ground, 5.0 / 6.0),
-        }
-    }
-
-    /// The switched-off sky: the navy, as the sky pass draws it.
-    pub fn sky_off() -> Self {
-        let navy = SKY_OFF_DISPLAY.to_array().map(aces_tonemap_inverse).into();
-        Self {
-            top: navy,
-            bottom: navy,
-        }
-    }
-
-    /// The cube map as the sky pass draws it, sRGB-decoded and untonemapped, averaged per hemisphere.
-    /// Every face spans one sixth of the sphere; the side faces' upper rows look up.
-    pub fn of_cubemap(faces: &CubemapFaces) -> Self {
-        let size = faces.size.max(1) as usize;
-        let stride = (faces.size / CUBEMAP_AVERAGE_EDGE).max(1) as usize;
-        let mut sums = [Vec3::ZERO; 2];
-        let mut counts = [0.0f32; 2];
-        for face in 0..6 {
-            for row in (0..size).step_by(stride) {
-                let v = (row as f32 + 0.5) / size as f32;
-                // Faces +X, -X, +Y, -Y, +Z, -Z; a side face's row through its centre counts toward both.
-                let weights = match face {
-                    2 => [1.0, 0.0],
-                    3 => [0.0, 1.0],
-                    _ if v < 0.5 => [1.0, 0.0],
-                    _ if v > 0.5 => [0.0, 1.0],
-                    _ => [0.5, 0.5],
-                };
-                for column in (0..size).step_by(stride) {
-                    let texel = (face * size * size + row * size + column) * 4;
-                    let radiance: Vec3 = std::array::from_fn(|c| {
-                        aces_tonemap_inverse(srgb_to_linear(faces.rgba8[texel + c]))
-                    })
-                    .into();
-                    for ((sum, count), weight) in sums.iter_mut().zip(&mut counts).zip(weights) {
-                        *sum += radiance * weight;
-                        *count += weight;
-                    }
-                }
-            }
-        }
-        Self {
-            top: sums[0] / counts[0].max(1.0),
-            bottom: sums[1] / counts[1].max(1.0),
-        }
-    }
+/// The cube map's ambient: the drawn sky's six faces, averaged by `render_core`'s one implementation.
+pub fn cubemap_cloud_ambient(faces: &CubemapFaces) -> CloudAmbient {
+    let face_len = faces.size as usize * faces.size as usize * 4;
+    let face = |index: usize| {
+        faces
+            .rgba8
+            .get(index * face_len..(index + 1) * face_len)
+            .unwrap_or(&[][..])
+    };
+    CloudAmbient::of_cubemap(std::array::from_fn(face), faces.size)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::texture::srgb_to_linear;
+    use crate::render::tonemap::aces_tonemap_inverse;
 
     #[test]
     fn the_noise_dispatch_tiles_the_volume_within_webgpus_workgroup_limit() {
@@ -122,7 +74,7 @@ mod tests {
             sums[half] += Vec3::new(texel[0], texel[1], texel[2]) * latitude.cos();
             weights[half] += latitude.cos();
         }
-        let ambient = CloudAmbient::analytic_sky();
+        let ambient = analytic_sky_ambient();
         assert!(ambient.top.abs_diff_eq(sums[0] / weights[0], 2e-3));
         assert!(ambient.bottom.abs_diff_eq(sums[1] / weights[1], 2e-3));
     }
@@ -133,7 +85,7 @@ mod tests {
         let red = [255, 0, 0, 255];
         let grey = [128, 128, 128, 255];
         let faces = CubemapFaces::solid([grey, grey, blue, red, grey, grey]);
-        let ambient = CloudAmbient::of_cubemap(&faces);
+        let ambient = cubemap_cloud_ambient(&faces);
         let grey_radiance = aces_tonemap_inverse(srgb_to_linear(128));
         let full = aces_tonemap_inverse(1.0);
         // The side faces' single row lies on the horizon, so it counts half toward each hemisphere.

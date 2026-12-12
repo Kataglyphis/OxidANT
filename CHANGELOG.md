@@ -24,6 +24,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - ASTC 4x4 decodes through basisu's ASTC decoder, which the build already carries.
 - ETC2 RGB8 and its punch-through alpha (8-byte blocks) are still refused; no `CompressedFormat` holds them.
 
+### Changed (2026-12-12, the cloud ambient's cube average and navy move to render_core, for every renderer)
+
+- `render_core::color` holds the ACES tonemap pair and `srgb_to_linear`, moved from the webgpu renderer's `tonemap.rs`
+  and `assets::levels`; both re-export them under their old paths.
+- `render_core::clouds::CloudAmbient::of_cubemap` averages six square cube faces per hemisphere, reading at most 64
+  texels an edge; `sky_off` is the navy the switched-off sky shows. The webgpu renderer's cloud ambient calls both.
+- The cxx bridge's `cloud_ambient` module hands both to BeschleunigerBallett's C++ engine, which keeps its own face
+  decode for the GPU upload.
+
 ### Changed (2026-12-07, the Pi's CSI camera in the webcam engine, TP-W5.4)
 
 - `kataglyphis_media::libcamera` holds ObservANT's `libcamerasrc` caps (RGB from the ISP at the asked size and

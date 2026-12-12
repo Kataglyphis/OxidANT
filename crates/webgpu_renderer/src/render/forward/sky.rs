@@ -6,7 +6,7 @@ use crate::asset::skybox::CubemapFaces;
 use crate::context::GpuContext;
 use crate::render::bind_layout;
 use crate::render::buffer_desc;
-use crate::render::clouds::CloudAmbient;
+use crate::render::clouds::{analytic_sky_ambient, cubemap_cloud_ambient, CloudAmbient};
 use crate::render::pipeline_desc;
 
 #[repr(C)]
@@ -136,7 +136,7 @@ impl ForwardRenderer {
     /// Shows `faces` as the skybox from the next frame on, the C++ engine's cube map.
     pub fn set_skybox(&mut self, gpu: &GpuContext, faces: &CubemapFaces) {
         let view = create_cube_view(gpu, faces);
-        self.sky.cubemap_ambient = CloudAmbient::of_cubemap(faces);
+        self.sky.cubemap_ambient = cubemap_cloud_ambient(faces);
         self.sky.bind(&gpu.device, Some(view));
     }
 
@@ -162,7 +162,7 @@ impl ForwardRenderer {
     /// What the clouds scatter as ambient: the mean radiance of the sky this frame draws.
     pub(super) fn cloud_ambient(&self) -> CloudAmbient {
         match self.sky_mode() {
-            SkyMode::Procedural => CloudAmbient::analytic_sky(),
+            SkyMode::Procedural => analytic_sky_ambient(),
             SkyMode::Cubemap => self.sky.cubemap_ambient,
             SkyMode::Off => CloudAmbient::sky_off(),
         }

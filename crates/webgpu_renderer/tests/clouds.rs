@@ -4,7 +4,7 @@
 use glam::{Mat4, Quat, Vec3};
 use kataglyphis_webgpu_renderer::asset::skybox::CubemapFaces;
 use kataglyphis_webgpu_renderer::render::clouds::{
-    CloudAmbient, CloudSettings, NOISE_VOLUME_EXTENT,
+    cubemap_cloud_ambient, CloudAmbient, CloudSettings, NOISE_VOLUME_EXTENT,
 };
 use kataglyphis_webgpu_renderer::render::forward::ShaderSources;
 use kataglyphis_webgpu_renderer::render::fxaa::FxaaMode;
@@ -829,7 +829,7 @@ fn the_cloud_ambient_is_the_drawn_sky() {
     let faces = CubemapFaces::solid([[200, 120, 40, 255]; 6]);
     renderer.set_skybox(&gpu, &faces);
     let cases = [
-        ("cube map", true, CloudAmbient::of_cubemap(&faces)),
+        ("cube map", true, cubemap_cloud_ambient(&faces)),
         ("navy", false, CloudAmbient::sky_off()),
     ];
     for (name, skybox_enabled, ambient) in cases {

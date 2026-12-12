@@ -22,6 +22,7 @@ fn every_bridge_file_keeps_the_contract() {
         stems,
         [
             "camera",
+            "cloud_ambient",
             "diagnostics",
             "gltf",
             "parity",
@@ -54,6 +55,7 @@ fn every_bridge_file_keeps_the_contract() {
             "model_credit",
             "native_startup_preset",
             "new_auto_scaler",
+            "of_cubemap",
             "orbit_controls",
             "orbit_reach",
             "oxidant_version",
@@ -65,6 +67,7 @@ fn every_bridge_file_keeps_the_contract() {
             "render_scale_ranges",
             "sanitize",
             "setting_ranges",
+            "sky_off",
             "take_log_records",
             "update",
             "zoomed_radius"
