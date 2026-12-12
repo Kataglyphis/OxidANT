@@ -30,8 +30,9 @@ on 2026-09-15, verbatim. Nothing was deleted.
   and `assets::levels`; both re-export them under their old paths.
 - `render_core::clouds::CloudAmbient::of_cubemap` averages six square cube faces per hemisphere, reading at most 64
   texels an edge; `sky_off` is the navy the switched-off sky shows. The webgpu renderer's cloud ambient calls both.
-- The cxx bridge's `cloud_ambient` module hands both to BeschleunigerBallett's C++ engine, which keeps its own face
-  decode for the GPU upload.
+- `kataglyphis_assets::skybox` decodes the six skybox faces, moved from the webgpu renderer, which re-exports them.
+  The cxx bridge's `skybox` module hands the decoded faces to BeschleunigerBallett's C++ engine, and its
+  `cloud_ambient` module hands both averages over.
 
 ### Changed (2026-12-07, the Pi's CSI camera in the webcam engine, TP-W5.4)
 

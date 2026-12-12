@@ -28,7 +28,8 @@ fn every_bridge_file_keeps_the_contract() {
             "parity",
             "quality",
             "render_scale",
-            "settings"
+            "settings",
+            "skybox"
         ],
         "BeschleunigerBallett lists each in corrosion_add_cxxbridge"
     );
@@ -47,6 +48,7 @@ fn every_bridge_file_keeps_the_contract() {
             "default_render_scale",
             "default_scene_settings",
             "frame_scene",
+            "load_faces",
             "load_failed_text",
             "load_gltf_flat",
             "load_gltf_flat_with",
