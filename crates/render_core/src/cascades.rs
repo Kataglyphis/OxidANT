@@ -57,8 +57,8 @@ pub fn fit_cascades(
     settings: &ShadowSettings,
     scene_bounds: Option<(Vec3, Vec3)>,
 ) -> CascadeFit {
-    // Zero or less fits the far plane, as split_distances reads it; sanitized() would raise it to the slider's minimum.
-    let far_plane = settings.distance <= 0.0;
+    // A finite distance of zero or less fits the far plane; non-finite ones take the default.
+    let far_plane = settings.distance.is_finite() && settings.distance <= 0.0;
     let mut settings = settings.sanitized();
     if far_plane {
         settings.distance = 0.0;

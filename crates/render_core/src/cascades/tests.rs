@@ -225,6 +225,13 @@ fn a_zero_distance_fits_the_far_plane_not_the_slider_minimum() {
     let whole = fit_cascades(&lens, LIGHT, &settings(3, lens.far, 0.0), None);
     assert_eq!(far.splits[2], lens.far);
     assert_eq!(far.splits, whole.splits);
+    // Non-finite distances take the default, as the C++ path did, not the far plane.
+    let default = crate::shadow_settings::DEFAULT_SHADOW_DISTANCE;
+    let fallback = fit_cascades(&lens, LIGHT, &settings(3, default, 0.0), None);
+    for distance in [f32::NEG_INFINITY, f32::INFINITY, f32::NAN] {
+        let fit = fit_cascades(&lens, LIGHT, &settings(3, distance, 0.0), None);
+        assert_eq!(fit.splits, fallback.splits, "distance {distance}");
+    }
 }
 
 #[test]
