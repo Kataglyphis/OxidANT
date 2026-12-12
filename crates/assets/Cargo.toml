@@ -17,6 +17,8 @@ bevy_mikktspace = "1"
 # `image_decode`'s formats for both renderers; PSD and PIC stay with the C++ engine's stb. `webp` is pure Rust.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tga", "gif", "pnm", "hdr", "webp"] }
 ktx2 = "0.5"
+# The ETC2 CPU decoder for adapters without TEXTURE_COMPRESSION_ETC2; its own crate, with no dependencies.
+kataglyphis_etc2_decode = { path = "../etc2_decode" }
 # Pure Rust for wasm32; no zstd feature, whose ruzstd 0.7 has RUSTSEC-2026-0344: ktx2_zstd.rs inflates.
 basisu = { version = "0.1", default-features = false, features = ["std"] }
 # Zstandard KTX2 levels; 0.9.1 bounds a block's output (RUSTSEC-2026-0344). No `hash`: frame checksums go unchecked.
