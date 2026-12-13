@@ -26,6 +26,7 @@ fn every_bridge_file_keeps_the_contract() {
             "cloud_ambient",
             "diagnostics",
             "gltf",
+            "light_tiles",
             "parity",
             "quality",
             "render_scale",
@@ -46,6 +47,7 @@ fn every_bridge_file_keeps_the_contract() {
     assert_eq!(
         all,
         [
+            "bin",
             "default_render_scale",
             "default_scene_settings",
             "find_photo_sun",
@@ -60,6 +62,7 @@ fn every_bridge_file_keeps_the_contract() {
             "model_credit",
             "native_startup_preset",
             "new_auto_scaler",
+            "new_tile_light_binner",
             "of_cubemap",
             "orbit_controls",
             "orbit_reach",
@@ -76,6 +79,7 @@ fn every_bridge_file_keeps_the_contract() {
             "sky_off",
             "take_log_records",
             "update",
+            "write_grid",
             "zoomed_radius"
         ]
     );

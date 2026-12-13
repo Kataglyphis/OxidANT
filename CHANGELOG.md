@@ -13,6 +13,23 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-13, the tile-light grid moves to render_core and is bridged, so the C++ consumer tiles its lights)
+
+- `kataglyphis_render_core::tile_grid` holds the punctual lights' tile binning, moved from the webgpu renderer, which
+  re-exports it under `render::tile_grid`. It takes the packed rows as a slice, and its scratch exposes `grid()`,
+  `indices()` and `tiles()`.
+- More than `MAX_LIGHTS_PER_TILE` lights that reach every tile return no tiles, which shades every light, as each
+  overflowing tile did, without visiting every tile. The renderer now bins before it writes the frame uniforms, so
+  that empty grid reaches `cascade_splits.zw`.
+- `limits.slang` holds `LIGHT_TILE_SIZE`, `MAX_LIGHTS_PER_TILE` and `MAX_PUNCTUAL_LIGHTS`, read through
+  `shader_limits`; `forward_lighting.slang`'s copies and the two tests that parsed them are gone.
+- `shaders/common/light_tiles.slang` holds the grid lookup (`tile_lights`, `tile_light_index`) behind an
+  `ITileLightGrid`; the forward and deferred passes loop through it, and its vector kernel checks both targets.
+- `cxx_bridge/src/light_tiles.rs` bridges the binning: an opaque `TileLightBinner` with `bin` and `write_grid` into
+  the caller's slices.
+- `tiled_lights_match_the_all_lights_loop` renders a lattice, an overflowing cluster and an unbounded light tiled and
+  with the hidden `set_untiled_lights` switch, and requires the same pixels.
+
 ### Added (2026-12-05, a stored ETC2 RGBA8 or ASTC 4x4 KTX2 loads, and decodes on the CPU where the adapter lacks it)
 
 - `ktx2_loader` takes vkFormats 151/152 (ETC2 RGBA8) and 157/158 (ASTC 4x4) as stored blocks. Where the adapter samples
