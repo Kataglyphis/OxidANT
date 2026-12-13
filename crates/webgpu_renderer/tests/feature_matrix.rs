@@ -1297,7 +1297,11 @@ fn an_opaque_cloud_shadow_matches_a_cascade_shadow() {
         return;
     };
     let scene = scene("cube_on_plane.gltf");
-    let camera = top_down();
+    // top_down looks from the sun's side, where the cube hides its own shadow.
+    let camera = OrbitCamera {
+        yaw_deg: 110.0,
+        ..top_down()
+    };
     for path in RasterPath::ALL {
         let mut renderer = plain(&gpu, &scene, path);
         cloud_shadow_rig(&mut renderer);
