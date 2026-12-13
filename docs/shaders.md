@@ -133,6 +133,13 @@ that breaks that target fails here before it reaches the pin. WebGPU writes
 `rgba16float` only through a write-only storage texture, which Slang emits from
 `[format("rgba16f")] WTexture3D`; an `RWTexture3D` would emit `read_write`.
 
+`common/cloud_shadow.slang` is both renderers' cloud shadow on the sun. A 512x512 r32float map holds the box's
+optical depth along the sun. `cloud_shadow_space` fits its orthographic frame to the box. `cloud_shadow_bake` fills
+one texel with `light_optical_depth`, at most `CLOUD_SHADOW_MAX_STEPS` steps. `cloud_sun_transmittance` blends four
+texels by hand, since core WebGPU filters no r32float. Off the shadow it returns 1 exactly. Inside the box only the
+chord ahead of the point counts. A non-finite texel lights. The path tracers call it through
+`ITracedScene::sun_transmittance`, in `sun_light_sample`. Raster multiplies the cascades' visibility by it.
+
 `common/shadow_pcf.slang` is the directional shadows' PCF kernel for both
 renderers. `pcf_visibility` compares each tap at the receiver plane's depth
 beneath it, which `receiver_plane_depth_slope` derives from the shading normal
@@ -253,9 +260,10 @@ checks this on the GPU and stays enabled.
 `tests/<module>_test.slang` runs every public function of `common/<module>.slang`
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
-`surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter` and `tonemappers` today. A generic's interface is a kernel's own struct, a
+`surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
+`tonemappers` and `cloud_shadow` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
-end after one bounce, and `sun_mask`'s a sky with one disk, alike at every mip. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
+end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes
 only what both targets share: the positions, x, each mapping's round trip through its inverse, and its
 distance from `tests/clip_y.slang`'s own top row per target, so a swapped `__target_switch` branch fails;

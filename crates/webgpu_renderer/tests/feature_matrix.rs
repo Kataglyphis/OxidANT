@@ -661,6 +661,7 @@ fn passes_in((path, mode): (RasterPath, RenderMode), fxaa: FxaaMode) -> Vec<&'st
                 | TimedPass::Histogram
                 | TimedPass::ExposureReduce
                 | TimedPass::Bloom
+                | TimedPass::CloudShadow
                 | TimedPass::Clouds
                 | TimedPass::Tonemap
         ),
@@ -1123,4 +1124,218 @@ fn the_timings_follow_every_switch_of_mode_and_path_within_four_frames() {
     renderer.fxaa = FxaaMode::Off;
     let reported = timed_after(&gpu, &mut renderer, 4);
     assert_eq!(reported, passes_in(MODES[1], FxaaMode::Off), "FXAA off");
+}
+
+/// Whether the ray from `origin` along `dir` passes through the box around `centre`, shrunk (or grown, if negative)
+/// by `inset` on every side: the slab test the shaders use.
+fn ray_hits_box(origin: Vec3, dir: Vec3, centre: Vec3, half: Vec3, inset: f32) -> bool {
+    let half = half - Vec3::splat(inset);
+    let inv = dir.recip();
+    let t1 = (centre - half - origin) * inv;
+    let t2 = (centre + half - origin) * inv;
+    let near = t1.min(t2).max_element();
+    let far = t1.max(t2).min_element();
+    near <= far && far > 0.0
+}
+
+/// The cloud-shadow rig: no ambient, no cascades, full strength, a dense box above the plane's far corner.
+const CLOUD_SHADOW_CENTRE: Vec3 = Vec3::new(-2.0, 3.0, -1.5);
+const CLOUD_SHADOW_HALF: Vec3 = Vec3::new(1.0, 0.4, 1.0);
+/// cube_on_plane.gltf's cube, which must not stand between a counted pixel and the sun.
+const CUBE_CENTRE: Vec3 = Vec3::new(0.0, 0.9, 0.0);
+const CUBE_HALF: Vec3 = Vec3::splat(0.5);
+
+fn cloud_shadow_sun() -> Vec3 {
+    Vec3::new(0.25, 1.0, 0.15).normalize()
+}
+
+fn cloud_shadow_rig(renderer: &mut ForwardRenderer) {
+    renderer.light_dir_ambient = cloud_shadow_sun().extend(0.0);
+    renderer.shadows.enabled = false;
+    renderer.shadows.strength = 1.0;
+    renderer.skybox_enabled = false;
+    let mut clouds = CloudSettings {
+        enabled: true,
+        coverage: 0.0,
+        ..CloudSettings::default()
+    };
+    clouds.place_box(CLOUD_SHADOW_CENTRE, CLOUD_SHADOW_HALF, 60.0);
+    renderer.clouds = clouds;
+}
+
+/// The plane's pixels the box shadows well inside its outline, and those it leaves lit well outside it; neither
+/// behind the cube from the sun.
+fn cloud_shadow_cores(
+    gpu: &GpuContext,
+    renderer: &ForwardRenderer,
+    camera: &OrbitCamera,
+) -> (Vec<usize>, Vec<usize>) {
+    let depth = renderer.read_depth_target(gpu).expect("depth readback");
+    let clip_to_world = camera.view_projection(1.0).inverse();
+    let sun = cloud_shadow_sun();
+    let (mut shadowed, mut lit) = (Vec::new(), Vec::new());
+    for (pixel, &d) in depth.iter().enumerate() {
+        let x = ((pixel % SIZE as usize) as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0;
+        let y = 1.0 - ((pixel / SIZE as usize) as f32 + 0.5) / SIZE as f32 * 2.0;
+        let world = clip_to_world.project_point3(Vec3::new(x, y, d));
+        if d >= 1.0
+            || world.y.abs() > 0.02
+            || ray_hits_box(world, sun, CUBE_CENTRE, CUBE_HALF, -0.2)
+        {
+            continue;
+        }
+        if ray_hits_box(world, sun, CLOUD_SHADOW_CENTRE, CLOUD_SHADOW_HALF, 0.15) {
+            shadowed.push(pixel);
+        } else if !ray_hits_box(world, sun, CLOUD_SHADOW_CENTRE, CLOUD_SHADOW_HALF, -0.15) {
+            lit.push(pixel);
+        }
+    }
+    (shadowed, lit)
+}
+
+/// The mean HDR luminance of `pixels`.
+fn mean_hdr_luminance(hdr: &[u16], pixels: &[usize]) -> f32 {
+    let sum: f32 = pixels
+        .iter()
+        .map(|&p| {
+            let [r, g, b] = [0, 1, 2].map(|c| half_to_f32(hdr[p * 4 + c]));
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        })
+        .sum();
+    sum / pixels.len().max(1) as f32
+}
+
+/// The HDR target after one frame of `renderer`'s mode, its path-traced mean started over.
+fn hdr_once(gpu: &GpuContext, renderer: &mut ForwardRenderer, camera: &OrbitCamera) -> Vec<u16> {
+    render_once(gpu, renderer, camera);
+    renderer.read_hdr_target(gpu).expect("HDR readback")
+}
+
+/// A dense box darkens the plane where it blocks the sun in every mode, and lights the rest as before; with the clouds
+/// off, or a box the coverage empties, the switch changes nothing.
+#[test]
+fn the_cloud_shadow_darkens_every_mode_and_an_empty_box_casts_none() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let scene = scene("cube_on_plane.gltf");
+    let camera = top_down();
+    for mode in MODES {
+        let mut renderer = plain_in(&gpu, &scene, mode);
+        cloud_shadow_rig(&mut renderer);
+        let shadowed = hdr_once(&gpu, &mut renderer, &camera);
+        let (core, lit) = cloud_shadow_cores(&gpu, &renderer, &camera);
+        renderer.clouds.shadows = false;
+        let bare = hdr_once(&gpu, &mut renderer, &camera);
+        assert!(
+            core.len() > PIXELS / 200 && lit.len() > PIXELS / 20,
+            "{mode:?}: the rig shows too little: {} shadowed, {} lit pixels",
+            core.len(),
+            lit.len()
+        );
+        let ratio = mean_hdr_luminance(&shadowed, &core) / mean_hdr_luminance(&bare, &core);
+        let lit_ratio = mean_hdr_luminance(&shadowed, &lit) / mean_hdr_luminance(&bare, &lit);
+        eprintln!("{mode:?}: shadow core at {ratio:.3} of its unshadowed light, the lit plane at {lit_ratio:.4}");
+        // The path tracer's bounce off the lit plane reaches the shadow too.
+        let most = if mode.1 == RenderMode::PathTraced {
+            0.35
+        } else {
+            0.2
+        };
+        assert!(
+            ratio < most,
+            "{mode:?}: the box's shadow keeps {ratio} of the sun"
+        );
+        if mode.1 == RenderMode::PathTraced {
+            assert!(
+                (lit_ratio - 1.0).abs() < 0.05,
+                "{mode:?}: the lit plane moved to {lit_ratio}"
+            );
+        } else {
+            let moved = lit
+                .iter()
+                .filter(|&&p| shadowed[p * 4..p * 4 + 3] != bare[p * 4..p * 4 + 3])
+                .count();
+            assert_eq!(
+                moved, 0,
+                "{mode:?}: the box shadowed pixels outside its footprint"
+            );
+        }
+
+        renderer.clouds.coverage = 1.0;
+        renderer.clouds.shadows = true;
+        let empty = hdr_once(&gpu, &mut renderer, &camera);
+        renderer.clouds.enabled = false;
+        let off = hdr_once(&gpu, &mut renderer, &camera);
+        renderer.clouds.shadows = false;
+        let off_unswitched = hdr_once(&gpu, &mut renderer, &camera);
+        if mode.1 == RenderMode::PathTraced {
+            let drift = |a: &[u16]| {
+                (mean_hdr_luminance(a, &core) / mean_hdr_luminance(&bare, &core) - 1.0).abs()
+            };
+            assert!(
+                drift(&empty) < 1e-3 && drift(&off) < 1e-3,
+                "{mode:?}: an empty or switched-off box shadows"
+            );
+        } else {
+            assert!(
+                empty == bare,
+                "{mode:?}: a box the coverage empties cast a shadow"
+            );
+            assert!(
+                off == off_unswitched,
+                "{mode:?}: the switch acts with the clouds off"
+            );
+        }
+    }
+}
+
+/// At the default strength and ambient, with the cascades on, an opaque cloud's shadow is as dark as the cube's.
+#[test]
+fn an_opaque_cloud_shadow_matches_a_cascade_shadow() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let scene = scene("cube_on_plane.gltf");
+    let camera = top_down();
+    for path in RasterPath::ALL {
+        let mut renderer = plain(&gpu, &scene, path);
+        cloud_shadow_rig(&mut renderer);
+        let defaults = ForwardRenderer::new(&gpu, SIZE, SIZE);
+        renderer.shadows = defaults.shadows;
+        renderer.light_dir_ambient.w = defaults.light_dir_ambient.w;
+        let hdr = hdr_once(&gpu, &mut renderer, &camera);
+        let (cloud_core, lit) = cloud_shadow_cores(&gpu, &renderer, &camera);
+        let depth = renderer.read_depth_target(&gpu).expect("depth readback");
+        let clip_to_world = camera.view_projection(1.0).inverse();
+        let sun = cloud_shadow_sun();
+        let cube_core: Vec<usize> = (0..PIXELS)
+            .filter(|&pixel| {
+                let x = ((pixel % SIZE as usize) as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0;
+                let y = 1.0 - ((pixel / SIZE as usize) as f32 + 0.5) / SIZE as f32 * 2.0;
+                let world = clip_to_world.project_point3(Vec3::new(x, y, depth[pixel]));
+                depth[pixel] < 1.0
+                    && world.y.abs() < 0.02
+                    && ray_hits_box(world, sun, CUBE_CENTRE, CUBE_HALF, 0.15)
+                    && !ray_hits_box(world, sun, CLOUD_SHADOW_CENTRE, CLOUD_SHADOW_HALF, -0.15)
+            })
+            .collect();
+        let lit_cube_free: Vec<usize> =
+            lit.into_iter().filter(|p| !cube_core.contains(p)).collect();
+        let [cloud, cube, open] = [&cloud_core, &cube_core, &lit_cube_free]
+            .map(|pixels| mean_hdr_luminance(&hdr, pixels));
+        eprintln!("{path:?}: cloud shadow {cloud:.4}, cube shadow {cube:.4}, open plane {open:.4}");
+        assert!(
+            cube_core.len() > 20 && cloud_core.len() > 20,
+            "{path:?}: too few pixels to compare"
+        );
+        assert!(
+            (cloud / cube - 1.0).abs() < 0.1,
+            "{path:?}: cloud {cloud} against cascade {cube}"
+        );
+        assert!(
+            cloud < open * 0.8,
+            "{path:?}: the cloud's shadow is not darker than the open plane"
+        );
+    }
 }

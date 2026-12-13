@@ -12,7 +12,8 @@ use crate::context::GpuContext;
 use crate::render::bind_layout;
 use crate::render::buffer_desc;
 use crate::render::clouds::{
-    CloudParams, NOISE_VOLUME_EXTENT, NOISE_VOLUME_FORMAT, NOISE_WORKGROUP_SIZE,
+    CloudParams, CLOUD_SHADOW_EXTENT, CLOUD_SHADOW_FORMAT, CLOUD_SHADOW_WORKGROUP,
+    NOISE_VOLUME_EXTENT, NOISE_VOLUME_FORMAT, NOISE_WORKGROUP_SIZE,
 };
 use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
@@ -37,14 +38,33 @@ struct CloudFrameUniforms {
     ambient_bottom: [f32; 4],
 }
 
-/// The march, upsample and noise pipelines with their layouts, from one pair of WGSL modules.
+/// The march, upsample, shadow-bake and noise pipelines with their layouts, from one pair of WGSL modules.
 pub(super) struct CloudPipelines {
     march: wgpu::RenderPipeline,
     march_layout: wgpu::BindGroupLayout,
     upsample: wgpu::RenderPipeline,
     upsample_layout: wgpu::BindGroupLayout,
+    shadow: wgpu::ComputePipeline,
+    shadow_layout: wgpu::BindGroupLayout,
     noise: wgpu::ComputePipeline,
     noise_layout: wgpu::BindGroupLayout,
+}
+
+/// What the cloud-shadow map was baked from: the clouds as packed, the wind's offset included, and the sun.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct CloudShadowKey {
+    params: CloudParams,
+    to_sun: [f32; 3],
+}
+
+/// The clouds' sun-space optical depth, made with the march and kept; every pass that lights the scene reads it.
+struct ShadowMap {
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    /// The bake's group: the march's uniforms, the noise volume and its sampler, and the map's write-only view.
+    bind_group: wgpu::BindGroup,
+    /// The key of the last recorded bake; `None` until one, and again after a shader reload.
+    baked: Option<CloudShadowKey>,
 }
 
 /// The noise volume, made the first frame clouds are on and kept, as the C++ engine keeps it.
@@ -81,8 +101,12 @@ pub(super) struct CloudPass {
     placeholder: wgpu::TextureView,
     /// What the march binds for the spread on a frame without one, which it then never reads.
     spread_placeholder: wgpu::TextureView,
+    /// What the lit passes bind before the map exists; the gate is off then, so they never read it.
+    shadow_placeholder: wgpu::TextureView,
     /// A shader reload's pipelines from before clouds first ran, which that first frame then builds on.
     reloaded: Option<CloudPipelines>,
+    /// Bakes recorded since the renderer was made, for the tests of when the map rebakes.
+    shadow_bakes: u64,
 }
 
 /// The single-sample depth and the forward path's MSAA spread beside it, which the march reads.
@@ -92,12 +116,13 @@ struct SceneDepths {
     spread: wgpu::TextureView,
 }
 
-/// The pipelines, the march's inputs and the noise volume it samples.
+/// The pipelines, the march's inputs, the noise volume it samples and the shadow map baked from it.
 struct March {
     pipelines: CloudPipelines,
     uniform_buffer: wgpu::Buffer,
     sampler: wgpu::Sampler,
     noise: NoiseVolume,
+    shadow: ShadowMap,
 }
 
 impl CloudPass {
@@ -111,8 +136,30 @@ impl CloudPass {
                 "cloud_spread_placeholder",
                 DEPTH_SPREAD_FORMAT,
             ),
+            shadow_placeholder: placeholder(
+                device,
+                "cloud_shadow_placeholder",
+                CLOUD_SHADOW_FORMAT,
+            ),
             reloaded: None,
+            shadow_bakes: 0,
         }
+    }
+
+    /// The map the lit passes read: the march's once clouds have run, else the placeholder.
+    pub(super) fn shadow_view(&self) -> &wgpu::TextureView {
+        self.march
+            .as_ref()
+            .map_or(&self.shadow_placeholder, |march| &march.shadow.view)
+    }
+
+    /// Whether the map still has to be baked for `key`, so the frame graph adds its row.
+    pub(super) fn shadow_pending(&self, key: Option<CloudShadowKey>) -> bool {
+        key.is_some()
+            && self
+                .march
+                .as_ref()
+                .is_some_and(|march| march.shadow.baked != key)
     }
 
     /// `march`, the frame's cloud target, or the placeholder on a frame without one.
@@ -143,6 +190,8 @@ impl CloudPass {
         march.noise.bind_group =
             noise_bind_group(device, &pipelines.noise_layout, &march.noise.view);
         march.noise.pending = true;
+        march.shadow.bind_group = shadow_bind_group(device, &pipelines.shadow_layout, march);
+        march.shadow.baked = None;
         march.pipelines = pipelines;
         if let Some(target) = self.target.as_mut() {
             target.bind_group = march_bind_group(device, march, &target.depths);
@@ -181,12 +230,15 @@ impl CloudPipelines {
         });
         let (march, march_layout) = march_pipeline(device, &module);
         let (upsample, upsample_layout) = upsample_pipeline(device, &module);
+        let (shadow, shadow_layout) = shadow_pipeline(device, &module);
         let (noise, noise_layout) = noise_pipeline(device, noise_wgsl);
         Self {
             march,
             march_layout,
             upsample,
             upsample_layout,
+            shadow,
+            shadow_layout,
             noise,
             noise_layout,
         }
@@ -205,17 +257,129 @@ impl CloudPipelines {
 impl March {
     fn new(device: &wgpu::Device, pipelines: CloudPipelines) -> Self {
         let noise = NoiseVolume::new(device, &pipelines.noise_layout);
+        let uniform_buffer = buffer_desc::uniform(
+            device,
+            "cloud_frame_uniforms",
+            std::mem::size_of::<CloudFrameUniforms>() as wgpu::BufferAddress,
+        );
+        let sampler = noise_sampler(device);
+        let texture = create_2d_texture(
+            device,
+            Some("cloud_shadow_map"),
+            CLOUD_SHADOW_EXTENT,
+            CLOUD_SHADOW_EXTENT,
+            CLOUD_SHADOW_FORMAT,
+            wgpu::TextureUsages::STORAGE_BINDING
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
+            1,
+            1,
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("cloud_shadow_bind_group"),
+            layout: &pipelines.shadow_layout,
+            entries: &shadow_entries(&uniform_buffer, &noise.view, &sampler, &view),
+        });
         Self {
             pipelines,
-            uniform_buffer: buffer_desc::uniform(
-                device,
-                "cloud_frame_uniforms",
-                std::mem::size_of::<CloudFrameUniforms>() as wgpu::BufferAddress,
-            ),
-            sampler: noise_sampler(device),
+            uniform_buffer,
+            sampler,
             noise,
+            shadow: ShadowMap {
+                texture,
+                view,
+                bind_group,
+                baked: None,
+            },
         }
     }
+}
+
+/// The bake's group 0, the march's bindings 0 to 2 and the map at 6, as `cs_cloud_shadow` declares them.
+fn shadow_entries<'a>(
+    uniforms: &'a wgpu::Buffer,
+    noise: &'a wgpu::TextureView,
+    sampler: &'a wgpu::Sampler,
+    map: &'a wgpu::TextureView,
+) -> [wgpu::BindGroupEntry<'a>; 4] {
+    [
+        wgpu::BindGroupEntry {
+            binding: 0,
+            resource: uniforms.as_entire_binding(),
+        },
+        wgpu::BindGroupEntry {
+            binding: 1,
+            resource: wgpu::BindingResource::TextureView(noise),
+        },
+        wgpu::BindGroupEntry {
+            binding: 2,
+            resource: wgpu::BindingResource::Sampler(sampler),
+        },
+        wgpu::BindGroupEntry {
+            binding: 6,
+            resource: wgpu::BindingResource::TextureView(map),
+        },
+    ]
+}
+
+/// The bake's group over `march`'s buffers and map, for a reload's layout.
+#[cfg(not(target_arch = "wasm32"))]
+fn shadow_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    march: &March,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("cloud_shadow_bind_group"),
+        layout,
+        entries: &shadow_entries(
+            &march.uniform_buffer,
+            &march.noise.view,
+            &march.sampler,
+            &march.shadow.view,
+        ),
+    })
+}
+
+/// `cs_cloud_shadow` over the march's uniforms, the noise volume and its sampler, and a write-only view of the map.
+fn shadow_pipeline(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+) -> (wgpu::ComputePipeline, wgpu::BindGroupLayout) {
+    let compute = wgpu::ShaderStages::COMPUTE;
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("cloud_shadow_bind_group_layout"),
+        entries: &[
+            bind_layout::uniform(0, compute),
+            bind_layout::texture(
+                1,
+                compute,
+                wgpu::TextureSampleType::Float { filterable: true },
+                wgpu::TextureViewDimension::D3,
+                false,
+            ),
+            bind_layout::sampler(2, compute, wgpu::SamplerBindingType::Filtering),
+            bind_layout::storage_texture(
+                6,
+                compute,
+                wgpu::StorageTextureAccess::WriteOnly,
+                CLOUD_SHADOW_FORMAT,
+                wgpu::TextureViewDimension::D2,
+            ),
+        ],
+    });
+    let pipeline_layout =
+        pipeline_desc::single_layout(device, "cloud_shadow_pipeline_layout", &layout);
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("cloud_shadow_pipeline"),
+        layout: Some(&pipeline_layout),
+        module: shader,
+        entry_point: Some("cs_cloud_shadow"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    (pipeline, layout)
 }
 
 /// `fs_main` over the uniforms, the noise volume and its sampler, and the scene depth.
@@ -479,10 +643,87 @@ impl ForwardRenderer {
             return;
         }
         let pass = &mut self.cloud_pass;
-        pass.march.get_or_insert_with(|| {
-            let shipped = || CloudPipelines::shipped(&gpu.device);
-            March::new(&gpu.device, pass.reloaded.take().unwrap_or_else(shipped))
+        if pass.march.is_some() {
+            return;
+        }
+        let shipped = || CloudPipelines::shipped(&gpu.device);
+        let pipelines = pass.reloaded.take().unwrap_or_else(shipped);
+        pass.march = Some(March::new(&gpu.device, pipelines));
+        // The lit passes' group 2 named the placeholder map until now.
+        self.post.rebuild_needed = true;
+    }
+
+    /// What this frame's cloud-shadow map must hold; `None` while the clouds cast no shadow.
+    pub(super) fn cloud_shadow_key(&self) -> Option<CloudShadowKey> {
+        let clouds = &self.clouds;
+        (clouds.enabled && clouds.shadows).then(|| CloudShadowKey {
+            params: clouds.params_at(self.cloud_time_seconds),
+            to_sun: self.to_sun().to_array(),
+        })
+    }
+
+    /// Whether the lit passes read the map this frame: a frame with shadowing clouds bakes it before they run.
+    pub(super) fn cloud_shadow_gate(&self) -> bool {
+        self.cloud_shadow_key().is_some() && self.cloud_pass.march.is_some()
+    }
+
+    /// Bakes the map when its key changed: once for still clouds, every frame the wind blows.
+    pub(super) fn encode_cloud_shadow(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &FrameView,
+    ) {
+        let key = self.cloud_shadow_key();
+        let uniforms = self.cloud_uniforms(view);
+        let scope = self.gpu_timing.scope(TimedPass::CloudShadow);
+        let Some(march) = self.cloud_pass.march.as_mut() else {
+            return;
+        };
+        gpu.queue
+            .write_buffer(&march.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("cloud_shadow_pass"),
+            timestamp_writes: scope.compute_writes(0, 1),
         });
+        pass.set_pipeline(&march.pipelines.shadow);
+        pass.set_bind_group(0, &march.shadow.bind_group, &[]);
+        let groups = CLOUD_SHADOW_EXTENT / CLOUD_SHADOW_WORKGROUP;
+        pass.dispatch_workgroups(groups, groups, 1);
+        march.shadow.baked = key;
+        self.cloud_pass.shadow_bakes += 1;
+    }
+
+    /// How many times the cloud-shadow map was baked, for the tests of when it rebakes.
+    #[doc(hidden)]
+    pub fn cloud_shadow_bakes(&self) -> u64 {
+        self.cloud_pass.shadow_bakes
+    }
+
+    /// The cloud-shadow map's optical depths, row-major; `None` before clouds first ran.
+    /// Stalls on a readback of 1 MiB, so tests and diagnostics only.
+    #[doc(hidden)]
+    pub fn read_cloud_shadow(&self, gpu: &GpuContext) -> anyhow::Result<Option<Vec<f32>>> {
+        let Some(march) = self.cloud_pass.march.as_ref() else {
+            return Ok(None);
+        };
+        let region = TextureRegion {
+            aspect: wgpu::TextureAspect::All,
+            width: CLOUD_SHADOW_EXTENT,
+            height: CLOUD_SHADOW_EXTENT,
+            layers: 1,
+            texel_bytes: 4,
+        };
+        let bytes = read_texture(gpu, &march.shadow.texture, &region)?;
+        Ok(Some(bytemuck::pod_collect_to_vec(&bytes)))
+    }
+
+    /// Towards the sun, unit; straight up when the light has no direction.
+    fn to_sun(&self) -> Vec3 {
+        self.light_dir_ambient
+            .truncate()
+            .try_normalize()
+            .unwrap_or(Vec3::Y)
     }
 
     /// The march's groups over this frame's depths and half-resolution target, unless they are bound already.
@@ -531,11 +772,7 @@ impl ForwardRenderer {
         encoder: &mut wgpu::CommandEncoder,
         view: &FrameView,
     ) {
-        // Only the forward path resolves MSAA, so only its full-resolution frames have a spread to march to.
-        let spread = !self.drawn_mode().is_traced()
-            && self.raster_path == RasterPath::Forward
-            && !self.clouds.half_resolution;
-        let uniforms = self.cloud_uniforms(view, spread);
+        let uniforms = self.cloud_uniforms(view);
         let pass = &self.cloud_pass;
         let (Some(march), Some(target)) = (pass.march.as_ref(), pass.target.as_ref()) else {
             return;
@@ -562,13 +799,13 @@ impl ForwardRenderer {
         }
     }
 
-    /// The camera, the sun and the cloud settings as `cloud_march.slang` reads them.
-    fn cloud_uniforms(&self, view: &FrameView, spread: bool) -> CloudFrameUniforms {
-        let to_sun = self
-            .light_dir_ambient
-            .truncate()
-            .try_normalize()
-            .unwrap_or(Vec3::Y);
+    /// The camera, the sun and the cloud settings as `cloud_march.slang` reads them; the bake writes the same.
+    fn cloud_uniforms(&self, view: &FrameView) -> CloudFrameUniforms {
+        // Only the forward path resolves MSAA, so only its full-resolution frames have a spread to march to.
+        let spread = !self.drawn_mode().is_traced()
+            && self.raster_path == RasterPath::Forward
+            && !self.clouds.half_resolution;
+        let to_sun = self.to_sun();
         let colour = self.light_color_intensity;
         let ambient = self.cloud_ambient();
         CloudFrameUniforms {

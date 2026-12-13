@@ -1,10 +1,12 @@
 import ambient;
 import brdf;
 import cascade_visibility;
+import cloud_shadow;
 import limits;
 import punctual_light;
 import punctual_shadow;
 __exported import surface_lighting;
+import volumetric_clouds;
 
 // The lighting forward.slang's forward and deferred lighting passes share, so the two paths cannot drift apart.
 
@@ -28,6 +30,8 @@ struct FrameUniforms
     float4 shadow_view_dir;    // xyz: camera forward, the axis the splits are measured on
     float4 shadow_bias_scale;  // xyz: per cascade, the C++ box's depth range over this one's
     float4 ambient_occlusion;  // x: SSAO strength (0 off), yz: 1 / the scene targets' size
+    float4 cloud_shadow_gate;  // x: 1 while the clouds shadow the sun, so cloudShadowMap holds this frame's bake
+    CloudParams cloud_params;  // the clouds as the cloud march's CloudFrame packs them
 };
 
 struct IblParams
@@ -49,6 +53,8 @@ struct IblParams
 // SSAO's half-resolution occlusion of this frame's depth, which only the ambient and IBL light take.
 [vk::binding(1, 2)] Texture2D<float4> ambientOcclusionTex;
 [vk::binding(2, 2)] SamplerState ambientOcclusionSampler;
+// cloud_shadow.slang's optical depth towards the sun, unfilterable; a 1x1 stand-in while the gate is off.
+[vk::binding(3, 2)] Texture2D<float> cloudShadowMap;
 
 // One group for the lights and their tile grid: WebGPU allows 4 bind groups (maxBindGroups), so no group 4.
 [vk::binding(0, 3)] StructuredBuffer<float4> punctualLights;
@@ -109,6 +115,24 @@ float shadow_visibility(float3 worldPos, float3 n, float nDotL)
     CascadeTaps taps = { float(found.cascade) };
     return cascade_visibility(taps, light_space_for(found.cascade), found.hit, n, nDotL,
         bias_scale_for(found.cascade), float2(1.0 / float(shadowWidth), 1.0 / float(shadowHeight)), radius);
+}
+
+// This frame's cloud-shadow map, read texel by texel.
+struct FrameCloudShadowTexels : ICloudShadowTexels
+{
+    float optical_depth(int2 texel)
+    {
+        return cloudShadowMap.Load(int3(texel, 0));
+    }
+}
+
+// The sun's share the clouds let through, exactly 1 without them; it scales the cascades', so the strength mixes both.
+float frame_cloud_transmittance(float3 worldPos, float3 toLight)
+{
+    if (frame.cloud_shadow_gate.x < 0.5)
+        return 1.0;
+    FrameCloudShadowTexels texels;
+    return cloud_sun_transmittance(texels, cloud_unpack(frame.cloud_params), toLight, worldPos);
 }
 
 // This pass's 2D array of cube faces, one 2x2 PCF tap of a light's slot.
@@ -220,7 +244,7 @@ float3 shade_surface(SurfacePoint s, float4 fragCoord, bool blended)
 
     float3 directLight = brdf_direct(s.n, v, l, s.albedo, s.metallic, s.roughness, f0, radiance, energy);
     // Per fragment: a per-vertex depth interpolates too far inside big triangles, picking coarse cascades.
-    float visibility = shadow_visibility(s.position, s.n, nDotL);
+    float visibility = shadow_visibility(s.position, s.n, nDotL) * frame_cloud_transmittance(s.position, l);
 
     float3 punctual = punctual_lighting(s.position, s.n, v, s.albedo, s.metallic, s.roughness, f0, energy, fragCoord);
     float3 ambient = ibl_ambient(s, v, f0, energy, frame_occlusion(fragCoord, blended));

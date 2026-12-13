@@ -2,6 +2,7 @@
 
 use super::dispatch::TraceDispatch;
 use crate::context::GpuContext;
+use crate::render::clouds::CloudParams;
 use crate::render::forward::{DEPTH_FORMAT, HDR_FORMAT};
 use crate::render::gpu_timing::PassScope;
 use crate::render::pipeline_desc;
@@ -34,6 +35,10 @@ pub struct TraceFrameUniforms {
     pub lights: [u32; 4],
     /// The photo sky's yaw about up in x; a camera miss turns its cube lookup by it, as `sky.slang` does.
     pub sky_turn: [f32; 4],
+    /// x: 1 while the clouds shadow the sun, so [`TraceLights::cloud_shadow`] holds this frame's bake.
+    pub cloud_shadow_gate: [f32; 4],
+    /// The clouds as the cloud march packs them, which `cloud_unpack` reads in the shader.
+    pub cloud_params: CloudParams,
 }
 
 /// `TraceTile` in `trace_shading.slang`: one dispatch's tile and samples.
@@ -77,6 +82,8 @@ pub struct TraceLights<'a> {
     pub brdf_lut: &'a wgpu::TextureView,
     /// Clamps, as the forward pass's IBL sampler does: the LUT's edges must not wrap.
     pub ibl_sampler: &'a wgpu::Sampler,
+    /// The clouds' optical depth towards the sun, or a 1x1 stand-in the gate keeps unread.
+    pub cloud_shadow: &'a wgpu::TextureView,
 }
 
 /// One traced frame's kernel: what it traces and how.
@@ -339,6 +346,7 @@ impl TracedPasses {
                 buffer_entry(3, wgpu::BindingResource::TextureView(lights.prefiltered)),
                 buffer_entry(4, wgpu::BindingResource::TextureView(lights.brdf_lut)),
                 buffer_entry(5, wgpu::BindingResource::Sampler(lights.ibl_sampler)),
+                buffer_entry(6, wgpu::BindingResource::TextureView(lights.cloud_shadow)),
             ],
         })
     }
@@ -477,7 +485,8 @@ fn buffer_entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::Bind
     wgpu::BindGroupEntry { binding, resource }
 }
 
-/// The punctual lights (read-only storage), the sky pass's cube, and the IBL maps with their clamping sampler, which reads that cube too.
+/// The punctual lights (read-only storage), the sky pass's cube, the IBL maps with their clamping sampler, which reads that
+/// cube too, and the cloud-shadow map, unfilterable as r32float is.
 fn create_lights_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let compute = wgpu::ShaderStages::COMPUTE;
     let texture = |binding: u32, dimension: wgpu::TextureViewDimension| {
@@ -498,6 +507,7 @@ fn create_lights_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             texture(3, wgpu::TextureViewDimension::Cube),
             texture(4, wgpu::TextureViewDimension::D2),
             bind_layout::sampler(5, compute, wgpu::SamplerBindingType::Filtering),
+            bind_layout::texture_2d(6, compute, false),
         ],
     })
 }
@@ -563,7 +573,9 @@ mod wgsl_layout {
                 furnace,
                 view_proj,
                 lights,
-                sky_turn
+                sky_turn,
+                cloud_shadow_gate,
+                cloud_params
             }),
             &wgsl("traced.wgsl"),
             "TraceFrame_std140_0",

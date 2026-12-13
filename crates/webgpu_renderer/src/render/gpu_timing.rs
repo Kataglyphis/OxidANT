@@ -17,6 +17,8 @@ pub enum TimedPass {
     ShadowCascades,
     /// Every point and spot light's cube faces, one render pass each, after the cascades.
     PunctualShadows,
+    /// The clouds' sun-space optical depth (one compute pass; only on a frame whose clouds or sun changed).
+    CloudShadow,
     /// The scene draw: the one of `Forward`, `GBuffer` + `DeferredLighting`, `RayTrace` or `PathTrace` that ran.
     /// No stamps of its own: it spans its nested scopes, from the first one's begin to the last one's end.
     Main,
@@ -52,10 +54,11 @@ pub enum TimedPass {
 impl TimedPass {
     /// Every pass in record order, `Main` before the scopes it spans: a raster frame's skip the traced passes, a
     /// traced frame's skip shadows to SSAO. Iteration order is the reporting order.
-    pub const ALL: [TimedPass; 17] = [
+    pub const ALL: [TimedPass; 18] = [
         TimedPass::DrawCull,
         TimedPass::ShadowCascades,
         TimedPass::PunctualShadows,
+        TimedPass::CloudShadow,
         TimedPass::Main,
         TimedPass::GBuffer,
         TimedPass::Ssao,
@@ -77,6 +80,7 @@ impl TimedPass {
         match self {
             TimedPass::ShadowCascades => "ShadowCascades",
             TimedPass::PunctualShadows => "PunctualShadows",
+            TimedPass::CloudShadow => "CloudShadow",
             TimedPass::Main => "Main",
             TimedPass::Forward => "Forward",
             TimedPass::OcclusionCull => "OcclusionCull",
@@ -101,6 +105,7 @@ impl TimedPass {
         match self {
             TimedPass::ShadowCascades => "Shadow cascades",
             TimedPass::PunctualShadows => "Point/spot shadows",
+            TimedPass::CloudShadow => "Cloud shadow",
             TimedPass::Main => "Main (raster/traced)",
             TimedPass::Forward => "  Forward + sky",
             TimedPass::OcclusionCull => "Occlusion cull",
@@ -156,6 +161,7 @@ impl TimedPass {
             TimedPass::DrawCull => 14,
             TimedPass::PunctualShadows => 15,
             TimedPass::Main => 16,
+            TimedPass::CloudShadow => 17,
         }
     }
 }

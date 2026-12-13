@@ -102,6 +102,7 @@ class FloorScene:
     light: PunctualLight
     lights: int
     furnace: Vec
+    sun_t: Real
 
     def closest(self, ray: Segment) -> tuple[bool, TracedSurface]:
         found = False
@@ -133,6 +134,10 @@ def sun_sample(s: TracedSurface, v: Vec, l: Vec, radiance: Vec) -> LightSample:
         return o
     o.radiance = brdf_at(s, v, l, radiance)
     return o
+
+
+def sun_light_sample(scene: FloorScene, s: TracedSurface, v: Vec) -> LightSample:
+    return sun_sample(s, v, scene.sun_l, scene.sun_rad * scene.sun_t)
 
 
 def punctual_sample(s: TracedSurface, v: Vec, light: PunctualLight) -> LightSample:
@@ -167,7 +172,7 @@ def next_event(scene: FloorScene, s: TracedSurface, v: Vec, rng: int) -> tuple[V
     if scene.furnace_on():
         visit("the furnace has no lights")
         return Vec(*ZERO), rng
-    sun = sun_sample(s, v, scene.sun_l, scene.sun_rad)
+    sun = sun_light_sample(scene, s, v)
     picked, rng = picked_punctual_sample(scene, s, v, rng)
     return Vec(*ZERO) + shadowed(scene, sun) + shadowed(scene, picked), rng
 

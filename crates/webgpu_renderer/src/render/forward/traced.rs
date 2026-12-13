@@ -10,9 +10,9 @@ use crate::context::GpuContext;
 use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
 use crate::render::tracer::modes::{
-    accumulation_bytes, accumulation_limit, plan, Accumulation, AccumulationKey, AfterResolve,
-    Kernel, TraceDispatch, TraceFrameUniforms, TraceLights, TraceResolve, TracedFrame,
-    TracedPasses,
+    accumulation_bytes, accumulation_limit, cloud_shadow_shape, plan, Accumulation,
+    AccumulationKey, AfterResolve, Kernel, TraceDispatch, TraceFrameUniforms, TraceLights,
+    TraceResolve, TracedFrame, TracedPasses,
 };
 use crate::render::tracer::{RenderMode, TraceSettings, TraceStatus, Tracer};
 use crate::scene::CpuScene;
@@ -62,6 +62,7 @@ pub(super) fn records(pass: TimedPass, mode: RenderMode, path: RasterPath, fxaa:
                 | TimedPass::Histogram
                 | TimedPass::ExposureReduce
                 | TimedPass::Bloom
+                | TimedPass::CloudShadow
                 | TimedPass::Clouds
                 | TimedPass::Tonemap
         ),
@@ -222,6 +223,7 @@ impl ForwardRenderer {
             lights: self.lights.fingerprint(),
             environment: self.ibl.generation,
             sky: (self.sky.generation(), self.sky_mode() as u32),
+            clouds: cloud_shadow_shape(&self.clouds),
         };
         let accumulated = self.traced.accumulation.begin(key);
         let dispatches = plan(
@@ -258,6 +260,8 @@ impl ForwardRenderer {
                 self.sky_mode() as u32,
             ],
             sky_turn: [self.photo_yaw(), 0.0, 0.0, 0.0],
+            cloud_shadow_gate: [f32::from(u8::from(self.cloud_shadow_gate())), 0.0, 0.0, 0.0],
+            cloud_params: self.clouds.params_at(self.cloud_time_seconds),
         }
     }
 
@@ -305,6 +309,7 @@ impl ForwardRenderer {
                 .as_ref()
                 .map_or(&ibl.fallback.brdf_lut, |lut| lut.view()),
             ibl_sampler: &ibl.fallback.sampler,
+            cloud_shadow: self.cloud_pass.shadow_view(),
         };
         let frame = TracedFrame {
             kernel,

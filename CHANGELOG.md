@@ -13,6 +13,19 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-13, the clouds cast a shadow on the sun's light)
+
+- `shaders/common/cloud_shadow.slang` bakes the cloud box's optical depth along the sun into a 512x512 r32float map,
+  at most 16 light steps a texel, and reads it back with a hand-blended bilinear: 1 off the box's shadow, a broken
+  texel lit. Vector file `cloud_shadow.json`; `path_integrator.json` gains `sun_light_sample`.
+- `ITracedScene::sun_transmittance` dims the sun in both path tracers' next-event estimate and the ray-traced mode's
+  sun before their shadow ray; raster multiplies the cascades' visibility, so the shadow-strength slider lightens both.
+- The webgpu renderer bakes the map in its own `cloud_shadow` frame-graph pass (`TimedPass::CloudShadow`) only when
+  the clouds' shape, density or the sun changes. The path tracer's accumulation key holds the clouds at time 0, so
+  the wind averages the moving shadow instead of restarting the mean.
+- `CloudSettings::shadows` (render_core and the bridge's struct, default on) and the CLOUDS section's Cloud shadows
+  row switch it off.
+
 ### Added (2026-12-05, a stored ETC2 RGBA8 or ASTC 4x4 KTX2 loads, and decodes on the CPU where the adapter lacks it)
 
 - `ktx2_loader` takes vkFormats 151/152 (ETC2 RGBA8) and 157/158 (ASTC 4x4) as stored blocks. Where the adapter samples

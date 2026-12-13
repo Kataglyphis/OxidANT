@@ -9,6 +9,8 @@ use crate::context::GpuContext;
 use crate::render::bind_layout;
 use crate::render::bounds::Frustum;
 use crate::render::buffer_desc;
+use crate::render::clouds::CloudParams;
+use crate::render::clouds::CLOUD_SHADOW_FORMAT;
 use crate::render::ssao::AO_FORMAT;
 use crate::render::tile_grid::TILE_SIZE;
 use crate::render::tonemap::TonemapPass;
@@ -31,9 +33,13 @@ struct FrameUniforms {
     shadow_bias_scale: [f32; 4],
     /// x: SSAO strength, 0 on a frame without it; yz: 1 / the scene targets' size, its texel at a fragment.
     ambient_occlusion: [f32; 4],
+    /// x: 1 while the clouds shadow the sun, so binding 3 holds this frame's bake.
+    cloud_shadow_gate: [f32; 4],
+    /// The clouds as the cloud march packs them, which `cloud_unpack` reads in the shader.
+    cloud_params: CloudParams,
 }
 
-/// Group 2 of the forward and shadow layouts: the per-frame uniforms and SSAO's occlusion.
+/// Group 2 of the forward and shadow layouts: the per-frame uniforms, SSAO's occlusion and the cloud-shadow map.
 pub(super) struct FrameBinding {
     /// Read only to build the forward and shadow pipeline layouts.
     pub(super) layout: wgpu::BindGroupLayout,
@@ -57,6 +63,8 @@ impl FrameBinding {
                     wgpu::ShaderStages::FRAGMENT,
                     wgpu::SamplerBindingType::Filtering,
                 ),
+                // r32float, which core WebGPU does not filter: the shader blends its four texels itself.
+                bind_layout::texture_2d(3, wgpu::ShaderStages::FRAGMENT, false),
             ],
         });
         let uniform_buffer = buffer_desc::uniform(
@@ -71,12 +79,17 @@ impl FrameBinding {
             ..Default::default()
         });
         let no_occlusion = placeholder(device, "frame_occlusion_placeholder", AO_FORMAT);
+        let no_cloud_shadow = placeholder(
+            device,
+            "frame_cloud_shadow_placeholder",
+            CLOUD_SHADOW_FORMAT,
+        );
         let bind_group = frame_bind_group(
             device,
             &layout,
             &uniform_buffer,
-            &no_occlusion,
-            &occlusion_sampler,
+            (&no_occlusion, &occlusion_sampler),
+            &no_cloud_shadow,
         );
         Self {
             layout,
@@ -87,18 +100,22 @@ impl FrameBinding {
         }
     }
 
-    /// Binds `occlusion`, the pool's this frame, or the placeholder on a frame without SSAO.
-    pub(super) fn bind_occlusion(
+    /// Binds `occlusion`, the pool's this frame, or the placeholder on a frame without SSAO, and the cloud-shadow map.
+    pub(super) fn bind_inputs(
         &mut self,
         device: &wgpu::Device,
         occlusion: Option<&wgpu::TextureView>,
+        cloud_shadow: &wgpu::TextureView,
     ) {
         self.bind_group = frame_bind_group(
             device,
             &self.layout,
             &self.uniform_buffer,
-            occlusion.unwrap_or(&self.no_occlusion),
-            &self.occlusion_sampler,
+            (
+                occlusion.unwrap_or(&self.no_occlusion),
+                &self.occlusion_sampler,
+            ),
+            cloud_shadow,
         );
     }
 }
@@ -107,8 +124,8 @@ fn frame_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     uniform_buffer: &wgpu::Buffer,
-    occlusion: &wgpu::TextureView,
-    sampler: &wgpu::Sampler,
+    (occlusion, sampler): (&wgpu::TextureView, &wgpu::Sampler),
+    cloud_shadow: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("frame_bind_group"),
@@ -125,6 +142,10 @@ fn frame_bind_group(
             wgpu::BindGroupEntry {
                 binding: 2,
                 resource: wgpu::BindingResource::Sampler(sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(cloud_shadow),
             },
         ],
     })
@@ -254,6 +275,8 @@ impl ForwardRenderer {
                 1.0 / view.height as f32,
                 0.0,
             ],
+            cloud_shadow_gate: [f32::from(u8::from(self.cloud_shadow_gate())), 0.0, 0.0, 0.0],
+            cloud_params: self.clouds.params_at(self.cloud_time_seconds),
         };
         gpu.queue.write_buffer(
             &self.frame.uniform_buffer,
@@ -316,7 +339,9 @@ mod wgsl_layout {
                 shadow_params,
                 shadow_view_dir,
                 shadow_bias_scale,
-                ambient_occlusion
+                ambient_occlusion,
+                cloud_shadow_gate,
+                cloud_params
             }),
             &wgsl("forward.wgsl"),
             "FrameUniforms_std140_0",
