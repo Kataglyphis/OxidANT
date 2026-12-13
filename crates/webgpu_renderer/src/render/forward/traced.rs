@@ -257,6 +257,7 @@ impl ForwardRenderer {
                     .map_or(0, |e| e.max_prefiltered_mip() as u32),
                 self.sky_mode() as u32,
             ],
+            sky_turn: [self.photo_yaw(), 0.0, 0.0, 0.0],
         }
     }
 

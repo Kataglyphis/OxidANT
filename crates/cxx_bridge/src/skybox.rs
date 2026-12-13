@@ -3,7 +3,9 @@
 
 use std::path::Path;
 
+use glam::Vec3;
 use kataglyphis_assets::skybox::CubemapFaces;
+use kataglyphis_render_core::photo_sun::{photo_sun, sky_yaw};
 
 use crate::{guarded, nothing};
 
@@ -19,15 +21,66 @@ pub mod ffi {
         error: String,
     }
 
+    /// The photo's sun as a unit direction in the cube's frame; `found` is false for a photo that shows none.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct PhotoSun {
+        found: bool,
+        x: f32,
+        y: f32,
+        z: f32,
+    }
+
     extern "Rust" {
         /// Reads and decodes the six faces in the folder named by these UTF-8 bytes.
         fn load_faces(dir: &[u8]) -> DecodedFaces;
+        /// Searches the sun over the six faces, `size` texels a side, as the bake searches it.
+        fn find_photo_sun(size: u32, rgba8: &[u8]) -> PhotoSun;
+        /// The yaw about up, in radians, that turns the photo's sun under the light direction (x, y, z).
+        fn photo_sky_yaw(sun: PhotoSun, light_x: f32, light_y: f32, light_z: f32) -> f32;
     }
 }
 
 /// Cannot panic on valid input; `guarded` keeps the bridge's contract all the same, as for every call.
 pub fn load_faces(dir: &[u8]) -> ffi::DecodedFaces {
     guarded(|| decode_folder(dir), nothing)
+}
+
+/// The photo's sun over the faces `rgba8` holds back to back; short faces show no sun.
+pub fn find_photo_sun(size: u32, rgba8: &[u8]) -> ffi::PhotoSun {
+    guarded(|| search_photo_sun(size, rgba8), nothing)
+}
+
+/// The yaw that turns the photo's sun under the light, zero without a sun.
+pub fn photo_sky_yaw(sun: ffi::PhotoSun, light_x: f32, light_y: f32, light_z: f32) -> f32 {
+    guarded(
+        || {
+            if sun.found {
+                let light = Vec3::new(light_x, light_y, light_z);
+                sky_yaw(Vec3::new(sun.x, sun.y, sun.z), light)
+            } else {
+                0.0
+            }
+        },
+        nothing,
+    )
+}
+
+fn search_photo_sun(size: u32, rgba8: &[u8]) -> ffi::PhotoSun {
+    let face_len = (size as usize) * (size as usize) * 4;
+    let faces: [&[u8]; 6] = std::array::from_fn(|face| {
+        rgba8
+            .get(face * face_len..(face + 1) * face_len)
+            .unwrap_or(&[])
+    });
+    match photo_sun(faces, size) {
+        Some(dir) => ffi::PhotoSun {
+            found: true,
+            x: dir.x,
+            y: dir.y,
+            z: dir.z,
+        },
+        None => ffi::PhotoSun::default(),
+    }
 }
 
 fn decode_folder(dir: &[u8]) -> ffi::DecodedFaces {
@@ -67,5 +120,18 @@ mod tests {
         let decoded = load_faces(&[0xff, 0xfe]);
         assert!(!decoded.ok);
         assert!(!decoded.error.is_empty());
+    }
+
+    #[test]
+    fn a_dim_photo_has_no_sun_and_no_turn() {
+        let dim = vec![90u8; 6 * 4 * 4 * 4];
+        let sun = find_photo_sun(4, &dim);
+        assert!(!sun.found);
+        assert_eq!(photo_sky_yaw(sun, 1.0, 0.0, 0.0), 0.0);
+    }
+
+    #[test]
+    fn short_faces_show_no_sun_instead_of_panicking() {
+        assert!(!find_photo_sun(64, &[0u8; 10]).found);
     }
 }

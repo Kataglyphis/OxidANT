@@ -32,6 +32,8 @@ pub struct TraceFrameUniforms {
     pub view_proj: [[f32; 4]; 4],
     /// The punctual light count, 1 when an environment is bound, the prefiltered map's top mip, `sky.slang`'s mode.
     pub lights: [u32; 4],
+    /// The photo sky's yaw about up in x; a camera miss turns its cube lookup by it, as `sky.slang` does.
+    pub sky_turn: [f32; 4],
 }
 
 /// `TraceTile` in `trace_shading.slang`: one dispatch's tile and samples.
@@ -560,7 +562,8 @@ mod wgsl_layout {
                 light_radiance,
                 furnace,
                 view_proj,
-                lights
+                lights,
+                sky_turn
             }),
             &wgsl("traced.wgsl"),
             "TraceFrame_std140_0",

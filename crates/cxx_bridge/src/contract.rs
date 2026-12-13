@@ -48,6 +48,7 @@ fn every_bridge_file_keeps_the_contract() {
         [
             "default_render_scale",
             "default_scene_settings",
+            "find_photo_sun",
             "fit_cascades",
             "frame_scene",
             "load_faces",
@@ -66,6 +67,7 @@ fn every_bridge_file_keeps_the_contract() {
             "parity_lens",
             "parity_model_transform",
             "parity_viewport_remap",
+            "photo_sky_yaw",
             "quality_presets",
             "render_scale_extent",
             "render_scale_ranges",

@@ -8,13 +8,14 @@ use crate::render::bind_layout;
 use crate::render::buffer_desc;
 use crate::render::clouds::{analytic_sky_ambient, cubemap_cloud_ambient, CloudAmbient};
 use crate::render::pipeline_desc;
+use glam::Vec3;
 
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 struct SkyUniforms {
     inv_view_proj: [[f32; 4]; 4],
     light_dir_intensity: [f32; 4],
-    /// x: 0 procedural, 1 cube map, 2 switched off.
+    /// x: 0 procedural, 1 cube map, 2 switched off; y: the cube map's yaw about up.
     mode: [f32; 4],
 }
 
@@ -41,6 +42,8 @@ pub(super) struct SkyResources {
     cubemap: Option<wgpu::TextureView>,
     /// The loaded skybox's mean radiance per hemisphere, the clouds' ambient while it shows.
     cubemap_ambient: CloudAmbient,
+    /// The loaded skybox's sun, found on the CPU; the sky turns the photo so this sits under the light.
+    photo_sun: Option<Vec3>,
     /// Counts every cube bound or cleared, so the path tracer's mean restarts on a new sky.
     generation: u64,
 }
@@ -87,6 +90,7 @@ impl SkyResources {
             placeholder,
             cubemap: None,
             cubemap_ambient: CloudAmbient::sky_off(),
+            photo_sun: None,
             generation: 0,
         }
     }
@@ -137,12 +141,21 @@ impl ForwardRenderer {
     pub fn set_skybox(&mut self, gpu: &GpuContext, faces: &CubemapFaces) {
         let view = create_cube_view(gpu, faces);
         self.sky.cubemap_ambient = cubemap_cloud_ambient(faces);
+        self.sky.photo_sun = photo_sun_of(faces);
         self.sky.bind(&gpu.device, Some(view));
     }
 
     /// Back to the procedural sky.
     pub fn clear_skybox(&mut self, gpu: &GpuContext) {
+        self.sky.photo_sun = None;
         self.sky.bind(&gpu.device, None);
+    }
+
+    /// The yaw about up that turns the loaded photo's sun under the light; zero without a sun.
+    pub fn photo_yaw(&self) -> f32 {
+        self.sky.photo_sun.map_or(0.0, |sun| {
+            kataglyphis_render_core::photo_sun::sky_yaw(sun, self.light_dir_ambient.truncate())
+        })
     }
 
     /// A cube map is loaded; without one the skybox is the procedural sky.
@@ -178,7 +191,7 @@ impl ForwardRenderer {
                 self.light_dir_ambient.z,
                 self.light_color_intensity.w,
             ],
-            mode: [self.sky_mode() as u32 as f32, 0.0, 0.0, 0.0],
+            mode: [self.sky_mode() as u32 as f32, self.photo_yaw(), 0.0, 0.0],
         };
         gpu.queue.write_buffer(
             &self.sky.uniform_buffer,
@@ -186,6 +199,18 @@ impl ForwardRenderer {
             bytemuck::bytes_of(&sky_uniforms),
         );
     }
+}
+
+/// The skybox's sun on the CPU, from its six faces; `None` when the faces are short or show no sun.
+fn photo_sun_of(faces: &CubemapFaces) -> Option<Vec3> {
+    let face_len = (faces.size as usize) * (faces.size as usize) * 4;
+    let sides: [&[u8]; 6] = std::array::from_fn(|face| {
+        faces
+            .rgba8
+            .get(face * face_len..(face + 1) * face_len)
+            .unwrap_or(&[])
+    });
+    kataglyphis_render_core::photo_sun::photo_sun(sides, faces.size)
 }
 
 fn create_sky_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
