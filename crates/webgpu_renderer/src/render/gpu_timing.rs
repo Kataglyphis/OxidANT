@@ -17,7 +17,7 @@ pub enum TimedPass {
     ShadowCascades,
     /// Every point and spot light's cube faces, one render pass each, after the cascades.
     PunctualShadows,
-    /// The clouds' sun-space optical depth (one compute pass; only on a frame whose clouds or sun changed).
+    /// The clouds' sun-space optical depth (one compute pass; each frame the wind blows, else when clouds or sun move).
     CloudShadow,
     /// The scene draw: the one of `Forward`, `GBuffer` + `DeferredLighting`, `RayTrace` or `PathTrace` that ran.
     /// No stamps of its own: it spans its nested scopes, from the first one's begin to the last one's end.

@@ -20,9 +20,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
   texel lit. Vector file `cloud_shadow.json`; `path_integrator.json` gains `sun_light_sample`.
 - `ITracedScene::sun_transmittance` dims the sun in both path tracers' next-event estimate and the ray-traced mode's
   sun before their shadow ray; raster multiplies the cascades' visibility, so the shadow-strength slider lightens both.
-- The webgpu renderer bakes the map in its own `cloud_shadow` frame-graph pass (`TimedPass::CloudShadow`) only when
-  the clouds' shape, density or the sun changes. The path tracer's accumulation key holds the clouds at time 0, so
-  the wind averages the moving shadow instead of restarting the mean.
+- The webgpu renderer bakes the map in its own `cloud_shadow` frame-graph pass (`TimedPass::CloudShadow`). It
+  rebakes every frame the wind blows (the default), and once for still clouds under a still sun. A change of the
+  clouds' shape, density, the sun or the switch also rebakes; the light steps, powder and march steps past 16,
+  which the bake ignores, do not. The path tracer's accumulation key holds the clouds at time 0, so the wind
+  averages the moving shadow instead of restarting the mean.
 - `CloudSettings::shadows` (render_core and the bridge's struct, default on) and the CLOUDS section's Cloud shadows
   row switch it off.
 
