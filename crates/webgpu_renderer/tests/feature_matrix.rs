@@ -1172,7 +1172,7 @@ fn cloud_shadow_cores(
 ) -> (Vec<usize>, Vec<usize>) {
     let depth = renderer.read_depth_target(gpu).expect("depth readback");
     let clip_to_world = camera.view_projection(1.0).inverse();
-    let sun = cloud_shadow_sun();
+    let sun = renderer.light_dir_ambient.truncate().normalize();
     let (mut shadowed, mut lit) = (Vec::new(), Vec::new());
     for (pixel, &d) in depth.iter().enumerate() {
         let x = ((pixel % SIZE as usize) as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0;
@@ -1338,4 +1338,71 @@ fn an_opaque_cloud_shadow_matches_a_cascade_shadow() {
             "{path:?}: the cloud's shadow is not darker than the open plane"
         );
     }
+}
+
+/// The mean position of the pixels at `indices` in the square output.
+fn index_centroid(indices: impl Iterator<Item = usize>) -> Vec2 {
+    let (sum, count) = indices.fold((Vec2::ZERO, 0.0f32), |(sum, count), p| {
+        let at = Vec2::new((p % SIZE as usize) as f32, (p / SIZE as usize) as f32);
+        (sum + at, count + 1.0)
+    });
+    sum / count.max(1.0)
+}
+
+/// C++ `CloudShadowFallsWhereTheBoxBlocksTheSun`: the shadow lies where the box stands between the plane and the sun,
+/// and a turned sun moves it the way the geometry does; a stale map would keep the first sun's shadow.
+#[test]
+fn the_cloud_shadow_falls_where_the_box_blocks_the_sun_and_follows_it() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let scene = scene("cube_on_plane.gltf");
+    let camera = top_down();
+    let mut renderer = plain_in(&gpu, &scene, MODES[0]);
+    cloud_shadow_rig(&mut renderer);
+    let suns = [cloud_shadow_sun(), Vec3::new(-0.15, 1.0, 0.15).normalize()];
+    let mut centroids = Vec::new();
+    for sun in suns {
+        renderer.light_dir_ambient = sun.extend(0.0);
+        renderer.clouds.shadows = true;
+        let shadowed = hdr_once(&gpu, &mut renderer, &camera);
+        let (core, lit) = cloud_shadow_cores(&gpu, &renderer, &camera);
+        renderer.clouds.shadows = false;
+        let bare = hdr_once(&gpu, &mut renderer, &camera);
+        assert!(
+            core.len() > PIXELS / 200 && lit.len() > PIXELS / 20,
+            "{sun}: the rig shows too little: {} shadowed, {} lit pixels",
+            core.len(),
+            lit.len()
+        );
+        let dark =
+            |p: usize| mean_hdr_luminance(&shadowed, &[p]) < 0.5 * mean_hdr_luminance(&bare, &[p]);
+        let agreeing =
+            core.iter().filter(|&&p| dark(p)).count() + lit.iter().filter(|&&p| !dark(p)).count();
+        let agreement = agreeing as f32 / (core.len() + lit.len()) as f32;
+        let predicted = index_centroid(core.iter().copied());
+        let measured = index_centroid(core.iter().chain(&lit).copied().filter(|&p| dark(p)));
+        eprintln!(
+            "{sun}: agreement {agreement:.4}, centroid predicted {predicted}, measured {measured}"
+        );
+        assert!(
+            agreement > 0.97,
+            "{sun}: the shadow is not where the box and the sun put it: {agreement}"
+        );
+        assert!(
+            predicted.distance(measured) < 8.0,
+            "{sun}: the shadow's centroid {measured} is off the predicted {predicted}"
+        );
+        centroids.push((predicted, measured));
+    }
+    let predicted_shift = centroids[1].0 - centroids[0].0;
+    let measured_shift = centroids[1].1 - centroids[0].1;
+    assert!(
+        predicted_shift.length() > 10.0,
+        "the two suns barely move the predicted shadow: {predicted_shift}"
+    );
+    assert!(
+        predicted_shift.dot(measured_shift) > 0.9 * predicted_shift.length_squared(),
+        "the shadow moved {measured_shift} px, the geometry says {predicted_shift}"
+    );
 }
