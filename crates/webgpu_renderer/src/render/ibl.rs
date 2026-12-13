@@ -1170,7 +1170,7 @@ mod photo_sky_tests {
         let photo = photo_with_sun(64, sun);
         let panorama = EquirectImage::from_cubemap_turned(&photo, 256, 128, yaw);
         let mut centroid = Vec3::ZERO;
-        for (index, texel) in panorama.rgba32f.chunks_exact(4).enumerate() {
+        for (index, texel) in panorama.rgba32f.as_chunks::<4>().0.iter().enumerate() {
             if texel[0] > 3.0 {
                 let (x, y) = (index % 256, index / 256);
                 let latitude = (0.5 - (y as f32 + 0.5) / 128.0) * PI;
