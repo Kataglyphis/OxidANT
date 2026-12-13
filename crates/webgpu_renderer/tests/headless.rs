@@ -476,8 +476,8 @@ fn many_lights_rig(unbounded: bool) -> Vec<kataglyphis_webgpu_renderer::scene::C
     lights
 }
 
-/// The tiled forward pass shades what the all-lights loop does: lists in the right rows, the overflow rule, the
-/// unbounded light. The C++ engine's GoldenRender.TiledPunctualLightsMatchEveryLight* is its twin.
+/// Both raster paths' tiled lighting shades what the all-lights loop does, and a blank grid darkens the frame.
+/// The C++ engine's GoldenRender.TiledPunctualLightsMatchEveryLight* is its twin.
 #[test]
 fn tiled_lights_match_the_all_lights_loop() {
     let Some(gpu) = GpuContext::headless_or_skip() else {
@@ -492,60 +492,64 @@ fn tiled_lights_match_the_all_lights_loop() {
         pitch_deg: 55.0,
         ..OrbitCamera::default()
     };
-    let render = |scene: &kataglyphis_webgpu_renderer::scene::CpuScene, untiled: bool| {
-        let mut renderer = ForwardRenderer::new(&gpu, width, height);
-        renderer.upload_scene(&gpu, scene);
-        renderer.light_color_intensity.w = 0.0;
-        renderer.set_untiled_lights(untiled);
-        let pixels = renderer
-            .render_to_pixels(&gpu, width, height, &camera)
-            .expect("headless render must succeed");
-        let (tiles, grid) = renderer.light_tile_grid();
-        (pixels, tiles, grid.to_vec())
-    };
-    scene.lights.clear();
-    let (dark, _, _) = render(&scene, false);
-    for unbounded in [false, true] {
-        scene.lights = many_lights_rig(unbounded);
-        let (tiled, tiles, grid) = render(&scene, false);
-        let (untiled, untiled_tiles, _) = render(&scene, true);
-        assert_eq!(
-            tiles,
-            (16, 12),
-            "unbounded {unbounded}: the grid was not in use"
-        );
-        assert_eq!(untiled_tiles, (0, 0));
-        let counts: Vec<u32> = grid.chunks(2).map(|tile| tile[0]).collect();
-        let overflowing = counts.iter().filter(|&&c| c > 32).count();
-        assert!(
-            overflowing > 0,
-            "unbounded {unbounded}: the cluster overflowed no tile"
-        );
-        assert!(
-            overflowing < counts.len(),
-            "unbounded {unbounded}: every tile overflowed"
-        );
-        if unbounded {
-            assert!(
-                counts.iter().all(|&c| c >= 1),
-                "a tile left out the unbounded light"
+    #[derive(Clone, Copy, PartialEq)]
+    enum Lists {
+        Tiled,
+        Untiled,
+        Blank,
+    }
+    for raster_path in RasterPath::ALL {
+        let render = |scene: &kataglyphis_webgpu_renderer::scene::CpuScene, lists: Lists| {
+            let mut renderer = ForwardRenderer::new(&gpu, width, height);
+            renderer.raster_path = raster_path;
+            renderer.upload_scene(&gpu, scene);
+            renderer.light_color_intensity.w = 0.0;
+            renderer.set_untiled_lights(lists == Lists::Untiled);
+            renderer.set_blank_tile_lists(lists == Lists::Blank);
+            let pixels = renderer
+                .render_to_pixels(&gpu, width, height, &camera)
+                .expect("headless render must succeed");
+            let (tiles, grid) = renderer.light_tile_grid();
+            (pixels, tiles, grid.to_vec())
+        };
+        scene.lights.clear();
+        let (dark, _, _) = render(&scene, Lists::Tiled);
+        for unbounded in [false, true] {
+            let case = format!("{raster_path:?}, unbounded {unbounded}");
+            scene.lights = many_lights_rig(unbounded);
+            let (tiled, tiles, grid) = render(&scene, Lists::Tiled);
+            let (untiled, untiled_tiles, _) = render(&scene, Lists::Untiled);
+            assert_eq!(tiles, (16, 12), "{case}: the grid was not in use");
+            assert_eq!(untiled_tiles, (0, 0));
+            let counts: Vec<u32> = grid.chunks(2).map(|tile| tile[0]).collect();
+            let overflowing = counts.iter().filter(|&&c| c > 32).count();
+            assert!(overflowing > 0, "{case}: the cluster overflowed no tile");
+            assert!(overflowing < counts.len(), "{case}: every tile overflowed");
+            if unbounded {
+                assert!(
+                    counts.iter().all(|&c| c >= 1),
+                    "{case}: a tile left out the unbounded light"
+                );
+            } else {
+                assert!(
+                    counts.contains(&0),
+                    "{case}: no tile is empty, so the lists cut nothing"
+                );
+            }
+            assert_eq!(
+                differing_pixels(&tiled, &untiled, 1),
+                0,
+                "{case}: the tiled frame shades other lights than the all-lights loop"
             );
-        } else {
-            assert!(
-                counts.contains(&0),
-                "no tile is empty, so the lists cut nothing"
+            let lit = differing_pixels(&tiled, &dark, 8);
+            assert!(lit > 500, "{case}: the lights lit only {lit} pixels");
+            let (blank, _, _) = render(&scene, Lists::Blank);
+            assert_eq!(
+                differing_pixels(&blank, &dark, 8),
+                0,
+                "{case}: a grid listing no light still lit the frame, so the shader skips the grid"
             );
         }
-        assert_eq!(
-            differing_pixels(&tiled, &untiled, 1),
-            0,
-            "unbounded {unbounded}: the tiled frame shades other lights than the all-lights loop"
-        );
-        let lit = differing_pixels(&tiled, &dark, 8);
-        assert!(
-            lit > 500,
-            "unbounded {unbounded}: the lights lit only {lit} pixels"
-        );
     }
 }
 
