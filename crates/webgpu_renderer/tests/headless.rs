@@ -434,14 +434,6 @@ fn slang_source() -> Option<String> {
     }
 }
 
-/// The value of `static const <ty> <name> = <value>;` in `source`, parsed as `T`.
-fn parse_slang_constant<T: std::str::FromStr>(source: &str, name: &str) -> Option<T> {
-    let needle = format!(" {name} = ");
-    let start = source.find(&needle)? + needle.len();
-    let end = start + source[start..].find(';')?;
-    source[start..end].trim().parse().ok()
-}
-
 /// The cascade count is `limits.slang`'s, which the lighting module imports instead of declaring its own.
 #[test]
 fn cascade_count_is_the_limits_files() {
@@ -455,35 +447,106 @@ fn cascade_count_is_the_limits_files() {
     assert!(source.lines().any(|line| line.trim() == "import limits;"));
 }
 
-/// Pins `render::tile_grid::TILE_SIZE` against `forward_lighting.slang`'s; no GPU needed.
-#[test]
-fn tile_size_matches_the_slang_constant() {
-    let Some(source) = slang_source() else {
-        return;
+/// An 8 x 8 lattice of short-range lights 0.3 above the plane, 40 lights over one spot, which overflow its tiles,
+/// and with `unbounded` one light of range 0, which every tile lists; the C++ goldens' rig.
+fn many_lights_rig(unbounded: bool) -> Vec<kataglyphis_webgpu_renderer::scene::CpuLight> {
+    use kataglyphis_webgpu_renderer::scene::{CpuLight, CpuLightKind};
+    let point = |position: [f32; 3], color: [f32; 3], range: f32| CpuLight {
+        kind: CpuLightKind::Point,
+        color,
+        intensity: 3.0,
+        range,
+        position,
+        direction: [0.0, 0.0, -1.0],
+        node: None,
     };
-    let shader_tile_size: u32 = parse_slang_constant(&source, "TILE_SIZE")
-        .expect("forward_lighting.slang must declare `static const uint TILE_SIZE = <n>;`");
-    assert_eq!(
-        kataglyphis_webgpu_renderer::render::tile_grid::TILE_SIZE,
-        shader_tile_size,
-        "Rust TILE_SIZE and forward_lighting.slang's TILE_SIZE have drifted apart"
-    );
+    let mut lights = Vec::new();
+    for i in 0..64 {
+        let (x, z) = ((i % 8) as f32 - 3.5, (i / 8) as f32 - 3.5);
+        let color = [0.2 + 0.1 * (i % 8) as f32, 0.2 + 0.1 * (i / 8) as f32, 0.6];
+        lights.push(point([x, 0.3, z], color, 0.45));
+    }
+    for i in 0..40 {
+        let (dx, dz) = ((i % 7) as f32 * 0.05, (i / 7) as f32 * 0.05);
+        lights.push(point([1.5 + dx, 0.5, 1.5 + dz], [1.0, 0.4, 0.2], 1.5));
+    }
+    if unbounded {
+        lights.push(point([-2.0, 1.5, -2.0], [0.1, 0.1, 0.3], 0.0));
+    }
+    lights
 }
 
-/// Pins `render::tile_grid::MAX_LIGHTS_PER_TILE`, which tells the shader a tile overflowed; no GPU needed.
+/// The tiled forward pass shades what the all-lights loop does: lists in the right rows, the overflow rule, the
+/// unbounded light. The C++ engine's GoldenRender.TiledPunctualLightsMatchEveryLight* is its twin.
 #[test]
-fn max_lights_per_tile_matches_the_slang_constant() {
-    let Some(source) = slang_source() else {
+fn tiled_lights_match_the_all_lights_loop() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
         return;
     };
-    let shader_max: u32 = parse_slang_constant(&source, "MAX_LIGHTS_PER_TILE").expect(
-        "forward_lighting.slang must declare `static const uint MAX_LIGHTS_PER_TILE = <n>;`",
-    );
-    assert_eq!(
-        kataglyphis_webgpu_renderer::render::tile_grid::MAX_LIGHTS_PER_TILE,
-        shader_max,
-        "Rust MAX_LIGHTS_PER_TILE and forward_lighting.slang's have drifted apart"
-    );
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../assets/tests/assets/point_light.gltf");
+    let mut scene = load_gltf(&path).expect("point_light.gltf must load");
+    let (width, height) = (256, 192);
+    let camera = OrbitCamera {
+        radius: 9.0,
+        pitch_deg: 55.0,
+        ..OrbitCamera::default()
+    };
+    let render = |scene: &kataglyphis_webgpu_renderer::scene::CpuScene, untiled: bool| {
+        let mut renderer = ForwardRenderer::new(&gpu, width, height);
+        renderer.upload_scene(&gpu, scene);
+        renderer.light_color_intensity.w = 0.0;
+        renderer.set_untiled_lights(untiled);
+        let pixels = renderer
+            .render_to_pixels(&gpu, width, height, &camera)
+            .expect("headless render must succeed");
+        let (tiles, grid) = renderer.light_tile_grid();
+        (pixels, tiles, grid.to_vec())
+    };
+    scene.lights.clear();
+    let (dark, _, _) = render(&scene, false);
+    for unbounded in [false, true] {
+        scene.lights = many_lights_rig(unbounded);
+        let (tiled, tiles, grid) = render(&scene, false);
+        let (untiled, untiled_tiles, _) = render(&scene, true);
+        assert_eq!(
+            tiles,
+            (16, 12),
+            "unbounded {unbounded}: the grid was not in use"
+        );
+        assert_eq!(untiled_tiles, (0, 0));
+        let counts: Vec<u32> = grid.chunks(2).map(|tile| tile[0]).collect();
+        let overflowing = counts.iter().filter(|&&c| c > 32).count();
+        assert!(
+            overflowing > 0,
+            "unbounded {unbounded}: the cluster overflowed no tile"
+        );
+        assert!(
+            overflowing < counts.len(),
+            "unbounded {unbounded}: every tile overflowed"
+        );
+        if unbounded {
+            assert!(
+                counts.iter().all(|&c| c >= 1),
+                "a tile left out the unbounded light"
+            );
+        } else {
+            assert!(
+                counts.contains(&0),
+                "no tile is empty, so the lists cut nothing"
+            );
+        }
+        assert_eq!(
+            differing_pixels(&tiled, &untiled, 1),
+            0,
+            "unbounded {unbounded}: the tiled frame shades other lights than the all-lights loop"
+        );
+        let lit = differing_pixels(&tiled, &dark, 8);
+        assert!(
+            lit > 500,
+            "unbounded {unbounded}: the lights lit only {lit} pixels"
+        );
+    }
 }
 
 #[test]
