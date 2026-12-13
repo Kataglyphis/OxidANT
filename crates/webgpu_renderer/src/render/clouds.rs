@@ -26,6 +26,15 @@ pub const CLOUD_SHADOW_MAX_STEPS: u32 = 16;
 /// The map's optical depth, one float, the C++ engine's `R32Sfloat`; WebGPU writes it write-only and filters it never.
 pub const CLOUD_SHADOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 
+/// Only what changes the bake: it sets its own light steps, powder lights the march alone, and it caps march steps.
+pub fn cloud_shadow_inputs(params: CloudParams) -> CloudParams {
+    let mut inputs = params;
+    inputs.light_march[0] = 0.0;
+    inputs.parameters[2] = 0.0;
+    inputs.parameters[3] = inputs.parameters[3].min(CLOUD_SHADOW_MAX_STEPS as f32);
+    inputs
+}
+
 /// The procedural sky's ambient: `sky_gradient` averaged per hemisphere over solid angle, the integrals of pow(y, 0.7)
 /// and clamp(3y, 0, 1).
 pub fn analytic_sky_ambient() -> CloudAmbient {

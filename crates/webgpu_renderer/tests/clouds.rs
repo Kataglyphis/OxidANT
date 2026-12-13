@@ -1363,7 +1363,7 @@ fn silhouette_pixels_in_front_of_a_cloud_are_clouded() {
     );
 }
 
-/// The map rebakes when the clouds, the wind's offset or the sun move, and never for a frame that changes neither;
+/// The map rebakes when the clouds, the wind's offset or the sun move, and never for a frame or setting that changes none;
 /// what it holds is a finite optical depth, cloud inside the box's outline and none in the map's corners.
 #[test]
 fn the_cloud_shadow_rebakes_only_when_its_clouds_or_sun_change() {
@@ -1397,6 +1397,14 @@ fn the_cloud_shadow_rebakes_only_when_its_clouds_or_sun_change() {
     );
     renderer.clouds.density *= 2.0;
     assert_eq!(bakes_after(&mut renderer), 4, "the density changed");
+    // The bake sets its own light steps and never reads powder.
+    renderer.clouds.light_steps += 5;
+    renderer.clouds.powder = !renderer.clouds.powder;
+    assert_eq!(
+        bakes_after(&mut renderer),
+        4,
+        "a setting the bake ignores rebaked"
+    );
 
     let map = renderer
         .read_cloud_shadow(&gpu)

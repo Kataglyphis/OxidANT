@@ -3,7 +3,7 @@
 use glam::{Mat4, Vec3, Vec4};
 
 use super::settings::TraceSettings;
-use crate::render::clouds::{CloudParams, CloudSettings};
+use crate::render::clouds::{cloud_shadow_inputs, CloudParams, CloudSettings};
 
 /// Everything a path-traced sample depends on; a frame whose key differs from the last one's starts over.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -34,7 +34,7 @@ pub struct AccumulationKey {
 
 /// The clouds as the sun's shadow depends on them, the wind left out: under wind the mean averages the moving shadow.
 pub fn cloud_shadow_shape(clouds: &CloudSettings) -> Option<CloudParams> {
-    (clouds.enabled && clouds.shadows).then(|| clouds.params())
+    (clouds.enabled && clouds.shadows).then(|| cloud_shadow_inputs(clouds.params()))
 }
 
 /// How many samples the accumulation holds, and the key they were traced under.
@@ -187,6 +187,35 @@ mod tests {
             base.clouds,
             "the wind's velocity is no shape either"
         );
+    }
+
+    #[test]
+    fn settings_the_bake_ignores_keep_the_mean() {
+        let capped = CloudSettings {
+            march_steps: 16,
+            ..shadowing()
+        };
+        let ignored: [fn(&mut CloudSettings); 4] = [
+            |c| c.light_steps = 12,
+            |c| c.powder = !c.powder,
+            |c| c.march_steps = 64,
+            |c| c.half_resolution = !c.half_resolution,
+        ];
+        for edit in ignored {
+            let mut changed = capped;
+            edit(&mut changed);
+            assert_eq!(
+                cloud_shadow_shape(&changed),
+                cloud_shadow_shape(&capped),
+                "{changed:?}"
+            );
+        }
+        // Below the bake's cap the march's steps set its own.
+        let fewer = CloudSettings {
+            march_steps: 8,
+            ..capped
+        };
+        assert_ne!(cloud_shadow_shape(&fewer), cloud_shadow_shape(&capped));
     }
 
     #[test]

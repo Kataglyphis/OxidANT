@@ -12,8 +12,8 @@ use crate::context::GpuContext;
 use crate::render::bind_layout;
 use crate::render::buffer_desc;
 use crate::render::clouds::{
-    CloudParams, CLOUD_SHADOW_EXTENT, CLOUD_SHADOW_FORMAT, CLOUD_SHADOW_WORKGROUP,
-    NOISE_VOLUME_EXTENT, NOISE_VOLUME_FORMAT, NOISE_WORKGROUP_SIZE,
+    cloud_shadow_inputs, CloudParams, CLOUD_SHADOW_EXTENT, CLOUD_SHADOW_FORMAT,
+    CLOUD_SHADOW_WORKGROUP, NOISE_VOLUME_EXTENT, NOISE_VOLUME_FORMAT, NOISE_WORKGROUP_SIZE,
 };
 use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
@@ -50,7 +50,7 @@ pub(super) struct CloudPipelines {
     noise_layout: wgpu::BindGroupLayout,
 }
 
-/// What the cloud-shadow map was baked from: the clouds as packed, the wind's offset included, and the sun.
+/// What the cloud-shadow map was baked from: the clouds as the bake reads them, the wind's offset included, and the sun.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct CloudShadowKey {
     params: CloudParams,
@@ -657,7 +657,7 @@ impl ForwardRenderer {
     pub(super) fn cloud_shadow_key(&self) -> Option<CloudShadowKey> {
         let clouds = &self.clouds;
         (clouds.enabled && clouds.shadows).then(|| CloudShadowKey {
-            params: clouds.params_at(self.cloud_time_seconds),
+            params: cloud_shadow_inputs(clouds.params_at(self.cloud_time_seconds)),
             to_sun: self.to_sun().to_array(),
         })
     }
