@@ -83,7 +83,7 @@ impl Default for CloudSettings {
 
 /// The four `vec4`s `volumetric_clouds.slang`'s `CloudParams` reads, laid out as the C++ `SceneUBO` packs them.
 #[repr(C)]
-#[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct CloudParams {
     /// Scale (xyz) and Density (w).
     pub mesh_scale: [f32; 4],
