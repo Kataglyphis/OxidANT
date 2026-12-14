@@ -38,7 +38,7 @@ each topic to its owning page. When this file contradicts the hub, the hub wins.
 | Lanes, `[ci ...]` tokens, releases | [branch-and-release-strategy.md](third_party/ANTfrastructure/docs/branch-and-release-strategy.md), [ci-build-triggers.md](third_party/ANTfrastructure/docs/ci-build-triggers.md) |
 | Images, tags, the Windows host and container | [adopting-in-a-new-project.md](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md), [windows-builds.md](third_party/ANTfrastructure/docs/windows-builds.md), [windows-container-build-performance.md](third_party/ANTfrastructure/docs/windows-container-build-performance.md) |
 | Linux containers on Windows | [rancher-desktop-linux-containers.md](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md) |
-| Helpers to reach for before writing one | [adopting § Reach for these](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#reach-for-these-before-writing-a-helper) |
+| Helpers to reuse | [adopting § Reach for these](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#reach-for-these-before-writing-a-helper) |
 | Dependency upgrades | [dependency-updates.md](third_party/ANTfrastructure/docs/dependency-updates.md) |
 | Gates and their allowlists | [code-quality-tooling.md](third_party/ANTfrastructure/docs/code-quality-tooling.md) |
 
@@ -124,9 +124,9 @@ Run every check locally first, in the family image where the table says so
 | Windows build | `pwsh scripts/windows/container/Invoke-StevedoreBuild.ps1` ([windows.md](docs/windows.md)) | Windows host |
 | Run the CLI | `cargo run -p kataglyphis_cli -- --help` | host |
 
-- Turn on the hooks once per clone:
-  `git config core.hooksPath third_party/ANTfrastructure/shared/linux/templates/git-hooks`. A push then runs
-  `run-lint-gates.sh` and `scripts/linux/pre-push-checks.sh`.
+- Hooks, once per clone:
+  `git config core.hooksPath third_party/ANTfrastructure/shared/linux/templates/git-hooks`. A push runs
+  `run-lint-gates.sh` and `scripts/linux/pre-push-checks.sh`. Stage files by name, never `git add -A`.
 - Fix a regressed quality verdict on `develop`, or record it in `BACKLOG.md`, before new feature work.
 - Binaries: `kataglyphis_cli`, `kataglyphis_observant`, `burn_demos`
   ([running.md](docs/running.md), [observant.md](docs/observant.md)).
