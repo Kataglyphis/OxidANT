@@ -6,6 +6,7 @@ import camera_ray;
 import drawn_sky;
 import gltf_material;
 import path_integrator;
+import photo_sky;
 import punctual_light;
 import sky_model;
 import surface_lighting;
@@ -24,6 +25,7 @@ struct TraceFrame
     float4 furnace;          // the white furnace's sky radiance, metallic, roughness; w: 1 when on
     float4x4 view_proj;      // world to clip, the raster's, so a hit's depth is the one raster writes
     uint4 lights;            // punctual light count, 1 when an environment is bound, the prefiltered map's top mip, sky.slang's mode
+    float4 sky_turn;         // x: the photo sky's yaw about up, as sky.slang turns its lookups
 };
 
 // One dispatch's pixels and samples, bound at a dynamic offset: render::tracer::modes::TraceDispatch.
@@ -174,7 +176,7 @@ struct TracerScene : ITracedScene
     [ForceInline]
     float3 camera_sky(float3 dir)
     {
-        float3 cube = tracerSkybox.SampleLevel(tracerIblSampler, dir, 0.0).rgb;
+        float3 cube = tracerSkybox.SampleLevel(tracerIblSampler, turn_about_up(dir, traceFrame.sky_turn.x), 0.0).rgb;
         return drawn_sky(float(traceFrame.lights.w), cube, dir, traceFrame.light_dir.xyz, traceFrame.light_dir.w);
     }
     [ForceInline]
