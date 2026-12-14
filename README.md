@@ -32,8 +32,7 @@ repositories build as a submodule. It also holds the Rust practices, gates and p
 all inherit. [OmniAccelerANT](https://github.com/Kataglyphis/OmniAccelerANT) calls the
 root package through flutter_rust_bridge and ships ObservANT, the cat cam;
 [BeschleunigerBallett](https://github.com/Kataglyphis/BeschleunigerBallett) links the
-cxx bridge crate through Corrosion and builds the WebGPU renderer. It started as a project template and
-that scaffolding is still here, but the crates are real code with real consumers.
+cxx bridge crate through Corrosion and builds the WebGPU renderer.
 
 ## Highlights
 
@@ -72,12 +71,12 @@ Prerequisites, the API docs and Linux containers locally:
 | Windows: sources, config, build, test, arm64 fixtures | [windows.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/windows.md#the-driver) |
 | Packages: tar, deb, AppImage, flatpak, MSIX, MSI, NSIS | [packaging.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/packaging.md) |
 | Unverified GPU package candidates, on request | [packaging.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/packaging.md#gpu-package-candidates) |
-| Continuous integration, lane by lane | [docs/ci.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/ci.md) |
+| Continuous integration: every workflow and lane | [docs/ci.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/ci.md) |
 | Dependency updates, the patched crates | [docs/updates.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/updates.md) |
 | The WebGPU renderer | [crates/webgpu_renderer/README.md](https://github.com/Kataglyphis/OxidANT/blob/develop/crates/webgpu_renderer/README.md) |
 | Shader ownership and regeneration | [docs/shaders.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/shaders.md) |
 | API docs (rustdoc) | [rust.jonasheinle.de](https://rust.jonasheinle.de) |
-| Rules for agents and contributors, CI | [AGENTS.md](https://github.com/Kataglyphis/OxidANT/blob/develop/AGENTS.md) |
+| Rules and commands for agents and contributors | [AGENTS.md](https://github.com/Kataglyphis/OxidANT/blob/develop/AGENTS.md) |
 | Known work | [BACKLOG.md](https://github.com/Kataglyphis/OxidANT/blob/develop/BACKLOG.md) |
 | Changes | [CHANGELOG.md](https://github.com/Kataglyphis/OxidANT/blob/develop/CHANGELOG.md) |
 

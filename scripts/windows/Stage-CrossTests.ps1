@@ -70,7 +70,7 @@ $tests = $cargoTests.Tests
 $isRenderer = { param($a) [System.IO.Path]::GetRelativePath($repoRoot, $a.manifest_path) -eq 'crates\webgpu_renderer\Cargo.toml' }
 Assert-RendererTestCount -Tests $tests -IsRenderer $isRenderer
 
-# The renderer's GPU skip line counts as a skip; serial, as WARP's arm64 d3d10warp.dll access-violates under parallel tests (AGENTS.md).
+# The renderer's GPU skip line counts as a skip; serial, as WARP's arm64 d3d10warp.dll access-violates under parallel tests (docs/ci.md).
 $entries = foreach ($test in $tests) {
   $entry = [ordered]@{ exe = [System.IO.Path]::GetRelativePath($repoRoot, $test.executable); kind = 'cargo' }
   if (& $isRenderer $test) {
