@@ -56,7 +56,7 @@ topic → owning document.
 | Layer commits, process isolation, wcifs and bindFlt | `docs/windows-builds.md` |
 | Dev Drive filter setup, bind mount vs tar-pipe, container reuse | `docs/windows-container-build-performance.md` |
 | sccache shared with the other build hosts | `docs/windows-build-resources.md` § *Two cache levels*, `linux/sccache-s3/README.md` |
-| How do I run Linux containers on Windows? | [`docs/rancher-desktop-linux-containers.md`](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md); this repo's command and its traps: [`docs/getting-started.md`](docs/getting-started.md#linux-containers-locally-rancher-desktop) |
+| How do I run Linux containers on Windows? | [`docs/linux-containers-on-windows.md`](third_party/ANTfrastructure/docs/linux-containers-on-windows.md); this repo's command and its traps: [`docs/getting-started.md`](docs/getting-started.md#linux-containers-locally) |
 | Which image, which tag, which engine? | `docs/adopting-in-a-new-project.md` |
 | Which lanes run when, how to ask for one (`[ci windows]`, `[ci arm64]`, `[ci all]`), and when `main` is released | `docs/branch-and-release-strategy.md` |
 | Why did my lane not run? | `docs/ci-build-triggers.md` |

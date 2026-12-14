@@ -13,6 +13,10 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### 2026-12-14 — Linux containers on Windows run in wslc
+
+- The hub retired Rancher Desktop for WSL containers (`wslc`) on Windows; Linux hosts keep nerdctl. Links follow its page, now `linux-containers-on-windows.md`. Needs a hub pin that has the page. `getting-started.md` shows the wslc command.
+
 ### Added (2026-12-13, the clouds cast a shadow on the sun's light)
 
 - `shaders/common/cloud_shadow.slang` bakes the cloud box's optical depth along the sun into a 512x512 r32float map,

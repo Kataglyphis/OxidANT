@@ -53,16 +53,17 @@ build tools links nothing:
 and [§ Verifying locally on a Windows box](#verifying-locally-on-a-windows-box-no-msvc-required).
 The Windows container build is [windows.md](windows.md).
 
-## Linux containers locally (Rancher Desktop)
+## Linux containers locally
 
 Any CI step runs as `bash scripts/linux/ci-container-steps.sh <step>` in the family Linux
-image ([AGENTS.md § Continuous integration](../AGENTS.md#continuous-integration)). From
-PowerShell, with `target/` and the cargo home on named volumes (2026-10-19, `fmt-clippy`
-and `docs`):
+image ([AGENTS.md § Continuous integration](../AGENTS.md#continuous-integration)). On a
+Windows host, from PowerShell, through wslc, with `target/` and the cargo home on named volumes
+(proven with nerdctl on 2026-10-19, `fmt-clippy` and `docs`; wslc takes the same flags but
+`--platform`):
 
 ```pwsh
 $image = bash third_party/ANTfrastructure/linux/scripts/ci-image-ref.sh
-nerdctl run --rm --platform linux/amd64 `
+wslc run --rm `
   -v "C:\path\to\OxidANT:/workspace" -w /workspace `
   --mount type=volume,source=ox-target,target=/workspace/target `
   --mount type=volume,source=ox-cargo-home,target=/tmp/cargo-home -e CARGO_HOME=/tmp/cargo-home `
@@ -81,15 +82,15 @@ nerdctl run --rm -v "$PWD:/workspace" -w /workspace \
 
 - **`target/` is a volume, not a `CARGO_TARGET_DIR` elsewhere**: the `docs` step copies
   into `./target/doc`. The volume also keeps the Linux build off the checkout's MSVC `target/`.
-- **A new volume belongs to root**; the image runs as uid 1001, so chown it once:
+- **A new volume belongs to root**; the image runs as uid 1001, so chown it once (`wslc` on Windows):
   `nerdctl run --rm --user root --entrypoint chown --mount type=volume,source=<vol>,target=/vol $image -R 1001:1001 /vol`.
 - **The cargo steps need no git; `run-lint-gates.sh` does.** In a submodule checkout `.git`
   points outside the mount, so run that gate in Git Bash on the host.
 - Shell scripts must be LF: [AGENTS.md § The trap](../AGENTS.md#the-trap-a-windows-checkout-hits-before-anything-runs).
 
-`nerdctl` rather than `docker`, `:latest`, Git Bash's path mangling, `-v name:/path` and an
-empty mount: ANTfrastructure's
-[`rancher-desktop-linux-containers.md`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/rancher-desktop-linux-containers.md).
+wslc on Windows and `nerdctl` on Linux rather than `docker`, `:latest`, Git Bash's path
+mangling and an empty mount: ANTfrastructure's
+[`linux-containers-on-windows.md`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/linux-containers-on-windows.md).
 
 ## Verifying locally on a Windows box (no MSVC required)
 
