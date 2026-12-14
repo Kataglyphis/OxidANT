@@ -3,7 +3,18 @@ import math
 
 import shader_model as sm
 import shader_model_clouds as sc
-from shader_vector_format import CHAINED, Module, Values, flat, merged, one, out, ports, unit, word
+from shader_vector_format import (
+    CHAINED,
+    Module,
+    Values,
+    flat,
+    merged,
+    one,
+    out,
+    ports,
+    unit,
+    word,
+)
 
 
 def clouds_of(i: Values) -> sc.Clouds:

@@ -3,7 +3,21 @@ import math
 import struct
 from dataclasses import dataclass
 
-from shader_model import Model, Real, Vec, below, clamp, cross, dot, each, normalize, rmax, rmin, sqrt, visit
+from shader_model import (
+    Model,
+    Real,
+    Vec,
+    below,
+    clamp,
+    cross,
+    dot,
+    each,
+    normalize,
+    rmax,
+    rmin,
+    sqrt,
+    visit,
+)
 
 CLOUD_MAX_STEP_FACTOR = 4
 CLOUD_SHADOW_EXTENT = 512
