@@ -2,6 +2,7 @@ import ambient;
 import brdf;
 import cascade_visibility;
 import cloud_shadow;
+import light_tiles;
 import limits;
 import punctual_light;
 import punctual_shadow;
@@ -9,11 +10,6 @@ __exported import surface_lighting;
 import volumetric_clouds;
 
 // The lighting forward.slang's forward and deferred lighting passes share, so the two paths cannot drift apart.
-
-// Must match render::tile_grid::TILE_SIZE, the CPU's light-binning tile size.
-static const uint TILE_SIZE = 16;
-// Must match render::tile_grid::MAX_LIGHTS_PER_TILE: a tile counting more lists none.
-static const uint MAX_LIGHTS_PER_TILE = 32;
 
 
 struct FrameUniforms
@@ -146,36 +142,32 @@ struct FaceTaps : IPunctualShadowTaps
     }
 }
 
+// This pass's storage buffers behind light_tiles.slang's lookup.
+struct ForwardTileGrid : ITileLightGrid
+{
+    uint2 entry(uint tile)
+    {
+        return tileLightGrid[tile];
+    }
+
+    uint light(uint at)
+    {
+        return tileLightIndices[at];
+    }
+};
+
 float3 punctual_lighting(float3 worldPos, float3 n, float3 v, float3 albedo,
     float metallic, float roughness, float3 f0, float2 energy, float4 fragCoord)
 {
     float3 total = float3(0.0);
-    uint tileX = uint(fragCoord.x) / TILE_SIZE;
-    uint tileY = uint(fragCoord.y) / TILE_SIZE;
-    uint tileW = uint(frame.cascade_splits.z);
-    uint tileH = uint(frame.cascade_splits.w);
-    uint tileCount = uint(frame.camera_position.w);
     uint shadowCubes = uint(frame.shadow_params.w);
-    uint tileOffset = 0u;
-    bool listed = false;
-    if (tileW != 0u)
-    {
-        uint tx = min(tileX, max(tileW, 1u) - 1u);
-        uint ty = min(tileY, max(tileH, 1u) - 1u);
-        uint tileIndex = ty * tileW + tx;
-        uint2 gridEntry = tileLightGrid[tileIndex];
-        // The binning is conservative, so an empty tile shades nothing; an overflowing one lists none and shades all.
-        listed = gridEntry.x <= MAX_LIGHTS_PER_TILE;
-        if (listed)
-        {
-            tileCount = gridEntry.x;
-            tileOffset = gridEntry.y;
-        }
-    }
+    ForwardTileGrid grid;
+    TileLights tile = tile_lights(grid, fragCoord.xy, uint(frame.cascade_splits.z), uint(frame.cascade_splits.w),
+        uint(frame.camera_position.w));
 
-    for (uint j = 0u; j < tileCount; j++)
+    for (uint j = 0u; j < tile.count; j++)
     {
-        uint lightIdx = listed ? tileLightIndices[tileOffset + j] : j;
+        uint lightIdx = tile_light_index(grid, tile, j);
         PunctualLight light = unpack_punctual_light(punctualLights[lightIdx * 4u], punctualLights[lightIdx * 4u + 1u],
             punctualLights[lightIdx * 4u + 2u], punctualLights[lightIdx * 4u + 3u]);
         PunctualIncidence incidence = punctual_incidence(light, worldPos);

@@ -43,9 +43,9 @@ secondary ray's `TRACE_TMIN`, `TRACE_TMAX`, `TRACE_SURFACE_OFFSET` and the punct
 `linear_to_srgb`) and `fullscreen.slang` (`fullscreen_vs`, `fullscreen_uv_to_ndc` and its inverse
 `fullscreen_ndc_to_uv`, switched per target, and `fullscreen_ndc_uv_y_sign`, the sign a map's uv-space depth
 slope takes in y). `limits.slang` holds the limits both renderers and Rust share
-(`CASCADE_COUNT`, `MAX_PCF_RADIUS`) as `static const int` lines only, because the C++ engine includes it and
+(`CASCADE_COUNT`, `MAX_PCF_RADIUS`, the light limits) as `static const int` lines only, because the C++ engine includes it and
 `kataglyphis_render_core::shader_limits` reads it at compile time; `alpha_mode.slang` holds the glTF alpha modes
-the same way. `gltf_material.slang` holds the material rules both renderers sample with: `transform_uv`, the
+the same way. The light limits are `LIGHT_TILE_SIZE`, `MAX_LIGHTS_PER_TILE` and `MAX_PUNCTUAL_LIGHTS`. `gltf_material.slang` holds the material rules both renderers sample with: `transform_uv`, the
 normal-texel decode with its BC5 z rebuild, `apply_normal_map`, the mirror sign and cofactor normal transform, the
 metallic and roughness clamps, `alpha_masked_out` and `material_occlusion` (`lerp(1, texel, strength)`, which
 scales the ambient term only). BeschleunigerBallett's shaders import the same files.
@@ -152,6 +152,11 @@ combined `Sampler2DArrayShadow`. Each `lit` counts an out-of-map tap as lit in
 the statement that samples, where the C++ suite's
 `BuildIntegrity.EveryPcfKernelBoundsChecksItsTaps` looks for the check;
 `tests/shadow_pcf_test.slang` is the SPIR-V guard.
+
+`common/light_tiles.slang` is the lookup of the tile-light grid. `tile_lights` picks a fragment's tile, clamped to
+the grid's edge, and returns its list. It returns every light when the grid has no tiles or the tile overflows.
+`tile_light_index` walks the list. Each renderer reads its own buffers through an `ITileLightGrid`.
+`kataglyphis_render_core::tile_grid` bins the lights on the CPU.
 
 `common/cascade_visibility.slang` is the sun's cascades over it for both renderers: `select_cascade` by the view
 depth, `cascade_hit` (the map uv through `fullscreen_ndc_to_uv`, so each target reads the rows its shadow pass
@@ -261,9 +266,9 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers` and `cloud_shadow` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow` and `light_tiles` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
-end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
+end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes
 only what both targets share: the positions, x, each mapping's round trip through its inverse, and its
 distance from `tests/clip_y.slang`'s own top row per target, so a swapped `__target_switch` branch fails;

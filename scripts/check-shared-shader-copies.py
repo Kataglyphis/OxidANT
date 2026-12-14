@@ -59,6 +59,8 @@ RULES = [
      "the eye as a ray origin"),
     ("common/ambient.slang", defines("ambient_split_sum|analytic_ambient|sky_ambient"), "an ambient term"),
     ("common/limits.slang", declares(r"CASCADE_COUNT|MAX_PCF_RADIUS"), "a cascade or PCF limit"),
+    ("common/limits.slang", declares(r"\w*TILE_SIZE|MAX_LIGHTS_PER_TILE|MAX_PUNCTUAL_LIGHTS"), "a light tile or light count limit"),
+    ("common/light_tiles.slang", defines("tile_lights|tile_light_index"), "a light tile lookup"),
     ("common/alpha_mode.slang", declares(r"ALPHA_OPAQUE|ALPHA_MASK|ALPHA_BLEND"), "an alpha mode"),
     ("common/gltf_material.slang", defines(
         "transform_uv|normalize_or|tangent_space_normal|apply_normal_map|mirror_sign|normal_transform"

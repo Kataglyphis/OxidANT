@@ -480,6 +480,15 @@
       ]
     },
     {
+      "file": "tests/light_tiles_test.slang",
+      "entry": "light_tiles_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/aces_test.slang",
       "entry": "aces_test_main",
       "stage": "compute",
@@ -806,6 +815,11 @@
     {
       "src": "tests/hdr_safe_test.slang",
       "out": "hdr_safe_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/light_tiles_test.slang",
+      "out": "light_tiles_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

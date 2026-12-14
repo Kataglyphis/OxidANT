@@ -12,7 +12,6 @@ use crate::render::buffer_desc;
 use crate::render::clouds::CloudParams;
 use crate::render::clouds::CLOUD_SHADOW_FORMAT;
 use crate::render::ssao::AO_FORMAT;
-use crate::render::tile_grid::TILE_SIZE;
 use crate::render::tonemap::TonemapPass;
 use crate::scene::camera::OrbitCamera;
 
@@ -203,8 +202,9 @@ impl ForwardRenderer {
         }
         self.write_sky_uniforms(gpu, &view);
         self.prepare_punctual_shadows(gpu);
+        self.bin_lights(&view);
         self.write_frame_uniforms(gpu, &view);
-        self.write_light_grid(gpu, &view);
+        self.write_light_grid(gpu);
         self.write_dirty_prim_uniforms(gpu);
         (view, plan)
     }
@@ -238,11 +238,6 @@ impl ForwardRenderer {
 
     /// Per-frame data: write ONCE, shared by every primitive via @group(2).
     fn write_frame_uniforms(&mut self, gpu: &GpuContext, view: &FrameView) {
-        // Before the frame uniforms, so this frame's tile counts land in cascade_splits.zw.
-        let tx = view.width.div_ceil(TILE_SIZE);
-        let ty = view.height.div_ceil(TILE_SIZE);
-        self.lights.tile_counts = (tx, ty);
-
         let cascades = &self.shadow.cascade_matrices;
         let eye = view.eye;
         let shadows = self.shadows.sanitized();
