@@ -215,6 +215,26 @@ fn casters_between_the_light_and_a_slice_are_kept_and_the_bias_keeps_its_world_s
 }
 
 #[test]
+fn a_zero_distance_fits_the_far_plane_not_the_slider_minimum() {
+    // Inside the slider range, so the far-plane fit and a distance equal to it can be compared.
+    let lens = CascadeLens {
+        far: 150.0,
+        ..CascadeLens::of(&camera(), ASPECT)
+    };
+    let far = fit_cascades(&lens, LIGHT, &settings(3, 0.0, 0.0), None);
+    let whole = fit_cascades(&lens, LIGHT, &settings(3, lens.far, 0.0), None);
+    assert_eq!(far.splits[2], lens.far);
+    assert_eq!(far.splits, whole.splits);
+    // Non-finite distances take the default, as the C++ path did, not the far plane.
+    let default = crate::shadow_settings::DEFAULT_SHADOW_DISTANCE;
+    let fallback = fit_cascades(&lens, LIGHT, &settings(3, default, 0.0), None);
+    for distance in [f32::NEG_INFINITY, f32::INFINITY, f32::NAN] {
+        let fit = fit_cascades(&lens, LIGHT, &settings(3, distance, 0.0), None);
+        assert_eq!(fit.splits, fallback.splits, "distance {distance}");
+    }
+}
+
+#[test]
 fn matrices_stay_finite_for_degenerate_inputs() {
     let nan_scene = (Vec3::splat(f32::NAN), Vec3::ONE);
     let lenses = [

@@ -14,7 +14,7 @@ fresh() {
         "${repo}/scripts/shader_model_sun.py" "${repo}/scripts/shader_model_post.py" \
         "${repo}/scripts/shader_vector_format.py" "${repo}/scripts/shader_vectors_lighting.py" \
         "${repo}/scripts/shader_vectors_path.py" "${repo}/scripts/shader_vectors_sun.py" \
-        "${repo}/scripts/shader_vectors_post.py" "${work}/scripts/"
+        "${repo}/scripts/shader_vectors_post.py" "${repo}/scripts/shader_vectors_tiles.py" "${work}/scripts/"
     cp "${repo}/shaders/common/brdf_energy_fit.slang" "${work}/shaders/common/"
     cp "${repo}"/shaders/tests/vectors/*.json "${work}/shaders/tests/vectors/"
 }

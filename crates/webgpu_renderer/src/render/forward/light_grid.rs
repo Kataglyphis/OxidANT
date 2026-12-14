@@ -23,6 +23,10 @@ pub(super) struct LightResources {
     pub(super) tile_counts: (u32, u32),
     /// Reusable scratch for [`build_tile_light_grid`] — see its doc comment.
     scratch: TileLightGridScratch,
+    /// Every fragment shades every light, the reference a tiled frame must equal.
+    untiled: bool,
+    /// The grid uploads with every count 0, so a test sees whether the shader reads it at all.
+    blank_lists: bool,
     pub(super) punctual: [[f32; 4]; MAX_PUNCTUAL_LIGHTS * 4],
     pub(super) punctual_count: u32,
 }
@@ -77,6 +81,8 @@ impl LightResources {
             shadow_faces: shadow_faces.clone(),
             tile_counts: (0, 0),
             scratch: TileLightGridScratch::default(),
+            untiled: false,
+            blank_lists: false,
             punctual: [[0.0; 4]; MAX_PUNCTUAL_LIGHTS * 4],
             punctual_count: 0,
         }
@@ -103,7 +109,7 @@ impl LightResources {
                 buffer_desc::storage_dst(device, "tile_light_grid", needed_grid);
             bind_group_dirty = true;
         }
-        let needed_idx = (self.scratch.indices.len() as u64) * 4;
+        let needed_idx = (self.scratch.indices().len() as u64) * 4;
         if needed_idx > self.tile_indices_buffer.size() {
             self.tile_indices_buffer =
                 buffer_desc::storage_dst(device, "tile_light_indices", needed_idx.max(64));
@@ -124,16 +130,19 @@ impl LightResources {
     }
 }
 
+/// The tiles the shader reads this frame: the binner's, or none, which shades every light.
+fn frame_tile_counts(scratch: &TileLightGridScratch, untiled: bool) -> (u32, u32) {
+    if untiled {
+        (0, 0)
+    } else {
+        scratch.tiles()
+    }
+}
+
 impl ForwardRenderer {
-    /// Uploads the punctual lights, then bins them into this frame's tiles and uploads the grid.
-    pub(super) fn write_light_grid(&mut self, gpu: &GpuContext, view: &FrameView) {
+    /// Bins the punctual lights into this frame's tiles; before the frame uniforms, which carry the tile counts.
+    pub(super) fn bin_lights(&mut self, view: &FrameView) {
         let lights = &mut self.lights;
-        // Write punctual lights to storage buffer (group 3, forward-only).
-        gpu.queue.write_buffer(
-            &lights.storage_buffer,
-            0,
-            bytemuck::cast_slice(&lights.punctual[..]),
-        );
         build_tile_light_grid(
             &mut lights.scratch,
             &lights.punctual,
@@ -142,17 +151,54 @@ impl ForwardRenderer {
             &view.view,
             &view.projection,
         );
-        lights.grow_tile_buffers(&gpu.device);
+        lights.tile_counts = frame_tile_counts(&lights.scratch, lights.untiled);
+    }
+
+    /// Uploads the punctual lights and the grid `bin_lights` built.
+    pub(super) fn write_light_grid(&mut self, gpu: &GpuContext) {
+        let lights = &mut self.lights;
+        // Write punctual lights to storage buffer (group 3, forward-only).
         gpu.queue.write_buffer(
-            &lights.tile_grid_buffer,
+            &lights.storage_buffer,
             0,
-            bytemuck::cast_slice(&lights.scratch.grid),
+            bytemuck::cast_slice(&lights.punctual[..]),
         );
+        if lights.tile_counts == (0, 0) {
+            return;
+        }
+        lights.grow_tile_buffers(&gpu.device);
+        let grid = lights.scratch.grid();
+        if lights.blank_lists {
+            let blank = vec![0u32; grid.len()];
+            gpu.queue
+                .write_buffer(&lights.tile_grid_buffer, 0, bytemuck::cast_slice(&blank));
+        } else {
+            gpu.queue
+                .write_buffer(&lights.tile_grid_buffer, 0, bytemuck::cast_slice(grid));
+        }
         gpu.queue.write_buffer(
             &lights.tile_indices_buffer,
             0,
-            bytemuck::cast_slice(&lights.scratch.indices),
+            bytemuck::cast_slice(lights.scratch.indices()),
         );
+    }
+
+    /// Shades every light in every fragment instead of its tile's, the reference a test compares tiling against.
+    #[doc(hidden)]
+    pub fn set_untiled_lights(&mut self, untiled: bool) {
+        self.lights.untiled = untiled;
+    }
+
+    /// Uploads a grid whose tiles list no light while the tile counts stay, a frame the punctual lights must not reach.
+    #[doc(hidden)]
+    pub fn set_blank_tile_lists(&mut self, blank: bool) {
+        self.lights.blank_lists = blank;
+    }
+
+    /// The last frame's tiles across and down and its `[count, offset]` grid; `(0, 0)` shaded every light.
+    #[doc(hidden)]
+    pub fn light_tile_grid(&self) -> ((u32, u32), &[u32]) {
+        (self.lights.tile_counts, self.lights.scratch.grid())
     }
 }
 
@@ -184,4 +230,27 @@ fn create_light_bind_group(
             },
         ],
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use glam::Mat4;
+
+    use super::*;
+
+    #[test]
+    fn the_frame_takes_the_binners_tiles_and_none_past_the_whole_screen_cap() {
+        let id = Mat4::IDENTITY;
+        let mut scratch = TileLightGridScratch::default();
+        let mut packed = vec![[0.0f32; 4]; (MAX_LIGHTS_PER_TILE as usize + 1) * 4];
+        for light in packed.chunks_mut(4) {
+            light[0] = [0.0, -1.0, 0.0, 3.0];
+        }
+        let count = MAX_LIGHTS_PER_TILE + 1;
+        build_tile_light_grid(&mut scratch, &packed, count, (64, 48), &id, &id);
+        assert_eq!(frame_tile_counts(&scratch, false), (0, 0));
+        build_tile_light_grid(&mut scratch, &packed, count - 1, (64, 48), &id, &id);
+        assert_eq!(frame_tile_counts(&scratch, false), (4, 3));
+        assert_eq!(frame_tile_counts(&scratch, true), (0, 0));
+    }
 }

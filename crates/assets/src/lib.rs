@@ -38,6 +38,7 @@ mod parallel;
 pub mod scene;
 pub mod scene_meta;
 pub mod skin;
+pub mod skybox;
 
 pub use gltf_loader::{
     load_gltf, load_gltf_slice, load_gltf_slice_with, load_gltf_with, LoadOptions,

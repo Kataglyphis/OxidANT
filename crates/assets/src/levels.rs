@@ -152,14 +152,7 @@ pub fn chain_bytes(width: u32, height: u32, levels: u32) -> usize {
         .sum()
 }
 
-pub fn srgb_to_linear(byte: u8) -> f32 {
-    let c = f32::from(byte) / 255.0;
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
-}
+pub use kataglyphis_render_core::color::srgb_to_linear;
 
 pub fn linear_to_srgb(value: f32) -> u8 {
     let c = if value <= 0.0031308 {
