@@ -399,6 +399,14 @@
       ]
     },
     {
+      "file": "clouds/cloud_march.slang",
+      "entry": "cs_cloud_shadow",
+      "stage": "compute",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
       "_comment": "brdf.slang's energy fit: the bake from its own lobe and the lookup, for the GPU tests (WGSL emit); SPIR-V proves the fit emits as the C++ engine imports brdf.slang.",
       "file": "tests/brdf_energy_bake.slang",
       "entry": "cs_bake",
@@ -591,6 +599,15 @@
     {
       "file": "tests/cloud_upsample_test.slang",
       "entry": "cloud_upsample_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/cloud_shadow_test.slang",
+      "entry": "cloud_shadow_test_main",
       "stage": "compute",
       "targets": [
         "spirv",
@@ -868,6 +885,11 @@
     {
       "src": "tests/cloud_upsample_test.slang",
       "out": "cloud_upsample_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/cloud_shadow_test.slang",
+      "out": "cloud_shadow_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

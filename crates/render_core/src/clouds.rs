@@ -30,7 +30,7 @@ pub const NOISE_PERIOD: f64 = 256.0;
 /// The Wind drag, world units per second along each axis.
 pub const WIND_RANGE: RangeInclusive<f32> = -100.0..=100.0;
 
-/// The C++ editor's CLOUDS section: the switch and its eleven controls.
+/// The C++ editor's CLOUDS section: the switch and its twelve controls.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CloudSettings {
     pub enabled: bool,
@@ -54,6 +54,8 @@ pub struct CloudSettings {
     pub wind: Vec3,
     /// March a quarter of the pixels and upsample by depth; on by default, as in the C++ engine.
     pub half_resolution: bool,
+    /// The clouds dim the sun's light on what lies below them; on by default, as in the C++ engine.
+    pub shadows: bool,
 }
 
 impl Default for CloudSettings {
@@ -74,13 +76,14 @@ impl Default for CloudSettings {
             // A fine noise tile (64 units) every 15 s.
             wind: Vec3::new(4.0, 0.0, 1.5),
             half_resolution: true,
+            shadows: true,
         }
     }
 }
 
 /// The four `vec4`s `volumetric_clouds.slang`'s `CloudParams` reads, laid out as the C++ `SceneUBO` packs them.
 #[repr(C)]
-#[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct CloudParams {
     /// Scale (xyz) and Density (w).
     pub mesh_scale: [f32; 4],
@@ -124,6 +127,7 @@ impl CloudSettings {
             offset: axes(self.offset, defaults.offset, &OFFSET_RANGE),
             wind: axes(self.wind, defaults.wind, &WIND_RANGE),
             half_resolution: self.half_resolution,
+            shadows: self.shadows,
         }
     }
 
@@ -279,7 +283,7 @@ mod tests {
             ],
             [0.63, 0.493, 0.966, 0.034]
         );
-        assert!(clouds.powder && clouds.half_resolution);
+        assert!(clouds.powder && clouds.half_resolution && clouds.shadows);
         assert_eq!(clouds.scale, Vec3::new(630.0, 3.15, 630.0));
         assert_eq!(clouds.offset, Vec3::new(-0.364, 367.0, -18.351));
         assert!(
@@ -367,6 +371,7 @@ mod tests {
             offset: Vec3::new(-999.0, 999.0, 10.0),
             wind: Vec3::new(300.0, -300.0, 50.0),
             half_resolution: false,
+            shadows: false,
             ..CloudSettings::default()
         }
         .sanitized();
@@ -378,7 +383,7 @@ mod tests {
         assert_eq!(wild.offset, Vec3::new(-200.0, 400.0, 10.0));
         assert_eq!(wild.wind, Vec3::new(100.0, -100.0, 50.0));
         assert!(
-            wild.enabled && !wild.powder && !wild.half_resolution,
+            wild.enabled && !wild.powder && !wild.half_resolution && !wild.shadows,
             "the switches pass through"
         );
     }
