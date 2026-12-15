@@ -246,7 +246,7 @@ tokens over the run, wall time; a tool past its timeout is a failure the model r
 `approval_needed`, `tool_result`, `step`, `done` (`stop`, `length`, `budget`, `cancelled`) and `failed`; the run keeps
 them as its trace. Each generation gets the time left as `GenerationOptions.max_millis`. GenAI, the endpoint and the
 hub's `ort-web-generate.mjs` end there with `length`. Natively a timer also cancels a generation past it. Either way
-the run ends with `budget`.
+the run ends with `budget`. `Agent::ran_out_of_time` says it was time.
 
 The bridge, `src/api/agent.rs`: `agent_run(source, messages, tools, options, sink)` streams `AgentEventItem`s;
 `agent_approve`, `agent_deny` and `agent_cancel` answer it. Every run offers the read tools of `agent_read_tools()`,

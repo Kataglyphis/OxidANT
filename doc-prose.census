@@ -40,9 +40,9 @@ docs/getting-started.md | avg-sentence | 19.3
 docs/getting-started.md | long-share | 13.3
 docs/getting-started.md | ids-per-k | 1.0
 docs/getting-started.md | bold-per-k | 4.0
-docs/observant.md | avg-sentence | 23.4
-docs/observant.md | long-share | 29.5
-docs/observant.md | ids-per-k | 6.3
+docs/observant.md | avg-sentence | 23.3
+docs/observant.md | long-share | 29.2
+docs/observant.md | ids-per-k | 6.2
 docs/observant.md | bold-per-k | 7.4
 docs/packaging.md | avg-sentence | 20.7
 docs/packaging.md | long-share | 13.8
@@ -61,7 +61,7 @@ docs/testing.md | long-share | 23.9
 docs/testing.md | ids-per-k | 2.6
 docs/testing.md | bold-per-k | 2.6
 docs/text.md | avg-sentence | 18.2
-docs/text.md | long-share | 12.5
+docs/text.md | long-share | 12.4
 docs/text.md | ids-per-k | 0.3
 docs/text.md | bold-per-k | 2.0
 docs/updates.md | avg-sentence | 16.3

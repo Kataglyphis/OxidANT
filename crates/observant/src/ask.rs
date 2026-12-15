@@ -290,6 +290,10 @@ impl AskRun {
         }
         let last = self.report.last.clone().unwrap_or_else(unanswered);
         if last.text.trim().is_empty() {
+            // llm_timeout_s is a 504 whichever timer fired first: the endpoint's request, the turn's or the run's.
+            if self.agent.ran_out_of_time() {
+                return Err(Refusal::TimedOut);
+            }
             let why = if finish == AgentFinish::Budget {
                 Some(format!(
                     "the model gave no answer before its budget ended ({} turns, {} tool calls)",
@@ -1524,6 +1528,104 @@ pub(crate) mod tests {
         let mut assistant = local_only(open, 16);
         assistant.acts = acts;
         (Arc::new(assistant), seen)
+    }
+
+    /// Says nothing until its turn's `max_millis` ends, as an endpoint that took the question; then ends as the
+    /// endpoint's request timer would (`EndpointTimedOut`) or as its stream's deadline would (`length`, no words).
+    struct Silent {
+        request_timed_out: bool,
+    }
+
+    impl TextBackend for Silent {
+        fn generate(
+            &mut self,
+            _: &[ChatMessage],
+            options: &GenerationOptions,
+            cancel: &CancelToken,
+            _: &mut dyn FnMut(&str),
+        ) -> Result<GenerationResult, TextError> {
+            let millis = options
+                .max_millis
+                .expect("the loop gives every turn its time");
+            let deadline = Instant::now() + Duration::from_millis(millis);
+            while !cancel.is_cancelled() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            if self.request_timed_out {
+                return Err(TextError::EndpointTimedOut("timeout: global".into()));
+            }
+            Ok(GenerationResult {
+                finish_reason: FinishReason::Length,
+                ..unanswered()
+            })
+        }
+    }
+
+    /// Calls `camera_status` every turn and never answers, so the step budget ends the run long before its time.
+    struct KeepsReading(usize);
+
+    impl TextBackend for KeepsReading {
+        fn generate(
+            &mut self,
+            _: &[ChatMessage],
+            _: &GenerationOptions,
+            _: &CancelToken,
+            _: &mut dyn FnMut(&str),
+        ) -> Result<GenerationResult, TextError> {
+            self.0 += 1;
+            Ok(GenerationResult {
+                finish_reason: FinishReason::ToolCalls,
+                tool_calls: vec![kataglyphis_text::ToolCall {
+                    id: format!("c{}", self.0),
+                    name: "camera_status".into(),
+                    arguments: "{}".into(),
+                }],
+                ..unanswered()
+            })
+        }
+    }
+
+    /// One `/ask` run of `assistant` driven to its end on this thread: the status and words the client would get.
+    fn refusal_of_a_run(assistant: &Assistant) -> (StatusCode, String) {
+        let tools = AskTools {
+            status: Arc::new(Status::new("Cam", false, 4, 4)),
+            offset: Offset::UTC,
+            acts: Vec::new(),
+        };
+        let mut run = assistant.start(vec![ChatMessage::user("How often?")], tools, String::new());
+        let stop = assistant.drive(&mut run, &mut || {}, &mut |_| {});
+        let mut guard = StopOnDrop(Some(run.control.clone()));
+        match assistant.conclude(run, stop, &mut guard) {
+            Concluded::Refused(refusal) => refusal_parts(refusal),
+            Concluded::Answer(answer) => panic!("answered: {answer}"),
+            Concluded::Waiting(waiting) => panic!("waits: {waiting}"),
+        }
+    }
+
+    #[test]
+    fn llm_timeout_s_is_a_504_whichever_timer_ends_a_silent_turn() {
+        for request_timed_out in [false, true] {
+            let open: Opener = Box::new(move || Ok(Box::new(Silent { request_timed_out })));
+            let mut assistant = local_only(open, 16);
+            assistant.timeout = Duration::from_millis(40);
+            let (status, text) = refusal_of_a_run(&assistant);
+            assert_eq!(
+                status,
+                StatusCode::GATEWAY_TIMEOUT,
+                "request_timed_out {request_timed_out}: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_run_the_step_budget_ends_without_words_stays_a_502() {
+        let open: Opener = Box::new(|| Ok(Box::new(KeepsReading(0))));
+        let (status, text) = refusal_of_a_run(&local_only(open, 16));
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{text}");
+        assert!(
+            text.contains("no answer before its budget ended (4 turns, 4 tool calls)"),
+            "{text}"
+        );
     }
 
     #[test]
