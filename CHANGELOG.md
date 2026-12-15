@@ -17,7 +17,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - Clippy 1.100's `needless_range_loop` failed `--workspace --all-targets -D warnings` on the renderer: the shadow
   cascades' passes and a streamed texture's resident levels now walk their slices with `iter().enumerate()`, same
-  order, same bounds. `kataglyphis_cli` inherits `[workspace.lints]`, which cargo 1.100 warned it did not.
+  order, same bounds; so do two normal checks in `crates/assets/tests/obj_to_gltf.rs`. `kataglyphis_cli` inherits `[workspace.lints]`, which cargo 1.100 warned it did not.
 - `/ask` against a silent endpoint was a 502 (`the model gave no answer before its budget ended`) when the turn's
   `max_millis` ended the stream before the endpoint's own `llm_timeout_s` timer fired, and a 504 otherwise. A run
   whose time ran out before any words is now always the 504; `Agent::ran_out_of_time` (`kataglyphis_text`) says
