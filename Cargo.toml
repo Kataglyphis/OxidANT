@@ -86,7 +86,6 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 [dependencies]
 kataglyphis_core = { path = "crates/core" }
 kataglyphis_telemetry = { path = "crates/telemetry" }
-clap = { workspace = true }
 
 log = { workspace = true }
 env_logger = { workspace = true }

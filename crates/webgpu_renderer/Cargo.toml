@@ -16,7 +16,6 @@ kataglyphis_assets = { path = "../assets" }
 kataglyphis_render_core = { path = "../render_core" }
 anyhow = { workspace = true }
 log = { workspace = true }
-env_logger = { workspace = true }
 wgpu = "30"
 winit = "0.30"
 pollster = "1.0"
@@ -32,6 +31,8 @@ egui-winit = { version = "0.37", default-features = false }
 
 [dev-dependencies]
 criterion = { workspace = true }
+# Only the examples set up logging; the library leaves that to its host.
+env_logger = { workspace = true }
 # Shader interop with the C++ Vulkan engine: WGSL -> SPIR-V / GLSL.
 naga = { version = "30", features = ["wgsl-in", "spv-out", "glsl-out"] }
 # Pins the embedded fonts and their licence texts to BeschleunigerBallett's copies.
