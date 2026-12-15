@@ -17,7 +17,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - Dropped dependencies no code reads: `clap` from the root package `oxidant`, `tokio` from `kataglyphis_gui`, and
   `kataglyphis_core` from `kataglyphis_text` on wasm32 and macOS: it now sits with the GenAI dependencies, since
-  only `genai` reads it.
+  only `genai` reads it. `env_logger` moves to `kataglyphis_webgpu_renderer`'s dev-dependencies: only its examples set
+  up logging.
 
 ### Fixed (2026-12-15, the TLS tests on the Windows lane)
 
