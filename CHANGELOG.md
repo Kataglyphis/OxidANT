@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-15, the docs site looks like its family)
+
+- The hub's markdown builder makes the docs site (`builder: markdown`, `api: rustdoc`). The README is the start page, its
+  documentation table the cards and the sidebar. The API reference moves from `/<crate>/` to `/api/<crate>/`, a guide
+  from `/oxidant/guide-<name>.html` to `/docs/<name>.html`.
+
 ### Fixed (2026-12-15, the TLS tests on the Windows lane)
 
 - The `web_tls` tests failed on the Windows lane with `openssl req failed: exit code: 1`: the image's openssl finds

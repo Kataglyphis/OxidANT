@@ -43,8 +43,8 @@ cargo doc --open
 `docs.yml` publishes the API docs and the guides in `docs/` to <https://rust.jonasheinle.de> on every
 push to `develop` or `main` ([ci.md](ci.md#lane-facts-that-cost-debugging-time)). Locally:
 
-- `bash scripts/linux/ci-container-steps.sh docs` builds the API pages into `target/doc`, without the guides.
-- `bash scripts/linux/check-docs-site.sh` builds the whole site and runs the link gate. Its known
+- `bash scripts/linux/ci-container-steps.sh docs` builds the API pages alone into `target/doc`.
+- `bash scripts/linux/check-docs-site.sh` builds the whole site into `.docs-markdown/html` and runs the link gate. Its known
   exceptions are in `docs/site-links.allow`.
 
 The `oxidant` crate's front page is `README.md` (`src/lib.rs`), so the README links absolutely and gives

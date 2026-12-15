@@ -17,20 +17,9 @@ jobs:
   docs:
     uses: Kataglyphis/ANTfrastructure/.github/workflows/build-docs.yml@develop
     with:
-      builder: rustdoc
-      # Every docs/ page, rendered beside the oxidant crate's page and linked from each page's sidebar.
-      guides: |
-        docs/getting-started.md|getting-started|Getting started
-        docs/running.md|running|Running
-        docs/crates.md|crates|The crates
-        docs/testing.md|testing|Tests
-        docs/shaders.md|shaders|Shader sources
-        docs/windows.md|windows|Windows
-        docs/packaging.md|packaging|Packages
-        docs/observant.md|observant|ObservANT
-        docs/text.md|text|Text generation
-        docs/ci.md|ci|Continuous integration
-        docs/updates.md|updates|Dependency updates
+      # README and docs/ as the site, rustdoc under api/ (https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/docs-site-structure.md).
+      builder: markdown
+      api: rustdoc
       link-allow: docs/site-links.allow
     secrets:
       FTP_SERVER: ${{ secrets.SERVER }}

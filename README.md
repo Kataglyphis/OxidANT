@@ -62,13 +62,13 @@ Prerequisites, the API docs and Linux containers locally:
 
 | Topic | Read |
 | --- | --- |
-| Getting started | [docs/getting-started.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/getting-started.md) |
+| Prerequisites, build profiles, the API docs | [docs/getting-started.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/getting-started.md) |
 | The crates, what each target builds, and the consumers | [docs/crates.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/crates.md) |
 | Language models: the chain GenAI or an endpoint, the CLI, the Flutter bridge | [text.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/text.md) |
 | Tests, lints and the GPU tests | [docs/testing.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/testing.md) |
 | Running the CLI, the GUI and the demos | [docs/running.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/running.md) |
-| ObservANT, the cat cam | [docs/observant.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/observant.md) |
-| Windows: sources, config, build, test, arm64 fixtures | [windows.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/windows.md#the-driver) |
+| The camera service that spots cats | [docs/observant.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/observant.md) |
+| Windows: sources, config, build, test, arm64 fixtures | [windows.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/windows.md) |
 | Packages: tar, deb, AppImage, flatpak, MSIX, MSI, NSIS | [packaging.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/packaging.md) |
 | Unverified GPU package candidates, on request | [packaging.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/packaging.md#gpu-package-candidates) |
 | Continuous integration: every workflow and lane | [docs/ci.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/ci.md) |

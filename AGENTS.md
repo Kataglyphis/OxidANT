@@ -160,9 +160,10 @@ in the same change as the behaviour it describes.
 | [ci.md](docs/ci.md) | Every workflow and lane |
 | [updates.md](docs/updates.md) | Dependency updates and the patched crates |
 
-- A new guide gets a row in the README's *Documentation* table and a line in `docs.yml`'s `guides`.
+- A new guide gets a row in the README's *Documentation* table. The row is its card and its place
+  in the docs site's sidebar.
 - The README is also the `oxidant` crate's rustdoc front page (`src/lib.rs`): link with absolute GitHub
   URLs and give every code block a language. The guides keep relative links.
 - `run-lint-gates.sh --agents-drift` holds this file to the tree: § 1 names every crate and `src` module,
-  § 5 every workflow and binary, `docs.yml` every page, `BACKLOG.md` every open `LAI-O` ID. Fix a finding
+  § 5 every workflow and binary, the README every page, `BACKLOG.md` every open `LAI-O` ID. Fix a finding
   by naming the thing.
