@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-15, the renderer's depth tie rule)
+
+- A depth tie between opaque draws went to the first draw: the scene pipelines tested `Less`. They now test
+  `LessEqual`, so the last draw wins, as in the C++ renderer. This covers the forward pass, the SSAO depth prepass
+  and the G-buffer pass. BLEND keeps `Less`. `tests/depth_ties.rs` draws two coplanar quads, red before green, on
+  both raster paths.
+
 ### Changed (2026-12-15, unused dependencies)
 
 - Dropped dependencies no code reads: `clap` from the root package `oxidant`, `tokio` from `kataglyphis_gui`, and
