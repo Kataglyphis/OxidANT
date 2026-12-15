@@ -90,8 +90,9 @@ page cache, measured 2026-11-15); 0 keeps it loaded, and an endpoint holds nothi
 - **A day is local to the caller.** `tz_offset_min` (`tz`) is minutes east of UTC, default 0, within
   14 hours. A daylight-saving change inside a day is not modelled. `language` is `de` or `en`.
 - **One answer at a time.** A second question while one runs gets 503. A client that leaves, and
-  `llm_timeout_s` (504), cancel the answer after its current token. An endpoint that does not connect
-  within 5 s or stays silent for 120 s is a 504 too, carrying its message. Invalid settings are a 400,
+  `llm_timeout_s` (504), cancel the answer after its current token. A run out of time before any words is
+  that 504, whichever timer fires first. Without words, the end of its turns or tokens is a 502 (`budget`).
+  An endpoint that does not connect within 5 s or stays silent for 120 s is a 504 too, carrying its message. Invalid settings are a 400,
   a model, library or provider that cannot load a 503, and any other failure of the model or endpoint
   a 502 carrying its message, never an empty answer; a model that returns no words is a 502 naming
   its finish reason. A body that does not arrive within 10 s is a 408.
