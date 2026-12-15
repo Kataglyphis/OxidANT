@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-15, unused dependencies)
+
+- Dropped dependencies no code reads: `clap` from the root package `oxidant`, `tokio` from `kataglyphis_gui`, and
+  `kataglyphis_core` from `kataglyphis_text` on wasm32 and macOS: it now sits with the GenAI dependencies, since
+  only `genai` reads it.
+
 ### Fixed (2026-12-15, the TLS tests on the Windows lane)
 
 - The `web_tls` tests failed on the Windows lane with `openssl req failed: exit code: 1`: the image's openssl finds
