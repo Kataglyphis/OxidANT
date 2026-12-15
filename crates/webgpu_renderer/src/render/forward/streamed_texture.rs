@@ -213,9 +213,9 @@ impl StreamedTexture {
         let texture = chain_texture(&gpu.device, self.format, self.sizes[base], levels, label);
         if base < resident {
             let chain = self.ensure_chain(gpu, counters)?;
-            for level in base..resident {
-                write_level(gpu, &texture, (level - base) as u32, &chain.levels[level]);
-                counters.written += chain.levels[level].data.len() as u64;
+            for (mip, level) in chain.levels[base..resident].iter().enumerate() {
+                write_level(gpu, &texture, mip as u32, level);
+                counters.written += level.data.len() as u64;
             }
         }
         self.texture_copied_from(encoder, &texture, (base.max(resident), base), counters);
