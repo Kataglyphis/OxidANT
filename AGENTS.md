@@ -100,7 +100,7 @@ stays separate from `lint-gates.yml` because the Pester pin (`3.4.0`) has no Lin
 
 A CRLF checkout breaks bash in the container at `set: pipefail\r: invalid option name`. `.gitattributes`
 pins `*.sh` (and the workflows and `models.lock`) to LF; an older checkout needs the one-time fix in
-[the hub's failure-modes.md](third_party/ANTfrastructure/docs/failure-modes.md#set-pipefailr-invalid-option-name).
+[the hub's linux-cross-failures.md](third_party/ANTfrastructure/docs/linux-cross-failures.md#set-pipefailr-invalid-option-name).
 
 ### The bin was renamed, not the lib — do not undo it
 
