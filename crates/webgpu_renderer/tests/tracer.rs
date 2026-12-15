@@ -203,6 +203,8 @@ fn the_traced_kernels_read_the_rust_uniforms_and_workgroups() {
             offset_of!(TraceFrameUniforms, view_proj) as u32,
             offset_of!(TraceFrameUniforms, lights) as u32,
             offset_of!(TraceFrameUniforms, sky_turn) as u32,
+            offset_of!(TraceFrameUniforms, cloud_shadow_gate) as u32,
+            offset_of!(TraceFrameUniforms, cloud_params) as u32,
         ],
         size_of::<TraceFrameUniforms>() as u32,
     );
@@ -211,7 +213,12 @@ fn the_traced_kernels_read_the_rust_uniforms_and_workgroups() {
         wgsl_layout(traced, "traceTile_0"),
         (vec![0, 16], size_of::<TraceTileUniforms>() as u32)
     );
-    for (binding, name) in ["tracerLights", "tracerSkybox"].iter().enumerate() {
+    let lights = [
+        (0, "tracerLights"),
+        (1, "tracerSkybox"),
+        (6, "tracerCloudShadow"),
+    ];
+    for (binding, name) in lights {
         let declared = format!("@binding({binding}) @group({TRACE_LIGHTS_GROUP}) var");
         assert!(
             traced

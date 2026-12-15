@@ -13,6 +13,53 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-15, the TLS tests on the Windows lane)
+
+- The `web_tls` tests failed on the Windows lane with `openssl req failed: exit code: 1`: the image's openssl finds
+  no config file, and `req` needs one. The test pair now writes its own minimal config and passes it with `-config`,
+  and a failing `req` reports its stderr.
+
+### Fixed (2026-12-15, Rust 1.100.1 in the new Windows images)
+
+- Clippy 1.100's `needless_range_loop` failed `--workspace --all-targets -D warnings` on the renderer: the shadow
+  cascades' passes and a streamed texture's resident levels now walk their slices with `iter().enumerate()`, same
+  order, same bounds; so do two normal checks in `crates/assets/tests/obj_to_gltf.rs`. `kataglyphis_cli` inherits `[workspace.lints]`, which cargo 1.100 warned it did not.
+- `/ask` against a silent endpoint was a 502 (`the model gave no answer before its budget ended`) when the turn's
+  `max_millis` ended the stream before the endpoint's own `llm_timeout_s` timer fired, and a 504 otherwise. A run
+  whose time ran out before any words is now always the 504; `Agent::ran_out_of_time` (`kataglyphis_text`) says
+  whether time ended a `budget` run, judged at its end. A run the steps or tokens end without words stays a 502.
+
+### Changed (2026-12-14, local runs in the CI container with both sccache levels)
+
+- `scripts/linux/run-in-container.sh` runs a command in the CI image through the hub's `run-in-ci-image.sh`, with
+  `target/`, the cargo home and sccache's disk level on the volumes `ox-target`, `ox-cargo-home` and `ox-sccache`.
+  The runner adds the S3 level from the host's key file, `RUSTC_WRAPPER` and `KATAGLYPHIS_IN_CONTAINER=1`. It
+  replaces the raw `nerdctl run` recipe in `docs/getting-started.md` and the host `cargo` block in `AGENTS.md`.
+- `ci-container-steps.sh`, `package-linux.sh` and `clippy-windows.sh` refuse a host run without
+  `KATAGLYPHIS_IN_CONTAINER=1` (`scripts/linux/lib/container-guard.sh`, `test-container-guard.sh`). In CI the hub's
+  `run-in-linux-container` action sets it; the two GPU packaging workflows, which start their own `docker run`, set it
+  on the `package-linux.sh` call.
+- `AGENTS.md` links the hub's `docs/sccache-standard.md`. ANTfrastructure moves from `485ee30e8` to `0aa933283`,
+  whose git hooks run the lint gates through `scripts/linux/run-in-container.sh`.
+- Every backticked path in `AGENTS.md` and `docs/` resolves from the repo root, as the hub's agents-drift gate now
+  checks: a crate's file names its crate (`crates/cxx_bridge/src/contract.rs`), a shader its `shaders/` directory, a
+  hub file its `third_party/ANTfrastructure/` prefix, and a file of another repository is a link to it.
+
+### Added (2026-12-13, the clouds cast a shadow on the sun's light)
+
+- `shaders/common/cloud_shadow.slang` bakes the cloud box's optical depth along the sun into a 512x512 r32float map,
+  at most 16 light steps a texel, and reads it back with a hand-blended bilinear: 1 off the box's shadow, a broken
+  texel lit. Vector file `cloud_shadow.json`; `path_integrator.json` gains `sun_light_sample`.
+- `ITracedScene::sun_transmittance` dims the sun in both path tracers' next-event estimate and the ray-traced mode's
+  sun before their shadow ray; raster multiplies the cascades' visibility, so the shadow-strength slider lightens both.
+- The webgpu renderer bakes the map in its own `cloud_shadow` frame-graph pass (`TimedPass::CloudShadow`). It
+  rebakes every frame the wind blows (the default), and once for still clouds under a still sun. A change of the
+  clouds' shape, density, the sun or the switch also rebakes; the light steps, powder and march steps past 16,
+  which the bake ignores, do not. The path tracer's accumulation key holds the clouds at time 0, so the wind
+  averages the moving shadow instead of restarting the mean.
+- `CloudSettings::shadows` (render_core and the bridge's struct, default on) and the CLOUDS section's Cloud shadows
+  row switch it off.
+
 ### Changed (2026-12-13, the tile-light grid moves to render_core and is bridged, so the C++ consumer tiles its lights)
 
 - `kataglyphis_render_core::tile_grid` holds the punctual lights' tile binning, moved from the webgpu renderer, which

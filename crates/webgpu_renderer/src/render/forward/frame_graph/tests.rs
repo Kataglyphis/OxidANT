@@ -14,6 +14,7 @@ fn maximal(mode: RenderMode, path: RasterPath) -> FrameConfig {
         clouds: Some(CloudShape {
             half: false,
             noise: true,
+            shadow: true,
         }),
         bloom: true,
         ssao: true,
@@ -41,16 +42,13 @@ fn names(config: &FrameConfig) -> Vec<&'static str> {
 /// Every combination of the settings that change the frame's rows.
 fn every_config() -> Vec<FrameConfig> {
     let mut configs = Vec::new();
-    let clouds = [
-        None,
-        Some((false, false)),
-        Some((false, true)),
-        Some((true, false)),
-        Some((true, true)),
-    ];
+    let mut clouds = vec![None];
+    for bits in 0u8..8 {
+        clouds.push(Some((bits & 1 != 0, bits & 2 != 0, bits & 4 != 0)));
+    }
     for mode in RenderMode::ALL {
         for path in RasterPath::ALL {
-            for cloud in clouds {
+            for &cloud in &clouds {
                 for flags in 0u8..32 {
                     let bit = |n: u8| flags & (1 << n) != 0;
                     configs.push(FrameConfig {
@@ -59,7 +57,11 @@ fn every_config() -> Vec<FrameConfig> {
                         output_format: OUTPUT,
                         mode,
                         path,
-                        clouds: cloud.map(|(half, noise)| CloudShape { half, noise }),
+                        clouds: cloud.map(|(half, noise, shadow)| CloudShape {
+                            half,
+                            noise,
+                            shadow,
+                        }),
                         bloom: bit(0),
                         ssao: bit(1),
                         histogram: bit(2),
@@ -88,18 +90,16 @@ fn every_frame_compiles_and_culls_nothing_it_records() {
 
 #[test]
 fn the_maximal_frames_record_their_passes_in_the_hand_written_order() {
-    let post = [
-        "histogram",
-        "exposure_reduce",
-        "cloud_noise",
-        "clouds",
-        "bloom",
-    ];
+    let post = ["histogram", "exposure_reduce", "clouds", "bloom"];
+    // The noise and the bake before the first pass that lights the scene, which reads the map.
+    let bake = ["cloud_noise", "cloud_shadow"];
     let tail = ["tonemap", "fxaa"];
     // SSAO before the pass that lights the scene, whose ambient it scales.
     let forward = [
         "draw_cull",
         "shadow",
+        bake[0],
+        bake[1],
         "ssao",
         "forward+sky",
         "depth_resolve",
@@ -108,6 +108,8 @@ fn the_maximal_frames_record_their_passes_in_the_hand_written_order() {
     let deferred = [
         "draw_cull",
         "shadow",
+        bake[0],
+        bake[1],
         "gbuffer",
         "ssao",
         "deferred_lighting+sky",
@@ -118,11 +120,11 @@ fn the_maximal_frames_record_their_passes_in_the_hand_written_order() {
     assert_eq!(d, [&deferred[..], &post, &tail].concat());
     assert_eq!(
         r,
-        [&["ray_trace", "trace_resolve"][..], &post, &tail].concat()
+        [&bake[..], &["ray_trace", "trace_resolve"], &post, &tail].concat()
     );
     assert_eq!(
         p,
-        [&["path_trace", "trace_resolve"][..], &post, &tail].concat()
+        [&bake[..], &["path_trace", "trace_resolve"], &post, &tail].concat()
     );
 }
 
@@ -230,6 +232,7 @@ fn a_deferred_frame_marches_its_clouds_into_a_gbuffer_texture() {
     config.clouds = Some(CloudShape {
         half: true,
         noise: false,
+        shadow: false,
     });
     let graph = plan(&config).expect("compiles").graph;
     assert_eq!(graph.slot(CloudColor), graph.slot(GBufferNormal));
@@ -259,6 +262,7 @@ fn bloom_takes_the_half_resolution_cloud_march_when_the_sizes_agree() {
     config.clouds = Some(CloudShape {
         half: true,
         noise: false,
+        shadow: false,
     });
     let graph = plan(&config).expect("compiles").graph;
     assert_eq!(graph.slot(Bloom), graph.slot(CloudHalf));
@@ -307,7 +311,11 @@ fn a_deferred_frame_with_clouds_and_post_holds_two_fifths_of_the_old_target_memo
     let (pixels, quarter) = (1920 * 1080, 960 * 540);
     for half in [false, true] {
         let mut config = maximal(RenderMode::Raster, RasterPath::Deferred);
-        config.clouds = Some(CloudShape { half, noise: false });
+        config.clouds = Some(CloudShape {
+            half,
+            noise: false,
+            shadow: false,
+        });
         let graph = plan(&config).expect("compiles").graph;
         let before = before_the_graph(config.size, half);
         let (unaliased, after) = (graph.unaliased_bytes(), graph.transient_bytes());
@@ -370,4 +378,42 @@ fn a_scaled_frame_renders_the_scene_small_and_filters_at_the_output_size() {
         assert_eq!(size(scene), (964, 604), "{scene:?}");
     }
     assert_eq!(size(Bloom), (482, 302));
+}
+
+#[test]
+fn the_cloud_shadow_bakes_only_when_asked_and_before_every_pass_that_lights_the_scene() {
+    let lit = [
+        "forward+sky",
+        "deferred_lighting+sky",
+        "ray_trace",
+        "path_trace",
+    ];
+    for config in every_config() {
+        let names = names(&config);
+        let baking = config.clouds.is_some_and(|clouds| clouds.shadow);
+        assert_eq!(names.contains(&"cloud_shadow"), baking, "{config:?}");
+        if !baking {
+            continue;
+        }
+        let at = |name: &str| names.iter().position(|n| *n == name);
+        let bake = at("cloud_shadow").expect("the bake row");
+        if let Some(noise) = at("cloud_noise") {
+            assert!(
+                noise < bake,
+                "{config:?}: the bake reads the noise before it is filled"
+            );
+        }
+        let shading = lit
+            .iter()
+            .find_map(|name| at(name))
+            .expect("a pass lights the scene");
+        assert!(
+            bake < shading,
+            "{config:?}: the scene is lit before the map is baked"
+        );
+        assert_eq!(
+            names.iter().filter(|n| **n == "cloud_noise").count(),
+            usize::from(config.clouds.is_some_and(|c| c.noise))
+        );
+    }
 }

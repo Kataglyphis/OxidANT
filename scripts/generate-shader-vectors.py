@@ -16,6 +16,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 import shader_model as sm
 import shader_model_lighting as sl
+import shader_vectors_clouds
 import shader_vectors_lighting
 import shader_vectors_path
 import shader_vectors_post
@@ -671,8 +672,8 @@ MODULES = [
     ], evaluate_gltf_material, gltf_material_cases(), {
         "two-channel texel", "zero vector", "back face", "mirrored", "metallic clamp", "roughness floor", "not MASK",
         "cut out", "kept"}),
-] + shader_vectors_lighting.MODULES + shader_vectors_path.MODULES + shader_vectors_sun.MODULES + shader_vectors_post.MODULES
-MODULES += shader_vectors_tiles.MODULES
+] + shader_vectors_lighting.MODULES + shader_vectors_path.MODULES + shader_vectors_sun.MODULES + shader_vectors_post.MODULES \
+    + shader_vectors_clouds.MODULES + shader_vectors_tiles.MODULES
 
 
 def main() -> None:

@@ -7,6 +7,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib/antfrastructure.sh"
 # shellcheck source=lib/cargo-target.sh
 source "${SCRIPT_DIR}/lib/cargo-target.sh"
+# shellcheck source=lib/container-guard.sh
+source "${SCRIPT_DIR}/lib/container-guard.sh"
+require_container_run
 
 RUST_DRIVERS='linux/scripts/02-toolchain/rust'
 # Each crate's own floor, just under its latest figure, so one well-tested crate cannot carry a weak one; raise them as tests come.

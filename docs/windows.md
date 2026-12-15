@@ -7,7 +7,7 @@ Windows developer image, with [Stevedore](https://github.com/slonopotamus/steved
 **No image reference is written in this repository**, this file and other prose included. The
 driver's `-Image` defaults to empty and is filled in by the hub's `Get-CiImageReference -Windows`,
 which composes `IMAGE_REGISTRY_PREFIX` + `CI_IMAGE_WINDOWS_TAG` from the submodule's
-`linux/scripts/01-core/versions.env`, so a tag bump arrives here with no edit; pass `-Image` for a
+`third_party/ANTfrastructure/linux/scripts/01-core/versions.env`, so a tag bump arrives here with no edit; pass `-Image` for a
 one-off. `verify_ci_image_refs.py` check D fails a build on a copy in any tracked `*.sh`, `*.ps1`,
 `*.psm1` or workflow YAML. The current value:
 `pwsh -c "Import-Module third_party/ANTfrastructure/windows/scripts/modules/WindowsContainerImage.Common.psm1; Get-CiImageReference -Windows"`.
@@ -99,7 +99,7 @@ several edits.
 to the CPU count, the wcifs teardown lock, hcsshim client-pipe drops, the layer-commit bug, and
 why Stevedore's `docker.exe` rather than nerdctl),
 [Dev Drive filter setup and bind mount vs tar-pipe](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/windows-container-build-performance.md),
-[Linux containers on Windows (Rancher Desktop)](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/rancher-desktop-linux-containers.md)
+[Linux containers on Windows](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/linux-containers-on-windows.md)
 and [wiring a new project to all of it](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/adopting-in-a-new-project.md).
 The rest: [AGENTS.md § 2](../AGENTS.md#2-what-antfrastructure-owns--links-only).
 

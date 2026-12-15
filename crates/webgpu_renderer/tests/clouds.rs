@@ -1362,3 +1362,65 @@ fn silhouette_pixels_in_front_of_a_cloud_are_clouded() {
         "the silhouette shows {edge_mean} alpha against {sky_mean} beside it"
     );
 }
+
+/// The map rebakes when the clouds, the wind's offset or the sun move, and never for a frame or setting that changes none;
+/// what it holds is a finite optical depth, cloud inside the box's outline and none in the map's corners.
+#[test]
+fn the_cloud_shadow_rebakes_only_when_its_clouds_or_sun_change() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let mut renderer = plain_renderer(&gpu);
+    let camera = facing_minus_z(20.0);
+    renderer.clouds = clouds_in_box(Vec3::new(0.0, 4.0, -10.0), Vec3::new(6.0, 1.0, 4.0), 2.0);
+    assert!(
+        renderer.clouds.shadows,
+        "the owner's default: clouds shadow the sun"
+    );
+    let bakes_after = |renderer: &mut ForwardRenderer| {
+        render(&gpu, renderer, &camera);
+        renderer.cloud_shadow_bakes()
+    };
+    assert_eq!(bakes_after(&mut renderer), 1, "the first cloud frame bakes");
+    assert_eq!(bakes_after(&mut renderer), 1, "a still frame keeps the map");
+    renderer.cloud_time_seconds += 0.5;
+    assert_eq!(bakes_after(&mut renderer), 2, "the wind moved the noise");
+    renderer.light_dir_ambient.x += 0.1;
+    assert_eq!(bakes_after(&mut renderer), 3, "the sun moved");
+    renderer.clouds.shadows = false;
+    assert_eq!(bakes_after(&mut renderer), 3, "no shadow, no bake");
+    renderer.clouds.shadows = true;
+    assert_eq!(
+        bakes_after(&mut renderer),
+        3,
+        "the map still holds this key's bake"
+    );
+    renderer.clouds.density *= 2.0;
+    assert_eq!(bakes_after(&mut renderer), 4, "the density changed");
+    // The bake sets its own light steps and never reads powder.
+    renderer.clouds.light_steps += 5;
+    renderer.clouds.powder = !renderer.clouds.powder;
+    assert_eq!(
+        bakes_after(&mut renderer),
+        4,
+        "a setting the bake ignores rebaked"
+    );
+
+    let map = renderer
+        .read_cloud_shadow(&gpu)
+        .expect("map readback")
+        .expect("clouds ran, so the map exists");
+    let extent = kataglyphis_webgpu_renderer::render::clouds::CLOUD_SHADOW_EXTENT as usize;
+    assert_eq!(map.len(), extent * extent);
+    assert!(
+        map.iter().all(|tau| tau.is_finite() && *tau >= 0.0),
+        "every texel is an optical depth"
+    );
+    let centre = map[extent / 2 * extent + extent / 2];
+    eprintln!(
+        "optical depth at the map's centre {centre}, corner {}",
+        map[0]
+    );
+    assert!(centre > 0.1, "the box's middle casts no shadow: {centre}");
+    assert_eq!(map[0], 0.0, "a corner texel's line misses the box");
+}

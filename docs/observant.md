@@ -90,8 +90,9 @@ page cache, measured 2026-11-15); 0 keeps it loaded, and an endpoint holds nothi
 - **A day is local to the caller.** `tz_offset_min` (`tz`) is minutes east of UTC, default 0, within
   14 hours. A daylight-saving change inside a day is not modelled. `language` is `de` or `en`.
 - **One answer at a time.** A second question while one runs gets 503. A client that leaves, and
-  `llm_timeout_s` (504), cancel the answer after its current token. An endpoint that does not connect
-  within 5 s or stays silent for 120 s is a 504 too, carrying its message. Invalid settings are a 400,
+  `llm_timeout_s` (504), cancel the answer after its current token. A run out of time before any words is
+  that 504, whichever timer fires first. Without words, the end of its turns or tokens is a 502 (`budget`).
+  An endpoint that does not connect within 5 s or stays silent for 120 s is a 504 too, carrying its message. Invalid settings are a 400,
   a model, library or provider that cannot load a 503, and any other failure of the model or endpoint
   a 502 carrying its message, never an empty answer; a model that returns no words is a 502 naming
   its finish reason. A body that does not arrive within 10 s is a 408.
@@ -143,7 +144,7 @@ builds it automatically and can select `--platform`.
 ## A fresh registry and webrtcsink
 
 webrtcsink fills a process-wide codec list (gst-plugins-rs `CODECS` in
-`net/webrtc/src/utils.rs`) from the encoders and payloaders registered when its pad
+[`utils.rs`](https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/blob/main/net/webrtc/src/utils.rs)) from the encoders and payloaders registered when its pad
 templates are first built. An in-process scan (`GST_REGISTRY_FORK=no`) builds them while it
 registers the plugin, and it registers plugins in directory order, so on a fresh registry
 webrtcsink can register before `vpx`, `openh264` and the RTP payloaders.
@@ -256,7 +257,7 @@ board runs it as one service unit. How to run and configure it:
   `t` in seconds, the boxes (`x1`..`y2` in pixels, `score`, `class`) and the blocks that moved
   lately as runs (`moving`, `null` with the motion gate off). While it records, the model is asked
   down to 0.1 and the service applies `score` itself, so a replay can try a lower threshold.
-  `tests/scenarios.rs` replays every `tests/scenarios/*.jsonl` through the default `score` and
+  `crates/observant/tests/scenarios.rs` replays every `tests/scenarios/*.jsonl` through the default `score` and
   `max_box_area`, the ignored spots, `counted` and `Presence` (`capture::replay`) and asserts the
   visits and stays its `EXPECTED` lists, within 1 s. The five there are synthesised from the
   observations on this page by `synthesise.py`, not recorded, and say so in `provenance`: the
@@ -268,7 +269,7 @@ board runs it as one service unit. How to run and configure it:
   must be a leaf (`CA:FALSE`) naming the board's host name or address, for example
   `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout key.pem -out cert.pem -days 825
   -subj /CN=cat.local -addext "subjectAltName=DNS:cat.local,IP:192.168.1.20" -addext "basicConstraints=critical,CA:FALSE"`.
-  Each browser trusts it once by hand. `tests/web_tls.rs` checks `/healthz` over HTTPS and that plain http gets no
+  Each browser trusts it once by hand. `crates/observant/tests/web_tls.rs` checks `/healthz` over HTTPS and that plain http gets no
   page, on a pair `openssl` makes per run.
 - **It serves the page itself.** `http_port` (8080) serves `web_root`, the OmniAccelerANT
   web build, with the MIME types and COOP/COEP that `serve.sh` adds, plus an SPA fallback
@@ -349,7 +350,7 @@ board runs it as one service unit. How to run and configure it:
     `No codec available for encoding stream video_0` on a fresh registry
     ([`docs/observant.md` § *A fresh registry and webrtcsink*](observant.md#a-fresh-registry-and-webrtcsink)).
   - On Linux the bundle's `observant` launcher does the same job, so `adopt` is a no-op there.
-  - OmniAccelerANT's `scripts/windows/observant/Package-ObservANT.ps1` builds that folder
+  - OmniAccelerANT's [`Package-ObservANT.ps1`](https://github.com/Kataglyphis/OmniAccelerANT/blob/develop/scripts/windows/observant/Package-ObservANT.ps1) builds that folder
     and the MSI around it.
 - **Logs and exit:** it logs at info (`KATAGLYPHIS_LOG_LEVEL`) and quiets the signalling
   server's per-message INFO (`WEBRTCSINK_SIGNALLING_SERVER_LOG=warn` unless set). It
@@ -361,7 +362,7 @@ board runs it as one service unit. How to run and configure it:
 family CI image against a Pi 5 CSI camera. It moved here from OmniAccelerANT on
 2026-09-15 under decision D12, because the crate it drives is this repo's;
 OmniAccelerANT keeps a pointer and still owns the web half
-(`scripts/linux/observant/serve.sh` over there).
+([`serve.sh`](https://github.com/Kataglyphis/OmniAccelerANT/blob/develop/scripts/linux/observant/serve.sh) over there).
 The producer's container probe and Cargo build live in
 `scripts/linux/observant/lib/producer-container.sh`, which OmniAccelerANT also
 sources. This runner still requires `--build` before compiling a missing binary

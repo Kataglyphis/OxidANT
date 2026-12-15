@@ -17,6 +17,23 @@ pub const NOISE_VOLUME_EXTENT: u32 = 128;
 pub const NOISE_WORKGROUP_SIZE: [u32; 3] = [8, 8, 4];
 /// The noise volume's texel format, the C++ engine's `R16G16B16A16Sfloat`; WebGPU writes it write-only.
 pub const NOISE_VOLUME_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// Texels per side of the cloud-shadow map; `cloud_shadow.slang`'s `CLOUD_SHADOW_EXTENT`.
+pub const CLOUD_SHADOW_EXTENT: u32 = 512;
+/// The bake's `[numthreads]` side, `CLOUD_SHADOW_WORKGROUP`: 256 invocations, WebGPU's per-workgroup limit.
+pub const CLOUD_SHADOW_WORKGROUP: u32 = 16;
+/// The most light-march steps one map texel takes, `CLOUD_SHADOW_MAX_STEPS`.
+pub const CLOUD_SHADOW_MAX_STEPS: u32 = 16;
+/// The map's optical depth, one float, the C++ engine's `R32Sfloat`; WebGPU writes it write-only and filters it never.
+pub const CLOUD_SHADOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+
+/// Only what changes the bake: it sets its own light steps, powder lights the march alone, and it caps march steps.
+pub fn cloud_shadow_inputs(params: CloudParams) -> CloudParams {
+    let mut inputs = params;
+    inputs.light_march[0] = 0.0;
+    inputs.parameters[2] = 0.0;
+    inputs.parameters[3] = inputs.parameters[3].min(CLOUD_SHADOW_MAX_STEPS as f32);
+    inputs
+}
 
 /// The procedural sky's ambient: `sky_gradient` averaged per hemisphere over solid angle, the integrals of pow(y, 0.7)
 /// and clamp(3y, 0, 1).
@@ -60,6 +77,21 @@ mod tests {
             );
         }
         assert!(NOISE_VOLUME_EXTENT <= limits.max_texture_dimension_3d);
+    }
+
+    #[test]
+    fn the_shadow_bake_tiles_the_map_within_webgpus_workgroup_limit() {
+        let limits = wgpu::Limits::default();
+        assert!(
+            CLOUD_SHADOW_WORKGROUP * CLOUD_SHADOW_WORKGROUP
+                <= limits.max_compute_invocations_per_workgroup
+        );
+        assert_eq!(
+            CLOUD_SHADOW_EXTENT % CLOUD_SHADOW_WORKGROUP,
+            0,
+            "the dispatch must cover every texel"
+        );
+        assert!(CLOUD_SHADOW_EXTENT <= limits.max_texture_dimension_2d);
     }
 
     #[test]

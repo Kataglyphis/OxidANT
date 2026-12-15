@@ -61,39 +61,25 @@ every code block a language ([AGENTS.md § 6](../AGENTS.md#6-docs-owned-by-this-
 
 ## Linux containers locally (Rancher Desktop)
 
-Any CI step runs as `bash scripts/linux/ci-container-steps.sh <step>` in the family Linux
-image ([ci.md](ci.md)). From PowerShell, with `target/` and the cargo home on named volumes:
-
-```pwsh
-$image = bash third_party/ANTfrastructure/linux/scripts/ci-image-ref.sh
-nerdctl run --rm --platform linux/amd64 `
-  -v "C:\path\to\OxidANT:/workspace" -w /workspace `
-  --mount type=volume,source=ox-target,target=/workspace/target `
-  --mount type=volume,source=ox-cargo-home,target=/tmp/cargo-home -e CARGO_HOME=/tmp/cargo-home `
-  $image bash -lc 'bash scripts/linux/ci-container-steps.sh fmt-clippy'
-```
-
-On a Linux host, from the checkout:
+Every local build, test and CI step runs in the family Linux image. Run it from the checkout's root,
+in Git Bash, WSL or Linux ([ci.md](ci.md)):
 
 ```bash
-image=$(bash third_party/ANTfrastructure/linux/scripts/ci-image-ref.sh)
-nerdctl run --rm -v "$PWD:/workspace" -w /workspace \
-  --mount type=volume,source=ox-target,target=/workspace/target \
-  --mount type=volume,source=ox-cargo-home,target=/tmp/cargo-home -e CARGO_HOME=/tmp/cargo-home \
-  "$image" bash -lc 'bash scripts/linux/ci-container-steps.sh fmt-clippy'
+bash scripts/linux/run-in-container.sh bash scripts/linux/ci-container-steps.sh fmt-clippy
+bash scripts/linux/run-in-container.sh bash scripts/linux/run-lint-gates.sh
 ```
 
-- **`target/` is a volume, not a `CARGO_TARGET_DIR` elsewhere**: the `docs` step copies
-  into `./target/doc`. The volume also keeps the Linux build off the checkout's MSVC `target/`.
-- **A new volume belongs to root**; the image runs as uid 1001, so chown it once:
-  `nerdctl run --rm --user root --entrypoint chown --mount type=volume,source=<vol>,target=/vol $image -R 1001:1001 /vol`.
-- **The cargo steps need no git; `run-lint-gates.sh` does.** In a submodule checkout `.git`
-  points outside the mount, so run that gate in Git Bash on the host.
+- **It wraps the hub's `run-in-ci-image.sh`.** That adds both sccache levels, `RUSTC_WRAPPER` and
+  `KATAGLYPHIS_IN_CONTAINER=1`, and its status line names the levels
+  ([sccache standard](../third_party/ANTfrastructure/docs/sccache-standard.md#local-container-runs)).
+  The build and package scripts refuse a run without that marker.
+- **`target/`, the cargo home and sccache's disk are volumes**: `ox-target`, `ox-cargo-home`, `ox-sccache`.
+  The `docs` step copies into `./target/doc`. The volume keeps the Linux build off an MSVC `target/`.
+- **`run-lint-gates.sh` needs git.** A worktree's or a submodule's `.git` points outside the mount: use a clone.
 - Shell scripts must be LF: [§ On a Windows checkout](#on-a-windows-checkout).
 
-`nerdctl` rather than `docker`, `:latest`, Git Bash's path mangling, `-v name:/path` and an
-empty mount: ANTfrastructure's
-[`rancher-desktop-linux-containers.md`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/rancher-desktop-linux-containers.md).
+`nerdctl` rather than `docker`, `:latest`, Git Bash's path mangling and an empty mount: ANTfrastructure's
+[`linux-containers-on-windows.md`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/linux-containers-on-windows.md).
 
 ## Verifying locally on a Windows box (no MSVC required)
 

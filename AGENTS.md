@@ -37,7 +37,8 @@ each topic to its owning page. When this file contradicts the hub, the hub wins.
 | --- | --- |
 | Lanes, `[ci ...]` tokens, releases | [branch-and-release-strategy.md](third_party/ANTfrastructure/docs/branch-and-release-strategy.md), [ci-build-triggers.md](third_party/ANTfrastructure/docs/ci-build-triggers.md) |
 | Images, tags, the Windows host and container | [adopting-in-a-new-project.md](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md), [windows-builds.md](third_party/ANTfrastructure/docs/windows-builds.md), [windows-container-build-performance.md](third_party/ANTfrastructure/docs/windows-container-build-performance.md) |
-| Linux containers on Windows | [rancher-desktop-linux-containers.md](third_party/ANTfrastructure/docs/rancher-desktop-linux-containers.md) |
+| Linux containers on Windows | [linux-containers-on-windows.md](third_party/ANTfrastructure/docs/linux-containers-on-windows.md) |
+| sccache: two cache levels on every host | [sccache-standard.md](third_party/ANTfrastructure/docs/sccache-standard.md) |
 | Helpers to reuse | [adopting § Reach for these](third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#reach-for-these-before-writing-a-helper) |
 | Dependency upgrades | [dependency-updates.md](third_party/ANTfrastructure/docs/dependency-updates.md) |
 | Gates and their allowlists | [code-quality-tooling.md](third_party/ANTfrastructure/docs/code-quality-tooling.md) |
@@ -107,6 +108,8 @@ under its old path, in the change that bridges it.
 
 Run every check locally first, in the family image where the table says so
 ([run it locally first](third_party/ANTfrastructure/docs/consumer-image-contract.md#run-it-locally-first)).
+For a CI-image row, prefix the command with `bash scripts/linux/run-in-container.sh`: it keeps both
+[sccache levels](third_party/ANTfrastructure/docs/sccache-standard.md#local-container-runs). Build and package scripts refuse the host.
 
 | Task | Command | Runs in |
 | --- | --- | --- |
