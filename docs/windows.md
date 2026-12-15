@@ -99,7 +99,7 @@ several edits.
 to the CPU count, the wcifs teardown lock, hcsshim client-pipe drops, the layer-commit bug, and
 why Stevedore's `docker.exe` rather than nerdctl),
 [Dev Drive filter setup and bind mount vs tar-pipe](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/windows-container-build-performance.md),
-[Linux containers on Windows (Rancher Desktop)](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/rancher-desktop-linux-containers.md)
+[Linux containers on Windows](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/linux-containers-on-windows.md)
 and [wiring a new project to all of it](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/adopting-in-a-new-project.md).
 The rest: [AGENTS.md § 2](../AGENTS.md#2-what-antfrastructure-owns--links-only).
 
