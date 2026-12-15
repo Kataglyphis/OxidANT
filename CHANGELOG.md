@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-15, the TLS tests on the Windows lane)
+
+- The `web_tls` tests failed on the Windows lane with `openssl req failed: exit code: 1`: the image's openssl finds
+  no config file, and `req` needs one. The test pair now writes its own minimal config and passes it with `-config`,
+  and a failing `req` reports its stderr.
+
 ### Fixed (2026-12-15, Rust 1.100.1 in the new Windows images)
 
 - Clippy 1.100's `needless_range_loop` failed `--workspace --all-targets -D warnings` on the renderer: the shadow

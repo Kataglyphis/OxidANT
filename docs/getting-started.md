@@ -73,7 +73,7 @@ bash scripts/linux/run-in-container.sh bash scripts/linux/run-lint-gates.sh
 - Shell scripts must be LF: [AGENTS.md § The trap](../AGENTS.md#the-trap-a-windows-checkout-hits-before-anything-runs).
 
 `nerdctl` rather than `docker`, `:latest`, Git Bash's path mangling and an empty mount: ANTfrastructure's
-[`rancher-desktop-linux-containers.md`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/rancher-desktop-linux-containers.md).
+[`linux-containers-on-windows.md`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/linux-containers-on-windows.md).
 
 ## Verifying locally on a Windows box (no MSVC required)
 
