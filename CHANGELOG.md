@@ -23,6 +23,22 @@ on 2026-09-15, verbatim. Nothing was deleted.
   whose time ran out before any words is now always the 504; `Agent::ran_out_of_time` (`kataglyphis_text`) says
   whether time ended a `budget` run, judged at its end. A run the steps or tokens end without words stays a 502.
 
+### Changed (2026-12-14, local runs in the CI container with both sccache levels)
+
+- `scripts/linux/run-in-container.sh` runs a command in the CI image through the hub's `run-in-ci-image.sh`, with
+  `target/`, the cargo home and sccache's disk level on the volumes `ox-target`, `ox-cargo-home` and `ox-sccache`.
+  The runner adds the S3 level from the host's key file, `RUSTC_WRAPPER` and `KATAGLYPHIS_IN_CONTAINER=1`. It
+  replaces the raw `nerdctl run` recipe in `docs/getting-started.md` and the host `cargo` block in `AGENTS.md`.
+- `ci-container-steps.sh`, `package-linux.sh` and `clippy-windows.sh` refuse a host run without
+  `KATAGLYPHIS_IN_CONTAINER=1` (`scripts/linux/lib/container-guard.sh`, `test-container-guard.sh`). In CI the hub's
+  `run-in-linux-container` action sets it; the two GPU packaging workflows, which start their own `docker run`, set it
+  on the `package-linux.sh` call.
+- `AGENTS.md` links the hub's `docs/sccache-standard.md`. ANTfrastructure moves from `485ee30e8` to `0aa933283`,
+  whose git hooks run the lint gates through `scripts/linux/run-in-container.sh`.
+- Every backticked path in `AGENTS.md` and `docs/` resolves from the repo root, as the hub's agents-drift gate now
+  checks: a crate's file names its crate (`crates/cxx_bridge/src/contract.rs`), a shader its `shaders/` directory, a
+  hub file its `third_party/ANTfrastructure/` prefix, and a file of another repository is a link to it.
+
 ### Added (2026-12-13, the clouds cast a shadow on the sun's light)
 
 - `shaders/common/cloud_shadow.slang` bakes the cloud box's optical depth along the sun into a 512x512 r32float map,

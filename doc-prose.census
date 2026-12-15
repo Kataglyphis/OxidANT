@@ -36,10 +36,10 @@ docs/crates.md | avg-sentence | 17.7
 docs/crates.md | long-share | 8.1
 docs/crates.md | ids-per-k | 7.3
 docs/crates.md | bold-per-k | 7.3
-docs/getting-started.md | avg-sentence | 19.3
-docs/getting-started.md | long-share | 13.3
-docs/getting-started.md | ids-per-k | 1.0
-docs/getting-started.md | bold-per-k | 4.0
+docs/getting-started.md | avg-sentence | 18.8
+docs/getting-started.md | long-share | 12.9
+docs/getting-started.md | ids-per-k | 0.0
+docs/getting-started.md | bold-per-k | 3.0
 docs/observant.md | avg-sentence | 23.3
 docs/observant.md | long-share | 29.2
 docs/observant.md | ids-per-k | 6.2
