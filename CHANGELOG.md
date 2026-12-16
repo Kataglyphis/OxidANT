@@ -28,6 +28,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - ASTC blocks of every footprint decode through basisu's ASTC decoder, which takes the footprint as an argument.
   The `bc_decode` tests check a void-extent block in every footprint, with a partial block at the edge.
 
+### Fixed (2026-12-16, the split-frame test traces a frame the planner still splits)
+
+- `path_tracing_splits_a_frame_without_changing_its_mean` renders 192 pixels a side. At 64 the frame's eight
+  samples fit one dispatch since the planner traces such a frame whole, so the test failed on every adapter.
+
 ### Changed (2026-12-16, the ETC2 decoder is its own crate)
 
 - `etc2_decode` moves from `kataglyphis_assets` to `crates/etc2_decode` (`kataglyphis_etc2_decode`), which has no dependencies.
