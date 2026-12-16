@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-16, CI runs a commit once and drops superseded runs)
+
+- `code-quality-report.yml` and `ort-license-mutations.yml` run on a push only to `main` and `develop`; a PR
+  branch runs through `pull_request`. Before, every PR commit ran both twice.
+- `code-quality-report.yml`, `ort-license-mutations.yml`, `lint-gates.yml`, `powershell-quality.yml`,
+  `python-static.yml`, `security-audit.yml` and `renovate-entrypoint.yml` group on the ref and cancel a
+  superseded run, except on `develop`, as `linux-x64.yml` does.
+
 ### Changed (2026-12-16, the path tracer traces a frame that fits the segment budget in one dispatch)
 
 - `dispatch::plan` returns one whole-frame dispatch when every sample of every pixel fits `DISPATCH_SEGMENTS`

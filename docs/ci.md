@@ -19,7 +19,7 @@ tokens are the hub's [branch-and-release-strategy.md](../third_party/ANTfrastruc
 | `powershell-quality.yml` | PowerShell complexity, strict on every push and PR |
 | `python-static.yml` | Strict Ruff and ty |
 | `python-refactor.yml` | On-demand refactor preview; uploads a patch and publishes nothing |
-| `code-quality-report.yml` | `quality-report.sh` on every push and PR |
+| `code-quality-report.yml` | `quality-report.sh` on pushes to `main` and `develop` and on every PR |
 | `security-audit.yml` | The hub's lockfile audit over `Cargo.lock` |
 | `ort-license-mutations.yml` | The package-license and ORT mutation recipes |
 | `rust-mutants.yml` | Sundays and by hand: the `cargo mutants` groups of [testing.md](testing.md#coverage-and-mutation-testing), nothing gated |
@@ -88,9 +88,12 @@ dry-run=true` is the full round a merge needs, and publishes nothing.
 ([§ *Workflow file names and display names*](../third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#workflow-file-names-and-display-names),
 [§ *How a repository implements it*](../third_party/ANTfrastructure/docs/branch-and-release-strategy.md#how-a-repository-implements-it)).
 Here the steps both Linux arches share live once, in `reusable-linux.yml` ("Linux · reusable
-build"), which declares no `concurrency:` group; each build workflow groups on
+build"), which declares no `concurrency:` group; each build and gate workflow groups on
 `<lane>-${{ github.ref }}-${{ github.workflow }}` and cancels a superseded
-run except on the default branch. The gate lanes are "Lint gates" and "Submodule pins".
+run except on the default branch. A push runs a workflow only on `main` and `develop`; a PR branch
+runs through `pull_request`, so one commit never runs twice. `docs.yml`, `on-request.yml` and
+`release.yml` keep no cancelling group, so a publish or release never stops half-way.
+The gate lanes are "Lint gates" and "Submodule pins".
 
 **Both Windows lanes are thin callers of the hub's `container-ci-windows.yml`**. Their container half is `scripts/windows/Invoke-WindowsLane.ps1`. To
 reproduce a lane, run it by hand in a local container of the image; no local driver starts it
@@ -289,7 +292,7 @@ Torch/ZIP/old Zstd packages from `Cargo.lock` and mutates the lock to prove the 
 Keep Burn's exact root version, the vendored dispatch version and Renovate's review rule together;
 the local Renovate wrapper rechecks the graph after `--apply`.
 
-`code-quality-report.yml` runs `bash scripts/linux/quality-report.sh` on every push and PR and uploads
+`code-quality-report.yml` runs `bash scripts/linux/quality-report.sh` on pushes to `main` and `develop` and on every PR, and uploads
 `code-quality-measurements`. `quality-report.toml` declares the lane outputs and metrics it reads: coverage,
 rustdoc warnings, and the tests passed and skipped from the `cargo-test` JUnit, all from the x64 lane's
 `lane-reports-ubuntu-26.04-x64` artifact. `--compare <file>` or `--compare previous-develop` grades a run:
