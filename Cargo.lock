@@ -5283,6 +5283,7 @@ dependencies = [
  "glam",
  "gltf",
  "image 0.25.10",
+ "kataglyphis_etc2_decode",
  "kataglyphis_render_core",
  "ktx2",
  "log",
@@ -5384,6 +5385,10 @@ dependencies = [
  "serde_json",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "kataglyphis_etc2_decode"
+version = "3.0.0"
 
 [[package]]
 name = "kataglyphis_gui"
