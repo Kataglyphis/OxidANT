@@ -265,6 +265,8 @@ function Invoke-MsixPackagingStep {
     $extraFiles = @($payload.Dlls) + @($payload.Included)
     $extraFiles += Copy-PackageLicense -Path $projectLicense -Destination $payload.Directory
     $msixLicenses = Add-ThirdPartyLicenses -Directory $payload.Directory -CargoLicenses $cargoLicenses
+    # After Add-ThirdPartyLicenses, which empties licenses\ first.
+    $null = Copy-MsvcRuntimeNotice -Root $payload.Directory -RedistText ([string]$script:bundleMsvcRedist)
     $extraFiles += $msixLicenses.Root
     $resourcesSource = Join-Path $workspacePath 'resources'
     if (Test-Path $resourcesSource) { $extraFiles += $resourcesSource }
@@ -307,6 +309,7 @@ function Invoke-MsixPackagingStep {
     $msixRules = Get-ThirdPartyLicenseRules -Licenses $msixLicenses -ProjectLicense $projectLicense -ModelLicense $modelLicense
     Invoke-BuildExternal -Context $context -File 'python' -Parameters (@($licenseVerifier, $packageFile) + $msixRules) | Out-Null
     Assert-PayloadOrtLicenses -Path $packageFile -Licenses $msixLicenses
+    Assert-PackageMsvcRuntimeNotice -Path $packageFile -RedistText ([string]$script:bundleMsvcRedist)
 
     Write-BuildLogSuccess -Context $context -Message "MSIX package created: $packageFile"
   }
@@ -369,6 +372,8 @@ function Invoke-MsiPackagingStep {
     $payloadFiles.Add([pscustomobject]@{ Source = $payloadLicense; Subdirectory = '' })
     foreach ($dll in @($msiPayload.Dlls)) { $payloadFiles.Add([pscustomobject]@{ Source = $dll; Subdirectory = '' }) }
     $msiLicenses = Add-ThirdPartyLicenses -Directory $msiPayload.Directory -CargoLicenses $cargoLicenses
+    # After Add-ThirdPartyLicenses, which empties licenses\ first.
+    $null = Copy-MsvcRuntimeNotice -Root $msiPayload.Directory -RedistText ([string]$script:bundleMsvcRedist)
     $trees = @(@($msiPayload.Included) + $msiLicenses.Root | ForEach-Object { [pscustomobject]@{ Base = $msiPayload.Directory; Dir = $_ } })
     $resourcesSource = Join-Path $workspacePath 'resources'
     if (Test-Path -LiteralPath $resourcesSource) { $trees += [pscustomobject]@{ Base = $workspacePath; Dir = $resourcesSource } }
@@ -391,6 +396,7 @@ function Invoke-MsiPackagingStep {
       @($modelLicense, $modelLicense))
     Assert-MsiLicenseTexts -MsiPath $msiFile -WixPath $msiFragment -Texts $msiTexts -VerifierPath $licenseVerifier
     Assert-PayloadOrtLicenses -Path $msiFile -Licenses $msiLicenses -Format msi -WixPath $msiFragment
+    Assert-PackageMsvcRuntimeNotice -Path $msiFile -RedistText ([string]$script:bundleMsvcRedist)
 
     Write-BuildLogSuccess -Context $context -Message "MSI package created: $msiFile"
   }
