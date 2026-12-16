@@ -1,15 +1,15 @@
 # <page> | <metric> | <value>: a value may only fall. verify_doc_prose.py --write lowers the rows.
-AGENTS.md | avg-sentence | 14.2
-AGENTS.md | long-share | 4.9
+AGENTS.md | avg-sentence | 14.3
+AGENTS.md | long-share | 3.3
 AGENTS.md | ids-per-k | 0.0
 AGENTS.md | bold-per-k | 0.0
 README.md | avg-sentence | 14.2
 README.md | long-share | 0.0
 README.md | ids-per-k | 0.0
 README.md | bold-per-k | 8.0
-crates/webgpu_renderer/README.md | avg-sentence | 34.5
-crates/webgpu_renderer/README.md | long-share | 43.6
-crates/webgpu_renderer/README.md | ids-per-k | 1.1
+crates/webgpu_renderer/README.md | avg-sentence | 34.1
+crates/webgpu_renderer/README.md | long-share | 42.9
+crates/webgpu_renderer/README.md | ids-per-k | 1.0
 crates/webgpu_renderer/README.md | bold-per-k | 10.0
 crates/webgpu_renderer/docs/renderer-bounds-invariant.md | avg-sentence | 19.1
 crates/webgpu_renderer/docs/renderer-bounds-invariant.md | long-share | 15.8

@@ -83,7 +83,7 @@ pub fn placeholder() -> LayerArray {
     }
 }
 
-/// Whether the tracer can read `texture`: RGBA8, or BC blocks the CPU decodes (ETC2 and ASTC only exist on the GPU).
+/// Whether the tracer can read `texture`: RGBA8, or BC blocks the CPU decodes (ETC2 and ASTC are not traced).
 pub fn traceable(texture: &CpuTexture) -> bool {
     texture.width > 0
         && texture.height > 0
@@ -91,7 +91,9 @@ pub fn traceable(texture: &CpuTexture) -> bool {
             !matches!(
                 compressed.format,
                 crate::scene::CompressedFormat::Etc2Rgba8Unorm
-                    | crate::scene::CompressedFormat::Astc4x4RgbaUnorm
+                    | crate::scene::CompressedFormat::Etc2Rgb8Unorm
+                    | crate::scene::CompressedFormat::Etc2Rgb8A1Unorm
+                    | crate::scene::CompressedFormat::Astc(_)
             )
         })
 }

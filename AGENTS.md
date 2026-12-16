@@ -22,11 +22,11 @@ the workspace and the root package `oxidant`, a `cdylib`/`staticlib`/`rlib` libr
 | `scripts/linux/`, `scripts/windows/` | Thin wrappers over hub drivers, plus this repo's checks |
 | `third_party/` | The submodules `ANTfrastructure` and `ModelANT`, and the vendored crates, each with a `PATCHED.md` |
 
-Crates: `crates/assets`, `crates/burn_demos`, `crates/cli`, `crates/core`, `crates/esp32`,
-`crates/esp32-protocol`, `crates/esp32-protocol-web`, `crates/gui`, `crates/inference`, `crates/media`,
-`crates/observant`, `crates/render_core`, `crates/speech`, `crates/telemetry`, `crates/text`,
-`crates/text_web`, `crates/vision_core`, `crates/vision_core_web`, `crates/webgpu_renderer`. The bridges:
-`crates/accel_bridge`, `crates/bridge_support`, `crates/cxx_bridge`, `crates/py_bridge`.
+Crates from A to E: `crates/accel_bridge`, `crates/assets`, `crates/bridge_support`, `crates/burn_demos`,
+`crates/cli`, `crates/core`, `crates/cxx_bridge`, `crates/esp32`, `crates/esp32-protocol`,
+`crates/esp32-protocol-web`, `crates/etc2_decode`. From G to W: `crates/gui`, `crates/inference`, `crates/media`,
+`crates/observant`, `crates/py_bridge`, `crates/render_core`, `crates/speech`, `crates/telemetry`, `crates/text`,
+`crates/text_web`, `crates/vision_core`, `crates/vision_core_web`, `crates/webgpu_renderer`.
 
 ## 2. What ANTfrastructure owns — links only
 
