@@ -6,7 +6,7 @@ pub mod dispatch;
 pub mod passes;
 pub mod settings;
 
-pub use accumulation::{Accumulation, AccumulationKey};
+pub use accumulation::{cloud_shadow_shape, Accumulation, AccumulationKey};
 pub use dispatch::{plan, TraceDispatch, DISPATCH_SEGMENTS, TILE_SIZE};
 pub use passes::{
     accumulation_bytes, accumulation_limit, AfterResolve, Kernel, TraceFrameUniforms, TraceLights,

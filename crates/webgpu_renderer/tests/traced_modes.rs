@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use glam::{DVec3, Mat4, Vec3, Vec4};
 use kataglyphis_webgpu_renderer::asset::skybox::CubemapFaces;
+use kataglyphis_webgpu_renderer::render::clouds::CloudSettings;
 use kataglyphis_webgpu_renderer::render::forward::{RasterPath, ShaderSources};
 use kataglyphis_webgpu_renderer::render::ibl::half_to_f32;
 use kataglyphis_webgpu_renderer::render::tonemap::aces_tonemap;
@@ -562,7 +563,12 @@ fn hdr_difference(a: &[[f32; 4]], b: &[[f32; 4]]) -> (f64, f64) {
 /// one-sample frames draw, because each sample seeds from its index in the mean.
 #[test]
 fn path_tracing_splits_a_frame_without_changing_its_mean() {
-    let Some(mut rig) = lone_card() else {
+    // 192 pixels a side: a smaller frame's eight samples fit one dispatch, so the planner would not split it.
+    let Some(mut rig) = Rig::new(
+        &scene_of(vec![card(CpuMaterial::default())]),
+        192,
+        OrbitCamera::default(),
+    ) else {
         return;
     };
     // Head on: the sun's NEE, a bounce and the sky on the card, the sky around it.
@@ -660,6 +666,51 @@ fn the_accumulation_starts_over_whenever_a_premise_changes() {
             "{premise} kept the mean"
         );
     }
+}
+
+/// C++ `CloudShadowWindKeepsThePathTracedMeanAndADensityChangeRestartsIt`: the owner's rule, at the renderer's call
+/// site. The wind rebakes the map every frame and the mean keeps averaging; a density change starts it over.
+#[test]
+fn the_wind_keeps_the_path_traced_mean_and_a_density_change_restarts_it() {
+    let Some(mut rig) = Rig::new(&asset("cube_on_plane.gltf"), 32, OrbitCamera::default()) else {
+        return;
+    };
+    let mut clouds = CloudSettings {
+        enabled: true,
+        coverage: 0.0,
+        ..CloudSettings::default()
+    };
+    clouds.place_box(Vec3::new(-2.0, 3.0, -1.5), Vec3::new(1.0, 0.4, 1.0), 60.0);
+    assert!(
+        clouds.shadows && clouds.wind != Vec3::ZERO,
+        "the default clouds shadow and drift"
+    );
+    rig.renderer.clouds = clouds;
+    rig.frames(RenderMode::PathTraced, 2);
+    let per_frame = u64::from(rig.renderer.trace_settings.samples_per_pixel);
+    assert_eq!(rig.renderer.accumulated_samples(), 2 * per_frame);
+    for frame in 1..=3u64 {
+        let bakes = rig.renderer.cloud_shadow_bakes();
+        rig.renderer.cloud_time_seconds += 0.1;
+        rig.frames(RenderMode::PathTraced, 1);
+        assert_eq!(
+            rig.renderer.cloud_shadow_bakes(),
+            bakes + 1,
+            "the wind moved the noise but the map kept its bake"
+        );
+        assert_eq!(
+            rig.renderer.accumulated_samples(),
+            (2 + frame) * per_frame,
+            "the drifting cloud shadow restarted the mean"
+        );
+    }
+    rig.renderer.clouds.density *= 0.5;
+    rig.frames(RenderMode::PathTraced, 1);
+    assert_eq!(
+        rig.renderer.accumulated_samples(),
+        per_frame,
+        "a density change kept the mean"
+    );
 }
 
 /// A new scene is a premise too: its first traced frame starts over, with no raster frame between to reset it.

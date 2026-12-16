@@ -17,6 +17,11 @@ BeforeAll {
     function Get-SetupGateCall($Ast, [string]$Name) {
       return @(Get-TestAstCommands -Ast $Ast -Name $Name | Where-Object { $_.Extent.Text.Contains('$setupFile') })
     }
+    # The commands named $Name inside the function $Function, in source order.
+    function Get-FunctionCommands($Ast, [string]$Function, [string]$Name) {
+      $commands = @(Get-TestAstFunction -Ast $Ast -Name $Function | ForEach-Object { Get-TestAstCommands -Ast $_ -Name $Name })
+      return @($commands | Sort-Object { $_.Extent.StartOffset })
+    }
 }
 
 Describe 'NSIS setup wiring' {
@@ -69,6 +74,17 @@ Describe 'NSIS setup wiring' {
     (Get-SetupGateCall $script:ast 'Assert-PackageMsvcRuntimeNotice').Count | Should -Be 1
     $script:setup['PayloadDir'] | Should -Be '$payloadDir'
     $script:setup['OutFile'].Contains('packages\') | Should -Be $true
+  }
+
+  It 'ships the MSVC runtime notice in the MSI and the MSIX, after their licence tree, and grades both' {
+    foreach ($functionName in 'Invoke-MsiPackagingStep', 'Invoke-MsixPackagingStep') {
+      $tree = @(Get-FunctionCommands $script:ast $functionName 'Add-ThirdPartyLicenses')
+      $copy = @(Get-FunctionCommands $script:ast $functionName 'Copy-MsvcRuntimeNotice')
+      $tree.Count | Should -Be 1
+      $copy.Count | Should -Be 1
+      $copy[0].Extent.StartOffset | Should -BeGreaterThan $tree[0].Extent.StartOffset
+      (Get-FunctionCommands $script:ast $functionName 'Assert-PackageMsvcRuntimeNotice').Count | Should -Be 1
+    }
   }
 
   It 'ships no setup from a GPU candidate' {

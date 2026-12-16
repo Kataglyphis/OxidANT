@@ -135,6 +135,7 @@ impl ForwardRenderer {
             clouds: self.clouds.enabled.then(|| CloudShape {
                 half: self.clouds.half_resolution,
                 noise: self.cloud_pass.noise_pending(),
+                shadow: self.cloud_pass.shadow_pending(self.cloud_shadow_key()),
             }),
             bloom: self.bloom_strength > 0.0,
             ssao: self.ssao_strength > 0.0,

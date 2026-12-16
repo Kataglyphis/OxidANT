@@ -6,7 +6,7 @@ use kataglyphis_assets::flat::{
 };
 use kataglyphis_assets::levels::{BlockSupport, ChainFormat};
 use kataglyphis_assets::obj::{is_obj_path, load_obj_flat};
-use kataglyphis_assets::scene::{AlphaMode, CompressedFormat, CpuSampler, CpuWrap};
+use kataglyphis_assets::scene::{AlphaMode, AstcBlock, CompressedFormat, CpuSampler, CpuWrap};
 use kataglyphis_assets::scene_meta::file_credit;
 use kataglyphis_assets::LoadOptions;
 use kataglyphis_render_core::framing::{frame_for_cpp, CppPose, FramingSource, SceneCamera};
@@ -77,7 +77,7 @@ pub mod ffi {
         wrap_v: u8,
     }
 
-    /// What a texture's `data` holds: RGBA8 texels, or one block format's 4x4 blocks; a colour slot samples the
+    /// What a texture's `data` holds: RGBA8 texels, or one block format's blocks; a colour slot samples the
     /// block format's sRGB variant, BC5 its only one.
     #[derive(Debug)]
     #[repr(u8)]
@@ -561,7 +561,13 @@ fn texture_format(format: ChainFormat) -> ffi::GltfTextureFormat {
         ChainFormat::Blocks(F::Bc5RgUnorm) => Tag::Bc5,
         ChainFormat::Blocks(F::Bc7RgbaUnorm) => Tag::Bc7,
         ChainFormat::Blocks(F::Etc2Rgba8Unorm) => Tag::Etc2Rgba8,
-        ChainFormat::Blocks(F::Astc4x4RgbaUnorm) => Tag::Astc4x4,
+        ChainFormat::Blocks(F::Astc(AstcBlock::B4x4)) => Tag::Astc4x4,
+        // `BlockSupport::samples` admits none of these, so a flat load never hands them to the bridge.
+        ChainFormat::Blocks(F::Etc2Rgb8Unorm | F::Etc2Rgb8A1Unorm | F::Astc(_)) => {
+            unreachable!(
+                "the bridge has no tag for a format the flat load does not upload as blocks"
+            )
+        }
     }
 }
 
@@ -858,7 +864,7 @@ mod tests {
             ChainFormat::Blocks(F::Bc5RgUnorm),
             ChainFormat::Blocks(F::Bc7RgbaUnorm),
             ChainFormat::Blocks(F::Etc2Rgba8Unorm),
-            ChainFormat::Blocks(F::Astc4x4RgbaUnorm),
+            ChainFormat::Blocks(F::Astc(AstcBlock::B4x4)),
         ]
         .map(|format| texture_format(format).repr);
         assert_eq!(tags, [0, 1, 2, 3, 4, 5, 6]);

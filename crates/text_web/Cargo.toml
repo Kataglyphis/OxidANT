@@ -31,7 +31,7 @@ llguidance = { version = "=1.2.0", default-features = false, features = ["lark",
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 # Moves with wasm-bindgen, as kataglyphis_text's agent tests do.
-wasm-bindgen-test = "=0.3.79"
+wasm-bindgen-test = "=0.3.80"
 
 [lints]
 workspace = true

@@ -16,6 +16,7 @@ members = [
     "crates/burn_demos",
     "crates/cxx_bridge",
     "crates/assets",
+    "crates/etc2_decode",
     "crates/render_core",
     "crates/vision_core",
     "crates/vision_core_web",
@@ -86,7 +87,6 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 [dependencies]
 kataglyphis_core = { path = "crates/core" }
 kataglyphis_telemetry = { path = "crates/telemetry" }
-clap = { workspace = true }
 
 log = { workspace = true }
 env_logger = { workspace = true }

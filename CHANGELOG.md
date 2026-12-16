@@ -13,6 +13,131 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-16, ETC2 RGB8 and RGB8A1 and every ASTC footprint load as stored and decode on the CPU)
+
+- `ktx2_loader` takes vkFormats 147 to 150 (ETC2 RGB8 and RGB8A1) and 157 to 184 (every ASTC footprint, UNORM and SRGB)
+  as stored blocks. They decode to RGBA8 on the CPU on every adapter: `BlockSupport::samples` keeps them off the block
+  path until a device that samples them verifies their native upload. ASTC 4x4 keeps its native path.
+- `CompressedFormat` gains `Etc2Rgb8Unorm`, `Etc2Rgb8A1Unorm` and `Astc(AstcBlock)`, which replaces `Astc4x4RgbaUnorm`.
+  `AstcBlock` names the 14 footprints, `block_extent` gives a format's block size, and `decode_level` and the level
+  arithmetic use it. The wgpu mapping covers the new formats, so a later native upload needs no new mapping.
+- `etc2_decode` decodes RGB8 (`etc2_rgb8_block`) and RGB8A1 (`etc2_rgb8a1_block`). A punch-through block has no individual
+  mode, because bit 33 is its opaque bit. Unset, that bit selects the specification's Table 136 and Table 138 and makes
+  index 2 transparent black (in T and H mode, paint colour 2). Planar ignores it. The tests use the specification's
+  worked example and the T, H and planar vectors with bit 33 changed.
+- ASTC blocks of every footprint decode through basisu's ASTC decoder, which takes the footprint as an argument.
+  The `bc_decode` tests check a void-extent block in every footprint, with a partial block at the edge.
+
+### Fixed (2026-12-16, the split-frame test traces a frame the planner still splits)
+
+- `path_tracing_splits_a_frame_without_changing_its_mean` renders 192 pixels a side. At 64 the frame's eight
+  samples fit one dispatch since the planner traces such a frame whole, so the test failed on every adapter.
+
+### Changed (2026-12-16, the ETC2 decoder is its own crate)
+
+- `etc2_decode` moves from `kataglyphis_assets` to `crates/etc2_decode` (`kataglyphis_etc2_decode`), which has no dependencies.
+  `assets` depends on it and `bc_decode::decode_level` calls it as before. The bridge links it through `assets`: one runtime
+  package more, so the consumer's runtime package budget goes from 62 to 63.
+- The stored-level test moves to `bc_decode`; the mode and layout tests stay with the decoder. This reverses the
+  2026-12-05 choice to keep the decoder in `assets` without a new crate, by the owner's decision.
+
+### Fixed (2026-12-16, the MSI and the MSIX carry the VC++ runtime's notice: ANTfrastructure CON302)
+
+- The MSI and the MSIX ship `licenses\msvc-runtime\` as the bundle and the NSIS setup do, and the build reads each
+  package back for `Redist.txt` (`Assert-PackageMsvcRuntimeNotice`). Until now only the bundle and the setup carried
+  the notice. `NsisSetupWiring.Tests.ps1` pins the wiring.
+
+### Changed (2026-12-16, the path tracer traces a frame that fits the segment budget in one dispatch)
+
+- `dispatch::plan` returns one whole-frame dispatch when every sample of every pixel fits `DISPATCH_SEGMENTS`
+  (4,194,304 segments). A bigger frame still splits into tiles. The C++ engine's planner decides alike.
+
+### Changed (2026-12-15, the docs site looks like its family)
+
+- The README shows the newest release in its Release row, by the
+  [family's versioning rule](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/versioning.md).
+- The hub's markdown builder makes the docs site (`builder: markdown`, `api: rustdoc`). The README is the start page, its
+  documentation table the cards and the sidebar. The API reference moves from `/<crate>/` to `/api/<crate>/`, a guide
+  from `/oxidant/guide-<name>.html` to `/docs/<name>.html`.
+
+### Fixed (2026-12-15, the renderer's depth tie rule)
+
+- A depth tie between opaque draws went to the first draw: the scene pipelines tested `Less`. They now test
+  `LessEqual`, so the last draw wins, as in the C++ renderer. This covers the forward pass, the SSAO depth prepass
+  and the G-buffer pass. BLEND keeps `Less`. `tests/depth_ties.rs` draws two coplanar quads, red before green, on
+  both raster paths.
+
+### Changed (2026-12-15, unused dependencies)
+
+- Dropped dependencies no code reads: `clap` from the root package `oxidant`, `tokio` from `kataglyphis_gui`, and
+  `kataglyphis_core` from `kataglyphis_text` on wasm32 and macOS: it now sits with the GenAI dependencies, since
+  only `genai` reads it. `env_logger` moves to `kataglyphis_webgpu_renderer`'s dev-dependencies: only its examples set
+  up logging.
+
+### Fixed (2026-12-15, the TLS tests on the Windows lane)
+
+- The `web_tls` tests failed on the Windows lane with `openssl req failed: exit code: 1`: the image's openssl finds
+  no config file, and `req` needs one. The test pair now writes its own minimal config and passes it with `-config`,
+  and a failing `req` reports its stderr.
+
+### Fixed (2026-12-15, Rust 1.100.1 in the new Windows images)
+
+- Clippy 1.100's `needless_range_loop` failed `--workspace --all-targets -D warnings` on the renderer: the shadow
+  cascades' passes and a streamed texture's resident levels now walk their slices with `iter().enumerate()`, same
+  order, same bounds; so do two normal checks in `crates/assets/tests/obj_to_gltf.rs`. `kataglyphis_cli` inherits `[workspace.lints]`, which cargo 1.100 warned it did not.
+- `/ask` against a silent endpoint was a 502 (`the model gave no answer before its budget ended`) when the turn's
+  `max_millis` ended the stream before the endpoint's own `llm_timeout_s` timer fired, and a 504 otherwise. A run
+  whose time ran out before any words is now always the 504; `Agent::ran_out_of_time` (`kataglyphis_text`) says
+  whether time ended a `budget` run, judged at its end. A run the steps or tokens end without words stays a 502.
+
+### Changed (2026-12-14, local runs in the CI container with both sccache levels)
+
+- `scripts/linux/run-in-container.sh` runs a command in the CI image through the hub's `run-in-ci-image.sh`, with
+  `target/`, the cargo home and sccache's disk level on the volumes `ox-target`, `ox-cargo-home` and `ox-sccache`.
+  The runner adds the S3 level from the host's key file, `RUSTC_WRAPPER` and `KATAGLYPHIS_IN_CONTAINER=1`. It
+  replaces the raw `nerdctl run` recipe in `docs/getting-started.md` and the host `cargo` block in `AGENTS.md`.
+- `ci-container-steps.sh`, `package-linux.sh` and `clippy-windows.sh` refuse a host run without
+  `KATAGLYPHIS_IN_CONTAINER=1` (`scripts/linux/lib/container-guard.sh`, `test-container-guard.sh`). In CI the hub's
+  `run-in-linux-container` action sets it; the two GPU packaging workflows, which start their own `docker run`, set it
+  on the `package-linux.sh` call.
+- `AGENTS.md` links the hub's `docs/sccache-standard.md`. ANTfrastructure moves from `485ee30e8` to `0aa933283`,
+  whose git hooks run the lint gates through `scripts/linux/run-in-container.sh`.
+- Every backticked path in `AGENTS.md` and `docs/` resolves from the repo root, as the hub's agents-drift gate now
+  checks: a crate's file names its crate (`crates/cxx_bridge/src/contract.rs`), a shader its `shaders/` directory, a
+  hub file its `third_party/ANTfrastructure/` prefix, and a file of another repository is a link to it.
+
+### Added (2026-12-13, the clouds cast a shadow on the sun's light)
+
+- `shaders/common/cloud_shadow.slang` bakes the cloud box's optical depth along the sun into a 512x512 r32float map,
+  at most 16 light steps a texel, and reads it back with a hand-blended bilinear: 1 off the box's shadow, a broken
+  texel lit. Vector file `cloud_shadow.json`; `path_integrator.json` gains `sun_light_sample`.
+- `ITracedScene::sun_transmittance` dims the sun in both path tracers' next-event estimate and the ray-traced mode's
+  sun before their shadow ray; raster multiplies the cascades' visibility, so the shadow-strength slider lightens both.
+- The webgpu renderer bakes the map in its own `cloud_shadow` frame-graph pass (`TimedPass::CloudShadow`). It
+  rebakes every frame the wind blows (the default), and once for still clouds under a still sun. A change of the
+  clouds' shape, density, the sun or the switch also rebakes; the light steps, powder and march steps past 16,
+  which the bake ignores, do not. The path tracer's accumulation key holds the clouds at time 0, so the wind
+  averages the moving shadow instead of restarting the mean.
+- `CloudSettings::shadows` (render_core and the bridge's struct, default on) and the CLOUDS section's Cloud shadows
+  row switch it off.
+
+### Changed (2026-12-13, the tile-light grid moves to render_core and is bridged, so the C++ consumer tiles its lights)
+
+- `kataglyphis_render_core::tile_grid` holds the punctual lights' tile binning, moved from the webgpu renderer, which
+  re-exports it under `render::tile_grid`. It takes the packed rows as a slice, and its scratch exposes `grid()`,
+  `indices()` and `tiles()`.
+- More than `MAX_LIGHTS_PER_TILE` lights that reach every tile return no tiles, which shades every light, as each
+  overflowing tile did, without visiting every tile. The renderer now bins before it writes the frame uniforms, so
+  that empty grid reaches `cascade_splits.zw`.
+- `limits.slang` holds `LIGHT_TILE_SIZE`, `MAX_LIGHTS_PER_TILE` and `MAX_PUNCTUAL_LIGHTS`, read through
+  `shader_limits`; `forward_lighting.slang`'s copies and the two tests that parsed them are gone.
+- `shaders/common/light_tiles.slang` holds the grid lookup (`tile_lights`, `tile_light_index`) behind an
+  `ITileLightGrid`; the forward and deferred passes loop through it, and its vector kernel checks both targets.
+- `cxx_bridge/src/light_tiles.rs` bridges the binning: an opaque `TileLightBinner` with `bin` and `write_grid` into
+  the caller's slices.
+- `tiled_lights_match_the_all_lights_loop` renders a lattice, an overflowing cluster and an unbounded light tiled and
+  with the hidden `set_untiled_lights` switch, and requires the same pixels.
+
 ### Added (2026-12-05, a stored ETC2 RGBA8 or ASTC 4x4 KTX2 loads, and decodes on the CPU where the adapter lacks it)
 
 - `ktx2_loader` takes vkFormats 151/152 (ETC2 RGBA8) and 157/158 (ASTC 4x4) as stored blocks. Where the adapter samples
@@ -23,6 +148,19 @@ on 2026-09-15, verbatim. Nothing was deleted.
   ETCPACK reference decoder. ETC1S retargeted to ETC2 still decodes exactly as basisu's RGBA32.
 - ASTC 4x4 decodes through basisu's ASTC decoder, which the build already carries.
 - ETC2 RGB8 and its punch-through alpha (8-byte blocks) are still refused; no `CompressedFormat` holds them.
+
+### Changed (2026-12-12, the cloud ambient's cube average and navy move to render_core, for every renderer)
+
+- `render_core::color` holds the ACES tonemap pair and `srgb_to_linear`, moved from the webgpu renderer's `tonemap.rs`
+  and `assets::levels`; both re-export them under their old paths.
+- `render_core::clouds::CloudAmbient::of_cubemap` averages six square cube faces per hemisphere, reading at most 64
+  texels an edge; `sky_off` is the navy the switched-off sky shows. The webgpu renderer's cloud ambient calls both.
+- `kataglyphis_assets::skybox` decodes the six skybox faces, moved from the webgpu renderer, which re-exports them.
+  The cxx bridge's `skybox` module hands the decoded faces to BeschleunigerBallett's C++ engine, and its
+  `cloud_ambient` module hands both averages over.
+- The shadow-cascade fit moves from the webgpu renderer into `render_core::cascades`, which the webgpu renderer
+  re-exports. The cxx bridge's `cascades` module runs the same fit once a frame into a caller's buffer, with no
+  allocation, so the C++ engine's cascades reach the nearest caster as the webgpu renderer's do.
 
 ### Changed (2026-12-07, the Pi's CSI camera in the webcam engine, TP-W5.4)
 

@@ -127,6 +127,7 @@ fn corner() -> RendererSettings {
             march_steps: 128,
             light_steps: 128,
             half_resolution: false,
+            shadows: true,
             ..defaults.clouds
         },
         raster_path: RasterPath::Deferred,
@@ -188,6 +189,7 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
             march_steps: rng.pick(&[4, 32, 128]),
             light_steps: rng.pick(&[1, 16, 128]),
             half_resolution: rng.pick(&[false, true]),
+            shadows: rng.pick(&[false, true]),
             ..defaults.clouds
         },
         trace: TraceSettings {

@@ -1,17 +1,15 @@
 import ambient;
 import brdf;
 import cascade_visibility;
+import cloud_shadow;
+import light_tiles;
 import limits;
 import punctual_light;
 import punctual_shadow;
 __exported import surface_lighting;
+import volumetric_clouds;
 
 // The lighting forward.slang's forward and deferred lighting passes share, so the two paths cannot drift apart.
-
-// Must match render::tile_grid::TILE_SIZE, the CPU's light-binning tile size.
-static const uint TILE_SIZE = 16;
-// Must match render::tile_grid::MAX_LIGHTS_PER_TILE: a tile counting more lists none.
-static const uint MAX_LIGHTS_PER_TILE = 32;
 
 
 struct FrameUniforms
@@ -28,6 +26,8 @@ struct FrameUniforms
     float4 shadow_view_dir;    // xyz: camera forward, the axis the splits are measured on
     float4 shadow_bias_scale;  // xyz: per cascade, the C++ box's depth range over this one's
     float4 ambient_occlusion;  // x: SSAO strength (0 off), yz: 1 / the scene targets' size
+    float4 cloud_shadow_gate;  // x: 1 while the clouds shadow the sun, so cloudShadowMap holds this frame's bake
+    CloudParams cloud_params;  // the clouds as the cloud march's CloudFrame packs them
 };
 
 struct IblParams
@@ -49,6 +49,8 @@ struct IblParams
 // SSAO's half-resolution occlusion of this frame's depth, which only the ambient and IBL light take.
 [vk::binding(1, 2)] Texture2D<float4> ambientOcclusionTex;
 [vk::binding(2, 2)] SamplerState ambientOcclusionSampler;
+// cloud_shadow.slang's optical depth towards the sun, unfilterable; a 1x1 stand-in while the gate is off.
+[vk::binding(3, 2)] Texture2D<float> cloudShadowMap;
 
 // One group for the lights and their tile grid: WebGPU allows 4 bind groups (maxBindGroups), so no group 4.
 [vk::binding(0, 3)] StructuredBuffer<float4> punctualLights;
@@ -111,6 +113,24 @@ float shadow_visibility(float3 worldPos, float3 n, float nDotL)
         bias_scale_for(found.cascade), float2(1.0 / float(shadowWidth), 1.0 / float(shadowHeight)), radius);
 }
 
+// This frame's cloud-shadow map, read texel by texel.
+struct FrameCloudShadowTexels : ICloudShadowTexels
+{
+    float optical_depth(int2 texel)
+    {
+        return cloudShadowMap.Load(int3(texel, 0));
+    }
+}
+
+// The sun's share the clouds let through, exactly 1 without them; it scales the cascades', so the strength mixes both.
+float frame_cloud_transmittance(float3 worldPos, float3 toLight)
+{
+    if (frame.cloud_shadow_gate.x < 0.5)
+        return 1.0;
+    FrameCloudShadowTexels texels;
+    return cloud_sun_transmittance(texels, cloud_unpack(frame.cloud_params), toLight, worldPos);
+}
+
 // This pass's 2D array of cube faces, one 2x2 PCF tap of a light's slot.
 struct FaceTaps : IPunctualShadowTaps
 {
@@ -122,36 +142,32 @@ struct FaceTaps : IPunctualShadowTaps
     }
 }
 
+// This pass's storage buffers behind light_tiles.slang's lookup.
+struct ForwardTileGrid : ITileLightGrid
+{
+    uint2 entry(uint tile)
+    {
+        return tileLightGrid[tile];
+    }
+
+    uint light(uint at)
+    {
+        return tileLightIndices[at];
+    }
+};
+
 float3 punctual_lighting(float3 worldPos, float3 n, float3 v, float3 albedo,
     float metallic, float roughness, float3 f0, float2 energy, float4 fragCoord)
 {
     float3 total = float3(0.0);
-    uint tileX = uint(fragCoord.x) / TILE_SIZE;
-    uint tileY = uint(fragCoord.y) / TILE_SIZE;
-    uint tileW = uint(frame.cascade_splits.z);
-    uint tileH = uint(frame.cascade_splits.w);
-    uint tileCount = uint(frame.camera_position.w);
     uint shadowCubes = uint(frame.shadow_params.w);
-    uint tileOffset = 0u;
-    bool listed = false;
-    if (tileW != 0u)
-    {
-        uint tx = min(tileX, max(tileW, 1u) - 1u);
-        uint ty = min(tileY, max(tileH, 1u) - 1u);
-        uint tileIndex = ty * tileW + tx;
-        uint2 gridEntry = tileLightGrid[tileIndex];
-        // The binning is conservative, so an empty tile shades nothing; an overflowing one lists none and shades all.
-        listed = gridEntry.x <= MAX_LIGHTS_PER_TILE;
-        if (listed)
-        {
-            tileCount = gridEntry.x;
-            tileOffset = gridEntry.y;
-        }
-    }
+    ForwardTileGrid grid;
+    TileLights tile = tile_lights(grid, fragCoord.xy, uint(frame.cascade_splits.z), uint(frame.cascade_splits.w),
+        uint(frame.camera_position.w));
 
-    for (uint j = 0u; j < tileCount; j++)
+    for (uint j = 0u; j < tile.count; j++)
     {
-        uint lightIdx = listed ? tileLightIndices[tileOffset + j] : j;
+        uint lightIdx = tile_light_index(grid, tile, j);
         PunctualLight light = unpack_punctual_light(punctualLights[lightIdx * 4u], punctualLights[lightIdx * 4u + 1u],
             punctualLights[lightIdx * 4u + 2u], punctualLights[lightIdx * 4u + 3u]);
         PunctualIncidence incidence = punctual_incidence(light, worldPos);
@@ -220,7 +236,7 @@ float3 shade_surface(SurfacePoint s, float4 fragCoord, bool blended)
 
     float3 directLight = brdf_direct(s.n, v, l, s.albedo, s.metallic, s.roughness, f0, radiance, energy);
     // Per fragment: a per-vertex depth interpolates too far inside big triangles, picking coarse cascades.
-    float visibility = shadow_visibility(s.position, s.n, nDotL);
+    float visibility = shadow_visibility(s.position, s.n, nDotL) * frame_cloud_transmittance(s.position, l);
 
     float3 punctual = punctual_lighting(s.position, s.n, v, s.albedo, s.metallic, s.roughness, f0, energy, fragCoord);
     float3 ambient = ibl_ambient(s, v, f0, energy, frame_occlusion(fragCoord, blended));
