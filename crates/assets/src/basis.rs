@@ -5,7 +5,7 @@ use std::sync::Arc;
 use basisu::{DecodeFlags, SourceFormat, TargetFormat, Transcoder};
 
 use crate::levels::{BlockSupport, ChainFormat};
-use crate::scene::{CompressedFormat, CompressedTexture, CpuTexture};
+use crate::scene::{AstcBlock, CompressedFormat, CompressedTexture, CpuTexture};
 
 /// Whether a KTX2 carries Basis payloads: BasisLZ (ETC1S) or a UASTC data format descriptor.
 pub fn is_basis(reader: &ktx2::Reader<&[u8]>) -> bool {
@@ -96,7 +96,7 @@ fn transcode_chain(
     let target = match format {
         CompressedFormat::Bc7RgbaUnorm => TargetFormat::Bc7Rgba,
         CompressedFormat::Etc2Rgba8Unorm => TargetFormat::Etc2Rgba,
-        CompressedFormat::Astc4x4RgbaUnorm => TargetFormat::Astc4x4Rgba,
+        CompressedFormat::Astc(AstcBlock::B4x4) => TargetFormat::Astc4x4Rgba,
         other => anyhow::bail!("Basis does not transcode to {other:?} here"),
     };
     let mips = (0..transcoder.level_count())
@@ -163,7 +163,7 @@ pub fn basis_target(bc: bool, etc2: bool, astc: bool) -> Option<CompressedFormat
     } else if etc2 {
         Some(CompressedFormat::Etc2Rgba8Unorm)
     } else if astc {
-        Some(CompressedFormat::Astc4x4RgbaUnorm)
+        Some(CompressedFormat::Astc(AstcBlock::B4x4))
     } else {
         None
     }
@@ -577,7 +577,7 @@ mod tests {
             ),
             (
                 support(false, false, true),
-                ChainFormat::Blocks(F::Astc4x4RgbaUnorm),
+                ChainFormat::Blocks(F::Astc(AstcBlock::B4x4)),
             ),
             (support(false, false, false), ChainFormat::Rgba8),
         ] {
@@ -616,7 +616,7 @@ mod tests {
             ((true, false, false), Some(F::Bc7RgbaUnorm)),
             ((false, true, true), Some(F::Etc2Rgba8Unorm)),
             ((false, true, false), Some(F::Etc2Rgba8Unorm)),
-            ((false, false, true), Some(F::Astc4x4RgbaUnorm)),
+            ((false, false, true), Some(F::Astc(AstcBlock::B4x4))),
             ((false, false, false), None),
         ];
         for ((bc, etc2, astc), expected) in cases {
@@ -666,7 +666,10 @@ mod tests {
             CompressedFormat::Etc2Rgba8Unorm,
             kataglyphis_etc2_decode::etc2_rgba8_block as Decode,
         );
-        let astc = (CompressedFormat::Astc4x4RgbaUnorm, astc_4x4_block as Decode);
+        let astc = (
+            CompressedFormat::Astc(AstcBlock::B4x4),
+            astc_4x4_block as Decode,
+        );
         let cases: [(&str, &[u8], [Target; 2]); 2] = [
             (
                 "ETC1S",

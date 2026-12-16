@@ -1,33 +1,44 @@
-//! CPU decoding of BC1, BC3, BC5 and BC7 blocks, for an adapter without TEXTURE_COMPRESSION_BC; ETC2 and ASTC 4x4
-//! blocks decode here too, through `etc2_decode` and basisu's ASTC decoder.
+//! CPU decoding of BC1, BC3, BC5 and BC7 blocks, for an adapter without TEXTURE_COMPRESSION_BC; ETC2 blocks and ASTC
+//! blocks of every footprint decode here too, through `etc2_decode` and basisu's ASTC decoder.
 //! Block layouts follow the D3D11 functional specification's BC sections; BC7's tables are its own.
 
 use crate::scene::CompressedFormat;
 
-/// RGBA8 texels of one `width` x `height` level, or `None` when `data` holds fewer blocks than it covers or is not BCn.
+/// The most texels one block holds: a 12x12 ASTC footprint.
+const MAX_BLOCK_TEXELS: usize = 144;
+
+/// RGBA8 texels of one `width` x `height` level, or `None` when `data` holds fewer blocks than it covers or a block
+/// does not decode.
 pub fn decode_level(
     format: CompressedFormat,
     width: u32,
     height: u32,
     data: &[u8],
 ) -> Option<Vec<u8>> {
-    let (blocks_wide, blocks_high) = (width.div_ceil(4) as usize, height.div_ceil(4) as usize);
+    let (block_w, block_h) = format.block_extent();
+    let (blocks_wide, blocks_high) = (
+        width.div_ceil(block_w) as usize,
+        height.div_ceil(block_h) as usize,
+    );
     let block_bytes = format.block_bytes() as usize;
     if width == 0 || height == 0 || data.len() < blocks_wide * blocks_high * block_bytes {
         return None;
     }
     let (width, height) = (width as usize, height as usize);
+    let (block_w, block_h) = (block_w as usize, block_h as usize);
     let mut rgba8 = vec![0u8; width * height * 4];
+    let mut footprint = [[0u8; 4]; MAX_BLOCK_TEXELS];
     for (index, block) in data
         .chunks_exact(block_bytes)
         .take(blocks_wide * blocks_high)
         .enumerate()
     {
-        let texels = decode_block(format, block)?;
-        let (bx, by) = (index % blocks_wide * 4, index / blocks_wide * 4);
+        let texels = &mut footprint[..block_w * block_h];
+        decode_block(format, block, texels)?;
+        let (bx, by) = (index % blocks_wide * block_w, index / blocks_wide * block_h);
         for (i, texel) in texels.iter().enumerate() {
-            let (x, y) = (bx + i % 4, by + i / 4);
-            // A level below 4x4, or not whole blocks, keeps only the texels inside it.
+            let (x, y) = (bx + i % block_w, by + i / block_w);
+            // A level below a block, or not whole blocks, keeps only the texels inside it.
             if x < width && y < height {
                 let at = (y * width + x) * 4;
                 rgba8[at..at + 4].copy_from_slice(texel);
@@ -37,38 +48,54 @@ pub fn decode_level(
     Some(rgba8)
 }
 
-/// The 16 texels of one block, row by row; `None` for an ASTC block basisu does not decode.
-fn decode_block(format: CompressedFormat, block: &[u8]) -> Option<[[u8; 4]; 16]> {
-    Some(match format {
-        CompressedFormat::Bc1RgbaUnorm => bc1_block(block, false),
+/// Writes one block's texels, row by row, into `out`, the block's footprint; `None` for a block that does not decode.
+fn decode_block(format: CompressedFormat, block: &[u8], out: &mut [[u8; 4]]) -> Option<()> {
+    match format {
+        CompressedFormat::Bc1RgbaUnorm => write_texels(out, &bc1_block(block, false)),
         CompressedFormat::Bc3RgbaUnorm => {
             let alpha = bc4_block(&block[..8]);
             let mut texels = bc1_block(&block[8..], true);
             for (texel, a) in texels.iter_mut().zip(alpha) {
                 texel[3] = a;
             }
-            texels
+            write_texels(out, &texels)
         }
         CompressedFormat::Bc5RgUnorm => {
             let (red, green) = (bc4_block(&block[..8]), bc4_block(&block[8..]));
             // A BC5 texture samples blue as 0 and alpha as 1, which the shaders' z rebuild keys on.
-            std::array::from_fn(|i| [red[i], green[i], 0, 255])
+            write_texels(out, &std::array::from_fn(|i| [red[i], green[i], 0, 255]))
         }
         CompressedFormat::Bc7RgbaUnorm => {
             let mut bytes = [0u8; 16];
             bytes.copy_from_slice(block);
-            bc7_block(&bytes)
+            write_texels(out, &bc7_block(&bytes))
         }
-        CompressedFormat::Etc2Rgba8Unorm => {
-            kataglyphis_etc2_decode::etc2_rgba8_block(block.try_into().ok()?)
+        CompressedFormat::Etc2Rgba8Unorm => write_texels(
+            out,
+            &kataglyphis_etc2_decode::etc2_rgba8_block(block.try_into().ok()?),
+        ),
+        CompressedFormat::Etc2Rgb8Unorm => write_texels(
+            out,
+            &kataglyphis_etc2_decode::etc2_rgb8_block(block.try_into().ok()?),
+        ),
+        CompressedFormat::Etc2Rgb8A1Unorm => write_texels(
+            out,
+            &kataglyphis_etc2_decode::etc2_rgb8a1_block(block.try_into().ok()?),
+        ),
+        CompressedFormat::Astc(footprint) => {
+            let (width, height) = footprint.extent();
+            let log = basisu::astc::unpack::unpack_block(block.try_into().ok()?, width, height)?;
+            basisu::astc::decode::decode_block_ldr8(&log, width, height, false, out)
         }
-        CompressedFormat::Astc4x4RgbaUnorm => {
-            let log = basisu::astc::unpack::unpack_block(block.try_into().ok()?, 4, 4)?;
-            let mut texels = [[0u8; 4]; 16];
-            basisu::astc::decode::decode_block_ldr8(&log, 4, 4, false, &mut texels)?;
-            texels
-        }
-    })
+    }
+}
+
+/// Copies a 4x4 block's texels into `out`, which holds the footprint's texels.
+fn write_texels(out: &mut [[u8; 4]], texels: &[[u8; 4]; 16]) -> Option<()> {
+    for (dst, src) in out.iter_mut().zip(texels) {
+        *dst = *src;
+    }
+    Some(())
 }
 
 fn expand_565(color: u16) -> [u32; 3] {
@@ -376,6 +403,50 @@ mod tests {
             |x: usize, y: usize| <[u8; 4]>::try_from(&rgba8[(y * 8 + x) * 4..][..4]).unwrap();
         assert_eq!(texel(7, 7), at(&block, 3, 3), "the last block's last texel");
         assert_eq!(texel(4, 0), at(&block, 0, 0));
+    }
+
+    #[test]
+    fn a_stored_etc2_rgb8_level_steps_eight_bytes_per_block() {
+        // The planar vector as an RGB8 block: planar ignores the opaque bit, so the alpha stays 255.
+        let level = [0x40, 0x41, 0x04, 0xFF, 0x00, 0x00, 0x1F, 0xFF];
+        let block = kataglyphis_etc2_decode::etc2_rgb8_block(&level);
+        let bytes: Vec<u8> = (0..2).flat_map(|_| level).collect();
+        let rgba8 =
+            decode_level(CompressedFormat::Etc2Rgb8Unorm, 8, 4, &bytes).expect("two whole blocks");
+        assert_eq!(rgba8.len(), 8 * 4 * 4);
+        let texel =
+            |x: usize, y: usize| <[u8; 4]>::try_from(&rgba8[(y * 8 + x) * 4..][..4]).unwrap();
+        assert_eq!(
+            texel(7, 3),
+            at(&block, 3, 3),
+            "the second block's last texel"
+        );
+        assert_eq!(texel(4, 0), at(&block, 0, 0));
+    }
+
+    #[test]
+    fn an_astc_void_extent_fills_every_footprint_partial_edges_included() {
+        use crate::scene::AstcBlock;
+        // An LDR void extent of (255, 128, 0, 255): mode 0x1FC, all-ones extent, high bytes of the components.
+        let mut block = [0xFF; 16];
+        block[..2].copy_from_slice(&[0xFC, 0xFD]);
+        block[8..].copy_from_slice(&[0x00, 0xFF, 0x00, 0x80, 0x00, 0x00, 0xFF, 0xFF]);
+        let bytes: Vec<u8> = (0..2).flat_map(|_| block).collect();
+        for footprint in AstcBlock::ALL {
+            let (w, h) = footprint.extent();
+            // One texel past the first block's width, so the second block is cut at the right edge.
+            let rgba8 = decode_level(CompressedFormat::Astc(footprint), w + 1, h, &bytes)
+                .expect("two whole blocks");
+            assert_eq!(rgba8.len(), ((w + 1) * h * 4) as usize, "{footprint:?}");
+            assert!(
+                rgba8
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|t| *t == [255, 128, 0, 255]),
+                "{footprint:?}"
+            );
+        }
     }
 
     #[test]
