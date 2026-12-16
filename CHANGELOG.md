@@ -24,6 +24,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `docs.yml` builds the guides without rustdoc on a PR and publishes from the nightly run and from `main`.
 - `codeql.yml` replaces GitHub's default setup, about 244 job-minutes a day: Sundays and on a push to `main`.
 - `release.yml` runs `web-browser.yml` as well.
+- `on-request.yml` has a group per run that never cancels, so each lane's own group still decides which request wins.
+- `docs.yml` has a group per ref that never cancels, so a publish never stops half-way.
 
 ### Changed (2026-12-16, CI runs a commit once and drops superseded runs)
 
