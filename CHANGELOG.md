@@ -20,7 +20,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
   Pester run moved to the full lane. It measured about 42 job-minutes per PR.
 - Tier 2: the new `nightly.yml` runs at 01:23 UTC when `develop` moved. It runs the full Linux x64 lane,
   `ort-license-mutations.yml`, Windows x64, the docs site and its publish, then `code-quality-report.yml`.
-  On a push or PR both reports skip their job. `quality-report.toml` reads its lane rows from `nightly.yml`.
+  A PR or a `develop` push skips both reports' job; a push to `main` runs it. `quality-report.toml` reads its lane rows from `nightly.yml`.
 - `docs.yml` builds the guides without rustdoc on a PR and publishes from the nightly run and from `main`.
 - `codeql.yml` replaces GitHub's default setup, about 244 job-minutes a day: Sundays and on a push to `main`.
 - `release.yml` runs `web-browser.yml` as well.

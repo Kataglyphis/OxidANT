@@ -21,9 +21,9 @@ tokens are the hub's [branch-and-release-strategy.md](../third_party/ANTfrastruc
 | `powershell-quality.yml` | PowerShell complexity, strict on every push and PR |
 | `python-static.yml` | Strict Ruff and ty |
 | `python-refactor.yml` | On-demand refactor preview; uploads a patch and publishes nothing |
-| `code-quality-report.yml` | `quality-report.sh`, nightly and by hand |
+| `code-quality-report.yml` | `quality-report.sh`, nightly, on a push to `main` and by hand |
 | `security-audit.yml` | The hub's lockfile audit over `Cargo.lock` |
-| `ort-license-mutations.yml` | The package-license and ORT mutation recipes, nightly and by hand |
+| `ort-license-mutations.yml` | The package-license and ORT mutation recipes, nightly, on a push to `main` and by hand |
 | `rust-mutants.yml` | Sundays and by hand: the `cargo mutants` groups of [testing.md](testing.md#coverage-and-mutation-testing), nothing gated |
 | `settings-sweep.yml` | Sundays and by hand: the renderer's all-maximum settings sweep on lavapipe |
 | `renovate-entrypoint.yml` | Checks the Renovate wrapper and config; runs no upgrade |
