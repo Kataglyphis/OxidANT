@@ -563,7 +563,12 @@ fn hdr_difference(a: &[[f32; 4]], b: &[[f32; 4]]) -> (f64, f64) {
 /// one-sample frames draw, because each sample seeds from its index in the mean.
 #[test]
 fn path_tracing_splits_a_frame_without_changing_its_mean() {
-    let Some(mut rig) = lone_card() else {
+    // 192 pixels a side: a smaller frame's eight samples fit one dispatch, so the planner would not split it.
+    let Some(mut rig) = Rig::new(
+        &scene_of(vec![card(CpuMaterial::default())]),
+        192,
+        OrbitCamera::default(),
+    ) else {
         return;
     };
     // Head on: the sun's NEE, a bounce and the sky on the card, the sky around it.
