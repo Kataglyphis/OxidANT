@@ -5,14 +5,19 @@ name: Docs · build + publish
 permissions:
   contents: read
 
+# A PR checks the guides' site without rustdoc; nightly.yml builds and publishes develop's full site, a push to main main's (docs/ci.md#tiers).
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
+  workflow_call:
 
-# No workflow-level concurrency: cancelling a run would cancel a publish half-way. build-docs.yml groups its jobs itself.
+# A group that never cancels: cancelling a run would cancel a publish half-way. build-docs.yml groups its jobs itself.
+concurrency:
+  group: docs-${{ github.ref }}-${{ github.workflow }}
+  cancel-in-progress: false
 jobs:
   docs:
     uses: Kataglyphis/ANTfrastructure/.github/workflows/build-docs.yml@develop
@@ -21,8 +26,11 @@ jobs:
       publish-timeout-minutes: 180
       # README and docs/ as the site, rustdoc under api/ (https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/docs-site-structure.md).
       builder: markdown
-      api: rustdoc
-      link-allow: docs/site-links.allow
+      # The rustdoc build is the site's heavy half; a PR's link gate grades the guides alone, so it reads no API freeze.
+      api: ${{ github.event_name != 'pull_request' && 'rustdoc' || '' }}
+      link-allow: ${{ github.event_name != 'pull_request' && 'docs/site-links.allow' || '' }}
+      # Without develop pushes, the nightly run is what publishes develop's site.
+      publish-on-schedule: true
     secrets:
       FTP_SERVER: ${{ secrets.SERVER }}
       FTP_USERNAME: ${{ secrets.USERNAME }}
