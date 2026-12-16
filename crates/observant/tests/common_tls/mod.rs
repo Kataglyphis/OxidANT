@@ -12,9 +12,18 @@ pub struct TestPair {
 pub fn test_pair() -> TestPair {
     let dir = tempfile::tempdir().unwrap();
     let (cert, key) = (dir.path().join("cert.pem"), dir.path().join("key.pem"));
-    let status = std::process::Command::new("openssl")
+    // `req` needs a config file, and a Windows build of openssl may ship without one it can find.
+    let config = dir.path().join("openssl.cnf");
+    std::fs::write(
+        &config,
+        "[req]\ndistinguished_name = dn\nprompt = no\n[dn]\nCN = localhost\n",
+    )
+    .unwrap();
+    let output = std::process::Command::new("openssl")
+        .arg("req")
+        .arg("-config")
+        .arg(&config)
         .args([
-            "req",
             "-x509",
             "-newkey",
             "ec",
@@ -34,10 +43,14 @@ pub fn test_pair() -> TestPair {
         .arg(&key)
         .arg("-out")
         .arg(&cert)
-        .stderr(std::process::Stdio::null())
-        .status()
+        .output()
         .expect("openssl, which the family image carries, makes the test certificate");
-    assert!(status.success(), "openssl req failed: {status}");
+    assert!(
+        output.status.success(),
+        "openssl req failed: {}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
     TestPair {
         _dir: dir,
         cert,

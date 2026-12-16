@@ -6,6 +6,8 @@ use crate::render::bind_layout;
 use crate::render::buffer_desc;
 use crate::render::pipeline_desc::{self, FullscreenPipeline};
 use crate::render::texture::{create_2d_texture, create_2d_view};
+use glam::Vec3;
+use kataglyphis_render_core::photo_sun::turn_about_up;
 
 /// Environment cube face resolution; small because a bake blocks the frame that requests it.
 pub const ENV_SIZE: u32 = 128;
@@ -102,6 +104,16 @@ impl EquirectImage {
         width: u32,
         height: u32,
     ) -> Self {
+        Self::from_cubemap_turned(faces, width, height, 0.0)
+    }
+
+    /// As [`Self::from_cubemap`], with the photo turned about up by `yaw`, as the sky pass turns it.
+    pub fn from_cubemap_turned(
+        faces: &crate::asset::skybox::CubemapFaces,
+        width: u32,
+        height: u32,
+        yaw: f32,
+    ) -> Self {
         use crate::render::texture::srgb_to_linear;
         use crate::render::tonemap::aces_tonemap_inverse;
         let size = faces.size.max(1) as usize;
@@ -116,7 +128,8 @@ impl EquirectImage {
                     latitude.sin(),
                     latitude.cos() * longitude.sin(),
                 ];
-                let (face, s, t) = cube_face_st(dir);
+                let photo = turn_about_up(Vec3::from_array(dir), yaw);
+                let (face, s, t) = cube_face_st(photo.to_array());
                 let column = ((s * size as f32) as usize).min(size - 1);
                 let row = ((t * size as f32) as usize).min(size - 1);
                 let texel = (face * size * size + row * size + column) * 4;
@@ -1105,5 +1118,72 @@ mod wgsl_layout {
             &wgsl("ibl.wgsl"),
             "IblParams_std140_0",
         );
+    }
+}
+
+#[cfg(test)]
+mod photo_sky_tests {
+    use super::*;
+    use crate::asset::skybox::CubemapFaces;
+    use std::f32::consts::{PI, TAU};
+
+    /// The direction a cube texel looks at, as `cube_direction` in `ibl.slang`.
+    fn texel_dir(face: usize, u: f32, v: f32) -> Vec3 {
+        let (a, b) = (2.0 * u - 1.0, 1.0 - 2.0 * v);
+        match face {
+            0 => Vec3::new(1.0, b, -a),
+            1 => Vec3::new(-1.0, b, a),
+            2 => Vec3::new(a, 1.0, -b),
+            3 => Vec3::new(a, -1.0, b),
+            4 => Vec3::new(a, b, 1.0),
+            _ => Vec3::new(-a, b, -1.0),
+        }
+        .normalize()
+    }
+
+    /// Six faces: a bright disk of 6 degrees about `sun`, a dim sky elsewhere.
+    fn photo_with_sun(size: u32, sun: Vec3) -> CubemapFaces {
+        let edge = size as usize;
+        let cos = 6.0_f32.to_radians().cos();
+        let mut rgba8 = Vec::with_capacity(6 * edge * edge * 4);
+        for face in 0..6 {
+            for y in 0..edge {
+                for x in 0..edge {
+                    let u = (x as f32 + 0.5) / size as f32;
+                    let v = (y as f32 + 0.5) / size as f32;
+                    let byte = if texel_dir(face, u, v).dot(sun) > cos {
+                        255
+                    } else {
+                        90
+                    };
+                    rgba8.extend([byte, byte, byte, 255]);
+                }
+            }
+        }
+        CubemapFaces { size, rgba8 }
+    }
+
+    #[test]
+    fn a_turned_panorama_shows_the_photo_sun_where_the_sky_draws_it() {
+        let sun = Vec3::new(1.0, 0.3, 0.2).normalize();
+        let yaw = 1.0_f32;
+        let photo = photo_with_sun(64, sun);
+        let panorama = EquirectImage::from_cubemap_turned(&photo, 256, 128, yaw);
+        let mut centroid = Vec3::ZERO;
+        for (index, texel) in panorama.rgba32f.as_chunks::<4>().0.iter().enumerate() {
+            if texel[0] > 3.0 {
+                let (x, y) = (index % 256, index / 256);
+                let latitude = (0.5 - (y as f32 + 0.5) / 128.0) * PI;
+                let longitude = ((x as f32 + 0.5) / 256.0 - 0.5) * TAU;
+                centroid += Vec3::new(
+                    latitude.cos() * longitude.cos(),
+                    latitude.sin(),
+                    latitude.cos() * longitude.sin(),
+                );
+            }
+        }
+        // The sky draws the photo at `turn_about_up(dir, yaw)`, so the sun is drawn where that turn gives `sun`.
+        let expected = turn_about_up(sun, -yaw);
+        assert!(centroid.normalize().angle_between(expected) < 3.0_f32.to_radians());
     }
 }

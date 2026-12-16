@@ -83,7 +83,10 @@ fn passes_of(path: RasterPath) -> Vec<TimedPass> {
     };
     TimedPass::ALL
         .into_iter()
-        .filter(|pass| !other.contains(pass) && !pass.is_traced())
+        // The cloud shadow bakes once for a still sun, so 64 frames later its window has emptied.
+        .filter(|pass| {
+            !other.contains(pass) && !pass.is_traced() && *pass != TimedPass::CloudShadow
+        })
         .collect()
 }
 
@@ -252,5 +255,30 @@ fn a_pass_that_stops_running_drops_out_of_the_timings() {
     assert!(
         reported(&renderer, "Forward"),
         "a pass that keeps running keeps reporting: {timings:?}"
+    );
+}
+
+/// The cloud shadow times its bake, then leaves the report once a still sun stops it rebaking.
+#[test]
+fn the_cloud_shadow_bake_reports_while_it_rebakes_only() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    if !timestamps(&gpu) {
+        return;
+    }
+    let mut renderer = ForwardRenderer::new(&gpu, 64, 64);
+    assert!(renderer.enable_gpu_timing(&gpu));
+    renderer.upload_scene(&gpu, &lit_cube());
+    renderer.clouds.enabled = true;
+    render_frames(&gpu, &mut renderer, (64, 64), 4);
+    let baked = renderer.gpu_timings_ms();
+    assert!(ms(&baked, "CloudShadow").is_some(), "{baked:?}");
+    render_frames(&gpu, &mut renderer, (64, 64), 64);
+    let still = renderer.gpu_timings_ms();
+    assert_eq!(ms(&still, "CloudShadow"), None, "{still:?}");
+    assert!(
+        ms(&still, "Clouds").is_some(),
+        "the march keeps reporting: {still:?}"
     );
 }
