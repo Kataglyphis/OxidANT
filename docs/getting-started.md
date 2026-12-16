@@ -54,7 +54,7 @@ every code block a language ([AGENTS.md § 6](../AGENTS.md#6-docs-owned-by-this-
 
 - A CRLF checkout breaks bash in the container at `set: pipefail\r: invalid option name`. `.gitattributes`
   pins `*.sh`, the workflows and `models.lock` to LF; an older checkout needs the one-time fix in
-  [the hub's failure-modes.md](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/failure-modes.md#set-pipefailr-invalid-option-name).
+  [the hub's linux-cross-failures.md](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/linux-cross-failures.md#set-pipefailr-invalid-option-name).
 - A box without the MSVC C++ build tools links nothing:
   [§ Verifying locally on a Windows box](#verifying-locally-on-a-windows-box-no-msvc-required).
 - The Windows container build is [windows.md](windows.md).

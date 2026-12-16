@@ -19,6 +19,20 @@ on 2026-09-15, verbatim. Nothing was deleted.
   documentation table the cards and the sidebar. The API reference moves from `/<crate>/` to `/api/<crate>/`, a guide
   from `/oxidant/guide-<name>.html` to `/docs/<name>.html`.
 
+### Fixed (2026-12-15, the renderer's depth tie rule)
+
+- A depth tie between opaque draws went to the first draw: the scene pipelines tested `Less`. They now test
+  `LessEqual`, so the last draw wins, as in the C++ renderer. This covers the forward pass, the SSAO depth prepass
+  and the G-buffer pass. BLEND keeps `Less`. `tests/depth_ties.rs` draws two coplanar quads, red before green, on
+  both raster paths.
+
+### Changed (2026-12-15, unused dependencies)
+
+- Dropped dependencies no code reads: `clap` from the root package `oxidant`, `tokio` from `kataglyphis_gui`, and
+  `kataglyphis_core` from `kataglyphis_text` on wasm32 and macOS: it now sits with the GenAI dependencies, since
+  only `genai` reads it. `env_logger` moves to `kataglyphis_webgpu_renderer`'s dev-dependencies: only its examples set
+  up logging.
+
 ### Fixed (2026-12-15, the TLS tests on the Windows lane)
 
 - The `web_tls` tests failed on the Windows lane with `openssl req failed: exit code: 1`: the image's openssl finds
