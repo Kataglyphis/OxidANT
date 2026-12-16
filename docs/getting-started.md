@@ -1,16 +1,16 @@
 # Getting started
 
+How to build OxidANT, read its API docs and run its CI steps on your own machine.
+
 ## Prerequisites
 
-A Rust toolchain, a C++ compiler and the submodule. The toolchain version the CI images
-and every gate use is `RUST_VERSION` in ANTfrastructure's
-[`third_party/ANTfrastructure/linux/scripts/01-core/versions.env`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/linux/scripts/01-core/versions.env)
-(`third_party/ANTfrastructure/linux/scripts/01-core/versions.env` in a checkout); read it
-there, since a number pinned here went stale. The C++ compiler is for `cxx`, which
-`crates/cxx_bridge` and `crates/accel_bridge` build (on Windows the Visual Studio C++ build tools, which the MSVC
-Rust toolchain needs to link anyway). GStreamer's
-development files and the chain-built ONNX Runtime come from the family images; on a bare
-host: [AGENTS.md § Targets and their system dependencies](../AGENTS.md#targets-and-their-system-dependencies).
+- The Rust toolchain named by `RUST_VERSION` in the hub's
+  [`versions.env`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/linux/scripts/01-core/versions.env)
+  (`third_party/ANTfrastructure/linux/scripts/01-core/versions.env` in a checkout).
+- A C++ compiler for `cxx`, which `crates/cxx_bridge` and `crates/accel_bridge` build. On Windows that is the
+  Visual Studio C++ build tools, which the MSVC Rust toolchain needs to link anyway.
+- GStreamer's development files and the chain-built ONNX Runtime. The family images carry both; on a bare
+  host see [crates.md § System dependencies](crates.md#system-dependencies).
 
 ## Build
 
@@ -20,8 +20,17 @@ cd OxidANT
 cargo build --workspace --locked
 ```
 
-The three build profiles (dev, `profile` = release + debuginfo, `release` = fat LTO):
-[AGENTS.md § 5](../AGENTS.md#5-build-run-test). What each target builds:
+The profiles in `Cargo.toml`:
+
+| Profile | Command | What it is |
+| --- | --- | --- |
+| dev | `cargo build --workspace --locked` | Debug |
+| `release` | `cargo build --workspace --locked --release` | Fat LTO, one codegen unit, `panic = "abort"`, stripped |
+| `profile` | `cargo build --workspace --locked --profile profile` | `release` plus debuginfo |
+| `observant` | `cargo build --locked --profile observant -p kataglyphis_observant` | `release`, but a panic unwinds |
+| `bridge` | `cargo build --locked --profile bridge -p kataglyphis_cxx_bridge` | `release`, but a panic unwinds, so `guarded()` catches it |
+
+What each target builds:
 [crates.md § No features](crates.md#no-features-the-target-decides). Running what you built:
 [running.md](running.md); testing it: [testing.md](testing.md).
 
@@ -31,32 +40,29 @@ The three build profiles (dev, `profile` = release + debuginfo, `release` = fat 
 cargo doc --open
 ```
 
-`docs.yml` publishes them to <https://rust.jonasheinle.de> on every push to `develop` or
-`main`, through the hub's `build-docs.yml` with `builder: rustdoc`: ANTfrastructure's
-`cargo_build_doc.sh`, which is `cargo doc --no-deps --workspace` (every crate and the root package) plus the
-family theme and `images/`, then the hub's `.htaccess` and its built-site link gate, whose
-known exceptions are `docs/site-links.allow`. `bash scripts/linux/ci-container-steps.sh docs`
-builds its API pages into `target/doc` locally, without the guides.
-`bash scripts/linux/check-docs-site.sh` builds those same guides and runs the built-site link
-gate locally in the family Linux image. The `oxidant` crate's front page there is
-`README.md` itself (`#![doc = include_str!("../README.md")]` in `src/lib.rs`;
-[AGENTS.md § 6](../AGENTS.md#6-docs-owned-by-this-repo) says what that demands of the
-README). The guides in `docs/` are on that site too (`docs.yml`'s `guides`), each beside the
-`oxidant` crate's page and listed atop every page's sidebar; a link into the repository
-leads to GitHub.
+`docs.yml` publishes the API docs and the guides in `docs/` to <https://rust.jonasheinle.de> on every
+push to `develop` or `main` ([ci.md](ci.md#lane-facts-that-cost-debugging-time)). Locally:
+
+- `bash scripts/linux/ci-container-steps.sh docs` builds the API pages alone into `target/doc`.
+- `bash scripts/linux/check-docs-site.sh` builds the whole site into `.docs-markdown/html` and runs the link gate. Its known
+  exceptions are in `docs/site-links.allow`.
+
+The `oxidant` crate's front page is `README.md` (`src/lib.rs`), so the README links absolutely and gives
+every code block a language ([AGENTS.md § 6](../AGENTS.md#6-docs-owned-by-this-repo)).
 
 ## On a Windows checkout
 
-A CRLF checkout breaks the container before anything runs, and a box without the MSVC C++
-build tools links nothing:
-[AGENTS.md § The trap a Windows checkout hits before anything runs](../AGENTS.md#the-trap-a-windows-checkout-hits-before-anything-runs)
-and [§ Verifying locally on a Windows box](#verifying-locally-on-a-windows-box-no-msvc-required).
-The Windows container build is [windows.md](windows.md).
+- A CRLF checkout breaks bash in the container at `set: pipefail\r: invalid option name`. `.gitattributes`
+  pins `*.sh`, the workflows and `models.lock` to LF; an older checkout needs the one-time fix in
+  [the hub's linux-cross-failures.md](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/linux-cross-failures.md#set-pipefailr-invalid-option-name).
+- A box without the MSVC C++ build tools links nothing:
+  [§ Verifying locally on a Windows box](#verifying-locally-on-a-windows-box-no-msvc-required).
+- The Windows container build is [windows.md](windows.md).
 
 ## Linux containers locally (Rancher Desktop)
 
 Every local build, test and CI step runs in the family Linux image. Run it from the checkout's root,
-in Git Bash, WSL or Linux ([AGENTS.md § Continuous integration](../AGENTS.md#continuous-integration)):
+in Git Bash, WSL or Linux ([ci.md](ci.md)):
 
 ```bash
 bash scripts/linux/run-in-container.sh bash scripts/linux/ci-container-steps.sh fmt-clippy
@@ -70,16 +76,16 @@ bash scripts/linux/run-in-container.sh bash scripts/linux/run-lint-gates.sh
 - **`target/`, the cargo home and sccache's disk are volumes**: `ox-target`, `ox-cargo-home`, `ox-sccache`.
   The `docs` step copies into `./target/doc`. The volume keeps the Linux build off an MSVC `target/`.
 - **`run-lint-gates.sh` needs git.** A worktree's or a submodule's `.git` points outside the mount: use a clone.
-- Shell scripts must be LF: [AGENTS.md § The trap](../AGENTS.md#the-trap-a-windows-checkout-hits-before-anything-runs).
+- Shell scripts must be LF: [§ On a Windows checkout](#on-a-windows-checkout).
 
 `nerdctl` rather than `docker`, `:latest`, Git Bash's path mangling and an empty mount: ANTfrastructure's
 [`linux-containers-on-windows.md`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/linux-containers-on-windows.md).
 
 ## Verifying locally on a Windows box (no MSVC required)
 
-Dev machines here often lack the MSVC "C++ build tools" workload. Without it **nothing links**, and Git Bash makes the failure baffling: `/usr/bin/link.exe` is coreutils' `link`, which shadows the MSVC linker on PATH and dies with `link: missing operand after '\377\376'` (it is handed rustc's UTF-16 response file). That is an environment fault, never a code fault.
-
-The fastest real fix is to verify in WSL against the CI's own target platform:
+Without the MSVC "C++ build tools" workload **nothing links**. In Git Bash, `/usr/bin/link.exe` is coreutils'
+`link`, which shadows the MSVC linker and dies with `link: missing operand after '\377\376'`. That is an
+environment fault, never a code fault. Verify in WSL instead:
 
 ```bash
 # once, as root inside the distro
@@ -88,13 +94,12 @@ apt-get install -y build-essential pkg-config curl git libssl-dev \
 # optional: a software Vulkan adapter so the headless golden tests actually run
 apt-get install -y mesa-vulkan-drivers vulkan-tools
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/ri.sh
-# The toolchain is the fleet's, read from the submodule rather than typed here - it
-# was pinned to a literal 1.97.1 until versions.env moved to 1.98.1 underneath it.
+# the toolchain is the hub's, read from the submodule
 RUST_VERSION="$(. third_party/ANTfrastructure/linux/scripts/01-core/versions.env; echo "$RUST_VERSION")"
 sh /tmp/ri.sh -y --profile minimal --default-toolchain "$RUST_VERSION" -c rustfmt -c clippy
 ```
 
-Then, from the repo root, with `CARGO_TARGET_DIR` on a **Linux-native** path (never the 9p-mounted Windows tree, which is glacial and already holds MSVC artifacts):
+Then, from the repo root, put `CARGO_TARGET_DIR` on a Linux-native path, never the slow 9p-mounted Windows tree:
 
 ```bash
 export CARGO_TARGET_DIR=/root/kt
@@ -103,4 +108,5 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 KATAGLYPHIS_REQUIRE_GPU=1 cargo test --workspace --locked
 ```
 
-The flag is the CI lanes' ([`docs/testing.md` § *The whole suite*](testing.md#the-whole-suite)): without it the golden-test suite "passes" having rendered nothing. The ORT tests need the chain ORT, which a WSL box lacks; the image has it.
+`KATAGLYPHIS_REQUIRE_GPU=1` is the CI lanes' flag ([testing.md](testing.md#the-whole-suite)): without it the golden
+tests pass having rendered nothing. The ORT tests need the chain ORT, which WSL lacks and the image has.

@@ -132,7 +132,7 @@ tightly packed.
 
 OmniAccelerANT packages the service as a .deb, AppImage, flatpak, MSI and MSIX. How it
 picks the camera and paces the model, and the measurements behind both:
-[AGENTS.md § The cat cam service](#the-cat-cam-service); its Raspberry Pi 5
+[§ The cat cam service](#the-cat-cam-service); its Raspberry Pi 5
 runner: [§ The cat producer on a Raspberry Pi 5](#the-cat-producer-on-a-raspberry-pi-5).
 
 The Pi runner and OmniAccelerANT's small-board bundle packager source the same

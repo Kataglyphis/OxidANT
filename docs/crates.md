@@ -25,7 +25,7 @@ that excludes the unselected legacy Torch backend from the lockfile.
 | `crates/esp32-protocol` | `kataglyphis_esp32_proto` | The framed USB-serial protocol OmniAccelerANT and its ESP32-S3 firmware share; `no_std`, so the firmware builds the same crate |
 | `crates/esp32-protocol-web` | `kataglyphis_esp32_proto_web` | The ESP32 protocol for Web Serial: wasm-bindgen exports that frame and parse its messages as serde JSON |
 | `crates/esp32` | `kataglyphis_esp32` | The USB-serial bridge to the ESP32-S3 companion board: device discovery plus a threaded serial link. Desktop only: the root package takes it on Linux, Windows and macOS |
-| `crates/cli` | `kataglyphis_cli` | The CLI binary, bin target `kataglyphis_cli`: `read` / `stats --path <file>` / `gui` / `media-check`, `chat` / `embed` ([text.md](text.md#the-cli)), and `onnx-runtime` on Linux and Windows. Renamed on 2026-08-07 from `kataglyphis_rustprojecttemplate`, the root package's name until 2026-09-05 ([packaging.md § The bin was renamed, not the lib](packaging.md#the-bin-was-renamed-not-the-lib--do-not-undo-it)) |
+| `crates/cli` | `kataglyphis_cli` | The CLI binary, bin target `kataglyphis_cli`: `read` / `stats --path <file>` / `gui` / `media-check`, `chat` / `embed` ([text.md](text.md#the-cli)), and `onnx-runtime` on Linux and Windows. ([packaging.md § The bin was renamed, not the lib](packaging.md#the-bin-was-renamed-not-the-lib--do-not-undo-it)) |
 | `crates/cxx_bridge` | `kataglyphis_cxx_bridge` | The cxx bridge the C++ consumer links as a staticlib through Corrosion, which generates its C++ half, one file per area in the namespace `kataglyphis::oxidant::<file stem>`: `gltf.rs`'s `load_gltf_flat` and `load_gltf_flat_with` (`kataglyphis_assets::flat`'s glTF in the engine's array shape, the Sun apart, the default morph pose and each skin's rest pose baked; `GltfLoadOptions`; and `load_progress_text` and `load_failed_text`, `kataglyphis_render_core::load_notice`'s status-bar lines), `settings.rs`'s `default_scene_settings`, `setting_ranges` and `sanitize` (`kataglyphis_render_core`'s), `render_scale.rs`'s `default_render_scale`, `render_scale_ranges`, `render_scale_extent` and the `AutoScaler` the C++ app steers its scale with (`new_auto_scaler`, `update`), `quality.rs`'s `quality_presets`, `matching_preset` and `native_startup_preset` (`kataglyphis_render_core::quality`'s presets in the editor's order, the one a set of knobs is at, else Custom, and the one a native viewer starts at on an `AdapterClass`), `camera.rs`'s `orbit_controls`, `zoomed_radius` and `orbit_reach` (`kataglyphis_render_core::orbit_controls`'s drag and wheel, and `framing::orbit_reach`, where a camera orbits on a scene), `parity.rs`'s `parity_viewport_remap`, `parity_lens` and `parity_model_transform` (Rust's matrices for given inputs, which the engine's parity tests compare with its own), `light_tiles.rs`'s `TileLightBinner` (`new_tile_light_binner`, `bin`, `write_grid`: `kataglyphis_render_core::tile_grid` once a frame, its scratch kept between frames, the grid copied into the caller's slices) and `diagnostics.rs`'s `oxidant_version` and `take_log_records` (what the calling thread's calls logged). Every bridged function is one `guarded()` call (`kataglyphis_bridge_support`'s), which `crates/cxx_bridge/src/contract.rs` checks, as it checks that every workspace crate in its `[dependencies]` forbids unsafe code and denies the clippy panic lints; `[profile.bridge]` lets it catch a panic outside Debug. A caught panic is an error value (`ok == false`) from the loader's calls, and from the settings, render-scale, quality, camera, parity and diagnostics calls, which report no error, their type's zero value (`nothing`). Its own crate, so the engine links neither GStreamer, ORT nor wgpu; of the workspace it links `kataglyphis_assets`, `kataglyphis_render_core` and `kataglyphis_bridge_support` only |
 | `crates/bridge_support` | `kataglyphis_bridge_support` | What both C++ bridges share. `guarded()` runs one bridged call and turns a panic into the call's fallback value. `log_records` keeps the records a bridged call logs on its thread until the engine takes them. `contract` holds the source checks `crates/cxx_bridge/src/contract.rs` and `crates/accel_bridge/src/contract.rs` run. No unsafe code and no explicit panic outside its tests |
 | `crates/accel_bridge` | `kataglyphis_accel_bridge` | The cxx bridge AccelerANTgine's C++ engine links as a staticlib through Corrosion, as BeschleunigerBallett links its own, one file per area in the namespace `kataglyphis::oxidant::accel::<file stem>`. `text.rs` drives `kataglyphis_text`'s GenAI generator: `new_text_generator`, `initialize` with the engine's `ExecutionProvider` (MIGraphX, XNNPACK and DNNL are refused before the library loads, and a failed load keeps the model loaded before), `start`, `next_piece`, `cancel_handle` and `cancel`, plus `genai_available` and `text_intra_op_threads`. A pull runs on the caller's thread: it gives the answer's next text, and a last piece with the whole answer, the figures and every token id. After a late `</think>` the answer is shorter than the pieces, as the think split has it. A cancel ends the generation at the next pull, before its next token. A failure carries the C ABI's status (the engine's `TextGenError` plus one), OxidANT's sentence and GenAI's own words, which stay empty for a refusal of OxidANT's own. `diagnostics.rs` has `oxidant_version` and `take_log_records`. Text from C++ arrives as UTF-8 bytes, and every bridged function is one `guarded()` call. The crate denies unsafe code: the glue cxx generates for each bridge module is its one allowance. The crates it links may hold unsafe FFI, `kataglyphis_text`'s GenAI binding among them. `crates/accel_bridge/src/contract.rs` checks all of it |
@@ -38,7 +38,7 @@ that excludes the unselected legacy Torch backend from the lockfile.
 
 ## No features: the target decides
 
-**No crate has a Cargo feature** (owner, 2026-10-20). Everything is built where the target
+**No crate has a Cargo feature, and none may get one.** Everything is built where the target
 can run it, chosen by `cfg(target_os)` and the root's `cfg(desktop)` (Linux, Windows, macOS):
 
 | Target | Built | What it carries |
@@ -47,7 +47,28 @@ can run it, chosen by `cfg(target_os)` and the root's `cfg(desktop)` (Linux, Win
 | `aarch64-linux-android` (Cargokit) | `oxidant` and what it depends on | The detector on tract; the webcam and ESP32 calls answer that the target has neither |
 | `wasm32-unknown-unknown` (the web build) | `oxidant` and what it depends on | No detector: tract builds there, but the model is loaded from a file and the web has no file system, so it would add 15 MB of wasm that cannot run. The detection, webcam and ESP32 calls answer that |
 
-The system libraries behind that: [AGENTS.md § Targets and their system dependencies](../AGENTS.md#targets-and-their-system-dependencies).
+Every dependency is unconditional or `[target.'cfg(...)'.dependencies]`, so a `--features` on the
+command line fails.
+
+## System dependencies
+
+| Target | Needs |
+| --- | --- |
+| Linux and Windows | GStreamer's development files, source-built into `/opt/gstreamer` in the image; the chain ORT at run time; GTK4 >= 4.10 on Linux |
+| `aarch64-linux-android` | The NDK; no GStreamer, serial port or chain ORT exists there |
+| `wasm32-unknown-unknown` | The wasm target |
+
+- The family image carries every library; do not install a distro `libgstreamer*-dev` there, since the
+  image purges them. A plain Ubuntu host does need them ([getting-started.md](getting-started.md)).
+- ORT is `load-dynamic` everywhere. pyke's `download-binaries` (with `openssl-sys`) is banned, and
+  `scripts/linux/check-ort-chain-only.sh` fails it.
+- `crates/core/src/ort_dylib.rs` finds the chain ORT: `ORT_DYLIB_PATH`, the exe's directory and its
+  `lib/`, `$env:ONNX_ROOT\bin` or `ORT_LIB_LOCATION`, then `/usr/local/lib/onnxruntime-cpu/lib`. It never
+  loads a bare name, and it refuses a file without the chain's source path.
+- tract is the fallback: a failed ORT load warns `Falling back to tract: <ORT's reason>`
+  ([running.md](running.md)).
+- The camera GUI's wgpu has no GL backend, since `opengl32.dll` is missing in Windows Server Core
+  ([testing.md](testing.md#on-windows-the-renderers-tests-run-outside-the-container)).
 
 ## Consumers
 
@@ -103,17 +124,15 @@ Fresnel-Schlick, multiple-scattering compensation) and its split-sum image-based
 
 ## Where the renderer's design documents live
 
-**They moved on 2026-09-15** (decision D6): this repo owns the renderer, code and
-documentation. Three pages left `BeschleunigerBallett/docs/` for
-`crates/webgpu_renderer/docs/`, and BeschleunigerBallett kept a pointer file at each old
-path, not a copy. Four pages describe both renderers and stayed there.
+This repo owns the renderer, its code and its design pages. Four pages describe both renderers
+and live in BeschleunigerBallett.
 
 | Document | Owner |
 | --- | --- |
 | `renderer-bounds-invariant.md` | **here**, `crates/webgpu_renderer/docs/` |
 | `webgpu-renderer-roadmap.md` | **here**, `crates/webgpu_renderer/docs/` |
 | `webgpu-gltf-rust-plan.md` | **here**, `crates/webgpu_renderer/docs/` |
-| `tracer.md` | **here**, `crates/webgpu_renderer/docs/` (new on 2026-11-15) |
+| `tracer.md` | **here**, `crates/webgpu_renderer/docs/` |
 | `gpu-golden-testing.md` | stays in BeschleunigerBallett |
 | `model-loading.md` | stays in BeschleunigerBallett |
 | `shader-sharing.md` | stays in BeschleunigerBallett |
@@ -123,38 +142,28 @@ path, not a copy. Four pages describe both renderers and stayed there.
 are referenced by relative path: `docs/<name>.md` from `crates/webgpu_renderer/README.md`,
 and relative to the file in code, `../docs/…` in `crates/webgpu_renderer/src/lib.rs` and `../../docs/…` twice
 in `crates/webgpu_renderer/src/render/bounds.rs` (the docs cross-reference gate resolves a bare `docs/…` in code
-from the repo root). Those paths resolve in every checkout, which is what the move
-bought: this repo is built standalone, from OmniAccelerANT and from BeschleunigerBallett
-(see [Consumers](../AGENTS.md#consumers)), and before the move a relative `docs/` prefix meant *the
-superproject's* root and pointed at nothing in two of the three. The four that stayed
-are absolute URLs
+from the repo root). Those paths resolve in every checkout, standalone or as a submodule
+([Consumers](#consumers)). The four in BeschleunigerBallett are absolute URLs
 (`https://github.com/Kataglyphis/BeschleunigerBallett/blob/develop/docs/<name>.md`) for
-the same reason, and must stay absolute. `bounds.rs` calls
-`renderer-bounds-invariant.md` the checklist for not repeating eight identical bugs, so
-a dead link there costs more than tidiness.
+the same reason, and must stay absolute.
 
 ## Large tracked files
 
 One large file is tracked deliberately, not in git-lfs; `large-files.allow` freezes it
-for the hub's `large-files` gate. **Decision D4, "the history is not being rewritten", is
-superseded** (owner, 2026-10-17): the family's history rewrite took this pack from 63 to
-12 MiB. What it removed: [the hub's `data-repositories.md`](../third_party/ANTfrastructure/docs/data-repositories.md#what-moved-and-why);
-a checkout from before follows with
+for the hub's `large-files` gate. A checkout from before the family's history rewrite follows
 [§ *After a history rewrite*](../third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#after-a-history-rewrite).
 
 | File | Size | Why it is tracked |
 | --- | --- | --- |
-| `images/Rust.webp` | ~2 MiB | The README hero image, rendered by GitHub; the 7.5 MiB GIF it replaced (2026-10-17) left the history in the rewrite. |
+| `images/Rust.webp` | ~2 MiB | The README hero image, rendered by GitHub |
 
-**Models are data, not code, and are never tracked** (owner, 2026-10-14). The AGPL-3.0
-`yolov10m.onnx` (59 MiB) left the tree then, and the history in the 2026-10-17 rewrite.
-Its successor is DEIM-D-FINE-N (Apache-2.0, 15 MiB), built from its pinned upstream and
-released by [ModelANT](https://github.com/Kataglyphis/ModelANT).
+**Models are data, not code, and are never tracked.** The detector is DEIM-D-FINE-N
+(Apache-2.0), built from its pinned upstream and released by [ModelANT](https://github.com/Kataglyphis/ModelANT).
 `resources/models/models.lock` names each file with its URL and SHA-256, and
 `scripts/linux/fetch-models.sh` (Windows: `scripts/windows/Get-Models.ps1`, the *Fetch
 Models* build step) puts them beside it, its license and notice included. Both only run the
 hub's [`fetch-data-lock.py`](../third_party/ANTfrastructure/docs/data-repositories.md#the-hubs-fetcher)
-on that lock (2026-10-19), so Windows needs `python` on `PATH`, as both Windows images have
+on that lock, so Windows needs `python` on `PATH`, as both Windows images have
 it. A checked copy waits in `KATAGLYPHIS_MODEL_CACHE`, else `~/.cache/kataglyphis-models`
 (Windows: `%LOCALAPPDATA%\kataglyphis-models`), so only the first run needs the network. A new
 model goes into ModelANT first, and only the lock changes here: the Rust crate compiles the
@@ -174,15 +183,9 @@ the copy with `sync-shared-config.sh --write`, never by hand. `kataglyphis_core:
 the chain-marker search ORT and GenAI share, and only `crates/media` makes the frame sink
 (`kataglyphis_media::frame_sink`).
 
-Everything else tracked is small: the glTF/GLB/KTX2 fixtures in `crates/assets/tests/assets` are a few
-kilobytes each, and stay that way on purpose.
-
 **Nothing new joins them.** `.gitignore`'s *Large binaries* block excludes model weights,
 video, packaging artefacts, archives and signing material. A file kept despite it gets a
 negation rather than a narrower pattern, so the rule still bites if the file is moved or
 renamed (e.g. `!/resources/models/models.lock`). If another large file really is
-necessary, add it to the table above in the same commit that force-adds it.
-
-`logs/windows/` used to hold 15 committed Windows build logs (~2.4 MiB) that
-`.gitignore`'s own `logs/**/*` rule already covered; they are untracked now and the
-files stay on disk. `Build-Windows.config.psd1` still writes there.
+necessary, add it to the table above in the same commit that force-adds it. Build outputs
+(`/target`, `/debug`, `/profile`, `/release`, `logs/`) are ignored and never committed.

@@ -6,9 +6,9 @@ gitlink is a dependency too, and the one that silently changes every gate
 
 ## What is behind: Renovate as a local CLI
 
-Renovate run locally, not a bot, answers what is behind: the submodule gitlink and the
-workspace crates. **A run only reports; `--apply` only when the owner asked for it**
-([AGENTS.md § Dependency upgrades](../AGENTS.md#dependency-upgrades)).
+The Renovate GitHub App opens the upgrade pull requests. The local CLI answers what is behind: the
+submodule gitlink and the workspace crates. **A run only reports; `--apply` only when the owner asked
+for it** ([the hub's rule](../third_party/ANTfrastructure/docs/dependency-updates.md)).
 
 ```bash
 bash scripts/linux/renovate-local.sh                    # report: every manager the tree has
@@ -23,8 +23,7 @@ regardless of `.gitmodules branch =`. It initializes a missing checkout, rewrite
 Report and dry-run do not clone, so they need the hub checkout already initialized.
 `.github/renovate.json` skips Cargo scans inside the two documented patched crates under
 `third_party/`: `tract-linalg-0.23.8` and `burn-dispatch-0.22.1`.
-None is a submodule. Dependabot is off (owner, 2026-10-20): this is the only
-dependency watch.
+None is a submodule. Dependabot is off.
 
 The `burn-dispatch` patch keeps the deprecated Torch backend unavailable. Burn demos use Flex;
 the old optional Torch path pulled `zip 0.6.6` and vulnerable `zstd-safe`/`zstd-sys` into
@@ -67,16 +66,6 @@ cargo upgrade --incompatible
 ```
 
 [cargo-outdated](https://github.com/kbknapp/cargo-outdated) answers the same question.
-
-## zune-core is no longer held
-
-`zune-core` was held at 0.5.1 in `Cargo.lock` from 2026-08-07: 0.5.2 changed a macro
-`zune-jpeg` 0.5.15 consumes, and a release build of the workspace failed in
-`zune-jpeg-0.5.15/src/mcu_prog.rs:463` (*macro expansion ends with an incomplete
-expression*). 0.5.2 has since been yanked, and 0.5.3 compiles with zune-jpeg 0.5.15
-(checked 2026-09-25), so a bare `cargo update` resolves a working version; `Cargo.lock`
-carries 0.5.3 (2026-10-19). Both arrive through `image` into the renderer, so only the
-lockfile names them.
 
 ## Installed cargo binaries
 

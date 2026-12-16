@@ -18,7 +18,7 @@ in [crates.md](crates.md). The `test` step always tests the whole workspace, sin
 
 There are no features to add: the capture tests, the ORT loader, the webcam engine and the
 burn demos compile wherever the target runs them, so GStreamer's development files and the
-chain ORT must be present ([AGENTS.md § Targets and their system dependencies](../AGENTS.md#targets-and-their-system-dependencies)).
+chain ORT must be present ([crates.md § System dependencies](crates.md#system-dependencies)).
 
 Each `KATAGLYPHIS_REQUIRE_*` turns a self-skip (no GPU, no model, a missing GStreamer
 element, no chain GenAI) into a failure, since `cargo test` hides a passing test's `SKIP:` line.
@@ -34,7 +34,7 @@ A missing display fails coverage rather than silently leaving the GTK lifecycle 
 measurement; the floors: [§ Coverage and mutation testing](#coverage-and-mutation-testing). The lane uploads `cobertura.xml`, the `rustdoc-log` step's
 `logs/code-quality/rustdoc.txt`, written without colours so its `warning:` lines count, and the
 `test` step's `logs/test-results/cargo-test.xml` as `lane-reports-<suffix>`, which quality-report reads.
-The hub's `cargo_test.sh` (its `cargo-test-junit.py`, ANTfrastructure CON250) writes that JUnit from the step's log, also after a failed run:
+The hub's `cargo_test.sh` (its `cargo-test-junit.py`) writes that JUnit from the step's log, also after a failed run:
 one case per test with its outcome, an ignored test's reason and a failed test's captured output, and
 one failed case `(binary ended early)` with the signal for a binary that died before its summary.
 Stable libtest prints no per-test time, so each suite carries its binary's total only.
@@ -100,8 +100,7 @@ not load, and (on arm64, with Qualcomm's module as the stand-in) a module that r
 lists no device. Each makes a named `migraphx` fail with `ProviderUnavailable: MIGraphX` and
 its reason, and lets `auto` run on the CPU. No test here loads `libmigraphx-ep.so`; an advertised root
 without the module must fail without naming the module beside ONNX Runtime. On an AMD card,
-`check-gpu-detector-parity.sh` with a launcher that sets `ORT_AMDGPU_EP_ROOT` runs the real plugin
-(2026-11-25, RX 9070 XT: `MIGraphX` operators in every run, six parity comparisons passed). The parity check does not
+`check-gpu-detector-parity.sh` with a launcher that sets `ORT_AMDGPU_EP_ROOT` runs the real plugin. The parity check does not
 cover GPU providers or packaged launchers. A tract-only channel swap fails it; a channel swap in
 the shared preprocessing does not, since both backends then see the same image and still find
 both cats.
@@ -131,12 +130,12 @@ That is the scope of the lanes' `fmt-clippy` step (`CARGO_CLIPPY_ARGS` in
 `cargo clippy -p kataglyphis_webgpu_renderer -p kataglyphis_vision_core -p kataglyphis_vision_core_web --locked --target wasm32-unknown-unknown -- -D warnings`.
 `bash scripts/linux/ci-container-steps.sh fmt-clippy`
 inside the image reproduces the step itself. The shell, workflow, secret and config gates
-are `bash scripts/linux/run-lint-gates.sh`; with the hub's hook pair switched on (`AGENTS.md` § 5) a push
+are `bash scripts/linux/run-lint-gates.sh`; with the hub's hook pair switched on ([AGENTS.md § 5](../AGENTS.md#5-build-run-test)) a push
 runs them and `scripts/linux/pre-push-checks.sh`, the script suites of the lint lane. On Git Bash an image-only
 suite skips, listed as `SKIPPED`. On Linux it fails.
 
 **Function size is a hard gate in every crate.** `crates/observant`, `crates/inference`,
-`crates/media`, the root crate `src` and, since 2026-11-14, `crates/text`, `crates/core`, `crates/esp32`, `crates/esp32-protocol`,
+`crates/media`, the root crate `src`, `crates/text`, `crates/core`, `crates/esp32`, `crates/esp32-protocol`,
 `crates/cli`, `crates/telemetry`, `crates/gui`, `crates/burn_demos`, `crates/cxx_bridge`, `crates/bridge_support`, `crates/accel_bridge`, `crates/py_bridge`, `crates/assets`, `crates/render_core`, `crates/vision_core`, `crates/vision_core_web` and `crates/webgpu_renderer` set `#![warn(clippy::too_many_lines)]`, and `clippy.toml`
 holds the limit, 80 lines in clippy's count (code lines only), so `-D warnings` fails a new long
 function there. Those over it carry `#[expect(clippy::too_many_lines)]` where clippy's count passes 80. An
@@ -150,8 +149,7 @@ On a small host check one crate at a time:
 **A dead Slang `import` fails the lint lane.** `scripts/check-slang-imports.py`, run by
 `pre-push-checks.sh`, fails an `import` under `shaders/` when the importing file names nothing the module
 declares at top level (function, struct, interface, constant, global, `#define`); an `__exported import`
-counts for its importers. Slang compiles such an import silently, and `traced.slang` carried one from
-18e178a until 2026-11-16. Its fixture suite is `scripts/linux/tests/test-slang-imports.sh`.
+counts for its importers. Slang compiles such an import silently. Its fixture suite is `scripts/linux/tests/test-slang-imports.sh`.
 
 **A private copy of a shared leaf module fails the lint lane.** `scripts/check-shared-shader-copies.py`,
 run by `pre-push-checks.sh`, fails a file under `shaders/` that redeclares or retypes what
@@ -204,20 +202,11 @@ capture, when it first gets a device: the adapter, and whether it offers BC text
 timestamp queries. Every CI adapter reports `bc=true timestamps=true`, so under the flag
 `ktx2::uploads_bc1_when_supported` and
 `gpu_timing::every_pass_reports_a_finite_non_negative_duration` fail instead of skipping
-without them. The rule for agents: [AGENTS.md § Known gaps](../AGENTS.md#known-gaps).
+without them.
 
 **On arm64 llvmpipe runs at 128-bit vectors, or the tests refuse it.** The image sets
 `LP_NATIVE_VECTOR_WIDTH=256`, twice NEON's width, and at 256 bits LLVM 21's AArch64 backend
-corrupts the heap while it compiles llvmpipe's shaders. Measured 2026-11-16 on the 8-core arm64
-dev host in the image (Mesa 26.0.8, LLVM 21.1.8), every GPU test binary once per pass at
-`--test-threads 4`:
-
-| Width | Binary runs | Crashed |
-| --- | --- | --- |
-| 128 | 405 | 0 |
-| 256 | 270 | 6 |
-
-At 256 a run dies with a SIGSEGV in `llvm::SelectionDAG::createOperands` under MCJIT on an
+corrupts the heap while it compiles llvmpipe's shaders. At 256 a run dies with a SIGSEGV in `llvm::SelectionDAG::createOperands` under MCJIT on an
 llvmpipe thread, or with glibc's `double free or corruption` or `free(): invalid size` when a
 test thread exits and frees its arena. Serially, 25 runs each of `deferred` and `occlusion` at
 256 passed, so it takes concurrent shader compiles at 256 bits, which points at a race in LLVM's
@@ -306,27 +295,12 @@ from forward by only 2.6 to 3.2 %, too close to any floor.
 
 Every DevTools call into the page waits up to 3 min (`CALL_TIMEOUT_MS`), not the hub's default 30 s: on a
 slow runner one path-traced frame held the page's main thread longer, and an unpolled call failed on
-`develop` and on a branch alike (2026-11-25).
+`develop` and on a branch alike.
 
 `--frames DIR` keeps each read-back as a PNG (the Colosseum's too) and each phone's screenshot. `web-browser.yml` runs it on request (`[ci web]`,
 `[ci browser]`) and by hand, and uploads the frames. `scripts/linux/tests/test-webgpu-demo-browser.sh`
 checks the verdicts (the modes', the Colosseum's, the PWA's, the phones' and the offline reload's) and the console
 filter without a browser.
-
-Receipt, 2026-11-16 (Chrome for Testing 157.0.8103.38 in `:latest`, arm64 host, canvas 960x528):
-forward 1095 colours, deferred with FXAA 1474, clouds 4449 and 33.0 % changed; the ray tracer's black
-shadow 0.174 % of the viewport (forward none), and in it the path tracer at 88 samples 165.7 bright and
-tinted 28.3 (forward 0.8); no console or WebGPU message. The path-tracing kernel's first frame took most
-of its 124 s step, the others 3-7 s. The same views from
-`editor_snapshot` on lavapipe look alike, the clouds' grain included (the shared estimator's, fixed the
-same day: `CHANGELOG.md`).
-
-Receipt, 2026-11-30 (the same Chrome, x64 runner): the Colosseum 39736 colours and 98.0 % changed against forward
-after 248 s; the cache `webgpu-demo-<hash>` held eight entries, no manifest error; both phones compact and
-finger-sized at an auto scale of 0.5 and 0.6, canvases 390x797.8 and 844x343.8 CSS pixels on 1170x2394 and 2532x1032
-backing stores, the swipe 15°, the pan 0.09 radii, the pinch from 15.46 to 5.15; offline 1541 colours. Before the
-mobile view (OxidANT `664b6a3`) the same phones showed the editor in the top left third of the canvas and a header
-that scrolled the page sideways.
 
 ## vision_core in the browser
 
@@ -388,6 +362,16 @@ Then the step runs the browser's turn and agent loop ([text.md](text.md#the-brow
    answer as the fixture says (`ort-web-fixture-verdict.js`).
    The arm64 image has no `ort.*.mjs` bundles, so there the step skips unless `ORT_WEB_JS_DIR` names them, as the hub's suite does.
 
+## Tests that read source text
+
+Some tests pin code by its text. Update them in the change that moves the code:
+
+- `crates/webgpu_renderer/tests/buffer_desc_single_definition.rs` pins the two `BufferDescriptor` outliers in
+  `crates/webgpu_renderer/src/render/occlusion.rs` and `crates/webgpu_renderer/src/render/histogram.rs` by line number; update its `assert_eq!`.
+- `TEXTURE_2D_SHAPE_OK` stays on the first line of its `wgpu::TextureDescriptor {` body
+  (`crates/webgpu_renderer/tests/texture_desc_single_definition.rs`).
+- `scripts/linux/check-ort-chain-only.sh --help` prints lines 2 to 10 of the file.
+
 ## Where the suites live
 
 - Unit tests inside the workspace crates (`kataglyphis_telemetry`, `kataglyphis_inference`,
@@ -409,7 +393,7 @@ Then the step runs the browser's turn and agent loop ([text.md](text.md#the-brow
 - Scenario replays: `crates/observant/tests/scenarios.rs` drives the model runs in
   `crates/observant/tests/scenarios/*.jsonl` through ObservANT's visit rules and asserts each
   scenario's visits and stays ([observant.md](observant.md)); a retuned rule fails the scenario
-  that holds it (the negative controls are in `CHANGELOG.md`, 2026-11-16).
+  that holds it.
 - Property-based (fuzz) tests: [proptest](https://proptest-rs.github.io/proptest/)
   properties on ObservANT's network-facing parsers (Range header, query, Host/Origin
   check, request path, camera spec, config file), 256 random inputs per property and run,
@@ -491,15 +475,14 @@ CI splits the same way: `windows-x64.yml` builds the renderer's tests in the con
 runs them on the runner, a desktop Windows Server with `opengl32.dll`;
 `windows-arm64-cross.yml` runs the whole workspace's tests on `windows-11-arm`. Its staged
 artifact includes `shaders/forward` for the renderer's shader-constant tests, which read `forward_lighting.slang`.
-The lane's build and run sequence is in
-[AGENTS.md § Continuous integration](../AGENTS.md#continuous-integration).
+The lane's build and run sequence is in [ci.md](ci.md#lanes).
 
 ## Coverage and mutation testing
 
 - **Coverage measures the workspace.** The `coverage` step runs the hub's `cargo_coverage.sh` with `--workspace` (without it tarpaulin measures only the root package), `KATAGLYPHIS_REQUIRE_GPU=1` like the `test` step, and tarpaulin `--timeout 300` (its 60 s default is too short on the Pi for an instrumented ObservANT). It fails below 70 % of the workspace's lines (`--fail-under`), with the vendored crates under `third_party/` and flutter_rust_bridge's `src/frb_generated.rs` left out (`--exclude-files`). `scripts/linux/check-crate-coverage.py` then holds each crate and `src/` to its own floor in `COVERAGE_FLOORS`, read from `cobertura.xml`: a crate with no floor fails the step, and `--max-slack 3` prints a `warning: floor slack` line, without failing, for a crate more than 3 points above its floor; raise that floor. Raise the floors as tests are added. Measured figures: [CHANGELOG.md](../CHANGELOG.md).
-- **Every module counts since 2026-10-20.** Tarpaulin leaves out every module behind `#[cfg(feature = …)]` (measured 2026-10-15, tarpaulin 0.37.5), so `crates/media` and `src/webcam_engine.rs` were absent from the report while their tests passed; with no features left they, the GUI and the burn demos are in it, each with a floor of its own.
-- **A test binary must not see the distro's `libstdc++` first.** Tarpaulin puts every `rustc-link-search` path a build script prints on `LD_LIBRARY_PATH`; font-kit's fontconfig and freetype printed `/usr/lib/x86_64-linux-gnu`, its `libstdc++` (GCC 15) won over GCC 16.2's, and the chain ORT failed to `dlopen` there alone (2026-10-20), which `real_model.rs`'s backend check caught. The burn demos' plots use plotters' `ab_glyph` instead; a new system library linked through pkg-config brings the same trap back.
-- **Mutation testing measures whether the tests notice a change** (2026-10-15). `cargo mutants -p kataglyphis_observant --file crates/observant/src/web.rs --file crates/observant/src/static_files.rs --jobs 1 -- --lib` (cargo-mutants 27.1.0, installed with `cargo install --locked cargo-mutants`) plants small bugs in ObservANT's code, one at a time; that command covers its network-facing code. Run it after changing the files below. Caught, of the mutants that compile:
+- **Every module counts.** Tarpaulin leaves out every module behind `#[cfg(feature = …)]`; with no features, every crate is in the report with a floor of its own.
+- **A test binary must not see the distro's `libstdc++` first.** Tarpaulin puts every `rustc-link-search` path a build script prints on `LD_LIBRARY_PATH`; font-kit's fontconfig and freetype printed `/usr/lib/x86_64-linux-gnu`, its `libstdc++` (GCC 15) won over GCC 16.2's, and the chain ORT failed to `dlopen` there alone, which `real_model.rs`'s backend check caught. The burn demos' plots use plotters' `ab_glyph` instead; a new system library linked through pkg-config brings the same trap back.
+- **Mutation testing measures whether the tests notice a change.** `cargo mutants -p kataglyphis_observant --file crates/observant/src/web.rs --file crates/observant/src/static_files.rs --jobs 1 -- --lib` (cargo-mutants 27.1.0, installed with `cargo install --locked cargo-mutants`) plants small bugs in ObservANT's code, one at a time; that command covers its network-facing code. Run it after changing the files below. Caught, of the mutants that compile:
 
   | Files | At first | After tests for each gap | The gaps | Left, and why | Weekly, run 46508210070 (caught / missed / timeout / unviable) |
   | --- | --- | --- | --- | --- | --- |
@@ -507,12 +490,12 @@ The lane's build and run sequence is in
   | `motion.rs`, `presence.rs`, `status.rs`, the arrival logic (393 mutants) | about 92 % of the 379 that compile | 375 | exact box margins, the change and motion thresholds, an IoU of exactly 0.5, the visits file's fallback, the settings' limits, a stale frame at 21 s, the failure count | 4 only change a log line or a bound no test can see | 402 / 6 / 6 / 18 |
   | `camera.rs`, `config.rs`, `notify.rs` | about 90 % of 145 | 134 | a webcam by driver or bus, a format it can decode, rpicam-vid without a sensor, a configured `/dev/video` path, each config limit taken itself, a short webhook host | 11 read real camera devices, which no CI host has, or change a log line | 157 / 20 / 0 / 9 |
   | `clip.rs`, `frame.rs`, `stats.rs`, `output.rs`, `precompress.rs` | 376 of 412 | 400 | the privacy filter's margin, block mean and chroma planes, the box outline's exact pixels, the clip's frame counts, a pixel's own luma and chroma, and the stats sampler | of the 12, 9 only widen the privacy filter's whole-block shortcut, whose per-pixel path gives the same picture, and 3 change a log line or an encoder error no test can raise | 374 / 22 / 18 / 8 |
-  | `capture.rs`, the capture loop around a real camera, and `crates/observant/src/capture/logic.rs`, its part that needs none (the weakest; one file until 2026-11-16) | 87 of 124 | 98 | the arrival photo's privacy filter (decoded, so a swapped filter fails too), the bus's error and end of stream, the restart pause and a zero width | needs a Pi camera, a V4L2 device or a loaded model, or changes a log line | 100 / 29 / 4 / 38 |
+  | `capture.rs`, the capture loop around a real camera, and `crates/observant/src/capture/logic.rs`, its part that needs none (the weakest) | 87 of 124 | 98 | the arrival photo's privacy filter (decoded, so a swapped filter fails too), the bus's error and end of stream, the restart pause and a zero width | needs a Pi camera, a V4L2 device or a loaded model, or changes a log line | 100 / 29 / 4 / 38 |
   | `src/session_slot.rs` (the root crate) | first score with this run | | | | 9 / 0 / 0 / 6 |
 
   `rust-mutants.yml` runs these commands on Sundays and by hand, one job per row (five ObservANT groups and the root `session`: `bash scripts/linux/run-mutants.sh <network|arrival|camera|media|capture|session>` in the image), and uploads each group's `mutants.out`; it gates nothing, and an image without cargo-mutants (pinned since hub CON238) fails the job.
 
-  The webhook tests fail after 10 s instead of hanging when no event comes, which a mutant that sends nothing first showed: each one cost the run its 300 s timeout. **Keep `--jobs 1` or give each job its own target dir**: two jobs sharing `CARGO_TARGET_DIR` overwrite each other's test binary and misreport, and so do two runs at once (a check run beside a long one reported caught mutants as missed on 2026-10-15), so each run gets a target dir of its own. The three arrival files take about 75 minutes on a Pi 5, a `--re` over the changed functions minutes. The capture loop's two files: `--file crates/observant/src/capture.rs --file crates/observant/src/capture/logic.rs`; `crates/observant/src/capture/logic.rs` alone grades `Visits`, `counted`, `Backoff` and the frame geometry without a camera. The `session` group grades the root crate's `src/session_slot.rs` against its five unit tests: `cargo mutants -p oxidant --file src/session_slot.rs --jobs 1 -- --lib`; its first score, 9 caught and none missed, came with run 46508210070. `quality-report.toml` counts each group's `missed.txt` as `mutants_missed_<group>`, read from that week's `mutants-<group>` artifact, so a report at any other commit says `not-collected` for them.
+  The webhook tests fail after 10 s instead of hanging when no event comes, which a mutant that sends nothing first showed: each one cost the run its 300 s timeout. Keep `--jobs 1` or give each job its own target dir: two jobs sharing `CARGO_TARGET_DIR` overwrite each other's test binary and misreport, and so do two runs at once (a check run beside a long one reported caught mutants as missed on 2026-10-15), so each run gets a target dir of its own. The three arrival files take about 75 minutes on a Pi 5, a `--re` over the changed functions minutes. The capture loop's two files: `--file crates/observant/src/capture.rs --file crates/observant/src/capture/logic.rs`; `crates/observant/src/capture/logic.rs` alone grades `Visits`, `counted`, `Backoff` and the frame geometry without a camera. The `session` group grades the root crate's `src/session_slot.rs` against its five unit tests: `cargo mutants -p oxidant --file src/session_slot.rs --jobs 1 -- --lib`; its first score, 9 caught and none missed, came with run 46508210070. `quality-report.toml` counts each group's `missed.txt` as `mutants_missed_<group>`, read from that week's `mutants-<group>` artifact, so a report at any other commit says `not-collected` for them.
 
 ## Latency on a quiet host
 
