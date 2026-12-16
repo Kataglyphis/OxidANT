@@ -26,6 +26,7 @@ pub mod ffi {
         /// World units per second.
         wind: [f32; 3],
         half_resolution: bool,
+        shadows: bool,
     }
 
     /// The SHADOWS and LIGHT SHADOWS sections; `resolution` counts texels, not the C++ combo's index.
@@ -179,6 +180,7 @@ fn scene(clouds: CloudSettings, shadows: ShadowSettings, sun: SunSettings) -> ff
             offset: clouds.offset.into(),
             wind: clouds.wind.into(),
             half_resolution: clouds.half_resolution,
+            shadows: clouds.shadows,
         },
         shadows: ffi::ShadowSettings {
             enabled: shadows.enabled,
@@ -213,6 +215,7 @@ fn core_clouds(c: ffi::CloudSettings) -> CloudSettings {
         offset: c.offset.into(),
         wind: c.wind.into(),
         half_resolution: c.half_resolution,
+        shadows: c.shadows,
     }
 }
 
@@ -299,6 +302,10 @@ mod tests {
         assert_eq!(core_shadows(settings.shadows), ShadowSettings::default());
         assert_eq!(core_sun(settings.sun), SunSettings::default());
         assert_eq!(settings.clouds.wind, [4.0, 0.0, 1.5]);
+        assert!(
+            settings.clouds.shadows,
+            "the owner's default: clouds shadow the sun"
+        );
         assert_eq!(settings.clouds.scale, [630.0, 3.15, 630.0]);
         assert_eq!(settings.clouds.offset, [-0.364, 367.0, -18.351]);
         assert_eq!(

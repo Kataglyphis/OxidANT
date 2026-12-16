@@ -22,12 +22,16 @@ fn every_bridge_file_keeps_the_contract() {
         stems,
         [
             "camera",
+            "cascades",
+            "cloud_ambient",
             "diagnostics",
             "gltf",
+            "light_tiles",
             "parity",
             "quality",
             "render_scale",
-            "settings"
+            "settings",
+            "skybox"
         ],
         "BeschleunigerBallett lists each in corrosion_add_cxxbridge"
     );
@@ -43,9 +47,13 @@ fn every_bridge_file_keeps_the_contract() {
     assert_eq!(
         all,
         [
+            "bin",
             "default_render_scale",
             "default_scene_settings",
+            "find_photo_sun",
+            "fit_cascades",
             "frame_scene",
+            "load_faces",
             "load_failed_text",
             "load_gltf_flat",
             "load_gltf_flat_with",
@@ -54,19 +62,24 @@ fn every_bridge_file_keeps_the_contract() {
             "model_credit",
             "native_startup_preset",
             "new_auto_scaler",
+            "new_tile_light_binner",
+            "of_cubemap",
             "orbit_controls",
             "orbit_reach",
             "oxidant_version",
             "parity_lens",
             "parity_model_transform",
             "parity_viewport_remap",
+            "photo_sky_yaw",
             "quality_presets",
             "render_scale_extent",
             "render_scale_ranges",
             "sanitize",
             "setting_ranges",
+            "sky_off",
             "take_log_records",
             "update",
+            "write_grid",
             "zoomed_radius"
         ]
     );

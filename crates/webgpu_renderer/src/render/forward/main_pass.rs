@@ -391,8 +391,8 @@ pub(super) fn create_forward_pipeline_set(
         &source,
         front_face,
         [
-            &SceneTargets::new("fs_main", &opaque, true, MSAA_SAMPLE_COUNT),
-            &SceneTargets::new("fs_main", &blend, false, MSAA_SAMPLE_COUNT),
+            &SceneTargets::opaque("fs_main", &opaque, MSAA_SAMPLE_COUNT),
+            &SceneTargets::blended("fs_main", &blend, MSAA_SAMPLE_COUNT),
         ],
         "forward_pipeline",
     )
@@ -409,7 +409,7 @@ pub(super) fn create_prepass_pipeline_set(
         shader,
         layout: pipeline_layout,
     };
-    let targets = SceneTargets::new("fs_depth_prepass", &[], true, 1);
+    let targets = SceneTargets::opaque("fs_depth_prepass", &[], 1);
     let opaque = scene_pipeline(
         device,
         &source,
@@ -451,25 +451,42 @@ pub(super) struct PipelineSource<'a> {
     pub(super) layout: &'a wgpu::PipelineLayout,
 }
 
-/// What a scene pipeline writes: its fragment entry point, colour targets, depth writes and samples.
+/// What a scene pipeline writes: its fragment entry point, colour targets, depth writes and test, and samples.
 pub(super) struct SceneTargets<'a> {
     fragment: &'a str,
     targets: &'a [Option<wgpu::ColorTargetState>],
     depth_write: bool,
+    depth_compare: wgpu::CompareFunction,
     samples: u32,
 }
 
 impl<'a> SceneTargets<'a> {
-    pub(super) fn new(
+    /// Writes depth; a depth tie goes to the last draw (`LessEqual`), as in the C++ renderer.
+    pub(super) fn opaque(
         fragment: &'a str,
         targets: &'a [Option<wgpu::ColorTargetState>],
-        depth_write: bool,
         samples: u32,
     ) -> Self {
         Self {
             fragment,
             targets,
-            depth_write,
+            depth_write: true,
+            depth_compare: wgpu::CompareFunction::LessEqual,
+            samples,
+        }
+    }
+
+    /// No depth writes; strictly in front of the opaque depth (`Less`), as BLEND is in the C++ renderer.
+    pub(super) fn blended(
+        fragment: &'a str,
+        targets: &'a [Option<wgpu::ColorTargetState>],
+        samples: u32,
+    ) -> Self {
+        Self {
+            fragment,
+            targets,
+            depth_write: false,
+            depth_compare: wgpu::CompareFunction::Less,
             samples,
         }
     }
@@ -506,7 +523,7 @@ fn scene_pipeline(
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
             depth_write_enabled: Some(spec.depth_write),
-            depth_compare: Some(wgpu::CompareFunction::Less),
+            depth_compare: Some(spec.depth_compare),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),

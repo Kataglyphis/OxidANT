@@ -23,7 +23,7 @@ def scene_of(i: Values) -> sp.FloorScene:
                              sm.vec3(i["emissive"]), one(i, "metallic"), one(i, "roughness"), word(i, "unlit") != 0)
     light = sp.unpack_punctual_light(*(sm.Vec(*i[f"light_{row}"]) for row in "abcd"))
     return sp.FloorScene(floor, sm.vec3(i["sun_l"]), sm.vec3(i["sun_rad"]), light, word(i, "lights"),
-                         sm.Vec(*i["furnace"]))
+                         sm.Vec(*i["furnace"]), one(i, "sun_t"))
 
 
 def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
@@ -46,6 +46,7 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
         "sun_sample.radiance": flat(sun.radiance),
         "sun_sample.l": flat(sun.l),
         "sun_sample.distance": flat(sun.distance),
+        "sun_light_sample.radiance": flat(sp.sun_light_sample(scene, s, v).radiance),
         "punctual_sample.radiance": flat(punctual.radiance),
         "punctual_sample.l": flat(punctual.l),
         "punctual_sample.distance": flat(punctual.distance),
@@ -74,7 +75,7 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
         "light_a": [1.0, 2.0, 0.5, 1.0], "light_b": [10.0, 8.0, 6.0, 0.0], "light_c": [0.0, -1.0, 0.0, 0.95],
         "light_d": [0.85, 0.0, 0.0, 0.0], "lights": [1], "furnace": [0.0, 0.0, 0.5, 0.0],
         "origin": [0.0, 1.5, 3.0], "direction": unit(0.1, -0.5, -0.8), "tmax": [100.0], "max_bounces": [4],
-        "rng": [12345], "probe": [0], "position": [0.2, 0.0, -0.4], "v": unit(0.1, 0.7, 0.6),
+        "rng": [12345], "probe": [0], "position": [0.2, 0.0, -0.4], "v": unit(0.1, 0.7, 0.6), "sun_t": [1.0],
     }
     rows: list[tuple[str, Values]] = [
         ("a camera ray hits the floor, the sun and a point light light it, the bounce sees the sky", {}),
@@ -97,6 +98,9 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
         ("the sun below the floor", {"sun_l": unit(0.3, -0.8, 0.5)}),
         ("the wall blocks the sun", {"sun_l": unit(0.8, 0.5, 0.2)}),
         ("one segment: the hit's own light and no bounce", {"max_bounces": [1]}),
+        ("clouds pass half the sun, and only the sun", {"sun_t": [0.5]}),
+        ("clouds pass half the sun along a whole path", {"sun_t": [0.5], "max_bounces": [1]}),
+        ("an opaque cloud leaves the sun no light, so no shadow ray", {"sun_t": [0.0]}),
         ("a smooth metal floor", {"metallic": [1.0], "roughness": [0.1]}),
         ("a shading normal tilted towards the view lights by itself", {"normal": unit(0.2, 0.9, 0.3)}),
         ("a shading normal tilted away from the view: the face normal shades", {"normal": unit(0.0, 0.1, -1.0)}),
@@ -110,10 +114,11 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
 MODULES = [
     Module("path_integrator", ports(
         "normal:3 albedo:3 emissive:3 metallic roughness unlit/u32 sun_l:3 sun_rad:3 light_a:4 light_b:4 light_c:4 light_d:4 "
-        "lights/u32 furnace:4 origin:3 direction:3 tmax max_bounces/u32 rng/u32 probe/u32 position:3 v:3"), [
+        "lights/u32 furnace:4 origin:3 direction:3 tmax max_bounces/u32 rng/u32 probe/u32 position:3 v:3 sun_t"), [
         out("no_surface", 4, CHAINED), out("unlit_sample", 4, CHAINED), out("unlit_sample.l", 3, CHAINED),
         out("sun_sample.radiance", 3, CHAINED), out("sun_sample.l", 3, CHAINED), out("sun_sample.distance", 1, CHAINED),
-        out("punctual_sample.radiance", 3, CHAINED), out("punctual_sample.l", 3, CHAINED),
+        out("sun_light_sample.radiance", 3, CHAINED), out("punctual_sample.radiance", 3, CHAINED),
+        out("punctual_sample.l", 3, CHAINED),
         out("punctual_sample.distance", 1, CHAINED), out("shadowed", 3, CHAINED), out("shadowed.punctual", 3, CHAINED),
         out("picked_punctual_sample.radiance", 3, CHAINED), out("picked_punctual_sample.rng", 1),
         out("next_event", 3, CHAINED), out("next_event.rng", 1), out("furnace_surface", 4, CHAINED),

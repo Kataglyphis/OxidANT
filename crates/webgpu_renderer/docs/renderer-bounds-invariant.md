@@ -93,7 +93,7 @@ magic epsilon.
 
 ### The tile-light grid is conservative
 
-`render/tile_grid.rs` bounds a point or spot light by the screen rect of its range sphere's
+`render_core::tile_grid` bounds a point or spot light by the screen rect of its range sphere's
 perspective silhouette (Mara & McGuire, *2D Polyhedral Bounds of a Clipped,
 Perspective-Projected 3D Sphere*, 2013): per screen axis, the two tangents from the eye to
 the sphere's view-space circle give the extreme slopes `x / depth`, and the projection maps
@@ -110,7 +110,9 @@ Because the bound is conservative, the shader's empty tile shades no light. Two 
 bypass the footprint on purpose. A light without a finite positive `range` (glTF's
 unbounded light, Blender's default export) is binned into every tile, as a directional
 one is. A tile more than `MAX_LIGHTS_PER_TILE` lights overlap stores its true count and
-lists none, and the shader shades every light there instead of a truncated list.
+lists none, and the shader shades every light there instead of a truncated list. When more
+than `MAX_LIGHTS_PER_TILE` lights reach every tile, the binner returns no tiles. Every light
+then shades everywhere, and no tile is visited.
 
 ## Non-finite input
 

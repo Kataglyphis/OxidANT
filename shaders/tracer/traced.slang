@@ -12,7 +12,7 @@ import trace_shading;
 LightSample direct_sample(TracerScene scene, TracedSurface s, float3 v, float2 energy, uint index)
 {
     if (index == 0u)
-        return sun_sample(s, v, energy, scene.sun_direction(), scene.sun_radiance());
+        return sun_light_sample(scene, s, v, energy);
     return punctual_sample(s, v, energy, scene.punctual(index - 1u));
 }
 

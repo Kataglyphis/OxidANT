@@ -1,27 +1,43 @@
-//! CPU binning of punctual lights into the screen tiles their `range` covers, for tiled lighting.
-//! An empty grid (`tileW == 0`) is the shader's all-lights fallback.
+//! CPU binning of punctual lights into the screen tiles their `range` covers, for tiled lighting in both renderers.
+//! An empty grid (`tileW == 0`) is the shaders' all-lights fallback (`shaders/common/light_tiles.slang`).
 
 use glam::{DVec2, Mat4, Vec2, Vec3, Vec4, Vec4Swizzles};
 
-use crate::render::forward::MAX_PUNCTUAL_LIGHTS;
-
-/// Tile edge in pixels; each fragment iterates only its tile's lights.
-pub const TILE_SIZE: u32 = 16;
-/// Most lights one tile lists; a tile more lights overlap lists none, and the shader takes them all.
-pub const MAX_LIGHTS_PER_TILE: u32 = 32;
+pub use crate::shader_limits::{LIGHT_TILE_SIZE, MAX_LIGHTS_PER_TILE};
 
 /// An inclusive tile rect `(min_tx, min_ty, max_tx, max_ty)`.
 type TileRect = (u32, u32, u32, u32);
 
-/// Scratch for [`build_tile_light_grid`], kept on `ForwardRenderer` to avoid per-frame allocations.
+/// Scratch for [`build_tile_light_grid`] and its result, kept by the caller so no frame allocates once it is warm.
 #[derive(Default)]
 pub struct TileLightGridScratch {
-    pub(crate) per_tile_counts: Vec<u32>,
-    pub(crate) grid: Vec<u32>,
-    pub(crate) indices: Vec<u32>,
-    pub(crate) write_positions: Vec<u32>,
+    per_tile_counts: Vec<u32>,
+    grid: Vec<u32>,
+    indices: Vec<u32>,
+    write_positions: Vec<u32>,
     /// Each light's tile rect, `None` when it reaches no tile.
     rects: Vec<Option<TileRect>>,
+    tiles: (u32, u32),
+}
+
+impl TileLightGridScratch {
+    /// `[count, offset]` per tile, row by row; empty when [`Self::tiles`] is `(0, 0)`.
+    #[must_use]
+    pub fn grid(&self) -> &[u32] {
+        &self.grid
+    }
+
+    /// The tiles' light lists back to back, at least one word so a binding is never empty.
+    #[must_use]
+    pub fn indices(&self) -> &[u32] {
+        &self.indices
+    }
+
+    /// Tiles across and down; `(0, 0)` tells the shader to shade every light.
+    #[must_use]
+    pub fn tiles(&self) -> (u32, u32) {
+        self.tiles
+    }
 }
 
 /// Tiles across and down for a `width` x `height` target.
@@ -57,7 +73,8 @@ impl TileGrid {
         if px1 < 0.0 || py1 < 0.0 || px0 >= w || py0 >= h {
             return None;
         }
-        let tile = |p: f32, extent: u32| (p.clamp(0.0, (extent - 1) as f32) as u32) / TILE_SIZE;
+        let tile =
+            |p: f32, extent: u32| (p.clamp(0.0, (extent - 1) as f32) as u32) / LIGHT_TILE_SIZE;
         Some((
             tile(px0, self.width).min(self.tiles_x - 1),
             tile(py0, self.height).min(self.tiles_y - 1),
@@ -141,11 +158,11 @@ fn tile_rect_for_light(
     }
 }
 
-/// Bins lights per tile into `scratch.grid` ([count, offset] per tile) and flat `scratch.indices`.
+/// Bins the first `light_count` lights of `packed_lights` (four rows each) per tile into the scratch's grid and indices.
 /// `view` must be rigid, and `proj` a perspective projection for a bound tighter than the whole grid.
 pub fn build_tile_light_grid(
     scratch: &mut TileLightGridScratch,
-    packed_lights: &[[f32; 4]; MAX_PUNCTUAL_LIGHTS * 4],
+    packed_lights: &[[f32; 4]],
     light_count: u32,
     (width, height): (u32, u32),
     view: &Mat4,
@@ -153,8 +170,8 @@ pub fn build_tile_light_grid(
 ) {
     let (width, height) = (width.max(1), height.max(1));
     let grid = TileGrid {
-        tiles_x: width.div_ceil(TILE_SIZE),
-        tiles_y: height.div_ceil(TILE_SIZE),
+        tiles_x: width.div_ceil(LIGHT_TILE_SIZE),
+        tiles_y: height.div_ceil(LIGHT_TILE_SIZE),
         width,
         height,
     };
@@ -169,6 +186,20 @@ pub fn build_tile_light_grid(
             .rects
             .push(tile_rect_for_light(light, grid, view, proj));
     }
+    let everywhere = scratch
+        .rects
+        .iter()
+        .filter(|rect| **rect == Some(grid.whole()))
+        .count();
+    // Every tile would overflow and shade every light, which the empty grid says without visiting each tile.
+    if everywhere > MAX_LIGHTS_PER_TILE as usize {
+        scratch.tiles = (0, 0);
+        scratch.grid.clear();
+        scratch.indices.clear();
+        scratch.indices.push(0);
+        return;
+    }
+    scratch.tiles = (grid.tiles_x, grid.tiles_y);
     count_lights_per_tile(scratch, grid);
     assign_tile_offsets(scratch, grid);
     write_tile_indices(scratch, grid);

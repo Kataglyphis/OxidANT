@@ -5,6 +5,9 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=lib/cli-args.sh
 source "${root}/scripts/linux/lib/cli-args.sh"
+# shellcheck source=lib/container-guard.sh
+source "${root}/scripts/linux/lib/container-guard.sh"
+require_container_run
 package=kataglyphis_observant
 target=x86_64-pc-windows-gnu
 

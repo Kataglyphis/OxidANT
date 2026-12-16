@@ -939,12 +939,11 @@ f 4 5 6
     assert!(mesh.has_normals);
 
     // The explicit normal disagrees with the geometry, proving it was not recomputed.
-    for i in 0..3 {
-        assert_eq!(mesh.normals[i], [1.0, 0.0, 0.0]);
+    for normal in &mesh.normals[..3] {
+        assert_eq!(*normal, [1.0, 0.0, 0.0]);
     }
     // The XZ-plane face without vn gets its own flat normal.
-    for i in 3..6 {
-        let n = mesh.normals[i];
+    for &n in &mesh.normals[3..6] {
         assert!(
             (n[1].abs() - 1.0).abs() < 1e-6 && n[0].abs() < 1e-6 && n[2].abs() < 1e-6,
             "expected the second face's own geometric normal (0, +/-1, 0), got {n:?}"
