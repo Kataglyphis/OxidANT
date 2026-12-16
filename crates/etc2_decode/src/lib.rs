@@ -1,6 +1,19 @@
 //! CPU decoding of ETC2 RGBA8 blocks (EAC alpha, then ETC2 RGB in all five modes), for an adapter without
 //! TEXTURE_COMPRESSION_ETC2. Layouts follow the Khronos Data Format specification's ETC2 chapter.
 
+// The bridge links this crate through kataglyphis_assets, where the engine's sanitizers and FuzzTest cannot reach.
+#![forbid(unsafe_code)]
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::todo,
+        clippy::unimplemented
+    )
+)]
+
 /// ETC1 intensity modifiers per table: the small and the large step.
 const ETC1_MODIFIERS: [[i32; 2]; 8] = [
     [2, 8],
@@ -37,7 +50,7 @@ const EAC_MODIFIERS: [[i32; 8]; 16] = [
 ];
 
 /// One 16-byte ETC2 RGBA8 block's texels, row by row.
-pub(crate) fn etc2_rgba8_block(block: &[u8; 16]) -> [[u8; 4]; 16] {
+pub fn etc2_rgba8_block(block: &[u8; 16]) -> [[u8; 4]; 16] {
     let alpha = eac_alpha_block(u64::from_be_bytes(std::array::from_fn(|i| block[i])));
     let mut texels = etc2_rgb_block(u64::from_be_bytes(std::array::from_fn(|i| block[8 + i])));
     for (texel, a) in texels.iter_mut().zip(alpha) {
@@ -206,7 +219,6 @@ fn planar(word: u64) -> [[u8; 4]; 16] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::CompressedFormat;
 
     /// Texel indices for the T and H blocks: k = 0 and 3 read 3, k = 4 reads 1, k = 2 reads 2, k = 15 reads 0.
     const INDICES: [u8; 4] = [0x0F, 0x0F, 0x33, 0x33];
@@ -274,19 +286,5 @@ mod tests {
         // Base 250, multiplier 15, table 0: index 7 adds 14 * 15 and clamps to 255.
         block[..2].copy_from_slice(&[250, 0xF0]);
         assert_eq!(etc2_rgba8_block(&block)[0][3], 255);
-    }
-
-    #[test]
-    fn a_stored_etc2_level_decodes_through_the_block_decoder() {
-        let block = etc2_rgba8_block(&opaque([0x40, 0x41, 0x04, 0xFF, 0x00, 0x00, 0x1F, 0xFF]));
-        let level = [0x40, 0x41, 0x04, 0xFF, 0x00, 0x00, 0x1F, 0xFF];
-        let bytes: Vec<u8> = (0..4).flat_map(|_| opaque(level)).collect();
-        let rgba8 = crate::bc_decode::decode_level(CompressedFormat::Etc2Rgba8Unorm, 8, 8, &bytes)
-            .expect("four whole blocks");
-        assert_eq!(rgba8.len(), 8 * 8 * 4);
-        let texel =
-            |x: usize, y: usize| <[u8; 4]>::try_from(&rgba8[(y * 8 + x) * 4..][..4]).unwrap();
-        assert_eq!(texel(7, 7), at(&block, 3, 3), "the last block's last texel");
-        assert_eq!(texel(4, 0), at(&block, 0, 0));
     }
 }

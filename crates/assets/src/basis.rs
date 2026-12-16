@@ -664,7 +664,7 @@ mod tests {
     fn encoded_basis_retargets_to_etc2_and_astc_close_to_its_source() {
         let etc2 = (
             CompressedFormat::Etc2Rgba8Unorm,
-            crate::etc2_decode::etc2_rgba8_block as Decode,
+            kataglyphis_etc2_decode::etc2_rgba8_block as Decode,
         );
         let astc = (CompressedFormat::Astc4x4RgbaUnorm, astc_4x4_block as Decode);
         let cases: [(&str, &[u8], [Target; 2]); 2] = [
