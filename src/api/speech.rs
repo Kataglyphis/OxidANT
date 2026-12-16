@@ -57,7 +57,10 @@ mod tests {
             .chars()
             .filter(|c| c.is_alphanumeric() || c.is_whitespace())
             .collect();
-        kept.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ")
+        kept.to_lowercase()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     /// Reads `STT_TEST_WAV` (the recording) and the optional `STT_LANGUAGE`; without a recording it prints SKIP and passes.
@@ -70,6 +73,10 @@ mod tests {
         let expected = std::env::var("STT_TEST_EXPECTED").unwrap_or_else(|_| EXPECTED.to_owned());
         let language = std::env::var("STT_LANGUAGE").ok();
         let transcript = transcribe_wav(wav, language).expect("transcribe the recording");
-        assert_eq!(words(&transcript), words(&expected), "transcript was {transcript:?}");
+        assert_eq!(
+            words(&transcript),
+            words(&expected),
+            "transcript was {transcript:?}"
+        );
     }
 }
