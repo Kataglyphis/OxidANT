@@ -18,6 +18,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `path_tracing_splits_a_frame_without_changing_its_mean` renders 192 pixels a side. At 64 the frame's eight
   samples fit one dispatch since the planner traces such a frame whole, so the test failed on every adapter.
 
+### Changed (2026-12-16, the ETC2 decoder is its own crate)
+
+- `etc2_decode` moves from `kataglyphis_assets` to `crates/etc2_decode` (`kataglyphis_etc2_decode`), which has no dependencies.
+  `assets` depends on it and `bc_decode::decode_level` calls it as before. The bridge links it through `assets`: one runtime
+  package more, so the consumer's runtime package budget goes from 62 to 63.
+- The stored-level test moves to `bc_decode`; the mode and layout tests stay with the decoder. This reverses the
+  2026-12-05 choice to keep the decoder in `assets` without a new crate, by the owner's decision.
+
 ### Fixed (2026-12-16, the MSI and the MSIX carry the VC++ runtime's notice: ANTfrastructure CON302)
 
 - The MSI and the MSIX ship `licenses\msvc-runtime\` as the bundle and the NSIS setup do, and the build reads each
