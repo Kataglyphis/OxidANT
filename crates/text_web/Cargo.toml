@@ -27,7 +27,7 @@ kataglyphis_text = { path = "../text" }
 
 # GenAI's llguidance version and default features but rayon, so the browser masks as native guidance does; `wasm`: the browser's clock.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-llguidance = { version = "=1.2.0", default-features = false, features = ["lark", "referencing", "wasm"] }
+llguidance = { version = "=1.10.1", default-features = false, features = ["lark", "referencing", "wasm"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 # Moves with wasm-bindgen, as kataglyphis_text's agent tests do.
