@@ -15,6 +15,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ### Changed (2026-12-15, the docs site looks like its family)
 
+- The README shows the newest release in its Release row, by the
+  [family's versioning rule](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/versioning.md).
 - The hub's markdown builder makes the docs site (`builder: markdown`, `api: rustdoc`). The README is the start page, its
   documentation table the cards and the sidebar. The API reference moves from `/<crate>/` to `/api/<crate>/`, a guide
   from `/oxidant/guide-<name>.html` to `/docs/<name>.html`.
