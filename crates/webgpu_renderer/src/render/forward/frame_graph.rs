@@ -23,6 +23,7 @@ use Resource::*;
 pub(super) enum FramePass {
     DrawCull,
     ShadowCascades,
+    CloudShadow,
     Forward,
     DepthResolve,
     GBuffer,
@@ -47,6 +48,7 @@ impl FramePass {
         match self {
             FramePass::DrawCull => "draw_cull",
             FramePass::ShadowCascades => "shadow",
+            FramePass::CloudShadow => "cloud_shadow",
             FramePass::Forward => "forward+sky",
             FramePass::DepthResolve => "depth_resolve",
             FramePass::GBuffer => "gbuffer",
@@ -73,6 +75,7 @@ impl FramePass {
         match self {
             FramePass::DrawCull => &[TimedPass::DrawCull],
             FramePass::ShadowCascades => &[TimedPass::ShadowCascades, TimedPass::PunctualShadows],
+            FramePass::CloudShadow => &[TimedPass::CloudShadow],
             FramePass::Forward => &[TimedPass::Forward],
             FramePass::GBuffer => &[TimedPass::GBuffer],
             FramePass::DeferredLighting => &[TimedPass::DeferredLighting],
@@ -98,6 +101,8 @@ pub(super) struct CloudShape {
     pub(super) half: bool,
     /// The noise volume still has to be filled.
     pub(super) noise: bool,
+    /// The cloud-shadow map is baked this frame, before every pass that lights the scene reads it.
+    pub(super) shadow: bool,
 }
 
 /// Everything that decides a frame's passes and targets.
@@ -167,7 +172,7 @@ pub(super) fn plan(config: &FrameConfig) -> Result<FramePlan, GraphError> {
 /// Every row `config` records, in record order.
 fn rows(config: &FrameConfig) -> Vec<Row> {
     let mut rows = if config.mode.is_traced() {
-        traced_rows(config.mode)
+        traced_rows(config)
     } else {
         raster_rows(config)
     };
@@ -187,12 +192,36 @@ fn rows(config: &FrameConfig) -> Vec<Row> {
     rows
 }
 
+/// The noise and the cloud-shadow bake on a frame that bakes, before the scene passes that read the map.
+fn cloud_shadow_rows(config: &FrameConfig) -> Vec<Row> {
+    let Some(clouds) = config.clouds.filter(|clouds| clouds.shadow) else {
+        return Vec::new();
+    };
+    let mut rows = Vec::new();
+    if clouds.noise {
+        rows.push((FramePass::CloudNoise, vec![], vec![NoiseVolume]));
+    }
+    rows.push((FramePass::CloudShadow, vec![NoiseVolume], vec![CloudShadow]));
+    rows
+}
+
+/// What a pass that lights the scene reads of the clouds: the map, on a frame that bakes it.
+fn cloud_shadow_reads(config: &FrameConfig) -> &'static [Resource] {
+    if config.clouds.is_some_and(|clouds| clouds.shadow) {
+        &[CloudShadow]
+    } else {
+        &[]
+    }
+}
+
 /// The draw cull, the shadow cascades, the path's scene passes with SSAO before their lighting, and the occlusion cull.
 fn raster_rows(config: &FrameConfig) -> Vec<Row> {
     let mut rows = vec![
         (FramePass::DrawCull, vec![], vec![DrawArgs]),
         (FramePass::ShadowCascades, vec![DrawArgs], vec![ShadowMap]),
     ];
+    rows.extend(cloud_shadow_rows(config));
+    let clouds = cloud_shadow_reads(config);
     // SSAO scales the ambient light only, so its occlusion exists before the pass that lights the scene.
     let ambient: &[Resource] = if config.ssao { &[Ambient] } else { &[] };
     if config.path == RasterPath::Deferred {
@@ -205,7 +234,7 @@ fn raster_rows(config: &FrameConfig) -> Vec<Row> {
         if config.ssao {
             rows.push((FramePass::Ssao, vec![Depth], vec![AmbientRaw, Ambient]));
         }
-        let reads = [&gbuffer[..], &[Depth, ShadowMap, DrawArgs], ambient].concat();
+        let reads = [&gbuffer[..], &[Depth, ShadowMap, DrawArgs], ambient, clouds].concat();
         rows.push((FramePass::DeferredLighting, reads, vec![HdrColor]));
     } else {
         if config.ssao {
@@ -214,7 +243,7 @@ fn raster_rows(config: &FrameConfig) -> Vec<Row> {
             rows.push((FramePass::Ssao, vec![DrawArgs], writes));
         }
         let writes = vec![HdrMsaa, HdrColor, DepthMsaa];
-        let reads = [&[ShadowMap, DrawArgs][..], ambient].concat();
+        let reads = [&[ShadowMap, DrawArgs][..], ambient, clouds].concat();
         rows.push((FramePass::Forward, reads, writes));
         let writes = vec![Depth, DepthSpread];
         rows.push((FramePass::DepthResolve, vec![DepthMsaa], writes));
@@ -226,26 +255,32 @@ fn raster_rows(config: &FrameConfig) -> Vec<Row> {
 }
 
 /// The kernel into the accumulation, and the resolve of it into the HDR target and the primary hit's depth.
-fn traced_rows(mode: RenderMode) -> Vec<Row> {
-    let kernel = if mode == RenderMode::PathTraced {
+fn traced_rows(config: &FrameConfig) -> Vec<Row> {
+    let kernel = if config.mode == RenderMode::PathTraced {
         FramePass::PathTrace
     } else {
         FramePass::RayTrace
     };
-    vec![
-        (kernel, vec![], vec![Accumulation]),
+    let mut rows = cloud_shadow_rows(config);
+    rows.extend([
+        (
+            kernel,
+            cloud_shadow_reads(config).to_vec(),
+            vec![Accumulation],
+        ),
         (
             FramePass::TraceResolve,
             vec![Accumulation],
             vec![HdrColor, Depth],
         ),
-    ]
+    ]);
+    rows
 }
 
-/// The noise on the first cloud frame, then the march to the scene depth.
+/// The noise on the first cloud frame, unless the shadow bake filled it, then the march to the scene depth.
 fn cloud_rows(clouds: CloudShape, spread: bool) -> Vec<Row> {
     let mut rows = Vec::new();
-    if clouds.noise {
+    if clouds.noise && !clouds.shadow {
         rows.push((FramePass::CloudNoise, vec![], vec![NoiseVolume]));
     }
     let mut reads = vec![Depth, NoiseVolume];
@@ -285,12 +320,14 @@ fn post_rows(config: &FrameConfig) -> Vec<Row> {
 /// What the frame keeps or reads back afterwards, and the transient targets at their sizes.
 fn declare_resources(graph: &mut FrameGraph<'_>, config: &FrameConfig) {
     graph.import(NoiseVolume);
+    graph.import(CloudShadow);
     // The test and diagnostic readbacks read HDR, depth and clouds after the frame.
     for kept in [
         Output,
         Visibility,
         Accumulation,
         NoiseVolume,
+        CloudShadow,
         HdrColor,
         Depth,
         CloudColor,

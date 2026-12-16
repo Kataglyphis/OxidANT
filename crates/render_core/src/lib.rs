@@ -17,7 +17,9 @@
 )]
 
 pub mod adapter_class;
+pub mod cascades;
 pub mod clouds;
+pub mod color;
 pub mod fly_speed;
 pub mod framing;
 pub mod frustum;
@@ -27,10 +29,12 @@ pub mod load_notice;
 pub mod model_transform;
 pub mod orbit_camera;
 pub mod orbit_controls;
+pub mod photo_sun;
 pub mod quality;
 pub mod raster_path;
 pub mod render_scale;
 pub mod shader_limits;
 pub mod shadow_settings;
 pub mod sun;
+pub mod tile_grid;
 pub mod viewport;

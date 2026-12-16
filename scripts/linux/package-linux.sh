@@ -10,6 +10,9 @@ source "${SCRIPT_DIR}/lib/antfrastructure.sh"
 source "${SCRIPT_DIR}/lib/models-lock.sh"
 # shellcheck source=lib/cli-args.sh
 source "${SCRIPT_DIR}/lib/cli-args.sh"
+# shellcheck source=lib/container-guard.sh
+source "${SCRIPT_DIR}/lib/container-guard.sh"
+require_container_run
 
 usage() {
     cat >&2 <<'USAGE'

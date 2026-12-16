@@ -31,6 +31,7 @@ pub use kataglyphis_render_core::shadow_settings;
 pub mod ssao;
 pub mod texture;
 pub mod texture_stream;
-pub mod tile_grid;
+// Moved to kataglyphis_render_core, which the C++ engine links without wgpu.
+pub use kataglyphis_render_core::tile_grid;
 pub mod tonemap;
 pub mod tracer;
