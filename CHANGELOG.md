@@ -21,6 +21,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The stored-level test moves to `bc_decode`; the mode and layout tests stay with the decoder. This reverses the
   2026-12-05 choice to keep the decoder in `assets` without a new crate, by the owner's decision.
 
+### Changed (2026-12-16, the path tracer traces a frame that fits the segment budget in one dispatch)
+
+- `dispatch::plan` returns one whole-frame dispatch when every sample of every pixel fits `DISPATCH_SEGMENTS`
+  (4,194,304 segments). A bigger frame still splits into tiles. The C++ engine's planner decides alike.
+
 ### Changed (2026-12-15, the docs site looks like its family)
 
 - The README shows the newest release in its Release row, by the
