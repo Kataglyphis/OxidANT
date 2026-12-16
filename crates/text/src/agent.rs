@@ -311,6 +311,22 @@ impl Agent {
         &self.trace
     }
 
+    /// Whether the run ended as `budget` because its time ran out, judged by its clock at that end, not now.
+    pub fn ran_out_of_time(&self) -> bool {
+        let Some(started) = self.started else {
+            return false;
+        };
+        self.trace.last().is_some_and(|end| {
+            matches!(
+                end.event,
+                AgentEvent::Done {
+                    finish: AgentFinish::Budget
+                }
+            ) && (self.control.is_timed_out()
+                || end.millis.saturating_sub(started) >= self.options.max_millis)
+        })
+    }
+
     /// Takes the run one move further: a generation, one tool call, or the end.
     pub fn advance(
         &mut self,

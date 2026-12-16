@@ -1,8 +1,8 @@
-# kataglyphis_webgpu_renderer
+# The WebGPU renderer
 
-A WebGPU (wgpu) renderer with glTF loading, in Rust. The same code runs
-natively on Vulkan/DX12/Metal and in the browser on the WebGPU API; companion
-to the C++ Vulkan engine in
+`kataglyphis_webgpu_renderer` is a WebGPU (wgpu) renderer with glTF loading, in Rust. The code runs
+natively on Vulkan/DX12/Metal and in the browser on the WebGPU API. It is the
+companion to the C++ Vulkan engine in
 [BeschleunigerBallett](https://github.com/Kataglyphis/BeschleunigerBallett).
 Its design documents live beside the code, in [`docs/`](docs):
 the [roadmap](docs/webgpu-renderer-roadmap.md), the [bounds

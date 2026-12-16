@@ -9,7 +9,7 @@ use glam::{Mat4, Vec3};
 
 use crate::scene::{CpuLight, CpuLightKind};
 
-pub const MAX_PUNCTUAL_LIGHTS: usize = 256;
+pub use kataglyphis_render_core::shader_limits::MAX_PUNCTUAL_LIGHTS;
 
 /// The first `MAX_PUNCTUAL_LIGHTS` of `lights` as the shader's rows, and how many were packed.
 pub fn pack_punctual_lights(lights: &[CpuLight]) -> ([[f32; 4]; MAX_PUNCTUAL_LIGHTS * 4], u32) {

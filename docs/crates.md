@@ -8,28 +8,28 @@ that excludes the unselected legacy Torch backend from the lockfile.
 
 | Path | Package | What it is |
 | --- | --- | --- |
-| `crates/core` | `kataglyphis_core` | Config, the detection type (re-exported from `kataglyphis_vision_core`), the COCO names (the synced `coco-classes.txt`), the chain-marker search, logging, and the CPUs the thread rules count (`config::usable_cpus`: the smaller of the affinity mask and the tightest cgroup v2 CPU quota up to the root, in whole CPUs; `tests/usable_cpus.rs` replays the hub's `shared/contracts/usable-cpus.json`) |
+| `crates/core` | `kataglyphis_core` | Config, the detection type (re-exported from `kataglyphis_vision_core`), the COCO names (the synced `coco-classes.txt`), the chain-marker search, logging, and the CPUs the thread rules count (`config::usable_cpus`: the smaller of the affinity mask and the tightest cgroup v2 CPU quota up to the root, in whole CPUs; `crates/core/tests/usable_cpus.rs` replays the hub's `third_party/ANTfrastructure/shared/contracts/usable-cpus.json`) |
 | `crates/telemetry` | `kataglyphis_telemetry` | CPU/GPU/RAM resource monitoring |
 | `crates/inference` | `kataglyphis_inference` | The detector: the chain-built ONNX Runtime first (Linux, Windows; CUDA and, on Windows, DirectML registered), tract when ORT fails and on Android; `ort_runtime` picks and verifies the chain-built ONNX Runtime, `ort_plugin` registers AMD's MIGraphX plugin module by path (Linux) |
 | `crates/vision_core` | `kataglyphis_vision_core` | The detector's shared CPU half without ORT, tract or environment reads, and without dependencies: `preprocess::preprocess_frame_into` takes a strided RGB, BGR or RGBA `Frame` (row stride, 0 for packed rows, and plane offset) and refuses with a typed `PreprocessError` what AccelerANTgine's `yolo_math.cpp` refuses (a zero-size frame or input, a stride shorter than a row, a last row past the buffer, a size past `checked_mul`); `postprocess::parse_yolo_like_detections` decodes ModelANT's end-to-end rows with the class count per call and a typed `DecodeError`; `Detection` and `ImageMapping` live here. Every choice comes per call: the stretch or letterbox mode and the class count. No unsafe code and no explicit panic outside its tests. `kataglyphis_inference` re-exports both modules under their old paths (`person_detection::preprocess`, `person_detection::postprocess`), `kataglyphis_core` the `Detection` (`detection::Detection`) |
 | `crates/vision_core_web` | `kataglyphis_vision_core_web` | `kataglyphis_vision_core` for the browser, through wasm-bindgen (`--target web`). `new Preprocessor(inputWidth, inputHeight, mode)` keeps one model input, `stretch` or `letterbox`, and its tensor buffer; its `run(frame, format, width, height, rowStrideBytes, planeOffsetBytes)` takes an `RGBA`, `RGB` or `BGR` frame and returns the `Mapping`, and `tensor` copies the NCHW tensor out as a `Float32Array`. `decode(shape, data, scoreThreshold, mapping, swapXy, classCount)` returns six numbers per detection, x1, y1, x2, y2, score and class, in frame pixels and row order. `classNames()` gives the 80 COCO names of `crates/core`'s synced list, so a page labels boxes without the flutter_rust_bridge core. A refusal throws an `Error` whose `name` is its kind (`BufferTooShort`, `UnknownPixelFormat`, ...) and whose `message` is the Rust error's text. No threads, so no cross-origin isolation; no unsafe code of its own (it denies it, wasm-bindgen's export glue being the allowance). [testing.md](testing.md#vision_core-in-the-browser) |
 | `crates/text` | `kataglyphis_text` | Language models: the chain's ONNX Runtime GenAI in process (Linux, Windows), loaded at run time and verified like ORT, or an OpenAI-compatible endpoint by URL or `backends.json` name ([text.md](text.md)). `GenaiGenerator::start` and `pull` decode a reply piece by piece for a caller that cannot hand over a callback |
-| `crates/text_web` | `kataglyphis_text_web` | The chat tokenizer for the browser, through wasm-bindgen: HF tokenizers and minijinja with the model's own `chat_template.jinja`. `ChatTokenizer` gives `chatIds`, `prompt`, `encode` and `decode`; a refusal throws an `Error` named `Tokenizer`, `Template` or `Messages`. On wasm32 `WebChat` adds llguidance's mask and a chat turn, `WebAgent` the agent loop, which `js/text-web-agent.mjs` drives ([text.md](text.md#the-browser)). [testing.md](testing.md#the-tokenizer-in-the-browser) |
+| `crates/text_web` | `kataglyphis_text_web` | The chat tokenizer for the browser, through wasm-bindgen: HF tokenizers and minijinja with the model's own `chat_template.jinja`. `ChatTokenizer` gives `chatIds`, `prompt`, `encode` and `decode`; a refusal throws an `Error` named `Tokenizer`, `Template` or `Messages`. On wasm32 `WebChat` adds llguidance's mask and a chat turn, `WebAgent` the agent loop, which `crates/text_web/js/text-web-agent.mjs` drives ([text.md](text.md#the-browser)). [testing.md](testing.md#the-tokenizer-in-the-browser) |
 | `crates/media` | `kataglyphis_media` | GStreamer capture, the one frame sink, and the GStreamer setup that makes a package load its own plugins only |
 | `crates/gui` | `kataglyphis_gui` | The wgpu camera GUI with detector overlay and the GTK4 camera GUI on Linux (`gui-gtk`); both build wherever supported by the target |
 | `crates/burn_demos` | `kataglyphis_burn_demos` | The `burn_demos` binary: Burn versions of PyTorch tasks, and the detector driven through ORT ([running.md](running.md#burn--pytorch-replacement-demos)). Its own crate, so neither consumer links Burn |
 | `crates/assets` | `kataglyphis_assets` | The renderer's CPU half: glTF and KTX2/Basis loading into `CpuScene` and the `Cpu*` scene types, and the one OBJ reader (`obj`: tolerant like tinyobjloader, one mesh per `usemtl` run, OBJ, `.mtl` and texture paths confined like a glTF's, the GLB the renderer opens and the arrays the bridge hands the C++ engine), without wgpu, winit or egui; it reads regular files only, and a document's buffers and images only by a relative URI inside its directory, in both loaders (`files::confined_file`: no `../` escape, symlink out or `file:` URI). It holds no unsafe code and no `unwrap`, `expect`, `panic!`, `todo!` or `unimplemented!` outside its tests (`src/lib.rs`). Both renderers take their Sun by its `CpuScene::take_sun`; `skin` poses a vertex as `forward.slang` skins it, for the tracer and `flat`, and both loaders reverse a skinned triangle that its joints mirror at rest. The renderer re-exports it under its old paths (`asset::gltf_loader`, `scene::*`). `tests/assets` holds the workspace's glTF, GLB, KTX2 and OBJ fixtures; the renderer's tests, examples and embedded web scenes and the bridge's tests read them there. Its ETC2 decoding is `kataglyphis_etc2_decode` |
 | `crates/etc2_decode` | `kataglyphis_etc2_decode` | The ETC2 CPU decoder for an adapter without `TEXTURE_COMPRESSION_ETC2`: an ETC2 block's texels in the individual, differential, T, H and planar modes: RGB8 and RGB8A1 (8 bytes) and RGBA8, with its EAC alpha. `kataglyphis_assets`' `bc_decode::decode_level` calls it for a stored ETC2 level. It has no dependencies, no unsafe code and no explicit panic outside its tests (`src/lib.rs`). Its own crate, so the bridge's runtime package budget counts it |
-| `crates/render_core` | `kataglyphis_render_core` | The renderers' shared CPU half without wgpu, winit or egui, which the bridge links: the cloud and shadow settings, their ranges and `sanitized` (`clouds`, `shadow_settings`), the Sun's defaults, ranges and `sanitized` (`sun`), the scene viewport and its remap (`viewport`), the camera lens (`lens::perspective`), the Model tab's transform (`model_transform`), the culling `Frustum` (`frustum`), the render scale and its Auto controller (`render_scale`), the raster path, FXAA's mode, the Renderer tab's quality presets and the one an adapter's class starts at (`raster_path`, `fxaa_mode`, `quality`, `adapter_class`), the status bar's load lines (`load_notice`), the orbit's drag and wheel (`orbit_controls`) and `limits.slang`'s and `alpha_mode.slang`'s values, read at compile time (`shader_limits`). Like `kataglyphis_assets` it holds no unsafe code and no explicit panic outside its tests. A renderer module moves here in the change that bridges or shares it; the renderer re-exports it under its old path (`render::clouds`, `render::shadow_settings`, `render::forward::CASCADE_COUNT`, `scene::viewport`, `render::model_transform`, `render::bounds::Frustum`, `render::render_scale`, `scene::controller::DEFAULT_RADIUS_RANGE`, `render::forward::RasterPath`, `render::fxaa::FxaaMode`, `render::quality`, `adapter::AdapterClass`, `app::loader::LoadStage`). `tests/vectors/frustum_verdicts.json` holds the frustum verdicts BeschleunigerBallett's `frustumSuite.cpp` and the renderer's `draw_cull.slang` (`tests/draw_cull_vectors.rs`) reach too |
+| `crates/render_core` | `kataglyphis_render_core` | The renderers' shared CPU half without wgpu, winit or egui, which the bridge links: the cloud and shadow settings, their ranges and `sanitized` (`clouds`, `shadow_settings`), the Sun's defaults, ranges and `sanitized` (`sun`), the scene viewport and its remap (`viewport`), the camera lens (`lens::perspective`), the Model tab's transform (`model_transform`), the culling `Frustum` (`frustum`), the render scale and its Auto controller (`render_scale`), the raster path, FXAA's mode, the Renderer tab's quality presets and the one an adapter's class starts at (`raster_path`, `fxaa_mode`, `quality`, `adapter_class`), the status bar's load lines (`load_notice`), the orbit's drag and wheel (`orbit_controls`), the punctual lights' tile binning (`tile_grid`) and `limits.slang`'s and `alpha_mode.slang`'s values, read at compile time (`shader_limits`). Like `kataglyphis_assets` it holds no unsafe code and no explicit panic outside its tests. A renderer module moves here in the change that bridges or shares it; the renderer re-exports it under its old path (`render::clouds`, `render::shadow_settings`, `render::forward::CASCADE_COUNT`, `scene::viewport`, `render::model_transform`, `render::bounds::Frustum`, `render::render_scale`, `scene::controller::DEFAULT_RADIUS_RANGE`, `render::forward::RasterPath`, `render::fxaa::FxaaMode`, `render::quality`, `adapter::AdapterClass`, `app::loader::LoadStage`, `render::tile_grid`). `crates/render_core/tests/vectors/frustum_verdicts.json` holds the frustum verdicts the C++ consumer's `frustumSuite.cpp` and the renderer's `draw_cull.slang` (`crates/webgpu_renderer/tests/draw_cull_vectors.rs`) reach too |
 | `crates/webgpu_renderer` | `kataglyphis_webgpu_renderer` | wgpu glTF renderer, native and wasm32/WebGPU: PBR+IBL, cascaded shadows, SSAO, bloom, skinning, animations, LOD, headless golden tests |
 | `crates/observant` | `kataglyphis_observant` | The ObservANT service (cats by default): picks the camera, burns the detection boxes into the frames, streams them through `webrtcsink` and serves OmniAccelerANT's web build itself, for its Stream page ([observant.md](observant.md)). Raspberry Pi 5 runner: `scripts/linux/observant/run-producer-pi.sh` |
 | `crates/esp32-protocol` | `kataglyphis_esp32_proto` | The framed USB-serial protocol OmniAccelerANT and its ESP32-S3 firmware share; `no_std`, so the firmware builds the same crate |
 | `crates/esp32-protocol-web` | `kataglyphis_esp32_proto_web` | The ESP32 protocol for Web Serial: wasm-bindgen exports that frame and parse its messages as serde JSON |
 | `crates/esp32` | `kataglyphis_esp32` | The USB-serial bridge to the ESP32-S3 companion board: device discovery plus a threaded serial link. Desktop only: the root package takes it on Linux, Windows and macOS |
-| `crates/cli` | `kataglyphis_cli` | The CLI binary, bin target `kataglyphis_cli`: `read` / `stats --path <file>` / `gui` / `media-check`, `chat` / `embed` ([text.md](text.md#the-cli)), and `onnx-runtime` on Linux and Windows. Renamed on 2026-08-07 from `kataglyphis_rustprojecttemplate`, the root package's name until 2026-09-05 ([packaging.md § The bin was renamed, not the lib](packaging.md#the-bin-was-renamed-not-the-lib--do-not-undo-it)) |
-| `crates/cxx_bridge` | `kataglyphis_cxx_bridge` | The cxx bridge BeschleunigerBallett's C++ engine links as a staticlib through Corrosion, which generates its C++ half, one file per area in the namespace `kataglyphis::oxidant::<file stem>`: `gltf.rs`'s `load_gltf_flat` and `load_gltf_flat_with` (`kataglyphis_assets::flat`'s glTF in the engine's array shape, the Sun apart, the default morph pose and each skin's rest pose baked; `GltfLoadOptions`; and `load_progress_text` and `load_failed_text`, `kataglyphis_render_core::load_notice`'s status-bar lines), `settings.rs`'s `default_scene_settings`, `setting_ranges` and `sanitize` (`kataglyphis_render_core`'s), `render_scale.rs`'s `default_render_scale`, `render_scale_ranges`, `render_scale_extent` and the `AutoScaler` the C++ app steers its scale with (`new_auto_scaler`, `update`), `quality.rs`'s `quality_presets`, `matching_preset` and `native_startup_preset` (`kataglyphis_render_core::quality`'s presets in the editor's order, the one a set of knobs is at, else Custom, and the one a native viewer starts at on an `AdapterClass`), `camera.rs`'s `orbit_controls`, `zoomed_radius` and `orbit_reach` (`kataglyphis_render_core::orbit_controls`'s drag and wheel, and `framing::orbit_reach`, where a camera orbits on a scene), `parity.rs`'s `parity_viewport_remap`, `parity_lens` and `parity_model_transform` (Rust's matrices for given inputs, which the engine's parity tests compare with its own) and `diagnostics.rs`'s `oxidant_version` and `take_log_records` (what the calling thread's calls logged). Every bridged function is one `guarded()` call (`kataglyphis_bridge_support`'s), which `src/contract.rs` checks, as it checks that every workspace crate in its `[dependencies]` forbids unsafe code and denies the clippy panic lints; `[profile.bridge]` lets it catch a panic outside Debug. A caught panic is an error value (`ok == false`) from the loader's calls, and from the settings, render-scale, quality, camera, parity and diagnostics calls, which report no error, their type's zero value (`nothing`). Its own crate, so the engine links neither GStreamer, ORT nor wgpu; of the workspace it links `kataglyphis_assets` (and through it `kataglyphis_etc2_decode`), `kataglyphis_render_core` and `kataglyphis_bridge_support` only |
-| `crates/bridge_support` | `kataglyphis_bridge_support` | What both C++ bridges share. `guarded()` runs one bridged call and turns a panic into the call's fallback value. `log_records` keeps the records a bridged call logs on its thread until the engine takes them. `contract` holds the source checks both bridges' `src/contract.rs` run. No unsafe code and no explicit panic outside its tests |
-| `crates/accel_bridge` | `kataglyphis_accel_bridge` | The cxx bridge AccelerANTgine's C++ engine links as a staticlib through Corrosion, as BeschleunigerBallett links its own, one file per area in the namespace `kataglyphis::oxidant::accel::<file stem>`. `text.rs` drives `kataglyphis_text`'s GenAI generator: `new_text_generator`, `initialize` with the engine's `ExecutionProvider` (MIGraphX, XNNPACK and DNNL are refused before the library loads, and a failed load keeps the model loaded before), `start`, `next_piece`, `cancel_handle` and `cancel`, plus `genai_available` and `text_intra_op_threads`. A pull runs on the caller's thread: it gives the answer's next text, and a last piece with the whole answer, the figures and every token id. After a late `</think>` the answer is shorter than the pieces, as the think split has it. A cancel ends the generation at the next pull, before its next token. A failure carries the C ABI's status (the engine's `TextGenError` plus one), OxidANT's sentence and GenAI's own words, which stay empty for a refusal of OxidANT's own. `diagnostics.rs` has `oxidant_version` and `take_log_records`. Text from C++ arrives as UTF-8 bytes, and every bridged function is one `guarded()` call. The crate denies unsafe code: the glue cxx generates for each bridge module is its one allowance. The crates it links may hold unsafe FFI, `kataglyphis_text`'s GenAI binding among them. `src/contract.rs` checks all of it |
+| `crates/cli` | `kataglyphis_cli` | The CLI binary, bin target `kataglyphis_cli`: `read` / `stats --path <file>` / `gui` / `media-check`, `chat` / `embed` ([text.md](text.md#the-cli)), and `onnx-runtime` on Linux and Windows. ([packaging.md § The bin was renamed, not the lib](packaging.md#the-bin-was-renamed-not-the-lib--do-not-undo-it)) |
+| `crates/cxx_bridge` | `kataglyphis_cxx_bridge` | The cxx bridge the C++ consumer links as a staticlib through Corrosion, which generates its C++ half, one file per area in the namespace `kataglyphis::oxidant::<file stem>`: `gltf.rs`'s `load_gltf_flat` and `load_gltf_flat_with` (`kataglyphis_assets::flat`'s glTF in the engine's array shape, the Sun apart, the default morph pose and each skin's rest pose baked; `GltfLoadOptions`; and `load_progress_text` and `load_failed_text`, `kataglyphis_render_core::load_notice`'s status-bar lines), `settings.rs`'s `default_scene_settings`, `setting_ranges` and `sanitize` (`kataglyphis_render_core`'s), `render_scale.rs`'s `default_render_scale`, `render_scale_ranges`, `render_scale_extent` and the `AutoScaler` the C++ app steers its scale with (`new_auto_scaler`, `update`), `quality.rs`'s `quality_presets`, `matching_preset` and `native_startup_preset` (`kataglyphis_render_core::quality`'s presets in the editor's order, the one a set of knobs is at, else Custom, and the one a native viewer starts at on an `AdapterClass`), `camera.rs`'s `orbit_controls`, `zoomed_radius` and `orbit_reach` (`kataglyphis_render_core::orbit_controls`'s drag and wheel, and `framing::orbit_reach`, where a camera orbits on a scene), `parity.rs`'s `parity_viewport_remap`, `parity_lens` and `parity_model_transform` (Rust's matrices for given inputs, which the engine's parity tests compare with its own), `light_tiles.rs`'s `TileLightBinner` (`new_tile_light_binner`, `bin`, `write_grid`: `kataglyphis_render_core::tile_grid` once a frame, its scratch kept between frames, the grid copied into the caller's slices) and `diagnostics.rs`'s `oxidant_version` and `take_log_records` (what the calling thread's calls logged). Every bridged function is one `guarded()` call (`kataglyphis_bridge_support`'s), which `crates/cxx_bridge/src/contract.rs` checks, as it checks that every workspace crate in its `[dependencies]` forbids unsafe code and denies the clippy panic lints; `[profile.bridge]` lets it catch a panic outside Debug. A caught panic is an error value (`ok == false`) from the loader's calls, and from the settings, render-scale, quality, camera, parity and diagnostics calls, which report no error, their type's zero value (`nothing`). Its own crate, so the engine links neither GStreamer, ORT nor wgpu; of the workspace it links `kataglyphis_assets` (and through it `kataglyphis_etc2_decode`), `kataglyphis_render_core` and `kataglyphis_bridge_support` only |
+| `crates/bridge_support` | `kataglyphis_bridge_support` | What both C++ bridges share. `guarded()` runs one bridged call and turns a panic into the call's fallback value. `log_records` keeps the records a bridged call logs on its thread until the engine takes them. `contract` holds the source checks `crates/cxx_bridge/src/contract.rs` and `crates/accel_bridge/src/contract.rs` run. No unsafe code and no explicit panic outside its tests |
+| `crates/accel_bridge` | `kataglyphis_accel_bridge` | The cxx bridge AccelerANTgine's C++ engine links as a staticlib through Corrosion, as BeschleunigerBallett links its own, one file per area in the namespace `kataglyphis::oxidant::accel::<file stem>`. `text.rs` drives `kataglyphis_text`'s GenAI generator: `new_text_generator`, `initialize` with the engine's `ExecutionProvider` (MIGraphX, XNNPACK and DNNL are refused before the library loads, and a failed load keeps the model loaded before), `start`, `next_piece`, `cancel_handle` and `cancel`, plus `genai_available` and `text_intra_op_threads`. A pull runs on the caller's thread: it gives the answer's next text, and a last piece with the whole answer, the figures and every token id. After a late `</think>` the answer is shorter than the pieces, as the think split has it. A cancel ends the generation at the next pull, before its next token. A failure carries the C ABI's status (the engine's `TextGenError` plus one), OxidANT's sentence and GenAI's own words, which stay empty for a refusal of OxidANT's own. `diagnostics.rs` has `oxidant_version` and `take_log_records`. Text from C++ arrives as UTF-8 bytes, and every bridged function is one `guarded()` call. The crate denies unsafe code: the glue cxx generates for each bridge module is its one allowance. The crates it links may hold unsafe FFI, `kataglyphis_text`'s GenAI binding among them. `crates/accel_bridge/src/contract.rs` checks all of it |
 | `crates/py_bridge` | `kataglyphis_py_bridge` | What OrchestrANT's PyO3 module `orchestrant._oxidant` calls, as plain Rust (the bindings are OrchestrANT's `native/`, since no crate here has a feature). `detect.rs` loads `PersonDetector` on a named device, `devices()` listing `auto`, this target's ORT devices and `tract`: a named ORT device runs or fails, and only `auto` falls back to tract with ORT's reason. `text.rs` pulls `GenaiGenerator` piece by piece with a cancel token any thread reaches; `esp32.rs` queues the ESP32-S3-EYE link's events, flattened under the app's `Esp32Event` names, for polling. No unsafe code |
 | `src/` | `oxidant` | The root package: the flutter_rust_bridge surface for OmniAccelerANT (`src/frb_generated.rs`, `src/api/{esp32,onnx,simple,text,webcam}.rs`, `src/webcam_engine.rs`, `src/detection_history.rs`, `src/session_slot.rs`) |
 | `tests/` | | The CLI's integration tests ([testing.md](testing.md#where-the-suites-live)) |
@@ -39,7 +39,7 @@ that excludes the unselected legacy Torch backend from the lockfile.
 
 ## No features: the target decides
 
-**No crate has a Cargo feature** (owner, 2026-10-20). Everything is built where the target
+**No crate has a Cargo feature, and none may get one.** Everything is built where the target
 can run it, chosen by `cfg(target_os)` and the root's `cfg(desktop)` (Linux, Windows, macOS):
 
 | Target | Built | What it carries |
@@ -48,7 +48,28 @@ can run it, chosen by `cfg(target_os)` and the root's `cfg(desktop)` (Linux, Win
 | `aarch64-linux-android` (Cargokit) | `oxidant` and what it depends on | The detector on tract; the webcam and ESP32 calls answer that the target has neither |
 | `wasm32-unknown-unknown` (the web build) | `oxidant` and what it depends on | No detector: tract builds there, but the model is loaded from a file and the web has no file system, so it would add 15 MB of wasm that cannot run. The detection, webcam and ESP32 calls answer that |
 
-The system libraries behind that: [AGENTS.md § Targets and their system dependencies](../AGENTS.md#targets-and-their-system-dependencies).
+Every dependency is unconditional or `[target.'cfg(...)'.dependencies]`, so a `--features` on the
+command line fails.
+
+## System dependencies
+
+| Target | Needs |
+| --- | --- |
+| Linux and Windows | GStreamer's development files, source-built into `/opt/gstreamer` in the image; the chain ORT at run time; GTK4 >= 4.10 on Linux |
+| `aarch64-linux-android` | The NDK; no GStreamer, serial port or chain ORT exists there |
+| `wasm32-unknown-unknown` | The wasm target |
+
+- The family image carries every library; do not install a distro `libgstreamer*-dev` there, since the
+  image purges them. A plain Ubuntu host does need them ([getting-started.md](getting-started.md)).
+- ORT is `load-dynamic` everywhere. pyke's `download-binaries` (with `openssl-sys`) is banned, and
+  `scripts/linux/check-ort-chain-only.sh` fails it.
+- `crates/core/src/ort_dylib.rs` finds the chain ORT: `ORT_DYLIB_PATH`, the exe's directory and its
+  `lib/`, `$env:ONNX_ROOT\bin` or `ORT_LIB_LOCATION`, then `/usr/local/lib/onnxruntime-cpu/lib`. It never
+  loads a bare name, and it refuses a file without the chain's source path.
+- tract is the fallback: a failed ORT load warns `Falling back to tract: <ORT's reason>`
+  ([running.md](running.md)).
+- The camera GUI's wgpu has no GL backend, since `opengl32.dll` is missing in Windows Server Core
+  ([testing.md](testing.md#on-windows-the-renderers-tests-run-outside-the-container)).
 
 ## Consumers
 
@@ -60,11 +81,11 @@ submodule, so a rename goes into each of them. What each one names, file by file
 
 - OmniAccelerANT builds the root package through flutter_rust_bridge: Cargokit, its podspecs and the
   committed `frb_generated.dart` loader stem. Its Stream page uses `crates/observant`.
-- BeschleunigerBallett imports `crates/cxx_bridge` through Corrosion in its `Src/CMakeLists.txt`:
+- BeschleunigerBallett imports `crates/cxx_bridge` through Corrosion in its `CMakeLists.txt`:
   `corrosion_import_crate(MANIFEST_PATH ../third_party/OxidANT/Cargo.toml CRATE_TYPES staticlib CRATES
   kataglyphis_cxx_bridge)`, then `corrosion_add_cxxbridge(oxidant_bridge ...)` over the bridge files.
-  There is one file per area: `src/gltf.rs`, `src/settings.rs`, `src/render_scale.rs`, `src/quality.rs`,
-  `src/camera.rs`, `src/parity.rs` and `src/diagnostics.rs`, each in the C++ namespace `kataglyphis::oxidant::<file stem>`.
+  There is one file per area: `crates/cxx_bridge/src/gltf.rs`, `crates/cxx_bridge/src/settings.rs`, `crates/cxx_bridge/src/render_scale.rs`, `crates/cxx_bridge/src/quality.rs`,
+  `crates/cxx_bridge/src/camera.rs`, `crates/cxx_bridge/src/parity.rs` and `crates/cxx_bridge/src/diagnostics.rs`, each in the C++ namespace `kataglyphis::oxidant::<file stem>`.
   The package name, the staticlib and those file names are part of that build. Its non-Debug builds
   select `[profile.bridge]`. The bridge is its own crate because the root package links GStreamer and the
   ORT loader, which the engine would otherwise link and ship for one function. It also builds
@@ -75,7 +96,7 @@ submodule, so a rename goes into each of them. What each one names, file by file
   dependency on the submodule. `devices()`, `Detector`, `Generator` and `Board` are OrchestrANT's API, and
   the module's own lock starts from this one.
 - AccelerANTgine imports `crates/accel_bridge` (`kataglyphis_accel_bridge`) through Corrosion for its text
-  pilot. The files are `src/text.rs` and `src/diagnostics.rs` in the C++ namespace
+  pilot. The files are `crates/accel_bridge/src/text.rs` and `crates/accel_bridge/src/diagnostics.rs` in the C++ namespace
   `kataglyphis::oxidant::accel::<file stem>`. The crate holds no unsafe code of its own and links
   `crates/text`, whose GenAI binding is unsafe FFI. `guarded()` and the per-thread log records of both
   bridges live in `crates/bridge_support`.
@@ -104,17 +125,15 @@ Fresnel-Schlick, multiple-scattering compensation) and its split-sum image-based
 
 ## Where the renderer's design documents live
 
-**They moved on 2026-09-15** (decision D6): this repo owns the renderer, code and
-documentation. Three pages left `BeschleunigerBallett/docs/` for
-`crates/webgpu_renderer/docs/`, and BeschleunigerBallett kept a pointer file at each old
-path, not a copy. Four pages describe both renderers and stayed there.
+This repo owns the renderer, its code and its design pages. Four pages describe both renderers
+and live in BeschleunigerBallett.
 
 | Document | Owner |
 | --- | --- |
 | `renderer-bounds-invariant.md` | **here**, `crates/webgpu_renderer/docs/` |
 | `webgpu-renderer-roadmap.md` | **here**, `crates/webgpu_renderer/docs/` |
 | `webgpu-gltf-rust-plan.md` | **here**, `crates/webgpu_renderer/docs/` |
-| `tracer.md` | **here**, `crates/webgpu_renderer/docs/` (new on 2026-11-15) |
+| `tracer.md` | **here**, `crates/webgpu_renderer/docs/` |
 | `gpu-golden-testing.md` | stays in BeschleunigerBallett |
 | `model-loading.md` | stays in BeschleunigerBallett |
 | `shader-sharing.md` | stays in BeschleunigerBallett |
@@ -122,40 +141,30 @@ path, not a copy. Four pages describe both renderers and stayed there.
 
 **The two halves are referenced differently, on purpose.** The three that live here
 are referenced by relative path: `docs/<name>.md` from `crates/webgpu_renderer/README.md`,
-and relative to the file in code, `../docs/…` in `src/lib.rs` and `../../docs/…` twice
-in `src/render/bounds.rs` (the docs cross-reference gate resolves a bare `docs/…` in code
-from the repo root). Those paths resolve in every checkout, which is what the move
-bought: this repo is built standalone, from OmniAccelerANT and from BeschleunigerBallett
-(see [Consumers](../AGENTS.md#consumers)), and before the move a relative `docs/` prefix meant *the
-superproject's* root and pointed at nothing in two of the three. The four that stayed
-are absolute URLs
+and relative to the file in code, `../docs/…` in `crates/webgpu_renderer/src/lib.rs` and `../../docs/…` twice
+in `crates/webgpu_renderer/src/render/bounds.rs` (the docs cross-reference gate resolves a bare `docs/…` in code
+from the repo root). Those paths resolve in every checkout, standalone or as a submodule
+([Consumers](#consumers)). The four in BeschleunigerBallett are absolute URLs
 (`https://github.com/Kataglyphis/BeschleunigerBallett/blob/develop/docs/<name>.md`) for
-the same reason, and must stay absolute. `bounds.rs` calls
-`renderer-bounds-invariant.md` the checklist for not repeating eight identical bugs, so
-a dead link there costs more than tidiness.
+the same reason, and must stay absolute.
 
 ## Large tracked files
 
 One large file is tracked deliberately, not in git-lfs; `large-files.allow` freezes it
-for the hub's `large-files` gate. **Decision D4, "the history is not being rewritten", is
-superseded** (owner, 2026-10-17): the family's history rewrite took this pack from 63 to
-12 MiB. What it removed: [the hub's `data-repositories.md`](../third_party/ANTfrastructure/docs/data-repositories.md#what-moved-and-why);
-a checkout from before follows with
+for the hub's `large-files` gate. A checkout from before the family's history rewrite follows
 [§ *After a history rewrite*](../third_party/ANTfrastructure/docs/adopting-in-a-new-project.md#after-a-history-rewrite).
 
 | File | Size | Why it is tracked |
 | --- | --- | --- |
-| `images/Rust.webp` | ~2 MiB | The README hero image, rendered by GitHub; the 7.5 MiB GIF it replaced (2026-10-17) left the history in the rewrite. |
+| `images/Rust.webp` | ~2 MiB | The README hero image, rendered by GitHub |
 
-**Models are data, not code, and are never tracked** (owner, 2026-10-14). The AGPL-3.0
-`yolov10m.onnx` (59 MiB) left the tree then, and the history in the 2026-10-17 rewrite.
-Its successor is DEIM-D-FINE-N (Apache-2.0, 15 MiB), built from its pinned upstream and
-released by [ModelANT](https://github.com/Kataglyphis/ModelANT).
+**Models are data, not code, and are never tracked.** The detector is DEIM-D-FINE-N
+(Apache-2.0), built from its pinned upstream and released by [ModelANT](https://github.com/Kataglyphis/ModelANT).
 `resources/models/models.lock` names each file with its URL and SHA-256, and
 `scripts/linux/fetch-models.sh` (Windows: `scripts/windows/Get-Models.ps1`, the *Fetch
 Models* build step) puts them beside it, its license and notice included. Both only run the
 hub's [`fetch-data-lock.py`](../third_party/ANTfrastructure/docs/data-repositories.md#the-hubs-fetcher)
-on that lock (2026-10-19), so Windows needs `python` on `PATH`, as both Windows images have
+on that lock, so Windows needs `python` on `PATH`, as both Windows images have
 it. A checked copy waits in `KATAGLYPHIS_MODEL_CACHE`, else `~/.cache/kataglyphis-models`
 (Windows: `%LOCALAPPDATA%\kataglyphis-models`), so only the first run needs the network. A new
 model goes into ModelANT first, and only the lock changes here: the Rust crate compiles the
@@ -175,15 +184,9 @@ the copy with `sync-shared-config.sh --write`, never by hand. `kataglyphis_core:
 the chain-marker search ORT and GenAI share, and only `crates/media` makes the frame sink
 (`kataglyphis_media::frame_sink`).
 
-Everything else tracked is small: the glTF/GLB/KTX2 fixtures in `crates/assets/tests/assets` are a few
-kilobytes each, and stay that way on purpose.
-
 **Nothing new joins them.** `.gitignore`'s *Large binaries* block excludes model weights,
 video, packaging artefacts, archives and signing material. A file kept despite it gets a
 negation rather than a narrower pattern, so the rule still bites if the file is moved or
 renamed (e.g. `!/resources/models/models.lock`). If another large file really is
-necessary, add it to the table above in the same commit that force-adds it.
-
-`logs/windows/` used to hold 15 committed Windows build logs (~2.4 MiB) that
-`.gitignore`'s own `logs/**/*` rule already covered; they are untracked now and the
-files stay on disk. `Build-Windows.config.psd1` still writes there.
+necessary, add it to the table above in the same commit that force-adds it. Build outputs
+(`/target`, `/debug`, `/profile`, `/release`, `logs/`) are ignored and never committed.

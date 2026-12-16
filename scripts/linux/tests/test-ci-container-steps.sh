@@ -114,7 +114,7 @@ run_step() {
     rm -f "${work}/cobertura.xml"
     (
         cd "${work}" || exit 1
-        CI_DRIVER_RC="${driver_rc}" CI_LAUNCHER_PID="${work}/launcher.pid" CI_TARGET_DIR="${work}/target" \
+        KATAGLYPHIS_IN_CONTAINER=1 CI_DRIVER_RC="${driver_rc}" CI_LAUNCHER_PID="${work}/launcher.pid" CI_TARGET_DIR="${work}/target" \
             ANTFRASTRUCTURE_DIR="${work}/hub" PATH="${work}/bin:${PATH}" \
             bash -c 'printf "%s\n" "$$" > "$CI_LAUNCHER_PID"; exec bash "$@"' \
             launcher "$gate" "$step" "$@"

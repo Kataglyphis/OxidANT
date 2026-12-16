@@ -351,8 +351,8 @@ fn create_deferred_pipeline_set(
         source,
         front_face,
         [
-            &SceneTargets::new("fs_gbuffer", &gbuffer, true, 1),
-            &SceneTargets::new("fs_main", &blend, false, 1),
+            &SceneTargets::opaque("fs_gbuffer", &gbuffer, 1),
+            &SceneTargets::blended("fs_main", &blend, 1),
         ],
         "deferred_pipeline",
     )

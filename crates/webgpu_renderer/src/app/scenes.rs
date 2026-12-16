@@ -174,7 +174,12 @@ impl StudioApp {
     /// Also lights the scene with the cube: reflections, diffuse ambient and the path tracer's misses, as C++ does.
     pub fn set_skybox_faces(&mut self, faces: &crate::asset::skybox::CubemapFaces) {
         self.renderer.set_skybox(&self.gpu, faces);
-        let panorama = crate::render::ibl::EquirectImage::from_cubemap(faces, 256, 128);
+        let panorama = crate::render::ibl::EquirectImage::from_cubemap_turned(
+            faces,
+            256,
+            128,
+            self.renderer.photo_yaw(),
+        );
         self.renderer.set_environment(&self.gpu, &panorama);
     }
 

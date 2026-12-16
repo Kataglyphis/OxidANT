@@ -3,8 +3,9 @@ use super::*;
 use glam::camera::rh::proj::directx as clip;
 use glam::camera::rh::view::look_at_mat4;
 
-use crate::scene::camera::OrbitCamera;
-use crate::scene::viewport::SceneViewport;
+use crate::orbit_camera::OrbitCamera;
+use crate::shader_limits::MAX_PUNCTUAL_LIGHTS;
+use crate::viewport::SceneViewport;
 
 #[test]
 fn build_tile_light_grid_bins_lights_into_correct_tiles() {
@@ -20,9 +21,9 @@ fn build_tile_light_grid_bins_lights_into_correct_tiles() {
     let mut scratch = TileLightGridScratch::default();
     build_tile_light_grid(&mut scratch, &packed, 1, (256, 256), &view, &proj);
     // The light at origin should cover the center tile.
-    let tx = 128 / TILE_SIZE; // ~8 for 16px tiles
-    let ty = 128 / TILE_SIZE;
-    let tile_w = 256 / TILE_SIZE; // 16
+    let tx = 128 / LIGHT_TILE_SIZE; // ~8 for 16px tiles
+    let ty = 128 / LIGHT_TILE_SIZE;
+    let tile_w = 256 / LIGHT_TILE_SIZE; // 16
     let center_tile = (ty * tile_w + tx) as usize;
     assert!(
         scratch.grid[center_tile * 2] >= 1,
@@ -79,7 +80,7 @@ fn build_tile_light_grid_covers_tiles_within_range() {
     let mut scratch = TileLightGridScratch::default();
     build_tile_light_grid(&mut scratch, &packed, 1, (256, 256), &view, &proj);
 
-    let tile_w = 256 / TILE_SIZE;
+    let tile_w = 256 / LIGHT_TILE_SIZE;
     let lit_tiles: Vec<(u32, u32)> = (0..tile_w)
         .flat_map(|ty| (0..tile_w).map(move |tx| (tx, ty)))
         .filter(|&(tx, ty)| scratch.grid[((ty * tile_w + tx) * 2) as usize] > 0)
@@ -103,8 +104,8 @@ fn build_tile_light_grid_covers_tiles_within_range() {
         lit_tiles
     );
 
-    let center_tx = 128 / TILE_SIZE;
-    let center_ty = 128 / TILE_SIZE;
+    let center_tx = 128 / LIGHT_TILE_SIZE;
+    let center_ty = 128 / LIGHT_TILE_SIZE;
     assert!(
         min_tx <= center_tx && center_tx <= max_tx,
         "rectangle should surround the centre tile"
@@ -153,8 +154,8 @@ fn build_tile_light_grid_bins_a_light_into_the_row_the_shader_reads() {
     let clip = vp * glam::Vec4::new(0.0, 1.5, 0.0, 1.0);
     let ndc = clip.xy() / clip.w;
     let uv_y = 0.5 - (ndc.y) * 0.5;
-    let ty = ((uv_y * 256.0) as u32).min(255) / TILE_SIZE;
-    let tile_w = 256 / TILE_SIZE;
+    let ty = ((uv_y * 256.0) as u32).min(255) / LIGHT_TILE_SIZE;
+    let tile_w = 256 / LIGHT_TILE_SIZE;
 
     let mut found = false;
     for tx in 0..tile_w {
@@ -193,8 +194,8 @@ fn build_tile_light_grid_keeps_two_lights_in_their_own_halves() {
     let mut scratch = TileLightGridScratch::default();
     build_tile_light_grid(&mut scratch, &packed, 2, (256, 256), &view, &proj);
 
-    let tile_w = 256 / TILE_SIZE;
-    let tile_h = 256 / TILE_SIZE;
+    let tile_w = 256 / LIGHT_TILE_SIZE;
+    let tile_h = 256 / LIGHT_TILE_SIZE;
 
     let tile_contains = |ty: u32, tx: u32, light: u32| -> bool {
         let idx = (ty * tile_w + tx) as usize;
@@ -285,7 +286,7 @@ fn a_range_less_point_light_reaches_every_tile_beside_a_directional_one() {
     let mut scratch = TileLightGridScratch::default();
     build_tile_light_grid(&mut scratch, &packed, 3, (256, 256), &view, &proj);
 
-    let tile_w = 256 / TILE_SIZE;
+    let tile_w = 256 / LIGHT_TILE_SIZE;
     for ty in 0..tile_w {
         for tx in 0..tile_w {
             let lights = tile_lights(&scratch, tile_w, tx, ty);
@@ -322,7 +323,7 @@ fn an_overflowing_tile_is_marked_to_shade_every_light_instead_of_dropping_some()
         &proj,
     );
 
-    let tile_w = 256 / TILE_SIZE;
+    let tile_w = 256 / LIGHT_TILE_SIZE;
     let centre = (8 * tile_w + 8) as usize;
     assert_eq!(
         scratch.grid[centre * 2],
@@ -411,8 +412,8 @@ fn shading_tile(camera: &OrbitCamera, width: u32, height: u32, p: Vec3) -> Optio
     let px = ((ndc.x * 0.5 + 0.5) * width as f32) as u32;
     let py = ((0.5 - ndc.y * 0.5) * height as f32) as u32;
     Some((
-        px.min(width - 1) / TILE_SIZE,
-        py.min(height - 1) / TILE_SIZE,
+        px.min(width - 1) / LIGHT_TILE_SIZE,
+        py.min(height - 1) / LIGHT_TILE_SIZE,
     ))
 }
 
@@ -458,7 +459,7 @@ fn every_point_a_light_reaches_shades_in_a_tile_that_lists_it() {
             LIGHTS as u32,
             (&camera, width, height),
         );
-        let tile_w = width.div_ceil(TILE_SIZE);
+        let tile_w = width.div_ceil(LIGHT_TILE_SIZE);
         for i in 0..LIGHTS {
             let pos = Vec3::from_slice(&packed[i * 4][..3]);
             let range = packed[i * 4 + 1][3];
@@ -520,4 +521,71 @@ fn a_light_straddling_the_near_plane_covers_the_whole_grid() {
             "every tile should list the near-plane-straddling light"
         );
     }
+}
+
+/// `count` directional lights, which every tile lists.
+fn directional_lights(count: usize) -> Vec<[f32; 4]> {
+    let mut packed = vec![[0.0f32; 4]; count * 4];
+    for light in packed.chunks_mut(4) {
+        light[0] = [0.0, -1.0, 0.0, 3.0];
+        light[1] = [1.0, 1.0, 1.0, 0.0];
+    }
+    packed
+}
+
+#[test]
+fn more_whole_screen_lights_than_a_tile_lists_give_the_empty_grid() {
+    let id = Mat4::IDENTITY;
+    let mut scratch = TileLightGridScratch::default();
+    let over = MAX_LIGHTS_PER_TILE as usize + 1;
+    build_tile_light_grid(
+        &mut scratch,
+        &directional_lights(over),
+        over as u32,
+        (256, 256),
+        &id,
+        &id,
+    );
+    assert_eq!(
+        scratch.tiles(),
+        (0, 0),
+        "every tile would overflow, so the shader takes every light"
+    );
+    assert!(scratch.grid().is_empty());
+    assert_eq!(scratch.indices(), [0]);
+
+    let cap = MAX_LIGHTS_PER_TILE as usize;
+    build_tile_light_grid(
+        &mut scratch,
+        &directional_lights(cap),
+        cap as u32,
+        (256, 256),
+        &id,
+        &id,
+    );
+    assert_eq!(
+        scratch.tiles(),
+        (16, 16),
+        "the scratch kept the early-out's empty grid"
+    );
+    assert!(scratch
+        .grid()
+        .chunks(2)
+        .all(|tile| tile[0] == MAX_LIGHTS_PER_TILE));
+}
+
+#[test]
+fn a_slice_shorter_than_the_count_bins_only_the_lights_it_holds() {
+    let id = Mat4::IDENTITY;
+    let mut scratch = TileLightGridScratch::default();
+    build_tile_light_grid(&mut scratch, &directional_lights(2), 9, (40, 20), &id, &id);
+    assert_eq!(scratch.tiles(), (3, 2));
+    assert!(scratch.grid().chunks(2).all(|tile| tile[0] == 2));
+    let mut partial = directional_lights(2);
+    partial.truncate(7);
+    build_tile_light_grid(&mut scratch, &partial, 2, (40, 20), &id, &id);
+    assert!(
+        scratch.grid().chunks(2).all(|tile| tile[0] == 1),
+        "half a light's rows is no light"
+    );
 }

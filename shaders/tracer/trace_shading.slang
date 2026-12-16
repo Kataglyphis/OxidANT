@@ -3,13 +3,16 @@
 import ambient;
 import bvh_traverse;
 import camera_ray;
+import cloud_shadow;
 import drawn_sky;
 import gltf_material;
 import path_integrator;
+import photo_sky;
 import punctual_light;
 import sky_model;
 import surface_lighting;
 import trace_constants;
+import volumetric_clouds;
 
 // render::tracer::modes::KERNEL_GROUP_SIZE: each kernel's workgroup is this square of pixels.
 static const uint TRACE_GROUP_SIZE = 8;
@@ -24,6 +27,9 @@ struct TraceFrame
     float4 furnace;          // the white furnace's sky radiance, metallic, roughness; w: 1 when on
     float4x4 view_proj;      // world to clip, the raster's, so a hit's depth is the one raster writes
     uint4 lights;            // punctual light count, 1 when an environment is bound, the prefiltered map's top mip, sky.slang's mode
+    float4 sky_turn;         // x: the photo sky's yaw about up, as sky.slang turns its lookups
+    float4 cloud_shadow_gate; // x: 1 while the clouds shadow the sun, so the map holds this frame's bake
+    CloudParams cloud_params; // the clouds as the raster's CloudFrame packs them
 };
 
 // One dispatch's pixels and samples, bound at a dynamic offset: render::tracer::modes::TraceDispatch.
@@ -46,6 +52,8 @@ struct TraceTile
 [vk::binding(3, 2)] TextureCube<float4> tracerPrefiltered;
 [vk::binding(4, 2)] Texture2D<float4> tracerBrdfLut;
 [vk::binding(5, 2)] SamplerState tracerIblSampler;
+// The clouds' optical depth towards the sun, cloud_shadow.slang's map; a 1x1 stand-in while the gate is off.
+[vk::binding(6, 2)] Texture2D<float> tracerCloudShadow;
 
 // The pixel this thread shades, or false past the dispatch's rect.
 bool tile_pixel(uint2 thread, out uint2 pixel)
@@ -128,6 +136,15 @@ struct TracerAmbientMaps : IAmbientMaps
     }
 }
 
+// The tracer's cloud-shadow map, read texel by texel.
+struct TracerCloudShadowTexels : ICloudShadowTexels
+{
+    float optical_depth(int2 texel)
+    {
+        return tracerCloudShadow.Load(int3(texel, 0));
+    }
+}
+
 // The raster's ambient term, unshadowed as every C++ mode adds it: the baked IBL with an environment, else the analytic sky.
 float3 traced_ambient(TracedSurface s, float3 v, float2 energy)
 {
@@ -174,7 +191,7 @@ struct TracerScene : ITracedScene
     [ForceInline]
     float3 camera_sky(float3 dir)
     {
-        float3 cube = tracerSkybox.SampleLevel(tracerIblSampler, dir, 0.0).rgb;
+        float3 cube = tracerSkybox.SampleLevel(tracerIblSampler, turn_about_up(dir, traceFrame.sky_turn.x), 0.0).rgb;
         return drawn_sky(float(traceFrame.lights.w), cube, dir, traceFrame.light_dir.xyz, traceFrame.light_dir.w);
     }
     [ForceInline]
@@ -192,6 +209,14 @@ struct TracerScene : ITracedScene
     float3 sun_radiance()
     {
         return traceFrame.light_radiance.rgb;
+    }
+    [ForceInline]
+    float sun_transmittance(float3 position)
+    {
+        if (traceFrame.cloud_shadow_gate.x < 0.5)
+            return 1.0;
+        TracerCloudShadowTexels texels;
+        return cloud_sun_transmittance(texels, cloud_unpack(traceFrame.cloud_params), traceFrame.light_dir.xyz, position);
     }
     [ForceInline]
     uint punctual_count()

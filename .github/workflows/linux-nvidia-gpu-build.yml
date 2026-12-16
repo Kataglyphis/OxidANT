@@ -170,7 +170,7 @@ jobs:
                 cargo test --locked -p kataglyphis_inference --lib device_tests
                 cargo test --locked -p kataglyphis_inference --test gpu_request
                 cargo build --locked --release -p kataglyphis_cli
-                KATAGLYPHIS_PACKAGING_WORKDIR=/tmp/oxidant-gpu-package-work \
+                KATAGLYPHIS_IN_CONTAINER=1 KATAGLYPHIS_PACKAGING_WORKDIR=/tmp/oxidant-gpu-package-work \
                 bash scripts/linux/package-linux.sh --binary-path target/release/kataglyphis_cli \
                   --version "$VERSION" --arch "$ARCH" --platform "$PLATFORM" \
                   --package-types tar,deb,appimage --ort-variant nvidia

@@ -48,7 +48,7 @@ fi
 if stage_ort_runtime "${work}/unknown" "${work}/ort" other 2>/dev/null; then
     echo 'unknown variant unexpectedly succeeded' >&2; exit 1
 fi
-if bash "${here}/../package-linux.sh" --binary-path /bin/true --version 1.0.0 --arch aarch64 \
+if KATAGLYPHIS_IN_CONTAINER=1 bash "${here}/../package-linux.sh" --binary-path /bin/true --version 1.0.0 --arch aarch64 \
     --ort-variant amd --package-types tar --out "${work}/unsupported" 2>"${work}/error"; then
     echo 'Linux arm64 ROCm unexpectedly succeeded' >&2; exit 1
 fi

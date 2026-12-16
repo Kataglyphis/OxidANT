@@ -1,4 +1,5 @@
 import camera_ray;
+import cloud_shadow;
 import cloud_upsample;
 import fullscreen;
 import volumetric_clouds;
@@ -29,6 +30,8 @@ struct CloudFrame
 [vk::binding(4, 0)] Texture2D<float4> depthSpread;
 // The half-resolution march, which only fs_upsample reads.
 [vk::binding(5, 0)] Texture2D<float4> halfClouds;
+// The sun-space optical depth cs_cloud_shadow bakes; WebGPU stores r32float only through a write-only storage texture.
+[vk::binding(6, 0)] [format("r32f")] WTexture2D<float> cloudShadowOut;
 
 struct SampledNoise : ICloudNoise
 {
@@ -114,4 +117,13 @@ float4 fs_upsample(FullscreenVsOut In) : SV_Target
     uint width, height;
     halfClouds.GetDimensions(width, height);
     return cloud_upsample(texels, int2(In.svPosition.xy), int2(int(width), int(height)), scene_depth_size());
+}
+
+// One texel of cloud_shadow.slang's map per thread; the extent is a whole number of workgroups.
+[shader("compute")]
+[numthreads(CLOUD_SHADOW_WORKGROUP, CLOUD_SHADOW_WORKGROUP, 1)]
+void cs_cloud_shadow(uint3 tid : SV_DispatchThreadID)
+{
+    SampledNoise noise;
+    cloudShadowOut.Store(tid.xy, cloud_shadow_bake(noise, cloud_unpack(frame.params), frame.to_sun.xyz, tid.xy));
 }

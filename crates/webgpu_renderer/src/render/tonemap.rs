@@ -9,22 +9,8 @@ use crate::render::fxaa::FxaaPass;
 use crate::render::gpu_timing::PassScope;
 use crate::render::pipeline_desc::{self, FullscreenPipeline};
 
-/// `aces.slang`'s ACES_A to ACES_E: the tonemap is x (a x + b) / (x (c x + d) + e), clamped to [0, 1].
-pub const ACES_COEFFICIENTS: [f32; 5] = [2.51, 0.03, 2.43, 0.59, 0.14];
-
-/// `aces.slang`'s `aces_tonemap` on one channel.
-pub fn aces_tonemap(x: f32) -> f32 {
-    let [a, b, c, d, e] = ACES_COEFFICIENTS;
-    ((x * (a * x + b)) / (x * (c * x + d) + e)).clamp(0.0, 1.0)
-}
-
-/// `aces.slang`'s `aces_tonemap_inverse`: the radiance whose tonemap shows `display`.
-pub fn aces_tonemap_inverse(display: f32) -> f32 {
-    let [a, b, c, d, e] = ACES_COEFFICIENTS;
-    let y = display.clamp(0.0, 1.0);
-    let (qa, qb) = (a - c * y, b - d * y);
-    (-qb + (qb * qb + 4.0 * qa * e * y).sqrt()) / (2.0 * qa)
-}
+// The ACES pair lives in render_core, which the C++ engine's bridge links; these paths keep their names.
+pub use kataglyphis_render_core::color::{aces_tonemap, aces_tonemap_inverse, ACES_COEFFICIENTS};
 
 /// The display transform the tonemap applies, `tonemappers.slang`'s `TONEMAPPER_*` in this order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
