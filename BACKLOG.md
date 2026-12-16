@@ -88,6 +88,13 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
 
 ## P3 — ideas, chores and blocked work
 
+- [ ] **Clouds dim the ambient and IBL light under them too** (M, ★★). Since 2026-12-13 the cloud shadow map dims the
+      sun alone (owner decision): a shaded point under a dense box still takes the full sky's ambient and IBL. Read
+      the map in `shaders/common/cloud_shadow.slang` for an ambient factor too, wider than the sun's footprint, and
+      apply it in `surface_lighting` and the path integrator's bounce miss in both renderers; the C++ consumer's
+      wiring is its own row. Done when a dense box darkens the ambient under it in every mode and an empty box
+      changes no pixel.
+
 - [ ] **The GPU package scripts take the hub's single-artifact helper** (S). `gpu_check_one_package` in
       `scripts/linux/lib/gpu-check-common.sh` does what the hub's `app_packaging_single_artifact` does (hub #364).
       It stays until a GPU round proves the switch: its two callers, `verify-gpu-packages.sh` and

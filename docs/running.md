@@ -2,7 +2,7 @@
 
 Every build carries everything its target can run, with no features to name
 ([crates.md § No features](crates.md#no-features-the-target-decides)); the system libraries:
-[AGENTS.md § Targets and their system dependencies](../AGENTS.md#targets-and-their-system-dependencies).
+[crates.md § System dependencies](crates.md#system-dependencies).
 ObservANT, the cat cam service, has its own page: [observant.md](observant.md).
 
 ## The CLI
@@ -43,10 +43,10 @@ cargo run -p kataglyphis_cli -- onnx-runtime
 The GUI captures through `kataglyphis_media`'s session, as the app's engine does, at the camera's own size: its
 GStreamer elements are created by name (`mfvideosrc`, else `ksvideosrc`, `autovideosrc` or `v4l2src`, then
 `videoconvert`, `videoscale`, the frame sink), and a camera that ends, fails or sends nothing for 10 s ends the
-window with that reason. Every package carries their plugins in `lib/gstreamer-1.0` (Windows:
+window with that reason. Every package carries their plugins in `lib/gstreamer-1.0/` (Windows:
 `Build.GStreamerPlugins` in
 `scripts/windows/Build-Windows.config.psd1`; Linux: `plugins` in
-`scripts/linux/package-linux.sh`; how: [AGENTS.md § Continuous integration](../AGENTS.md#continuous-integration)).
+`scripts/linux/package-linux.sh`; how: [ci.md](ci.md#lanes)).
 The `media-check` subcommand builds that pipeline without starting it, so with no camera
 and no window, and prints the plugin file behind each element:
 
@@ -326,6 +326,6 @@ cargo build -p oxidant --lib --locked --target aarch64-linux-android   # with th
 Raw `gst-launch-1.0` pipelines (listing a device's formats, bisecting a capture problem
 below the application, Raspberry Pi CSI and V4L2 sources, MJPEG, hardware encoders that
 under-declare their caps) are ANTfrastructure's:
-[`docs/runtime-services.md`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/runtime-services.md)
+[`third_party/ANTfrastructure/docs/runtime-services.md`](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/runtime-services.md)
 § *Raw `gst-launch-1.0` pipelines (debugging below the app)*. Three of them once sat in
 the README as bare commands, with no word on when to reach for them.

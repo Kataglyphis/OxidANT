@@ -1,6 +1,7 @@
 import aces;
 import constants;
 import fullscreen;
+import photo_sky;
 import sun_mask;
 
 // The split-sum IBL precompute both renderers bake: ibl.wgsl is generated from this file, the C++ SPIR-V too.
@@ -15,7 +16,7 @@ static const uint MAX_EQUIRECT_TAPS = 16u;
 struct IblParams
 {
     float4 face_roughness_samples_mip; // x: face, y: roughness, z: samples, w: mip
-    float4 source_resolution; // x: source texels a side, y: 1 leaves out the sun fs_find_sun found
+    float4 source_resolution; // x: source texels a side, y: 1 leaves out the sun fs_find_sun found, z: the photo sky's yaw
 };
 [vk::binding(0, 0)] ConstantBuffer<IblParams> params;
 [vk::binding(1, 0)] Texture2D<float4> srcEquirect;
@@ -131,7 +132,8 @@ float4 fs_skybox_to_cube(FullscreenVsOut In) : SV_Target
         {
             float2 offset = (float2(float(x), float(y)) + 0.5) / float(taps) - 0.5;
             float3 dir = cube_direction(face, In.uv + offset * texel);
-            sum += sun_masked(aces_tonemap_inverse(srcCube.SampleLevel(srcSampler, dir, 0.0).rgb), dir, mask);
+            float3 photo = turn_about_up(dir, params.source_resolution.z);
+            sum += sun_masked(aces_tonemap_inverse(srcCube.SampleLevel(srcSampler, photo, 0.0).rgb), dir, mask);
         }
     }
     return float4(sum / float(taps * taps), 1.0);

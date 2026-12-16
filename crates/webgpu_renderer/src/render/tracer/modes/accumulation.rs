@@ -3,6 +3,7 @@
 use glam::{Mat4, Vec3, Vec4};
 
 use super::settings::TraceSettings;
+use crate::render::clouds::{cloud_shadow_inputs, CloudParams, CloudSettings};
 
 /// Everything a path-traced sample depends on; a frame whose key differs from the last one's starts over.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,6 +28,13 @@ pub struct AccumulationKey {
     pub environment: u64,
     /// The drawn sky a camera miss sees: the sky pass's cube generation and its mode.
     pub sky: (u64, u32),
+    /// The clouds that shadow the sun, [`cloud_shadow_shape`]'s; `None` while they cast no shadow.
+    pub clouds: Option<CloudParams>,
+}
+
+/// The clouds as the sun's shadow depends on them, the wind left out: under wind the mean averages the moving shadow.
+pub fn cloud_shadow_shape(clouds: &CloudSettings) -> Option<CloudParams> {
+    (clouds.enabled && clouds.shadows).then(|| cloud_shadow_inputs(clouds.params()))
 }
 
 /// How many samples the accumulation holds, and the key they were traced under.
@@ -83,6 +91,7 @@ mod tests {
             lights: 7,
             environment: 0,
             sky: (0, 0),
+            clouds: None,
         }
     }
 
@@ -106,7 +115,7 @@ mod tests {
 
     #[test]
     fn every_premise_of_the_mean_starts_it_over() {
-        let edits: [fn(&mut AccumulationKey); 14] = [
+        let edits: [fn(&mut AccumulationKey); 16] = [
             |k| k.view_proj = Mat4::from_translation(Vec3::X * 1e-3),
             |k| k.eye.x += 1e-3,
             |k| k.size.0 += 1,
@@ -121,6 +130,12 @@ mod tests {
             |k| k.environment += 1,
             |k| k.sky.0 += 1,
             |k| k.sky.1 = 2,
+            |k| k.clouds = cloud_shadow_shape(&shadowing()),
+            |k| {
+                let mut denser = shadowing();
+                denser.density = 0.9;
+                k.clouds = cloud_shadow_shape(&denser);
+            },
         ];
         let base = key();
         for edit in edits {
@@ -129,6 +144,78 @@ mod tests {
             assert_eq!(after(base, changed), 0, "{changed:?}");
         }
         assert_eq!(after(base, base), 8);
+    }
+
+    fn shadowing() -> CloudSettings {
+        CloudSettings {
+            enabled: true,
+            ..CloudSettings::default()
+        }
+    }
+
+    #[test]
+    fn the_wind_keeps_the_mean_and_every_other_cloud_change_starts_it_over() {
+        let mut clouds = shadowing();
+        assert!(clouds.wind != Vec3::ZERO, "the default clouds drift");
+        let base = AccumulationKey {
+            clouds: cloud_shadow_shape(&clouds),
+            ..key()
+        };
+        // The shape packs no time, so a frame later in the wind keeps the key.
+        assert_ne!(clouds.params_at(3.0), clouds.params_at(0.0));
+        assert_eq!(after(base, base), 8);
+        let edits: [fn(&mut CloudSettings); 6] = [
+            |c| c.coverage = 0.2,
+            |c| c.scale.y *= 2.0,
+            |c| c.offset.x += 1.0,
+            |c| c.march_steps = 32,
+            |c| c.shadows = false,
+            |c| c.enabled = false,
+        ];
+        for edit in edits {
+            let mut changed = clouds;
+            edit(&mut changed);
+            let other = AccumulationKey {
+                clouds: cloud_shadow_shape(&changed),
+                ..key()
+            };
+            assert_eq!(after(base, other), 0, "{changed:?}");
+        }
+        clouds.wind = Vec3::new(-50.0, 3.0, 7.0);
+        assert_eq!(
+            cloud_shadow_shape(&clouds),
+            base.clouds,
+            "the wind's velocity is no shape either"
+        );
+    }
+
+    #[test]
+    fn settings_the_bake_ignores_keep_the_mean() {
+        let capped = CloudSettings {
+            march_steps: 16,
+            ..shadowing()
+        };
+        let ignored: [fn(&mut CloudSettings); 4] = [
+            |c| c.light_steps = 12,
+            |c| c.powder = !c.powder,
+            |c| c.march_steps = 64,
+            |c| c.half_resolution = !c.half_resolution,
+        ];
+        for edit in ignored {
+            let mut changed = capped;
+            edit(&mut changed);
+            assert_eq!(
+                cloud_shadow_shape(&changed),
+                cloud_shadow_shape(&capped),
+                "{changed:?}"
+            );
+        }
+        // Below the bake's cap the march's steps set its own.
+        let fewer = CloudSettings {
+            march_steps: 8,
+            ..capped
+        };
+        assert_ne!(cloud_shadow_shape(&fewer), cloud_shadow_shape(&capped));
     }
 
     #[test]

@@ -284,12 +284,12 @@ impl ForwardRenderer {
             .caster_bundles
             .as_ref()
             .expect("just built above when absent");
-        for cascade in 0..count {
+        for (cascade, view) in shadow.layer_views[..count].iter().enumerate() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shadow_pass"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &shadow.layer_views[cascade],
+                    view,
                     depth_ops: Some(wgpu::Operations {
                         load: wgpu::LoadOp::Clear(1.0),
                         store: wgpu::StoreOp::Store,

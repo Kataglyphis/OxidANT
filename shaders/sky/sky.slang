@@ -2,12 +2,13 @@
 
 import camera_ray;
 import drawn_sky;
+import photo_sky;
 
 struct SkyUniforms
 {
     float4x4 inv_view_proj;
     float4 light_dir_intensity; // xyz: dir towards light, w: intensity
-    float4 mode;                // x: 0 procedural, 1 cube map, 2 switched off
+    float4 mode;                // x: 0 procedural, 1 cube map, 2 switched off; y: the cube map's yaw about up
 };
 [vk::binding(0, 0)] ConstantBuffer<SkyUniforms> sky;
 [vk::binding(1, 0)] TextureCube<float4> skyboxTex;
@@ -47,6 +48,6 @@ SkyVsOut vs_vulkan_main(uint vid : SV_VulkanVertexID)
 float4 fs_main(SkyVsOut In) : SV_Target
 {
     float3 dir = camera_ray(sky.inv_view_proj, In.ndc).direction;
-    float3 cube = skyboxTex.SampleLevel(skyboxSampler, dir, 0.0).rgb;
+    float3 cube = skyboxTex.SampleLevel(skyboxSampler, turn_about_up(dir, sky.mode.y), 0.0).rgb;
     return float4(drawn_sky(sky.mode.x, cube, dir, sky.light_dir_intensity.xyz, sky.light_dir_intensity.w), 1.0);
 }
