@@ -13,6 +13,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-16, CI runs in three tiers)
+
+- Tier 1: a PR or a `develop` push runs Linux x64 as one build: debug build, clippy, the wasm parity checks
+  and the tests. Coverage, the release build, the packages, the clean-host check, the benchmarks and the Linux
+  Pester run moved to the full lane. It measured about 42 job-minutes per PR.
+- Tier 2: the new `nightly.yml` runs at 01:23 UTC when `develop` moved. It runs the full Linux x64 lane,
+  `ort-license-mutations.yml`, Windows x64, the docs site and its publish, then `code-quality-report.yml`.
+  On a push or PR both reports skip their job. `quality-report.toml` reads its lane rows from `nightly.yml`.
+- `docs.yml` builds the guides without rustdoc on a PR and publishes from the nightly run and from `main`.
+- `codeql.yml` replaces GitHub's default setup, about 244 job-minutes a day: Sundays and on a push to `main`.
+- `release.yml` runs `web-browser.yml` as well.
+
 ### Changed (2026-12-16, CI runs a commit once and drops superseded runs)
 
 - `code-quality-report.yml` and `ort-license-mutations.yml` run on a push only to `main` and `develop`; a PR

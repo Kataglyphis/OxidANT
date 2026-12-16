@@ -1,10 +1,12 @@
 name: Linux package license mutations
 
+# Tier 2: nightly.yml calls it; push and PR stay for the hub's consumer-lanes gate but skip the job (docs/ci.md#tiers).
 on:
-  # PR branches run through pull_request; an unscoped push ran every PR commit twice.
   push:
     branches: [main, develop]
   pull_request:
+    branches: [main, develop]
+  workflow_call:
   workflow_dispatch:
 
 permissions:
@@ -17,6 +19,7 @@ concurrency:
 
 jobs:
   mutations:
+    if: github.event_name != 'pull_request' && github.event_name != 'push'
     uses: Kataglyphis/ANTfrastructure/.github/workflows/mutation-gates.yml@develop
     with:
       manifest: scripts/linux/tests/ort-license-mutations.json

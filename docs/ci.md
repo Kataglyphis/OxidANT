@@ -7,21 +7,23 @@ tokens are the hub's [branch-and-release-strategy.md](../third_party/ANTfrastruc
 
 | Workflow | What it is |
 | --- | --- |
+| `nightly.yml` | Tier 2: the heavy lanes on `develop` at 01:23 UTC when it moved, then `Nightly verdict` ([§ Tiers](#tiers)) |
+| `codeql.yml` | CodeQL through the hub's reusable `codeql.yml`: Sundays, on a push to `main` and by hand |
 | `linux-x64.yml`, `linux-arm64.yml` | Build, test, package and benchmark through `reusable-linux.yml` |
 | `linux-riscv64.yml` | Cross-built on amd64, tested under QEMU; the GPU suites weekly ([§ The riscv64 lane](#the-riscv64-lane)) |
 | `windows-x64.yml`, `windows-arm64-cross.yml` | Thin callers of the hub's `container-ci-windows.yml` |
 | `on-request.yml` | Reads the commit message's `[ci ...]` tokens and starts those lanes |
 | `web-browser.yml` | On `[ci web]` or `[ci browser]`: the wasm demo in headless Chrome ([testing.md](testing.md#the-web-demo-in-a-browser)) |
-| `release.yml` | Every push to `main`: all five lanes, then `v<version>` |
+| `release.yml` | Every push to `main`: every lane, then `v<version>` |
 | `retry-disk-refusal.yml` | Re-runs one job refused for runner disk; never `On request`, `release.yml` or a GPU candidate lane |
 | `docs.yml` | The docs site: the README, the guides and rustdoc |
 | `lint-gates.yml` | The hub's lint gates, PowerShell lint, script suites and generated-artifact checks |
 | `powershell-quality.yml` | PowerShell complexity, strict on every push and PR |
 | `python-static.yml` | Strict Ruff and ty |
 | `python-refactor.yml` | On-demand refactor preview; uploads a patch and publishes nothing |
-| `code-quality-report.yml` | `quality-report.sh` on pushes to `main` and `develop` and on every PR |
+| `code-quality-report.yml` | `quality-report.sh`, nightly and by hand |
 | `security-audit.yml` | The hub's lockfile audit over `Cargo.lock` |
-| `ort-license-mutations.yml` | The package-license and ORT mutation recipes |
+| `ort-license-mutations.yml` | The package-license and ORT mutation recipes, nightly and by hand |
 | `rust-mutants.yml` | Sundays and by hand: the `cargo mutants` groups of [testing.md](testing.md#coverage-and-mutation-testing), nothing gated |
 | `settings-sweep.yml` | Sundays and by hand: the renderer's all-maximum settings sweep on lavapipe |
 | `renovate-entrypoint.yml` | Checks the Renovate wrapper and config; runs no upgrade |
@@ -29,6 +31,24 @@ tokens are the hub's [branch-and-release-strategy.md](../third_party/ANTfrastruc
 | `linux-x64-amd-gpu.yml` | Dispatch only: an unverified AMD GPU package candidate |
 | `linux-nvidia-gpu.yml`, `linux-nvidia-gpu-build.yml` | Dispatch only: unverified NVIDIA candidates and their reusable build |
 | `windows-gpu-candidates.yml` | Dispatch only: unverified Windows GPU candidates |
+
+## Tiers
+
+CI runs in the family's three tiers
+([branch-and-release-strategy.md § Nightly](../third_party/ANTfrastructure/docs/branch-and-release-strategy.md#nightly)).
+Runner slots are what is scarce, so a PR gets the cheap signal and the heavy work runs once a night.
+
+- Tier 1, every PR and every push to `develop`. The gates, and one Linux x64 build: the ORT check,
+  the debug build, cargo audit and deny, fmt and clippy, the three wasm parity checks and the tests.
+  The `docs.yml` PR run builds the guides without rustdoc. `reusable-linux.yml` takes `full: false` for this.
+- Tier 2, `nightly.yml`. It runs only when `develop` moved. It calls the full Linux x64 lane,
+  the license mutations, Windows x64, the docs site and its publish, and then `code-quality-report.yml`.
+  The full lane adds the rustdoc log, coverage, the release build, the packages, the clean-host check,
+  the benchmarks and the Linux Pester run. `Nightly verdict` grades the round.
+- Tier 3, a push to `main`. `release.yml` runs every lane, then tags. `codeql.yml` runs then too,
+  and on Sundays.
+
+`rust-mutants.yml`, `settings-sweep.yml` and the arm64 and riscv64 lanes keep their weekly schedules.
 
 ## Lanes
 
@@ -55,17 +75,17 @@ script suites.
 | Lint gates | `lint-gates.yml` (job `gpu-candidate-suites`) | same | none — `scripts/windows/tests/test_gpu_candidate_inputs.py` and `test_gpu_workflow.py` under Python 3.14 on `ubuntu-26.04`, since the GPU-candidate scripts otherwise run only on GPU hosts |
 | Lint gates | `lint-gates.yml` (job `generated-artifacts`) | same | none — the hub's `third_party/ANTfrastructure/shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1`, then every suite in `scripts/windows/tests/`, both under Pester 6.2.0 on `windows-2025` |
 | Submodule pins | `submodule-pins.yml` | push/PR to `main`/`develop` touching `.gitmodules`, `third_party/**` or itself | none — the hub's reusable `submodule-pins.yml` (`Submodule.Pins.Tests.ps1`, Pester 3.4.0, `windows-2025`) |
-| Linux x64 · build + test | `linux-x64.yml` → `reusable-linux.yml` | every push to `develop` and PR, and `workflow_dispatch`; on `main` through `release.yml` | family Linux CI image, inherited; `ubuntu-26.04` |
+| Linux x64 · build + test | `linux-x64.yml` → `reusable-linux.yml` | tier 1 on every push to `develop` and PR; the full lane nightly, by `workflow_dispatch` and on `main` through `release.yml` | family Linux CI image, inherited; `ubuntu-26.04` |
 | Linux arm64 · build + test | `linux-arm64.yml` → `reusable-linux.yml` | on request: `[ci arm64]` or `[ci linux]` in a commit message (`on-request.yml`), or `workflow_dispatch` | same image (a multi-arch index); native `ubuntu-26.04-arm`, no QEMU |
 | Linux riscv64 · cross build + test | `linux-riscv64.yml` → the hub's reusable `container-ci-riscv64.yml` | on request (`[ci riscv64]`, `[ci linux]`), and the weekly GPU run | family Linux CI image (amd64) on `ubuntu-26.04`, plus a sysroot exported from the image's riscv64 child; the tests run under QEMU |
-| Windows x64 · build + test | `windows-x64.yml` → the hub's reusable `container-ci-windows.yml` | on request (`[ci windows]`, `[ci x64]`) | family Windows CI image, inherited; `windows-2025`, whose host runs the renderer tests and the packaged exe |
+| Windows x64 · build + test | `windows-x64.yml` → the hub's reusable `container-ci-windows.yml` | nightly, and on request (`[ci windows]`, `[ci x64]`) | family Windows CI image, inherited; `windows-2025`, whose host runs the renderer tests and the packaged exe |
 | Windows arm64 · cross build + test | `windows-arm64-cross.yml` → the hub's reusable `container-ci-windows.yml` | on request (`[ci windows]`, `[ci arm64]`) | the family image's arm64 bundle, inherited from the action's `image-arm64` default; `windows-2025` builds, `windows-11-arm` runs the product |
-| Linux x64 / arm64 · clean host | `reusable-linux.yml` (job `clean-host`), in both Linux lanes | after the lane's build job | none — the hub's `clean-host-package-check` on the bare `ubuntu-26.04` / `ubuntu-26.04-arm`: the `.deb` through apt, the tarball and the AppImage, each running `--help`, `onnx-runtime` and `media-check` |
-| Docs · build + publish | `docs.yml` (job `docs`) | every push/PR to `main`/`develop`, and `workflow_dispatch`; publishes on a push only | the hub's reusable `build-docs.yml` with `builder: markdown`, `api: rustdoc` and `link-allow: docs/site-links.allow`; family Linux CI image on `ubuntu-26.04` |
+| Linux x64 / arm64 · clean host | `reusable-linux.yml` (job `clean-host`), in both Linux lanes | after the lane's build job, in a full run only | none — the hub's `clean-host-package-check` on the bare `ubuntu-26.04` / `ubuntu-26.04-arm`: the `.deb` through apt, the tarball and the AppImage, each running `--help`, `onnx-runtime` and `media-check` |
+| Docs · build + publish | `docs.yml` (job `docs`) | a PR to `main`/`develop` builds the guides without rustdoc; nightly and a push to `main` build and publish the full site; `workflow_dispatch` builds it | the hub's reusable `build-docs.yml` with `builder: markdown`, `api: rustdoc` and `link-allow: docs/site-links.allow` (both off on a PR); family Linux CI image on `ubuntu-26.04` |
 | CI · retry a runner disk refusal | `retry-disk-refusal.yml` → the hub's `retry-disk-refusal` action | a named lane's failed run (`workflow_run`), never `On request`, `release.yml` or a GPU candidate lane | none — re-runs one job carrying the `runner-disk-refusal` annotation; any other failure stays failed |
 
-**A push to `develop` runs Linux x64 and the gates; every other build lane runs on
-request**. Tokens, *Run workflow*, merging
+**A push to `develop` runs tier 1 of Linux x64 and the gates; the nightly run grades the rest, and
+every other build lane runs on request**. Tokens, *Run workflow*, merging
 into `main` and the release:
 [the hub's `branch-and-release-strategy.md`](../third_party/ANTfrastructure/docs/branch-and-release-strategy.md).
 Here `on-request.yml` offers four lanes: `[ci windows]` runs both Windows lanes, `[ci arm64]`
@@ -76,7 +96,7 @@ headless Chrome ([testing.md](testing.md#the-web-demo-in-a-browser)). `[build-ar
 are dead tokens. A requested lane's README badge shows its last run started by hand; the run is listed
 under *On request*.
 
-**Every push to `main` is a release** (`release.yml`): all five lanes once more, then
+**Every push to `main` is a release** (`release.yml`): every lane once more, the web demo included, then
 `v<version>` with the Linux packages for both arches (each flatpak named for its arch), the
 Windows MSI, MSIX and portable zip for x64 and arm64, a `SHA256SUMS` and the version's
 `## [<version>]` CHANGELOG section. The version check and the release job are the hub's
@@ -291,10 +311,11 @@ Torch/ZIP/old Zstd packages from `Cargo.lock` and mutates the lock to prove the 
 Keep Burn's exact root version, the vendored dispatch version and Renovate's review rule together;
 the local Renovate wrapper rechecks the graph after `--apply`.
 
-`code-quality-report.yml` runs `bash scripts/linux/quality-report.sh` on each PR and `develop` or `main` push. It uploads
+`code-quality-report.yml` runs `bash scripts/linux/quality-report.sh` in the nightly run, after its lanes. It uploads
 `code-quality-measurements`. `quality-report.toml` declares the lane outputs and metrics it reads: coverage,
 rustdoc warnings, and the tests passed and skipped from the `cargo-test` JUnit, all from the x64 lane's
-`lane-reports-ubuntu-26.04-x64` artifact. `--compare <file>` or `--compare previous-develop` grades a run:
+`lane-reports-ubuntu-26.04-x64` artifact. Those rows name `nightly.yml`, since a called lane's artifacts belong to the
+caller's run. `--compare <file>` or `--compare previous-develop` grades a run:
 hub `third_party/ANTfrastructure/docs/code-quality-tooling.md` § quality-report. The x64 and arm64 lanes set every
 `KATAGLYPHIS_REQUIRE_*` variable of [testing.md](testing.md#the-whole-suite); the riscv64 lane requires fewer.
 
