@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-16, the split-frame test traces a frame the planner still splits)
+
+- `path_tracing_splits_a_frame_without_changing_its_mean` renders 192 pixels a side. At 64 the frame's eight
+  samples fit one dispatch since the planner traces such a frame whole, so the test failed on every adapter.
+
 ### Fixed (2026-12-16, the MSI and the MSIX carry the VC++ runtime's notice: ANTfrastructure CON302)
 
 - The MSI and the MSIX ship `licenses\msvc-runtime\` as the bundle and the NSIS setup do, and the build reads each
