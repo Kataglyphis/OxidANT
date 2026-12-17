@@ -19,7 +19,7 @@ tar = { version = "0.4", default-features = false }
 liblzma = { version = "0.4", default-features = false, features = ["static"] }
 flate2 = "1"
 
-# The OpenAI-compatible endpoint; ureq, rustls and serde_json are already in the lockfile.
+# The OpenAI-compatible endpoint, https over rustls with aws-lc-rs, the provider ureq's `rustls` feature brings.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 

@@ -13,6 +13,22 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-17, ureq 3.6 and aws-lc-rs as the TLS provider)
+
+- **ureq moves from 3.5.0 to 3.6.0** (lockfile; `ureq-proto` 0.7.2, `rustls` 0.23.49). 3.6 makes aws-lc-rs the
+  provider behind its `rustls` feature, and rustls 0.23.49 deprecates `crypto::ring::default_provider`, which
+  failed clippy on the page's TLS. The owner chose aws-lc-rs over allowing the deprecation (2026-12-17).
+- **aws-lc-rs is the one rustls provider.** `kataglyphis_text` and `kataglyphis_observant` keep ureq's `rustls`
+  feature, so the endpoint, the model download and the webhook use aws-lc-rs; the page's TLS
+  (`tokio-rustls` with `aws_lc_rs`, `tls::acceptor`) and `tests/web_tls.rs` use it too. ring left the
+  workspace's graph. `aws-lc-sys` 0.48.0 builds AWS-LC's C on every native target, with its pregenerated
+  bindings and, on Windows x64, its prebuilt NASM objects; no target in the wasm32 graph pulls it.
+- A test in each crate sends a request to an `https://` URL: without a provider ureq 3.6 panics there.
+- `packaging/cargo-license-policy.json` reviews `aws-lc-rs` 1.20.0 and `aws-lc-sys` 0.48.0 over the license
+  files their crates.io archives ship: AWS-LC's license map with its copyright lines and full texts, and
+  fiat-crypto's MIT text.
+- `scripts/linux/clippy-windows.sh` installs mingw for aws-lc-sys's C now, not ring's.
+
 ### Changed (2026-12-16, CI runs in three tiers)
 
 - Tier 1: a PR or a `develop` push runs Linux x64 as one build: debug build, clippy, the wasm parity checks

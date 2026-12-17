@@ -23,6 +23,34 @@
         }
       ]
     },
+    "aws-lc-rs@1.20.0": {
+      "reviewed_expression": "ISC AND (Apache-2.0 OR ISC)",
+      "files": [
+        {
+          "root": "package",
+          "path": "LICENSE",
+          "sha256": "b50b376e7d24a0598488b730c3034ffcd0b58dd36c0913a24b9903a3cfd04bf7",
+          "provenance": "crates.io archive aws-lc-rs@1.20.0: the Apache-2.0 and ISC texts under its SPDX line; rustls's crypto provider for ureq and the page's TLS"
+        }
+      ]
+    },
+    "aws-lc-sys@0.48.0": {
+      "reviewed_expression": "ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)",
+      "files": [
+        {
+          "root": "package",
+          "path": "LICENSE",
+          "sha256": "728536b4160e051f86d7c9c388f704866b3d512cd7df97ac3516c65279523c4e",
+          "provenance": "crates.io archive aws-lc-sys@0.48.0: AWS-LC's license map (BoringSSL, OpenSSL, mlkem-native, mldsa-native, fiat, s2n-bignum, Jitter Entropy) with its copyright lines and the full Apache-2.0, ISC, MIT, BSD-3-Clause and MIT-0 texts; it points to s2n-bignum's and Jitter Entropy's own license files, which the archive does not ship, and carries their copyright lines and licenses itself"
+        },
+        {
+          "root": "package",
+          "path": "aws-lc/third_party/fiat/LICENSE",
+          "sha256": "43e358d7b6eb109d0f51f7b3a090fd82607965767c25fadee39e922475de2061",
+          "provenance": "crates.io archive aws-lc-sys@0.48.0: fiat-crypto's MIT text, which LICENSE points to"
+        }
+      ]
+    },
     "bevy_mikktspace@1.0.0": {
       "reviewed_expression": "Zlib AND (MIT OR Apache-2.0)",
       "files": [
