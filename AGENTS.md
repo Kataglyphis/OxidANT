@@ -127,8 +127,8 @@ For a CI-image row, prefix the command with `bash scripts/linux/run-in-container
 | Windows build | `pwsh scripts/windows/container/Invoke-StevedoreBuild.ps1` ([windows.md](docs/windows.md)) | Windows host |
 | Run the CLI | `cargo run -p kataglyphis_cli -- --help` | host |
 
-- Hooks, once per clone:
-  `git config core.hooksPath third_party/ANTfrastructure/shared/linux/templates/git-hooks`. A push runs
+- Hooks, once per clone, by absolute path:
+  `git config core.hooksPath "$(git rev-parse --show-toplevel)/third_party/ANTfrastructure/shared/linux/templates/git-hooks"`. A push runs
   `run-lint-gates.sh` and `scripts/linux/pre-push-checks.sh`. Stage files by name, never `git add -A`.
 - Fix a regressed quality verdict on `develop`, or record it in `BACKLOG.md`, before new feature work.
 - Binaries: `kataglyphis_cli`, `kataglyphis_observant`, `burn_demos`
