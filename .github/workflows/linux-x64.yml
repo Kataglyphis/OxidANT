@@ -1,7 +1,7 @@
 # Linux x64 lane: only when and which runner; every step lives in reusable-linux.yml, the docs site in docs.yml.
 name: Linux x64 · build + test
 
-# The one lane every push to develop runs; release.yml calls it on main (third_party/ANTfrastructure/docs/branch-and-release-strategy.md).
+# Tier 1 on a PR and a develop push; nightly.yml and release.yml (on main) call the full lane (docs/ci.md#tiers).
 on:
   push:
     branches: [ "develop" ]
@@ -33,12 +33,16 @@ jobs:
       platform: linux/amd64
       arch: x64
       artifact-suffix: ubuntu-26.04-x64
+      # Tier 1 keeps debug build, clippy, wasm parity and tests, the gates a change breaks; packaging, coverage and benches wait for nightly.
+      full: ${{ github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/develop') }}
     secrets:
       GHCR_PAT: ${{ secrets.GHCR_PAT }}
 
   # In the image: its pwsh carries the pinned Pester; the Windows-only cases skip off Windows.
   pester-linux:
     name: Pester suites on Linux (scripts/windows/tests)
+    # A PR runs the same suites on windows-2025 in lint-gates.yml, so this image pull waits for nightly.
+    if: github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/develop')
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:

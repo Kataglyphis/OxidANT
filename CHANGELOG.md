@@ -13,6 +13,28 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-16, CI runs in three tiers)
+
+- Tier 1: a PR or a `develop` push runs Linux x64 as one build: debug build, clippy, the wasm parity checks
+  and the tests. Coverage, the release build, the packages, the clean-host check, the benchmarks and the Linux
+  Pester run moved to the full lane. It measured about 42 job-minutes per PR.
+- Tier 2: the new `nightly.yml` runs at 01:23 UTC when `develop` moved. It runs the full Linux x64 lane,
+  `ort-license-mutations.yml`, Windows x64, the docs site and its publish, then `code-quality-report.yml`.
+  A PR or a `develop` push skips both reports' job; a push to `main` runs it. `quality-report.toml` reads its lane rows from `nightly.yml`.
+- `docs.yml` builds the guides without rustdoc on a PR and publishes from the nightly run and from `main`.
+- `codeql.yml` replaces GitHub's default setup, about 244 job-minutes a day: Sundays and on a push to `main`.
+- `release.yml` runs `web-browser.yml` as well.
+- `on-request.yml` has a group per run that never cancels, so each lane's own group still decides which request wins.
+- `docs.yml` has a group per ref that never cancels, so a publish never stops half-way.
+
+### Changed (2026-12-16, CI runs a commit once and drops superseded runs)
+
+- `code-quality-report.yml` and `ort-license-mutations.yml` run on a push only to `main` and `develop`; a PR
+  branch runs through `pull_request`. Before, every PR commit ran both twice.
+- `code-quality-report.yml`, `ort-license-mutations.yml`, `lint-gates.yml`, `powershell-quality.yml`,
+  `python-static.yml`, `security-audit.yml` and `renovate-entrypoint.yml` group on the ref and cancel a
+  superseded run, except on `develop`, as `linux-x64.yml` does.
+
 ### Added (2026-12-16, speech to text reaches the app through the bridge)
 
 - `src/api/speech.rs`: `transcribe_wav(path, language)` runs `kataglyphis_speech`'s Whisper base on the CPU over a 16-bit
