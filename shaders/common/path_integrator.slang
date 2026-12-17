@@ -53,6 +53,8 @@ interface ITracedScene
     // Towards the sun, unit.
     float3 sun_direction();
     float3 sun_radiance();
+    // The share of the sun's light the clouds let through to `position`: 1 without clouds.
+    float sun_transmittance(float3 position);
     uint punctual_count();
     PunctualLight punctual(uint index);
     bool furnace_on();
@@ -93,6 +95,12 @@ LightSample sun_sample(TracedSurface s, float3 v, float2 energy, float3 l, float
     return o;
 }
 
+// The scene's sun at the surface, dimmed by the clouds between them before its shadow ray.
+LightSample sun_light_sample<S : ITracedScene>(S scene, TracedSurface s, float3 v, float2 energy)
+{
+    return sun_sample(s, v, energy, scene.sun_direction(), scene.sun_radiance() * scene.sun_transmittance(s.position));
+}
+
 // A punctual light as punctual_lighting lights it, its shadow ray stopping short of the light.
 LightSample punctual_sample(TracedSurface s, float3 v, float2 energy, PunctualLight light)
 {
@@ -131,8 +139,7 @@ float3 next_event<S : ITracedScene>(S scene, TracedSurface s, float3 v, float2 e
 {
     if (scene.furnace_on())
         return float3(0.0);
-    LightSample lights[2] = { sun_sample(s, v, energy, scene.sun_direction(), scene.sun_radiance()),
-        picked_punctual_sample(scene, s, v, energy, rng) };
+    LightSample lights[2] = { sun_light_sample(scene, s, v, energy), picked_punctual_sample(scene, s, v, energy, rng) };
     float3 lit = float3(0.0);
     // One shadow-ray call site in a loop: SwiftShader inlines a whole traversal per call site, and compiles for minutes.
     for (uint i = 0u; i < 2u; i++)

@@ -55,7 +55,7 @@ import xml.etree.ElementTree as ET
 
 root = ET.Element("coverage")
 for area in ("observant", "webgpu_renderer", "inference", "text", "cli", "core", "telemetry",
-             "esp32", "esp32-protocol", "esp32-protocol-web", "burn_demos", "cxx_bridge", "bridge_support", "accel_bridge", "py_bridge", "assets",
+             "esp32", "esp32-protocol", "esp32-protocol-web", "burn_demos", "cxx_bridge", "bridge_support", "accel_bridge", "py_bridge", "speech", "assets",
              "render_core", "vision_core", "vision_core_web", "text_web", "media", "gui", "src"):
     filename = "src/lib.rs" if area == "src" else f"crates/{area}/src/lib.rs"
     cls = ET.SubElement(root, "class", filename=filename)
@@ -114,7 +114,7 @@ run_step() {
     rm -f "${work}/cobertura.xml"
     (
         cd "${work}" || exit 1
-        CI_DRIVER_RC="${driver_rc}" CI_LAUNCHER_PID="${work}/launcher.pid" CI_TARGET_DIR="${work}/target" \
+        KATAGLYPHIS_IN_CONTAINER=1 CI_DRIVER_RC="${driver_rc}" CI_LAUNCHER_PID="${work}/launcher.pid" CI_TARGET_DIR="${work}/target" \
             ANTFRASTRUCTURE_DIR="${work}/hub" PATH="${work}/bin:${PATH}" \
             bash -c 'printf "%s\n" "$$" > "$CI_LAUNCHER_PID"; exec bash "$@"' \
             launcher "$gate" "$step" "$@"

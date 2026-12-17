@@ -17,6 +17,28 @@ const _: () = assert!(
     "limits.slang declares no `static const int MAX_PCF_RADIUS = <n>;`"
 );
 
+/// The tiled punctual lighting's tile edge in pixels; each fragment iterates only its tile's lights.
+pub const LIGHT_TILE_SIZE: u32 = declared(slang_int(LIMITS_SLANG, "LIGHT_TILE_SIZE"));
+const _: () = assert!(
+    slang_int(LIMITS_SLANG, "LIGHT_TILE_SIZE").is_some(),
+    "limits.slang declares no `static const int LIGHT_TILE_SIZE = <n>;`"
+);
+
+/// Most lights one tile lists; a tile more lights overlap lists none, and the shader takes them all.
+pub const MAX_LIGHTS_PER_TILE: u32 = declared(slang_int(LIMITS_SLANG, "MAX_LIGHTS_PER_TILE"));
+const _: () = assert!(
+    slang_int(LIMITS_SLANG, "MAX_LIGHTS_PER_TILE").is_some(),
+    "limits.slang declares no `static const int MAX_LIGHTS_PER_TILE = <n>;`"
+);
+
+/// The most punctual lights either renderer packs.
+pub const MAX_PUNCTUAL_LIGHTS: usize =
+    declared(slang_int(LIMITS_SLANG, "MAX_PUNCTUAL_LIGHTS")) as usize;
+const _: () = assert!(
+    slang_int(LIMITS_SLANG, "MAX_PUNCTUAL_LIGHTS").is_some(),
+    "limits.slang declares no `static const int MAX_PUNCTUAL_LIGHTS = <n>;`"
+);
+
 /// glTF's alpha modes as both renderers' materials code them, which C++ includes too.
 pub const ALPHA_MODE_SLANG: &str = include_str!("../../../shaders/common/alpha_mode.slang");
 
@@ -168,6 +190,10 @@ mod tests {
         }
         assert_eq!(CASCADE_COUNT, 3);
         assert_eq!(MAX_PCF_RADIUS, 5);
+        assert_eq!(
+            (LIGHT_TILE_SIZE, MAX_LIGHTS_PER_TILE, MAX_PUNCTUAL_LIGHTS),
+            (16, 32, 256)
+        );
     }
 
     #[test]
@@ -186,7 +212,13 @@ mod tests {
 mod one_home {
     use std::path::{Path, PathBuf};
 
-    const NAMES: [&str; 2] = ["CASCADE_COUNT", "MAX_PCF_RADIUS"];
+    const NAMES: [&str; 5] = [
+        "CASCADE_COUNT",
+        "MAX_PCF_RADIUS",
+        "LIGHT_TILE_SIZE",
+        "MAX_LIGHTS_PER_TILE",
+        "MAX_PUNCTUAL_LIGHTS",
+    ];
 
     fn files(root: &Path, extension: &str, out: &mut Vec<PathBuf>) {
         let entries = std::fs::read_dir(root).expect("a workspace directory");

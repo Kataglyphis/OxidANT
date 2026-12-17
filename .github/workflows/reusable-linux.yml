@@ -22,6 +22,12 @@ on:
         description: Middle of the uploaded artifact's name, e.g. ubuntu-26.04-x64.
         type: string
         required: true
+      full:
+        description: >-
+          Also the rustdoc log, coverage, the release build, the packages, the benchmarks and the
+          clean-host check. false is the pull request and develop-push check: build, lint and tests.
+        type: boolean
+        default: true
     # Optional for fork PRs: the image is public. The docs site is docs.yml's.
     secrets:
       GHCR_PAT:
@@ -147,18 +153,21 @@ jobs:
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh test'
 
       - name: Rustdoc warnings log
+        if: inputs.full
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
           extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh rustdoc-log'
 
       - name: Run coverage
+        if: inputs.full
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
           extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh coverage'
 
       - name: 🛠️ Build release binary
+        if: inputs.full
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
           extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
@@ -166,6 +175,7 @@ jobs:
 
       # Tests, coverage and docs leave the 145 GB runner a few GB, under ostree's 3 % floor (run 46140341300); packaging reads only target/release.
       - name: Free the build trees packaging does not read
+        if: inputs.full
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
           extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }}
@@ -173,6 +183,7 @@ jobs:
 
       # --privileged: flatpak-builder runs its build under bubblewrap. The CLI travels with its GStreamer, ORT, model and glibc.
       - name: 📦 Create packages (tar, deb, AppImage, flatpak)
+        if: inputs.full
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
           extra-args: >-
@@ -200,11 +211,11 @@ jobs:
       # Named by VERSION: a PR's ref_name is `<n>/merge` and upload-artifact refuses the `/`.
       - name: Name the artifact
         id: artifact
-        if: always()
+        if: always() && inputs.full
         run: echo "name=${BINARY}-${VERSION}-${{ inputs.artifact-suffix }}-all" >> "$GITHUB_OUTPUT"
 
       - name: Upload all artifacts
-        if: always()
+        if: always() && inputs.full
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.artifact.outputs.name }}
@@ -218,7 +229,7 @@ jobs:
 
       # quality-report.toml reads coverage, rustdoc warnings and the test record from this small same-SHA artifact.
       - name: Upload the quality reports
-        if: always()
+        if: always() && inputs.full
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lane-reports-${{ inputs.artifact-suffix }}
@@ -244,6 +255,7 @@ jobs:
   # Its own runner and sccache: the bench profile builds dependencies with panic=unwind, which the build job's 1.5 GB cache always evicted.
   bench:
     name: Benchmarks (${{ inputs.arch }})
+    if: inputs.full
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 60
     permissions:
@@ -310,6 +322,7 @@ jobs:
   clean-host:
     name: Packages on a clean Ubuntu 26.04 (${{ inputs.arch }})
     needs: build
+    if: inputs.full
     runs-on: ${{ inputs.runner }}
     timeout-minutes: 20
     permissions:

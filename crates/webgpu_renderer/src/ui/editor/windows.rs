@@ -10,7 +10,7 @@ use crate::ui::palette as pal;
 use crate::ui::widgets::{frame_height, line_height, muted};
 
 /// The egui this crate builds against; a test holds it to the manifest.
-pub(super) const EGUI_VERSION: &str = "0.37";
+pub(super) const EGUI_VERSION: &str = "0.38";
 const REPOSITORY: &str = "https://github.com/Kataglyphis/BeschleunigerBallett";
 /// The C++ ModalWindowDimBg, black at 55 %.
 const MODAL_DIM: Color32 = Color32::from_black_alpha(140);

@@ -1,4 +1,4 @@
-//! The Sky tab's CLOUDS section: the C++ switch and its eleven controls, with the C++ ranges, formats and tooltips;
+//! The Sky tab's CLOUDS section: the C++ switch and its twelve controls, with the C++ ranges, formats and tooltips;
 //! the Wind alone differs, reaching 100 units a second each way (the C++ drag 50) and saying the box stays put.
 
 use egui::Ui;
@@ -40,6 +40,10 @@ fn steps(ui: &mut Ui, clouds: &mut CloudSettings) {
         "March a quarter of the pixels and fill the rest by depth: faster, softer at cloud edges";
     property_row(ui, "Half resolution", Some(tooltip), |ui| {
         toggle(ui, &mut clouds.half_resolution)
+    });
+    let tooltip = "The clouds dim the sun on what lies below them; the path tracer averages their drift in the wind";
+    property_row(ui, "Cloud shadows", Some(tooltip), |ui| {
+        toggle(ui, &mut clouds.shadows)
     });
 }
 

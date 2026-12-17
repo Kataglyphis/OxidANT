@@ -250,6 +250,7 @@ fn a_fixed_call_sequence_reads_freely_asks_before_acting_and_ends_in_words() {
         ]
     );
     assert_eq!(r.finish(), Some(AgentFinish::Stop));
+    assert!(!r.agent.ran_out_of_time());
     let last = r.model.seen.borrow().last().unwrap().clone();
     let answers: Vec<_> = last
         .iter()
@@ -316,6 +317,9 @@ fn the_step_budget_ends_a_model_that_keeps_calling() {
         (r.model.seen.borrow().len(), r.finish()),
         (3, Some(AgentFinish::Budget))
     );
+    assert!(!r.agent.ran_out_of_time(), "steps, not time, ended it");
+    r.clock.pass(AgentOptions::default().max_millis);
+    assert!(!r.agent.ran_out_of_time(), "judged at the end, not now");
 }
 
 #[test]
@@ -342,6 +346,7 @@ fn the_token_budget_caps_the_last_turn_and_ends_the_run() {
         })
         .collect();
     assert_eq!(steps, [10, 6, 2]);
+    assert!(!r.agent.ran_out_of_time(), "tokens, not time, ended it");
 }
 
 #[test]
@@ -360,6 +365,7 @@ fn the_time_budget_ends_the_run_between_moves() {
         3,
         "10 ms a turn and 1 ms a call pass 25 ms in the third turn"
     );
+    assert!(r.agent.ran_out_of_time());
 }
 
 #[test]
@@ -408,6 +414,10 @@ fn a_generation_its_own_time_budget_ends_ends_the_run_as_budget() {
         "not length: time cut it"
     );
     assert_eq!(r.clock.now_millis(), 120);
+    assert!(r.agent.ran_out_of_time());
+    // Judged at the end: time that passes after it does not turn the answer into a time-out, nor back.
+    r.clock.pass(1000);
+    assert!(r.agent.ran_out_of_time());
 }
 
 #[test]
@@ -572,4 +582,5 @@ fn the_timer_ends_a_generation_that_ignores_its_time_budget() {
     );
     assert!(!r.control.is_cancelled(), "the timer is no user's cancel");
     assert!(r.control.is_timed_out());
+    assert!(r.agent.ran_out_of_time());
 }

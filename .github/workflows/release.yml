@@ -100,9 +100,17 @@ jobs:
     uses: ./.github/workflows/windows-gpu-candidates.yml
     secrets: inherit
 
+  web-browser:
+    needs: version
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/web-browser.yml
+    secrets: inherit
+
   # needs: every lane, so one red or cancelled lane means no tag and no release.
   release:
-    needs: [linux-x64, linux-arm64, linux-riscv64, windows-x64, windows-arm64-cross, gpu-lin-nvidia, gpu-lin-amd, gpu-win]
+    needs: [linux-x64, linux-arm64, linux-riscv64, windows-x64, windows-arm64-cross, gpu-lin-nvidia, gpu-lin-amd, gpu-win, web-browser]
     permissions:
       contents: write
     uses: Kataglyphis/ANTfrastructure/.github/workflows/release-publish.yml@develop

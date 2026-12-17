@@ -56,6 +56,8 @@ pub enum Resource {
     Output,
     /// The clouds' 3D noise, generated on the first frame with clouds and kept.
     NoiseVolume,
+    /// The clouds' optical depth towards the sun, baked when the clouds or the sun change and kept.
+    CloudShadow,
     /// Premultiplied cloud colour and coverage, marched to `Depth`.
     CloudColor,
     /// The half-resolution march the upsample reads into `CloudColor`.

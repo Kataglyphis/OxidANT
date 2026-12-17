@@ -105,7 +105,7 @@ fn visuals() -> Visuals {
     visuals.faint_bg_color = pal::with_alpha(Color32::WHITE, 0.02);
     visuals.extreme_bg_color = pal::BASE;
     visuals.text_edit_bg_color = Some(pal::FRAME);
-    visuals.code_bg_color = pal::FRAME;
+    visuals.code.bg_color = pal::FRAME;
     visuals.warn_fg_color = pal::WARNING;
     visuals.error_fg_color = pal::DANGER;
     visuals.window_corner_radius = CornerRadius::same(WINDOW_RADIUS);

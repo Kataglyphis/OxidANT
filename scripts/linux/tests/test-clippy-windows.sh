@@ -30,8 +30,8 @@ case_env() {
   printf '%s\n' "$@" > "${work}/installed-targets"
 }
 
-# lint ARGS...: the script's output in ${work}/out, its status in ${work}/rc.
-lint() { suite_run env -i PATH="${bin}" SUITE_WORK="${work}" bash "${script}" "$@"; }
+# lint ARGS...: the script's output in ${work}/out, its status in ${work}/rc; the stubs stand in for the CI image.
+lint() { suite_run env -i PATH="${bin}" SUITE_WORK="${work}" KATAGLYPHIS_IN_CONTAINER=1 bash "${script}" "$@"; }
 
 t_case 'no mingw: the lint stops with a message and runs no apt-get'
 case_env no x86_64-pc-windows-gnu
