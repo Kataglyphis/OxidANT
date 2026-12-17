@@ -295,6 +295,8 @@ half, `bash scripts/linux/ci-container-steps.sh riscv64-test`, runs `cargo test 
 - **The arm64 lane runs natively on `ubuntu-26.04-arm`**, on request; `:latest` is a multi-arch index.
 - **Linux artifacts are named by `VERSION`, not by `github.ref_name`.** On a pull request the ref name is `<number>/merge`, `upload-artifact` refuses a `/` in a name, so a `/` in the name fails *Upload all artifacts* with the build, tests and package green.
 - **Every container step of the Linux lanes is one named step of `scripts/linux/ci-container-steps.sh`**; `reusable-linux.yml` runs exactly `bash scripts/linux/ci-container-steps.sh <step>`, so reproduce one the same way inside the image. Packaging is the exception: `scripts/linux/package-linux.sh`, run `--privileged` for flatpak-builder.
+- The x64 lane runs the Windows type check on every push, as one step after fmt-clippy. It installs nothing,
+  and the arm64 lane skips it.
 - The docs site is `docs.yml`'s, not a lane's. A red lane does not hold it back; a dead link does. How the
   site is built and checked: the hub's [docs sites](../third_party/ANTfrastructure/docs/docs-sites.md). Two rules
   are this repository's:
