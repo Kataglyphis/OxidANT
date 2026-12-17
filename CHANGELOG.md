@@ -32,6 +32,19 @@ on 2026-09-15, verbatim. Nothing was deleted.
   (aadfbaa4), the commit aws-lc-sys 0.48.0 vendors, and the policy's aws-lc-sys entry names them (owner decision).
 - `scripts/linux/clippy-windows.sh` installs mingw for aws-lc-sys's C now, not ring's.
 
+### Changed (2026-12-17, egui 0.38)
+
+- **The egui family moves from 0.37 to 0.38.1** (`egui`, `egui-winit`, `egui-wgpu` in `crates/gui` and
+  `crates/webgpu_renderer`), in one change because the three must agree; wgpu stays at 30. 0.38 moves
+  `Visuals::code_bg_color` into `Visuals::code` (`CodeVisuals::bg_color`); the renderer's theme sets it there.
+  The About modal names egui 0.38 (`EGUI_VERSION`, held to the manifest by a test).
+  The lock moves `vello_cpu`, `vello_common`, `glifo`, `harfrust`, `read-fonts`, `skrifa` and `fearless_simd`,
+  and gains `fearless_simd_macros`.
+- **The license policy follows.** The seven egui crates at 0.38.1 publish no license file; their entries in
+  `packaging/cargo-license-policy.json` take the originals from egui's commit 4c9460b6, which the crates name
+  and which is the 0.38.1 release on GitHub. Both texts are byte for byte the ones reviewed for 0.37.0, so
+  `packaging/licenses/cargo/emilk-egui-841a328ba2dd/` moves to `emilk-egui-4c9460b644b2/`.
+
 ### Changed (2026-12-16, CI runs in three tiers)
 
 - Tier 1: a PR or a `develop` push runs Linux x64 as one build: debug build, clippy, the wasm parity checks
