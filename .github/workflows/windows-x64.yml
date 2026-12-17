@@ -1,7 +1,7 @@
 # The container half is scripts/windows/Invoke-WindowsLane.ps1, which a local container run executes too.
 name: Windows x64 · build + test
 
-# On request only (third_party/ANTfrastructure/docs/branch-and-release-strategy.md): on-request.yml or by hand.
+# Nightly (nightly.yml), on request (on-request.yml), by hand, and on main through release.yml (docs/ci.md#tiers).
 on:
   workflow_dispatch:
   workflow_call:
@@ -51,9 +51,9 @@ jobs:
   prune-compiler-cache:
     name: Prune the compiler cache
     needs: build
-    # The save's own condition: pushes to the default branch only.
+    # The save's own condition: pushes and scheduled runs on the default branch only.
     if: >-
-      ${{ always() && github.event_name == 'push'
+      ${{ always() && (github.event_name == 'push' || github.event_name == 'schedule')
       && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 5

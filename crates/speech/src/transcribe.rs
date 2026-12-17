@@ -1,0 +1,271 @@
+//! Whisper base on candle: the log-mel front end, language detection and greedy decoding.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use candle_core::{DType, Device, IndexOp, Tensor};
+use candle_nn::VarBuilder;
+use candle_transformers::models::whisper::audio;
+use candle_transformers::models::whisper::model::Whisper;
+use candle_transformers::models::whisper::{
+    Config, EOT_TOKEN, NO_TIMESTAMPS_TOKEN, N_FFT, N_FRAMES, N_SAMPLES, SAMPLE_RATE, SOT_TOKEN,
+    TRANSCRIBE_TOKEN,
+};
+
+use crate::filters::mel_filters;
+use crate::tokens::Tokens;
+use crate::Error;
+
+/// The directory under the cache root that holds the three model files.
+const MODEL_SUBDIR: &str = "kataglyphis/whisper/base";
+
+/// A loaded Whisper model; load it once and transcribe as often as needed.
+pub struct Transcriber {
+    model: Whisper,
+    config: Config,
+    tokens: Tokens,
+    filters: Vec<f32>,
+    suppress: Vec<f32>,
+    device: Device,
+}
+
+impl Transcriber {
+    /// Builds the model from safetensors weights and the text of config.json and tokenizer.json.
+    pub fn new(weights: Vec<u8>, config_json: &str, tokenizer_json: &str) -> Result<Self, Error> {
+        let config: Config = serde_json::from_str(config_json)
+            .map_err(|err| Error::Model(format!("config.json: {err}")))?;
+        let tokens = Tokens::parse(tokenizer_json)?;
+        let device = Device::Cpu;
+        let vb = VarBuilder::from_buffered_safetensors(weights, DType::F32, &device)
+            .map_err(|err| Error::Model(format!("model.safetensors: {err}")))?;
+        let model = Whisper::load(&vb, config.clone())
+            .map_err(|err| Error::Model(format!("model.safetensors: {err}")))?;
+        let filters = mel_filters(config.num_mel_bins, N_FFT, SAMPLE_RATE);
+        let mut suppress = vec![0.0_f32; config.vocab_size];
+        for &id in &config.suppress_tokens {
+            if let Some(score) = suppress.get_mut(id as usize) {
+                *score = f32::NEG_INFINITY;
+            }
+        }
+        Ok(Self {
+            model,
+            config,
+            tokens,
+            filters,
+            suppress,
+            device,
+        })
+    }
+
+    /// Loads `model.safetensors`, `config.json` and `tokenizer.json` from a directory.
+    pub fn from_dir(dir: &Path) -> Result<Self, Error> {
+        let weights = read_file(&dir.join("model.safetensors"))?;
+        let config = read_text(&dir.join("config.json"))?;
+        let tokenizer = read_text(&dir.join("tokenizer.json"))?;
+        Self::new(weights, &config, &tokenizer)
+    }
+
+    /// Transcribes 16 kHz samples in 30-second windows; `None` for `language` detects it.
+    pub fn transcribe(&mut self, samples: &[f32], language: Option<&str>) -> Result<String, Error> {
+        let mut pieces = Vec::new();
+        for window in samples.chunks(N_SAMPLES) {
+            let mel = self.log_mel(window)?;
+            let audio = self.model.encoder.forward(&mel, true)?;
+            let language = self.language_token(&audio, language)?;
+            pieces.push(self.decode(&audio, language)?);
+        }
+        Ok(pieces
+            .join(" ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" "))
+    }
+
+    /// The 80 log-mel rows of one window, zero-padded to 30 s and cut to Whisper's 3000 frames.
+    fn log_mel(&self, window: &[f32]) -> Result<Tensor, Error> {
+        let mut padded = window.to_vec();
+        padded.resize(N_SAMPLES, 0.0);
+        let n_mels = self.config.num_mel_bins;
+        let values = audio::pcm_to_mel(&self.config, padded.as_slice(), self.filters.as_slice());
+        let frames = values.len().checked_div(n_mels).unwrap_or(0);
+        let mel =
+            Tensor::from_vec(values, (n_mels, frames), &self.device)?.narrow(1, 0, N_FRAMES)?;
+        Ok(mel.unsqueeze(0)?)
+    }
+
+    fn language_token(&mut self, audio: &Tensor, code: Option<&str>) -> Result<u32, Error> {
+        match code {
+            Some(code) => self
+                .tokens
+                .special(&format!("<|{code}|>"))
+                .ok_or_else(|| Error::Transcribe(format!("the model has no language `{code}`"))),
+            None => {
+                let sot = self.special(SOT_TOKEN)?;
+                let logits = self.next_logits(audio, &[sot], true)?;
+                let score = |id: &u32| {
+                    logits
+                        .get(*id as usize)
+                        .copied()
+                        .unwrap_or(f32::NEG_INFINITY)
+                };
+                self.tokens
+                    .language_ids()
+                    .into_iter()
+                    .max_by(|a, b| score(a).total_cmp(&score(b)))
+                    .ok_or_else(|| {
+                        Error::Model(
+                            "tokenizer.json has no language tokens: only multilingual models"
+                                .to_owned(),
+                        )
+                    })
+            }
+        }
+    }
+
+    /// Greedy decoding after the prompt `<|sot|><|language|><|transcribe|><|notimestamps|>`.
+    fn decode(&mut self, audio: &Tensor, language: u32) -> Result<String, Error> {
+        let eot = self.special(EOT_TOKEN)?;
+        let prompt = [
+            self.special(SOT_TOKEN)?,
+            language,
+            self.special(TRANSCRIBE_TOKEN)?,
+            self.special(NO_TIMESTAMPS_TOKEN)?,
+        ];
+        let mut tokens = prompt.to_vec();
+        while tokens.len() < self.config.max_target_positions {
+            let flush = tokens.len() == prompt.len();
+            let logits = self.next_logits(audio, &tokens, flush)?;
+            let Some(next) = best_token(&logits, &self.suppress) else {
+                break;
+            };
+            tokens.push(next);
+            if next == eot {
+                break;
+            }
+        }
+        Ok(self.tokens.decode(&tokens[prompt.len()..]))
+    }
+
+    /// The decoder's scores for the token after `tokens`; `flush` starts a new cache.
+    fn next_logits(
+        &mut self,
+        audio: &Tensor,
+        tokens: &[u32],
+        flush: bool,
+    ) -> Result<Vec<f32>, Error> {
+        let input = Tensor::new(tokens, &self.device)?.unsqueeze(0)?;
+        let ys = self.model.decoder.forward(&input, audio, flush)?;
+        let (_, seq, _) = ys.dims3()?;
+        let last = self.model.decoder.final_linear(&ys.i((..1, seq - 1..))?)?;
+        Ok(last.i(0)?.i(0)?.to_vec1::<f32>()?)
+    }
+
+    fn special(&self, content: &str) -> Result<u32, Error> {
+        self.tokens
+            .special(content)
+            .ok_or_else(|| Error::Model(format!("tokenizer.json has no {content}")))
+    }
+}
+
+/// The highest-scoring token, with the suppressed tokens' -infinity added in.
+fn best_token(logits: &[f32], suppress: &[f32]) -> Option<u32> {
+    logits
+        .iter()
+        .zip(suppress)
+        .map(|(score, penalty)| score + penalty)
+        .enumerate()
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .and_then(|(id, _)| u32::try_from(id).ok())
+}
+
+/// The directory with the model files: `STT_MODEL_DIR`, else the cache path the README names.
+pub fn default_model_dir() -> Result<PathBuf, Error> {
+    model_dir_from(
+        std::env::var_os("STT_MODEL_DIR"),
+        std::env::var_os("XDG_CACHE_HOME"),
+        std::env::var_os("HOME"),
+    )
+}
+
+fn model_dir_from(
+    model_dir: Option<OsString>,
+    cache_home: Option<OsString>,
+    home: Option<OsString>,
+) -> Result<PathBuf, Error> {
+    if let Some(dir) = model_dir {
+        return Ok(PathBuf::from(dir));
+    }
+    cache_home
+        .map(PathBuf::from)
+        .or_else(|| home.map(|home| PathBuf::from(home).join(".cache")))
+        .map(|cache| cache.join(MODEL_SUBDIR))
+        .ok_or_else(|| {
+            Error::Model("set STT_MODEL_DIR: neither XDG_CACHE_HOME nor HOME is set".to_owned())
+        })
+}
+
+fn read_file(path: &Path) -> Result<Vec<u8>, Error> {
+    std::fs::read(path).map_err(|source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+fn read_text(path: &Path) -> Result<String, Error> {
+    std::fs::read_to_string(path).map_err(|source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn os(text: &str) -> Option<OsString> {
+        Some(OsString::from(text))
+    }
+
+    #[test]
+    fn the_model_dir_comes_from_the_environment_in_order() {
+        let at_cache = PathBuf::from("/cache").join(MODEL_SUBDIR);
+        let at_home = PathBuf::from("/home/u/.cache").join(MODEL_SUBDIR);
+        assert_eq!(
+            model_dir_from(os("/m"), os("/cache"), os("/home/u")).unwrap(),
+            PathBuf::from("/m")
+        );
+        assert_eq!(
+            model_dir_from(None, os("/cache"), os("/home/u")).unwrap(),
+            at_cache
+        );
+        assert_eq!(model_dir_from(None, None, os("/home/u")).unwrap(), at_home);
+        assert!(matches!(
+            model_dir_from(None, None, None),
+            Err(Error::Model(_))
+        ));
+    }
+
+    #[test]
+    fn suppressed_tokens_never_win() {
+        assert_eq!(
+            best_token(&[0.1, 0.9, 0.5], &[0.0, f32::NEG_INFINITY, 0.0]),
+            Some(2)
+        );
+        assert_eq!(best_token(&[], &[]), None);
+    }
+
+    #[test]
+    fn a_missing_model_directory_is_an_io_error() {
+        let missing = Path::new("/nonexistent/kataglyphis/whisper/base");
+        assert!(matches!(
+            Transcriber::from_dir(missing),
+            Err(Error::Io { .. })
+        ));
+    }
+
+    #[test]
+    fn a_config_that_is_not_whisper_is_refused() {
+        let refused = Transcriber::new(vec![0; 8], "{}", "{}");
+        assert!(matches!(refused, Err(Error::Model(_))));
+    }
+}

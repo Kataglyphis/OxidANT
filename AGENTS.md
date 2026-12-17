@@ -22,11 +22,11 @@ the workspace and the root package `oxidant`, a `cdylib`/`staticlib`/`rlib` libr
 | `scripts/linux/`, `scripts/windows/` | Thin wrappers over hub drivers, plus this repo's checks |
 | `third_party/` | The submodules `ANTfrastructure` and `ModelANT`, and the vendored crates, each with a `PATCHED.md` |
 
-Crates: `crates/accel_bridge`, `crates/assets`, `crates/bridge_support`, `crates/burn_demos`, `crates/cli`,
-`crates/core`, `crates/cxx_bridge`, `crates/esp32`, `crates/esp32-protocol`, `crates/esp32-protocol-web`,
-`crates/gui`, `crates/inference`, `crates/media`, `crates/observant`, `crates/py_bridge`,
-`crates/render_core`, `crates/telemetry`, `crates/text`, `crates/text_web`, `crates/vision_core`,
-`crates/vision_core_web`, `crates/webgpu_renderer`.
+Crates from A to E: `crates/accel_bridge`, `crates/assets`, `crates/bridge_support`, `crates/burn_demos`,
+`crates/cli`, `crates/core`, `crates/cxx_bridge`, `crates/esp32`, `crates/esp32-protocol`,
+`crates/esp32-protocol-web`, `crates/etc2_decode`. From G to W: `crates/gui`, `crates/inference`, `crates/media`,
+`crates/observant`, `crates/py_bridge`, `crates/render_core`, `crates/speech`, `crates/telemetry`, `crates/text`,
+`crates/text_web`, `crates/vision_core`, `crates/vision_core_web`, `crates/webgpu_renderer`.
 
 ## 2. What ANTfrastructure owns — links only
 
@@ -139,7 +139,7 @@ For a CI-image row, prefix the command with `bash scripts/linux/run-in-container
   `powershell-quality.yml`, `python-static.yml`, `python-refactor.yml`, `code-quality-report.yml`,
   `security-audit.yml`, `ort-license-mutations.yml`, `rust-mutants.yml`, `settings-sweep.yml`,
   `renovate-entrypoint.yml`, `submodule-pins.yml`, `linux-x64-amd-gpu.yml`, `linux-nvidia-gpu.yml`,
-  `linux-nvidia-gpu-build.yml`, `windows-gpu-candidates.yml`.
+  `linux-nvidia-gpu-build.yml`, `windows-gpu-candidates.yml`. Also `nightly.yml` and `codeql.yml`.
 
 ## 6. Docs owned by this repo
 

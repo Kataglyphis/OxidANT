@@ -5,7 +5,9 @@ use std::sync::Arc;
 use crate::asset::basis::{basis_target, retarget_basis, rgba8_levels as basis_rgba8_levels};
 use crate::context::GpuContext;
 use crate::render::texture_stream::{ChainLevel, LevelBytes, LevelChain};
-use crate::scene::{CompressedFormat, CompressedTexture, CpuSampler, CpuTexture, CpuWrap};
+use crate::scene::{
+    AstcBlock, CompressedFormat, CompressedTexture, CpuSampler, CpuTexture, CpuWrap,
+};
 
 pub(crate) fn create_sampler(device: &wgpu::Device, desc: &CpuSampler) -> wgpu::Sampler {
     let wrap = |mode: CpuWrap| match mode {
@@ -62,14 +64,37 @@ pub(crate) fn compressed_wgpu_format(format: CompressedFormat, srgb: bool) -> wg
         (F::Bc7RgbaUnorm, true) => wgpu::TextureFormat::Bc7RgbaUnormSrgb,
         (F::Etc2Rgba8Unorm, false) => wgpu::TextureFormat::Etc2Rgba8Unorm,
         (F::Etc2Rgba8Unorm, true) => wgpu::TextureFormat::Etc2Rgba8UnormSrgb,
-        (F::Astc4x4RgbaUnorm, false) => wgpu::TextureFormat::Astc {
-            block: wgpu::AstcBlock::B4x4,
-            channel: wgpu::AstcChannel::Unorm,
+        (F::Etc2Rgb8Unorm, false) => wgpu::TextureFormat::Etc2Rgb8Unorm,
+        (F::Etc2Rgb8Unorm, true) => wgpu::TextureFormat::Etc2Rgb8UnormSrgb,
+        (F::Etc2Rgb8A1Unorm, false) => wgpu::TextureFormat::Etc2Rgb8A1Unorm,
+        (F::Etc2Rgb8A1Unorm, true) => wgpu::TextureFormat::Etc2Rgb8A1UnormSrgb,
+        (F::Astc(block), srgb) => wgpu::TextureFormat::Astc {
+            block: wgpu_astc_block(block),
+            channel: if srgb {
+                wgpu::AstcChannel::UnormSrgb
+            } else {
+                wgpu::AstcChannel::Unorm
+            },
         },
-        (F::Astc4x4RgbaUnorm, true) => wgpu::TextureFormat::Astc {
-            block: wgpu::AstcBlock::B4x4,
-            channel: wgpu::AstcChannel::UnormSrgb,
-        },
+    }
+}
+
+fn wgpu_astc_block(block: AstcBlock) -> wgpu::AstcBlock {
+    match block {
+        AstcBlock::B4x4 => wgpu::AstcBlock::B4x4,
+        AstcBlock::B5x4 => wgpu::AstcBlock::B5x4,
+        AstcBlock::B5x5 => wgpu::AstcBlock::B5x5,
+        AstcBlock::B6x5 => wgpu::AstcBlock::B6x5,
+        AstcBlock::B6x6 => wgpu::AstcBlock::B6x6,
+        AstcBlock::B8x5 => wgpu::AstcBlock::B8x5,
+        AstcBlock::B8x6 => wgpu::AstcBlock::B8x6,
+        AstcBlock::B8x8 => wgpu::AstcBlock::B8x8,
+        AstcBlock::B10x5 => wgpu::AstcBlock::B10x5,
+        AstcBlock::B10x6 => wgpu::AstcBlock::B10x6,
+        AstcBlock::B10x8 => wgpu::AstcBlock::B10x8,
+        AstcBlock::B10x10 => wgpu::AstcBlock::B10x10,
+        AstcBlock::B12x10 => wgpu::AstcBlock::B12x10,
+        AstcBlock::B12x12 => wgpu::AstcBlock::B12x12,
     }
 }
 
@@ -217,16 +242,17 @@ fn compressed_upload_problem(
     use CompressedFormat as F;
     let family = match compressed.format {
         F::Bc1RgbaUnorm | F::Bc3RgbaUnorm | F::Bc5RgUnorm | F::Bc7RgbaUnorm => "BC",
-        F::Etc2Rgba8Unorm => "ETC2",
-        F::Astc4x4RgbaUnorm => "ASTC",
+        F::Etc2Rgba8Unorm | F::Etc2Rgb8Unorm | F::Etc2Rgb8A1Unorm => "ETC2",
+        F::Astc(_) => "ASTC",
     };
     if !blocks.samples(compressed.format) {
         return Some(format!("the adapter has no {family} support"));
     }
-    // WebGPU requires a block-compressed texture's base to be whole 4x4 blocks.
-    if !texture.width.is_multiple_of(4) || !texture.height.is_multiple_of(4) {
+    // WebGPU requires a block-compressed texture's base to be whole blocks.
+    let (block_w, block_h) = compressed.format.block_extent();
+    if !texture.width.is_multiple_of(block_w) || !texture.height.is_multiple_of(block_h) {
         return Some(format!(
-            "its {}x{} base is not whole 4x4 blocks",
+            "its {}x{} base is not whole {block_w}x{block_h} blocks",
             texture.width, texture.height
         ));
     }
@@ -635,14 +661,18 @@ mod tests {
     fn as_texture_chain(chain: &LevelChain) -> (ChainFormat, Vec<(u32, u32, Vec<u8>)>) {
         use CompressedFormat as F;
         let format = if chain.format.is_compressed() {
-            let all = [
+            let all: Vec<F> = [
                 F::Bc1RgbaUnorm,
                 F::Bc3RgbaUnorm,
                 F::Bc5RgUnorm,
                 F::Bc7RgbaUnorm,
                 F::Etc2Rgba8Unorm,
-                F::Astc4x4RgbaUnorm,
-            ];
+                F::Etc2Rgb8Unorm,
+                F::Etc2Rgb8A1Unorm,
+            ]
+            .into_iter()
+            .chain(AstcBlock::ALL.map(F::Astc))
+            .collect();
             let same = |f: &F| {
                 compressed_wgpu_format(*f, false).remove_srgb_suffix()
                     == chain.format.remove_srgb_suffix()
@@ -828,7 +858,20 @@ mod tests {
                 wgpu::TextureFormat::Etc2Rgba8UnormSrgb,
             ),
             (
-                F::Astc4x4RgbaUnorm,
+                F::Etc2Rgb8A1Unorm,
+                true,
+                wgpu::TextureFormat::Etc2Rgb8A1UnormSrgb,
+            ),
+            (
+                F::Astc(AstcBlock::B5x5),
+                false,
+                wgpu::TextureFormat::Astc {
+                    block: wgpu::AstcBlock::B5x5,
+                    channel: wgpu::AstcChannel::Unorm,
+                },
+            ),
+            (
+                F::Astc(AstcBlock::B4x4),
                 true,
                 wgpu::TextureFormat::Astc {
                     block: wgpu::AstcBlock::B4x4,
@@ -844,7 +887,12 @@ mod tests {
                 Some(format.block_bytes()),
                 "{format:?}"
             );
-            assert_eq!(expected.block_dimensions(), (4, 4), "{format:?}");
+            let (block_w, block_h) = format.block_extent();
+            assert_eq!(
+                expected.block_dimensions(),
+                (block_w, block_h),
+                "{format:?}"
+            );
         }
     }
 

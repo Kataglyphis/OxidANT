@@ -13,6 +13,75 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-16, CI runs in three tiers)
+
+- Tier 1: a PR or a `develop` push runs Linux x64 as one build: debug build, clippy, the wasm parity checks
+  and the tests. Coverage, the release build, the packages, the clean-host check, the benchmarks and the Linux
+  Pester run moved to the full lane. It measured about 42 job-minutes per PR.
+- Tier 2: the new `nightly.yml` runs at 01:23 UTC when `develop` moved. It runs the full Linux x64 lane,
+  `ort-license-mutations.yml`, Windows x64, the docs site and its publish, then `code-quality-report.yml`.
+  A PR or a `develop` push skips both reports' job; a push to `main` runs it. `quality-report.toml` reads its lane rows from `nightly.yml`.
+- `docs.yml` builds the guides without rustdoc on a PR and publishes from the nightly run and from `main`.
+- `codeql.yml` replaces GitHub's default setup, about 244 job-minutes a day: Sundays and on a push to `main`.
+- `release.yml` runs `web-browser.yml` as well.
+- `on-request.yml` has a group per run that never cancels, so each lane's own group still decides which request wins.
+- `docs.yml` has a group per ref that never cancels, so a publish never stops half-way.
+
+### Changed (2026-12-16, CI runs a commit once and drops superseded runs)
+
+- `code-quality-report.yml` and `ort-license-mutations.yml` run on a push only to `main` and `develop`; a PR
+  branch runs through `pull_request`. Before, every PR commit ran both twice.
+- `code-quality-report.yml`, `ort-license-mutations.yml`, `lint-gates.yml`, `powershell-quality.yml`,
+  `python-static.yml`, `security-audit.yml` and `renovate-entrypoint.yml` group on the ref and cancel a
+  superseded run, except on `develop`, as `linux-x64.yml` does.
+
+### Added (2026-12-16, speech to text reaches the app through the bridge)
+
+- `src/api/speech.rs`: `transcribe_wav(path, language)` runs `kataglyphis_speech`'s Whisper base on the CPU over a 16-bit
+  PCM mono WAV and returns the transcript. The model loads once and stays loaded. Desktop only; elsewhere it returns an error.
+- `kataglyphis_speech` is a desktop-only dependency of the root package. The test in `src/api/speech.rs` reads
+  `STT_TEST_WAV` and passes with SKIP when it is not set.
+
+### Added (2026-12-16, a CPU speech-to-text proof: Whisper base on candle)
+
+- `crates/speech` (`kataglyphis_speech`): a 16-bit PCM mono WAV reader, a windowed-sinc resampler to 16 kHz, the Whisper log-mel front end (candle's `pcm_to_mel` with librosa's Slaney filters) and greedy decoding of Whisper base on the CPU. The `transcribe` binary prints a file's transcript.
+- The model stays out of the repository: `crates/speech/README.md` downloads the three `openai/whisper-base` files to the cache and checks them.
+- `scripts/linux/record-test-sentence.sh` records a test sentence with arecord. The recording test runs only when `STT_TEST_WAV` is set, and skips otherwise.
+
+### Added (2026-12-16, ETC2 RGB8 and RGB8A1 and every ASTC footprint load as stored and decode on the CPU)
+
+- `ktx2_loader` takes vkFormats 147 to 150 (ETC2 RGB8 and RGB8A1) and 157 to 184 (every ASTC footprint, UNORM and SRGB)
+  as stored blocks. They decode to RGBA8 on the CPU on every adapter: `BlockSupport::samples` keeps them off the block
+  path until a device that samples them verifies their native upload. ASTC 4x4 keeps its native path.
+- `CompressedFormat` gains `Etc2Rgb8Unorm`, `Etc2Rgb8A1Unorm` and `Astc(AstcBlock)`, which replaces `Astc4x4RgbaUnorm`.
+  `AstcBlock` names the 14 footprints, `block_extent` gives a format's block size, and `decode_level` and the level
+  arithmetic use it. The wgpu mapping covers the new formats, so a later native upload needs no new mapping.
+- `etc2_decode` decodes RGB8 (`etc2_rgb8_block`) and RGB8A1 (`etc2_rgb8a1_block`). A punch-through block has no individual
+  mode, because bit 33 is its opaque bit. Unset, that bit selects the specification's Table 136 and Table 138 and makes
+  index 2 transparent black (in T and H mode, paint colour 2). Planar ignores it. The tests use the specification's
+  worked example and the T, H and planar vectors with bit 33 changed.
+- ASTC blocks of every footprint decode through basisu's ASTC decoder, which takes the footprint as an argument.
+  The `bc_decode` tests check a void-extent block in every footprint, with a partial block at the edge.
+
+### Fixed (2026-12-16, the split-frame test traces a frame the planner still splits)
+
+- `path_tracing_splits_a_frame_without_changing_its_mean` renders 192 pixels a side. At 64 the frame's eight
+  samples fit one dispatch since the planner traces such a frame whole, so the test failed on every adapter.
+
+### Changed (2026-12-16, the ETC2 decoder is its own crate)
+
+- `etc2_decode` moves from `kataglyphis_assets` to `crates/etc2_decode` (`kataglyphis_etc2_decode`), which has no dependencies.
+  `assets` depends on it and `bc_decode::decode_level` calls it as before. The bridge links it through `assets`: one runtime
+  package more, so the consumer's runtime package budget goes from 62 to 63.
+- The stored-level test moves to `bc_decode`; the mode and layout tests stay with the decoder. This reverses the
+  2026-12-05 choice to keep the decoder in `assets` without a new crate, by the owner's decision.
+
+### Fixed (2026-12-16, the MSI and the MSIX carry the VC++ runtime's notice: ANTfrastructure CON302)
+
+- The MSI and the MSIX ship `licenses\msvc-runtime\` as the bundle and the NSIS setup do, and the build reads each
+  package back for `Redist.txt` (`Assert-PackageMsvcRuntimeNotice`). Until now only the bundle and the setup carried
+  the notice. `NsisSetupWiring.Tests.ps1` pins the wiring.
+
 ### Changed (2026-12-16, the path tracer traces a frame that fits the segment budget in one dispatch)
 
 - `dispatch::plan` returns one whole-frame dispatch when every sample of every pixel fits `DISPATCH_SEGMENTS`
