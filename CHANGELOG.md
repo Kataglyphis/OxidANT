@@ -13,6 +13,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-17, tract 0.23.11)
+
+- **The tract family moves from 0.23.8 to 0.23.11** (`tract-onnx`, exact, in `crates/inference/Cargo.toml`).
+- **The clang-cl patch moves with it.** tract pins `tract-linalg` exactly, so the 0.23.8 copy fell out of the
+  graph (`[[patch.unused]]`) and the registry crate came back, whose `build.rs` still hands clang-cl MASM for
+  the AVX-512 VNNI kernels. `third_party/tract-linalg-0.23.11` is the published 0.23.11 crate (sha256
+  `5fd17d85…6972`) with the same one-line `build.rs` change; `PATCHED.md`, the root `[patch.crates-io]`,
+  `.gitattributes`, the Renovate rule and the docs name the new directory.
+- `packaging/cargo-license-policy.json` moves `tract-extra` and `tract-transformers` to 0.23.11. Both ship no
+  license file and name tract commit e0b59803; its `LICENSE`, `LICENSE-APACHE` and `LICENSE-MIT` are byte for
+  byte the texts reviewed at 248335349c0f, so the vendored directory moves to `sonos-tract-e0b5980363b8`.
+
 ### Changed (2026-12-17, ureq 3.6 and aws-lc-rs as the TLS provider)
 
 - **ureq moves from 3.5.0 to 3.6.0** (lockfile; `ureq-proto` 0.7.2, `rustls` 0.23.49). 3.6 makes aws-lc-rs the
