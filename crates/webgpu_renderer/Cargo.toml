@@ -27,7 +27,7 @@ gltf = { version = "1", features = ["import", "guess_mime_type", "KHR_lights_pun
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tga"] }
 egui = "0.38"
 egui-wgpu = "0.38"
-egui-winit = { version = "0.37", default-features = false }
+egui-winit = { version = "0.38", default-features = false }
 
 [dev-dependencies]
 criterion = { workspace = true }
