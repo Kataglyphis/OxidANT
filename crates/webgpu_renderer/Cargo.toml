@@ -26,7 +26,7 @@ gltf = { version = "1", features = ["import", "guess_mime_type", "KHR_lights_pun
 # The skybox's PNG faces and an in-memory OBJ's textures; gltf already builds this crate and JPEG, BMP and TGA add no crate.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tga"] }
 egui = "0.38"
-egui-wgpu = "0.37"
+egui-wgpu = "0.38"
 egui-winit = { version = "0.37", default-features = false }
 
 [dev-dependencies]

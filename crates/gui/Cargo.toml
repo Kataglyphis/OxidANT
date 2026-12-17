@@ -25,7 +25,7 @@ bytemuck = { version = "1.25", features = ["derive"] }
 egui = { version = "0.38", features = ["default_fonts"] }
 egui-winit = { version = "0.37" }
 # Its defaults turn wgpu's GL backend back on.
-egui-wgpu = { version = "0.37", default-features = false }
+egui-wgpu = { version = "0.38", default-features = false }
 sysinfo = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
