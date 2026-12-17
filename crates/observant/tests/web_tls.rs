@@ -10,7 +10,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::rustls::pki_types::pem::PemObject as _;
 use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
-use tokio_rustls::rustls::{crypto::ring, ClientConfig, RootCertStore};
+use tokio_rustls::rustls::{crypto::aws_lc_rs, ClientConfig, RootCertStore};
 
 #[path = "common_tls/mod.rs"]
 mod common_tls;
@@ -42,7 +42,7 @@ async fn a_client_trusting_the_certificate_gets_healthz_over_https() {
     roots
         .add(CertificateDer::from_pem_file(&pair.cert).unwrap())
         .unwrap();
-    let config = ClientConfig::builder_with_provider(Arc::new(ring::default_provider()))
+    let config = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
         .with_safe_default_protocol_versions()
         .unwrap()
         .with_root_certificates(roots)

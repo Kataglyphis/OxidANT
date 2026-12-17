@@ -23,7 +23,7 @@ usage_error() {
 
 cli_args_parse 'a crate name' usage usage_error --package=package -- "$@"
 
-# ring compiles C for the target; nothing else here needs a Windows toolchain.
+# aws-lc-sys compiles C for the target; nothing else here needs a Windows toolchain.
 if ! command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
   apt-get update -qq
   apt-get install -y -qq gcc-mingw-w64-x86-64 >/dev/null
