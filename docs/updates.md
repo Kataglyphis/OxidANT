@@ -22,7 +22,7 @@ regardless of `.gitmodules branch =`. It initializes a missing checkout, rewrite
 `Cargo.toml` values and refreshes `Cargo.lock`; it stages and commits nothing.
 Report and dry-run do not clone, so they need the hub checkout already initialized.
 `.github/renovate.json` skips Cargo scans inside the two documented patched crates under
-`third_party/`: `tract-linalg-0.23.8` and `burn-dispatch-0.22.1`.
+`third_party/`: `tract-linalg-0.23.11` and `burn-dispatch-0.22.1`.
 None is a submodule. Dependabot is off.
 
 The `burn-dispatch` patch keeps the deprecated Torch backend unavailable. Burn demos use Flex;

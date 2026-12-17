@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-17, tract 0.23.11)
+
+- tract moves to 0.23.11. 0.23.11's `build.rs` still hands clang-cl MASM for its AVX-512 VNNI
+  kernels, so `third_party/tract-linalg-0.23.11` replaces the 0.23.8 copy with the same one-line
+  change (`PATCHED.md`); `Cargo.lock` keeps no `[[patch.unused]]`.
+- `tract-extra` and `tract-transformers` 0.23.11 ship no license file: their policy entries now
+  name the texts at tract's `e0b5980363b8`, byte-identical to the 0.23.8 commit's.
+
 ### Changed (2026-12-16, CI runs in three tiers)
 
 - Tier 1: a PR or a `develop` push runs Linux x64 as one build: debug build, clippy, the wasm parity checks
