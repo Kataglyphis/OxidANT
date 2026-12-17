@@ -13,6 +13,25 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-17, ureq 3.6 and aws-lc-rs as the TLS provider)
+
+- **ureq moves from 3.5.0 to 3.6.0** (lockfile; `ureq-proto` 0.7.2, `rustls` 0.23.49). 3.6 makes aws-lc-rs the
+  provider behind its `rustls` feature, and rustls 0.23.49 deprecates `crypto::ring::default_provider`, which
+  failed clippy on the page's TLS. The owner chose aws-lc-rs over allowing the deprecation (2026-12-17).
+- **aws-lc-rs is the one rustls provider.** `kataglyphis_text` and `kataglyphis_observant` keep ureq's `rustls`
+  feature, so the endpoint, the model download and the webhook use aws-lc-rs; the page's TLS
+  (`tokio-rustls` with `aws_lc_rs`, `tls::acceptor`) and `tests/web_tls.rs` use it too. ring left the
+  workspace's graph. `aws-lc-sys` 0.48.0 builds AWS-LC's C on every native target, with its pregenerated
+  bindings and, on Windows x64, its prebuilt NASM objects; no target in the wasm32 graph pulls it.
+- A test in each crate sends a request to an `https://` URL: without a provider ureq 3.6 panics there.
+- `packaging/cargo-license-policy.json` reviews `aws-lc-rs` 1.20.0 and `aws-lc-sys` 0.48.0 over the license
+  files their crates.io archives ship: AWS-LC's license map with its copyright lines and full texts, and
+  fiat-crypto's MIT text.
+- The archive's license map points to s2n-bignum's and Jitter Entropy's own license files, which it does not
+  ship; both are compiled in. `packaging/licenses/cargo/aws-aws-lc-aadfbaa4c5d9/` holds them from aws-lc v5.16.0
+  (aadfbaa4), the commit aws-lc-sys 0.48.0 vendors, and the policy's aws-lc-sys entry names them (owner decision).
+- `scripts/linux/clippy-windows.sh` installs mingw for aws-lc-sys's C now, not ring's.
+
 ### Changed (2026-12-17, egui 0.38)
 
 - **The egui family moves from 0.37 to 0.38.1** (`egui`, `egui-winit`, `egui-wgpu` in `crates/gui` and

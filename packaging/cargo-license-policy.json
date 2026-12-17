@@ -23,6 +23,46 @@
         }
       ]
     },
+    "aws-lc-rs@1.20.0": {
+      "reviewed_expression": "ISC AND (Apache-2.0 OR ISC)",
+      "files": [
+        {
+          "root": "package",
+          "path": "LICENSE",
+          "sha256": "b50b376e7d24a0598488b730c3034ffcd0b58dd36c0913a24b9903a3cfd04bf7",
+          "provenance": "crates.io archive aws-lc-rs@1.20.0: the Apache-2.0 and ISC texts under its SPDX line; rustls's crypto provider for ureq and the page's TLS"
+        }
+      ]
+    },
+    "aws-lc-sys@0.48.0": {
+      "reviewed_expression": "ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)",
+      "files": [
+        {
+          "root": "package",
+          "path": "LICENSE",
+          "sha256": "728536b4160e051f86d7c9c388f704866b3d512cd7df97ac3516c65279523c4e",
+          "provenance": "crates.io archive aws-lc-sys@0.48.0: AWS-LC's license map (BoringSSL, OpenSSL, mlkem-native, mldsa-native, fiat, s2n-bignum, Jitter Entropy) with its copyright lines and the full Apache-2.0, ISC, MIT, BSD-3-Clause and MIT-0 texts; it points to s2n-bignum's and Jitter Entropy's own license files, which the archive does not ship; both come from aws-lc v5.16.0 below"
+        },
+        {
+          "root": "package",
+          "path": "aws-lc/third_party/fiat/LICENSE",
+          "sha256": "43e358d7b6eb109d0f51f7b3a090fd82607965767c25fadee39e922475de2061",
+          "provenance": "crates.io archive aws-lc-sys@0.48.0: fiat-crypto's MIT text, which LICENSE points to"
+        },
+        {
+          "root": "workspace",
+          "path": "packaging/licenses/cargo/aws-aws-lc-aadfbaa4c5d9/LICENSE.s2n-bignum",
+          "sha256": "41c6380384dc6065456d01405ef0b43e5fe39ba1bccc4ec67801cc66142728e5",
+          "provenance": "https://github.com/aws/aws-lc/blob/aadfbaa4c5d9ca44715cba9848157354c56c21bb/third_party/s2n-bignum/s2n-bignum-imported/LICENSE (tag v5.16.0, the aws-lc that aws-lc-sys@0.48.0 vendors): s2n-bignum's Apache-2.0, ISC and MIT-0 texts, which LICENSE points to and the crate archive does not ship"
+        },
+        {
+          "root": "workspace",
+          "path": "packaging/licenses/cargo/aws-aws-lc-aadfbaa4c5d9/LICENSE.jitterentropy",
+          "sha256": "088d208b9d22530691f1e9406a85dd7f6f5a42e3cf23d3d6df6582408e3840f7",
+          "provenance": "https://github.com/aws/aws-lc/blob/aadfbaa4c5d9ca44715cba9848157354c56c21bb/third_party/jitterentropy/jitterentropy-library/LICENSE (tag v5.16.0, the aws-lc that aws-lc-sys@0.48.0 vendors): Jitter Entropy's BSD-style text with its copyright line, which LICENSE points to and the crate archive does not ship"
+        }
+      ]
+    },
     "bevy_mikktspace@1.0.0": {
       "reviewed_expression": "Zlib AND (MIT OR Apache-2.0)",
       "files": [

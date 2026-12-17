@@ -482,6 +482,33 @@ mod tests {
     }
 
     #[test]
+    fn an_https_receiver_is_reached_over_aws_lc() {
+        // ureq 3.6 panics on https without a provider; a plain HTTP reply fails the handshake instead.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("https://{}/hook", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let mut stream = accept_within(&listener, Duration::from_secs(5));
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        });
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(2)))
+            .build()
+            .into();
+        let retry = Retry {
+            delays: &[],
+            max_age: Duration::from_secs(60),
+        };
+        deliver(
+            &agent,
+            &url,
+            Instant::now(),
+            &serde_json::json!({"event": "arrived"}),
+            retry,
+        );
+        server.join().unwrap();
+    }
+
+    #[test]
     fn an_event_older_than_its_limit_is_dropped_untried() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/hook", listener.local_addr().unwrap());
