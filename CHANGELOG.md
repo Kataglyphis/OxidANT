@@ -18,6 +18,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - **The egui family moves from 0.37 to 0.38.1** (`egui`, `egui-winit`, `egui-wgpu` in `crates/gui` and
   `crates/webgpu_renderer`), in one change because the three must agree; wgpu stays at 30. 0.38 moves
   `Visuals::code_bg_color` into `Visuals::code` (`CodeVisuals::bg_color`); the renderer's theme sets it there.
+  The About modal names egui 0.38 (`EGUI_VERSION`, held to the manifest by a test).
   The lock moves `vello_cpu`, `vello_common`, `glifo`, `harfrust`, `read-fonts`, `skrifa` and `fearless_simd`,
   and gains `fearless_simd_macros`.
 - **The license policy follows.** The seven egui crates at 0.38.1 publish no license file; their entries in
