@@ -27,6 +27,9 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `packaging/cargo-license-policy.json` reviews `aws-lc-rs` 1.20.0 and `aws-lc-sys` 0.48.0 over the license
   files their crates.io archives ship: AWS-LC's license map with its copyright lines and full texts, and
   fiat-crypto's MIT text.
+- The archive's license map points to s2n-bignum's and Jitter Entropy's own license files, which it does not
+  ship; both are compiled in. `packaging/licenses/cargo/aws-aws-lc-aadfbaa4c5d9/` holds them from aws-lc v5.16.0
+  (aadfbaa4), the commit aws-lc-sys 0.48.0 vendors, and the policy's aws-lc-sys entry names them (owner decision).
 - `scripts/linux/clippy-windows.sh` installs mingw for aws-lc-sys's C now, not ring's.
 
 ### Changed (2026-12-16, CI runs in three tiers)
