@@ -625,47 +625,47 @@
         }
       ]
     },
-    "tract-extra@0.23.8": {
+    "tract-extra@0.23.11": {
       "files": [
         {
           "root": "workspace",
-          "path": "packaging/licenses/cargo/sonos-tract-248335349c0f/LICENSE",
+          "path": "packaging/licenses/cargo/sonos-tract-e0b5980363b8/LICENSE",
           "sha256": "f7ef673bf046d823dcd775bdd0768432bd8855f81d0e5e1290a0a48c42e2dca3",
-          "provenance": "https://github.com/sonos/tract/blob/248335349c0f59a5772d737480b8b39250097374/LICENSE"
+          "provenance": "https://github.com/sonos/tract/blob/e0b5980363b8d67b2e7e26e5bd5a2fa58d696d92/LICENSE"
         },
         {
           "root": "workspace",
-          "path": "packaging/licenses/cargo/sonos-tract-248335349c0f/LICENSE-APACHE",
+          "path": "packaging/licenses/cargo/sonos-tract-e0b5980363b8/LICENSE-APACHE",
           "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-          "provenance": "https://github.com/sonos/tract/blob/248335349c0f59a5772d737480b8b39250097374/LICENSE-APACHE"
+          "provenance": "https://github.com/sonos/tract/blob/e0b5980363b8d67b2e7e26e5bd5a2fa58d696d92/LICENSE-APACHE"
         },
         {
           "root": "workspace",
-          "path": "packaging/licenses/cargo/sonos-tract-248335349c0f/LICENSE-MIT",
+          "path": "packaging/licenses/cargo/sonos-tract-e0b5980363b8/LICENSE-MIT",
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
-          "provenance": "https://github.com/sonos/tract/blob/248335349c0f59a5772d737480b8b39250097374/LICENSE-MIT"
+          "provenance": "https://github.com/sonos/tract/blob/e0b5980363b8d67b2e7e26e5bd5a2fa58d696d92/LICENSE-MIT"
         }
       ]
     },
-    "tract-transformers@0.23.8": {
+    "tract-transformers@0.23.11": {
       "files": [
         {
           "root": "workspace",
-          "path": "packaging/licenses/cargo/sonos-tract-248335349c0f/LICENSE",
+          "path": "packaging/licenses/cargo/sonos-tract-e0b5980363b8/LICENSE",
           "sha256": "f7ef673bf046d823dcd775bdd0768432bd8855f81d0e5e1290a0a48c42e2dca3",
-          "provenance": "https://github.com/sonos/tract/blob/248335349c0f59a5772d737480b8b39250097374/LICENSE"
+          "provenance": "https://github.com/sonos/tract/blob/e0b5980363b8d67b2e7e26e5bd5a2fa58d696d92/LICENSE"
         },
         {
           "root": "workspace",
-          "path": "packaging/licenses/cargo/sonos-tract-248335349c0f/LICENSE-APACHE",
+          "path": "packaging/licenses/cargo/sonos-tract-e0b5980363b8/LICENSE-APACHE",
           "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-          "provenance": "https://github.com/sonos/tract/blob/248335349c0f59a5772d737480b8b39250097374/LICENSE-APACHE"
+          "provenance": "https://github.com/sonos/tract/blob/e0b5980363b8d67b2e7e26e5bd5a2fa58d696d92/LICENSE-APACHE"
         },
         {
           "root": "workspace",
-          "path": "packaging/licenses/cargo/sonos-tract-248335349c0f/LICENSE-MIT",
+          "path": "packaging/licenses/cargo/sonos-tract-e0b5980363b8/LICENSE-MIT",
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3",
-          "provenance": "https://github.com/sonos/tract/blob/248335349c0f59a5772d737480b8b39250097374/LICENSE-MIT"
+          "provenance": "https://github.com/sonos/tract/blob/e0b5980363b8d67b2e7e26e5bd5a2fa58d696d92/LICENSE-MIT"
         }
       ]
     },
