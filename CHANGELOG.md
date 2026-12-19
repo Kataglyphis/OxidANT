@@ -25,6 +25,10 @@ on 2026-09-15, verbatim. Nothing was deleted.
   license file and name tract commit e0b59803; its `LICENSE`, `LICENSE-APACHE` and `LICENSE-MIT` are byte for
   byte the texts reviewed at 248335349c0f, so the vendored directory moves to `sonos-tract-e0b5980363b8`.
 
+### Changed (2026-12-17, hooks by absolute path)
+
+- `AGENTS.md` sets `core.hooksPath` by absolute path, `"$(git rev-parse --show-toplevel)/…"`: the hub's lint gates warn that a relative one runs no hook in a linked worktree.
+
 ### Changed (2026-12-17, ureq 3.6 and aws-lc-rs as the TLS provider)
 
 - **ureq moves from 3.5.0 to 3.6.0** (lockfile; `ureq-proto` 0.7.2, `rustls` 0.23.49). 3.6 makes aws-lc-rs the
