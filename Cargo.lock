@@ -2167,7 +2167,7 @@ dependencies = [
  "log",
  "pliron",
  "spin",
- "sysinfo",
+ "sysinfo 0.39.6",
  "winapi",
 ]
 
@@ -5563,7 +5563,7 @@ dependencies = [
  "kataglyphis_telemetry",
  "log",
  "pollster",
- "sysinfo",
+ "sysinfo 0.40.5",
  "wgpu",
  "winit",
 ]
@@ -5622,7 +5622,7 @@ dependencies = [
  "serde",
  "serde_json",
  "socket2",
- "sysinfo",
+ "sysinfo 0.40.5",
  "tempfile",
  "tokio",
  "tokio-rustls",
@@ -5673,7 +5673,7 @@ version = "3.0.0"
 dependencies = [
  "log",
  "serde",
- "sysinfo",
+ "sysinfo 0.40.5",
  "tempfile",
  "wmi",
 ]
@@ -7144,7 +7144,7 @@ dependencies = [
  "predicates",
  "serde",
  "serde_json",
- "sysinfo",
+ "sysinfo 0.40.5",
  "tempfile",
  "tokio",
  "wasm-bindgen",
@@ -8937,6 +8937,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysinfo"
+version = "0.40.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0ebe31c61260d7bc4bfc204a2d096c428a4c9ef59ca48bfa693d17fec4f129ad"
+dependencies = [
+ "libc",
+ "memchr",
+ "ntapi",
+ "objc2-core-foundation",
+ "objc2-io-kit",
+ "objc2-open-directory",
+ "windows",
+]
+
+[[package]]
 name = "system-deps"
 version = "9.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8979,7 +8994,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
