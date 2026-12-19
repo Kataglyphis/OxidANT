@@ -23,9 +23,9 @@ usage_error() {
 
 cli_args_parse 'a crate name' usage usage_error --package=package -- "$@"
 
-# ring compiles C for the target; the image carries mingw and the target, and its lane has no apt.
+# aws-lc-sys compiles C for the target; the image carries mingw and the target, and its lane has no apt.
 if ! command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
-  echo "clippy-windows: x86_64-w64-mingw32-gcc is missing (ring compiles C with it). :latest carries gcc-mingw-w64-x86-64; on another host install that package." >&2
+  echo "clippy-windows: x86_64-w64-mingw32-gcc is missing (aws-lc-sys compiles C with it). :latest carries gcc-mingw-w64-x86-64; on another host install that package." >&2
   exit 1
 fi
 installed_targets="$(rustup target list --installed 2>/dev/null || true)"

@@ -13,6 +13,37 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-17, tract 0.23.11)
+
+- **The tract family moves from 0.23.8 to 0.23.11** (`tract-onnx`, exact, in `crates/inference/Cargo.toml`).
+- **The clang-cl patch moves with it.** tract pins `tract-linalg` exactly, so the 0.23.8 copy fell out of the
+  graph (`[[patch.unused]]`) and the registry crate came back, whose `build.rs` still hands clang-cl MASM for
+  the AVX-512 VNNI kernels. `third_party/tract-linalg-0.23.11` is the published 0.23.11 crate (sha256
+  `5fd17d85…6972`) with the same one-line `build.rs` change; `PATCHED.md`, the root `[patch.crates-io]`,
+  `.gitattributes`, the Renovate rule and the docs name the new directory.
+- `packaging/cargo-license-policy.json` moves `tract-extra` and `tract-transformers` to 0.23.11. Both ship no
+  license file and name tract commit e0b59803; its `LICENSE`, `LICENSE-APACHE` and `LICENSE-MIT` are byte for
+  byte the texts reviewed at 248335349c0f, so the vendored directory moves to `sonos-tract-e0b5980363b8`.
+
+### Changed (2026-12-17, ureq 3.6 and aws-lc-rs as the TLS provider)
+
+- **ureq moves from 3.5.0 to 3.6.0** (lockfile; `ureq-proto` 0.7.2, `rustls` 0.23.49). 3.6 makes aws-lc-rs the
+  provider behind its `rustls` feature, and rustls 0.23.49 deprecates `crypto::ring::default_provider`, which
+  failed clippy on the page's TLS. The owner chose aws-lc-rs over allowing the deprecation (2026-12-17).
+- **aws-lc-rs is the one rustls provider.** `kataglyphis_text` and `kataglyphis_observant` keep ureq's `rustls`
+  feature, so the endpoint, the model download and the webhook use aws-lc-rs; the page's TLS
+  (`tokio-rustls` with `aws_lc_rs`, `tls::acceptor`) and `tests/web_tls.rs` use it too. ring left the
+  workspace's graph. `aws-lc-sys` 0.48.0 builds AWS-LC's C on every native target, with its pregenerated
+  bindings and, on Windows x64, its prebuilt NASM objects; no target in the wasm32 graph pulls it.
+- A test in each crate sends a request to an `https://` URL: without a provider ureq 3.6 panics there.
+- `packaging/cargo-license-policy.json` reviews `aws-lc-rs` 1.20.0 and `aws-lc-sys` 0.48.0 over the license
+  files their crates.io archives ship: AWS-LC's license map with its copyright lines and full texts, and
+  fiat-crypto's MIT text.
+- The archive's license map points to s2n-bignum's and Jitter Entropy's own license files, which it does not
+  ship; both are compiled in. `packaging/licenses/cargo/aws-aws-lc-aadfbaa4c5d9/` holds them from aws-lc v5.16.0
+  (aadfbaa4), the commit aws-lc-sys 0.48.0 vendors, and the policy's aws-lc-sys entry names them (owner decision).
+- `scripts/linux/clippy-windows.sh` installs mingw for aws-lc-sys's C now, not ring's.
+
 ### Fixed (2026-12-08, the Windows lint uses the image's mingw and target: ANTfrastructure CON239)
 
 - `scripts/linux/clippy-windows.sh` installs nothing any more. It no longer runs apt or `rustup target add`, which its

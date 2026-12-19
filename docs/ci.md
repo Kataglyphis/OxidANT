@@ -159,7 +159,7 @@ reproduce a lane, run it by hand in a local container of the image; no local dri
 **Every Windows build compiles C and C++ with the image's clang-cl, never MSVC's `cl`**
 (owner rule): `Invoke-WindowsLane.ps1` sets `CC` and `CXX` for both lanes, and so do
 `Build-RustAll.ps1` and `Test-RustAll.ps1`, the local driver's. Unset, cc-rs falls back to `cl`, which hid tract-linalg's
-clang-cl break (`third_party/tract-linalg-0.23.8/PATCHED.md`). cc-rs adds `--target=<triple>`
+clang-cl break (`third_party/tract-linalg-0.23.11/PATCHED.md`). cc-rs adds `--target=<triple>`
 to every clang-cl call itself (cc 1.8: `--target=aarch64-pc-windows-msvc` on the cross
 lane) and archives with the `llvm-lib` beside it; tract-linalg calls `clang` on
 aarch64 Windows by its own choice.

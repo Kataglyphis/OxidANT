@@ -23,7 +23,7 @@ Set-StrictMode -Version Latest
 Import-BuildModule @('WindowsTargetArch.Common', 'WindowsBuild.Common')
 $arch = Get-WindowsTargetArch -Arch $TargetArch
 
-# Unset, cc-rs takes MSVC's cl, under which tract-linalg's clang-cl break stayed hidden (third_party/tract-linalg-0.23.8).
+# Unset, cc-rs takes MSVC's cl, under which tract-linalg's clang-cl break stayed hidden (third_party/tract-linalg-0.23.11).
 $clangCl = (Get-Command clang-cl -ErrorAction Stop).Source
 $env:CC = 'clang-cl'
 $env:CXX = 'clang-cl'

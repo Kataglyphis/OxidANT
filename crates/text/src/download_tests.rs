@@ -409,6 +409,20 @@ fn the_remote_size_comes_from_a_head_request_or_the_file() {
 }
 
 #[test]
+fn an_https_url_reaches_tls_over_aws_lc() {
+    // ureq 3.6 panics on https without a provider; the server's plain HTTP reply fails the handshake instead.
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("https://{}/a", listener.local_addr().expect("addr"));
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().expect("accept");
+        let _ = stream.write_all(&http("200 OK", b"", 0));
+    });
+    let err = remote_size(&url).expect_err("no TLS server");
+    assert!(matches!(err, DownloadError::Unreachable(_)), "{err}");
+    server.join().expect("server");
+}
+
+#[test]
 fn every_failure_names_itself() {
     let texts = [
         (
