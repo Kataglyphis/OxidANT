@@ -48,6 +48,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
   (aadfbaa4), the commit aws-lc-sys 0.48.0 vendors, and the policy's aws-lc-sys entry names them (owner decision).
 - `scripts/linux/clippy-windows.sh` installs mingw for aws-lc-sys's C now, not ring's.
 
+### Fixed (2026-12-08, the Windows lint uses the image's mingw and target: ANTfrastructure CON239)
+
+- `scripts/linux/clippy-windows.sh` installs nothing any more. It no longer runs apt or `rustup target add`, which its
+  lane container (uid 1001, no apt) could not do. `:latest` carries `gcc-mingw-w64-x86-64` and the
+  `x86_64-pc-windows-gnu` target, and the script stops with a message when either is missing.
+  `scripts/linux/tests/test-clippy-windows.sh` pins the three cases on stubs.
+- The x64 lane runs it on every push as the *Type-check the Windows target* step (`ci-container-steps.sh clippy-windows`);
+  the arm64 lane skips it.
+
 ### Changed (2026-12-17, egui 0.38)
 
 - **The egui family moves from 0.37 to 0.38.1** (`egui`, `egui-winit`, `egui-wgpu` in `crates/gui` and
