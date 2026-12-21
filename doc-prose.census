@@ -67,7 +67,7 @@ docs/updates.md | avg-sentence | 14.8
 docs/updates.md | long-share | 0.0
 docs/updates.md | ids-per-k | 0.0
 docs/updates.md | bold-per-k | 1.0
-docs/windows.md | avg-sentence | 20.4
-docs/windows.md | long-share | 13.7
-docs/windows.md | ids-per-k | 2.9
-docs/windows.md | bold-per-k | 7.7
+docs/windows.md | avg-sentence | 19.8
+docs/windows.md | long-share | 13.0
+docs/windows.md | ids-per-k | 2.8
+docs/windows.md | bold-per-k | 7.5

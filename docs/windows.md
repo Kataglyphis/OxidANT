@@ -117,6 +117,8 @@ Because cargo is what makes it bite:
 - **cargo's trees stay outside the workspace**: `CARGO_TARGET_DIR=C:\ct`,
   `CARGO_HOME=C:\ch`. The runner prunes `C:\ws` before each run and the container keeps
   both, so the next run builds incrementally; `-FreshContainer` starts from nothing.
+- sccache caches the compiles. The build and test scripts put sccache in front of the
+  compilers. They wait for the uploads before the container command ends.
 - **Container plumbing comes from the hub, never inline**: the runner resolves docker and
   the image, sets the isolation and memory, and with `-VerifyDirs` runs
   `Test-BuildArtifactsDelivered`, which fails when an exe built in the container did not
