@@ -10,7 +10,8 @@ param(
 
 $ProgressPreference = 'SilentlyContinue'
 . (Join-Path $PSScriptRoot '..\Resolve-BuildModule.ps1')
-Import-BuildModule 'WindowsContainerLog.Common'
+Import-BuildModule @('WindowsContainerLog.Common', 'WindowsBuild.Common', 'WindowsSourceBuild.Common')
+. (Join-Path $PSScriptRoot 'RustCompilerCache.ps1')
 if (-not $LogDir) { $LogDir = Join-Path $Workspace 'logs' }
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 Start-ContainerLog -Path (Join-Path $LogDir 'in-container-test.log')
@@ -30,6 +31,7 @@ if (-not $clangCl) { Write-ContainerLog 'FATAL: no clang-cl on PATH'; exit 1 }
 $env:CC = 'clang-cl'
 $env:CXX = 'clang-cl'
 Write-ContainerLog "C and C++ through $($clangCl.Source) (CC, CXX)"
+Enable-RustCompilerCache
 
 # Without the model the real-model tests pass by skipping; 0 opts out.
 if (-not $env:KATAGLYPHIS_REQUIRE_MODEL) { $env:KATAGLYPHIS_REQUIRE_MODEL = '1' }
@@ -43,6 +45,7 @@ Write-ContainerLog 'SKIPPING kataglyphis_webgpu_renderer: Server Core has no ope
 
 # The CI lane's set (Invoke-DebugTests.ps1).
 $code = Invoke-ContainerLoggedCommand 'cargo test --workspace --locked --exclude kataglyphis_webgpu_renderer'
+Complete-RustCompilerCache
 if ($code -ne 0) { Write-ContainerLog "TESTS FAILED (exit $code)"; exit $code }
 Write-ContainerLog 'ALL TESTS PASSED (kataglyphis_webgpu_renderer excluded -- see above)'
 exit 0

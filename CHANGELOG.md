@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-21, the local Windows container build uses sccache)
+
+- `Build-RustAll.ps1` and `Test-RustAll.ps1` never set `RUSTC_WRAPPER`, so a local build in the Windows
+  container compiled everything again although the driver forwarded both cache levels. `RustCompilerCache.ps1`
+  now sets it for both and waits for the S3 uploads.
+
 ### Changed (2026-12-17, tract 0.23.11)
 
 - **The tract family moves from 0.23.8 to 0.23.11** (`tract-onnx`, exact, in `crates/inference/Cargo.toml`).
