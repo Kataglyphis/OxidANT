@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-22, every Linux format reads back every text)
+
+- `package-linux.sh` packs and checks each format in one `pack_format`, through ANTfrastructure's
+  `verify-package-licenses.sh`. The AppImage is now searched for every crate, ONNX Runtime and plugin text. Before, the
+  crate manifest and the plugin's provenance stood in for the rest, because each text unpacked the image again.
+- `test-package-license-wiring.sh` packs a stand-in bundle and drops each text once. Before, it searched the script's source.
+
 ### Changed (2026-12-22, CI installs the MSI too)
 
 - Both Windows lanes install the MSI and the setup on a runner without the image, start the CLI's `onnx-runtime` and

@@ -8,36 +8,44 @@
   "why": "Every native bundle stages wheel-verified ORT notices."
  },
  {
-  "id": "consumer.oxidant-ort-archive",
+  "id": "consumer.oxidant-texts-read-back",
   "target": "scripts/linux/package-linux.sh",
-  "find": "verify_ort_wheel_package_licenses \"${tarball}\" \"${bundle}\" \"${binary}\"",
-  "replace": ":",
+  "find": "    bash \"$(hub verify-package-licenses.sh)\" \"${APP_PACKAGING_ARTIFACT}\" \"${texts[@]/#/${APP_PACKAGING_PREFIX}/}\"",
+  "replace": "    :",
   "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The tar output verifies both notices."
+  "why": "Every finished format must be opened and searched for the texts."
  },
  {
-  "id": "consumer.oxidant-ort-deb",
+  "id": "consumer.oxidant-texts-project",
   "target": "scripts/linux/package-linux.sh",
-  "find": "verify_ort_wheel_package_licenses \"${out_dir}/${package_name}_${version#v}_${deb_arch}.deb\" \"${bundle}\" \"opt/${package_name}\"",
-  "replace": ":",
+  "find": "\"LICENSE=${REPO_ROOT}/LICENSE\" ",
+  "replace": "",
   "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The deb output verifies both notices."
+  "why": "Each package must carry this checkout's license."
  },
  {
-  "id": "consumer.oxidant-ort-appimage",
+  "id": "consumer.oxidant-texts-folder",
   "target": "scripts/linux/package-linux.sh",
-  "find": "verify_ort_wheel_appimage_licenses \"${out_dir}/${package_name}-${version#v}-${appimage_arch}.AppImage\" \"${bundle}\" \"${arch}\" \"usr/lib/${package_name}\"",
-  "replace": ":",
+  "find": " \"licenses=${bundle}/licenses\"",
+  "replace": "",
   "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The AppImage output verifies both notices."
+  "why": "Crate, ONNX Runtime and plugin texts must all be in each package."
  },
  {
-  "id": "consumer.oxidant-ort-flatpak",
+  "id": "consumer.oxidant-texts-model-license",
   "target": "scripts/linux/package-linux.sh",
-  "find": "verify_ort_wheel_package_licenses \"${out_dir}/${package_name}-${version#v}.flatpak\" \"${bundle}\" \"files/lib/${package_name}\"",
-  "replace": ":",
+  "find": "\"${bundle}\"/resources/models/*.LICENSE ",
+  "replace": "",
   "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The flatpak output verifies both notices."
+  "why": "The model's license must be in each package."
+ },
+ {
+  "id": "consumer.oxidant-texts-model-notice",
+  "target": "scripts/linux/package-linux.sh",
+  "find": " \"${bundle}\"/resources/models/*.NOTICE; do",
+  "replace": "; do",
+  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
+  "why": "Apache-2.0 asks for the model's NOTICE beside its license."
  },
  {
   "id": "consumer.oxidant-project-stage",
@@ -48,84 +56,12 @@
   "why": "The original project license must enter the bundle."
  },
  {
-  "id": "consumer.oxidant-project-tar",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "python3 \"${license_verifier}\" \"${tarball}\" \"${rules[@]}\"",
-  "replace": ":",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The final tar must verify the project license."
- },
- {
-  "id": "consumer.oxidant-project-deb",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "python3 \"${license_verifier}\" \"${out_dir}/${package_name}_${version#v}_${deb_arch}.deb\" \"${rules[@]}\"",
-  "replace": ":",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The final deb must verify the project license."
- },
- {
-  "id": "consumer.oxidant-project-flatpak",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "python3 \"${license_verifier}\" \"${out_dir}/${package_name}-${version#v}.flatpak\" \"${rules[@]}\"",
-  "replace": ":",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The final Flatpak must verify the project license."
- },
- {
-  "id": "consumer.oxidant-project-appimage",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "bash \"$(antfrastructure_path linux/scripts/06-packaging/verify-native-appimage-license.sh)\" \\\n                \"${out_dir}/${package_name}-${version#v}-${appimage_arch}.AppImage\" \"${arch}\" \"usr/lib/${package_name}/LICENSE\" \"${REPO_ROOT}/LICENSE\"",
-  "replace": ":",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The final AppImage must verify the project license."
- },
- {
   "id": "consumer.oxidant-cargo-stage",
   "target": "scripts/linux/package-linux.sh",
   "find": "python3 \"$(hub stage-cargo-licenses.py)\" --workspace",
   "replace": ": \"$(hub stage-cargo-licenses.py)\" --workspace",
   "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
   "why": "Every Linux bundle stages the CLI's reviewed crate texts."
- },
- {
-  "id": "consumer.oxidant-cargo-tar",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "third_party_rules \"${binary}\"",
-  "replace": "rules=()",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The tar output reads back every crate text."
- },
- {
-  "id": "consumer.oxidant-cargo-deb",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "third_party_rules \"opt/${package_name}\"",
-  "replace": "rules=()",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The deb output reads back every crate text."
- },
- {
-  "id": "consumer.oxidant-cargo-flatpak",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "third_party_rules \"files/lib/${package_name}\"",
-  "replace": "rules=()",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The flatpak output reads back every crate text."
- },
- {
-  "id": "consumer.oxidant-cargo-appimage",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "for text in licenses/cargo/manifest.json \"resources/models/${model_license}\"; do",
-  "replace": "for text in; do",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The AppImage output checks the crate manifest and model license."
- },
- {
-  "id": "consumer.oxidant-cargo-tree-rules",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "-path '*/licenses/cargo/*' -o ",
-  "replace": "",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The archive rules cover every staged crate file, not only the model notices."
  },
  {
   "id": "consumer.oxidant-cargo-patch-lock-graph",
@@ -702,22 +638,6 @@
   "replace": ":",
   "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
   "why": "An AMD bundle stages the plugin's licence texts and provenance."
- },
- {
-  "id": "consumer.oxidant-amd-plugin-texts-archive",
-  "target": "scripts/linux/package-linux.sh",
-  "find": " -o -path \"*/${ORT_AMDGPU_EP_NOTICES}/*\"",
-  "replace": "",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The tar and deb read back every plugin text."
- },
- {
-  "id": "consumer.oxidant-amd-plugin-texts-appimage",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "\"usr/lib/${package_name}/${ORT_AMDGPU_EP_NOTICES}/provenance.txt\" \"${bundle}/${ORT_AMDGPU_EP_NOTICES}/provenance.txt\"",
-  "replace": "\"usr/lib/${package_name}/LICENSE\" \"${REPO_ROOT}/LICENSE\"",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The AppImage reads back the plugin's provenance."
  },
  {
   "id": "consumer.oxidant-gpu-packages-runtime-proof",
