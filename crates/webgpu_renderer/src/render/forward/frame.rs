@@ -1,7 +1,7 @@
 //! The frame's CPU prologue and epilogue: per-frame uniforms, the camera view, submit and readbacks.
 
 use glam::{Mat4, Vec3};
-use kataglyphis_render_core::sun;
+use kataglyphis_render_core::{lens, sun};
 
 use super::cloud_pass::placeholder;
 use super::frame_graph::{FramePass, FramePlan};
@@ -12,7 +12,7 @@ use crate::render::bounds::Frustum;
 use crate::render::buffer_desc;
 use crate::render::clouds::CloudParams;
 use crate::render::clouds::CLOUD_SHADOW_FORMAT;
-use crate::render::ssao::{depth_at_infinity, AO_FORMAT};
+use crate::render::ssao::AO_FORMAT;
 use crate::render::tonemap::TonemapPass;
 use crate::scene::camera::OrbitCamera;
 use crate::scene::CpuLight;
@@ -137,7 +137,7 @@ pub(super) struct FrameView {
     pub(super) width: u32,
     pub(super) height: u32,
     pub(super) view_proj: Mat4,
-    /// The two factors of `view_proj`, which the light binning bounds spheres in.
+    /// The two factors of `view_proj`, which the light binning bounds spheres in; the projection with the frame's jitter.
     pub(super) view: Mat4,
     pub(super) projection: Mat4,
     pub(super) frustum: Frustum,
@@ -198,6 +198,7 @@ impl ForwardRenderer {
         self.write_frame_uniforms(gpu, &view);
         self.write_light_grid(gpu);
         self.write_dirty_prim_uniforms(gpu);
+        self.write_temporal(gpu);
         (view, plan)
     }
 
@@ -210,7 +211,8 @@ impl ForwardRenderer {
         height: u32,
     ) -> FrameView {
         let aspect = width as f32 / height as f32;
-        let (view, projection) = (camera.view(), camera.projection(aspect));
+        let view = camera.view();
+        let projection = self.begin_temporal(view, camera.projection(aspect), (width, height));
         let view_proj = projection * view;
         let frustum = Frustum::from_view_proj(&view_proj);
         self.post
@@ -263,7 +265,7 @@ impl ForwardRenderer {
             shadow_bias_scale: [bias_0, bias_1, bias_2, self.sun_tan_radius()],
             ambient_occlusion: [
                 self.frame_ssao_strength(),
-                depth_at_infinity(&view.projection),
+                lens::depth_at_infinity(&view.projection),
                 0.0,
                 0.0,
             ],

@@ -100,6 +100,20 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `headless_render` takes `--atmosphere HAZE`, `--sun X,Y,Z` and `--sun-size DEG`, and draws a scene's directional light
   as the app does (`ForwardRenderer::adopt_sun`), not at its glTF intensity in lux.
 
+### Added (2026-12-22, temporal anti-aliasing)
+
+- **An edge shows each side's exact share of its pixels**, in both renderers. `ForwardRenderer::temporal` and the Renderer
+  tab's Temporal AA average the last frames, each sampled at another place in its pixels: 64 while the picture stands
+  still, 16 while something in it changes, 10 while the camera moves. Forward, deferred and ray traced; it runs in FXAA's
+  place, off by default and on in the Ultra preset. The path tracer keeps its own mean.
+- `kataglyphis_render_core::temporal` decides a frame's sample, the reprojection and the weight; `cxx_bridge::temporal`
+  hands it to the C++ engine. `temporal.slang` resolves a pixel, with a vector kernel on both targets, and `taa.slang` is
+  the pass.
+- `ForwardRenderer::render_shot` draws F12's picture: a mean of 16 frames of its own, after which the screen's goes on. It
+  takes no time, so the exposure no longer moves with a shot.
+- The clouds march before the exposure and bloom rows on every frame, as in the C++ engine.
+- `temporal.rs` holds still, panned and moved edges to their exact coverage. `headless_render` takes `--temporal N`.
+
 ### Changed (2026-12-22, reversed depth)
 
 - **The camera's depth runs from 1 on the near plane to 0 on the far one**, in both renderers at once, since a float is

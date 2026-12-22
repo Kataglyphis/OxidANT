@@ -172,6 +172,7 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
     RendererSettings {
         render_mode: MODES[(index % 3) as usize],
         raster_path: PATHS[(index / 3 % 2) as usize],
+        temporal: rng.pick(&[false, true]),
         fxaa: rng.pick(&[FxaaMode::Off, FxaaMode::Deferred, FxaaMode::Always]),
         bloom_strength: rng.unit(),
         ssao_strength: rng.unit(),

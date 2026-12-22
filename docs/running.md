@@ -267,9 +267,13 @@ gen-12lp`) and marks an integrated one with that hint.
 **Quality.** The Renderer tab's presets: Low (deferred and FXAA instead of 4x MSAA, no SSAO or
 bloom, one 1024 cascade, Auto scale from 0.75), Medium (deferred and FXAA, SSAO and bloom, two 1024
 cascades, Auto scale from 1), High (the defaults: forward at 4x MSAA, FXAA on every frame, three 2048
-cascades, scale 1) and Ultra (High with 4096 cascades and PCF radius 3). Editing a setting a
+cascades, scale 1) and Ultra (High with temporal anti-aliasing, 4096 cascades and PCF radius 3). Editing a setting a
 preset owns shows Custom. The browser starts at Medium on an integrated, virtual or unknown GPU,
 Low on a CPU one and High on a discrete one; the viewer starts at High. Nothing is persisted.
+Temporal AA averages the last frames, each sampled at another place in its pixels: up to 64 while the
+picture stands still, 10 while the camera moves. It runs in FXAA's place in the forward, deferred and
+ray-traced modes, off by default. The path tracer has a mean of its own. F12 averages 16 frames under it,
+`headless_render --temporal N` as many as it is told.
 **VSync** is on (Fifo), as in the C++ engine; the Renderer tab's DISPLAY switch or the Render menu
 turns it off, which presents Mailbox where the surface offers it, else Immediate, else Fifo. The
 browser always presents in step with the display, so its switch stays on.

@@ -39,6 +39,12 @@ pub fn perspective(
     }
 }
 
+/// The depth `projection` gives a point infinitely far away: 1 / distance is proportional to how far a depth lies above
+/// it, which `gtao_nearness` reads.
+pub fn depth_at_infinity(projection: &Mat4) -> f32 {
+    -projection.z_axis.z
+}
+
 #[cfg(test)]
 mod tests {
     use glam::{Vec2, Vec3};
@@ -69,6 +75,21 @@ mod tests {
         assert!((depth(0.25) - NEAR_DEPTH).abs() < 1e-6, "{}", depth(0.25));
         assert!((depth(400.0) - FAR_DEPTH).abs() < 1e-6, "{}", depth(400.0));
         assert!(depth(1.0) > depth(2.0), "nearer is larger");
+    }
+
+    /// Under a docked viewport too, which shifts the picture and not the depth.
+    #[test]
+    fn a_depths_gap_to_infinity_is_proportional_to_one_over_the_distance() {
+        let lens = perspective(45.0, 1.6, 0.1, 100.0, DOCKED);
+        let infinity = depth_at_infinity(&lens);
+        let gap_times_distance = [0.2_f32, 1.0, 7.0, 90.0].map(|distance| {
+            (lens.project_point3(Vec3::new(0.3, -0.2, -distance)).z - infinity) * distance
+        });
+        for product in gap_times_distance {
+            let off = (product / gap_times_distance[0] - 1.0).abs();
+            assert!(off < 1e-3, "{gap_times_distance:?}");
+        }
+        assert!(gap_times_distance[0] > 0.0);
     }
 
     #[test]

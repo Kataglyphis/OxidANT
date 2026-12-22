@@ -35,6 +35,8 @@ pub enum TimedPass {
     PathTrace,
     /// The occlusion-query box pass (only with culling on); its cost is what the cull must beat.
     OcclusionCull,
+    /// The frame's picture into the mean of the last ones (one render pass; only with temporal anti-aliasing on).
+    Temporal,
     /// Histogram clear plus build (two compute passes).
     Histogram,
     /// Histogram -> adapted exposure reduction (one compute pass).
@@ -54,7 +56,7 @@ pub enum TimedPass {
 impl TimedPass {
     /// Every pass in record order, `Main` before the scopes it spans: a raster frame's skip the traced passes, a
     /// traced frame's skip shadows to SSAO. Iteration order is the reporting order.
-    pub const ALL: [TimedPass; 18] = [
+    pub const ALL: [TimedPass; 19] = [
         TimedPass::DrawCull,
         TimedPass::ShadowCascades,
         TimedPass::PunctualShadows,
@@ -67,9 +69,10 @@ impl TimedPass {
         TimedPass::RayTrace,
         TimedPass::PathTrace,
         TimedPass::OcclusionCull,
+        TimedPass::Clouds,
+        TimedPass::Temporal,
         TimedPass::Histogram,
         TimedPass::ExposureReduce,
-        TimedPass::Clouds,
         TimedPass::Bloom,
         TimedPass::Tonemap,
         TimedPass::Fxaa,
@@ -92,6 +95,7 @@ impl TimedPass {
             TimedPass::GBuffer => "GBuffer",
             TimedPass::DeferredLighting => "DeferredLighting",
             TimedPass::Clouds => "Clouds",
+            TimedPass::Temporal => "Temporal",
             TimedPass::RayTrace => "RayTrace",
             TimedPass::PathTrace => "PathTrace",
             TimedPass::Fxaa => "Fxaa",
@@ -117,6 +121,7 @@ impl TimedPass {
             TimedPass::GBuffer => "  G-buffer",
             TimedPass::DeferredLighting => "  Lighting + sky",
             TimedPass::Clouds => "Clouds",
+            TimedPass::Temporal => "Temporal AA",
             TimedPass::RayTrace => "  Ray trace + sky",
             TimedPass::PathTrace => "  Path trace",
             TimedPass::Fxaa => "FXAA",
@@ -162,6 +167,7 @@ impl TimedPass {
             TimedPass::PunctualShadows => 15,
             TimedPass::Main => 16,
             TimedPass::CloudShadow => 17,
+            TimedPass::Temporal => 18,
         }
     }
 }
@@ -722,7 +728,7 @@ mod tests {
     }
 
     /// The C++ engine's `GPU_TIMED_PASS_EXPORT_NAMES` it shares with this renderer, each with its parent.
-    const CPP_SHARED_SCOPES: [(&str, Option<&str>); 10] = [
+    const CPP_SHARED_SCOPES: [(&str, Option<&str>); 11] = [
         ("Clouds", None),
         ("ShadowCascades", None),
         ("Main", None),
@@ -733,6 +739,7 @@ mod tests {
         ("PathTrace", Some("Main")),
         ("PunctualShadows", None),
         ("Fxaa", None),
+        ("Temporal", None),
     ];
 
     #[test]

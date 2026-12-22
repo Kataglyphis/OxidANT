@@ -14,7 +14,7 @@ fn crate_dir() -> Option<&'static std::path::Path> {
 }
 
 /// `BeschleunigerBallett` lists each in `corrosion_add_cxxbridge`.
-const BRIDGE_FILES: [&str; 13] = [
+const BRIDGE_FILES: [&str; 14] = [
     "animation",
     "atmosphere",
     "camera",
@@ -28,12 +28,14 @@ const BRIDGE_FILES: [&str; 13] = [
     "render_scale",
     "settings",
     "skybox",
+    "temporal",
 ];
 
 /// Everything C++ can call, over every file.
-const BRIDGED_FUNCTIONS: [&str; 53] = [
+const BRIDGED_FUNCTIONS: [&str; 58] = [
     "advanced",
     "another",
+    "begin",
     "bin",
     "cloud_wind_offset",
     "default_playback",
@@ -57,6 +59,7 @@ const BRIDGED_FUNCTIONS: [&str; 53] = [
     "native_startup_preset",
     "new_auto_scaler",
     "new_sky_baker",
+    "new_temporal_view",
     "new_tile_light_binner",
     "of_cubemap",
     "orbit_controls",
@@ -70,8 +73,11 @@ const BRIDGED_FUNCTIONS: [&str; 53] = [
     "radiance",
     "render_scale_extent",
     "render_scale_ranges",
+    "resolve",
+    "restart",
     "sanitize",
     "setting_ranges",
+    "skip",
     "sky_off",
     "sky_table_size",
     "speed_range",

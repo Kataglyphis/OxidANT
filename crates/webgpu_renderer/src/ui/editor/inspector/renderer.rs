@@ -112,19 +112,31 @@ fn raster_path(ui: &mut Ui, cx: &mut EditorContext<'_>) {
     settings.raster_path = RasterPath::ALL[path];
 }
 
-/// FXAA after the tonemap; live in every mode, since Always filters traced frames too.
+/// Temporal anti-aliasing, idle while the path tracer averages by itself, and FXAA after the tonemap, idle while the
+/// temporal one runs; Always filters traced frames too.
 fn anti_aliasing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
     let settings = &mut *cx.settings;
+    let averages = cx.stats.drawn_mode != RenderMode::PathTraced;
+    enabled_ui(ui, averages, |ui| {
+        property_row(
+            ui,
+            "Temporal AA",
+            Some("Averages the last frames, each sampled at another place in its pixels, in place of FXAA"),
+            |ui| toggle(ui, &mut settings.temporal),
+        );
+    });
     let mut mode = FxaaMode::ALL
         .iter()
         .position(|mode| *mode == settings.fxaa)
         .unwrap_or(0);
-    property_row(
-        ui,
-        "FXAA",
-        Some("Smooths edges after the tonemap: deferred frames only, which have no MSAA, or every frame"),
-        |ui| Segmented::new(&FxaaMode::ALL.map(FxaaMode::label)).show(ui, &mut mode),
-    );
+    enabled_ui(ui, !(averages && settings.temporal), |ui| {
+        property_row(
+            ui,
+            "FXAA",
+            Some("Smooths edges after the tonemap: deferred frames only, which have no MSAA, or every frame"),
+            |ui| Segmented::new(&FxaaMode::ALL.map(FxaaMode::label)).show(ui, &mut mode),
+        );
+    });
     settings.fxaa = FxaaMode::ALL[mode];
 }
 

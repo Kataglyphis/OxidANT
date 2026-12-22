@@ -125,6 +125,27 @@ its push constants; `render::tonemap::Tonemapper` is the Rust pick, whose unit t
 `FxaaUniforms`; a change to either reaches its `FxaaStage` with the pin. Its manifest
 row builds `fs_main` to SPIR-V too.
 
+`shaders/common/temporal.slang` is both renderers' temporal anti-aliasing, which `shaders/taa/taa.slang` runs after the
+clouds and before the exposure, bloom and the tonemap. `kataglyphis_render_core::temporal` decides for both where in its
+pixels a frame samples (a Halton sequence moved into the projection), the matrix from this frame's clip space to the
+last's, and the most frames a mean may span: 10 while the camera moves, 16 while only the scene does, 64 while nothing
+does. `temporal_resolve` then finds a pixel in the last mean by the nearest depth of its 3x3 neighbours, as an edge moves
+with what is in front, and reads it with a cubic a little sharper than Catmull-Rom's (`TEMPORAL_TENSION`), since every
+read between texels blurs a panned picture a little more. It loads the cubic's twelve texels and tone-maps each: a
+filtering sampler would blend radiance, and under a slow pan a bright sky would eat more than half a pixel into what
+stands before it. It clips what it finds towards the neighbours' mean, 1.25 of their standard deviations in YCoCg. A clip
+that moves the colour by over a tenth of the display's range (`TEMPORAL_REFUSED`) says that another surface was there, so
+that pixel's count, the picture's alpha, starts anew: ten frames later a trail is about a third of what the same mean
+leaves without it. Sixteen frames after the last change it reads the last mean texel by texel and clips nothing, so an
+edge reaches each side's exact share. Until then it clips on: beside an edge that has just come to lie there one frame
+alone lets nine tenths of a wrong history through.
+Frames are averaged in `c / (1 + luma(c))` at the exposure the display last had, or one sample of the sun would outweigh
+its pixel. `temporal_stored` rounds to a half before the target does, which cuts the last bits off on llvmpipe and would
+darken a long mean. `fs_clouds` composites the clouds first; bloom and the tonemap leave them alone then.
+On the forward path each frame is multisampled already, which spreads an edge over about 1.75 pixels instead of one.
+`crates/webgpu_renderer/tests/temporal.rs` holds still, panned and moved edges to their exact coverage. The pass is not
+called `temporal.slang`: a file with an imported module's name imports itself.
+
 `shaders/common/volumetric_clouds.slang` is the volumetric clouds' mathematics for both
 renderers: the noise texels, the unpack of the C++ `SceneUBO` cloud block, the
 box, the density and the march. Its functions take an `ICloudNoise`, which
@@ -330,7 +351,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk` and `sky_view` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `sky_view` and `temporal` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

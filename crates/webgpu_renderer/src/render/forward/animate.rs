@@ -102,6 +102,7 @@ impl ForwardRenderer {
             return;
         }
         animation.pose_joints();
+        self.scene_changed();
         self.retarget_primitives();
         if !self.animation.animator.lights().is_empty() {
             self.repack_lights();

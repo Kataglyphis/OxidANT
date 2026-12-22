@@ -19,6 +19,8 @@ pub enum QualityPreset {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct QualityKnobs {
     pub raster_path: RasterPath,
+    /// Temporal anti-aliasing, which runs in place of FXAA.
+    pub temporal: bool,
     pub fxaa: FxaaMode,
     pub ssao_strength: f32,
     pub bloom_strength: f32,
@@ -43,10 +45,12 @@ impl QualityPreset {
         }
     }
 
-    /// Low and Medium leave MSAA for the deferred path and FXAA, Low also SSAO and bloom; both steer the scale.
+    /// Low and Medium leave MSAA for the deferred path and FXAA, Low also SSAO and bloom; both steer the scale. Ultra adds
+    /// temporal anti-aliasing to MSAA.
     pub fn knobs(self) -> QualityKnobs {
         let high = QualityKnobs {
             raster_path: RasterPath::Forward,
+            temporal: false,
             fxaa: FxaaMode::Always,
             ssao_strength: 0.7,
             bloom_strength: 0.6,
@@ -82,6 +86,7 @@ impl QualityPreset {
             },
             Self::High => high,
             Self::Ultra => QualityKnobs {
+                temporal: true,
                 shadow_resolution: 4096,
                 pcf_radius: 3,
                 ..high
@@ -114,13 +119,14 @@ pub fn for_adapter(class: AdapterClass, browser: bool) -> QualityPreset {
 impl QualityKnobs {
     /// Read from the renderer's settings.
     pub fn of(
-        (raster_path, fxaa): (RasterPath, FxaaMode),
+        (raster_path, temporal, fxaa): (RasterPath, bool, FxaaMode),
         (ssao_strength, bloom_strength): (f32, f32),
         shadows: &ShadowSettings,
         render_scale: RenderScale,
     ) -> Self {
         Self {
             raster_path,
+            temporal,
             fxaa,
             ssao_strength,
             bloom_strength,
@@ -213,9 +219,15 @@ mod tests {
         let high = QualityPreset::High.knobs();
         let shadows = ShadowSettings::default();
         assert_eq!(
-            (high.raster_path, high.fxaa, high.render_scale),
+            (
+                high.raster_path,
+                high.temporal,
+                high.fxaa,
+                high.render_scale
+            ),
             (
                 RasterPath::default(),
+                false,
                 FxaaMode::default(),
                 RenderScale::default()
             )

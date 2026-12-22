@@ -646,11 +646,18 @@ fn culling_counts_the_same_on_both_paths_with_frustum_culling_on_and_off() {
 }
 
 /// The passes `mode` records with every optional pass on: a raster path all but the other path's and the traced
-/// passes; a traced mode Main, its kernel through the resolve and the post chain without SSAO. FXAA as `fxaa` decides.
-fn passes_in((path, mode): (RasterPath, RenderMode), fxaa: FxaaMode) -> Vec<&'static str> {
+/// passes; a traced mode Main, its kernel through the resolve and the post chain without SSAO. The temporal mean, off the
+/// path tracer's own, runs in place of FXAA, which else runs as `fxaa` decides.
+fn passes_in(
+    (path, mode): (RasterPath, RenderMode),
+    temporal: bool,
+    fxaa: FxaaMode,
+) -> Vec<&'static str> {
     let deferred_raster = mode == RenderMode::Raster && path == RasterPath::Deferred;
+    let resolves = temporal && mode != RenderMode::PathTraced;
     let runs = |pass: &TimedPass| match (mode, pass) {
-        (_, TimedPass::Fxaa) => fxaa.filters(deferred_raster),
+        (_, TimedPass::Temporal) => resolves,
+        (_, TimedPass::Fxaa) => !resolves && fxaa.filters(deferred_raster),
         (RenderMode::Raster, TimedPass::GBuffer | TimedPass::DeferredLighting) => {
             path == RasterPath::Deferred
         }
@@ -712,12 +719,14 @@ fn each_path_and_mode_reports_exactly_the_passes_it_runs_with_every_feature_on()
         renderer.occlusion_queries_enabled = true;
         renderer.auto_exposure = true;
         renderer.clouds.enabled = true;
+        renderer.temporal = true;
         renderer.fxaa = FxaaMode::Always;
         renderer.shadows.cascade_count = 2;
         renderer.set_skybox(&gpu, &CubemapFaces::solid(FACES));
         renderer.model_transform.position = Vec3::new(0.5, 0.0, 0.0);
         let reported = timed(&gpu, &mut renderer);
-        assert_eq!(reported, passes_in(mode, FxaaMode::Always), "{mode:?}");
+        let expected = passes_in(mode, true, FxaaMode::Always);
+        assert_eq!(reported, expected, "{mode:?}");
     }
 }
 
@@ -1118,7 +1127,7 @@ fn the_timings_follow_every_switch_of_mode_and_path_within_four_frames() {
         let fxaa = renderer.fxaa;
         assert_eq!(
             reported,
-            passes_in(mode, fxaa),
+            passes_in(mode, false, fxaa),
             "after switching to {mode:?}"
         );
     }
@@ -1126,7 +1135,8 @@ fn the_timings_follow_every_switch_of_mode_and_path_within_four_frames() {
     (renderer.raster_path, renderer.render_mode) = MODES[1];
     renderer.fxaa = FxaaMode::Off;
     let reported = timed_after(&gpu, &mut renderer, 4);
-    assert_eq!(reported, passes_in(MODES[1], FxaaMode::Off), "FXAA off");
+    let expected = passes_in(MODES[1], false, FxaaMode::Off);
+    assert_eq!(reported, expected, "FXAA off");
 }
 
 /// Whether the ray from `origin` along `dir` passes through the box around `centre`, shrunk (or grown, if negative)

@@ -30,6 +30,7 @@ pub use kataglyphis_render_core::render_scale;
 // The settings moved to kataglyphis_render_core, which the C++ engine links without wgpu.
 pub use kataglyphis_render_core::shadow_settings;
 pub mod ssao;
+pub mod temporal;
 pub mod texture;
 pub mod texture_stream;
 // Moved to kataglyphis_render_core, which the C++ engine links without wgpu.

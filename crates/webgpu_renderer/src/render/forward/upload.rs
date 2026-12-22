@@ -134,6 +134,7 @@ impl ForwardRenderer {
     /// Forgets the previous scene and takes over `scene`'s bounds, lights and animation data.
     pub(super) fn reset_scene_state(&mut self, scene: &CpuScene) {
         self.primitives.clear();
+        self.restart_temporal();
         // A cached bundle references buffers that are about to be dropped.
         self.shadow.caster_bundles = None;
         // Visibility is per primitive index, so a new scene must not inherit stale culls.

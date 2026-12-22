@@ -10,7 +10,7 @@ mod tests {
     fn defaults() -> QualityKnobs {
         let settings = crate::ui::editor::RendererSettings::default();
         QualityKnobs::of(
-            (settings.raster_path, settings.fxaa),
+            (settings.raster_path, settings.temporal, settings.fxaa),
             (settings.ssao_strength, settings.bloom_strength),
             &settings.shadows,
             settings.render_scale,

@@ -11,6 +11,7 @@ use crate::render::bloom::BloomPipelines;
 use crate::render::fxaa::FxaaPass;
 use crate::render::histogram::HistogramPipelines;
 use crate::render::ssao::SsaoPipelines;
+use crate::render::temporal::TemporalPipelines;
 use crate::render::tonemap::{TonemapPass, TonemapShaders};
 use crate::render::tracer::modes::{TracedPasses, TracedSources};
 
@@ -29,13 +30,14 @@ pub struct ShaderSources<'a> {
     pub fxaa: &'a str,
     pub bloom: &'a str,
     pub ssao: &'a str,
+    pub taa: &'a str,
     pub histogram: &'a str,
     pub depth_resolve: &'a str,
 }
 
 impl ShaderSources<'static> {
     /// The files under `src/shaders/`, in field order, as a hot reload watches them.
-    pub const FILES: [&'static str; 12] = [
+    pub const FILES: [&'static str; 13] = [
         "forward.wgsl",
         "sky.wgsl",
         "cloud_march.wgsl",
@@ -46,6 +48,7 @@ impl ShaderSources<'static> {
         "fxaa.wgsl",
         "bloom.wgsl",
         "ssao.wgsl",
+        "taa.wgsl",
         "histogram.wgsl",
         "depth_resolve.wgsl",
     ];
@@ -64,6 +67,7 @@ impl ShaderSources<'static> {
             fxaa: include_str!("../../shaders/fxaa.wgsl"),
             bloom: include_str!("../../shaders/bloom.wgsl"),
             ssao: include_str!("../../shaders/ssao.wgsl"),
+            taa: include_str!("../../shaders/taa.wgsl"),
             histogram: include_str!("../../shaders/histogram.wgsl"),
             depth_resolve: include_str!("../../shaders/depth_resolve.wgsl"),
         }
@@ -72,8 +76,8 @@ impl ShaderSources<'static> {
 
 impl<'a> ShaderSources<'a> {
     /// The sources of [`ShaderSources::FILES`], read in that order.
-    pub fn from_files(files: &'a [String; 12]) -> Self {
-        let [forward, sky, cloud_march, cloud_noise, traced, trace_resolve, tonemap, fxaa, bloom, ssao, histogram, depth_resolve] =
+    pub fn from_files(files: &'a [String; 13]) -> Self {
+        let [forward, sky, cloud_march, cloud_noise, traced, trace_resolve, tonemap, fxaa, bloom, ssao, taa, histogram, depth_resolve] =
             files.each_ref().map(String::as_str);
         Self {
             forward,
@@ -86,6 +90,7 @@ impl<'a> ShaderSources<'a> {
             fxaa,
             bloom,
             ssao,
+            taa,
             histogram,
             depth_resolve,
         }
@@ -117,6 +122,7 @@ struct PostReload {
     tonemap: TonemapShaders,
     bloom: BloomPipelines,
     ssao: SsaoPipelines,
+    temporal: TemporalPipelines,
     histogram: HistogramPipelines,
     depth_resolve: wgpu::RenderPipeline,
 }
@@ -209,6 +215,7 @@ impl ForwardRenderer {
             tonemap,
             bloom: self.post.bloom.compile(device, sources.bloom),
             ssao: self.post.ssao.compile(device, sources.ssao),
+            temporal: self.post.temporal.compile(device, sources.taa),
             histogram: self.post.histogram.compile(device, sources.histogram),
             depth_resolve: self.depth_resolve.compile(device, sources.depth_resolve),
         }
@@ -231,6 +238,7 @@ impl ForwardRenderer {
         }
         self.cloud_pass.replace_pipelines(device, scene.clouds);
         self.replace_traced_pipelines(scene.traced, scene.traced_sky);
+        self.restart_temporal();
     }
 
     fn install_post(&mut self, post: PostReload) {
@@ -238,6 +246,7 @@ impl ForwardRenderer {
         self.tonemap_shaders = post.tonemap;
         self.post.bloom.replace_pipelines(post.bloom);
         self.post.ssao.replace_pipelines(post.ssao);
+        self.post.temporal.replace_pipelines(post.temporal);
         self.post.histogram.replace_pipelines(post.histogram);
         self.depth_resolve.replace_pipeline(post.depth_resolve);
     }

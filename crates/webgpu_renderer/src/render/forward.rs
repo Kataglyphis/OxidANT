@@ -25,6 +25,7 @@ mod sky;
 mod streamed_texture;
 mod streaming;
 mod targets;
+mod temporal;
 mod traced;
 mod upload;
 
@@ -70,6 +71,7 @@ pub use sky::SkyMode;
 use sky::SkyResources;
 use streaming::MaterialTextures;
 use targets::{DepthResolve, RenderTargets};
+use temporal::TemporalState;
 use traced::TracedState;
 use upload::MaterialDefaults;
 
@@ -108,8 +110,9 @@ pub struct ForwardRenderer {
     materials: MaterialDefaults,
     targets: RenderTargets,
     depth_resolve: DepthResolve,
-    /// Bloom, SSAO and exposure, which the tonemap composes.
+    /// Bloom, SSAO, the temporal mean and exposure, which the tonemap composes.
     post: PostChain,
+    temporal_state: TemporalState,
     /// The cloud noise, march and target, which the tonemap composites.
     cloud_pass: CloudPass,
     /// The tonemap and FXAA WGSL every tonemap pass this renderer draws with is built from: shipped, or the last reload's.
@@ -179,6 +182,8 @@ pub struct ForwardRenderer {
     pub raster_path: RasterPath,
     /// Which frames FXAA smooths after the tonemap, read every frame.
     pub fxaa: FxaaMode,
+    /// Averages the last frames, each sampled at another place in its pixels, in place of FXAA; see [`Self::temporal_runs`].
+    pub temporal: bool,
     /// The scene targets' share of the output; the tonemap upsamples. Read every frame.
     pub render_scale: RenderScale,
     /// The volumetric clouds, off by default as in the C++ engine; the noise is made the first frame they are on.
@@ -220,6 +225,7 @@ impl ForwardRenderer {
             targets,
             depth_resolve,
             post,
+            temporal_state: TemporalState::default(),
             cloud_pass: CloudPass::new(device),
             tonemap_shaders: TonemapShaders::shipped(),
             culling: Culling::new(device),
@@ -255,6 +261,7 @@ impl ForwardRenderer {
             playback: Playback::default(),
             raster_path: RasterPath::Forward,
             fxaa: FxaaMode::default(),
+            temporal: false,
             render_scale: RenderScale::default(),
             clouds: CloudSettings::default(),
             cloud_time_seconds: 0.0,
@@ -276,6 +283,7 @@ impl ForwardRenderer {
         if primitive.write_instances(gpu, transforms) {
             self.shadow.caster_bundles = None;
         }
+        self.scene_changed();
         self.recompute_scene_bounds();
         self.tracer.set_instances(gpu, primitive_index, transforms);
     }
@@ -505,6 +513,18 @@ impl ForwardRenderer {
             "render_to_pixels returns RGBA8 bytes, so it renders only to Rgba8Unorm or \
              Rgba8UnormSrgb, not {format:?}"
         );
+        self.render_frames_to_pixels(gpu, (width, height), camera, format, 1)
+    }
+
+    /// `frames` frames into one RGBA8 target, and the bytes of the last.
+    fn render_frames_to_pixels(
+        &mut self,
+        gpu: &GpuContext,
+        (width, height): (u32, u32),
+        camera: &OrbitCamera,
+        format: wgpu::TextureFormat,
+        frames: u32,
+    ) -> anyhow::Result<Vec<u8>> {
         let mut tonemap = TonemapPass::with_shaders(gpu, format, self.tonemap_shaders.clone());
 
         let texture = create_2d_texture(
@@ -519,10 +539,12 @@ impl ForwardRenderer {
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         // The fresh pass binds the live bloom and AO outputs, built from the WGSL the window's pass draws with.
-        self.render_tonemapped(gpu, &mut tonemap, &view, width, height, camera);
+        for _ in 0..frames {
+            self.render_tonemapped(gpu, &mut tonemap, &view, width, height, camera);
+        }
 
         let pixels = readback::read_rgba8(gpu, &texture, width, height);
-        // The readback waited for the frame, so its draw stats have landed; take them now.
+        // The readback waited for the frames, so their draw stats have landed; take them now.
         self.culling.draw_cull.end_frame(&gpu.device);
         self.apply_draw_stats();
         pixels

@@ -49,6 +49,7 @@ pub struct RendererSettings {
     pub model_transform: ModelTransform,
     pub playback: Playback,
     pub raster_path: RasterPath,
+    pub temporal: bool,
     pub fxaa: FxaaMode,
     pub render_scale: RenderScale,
     pub clouds: CloudSettings,
@@ -86,6 +87,7 @@ impl Default for RendererSettings {
             model_transform: ModelTransform::default(),
             playback: Playback::default(),
             raster_path: RasterPath::Forward,
+            temporal: false,
             fxaa: FxaaMode::Always,
             render_scale: RenderScale::default(),
             clouds: CloudSettings::default(),
@@ -121,6 +123,7 @@ impl RendererSettings {
             model_transform: renderer.model_transform,
             playback: renderer.playback,
             raster_path: renderer.raster_path,
+            temporal: renderer.temporal,
             fxaa: renderer.fxaa,
             render_scale: renderer.render_scale,
             clouds: renderer.clouds,
@@ -153,6 +156,7 @@ impl RendererSettings {
         renderer.model_transform = self.model_transform;
         renderer.playback = self.playback;
         renderer.raster_path = self.raster_path;
+        renderer.temporal = self.temporal;
         renderer.fxaa = self.fxaa;
         renderer.render_scale = self.render_scale;
         renderer.clouds = self.clouds;
@@ -169,7 +173,7 @@ impl RendererSettings {
     /// The knobs the quality presets set.
     pub fn quality_knobs(&self) -> QualityKnobs {
         QualityKnobs::of(
-            (self.raster_path, self.fxaa),
+            (self.raster_path, self.temporal, self.fxaa),
             (self.ssao_strength, self.bloom_strength),
             &self.shadows,
             self.render_scale,
@@ -185,6 +189,7 @@ impl RendererSettings {
     pub fn apply_preset(&mut self, preset: QualityPreset) {
         let knobs = preset.knobs();
         self.raster_path = knobs.raster_path;
+        self.temporal = knobs.temporal;
         self.fxaa = knobs.fxaa;
         self.ssao_strength = knobs.ssao_strength;
         self.bloom_strength = knobs.bloom_strength;
@@ -559,6 +564,7 @@ mod tests {
                 time_s: 1.0,
             },
             raster_path: RasterPath::Deferred,
+            temporal: !defaults.temporal,
             fxaa: FxaaMode::Deferred,
             render_scale: RenderScale {
                 scale: 0.5,
@@ -609,6 +615,7 @@ mod tests {
             model_transform,
             playback,
             raster_path,
+            temporal,
             fxaa,
             render_scale,
             clouds,

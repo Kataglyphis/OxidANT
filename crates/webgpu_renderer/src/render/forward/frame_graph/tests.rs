@@ -1,3 +1,4 @@
+use super::super::traced::{records, FrameKind};
 use super::*;
 
 /// The headless readback's format, 4 bytes a pixel.
@@ -20,6 +21,7 @@ fn maximal(mode: RenderMode, path: RasterPath) -> FrameConfig {
         ssao: true,
         histogram: true,
         occlusion: true,
+        temporal: mode != RenderMode::PathTraced,
         fxaa: true,
     }
 }
@@ -49,7 +51,7 @@ fn every_config() -> Vec<FrameConfig> {
     for mode in RenderMode::ALL {
         for path in RasterPath::ALL {
             for &cloud in &clouds {
-                for flags in 0u8..32 {
+                for flags in 0u8..64 {
                     let bit = |n: u8| flags & (1 << n) != 0;
                     configs.push(FrameConfig {
                         size: (640, 360),
@@ -67,6 +69,7 @@ fn every_config() -> Vec<FrameConfig> {
                         histogram: bit(2),
                         occlusion: bit(3),
                         fxaa: bit(4),
+                        temporal: bit(5),
                     });
                 }
             }
@@ -90,7 +93,8 @@ fn every_frame_compiles_and_culls_nothing_it_records() {
 
 #[test]
 fn the_maximal_frames_record_their_passes_in_the_hand_written_order() {
-    let post = ["histogram", "exposure_reduce", "clouds", "bloom"];
+    let post = ["histogram", "exposure_reduce", "bloom"];
+    let smoothed = ["clouds", "temporal"];
     // The noise and the bake before the first pass that lights the scene, which reads the map.
     let bake = ["cloud_noise", "cloud_shadow"];
     let tail = ["tonemap", "fxaa"];
@@ -116,16 +120,13 @@ fn the_maximal_frames_record_their_passes_in_the_hand_written_order() {
         "occlusion_cull",
     ];
     let [f, d, r, p] = every_maximal_frame().map(|config| names(&config));
-    assert_eq!(f, [&forward[..], &post, &tail].concat());
-    assert_eq!(d, [&deferred[..], &post, &tail].concat());
-    assert_eq!(
-        r,
-        [&bake[..], &["ray_trace", "trace_resolve"], &post, &tail].concat()
-    );
-    assert_eq!(
-        p,
-        [&bake[..], &["path_trace", "trace_resolve"], &post, &tail].concat()
-    );
+    assert_eq!(f, [&forward[..], &smoothed, &post, &tail].concat());
+    assert_eq!(d, [&deferred[..], &smoothed, &post, &tail].concat());
+    let traced = ["ray_trace", "trace_resolve"];
+    assert_eq!(r, [&bake[..], &traced, &smoothed, &post, &tail].concat());
+    // The path tracer keeps a mean of its own.
+    let traced = ["path_trace", "trace_resolve", "clouds"];
+    assert_eq!(p, [&bake[..], &traced, &post, &tail].concat());
 }
 
 /// Whether one of `passes` opens `timed`'s scope, or for `Main` one of the scopes it spans.
@@ -173,16 +174,17 @@ fn each_frame_times_the_passes_its_timings_report_and_no_others() {
             .position(|pass| pass.nested_in() == Some(TimedPass::Main))
             .expect("every frame draws its scene in a scope Main spans");
         timed.insert(first_nested, TimedPass::Main);
-        let path = if mode.is_traced() {
-            RasterPath::Forward
-        } else {
-            path
+        let kind = FrameKind {
+            mode,
+            path,
+            temporal: config.temporal,
+            fxaa: true,
         };
         let expected: Vec<TimedPass> = TimedPass::ALL
             .into_iter()
-            .filter(|&pass| super::super::traced::records(pass, mode, path, true))
+            .filter(|&pass| records(pass, kind))
             .collect();
-        assert_eq!(timed, expected, "{mode:?} {path:?}");
+        assert_eq!(timed, expected, "{kind:?}");
     }
 }
 
@@ -197,8 +199,39 @@ fn the_clouds_march_after_the_depth_and_before_bloom_and_the_tonemap() {
             .expect("a pass writes the single-sample depth");
         let clouds = at("clouds");
         assert!(depth < clouds && at("cloud_noise") < clouds);
+        assert!(clouds < at("histogram"), "the C++ engine's order");
         assert!(clouds < at("bloom") && at("bloom") < at("tonemap"));
     }
+}
+
+/// The mean takes in the scene under its clouds, and everything after it reads the mean alone, so no pass composites the
+/// clouds a second time or measures a picture that is not shown.
+#[test]
+fn a_temporal_mean_stands_between_the_picture_and_the_post_chain() {
+    for config in every_config() {
+        let rows = rows(&config);
+        let at = |pass| rows.iter().position(|row| row.0 == pass);
+        assert_eq!(at(FramePass::Temporal).is_some(), config.temporal);
+        let Some(mean) = at(FramePass::Temporal) else {
+            continue;
+        };
+        assert_eq!(rows[mean].1.contains(&CloudColor), config.clouds.is_some());
+        for (index, (pass, reads, _)) in rows.iter().enumerate() {
+            let raw = reads.contains(&HdrColor) || reads.contains(&CloudColor);
+            assert_eq!(raw, index == mean, "{config:?}: {pass:?} reads {reads:?}");
+        }
+    }
+}
+
+/// Its target takes over a G-buffer texture, so a deferred frame allocates none for it.
+#[test]
+fn a_deferred_frames_mean_lands_in_a_gbuffer_texture() {
+    let mut config = maximal(RenderMode::Raster, RasterPath::Deferred);
+    let with = plan(&config).expect("compiles").graph;
+    config.temporal = false;
+    let without = plan(&config).expect("compiles").graph;
+    assert_eq!(with.slot(Smoothed), with.slot(GBufferMaterial));
+    assert_eq!(with.transient_bytes(), without.transient_bytes());
 }
 
 #[test]
@@ -311,6 +344,7 @@ fn a_deferred_frame_with_clouds_and_post_holds_two_fifths_of_the_old_target_memo
     let (pixels, quarter) = (1920 * 1080, 960 * 540);
     for half in [false, true] {
         let mut config = maximal(RenderMode::Raster, RasterPath::Deferred);
+        config.temporal = false;
         config.clouds = Some(CloudShape {
             half,
             noise: false,

@@ -32,6 +32,10 @@ pub enum Resource {
     GBufferMaterial,
     /// HDR scene color.
     HdrColor,
+    /// The mean of the last frames' pictures with this one in it, clouds included, which the post chain reads in place of `HdrColor`.
+    Smoothed,
+    /// The last frame's `Smoothed`, kept: the temporal pass reads it, then copies the new one into it.
+    History,
     /// Cull-pass visibility; the *next* frame's draw cull reads it, so nothing here does.
     Visibility,
     /// Every draw's indirect arguments, which the draw cull writes and the scene passes draw from.

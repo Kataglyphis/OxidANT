@@ -42,6 +42,12 @@ impl RenderTargets {
         self.pool.view(resource)
     }
 
+    /// The picture the exposure, bloom and the tonemap read: the temporal mean on a frame that resolves one.
+    pub(super) fn picture(&self) -> &wgpu::TextureView {
+        self.get(Resource::Smoothed)
+            .unwrap_or_else(|| self.view(Resource::HdrColor))
+    }
+
     /// The last frame's `resource` texture, for the readbacks.
     pub(super) fn texture(&self, resource: Resource) -> anyhow::Result<&wgpu::Texture> {
         self.pool
@@ -142,6 +148,7 @@ impl ForwardRenderer {
             ssao: self.ssao_strength > 0.0,
             histogram: self.auto_exposure,
             occlusion: !traced && culls && !self.primitives.is_empty(),
+            temporal: self.temporal_runs(),
             fxaa: self.fxaa_filters(traced),
         }
     }
@@ -150,8 +157,8 @@ impl ForwardRenderer {
     fn rebind_targets(&mut self, gpu: &GpuContext, plan: &FramePlan) {
         let msaa = self.targets.get(Resource::DepthMsaa);
         self.depth_resolve.bind(&gpu.device, msaa);
-        let hdr = self.targets.view(Resource::HdrColor);
-        self.post.histogram.set_input(gpu, hdr);
+        let picture = self.targets.picture();
+        self.post.histogram.set_input(gpu, picture);
         self.post.rebuild_needed = true;
         if !plan.runs(FramePass::GBuffer) {
             self.drop_gbuffer_bindings();
@@ -167,14 +174,17 @@ impl ForwardRenderer {
         self.targets.pool.bytes()
     }
 
-    /// The last frame's resolved HDR colour as raw half-float bits, RGBA and row-major.
+    /// The last frame's HDR picture as the post chain read it, as raw half-float bits, RGBA and row-major. A temporal
+    /// mean's alpha is the frames it spans.
     /// Stalls on a readback, so tests and diagnostics only.
     #[doc(hidden)]
     pub fn read_hdr_target(&self, gpu: &GpuContext) -> anyhow::Result<Vec<u16>> {
         let (width, height) = self.targets.size;
         let bytes = read_texture(
             gpu,
-            self.targets.texture(Resource::HdrColor)?,
+            self.targets
+                .texture(Resource::Smoothed)
+                .or_else(|_| self.targets.texture(Resource::HdrColor))?,
             &TextureRegion {
                 aspect: wgpu::TextureAspect::All,
                 width,

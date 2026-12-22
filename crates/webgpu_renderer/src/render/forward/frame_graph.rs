@@ -36,6 +36,7 @@ pub(super) enum FramePass {
     ExposureReduce,
     CloudNoise,
     Clouds,
+    Temporal,
     Bloom,
     Ssao,
     Tonemap,
@@ -61,6 +62,7 @@ impl FramePass {
             FramePass::ExposureReduce => "exposure_reduce",
             FramePass::CloudNoise => "cloud_noise",
             FramePass::Clouds => "clouds",
+            FramePass::Temporal => "temporal",
             FramePass::Bloom => "bloom",
             FramePass::Ssao => "ssao",
             FramePass::Tonemap => "tonemap",
@@ -85,6 +87,7 @@ impl FramePass {
             FramePass::Histogram => &[TimedPass::Histogram],
             FramePass::ExposureReduce => &[TimedPass::ExposureReduce],
             FramePass::Clouds => &[TimedPass::Clouds],
+            FramePass::Temporal => &[TimedPass::Temporal],
             FramePass::Bloom => &[TimedPass::Bloom],
             FramePass::Ssao => &[TimedPass::Ssao],
             FramePass::Tonemap => &[TimedPass::Tonemap],
@@ -124,6 +127,8 @@ pub(super) struct FrameConfig {
     /// Auto exposure builds the histogram; manual exposure only reduces.
     pub(super) histogram: bool,
     pub(super) occlusion: bool,
+    /// The picture joins the mean of the last frames' before the post chain reads it.
+    pub(super) temporal: bool,
     pub(super) fxaa: bool,
 }
 
@@ -133,6 +138,20 @@ impl FrameConfig {
         !self.mode.is_traced()
             && self.path == RasterPath::Forward
             && self.clouds.is_some_and(|clouds| !clouds.half)
+    }
+
+    /// What the exposure, bloom and the tonemap read: the scene's picture, or the mean it joined.
+    fn picture(&self) -> Resource {
+        if self.temporal {
+            Smoothed
+        } else {
+            HdrColor
+        }
+    }
+
+    /// The clouds, which bloom and the tonemap composite unless the mean took them in.
+    fn composited(&self) -> Option<Resource> {
+        (self.clouds.is_some() && !self.temporal).then_some(CloudColor)
     }
 }
 
@@ -176,8 +195,19 @@ fn rows(config: &FrameConfig) -> Vec<Row> {
     } else {
         raster_rows(config)
     };
+    // Before the exposure, as in the C++ engine: the temporal mean takes the clouds in.
+    if let Some(clouds) = config.clouds {
+        rows.extend(cloud_rows(clouds, config.spread()));
+    }
+    if config.temporal {
+        rows.push(temporal_row(config));
+    }
     if config.histogram {
-        rows.push((FramePass::Histogram, vec![HdrColor], vec![Histogram]));
+        rows.push((
+            FramePass::Histogram,
+            vec![config.picture()],
+            vec![Histogram],
+        ));
     }
     let bins = if config.histogram {
         vec![Histogram]
@@ -185,9 +215,6 @@ fn rows(config: &FrameConfig) -> Vec<Row> {
         vec![]
     };
     rows.push((FramePass::ExposureReduce, bins, vec![Exposure]));
-    if let Some(clouds) = config.clouds {
-        rows.extend(cloud_rows(clouds, config.spread()));
-    }
     rows.extend(post_rows(config));
     rows
 }
@@ -295,17 +322,23 @@ fn cloud_rows(clouds: CloudShape, spread: bool) -> Vec<Row> {
     rows
 }
 
+/// The picture and its clouds into the mean. It names neither the history nor the exposure as read: it wants the last
+/// frame's of both, which this row and the reduce behind it write anew.
+fn temporal_row(config: &FrameConfig) -> Row {
+    let mut reads = vec![HdrColor, Depth];
+    if config.clouds.is_some() {
+        reads.push(CloudColor);
+    }
+    (FramePass::Temporal, reads, vec![Smoothed, History])
+}
+
 /// Bloom and the tonemap of everything before it, through FXAA when the frame filters.
 fn post_rows(config: &FrameConfig) -> Vec<Row> {
-    let clouds: &[Resource] = if config.clouds.is_some() {
-        &[CloudColor]
-    } else {
-        &[]
-    };
     let mut rows = Vec::new();
-    let mut tonemap_reads = [&[HdrColor, Exposure][..], clouds].concat();
+    let mut tonemap_reads = vec![config.picture(), Exposure];
+    tonemap_reads.extend(config.composited());
     if config.bloom {
-        let reads = [&[HdrColor, Exposure][..], clouds].concat();
+        let reads = tonemap_reads.clone();
         rows.push((FramePass::Bloom, reads, vec![Bloom, BloomScratch]));
         tonemap_reads.push(Bloom);
     }
@@ -329,6 +362,8 @@ fn declare_resources(graph: &mut FrameGraph<'_>, config: &FrameConfig) {
         NoiseVolume,
         CloudShadow,
         HdrColor,
+        Smoothed,
+        History,
         Depth,
         CloudColor,
     ] {
@@ -346,7 +381,7 @@ pub(super) fn transient_targets(
     size: (u32, u32),
     output_size: (u32, u32),
     output: wgpu::TextureFormat,
-) -> [(Resource, TextureDesc); 16] {
+) -> [(Resource, TextureDesc); 17] {
     use wgpu::TextureUsages as U;
     let sampled = U::RENDER_ATTACHMENT | U::TEXTURE_BINDING;
     // One usage for every single-sample colour target, so a G-buffer target and the clouds can share a texture.
@@ -370,6 +405,7 @@ pub(super) fn transient_targets(
         (HdrMsaa, target(HDR_FORMAT, MSAA_SAMPLE_COUNT, sampled)),
         (DepthMsaa, target(DEPTH_FORMAT, MSAA_SAMPLE_COUNT, sampled)),
         (HdrColor, target(HDR_FORMAT, 1, read_back)),
+        (Smoothed, target(HDR_FORMAT, 1, read_back)),
         (Depth, target(DEPTH_FORMAT, 1, read_back)),
         (DepthSpread, target(DEPTH_SPREAD_FORMAT, 1, sampled)),
         (GBufferNormal, target(GBUFFER_FORMATS[0], 1, read_back)),

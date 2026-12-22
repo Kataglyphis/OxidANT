@@ -75,11 +75,15 @@ fn ms(timings: &[(&str, f32)], name: &str) -> Option<f32> {
 }
 
 /// The passes `path` records with occlusion culling, the histogram and the clouds on: all but the other path's and the traced modes'.
-/// FXAA at its default, Always, filters both paths.
+/// The deferred run has temporal anti-aliasing on, which takes FXAA's place; the forward one FXAA at its default, Always.
 fn passes_of(path: RasterPath) -> Vec<TimedPass> {
     let other: &[TimedPass] = match path {
-        RasterPath::Forward => &[TimedPass::GBuffer, TimedPass::DeferredLighting],
-        RasterPath::Deferred => &[TimedPass::Forward],
+        RasterPath::Forward => &[
+            TimedPass::GBuffer,
+            TimedPass::DeferredLighting,
+            TimedPass::Temporal,
+        ],
+        RasterPath::Deferred => &[TimedPass::Forward, TimedPass::Fxaa],
     };
     TimedPass::ALL
         .into_iter()
@@ -105,6 +109,7 @@ fn measured_timings(gpu: &GpuContext, path: RasterPath) -> Vec<(&'static str, f3
     // The deferred run times the half-resolution march and its upsample as one Clouds span, forward the full march.
     renderer.clouds.half_resolution = path == RasterPath::Deferred;
     renderer.raster_path = path;
+    renderer.temporal = path == RasterPath::Deferred;
     // Enough frames to clear the async readback latency and fill the averaging window.
     render_frames(gpu, &mut renderer, (256, 256), 64);
     renderer.gpu_timings_ms()

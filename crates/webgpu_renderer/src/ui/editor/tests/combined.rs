@@ -81,6 +81,34 @@ fn the_renderer_tab_picks_fxaa_in_every_mode() {
     assert_eq!(studio.settings.fxaa, FxaaMode::Always);
 }
 
+/// The temporal mean runs in place of FXAA, whose row then rests, and rests itself while the path tracer averages.
+#[test]
+fn the_renderer_tab_switches_temporal_anti_aliasing_in_place_of_fxaa() {
+    use crate::render::fxaa::FxaaMode;
+    let mut studio = Harness::new((1600.0, 900.0), 1.0);
+    studio.editor.select(SceneObject::Renderer);
+    studio.stats.drawn_mode = RenderMode::Raster;
+    studio.frame(Vec::new());
+    let knob = switch_of(&mut studio, "Temporal AA");
+    for on in [true, false] {
+        studio.frame(click(knob.x, knob.y));
+        assert_eq!(studio.settings.temporal, on);
+        click_text(&mut studio, "Deferred only");
+        let picked = if on {
+            FxaaMode::Always
+        } else {
+            FxaaMode::Deferred
+        };
+        assert_eq!(studio.settings.fxaa, picked, "temporal {on}");
+    }
+    studio.stats.drawn_mode = RenderMode::PathTraced;
+    studio.frame(click(knob.x, knob.y));
+    assert!(
+        !studio.settings.temporal,
+        "the path tracer averages by itself"
+    );
+}
+
 /// The POST rows pick the tonemapper by the C++ editor's names and switch the dither.
 #[test]
 fn the_renderer_tab_picks_the_tonemapper_and_switches_the_dither() {

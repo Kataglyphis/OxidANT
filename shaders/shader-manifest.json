@@ -191,6 +191,33 @@
       ]
     },
     {
+      "_comment": "Temporal anti-aliasing in both renderers; the SPIR-V is BeschleunigerBallett's. fs_clouds composites the clouds first.",
+      "file": "taa/taa.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "taa/taa.slang",
+      "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "taa/taa.slang",
+      "entry": "fs_clouds",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
       "_comment": "The split-sum IBL precompute (WGSL for Rust/WebGPU; SPIR-V for C++, which bakes the drawn skybox's cube).",
       "file": "ibl/ibl.slang",
       "entry": "vs_fullscreen",
@@ -588,6 +615,15 @@
       ]
     },
     {
+      "file": "tests/temporal_test.slang",
+      "entry": "temporal_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/soft_shadow_test.slang",
       "entry": "soft_shadow_test_main",
       "stage": "compute",
@@ -777,6 +813,11 @@
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {
+      "src": "taa/taa.slang",
+      "out": "taa.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
       "src": "ibl/ibl.slang",
       "out": "ibl.wgsl",
       "dst": "crates/webgpu_renderer/src/shaders"
@@ -927,6 +968,11 @@
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {
+      "src": "tests/temporal_test.slang",
+      "out": "temporal_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
       "src": "tests/soft_shadow_test.slang",
       "out": "soft_shadow_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
@@ -1049,6 +1095,16 @@
           "texture_depth_2d returns f32 directly, so the trailing .x Slang",
           "emitted for the texture_2d<f32> case becomes invalid."
         ],
+        "pattern": "(textureLoad\\(\\(depthTex_\\w+\\), \\(\\(\\w+\\)\\)\\.xy, \\(\\(\\w+\\)\\)\\.z\\))\\.x",
+        "replacement": "${1}"
+      }
+    ],
+    "taa.wgsl": [
+      {
+        "pattern": "(var depthTex_\\w+\\s*:\\s*)texture_2d<f32>",
+        "replacement": "${1}texture_depth_2d"
+      },
+      {
         "pattern": "(textureLoad\\(\\(depthTex_\\w+\\), \\(\\(\\w+\\)\\)\\.xy, \\(\\(\\w+\\)\\)\\.z\\))\\.x",
         "replacement": "${1}"
       }

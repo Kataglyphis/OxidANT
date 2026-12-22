@@ -2,9 +2,10 @@
 //!
 //! One bridge file per area, each in the C++ namespace `kataglyphis::oxidant::<file stem>`: [`gltf`], [`settings`],
 //! [`render_scale`], [`quality`], [`camera`], [`animation`], [`cascades`], [`cloud_ambient`], [`skybox`], [`atmosphere`],
-//! [`frame_math`], [`light_tiles`] and [`diagnostics`]. Every bridged function runs inside `guarded`, since the engine
-//! builds without exceptions: the loader's calls return their errors as values, the others, which have none, their type's
-//! zero value on a panic (`nothing`); a path arrives as UTF-8 bytes. `contract.rs` holds every bridge file to that.
+//! [`frame_math`], [`temporal`], [`light_tiles`] and [`diagnostics`]. Every bridged function runs inside `guarded`, since
+//! the engine builds without exceptions: the loader's calls return their errors as values, the others, which have none,
+//! their type's zero value on a panic (`nothing`); a path arrives as UTF-8 bytes. `contract.rs` holds every bridge file to
+//! that.
 
 // The owner's hard gate on function size; clippy.toml holds the limit.
 #![warn(clippy::too_many_lines)]
@@ -24,6 +25,7 @@ pub mod quality;
 pub mod render_scale;
 pub mod settings;
 pub mod skybox;
+pub mod temporal;
 
 // One guard for both C++ bridges: AccelerANTgine's links the same support crate.
 pub(crate) use kataglyphis_bridge_support::{guarded, nothing};

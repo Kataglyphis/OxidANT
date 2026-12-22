@@ -38,5 +38,6 @@ pub mod render_scale;
 pub mod shader_limits;
 pub mod shadow_settings;
 pub mod sun;
+pub mod temporal;
 pub mod tile_grid;
 pub mod viewport;

@@ -10,12 +10,6 @@ use crate::render::pipeline_desc::{self, FullscreenPipeline};
 /// SSAO's raw and blurred targets: the occlusion, and the nearness that tells its surface from the one behind it.
 pub(crate) const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 
-/// The depth `projection` gives a point infinitely far away, which `gtao_nearness` measures from: 1 / distance is
-/// proportional to how far a depth lies above it.
-pub(crate) fn depth_at_infinity(projection: &glam::Mat4) -> f32 {
-    -projection.z_axis.z
-}
-
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 struct SsaoUniforms {
@@ -206,36 +200,6 @@ impl SsaoPass {
             pass.set_bind_group(0, bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::scene::camera::OrbitCamera;
-
-    #[test]
-    fn a_depths_gap_to_infinity_is_proportional_to_one_over_the_distance() {
-        let camera = OrbitCamera {
-            viewport: kataglyphis_render_core::viewport::SceneViewport {
-                x0: 0.2,
-                y0: 0.0,
-                x1: 0.8,
-                y1: 0.7,
-            },
-            ..OrbitCamera::default()
-        };
-        let projection = camera.projection(1.6);
-        let infinity = depth_at_infinity(&projection);
-        let gap_times_distance = [0.2_f32, 1.0, 7.0, 90.0].map(|distance| {
-            let clip = projection * glam::Vec4::new(0.3, -0.2, -distance, 1.0);
-            (clip.z / clip.w - infinity) * distance
-        });
-        for product in gap_times_distance {
-            let off = (product / gap_times_distance[0] - 1.0).abs();
-            assert!(off < 1e-3, "{gap_times_distance:?}");
-        }
-        assert!(gap_times_distance[0] > 0.0);
     }
 }
 
