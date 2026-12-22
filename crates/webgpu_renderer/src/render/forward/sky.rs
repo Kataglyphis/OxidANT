@@ -3,7 +3,7 @@
 
 use super::computed_sky::{no_sky_view, ComputedSky};
 use super::frame::FrameView;
-use super::{ForwardRenderer, DEPTH_FORMAT, HDR_FORMAT, MSAA_SAMPLE_COUNT};
+use super::{ForwardRenderer, DEPTH_FORMAT, HDR_FORMAT, MSAA_SAMPLE_COUNT, NEARER_OR_LEVEL};
 use crate::asset::skybox::CubemapFaces;
 use crate::context::GpuContext;
 use crate::render::bind_layout;
@@ -392,7 +392,7 @@ pub(super) fn sky_pipeline(
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
             depth_write_enabled: Some(false),
-            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            depth_compare: Some(NEARER_OR_LEVEL),
             stencil: wgpu::StencilState::default(),
             bias: wgpu::DepthBiasState::default(),
         }),

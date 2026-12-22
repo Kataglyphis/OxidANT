@@ -73,16 +73,16 @@ def evaluate_gtao(i: Values) -> dict[str, list[float]]:
 
 
 NEAR, FAR = 0.1, 100.0
-INFINITY = FAR / (FAR - NEAR)
+INFINITY = -NEAR / (FAR - NEAR)
 NO_TEXEL = 1e6
 
 
 def depth_at(distance: float) -> float:
-    return INFINITY * (1.0 - NEAR / distance)
+    return INFINITY * (1.0 - FAR / distance)
 
 
 def nearness_at(distance: float) -> float:
-    return INFINITY * NEAR / distance
+    return -INFINITY * FAR / distance
 
 
 def gtao_cases() -> list[tuple[str, Values]]:
@@ -139,7 +139,7 @@ def gtao_cases() -> list[tuple[str, Values]]:
         ("a wire at the image's edge cannot be told", {"pixel": [0, 6], "depth": [depth_at(4.0)]}),
         ("an odd target's last pixel clamps to the last texel", {"size": [17, 13], "pixel": [16, 12]}),
         ("a surface a little off the texels'", {"pixel": [8, 6], "depth": [depth_at(5.04)]}),
-        ("a depth past the far plane keeps a nearness", {"depth": [1.0], "infinity": [1.0], "expected": [1e-7]}),
+        ("a depth past the far plane keeps a nearness", {"depth": [0.0], "infinity": [0.0], "expected": [1e-7]}),
         ("a floor's strip between two steps", {"shift": [0.6], "next": [0.9, 0.5], "next_shares": [0.1, 0.2]}),
         ("a strip near the point", {"foot": [3.0], "fade": [9.0], "shift": [0.8]}),
         ("a strip far out", {"foot": [80.0], "fade": [30.0], "shift": [0.1]}),

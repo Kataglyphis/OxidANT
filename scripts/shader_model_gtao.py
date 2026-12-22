@@ -159,7 +159,7 @@ def blur_weight(x: int, y: int) -> Real:
 
 
 def nearness(depth: Real, infinity: Real) -> Real:
-    return rmax(infinity - depth, 1e-7)
+    return rmax(depth - infinity, 1e-7)
 
 
 def same_surface(near: Real, expected: Real) -> Real:

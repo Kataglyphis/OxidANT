@@ -11,7 +11,7 @@ use crate::render::pipeline_desc::{self, FullscreenPipeline};
 pub(crate) const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 
 /// The depth `projection` gives a point infinitely far away, which `gtao_nearness` measures from: 1 / distance is
-/// proportional to how far a depth lies below it.
+/// proportional to how far a depth lies above it.
 pub(crate) fn depth_at_infinity(projection: &glam::Mat4) -> f32 {
     -projection.z_axis.z
 }
@@ -229,7 +229,7 @@ mod tests {
         let infinity = depth_at_infinity(&projection);
         let gap_times_distance = [0.2_f32, 1.0, 7.0, 90.0].map(|distance| {
             let clip = projection * glam::Vec4::new(0.3, -0.2, -distance, 1.0);
-            (infinity - clip.z / clip.w) * distance
+            (clip.z / clip.w - infinity) * distance
         });
         for product in gap_times_distance {
             let off = (product / gap_times_distance[0] - 1.0).abs();

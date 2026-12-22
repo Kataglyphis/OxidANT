@@ -105,7 +105,7 @@ def evaluate_cloud_upsample(i: Values) -> dict[str, list[float]]:
     return {
         "half_texel_depth": flat(sl.half_texel_depth(depth, pair("texel"), pair("depth_size"))),
         "cloud_upsample": flat(sl.cloud_upsample(
-            depth, half, lambda d: d * scale, pair("pixel"), pair("half_size"), pair("depth_size"))),
+            depth, half, lambda d: scale / d, pair("pixel"), pair("half_size"), pair("depth_size"))),
     }
 
 
@@ -247,7 +247,7 @@ def gbuffer_cases() -> list[tuple[str, Values]]:
 def cloud_upsample_cases() -> list[tuple[str, Values]]:
     base: Values = {
         "pixel": [5, 7], "texel": [2, 3], "half_size": [8, 6], "depth_size": [16, 12], "spot": [20, 20],
-        "spot_depth": [0.2], "rest_depth": [0.6], "scale": [10.0],
+        "spot_depth": [0.6], "rest_depth": [0.2], "scale": [10.0],
     }
     rows: list[tuple[str, Values]] = [
         ("one depth everywhere: the bilinear blend", {}),
@@ -258,10 +258,10 @@ def cloud_upsample_cases() -> list[tuple[str, Values]]:
         ("a near spot pulls its texel off a far pixel's blend", {"spot": [4, 6], "pixel": [5, 7]}),
         ("the near spot itself keeps its own texel", {"spot": [5, 7], "pixel": [5, 7]}),
         ("a lone far pixel among near ones: the bilinear blend", {
-            "spot": [5, 7], "pixel": [5, 7], "spot_depth": [0.8], "rest_depth": [0.2]}),
+            "spot": [5, 7], "pixel": [5, 7], "spot_depth": [0.2], "rest_depth": [0.8]}),
         ("an odd-sized depth target clamps its last half texel's pixels", {
             "depth_size": [15, 11], "pixel": [14, 10], "texel": [7, 5]}),
-        ("a far spot in a texel leaves its nearest depth", {"spot": [4, 6], "spot_depth": [0.9], "texel": [2, 3]}),
+        ("a far spot in a texel leaves its nearest depth", {"spot": [4, 6], "spot_depth": [0.1], "texel": [2, 3]}),
         ("a long scale keeps the relative weight", {"spot": [4, 6], "scale": [1000.0]}),
         ("a spot one texel over", {"spot": [7, 7], "pixel": [5, 7]}),
     ]

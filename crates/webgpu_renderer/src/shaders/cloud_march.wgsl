@@ -49,7 +49,7 @@ fn PixelTexels_scene_depth_0( this_0 : PixelTexels_0,  pixel_0 : vec2<i32>) -> f
 
 fn cloud_scene_distance_0( ndcToSpace_0 : mat4x4<f32>,  ndc_1 : vec2<f32>,  depth_0 : f32,  eye_1 : vec3<f32>) -> f32
 {
-    if(depth_0 == 1.0f)
+    if(depth_0 == 0.0f)
     {
         return 3.00000000549775576e+38f;
     }
@@ -71,7 +71,7 @@ fn PixelTexels_half_cloud_0( this_2 : PixelTexels_0,  texel_0 : vec2<i32>) -> ve
 fn half_texel_depth_0( texels_0 : PixelTexels_0,  texel_1 : vec2<i32>,  depthSize_0 : vec2<i32>) -> f32
 {
     var _S3 : vec2<i32> = depthSize_0 - vec2<i32>(i32(1));
-    var nearest_0 : f32 = 1.0f;
+    var nearest_0 : f32 = 0.0f;
     var i_0 : i32 = i32(0);
     for(;;)
     {
@@ -82,7 +82,7 @@ fn half_texel_depth_0( texels_0 : PixelTexels_0,  texel_1 : vec2<i32>,  depthSiz
         {
             break;
         }
-        var _S4 : f32 = min(nearest_0, PixelTexels_scene_depth_0(texels_0, min(texel_1 * vec2<i32>(i32(2)) + vec2<i32>((i_0 & (i32(1))), (i_0 >> (u32(1)))), _S3)));
+        var _S4 : f32 = max(nearest_0, PixelTexels_scene_depth_0(texels_0, min(texel_1 * vec2<i32>(i32(2)) + vec2<i32>((i_0 & (i32(1))), (i_0 >> (u32(1)))), _S3)));
         var _S5 : i32 = i_0 + i32(1);
         nearest_0 = _S4;
         i_0 = _S5;
@@ -178,8 +178,8 @@ struct CameraRay_0
 
 fn camera_ray_0( clip_to_world_0 : mat4x4<f32>,  ndc_2 : vec2<f32>) -> CameraRay_0
 {
-    var near_0 : vec4<f32> = (((vec4<f32>(ndc_2, 0.0f, 1.0f)) * (clip_to_world_0)));
-    var far_0 : vec4<f32> = (((vec4<f32>(ndc_2, 1.0f, 1.0f)) * (clip_to_world_0)));
+    var near_0 : vec4<f32> = (((vec4<f32>(ndc_2, 1.0f, 1.0f)) * (clip_to_world_0)));
+    var far_0 : vec4<f32> = (((vec4<f32>(ndc_2, 0.0f, 1.0f)) * (clip_to_world_0)));
     var ray_0 : CameraRay_0;
     var _S12 : vec3<f32> = near_0.xyz / vec3<f32>(near_0.w);
     ray_0.origin_0 = _S12;
@@ -537,7 +537,7 @@ fn fs_main( _S43 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) ->
     }
     else
     {
-        _S50 = (spread_0.x) <= depth_2;
+        _S50 = (spread_0.x) >= depth_2;
     }
     if(_S50)
     {

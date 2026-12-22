@@ -74,6 +74,11 @@ use traced::TracedState;
 use upload::MaterialDefaults;
 
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// The camera's depth is reversed (`render_core::lens`): the nearer surface has the larger one, and a tie goes to the
+/// later draw.
+pub(crate) const NEARER_OR_LEVEL: wgpu::CompareFunction = wgpu::CompareFunction::GreaterEqual;
+/// Strictly in front of what is there.
+pub(crate) const NEARER: wgpu::CompareFunction = wgpu::CompareFunction::Greater;
 pub const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// MSAA sample count of the forward HDR and depth targets. Never 1: the forward pass always

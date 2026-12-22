@@ -83,6 +83,16 @@ t_assert_rc 1 python3 "$gate" "${tree}"
 python3 "$gate" "${tree}" > "${work}/out" 2>&1
 t_assert_grep "${work}/out" '^  pass/unproject2.slang:2: a clip-space point on the near or far plane'
 
+pass unproject3 'float3 f(float2 ndc) { float4 n = mul(frame.inv_view_proj, float4(ndc, NEAR_DEPTH, 1.0)); return n.xyz / n.w; }'
+t_case "an unprojection that names the plane fails as one that writes its depth"
+t_assert_rc 1 python3 "$gate" "${tree}"
+
+pass far 'bool open(float sceneDepth) { return sceneDepth >= 1.0; }'
+t_case "a comparison with a plane's literal depth fails by file and line"
+t_assert_rc 1 python3 "$gate" "${tree}"
+python3 "$gate" "${tree}" > "${work}/out" 2>&1
+t_assert_grep "${work}/out" "^  pass/far.slang:1: a comparison with a plane's literal depth"
+
 pass colour 'float4 red() { float4 c = float4(1.0, 0.0, 0.0, 1.0); return c; }'
 t_case "a literal colour with z 0 and w 1 passes"
 t_assert_rc 0 python3 "$gate" "${tree}"

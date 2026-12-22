@@ -8,6 +8,7 @@ use crate::render::gpu_timing::PassScope;
 use crate::render::pipeline_desc;
 use crate::render::tracer::gpu::{TraceGpuScene, TRACE_SCENE_GROUP};
 use crate::render::{bind_layout, buffer_desc};
+use kataglyphis_render_core::lens::FAR_DEPTH;
 
 /// `trace_shading.slang`'s `TRACE_GROUP_SIZE`: a kernel's workgroup is this square of pixels.
 pub const KERNEL_GROUP_SIZE: u32 = 8;
@@ -409,7 +410,7 @@ impl TracedPasses {
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: frame.depth_view,
                 depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
+                    load: wgpu::LoadOp::Clear(FAR_DEPTH),
                     store: wgpu::StoreOp::Store,
                 }),
                 stencil_ops: None,

@@ -150,7 +150,7 @@ fn DepthSide_rise_0( this_0 : DepthSide_0,  distance_2 : f32) -> vec2<f32>
         return vec2<f32>(0.0f);
     }
     var depth_1 : f32 = load_depth_0(_S9);
-    if(depth_1 >= 1.0f)
+    if(depth_1 <= 0.0f)
     {
         return vec2<f32>(0.0f);
     }
@@ -271,7 +271,7 @@ fn gtao_site_0( texel_4 : vec2<i32>,  last_0 : vec2<i32>) -> vec2<i32>
 
 fn gtao_nearness_0( depth_2 : f32,  infinity_0 : f32) -> f32
 {
-    return max(infinity_0 - depth_2, 1.00000001168609742e-07f);
+    return max(depth_2 - infinity_0, 1.00000001168609742e-07f);
 }
 
 fn fullscreen_ndc_to_uv_0( ndc_0 : vec2<f32>) -> vec2<f32>
@@ -393,7 +393,7 @@ fn fs_ssao( _S25 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) ->
     var depth_5 : f32 = load_depth_0(texel_8);
     var nearness_1 : f32 = gtao_nearness_0(depth_5, - u_0.proj_0.data_0[i32(2)][i32(2)]);
     var open_0 : vec4<f32> = vec4<f32>(1.0f, nearness_1, 0.0f, 1.0f);
-    if(depth_5 >= 1.0f)
+    if(depth_5 <= 0.0f)
     {
         var _S27 : pixelOutput_0 = pixelOutput_0( open_0 );
         return _S27;

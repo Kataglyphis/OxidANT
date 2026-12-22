@@ -2,6 +2,7 @@ import forward_lighting;
 import fullscreen;
 import gbuffer;
 import gltf_material;
+import scene_depth;
 import vertex_pose;
 
 // Rust/WebGPU forward PBR pass and its deferred twin: the checked-in forward.wgsl is generated from this file.
@@ -315,7 +316,7 @@ float4 fs_deferred_lighting(FullscreenVsOut In) : SV_Target
     int3 texel = int3(int2(In.svPosition.xy), 0);
     float depth = gbufferDepth.Load(texel);
     // Nothing was drawn here: the sky fills it after this pass, testing the same depth.
-    if (depth >= 1.0) discard;
+    if (depth <= FAR_DEPTH) discard;
     GBufferTexels t;
     t.normalMetallic = gbufferNormal.Load(texel);
     t.albedoOcclusion = gbufferAlbedo.Load(texel);

@@ -43,7 +43,8 @@ void cs_main(uint3 gid : SV_DispatchThreadID)
 
     // A box crossing the near plane has no reliable UV, so it counts as visible.
     const float FAR_SENTINEL = 1e30;
-    float aabbNear = FAR_SENTINEL;
+    // The depth of the box's nearest corner, the largest: the depth is reversed (scene_depth.slang).
+    float aabbNear = -FAR_SENTINEL;
     float2 uvMin = float2(FAR_SENTINEL, FAR_SENTINEL);
     float2 uvMax = float2(-FAR_SENTINEL, -FAR_SENTINEL);
 
@@ -57,7 +58,7 @@ void cs_main(uint3 gid : SV_DispatchThreadID)
         float depth = clip.z / clip.w;
         float2 uv = fullscreen_ndc_to_uv(ndc);
 
-        aabbNear = min(aabbNear, depth);
+        aabbNear = max(aabbNear, depth);
         uvMin = min(uvMin, uv);
         uvMax = max(uvMax, uv);
     }
@@ -83,7 +84,7 @@ void cs_main(uint3 gid : SV_DispatchThreadID)
         for (int x = lo.x; x <= hi.x; ++x)
         {
             int3 coords = int3(x, y, 0);
-            if (depthTex.Load(coords) >= aabbNear) { visibility[idx] = 1u; return; }
+            if (depthTex.Load(coords) <= aabbNear) { visibility[idx] = 1u; return; }
         }
     }
     visibility[idx] = 0u;

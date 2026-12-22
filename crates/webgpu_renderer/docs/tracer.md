@@ -211,7 +211,7 @@ material returns its albedo. The raster's ambient term joins unshadowed, as the 
 it (`trace_shading.slang`'s `traced_ambient`): the baked IBL maps the lights group binds with an
 environment, `analytic_ambient` without one, times the ambient strength and the occlusion map
 ([`docs/shaders.md`](../../../docs/shaders.md)); the path tracer's bounces bring the sky's. A miss is left to the sky pass (the kernel
-writes black at depth 1), drawn in the resolve's render pass against the traced depth: the cube map, the C++ navy with the skybox
+writes black at `FAR_DEPTH`), drawn in the resolve's render pass against the traced depth: the cube map, the C++ navy with the skybox
 switched off, or the procedural sky and its sun disk without a cube map, as raster draws it
 (the C++ ray-traced mode shows its skybox).
 
@@ -261,7 +261,7 @@ a new scene, which rebuilds the traced one. The RNG stream of a dispatch is its 
 the samples accumulated before it times 2654435769, the C++ seed with samples for frames.
 
 **Depth and clouds.** Both kernels write the primary hit's NDC depth, through the raster's
-view-projection, into the accumulation's alpha, 1 where nothing is hit: the ray tracer its one
+view-projection, into the accumulation's alpha, `FAR_DEPTH` where nothing is hit: the ray tracer its one
 ray's hit, the path tracer an unjittered ray through the pixel centre on each frame's first sample
 chunk. That ray takes the first pass of `trace_path`'s loop (`PathDepth`), so the kernel inlines one
 traversal: with a call of its own it held 1446 more of its SPIR-V instructions, 17 %, and the C++

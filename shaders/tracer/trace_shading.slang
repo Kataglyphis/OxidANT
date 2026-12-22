@@ -9,6 +9,7 @@ import gltf_material;
 import path_integrator;
 import photo_sky;
 import punctual_light;
+import scene_depth;
 import sky_model;
 import sky_view;
 import surface_lighting;
@@ -86,7 +87,7 @@ TraceRay pixel_ray(float2 pixel)
 float ndc_depth(TraceRay ray, TraceHit hit)
 {
     if (hit.instance == TRACE_NO_HIT)
-        return 1.0;
+        return FAR_DEPTH;
     float4 clip = mul(traceFrame.view_proj, float4(ray.origin + ray.direction * hit.t, 1.0));
     return saturate(clip.z / clip.w);
 }

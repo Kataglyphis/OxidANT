@@ -1,6 +1,7 @@
 import constants;
 import fullscreen;
 import gtao;
+import scene_depth;
 
 // Both renderers' half-size ambient occlusion (x) and its surfaces' nearness (y), which keeps the blur to one surface.
 
@@ -81,7 +82,7 @@ struct DepthSide : IGtaoSide
         if (outside(other, size)) return float2(0.0);
         float depth = load_depth(other);
         // The sky hides nothing, and a projection without a far plane has no position for it.
-        if (depth >= 1.0) return float2(0.0);
+        if (depth <= FAR_DEPTH) return float2(0.0);
         return gtao_rise(view_pos_at(other, size, depth) - p, n, u.params.x);
     }
 };
@@ -108,7 +109,7 @@ float4 fs_ssao(FullscreenVsOut In) : SV_Target
     float depth = load_depth(texel);
     float nearness = gtao_nearness(depth, -u.proj[2][2]);
     float4 open = float4(1.0, nearness, 0.0, 1.0);
-    if (depth >= 1.0) return open;
+    if (depth <= FAR_DEPTH) return open;
 
     float3 p = view_pos_at(texel, size, depth);
     float2 across = screen_radius(p, float3(1.0, 0.0, 0.0), size);

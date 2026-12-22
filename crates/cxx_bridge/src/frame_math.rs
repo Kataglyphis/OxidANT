@@ -213,7 +213,7 @@ mod tests {
             "depth 0..1 between the planes"
         );
         let unit =
-            glam::camera::rh::proj::directx::perspective(45f32.to_radians(), 1.0, 0.1, 1000.0);
+            glam::camera::rh::proj::directx::perspective(45f32.to_radians(), 1.0, 1000.0, 0.1);
         let square = viewport(DOCKED).remap() * unit;
         for (width, height) in [(1600.0f32, 0.0f32), (0.0, 768.0)] {
             let empty = ffi::Lens {

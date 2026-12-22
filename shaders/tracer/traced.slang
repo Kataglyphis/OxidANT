@@ -5,6 +5,7 @@ import hdr_safe;
 import noise;
 import path_estimator;
 import path_integrator;
+import scene_depth;
 import sun_disk;
 import trace_shading;
 
@@ -49,9 +50,9 @@ float4 ray_trace_pixel(uint2 pixel)
 {
     TraceRay ray = pixel_ray(float2(pixel) + 0.5);
     TraceHit hit = trace_closest(ray);
-    // At depth 1 the sky pass draws over a miss, against the traced depth.
+    // At the far plane's depth the sky pass draws over a miss, against the traced depth.
     if (hit.instance == TRACE_NO_HIT)
-        return float4(0.0, 0.0, 0.0, 1.0);
+        return float4(0.0, 0.0, 0.0, FAR_DEPTH);
     TracedSurface s = shade_hit(ray, hit);
     if (s.unlit)
         return float4(s.albedo, ndc_depth(ray, hit));
@@ -89,11 +90,11 @@ float3 trace_pixel_path(uint2 pixel, inout PathRng rng, inout PathDepth depth)
     return trace_path(scene, camera_segment(float2(pixel) + jitter), traceFrame.size.z, rng, depth);
 }
 
-// The NDC depth raster writes for the probe's surface, 1 for nothing hit, as a cleared depth buffer holds.
+// The NDC depth raster writes for the probe's surface, FAR_DEPTH for nothing hit, as a cleared depth buffer holds.
 float probe_depth(PathDepth depth)
 {
     float4 clip = mul(traceFrame.view_proj, float4(depth.position, 1.0));
-    return depth.hit ? saturate(clip.z / clip.w) : 1.0;
+    return depth.hit ? saturate(clip.z / clip.w) : FAR_DEPTH;
 }
 
 // Adds the dispatch's samples to the pixel's running mean; the first after a reset overwrites what was there.

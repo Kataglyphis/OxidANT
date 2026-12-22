@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glam::Vec4;
+use kataglyphis_render_core::framing::NEAR_FAR_RATIO;
 use kataglyphis_webgpu_renderer::render::forward::{RasterPath, ShaderSources};
 use kataglyphis_webgpu_renderer::render::fxaa::FxaaMode;
 use kataglyphis_webgpu_renderer::scene::{AlphaMode, CpuSampler, CpuTextureRef, Vertex};
@@ -226,6 +227,31 @@ fn deferred_matches_forward_on_the_shadowed_plane() {
         low_sun,
     );
     assert_parity("cube_on_plane", &p);
+}
+
+/// Deferred rebuilds each position from the depth. Between planes as far apart as the framing fits them, a depth from
+/// 0 to 1 is too coarse for that: the shadow lookup strays into the surface, and stripes cross the lit faces. It left
+/// this view 22 levels off away from the edges, where 0.09 are left.
+#[test]
+fn deferred_matches_forward_between_the_planes_the_framing_fits() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let far = 20.0;
+    let camera = OrbitCamera {
+        yaw_deg: 90.0,
+        pitch_deg: 25.0,
+        radius: 11.0,
+        near: far / NEAR_FAR_RATIO,
+        far,
+        ..OrbitCamera::default()
+    };
+    let front_sun = |_: &GpuContext, renderer: &mut ForwardRenderer| {
+        renderer.light_dir_ambient = Vec4::new(0.55, 1.0, 0.65, 0.15);
+        renderer.shadows.strength = 1.0;
+    };
+    let p = measure(&gpu, &scene("moving_parts.gltf"), &camera, front_sun);
+    assert_parity("moving_parts, framed", &p);
 }
 
 #[test]

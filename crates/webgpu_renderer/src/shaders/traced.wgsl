@@ -2323,8 +2323,8 @@ struct CameraRay_0
 
 fn camera_ray_0( clip_to_world_0 : mat4x4<f32>,  ndc_0 : vec2<f32>) -> CameraRay_0
 {
-    var near_0 : vec4<f32> = (((vec4<f32>(ndc_0, 0.0f, 1.0f)) * (clip_to_world_0)));
-    var far_0 : vec4<f32> = (((vec4<f32>(ndc_0, 1.0f, 1.0f)) * (clip_to_world_0)));
+    var near_0 : vec4<f32> = (((vec4<f32>(ndc_0, 1.0f, 1.0f)) * (clip_to_world_0)));
+    var far_0 : vec4<f32> = (((vec4<f32>(ndc_0, 0.0f, 1.0f)) * (clip_to_world_0)));
     var ray_9 : CameraRay_0;
     var _S153 : vec3<f32> = near_0.xyz / vec3<f32>(near_0.w);
     ray_9.origin_9 = _S153;
@@ -2354,7 +2354,7 @@ fn ndc_depth_0( ray_11 : TraceRay_0,  hit_6 : TraceHit_0) -> f32
 {
     if((hit_6.instance_0) == u32(4294967295))
     {
-        return 1.0f;
+        return 0.0f;
     }
     var clip_0 : vec4<f32> = (((vec4<f32>(ray_11.origin_0 + ray_11.direction_1 * vec3<f32>(hit_6.t_2), 1.0f)) * (mat4x4<f32>(traceFrame_0.view_proj_0.data_0[i32(0)][i32(0)], traceFrame_0.view_proj_0.data_0[i32(1)][i32(0)], traceFrame_0.view_proj_0.data_0[i32(2)][i32(0)], traceFrame_0.view_proj_0.data_0[i32(3)][i32(0)], traceFrame_0.view_proj_0.data_0[i32(0)][i32(1)], traceFrame_0.view_proj_0.data_0[i32(1)][i32(1)], traceFrame_0.view_proj_0.data_0[i32(2)][i32(1)], traceFrame_0.view_proj_0.data_0[i32(3)][i32(1)], traceFrame_0.view_proj_0.data_0[i32(0)][i32(2)], traceFrame_0.view_proj_0.data_0[i32(1)][i32(2)], traceFrame_0.view_proj_0.data_0[i32(2)][i32(2)], traceFrame_0.view_proj_0.data_0[i32(3)][i32(2)], traceFrame_0.view_proj_0.data_0[i32(0)][i32(3)], traceFrame_0.view_proj_0.data_0[i32(1)][i32(3)], traceFrame_0.view_proj_0.data_0[i32(2)][i32(3)], traceFrame_0.view_proj_0.data_0[i32(3)][i32(3)]))));
     return saturate(clip_0.z / clip_0.w);
@@ -2582,7 +2582,7 @@ fn ray_trace_pixel_0( pixel_4 : vec2<u32>) -> vec4<f32>
     var hit_7 : TraceHit_0 = trace_closest_0(ray_12);
     if((hit_7.instance_0) == u32(4294967295))
     {
-        return vec4<f32>(0.0f, 0.0f, 0.0f, 1.0f);
+        return vec4<f32>(0.0f, 0.0f, 0.0f, 0.0f);
     }
     var s_17 : TracedSurface_0 = shade_hit_0(ray_12, hit_7);
     if(s_17.unlit_0)
@@ -2675,7 +2675,7 @@ fn probe_depth_0( depth_2 : PathDepth_0) -> f32
     }
     else
     {
-        _S183 = 1.0f;
+        _S183 = 0.0f;
     }
     return _S183;
 }

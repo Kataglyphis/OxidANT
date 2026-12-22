@@ -103,7 +103,7 @@ fn sky_vs_0( vid_0 : u32) -> SkyVsOut_0
     var x_0 : f32 = f32(vid_0 / u32(2)) * 4.0f - 1.0f;
     var y_0 : f32 = f32(vid_0 % u32(2)) * 4.0f - 1.0f;
     var o_0 : SkyVsOut_0;
-    o_0.svPosition_0 = vec4<f32>(x_0, y_0, 1.0f, 1.0f);
+    o_0.svPosition_0 = vec4<f32>(x_0, y_0, 0.0f, 1.0f);
     o_0.ndc_0 = vec2<f32>(x_0, y_0);
     return o_0;
 }
@@ -129,8 +129,8 @@ struct CameraRay_0
 
 fn camera_ray_0( clip_to_world_0 : mat4x4<f32>,  ndc_1 : vec2<f32>) -> CameraRay_0
 {
-    var near_0 : vec4<f32> = (((vec4<f32>(ndc_1, 0.0f, 1.0f)) * (clip_to_world_0)));
-    var far_0 : vec4<f32> = (((vec4<f32>(ndc_1, 1.0f, 1.0f)) * (clip_to_world_0)));
+    var near_0 : vec4<f32> = (((vec4<f32>(ndc_1, 1.0f, 1.0f)) * (clip_to_world_0)));
+    var far_0 : vec4<f32> = (((vec4<f32>(ndc_1, 0.0f, 1.0f)) * (clip_to_world_0)));
     var ray_0 : CameraRay_0;
     var _S6 : vec3<f32> = near_0.xyz / vec3<f32>(near_0.w);
     ray_0.origin_0 = _S6;

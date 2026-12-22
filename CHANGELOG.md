@@ -100,6 +100,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `headless_render` takes `--atmosphere HAZE`, `--sun X,Y,Z` and `--sun-size DEG`, and draws a scene's directional light
   as the app does (`ForwardRenderer::adopt_sun`), not at its glTF intensity in lux.
 
+### Changed (2026-12-22, reversed depth)
+
+- **The camera's depth runs from 1 on the near plane to 0 on the far one**, in both renderers at once, since a float is
+  finest near 0, where the projection crowds the distance. It ran from 0 to 1. `render_core::lens` swaps the planes and
+  names both ends, `NEAR_DEPTH` and `FAR_DEPTH`; `scene_depth.slang` names them for the shaders, and
+  `check-shared-shader-copies.py` refuses a comparison with their literals. Every pass that reads the depth follows: the
+  sky, the G-buffer's lighting, the MSAA resolve, SSAO, the clouds, both occlusion cullers and the traced resolve. Shadow
+  maps keep 0 at the light.
+- The deferred path rebuilds a position 150 m away in an 8 km scene to a tenth of the error it had. In a scene framed
+  20 m deep, shadows no longer stripe the lit faces 11 m away (`tests/deferred.rs`), and two surfaces 4 m apart at 8 km
+  keep their order (`tests/depth_ties.rs`).
+
 ### Added (2026-12-22, better shared lighting for both renderers)
 
 - **The clouds dim the sky's light too**, in every mode. `cloud_shadow.slang` gains `cloud_sky_transmittance`, a ray's

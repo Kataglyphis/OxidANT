@@ -572,8 +572,9 @@ def mul_mat_vec(rows: Sequence[Vec], v: Vec) -> Vec:
 
 
 def camera_ray(clip_to_world: Sequence[Vec], ndc: Vec) -> tuple[Vec, Vec, Real]:
-    near = mul_mat_vec(clip_to_world, Vec(ndc.x, ndc.y, 0.0, 1.0))
-    far = mul_mat_vec(clip_to_world, Vec(ndc.x, ndc.y, 1.0, 1.0))
+    # The depth is reversed: 1 on the near plane, 0 on the far one.
+    near = mul_mat_vec(clip_to_world, Vec(ndc.x, ndc.y, 1.0, 1.0))
+    far = mul_mat_vec(clip_to_world, Vec(ndc.x, ndc.y, 0.0, 1.0))
     origin = near.xyz / near.w
     span = far.xyz / far.w - origin
     return origin, normalize(span), sqrt(dot(span, span))

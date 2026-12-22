@@ -182,7 +182,7 @@ float gtao_blur_weight(int2 offset)
 // Proportional to 1 / distance, so linear over a plane's image; `infinity` is the depth of a point infinitely far away.
 float gtao_nearness(float depth, float infinity)
 {
-    return max(infinity - depth, 1e-7);
+    return max(depth - infinity, 1e-7);
 }
 
 // How much a texel belongs to the surface that has the nearness `expected` there: 1 on it, a half at the tolerance.

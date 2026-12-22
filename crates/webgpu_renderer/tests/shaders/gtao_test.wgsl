@@ -327,7 +327,7 @@ fn gtao_slice_0( to_eye_0 : vec3<f32>,  normal_6 : vec3<f32>,  direction_0 : vec
 
 fn gtao_nearness_0( depth_0 : f32,  infinity_0 : f32) -> f32
 {
-    return max(infinity_0 - depth_0, 1.00000001168609742e-07f);
+    return max(depth_0 - infinity_0, 1.00000001168609742e-07f);
 }
 
 fn gtao_site_0( texel_2 : vec2<i32>,  last_0 : vec2<i32>) -> vec2<i32>

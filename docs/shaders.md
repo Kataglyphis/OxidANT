@@ -34,12 +34,13 @@ OxidANT submodule. Its Vulkan entry points and material modules stay in that
 repository. Commit source and generated WGSL here before updating its pin;
 an OxidANT checkout needs no parent source tree to run its shader parity tests.
 
-Six leaf modules under `common/` import nothing and hold what more than one shader needs:
+Seven leaf modules under `common/` import nothing and hold what more than one shader needs:
 `constants.slang` (`PI`, `MIN_ROUGHNESS`), `hdr_safe.slang` (`HDR_MAX`, 65000, `hdr_safe`, which
 finds a NaN by its bits because WGSL may assume floats are finite, and `is_finite`, which reads the exponent bits
 for the same reason), `trace_constants.slang` (every
 secondary ray's `TRACE_TMIN`, `TRACE_TMAX`, `TRACE_SURFACE_OFFSET` and the punctual shadow ray's
-`TRACE_LIGHT_SPAN`), `aces.slang` (the five ACES coefficients, `aces_tonemap`, `aces_tonemap_inverse`,
+`TRACE_LIGHT_SPAN`), `scene_depth.slang` (`NEAR_DEPTH` 1 and `FAR_DEPTH` 0, the depths of the camera's planes, which the
+C++ engine includes and a test holds `render_core::lens` to), `aces.slang` (the five ACES coefficients, `aces_tonemap`, `aces_tonemap_inverse`,
 `linear_to_srgb`) and `fullscreen.slang` (`fullscreen_vs`, `fullscreen_uv_to_ndc` and its inverse
 `fullscreen_ndc_to_uv`, switched per target, and `fullscreen_ndc_uv_y_sign`, the sign a map's uv-space depth
 slope takes in y). `limits.slang` holds the limits both renderers and Rust share
@@ -51,7 +52,7 @@ metallic and roughness clamps, `alpha_masked_out` and `material_occlusion` (`ler
 scales the ambient term only). BeschleunigerBallett's shaders import the same files.
 `scripts/check-shared-shader-copies.py`, run by `pre-push-checks.sh`, fails a file outside the owner
 that declares one of these names, writes one of their literals (3.14159, 0.045, 65000, an ACES
-coefficient, a ray bound) or a NaN check (`isnan`, the exponent mask, `x == x`), or defines one of their functions; a `fullscreen` importer
+coefficient, a ray bound), compares a depth with a literal 0 or 1 or has a NaN check (`isnan`, the exponent mask, `x == x`), or defines one of their functions; a `fullscreen` importer
 also may not convert between uv and NDC by hand. `render::tonemap`'s `aces_tonemap` and
 `aces_tonemap_inverse` are the CPU twins, whose unit test reads the coefficients from `aces.slang`.
 

@@ -1968,7 +1968,7 @@ fn punctual_lighting_0( worldPos_7 : vec3<f32>,  n_14 : vec3<f32>,  v_6 : vec3<f
 
 fn gtao_nearness_0( depth_1 : f32,  infinity_0 : f32) -> f32
 {
-    return max(infinity_0 - depth_1, 1.00000001168609742e-07f);
+    return max(depth_1 - infinity_0, 1.00000001168609742e-07f);
 }
 
 fn screen_space_occlusion_0( occlusion_1 : f32,  strength_1 : f32,  blended_0 : bool) -> f32
@@ -2292,7 +2292,7 @@ fn fs_deferred_lighting( _S161 : pixelInput_4, @builtin(position) svPosition_5 :
     var _S162 : vec2<f32> = svPosition_5.xy;
     var texel_7 : vec3<i32> = vec3<i32>(vec2<i32>(_S162), i32(0));
     var depth_2 : f32 = (textureLoad((gbufferDepth_0), ((texel_7)).xy, ((texel_7)).z));
-    if(depth_2 >= 1.0f)
+    if(depth_2 <= 0.0f)
     {
         discard;
     }

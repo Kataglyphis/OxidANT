@@ -3,6 +3,7 @@
 import camera_ray;
 import drawn_sky;
 import photo_sky;
+import scene_depth;
 import sky_view;
 
 struct SkyUniforms
@@ -32,13 +33,13 @@ struct SkyVsOut
     float2 ndc : TEXCOORD0;
 };
 
-// A fullscreen triangle at depth 1, so the sky only fills what no surface covered.
+// A fullscreen triangle on the far plane, so the sky only fills what no surface covered.
 SkyVsOut sky_vs(uint vid)
 {
     SkyVsOut o;
     float x = float(vid / 2) * 4.0 - 1.0;
     float y = float(vid % 2) * 4.0 - 1.0;
-    o.svPosition = float4(x, y, 1.0, 1.0);
+    o.svPosition = float4(x, y, FAR_DEPTH, 1.0);
     o.ndc = float2(x, y);
     return o;
 }

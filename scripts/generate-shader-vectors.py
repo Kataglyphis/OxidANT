@@ -498,15 +498,15 @@ def look_at(eye: list[float], target: list[float]) -> list[list[float]]:
 
 
 def vulkan_perspective(fov_y: float, aspect: float, near: float, far: float, shift: tuple[float, float] = (0.0, 0.0)):
-    """The C++ makeVulkanProjection: glm::perspective at depth [0, 1] with y flipped, then a viewport remap's shift."""
+    """The C++ makeVulkanProjection: a perspective at depth 1 (near) to 0 (far), y flipped, then a viewport remap's shift."""
     t = 1.0 / math.tan(math.radians(fov_y) / 2.0)
     return [[t / aspect, 0.0, shift[0], 0.0], [0.0, -t, shift[1], 0.0],
-            [0.0, 0.0, far / (near - far), far * near / (near - far)], [0.0, 0.0, -1.0, 0.0]]
+            [0.0, 0.0, near / (far - near), far * near / (far - near)], [0.0, 0.0, -1.0, 0.0]]
 
 
 def orthographic(half: float, near: float, far: float) -> list[list[float]]:
     return [[1.0 / half, 0.0, 0.0, 0.0], [0.0, 1.0 / half, 0.0, 0.0],
-            [0.0, 0.0, 1.0 / (near - far), near / (near - far)], [0.0, 0.0, 0.0, 1.0]]
+            [0.0, 0.0, 1.0 / (far - near), far / (far - near)], [0.0, 0.0, 0.0, 1.0]]
 
 
 def clip_to_world(projection: list[list[float]], eye: list[float], target: list[float]) -> Values:

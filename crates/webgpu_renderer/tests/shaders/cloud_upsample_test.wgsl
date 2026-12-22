@@ -26,7 +26,7 @@ fn SpotTexels_scene_depth_0( this_0 : SpotTexels_0,  pixel_0 : vec2<i32>) -> f32
 
 fn SpotTexels_scene_distance_0( this_1 : SpotTexels_0,  depth_0 : f32) -> f32
 {
-    return depth_0 * this_1.scale_0;
+    return this_1.scale_0 / depth_0;
 }
 
 fn SpotTexels_half_cloud_0( this_2 : SpotTexels_0,  texel_0 : vec2<i32>) -> vec4<f32>
@@ -39,7 +39,7 @@ fn SpotTexels_half_cloud_0( this_2 : SpotTexels_0,  texel_0 : vec2<i32>) -> vec4
 fn half_texel_depth_0( texels_0 : SpotTexels_0,  texel_1 : vec2<i32>,  depthSize_0 : vec2<i32>) -> f32
 {
     var _S4 : vec2<i32> = depthSize_0 - vec2<i32>(i32(1));
-    var nearest_0 : f32 = 1.0f;
+    var nearest_0 : f32 = 0.0f;
     var i_0 : i32 = i32(0);
     for(;;)
     {
@@ -50,7 +50,7 @@ fn half_texel_depth_0( texels_0 : SpotTexels_0,  texel_1 : vec2<i32>,  depthSize
         {
             break;
         }
-        var _S5 : f32 = min(nearest_0, SpotTexels_scene_depth_0(texels_0, min(texel_1 * vec2<i32>(i32(2)) + vec2<i32>((i_0 & (i32(1))), (i_0 >> (u32(1)))), _S4)));
+        var _S5 : f32 = max(nearest_0, SpotTexels_scene_depth_0(texels_0, min(texel_1 * vec2<i32>(i32(2)) + vec2<i32>((i_0 & (i32(1))), (i_0 >> (u32(1)))), _S4)));
         var _S6 : i32 = i_0 + i32(1);
         nearest_0 = _S5;
         i_0 = _S6;

@@ -199,8 +199,8 @@ fn a_depth_resolve_reload_writes_the_new_depth() {
     let mut renderer = renderer(&gpu);
     let quarter = edited(
         ShaderSources::shipped().depth_resolve,
-        "o_1.depth_0 = minDepth_0;",
-        "o_1.depth_0 = 0.25f + 0.0f * minDepth_0;",
+        "o_1.depth_0 = nearest_0;",
+        "o_1.depth_0 = 0.25f + 0.0f * nearest_0;",
     );
     renderer
         .reload_shaders(&gpu, &with_source("depth_resolve", &quarter))

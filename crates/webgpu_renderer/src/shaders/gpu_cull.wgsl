@@ -43,7 +43,7 @@ fn cs_main(@builtin(global_invocation_id) gid_0 : vec3<u32>)
     var _S1 : Aabb_std430_0 = aabbData_0[idx_0];
     const _S2 : vec2<f32> = vec2<f32>(1.00000001504746622e+30f, 1.00000001504746622e+30f);
     const _S3 : vec2<f32> = vec2<f32>(-1.00000001504746622e+30f, -1.00000001504746622e+30f);
-    var aabbNear_0 : f32 = 1.00000001504746622e+30f;
+    var aabbNear_0 : f32 = -1.00000001504746622e+30f;
     var uvMin_0 : vec2<f32> = _S2;
     var uvMax_0 : vec2<f32> = _S3;
     var i_0 : u32 = u32(0);
@@ -64,7 +64,7 @@ fn cs_main(@builtin(global_invocation_id) gid_0 : vec3<u32>)
             return;
         }
         var uv_0 : vec2<f32> = fullscreen_ndc_to_uv_0(clip_0.xy / vec2<f32>(_S4));
-        var _S5 : f32 = min(aabbNear_0, clip_0.z / _S4);
+        var _S5 : f32 = max(aabbNear_0, clip_0.z / _S4);
         var _S6 : vec2<f32> = min(uvMin_0, uv_0);
         var _S7 : vec2<f32> = max(uvMax_0, uv_0);
         var i_1 : u32 = i_0 + u32(1);
@@ -125,7 +125,7 @@ fn cs_main(@builtin(global_invocation_id) gid_0 : vec3<u32>)
                 break;
             }
             var coords_0 : vec3<i32> = vec3<i32>(x_0, y_0, i32(0));
-            if((textureLoad((depthTex_0), ((coords_0)).xy, ((coords_0)).z)) >= aabbNear_0)
+            if((textureLoad((depthTex_0), ((coords_0)).xy, ((coords_0)).z)) <= aabbNear_0)
             {
                 visibility_0[idx_0] = u32(1);
                 return;

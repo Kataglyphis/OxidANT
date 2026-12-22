@@ -8,6 +8,7 @@ use crate::context::GpuContext;
 use crate::render::bind_layout;
 use crate::render::graph::{Resource, TransientPool};
 use crate::render::pipeline_desc;
+use kataglyphis_render_core::lens::FAR_DEPTH;
 
 /// The farthest MSAA depth and the share of samples at it; float32, as depth near 1 needs its precision.
 pub(super) const DEPTH_SPREAD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg32Float;
@@ -204,7 +205,7 @@ impl ForwardRenderer {
         Ok(bytemuck::pod_collect_to_vec(&bytes))
     }
 
-    /// Depth resolve: MSAA depth to single-sample (min over samples) for SSAO and occlusion, and the spread.
+    /// Depth resolve: MSAA depth to single-sample (the nearest one) for SSAO and occlusion, and the spread.
     pub(super) fn encode_depth_resolve(&self, encoder: &mut wgpu::CommandEncoder) {
         let Some((_, bind_group)) = self.depth_resolve.bound.as_ref() else {
             log::error!("the depth resolve ran on a frame without MSAA depth");
@@ -224,7 +225,7 @@ impl ForwardRenderer {
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: self.targets.view(Resource::Depth),
                 depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
+                    load: wgpu::LoadOp::Clear(FAR_DEPTH),
                     store: wgpu::StoreOp::Store,
                 }),
                 stencil_ops: None,

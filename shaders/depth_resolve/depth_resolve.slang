@@ -1,4 +1,5 @@
 import fullscreen;
+import scene_depth;
 
 // MSAA depth resolve keeping the nearest sample; the checked-in depth_resolve.wgsl is generated from this file.
 
@@ -24,20 +25,20 @@ ResolveOut fs_main(FullscreenVsOut In)
     uint w, h, samples;
     msaaDepth.GetDimensions(w, h, samples);
     int2 coords = int2(In.uv * float2(float(w), float(h)));
-    float minDepth = 1.0;
-    float maxDepth = 0.0;
+    float nearest = FAR_DEPTH;
+    float farthest = NEAR_DEPTH;
     for (uint i = 0u; i < samples; i++)
     {
         float d = msaaDepth.Load(coords, i);
-        minDepth = min(minDepth, d);
-        maxDepth = max(maxDepth, d);
+        nearest = max(nearest, d);
+        farthest = min(farthest, d);
     }
-    float middle = 0.5 * (minDepth + maxDepth);
+    float middle = 0.5 * (nearest + farthest);
     uint far = 0u;
     for (uint j = 0u; j < samples; j++)
-        far += msaaDepth.Load(coords, j) > middle ? 1u : 0u;
+        far += msaaDepth.Load(coords, j) < middle ? 1u : 0u;
     ResolveOut o;
-    o.depth = minDepth;
-    o.spread = float2(maxDepth, float(far) / float(samples));
+    o.depth = nearest;
+    o.spread = float2(farthest, float(far) / float(samples));
     return o;
 }

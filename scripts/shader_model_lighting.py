@@ -292,11 +292,11 @@ def cloud_upsample_depth_weight(pixel_distance: Real, texel_distance: Real) -> R
 
 
 def half_texel_depth(depth: Callable[[int, int], Real], texel: tuple[int, int], size: tuple[int, int]) -> Real:
-    nearest = Real(1.0)
+    nearest = Real(0.0)
     for i in range(4):
         x = min(texel[0] * 2 + (i & 1), size[0] - 1)
         y = min(texel[1] * 2 + (i >> 1), size[1] - 1)
-        nearest = rmin(nearest, depth(x, y))
+        nearest = rmax(nearest, depth(x, y))
     return nearest
 
 
