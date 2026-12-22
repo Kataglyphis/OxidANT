@@ -54,7 +54,15 @@ pub const DETECT_SCORE_FLOOR: f32 = 0.25;
 /// once before the first detection. `KATAGLYPHIS_ONNX_MODEL` still wins.
 #[flutter_rust_bridge::frb(sync)]
 pub fn use_app_model(path: String) -> Result<(), String> {
-    kataglyphis_inference::person_detection::set_app_model_path(&path).map_err(|e| format!("{e:#}"))
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        kataglyphis_inference::person_detection::set_app_model_path(&path)
+            .map_err(|e| format!("{e:#}"))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        Err(format!("no native detector in the browser: {path}"))
+    }
 }
 
 #[flutter_rust_bridge::frb(sync)]

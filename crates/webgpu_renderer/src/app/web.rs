@@ -12,8 +12,8 @@ pub(crate) const PAGE_READY: &str = "webgpuDemoReady";
 pub(crate) const PAGE_FAILED: &str = "webgpuDemoFailed";
 /// The page's hook for a GPU device lost while the demo ran; only a reload makes a new one.
 pub(crate) const PAGE_LOST: &str = "webgpuDemoLost";
-/// The page's hook for a dropped file, which no picker entry names.
-pub(crate) const PAGE_DROPPED: &str = "webgpuDemoDropped";
+/// The page's hook for the end of a load, good or failed: its argument is the model on screen, which the picker then names.
+pub(crate) const PAGE_SCENE: &str = "webgpuDemoScene";
 
 /// More device pixels per CSS pixel than this, a phone's canvas, steers the render scale whatever the preset.
 pub(crate) const DENSE_PIXEL_RATIO: f64 = 2.0;
@@ -21,6 +21,11 @@ pub(crate) const DENSE_PIXEL_RATIO: f64 = 2.0;
 /// A phone's backing store, three times its CSS size: nine times the pixels a desktop canvas of that size shades.
 pub(crate) fn dense_backing_store(device_pixel_ratio: f64) -> bool {
     device_pixel_ratio > DENSE_PIXEL_RATIO
+}
+
+/// True once per load, at the first frame without it; `was_loading` keeps the last frame's answer.
+pub(crate) fn load_ended(was_loading: &mut bool, loading: bool) -> bool {
+    std::mem::replace(was_loading, loading) && !loading
 }
 
 /// `set_demo_view`'s mode names, in the editor's order.
@@ -87,6 +92,8 @@ pub(crate) struct DemoReport {
     /// The loaded model's library name, and whether another one is loading.
     pub(crate) model: String,
     pub(crate) loading: bool,
+    /// The running load's fetched share, when its length is known.
+    pub(crate) progress: Option<f32>,
     /// The last load's error, or empty.
     pub(crate) notice: String,
     /// The editor's layout: docked, compact or hidden.
@@ -164,6 +171,7 @@ impl StudioApp {
                 .map(|model| model.name.clone())
                 .unwrap_or_default(),
             loading: self.is_loading(),
+            progress: self.load_progress().and_then(|load| load.fraction),
             notice: match self.notice() {
                 Some(super::Notice::Error(text)) => text.clone(),
                 _ => String::new(),
@@ -281,7 +289,8 @@ mod dom {
         for (key, value) in camera_fields {
             let _ = js_sys::Reflect::set(&camera, &JsValue::from_str(key), &value);
         }
-        let fields: [(&str, JsValue); 19] = [
+        let progress = report.progress.map(f64::from);
+        let fields: [(&str, JsValue); 20] = [
             ("drawn", report.drawn.into()),
             ("picked", report.picked.into()),
             ("path", report.path.into()),
@@ -294,6 +303,10 @@ mod dom {
             ("viewport", viewport.into()),
             ("model", report.model.as_str().into()),
             ("loading", report.loading.into()),
+            (
+                "progress",
+                progress.map_or(JsValue::NULL, JsValue::from_f64),
+            ),
             ("notice", report.notice.as_str().into()),
             ("layout", report.layout.into()),
             ("touch", report.touch.into()),
@@ -334,6 +347,7 @@ mod dom {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::palette as pal;
 
     const PAGE: &str = include_str!("../../web/index.html");
     const WORKER: &str = include_str!("../../web/sw.js");
@@ -341,13 +355,70 @@ mod tests {
 
     #[test]
     fn the_page_defines_every_hook_the_demo_calls() {
-        for hook in [PAGE_READY, PAGE_FAILED, PAGE_DROPPED, PAGE_LOST] {
+        for hook in [PAGE_READY, PAGE_FAILED, PAGE_SCENE, PAGE_LOST] {
             assert!(PAGE.contains(&format!("window.{hook} = ")), "{hook}");
         }
-        assert!(
-            PAGE.contains("selectedIndex = -1"),
-            "a drop must clear the picker, or its scene cannot be picked again"
+    }
+
+    #[test]
+    fn the_page_lists_the_library_in_its_order_and_one_place_for_a_visitors_file() {
+        let values: Vec<&str> = PAGE
+            .lines()
+            .filter_map(|line| {
+                line.trim()
+                    .strip_prefix(r#"<option value=""#)?
+                    .split('"')
+                    .next()
+            })
+            .collect();
+        let library = crate::app::library::ModelLibrary::web("");
+        let rows: Vec<&str> = library
+            .entries()
+            .iter()
+            .map(|e| e.display.as_str())
+            .collect();
+        assert_eq!(
+            values, rows,
+            "the page asks for a row by its option's index and names the loaded one by its value"
         );
+        assert!(
+            PAGE.contains(r#"<option id="own" hidden disabled></option>"#),
+            "a visitor's file is no row: without an option of its own the startup scene could not be picked again"
+        );
+    }
+
+    #[test]
+    fn the_page_and_its_manifest_wear_the_editors_palette() {
+        let hex =
+            |color: egui::Color32| format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b());
+        for (role, color) in [
+            ("page", pal::BASE),
+            ("panel", pal::PANEL),
+            ("tint", pal::FRAME_HOVER),
+            ("line", pal::BORDER),
+            ("text", pal::TEXT),
+            ("text-muted", pal::TEXT_MUTED),
+        ] {
+            let rule = format!("--kg-{role}: {};", hex(color));
+            assert!(PAGE.contains(&rule), "{rule}");
+        }
+        let base = hex(pal::BASE);
+        assert!(PAGE.contains(&format!(r#"<meta name="theme-color" content="{base}">"#)));
+        let manifest: serde_json::Value =
+            serde_json::from_str(MANIFEST).expect("manifest.json parses");
+        for key in ["background_color", "theme_color"] {
+            assert_eq!(manifest[key], base.as_str(), "{key}");
+        }
+    }
+
+    #[test]
+    fn a_load_ends_once_and_only_after_it_ran() {
+        let mut was_loading = false;
+        let ends: Vec<bool> = [false, true, true, false, false, true, false]
+            .into_iter()
+            .map(|loading| load_ended(&mut was_loading, loading))
+            .collect();
+        assert_eq!(ends, [false, false, false, true, false, false, true]);
     }
 
     #[test]
@@ -356,8 +427,10 @@ mod tests {
         assert!(PAGE.contains(r#"<meta name="demo-version" content="__DEMO_VERSION__">"#));
         assert!(PAGE.contains("register('./sw.js', { updateViaCache: 'none' })"));
         assert!(PAGE.contains("import(`./pkg/kataglyphis_webgpu_renderer.js${query}`)"));
+        assert!(PAGE.contains("fetch(`./pkg/kataglyphis_webgpu_renderer_bg.wasm${query}`)"));
         assert!(
-            PAGE.contains("module_or_path: `./pkg/kataglyphis_webgpu_renderer_bg.wasm${query}`")
+            PAGE.contains(r#"<meta name="demo-wasm-bytes" content="__DEMO_WASM_BYTES__">"#),
+            "the start screen counts towards the size the stage script stamps"
         );
         assert!(WORKER.contains("`./pkg/kataglyphis_webgpu_renderer.js?v=${VERSION}`"));
         assert!(WORKER.contains("`./pkg/kataglyphis_webgpu_renderer_bg.wasm?v=${VERSION}`"));
@@ -370,9 +443,11 @@ mod tests {
     #[test]
     fn every_file_the_worker_precaches_ships_and_each_icon_has_its_declared_size() {
         // Embedded, not read from CARGO_MANIFEST_DIR: a staged cross-built suite runs without the tree.
-        const SHIPPED: [(&str, &[u8]); 5] = [
+        const SHIPPED: [(&str, &[u8]); 7] = [
             ("index.html", include_bytes!("../../web/index.html")),
             ("manifest.json", include_bytes!("../../web/manifest.json")),
+            ("brand.css", include_bytes!("../../web/brand.css")),
+            ("sky-compass.js", include_bytes!("../../web/sky-compass.js")),
             (
                 "icons/icon-192.png",
                 include_bytes!("../../web/icons/icon-192.png"),
@@ -388,7 +463,9 @@ mod tests {
             .lines()
             .filter_map(|line| line.trim().strip_prefix("'./")?.strip_suffix("',"))
             .collect();
-        assert!(precached.contains(&"index.html"), "{precached:?}");
+        for file in ["index.html", "brand.css", "sky-compass.js"] {
+            assert!(precached.contains(&file), "{file} in {precached:?}");
+        }
         for path in &precached {
             assert!(
                 shipped(path).is_some(),
@@ -531,9 +608,10 @@ mod tests {
             (
                 report.model.as_str(),
                 report.loading,
+                report.progress,
                 report.notice.as_str()
             ),
-            ("Colosseum", false, "")
+            ("Colosseum", false, None, "")
         );
         assert_eq!(
             (report.layout, report.touch, report.menu_height),
