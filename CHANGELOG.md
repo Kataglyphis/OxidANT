@@ -19,6 +19,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
   Every depth texture is now declared as one. The manifest's text patches that did this after the fact are gone.
 - All WGSL is regenerated: the new compiler words the same shaders differently, and the shader check compares text.
 
+### Fixed (2026-12-22, a wall beside a tall cloud loses its sky)
+
+- `cloud_ambient_transmittance` sums the cloud box's faces a point sees, instead of taking the box as a level sheet
+  overhead. A wall facing a tall box at its own height kept up to 0.42 too much of the sky in the raster and ray-traced
+  modes; against 1,500 random rays the largest error is now 0.05 outside the box and 0.08 inside it. Below a cloud layer
+  it still takes nine rays.
+
 ### Changed (2026-12-22, the Linux Pester run needs no image)
 
 - Nightly's Pester run on Linux checks out the repository on the bare runner instead of pulling the 39 GB family image

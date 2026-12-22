@@ -220,30 +220,45 @@ def cloud_corner_share(corner: Vec, height: Real) -> Real:
     return (slope.x * atan(corner.y / reach.x) + slope.y * atan(corner.x / reach.y)) / (2.0 * Real(math.pi))
 
 
-def cloud_ambient_transmittance(cloud: Clouds, to_light: Vec, position: Vec, ramp: Vec, broken: int, n: Vec) -> Real:
-    top = cloud.offset.y + cloud.radius.y
-    if not below(position.y, top, "the point against the box's top"):
-        visit("above the box")
-        return Real(1.0)
-    height = rmax(0.5 * (rmax(position.y, cloud.offset.y - cloud.radius.y) + top) - position.y,
-                  0.01 * cloud.radius.y)
-    centre, half = Vec(cloud.offset.x - position.x, cloud.offset.z - position.z), Vec(cloud.radius.x, cloud.radius.z)
-    lo, hi = centre - half, centre + half
-    share = (cloud_corner_share(hi, height) - cloud_corner_share(Vec(lo.x, hi.y), height)
-             - cloud_corner_share(Vec(hi.x, lo.y), height) + cloud_corner_share(lo, height))
-    first, last = (each(atan, corner / height) for corner in (lo, hi))
+def cloud_face_loss(cloud: Clouds, to_light: Vec, position: Vec, ramp: Vec, broken: int, n: Vec, axis: int,
+                    side: float, distance: Real) -> Real:
+    """The share of n's sky the clouds take through one face of the box, `distance` along the axis."""
+    across, along = (axis + 1) % 3, (axis + 2) % 3
+    centre, radius = cloud.offset - position, cloud.radius
+    middle, half = Vec(centre.c[across], centre.c[along]), Vec(radius.c[across], radius.c[along])
+    lo, hi = middle - half, middle + half
+    share = (cloud_corner_share(hi, distance) - cloud_corner_share(Vec(lo.x, hi.y), distance)
+             - cloud_corner_share(Vec(hi.x, lo.y), distance) + cloud_corner_share(lo, distance))
+    first, last = (each(atan, corner / distance) for corner in (lo, hi))
     seen, lost = Real(0.0), Real(0.0)
     for index in range(CLOUD_SKY_RAYS * CLOUD_SKY_RAYS):
         cell = (Vec(float(index % CLOUD_SKY_RAYS), float(index // CLOUD_SKY_RAYS)) + 0.5) / float(CLOUD_SKY_RAYS)
-        across = each(tan, first + (last - first) * cell)
-        towards = Vec(across.x, 1.0, across.y)
-        stretch = across * across + 1.0
+        slope = each(tan, first + (last - first) * cell)
+        towards = Vec(*(side if i == axis else slope.x if i == across else slope.y for i in range(3)))
+        stretch = slope * slope + 1.0
         reach = dot(towards, towards)
         weight = stretch.x * stretch.y / (reach * reach)
         seen = seen + weight
         facing = rmax(dot(n, towards), 0.0)
         if facing.v == 0.0:
             visit("behind the surface")
+            continue
         loss = 1.0 - cloud_sky_transmittance(cloud, to_light, position, ramp, broken, normalize(towards))
         lost = lost + weight * facing * loss
-    return 1.0 - saturate(share * lost / seen)
+    return share * lost / seen
+
+
+def cloud_ambient_transmittance(cloud: Clouds, to_light: Vec, position: Vec, ramp: Vec, broken: int, n: Vec) -> Real:
+    centre, radius = cloud.offset - position, cloud.radius
+    inside = all([below(abs_(c), r, "the point against the box's faces") for c, r in zip(centre.c, radius.c, strict=True)])
+    nearest = 0.01 * rmin(rmin(radius.x, radius.y), radius.z)
+    lost, faces = Real(0.0), 0
+    for face in range(6):
+        axis, side = face // 2, 1.0 if face % 2 == 0 else -1.0
+        distance = side * centre.c[axis] + (radius.c[axis] if inside else -radius.c[axis])
+        if not below(0.0, distance, "the face's side"):
+            continue
+        faces += 1
+        lost = lost + cloud_face_loss(cloud, to_light, position, ramp, broken, n, axis, side, rmax(distance, nearest))
+    visit("the sky from inside the box" if inside else f"faces seen: {faces}")
+    return 1.0 - saturate(lost)
