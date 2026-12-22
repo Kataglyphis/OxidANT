@@ -21,6 +21,8 @@ pub const HORIZON_DIP: f32 = 0.012_538_834;
 /// The sky's light per unit of the Sun's.
 pub(super) struct SkyView {
     table: Vec<Vec3A>,
+    /// The mean light from above and from below the horizon, which every frame with clouds or fog reads.
+    means: [Vec3A; 2],
 }
 
 /// The elevation row `row` looks along; finest at the horizon.
@@ -56,7 +58,12 @@ impl SkyView {
                 air.light_along(&path, sun)
             }));
         }
-        Self { table }
+        let (below, above) = table.split_at(SKY_VIEW_WIDTH * HALF);
+        let means = [(above, HALF), (below, 0)].map(|(rows, first)| {
+            let all = vec![Vec3A::ONE; rows.len()];
+            gather(rows, first) / gather(&all, first)
+        });
+        Self { table, means }
     }
 
     pub fn texels(&self) -> &[Vec3A] {
@@ -65,11 +72,7 @@ impl SkyView {
 
     /// The mean light from above and from below the horizon.
     pub fn means(&self) -> [Vec3A; 2] {
-        let (below, above) = self.table.split_at(SKY_VIEW_WIDTH * HALF);
-        [(above, HALF), (below, 0)].map(|(rows, first)| {
-            let all = vec![Vec3A::ONE; rows.len()];
-            gather(rows, first) / gather(&all, first)
-        })
+        self.means
     }
 
     /// `sky_view.slang`'s `sky_view_radiance`: the sky towards `dir` under a Sun towards `sun`, both of any length.
