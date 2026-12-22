@@ -23,6 +23,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
   crate manifest and the plugin's provenance stood in for the rest, because each text unpacked the image again.
 - `test-package-license-wiring.sh` packs a stand-in bundle and drops each text once. Before, it searched the script's source.
 
+### Changed (2026-12-22, the Windows detector parity check is the hub's)
+
+- `check_gpu_detector_parity.py` names the CLI and its command line. ANTfrastructure's `check_detector_parity.py`
+  checks the ZIP's model files, photo, runtime and adapter and makes the runs. A run that hangs now fails after three
+  minutes; before, it had no limit.
+
 ### Changed (2026-12-22, CI installs the MSI too)
 
 - Both Windows lanes install the MSI and the setup on a runner without the image, start the CLI's `onnx-runtime` and
