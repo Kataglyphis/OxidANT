@@ -250,7 +250,9 @@ def cloud_face_loss(cloud: Clouds, to_light: Vec, position: Vec, ramp: Vec, brok
 
 def cloud_ambient_transmittance(cloud: Clouds, to_light: Vec, position: Vec, ramp: Vec, broken: int, n: Vec) -> Real:
     centre, radius = cloud.offset - position, cloud.radius
-    inside = all([below(abs_(c), r, "the point against the box's faces") for c, r in zip(centre.c, radius.c, strict=True)])
+    # A list, so every axis records its rounding margin.
+    within = [below(abs_(c), r, "the point against the box's faces") for c, r in zip(centre.c, radius.c, strict=True)]
+    inside = all(within)
     nearest = 0.01 * rmin(rmin(radius.x, radius.y), radius.z)
     lost, faces = Real(0.0), 0
     for face in range(6):
