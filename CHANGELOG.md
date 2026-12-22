@@ -83,6 +83,9 @@ on 2026-09-15, verbatim. Nothing was deleted.
   Size row sets it, and `cxx_bridge::frame_math::sun_tan_radius` hands it to the C++ engine.
 - `soft_shadow.slang` searches the cascades for blockers and fills a disk as wide as their penumbra. The PCF radius is
   now the least an edge is softened. A point nothing shadows costs 24 reads, about the 25 of the default radius before.
+- `ShadowSettings::soft_edges` leaves the size out of the shadow maps' filter, which then reads them (2r+1)² times a pixel
+  instead of 24 to 56 times. The Low and Medium presets switch it off, so a phone's browser reads them nine times, as
+  before; traced rays always go by the size.
 - `sun_disk.slang`: the ray-traced mode sends 4 shadow rays at the sun instead of 1, and 12 more where they disagree. The
   path tracer aims each shadow ray at a random point of the disk, so its highlights take the sun's size too.
 - `sun_size.rs` compares each mode's penumbra with the closed form for a straight edge; both modules have vector kernels.

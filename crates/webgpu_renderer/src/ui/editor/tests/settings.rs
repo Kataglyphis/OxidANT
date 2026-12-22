@@ -88,6 +88,9 @@ fn the_shadows_section_writes_every_cpp_control_and_its_switch_disables_them() {
         ),
         (4096, 1, 5)
     );
+    let knob = switch_of(&mut studio, "Soft edges");
+    studio.frame(click(knob.x, knob.y));
+    assert!(!studio.settings.shadows.soft_edges);
     assert!(studio.text_rect("1 cascades").is_some());
     let knob = switch_of(&mut studio, "SHADOWS");
     studio.frame(click(knob.x, knob.y));

@@ -211,7 +211,7 @@ the grid's edge, and returns its list. It returns every light when the grid has 
 depth, `cascade_hit` (the map uv through `fullscreen_ndc_to_uv`, so each target reads the rows its shadow pass
 rasterised), `find_cascade` (the selected cascade, else the first coarser one whose box holds the point, each
 renderer's light matrices behind an `ICascadeSpaces`; none counts as lit), `cascade_bias` and `cascade_visibility`, which
-picks the square filter or the disk by the sun's size. Both lit
+picks the square filter or the disk by the sun's size. Without `ShadowSettings::soft_edges` that size is 0. Both lit
 passes call `cascaded_visibility` over an `ICascadeMap`. Across the last `CASCADE_FADE_PERCENT` of a slice `cascade_fade`
 blends into the next cascade. `render_core::cascades` widens that cascade's box to hold the band. `shaders/common/punctual_shadow.slang`'s `punctual_shadow_visibility` is both renderers'
 five-tap cube shadow behind an `IPunctualShadowTaps`: this renderer's 2D face array through

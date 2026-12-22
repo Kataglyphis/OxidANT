@@ -38,6 +38,7 @@ pub mod ffi {
         resolution: u32,
         cascade_count: u32,
         pcf_radius: u32,
+        soft_edges: bool,
         strength: f32,
         distance: f32,
         split_lambda: f32,
@@ -238,6 +239,7 @@ fn scene(
             resolution: shadows.resolution,
             cascade_count: shadows.cascade_count,
             pcf_radius: shadows.pcf_radius,
+            soft_edges: shadows.soft_edges,
             strength: shadows.strength,
             distance: shadows.distance,
             split_lambda: shadows.split_lambda,
@@ -287,6 +289,7 @@ fn core_shadows(s: ffi::ShadowSettings) -> ShadowSettings {
         resolution: s.resolution,
         cascade_count: s.cascade_count,
         pcf_radius: s.pcf_radius,
+        soft_edges: s.soft_edges,
         strength: s.strength,
         distance: s.distance,
         split_lambda: s.split_lambda,
@@ -472,6 +475,7 @@ mod tests {
         wild.shadows.resolution = 3000;
         wild.shadows.cascade_count = 9;
         wild.shadows.pcf_radius = 40;
+        wild.shadows.soft_edges = false;
         wild.shadows.strength = f32::NAN;
         wild.shadows.distance = 0.5;
         wild.shadows.split_lambda = 7.0;

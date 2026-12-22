@@ -121,6 +121,7 @@ fn corner() -> RendererSettings {
             resolution: 4096,
             cascade_count: 3,
             pcf_radius: 5,
+            soft_edges: true,
             punctual: true,
             ..defaults.shadows
         },
@@ -206,6 +207,7 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
             resolution: rng.pick(&[512, 1024, 2048, 4096]),
             cascade_count: rng.pick(&[1, 2, 3]),
             pcf_radius: rng.pick(&[0, 1, 3, 5]),
+            soft_edges: rng.pick(&[false, true]),
             punctual: rng.pick(&[false, true]),
             ..defaults.shadows
         },

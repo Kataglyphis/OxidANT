@@ -547,6 +547,7 @@ mod tests {
                 resolution: 512,
                 cascade_count: 1,
                 pcf_radius: 5,
+                soft_edges: false,
                 strength: 0.2,
                 distance: 100.0,
                 split_lambda: 0.5,

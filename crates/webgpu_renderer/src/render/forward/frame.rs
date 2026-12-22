@@ -258,6 +258,12 @@ impl ForwardRenderer {
         let eye = view.eye;
         let shadows = self.shadows.sanitized();
         let [bias_0, bias_1, bias_2] = self.shadow.bias_scales;
+        // 0 is a sun without a size, whose edges the PCF square alone softens.
+        let edge_spread = if shadows.soft_edges {
+            self.sun_tan_radius()
+        } else {
+            0.0
+        };
         let frame_uniforms = FrameUniforms {
             view_proj: view.view_proj.to_cols_array_2d(),
             light_space: cascades[0].to_cols_array_2d(),
@@ -279,7 +285,7 @@ impl ForwardRenderer {
                 self.punctual_shadow_cubes() as f32,
             ],
             shadow_view_dir: self.shadow.view_dir.extend(0.0).to_array(),
-            shadow_bias_scale: [bias_0, bias_1, bias_2, self.sun_tan_radius()],
+            shadow_bias_scale: [bias_0, bias_1, bias_2, edge_spread],
             ambient_occlusion: [
                 self.frame_ssao_strength(),
                 lens::depth_at_infinity(&view.projection),

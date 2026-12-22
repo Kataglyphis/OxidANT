@@ -13,7 +13,7 @@ use crate::ui::palette as pal;
 use crate::ui::theme;
 use crate::ui::widgets::{
     drag_axes, enabled_ui, frame_fill, frame_height, muted_wrapped, property_row, section_header,
-    FillSlider, Segmented,
+    toggle, FillSlider, Segmented,
 };
 
 /// The C++ segment labels: `kShadowMapResolutions`, then the digits of the cascade and radius rows.
@@ -74,6 +74,10 @@ fn shadows(ui: &mut Ui, shadows: &mut ShadowSettings) {
             let response = Segmented::new(labels).show(ui, &mut index);
             shadows.pcf_radius = index as u32;
             response
+        });
+        let tooltip = "Widens an edge with the distance to what casts it, by the sun's size; off, the PCF radius alone softens it";
+        property_row(ui, "Soft edges", Some(tooltip), |ui| {
+            toggle(ui, &mut shadows.soft_edges)
         });
         filtering(ui, shadows);
     });

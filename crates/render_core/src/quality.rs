@@ -28,6 +28,8 @@ pub struct QualityKnobs {
     pub shadow_resolution: u32,
     pub shadow_cascades: u32,
     pub pcf_radius: u32,
+    /// Shadow edges that spread with the distance to their caster.
+    pub soft_edges: bool,
     /// Auto and its starting scale, or a fixed scale.
     pub render_scale: RenderScale,
 }
@@ -45,8 +47,8 @@ impl QualityPreset {
         }
     }
 
-    /// Low and Medium leave MSAA for the deferred path and FXAA, Low also SSAO and bloom; both steer the scale. Ultra adds
-    /// temporal anti-aliasing to MSAA.
+    /// Low and Medium leave MSAA for the deferred path and FXAA, and shadows their soft edges; Low also leaves SSAO and
+    /// bloom. Both steer the scale. Ultra adds temporal anti-aliasing to MSAA.
     pub fn knobs(self) -> QualityKnobs {
         let high = QualityKnobs {
             raster_path: RasterPath::Forward,
@@ -58,6 +60,7 @@ impl QualityPreset {
             shadow_resolution: 2048,
             shadow_cascades: 3,
             pcf_radius: 2,
+            soft_edges: true,
             render_scale: RenderScale::default(),
         };
         let auto = |scale| RenderScale {
@@ -73,6 +76,7 @@ impl QualityPreset {
                 shadow_resolution: 1024,
                 shadow_cascades: 1,
                 pcf_radius: 1,
+                soft_edges: false,
                 render_scale: auto(0.75),
                 ..high
             },
@@ -81,6 +85,7 @@ impl QualityPreset {
                 shadow_resolution: 1024,
                 shadow_cascades: 2,
                 pcf_radius: 1,
+                soft_edges: false,
                 render_scale: auto(1.0),
                 ..high
             },
@@ -134,6 +139,7 @@ impl QualityKnobs {
             shadow_resolution: shadows.resolution,
             shadow_cascades: shadows.cascade_count,
             pcf_radius: shadows.pcf_radius,
+            soft_edges: shadows.soft_edges,
             render_scale,
         }
     }
@@ -144,6 +150,7 @@ impl QualityKnobs {
         shadows.resolution = self.shadow_resolution;
         shadows.cascade_count = self.shadow_cascades;
         shadows.pcf_radius = self.pcf_radius;
+        shadows.soft_edges = self.soft_edges;
     }
 
     fn same_as(&self, other: &Self) -> bool {
@@ -183,6 +190,13 @@ mod tests {
         assert_eq!((low.ssao_strength, low.bloom_strength), (0.0, 0.0));
         assert_eq!(low.shadow_cascades, 1);
         assert!(low.render_scale.auto && low.render_scale.scale < 1.0);
+    }
+
+    /// A soft edge takes 24 to 56 reads of the maps a pixel, the square filter at Low's and Medium's radius nine.
+    #[test]
+    fn only_high_and_ultra_pay_for_soft_shadow_edges() {
+        let soft = QualityPreset::ALL.map(|preset| preset.knobs().soft_edges);
+        assert_eq!(soft, [false, false, true, true]);
     }
 
     #[test]

@@ -197,7 +197,8 @@ fn a_shadows_edge_spreads_over_the_suns_disk_in_every_mode() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// Without a size every ray agrees, so an edge is as sharp as the map or the pixel; with one it spreads.
+/// Without a size every ray agrees, so an edge is as sharp as the map or the pixel; with one it spreads. Without soft
+/// edges the shadow maps draw any sun as one without a size, and the shadow rays go by its size all the same.
 #[test]
 fn a_sun_without_a_size_casts_a_hard_edge_in_every_mode() {
     let Some(gpu) = GpuContext::headless_or_skip() else {
@@ -214,15 +215,24 @@ fn a_sun_without_a_size_casts_a_hard_edge_in_every_mode() {
         renderer.shadows.pcf_radius = 0;
     }
     for mode in MODES {
-        let mut partly = |size: f32| {
-            open.sun_angular_size = size;
-            under.sun_angular_size = size;
+        let mut under_a_sun = |size: f32, soft_edges: bool| {
+            for renderer in [&mut open, &mut under] {
+                renderer.sun_angular_size = size;
+                renderer.shadows.soft_edges = soft_edges;
+            }
             let lit = frame(&gpu, &mut open, mode, &camera);
             let shadowed = frame(&gpu, &mut under, mode, &camera);
             let share = shadowed.iter().zip(&lit).map(|(s, l)| s / l);
-            share.filter(|s| (0.05..0.95).contains(s)).count()
+            (share.filter(|s| (0.05..0.95).contains(s)).count(), shadowed)
         };
-        let (hard, soft) = (partly(0.0), partly(5.0));
+        let (hard, hard_frame) = under_a_sun(0.0, true);
+        let (soft, soft_frame) = under_a_sun(5.0, true);
+        let (_, without) = under_a_sun(5.0, false);
+        let mapped = mode.1 == RenderMode::Raster;
+        assert!(
+            without == if mapped { hard_frame } else { soft_frame },
+            "{mode:?}: soft edges steer the shadow maps' filter alone"
+        );
         eprintln!("{mode:?}: {hard} pixels partly lit by a hard sun, {soft} by one of 5 degrees");
         // The edge crosses every row once, and a pixel's jitter or a texel's border spans two at most.
         assert!(hard <= 2 * H as usize, "{mode:?}: {hard}");

@@ -267,7 +267,7 @@ gen-12lp`) and marks an integrated one with that hint.
 **Quality.** The Renderer tab's presets: Low (deferred and FXAA instead of 4x MSAA, no SSAO or
 bloom, one 1024 cascade, Auto scale from 0.75), Medium (deferred and FXAA, SSAO and bloom, two 1024
 cascades, Auto scale from 1), High (the defaults: forward at 4x MSAA, FXAA on every frame, three 2048
-cascades, scale 1) and Ultra (High with temporal anti-aliasing, 4096 cascades and PCF radius 3). Editing a setting a
+cascades whose edges soften by the sun's size, scale 1) and Ultra (High with temporal anti-aliasing, 4096 cascades and PCF radius 3). Editing a setting a
 preset owns shows Custom. The browser starts at Medium on an integrated, virtual or unknown GPU,
 Low on a CPU one and High on a discrete one; the viewer starts at High. Nothing is persisted.
 Temporal AA averages the last frames, each sampled at another place in its pixels: up to 64 while the
