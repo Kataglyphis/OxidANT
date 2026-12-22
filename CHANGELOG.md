@@ -13,6 +13,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-22, timing spans for the app's profiling page)
+
+- **`crates/probes` times each camera frame**: capture, texture push, preprocess, model, postprocess and publish.
+  It records only in a debug build or `--profile profile`; a release build compiles it to nothing.
+- `--profile profile` keeps line tables instead of full debug info: enough for a profiler, and `liboxidant.so`
+  is 214 MB with them.
+- The bridge gains `profiling_marker`, `profiling_set_recording`, `profiling_clock_us` and `profiling_drain`
+  (`src/api/profiling.rs`), which OmniAccelerANT's Profiling page calls. The marker is empty in a release build.
+
 ### Added (2026-12-22, better shared lighting for both renderers)
 
 - **The clouds dim the sky's light too**, in every mode. `cloud_shadow.slang` gains `cloud_sky_transmittance`, a ray's

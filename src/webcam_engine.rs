@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use kataglyphis_media::{CameraSource, CaptureConfig, CaptureSession};
+use kataglyphis_probes::{self as probes, Stage};
 
 use crate::detection_history::{DetectionLog, RanOn};
 use crate::person_detection::PersonDetector;
@@ -113,7 +114,9 @@ impl TexturePusher {
     fn into_observer(self) -> kataglyphis_media::FrameObserver {
         let mut rejected = false;
         Box::new(move |frame| {
+            let pushing = probes::span(Stage::Display);
             let pushed = self.push(&frame.rgba, frame.width, frame.height);
+            drop(pushing);
             // Once per streak: a texture that is gone rejects every frame.
             if !pushed && !rejected {
                 log::warn!("texture push rejected frame {}", frame.sequence);
@@ -284,18 +287,13 @@ fn infer_until_done(
     while !stop.load(Ordering::Acquire) {
         let Some(frame) = frames.take_latest(Duration::from_millis(200)) else {
             if frames.is_closed() {
-                // Closed by stop() there is nothing to say; closed by the pipeline, the viewer must hear why.
-                if !stop.load(Ordering::Acquire) {
-                    let reason = frames.error();
-                    on_event(Err(
-                        reason.unwrap_or_else(|| "the camera stream ended".into())
-                    ));
-                }
+                report_closed(frames, stop, on_event);
                 break;
             }
             continue;
         };
 
+        probes::set_frame(frame.sequence);
         let started = Instant::now();
         let filter = (!inference.classes.is_empty()).then_some(inference.classes.as_slice());
         let detections = match (inference.detect)(
@@ -322,6 +320,7 @@ fn infer_until_done(
         failed_runs = 0;
         let inference_ms = started.elapsed().as_secs_f64() * 1000.0;
 
+        let _publishing = probes::span(Stage::Publish);
         if let Some(on_detections) = &inference.on_detections {
             on_detections(&detections);
         }
@@ -352,6 +351,15 @@ fn infer_until_done(
     }
 }
 
+/// Closed by `stop()` there is nothing to say; closed by the pipeline, the viewer must hear why.
+fn report_closed(frames: &kataglyphis_media::FrameSlot, stop: &AtomicBool, on_event: &OnEvent) {
+    if !stop.load(Ordering::Acquire) {
+        let reason = frames.error();
+        on_event(Err(
+            reason.unwrap_or_else(|| "the camera stream ended".into())
+        ));
+    }
+}
 /// The latest frame into the session's status, for the agent's `webcam_status`.
 fn note_frame(status: &Mutex<EngineStatus>, fps: f32, sequence: u64) {
     let mut latest = status
@@ -824,6 +832,59 @@ pub(crate) mod tests {
         let last = *inferred.last().unwrap();
         let pushed = unsafe { pushed() } as u64;
         assert!(pushed >= last, "{pushed} pushed, frame {last} inferred");
+    }
+
+    // The one test that records: the probes are shared by the whole process.
+    #[cfg(all(target_os = "linux", debug_assertions))]
+    #[test]
+    fn a_recording_times_every_stage_of_the_frames_it_infers() {
+        let Some(model) = model() else { return };
+        let _turn = crate::model_turn();
+        let directory = tempfile::tempdir().unwrap();
+        let source = format!(
+            "int knt_api_version(void) {{ return {API_VERSION}; }}\n\
+             int knt_push_frame(long long id, const unsigned char *rgba, unsigned w, unsigned h) {{ return 0; }}"
+        );
+        let target = TextureTarget {
+            library: texture_stub(directory.path(), &source),
+            texture_id: 1,
+        };
+
+        probes::set_recording(true);
+        let (tx, rx) = mpsc::channel();
+        let mut engine = WebcamEngine::start(
+            config(model, Some(target)),
+            Box::new(move |event| {
+                let _ = tx.send(event.map(|event| event.frame_sequence));
+            }),
+        )
+        .unwrap();
+        let inferred: Vec<u64> = (0..3)
+            .map(|_| {
+                rx.recv_timeout(Duration::from_secs(60))
+                    .expect("no event within 60 s")
+                    .expect("the session ended by itself")
+            })
+            .collect();
+        engine.stop();
+        probes::set_recording(false);
+
+        let spans = probes::drain();
+        for stage in [
+            Stage::Capture,
+            Stage::Display,
+            Stage::Preprocess,
+            Stage::Model,
+            Stage::Postprocess,
+            Stage::Publish,
+        ] {
+            assert!(
+                spans
+                    .iter()
+                    .any(|span| span.stage == stage && inferred.contains(&span.frame)),
+                "no {stage:?} span for an inferred frame"
+            );
+        }
     }
 
     #[test]

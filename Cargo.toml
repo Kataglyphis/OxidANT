@@ -25,6 +25,7 @@ members = [
     "crates/accel_bridge",
     "crates/py_bridge",
     "crates/speech",
+    "crates/probes",
 ]
 
 [workspace.package]
@@ -88,6 +89,8 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 [dependencies]
 kataglyphis_core = { path = "crates/core" }
 kataglyphis_telemetry = { path = "crates/telemetry" }
+# The camera pipeline's timing spans, empty outside debug and profile builds (src/api/profiling.rs).
+kataglyphis_probes = { path = "crates/probes" }
 
 log = { workspace = true }
 env_logger = { workspace = true }
@@ -159,8 +162,13 @@ panic = "unwind"
 
 [profile.profile]
 inherits = "release"
-debug = true
+# What a profiler reads; full debug info would make the app's liboxidant.so far larger still.
+debug = "line-tables-only"
 strip = "none"
+
+# The probes compile under debug assertions; this keeps them for the app's profile build, whose Profiling page reads them.
+[profile.profile.package.kataglyphis_probes]
+debug-assertions = true
 
 [profile.dev.package."*"]
 opt-level = 2
