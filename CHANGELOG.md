@@ -13,11 +13,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
-### Changed (2026-12-22, the CI-image guard is the hub's)
+### Changed (2026-12-22, the container scripts, the text medians and Pester come from the hub)
 
 - `scripts/linux/lib/container-guard.sh` now sources ANTfrastructure's `linux/scripts/lib/container-guard.sh`, so
-  `require_container_run` is the hub's and this repo's copy is gone. The hub pin moves from `4b72485` to `8077d38`,
-  the first commit that has the guard.
+  `require_container_run` is the hub's and this repo's copy is gone. The hub pin moves from `4b72485` to `041bc05`.
+- `scripts/linux/run-in-container.sh` is the hub's `run-in-container-sh` template, declared in the manifest. Only its
+  `RUN_IN_CONTAINER_ARGS` line, the three `ox-*` volumes and `CARGO_HOME`, is this repository's.
+- `perf-host.sh text` takes its medians from the hub's `perf_text_median`.
+- `lint-gates.yml`, `linux-x64.yml` and `windows-gpu-candidates.yml` run Pester at the hub's `PESTER_VERSION`. They
+  had copied 6.2.0, and the hub has been at 6.3.0 since 2026-12-07.
 - The fake hub in `test-ci-container-steps.sh` carries the guard and the `log-bootstrap.sh` it sources.
 
 ### Fixed (2026-12-23, the shaders compile with slangc 2026.23.1)
