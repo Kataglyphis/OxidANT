@@ -30,7 +30,7 @@ printf 'plugin license\n' > "${work}/ep/licenses/onnxruntime-ep-amdgpu/LICENSE"
 printf 'seed license\n' > "${work}/ep/licenses/fmt/LICENSE.rst"
 printf 'onnxruntime-ep-amdgpu fixture\n' > "${work}/ep/provenance.txt"
 export ORT_AMDGPU_EP_ROOT="${work}/ep"
-stage_notices() { rm -rf "$1"; mkdir -p "$1"; cp -R "${work}/ep/licenses/." "$1/"; cp "${work}/ep/provenance.txt" "$1/"; }
+stage_notices() { rm -rf "$1"; mkdir -p "$1"; cp -a "${work}/ep/licenses" "${work}/ep/provenance.txt" "$1/"; }
 stage_notices "${work}/appimage-notices"
 for name in deim_dfine_n_coco.onnx deim_dfine_n_coco.LICENSE deim_dfine_n_coco.NOTICE; do
     printf 'fixture %s\n' "$name" > "${work}/tree/oxidant/resources/models/$name"
@@ -189,8 +189,9 @@ for vendor in nvidia amd; do
     if check x64 amd; then echo 'an in-tree provider in an AMD package was accepted' >&2; exit 1; fi
     rm "$shared_provider"
     # Each format loses one text and gets one changed; the three texts take turns.
-    for case in tar:missing:fmt/LICENSE.rst tar:changed:provenance.txt deb:missing:provenance.txt \
-        deb:changed:onnxruntime-ep-amdgpu/LICENSE appimage:missing:onnxruntime-ep-amdgpu/LICENSE appimage:changed:fmt/LICENSE.rst; do
+    for case in tar:missing:licenses/fmt/LICENSE.rst tar:changed:provenance.txt deb:missing:provenance.txt \
+        deb:changed:licenses/onnxruntime-ep-amdgpu/LICENSE appimage:missing:licenses/onnxruntime-ep-amdgpu/LICENSE \
+        appimage:changed:licenses/fmt/LICENSE.rst; do
         IFS=: read -r format mutation text <<< "$case"
         stage_notices "${work}/tree/oxidant/${notices}"
         stage_notices "${work}/appimage-notices"

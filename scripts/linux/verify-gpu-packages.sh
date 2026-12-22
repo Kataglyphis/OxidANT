@@ -60,7 +60,7 @@ for bundle in "${work}/tar/oxidant" "${work}/deb/opt/oxidant"; do
     if [ "$kind" = migraphx ]; then
         # The plugin is no wheel's: the image's module and its tree of texts are the proof.
         ort_assert_plugin_module "${bundle}/lib/${ORT_AMDGPU_EP_MODULE}"
-        verify_amdgpu_ep_notices "$bundle"
+        verify_plugin_ep_notices "$(ort_amdgpu_ep_root)" "${bundle}/${ORT_AMDGPU_EP_NOTICES}"
         if compgen -G "${bundle}/lib/libonnxruntime_providers_*" >/dev/null; then
             echo 'An AMD package carries an in-tree ONNX Runtime provider' >&2
             exit 1
@@ -82,7 +82,7 @@ mkdir "${work}/appimage"
 (cd "${work}/appimage" && env -u LD_PRELOAD -u LD_AUDIT "$image" --appimage-extract 'usr/lib/oxidant/resources/models/*' >/dev/null)
 if [ "$kind" = migraphx ]; then
     (cd "${work}/appimage" && env -u LD_PRELOAD -u LD_AUDIT "$image" --appimage-extract "usr/lib/oxidant/${ORT_AMDGPU_EP_NOTICES}/*" >/dev/null)
-    verify_amdgpu_ep_notices "${work}/appimage/squashfs-root/usr/lib/oxidant"
+    verify_plugin_ep_notices "$(ort_amdgpu_ep_root)" "${work}/appimage/squashfs-root/usr/lib/oxidant/${ORT_AMDGPU_EP_NOTICES}"
 fi
 model_lock="${KATAGLYPHIS_REPO_ROOT}/resources/models/models.lock"
 locked_files="$(models_lock_files "$model_lock")"

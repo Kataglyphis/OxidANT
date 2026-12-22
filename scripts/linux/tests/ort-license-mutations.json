@@ -698,7 +698,7 @@
  {
   "id": "consumer.oxidant-amd-plugin-texts-stage",
   "target": "scripts/linux/package-linux.sh",
-  "find": "[ \"${ort_variant}\" != amd ] || stage_amdgpu_ep_notices \"${bundle}\"",
+  "find": "[ \"${ort_variant}\" != amd ] || stage_plugin_ep_notices \"$(ort_amdgpu_ep_root)\" \"${bundle}/${ORT_AMDGPU_EP_NOTICES}\"",
   "replace": ":",
   "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
   "why": "An AMD bundle stages the plugin's licence texts and provenance."
@@ -730,7 +730,7 @@
  {
   "id": "consumer.oxidant-amd-plugin-texts-packages",
   "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "        verify_amdgpu_ep_notices \"$bundle\"",
+  "find": "        verify_plugin_ep_notices \"$(ort_amdgpu_ep_root)\" \"${bundle}/${ORT_AMDGPU_EP_NOTICES}\"",
   "replace": "        :",
   "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
   "why": "A tar or deb with a missing or changed plugin text is refused."
@@ -738,7 +738,7 @@
  {
   "id": "consumer.oxidant-amd-plugin-texts-appimage-payload",
   "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "    verify_amdgpu_ep_notices \"${work}/appimage/squashfs-root/usr/lib/oxidant\"",
+  "find": "    verify_plugin_ep_notices \"$(ort_amdgpu_ep_root)\" \"${work}/appimage/squashfs-root/usr/lib/oxidant/${ORT_AMDGPU_EP_NOTICES}\"",
   "replace": "    :",
   "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
   "why": "An AppImage with a missing or changed plugin text is refused."
@@ -750,14 +750,6 @@
   "replace": "            echo 'An AMD package carries an in-tree ONNX Runtime provider' >&2",
   "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
   "why": "An AMD package with a libonnxruntime_providers_* file is the removed form."
- },
- {
-  "id": "consumer.oxidant-amd-plugin-texts-not-linked",
-  "target": "scripts/linux/lib/ort-runtime-bundle.sh",
-  "find": "        [ -z \"$(find \"${bundle}/${ORT_AMDGPU_EP_NOTICES}\" -type l -print -quit 2>/dev/null)\" ] &&\n",
-  "replace": "",
-  "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "A plugin text that is a link is not a text the package carries."
  },
  {
   "id": "consumer.oxidant-amd-core-wheel-proof",

@@ -147,7 +147,7 @@ bash "$(hub elf-closure.sh)" "${closure[@]}" --ldconfig
 source "$(antfrastructure_path linux/scripts/06-packaging/ort-wheel-licenses.sh)"
 stage_ort_wheel_licenses "${bundle}"
 # The plugin is no wheel's: its texts come from the image's plugin tree.
-[ "${ort_variant}" != amd ] || stage_amdgpu_ep_notices "${bundle}"
+[ "${ort_variant}" != amd ] || stage_plugin_ep_notices "$(ort_amdgpu_ep_root)" "${bundle}/${ORT_AMDGPU_EP_NOTICES}"
 bash "$(hub bundle-loader.sh)" --beside "${bundle}" "${bundle}/lib" "${binary}"
 if [ "${ort_variant}" != cpu ]; then
     case "${ort_variant}" in nvidia) default_device=cuda ;; amd) default_device=migraphx ;; esac

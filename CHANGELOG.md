@@ -20,6 +20,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `scripts/linux/run-in-container.sh` is the hub's `run-in-container-sh` template, declared in the manifest. Only its
   `RUN_IN_CONTAINER_ARGS` line, the three `ox-*` volumes and `CARGO_HOME`, is this repository's.
 - `perf-host.sh text` takes its medians from the hub's `perf_text_median`.
+- The hub's `stage_plugin_ep_notices` and `verify_plugin_ep_notices` stage and check the AMD plugin's licence texts. In
+  an AMD package the texts sit in `licenses/onnxruntime-ep-amdgpu/licenses/`, beside `provenance.txt`.
 - `lint-gates.yml`, `linux-x64.yml` and `windows-gpu-candidates.yml` run Pester at the hub's `PESTER_VERSION`. They
   had copied 6.2.0, and the hub has been at 6.3.0 since 2026-12-07.
 - The fake hub in `test-ci-container-steps.sh` carries the guard and the `log-bootstrap.sh` it sources.

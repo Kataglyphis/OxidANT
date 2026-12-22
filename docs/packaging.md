@@ -66,8 +66,8 @@ does not publish a release and requires trusted runners and compatible hub APIs.
 the image's `$ORT_AMDGPU_EP_ROOT/lib`; the hub's `stage_ort_runtime` puts the module in the
 bundle's `lib/`, beside the ONNX Runtime library, where the detector looks for it
 ([running.md](running.md)). The module stays byte for byte the image's, and the image's plugin
-tree of licence texts and its `provenance.txt` travel as `licenses/onnxruntime-ep-amdgpu/`: no
-wheel and no hub helper carries them, so `scripts/linux/lib/ort-runtime-bundle.sh` stages them and
+tree of licence texts and its `provenance.txt` travel in `licenses/onnxruntime-ep-amdgpu/`: no
+wheel carries them, so the hub's `stage_plugin_ep_notices` stages them and
 `verify-gpu-packages.sh` compares them with the image's in every format. An AMD package holds no
 `libonnxruntime_providers_*` file; the check refuses a tar or deb that does. The variants append
 `+gpu-nvidia` or `+gpu-amd` to the version.
