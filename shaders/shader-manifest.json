@@ -579,6 +579,24 @@
       ]
     },
     {
+      "file": "tests/soft_shadow_test.slang",
+      "entry": "soft_shadow_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/sun_disk_test.slang",
+      "entry": "sun_disk_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/cascade_visibility_test.slang",
       "entry": "cascade_visibility_test_main",
       "stage": "compute",
@@ -891,6 +909,16 @@
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {
+      "src": "tests/soft_shadow_test.slang",
+      "out": "soft_shadow_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/sun_disk_test.slang",
+      "out": "sun_disk_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
       "src": "tests/cascade_visibility_test.slang",
       "out": "cascade_visibility_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
@@ -949,6 +977,11 @@
       {
         "pattern": "(var shadowMap_\\w+\\s*:\\s*)texture_2d_array<f32>",
         "replacement": "${1}texture_depth_2d_array"
+      },
+      {
+        "_comment": "textureLoad on texture_depth_2d_array returns f32 directly, so the trailing .x goes.",
+        "pattern": "(textureLoad\\(\\(shadowMap_\\w+\\), \\(\\(\\w+\\)\\)\\.xy, i32\\(\\(\\(\\w+\\)\\)\\.z\\), \\(\\(\\w+\\)\\)\\.w\\))\\.x",
+        "replacement": "${1}"
       },
       {
         "_comment": "The punctual lights' cube faces, one depth layer each.",

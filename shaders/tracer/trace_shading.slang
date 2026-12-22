@@ -27,7 +27,7 @@ struct TraceFrame
     float4 furnace;          // the white furnace's sky radiance, metallic, roughness; w: 1 when on
     float4x4 view_proj;      // world to clip, the raster's, so a hit's depth is the one raster writes
     uint4 lights;            // punctual light count, 1 when an environment is bound, the prefiltered map's top mip, sky.slang's mode
-    float4 sky_turn;         // x: the photo sky's yaw about up, as sky.slang turns its lookups
+    float4 sky_turn;         // x: the photo sky's yaw about up, as sky.slang turns its lookups; y: the sun's angular radius as a tangent, 0 for a hard sun
     float4 cloud_shadow_gate; // x: 1 while the clouds shadow the sun, so the map holds this frame's bake
     CloudParams cloud_params; // the clouds as the raster's CloudFrame packs them
 };
@@ -219,6 +219,11 @@ struct TracerScene : ITracedScene
         return traceFrame.light_dir.xyz;
     }
     [ForceInline]
+    float sun_tan_radius()
+    {
+        return traceFrame.sky_turn.y;
+    }
+
     float3 sun_radiance()
     {
         return traceFrame.light_radiance.rgb;

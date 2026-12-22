@@ -28,6 +28,8 @@ pub struct RendererSettings {
     pub light_dir_ambient: Vec4,
     /// Light colour (rgb) and intensity (w).
     pub light_color_intensity: Vec4,
+    /// Degrees across.
+    pub sun_angular_size: f32,
     pub ibl_intensity: f32,
     pub bloom_strength: f32,
     pub tonemapper: Tonemapper,
@@ -63,6 +65,7 @@ impl Default for RendererSettings {
         Self {
             light_dir_ambient: SunSettings::default().light_dir_ambient(),
             light_color_intensity: SunSettings::default().light_color_intensity(),
+            sun_angular_size: SunSettings::default().angular_size,
             ibl_intensity: 1.0,
             bloom_strength: 0.6,
             tonemapper: Tonemapper::Aces,
@@ -96,6 +99,7 @@ impl RendererSettings {
         Self {
             light_dir_ambient: renderer.light_dir_ambient,
             light_color_intensity: renderer.light_color_intensity,
+            sun_angular_size: renderer.sun_angular_size,
             ibl_intensity: renderer.ibl_intensity,
             bloom_strength: renderer.bloom_strength,
             tonemapper: renderer.tonemapper,
@@ -126,6 +130,7 @@ impl RendererSettings {
     pub fn apply(&self, renderer: &mut ForwardRenderer, gpu: &mut GpuContext) {
         renderer.light_dir_ambient = self.light_dir_ambient;
         renderer.light_color_intensity = self.light_color_intensity;
+        renderer.sun_angular_size = self.sun_angular_size;
         renderer.ibl_intensity = self.ibl_intensity;
         renderer.bloom_strength = self.bloom_strength;
         renderer.tonemapper = self.tonemapper;
@@ -510,6 +515,7 @@ mod tests {
         RendererSettings {
             light_dir_ambient: Vec4::new(0.0, 1.0, 0.0, 0.5),
             light_color_intensity: Vec4::new(0.5, 0.25, 1.0, 2.0),
+            sun_angular_size: 3.0,
             ibl_intensity: 0.25,
             bloom_strength: 0.1,
             tonemapper: Tonemapper::Agx,
@@ -575,6 +581,7 @@ mod tests {
         let same = same!(
             light_dir_ambient,
             light_color_intensity,
+            sun_angular_size,
             ibl_intensity,
             bloom_strength,
             tonemapper,
@@ -613,6 +620,7 @@ mod tests {
         let (defaults, sun) = (RendererSettings::default(), SunSettings::default());
         assert_eq!(defaults.light_dir_ambient, sun.light_dir_ambient());
         assert_eq!(defaults.light_color_intensity, sun.light_color_intensity());
+        assert_eq!(defaults.sun_angular_size, sun.angular_size);
     }
 
     #[test]

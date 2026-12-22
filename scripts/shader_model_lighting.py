@@ -2,6 +2,7 @@
 import math
 from collections.abc import Callable, Sequence
 
+import shader_model_shadow as ss
 from shader_model import (
     Real,
     Surface,
@@ -106,11 +107,29 @@ def ramp_cascade_tap(uv: Vec, reference: Real) -> Real:
     return saturate(0.5 + 2.0 * (uv.x - 0.5) - 4.0 * (reference - 0.5))
 
 
+def ramp_cascade_depth(uv: Vec) -> Real:
+    return saturate(0.3 + 0.4 * uv.x)
+
+
+def light_rows(uv: Vec) -> Vec:
+    """WGSL's, as cascade_depth_slope's: the ramps read only x, which both targets share."""
+    return Vec(uv.x, -uv.y)
+
+
+def cascade_cone_reach(rows: Sequence[Vec]) -> Real:
+    return 0.5 * length(rows[0].xyz) / length(rows[2].xyz)
+
+
 def cascade_visibility(rows: Sequence[Vec], uv: Vec, depth: Real, n: Vec, n_dot_l: Real, bias_scale: Real,
-                       texel: Vec, radius: int, layer: int = 0) -> Real:
+                       texel: Vec, radius: int, sun_tan: Real, layer: int = 0) -> Real:
     """`layer` is ScaledMap's: each coarser one half as lit."""
     reference = depth - cascade_bias(n_dot_l, bias_scale)
     slope = cascade_depth_slope(rows, n)
+    if sun_tan.v > 0.0:
+        visit("a sun with a size")
+        taps = ss.Taps(lambda at, ref: ramp_cascade_tap(at, ref) / float(1 << layer), ramp_cascade_depth)
+        return ss.soft_visibility(taps, light_rows(uv), texel.x, reference, light_rows(slope),
+                                  sun_tan * cascade_cone_reach(rows), ss.pcf_disk_radius(radius) * texel.x)
     total = Real(0.0)
     for y in range(-radius, radius + 1):
         for x in range(-radius, radius + 1):
@@ -132,7 +151,7 @@ def cascade_fade(view_depth: Real, splits: Vec, cascade: int, count: int) -> Rea
 
 
 def cascaded_visibility(rows: Sequence[Vec], world: Vec, view_depth: Real, splits: Vec, count: int, n: Vec,
-                        n_dot_l: Real, bias_scale: Real, texel: Vec, radius: int) -> Real:
+                        n_dot_l: Real, bias_scale: Real, texel: Vec, radius: int, sun_tan: Real) -> Real:
     found = find_cascade(rows, world, view_depth, splits, count)
     if found < 0:
         return Real(1.0)
@@ -141,7 +160,7 @@ def cascaded_visibility(rows: Sequence[Vec], world: Vec, view_depth: Real, split
         scaled = scaled_cascade_rows(rows, cascade)
         uv, depth, inside = cascade_hit(scaled, world)
         return cascade_visibility(scaled, uv, depth, n, n_dot_l, bias_scale * float(cascade + 1), texel, radius,
-                                  cascade) if inside else None
+                                  sun_tan, cascade) if inside else None
 
     own = layer(found)
     assert own is not None

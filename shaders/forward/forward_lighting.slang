@@ -25,7 +25,7 @@ struct FrameUniforms
     float4 cascade_splits;     // x,y: splits, z: tile_w, w: tile_h
     float4 shadow_params;      // x: cascades (0 = off), y: PCF radius, z: strength, w: punctual cubes drawn
     float4 shadow_view_dir;    // xyz: camera forward, the axis the splits are measured on
-    float4 shadow_bias_scale;  // xyz: per cascade, the C++ box's depth range over this one's
+    float4 shadow_bias_scale;  // xyz: per cascade, the C++ box's depth range over this one's; w: the sun's angular radius as a tangent
     float4 ambient_occlusion;  // x: SSAO strength (0 off), y: the depth of a point infinitely far away
     float4 cloud_shadow_gate;  // x: 1 while the clouds shadow the sun, so cloudShadowMap holds this frame's bake
     CloudParams cloud_params;  // the clouds as the cloud march's CloudFrame packs them
@@ -89,6 +89,15 @@ struct FrameCascadeMap : ICascadeMap
           : 1.0;
     }
 
+    float depth(int cascade, float2 uv)
+    {
+        if (uv.x < 0.0 || uv.x >= 1.0 || uv.y < 0.0 || uv.y >= 1.0)
+            return 1.0;
+        uint width, height, layers;
+        shadowMap.GetDimensions(width, height, layers);
+        return shadowMap.Load(int4(int2(uv * float2(float(width), float(height))), cascade, 0));
+    }
+
     float bias_scale(int cascade)
     {
         return bias_scale_for(cascade);
@@ -109,7 +118,8 @@ float shadow_visibility(float3 worldPos, float3 n, float nDotL)
     float viewDepth = dot(worldPos - frame.camera_position.xyz, frame.shadow_view_dir.xyz);
     int radius = clamp(int(frame.shadow_params.y), 0, MAX_PCF_RADIUS);
     FrameCascadeMap map;
-    return cascaded_visibility(map, worldPos, viewDepth, frame.cascade_splits.xy, count, n, nDotL, radius);
+    return cascaded_visibility(map, worldPos, viewDepth, frame.cascade_splits.xy, count, n, nDotL, radius,
+        frame.shadow_bias_scale.w);
 }
 
 // This frame's cloud-shadow map, read texel by texel.

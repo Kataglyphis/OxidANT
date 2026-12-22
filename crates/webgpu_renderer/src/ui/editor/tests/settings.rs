@@ -47,6 +47,23 @@ fn the_sun_tab_does_not_rewrite_an_unlisted_shadow_resolution() {
     assert_eq!(studio.settings.shadows.resolution, 1024);
 }
 
+/// The digits stand in the slider's middle, so a click on them takes half the range.
+#[test]
+fn the_suns_size_slides_between_a_hard_sun_and_ten_degrees() {
+    let mut studio = Harness::new((1600.0, 900.0), 1.0);
+    studio.editor.select(SceneObject::Sun);
+    studio.frame(Vec::new());
+    assert!(studio.text_rect("Size").is_some());
+    let digits = studio.text_rect("0.53").expect("the real sun's size");
+    studio.frame(click(digits.center().x, digits.center().y));
+    let size = studio.settings.sun_angular_size;
+    assert!((size - 5.0).abs() < 0.1, "{size}");
+    let far_left = Pos2::new(digits.center().x - 400.0, digits.center().y);
+    drag(&mut studio, digits.center(), far_left);
+    assert_eq!(studio.settings.sun_angular_size, 0.0);
+    assert!(studio.text_rect("0.00").is_some());
+}
+
 #[test]
 fn the_shadows_section_writes_every_cpp_control_and_its_switch_disables_them() {
     let mut studio = Harness::new((1600.0, 900.0), 1.0);

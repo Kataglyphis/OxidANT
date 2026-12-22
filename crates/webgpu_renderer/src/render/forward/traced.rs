@@ -217,6 +217,7 @@ impl ForwardRenderer {
             size,
             light_dir: self.light_dir_ambient.truncate(),
             light_color_intensity: self.light_color_intensity,
+            sun_tan_radius: self.sun_tan_radius(),
             sky_light: self.sky_light(),
             settings,
             scene: self.tracer.generation(),
@@ -259,7 +260,7 @@ impl ForwardRenderer {
                     .map_or(0, |e| e.max_prefiltered_mip() as u32),
                 self.sky_mode() as u32,
             ],
-            sky_turn: [self.photo_yaw(), 0.0, 0.0, 0.0],
+            sky_turn: [self.photo_yaw(), self.sun_tan_radius(), 0.0, 0.0],
             cloud_shadow_gate: [f32::from(u8::from(self.cloud_shadow_gate())), 0.0, 0.0, 0.0],
             cloud_params: self.clouds.params_at(self.cloud_time_seconds),
         }

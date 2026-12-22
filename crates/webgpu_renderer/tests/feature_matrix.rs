@@ -233,6 +233,8 @@ fn the_pcf_radius_widens_the_deferred_penumbra_as_it_widens_forwards() {
     let scene = scene("cube_on_plane.gltf");
     for path in RasterPath::ALL {
         let mut renderer = shadowed(&gpu, &scene, path);
+        // A sun with a size would soften the edges at radius 0 too.
+        renderer.sun_angular_size = 0.0;
         let mut frames = Vec::new();
         let mut counts = Vec::new();
         for radius in [0, 5] {

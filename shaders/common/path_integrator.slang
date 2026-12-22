@@ -4,6 +4,7 @@ import brdf;
 import constants;
 import path_estimator;
 import punctual_light;
+import sun_disk;
 import surface_lighting;
 import trace_constants;
 
@@ -50,8 +51,10 @@ interface ITracedScene
     float3 camera_sky(float3 dir);
     // What a bounce from `origin` that misses gets: the raster's ambient sky, scaled, through the clouds.
     float3 bounce_sky(float3 origin, float3 dir);
-    // Towards the sun, unit.
+    // Towards the middle of the sun, unit.
     float3 sun_direction();
+    // The tangent of the sun's angular radius; 0 for a hard sun.
+    float sun_tan_radius();
     float3 sun_radiance();
     // The share of the sun's light the clouds let through to `position`: 1 without clouds.
     float sun_transmittance(float3 position);
@@ -95,10 +98,20 @@ LightSample sun_sample(TracedSurface s, float3 v, float2 energy, float3 l, float
     return o;
 }
 
-// The scene's sun at the surface, dimmed by the clouds between them before its shadow ray.
-LightSample sun_light_sample<S : ITracedScene>(S scene, TracedSurface s, float3 v, float2 energy)
+// The scene's sun at the surface, seen along `l`, dimmed by the clouds between them before its shadow ray.
+LightSample sun_light_sample<S : ITracedScene>(S scene, TracedSurface s, float3 v, float2 energy, float3 l)
 {
-    return sun_sample(s, v, energy, scene.sun_direction(), scene.sun_radiance() * scene.sun_transmittance(s.position));
+    return sun_sample(s, v, energy, l, scene.sun_radiance() * scene.sun_transmittance(s.position));
+}
+
+// Towards a random point of the scene's sun; a hard one draws no number, so its paths stay the ones they were.
+float3 drawn_sun_direction<S : ITracedScene>(S scene, inout PathRng rng)
+{
+    float3 l = scene.sun_direction();
+    float tan_radius = scene.sun_tan_radius();
+    if (tan_radius > 0.0)
+        l = sun_disk_direction(l, tan_radius, unit_disk_point(rng_next_pair(rng)));
+    return l;
 }
 
 // A punctual light as punctual_lighting lights it, its shadow ray stopping short of the light.
@@ -167,7 +180,9 @@ float3 next_event<S : ITracedScene>(S scene, TracedSurface s, float3 v, float2 e
 {
     if (scene.furnace_on())
         return float3(0.0);
-    LightSample lights[2] = { sun_light_sample(scene, s, v, energy), picked_punctual_sample(scene, s, v, energy, rng) };
+    float3 to_sun = drawn_sun_direction(scene, rng);
+    LightSample lights[2] = { sun_light_sample(scene, s, v, energy, to_sun),
+        picked_punctual_sample(scene, s, v, energy, rng) };
     float3 lit = float3(0.0);
     // One shadow-ray call site in a loop: SwiftShader inlines a whole traversal per call site, and compiles for minutes.
     for (uint i = 0u; i < 2u; i++)

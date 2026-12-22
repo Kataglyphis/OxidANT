@@ -33,7 +33,8 @@ pub struct TraceFrameUniforms {
     pub view_proj: [[f32; 4]; 4],
     /// The punctual light count, 1 when an environment is bound, the prefiltered map's top mip, `sky.slang`'s mode.
     pub lights: [u32; 4],
-    /// The photo sky's yaw about up in x; a camera miss turns its cube lookup by it, as `sky.slang` does.
+    /// x: the photo sky's yaw about up, by which a camera miss turns its cube lookup, as `sky.slang` does; y: the tangent
+    /// of the sun's angular radius, 0 for a hard sun.
     pub sky_turn: [f32; 4],
     /// x: 1 while the clouds shadow the sun, so [`TraceLights::cloud_shadow`] holds this frame's bake.
     pub cloud_shadow_gate: [f32; 4],

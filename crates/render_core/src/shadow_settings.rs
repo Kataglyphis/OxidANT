@@ -25,7 +25,7 @@ pub struct ShadowSettings {
     pub resolution: u32,
     /// 1 to [`CASCADE_COUNT`]; a change reallocates the maps.
     pub cascade_count: u32,
-    /// (2r+1)^2 comparison taps, each a bilinear 2x2 PCF; 0 gives hard edges.
+    /// The least an edge is softened, in texels to each side; a sun with a size softens it further.
     pub pcf_radius: u32,
     /// How dark shadowed areas get: 0 leaves them lit, 1 takes all of the sun away.
     pub strength: f32,

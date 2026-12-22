@@ -1,10 +1,12 @@
 //! The maths of a frame the C++ engine has no copy of, in the C++ namespace `kataglyphis::oxidant::frame_math`: the
-//! viewport remap, the lens, the Model tab's transform and the clouds' drift, each called at most once a frame.
+//! viewport remap, the lens, the Model tab's transform, the clouds' drift and the Sun's radius, each called at most once
+//! a frame.
 //! Matrices are column-major in WebGPU's clip space (Y up, depth 0..1); the engine's `FrameMath.cpp` negates Y for Vulkan.
 
 use kataglyphis_render_core::clouds::CloudSettings;
 use kataglyphis_render_core::lens;
 use kataglyphis_render_core::model_transform::ModelTransform;
+use kataglyphis_render_core::sun;
 use kataglyphis_render_core::viewport::SceneViewport;
 
 use crate::{guarded, nothing};
@@ -60,6 +62,8 @@ pub mod ffi {
         fn model_transform(pose: ModelPose) -> Matrix4;
         /// How far a wind of `velocity` units a second has moved the clouds' noise after `time_s`, wrapped to its period.
         fn cloud_wind_offset(velocity: [f32; 3], time_s: f64) -> [f32; 3];
+        /// The tangent of the angular radius of a Sun `angular_size` degrees across, clamped to the editor's range.
+        fn sun_tan_radius(angular_size: f32) -> f32;
     }
 }
 
@@ -120,6 +124,10 @@ pub fn cloud_wind_offset(velocity: [f32; 3], time_s: f64) -> [f32; 3] {
         },
         nothing,
     )
+}
+
+pub fn sun_tan_radius(angular_size: f32) -> f32 {
+    guarded(|| sun::tan_radius(angular_size), nothing)
 }
 
 fn viewport(rect: ffi::ViewportRect) -> SceneViewport {
@@ -238,5 +246,13 @@ mod tests {
             cloud_wind_offset([4.0, -2.0, 0.5], 10.0),
             [40.0, 236.0, 5.0]
         );
+    }
+
+    #[test]
+    fn the_suns_radius_is_render_cores() {
+        assert_eq!(sun_tan_radius(0.0), 0.0, "a hard Sun");
+        for size in [0.53, 3.0, 90.0, f32::NAN] {
+            assert_eq!(sun_tan_radius(size), sun::tan_radius(size), "{size}");
+        }
     }
 }

@@ -19,11 +19,13 @@ float2 receiver_plane_depth_slope(float4x4 light_space, float3 n, float uv_y_sig
     return -2.0 * float2(mx, my * uv_y_sign) / denom;
 }
 
-// One comparison tap of a renderer's own shadow map and sampler.
+// A renderer's own shadow map, through its comparison sampler and texel by texel.
 interface IShadowTaps
 {
     // The comparison sampler's lit fraction at uv against reference; 1 outside [0, 1]^2, where neither border reads lit.
     float lit(float2 uv, float reference);
+    // The depth in the texel under uv; 1, the far plane, outside [0, 1]^2.
+    float depth(float2 uv);
 }
 
 // Lit fraction over (2 radius + 1)^2 taps a texel apart, each compared at the receiver plane's depth beneath it.

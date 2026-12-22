@@ -15,7 +15,7 @@ struct Kernel {
     slang: &'static str,
 }
 
-const KERNELS: [Kernel; 24] = [
+const KERNELS: [Kernel; 26] = [
     Kernel {
         module: "brdf",
         vectors: include_str!("../../../shaders/tests/vectors/brdf.json"),
@@ -159,6 +159,18 @@ const KERNELS: [Kernel; 24] = [
         vectors: include_str!("../../../shaders/tests/vectors/gtao.json"),
         wgsl: include_str!("shaders/gtao_test.wgsl"),
         slang: include_str!("../../../shaders/common/gtao.slang"),
+    },
+    Kernel {
+        module: "soft_shadow",
+        vectors: include_str!("../../../shaders/tests/vectors/soft_shadow.json"),
+        wgsl: include_str!("shaders/soft_shadow_test.wgsl"),
+        slang: include_str!("../../../shaders/common/soft_shadow.slang"),
+    },
+    Kernel {
+        module: "sun_disk",
+        vectors: include_str!("../../../shaders/tests/vectors/sun_disk.json"),
+        wgsl: include_str!("shaders/sun_disk_test.wgsl"),
+        slang: include_str!("../../../shaders/common/sun_disk.slang"),
     },
 ];
 
@@ -502,6 +514,16 @@ fn vertex_pose_kernel_meets_its_vectors() {
 #[test]
 fn gtao_kernel_meets_its_vectors() {
     check(&KERNELS[23]);
+}
+
+#[test]
+fn soft_shadow_kernel_meets_its_vectors() {
+    check(&KERNELS[24]);
+}
+
+#[test]
+fn sun_disk_kernel_meets_its_vectors() {
+    check(&KERNELS[25]);
 }
 
 /// The names of the functions `slang` defines at file scope, overloads once.

@@ -1,6 +1,7 @@
 //! The frame's CPU prologue and epilogue: per-frame uniforms, the camera view, submit and readbacks.
 
 use glam::{Mat4, Vec3};
+use kataglyphis_render_core::sun;
 
 use super::cloud_pass::placeholder;
 use super::frame_graph::{FramePass, FramePlan};
@@ -29,6 +30,7 @@ struct FrameUniforms {
     /// x: cascades (0 = off), y: PCF radius, z: strength, w: punctual cubes drawn.
     shadow_params: [f32; 4],
     shadow_view_dir: [f32; 4],
+    /// xyz: per cascade; w: the tangent of the sun's angular radius, 0 for a hard sun.
     shadow_bias_scale: [f32; 4],
     /// x: SSAO strength, 0 on a frame without it; y: the depth of a point infinitely far away.
     ambient_occlusion: [f32; 4],
@@ -215,6 +217,11 @@ impl ForwardRenderer {
         }
     }
 
+    /// The tangent of the sun's angular radius, which every shadow it casts softens by.
+    pub(super) fn sun_tan_radius(&self) -> f32 {
+        sun::tan_radius(self.sun_angular_size)
+    }
+
     /// Per-frame data: write ONCE, shared by every primitive via @group(2).
     fn write_frame_uniforms(&mut self, gpu: &GpuContext, view: &FrameView) {
         let cascades = &self.shadow.cascade_matrices;
@@ -242,7 +249,7 @@ impl ForwardRenderer {
                 self.punctual_shadow_cubes() as f32,
             ],
             shadow_view_dir: self.shadow.view_dir.extend(0.0).to_array(),
-            shadow_bias_scale: [bias_0, bias_1, bias_2, 0.0],
+            shadow_bias_scale: [bias_0, bias_1, bias_2, self.sun_tan_radius()],
             ambient_occlusion: [
                 self.frame_ssao_strength(),
                 depth_at_infinity(&view.projection),

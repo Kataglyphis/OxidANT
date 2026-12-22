@@ -171,6 +171,7 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
         bloom_strength: rng.unit(),
         ssao_strength: rng.unit(),
         ssao_radius: 0.1 + rng.unit() * 4.9,
+        sun_angular_size: rng.pick(&[0.0, 0.53, 3.0, 10.0]),
         exposure_ev: rng.unit() * 4.0 - 2.0,
         auto_exposure: rng.pick(&[false, true]),
         occlusion_queries_enabled: rng.pick(&[false, true]),

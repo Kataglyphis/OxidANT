@@ -17,6 +17,8 @@ pub struct AccumulationKey {
     pub light_dir: Vec3,
     /// Colour and intensity: the sun's radiance and the sky's sun disk.
     pub light_color_intensity: Vec4,
+    /// How wide the sun is, as the tangent of its angular radius.
+    pub sun_tan_radius: f32,
     /// How strongly the sky lights a path: the raster's ambient strength times its environment intensity.
     pub sky_light: f32,
     pub settings: TraceSettings,
@@ -72,7 +74,7 @@ impl Accumulation {
 
 #[cfg(test)]
 mod tests {
-    use kataglyphis_render_core::sun::SunSettings;
+    use kataglyphis_render_core::sun::{tan_radius, SunSettings};
 
     use super::*;
     use crate::render::tracer::modes::settings::FurnaceSettings;
@@ -85,6 +87,7 @@ mod tests {
             size: (64, 48),
             light_dir: sun.direction,
             light_color_intensity: sun.light_color_intensity(),
+            sun_tan_radius: tan_radius(sun.angular_size),
             sky_light: sun.ambient,
             settings: TraceSettings::default(),
             scene: 1,
@@ -115,12 +118,13 @@ mod tests {
 
     #[test]
     fn every_premise_of_the_mean_starts_it_over() {
-        let edits: [fn(&mut AccumulationKey); 16] = [
+        let edits: [fn(&mut AccumulationKey); 17] = [
             |k| k.view_proj = Mat4::from_translation(Vec3::X * 1e-3),
             |k| k.eye.x += 1e-3,
             |k| k.size.0 += 1,
             |k| k.light_dir.z += 0.01,
             |k| k.light_color_intensity.w -= 1.0,
+            |k| k.sun_tan_radius = 0.0,
             |k| k.sky_light = 1.0,
             |k| k.settings.samples_per_pixel = 4,
             |k| k.settings.max_bounces = 1,

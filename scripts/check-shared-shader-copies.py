@@ -74,9 +74,15 @@ RULES = [
     ("common/vertex_pose.slang", defines("is_weighted|blend_joints|posed_normal|posed_tangent"), "a vertex pose"),
     ("common/vertex_pose.slang", declares(r"UNWEIGHTED"), "the weight sum no joint moves a vertex under"),
     ("common/cascade_visibility.slang",
-     defines("select_cascade|cascade_hit|find_cascade|cascade_bias|cascade_depth_slope|cascade_visibility|cascade_fade|cascaded_visibility"),
+     defines("select_cascade|cascade_hit|find_cascade|cascade_bias|cascade_depth_slope|cascade_cone_reach|cascade_visibility"
+             "|cascade_fade|cascaded_visibility|light_rows"),
      "a cascade lookup"),
     ("common/cascade_visibility.slang", r"\bmax\(\s*0\.002\s*\*", "the cascades' depth bias"),
+    ("common/soft_shadow.slang", defines("golden_turn|pcf_disk_radius|soft_visibility"), "the soft-shadow filter"),
+    ("common/soft_shadow.slang", declares(r"SOFT_\w+"), "a soft-shadow constant"),
+    ("common/sun_disk.slang", defines("unit_disk_point|sun_disk_direction|sun_ray_count|sun_ray_point|sun_rays_agree"),
+     "a point of the sun's disk"),
+    ("common/sun_disk.slang", declares(r"SUN_(?:RIM_)?RAYS"), "the sun's shadow-ray count"),
     ("common/punctual_shadow.slang", defines(
         "unpack_punctual_shadow|fetch_punctual_shadow|punctual_shadow_depth|punctual_shadow_face"
         "|punctual_shadow_face_coord|punctual_shadow_visibility"), "a punctual shadow lookup"),
@@ -94,7 +100,8 @@ RULES = [
     ("common/drawn_sky.slang", defines("drawn_sky"), "the drawn sky"),
     ("common/drawn_sky.slang", declares(r"SKYBOX_DISABLED\w*"), "the switched-off sky's navy"),
     ("common/path_integrator.slang", defines(
-        "trace_path|next_event|path_miss|furnace_surface|sun_sample|punctual_sample|picked_punctual_sample|shadowed"),
+        "trace_path|next_event|path_miss|furnace_surface|sun_sample|sun_light_sample|drawn_sun_direction|punctual_sample"
+        "|picked_punctual_sample|shadowed"),
      "a path tracer step"),
     ("common/path_integrator.slang", r"\bstruct\s+(?:TracedSurface|TracedSegment|LightSample|PathDepth)\b",
      "the path tracer's surface, segment, light or depth record"),

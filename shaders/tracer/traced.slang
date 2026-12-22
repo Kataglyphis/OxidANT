@@ -2,29 +2,46 @@ import brdf;
 import bvh_traverse;
 import camera_ray;
 import hdr_safe;
+import noise;
 import path_estimator;
 import path_integrator;
+import sun_disk;
 import trace_shading;
 
 // The ray- and path-traced modes' kernels: each dispatch shades one tile into the accumulation, which trace_resolve.slang copies into the HDR target.
 
-// The ray tracer's light `index`: the sun first, then the punctual lights in the raster's order.
-LightSample direct_sample(TracerScene scene, TracedSurface s, float3 v, float2 energy, uint index)
-{
-    if (index == 0u)
-        return sun_light_sample(scene, s, v, energy);
-    return punctual_sample(s, v, energy, scene.punctual(index - 1u));
-}
-
-// The sun and every punctual light, each through its own shadow ray, as raytrace.rchit.slang lights a hit.
-float3 direct_light(TracedSurface s, float3 v, float2 energy)
+// The sun over its disk and every punctual light, each shadow ray as raytrace.rchit.slang traces it; `turn` is the pixel's.
+float3 direct_light(TracedSurface s, float3 v, float2 energy, float turn)
 {
     TracerScene scene;
+    float tan_radius = scene.sun_tan_radius();
+    // The disk's middle lights the surface; its points only decide how much of it the surface sees.
+    LightSample sun = sun_light_sample(scene, s, v, energy, scene.sun_direction());
+    uint sun_rays = any(sun.radiance > 0.0) ? sun_ray_count(tan_radius) : 0u;
+    uint traced = 0u;
+    uint sunlit = 0u;
     float3 lit = float3(0.0);
     // One shadow-ray call site, as in next_event: SwiftShader inlines a whole traversal per call site.
-    for (uint i = 0u; i <= scene.punctual_count(); i++)
-        lit += shadowed(scene, s, direct_sample(scene, s, v, energy, i));
-    return lit;
+    for (uint i = 0u; i < sun_rays + scene.punctual_count(); i++)
+    {
+        LightSample light = sun;
+        if (i >= sun_rays)
+            light = punctual_sample(s, v, energy, scene.punctual(i - sun_rays));
+        else if (tan_radius > 0.0)
+            light.l = sun_disk_direction(sun.l, tan_radius, sun_ray_point(i, turn));
+        float3 arrived = shadowed(scene, s, light);
+        if (i >= sun_rays)
+        {
+            lit += arrived;
+            continue;
+        }
+        traced++;
+        sunlit += any(arrived > 0.0) ? 1u : 0u;
+        // On to the punctual lights once the rim has settled the disk.
+        if (sun_rays_agree(traced, sunlit))
+            i = sun_rays - 1u;
+    }
+    return lit + sun.radiance * (float(sunlit) / float(max(traced, 1u)));
 }
 
 // The C++ ray-traced mode; alpha is the hit's NDC depth for the clouds, as raytrace.rgen.slang writes it.
@@ -41,7 +58,8 @@ float4 ray_trace_pixel(uint2 pixel)
     float3 v = -ray.direction;
     // The fit once per hit: every light and the ambient share it.
     float2 energy = ggx_energy(dot(s.normal, v), s.roughness);
-    return float4(direct_light(s, v, energy) + traced_ambient(s, v, energy) + s.emissive, ndc_depth(ray, hit));
+    float turn = (float(bayer_rank(pixel)) + 0.5) / 64.0;
+    return float4(direct_light(s, v, energy, turn) + traced_ambient(s, v, energy) + s.emissive, ndc_depth(ray, hit));
 }
 
 [shader("compute")]

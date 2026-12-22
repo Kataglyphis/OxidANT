@@ -16,6 +16,7 @@ struct FloorScene : ITracedScene
     uint lights;
     float4 furnace;
     float sun_t;
+    float sun_tan;
 
     bool closest(TracedSegment ray, out TracedSurface s)
     {
@@ -40,6 +41,10 @@ struct FloorScene : ITracedScene
     float3 sun_direction()
     {
         return sun_l;
+    }
+    float sun_tan_radius()
+    {
+        return sun_tan;
     }
     float3 sun_radiance()
     {
@@ -119,6 +124,7 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     s.position = inputs.f32x3();
     float3 v = inputs.f32x3();
     scene.sun_t = inputs.f32();
+    scene.sun_tan = inputs.f32();
     float2 energy = ggx_energy(dot(s.normal, v), s.roughness);
 
     VectorOutputs outputs = vector_outputs(tid.x);
@@ -131,7 +137,10 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(sun.radiance);
     outputs.put(sun.l);
     outputs.put(sun.distance);
-    outputs.put(sun_light_sample(scene, s, v, energy).radiance);
+    outputs.put(sun_light_sample(scene, s, v, energy, scene.sun_l).radiance);
+    PathRng drawn_rng = rng;
+    outputs.put(drawn_sun_direction(scene, drawn_rng));
+    outputs.put(drawn_rng.dimension);
     LightSample punctual = punctual_sample(s, v, energy, scene.light);
     outputs.put(punctual.radiance);
     outputs.put(punctual.l);

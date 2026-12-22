@@ -139,6 +139,8 @@ pub struct ForwardRenderer {
     pub light_dir_ambient: Vec4,
     /// Light color (rgb) + intensity (w); HDR, so values above 1 are expected.
     pub light_color_intensity: Vec4,
+    /// How wide the sun looks, in degrees: its shadows' edges spread with it, and at 0 they are hard.
+    pub sun_angular_size: f32,
     /// Build and draw per-primitive LOD chains; off by default.
     /// Read only by `upload_scene`, so set it (and `lod_switch_distances`) before uploading.
     pub lod_enabled: bool,
@@ -229,6 +231,7 @@ impl ForwardRenderer {
             frame_delta_seconds: 1.0 / 60.0,
             light_dir_ambient: SunSettings::default().light_dir_ambient(),
             light_color_intensity: SunSettings::default().light_color_intensity(),
+            sun_angular_size: SunSettings::default().angular_size,
             lod_enabled: false,
             ibl_intensity: 1.0,
             gpu_timing: GpuTiming::unavailable(),

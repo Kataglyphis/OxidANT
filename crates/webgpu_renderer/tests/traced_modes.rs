@@ -1218,8 +1218,8 @@ fn a_shader_reload_rebuilds_the_traced_kernels_or_keeps_them() {
     // Every hit radiates a flat quarter; misses keep the sky pass.
     let flat = edited(
         shipped.traced,
-        "vec4<f32>(hdr_safe_0(traced_0.xyz), traced_0.w)",
-        "vec4<f32>(0.25f, 0.25f, 0.25f, traced_0.w)",
+        "] = vec4<f32>(hdr_safe_0(",
+        "] = vec4<f32>(0.25f, 0.25f, 0.25f, 0.0f) + vec4<f32>(0.0f, 0.0f, 0.0f, 1.0f) * vec4<f32>(hdr_safe_0(",
     );
     let reload = ShaderSources {
         traced: &flat,

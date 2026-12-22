@@ -10,6 +10,8 @@ pub const DIRECTION_RANGE: RangeInclusive<f32> = -1.0..=1.0;
 pub const COLOR_RANGE: RangeInclusive<f32> = 0.0..=1.0;
 /// The Radiance slider.
 pub const RADIANCE_RANGE: RangeInclusive<f32> = 0.0..=50.0;
+/// The Size slider: how wide the Sun looks, in degrees; 0 casts hard shadows.
+pub const ANGULAR_SIZE_RANGE: RangeInclusive<f32> = 0.0..=10.0;
 /// The Sky tab's Ambient slider: how strongly the sky lights the scene.
 pub const AMBIENT_RANGE: RangeInclusive<f32> = 0.0..=2.0;
 
@@ -22,6 +24,8 @@ pub struct SunSettings {
     pub color: Vec3,
     /// Scales `color`; about 5, because the BRDF divides diffuse by PI.
     pub radiance: f32,
+    /// Degrees across, as seen from the ground; it widens every shadow with the distance to what casts it.
+    pub angular_size: f32,
     pub ambient: f32,
 }
 
@@ -31,9 +35,20 @@ impl Default for SunSettings {
             direction: Vec3::new(0.5, 0.8, 0.3),
             color: Vec3::new(1.0, 0.97, 0.92),
             radiance: 5.0,
+            angular_size: 0.53,
             ambient: 0.35,
         }
     }
+}
+
+/// The tangent of the angular radius of a Sun `angular_size` degrees across, in the editor's range: how far a shadow's
+/// edge spreads per unit of distance. The shaders read it, and 0 as a hard Sun.
+pub fn tan_radius(angular_size: f32) -> f32 {
+    let sun = SunSettings {
+        angular_size,
+        ..SunSettings::default()
+    };
+    (sun.sanitized().angular_size * 0.5).to_radians().tan()
 }
 
 impl SunSettings {
@@ -71,6 +86,11 @@ impl SunSettings {
             },
             color: axes(self.color, defaults.color, &COLOR_RANGE),
             radiance: within(self.radiance, defaults.radiance, &RADIANCE_RANGE),
+            angular_size: within(
+                self.angular_size,
+                defaults.angular_size,
+                &ANGULAR_SIZE_RANGE,
+            ),
             ambient: within(self.ambient, defaults.ambient, &AMBIENT_RANGE),
         }
     }
@@ -94,24 +114,41 @@ mod tests {
             direction: Vec3::new(f32::NAN, 7.0, -3.0),
             color: Vec3::new(-1.0, f32::INFINITY, 0.5),
             radiance: 80.0,
+            angular_size: 45.0,
             ambient: f32::NEG_INFINITY,
         };
         let sane = wild.sanitized();
         assert_eq!(sane.direction, Vec3::new(0.5, 1.0, -1.0));
         assert_eq!(sane.color, Vec3::new(0.0, 0.97, 0.5));
         assert_eq!((sane.radiance, sane.ambient), (50.0, 0.35));
+        assert_eq!(sane.angular_size, 10.0);
         let low = SunSettings {
             radiance: -2.0,
+            angular_size: -1.0,
             ambient: -0.5,
             ..SunSettings::default()
         }
         .sanitized();
-        assert_eq!((low.radiance, low.ambient), (0.0, 0.0));
+        assert_eq!(
+            (low.radiance, low.angular_size, low.ambient),
+            (0.0, 0.0, 0.0)
+        );
         let high = SunSettings {
             ambient: 9.0,
             ..SunSettings::default()
         };
         assert_eq!(high.sanitized().ambient, 2.0);
+    }
+
+    #[test]
+    fn the_suns_radius_is_what_a_shadows_edge_spreads_by() {
+        // The real Sun: 696,000 km of radius from 149.6 million km away.
+        assert!((tan_radius(SunSettings::default().angular_size) - 696.0 / 149_600.0).abs() < 5e-5);
+        assert_eq!(tan_radius(0.0), 0.0, "a hard Sun");
+        assert_eq!(tan_radius(-3.0), 0.0);
+        assert_eq!(tan_radius(f32::NAN), tan_radius(0.53));
+        assert_eq!(tan_radius(90.0), tan_radius(10.0));
+        assert!((tan_radius(10.0) - 0.087_488_66).abs() < 1e-6, "tan(5 deg)");
     }
 
     #[test]

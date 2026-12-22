@@ -76,6 +76,17 @@ on 2026-09-15, verbatim. Nothing was deleted.
   down to three degrees over the floor; the `gtao` vector kernel checks each function on both targets. `noise.slang` gains `bayer_rank`,
   the dither's 8x8 tile, which also turns the slices.
 
+### Added (2026-12-22, a sun with a size)
+
+- **Shadows soften with the distance to what casts them**, in both renderers and every mode. `SunSettings::angular_size`
+  is the sun's diameter in degrees: 0.53 by default, the real one, up to 10; 0 gives the hard sun as before. The Sun tab's
+  Size row sets it, and `cxx_bridge::frame_math::sun_tan_radius` hands it to the C++ engine.
+- `soft_shadow.slang` searches the cascades for blockers and fills a disk as wide as their penumbra. The PCF radius is
+  now the least an edge is softened. A point nothing shadows costs 24 reads, about the 25 of the default radius before.
+- `sun_disk.slang`: the ray-traced mode sends 4 shadow rays at the sun instead of 1, and 12 more where they disagree. The
+  path tracer aims each shadow ray at a random point of the disk, so its highlights take the sun's size too.
+- `sun_size.rs` compares each mode's penumbra with the closed form for a straight edge; both modules have vector kernels.
+
 ### Added (2026-12-22, better shared lighting for both renderers)
 
 - **The clouds dim the sky's light too**, in every mode. `cloud_shadow.slang` gains `cloud_sky_transmittance`, a ray's

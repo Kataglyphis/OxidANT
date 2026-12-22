@@ -162,7 +162,22 @@ binds a texture and a comparison sampler and the C++ `cascaded_shadow.slang` a
 combined `Sampler2DArrayShadow`. Each `lit` counts an out-of-map tap as lit in
 the statement that samples, where the C++ suite's
 `BuildIntegrity.EveryPcfKernelBoundsChecksItsTaps` looks for the check;
-`shaders/tests/shadow_pcf_test.slang` is the SPIR-V guard.
+`shaders/tests/shadow_pcf_test.slang` is the SPIR-V guard. It filters for a sun without a size.
+
+`shaders/common/soft_shadow.slang` filters for a sun with one. `soft_visibility` reads the map 24 times (`IShadowTaps::depth`)
+over the cone the sun's disk opens to the light's near plane, and averages how far the blockers stand before the receiver.
+A tap's radii run in even steps of their logarithm, so a near wall's narrow cone is searched as closely as a far roof's
+wide one, and a blocker outside its own cone hardly counts. Without a blocker the point is lit, at the price of the 5x5
+square filter. Otherwise 32 comparison taps fill a disk as wide as the penumbra, or as the PCF radius where that is wider
+(`pcf_disk_radius`, the disk that blurs an edge as much as the square). Each tap's reference moves towards the light by
+80 % of its own cone's depth, so the wall a receiver touches does not darken it from the side. The pattern is the same
+at every pixel, as noise would need a temporal filter, and lies along the light's rows (`light_rows`), so both renderers
+sample the same ground. `cascade_cone_reach` turns the sun's size into map units per unit of depth.
+
+`shaders/common/sun_disk.slang` is the same sun for the shadow rays. `sun_disk_direction` points at a place on its disk.
+The path tracer draws the place (`drawn_sun_direction`); the ray tracers send four rays near the rim and twelve more
+where those disagree (`sun_ray_point`, `sun_rays_agree`). `crates/webgpu_renderer/tests/sun_size.rs` holds every mode's
+penumbra to the closed form for a straight edge.
 
 `shaders/common/light_tiles.slang` is the lookup of the tile-light grid. `tile_lights` picks a fragment's tile, clamped to
 the grid's edge, and returns its list. It returns every light when the grid has no tiles or the tile overflows.
@@ -172,7 +187,8 @@ the grid's edge, and returns its list. It returns every light when the grid has 
 `shaders/common/cascade_visibility.slang` is the sun's cascades over it for both renderers: `select_cascade` by the view
 depth, `cascade_hit` (the map uv through `fullscreen_ndc_to_uv`, so each target reads the rows its shadow pass
 rasterised), `find_cascade` (the selected cascade, else the first coarser one whose box holds the point, each
-renderer's light matrices behind an `ICascadeSpaces`; none counts as lit), `cascade_bias` and `cascade_visibility`. Both lit
+renderer's light matrices behind an `ICascadeSpaces`; none counts as lit), `cascade_bias` and `cascade_visibility`, which
+picks the square filter or the disk by the sun's size. Both lit
 passes call `cascaded_visibility` over an `ICascadeMap`. Across the last `CASCADE_FADE_PERCENT` of a slice `cascade_fade`
 blends into the next cascade. `render_core::cascades` widens that cascade's box to hold the band. `shaders/common/punctual_shadow.slang`'s `punctual_shadow_visibility` is both renderers'
 five-tap cube shadow behind an `IPunctualShadowTaps`: this renderer's 2D face array through
@@ -301,7 +317,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose` and `gtao` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow` and `sun_disk` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

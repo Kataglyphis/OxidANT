@@ -30,8 +30,10 @@ def evaluate_cascade_visibility(i: Values) -> dict[str, list[float]]:
         "cascade_hit.inside": [int(inside)],
         "cascade_bias": flat(sl.cascade_bias(n_dot_l, bias_scale)),
         "cascade_depth_slope.y_up": flat(slope.x, -slope.y),
+        "cascade_cone_reach": flat(sl.cascade_cone_reach(rows)),
+        "light_rows": flat(sl.light_rows(slope)),
         "cascade_visibility": flat(sl.cascade_visibility(
-            rows, uv, depth, n, n_dot_l, bias_scale, sm.Vec(*i["texel"]), word(i, "radius"))),
+            rows, uv, depth, n, n_dot_l, bias_scale, sm.Vec(*i["texel"]), word(i, "radius"), one(i, "sun_tan"))),
         "find_cascade.cascade_plus_one": [sl.find_cascade(
             rows, sm.vec3(i["world"]), one(i, "view_depth"), sm.Vec(*i["splits"]), word(i, "count")) + 1],
         "cascade_fade": flat(sl.cascade_fade(
@@ -39,7 +41,7 @@ def evaluate_cascade_visibility(i: Values) -> dict[str, list[float]]:
             sl.select_cascade(one(i, "view_depth"), sm.Vec(*i["splits"]), word(i, "count")), word(i, "count"))),
         "cascaded_visibility": flat(sl.cascaded_visibility(
             rows, sm.vec3(i["world"]), one(i, "view_depth"), sm.Vec(*i["splits"]), word(i, "count"), n, n_dot_l,
-            bias_scale, sm.Vec(*i["texel"]), word(i, "radius"))),
+            bias_scale, sm.Vec(*i["texel"]), word(i, "radius"), one(i, "sun_tan"))),
     }
 
 
@@ -112,7 +114,7 @@ def cascade_visibility_cases() -> list[tuple[str, Values]]:
         "row0": [0.1, 0.0, 0.0, 0.0], "row1": [0.0, 0.1, 0.0, 0.0], "row2": [0.0, 0.0, 0.05, 0.4],
         "row3": [0.0, 0.0, 0.0, 1.0], "world": [1.0, 2.0, 3.0], "view_depth": [5.0], "splits": [10.0, 30.0],
         "count": [3], "n": unit(0.2, 1.0, 0.3), "n_dot_l": [0.6], "bias_scale": [1.0],
-        "texel": [1.0 / 2048.0, 1.0 / 2048.0], "radius": [1],
+        "texel": [1.0 / 2048.0, 1.0 / 2048.0], "radius": [1], "sun_tan": [0.0],
     }
     rows: list[tuple[str, Values]] = [
         ("an orthographic box holds the point; three cascades, the first selected", {}),
@@ -138,6 +140,9 @@ def cascade_visibility_cases() -> list[tuple[str, Values]]:
         ("no box holds the point", {"world": [100.0, 2.0, 3.0]}),
         ("two cascades: the last box misses and nothing is coarser", {"world": [45.0, 2.0, 3.0],
                                                                       "view_depth": [15.0], "count": [2]}),
+        ("a sun with a size fills a disk instead", {"sun_tan": [0.01]}),
+        ("a wide sun over a grazing receiver", {"sun_tan": [0.08], "n": unit(1.0, 0.2, 0.3), "radius": [0]}),
+        ("a sun with a size fades into the second cascade", {"sun_tan": [0.02], "view_depth": [9.6], "radius": [3]}),
     ]
     draw = Draw(11)
     for index in range(4):
@@ -297,15 +302,17 @@ def drawn_sky_cases() -> list[tuple[str, Values]]:
 
 MODULES = [
     Module("cascade_visibility", ports(
-        "row0:4 row1:4 row2:4 row3:4 world:3 view_depth splits:2 count/i32 n:3 n_dot_l bias_scale texel:2 radius/i32"), [
+        "row0:4 row1:4 row2:4 row3:4 world:3 view_depth splits:2 count/i32 n:3 n_dot_l bias_scale texel:2 radius/i32 "
+        "sun_tan"), [
         out("select_cascade", 1), out("cascade_hit.ndc", 2, CHAINED), out("cascade_hit.depth", 1, CHAINED),
         out("cascade_hit.inside", 1), out("cascade_bias", 1, SMOOTH), out("cascade_depth_slope.y_up", 2, CHAINED),
-        out("cascade_visibility", 1, CHAINED), out("find_cascade.cascade_plus_one", 1),
+        out("cascade_cone_reach", 1, SMOOTH), out("light_rows", 2, CHAINED), out("cascade_visibility", 1, CHAINED),
+        out("find_cascade.cascade_plus_one", 1),
         out("cascade_fade", 1, CHAINED), out("cascaded_visibility", 1, CHAINED),
     ], evaluate_cascade_visibility, cascade_visibility_cases(), {
         "past the first split", "past the second split", "fewer cascades", "inside", "outside",
         "receiver facing away", "a coarser cascade holds it", "no cascade holds it", "the last cascade fades into nothing",
-        "fading into the next cascade"}),
+        "fading into the next cascade", "a sun with a size"}),
     Module("punctual_shadow", ports("row:4 major r:3 light:3 world:3 n:3 l:3 width"), [
         out("unpack_punctual_shadow.slot_plus_one", 1), out("unpack_punctual_shadow.range", 2, SMOOTH),
         out("punctual_shadow_depth", 1, CHAINED), out("punctual_shadow_face.face", 1),

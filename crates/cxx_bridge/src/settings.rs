@@ -49,6 +49,8 @@ pub mod ffi {
         direction: [f32; 3],
         color: [f32; 3],
         radiance: f32,
+        /// Degrees across, 0 for a hard Sun; `frame_math`'s `sun_tan_radius` turns it into what the shaders read.
+        angular_size: f32,
         ambient: f32,
     }
 
@@ -113,6 +115,7 @@ pub mod ffi {
         direction: FloatRange,
         color: FloatRange,
         radiance: FloatRange,
+        angular_size: FloatRange,
         ambient: FloatRange,
     }
 
@@ -196,6 +199,7 @@ fn scene(clouds: CloudSettings, shadows: ShadowSettings, sun: SunSettings) -> ff
             direction: sun.direction.into(),
             color: sun.color.into(),
             radiance: sun.radiance,
+            angular_size: sun.angular_size,
             ambient: sun.ambient,
         },
     }
@@ -237,6 +241,7 @@ fn core_sun(s: ffi::SunSettings) -> SunSettings {
         direction: s.direction.into(),
         color: s.color.into(),
         radiance: s.radiance,
+        angular_size: s.angular_size,
         ambient: s.ambient,
     }
 }
@@ -286,6 +291,7 @@ fn ranges() -> ffi::SettingRanges {
             direction: floats(sun::DIRECTION_RANGE),
             color: floats(sun::COLOR_RANGE),
             radiance: floats(sun::RADIANCE_RANGE),
+            angular_size: floats(sun::ANGULAR_SIZE_RANGE),
             ambient: floats(sun::AMBIENT_RANGE),
         },
     }
@@ -318,6 +324,7 @@ mod tests {
             ([0.5, 0.8, 0.3], [1.0, 0.97, 0.92])
         );
         assert_eq!((sun.radiance, sun.ambient), (5.0, 0.35), "the owner's Sun");
+        assert_eq!(sun.angular_size, 0.53, "as wide as the real one");
         assert_eq!(sanitize(settings), settings, "the defaults are sane");
     }
 
@@ -352,6 +359,7 @@ mod tests {
         assert_eq!(sun.direction, range(-1.0, 1.0));
         assert_eq!(sun.color, unit);
         assert_eq!(sun.radiance, range(0.0, 50.0));
+        assert_eq!(sun.angular_size, range(0.0, 10.0));
         assert_eq!(sun.ambient, range(0.0, 2.0));
     }
 
@@ -366,6 +374,7 @@ mod tests {
         wild.clouds.offset = [f32::NAN, 500.0, -500.0];
         wild.clouds.wind = [300.0, 0.0, 0.0];
         wild.sun.radiance = 80.0;
+        wild.sun.angular_size = 90.0;
         wild.sun.ambient = f32::NAN;
         wild.sun.direction = [0.0, 3.0, -2.0];
         wild.shadows.resolution = 3000;
@@ -388,6 +397,7 @@ mod tests {
         let expected_sun = ffi::SunSettings {
             direction: [0.0, 1.0, -1.0],
             radiance: 50.0,
+            angular_size: 10.0,
             ambient: 0.35,
             ..wild.sun
         };

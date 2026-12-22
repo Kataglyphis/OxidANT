@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 
 import shader_model as sm
 import shader_model_estimator as se
+import shader_model_shadow as ss
 from shader_model import (
     Real,
     Surface,
@@ -105,6 +106,7 @@ class FloorScene:
     lights: int
     furnace: Vec
     sun_t: Real
+    sun_tan: Real
 
     def closest(self, ray: Segment) -> tuple[bool, TracedSurface]:
         found = False
@@ -143,8 +145,17 @@ def sun_sample(s: TracedSurface, v: Vec, l: Vec, radiance: Vec) -> LightSample:
     return o
 
 
-def sun_light_sample(scene: FloorScene, s: TracedSurface, v: Vec) -> LightSample:
-    return sun_sample(s, v, scene.sun_l, scene.sun_rad * scene.sun_t)
+def sun_light_sample(scene: FloorScene, s: TracedSurface, v: Vec, l: Vec) -> LightSample:
+    return sun_sample(s, v, l, scene.sun_rad * scene.sun_t)
+
+
+def drawn_sun_direction(scene: FloorScene, rng: se.PathRng) -> tuple[Vec, se.PathRng]:
+    if not scene.sun_tan.v > 0.0:
+        visit("a hard sun draws no number")
+        return scene.sun_l, rng
+    visit("a point of the sun's disk")
+    u, rng = se.rng_next_pair(rng)
+    return ss.sun_disk_direction(scene.sun_l, scene.sun_tan, ss.unit_disk_point(u)), rng
 
 
 def punctual_sample(s: TracedSurface, v: Vec, light: PunctualLight) -> LightSample:
@@ -209,7 +220,8 @@ def next_event(scene: FloorScene, s: TracedSurface, v: Vec, rng: se.PathRng) -> 
     if scene.furnace_on():
         visit("the furnace has no lights")
         return Vec(*ZERO), rng
-    sun = sun_light_sample(scene, s, v)
+    to_sun, rng = drawn_sun_direction(scene, rng)
+    sun = sun_light_sample(scene, s, v, to_sun)
     picked, rng = picked_punctual_sample(scene, s, v, rng)
     return Vec(*ZERO) + shadowed(scene, sun) + shadowed(scene, picked), rng
 

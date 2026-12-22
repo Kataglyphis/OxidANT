@@ -24,7 +24,7 @@ def scene_of(i: Values) -> sp.FloorScene:
                              sm.vec3(i["emissive"]), one(i, "metallic"), one(i, "roughness"), word(i, "unlit") != 0)
     light = sp.unpack_punctual_light(*(sm.Vec(*i[f"light_{row}"]) for row in "abcd"))
     return sp.FloorScene(floor, sm.vec3(i["sun_l"]), sm.vec3(i["sun_rad"]), light, word(i, "lights"),
-                         sm.Vec(*i["furnace"]), one(i, "sun_t"))
+                         sm.Vec(*i["furnace"]), one(i, "sun_t"), one(i, "sun_tan"))
 
 
 def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
@@ -35,6 +35,7 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
     rng = se.PathRng(*(int(w) for w in i["rng"]))
     sun = sp.sun_sample(s, v, scene.sun_l, scene.sun_rad)
     punctual = sp.punctual_sample(s, v, scene.light)
+    drawn, drawn_rng = sp.drawn_sun_direction(scene, rng)
     picked, picked_rng = sp.picked_punctual_sample(scene, s, v, rng)
     lit, event_rng = sp.next_event(scene, s, v, rng)
     white = sp.furnace_surface(scene, s)
@@ -47,7 +48,9 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
         "sun_sample.radiance": flat(sun.radiance),
         "sun_sample.l": flat(sun.l),
         "sun_sample.distance": flat(sun.distance),
-        "sun_light_sample.radiance": flat(sp.sun_light_sample(scene, s, v).radiance),
+        "sun_light_sample.radiance": flat(sp.sun_light_sample(scene, s, v, scene.sun_l).radiance),
+        "drawn_sun_direction": flat(drawn),
+        "drawn_sun_direction.dimension": [drawn_rng.dimension],
         "punctual_sample.radiance": flat(punctual.radiance),
         "punctual_sample.l": flat(punctual.l),
         "punctual_sample.distance": flat(punctual.distance),
@@ -77,6 +80,7 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
         "light_d": [0.85, 0.0, 0.0, 0.0], "lights": [1], "furnace": [0.0, 0.0, 0.5, 0.0],
         "origin": [0.0, 1.5, 3.0], "direction": unit(0.1, -0.5, -0.8), "tmax": [100.0], "max_bounces": [4],
         "rng": [12345, 3, 0], "probe": [0], "position": [0.2, 0.0, -0.4], "v": unit(0.1, 0.7, 0.6), "sun_t": [1.0],
+        "sun_tan": [0.0],
     }
     rows: list[tuple[str, Values]] = [
         ("a camera ray hits the floor, the sun and a point light light it, the bounce sees the sky", {}),
@@ -104,6 +108,8 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
         ("clouds pass half the sun, and only the sun", {"sun_t": [0.5]}),
         ("clouds pass half the sun along a whole path", {"sun_t": [0.5], "max_bounces": [1]}),
         ("an opaque cloud leaves the sun no light, so no shadow ray", {"sun_t": [0.0]}),
+        ("a sun with a size lights from a random point of its disk", {"sun_tan": [0.05]}),
+        ("a sun with a size draws its pair before the light's pick", {"sun_tan": [0.0046], "lights": [3], "rng": [77, 9, 1]}),
         ("a smooth metal floor", {"metallic": [1.0], "roughness": [0.1]}),
         ("a shading normal tilted towards the view lights by itself", {"normal": unit(0.2, 0.9, 0.3)}),
         ("a shading normal tilted away from the view: the face normal shades", {"normal": unit(0.0, 0.1, -1.0)}),
@@ -117,10 +123,12 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
 MODULES = [
     Module("path_integrator", ports(
         "normal:3 albedo:3 emissive:3 metallic roughness unlit/u32 sun_l:3 sun_rad:3 light_a:4 light_b:4 light_c:4 light_d:4 "
-        "lights/u32 furnace:4 origin:3 direction:3 tmax max_bounces/u32 rng:3/u32 probe/u32 position:3 v:3 sun_t"), [
+        "lights/u32 furnace:4 origin:3 direction:3 tmax max_bounces/u32 rng:3/u32 probe/u32 position:3 v:3 sun_t "
+        "sun_tan"), [
         out("no_surface", 4, CHAINED), out("unlit_sample", 4, CHAINED), out("unlit_sample.l", 3, CHAINED),
         out("sun_sample.radiance", 3, CHAINED), out("sun_sample.l", 3, CHAINED), out("sun_sample.distance", 1, CHAINED),
-        out("sun_light_sample.radiance", 3, CHAINED), out("punctual_sample.radiance", 3, CHAINED),
+        out("sun_light_sample.radiance", 3, CHAINED), out("drawn_sun_direction", 3, CHAINED),
+        out("drawn_sun_direction.dimension", 1), out("punctual_sample.radiance", 3, CHAINED),
         out("punctual_sample.l", 3, CHAINED),
         out("punctual_sample.distance", 1, CHAINED), out("shadowed", 3, CHAINED), out("shadowed.punctual", 3, CHAINED),
         out("picked_punctual_sample.radiance", 3, CHAINED), out("picked_punctual_sample.dimension", 1),
@@ -133,5 +141,5 @@ MODULES = [
         "light unlit", "no punctual light", "a later light picked", "an earlier light kept",
         "one light stands for a stretch", "directional light", "ranged light", "spot light",
         "the furnace has no lights", "furnace sky", "camera sky", "bounce sky", "depth probed", "unlit surface",
-        "the face normal shades"}),
+        "the face normal shades", "a hard sun draws no number", "a point of the sun's disk"}),
 ]
