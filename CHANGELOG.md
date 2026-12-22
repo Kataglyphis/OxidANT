@@ -33,6 +33,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `--resource-log` writes its first line after 200 ms, with a true CPU share instead of 0 %, and says why it cannot
   open its file.
 
+### Added (2026-12-22, what each operator of the detector costs)
+
+- **`profiling_operators` times the operators inside the detector's model** for the app's Profiling page: ONNX Runtime
+  profiles a session of its own over three warm-up runs and up to 20 counted ones, on any device a camera session
+  takes. The app gets the time per run of each kind of operator and the ten slowest nodes. A release build refuses.
+- `crates/probes` records only on a thread that works on a camera frame, so another page's detection no longer counts
+  as frame 0.
+
 ### Added (2026-12-22, better shared lighting for both renderers)
 
 - **The clouds dim the sky's light too**, in every mode. `cloud_shadow.slang` gains `cloud_sky_transmittance`, a ray's

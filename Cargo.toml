@@ -105,6 +105,8 @@ serde_json = "1"
 # tract everywhere, the chain ORT first where the family builds one; wasm32 has no file system to load a model from.
 kataglyphis_inference = { path = "crates/inference" }
 kataglyphis_text = { path = "crates/text" }
+# ONNX Runtime's profile, whose thousands of events a serde_json::Value would hold as maps (src/profiling_operators.rs).
+serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["fs", "macros", "rt-multi-thread", "time"] }
 
 # Desktop only: Android and wasm have no serial port for the ESP32-S3 companion and no GStreamer for the webcam engine.
@@ -126,7 +128,6 @@ js-sys = "0.3"
 wasm-bindgen = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-serde = { version = "1", features = ["derive"] }
 wmi = { workspace = true }
 
 [workspace.lints.rust]

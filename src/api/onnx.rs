@@ -259,8 +259,11 @@ pub fn profile_person_detection(
 fn profile_person_detection_impl(model_path: &str, profile_prefix: &str) -> anyhow::Result<String> {
     use crate::person_detection::{resolve_model_path, PersonDetector};
     let model_path = resolve_model_path(Some(model_path));
-    let mut detector =
-        PersonDetector::with_ort_profiling(&model_path, std::path::Path::new(profile_prefix))?;
+    let mut detector = PersonDetector::with_ort_profiling(
+        &model_path,
+        std::path::Path::new(profile_prefix),
+        None,
+    )?;
     detector.infer_persons_rgba(&[0; 64 * 64 * 4], 64, 64, 0.5)?;
     detector.end_ort_profiling()
 }

@@ -226,10 +226,15 @@ impl PersonDetector {
         Ok((preprocess, swap_xy))
     }
 
-    /// Load ORT with profiling enabled; call [`Self::end_ort_profiling`] after inference.
+    /// Load ORT with profiling enabled, on `device` or else `KATAGLYPHIS_ORT_DEVICE`; call
+    /// [`Self::end_ort_profiling`] after inference.
     #[cfg(any(target_os = "linux", target_os = "android", windows))]
-    pub fn with_ort_profiling(model_path: &str, profile_prefix: &std::path::Path) -> Result<Self> {
-        let device = ort_backend::Device::parse(config::ort_device())?;
+    pub fn with_ort_profiling(
+        model_path: &str,
+        profile_prefix: &std::path::Path,
+        device: Option<&str>,
+    ) -> Result<Self> {
+        let device = ort_backend::Device::parse(device.unwrap_or(config::ort_device()))?;
         model_says::ModelSays::read(model_path).check(config::preprocess_mode())?;
         let load = Self::load_ort_on(model_path, Some(profile_prefix), device)?;
         Ok(Self::from_parts(

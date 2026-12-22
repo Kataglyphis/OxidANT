@@ -1,5 +1,5 @@
-//! The camera pipeline's spans and the app's load for its Profiling page. Only a debug or profile build records
-//! them: a release build compiles the probes away, so [`profiling_marker`] is empty there and nothing is kept.
+//! What the app's Profiling page shows of the core: the camera pipeline's spans, the app's load and the model's
+//! operators. Only a debug or profile build measures: in a release build [`profiling_marker`] is empty, as is the rest.
 
 use kataglyphis_probes as probes;
 
@@ -67,6 +67,43 @@ pub struct ThreadLoad {
     pub core_share: f64,
 }
 
+/// One kind of operator of the detector's model, such as every `Conv` on one execution provider.
+pub struct OperatorLoad {
+    /// ONNX's name of it.
+    pub kind: String,
+    /// ONNX Runtime's name of it, such as `CPUExecutionProvider`.
+    pub provider: String,
+    /// In one run of the model.
+    pub calls: u32,
+    /// In one run of the model. A graphics card's operators only hand their work over in this time.
+    pub time_us: f64,
+}
+
+/// One node of the detector's model.
+pub struct NodeLoad {
+    pub name: String,
+    /// The [`OperatorLoad::kind`] it is one of.
+    pub kind: String,
+    /// In one run of the model.
+    pub time_us: f64,
+}
+
+/// Where a run of the detector's model spends its time.
+pub struct OperatorProfile {
+    /// The model's file name.
+    pub model: String,
+    /// The execution provider the session runs on, such as `cpu` or `directml`.
+    pub provider: String,
+    /// The runs these means are taken over.
+    pub runs: u32,
+    /// One run: its operators and what lies between them.
+    pub run_us: f64,
+    /// The most expensive first.
+    pub operators: Vec<OperatorLoad>,
+    /// The ten most expensive nodes.
+    pub slowest: Vec<NodeLoad>,
+}
+
 /// The literal a release build must not hold, which the app's release check looks for; empty in release.
 #[flutter_rust_bridge::frb(sync)]
 pub fn profiling_marker() -> String {
@@ -104,4 +141,24 @@ pub fn profiling_drain_load() -> Vec<LoadSample> {
 #[flutter_rust_bridge::frb(sync)]
 pub fn profiling_threads() -> Vec<ThreadLoad> {
     profiling_load::threads()
+}
+
+/// Times the operators of `model_path` (blank: the app's model) on `device`, a [`super::webcam::WebcamStreamConfig`]
+/// device, in a session of its own. Not sync on purpose: it takes seconds.
+pub fn profiling_operators(model_path: String, device: String) -> Result<OperatorProfile, String> {
+    if !probes::ENABLED {
+        return Err("this build measures nothing".into());
+    }
+    operators_impl(&model_path, &device).map_err(|error| format!("{error:#}"))
+}
+
+#[cfg(any(target_os = "linux", target_os = "android", windows))]
+fn operators_impl(model_path: &str, device: &str) -> anyhow::Result<OperatorProfile> {
+    let device = super::webcam::engine_device(device);
+    crate::profiling_operators::measure(model_path, device.as_deref())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
+fn operators_impl(_model_path: &str, _device: &str) -> anyhow::Result<OperatorProfile> {
+    anyhow::bail!("this target has no ONNX Runtime")
 }

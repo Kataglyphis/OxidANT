@@ -15,6 +15,8 @@ pub use kataglyphis_core::logging;
 pub use kataglyphis_telemetry::resource_monitor;
 pub mod platform;
 mod profiling_load;
+#[cfg(any(target_os = "linux", target_os = "android", windows))]
+mod profiling_operators;
 pub mod texture_abi;
 pub mod utils;
 

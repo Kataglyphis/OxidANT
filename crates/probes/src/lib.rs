@@ -65,7 +65,7 @@ mod imp {
     static SPANS: Mutex<VecDeque<Span>> = Mutex::new(VecDeque::new());
 
     thread_local! {
-        static FRAME: Cell<u64> = const { Cell::new(0) };
+        static FRAME: Cell<Option<u64>> = const { Cell::new(None) };
     }
 
     /// Microseconds on this process's monotonic clock, which a reader aligns with its own.
@@ -84,10 +84,11 @@ mod imp {
 
     /// The frame this thread's next spans belong to.
     pub fn set_frame(frame: u64) {
-        FRAME.set(frame);
+        FRAME.set(Some(frame));
     }
 
-    /// Times from now until the guard drops; while not recording it keeps nothing.
+    /// Times from now until the guard drops. It keeps nothing while not recording, nor on a thread without a camera
+    /// frame: another page's detection runs the same code.
     #[must_use]
     pub fn span(stage: Stage) -> Guard {
         Guard {
@@ -108,14 +109,14 @@ mod imp {
 
     impl Drop for Guard {
         fn drop(&mut self) {
-            let Some(start_us) = self.start_us else {
+            let (Some(start_us), Some(frame)) = (self.start_us, FRAME.get()) else {
                 return;
             };
             let span = Span {
                 stage: self.stage,
                 start_us,
                 duration_us: clock_us() - start_us,
-                frame: FRAME.get(),
+                frame,
             };
             let mut spans = spans();
             if spans.len() == CAPACITY {
@@ -173,6 +174,8 @@ mod tests {
         assert!(drain().is_empty());
 
         set_recording(true);
+        time(Stage::Model);
+        assert!(drain().is_empty(), "a span without a camera frame");
         set_frame(7);
         time(Stage::Preprocess);
         let spans = drain();
