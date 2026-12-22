@@ -51,7 +51,7 @@ pub(super) struct TemporalState {
     view: TemporalView,
     drawn: Option<Drawn>,
     /// Counts the changes to the scene in place: a pose, moved instances, a texture's finer level.
-    scene: u64,
+    pub(super) scene: u64,
 }
 
 impl ForwardRenderer {

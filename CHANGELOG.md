@@ -133,6 +133,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The web demo's browser check draws a sixth view, with the computed sky, fog and temporal AA on, so Chrome compiles what
   no default shows.
 
+### Fixed (2026-12-22, glTF clips)
+
+- **A file with an animation channel that targets no node loads**, as `KHR_animation_pointer` writes them. Only that
+  channel is lost, with a warning.
+- A STEP channel changes at its key's own time, not a frame later. A rotation stored in bytes is brought to unit length;
+  it stretched its node by up to 2.6 %.
+- The traced modes draw what the file's pose hides with a zero scale once a clip opens it, and a morphed mesh follows its
+  node.
+- A clip that holds still, or that moves nothing drawn, uploads nothing and lets the temporal mean go on.
+
 ### Fixed (2026-12-22, path-traced shots)
 
 - **F12 saved one noisy frame of a path-traced scene and started the screen's mean over.** `ForwardRenderer::render_shot` now

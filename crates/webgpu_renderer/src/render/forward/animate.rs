@@ -41,15 +41,19 @@ impl SceneAnimation {
         self.joints.get(skin?).map(Vec::as_slice)
     }
 
-    fn pose_joints(&mut self) {
+    /// Brings the joint matrices to the animator's pose; whether one moved.
+    fn pose_joints(&mut self) -> bool {
         let world = self.animator.world();
-        self.joints = self
+        let joints: Vec<Vec<Mat4>> = self
             .animator
             .skins()
             .iter()
             .map(|skin| joint_matrices(skin, world))
             .collect();
-        self.joints_dirty = !self.joints.is_empty();
+        let moved = joints != self.joints;
+        self.joints = joints;
+        self.joints_dirty |= moved;
+        moved
     }
 }
 
@@ -101,17 +105,18 @@ impl ForwardRenderer {
         {
             return;
         }
-        animation.pose_joints();
-        self.scene_changed();
-        self.retarget_primitives();
-        if !self.animation.animator.lights().is_empty() {
-            self.repack_lights();
+        let joints_moved = animation.pose_joints();
+        let lit = !animation.animator.lights().is_empty();
+        let lights_moved = lit && self.repack_lights();
+        // A clip may hold still for a while: such a frame is the last one again, and the temporal mean goes on.
+        if self.retarget_primitives(joints_moved) || joints_moved || lights_moved {
+            self.scene_changed();
+            self.recompute_scene_bounds();
         }
-        self.recompute_scene_bounds();
     }
 
-    /// Packs the scene's lights where the Model tab's root places them.
-    pub(super) fn repack_lights(&mut self) {
+    /// Packs the scene's lights where the Model tab's root places them; whether that moved one.
+    pub(super) fn repack_lights(&mut self) -> bool {
         let root = self.placed_root;
         let placed: Vec<CpuLight> = self
             .animation
@@ -129,15 +134,17 @@ impl ForwardRenderer {
             })
             .collect();
         let (packed, count) = pack_punctual_lights(&placed);
+        let moved = packed != self.lights.punctual;
         self.lights.punctual = packed;
         self.lights.punctual_count = count;
+        moved
     }
 
-    /// Gives every node-driven primitive its pose's weights and, but for a skinned one, its node's matrix, and re-derives
-    /// its bounds.
-    fn retarget_primitives(&mut self) {
+    /// Gives every primitive that the pose moved its weights and, but for a skinned one, its node's matrix, and re-derives
+    /// its bounds; whether there was one.
+    fn retarget_primitives(&mut self, joints_moved: bool) -> bool {
         let animation = &self.animation;
-        let mut winding_flipped = false;
+        let (mut any, mut winding_flipped) = (false, false);
         for (i, prim) in self.primitives.iter_mut().enumerate() {
             let Some(world) = prim
                 .node_index
@@ -146,13 +153,19 @@ impl ForwardRenderer {
                 continue;
             };
             let weights = animation.animator.morph_weights(i);
-            if weights != prim.morph_weights {
+            let joints = animation.joints_of(prim.skin_index);
+            // glTF ignores a skinned mesh's node transform: only its joints move it.
+            let carried = joints.map_or(prim.model != *world, |_| joints_moved);
+            let morphed = weights != prim.morph_weights;
+            if !carried && !morphed {
+                continue;
+            }
+            any = true;
+            if morphed {
                 prim.morph_weights.clear();
                 prim.morph_weights.extend_from_slice(weights);
                 prim.morph_dirty = true;
             }
-            let joints = animation.joints_of(prim.skin_index);
-            // glTF ignores a skinned mesh's node transform: only its joints move it.
             if joints.is_none() {
                 prim.model = *world;
                 prim.normal_matrix = normal_matrix_of(*world);
@@ -175,6 +188,7 @@ impl ForwardRenderer {
         if winding_flipped {
             self.shadow.caster_bundles = None;
         }
+        any
     }
 
     /// Uploads the skins' joint matrices when a pose moved them.
@@ -223,6 +237,41 @@ mod tests {
     use super::*;
     use crate::scene::{ChannelValues, CpuAnimation, CpuAnimationChannel, Interpolation};
     use glam::{Quat, Vec3};
+
+    /// A write per primitive and a new mean per frame are for what moves, not for all that has a node.
+    #[test]
+    fn a_pose_touches_only_what_it_moves() {
+        let Some(gpu) = GpuContext::headless_or_skip() else {
+            return;
+        };
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../assets/tests/assets/cube_animated.gltf");
+        let mut scene = crate::load_gltf(&path).expect("cube_animated.gltf must load");
+        // A cube on a node of its own, and a clip that slides the first cube, holds it for a second and slides on.
+        scene.nodes.push(scene.nodes[0].clone());
+        scene.primitives.push(scene.primitives[0].clone());
+        scene.primitives[1].node_index = Some(scene.nodes.len() - 1);
+        scene.animations[0].duration = 3.0;
+        scene.animations[0].channels[0].times = vec![0.0, 1.0, 2.0, 3.0];
+        scene.animations[0].channels[0].values =
+            ChannelValues::Translation([0.1, 0.3, 0.3, 0.7].map(|x| Vec3::X * x).to_vec());
+        let mut renderer = ForwardRenderer::new(&gpu, 4, 4);
+        renderer.upload_scene(&gpu, &scene);
+        // Which primitives a pose marked for upload, and how often it said that the scene changed.
+        let mut moved_by = |time: f32| {
+            for prim in &mut renderer.primitives {
+                prim.uniforms_dirty = false;
+            }
+            let before = renderer.temporal_state.scene;
+            renderer.set_animation_time(time);
+            let dirty = [0, 1].map(|i| renderer.primitives[i].uniforms_dirty);
+            (dirty, renderer.temporal_state.scene - before)
+        };
+        assert_eq!(moved_by(0.5), ([true, false], 1));
+        assert_eq!(moved_by(1.37), ([true, false], 1));
+        assert_eq!(moved_by(1.81), ([false, false], 0), "the clip holds still");
+        assert_eq!(moved_by(2.5), ([true, false], 1));
+    }
 
     #[test]
     fn lights_on_animated_nodes_follow_them() {

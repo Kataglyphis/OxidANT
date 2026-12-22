@@ -90,8 +90,8 @@ pub(super) fn push_deformed(
         &mut build,
         (&vertices, &prim.indices),
         None,
-        material,
-        table,
+        (material, table),
+        true,
     );
     if build.triangles.is_empty() {
         return;

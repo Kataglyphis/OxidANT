@@ -51,12 +51,14 @@ the CPU alpha test reads) for CPU queries of the uploaded scene (`cpu_scene()`).
 object-space mesh, instanced once per copy (the Colosseum's 1112 repeated primitives, its
 trees among them, become 15 meshes). So do primitives on an animated node, or with explicit instances
 (`TraceSceneBuilder::new`'s `explicit`, as `set_instances`). A skin whose joints an animation
-moves, or a morphed primitive whose weights one drives, gets a mesh of its own (`deform`), a
+moves, or a morphed primitive whose weights or node one does, gets a mesh of its own (`deform`), a
 skin in world space under an identity instance, a morph in object space under its node's.
 Everything else merges into one world-space mesh, skins and morph targets no animation moves
 baked at their first pose; a mirroring transform flips that mesh's winding and bitangent sign
 there. A skin's triangles come wound for its joints at rest from the loader (reversed where most of a
-triangle's corners mirror), so no skinned mesh flips its winding here. Zero-scale and degenerate geometry is dropped. `set_root_transform` (the model transform) and `set_primitive_transforms` (animated
+triangle's corners mirror), so no skinned mesh flips its winding here. A triangle without an area is dropped, unless a later
+pose of its mesh may open it. An instance that a zero scale hides stays, and every ray misses it until a clip gives it a
+size. `set_root_transform` (the model transform) and `set_primitive_transforms` (animated
 nodes' world matrices, by scene primitive) rebuild only the top level, and
 `TraceGpuScene::write_instances` rewrites it in place; `Tracer` has both for the uploaded
 scene.

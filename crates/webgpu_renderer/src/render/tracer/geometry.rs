@@ -73,8 +73,8 @@ pub fn gather(scene: &CpuScene, table: &MaterialTable, explicit: &[Vec<Mat4>]) -
             &mut build,
             (&rep.vertices, &rep.indices),
             None,
-            material,
-            table,
+            (material, table),
+            false,
         );
         if build.triangles.is_empty() {
             continue;
@@ -124,8 +124,8 @@ fn merge(scene: &CpuScene, table: &MaterialTable, merged: &[usize], world: &[Mat
             &mut build,
             (&vertices, &prim.indices),
             Some(transform),
-            material,
-            table,
+            (material, table),
+            false,
         );
     }
     build
@@ -164,10 +164,8 @@ impl InstanceSource {
                 local: extra * self.base,
                 ..self
             })
-            // A zero scale hides a node; its singular matrix has no inverse to carry rays into it.
-            .filter(|source| {
-                source.local.is_finite() && source.local.determinant().abs() > f32::MIN_POSITIVE
-            })
+            // One that a zero scale hides stays: a clip or the next extras may give it a size again.
+            .filter(|source| source.local.is_finite())
     }
 }
 
@@ -206,12 +204,14 @@ fn same_geometry(a: &CpuPrimitive, b: &CpuPrimitive) -> bool {
             == bytemuck::cast_slice::<Vertex, u8>(&b.vertices)
 }
 
-/// Whether an animation moves a skinned primitive's joints or a morphed one's weights, so its mesh is re-posed.
+/// Whether an animation moves a skinned primitive's joints, or a morphed one's weights or node: it is not merged then.
 fn deforms_over_time(scene: &CpuScene, motion: &Motion, i: usize) -> bool {
     let prim = &scene.primitives[i];
-    let skin = prim.skin_index.and_then(|s| scene.skins.get(s));
-    skin.is_some_and(|skin| motion.moves_skin(skin))
-        || (!prim.morph_targets.is_empty() && motion.drives_weights(prim.node_index))
+    let carried = match prim.skin_index.and_then(|s| scene.skins.get(s)) {
+        Some(skin) => motion.moves_skin(skin),
+        None => motion.moves_node(prim.node_index),
+    };
+    carried || (!prim.morph_targets.is_empty() && motion.drives_weights(prim.node_index))
 }
 
 /// The pose the raster pass draws first: default morph weights blended, skins posed; true when already in world space.
@@ -260,13 +260,14 @@ impl Deformation<'_> {
     }
 }
 
-/// Appends vertices (moved to world space by `transform` when given) and the non-degenerate triangles over them.
+/// Appends vertices (moved to world space by `transform` when given) and the triangles over them. One without an area
+/// goes, unless the mesh `deforms`: a later pose may open what this one collapses.
 pub(super) fn append_primitive(
     build: &mut MeshBuild,
     (vertices, indices): (&[Vertex], &[u32]),
     transform: Option<Mat4>,
-    material: u32,
-    table: &MaterialTable,
+    (material, table): (u32, &MaterialTable),
+    deforms: bool,
 ) {
     let base = build.positions.len() as u32;
     let pose = transform.map(Pose::new);
@@ -284,7 +285,8 @@ pub(super) fn append_primitive(
         let area2 = (corner(b) - corner(a))
             .cross(corner(c) - corner(a))
             .length_squared();
-        if area2 > 0.0 && area2.is_finite() {
+        let opens = deforms && a != b && b != c && c != a;
+        if (area2 > 0.0 || opens) && area2.is_finite() {
             let (b, c) = if mirrored { (c, b) } else { (b, c) };
             build.triangles.push([a, b, c, material | masked]);
         }
@@ -482,12 +484,9 @@ mod tests {
     }
 
     #[test]
-    fn an_animated_node_keeps_its_own_instance_and_a_hidden_one_none() {
+    fn an_animated_node_keeps_its_own_instance_even_where_the_file_hides_it() {
         let mut scene = CpuScene {
-            primitives: vec![
-                quad(Mat4::IDENTITY, Some(1)),
-                quad(Mat4::from_scale(Vec3::ZERO), None),
-            ],
+            primitives: vec![quad(Mat4::from_scale(Vec3::ZERO), Some(1))],
             nodes: vec![
                 CpuNode {
                     parent: None,
@@ -515,12 +514,10 @@ mod tests {
             }],
         });
         let g = gathered(&scene);
-        assert_eq!(
-            g.instances.len(),
-            1,
-            "the child of an animated node, not the zero-scale quad"
-        );
+        assert_eq!(g.instances.len(), 1, "the child of an animated node");
         assert_eq!(g.instances[0].primitive, 0);
+        scene.primitives[0].transform.x_axis.x = f32::NAN;
+        assert!(gathered(&scene).instances.is_empty(), "no box holds it");
     }
 
     #[test]

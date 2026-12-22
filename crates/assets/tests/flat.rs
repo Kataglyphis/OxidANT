@@ -1279,6 +1279,7 @@ fn a_clip_the_reader_would_panic_on_is_dropped_and_the_model_still_loads() {
     assert_eq!(json.matches(r#""path": "translation""#).count(), 1);
     let cases = [
         ("a node it lacks", r#""node": 0,"#, r#""node": 2,"#),
+        ("no node, as an extension targets", r#""node": 0,"#, ""),
         (
             "a property glTF lacks",
             r#""path": "translation""#,

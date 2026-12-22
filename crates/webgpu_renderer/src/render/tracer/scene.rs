@@ -1,6 +1,6 @@
 //! The traced scene on the CPU: every mesh's BVH and the top level over instances, flattened as the GPU binds them.
 
-use glam::{Mat3, Mat4, Vec3, Vec3A};
+use glam::{Mat3, Mat4, Vec3, Vec3A, Vec4};
 
 use super::bvh::{self, Aabb, Bvh, BvhNode, BvhParams};
 use super::deform::DeformedSource;
@@ -41,7 +41,7 @@ impl GpuInstance {
         };
         let mirrored = Mat3::from_mat4(world).determinant() < 0.0;
         Self {
-            world_to_object: rows(world.inverse()),
+            world_to_object: rows(into_object(world)),
             object_to_world: rows(world),
             blas_root: mesh.root,
             flags: if mirrored { INSTANCE_MIRRORED } else { 0 },
@@ -57,6 +57,14 @@ impl GpuInstance {
     pub fn object_to_world(&self) -> Mat4 {
         affine(self.object_to_world)
     }
+}
+
+/// `world`'s inverse. A zero scale leaves none: every ray then lies far outside the mesh and misses it at its first box.
+fn into_object(world: Mat4) -> Mat4 {
+    // Not so far that a box's distance, by the 1e30 of a direction without a length, overflows.
+    let nowhere = Vec3::splat(1e8).extend(1.0);
+    let collapsed = Mat4::from_cols(Vec4::ZERO, Vec4::ZERO, Vec4::ZERO, nowhere);
+    world.try_inverse().unwrap_or(collapsed)
 }
 
 fn affine(rows: [[f32; 4]; 3]) -> Mat4 {

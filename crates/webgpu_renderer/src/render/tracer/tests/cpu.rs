@@ -8,9 +8,11 @@ use super::scenes::{self, build, rays};
 use crate::render::tracer::build::{TraceBuildOptions, TraceSceneBuilder};
 use crate::render::tracer::bvh::Aabb;
 use crate::render::tracer::geometry::unpack_vertex;
-use crate::render::tracer::query::{TraceRay, FAR};
+use crate::render::tracer::query::{box_entry, safe_inverse, TraceRay, FAR};
 use crate::render::tracer::scene::{InstanceChange, TraceScene};
-use crate::scene::{ChannelValues, CpuAnimation, CpuAnimationChannel, CpuScene, Interpolation};
+use crate::scene::{
+    ChannelValues, CpuAnimation, CpuAnimationChannel, CpuNode, CpuScene, Interpolation,
+};
 
 fn named_scenes() -> Vec<(&'static str, CpuScene)> {
     vec![
@@ -154,12 +156,6 @@ fn moving_an_instanced_primitive_moves_its_hits_and_leaves_its_twin() {
         (1, 2),
         "one cube, twice"
     );
-    let down = |x: f32| TraceRay {
-        origin: Vec3::new(x, 10.0, 0.0),
-        tmin: 0.0,
-        direction: Vec3::NEG_Y,
-        tmax: FAR,
-    };
     let lifted = Mat4::from_translation(Vec3::new(5.0, 3.0, 0.0));
     scene.set_primitive_transforms(&[Mat4::IDENTITY, lifted]);
     let t = |x: f32| scene.trace_closest(&down(x)).map_or(f32::NAN, |hit| hit.t);
@@ -177,6 +173,93 @@ fn moving_an_instanced_primitive_moves_its_hits_and_leaves_its_twin() {
         scene.trace_closest(&down(5.0)),
         scene.brute_force_closest(&down(5.0))
     );
+}
+
+/// Straight down on `(x, 0)` from 10 up.
+fn down(x: f32) -> TraceRay {
+    TraceRay {
+        origin: Vec3::new(x, 10.0, 0.0),
+        tmin: 0.0,
+        direction: Vec3::NEG_Y,
+        tmax: FAR,
+    }
+}
+
+/// One clip that moves `node`, which is all the build asks about it.
+fn moving(node: usize) -> Vec<CpuAnimation> {
+    vec![CpuAnimation {
+        name: String::new(),
+        duration: 1.0,
+        channels: vec![CpuAnimationChannel {
+            node,
+            times: vec![0.0],
+            values: ChannelValues::Translation(vec![Vec3::ZERO]),
+            interpolation: Interpolation::Linear,
+        }],
+    }]
+}
+
+/// A zero scale hides a node or what hangs on a joint; a clip that gives it a size brings it back.
+#[test]
+fn what_the_files_pose_hides_traces_once_a_clip_opens_it() {
+    let hidden = Mat4::from_scale(Vec3::ZERO);
+    let mut source = CpuScene {
+        primitives: vec![scenes::cube_primitive(hidden)],
+        nodes: vec![CpuNode {
+            parent: None,
+            translation: Vec3::ZERO,
+            rotation: Quat::IDENTITY,
+            scale: Vec3::ZERO,
+        }],
+        animations: moving(0),
+        ..CpuScene::default()
+    };
+    source.primitives[0].node_index = Some(0);
+    let mut scene = build(source);
+    assert_eq!(scene.trace_closest(&down(0.0)), None);
+    scene.set_primitive_transforms(&[Mat4::IDENTITY]);
+    let hit = scene.trace_closest(&down(0.0)).expect("the cube is back");
+    assert!((hit.t - 9.5).abs() < 1e-5, "{}", hit.t);
+    // Flat, it has a box that a ray enters, which must not walk through the whole mesh for nothing.
+    scene.set_primitive_transforms(&[Mat4::from_scale(Vec3::new(1.0, 0.0, 1.0))]);
+    assert_eq!(scene.trace_closest(&down(0.0)), None);
+    let into = scene.instances[0].world_to_object();
+    let origin = into.transform_point3(down(0.0).origin);
+    let inv = safe_inverse(into.transform_vector3(down(0.0).direction));
+    let root = scene.nodes[scene.instances[0].blas_root as usize];
+    assert_eq!(box_entry(&root, origin, inv, 0.0, FAR), FAR);
+
+    // The bar's upper half hangs on its second joint.
+    let across = TraceRay {
+        origin: Vec3::new(10.0, 1.75, 0.1),
+        direction: Vec3::NEG_X,
+        ..down(0.0)
+    };
+    let mut source = scenes::asset("skinned_bar.gltf");
+    source.nodes[2].scale = Vec3::ZERO;
+    let mut scene = build(source.clone());
+    assert_eq!(scene.trace_closest(&across), None);
+    source.nodes[2].scale = Vec3::ONE;
+    let world = CpuScene::compute_world_transforms(&source.nodes);
+    assert_eq!(scene.pose_deformed(&world, &[]), [0]);
+    let hit = scene
+        .trace_closest(&across)
+        .expect("the upper half is back");
+    assert!((hit.t - 9.75).abs() < 1e-5, "{}", hit.t);
+}
+
+/// A clip may move a morphed mesh's node and leave its weights alone.
+#[test]
+fn a_morphed_mesh_moves_with_its_node() {
+    let mut source = scenes::asset("cube_morph.gltf");
+    let node = source.primitives[0].node_index.expect("it hangs on a node");
+    source.animations = moving(node);
+    let mut scene = build(source);
+    let before = scene.trace_closest(&down(0.0)).expect("the cube");
+    scene.set_primitive_transforms(&[Mat4::from_translation(Vec3::new(5.0, 3.0, 0.0))]);
+    assert_eq!(scene.trace_closest(&down(0.0)), None, "it stayed behind");
+    let after = scene.trace_closest(&down(5.0)).expect("the moved cube");
+    assert!((before.t - after.t - 3.0).abs() < 1e-5);
 }
 
 #[test]
