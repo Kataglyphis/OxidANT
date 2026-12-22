@@ -720,52 +720,52 @@
   "why": "The AppImage reads back the plugin's provenance."
  },
  {
-  "id": "consumer.oxidant-amd-plugin-is-the-images",
+  "id": "consumer.oxidant-gpu-packages-runtime-proof",
   "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "        ort_assert_plugin_module \"${bundle}/lib/${ORT_AMDGPU_EP_MODULE}\"",
-  "replace": "        :",
+  "find": "    ort_package_verify_gpu_tree --reject-invalid",
+  "replace": "    : --reject-invalid",
   "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "A tar or deb whose plugin module differs from the image's is refused."
+  "why": "Every finished package's runtime, plugin module and texts go through the hub's proof."
  },
  {
   "id": "consumer.oxidant-amd-plugin-texts-packages",
   "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "        verify_plugin_ep_notices \"$(ort_amdgpu_ep_root)\" \"${bundle}/${ORT_AMDGPU_EP_NOTICES}\"",
-  "replace": "        :",
+  "find": " --plugin-notices \"${bundle}/${ORT_AMDGPU_EP_NOTICES}\"",
+  "replace": "",
   "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "A tar or deb with a missing or changed plugin text is refused."
+  "why": "A package with a missing or changed plugin text is refused."
  },
  {
-  "id": "consumer.oxidant-amd-plugin-texts-appimage-payload",
+  "id": "consumer.oxidant-gpu-appimage-proof",
   "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "    verify_plugin_ep_notices \"$(ort_amdgpu_ep_root)\" \"${work}/appimage/squashfs-root/usr/lib/oxidant/${ORT_AMDGPU_EP_NOTICES}\"",
-  "replace": "    :",
+  "find": "verify_format appimage \"$appimage\" usr/lib/oxidant",
+  "replace": ":",
   "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "An AppImage with a missing or changed plugin text is refused."
+  "why": "The AppImage gets the same proof as the tarball and the DEB."
  },
  {
-  "id": "consumer.oxidant-amd-no-in-tree-provider",
+  "id": "consumer.oxidant-gpu-packages-no-links",
   "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "            echo 'An AMD package carries an in-tree ONNX Runtime provider' >&2\n            exit 1",
-  "replace": "            echo 'An AMD package carries an in-tree ONNX Runtime provider' >&2",
+  "find": " --reject-invalid --reject-links ",
+  "replace": " --reject-invalid ",
   "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "An AMD package with a libonnxruntime_providers_* file is the removed form."
- },
- {
-  "id": "consumer.oxidant-amd-core-wheel-proof",
-  "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "    [ \"$kind\" != migraphx ] || exact=()",
-  "replace": "    :",
-  "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "An AMD package carries the CPU core, which the image strips: demanding the wheel's exact bytes rejects every valid package."
+  "why": "The tree a bundle ships holds real files, so a linked ONNX Runtime library is a packaging fault."
  },
  {
   "id": "consumer.oxidant-gpu-checks-clear-plugin-root",
-  "target": "scripts/linux/lib/gpu-check-common.sh",
-  "find": "-u ORT_DYLIB_PATH -u ORT_LIB_LOCATION -u ORT_AMDGPU_EP_ROOT",
-  "replace": "-u ORT_DYLIB_PATH -u ORT_LIB_LOCATION",
+  "target": "scripts/linux/profile-gpu-bundle.sh",
+  "find": "gpu_package_env \"${launcher}\" onnx-check",
+  "replace": "gpu_without_migraphx_overrides \"${launcher}\" onnx-check",
   "test": "bash scripts/linux/tests/test-profile-gpu-bundle.sh",
   "why": "A package check must load the package's own plugin module, not the one a host variable names."
+ },
+ {
+  "id": "consumer.oxidant-clean-host-clears-plugin-root",
+  "target": "scripts/linux/check-gpu-clean-host.sh",
+  "find": " -u ORT_LIB_LOCATION -u ORT_AMDGPU_EP_ROOT",
+  "replace": " -u ORT_LIB_LOCATION",
+  "test": "bash scripts/linux/tests/test-gpu-clean-host-env.sh",
+  "why": "The clean-host check keeps its own list, which must also clear the plugin's path."
  },
  {
   "id": "consumer.oxidant-missing-runtime-clears-plugin-root",

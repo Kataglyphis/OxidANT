@@ -69,7 +69,7 @@ bundle's `lib/`, beside the ONNX Runtime library, where the detector looks for i
 tree of licence texts and its `provenance.txt` travel in `licenses/onnxruntime-ep-amdgpu/`: no
 wheel carries them, so the hub's `stage_plugin_ep_notices` stages them and
 `verify-gpu-packages.sh` compares them with the image's in every format. An AMD package holds no
-`libonnxruntime_providers_*` file; the check refuses a tar or deb that does. The variants append
+`libonnxruntime_providers_*` file; the check refuses one that does. The variants append
 `+gpu-nvidia` or `+gpu-amd` to the version.
 The DEBs all use the `oxidant` package identity and install the `oxidant` command;
 installing a different variant replaces the existing one rather than installing both.

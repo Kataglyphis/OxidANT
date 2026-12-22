@@ -13,6 +13,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-22, the GPU package checks run on the hub's functions)
+
+- `verify-gpu-packages.sh`, `profile-gpu-packages.sh`, `profile-gpu-bundle.sh` and `check-gpu-detector-parity.sh` use
+  ANTfrastructure's checks for finished packages. The AppImage now gets the same proof as the tarball and the DEB;
+  links and dangling ONNX Runtime entries in it were not refused before.
+- A packaged launcher sees no inherited `KATAGLYPHIS_*`, `ORT_*`, `MIGRAPHX_*` or `GST_*` setting at all. Before, lists
+  named the ones to clear.
+- Fixed: the AMD and NVIDIA candidate workflows stopped in their first job since 2026-12-07. Two of their tests still
+  looked for the old form of two workflow lines. `lint-gates.yml` now runs both tests on every pull request.
+
 ### Changed (2026-12-22, the container scripts, the text medians and Pester come from the hub)
 
 - `scripts/linux/lib/container-guard.sh` now sources ANTfrastructure's `linux/scripts/lib/container-guard.sh`, so
