@@ -26,6 +26,14 @@ t_assert_grep "${work}/out" '^[0-9a-f]{16}$'
 t_assert_grep "${site}/index.html" "${first}"
 t_assert_grep "${site}/sw.js" "const VERSION = '${first}';"
 
+t_case 'the page knows how many bytes its wasm has, which a compressed answer does not say'
+t_assert_grep "${site}/index.html" '<meta name="demo-wasm-bytes" content="4">'
+
+t_case 'what the page loads from beside itself is staged'
+beside="$(grep -oE '(src|href)="[^"#]+"' "${site}/index.html" | cut -d'"' -f2 | grep -vE '^(\.\./|https?:)' | sort -u)"
+t_assert_eq "$(for file in ${beside}; do [ -s "${site}/${file}" ] || echo "${file}"; done)" ""
+t_assert_grep <(echo "${beside}") '^brand\.css$'
+
 t_case 'staging the same build and scene again gives the same hash'
 t_assert_eq "$(hash_of "${site}")" "${first}"
 

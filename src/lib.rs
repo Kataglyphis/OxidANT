@@ -1,7 +1,7 @@
 //! Main entry point for Kataglyphis.
 
 #![doc = include_str!("../README.md")]
-#![doc(html_logo_url = "https://rust.jonasheinle.de/logo.png")]
+#![doc(html_logo_url = "https://rust.jonasheinle.de/api/logo.png")]
 // The owner's hard gate on function size; clippy.toml holds the limit.
 #![warn(clippy::too_many_lines)]
 

@@ -306,9 +306,13 @@ and in About while it is loaded.
 
 The browser demo starts on its embedded cube. The library's `Colosseum` row fetches
 `Colosseum-web.glb` beside the page, or from `?scene-base=<folder URL>`: GitHub release downloads
-send no CORS header, so the site that serves the demo must serve the file. In the browser the
-profiler starts hidden, and a narrow canvas gives up the inspector before the scene dock, the
-reverse of the C++ order, so the docs site's iframe (about 800 px) keeps the library. Under 520 points
+send no CORS header, so the site that serves the demo must serve the file. The page opens on the library
+scene its link names, for example `?scene=Colosseum`, and keeps its start screen until that scene is there. A
+visitor's own file comes from the page's button or a drop. The bar wears the editor's palette and typeface; the rest of
+its look is DocumANTation's `brand.css` and `sky-compass.js`, taken through the hub's shared assets.
+
+In the browser the profiler starts hidden, and a narrow canvas gives up the inspector before the scene dock, the
+reverse of the C++ order, so a canvas of about 800 px keeps the library. Under 520 points
 wide, or 480 high under a finger, the editor turns compact: one Menu in the bar, which opens the Scene,
 Inspector or Profiler as a sheet over the scene. A finger (`(pointer: coarse)`) gets 44-point rows, one finger
 orbits, two pinch to zoom and pan when dragged together, and a phone's canvas starts with Auto render scale.
