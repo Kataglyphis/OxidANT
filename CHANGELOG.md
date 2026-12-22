@@ -143,6 +143,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
   node.
 - A clip that holds still, or that moves nothing drawn, uploads nothing and lets the temporal mean go on.
 
+### Fixed (2026-12-22, F12 beside the screen)
+
+- **A shot shows what the screen's camera cannot see.** Both shared one occlusion measurement, so with occlusion culling
+  on, the shot's first frame left out what was hidden on the screen, and the screen's next one what was hidden from the
+  shot. It also stays in the mode it began in, and the automatic render scale no longer counts its time.
+
 ### Fixed (2026-12-22, path-traced shots)
 
 - **F12 saved one noisy frame of a path-traced scene and started the screen's mean over.** `ForwardRenderer::render_shot` now
