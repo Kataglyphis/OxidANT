@@ -16,3 +16,6 @@ coco-classes crates/core/src/coco-classes.txt
 # The GenAI search's directory of the library that holds this code (owner D17).
 loaded-module-rust crates/text/src/loaded_module.rs
 ort-plugin-registration-rust crates/inference/src/ort_plugin_eps.rs
+# The WebGPU demo's page wears the family's look.
+web-brand-css crates/webgpu_renderer/web/brand.css
+web-sky-js crates/webgpu_renderer/web/sky-compass.js

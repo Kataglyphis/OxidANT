@@ -39,6 +39,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
   next such call fails there.
 - The browser check's phone gestures wait for drawn frames instead of 200 ms, which a loaded machine missed.
 - The API reference's logo pointed to an address that answers 404.
+- The API reference wears the family theme's `rustdoc.css`, light and dark. `resources/web/rustdoc-mapping.css` is gone.
 
 ### Added (2026-12-22, better shared lighting for both renderers)
 
