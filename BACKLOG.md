@@ -55,12 +55,6 @@ its open work is here.
 
 ## P2 — medium
 
-- [x] **The pre-push suites stop a Git Bash push** (S, ★★). Done 2026-12-02: the four image-only suites call the
-      hub's `t_skip_unless` (`dpkg-deb`; glibc's loader for `test-gpu-clean-host-env.sh`), `pre-push-checks.sh` takes
-      exit 77 as a listed `SKIPPED` only on Git Bash, and the shader-vector and Slang-import reports print POSIX paths.
-      Proof: Git Bash `pre-push-checks.sh` exit 0 with four `SKIPPED` lines; in `:latest` exit 0, no skip; mutants in
-      the image: a missing prerequisite fails (rc 1), an exit-77 suite fails the script (rc 77); this push went
-      through the hook from Git Bash.
 - [ ] **Close the mutation gaps the first weekly run found** (M, ★★). Run 46508210070 (2026-11-30, `:latest` with
       cargo-mutants 27.1.0) scored all six groups and `docs/testing.md` holds its counts. Missed against the
       2026-10-15 table: camera 20 (was 11), media 22 (was 12), capture 29, arrival 6 (was 4), network 4 (was 3),
@@ -237,13 +231,6 @@ match. Owner decisions that bind here: the agent loop lives in Rust here, shared
 the browser; read tools run freely and every action asks first; Qwen3-0.6B is the baseline model; no MCP; a named
 device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 row *CUDA still loads the old way*.
 
-- [x] **TP-W4.1: the devices this package and host can load, and a `device` on `WebcamStreamConfig`** (M, ★★★).
-      Done 2026-12-02: `inference_devices()` runs one `Relu` per registered ORT device, no model, once per process;
-      `WebcamStreamConfig.device` (default `auto`: the package's `KATAGLYPHIS_ORT_DEVICE`, else DirectML then the CPU
-      on Windows, the CPU elsewhere); `text_providers()` comes from the same list. Proof on `:latest` amd64:
-      `the_probe_tries_every_named_device_and_the_cpu_loads`, `device_request.rs` (a refused device fails by name, `cpu`
-      falls back to tract), `auto_keeps_the_package_s_device_and_is_directml_then_the_cpu_on_windows`. Unproven: the
-      GPU rows on a card (the owner's receipts). OmniAccelerANT's half (regenerate `lib/src/rust`, the picker) is its TP-W4.1.
 - [ ] **GenAI on MIGraphX, for OmniAccelerANT TP-W1.5's AMD Linux decode** (M, ★★). Code landed 2026-12-02
       (`CHANGELOG.md`): `genai::Provider::MigraphX` appends `MIGraphX` with `device_id` 0 after the host registers
       `libmigraphx-ep.so` through `ort_plugin::register` (`genai::set_plugin_registrar`; src/api, ObservANT and the
@@ -260,11 +247,6 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
       Qwen3-0.6B int4 CPU answers `/ask` at the default `llm_max_new_tokens` of 128 with `thinking_chars` 0
       (`qwen3_answers_at_the_default_budget`). Left: a packaged ObservANT doing the same (no package carries GenAI, so
       through an endpoint). The Stream page's `answered_by` and `approval_needed` are OmniAccelerANT's (its TP-W6.12).
-- [x] **The browser's agent loop on an endpoint** (S, ★★). Done 2026-12-02 for OmniAccelerANT TP-W6.11: `agentRun`
-      takes the hub's `endpointGen` (hub CON339) through `WebAgent.advanceMessages`, `piece` and `replied`. Proof:
-      `text-web.sh` in the image, the node suite's `endpoint` case (a read call, an approved act, words, and a 503 as
-      `endpoint_status`) and `an_endpoint_turn_carries_messages_tools_and_options`,
-      `an_endpoint_reply_is_the_loops_result` natively.
 - [ ] **TP-W2.4: local text on Android** (L, ★★). `text_local_available` and the GenAI path are
       `cfg(any(target_os = "linux", windows))` (`src/api/text.rs`); widen them to Android once the image builds
       GenAI for Android (hub LAI-H6). Done when the APK on the emulator decodes the tiny model locally.
@@ -272,16 +254,6 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
       core, `DetectionEvent`s to the plugin's appsink tee (OmniAccelerANT TP-W5.3); tract runs today. Done when the
       emulator check reports the ORT backend on a test-pattern frame. The Rust side is in feat/tp-w5.3-android-chain-ort
       (ORT beside the module, `auto` = XNNPACK then the CPU); left is the emulator run.
-- [x] **TP-W5.4: move ObservANT's libcamerasrc capture into `crates/media`** (M, ★★). `crates/observant/src/capture.rs`
-      already builds `libcamerasrc` with caps and device discovery (`capture/logic.rs`); move it, do not rewrite it,
-      so the app's webcam engine opens a Pi CSI camera. Done when ObservANT and the webcam engine share that source
-      and its tests move with it. Done 2026-12-07: `crates/media/src/libcamera.rs` holds the source's caps and name,
-      the webcam engine wraps a listed libcamera device with them, and ObservANT's capture and plan use both; the
-      caps test moved too. A Pi 5 run is OmniAccelerANT's TP-W5.4.
-- [x] **TP-W8.5: the ESP32 protocol crate as wasm for Web Serial** (M, ★★). `crates/esp32-protocol` is `no_std`;
-      build it for wasm32 with a JS binding, so the browser frames and parses the same messages as the desktop
-      bridge. Done when its cases replay in node bit for bit against native. Done 2026-12-07: `crates/esp32-protocol-web`
-      and the gating `esp32-web` step (`docs/testing.md`).
 - [b] **TP-W3.7: a `tensorrt` device** (M, ★★). A `tensorrt` row beside `cuda` in the device parse
       (`crates/inference/src/person_detection/ort_backend.rs`) and `crates/inference/src/ort_plugin.rs`, on the hub's
       TensorRT plugin EP. Blocked on TP-W3.6. Done when a request by name registers it or fails by name, and a
