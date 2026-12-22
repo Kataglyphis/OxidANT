@@ -12,6 +12,7 @@ use crate::render::clouds::{analytic_sky_ambient, cubemap_cloud_ambient, CloudAm
 use crate::render::pipeline_desc;
 use glam::Vec3;
 use kataglyphis_render_core::atmosphere::SkyInputs;
+use kataglyphis_render_core::fog::FogParams;
 use kataglyphis_render_core::photo_sun;
 
 #[repr(C)]
@@ -23,6 +24,7 @@ struct SkyUniforms {
     mode: [f32; 4],
     /// The computed sky's sun: its light on the scene, and in w the tangent of its angular radius.
     sun_disk: [f32; 4],
+    fog: FogParams,
 }
 
 /// What the sky pass draws, `sky.slang`'s `mode.x`.
@@ -55,12 +57,15 @@ pub(super) struct SkyResources {
     pub(super) computed: Option<ComputedSky>,
     /// Bound for [`Self::computed`]'s table until there is one.
     no_sky_view: wgpu::TextureView,
+    /// The fog's volume, as the lit passes bind it.
+    fog_volume: wgpu::TextureView,
     /// Counts every other sky, so the path tracer's mean restarts on one.
     generation: u64,
 }
 
 impl SkyResources {
-    pub(super) fn new(gpu: &GpuContext) -> Self {
+    /// `fog` is bound until [`Self::set_fog_volume`].
+    pub(super) fn new(gpu: &GpuContext, fog: &wgpu::TextureView) -> Self {
         let device = &gpu.device;
         // Sky: fullscreen triangle at far depth, drawn only where depth is still the cleared 1.0.
         let sky_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -89,7 +94,7 @@ impl SkyResources {
             &bind_group_layout,
             &uniform_buffer,
             (&placeholder, &sampler),
-            &no_sky_view,
+            (&no_sky_view, fog),
         );
         Self {
             pipeline,
@@ -105,6 +110,7 @@ impl SkyResources {
             photo_sun: None,
             computed: None,
             no_sky_view,
+            fog_volume: fog.clone(),
             generation: 0,
         }
     }
@@ -113,6 +119,11 @@ impl SkyResources {
     fn set_cubemap(&mut self, device: &wgpu::Device, cubemap: Option<wgpu::TextureView>) {
         self.cubemap = cubemap;
         self.generation += 1;
+        self.bind(device);
+    }
+
+    pub(super) fn set_fog_volume(&mut self, device: &wgpu::Device, volume: &wgpu::TextureView) {
+        self.fog_volume = volume.clone();
         self.bind(device);
     }
 
@@ -134,7 +145,7 @@ impl SkyResources {
             &self.bind_group_layout,
             &self.uniform_buffer,
             (self.cube_view(), &self.sampler),
-            self.sky_view(),
+            (self.sky_view(), &self.fog_volume),
         );
     }
 
@@ -245,6 +256,7 @@ impl ForwardRenderer {
                 .truncate()
                 .extend(self.sun_tan_radius())
                 .to_array(),
+            fog: view.fog,
         };
         gpu.queue.write_buffer(
             &self.sky.uniform_buffer,
@@ -284,6 +296,13 @@ fn create_sky_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout 
                 wgpu::SamplerBindingType::Filtering,
             ),
             bind_layout::texture_2d(3, wgpu::ShaderStages::FRAGMENT, false),
+            bind_layout::texture(
+                4,
+                wgpu::ShaderStages::FRAGMENT,
+                wgpu::TextureSampleType::Float { filterable: true },
+                wgpu::TextureViewDimension::D3,
+                false,
+            ),
         ],
     })
 }
@@ -293,7 +312,7 @@ fn create_sky_bind_group(
     layout: &wgpu::BindGroupLayout,
     uniform_buffer: &wgpu::Buffer,
     (cubemap, sampler): (&wgpu::TextureView, &wgpu::Sampler),
-    sky_view: &wgpu::TextureView,
+    (sky_view, fog_volume): (&wgpu::TextureView, &wgpu::TextureView),
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("sky_bind_group"),
@@ -314,6 +333,10 @@ fn create_sky_bind_group(
             wgpu::BindGroupEntry {
                 binding: 3,
                 resource: wgpu::BindingResource::TextureView(sky_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(fog_volume),
             },
         ],
     })
@@ -418,7 +441,8 @@ mod wgsl_layout {
                 inv_view_proj,
                 light_dir_intensity,
                 mode,
-                sun_disk
+                sun_disk,
+                fog
             }),
             &wgsl("sky.wgsl"),
             "SkyUniforms_std140_0",

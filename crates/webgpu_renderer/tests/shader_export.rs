@@ -35,6 +35,7 @@ const SHADERS: &[(&str, &str)] = &[
         "trace_debug",
         include_str!("../src/shaders/trace_debug.wgsl"),
     ),
+    ("fog_volume", include_str!("../src/shaders/fog_volume.wgsl")),
     ("traced", include_str!("../src/shaders/traced.wgsl")),
     (
         "brdf_energy_bake",
@@ -95,6 +96,24 @@ fn no_shader_binds_past_webgpus_bind_group_limit() {
         "WebGPU allows @group(0) to @group({}); fold these into a lower group: {past:#?}",
         max_bind_groups - 1
     );
+}
+
+/// A module that skips a group needs a pipeline layout that leaves one out, which Safari refuses and wgpu takes.
+#[test]
+fn no_shader_skips_a_bind_group() {
+    for (name, source) in SHADERS {
+        let module = naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|e| panic!("{name}.wgsl must parse: {e:?}"));
+        let groups: std::collections::BTreeSet<u32> = module
+            .global_variables
+            .iter()
+            .filter_map(|(_, var)| Some(var.binding.as_ref()?.group))
+            .collect();
+        assert!(
+            groups.iter().copied().eq(0..groups.len() as u32),
+            "{name}.wgsl binds groups {groups:?}"
+        );
+    }
 }
 
 /// Tint, the browsers' WGSL compiler, rejects the whole module over one struct that repeats a `@location`; naga does not.

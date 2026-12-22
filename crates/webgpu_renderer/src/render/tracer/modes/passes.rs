@@ -8,6 +8,7 @@ use crate::render::gpu_timing::PassScope;
 use crate::render::pipeline_desc;
 use crate::render::tracer::gpu::{TraceGpuScene, TRACE_SCENE_GROUP};
 use crate::render::{bind_layout, buffer_desc};
+use kataglyphis_render_core::fog::FogParams;
 use kataglyphis_render_core::lens::FAR_DEPTH;
 
 /// `trace_shading.slang`'s `TRACE_GROUP_SIZE`: a kernel's workgroup is this square of pixels.
@@ -41,6 +42,7 @@ pub struct TraceFrameUniforms {
     pub cloud_shadow_gate: [f32; 4],
     /// The clouds as the cloud march packs them, which `cloud_unpack` reads in the shader.
     pub cloud_params: CloudParams,
+    pub fog: FogParams,
 }
 
 /// `TraceTile` in `trace_shading.slang`: one dispatch's tile and samples.
@@ -88,6 +90,8 @@ pub struct TraceLights<'a> {
     pub cloud_shadow: &'a wgpu::TextureView,
     /// The computed sky's table, or a 1x1 stand-in every other sky keeps unread.
     pub sky_view: &'a wgpu::TextureView,
+    /// The share of the sun's light that reaches the fog, or a stand-in while its reach is 0.
+    pub fog_volume: &'a wgpu::TextureView,
 }
 
 /// One traced frame's kernel: what it traces and how.
@@ -368,6 +372,7 @@ impl TracedPasses {
                 buffer_entry(5, wgpu::BindingResource::Sampler(lights.ibl_sampler)),
                 buffer_entry(6, wgpu::BindingResource::TextureView(lights.cloud_shadow)),
                 buffer_entry(7, wgpu::BindingResource::TextureView(lights.sky_view)),
+                buffer_entry(8, wgpu::BindingResource::TextureView(lights.fog_volume)),
             ],
         })
     }
@@ -529,6 +534,7 @@ fn create_lights_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             bind_layout::sampler(5, compute, wgpu::SamplerBindingType::Filtering),
             bind_layout::texture_2d(6, compute, false),
             bind_layout::texture_2d(7, compute, false),
+            texture(8, wgpu::TextureViewDimension::D3),
         ],
     })
 }
@@ -596,7 +602,8 @@ mod wgsl_layout {
                 lights,
                 sky_turn,
                 cloud_shadow_gate,
-                cloud_params
+                cloud_params,
+                fog
             }),
             &wgsl("traced.wgsl"),
             "TraceFrame_std140_0",

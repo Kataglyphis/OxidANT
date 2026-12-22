@@ -269,8 +269,10 @@ float4 fs_main(VsOut In, bool isFrontFace : SV_IsFrontFace) : SV_Target
 {
     MaterialSample m = sample_material(In, isFrontFace);
     if (alpha_masked_out(prim_alpha_mode(), m.alpha, prim.emissive_factor.w)) discard;
-    if (prim.material_flags.x > 0.5) return float4(m.surface.albedo, m.alpha);
-    return float4(shade_surface(m.surface, In.svPosition, prim_alpha_mode() == ALPHA_BLEND), m.alpha);
+    float3 color = m.surface.albedo;
+    if (prim.material_flags.x <= 0.5)
+        color = shade_surface(m.surface, In.svPosition, prim_alpha_mode() == ALPHA_BLEND);
+    return float4(through_fog(color, m.surface.position), m.alpha);
 }
 
 // SSAO's depth on the forward path, drawn before the forward pass shades: the opaque and MASK fragments fs_main keeps.
@@ -320,9 +322,13 @@ float4 fs_deferred_lighting(FullscreenVsOut In) : SV_Target
     GBufferTexels t;
     t.normalMetallic = gbufferNormal.Load(texel);
     t.albedoOcclusion = gbufferAlbedo.Load(texel);
-    if (gbuffer_unlit(t.normalMetallic)) return float4(t.albedoOcclusion.rgb, 1.0);
-    t.roughnessEmissive = gbufferMaterial.Load(texel);
     float4 world = mul(deferredParams.inv_view_proj, float4(fullscreen_uv_to_ndc(In.uv), depth, 1.0));
-    float4 fragCoord = float4(In.svPosition.xy, depth, 1.0);
-    return float4(shade_surface(gbuffer_unpack(t, world.xyz / world.w), fragCoord, false), 1.0);
+    float3 position = world.xyz / world.w;
+    float3 color = t.albedoOcclusion.rgb;
+    if (!gbuffer_unlit(t.normalMetallic))
+    {
+        t.roughnessEmissive = gbufferMaterial.Load(texel);
+        color = shade_surface(gbuffer_unpack(t, position), float4(In.svPosition.xy, depth, 1.0), false);
+    }
+    return float4(through_fog(color, position), 1.0);
 }

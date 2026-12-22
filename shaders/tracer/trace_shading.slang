@@ -5,6 +5,7 @@ import bvh_traverse;
 import camera_ray;
 import cloud_shadow;
 import drawn_sky;
+import fog;
 import gltf_material;
 import path_integrator;
 import photo_sky;
@@ -32,6 +33,7 @@ struct TraceFrame
     float4 sky_turn;         // x: the photo sky's yaw about up, which turns its cube and its baked light; y: the sun's angular radius as a tangent, 0 for a hard sun
     float4 cloud_shadow_gate; // x: 1 while the clouds shadow the sun, so the map holds this frame's bake
     CloudParams cloud_params; // the clouds as the raster's CloudFrame packs them
+    FogParams fog;
 };
 
 // One dispatch's pixels and samples, bound at a dynamic offset: render::tracer::modes::TraceDispatch.
@@ -58,6 +60,8 @@ struct TraceTile
 [vk::binding(6, 2)] Texture2D<float> tracerCloudShadow;
 // The computed sky's table, as the sky pass binds it.
 [vk::binding(7, 2)] Texture2D<float4> tracerSkyView;
+// The share of the sun's light that reaches the fog, as the raster's passes read it; the path tracer traces it instead.
+[vk::binding(8, 2)] Texture3D<float4> tracerFogVolume;
 
 // The pixel this thread shades, or false past the dispatch's rect.
 bool tile_pixel(uint2 thread, out uint2 pixel)
@@ -156,6 +160,14 @@ struct TracerCloudShadowTexels : ICloudShadowTexels
         return tracerCloudShadow.Load(int3(texel, 0));
     }
 }
+
+struct TracerFogVolume : IFogVolume
+{
+    float sunlit(float3 place)
+    {
+        return tracerFogVolume.SampleLevel(tracerIblSampler, place, 0.0).r;
+    }
+};
 
 // The raster's ambient term, which only the clouds dim, as in every C++ mode: the baked IBL with an environment, else the analytic sky.
 float3 traced_ambient(TracedSurface s, float3 v, float2 energy)
@@ -257,6 +269,10 @@ struct TracerScene : ITracedScene
             return 1.0;
         TracerCloudShadowTexels texels;
         return cloud_sun_transmittance(texels, cloud_unpack(traceFrame.cloud_params), traceFrame.light_dir.xyz, position);
+    }
+    Fog fog()
+    {
+        return fog_unpack(traceFrame.fog);
     }
     [ForceInline]
     uint punctual_count()

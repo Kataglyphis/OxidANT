@@ -66,6 +66,7 @@ RULES = [
     ("common/ambient.slang", defines("ambient_split_sum|analytic_ambient|sky_ambient"), "an ambient term"),
     ("common/limits.slang", declares(r"CASCADE_COUNT|CASCADE_FADE_PERCENT|MAX_PCF_RADIUS"), "a cascade or PCF limit"),
     ("common/limits.slang", declares(r"\w*TILE_SIZE|MAX_LIGHTS_PER_TILE|MAX_PUNCTUAL_LIGHTS"), "a light tile or light count limit"),
+    ("common/limits.slang", declares(r"FOG_(?:COLUMNS|ROWS|SLICES|WORKGROUP)"), "a size of the fog's volume"),
     ("common/light_tiles.slang", defines("tile_lights|tile_light_index"), "a light tile lookup"),
     ("common/alpha_mode.slang", declares(r"ALPHA_OPAQUE|ALPHA_MASK|ALPHA_BLEND"), "an alpha mode"),
     ("common/gltf_material.slang", defines(
@@ -105,6 +106,9 @@ RULES = [
     ("common/temporal.slang", declares(r"TEMPORAL_\w+"), "a temporal anti-aliasing constant"),
     ("common/temporal.slang", defines(r"temporal_(?!test_main\b)\w+"), "a temporal anti-aliasing rule"),
     ("common/temporal.slang", r"\bstruct\s+TemporalFrame\b", "the temporal resolve's frame"),
+    ("common/fog.slang", declares(r"FOG_(?:SLICE_\w+|SKY_HEIGHTS)"), "a fog constant"),
+    ("common/fog.slang", defines(r"fog_(?!test_main\b)\w+|fogged"), "a rule of the fog"),
+    ("common/fog.slang", r"\bstruct\s+Fog(?:Params)?\b", "the fog's record"),
     ("common/noise.slang", defines("bayer_rank"), "the 8x8 Bayer tile"),
     ("common/drawn_sky.slang", defines("drawn_sky|sky_is_computed"), "the drawn sky"),
     ("common/sky_view.slang", defines("over_horizon|sky_view_place|sky_view_radiance|sky_view_sun|computed_sky"),
@@ -112,11 +116,12 @@ RULES = [
     ("common/sky_view.slang", declares(r"SKY_VIEW_SIZE|HORIZON_DIP|SUN_DISK_GAIN"), "a computed sky constant"),
     ("common/drawn_sky.slang", declares(r"SKYBOX_DISABLED\w*"), "the switched-off sky's navy"),
     ("common/path_integrator.slang", defines(
-        "trace_path|next_event|path_miss|furnace_surface|sun_sample|sun_light_sample|drawn_sun_direction|punctual_sample"
+        "trace_path|next_event|path_miss|(?:no_)?path_fog|furnace_surface|sun_sample|sun_light_sample"
+        "|drawn_sun_direction|punctual_sample"
         "|picked_punctual_sample|shadowed"),
      "a path tracer step"),
-    ("common/path_integrator.slang", r"\bstruct\s+(?:TracedSurface|TracedSegment|LightSample|PathDepth)\b",
-     "the path tracer's surface, segment, light or depth record"),
+    ("common/path_integrator.slang", r"\bstruct\s+(?:TracedSurface|TracedSegment|LightSample|PathFog|PathDepth)\b",
+     "the path tracer's surface, segment, light, fog or depth record"),
     ("common/sun_mask.slang", defines("find_sun|sun_masked"), "the IBL bake's sun search or mask"),
     ("common/sun_mask.slang", r"\bstruct\s+SunMask\b", "the IBL bake's sun mask"),
 ]

@@ -1,11 +1,11 @@
-//! The Sky tab: the C++ SKYBOX section, the image-based light the sky gives the scene, then the C++ CLOUDS section.
+//! The Sky tab: the C++ SKYBOX section, the image-based light the sky gives the scene, then the C++ FOG and CLOUDS sections.
 
 use egui::Ui;
 use kataglyphis_render_core::atmosphere::{AtmosphereSettings, HAZE_RANGE};
 use kataglyphis_render_core::sun::AMBIENT_RANGE;
 
 use super::super::EditorContext;
-use super::clouds;
+use super::{clouds, fog};
 use crate::ui::widgets::{
     caption_line, enabled_ui, muted_wrapped, property_row, section_header, FillSlider, Segmented,
 };
@@ -29,6 +29,7 @@ pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>) {
         Some("How strongly the sky lights the scene"),
         |ui| ui.add(FillSlider::new(ambient, AMBIENT_RANGE).decimals(2)),
     );
+    fog::show(ui, &mut cx.settings.fog);
     clouds::show(ui, &mut cx.settings.clouds);
 }
 

@@ -7,6 +7,7 @@
 //! - `--fov DEG --near N --far F`: the projection;
 //! - `--skybox DIR`: the six cube faces in DIR as the sky and the image-based light, as the app loads them;
 //! - `--atmosphere HAZE`: the sky computed from the air instead, 1 being a clear day's haze;
+//! - `--fog DENSITY`: height fog that hides this share of what stands a scene's size away;
 //! - `--sun X,Y,Z --sun-size DEG`: the direction towards the Sun and how wide it looks;
 //! - `--plain-post`: bloom, SSAO, dither and FXAA off and a fixed exposure of 0 EV;
 //! - `--mode forward|deferred|raytraced|pathtraced`: how the scene is drawn, forward by default;
@@ -18,6 +19,7 @@ use std::time::Duration;
 
 use glam::Vec3;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_webgpu_renderer::asset::skybox::CubemapFaces;
 use kataglyphis_webgpu_renderer::render::forward::RasterPath;
 use kataglyphis_webgpu_renderer::render::fxaa::FxaaMode;
@@ -63,6 +65,7 @@ struct Options {
     far: Option<f32>,
     skybox: Option<String>,
     atmosphere: Option<f32>,
+    fog: Option<f32>,
     sun: Option<Vec3>,
     sun_size: Option<f32>,
     plain_post: bool,
@@ -117,6 +120,7 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Optio
                     Some(dir.ok_or_else(|| anyhow::anyhow!("--skybox needs a value"))?);
             }
             "--atmosphere" => options.atmosphere = Some(number("--atmosphere", args.next())?),
+            "--fog" => options.fog = Some(number("--fog", args.next())?),
             "--sun" => options.sun = Some(triple("--sun", args.next())?),
             "--sun-size" => options.sun_size = Some(number("--sun-size", args.next())?),
             "--plain-post" => options.plain_post = true,
@@ -180,6 +184,13 @@ fn apply_look(
         renderer.atmosphere = AtmosphereSettings {
             enabled: true,
             haze,
+        };
+    }
+    if let Some(density) = options.fog {
+        renderer.fog = FogSettings {
+            enabled: true,
+            density,
+            ..FogSettings::default()
         };
     }
     if let Some(sun) = options.sun {
@@ -317,9 +328,10 @@ mod tests {
     }
 
     #[test]
-    fn the_sky_and_the_sun_parse() {
+    fn the_sky_the_fog_and_the_sun_parse() {
         let options = parse(&["--atmosphere", "2", "--sun", "1,0.2,0", "--sun-size", "5"]).unwrap();
         assert_eq!(options.atmosphere, Some(2.0));
+        assert_eq!(parse(&["--fog", "0.5"]).unwrap().fog, Some(0.5));
         assert_eq!(options.sun, Some(Vec3::new(1.0, 0.2, 0.0)));
         assert_eq!(options.sun_size, Some(5.0));
         assert!(parse(&["--sun", "1,2"]).is_err());

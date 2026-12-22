@@ -21,6 +21,8 @@ const STEPS = [
   { name: 'forward', mode: 'raster', path: 'forward', clouds: false, fxaa: true },
   { name: 'deferred', mode: 'raster', path: 'deferred', clouds: false, fxaa: true },
   { name: 'clouds', mode: 'raster', path: 'deferred', clouds: true, differsFrom: 'deferred', minChanged: 0.01 },
+  // What no default draws: the computed sky, fog and temporal AA, which runs in FXAA's place.
+  { name: 'effects', mode: 'raster', path: 'forward', clouds: false, effects: true, fxaa: false, differsFrom: 'forward', minChanged: 0.2 },
   { name: 'ray traced', mode: 'ray', path: 'forward', clouds: false, differsFrom: 'forward', signature: 'ray' },
   { name: 'path traced', mode: 'path', path: 'forward', clouds: false, differsFrom: 'forward', signature: 'path', samples: 2 },
 ];
@@ -203,10 +205,11 @@ async function demoState(browser) {
 // The step's frame once the demo draws what it asked: one frame to settle, the next measured.
 async function runStep(browser, step, opts) {
   await evaluate(browser, `window.__demo.set_demo_view(${JSON.stringify(step.mode)}, ${JSON.stringify(step.path)}, ${step.clouds})`);
+  await evaluate(browser, `window.__demo.set_demo_effects(${Boolean(step.effects)})`);
   const state = await waitFor(`${step.name} drawn`, STEP_TIMEOUT_MS, async () => {
     const s = await demoState(browser);
     if (s.trace === 'failed') return { error: `the tracer failed: ${s.detail}` };
-    const done = s.drawn === step.mode && s.path === step.path && s.clouds === step.clouds && s.samples >= (step.samples || 0);
+    const done = s.drawn === step.mode && s.path === step.path && s.clouds === step.clouds && s.effects === Boolean(step.effects) && s.samples >= (step.samples || 0);
     return { ...s, done };
   });
   await readFrame(browser);
@@ -258,7 +261,7 @@ function report({ step, frame, after, m }) {
   const samples = after.samples ? `, ${after.samples} spp` : '';
   const sig = m.signature;
   const shadow = sig ? `; shadow ${(sig.shadow * 100).toFixed(3)} %, ${sig.rayLight.toFixed(1)} bright${sig.pathLight === null ? '' : `, path-traced light ${sig.pathLight.toFixed(1)} tint ${sig.pathTint.toFixed(1)} (forward tint ${sig.forwardTint.toFixed(1)})`}` : '';
-  return `${step.name}: drew ${after.drawn}/${after.path}${after.clouds ? '+clouds' : ''}${after.fxaa ? '+fxaa' : ''}${samples}, ${m.width}x${m.height} ${frame.format}, ${m.colours} colours, dominant ${(m.dominant * 100).toFixed(1)} %${changed}${shadow}`;
+  return `${step.name}: drew ${after.drawn}/${after.path}${after.clouds ? '+clouds' : ''}${after.effects ? '+effects' : ''}${after.fxaa ? '+fxaa' : ''}${samples}, ${m.width}x${m.height} ${frame.format}, ${m.colours} colours, dominant ${(m.dominant * 100).toFixed(1)} %${changed}${shadow}`;
 }
 
 // Once per browser: the read-back hook goes into every page it opens.

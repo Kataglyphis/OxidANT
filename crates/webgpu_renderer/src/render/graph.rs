@@ -62,6 +62,8 @@ pub enum Resource {
     NoiseVolume,
     /// The clouds' optical depth towards the sun, baked when the clouds or the sun change and kept.
     CloudShadow,
+    /// The share of the sun's light that reaches the fog over the view, which every pass that draws into the picture reads.
+    FogVolume,
     /// Premultiplied cloud colour and coverage, marched to `Depth`.
     CloudColor,
     /// The half-resolution march the upsample reads into `CloudColor`.

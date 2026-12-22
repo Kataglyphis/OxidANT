@@ -1,6 +1,7 @@
 //! Which frames temporal anti-aliasing resolves, where in their pixels they sample, and whether what they draw changed.
 
 use glam::{Mat4, Vec4};
+use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::temporal::TemporalView;
 
 use super::{ForwardRenderer, RasterPath};
@@ -29,6 +30,7 @@ struct Drawn {
     occlusion: (f32, f32),
     /// `None` without clouds; the parameters move with the wind.
     clouds: Option<(CloudSettings, CloudParams)>,
+    fog: FogSettings,
     trace: TraceSettings,
     /// How many draws the last read-back occlusion cull hid: one that it lets back in changes the picture.
     hidden: u32,
@@ -124,6 +126,7 @@ impl ForwardRenderer {
             clouds: clouds
                 .enabled
                 .then(|| (clouds, clouds.params_at(self.cloud_time_seconds))),
+            fog: self.fog,
             trace: self.trace_settings,
             hidden: considered.saturating_sub(drawn),
             scene: (self.temporal_state.scene, self.tracer.generation()),
@@ -150,7 +153,7 @@ mod tests {
 
     type Edit = (&'static str, fn(&mut ForwardRenderer, &GpuContext));
 
-    const EDITS: [Edit; 18] = [
+    const EDITS: [Edit; 20] = [
         ("the raster path", |r, _| {
             r.raster_path = RasterPath::Deferred;
         }),
@@ -171,6 +174,8 @@ mod tests {
         ("the clouds", |r, _| r.clouds.enabled = true),
         ("the wind", |r, _| r.cloud_time_seconds = 90.0),
         ("the clouds' march", |r, _| r.clouds.march_steps = 7),
+        ("the fog", |r, _| r.fog.enabled = true),
+        ("its density", |r, _| r.fog.density = 0.8),
         ("an instance", |r, gpu| {
             r.set_instances(gpu, 0, &[Mat4::from_translation(Vec3::X)]);
         }),

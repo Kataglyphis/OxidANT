@@ -144,6 +144,7 @@ impl ForwardRenderer {
                 noise: self.cloud_pass.noise_pending(),
                 shadow: self.cloud_pass.shadow_pending(self.cloud_shadow_key()),
             }),
+            fog: self.fog_is_shadowed(),
             bloom: self.bloom_strength > 0.0,
             ssao: self.ssao_strength > 0.0,
             histogram: self.auto_exposure,

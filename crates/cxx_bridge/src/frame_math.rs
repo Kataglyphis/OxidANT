@@ -1,9 +1,11 @@
 //! The maths of a frame the C++ engine has no copy of, in the C++ namespace `kataglyphis::oxidant::frame_math`: the
-//! viewport remap, the lens, the Model tab's transform, the clouds' drift, the Sun's radius and F12's picture, each called
-//! at most once a frame.
+//! viewport remap, the lens, the Model tab's transform, the clouds' drift, the Sun's radius, F12's picture and the fog,
+//! each called at most once a frame.
 //! Matrices are column-major in WebGPU's clip space (Y up, depth 0..1); the engine's `FrameMath.cpp` negates Y for Vulkan.
 
+use glam::{Mat4, Vec3};
 use kataglyphis_render_core::clouds::CloudSettings;
+use kataglyphis_render_core::fog::{self, FogSettings};
 use kataglyphis_render_core::lens;
 use kataglyphis_render_core::model_transform::ModelTransform;
 use kataglyphis_render_core::shot;
@@ -62,6 +64,47 @@ pub mod ffi {
         frames: u32,
     }
 
+    /// The FOG section and what a frame sees its fog with, `kataglyphis_render_core::fog`'s `FogSettings` and `FogView`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct FogView {
+        enabled: bool,
+        density: f32,
+        height: f32,
+        glow: f32,
+        /// The scene's world box, `box_min` over `box_max` for a scene with nothing in it.
+        box_min: [f32; 3],
+        box_max: [f32; 3],
+        eye: [f32; 3],
+        view: Matrix4,
+        /// The lens and the remap, in either renderer's clip Y.
+        projection: Matrix4,
+        /// How deep into the view something may shadow the Sun; 0 when nothing does.
+        reach: f32,
+        /// The share of the Sun's light a shadow takes away.
+        shade: f32,
+        /// The sky's mean radiance over its upper and its lower hemisphere.
+        sky_top: [f32; 3],
+        sky_bottom: [f32; 3],
+        /// Towards the Sun, of any length.
+        towards_sun: [f32; 3],
+        /// The Sun's colour times its radiance, where it meets the scene.
+        sun: [f32; 3],
+    }
+
+    /// `fog.slang`'s struct of this name, which says what each row is.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct FogParams {
+        air: [f32; 4],
+        sky: [f32; 4],
+        eye: [f32; 4],
+        axis: [f32; 4],
+        corner: [f32; 4],
+        across: [f32; 4],
+        down: [f32; 4],
+        to_sun: [f32; 4],
+        sun: [f32; 4],
+    }
+
     extern "Rust" {
         /// `rect` as the renderer reads it and its remap.
         fn viewport_remap(rect: ViewportRect) -> ViewportRemap;
@@ -75,6 +118,8 @@ pub mod ffi {
         fn sun_tan_radius(angular_size: f32) -> f32;
         /// F12's picture under temporal anti-aliasing, or of a screen whose path-traced mean holds `screen_samples`.
         fn shot(temporal: bool, screen_samples: u64, samples_per_frame: u32) -> Shot;
+        /// What the shaders draw a frame's fog from, its settings clamped to the editor's ranges.
+        fn fog_params(view: FogView) -> FogParams;
     }
 }
 
@@ -155,6 +200,43 @@ pub fn shot(temporal: bool, screen_samples: u64, samples_per_frame: u32) -> ffi:
     )
 }
 
+pub fn fog_params(view: ffi::FogView) -> ffi::FogParams {
+    guarded(
+        || {
+            let settings = FogSettings {
+                enabled: view.enabled,
+                density: view.density,
+                height: view.height,
+                glow: view.glow,
+            };
+            let (bottom, top) = (Vec3::from(view.box_min), Vec3::from(view.box_max));
+            let params = settings.params(&fog::FogView {
+                bounds: bottom.cmple(top).all().then_some((bottom, top)),
+                eye: view.eye.into(),
+                view: Mat4::from_cols_array(&view.view.columns),
+                projection: Mat4::from_cols_array(&view.projection.columns),
+                reach: view.reach,
+                shade: view.shade,
+                sky: [view.sky_top.into(), view.sky_bottom.into()],
+                towards_sun: view.towards_sun.into(),
+                sun: view.sun.into(),
+            });
+            ffi::FogParams {
+                air: params.air,
+                sky: params.sky,
+                eye: params.eye,
+                axis: params.axis,
+                corner: params.corner,
+                across: params.across,
+                down: params.down,
+                to_sun: params.to_sun,
+                sun: params.sun,
+            }
+        },
+        nothing,
+    )
+}
+
 fn viewport(rect: ffi::ViewportRect) -> SceneViewport {
     SceneViewport {
         x0: rect.x0,
@@ -164,7 +246,7 @@ fn viewport(rect: ffi::ViewportRect) -> SceneViewport {
     }
 }
 
-fn matrix(m: glam::Mat4) -> ffi::Matrix4 {
+fn matrix(m: Mat4) -> ffi::Matrix4 {
     ffi::Matrix4 {
         columns: m.to_cols_array(),
     }
@@ -172,7 +254,7 @@ fn matrix(m: glam::Mat4) -> ffi::Matrix4 {
 
 #[cfg(test)]
 mod tests {
-    use glam::{Mat4, Vec3, Vec4};
+    use glam::Vec4;
 
     use super::*;
 
@@ -283,6 +365,75 @@ mod tests {
             };
             assert_eq!(shot(temporal, samples, per_frame), expected);
         }
+    }
+
+    /// Each field crosses to its own place, a scene without a box as none, and the box's bottom is the fog's base.
+    #[test]
+    fn the_fog_is_render_cores() {
+        let docked = ffi::Lens {
+            fov_y_deg: 45.0,
+            frame_aspect: 1.6,
+            near_plane: 0.1,
+            far_plane: 1000.0,
+            viewport: DOCKED,
+        };
+        let eye = Vec3::new(3.0, 4.0, 9.0);
+        let seen = glam::camera::rh::view::look_at_mat4(eye, Vec3::ZERO, Vec3::Y);
+        let mut view = ffi::FogView {
+            enabled: true,
+            density: 0.5,
+            height: 0.3,
+            glow: 0.7,
+            box_min: [-3.0, -2.0, -6.0],
+            box_max: [3.0, 1.0, 6.0],
+            eye: eye.to_array(),
+            view: matrix(seen),
+            projection: lens_projection(docked),
+            reach: 40.0,
+            shade: 0.8,
+            sky_top: [0.2, 0.4, 0.8],
+            sky_bottom: [0.4, 0.2, 0.0],
+            towards_sun: [0.0, 3.0, 4.0],
+            sun: [5.0, 4.0, 3.0],
+        };
+        let expected = |view: &ffi::FogView, bounds: Option<(Vec3, Vec3)>| {
+            let settings = FogSettings {
+                enabled: true,
+                density: 0.5,
+                height: 0.3,
+                glow: 0.7,
+            };
+            settings.params(&fog::FogView {
+                bounds,
+                eye,
+                view: seen,
+                projection: mat4(view.projection),
+                reach: 40.0,
+                shade: 0.8,
+                sky: [Vec3::new(0.2, 0.4, 0.8), Vec3::new(0.4, 0.2, 0.0)],
+                towards_sun: Vec3::new(0.0, 3.0, 4.0),
+                sun: Vec3::new(5.0, 4.0, 3.0),
+            })
+        };
+        let rows = |p: ffi::FogParams| {
+            [
+                p.air, p.sky, p.eye, p.axis, p.corner, p.across, p.down, p.to_sun, p.sun,
+            ]
+        };
+        let core = |p: fog::FogParams| {
+            [
+                p.air, p.sky, p.eye, p.axis, p.corner, p.across, p.down, p.to_sun, p.sun,
+            ]
+        };
+        let file = Some((view.box_min.into(), view.box_max.into()));
+        let params = fog_params(view);
+        assert_eq!(rows(params), core(expected(&view, file)));
+        let base = params.eye[1] - params.air[1] / params.air[2];
+        assert!((base + 2.0).abs() < 1e-5, "the box's bottom, not {base}");
+        (view.box_min, view.box_max) = ([1.0; 3], [-1.0; 3]);
+        assert_eq!(rows(fog_params(view)), core(expected(&view, None)));
+        view.enabled = false;
+        assert_eq!(fog_params(view).air[0], 0.0, "clear air");
     }
 
     #[test]

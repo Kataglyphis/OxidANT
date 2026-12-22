@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use glam::Vec3;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_webgpu_renderer::render::clouds::CloudSettings;
 use kataglyphis_webgpu_renderer::render::forward::RasterPath;
 use kataglyphis_webgpu_renderer::render::fxaa::FxaaMode;
@@ -135,6 +136,12 @@ fn corner() -> RendererSettings {
             enabled: true,
             haze: 10.0,
         },
+        fog: FogSettings {
+            enabled: true,
+            density: 0.95,
+            height: 2.0,
+            glow: 0.9,
+        },
         raster_path: RasterPath::Deferred,
         fxaa: FxaaMode::Always,
         trace: TraceSettings {
@@ -187,6 +194,12 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
         atmosphere: AtmosphereSettings {
             enabled: rng.pick(&[false, true]),
             haze: rng.unit() * 10.0,
+        },
+        fog: FogSettings {
+            enabled: rng.pick(&[false, true]),
+            density: rng.unit(),
+            height: rng.unit() * 2.0,
+            glow: rng.unit(),
         },
         shadows: ShadowSettings {
             enabled: rng.pick(&[false, true]),

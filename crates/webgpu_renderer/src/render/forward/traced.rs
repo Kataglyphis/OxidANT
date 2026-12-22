@@ -59,6 +59,8 @@ pub(super) struct FrameKind {
     pub(super) path: RasterPath,
     pub(super) temporal: bool,
     pub(super) fxaa: bool,
+    /// The fog's volume is filled.
+    pub(super) fog: bool,
 }
 
 /// Whether a frame of `kind` records `pass`, with its other optional passes on.
@@ -66,6 +68,7 @@ pub(super) fn records(pass: TimedPass, kind: FrameKind) -> bool {
     match (kind.mode, pass) {
         (_, TimedPass::Fxaa) => kind.fxaa,
         (_, TimedPass::Temporal) => kind.temporal,
+        (_, TimedPass::FogVolume) => kind.fog,
         (RenderMode::Raster, TimedPass::Forward) => kind.path == RasterPath::Forward,
         (RenderMode::Raster, TimedPass::GBuffer | TimedPass::DeferredLighting) => {
             kind.path == RasterPath::Deferred
@@ -73,6 +76,7 @@ pub(super) fn records(pass: TimedPass, kind: FrameKind) -> bool {
         (RenderMode::Raster, pass) => !pass.is_traced(),
         (mode, TimedPass::RayTrace) => mode == RenderMode::RayTraced,
         (mode, TimedPass::PathTrace) => mode == RenderMode::PathTraced,
+        (_, TimedPass::DrawCull | TimedPass::ShadowCascades) => kind.fog,
         (_, pass) => matches!(
             pass,
             TimedPass::Main
@@ -169,6 +173,7 @@ impl ForwardRenderer {
             },
             temporal: self.temporal_runs(),
             fxaa: self.fxaa_filters(mode.is_traced()),
+            fog: self.fog_is_shadowed(),
         };
         if self.traced.timed_as.replace(kind) == Some(kind) {
             return;
@@ -261,6 +266,7 @@ impl ForwardRenderer {
             environment: self.ibl.generation,
             sky: (self.sky.generation(), self.sky_mode() as u32),
             clouds: cloud_shadow_shape(&self.clouds),
+            fog: view.fog,
         };
         let accumulated = self.traced.accumulation.begin(key);
         let dispatches = plan(
@@ -297,6 +303,7 @@ impl ForwardRenderer {
             sky_turn: [self.sky_yaw(), self.sun_tan_radius(), 0.0, 0.0],
             cloud_shadow_gate: [f32::from(u8::from(self.cloud_shadow_gate())), 0.0, 0.0, 0.0],
             cloud_params: self.clouds.params_at(self.cloud_time_seconds),
+            fog: view.fog,
         }
     }
 
@@ -367,6 +374,7 @@ impl ForwardRenderer {
             ibl_sampler: &ibl.fallback.sampler,
             cloud_shadow: self.cloud_pass.shadow_view(),
             sky_view: self.sky.sky_view(),
+            fog_volume: self.fog_pass.view(),
         };
         let frame = TracedFrame {
             kernel,

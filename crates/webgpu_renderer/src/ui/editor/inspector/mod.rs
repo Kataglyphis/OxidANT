@@ -2,6 +2,7 @@
 
 mod camera;
 mod clouds;
+mod fog;
 mod model;
 mod renderer;
 mod sky;

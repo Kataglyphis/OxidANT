@@ -22,6 +22,7 @@ pub mod cascades;
 pub mod clouds;
 pub mod color;
 pub mod fly_speed;
+pub mod fog;
 pub mod framing;
 pub mod frustum;
 pub mod fxaa_mode;

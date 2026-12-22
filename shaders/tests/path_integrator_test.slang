@@ -1,4 +1,5 @@
 import brdf;
+import fog;
 import kernel_vectors;
 import path_estimator;
 import path_integrator;
@@ -17,6 +18,7 @@ struct FloorScene : ITracedScene
     float4 furnace;
     float sun_t;
     float sun_tan;
+    FogParams air;
 
     bool closest(TracedSegment ray, out TracedSurface s)
     {
@@ -53,6 +55,10 @@ struct FloorScene : ITracedScene
     float sun_transmittance(float3 position)
     {
         return sun_t;
+    }
+    Fog fog()
+    {
+        return fog_unpack(air);
     }
     uint punctual_count()
     {
@@ -125,6 +131,15 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     float3 v = inputs.f32x3();
     scene.sun_t = inputs.f32();
     scene.sun_tan = inputs.f32();
+    scene.air.air = inputs.f32x4();
+    scene.air.sky = inputs.f32x4();
+    scene.air.eye = float4(camera.origin, 1.0);
+    scene.air.axis = float4(camera.direction, 0.0);
+    scene.air.corner = float4(0.0);
+    scene.air.across = float4(0.0);
+    scene.air.down = float4(0.0);
+    scene.air.to_sun = float4(scene.sun_l, 0.0);
+    scene.air.sun = float4(scene.sun_rad, 0.0);
     float2 energy = ggx_energy(dot(s.normal, v), s.roughness);
 
     VectorOutputs outputs = vector_outputs(tid.x);
@@ -150,9 +165,26 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     PathRng picked_rng = rng;
     outputs.put(picked_punctual_sample(scene, s, v, energy, picked_rng).radiance);
     outputs.put(picked_rng.dimension);
+    PathFog clear = no_path_fog();
+    outputs.put(float4(clear.left, clear.sky + clear.point.position + clear.sun.radiance));
+    PathRng fog_rng = rng;
+    PathFog misty = path_fog(scene, normalize(s.position - camera.origin), true, s.position, fog_rng);
+    outputs.put(float4(misty.left, misty.sky));
+    outputs.put(misty.point.position);
+    outputs.put(misty.sun.radiance);
+    outputs.put(misty.sun.l);
+    outputs.put(fog_rng.dimension);
+    PathRng sky_rng = rng;
+    PathFog before_sky = path_fog(scene, camera.direction, false, s.position, sky_rng);
+    outputs.put(float4(before_sky.left, before_sky.sky));
     PathRng event_rng = rng;
-    outputs.put(next_event(scene, s, v, energy, event_rng));
+    outputs.put(next_event(scene, s, true, v, energy, float3(1.0), clear, event_rng));
     outputs.put(event_rng.dimension);
+    PathRng both_rng = rng;
+    outputs.put(next_event(scene, s, true, v, energy, float3(0.5, 0.25, 0.125), misty, both_rng));
+    PathRng fog_only_rng = rng;
+    outputs.put(next_event(scene, s, false, v, energy, float3(1.0), misty, fog_only_rng));
+    outputs.put(fog_only_rng.dimension);
     TracedSurface white = furnace_surface(scene, s);
     outputs.put(float4(white.albedo.x, white.emissive.x, white.metallic, white.roughness));
     outputs.put(float(white.unlit));

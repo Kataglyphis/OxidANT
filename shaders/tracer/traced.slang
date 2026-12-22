@@ -1,6 +1,7 @@
 import brdf;
 import bvh_traverse;
 import camera_ray;
+import fog;
 import hdr_safe;
 import noise;
 import path_estimator;
@@ -54,13 +55,17 @@ float4 ray_trace_pixel(uint2 pixel)
     if (hit.instance == TRACE_NO_HIT)
         return float4(0.0, 0.0, 0.0, FAR_DEPTH);
     TracedSurface s = shade_hit(ray, hit);
-    if (s.unlit)
-        return float4(s.albedo, ndc_depth(ray, hit));
-    float3 v = -ray.direction;
-    // The fit once per hit: every light and the ambient share it.
-    float2 energy = ggx_energy(dot(s.normal, v), s.roughness);
-    float turn = (float(bayer_rank(pixel)) + 0.5) / 64.0;
-    return float4(direct_light(s, v, energy, turn) + traced_ambient(s, v, energy) + s.emissive, ndc_depth(ray, hit));
+    float3 color = s.albedo;
+    if (!s.unlit)
+    {
+        float3 v = -ray.direction;
+        // The fit once per hit: every light and the ambient share it.
+        float2 energy = ggx_energy(dot(s.normal, v), s.roughness);
+        float turn = (float(bayer_rank(pixel)) + 0.5) / 64.0;
+        color = direct_light(s, v, energy, turn) + traced_ambient(s, v, energy) + s.emissive;
+    }
+    TracerFogVolume volume;
+    return float4(fogged(volume, fog_unpack(traceFrame.fog), color, s.position), ndc_depth(ray, hit));
 }
 
 [shader("compute")]

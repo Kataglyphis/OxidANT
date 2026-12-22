@@ -7,6 +7,7 @@ mod computed_sky;
 mod culling;
 mod deferred;
 mod environment;
+mod fog;
 mod frame;
 mod frame_graph;
 mod light_grid;
@@ -32,6 +33,7 @@ mod upload;
 
 use glam::{Mat4, Vec3, Vec4};
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::sun::SunSettings;
 
 use crate::context::GpuContext;
@@ -58,6 +60,7 @@ use culling::Culling;
 use deferred::DeferredResources;
 pub use deferred::RasterPath;
 use environment::IblBinding;
+use fog::FogPass;
 use frame::FrameBinding;
 use light_grid::LightResources;
 use main_pass::MainPipelines;
@@ -116,6 +119,8 @@ pub struct ForwardRenderer {
     temporal_state: TemporalState,
     /// The cloud noise, march and target, which the tonemap composites.
     cloud_pass: CloudPass,
+    /// The fog's volume, which every pass that draws into the picture reads.
+    fog_pass: FogPass,
     /// The tonemap and FXAA WGSL every tonemap pass this renderer draws with is built from: shipped, or the last reload's.
     tonemap_shaders: TonemapShaders,
     culling: Culling,
@@ -123,6 +128,8 @@ pub struct ForwardRenderer {
     deferred: Option<DeferredResources>,
     primitives: Vec<GpuPrimitive>,
     scene_bounds: Option<(Vec3, Vec3)>,
+    /// Those of the last upload, which the fog lies in: no animation moves them.
+    rest_bounds: Option<(Vec3, Vec3)>,
     /// The material textures of the last `upload_scene`, and how far each has streamed.
     textures: MaterialTextures,
     /// Whether material textures upload whole or as a tail that sharpens with the camera.
@@ -175,6 +182,8 @@ pub struct ForwardRenderer {
     pub skybox_enabled: bool,
     /// The sky computed from the Sun and the air in place of the cube map; it then lights the scene too.
     pub atmosphere: AtmosphereSettings,
+    /// Height fog over the scene's bottom, off by default; its volume is made the first frame it is on.
+    pub fog: FogSettings,
     /// Where the Model tab places the uploaded scene; an upload resets it.
     pub model_transform: ModelTransform,
     /// The clip [`Self::advance_animation`] plays, how fast and from where; an upload starts the first one over.
@@ -205,7 +214,8 @@ impl ForwardRenderer {
     pub fn new(gpu: &GpuContext, width: u32, height: u32) -> Self {
         let device = &gpu.device;
         let shader = main_pass::create_forward_shader(device);
-        let frame = FrameBinding::new(device);
+        let fog_pass = FogPass::new(device);
+        let frame = FrameBinding::new(device, fog_pass.view());
         let ibl = IblBinding::new(device);
         let shadow = ShadowResources::new(device, &shader, &frame.layout);
         let punctual_shadow = PunctualShadowResources::new(device, &shadow.view_layout);
@@ -216,7 +226,7 @@ impl ForwardRenderer {
         let post = PostChain::new(gpu);
         Self {
             main,
-            sky: SkyResources::new(gpu),
+            sky: SkyResources::new(gpu, fog_pass.view()),
             shadow,
             punctual_shadow,
             frame,
@@ -228,11 +238,13 @@ impl ForwardRenderer {
             post,
             temporal_state: TemporalState::default(),
             cloud_pass: CloudPass::new(device),
+            fog_pass,
             tonemap_shaders: TonemapShaders::shipped(),
             culling: Culling::new(device),
             deferred: None,
             primitives: Vec::new(),
             scene_bounds: None,
+            rest_bounds: None,
             textures: MaterialTextures::default(),
             texture_streaming: TextureStreaming::default(),
             animation: SceneAnimation::default(),
@@ -258,6 +270,7 @@ impl ForwardRenderer {
             frustum_culling: true,
             skybox_enabled: true,
             atmosphere: AtmosphereSettings::default(),
+            fog: FogSettings::default(),
             model_transform: ModelTransform::default(),
             playback: Playback::default(),
             raster_path: RasterPath::Forward,
@@ -439,6 +452,7 @@ impl ForwardRenderer {
         }
         self.textures = textures;
         self.recompute_scene_bounds();
+        self.rest_bounds = self.scene_bounds;
     }
 
     /// Renders the scene HDR->tonemap into `output_view`, which must be `width` x `height`; the scene at [`Self::render_scale`].

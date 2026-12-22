@@ -114,6 +114,20 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The clouds march before the exposure and bloom rows on every frame, as in the C++ engine.
 - `temporal.rs` holds still, panned and moved edges to their exact coverage. `headless_render` takes `--temporal N`.
 
+### Added (2026-12-22, height fog)
+
+- **Fog lies over the scene's bottom, and the Sun's shafts stand in it**, in both renderers and every mode. The Sky tab's
+  FOG section sets `ForwardRenderer::fog`: how much it hides, how high it reaches and how much brighter it is towards the
+  Sun, all measured in the scene's own size. Off by default.
+- `fog.slang` has a closed form for the air along a ray, with a vector kernel on both targets, and the new `FogVolume`
+  pass, with its own row in the timing panel, fills a volume with how much of it the Sun reaches past the cascades and
+  the clouds. Ray-traced frames draw the cascades for it. The path tracer draws a point of the fog and asks a ray there.
+- `kataglyphis_render_core::fog` packs what the passes read; `cxx_bridge::frame_math::fog_params` hands it to the C++ engine.
+- `fog.rs` holds each mode to the closed form and the volume's shafts to the path tracer's. `headless_render` takes
+  `--fog DENSITY`.
+- The web demo's browser check draws a sixth view, with the computed sky, fog and temporal AA on, so Chrome compiles what
+  no default shows.
+
 ### Fixed (2026-12-22, path-traced shots)
 
 - **F12 saved one noisy frame of a path-traced scene and started the screen's mean over.** `ForwardRenderer::render_shot` now

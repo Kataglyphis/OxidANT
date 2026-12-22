@@ -32,7 +32,7 @@ const BRIDGE_FILES: [&str; 14] = [
 ];
 
 /// Everything C++ can call, over every file.
-const BRIDGED_FUNCTIONS: [&str; 59] = [
+const BRIDGED_FUNCTIONS: [&str; 60] = [
     "advanced",
     "another",
     "begin",
@@ -43,6 +43,7 @@ const BRIDGED_FUNCTIONS: [&str; 59] = [
     "default_scene_settings",
     "find_photo_sun",
     "fit_cascades",
+    "fog_params",
     "follow",
     "frame_scene",
     "lens_projection",

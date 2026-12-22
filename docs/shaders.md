@@ -262,6 +262,20 @@ as bright as ten times its light, to what a camera sees alone: the directional S
 above the air, whose dimmed and reddened light `Atmosphere::sunlight` returns, none once it has set. The maps are baked
 once with the sun towards +X, and lookups turn as the photo's do (`photo_sky.slang`).
 
+`shaders/common/fog.slang` is both renderers' height fog, which lies over the scene's bottom and thins with height by e.
+`kataglyphis_render_core::fog` packs the settings, the scene's box, the view, the sky's light and the Sun into
+`FogParams`, the last member of every pass's uniforms. `fogged` is all a pass calls: the forward and deferred lighting,
+unlit surfaces, glass, the sky and both tracers. The air along a ray has a closed form (`fog_optical_depth`), so nothing
+marches there. What it hides it replaces with the sky's light and the Sun's, scattered once (`fog_glow`). Only how much
+of the way the Sun reaches needs shadows: `fog_column` walks one column of a volume of 160 by 96 by 64 texels away from
+the eye and stores the mean of that share, weighed by the light each slice sends to the eye. Its slices grow with the
+distance (`fog_slice_depth`), and four samples a slice at different places in the texel hide their steps.
+`shaders/forward/fog_volume.slang` fills the volume from the cascades and the clouds' shadow when either is there. It
+shares the frame's uniforms and shadows with the lit passes through `frame_sun.slang`. Past the volume's reach the Sun
+counts as reaching all of the fog. The path tracers have no volume: `path_fog` draws one point on the way from the eye
+(`fog_drawn_distance`) and asks one shadow ray there. `crates/webgpu_renderer/tests/fog.rs` holds every mode to the
+closed form and the volume's shafts to the path tracer's.
+
 `shaders/common/sun_mask.slang` leaves a sky's sun out of both renderers' IBL bake, so the directional Sun alone lights
 with it (BeschleunigerBallett's owner, 2026-11-25). `ibl.slang` draws the environment cube twice: `fs_find_sun`
 reads the first one's mips into a 2x1 target, the sun's direction and the ring around it, and the second
@@ -351,7 +365,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `sky_view` and `temporal` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `sky_view`, `temporal` and `fog` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

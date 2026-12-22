@@ -3,6 +3,7 @@ from dataclasses import replace
 
 import shader_model as sm
 import shader_model_estimator as se
+import shader_model_fog as sf
 import shader_model_path as sp
 from shader_vector_format import (
     CHAINED,
@@ -23,8 +24,13 @@ def scene_of(i: Values) -> sp.FloorScene:
     floor = sp.TracedSurface(sm.Vec(0.0, 0.0, 0.0), sm.Vec(0.0, 1.0, 0.0), sm.vec3(i["normal"]), sm.vec3(i["albedo"]),
                              sm.vec3(i["emissive"]), one(i, "metallic"), one(i, "roughness"), word(i, "unlit") != 0)
     light = sp.unpack_punctual_light(*(sm.Vec(*i[f"light_{row}"]) for row in "abcd"))
+    air, sky = sm.Vec(*i["fog_air"]), sm.Vec(*i["fog_sky"])
+    # The path tracer reads no volume, so nothing of the picture's corners.
+    aside = sm.Vec(0.0, 0.0, 0.0, 0.0)
+    fog = sf.Fog(air.x, air.y, air.z, air.w, sky.xyz, sky.w, sm.vec3(i["origin"]), sm.Real(1.0), sm.vec3(i["direction"]),
+                 aside, aside, aside, sm.vec3(i["sun_l"]), sm.vec3(i["sun_rad"]))
     return sp.FloorScene(floor, sm.vec3(i["sun_l"]), sm.vec3(i["sun_rad"]), light, word(i, "lights"),
-                         sm.Vec(*i["furnace"]), one(i, "sun_t"), one(i, "sun_tan"))
+                         sm.Vec(*i["furnace"]), one(i, "sun_t"), one(i, "sun_tan"), fog)
 
 
 def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
@@ -37,7 +43,12 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
     punctual = sp.punctual_sample(s, v, scene.light)
     drawn, drawn_rng = sp.drawn_sun_direction(scene, rng)
     picked, picked_rng = sp.picked_punctual_sample(scene, s, v, rng)
-    lit, event_rng = sp.next_event(scene, s, v, rng)
+    clear, ones = sp.no_path_fog(), sm.Vec(1.0, 1.0, 1.0)
+    misty, fog_rng = sp.path_fog(scene, sm.normalize(s.position - camera.origin), s.position, rng)
+    before_sky, _ = sp.path_fog(scene, camera.direction, None, rng)
+    lit, event_rng = sp.next_event(scene, s, v, ones, clear, rng)
+    both, _ = sp.next_event(scene, s, v, sm.Vec(0.5, 0.25, 0.125), misty, rng)
+    fog_only, fog_only_rng = sp.next_event(scene, None, v, ones, misty, rng)
     white = sp.furnace_surface(scene, s)
     radiance, path_rng, depth_hit, depth_position = sp.trace_path(
         scene, camera, word(i, "max_bounces"), rng, word(i, "probe") != 0)
@@ -58,8 +69,18 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
         "shadowed.punctual": flat(sp.shadowed(scene, punctual)),
         "picked_punctual_sample.radiance": flat(picked.radiance),
         "picked_punctual_sample.dimension": [picked_rng.dimension],
+        "no_path_fog": [1.0, 0.0, 0.0, 0.0],
+        "path_fog": flat(misty.left, misty.sky),
+        "path_fog.position": flat(misty.position),
+        "path_fog.sun": flat(misty.sun.radiance),
+        "path_fog.sun_l": flat(misty.sun.l),
+        "path_fog.dimension": [fog_rng.dimension],
+        "path_fog.before_sky": flat(before_sky.left, before_sky.sky),
         "next_event": flat(lit),
         "next_event.dimension": [event_rng.dimension],
+        "next_event.in_fog": flat(both),
+        "next_event.fog_alone": flat(fog_only),
+        "next_event.fog_alone_dimension": [fog_only_rng.dimension],
         "furnace_surface": flat(white.albedo.x, white.emissive.x, white.metallic, white.roughness),
         "furnace_surface.unlit": [float(white.unlit)],
         "path_miss": flat(sp.path_miss(scene, camera.origin, camera.direction, 0)),
@@ -80,8 +101,9 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
         "light_d": [0.85, 0.0, 0.0, 0.0], "lights": [1], "furnace": [0.0, 0.0, 0.5, 0.0],
         "origin": [0.0, 1.5, 3.0], "direction": unit(0.1, -0.5, -0.8), "tmax": [100.0], "max_bounces": [4],
         "rng": [12345, 3, 0], "probe": [0], "position": [0.2, 0.0, -0.4], "v": unit(0.1, 0.7, 0.6), "sun_t": [1.0],
-        "sun_tan": [0.0],
+        "sun_tan": [0.0], "fog_air": [0.0, 0.0, 1.0, 0.0], "fog_sky": [0.0, 0.0, 0.0, 0.0],
     }
+    fog: Values = {"fog_air": [0.2, 0.75, 0.5, 0.0], "fog_sky": [0.4, 0.5, 0.7, 0.6]}
     rows: list[tuple[str, Values]] = [
         ("a camera ray hits the floor, the sun and a point light light it, the bounce sees the sky", {}),
         ("a camera ray that misses sees the camera sky", {"direction": unit(0.2, 0.6, -0.7)}),
@@ -113,6 +135,13 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
         ("a smooth metal floor", {"metallic": [1.0], "roughness": [0.1]}),
         ("a shading normal tilted towards the view lights by itself", {"normal": unit(0.2, 0.9, 0.3)}),
         ("a shading normal tilted away from the view: the face normal shades", {"normal": unit(0.0, 0.1, -1.0)}),
+        ("fog before the floor: it hides some of it, glows with the sky and the sun, and draws its point first", fog),
+        ("fog before the sky", {**fog, "direction": unit(0.2, 0.6, -0.7)}),
+        ("fog before an unlit floor", {**fog, "unlit": [1]}),
+        ("fog in the wall's shadow", {**fog, "sun_l": unit(0.8, 0.5, 0.2)}),
+        ("fog under half the sun, which has a size", {**fog, "sun_t": [0.5], "sun_tan": [0.05], "rng": [99, 4, 0]}),
+        ("a furnace has no fog", {**fog, "furnace": [1.0, 0.0, 0.5, 1.0]}),
+        ("a depth probe passes no fog", {**fog, "probe": [1]}),
     ]
     draw = Draw(15)
     for index in range(3):
@@ -124,7 +153,7 @@ MODULES = [
     Module("path_integrator", ports(
         "normal:3 albedo:3 emissive:3 metallic roughness unlit/u32 sun_l:3 sun_rad:3 light_a:4 light_b:4 light_c:4 light_d:4 "
         "lights/u32 furnace:4 origin:3 direction:3 tmax max_bounces/u32 rng:3/u32 probe/u32 position:3 v:3 sun_t "
-        "sun_tan"), [
+        "sun_tan fog_air:4 fog_sky:4"), [
         out("no_surface", 4, CHAINED), out("unlit_sample", 4, CHAINED), out("unlit_sample.l", 3, CHAINED),
         out("sun_sample.radiance", 3, CHAINED), out("sun_sample.l", 3, CHAINED), out("sun_sample.distance", 1, CHAINED),
         out("sun_light_sample.radiance", 3, CHAINED), out("drawn_sun_direction", 3, CHAINED),
@@ -132,7 +161,12 @@ MODULES = [
         out("punctual_sample.l", 3, CHAINED),
         out("punctual_sample.distance", 1, CHAINED), out("shadowed", 3, CHAINED), out("shadowed.punctual", 3, CHAINED),
         out("picked_punctual_sample.radiance", 3, CHAINED), out("picked_punctual_sample.dimension", 1),
-        out("next_event", 3, CHAINED), out("next_event.dimension", 1), out("furnace_surface", 4, CHAINED),
+        out("no_path_fog", 4, CHAINED), out("path_fog", 4, CHAINED), out("path_fog.position", 3, (1e-4, 1e-3)),
+        out("path_fog.sun", 3, CHAINED), out("path_fog.sun_l", 3, CHAINED), out("path_fog.dimension", 1),
+        out("path_fog.before_sky", 4, CHAINED),
+        out("next_event", 3, CHAINED), out("next_event.dimension", 1), out("next_event.in_fog", 3, CHAINED),
+        out("next_event.fog_alone", 3, CHAINED), out("next_event.fog_alone_dimension", 1),
+        out("furnace_surface", 4, CHAINED),
         out("furnace_surface.unlit", 1, CHAINED), out("path_miss", 3, CHAINED), out("path_miss.bounce", 3, CHAINED),
         out("no_depth", 1), out("trace_path", 3, CHAINED), out("trace_path.dimension", 1), out("trace_path.depth_hit", 1),
         out("trace_path.depth_position", 3, CHAINED),
@@ -141,5 +175,6 @@ MODULES = [
         "light unlit", "no punctual light", "a later light picked", "an earlier light kept",
         "one light stands for a stretch", "directional light", "ranged light", "spot light",
         "the furnace has no lights", "furnace sky", "camera sky", "bounce sky", "depth probed", "unlit surface",
-        "the face normal shades", "a hard sun draws no number", "a point of the sun's disk"}),
+        "the face normal shades", "a hard sun draws no number", "a point of the sun's disk", "fog before the sky",
+        "fog before a surface"}),
 ]

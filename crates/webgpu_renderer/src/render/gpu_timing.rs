@@ -19,6 +19,8 @@ pub enum TimedPass {
     PunctualShadows,
     /// The clouds' sun-space optical depth (one compute pass; each frame the wind blows, else when clouds or sun move).
     CloudShadow,
+    /// The sun's light in the fog over the view, from the cascades and the clouds' shadow (one compute pass; only with fog on).
+    FogVolume,
     /// The scene draw: the one of `Forward`, `GBuffer` + `DeferredLighting`, `RayTrace` or `PathTrace` that ran.
     /// No stamps of its own: it spans its nested scopes, from the first one's begin to the last one's end.
     Main,
@@ -56,11 +58,12 @@ pub enum TimedPass {
 impl TimedPass {
     /// Every pass in record order, `Main` before the scopes it spans: a raster frame's skip the traced passes, a
     /// traced frame's skip shadows to SSAO. Iteration order is the reporting order.
-    pub const ALL: [TimedPass; 19] = [
+    pub const ALL: [TimedPass; 20] = [
         TimedPass::DrawCull,
         TimedPass::ShadowCascades,
         TimedPass::PunctualShadows,
         TimedPass::CloudShadow,
+        TimedPass::FogVolume,
         TimedPass::Main,
         TimedPass::GBuffer,
         TimedPass::Ssao,
@@ -84,6 +87,7 @@ impl TimedPass {
             TimedPass::ShadowCascades => "ShadowCascades",
             TimedPass::PunctualShadows => "PunctualShadows",
             TimedPass::CloudShadow => "CloudShadow",
+            TimedPass::FogVolume => "FogVolume",
             TimedPass::Main => "Main",
             TimedPass::Forward => "Forward",
             TimedPass::OcclusionCull => "OcclusionCull",
@@ -110,6 +114,7 @@ impl TimedPass {
             TimedPass::ShadowCascades => "Shadow cascades",
             TimedPass::PunctualShadows => "Point/spot shadows",
             TimedPass::CloudShadow => "Cloud shadow",
+            TimedPass::FogVolume => "Fog volume",
             TimedPass::Main => "Main (raster/traced)",
             TimedPass::Forward => "  Forward + sky",
             TimedPass::OcclusionCull => "Occlusion cull",
@@ -168,6 +173,7 @@ impl TimedPass {
             TimedPass::Main => 16,
             TimedPass::CloudShadow => 17,
             TimedPass::Temporal => 18,
+            TimedPass::FogVolume => 19,
         }
     }
 }

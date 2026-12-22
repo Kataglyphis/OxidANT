@@ -660,7 +660,7 @@ fn the_accumulation_starts_over_whenever_a_premise_changes() {
         return;
     };
     rig.renderer.trace_settings.max_bounces = 2;
-    let changes: [Premise; 16] = [
+    let changes: [Premise; 17] = [
         ("the camera", |r| r.camera.yaw_deg += 1.0),
         ("the viewport", |r| r.camera.viewport.x0 = 0.2),
         ("the sun's direction", |r| {
@@ -687,6 +687,7 @@ fn the_accumulation_starts_over_whenever_a_premise_changes() {
         }),
         ("the computed sky", |r| r.renderer.atmosphere.enabled = true),
         ("its haze", |r| r.renderer.atmosphere.haze += 1.0),
+        ("the fog", |r| r.renderer.fog.enabled = true),
         ("an explicit reset", |r| r.renderer.reset_accumulation()),
         ("a raster frame", |r| drop(r.frames(RenderMode::Raster, 1))),
         ("a ray-traced frame", |r| {

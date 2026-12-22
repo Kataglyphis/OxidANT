@@ -4,6 +4,7 @@
 use egui::Pos2;
 use glam::Vec3;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::fog::FogSettings;
 
 use super::*;
 use crate::render::model_transform::ModelTransform;
@@ -169,6 +170,36 @@ fn the_sky_tab_picks_the_computed_sky_and_its_haze() {
     assert!((haze - 5.0).abs() < 0.1, "{haze}");
     click_text(&mut studio, "Photo");
     assert!(!studio.settings.atmosphere.enabled);
+}
+
+/// The digits stand in the slider's middle, so a click on them takes half the range.
+#[test]
+fn the_sky_tab_switches_the_fog_and_sets_its_three_rows() {
+    let mut studio = Harness::new((1600.0, 1100.0), 1.0);
+    studio.editor.select(SceneObject::Skybox);
+    studio.frame(Vec::new());
+    let digits = ["0.40", "0.20", "0.60"].map(|shown| {
+        let rect = studio.text_rect(shown);
+        rect.unwrap_or_else(|| panic!("no row shows {shown}"))
+            .center()
+    });
+    studio.frame(click(digits[0].x, digits[0].y));
+    assert_eq!(
+        studio.settings.fog,
+        FogSettings::default(),
+        "no fog to set yet"
+    );
+    let knob = switch_of(&mut studio, "FOG");
+    studio.frame(click(knob.x, knob.y));
+    assert!(studio.settings.fog.enabled);
+    for digits in digits {
+        studio.frame(click(digits.x, digits.y));
+    }
+    let fog = studio.settings.fog;
+    let halves = [(fog.density, 0.475), (fog.height, 1.01), (fog.glow, 0.45)];
+    for (value, half) in halves {
+        assert!((value - half).abs() < 0.02, "{fog:?}");
+    }
 }
 
 #[test]

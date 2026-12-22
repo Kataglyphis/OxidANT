@@ -111,6 +111,8 @@ pub(super) struct ShadowResources {
     pub(super) view_layout: wgpu::BindGroupLayout,
     pub(super) cascade_matrices: [Mat4; CASCADE_COUNT],
     pub(super) cascade_splits: [f32; 4],
+    /// The view depth the last cascade ends at.
+    pub(super) reach: f32,
     pub(super) bias_scales: [f32; CASCADE_COUNT],
     /// The camera's forward axis the splits are measured on.
     pub(super) view_dir: Vec3,
@@ -174,6 +176,7 @@ impl ShadowResources {
             cascade_matrices: [Mat4::IDENTITY; CASCADE_COUNT],
             // z, w (tile counts) are written per frame by `write_frame_uniforms`.
             cascade_splits: [10.0, 30.0, 0.0, 0.0],
+            reach: 0.0,
             bias_scales: [1.0; CASCADE_COUNT],
             view_dir: Vec3::NEG_Z,
             caster_bundles: None,
@@ -271,7 +274,8 @@ impl ForwardRenderer {
             self.ensure_shadow_caster_bundles(&gpu.device, count);
             self.encode_cascade_passes(encoder, count);
         }
-        if self.punctual_shadow_faces() > 0 {
+        // A traced frame draws the cascades for its fog alone; its punctual lights ask rays.
+        if self.punctual_shadow_faces() > 0 && !self.drawn_mode().is_traced() {
             self.encode_punctual_shadow_faces(encoder);
         }
     }
@@ -365,6 +369,7 @@ impl ForwardRenderer {
         let fit = fit_cascades(&lens, light_dir, &self.shadows, self.scene_bounds);
         // z, w (tile counts) are written per frame by `write_frame_uniforms`.
         self.shadow.cascade_splits = [fit.splits[0], fit.splits[1], 0.0, 0.0];
+        self.shadow.reach = fit.splits[CASCADE_COUNT - 1];
         self.shadow.cascade_matrices = fit.matrices;
         self.shadow.bias_scales = fit.bias_scales;
         self.shadow.view_dir = fit.view_dir;

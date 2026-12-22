@@ -1,7 +1,7 @@
 //! The frame's CPU prologue and epilogue: per-frame uniforms, the camera view, submit and readbacks.
 
 use glam::{Mat4, Vec3};
-use kataglyphis_render_core::{lens, sun};
+use kataglyphis_render_core::{fog::FogParams, lens, sun};
 
 use super::cloud_pass::placeholder;
 use super::frame_graph::{FramePass, FramePlan};
@@ -39,20 +39,23 @@ struct FrameUniforms {
     cloud_shadow_gate: [f32; 4],
     /// The clouds as the cloud march packs them, which `cloud_unpack` reads in the shader.
     cloud_params: CloudParams,
+    fog: FogParams,
 }
 
-/// Group 2 of the forward and shadow layouts: the per-frame uniforms, SSAO's occlusion and the cloud-shadow map.
+/// Group 2 of the forward and shadow layouts: the per-frame uniforms, SSAO's occlusion, the cloud-shadow map and the fog's
+/// volume.
 pub(super) struct FrameBinding {
     /// Read only to build the forward and shadow pipeline layouts.
     pub(super) layout: wgpu::BindGroupLayout,
-    uniform_buffer: wgpu::Buffer,
+    pub(super) uniform_buffer: wgpu::Buffer,
     /// What a frame without SSAO binds, its strength then zero.
     no_occlusion: wgpu::TextureView,
     pub(super) bind_group: wgpu::BindGroup,
 }
 
 impl FrameBinding {
-    pub(super) fn new(device: &wgpu::Device) -> Self {
+    /// `fog` is bound until the first [`Self::bind_inputs`], and never read before it.
+    pub(super) fn new(device: &wgpu::Device, fog: &wgpu::TextureView) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("frame_bind_group_layout"),
             entries: &[
@@ -60,6 +63,13 @@ impl FrameBinding {
                 bind_layout::texture_2d(1, wgpu::ShaderStages::FRAGMENT, true),
                 // r32float, which core WebGPU does not filter: the shader blends its four texels itself.
                 bind_layout::texture_2d(2, wgpu::ShaderStages::FRAGMENT, false),
+                bind_layout::texture(
+                    3,
+                    wgpu::ShaderStages::FRAGMENT,
+                    wgpu::TextureSampleType::Float { filterable: true },
+                    wgpu::TextureViewDimension::D3,
+                    false,
+                ),
             ],
         });
         let uniform_buffer = buffer_desc::uniform(
@@ -77,8 +87,7 @@ impl FrameBinding {
             device,
             &layout,
             &uniform_buffer,
-            &no_occlusion,
-            &no_cloud_shadow,
+            [&no_occlusion, &no_cloud_shadow, fog],
         );
         Self {
             layout,
@@ -88,19 +97,20 @@ impl FrameBinding {
         }
     }
 
-    /// Binds `occlusion`, the pool's this frame, or the placeholder on a frame without SSAO, and the cloud-shadow map.
+    /// Binds `occlusion`, the pool's this frame, or the placeholder on a frame without SSAO, the cloud-shadow map and the fog's
+    /// volume.
     pub(super) fn bind_inputs(
         &mut self,
         device: &wgpu::Device,
         occlusion: Option<&wgpu::TextureView>,
         cloud_shadow: &wgpu::TextureView,
+        fog: &wgpu::TextureView,
     ) {
         self.bind_group = frame_bind_group(
             device,
             &self.layout,
             &self.uniform_buffer,
-            occlusion.unwrap_or(&self.no_occlusion),
-            cloud_shadow,
+            [occlusion.unwrap_or(&self.no_occlusion), cloud_shadow, fog],
         );
     }
 }
@@ -109,8 +119,7 @@ fn frame_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     uniform_buffer: &wgpu::Buffer,
-    occlusion: &wgpu::TextureView,
-    cloud_shadow: &wgpu::TextureView,
+    [occlusion, cloud_shadow, fog]: [&wgpu::TextureView; 3],
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("frame_bind_group"),
@@ -128,6 +137,10 @@ fn frame_bind_group(
                 binding: 2,
                 resource: wgpu::BindingResource::TextureView(cloud_shadow),
             },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(fog),
+            },
         ],
     })
 }
@@ -142,6 +155,7 @@ pub(super) struct FrameView {
     pub(super) projection: Mat4,
     pub(super) frustum: Frustum,
     pub(super) eye: Vec3,
+    pub(super) fog: FogParams,
 }
 
 impl ForwardRenderer {
@@ -169,6 +183,7 @@ impl ForwardRenderer {
         self.apply_model_transform(gpu);
         // Before the plan: whether the noise still has to be filled decides its row.
         self.ensure_cloud_march(gpu);
+        self.ensure_fog_volume(gpu);
         let plan = self.plan_frame(gpu, tonemap.output_format(), ((width, height), output));
         self.prepare_traced();
         self.prepare_clouds(gpu);
@@ -212,7 +227,8 @@ impl ForwardRenderer {
     ) -> FrameView {
         let aspect = width as f32 / height as f32;
         let view = camera.view();
-        let projection = self.begin_temporal(view, camera.projection(aspect), (width, height));
+        let lens = camera.projection(aspect);
+        let projection = self.begin_temporal(view, lens, (width, height));
         let view_proj = projection * view;
         let frustum = Frustum::from_view_proj(&view_proj);
         self.post
@@ -227,6 +243,7 @@ impl ForwardRenderer {
             projection,
             frustum,
             eye: camera.eye(),
+            fog: self.fog_params(camera, lens),
         }
     }
 
@@ -271,6 +288,7 @@ impl ForwardRenderer {
             ],
             cloud_shadow_gate: [f32::from(u8::from(self.cloud_shadow_gate())), 0.0, 0.0, 0.0],
             cloud_params: self.clouds.params_at(self.cloud_time_seconds),
+            fog: view.fog,
         };
         gpu.queue.write_buffer(
             &self.frame.uniform_buffer,
@@ -335,7 +353,8 @@ mod wgsl_layout {
                 shadow_bias_scale,
                 ambient_occlusion,
                 cloud_shadow_gate,
-                cloud_params
+                cloud_params,
+                fog
             }),
             &wgsl("forward.wgsl"),
             "FrameUniforms_std140_0",

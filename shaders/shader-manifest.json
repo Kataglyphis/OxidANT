@@ -102,6 +102,15 @@
       ]
     },
     {
+      "_comment": "The fog's volume of the sun's light, filled before the passes that draw into the picture (WGSL emit).",
+      "file": "forward/fog_volume.slang",
+      "entry": "cs_fog_volume",
+      "stage": "compute",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
       "_comment": "Procedural sky: WGSL for Rust/WebGPU; vs_vulkan_main and fs_main's SPIR-V are BeschleunigerBallett's, guarded here.",
       "file": "sky/sky.slang",
       "entry": "vs_main",
@@ -651,6 +660,15 @@
       ]
     },
     {
+      "file": "tests/fog_test.slang",
+      "entry": "fog_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/cascade_visibility_test.slang",
       "entry": "cascade_visibility_test_main",
       "stage": "compute",
@@ -795,6 +813,11 @@
     {
       "src": "forward/forward.slang",
       "out": "forward.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "forward/fog_volume.slang",
+      "out": "fog_volume.wgsl",
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {
@@ -988,6 +1011,11 @@
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {
+      "src": "tests/fog_test.slang",
+      "out": "fog_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
       "src": "tests/cascade_visibility_test.slang",
       "out": "cascade_visibility_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
@@ -1041,6 +1069,17 @@
       "where the Rust bind group layout declares TextureSampleType::Depth.",
       "Patch the emitted declaration(s) until slangc gains a depth-texture",
       "control (checked 2026-07-31: no such control exists yet)."
+    ],
+    "fog_volume.wgsl": [
+      {
+        "pattern": "(var shadowMap_\\w+\\s*:\\s*)texture_2d_array<f32>",
+        "replacement": "${1}texture_depth_2d_array"
+      },
+      {
+        "_comment": "textureLoad on texture_depth_2d_array returns f32 directly, so the trailing .x goes.",
+        "pattern": "(textureLoad\\(\\(shadowMap_\\w+\\), \\(\\(\\w+\\)\\)\\.xy, i32\\(\\(\\(\\w+\\)\\)\\.z\\), \\(\\(\\w+\\)\\)\\.w\\))\\.x",
+        "replacement": "${1}"
+      }
     ],
     "forward.wgsl": [
       {

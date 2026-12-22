@@ -94,8 +94,12 @@ impl ForwardRenderer {
             });
         post.ssao.bind(&gpu.device, ssao);
         let occlusion = targets.get(Resource::Ambient);
-        self.frame
-            .bind_inputs(&gpu.device, occlusion, self.cloud_pass.shadow_view());
+        self.frame.bind_inputs(
+            &gpu.device,
+            occlusion,
+            self.cloud_pass.shadow_view(),
+            self.fog_pass.view(),
+        );
         // The cascades' bundles bind group 2, which now names another texture.
         self.shadow.caster_bundles = None;
         post.inputs_id = next_inputs_id();

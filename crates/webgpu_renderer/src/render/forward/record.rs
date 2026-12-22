@@ -23,6 +23,7 @@ impl ForwardRenderer {
             FramePass::DrawCull => self.encode_draw_cull(gpu, encoder, view),
             FramePass::ShadowCascades => self.encode_shadow_cascades(gpu, encoder),
             FramePass::CloudShadow => self.encode_cloud_shadow(gpu, encoder, view),
+            FramePass::FogVolume => self.encode_fog_volume(gpu, encoder),
             FramePass::Forward => self.encode_forward_pass(encoder, view),
             FramePass::DepthResolve => self.encode_depth_resolve(encoder),
             FramePass::GBuffer => self.encode_gbuffer(encoder, view),

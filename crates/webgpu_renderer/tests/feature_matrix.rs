@@ -646,17 +646,19 @@ fn culling_counts_the_same_on_both_paths_with_frustum_culling_on_and_off() {
 }
 
 /// The passes `mode` records with every optional pass on: a raster path all but the other path's and the traced
-/// passes; a traced mode Main, its kernel through the resolve and the post chain without SSAO. The temporal mean, off the
-/// path tracer's own, runs in place of FXAA, which else runs as `fxaa` decides.
+/// passes; a traced mode Main, its kernel through the resolve and the post chain without SSAO. The path tracer has a mean
+/// and shafts of its own; elsewhere the temporal mean runs in place of FXAA, which else runs as `fxaa` decides, and the
+/// fog fills its volume, on a ray-traced frame from cascades culled and drawn for it alone.
 fn passes_in(
     (path, mode): (RasterPath, RenderMode),
-    temporal: bool,
+    temporal_and_fog: bool,
     fxaa: FxaaMode,
 ) -> Vec<&'static str> {
     let deferred_raster = mode == RenderMode::Raster && path == RasterPath::Deferred;
-    let resolves = temporal && mode != RenderMode::PathTraced;
+    let resolves = temporal_and_fog && mode != RenderMode::PathTraced;
     let runs = |pass: &TimedPass| match (mode, pass) {
-        (_, TimedPass::Temporal) => resolves,
+        (_, TimedPass::Temporal | TimedPass::FogVolume)
+        | (RenderMode::RayTraced, TimedPass::DrawCull | TimedPass::ShadowCascades) => resolves,
         (_, TimedPass::Fxaa) => !resolves && fxaa.filters(deferred_raster),
         (RenderMode::Raster, TimedPass::GBuffer | TimedPass::DeferredLighting) => {
             path == RasterPath::Deferred
@@ -720,6 +722,7 @@ fn each_path_and_mode_reports_exactly_the_passes_it_runs_with_every_feature_on()
         renderer.auto_exposure = true;
         renderer.clouds.enabled = true;
         renderer.temporal = true;
+        renderer.fog.enabled = true;
         renderer.fxaa = FxaaMode::Always;
         renderer.shadows.cascade_count = 2;
         renderer.set_skybox(&gpu, &CubemapFaces::solid(FACES));

@@ -17,6 +17,7 @@ fn maximal(mode: RenderMode, path: RasterPath) -> FrameConfig {
             noise: true,
             shadow: true,
         }),
+        fog: mode != RenderMode::PathTraced,
         bloom: true,
         ssao: true,
         histogram: true,
@@ -51,7 +52,7 @@ fn every_config() -> Vec<FrameConfig> {
     for mode in RenderMode::ALL {
         for path in RasterPath::ALL {
             for &cloud in &clouds {
-                for flags in 0u8..64 {
+                for flags in 0u8..128 {
                     let bit = |n: u8| flags & (1 << n) != 0;
                     configs.push(FrameConfig {
                         size: (640, 360),
@@ -70,6 +71,7 @@ fn every_config() -> Vec<FrameConfig> {
                         occlusion: bit(3),
                         fxaa: bit(4),
                         temporal: bit(5),
+                        fog: bit(6),
                     });
                 }
             }
@@ -95,36 +97,21 @@ fn every_frame_compiles_and_culls_nothing_it_records() {
 fn the_maximal_frames_record_their_passes_in_the_hand_written_order() {
     let post = ["histogram", "exposure_reduce", "bloom"];
     let smoothed = ["clouds", "temporal"];
-    // The noise and the bake before the first pass that lights the scene, which reads the map.
+    // The noise and the bake before the first pass that lights the scene, or the fog, which read the map.
     let bake = ["cloud_noise", "cloud_shadow"];
+    let shadowed = ["draw_cull", "shadow", bake[0], bake[1], "fog_volume"];
     let tail = ["tonemap", "fxaa"];
     // SSAO before the pass that lights the scene, whose ambient it scales.
-    let forward = [
-        "draw_cull",
-        "shadow",
-        bake[0],
-        bake[1],
-        "ssao",
-        "forward+sky",
-        "depth_resolve",
-        "occlusion_cull",
-    ];
-    let deferred = [
-        "draw_cull",
-        "shadow",
-        bake[0],
-        bake[1],
-        "gbuffer",
-        "ssao",
-        "deferred_lighting+sky",
-        "occlusion_cull",
-    ];
+    let forward = ["ssao", "forward+sky", "depth_resolve", "occlusion_cull"];
+    let deferred = ["gbuffer", "ssao", "deferred_lighting+sky", "occlusion_cull"];
     let [f, d, r, p] = every_maximal_frame().map(|config| names(&config));
-    assert_eq!(f, [&forward[..], &smoothed, &post, &tail].concat());
-    assert_eq!(d, [&deferred[..], &smoothed, &post, &tail].concat());
+    let after = [&smoothed[..], &post, &tail].concat();
+    assert_eq!(f, [&shadowed[..], &forward, &after].concat());
+    assert_eq!(d, [&shadowed[..], &deferred, &after].concat());
+    // The cascades shadow the fog alone.
     let traced = ["ray_trace", "trace_resolve"];
-    assert_eq!(r, [&bake[..], &traced, &smoothed, &post, &tail].concat());
-    // The path tracer keeps a mean of its own.
+    assert_eq!(r, [&shadowed[..], &traced, &after].concat());
+    // The path tracer keeps a mean of its own, and asks its rays how much of the Sun reaches the fog.
     let traced = ["path_trace", "trace_resolve", "clouds"];
     assert_eq!(p, [&bake[..], &traced, &post, &tail].concat());
 }
@@ -167,6 +154,8 @@ fn each_frame_times_the_passes_its_timings_report_and_no_others() {
         let mut timed: Vec<TimedPass> = passes
             .iter()
             .flat_map(|pass| pass.timed().iter().copied())
+            // A traced frame's shadow row draws the cascades alone, for the fog.
+            .filter(|&pass| !(mode.is_traced() && pass == TimedPass::PunctualShadows))
             .collect();
         // Main has no row: it reports where its nested scopes do, ahead of them.
         let first_nested = timed
@@ -179,6 +168,7 @@ fn each_frame_times_the_passes_its_timings_report_and_no_others() {
             path,
             temporal: config.temporal,
             fxaa: true,
+            fog: config.fog,
         };
         let expected: Vec<TimedPass> = TimedPass::ALL
             .into_iter()
