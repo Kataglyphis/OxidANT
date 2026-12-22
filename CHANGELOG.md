@@ -66,6 +66,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   depth. A sample counts by its height over the surface, so a flat surface stays at 1 at every angle and the bias is
   gone. An occluder fades with its distance by the light it hides, as a ray that meets it would. Where a sample leaps
   over what hides the light, as over a floor seen from walking height, the next ones search the gap.
+- The floor stays dark deep under a car. Three samples in a row before a point are a body that goes on behind the front
+  the image shows, and its light counts by how low it hangs. One or two may be a wire.
 - **Occlusion no longer crosses a silhouette.** Both half-size targets are `Rg16Float` and hold the surface's nearness
   beside the occlusion. The blur (5x5) and the lit passes' upsample weigh each texel by whether it lies on the pixel's
   own surface, where a 3x3 box and a bilinear sampler drew a corner's darkness over the edge in front of it. SSAO's pair
@@ -86,7 +88,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `ShadowSettings::soft_edges` leaves the size out of the shadow maps' filter, which then reads them (2r+1)² times a pixel
   instead of 24 to 56 times. The Low and Medium presets switch it off, so a phone's browser reads them nine times, as
   before; traced rays always go by the size.
-- `sun_disk.slang`: the ray-traced mode sends 4 shadow rays at the sun instead of 1, and 12 more where they disagree. The
+- `sun_disk.slang`: the ray-traced mode sends 5 shadow rays at the sun instead of 1, and 11 more where they disagree. The
   path tracer aims each shadow ray at a random point of the disk, so its highlights take the sun's size too.
 - `sun_size.rs` compares each mode's penumbra with the closed form for a straight edge; both modules have vector kernels.
 

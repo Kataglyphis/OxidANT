@@ -193,14 +193,17 @@ A tap's radii run in even steps of their logarithm, so a near wall's narrow cone
 wide one, and a blocker outside its own cone hardly counts. Without a blocker the point is lit, at the price of the 5x5
 square filter. Otherwise 32 comparison taps fill a disk as wide as the penumbra, or as the PCF radius where that is wider
 (`pcf_disk_radius`, the disk that blurs an edge as much as the square). Each tap's reference moves towards the light by
-80 % of its own cone's depth, so the wall a receiver touches does not darken it from the side. The pattern is the same
+80 % of its own cone's depth, so the wall a receiver touches does not darken it from the side. That holds in the open. A
+map shows only what lies on top, so under a roof's edge a table seems to end where the roof begins. There the move shrinks
+with the share of the eight nearest taps that find a blocker, down to none where all do. The pattern is the same
 at every pixel, as noise would need a temporal filter, and lies along the light's rows (`light_rows`), so both renderers
 sample the same ground. `cascade_cone_reach` turns the sun's size into map units per unit of depth.
 
 `shaders/common/sun_disk.slang` is the same sun for the shadow rays. `sun_disk_direction` points at a place on its disk.
-The path tracer draws the place (`drawn_sun_direction`); the ray tracers send four rays near the rim and twelve more
-where those disagree (`sun_ray_point`, `sun_rays_agree`). `crates/webgpu_renderer/tests/sun_size.rs` holds every mode's
-penumbra to the closed form for a straight edge.
+The path tracer draws the place (`drawn_sun_direction`). The ray tracers send four rays near the rim and one inside, for
+what looks smaller than the sun, and eleven more where those disagree (`sun_ray_point`, `sun_rays_agree`).
+`crates/webgpu_renderer/tests/sun_size.rs` holds every mode's penumbra to the closed form for a straight edge, and the
+shadow rays to a leaf smaller than the sun.
 
 `shaders/common/light_tiles.slang` is the lookup of the tile-light grid. `tile_lights` picks a fragment's tile, clamped to
 the grid's edge, and returns its list. It returns every light when the grid has no tiles or the tile overflows.
@@ -229,19 +232,24 @@ both cloud upsamples, behind an `ICloudUpsampleTexels`.
 horizon the highest one on a side makes and `gtao_visible` the cosine-weighted light over it. Heights count from the
 surface, not from the view vector, so a flat one never hides itself and no bias is needed. `gtao_step` takes the next
 sample outwards and adds the light it hides under a newly raised horizon, times its share. The paper lowers the horizon
-with the distance instead, which leaves a corner about 0.08 too bright against cast rays, 0.01 this way. The mean of
-two neighbouring samples' shares stands for the surface between them, capped at twice the farther one's, so what lies
-far before a surface casts no halo on it. One slice of eight samples a side is enough, as the blur averages sixteen
-turned ones and `gtao_side` places them. A floor the eye looks along is a strip of a few pixels at the foot of its wall,
-which even steps leap over. So where a sample raises the horizon but counts far less than the last one (`gtao_jumps`), the
-next ones halve the gap between the two before the walk goes on. Five degrees over a floor that takes the wall's error
-from 0.095 to 0.036 (rms) without another depth read. The rest keeps to a surface. `gtao_slope` rebuilds the normal
-from the side of a texel that shares its plane, and `gtao_same_surface` weighs a texel by its nearness (1 / distance to
-a factor, linear over a plane's image) against what the plane predicts there. The blur weighs by it, and so does
-`gtao_upsample`, through which each lit pass reads its half-size texels (`IGtaoTexels`): no corner's darkness crosses a
-silhouette before it. A wire one or two pixels wide has no neighbour in its plane, and one that passes between the
-half-size texels has none at all. The first is taken to face the eye, since the slope to the wall behind would tilt it
-until it hid most of its sky, and the second keeps its light.
+with the distance instead, which leaves a corner about 0.08 too bright against cast rays, 0.01 this way. The image shows
+only the front of what stands between a point and the eye. One or two samples there may be a wire. Three in a row
+(`GtaoWalk.fronts`) are a body, which goes on behind its front, so they hide the light up to their own line of sight:
+the floor under a car or a table. That light counts by how low the body hangs, as its underside is nearer than its
+front; by the front's distance the floor would grow light again deep under a car. The body is taken to reach three radii
+back, which also casts a faint halo on open floor that close behind it. Where a walk ends on a body, two samples still
+tell it and the last alone half of one (`gtao_end`). The mean of two neighbouring samples' shares stands for the surface
+between them, capped at twice the farther one's, so a wire far before a surface casts none. One slice of eight samples a
+side is enough, as the blur averages sixteen turned ones and `gtao_side` places them. A floor the eye looks along is a
+strip of a few pixels at the foot of its wall, which even steps leap over. So where a sample raises the horizon but
+counts far less than the last one (`gtao_jumps`), the next ones halve the gap between the two before the walk goes on.
+Five degrees over a floor that takes the wall's error from 0.095 to 0.036 (rms) without another depth read. The rest
+keeps to a surface. `gtao_slope` rebuilds the normal from the side of a texel that shares its plane, and
+`gtao_same_surface` weighs a texel by its nearness (1 / distance to a factor, linear over a plane's image) against what
+the plane predicts there. The blur weighs by it, and so does `gtao_upsample`, through which each lit pass reads its
+half-size texels (`IGtaoTexels`): no corner's darkness crosses a silhouette before it. A wire one or two pixels wide has
+no neighbour in its plane, and one that passes between the half-size texels has none at all. The first is taken to face
+the eye, since the slope to the wall behind would tilt it until it hid most of its sky, and the second keeps its light.
 `crates/webgpu_renderer/tests/ambient_occlusion.rs` holds it to cast rays.
 
 `shaders/common/path_integrator.slang` is both path tracers: `trace_path<S : ITracedScene>` walks a path

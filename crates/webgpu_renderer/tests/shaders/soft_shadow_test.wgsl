@@ -80,6 +80,7 @@ fn soft_visibility_0( taps_0 : TwoCards_0,  uv_4 : vec2<f32>,  texel_1 : f32,  r
     var i_0 : i32 = i32(0);
     var gaps_0 : f32 = 0.0f;
     var weights_0 : f32 = 0.0f;
+    var open_0 : f32 = 0.0f;
     for(;;)
     {
         if(i_0 < i32(24))
@@ -89,7 +90,8 @@ fn soft_visibility_0( taps_0 : TwoCards_0,  uv_4 : vec2<f32>,  texel_1 : f32,  r
         {
             break;
         }
-        if(i_0 < i32(8))
+        var _S7 : bool = i_0 < i32(8);
+        if(_S7)
         {
             r_0 = _S4 * sqrt((f32(i_0) + 0.5f) / 8.0f);
         }
@@ -98,26 +100,39 @@ fn soft_visibility_0( taps_0 : TwoCards_0,  uv_4 : vec2<f32>,  texel_1 : f32,  r
             r_0 = _S4 * pow(_S5 / _S4, (f32(i_0 - i32(8)) + 0.5f) / 16.0f);
         }
         var offset_0 : vec2<f32> = turn_0 * vec2<f32>(r_0);
-        var _S7 : vec2<f32> = golden_turn_0(turn_0);
+        var _S8 : vec2<f32> = golden_turn_0(turn_0);
         var gap_0 : f32 = min(reference_1 + dot(uv_depth_slope_0, offset_0), 1.0f) - TwoCards_depth_0(taps_0, uv_4 + offset_0);
         if(gap_0 > 0.0f)
         {
-            var _S8 : f32 = min((reach_0 * gap_0 + _S4) / r_0, 1.0f);
-            var share_0 : f32 = _S8 * _S8;
+            var _S9 : f32 = min((reach_0 * gap_0 + _S4) / r_0, 1.0f);
+            var share_0 : f32 = _S9 * _S9;
             var share_1 : f32 = share_0 * share_0;
             var weights_1 : f32 = weights_0 + share_1;
             gaps_0 = gaps_0 + share_1 * gap_0;
             weights_0 = weights_1;
         }
-        var _S9 : i32 = i_0 + i32(1);
-        turn_0 = _S7;
-        i_0 = _S9;
+        else
+        {
+            var open_1 : f32;
+            if(_S7)
+            {
+                open_1 = open_0 + 0.125f;
+            }
+            else
+            {
+                open_1 = open_0;
+            }
+            open_0 = open_1;
+        }
+        var _S10 : i32 = i_0 + i32(1);
+        turn_0 = _S8;
+        i_0 = _S10;
     }
     if(weights_0 <= 0.0f)
     {
         return 1.0f;
     }
-    var _S10 : f32 = max(reach_0 * gaps_0 / weights_0, least_0);
+    var _S11 : f32 = max(reach_0 * gaps_0 / weights_0, least_0);
     turn_0 = _S6;
     i_0 = i32(0);
     r_0 = 0.0f;
@@ -130,13 +145,13 @@ fn soft_visibility_0( taps_0 : TwoCards_0,  uv_4 : vec2<f32>,  texel_1 : f32,  r
         {
             break;
         }
-        var r_1 : f32 = _S10 * sqrt((f32(i_0) + 0.5f) / 32.0f);
+        var r_1 : f32 = _S11 * sqrt((f32(i_0) + 0.5f) / 32.0f);
         var offset_1 : vec2<f32> = turn_0 * vec2<f32>(r_1);
-        var _S11 : vec2<f32> = golden_turn_0(turn_0);
-        var lit_0 : f32 = r_0 + TwoCards_lit_0(taps_0, uv_4 + offset_1, min(reference_1 + dot(uv_depth_slope_0, offset_1), 1.0f) - 0.80000001192092896f * max(r_1 - _S4, 0.0f) / reach_0);
-        var _S12 : i32 = i_0 + i32(1);
-        turn_0 = _S11;
-        i_0 = _S12;
+        var _S12 : vec2<f32> = golden_turn_0(turn_0);
+        var lit_0 : f32 = r_0 + TwoCards_lit_0(taps_0, uv_4 + offset_1, min(reference_1 + dot(uv_depth_slope_0, offset_1), 1.0f) - 0.80000001192092896f * open_0 * max(r_1 - _S4, 0.0f) / reach_0);
+        var _S13 : i32 = i_0 + i32(1);
+        turn_0 = _S12;
+        i_0 = _S13;
         r_0 = lit_0;
     }
     return r_0 / 32.0f;
@@ -163,14 +178,14 @@ fn VectorInputs_u32_0( this_4 : ptr<function, VectorInputs_0>) -> u32
 
 fn VectorInputs_f32_0( this_5 : ptr<function, VectorInputs_0>) -> f32
 {
-    var _S13 : u32 = VectorInputs_u32_0(&((*this_5)));
-    return (bitcast<f32>((_S13)));
+    var _S14 : u32 = VectorInputs_u32_0(&((*this_5)));
+    return (bitcast<f32>((_S14)));
 }
 
 fn VectorInputs_f32_1( this_6 : ptr<function, VectorInputs_0>) -> f32
 {
-    var _S14 : u32 = VectorInputs_u32_0(&((*this_6)));
-    return (bitcast<f32>((_S14)));
+    var _S15 : u32 = VectorInputs_u32_0(&((*this_6)));
+    return (bitcast<f32>((_S15)));
 }
 
 fn VectorInputs_f32x2_0( this_7 : ptr<function, VectorInputs_0>) -> vec2<f32>
@@ -182,8 +197,8 @@ fn VectorInputs_f32x2_0( this_7 : ptr<function, VectorInputs_0>) -> vec2<f32>
 
 fn VectorInputs_i32_0( this_8 : ptr<function, VectorInputs_0>) -> i32
 {
-    var _S15 : u32 = VectorInputs_u32_0(&((*this_8)));
-    return (bitcast<i32>((_S15)));
+    var _S16 : u32 = VectorInputs_u32_0(&((*this_8)));
+    return (bitcast<i32>((_S16)));
 }
 
 struct VectorOutputs_0
@@ -233,8 +248,8 @@ fn pcf_disk_radius_0( radius_0 : i32) -> f32
 @workgroup_size(1, 1, 1)
 fn soft_shadow_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
 {
-    var _S16 : u32 = tid_0.x;
-    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S16);
+    var _S17 : u32 = tid_0.x;
+    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S17);
     var uv_5 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_1));
     var texel_2 : f32 = VectorInputs_f32_0(&(inputs_1));
     var reference_2 : f32 = VectorInputs_f32_0(&(inputs_1));
@@ -242,20 +257,20 @@ fn soft_shadow_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var reach_1 : f32 = VectorInputs_f32_0(&(inputs_1));
     var least_1 : f32 = VectorInputs_f32_0(&(inputs_1));
     var taps_1 : TwoCards_0;
-    var _S17 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_1));
-    taps_1.normal_0 = _S17;
-    var _S18 : f32 = VectorInputs_f32_0(&(inputs_1));
-    taps_1.edge_0 = _S18;
+    var _S18 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_1));
+    taps_1.normal_0 = _S18;
     var _S19 : f32 = VectorInputs_f32_0(&(inputs_1));
-    taps_1.card_0 = _S19;
+    taps_1.edge_0 = _S19;
     var _S20 : f32 = VectorInputs_f32_0(&(inputs_1));
-    taps_1.wallEdge_0 = _S20;
+    taps_1.card_0 = _S20;
     var _S21 : f32 = VectorInputs_f32_0(&(inputs_1));
-    taps_1.wall_0 = _S21;
+    taps_1.wallEdge_0 = _S21;
+    var _S22 : f32 = VectorInputs_f32_0(&(inputs_1));
+    taps_1.wall_0 = _S22;
     taps_1.texel_0 = texel_2;
     var radius_1 : i32 = VectorInputs_i32_0(&(inputs_1));
-    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S16);
-    VectorOutputs_put_3(&(outputs_1), golden_turn_0(_S17));
+    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S17);
+    VectorOutputs_put_3(&(outputs_1), golden_turn_0(_S18));
     VectorOutputs_put_1(&(outputs_1), pcf_disk_radius_0(radius_1));
     VectorOutputs_put_1(&(outputs_1), soft_visibility_0(taps_1, uv_5, texel_2, reference_2, slope_0, reach_1, least_1));
     return;

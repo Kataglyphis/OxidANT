@@ -3,7 +3,7 @@ import path_estimator;
 
 // The sun as a disk, for both renderers' shadow rays: a random point of it per path, a fixed pattern per ray-traced pixel.
 
-// A ray-traced pixel's shadow rays towards a sun with a size: these near its rim first, the others only where they disagree.
+// A ray-traced pixel's shadow rays to a sun with a size: these near its rim and one inside first, the rest if they split.
 static const uint SUN_RIM_RAYS = 4u;
 static const uint SUN_RAYS = 16u;
 
@@ -40,8 +40,9 @@ float2 sun_ray_point(uint index, float turn)
     return unit_disk_point(float2((inner + 0.5) / float(SUN_RAYS), frac(inner * GOLDEN_SECTION + turn)));
 }
 
-// Whether the rays traced so far settle the pixel: the rim's all reach the sun, or none does.
+// Whether the rays traced so far settle the pixel: the rim's and the first inside it all reach the sun, or none does.
 bool sun_rays_agree(uint traced, uint lit)
 {
-    return traced == SUN_RIM_RAYS && (lit == 0u || lit == traced);
+    // The rim alone would miss a caster that looks smaller than the sun.
+    return traced == SUN_RIM_RAYS + 1u && (lit == 0u || lit == traced);
 }

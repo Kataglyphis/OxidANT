@@ -79,6 +79,8 @@ def soft_shadow_cases() -> list[tuple[str, Values]]:
         ("a receiver at the far plane: its plane runs past the cleared texels", {
             "reference": [0.99], "slope": [0.0, 3.0], "card": [0.8], "edge": [0.505]}),
         ("a low wall beside the receiver lies outside its own cone", {"edge": [2.0], "wall_edge": [0.512]}),
+        ("under a card's edge no light leaks through a low roof", {"edge": [0.495], "wall_edge": [0.0]}),
+        ("nor at the edge itself", {"edge": [0.5002], "wall_edge": [0.0], "wall": [0.58]}),
         ("in a card's penumbra a low wall takes no further light", {"edge": [0.503], "wall_edge": [0.508]}),
         ("in a card's penumbra a high wall takes its share", {"edge": [0.503], "wall_edge": [0.508], "wall": [0.42]}),
     ]
@@ -106,14 +108,15 @@ def evaluate_sun_disk(i: Values) -> dict[str, list[float]]:
 def sun_disk_cases() -> list[tuple[str, Values]]:
     base: Values = {
         "u": [0.36, 0.125], "l": unit(0.5, 0.8, 0.3), "tan_radius": [math.tan(math.radians(0.265))], "at": [0.6, -0.5],
-        "index": [0], "turn": [0.0], "traced": [4], "lit": [4],
+        "index": [0], "turn": [0.0], "traced": [5], "lit": [5],
     }
     rows: list[tuple[str, Values]] = [
-        ("the real sun, and a rim that sees all of it", {}),
-        ("a rim that sees none of it", {"lit": [0], "index": [1]}),
-        ("a rim that disagrees traces on", {"lit": [3], "index": [2]}),
-        ("three of the rim's rays settle nothing", {"traced": [3], "lit": [3], "index": [3]}),
-        ("past the rim every ray counts", {"traced": [5], "lit": [0], "index": [4]}),
+        ("the real sun, and a point that sees all of it", {}),
+        ("a point that sees none of it", {"lit": [0], "index": [1]}),
+        ("rays that split call for the rest", {"lit": [3], "index": [2]}),
+        ("a rim that sees all may ring a small caster", {"traced": [4], "lit": [4], "index": [3]}),
+        ("a rim that sees none may ring a small gap", {"traced": [4], "lit": [0], "index": [4]}),
+        ("past the first five every ray counts", {"traced": [6], "lit": [0], "index": [7]}),
         ("a hard sun takes one ray along its direction", {"tan_radius": [0.0], "traced": [1], "lit": [1]}),
         ("the sun overhead", {"l": [0.0, 1.0, 0.0], "index": [15], "turn": [0.99]}),
         ("a sun along -z takes the other basis", {"l": unit(0.1, 0.2, -1.0), "index": [9], "turn": [0.5]}),
@@ -134,7 +137,8 @@ MODULES = [
         out("golden_turn", 2, SMOOTH), out("pcf_disk_radius", 1, SMOOTH), out("soft_visibility", 1, CHAINED),
     ], evaluate_soft_shadow, soft_shadow_cases(), {
         "nothing blocks past the far plane", "a blocker outside its cone", "a blocker inside its cone", "no blocker",
-        "the penumbra sets the disk", "the least disk", "a blocker whose cone falls short of the tap"}),
+        "the penumbra sets the disk", "the least disk", "a blocker whose cone falls short of the tap",
+        "covered", "at a cover's edge", "in the open"}),
     Module("sun_disk", ports("u:2 l:3 tan_radius at:2 index/u32 turn traced/u32 lit/u32"), [
         out("unit_disk_point", 2, SMOOTH), out("sun_disk_direction", 3, SMOOTH), out("sun_ray_count", 1),
         out("sun_ray_point", 2, (3e-5, 0.0)), out("sun_rays_agree", 1),

@@ -28,8 +28,12 @@ fn to_sun() -> Vec3 {
 }
 
 /// A white quad at height `y` over `x` and from -8 to 8 along z.
-fn quad(y: f32, (x0, x1): (f32, f32)) -> CpuPrimitive {
-    let vertices = [(x0, -8.0), (x0, 8.0), (x1, 8.0), (x1, -8.0)].map(|(x, z)| Vertex {
+fn quad(y: f32, x: (f32, f32)) -> CpuPrimitive {
+    card(y, x, (-8.0, 8.0))
+}
+
+fn card(y: f32, (x0, x1): (f32, f32), (z0, z1): (f32, f32)) -> CpuPrimitive {
+    let vertices = [(x0, z0), (x0, z1), (x1, z1), (x1, z0)].map(|(x, z)| Vertex {
         position: [x, y, z],
         normal: [0.0, 1.0, 0.0],
         uv: [0.0; 2],
@@ -195,6 +199,88 @@ fn a_shadows_edge_spreads_over_the_suns_disk_in_every_mode() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+/// A leaf high over the ground covers a part of the Sun and never its rim, where the ray-traced mode's first rays go.
+#[test]
+fn a_leaf_smaller_than_the_sun_shades_the_ground_that_rays_see() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    const HEIGHT: f32 = 4.0;
+    const LEAF: f32 = 0.09;
+    const SIZE: f32 = 5.0;
+    let camera = camera(HEIGHT);
+    let points = ground_points(&camera);
+    let ground = || quad(0.0, (-12.0, 12.0));
+    let leaf = card(HEIGHT, (-LEAF, LEAF), (-LEAF, LEAF));
+    let mut open = renderer_over(&gpu, vec![ground()]);
+    let mut under = renderer_over(&gpu, vec![ground(), leaf]);
+    // How much of the Sun the leaf takes from a point: the points of the disk whose rays meet it.
+    let taken = |point: Vec3| {
+        const POINTS: u32 = 1024;
+        let (t, b) = to_sun().any_orthonormal_pair();
+        let spread = (0.5 * SIZE).to_radians().tan();
+        let meets = |index: &u32| {
+            let turn = *index as f32 * 2.399_963;
+            let r = ((*index as f32 + 0.5) / POINTS as f32).sqrt() * spread;
+            let ray = to_sun() + t * (r * turn.cos()) + b * (r * turn.sin());
+            let at = point + ray * (HEIGHT / ray.y);
+            at.x.abs() < LEAF && at.z.abs() < LEAF
+        };
+        (0..POINTS).filter(meets).count() as f32 / POINTS as f32
+    };
+    let middle: Vec<(usize, f32)> = points
+        .iter()
+        .enumerate()
+        .filter(|(_, point)| point.distance(camera.target) < 0.12)
+        .map(|(index, point)| (index, taken(*point)))
+        .collect();
+    assert!(middle.len() > 60, "{} pixels", middle.len());
+    let expected = middle.iter().map(|(_, taken)| taken).sum::<f32>() / middle.len() as f32;
+    assert!(expected > 0.2, "the leaf takes {expected} of the Sun");
+    for mode in [MODES[2], MODES[3]] {
+        open.sun_angular_size = SIZE;
+        under.sun_angular_size = SIZE;
+        let lit = frame(&gpu, &mut open, mode, &camera);
+        let shaded = frame(&gpu, &mut under, mode, &camera);
+        let dark = middle.iter().map(|(at, _)| 1.0 - shaded[*at] / lit[*at]);
+        let dark = dark.sum::<f32>() / middle.len() as f32;
+        eprintln!("{mode:?}: the leaf takes {dark:.4} of the light, by its size {expected:.4}");
+        // A pixel whose five rays all miss the leaf counts as lit: 0.03 in the mean. The rim's four alone lose 0.18.
+        assert!((dark - expected).abs() < 0.05, "{mode:?}: {dark}");
+    }
+}
+
+/// Under a table in a roof's half shade the map shows the table's top only up to the roof, too low there to shade that
+/// far. The table goes on under the roof all the same, so nothing leaks between the two.
+#[test]
+fn no_light_leaks_into_a_tables_shadow_under_a_roofs_edge() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    const TABLE: f32 = 0.7;
+    const ROOF: f32 = 8.0;
+    let camera = camera(TABLE);
+    let sun = to_sun();
+    // The roof's edge throws its shadow through the middle of the table's.
+    let edge = sun.x / sun.y * (ROOF - TABLE);
+    let ground = || quad(0.0, (-12.0, 12.0));
+    let mut open = renderer_over(&gpu, vec![ground()]);
+    let covers = vec![ground(), quad(TABLE, (-1.5, 1.5)), quad(ROOF, (edge, 12.0))];
+    let mut under = renderer_over(&gpu, covers);
+    for mode in MODES {
+        for size in [0.53, 2.0, 5.0] {
+            open.sun_angular_size = size;
+            under.sun_angular_size = size;
+            let lit = frame(&gpu, &mut open, mode, &camera);
+            let shaded = frame(&gpu, &mut under, mode, &camera);
+            let shares = shaded.iter().zip(&lit).map(|(s, l)| s / l);
+            let brightest = shares.fold(0.0, f32::max);
+            eprintln!("{mode:?}, a sun of {size} degrees: {brightest:.4} of it leaks in at most");
+            assert!(brightest < 0.03, "{mode:?}, {size} degrees: {brightest}");
+        }
+    }
 }
 
 /// Without a size every ray agrees, so an edge is as sharp as the map or the pixel; with one it spreads. Without soft

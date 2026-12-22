@@ -65,12 +65,13 @@ def blocker_gap(taps: Taps, uv: Vec, reference: Real, slope: Vec, offset: Vec) -
 def soft_visibility(taps: Taps, uv: Vec, texel: Real, reference: Real, slope: Vec, reach: Real, least: Real) -> Real:
     slack = least + texel
     widest = rmax(reach * reference, least) + texel
-    gaps, weights, turn = Real(0.0), Real(0.0), Vec(1.0, 0.0)
+    gaps, weights, turn, opened = Real(0.0), Real(0.0), Vec(1.0, 0.0), 0
     for i in range(SOFT_SEARCH_TAPS):
         r = search_radius(i, slack, widest)
         gap = blocker_gap(taps, uv, reference, slope, turn * r)
         turn = golden_turn(turn)
         if gap is None:
+            opened += i < SOFT_NEAR_TAPS
             continue
         cone = (reach * gap + slack) / r
         visit("a blocker outside its cone" if cone.v < 1.0 else "a blocker inside its cone")
@@ -83,12 +84,13 @@ def soft_visibility(taps: Taps, uv: Vec, texel: Real, reference: Real, slope: Ve
         return Real(1.0)
     radius = rmax(reach * gaps / weights, least)
     visit("the penumbra sets the disk" if radius.v > least.v else "the least disk")
+    visit("covered" if opened == 0 else "in the open" if opened == SOFT_NEAR_TAPS else "at a cover's edge")
     lit, turn = Real(0.0), Vec(1.0, 0.0)
     for i in range(SOFT_FILTER_TAPS):
         r = radius * sqrt(Real(float(i) + 0.5) / float(SOFT_FILTER_TAPS))
         offset = turn * r
         turn = golden_turn(turn)
-        cone = SOFT_CONE_SHARE * rmax(r - slack, 0.0) / reach
+        cone = SOFT_CONE_SHARE * (opened / SOFT_NEAR_TAPS) * rmax(r - slack, 0.0) / reach
         lit = lit + taps.lit(uv + offset, rmin(reference + dot(slope, offset), 1.0) - cone)
     return lit / float(SOFT_FILTER_TAPS)
 
@@ -125,4 +127,4 @@ def sun_ray_point(index: int, turn: Real) -> Vec:
 
 
 def sun_rays_agree(traced: int, lit: int) -> bool:
-    return traced == SUN_RIM_RAYS and lit in (0, traced)
+    return traced == SUN_RIM_RAYS + 1 and lit in (0, traced)

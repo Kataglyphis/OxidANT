@@ -2730,7 +2730,7 @@ fn sun_ray_point_0( index_8 : u32,  turn_0 : f32) -> vec2<f32>
 fn sun_rays_agree_0( traced_0 : u32,  lit_2 : u32) -> bool
 {
     var _S177 : bool;
-    if(traced_0 == u32(4))
+    if(traced_0 == u32(5))
     {
         if(lit_2 == u32(0))
         {

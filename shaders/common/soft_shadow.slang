@@ -34,6 +34,7 @@ float soft_visibility<T : IShadowTaps>(T taps, float2 uv, float texel, float ref
     float widest = max(reach * reference, least) + texel;
     float gaps = 0.0;
     float weights = 0.0;
+    float open = 0.0;
     float2 turn = float2(1.0, 0.0);
     for (int i = 0; i < SOFT_SEARCH_TAPS; i++)
     {
@@ -54,6 +55,8 @@ float soft_visibility<T : IShadowTaps>(T taps, float2 uv, float texel, float ref
             gaps += share * gap;
             weights += share;
         }
+        else if (i < SOFT_NEAR_TAPS)
+            open += 1.0 / float(SOFT_NEAR_TAPS);
     }
     if (weights <= 0.0)
         return 1.0;
@@ -65,7 +68,8 @@ float soft_visibility<T : IShadowTaps>(T taps, float2 uv, float texel, float ref
         float r = radius * sqrt((float(i) + 0.5) / float(SOFT_FILTER_TAPS));
         float2 offset = turn * r;
         turn = golden_turn(turn);
-        float cone = SOFT_CONE_SHARE * max(r - slack, 0.0) / reach;
+        // A map shows what lies on top: where that covers the receiver, what is lower beside it may go on over it too.
+        float cone = SOFT_CONE_SHARE * open * max(r - slack, 0.0) / reach;
         lit += taps.lit(uv + offset, min(reference + dot(uv_depth_slope, offset), 1.0) - cone);
     }
     return lit / float(SOFT_FILTER_TAPS);

@@ -75,15 +75,16 @@ struct DepthSide : IGtaoSide
     float2 along;
     float3 p;
     float3 n;
+    float3 v;
 
-    float2 rise(float distance)
+    float4 rise(float distance)
     {
         int2 other = int2(floor(float2(texel) + 0.5 + along * distance));
-        if (outside(other, size)) return float2(0.0);
+        if (outside(other, size)) return GTAO_SKY;
         float depth = load_depth(other);
         // The sky hides nothing, and a projection without a far plane has no position for it.
-        if (depth <= FAR_DEPTH) return float2(0.0);
-        return gtao_rise(view_pos_at(other, size, depth) - p, n, u.params.x);
+        if (depth <= FAR_DEPTH) return GTAO_SKY;
+        return gtao_rise(view_pos_at(other, size, depth) - p, n, v, u.params.x);
     }
 };
 
@@ -126,13 +127,15 @@ float4 fs_ssao(FullscreenVsOut In) : SV_Target
     float3 direction = float3(cos(turn), sin(turn), 0.0);
     float2 pixels = (direction.x * across + direction.y * along) * shown;
     float pixel_count = length(pixels);
-    float2 normal = gtao_slice(normalize(-p), n, direction).normal;
+    float3 v = normalize(-p);
+    float2 normal = gtao_slice(v, n, direction).normal;
     DepthSide side;
     side.texel = texel;
     side.size = size;
     side.along = pixels / pixel_count;
     side.p = p;
     side.n = n;
+    side.v = v;
     float hidden = gtao_side(side, normal, pixel_count, noise.y);
     side.along = -side.along;
     hidden += gtao_side(side, float2(normal.x, -normal.y), pixel_count, noise.y);

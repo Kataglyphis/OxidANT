@@ -321,6 +321,89 @@ fn a_corner_darkens_as_rays_find_it_and_nothing_before_it_does() {
     }
 }
 
+/// The six faces of the box from `low` to `high`, each facing out.
+fn block(low: Vec3, high: Vec3) -> [Quad; 6] {
+    let size = high - low;
+    let (x, y, z) = (size.x * Vec3::X, size.y * Vec3::Y, size.z * Vec3::Z);
+    [
+        (low + z, x, y),
+        (high - y - z, -x, y),
+        (low + y + z, x, -z),
+        (low, x, z),
+        (low + x + z, -z, y),
+        (low, z, y),
+    ]
+    .map(|(corner, u, v)| Quad { corner, u, v })
+}
+
+/// The image shows only the front of what hangs over a floor. A body's hidden faces shade the floor behind it, as rays
+/// find, also where the eye looks deep under it; a bar has next to none, and must cast no broad shade.
+#[test]
+fn a_low_body_shades_the_floor_behind_its_front_and_a_bar_hardly_does() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let body = (Vec3::new(-1.2, 0.15, -2.0), Vec3::new(1.2, 1.2, -0.6));
+    let bar = (Vec3::new(-3.0, 0.15, -0.65), Vec3::new(3.0, 0.2, -0.6));
+    for (name, (low, high)) in [("a body", body), ("a bar", bar)] {
+        let quads: Vec<Quad> = std::iter::once(FLOOR).chain(block(low, high)).collect();
+        let mut renderer = renderer_over(&gpu, &quads);
+        renderer.ssao_radius = BODY_RADIUS;
+        for path in RasterPath::ALL {
+            renderer.raster_path = path;
+            for pitch_deg in [20.0, 8.0] {
+                let camera = OrbitCamera {
+                    target: Vec3::new(0.0, 0.1, -0.7),
+                    radius: 4.5,
+                    yaw_deg: 90.0,
+                    pitch_deg,
+                    ..OrbitCamera::default()
+                };
+                let pixels = frame(&gpu, &mut renderer, &camera, &quads);
+                let floor = pixels.iter().flatten().filter(|p| p.0 == 0).step_by(3);
+                let lit: Vec<(Vec3, f32, f32)> = floor
+                    .map(|&(_, p, light)| (p, light, light_left(&quads, p, Vec3::Y, BODY_RADIUS)))
+                    .collect();
+                check_body(
+                    &format!("{path:?}, {name} from {pitch_deg}"),
+                    &lit,
+                    (low, high),
+                );
+            }
+        }
+    }
+}
+
+const BODY_RADIUS: f32 = 0.6;
+
+/// Floor points as (point, light, light by rays): near the body from `low` to `high` they agree, deep under it no patch
+/// is lit, and the floor that nothing shades keeps its light.
+fn check_body(name: &str, lit: &[(Vec3, f32, f32)], (low, high): (Vec3, Vec3)) {
+    let near = |p: Vec3| p.distance(p.clamp(low, high)) < 0.8 * BODY_RADIUS;
+    let off: Vec<f32> = lit
+        .iter()
+        .filter(|p| near(p.0))
+        .map(|p| p.1 - p.2)
+        .collect();
+    let count = off.len() as f32;
+    let mean = off.iter().sum::<f32>() / count;
+    let rms = (off.iter().map(|off| off * off).sum::<f32>() / count).sqrt();
+    let deep = lit.iter().filter(|p| p.2 < 0.25);
+    let brightest = deep.clone().map(|p| p.1).fold(0.0, f32::max);
+    let open: Vec<f32> = lit.iter().filter(|p| p.2 > 0.999).map(|p| p.1).collect();
+    let kept = open.iter().sum::<f32>() / open.len() as f32;
+    eprintln!(
+        "{name}: {count} points stray {rms:.4} (rms), {mean:+.4} (mean); the brightest of {} deep under it \
+         {brightest:.4}; {} open ones keep {kept:.4}",
+        deep.count(),
+        open.len()
+    );
+    assert!(count > 200.0 && open.len() > 200, "{name}: too few points");
+    assert!(rms < 0.16, "{name}: rms {rms}");
+    assert!(brightest < 0.6, "{name}: a lit patch under it, {brightest}");
+    assert!(kept > 0.97, "{name}: open floor keeps {kept}");
+}
+
 fn check(name: &str, pixels: &[Option<(usize, Vec3, f32)>], quads: &[Quad], radius: f32) {
     let card = pixels.iter().flatten().filter(|p| p.0 >= 2);
     let card_darkest = card.clone().map(|p| p.2).fold(f32::MAX, f32::min);

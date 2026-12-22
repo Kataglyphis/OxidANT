@@ -14,6 +14,12 @@ static const int GTAO_STEPS = 8;
 // A sample that raises the horizon but counts this much less than the last starts a search between, to so few pixels.
 static const float GTAO_JUMP = 0.3;
 static const float GTAO_GAP = 1.5;
+// What rises over the surface by this sine stands before a point; what rises less is the surface itself, in part.
+static const float GTAO_BODY_RISE = 0.1;
+// A body may reach back over a point from a front this many radii away.
+static const float GTAO_BODY_DEPTH = 3.0;
+// The gtao_rise of a sample that meets nothing.
+static const float4 GTAO_SKY = float4(0.0, 0.0, -1.0, 0.0);
 
 // The full-size pixel whose occlusion a half-size texel holds; `last` is the target's last one.
 int2 gtao_site(int2 texel, int2 last)
@@ -52,11 +58,16 @@ float gtao_falloff(float distance, float radius)
     return saturate((radius - distance) / (radius * GTAO_FALLOFF));
 }
 
-// A sample's sine of elevation over the surface (x), so that a flat one never hides itself, and how much it counts (y).
-float2 gtao_rise(float3 offset, float3 normal, float radius)
+// A sample's sine over the surface (x), so a flat one hides nothing, share (y), cosine to the eye (z), body share (w).
+float4 gtao_rise(float3 offset, float3 normal, float3 to_eye, float radius)
 {
     float distance = length(offset);
-    return float2(dot(offset, normal) / max(distance, 1e-6), gtao_falloff(distance, radius));
+    float2 cosines = float2(dot(offset, normal), dot(offset, to_eye)) / max(distance, 1e-6);
+    // On the surface the cosine only says how the image's texels round.
+    float front = lerp(-1.0, cosines.y, saturate(cosines.x / GTAO_BODY_RISE));
+    // A body's underside hangs as near over the point as it hangs low, however far off the front that the image shows.
+    float under = gtao_falloff(dot(offset, normal), radius) * gtao_falloff(distance, GTAO_BODY_DEPTH * radius);
+    return float4(cosines.x, gtao_falloff(distance, radius), front, under);
 }
 
 // The horizon over the highest rise on the side of a slice that `normal.y` points along: its cosine to the view vector.
@@ -91,6 +102,8 @@ struct GtaoWalk
     float left;   // the light over it
     float share;  // how much the last sample counted
     float hidden; // the light lost so far: none on a flat surface, however its slice turns
+    float2 fronts; // the last two samples' cosines to the eye
+    float2 unders; // and their bodies' shares
 };
 
 GtaoWalk gtao_walk(float2 normal)
@@ -100,23 +113,44 @@ GtaoWalk gtao_walk(float2 normal)
     walk.left = gtao_visible(normal, gtao_horizon(normal, 0.0));
     walk.share = 1.0;
     walk.hidden = 0.0;
+    walk.fronts = float2(-1.0);
+    walk.unders = float2(0.0);
     return walk;
 }
 
-// The light under the next gtao_rise counts by the mean of both shares, by twice its own at most, lest it cast a halo.
-GtaoWalk gtao_step(GtaoWalk walk, float2 normal, float2 rise)
+// The light left over the horizon and beside a body that goes on behind its `front`, a cosine to the eye; -1 for none.
+float gtao_left(GtaoWalk walk, float2 normal, float front)
 {
-    GtaoWalk next;
+    return min(walk.left, gtao_visible(normal, max(gtao_horizon(normal, walk.raised), front)));
+}
+
+// The light under the next gtao_rise counts by the mean of both shares, by twice its own at most, lest it cast a halo.
+GtaoWalk gtao_step(GtaoWalk walk, float2 normal, float4 rise)
+{
+    GtaoWalk next = walk;
     next.raised = max(walk.raised, rise.x);
-    next.left = min(walk.left, gtao_visible(normal, gtao_horizon(normal, next.raised)));
     next.share = rise.y;
     float counted = min(0.5 * (max(walk.share, rise.y) + rise.y), 2.0 * rise.y);
-    next.hidden = walk.hidden + (walk.left - next.left) * counted;
+    float over = gtao_left(next, normal, -1.0);
+    // Three samples in a row before the point meet a body, which goes on behind what the image shows of it, not a wire.
+    next.left = gtao_left(next, normal, min(rise.z, min(walk.fronts.x, walk.fronts.y)));
+    float under = max(rise.w, max(walk.unders.x, walk.unders.y));
+    next.hidden += (walk.left - over) * counted + (over - next.left) * under;
+    next.fronts = float2(rise.z, walk.fronts.x);
+    next.unders = float2(rise.w, walk.unders.x);
     return next;
 }
 
+// The light a whole walk lost: two samples on a body where it broke off still tell one, the last alone half of one.
+float gtao_end(GtaoWalk walk, float2 normal)
+{
+    float two = gtao_left(walk, normal, min(walk.fronts.x, walk.fronts.y));
+    float one = gtao_left(walk, normal, walk.fronts.x);
+    return walk.hidden + (walk.left - two) * max(walk.unders.x, walk.unders.y) + 0.5 * (two - one) * walk.unders.x;
+}
+
 // Whether a sample raises the horizon but counts so much less than the last that what lies between them matters.
-bool gtao_jumps(GtaoWalk walk, float2 rise)
+bool gtao_jumps(GtaoWalk walk, float4 rise)
 {
     return rise.x > walk.raised && walk.share - rise.y > GTAO_JUMP;
 }
@@ -125,15 +159,15 @@ bool gtao_jumps(GtaoWalk walk, float2 rise)
 interface IGtaoSide
 {
     // gtao_rise of what the image shows `distance` pixels from the point.
-    float2 rise(float distance);
+    float4 rise(float distance);
 };
 
 // The light a side loses within `reach` pixels; where a sample leaps, the next ones halve the gap: a wall's foot.
 float gtao_side<T : IGtaoSide>(T side, float2 normal, float reach, float shift)
 {
     GtaoWalk walk = gtao_walk(normal);
-    // The walk has come as far as `at`; the sample `ahead`, at `beyond`, is not in it yet. The first is the point itself.
-    float2 ahead = float2(0.0, 1.0);
+    // The walk has come to `at`; the sample `ahead`, at `beyond`, is not in it yet. The first is the point itself.
+    float4 ahead = float4(0.0, 1.0, -1.0, 0.0);
     float at = 0.0;
     float beyond = 0.0;
     int steps = 0;
@@ -150,7 +184,7 @@ float gtao_side<T : IGtaoSide>(T side, float2 normal, float reach, float shift)
             distance = max(reach * t * sqrt(t), float(steps) + 1.0);
             steps++;
         }
-        float2 rise = side.rise(distance);
+        float4 rise = side.rise(distance);
         if (search && !gtao_jumps(walk, rise))
         {
             walk = gtao_step(walk, normal, rise);
@@ -162,7 +196,7 @@ float gtao_side<T : IGtaoSide>(T side, float2 normal, float reach, float shift)
             beyond = distance;
         }
     }
-    return gtao_step(walk, normal, ahead).hidden;
+    return gtao_end(gtao_step(walk, normal, ahead), normal);
 }
 
 // A pixel's turn of its slice (x) and shift of its steps (y), in [0, 1): a blur over any 4x4 pixels averages all 16.

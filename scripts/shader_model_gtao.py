@@ -1,7 +1,7 @@
 """The f64 model of gtao.slang: the light between two horizons, and the filters that keep to one surface."""
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from shader_model import (
     Num,
@@ -27,6 +27,8 @@ NO_TEXEL = 1e6
 STEPS = 8
 JUMP = 0.3
 GAP = 1.5
+BODY_RISE = 0.1
+BODY_DEPTH = 3.0
 
 
 def length(v: Vec) -> Real:
@@ -71,9 +73,13 @@ def falloff(distance: Real, radius: Real) -> Real:
     return weight
 
 
-def rise(offset: Vec, normal: Vec, radius: Real) -> Vec:
+def rise(offset: Vec, normal: Vec, to_eye: Vec, radius: Real) -> Vec:
     distance = length(offset)
-    return Vec(dot(offset, normal) / rmax(distance, 1e-6), falloff(distance, radius))
+    risen, front = (dot(offset, axis) / rmax(distance, 1e-6) for axis in (normal, to_eye))
+    stands = saturate(risen / BODY_RISE)
+    visit("the surface itself" if stands.v == 0.0 else "before the surface" if stands.v == 1.0 else "hardly over it")
+    under = falloff(dot(offset, normal), radius) * falloff(distance, BODY_DEPTH * radius)
+    return Vec(risen, falloff(distance, radius), (front + 1.0) * stands - 1.0, under)
 
 
 def horizon(normal: Vec, risen: Real) -> Real:
@@ -104,18 +110,41 @@ class Walk:
     left: Real
     share: Real
     hidden: Real
+    fronts: Vec
+    unders: Vec
 
 
 def walk(normal: Vec) -> Walk:
-    return Walk(real(0.0), visible(normal, horizon(normal, real(0.0))), real(1.0), real(0.0))
+    left = visible(normal, horizon(normal, real(0.0)))
+    return Walk(real(0.0), left, real(1.0), real(0.0), Vec(-1.0, -1.0), Vec(0.0, 0.0))
+
+
+def left_beside(walked: Walk, normal: Vec, front: Num) -> Real:
+    """The light left over the horizon and beside a body that goes on behind its front."""
+    return rmin(walked.left, visible(normal, rmax(horizon(normal, walked.raised), front)))
 
 
 def step(last: Walk, normal: Vec, risen: Vec) -> Walk:
-    raised = rmax(last.raised, risen.x)
-    left = rmin(last.left, visible(normal, horizon(normal, raised)))
+    walked = replace(last, raised=rmax(last.raised, risen.x), share=risen.y)
     mean, most = 0.5 * (rmax(last.share, risen.y) + risen.y), 2.0 * risen.y
     visit("a share of its own" if most.v < mean.v else "the mean of two shares")
-    return Walk(raised, left, risen.y, last.hidden + (last.left - left) * rmin(mean, most))
+    over = left_beside(walked, normal, -1.0)
+    left = left_beside(walked, normal, rmin(risen.z, rmin(last.fronts.x, last.fronts.y)))
+    visit("a body before the point" if left.v < over.v else "nothing or a wire before the point")
+    under = rmax(risen.w, rmax(last.unders.x, last.unders.y))
+    hidden = last.hidden + (last.left - over) * rmin(mean, most) + (over - left) * under
+    return replace(walked, left=left, hidden=hidden, fronts=Vec(risen.z, last.fronts.x),
+                   unders=Vec(risen.w, last.unders.x))
+
+
+def end(walked: Walk, normal: Vec) -> Real:
+    """The light a finished walk lost, with the body that it broke off on."""
+    two = left_beside(walked, normal, rmin(walked.fronts.x, walked.fronts.y))
+    one = left_beside(walked, normal, walked.fronts.x)
+    visit("two samples on a body at the end" if two.v < walked.left.v else
+          "one sample on a body at the end" if one.v < two.v else "no body at the end")
+    return (walked.hidden + (walked.left - two) * rmax(walked.unders.x, walked.unders.y)
+            + 0.5 * (two - one) * walked.unders.x)
 
 
 def jumps(last: Walk, risen: Vec) -> bool:
@@ -128,7 +157,7 @@ def jumps(last: Walk, risen: Vec) -> bool:
 def side(meets: Callable[[Real], Vec], normal: Vec, reach: Real, shift: Real) -> Real:
     """The light lost along one side: where a sample jumps, the next ones halve the gap to the last."""
     walked = walk(normal)
-    ahead, at, beyond, steps = Vec(0.0, 1.0), real(0.0), real(0.0), 0
+    ahead, at, beyond, steps = Vec(0.0, 1.0, -1.0, 0.0), real(0.0), real(0.0), 0
     for _ in range(STEPS):
         search = beyond.v != at.v and below(GAP, beyond - at, "the search's end") and jumps(walked, ahead)
         distance = 0.5 * (at + beyond)
@@ -145,7 +174,7 @@ def side(meets: Callable[[Real], Vec], normal: Vec, reach: Real, shift: Real) ->
         else:
             visit("the gap closes from beyond" if search else "a step ahead")
             ahead, beyond = risen, distance
-    return step(walked, normal, ahead).hidden
+    return end(step(walked, normal, ahead), normal)
 
 
 def noise(x: int, y: int) -> Vec:
