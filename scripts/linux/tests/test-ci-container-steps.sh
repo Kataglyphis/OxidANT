@@ -143,8 +143,11 @@ t_case "arguments, including spaces and an empty value, reach the driver"
 t_assert_grep "${work}/out" '^ARG=--package$'
 t_assert_grep "${work}/out" '^ARG=two words$'
 t_assert_grep "${work}/out" '^ARG=$'
-t_case "after the tests, the CLI is built and the backend parity check runs on ModelANT's photo"
-t_assert_grep "${work}/out" '^CARGO-BUILD build --locked -p kataglyphis_cli$'
+t_case "the log shows the free disk before the step"
+t_assert_grep "${work}/out" '^free disk before test: +[0-9]+G$'
+t_case "after the tests, their own build of the CLI runs the backend parity check on ModelANT's photo"
+t_assert_grep "${work}/out" '^CARGO-TEST .* test --locked --workspace --test integration --no-run$'
+t_assert_no_grep "${work}/out" '^CARGO-BUILD'
 t_assert_grep "${work}/out" '^ORT and tract agree$'
 t_assert_grep "${work}/out" '^ORT CPU and XNNPACK agree$'
 t_case "the probes are tested in a release build too"

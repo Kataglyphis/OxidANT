@@ -54,6 +54,8 @@ if [ "$(uname -m)" = aarch64 ]; then export LP_NATIVE_VECTOR_WIDTH=128; fi
 step="${1-}"
 [ "$#" -ge 1 ] || { usage; exit 2; }
 shift
+# A full disk stops whichever build comes next, so the log shows what each step used.
+echo "free disk before ${step}: $(df -BG --output=avail . | tail -n 1)" >&2
 
 case "$step" in
     debug)     antfrastructure_exec "${RUST_DRIVERS}/cargo_debug.sh" "$@" ;;
@@ -76,7 +78,8 @@ case "$step" in
         [ "${rc}" = 0 ] || exit "${rc}"
         # The driver tests the dev profile only, and the probes must record nothing in a release build.
         cargo test --locked --release -p kataglyphis_probes
-        cargo build --locked -p kataglyphis_cli
+        # The tests' own build of the CLI; alone it has other features, so most crates would compile again.
+        cargo test --locked --workspace --test integration --no-run
         target_dir="$(cargo_target_dir)"
         exec bash "${SCRIPT_DIR}/check-backend-parity.sh" "${target_dir}/debug/kataglyphis_cli" \
             "${KATAGLYPHIS_REPO_ROOT}/third_party/ModelANT/contracts/fixtures/two_cats.jpg"
