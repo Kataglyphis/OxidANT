@@ -154,27 +154,32 @@ t_assert_grep "${work}/out" '^STALE the Colosseum was loaded but not cached$'
 t_assert_grep "${work}/out" '^STALE older caches stay: webgpu-demo-1111111111111111$'
 
 suite_run node -e "
-const { phoneVerdicts } = require(process.argv[1]);
+const { phoneVerdicts, ownFileVerdicts } = require(process.argv[1]);
 const cam = (yaw, radius, target) => ({ yaw, pitch: 25, radius, target });
 const good = {
   phone: { name: 'phone-portrait', width: 390 },
-  state: { layout: 'compact', touch: true, menu_height: 44, auto_scale: true },
+  state: { model: 'cube_textured', layout: 'compact', touch: true, menu_height: 44, auto_scale: true },
   m: { colours: 900 },
   page: { overflow: false, touchAction: 'none' },
   moves: { start: cam(45, 6, [0, 0, 0]), swipe: cam(60, 6, [0, 0, 0]), pan: cam(60, 6, [0, 0.5, 0]), pinch: cam(60, 2, [0, 0.5, 0]) },
 };
 const cases = {
   good,
-  docked: { ...good, state: { layout: 'docked', touch: false, menu_height: 0, auto_scale: false }, page: { overflow: true, touchAction: 'auto' } },
+  docked: { ...good, state: { ...good.state, layout: 'docked', touch: false, menu_height: 0, auto_scale: false }, page: { overflow: true, touchAction: 'auto' } },
+  unlinked: { ...good, state: { ...good.state, model: 'cube_on_plane' } },
   shrunk: { ...good, state: { ...good.state, menu_height: 26 } },
   still: { ...good, moves: { start: good.moves.start, swipe: cam(46, 6, [0, 0, 0]), pan: cam(46, 7, [0, 0, 0]), pinch: cam(46, 7, [0, 0, 0]) } },
   blind: { ...good, moves: {} },
 };
 for (const [name, r] of Object.entries(cases)) for (const out of phoneVerdicts(r)) console.log(name.toUpperCase() + ' ' + out);
+for (const [name, picker] of [['OWN', 'cube_morph.gltf'], ['UNNAMED', '']]) for (const out of ownFileVerdicts({ model: 'cube_morph.gltf', picker })) console.log(name + ' ' + out);
 console.log('DONE');
 " "${check}"
 t_case 'a compact, finger-sized phone that orbits, pans and pinches passes'
 t_assert_no_grep "${work}/out" '^GOOD '
+t_case "a link that opened another scene and a picker that does not name the chosen file fail"
+t_assert_grep "${work}/out" '^UNLINKED .scene=cube_textured opened cube_on_plane$'
+t_assert_grep "${work}/out" "^UNNAMED the page's picker names nothing, not the opened cube_morph.gltf$"
 t_case "a docked editor at mouse size, a fixed scale, a page that scrolls sideways and a canvas the browser's fingers take fail"
 t_assert_grep "${work}/out" '^DOCKED the editor is docked, not compact$'
 t_assert_grep "${work}/out" '^DOCKED the editor did not take the finger-sized style$'
@@ -196,8 +201,8 @@ t_assert_grep "${work}/out" '^BLIND the demo reports no camera$'
 suite_run node -e "
 const { colosseumVerdicts, offlineVerdicts, problemOf } = require(process.argv[1]);
 const out = [
-  ...colosseumVerdicts({ state: { model: 'Colosseum' }, m: { colours: 3000, dominant: 0.3, changed: 0.8 } }).map((v) => 'GOODCOL ' + v),
-  ...colosseumVerdicts({ state: { model: 'cube_on_plane' }, m: { colours: 3000, dominant: 0.3, changed: 0.05 } }).map((v) => 'CUBE ' + v),
+  ...colosseumVerdicts({ state: { model: 'Colosseum' }, picker: 'Colosseum', m: { colours: 3000, dominant: 0.3, changed: 0.8 } }).map((v) => 'GOODCOL ' + v),
+  ...colosseumVerdicts({ state: { model: 'cube_on_plane' }, picker: 'Colosseum', m: { colours: 3000, dominant: 0.3, changed: 0.05 } }).map((v) => 'CUBE ' + v),
   ...offlineVerdicts({ m: { colours: 900 }, controlled: true }).map((v) => 'GOODOFF ' + v),
   ...offlineVerdicts({ m: { colours: 1 }, controlled: false }).map((v) => 'GONE ' + v),
 ];
@@ -211,6 +216,7 @@ console.log('SKY ' + problemOf(sky, { offline: true }));
 t_case 'the Colosseum drawn passes; the cube still on screen fails on its name and its pixels'
 t_assert_no_grep "${work}/out" '^GOODCOL '
 t_assert_grep "${work}/out" '^CUBE the loaded model is cube_on_plane, not the Colosseum$'
+t_assert_grep "${work}/out" "^CUBE the page's picker names Colosseum, not cube_on_plane$"
 t_assert_grep "${work}/out" "^CUBE 5.0 % of pixels differ from the cube's forward frame, under 20 %: the cube is still drawn$"
 t_case 'an offline reload that draws under its worker passes; one that has neither fails on both'
 t_assert_no_grep "${work}/out" '^GOODOFF '
