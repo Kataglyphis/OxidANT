@@ -105,6 +105,47 @@ fn assert_consistent(model: &FlatModel) {
             model.material_index.len()
         )
     );
+    assert_rig_consistent(model);
+}
+
+/// The rig's parts pose the model's last ranges in order, from vertices, deltas, matrices and weights it has.
+fn assert_rig_consistent(model: &FlatModel) {
+    let rig = &model.rig;
+    let mut animator = rig.animator.clone();
+    let still = model.ranges.len() - rig.parts.len();
+    let (mut vertices, mut deltas) = (0, 0);
+    for (i, part) in rig.parts.iter().enumerate() {
+        assert_eq!(
+            (part.range, part.first_vertex, part.first_delta),
+            (still + i, vertices, deltas)
+        );
+        let count = model.ranges[part.range].vertex_count;
+        for vertex in &rig.vertices[vertices..][..count] {
+            for (&joint, &weight) in vertex.joints.iter().zip(&vertex.weights) {
+                let matrix = part.first_matrix + 1 + joint as usize;
+                assert!(weight == 0.0 || matrix < animator.matrix_count());
+            }
+        }
+        vertices += count;
+        deltas += count * part.target_count;
+    }
+    assert_eq!((vertices, deltas), (rig.vertices.len(), rig.deltas.len()));
+    for clip in 0..=animator.clips().count() {
+        for time in [0.0, 0.7] {
+            animator.pose(clip, time);
+            assert_eq!(animator.matrices().len(), animator.matrix_count());
+            assert_eq!(animator.poses().len(), rig.parts.len());
+            let mut weights = 0;
+            for (pose, part) in animator.poses().iter().zip(&rig.parts) {
+                assert_eq!(pose.first_weight, weights);
+                weights += pose.weight_count;
+                assert!(animator.weights()[pose.first_weight..weights]
+                    .iter()
+                    .all(|weight| (weight.target as usize) < part.target_count));
+            }
+            assert_eq!(weights, animator.weights().len());
+        }
+    }
 }
 
 #[test]
@@ -574,7 +615,7 @@ fn assert_near(got: &[f32], want: &[f32], what: &str) {
     assert!(off < 1e-5, "{what}: {got:?}, expected {want:?}");
 }
 
-/// The engine draws no animation, so a skin arrives at its joints' rest pose; its node's transform is ignored.
+/// A skin arrives at its joints' rest pose, which an engine that plays no clip draws; its node's transform is ignored.
 #[test]
 fn a_skinned_mesh_is_baked_at_its_joints_rest_pose() {
     let dir = tempfile::tempdir().unwrap();
@@ -1068,6 +1109,14 @@ const MESHOPT_FUZZ_SEEDS: [&str; 5] = [
     "cube_colors_meshopt_khr.glb",
 ];
 
+/// Files with a clip over a node or over joints, apart for the same reason.
+const ANIMATED_FUZZ_SEEDS: [&str; 4] = [
+    "cube_animated.gltf",
+    "moving_parts.gltf",
+    "skinned_bar.gltf",
+    "skinned_bar_meshopt.glb",
+];
+
 #[derive(Clone, Debug)]
 enum Mutation {
     Overwrite(proptest::sample::Index, u8),
@@ -1166,6 +1215,15 @@ proptest::proptest! {
     ) {
         check_mutant(MESHOPT_FUZZ_SEEDS[seed], &mutations, mikktspace_tangents, bc)?;
     }
+
+    /// The same target over clips: a mutated sampler loses its channel or plays.
+    #[test]
+    fn a_mutated_animation_is_dropped_or_plays(
+        seed in 0..ANIMATED_FUZZ_SEEDS.len(),
+        mutations in proptest::collection::vec(mutation(), 1..8),
+    ) {
+        check_mutant(ANIMATED_FUZZ_SEEDS[seed], &mutations, false, false)?;
+    }
 }
 
 /// Each case once made gltf 1.4.1 panic, which aborts the C++ engine through the bridge; now each is an error.
@@ -1207,6 +1265,50 @@ fn accessors_the_reader_would_panic_on_are_rejected() {
         );
     }
     assert!(load_flat(&path, &LoadOptions::default()).is_ok());
+}
+
+/// gltf 1.4.1 panics on a channel whose target names no node or property, and on a sampler whose accessor has another
+/// format or overruns its view; the file has to draw without the clip instead, as it did while no clip was read.
+#[test]
+fn a_clip_the_reader_would_panic_on_is_dropped_and_the_model_still_loads() {
+    let dir = tempfile::tempdir().unwrap();
+    let json = std::fs::read_to_string(fixture("cube_animated.gltf")).unwrap();
+    assert_eq!(json.matches(r#""input": 4"#).count(), 1);
+    assert_eq!(json.matches(r#""output": 5"#).count(), 1);
+    assert_eq!(json.matches(r#""node": 0,"#).count(), 1);
+    assert_eq!(json.matches(r#""path": "translation""#).count(), 1);
+    let cases = [
+        ("a node it lacks", r#""node": 0,"#, r#""node": 2,"#),
+        (
+            "a property glTF lacks",
+            r#""path": "translation""#,
+            r#""path": "visibility""#,
+        ),
+        ("times that are positions", r#""input": 4"#, r#""input": 0"#),
+        ("values that are times", r#""output": 5"#, r#""output": 4"#),
+        (
+            "translations as rotations",
+            r#""path": "translation""#,
+            r#""path": "rotation""#,
+        ),
+        (
+            "translations as weights",
+            r#""path": "translation""#,
+            r#""path": "weights""#,
+        ),
+    ];
+    for (name, from, to) in cases {
+        let case = dir.path().join("case.gltf");
+        std::fs::write(&case, json.replacen(from, to, 1)).unwrap();
+        let model = load_flat(&case, &LoadOptions::default()).unwrap();
+        assert_consistent(&model);
+        assert_eq!(model.rig.animator.clips().count(), 0, "{name}");
+        let scene = kataglyphis_assets::load_gltf(&case).unwrap();
+        assert!(scene.animations.is_empty(), "{name}");
+    }
+    let model = load_flat(fixture("cube_animated.gltf"), &LoadOptions::default()).unwrap();
+    let clips: Vec<(&str, f32)> = model.rig.animator.clips().collect();
+    assert_eq!(clips, [("slide", 2.0)]);
 }
 
 /// Two primitives on one 1000-vertex POSITION and NORMAL accessor, drawing corners 0, 1, 10 and 987, 997, 998.

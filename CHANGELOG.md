@@ -41,6 +41,24 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The API reference's logo pointed to an address that answers 404.
 - The API reference wears the family theme's `rustdoc.css`, light and dark. `resources/web/rustdoc-mapping.css` is gone.
 
+### Added (2026-12-22, glTF animation for the C++ engine too)
+
+- **One animator for both renderers.** `kataglyphis_assets::animator` samples a file's clips into node matrices, morph
+  weights and lights; it was part of `ForwardRenderer`. `rig` turns a pose into what the C++ engine needs: three matrix
+  rows per joint, the non-zero morph weights, and each moved mesh's box and winding. The bounds helpers moved to
+  `kataglyphis_assets::bounds`, whose `PoseBounds` replaces `primitive_local_aabb` and `widen_bounds_for_skin`. A skin's
+  box is now tight per joint.
+- `load_gltf_flat` returns a file's clips, the unposed vertices and morph deltas of the meshes they move and a
+  `SceneAnimator`; `cxx_bridge::animation` is the clock (`render_core::playback`).
+- **The editor plays clips.** The Model tab's ANIMATION section lists them with their lengths, starts the one pressed,
+  holds the pose and sets the time and the speed.
+- `shaders/common/vertex_pose.slang` poses a vertex for both renderers, with a vector kernel on both targets.
+
+### Changed (2026-12-22, animation)
+
+- An animation channel whose target or key format does not fit is dropped with a warning, and the model still loads.
+- A clip shows its last key before it starts over.
+
 ### Added (2026-12-22, better shared lighting for both renderers)
 
 - **The clouds dim the sky's light too**, in every mode. `cloud_shadow.slang` gains `cloud_sky_transmittance`, a ray's

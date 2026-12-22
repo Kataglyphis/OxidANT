@@ -71,6 +71,8 @@ RULES = [
      r"\bdot\(\s*float3\(\s*[\w.]+\s*,\s*1\.0\s*\)|\.x\s*\*\s*\w+\.x\s*\+\s*\w+\.y\s*\*\s*\w+\.y\s*\+\s*\w+\.z\b",
      "a texture transform"),
     ("common/gltf_material.slang", r"\bfloat3x3\(\s*t\s*,\s*b\s*,", "a tangent frame"),
+    ("common/vertex_pose.slang", defines("is_weighted|blend_joints|posed_normal|posed_tangent"), "a vertex pose"),
+    ("common/vertex_pose.slang", declares(r"UNWEIGHTED"), "the weight sum no joint moves a vertex under"),
     ("common/cascade_visibility.slang",
      defines("select_cascade|cascade_hit|find_cascade|cascade_bias|cascade_depth_slope|cascade_visibility|cascade_fade|cascaded_visibility"),
      "a cascade lookup"),

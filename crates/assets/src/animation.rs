@@ -1,4 +1,4 @@
-//! Pure keyframe sampling over glTF animation tracks; callers retarget the sampled values.
+//! Pure keyframe sampling over glTF animation tracks; [`crate::animator`] retargets the sampled values.
 
 use glam::{Quat, Vec3, Vec4};
 
@@ -6,7 +6,7 @@ use crate::scene::Interpolation;
 
 /// Returns `(i0, i1, frac, td)`: bracketing keyframes, lerp fraction in `[0,1]`, segment duration.
 /// `td` is the unclamped span CUBICSPLINE tangents scale by; never substitute `frac`'s clamped one.
-pub(crate) fn keyframe_lerp_indices(times: &[f32], t: f32) -> (usize, usize, f32, f32) {
+pub fn keyframe_lerp_indices(times: &[f32], t: f32) -> (usize, usize, f32, f32) {
     let (Some(&first), Some(&last_time)) = (times.first(), times.last()) else {
         return (0, 0, 0.0, 0.0);
     };
@@ -34,7 +34,7 @@ pub(crate) fn keyframe_lerp_indices(times: &[f32], t: f32) -> (usize, usize, f32
 }
 
 /// glTF CUBICSPLINE Hermite weights for (v0, out0, v1, in1) at `t`, tangents scaled by `td`.
-pub(crate) fn cubic_spline_weights(t: f32, td: f32) -> (f32, f32, f32, f32) {
+pub fn cubic_spline_weights(t: f32, td: f32) -> (f32, f32, f32, f32) {
     let t2 = t * t;
     let t3 = t2 * t;
     (
@@ -47,7 +47,7 @@ pub(crate) fn cubic_spline_weights(t: f32, td: f32) -> (f32, f32, f32, f32) {
 
 /// Samples a translation/scale channel between keyframes `i0` and `i1` at `frac`.
 /// CubicSpline stores (in-tangent, value, out-tangent) per keyframe and scales tangents by `dt`.
-pub(crate) fn sample_vec3(
+pub fn sample_vec3(
     values: &[Vec3],
     interp: Interpolation,
     i0: usize,
@@ -70,7 +70,7 @@ pub(crate) fn sample_vec3(
 }
 
 /// Samples a rotation channel; CubicSpline Hermite-blends components and renormalizes, per glTF.
-pub(crate) fn sample_quat(
+pub fn sample_quat(
     values: &[Quat],
     interp: Interpolation,
     i0: usize,
@@ -96,7 +96,7 @@ pub(crate) fn sample_quat(
 
 /// Samples `n` morph weights; CubicSpline stores three `n`-blocks (in, value, out) per keyframe.
 /// Out-of-range samples read as 0 so a malformed channel cannot panic.
-pub(crate) fn sample_morph_weights(
+pub fn sample_morph_weights(
     values: &[f32],
     n: usize,
     interp: Interpolation,

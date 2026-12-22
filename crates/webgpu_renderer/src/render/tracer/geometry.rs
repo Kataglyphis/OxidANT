@@ -4,13 +4,12 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
+use kataglyphis_assets::animator::Motion;
 use kataglyphis_assets::skin::{joint_matrices, skin_vertex, Pose};
 
 use super::deform::{push_deformed, DeformedSource};
 use super::material::MaterialTable;
-use crate::scene::{
-    blend_morph_targets, ChannelValues, CpuPrimitive, CpuScene, MorphTarget, Vertex,
-};
+use crate::scene::{blend_morph_targets, CpuPrimitive, CpuScene, MorphTarget, Vertex};
 
 /// Triangle records keep their material in the low bits and whether it alpha-tests in the top bit.
 pub const TRIANGLE_MASKED: u32 = 1 << 31;
@@ -48,18 +47,15 @@ pub struct Gathered {
 
 /// Splits `scene` into meshes; `explicit[i]`, when not empty, instances primitive `i` like `ForwardRenderer::set_instances`.
 pub fn gather(scene: &CpuScene, table: &MaterialTable, explicit: &[Vec<Mat4>]) -> Gathered {
-    let animated = animated_nodes(scene);
+    let motion = Motion::new(&scene.nodes, &scene.animations);
     let moving = |i: usize| {
-        let prim = &scene.primitives[i];
         explicit.get(i).is_some_and(|e| !e.is_empty())
-            || prim
-                .node_index
-                .is_some_and(|n| animated.get(n).copied().unwrap_or(false))
+            || motion.moves_node(scene.primitives[i].node_index)
     };
     let (classes, deformed) = classify(scene, table);
     let (posed, mut merged): (Vec<usize>, Vec<usize>) = deformed
         .into_iter()
-        .partition(|&i| deforms_over_time(scene, &animated, i));
+        .partition(|&i| deforms_over_time(scene, &motion, i));
     let world = CpuScene::compute_world_transforms(&scene.nodes);
     let mut gathered = Gathered::default();
     for primitive in posed {
@@ -211,49 +207,11 @@ fn same_geometry(a: &CpuPrimitive, b: &CpuPrimitive) -> bool {
 }
 
 /// Whether an animation moves a skinned primitive's joints or a morphed one's weights, so its mesh is re-posed.
-fn deforms_over_time(scene: &CpuScene, animated: &[bool], i: usize) -> bool {
+fn deforms_over_time(scene: &CpuScene, motion: &Motion, i: usize) -> bool {
     let prim = &scene.primitives[i];
     let skin = prim.skin_index.and_then(|s| scene.skins.get(s));
-    let joints_move = skin.is_some_and(|skin| {
-        skin.joints
-            .iter()
-            .any(|&joint| animated.get(joint).copied().unwrap_or(false))
-    });
-    let weights_move = !prim.morph_targets.is_empty()
-        && scene
-            .animations
-            .iter()
-            .flat_map(|a| &a.channels)
-            .any(|channel| {
-                Some(channel.node) == prim.node_index
-                    && matches!(channel.values, ChannelValues::MorphWeights(_))
-            });
-    joints_move || weights_move
-}
-
-/// Nodes an animation channel moves, directly or through an ancestor.
-fn animated_nodes(scene: &CpuScene) -> Vec<bool> {
-    let mut animated = vec![false; scene.nodes.len()];
-    for channel in scene.animations.iter().flat_map(|a| &a.channels) {
-        if let Some(flag) = animated.get_mut(channel.node) {
-            *flag = true;
-        }
-    }
-    // Parents can follow their children in the table, so repeat until nothing changes.
-    let mut changed = animated.iter().any(|a| *a);
-    while changed {
-        changed = false;
-        for (i, node) in scene.nodes.iter().enumerate() {
-            let parent_moves = node
-                .parent
-                .is_some_and(|p| animated.get(p).copied().unwrap_or(false));
-            if parent_moves && !animated[i] {
-                animated[i] = true;
-                changed = true;
-            }
-        }
-    }
-    animated
+    skin.is_some_and(|skin| motion.moves_skin(skin))
+        || (!prim.morph_targets.is_empty() && motion.drives_weights(prim.node_index))
 }
 
 /// The pose the raster pass draws first: default morph weights blended, skins posed; true when already in world space.

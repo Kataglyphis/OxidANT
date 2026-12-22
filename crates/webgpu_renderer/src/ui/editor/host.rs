@@ -14,6 +14,7 @@ use crate::render::forward::{ForwardRenderer, RasterPath};
 use crate::render::fxaa::FxaaMode;
 use crate::render::gpu_timing::TimedPass;
 use crate::render::model_transform::ModelTransform;
+use crate::render::playback::Playback;
 use crate::render::quality::{QualityKnobs, QualityPreset};
 use crate::render::render_scale::RenderScale;
 use crate::render::shadow_settings::ShadowSettings;
@@ -41,6 +42,7 @@ pub struct RendererSettings {
     pub frustum_culling: bool,
     pub skybox_enabled: bool,
     pub model_transform: ModelTransform,
+    pub playback: Playback,
     pub raster_path: RasterPath,
     pub fxaa: FxaaMode,
     pub render_scale: RenderScale,
@@ -74,6 +76,7 @@ impl Default for RendererSettings {
             frustum_culling: true,
             skybox_enabled: true,
             model_transform: ModelTransform::default(),
+            playback: Playback::default(),
             raster_path: RasterPath::Forward,
             fxaa: FxaaMode::Always,
             render_scale: RenderScale::default(),
@@ -105,6 +108,7 @@ impl RendererSettings {
             frustum_culling: renderer.frustum_culling,
             skybox_enabled: renderer.skybox_enabled,
             model_transform: renderer.model_transform,
+            playback: renderer.playback,
             raster_path: renderer.raster_path,
             fxaa: renderer.fxaa,
             render_scale: renderer.render_scale,
@@ -133,6 +137,7 @@ impl RendererSettings {
         renderer.frustum_culling = self.frustum_culling;
         renderer.skybox_enabled = self.skybox_enabled;
         renderer.model_transform = self.model_transform;
+        renderer.playback = self.playback;
         renderer.raster_path = self.raster_path;
         renderer.fxaa = self.fxaa;
         renderer.render_scale = self.render_scale;
@@ -199,6 +204,8 @@ pub struct SceneStats {
     pub trace_fallback: Option<String>,
     /// Samples per pixel in the path tracer's running mean.
     pub accumulated_samples: u64,
+    /// Each of the scene's clips by name, with its length in seconds.
+    pub clips: Vec<(String, f32)>,
 }
 
 impl SceneStats {
@@ -214,6 +221,10 @@ impl SceneStats {
             drawn_mode: renderer.drawn_mode(),
             trace_fallback: renderer.traced_fallback(),
             accumulated_samples: renderer.accumulated_samples(),
+            clips: renderer
+                .animation_clips()
+                .map(|(name, duration)| (name.to_owned(), duration))
+                .collect(),
         }
     }
 }
@@ -521,6 +532,12 @@ mod tests {
                 position: glam::Vec3::X,
                 rotation_deg: glam::Vec3::new(0.0, 90.0, 0.0),
             },
+            playback: Playback {
+                clip: 1,
+                playing: false,
+                speed: 0.5,
+                time_s: 1.0,
+            },
             raster_path: RasterPath::Deferred,
             fxaa: FxaaMode::Deferred,
             render_scale: RenderScale {
@@ -567,6 +584,7 @@ mod tests {
             frustum_culling,
             skybox_enabled,
             model_transform,
+            playback,
             raster_path,
             fxaa,
             render_scale,
@@ -605,6 +623,7 @@ mod tests {
         settings.apply(&mut renderer, &mut gpu);
         assert_eq!(renderer.shadows, settings.shadows);
         assert_eq!(renderer.model_transform, settings.model_transform);
+        assert_eq!(renderer.playback, settings.playback);
         assert_eq!(renderer.clouds, settings.clouds);
         assert_eq!(renderer.render_mode, settings.render_mode);
         assert_eq!(renderer.trace_settings, settings.trace);

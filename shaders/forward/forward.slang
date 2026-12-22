@@ -2,6 +2,7 @@ import forward_lighting;
 import fullscreen;
 import gbuffer;
 import gltf_material;
+import vertex_pose;
 
 // Rust/WebGPU forward PBR pass and its deferred twin: the checked-in forward.wgsl is generated from this file.
 
@@ -147,15 +148,9 @@ float4x4 instance_matrix(VsIn In)
 
 float4x4 skin_matrix(VsIn In)
 {
-    float4 w = In.weights;
-    float total = w.x + w.y + w.z + w.w;
-    if (total <= 0.0001) return prim.model;
-    // Scale each joint matrix by its weight, then sum.
-    float4x4 m = jointMatrices[uint(In.joints.x)] * w.x;
-    m += jointMatrices[uint(In.joints.y)] * w.y;
-    m += jointMatrices[uint(In.joints.z)] * w.z;
-    m += jointMatrices[uint(In.joints.w)] * w.w;
-    return m * (1.0 / total);
+    if (!is_weighted(In.weights)) return prim.model;
+    uint4 j = uint4(In.joints);
+    return blend_joints(jointMatrices[j.x], jointMatrices[j.y], jointMatrices[j.z], jointMatrices[j.w], In.weights);
 }
 
 struct VsOut
@@ -177,19 +172,16 @@ VsOut vs_main(VsIn In)
     float4x4 model = mul(instance_matrix(In), skin_matrix(In));
     float4 worldPos = mul(model, float4(In.position, 1.0));
     o.svPosition = mul(frame.view_proj, worldPos);
-    // A collapsed vertex passes zero, which leaves the interpolated direction to its triangle's other vertices.
-    if (In.weights.x + In.weights.y + In.weights.z + In.weights.w > 0.0001)
+    if (is_weighted(In.weights))
     {
-        o.worldNormal = normalize_or(mul(normal_transform((float3x3)model), In.normal), float3(0.0));
+        o.worldNormal = posed_normal((float3x3)model, In.normal);
     }
     else
     {
         float3 nModel = mul(prim.normal_matrix, float4(In.normal, 0.0)).xyz;
-        o.worldNormal = normalize_or(mul(normal_transform((float3x3)instance_matrix(In)), nModel), float3(0.0));
+        o.worldNormal = posed_normal((float3x3)instance_matrix(In), nModel);
     }
-    // A mirroring transform reverses the tangent frame's handedness, so the bitangent sign follows.
-    float handedness = In.tangent.w * mirror_sign((float3x3)model);
-    o.worldTangent = float4(normalize_or(mul(model, float4(In.tangent.xyz, 0.0)).xyz, float3(0.0)), handedness);
+    o.worldTangent = posed_tangent((float3x3)model, In.tangent);
     o.uv = In.uv;
     o.lightSpacePos = mul(frame.light_space, worldPos);
     o.worldPosition = worldPos.xyz;

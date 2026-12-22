@@ -8,13 +8,16 @@ use std::path::Path;
 use anyhow::Context as _;
 use glam::{Mat3, Mat4, Vec3};
 
+use crate::animator::{Animator, Motion};
 use crate::gltf_images::{self, ImageExtension, LocatedImage, StoredImage, TextureSource};
 use crate::gltf_loader::{self, Geometry, Imported, LoadOptions};
 use crate::image_decode;
 use crate::levels::{self, BlockSupport, ChainFormat, TextureChain};
 use crate::parallel::{self, Budget};
+use crate::rig::{FlatRig, RigBuilder, Unposed};
 use crate::scene::{
-    self, AlphaMode, CpuCameraProjection, CpuLight, CpuLightKind, CpuMaterial, CpuSampler, CpuScene,
+    self, AlphaMode, CpuAnimation, CpuCameraProjection, CpuLight, CpuLightKind, CpuMaterial,
+    CpuNode, CpuSampler, CpuScene, CpuSkin,
 };
 use crate::scene_meta::SceneMeta;
 use crate::skin;
@@ -219,6 +222,8 @@ pub struct FlatModel {
     pub active_camera: Option<usize>,
     /// `asset.copyright`, else the scene folder's attribution: [`crate::scene_meta::credit`].
     pub credit: Option<String>,
+    /// The file's clips and the ranges they move; the vertices above hold the file's own pose.
+    pub rig: FlatRig,
 }
 
 /// A camera at its node's world pose.
@@ -239,25 +244,7 @@ pub fn load_flat(path: impl AsRef<Path>, options: &LoadOptions) -> anyhow::Resul
     let imported = gltf_loader::import_document(path)
         .with_context(|| format!("Failed to import glTF file: {}", path.display()))?;
     let (materials, pending) = read_materials(&imported);
-    let mut model = FlatModel {
-        materials,
-        ..FlatModel::default()
-    };
-    let source = Source {
-        imported: &imported,
-        options,
-        joints: rest_joint_matrices(&imported),
-    };
-    let mut lights = Vec::new();
-    gltf_loader::walk_nodes(&imported.document, |node, world| {
-        visit_node(&mut model, &mut lights, &source, node, world)
-    })?;
-    anyhow::ensure!(
-        !model.vertices.is_empty(),
-        "glTF file contains no triangle primitives"
-    );
-    model.sun = scene::take_sun(&mut lights).map(|sun| flat_light(&sun));
-    model.lights = lights.iter().map(flat_light).collect();
+    let mut model = flat_geometry(&imported, options, materials)?;
     let meta = read_meta(path);
     (model.cameras, model.active_camera) = flat_cameras(&imported.document, &meta);
     model.credit = scene_meta_credit(path, meta.copyright);
@@ -275,7 +262,6 @@ pub fn load_flat(path: impl AsRef<Path>, options: &LoadOptions) -> anyhow::Resul
                 })
         })
         .collect();
-    drop(source);
     // Before the chains arrive: Colosseum-gltf's 197 MiB .bin would otherwise peak beside them.
     drop(imported);
     let budget = Budget::new(DECODE_BUDGET);
@@ -344,20 +330,85 @@ fn flat_cameras(document: &gltf::Document, meta: &SceneMeta) -> (Vec<FlatCamera>
     (cameras, active)
 }
 
-/// What every node reads: the file, the load options and each skin's joint matrices at rest.
+/// What every node reads: the file with its node graph and skins, the load options, and what the clips move.
 struct Source<'a> {
     imported: &'a Imported,
     options: &'a LoadOptions,
+    nodes: Vec<CpuNode>,
+    skins: Vec<CpuSkin>,
+    /// Each skin's joint matrices at the file's pose, which the flat vertices are baked in.
     joints: Vec<Vec<Mat4>>,
+    motion: Motion<'a>,
 }
 
-/// Each skin's joint matrices at the file's pose: the engine draws no animation, so its skins keep that pose.
-fn rest_joint_matrices(imported: &Imported) -> Vec<Vec<Mat4>> {
-    let world = CpuScene::compute_world_transforms(&gltf_loader::read_nodes(&imported.document));
-    gltf_loader::read_skins(&imported.document, &imported.buffers)
-        .iter()
-        .map(|skin| skin::joint_matrices(skin, &world))
-        .collect()
+impl<'a> Source<'a> {
+    fn new(imported: &'a Imported, options: &'a LoadOptions, clips: &'a [CpuAnimation]) -> Self {
+        let nodes = gltf_loader::read_nodes(&imported.document);
+        let skins = gltf_loader::read_skins(&imported.document, &imported.buffers);
+        let world = CpuScene::compute_world_transforms(&nodes);
+        Self {
+            imported,
+            options,
+            joints: skins
+                .iter()
+                .map(|skin| skin::joint_matrices(skin, &world))
+                .collect(),
+            motion: Motion::new(&nodes, clips),
+            nodes,
+            skins,
+        }
+    }
+
+    /// Whether a clip moves the primitives of `node`'s mesh: its joints, or without a skin itself, or its morph weights.
+    fn moves(&self, node: &gltf::Node) -> bool {
+        let placed = match node.skin().and_then(|skin| self.skins.get(skin.index())) {
+            Some(skin) => self.motion.moves_skin(skin),
+            None => self.motion.moves_node(Some(node.index())),
+        };
+        placed || self.motion.drives_weights(Some(node.index()))
+    }
+}
+
+/// The file's geometry in its own pose, its lights, and the rig that poses what its clips move.
+fn flat_geometry(
+    imported: &Imported,
+    options: &LoadOptions,
+    materials: Vec<FlatMaterial>,
+) -> anyhow::Result<FlatModel> {
+    let clips = gltf_loader::read_animations(&imported.document, &imported.buffers);
+    let source = Source::new(imported, options, &clips);
+    let mut walk = Walk {
+        source: &source,
+        model: FlatModel {
+            materials,
+            ..FlatModel::default()
+        },
+        lights: Vec::new(),
+        moving: Vec::new(),
+    };
+    gltf_loader::walk_nodes(&imported.document, |node, world| walk.visit(node, world))?;
+    let Walk {
+        mut model,
+        mut lights,
+        moving,
+        ..
+    } = walk;
+    let mut rig = RigBuilder::default();
+    for (baked, unposed) in moving {
+        rig.push(model.ranges.len(), unposed);
+        append_primitive(&mut model, &baked.geometry, baked.world, baked.material);
+    }
+    anyhow::ensure!(
+        !model.vertices.is_empty(),
+        "glTF file contains no triangle primitives"
+    );
+    model.sun = scene::take_sun(&mut lights).map(|sun| flat_light(&sun));
+    model.lights = lights.iter().map(flat_light).collect();
+    if !clips.is_empty() {
+        let graph = (&source.nodes[..], &clips[..], &source.skins[..]);
+        model.rig = rig.finish(|morphs| Animator::new(graph, morphs.into_iter(), lights));
+    }
+    Ok(model)
 }
 
 /// Every material in document order, then the neutral fallback, and the texture slots they name, still to decode.
@@ -609,63 +660,96 @@ pub(crate) fn flat_material(material: &CpuMaterial, ids: [i32; 5]) -> FlatMateri
     }
 }
 
-/// One node: its light into `lights`, then each drawable primitive in its default morph pose, baked by its world
-/// transform, or by its skin at rest.
-fn visit_node(
-    model: &mut FlatModel,
-    lights: &mut Vec<CpuLight>,
-    source: &Source,
-    node: &gltf::Node,
+/// One primitive in the file's pose, and where [`append_primitive`] places it.
+struct Baked {
+    geometry: Geometry,
     world: Mat4,
-) -> anyhow::Result<()> {
-    lights.extend(gltf_loader::read_light(node, world));
-    let Some(mesh) = node.mesh() else {
-        return Ok(());
-    };
-    // glTF ignores a skinned mesh's node transform: its joints place it.
-    let joints = node.skin().map(|skin| {
-        source
-            .joints
-            .get(skin.index())
-            .map_or(&[][..], Vec::as_slice)
-    });
-    let world = if joints.is_some() {
-        Mat4::IDENTITY
-    } else {
-        world
-    };
-    let fallback = (model.materials.len() - 1) as u32;
-    for primitive in mesh.primitives().filter(gltf_loader::draws_triangles) {
-        let Some(mut geometry) =
-            gltf_loader::primitive_geometry(&primitive, &source.imported.buffers, source.options)?
-        else {
-            continue;
+    material: u32,
+}
+
+/// The node walk's output: still primitives go straight into the model, moving ones wait for its end.
+struct Walk<'a> {
+    source: &'a Source<'a>,
+    model: FlatModel,
+    lights: Vec<CpuLight>,
+    moving: Vec<(Baked, Unposed)>,
+}
+
+impl Walk<'_> {
+    /// One node: its light, then each drawable primitive in its default morph pose, baked by its world transform, or by
+    /// its skin at rest.
+    fn visit(&mut self, node: &gltf::Node, world: Mat4) -> anyhow::Result<()> {
+        self.lights.extend(gltf_loader::read_light(node, world));
+        let Some(mesh) = node.mesh() else {
+            return Ok(());
         };
-        // The C++ engine draws no morphs, so it gets the default pose the Rust renderer starts from.
-        if let Some(weights) =
-            gltf_loader::default_morph_weights(node, geometry.morph_targets.len())
-        {
-            geometry.vertices =
-                scene::blend_morph_targets(&geometry.vertices, &geometry.morph_targets, weights);
-        }
-        // Nor skins: it gets the pose the Rust renderer uploads, the joints at the file's transforms.
-        if let Some(joints) = joints {
-            let vertices = &mut geometry.vertices;
-            gltf_loader::bind_influences(vertices, Some(joints.len()), primitive.index());
-            skin::rewind_mirrored_triangles(
-                vertices,
-                &mut geometry.indices,
-                joints,
-                Mat4::IDENTITY,
-            );
-            for vertex in vertices.iter_mut() {
-                *vertex = skin::skin_vertex(vertex, joints, Mat4::IDENTITY);
+        let source = self.source;
+        // glTF ignores a skinned mesh's node transform: its joints place it.
+        let joints = node.skin().map(|skin| {
+            let rest = source.joints.get(skin.index());
+            (skin.index(), rest.map_or(&[][..], Vec::as_slice))
+        });
+        let world = if joints.is_some() {
+            Mat4::IDENTITY
+        } else {
+            world
+        };
+        let moves = source.moves(node);
+        let fallback = (self.model.materials.len() - 1) as u32;
+        for primitive in mesh.primitives().filter(gltf_loader::draws_triangles) {
+            let Some(mut geometry) = gltf_loader::primitive_geometry(
+                &primitive,
+                &source.imported.buffers,
+                source.options,
+            )?
+            else {
+                continue;
+            };
+            let joint_count = joints.map(|(_, joints)| joints.len());
+            gltf_loader::bind_influences(&mut geometry.vertices, joint_count, primitive.index());
+            let targets = geometry.morph_targets.len();
+            let weights = gltf_loader::default_morph_weights(node, targets);
+            let unposed = moves.then(|| Unposed {
+                node: node.index(),
+                vertices: geometry.vertices.clone(),
+                targets: geometry.morph_targets.clone(),
+                weights: weights.map_or_else(|| vec![0.0; targets], <[f32]>::to_vec),
+                skin: joints.map(|(skin, joints)| (skin, joints.len())),
+                world,
+            });
+            bake(&mut geometry, weights, joints.map(|(_, joints)| joints));
+            let baked = Baked {
+                geometry,
+                world,
+                material: primitive.material().index().map_or(fallback, |i| i as u32),
+            };
+            match unposed {
+                Some(unposed) => self.moving.push((baked, unposed)),
+                None => append_primitive(
+                    &mut self.model,
+                    &baked.geometry,
+                    baked.world,
+                    baked.material,
+                ),
             }
         }
-        let material = primitive.material().index().map_or(fallback, |i| i as u32);
-        append_primitive(model, &geometry, world, material);
+        Ok(())
     }
-    Ok(())
+}
+
+/// `geometry` at the pose the Rust renderer uploads: the file's morph weights, then its joints at the file's transforms.
+fn bake(geometry: &mut Geometry, weights: Option<&[f32]>, joints: Option<&[Mat4]>) {
+    if let Some(weights) = weights {
+        geometry.vertices =
+            scene::blend_morph_targets(&geometry.vertices, &geometry.morph_targets, weights);
+    }
+    if let Some(joints) = joints {
+        let node = Mat4::IDENTITY;
+        skin::rewind_mirrored_triangles(&geometry.vertices, &mut geometry.indices, joints, node);
+        for vertex in &mut geometry.vertices {
+            *vertex = skin::skin_vertex(vertex, joints, node);
+        }
+    }
 }
 
 /// Appends one primitive in world space; a mirroring transform reverses the winding so the front face stays front.
@@ -719,7 +803,8 @@ pub(crate) fn append_primitive(
     });
 }
 
-fn flat_light(light: &CpuLight) -> FlatLight {
+/// `light` as the engine reads it.
+pub(crate) fn flat_light(light: &CpuLight) -> FlatLight {
     let (kind, cos_inner, cos_outer) = match light.kind {
         CpuLightKind::Point => (1, 1.0, 1.0),
         CpuLightKind::Spot {

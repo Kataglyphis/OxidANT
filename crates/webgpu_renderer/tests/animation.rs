@@ -1,10 +1,18 @@
 //! Animation playback asserted on what the renderer exposes: culling bounds and the drawn frame.
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use glam::{Mat4, Quat, Vec3};
+use kataglyphis_webgpu_renderer::asset::gltf_loader::load_gltf_slice;
+use kataglyphis_webgpu_renderer::render::forward::RasterPath;
+use kataglyphis_webgpu_renderer::render::ibl::half_to_f32;
+use kataglyphis_webgpu_renderer::render::tracer::RenderMode;
 use kataglyphis_webgpu_renderer::scene::{
     ChannelValues, CpuAnimation, CpuAnimationChannel, CpuNode, Interpolation,
 };
-use kataglyphis_webgpu_renderer::{load_gltf, CpuScene, ForwardRenderer, GpuContext};
+use kataglyphis_webgpu_renderer::{load_gltf, CpuScene, ForwardRenderer, GpuContext, OrbitCamera};
+use serde_json::json;
 
 fn asset(name: &str) -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -228,4 +236,123 @@ fn morph_bounds_follow_an_animated_weight_past_one() {
     );
     let (_, scene_max) = renderer.scene_bounds().expect("scene bounds");
     assert!(scene_max.y >= 2.0 - 1e-5, "the cascades must see it too");
+}
+
+/// moving_parts.gltf without its clips, the pose its first clip has at 1 s, each part's furthest, stored in it.
+fn moving_parts_stored_posed() -> CpuScene {
+    let text = std::fs::read_to_string(asset("moving_parts.gltf")).expect("the fixture reads");
+    let mut gltf: serde_json::Value = serde_json::from_str(&text).expect("the fixture is JSON");
+    let half_turn = (-60.0f32).to_radians() * 0.5;
+    gltf["nodes"][1]["translation"] = json!([-1.5, 0.7, 0.0]);
+    gltf["nodes"][4]["rotation"] = json!([0.0, 0.0, half_turn.sin(), half_turn.cos()]);
+    gltf["meshes"][3]["weights"] = json!([1.0, 0.5]);
+    gltf["nodes"][6]["translation"] = json!([1.5, 1.8, 1.5]);
+    let clips = gltf.as_object_mut().and_then(|g| g.remove("animations"));
+    assert!(clips.is_some(), "the fixture has clips");
+    load_gltf_slice(gltf.to_string().as_bytes()).expect("the posed twin loads")
+}
+
+/// Every frame the renderer draws, as `feature_matrix.rs` lists them.
+const MODES: [(RasterPath, RenderMode); 4] = [
+    (RasterPath::Forward, RenderMode::Raster),
+    (RasterPath::Deferred, RenderMode::Raster),
+    (RasterPath::Forward, RenderMode::RayTraced),
+    (RasterPath::Forward, RenderMode::PathTraced),
+];
+
+/// A renderer over `scene` with its traced copy built, without the passes that spread one pixel over others.
+fn drawn_plainly(gpu: &GpuContext, scene: &CpuScene) -> ForwardRenderer {
+    let mut renderer = ForwardRenderer::new(gpu, 160, 120);
+    renderer.upload_scene(gpu, scene);
+    renderer.bloom_strength = 0.0;
+    renderer.ssao_strength = 0.0;
+    renderer.set_trace_source(Arc::new(scene.clone()));
+    renderer.trace_settings.samples_per_pixel = 2;
+    renderer.trace_settings.max_bounces = 2;
+    let built = renderer
+        .tracer_mut()
+        .finish_build(gpu, Duration::from_secs(120));
+    assert!(built, "{:?}", renderer.trace_status());
+    renderer
+}
+
+/// The radiance of one frame in `mode`, summed over the channels; a path-traced one starts its mean over, so equal
+/// scenes trace equal samples.
+fn radiance(
+    gpu: &GpuContext,
+    renderer: &mut ForwardRenderer,
+    (path, mode): (RasterPath, RenderMode),
+) -> Vec<f32> {
+    renderer.raster_path = path;
+    renderer.render_mode = mode;
+    renderer.reset_accumulation();
+    // Where the fixture's own camera stands.
+    let camera = OrbitCamera {
+        radius: 5.5,
+        pitch_deg: 0.0,
+        yaw_deg: 90.0,
+        target: Vec3::new(0.0, 0.3, 0.0),
+        ..OrbitCamera::default()
+    };
+    renderer
+        .render_to_pixels(gpu, 160, 120, &camera)
+        .expect("renders");
+    assert_eq!(renderer.drawn_mode(), mode, "the frame drew another mode");
+    let hdr = renderer.read_hdr_target(gpu).expect("reads back");
+    hdr.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| p[..3].iter().map(|&bits| half_to_f32(bits)).sum())
+        .collect()
+}
+
+/// The share of pixels whose radiance is further apart than rounding a vertex moves it.
+fn differing(a: &[f32], b: &[f32]) -> f64 {
+    let off = |(x, y): &(&f32, &f32)| (*x - *y).abs() > 0.05 * x.max(**y).max(0.1);
+    a.iter().zip(b).filter(off).count() as f64 / a.len() as f64
+}
+
+/// The still file is the control: every mode already draws it right. A clip must put each vertex, normal, light, shadow
+/// and traced triangle where the loader does. BeschleunigerBallett's golden of the same name holds its engine to it.
+#[test]
+fn an_animated_scene_draws_as_the_file_stored_at_that_pose_in_every_mode() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let scene = load_gltf(asset("moving_parts.gltf")).expect("the fixture loads");
+    let mut clip = drawn_plainly(&gpu, &scene);
+    let mut stored = drawn_plainly(&gpu, &moving_parts_stored_posed());
+    for mode in MODES {
+        clip.set_animation_time(0.0);
+        let start = radiance(&gpu, &mut clip, mode);
+        clip.set_animation_time(1.0);
+        let posed = radiance(&gpu, &mut clip, mode);
+        let control = radiance(&gpu, &mut stored, mode);
+        let (off, moved) = (differing(&posed, &control), differing(&start, &control));
+        eprintln!(
+            "{mode:?}: {off:.5} differ from the stored pose, {moved:.5} before the clip moves"
+        );
+        assert!(off < 0.004, "{mode:?} draws the pose unlike the stored one");
+        assert!(moved > 0.05, "{mode:?} cannot tell the pose from the start");
+    }
+}
+
+/// A cube mirrored through its middle is the same cube, so only a front face taken from the unmirrored winding shows.
+#[test]
+fn a_mesh_a_clip_mirrors_keeps_its_front_faces_in_every_mode() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let scene = load_gltf(asset("moving_parts.gltf")).expect("the fixture loads");
+    let mut renderer = drawn_plainly(&gpu, &scene);
+    renderer.set_active_animation(1);
+    for mode in MODES {
+        renderer.set_animation_time(0.25);
+        let before = radiance(&gpu, &mut renderer, mode);
+        renderer.set_animation_time(0.75);
+        let after = radiance(&gpu, &mut renderer, mode);
+        let off = differing(&before, &after);
+        eprintln!("{mode:?}: {off:.5} change when the cube is mirrored");
+        assert!(off < 0.002, "{mode:?} shows the mirrored cube's inside");
+    }
 }

@@ -30,6 +30,7 @@ pub mod model_transform;
 pub mod orbit_camera;
 pub mod orbit_controls;
 pub mod photo_sun;
+pub mod playback;
 pub mod quality;
 pub mod raster_path;
 pub mod render_scale;

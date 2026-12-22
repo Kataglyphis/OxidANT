@@ -561,6 +561,15 @@
       ]
     },
     {
+      "file": "tests/vertex_pose_test.slang",
+      "entry": "vertex_pose_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/cascade_visibility_test.slang",
       "entry": "cascade_visibility_test_main",
       "stage": "compute",
@@ -860,6 +869,11 @@
     {
       "src": "tests/gltf_material_test.slang",
       "out": "gltf_material_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/vertex_pose_test.slang",
+      "out": "vertex_pose_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

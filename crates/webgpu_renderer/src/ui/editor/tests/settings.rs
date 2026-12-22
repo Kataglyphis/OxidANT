@@ -145,6 +145,37 @@ fn reset_transform_zeroes_what_the_model_tab_shows() {
 }
 
 #[test]
+fn the_model_tab_steers_the_scenes_clips_and_hides_for_a_still_one() {
+    let mut studio = Harness::new((1600.0, 900.0), 1.0);
+    studio.editor.select(SceneObject::Model);
+    studio.frame(Vec::new());
+    assert!(studio.text_rect("ANIMATION").is_none(), "no clip to play");
+
+    studio.stats.clips = vec![("Survey".to_owned(), 3.0), ("Run".to_owned(), 1.25)];
+    studio.settings.playback.time_s = 0.5;
+    studio.frame(Vec::new());
+    assert!(studio.text_rect("0.50 s").is_some(), "the clock shows");
+    assert!(studio.text_rect("1.25 s").is_some(), "each clip's length");
+    assert!(studio.text_rect("1.00×").is_some(), "the speed shows");
+    click_text(&mut studio, "Run");
+    let playback = studio.settings.playback;
+    assert_eq!(
+        (playback.clip, playback.time_s, playback.playing),
+        (1, 0.0, true),
+        "a picked clip plays from its start"
+    );
+    studio.settings.playback.time_s = 0.75;
+    click_text(&mut studio, "Run");
+    assert_eq!(
+        studio.settings.playback.time_s, 0.75,
+        "the clip that plays keeps its place"
+    );
+    let knob = switch_of(&mut studio, "ANIMATION");
+    studio.frame(click(knob.x, knob.y));
+    assert!(!studio.settings.playback.playing);
+}
+
+#[test]
 fn frustum_culling_is_one_switch_in_the_renderer_tab_and_the_visibility_tab() {
     // Tall enough for the culling sections below POST.
     let mut studio = Harness::new((1600.0, 1100.0), 1.0);

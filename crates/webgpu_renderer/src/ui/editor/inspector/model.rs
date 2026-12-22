@@ -1,13 +1,15 @@
-//! The Model tab: the C++ transform rows over the loaded scene, then its source.
+//! The Model tab: the C++ transform rows over the loaded scene, its clips, then its source.
 
 use egui::{vec2, Button, Label, RichText, Ui};
 use glam::Vec3;
 
 use super::super::EditorContext;
 use crate::render::model_transform::ModelTransform;
+use crate::render::playback::SPEED_RANGE;
 use crate::ui::palette as pal;
 use crate::ui::widgets::{
-    drag_axes, enabled_ui, frame_height, muted_wrapped, property_row, section_header,
+    drag_axes, enabled_ui, frame_height, list_row, muted_wrapped, property_row, section_header,
+    FillSlider, RowSpec,
 };
 
 pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>) {
@@ -29,6 +31,7 @@ pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             *transform = ModelTransform::default();
         }
     });
+    animation(ui, cx);
     section_header(ui, "SOURCE", None);
     match cx.model {
         Some(model) => {
@@ -44,4 +47,39 @@ pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             muted_wrapped(ui, "Pick a model in the scene library.");
         }
     }
+}
+
+/// The scene's clips with the one that plays marked, and the clock it plays by; nothing for a scene without one.
+fn animation(ui: &mut Ui, cx: &mut EditorContext<'_>) {
+    let playback = &mut cx.settings.playback;
+    let clips = &cx.stats.clips;
+    if clips.is_empty() {
+        return;
+    }
+    if let Some(switch) = section_header(ui, "ANIMATION", Some(&mut playback.playing)) {
+        switch.on_hover_text("Off holds the pose, so the path tracer's image can settle");
+    }
+    for (index, (name, duration)) in clips.iter().enumerate() {
+        let playing = index == playback.clip;
+        let spec = RowSpec {
+            name,
+            detail: &format!("{duration:.2} s"),
+            highlighted: playing,
+            marked: playing,
+            ..RowSpec::default()
+        };
+        let row = ui.push_id(("clip", index), |ui| list_row(ui, &spec)).inner;
+        if row.clicked && !playing {
+            (playback.clip, playback.time_s) = (index, 0.0);
+        }
+    }
+    let duration = clips.get(playback.clip).map_or(0.0, |(_, length)| *length);
+    property_row(ui, "Time", Some("Seconds into the clip"), |ui| {
+        let slider = FillSlider::new(&mut playback.time_s, 0.0..=duration);
+        ui.add(slider.decimals(2).suffix(" s"))
+    });
+    property_row(ui, "Speed", Some("Clip seconds per second"), |ui| {
+        let slider = FillSlider::new(&mut playback.speed, SPEED_RANGE);
+        ui.add(slider.decimals(2).suffix("×"))
+    });
 }

@@ -1,4 +1,3 @@
-pub mod animation;
 pub mod auto_exposure;
 pub mod bind_layout;
 pub mod bloom;
@@ -21,6 +20,8 @@ pub use kataglyphis_render_core::model_transform;
 pub mod occlusion;
 pub mod overlay;
 pub mod pipeline_desc;
+// The playback clock lives in kataglyphis_render_core, which the C++ engine links without wgpu.
+pub use kataglyphis_render_core::playback;
 #[cfg(test)]
 pub(crate) mod pod_layout;
 pub mod quality;

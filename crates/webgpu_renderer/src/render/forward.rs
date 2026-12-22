@@ -38,6 +38,7 @@ use crate::render::gpu_timing::GpuTiming;
 use crate::render::ibl::{BrdfLut, EquirectImage, IblEnvironment};
 pub use crate::render::lights::MAX_PUNCTUAL_LIGHTS;
 use crate::render::model_transform::ModelTransform;
+use crate::render::playback::Playback;
 use crate::render::render_scale::RenderScale;
 use crate::render::shadow_settings::ShadowSettings;
 use crate::render::texture::create_2d_texture;
@@ -159,6 +160,8 @@ pub struct ForwardRenderer {
     pub skybox_enabled: bool,
     /// Where the Model tab places the uploaded scene; an upload resets it.
     pub model_transform: ModelTransform,
+    /// The clip [`Self::advance_animation`] plays, how fast and from where; an upload starts the first one over.
+    pub playback: Playback,
     /// Forward or deferred shading, read every frame.
     pub raster_path: RasterPath,
     /// Which frames FXAA smooths after the tonemap, read every frame.
@@ -233,6 +236,7 @@ impl ForwardRenderer {
             frustum_culling: true,
             skybox_enabled: true,
             model_transform: ModelTransform::default(),
+            playback: Playback::default(),
             raster_path: RasterPath::Forward,
             fxaa: FxaaMode::default(),
             render_scale: RenderScale::default(),
@@ -420,18 +424,15 @@ impl ForwardRenderer {
         self.tracer.reset();
         // A new scene must not inherit the last one's adapted exposure.
         self.reset_exposure(gpu);
-        // Skinned primitives need the joint nodes' world matrices to size their bounds.
-        let upload_node_world = CpuScene::compute_world_transforms(&scene.nodes);
         // Dropping the old textures before the new ones upload keeps the peak to one scene's.
         self.textures = MaterialTextures::default();
         let mut textures = MaterialTextures::default();
         for (i, prim) in scene.primitives.iter().enumerate() {
-            let primitive =
-                self.upload_primitive(gpu, scene, i, prim, &upload_node_world, &mut textures);
+            let primitive = self.upload_primitive(gpu, scene, i, prim, &mut textures);
             self.primitives.push(primitive);
         }
         self.textures = textures;
-        self.settle_uploaded_pose(scene, upload_node_world);
+        self.recompute_scene_bounds();
     }
 
     /// Renders the scene HDR->tonemap into `output_view`, which must be `width` x `height`; the scene at [`Self::render_scale`].
@@ -528,29 +529,6 @@ impl ForwardRenderer {
         self.culling.draw_cull.end_frame(&gpu.device);
         self.apply_draw_stats();
         pixels
-    }
-
-    /// True when the uploaded scene carries animations.
-    pub fn has_animations(&self) -> bool {
-        !self.animation.animations.is_empty()
-    }
-
-    /// Samples the active clip at `time` (s) and retargets transforms, bounds and blend centres.
-    /// Takes f64 too: f32 seconds step by 1/64 s after 36 hours, which stutters a long-running app.
-    pub fn set_animation_time(&mut self, time: impl Into<f64>) {
-        let time = time.into();
-        if self.animation.animations.is_empty() || self.animation.nodes.is_empty() {
-            return;
-        }
-        self.animation.sample_node_channels(time);
-        self.sample_morph_channels(time);
-
-        let world = CpuScene::compute_world_transforms(&self.animation.nodes);
-        self.animation.pending_joint_world = Some(world.clone());
-        self.retarget_primitives(&world);
-        self.retarget_lights(&world);
-        self.animation.world = world;
-        self.recompute_scene_bounds();
     }
 
     /// Re-derives `scene_bounds`, the sole cascade-fitting input; every box mutator must call it.

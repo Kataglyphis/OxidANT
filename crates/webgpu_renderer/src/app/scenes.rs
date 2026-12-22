@@ -253,7 +253,7 @@ impl StudioApp {
             Vec4::new(red, green, blue, renderer.light_color_intensity.w);
     }
 
-    /// The renderer takes `scene`; the camera starts at its framing and the animation clock over.
+    /// The renderer takes `scene`; the camera starts at its framing, the idle spin and the wind over.
     pub(super) fn upload(&mut self, scene: &CpuScene, meta: SceneMeta) {
         self.renderer.upload_scene(&self.gpu, scene);
         let framing = framing::frame(scene, &meta, self.renderer.scene_bounds(), &self.scene.base);

@@ -6,6 +6,7 @@ use kataglyphis_assets::flat::{
 };
 use kataglyphis_assets::levels::{BlockSupport, ChainFormat};
 use kataglyphis_assets::obj::{is_obj_path, load_obj_flat};
+use kataglyphis_assets::rig::{self, RigAnimator};
 use kataglyphis_assets::scene::{AlphaMode, AstcBlock, CompressedFormat, CpuSampler, CpuWrap};
 use kataglyphis_assets::scene_meta::file_credit;
 use kataglyphis_assets::LoadOptions;
@@ -175,6 +176,71 @@ pub mod ffi {
         pose: CameraPose,
     }
 
+    /// One vertex before it is posed, in its mesh's own space, as the pose pass reads it.
+    #[derive(Debug, PartialEq)]
+    struct RigVertex {
+        position: [f32; 3],
+        normal: [f32; 3],
+        tangent: [f32; 4],
+        joints: [u16; 4],
+        weights: [f32; 4],
+    }
+
+    /// How one morph target at weight 1 moves one vertex.
+    #[derive(Debug, PartialEq)]
+    struct RigDelta {
+        position: [f32; 3],
+        normal: [f32; 3],
+        tangent: [f32; 3],
+    }
+
+    /// One mesh range a clip moves, whose vertices the pose pass rewrites in their order.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct RigPart {
+        range: usize,
+        /// Its first of `GltfModel::rig_vertices`, one per vertex of the range.
+        first_vertex: usize,
+        /// Target `t` moves vertex `v` by `GltfModel::rig_deltas`' `first_delta + t * vertex_count + v`.
+        first_delta: usize,
+        target_count: usize,
+        /// Its first of the animator's matrices: the one for a vertex without a weight, then one per joint.
+        first_matrix: usize,
+    }
+
+    /// A clip as the editor lists it.
+    #[derive(Debug, PartialEq)]
+    struct AnimationClip {
+        name: String,
+        duration_s: f32,
+    }
+
+    /// One morph target a pose gives a weight.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct PoseWeight {
+        /// Of its part's targets.
+        target: u32,
+        weight: f32,
+    }
+
+    /// One part at the animator's pose.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct PartPose {
+        min: [f32; 3],
+        max: [f32; 3],
+        /// Its front faces wind the other way than its indices, as a pose that mirrors it leaves them.
+        reversed: bool,
+        /// Its run of the animator's weights; a target missing there moves nothing.
+        first_weight: usize,
+        weight_count: usize,
+    }
+
+    /// What a pose changed since the one before it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct PoseChange {
+        parts: bool,
+        lights: bool,
+    }
+
     /// The parse result; `ok` false carries `error` and empty arrays, since the engine builds without exceptions.
     #[derive(Debug, PartialEq)]
     struct GltfModel {
@@ -199,6 +265,13 @@ pub mod ffi {
         /// `asset.copyright`, else the `ATTRIBUTION.txt` beside the model; empty for none.
         credit: String,
         bounds: GltfBounds,
+        /// What the clips move, whose ranges are the model's last ones; empty for a still model, as an OBJ always is.
+        rig_parts: Vec<RigPart>,
+        rig_vertices: Vec<RigVertex>,
+        rig_deltas: Vec<RigDelta>,
+        clips: Vec<AnimationClip>,
+        /// At the file's pose; a parse is shared, so each uploaded model plays its own `another`.
+        animator: Box<SceneAnimator>,
     }
 
     /// The block formats the engine's device samples, by family, and its longest image side, 0 for no limit.
@@ -230,6 +303,26 @@ pub mod ffi {
     }
 
     extern "Rust" {
+        type SceneAnimator;
+
+        /// A copy to pose on its own.
+        fn another(self: &SceneAnimator) -> Box<SceneAnimator>;
+        /// Poses the parts and lights `time_s` seconds into clip `clip`; past the last clip, as the file has them.
+        fn pose(self: &mut SceneAnimator, clip: usize, time_s: f32) -> PoseChange;
+        /// How many matrices every pose has.
+        fn matrix_count(self: &SceneAnimator) -> usize;
+        /// The most weights a pose can have.
+        fn weight_capacity(self: &SceneAnimator) -> usize;
+        /// Writes the pose's matrices, twelve floats each: their top three rows, row by row. False, with `rows_out`
+        /// untouched, before the first pose or when it is too short.
+        fn write_matrices(self: &SceneAnimator, rows_out: &mut [f32]) -> bool;
+        /// Writes the pose's morph weights, part by part. False, with `weights_out` untouched, when it is too short.
+        fn write_weights(self: &SceneAnimator, weights_out: &mut [PoseWeight]) -> bool;
+        /// Each part at the pose, in `GltfModel::rig_parts`' order; empty before the first one.
+        fn part_poses(self: &SceneAnimator) -> Vec<PartPose>;
+        /// `GltfModel::lights` where the pose has them.
+        fn posed_lights(self: &SceneAnimator) -> Vec<GltfLight>;
+
         /// Parses the .gltf, .glb or .obj at the UTF-8 `path` with OxidANT's loaders, flattened for the engine.
         fn load_gltf_flat(path: &[u8]) -> GltfModel;
         /// `load_gltf_flat` with `options`, which the engine reads once at its start; the loader reads no environment.
@@ -277,6 +370,73 @@ pub fn model_credit(path: &[u8]) -> String {
         },
         nothing,
     )
+}
+
+/// `kataglyphis_assets`' animator, held by a C++ model between frames.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SceneAnimator(RigAnimator);
+
+impl SceneAnimator {
+    pub fn another(&self) -> Box<SceneAnimator> {
+        guarded(|| Box::new(self.clone()), nothing)
+    }
+
+    pub fn pose(&mut self, clip: usize, time_s: f32) -> ffi::PoseChange {
+        guarded(
+            || {
+                let change = self.0.pose(clip, f64::from(time_s));
+                ffi::PoseChange {
+                    parts: change.parts,
+                    lights: change.lights,
+                }
+            },
+            nothing,
+        )
+    }
+
+    pub fn matrix_count(&self) -> usize {
+        guarded(|| self.0.matrix_count(), nothing)
+    }
+
+    pub fn weight_capacity(&self) -> usize {
+        guarded(|| self.0.weight_capacity(), nothing)
+    }
+
+    pub fn write_matrices(&self, rows_out: &mut [f32]) -> bool {
+        guarded(
+            || {
+                let rows = self.0.matrices().as_flattened();
+                !rows.is_empty() && write_front(rows_out, rows.iter().copied())
+            },
+            nothing,
+        )
+    }
+
+    pub fn write_weights(&self, weights_out: &mut [ffi::PoseWeight]) -> bool {
+        guarded(
+            || write_front(weights_out, self.0.weights().iter().map(pose_weight)),
+            nothing,
+        )
+    }
+
+    pub fn part_poses(&self) -> Vec<ffi::PartPose> {
+        guarded(|| self.0.poses().iter().map(part_pose).collect(), nothing)
+    }
+
+    pub fn posed_lights(&self) -> Vec<ffi::GltfLight> {
+        guarded(|| self.0.lights().map(light).collect(), nothing)
+    }
+}
+
+/// `values` into the front of `out`; false, with `out` untouched, when they do not fit.
+fn write_front<T>(out: &mut [T], values: impl ExactSizeIterator<Item = T>) -> bool {
+    let Some(front) = out.get_mut(..values.len()) else {
+        return false;
+    };
+    for (slot, value) in front.iter_mut().zip(values) {
+        *slot = value;
+    }
+    true
 }
 
 fn load_options(options: &ffi::GltfLoadOptions) -> LoadOptions {
@@ -339,7 +499,22 @@ fn to_ffi(model: FlatModel, ok: bool, error: String) -> ffi::GltfModel {
             .and_then(|index| i32::try_from(index).ok())
             .unwrap_or(-1),
         credit: model.credit.unwrap_or_default(),
+        clips: clips(&model.rig.animator),
+        rig_parts: model.rig.parts.into_iter().map(rig_part).collect(),
+        rig_vertices: model.rig.vertices.into_iter().map(rig_vertex).collect(),
+        rig_deltas: model.rig.deltas.into_iter().map(rig_delta).collect(),
+        animator: Box::new(SceneAnimator(model.rig.animator)),
     }
+}
+
+fn clips(animator: &RigAnimator) -> Vec<ffi::AnimationClip> {
+    animator
+        .clips()
+        .map(|(name, duration_s)| ffi::AnimationClip {
+            name: name.to_owned(),
+            duration_s,
+        })
+        .collect()
 }
 
 fn camera(c: FlatCamera) -> ffi::GltfCamera {
@@ -594,6 +769,51 @@ fn range(r: FlatRange) -> ffi::GltfMeshRange {
         tri_count: r.tri_count,
         double_sided: r.double_sided,
         alpha_blended: r.alpha_blended,
+    }
+}
+
+fn rig_part(p: rig::RigPart) -> ffi::RigPart {
+    ffi::RigPart {
+        range: p.range,
+        first_vertex: p.first_vertex,
+        first_delta: p.first_delta,
+        target_count: p.target_count,
+        first_matrix: p.first_matrix,
+    }
+}
+
+fn rig_vertex(v: rig::RigVertex) -> ffi::RigVertex {
+    ffi::RigVertex {
+        position: v.position,
+        normal: v.normal,
+        tangent: v.tangent,
+        joints: v.joints,
+        weights: v.weights,
+    }
+}
+
+fn rig_delta(d: rig::RigDelta) -> ffi::RigDelta {
+    ffi::RigDelta {
+        position: d.position,
+        normal: d.normal,
+        tangent: d.tangent,
+    }
+}
+
+fn pose_weight(w: &rig::PoseWeight) -> ffi::PoseWeight {
+    ffi::PoseWeight {
+        target: w.target,
+        weight: w.weight,
+    }
+}
+
+fn part_pose(p: &rig::PartPose) -> ffi::PartPose {
+    ffi::PartPose {
+        min: p.min,
+        max: p.max,
+        reversed: p.reversed,
+        first_weight: p.first_weight,
+        weight_count: p.weight_count,
     }
 }
 
@@ -897,6 +1117,79 @@ mod tests {
             "{}",
             missing.error
         );
+    }
+
+    #[test]
+    fn a_rig_crosses_with_an_animator_that_fills_the_pose_pass_buffers() {
+        let model = load_gltf_flat(&asset("moving_parts.gltf"));
+        assert!(model.ok, "{}", model.error);
+        let clips: Vec<(&str, f32)> = model
+            .clips
+            .iter()
+            .map(|clip| (clip.name.as_str(), clip.duration_s))
+            .collect();
+        assert_eq!(clips, [("move", 2.0), ("mirror", 1.0)]);
+        let posed: usize = model
+            .rig_parts
+            .iter()
+            .map(|part| model.mesh_ranges[part.range].vertex_count)
+            .sum();
+        assert_eq!(model.rig_vertices.len(), posed);
+        assert_eq!(model.rig_deltas.len(), 2 * 24, "two targets on a cube");
+
+        let mut animator = model.animator.another();
+        let mut rows = vec![0.0; animator.matrix_count() * 12];
+        let mut weights = vec![ffi::PoseWeight::default(); animator.weight_capacity()];
+        assert!(!animator.write_matrices(&mut rows), "not posed yet");
+        assert!(animator.part_poses().is_empty());
+
+        let change = animator.pose(0, 1.0);
+        assert!(change.parts && change.lights);
+        assert!(animator.write_matrices(&mut rows) && animator.write_weights(&mut weights));
+        assert_eq!(rows[..4], [0.6, 0.0, 0.0, -1.5], "the slider's top row");
+        assert_eq!(rows[7], 0.7, "at the top of its slide");
+        assert_eq!(
+            weights,
+            [
+                ffi::PoseWeight {
+                    target: 0,
+                    weight: 1.0
+                },
+                ffi::PoseWeight {
+                    target: 1,
+                    weight: 0.5
+                },
+            ]
+        );
+        let poses = animator.part_poses();
+        assert_eq!(poses.len(), 3);
+        assert_eq!((poses[2].first_weight, poses[2].weight_count), (0, 2));
+        assert_eq!(animator.posed_lights()[0].position, [1.5, 1.8, 1.5]);
+
+        let short = rows.len() - 1;
+        rows.fill(9.0);
+        assert!(!animator.write_matrices(&mut rows[..short]) && rows.iter().all(|r| *r == 9.0));
+        assert!(!animator.write_weights(&mut weights[..1]));
+        assert_eq!(animator.pose(0, 1.0), ffi::PoseChange::default());
+        assert!(
+            !model.animator.write_matrices(&mut rows),
+            "the copy moved, not the parse's"
+        );
+    }
+
+    #[test]
+    fn a_still_model_crosses_without_a_rig() {
+        for name in ["cube.gltf", "obj_mask/card.obj"] {
+            let model = load_gltf_flat(&asset(name));
+            assert!(model.ok, "{name}: {}", model.error);
+            assert!(
+                model.rig_parts.is_empty() && model.clips.is_empty(),
+                "{name}"
+            );
+            let mut animator = model.animator;
+            assert_eq!(animator.matrix_count(), 0);
+            assert_eq!(animator.pose(0, 0.5), ffi::PoseChange::default(), "{name}");
+        }
     }
 
     #[test]

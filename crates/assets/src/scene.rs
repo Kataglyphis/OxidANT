@@ -253,7 +253,7 @@ impl Default for CpuMaterial {
 }
 
 /// Punctual light (KHR_lights_punctual), world-space.
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, PartialEq)]
 pub enum CpuLightKind {
     Point,
     /// Cosines of the inner/outer cone angles.
@@ -264,7 +264,7 @@ pub enum CpuLightKind {
     Directional,
 }
 
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, PartialEq)]
 pub struct CpuLight {
     pub kind: CpuLightKind,
     pub color: [f32; 3],
@@ -290,7 +290,7 @@ impl CpuLight {
 }
 
 /// A scene-graph node with its local TRS (animation targets these).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CpuNode {
     pub parent: Option<usize>,
     pub translation: Vec3,
@@ -298,7 +298,7 @@ pub struct CpuNode {
     pub scale: Vec3,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ChannelValues {
     Translation(Vec<Vec3>),
     Rotation(Vec<Quat>),
@@ -316,7 +316,7 @@ pub enum Interpolation {
     CubicSpline,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CpuAnimationChannel {
     pub node: usize,
     /// Keyframe times (seconds), ascending.
@@ -326,7 +326,7 @@ pub struct CpuAnimationChannel {
     pub interpolation: Interpolation,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CpuAnimation {
     pub name: String,
     pub duration: f32,
@@ -382,7 +382,7 @@ pub struct CpuCamera {
 }
 
 /// A glTF skin: joint nodes plus their inverse bind matrices.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct CpuSkin {
     pub joints: Vec<usize>,
     pub inverse_bind_matrices: Vec<Mat4>,

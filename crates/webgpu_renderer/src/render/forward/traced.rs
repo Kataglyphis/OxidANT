@@ -385,7 +385,7 @@ impl ForwardRenderer {
             .map(|p| p.morph_weights.as_slice())
             .collect();
         self.tracer
-            .pose_deformed(gpu, &self.animation.world, &weights);
+            .pose_deformed(gpu, self.animation.animator.world(), &weights);
         self.traced.synced = (self.tracer.generation(), transforms);
     }
 }
