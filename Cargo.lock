@@ -5677,10 +5677,12 @@ dependencies = [
 name = "kataglyphis_telemetry"
 version = "3.0.0"
 dependencies = [
+ "libloading 0.9.1",
  "log",
  "serde",
  "sysinfo",
  "tempfile",
+ "windows-sys 0.61.2",
  "wmi",
 ]
 

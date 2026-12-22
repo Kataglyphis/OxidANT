@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::resource_monitor::GpuSample;
+use crate::gpu::GpuSample;
 
 pub(crate) fn gpu_connect() -> Option<wmi::WMIConnection> {
     static WARNED_WMI_GPU: AtomicBool = AtomicBool::new(false);

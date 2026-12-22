@@ -22,6 +22,17 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The bridge gains `profiling_marker`, `profiling_set_recording`, `profiling_clock_us` and `profiling_drain`
   (`src/api/profiling.rs`), which OmniAccelerANT's Profiling page calls. The marker is empty in a release build.
 
+### Added (2026-12-22, the app's load for its profiling page)
+
+- **`crates/telemetry` samples on a thread of its own** (`Sampling`): CPU, memory and graphics card, for `--resource-log`
+  and for the app. `ThreadTimes` adds up the CPU time of this process's threads by name, on Linux, Android and Windows.
+- **NVIDIA and AMD cards on Linux report their load**, and NVIDIA's on Windows no longer needs WMI: NVML comes with
+  the driver, amdgpu keeps files. On Windows the machine's CPU share no longer needs the performance counters either,
+  which are missing on some machines.
+- The bridge gains `profiling_drain_load` and `profiling_threads`. A release build samples nothing for them.
+- `--resource-log` writes its first line after 200 ms, with a true CPU share instead of 0 %, and says why it cannot
+  open its file.
+
 ### Added (2026-12-22, better shared lighting for both renderers)
 
 - **The clouds dim the sky's light too**, in every mode. `cloud_shadow.slang` gains `cloud_sky_transmittance`, a ray's
