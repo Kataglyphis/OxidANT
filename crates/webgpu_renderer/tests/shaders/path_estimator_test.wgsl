@@ -29,16 +29,32 @@ fn VectorInputs_u32_1( this_1 : ptr<function, VectorInputs_0>) -> u32
     return word_1;
 }
 
+struct PathRng_0
+{
+     seed_0 : u32,
+     index_0 : u32,
+     dimension_0 : u32,
+};
+
+fn PathRng_x24init_0( seed_1 : u32,  index_1 : u32,  dimension_1 : u32) -> PathRng_0
+{
+    var _S1 : PathRng_0;
+    _S1.seed_0 = seed_1;
+    _S1.index_0 = index_1;
+    _S1.dimension_0 = dimension_1;
+    return _S1;
+}
+
 fn VectorInputs_f32_0( this_2 : ptr<function, VectorInputs_0>) -> f32
 {
-    var _S1 : u32 = VectorInputs_u32_1(&((*this_2)));
-    return (bitcast<f32>((_S1)));
+    var _S2 : u32 = VectorInputs_u32_1(&((*this_2)));
+    return (bitcast<f32>((_S2)));
 }
 
 fn VectorInputs_f32_1( this_3 : ptr<function, VectorInputs_0>) -> f32
 {
-    var _S2 : u32 = VectorInputs_u32_1(&((*this_3)));
-    return (bitcast<f32>((_S2)));
+    var _S3 : u32 = VectorInputs_u32_1(&((*this_3)));
+    return (bitcast<f32>((_S3)));
 }
 
 fn VectorInputs_f32x3_0( this_4 : ptr<function, VectorInputs_0>) -> vec3<f32>
@@ -68,39 +84,102 @@ fn vector_outputs_0( case_index_1 : u32) -> VectorOutputs_0
     return outputs_0;
 }
 
-fn path_rng_seed_0( pixel_index_0 : u32,  stream_0 : u32) -> u32
+fn mix_bits_0( x_2 : u32) -> u32
 {
-    return pixel_index_0 + stream_0 * u32(2654435769);
+    var state_0 : u32 = x_2 * u32(747796405) + u32(2891336453);
+    var word_2 : u32 = ((((state_0 >> ((((state_0 >> (u32(28)))) + u32(4))))) ^ (state_0))) * u32(277803737);
+    return (((word_2 >> (u32(22)))) ^ (word_2));
 }
 
-fn VectorOutputs_put_0( this_6 : ptr<function, VectorOutputs_0>,  word_2 : u32)
+fn VectorOutputs_put_0( this_6 : ptr<function, VectorOutputs_0>,  word_3 : u32)
 {
-    vectorOutputs_0[(*this_6).at_1] = word_2;
+    vectorOutputs_0[(*this_6).at_1] = word_3;
     (*this_6).at_1 = (*this_6).at_1 + u32(1);
     return;
 }
 
-fn VectorOutputs_put_1( this_7 : ptr<function, VectorOutputs_0>,  word_3 : u32)
+fn VectorOutputs_put_1( this_7 : ptr<function, VectorOutputs_0>,  word_4 : u32)
 {
-    vectorOutputs_0[(*this_7).at_1] = word_3;
+    vectorOutputs_0[(*this_7).at_1] = word_4;
     (*this_7).at_1 = (*this_7).at_1 + u32(1);
     return;
 }
 
-fn rng_next_0( state_0 : ptr<function, u32>) -> f32
+fn owen_scramble_0( x_3 : u32,  seed_2 : u32) -> u32
 {
-    var _S3 : u32 = (*state_0) * u32(747796405) + u32(1);
-    (*state_0) = _S3;
-    var word_4 : u32 = ((((_S3 >> ((((_S3 >> (u32(28)))) + u32(4))))) ^ (_S3))) * u32(277803737);
-    return f32((((word_4 >> (u32(22)))) ^ (word_4))) / 4.294967296e+09f;
+    var _S4 : u32 = reverseBits(x_3);
+    var _S5 : u32 = (((_S4 ^ ((_S4 * u32(1025551850))))) + seed_2) * ((((seed_2 >> (u32(16)))) | (u32(1))));
+    var _S6 : u32 = (_S5 ^ ((_S5 * u32(89287766))));
+    return reverseBits((_S6 ^ ((_S6 * u32(1403136100)))));
 }
 
-fn rng_next_1( state_1 : ptr<function, u32>) -> f32
+fn sobol_second_0( index_2 : u32) -> u32
 {
-    var _S4 : u32 = (*state_1) * u32(747796405) + u32(1);
-    (*state_1) = _S4;
-    var word_5 : u32 = ((((_S4 >> ((((_S4 >> (u32(28)))) + u32(4))))) ^ (_S4))) * u32(277803737);
-    return f32((((word_5 >> (u32(22)))) ^ (word_5))) / 4.294967296e+09f;
+    var x_4 : u32 = reverseBits(index_2);
+    var x_5 : u32 = (x_4 ^ (((x_4 << (u32(16))))));
+    var x_6 : u32 = (x_5 ^ (((((x_5 & (u32(16711935)))) << (u32(8))))));
+    var x_7 : u32 = (x_6 ^ (((((x_6 & (u32(252645135)))) << (u32(4))))));
+    var x_8 : u32 = (x_7 ^ (((((x_7 & (u32(858993459)))) << (u32(2))))));
+    return (x_8 ^ (((((x_8 & (u32(1431655765)))) << (u32(1))))));
+}
+
+fn path_rng_seed_0( pixel_index_0 : u32,  stream_0 : u32) -> PathRng_0
+{
+    return PathRng_x24init_0(mix_bits_0(pixel_index_0), stream_0, u32(0));
+}
+
+fn rng_next_0( rng_0 : ptr<function, PathRng_0>) -> f32
+{
+    var pair_0 : u32 = mix_bits_0((((*rng_0).seed_0) ^ ((mix_bits_0((((*rng_0).dimension_0) >> (u32(1))))))));
+    var index_3 : u32 = owen_scramble_0((*rng_0).index_0, pair_0);
+    var second_0 : bool = ((((*rng_0).dimension_0) & (u32(1)))) != u32(0);
+    var bits_0 : u32;
+    if(second_0)
+    {
+        bits_0 = sobol_second_0(index_3);
+    }
+    else
+    {
+        bits_0 = reverseBits(index_3);
+    }
+    (*rng_0).dimension_0 = (*rng_0).dimension_0 + u32(1);
+    var _S7 : u32;
+    if(second_0)
+    {
+        _S7 = u32(2);
+    }
+    else
+    {
+        _S7 = u32(1);
+    }
+    return f32(owen_scramble_0(bits_0, mix_bits_0((pair_0 ^ (_S7))))) / 4.294967296e+09f;
+}
+
+fn rng_next_1( rng_1 : ptr<function, PathRng_0>) -> f32
+{
+    var pair_1 : u32 = mix_bits_0((((*rng_1).seed_0) ^ ((mix_bits_0((((*rng_1).dimension_0) >> (u32(1))))))));
+    var index_4 : u32 = owen_scramble_0((*rng_1).index_0, pair_1);
+    var second_1 : bool = ((((*rng_1).dimension_0) & (u32(1)))) != u32(0);
+    var bits_1 : u32;
+    if(second_1)
+    {
+        bits_1 = sobol_second_0(index_4);
+    }
+    else
+    {
+        bits_1 = reverseBits(index_4);
+    }
+    (*rng_1).dimension_0 = (*rng_1).dimension_0 + u32(1);
+    var _S8 : u32;
+    if(second_1)
+    {
+        _S8 = u32(2);
+    }
+    else
+    {
+        _S8 = u32(1);
+    }
+    return f32(owen_scramble_0(bits_1, mix_bits_0((pair_1 ^ (_S8))))) / 4.294967296e+09f;
 }
 
 fn VectorOutputs_put_2( this_8 : ptr<function, VectorOutputs_0>,  value_0 : f32)
@@ -115,15 +194,30 @@ fn VectorOutputs_put_3( this_9 : ptr<function, VectorOutputs_0>,  value_1 : f32)
     return;
 }
 
-fn russian_roulette_survives_0( bounce_0 : u32,  throughput_0 : ptr<function, vec3<f32>>,  rng_0 : ptr<function, u32>) -> bool
+fn rng_next_pair_0( rng_2 : ptr<function, PathRng_0>) -> vec2<f32>
+{
+    (*rng_2).dimension_0 = (*rng_2).dimension_0 + ((((*rng_2).dimension_0) & (u32(1))));
+    var x_9 : f32 = rng_next_0(&((*rng_2)));
+    var _S9 : f32 = rng_next_0(&((*rng_2)));
+    return vec2<f32>(x_9, _S9);
+}
+
+fn VectorOutputs_put_4( this_10 : ptr<function, VectorOutputs_0>,  value_2 : vec2<f32>)
+{
+    VectorOutputs_put_3(&((*this_10)), value_2.x);
+    VectorOutputs_put_3(&((*this_10)), value_2.y);
+    return;
+}
+
+fn russian_roulette_survives_0( bounce_0 : u32,  throughput_0 : ptr<function, vec3<f32>>,  rng_3 : ptr<function, PathRng_0>) -> bool
 {
     if(bounce_0 < u32(3))
     {
         return true;
     }
     var survival_0 : f32 = clamp(max((*throughput_0).x, max((*throughput_0).y, (*throughput_0).z)), 0.05000000074505806f, 0.94999998807907104f);
-    var _S5 : f32 = rng_next_1(&((*rng_0)));
-    if(_S5 > survival_0)
+    var _S10 : f32 = rng_next_1(&((*rng_3)));
+    if(_S10 > survival_0)
     {
         return false;
     }
@@ -131,19 +225,19 @@ fn russian_roulette_survives_0( bounce_0 : u32,  throughput_0 : ptr<function, ve
     return true;
 }
 
-fn VectorOutputs_put_4( this_10 : ptr<function, VectorOutputs_0>,  value_2 : vec3<f32>)
+fn VectorOutputs_put_5( this_11 : ptr<function, VectorOutputs_0>,  value_3 : vec3<f32>)
 {
-    VectorOutputs_put_3(&((*this_10)), value_2.x);
-    VectorOutputs_put_3(&((*this_10)), value_2.y);
-    VectorOutputs_put_3(&((*this_10)), value_2.z);
+    VectorOutputs_put_3(&((*this_11)), value_3.x);
+    VectorOutputs_put_3(&((*this_11)), value_3.y);
+    VectorOutputs_put_3(&((*this_11)), value_3.z);
     return;
 }
 
 fn orthonormal_basis_0( n_0 : vec3<f32>,  t_0 : ptr<function, vec3<f32>>,  b_0 : ptr<function, vec3<f32>>)
 {
-    var _S6 : f32 = n_0.z;
+    var _S11 : f32 = n_0.z;
     var s_0 : f32;
-    if(_S6 >= 0.0f)
+    if(_S11 >= 0.0f)
     {
         s_0 = 1.0f;
     }
@@ -151,25 +245,25 @@ fn orthonormal_basis_0( n_0 : vec3<f32>,  t_0 : ptr<function, vec3<f32>>,  b_0 :
     {
         s_0 = -1.0f;
     }
-    var a_0 : f32 = -1.0f / (s_0 + _S6);
-    var _S7 : f32 = n_0.x;
-    var _S8 : f32 = n_0.y;
-    var c_0 : f32 = _S7 * _S8 * a_0;
-    (*t_0) = vec3<f32>(1.0f + s_0 * _S7 * _S7 * a_0, s_0 * c_0, - s_0 * _S7);
-    (*b_0) = vec3<f32>(c_0, s_0 + _S8 * _S8 * a_0, - _S8);
+    var a_0 : f32 = -1.0f / (s_0 + _S11);
+    var _S12 : f32 = n_0.x;
+    var _S13 : f32 = n_0.y;
+    var c_0 : f32 = _S12 * _S13 * a_0;
+    (*t_0) = vec3<f32>(1.0f + s_0 * _S12 * _S12 * a_0, s_0 * c_0, - s_0 * _S12);
+    (*b_0) = vec3<f32>(c_0, s_0 + _S13 * _S13 * a_0, - _S13);
     return;
 }
 
 fn sample_ggx_visible_normal_0( v_0 : vec3<f32>,  alpha_0 : f32,  u_0 : vec2<f32>) -> vec3<f32>
 {
     var vh_0 : vec3<f32> = normalize(vec3<f32>(alpha_0 * v_0.x, alpha_0 * v_0.y, v_0.z));
-    var _S9 : f32 = vh_0.x;
-    var _S10 : f32 = vh_0.y;
-    var length_squared_0 : f32 = _S9 * _S9 + _S10 * _S10;
+    var _S14 : f32 = vh_0.x;
+    var _S15 : f32 = vh_0.y;
+    var length_squared_0 : f32 = _S14 * _S14 + _S15 * _S15;
     var t1_0 : vec3<f32>;
     if(length_squared_0 > 0.0f)
     {
-        t1_0 = vec3<f32>(- _S10, _S9, 0.0f) / vec3<f32>(sqrt(length_squared_0));
+        t1_0 = vec3<f32>(- _S15, _S14, 0.0f) / vec3<f32>(sqrt(length_squared_0));
     }
     else
     {
@@ -179,9 +273,9 @@ fn sample_ggx_visible_normal_0( v_0 : vec3<f32>,  alpha_0 : f32,  u_0 : vec2<f32
     var phi_0 : f32 = 6.28318548202514648f * u_0.y;
     var p1_0 : f32 = r_0 * cos(phi_0);
     var s_1 : f32 = 0.5f * (1.0f + vh_0.z);
-    var _S11 : f32 = 1.0f - p1_0 * p1_0;
-    var p2_0 : f32 = (1.0f - s_1) * sqrt(max(_S11, 0.0f)) + s_1 * (r_0 * sin(phi_0));
-    var nh_0 : vec3<f32> = vec3<f32>(p1_0) * t1_0 + vec3<f32>(p2_0) * cross(vh_0, t1_0) + vec3<f32>(sqrt(max(_S11 - p2_0 * p2_0, 0.0f))) * vh_0;
+    var _S16 : f32 = 1.0f - p1_0 * p1_0;
+    var p2_0 : f32 = (1.0f - s_1) * sqrt(max(_S16, 0.0f)) + s_1 * (r_0 * sin(phi_0));
+    var nh_0 : vec3<f32> = vec3<f32>(p1_0) * t1_0 + vec3<f32>(p2_0) * cross(vh_0, t1_0) + vec3<f32>(sqrt(max(_S16 - p2_0 * p2_0, 0.0f))) * vh_0;
     return normalize(vec3<f32>(alpha_0 * nh_0.x, alpha_0 * nh_0.y, max(nh_0.z, 9.99999997475242708e-07f)));
 }
 
@@ -219,16 +313,16 @@ fn ggx_energy_weights_0( f_0 : f32) -> vec4<f32>
 
 fn ggx_energy_fit_0( t_1 : vec2<f32>) -> vec2<f32>
 {
-    var x_2 : vec2<f32> = t_1 * vec2<f32>(11.0f) + vec2<f32>(1.0f);
-    var cell_0 : vec2<f32> = clamp(floor(x_2), vec2<f32>(1.0f), vec2<f32>(11.0f));
-    var _S12 : f32 = cell_0.x;
-    var _S13 : vec4<f32> = ggx_energy_weights_0(x_2.x - _S12);
-    var _S14 : f32 = cell_0.y;
-    var _S15 : vec4<f32> = ggx_energy_weights_0(x_2.y - _S14);
-    var _S16 : i32 = i32(_S12 - 1.0f) * i32(14) + i32(_S14 - 1.0f);
-    var _S17 : vec2<f32> = vec2<f32>(0.0f);
+    var x_10 : vec2<f32> = t_1 * vec2<f32>(11.0f) + vec2<f32>(1.0f);
+    var cell_0 : vec2<f32> = clamp(floor(x_10), vec2<f32>(1.0f), vec2<f32>(11.0f));
+    var _S17 : f32 = cell_0.x;
+    var _S18 : vec4<f32> = ggx_energy_weights_0(x_10.x - _S17);
+    var _S19 : f32 = cell_0.y;
+    var _S20 : vec4<f32> = ggx_energy_weights_0(x_10.y - _S19);
+    var _S21 : i32 = i32(_S17 - 1.0f) * i32(14) + i32(_S19 - 1.0f);
+    var _S22 : vec2<f32> = vec2<f32>(0.0f);
     var i_0 : i32 = i32(0);
-    var e_0 : vec2<f32> = _S17;
+    var e_0 : vec2<f32> = _S22;
     for(;;)
     {
         if(i_0 < i32(4))
@@ -239,7 +333,7 @@ fn ggx_energy_fit_0( t_1 : vec2<f32>) -> vec2<f32>
             break;
         }
         var j_0 : i32 = i32(0);
-        var row_0 : vec2<f32> = _S17;
+        var row_0 : vec2<f32> = _S22;
         for(;;)
         {
             if(j_0 < i32(4))
@@ -249,11 +343,11 @@ fn ggx_energy_fit_0( t_1 : vec2<f32>) -> vec2<f32>
             {
                 break;
             }
-            var row_1 : vec2<f32> = row_0 + GGX_ENERGY_COEFFICIENTS_0[_S16 + i_0 * i32(14) + j_0] * vec2<f32>(_S15[j_0]);
+            var row_1 : vec2<f32> = row_0 + GGX_ENERGY_COEFFICIENTS_0[_S21 + i_0 * i32(14) + j_0] * vec2<f32>(_S20[j_0]);
             j_0 = j_0 + i32(1);
             row_0 = row_1;
         }
-        var e_1 : vec2<f32> = e_0 + row_0 * vec2<f32>(_S13[i_0]);
+        var e_1 : vec2<f32> = e_0 + row_0 * vec2<f32>(_S18[i_0]);
         i_0 = i_0 + i32(1);
         e_0 = e_1;
     }
@@ -272,14 +366,14 @@ fn surface_f0_0( albedo_1 : vec3<f32>,  metallic_1 : f32) -> vec3<f32>
 
 fn smith_k_sampled_0( roughness_2 : f32) -> f32
 {
-    var _S18 : f32 = max(roughness_2, 0.04500000178813934f);
-    return _S18 * _S18 / 2.0f;
+    var _S23 : f32 = max(roughness_2, 0.04500000178813934f);
+    return _S23 * _S23 / 2.0f;
 }
 
 fn distribution_ggx_0( n_dot_h_1 : f32,  roughness_3 : f32) -> f32
 {
-    var _S19 : f32 = max(roughness_3, 0.04500000178813934f);
-    var a_1 : f32 = _S19 * _S19;
+    var _S24 : f32 = max(roughness_3, 0.04500000178813934f);
+    var a_1 : f32 = _S24 * _S24;
     var a2_1 : f32 = a_1 * a_1;
     var denom_0 : f32 = n_dot_h_1 * n_dot_h_1 * (a2_1 - 1.0f) + 1.0f;
     return a2_1 / (3.14159274101257324f * max(denom_0 * denom_0, 9.99999968265522539e-21f));
@@ -287,8 +381,8 @@ fn distribution_ggx_0( n_dot_h_1 : f32,  roughness_3 : f32) -> f32
 
 fn geometry_smith_k_0( n_dot_v_4 : f32,  n_dot_l_0 : f32,  k_0 : f32) -> f32
 {
-    var _S20 : f32 = 1.0f - k_0;
-    return n_dot_v_4 / max(n_dot_v_4 * _S20 + k_0, 9.99999997475242708e-07f) * (n_dot_l_0 / max(n_dot_l_0 * _S20 + k_0, 9.99999997475242708e-07f));
+    var _S25 : f32 = 1.0f - k_0;
+    return n_dot_v_4 / max(n_dot_v_4 * _S25 + k_0, 9.99999997475242708e-07f) * (n_dot_l_0 / max(n_dot_l_0 * _S25 + k_0, 9.99999997475242708e-07f));
 }
 
 fn ggx_single_scatter_0( n_dot_v_5 : f32,  n_dot_l_1 : f32,  n_dot_h_2 : f32,  h_dot_v_0 : f32,  roughness_4 : f32,  f0_2 : vec3<f32>,  k_1 : f32) -> vec3<f32>
@@ -314,8 +408,8 @@ fn lambert_diffuse_0( albedo_2 : vec3<f32>) -> vec3<f32>
 fn brdf_smith_k_0( n_1 : vec3<f32>,  v_1 : vec3<f32>,  l_0 : vec3<f32>,  albedo_3 : vec3<f32>,  metallic_2 : f32,  roughness_5 : f32,  f0_5 : vec3<f32>,  radiance_0 : vec3<f32>,  k_2 : f32,  energy_2 : vec2<f32>) -> vec3<f32>
 {
     var h_0 : vec3<f32> = normalize(l_0 + v_1);
-    var _S21 : f32 = max(dot(n_1, l_0), 0.0f);
-    return (saturate(vec3<f32>(1.0f) - specular_albedo_0(energy_2, f0_5)) * vec3<f32>((1.0f - metallic_2)) * lambert_diffuse_0(albedo_3) + multiscatter_gain_0(energy_2, f0_5) * ggx_single_scatter_0(max(dot(n_1, v_1), 0.00009999999747379f), _S21, max(dot(n_1, h_0), 0.0f), max(dot(h_0, v_1), 0.0f), max(roughness_5, 0.04500000178813934f), f0_5, k_2)) * radiance_0 * vec3<f32>(_S21);
+    var _S26 : f32 = max(dot(n_1, l_0), 0.0f);
+    return (saturate(vec3<f32>(1.0f) - specular_albedo_0(energy_2, f0_5)) * vec3<f32>((1.0f - metallic_2)) * lambert_diffuse_0(albedo_3) + multiscatter_gain_0(energy_2, f0_5) * ggx_single_scatter_0(max(dot(n_1, v_1), 0.00009999999747379f), _S26, max(dot(n_1, h_0), 0.0f), max(dot(h_0, v_1), 0.0f), max(roughness_5, 0.04500000178813934f), f0_5, k_2)) * radiance_0 * vec3<f32>(_S26);
 }
 
 fn brdf_sampled_0( n_2 : vec3<f32>,  v_2 : vec3<f32>,  l_1 : vec3<f32>,  albedo_4 : vec3<f32>,  metallic_3 : f32,  roughness_6 : f32,  f0_6 : vec3<f32>,  energy_3 : vec2<f32>) -> vec3<f32>
@@ -329,31 +423,38 @@ struct Bounce_0
      weight_0 : vec3<f32>,
 };
 
-fn sample_bounce_0( n_3 : vec3<f32>,  face_normal_0 : vec3<f32>,  v_3 : vec3<f32>,  albedo_5 : vec3<f32>,  metallic_4 : f32,  roughness_7 : f32,  energy_4 : vec2<f32>,  rng_1 : ptr<function, u32>) -> Bounce_0
+fn sample_bounce_0( n_3 : vec3<f32>,  face_normal_0 : vec3<f32>,  v_3 : vec3<f32>,  albedo_5 : vec3<f32>,  metallic_4 : f32,  roughness_7 : f32,  energy_4 : vec2<f32>,  rng_4 : ptr<function, PathRng_0>) -> Bounce_0
 {
     var f0_7 : vec3<f32> = surface_f0_0(albedo_5, metallic_4);
-    var _S22 : f32 = max(dot(n_3, v_3), 0.00009999999747379f);
-    var specular_1 : f32 = specular_lobe_probability_0(albedo_5, metallic_4, f0_7, _S22);
+    var _S27 : f32 = max(dot(n_3, v_3), 0.00009999999747379f);
+    var specular_1 : f32 = specular_lobe_probability_0(albedo_5, metallic_4, f0_7, _S27);
     var alpha_2 : f32 = roughness_7 * roughness_7;
     var t_2 : vec3<f32>;
     var b_1 : vec3<f32>;
     orthonormal_basis_0(n_3, &(t_2), &(b_1));
-    var _S23 : f32 = rng_next_0(&((*rng_1)));
-    var direction_1 : vec3<f32>;
-    if(_S23 < specular_1)
+    var _S28 : vec2<f32> = rng_next_pair_0(&((*rng_4)));
+    var u_1 : vec2<f32> = _S28;
+    var glossy_0 : bool = (_S28.x) < specular_1;
+    var _S29 : f32;
+    if(glossy_0)
     {
-        var local_0 : vec3<f32> = vec3<f32>(dot(v_3, t_2), dot(v_3, b_1), dot(v_3, n_3));
-        var _S24 : f32 = rng_next_0(&((*rng_1)));
-        var _S25 : f32 = rng_next_0(&((*rng_1)));
-        var h_1 : vec3<f32> = sample_ggx_visible_normal_0(local_0, alpha_2, vec2<f32>(_S24, _S25));
+        _S29 = u_1.x / specular_1;
+    }
+    else
+    {
+        _S29 = (u_1.x - specular_1) / (1.0f - specular_1);
+    }
+    u_1[i32(0)] = _S29;
+    var direction_1 : vec3<f32>;
+    if(glossy_0)
+    {
+        var h_1 : vec3<f32> = sample_ggx_visible_normal_0(vec3<f32>(dot(v_3, t_2), dot(v_3, b_1), dot(v_3, n_3)), alpha_2, u_1);
         direction_1 = reflect((vec3<f32>(0) - v_3), vec3<f32>(h_1.x) * t_2 + vec3<f32>(h_1.y) * b_1 + vec3<f32>(h_1.z) * n_3);
     }
     else
     {
-        var _S26 : f32 = rng_next_0(&((*rng_1)));
-        var theta_0 : f32 = 6.28318548202514648f * _S26;
-        var _S27 : f32 = rng_next_0(&((*rng_1)));
-        var z_1 : f32 = 2.0f * _S27 - 1.0f;
+        var theta_0 : f32 = 6.28318548202514648f * u_1.x;
+        var z_1 : f32 = 2.0f * u_1.y - 1.0f;
         var r_1 : f32 = sqrt(max(1.0f - z_1 * z_1, 0.0f));
         var direction_2 : vec3<f32> = n_3 + vec3<f32>(r_1 * cos(theta_0), r_1 * sin(theta_0), z_1);
         if((dot(direction_2, direction_2)) < 9.99999993922529029e-09f)
@@ -366,24 +467,24 @@ fn sample_bounce_0( n_3 : vec3<f32>,  face_normal_0 : vec3<f32>,  v_3 : vec3<f32
         }
     }
     var o_0 : Bounce_0;
-    var _S28 : vec3<f32> = normalize(direction_1);
-    o_0.direction_0 = _S28;
+    var _S30 : vec3<f32> = normalize(direction_1);
+    o_0.direction_0 = _S30;
     o_0.weight_0 = vec3<f32>(0.0f);
-    var n_dot_l_2 : f32 = dot(n_3, _S28);
-    var _S29 : bool;
+    var n_dot_l_2 : f32 = dot(n_3, _S30);
+    var _S31 : bool;
     if(n_dot_l_2 <= 0.0f)
     {
-        _S29 = true;
+        _S31 = true;
     }
     else
     {
-        _S29 = (dot(face_normal_0, o_0.direction_0)) <= 0.0f;
+        _S31 = (dot(face_normal_0, o_0.direction_0)) <= 0.0f;
     }
-    if(_S29)
+    if(_S31)
     {
         return o_0;
     }
-    o_0.weight_0 = brdf_sampled_0(n_3, v_3, o_0.direction_0, albedo_5, metallic_4, roughness_7, f0_7, energy_4) / vec3<f32>(max(specular_1 * ggx_visible_normal_pdf_0(_S22, max(dot(n_3, normalize(v_3 + o_0.direction_0)), 0.0f), alpha_2) + (1.0f - specular_1) * n_dot_l_2 / 3.14159274101257324f, 9.99999997475242708e-07f));
+    o_0.weight_0 = brdf_sampled_0(n_3, v_3, o_0.direction_0, albedo_5, metallic_4, roughness_7, f0_7, energy_4) / vec3<f32>(max(specular_1 * ggx_visible_normal_pdf_0(_S27, max(dot(n_3, normalize(v_3 + o_0.direction_0)), 0.0f), alpha_2) + (1.0f - specular_1) * n_dot_l_2 / 3.14159274101257324f, 9.99999997475242708e-07f));
     return o_0;
 }
 
@@ -391,11 +492,14 @@ fn sample_bounce_0( n_3 : vec3<f32>,  face_normal_0 : vec3<f32>,  v_3 : vec3<f32
 @workgroup_size(1, 1, 1)
 fn path_estimator_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
 {
-    var _S30 : u32 = tid_0.x;
-    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S30);
+    var _S32 : u32 = tid_0.x;
+    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S32);
     var pixel_index_1 : u32 = VectorInputs_u32_0(&(inputs_1));
     var stream_1 : u32 = VectorInputs_u32_0(&(inputs_1));
-    var rng_2 : u32 = VectorInputs_u32_0(&(inputs_1));
+    var seed_3 : u32 = VectorInputs_u32_0(&(inputs_1));
+    var index_5 : u32 = VectorInputs_u32_0(&(inputs_1));
+    var _S33 : u32 = VectorInputs_u32_0(&(inputs_1));
+    var rng_5 : PathRng_0 = PathRng_x24init_0(seed_3, index_5, _S33);
     var bounce_1 : u32 = VectorInputs_u32_0(&(inputs_1));
     var throughput_1 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var n_4 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
@@ -407,43 +511,53 @@ fn path_estimator_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var f0_8 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var local_v_0 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var alpha_3 : f32 = VectorInputs_f32_0(&(inputs_1));
-    var u_1 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_1));
+    var u_2 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_1));
     var n_dot_v_6 : f32 = VectorInputs_f32_0(&(inputs_1));
     var n_dot_h_3 : f32 = VectorInputs_f32_0(&(inputs_1));
-    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S30);
-    VectorOutputs_put_0(&(outputs_1), path_rng_seed_0(pixel_index_1, stream_1));
-    var drawn_rng_0 : u32 = rng_2;
+    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S32);
+    VectorOutputs_put_0(&(outputs_1), mix_bits_0(pixel_index_1));
+    VectorOutputs_put_0(&(outputs_1), owen_scramble_0(index_5, seed_3));
+    VectorOutputs_put_0(&(outputs_1), sobol_second_0(index_5));
+    var seeded_0 : PathRng_0 = path_rng_seed_0(pixel_index_1, stream_1);
+    VectorOutputs_put_0(&(outputs_1), seeded_0.seed_0);
+    VectorOutputs_put_0(&(outputs_1), seeded_0.index_0);
+    VectorOutputs_put_0(&(outputs_1), seeded_0.dimension_0);
+    var drawn_rng_0 : PathRng_0 = rng_5;
     var drawn_0 : f32 = rng_next_0(&(drawn_rng_0));
     VectorOutputs_put_2(&(outputs_1), drawn_0);
-    VectorOutputs_put_0(&(outputs_1), drawn_rng_0);
-    var roulette_rng_0 : u32 = rng_2;
+    VectorOutputs_put_0(&(outputs_1), drawn_rng_0.dimension_0);
+    var pair_rng_0 : PathRng_0 = rng_5;
+    var _S34 : vec2<f32> = rng_next_pair_0(&(pair_rng_0));
+    VectorOutputs_put_4(&(outputs_1), _S34);
+    VectorOutputs_put_0(&(outputs_1), pair_rng_0.dimension_0);
+    var roulette_rng_0 : PathRng_0 = rng_5;
     var kept_0 : vec3<f32> = throughput_1;
     var alive_0 : bool = russian_roulette_survives_0(bounce_1, &(kept_0), &(roulette_rng_0));
-    var _S31 : u32;
+    var _S35 : u32;
     if(alive_0)
     {
-        _S31 = u32(1);
+        _S35 = u32(1);
     }
     else
     {
-        _S31 = u32(0);
+        _S35 = u32(0);
     }
-    VectorOutputs_put_0(&(outputs_1), _S31);
-    VectorOutputs_put_4(&(outputs_1), kept_0);
-    VectorOutputs_put_0(&(outputs_1), roulette_rng_0);
+    VectorOutputs_put_0(&(outputs_1), _S35);
+    VectorOutputs_put_5(&(outputs_1), kept_0);
+    VectorOutputs_put_0(&(outputs_1), roulette_rng_0.dimension_0);
     var t_3 : vec3<f32>;
     var b_2 : vec3<f32>;
     orthonormal_basis_0(n_4, &(t_3), &(b_2));
-    VectorOutputs_put_4(&(outputs_1), t_3);
-    VectorOutputs_put_4(&(outputs_1), b_2);
-    VectorOutputs_put_4(&(outputs_1), sample_ggx_visible_normal_0(local_v_0, alpha_3, u_1));
+    VectorOutputs_put_5(&(outputs_1), t_3);
+    VectorOutputs_put_5(&(outputs_1), b_2);
+    VectorOutputs_put_5(&(outputs_1), sample_ggx_visible_normal_0(local_v_0, alpha_3, u_2));
     VectorOutputs_put_2(&(outputs_1), ggx_visible_normal_pdf_0(n_dot_v_6, n_dot_h_3, alpha_3));
     VectorOutputs_put_2(&(outputs_1), specular_lobe_probability_0(albedo_6, metallic_5, f0_8, n_dot_v_6));
-    var bounce_rng_0 : u32 = rng_2;
+    var bounce_rng_0 : PathRng_0 = rng_5;
     var next_0 : Bounce_0 = sample_bounce_0(n_4, face_normal_1, v_4, albedo_6, metallic_5, roughness_8, ggx_energy_0(dot(n_4, v_4), roughness_8), &(bounce_rng_0));
-    VectorOutputs_put_4(&(outputs_1), next_0.direction_0);
-    VectorOutputs_put_4(&(outputs_1), next_0.weight_0);
-    VectorOutputs_put_0(&(outputs_1), bounce_rng_0);
+    VectorOutputs_put_5(&(outputs_1), next_0.direction_0);
+    VectorOutputs_put_5(&(outputs_1), next_0.weight_0);
+    VectorOutputs_put_0(&(outputs_1), bounce_rng_0.dimension_0);
     return;
 }
 

@@ -86,7 +86,7 @@ submodule, so a rename goes into each of them. What each one names, file by file
   `corrosion_import_crate(MANIFEST_PATH ../third_party/OxidANT/Cargo.toml CRATE_TYPES staticlib CRATES
   kataglyphis_cxx_bridge)`, then `corrosion_add_cxxbridge(oxidant_bridge ...)` over the bridge files.
   There is one file per area: `crates/cxx_bridge/src/gltf.rs`, `crates/cxx_bridge/src/settings.rs`, `crates/cxx_bridge/src/render_scale.rs`, `crates/cxx_bridge/src/quality.rs`,
-  `crates/cxx_bridge/src/camera.rs`, `crates/cxx_bridge/src/parity.rs` and `crates/cxx_bridge/src/diagnostics.rs`, each in the C++ namespace `kataglyphis::oxidant::<file stem>`.
+  `crates/cxx_bridge/src/camera.rs`, `crates/cxx_bridge/src/frame_math.rs` and `crates/cxx_bridge/src/diagnostics.rs`, each in the C++ namespace `kataglyphis::oxidant::<file stem>`.
   The package name, the staticlib and those file names are part of that build. Its non-Debug builds
   select `[profile.bridge]`. The bridge is its own crate because the root package links GStreamer and the
   ORT loader, which the engine would otherwise link and ship for one function. It also builds

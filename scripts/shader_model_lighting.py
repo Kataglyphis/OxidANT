@@ -107,15 +107,51 @@ def ramp_cascade_tap(uv: Vec, reference: Real) -> Real:
 
 
 def cascade_visibility(rows: Sequence[Vec], uv: Vec, depth: Real, n: Vec, n_dot_l: Real, bias_scale: Real,
-                       texel: Vec, radius: int) -> Real:
+                       texel: Vec, radius: int, layer: int = 0) -> Real:
+    """`layer` is ScaledMap's: each coarser one half as lit."""
     reference = depth - cascade_bias(n_dot_l, bias_scale)
     slope = cascade_depth_slope(rows, n)
     total = Real(0.0)
     for y in range(-radius, radius + 1):
         for x in range(-radius, radius + 1):
             offset = Vec(float(x), float(y)) * texel
-            total = total + ramp_cascade_tap(uv + offset, reference + dot(slope, offset))
+            total = total + ramp_cascade_tap(uv + offset, reference + dot(slope, offset)) / float(1 << layer)
     return total / float((2 * radius + 1) * (2 * radius + 1))
+
+
+CASCADE_FADE_PERCENT = 10
+
+
+def cascade_fade(view_depth: Real, splits: Vec, cascade: int, count: int) -> Real:
+    if cascade + 1 >= count:
+        visit("the last cascade fades into nothing")
+        return Real(0.0)
+    start, end = (Real(0.0), splits.x) if cascade == 0 else (splits.x, splits.y)
+    band = rmax((end - start) * (Real(float(CASCADE_FADE_PERCENT)) / 100.0), 1e-6)
+    return saturate((view_depth - (end - band)) / band)
+
+
+def cascaded_visibility(rows: Sequence[Vec], world: Vec, view_depth: Real, splits: Vec, count: int, n: Vec,
+                        n_dot_l: Real, bias_scale: Real, texel: Vec, radius: int) -> Real:
+    found = find_cascade(rows, world, view_depth, splits, count)
+    if found < 0:
+        return Real(1.0)
+
+    def layer(cascade: int) -> Real | None:
+        scaled = scaled_cascade_rows(rows, cascade)
+        uv, depth, inside = cascade_hit(scaled, world)
+        return cascade_visibility(scaled, uv, depth, n, n_dot_l, bias_scale * float(cascade + 1), texel, radius,
+                                  cascade) if inside else None
+
+    own = layer(found)
+    assert own is not None
+    fade = cascade_fade(view_depth, splits, found, count)
+    # A clamp pins both ends of the fade, and the visibility is continuous across either.
+    coarser = layer(found + 1) if fade.v > 0.0 else None
+    if coarser is None:
+        return own
+    visit("fading into the next cascade")
+    return own * (1.0 - fade) + coarser * fade
 
 
 # ---- common/punctual_shadow.slang ----

@@ -48,8 +48,8 @@ interface ITracedScene
     bool visible(TracedSurface s, float3 l, float distance);
     // What a camera ray that hits nothing sees: the drawn sky.
     float3 camera_sky(float3 dir);
-    // What a bounce that misses gets, as the raster's ambient term: the IBL's sharpest level or the analytic sky, scaled.
-    float3 bounce_sky(float3 dir);
+    // What a bounce from `origin` that misses gets: the raster's ambient sky, scaled, through the clouds.
+    float3 bounce_sky(float3 origin, float3 dir);
     // Towards the sun, unit.
     float3 sun_direction();
     float3 sun_radiance();
@@ -121,21 +121,49 @@ float3 shadowed<S : ITracedScene>(S scene, TracedSurface s, LightSample light)
     return any(light.radiance > 0.0) && scene.visible(s, light.l, light.distance) ? light.radiance : float3(0.0);
 }
 
-// One punctual light picked uniformly, over its 1/count chance; no draw without lights.
-LightSample picked_punctual_sample<S : ITracedScene>(S scene, TracedSurface s, float3 v, float2 energy, inout uint rng)
+// The lights one pick weighs at most; past it, one drawn light stands for each of this many stretches of the list.
+static const uint LIGHT_CANDIDATES = 16u;
+
+// One punctual light for one shadow ray, picked by its unshadowed light here, over its chance (resampled importance sampling).
+LightSample picked_punctual_sample<S : ITracedScene>(S scene, TracedSurface s, float3 v, float2 energy, inout PathRng rng)
 {
+    const float3 LUMA = float3(0.2126, 0.7152, 0.0722);
+    LightSample picked = unlit_sample();
     uint count = scene.punctual_count();
-    LightSample o = unlit_sample();
-    if (count > 0u)
+    // No draw without lights.
+    if (count == 0u)
+        return picked;
+    uint candidates = min(count, LIGHT_CANDIDATES);
+    float2 u = rng_next_pair(rng);
+    float total = 0.0;
+    float chosen = 1.0;
+    for (uint i = 0u; i < candidates; i++)
     {
-        o = punctual_sample(s, v, energy, scene.punctual(min(uint(rng_next(rng) * float(count)), count - 1u)));
-        o.radiance *= float(count);
+        uint first = i * count / candidates;
+        uint stretch = (i + 1u) * count / candidates - first;
+        LightSample light = punctual_sample(s, v, energy, scene.punctual(first + min(uint(u.y * float(stretch)), stretch - 1u)));
+        light.radiance *= float(stretch);
+        float weight = dot(light.radiance, LUMA);
+        if (weight <= 0.0)
+            continue;
+        total += weight;
+        float share = weight / total;
+        // One number decides every step: what is left of it past a decision is uniform again.
+        if (u.x <= share)
+        {
+            picked = light;
+            chosen = weight;
+            u.x /= share;
+        }
+        else
+            u.x = (u.x - share) / (1.0 - share);
     }
-    return o;
+    picked.radiance *= total / chosen;
+    return picked;
 }
 
 // The sun and one punctual light, each through a shadow ray; the furnace has a uniform sky and no lights.
-float3 next_event<S : ITracedScene>(S scene, TracedSurface s, float3 v, float2 energy, inout uint rng)
+float3 next_event<S : ITracedScene>(S scene, TracedSurface s, float3 v, float2 energy, inout PathRng rng)
 {
     if (scene.furnace_on())
         return float3(0.0);
@@ -160,7 +188,7 @@ TracedSurface furnace_surface<S : ITracedScene>(S scene, TracedSurface s)
 }
 
 // The sky a path ends in: a camera ray sees the drawn sky; a bounce the ambient term's light, without the sun NEE brings.
-float3 path_miss<S : ITracedScene>(S scene, float3 dir, uint bounce)
+float3 path_miss<S : ITracedScene>(S scene, float3 origin, float3 dir, uint bounce)
 {
     float3 sky;
     if (scene.furnace_on())
@@ -168,7 +196,7 @@ float3 path_miss<S : ITracedScene>(S scene, float3 dir, uint bounce)
     else if (bounce == 0u)
         sky = scene.camera_sky(dir);
     else
-        sky = scene.bounce_sky(dir);
+        sky = scene.bounce_sky(origin, dir);
     return sky;
 }
 
@@ -195,7 +223,7 @@ PathDepth no_depth()
 }
 
 // One path of at most `max_bounces` segments from `camera`, a ray from the near plane jittered inside its pixel.
-float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_bounces, inout uint rng, inout PathDepth depth)
+float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_bounces, inout PathRng rng, inout PathDepth depth)
 {
     // A wanted depth probe takes the loop's first pass: SwiftShader inlines one traversal per closest-hit call site.
     bool probing = depth.wanted;
@@ -219,7 +247,7 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
         }
         if (!hit)
         {
-            radiance += throughput * path_miss(scene, ray.direction, bounce);
+            radiance += throughput * path_miss(scene, ray.origin, ray.direction, bounce);
             break;
         }
         if (scene.furnace_on())

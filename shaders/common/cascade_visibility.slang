@@ -1,4 +1,5 @@
 import fullscreen;
+import limits;
 // Callers implement shadow_pcf.slang's IShadowTaps.
 __exported import shadow_pcf;
 
@@ -87,4 +88,66 @@ float cascade_visibility<T : IShadowTaps>(T taps, float4x4 lightSpace, CascadeHi
 {
     float reference = hit.depth - cascade_bias(nDotL, biasScale);
     return pcf_visibility(taps, hit.uv, texel, reference, cascade_depth_slope(lightSpace, n), radius);
+}
+
+// How far a point has faded into the cascade after its own: 0 until the last CASCADE_FADE_PERCENT of the slice, 1 at its split.
+float cascade_fade(float viewDepth, float2 splits, int cascade, int count)
+{
+    if (cascade + 1 >= count) return 0.0;
+    float start = cascade == 0 ? 0.0 : splits.x;
+    float end = cascade == 0 ? splits.x : splits.y;
+    float band = max((end - start) * (float(CASCADE_FADE_PERCENT) / 100.0), 1e-6);
+    return saturate((viewDepth - (end - band)) / band);
+}
+
+// A renderer's cascaded map: its light matrices, its comparison sampler per layer and what each cascade's bias scales by.
+interface ICascadeMap : ICascadeSpaces
+{
+    // The comparison sampler's lit fraction in one cascade's layer; 1 outside [0, 1]^2, where neither border reads lit.
+    float lit(int cascade, float2 uv, float reference);
+    float bias_scale(int cascade);
+    // One texel in map uv.
+    float2 texel();
+};
+
+// One cascade's layer of a map, as pcf_visibility taps it.
+struct CascadeLayer<M : ICascadeMap> : IShadowTaps
+{
+    M map;
+    int cascade;
+
+    float lit(float2 uv, float reference)
+    {
+        return map.lit(cascade, uv, reference);
+    }
+};
+
+// Visibility (1 = lit) of the sun, faded across each split so the coarser map's softer edge never starts at a line.
+float cascaded_visibility<M : ICascadeMap>(M map, float3 worldPos, float viewDepth, float2 splits, int count, float3 n,
+    float nDotL, int radius)
+{
+    CascadeSearch found = find_cascade(map, worldPos, viewDepth, splits, count);
+    if (found.cascade < 0) return 1.0;
+    int cascade = found.cascade;
+    CascadeHit hit = found.hit;
+    float fade = cascade_fade(viewDepth, splits, cascade, count);
+    float weight = 1.0 - fade;
+    float lit = 0.0;
+    float total = 0.0;
+    // One tap loop for both cascades; the coarser one runs only inside the band.
+    for (int i = 0; i < 2 && weight > 0.0; i++)
+    {
+        if (hit.inside)
+        {
+            CascadeLayer<M> layer = { map, cascade };
+            lit += weight * cascade_visibility(layer, map.light_space(cascade), hit, n, nDotL, map.bias_scale(cascade),
+                map.texel(), radius);
+            total += weight;
+        }
+        if (i > 0 || fade <= 0.0) break;
+        cascade++;
+        weight = fade;
+        hit = cascade_hit(map.light_space(cascade), worldPos);
+    }
+    return total > 0.0 ? lit / total : 1.0;
 }

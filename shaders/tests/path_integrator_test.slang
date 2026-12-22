@@ -1,5 +1,6 @@
 import brdf;
 import kernel_vectors;
+import path_estimator;
 import path_integrator;
 import punctual_light;
 
@@ -32,9 +33,9 @@ struct FloorScene : ITracedScene
     {
         return dir * 0.5 + 0.5;
     }
-    float3 bounce_sky(float3 dir)
+    float3 bounce_sky(float3 origin, float3 dir)
     {
-        return (dir * 0.5 + 0.5) * 0.25;
+        return (dir * 0.5 + 0.5) * (0.25 + 0.01 * origin.x);
     }
     float3 sun_direction()
     {
@@ -54,7 +55,11 @@ struct FloorScene : ITracedScene
     }
     PunctualLight punctual(uint index)
     {
-        return light;
+        // Each light a step further along z and dimmer than the last, so which one a pick takes shows.
+        PunctualLight l = light;
+        l.position.z += 0.5 * float(index);
+        l.radiance /= 1.0 + float(index);
+        return l;
     }
     bool furnace_on()
     {
@@ -69,6 +74,14 @@ struct FloorScene : ITracedScene
         return furnace.yz;
     }
 };
+
+PathRng read_rng(inout VectorInputs inputs)
+{
+    uint seed = inputs.u32();
+    uint index = inputs.u32();
+    PathRng rng = { seed, index, inputs.u32() };
+    return rng;
+}
 
 [shader("compute")]
 [numthreads(1, 1, 1)]
@@ -100,7 +113,7 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     camera.direction = inputs.f32x3();
     camera.tmax = inputs.f32();
     uint max_bounces = inputs.u32();
-    uint rng = inputs.u32();
+    PathRng rng = read_rng(inputs);
     bool probe = inputs.u32() != 0u;
     TracedSurface s = scene.floor;
     s.position = inputs.f32x3();
@@ -125,24 +138,24 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(punctual.distance);
     outputs.put(shadowed(scene, s, sun));
     outputs.put(shadowed(scene, s, punctual));
-    uint picked_rng = rng;
+    PathRng picked_rng = rng;
     outputs.put(picked_punctual_sample(scene, s, v, energy, picked_rng).radiance);
-    outputs.put(picked_rng);
-    uint event_rng = rng;
+    outputs.put(picked_rng.dimension);
+    PathRng event_rng = rng;
     outputs.put(next_event(scene, s, v, energy, event_rng));
-    outputs.put(event_rng);
+    outputs.put(event_rng.dimension);
     TracedSurface white = furnace_surface(scene, s);
     outputs.put(float4(white.albedo.x, white.emissive.x, white.metallic, white.roughness));
     outputs.put(float(white.unlit));
-    outputs.put(path_miss(scene, camera.direction, 0u));
-    outputs.put(path_miss(scene, camera.direction, 1u));
+    outputs.put(path_miss(scene, camera.origin, camera.direction, 0u));
+    outputs.put(path_miss(scene, camera.origin, camera.direction, 1u));
     PathDepth depth = no_depth();
     outputs.put(uint(depth.wanted) + 2u * uint(depth.hit));
     depth.wanted = probe;
     depth.ray = camera;
-    uint path_rng = rng;
+    PathRng path_rng = rng;
     outputs.put(trace_path(scene, camera, max_bounces, path_rng, depth));
-    outputs.put(path_rng);
+    outputs.put(path_rng.dimension);
     outputs.put(uint(depth.hit));
     outputs.put(depth.position);
 }

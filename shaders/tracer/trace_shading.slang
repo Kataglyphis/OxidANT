@@ -145,13 +145,20 @@ struct TracerCloudShadowTexels : ICloudShadowTexels
     }
 }
 
-// The raster's ambient term, unshadowed as every C++ mode adds it: the baked IBL with an environment, else the analytic sky.
+// The raster's ambient term, which only the clouds dim, as in every C++ mode: the baked IBL with an environment, else the analytic sky.
 float3 traced_ambient(TracedSurface s, float3 v, float2 energy)
 {
     TracerAmbientMaps maps;
     float3 ambient = sky_ambient(maps, traceFrame.lights.y != 0u, s.normal, v, s.albedo, s.metallic, s.roughness,
         surface_f0(s.albedo, s.metallic), energy);
-    return traceFrame.light_radiance.w * s.occlusion * ambient;
+    float clouds = 1.0;
+    if (traceFrame.cloud_shadow_gate.x >= 0.5)
+    {
+        TracerCloudShadowTexels texels;
+        clouds = cloud_ambient_transmittance(texels, cloud_unpack(traceFrame.cloud_params), traceFrame.light_dir.xyz,
+            s.position, s.normal);
+    }
+    return traceFrame.light_radiance.w * s.occlusion * clouds * ambient;
 }
 
 // The ray segment as bvh_traverse traces it.
@@ -195,9 +202,15 @@ struct TracerScene : ITracedScene
         return drawn_sky(float(traceFrame.lights.w), cube, dir, traceFrame.light_dir.xyz, traceFrame.light_dir.w);
     }
     [ForceInline]
-    float3 bounce_sky(float3 dir)
+    float3 bounce_sky(float3 origin, float3 dir)
     {
         float3 sky = traceFrame.lights.y != 0u ? tracerPrefiltered.SampleLevel(tracerIblSampler, dir, 0.0).rgb : sky_gradient(dir);
+        if (traceFrame.cloud_shadow_gate.x >= 0.5)
+        {
+            TracerCloudShadowTexels texels;
+            sky *= cloud_sky_transmittance(texels, cloud_unpack(traceFrame.cloud_params), traceFrame.light_dir.xyz, origin,
+                dir);
+        }
         return sky * traceFrame.light_radiance.w;
     }
     [ForceInline]

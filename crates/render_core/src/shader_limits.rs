@@ -10,6 +10,13 @@ const _: () = assert!(
     "limits.slang declares no `static const int CASCADE_COUNT = <n>;`"
 );
 
+/// The last share of a cascade's slice, in percent, that fades into the next.
+pub const CASCADE_FADE_PERCENT: u32 = declared(slang_int(LIMITS_SLANG, "CASCADE_FADE_PERCENT"));
+const _: () = assert!(
+    slang_int(LIMITS_SLANG, "CASCADE_FADE_PERCENT").is_some(),
+    "limits.slang declares no `static const int CASCADE_FADE_PERCENT = <n>;`"
+);
+
 /// The widest PCF kernel radius.
 pub const MAX_PCF_RADIUS: u32 = declared(slang_int(LIMITS_SLANG, "MAX_PCF_RADIUS"));
 const _: () = assert!(
@@ -188,7 +195,7 @@ mod tests {
                 "limits.slang line C++ cannot include: {line}"
             );
         }
-        assert_eq!(CASCADE_COUNT, 3);
+        assert_eq!((CASCADE_COUNT, CASCADE_FADE_PERCENT), (3, 10));
         assert_eq!(MAX_PCF_RADIUS, 5);
         assert_eq!(
             (LIGHT_TILE_SIZE, MAX_LIGHTS_PER_TILE, MAX_PUNCTUAL_LIGHTS),
@@ -212,8 +219,9 @@ mod tests {
 mod one_home {
     use std::path::{Path, PathBuf};
 
-    const NAMES: [&str; 5] = [
+    const NAMES: [&str; 6] = [
         "CASCADE_COUNT",
+        "CASCADE_FADE_PERCENT",
         "MAX_PCF_RADIUS",
         "LIGHT_TILE_SIZE",
         "MAX_LIGHTS_PER_TILE",

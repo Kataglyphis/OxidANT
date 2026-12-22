@@ -1290,6 +1290,96 @@ fn the_cloud_shadow_darkens_every_mode_and_an_empty_box_casts_none() {
     }
 }
 
+/// The plane's pixels right under the box and not seen through it: with a sun straight up, the ground it takes sky from.
+fn ground_under_the_cloud(
+    gpu: &GpuContext,
+    renderer: &ForwardRenderer,
+    camera: &OrbitCamera,
+) -> Vec<usize> {
+    let depth = renderer.read_depth_target(gpu).expect("depth readback");
+    let clip_to_world = camera.view_projection(1.0).inverse();
+    let eye = camera.eye();
+    let under = |(pixel, d): (usize, &f32)| {
+        let x = ((pixel % SIZE as usize) as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0;
+        let y = 1.0 - ((pixel / SIZE as usize) as f32 + 0.5) / SIZE as f32 * 2.0;
+        let world = clip_to_world.project_point3(Vec3::new(x, y, *d));
+        let covered = ray_hits_box(world, Vec3::Y, CLOUD_SHADOW_CENTRE, CLOUD_SHADOW_HALF, 0.2);
+        let seen_through = ray_hits_box(
+            eye,
+            world - eye,
+            CLOUD_SHADOW_CENTRE,
+            CLOUD_SHADOW_HALF,
+            -0.2,
+        );
+        (*d < 1.0 && world.y.abs() < 0.02 && covered && !seen_through).then_some(pixel)
+    };
+    depth.iter().enumerate().filter_map(under).collect()
+}
+
+/// The sky's light dims under the box too, by the share of the sky it covers in every mode; a box the coverage
+/// empties takes none of it.
+#[test]
+fn the_clouds_dim_the_skys_light_under_them_in_every_mode() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let scene = scene("cube_on_plane.gltf");
+    // From the box's own side and below it, so neither it nor the cube hides the ground under it.
+    let camera = OrbitCamera {
+        target: Vec3::new(CLOUD_SHADOW_CENTRE.x, 0.5, CLOUD_SHADOW_CENTRE.z),
+        yaw_deg: 0.0,
+        pitch_deg: 15.0,
+        radius: 6.0,
+        ..OrbitCamera::default()
+    };
+    for mode in MODES {
+        let mut renderer = plain_in(&gpu, &scene, mode);
+        cloud_shadow_rig(&mut renderer);
+        // The sky alone, and a box dense enough to be opaque.
+        renderer
+            .clouds
+            .place_box(CLOUD_SHADOW_CENTRE, CLOUD_SHADOW_HALF, 2000.0);
+        renderer.light_dir_ambient = Vec3::Y.extend(1.0);
+        renderer.light_color_intensity.w = 0.0;
+        let dimmed = hdr_once(&gpu, &mut renderer, &camera);
+        let ground = ground_under_the_cloud(&gpu, &renderer, &camera);
+        renderer.clouds.shadows = false;
+        let bare = hdr_once(&gpu, &mut renderer, &camera);
+        assert!(
+            ground.len() > PIXELS / 400,
+            "{mode:?}: only {} pixels of ground under the box in view",
+            ground.len()
+        );
+        let kept = mean_hdr_luminance(&dimmed, &ground) / mean_hdr_luminance(&bare, &ground);
+        eprintln!("{mode:?}: the ground under the box keeps {kept:.3} of the sky's light");
+        // A 2 x 2 sheet 3 above a level point covers 0.12 of its cosine-weighted sky.
+        assert!(
+            (kept - 0.88).abs() < 0.04,
+            "{mode:?}: the ground under the box keeps {kept} of the sky's light"
+        );
+        renderer.clouds.coverage = 1.0;
+        renderer.clouds.shadows = true;
+        let empty = hdr_once(&gpu, &mut renderer, &camera);
+        if mode.1 == RenderMode::PathTraced {
+            let ratio = mean_hdr_luminance(&empty, &ground) / mean_hdr_luminance(&bare, &ground);
+            assert!(
+                (ratio - 1.0).abs() < 1e-3,
+                "{mode:?}: an empty box took {ratio}"
+            );
+        } else {
+            // The clouds that cast no shadow are still drawn, so only the ground is compared.
+            let moved = ground
+                .iter()
+                .filter(|&&p| empty[p * 4..p * 4 + 3] != bare[p * 4..p * 4 + 3])
+                .count();
+            assert_eq!(
+                moved, 0,
+                "{mode:?}: a box the coverage empties took sky light"
+            );
+        }
+    }
+}
+
 /// At the default strength and ambient, with the cascades on, an opaque cloud's shadow is as dark as the cube's.
 #[test]
 fn an_opaque_cloud_shadow_matches_a_cascade_shadow() {

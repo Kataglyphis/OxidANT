@@ -1,14 +1,15 @@
-//! Rust's half of the cross-renderer parity tests, in the C++ namespace `kataglyphis::oxidant::parity`: the viewport
-//! remap, the lens and the Model tab's transform for given inputs, which the engine asserts its own functions against.
-//! Matrices are column-major in WebGPU's clip space (Y up, depth 0..1); the C++ Vulkan ones negate row 1.
+//! The maths of a frame the C++ engine has no copy of, in the C++ namespace `kataglyphis::oxidant::frame_math`: the
+//! viewport remap, the lens, the Model tab's transform and the clouds' drift, each called at most once a frame.
+//! Matrices are column-major in WebGPU's clip space (Y up, depth 0..1); the engine's `FrameMath.cpp` negates Y for Vulkan.
 
+use kataglyphis_render_core::clouds::CloudSettings;
 use kataglyphis_render_core::lens;
 use kataglyphis_render_core::model_transform::ModelTransform;
 use kataglyphis_render_core::viewport::SceneViewport;
 
 use crate::{guarded, nothing};
 
-#[cxx::bridge(namespace = "kataglyphis::oxidant::parity")]
+#[cxx::bridge(namespace = "kataglyphis::oxidant::frame_math")]
 pub mod ffi {
     /// A 4x4 matrix, column after column as glm and glam store it.
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -29,7 +30,6 @@ pub mod ffi {
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     struct ViewportRemap {
         sanitized: ViewportRect,
-        /// The C++ `makeViewportRemap` negates its Y translation, for Vulkan's clip Y.
         remap: Matrix4,
     }
 
@@ -52,16 +52,18 @@ pub mod ffi {
     }
 
     extern "Rust" {
-        /// `rect` as the renderer reads it and its remap: the C++ `sanitizeViewportFraction` and `makeViewportRemap`.
-        fn parity_viewport_remap(rect: ViewportRect) -> ViewportRemap;
-        /// The projection of `lens`, the remap included: the C++ remap times `makeVulkanProjection`, row 1 negated.
-        fn parity_lens(lens: Lens) -> Matrix4;
-        /// T * Rz * Ry * Rx, a non-finite field counting as zero: the C++ `makeGuiModelTransform`.
-        fn parity_model_transform(pose: ModelPose) -> Matrix4;
+        /// `rect` as the renderer reads it and its remap.
+        fn viewport_remap(rect: ViewportRect) -> ViewportRemap;
+        /// The projection of `lens`, the remap included.
+        fn lens_projection(lens: Lens) -> Matrix4;
+        /// T * Rz * Ry * Rx, a non-finite field counting as zero.
+        fn model_transform(pose: ModelPose) -> Matrix4;
+        /// How far a wind of `velocity` units a second has moved the clouds' noise after `time_s`, wrapped to its period.
+        fn cloud_wind_offset(velocity: [f32; 3], time_s: f64) -> [f32; 3];
     }
 }
 
-pub fn parity_viewport_remap(rect: ffi::ViewportRect) -> ffi::ViewportRemap {
+pub fn viewport_remap(rect: ffi::ViewportRect) -> ffi::ViewportRemap {
     guarded(
         || {
             let sanitized = viewport(rect).sanitized();
@@ -79,7 +81,7 @@ pub fn parity_viewport_remap(rect: ffi::ViewportRect) -> ffi::ViewportRemap {
     )
 }
 
-pub fn parity_lens(lens: ffi::Lens) -> ffi::Matrix4 {
+pub fn lens_projection(lens: ffi::Lens) -> ffi::Matrix4 {
     guarded(
         || {
             matrix(lens::perspective(
@@ -94,7 +96,7 @@ pub fn parity_lens(lens: ffi::Lens) -> ffi::Matrix4 {
     )
 }
 
-pub fn parity_model_transform(pose: ffi::ModelPose) -> ffi::Matrix4 {
+pub fn model_transform(pose: ffi::ModelPose) -> ffi::Matrix4 {
     guarded(
         || {
             let transform = ModelTransform {
@@ -102,6 +104,19 @@ pub fn parity_model_transform(pose: ffi::ModelPose) -> ffi::Matrix4 {
                 rotation_deg: pose.rotation_deg.into(),
             };
             matrix(transform.matrix())
+        },
+        nothing,
+    )
+}
+
+pub fn cloud_wind_offset(velocity: [f32; 3], time_s: f64) -> [f32; 3] {
+    guarded(
+        || {
+            let clouds = CloudSettings {
+                wind: velocity.into(),
+                ..CloudSettings::default()
+            };
+            clouds.wind_offset(time_s).to_array()
         },
         nothing,
     )
@@ -141,7 +156,7 @@ mod tests {
 
     #[test]
     fn the_remap_is_render_cores_for_the_sanitized_rect() {
-        let docked = parity_viewport_remap(DOCKED);
+        let docked = viewport_remap(DOCKED);
         assert_eq!(docked.sanitized, DOCKED);
         assert_eq!(mat4(docked.remap), viewport(DOCKED).remap());
         // Column 3 is the lens shift: x0 + x1 - 1, and Y negated for WebGPU's clip Y.
@@ -149,7 +164,7 @@ mod tests {
             docked.remap.columns[12..14],
             [0.155f32 + 0.79 - 1.0, 1.0 - (0.04f32 + 0.77)]
         );
-        let wild = parity_viewport_remap(ffi::ViewportRect {
+        let wild = viewport_remap(ffi::ViewportRect {
             x0: f32::NAN,
             y0: -0.5,
             x1: 1.5,
@@ -162,7 +177,7 @@ mod tests {
             y1: 0.6,
         };
         assert_eq!(wild.sanitized, expected, "NaN to 0, edges into the frame");
-        let sliver = parity_viewport_remap(ffi::ViewportRect {
+        let sliver = viewport_remap(ffi::ViewportRect {
             x1: 0.04,
             ..expected
         });
@@ -178,7 +193,7 @@ mod tests {
             far_plane: 1000.0,
             viewport: DOCKED,
         };
-        let projection = mat4(parity_lens(docked));
+        let projection = mat4(lens_projection(docked));
         let expected = lens::perspective(45.0, 1600.0 / 900.0, 0.1, 1000.0, viewport(DOCKED));
         assert_eq!(projection, expected);
         let clip = projection * Vec4::new(0.0, 0.0, -5.0, 1.0);
@@ -198,7 +213,7 @@ mod tests {
                 ..docked
             };
             let what = format!("{width}x{height}: aspect 1, as the C++ engine");
-            assert_eq!(mat4(parity_lens(empty)), square, "{what}");
+            assert_eq!(mat4(lens_projection(empty)), square, "{what}");
         }
     }
 
@@ -208,12 +223,20 @@ mod tests {
             position: [1.0, 2.0, 3.0],
             rotation_deg: [90.0, 90.0, 0.0],
         };
-        let moved = mat4(parity_model_transform(pose)).transform_point3(Vec3::Y);
+        let moved = mat4(model_transform(pose)).transform_point3(Vec3::Y);
         assert!(moved.abs_diff_eq(Vec3::new(2.0, 2.0, 3.0), 1e-5), "{moved}");
         let garbage = ffi::ModelPose {
             position: [f32::NAN, 0.0, f32::INFINITY],
             rotation_deg: [f32::NAN; 3],
         };
-        assert_eq!(mat4(parity_model_transform(garbage)), Mat4::IDENTITY);
+        assert_eq!(mat4(model_transform(garbage)), Mat4::IDENTITY);
+    }
+
+    #[test]
+    fn the_wind_offset_is_the_clouds_own() {
+        assert_eq!(
+            cloud_wind_offset([4.0, -2.0, 0.5], 10.0),
+            [40.0, 236.0, 5.0]
+        );
     }
 }

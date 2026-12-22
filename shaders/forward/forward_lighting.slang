@@ -73,44 +73,43 @@ float bias_scale_for(int cascade)
     return frame.shadow_bias_scale.x;
 }
 
-// This pass's map and comparison sampler, one cascade's layer.
-struct CascadeTaps : IShadowTaps
-{
-    float layer;
-
-    // Out-of-map taps count as lit here: the web target has no ClampToBorder, and ClampToEdge would shadow them.
-    float lit(float2 uv, float reference)
-    {
-        return (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0)
-          ? shadowMap.SampleCmpLevelZero(shadowSampler, float3(uv, layer), reference)
-          : 1.0;
-    }
-}
-
-// This frame's three light matrices.
-struct FrameCascadeSpaces : ICascadeSpaces
+// This frame's light matrices, map and comparison sampler.
+struct FrameCascadeMap : ICascadeMap
 {
     float4x4 light_space(int cascade)
     {
         return light_space_for(cascade);
     }
+
+    // Out-of-map taps count as lit here: the web target has no ClampToBorder, and ClampToEdge would shadow them.
+    float lit(int cascade, float2 uv, float reference)
+    {
+        return (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0)
+          ? shadowMap.SampleCmpLevelZero(shadowSampler, float3(uv, float(cascade)), reference)
+          : 1.0;
+    }
+
+    float bias_scale(int cascade)
+    {
+        return bias_scale_for(cascade);
+    }
+
+    float2 texel()
+    {
+        uint width, height, layers;
+        shadowMap.GetDimensions(width, height, layers);
+        return 1.0 / float2(float(width), float(height));
+    }
 };
 
-// Visibility (1 = lit) of the sun; find_cascade retries coarser cascades before a miss counts as lit.
+// Visibility (1 = lit) of the sun.
 float shadow_visibility(float3 worldPos, float3 n, float nDotL)
 {
     int count = clamp(int(frame.shadow_params.x), 0, CASCADE_COUNT);
     float viewDepth = dot(worldPos - frame.camera_position.xyz, frame.shadow_view_dir.xyz);
-    FrameCascadeSpaces spaces;
-    CascadeSearch found = find_cascade(spaces, worldPos, viewDepth, frame.cascade_splits.xy, count);
-    if (found.cascade < 0) return 1.0;
-
     int radius = clamp(int(frame.shadow_params.y), 0, MAX_PCF_RADIUS);
-    uint shadowWidth, shadowHeight, shadowLayers;
-    shadowMap.GetDimensions(shadowWidth, shadowHeight, shadowLayers);
-    CascadeTaps taps = { float(found.cascade) };
-    return cascade_visibility(taps, light_space_for(found.cascade), found.hit, n, nDotL,
-        bias_scale_for(found.cascade), float2(1.0 / float(shadowWidth), 1.0 / float(shadowHeight)), radius);
+    FrameCascadeMap map;
+    return cascaded_visibility(map, worldPos, viewDepth, frame.cascade_splits.xy, count, n, nDotL, radius);
 }
 
 // This frame's cloud-shadow map, read texel by texel.
@@ -129,6 +128,16 @@ float frame_cloud_transmittance(float3 worldPos, float3 toLight)
         return 1.0;
     FrameCloudShadowTexels texels;
     return cloud_sun_transmittance(texels, cloud_unpack(frame.cloud_params), toLight, worldPos);
+}
+
+// The sky's share the clouds let through to a surface, exactly 1 without them.
+float frame_cloud_ambient(float3 worldPos, float3 n)
+{
+    if (frame.cloud_shadow_gate.x < 0.5)
+        return 1.0;
+    FrameCloudShadowTexels texels;
+    return cloud_ambient_transmittance(texels, cloud_unpack(frame.cloud_params), normalize(frame.light_dir_ambient.xyz),
+        worldPos, n);
 }
 
 // This pass's 2D array of cube faces, one 2x2 PCF tap of a light's slot.
@@ -219,7 +228,7 @@ float3 ibl_ambient(SurfacePoint s, float3 v, float3 f0, float2 surfaceEnergy, fl
     ForwardAmbientMaps maps;
     float3 ambient = sky_ambient(maps, iblParams.enabled_maxmip_intensity.x > 0.5, s.n, v, s.albedo, s.metallic,
         s.roughness, f0, surfaceEnergy);
-    return frame.light_dir_ambient.w * s.occlusion * screenOcclusion * ambient;
+    return frame.light_dir_ambient.w * s.occlusion * screenOcclusion * frame_cloud_ambient(s.position, s.n) * ambient;
 }
 
 // The lit HDR colour of `s`; fragCoord picks its light tile and its SSAO texel, which a BLEND surface ignores.

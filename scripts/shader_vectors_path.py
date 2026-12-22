@@ -2,6 +2,7 @@
 from dataclasses import replace
 
 import shader_model as sm
+import shader_model_estimator as se
 import shader_model_path as sp
 from shader_vector_format import (
     CHAINED,
@@ -31,7 +32,7 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
     s = replace(scene.floor, position=sm.vec3(i["position"]))
     v = sm.vec3(i["v"])
     camera = sp.Segment(sm.vec3(i["origin"]), sm.Real(0.0), sm.vec3(i["direction"]), one(i, "tmax"))
-    rng = word(i, "rng")
+    rng = se.PathRng(*(int(w) for w in i["rng"]))
     sun = sp.sun_sample(s, v, scene.sun_l, scene.sun_rad)
     punctual = sp.punctual_sample(s, v, scene.light)
     picked, picked_rng = sp.picked_punctual_sample(scene, s, v, rng)
@@ -53,16 +54,16 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
         "shadowed": flat(sp.shadowed(scene, sun)),
         "shadowed.punctual": flat(sp.shadowed(scene, punctual)),
         "picked_punctual_sample.radiance": flat(picked.radiance),
-        "picked_punctual_sample.rng": [picked_rng],
+        "picked_punctual_sample.dimension": [picked_rng.dimension],
         "next_event": flat(lit),
-        "next_event.rng": [event_rng],
+        "next_event.dimension": [event_rng.dimension],
         "furnace_surface": flat(white.albedo.x, white.emissive.x, white.metallic, white.roughness),
         "furnace_surface.unlit": [float(white.unlit)],
-        "path_miss": flat(sp.path_miss(scene, camera.direction, 0)),
-        "path_miss.bounce": flat(sp.path_miss(scene, camera.direction, 1)),
+        "path_miss": flat(sp.path_miss(scene, camera.origin, camera.direction, 0)),
+        "path_miss.bounce": flat(sp.path_miss(scene, camera.origin, camera.direction, 1)),
         "no_depth": [0],
         "trace_path": flat(radiance),
-        "trace_path.rng": [path_rng],
+        "trace_path.dimension": [path_rng.dimension],
         "trace_path.depth_hit": [int(depth_hit)],
         "trace_path.depth_position": flat(depth_position),
     }
@@ -75,7 +76,7 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
         "light_a": [1.0, 2.0, 0.5, 1.0], "light_b": [10.0, 8.0, 6.0, 0.0], "light_c": [0.0, -1.0, 0.0, 0.95],
         "light_d": [0.85, 0.0, 0.0, 0.0], "lights": [1], "furnace": [0.0, 0.0, 0.5, 0.0],
         "origin": [0.0, 1.5, 3.0], "direction": unit(0.1, -0.5, -0.8), "tmax": [100.0], "max_bounces": [4],
-        "rng": [12345], "probe": [0], "position": [0.2, 0.0, -0.4], "v": unit(0.1, 0.7, 0.6), "sun_t": [1.0],
+        "rng": [12345, 3, 0], "probe": [0], "position": [0.2, 0.0, -0.4], "v": unit(0.1, 0.7, 0.6), "sun_t": [1.0],
     }
     rows: list[tuple[str, Values]] = [
         ("a camera ray hits the floor, the sun and a point light light it, the bounce sees the sky", {}),
@@ -87,7 +88,9 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
         ("the white metal furnace clamps its roughness to the floor", {"furnace": [0.8, 1.0, 0.01, 1.0]}),
         ("an unlit floor ends the path at its albedo", {"unlit": [1]}),
         ("no punctual light draws no number", {"lights": [0]}),
-        ("one of three punctual lights, times three", {"lights": [3]}),
+        ("one of three punctual lights, over its share of their light", {"lights": [3]}),
+        ("another of three, for another sample", {"lights": [3], "rng": [12345, 5, 0]}),
+        ("forty lights: each candidate stands for a stretch of them", {"lights": [40]}),
         ("a spot light inside its cone", {"light_a": [0.3, 2.0, -0.3, 2.0]}),
         ("a spot light at its cone's edge", {"light_a": [1.0, 2.0, 0.5, 2.0]}),
         ("a directional punctual light", {"light_a": [0.0, 0.0, 0.0, 3.0], "light_c": [-0.3, -0.8, -0.5, 0.95]}),
@@ -107,27 +110,28 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
     ]
     draw = Draw(15)
     for index in range(3):
-        rows.append((f"seeded stream {index}", {"rng": [int(draw.num(1.0, 4.0e9))], "v": unit(*draw.nums(0.2, 1.0))}))
+        rows.append((f"seeded stream {index}", {"rng": [int(draw.num(1.0, 4.0e9)), index, 0], "lights": [index + 1], "v": unit(*draw.nums(0.2, 1.0))}))
     return merged(base, rows)
 
 
 MODULES = [
     Module("path_integrator", ports(
         "normal:3 albedo:3 emissive:3 metallic roughness unlit/u32 sun_l:3 sun_rad:3 light_a:4 light_b:4 light_c:4 light_d:4 "
-        "lights/u32 furnace:4 origin:3 direction:3 tmax max_bounces/u32 rng/u32 probe/u32 position:3 v:3 sun_t"), [
+        "lights/u32 furnace:4 origin:3 direction:3 tmax max_bounces/u32 rng:3/u32 probe/u32 position:3 v:3 sun_t"), [
         out("no_surface", 4, CHAINED), out("unlit_sample", 4, CHAINED), out("unlit_sample.l", 3, CHAINED),
         out("sun_sample.radiance", 3, CHAINED), out("sun_sample.l", 3, CHAINED), out("sun_sample.distance", 1, CHAINED),
         out("sun_light_sample.radiance", 3, CHAINED), out("punctual_sample.radiance", 3, CHAINED),
         out("punctual_sample.l", 3, CHAINED),
         out("punctual_sample.distance", 1, CHAINED), out("shadowed", 3, CHAINED), out("shadowed.punctual", 3, CHAINED),
-        out("picked_punctual_sample.radiance", 3, CHAINED), out("picked_punctual_sample.rng", 1),
-        out("next_event", 3, CHAINED), out("next_event.rng", 1), out("furnace_surface", 4, CHAINED),
+        out("picked_punctual_sample.radiance", 3, CHAINED), out("picked_punctual_sample.dimension", 1),
+        out("next_event", 3, CHAINED), out("next_event.dimension", 1), out("furnace_surface", 4, CHAINED),
         out("furnace_surface.unlit", 1, CHAINED), out("path_miss", 3, CHAINED), out("path_miss.bounce", 3, CHAINED),
-        out("no_depth", 1), out("trace_path", 3, CHAINED), out("trace_path.rng", 1), out("trace_path.depth_hit", 1),
+        out("no_depth", 1), out("trace_path", 3, CHAINED), out("trace_path.dimension", 1), out("trace_path.depth_hit", 1),
         out("trace_path.depth_position", 3, CHAINED),
     ], evaluate_path_integrator, path_integrator_cases(), {
         "floor hit", "floor missed", "shadowed", "unshadowed", "no radiance, no shadow ray", "sun below the surface",
-        "light unlit", "no punctual light", "directional light", "ranged light", "spot light",
+        "light unlit", "no punctual light", "a later light picked", "an earlier light kept",
+        "one light stands for a stretch", "directional light", "ranged light", "spot light",
         "the furnace has no lights", "furnace sky", "camera sky", "bounce sky", "depth probed", "unlit surface",
         "the face normal shades"}),
 ]

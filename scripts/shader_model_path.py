@@ -1,7 +1,9 @@
 """The f64 model of punctual_light.slang and path_integrator.slang over path_integrator_test.slang's FloorScene."""
+import math
 from dataclasses import dataclass, replace
 
 import shader_model as sm
+import shader_model_estimator as se
 from shader_model import (
     Real,
     Surface,
@@ -118,6 +120,11 @@ class FloorScene:
         visit("unshadowed" if seen else "shadowed")
         return seen
 
+    def punctual(self, index: int) -> PunctualLight:
+        """Each light a step further along z and dimmer than the last, so which one a pick takes shows."""
+        moved = self.light.position + Vec(0.0, 0.0, 0.5) * float(index)
+        return replace(self.light, position=moved, radiance=self.light.radiance / (1.0 + float(index)))
+
     def furnace_on(self) -> bool:
         return below(0.5, self.furnace.w, "the furnace switch")
 
@@ -158,17 +165,47 @@ def shadowed(scene: FloorScene, light: LightSample) -> Vec:
     return light.radiance if scene.visible(light.l) else Vec(*ZERO)
 
 
-def picked_punctual_sample(scene: FloorScene, s: TracedSurface, v: Vec, rng: int) -> tuple[LightSample, int]:
-    if scene.lights == 0:
+LIGHT_CANDIDATES = 16
+
+
+def picked_punctual_sample(scene: FloorScene, s: TracedSurface, v: Vec,
+                           rng: se.PathRng) -> tuple[LightSample, se.PathRng]:
+    picked = LightSample(Vec(*ZERO), Vec(0.0, 1.0, 0.0), Real(0.0))
+    count = scene.lights
+    if count == 0:
         visit("no punctual light")
-        return LightSample(Vec(*ZERO), Vec(0.0, 1.0, 0.0), Real(0.0)), rng
-    _, rng = sm.rng_next(rng)
-    o = punctual_sample(s, v, scene.light)
-    o.radiance = o.radiance * float(scene.lights)
-    return o, rng
+        return picked, rng
+    candidates = min(count, LIGHT_CANDIDATES)
+    if count > candidates:
+        visit("one light stands for a stretch")
+    u, rng = se.rng_next_pair(rng)
+    pick, total, chosen = u.x, Real(0.0), Real(1.0)
+    for i in range(candidates):
+        first = i * count // candidates
+        stretch = (i + 1) * count // candidates - first
+        within = u.y * float(stretch)
+        if stretch > 1:
+            below(math.floor(within.v), within, "the light within its stretch")
+        light = punctual_sample(s, v, scene.punctual(first + min(int(within.v), stretch - 1)))
+        light.radiance = light.radiance * float(stretch)
+        weight = dot(light.radiance, Vec(0.2126, 0.7152, 0.0722))
+        if not weight.v > 0.0:
+            continue
+        total = total + weight
+        share = weight / total
+        # The first light's share is exactly 1, which no number exceeds.
+        if share.v == 1.0 or not below(share, pick, "the pick against a light's share"):
+            if total.v > weight.v:
+                visit("a later light picked")
+            picked, chosen, pick = light, weight, pick / share
+        else:
+            visit("an earlier light kept")
+            pick = (pick - share) / (1.0 - share)
+    picked.radiance = picked.radiance * (total / chosen)
+    return picked, rng
 
 
-def next_event(scene: FloorScene, s: TracedSurface, v: Vec, rng: int) -> tuple[Vec, int]:
+def next_event(scene: FloorScene, s: TracedSurface, v: Vec, rng: se.PathRng) -> tuple[Vec, se.PathRng]:
     if scene.furnace_on():
         visit("the furnace has no lights")
         return Vec(*ZERO), rng
@@ -182,7 +219,7 @@ def furnace_surface(scene: FloorScene, s: TracedSurface) -> TracedSurface:
                    roughness=clamp(scene.furnace.z, sm.MIN_ROUGHNESS, 1.0))
 
 
-def path_miss(scene: FloorScene, d: Vec, bounce: int) -> Vec:
+def path_miss(scene: FloorScene, origin: Vec, d: Vec, bounce: int) -> Vec:
     if scene.furnace_on():
         visit("furnace sky")
         return Vec(scene.furnace.x, scene.furnace.x, scene.furnace.x)
@@ -190,18 +227,18 @@ def path_miss(scene: FloorScene, d: Vec, bounce: int) -> Vec:
         visit("camera sky")
         return d * 0.5 + 0.5
     visit("bounce sky")
-    return (d * 0.5 + 0.5) * 0.25
+    return (d * 0.5 + 0.5) * (0.25 + 0.01 * origin.x)
 
 
-def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: int,
-               probe: bool) -> tuple[Vec, int, bool, Vec]:
+def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.PathRng,
+               probe: bool) -> tuple[Vec, se.PathRng, bool, Vec]:
     """The radiance, the rng after it and the depth probe's hit and position."""
     probing, ray = probe, camera
     depth_hit, depth_position = False, Vec(*ZERO)
     throughput, radiance, bounce = Vec(1.0, 1.0, 1.0), Vec(*ZERO), 0
     while probing or bounce < max_bounces:
         if not probing:
-            alive, throughput, rng = sm.russian_roulette_survives(bounce, throughput, rng)
+            alive, throughput, rng = se.russian_roulette_survives(bounce, throughput, rng)
             if not alive:
                 break
         hit, s = scene.closest(ray)
@@ -210,7 +247,7 @@ def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: int,
             depth_hit, depth_position, probing, ray = hit, s.position, False, camera
             continue
         if not hit:
-            radiance = radiance + throughput * path_miss(scene, ray.direction, bounce)
+            radiance = radiance + throughput * path_miss(scene, ray.origin, ray.direction, bounce)
             break
         if scene.furnace_on():
             s = furnace_surface(scene, s)
@@ -224,7 +261,7 @@ def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: int,
             s = replace(s, normal=s.face_normal)
         lit, rng = next_event(scene, s, v, rng)
         radiance = radiance + throughput * (s.emissive + lit)
-        direction, weight, rng = sm.sample_bounce(
+        direction, weight, rng = se.sample_bounce(
             Surface(s.normal, v, Vec(*ZERO), s.albedo, s.metallic, s.roughness, Vec(*ZERO)), s.face_normal, rng)
         if all(c.v == 0.0 for c in weight.c):
             break
