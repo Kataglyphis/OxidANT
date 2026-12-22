@@ -126,8 +126,9 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 ```
 
 That is the scope of the lanes' `fmt-clippy` step (`CARGO_CLIPPY_ARGS` in
-`scripts/linux/ci-container-steps.sh`), which then lints the renderer and the vision crates for the browser too:
-`cargo clippy -p kataglyphis_webgpu_renderer -p kataglyphis_vision_core -p kataglyphis_vision_core_web --locked --target wasm32-unknown-unknown -- -D warnings`.
+`scripts/linux/ci-container-steps.sh`), which then lints the crates that run in a browser for wasm32 too: the bridge
+crate `oxidant`, the renderer, and the vision, text and ESP32 modules. The bridge crate is linted with `-A dead-code`,
+because helpers of its native-only functions have no caller there.
 `bash scripts/linux/ci-container-steps.sh fmt-clippy`
 inside the image reproduces the step itself. The shell, workflow, secret and config gates
 are `bash scripts/linux/run-lint-gates.sh`; with the hub's hook pair switched on ([AGENTS.md § 5](../AGENTS.md#5-build-run-test)) a push
@@ -247,7 +248,7 @@ cargo test -p kataglyphis_webgpu_renderer --test tracer the_full_colosseum -- --
 
 `bash scripts/linux/ci-container-steps.sh web-browser [--frames DIR] [--mobile-only]` in the family image builds
 the wasm demo (release, `wasm-bindgen` pinned to `Cargo.lock`), stages it as a site serves it
-(`scripts/linux/webgpu-demo-stage.sh`: the page, manifest, icons and service worker stamped with the build's
+(`scripts/linux/webgpu-demo-stage.sh`: the page and what it loads, stamped with the size of its wasm and the build's
 content hash, which covers the scene staged before it) with `Colosseum-web.glb` beside it (`fetch-models.sh --scenes --only Colosseum-web`), and runs
 `scripts/linux/webgpu-demo-browser.js` against it: the image's headless Chrome on SwiftShader's
 WebGPU (the hub's `webgpu-canvas-readback.js` flags and read-back, `check-docs-sidebars.js`'s launcher).
@@ -273,22 +274,30 @@ second frame back, and fails when:
 After the five modes the same page, at the same 960x600:
 
 - loads the library's Colosseum row in the raster forward path (10 min at most): it fails when another model is
-  loaded, a load error shows, the frame has the cleared target's colours, or under 20 % of its pixels differ from the
-  cube's forward frame;
+  loaded, the page's picker names another, a load error shows, the frame has the cleared target's colours, or under
+  20 % of its pixels differ from the cube's forward frame;
 - reads the PWA: Chrome's own manifest errors (`Page.getAppManifest`), `display: standalone`, `start_url` and `scope`
   inside the demo's folder, a PNG icon of 192 px or more that decodes at its declared size and no icon that fails to
   load, the worker's scope (the demo's folder), that it is active and controls the page, a 16-digit hash in the page's
   `demo-version`, and the cache `webgpu-demo-<hash>` holding the page, the `?v=<hash>` module and wasm and the
   Colosseum, with no older release's cache left.
 
-Then a phone, 390x844 and 844x390 CSS pixels at three device pixels each, `mobile` and touch emulated: it fails
-unless `demo_view()` reports the compact editor, finger-sized (its Menu button laid out 44 points high or more) and with Auto render scale, the frame has colours, the
-page scrolls no wider than the screen, the canvas's `touch-action` is `none`, a 60 px swipe turns the orbit 5° or more,
-two fingers dragged 60 px together move the target 0.02 radii or more and the radius under 2 %, and two fingers spread
-from 60 to 180 px take the radius under 0.9 of its start. With `--frames` each phone leaves a screenshot of the page
-over its read-back. Last, the server is closed and the page reloaded: the worker must control it and the frame have
-colours. Offline, the browser's failed update check of `sw.js` and the unstaged sky's `504` are let pass.
-`--mobile-only` runs the phones alone.
+Then a phone, 390x844 and 844x390 CSS pixels at three device pixels each, `mobile` and touch emulated, opens the page
+on `?scene=cube_textured`. It fails unless:
+
+- that scene is on screen once the start screen has gone;
+- `demo_view()` reports the compact editor, finger-sized (its Menu button laid out 44 points high or more) and with Auto
+  render scale;
+- the frame has colours, the page scrolls no wider than the screen, and the canvas's `touch-action` is `none`;
+- a 60 px swipe turns the orbit 5° or more, two fingers dragged 60 px together move the target 0.02 radii or more and
+  the radius under 2 %, and two fingers spread from 60 to 180 px take the radius under 0.9 of its start.
+
+After both, a file given to the page's chooser must load, and the picker name it. This step comes last: once DevTools
+has set a file, Chrome 157 hands no later page a touch, not even an empty one.
+
+With `--frames` each phone leaves a screenshot of the page over its read-back. Last, the server is closed and the page
+reloaded: the worker must control it and the frame have colours. Offline, the browser's failed update check of `sw.js`
+and the unstaged sky's `504` are let pass. `--mobile-only` runs the phones alone.
 
 The traced modes are judged by those shadows, not by a share of changed pixels: a traced frame differs
 from forward by only 2.6 to 3.2 %, too close to any floor.

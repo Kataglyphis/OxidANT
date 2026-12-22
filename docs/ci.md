@@ -40,6 +40,7 @@ Runner slots are what is scarce, so a PR gets the cheap signal and the heavy wor
 
 - Tier 1, every PR and every push to `develop`. The gates, and one Linux x64 build: the ORT check,
   the debug build, cargo audit and deny, fmt and clippy, the tests and the three wasm parity checks.
+  It builds with line tables only and no incremental caches, since full debug info filled the runner's disk.
   The `docs.yml` PR run builds the guides without rustdoc. `reusable-linux.yml` takes `full: false` for this.
 - Tier 2, `nightly.yml`. It runs only when `develop` moved. It calls the full Linux x64 lane,
   the license mutations, Windows x64, the docs site and its publish, and then `code-quality-report.yml`.

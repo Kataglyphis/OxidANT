@@ -18,6 +18,29 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The Linux lane runs the unit, integration and doc tests before the browser's wasm checks. The tokenizer check fails
   on the published image, which had kept every run since 2026-12-07 from reaching the tests.
 
+### Changed (2026-12-22, the browser demo gets a page of its own)
+
+- **One bar over the editor**: the scenes by name, "Open your own model" (a file chooser, so a phone can open one too),
+  the controls, full screen and the way back to the docs. The editor's own picker is unchanged, and both stay in step.
+- **A start screen that counts**: a sky compass whose sun climbs with the bytes of the download, then of the scene. A
+  browser without WebGPU, a failed start and a lost graphics card each get one sentence and the next step.
+- **`?scene=Colosseum` opens on that scene**, and the address follows the picker, so a view can be linked. The bare address
+  still opens the small start scene and offers the Colosseum.
+- **The page wears the editor's colours and font.** `brand.css` and `sky-compass.js` are ANTfrastructure's shared web
+  parts; a test holds the page and its manifest to `palette.rs`, and `editor_font()` hands the page the wasm's own Roboto.
+- `DemoReport` gains `progress`; the page's hook `webgpuDemoScene` replaces `webgpuDemoDropped` and names the model on
+  screen after every load. `webgpu-demo-stage.sh` stamps the wasm's size, since the server sends no length for it.
+- The browser check also opens a model through the file chooser and holds the picker to the model on screen.
+
+### Fixed (2026-12-22, the app's web build and the API docs' logo)
+
+- `use_app_model` called code that wasm32 leaves out, so the app's web build failed. In the browser, which has no native
+  detector, it now returns that as its error. The lint lane's `fmt-clippy` builds the bridge crate for wasm32, so the
+  next such call fails there.
+- The browser check's phone gestures wait for drawn frames instead of 200 ms, which a loaded machine missed.
+- The API reference's logo pointed to an address that answers 404.
+- The API reference wears the family theme's `rustdoc.css`, light and dark. `resources/web/rustdoc-mapping.css` is gone.
+
 ### Added (2026-12-22, better shared lighting for both renderers)
 
 - **The clouds dim the sky's light too**, in every mode. `cloud_shadow.slang` gains `cloud_sky_transmittance`, a ray's
@@ -69,6 +92,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `packaging/cargo-license-policy.json` moves `tract-extra` and `tract-transformers` to 0.23.11. Both ship no
   license file and name tract commit e0b59803; its `LICENSE`, `LICENSE-APACHE` and `LICENSE-MIT` are byte for
   byte the texts reviewed at 248335349c0f, so the vendored directory moves to `sonos-tract-e0b5980363b8`.
+
+### Fixed (2026-12-22, the Linux lane fits on the runner's disk)
+
+- `reusable-linux.yml` builds with line tables instead of full debug info and without incremental
+  caches. All tests passed, and the build after them had no space left (run 51123040261).
+- The backend parity check runs the CLI that the tests built. Building it alone compiled most crates a
+  second time, with other features.
+- `ci-container-steps.sh` prints the free disk before each step.
 
 ### Changed (2026-12-17, hooks by absolute path)
 
