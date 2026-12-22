@@ -3,16 +3,28 @@
 import camera_ray;
 import drawn_sky;
 import photo_sky;
+import sky_view;
 
 struct SkyUniforms
 {
     float4x4 inv_view_proj;
     float4 light_dir_intensity; // xyz: dir towards light, w: intensity
-    float4 mode;                // x: 0 procedural, 1 cube map, 2 switched off; y: the cube map's yaw about up
+    float4 mode;                // x: drawn_sky's mode; y: the cube map's yaw about up
+    float4 sun_disk;            // the computed sky's sun: its light on the scene, w: the tangent of its angular radius
 };
 [vk::binding(0, 0)] ConstantBuffer<SkyUniforms> sky;
 [vk::binding(1, 0)] TextureCube<float4> skyboxTex;
 [vk::binding(2, 0)] SamplerState skyboxSampler;
+// The computed sky's table; a 1x1 stand-in in every other mode.
+[vk::binding(3, 0)] Texture2D<float4> skyView;
+
+struct SkyViewTexture : ISkyViewTexels
+{
+    float3 texel(int2 at)
+    {
+        return skyView.Load(int3(at, 0)).rgb;
+    }
+};
 
 struct SkyVsOut
 {
@@ -44,10 +56,18 @@ SkyVsOut vs_vulkan_main(uint vid : SV_VulkanVertexID)
     return sky_vs(vid);
 }
 
+float3 sky_image(float3 dir)
+{
+    if (!sky_is_computed(sky.mode.x))
+        return skyboxTex.SampleLevel(skyboxSampler, turn_about_up(dir, sky.mode.y), 0.0).rgb;
+    SkyViewTexture texels;
+    return computed_sky(texels, dir, normalize(sky.light_dir_intensity.xyz), sky.sun_disk.rgb, sky.sun_disk.w);
+}
+
 [shader("fragment")]
 float4 fs_main(SkyVsOut In) : SV_Target
 {
     float3 dir = camera_ray(sky.inv_view_proj, In.ndc).direction;
-    float3 cube = skyboxTex.SampleLevel(skyboxSampler, turn_about_up(dir, sky.mode.y), 0.0).rgb;
-    return float4(drawn_sky(sky.mode.x, cube, dir, sky.light_dir_intensity.xyz, sky.light_dir_intensity.w), 1.0);
+    float3 image = sky_image(dir);
+    return float4(drawn_sky(sky.mode.x, image, dir, sky.light_dir_intensity.xyz, sky.light_dir_intensity.w), 1.0);
 }

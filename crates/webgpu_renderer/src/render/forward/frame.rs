@@ -15,6 +15,7 @@ use crate::render::clouds::CLOUD_SHADOW_FORMAT;
 use crate::render::ssao::{depth_at_infinity, AO_FORMAT};
 use crate::render::tonemap::TonemapPass;
 use crate::scene::camera::OrbitCamera;
+use crate::scene::CpuLight;
 
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
@@ -144,6 +145,15 @@ pub(super) struct FrameView {
 }
 
 impl ForwardRenderer {
+    /// The Sun takes the direction and colour of the light [`crate::scene::CpuScene::take_sun`] found and keeps its intensity: glTF
+    /// gives lux, the renderer no exposure for it.
+    pub fn adopt_sun(&mut self, sun: &CpuLight) {
+        let toward = -Vec3::from_array(sun.direction);
+        self.light_dir_ambient = toward.extend(self.light_dir_ambient.w);
+        self.light_color_intensity =
+            Vec3::from_array(sun.color).extend(self.light_color_intensity.w);
+    }
+
     /// Everything the passes read, written before the frame's encoder exists, and the frame's graph.
     pub(super) fn prepare_frame(
         &mut self,
@@ -155,6 +165,7 @@ impl ForwardRenderer {
         let (width, height) = (scene.0.max(1), scene.1.max(1));
         let output = (output.0.max(1), output.1.max(1));
         self.sync_shadow_map(&gpu.device);
+        self.update_computed_sky(gpu);
         self.apply_model_transform(gpu);
         // Before the plan: whether the noise still has to be filled decides its row.
         self.ensure_cloud_march(gpu);
@@ -234,7 +245,7 @@ impl ForwardRenderer {
             light_space_1: cascades[1].to_cols_array_2d(),
             light_space_2: cascades[2].to_cols_array_2d(),
             light_dir_ambient: self.light_dir_ambient.to_array(),
-            light_color_intensity: self.light_color_intensity.to_array(),
+            light_color_intensity: self.sun_light().to_array(),
             camera_position: [eye.x, eye.y, eye.z, self.lights.punctual_count as f32],
             cascade_splits: [
                 self.shadow.cascade_splits[0],

@@ -97,7 +97,10 @@ RULES = [
     ("common/gtao.slang", defines(r"gtao_(?!test_main\b)\w+"), "an ambient-occlusion rule"),
     ("common/gtao.slang", r"\bstruct\s+GtaoSlice\b", "an ambient-occlusion slice"),
     ("common/noise.slang", defines("bayer_rank"), "the 8x8 Bayer tile"),
-    ("common/drawn_sky.slang", defines("drawn_sky"), "the drawn sky"),
+    ("common/drawn_sky.slang", defines("drawn_sky|sky_is_computed"), "the drawn sky"),
+    ("common/sky_view.slang", defines("over_horizon|sky_view_place|sky_view_radiance|sky_view_sun|computed_sky"),
+     "the computed sky's table lookup"),
+    ("common/sky_view.slang", declares(r"SKY_VIEW_SIZE|HORIZON_DIP|SUN_DISK_GAIN"), "a computed sky constant"),
     ("common/drawn_sky.slang", declares(r"SKYBOX_DISABLED\w*"), "the switched-off sky's navy"),
     ("common/path_integrator.slang", defines(
         "trace_path|next_event|path_miss|furnace_surface|sun_sample|sun_light_sample|drawn_sun_direction|punctual_sample"

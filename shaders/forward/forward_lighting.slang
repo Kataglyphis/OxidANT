@@ -33,7 +33,7 @@ struct FrameUniforms
 
 struct IblParams
 {
-    float4 enabled_maxmip_intensity;
+    float4 enabled_maxmip_intensity; // x: 1 with a baked environment, y: its top prefiltered mip, z: intensity, w: its yaw about up
 };
 
 // Group 0 of both passes, beside each pass's own group 0 bindings.
@@ -249,8 +249,8 @@ float frame_occlusion(float4 fragCoord, bool blended)
 float3 ibl_ambient(SurfacePoint s, float3 v, float3 f0, float2 surfaceEnergy, float screenOcclusion)
 {
     ForwardAmbientMaps maps;
-    float3 ambient = sky_ambient(maps, iblParams.enabled_maxmip_intensity.x > 0.5, s.n, v, s.albedo, s.metallic,
-        s.roughness, f0, surfaceEnergy);
+    float3 ambient = sky_ambient(maps, iblParams.enabled_maxmip_intensity.x > 0.5, iblParams.enabled_maxmip_intensity.w,
+        s.n, v, s.albedo, s.metallic, s.roughness, f0, surfaceEnergy);
     return frame.light_dir_ambient.w * s.occlusion * screenOcclusion * frame_cloud_ambient(s.position, s.n) * ambient;
 }
 

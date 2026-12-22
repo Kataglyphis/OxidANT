@@ -216,7 +216,7 @@ impl ForwardRenderer {
             eye: view.eye,
             size,
             light_dir: self.light_dir_ambient.truncate(),
-            light_color_intensity: self.light_color_intensity,
+            light_color_intensity: self.sun_light(),
             sun_tan_radius: self.sun_tan_radius(),
             sky_light: self.sky_light(),
             settings,
@@ -239,11 +239,11 @@ impl ForwardRenderer {
     /// The camera, the sun, the punctual lights, the environment and the furnace as both kernels read them.
     fn trace_uniforms(&self, view: &FrameView, settings: TraceSettings) -> TraceFrameUniforms {
         let light = self.light_dir_ambient.truncate().normalize_or(Vec3::Y);
-        let colour = self.light_color_intensity;
+        let colour = self.sun_light();
         TraceFrameUniforms {
             size: [view.width, view.height, settings.max_bounces, 0],
             inv_view_proj: view.view_proj.inverse().to_cols_array_2d(),
-            light_dir: [light.x, light.y, light.z, colour.w],
+            light_dir: [light.x, light.y, light.z, self.light_color_intensity.w],
             light_radiance: (colour.truncate() * colour.w)
                 .extend(self.sky_light())
                 .to_array(),
@@ -254,13 +254,11 @@ impl ForwardRenderer {
             lights: [
                 self.lights.punctual_count,
                 u32::from(self.environment_enabled()),
-                self.ibl
-                    .environment
-                    .as_ref()
+                self.environment()
                     .map_or(0, |e| e.max_prefiltered_mip() as u32),
                 self.sky_mode() as u32,
             ],
-            sky_turn: [self.photo_yaw(), self.sun_tan_radius(), 0.0, 0.0],
+            sky_turn: [self.sky_yaw(), self.sun_tan_radius(), 0.0, 0.0],
             cloud_shadow_gate: [f32::from(u8::from(self.cloud_shadow_gate())), 0.0, 0.0, 0.0],
             cloud_params: self.clouds.params_at(self.cloud_time_seconds),
         }
@@ -285,18 +283,39 @@ impl ForwardRenderer {
         uniforms: TraceFrameUniforms,
         dispatches: &[TraceDispatch],
     ) -> bool {
+        // Taken out while it records, as it borrows the rest of the renderer.
+        let mut passes = self
+            .traced
+            .passes
+            .take()
+            .unwrap_or_else(|| TracedPasses::new(&gpu.device));
+        let recorded = self.record_traced_kernel(
+            gpu,
+            encoder,
+            &mut passes,
+            (kernel, timed),
+            uniforms,
+            dispatches,
+        );
+        self.traced.passes = Some(passes);
+        recorded
+    }
+
+    fn record_traced_kernel(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        passes: &mut TracedPasses,
+        (kernel, timed): (Kernel, TimedPass),
+        uniforms: TraceFrameUniforms,
+        dispatches: &[TraceDispatch],
+    ) -> bool {
         let Some(scene) = self.tracer.gpu_scene() else {
             return false;
         };
-        let device = &gpu.device;
-        let passes = self
-            .traced
-            .passes
-            .get_or_insert_with(|| TracedPasses::new(device));
         let ibl = &self.ibl;
-        let (irradiance, prefiltered) = ibl
-            .environment
-            .as_ref()
+        let (irradiance, prefiltered) = self
+            .environment()
             .map_or((&ibl.fallback.irradiance, &ibl.fallback.prefiltered), |e| {
                 (e.irradiance_view(), e.prefiltered_view())
             });
@@ -311,6 +330,7 @@ impl ForwardRenderer {
                 .map_or(&ibl.fallback.brdf_lut, |lut| lut.view()),
             ibl_sampler: &ibl.fallback.sampler,
             cloud_shadow: self.cloud_pass.shadow_view(),
+            sky_view: self.sky.sky_view(),
         };
         let frame = TracedFrame {
             kernel,

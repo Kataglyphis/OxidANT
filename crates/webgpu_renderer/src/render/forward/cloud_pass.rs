@@ -806,7 +806,7 @@ impl ForwardRenderer {
             && self.raster_path == RasterPath::Forward
             && !self.clouds.half_resolution;
         let to_sun = self.to_sun();
-        let colour = self.light_color_intensity;
+        let colour = self.sun_light();
         let ambient = self.cloud_ambient();
         CloudFrameUniforms {
             inv_view_proj: view.view_proj.inverse().to_cols_array_2d(),

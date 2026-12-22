@@ -33,7 +33,7 @@ pub struct TraceFrameUniforms {
     pub view_proj: [[f32; 4]; 4],
     /// The punctual light count, 1 when an environment is bound, the prefiltered map's top mip, `sky.slang`'s mode.
     pub lights: [u32; 4],
-    /// x: the photo sky's yaw about up, by which a camera miss turns its cube lookup, as `sky.slang` does; y: the tangent
+    /// x: the photo sky's yaw about up, which turns its cube and its baked light, as in the raster passes; y: the tangent
     /// of the sun's angular radius, 0 for a hard sun.
     pub sky_turn: [f32; 4],
     /// x: 1 while the clouds shadow the sun, so [`TraceLights::cloud_shadow`] holds this frame's bake.
@@ -85,6 +85,8 @@ pub struct TraceLights<'a> {
     pub ibl_sampler: &'a wgpu::Sampler,
     /// The clouds' optical depth towards the sun, or a 1x1 stand-in the gate keeps unread.
     pub cloud_shadow: &'a wgpu::TextureView,
+    /// The computed sky's table, or a 1x1 stand-in every other sky keeps unread.
+    pub sky_view: &'a wgpu::TextureView,
 }
 
 /// One traced frame's kernel: what it traces and how.
@@ -348,6 +350,7 @@ impl TracedPasses {
                 buffer_entry(4, wgpu::BindingResource::TextureView(lights.brdf_lut)),
                 buffer_entry(5, wgpu::BindingResource::Sampler(lights.ibl_sampler)),
                 buffer_entry(6, wgpu::BindingResource::TextureView(lights.cloud_shadow)),
+                buffer_entry(7, wgpu::BindingResource::TextureView(lights.sky_view)),
             ],
         })
     }
@@ -509,6 +512,7 @@ fn create_lights_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             texture(4, wgpu::TextureViewDimension::D2),
             bind_layout::sampler(5, compute, wgpu::SamplerBindingType::Filtering),
             bind_layout::texture_2d(6, compute, false),
+            bind_layout::texture_2d(7, compute, false),
         ],
     })
 }

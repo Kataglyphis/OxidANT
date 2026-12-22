@@ -269,12 +269,16 @@ def cloud_upsample_cases() -> list[tuple[str, Values]]:
 
 
 def evaluate_drawn_sky(i: Values) -> dict[str, list[float]]:
-    return {"drawn_sky": flat(sl.drawn_sky(
-        one(i, "mode"), sm.vec3(i["cube"]), sm.vec3(i["dir"]), sm.vec3(i["light_dir"]), one(i, "sun_intensity")))}
+    mode = one(i, "mode")
+    return {
+        "sky_is_computed": flat(sl.sky_is_computed(mode)),
+        "drawn_sky": flat(sl.drawn_sky(
+            mode, sm.vec3(i["image"]), sm.vec3(i["dir"]), sm.vec3(i["light_dir"]), one(i, "sun_intensity"))),
+    }
 
 
 def drawn_sky_cases() -> list[tuple[str, Values]]:
-    base: Values = {"mode": [0.0], "cube": [0.3, 0.5, 0.8], "dir": unit(0.3, 0.8, 0.5), "light_dir": [0.5, 0.8, 0.3],
+    base: Values = {"mode": [0.0], "image": [0.3, 0.5, 0.8], "dir": unit(0.3, 0.8, 0.5), "light_dir": [0.5, 0.8, 0.3],
                     "sun_intensity": [5.0]}
     rows: list[tuple[str, Values]] = [
         ("procedural: the gradient above the horizon and the sun's glow", {}),
@@ -288,10 +292,12 @@ def drawn_sky_cases() -> list[tuple[str, Values]]:
         ("the cube map's display colour untonemapped", {"mode": [1.0]}),
         ("the cube map ignores the direction and the sun", {"mode": [1.0], "dir": unit(0.6, -0.2, 0.7),
                                                              "sun_intensity": [0.0]}),
-        ("a cube texel outside [0, 1] clamps first", {"mode": [1.0], "cube": [-0.2, 1.4, 0.95]}),
-        ("a black cube texel", {"mode": [1.0], "cube": [0.0, 0.0, 0.0]}),
+        ("a cube texel outside [0, 1] clamps first", {"mode": [1.0], "image": [-0.2, 1.4, 0.95]}),
+        ("a black cube texel", {"mode": [1.0], "image": [0.0, 0.0, 0.0]}),
         ("switched off: the navy untonemapped", {"mode": [2.0]}),
-        ("switched off ignores the cube map", {"mode": [2.0], "cube": [1.0, 1.0, 1.0]}),
+        ("switched off ignores the cube map", {"mode": [2.0], "image": [1.0, 1.0, 1.0]}),
+        ("computed: the radiance as it comes", {"mode": [3.0], "image": [0.07, 0.4, 2.5]}),
+        ("computed: a sun past the target's largest number", {"mode": [3.0], "image": [90000.0, 5.0, 1.0]}),
     ]
     draw = Draw(14)
     for index in range(4):
@@ -338,7 +344,8 @@ MODULES = [
         out("half_texel_depth", 1, SMOOTH), out("cloud_upsample", 4, CHAINED),
     ], evaluate_cloud_upsample, cloud_upsample_cases(), {"depth weighted", "lone sliver"}),
     # pow(cos, 1200) multiplies the dot product's rounding by 1200, so the sun's disk needs a looser bound.
-    Module("drawn_sky", ports("mode cube:3 dir:3 light_dir:3 sun_intensity"), [out("drawn_sky", 3, (1e-5, 2e-3))],
-           evaluate_drawn_sky, drawn_sky_cases(), {
-               "procedural", "cube map", "switched off", "sky side", "ground side", "display clamp"}),
+    Module("drawn_sky", ports("mode image:3 dir:3 light_dir:3 sun_intensity"), [
+        out("sky_is_computed", 1), out("drawn_sky", 3, (1e-5, 2e-3)),
+    ], evaluate_drawn_sky, drawn_sky_cases(), {
+        "procedural", "cube map", "switched off", "computed", "sky side", "ground side", "display clamp"}),
 ]

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glam::Vec3;
+use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 use kataglyphis_webgpu_renderer::render::clouds::CloudSettings;
 use kataglyphis_webgpu_renderer::render::forward::RasterPath;
 use kataglyphis_webgpu_renderer::render::fxaa::FxaaMode;
@@ -130,6 +131,10 @@ fn corner() -> RendererSettings {
             shadows: true,
             ..defaults.clouds
         },
+        atmosphere: AtmosphereSettings {
+            enabled: true,
+            haze: 10.0,
+        },
         raster_path: RasterPath::Deferred,
         fxaa: FxaaMode::Always,
         trace: TraceSettings {
@@ -178,6 +183,10 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
         gpu_culling_enabled: rng.pick(&[false, true]),
         frustum_culling: rng.pick(&[false, true]),
         skybox_enabled: rng.pick(&[false, true]),
+        atmosphere: AtmosphereSettings {
+            enabled: rng.pick(&[false, true]),
+            haze: rng.unit() * 10.0,
+        },
         shadows: ShadowSettings {
             enabled: rng.pick(&[false, true]),
             resolution: rng.pick(&[512, 1024, 2048, 4096]),

@@ -12,6 +12,7 @@ from shader_model import (
     analytic_ambient,
     below,
     clamp,
+    cos,
     cross,
     dot,
     each,
@@ -25,6 +26,7 @@ from shader_model import (
     rmax,
     rmin,
     saturate,
+    sin,
     sky_gradient,
     sqrt,
     vec3,
@@ -328,14 +330,19 @@ def cloud_upsample(depth: Callable[[int, int], Real], half: Callable[[int, int],
 # ---- common/ambient.slang's sky_ambient, over ambient_test.slang's EchoMaps ----
 
 
-def sky_ambient(s: Surface, baked: bool, energy: Vec) -> Vec:
+def turn_about_up(d: Vec, yaw: Real) -> Vec:
+    c, t = cos(yaw), sin(yaw)
+    return Vec(c * d.x + t * d.z, d.y, c * d.z - t * d.x)
+
+
+def sky_ambient(s: Surface, baked: bool, sky_yaw: Real, energy: Vec) -> Vec:
     if not baked:
         visit("analytic sky")
         return analytic_ambient(s, energy)
     visit("baked maps")
     n_dot_v = rmax(dot(s.n, s.v), 0.0)
-    irradiance = s.n * 0.5 + 0.5
-    reflection = (reflect(-s.v, s.n) * 0.5 + 0.5) * (1.0 - 0.5 * s.roughness)
+    irradiance = turn_about_up(s.n, sky_yaw) * 0.5 + 0.5
+    reflection = (turn_about_up(reflect(-s.v, s.n), sky_yaw) * 0.5 + 0.5) * (1.0 - 0.5 * s.roughness)
     looked_up = Vec(0.5 * n_dot_v + 0.25, 0.1 * s.roughness)
     return ambient_split_sum(irradiance, reflection, s.albedo, s.metallic, s.f0, looked_up)
 
@@ -354,13 +361,20 @@ def sun_disk(d: Vec, light_dir: Vec, intensity: Real) -> Vec:
 SKYBOX_DISABLED = (0.0, 0.0, 0.5)
 
 
-def drawn_sky(mode: Real, cube: Vec, d: Vec, light_dir: Vec, sun_intensity: Real) -> Vec:
+def sky_is_computed(mode: Real) -> bool:
+    return below(2.5, mode, "the computed mode's edge")
+
+
+def drawn_sky(mode: Real, image: Vec, d: Vec, light_dir: Vec, sun_intensity: Real) -> Vec:
+    if sky_is_computed(mode):
+        visit("computed")
+        return each(lambda a: clamp(a, 0.0, HDR_MAX), image)
     if below(1.5, mode, "the switched-off mode's edge"):
         visit("switched off")
         return aces_tonemap_inverse(vec3(SKYBOX_DISABLED))
     if below(0.5, mode, "the cube map mode's edge"):
         visit("cube map")
-        return aces_tonemap_inverse(cube)
+        return aces_tonemap_inverse(image)
     visit("procedural")
     # hdr_safe on a finite radiance is its clamp.
     return each(lambda a: clamp(a, 0.0, HDR_MAX), sky_gradient(d) + sun_disk(d, light_dir, sun_intensity))

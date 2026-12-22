@@ -6,8 +6,6 @@ use crate::render::bind_layout;
 use crate::render::buffer_desc;
 use crate::render::pipeline_desc::{self, FullscreenPipeline};
 use crate::render::texture::{create_2d_texture, create_2d_view};
-use glam::Vec3;
-use kataglyphis_render_core::photo_sun::turn_about_up;
 
 /// Environment cube face resolution; small because a bake blocks the frame that requests it.
 pub const ENV_SIZE: u32 = 128;
@@ -104,16 +102,6 @@ impl EquirectImage {
         width: u32,
         height: u32,
     ) -> Self {
-        Self::from_cubemap_turned(faces, width, height, 0.0)
-    }
-
-    /// As [`Self::from_cubemap`], with the photo turned about up by `yaw`, as the sky pass turns it.
-    pub fn from_cubemap_turned(
-        faces: &crate::asset::skybox::CubemapFaces,
-        width: u32,
-        height: u32,
-        yaw: f32,
-    ) -> Self {
         use crate::render::texture::srgb_to_linear;
         use crate::render::tonemap::aces_tonemap_inverse;
         let size = faces.size.max(1) as usize;
@@ -128,8 +116,7 @@ impl EquirectImage {
                     latitude.sin(),
                     latitude.cos() * longitude.sin(),
                 ];
-                let photo = turn_about_up(Vec3::from_array(dir), yaw);
-                let (face, s, t) = cube_face_st(photo.to_array());
+                let (face, s, t) = cube_face_st(dir);
                 let column = ((s * size as f32) as usize).min(size - 1);
                 let row = ((t * size as f32) as usize).min(size - 1);
                 let texel = (face * size * size + row * size + column) * 4;
@@ -231,6 +218,7 @@ pub fn half_to_f32(bits: u16) -> f32 {
 struct Precompute {
     bind_group_layout: wgpu::BindGroupLayout,
     equirect_to_cube: wgpu::RenderPipeline,
+    sky_view_to_cube: wgpu::RenderPipeline,
     find_sun: wgpu::RenderPipeline,
     downsample_cube: wgpu::RenderPipeline,
     irradiance: wgpu::RenderPipeline,
@@ -292,6 +280,7 @@ impl Precompute {
 
         Self {
             equirect_to_cube: make("fs_equirect_to_cube", CUBE_FORMAT, "ibl_equirect_to_cube"),
+            sky_view_to_cube: make("fs_sky_view_to_cube", CUBE_FORMAT, "ibl_sky_view_to_cube"),
             find_sun: make("fs_find_sun", SUN_MASK_FORMAT, "ibl_find_sun"),
             downsample_cube: make("fs_downsample_cube", CUBE_FORMAT, "ibl_downsample_cube"),
             irradiance: make("fs_irradiance", CUBE_FORMAT, "ibl_irradiance"),
@@ -473,13 +462,8 @@ pub struct IblEnvironment {
 }
 
 impl IblEnvironment {
-    /// Bakes every environment-dependent map from `equirect`, in one submit, without the sun `fs_find_sun` finds.
-    /// The directional Sun lights with the sun alone: a baked sun disk would light the scene a second time.
-    pub fn bake(gpu: &GpuContext, equirect: &EquirectImage) -> Self {
-        let device = &gpu.device;
-        let precompute = Precompute::new(device);
-
-        let source = upload_equirect(gpu, equirect);
+    /// The maps before any bake has drawn into them.
+    fn blank(device: &wgpu::Device) -> Self {
         let environment = create_cube(device, "ibl_environment", ENV_SIZE, ENV_MIPS);
         let sun_mask = create_2d_texture(
             device,
@@ -493,27 +477,8 @@ impl IblEnvironment {
             1,
             1,
         );
-        let sun_view = sun_mask.create_view(&wgpu::TextureViewDescriptor::default());
         let irradiance = create_cube(device, "ibl_irradiance", IRRADIANCE_SIZE, 1);
         let prefiltered = create_cube(device, "ibl_prefiltered", PREFILTER_SIZE, PREFILTER_MIPS);
-
-        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("ibl_bake_encoder"),
-        });
-        let mut bake = BakeEncoder {
-            device,
-            encoder: &mut encoder,
-            precompute: &precompute,
-        };
-        let environment_all_mips = cube_view_all_mips(&environment);
-        // The search reads a whole environment's mips, so the masked one is drawn again over it.
-        bake.environment(&environment, &source, equirect.width, &sun_view, false);
-        bake.find_sun(&sun_view, &environment_all_mips);
-        bake.environment(&environment, &source, equirect.width, &sun_view, true);
-        bake.irradiance(&irradiance, &environment_all_mips);
-        bake.prefilter(&prefiltered, &environment_all_mips);
-        gpu.queue.submit(Some(encoder.finish()));
-
         Self {
             environment,
             sun_mask,
@@ -522,6 +487,47 @@ impl IblEnvironment {
             irradiance,
             prefiltered,
         }
+    }
+
+    /// Bakes every environment-dependent map from `equirect`, in one submit, without the sun `fs_find_sun` finds.
+    /// The directional Sun lights with the sun alone: a baked sun disk would light the scene a second time.
+    pub fn bake(gpu: &GpuContext, equirect: &EquirectImage) -> Self {
+        let maps = Self::blank(&gpu.device);
+        let source = upload_equirect(gpu, equirect);
+        let sun = maps
+            .sun_mask
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        maps.encode(gpu, &Precompute::new(&gpu.device), |bake, mips| {
+            // The search reads a whole environment's mips, so the masked one is drawn again over it.
+            bake.environment(&maps.environment, &source, equirect.width, &sun, false);
+            bake.find_sun(&sun, mips);
+            bake.environment(&maps.environment, &source, equirect.width, &sun, true);
+        });
+        maps
+    }
+
+    /// What `fill` records into the environment cube and all its mips, then the maps convolved from it, in one submit.
+    fn encode(
+        &self,
+        gpu: &GpuContext,
+        precompute: &Precompute,
+        fill: impl FnOnce(&mut BakeEncoder<'_>, &wgpu::TextureView),
+    ) {
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("ibl_bake_encoder"),
+            });
+        let mut bake = BakeEncoder {
+            device: &gpu.device,
+            encoder: &mut encoder,
+            precompute,
+        };
+        let environment = cube_view_all_mips(&self.environment);
+        fill(&mut bake, &environment);
+        bake.irradiance(&self.irradiance, &environment);
+        bake.prefilter(&self.prefiltered, &environment);
+        gpu.queue.submit(Some(encoder.finish()));
     }
 
     /// Radiance `.hdr` bytes straight to a baked environment; only the decode can fail.
@@ -567,6 +573,33 @@ impl IblEnvironment {
             direction: [texels[0], texels[1], texels[2]],
             ring: [texels[4], texels[5], texels[6]],
         }
+    }
+}
+
+/// The light of the computed sky: baked over and over into the same maps, so a frame's bindings and the pipelines last.
+pub(crate) struct SkyViewLight {
+    precompute: Precompute,
+    maps: IblEnvironment,
+}
+
+impl SkyViewLight {
+    pub(crate) fn new(device: &wgpu::Device) -> Self {
+        Self {
+            precompute: Precompute::new(device),
+            maps: IblEnvironment::blank(device),
+        }
+    }
+
+    /// Bakes the sky whose table is `sky_view`, its Sun towards +X. The table leaves out the disk, so there is no sun to
+    /// find in it.
+    pub(crate) fn bake(&self, gpu: &GpuContext, sky_view: &wgpu::TextureView) {
+        self.maps.encode(gpu, &self.precompute, |bake, _| {
+            bake.sky_view(&self.maps.environment, sky_view);
+        });
+    }
+
+    pub(crate) fn maps(&self) -> &IblEnvironment {
+        &self.maps
     }
 }
 
@@ -625,7 +658,35 @@ impl BakeEncoder<'_> {
                 "ibl_equirect_to_cube_pass",
             );
         }
+        self.mips(environment);
+    }
 
+    /// The computed sky's table -> cube at mip 0, then its mip chain.
+    fn sky_view(&mut self, environment: &wgpu::Texture, sky_view: &wgpu::TextureView) {
+        let precompute = self.precompute;
+        for face in 0..6u32 {
+            draw_fullscreen(
+                self.device,
+                self.encoder,
+                precompute,
+                &precompute.sky_view_to_cube,
+                &face_view(environment, face, 0),
+                IblParams {
+                    face_roughness_samples_mip: [face as f32, 0.0, 0.0, 0.0],
+                    source_resolution: [0.0; 4],
+                },
+                sky_view,
+                &precompute.dummy_cube,
+                &precompute.dummy_sun,
+                "ibl_sky_view_to_cube_pass",
+            );
+        }
+        self.mips(environment);
+    }
+
+    /// The environment cube's mip chain from its mip 0.
+    fn mips(&mut self, environment: &wgpu::Texture) {
+        let precompute = self.precompute;
         // Bind only the source mip; the whole chain would be a usage conflict.
         for mip in 1..ENV_MIPS {
             let source_mip = cube_view_of_mip(environment, mip - 1);
@@ -1118,72 +1179,5 @@ mod wgsl_layout {
             &wgsl("ibl.wgsl"),
             "IblParams_std140_0",
         );
-    }
-}
-
-#[cfg(test)]
-mod photo_sky_tests {
-    use super::*;
-    use crate::asset::skybox::CubemapFaces;
-    use std::f32::consts::{PI, TAU};
-
-    /// The direction a cube texel looks at, as `cube_direction` in `ibl.slang`.
-    fn texel_dir(face: usize, u: f32, v: f32) -> Vec3 {
-        let (a, b) = (2.0 * u - 1.0, 1.0 - 2.0 * v);
-        match face {
-            0 => Vec3::new(1.0, b, -a),
-            1 => Vec3::new(-1.0, b, a),
-            2 => Vec3::new(a, 1.0, -b),
-            3 => Vec3::new(a, -1.0, b),
-            4 => Vec3::new(a, b, 1.0),
-            _ => Vec3::new(-a, b, -1.0),
-        }
-        .normalize()
-    }
-
-    /// Six faces: a bright disk of 6 degrees about `sun`, a dim sky elsewhere.
-    fn photo_with_sun(size: u32, sun: Vec3) -> CubemapFaces {
-        let edge = size as usize;
-        let cos = 6.0_f32.to_radians().cos();
-        let mut rgba8 = Vec::with_capacity(6 * edge * edge * 4);
-        for face in 0..6 {
-            for y in 0..edge {
-                for x in 0..edge {
-                    let u = (x as f32 + 0.5) / size as f32;
-                    let v = (y as f32 + 0.5) / size as f32;
-                    let byte = if texel_dir(face, u, v).dot(sun) > cos {
-                        255
-                    } else {
-                        90
-                    };
-                    rgba8.extend([byte, byte, byte, 255]);
-                }
-            }
-        }
-        CubemapFaces { size, rgba8 }
-    }
-
-    #[test]
-    fn a_turned_panorama_shows_the_photo_sun_where_the_sky_draws_it() {
-        let sun = Vec3::new(1.0, 0.3, 0.2).normalize();
-        let yaw = 1.0_f32;
-        let photo = photo_with_sun(64, sun);
-        let panorama = EquirectImage::from_cubemap_turned(&photo, 256, 128, yaw);
-        let mut centroid = Vec3::ZERO;
-        for (index, texel) in panorama.rgba32f.as_chunks::<4>().0.iter().enumerate() {
-            if texel[0] > 3.0 {
-                let (x, y) = (index % 256, index / 256);
-                let latitude = (0.5 - (y as f32 + 0.5) / 128.0) * PI;
-                let longitude = ((x as f32 + 0.5) / 256.0 - 0.5) * TAU;
-                centroid += Vec3::new(
-                    latitude.cos() * longitude.cos(),
-                    latitude.sin(),
-                    latitude.cos() * longitude.sin(),
-                );
-            }
-        }
-        // The sky draws the photo at `turn_about_up(dir, yaw)`, so the sun is drawn where that turn gives `sun`.
-        let expected = turn_about_up(sun, -yaw);
-        assert!(centroid.normalize().angle_between(expected) < 3.0_f32.to_radians());
     }
 }

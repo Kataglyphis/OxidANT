@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 
-use glam::{Vec3, Vec4};
 use kataglyphis_render_core::load_notice;
 
 use super::framing::{self, Framing};
@@ -12,7 +11,7 @@ use super::scene_meta::SceneMeta;
 use super::StudioApp;
 use crate::scene::camera::OrbitCamera;
 use crate::scene::controller::OrbitController;
-use crate::scene::{CpuLight, CpuScene};
+use crate::scene::CpuScene;
 use crate::ui::editor::{ModelSource, SceneStatus};
 
 /// A line the status bar shows until the next load.
@@ -174,12 +173,7 @@ impl StudioApp {
     /// Also lights the scene with the cube: reflections, diffuse ambient and the path tracer's misses, as C++ does.
     pub fn set_skybox_faces(&mut self, faces: &crate::asset::skybox::CubemapFaces) {
         self.renderer.set_skybox(&self.gpu, faces);
-        let panorama = crate::render::ibl::EquirectImage::from_cubemap_turned(
-            faces,
-            256,
-            128,
-            self.renderer.photo_yaw(),
-        );
+        let panorama = crate::render::ibl::EquirectImage::from_cubemap(faces, 256, 128);
         self.renderer.set_environment(&self.gpu, &panorama);
     }
 
@@ -235,22 +229,11 @@ impl StudioApp {
     /// A loaded scene's first directional light becomes the Sun, then the scene uploads without it.
     fn upload_loaded(&mut self, mut scene: CpuScene, meta: SceneMeta, credit: Option<String>) {
         if let Some(sun) = scene.take_sun() {
-            self.adopt_sun(&sun);
+            self.renderer.adopt_sun(&sun);
         }
         self.upload(&scene, meta);
         self.scene.credit = credit;
         self.renderer.set_trace_source(Arc::new(scene));
-    }
-
-    /// The Sun takes the light's direction and colour and keeps its intensity: glTF gives lux, the renderer no exposure for it.
-    fn adopt_sun(&mut self, sun: &CpuLight) {
-        // `take_sun` hands over a unit direction only.
-        let toward = -Vec3::from_array(sun.direction);
-        let renderer = &mut self.renderer;
-        renderer.light_dir_ambient = toward.extend(renderer.light_dir_ambient.w);
-        let [red, green, blue] = sun.color;
-        renderer.light_color_intensity =
-            Vec4::new(red, green, blue, renderer.light_color_intensity.w);
     }
 
     /// The renderer takes `scene`; the camera starts at its framing, the idle spin and the wind over.
@@ -291,6 +274,8 @@ impl StudioApp {
 mod tests {
     use std::path::{Path, PathBuf};
     use std::time::Duration;
+
+    use glam::Vec3;
 
     use super::*;
     use crate::app::library::LibraryEntry;

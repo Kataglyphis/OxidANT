@@ -87,6 +87,19 @@ on 2026-09-15, verbatim. Nothing was deleted.
   path tracer aims each shadow ray at a random point of the disk, so its highlights take the sun's size too.
 - `sun_size.rs` compares each mode's penumbra with the closed form for a straight edge; both modules have vector kernels.
 
+### Added (2026-12-22, a sky computed from the air)
+
+- **A third sky beside the photo and the gradient: a clear day's, after Hillaire (2020).** The Sky tab's Sky row picks it
+  and Haze sets the dust and water in the air (0 to 10 times a clear day's). It follows the Sun: blue at noon, red at the
+  horizon, dark once it has set. The air dims and reddens the Sun's own light too. Every mode draws it, a mirror shows it
+  and it lights the scene and the clouds. The photo sky stays the default.
+- `kataglyphis_render_core::atmosphere` computes it on the CPU and bakes only what changed. `cxx_bridge::atmosphere` hands
+  the table to the C++ engine. `sky_view.slang` reads it in the sky pass, the path tracers and `ibl.slang`, with a vector
+  kernel on both targets.
+- `computed_sky.rs` compares each mode's sky, mirror image, white wall and sunlight with the crate's own.
+- `headless_render` takes `--atmosphere HAZE`, `--sun X,Y,Z` and `--sun-size DEG`, and draws a scene's directional light
+  as the app does (`ForwardRenderer::adopt_sun`), not at its glTF intensity in lux.
+
 ### Added (2026-12-22, better shared lighting for both renderers)
 
 - **The clouds dim the sky's light too**, in every mode. `cloud_shadow.slang` gains `cloud_sky_transmittance`, a ray's
@@ -109,6 +122,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
   candidates) instead of uniformly, so a dim far light no longer takes the bright near one's samples.
 - `cxx_bridge::parity` is `frame_math`: the C++ engine now calls it for its lens, viewport remap, model transform and
   the clouds' drift (`cloud_wind_offset`) instead of testing copies against it.
+
+### Fixed (2026-12-22, the photo sky's light follows the sun)
+
+- The photo sky turns with the sun's azimuth, but the light and reflections baked from it kept the azimuth the sun had at
+  load. `sky_ambient` takes the yaw and turns its lookups, and so do the path tracer's bounce misses, so the bake keeps the
+  photo's own frame and one bake serves every sun (`photo_sky.rs`). `EquirectImage::from_cubemap_turned` is gone.
 
 ### Fixed (2026-12-22, two gaps the bridge work found)
 

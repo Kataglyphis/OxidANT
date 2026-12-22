@@ -3,6 +3,7 @@
 
 use egui::Pos2;
 use glam::Vec3;
+use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 
 use super::*;
 use crate::render::model_transform::ModelTransform;
@@ -143,6 +144,31 @@ fn the_skybox_eye_and_the_sky_tab_switch_both_toggle_the_skybox() {
     studio.stats.cubemap = true;
     studio.frame(Vec::new());
     assert!(studio.text_rect("Cube map").is_some());
+}
+
+/// The digits stand in the slider's middle, so a click on them takes half the range.
+#[test]
+fn the_sky_tab_picks_the_computed_sky_and_its_haze() {
+    let mut studio = Harness::new((1600.0, 900.0), 1.0);
+    studio.editor.select(SceneObject::Skybox);
+    studio.frame(Vec::new());
+    let digits = studio.text_rect("1.00").expect("a clear day's haze");
+    let middle = digits.center();
+    studio.frame(click(middle.x, middle.y));
+    assert_eq!(
+        studio.settings.atmosphere,
+        AtmosphereSettings::default(),
+        "the photo has no haze to set"
+    );
+    click_text(&mut studio, "Atmosphere");
+    assert!(studio.settings.atmosphere.enabled);
+    let note = "No cube map loaded, so the procedural sky stands in.";
+    assert!(studio.text_rect(note).is_none(), "no photo is missed");
+    studio.frame(click(middle.x, middle.y));
+    let haze = studio.settings.atmosphere.haze;
+    assert!((haze - 5.0).abs() < 0.1, "{haze}");
+    click_text(&mut studio, "Photo");
+    assert!(!studio.settings.atmosphere.enabled);
 }
 
 #[test]

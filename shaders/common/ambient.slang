@@ -1,4 +1,5 @@
 import brdf;
+import photo_sky;
 import sky_model;
 
 // The sky's share of a surface's light, which both renderers' raster and ray-traced modes add after shadowing.
@@ -28,16 +29,17 @@ interface IAmbientMaps
     float2 energy(float nDotV, float roughness);
 }
 
-// The sky's light on a surface: the baked maps when there are some, else the analytic sky with the surface's energy.
-float3 sky_ambient<M : IAmbientMaps>(M maps, bool baked, float3 n, float3 v, float3 albedo, float metallic,
+// The sky's light on a surface, from the baked maps turned by sky_yaw as the drawn sky is, else from the analytic sky.
+float3 sky_ambient<M : IAmbientMaps>(M maps, bool baked, float sky_yaw, float3 n, float3 v, float3 albedo, float metallic,
     float roughness, float3 f0, float2 surfaceEnergy)
 {
     // A uniform flag: every invocation takes one side, so none pays for the other's samples or sky.
     if (baked)
     {
         float2 energy = maps.energy(max(dot(n, v), 0.0), roughness);
-        return ambient_split_sum(maps.irradiance(n), maps.reflection(reflect(-v, n), roughness), albedo, metallic, f0,
-            energy);
+        float3 irradiance = maps.irradiance(turn_about_up(n, sky_yaw));
+        float3 reflection = maps.reflection(turn_about_up(reflect(-v, n), sky_yaw), roughness);
+        return ambient_split_sum(irradiance, reflection, albedo, metallic, f0, energy);
     }
     return analytic_ambient(n, v, albedo, metallic, roughness, f0, surfaceEnergy);
 }

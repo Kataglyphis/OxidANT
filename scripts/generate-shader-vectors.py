@@ -24,6 +24,7 @@ import shader_vectors_path
 import shader_vectors_pose
 import shader_vectors_post
 import shader_vectors_shadow
+import shader_vectors_sky_view
 import shader_vectors_sun
 import shader_vectors_tiles
 from shader_vector_format import (
@@ -278,7 +279,7 @@ def evaluate_ambient(i: Values) -> dict[str, list[float]]:
         "ambient_split_sum": flat(sm.ambient_split_sum(
             sm.vec3(i["irradiance"]), sm.vec3(i["reflection"]), s.albedo, s.metallic, s.f0, energy)),
         "analytic_ambient": flat(sm.analytic_ambient(s, energy)),
-        "sky_ambient": flat(sl.sky_ambient(s, word(i, "baked") != 0, energy)),
+        "sky_ambient": flat(sl.sky_ambient(s, word(i, "baked") != 0, one(i, "sky_yaw"), energy)),
     }
 
 
@@ -547,7 +548,7 @@ def ambient_cases() -> list[tuple[str, Values]]:
     base: Values = {
         "n": [0.0, 1.0, 0.0], "v": unit(0.3, 0.8, 0.5), "albedo": [0.8, 0.6, 0.4], "metallic": [0.0],
         "roughness": [0.5], "f0": [0.04, 0.04, 0.04], "energy": [0.6, 0.05], "irradiance": [0.3, 0.4, 0.6],
-        "reflection": [0.5, 0.6, 0.7], "baked": [0],
+        "reflection": [0.5, 0.6, 0.7], "baked": [0], "sky_yaw": [0.0],
     }
     gold = [1.0, 0.766, 0.336]
     rows: list[tuple[str, Values]] = [
@@ -567,6 +568,10 @@ def ambient_cases() -> list[tuple[str, Values]]:
         ("baked maps seen from behind: n.v clamps to 0", {"baked": [1], "v": unit(0.1, -0.9, 0.2)}),
         ("a rough gold metal from the baked maps", {
             "baked": [1], "albedo": gold, "metallic": [1.0], "roughness": [0.9], "f0": gold}),
+        ("baked maps turned a quarter: +Z looks up +X", {"baked": [1], "n": [0.0, 0.0, 1.0], "sky_yaw": [1.5707964]}),
+        ("a tilted mirror under a sky turned back", {
+            "baked": [1], "n": unit(0.9, 0.1, -0.4), "v": unit(0.6, -0.2, 0.2), "roughness": [0.1], "sky_yaw": [-0.7]}),
+        ("a yaw leaves the analytic sky alone", {"sky_yaw": [2.1]}),
     ]
     draw = Draw(9)
     for index in range(6):
@@ -676,7 +681,7 @@ MODULES = [
         out("camera_ray_through_pixel.direction_error", 3, (1e-5, 0.0)),
     ], evaluate_camera_ray, camera_ray_cases()),
     Module("ambient", ports(
-        "n:3 v:3 albedo:3 metallic roughness f0:3 energy:2 irradiance:3 reflection:3 baked/u32"), [
+        "n:3 v:3 albedo:3 metallic roughness f0:3 energy:2 irradiance:3 reflection:3 baked/u32 sky_yaw"), [
         out("ambient_split_sum", 3, SMOOTH), out("analytic_ambient", 3, CHAINED), out("sky_ambient", 3, CHAINED),
     ], evaluate_ambient, ambient_cases(), {"sky side", "ground side", "gain floor", "baked maps", "analytic sky"}),
     Module("gltf_material", ports(
@@ -691,7 +696,7 @@ MODULES = [
         "cut out", "kept"}),
 ] + shader_vectors_lighting.MODULES + shader_vectors_path.MODULES + shader_vectors_sun.MODULES + shader_vectors_post.MODULES \
     + shader_vectors_clouds.MODULES + shader_vectors_tiles.MODULES + shader_vectors_pose.MODULES \
-    + shader_vectors_gtao.MODULES + shader_vectors_shadow.MODULES
+    + shader_vectors_gtao.MODULES + shader_vectors_shadow.MODULES + shader_vectors_sky_view.MODULES
 
 
 def main() -> None:

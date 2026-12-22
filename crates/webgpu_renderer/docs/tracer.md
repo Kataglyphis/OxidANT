@@ -229,7 +229,7 @@ kernel once applied it with a texture only). Both renderers walk the path with
 `shaders/common/path_integrator.slang`'s `trace_path`, each over its own `ITracedScene` (here
 `trace_shading.slang`'s `TracerScene` over `bvh_traverse`, in C++ ray queries). A camera ray that
 misses sees the drawn sky, `shaders/common/drawn_sky.slang` as the sky pass draws it: the cube map,
-the navy with the skybox off, or the procedural sky and its sun disk. A bounce that misses gets the
+the computed sky and its sun, the navy with the skybox off, or the procedural sky and its sun disk. A bounce that misses gets the
 sky's light as the raster's ambient term does: the IBL's prefiltered map at its sharpest level, or
 the gradient without one, times the ambient strength (`light_dir_ambient.w`) and the environment's
 intensity, without the disk, which NEE brings: the bake leaves a photo's or an `.hdr`'s own sun out

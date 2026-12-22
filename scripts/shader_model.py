@@ -191,6 +191,10 @@ def cos(x: Real) -> Real:
     return Real(math.cos(x.v))
 
 
+def atan2(y: Real, x: Real) -> Real:
+    return Real(math.atan2(y.v, x.v))
+
+
 def floor(x: Real) -> Real:
     return Real(math.floor(x.v))
 

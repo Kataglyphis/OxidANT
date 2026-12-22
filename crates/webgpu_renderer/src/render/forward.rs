@@ -3,6 +3,7 @@
 
 mod animate;
 mod cloud_pass;
+mod computed_sky;
 mod culling;
 mod deferred;
 mod environment;
@@ -28,6 +29,7 @@ mod traced;
 mod upload;
 
 use glam::{Mat4, Vec3, Vec4};
+use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 use kataglyphis_render_core::sun::SunSettings;
 
 use crate::context::GpuContext;
@@ -53,7 +55,7 @@ use cloud_pass::CloudPass;
 use culling::Culling;
 use deferred::DeferredResources;
 pub use deferred::RasterPath;
-use environment::{create_ibl_bind_group, IblBinding};
+use environment::IblBinding;
 use frame::FrameBinding;
 use light_grid::LightResources;
 use main_pass::MainPipelines;
@@ -162,6 +164,8 @@ pub struct ForwardRenderer {
     pub frustum_culling: bool,
     /// The skybox, or with it off the C++ navy; without a cube map the procedural sky stands in.
     pub skybox_enabled: bool,
+    /// The sky computed from the Sun and the air in place of the cube map; it then lights the scene too.
+    pub atmosphere: AtmosphereSettings,
     /// Where the Model tab places the uploaded scene; an upload resets it.
     pub model_transform: ModelTransform,
     /// The clip [`Self::advance_animation`] plays, how fast and from where; an upload starts the first one over.
@@ -241,6 +245,7 @@ impl ForwardRenderer {
             shadows: ShadowSettings::default(),
             frustum_culling: true,
             skybox_enabled: true,
+            atmosphere: AtmosphereSettings::default(),
             model_transform: ModelTransform::default(),
             playback: Playback::default(),
             raster_path: RasterPath::Forward,
@@ -378,44 +383,25 @@ impl ForwardRenderer {
         self.gpu_timing.is_available()
     }
 
-    /// Bakes `equirect` into IBL maps that light the scene from the next frame on.
+    /// Bakes `equirect` into IBL maps that light the scene from the next frame on. It holds the sky as the skybox's faces
+    /// do: [`Self::sky_yaw`] turns what is read from either under the Sun.
     /// Blocks for the bake (one submit): a load-time call, not a per-frame one.
     pub fn set_environment(&mut self, gpu: &GpuContext, equirect: &EquirectImage) {
-        let ibl = &mut self.ibl;
-        // The BRDF table never touches the environment, so it is baked once and reused.
-        let brdf_lut = ibl.brdf_lut.get_or_insert_with(|| BrdfLut::new(gpu));
-        let environment = IblEnvironment::bake(gpu, equirect);
-        ibl.bind_group = create_ibl_bind_group(
-            &gpu.device,
-            &ibl.layout,
-            &ibl.uniform_buffer,
-            environment.irradiance_view(),
-            environment.prefiltered_view(),
-            brdf_lut.view(),
-            &ibl.fallback.sampler,
-        );
-        ibl.environment = Some(environment);
-        ibl.generation += 1;
+        self.ibl.environment = Some(IblEnvironment::bake(gpu, equirect));
+        self.bind_environment(gpu);
         self.write_ibl_uniforms(gpu);
     }
 
     /// Drops the environment and returns to the analytic hemisphere path.
     pub fn clear_environment(&mut self, gpu: &GpuContext) {
-        let ibl = &mut self.ibl;
-        ibl.environment = None;
-        ibl.generation += 1;
-        ibl.bind_group = ibl.fallback_bind_group(&gpu.device);
+        self.ibl.environment = None;
+        self.bind_environment(gpu);
         self.write_ibl_uniforms(gpu);
     }
 
     /// True when a baked environment is lighting the scene.
     pub fn environment_enabled(&self) -> bool {
-        self.ibl.environment.is_some()
-    }
-
-    /// The baked environment the frame is sampling, for tests and diagnostics.
-    pub fn environment(&self) -> Option<&IblEnvironment> {
-        self.ibl.environment.as_ref()
+        self.environment().is_some()
     }
 
     /// The shared split-sum BRDF table, once an environment has been set.

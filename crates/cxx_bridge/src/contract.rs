@@ -14,8 +14,9 @@ fn crate_dir() -> Option<&'static std::path::Path> {
 }
 
 /// `BeschleunigerBallett` lists each in `corrosion_add_cxxbridge`.
-const BRIDGE_FILES: [&str; 12] = [
+const BRIDGE_FILES: [&str; 13] = [
     "animation",
+    "atmosphere",
     "camera",
     "cascades",
     "cloud_ambient",
@@ -30,7 +31,7 @@ const BRIDGE_FILES: [&str; 12] = [
 ];
 
 /// Everything C++ can call, over every file.
-const BRIDGED_FUNCTIONS: [&str; 47] = [
+const BRIDGED_FUNCTIONS: [&str; 53] = [
     "advanced",
     "another",
     "bin",
@@ -40,8 +41,10 @@ const BRIDGED_FUNCTIONS: [&str; 47] = [
     "default_scene_settings",
     "find_photo_sun",
     "fit_cascades",
+    "follow",
     "frame_scene",
     "lens_projection",
+    "light",
     "load_faces",
     "load_failed_text",
     "load_gltf_flat",
@@ -53,6 +56,7 @@ const BRIDGED_FUNCTIONS: [&str; 47] = [
     "model_transform",
     "native_startup_preset",
     "new_auto_scaler",
+    "new_sky_baker",
     "new_tile_light_binner",
     "of_cubemap",
     "orbit_controls",
@@ -63,14 +67,17 @@ const BRIDGED_FUNCTIONS: [&str; 47] = [
     "pose",
     "posed_lights",
     "quality_presets",
+    "radiance",
     "render_scale_extent",
     "render_scale_ranges",
     "sanitize",
     "setting_ranges",
     "sky_off",
+    "sky_table_size",
     "speed_range",
     "sun_tan_radius",
     "take_log_records",
+    "texels",
     "update",
     "viewport_remap",
     "weight_capacity",

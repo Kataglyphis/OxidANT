@@ -1,6 +1,7 @@
 //! What the host hands the editor each frame, all plain data, so the editor runs and tests without a GPU.
 
 use glam::Vec4;
+use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 use kataglyphis_render_core::sun::SunSettings;
 
 use crate::adapter::{self, AdapterClass, AdapterHint, AdapterIdentity};
@@ -44,6 +45,7 @@ pub struct RendererSettings {
     pub shadows: ShadowSettings,
     pub frustum_culling: bool,
     pub skybox_enabled: bool,
+    pub atmosphere: AtmosphereSettings,
     pub model_transform: ModelTransform,
     pub playback: Playback,
     pub raster_path: RasterPath,
@@ -80,6 +82,7 @@ impl Default for RendererSettings {
             shadows: ShadowSettings::default(),
             frustum_culling: true,
             skybox_enabled: true,
+            atmosphere: AtmosphereSettings::default(),
             model_transform: ModelTransform::default(),
             playback: Playback::default(),
             raster_path: RasterPath::Forward,
@@ -114,6 +117,7 @@ impl RendererSettings {
             shadows: renderer.shadows,
             frustum_culling: renderer.frustum_culling,
             skybox_enabled: renderer.skybox_enabled,
+            atmosphere: renderer.atmosphere,
             model_transform: renderer.model_transform,
             playback: renderer.playback,
             raster_path: renderer.raster_path,
@@ -145,6 +149,7 @@ impl RendererSettings {
         renderer.shadows = self.shadows;
         renderer.frustum_culling = self.frustum_culling;
         renderer.skybox_enabled = self.skybox_enabled;
+        renderer.atmosphere = self.atmosphere;
         renderer.model_transform = self.model_transform;
         renderer.playback = self.playback;
         renderer.raster_path = self.raster_path;
@@ -539,6 +544,10 @@ mod tests {
             },
             frustum_culling: !defaults.frustum_culling,
             skybox_enabled: !defaults.skybox_enabled,
+            atmosphere: AtmosphereSettings {
+                enabled: true,
+                haze: 3.0,
+            },
             model_transform: ModelTransform {
                 position: glam::Vec3::X,
                 rotation_deg: glam::Vec3::new(0.0, 90.0, 0.0),
@@ -596,6 +605,7 @@ mod tests {
             shadows,
             frustum_culling,
             skybox_enabled,
+            atmosphere,
             model_transform,
             playback,
             raster_path,

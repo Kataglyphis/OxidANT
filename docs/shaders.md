@@ -76,7 +76,8 @@ roughness squared. It takes no sun disk: `brdf_direct`'s GGX lobe carries the su
 and kept a glossy surface's glint inside the sun's shadow (`forward_ambient.rs`'
 `the_analytic_ambient_adds_the_sky_and_no_sun`). `sky_ambient<M : IAmbientMaps>` takes one or the other on a
 uniform flag: the split sum over a renderer's baked irradiance, prefiltered map and table, which it reads through
-`IAmbientMaps`, else `analytic_ambient`. `forward_lighting.slang`'s `ibl_ambient` and the tracer's
+`IAmbientMaps`, else `analytic_ambient`. Its `sky_yaw` turns the maps' lookups as `sky.slang` turns the drawn photo, so
+the baked light follows the sun without a new bake. `forward_lighting.slang`'s `ibl_ambient` and the tracer's
 `traced_ambient` call it over their own bindings and scale it by the ambient strength and the occlusion;
 BeschleunigerBallett's forward, deferred and closest-hit shaders call it over the maps its `AmbientMaps` bakes from the
 drawn skybox with `ibl.slang` (its `fs_skybox_to_cube`, `fs_find_sun` and `vs_vulkan_fullscreen` are SPIR-V for that bake), scaled by
@@ -228,6 +229,17 @@ ray tracers. A `PathDepth` probe takes the loop's first pass, so the clouds' dep
 traversal of its own. `shaders/common/drawn_sky.slang` is the sky the sky pass draws, per direction, which
 both path tracers' camera misses read.
 
+`shaders/common/sky_view.slang` is the computed sky, a clear day's after Hillaire (2020). `kataglyphis_render_core`'s
+`atmosphere` bakes it on the CPU for both renderers: how much light the air lets through and scatters again and again,
+then one table of 64 by 96 texels as an eye half a kilometre up sees that sky. A first bake takes about 55 ms, a moved
+sun 3 and a changed haze 45, and a turned one nothing, as `sky_view_place` counts the columns by azimuth from the sun.
+Its rows crowd at the horizon, which lies between two of them, so no texel mixes the ground with the sky. The sky pass,
+the path tracers' camera misses and `ibl.slang`'s `fs_sky_view_to_cube`, which bakes the maps that light the scene, all
+read it through `sky_view_radiance` over an `ISkyViewTexels`. `sky_view_sun` adds the disk, as wide as the Sun's size and
+as bright as ten times its light, to what a camera sees alone: the directional Sun brings its light. That Sun is the one
+above the air, whose dimmed and reddened light `Atmosphere::sunlight` returns, none once it has set. The maps are baked
+once with the sun towards +X, and lookups turn as the photo's do (`photo_sky.slang`).
+
 `shaders/common/sun_mask.slang` leaves a sky's sun out of both renderers' IBL bake, so the directional Sun alone lights
 with it (BeschleunigerBallett's owner, 2026-11-25). `ibl.slang` draws the environment cube twice: `fs_find_sun`
 reads the first one's mips into a 2x1 target, the sun's direction and the ring around it, and the second
@@ -317,7 +329,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow` and `sun_disk` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk` and `sky_view` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

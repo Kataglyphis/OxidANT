@@ -1,7 +1,7 @@
 import aces;
 import constants;
 import fullscreen;
-import photo_sky;
+import sky_view;
 import sun_mask;
 
 // The split-sum IBL precompute both renderers bake: ibl.wgsl is generated from this file, the C++ SPIR-V too.
@@ -16,10 +16,11 @@ static const uint MAX_EQUIRECT_TAPS = 16u;
 struct IblParams
 {
     float4 face_roughness_samples_mip; // x: face, y: roughness, z: samples, w: mip
-    float4 source_resolution; // x: source texels a side, y: 1 leaves out the sun fs_find_sun found, z: the photo sky's yaw
+    float4 source_resolution; // x: source texels a side, y: 1 leaves out the sun fs_find_sun found
 };
 [vk::binding(0, 0)] ConstantBuffer<IblParams> params;
-[vk::binding(1, 0)] Texture2D<float4> srcEquirect;
+// The panorama, or the computed sky's table for fs_sky_view_to_cube.
+[vk::binding(1, 0)] Texture2D<float4> srcImage;
 [vk::binding(2, 0)] TextureCube<float4> srcCube;
 [vk::binding(3, 0)] SamplerState srcSampler;
 // fs_find_sun's 2x1 result: the sun's direction, then the ring's radiance.
@@ -67,7 +68,7 @@ float2 equirect_uv(float3 dir)
 float3 sample_equirect(float3 dir)
 {
     uint dimsX, dimsY;
-    srcEquirect.GetDimensions(dimsX, dimsY);
+    srcImage.GetDimensions(dimsX, dimsY);
     int2 dims = int2(int(dimsX), int(dimsY));
     float2 texel = equirect_uv(dir) * float2(dims) - 0.5;
     float2 base = floor(texel);
@@ -80,10 +81,10 @@ float3 sample_equirect(float3 dir)
     int ya = clamp(y0, 0, dims.y - 1);
     int yb = clamp(y0 + 1, 0, dims.y - 1);
 
-    float3 c00 = srcEquirect.Load(int3(xa, ya, 0)).rgb;
-    float3 c10 = srcEquirect.Load(int3(xb, ya, 0)).rgb;
-    float3 c01 = srcEquirect.Load(int3(xa, yb, 0)).rgb;
-    float3 c11 = srcEquirect.Load(int3(xb, yb, 0)).rgb;
+    float3 c00 = srcImage.Load(int3(xa, ya, 0)).rgb;
+    float3 c10 = srcImage.Load(int3(xb, ya, 0)).rgb;
+    float3 c01 = srcImage.Load(int3(xa, yb, 0)).rgb;
+    float3 c11 = srcImage.Load(int3(xb, yb, 0)).rgb;
     return lerp(lerp(c00, c10, frac.x), lerp(c01, c11, frac.x), frac.y);
 }
 
@@ -132,11 +133,27 @@ float4 fs_skybox_to_cube(FullscreenVsOut In) : SV_Target
         {
             float2 offset = (float2(float(x), float(y)) + 0.5) / float(taps) - 0.5;
             float3 dir = cube_direction(face, In.uv + offset * texel);
-            float3 photo = turn_about_up(dir, params.source_resolution.z);
-            sum += sun_masked(aces_tonemap_inverse(srcCube.SampleLevel(srcSampler, photo, 0.0).rgb), dir, mask);
+            sum += sun_masked(aces_tonemap_inverse(srcCube.SampleLevel(srcSampler, dir, 0.0).rgb), dir, mask);
         }
     }
     return float4(sum / float(taps * taps), 1.0);
+}
+
+struct SkyViewSource : ISkyViewTexels
+{
+    float3 texel(int2 at)
+    {
+        return srcImage.Load(int3(at, 0)).rgb;
+    }
+};
+
+// The computed sky with its sun towards +X; the disk is not in its table, so the directional Sun alone lights with it.
+[shader("fragment")]
+float4 fs_sky_view_to_cube(FullscreenVsOut In) : SV_Target
+{
+    SkyViewSource texels;
+    float3 dir = cube_direction(uint(params.face_roughness_samples_mip.x), In.uv);
+    return float4(sky_view_radiance(texels, dir, float3(1.0, 0.0, 0.0)), 1.0);
 }
 
 // The unmasked environment's mips as find_sun reads them.

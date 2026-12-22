@@ -616,7 +616,7 @@ fn the_accumulation_starts_over_whenever_a_premise_changes() {
         return;
     };
     rig.renderer.trace_settings.max_bounces = 2;
-    let changes: [Premise; 14] = [
+    let changes: [Premise; 16] = [
         ("the camera", |r| r.camera.yaw_deg += 1.0),
         ("the viewport", |r| r.camera.viewport.x0 = 0.2),
         ("the sun's direction", |r| {
@@ -641,6 +641,8 @@ fn the_accumulation_starts_over_whenever_a_premise_changes() {
             let sky = EquirectImage::constant(8, 4, [1.0, 1.0, 1.0]);
             r.renderer.set_environment(&r.gpu, &sky);
         }),
+        ("the computed sky", |r| r.renderer.atmosphere.enabled = true),
+        ("its haze", |r| r.renderer.atmosphere.haze += 1.0),
         ("an explicit reset", |r| r.renderer.reset_accumulation()),
         ("a raster frame", |r| drop(r.frames(RenderMode::Raster, 1))),
         ("a ray-traced frame", |r| {
