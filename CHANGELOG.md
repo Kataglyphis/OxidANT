@@ -88,6 +88,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
   license file and name tract commit e0b59803; its `LICENSE`, `LICENSE-APACHE` and `LICENSE-MIT` are byte for
   byte the texts reviewed at 248335349c0f, so the vendored directory moves to `sonos-tract-e0b5980363b8`.
 
+### Fixed (2026-12-22, the Linux lane fits on the runner's disk)
+
+- `reusable-linux.yml` builds with line tables instead of full debug info and without incremental
+  caches. All tests passed, and the build after them had no space left (run 51123040261).
+- The backend parity check runs the CLI that the tests built. Building it alone compiled most crates a
+  second time, with other features.
+- `ci-container-steps.sh` prints the free disk before each step.
+
 ### Changed (2026-12-17, hooks by absolute path)
 
 - `AGENTS.md` sets `core.hooksPath` by absolute path, `"$(git rev-parse --show-toplevel)/…"`: the hub's lint gates warn that a relative one runs no hook in a linked worktree.
