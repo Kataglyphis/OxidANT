@@ -67,7 +67,7 @@ page cache, measured 2026-11-15); 0 keeps it loaded, and an endpoint holds nothi
 | --- | --- |
 | `POST /ask` `{"question", "tz_offset_min"?, "language"?}` | `answer`, the `facts` it was given, `answered_by` (`local` or `endpoint`), `model`, `steps`, `tool_calls` (`name`, `arguments`, `ok`, `error`), `finish_reason` (`stop`, `length`, `budget`), `prompt_tokens` and the other figures of the last turn, `completion_tokens` over all turns; or 202 with `approval_needed` (`run_id`, `call_id`, `name`, `arguments`) when an act waits |
 | The same with `Accept: application/x-ndjson` | One JSON object per line: `{"facts": ...}`, then per turn `{"step": ...}`, its `{"piece": ...}`s, `{"tool_call": ...}`s and `{"tool_result": ...}`s, then `{"done": {...}}` with the fields above but `facts`, `{"approval_needed": {...}}`, or `{"error": ..., "status": ...}` |
-| `POST /ask/approve` `{"run_id", "call_id", "approve", "reason"?}` | The run goes on as `/ask` would, either way; 409 when no run waits for that call |
+| `POST /ask/approve` `{"run_id", "call_id", "approve", "reason"?}` | The run goes on as `/ask` would, either way; 409 when no run waits for that call; 503 while the model answers something else, and the act waits on |
 | `GET /summary?day=YYYY-MM-DD&tz=<minutes>` | `day`, `visits`, `first`, `last`, `longest_stay_s`, `total_stay_s`; no model runs |
 | `POST /summary` `{"day"?, "tz_offset_min"?, "language"?}` | The same figures plus `summary`, `finish_reason`, `time_to_first_token_ms` and `decode_tokens_per_second`; a day without visits has `summary: null` and asks no model |
 

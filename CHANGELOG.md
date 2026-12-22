@@ -47,6 +47,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
   `[f32; 3]` parameter was never checked.
 - `CloudSettings::wind_offset` could return -0 or the full period; both are now 0, as the C++ engine had it.
 
+### Fixed (2026-12-22, a yes to an act outlives a busy model)
+
+- `/ask/approve` no longer drops the run when another answer, such as a summary, holds the model. The 503 stays, and
+  the act waits for the next yes or no. Before, a second press got 409.
+
 ### Fixed (2026-12-21, the local Windows container build uses sccache)
 
 - `Build-RustAll.ps1` and `Test-RustAll.ps1` never set `RUSTC_WRAPPER`, so a local build in the Windows
