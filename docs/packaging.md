@@ -294,7 +294,7 @@ not upgrade an installation from before that date: uninstall it first.
 The **MSI Packaging** step of `Build-Windows.ps1` (off with `-SkipMsi`, or
 `Msi.Enabled = $false` in `scripts/windows/Build-Windows.config.psd1`).
 
-Output: `dist\windows-<x64|arm64>\msi\kataglyphis_cli-<VERSION>-<x64|arm64>.msi`
+Output: `dist\windows-<x64|arm64>\packages\kataglyphis_cli-<VERSION>-<x64|arm64>.msi`
 
 It installs the portable bundle's tree: the exe with every DLL of its closure beside it
 (the chain ONNX Runtime and the VC++ runtime included), the GStreamer plugins in
@@ -337,8 +337,9 @@ hub's `Invoke-NsisPackage` builds it from its `setup.nsi`, with zlib and the mak
   Windows names an unknown publisher until the real certificate exists. Its random password
   reaches makensis's signer only through the environment.
 - The build reads the finished setup back with the licence, ONNX Runtime and MSVC runtime gates.
-  The x64 lane installs it on the bare runner (`Test-NsisSetup.ps1`: install, upgrade, the
-  installed CLI, uninstall); the hub's arm64 device job does the same for the arm64 setup.
+  On x64, `Test-NsisSetup.ps1` also checks the upgrade, the shortcut and the uninstall key.
+- Both lanes install the setup and the MSI on a runner without the image, start the CLI and
+  uninstall them ([the check](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/windows-installed-package-check.md)).
 
 The release publishes both setups beside the MSI and the MSIX.
 

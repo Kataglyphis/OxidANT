@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-22, CI installs the MSI too)
+
+- Both Windows lanes install the MSI and the setup on a runner without the image, start the CLI's `onnx-runtime` and
+  `media-check` from each and uninstall them. No lane installed an MSI before.
+- The MSI now lands in `dist\windows-<x64|arm64>\packages`, beside the setup. The `msi` folder is gone.
+- `Test-NsisSetup.ps1` installs through ANTfrastructure's shared check and keeps its own: the signature, the upgrade,
+  the shortcut and the uninstall key. Its `-InstallDir` is gone.
+
 ### Changed (2026-12-22, the GPU package checks run on the hub's functions)
 
 - `verify-gpu-packages.sh`, `profile-gpu-packages.sh`, `profile-gpu-bundle.sh` and `check-gpu-detector-parity.sh` use

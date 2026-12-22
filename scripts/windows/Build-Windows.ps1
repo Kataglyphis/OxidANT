@@ -342,7 +342,8 @@ function Invoke-MsiPackagingStep {
     $identity = Get-MsiIdentity
     $msiOutputName = $identity.OutputName
 
-    $msiDistDir = Join-Path $layout.DistDir 'msi'
+    # packages\, where the hub's lane installs every MSI and setup it finds.
+    $msiDistDir = Join-Path $layout.DistDir 'packages'
     New-Item -ItemType Directory -Path $msiDistDir -Force | Out-Null
 
     $msiFile = Join-Path $msiDistDir "$msiOutputName-$resolvedVersion-$($layout.PackageArch).msi"
