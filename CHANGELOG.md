@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-22, the CI-image guard is the hub's)
+
+- `scripts/linux/lib/container-guard.sh` now sources ANTfrastructure's `linux/scripts/lib/container-guard.sh`, so
+  `require_container_run` is the hub's and this repo's copy is gone. The hub pin moves from `4b72485` to `8077d38`,
+  the first commit that has the guard.
+- The fake hub in `test-ci-container-steps.sh` carries the guard and the `log-bootstrap.sh` it sources.
+
 ### Fixed (2026-12-23, the shaders compile with slangc 2026.23.1)
 
 - The CI image's new slangc refuses to sample a plain texture with a comparison, so `forward.slang` no longer compiled.

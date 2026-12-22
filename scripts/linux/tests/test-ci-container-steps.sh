@@ -91,6 +91,10 @@ cp "${tests_dir}/fake-detector-cli.sh" "${work}/target/debug/kataglyphis_cli"
 for tool in compare_detector_parity.py verify_ort_profile.py; do
     cp "$(antfrastructure_path "shared/python/${tool}")" "${work}/hub/shared/python/"
 done
+# The entry point's guard is the hub's, so the fake hub carries it and the logger it sources.
+for lib in container-guard.sh log-bootstrap.sh; do
+    cp "$(antfrastructure_path "linux/scripts/lib/${lib}")" "${work}/hub/linux/scripts/lib/"
+done
 chmod +x "${work}/bin/xvfb-run" "${work}/bin/cargo" "${work}/target/debug/kataglyphis_cli"
 
 # The image's GenAI header, rebuilt from the committed snapshot so the signature check passes here.
