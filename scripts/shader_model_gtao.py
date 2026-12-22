@@ -1,0 +1,193 @@
+"""The f64 model of gtao.slang: the light between two horizons, and the filters that keep to one surface."""
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from shader_model import (
+    Num,
+    Real,
+    Vec,
+    bayer_rank,
+    below,
+    clamp,
+    dot,
+    floor,
+    normalize,
+    real,
+    rmax,
+    rmin,
+    saturate,
+    sqrt,
+    visit,
+)
+
+FALLOFF = 0.615
+SURFACE_TOLERANCE = 0.01
+NO_TEXEL = 1e6
+STEPS = 8
+JUMP = 0.3
+GAP = 1.5
+
+
+def length(v: Vec) -> Real:
+    return sqrt(dot(v, v))
+
+
+def magnitude(x: Real) -> Real:
+    return Real(abs(x.v))
+
+
+def site(texel: list[int], last: list[int]) -> list[int]:
+    return [min(2 * t + 1, end) for t, end in zip(texel, last, strict=True)]
+
+
+def slope(before: Vec, center: Real, after: Vec, tolerance: Real) -> Real:
+    behind = magnitude(2.0 * before.x - before.y - center)
+    ahead = magnitude(2.0 * after.x - after.y - center)
+    if below(tolerance, rmin(behind, ahead), "the slope's tolerance"):
+        visit("no neighbour in the surface's plane")
+        return real(0.0)
+    last_step, next_step = center - before.x, after.x - center
+    # Over a plane both sides say the same, so a device may take either there: no branch margin.
+    if abs(last_step.v - next_step.v) < 1e-6:
+        visit("a plane")
+        return last_step
+    if below(ahead, behind, "the slope's side"):
+        visit("the side ahead")
+        return next_step
+    visit("the side behind")
+    return last_step
+
+
+def slice_of(to_eye: Vec, normal: Vec, direction: Vec) -> tuple[Vec, Vec]:
+    """The slice's tangent and the normal's projection into it."""
+    tangent = normalize(direction - to_eye * dot(direction, to_eye))
+    return tangent, Vec(dot(normal, to_eye), dot(normal, tangent))
+
+
+def falloff(distance: Real, radius: Real) -> Real:
+    weight = saturate((radius - distance) / (radius * FALLOFF))
+    visit("full" if weight.v == 1.0 else "out of reach" if weight.v == 0.0 else "fading")
+    return weight
+
+
+def rise(offset: Vec, normal: Vec, radius: Real) -> Vec:
+    distance = length(offset)
+    return Vec(dot(offset, normal) / rmax(distance, 1e-6), falloff(distance, radius))
+
+
+def horizon(normal: Vec, risen: Real) -> Real:
+    in_plane = rmax(length(normal), 1e-6)
+    n = normal / in_plane
+    sine = saturate(risen / in_plane)
+    visit("under the surface" if risen.v < 0.0 else "straight up" if sine.v == 1.0 else "raised")
+    return n.x * sine - n.y * sqrt(1.0 - sine * sine)
+
+
+def arc(x: Num) -> Real:
+    x = real(x)
+    a = Real(abs(x.v))
+    rest = 1.0 - a
+    found = rest * sqrt(rest) * (0.5 * real(math.pi) + a * (0.3559525 + a * (0.0114644 * a - 0.0521626)))
+    # Both sides meet at 0, so a device may take either there: no branch margin.
+    return real(math.pi) - found if x.v < 0.0 else found
+
+
+def visible(normal: Vec, found: Real) -> Real:
+    h = clamp(found, -1.0, 1.0)
+    return 0.5 * (normal.x * (1.0 - h * h) + normal.y * arc(h))
+
+
+@dataclass
+class Walk:
+    raised: Real
+    left: Real
+    share: Real
+    hidden: Real
+
+
+def walk(normal: Vec) -> Walk:
+    return Walk(real(0.0), visible(normal, horizon(normal, real(0.0))), real(1.0), real(0.0))
+
+
+def step(last: Walk, normal: Vec, risen: Vec) -> Walk:
+    raised = rmax(last.raised, risen.x)
+    left = rmin(last.left, visible(normal, horizon(normal, raised)))
+    mean, most = 0.5 * (rmax(last.share, risen.y) + risen.y), 2.0 * risen.y
+    visit("a share of its own" if most.v < mean.v else "the mean of two shares")
+    return Walk(raised, left, risen.y, last.hidden + (last.left - left) * rmin(mean, most))
+
+
+def jumps(last: Walk, risen: Vec) -> bool:
+    # A sample on the surface itself rises by exactly nothing: no branch margin.
+    if risen.x.v == last.raised.v or not below(last.raised, risen.x, "the horizon's rise"):
+        return False
+    return below(JUMP, last.share - risen.y, "the share's fall")
+
+
+def side(meets: Callable[[Real], Vec], normal: Vec, reach: Real, shift: Real) -> Real:
+    """The light lost along one side: where a sample jumps, the next ones halve the gap to the last."""
+    walked = walk(normal)
+    ahead, at, beyond, steps = Vec(0.0, 1.0), real(0.0), real(0.0), 0
+    for _ in range(STEPS):
+        search = beyond.v != at.v and below(GAP, beyond - at, "the search's end") and jumps(walked, ahead)
+        distance = 0.5 * (at + beyond)
+        if not search:
+            walked = step(walked, normal, ahead)
+            at = beyond
+            t = (real(float(steps)) + shift) / float(STEPS)
+            distance = rmax(reach * t * sqrt(t), float(steps) + 1.0)
+            steps += 1
+        risen = meets(distance)
+        if search and not jumps(walked, risen):
+            visit("the gap closes from below")
+            walked, at = step(walked, normal, risen), distance
+        else:
+            visit("the gap closes from beyond" if search else "a step ahead")
+            ahead, beyond = risen, distance
+    return step(walked, normal, ahead).hidden
+
+
+def noise(x: int, y: int) -> Vec:
+    rank = Real(float(bayer_rank(x, y) >> 2))
+    shift = 0.5 + rank * 0.61803399
+    return Vec((rank + 0.5) / 16.0, shift - floor(shift))
+
+
+def blur_weight(x: int, y: int) -> Real:
+    return real(0.5 if abs(x) == 2 else 1.0) * (0.5 if abs(y) == 2 else 1.0)
+
+
+def nearness(depth: Real, infinity: Real) -> Real:
+    return rmax(infinity - depth, 1e-7)
+
+
+def same_surface(near: Real, expected: Real) -> Real:
+    strayed = (near / rmax(expected, 1e-7) - 1.0) / SURFACE_TOLERANCE
+    visit("another surface" if abs(strayed.v) > 10.0 else "the same surface")
+    return 1.0 / (1.0 + strayed * strayed)
+
+
+def upsample(occlusion: Callable[[int, int], tuple[Real, Real]], pixel: list[int], half_size: list[int],
+             near: Real) -> Real:
+    base = [(c - 1) >> 1 for c in pixel]
+    f = [0.5 * float((c - 1) & 1) for c in pixel]
+    total, weights = real(0.0), real(0.0)
+    low, high = real(NO_TEXEL), real(0.0)
+    for i in range(4):
+        corner = (i & 1, i >> 1)
+        axis = [real(f[k] if corner[k] else 1.0 - f[k]) for k in range(2)]
+        texel = [base[k] + corner[k] for k in range(2)]
+        held = [min(max(texel[k], 0), half_size[k] - 1) for k in range(2)]
+        value, surface = occlusion(*held)
+        weight = axis[0] * axis[1] * same_surface(surface, near)
+        total = total + weight * value
+        weights = weights + weight
+        if held != texel:
+            visit("past the target's edge")
+        low = rmin(low, real(0.0) if held != texel else surface)
+        high = rmax(high, real(NO_TEXEL) if held != texel else surface)
+    slack = 0.5 * (high - low)
+    met = same_surface(rmin(rmax(near, low - slack), high + slack), near)
+    visit("a wire between the texels" if met.v < 0.1 else "a surface the texels lie on")
+    return (1.0 - met) + total / weights * met

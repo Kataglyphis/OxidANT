@@ -102,3 +102,11 @@ float fbm(float3 p, float freq, int octaves)
     }
     return noise;
 }
+
+// A pixel's rank in the 8x8 Bayer matrix, 0 to 63: neighbours rank far apart. `rank >> 2` ranks the 4x4 matrix.
+uint bayer_rank(uint2 pixel)
+{
+    uint y = pixel.y & 7u;
+    uint v = (pixel.x & 7u) ^ y;
+    return ((v & 1u) << 5) | ((y & 1u) << 4) | ((v & 2u) << 2) | ((y & 2u) << 1) | ((v & 4u) >> 1) | ((y & 4u) >> 2);
+}

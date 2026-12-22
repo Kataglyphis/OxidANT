@@ -18,6 +18,7 @@ import shader_model as sm
 import shader_model_estimator as se
 import shader_model_lighting as sl
 import shader_vectors_clouds
+import shader_vectors_gtao
 import shader_vectors_lighting
 import shader_vectors_path
 import shader_vectors_pose
@@ -184,6 +185,7 @@ def evaluate_noise(i: Values) -> dict[str, list[float]]:
         "taylorInvSqrt": flat(sm.taylor_inv_sqrt(x)),
         "snoise": flat(sm.snoise(p)),
         "fbm": flat(sm.fbm(p, one(i, "freq"), word(i, "octaves"))),
+        "bayer_rank": [sm.bayer_rank(*(int(c) for c in i["pixel"]))],
     }
 
 
@@ -343,12 +345,15 @@ def brdf_cases() -> list[tuple[str, Values]]:
 
 
 def noise_cases() -> list[tuple[str, Values]]:
-    base: Values = {"p": [0.31, 0.72, 0.18], "x": [0.0, 1.0, 2.0, 3.0], "freq": [1.0], "octaves": [4]}
+    base: Values = {
+        "p": [0.31, 0.72, 0.18], "x": [0.0, 1.0, 2.0, 3.0], "freq": [1.0], "octaves": [4], "pixel": [0, 0]}
     rows: list[tuple[str, Values]] = [
         ("the retired guard's point at x 0.1", {"p": [0.1, 0.0, 0.0]}),
         ("the retired guard's point at x 0.7", {"p": [0.7, 0.0, 0.0], "x": [288.0, 289.0, 290.0, 578.0]}),
         ("a lattice point, where the three offsets tie", {"p": [1.0, 2.0, 3.0], "x": [-1.0, -2.5, 12.25, 600.0]}),
         ("inside a cell", {"x": [0.5, 0.75, 1.25, 1.5]}),
+        ("the Bayer tile's second rank", {"pixel": [4, 4]}),
+        ("the Bayer tile's last rank, in a later tile", {"pixel": [1920 + 1, 1080 - 8 + 1]}),
         ("negative coordinates at half frequency", {
             "p": [-3.7, 1.25, -0.4], "x": [144.5, 7.0, 48.0, 49.0], "freq": [0.5], "octaves": [3]}),
         ("no octave sums to zero", {"p": [2.2, -1.1, 0.6], "octaves": [0]}),
@@ -359,7 +364,7 @@ def noise_cases() -> list[tuple[str, Values]]:
     for index in range(8):
         rows.append((f"seeded point {index}", {
             "p": draw.nums(-6.0, 6.0), "x": [float(draw.whole(-400, 650)) for _ in range(3)] + [draw.num(-4.0, 4.0)],
-            "freq": [draw.num(0.25, 1.5)], "octaves": [draw.whole(1, 5)]}))
+            "freq": [draw.num(0.25, 1.5)], "octaves": [draw.whole(1, 5)], "pixel": [draw.whole(0, 4096), draw.whole(0, 4096)]}))
     return merged(base, rows)
 
 
@@ -632,9 +637,9 @@ MODULES = [
     ], evaluate_brdf, brdf_cases(), {
         "roughness floor", "fresnel clamp", "light below the horizon", "fit coordinate clamp", "energy input clamp",
         "gain floor"}),
-    Module("noise", ports("p:3 x:4 freq octaves/i32"), [
+    Module("noise", ports("p:3 x:4 freq octaves/i32 pixel:2/u32"), [
         out("mod289.float3", 3, (2e-4, 0.0)), out("mod289.float4", 4, (2e-4, 0.0)), out("permute", 4, (1e-3, 0.0)),
-        out("taylorInvSqrt", 4, SMOOTH), out("snoise", 1, (2e-5, 0.0)), out("fbm", 1, (1e-4, 0.0)),
+        out("taylorInvSqrt", 4, SMOOTH), out("snoise", 1, (2e-5, 0.0)), out("fbm", 1, (1e-4, 0.0)), out("bayer_rank", 1),
     ], evaluate_noise, noise_cases(), {"no octave"}),
     Module("path_estimator", ports(
         "pixel_index/u32 stream/u32 rng:3/u32 bounce/u32 throughput:3 n:3 face_normal:3 v:3 albedo:3 metallic roughness "
@@ -684,7 +689,8 @@ MODULES = [
         "two-channel texel", "zero vector", "back face", "mirrored", "metallic clamp", "roughness floor", "not MASK",
         "cut out", "kept"}),
 ] + shader_vectors_lighting.MODULES + shader_vectors_path.MODULES + shader_vectors_sun.MODULES + shader_vectors_post.MODULES \
-    + shader_vectors_clouds.MODULES + shader_vectors_tiles.MODULES + shader_vectors_pose.MODULES
+    + shader_vectors_clouds.MODULES + shader_vectors_tiles.MODULES + shader_vectors_pose.MODULES \
+    + shader_vectors_gtao.MODULES
 
 
 def main() -> None:

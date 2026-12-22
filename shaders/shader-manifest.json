@@ -570,6 +570,15 @@
       ]
     },
     {
+      "file": "tests/gtao_test.slang",
+      "entry": "gtao_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/cascade_visibility_test.slang",
       "entry": "cascade_visibility_test_main",
       "stage": "compute",
@@ -874,6 +883,11 @@
     {
       "src": "tests/vertex_pose_test.slang",
       "out": "vertex_pose_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/gtao_test.slang",
+      "out": "gtao_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

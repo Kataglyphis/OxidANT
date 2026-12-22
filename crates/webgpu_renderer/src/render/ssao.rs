@@ -1,4 +1,5 @@
-//! Half-resolution depth-only SSAO with a 3x3 blur into targets the frame graph's pool backs; the lit passes' ambient takes it.
+//! Half-size ground-truth AO from the depth alone, then a blur that keeps to a surface, into targets the frame graph's
+//! pool backs; the lit passes bring it up to full size and darken their ambient light by it.
 
 use crate::context::GpuContext;
 use crate::render::bind_layout;
@@ -6,8 +7,14 @@ use crate::render::buffer_desc;
 use crate::render::gpu_timing::PassScope;
 use crate::render::pipeline_desc::{self, FullscreenPipeline};
 
-/// SSAO's raw and blurred occlusion.
-pub(crate) const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
+/// SSAO's raw and blurred targets: the occlusion, and the nearness that tells its surface from the one behind it.
+pub(crate) const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
+
+/// The depth `projection` gives a point infinitely far away, which `gtao_nearness` measures from: 1 / distance is
+/// proportional to how far a depth lies below it.
+pub(crate) fn depth_at_infinity(projection: &glam::Mat4) -> f32 {
+    -projection.z_axis.z
+}
 
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
@@ -144,7 +151,7 @@ impl SsaoPass {
                 ],
             })
         };
-        // The ssao pass ignores binding 2; any non-target texture satisfies the layout.
+        // The occlusion pass ignores binding 2; any non-target texture satisfies the layout.
         self.bound = Some(Bound {
             ssao: bind(targets.blurred, "ssao_bg"),
             blur: bind(targets.raw, "ssao_blur_bg"),
@@ -153,19 +160,12 @@ impl SsaoPass {
         });
     }
 
-    /// Per-frame camera matrices + tuning.
-    pub fn write_uniforms(
-        &self,
-        queue: &wgpu::Queue,
-        proj: glam::Mat4,
-        radius: f32,
-        bias: f32,
-        intensity: f32,
-    ) {
+    /// The frame's lens, and how far away an occluder still hides the sky, in scene units.
+    pub fn write_uniforms(&self, queue: &wgpu::Queue, proj: glam::Mat4, radius: f32) {
         let uniforms = SsaoUniforms {
             proj: proj.to_cols_array_2d(),
             inv_proj: proj.inverse().to_cols_array_2d(),
-            params: [radius, bias, intensity, 0.0],
+            params: [radius, 0.0, 0.0, 0.0],
         };
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
     }
@@ -206,6 +206,36 @@ impl SsaoPass {
             pass.set_bind_group(0, bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::camera::OrbitCamera;
+
+    #[test]
+    fn a_depths_gap_to_infinity_is_proportional_to_one_over_the_distance() {
+        let camera = OrbitCamera {
+            viewport: kataglyphis_render_core::viewport::SceneViewport {
+                x0: 0.2,
+                y0: 0.0,
+                x1: 0.8,
+                y1: 0.7,
+            },
+            ..OrbitCamera::default()
+        };
+        let projection = camera.projection(1.6);
+        let infinity = depth_at_infinity(&projection);
+        let gap_times_distance = [0.2_f32, 1.0, 7.0, 90.0].map(|distance| {
+            let clip = projection * glam::Vec4::new(0.3, -0.2, -distance, 1.0);
+            (infinity - clip.z / clip.w) * distance
+        });
+        for product in gap_times_distance {
+            let off = (product / gap_times_distance[0] - 1.0).abs();
+            assert!(off < 1e-3, "{gap_times_distance:?}");
+        }
+        assert!(gap_times_distance[0] > 0.0);
     }
 }
 

@@ -477,6 +477,12 @@ def fbm(p: Vec, freq: Real, octaves: int) -> Real:
     return noise
 
 
+def bayer_rank(x: int, y: int) -> int:
+    y &= 7
+    v = (x & 7) ^ y
+    return ((v & 1) << 5) | ((y & 1) << 4) | ((v & 2) << 2) | ((y & 2) << 1) | ((v & 4) >> 1) | ((y & 4) >> 2)
+
+
 # ---- common/hdr_safe.slang ----
 
 HDR_MAX = 65000.0

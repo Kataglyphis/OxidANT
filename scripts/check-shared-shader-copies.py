@@ -87,6 +87,10 @@ RULES = [
     ("common/gbuffer.slang", defines("gbuffer_pack|gbuffer_unlit|gbuffer_unpack"), "a G-buffer packing"),
     ("common/gbuffer.slang", r"\.w\s*<\s*-0\.5\b", "the G-buffer's unlit sign"),
     ("common/cloud_upsample.slang", defines("half_texel_depth|cloud_upsample"), "a cloud upsample"),
+    ("common/gtao.slang", declares(r"GTAO_\w+"), "an ambient-occlusion constant"),
+    ("common/gtao.slang", defines(r"gtao_(?!test_main\b)\w+"), "an ambient-occlusion rule"),
+    ("common/gtao.slang", r"\bstruct\s+GtaoSlice\b", "an ambient-occlusion slice"),
+    ("common/noise.slang", defines("bayer_rank"), "the 8x8 Bayer tile"),
     ("common/drawn_sky.slang", defines("drawn_sky"), "the drawn sky"),
     ("common/drawn_sky.slang", declares(r"SKYBOX_DISABLED\w*"), "the switched-off sky's navy"),
     ("common/path_integrator.slang", defines(

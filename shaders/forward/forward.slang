@@ -322,5 +322,6 @@ float4 fs_deferred_lighting(FullscreenVsOut In) : SV_Target
     if (gbuffer_unlit(t.normalMetallic)) return float4(t.albedoOcclusion.rgb, 1.0);
     t.roughnessEmissive = gbufferMaterial.Load(texel);
     float4 world = mul(deferredParams.inv_view_proj, float4(fullscreen_uv_to_ndc(In.uv), depth, 1.0));
-    return float4(shade_surface(gbuffer_unpack(t, world.xyz / world.w), In.svPosition, false), 1.0);
+    float4 fragCoord = float4(In.svPosition.xy, depth, 1.0);
+    return float4(shade_surface(gbuffer_unpack(t, world.xyz / world.w), fragCoord, false), 1.0);
 }

@@ -170,6 +170,7 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
         fxaa: rng.pick(&[FxaaMode::Off, FxaaMode::Deferred, FxaaMode::Always]),
         bloom_strength: rng.unit(),
         ssao_strength: rng.unit(),
+        ssao_radius: 0.1 + rng.unit() * 4.9,
         exposure_ev: rng.unit() * 4.0 - 2.0,
         auto_exposure: rng.pick(&[false, true]),
         occlusion_queries_enabled: rng.pick(&[false, true]),

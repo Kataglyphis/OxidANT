@@ -253,10 +253,11 @@ fn bloom_and_ssao_reloads_change_what_they_add() {
         "pixelOutput_0( vec4<f32>(bloom_bright_0(",
         "pixelOutput_0( vec4<f32>(0.0f, 0.0f, 4.0f, 1.0f) + 0.0f * vec4<f32>(bloom_bright_0(",
     );
+    // Its occlusion alone: the target's second channel tells the lit pass which surface a texel lies on.
     let full_occlusion = edited(
         shipped.ssao,
-        "pixelOutput_0( vec4<f32>(clamp(1.0f - u_0",
-        "pixelOutput_0( vec4<f32>(0.0f) + 0.0f * vec4<f32>(clamp(1.0f - u_0",
+        "pixelOutput_0( vec4<f32>(saturate(1.0f - ",
+        "pixelOutput_0( vec4<f32>(0.0f * saturate(1.0f - ",
     );
     let mut renderer = renderer(&gpu);
     let before = render(&gpu, &mut renderer);

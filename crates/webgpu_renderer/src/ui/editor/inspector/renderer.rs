@@ -208,6 +208,14 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
         Some("Ambient occlusion strength; 0 turns it off"),
         |ui| ui.add(FillSlider::new(&mut settings.ssao_strength, 0.0..=1.0).decimals(2)),
     );
+    enabled_ui(ui, settings.ssao_strength > 0.0, |ui| {
+        property_row(
+            ui,
+            "SSAO radius",
+            Some("How far away an occluder still darkens a surface, in scene units"),
+            |ui| ui.add(FillSlider::new(&mut settings.ssao_radius, 0.1..=5.0).decimals(2)),
+        );
+    });
     let auto = settings.auto_exposure;
     enabled_ui(ui, !auto, |ui| {
         property_row(

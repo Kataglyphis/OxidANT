@@ -59,6 +59,23 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - An animation channel whose target or key format does not fit is dropped with a warning, and the model still loads.
 - A clip shows its last key before it starts over.
 
+### Changed (2026-12-22, ground-truth ambient occlusion)
+
+- **SSAO is ground-truth AO in both renderers.** `gtao.slang` walks one slice a pixel, turned over a 4x4 tile, and
+  adds up the light each newly raised horizon hides, instead of counting which of 12 hemisphere taps lie behind the
+  depth. A sample counts by its height over the surface, so a flat surface stays at 1 at every angle and the bias is
+  gone. An occluder fades with its distance by the light it hides, as a ray that meets it would. Where a sample leaps
+  over what hides the light, as over a floor seen from walking height, the next ones search the gap.
+- **Occlusion no longer crosses a silhouette.** Both half-size targets are `Rg16Float` and hold the surface's nearness
+  beside the occlusion. The blur (5x5) and the lit passes' upsample weigh each texel by whether it lies on the pixel's
+  own surface, where a 3x3 box and a bilinear sampler drew a corner's darkness over the edge in front of it. SSAO's pair
+  takes 2 bytes per frame pixel instead of 0.5. A wire too thin to show its plane, or to meet a half-size texel, keeps
+  its light instead of taking the wall's.
+- `ForwardRenderer::ssao_radius` and the Renderer tab's "SSAO radius" (0.1 to 5 scene units, 0.6 as before).
+- `ambient_occlusion.rs` holds the occlusion to rays cast from each point, on both raster paths, with a shifted lens and
+  down to three degrees over the floor; the `gtao` vector kernel checks each function on both targets. `noise.slang` gains `bayer_rank`,
+  the dither's 8x8 tile, which also turns the slices.
+
 ### Added (2026-12-22, better shared lighting for both renderers)
 
 - **The clouds dim the sky's light too**, in every mode. `cloud_shadow.slang` gains `cloud_sky_transmittance`, a ray's

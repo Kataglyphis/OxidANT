@@ -145,11 +145,16 @@ fn aces_tonemap_inverse_0( display_0 : vec3<f32>) -> vec3<f32>
     return ((vec3<f32>(0) - qb_0) + sqrt(qb_0 * qb_0 + vec3<f32>(4.0f) * qa_0 * vec3<f32>(0.14000000059604645f) * y_1)) / (vec3<f32>(2.0f) * qa_0);
 }
 
-fn dither_offset_0( pixel_0 : vec2<u32>) -> f32
+fn bayer_rank_0( pixel_0 : vec2<u32>) -> u32
 {
     var y_2 : u32 = ((pixel_0.y) & (u32(7)));
     var v_0 : u32 = ((((pixel_0.x) & (u32(7)))) ^ (y_2));
-    return (f32((((((((((((((v_0 & (u32(1)))) << (u32(5)))) | (((((y_2 & (u32(1)))) << (u32(4))))))) | (((((v_0 & (u32(2)))) << (u32(2))))))) | (((((y_2 & (u32(2)))) << (u32(1))))))) | (((((v_0 & (u32(4)))) >> (u32(1))))))) | (((((y_2 & (u32(4)))) >> (u32(2))))))) + 0.5f) / 64.0f - 0.5f;
+    return (((((((((((((v_0 & (u32(1)))) << (u32(5)))) | (((((y_2 & (u32(1)))) << (u32(4))))))) | (((((v_0 & (u32(2)))) << (u32(2))))))) | (((((y_2 & (u32(2)))) << (u32(1))))))) | (((((v_0 & (u32(4)))) >> (u32(1))))))) | (((((y_2 & (u32(4)))) >> (u32(2))))));
+}
+
+fn dither_offset_0( pixel_1 : vec2<u32>) -> f32
+{
+    return (f32(bayer_rank_0(pixel_1)) + 0.5f) / 64.0f - 0.5f;
 }
 
 fn linear_to_srgb_0( c_0 : vec3<f32>) -> vec3<f32>
@@ -157,14 +162,14 @@ fn linear_to_srgb_0( c_0 : vec3<f32>) -> vec3<f32>
     return select(vec3<f32>(1.0549999475479126f) * pow(max(c_0, vec3<f32>(0.0f)), vec3<f32>(0.4166666567325592f)) - vec3<f32>(0.05499999970197678f), c_0 * vec3<f32>(12.92000007629394531f), c_0 < vec3<f32>(0.00313080009073019f));
 }
 
-fn encode_display_0( display_1 : vec3<f32>,  pixel_1 : vec2<u32>,  dither_0 : bool) -> vec3<f32>
+fn encode_display_0( display_1 : vec3<f32>,  pixel_2 : vec2<u32>,  dither_0 : bool) -> vec3<f32>
 {
     var encoded_0 : vec3<f32> = linear_to_srgb_0(display_1);
     var encoded_1 : vec3<f32>;
     if(dither_0)
     {
         var _S12 : vec3<f32> = vec3<f32>(255.0f);
-        encoded_1 = floor((encoded_0 + vec3<f32>((dither_offset_0(pixel_1) / 255.0f))) * _S12 + vec3<f32>(0.5f)) / _S12;
+        encoded_1 = floor((encoded_0 + vec3<f32>((dither_offset_0(pixel_2) / 255.0f))) * _S12 + vec3<f32>(0.5f)) / _S12;
     }
     else
     {
@@ -190,14 +195,14 @@ fn tonemappers_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var display_2 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var _S14 : u32 = VectorInputs_u32_0(&(inputs_1));
     var _S15 : u32 = VectorInputs_u32_0(&(inputs_1));
-    var pixel_2 : vec2<u32> = vec2<u32>(_S14, _S15);
+    var pixel_3 : vec2<u32> = vec2<u32>(_S14, _S15);
     var dither_1 : u32 = VectorInputs_u32_0(&(inputs_1));
     var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S13);
     VectorOutputs_put_3(&(outputs_1), pbr_neutral_tonemap_0(radiance_3));
     VectorOutputs_put_3(&(outputs_1), agx_tonemap_0(radiance_3));
     VectorOutputs_put_3(&(outputs_1), apply_tonemapper_0(tonemapper_1, radiance_3));
     VectorOutputs_put_3(&(outputs_1), apply_tonemapper_0(tonemapper_1, aces_tonemap_inverse_0(photo_0)));
-    VectorOutputs_put_1(&(outputs_1), dither_offset_0(pixel_2));
+    VectorOutputs_put_1(&(outputs_1), dither_offset_0(pixel_3));
     var k_0 : u32 = u32(0);
     var tile_sum_0 : f32 = 0.0f;
     for(;;)
@@ -209,12 +214,12 @@ fn tonemappers_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
         {
             break;
         }
-        var tile_sum_1 : f32 = tile_sum_0 + dither_offset_0(((pixel_2 & (vec2<u32>(u32(4294967288))))) + vec2<u32>((k_0 & (u32(7))), (k_0 >> (u32(3)))));
+        var tile_sum_1 : f32 = tile_sum_0 + dither_offset_0(((pixel_3 & (vec2<u32>(u32(4294967288))))) + vec2<u32>((k_0 & (u32(7))), (k_0 >> (u32(3)))));
         k_0 = k_0 + u32(1);
         tile_sum_0 = tile_sum_1;
     }
     VectorOutputs_put_1(&(outputs_1), tile_sum_0);
-    VectorOutputs_put_3(&(outputs_1), encode_display_0(display_2, pixel_2, dither_1 != u32(0)));
+    VectorOutputs_put_3(&(outputs_1), encode_display_0(display_2, pixel_3, dither_1 != u32(0)));
     VectorOutputs_put_3(&(outputs_1), srgb_to_linear_0(display_2));
     VectorOutputs_put_3(&(outputs_1), srgb_to_linear_0(linear_to_srgb_0(display_2)));
     return;

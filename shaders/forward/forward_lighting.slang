@@ -2,6 +2,7 @@ import ambient;
 import brdf;
 import cascade_visibility;
 import cloud_shadow;
+import gtao;
 import light_tiles;
 import limits;
 import punctual_light;
@@ -25,7 +26,7 @@ struct FrameUniforms
     float4 shadow_params;      // x: cascades (0 = off), y: PCF radius, z: strength, w: punctual cubes drawn
     float4 shadow_view_dir;    // xyz: camera forward, the axis the splits are measured on
     float4 shadow_bias_scale;  // xyz: per cascade, the C++ box's depth range over this one's
-    float4 ambient_occlusion;  // x: SSAO strength (0 off), yz: 1 / the scene targets' size
+    float4 ambient_occlusion;  // x: SSAO strength (0 off), y: the depth of a point infinitely far away
     float4 cloud_shadow_gate;  // x: 1 while the clouds shadow the sun, so cloudShadowMap holds this frame's bake
     CloudParams cloud_params;  // the clouds as the cloud march's CloudFrame packs them
 };
@@ -46,11 +47,10 @@ struct IblParams
 [vk::binding(4, 1)] SamplerState iblSampler;
 
 [vk::binding(0, 2)] ConstantBuffer<FrameUniforms> frame;
-// SSAO's half-resolution occlusion of this frame's depth, which only the ambient and IBL light take.
+// SSAO's half-size occlusion of this frame's depth and its surfaces' nearness, which only the ambient and IBL light take.
 [vk::binding(1, 2)] Texture2D<float4> ambientOcclusionTex;
-[vk::binding(2, 2)] SamplerState ambientOcclusionSampler;
 // cloud_shadow.slang's optical depth towards the sun, unfilterable; a 1x1 stand-in while the gate is off.
-[vk::binding(3, 2)] Texture2D<float> cloudShadowMap;
+[vk::binding(2, 2)] Texture2D<float> cloudShadowMap;
 
 // One group for the lights and their tile grid: WebGPU allows 4 bind groups (maxBindGroups), so no group 4.
 [vk::binding(0, 3)] StructuredBuffer<float4> punctualLights;
@@ -214,12 +214,25 @@ struct ForwardAmbientMaps : IAmbientMaps
     }
 }
 
-// SSAO at the fragment, filtered up from half resolution; 1 while SSAO is off or for a BLEND surface.
+// This pass's occlusion target behind gtao.slang's upsample.
+struct ForwardOcclusionTexels : IGtaoTexels
+{
+    float2 occlusion(int2 texel)
+    {
+        return ambientOcclusionTex.Load(int3(texel, 0)).xy;
+    }
+};
+
+// SSAO at the fragment, brought up from half size on its own surface; 1 while SSAO is off or for a BLEND surface.
 float frame_occlusion(float4 fragCoord, bool blended)
 {
-    float2 uv = fragCoord.xy * frame.ambient_occlusion.yz;
-    return screen_space_occlusion(ambientOcclusionTex.SampleLevel(ambientOcclusionSampler, uv, 0.0).r,
-        frame.ambient_occlusion.x, blended);
+    if (blended || frame.ambient_occlusion.x <= 0.0) return 1.0;
+    uint w, h;
+    ambientOcclusionTex.GetDimensions(w, h);
+    ForwardOcclusionTexels texels;
+    float nearness = gtao_nearness(fragCoord.z, frame.ambient_occlusion.y);
+    float occlusion = gtao_upsample(texels, int2(fragCoord.xy), int2(int(w), int(h)), nearness);
+    return screen_space_occlusion(occlusion, frame.ambient_occlusion.x, blended);
 }
 
 // The ambient term from the baked environment, or from the analytic sky and the surface's energy without one.
@@ -231,7 +244,7 @@ float3 ibl_ambient(SurfacePoint s, float3 v, float3 f0, float2 surfaceEnergy, fl
     return frame.light_dir_ambient.w * s.occlusion * screenOcclusion * frame_cloud_ambient(s.position, s.n) * ambient;
 }
 
-// The lit HDR colour of `s`; fragCoord picks its light tile and its SSAO texel, which a BLEND surface ignores.
+// The lit HDR colour of `s`; fragCoord picks its light tile and, with its depth, its SSAO, which a BLEND surface ignores.
 float3 shade_surface(SurfacePoint s, float4 fragCoord, bool blended)
 {
     float3 v = normalize(frame.camera_position.xyz - s.position);

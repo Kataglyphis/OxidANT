@@ -184,6 +184,27 @@ into their ambient only, and `shaders/common/gbuffer.slang` both deferred paths'
 marks unlit; rgba8 sRGB albedo and occlusion; rgba16f roughness and emissive. `shaders/common/cloud_upsample.slang` is
 both cloud upsamples, behind an `ICloudUpsampleTexels`.
 
+`shaders/common/gtao.slang` is both renderers' SSAO, ground-truth ambient occlusion after Jimenez et al. (2016), which
+`ssao.slang` runs at half size from the depth alone. `gtao_slice` cuts the surface with a plane through the view vector,
+`gtao_rise` gives how high a sample stands over the surface and how much its distance lets it count, `gtao_horizon` the
+horizon the highest one on a side makes and `gtao_visible` the cosine-weighted light over it. Heights count from the
+surface, not from the view vector, so a flat one never hides itself and no bias is needed. `gtao_step` takes the next
+sample outwards and adds the light it hides under a newly raised horizon, times its share. The paper lowers the horizon
+with the distance instead, which leaves a corner about 0.08 too bright against cast rays, 0.01 this way. The mean of
+two neighbouring samples' shares stands for the surface between them, capped at twice the farther one's, so what lies
+far before a surface casts no halo on it. One slice of eight samples a side is enough, as the blur averages sixteen
+turned ones and `gtao_side` places them. A floor the eye looks along is a strip of a few pixels at the foot of its wall,
+which even steps leap over. So where a sample raises the horizon but counts far less than the last one (`gtao_jumps`), the
+next ones halve the gap between the two before the walk goes on. Five degrees over a floor that takes the wall's error
+from 0.095 to 0.036 (rms) without another depth read. The rest keeps to a surface. `gtao_slope` rebuilds the normal
+from the side of a texel that shares its plane, and `gtao_same_surface` weighs a texel by its nearness (1 / distance to
+a factor, linear over a plane's image) against what the plane predicts there. The blur weighs by it, and so does
+`gtao_upsample`, through which each lit pass reads its half-size texels (`IGtaoTexels`): no corner's darkness crosses a
+silhouette before it. A wire one or two pixels wide has no neighbour in its plane, and one that passes between the
+half-size texels has none at all. The first is taken to face the eye, since the slope to the wall behind would tilt it
+until it hid most of its sky, and the second keeps its light.
+`crates/webgpu_renderer/tests/ambient_occlusion.rs` holds it to cast rays.
+
 `shaders/common/path_integrator.slang` is both path tracers: `trace_path<S : ITracedScene>` walks a path
 over the renderer's scene (its closest hit, its shadow rays, its drawn sky and bounce sky, its sun,
 punctual lights and furnace), with `next_event`, `sun_sample` and `punctual_sample` shared with the
@@ -280,7 +301,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles` and `vertex_pose` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose` and `gtao` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

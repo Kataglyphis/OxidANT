@@ -123,8 +123,10 @@ pub struct ForwardRenderer {
     pub tonemapper: Tonemapper,
     /// Whether the tonemap pass dithers its encoded output, so an 8-bit target shows no bands.
     pub dither: bool,
-    /// SSAO strength applied by the tonemap pass (0 = off).
+    /// How far SSAO darkens the ambient light (0 = off).
     pub ssao_strength: f32,
+    /// How far away an occluder still darkens a surface, in scene units.
+    pub ssao_radius: f32,
     /// Exposure in EV stops (0 = neutral).
     pub exposure_ev: f32,
     /// Drive exposure from the scene histogram instead of `exposure_ev`.
@@ -220,6 +222,7 @@ impl ForwardRenderer {
             tonemapper: Tonemapper::Aces,
             dither: true,
             ssao_strength: 0.7,
+            ssao_radius: 0.6,
             exposure_ev: 0.0,
             auto_exposure: false,
             auto_exposure_speed: 3.0,

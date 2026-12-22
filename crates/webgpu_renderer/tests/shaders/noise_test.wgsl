@@ -21,44 +21,51 @@ fn VectorInputs_u32_0( this_0 : ptr<function, VectorInputs_0>) -> u32
     return word_0;
 }
 
-fn VectorInputs_f32_0( this_1 : ptr<function, VectorInputs_0>) -> f32
+fn VectorInputs_u32_1( this_1 : ptr<function, VectorInputs_0>) -> u32
 {
-    var _S1 : u32 = VectorInputs_u32_0(&((*this_1)));
+    var word_1 : u32 = vectorInputs_0[(*this_1).at_0];
+    (*this_1).at_0 = (*this_1).at_0 + u32(1);
+    return word_1;
+}
+
+fn VectorInputs_f32_0( this_2 : ptr<function, VectorInputs_0>) -> f32
+{
+    var _S1 : u32 = VectorInputs_u32_1(&((*this_2)));
     return (bitcast<f32>((_S1)));
 }
 
-fn VectorInputs_f32_1( this_2 : ptr<function, VectorInputs_0>) -> f32
+fn VectorInputs_f32_1( this_3 : ptr<function, VectorInputs_0>) -> f32
 {
-    var _S2 : u32 = VectorInputs_u32_0(&((*this_2)));
+    var _S2 : u32 = VectorInputs_u32_1(&((*this_3)));
     return (bitcast<f32>((_S2)));
 }
 
-fn VectorInputs_f32x3_0( this_3 : ptr<function, VectorInputs_0>) -> vec3<f32>
+fn VectorInputs_f32x3_0( this_4 : ptr<function, VectorInputs_0>) -> vec3<f32>
 {
-    var x_0 : f32 = VectorInputs_f32_1(&((*this_3)));
-    var y_0 : f32 = VectorInputs_f32_1(&((*this_3)));
-    var z_0 : f32 = VectorInputs_f32_1(&((*this_3)));
+    var x_0 : f32 = VectorInputs_f32_1(&((*this_4)));
+    var y_0 : f32 = VectorInputs_f32_1(&((*this_4)));
+    var z_0 : f32 = VectorInputs_f32_1(&((*this_4)));
     return vec3<f32>(x_0, y_0, z_0);
 }
 
-fn VectorInputs_f32x3_1( this_4 : ptr<function, VectorInputs_0>) -> vec3<f32>
+fn VectorInputs_f32x3_1( this_5 : ptr<function, VectorInputs_0>) -> vec3<f32>
 {
-    var x_1 : f32 = VectorInputs_f32_1(&((*this_4)));
-    var y_1 : f32 = VectorInputs_f32_1(&((*this_4)));
-    var z_1 : f32 = VectorInputs_f32_1(&((*this_4)));
+    var x_1 : f32 = VectorInputs_f32_1(&((*this_5)));
+    var y_1 : f32 = VectorInputs_f32_1(&((*this_5)));
+    var z_1 : f32 = VectorInputs_f32_1(&((*this_5)));
     return vec3<f32>(x_1, y_1, z_1);
 }
 
-fn VectorInputs_f32x4_0( this_5 : ptr<function, VectorInputs_0>) -> vec4<f32>
+fn VectorInputs_f32x4_0( this_6 : ptr<function, VectorInputs_0>) -> vec4<f32>
 {
-    var xyz_0 : vec3<f32> = VectorInputs_f32x3_1(&((*this_5)));
-    var w_0 : f32 = VectorInputs_f32_1(&((*this_5)));
+    var xyz_0 : vec3<f32> = VectorInputs_f32x3_1(&((*this_6)));
+    var w_0 : f32 = VectorInputs_f32_1(&((*this_6)));
     return vec4<f32>(xyz_0, w_0);
 }
 
-fn VectorInputs_i32_0( this_6 : ptr<function, VectorInputs_0>) -> i32
+fn VectorInputs_i32_0( this_7 : ptr<function, VectorInputs_0>) -> i32
 {
-    var _S3 : u32 = VectorInputs_u32_0(&((*this_6)));
+    var _S3 : u32 = VectorInputs_u32_1(&((*this_7)));
     return (bitcast<i32>((_S3)));
 }
 
@@ -79,38 +86,45 @@ fn mod289_0( x_2 : vec3<f32>) -> vec3<f32>
     return x_2 - floor(x_2 * vec3<f32>(0.00346020772121847f)) * vec3<f32>(289.0f);
 }
 
-fn VectorOutputs_put_0( this_7 : ptr<function, VectorOutputs_0>,  word_1 : u32)
+fn VectorOutputs_put_0( this_8 : ptr<function, VectorOutputs_0>,  word_2 : u32)
 {
-    vectorOutputs_0[(*this_7).at_1] = word_1;
-    (*this_7).at_1 = (*this_7).at_1 + u32(1);
+    vectorOutputs_0[(*this_8).at_1] = word_2;
+    (*this_8).at_1 = (*this_8).at_1 + u32(1);
     return;
 }
 
-fn VectorOutputs_put_1( this_8 : ptr<function, VectorOutputs_0>,  value_0 : f32)
+fn VectorOutputs_put_1( this_9 : ptr<function, VectorOutputs_0>,  word_3 : u32)
 {
-    VectorOutputs_put_0(&((*this_8)), (bitcast<u32>((value_0))));
+    vectorOutputs_0[(*this_9).at_1] = word_3;
+    (*this_9).at_1 = (*this_9).at_1 + u32(1);
     return;
 }
 
-fn VectorOutputs_put_2( this_9 : ptr<function, VectorOutputs_0>,  value_1 : f32)
+fn VectorOutputs_put_2( this_10 : ptr<function, VectorOutputs_0>,  value_0 : f32)
 {
-    VectorOutputs_put_0(&((*this_9)), (bitcast<u32>((value_1))));
+    VectorOutputs_put_1(&((*this_10)), (bitcast<u32>((value_0))));
     return;
 }
 
-fn VectorOutputs_put_3( this_10 : ptr<function, VectorOutputs_0>,  value_2 : vec3<f32>)
+fn VectorOutputs_put_3( this_11 : ptr<function, VectorOutputs_0>,  value_1 : f32)
 {
-    VectorOutputs_put_2(&((*this_10)), value_2.x);
-    VectorOutputs_put_2(&((*this_10)), value_2.y);
-    VectorOutputs_put_2(&((*this_10)), value_2.z);
+    VectorOutputs_put_1(&((*this_11)), (bitcast<u32>((value_1))));
     return;
 }
 
-fn VectorOutputs_put_4( this_11 : ptr<function, VectorOutputs_0>,  value_3 : vec3<f32>)
+fn VectorOutputs_put_4( this_12 : ptr<function, VectorOutputs_0>,  value_2 : vec3<f32>)
 {
-    VectorOutputs_put_2(&((*this_11)), value_3.x);
-    VectorOutputs_put_2(&((*this_11)), value_3.y);
-    VectorOutputs_put_2(&((*this_11)), value_3.z);
+    VectorOutputs_put_3(&((*this_12)), value_2.x);
+    VectorOutputs_put_3(&((*this_12)), value_2.y);
+    VectorOutputs_put_3(&((*this_12)), value_2.z);
+    return;
+}
+
+fn VectorOutputs_put_5( this_13 : ptr<function, VectorOutputs_0>,  value_3 : vec3<f32>)
+{
+    VectorOutputs_put_3(&((*this_13)), value_3.x);
+    VectorOutputs_put_3(&((*this_13)), value_3.y);
+    VectorOutputs_put_3(&((*this_13)), value_3.z);
     return;
 }
 
@@ -119,10 +133,10 @@ fn mod289_1( x_3 : vec4<f32>) -> vec4<f32>
     return x_3 - floor(x_3 * vec4<f32>(0.00346020772121847f)) * vec4<f32>(289.0f);
 }
 
-fn VectorOutputs_put_5( this_12 : ptr<function, VectorOutputs_0>,  value_4 : vec4<f32>)
+fn VectorOutputs_put_6( this_14 : ptr<function, VectorOutputs_0>,  value_4 : vec4<f32>)
 {
-    VectorOutputs_put_4(&((*this_12)), value_4.xyz);
-    VectorOutputs_put_2(&((*this_12)), value_4.w);
+    VectorOutputs_put_5(&((*this_14)), value_4.xyz);
+    VectorOutputs_put_3(&((*this_14)), value_4.w);
     return;
 }
 
@@ -206,6 +220,13 @@ fn fbm_0( p_1 : vec3<f32>,  freq_0 : f32,  octaves_0 : i32) -> f32
     return noise_0;
 }
 
+fn bayer_rank_0( pixel_0 : vec2<u32>) -> u32
+{
+    var y_3 : u32 = ((pixel_0.y) & (u32(7)));
+    var v_1 : u32 = ((((pixel_0.x) & (u32(7)))) ^ (y_3));
+    return (((((((((((((v_1 & (u32(1)))) << (u32(5)))) | (((((y_3 & (u32(1)))) << (u32(4))))))) | (((((v_1 & (u32(2)))) << (u32(2))))))) | (((((y_3 & (u32(2)))) << (u32(1))))))) | (((((v_1 & (u32(4)))) >> (u32(1))))))) | (((((y_3 & (u32(4)))) >> (u32(2))))));
+}
+
 @compute
 @workgroup_size(1, 1, 1)
 fn noise_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
@@ -216,13 +237,18 @@ fn noise_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var x_7 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_1));
     var freq_1 : f32 = VectorInputs_f32_0(&(inputs_1));
     var octaves_1 : i32 = VectorInputs_i32_0(&(inputs_1));
+    var _S18 : u32 = VectorInputs_u32_0(&(inputs_1));
+    var pixel_1 : vec2<u32> = vec2<u32>(_S18, u32(0));
+    var _S19 : u32 = VectorInputs_u32_0(&(inputs_1));
+    pixel_1[i32(1)] = _S19;
     var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S17);
-    VectorOutputs_put_3(&(outputs_1), mod289_0(x_7.xyz));
-    VectorOutputs_put_5(&(outputs_1), mod289_1(x_7));
-    VectorOutputs_put_5(&(outputs_1), permute_0(x_7));
-    VectorOutputs_put_5(&(outputs_1), taylorInvSqrt_0(x_7));
-    VectorOutputs_put_1(&(outputs_1), snoise_0(p_2));
-    VectorOutputs_put_1(&(outputs_1), fbm_0(p_2, freq_1, octaves_1));
+    VectorOutputs_put_4(&(outputs_1), mod289_0(x_7.xyz));
+    VectorOutputs_put_6(&(outputs_1), mod289_1(x_7));
+    VectorOutputs_put_6(&(outputs_1), permute_0(x_7));
+    VectorOutputs_put_6(&(outputs_1), taylorInvSqrt_0(x_7));
+    VectorOutputs_put_2(&(outputs_1), snoise_0(p_2));
+    VectorOutputs_put_2(&(outputs_1), fbm_0(p_2, freq_1, octaves_1));
+    VectorOutputs_put_0(&(outputs_1), bayer_rank_0(pixel_1));
     return;
 }
 

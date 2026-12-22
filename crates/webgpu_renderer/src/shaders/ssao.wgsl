@@ -15,20 +15,238 @@ struct SsaoUniforms_std140_0
 @binding(1) @group(0) var<uniform> u_0 : SsaoUniforms_std140_0;
 @binding(2) @group(0) var aoTex_0 : texture_2d<f32>;
 
-var<private> KERNEL_0 : array<vec3<f32>, i32(12)> = array<vec3<f32>, i32(12)>( vec3<f32>(0.20399999618530273f, 0.10400000214576721f, 0.30099999904632568f), vec3<f32>(-0.32199999690055847f, 0.17000000178813934f, 0.22200000286102295f), vec3<f32>(0.10899999737739563f, -0.37200000882148743f, 0.28400000929832458f), vec3<f32>(-0.11400000005960464f, -0.18400000035762787f, 0.45100000500679016f), vec3<f32>(0.45100000500679016f, 0.32199999690055847f, 0.33899998664855957f), vec3<f32>(-0.53200000524520874f, -0.28099998831748962f, 0.23999999463558197f), vec3<f32>(0.31999999284744263f, -0.56400001049041748f, 0.3529999852180481f), vec3<f32>(-0.31000000238418579f, 0.61000001430511475f, 0.34599998593330383f), vec3<f32>(0.67100000381469727f, -0.16599999368190765f, 0.47400000691413879f), vec3<f32>(-0.14399999380111694f, -0.70200002193450928f, 0.48199999332427979f), vec3<f32>(-0.65799999237060547f, 0.3970000147819519f, 0.51399999856948853f), vec3<f32>(0.44200000166893005f, 0.67900002002716064f, 0.53100001811981201f) );
+struct DepthSide_0
+{
+     texel_0 : vec2<i32>,
+     size_0 : vec2<i32>,
+     along_0 : vec2<f32>,
+     p_0 : vec3<f32>,
+     n_0 : vec3<f32>,
+};
+
+struct GtaoWalk_0
+{
+     raised_0 : f32,
+     left_0 : f32,
+     share_0 : f32,
+     hidden_0 : f32,
+};
+
+fn gtao_horizon_0( normal_0 : vec2<f32>,  rise_0 : f32) -> f32
+{
+    var _S1 : f32 = max(length(normal_0), 9.99999997475242708e-07f);
+    var facing_0 : vec2<f32> = normal_0 / vec2<f32>(_S1);
+    var sine_0 : f32 = saturate(rise_0 / _S1);
+    return facing_0.x * sine_0 - facing_0.y * sqrt(1.0f - sine_0 * sine_0);
+}
+
+fn gtao_arc_0( x_0 : f32) -> f32
+{
+    var a_0 : f32 = abs(x_0);
+    var rest_0 : f32 = 1.0f - a_0;
+    var arc_0 : f32 = rest_0 * sqrt(rest_0) * (1.57079637050628662f + a_0 * (0.35595250129699707f + a_0 * (0.01146440021693707f * a_0 - 0.05216259881854057f)));
+    var _S2 : f32;
+    if(x_0 < 0.0f)
+    {
+        _S2 = 3.14159274101257324f - arc_0;
+    }
+    else
+    {
+        _S2 = arc_0;
+    }
+    return _S2;
+}
+
+fn gtao_visible_0( normal_1 : vec2<f32>,  horizon_0 : f32) -> f32
+{
+    var h_0 : f32 = clamp(horizon_0, -1.0f, 1.0f);
+    return 0.5f * (normal_1.x * (1.0f - h_0 * h_0) + normal_1.y * gtao_arc_0(h_0));
+}
+
+fn gtao_walk_0( normal_2 : vec2<f32>) -> GtaoWalk_0
+{
+    var walk_0 : GtaoWalk_0;
+    walk_0.raised_0 = 0.0f;
+    walk_0.left_0 = gtao_visible_0(normal_2, gtao_horizon_0(normal_2, 0.0f));
+    walk_0.share_0 = 1.0f;
+    walk_0.hidden_0 = 0.0f;
+    return walk_0;
+}
+
+fn gtao_jumps_0( walk_1 : GtaoWalk_0,  rise_1 : vec2<f32>) -> bool
+{
+    var _S3 : bool;
+    if((rise_1.x) > (walk_1.raised_0))
+    {
+        _S3 = (walk_1.share_0 - rise_1.y) > 0.30000001192092896f;
+    }
+    else
+    {
+        _S3 = false;
+    }
+    return _S3;
+}
+
+fn gtao_step_0( walk_2 : GtaoWalk_0,  normal_3 : vec2<f32>,  rise_2 : vec2<f32>) -> GtaoWalk_0
+{
+    var next_0 : GtaoWalk_0;
+    var _S4 : f32 = max(walk_2.raised_0, rise_2.x);
+    next_0.raised_0 = _S4;
+    var _S5 : f32 = min(walk_2.left_0, gtao_visible_0(normal_3, gtao_horizon_0(normal_3, _S4)));
+    next_0.left_0 = _S5;
+    var _S6 : f32 = rise_2.y;
+    next_0.share_0 = _S6;
+    next_0.hidden_0 = walk_2.hidden_0 + (walk_2.left_0 - _S5) * min(0.5f * (max(walk_2.share_0, _S6) + _S6), 2.0f * _S6);
+    return next_0;
+}
+
+fn outside_0( texel_1 : vec2<i32>,  size_1 : vec2<i32>) -> bool
+{
+    var _S7 : bool;
+    if((any((texel_1 < vec2<i32>(i32(0))))))
+    {
+        _S7 = true;
+    }
+    else
+    {
+        _S7 = (any((texel_1 >= size_1)));
+    }
+    return _S7;
+}
+
+fn load_depth_0( texel_2 : vec2<i32>) -> f32
+{
+    var _S8 : vec3<i32> = vec3<i32>(texel_2, i32(0));
+    return (textureLoad((depthTex_0), ((_S8)).xy, ((_S8)).z));
+}
+
+fn fullscreen_uv_to_ndc_0( uv_0 : vec2<f32>) -> vec2<f32>
+{
+    return vec2<f32>(uv_0.x * 2.0f - 1.0f, 1.0f - uv_0.y * 2.0f);
+}
+
+fn view_pos_at_0( texel_3 : vec2<i32>,  size_2 : vec2<i32>,  depth_0 : f32) -> vec3<f32>
+{
+    var v_0 : vec4<f32> = (((vec4<f32>(fullscreen_uv_to_ndc_0((vec2<f32>(texel_3) + vec2<f32>(0.5f)) / vec2<f32>(size_2)), depth_0, 1.0f)) * (mat4x4<f32>(u_0.inv_proj_0.data_0[i32(0)][i32(0)], u_0.inv_proj_0.data_0[i32(1)][i32(0)], u_0.inv_proj_0.data_0[i32(2)][i32(0)], u_0.inv_proj_0.data_0[i32(3)][i32(0)], u_0.inv_proj_0.data_0[i32(0)][i32(1)], u_0.inv_proj_0.data_0[i32(1)][i32(1)], u_0.inv_proj_0.data_0[i32(2)][i32(1)], u_0.inv_proj_0.data_0[i32(3)][i32(1)], u_0.inv_proj_0.data_0[i32(0)][i32(2)], u_0.inv_proj_0.data_0[i32(1)][i32(2)], u_0.inv_proj_0.data_0[i32(2)][i32(2)], u_0.inv_proj_0.data_0[i32(3)][i32(2)], u_0.inv_proj_0.data_0[i32(0)][i32(3)], u_0.inv_proj_0.data_0[i32(1)][i32(3)], u_0.inv_proj_0.data_0[i32(2)][i32(3)], u_0.inv_proj_0.data_0[i32(3)][i32(3)]))));
+    return v_0.xyz / vec3<f32>(v_0.w);
+}
+
+fn gtao_falloff_0( distance_0 : f32,  radius_0 : f32) -> f32
+{
+    return saturate((radius_0 - distance_0) / (radius_0 * 0.61500000953674316f));
+}
+
+fn gtao_rise_0( offset_0 : vec3<f32>,  normal_4 : vec3<f32>,  radius_1 : f32) -> vec2<f32>
+{
+    var distance_1 : f32 = length(offset_0);
+    return vec2<f32>(dot(offset_0, normal_4) / max(distance_1, 9.99999997475242708e-07f), gtao_falloff_0(distance_1, radius_1));
+}
+
+fn DepthSide_rise_0( this_0 : DepthSide_0,  distance_2 : f32) -> vec2<f32>
+{
+    var _S9 : vec2<i32> = vec2<i32>(floor(vec2<f32>(this_0.texel_0) + vec2<f32>(0.5f) + this_0.along_0 * vec2<f32>(distance_2)));
+    if(outside_0(_S9, this_0.size_0))
+    {
+        return vec2<f32>(0.0f);
+    }
+    var depth_1 : f32 = load_depth_0(_S9);
+    if(depth_1 >= 1.0f)
+    {
+        return vec2<f32>(0.0f);
+    }
+    return gtao_rise_0(view_pos_at_0(_S9, this_0.size_0, depth_1) - this_0.p_0, this_0.n_0, u_0.params_0.x);
+}
+
+fn gtao_side_0( side_0 : DepthSide_0,  normal_5 : vec2<f32>,  reach_0 : f32,  shift_0 : f32) -> f32
+{
+    var _S10 : GtaoWalk_0 = gtao_walk_0(normal_5);
+    const _S11 : vec2<f32> = vec2<f32>(0.0f, 1.0f);
+    var beyond_0 : f32 = 0.0f;
+    var at_0 : f32 = 0.0f;
+    var walk_3 : GtaoWalk_0 = _S10;
+    var ahead_0 : vec2<f32> = _S11;
+    var i_0 : i32 = i32(0);
+    var steps_0 : i32 = i32(0);
+    for(;;)
+    {
+        if(i_0 < i32(8))
+        {
+        }
+        else
+        {
+            break;
+        }
+        var search_0 : bool;
+        if((beyond_0 - at_0) > 1.5f)
+        {
+            search_0 = gtao_jumps_0(walk_3, ahead_0);
+        }
+        else
+        {
+            search_0 = false;
+        }
+        var _S12 : f32 = 0.5f * (at_0 + beyond_0);
+        var distance_3 : f32;
+        var at_1 : f32;
+        var walk_4 : GtaoWalk_0;
+        if(!search_0)
+        {
+            var _S13 : GtaoWalk_0 = gtao_step_0(walk_3, normal_5, ahead_0);
+            var _S14 : f32 = f32(steps_0);
+            var t_0 : f32 = (_S14 + shift_0) / 8.0f;
+            var _S15 : i32 = steps_0 + i32(1);
+            distance_3 = max(reach_0 * t_0 * sqrt(t_0), _S14 + 1.0f);
+            walk_4 = _S13;
+            at_1 = beyond_0;
+            steps_0 = _S15;
+        }
+        else
+        {
+            distance_3 = _S12;
+            walk_4 = walk_3;
+            at_1 = at_0;
+        }
+        var rise_3 : vec2<f32> = DepthSide_rise_0(side_0, distance_3);
+        var _S16 : bool;
+        if(search_0)
+        {
+            _S16 = !gtao_jumps_0(walk_4, rise_3);
+        }
+        else
+        {
+            _S16 = false;
+        }
+        if(_S16)
+        {
+            var _S17 : GtaoWalk_0 = gtao_step_0(walk_4, normal_5, rise_3);
+            at_0 = distance_3;
+            walk_3 = _S17;
+        }
+        else
+        {
+            beyond_0 = distance_3;
+            at_0 = at_1;
+            walk_3 = walk_4;
+            ahead_0 = rise_3;
+        }
+        i_0 = i_0 + i32(1);
+    }
+    return gtao_step_0(walk_3, normal_5, ahead_0).hidden_0;
+}
+
 struct FullscreenVsOut_0
 {
     @builtin(position) svPosition_0 : vec4<f32>,
-    @location(0) uv_0 : vec2<f32>,
+    @location(0) uv_1 : vec2<f32>,
 };
 
 fn fullscreen_vs_0( vid_0 : u32) -> FullscreenVsOut_0
 {
-    var x_0 : f32 = f32(vid_0 / u32(2)) * 4.0f - 1.0f;
+    var x_1 : f32 = f32(vid_0 / u32(2)) * 4.0f - 1.0f;
     var y_0 : f32 = f32(vid_0 % u32(2)) * 4.0f - 1.0f;
     var o_0 : FullscreenVsOut_0;
-    o_0.svPosition_0 = vec4<f32>(x_0, y_0, 0.0f, 1.0f);
-    o_0.uv_0 = vec2<f32>((x_0 + 1.0f) * 0.5f, 1.0f - (y_0 + 1.0f) * 0.5f);
+    o_0.svPosition_0 = vec4<f32>(x_1, y_0, 0.0f, 1.0f);
+    o_0.uv_1 = vec2<f32>((x_1 + 1.0f) * 0.5f, 1.0f - (y_0 + 1.0f) * 0.5f);
     return o_0;
 }
 
@@ -38,29 +256,122 @@ fn vs_main(@builtin(vertex_index) vid_1 : u32) -> FullscreenVsOut_0
     return fullscreen_vs_0(vid_1);
 }
 
-fn load_depth_0( uv_1 : vec2<f32>) -> f32
+fn depth_size_0() -> vec2<i32>
 {
     var w_0 : u32;
-    var h_0 : u32;
-    {var dim = textureDimensions((depthTex_0));((w_0)) = dim.x;((h_0)) = dim.y;};
-    var _S1 : vec3<i32> = vec3<i32>(clamp(vec2<i32>(uv_1 * vec2<f32>(f32(w_0), f32(h_0))), vec2<i32>(i32(0), i32(0)), vec2<i32>(i32(w_0), i32(h_0)) - vec2<i32>(i32(1))), i32(0));
-    return (textureLoad((depthTex_0), ((_S1)).xy, ((_S1)).z));
+    var h_1 : u32;
+    {var dim = textureDimensions((depthTex_0));((w_0)) = dim.x;((h_1)) = dim.y;};
+    return vec2<i32>(i32(w_0), i32(h_1));
 }
 
-fn fullscreen_uv_to_ndc_0( uv_2 : vec2<f32>) -> vec2<f32>
+fn gtao_site_0( texel_4 : vec2<i32>,  last_0 : vec2<i32>) -> vec2<i32>
 {
-    return vec2<f32>(uv_2.x * 2.0f - 1.0f, 1.0f - uv_2.y * 2.0f);
+    return min(vec2<i32>(i32(2)) * texel_4 + vec2<i32>(i32(1)), last_0);
 }
 
-fn view_pos_at_0( uv_3 : vec2<f32>,  depth_0 : f32) -> vec3<f32>
+fn gtao_nearness_0( depth_2 : f32,  infinity_0 : f32) -> f32
 {
-    var v_0 : vec4<f32> = (((vec4<f32>(fullscreen_uv_to_ndc_0(uv_3), depth_0, 1.0f)) * (mat4x4<f32>(u_0.inv_proj_0.data_0[i32(0)][i32(0)], u_0.inv_proj_0.data_0[i32(1)][i32(0)], u_0.inv_proj_0.data_0[i32(2)][i32(0)], u_0.inv_proj_0.data_0[i32(3)][i32(0)], u_0.inv_proj_0.data_0[i32(0)][i32(1)], u_0.inv_proj_0.data_0[i32(1)][i32(1)], u_0.inv_proj_0.data_0[i32(2)][i32(1)], u_0.inv_proj_0.data_0[i32(3)][i32(1)], u_0.inv_proj_0.data_0[i32(0)][i32(2)], u_0.inv_proj_0.data_0[i32(1)][i32(2)], u_0.inv_proj_0.data_0[i32(2)][i32(2)], u_0.inv_proj_0.data_0[i32(3)][i32(2)], u_0.inv_proj_0.data_0[i32(0)][i32(3)], u_0.inv_proj_0.data_0[i32(1)][i32(3)], u_0.inv_proj_0.data_0[i32(2)][i32(3)], u_0.inv_proj_0.data_0[i32(3)][i32(3)]))));
-    return v_0.xyz / vec3<f32>(v_0.w);
+    return max(infinity_0 - depth_2, 1.00000001168609742e-07f);
 }
 
 fn fullscreen_ndc_to_uv_0( ndc_0 : vec2<f32>) -> vec2<f32>
 {
     return vec2<f32>(ndc_0.x * 0.5f + 0.5f, 0.5f - ndc_0.y * 0.5f);
+}
+
+fn screen_radius_0( p_1 : vec3<f32>,  axis_0 : vec3<f32>,  size_3 : vec2<i32>) -> vec2<f32>
+{
+    var from_0 : vec4<f32> = (((vec4<f32>(p_1, 1.0f)) * (mat4x4<f32>(u_0.proj_0.data_0[i32(0)][i32(0)], u_0.proj_0.data_0[i32(1)][i32(0)], u_0.proj_0.data_0[i32(2)][i32(0)], u_0.proj_0.data_0[i32(3)][i32(0)], u_0.proj_0.data_0[i32(0)][i32(1)], u_0.proj_0.data_0[i32(1)][i32(1)], u_0.proj_0.data_0[i32(2)][i32(1)], u_0.proj_0.data_0[i32(3)][i32(1)], u_0.proj_0.data_0[i32(0)][i32(2)], u_0.proj_0.data_0[i32(1)][i32(2)], u_0.proj_0.data_0[i32(2)][i32(2)], u_0.proj_0.data_0[i32(3)][i32(2)], u_0.proj_0.data_0[i32(0)][i32(3)], u_0.proj_0.data_0[i32(1)][i32(3)], u_0.proj_0.data_0[i32(2)][i32(3)], u_0.proj_0.data_0[i32(3)][i32(3)]))));
+    var to_0 : vec4<f32> = (((vec4<f32>(p_1 + axis_0 * vec3<f32>(u_0.params_0.x), 1.0f)) * (mat4x4<f32>(u_0.proj_0.data_0[i32(0)][i32(0)], u_0.proj_0.data_0[i32(1)][i32(0)], u_0.proj_0.data_0[i32(2)][i32(0)], u_0.proj_0.data_0[i32(3)][i32(0)], u_0.proj_0.data_0[i32(0)][i32(1)], u_0.proj_0.data_0[i32(1)][i32(1)], u_0.proj_0.data_0[i32(2)][i32(1)], u_0.proj_0.data_0[i32(3)][i32(1)], u_0.proj_0.data_0[i32(0)][i32(2)], u_0.proj_0.data_0[i32(1)][i32(2)], u_0.proj_0.data_0[i32(2)][i32(2)], u_0.proj_0.data_0[i32(3)][i32(2)], u_0.proj_0.data_0[i32(0)][i32(3)], u_0.proj_0.data_0[i32(1)][i32(3)], u_0.proj_0.data_0[i32(2)][i32(3)], u_0.proj_0.data_0[i32(3)][i32(3)]))));
+    return (fullscreen_ndc_to_uv_0(to_0.xy / vec2<f32>(to_0.w)) - fullscreen_ndc_to_uv_0(from_0.xy / vec2<f32>(from_0.w))) * vec2<f32>(size_3);
+}
+
+fn depth_or_none_0( texel_5 : vec2<i32>,  size_4 : vec2<i32>) -> f32
+{
+    var _S18 : f32;
+    if(outside_0(texel_5, size_4))
+    {
+        _S18 = 1.0e+06f;
+    }
+    else
+    {
+        _S18 = load_depth_0(texel_5);
+    }
+    return _S18;
+}
+
+fn gtao_slope_0( before_0 : vec2<f32>,  center_0 : f32,  after_0 : vec2<f32>,  tolerance_0 : f32) -> f32
+{
+    var _S19 : f32 = before_0.x;
+    var behind_0 : f32 = abs(2.0f * _S19 - before_0.y - center_0);
+    var _S20 : f32 = after_0.x;
+    var ahead_1 : f32 = abs(2.0f * _S20 - after_0.y - center_0);
+    if((min(behind_0, ahead_1)) > tolerance_0)
+    {
+        return 0.0f;
+    }
+    var _S21 : f32;
+    if(ahead_1 < behind_0)
+    {
+        _S21 = _S20 - center_0;
+    }
+    else
+    {
+        _S21 = center_0 - _S19;
+    }
+    return _S21;
+}
+
+fn depth_slope_0( texel_6 : vec2<i32>,  step_0 : vec2<i32>,  size_5 : vec2<i32>,  depth_3 : f32,  tolerance_1 : f32) -> f32
+{
+    var _S22 : vec2<i32> = vec2<i32>(i32(2)) * step_0;
+    return gtao_slope_0(vec2<f32>(depth_or_none_0(texel_6 - step_0, size_5), depth_or_none_0(texel_6 - _S22, size_5)), depth_3, vec2<f32>(depth_or_none_0(texel_6 + step_0, size_5), depth_or_none_0(texel_6 + _S22, size_5)), tolerance_1);
+}
+
+fn surface_normal_0( texel_7 : vec2<i32>,  size_6 : vec2<i32>,  depth_4 : f32,  nearness_0 : f32,  p_2 : vec3<f32>) -> vec3<f32>
+{
+    const right_0 : vec2<i32> = vec2<i32>(i32(1), i32(0));
+    const down_0 : vec2<i32> = vec2<i32>(i32(0), i32(1));
+    var tolerance_2 : f32 = 0.00999999977648258f * nearness_0;
+    var n_1 : vec3<f32> = normalize(cross(view_pos_at_0(texel_7 + right_0, size_6, depth_4 + depth_slope_0(texel_7, right_0, size_6, depth_4, tolerance_2)) - p_2, view_pos_at_0(texel_7 + down_0, size_6, depth_4 + depth_slope_0(texel_7, down_0, size_6, depth_4, tolerance_2)) - p_2));
+    var _S23 : vec3<f32>;
+    if((dot(n_1, p_2)) > 0.0f)
+    {
+        _S23 = (vec3<f32>(0) - n_1);
+    }
+    else
+    {
+        _S23 = n_1;
+    }
+    return _S23;
+}
+
+fn bayer_rank_0( pixel_0 : vec2<u32>) -> u32
+{
+    var y_1 : u32 = ((pixel_0.y) & (u32(7)));
+    var v_1 : u32 = ((((pixel_0.x) & (u32(7)))) ^ (y_1));
+    return (((((((((((((v_1 & (u32(1)))) << (u32(5)))) | (((((y_1 & (u32(1)))) << (u32(4))))))) | (((((v_1 & (u32(2)))) << (u32(2))))))) | (((((y_1 & (u32(2)))) << (u32(1))))))) | (((((v_1 & (u32(4)))) >> (u32(1))))))) | (((((y_1 & (u32(4)))) >> (u32(2))))));
+}
+
+fn gtao_noise_0( pixel_1 : vec2<u32>) -> vec2<f32>
+{
+    var rank_0 : f32 = f32(((bayer_rank_0(pixel_1)) >> (u32(2))));
+    return vec2<f32>((rank_0 + 0.5f) / 16.0f, fract(0.5f + rank_0 * 0.6180340051651001f));
+}
+
+struct GtaoSlice_0
+{
+     tangent_0 : vec3<f32>,
+     normal_6 : vec2<f32>,
+};
+
+fn gtao_slice_0( to_eye_0 : vec3<f32>,  normal_7 : vec3<f32>,  direction_0 : vec3<f32>) -> GtaoSlice_0
+{
+    var slice_0 : GtaoSlice_0;
+    var _S24 : vec3<f32> = normalize(direction_0 - vec3<f32>(dot(direction_0, to_eye_0)) * to_eye_0);
+    slice_0.tangent_0 = _S24;
+    slice_0.normal_6 = vec2<f32>(dot(normal_7, to_eye_0), dot(normal_7, _S24));
+    return slice_0;
 }
 
 struct pixelOutput_0
@@ -70,108 +381,90 @@ struct pixelOutput_0
 
 struct pixelInput_0
 {
-    @location(0) uv_4 : vec2<f32>,
+    @location(0) uv_2 : vec2<f32>,
 };
 
 @fragment
-fn fs_ssao( _S2 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> pixelOutput_0
+fn fs_ssao( _S25 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> pixelOutput_0
 {
-    var depth_1 : f32 = load_depth_0(_S2.uv_4);
-    if(depth_1 >= 1.0f)
+    var size_7 : vec2<i32> = depth_size_0();
+    var _S26 : vec2<f32> = svPosition_1.xy;
+    var texel_8 : vec2<i32> = gtao_site_0(vec2<i32>(_S26), size_7 - vec2<i32>(i32(1)));
+    var depth_5 : f32 = load_depth_0(texel_8);
+    var nearness_1 : f32 = gtao_nearness_0(depth_5, - u_0.proj_0.data_0[i32(2)][i32(2)]);
+    var open_0 : vec4<f32> = vec4<f32>(1.0f, nearness_1, 0.0f, 1.0f);
+    if(depth_5 >= 1.0f)
     {
-        var _S3 : pixelOutput_0 = pixelOutput_0( vec4<f32>(1.0f) );
-        return _S3;
+        var _S27 : pixelOutput_0 = pixelOutput_0( open_0 );
+        return _S27;
     }
-    var p_0 : vec3<f32> = view_pos_at_0(_S2.uv_4, depth_1);
-    var w_1 : u32;
-    var h_1 : u32;
-    {var dim = textureDimensions((depthTex_0));((w_1)) = dim.x;((h_1)) = dim.y;};
-    var _S4 : vec2<f32> = _S2.uv_4 + vec2<f32>(1.0f / f32(w_1), 0.0f);
-    var _S5 : vec2<f32> = _S2.uv_4 + vec2<f32>(0.0f, 1.0f / f32(h_1));
-    var n_0 : vec3<f32> = normalize(cross(view_pos_at_0(_S5, load_depth_0(_S5)) - p_0, view_pos_at_0(_S4, load_depth_0(_S4)) - p_0));
-    const _S6 : vec3<f32> = vec3<f32>(0.0f, 1.0f, 0.0f);
-    var up_0 : vec3<f32>;
-    if((abs(n_0.y)) > 0.98000001907348633f)
+    var p_3 : vec3<f32> = view_pos_at_0(texel_8, size_7, depth_5);
+    var across_0 : vec2<f32> = screen_radius_0(p_3, vec3<f32>(1.0f, 0.0f, 0.0f), size_7);
+    var along_1 : vec2<f32> = screen_radius_0(p_3, vec3<f32>(0.0f, 1.0f, 0.0f), size_7);
+    var reach_1 : f32 = length(across_0);
+    if(reach_1 < 1.0f)
     {
-        up_0 = vec3<f32>(1.0f, 0.0f, 0.0f);
+        var _S28 : pixelOutput_0 = pixelOutput_0( open_0 );
+        return _S28;
+    }
+    var n_2 : vec3<f32> = surface_normal_0(texel_8, size_7, depth_5, nearness_1, p_3);
+    var noise_0 : vec2<f32> = gtao_noise_0(vec2<u32>(_S26));
+    var turn_0 : f32 = noise_0.x * 3.14159274101257324f;
+    var _S29 : f32 = cos(turn_0);
+    var _S30 : f32 = sin(turn_0);
+    var pixels_0 : vec2<f32> = (vec2<f32>(_S29) * across_0 + vec2<f32>(_S30) * along_1) * vec2<f32>(min(1.0f, 0.5f * f32(size_7.y) / reach_1));
+    var pixel_count_0 : f32 = length(pixels_0);
+    var _S31 : GtaoSlice_0 = gtao_slice_0(normalize((vec3<f32>(0) - p_3)), n_2, vec3<f32>(_S29, _S30, 0.0f));
+    var side_1 : DepthSide_0;
+    side_1.texel_0 = texel_8;
+    side_1.size_0 = size_7;
+    var _S32 : vec2<f32> = pixels_0 / vec2<f32>(pixel_count_0);
+    side_1.along_0 = _S32;
+    side_1.p_0 = p_3;
+    side_1.n_0 = n_2;
+    var _S33 : f32 = noise_0.y;
+    var hidden_1 : f32 = gtao_side_0(side_1, _S31.normal_6, pixel_count_0, _S33);
+    side_1.along_0 = (vec2<f32>(0) - _S32);
+    var _S34 : pixelOutput_0 = pixelOutput_0( vec4<f32>(saturate(1.0f - (hidden_1 + gtao_side_0(side_1, vec2<f32>(_S31.normal_6.x, - _S31.normal_6.y), pixel_count_0, _S33))), nearness_1, 0.0f, 1.0f) );
+    return _S34;
+}
+
+fn load_occlusion_0( texel_9 : vec2<i32>) -> vec2<f32>
+{
+    var _S35 : vec3<i32> = vec3<i32>(texel_9, i32(0));
+    return (textureLoad((aoTex_0), ((_S35)).xy, ((_S35)).z)).xy;
+}
+
+fn nearness_or_none_0( texel_10 : vec2<i32>,  size_8 : vec2<i32>) -> f32
+{
+    var _S36 : f32;
+    if(outside_0(texel_10, size_8))
+    {
+        _S36 = 1.0e+06f;
     }
     else
     {
-        up_0 = _S6;
+        _S36 = load_occlusion_0(texel_10).y;
     }
-    var t_0 : vec3<f32> = normalize(cross(up_0, n_0));
-    var _S7 : vec3<f32> = cross(n_0, t_0);
-    var _S8 : f32 = u_0.params_0.x;
-    var _S9 : f32 = u_0.params_0.y;
-    var i_0 : i32 = i32(0);
-    var occlusion_0 : f32 = 0.0f;
-    for(;;)
-    {
-        if(i_0 < i32(12))
-        {
-        }
-        else
-        {
-            break;
-        }
-        var samplePos_0 : vec3<f32> = p_0 + (t_0 * vec3<f32>(KERNEL_0[i_0].x) + _S7 * vec3<f32>(KERNEL_0[i_0].y) + n_0 * vec3<f32>(KERNEL_0[i_0].z)) * vec3<f32>(_S8);
-        var clip_0 : vec4<f32> = (((vec4<f32>(samplePos_0, 1.0f)) * (mat4x4<f32>(u_0.proj_0.data_0[i32(0)][i32(0)], u_0.proj_0.data_0[i32(1)][i32(0)], u_0.proj_0.data_0[i32(2)][i32(0)], u_0.proj_0.data_0[i32(3)][i32(0)], u_0.proj_0.data_0[i32(0)][i32(1)], u_0.proj_0.data_0[i32(1)][i32(1)], u_0.proj_0.data_0[i32(2)][i32(1)], u_0.proj_0.data_0[i32(3)][i32(1)], u_0.proj_0.data_0[i32(0)][i32(2)], u_0.proj_0.data_0[i32(1)][i32(2)], u_0.proj_0.data_0[i32(2)][i32(2)], u_0.proj_0.data_0[i32(3)][i32(2)], u_0.proj_0.data_0[i32(0)][i32(3)], u_0.proj_0.data_0[i32(1)][i32(3)], u_0.proj_0.data_0[i32(2)][i32(3)], u_0.proj_0.data_0[i32(3)][i32(3)]))));
-        var _S10 : f32 = clip_0.w;
-        if(_S10 <= 0.0f)
-        {
-            i_0 = i_0 + i32(1);
-            continue;
-        }
-        var sampleUV_0 : vec2<f32> = fullscreen_ndc_to_uv_0(clip_0.xy / vec2<f32>(_S10));
-        var _S11 : f32 = sampleUV_0.x;
-        var _S12 : bool;
-        if(_S11 < 0.0f)
-        {
-            _S12 = true;
-        }
-        else
-        {
-            _S12 = _S11 > 1.0f;
-        }
-        var _S13 : bool;
-        if(_S12)
-        {
-            _S13 = true;
-        }
-        else
-        {
-            _S13 = (sampleUV_0.y) < 0.0f;
-        }
-        var _S14 : bool;
-        if(_S13)
-        {
-            _S14 = true;
-        }
-        else
-        {
-            _S14 = (sampleUV_0.y) > 1.0f;
-        }
-        if(_S14)
-        {
-            i_0 = i_0 + i32(1);
-            continue;
-        }
-        var sceneZ_0 : f32 = view_pos_at_0(sampleUV_0, load_depth_0(sampleUV_0)).z;
-        var rangeCheck_0 : f32 = smoothstep(0.0f, 1.0f, _S8 / max(abs(p_0.z - sceneZ_0), 0.00009999999747379f));
-        var occlusion_1 : f32;
-        if(sceneZ_0 >= (samplePos_0.z + _S9))
-        {
-            occlusion_1 = occlusion_0 + rangeCheck_0;
-        }
-        else
-        {
-            occlusion_1 = occlusion_0;
-        }
-        occlusion_0 = occlusion_1;
-        i_0 = i_0 + i32(1);
-    }
-    var _S15 : pixelOutput_0 = pixelOutput_0( vec4<f32>(clamp(1.0f - u_0.params_0.z * (occlusion_0 / 12.0f), 0.0f, 1.0f)) );
-    return _S15;
+    return _S36;
+}
+
+fn nearness_slope_0( texel_11 : vec2<i32>,  step_1 : vec2<i32>,  size_9 : vec2<i32>,  nearness_2 : f32) -> f32
+{
+    var _S37 : vec2<i32> = vec2<i32>(i32(2)) * step_1;
+    return gtao_slope_0(vec2<f32>(nearness_or_none_0(texel_11 - step_1, size_9), nearness_or_none_0(texel_11 - _S37, size_9)), nearness_2, vec2<f32>(nearness_or_none_0(texel_11 + step_1, size_9), nearness_or_none_0(texel_11 + _S37, size_9)), 0.00999999977648258f * nearness_2);
+}
+
+fn gtao_blur_weight_0( offset_1 : vec2<i32>) -> f32
+{
+    var share_1 : vec2<f32> = select(vec2<f32>(1.0f), vec2<f32>(0.5f), (abs(offset_1)) == vec2<i32>(i32(2)));
+    return share_1.x * share_1.y;
+}
+
+fn gtao_same_surface_0( nearness_3 : f32,  expected_0 : f32) -> f32
+{
+    var strayed_0 : f32 = (nearness_3 / max(expected_0, 1.00000001168609742e-07f) - 1.0f) / 0.00999999977648258f;
+    return 1.0f / (1.0f + strayed_0 * strayed_0);
 }
 
 struct pixelOutput_1
@@ -181,46 +474,62 @@ struct pixelOutput_1
 
 struct pixelInput_1
 {
-    @location(0) uv_5 : vec2<f32>,
+    @location(0) uv_3 : vec2<f32>,
 };
 
 @fragment
-fn fs_blur( _S16 : pixelInput_1, @builtin(position) svPosition_2 : vec4<f32>) -> pixelOutput_1
+fn fs_blur( _S38 : pixelInput_1, @builtin(position) svPosition_2 : vec4<f32>) -> pixelOutput_1
 {
-    var w_2 : u32;
+    var w_1 : u32;
     var h_2 : u32;
-    {var dim = textureDimensions((aoTex_0));((w_2)) = dim.x;((h_2)) = dim.y;};
-    var _S17 : vec2<i32> = vec2<i32>(_S16.uv_5 * vec2<f32>(f32(w_2), f32(h_2)));
-    var _S18 : vec2<i32> = vec2<i32>(i32(w_2), i32(h_2)) - vec2<i32>(i32(1));
-    var y_1 : i32 = i32(-1);
+    {var dim = textureDimensions((aoTex_0));((w_1)) = dim.x;((h_2)) = dim.y;};
+    var size_10 : vec2<i32> = vec2<i32>(i32(w_1), i32(h_2));
+    var _S39 : vec2<i32> = vec2<i32>(svPosition_2.xy);
+    var nearness_4 : f32 = load_occlusion_0(_S39).y;
+    var _S40 : vec2<f32> = vec2<f32>(nearness_slope_0(_S39, vec2<i32>(i32(1), i32(0)), size_10, nearness_4), nearness_slope_0(_S39, vec2<i32>(i32(0), i32(1)), size_10, nearness_4));
+    var y_2 : i32 = i32(-2);
     var total_0 : f32 = 0.0f;
+    var weights_0 : f32 = 0.0f;
     for(;;)
     {
-        if(y_1 <= i32(1))
+        if(y_2 <= i32(2))
         {
         }
         else
         {
             break;
         }
-        var x_1 : i32 = i32(-1);
+        var x_2 : i32 = i32(-2);
+        var total_1 : f32 = total_0;
+        var weights_1 : f32 = weights_0;
         for(;;)
         {
-            if(x_1 <= i32(1))
+            if(x_2 <= i32(2))
             {
             }
             else
             {
                 break;
             }
-            var _S19 : vec3<i32> = vec3<i32>(clamp(_S17 + vec2<i32>(x_1, y_1), vec2<i32>(i32(0), i32(0)), _S18), i32(0));
-            var total_1 : f32 = total_0 + (textureLoad((aoTex_0), ((_S19)).xy, ((_S19)).z)).x;
-            x_1 = x_1 + i32(1);
-            total_0 = total_1;
+            var offset_2 : vec2<i32> = vec2<i32>(x_2, y_2);
+            var _S41 : vec2<i32> = _S39 + offset_2;
+            if(outside_0(_S41, size_10))
+            {
+                x_2 = x_2 + i32(1);
+                continue;
+            }
+            var other_0 : vec2<f32> = load_occlusion_0(_S41);
+            var weight_0 : f32 = gtao_blur_weight_0(offset_2) * gtao_same_surface_0(other_0.y, nearness_4 + dot(_S40, vec2<f32>(offset_2)));
+            var weights_2 : f32 = weights_1 + weight_0;
+            total_1 = total_1 + weight_0 * other_0.x;
+            weights_1 = weights_2;
+            x_2 = x_2 + i32(1);
         }
-        y_1 = y_1 + i32(1);
+        y_2 = y_2 + i32(1);
+        total_0 = total_1;
+        weights_0 = weights_1;
     }
-    var _S20 : pixelOutput_1 = pixelOutput_1( vec4<f32>((total_0 / 9.0f)) );
-    return _S20;
+    var _S42 : pixelOutput_1 = pixelOutput_1( vec4<f32>(total_0 / weights_0, nearness_4, 0.0f, 1.0f) );
+    return _S42;
 }
 

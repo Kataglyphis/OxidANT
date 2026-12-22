@@ -33,6 +33,7 @@ pub struct RendererSettings {
     pub tonemapper: Tonemapper,
     pub dither: bool,
     pub ssao_strength: f32,
+    pub ssao_radius: f32,
     pub exposure_ev: f32,
     pub auto_exposure: bool,
     pub auto_exposure_speed: f32,
@@ -67,6 +68,7 @@ impl Default for RendererSettings {
             tonemapper: Tonemapper::Aces,
             dither: true,
             ssao_strength: 0.7,
+            ssao_radius: 0.6,
             exposure_ev: 0.0,
             auto_exposure: false,
             auto_exposure_speed: 3.0,
@@ -99,6 +101,7 @@ impl RendererSettings {
             tonemapper: renderer.tonemapper,
             dither: renderer.dither,
             ssao_strength: renderer.ssao_strength,
+            ssao_radius: renderer.ssao_radius,
             exposure_ev: renderer.exposure_ev,
             auto_exposure: renderer.auto_exposure,
             auto_exposure_speed: renderer.auto_exposure_speed,
@@ -128,6 +131,7 @@ impl RendererSettings {
         renderer.tonemapper = self.tonemapper;
         renderer.dither = self.dither;
         renderer.ssao_strength = self.ssao_strength;
+        renderer.ssao_radius = self.ssao_radius;
         renderer.exposure_ev = self.exposure_ev;
         renderer.auto_exposure = self.auto_exposure;
         renderer.auto_exposure_speed = self.auto_exposure_speed;
@@ -511,6 +515,7 @@ mod tests {
             tonemapper: Tonemapper::Agx,
             dither: !defaults.dither,
             ssao_strength: 0.1,
+            ssao_radius: 2.5,
             exposure_ev: 1.5,
             auto_exposure: !defaults.auto_exposure,
             auto_exposure_speed: 1.0,
@@ -575,6 +580,7 @@ mod tests {
             tonemapper,
             dither,
             ssao_strength,
+            ssao_radius,
             exposure_ev,
             auto_exposure,
             auto_exposure_speed,
