@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-22, the Linux Pester run needs no image)
+
+- Nightly's Pester run on Linux checks out the repository on the bare runner instead of pulling the 39 GB family image
+  first. It runs the same suites, at the Pester version the hub pins.
+
 ### Added (2026-12-22, better shared lighting for both renderers)
 
 - **The clouds dim the sky's light too**, in every mode. `cloud_shadow.slang` gains `cloud_sky_transmittance`, a ray's
