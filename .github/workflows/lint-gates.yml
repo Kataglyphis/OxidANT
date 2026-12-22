@@ -68,10 +68,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.15'
-      - name: Run the two suites
+      - name: Run the four suites
         run: |
           python -m unittest -v scripts/windows/tests/test_gpu_candidate_inputs.py
           python -m unittest -v scripts/windows/tests/test_gpu_workflow.py
+          python scripts/linux/tests/test-amd-gpu-promotion.py
+          python scripts/linux/tests/test-nvidia-gpu-promotion.py
 
   # .gitignore does nothing once a path is tracked, so only this gate sees generated output reaching the index.
   generated-artifacts:
