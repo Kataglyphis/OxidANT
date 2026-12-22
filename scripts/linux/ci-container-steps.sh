@@ -25,7 +25,7 @@ usage: ci-container-steps.sh <step>
 
   debug       cargo_debug.sh            - dev profile build
   security    cargo_security_checks.sh  - cargo audit + cargo deny (GATING)
-  fmt-clippy  cargo_fmt_clippy.sh         - bridge freshness + fmt --check + clippy -D warnings, renderer and vision crates on wasm32 too (GATING)
+  fmt-clippy  cargo_fmt_clippy.sh         - bridge freshness + fmt --check + clippy -D warnings, the bridge, renderer and vision crates on wasm32 too (GATING)
   test        cargo_test.sh             - unit + integration + proptest + doc, then ORT/tract/XNNPACK/DNNL parity
   coverage    cargo_coverage.sh         - tarpaulin over the workspace
   bench       cargo_bench.sh
@@ -119,7 +119,8 @@ case "$step" in
         bash "${SCRIPT_DIR}/frb-codegen.sh" check --hub "${ANTFRASTRUCTURE_DIR}"
         export CARGO_CLIPPY_ARGS="${CARGO_CLIPPY_ARGS---workspace --locked}"
         bash "$(antfrastructure_path "${RUST_DRIVERS}/cargo_fmt_clippy.sh")" "$@"
-        # The renderer's wasm32-only code (the browser's tracer build), the agent loop and the browser's vision, tokenizer and ESP32 modules get no wasm32 build from the host clippy above.
+        # Code behind a wasm32 gate gets no build from the host clippy above. The bridge crate's native-only helpers are dead there.
+        cargo clippy -p oxidant --locked --target wasm32-unknown-unknown -- -D warnings -A dead-code
         exec cargo clippy -p kataglyphis_webgpu_renderer -p kataglyphis_vision_core -p kataglyphis_vision_core_web -p kataglyphis_text_web -p kataglyphis_text -p kataglyphis_esp32_proto_web \
             --locked --target wasm32-unknown-unknown -- -D warnings
         ;;

@@ -62,7 +62,6 @@ fn install_drop_zone(document: &web_sys::Document, slot: DroppedScene) {
                 return;
             };
             let name = file.name();
-            web::notify_page(web::PAGE_DROPPED, &name);
             let slot = Rc::clone(&slot);
             wasm_bindgen_futures::spawn_local(async move {
                 match wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await {
@@ -254,6 +253,8 @@ struct DemoApp {
     egui_wants_keys: Rc<Cell<bool>>,
     /// Filled once the skybox fetch decodes all six faces.
     skybox: SkyboxSlot,
+    /// A load ran at the end of the last frame.
+    loading: bool,
 }
 
 impl ApplicationHandler for DemoApp {
@@ -299,6 +300,10 @@ impl ApplicationHandler for DemoApp {
             {
                 web::notify_page(web::PAGE_LOST, "");
             }
+            if web::load_ended(&mut self.loading, app.is_loading()) {
+                let model = app.model.as_ref().map_or("", |model| model.name.as_str());
+                web::notify_page(web::PAGE_SCENE, model);
+            }
             self.egui_wants_keys.set(app.wants_keyboard());
         }
     }
@@ -342,6 +347,12 @@ fn with_app<T>(f: impl FnOnce(&mut StudioApp) -> T) -> Result<T, JsValue> {
     })
 }
 
+/// The editor's own typeface, so the page's bar is set in it without a second download.
+#[wasm_bindgen]
+pub fn editor_font() -> js_sys::Uint8Array {
+    js_sys::Uint8Array::from(crate::ui::fonts::ROBOTO_MEDIUM)
+}
+
 /// The browser test's switch: `mode` raster, ray or path, `path` forward or deferred, clouds on or off; the spin stops.
 #[wasm_bindgen]
 pub fn set_demo_view(mode: &str, path: &str, clouds: bool) -> Result<(), JsValue> {
@@ -362,7 +373,7 @@ pub fn set_demo_render_scale(scale: f32) -> Result<(), JsValue> {
 }
 
 /// What the demo draws now: `{drawn, picked, path, clouds, skybox, fxaa, trace, detail, samples, viewport,`
-/// `model, loading, notice, layout, touch, menu_height, auto_scale, scale, camera: {yaw, pitch, radius, target}}`.
+/// `model, loading, progress, notice, layout, touch, menu_height, auto_scale, scale, camera: {yaw, pitch, radius, target}}`.
 #[wasm_bindgen]
 pub fn demo_view() -> Result<JsValue, JsValue> {
     with_app(|app| web::report_to_js(&app.demo_report()))
