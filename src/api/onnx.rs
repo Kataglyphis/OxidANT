@@ -124,10 +124,17 @@ pub fn detect_rgba_on(
     })
 }
 
-/// [`detect_rgba_on`] the default device off the UI thread: Dart gets a `Future`, so a camera frame each tick does
-/// not stall the page (TP-W5.3, Android's frames from the plugin's appsink).
-pub fn detect_frame(rgba: Vec<u8>, width: u32, height: u32) -> Result<ImageDetectionRun, String> {
-    detect_rgba_on(String::new(), rgba, width, height, Vec::new())
+/// [`detect_rgba_on`] the default device off the UI thread, for Android's camera frames, one a tick (TP-W5.3).
+/// `frame` is the caller's own count, by which the app's profiling page finds this frame's steps.
+pub fn detect_frame(
+    rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+    frame: u32,
+) -> Result<ImageDetectionRun, String> {
+    kataglyphis_probes::in_frame(frame.into(), || {
+        detect_rgba_on(String::new(), rgba, width, height, Vec::new())
+    })
 }
 
 /// An ORT device as [`inference_devices`] found it in this package on this host.

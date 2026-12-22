@@ -147,6 +147,8 @@ t_case "after the tests, the CLI is built and the backend parity check runs on M
 t_assert_grep "${work}/out" '^CARGO-BUILD build --locked -p kataglyphis_cli$'
 t_assert_grep "${work}/out" '^ORT and tract agree$'
 t_assert_grep "${work}/out" '^ORT CPU and XNNPACK agree$'
+t_case "the probes are tested in a release build too"
+t_assert_grep "${work}/out" '^CARGO-TEST .* test --locked --release -p kataglyphis_probes$'
 t_case "all required services default to mandatory"
 t_assert_grep "${work}/out" '^GPU=1$'
 t_assert_grep "${work}/out" '^MODEL=1$'
@@ -165,6 +167,11 @@ t_assert_grep "${work}/out" '^GPU=caller-gpu$'
 t_assert_grep "${work}/out" '^MODEL=caller-model$'
 t_assert_grep "${work}/out" '^GST=caller-gst$'
 t_assert_grep "${work}/out" '^GTK=1$'
+
+CI_CARGO_TEST_RC=41 run_step test 0
+t_case "a probe that records in a release build fails the test step"
+t_assert_grep "${work}/rc" '^41$'
+t_assert_no_grep "${work}/out" '^CARGO-BUILD'
 
 sed 's/OgaCreateConfig(const char\* config_path/OgaCreateConfig(const char* path, int flags/' "${work}/ort_genai_c.h" > "${work}/bumped.h"
 KATAGLYPHIS_GENAI_HEADER="${work}/bumped.h" run_step test 0

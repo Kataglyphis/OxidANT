@@ -41,7 +41,7 @@ pub struct Span {
     pub frame: u64,
 }
 
-pub use imp::{clock_us, drain, set_frame, set_recording, span, Guard, ENABLED, MARKER};
+pub use imp::{clock_us, drain, in_frame, set_frame, set_recording, span, Guard, ENABLED, MARKER};
 
 // wasm32 has no `Instant`, so the web build records nothing either.
 #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
@@ -85,6 +85,14 @@ mod imp {
     /// The frame this thread's next spans belong to.
     pub fn set_frame(frame: u64) {
         FRAME.set(Some(frame));
+    }
+
+    /// Runs `work` for one frame on a thread that serves other callers too, and gives the thread back as it was.
+    pub fn in_frame<T>(frame: u64, work: impl FnOnce() -> T) -> T {
+        let before = FRAME.replace(Some(frame));
+        let done = work();
+        FRAME.set(before);
+        done
     }
 
     /// Times from now until the guard drops. It keeps nothing while not recording, nor on a thread without a camera
@@ -148,6 +156,10 @@ mod imp {
 
     pub fn set_frame(_frame: u64) {}
 
+    pub fn in_frame<T>(_frame: u64, work: impl FnOnce() -> T) -> T {
+        work()
+    }
+
     #[must_use]
     pub fn span(_stage: Stage) -> Guard {
         Guard
@@ -176,6 +188,10 @@ mod tests {
         set_recording(true);
         time(Stage::Model);
         assert!(drain().is_empty(), "a span without a camera frame");
+        in_frame(3, || time(Stage::Model));
+        time(Stage::Model);
+        let frames: Vec<_> = drain().iter().map(|span| span.frame).collect();
+        assert_eq!(frames, [3], "the frame ends with its work");
         set_frame(7);
         time(Stage::Preprocess);
         let spans = drain();
@@ -212,9 +228,9 @@ mod release_tests {
         assert!(!ENABLED && MARKER.is_empty());
         set_recording(true);
         set_frame(1);
-        {
+        in_frame(2, || {
             let _span = span(Stage::Model);
-        }
+        });
         assert!(drain().is_empty());
         assert_eq!(clock_us(), 0.0);
     }

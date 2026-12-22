@@ -26,7 +26,7 @@ usage: ci-container-steps.sh <step>
   debug       cargo_debug.sh            - dev profile build
   security    cargo_security_checks.sh  - cargo audit + cargo deny (GATING)
   fmt-clippy  cargo_fmt_clippy.sh         - bridge freshness + fmt --check + clippy -D warnings, renderer and vision crates on wasm32 too (GATING)
-  test        cargo_test.sh             - unit + integration + proptest + doc, then ORT/tract/XNNPACK/DNNL parity
+  test        cargo_test.sh             - unit + integration + proptest + doc, the probes in release, then ORT/tract/XNNPACK/DNNL parity
   coverage    cargo_coverage.sh         - tarpaulin over the workspace
   bench       cargo_bench.sh
   release     cargo_release.sh          - fat LTO release build
@@ -74,6 +74,8 @@ case "$step" in
         rc=0
         xvfb-run -a bash "$(antfrastructure_path "${RUST_DRIVERS}/cargo_test.sh")" "$@" || rc=$?
         [ "${rc}" = 0 ] || exit "${rc}"
+        # The driver tests the dev profile only, and the probes must record nothing in a release build.
+        cargo test --locked --release -p kataglyphis_probes
         cargo build --locked -p kataglyphis_cli
         target_dir="$(cargo_target_dir)"
         exec bash "${SCRIPT_DIR}/check-backend-parity.sh" "${target_dir}/debug/kataglyphis_cli" \

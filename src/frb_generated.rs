@@ -434,11 +434,12 @@ fn wire__crate__api__onnx__detect_frame_impl(
             let api_rgba = <Vec<u8>>::sse_decode(&mut deserializer);
             let api_width = <u32>::sse_decode(&mut deserializer);
             let api_height = <u32>::sse_decode(&mut deserializer);
+            let api_frame = <u32>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
                     let output_ok =
-                        crate::api::onnx::detect_frame(api_rgba, api_width, api_height)?;
+                        crate::api::onnx::detect_frame(api_rgba, api_width, api_height, api_frame)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }

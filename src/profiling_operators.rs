@@ -2,6 +2,8 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{ensure, Context, Result};
@@ -20,21 +22,51 @@ const SLOWEST_NODES: usize = 10;
 /// Runs the model on a blank frame. A camera session goes on meanwhile and shares the cores with this one.
 pub(crate) fn measure(model_path: &str, device: Option<&str>) -> Result<OperatorProfile> {
     let model_path = resolve_model_path(Some(model_path));
-    let prefix = std::env::temp_dir().join(format!("oxidant-operators-{}", std::process::id()));
-    let mut detector = PersonDetector::with_ort_profiling(&model_path, &prefix, device)?;
+    // An app cannot write to the temporary folder of an Android before 13, but it owns its model's.
+    let parent = match Path::new(&model_path).parent() {
+        Some(folder) if cfg!(target_os = "android") => folder.to_path_buf(),
+        _ => std::env::temp_dir(),
+    };
+    measure_in(&parent, &model_path, device)
+}
+
+fn measure_in(parent: &Path, model_path: &str, device: Option<&str>) -> Result<OperatorProfile> {
+    // Declared before the detector, so ONNX Runtime has closed its file when the folder goes.
+    let scratch = Scratch::new(parent)?;
+    let mut detector =
+        PersonDetector::with_ort_profiling(model_path, &scratch.0.join("profile"), device)?;
     let ran = run(&mut detector);
     // Ended before an error of the runs returns: ONNX Runtime writes its file either way.
     let file = detector.end_ort_profiling()?;
     let profile = std::fs::read(&file).with_context(|| format!("cannot read {file}"));
-    if let Err(error) = std::fs::remove_file(&file) {
-        log::warn!("cannot remove {file}: {error}");
-    }
     ran?;
     Ok(OperatorProfile {
-        model: model_file_name(&model_path),
+        model: model_file_name(model_path),
         provider: detector.execution_provider().to_owned(),
         ..read(&profile?)?
     })
+}
+
+/// A folder for one measurement. A session that fails to start leaves its file and never names it, so the folder goes.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(parent: &Path) -> Result<Self> {
+        static TAKEN: AtomicU32 = AtomicU32::new(0);
+        let number = TAKEN.fetch_add(1, Ordering::Relaxed);
+        let path = parent.join(format!("oxidant-operators-{}-{number}", std::process::id()));
+        std::fs::create_dir_all(&path)
+            .with_context(|| format!("cannot create {}", path.display()))?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        if let Err(error) = std::fs::remove_dir_all(&self.0) {
+            log::warn!("cannot remove {}: {error}", self.0.display());
+        }
+    }
 }
 
 fn run(detector: &mut PersonDetector) -> Result<()> {
@@ -233,7 +265,8 @@ mod tests {
             return;
         }
         let _turn = crate::model_turn();
-        let measured = measure("", Some("cpu")).unwrap();
+        let parent = tempfile::tempdir().unwrap();
+        let measured = measure_in(parent.path(), &model, Some("cpu")).unwrap();
         assert_eq!(measured.model, model_file_name(&model));
         assert_eq!(measured.provider, "cpu");
         assert!((1..=COUNTED_RUNS as u32).contains(&measured.runs));
@@ -257,15 +290,17 @@ mod tests {
             measured.run_us, measured.runs
         );
 
-        let prefix = format!("oxidant-operators-{}", std::process::id());
-        let left = std::fs::read_dir(std::env::temp_dir())
-            .unwrap()
-            .filter_map(Result::ok)
-            .any(|entry| entry.file_name().to_string_lossy().starts_with(&prefix));
-        assert!(
-            !left,
-            "ONNX Runtime's profile is still in the temporary folder"
-        );
+        assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_model_that_does_not_load_leaves_no_file_either() {
+        let parent = tempfile::tempdir().unwrap();
+        let model = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(model.path(), b"no model").unwrap();
+        let _turn = crate::model_turn();
+        assert!(measure_in(parent.path(), model.path().to_str().unwrap(), Some("cpu")).is_err());
+        assert_eq!(std::fs::read_dir(parent.path()).unwrap().count(), 0);
     }
 
     #[test]

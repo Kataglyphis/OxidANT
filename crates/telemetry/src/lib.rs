@@ -11,6 +11,7 @@ mod gpu_nvml;
 #[cfg(target_os = "windows")]
 pub mod gpu_wmi;
 mod machine_cpu;
+mod process_cpu;
 pub mod resource_monitor;
 mod threads;
 mod usage;

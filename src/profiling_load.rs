@@ -33,11 +33,19 @@ pub(crate) fn set_recording(on: bool) {
         return;
     }
     *locked(&LOAD) = Load::NONE;
-    let mut times = None;
+    let mut times: Option<ThreadTimes> = None;
     *sampling = Sampling::start(INTERVAL, true, move |usage| {
-        let times = times.get_or_insert_with(ThreadTimes::start);
-        times.refresh();
-        let threads = threads_of(times);
+        // The first sample names no thread: right after the start, one 10 ms tick would read as several cores.
+        let threads = match &mut times {
+            Some(times) => {
+                times.refresh();
+                threads_of(times)
+            }
+            None => {
+                times = Some(ThreadTimes::start());
+                Vec::new()
+            }
+        };
         let mut load = locked(&LOAD);
         load.samples.push(sample_of(probes::clock_us(), &usage));
         load.threads = threads;
@@ -49,6 +57,7 @@ pub(crate) fn drain() -> Vec<LoadSample> {
     std::mem::take(&mut locked(&LOAD).samples)
 }
 
+/// Empty until the second sample.
 pub(crate) fn threads() -> Vec<ThreadLoad> {
     locked(&LOAD).threads.clone()
 }
@@ -116,18 +125,29 @@ mod tests {
 
         set_recording(true);
         let mut samples = Vec::new();
+        let mut tables = Vec::new();
         let until = Instant::now() + Duration::from_secs(60);
         while samples.len() < 2 {
             assert!(Instant::now() < until, "no two samples within 60 s");
             std::thread::sleep(Duration::from_millis(50));
-            samples.extend(drain());
+            // One lock for both, so the table belongs to the sample.
+            let mut load = locked(&LOAD);
+            if !load.samples.is_empty() {
+                samples.append(&mut load.samples);
+                tables.push(load.threads.clone());
+            }
         }
-        let threads = threads();
+        let threads = tables.pop().unwrap();
         set_recording(false);
         stop.store(true, Ordering::Relaxed);
         busy.join().unwrap();
 
-        assert!(samples[0].at_us < samples[1].at_us);
+        // The probes' clock stands still in a release build.
+        assert_eq!(samples[0].at_us < samples[1].at_us, probes::ENABLED);
+        assert!(
+            tables.iter().all(Vec::is_empty),
+            "a table with the first sample"
+        );
         for sample in &samples {
             assert!(
                 (0.0..=100.0).contains(&sample.app_cpu),
@@ -140,7 +160,7 @@ mod tests {
         let busy = busy.expect("the busy thread");
         assert_eq!(busy.threads, 1);
         assert!(
-            busy.cpu_ms > 0.0 && busy.core_share > 1.0,
+            busy.cpu_ms > 0.0 && busy.core_share > 1.0 && busy.core_share < 110.0,
             "{}",
             busy.core_share
         );

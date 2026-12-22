@@ -93,7 +93,7 @@ fn read() -> Vec<ThreadTime> {
 
 /// The name stands in parentheses and may hold some itself; user and system time follow as fields 14 and 15.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn parse_stat(stat: &str) -> Option<(String, Duration)> {
+pub(crate) fn parse_stat(stat: &str) -> Option<(String, Duration)> {
     /// `USER_HZ`, the same on every architecture the family builds for.
     const TICK: Duration = Duration::from_millis(10);
     let (head, fields) = stat.rsplit_once(") ")?;
@@ -134,6 +134,13 @@ fn read() -> Vec<ThreadTime> {
     threads
 }
 
+/// FILETIME counts 100 ns.
+#[cfg(windows)]
+pub(crate) fn duration_of(time: windows_sys::Win32::Foundation::FILETIME) -> Duration {
+    let ticks = (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+    Duration::from_nanos(ticks * 100)
+}
+
 #[cfg(windows)]
 fn thread_time(id: u32) -> Option<ThreadTime> {
     use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, FILETIME};
@@ -141,12 +148,6 @@ fn thread_time(id: u32) -> Option<ThreadTime> {
         GetThreadDescription, GetThreadTimes, OpenThread, THREAD_QUERY_LIMITED_INFORMATION,
     };
 
-    // FILETIME counts 100 ns.
-    let time = |t: FILETIME| {
-        Duration::from_nanos(
-            ((u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)) * 100,
-        )
-    };
     // SAFETY: the handle is checked and closed, and the description is NUL-terminated and freed as its page asks.
     unsafe {
         let thread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, id);
@@ -172,7 +173,7 @@ fn thread_time(id: u32) -> Option<ThreadTime> {
         timed.then(|| ThreadTime {
             id,
             name,
-            cpu: time(kernel) + time(user),
+            cpu: duration_of(kernel) + duration_of(user),
         })
     }
 }

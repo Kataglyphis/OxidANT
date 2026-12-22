@@ -250,10 +250,12 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
 - [ ] **TP-W2.4: local text on Android** (L, ★★). `text_local_available` and the GenAI path are
       `cfg(any(target_os = "linux", windows))` (`src/api/text.rs`); widen them to Android once the image builds
       GenAI for Android (hub LAI-H6). Done when the APK on the emulator decodes the tiny model locally.
-- [ ] **TP-W5.3: Android detection on the chain ORT with XNNPACK** (L, ★★). The image's Android ORT in the Rust
-      core, `DetectionEvent`s to the plugin's appsink tee (OmniAccelerANT TP-W5.3); tract runs today. Done when the
-      emulator check reports the ORT backend on a test-pattern frame. The Rust side is in feat/tp-w5.3-android-chain-ort
-      (ORT beside the module, `auto` = XNNPACK then the CPU); left is the emulator run.
+- [b] **TP-W5.3: Android detection on the chain ORT with XNNPACK** (L, ★★). The image's Android ORT in the Rust
+      core, frames from the plugin's appsink tee (OmniAccelerANT TP-W5.3). Done when the emulator check reports the ORT
+      backend on a test-pattern frame. The Rust side is built (ORT beside the module, `auto` = XNNPACK then the CPU).
+      The emulator run of 2026-12-22 (OmniAccelerANT 51139575813) died while `libonnxruntime.so` loaded: the cpuinfo
+      inside fails where sysfs has more cores than an arm64 app reads in `/proc/cpuinfo` (ANTfrastructure#1033). Blocked
+      on the next run there, whose emulator has two cores.
 - [b] **TP-W3.7: a `tensorrt` device** (M, ★★). A `tensorrt` row beside `cuda` in the device parse
       (`crates/inference/src/person_detection/ort_backend.rs`) and `crates/inference/src/ort_plugin.rs`, on the hub's
       TensorRT plugin EP. Blocked on TP-W3.6. Done when a request by name registers it or fails by name, and a
