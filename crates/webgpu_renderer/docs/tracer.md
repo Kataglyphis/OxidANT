@@ -257,7 +257,8 @@ packed punctual lights, so a moved, animated or recoloured light counts; the env
 generation, which every `set_environment` and `clear_environment` bump; the sky pass's cube
 generation and mode, which a camera miss sees), on `reset_accumulation()`,
 after a shader reload, and after any frame that is not path traced. A material changes only with
-a new scene, which rebuilds the traced one. The RNG stream of a dispatch is its pixel index plus
+a new scene, which rebuilds the traced one. `render_shot` sets the buffer and its key aside (`TracedMean`), and F12's
+picture accumulates in one of its own size. It takes as many samples a pixel as the screen holds, in at most 64 frames. The RNG stream of a dispatch is its pixel index plus
 the samples accumulated before it times 2654435769, the C++ seed with samples for frames.
 
 **Depth and clouds.** Both kernels write the primary hit's NDC depth, through the raster's

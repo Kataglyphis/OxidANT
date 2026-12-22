@@ -21,6 +21,7 @@ mod record;
 mod reload;
 mod shadow;
 mod shadow_casters;
+mod shot;
 mod sky;
 mod streamed_texture;
 mod streaming;

@@ -11,8 +11,8 @@ use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
 use crate::render::tracer::modes::{
     accumulation_bytes, accumulation_limit, cloud_shadow_shape, plan, Accumulation,
-    AccumulationKey, AfterResolve, Kernel, TraceDispatch, TraceFrameUniforms, TraceLights,
-    TraceResolve, TracedFrame, TracedPasses,
+    AccumulationBuffer, AccumulationKey, AfterResolve, Kernel, TraceDispatch, TraceFrameUniforms,
+    TraceLights, TraceResolve, TracedFrame, TracedPasses,
 };
 use crate::render::tracer::{RenderMode, TraceSettings, TraceStatus, Tracer};
 use crate::scene::CpuScene;
@@ -43,6 +43,13 @@ impl TracedState {
             ..Self::default()
         }
     }
+}
+
+/// The path tracer's running mean, set aside: what it holds, and the buffer it is in.
+#[derive(Default)]
+pub(super) struct TracedMean {
+    accumulation: Accumulation,
+    buffer: Option<AccumulationBuffer>,
 }
 
 /// What decides which passes a frame times: the drawn mode, the raster path while it rasters, and its anti-aliasing.
@@ -172,6 +179,22 @@ impl ForwardRenderer {
     /// Starts the path tracer's mean over: the hook for anything that changes what it traces in place.
     pub fn reset_accumulation(&mut self) {
         self.traced.accumulation.reset();
+    }
+
+    /// Sets the path tracer's mean aside for `mean`; the next frame goes on from that one.
+    pub(super) fn exchange_traced_mean(
+        &mut self,
+        device: &wgpu::Device,
+        mean: TracedMean,
+    ) -> TracedMean {
+        let traced = &mut self.traced;
+        TracedMean {
+            accumulation: std::mem::replace(&mut traced.accumulation, mean.accumulation),
+            buffer: traced
+                .passes
+                .as_mut()
+                .and_then(|passes| passes.exchange_accumulation(device, mean.buffer)),
+        }
     }
 
     /// Before the frame's graph records: a frame other than a path-traced one drops the mean, a refused one says why.

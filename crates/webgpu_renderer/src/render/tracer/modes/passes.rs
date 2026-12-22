@@ -122,10 +122,15 @@ impl TracedSources<'static> {
     }
 }
 
-/// The accumulation of one output size and the groups that bind it.
-struct Target {
+/// One running mean per pixel of an output.
+pub struct AccumulationBuffer {
     size: (u32, u32),
-    accumulation: wgpu::Buffer,
+    buffer: wgpu::Buffer,
+}
+
+/// The accumulation the frames add to and the groups that bind it.
+struct Target {
+    accumulation: AccumulationBuffer,
     kernel_group: wgpu::BindGroup,
     resolve_group: wgpu::BindGroup,
 }
@@ -328,14 +333,25 @@ impl TracedPasses {
         dispatches: usize,
     ) -> Result<(), String> {
         let grown = self.tiles.reserve(&gpu.device, dispatches);
-        if grown || self.target.as_ref().is_none_or(|t| t.size != size) {
-            let accumulation = match self.target.take() {
-                Some(target) if target.size == size => target.accumulation,
-                _ => create_accumulation(&gpu.device, size)?,
+        let fits = |target: &Target| target.accumulation.size == size;
+        if grown || !self.target.as_ref().is_some_and(fits) {
+            let accumulation = match self.target.take().filter(fits) {
+                Some(target) => target.accumulation,
+                None => create_accumulation(&gpu.device, size)?,
             };
-            self.target = Some(self.bind(&gpu.device, size, accumulation));
+            self.target = Some(self.bind(&gpu.device, accumulation));
         }
         Ok(())
+    }
+
+    /// Sets the accumulation aside for `other`, one this returned earlier: the groups bind the tile slots of today.
+    pub fn exchange_accumulation(
+        &mut self,
+        device: &wgpu::Device,
+        other: Option<AccumulationBuffer>,
+    ) -> Option<AccumulationBuffer> {
+        let bound = other.map(|accumulation| self.bind(device, accumulation));
+        std::mem::replace(&mut self.target, bound).map(|target| target.accumulation)
     }
 
     /// Built per frame, which costs nothing beside a traced frame, so a swapped environment needs no invalidation.
@@ -356,7 +372,7 @@ impl TracedPasses {
         })
     }
 
-    fn bind(&self, device: &wgpu::Device, size: (u32, u32), accumulation: wgpu::Buffer) -> Target {
+    fn bind(&self, device: &wgpu::Device, accumulation: AccumulationBuffer) -> Target {
         let tile = wgpu::BufferBinding {
             buffer: &self.tiles.buffer,
             offset: 0,
@@ -367,7 +383,7 @@ impl TracedPasses {
             layout: &self.kernel_layout,
             entries: &[
                 buffer_entry(0, self.frame.as_entire_binding()),
-                buffer_entry(1, accumulation.as_entire_binding()),
+                buffer_entry(1, accumulation.buffer.as_entire_binding()),
                 buffer_entry(2, wgpu::BindingResource::Buffer(tile)),
             ],
         });
@@ -376,11 +392,10 @@ impl TracedPasses {
             layout: &self.resolve_layout,
             entries: &[
                 buffer_entry(0, self.frame.as_entire_binding()),
-                buffer_entry(1, accumulation.as_entire_binding()),
+                buffer_entry(1, accumulation.buffer.as_entire_binding()),
             ],
         });
         Target {
-            size,
             accumulation,
             kernel_group,
             resolve_group,
@@ -458,7 +473,6 @@ impl TileSlots {
     }
 }
 
-/// One running mean per pixel, or why this device cannot bind one that large.
 /// The largest accumulation `limits` let the kernels bind, in bytes.
 pub fn accumulation_limit(limits: &wgpu::Limits) -> u64 {
     limits
@@ -477,13 +491,14 @@ pub fn accumulation_bytes((width, height): (u32, u32), limit: u64) -> Result<u64
     Ok(bytes)
 }
 
-fn create_accumulation(device: &wgpu::Device, size: (u32, u32)) -> Result<wgpu::Buffer, String> {
+/// The accumulation of an output, or why this device cannot bind one that large.
+fn create_accumulation(
+    device: &wgpu::Device,
+    size: (u32, u32),
+) -> Result<AccumulationBuffer, String> {
     let bytes = accumulation_bytes(size, accumulation_limit(&device.limits()))?;
-    Ok(buffer_desc::storage_src(
-        device,
-        "traced_accumulation",
-        bytes.max(16),
-    ))
+    let buffer = buffer_desc::storage_src(device, "traced_accumulation", bytes.max(16));
+    Ok(AccumulationBuffer { size, buffer })
 }
 
 fn buffer_entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEntry<'_> {

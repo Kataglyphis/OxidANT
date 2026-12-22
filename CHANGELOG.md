@@ -114,6 +114,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The clouds march before the exposure and bloom rows on every frame, as in the C++ engine.
 - `temporal.rs` holds still, panned and moved edges to their exact coverage. `headless_render` takes `--temporal N`.
 
+### Fixed (2026-12-22, path-traced shots)
+
+- **F12 saved one noisy frame of a path-traced scene and started the screen's mean over.** `ForwardRenderer::render_shot` now
+  takes as many samples a pixel as the screen's mean holds, in at most 64 frames, and sets that mean aside meanwhile.
+  `kataglyphis_render_core::shot` holds the size and the frame count for both renderers; `cxx_bridge::frame_math::shot`
+  hands them to the C++ engine. A shot at the screen's size equals the screen byte for byte
+  (`a_path_traced_shot_is_as_clean_as_the_screen_and_leaves_its_mean`).
+
 ### Changed (2026-12-22, reversed depth)
 
 - **The camera's depth runs from 1 on the near plane to 0 on the far one**, in both renderers at once, since a float is

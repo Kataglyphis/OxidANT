@@ -1,7 +1,7 @@
 //! Which frames temporal anti-aliasing resolves, where in their pixels they sample, and whether what they draw changed.
 
 use glam::{Mat4, Vec4};
-use kataglyphis_render_core::temporal::{TemporalView, SHOT_FRAMES};
+use kataglyphis_render_core::temporal::TemporalView;
 
 use super::{ForwardRenderer, RasterPath};
 use crate::context::GpuContext;
@@ -9,7 +9,6 @@ use crate::render::clouds::{CloudParams, CloudSettings};
 use crate::render::gpu_timing::TimedPass;
 use crate::render::shadow_settings::ShadowSettings;
 use crate::render::tracer::{RenderMode, TraceSettings};
-use crate::scene::camera::OrbitCamera;
 
 /// What a frame draws but for its camera and its size, which [`TemporalView`] compares itself. A change this misses fades
 /// in over the frames a still picture's mean spans.
@@ -39,7 +38,7 @@ struct Drawn {
 
 /// A mean set aside: its last picture, and the view and the frame it belongs to.
 #[derive(Default)]
-struct Mean {
+pub(super) struct TemporalMean {
     history: Option<wgpu::Texture>,
     view: TemporalView,
     drawn: Option<Drawn>,
@@ -85,33 +84,15 @@ impl ForwardRenderer {
     }
 
     /// Sets the mean aside for `mean`; the next frame goes on from that one.
-    fn exchange_mean(&mut self, mean: Mean) -> Mean {
+    pub(super) fn exchange_temporal_mean(&mut self, mean: TemporalMean) -> TemporalMean {
         // The resolve's group reads the history, also where the targets keep their size.
         self.post.rebuild_needed = true;
         let state = &mut self.temporal_state;
-        Mean {
+        TemporalMean {
             history: self.post.temporal.exchange_history(mean.history),
             view: std::mem::replace(&mut state.view, mean.view),
             drawn: std::mem::replace(&mut state.drawn, mean.drawn),
         }
-    }
-
-    /// A picture off the screen, as F12 takes it, as [`Self::render_to_pixels`] returns it. It takes no time, so the
-    /// exposure stays; with temporal anti-aliasing it is a mean of its own, and the screen's goes on after it.
-    pub fn render_shot(
-        &mut self,
-        gpu: &GpuContext,
-        size: (u32, u32),
-        camera: &OrbitCamera,
-    ) -> anyhow::Result<Vec<u8>> {
-        let screen = self.exchange_mean(Mean::default());
-        let step = std::mem::take(&mut self.frame_delta_seconds);
-        let frames = if self.temporal_runs() { SHOT_FRAMES } else { 1 };
-        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-        let pixels = self.render_frames_to_pixels(gpu, size, camera, format, frames);
-        self.frame_delta_seconds = step;
-        self.exchange_mean(screen);
-        pixels
     }
 
     /// The resolve's uniforms, after everything that may still change what the frame draws.
@@ -165,6 +146,7 @@ mod tests {
 
     use super::*;
     use crate::render::ibl::EquirectImage;
+    use crate::scene::camera::OrbitCamera;
 
     type Edit = (&'static str, fn(&mut ForwardRenderer, &GpuContext));
 

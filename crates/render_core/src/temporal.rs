@@ -12,8 +12,6 @@ const MOVING_FRAMES: u32 = 10;
 const STILL_FRAMES: u32 = 16;
 /// While nothing changes at all. A later frame still counts one part in as many, so what changed unannounced fades in.
 const HELD_FRAMES: u32 = 64;
-/// The frames whose mean makes a picture off the screen, F12's in both renderers: one alone would be jagged.
-pub const SHOT_FRAMES: u32 = 16;
 /// How many frames after a change still hold the history to what they show, as one alone may miss a wrong one: beside an
 /// edge that has just come to lie there both its sides look right.
 const SETTLING_FRAMES: u32 = 16;

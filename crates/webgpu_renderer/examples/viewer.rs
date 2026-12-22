@@ -18,6 +18,7 @@ use kataglyphis_webgpu_renderer::app::library::EMBEDDED_SCENES;
 use kataglyphis_webgpu_renderer::app::loader::load_options_from_env;
 use kataglyphis_webgpu_renderer::asset::gltf_loader::load_gltf_slice_with;
 use kataglyphis_webgpu_renderer::render::forward::ShaderSources;
+use kataglyphis_webgpu_renderer::render::shot;
 use kataglyphis_webgpu_renderer::ui::ModelSource;
 use kataglyphis_webgpu_renderer::{
     AppSignal, GpuContext, HostCaps, Notice, OrbitCamera, StudioApp,
@@ -109,7 +110,7 @@ impl Viewer {
         let Some(app) = self.app.as_mut() else {
             return;
         };
-        let (width, height) = (1920u32, 1080u32);
+        let (width, height) = shot::SIZE;
         // The whole frame: no dock covers an offscreen shot, so the camera must not centre on the free rect.
         let camera = app.full_frame_camera();
         match app.renderer.render_shot(&app.gpu, (width, height), &camera) {

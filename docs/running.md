@@ -273,7 +273,8 @@ Low on a CPU one and High on a discrete one; the viewer starts at High. Nothing 
 Temporal AA averages the last frames, each sampled at another place in its pixels: up to 64 while the
 picture stands still, 10 while the camera moves. It runs in FXAA's place in the forward, deferred and
 ray-traced modes, off by default. The path tracer has a mean of its own. F12 averages 16 frames under it,
-`headless_render --temporal N` as many as it is told.
+`headless_render --temporal N` as many as it is told. A path-traced F12 takes as many samples a pixel as the screen's
+mean holds, in at most 64 frames. In both cases the screen's mean goes on after the shot.
 **VSync** is on (Fifo), as in the C++ engine; the Renderer tab's DISPLAY switch or the Render menu
 turns it off, which presents Mailbox where the surface offers it, else Immediate, else Fifo. The
 browser always presents in step with the display, so its switch stays on.

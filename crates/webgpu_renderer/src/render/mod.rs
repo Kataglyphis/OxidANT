@@ -29,6 +29,8 @@ pub mod quality;
 pub use kataglyphis_render_core::render_scale;
 // The settings moved to kataglyphis_render_core, which the C++ engine links without wgpu.
 pub use kataglyphis_render_core::shadow_settings;
+// F12's picture is the C++ engine's too.
+pub use kataglyphis_render_core::shot;
 pub mod ssao;
 pub mod temporal;
 pub mod texture;

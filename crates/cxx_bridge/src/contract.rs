@@ -32,7 +32,7 @@ const BRIDGE_FILES: [&str; 14] = [
 ];
 
 /// Everything C++ can call, over every file.
-const BRIDGED_FUNCTIONS: [&str; 58] = [
+const BRIDGED_FUNCTIONS: [&str; 59] = [
     "advanced",
     "another",
     "begin",
@@ -77,6 +77,7 @@ const BRIDGED_FUNCTIONS: [&str; 58] = [
     "restart",
     "sanitize",
     "setting_ranges",
+    "shot",
     "skip",
     "sky_off",
     "sky_table_size",

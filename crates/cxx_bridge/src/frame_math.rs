@@ -1,11 +1,12 @@
 //! The maths of a frame the C++ engine has no copy of, in the C++ namespace `kataglyphis::oxidant::frame_math`: the
-//! viewport remap, the lens, the Model tab's transform, the clouds' drift and the Sun's radius, each called at most once
-//! a frame.
+//! viewport remap, the lens, the Model tab's transform, the clouds' drift, the Sun's radius and F12's picture, each called
+//! at most once a frame.
 //! Matrices are column-major in WebGPU's clip space (Y up, depth 0..1); the engine's `FrameMath.cpp` negates Y for Vulkan.
 
 use kataglyphis_render_core::clouds::CloudSettings;
 use kataglyphis_render_core::lens;
 use kataglyphis_render_core::model_transform::ModelTransform;
+use kataglyphis_render_core::shot;
 use kataglyphis_render_core::sun;
 use kataglyphis_render_core::viewport::SceneViewport;
 
@@ -53,6 +54,14 @@ pub mod ffi {
         rotation_deg: [f32; 3],
     }
 
+    /// F12's picture: its size in pixels, and how many frames it averages.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct Shot {
+        width: u32,
+        height: u32,
+        frames: u32,
+    }
+
     extern "Rust" {
         /// `rect` as the renderer reads it and its remap.
         fn viewport_remap(rect: ViewportRect) -> ViewportRemap;
@@ -64,6 +73,8 @@ pub mod ffi {
         fn cloud_wind_offset(velocity: [f32; 3], time_s: f64) -> [f32; 3];
         /// The tangent of the angular radius of a Sun `angular_size` degrees across, clamped to the editor's range.
         fn sun_tan_radius(angular_size: f32) -> f32;
+        /// F12's picture under temporal anti-aliasing, or of a screen whose path-traced mean holds `screen_samples`.
+        fn shot(temporal: bool, screen_samples: u64, samples_per_frame: u32) -> Shot;
     }
 }
 
@@ -128,6 +139,20 @@ pub fn cloud_wind_offset(velocity: [f32; 3], time_s: f64) -> [f32; 3] {
 
 pub fn sun_tan_radius(angular_size: f32) -> f32 {
     guarded(|| sun::tan_radius(angular_size), nothing)
+}
+
+pub fn shot(temporal: bool, screen_samples: u64, samples_per_frame: u32) -> ffi::Shot {
+    guarded(
+        || {
+            let (width, height) = shot::SIZE;
+            ffi::Shot {
+                width,
+                height,
+                frames: shot::frames(temporal, screen_samples, samples_per_frame),
+            }
+        },
+        nothing,
+    )
 }
 
 fn viewport(rect: ffi::ViewportRect) -> SceneViewport {
@@ -246,6 +271,18 @@ mod tests {
             cloud_wind_offset([4.0, -2.0, 0.5], 10.0),
             [40.0, 236.0, 5.0]
         );
+    }
+
+    #[test]
+    fn the_shot_is_render_cores() {
+        for (temporal, samples, per_frame) in [(false, 0, 8), (true, 0, 8), (false, 40, 8)] {
+            let expected = ffi::Shot {
+                width: shot::SIZE.0,
+                height: shot::SIZE.1,
+                frames: shot::frames(temporal, samples, per_frame),
+            };
+            assert_eq!(shot(temporal, samples, per_frame), expected);
+        }
     }
 
     #[test]

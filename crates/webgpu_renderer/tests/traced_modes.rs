@@ -606,6 +606,50 @@ fn path_tracing_splits_a_frame_without_changing_its_mean() {
     assert!(mean < 1e-4, "the chunked mean drifted: {mean}");
 }
 
+/// F12's picture takes as many samples as the screen's mean holds: at the screen's size it is the screen's to the byte.
+/// The mean goes on as if there had been no shot, also after one that needed more dispatches than the slots it had.
+#[test]
+fn a_path_traced_shot_is_as_clean_as_the_screen_and_leaves_its_mean() {
+    const SIDE: u32 = 48;
+    const WIDE: (u32, u32) = (1025, 8);
+    let scene = asset("cube_on_plane.gltf");
+    let rig_of = || Rig::new(&scene, SIDE, OrbitCamera::default());
+    let (Some(mut rig), Some(mut undisturbed)) = (rig_of(), rig_of()) else {
+        return;
+    };
+    let mut screen = Vec::new();
+    for rig in [&mut rig, &mut undisturbed] {
+        rig.renderer.trace_settings = TraceSettings {
+            samples_per_pixel: 64,
+            max_bounces: 16,
+            furnace: None,
+        };
+        screen = rig.frames(RenderMode::PathTraced, 2);
+    }
+    assert!(
+        plan(WIDE, 64, 16, 0).len() > 64,
+        "the slots a renderer starts with"
+    );
+    for size in [(SIDE, SIDE), WIDE] {
+        let shot = rig
+            .renderer
+            .render_shot(&rig.gpu, size, &rig.camera)
+            .expect("the shot reads back");
+        assert_eq!(shot.len(), size.0 as usize * size.1 as usize * 4);
+        assert!(
+            size == WIDE || shot == screen,
+            "the shot is not the picture on the screen"
+        );
+    }
+    assert_eq!(rig.renderer.accumulated_samples(), 128, "the screen's mean");
+    let after = rig.frames(RenderMode::PathTraced, 1);
+    assert_eq!(rig.renderer.accumulated_samples(), 192);
+    assert!(
+        after == undisturbed.frames(RenderMode::PathTraced, 1),
+        "the shots changed the screen's mean"
+    );
+}
+
 /// A premise of the path tracer's mean, and how a test changes it.
 type Premise = (&'static str, fn(&mut Rig));
 
