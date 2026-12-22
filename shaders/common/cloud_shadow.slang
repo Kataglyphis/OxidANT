@@ -1,3 +1,4 @@
+import constants;
 import hdr_safe;
 import volumetric_clouds;
 
@@ -9,6 +10,10 @@ static const int CLOUD_SHADOW_EXTENT = 512;
 static const int CLOUD_SHADOW_WORKGROUP = 16;
 // A low sun's chord through the slab would take the march's 4x cap, and the map rebakes every frame the wind blows.
 static const int CLOUD_SHADOW_MAX_STEPS = 16;
+// The two-stream loss of diffuse light per unit of optical depth, 0.75 (1 - g) at the march's first g of 0.5.
+static const float CLOUD_SKY_LOSS = 0.375;
+// Rays per side of the grid the raster and ray-traced ambient reads the clouds along; the path tracer has its own rays.
+static const int CLOUD_SKY_RAYS = 3;
 
 // The map's orthographic frame: u and v span the plane facing the sun, centre and half_extent its rectangle there.
 struct CloudShadowSpace
@@ -75,6 +80,14 @@ float cloud_shadow_bilinear(ICloudShadowTexels texels, float2 position)
     return lerp(top, bottom, f.y);
 }
 
+// The whole box's optical depth on the sun's line through `position`.
+float cloud_sunward_depth(ICloudShadowTexels texels, Clouds cloud, float3 toLight, float3 position)
+{
+    float tau = cloud_shadow_bilinear(texels, cloud_shadow_texel_position(cloud_shadow_space(cloud, toLight), position));
+    // By its bits, as hdr_safe does, so a broken texel lights instead of poisoning the HDR target.
+    return is_finite(tau) && tau > 0.0 ? tau : 0.0;
+}
+
 // The sun's transmittance through the clouds to `position`: 1 exactly off the box's shadow, its share inside the box.
 float cloud_sun_transmittance(ICloudShadowTexels texels, Clouds cloud, float3 toLight, float3 position)
 {
@@ -84,8 +97,65 @@ float cloud_sun_transmittance(ICloudShadowTexels texels, Clouds cloud, float3 to
     // Only the chord between the point and the sun shades it; even density along the chord is assumed.
     float chord = oT.y - oT.x;
     float ahead = chord > 0.0 ? saturate((oT.y - max(oT.x, 0.0)) / chord) : 0.0;
-    float tau = cloud_shadow_bilinear(texels, cloud_shadow_texel_position(cloud_shadow_space(cloud, toLight), position));
-    // By its bits, as hdr_safe does, so a broken texel lights instead of poisoning the HDR target.
-    tau = is_finite(tau) && tau > 0.0 ? tau : 0.0;
-    return exp(-tau * ahead);
+    return exp(-cloud_sunward_depth(texels, cloud, toLight, position) * ahead);
+}
+
+// The sky's light arriving along unit `dir`: scattering passes most of it on, so it fades slower than the sun's beam.
+float cloud_sky_transmittance(ICloudShadowTexels texels, Clouds cloud, float3 toLight, float3 position, float3 dir)
+{
+    float2 oT;
+    if (!box_intersect(position, dir, cloud, oT))
+        return 1.0;
+    float start = max(oT.x, 0.0);
+    float ahead = oT.y - start;
+    // The sun's map stands in for the depth along `dir`, read at the chord's middle.
+    float3 middle = position + dir * (start + 0.5 * ahead);
+    float2 sunward;
+    if (!box_intersect(middle, toLight, cloud, sunward))
+        return 1.0;
+    float chord = max(sunward.y - sunward.x, 1e-6);
+    float tau = cloud_sunward_depth(texels, cloud, toLight, middle) * ahead / chord;
+    return 1.0 / (1.0 + CLOUD_SKY_LOSS * tau);
+}
+
+// An upward point's sky share behind a level sheet's corner; a rectangle's share is its corners' alternating sum.
+float cloud_corner_share(float2 corner, float height)
+{
+    float2 reach = sqrt(corner * corner + height * height);
+    float2 slope = corner / reach;
+    return (slope.x * atan(corner.y / reach.x) + slope.y * atan(corner.x / reach.y)) / (2.0 * PI);
+}
+
+// The sky's light a surface facing `n` keeps, exactly 1 under an empty box, which counts as a level sheet half way up.
+float cloud_ambient_transmittance(ICloudShadowTexels texels, Clouds cloud, float3 toLight, float3 position, float3 n)
+{
+    float top = cloud.offset.y + cloud.radius.y;
+    if (position.y >= top)
+        return 1.0;
+    // A height near 0 would scale the shares' rounding up; a hundredth of the box is out of sight.
+    float height = max(0.5 * (max(position.y, cloud.offset.y - cloud.radius.y) + top) - position.y, 0.01 * cloud.radius.y);
+    float2 lo = cloud.offset.xz - cloud.radius.xz - position.xz;
+    float2 hi = cloud.offset.xz + cloud.radius.xz - position.xz;
+    float share = cloud_corner_share(hi, height) - cloud_corner_share(float2(lo.x, hi.y), height)
+        - cloud_corner_share(float2(hi.x, lo.y), height) + cloud_corner_share(lo, height);
+    // Even steps in angle, so a wall's rays reach the horizon it faces.
+    float2 first = atan(lo / height);
+    float2 last = atan(hi / height);
+    float seen = 0.0;
+    float lost = 0.0;
+    for (int i = 0; i < CLOUD_SKY_RAYS * CLOUD_SKY_RAYS; i++)
+    {
+        float2 cell = (float2(float(i % CLOUD_SKY_RAYS), float(i / CLOUD_SKY_RAYS)) + 0.5) / float(CLOUD_SKY_RAYS);
+        float2 across = tan(lerp(first, last, cell));
+        float3 towards = float3(across.x, 1.0, across.y);
+        // The sheet's area in this step, as an upward surface's cosine sees it.
+        float2 stretch = 1.0 + across * across;
+        float reach = dot(towards, towards);
+        float weight = stretch.x * stretch.y / (reach * reach);
+        seen += weight;
+        // From the upward cosine to n's own, so clouds behind the surface take nothing.
+        float facing = max(dot(n, towards), 0.0);
+        lost += weight * facing * (1.0 - cloud_sky_transmittance(texels, cloud, toLight, position, normalize(towards)));
+    }
+    return 1.0 - saturate(share * lost / seen);
 }

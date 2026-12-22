@@ -34,6 +34,12 @@ def evaluate_cascade_visibility(i: Values) -> dict[str, list[float]]:
             rows, uv, depth, n, n_dot_l, bias_scale, sm.Vec(*i["texel"]), word(i, "radius"))),
         "find_cascade.cascade_plus_one": [sl.find_cascade(
             rows, sm.vec3(i["world"]), one(i, "view_depth"), sm.Vec(*i["splits"]), word(i, "count")) + 1],
+        "cascade_fade": flat(sl.cascade_fade(
+            one(i, "view_depth"), sm.Vec(*i["splits"]),
+            sl.select_cascade(one(i, "view_depth"), sm.Vec(*i["splits"]), word(i, "count")), word(i, "count"))),
+        "cascaded_visibility": flat(sl.cascaded_visibility(
+            rows, sm.vec3(i["world"]), one(i, "view_depth"), sm.Vec(*i["splits"]), word(i, "count"), n, n_dot_l,
+            bias_scale, sm.Vec(*i["texel"]), word(i, "radius"))),
     }
 
 
@@ -126,6 +132,9 @@ def cascade_visibility_cases() -> list[tuple[str, Values]]:
         ("a perspective light divides by w", {"row3": [0.0, 0.0, 0.1, 1.0], "world": [1.5, -2.0, 3.0]}),
         ("the first box misses, the second holds the point", {"world": [12.0, 2.0, 3.0]}),
         ("the second box misses, the third holds the point", {"world": [45.0, 2.0, 3.0], "view_depth": [15.0]}),
+        ("the end of the first slice fades into the second cascade", {"view_depth": [9.6]}),
+        ("the end of the second slice fades into the third cascade", {"view_depth": [28.7]}),
+        ("one cascade alone never fades", {"view_depth": [9.6], "count": [1]}),
         ("no box holds the point", {"world": [100.0, 2.0, 3.0]}),
         ("two cascades: the last box misses and nothing is coarser", {"world": [45.0, 2.0, 3.0],
                                                                       "view_depth": [15.0], "count": [2]}),
@@ -292,9 +301,11 @@ MODULES = [
         out("select_cascade", 1), out("cascade_hit.ndc", 2, CHAINED), out("cascade_hit.depth", 1, CHAINED),
         out("cascade_hit.inside", 1), out("cascade_bias", 1, SMOOTH), out("cascade_depth_slope.y_up", 2, CHAINED),
         out("cascade_visibility", 1, CHAINED), out("find_cascade.cascade_plus_one", 1),
+        out("cascade_fade", 1, CHAINED), out("cascaded_visibility", 1, CHAINED),
     ], evaluate_cascade_visibility, cascade_visibility_cases(), {
         "past the first split", "past the second split", "fewer cascades", "inside", "outside",
-        "receiver facing away", "a coarser cascade holds it", "no cascade holds it"}),
+        "receiver facing away", "a coarser cascade holds it", "no cascade holds it", "the last cascade fades into nothing",
+        "fading into the next cascade"}),
     Module("punctual_shadow", ports("row:4 major r:3 light:3 world:3 n:3 l:3 width"), [
         out("unpack_punctual_shadow.slot_plus_one", 1), out("unpack_punctual_shadow.range", 2, SMOOTH),
         out("punctual_shadow_depth", 1, CHAINED), out("punctual_shadow_face.face", 1),

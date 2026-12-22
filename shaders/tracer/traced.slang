@@ -64,9 +64,9 @@ TracedSegment camera_segment(float2 pixel)
 }
 
 // One path from a point jittered inside the pixel, over the tracer's scene.
-float3 trace_pixel_path(uint2 pixel, inout uint rng, inout PathDepth depth)
+float3 trace_pixel_path(uint2 pixel, inout PathRng rng, inout PathDepth depth)
 {
-    float2 jitter = float2(rng_next(rng), rng_next(rng));
+    float2 jitter = rng_next_pair(rng);
     TracerScene scene;
     return trace_path(scene, camera_segment(float2(pixel) + jitter), traceFrame.size.z, rng, depth);
 }
@@ -94,8 +94,8 @@ void cs_path_trace(uint3 id : SV_DispatchThreadID)
     float3 sum = float3(0.0);
     for (uint i = 0u; i < traceTile.samples.y; i++)
     {
-        // The sample's index in the mean picks its stream, so tiles and chunks never change what a pixel draws.
-        uint rng = path_rng_seed(index, traceTile.samples.z + i);
+        // The sample's index in the mean picks its numbers, so tiles and chunks never change what a pixel draws.
+        PathRng rng = path_rng_seed(index, traceTile.samples.z + i);
         sum += hdr_safe(trace_pixel_path(pixel, rng, probe));
         probe.wanted = false;
     }

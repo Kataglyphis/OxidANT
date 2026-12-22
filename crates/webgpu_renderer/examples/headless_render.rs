@@ -6,14 +6,47 @@
 //!   angles (yaw -90 looks along -Z, pitch above the horizon), instead of the orbit around the origin;
 //! - `--fov DEG --near N --far F`: the projection;
 //! - `--skybox DIR`: the six cube faces in DIR as the sky and the image-based light, as the app loads them;
-//! - `--plain-post`: bloom, SSAO, dither and FXAA off and a fixed exposure of 0 EV.
+//! - `--plain-post`: bloom, SSAO, dither and FXAA off and a fixed exposure of 0 EV;
+//! - `--mode forward|deferred|raytraced|pathtraced`: how the scene is drawn, forward by default;
+//! - `--samples N --bounces N`: a path-traced pixel's paths, over as many frames as they take, and their longest length.
+
+use std::sync::Arc;
+use std::time::Duration;
 
 use glam::Vec3;
 use kataglyphis_webgpu_renderer::asset::skybox::CubemapFaces;
+use kataglyphis_webgpu_renderer::render::forward::RasterPath;
 use kataglyphis_webgpu_renderer::render::fxaa::FxaaMode;
+use kataglyphis_webgpu_renderer::render::tracer::modes::SAMPLES_PER_PIXEL;
+use kataglyphis_webgpu_renderer::render::tracer::{RenderMode, TraceSettings};
+use kataglyphis_webgpu_renderer::scene::CpuScene;
 use kataglyphis_webgpu_renderer::{
     load_gltf, EquirectImage, ForwardRenderer, GpuContext, OrbitCamera,
 };
+
+/// The four ways either renderer draws a scene.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Mode {
+    #[default]
+    Forward,
+    Deferred,
+    RayTraced,
+    PathTraced,
+}
+
+impl Mode {
+    fn parse(name: &str) -> anyhow::Result<Self> {
+        Ok(match name {
+            "forward" => Self::Forward,
+            "deferred" => Self::Deferred,
+            "raytraced" => Self::RayTraced,
+            "pathtraced" => Self::PathTraced,
+            _ => anyhow::bail!(
+                "--mode takes forward, deferred, raytraced or pathtraced, not {name:?}"
+            ),
+        })
+    }
+}
 
 #[derive(Default)]
 struct Options {
@@ -26,6 +59,9 @@ struct Options {
     far: Option<f32>,
     skybox: Option<String>,
     plain_post: bool,
+    mode: Mode,
+    samples: Option<u32>,
+    bounces: Option<u32>,
 }
 
 fn number(flag: &str, value: Option<String>) -> anyhow::Result<f32> {
@@ -33,6 +69,14 @@ fn number(flag: &str, value: Option<String>) -> anyhow::Result<f32> {
     value
         .parse()
         .map_err(|_| anyhow::anyhow!("{flag}: {value} is not a number"))
+}
+
+fn count(flag: &str, value: Option<String>) -> anyhow::Result<u32> {
+    let value = value.ok_or_else(|| anyhow::anyhow!("{flag} needs a value"))?;
+    match value.parse() {
+        Ok(n) if n > 0 => Ok(n),
+        _ => anyhow::bail!("{flag}: {value} is not a positive whole number"),
+    }
 }
 
 fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Options> {
@@ -63,6 +107,9 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Optio
                     Some(dir.ok_or_else(|| anyhow::anyhow!("--skybox needs a value"))?);
             }
             "--plain-post" => options.plain_post = true,
+            "--mode" => options.mode = Mode::parse(&args.next().unwrap_or_default())?,
+            "--samples" => options.samples = Some(count("--samples", args.next())?),
+            "--bounces" => options.bounces = Some(count("--bounces", args.next())?),
             flag if flag.starts_with("--") => anyhow::bail!("unknown option {flag}"),
             _ => options.positional.push(arg),
         }
@@ -126,6 +173,49 @@ fn apply_look(
     Ok(())
 }
 
+/// `samples` as the frames that accumulate them and each frame's share, which the settings cap; rounded up to whole frames.
+fn split_samples(samples: u32) -> (u32, u32) {
+    let per_frame = samples.min(*SAMPLES_PER_PIXEL.end());
+    (samples.div_ceil(per_frame), per_frame)
+}
+
+/// The mode's switches; a traced one also builds the traced scene, so the first frame already traces.
+/// Returns the frames to draw.
+fn apply_mode(
+    renderer: &mut ForwardRenderer,
+    gpu: &GpuContext,
+    options: &Options,
+    scene: CpuScene,
+) -> anyhow::Result<u32> {
+    renderer.raster_path = match options.mode {
+        Mode::Deferred => RasterPath::Deferred,
+        _ => RasterPath::Forward,
+    };
+    renderer.render_mode = match options.mode {
+        Mode::Forward | Mode::Deferred => return Ok(1),
+        Mode::RayTraced => RenderMode::RayTraced,
+        Mode::PathTraced => RenderMode::PathTraced,
+    };
+    let defaults = TraceSettings::default();
+    let (frames, samples_per_pixel) =
+        split_samples(options.samples.unwrap_or(defaults.samples_per_pixel));
+    renderer.trace_settings = TraceSettings {
+        samples_per_pixel,
+        max_bounces: options.bounces.unwrap_or(defaults.max_bounces),
+        ..defaults
+    };
+    renderer.set_trace_source(Arc::new(scene));
+    let built = renderer
+        .tracer_mut()
+        .finish_build(gpu, Duration::from_secs(600));
+    anyhow::ensure!(built, "the traced scene: {:?}", renderer.trace_status());
+    Ok(if options.mode == Mode::PathTraced {
+        frames
+    } else {
+        1
+    })
+}
+
 fn main() -> anyhow::Result<()> {
     env_logger::init();
     let options = parse_options(std::env::args().skip(1))?;
@@ -164,8 +254,16 @@ fn main() -> anyhow::Result<()> {
         renderer.set_animation_time(0.0);
     }
     apply_look(&mut renderer, &gpu, &options)?;
+    let frames = apply_mode(&mut renderer, &gpu, &options, scene)?;
 
-    let pixels = renderer.render_to_pixels(&gpu, width, height, &camera_of(&options))?;
+    let camera = camera_of(&options);
+    let mut pixels = renderer.render_to_pixels(&gpu, width, height, &camera)?;
+    for _ in 1..frames {
+        pixels = renderer.render_to_pixels(&gpu, width, height, &camera)?;
+    }
+    if options.mode == Mode::PathTraced {
+        println!("{} samples per pixel", renderer.accumulated_samples());
+    }
     image::save_buffer(&output, &pixels, width, height, image::ColorType::Rgba8)?;
     println!("wrote {output} ({width}x{height})");
     Ok(())
@@ -193,6 +291,21 @@ mod tests {
         assert!(parse(&["--yaw", "-90"]).is_err());
         assert!(parse(&["--pitch", "5"]).is_err());
         assert!(parse(&["model.gltf", "out.png"]).is_ok());
+    }
+
+    #[test]
+    fn a_mode_and_its_counts_parse_or_say_why_not() {
+        let options =
+            parse(&["--mode", "pathtraced", "--samples", "64", "--bounces", "5"]).unwrap();
+        assert_eq!(options.mode, Mode::PathTraced);
+        assert_eq!((options.samples, options.bounces), (Some(64), Some(5)));
+        assert_eq!(split_samples(1), (1, 1));
+        assert_eq!(split_samples(64), (1, 64));
+        assert_eq!(split_samples(1000), (16, 64), "rounded up to whole frames");
+        assert_eq!(parse(&[]).unwrap().mode, Mode::Forward);
+        for bad in [["--mode", "raster"], ["--samples", "0"], ["--bounces", "x"]] {
+            assert!(parse(&bad).is_err(), "{bad:?} parsed");
+        }
     }
 
     #[test]

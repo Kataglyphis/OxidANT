@@ -8,7 +8,7 @@ use glam::camera::rh::view::look_at_mat4;
 use glam::{Mat4, Vec3};
 
 use crate::orbit_camera::OrbitCamera;
-use crate::shader_limits::CASCADE_COUNT;
+use crate::shader_limits::{CASCADE_COUNT, CASCADE_FADE_PERCENT};
 use crate::shadow_settings::ShadowSettings;
 
 /// The C++ `snapZPadding`: room along the light in front of and behind every slice.
@@ -90,7 +90,7 @@ pub fn fit_cascades(
         let corners = slice_corners(
             camera_to_world,
             (tan_half, lens.aspect.max(1e-6)),
-            edges[slice],
+            slice_near(&edges, slice),
             edges[slice + 1],
         );
         let (matrix, bias_scale) =
@@ -130,6 +130,19 @@ pub(crate) fn split_distances(
         *edge = lambda * log_split + (1.0 - lambda) * uniform_split;
     }
     edges
+}
+
+/// Where a slice's box starts: a later one reaches back over the band `cascade_fade` blends it in.
+fn slice_near(edges: &[f32; CASCADE_COUNT + 1], slice: usize) -> f32 {
+    match slice.checked_sub(1) {
+        Some(before) => {
+            let fade = CASCADE_FADE_PERCENT as f32 / 100.0;
+            // The shader measures the first slice from the eye, not from the near plane.
+            let start = if before == 0 { 0.0 } else { edges[before] };
+            edges[slice] - (edges[slice] - start) * fade
+        }
+        None => edges[0],
+    }
 }
 
 /// The eight world-space corners of the camera frustum between view depths `near` and `far`.

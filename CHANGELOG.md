@@ -13,6 +13,35 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-22, better shared lighting for both renderers)
+
+- **The clouds dim the sky's light too**, in every mode. `cloud_shadow.slang` gains `cloud_sky_transmittance`, a ray's
+  loss read from the sun's map, and `cloud_ambient_transmittance`, the box's share of a surface's sky in closed form
+  times that loss along nine rays, each weighted by the surface's cosine. `ITracedScene::bounce_sky` takes the ray's
+  origin. An empty box, or one behind the surface, changes no pixel.
+- **Shadow cascades fade into each other** over the last `CASCADE_FADE_PERCENT` (10) of a slice, so the coarser map's
+  softer edge no longer starts at a line. `cascaded_visibility` over an `ICascadeMap` is the one lookup both renderers
+  call, and `render_core::cascades` widens each later box to hold the band.
+- `headless_render` takes `--mode forward|deferred|raytraced|pathtraced`, `--bounces` and `--samples`, which accumulates
+  over as many frames as it takes, so a converged reference is one command.
+
+### Changed (2026-12-22, the path tracers' sampler)
+
+- **An Owen-scrambled Sobol sequence replaces the PCG stream** in `path_estimator.slang`: `PathRng` holds a pixel's
+  seed, sample index and dimension, and `rng_next_pair` draws two stratified numbers; one pair picks a bounce's lobe and
+  its direction. On Dinosaurs (360x240, 6 bounces, two unrelated seeds each) the noise variance falls by 24 % at 4 samples
+  per pixel, 28 % at 16 and 33 % at 64, and is the same at 1024; a frame costs the same time.
+- **Punctual lights are picked by what each would add unshadowed** (resampled importance sampling over at most 16
+  candidates) instead of uniformly, so a dim far light no longer takes the bright near one's samples.
+- `cxx_bridge::parity` is `frame_math`: the C++ engine now calls it for its lens, viewport remap, model transform and
+  the clouds' drift (`cloud_wind_offset`) instead of testing copies against it.
+
+### Fixed (2026-12-22, two gaps the bridge work found)
+
+- The bridge contract's checker split declarations at the `;` inside an array type, so a bridged function with an
+  `[f32; 3]` parameter was never checked.
+- `CloudSettings::wind_offset` could return -0 or the full period; both are now 0, as the C++ engine had it.
+
 ### Fixed (2026-12-21, the local Windows container build uses sccache)
 
 - `Build-RustAll.ps1` and `Test-RustAll.ps1` never set `RUSTC_WRAPPER`, so a local build in the Windows

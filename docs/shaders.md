@@ -139,6 +139,12 @@ one texel with `light_optical_depth`, at most `CLOUD_SHADOW_MAX_STEPS` steps. `c
 texels by hand, since core WebGPU filters no r32float. Off the shadow it returns 1 exactly. Inside the box only the
 chord ahead of the point counts. A non-finite texel lights. The path tracers call it through
 `ITracedScene::sun_transmittance`, in `sun_light_sample`. Raster multiplies the cascades' visibility by it.
+The same map dims the sky's light. `cloud_sky_transmittance` rescales the map's depth at a ray's middle to that ray's
+chord. It takes the two-stream loss for diffuse light, `1 / (1 + 0.375 tau)`. `ITracedScene::bounce_sky` applies it to a
+bounce that misses. The raster and ray-traced ambient takes `cloud_ambient_transmittance`. That is the box's share of the
+sky in closed form (`cloud_corner_share`) times the loss along nine rays to the box. The surface's own cosine weights each
+ray. The box counts as a level sheet overhead, where the result is within 0.05 of the path tracer's sum. A wall beside a
+tall box keeps too much sky.
 
 `shaders/common/shadow_pcf.slang` is the directional shadows' PCF kernel for both
 renderers. `pcf_visibility` compares each tap at the receiver plane's depth
@@ -161,7 +167,9 @@ the grid's edge, and returns its list. It returns every light when the grid has 
 `shaders/common/cascade_visibility.slang` is the sun's cascades over it for both renderers: `select_cascade` by the view
 depth, `cascade_hit` (the map uv through `fullscreen_ndc_to_uv`, so each target reads the rows its shadow pass
 rasterised), `find_cascade` (the selected cascade, else the first coarser one whose box holds the point, each
-renderer's light matrices behind an `ICascadeSpaces`; none counts as lit), `cascade_bias` and `cascade_visibility`. `shaders/common/punctual_shadow.slang`'s `punctual_shadow_visibility` is both renderers'
+renderer's light matrices behind an `ICascadeSpaces`; none counts as lit), `cascade_bias` and `cascade_visibility`. Both lit
+passes call `cascaded_visibility` over an `ICascadeMap`. Across the last `CASCADE_FADE_PERCENT` of a slice `cascade_fade`
+blends into the next cascade. `render_core::cascades` widens that cascade's box to hold the band. `shaders/common/punctual_shadow.slang`'s `punctual_shadow_visibility` is both renderers'
 five-tap cube shadow behind an `IPunctualShadowTaps`: this renderer's 2D face array through
 `punctual_shadow_face_coord`, the C++ engine's cube array. `shaders/common/surface_lighting.slang` holds the
 `SurfacePoint`, its f0, how its terms combine (the sun shadowed by strength, then punctual, ambient and
@@ -196,7 +204,8 @@ would any patch within 10 degrees that outshines its ring three times, a window 
 drawn sky keeps its sun: the sky pass, the path tracers' camera misses and the clouds' ambient never read the bake.
 
 `shaders/common/path_estimator.slang` is both path tracers' estimator, ported from the
-C++ `path_tracing.slang`: the PCG RNG and its per-pixel seed, Russian roulette,
+C++ `path_tracing.slang`: the sampler (`PathRng`, an Owen-scrambled Sobol sequence whose first two dimensions are
+stratified together, scrambled anew per pixel and per pair of numbers), Russian roulette,
 the branchless orthonormal basis, visible-normal GGX sampling and its density,
 the lobe probability and `sample_bounce`, which picks a lobe, draws the next
 direction and weights it by `brdf_sampled` over the mixture's density. It names

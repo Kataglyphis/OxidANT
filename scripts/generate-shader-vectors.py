@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 import shader_model as sm
+import shader_model_estimator as se
 import shader_model_lighting as sl
 import shader_vectors_clouds
 import shader_vectors_lighting
@@ -186,28 +187,35 @@ def evaluate_noise(i: Values) -> dict[str, list[float]]:
 
 
 def evaluate_path_estimator(i: Values) -> dict[str, list[float]]:
-    rng = word(i, "rng")
-    drawn, drawn_rng = sm.rng_next(rng)
-    alive, kept, roulette_rng = sm.russian_roulette_survives(word(i, "bounce"), sm.vec3(i["throughput"]), rng)
-    t, b = sm.orthonormal_basis(sm.vec3(i["n"]))
-    direction, weight, bounce_rng = sm.sample_bounce(surface(i, l="none"), sm.vec3(i["face_normal"]), rng)
+    rng = se.PathRng(*(int(w) for w in i["rng"]))
+    seeded = se.path_rng_seed(word(i, "pixel_index"), word(i, "stream"))
+    drawn, drawn_rng = se.rng_next(rng)
+    pair, pair_rng = se.rng_next_pair(rng)
+    alive, kept, roulette_rng = se.russian_roulette_survives(word(i, "bounce"), sm.vec3(i["throughput"]), rng)
+    t, b = se.orthonormal_basis(sm.vec3(i["n"]))
+    direction, weight, bounce_rng = se.sample_bounce(surface(i, l="none"), sm.vec3(i["face_normal"]), rng)
     n_dot_v, alpha = one(i, "n_dot_v"), one(i, "alpha")
     return {
-        "path_rng_seed": flat(sm.path_rng_seed(word(i, "pixel_index"), word(i, "stream"))),
+        "mix_bits": flat(se.mix_bits(word(i, "pixel_index"))),
+        "owen_scramble": flat(se.owen_scramble(rng.index, rng.seed)),
+        "sobol_second": flat(se.sobol_second(rng.index)),
+        "path_rng_seed": flat(seeded.seed, seeded.index, seeded.dimension),
         "rng_next": flat(drawn),
-        "rng_next.state": flat(drawn_rng),
+        "rng_next.dimension": flat(drawn_rng.dimension),
+        "rng_next_pair": flat(pair),
+        "rng_next_pair.dimension": flat(pair_rng.dimension),
         "russian_roulette_survives": flat(alive),
         "russian_roulette_survives.throughput": flat(kept),
-        "russian_roulette_survives.rng": flat(roulette_rng),
+        "russian_roulette_survives.dimension": flat(roulette_rng.dimension),
         "orthonormal_basis.t": flat(t),
         "orthonormal_basis.b": flat(b),
-        "sample_ggx_visible_normal": flat(sm.sample_ggx_visible_normal(sm.vec3(i["local_v"]), alpha, sm.Vec(*i["u"]))),
-        "ggx_visible_normal_pdf": flat(sm.ggx_visible_normal_pdf(n_dot_v, one(i, "n_dot_h"), alpha)),
+        "sample_ggx_visible_normal": flat(se.sample_ggx_visible_normal(sm.vec3(i["local_v"]), alpha, sm.Vec(*i["u"]))),
+        "ggx_visible_normal_pdf": flat(se.ggx_visible_normal_pdf(n_dot_v, one(i, "n_dot_h"), alpha)),
         "specular_lobe_probability": flat(
-            sm.specular_lobe_probability(sm.vec3(i["albedo"]), one(i, "metallic"), sm.vec3(i["f0"]), n_dot_v)),
+            se.specular_lobe_probability(sm.vec3(i["albedo"]), one(i, "metallic"), sm.vec3(i["f0"]), n_dot_v)),
         "sample_bounce.direction": flat(direction),
         "sample_bounce.weight": flat(weight),
-        "sample_bounce.rng": flat(bounce_rng),
+        "sample_bounce.dimension": flat(bounce_rng.dimension),
     }
 
 
@@ -356,7 +364,7 @@ def noise_cases() -> list[tuple[str, Values]]:
 
 def path_estimator_cases() -> list[tuple[str, Values]]:
     base: Values = {
-        "pixel_index": [0], "stream": [3], "rng": [12345], "bounce": [4], "throughput": [0.5, 0.5, 0.5],
+        "pixel_index": [0], "stream": [3], "rng": [12345, 3, 0], "bounce": [4], "throughput": [0.5, 0.5, 0.5],
         "n": unit(0.2, 1.0, -0.1), "face_normal": [0.0, 1.0, 0.0], "v": unit(0.0, 1.0, 1.0),
         "albedo": [0.8, 0.2, 0.1], "metallic": [0.5], "roughness": [0.4], "f0": [0.42, 0.12, 0.07],
         "local_v": [0.0, 0.6, 0.8], "alpha": [0.16], "u": [0.3, 0.6], "n_dot_v": [0.8], "n_dot_h": [0.95],
@@ -364,11 +372,11 @@ def path_estimator_cases() -> list[tuple[str, Values]]:
     white = [0.9, 0.9, 0.9]
     rows: list[tuple[str, Values]] = [
         ("the retired dual-target guard's surface", {}),
-        ("a pixel and a stream that wrap the seed", {"pixel_index": [4000000000], "stream": [7], "rng": [0]}),
-        ("the largest rng state", {"rng": [4294967295], "pixel_index": [1920 * 1080 - 1]}),
+        ("a pixel and a stream that wrap the seed", {"pixel_index": [4000000000], "stream": [7], "rng": [0, 0, 0]}),
+        ("the largest seed, sample and a late dimension", {"rng": [4294967295, 4294967295, 77], "pixel_index": [1920 * 1080 - 1]}),
         ("roulette waits for the fourth segment", {"bounce": [2], "throughput": [0.01, 0.01, 0.01]}),
-        ("roulette ends a dim path", {"throughput": [0.01, 0.02, 0.03], "rng": [7]}),
-        ("roulette keeps a bright path and reweights it", {"throughput": [2.0, 1.0, 0.5], "rng": [99]}),
+        ("roulette ends a dim path", {"throughput": [0.01, 0.02, 0.03], "rng": [4, 3, 0]}),
+        ("roulette keeps a bright path and reweights it", {"throughput": [2.0, 1.0, 0.5], "rng": [1, 3, 0]}),
         ("a normal facing down takes the other basis", {"n": [0.0, 0.0, -1.0], "face_normal": [0.0, 0.0, -1.0],
                                                        "v": unit(0.3, 0.1, -1.0)}),
         ("a normal in the z = 0 plane", {"n": [1.0, 0.0, 0.0], "face_normal": [1.0, 0.0, 0.0], "v": unit(1.0, 0.5, 0.2)}),
@@ -376,17 +384,17 @@ def path_estimator_cases() -> list[tuple[str, Values]]:
         ("visible normals at a grazing view and a tiny alpha", {"local_v": unit(0.99, 0.0, 0.05), "alpha": [0.002],
                                                                "n_dot_v": [0.05], "n_dot_h": [0.99]}),
         ("visible normals at alpha one", {"local_v": unit(-0.4, 0.3, 0.6), "alpha": [1.0], "u": [0.95, 0.05]}),
-        ("a metal bounces into its specular lobe", {"metallic": [1.0], "albedo": [0.95, 0.64, 0.54], "rng": [5]}),
-        ("a white dielectric bounces into its diffuse lobe", {"metallic": [0.0], "albedo": white, "rng": [31]}),
+        ("a metal bounces into its specular lobe", {"metallic": [1.0], "albedo": [0.95, 0.64, 0.54], "rng": [62, 3, 0]}),
+        ("a white dielectric bounces into its diffuse lobe", {"metallic": [0.0], "albedo": white, "rng": [4, 3, 0]}),
         ("a bounce below the face normal ends the path", {"face_normal": [0.0, -1.0, 0.0], "metallic": [0.0],
-                                                         "albedo": white, "rng": [31]}),
+                                                         "albedo": white, "rng": [4, 3, 0]}),
     ]
     draw = Draw(3)
     for index in range(6):
         n = draw.direction()
         local_v = draw.direction([0.0, 0.0, 1.0])
         rows.append((f"seeded surface {index}", {
-            "pixel_index": [draw.whole(0, 1 << 22)], "stream": [draw.whole(0, 64)], "rng": [draw.whole(0, 1 << 32)],
+            "pixel_index": [draw.whole(0, 1 << 22)], "stream": [draw.whole(0, 64)], "rng": [draw.whole(0, 1 << 32), draw.whole(0, 1 << 16), draw.whole(0, 40)],
             "bounce": [draw.whole(0, 9)], "throughput": draw.nums(0.0, 1.5), "n": n, "face_normal": n,
             "v": draw.direction(n), "albedo": draw.nums(0.0, 1.0), "metallic": [draw.num(0.0, 1.0)],
             "roughness": [draw.num(0.05, 1.0)], "f0": draw.nums(0.02, 1.0), "local_v": local_v,
@@ -628,17 +636,19 @@ MODULES = [
         out("taylorInvSqrt", 4, SMOOTH), out("snoise", 1, (2e-5, 0.0)), out("fbm", 1, (1e-4, 0.0)),
     ], evaluate_noise, noise_cases(), {"no octave"}),
     Module("path_estimator", ports(
-        "pixel_index/u32 stream/u32 rng/u32 bounce/u32 throughput:3 n:3 face_normal:3 v:3 albedo:3 metallic roughness "
+        "pixel_index/u32 stream/u32 rng:3/u32 bounce/u32 throughput:3 n:3 face_normal:3 v:3 albedo:3 metallic roughness "
         "f0:3 local_v:3 alpha u:2 n_dot_v n_dot_h"), [
-        out("path_rng_seed", 1), out("rng_next", 1, (1e-7, 1e-6)), out("rng_next.state", 1),
+        out("mix_bits", 1), out("owen_scramble", 1), out("sobol_second", 1), out("path_rng_seed", 3),
+        out("rng_next", 1, (1e-7, 1e-6)), out("rng_next.dimension", 1), out("rng_next_pair", 2, (1e-7, 1e-6)),
+        out("rng_next_pair.dimension", 1),
         out("russian_roulette_survives", 1), out("russian_roulette_survives.throughput", 3, SMOOTH),
-        out("russian_roulette_survives.rng", 1), out("orthonormal_basis.t", 3, SMOOTH),
+        out("russian_roulette_survives.dimension", 1), out("orthonormal_basis.t", 3, SMOOTH),
         out("orthonormal_basis.b", 3, SMOOTH), out("sample_ggx_visible_normal", 3, CHAINED),
         out("ggx_visible_normal_pdf", 1, SMOOTH), out("specular_lobe_probability", 1, SMOOTH),
-        out("sample_bounce.direction", 3, CHAINED), out("sample_bounce.weight", 3, CHAINED), out("sample_bounce.rng", 1),
+        out("sample_bounce.direction", 3, CHAINED), out("sample_bounce.weight", 3, CHAINED), out("sample_bounce.dimension", 1),
     ], evaluate_path_estimator, path_estimator_cases(), {
         "roulette not yet", "roulette ends the path", "roulette keeps the path", "view along the normal",
-        "specular lobe", "diffuse lobe", "the path ends below a surface"}),
+        "specular lobe", "diffuse lobe", "the path ends below a surface", "a pair skips a dimension"}),
     Module("hdr_safe", ports("radiance:3/u32"), [out("hdr_safe", 3, SMOOTH), out("is_finite", 3)], evaluate_hdr_safe, hdr_safe_cases(), {
         "NaN zeroed", "negative zeroed", "infinity capped", "capped at HDR_MAX"}),
     Module("aces", ports("radiance:3 display:3 encoded:3"), [

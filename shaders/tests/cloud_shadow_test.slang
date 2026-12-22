@@ -52,6 +52,7 @@ void cloud_shadow_test_main(uint3 tid : SV_DispatchThreadID)
     RampTexels texels;
     texels.ramp = inputs.f32x3();
     texels.broken = inputs.u32();
+    float3 dir = inputs.f32x3();
 
     VectorOutputs outputs = vector_outputs(tid.x);
     CloudShadowSpace space = cloud_shadow_space(cloud, toLight);
@@ -65,5 +66,9 @@ void cloud_shadow_test_main(uint3 tid : SV_DispatchThreadID)
     RampTexels ramp = texels;
     ramp.broken = 0u;
     outputs.put(cloud_shadow_bilinear(ramp, cloud_shadow_texel_position(space, position)));
+    outputs.put(cloud_sunward_depth(texels, cloud, toLight, position));
     outputs.put(cloud_sun_transmittance(texels, cloud, toLight, position));
+    outputs.put(cloud_sky_transmittance(texels, cloud, toLight, position, dir));
+    outputs.put(cloud_corner_share(position.xz - cloud.offset.xz, 1.0 + abs(position.y)));
+    outputs.put(cloud_ambient_transmittance(texels, cloud, toLight, position, dir));
 }

@@ -104,6 +104,33 @@ fn every_visible_point_within_the_distance_lies_in_the_cascade_it_selects() {
 }
 
 #[test]
+fn the_next_cascade_holds_every_visible_point_of_the_band_it_fades_in_over() {
+    let camera = camera();
+    for lambda in [0.0, 0.5, 1.0] {
+        let fit = fit_cascades(
+            &CascadeLens::of(&camera, ASPECT),
+            LIGHT,
+            &settings(3, 60.0, lambda),
+            None,
+        );
+        for (next, start) in [(1, 0.0), (2, fit.splits[0])] {
+            let split = fit.splits[next - 1];
+            let band = (split - start) * CASCADE_FADE_PERCENT as f32 / 100.0;
+            for step in 0..=8 {
+                let depth = split - band * step as f32 / 8.0;
+                for ndc in [(-0.99, -0.99), (0.99, 0.99), (-0.99, 0.99), (0.99, -0.99)] {
+                    let world = through_lens(&camera, ndc, depth);
+                    assert!(
+                        covers(fit.matrices[next], world),
+                        "lambda {lambda}: cascade {next} misses {ndc:?} at depth {depth}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn the_colosseum_ground_does_not_spread_the_near_cascade_over_8_km() {
     let camera = OrbitCamera {
         target: Vec3::new(0.0, 0.0, 0.0),

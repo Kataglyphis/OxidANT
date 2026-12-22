@@ -2,6 +2,8 @@
 
 // Shadow cascades, one light_space matrix each.
 static const int CASCADE_COUNT = 3;
+// The last share of a cascade's slice that fades into the next, whose box the fit widens to hold it.
+static const int CASCADE_FADE_PERCENT = 10;
 // Past 5 a step moves under 2 % of near-shadow pixels while taps grow as (2r+1)^2.
 static const int MAX_PCF_RADIUS = 5;
 

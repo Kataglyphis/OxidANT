@@ -58,7 +58,7 @@ RULES = [
      r"\binv_view\s*,\s*float4\(\s*0(?:\.0)?\s*,\s*0(?:\.0)?\s*,\s*0(?:\.0)?\s*,\s*1(?:\.0)?\s*\)|\binv_view\s*\[\s*3\s*\]",
      "the eye as a ray origin"),
     ("common/ambient.slang", defines("ambient_split_sum|analytic_ambient|sky_ambient"), "an ambient term"),
-    ("common/limits.slang", declares(r"CASCADE_COUNT|MAX_PCF_RADIUS"), "a cascade or PCF limit"),
+    ("common/limits.slang", declares(r"CASCADE_COUNT|CASCADE_FADE_PERCENT|MAX_PCF_RADIUS"), "a cascade or PCF limit"),
     ("common/limits.slang", declares(r"\w*TILE_SIZE|MAX_LIGHTS_PER_TILE|MAX_PUNCTUAL_LIGHTS"), "a light tile or light count limit"),
     ("common/light_tiles.slang", defines("tile_lights|tile_light_index"), "a light tile lookup"),
     ("common/alpha_mode.slang", declares(r"ALPHA_OPAQUE|ALPHA_MASK|ALPHA_BLEND"), "an alpha mode"),
@@ -72,7 +72,7 @@ RULES = [
      "a texture transform"),
     ("common/gltf_material.slang", r"\bfloat3x3\(\s*t\s*,\s*b\s*,", "a tangent frame"),
     ("common/cascade_visibility.slang",
-     defines("select_cascade|cascade_hit|find_cascade|cascade_bias|cascade_depth_slope|cascade_visibility"),
+     defines("select_cascade|cascade_hit|find_cascade|cascade_bias|cascade_depth_slope|cascade_visibility|cascade_fade|cascaded_visibility"),
      "a cascade lookup"),
     ("common/cascade_visibility.slang", r"\bmax\(\s*0\.002\s*\*", "the cascades' depth bias"),
     ("common/punctual_shadow.slang", defines(

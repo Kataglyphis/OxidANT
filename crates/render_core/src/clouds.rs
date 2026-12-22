@@ -171,7 +171,15 @@ impl CloudSettings {
 
     /// How far the wind has moved the noise after `time_s`, wrapped in f64 to its period so hours keep f32 precision.
     pub fn wind_offset(&self, time_s: f64) -> Vec3 {
-        let wrap = |velocity: f32| (f64::from(velocity) * time_s).rem_euclid(NOISE_PERIOD) as f32;
+        let wrap = |velocity: f32| {
+            let offset = (f64::from(velocity) * time_s).rem_euclid(NOISE_PERIOD) as f32;
+            // -0 (a negative velocity at time 0) and an f32 rounded up to the period both mean no shift, bit for bit.
+            if offset > 0.0 && offset < NOISE_PERIOD as f32 {
+                offset
+            } else {
+                0.0
+            }
+        };
         Vec3::new(wrap(self.wind.x), wrap(self.wind.y), wrap(self.wind.z))
     }
 
@@ -474,7 +482,20 @@ mod tests {
             wind: Vec3::new(4.0, -2.0, 0.5),
             ..CloudSettings::default()
         };
-        assert_eq!(clouds.wind_offset(0.0), Vec3::ZERO);
+        assert_eq!(
+            clouds.wind_offset(0.0).to_array().map(f32::to_bits),
+            [0; 3],
+            "a negative velocity at time zero is no -0"
+        );
+        let almost = CloudSettings {
+            wind: Vec3::splat(-1.0e-9),
+            ..clouds
+        };
+        assert_eq!(
+            almost.wind_offset(1.0),
+            Vec3::ZERO,
+            "rounded up to the period"
+        );
         assert_eq!(clouds.wind_offset(10.0), Vec3::new(40.0, 236.0, 5.0));
         assert_eq!(clouds.params_at(10.0).light_march, [3.0, 40.0, 236.0, 5.0]);
         // A day in: f32 seconds would step 8 ms, but the f64 wrap lands on the same offset as 3.25 s.
