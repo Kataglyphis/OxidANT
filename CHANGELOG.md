@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-23, the container-guard test is one assertion)
+
+- The test that the build, package and lint entry points refuse a host run uses ANTfrastructure's
+  `t_assert_container_only`. The guard itself is tested there.
+
 ### Changed (2026-12-22, every package reads back every text)
 
 - The Windows bundle, MSIX, MSI and setup are compared with every text below their `licenses` folder, through
