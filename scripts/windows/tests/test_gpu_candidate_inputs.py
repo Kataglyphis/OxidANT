@@ -18,6 +18,20 @@ HUB = Path(
     os.environ.get("ANTFRASTRUCTURE_DIR", ROOT / "third_party" / "ANTfrastructure")
 )
 
+# The chain's ONNX Runtime DLLs, and what the hub stages beside the DNNL provider.
+CHAIN_ORT = (
+    "onnxruntime.dll",
+    "onnxruntime_providers_shared.dll",
+    "DirectML.dll",
+    "onnxruntime_providers_cuda.dll",
+    "onnxruntime_providers_dnnl.dll",
+)
+ONEDNN = (
+    "dnnl.dll",
+    "licenses/onednn/LICENSE",
+    "licenses/onednn/THIRD-PARTY-PROGRAMS",
+)
+
 # The model files a finished archive must carry unchanged.
 MODEL_FILES = (
     "resources/models/deim_dfine_n_coco.onnx",
@@ -86,25 +100,17 @@ class GpuPreflight(unittest.TestCase):
         self.bin.mkdir(parents=True)
         self.lib = self.root / "onnx" / "lib"
         self.lib.mkdir()
-        for number, name in enumerate(
-            (
-                "onnxruntime.dll",
-                "onnxruntime_providers_shared.dll",
-                "DirectML.dll",
-                "onnxruntime_providers_cuda.dll",
-            )
-        ):
+        for number, name in enumerate((*CHAIN_ORT, "dnnl.dll")):
             (self.bin / name).write_bytes(pe(0x8664, number))
+        for name in ONEDNN[1:]:
+            path = self.root / "onnx" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("oneDNN fixture text", encoding="utf-8")
         self.wheels = self.root / "wheels"
         self.wheels.mkdir()
         wheel_path = self.wheels / "onnxruntime_gpu-1.31.0-cp315-cp315-win_amd64.whl"
         with zipfile.ZipFile(wheel_path, "w") as wheel:
-            for name in (
-                "onnxruntime.dll",
-                "onnxruntime_providers_shared.dll",
-                "onnxruntime_providers_cuda.dll",
-                "DirectML.dll",
-            ):
+            for name in CHAIN_ORT:
                 wheel.writestr(
                     f"onnxruntime/capi/{name}", (self.bin / name).read_bytes()
                 )
@@ -142,7 +148,6 @@ class GpuPreflight(unittest.TestCase):
             for image in (False, True):
                 result = self.run_preflight(image, provider)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertFalse(list(self.root.glob("oxidant-gpu-input-*")))
 
     def test_missing_verifier_fails_before_image_check(self) -> None:
         (self.hub / "linux/scripts/verify_package_binary.py").unlink()
@@ -150,16 +155,18 @@ class GpuPreflight(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("lacks the finished-package binary verifier", result.stderr)
 
-    def test_older_wheel_api_is_rejected(self) -> None:
-        module = self.hub / "windows/scripts/modules/WindowsOrtLicense.Common.psm1"
+    def test_older_runtime_proof_is_rejected(self) -> None:
+        module = self.hub / "windows/scripts/modules/WindowsOrtGpu.Common.psm1"
         module.write_text(
-            "function Copy-OrtWheelLicenses { param($OrtDll, $WheelDir, $Destination) }\n"
-            "Export-ModuleMember -Function Copy-OrtWheelLicenses\n",
+            "function Assert-ChainOrtGpuRuntime { param($Provider, $OnnxRoot, $WheelDir) }\n"
+            "Export-ModuleMember -Function Assert-ChainOrtGpuRuntime\n",
             encoding="utf-8",
         )
         result = self.run_preflight(False)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("lacks same-wheel provider verification", result.stderr)
+        self.assertIn(
+            "lacks the GPU runtime proof of a bundle", plain_diagnostic(result.stderr)
+        )
 
     def test_missing_family_api_fails_before_image_or_archive_checks(self) -> None:
         module = self.hub / "windows/scripts/modules/WindowsPackageBinary.Common.psm1"
@@ -235,41 +242,34 @@ class GpuPreflight(unittest.TestCase):
         (self.bin / "DirectML.dll").write_bytes(pe(0xAA64))
         result = self.run_preflight()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("GPU candidates require Windows x64", result.stderr)
+        self.assertIn("Windows GPU packages require x64", plain_diagnostic(result.stderr))
 
     def test_arm64_cuda_provider_is_rejected(self) -> None:
         (self.bin / "onnxruntime_providers_cuda.dll").write_bytes(pe(0xAA64))
         result = self.run_preflight(provider="cuda")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("GPU candidates require Windows x64", result.stderr)
+        self.assertIn("Windows GPU packages require x64", plain_diagnostic(result.stderr))
 
     def make_cuda_candidate_fixture(self) -> tuple[Path, Path]:
-        """Stub the import census while using the real wheel and PE checks."""
+        """Skip the import census and the provenance scan, which need real binaries; the hub's staging runs."""
         module = self.hub / "windows/scripts/modules/WindowsOrtPayload.Common.psm1"
+        content = module.read_text(encoding="utf-8")
+        self.assertEqual(content.count("\nExport-ModuleMember "), 1)
         module.write_text(
-            "function Test-PayloadLoadsOrt { param($ExePath, $IncludeDirectory) return $true }\n"
-            "function Assert-ChainOrtTree { param($Root) }\n"
-            "function Get-ChainOrtRuntimeFile { param($OnnxRoot, $Name)\n"
-            '  $bin = Join-Path $OnnxRoot "bin/$Name"; $lib = Join-Path $OnnxRoot "lib/$Name"\n'
-            "  if (Test-Path -LiteralPath $bin -PathType Leaf) { return $bin }\n"
-            "  if (Test-Path -LiteralPath $lib -PathType Leaf) { return $lib }\n"
-            '  throw "Required ONNX Runtime DLL $Name is missing"\n}\n'
-            "function Copy-ChainOrtBeside { param($OnnxRoot, $Destination, [string[]]$RequiredProvider)\n"
-            "  foreach ($n in @('onnxruntime.dll', 'onnxruntime_providers_shared.dll') + $RequiredProvider) {\n"
-            "    Copy-Item -LiteralPath (Get-ChainOrtRuntimeFile -OnnxRoot $OnnxRoot -Name $n) -Destination $Destination -Force\n"
-            "  }\n}\n"
-            "Export-ModuleMember -Function Test-PayloadLoadsOrt, Assert-ChainOrtTree, Copy-ChainOrtBeside, Get-ChainOrtRuntimeFile\n",
+            content.replace(
+                "\nExport-ModuleMember ",
+                "\nfunction Test-PayloadLoadsOrt { param($ExePath, $IncludeDirectory) return $true }\n"
+                "function Assert-ChainOrtTree { param($Root) }\n"
+                "Export-ModuleMember ",
+            ),
             encoding="utf-8",
         )
         source = self.root / "source"
         source.mkdir()
         (source / "kataglyphis_cli.exe").write_bytes(pe(0x8664, 4))
-        for name in (
-            "onnxruntime.dll",
-            "onnxruntime_providers_shared.dll",
-            "DirectML.dll",
-        ):
-            shutil.copy2(self.bin / name, source / name)
+        for name in (*CHAIN_ORT, "dnnl.dll"):
+            if name != "onnxruntime_providers_cuda.dll":
+                shutil.copy2(self.bin / name, source / name)
         for name in (
             "LICENSE",
             "resources/models/deim_dfine_n_coco.onnx",
@@ -277,6 +277,7 @@ class GpuPreflight(unittest.TestCase):
             "resources/models/deim_dfine_n_coco.NOTICE",
             "licenses/onnxruntime/LICENSE",
             "licenses/onnxruntime/ThirdPartyNotices.txt",
+            *ONEDNN[1:],
         ):
             path = source / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -357,8 +358,21 @@ class GpuPreflight(unittest.TestCase):
         result = self.run_cuda_candidate(source, destination, "directml")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(
-            "differs from the matching wheel", plain_diagnostic(result.stderr)
+            "has another DirectML.dll than the chain", plain_diagnostic(result.stderr)
         )
+
+    def test_finished_candidate_passes_the_archive_check(self) -> None:
+        source, destination = self.make_cuda_candidate_fixture()
+        for provider in ("cuda", "directml"):
+            with self.subTest(provider=provider):
+                candidate = destination.with_name(f"candidate-{provider}")
+                result = self.run_cuda_candidate(source, candidate, provider)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                archive = Path(
+                    shutil.make_archive(str(candidate), "zip", root_dir=candidate)
+                )
+                result = self.run_archive_check(candidate, archive, provider)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def run_model_lock(self, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -451,17 +465,13 @@ class GpuPreflight(unittest.TestCase):
             "resources/models/deim_dfine_n_coco.NOTICE": b"model notice",
             f"oxidant-{provider}.cmd": b"launcher",
             f"{provider.upper()}-README.txt": b"readme",
-            "onnxruntime.dll": (self.bin / "onnxruntime.dll").read_bytes(),
-            "onnxruntime_providers_shared.dll": (
-                self.bin / "onnxruntime_providers_shared.dll"
-            ).read_bytes(),
             "licenses/onnxruntime/LICENSE": b"fixture license",
             "licenses/onnxruntime/ThirdPartyNotices.txt": b"fixture license",
         }
-        provider_file = (
-            "onnxruntime_providers_cuda.dll" if provider == "cuda" else "DirectML.dll"
-        )
-        files[provider_file] = (self.bin / provider_file).read_bytes()
+        for name in (*CHAIN_ORT, *ONEDNN):
+            if provider == "cuda" or name != "onnxruntime_providers_cuda.dll":
+                location = self.root / "onnx" if "/" in name else self.bin
+                files[name] = (location / name).read_bytes()
         for name, content in files.items():
             path = bundle / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -514,16 +524,13 @@ class GpuPreflight(unittest.TestCase):
         bundle, archive = self.make_archive_fixture()
         result = self.run_archive_check(bundle, archive)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertFalse(list(self.root.glob("oxidant-gpu-wheel-proof-*")))
 
     def test_bundle_and_archive_with_same_wrong_runtime_fail_wheel_proof(self) -> None:
         bundle, archive = self.make_archive_fixture()
         with zipfile.ZipFile(archive) as original:
             files = {name: original.read(name) for name in original.namelist()}
         for name in (
-            "onnxruntime.dll",
-            "onnxruntime_providers_shared.dll",
-            "onnxruntime_providers_cuda.dll",
+            *CHAIN_ORT,
             "licenses/onnxruntime/LICENSE",
             "licenses/onnxruntime/ThirdPartyNotices.txt",
         ):
@@ -541,7 +548,6 @@ class GpuPreflight(unittest.TestCase):
                     self.assertNotEqual(
                         result.returncode, 0, result.stdout + result.stderr
                     )
-                    self.assertFalse(list(self.root.glob("oxidant-gpu-wheel-proof-*")))
                 finally:
                     (bundle / name).write_bytes(original)
 
@@ -560,24 +566,15 @@ class GpuPreflight(unittest.TestCase):
         result = self.run_archive_check(bundle, archive, "directml")
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_cuda_archive_rechecks_optional_directml_against_same_wheel(self) -> None:
+    def test_archive_without_the_dnnl_library_or_its_texts_is_rejected(self) -> None:
         bundle, archive = self.make_archive_fixture()
-        directml = (self.bin / "DirectML.dll").read_bytes()
-        (bundle / "DirectML.dll").write_bytes(directml)
-        with zipfile.ZipFile(archive, "a") as output:
-            output.writestr("DirectML.dll", directml)
-        result = self.run_archive_check(bundle, archive)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         with zipfile.ZipFile(archive) as original:
             files = {name: original.read(name) for name in original.namelist()}
-        (bundle / "DirectML.dll").write_bytes(b"changed DirectML")
-        with zipfile.ZipFile(archive, "w") as output:
-            for name, content in files.items():
-                output.writestr(
-                    name, b"changed DirectML" if name == "DirectML.dll" else content
-                )
-        result = self.run_archive_check(bundle, archive)
-        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        for name in ONEDNN:
+            with self.subTest(name=name):
+                rewrite_archive(archive, files, name, drop=True)
+                result = self.run_archive_check(bundle, archive)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_extra_or_nested_ort_family_files_are_rejected(self) -> None:
         bundle, archive = self.make_archive_fixture()

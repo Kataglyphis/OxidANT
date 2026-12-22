@@ -20,6 +20,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
   links and dangling ONNX Runtime entries in it were not refused before.
 - A packaged launcher sees no inherited `KATAGLYPHIS_*`, `ORT_*`, `MIGRAPHX_*` or `GST_*` setting at all. Before, lists
   named the ones to clear.
+- The Windows GPU scripts prove the ONNX Runtime of the image and of the package with the hub's
+  `Assert-ChainOrtGpuRuntime`. Their own wheel matches and two scratch folders are gone.
+- Fixed: the next Windows GPU package would have been refused. Since 2026-12-02 the hub adds the chain's DNNL provider
+  to every x64 bundle, and `Test-GpuCandidateArchive.ps1` did not know the file. It now expects it, with `dnnl.dll` and
+  oneDNN's two texts. The tests run the hub's real staging, so the next such change fails a pull request.
 - Fixed: the AMD and NVIDIA candidate workflows stopped in their first job since 2026-12-07. Two of their tests still
   looked for the old form of two workflow lines. `lint-gates.yml` now runs both tests on every pull request.
 

@@ -19,7 +19,7 @@ cp "$shared_verify" "${work}/hub/shared/python/verify_locked_files.py"
 cp "${shared_scripts}/lib/"{fetch-data-lock.py,gpu-profile-env.sh,log-bootstrap.sh} "${work}/hub/linux/scripts/lib/"
 cp "${shared_scripts}/06-packaging/"{ort-package-proof,ort-runtime-bundle}.sh "$hub/"
 cp "${here}/../verify-gpu-packages.sh" "${work}/source/scripts/linux/"
-cp "${here}/../lib/antfrastructure.sh" "${here}/../lib/renovate-git-mode.sh" "${here}/../lib/models-lock.sh" "${here}/../lib/gpu-check-common.sh" \
+cp "${here}/../lib/antfrastructure.sh" "${here}/../lib/renovate-git-mode.sh" "${here}/../lib/gpu-check-common.sh" \
     "${here}/../lib/ort-runtime-bundle.sh" "${work}/source/scripts/linux/lib/"
 # The image's plugin tree: the module, its licence texts and its provenance.
 notices=licenses/onnxruntime-ep-amdgpu

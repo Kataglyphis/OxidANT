@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import importlib
 import os
-import runpy
 import subprocess
 import sys
 from pathlib import Path
@@ -14,31 +13,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "third_party/ANTfrastructure/shared/python"))
 # ty resolves no import through the path above, so a static import fails the strict Python lane.
 shared = importlib.import_module("check_detector_parity")
-
-
-def locked_files(fetcher: Path, lock: Path) -> list[str]:
-    """Every file name the lock pins, through the hub's parser."""
-    return [name for _, name, _ in runpy.run_path(str(fetcher))["read_lock"](lock)]
-
-
-def model_check_arguments(
-    locked: Path, stage: Path, lock: Path, fetcher: Path
-) -> list[str]:
-    """Check every file the lock pins against the extracted package."""
-    command = [
-        str(locked),
-        "--root",
-        str(stage),
-        "--directory",
-        str(stage / "resources/models"),
-        "--lock",
-        str(lock),
-        "--fetcher",
-        str(fetcher),
-    ]
-    for name in locked_files(fetcher, lock):
-        command += ["--file", name]
-    return command
 
 
 def run(
@@ -73,15 +47,15 @@ def check(stage: Path, device: str, index: str, repo: Path, temp_root: Path) -> 
     hub = repo / "third_party" / "ANTfrastructure"
     fixture = repo / "crates/inference/tests/fixtures/two_cats.jpg"
     locked = hub / "shared/python/verify_locked_files.py"
-    fetcher = hub / "linux/scripts/lib/fetch-data-lock.py"
     lock = repo / "resources/models/models.lock"
     executable = stage / "kataglyphis_cli.exe"
-    for path in (fixture, locked, fetcher, lock, executable):
+    for path in (fixture, locked, lock, executable):
         if not path.is_file():
             raise ValueError(f"required packaged file or pinned helper missing: {path}")
     shared.verify_runtime(stage)
     shared.verify_fixture(fixture)
-    run([sys.executable, "-I"] + model_check_arguments(locked, stage, lock, fetcher))
+    models = stage / "resources/models"
+    run([sys.executable, "-I", str(locked), "--root", str(stage), "--directory", str(models), "--lock", str(lock)])
     shared.verify_adapter(hub, device, index, run)
     work = shared.new_work("oxidant-windows-parity-", temp_root)
     return shared.check_parity(

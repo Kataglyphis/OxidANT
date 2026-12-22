@@ -135,15 +135,13 @@ class ParityTest(unittest.TestCase):
 
     def test_the_lock_decides_which_model_files_are_verified(self) -> None:
         lock = self.repo / "resources/models/models.lock"
-        data = b"renamed"
-        (self.stage / "resources/models/renamed.onnx").write_bytes(data)
-        lock.write_text(
-            f"{hashlib.sha256(data).hexdigest()} renamed.onnx https://example.invalid/m\n"
-        )
-        self.assertEqual(
-            parity.locked_files(HUB / "linux/scripts/lib/fetch-data-lock.py", lock),
-            ["renamed.onnx"],
-        )
+        models = self.stage / "resources/models"
+        for name in MODEL_FILES:
+            (models / name).rename(models / name.replace("deim_dfine_n_coco", "renamed"))
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.check()
+        lock.write_text(lock.read_text().replace("deim_dfine_n_coco", "renamed"))
+        self.check()
 
     def check(self, device="directml", index="3"):
         return parity.check(self.stage, device, index, self.repo, self.root)
