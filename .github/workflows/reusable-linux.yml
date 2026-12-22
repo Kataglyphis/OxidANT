@@ -125,6 +125,13 @@ jobs:
           extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh clippy-windows'
 
+      # Before the browser's checks: a red one of those skips every step after it.
+      - name: Run unit, integration, and doc tests
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
+          script: bash -lc 'bash scripts/linux/ci-container-steps.sh test'
+
       # Gating: vision_core as the browser's wasm module, ModelANT's contract in node equal to native bit for bit.
       - name: vision_core on wasm32 against native
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
@@ -145,12 +152,6 @@ jobs:
         with:
           extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh text-web'
-
-      - name: Run unit, integration, and doc tests
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
-        with:
-          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
-          script: bash -lc 'bash scripts/linux/ci-container-steps.sh test'
 
       - name: Rustdoc warnings log
         if: inputs.full
