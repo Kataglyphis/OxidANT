@@ -357,7 +357,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   also the only names it takes there besides `cpu`. An APK without the chain ORT runs tract as before, with ORT's
   reason in `fallback`.
 - Checked: `clippy -D warnings --all-targets` for `aarch64-linux-android`, and host tests for core and inference.
-  Not checked yet: the emulator run (OmniAccelerANT TP-W5.3).
+  Checked on 2026-12-22 on the emulator of OmniAccelerANT's Android lane (its run 51187118110): `ort on xnnpack` on a
+  test-pattern frame.
 
 ### Added (2026-12-07, local text on Android: OmniAccelerANT TP-W2.4)
 
