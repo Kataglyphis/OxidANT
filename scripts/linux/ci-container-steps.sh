@@ -76,7 +76,7 @@ case "$step" in
         rc=0
         xvfb-run -a bash "$(antfrastructure_path "${RUST_DRIVERS}/cargo_test.sh")" "$@" || rc=$?
         [ "${rc}" = 0 ] || exit "${rc}"
-        # The tests' own build of the CLI; alone it has other features, so most crates would compile again.
+        # The tests' own build of the CLI; alone it has other features, so over a hundred crates would compile again.
         cargo test --locked --workspace --test integration --no-run
         target_dir="$(cargo_target_dir)"
         exec bash "${SCRIPT_DIR}/check-backend-parity.sh" "${target_dir}/debug/kataglyphis_cli" \
