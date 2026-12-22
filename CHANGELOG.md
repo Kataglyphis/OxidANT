@@ -13,8 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
-### Changed (2026-12-22, every Linux format reads back every text)
+### Changed (2026-12-22, every package reads back every text)
 
+- The Windows bundle, MSIX, MSI and setup are compared with every text below their `licenses` folder, through
+  ANTfrastructure's `Assert-PackageLicenses`. Before, the MSI and the MSIX were searched for the crate manifest only,
+  not for the texts of the crates. The GPU archive gets the same check; there only ONNX Runtime's texts were compared.
 - `package-linux.sh` packs and checks each format in one `pack_format`, through ANTfrastructure's
   `verify-package-licenses.sh`. The AppImage is now searched for every crate, ONNX Runtime and plugin text. Before, the
   crate manifest and the plugin's provenance stood in for the rest, because each text unpacked the image again.

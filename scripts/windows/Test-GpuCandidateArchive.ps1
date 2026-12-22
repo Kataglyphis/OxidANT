@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'Resolve-BuildModule.ps1')
-Import-BuildModule @('WindowsOrtGpu.Common', 'WindowsOrtLicense.Common', 'WindowsPackageBinary.Common')
+Import-BuildModule @('WindowsOrtGpu.Common', 'WindowsMsiLicense.Common', 'WindowsPackageBinary.Common')
 if (-not (Get-Command Assert-PackageOrtFamily -ErrorAction SilentlyContinue)) {
   throw 'The pinned ANTfrastructure lacks complete ORT-family package verification.'
 }
@@ -28,5 +28,5 @@ $members = @('kataglyphis_cli.exe', 'LICENSE', "oxidant-$Provider.cmd", "$($Prov
   @(& (Join-Path $PSScriptRoot 'Get-ModelLockFile.ps1') | ForEach-Object { "resources/models/$_" }) + $runtime
 if ('onnxruntime_providers_dnnl.dll' -in $runtime) { $members += 'dnnl.dll', 'licenses/onednn/LICENSE', 'licenses/onednn/THIRD-PARTY-PROGRAMS' }
 Assert-PackageBinary -Path $Archive -Member $members -SourcePath @($members | ForEach-Object { Join-Path $bundleRoot $_ })
-Assert-OrtWheelLicensesInPackage -Path $Archive -LicenseDirectory $licenses -Format archive
+Assert-PackageLicenses -Path $Archive -Text @{ licenses = Join-Path $bundleRoot 'licenses' }
 Write-Host "GPU archive matches its proven $Provider bundle and provider set."

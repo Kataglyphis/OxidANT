@@ -31,6 +31,7 @@ ONEDNN = (
     "licenses/onednn/LICENSE",
     "licenses/onednn/THIRD-PARTY-PROGRAMS",
 )
+CRATE_TEXT = "licenses/crates/serde-1.0/LICENSE"
 
 # The model files a finished archive must carry unchanged.
 MODEL_FILES = (
@@ -467,6 +468,7 @@ class GpuPreflight(unittest.TestCase):
             f"{provider.upper()}-README.txt": b"readme",
             "licenses/onnxruntime/LICENSE": b"fixture license",
             "licenses/onnxruntime/ThirdPartyNotices.txt": b"fixture license",
+            CRATE_TEXT: b"crate license",
         }
         for name in (*CHAIN_ORT, *ONEDNN):
             if provider == "cuda" or name != "onnxruntime_providers_cuda.dll":
@@ -566,11 +568,11 @@ class GpuPreflight(unittest.TestCase):
         result = self.run_archive_check(bundle, archive, "directml")
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_archive_without_the_dnnl_library_or_its_texts_is_rejected(self) -> None:
+    def test_archive_without_the_dnnl_library_or_any_text_is_rejected(self) -> None:
         bundle, archive = self.make_archive_fixture()
         with zipfile.ZipFile(archive) as original:
             files = {name: original.read(name) for name in original.namelist()}
-        for name in ONEDNN:
+        for name in (*ONEDNN, CRATE_TEXT):
             with self.subTest(name=name):
                 rewrite_archive(archive, files, name, drop=True)
                 result = self.run_archive_check(bundle, archive)
