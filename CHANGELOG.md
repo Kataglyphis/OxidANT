@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-23, the dead Slang import check reads generic declarations)
+
+- `check-slang-imports.py` took the type parameter of `cascaded_visibility<M : ICascadeMap>` for its name, so an import
+  used only through a generic function or struct counted as dead.
+
 ### Added (2026-12-23, the shaders' Direct3D and Metal translation is tested)
 
 - `shader_export.rs` puts every entry point through naga's HLSL and MSL writers. No lane draws with Metal, and the Windows

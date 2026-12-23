@@ -16,6 +16,8 @@ struct LibData : ILib { float x; };
 interface ILib { float value(); };
 #define LIB_MACRO 1
 float lib_fn(float x) { return x * LIB_SCALE; }
+float lib_generic<T : ILib>(T x) { return x.value(); }
+struct LibBox<T : ILib> : ILib { T x; };
 SLANG
 cat > "${tree}/common/reexport.slang" <<'SLANG'
 __exported import lib;
@@ -28,9 +30,10 @@ use() {
 }
 
 for case in "constant:float y = LIB_SCALE;" "buffer:libBuffer[0] = float4(0.0);" "struct:LibData d;" \
-    "macro:int m = LIB_MACRO;" "function:float y = lib_fn(1.0);"; do
+    "macro:int m = LIB_MACRO;" "function:float y = lib_fn(1.0);" \
+    "generic function:float y = lib_generic(x);" "generic struct:LibBox<X> b;"; do
     rm -f "${tree}"/pass/*.slang
-    use "${case%%:*}" "${case#*:}"
+    use one "${case#*:}"
     t_case "a ${case%%:*} the module declares is a use"
     t_assert_rc 0 python3 "$gate" "${tree}"
 done
