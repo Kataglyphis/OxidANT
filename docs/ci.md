@@ -267,7 +267,7 @@ half, `bash scripts/linux/ci-container-steps.sh riscv64-test`, runs `cargo test 
   work under QEMU: `RISCV64_GPU_TESTS=1` sets `KATAGLYPHIS_REQUIRE_GPU=1`, but the run is too long for a
   4-vCPU runner on every push.
 - **The GPU suites run weekly instead**: a `schedule` run every Sunday, and any manual run with
-  the `gpu-tests` input, set `RISCV64_GPU_TESTS=1` and a 120-min timeout.
+  the `gpu-tests` input, set `RISCV64_GPU_TESTS=1` and a 180-min timeout.
 - Locally: build the sysroot once with the hub's
   `third_party/ANTfrastructure/linux/scripts/02-toolchain/riscv64-sysroot.sh`, mount it at `/opt/riscv64-sysroot`, and
   run the same step in the family image (the hub page has the command). The step prints
