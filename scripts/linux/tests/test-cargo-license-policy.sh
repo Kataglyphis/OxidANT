@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Proves the policy covers the CLI's and both C++ bridges' Cargo graphs on every packaged target, and the renderer's and the vision module's wasm graphs; it does not prove linkage or native-library coverage.
+# Proves the policy covers the Cargo graph of every crate this repository or another one ships, on each of its targets; it does not prove linkage or native-library coverage.
 set -u
 # shellcheck source=scripts/linux/tests/lib-suite.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib-suite.sh"
@@ -10,37 +10,39 @@ python="$(command -v python3 || command -v python)"
 targets=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-msvc aarch64-pc-windows-msvc)
 # BeschleunigerBallett and AccelerANTgine link their bridges into their packages, riscv64 included.
 bridge_targets=("${targets[@]}" riscv64gc-unknown-linux-gnu)
-# BeschleunigerBallett's docs site ships the renderer as its WebGPU demo.
-demo_target=wasm32-unknown-unknown
+# OmniAccelerANT's inventory takes its crate texts from here for every target of its app, the browser included.
+app_targets=("${bridge_targets[@]}" aarch64-linux-android wasm32-unknown-unknown)
 
+# stage ROOT TARGET POLICY OUTPUT_DIR
 stage() {
-    "$python" "$stager" --workspace "${KATAGLYPHIS_REPO_ROOT}" --root-package "${root:-kataglyphis_cli}" --target "$1" --policy "$2" --output-dir "$3"
+    "$python" "$stager" --workspace "${KATAGLYPHIS_REPO_ROOT}" --root-package "$1" --target "$2" --policy "$3" --output-dir "$4"
+}
+
+# covers ROOT WHAT CRATE TARGET...: each crate WHAT has its texts on every target, and CRATE is one of them.
+covers() {
+    local root="$1" what="$2" crate="$3" target
+    shift 3
+    for target in "$@"; do
+        t_case "every crate ${what} on ${target} has reviewed original license texts"
+        t_assert_ok stage "$root" "$target" "$policy" "${work}/${root}-${target}"
+        t_assert_grep "${work}/${root}-${target}/manifest.json" "\"name\": \"${crate}\""
+    done
 }
 
 t_case 'the locked dependencies are available for every packaged target'
 fetch=(cargo fetch --locked --manifest-path "${KATAGLYPHIS_REPO_ROOT}/Cargo.toml")
-for target in "${bridge_targets[@]}" "$demo_target"; do fetch+=(--target "$target"); done
+for target in "${app_targets[@]}"; do fetch+=(--target "$target"); done
 t_assert_ok "${fetch[@]}"
 
-for target in "${targets[@]}"; do
-    t_case "every crate the CLI ships on ${target} has reviewed original license texts"
-    t_assert_ok stage "$target" "$policy" "${work}/${target}"
-    t_assert_grep "${work}/${target}/manifest.json" '"name": "kataglyphis_cli"'
-done
-for target in "${bridge_targets[@]}"; do
-    t_case "every crate the C++ bridge links on ${target} has reviewed original license texts"
-    root=kataglyphis_cxx_bridge t_assert_ok stage "$target" "$policy" "${work}/bridge-${target}"
-    t_assert_grep "${work}/bridge-${target}/manifest.json" '"name": "kataglyphis_cxx_bridge"'
-    t_case "every crate AccelerANTgine's bridge links on ${target} has reviewed original license texts"
-    root=kataglyphis_accel_bridge t_assert_ok stage "$target" "$policy" "${work}/accel-${target}"
-    t_assert_grep "${work}/accel-${target}/manifest.json" '"name": "kataglyphis_accel_bridge"'
-done
-t_case "every crate the browser demo ships on ${demo_target} has reviewed original license texts"
-root=kataglyphis_webgpu_renderer t_assert_ok stage "$demo_target" "$policy" "${work}/demo"
-t_assert_grep "${work}/demo/manifest.json" '"name": "bevy_mikktspace"'
-t_case "every crate the browser's vision module ships on ${demo_target} has reviewed original license texts"
-root=kataglyphis_vision_core_web t_assert_ok stage "$demo_target" "$policy" "${work}/vision"
-t_assert_grep "${work}/vision/manifest.json" '"name": "kataglyphis_vision_core"'
+covers kataglyphis_cli 'the CLI ships' kataglyphis_cli "${targets[@]}"
+covers kataglyphis_cxx_bridge "BeschleunigerBallett's bridge links" kataglyphis_cxx_bridge "${bridge_targets[@]}"
+covers kataglyphis_accel_bridge "AccelerANTgine's bridge links" kataglyphis_accel_bridge "${bridge_targets[@]}"
+covers kataglyphis_webgpu_renderer "the demo on BeschleunigerBallett's docs site ships" bevy_mikktspace wasm32-unknown-unknown
+covers oxidant 'the OmniAccelerANT app ships' kataglyphis_core "${app_targets[@]}"
+covers kataglyphis_observant 'ObservANT ships' kataglyphis_observant "${app_targets[@]}"
+covers kataglyphis_vision_core_web "the browser's vision module ships" kataglyphis_vision_core wasm32-unknown-unknown
+covers kataglyphis_text_web "the browser's text module ships" kataglyphis_text wasm32-unknown-unknown
+covers kataglyphis_esp32_proto_web "the browser's ESP32 module ships" kataglyphis_esp32_proto wasm32-unknown-unknown
 
 t_case 'every vendored text is named by the policy'
 orphans() {
@@ -87,7 +89,7 @@ PY
 for kind in drop digest unreviewed; do
     t_case "a policy with a ${kind} defect cannot stage"
     t_assert_ok mutate "$kind" "${work}/${kind}.json"
-    t_assert_fails stage x86_64-pc-windows-msvc "${work}/${kind}.json" "${work}/mutant-${kind}"
+    t_assert_fails stage kataglyphis_cli x86_64-pc-windows-msvc "${work}/${kind}.json" "${work}/mutant-${kind}"
 done
 t_case 'an unreferenced vendored text is detected'
 t_assert_ok mutate orphan "${work}/orphan.json"

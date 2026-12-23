@@ -26,16 +26,11 @@ setup() {
   env "${lto[@]}" cargo build --locked --release -p kataglyphis_cli
 }
 
-# A fresh process's first reply is noisy, so one run is the per-metric median of five; the CLI prints `<n> tokens, <ms> ms to the first, <rate> tokens/s, finish <reason>` to stderr.
 text() {
-  local figures ttft rate
-  figures="$(for _ in 1 2 3 4 5; do
-    "${CLI}" chat --model-dir "${LLM_MODEL}" --prompt "${PROMPT}" --max-new-tokens "${TOKENS}" 2>&1 >/dev/null |
-      sed -nE 's/^[0-9]+ tokens, ([0-9.]+) ms to the first, ([0-9.]+) tokens\/s, .*$/\1 \2/p' | tail -1
-  done)"
-  ttft="$(cut -d' ' -f1 <<< "${figures}" | sort -g | sed -n 3p)"
-  rate="$(cut -d' ' -f2 <<< "${figures}" | sort -g | sed -n 3p)"
-  printf '{"ttft_ms": %s, "decode_tok_s": %s}\n' "${ttft}" "${rate}"
+  # shellcheck source=/dev/null
+  source "${REPO_ROOT}/scripts/linux/lib/antfrastructure.sh"
+  antfrastructure_source linux/scripts/lib/perf-text.sh
+  perf_text_median 5 "${CLI}" chat --model-dir "${LLM_MODEL}" --prompt "${PROMPT}" --max-new-tokens "${TOKENS}"
 }
 
 # A five-turn chat in one process, the median of three: turn 5's first token stays near turn 1's while the generator continues.

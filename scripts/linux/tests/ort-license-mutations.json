@@ -8,36 +8,44 @@
   "why": "Every native bundle stages wheel-verified ORT notices."
  },
  {
-  "id": "consumer.oxidant-ort-archive",
+  "id": "consumer.oxidant-texts-read-back",
   "target": "scripts/linux/package-linux.sh",
-  "find": "verify_ort_wheel_package_licenses \"${tarball}\" \"${bundle}\" \"${binary}\"",
-  "replace": ":",
+  "find": "    bash \"$(hub verify-package-licenses.sh)\" \"${APP_PACKAGING_ARTIFACT}\" \"${texts[@]/#/${APP_PACKAGING_PREFIX}/}\"",
+  "replace": "    :",
   "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The tar output verifies both notices."
+  "why": "Every finished format must be opened and searched for the texts."
  },
  {
-  "id": "consumer.oxidant-ort-deb",
+  "id": "consumer.oxidant-texts-project",
   "target": "scripts/linux/package-linux.sh",
-  "find": "verify_ort_wheel_package_licenses \"${out_dir}/${package_name}_${version#v}_${deb_arch}.deb\" \"${bundle}\" \"opt/${package_name}\"",
-  "replace": ":",
+  "find": "\"LICENSE=${REPO_ROOT}/LICENSE\" ",
+  "replace": "",
   "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The deb output verifies both notices."
+  "why": "Each package must carry this checkout's license."
  },
  {
-  "id": "consumer.oxidant-ort-appimage",
+  "id": "consumer.oxidant-texts-folder",
   "target": "scripts/linux/package-linux.sh",
-  "find": "verify_ort_wheel_appimage_licenses \"${out_dir}/${package_name}-${version#v}-${appimage_arch}.AppImage\" \"${bundle}\" \"${arch}\" \"usr/lib/${package_name}\"",
-  "replace": ":",
+  "find": " \"licenses=${bundle}/licenses\"",
+  "replace": "",
   "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The AppImage output verifies both notices."
+  "why": "Crate, ONNX Runtime and plugin texts must all be in each package."
  },
  {
-  "id": "consumer.oxidant-ort-flatpak",
+  "id": "consumer.oxidant-texts-model-license",
   "target": "scripts/linux/package-linux.sh",
-  "find": "verify_ort_wheel_package_licenses \"${out_dir}/${package_name}-${version#v}.flatpak\" \"${bundle}\" \"files/lib/${package_name}\"",
-  "replace": ":",
+  "find": "\"${bundle}\"/resources/models/*.LICENSE ",
+  "replace": "",
   "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The flatpak output verifies both notices."
+  "why": "The model's license must be in each package."
+ },
+ {
+  "id": "consumer.oxidant-texts-model-notice",
+  "target": "scripts/linux/package-linux.sh",
+  "find": " \"${bundle}\"/resources/models/*.NOTICE; do",
+  "replace": "; do",
+  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
+  "why": "Apache-2.0 asks for the model's NOTICE beside its license."
  },
  {
   "id": "consumer.oxidant-project-stage",
@@ -48,84 +56,12 @@
   "why": "The original project license must enter the bundle."
  },
  {
-  "id": "consumer.oxidant-project-tar",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "python3 \"${license_verifier}\" \"${tarball}\" \"${rules[@]}\"",
-  "replace": ":",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The final tar must verify the project license."
- },
- {
-  "id": "consumer.oxidant-project-deb",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "python3 \"${license_verifier}\" \"${out_dir}/${package_name}_${version#v}_${deb_arch}.deb\" \"${rules[@]}\"",
-  "replace": ":",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The final deb must verify the project license."
- },
- {
-  "id": "consumer.oxidant-project-flatpak",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "python3 \"${license_verifier}\" \"${out_dir}/${package_name}-${version#v}.flatpak\" \"${rules[@]}\"",
-  "replace": ":",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The final Flatpak must verify the project license."
- },
- {
-  "id": "consumer.oxidant-project-appimage",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "bash \"$(antfrastructure_path linux/scripts/06-packaging/verify-native-appimage-license.sh)\" \\\n                \"${out_dir}/${package_name}-${version#v}-${appimage_arch}.AppImage\" \"${arch}\" \"usr/lib/${package_name}/LICENSE\" \"${REPO_ROOT}/LICENSE\"",
-  "replace": ":",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The final AppImage must verify the project license."
- },
- {
   "id": "consumer.oxidant-cargo-stage",
   "target": "scripts/linux/package-linux.sh",
   "find": "python3 \"$(hub stage-cargo-licenses.py)\" --workspace",
   "replace": ": \"$(hub stage-cargo-licenses.py)\" --workspace",
   "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
   "why": "Every Linux bundle stages the CLI's reviewed crate texts."
- },
- {
-  "id": "consumer.oxidant-cargo-tar",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "third_party_rules \"${binary}\"",
-  "replace": "rules=()",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The tar output reads back every crate text."
- },
- {
-  "id": "consumer.oxidant-cargo-deb",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "third_party_rules \"opt/${package_name}\"",
-  "replace": "rules=()",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The deb output reads back every crate text."
- },
- {
-  "id": "consumer.oxidant-cargo-flatpak",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "third_party_rules \"files/lib/${package_name}\"",
-  "replace": "rules=()",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The flatpak output reads back every crate text."
- },
- {
-  "id": "consumer.oxidant-cargo-appimage",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "for text in licenses/cargo/manifest.json \"resources/models/${model_license}\"; do",
-  "replace": "for text in; do",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The AppImage output checks the crate manifest and model license."
- },
- {
-  "id": "consumer.oxidant-cargo-tree-rules",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "-path '*/licenses/cargo/*' -o ",
-  "replace": "",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The archive rules cover every staged crate file, not only the model notices."
  },
  {
   "id": "consumer.oxidant-cargo-patch-lock-graph",
@@ -698,82 +634,74 @@
  {
   "id": "consumer.oxidant-amd-plugin-texts-stage",
   "target": "scripts/linux/package-linux.sh",
-  "find": "[ \"${ort_variant}\" != amd ] || stage_amdgpu_ep_notices \"${bundle}\"",
+  "find": "[ \"${ort_variant}\" != amd ] || stage_plugin_ep_notices \"$(ort_amdgpu_ep_root)\" \"${bundle}/${ORT_AMDGPU_EP_NOTICES}\"",
   "replace": ":",
   "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
   "why": "An AMD bundle stages the plugin's licence texts and provenance."
  },
  {
-  "id": "consumer.oxidant-amd-plugin-texts-archive",
-  "target": "scripts/linux/package-linux.sh",
-  "find": " -o -path \"*/${ORT_AMDGPU_EP_NOTICES}/*\"",
-  "replace": "",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The tar and deb read back every plugin text."
- },
- {
-  "id": "consumer.oxidant-amd-plugin-texts-appimage",
-  "target": "scripts/linux/package-linux.sh",
-  "find": "\"usr/lib/${package_name}/${ORT_AMDGPU_EP_NOTICES}/provenance.txt\" \"${bundle}/${ORT_AMDGPU_EP_NOTICES}/provenance.txt\"",
-  "replace": "\"usr/lib/${package_name}/LICENSE\" \"${REPO_ROOT}/LICENSE\"",
-  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
-  "why": "The AppImage reads back the plugin's provenance."
- },
- {
-  "id": "consumer.oxidant-amd-plugin-is-the-images",
+  "id": "consumer.oxidant-gpu-packages-both-cores",
   "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "        ort_assert_plugin_module \"${bundle}/lib/${ORT_AMDGPU_EP_MODULE}\"",
-  "replace": "        :",
+  "find": " --core libonnxruntime.so.1",
+  "replace": "",
   "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "A tar or deb whose plugin module differs from the image's is refused."
+  "why": "The program loads the bare name and the provider the versioned one, so a package needs both."
  },
  {
   "id": "consumer.oxidant-amd-plugin-texts-packages",
   "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "        verify_amdgpu_ep_notices \"$bundle\"",
-  "replace": "        :",
-  "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "A tar or deb with a missing or changed plugin text is refused."
- },
- {
-  "id": "consumer.oxidant-amd-plugin-texts-appimage-payload",
-  "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "    verify_amdgpu_ep_notices \"${work}/appimage/squashfs-root/usr/lib/oxidant\"",
-  "replace": "    :",
-  "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "An AppImage with a missing or changed plugin text is refused."
- },
- {
-  "id": "consumer.oxidant-amd-no-in-tree-provider",
-  "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "            echo 'An AMD package carries an in-tree ONNX Runtime provider' >&2\n            exit 1",
-  "replace": "            echo 'An AMD package carries an in-tree ONNX Runtime provider' >&2",
-  "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "An AMD package with a libonnxruntime_providers_* file is the removed form."
- },
- {
-  "id": "consumer.oxidant-amd-plugin-texts-not-linked",
-  "target": "scripts/linux/lib/ort-runtime-bundle.sh",
-  "find": "        [ -z \"$(find \"${bundle}/${ORT_AMDGPU_EP_NOTICES}\" -type l -print -quit 2>/dev/null)\" ] &&\n",
+  "find": " --plugin-notices \"$ORT_AMDGPU_EP_NOTICES\"",
   "replace": "",
   "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "A plugin text that is a link is not a text the package carries."
+  "why": "A package with a missing or changed plugin text is refused."
  },
  {
-  "id": "consumer.oxidant-amd-core-wheel-proof",
+  "id": "consumer.oxidant-gpu-appimage-proof",
   "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "    [ \"$kind\" != migraphx ] || exact=()",
-  "replace": "    :",
+  "find": " --at appimage=usr/lib/oxidant",
+  "replace": "",
   "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "An AMD package carries the CPU core, which the image strips: demanding the wheel's exact bytes rejects every valid package."
+  "why": "The AppImage gets the same proof as the tarball and the DEB."
+ },
+ {
+  "id": "consumer.oxidant-gpu-packages-no-links",
+  "target": "scripts/linux/verify-gpu-packages.sh",
+  "find": " --reject-links",
+  "replace": "",
+  "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
+  "why": "The tree a bundle ships holds real files, so a linked ONNX Runtime library is a packaging fault."
+ },
+ {
+  "id": "consumer.oxidant-gpu-packages-model",
+  "target": "scripts/linux/verify-gpu-packages.sh",
+  "find": " --models resources/models --lock \"${KATAGLYPHIS_REPO_ROOT}/resources/models/models.lock\"",
+  "replace": "",
+  "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
+  "why": "A package without the locked model starts and then finds nothing to run."
+ },
+ {
+  "id": "consumer.oxidant-gpu-packages-deb-identity",
+  "target": "scripts/linux/verify-gpu-packages.sh",
+  "find": " --deb-field Package=oxidant --deb-field \"Version=*+gpu-$3\"",
+  "replace": "",
+  "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
+  "why": "One vendor's DEB under the other's name would replace a working installation."
  },
  {
   "id": "consumer.oxidant-gpu-checks-clear-plugin-root",
-  "target": "scripts/linux/lib/gpu-check-common.sh",
-  "find": "-u ORT_DYLIB_PATH -u ORT_LIB_LOCATION -u ORT_AMDGPU_EP_ROOT",
-  "replace": "-u ORT_DYLIB_PATH -u ORT_LIB_LOCATION",
+  "target": "scripts/linux/profile-gpu-bundle.sh",
+  "find": "gpu_package_env \"${launcher}\" onnx-check",
+  "replace": "gpu_without_migraphx_overrides \"${launcher}\" onnx-check",
   "test": "bash scripts/linux/tests/test-profile-gpu-bundle.sh",
   "why": "A package check must load the package's own plugin module, not the one a host variable names."
+ },
+ {
+  "id": "consumer.oxidant-clean-host-clears-plugin-root",
+  "target": "scripts/linux/check-gpu-clean-host.sh",
+  "find": " -u ORT_LIB_LOCATION -u ORT_AMDGPU_EP_ROOT",
+  "replace": " -u ORT_LIB_LOCATION",
+  "test": "bash scripts/linux/tests/test-gpu-clean-host-env.sh",
+  "why": "The clean-host check keeps its own list, which must also clear the plugin's path."
  },
  {
   "id": "consumer.oxidant-missing-runtime-clears-plugin-root",

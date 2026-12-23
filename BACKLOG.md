@@ -86,12 +86,11 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       card. Done when a Windows with an AMD or Intel card shows the memory, and a failed query warns once.
 ## P3 — ideas, chores and blocked work
 
-- [ ] **The GPU package scripts take the hub's single-artifact helper** (S). `gpu_check_one_package` in
-      `scripts/linux/lib/gpu-check-common.sh` does what the hub's `app_packaging_single_artifact` does (hub #364).
-      It stays until a GPU round proves the switch: its two callers, `verify-gpu-packages.sh` and
-      `profile-gpu-packages.sh`, run only in the dispatch-only GPU lanes on the self-hosted `gpu-amd-rocm` and
-      `gpu-nvidia-cuda` runners, and `profile-gpu-packages.sh` loads no hub yet. `gpu_check_one_profile` keeps
-      `gpu_check_one_match`. Done when both callers use the hub helper and an AMD and an NVIDIA round pass.
+- [ ] **A GPU round proves the hub's package checks** (S). `verify-gpu-packages.sh`, `profile-gpu-packages.sh` and the
+      detector parity check prove, open and start the packages with ANTfrastructure's `verify-gpu-packages.sh` and
+      `gpu_package_*`. Their suites use stand-in packages; on real ones they run only in the
+      dispatch-only GPU lanes on the self-hosted `gpu-amd-rocm` and `gpu-nvidia-cuda` runners. Done when an AMD and
+      an NVIDIA round pass and `inference_devices()` names each card as loading, which no run has shown yet.
 
 - [ ] **chrono is lockfile-only: drop the last RUSTSEC-2026-0543 ignore** (S). Since 2026-11-18 `kataglyphis_core`
       and `observant` use `jiff` and `wmi` runs without its chrono default, so nothing built needs chrono and
