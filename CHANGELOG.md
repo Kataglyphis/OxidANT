@@ -138,12 +138,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
   license file and name tract commit e0b59803; its `LICENSE`, `LICENSE-APACHE` and `LICENSE-MIT` are byte for
   byte the texts reviewed at 248335349c0f, so the vendored directory moves to `sonos-tract-e0b5980363b8`.
 
-### Fixed (2026-12-22, the Linux lane fits on the runner's disk)
+### Fixed (2026-12-22, the Linux lane needs less of the runner's disk)
 
 - `reusable-linux.yml` builds with line tables instead of full debug info and without incremental
-  caches. All tests passed, and the build after them had no space left (run 51123040261).
-- The backend parity check runs the CLI that the tests built. Building it alone compiled most crates a
-  second time, with other features.
+  caches. All tests passed, and the build after them had no space left (run 51123040261). Only the
+  coverage build keeps full debug info, because tarpaulin sets it.
+- The backend parity check runs the CLI that the tests built. Building it alone compiled over a
+  hundred crates a second time, with other features.
+- The full lane deletes the test and coverage builds before the release build instead of after it. The
+  last green full run had 1 GB left there (run 47928956542).
 - `ci-container-steps.sh` prints the free disk before each step.
 
 ### Changed (2026-12-17, hooks by absolute path)
@@ -427,7 +430,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   also the only names it takes there besides `cpu`. An APK without the chain ORT runs tract as before, with ORT's
   reason in `fallback`.
 - Checked: `clippy -D warnings --all-targets` for `aarch64-linux-android`, and host tests for core and inference.
-  Not checked yet: the emulator run (OmniAccelerANT TP-W5.3).
+  Checked on 2026-12-22 on the emulator of OmniAccelerANT's Android lane (its run 51187118110): `ort on xnnpack` on a
+  test-pattern frame.
 
 ### Added (2026-12-07, local text on Android: OmniAccelerANT TP-W2.4)
 

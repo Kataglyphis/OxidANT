@@ -78,7 +78,7 @@ case "$step" in
         [ "${rc}" = 0 ] || exit "${rc}"
         # The driver tests the dev profile only, and the probes must record nothing in a release build.
         cargo test --locked --release -p kataglyphis_probes
-        # The tests' own build of the CLI; alone it has other features, so most crates would compile again.
+        # The tests' own build of the CLI; alone it has other features, so over a hundred crates would compile again.
         cargo test --locked --workspace --test integration --no-run
         target_dir="$(cargo_target_dir)"
         exec bash "${SCRIPT_DIR}/check-backend-parity.sh" "${target_dir}/debug/kataglyphis_cli" \

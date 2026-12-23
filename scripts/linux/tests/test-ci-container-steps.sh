@@ -162,9 +162,9 @@ export KATAGLYPHIS_REQUIRE_GPU=caller-gpu KATAGLYPHIS_REQUIRE_MODEL=caller-model
 export KATAGLYPHIS_REQUIRE_GST=caller-gst KATAGLYPHIS_REQUIRE_GTK=caller-gtk
 rm -rf "${work}/logs"
 run_step test 37
-t_case "the driver's failure status reaches CI"
+t_case "the driver's failure status reaches CI, and nothing is built after it"
 t_assert_grep "${work}/rc" '^37$'
-t_assert_no_grep "${work}/out" '^CARGO-BUILD'
+t_assert_no_grep "${work}/out" '^CARGO-'
 t_case "caller overrides are preserved while GTK stays mandatory"
 t_assert_grep "${work}/out" '^GPU=caller-gpu$'
 t_assert_grep "${work}/out" '^MODEL=caller-model$'
