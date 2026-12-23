@@ -231,7 +231,7 @@ sizes are the exception natively, so the tracer can bind a large scene; its own 
 its buffers against the defaults ([tracer.md](../crates/webgpu_renderer/docs/tracer.md#limits)).
 `crates/webgpu_renderer/tests/shader_export.rs` checks the WGSL without a GPU. No `@group` may be past 3, and none
 skipped: Safari's pipeline layouts refuse the gap. No struct may repeat a `@location`: naga accepts that, but Tint, the
-browsers' WGSL compiler, rejects it.
+browsers' WGSL compiler, rejects it. Every entry point must translate to HLSL and MSL too, which Direct3D 12 and Metal get.
 
 **The full Colosseum traces only on request.** `crates/webgpu_renderer/tests/tracer.rs`'s
 `the_full_colosseum_traces_on_this_device` is ignored by default: it needs the scene

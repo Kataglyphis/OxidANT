@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-23, the shaders' Direct3D and Metal translation is tested)
+
+- `shader_export.rs` puts every entry point through naga's HLSL and MSL writers. No lane draws with Metal, and the Windows
+  lanes run on request only.
+
 ### Added (2026-12-23, light off the ground under a photo sky)
 
 - **A photo sky stands over a sunlit ground**, as the computed one does: albedo 0.3 under the scene's Sun, scaled by

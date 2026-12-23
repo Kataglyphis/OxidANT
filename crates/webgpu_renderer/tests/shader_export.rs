@@ -1,6 +1,6 @@
-//! Every shader must parse, validate and emit SPIR-V, the path shared with the C++ Vulkan engine.
+//! Every shader must parse, validate and emit SPIR-V, the path shared with the C++ Vulkan engine, and HLSL and MSL.
 
-use naga::back::spv;
+use naga::back::{hlsl, msl, spv};
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 
 const SHADERS: &[(&str, &str)] = &[
@@ -66,6 +66,56 @@ fn all_shaders_export_to_spirv() {
             !module.entry_points.is_empty(),
             "{name}: no entry points exported"
         );
+    }
+}
+
+/// Direct3D 12 and Metal get naga's translation, and no lane draws with Metal.
+#[test]
+fn every_entry_point_translates_to_hlsl_and_msl() {
+    let to_hlsl = hlsl::Options {
+        fake_missing_bindings: true,
+        ..Default::default()
+    };
+    let to_msl = msl::Options {
+        lang_version: (2, 3),
+        fake_missing_bindings: true,
+        ..Default::default()
+    };
+    for (name, source) in SHADERS {
+        let module = naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|e| panic!("{name}.wgsl must parse: {e:?}"));
+        let info = Validator::new(ValidationFlags::all(), Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{name}.wgsl must validate: {e:?}"));
+        for entry in &module.entry_points {
+            let entry_point = Some((entry.stage, entry.name.clone()));
+            let which = format!("{name}.wgsl's {}", entry.name);
+
+            let mut text = String::new();
+            let options = hlsl::PipelineOptions {
+                entry_point: entry_point.clone(),
+            };
+            let written = hlsl::Writer::new(&mut text, &to_hlsl, &options)
+                .write(&module, &info, None)
+                .unwrap_or_else(|e| panic!("{which} must emit HLSL: {e:?}"));
+            assert!(
+                written.entry_point_names.iter().any(Result::is_ok),
+                "{which} is missing from the HLSL: {:?}",
+                written.entry_point_names
+            );
+
+            let options = msl::PipelineOptions {
+                entry_point,
+                ..Default::default()
+            };
+            let (_, translated) = msl::write_string(&module, &info, &to_msl, &options)
+                .unwrap_or_else(|e| panic!("{which} must emit MSL: {e:?}"));
+            assert!(
+                translated.entry_point_names.iter().any(Result::is_ok),
+                "{which} is missing from the MSL: {:?}",
+                translated.entry_point_names
+            );
+        }
     }
 }
 
