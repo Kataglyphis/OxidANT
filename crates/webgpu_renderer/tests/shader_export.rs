@@ -1,6 +1,6 @@
-//! Every shader must parse, validate and emit SPIR-V, the path shared with the C++ Vulkan engine.
+//! Every shader must parse, validate and emit SPIR-V, the path shared with the C++ Vulkan engine, and HLSL and MSL.
 
-use naga::back::spv;
+use naga::back::{hlsl, msl, spv};
 use naga::valid::{Capabilities, ValidationFlags, Validator};
 
 const SHADERS: &[(&str, &str)] = &[
@@ -10,6 +10,7 @@ const SHADERS: &[(&str, &str)] = &[
     ("fxaa", include_str!("../src/shaders/fxaa.wgsl")),
     ("bloom", include_str!("../src/shaders/bloom.wgsl")),
     ("ssao", include_str!("../src/shaders/ssao.wgsl")),
+    ("taa", include_str!("../src/shaders/taa.wgsl")),
     ("ibl", include_str!("../src/shaders/ibl.wgsl")),
     (
         "occlusion_bbox",
@@ -34,6 +35,7 @@ const SHADERS: &[(&str, &str)] = &[
         "trace_debug",
         include_str!("../src/shaders/trace_debug.wgsl"),
     ),
+    ("fog_volume", include_str!("../src/shaders/fog_volume.wgsl")),
     ("traced", include_str!("../src/shaders/traced.wgsl")),
     (
         "brdf_energy_bake",
@@ -67,6 +69,56 @@ fn all_shaders_export_to_spirv() {
     }
 }
 
+/// Direct3D 12 and Metal get naga's translation, and no lane draws with Metal.
+#[test]
+fn every_entry_point_translates_to_hlsl_and_msl() {
+    let to_hlsl = hlsl::Options {
+        fake_missing_bindings: true,
+        ..Default::default()
+    };
+    let to_msl = msl::Options {
+        lang_version: (2, 3),
+        fake_missing_bindings: true,
+        ..Default::default()
+    };
+    for (name, source) in SHADERS {
+        let module = naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|e| panic!("{name}.wgsl must parse: {e:?}"));
+        let info = Validator::new(ValidationFlags::all(), Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{name}.wgsl must validate: {e:?}"));
+        for entry in &module.entry_points {
+            let entry_point = Some((entry.stage, entry.name.clone()));
+            let which = format!("{name}.wgsl's {}", entry.name);
+
+            let mut text = String::new();
+            let options = hlsl::PipelineOptions {
+                entry_point: entry_point.clone(),
+            };
+            let written = hlsl::Writer::new(&mut text, &to_hlsl, &options)
+                .write(&module, &info, None)
+                .unwrap_or_else(|e| panic!("{which} must emit HLSL: {e:?}"));
+            assert!(
+                written.entry_point_names.iter().any(Result::is_ok),
+                "{which} is missing from the HLSL: {:?}",
+                written.entry_point_names
+            );
+
+            let options = msl::PipelineOptions {
+                entry_point,
+                ..Default::default()
+            };
+            let (_, translated) = msl::write_string(&module, &info, &to_msl, &options)
+                .unwrap_or_else(|e| panic!("{which} must emit MSL: {e:?}"));
+            assert!(
+                translated.entry_point_names.iter().any(Result::is_ok),
+                "{which} is missing from the MSL: {:?}",
+                translated.entry_point_names
+            );
+        }
+    }
+}
+
 /// A browser grants WebGPU's 4 bind groups whatever the adapter has; checked here so a lane without a GPU catches a 5th.
 #[test]
 fn no_shader_binds_past_webgpus_bind_group_limit() {
@@ -94,6 +146,24 @@ fn no_shader_binds_past_webgpus_bind_group_limit() {
         "WebGPU allows @group(0) to @group({}); fold these into a lower group: {past:#?}",
         max_bind_groups - 1
     );
+}
+
+/// A module that skips a group needs a pipeline layout that leaves one out, which Safari refuses and wgpu takes.
+#[test]
+fn no_shader_skips_a_bind_group() {
+    for (name, source) in SHADERS {
+        let module = naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|e| panic!("{name}.wgsl must parse: {e:?}"));
+        let groups: std::collections::BTreeSet<u32> = module
+            .global_variables
+            .iter()
+            .filter_map(|(_, var)| Some(var.binding.as_ref()?.group))
+            .collect();
+        assert!(
+            groups.iter().copied().eq(0..groups.len() as u32),
+            "{name}.wgsl binds groups {groups:?}"
+        );
+    }
 }
 
 /// Tint, the browsers' WGSL compiler, rejects the whole module over one struct that repeats a `@location`; naga does not.
@@ -205,6 +275,7 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
         &["vs_main", "fs_brightpass", "fs_blur_h", "fs_blur_v"],
     ),
     ("ssao", &["vs_main", "fs_ssao", "fs_blur"]),
+    ("taa", &["vs_main", "fs_main", "fs_clouds"]),
     (
         "ibl",
         &[

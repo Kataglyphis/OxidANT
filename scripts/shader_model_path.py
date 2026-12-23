@@ -4,6 +4,8 @@ from dataclasses import dataclass, replace
 
 import shader_model as sm
 import shader_model_estimator as se
+import shader_model_fog as sf
+import shader_model_shadow as ss
 from shader_model import (
     Real,
     Surface,
@@ -17,6 +19,7 @@ from shader_model import (
     smoothstep,
     visit,
 )
+from shader_model_clouds import exp_
 from shader_model_lighting import length, surface_f0
 
 TRACE_TMIN = 0.001
@@ -105,6 +108,8 @@ class FloorScene:
     lights: int
     furnace: Vec
     sun_t: Real
+    sun_tan: Real
+    fog: sf.Fog
 
     def closest(self, ray: Segment) -> tuple[bool, TracedSurface]:
         found = False
@@ -143,8 +148,17 @@ def sun_sample(s: TracedSurface, v: Vec, l: Vec, radiance: Vec) -> LightSample:
     return o
 
 
-def sun_light_sample(scene: FloorScene, s: TracedSurface, v: Vec) -> LightSample:
-    return sun_sample(s, v, scene.sun_l, scene.sun_rad * scene.sun_t)
+def sun_light_sample(scene: FloorScene, s: TracedSurface, v: Vec, l: Vec) -> LightSample:
+    return sun_sample(s, v, l, scene.sun_rad * scene.sun_t)
+
+
+def drawn_sun_direction(scene: FloorScene, rng: se.PathRng) -> tuple[Vec, se.PathRng]:
+    if not scene.sun_tan.v > 0.0:
+        visit("a hard sun draws no number")
+        return scene.sun_l, rng
+    visit("a point of the sun's disk")
+    u, rng = se.rng_next_pair(rng)
+    return ss.sun_disk_direction(scene.sun_l, scene.sun_tan, ss.unit_disk_point(u)), rng
 
 
 def punctual_sample(s: TracedSurface, v: Vec, light: PunctualLight) -> LightSample:
@@ -205,13 +219,54 @@ def picked_punctual_sample(scene: FloorScene, s: TracedSurface, v: Vec,
     return picked, rng
 
 
-def next_event(scene: FloorScene, s: TracedSurface, v: Vec, rng: se.PathRng) -> tuple[Vec, se.PathRng]:
+@dataclass
+class PathFog:
+    left: Real
+    sky: Vec
+    position: Vec
+    sun: LightSample
+
+
+def no_path_fog() -> PathFog:
+    return PathFog(Real(1.0), Vec(*ZERO), Vec(*ZERO), LightSample(Vec(*ZERO), Vec(0.0, 1.0, 0.0), Real(0.0)))
+
+
+def path_fog(scene: FloorScene, d: Vec, position: Vec | None, rng: se.PathRng) -> tuple[PathFog, se.PathRng]:
+    """The fog before the surface at `position`, or before the sky for none."""
+    fog = scene.fog
+    if fog.density.v <= 0.0 or scene.furnace_on():
+        return no_path_fog(), rng
+    visit("fog before the sky" if position is None else "fog before a surface")
+    distance = sf.sky_distance(fog) if position is None else dot(position - fog.eye, d)
+    left = exp_(-sf.optical_depth(fog, d.y, distance))
+    u, rng = se.rng_next(rng)
+    at = fog.eye + d * sf.drawn_distance(fog, d.y, distance, u)
+    l, rng = drawn_sun_direction(scene, rng)
+    sun = LightSample(sf.glow(fog, d) * ((1.0 - left) * scene.sun_t), l, Real(TRACE_TMAX))
+    return PathFog(left, fog.sky * (1.0 - left), at, sun), rng
+
+
+def crossed_fog(scene: FloorScene, ray: Segment, position: Vec | None, bounce: int,
+                rng: se.PathRng) -> tuple[PathFog, se.PathRng]:
+    """What a path meets before `position`: only the camera's ray sees fog."""
+    if bounce > 0:
+        return no_path_fog(), rng
+    return path_fog(scene, ray.direction, position, rng)
+
+
+def next_event(scene: FloorScene, s: TracedSurface | None, v: Vec, throughput: Vec, fog: PathFog,
+               rng: se.PathRng) -> tuple[Vec, se.PathRng]:
+    """The lights on `s`, or for None a surface that takes none, and the sun in the fog before it."""
     if scene.furnace_on():
         visit("the furnace has no lights")
         return Vec(*ZERO), rng
-    sun = sun_light_sample(scene, s, v)
-    picked, rng = picked_punctual_sample(scene, s, v, rng)
-    return Vec(*ZERO) + shadowed(scene, sun) + shadowed(scene, picked), rng
+    lit = Vec(*ZERO)
+    if s is not None:
+        to_sun, rng = drawn_sun_direction(scene, rng)
+        sun = sun_light_sample(scene, s, v, to_sun)
+        picked, rng = picked_punctual_sample(scene, s, v, rng)
+        lit = lit + throughput * shadowed(scene, sun) + throughput * shadowed(scene, picked)
+    return lit + shadowed(scene, fog.sun), rng
 
 
 def furnace_surface(scene: FloorScene, s: TracedSurface) -> TracedSurface:
@@ -246,21 +301,24 @@ def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.Pat
             visit("depth probed")
             depth_hit, depth_position, probing, ray = hit, s.position, False, camera
             continue
-        if not hit:
-            radiance = radiance + throughput * path_miss(scene, ray.origin, ray.direction, bounce)
+        fog, rng = crossed_fog(scene, ray, s.position if hit else None, bounce, rng)
+        radiance = radiance + fog.sky
+        throughput = throughput * fog.left
+        v = -ray.direction
+        if not hit or (s.unlit and not scene.furnace_on()):
+            if hit:
+                visit("unlit surface")
+            own = s.albedo if hit else path_miss(scene, ray.origin, ray.direction, bounce)
+            lit, rng = next_event(scene, None, v, throughput, fog, rng)
+            radiance = radiance + throughput * own + lit
             break
         if scene.furnace_on():
             s = furnace_surface(scene, s)
-        if s.unlit:
-            visit("unlit surface")
-            radiance = radiance + throughput * s.albedo
-            break
-        v = -ray.direction
         if below(dot(s.normal, v), 1e-4, "the shading normal against the viewer"):
             visit("the face normal shades")
             s = replace(s, normal=s.face_normal)
-        lit, rng = next_event(scene, s, v, rng)
-        radiance = radiance + throughput * (s.emissive + lit)
+        lit, rng = next_event(scene, s, v, throughput, fog, rng)
+        radiance = radiance + throughput * s.emissive + lit
         direction, weight, rng = se.sample_bounce(
             Surface(s.normal, v, Vec(*ZERO), s.albedo, s.metallic, s.roughness, Vec(*ZERO)), s.face_normal, rng)
         if all(c.v == 0.0 for c in weight.c):

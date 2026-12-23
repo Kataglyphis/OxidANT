@@ -9,7 +9,7 @@ use glam::{Mat4, Vec3};
 
 use crate::render::bind_layout;
 use crate::render::buffer_desc;
-use crate::render::forward::DEPTH_FORMAT;
+use crate::render::forward::{DEPTH_FORMAT, NEARER_OR_LEVEL};
 use crate::render::pipeline_desc;
 
 /// Frames in flight: two for `desired_maximum_frame_latency: 2`, plus a spare for an empty poll.
@@ -143,7 +143,7 @@ impl OcclusionQueries {
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: DEPTH_FORMAT,
                 depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                depth_compare: Some(NEARER_OR_LEVEL),
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
             }),

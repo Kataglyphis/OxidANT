@@ -83,6 +83,8 @@ pub(crate) struct DemoReport {
     pub(crate) skybox: bool,
     /// Whether the drawn frame runs FXAA.
     pub(crate) fxaa: bool,
+    /// The effects of [`StudioApp::apply_demo_effects`] are all on.
+    pub(crate) effects: bool,
     /// idle, building, ready or failed.
     pub(crate) trace: &'static str,
     /// The tracer's status line, or why a traced pick rasters.
@@ -115,6 +117,13 @@ impl StudioApp {
         self.renderer.raster_path = view.path;
         self.renderer.clouds.enabled = view.clouds;
         self.controller.auto_orbit = false;
+    }
+
+    /// The effects that no default draws, all on or all off: the computed sky, height fog and temporal anti-aliasing.
+    pub(crate) fn apply_demo_effects(&mut self, on: bool) {
+        self.renderer.atmosphere.enabled = on;
+        self.renderer.fog.enabled = on;
+        self.renderer.temporal = on;
     }
 
     /// Turns the orbit camera to `yaw_deg` and `pitch_deg` and stops the idle spin, so a test frames the sky too.
@@ -158,6 +167,9 @@ impl StudioApp {
             clouds: self.renderer.clouds.enabled,
             skybox: self.renderer.skybox_loaded(),
             fxaa: self.renderer.fxaa_runs(),
+            effects: self.renderer.atmosphere.enabled
+                && self.renderer.fog.enabled
+                && self.renderer.temporal,
             trace,
             detail: self
                 .renderer
@@ -290,13 +302,14 @@ mod dom {
             let _ = js_sys::Reflect::set(&camera, &JsValue::from_str(key), &value);
         }
         let progress = report.progress.map(f64::from);
-        let fields: [(&str, JsValue); 20] = [
+        let fields: [(&str, JsValue); 21] = [
             ("drawn", report.drawn.into()),
             ("picked", report.picked.into()),
             ("path", report.path.into()),
             ("clouds", report.clouds.into()),
             ("skybox", report.skybox.into()),
             ("fxaa", report.fxaa.into()),
+            ("effects", report.effects.into()),
             ("trace", report.trace.into()),
             ("detail", report.detail.as_str().into()),
             ("samples", JsValue::from_f64(report.samples as f64)),
@@ -573,6 +586,18 @@ mod tests {
             ("path", "ready", true)
         );
         assert!(ready.detail.starts_with("Tracer ready"), "{}", ready.detail);
+    }
+
+    #[test]
+    fn the_demos_effects_switch_together_and_the_mean_takes_fxaas_place() {
+        let Some(mut app) = super::super::frame::tests::studio() else {
+            return;
+        };
+        for on in [true, false] {
+            app.apply_demo_effects(on);
+            let report = app.demo_report();
+            assert_eq!((report.effects, report.fxaa), (on, !on));
+        }
     }
 
     #[test]

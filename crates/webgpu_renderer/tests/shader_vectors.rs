@@ -15,7 +15,7 @@ struct Kernel {
     slang: &'static str,
 }
 
-const KERNELS: [Kernel; 22] = [
+const KERNELS: [Kernel; 29] = [
     Kernel {
         module: "brdf",
         vectors: include_str!("../../../shaders/tests/vectors/brdf.json"),
@@ -147,6 +147,48 @@ const KERNELS: [Kernel; 22] = [
         vectors: include_str!("../../../shaders/tests/vectors/light_tiles.json"),
         wgsl: include_str!("shaders/light_tiles_test.wgsl"),
         slang: include_str!("../../../shaders/common/light_tiles.slang"),
+    },
+    Kernel {
+        module: "vertex_pose",
+        vectors: include_str!("../../../shaders/tests/vectors/vertex_pose.json"),
+        wgsl: include_str!("shaders/vertex_pose_test.wgsl"),
+        slang: include_str!("../../../shaders/common/vertex_pose.slang"),
+    },
+    Kernel {
+        module: "gtao",
+        vectors: include_str!("../../../shaders/tests/vectors/gtao.json"),
+        wgsl: include_str!("shaders/gtao_test.wgsl"),
+        slang: include_str!("../../../shaders/common/gtao.slang"),
+    },
+    Kernel {
+        module: "soft_shadow",
+        vectors: include_str!("../../../shaders/tests/vectors/soft_shadow.json"),
+        wgsl: include_str!("shaders/soft_shadow_test.wgsl"),
+        slang: include_str!("../../../shaders/common/soft_shadow.slang"),
+    },
+    Kernel {
+        module: "sun_disk",
+        vectors: include_str!("../../../shaders/tests/vectors/sun_disk.json"),
+        wgsl: include_str!("shaders/sun_disk_test.wgsl"),
+        slang: include_str!("../../../shaders/common/sun_disk.slang"),
+    },
+    Kernel {
+        module: "sky_view",
+        vectors: include_str!("../../../shaders/tests/vectors/sky_view.json"),
+        wgsl: include_str!("shaders/sky_view_test.wgsl"),
+        slang: include_str!("../../../shaders/common/sky_view.slang"),
+    },
+    Kernel {
+        module: "temporal",
+        vectors: include_str!("../../../shaders/tests/vectors/temporal.json"),
+        wgsl: include_str!("shaders/temporal_test.wgsl"),
+        slang: include_str!("../../../shaders/common/temporal.slang"),
+    },
+    Kernel {
+        module: "fog",
+        vectors: include_str!("../../../shaders/tests/vectors/fog.json"),
+        wgsl: include_str!("shaders/fog_test.wgsl"),
+        slang: include_str!("../../../shaders/common/fog.slang"),
     },
 ];
 
@@ -480,6 +522,41 @@ fn cloud_shadow_kernel_meets_its_vectors() {
 #[test]
 fn light_tiles_kernel_meets_its_vectors() {
     check(&KERNELS[21]);
+}
+
+#[test]
+fn vertex_pose_kernel_meets_its_vectors() {
+    check(&KERNELS[22]);
+}
+
+#[test]
+fn gtao_kernel_meets_its_vectors() {
+    check(&KERNELS[23]);
+}
+
+#[test]
+fn soft_shadow_kernel_meets_its_vectors() {
+    check(&KERNELS[24]);
+}
+
+#[test]
+fn sun_disk_kernel_meets_its_vectors() {
+    check(&KERNELS[25]);
+}
+
+#[test]
+fn sky_view_kernel_meets_its_vectors() {
+    check(&KERNELS[26]);
+}
+
+#[test]
+fn temporal_kernel_meets_its_vectors() {
+    check(&KERNELS[27]);
+}
+
+#[test]
+fn fog_kernel_meets_its_vectors() {
+    check(&KERNELS[28]);
 }
 
 /// The names of the functions `slang` defines at file scope, overloads once.

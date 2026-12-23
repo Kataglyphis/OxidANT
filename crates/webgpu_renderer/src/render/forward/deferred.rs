@@ -12,6 +12,7 @@ use crate::render::bind_layout;
 use crate::render::buffer_desc;
 use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
+use kataglyphis_render_core::lens::FAR_DEPTH;
 
 // Moved to kataglyphis_render_core, which the C++ engine links without wgpu.
 pub use kataglyphis_render_core::raster_path::RasterPath;
@@ -246,7 +247,7 @@ impl ForwardRenderer {
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: self.targets.view(Resource::Depth),
                 depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
+                    load: wgpu::LoadOp::Clear(FAR_DEPTH),
                     store: wgpu::StoreOp::Store,
                 }),
                 stencil_ops: None,
@@ -450,7 +451,7 @@ mod tests {
 
     /// The depth the G-buffer stores, not an interpolated position, is all deferred has to light with.
     #[test]
-    fn the_depth_rebuild_keeps_the_arena_within_a_centimetre() {
+    fn the_depth_rebuild_keeps_the_arena_within_a_tenth_of_a_millimetre() {
         use crate::app::framing::NEAR_FAR_RATIO;
         use glam::Vec3;
         // An 8 km scene's clip planes, as the framing fits them.
@@ -465,8 +466,8 @@ mod tests {
         let (eye, inverse) = (camera.eye(), view_proj.inverse());
         let ahead = (camera.target - eye).normalize();
         let side = ahead.cross(Vec3::Y).normalize();
-        // Measured: 0.3 mm at 10 m, 6 mm at the arena's 150 m, 40 cm at 1 km.
-        for (distance, tolerance) in [(10.0, 1e-3), (150.0, 1e-2), (1000.0, 1.0)] {
+        // Measured: 4 µm at 10 m, 12 µm at the arena's 150 m, 0.07 mm at 1 km; 0 at the eye instead gives 40 cm at 1 km.
+        for (distance, tolerance) in [(10.0, 1e-4), (150.0, 1e-4), (1000.0, 1e-3)] {
             let world = eye + ahead * distance + side * (0.2 * distance);
             let error = rebuilt(inverse, view_proj.project_point3(world)).distance(world);
             eprintln!("{distance} m: rebuilt {error:.5} m off");

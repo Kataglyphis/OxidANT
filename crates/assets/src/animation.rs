@@ -1,4 +1,4 @@
-//! Pure keyframe sampling over glTF animation tracks; callers retarget the sampled values.
+//! Pure keyframe sampling over glTF animation tracks; [`crate::animator`] retargets the sampled values.
 
 use glam::{Quat, Vec3, Vec4};
 
@@ -6,7 +6,7 @@ use crate::scene::Interpolation;
 
 /// Returns `(i0, i1, frac, td)`: bracketing keyframes, lerp fraction in `[0,1]`, segment duration.
 /// `td` is the unclamped span CUBICSPLINE tangents scale by; never substitute `frac`'s clamped one.
-pub(crate) fn keyframe_lerp_indices(times: &[f32], t: f32) -> (usize, usize, f32, f32) {
+pub fn keyframe_lerp_indices(times: &[f32], t: f32) -> (usize, usize, f32, f32) {
     let (Some(&first), Some(&last_time)) = (times.first(), times.last()) else {
         return (0, 0, 0.0, 0.0);
     };
@@ -18,9 +18,9 @@ pub(crate) fn keyframe_lerp_indices(times: &[f32], t: f32) -> (usize, usize, f32
     if last_time.is_nan() || t >= last_time {
         return (last, last, 0.0, 0.0);
     }
-    // glTF requires sorted `times`, which makes the binary search valid; the clamps keep bad data in range.
+    // glTF sorts `times`; the clamps keep bad data in range. A key's own time starts its segment, or STEP would lag.
     let i = times
-        .partition_point(|&x| x < t)
+        .partition_point(|&x| x <= t)
         .saturating_sub(1)
         .min(last - 1);
     let span = times[i + 1] - times[i];
@@ -34,7 +34,7 @@ pub(crate) fn keyframe_lerp_indices(times: &[f32], t: f32) -> (usize, usize, f32
 }
 
 /// glTF CUBICSPLINE Hermite weights for (v0, out0, v1, in1) at `t`, tangents scaled by `td`.
-pub(crate) fn cubic_spline_weights(t: f32, td: f32) -> (f32, f32, f32, f32) {
+pub fn cubic_spline_weights(t: f32, td: f32) -> (f32, f32, f32, f32) {
     let t2 = t * t;
     let t3 = t2 * t;
     (
@@ -45,9 +45,18 @@ pub(crate) fn cubic_spline_weights(t: f32, td: f32) -> (f32, f32, f32, f32) {
     )
 }
 
+/// `mix` of two keys, but equal ones hold to the last bit: a rounding error would let a still clip seem to move.
+fn between<T: Copy + PartialEq>(a: T, b: T, mix: impl Fn(T, T) -> T) -> T {
+    if a == b {
+        a
+    } else {
+        mix(a, b)
+    }
+}
+
 /// Samples a translation/scale channel between keyframes `i0` and `i1` at `frac`.
 /// CubicSpline stores (in-tangent, value, out-tangent) per keyframe and scales tangents by `dt`.
-pub(crate) fn sample_vec3(
+pub fn sample_vec3(
     values: &[Vec3],
     interp: Interpolation,
     i0: usize,
@@ -57,7 +66,9 @@ pub(crate) fn sample_vec3(
 ) -> Option<Vec3> {
     match interp {
         Interpolation::Step => values.get(i0).copied(),
-        Interpolation::Linear => Some(values.get(i0)?.lerp(*values.get(i1)?, frac)),
+        Interpolation::Linear => Some(between(*values.get(i0)?, *values.get(i1)?, |a, b| {
+            a.lerp(b, frac)
+        })),
         Interpolation::CubicSpline => {
             let p0 = *values.get(3 * i0 + 1)?;
             let m0 = *values.get(3 * i0 + 2)?;
@@ -69,8 +80,13 @@ pub(crate) fn sample_vec3(
     }
 }
 
+/// `v` as a rotation. A key stored in four normalized bytes is up to 0.8 % off unit length, which would scale the mesh.
+fn unit_quat(v: Vec4) -> Quat {
+    Quat::from_vec4(v.normalize_or(Vec4::W))
+}
+
 /// Samples a rotation channel; CubicSpline Hermite-blends components and renormalizes, per glTF.
-pub(crate) fn sample_quat(
+pub fn sample_quat(
     values: &[Quat],
     interp: Interpolation,
     i0: usize,
@@ -78,25 +94,25 @@ pub(crate) fn sample_quat(
     frac: f32,
     dt: f32,
 ) -> Option<Quat> {
+    let stored = |index: usize| values.get(index).map(|q| Vec4::from_array(q.to_array()));
+    let key = |index: usize| stored(index).map(unit_quat);
     match interp {
-        Interpolation::Step => values.get(i0).copied(),
-        Interpolation::Linear => Some(values.get(i0)?.slerp(*values.get(i1)?, frac)),
+        Interpolation::Step => key(i0),
+        Interpolation::Linear => Some(between(key(i0)?, key(i1)?, |a, b| a.slerp(b, frac))),
         Interpolation::CubicSpline => {
-            let p0 = *values.get(3 * i0 + 1)?;
-            let m0 = *values.get(3 * i0 + 2)?;
-            let m1 = *values.get(3 * i1)?;
-            let p1 = *values.get(3 * i1 + 1)?;
+            let p0 = stored(3 * i0 + 1)?;
+            let m0 = stored(3 * i0 + 2)?;
+            let m1 = stored(3 * i1)?;
+            let p1 = stored(3 * i1 + 1)?;
             let (w0, w1, w2, w3) = cubic_spline_weights(frac, dt);
-            let v4 = |q: Quat| Vec4::new(q.x, q.y, q.z, q.w);
-            let v = v4(p0) * w0 + v4(m0) * w1 + v4(p1) * w2 + v4(m1) * w3;
-            Some(Quat::from_vec4(v.normalize()))
+            Some(unit_quat(p0 * w0 + m0 * w1 + p1 * w2 + m1 * w3))
         }
     }
 }
 
 /// Samples `n` morph weights; CubicSpline stores three `n`-blocks (in, value, out) per keyframe.
 /// Out-of-range samples read as 0 so a malformed channel cannot panic.
-pub(crate) fn sample_morph_weights(
+pub fn sample_morph_weights(
     values: &[f32],
     n: usize,
     interp: Interpolation,
@@ -199,6 +215,41 @@ mod tests {
     }
 
     #[test]
+    fn a_step_changes_at_its_keys_own_time() {
+        let times = [0.0, 0.5, 1.0, 1.5];
+        let values: Vec<Vec3> = times.iter().map(|&t| Vec3::splat(t)).collect();
+        for (t, held) in [(0.49, 0.0), (0.5, 0.5), (0.99, 0.5), (1.0, 1.0), (1.5, 1.5)] {
+            let (i0, i1, frac, dt) = keyframe_lerp_indices(&times, t);
+            let value = sample_vec3(&values, Interpolation::Step, i0, i1, frac, dt).unwrap();
+            assert_eq!(value, Vec3::splat(held), "at {t}");
+        }
+    }
+
+    #[test]
+    fn equal_keys_hold_their_value_to_the_last_bit() {
+        let (place, turn) = (Vec3::new(0.3, -1.7, 0.1), Quat::from_rotation_x(0.7));
+        for frac in (1..100).map(|percent| percent as f32 / 100.0) {
+            let at = sample_vec3(&[place; 2], Interpolation::Linear, 0, 1, frac, 1.0);
+            assert_eq!(at, Some(place), "at {frac}");
+            let turned = sample_quat(&[turn; 2], Interpolation::Linear, 0, 1, frac, 1.0);
+            let first = sample_quat(&[turn; 2], Interpolation::Step, 0, 1, frac, 1.0);
+            assert_eq!(turned, first, "at {frac}");
+        }
+    }
+
+    #[test]
+    fn a_rotation_stored_in_bytes_turns_without_scaling() {
+        // Halves round up to 64 / 127, so these keys are 0.8 % too long.
+        let byte = |sign: f32| Quat::from_xyzw(64.0, 64.0, 64.0 * sign, 64.0) / 127.0;
+        let values = [byte(1.0), byte(-1.0)];
+        assert!((values[0].length() - 1.0).abs() > 0.007);
+        for interp in [Interpolation::Step, Interpolation::Linear] {
+            let turned = sample_quat(&values, interp, 0, 1, 0.3, 1.0).unwrap();
+            assert!((turned.length() - 1.0).abs() < 1e-6, "{interp:?}: {turned}");
+        }
+    }
+
+    #[test]
     fn cubic_spline_quat_ends_are_the_normalized_keyframes() {
         let q0 = Quat::from_rotation_y(0.3);
         let q1 = Quat::from_rotation_y(1.1);
@@ -272,7 +323,7 @@ mod tests {
                 return (last, last, 0.0);
             }
             let mut i = 0;
-            while i + 1 < times.len() && times[i + 1] < t {
+            while i + 1 < times.len() && times[i + 1] <= t {
                 i += 1;
             }
             let span = (times[i + 1] - times[i]).max(1e-6);

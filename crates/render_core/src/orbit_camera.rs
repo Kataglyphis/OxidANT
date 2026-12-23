@@ -95,7 +95,7 @@ mod tests {
     fn a_full_frame_projection_is_bit_identical_to_the_plain_lens() {
         let cam = OrbitCamera::default();
         let aspect = 1600.0 / 900.0;
-        let lens = clip::perspective(cam.fov_y_deg.to_radians(), aspect, cam.near, cam.far);
+        let lens = clip::perspective(cam.fov_y_deg.to_radians(), aspect, cam.far, cam.near);
         assert_eq!(cam.projection(aspect), lens);
     }
 

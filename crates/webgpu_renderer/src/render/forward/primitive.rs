@@ -5,7 +5,7 @@ use wgpu::util::DeviceExt as _;
 
 use super::upload::MaterialSlots;
 use crate::context::GpuContext;
-use crate::render::bounds::instanced_bounds;
+use crate::render::bounds::{instanced_bounds, PoseBounds};
 use crate::render::tracer::material::alpha_mode_code;
 use crate::scene::{AlphaMode, CpuMaterial, InstanceRaw, MorphTarget, Vertex};
 
@@ -137,11 +137,9 @@ pub(super) struct GpuPrimitive {
     pub(super) aabb_max: Vec3,
     pub(super) node_index: Option<usize>,
     pub(super) skin_index: Option<usize>,
-    /// A vertex has no skin weight, so the model's box joins a skin's bounds.
-    pub(super) unweighted: bool,
     pub(super) joint_buffer: wgpu::Buffer,
-    pub(super) local_aabb_min: Vec3,
-    pub(super) local_aabb_max: Vec3,
+    /// What its bounds at any pose are worked out from.
+    pub(super) pose_bounds: PoseBounds,
     /// Simplified levels, coarsest last; empty when LOD is off, so that draw path is unchanged.
     pub(super) lod_levels: Vec<LodLevel>,
     /// Switch distance per `lod_levels` entry, kept contiguous so selection never allocates.

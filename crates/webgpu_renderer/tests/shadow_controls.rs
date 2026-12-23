@@ -2,6 +2,7 @@
 //! Structural pixel checks on `cube_on_plane.gltf`, ported from BeschleunigerBallett's shadow goldens.
 
 use glam::{Vec3, Vec4};
+use kataglyphis_render_core::sun::{SunSettings, ANGULAR_SIZE_RANGE};
 use kataglyphis_webgpu_renderer::render::forward::CASCADE_COUNT;
 use kataglyphis_webgpu_renderer::scene::{CpuMaterial, CpuPrimitive, Vertex};
 use kataglyphis_webgpu_renderer::{load_gltf, CpuScene, ForwardRenderer, GpuContext, OrbitCamera};
@@ -73,12 +74,21 @@ fn the_penumbra_grows_with_the_pcf_radius() {
     let Some(gpu) = GpuContext::headless_or_skip() else {
         return;
     };
-    let mut renderer = renderer(&gpu, &cube_on_plane());
-    let lit = unshadowed(&gpu, &mut renderer, &camera());
+    // A hard sun: the size of the default one softens its edges beyond the radius.
+    for (size, growth) in [(0.0, 2.0), (SunSettings::default().angular_size, 1.0)] {
+        let mut renderer = renderer(&gpu, &cube_on_plane());
+        renderer.sun_angular_size = size;
+        penumbra_grows(&gpu, &mut renderer, growth);
+    }
+}
+
+/// The partly shadowed pixels at radius 0, 2 and 5 grow, and at 5 past `growth` times those at 0.
+fn penumbra_grows(gpu: &GpuContext, renderer: &mut ForwardRenderer, growth: f32) {
+    let lit = unshadowed(gpu, renderer, &camera());
     let mut masks = Vec::new();
     for radius in [0, 2, 5] {
         renderer.shadows.pcf_radius = radius;
-        masks.push(darkening(&lit, &render(&gpu, &mut renderer, &camera())));
+        masks.push(darkening(&lit, &render(gpu, renderer, &camera())));
     }
     let umbra = masks[0].iter().copied().fold(0.0, f32::max);
     assert!(
@@ -92,12 +102,16 @@ fn the_penumbra_grows_with_the_pcf_radius() {
             .count()
     };
     let counts: Vec<usize> = masks.iter().map(|mask| penumbra(mask)).collect();
-    eprintln!("penumbra pixels at radius 0, 2, 5: {counts:?}");
+    let size = renderer.sun_angular_size;
+    eprintln!("a sun of {size} degrees, penumbra pixels at radius 0, 2, 5: {counts:?}");
     assert!(
         counts[0] < counts[1] && counts[1] < counts[2],
         "the penumbra must widen with the radius: {counts:?}"
     );
-    assert!(counts[2] > counts[0] * 2, "{counts:?}");
+    assert!(
+        counts[2] as f32 > counts[0] as f32 * growth,
+        "a sun of {size} degrees: {counts:?}"
+    );
     let umbras: Vec<usize> = masks.iter().map(|mask| shadowed_pixels(mask)).collect();
     assert!(umbras.iter().all(|count| *count > 500), "{umbras:?}");
 }
@@ -349,27 +363,37 @@ fn a_sloped_receiver_stays_lit_at_every_pcf_radius_and_shadows_still_darken() {
         primitives,
         ..CpuScene::default()
     };
+    // A hard sun's square, the real sun's disk and the widest one's, a third of which the card hides at its lowest.
+    let sizes = [
+        (*ANGULAR_SIZE_RANGE.start(), SHADOWED),
+        (SunSettings::default().angular_size, SHADOWED),
+        (*ANGULAR_SIZE_RANGE.end(), 0.25 * SHADOWED),
+    ];
     let mut failures = Vec::new();
-    for sun in suns {
+    for (sun, (size, levels)) in suns
+        .into_iter()
+        .flat_map(|sun| sizes.map(|size| (sun, size)))
+    {
         let mut bare = renderer(&gpu, &scene(vec![ground.clone()]));
-        bare.light_dir_ambient = sun;
-        let self_shadowed = darkened_per_radius(&gpu, &mut bare, &camera, 3.0);
         let mut occluded = renderer(&gpu, &scene(vec![ground.clone(), card.clone()]));
-        occluded.light_dir_ambient = sun;
-        let shadowed = darkened_per_radius(&gpu, &mut occluded, &camera, SHADOWED);
+        for renderer in [&mut bare, &mut occluded] {
+            renderer.light_dir_ambient = sun;
+            renderer.sun_angular_size = size;
+        }
+        let self_shadowed = darkened_per_radius(&gpu, &mut bare, &camera, 3.0);
+        let shadowed = darkened_per_radius(&gpu, &mut occluded, &camera, levels);
+        let name = format!("sun {sun}, {size} degrees");
         eprintln!(
-            "sun {sun}: lone ground darkened 3+ levels at radius 0, 2, 3, 5: {self_shadowed:?}; \
+            "{name}: lone ground darkened 3+ levels at radius 0, 2, 3, 5: {self_shadowed:?}; \
              card shadow pixels: {shadowed:?}"
         );
         if self_shadowed.iter().any(|count| *count > 0) {
             failures.push(format!(
-                "the outer taps shadow the receiver itself under sun {sun}: {self_shadowed:?}"
+                "the outer taps shadow the receiver itself under {name}: {self_shadowed:?}"
             ));
         }
         if shadowed.iter().any(|count| *count <= 150) {
-            failures.push(format!(
-                "the card's shadow went under sun {sun}: {shadowed:?}"
-            ));
+            failures.push(format!("the card's shadow went under {name}: {shadowed:?}"));
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");

@@ -230,8 +230,9 @@ WebGPU's defaults, on native too: a browser grants no more whatever the adapter 
 layout the web demo would reject (a fifth bind group, say) fails these tests. The two buffer
 sizes are the exception natively, so the tracer can bind a large scene; its own tests check
 its buffers against the defaults ([tracer.md](../crates/webgpu_renderer/docs/tracer.md#limits)).
-`crates/webgpu_renderer/tests/shader_export.rs` checks the WGSL without a GPU: no `@group` past 3, and no struct
-that repeats a `@location`, which naga accepts and Tint, the browsers' WGSL compiler, rejects.
+`crates/webgpu_renderer/tests/shader_export.rs` checks the WGSL without a GPU. No `@group` may be past 3, and none
+skipped: Safari's pipeline layouts refuse the gap. No struct may repeat a `@location`: naga accepts that, but Tint, the
+browsers' WGSL compiler, rejects it. Every entry point must translate to HLSL and MSL too, which Direct3D 12 and Metal get.
 
 **The full Colosseum traces only on request.** `crates/webgpu_renderer/tests/tracer.rs`'s
 `the_full_colosseum_traces_on_this_device` is ignored by default: it needs the scene
@@ -254,15 +255,17 @@ content hash, which covers the scene staged before it) with `Colosseum-web.glb` 
 `scripts/linux/webgpu-demo-browser.js` against it: the image's headless Chrome on SwiftShader's
 WebGPU (the hub's `webgpu-canvas-readback.js` flags and read-back, `check-docs-sidebars.js`'s launcher).
 It turns the camera to 5° so half the scene is sky and fixes the render scale at 1 (the browser
-presets steer it down to a quarter on SwiftShader), then sets five views through the demo's
-`set_demo_view(mode, path, clouds)`, `set_demo_camera(yaw, pitch)` and `set_demo_render_scale(scale)`
-exports (`crates/webgpu_renderer/src/wasm_demo.rs`, test hooks the page never calls): forward, deferred, deferred with clouds, ray traced and path
-traced (2 samples at least). Each step waits until `demo_view()` reports that mode drawn, reads the
-second frame back, and fails when:
+presets steer it down to a quarter on SwiftShader). Then it sets six views: forward, deferred, deferred with
+clouds, forward with the effects, ray traced and path traced (2 samples at least). The effects are what no default
+draws: the computed sky, height fog and temporal AA. The demo exports `set_demo_view(mode, path, clouds)`,
+`set_demo_effects(on)`, `set_demo_camera(yaw, pitch)` and `set_demo_render_scale(scale)` for this. They are test
+hooks in `crates/webgpu_renderer/src/wasm_demo.rs`, which the page never calls. Each step waits until `demo_view()`
+reports that mode drawn and reads the second frame back. It fails when:
 
 - the frame drew another mode than asked (`drawn_mode`, the chip's), or the tracer failed;
 - the scene viewport, 2 % in from its edges, has fewer than 256 colours or one colour over 90 %;
-- clouds change under 1 % of pixels against deferred;
+- clouds change under 1 % of pixels against deferred, or the effects under 20 % against forward;
+- the frame with the effects ran FXAA, whose place the temporal mean takes;
 - the forward or the deferred frame ran no FXAA, whose default, Always, filters both (`demo_view().fxaa`);
 - the ray-traced frame lacks its own shadow: the cube's sun shadow, where its brightest channel is under
   0.75 of forward's (the cascades keep 35 % of the sun at strength 0.65, the shadow ray none), covers
@@ -272,7 +275,7 @@ second frame back, and fails when:
 - the page logged any console error or warning, a browser log error or warning (WebGPU's
   validation messages arrive there) or an uncaught exception; Chrome's favicon 404 alone is let pass.
 
-After the five modes the same page, at the same 960x600:
+After the six views the same page, at the same 960x600:
 
 - loads the library's Colosseum row in the raster forward path (10 min at most): it fails when another model is
   loaded, the page's picker names another, a load error shows, the frame has the cleared target's colours, or under

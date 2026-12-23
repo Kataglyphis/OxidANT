@@ -9,12 +9,12 @@ use super::streaming::MaterialTextures;
 use super::{ForwardRenderer, MAX_PUNCTUAL_LIGHTS};
 use crate::context::GpuContext;
 use crate::render::bounds::{
-    compute_world_bounds, has_unweighted_vertex, normal_matrix_of, primitive_local_aabb,
-    primitive_world_aabb, widen_bounds_for_skin,
+    compute_world_bounds, normal_matrix_of, primitive_world_aabb, PoseBounds,
 };
 use crate::render::buffer_desc;
 use crate::render::lights::pack_punctual_lights;
 use crate::render::model_transform::ModelTransform;
+use crate::render::playback::Playback;
 use crate::render::texture::create_material_texture;
 use crate::scene::{AlphaMode, CpuMaterial, CpuPrimitive, CpuScene, CpuTexture, InstanceRaw};
 
@@ -126,7 +126,7 @@ struct PrimitiveParts {
     groups: PrimitiveBindGroups,
     slots: MaterialSlots,
     lod: (Vec<LodLevel>, Vec<f32>),
-    local_bounds: (Vec3, Vec3),
+    pose_bounds: PoseBounds,
     prim_bounds: (Vec3, Vec3),
 }
 
@@ -134,6 +134,7 @@ impl ForwardRenderer {
     /// Forgets the previous scene and takes over `scene`'s bounds, lights and animation data.
     pub(super) fn reset_scene_state(&mut self, scene: &CpuScene) {
         self.primitives.clear();
+        self.restart_temporal();
         // A cached bundle references buffers that are about to be dropped.
         self.shadow.caster_bundles = None;
         // Visibility is per primitive index, so a new scene must not inherit stale culls.
@@ -142,6 +143,7 @@ impl ForwardRenderer {
         // A load places the scene at the origin, as the C++ zeroes the inspector's transform.
         self.model_transform = ModelTransform::default();
         self.placed_root = Mat4::IDENTITY;
+        self.playback = Playback::default();
         let (packed, count) = pack_punctual_lights(&scene.lights);
         self.lights.punctual = packed;
         self.lights.punctual_count = count;
@@ -163,13 +165,17 @@ impl ForwardRenderer {
         scene: &CpuScene,
         i: usize,
         prim: &CpuPrimitive,
-        node_world: &[Mat4],
         textures: &mut MaterialTextures,
     ) -> GpuPrimitive {
         let device = &gpu.device;
         let buffers = PrimitiveBuffers::new(device, prim, i);
-        let local_bounds = primitive_local_aabb(prim);
-        let prim_bounds = posed_world_bounds(scene, prim, local_bounds, node_world);
+        let joints = self.animation.joints_of(prim.skin_index);
+        let pose_bounds = PoseBounds::new(&prim.vertices, &prim.morph_targets, joints.is_some());
+        // A skin's joints may start posed, and nothing poses a scene without a clip again.
+        let prim_bounds = joints.map_or_else(
+            || primitive_world_aabb(prim),
+            |joints| pose_bounds.posed(prim.transform, joints, &prim.morph_weights),
+        );
         let slots =
             textures.material_slots(gpu, &self.materials, (prim, i), &self.texture_streaming);
         let joint_buffer = create_joint_buffer(device, scene, prim, i);
@@ -197,7 +203,7 @@ impl ForwardRenderer {
                 groups,
                 slots,
                 lod,
-                local_bounds,
+                pose_bounds,
                 prim_bounds,
             },
         )
@@ -431,10 +437,8 @@ fn assemble_primitive(prim: &CpuPrimitive, parts: PrimitiveParts) -> GpuPrimitiv
         aabb_max: max,
         node_index: prim.node_index,
         skin_index: prim.skin_index,
-        unweighted: has_unweighted_vertex(&prim.vertices),
         joint_buffer: parts.joint_buffer,
-        local_aabb_min: parts.local_bounds.0,
-        local_aabb_max: parts.local_bounds.1,
+        pose_bounds: parts.pose_bounds,
         lod_levels: parts.lod.0,
         lod_min_distances: parts.lod.1,
         // Neutral pose only for morphed primitives; the render path re-blends from it.
@@ -449,27 +453,6 @@ fn assemble_primitive(prim: &CpuPrimitive, parts: PrimitiveParts) -> GpuPrimitiv
         morph_dirty: has_morph && prim.morph_weights.iter().any(|w| *w != 0.0),
         uniforms_dirty: true,
     }
-}
-
-/// World bounds at upload, widened over the skin's joints when it has one.
-fn posed_world_bounds(
-    scene: &CpuScene,
-    prim: &CpuPrimitive,
-    local_bounds: (Vec3, Vec3),
-    node_world: &[Mat4],
-) -> (Vec3, Vec3) {
-    // Widen now: joints may start posed, and set_animation_time bails without animations.
-    let mut prim_bounds = primitive_world_aabb(prim);
-    if let Some(skin) = prim.skin_index.and_then(|s| scene.skins.get(s)) {
-        prim_bounds = widen_bounds_for_skin(
-            prim_bounds,
-            has_unweighted_vertex(&prim.vertices),
-            local_bounds,
-            skin,
-            node_world,
-        );
-    }
-    prim_bounds
 }
 
 /// Joint matrices: sized to the skin (identity when unskinned), within the device's binding limit.

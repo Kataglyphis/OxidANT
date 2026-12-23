@@ -178,6 +178,13 @@ fn fbm_0( p_1 : vec3<f32>,  freq_0 : f32,  octaves_0 : i32) -> f32
     return noise_0;
 }
 
+fn bayer_rank_0( pixel_0 : vec2<u32>) -> u32
+{
+    var y_2 : u32 = ((pixel_0.y) & (u32(7)));
+    var v_1 : u32 = ((((pixel_0.x) & (u32(7)))) ^ (y_2));
+    return (((((((((((((v_1 & (u32(1)))) << (u32(5)))) | (((((y_2 & (u32(1)))) << (u32(4))))))) | (((((v_1 & (u32(2)))) << (u32(2))))))) | (((((y_2 & (u32(2)))) << (u32(1))))))) | (((((v_1 & (u32(4)))) >> (u32(1))))))) | (((((y_2 & (u32(4)))) >> (u32(2))))));
+}
+
 @compute
 @workgroup_size(1, 1, 1)
 fn noise_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
@@ -188,6 +195,10 @@ fn noise_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var x_6 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_1));
     var freq_1 : f32 = VectorInputs_f32_0(&(inputs_1));
     var octaves_1 : i32 = VectorInputs_i32_0(&(inputs_1));
+    var _S20 : u32 = VectorInputs_u32_0(&(inputs_1));
+    var pixel_1 : vec2<u32> = vec2<u32>(_S20, u32(0));
+    var _S21 : u32 = VectorInputs_u32_0(&(inputs_1));
+    pixel_1[i32(1)] = _S21;
     var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S19);
     VectorOutputs_put_2(&(outputs_1), mod289_0(x_6.xyz));
     VectorOutputs_put_3(&(outputs_1), mod289_1(x_6));
@@ -195,6 +206,7 @@ fn noise_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     VectorOutputs_put_3(&(outputs_1), taylorInvSqrt_0(x_6));
     VectorOutputs_put_1(&(outputs_1), snoise_0(p_2));
     VectorOutputs_put_1(&(outputs_1), fbm_0(p_2, freq_1, octaves_1));
+    VectorOutputs_put_0(&(outputs_1), bayer_rank_0(pixel_1));
     return;
 }
 

@@ -174,6 +174,13 @@ impl ForwardRenderer {
             .unwrap_or(0..0)
     }
 
+    /// Sets the culling aside for `culling`: what one camera measured as hidden another may see.
+    pub(super) fn exchange_culling(&mut self, culling: Culling) -> Culling {
+        // They draw from the arguments buffer that goes.
+        self.shadow.caster_bundles = None;
+        std::mem::replace(&mut self.culling, culling)
+    }
+
     /// A switched culling mode forgets every measurement: they describe a camera from before the switch.
     pub(super) fn reset_culling_on_mode_change(&mut self) {
         let modes = (self.occlusion_queries_enabled, self.gpu_culling_enabled);

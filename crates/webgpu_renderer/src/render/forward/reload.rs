@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::cloud_pass::CloudPipelines;
 use super::deferred::DeferredResources;
+use super::fog::FogPipeline;
 use super::main_pass::{self, ForwardPipelineSet};
 use super::{shadow, sky, ForwardRenderer};
 use crate::context::GpuContext;
@@ -11,6 +12,7 @@ use crate::render::bloom::BloomPipelines;
 use crate::render::fxaa::FxaaPass;
 use crate::render::histogram::HistogramPipelines;
 use crate::render::ssao::SsaoPipelines;
+use crate::render::temporal::TemporalPipelines;
 use crate::render::tonemap::{TonemapPass, TonemapShaders};
 use crate::render::tracer::modes::{TracedPasses, TracedSources};
 
@@ -21,6 +23,7 @@ pub struct ShaderSources<'a> {
     pub sky: &'a str,
     pub cloud_march: &'a str,
     pub cloud_noise: &'a str,
+    pub fog_volume: &'a str,
     /// Both traced modes' kernels.
     pub traced: &'a str,
     pub trace_resolve: &'a str,
@@ -29,23 +32,26 @@ pub struct ShaderSources<'a> {
     pub fxaa: &'a str,
     pub bloom: &'a str,
     pub ssao: &'a str,
+    pub taa: &'a str,
     pub histogram: &'a str,
     pub depth_resolve: &'a str,
 }
 
 impl ShaderSources<'static> {
     /// The files under `src/shaders/`, in field order, as a hot reload watches them.
-    pub const FILES: [&'static str; 12] = [
+    pub const FILES: [&'static str; 14] = [
         "forward.wgsl",
         "sky.wgsl",
         "cloud_march.wgsl",
         "cloud_noise.wgsl",
+        "fog_volume.wgsl",
         "traced.wgsl",
         "trace_resolve.wgsl",
         "tonemap.wgsl",
         "fxaa.wgsl",
         "bloom.wgsl",
         "ssao.wgsl",
+        "taa.wgsl",
         "histogram.wgsl",
         "depth_resolve.wgsl",
     ];
@@ -58,12 +64,14 @@ impl ShaderSources<'static> {
             sky: include_str!("../../shaders/sky.wgsl"),
             cloud_march: include_str!("../../shaders/cloud_march.wgsl"),
             cloud_noise: include_str!("../../shaders/cloud_noise.wgsl"),
+            fog_volume: include_str!("../../shaders/fog_volume.wgsl"),
             traced: traced.traced,
             trace_resolve: traced.resolve,
             tonemap: include_str!("../../shaders/tonemap.wgsl"),
             fxaa: include_str!("../../shaders/fxaa.wgsl"),
             bloom: include_str!("../../shaders/bloom.wgsl"),
             ssao: include_str!("../../shaders/ssao.wgsl"),
+            taa: include_str!("../../shaders/taa.wgsl"),
             histogram: include_str!("../../shaders/histogram.wgsl"),
             depth_resolve: include_str!("../../shaders/depth_resolve.wgsl"),
         }
@@ -72,20 +80,22 @@ impl ShaderSources<'static> {
 
 impl<'a> ShaderSources<'a> {
     /// The sources of [`ShaderSources::FILES`], read in that order.
-    pub fn from_files(files: &'a [String; 12]) -> Self {
-        let [forward, sky, cloud_march, cloud_noise, traced, trace_resolve, tonemap, fxaa, bloom, ssao, histogram, depth_resolve] =
+    pub fn from_files(files: &'a [String; 14]) -> Self {
+        let [forward, sky, cloud_march, cloud_noise, fog_volume, traced, trace_resolve, tonemap, fxaa, bloom, ssao, taa, histogram, depth_resolve] =
             files.each_ref().map(String::as_str);
         Self {
             forward,
             sky,
             cloud_march,
             cloud_noise,
+            fog_volume,
             traced,
             trace_resolve,
             tonemap,
             fxaa,
             bloom,
             ssao,
+            taa,
             histogram,
             depth_resolve,
         }
@@ -98,7 +108,7 @@ fn next_tonemap_id() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-/// The scene, shadow, sky, deferred, cloud and traced pipelines of a reload, compiled but not yet in use.
+/// The scene, shadow, sky, deferred, cloud, fog and traced pipelines of a reload, compiled but not yet in use.
 struct SceneReload {
     shader: wgpu::ShaderModule,
     sky_shader: wgpu::ShaderModule,
@@ -108,6 +118,7 @@ struct SceneReload {
     sky: wgpu::RenderPipeline,
     deferred: DeferredResources,
     clouds: CloudPipelines,
+    fog: FogPipeline,
     traced: TracedPasses,
     traced_sky: wgpu::RenderPipeline,
 }
@@ -117,6 +128,7 @@ struct PostReload {
     tonemap: TonemapShaders,
     bloom: BloomPipelines,
     ssao: SsaoPipelines,
+    temporal: TemporalPipelines,
     histogram: HistogramPipelines,
     depth_resolve: wgpu::RenderPipeline,
 }
@@ -171,6 +183,7 @@ impl ForwardRenderer {
         let deferred = self.build_deferred(device, &shader, &sky_shader);
         // Even with clouds off: a cloud shader that cannot build is refused now, not on the first cloud frame.
         let clouds = CloudPipelines::new(device, sources.cloud_march, sources.cloud_noise);
+        let fog = FogPipeline::new(device, sources.fog_volume);
         // Both kernels now, as for deferred: each otherwise compiles on its mode's first frame, outside any scope.
         let traced = TracedPasses::compiled(
             device,
@@ -189,6 +202,7 @@ impl ForwardRenderer {
             sky,
             deferred,
             clouds,
+            fog,
             traced,
             traced_sky,
         }
@@ -209,6 +223,7 @@ impl ForwardRenderer {
             tonemap,
             bloom: self.post.bloom.compile(device, sources.bloom),
             ssao: self.post.ssao.compile(device, sources.ssao),
+            temporal: self.post.temporal.compile(device, sources.taa),
             histogram: self.post.histogram.compile(device, sources.histogram),
             depth_resolve: self.depth_resolve.compile(device, sources.depth_resolve),
         }
@@ -230,7 +245,9 @@ impl ForwardRenderer {
             self.deferred = Some(scene.deferred);
         }
         self.cloud_pass.replace_pipelines(device, scene.clouds);
+        self.fog_pass.replace_pipeline(scene.fog);
         self.replace_traced_pipelines(scene.traced, scene.traced_sky);
+        self.restart_temporal();
     }
 
     fn install_post(&mut self, post: PostReload) {
@@ -238,6 +255,7 @@ impl ForwardRenderer {
         self.tonemap_shaders = post.tonemap;
         self.post.bloom.replace_pipelines(post.bloom);
         self.post.ssao.replace_pipelines(post.ssao);
+        self.post.temporal.replace_pipelines(post.temporal);
         self.post.histogram.replace_pipelines(post.histogram);
         self.depth_resolve.replace_pipeline(post.depth_resolve);
     }

@@ -37,8 +37,8 @@ fn edited(source: &str, old: &str, new: &str) -> String {
     edited
 }
 
-/// The six post sources, each with the entry point its pass builds renamed away.
-fn without_entry_points() -> [(&'static str, String); 6] {
+/// The seven post sources, each with an entry point its pass builds renamed away.
+fn without_entry_points() -> [(&'static str, String); 7] {
     let shipped = ShaderSources::shipped();
     [
         (
@@ -51,6 +51,7 @@ fn without_entry_points() -> [(&'static str, String); 6] {
             edited(shipped.bloom, "fn fs_brightpass(", "fn fs_gone("),
         ),
         ("ssao", edited(shipped.ssao, "fn fs_ssao(", "fn fs_gone(")),
+        ("taa", edited(shipped.taa, "fn fs_clouds(", "fn fs_gone(")),
         (
             "histogram",
             edited(shipped.histogram, "fn cs_reduce_exposure(", "fn cs_gone("),
@@ -70,6 +71,7 @@ fn with_source<'a>(name: &str, wgsl: &'a str) -> ShaderSources<'a> {
         "fxaa" => &mut sources.fxaa,
         "bloom" => &mut sources.bloom,
         "ssao" => &mut sources.ssao,
+        "taa" => &mut sources.taa,
         "histogram" => &mut sources.histogram,
         "depth_resolve" => &mut sources.depth_resolve,
         other => panic!("no post source {other}"),
@@ -199,8 +201,8 @@ fn a_depth_resolve_reload_writes_the_new_depth() {
     let mut renderer = renderer(&gpu);
     let quarter = edited(
         ShaderSources::shipped().depth_resolve,
-        "o_1.depth_0 = minDepth_0;",
-        "o_1.depth_0 = 0.25f + 0.0f * minDepth_0;",
+        "o_1.depth_0 = nearest_0;",
+        "o_1.depth_0 = 0.25f + 0.0f * nearest_0;",
     );
     renderer
         .reload_shaders(&gpu, &with_source("depth_resolve", &quarter))
@@ -253,10 +255,11 @@ fn bloom_and_ssao_reloads_change_what_they_add() {
         "pixelOutput_0( vec4<f32>(bloom_bright_0(",
         "pixelOutput_0( vec4<f32>(0.0f, 0.0f, 4.0f, 1.0f) + 0.0f * vec4<f32>(bloom_bright_0(",
     );
+    // Its occlusion alone: the target's second channel tells the lit pass which surface a texel lies on.
     let full_occlusion = edited(
         shipped.ssao,
-        "pixelOutput_0( vec4<f32>(clamp(1.0f - u_0",
-        "pixelOutput_0( vec4<f32>(0.0f) + 0.0f * vec4<f32>(clamp(1.0f - u_0",
+        "pixelOutput_0( vec4<f32>(saturate(1.0f - ",
+        "pixelOutput_0( vec4<f32>(0.0f * saturate(1.0f - ",
     );
     let mut renderer = renderer(&gpu);
     let before = render(&gpu, &mut renderer);

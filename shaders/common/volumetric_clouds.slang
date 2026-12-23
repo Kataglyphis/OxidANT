@@ -1,6 +1,7 @@
 // Volumetric clouds for both renderers: the noise volume's texels, the axis-aligned cloud box and the ray march.
 
 import constants;
+import scene_depth;
 
 // Each renderer allocates the volume at this extent per axis; its own constants are pinned to it by a test.
 static const float NOISE_VOLUME_EXTENT = 128.0;
@@ -214,10 +215,10 @@ bool box_intersect(float3 ro, float3 rd, Clouds cloud, out float2 oT)
     return true;
 }
 
-// Distance from the eye to the surface at this pixel; depth 1 is a cleared buffer or a traced miss, so open sky.
+// Distance from the eye to the surface at this pixel; FAR_DEPTH is a cleared buffer or a traced miss, so open sky.
 float cloud_scene_distance(float4x4 ndcToSpace, float2 ndc, float depth, float3 eye)
 {
-    if (depth == 1.0) return 3.0e38;
+    if (depth == FAR_DEPTH) return 3.0e38;
     float4 position = mul(ndcToSpace, float4(ndc, depth, 1.0));
     return length(position.xyz / position.w - eye);
 }

@@ -51,12 +51,14 @@ the CPU alpha test reads) for CPU queries of the uploaded scene (`cpu_scene()`).
 object-space mesh, instanced once per copy (the Colosseum's 1112 repeated primitives, its
 trees among them, become 15 meshes). So do primitives on an animated node, or with explicit instances
 (`TraceSceneBuilder::new`'s `explicit`, as `set_instances`). A skin whose joints an animation
-moves, or a morphed primitive whose weights one drives, gets a mesh of its own (`deform`), a
+moves, or a morphed primitive whose weights or node one does, gets a mesh of its own (`deform`), a
 skin in world space under an identity instance, a morph in object space under its node's.
 Everything else merges into one world-space mesh, skins and morph targets no animation moves
 baked at their first pose; a mirroring transform flips that mesh's winding and bitangent sign
 there. A skin's triangles come wound for its joints at rest from the loader (reversed where most of a
-triangle's corners mirror), so no skinned mesh flips its winding here. Zero-scale and degenerate geometry is dropped. `set_root_transform` (the model transform) and `set_primitive_transforms` (animated
+triangle's corners mirror), so no skinned mesh flips its winding here. A triangle without an area is dropped, unless a later
+pose of its mesh may open it. An instance that a zero scale hides stays, and every ray misses it until a clip gives it a
+size. `set_root_transform` (the model transform) and `set_primitive_transforms` (animated
 nodes' world matrices, by scene primitive) rebuild only the top level, and
 `TraceGpuScene::write_instances` rewrites it in place; `Tracer` has both for the uploaded
 scene.
@@ -211,7 +213,7 @@ material returns its albedo. The raster's ambient term joins unshadowed, as the 
 it (`trace_shading.slang`'s `traced_ambient`): the baked IBL maps the lights group binds with an
 environment, `analytic_ambient` without one, times the ambient strength and the occlusion map
 ([`docs/shaders.md`](../../../docs/shaders.md)); the path tracer's bounces bring the sky's. A miss is left to the sky pass (the kernel
-writes black at depth 1), drawn in the resolve's render pass against the traced depth: the cube map, the C++ navy with the skybox
+writes black at `FAR_DEPTH`), drawn in the resolve's render pass against the traced depth: the cube map, the C++ navy with the skybox
 switched off, or the procedural sky and its sun disk without a cube map, as raster draws it
 (the C++ ray-traced mode shows its skybox).
 
@@ -229,11 +231,11 @@ kernel once applied it with a texture only). Both renderers walk the path with
 `shaders/common/path_integrator.slang`'s `trace_path`, each over its own `ITracedScene` (here
 `trace_shading.slang`'s `TracerScene` over `bvh_traverse`, in C++ ray queries). A camera ray that
 misses sees the drawn sky, `shaders/common/drawn_sky.slang` as the sky pass draws it: the cube map,
-the navy with the skybox off, or the procedural sky and its sun disk. A bounce that misses gets the
+the computed sky and its sun, the navy with the skybox off, or the procedural sky and its sun disk. A bounce that misses gets the
 sky's light as the raster's ambient term does: the IBL's prefiltered map at its sharpest level, or
 the gradient without one, times the ambient strength (`light_dir_ambient.w`) and the environment's
 intensity, without the disk, which NEE brings: the bake leaves a photo's or an `.hdr`'s own sun out
-(`shaders/common/sun_mask.slang`).
+(`shaders/common/sun_mask.slang`). Under a photo it finds the sunlit ground too.
 So the path tracer lights a scene as raster does, plus the bounces and the sky's occlusion. The
 environment is sampled only where a bounce happens to miss, with no importance sampling, so a small
 bright sun in an `.hdr` converges slowly.
@@ -257,11 +259,12 @@ packed punctual lights, so a moved, animated or recoloured light counts; the env
 generation, which every `set_environment` and `clear_environment` bump; the sky pass's cube
 generation and mode, which a camera miss sees), on `reset_accumulation()`,
 after a shader reload, and after any frame that is not path traced. A material changes only with
-a new scene, which rebuilds the traced one. The RNG stream of a dispatch is its pixel index plus
+a new scene, which rebuilds the traced one. `render_shot` sets the buffer and its key aside (`TracedMean`), and F12's
+picture accumulates in one of its own size. It takes as many samples a pixel as the screen holds, in at most 64 frames. The RNG stream of a dispatch is its pixel index plus
 the samples accumulated before it times 2654435769, the C++ seed with samples for frames.
 
 **Depth and clouds.** Both kernels write the primary hit's NDC depth, through the raster's
-view-projection, into the accumulation's alpha, 1 where nothing is hit: the ray tracer its one
+view-projection, into the accumulation's alpha, `FAR_DEPTH` where nothing is hit: the ray tracer its one
 ray's hit, the path tracer an unjittered ray through the pixel centre on each frame's first sample
 chunk. That ray takes the first pass of `trace_path`'s loop (`PathDepth`), so the kernel inlines one
 traversal: with a call of its own it held 1446 more of its SPIR-V instructions, 17 %, and the C++

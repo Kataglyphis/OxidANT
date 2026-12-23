@@ -34,12 +34,13 @@ OxidANT submodule. Its Vulkan entry points and material modules stay in that
 repository. Commit source and generated WGSL here before updating its pin;
 an OxidANT checkout needs no parent source tree to run its shader parity tests.
 
-Six leaf modules under `common/` import nothing and hold what more than one shader needs:
+Seven leaf modules under `common/` import nothing and hold what more than one shader needs:
 `constants.slang` (`PI`, `MIN_ROUGHNESS`), `hdr_safe.slang` (`HDR_MAX`, 65000, `hdr_safe`, which
 finds a NaN by its bits because WGSL may assume floats are finite, and `is_finite`, which reads the exponent bits
 for the same reason), `trace_constants.slang` (every
 secondary ray's `TRACE_TMIN`, `TRACE_TMAX`, `TRACE_SURFACE_OFFSET` and the punctual shadow ray's
-`TRACE_LIGHT_SPAN`), `aces.slang` (the five ACES coefficients, `aces_tonemap`, `aces_tonemap_inverse`,
+`TRACE_LIGHT_SPAN`), `scene_depth.slang` (`NEAR_DEPTH` 1 and `FAR_DEPTH` 0, the depths of the camera's planes, which the
+C++ engine includes and a test holds `render_core::lens` to), `aces.slang` (the five ACES coefficients, `aces_tonemap`, `aces_tonemap_inverse`,
 `linear_to_srgb`) and `fullscreen.slang` (`fullscreen_vs`, `fullscreen_uv_to_ndc` and its inverse
 `fullscreen_ndc_to_uv`, switched per target, and `fullscreen_ndc_uv_y_sign`, the sign a map's uv-space depth
 slope takes in y). `limits.slang` holds the limits both renderers and Rust share
@@ -51,9 +52,14 @@ metallic and roughness clamps, `alpha_masked_out` and `material_occlusion` (`ler
 scales the ambient term only). BeschleunigerBallett's shaders import the same files.
 `scripts/check-shared-shader-copies.py`, run by `pre-push-checks.sh`, fails a file outside the owner
 that declares one of these names, writes one of their literals (3.14159, 0.045, 65000, an ACES
-coefficient, a ray bound) or a NaN check (`isnan`, the exponent mask, `x == x`), or defines one of their functions; a `fullscreen` importer
+coefficient, a ray bound), compares a depth with a literal 0 or 1 or has a NaN check (`isnan`, the exponent mask, `x == x`), or defines one of their functions; a `fullscreen` importer
 also may not convert between uv and NDC by hand. `render::tonemap`'s `aces_tonemap` and
 `aces_tonemap_inverse` are the CPU twins, whose unit test reads the coefficients from `aces.slang`.
+
+`shaders/common/vertex_pose.slang` is how both renderers pose a vertex. `blend_joints` weighs its four joints'
+matrices. `is_weighted` tells a vertex that no joint holds, which its primitive's own matrix moves. `posed_normal`
+and `posed_tangent` bring its frame along, the handedness included. `forward.slang` skins in its vertex stage.
+BeschleunigerBallett writes the posed vertices once per frame, for raster and its acceleration structures alike.
 
 `shaders/common/camera_ray.slang` is the camera's ray in both renderers: `camera_ray(clip_to_world, ndc)` unprojects
 the near and far plane, so a traced ray starts on the near plane, where raster clips, with the far plane as
@@ -71,12 +77,22 @@ roughness squared. It takes no sun disk: `brdf_direct`'s GGX lobe carries the su
 and kept a glossy surface's glint inside the sun's shadow (`forward_ambient.rs`'
 `the_analytic_ambient_adds_the_sky_and_no_sun`). `sky_ambient<M : IAmbientMaps>` takes one or the other on a
 uniform flag: the split sum over a renderer's baked irradiance, prefiltered map and table, which it reads through
-`IAmbientMaps`, else `analytic_ambient`. `forward_lighting.slang`'s `ibl_ambient` and the tracer's
-`traced_ambient` call it over their own bindings and scale it by the ambient strength and the occlusion;
+`IAmbientMaps`, else `analytic_ambient`. Its `sky_yaw` turns the maps' lookups as `sky.slang` turns the drawn photo, so
+the baked light follows the sun without a new bake.
+
+Its `ground` is what lies under a photo sky. A photo's own ground is dark whatever the Sun does. So
+`render_core::photo_sun::ground_light` lights one of albedo 0.3 with the scene's Sun. The computed sky's table holds the
+same ground. A surface takes the part of its lobes that looks below the horizon (`share_below_horizon`). For the diffuse
+lobe that is `(1 - n.y) / 2`. For the reflection it is a fit to the prefilter's GGX lobe, within 0.01 of the integral that
+`ambient.json` holds. The rule does not know what stands on the ground, so a wall in its own building's shade takes this
+light too. Between tall walls the shade is therefore lighter than the path tracer's. The clouds and the fog take none.
+
+`forward_lighting.slang`'s `ibl_ambient` and the tracer's
+`traced_ambient` call `sky_ambient` over their own bindings and scale it by the ambient strength and the occlusion;
 BeschleunigerBallett's forward, deferred and closest-hit shaders call it over the maps its `AmbientMaps` bakes from the
 drawn skybox with `ibl.slang` (its `fs_skybox_to_cube`, `fs_find_sun` and `vs_vulkan_fullscreen` are SPIR-V for that bake), scaled by
-the Sun's ambient, after the sun's shadow. Both path tracers get the sky through their bounces' misses. The copy
-gate fails a second definition of either function.
+the Sun's ambient, after the sun's shadow. Both path tracers get the sky and the ground through their bounces' misses.
+The copy gate fails a second definition of these functions.
 
 `shaders/sky/sky.slang` is the sky both renderers draw into their HDR target, tonemapped with
 the scene. The C++ renderer compiles `vs_vulkan_main` and `fs_main` to SPIR-V and fills
@@ -118,6 +134,27 @@ its push constants; `render::tonemap::Tonemapper` is the Rust pick, whose unit t
 `FxaaUniforms`; a change to either reaches its `FxaaStage` with the pin. Its manifest
 row builds `fs_main` to SPIR-V too.
 
+`shaders/common/temporal.slang` is both renderers' temporal anti-aliasing, which `shaders/taa/taa.slang` runs after the
+clouds and before the exposure, bloom and the tonemap. `kataglyphis_render_core::temporal` decides for both where in its
+pixels a frame samples (a Halton sequence moved into the projection), the matrix from this frame's clip space to the
+last's, and the most frames a mean may span: 10 while the camera moves, 16 while only the scene does, 64 while nothing
+does. `temporal_resolve` then finds a pixel in the last mean by the nearest depth of its 3x3 neighbours, as an edge moves
+with what is in front, and reads it with a cubic a little sharper than Catmull-Rom's (`TEMPORAL_TENSION`), since every
+read between texels blurs a panned picture a little more. It loads the cubic's twelve texels and tone-maps each: a
+filtering sampler would blend radiance, and under a slow pan a bright sky would eat more than half a pixel into what
+stands before it. It clips what it finds towards the neighbours' mean, 1.25 of their standard deviations in YCoCg. A clip
+that moves the colour by over a tenth of the display's range (`TEMPORAL_REFUSED`) says that another surface was there, so
+that pixel's count, the picture's alpha, starts anew: ten frames later a trail is about a third of what the same mean
+leaves without it. Sixteen frames after the last change it reads the last mean texel by texel and clips nothing, so an
+edge reaches each side's exact share. Until then it clips on: beside an edge that has just come to lie there one frame
+alone lets nine tenths of a wrong history through.
+Frames are averaged in `c / (1 + luma(c))` at the exposure the display last had, or one sample of the sun would outweigh
+its pixel. `temporal_stored` rounds to a half before the target does, which cuts the last bits off on llvmpipe and would
+darken a long mean. `fs_clouds` composites the clouds first; bloom and the tonemap leave them alone then.
+On the forward path each frame is multisampled already, which spreads an edge over about 1.75 pixels instead of one.
+`crates/webgpu_renderer/tests/temporal.rs` holds still, panned and moved edges to their exact coverage. The pass is not
+called `temporal.slang`: a file with an imported module's name imports itself.
+
 `shaders/common/volumetric_clouds.slang` is the volumetric clouds' mathematics for both
 renderers: the noise texels, the unpack of the C++ `SceneUBO` cloud block, the
 box, the density and the march. Its functions take an `ICloudNoise`, which
@@ -158,7 +195,25 @@ binds a texture and a comparison sampler and the C++ `cascaded_shadow.slang` a
 combined `Sampler2DArrayShadow`. Each `lit` counts an out-of-map tap as lit in
 the statement that samples, where the C++ suite's
 `BuildIntegrity.EveryPcfKernelBoundsChecksItsTaps` looks for the check;
-`shaders/tests/shadow_pcf_test.slang` is the SPIR-V guard.
+`shaders/tests/shadow_pcf_test.slang` is the SPIR-V guard. It filters for a sun without a size.
+
+`shaders/common/soft_shadow.slang` filters for a sun with one. `soft_visibility` reads the map 24 times (`IShadowTaps::depth`)
+over the cone the sun's disk opens to the light's near plane, and averages how far the blockers stand before the receiver.
+A tap's radii run in even steps of their logarithm, so a near wall's narrow cone is searched as closely as a far roof's
+wide one, and a blocker outside its own cone hardly counts. Without a blocker the point is lit, at the price of the 5x5
+square filter. Otherwise 32 comparison taps fill a disk as wide as the penumbra, or as the PCF radius where that is wider
+(`pcf_disk_radius`, the disk that blurs an edge as much as the square). Each tap's reference moves towards the light by
+80 % of its own cone's depth, so the wall a receiver touches does not darken it from the side. That holds in the open. A
+map shows only what lies on top, so under a roof's edge a table seems to end where the roof begins. There the move shrinks
+with the share of the eight nearest taps that find a blocker, down to none where all do. The pattern is the same
+at every pixel, as noise would need a temporal filter, and lies along the light's rows (`light_rows`), so both renderers
+sample the same ground. `cascade_cone_reach` turns the sun's size into map units per unit of depth.
+
+`shaders/common/sun_disk.slang` is the same sun for the shadow rays. `sun_disk_direction` points at a place on its disk.
+The path tracer draws the place (`drawn_sun_direction`). The ray tracers send four rays near the rim and one inside, for
+what looks smaller than the sun, and eleven more where those disagree (`sun_ray_point`, `sun_rays_agree`).
+`crates/webgpu_renderer/tests/sun_size.rs` holds every mode's penumbra to the closed form for a straight edge, and the
+shadow rays to a leaf smaller than the sun.
 
 `shaders/common/light_tiles.slang` is the lookup of the tile-light grid. `tile_lights` picks a fragment's tile, clamped to
 the grid's edge, and returns its list. It returns every light when the grid has no tiles or the tile overflows.
@@ -168,7 +223,8 @@ the grid's edge, and returns its list. It returns every light when the grid has 
 `shaders/common/cascade_visibility.slang` is the sun's cascades over it for both renderers: `select_cascade` by the view
 depth, `cascade_hit` (the map uv through `fullscreen_ndc_to_uv`, so each target reads the rows its shadow pass
 rasterised), `find_cascade` (the selected cascade, else the first coarser one whose box holds the point, each
-renderer's light matrices behind an `ICascadeSpaces`; none counts as lit), `cascade_bias` and `cascade_visibility`. Both lit
+renderer's light matrices behind an `ICascadeSpaces`; none counts as lit), `cascade_bias` and `cascade_visibility`, which
+picks the square filter or the disk by the sun's size. Without `ShadowSettings::soft_edges` that size is 0. Both lit
 passes call `cascaded_visibility` over an `ICascadeMap`. Across the last `CASCADE_FADE_PERCENT` of a slice `cascade_fade`
 blends into the next cascade. `render_core::cascades` widens that cascade's box to hold the band. `shaders/common/punctual_shadow.slang`'s `punctual_shadow_visibility` is both renderers'
 five-tap cube shadow behind an `IPunctualShadowTaps`: this renderer's 2D face array through
@@ -180,12 +236,63 @@ into their ambient only, and `shaders/common/gbuffer.slang` both deferred paths'
 marks unlit; rgba8 sRGB albedo and occlusion; rgba16f roughness and emissive. `shaders/common/cloud_upsample.slang` is
 both cloud upsamples, behind an `ICloudUpsampleTexels`.
 
+`shaders/common/gtao.slang` is both renderers' SSAO, ground-truth ambient occlusion after Jimenez et al. (2016), which
+`ssao.slang` runs at half size from the depth alone. `gtao_slice` cuts the surface with a plane through the view vector,
+`gtao_rise` gives how high a sample stands over the surface and how much its distance lets it count, `gtao_horizon` the
+horizon the highest one on a side makes and `gtao_visible` the cosine-weighted light over it. Heights count from the
+surface, not from the view vector, so a flat one never hides itself and no bias is needed. `gtao_step` takes the next
+sample outwards and adds the light it hides under a newly raised horizon, times its share. The paper lowers the horizon
+with the distance instead, which leaves a corner about 0.08 too bright against cast rays, 0.01 this way. The image shows
+only the front of what stands between a point and the eye. One or two samples there may be a wire. Three in a row
+(`GtaoWalk.fronts`) are a body, which goes on behind its front, so they hide the light up to their own line of sight:
+the floor under a car or a table. That light counts by how low the body hangs, as its underside is nearer than its
+front; by the front's distance the floor would grow light again deep under a car. The body is taken to reach three radii
+back, which also casts a faint halo on open floor that close behind it. Where a walk ends on a body, two samples still
+tell it and the last alone half of one (`gtao_end`). The mean of two neighbouring samples' shares stands for the surface
+between them, capped at twice the farther one's, so a wire far before a surface casts none. One slice of eight samples a
+side is enough, as the blur averages sixteen turned ones and `gtao_side` places them. A floor the eye looks along is a
+strip of a few pixels at the foot of its wall, which even steps leap over. So where a sample raises the horizon but
+counts far less than the last one (`gtao_jumps`), the next ones halve the gap between the two before the walk goes on.
+Five degrees over a floor that takes the wall's error from 0.095 to 0.036 (rms) without another depth read. The rest
+keeps to a surface. `gtao_slope` rebuilds the normal from the side of a texel that shares its plane, and
+`gtao_same_surface` weighs a texel by its nearness (1 / distance to a factor, linear over a plane's image) against what
+the plane predicts there. The blur weighs by it, and so does `gtao_upsample`, through which each lit pass reads its
+half-size texels (`IGtaoTexels`): no corner's darkness crosses a silhouette before it. A wire one or two pixels wide has
+no neighbour in its plane, and one that passes between the half-size texels has none at all. The first is taken to face
+the eye, since the slope to the wall behind would tilt it until it hid most of its sky, and the second keeps its light.
+`crates/webgpu_renderer/tests/ambient_occlusion.rs` holds it to cast rays.
+
 `shaders/common/path_integrator.slang` is both path tracers: `trace_path<S : ITracedScene>` walks a path
 over the renderer's scene (its closest hit, its shadow rays, its drawn sky and bounce sky, its sun,
 punctual lights and furnace), with `next_event`, `sun_sample` and `punctual_sample` shared with the
 ray tracers. A `PathDepth` probe takes the loop's first pass, so the clouds' depth ray needs no
 traversal of its own. `shaders/common/drawn_sky.slang` is the sky the sky pass draws, per direction, which
 both path tracers' camera misses read.
+
+`shaders/common/sky_view.slang` is the computed sky, a clear day's after Hillaire (2020). `kataglyphis_render_core`'s
+`atmosphere` bakes it on the CPU for both renderers: how much light the air lets through and scatters again and again,
+then one table of 64 by 96 texels as an eye half a kilometre up sees that sky. A first bake takes about 55 ms, a moved
+sun 3 and a changed haze 45, and a turned one nothing, as `sky_view_place` counts the columns by azimuth from the sun.
+Its rows crowd at the horizon, which lies between two of them, so no texel mixes the ground with the sky. The sky pass,
+the path tracers' camera misses and `ibl.slang`'s `fs_sky_view_to_cube`, which bakes the maps that light the scene, all
+read it through `sky_view_radiance` over an `ISkyViewTexels`. `sky_view_sun` adds the disk, as wide as the Sun's size and
+as bright as ten times its light, to what a camera sees alone: the directional Sun brings its light. That Sun is the one
+above the air, whose dimmed and reddened light `Atmosphere::sunlight` returns, none once it has set. The maps are baked
+once with the sun towards +X, and lookups turn as the photo's do (`photo_sky.slang`).
+
+`shaders/common/fog.slang` is both renderers' height fog, which lies over the scene's bottom and thins with height by e.
+`kataglyphis_render_core::fog` packs the settings, the scene's box, the view, the sky's light and the Sun into
+`FogParams`, the last member of every pass's uniforms. `fogged` is all a pass calls: the forward and deferred lighting,
+unlit surfaces, glass, the sky and both tracers. The air along a ray has a closed form (`fog_optical_depth`), so nothing
+marches there. What it hides it replaces with the sky's light and the Sun's, scattered once (`fog_glow`). Only how much
+of the way the Sun reaches needs shadows: `fog_column` walks one column of a volume of 160 by 96 by 64 texels away from
+the eye and stores the mean of that share, weighed by the light each slice sends to the eye. Its slices grow with the
+distance (`fog_slice_depth`), and four samples a slice at different places in the texel hide their steps.
+`shaders/forward/fog_volume.slang` fills the volume from the cascades and the clouds' shadow when either is there. It
+shares the frame's uniforms and shadows with the lit passes through `frame_sun.slang`. Past the volume's reach the Sun
+counts as reaching all of the fog. The path tracers have no volume: `path_fog` draws one point on the way from the eye
+(`fog_drawn_distance`) and asks one shadow ray there. `crates/webgpu_renderer/tests/fog.rs` holds every mode to the
+closed form and the volume's shafts to the path tracer's.
 
 `shaders/common/sun_mask.slang` leaves a sky's sun out of both renderers' IBL bake, so the directional Sun alone lights
 with it (BeschleunigerBallett's owner, 2026-11-25). `ibl.slang` draws the environment cube twice: `fs_find_sun`
@@ -276,7 +383,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow` and `light_tiles` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `sky_view`, `temporal` and `fog` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

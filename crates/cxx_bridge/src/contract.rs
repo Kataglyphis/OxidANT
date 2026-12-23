@@ -13,28 +13,95 @@ fn crate_dir() -> Option<&'static std::path::Path> {
     source_dir(env!("CARGO_MANIFEST_DIR"))
 }
 
+/// `BeschleunigerBallett` lists each in `corrosion_add_cxxbridge`.
+const BRIDGE_FILES: [&str; 14] = [
+    "animation",
+    "atmosphere",
+    "camera",
+    "cascades",
+    "cloud_ambient",
+    "diagnostics",
+    "frame_math",
+    "gltf",
+    "light_tiles",
+    "quality",
+    "render_scale",
+    "settings",
+    "skybox",
+    "temporal",
+];
+
+/// Everything C++ can call, over every file.
+const BRIDGED_FUNCTIONS: [&str; 61] = [
+    "advanced",
+    "another",
+    "begin",
+    "bin",
+    "cloud_wind_offset",
+    "default_playback",
+    "default_render_scale",
+    "default_scene_settings",
+    "find_photo_sun",
+    "fit_cascades",
+    "fog_params",
+    "follow",
+    "frame_scene",
+    "lens_projection",
+    "light",
+    "load_faces",
+    "load_failed_text",
+    "load_gltf_flat",
+    "load_gltf_flat_with",
+    "load_progress_text",
+    "matching_preset",
+    "matrix_count",
+    "model_credit",
+    "model_transform",
+    "native_startup_preset",
+    "new_auto_scaler",
+    "new_sky_baker",
+    "new_temporal_view",
+    "new_tile_light_binner",
+    "of_cubemap",
+    "orbit_controls",
+    "orbit_reach",
+    "oxidant_version",
+    "part_poses",
+    "photo_sky_ground",
+    "photo_sky_yaw",
+    "pose",
+    "posed_lights",
+    "quality_presets",
+    "radiance",
+    "render_scale_extent",
+    "render_scale_ranges",
+    "resolve",
+    "restart",
+    "sanitize",
+    "setting_ranges",
+    "shot",
+    "skip",
+    "sky_off",
+    "sky_table_size",
+    "speed_range",
+    "sun_tan_radius",
+    "take_log_records",
+    "texels",
+    "update",
+    "viewport_remap",
+    "weight_capacity",
+    "write_grid",
+    "write_matrices",
+    "write_weights",
+    "zoomed_radius",
+];
+
 #[test]
 fn every_bridge_file_keeps_the_contract() {
     let Some(dir) = crate_dir() else { return };
     let files = bridge_files(dir).unwrap();
     let stems: Vec<&str> = files.iter().map(|(stem, _)| stem.as_str()).collect();
-    assert_eq!(
-        stems,
-        [
-            "camera",
-            "cascades",
-            "cloud_ambient",
-            "diagnostics",
-            "frame_math",
-            "gltf",
-            "light_tiles",
-            "quality",
-            "render_scale",
-            "settings",
-            "skybox"
-        ],
-        "BeschleunigerBallett lists each in corrosion_add_cxxbridge"
-    );
+    assert_eq!(stems, BRIDGE_FILES);
     let mut all = Vec::new();
     for (stem, text) in &files {
         assert_eq!(
@@ -44,46 +111,7 @@ fn every_bridge_file_keeps_the_contract() {
         all.extend(bridged(text));
     }
     all.sort();
-    assert_eq!(
-        all,
-        [
-            "bin",
-            "cloud_wind_offset",
-            "default_render_scale",
-            "default_scene_settings",
-            "find_photo_sun",
-            "fit_cascades",
-            "frame_scene",
-            "lens_projection",
-            "load_faces",
-            "load_failed_text",
-            "load_gltf_flat",
-            "load_gltf_flat_with",
-            "load_progress_text",
-            "matching_preset",
-            "model_credit",
-            "model_transform",
-            "native_startup_preset",
-            "new_auto_scaler",
-            "new_tile_light_binner",
-            "of_cubemap",
-            "orbit_controls",
-            "orbit_reach",
-            "oxidant_version",
-            "photo_sky_yaw",
-            "quality_presets",
-            "render_scale_extent",
-            "render_scale_ranges",
-            "sanitize",
-            "setting_ranges",
-            "sky_off",
-            "take_log_records",
-            "update",
-            "viewport_remap",
-            "write_grid",
-            "zoomed_radius"
-        ]
-    );
+    assert_eq!(all, BRIDGED_FUNCTIONS);
 }
 
 #[test]

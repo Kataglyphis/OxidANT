@@ -13,3 +13,9 @@ static const int LIGHT_TILE_SIZE = 16;
 static const int MAX_LIGHTS_PER_TILE = 32;
 // Punctual lights both renderers pack; the rest are dropped at load.
 static const int MAX_PUNCTUAL_LIGHTS = 256;
+
+// The fog's volume over the whole view, in columns, rows and slices, and the square of columns one workgroup fills.
+static const int FOG_COLUMNS = 160;
+static const int FOG_ROWS = 96;
+static const int FOG_SLICES = 64;
+static const int FOG_WORKGROUP = 8;

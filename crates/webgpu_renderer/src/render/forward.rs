@@ -3,9 +3,11 @@
 
 mod animate;
 mod cloud_pass;
+mod computed_sky;
 mod culling;
 mod deferred;
 mod environment;
+mod fog;
 mod frame;
 mod frame_graph;
 mod light_grid;
@@ -20,14 +22,18 @@ mod record;
 mod reload;
 mod shadow;
 mod shadow_casters;
+mod shot;
 mod sky;
 mod streamed_texture;
 mod streaming;
 mod targets;
+mod temporal;
 mod traced;
 mod upload;
 
 use glam::{Mat4, Vec3, Vec4};
+use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::sun::SunSettings;
 
 use crate::context::GpuContext;
@@ -38,6 +44,7 @@ use crate::render::gpu_timing::GpuTiming;
 use crate::render::ibl::{BrdfLut, EquirectImage, IblEnvironment};
 pub use crate::render::lights::MAX_PUNCTUAL_LIGHTS;
 use crate::render::model_transform::ModelTransform;
+use crate::render::playback::Playback;
 use crate::render::render_scale::RenderScale;
 use crate::render::shadow_settings::ShadowSettings;
 use crate::render::texture::create_2d_texture;
@@ -52,7 +59,8 @@ use cloud_pass::CloudPass;
 use culling::Culling;
 use deferred::DeferredResources;
 pub use deferred::RasterPath;
-use environment::{create_ibl_bind_group, IblBinding};
+use environment::IblBinding;
+use fog::FogPass;
 use frame::FrameBinding;
 use light_grid::LightResources;
 use main_pass::MainPipelines;
@@ -67,10 +75,16 @@ pub use sky::SkyMode;
 use sky::SkyResources;
 use streaming::MaterialTextures;
 use targets::{DepthResolve, RenderTargets};
+use temporal::TemporalState;
 use traced::TracedState;
 use upload::MaterialDefaults;
 
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+/// The camera's depth is reversed (`render_core::lens`): the nearer surface has the larger one, and a tie goes to the
+/// later draw.
+pub(crate) const NEARER_OR_LEVEL: wgpu::CompareFunction = wgpu::CompareFunction::GreaterEqual;
+/// Strictly in front of what is there.
+pub(crate) const NEARER: wgpu::CompareFunction = wgpu::CompareFunction::Greater;
 pub const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 /// MSAA sample count of the forward HDR and depth targets. Never 1: the forward pass always
@@ -100,10 +114,13 @@ pub struct ForwardRenderer {
     materials: MaterialDefaults,
     targets: RenderTargets,
     depth_resolve: DepthResolve,
-    /// Bloom, SSAO and exposure, which the tonemap composes.
+    /// Bloom, SSAO, the temporal mean and exposure, which the tonemap composes.
     post: PostChain,
+    temporal_state: TemporalState,
     /// The cloud noise, march and target, which the tonemap composites.
     cloud_pass: CloudPass,
+    /// The fog's volume, which every pass that draws into the picture reads.
+    fog_pass: FogPass,
     /// The tonemap and FXAA WGSL every tonemap pass this renderer draws with is built from: shipped, or the last reload's.
     tonemap_shaders: TonemapShaders,
     culling: Culling,
@@ -111,6 +128,8 @@ pub struct ForwardRenderer {
     deferred: Option<DeferredResources>,
     primitives: Vec<GpuPrimitive>,
     scene_bounds: Option<(Vec3, Vec3)>,
+    /// Those of the last upload, which the fog lies in: no animation moves them.
+    rest_bounds: Option<(Vec3, Vec3)>,
     /// The material textures of the last `upload_scene`, and how far each has streamed.
     textures: MaterialTextures,
     /// Whether material textures upload whole or as a tail that sharpens with the camera.
@@ -122,8 +141,10 @@ pub struct ForwardRenderer {
     pub tonemapper: Tonemapper,
     /// Whether the tonemap pass dithers its encoded output, so an 8-bit target shows no bands.
     pub dither: bool,
-    /// SSAO strength applied by the tonemap pass (0 = off).
+    /// How far SSAO darkens the ambient light (0 = off).
     pub ssao_strength: f32,
+    /// How far away an occluder still darkens a surface, in scene units.
+    pub ssao_radius: f32,
     /// Exposure in EV stops (0 = neutral).
     pub exposure_ev: f32,
     /// Drive exposure from the scene histogram instead of `exposure_ev`.
@@ -136,6 +157,8 @@ pub struct ForwardRenderer {
     pub light_dir_ambient: Vec4,
     /// Light color (rgb) + intensity (w); HDR, so values above 1 are expected.
     pub light_color_intensity: Vec4,
+    /// How wide the sun looks, in degrees: its shadows' edges spread with it, and at 0 they are hard.
+    pub sun_angular_size: f32,
     /// Build and draw per-primitive LOD chains; off by default.
     /// Read only by `upload_scene`, so set it (and `lod_switch_distances`) before uploading.
     pub lod_enabled: bool,
@@ -157,12 +180,20 @@ pub struct ForwardRenderer {
     pub frustum_culling: bool,
     /// The skybox, or with it off the C++ navy; without a cube map the procedural sky stands in.
     pub skybox_enabled: bool,
+    /// The sky computed from the Sun and the air in place of the cube map; it then lights the scene too.
+    pub atmosphere: AtmosphereSettings,
+    /// Height fog over the scene's bottom, off by default; its volume is made the first frame it is on.
+    pub fog: FogSettings,
     /// Where the Model tab places the uploaded scene; an upload resets it.
     pub model_transform: ModelTransform,
+    /// The clip [`Self::advance_animation`] plays, how fast and from where; an upload starts the first one over.
+    pub playback: Playback,
     /// Forward or deferred shading, read every frame.
     pub raster_path: RasterPath,
     /// Which frames FXAA smooths after the tonemap, read every frame.
     pub fxaa: FxaaMode,
+    /// Averages the last frames, each sampled at another place in its pixels, in place of FXAA; see [`Self::temporal_runs`].
+    pub temporal: bool,
     /// The scene targets' share of the output; the tonemap upsamples. Read every frame.
     pub render_scale: RenderScale,
     /// The volumetric clouds, off by default as in the C++ engine; the noise is made the first frame they are on.
@@ -183,7 +214,8 @@ impl ForwardRenderer {
     pub fn new(gpu: &GpuContext, width: u32, height: u32) -> Self {
         let device = &gpu.device;
         let shader = main_pass::create_forward_shader(device);
-        let frame = FrameBinding::new(device);
+        let fog_pass = FogPass::new(device);
+        let frame = FrameBinding::new(device, fog_pass.view());
         let ibl = IblBinding::new(device);
         let shadow = ShadowResources::new(device, &shader, &frame.layout);
         let punctual_shadow = PunctualShadowResources::new(device, &shadow.view_layout);
@@ -194,7 +226,7 @@ impl ForwardRenderer {
         let post = PostChain::new(gpu);
         Self {
             main,
-            sky: SkyResources::new(gpu),
+            sky: SkyResources::new(gpu, fog_pass.view()),
             shadow,
             punctual_shadow,
             frame,
@@ -204,12 +236,15 @@ impl ForwardRenderer {
             targets,
             depth_resolve,
             post,
+            temporal_state: TemporalState::default(),
             cloud_pass: CloudPass::new(device),
+            fog_pass,
             tonemap_shaders: TonemapShaders::shipped(),
             culling: Culling::new(device),
             deferred: None,
             primitives: Vec::new(),
             scene_bounds: None,
+            rest_bounds: None,
             textures: MaterialTextures::default(),
             texture_streaming: TextureStreaming::default(),
             animation: SceneAnimation::default(),
@@ -217,12 +252,14 @@ impl ForwardRenderer {
             tonemapper: Tonemapper::Aces,
             dither: true,
             ssao_strength: 0.7,
+            ssao_radius: 0.6,
             exposure_ev: 0.0,
             auto_exposure: false,
             auto_exposure_speed: 3.0,
             frame_delta_seconds: 1.0 / 60.0,
             light_dir_ambient: SunSettings::default().light_dir_ambient(),
             light_color_intensity: SunSettings::default().light_color_intensity(),
+            sun_angular_size: SunSettings::default().angular_size,
             lod_enabled: false,
             ibl_intensity: 1.0,
             gpu_timing: GpuTiming::unavailable(),
@@ -232,9 +269,13 @@ impl ForwardRenderer {
             shadows: ShadowSettings::default(),
             frustum_culling: true,
             skybox_enabled: true,
+            atmosphere: AtmosphereSettings::default(),
+            fog: FogSettings::default(),
             model_transform: ModelTransform::default(),
+            playback: Playback::default(),
             raster_path: RasterPath::Forward,
             fxaa: FxaaMode::default(),
+            temporal: false,
             render_scale: RenderScale::default(),
             clouds: CloudSettings::default(),
             cloud_time_seconds: 0.0,
@@ -256,6 +297,7 @@ impl ForwardRenderer {
         if primitive.write_instances(gpu, transforms) {
             self.shadow.caster_bundles = None;
         }
+        self.scene_changed();
         self.recompute_scene_bounds();
         self.tracer.set_instances(gpu, primitive_index, transforms);
     }
@@ -368,44 +410,25 @@ impl ForwardRenderer {
         self.gpu_timing.is_available()
     }
 
-    /// Bakes `equirect` into IBL maps that light the scene from the next frame on.
+    /// Bakes `equirect` into IBL maps that light the scene from the next frame on. It holds the sky as the skybox's faces
+    /// do: [`Self::sky_yaw`] turns what is read from either under the Sun.
     /// Blocks for the bake (one submit): a load-time call, not a per-frame one.
     pub fn set_environment(&mut self, gpu: &GpuContext, equirect: &EquirectImage) {
-        let ibl = &mut self.ibl;
-        // The BRDF table never touches the environment, so it is baked once and reused.
-        let brdf_lut = ibl.brdf_lut.get_or_insert_with(|| BrdfLut::new(gpu));
-        let environment = IblEnvironment::bake(gpu, equirect);
-        ibl.bind_group = create_ibl_bind_group(
-            &gpu.device,
-            &ibl.layout,
-            &ibl.uniform_buffer,
-            environment.irradiance_view(),
-            environment.prefiltered_view(),
-            brdf_lut.view(),
-            &ibl.fallback.sampler,
-        );
-        ibl.environment = Some(environment);
-        ibl.generation += 1;
+        self.ibl.environment = Some(IblEnvironment::bake(gpu, equirect));
+        self.bind_environment(gpu);
         self.write_ibl_uniforms(gpu);
     }
 
     /// Drops the environment and returns to the analytic hemisphere path.
     pub fn clear_environment(&mut self, gpu: &GpuContext) {
-        let ibl = &mut self.ibl;
-        ibl.environment = None;
-        ibl.generation += 1;
-        ibl.bind_group = ibl.fallback_bind_group(&gpu.device);
+        self.ibl.environment = None;
+        self.bind_environment(gpu);
         self.write_ibl_uniforms(gpu);
     }
 
     /// True when a baked environment is lighting the scene.
     pub fn environment_enabled(&self) -> bool {
-        self.ibl.environment.is_some()
-    }
-
-    /// The baked environment the frame is sampling, for tests and diagnostics.
-    pub fn environment(&self) -> Option<&IblEnvironment> {
-        self.ibl.environment.as_ref()
+        self.environment().is_some()
     }
 
     /// The shared split-sum BRDF table, once an environment has been set.
@@ -420,18 +443,16 @@ impl ForwardRenderer {
         self.tracer.reset();
         // A new scene must not inherit the last one's adapted exposure.
         self.reset_exposure(gpu);
-        // Skinned primitives need the joint nodes' world matrices to size their bounds.
-        let upload_node_world = CpuScene::compute_world_transforms(&scene.nodes);
         // Dropping the old textures before the new ones upload keeps the peak to one scene's.
         self.textures = MaterialTextures::default();
         let mut textures = MaterialTextures::default();
         for (i, prim) in scene.primitives.iter().enumerate() {
-            let primitive =
-                self.upload_primitive(gpu, scene, i, prim, &upload_node_world, &mut textures);
+            let primitive = self.upload_primitive(gpu, scene, i, prim, &mut textures);
             self.primitives.push(primitive);
         }
         self.textures = textures;
-        self.settle_uploaded_pose(scene, upload_node_world);
+        self.recompute_scene_bounds();
+        self.rest_bounds = self.scene_bounds;
     }
 
     /// Renders the scene HDR->tonemap into `output_view`, which must be `width` x `height`; the scene at [`Self::render_scale`].
@@ -507,6 +528,18 @@ impl ForwardRenderer {
             "render_to_pixels returns RGBA8 bytes, so it renders only to Rgba8Unorm or \
              Rgba8UnormSrgb, not {format:?}"
         );
+        self.render_frames_to_pixels(gpu, (width, height), camera, format, 1)
+    }
+
+    /// `frames` frames into one RGBA8 target, and the bytes of the last.
+    fn render_frames_to_pixels(
+        &mut self,
+        gpu: &GpuContext,
+        (width, height): (u32, u32),
+        camera: &OrbitCamera,
+        format: wgpu::TextureFormat,
+        frames: u32,
+    ) -> anyhow::Result<Vec<u8>> {
         let mut tonemap = TonemapPass::with_shaders(gpu, format, self.tonemap_shaders.clone());
 
         let texture = create_2d_texture(
@@ -521,36 +554,15 @@ impl ForwardRenderer {
         );
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
         // The fresh pass binds the live bloom and AO outputs, built from the WGSL the window's pass draws with.
-        self.render_tonemapped(gpu, &mut tonemap, &view, width, height, camera);
+        for _ in 0..frames {
+            self.render_tonemapped(gpu, &mut tonemap, &view, width, height, camera);
+        }
 
         let pixels = readback::read_rgba8(gpu, &texture, width, height);
-        // The readback waited for the frame, so its draw stats have landed; take them now.
+        // The readback waited for the frames, so their draw stats have landed; take them now.
         self.culling.draw_cull.end_frame(&gpu.device);
         self.apply_draw_stats();
         pixels
-    }
-
-    /// True when the uploaded scene carries animations.
-    pub fn has_animations(&self) -> bool {
-        !self.animation.animations.is_empty()
-    }
-
-    /// Samples the active clip at `time` (s) and retargets transforms, bounds and blend centres.
-    /// Takes f64 too: f32 seconds step by 1/64 s after 36 hours, which stutters a long-running app.
-    pub fn set_animation_time(&mut self, time: impl Into<f64>) {
-        let time = time.into();
-        if self.animation.animations.is_empty() || self.animation.nodes.is_empty() {
-            return;
-        }
-        self.animation.sample_node_channels(time);
-        self.sample_morph_channels(time);
-
-        let world = CpuScene::compute_world_transforms(&self.animation.nodes);
-        self.animation.pending_joint_world = Some(world.clone());
-        self.retarget_primitives(&world);
-        self.retarget_lights(&world);
-        self.animation.world = world;
-        self.recompute_scene_bounds();
     }
 
     /// Re-derives `scene_bounds`, the sole cascade-fitting input; every box mutator must call it.

@@ -62,9 +62,10 @@ There are exactly three places, and **all three must handle all of it**:
 3. `set_instances` — instance transforms, **and `scene_bounds`**, which was the
    eighth bug: the per-primitive AABB was updated and the scene bounds were not.
 
-Helpers exist so this is composition rather than repetition:
-`primitive_local_aabb` (covers morph), `widen_bounds_for_skin`,
-`instanced_bounds`, `recompute_scene_bounds`.
+Helpers exist so this is composition rather than repetition. `PoseBounds`
+(`kataglyphis_assets::bounds`) boxes one primitive at a node matrix, its joints
+and its morph weights. The C++ engine's posed meshes take their boxes from it
+too. `instanced_bounds` and `recompute_scene_bounds` build on it.
 
 `recompute_scene_bounds` is deliberately *one function every mutator calls*,
 because the bug it fixes was two call sites disagreeing about whose job it was.
@@ -75,17 +76,17 @@ Bounds may be **too big** — that only costs a little culling efficiency. Bound
 that are **too small delete visible geometry**. So when a pose is not known
 exactly, over-cover it:
 
-- **Morph:** each target covers weights from `min(0, w)` to `max(1, w)`, `w` its
-  current weight, so a vertex's extremes are its position plus, per target, the
-  lower and the higher of its delta scaled by either end. Exact over `[0,1]`; a
-  weight outside it (a default of 2, a CUBICSPLINE overshoot) widens its own
-  target's range, and the box is rebuilt whenever an animation frame moves the
-  weights, since glTF puts no range on them.
+- **Morph:** `PoseBounds` keeps each target's lowest and highest delta per axis
+  and scales both by the target's current weight. A vertex lies inside its box
+  widened by the sum of those intervals. That holds for any weight, as glTF puts
+  no range on them: a default of 2 or a CUBICSPLINE overshoot too. The box is
+  rebuilt whenever an animation frame moves the weights.
 - **Skinning:** skin weights are normalised, so a skinned position is a *convex
   combination* of `J_i · v` and therefore lies inside the **union of the
-  per-joint boxes**. Union them. A vertex without weights draws by the model
-  matrix (identity: glTF ignores a skinned mesh's node), so the model's box joins
-  the union only when the primitive has one (`GpuPrimitive::unweighted`).
+  per-joint boxes**. Union them, each joint's over the vertices it weights alone.
+  A vertex without weights draws by the model matrix, the identity, as glTF
+  ignores a skinned mesh's node. The box of those vertices joins the union when
+  the primitive has any.
 - **Instancing:** union `transform_aabb(instance_i, posed_box)` over instances.
 
 Each of those is a proof, not a fudge factor — which is why none of them needs a

@@ -106,7 +106,8 @@ pub(crate) fn cube_primitive(transform: Mat4) -> CpuPrimitive {
     primitive(corners, indices, transform)
 }
 
-/// Thirty copies of one cube under random rotations, scales (one mirrored) and offsets, over a merged ground soup.
+/// Thirty copies of one cube under random rotations, scales and offsets, over a merged ground soup: one mirrored, one flat
+/// and one without a size, which no ray hits.
 pub(crate) fn instanced(seed: u64) -> CpuScene {
     let mut rng = Rng::new(seed);
     let mut scene = soup(200, 2.0, seed + 1);
@@ -115,8 +116,11 @@ pub(crate) fn instanced(seed: u64) -> CpuScene {
         let rotation = Quat::from_axis_angle(axis, rng.next_f32() * std::f32::consts::TAU);
         let mut scale =
             Vec3::splat(0.5 + rng.next_f32() * 2.0) * Vec3::new(1.0, 0.5 + rng.next_f32(), 1.0);
-        if i == 7 {
-            scale.x = -scale.x;
+        match i {
+            7 => scale.x = -scale.x,
+            8 => scale.y = 0.0,
+            9 => scale = Vec3::ZERO,
+            _ => {}
         }
         let transform = Mat4::from_scale_rotation_translation(scale, rotation, rng.signed3() * 9.0);
         scene.primitives.push(cube_primitive(transform));

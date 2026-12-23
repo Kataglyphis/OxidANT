@@ -1,4 +1,5 @@
 import brdf;
+import photo_sky;
 import sky_model;
 
 // The sky's share of a surface's light, which both renderers' raster and ray-traced modes add after shadowing.
@@ -28,16 +29,27 @@ interface IAmbientMaps
     float2 energy(float nDotV, float roughness);
 }
 
-// The sky's light on a surface: the baked maps when there are some, else the analytic sky with the surface's energy.
-float3 sky_ambient<M : IAmbientMaps>(M maps, bool baked, float3 n, float3 v, float3 albedo, float metallic,
-    float roughness, float3 f0, float2 surfaceEnergy)
+// How much of a lobe about a direction this high lies below the horizon: a diffuse surface's at roughness 1.
+float share_below_horizon(float height, float roughness)
+{
+    // A fit to the prefilter's GGX lobe, within 0.01 of the integral; at roughness 1 exactly (1 - height) / 2.
+    float sharpness = 0.5 * (1.0 / max(roughness * roughness, 1e-4) + sqrt(roughness));
+    return 0.5 - 0.5 * sharpness * height / sqrt(1.0 + (sharpness * sharpness - 1.0) * height * height);
+}
+
+// The sky's light on a surface: the baked maps, turned as the drawn sky is, over the ground, or the analytic sky.
+float3 sky_ambient<M : IAmbientMaps>(M maps, bool baked, float sky_yaw, float3 ground, float3 n, float3 v,
+    float3 albedo, float metallic, float roughness, float3 f0, float2 surfaceEnergy)
 {
     // A uniform flag: every invocation takes one side, so none pays for the other's samples or sky.
     if (baked)
     {
         float2 energy = maps.energy(max(dot(n, v), 0.0), roughness);
-        return ambient_split_sum(maps.irradiance(n), maps.reflection(reflect(-v, n), roughness), albedo, metallic, f0,
-            energy);
+        float3 r = reflect(-v, n);
+        float3 irradiance = maps.irradiance(turn_about_up(n, sky_yaw)) + ground * share_below_horizon(n.y, 1.0);
+        float3 reflection = maps.reflection(turn_about_up(r, sky_yaw), roughness)
+                            + ground * share_below_horizon(r.y, roughness);
+        return ambient_split_sum(irradiance, reflection, albedo, metallic, f0, energy);
     }
     return analytic_ambient(n, v, albedo, metallic, roughness, f0, surfaceEnergy);
 }

@@ -29,40 +29,38 @@ fn vec3(value: &Value, key: &str) -> Vec3 {
     Vec3::from_slice(&axes)
 }
 
-/// The view-projection `frustum_vectors.rs` builds for the same entry.
-fn view_projection(frustum: &Value) -> Mat4 {
+/// The view-projections `frustum_vectors.rs` builds for the same entry: the camera's, whose depth is reversed, and a light's.
+fn view_projections(frustum: &Value) -> [Mat4; 2] {
     if frustum["kind"] == "matrix" {
         let rows: [[f32; 4]; 4] = serde_json::from_value(frustum["rows"].clone()).unwrap();
-        return Mat4::from_cols_array_2d(&rows).transpose();
+        return [Mat4::from_cols_array_2d(&rows).transpose(); 2];
     }
     let view = look_at_mat4(
         vec3(frustum, "eye"),
         vec3(frustum, "target"),
         vec3(frustum, "up"),
     );
-    let projection = if frustum["kind"] == "perspective" {
-        lens::perspective(
-            float(frustum, "fov_y_deg"),
-            float(frustum, "aspect"),
-            float(frustum, "near"),
-            float(frustum, "far"),
-            SceneViewport::FULL,
-        )
+    let (near, far) = (float(frustum, "near"), float(frustum, "far"));
+    let projections = if frustum["kind"] == "perspective" {
+        let (fov, aspect) = (float(frustum, "fov_y_deg"), float(frustum, "aspect"));
+        [
+            lens::perspective(fov, aspect, near, far, SceneViewport::FULL),
+            clip::perspective(fov.to_radians(), aspect, near, far),
+        ]
     } else {
-        clip::orthographic(
-            float(frustum, "left"),
-            float(frustum, "right"),
-            float(frustum, "bottom"),
-            float(frustum, "top"),
-            float(frustum, "near"),
-            float(frustum, "far"),
-        )
+        let [left, right] = ["left", "right"].map(|side| float(frustum, side));
+        let [bottom, top] = ["bottom", "top"].map(|side| float(frustum, side));
+        [clip::orthographic(left, right, bottom, top, near, far); 2]
     };
-    projection * view
+    projections.map(|projection| projection * view)
 }
 
 /// Instances each slot of `view` (0 the camera, 1 the one cascade) keeps after one dispatch over `boxes`.
-fn instances(gpu: &GpuContext, view_proj: Mat4, boxes: &[(Vec3, Vec3)]) -> [Vec<u32>; 2] {
+fn instances(
+    gpu: &GpuContext,
+    [camera, cascade]: [Mat4; 2],
+    boxes: &[(Vec3, Vec3)],
+) -> [Vec<u32>; 2] {
     let inputs: Vec<DrawInput> = boxes
         .iter()
         .enumerate()
@@ -83,8 +81,8 @@ fn instances(gpu: &GpuContext, view_proj: Mat4, boxes: &[(Vec3, Vec3)]) -> [Vec<
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
     let frame = CullFrame {
-        camera: view_proj,
-        cascades: &[view_proj],
+        camera,
+        cascades: &[cascade],
         eye: Vec3::ZERO,
         occlusion_eye: Vec3::ZERO,
         frustum_culling: true,
@@ -112,7 +110,7 @@ fn the_gpu_cull_reaches_every_shared_verdict() {
             .iter()
             .map(|c| (vec3(c, "min"), vec3(c, "max")))
             .collect();
-        let [camera, cascade] = instances(&gpu, view_projection(frustum), &boxes);
+        let [camera, cascade] = instances(&gpu, view_projections(frustum), &boxes);
         for (i, case) in mine.iter().enumerate() {
             let what = case["name"].as_str().unwrap();
             let visible = u32::from(case["visible"].as_bool().unwrap());

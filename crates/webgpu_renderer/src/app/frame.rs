@@ -231,9 +231,7 @@ impl StudioApp {
         if self.controller.auto_orbit {
             self.camera.yaw_deg = auto_orbit_yaw(self.home.yaw_deg, elapsed_s);
         }
-        if self.renderer.has_animations() {
-            self.renderer.set_animation_time(elapsed_s);
-        }
+        self.renderer.advance_animation(step_s);
         self.renderer.cloud_time_seconds = elapsed_s;
     }
 
@@ -306,6 +304,8 @@ pub(in crate::app) mod tests {
             "no size asked or no scale keeps what egui-winit said"
         );
     }
+    use crate::app::scene_meta::SceneMeta;
+    use crate::render::playback::Playback;
     use crate::scene::camera::OrbitCamera;
     use crate::scene::viewport::SceneViewport;
     use crate::{load_gltf, GpuContext};
@@ -613,6 +613,28 @@ pub(in crate::app) mod tests {
             let step = pair[1] - pair[0];
             assert!((step - 1.5 / 144.0).abs() < 1e-3, "{lefts:?}");
         }
+    }
+
+    #[test]
+    fn a_paused_clip_holds_its_pose_and_a_new_scene_plays_its_own_from_the_start() {
+        let Some(mut app) = studio_of("cube_animated.gltf") else {
+            return;
+        };
+        let left = |app: &StudioApp| app.renderer.scene_bounds().expect("bounds").0.x;
+        app.advance(0.0);
+        app.advance(0.1);
+        let playing = left(&app);
+        app.renderer.playback.playing = false;
+        app.advance(0.2);
+        assert_eq!(left(&app), playing, "paused");
+        app.renderer.playback.time_s = 1.0;
+        app.advance(0.3);
+        // The 2 s clip slides the unit cube's centre from -1.5 to 1.5.
+        assert!((left(&app) + 0.5).abs() < 1e-5, "scrubbed to the middle");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../assets/tests/assets/cube_animated.gltf");
+        app.upload(&load_gltf(path).expect("loads"), SceneMeta::default());
+        assert_eq!(app.renderer.playback, Playback::default());
     }
 
     #[test]

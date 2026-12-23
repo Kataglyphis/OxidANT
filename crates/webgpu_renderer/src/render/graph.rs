@@ -32,6 +32,10 @@ pub enum Resource {
     GBufferMaterial,
     /// HDR scene color.
     HdrColor,
+    /// The mean of the last frames' pictures with this one in it, clouds included, which the post chain reads in place of `HdrColor`.
+    Smoothed,
+    /// The last frame's `Smoothed`, kept: the temporal pass reads it, then copies the new one into it.
+    History,
     /// Cull-pass visibility; the *next* frame's draw cull reads it, so nothing here does.
     Visibility,
     /// Every draw's indirect arguments, which the draw cull writes and the scene passes draw from.
@@ -58,6 +62,8 @@ pub enum Resource {
     NoiseVolume,
     /// The clouds' optical depth towards the sun, baked when the clouds or the sun change and kept.
     CloudShadow,
+    /// The share of the sun's light that reaches the fog over the view, which every pass that draws into the picture reads.
+    FogVolume,
     /// Premultiplied cloud colour and coverage, marched to `Depth`.
     CloudColor,
     /// The half-resolution march the upsample reads into `CloudColor`.

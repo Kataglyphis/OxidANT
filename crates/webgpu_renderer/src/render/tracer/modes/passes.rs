@@ -8,6 +8,8 @@ use crate::render::gpu_timing::PassScope;
 use crate::render::pipeline_desc;
 use crate::render::tracer::gpu::{TraceGpuScene, TRACE_SCENE_GROUP};
 use crate::render::{bind_layout, buffer_desc};
+use kataglyphis_render_core::fog::FogParams;
+use kataglyphis_render_core::lens::FAR_DEPTH;
 
 /// `trace_shading.slang`'s `TRACE_GROUP_SIZE`: a kernel's workgroup is this square of pixels.
 pub const KERNEL_GROUP_SIZE: u32 = 8;
@@ -33,12 +35,16 @@ pub struct TraceFrameUniforms {
     pub view_proj: [[f32; 4]; 4],
     /// The punctual light count, 1 when an environment is bound, the prefiltered map's top mip, `sky.slang`'s mode.
     pub lights: [u32; 4],
-    /// The photo sky's yaw about up in x; a camera miss turns its cube lookup by it, as `sky.slang` does.
+    /// x: the photo sky's yaw about up, which turns its cube and its baked light, as in the raster passes; y: the tangent
+    /// of the sun's angular radius, 0 for a hard sun.
     pub sky_turn: [f32; 4],
+    /// rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground.
+    pub sky_ground: [f32; 4],
     /// x: 1 while the clouds shadow the sun, so [`TraceLights::cloud_shadow`] holds this frame's bake.
     pub cloud_shadow_gate: [f32; 4],
     /// The clouds as the cloud march packs them, which `cloud_unpack` reads in the shader.
     pub cloud_params: CloudParams,
+    pub fog: FogParams,
 }
 
 /// `TraceTile` in `trace_shading.slang`: one dispatch's tile and samples.
@@ -84,6 +90,10 @@ pub struct TraceLights<'a> {
     pub ibl_sampler: &'a wgpu::Sampler,
     /// The clouds' optical depth towards the sun, or a 1x1 stand-in the gate keeps unread.
     pub cloud_shadow: &'a wgpu::TextureView,
+    /// The computed sky's table, or a 1x1 stand-in every other sky keeps unread.
+    pub sky_view: &'a wgpu::TextureView,
+    /// The share of the sun's light that reaches the fog, or a stand-in while its reach is 0.
+    pub fog_volume: &'a wgpu::TextureView,
 }
 
 /// One traced frame's kernel: what it traces and how.
@@ -118,10 +128,15 @@ impl TracedSources<'static> {
     }
 }
 
-/// The accumulation of one output size and the groups that bind it.
-struct Target {
+/// One running mean per pixel of an output.
+pub struct AccumulationBuffer {
     size: (u32, u32),
-    accumulation: wgpu::Buffer,
+    buffer: wgpu::Buffer,
+}
+
+/// The accumulation the frames add to and the groups that bind it.
+struct Target {
+    accumulation: AccumulationBuffer,
     kernel_group: wgpu::BindGroup,
     resolve_group: wgpu::BindGroup,
 }
@@ -324,14 +339,25 @@ impl TracedPasses {
         dispatches: usize,
     ) -> Result<(), String> {
         let grown = self.tiles.reserve(&gpu.device, dispatches);
-        if grown || self.target.as_ref().is_none_or(|t| t.size != size) {
-            let accumulation = match self.target.take() {
-                Some(target) if target.size == size => target.accumulation,
-                _ => create_accumulation(&gpu.device, size)?,
+        let fits = |target: &Target| target.accumulation.size == size;
+        if grown || !self.target.as_ref().is_some_and(fits) {
+            let accumulation = match self.target.take().filter(fits) {
+                Some(target) => target.accumulation,
+                None => create_accumulation(&gpu.device, size)?,
             };
-            self.target = Some(self.bind(&gpu.device, size, accumulation));
+            self.target = Some(self.bind(&gpu.device, accumulation));
         }
         Ok(())
+    }
+
+    /// Sets the accumulation aside for `other`, one this returned earlier: the groups bind the tile slots of today.
+    pub fn exchange_accumulation(
+        &mut self,
+        device: &wgpu::Device,
+        other: Option<AccumulationBuffer>,
+    ) -> Option<AccumulationBuffer> {
+        let bound = other.map(|accumulation| self.bind(device, accumulation));
+        std::mem::replace(&mut self.target, bound).map(|target| target.accumulation)
     }
 
     /// Built per frame, which costs nothing beside a traced frame, so a swapped environment needs no invalidation.
@@ -347,11 +373,13 @@ impl TracedPasses {
                 buffer_entry(4, wgpu::BindingResource::TextureView(lights.brdf_lut)),
                 buffer_entry(5, wgpu::BindingResource::Sampler(lights.ibl_sampler)),
                 buffer_entry(6, wgpu::BindingResource::TextureView(lights.cloud_shadow)),
+                buffer_entry(7, wgpu::BindingResource::TextureView(lights.sky_view)),
+                buffer_entry(8, wgpu::BindingResource::TextureView(lights.fog_volume)),
             ],
         })
     }
 
-    fn bind(&self, device: &wgpu::Device, size: (u32, u32), accumulation: wgpu::Buffer) -> Target {
+    fn bind(&self, device: &wgpu::Device, accumulation: AccumulationBuffer) -> Target {
         let tile = wgpu::BufferBinding {
             buffer: &self.tiles.buffer,
             offset: 0,
@@ -362,7 +390,7 @@ impl TracedPasses {
             layout: &self.kernel_layout,
             entries: &[
                 buffer_entry(0, self.frame.as_entire_binding()),
-                buffer_entry(1, accumulation.as_entire_binding()),
+                buffer_entry(1, accumulation.buffer.as_entire_binding()),
                 buffer_entry(2, wgpu::BindingResource::Buffer(tile)),
             ],
         });
@@ -371,11 +399,10 @@ impl TracedPasses {
             layout: &self.resolve_layout,
             entries: &[
                 buffer_entry(0, self.frame.as_entire_binding()),
-                buffer_entry(1, accumulation.as_entire_binding()),
+                buffer_entry(1, accumulation.buffer.as_entire_binding()),
             ],
         });
         Target {
-            size,
             accumulation,
             kernel_group,
             resolve_group,
@@ -405,7 +432,7 @@ impl TracedPasses {
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: frame.depth_view,
                 depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
+                    load: wgpu::LoadOp::Clear(FAR_DEPTH),
                     store: wgpu::StoreOp::Store,
                 }),
                 stencil_ops: None,
@@ -453,7 +480,6 @@ impl TileSlots {
     }
 }
 
-/// One running mean per pixel, or why this device cannot bind one that large.
 /// The largest accumulation `limits` let the kernels bind, in bytes.
 pub fn accumulation_limit(limits: &wgpu::Limits) -> u64 {
     limits
@@ -472,13 +498,14 @@ pub fn accumulation_bytes((width, height): (u32, u32), limit: u64) -> Result<u64
     Ok(bytes)
 }
 
-fn create_accumulation(device: &wgpu::Device, size: (u32, u32)) -> Result<wgpu::Buffer, String> {
+/// The accumulation of an output, or why this device cannot bind one that large.
+fn create_accumulation(
+    device: &wgpu::Device,
+    size: (u32, u32),
+) -> Result<AccumulationBuffer, String> {
     let bytes = accumulation_bytes(size, accumulation_limit(&device.limits()))?;
-    Ok(buffer_desc::storage_src(
-        device,
-        "traced_accumulation",
-        bytes.max(16),
-    ))
+    let buffer = buffer_desc::storage_src(device, "traced_accumulation", bytes.max(16));
+    Ok(AccumulationBuffer { size, buffer })
 }
 
 fn buffer_entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEntry<'_> {
@@ -508,6 +535,8 @@ fn create_lights_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             texture(4, wgpu::TextureViewDimension::D2),
             bind_layout::sampler(5, compute, wgpu::SamplerBindingType::Filtering),
             bind_layout::texture_2d(6, compute, false),
+            bind_layout::texture_2d(7, compute, false),
+            texture(8, wgpu::TextureViewDimension::D3),
         ],
     })
 }
@@ -574,8 +603,10 @@ mod wgsl_layout {
                 view_proj,
                 lights,
                 sky_turn,
+                sky_ground,
                 cloud_shadow_gate,
-                cloud_params
+                cloud_params,
+                fog
             }),
             &wgsl("traced.wgsl"),
             "TraceFrame_std140_0",

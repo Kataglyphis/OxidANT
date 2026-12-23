@@ -102,6 +102,15 @@
       ]
     },
     {
+      "_comment": "The fog's volume of the sun's light, filled before the passes that draw into the picture (WGSL emit).",
+      "file": "forward/fog_volume.slang",
+      "entry": "cs_fog_volume",
+      "stage": "compute",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
       "_comment": "Procedural sky: WGSL for Rust/WebGPU; vs_vulkan_main and fs_main's SPIR-V are BeschleunigerBallett's, guarded here.",
       "file": "sky/sky.slang",
       "entry": "vs_main",
@@ -191,6 +200,33 @@
       ]
     },
     {
+      "_comment": "Temporal anti-aliasing in both renderers; the SPIR-V is BeschleunigerBallett's. fs_clouds composites the clouds first.",
+      "file": "taa/taa.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "taa/taa.slang",
+      "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "taa/taa.slang",
+      "entry": "fs_clouds",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
       "_comment": "The split-sum IBL precompute (WGSL for Rust/WebGPU; SPIR-V for C++, which bakes the drawn skybox's cube).",
       "file": "ibl/ibl.slang",
       "entry": "vs_fullscreen",
@@ -221,6 +257,15 @@
       "stage": "fragment",
       "targets": [
         "wgsl"
+      ]
+    },
+    {
+      "file": "ibl/ibl.slang",
+      "entry": "fs_sky_view_to_cube",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
       ]
     },
     {
@@ -561,6 +606,69 @@
       ]
     },
     {
+      "file": "tests/vertex_pose_test.slang",
+      "entry": "vertex_pose_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/gtao_test.slang",
+      "entry": "gtao_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/temporal_test.slang",
+      "entry": "temporal_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/soft_shadow_test.slang",
+      "entry": "soft_shadow_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/sun_disk_test.slang",
+      "entry": "sun_disk_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/sky_view_test.slang",
+      "entry": "sky_view_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/fog_test.slang",
+      "entry": "fog_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/cascade_visibility_test.slang",
       "entry": "cascade_visibility_test_main",
       "stage": "compute",
@@ -708,6 +816,11 @@
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {
+      "src": "forward/fog_volume.slang",
+      "out": "fog_volume.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
       "src": "sky/sky.slang",
       "out": "sky.wgsl",
       "dst": "crates/webgpu_renderer/src/shaders"
@@ -720,6 +833,11 @@
     {
       "src": "ssao/ssao.slang",
       "out": "ssao.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "taa/taa.slang",
+      "out": "taa.wgsl",
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {
@@ -860,6 +978,41 @@
     {
       "src": "tests/gltf_material_test.slang",
       "out": "gltf_material_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/vertex_pose_test.slang",
+      "out": "vertex_pose_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/gtao_test.slang",
+      "out": "gtao_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/temporal_test.slang",
+      "out": "temporal_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/soft_shadow_test.slang",
+      "out": "soft_shadow_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/sun_disk_test.slang",
+      "out": "sun_disk_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/sky_view_test.slang",
+      "out": "sky_view_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/fog_test.slang",
+      "out": "fog_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

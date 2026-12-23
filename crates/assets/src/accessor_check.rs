@@ -3,6 +3,8 @@
 
 use anyhow::{ensure, Context};
 use gltf::accessor::{DataType, Dimensions};
+use gltf::animation::Property;
+use gltf::json::validation::Checked;
 use gltf::mesh::Semantic;
 use DataType::{F32, I16, I8, U16, U32, U8};
 use Dimensions::{Mat4, Scalar, Vec2, Vec3, Vec4};
@@ -47,7 +49,32 @@ pub(crate) fn check_skin_accessors(document: &gltf::Document) -> anyhow::Result<
     Ok(())
 }
 
-/// The formats an accessor may have; `unit` when an integer one must be `normalized`, as a direction's must.
+/// One animation channel names a node and a property, and its sampler's times and values have the formats that property
+/// allows and fit their views.
+pub(crate) fn check_channel(
+    document: &gltf::Document,
+    channel: &gltf::animation::Channel,
+) -> anyhow::Result<()> {
+    // gltf-json validates a channel's sampler but not its target, both of whose fields `Target` unwraps.
+    let animation = &document.as_json().animations[channel.animation().index()];
+    let target = &animation.channels[channel.index()].target;
+    let (node, nodes) = (target.node.value(), document.nodes().len());
+    ensure!(node < nodes, "it moves node {node} of {nodes}");
+    ensure!(
+        matches!(target.path, Checked::Valid(_)),
+        "it moves no property glTF has"
+    );
+    let sampler = channel.sampler();
+    let output = match channel.target().property() {
+        Property::Translation | Property::Scale => KEY_VECTORS,
+        Property::Rotation => KEY_ROTATIONS,
+        Property::MorphTargetWeights => KEY_WEIGHTS,
+    };
+    check(&sampler.input(), KEY_TIMES).context("sampler input")?;
+    check(&sampler.output(), output).context("sampler output")
+}
+
+/// The formats an accessor may have; `unit` when an integer one must be `normalized`, as a direction's or a rotation's.
 #[derive(Clone, Copy)]
 struct Rule {
     formats: &'static [(DataType, Dimensions)],
@@ -100,6 +127,23 @@ const INVERSE_BINDS: Rule = any(&[(F32, Mat4)]);
 /// Morph NORMAL and TANGENT deltas, both vec3.
 const MORPH_DIRECTIONS: Rule = unit(&[(F32, Vec3), (I8, Vec3), (I16, Vec3)]);
 
+const KEY_TIMES: Rule = any(&[(F32, Scalar)]);
+const KEY_VECTORS: Rule = any(&[(F32, Vec3)]);
+const KEY_ROTATIONS: Rule = unit(&[
+    (F32, Vec4),
+    (I8, Vec4),
+    (U8, Vec4),
+    (I16, Vec4),
+    (U16, Vec4),
+]);
+const KEY_WEIGHTS: Rule = unit(&[
+    (F32, Scalar),
+    (I8, Scalar),
+    (U8, Scalar),
+    (I16, Scalar),
+    (U16, Scalar),
+]);
+
 /// The rule per semantic; exhaustive, so gltf's `extras` feature (application attributes) must choose one here.
 fn attribute_rule(semantic: &Semantic) -> Rule {
     match semantic {
@@ -122,7 +166,7 @@ fn check(accessor: &gltf::Accessor, rule: Rule) -> anyhow::Result<()> {
     );
     ensure!(
         !rule.unit || format.0 == F32 || accessor.normalized(),
-        "accessor {} is {format:?} but not normalized, which a direction must be",
+        "accessor {} is {format:?} but not normalized, as it must be",
         accessor.index()
     );
     ensure!(

@@ -24,6 +24,7 @@ pub(super) enum FramePass {
     DrawCull,
     ShadowCascades,
     CloudShadow,
+    FogVolume,
     Forward,
     DepthResolve,
     GBuffer,
@@ -36,6 +37,7 @@ pub(super) enum FramePass {
     ExposureReduce,
     CloudNoise,
     Clouds,
+    Temporal,
     Bloom,
     Ssao,
     Tonemap,
@@ -49,6 +51,7 @@ impl FramePass {
             FramePass::DrawCull => "draw_cull",
             FramePass::ShadowCascades => "shadow",
             FramePass::CloudShadow => "cloud_shadow",
+            FramePass::FogVolume => "fog_volume",
             FramePass::Forward => "forward+sky",
             FramePass::DepthResolve => "depth_resolve",
             FramePass::GBuffer => "gbuffer",
@@ -61,6 +64,7 @@ impl FramePass {
             FramePass::ExposureReduce => "exposure_reduce",
             FramePass::CloudNoise => "cloud_noise",
             FramePass::Clouds => "clouds",
+            FramePass::Temporal => "temporal",
             FramePass::Bloom => "bloom",
             FramePass::Ssao => "ssao",
             FramePass::Tonemap => "tonemap",
@@ -76,6 +80,7 @@ impl FramePass {
             FramePass::DrawCull => &[TimedPass::DrawCull],
             FramePass::ShadowCascades => &[TimedPass::ShadowCascades, TimedPass::PunctualShadows],
             FramePass::CloudShadow => &[TimedPass::CloudShadow],
+            FramePass::FogVolume => &[TimedPass::FogVolume],
             FramePass::Forward => &[TimedPass::Forward],
             FramePass::GBuffer => &[TimedPass::GBuffer],
             FramePass::DeferredLighting => &[TimedPass::DeferredLighting],
@@ -85,6 +90,7 @@ impl FramePass {
             FramePass::Histogram => &[TimedPass::Histogram],
             FramePass::ExposureReduce => &[TimedPass::ExposureReduce],
             FramePass::Clouds => &[TimedPass::Clouds],
+            FramePass::Temporal => &[TimedPass::Temporal],
             FramePass::Bloom => &[TimedPass::Bloom],
             FramePass::Ssao => &[TimedPass::Ssao],
             FramePass::Tonemap => &[TimedPass::Tonemap],
@@ -119,11 +125,15 @@ pub(super) struct FrameConfig {
     /// Read only while the frame rasters.
     pub(super) path: RasterPath,
     pub(super) clouds: Option<CloudShape>,
+    /// Something shadows the fog, so its volume is filled; from the cascades, also on a ray-traced frame.
+    pub(super) fog: bool,
     pub(super) bloom: bool,
     pub(super) ssao: bool,
     /// Auto exposure builds the histogram; manual exposure only reduces.
     pub(super) histogram: bool,
     pub(super) occlusion: bool,
+    /// The picture joins the mean of the last frames' before the post chain reads it.
+    pub(super) temporal: bool,
     pub(super) fxaa: bool,
 }
 
@@ -133,6 +143,20 @@ impl FrameConfig {
         !self.mode.is_traced()
             && self.path == RasterPath::Forward
             && self.clouds.is_some_and(|clouds| !clouds.half)
+    }
+
+    /// What the exposure, bloom and the tonemap read: the scene's picture, or the mean it joined.
+    fn picture(&self) -> Resource {
+        if self.temporal {
+            Smoothed
+        } else {
+            HdrColor
+        }
+    }
+
+    /// The clouds, which bloom and the tonemap composite unless the mean took them in.
+    fn composited(&self) -> Option<Resource> {
+        (self.clouds.is_some() && !self.temporal).then_some(CloudColor)
     }
 }
 
@@ -176,8 +200,19 @@ fn rows(config: &FrameConfig) -> Vec<Row> {
     } else {
         raster_rows(config)
     };
+    // Before the exposure, as in the C++ engine: the temporal mean takes the clouds in.
+    if let Some(clouds) = config.clouds {
+        rows.extend(cloud_rows(clouds, config.spread()));
+    }
+    if config.temporal {
+        rows.push(temporal_row(config));
+    }
     if config.histogram {
-        rows.push((FramePass::Histogram, vec![HdrColor], vec![Histogram]));
+        rows.push((
+            FramePass::Histogram,
+            vec![config.picture()],
+            vec![Histogram],
+        ));
     }
     let bins = if config.histogram {
         vec![Histogram]
@@ -185,9 +220,6 @@ fn rows(config: &FrameConfig) -> Vec<Row> {
         vec![]
     };
     rows.push((FramePass::ExposureReduce, bins, vec![Exposure]));
-    if let Some(clouds) = config.clouds {
-        rows.extend(cloud_rows(clouds, config.spread()));
-    }
     rows.extend(post_rows(config));
     rows
 }
@@ -214,14 +246,34 @@ fn cloud_shadow_reads(config: &FrameConfig) -> &'static [Resource] {
     }
 }
 
-/// The draw cull, the shadow cascades, the path's scene passes with SSAO before their lighting, and the occlusion cull.
-fn raster_rows(config: &FrameConfig) -> Vec<Row> {
-    let mut rows = vec![
+/// The cascades, and the draw cull their casters come from.
+fn cascade_rows() -> [Row; 2] {
+    [
         (FramePass::DrawCull, vec![], vec![DrawArgs]),
         (FramePass::ShadowCascades, vec![DrawArgs], vec![ShadowMap]),
-    ];
+    ]
+}
+
+/// The fog's volume, filled from everything that shadows the Sun.
+fn fog_row(config: &FrameConfig) -> Option<Row> {
+    let reads = [&[ShadowMap][..], cloud_shadow_reads(config)].concat();
+    config
+        .fog
+        .then(|| (FramePass::FogVolume, reads, vec![FogVolume]))
+}
+
+/// What a pass that draws into the picture reads of what the air does to the light: the clouds' shadow and the fog.
+fn air_reads(config: &FrameConfig) -> Vec<Resource> {
+    let fog: &[Resource] = if config.fog { &[FogVolume] } else { &[] };
+    [cloud_shadow_reads(config), fog].concat()
+}
+
+/// The draw cull, the shadow cascades, the path's scene passes with SSAO before their lighting, and the occlusion cull.
+fn raster_rows(config: &FrameConfig) -> Vec<Row> {
+    let mut rows = Vec::from(cascade_rows());
     rows.extend(cloud_shadow_rows(config));
-    let clouds = cloud_shadow_reads(config);
+    rows.extend(fog_row(config));
+    let air = air_reads(config);
     // SSAO scales the ambient light only, so its occlusion exists before the pass that lights the scene.
     let ambient: &[Resource] = if config.ssao { &[Ambient] } else { &[] };
     if config.path == RasterPath::Deferred {
@@ -234,7 +286,7 @@ fn raster_rows(config: &FrameConfig) -> Vec<Row> {
         if config.ssao {
             rows.push((FramePass::Ssao, vec![Depth], vec![AmbientRaw, Ambient]));
         }
-        let reads = [&gbuffer[..], &[Depth, ShadowMap, DrawArgs], ambient, clouds].concat();
+        let reads = [&gbuffer[..], &[Depth, ShadowMap, DrawArgs], ambient, &air].concat();
         rows.push((FramePass::DeferredLighting, reads, vec![HdrColor]));
     } else {
         if config.ssao {
@@ -243,7 +295,7 @@ fn raster_rows(config: &FrameConfig) -> Vec<Row> {
             rows.push((FramePass::Ssao, vec![DrawArgs], writes));
         }
         let writes = vec![HdrMsaa, HdrColor, DepthMsaa];
-        let reads = [&[ShadowMap, DrawArgs][..], ambient, clouds].concat();
+        let reads = [&[ShadowMap, DrawArgs][..], ambient, &air].concat();
         rows.push((FramePass::Forward, reads, writes));
         let writes = vec![Depth, DepthSpread];
         rows.push((FramePass::DepthResolve, vec![DepthMsaa], writes));
@@ -254,23 +306,26 @@ fn raster_rows(config: &FrameConfig) -> Vec<Row> {
     rows
 }
 
-/// The kernel into the accumulation, and the resolve of it into the HDR target and the primary hit's depth.
+/// The kernel into the accumulation, and the resolve of it, with the sky the rays missed, into the HDR target and the
+/// primary hit's depth; before them the cascades, when they shadow the fog.
 fn traced_rows(config: &FrameConfig) -> Vec<Row> {
     let kernel = if config.mode == RenderMode::PathTraced {
         FramePass::PathTrace
     } else {
         FramePass::RayTrace
     };
-    let mut rows = cloud_shadow_rows(config);
+    let mut rows = Vec::new();
+    if config.fog {
+        rows.extend(cascade_rows());
+    }
+    rows.extend(cloud_shadow_rows(config));
+    rows.extend(fog_row(config));
+    let air = air_reads(config);
     rows.extend([
-        (
-            kernel,
-            cloud_shadow_reads(config).to_vec(),
-            vec![Accumulation],
-        ),
+        (kernel, air.clone(), vec![Accumulation]),
         (
             FramePass::TraceResolve,
-            vec![Accumulation],
+            [&[Accumulation][..], &air].concat(),
             vec![HdrColor, Depth],
         ),
     ]);
@@ -295,17 +350,23 @@ fn cloud_rows(clouds: CloudShape, spread: bool) -> Vec<Row> {
     rows
 }
 
+/// The picture and its clouds into the mean. It names neither the history nor the exposure as read: it wants the last
+/// frame's of both, which this row and the reduce behind it write anew.
+fn temporal_row(config: &FrameConfig) -> Row {
+    let mut reads = vec![HdrColor, Depth];
+    if config.clouds.is_some() {
+        reads.push(CloudColor);
+    }
+    (FramePass::Temporal, reads, vec![Smoothed, History])
+}
+
 /// Bloom and the tonemap of everything before it, through FXAA when the frame filters.
 fn post_rows(config: &FrameConfig) -> Vec<Row> {
-    let clouds: &[Resource] = if config.clouds.is_some() {
-        &[CloudColor]
-    } else {
-        &[]
-    };
     let mut rows = Vec::new();
-    let mut tonemap_reads = [&[HdrColor, Exposure][..], clouds].concat();
+    let mut tonemap_reads = vec![config.picture(), Exposure];
+    tonemap_reads.extend(config.composited());
     if config.bloom {
-        let reads = [&[HdrColor, Exposure][..], clouds].concat();
+        let reads = tonemap_reads.clone();
         rows.push((FramePass::Bloom, reads, vec![Bloom, BloomScratch]));
         tonemap_reads.push(Bloom);
     }
@@ -329,6 +390,8 @@ fn declare_resources(graph: &mut FrameGraph<'_>, config: &FrameConfig) {
         NoiseVolume,
         CloudShadow,
         HdrColor,
+        Smoothed,
+        History,
         Depth,
         CloudColor,
     ] {
@@ -346,7 +409,7 @@ pub(super) fn transient_targets(
     size: (u32, u32),
     output_size: (u32, u32),
     output: wgpu::TextureFormat,
-) -> [(Resource, TextureDesc); 16] {
+) -> [(Resource, TextureDesc); 17] {
     use wgpu::TextureUsages as U;
     let sampled = U::RENDER_ATTACHMENT | U::TEXTURE_BINDING;
     // One usage for every single-sample colour target, so a G-buffer target and the clouds can share a texture.
@@ -370,6 +433,7 @@ pub(super) fn transient_targets(
         (HdrMsaa, target(HDR_FORMAT, MSAA_SAMPLE_COUNT, sampled)),
         (DepthMsaa, target(DEPTH_FORMAT, MSAA_SAMPLE_COUNT, sampled)),
         (HdrColor, target(HDR_FORMAT, 1, read_back)),
+        (Smoothed, target(HDR_FORMAT, 1, read_back)),
         (Depth, target(DEPTH_FORMAT, 1, read_back)),
         (DepthSpread, target(DEPTH_SPREAD_FORMAT, 1, sampled)),
         (GBufferNormal, target(GBUFFER_FORMATS[0], 1, read_back)),

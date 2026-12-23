@@ -3,6 +3,8 @@
 
 use egui::Pos2;
 use glam::Vec3;
+use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::fog::FogSettings;
 
 use super::*;
 use crate::render::model_transform::ModelTransform;
@@ -47,6 +49,23 @@ fn the_sun_tab_does_not_rewrite_an_unlisted_shadow_resolution() {
     assert_eq!(studio.settings.shadows.resolution, 1024);
 }
 
+/// The digits stand in the slider's middle, so a click on them takes half the range.
+#[test]
+fn the_suns_size_slides_between_a_hard_sun_and_ten_degrees() {
+    let mut studio = Harness::new((1600.0, 900.0), 1.0);
+    studio.editor.select(SceneObject::Sun);
+    studio.frame(Vec::new());
+    assert!(studio.text_rect("Size").is_some());
+    let digits = studio.text_rect("0.53").expect("the real sun's size");
+    studio.frame(click(digits.center().x, digits.center().y));
+    let size = studio.settings.sun_angular_size;
+    assert!((size - 5.0).abs() < 0.1, "{size}");
+    let far_left = Pos2::new(digits.center().x - 400.0, digits.center().y);
+    drag(&mut studio, digits.center(), far_left);
+    assert_eq!(studio.settings.sun_angular_size, 0.0);
+    assert!(studio.text_rect("0.00").is_some());
+}
+
 #[test]
 fn the_shadows_section_writes_every_cpp_control_and_its_switch_disables_them() {
     let mut studio = Harness::new((1600.0, 900.0), 1.0);
@@ -69,6 +88,9 @@ fn the_shadows_section_writes_every_cpp_control_and_its_switch_disables_them() {
         ),
         (4096, 1, 5)
     );
+    let knob = switch_of(&mut studio, "Soft edges");
+    studio.frame(click(knob.x, knob.y));
+    assert!(!studio.settings.shadows.soft_edges);
     assert!(studio.text_rect("1 cascades").is_some());
     let knob = switch_of(&mut studio, "SHADOWS");
     studio.frame(click(knob.x, knob.y));
@@ -128,6 +150,61 @@ fn the_skybox_eye_and_the_sky_tab_switch_both_toggle_the_skybox() {
     assert!(studio.text_rect("Cube map").is_some());
 }
 
+/// The digits stand in the slider's middle, so a click on them takes half the range.
+#[test]
+fn the_sky_tab_picks_the_computed_sky_and_its_haze() {
+    let mut studio = Harness::new((1600.0, 900.0), 1.0);
+    studio.editor.select(SceneObject::Skybox);
+    studio.frame(Vec::new());
+    let digits = studio.text_rect("1.00").expect("a clear day's haze");
+    let middle = digits.center();
+    studio.frame(click(middle.x, middle.y));
+    assert_eq!(
+        studio.settings.atmosphere,
+        AtmosphereSettings::default(),
+        "the photo has no haze to set"
+    );
+    click_text(&mut studio, "Atmosphere");
+    assert!(studio.settings.atmosphere.enabled);
+    let note = "No cube map loaded, so the procedural sky stands in.";
+    assert!(studio.text_rect(note).is_none(), "no photo is missed");
+    studio.frame(click(middle.x, middle.y));
+    let haze = studio.settings.atmosphere.haze;
+    assert!((haze - 5.0).abs() < 0.1, "{haze}");
+    click_text(&mut studio, "Photo");
+    assert!(!studio.settings.atmosphere.enabled);
+}
+
+/// The digits stand in the slider's middle, so a click on them takes half the range.
+#[test]
+fn the_sky_tab_switches_the_fog_and_sets_its_three_rows() {
+    let mut studio = Harness::new((1600.0, 1100.0), 1.0);
+    studio.editor.select(SceneObject::Skybox);
+    studio.frame(Vec::new());
+    let digits = ["0.40", "0.20", "0.60"].map(|shown| {
+        let rect = studio.text_rect(shown);
+        rect.unwrap_or_else(|| panic!("no row shows {shown}"))
+            .center()
+    });
+    studio.frame(click(digits[0].x, digits[0].y));
+    assert_eq!(
+        studio.settings.fog,
+        FogSettings::default(),
+        "no fog to set yet"
+    );
+    let knob = switch_of(&mut studio, "FOG");
+    studio.frame(click(knob.x, knob.y));
+    assert!(studio.settings.fog.enabled);
+    for digits in digits {
+        studio.frame(click(digits.x, digits.y));
+    }
+    let fog = studio.settings.fog;
+    let halves = [(fog.density, 0.475), (fog.height, 1.01), (fog.glow, 0.45)];
+    for (value, half) in halves {
+        assert!((value - half).abs() < 0.02, "{fog:?}");
+    }
+}
+
 #[test]
 fn reset_transform_zeroes_what_the_model_tab_shows() {
     let mut studio = Harness::new((1600.0, 900.0), 1.0);
@@ -142,6 +219,37 @@ fn reset_transform_zeroes_what_the_model_tab_shows() {
     assert!(studio.text_rect("30.0").is_some(), "the rotation shows");
     click_text(&mut studio, "Reset transform");
     assert_eq!(studio.settings.model_transform, ModelTransform::default());
+}
+
+#[test]
+fn the_model_tab_steers_the_scenes_clips_and_hides_for_a_still_one() {
+    let mut studio = Harness::new((1600.0, 900.0), 1.0);
+    studio.editor.select(SceneObject::Model);
+    studio.frame(Vec::new());
+    assert!(studio.text_rect("ANIMATION").is_none(), "no clip to play");
+
+    studio.stats.clips = vec![("Survey".to_owned(), 3.0), ("Run".to_owned(), 1.25)];
+    studio.settings.playback.time_s = 0.5;
+    studio.frame(Vec::new());
+    assert!(studio.text_rect("0.50 s").is_some(), "the clock shows");
+    assert!(studio.text_rect("1.25 s").is_some(), "each clip's length");
+    assert!(studio.text_rect("1.00×").is_some(), "the speed shows");
+    click_text(&mut studio, "Run");
+    let playback = studio.settings.playback;
+    assert_eq!(
+        (playback.clip, playback.time_s, playback.playing),
+        (1, 0.0, true),
+        "a picked clip plays from its start"
+    );
+    studio.settings.playback.time_s = 0.75;
+    click_text(&mut studio, "Run");
+    assert_eq!(
+        studio.settings.playback.time_s, 0.75,
+        "the clip that plays keeps its place"
+    );
+    let knob = switch_of(&mut studio, "ANIMATION");
+    studio.frame(click(knob.x, knob.y));
+    assert!(!studio.settings.playback.playing);
 }
 
 #[test]

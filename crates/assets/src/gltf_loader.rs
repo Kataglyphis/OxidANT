@@ -6,6 +6,7 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use glam::{Mat4, Vec2, Vec3};
 
+use crate::accessor_check::check_channel;
 use crate::attributes::read_f32;
 use crate::scene::{
     AlphaMode, ChannelValues, CpuAnimation, CpuAnimationChannel, CpuCamera, CpuCameraProjection,
@@ -186,12 +187,15 @@ pub(crate) fn read_nodes(document: &gltf::Document) -> Vec<CpuNode> {
 }
 
 /// Every animation with at least one valid channel.
-fn read_animations(document: &gltf::Document, buffers: &[gltf::buffer::Data]) -> Vec<CpuAnimation> {
+pub(crate) fn read_animations(
+    document: &gltf::Document,
+    buffers: &[gltf::buffer::Data],
+) -> Vec<CpuAnimation> {
     let mut animations = Vec::new();
     for animation in document.animations() {
         let channels: Vec<CpuAnimationChannel> = animation
             .channels()
-            .filter_map(|channel| read_channel(&channel, buffers))
+            .filter_map(|channel| read_channel(document, &channel, buffers))
             .collect();
         let duration = channels
             .iter()
@@ -208,23 +212,36 @@ fn read_animations(document: &gltf::Document, buffers: &[gltf::buffer::Data]) ->
     animations
 }
 
-/// One channel, or `None` when unreadable or invalid; gltf checks no accessor values.
+/// One channel, or `None` when unreadable or invalid, with a warning; the rest of the file still plays.
 fn read_channel(
+    document: &gltf::Document,
     channel: &gltf::animation::Channel,
     buffers: &[gltf::buffer::Data],
 ) -> Option<CpuAnimationChannel> {
-    let reader = channel.reader(|buffer| buffers.get(buffer.index()).map(|b| &b.0[..]));
-    let times: Vec<f32> = reader.read_inputs()?.collect();
-    let values = channel_values(reader.read_outputs()?);
-    let interpolation = interpolation_of(channel.sampler().interpolation());
-    if let Err(reason) = check_keyframes(&times, &values, interpolation) {
-        log::warn!(
-            "glTF animation channel {} skipped: {reason}",
-            channel.index()
-        );
-        return None;
+    // Checked before the reader, which panics on an accessor of another format or past its view.
+    let read = check_channel(document, channel).and_then(|()| keyframes(channel, buffers));
+    match read {
+        Ok(read) => Some(read),
+        Err(reason) => {
+            log::warn!(
+                "glTF animation channel {} skipped: {reason:#}",
+                channel.index()
+            );
+            None
+        }
     }
-    Some(CpuAnimationChannel {
+}
+
+fn keyframes(
+    channel: &gltf::animation::Channel,
+    buffers: &[gltf::buffer::Data],
+) -> anyhow::Result<CpuAnimationChannel> {
+    let reader = channel.reader(|buffer| buffers.get(buffer.index()).map(|b| &b.0[..]));
+    let times: Vec<f32> = reader.read_inputs().context("it has no times")?.collect();
+    let values = channel_values(reader.read_outputs().context("it has no values")?);
+    let interpolation = interpolation_of(channel.sampler().interpolation());
+    check_keyframes(&times, &values, interpolation).map_err(anyhow::Error::msg)?;
+    Ok(CpuAnimationChannel {
         node: channel.target().node().index(),
         times,
         values,

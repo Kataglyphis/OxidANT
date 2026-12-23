@@ -41,8 +41,8 @@ fn fs_main( _S1 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> 
     var samples_0 : u32;
     {var dim = textureDimensions((msaaDepth_0));((w_0)) = dim.x;((h_0)) = dim.y;((samples_0)) = textureNumSamples((msaaDepth_0));};
     var _S2 : vec2<i32> = vec2<i32>(_S1.uv_1 * vec2<f32>(f32(w_0), f32(h_0)));
-    var minDepth_0 : f32 = 1.0f;
-    var maxDepth_0 : f32 = 0.0f;
+    var nearest_0 : f32 = 0.0f;
+    var farthest_0 : f32 = 1.0f;
     var i_0 : u32 = u32(0);
     loop
     {
@@ -54,14 +54,14 @@ fn fs_main( _S1 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> 
             break;
         }
         var d_0 : f32 = (textureLoad((msaaDepth_0), (_S2), (i32(i_0))));
-        var _S3 : f32 = min(minDepth_0, d_0);
-        var _S4 : f32 = max(maxDepth_0, d_0);
+        var _S3 : f32 = max(nearest_0, d_0);
+        var _S4 : f32 = min(farthest_0, d_0);
         var _S5 : u32 = i_0 + u32(1);
-        minDepth_0 = _S3;
-        maxDepth_0 = _S4;
+        nearest_0 = _S3;
+        farthest_0 = _S4;
         i_0 = _S5;
     }
-    var _S6 : f32 = 0.5f * (minDepth_0 + maxDepth_0);
+    var _S6 : f32 = 0.5f * (nearest_0 + farthest_0);
     var j_0 : u32 = u32(0);
     var far_0 : u32 = u32(0);
     loop
@@ -73,7 +73,7 @@ fn fs_main( _S1 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> 
         {
             break;
         }
-        if(((textureLoad((msaaDepth_0), (_S2), (i32(j_0)))) > _S6))
+        if(((textureLoad((msaaDepth_0), (_S2), (i32(j_0)))) < _S6))
         {
             i_0 = u32(1);
         }
@@ -86,8 +86,8 @@ fn fs_main( _S1 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> 
         far_0 = far_1;
     }
     var o_1 : ResolveOut_0;
-    o_1.depth_0 = minDepth_0;
-    o_1.spread_0 = vec2<f32>(maxDepth_0, f32(far_0) / f32(samples_0));
+    o_1.depth_0 = nearest_0;
+    o_1.spread_0 = vec2<f32>(farthest_0, f32(far_0) / f32(samples_0));
     return o_1;
 }
 

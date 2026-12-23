@@ -270,6 +270,7 @@ impl ForwardRenderer {
         textures.enforce_cpu_budget(streaming.chain_budget());
         touched.sort_unstable();
         touched.dedup();
+        self.scene_changed();
         self.rebind_primitives(&gpu.device, &touched);
     }
 

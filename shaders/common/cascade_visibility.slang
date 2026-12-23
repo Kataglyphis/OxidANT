@@ -1,7 +1,7 @@
 import fullscreen;
 import limits;
 // Callers implement shadow_pcf.slang's IShadowTaps.
-__exported import shadow_pcf;
+__exported import soft_shadow;
 
 // The sun's cascaded shadow for both renderers: each binds its own map through IShadowTaps; both search with find_cascade.
 
@@ -82,12 +82,45 @@ float2 cascade_depth_slope(float4x4 lightSpace, float3 n)
     return receiver_plane_depth_slope(lightSpace, n, fullscreen_ndc_uv_y_sign());
 }
 
-// Lit fraction of a hit: (2 radius + 1)^2 taps a texel apart, each at the biased receiver plane's depth beneath it.
+// How far a cone about the light axis opens in map uv per unit of map depth at a tangent of 1; the fit's boxes are square.
+float cascade_cone_reach(float4x4 lightSpace)
+{
+    return 0.5 * length(lightSpace[0].xyz) / length(lightSpace[2].xyz);
+}
+
+// A map tapped along the light's rows, whichever way this target's uv runs: a spiral of taps falls on the same ground on both.
+struct LightRowTaps<T : IShadowTaps> : IShadowTaps
+{
+    T taps;
+
+    float lit(float2 at, float reference)
+    {
+        return taps.lit(light_rows(at), reference);
+    }
+
+    float depth(float2 at)
+    {
+        return taps.depth(light_rows(at));
+    }
+};
+
+// A map uv, or a step or slope in it, with y along the light's NDC rows, and back.
+float2 light_rows(float2 uv)
+{
+    return float2(uv.x, uv.y * fullscreen_ndc_uv_y_sign());
+}
+
+// Lit fraction of a hit, taps on the biased receiver plane: a square for a hard sun, a disk for one of radius sunTan.
 float cascade_visibility<T : IShadowTaps>(T taps, float4x4 lightSpace, CascadeHit hit, float3 n, float nDotL,
-    float biasScale, float2 texel, int radius)
+    float biasScale, float2 texel, int radius, float sunTan)
 {
     float reference = hit.depth - cascade_bias(nDotL, biasScale);
-    return pcf_visibility(taps, hit.uv, texel, reference, cascade_depth_slope(lightSpace, n), radius);
+    float2 slope = cascade_depth_slope(lightSpace, n);
+    if (sunTan <= 0.0)
+        return pcf_visibility(taps, hit.uv, texel, reference, slope, radius);
+    LightRowTaps<T> rows = { taps };
+    return soft_visibility(rows, light_rows(hit.uv), texel.x, reference, light_rows(slope),
+        sunTan * cascade_cone_reach(lightSpace), pcf_disk_radius(radius) * texel.x);
 }
 
 // How far a point has faded into the cascade after its own: 0 until the last CASCADE_FADE_PERCENT of the slice, 1 at its split.
@@ -100,17 +133,18 @@ float cascade_fade(float viewDepth, float2 splits, int cascade, int count)
     return saturate((viewDepth - (end - band)) / band);
 }
 
-// A renderer's cascaded map: its light matrices, its comparison sampler per layer and what each cascade's bias scales by.
+// A renderer's cascaded map: its light matrices, its taps per layer and what each cascade's bias scales by.
 interface ICascadeMap : ICascadeSpaces
 {
-    // The comparison sampler's lit fraction in one cascade's layer; 1 outside [0, 1]^2, where neither border reads lit.
+    // IShadowTaps' two taps, in one cascade's layer.
     float lit(int cascade, float2 uv, float reference);
+    float depth(int cascade, float2 uv);
     float bias_scale(int cascade);
     // One texel in map uv.
     float2 texel();
 };
 
-// One cascade's layer of a map, as pcf_visibility taps it.
+// One cascade's layer of a map, as the filters tap it.
 struct CascadeLayer<M : ICascadeMap> : IShadowTaps
 {
     M map;
@@ -120,11 +154,16 @@ struct CascadeLayer<M : ICascadeMap> : IShadowTaps
     {
         return map.lit(cascade, uv, reference);
     }
+
+    float depth(float2 uv)
+    {
+        return map.depth(cascade, uv);
+    }
 };
 
 // Visibility (1 = lit) of the sun, faded across each split so the coarser map's softer edge never starts at a line.
 float cascaded_visibility<M : ICascadeMap>(M map, float3 worldPos, float viewDepth, float2 splits, int count, float3 n,
-    float nDotL, int radius)
+    float nDotL, int radius, float sunTan)
 {
     CascadeSearch found = find_cascade(map, worldPos, viewDepth, splits, count);
     if (found.cascade < 0) return 1.0;
@@ -141,7 +180,7 @@ float cascaded_visibility<M : ICascadeMap>(M map, float3 worldPos, float viewDep
         {
             CascadeLayer<M> layer = { map, cascade };
             lit += weight * cascade_visibility(layer, map.light_space(cascade), hit, n, nDotL, map.bias_scale(cascade),
-                map.texel(), radius);
+                map.texel(), radius, sunTan);
             total += weight;
         }
         if (i > 0 || fade <= 0.0) break;

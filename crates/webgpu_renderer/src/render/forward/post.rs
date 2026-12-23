@@ -1,4 +1,5 @@
-//! The post chain: SSAO before the pass that lights the scene, then bloom, histogram exposure and the tonemap.
+//! The post chain: SSAO before the pass that lights the scene, then the temporal mean, histogram exposure, bloom and the
+//! tonemap.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -11,15 +12,17 @@ use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
 use crate::render::histogram::{ExposureSettings, HistogramPass};
 use crate::render::ssao::{SsaoPass, SsaoTargets};
+use crate::render::temporal::{TemporalPass, TemporalTargets};
 use crate::render::tonemap::{DisplaySettings, TonemapPass};
 
 pub(super) struct PostChain {
     pub(super) bloom: BloomPass,
     pub(super) ssao: SsaoPass,
+    pub(super) temporal: TemporalPass,
     pub(super) histogram: HistogramPass,
     /// What the tonemap samples for bloom on a frame without it, whose bloom strength is zero.
     no_bloom: wgpu::TextureView,
-    /// Bloom and SSAO must rebind to the current targets before the next frame.
+    /// The passes must rebind to the current targets before the next frame.
     pub(super) rebuild_needed: bool,
     /// Names the current HDR, bloom, AO and exposure set; unique across renderers.
     inputs_id: u64,
@@ -37,6 +40,7 @@ impl PostChain {
         Self {
             bloom: BloomPass::new(gpu),
             ssao: SsaoPass::new(gpu),
+            temporal: TemporalPass::new(gpu),
             histogram: HistogramPass::new(gpu),
             no_bloom: placeholder(&gpu.device, "bloom_placeholder", HDR_FORMAT),
             rebuild_needed: true,
@@ -46,16 +50,30 @@ impl PostChain {
 }
 
 impl ForwardRenderer {
-    /// Rebinds bloom and SSAO to this frame's targets after the pool moved any of them, or lets them go without their rows.
+    /// Rebinds bloom, SSAO and the temporal mean to this frame's targets after the pool moved any of them, or lets them go
+    /// without their rows.
     pub(super) fn rebuild_post_inputs(&mut self, gpu: &GpuContext) {
         if !self.post.rebuild_needed {
             return;
         }
         let (post, targets) = (&mut self.post, &self.targets);
-        let inputs = BloomInputs {
-            hdr: targets.view(Resource::HdrColor),
+        let clouds = self.cloud_pass.composite(targets.get(Resource::CloudColor));
+        let resolved = targets
+            .texture(Resource::Smoothed)
+            .ok()
+            .zip(targets.get(Resource::Smoothed));
+        let temporal = resolved.map(|resolved| TemporalTargets {
+            scene: targets.view(Resource::HdrColor),
+            depth: targets.view(Resource::Depth),
+            clouds,
             exposure: post.histogram.exposure_buffer(),
-            cloud: self.cloud_pass.composite(targets.get(Resource::CloudColor)),
+            resolved,
+        });
+        post.temporal.bind(&gpu.device, temporal);
+        let inputs = BloomInputs {
+            hdr: targets.picture(),
+            exposure: post.histogram.exposure_buffer(),
+            cloud: clouds,
         };
         let bloom = targets
             .get(Resource::Bloom)
@@ -76,8 +94,12 @@ impl ForwardRenderer {
             });
         post.ssao.bind(&gpu.device, ssao);
         let occlusion = targets.get(Resource::Ambient);
-        self.frame
-            .bind_inputs(&gpu.device, occlusion, self.cloud_pass.shadow_view());
+        self.frame.bind_inputs(
+            &gpu.device,
+            occlusion,
+            self.cloud_pass.shadow_view(),
+            self.fog_pass.view(),
+        );
         // The cascades' bundles bind group 2, which now names another texture.
         self.shadow.caster_bundles = None;
         post.inputs_id = next_inputs_id();
@@ -94,7 +116,7 @@ impl ForwardRenderer {
         }
         tonemap.set_input(
             gpu,
-            self.targets.view(Resource::HdrColor),
+            self.targets.picture(),
             self.targets.get(Resource::Bloom).unwrap_or(&post.no_bloom),
             post.histogram.exposure_buffer(),
             self.cloud_view(),
@@ -117,13 +139,10 @@ impl ForwardRenderer {
             tonemapper: self.tonemapper,
             dither: self.dither,
         };
-        tonemap.set_params(
-            &gpu.queue,
-            self.bloom_strength,
-            self.clouds.enabled,
-            display,
-        );
-        self.post.bloom.set_clouds(&gpu.queue, self.clouds.enabled);
+        // A temporal mean holds the clouds already.
+        let clouds = self.clouds.enabled && !self.temporal_runs();
+        tonemap.set_params(&gpu.queue, self.bloom_strength, clouds, display);
+        self.post.bloom.set_clouds(&gpu.queue, clouds);
         self.post.histogram.set_exposure_settings(
             &gpu.queue,
             ExposureSettings {
@@ -230,9 +249,10 @@ impl ForwardRenderer {
         self.fxaa_filters(self.drawn_mode().is_traced())
     }
 
-    /// Whether this frame runs FXAA; `traced` when it was traced rather than rastered.
+    /// Whether this frame runs FXAA; `traced` when it was traced rather than rastered. A temporal mean's edges are smooth
+    /// already, and FXAA would only blur its texture.
     pub(super) fn fxaa_filters(&self, traced: bool) -> bool {
-        self.fxaa
-            .filters(!traced && self.raster_path == RasterPath::Deferred)
+        let deferred = !traced && self.raster_path == RasterPath::Deferred;
+        !self.temporal_runs() && self.fxaa.filters(deferred)
     }
 }

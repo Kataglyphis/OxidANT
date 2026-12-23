@@ -11,8 +11,8 @@ use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
 use crate::render::tracer::modes::{
     accumulation_bytes, accumulation_limit, cloud_shadow_shape, plan, Accumulation,
-    AccumulationKey, AfterResolve, Kernel, TraceDispatch, TraceFrameUniforms, TraceLights,
-    TraceResolve, TracedFrame, TracedPasses,
+    AccumulationBuffer, AccumulationKey, AfterResolve, Kernel, TraceDispatch, TraceFrameUniforms,
+    TraceLights, TraceResolve, TracedFrame, TracedPasses,
 };
 use crate::render::tracer::{RenderMode, TraceSettings, TraceStatus, Tracer};
 use crate::scene::CpuScene;
@@ -30,8 +30,8 @@ pub(super) struct TracedState {
     refused: Option<(u32, u32)>,
     /// The largest accumulation the device binds, in bytes; an output past it rasters.
     accumulation_limit: u64,
-    /// The kind of frame the timings last measured: the drawn mode, the raster path while it rasters, and FXAA.
-    timed_as: Option<(RenderMode, RasterPath, bool)>,
+    /// The kind of frame the timings last measured.
+    timed_as: Option<FrameKind>,
     /// The kernel this frame recorded, whose accumulation the resolve row reads; `None` when it recorded none.
     resolve_pending: Option<Kernel>,
 }
@@ -45,17 +45,38 @@ impl TracedState {
     }
 }
 
-/// Whether a frame of `mode` over `path` records `pass` (with its optional passes on); `fxaa` when it filters.
-pub(super) fn records(pass: TimedPass, mode: RenderMode, path: RasterPath, fxaa: bool) -> bool {
-    match (mode, pass) {
-        (_, TimedPass::Fxaa) => fxaa,
-        (RenderMode::Raster, TimedPass::Forward) => path == RasterPath::Forward,
+/// The path tracer's running mean, set aside: what it holds, and the buffer it is in.
+#[derive(Default)]
+pub(super) struct TracedMean {
+    accumulation: Accumulation,
+    buffer: Option<AccumulationBuffer>,
+}
+
+/// What decides which passes a frame times: the drawn mode, the raster path while it rasters, and its anti-aliasing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct FrameKind {
+    pub(super) mode: RenderMode,
+    pub(super) path: RasterPath,
+    pub(super) temporal: bool,
+    pub(super) fxaa: bool,
+    /// The fog's volume is filled.
+    pub(super) fog: bool,
+}
+
+/// Whether a frame of `kind` records `pass`, with its other optional passes on.
+pub(super) fn records(pass: TimedPass, kind: FrameKind) -> bool {
+    match (kind.mode, pass) {
+        (_, TimedPass::Fxaa) => kind.fxaa,
+        (_, TimedPass::Temporal) => kind.temporal,
+        (_, TimedPass::FogVolume) => kind.fog,
+        (RenderMode::Raster, TimedPass::Forward) => kind.path == RasterPath::Forward,
         (RenderMode::Raster, TimedPass::GBuffer | TimedPass::DeferredLighting) => {
-            path == RasterPath::Deferred
+            kind.path == RasterPath::Deferred
         }
         (RenderMode::Raster, pass) => !pass.is_traced(),
-        (_, TimedPass::RayTrace) => mode == RenderMode::RayTraced,
-        (_, TimedPass::PathTrace) => mode == RenderMode::PathTraced,
+        (mode, TimedPass::RayTrace) => mode == RenderMode::RayTraced,
+        (mode, TimedPass::PathTrace) => mode == RenderMode::PathTraced,
+        (_, TimedPass::DrawCull | TimedPass::ShadowCascades) => kind.fog,
         (_, pass) => matches!(
             pass,
             TimedPass::Main
@@ -143,22 +164,42 @@ impl ForwardRenderer {
     /// On a switch of mode or raster path, the profiler drops the passes the new frames do not record, at once.
     pub(super) fn forget_timings_of_another_frame(&mut self) {
         let mode = self.drawn_mode();
-        let path = if mode.is_traced() {
-            RasterPath::Forward
-        } else {
-            self.raster_path
+        let kind = FrameKind {
+            mode,
+            path: if mode.is_traced() {
+                RasterPath::Forward
+            } else {
+                self.raster_path
+            },
+            temporal: self.temporal_runs(),
+            fxaa: self.fxaa_filters(mode.is_traced()),
+            fog: self.fog_is_shadowed(),
         };
-        let fxaa = self.fxaa_filters(mode.is_traced());
-        if self.traced.timed_as.replace((mode, path, fxaa)) == Some((mode, path, fxaa)) {
+        if self.traced.timed_as.replace(kind) == Some(kind) {
             return;
         }
-        self.gpu_timing
-            .forget(|pass| records(pass, mode, path, fxaa));
+        self.gpu_timing.forget(|pass| records(pass, kind));
     }
 
     /// Starts the path tracer's mean over: the hook for anything that changes what it traces in place.
     pub fn reset_accumulation(&mut self) {
         self.traced.accumulation.reset();
+    }
+
+    /// Sets the path tracer's mean aside for `mean`; the next frame goes on from that one.
+    pub(super) fn exchange_traced_mean(
+        &mut self,
+        device: &wgpu::Device,
+        mean: TracedMean,
+    ) -> TracedMean {
+        let traced = &mut self.traced;
+        TracedMean {
+            accumulation: std::mem::replace(&mut traced.accumulation, mean.accumulation),
+            buffer: traced
+                .passes
+                .as_mut()
+                .and_then(|passes| passes.exchange_accumulation(device, mean.buffer)),
+        }
     }
 
     /// Before the frame's graph records: a frame other than a path-traced one drops the mean, a refused one says why.
@@ -216,7 +257,8 @@ impl ForwardRenderer {
             eye: view.eye,
             size,
             light_dir: self.light_dir_ambient.truncate(),
-            light_color_intensity: self.light_color_intensity,
+            light_color_intensity: self.sun_light(),
+            sun_tan_radius: self.sun_tan_radius(),
             sky_light: self.sky_light(),
             settings,
             scene: self.tracer.generation(),
@@ -224,6 +266,7 @@ impl ForwardRenderer {
             environment: self.ibl.generation,
             sky: (self.sky.generation(), self.sky_mode() as u32),
             clouds: cloud_shadow_shape(&self.clouds),
+            fog: view.fog,
         };
         let accumulated = self.traced.accumulation.begin(key);
         let dispatches = plan(
@@ -238,11 +281,11 @@ impl ForwardRenderer {
     /// The camera, the sun, the punctual lights, the environment and the furnace as both kernels read them.
     fn trace_uniforms(&self, view: &FrameView, settings: TraceSettings) -> TraceFrameUniforms {
         let light = self.light_dir_ambient.truncate().normalize_or(Vec3::Y);
-        let colour = self.light_color_intensity;
+        let colour = self.sun_light();
         TraceFrameUniforms {
             size: [view.width, view.height, settings.max_bounces, 0],
             inv_view_proj: view.view_proj.inverse().to_cols_array_2d(),
-            light_dir: [light.x, light.y, light.z, colour.w],
+            light_dir: [light.x, light.y, light.z, self.light_color_intensity.w],
             light_radiance: (colour.truncate() * colour.w)
                 .extend(self.sky_light())
                 .to_array(),
@@ -253,15 +296,15 @@ impl ForwardRenderer {
             lights: [
                 self.lights.punctual_count,
                 u32::from(self.environment_enabled()),
-                self.ibl
-                    .environment
-                    .as_ref()
+                self.environment()
                     .map_or(0, |e| e.max_prefiltered_mip() as u32),
                 self.sky_mode() as u32,
             ],
-            sky_turn: [self.photo_yaw(), 0.0, 0.0, 0.0],
+            sky_turn: [self.sky_yaw(), self.sun_tan_radius(), 0.0, 0.0],
+            sky_ground: self.sky_ground().extend(0.0).to_array(),
             cloud_shadow_gate: [f32::from(u8::from(self.cloud_shadow_gate())), 0.0, 0.0, 0.0],
             cloud_params: self.clouds.params_at(self.cloud_time_seconds),
+            fog: view.fog,
         }
     }
 
@@ -284,18 +327,39 @@ impl ForwardRenderer {
         uniforms: TraceFrameUniforms,
         dispatches: &[TraceDispatch],
     ) -> bool {
+        // Taken out while it records, as it borrows the rest of the renderer.
+        let mut passes = self
+            .traced
+            .passes
+            .take()
+            .unwrap_or_else(|| TracedPasses::new(&gpu.device));
+        let recorded = self.record_traced_kernel(
+            gpu,
+            encoder,
+            &mut passes,
+            (kernel, timed),
+            uniforms,
+            dispatches,
+        );
+        self.traced.passes = Some(passes);
+        recorded
+    }
+
+    fn record_traced_kernel(
+        &self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        passes: &mut TracedPasses,
+        (kernel, timed): (Kernel, TimedPass),
+        uniforms: TraceFrameUniforms,
+        dispatches: &[TraceDispatch],
+    ) -> bool {
         let Some(scene) = self.tracer.gpu_scene() else {
             return false;
         };
-        let device = &gpu.device;
-        let passes = self
-            .traced
-            .passes
-            .get_or_insert_with(|| TracedPasses::new(device));
         let ibl = &self.ibl;
-        let (irradiance, prefiltered) = ibl
-            .environment
-            .as_ref()
+        let (irradiance, prefiltered) = self
+            .environment()
             .map_or((&ibl.fallback.irradiance, &ibl.fallback.prefiltered), |e| {
                 (e.irradiance_view(), e.prefiltered_view())
             });
@@ -310,6 +374,8 @@ impl ForwardRenderer {
                 .map_or(&ibl.fallback.brdf_lut, |lut| lut.view()),
             ibl_sampler: &ibl.fallback.sampler,
             cloud_shadow: self.cloud_pass.shadow_view(),
+            sky_view: self.sky.sky_view(),
+            fog_volume: self.fog_pass.view(),
         };
         let frame = TracedFrame {
             kernel,
@@ -385,7 +451,7 @@ impl ForwardRenderer {
             .map(|p| p.morph_weights.as_slice())
             .collect();
         self.tracer
-            .pose_deformed(gpu, &self.animation.world, &weights);
+            .pose_deformed(gpu, self.animation.animator.world(), &weights);
         self.traced.synced = (self.tracer.generation(), transforms);
     }
 }

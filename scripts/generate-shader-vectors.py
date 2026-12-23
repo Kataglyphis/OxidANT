@@ -18,10 +18,16 @@ import shader_model as sm
 import shader_model_estimator as se
 import shader_model_lighting as sl
 import shader_vectors_clouds
+import shader_vectors_fog
+import shader_vectors_gtao
 import shader_vectors_lighting
 import shader_vectors_path
+import shader_vectors_pose
 import shader_vectors_post
+import shader_vectors_shadow
+import shader_vectors_sky_view
 import shader_vectors_sun
+import shader_vectors_temporal
 import shader_vectors_tiles
 from shader_vector_format import (
     CHAINED,
@@ -183,6 +189,7 @@ def evaluate_noise(i: Values) -> dict[str, list[float]]:
         "taylorInvSqrt": flat(sm.taylor_inv_sqrt(x)),
         "snoise": flat(sm.snoise(p)),
         "fbm": flat(sm.fbm(p, one(i, "freq"), word(i, "octaves"))),
+        "bayer_rank": [sm.bayer_rank(*(int(c) for c in i["pixel"]))],
     }
 
 
@@ -274,7 +281,9 @@ def evaluate_ambient(i: Values) -> dict[str, list[float]]:
         "ambient_split_sum": flat(sm.ambient_split_sum(
             sm.vec3(i["irradiance"]), sm.vec3(i["reflection"]), s.albedo, s.metallic, s.f0, energy)),
         "analytic_ambient": flat(sm.analytic_ambient(s, energy)),
-        "sky_ambient": flat(sl.sky_ambient(s, word(i, "baked") != 0, energy)),
+        "sky_ambient": flat(sl.sky_ambient(
+            s, word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]), energy)),
+        "share_below_horizon": [sl.lobe_below_horizon(i["n"][1], i["roughness"][0])],
     }
 
 
@@ -342,12 +351,15 @@ def brdf_cases() -> list[tuple[str, Values]]:
 
 
 def noise_cases() -> list[tuple[str, Values]]:
-    base: Values = {"p": [0.31, 0.72, 0.18], "x": [0.0, 1.0, 2.0, 3.0], "freq": [1.0], "octaves": [4]}
+    base: Values = {
+        "p": [0.31, 0.72, 0.18], "x": [0.0, 1.0, 2.0, 3.0], "freq": [1.0], "octaves": [4], "pixel": [0, 0]}
     rows: list[tuple[str, Values]] = [
         ("the retired guard's point at x 0.1", {"p": [0.1, 0.0, 0.0]}),
         ("the retired guard's point at x 0.7", {"p": [0.7, 0.0, 0.0], "x": [288.0, 289.0, 290.0, 578.0]}),
         ("a lattice point, where the three offsets tie", {"p": [1.0, 2.0, 3.0], "x": [-1.0, -2.5, 12.25, 600.0]}),
         ("inside a cell", {"x": [0.5, 0.75, 1.25, 1.5]}),
+        ("the Bayer tile's second rank", {"pixel": [4, 4]}),
+        ("the Bayer tile's last rank, in a later tile", {"pixel": [1920 + 1, 1080 - 8 + 1]}),
         ("negative coordinates at half frequency", {
             "p": [-3.7, 1.25, -0.4], "x": [144.5, 7.0, 48.0, 49.0], "freq": [0.5], "octaves": [3]}),
         ("no octave sums to zero", {"p": [2.2, -1.1, 0.6], "octaves": [0]}),
@@ -358,7 +370,7 @@ def noise_cases() -> list[tuple[str, Values]]:
     for index in range(8):
         rows.append((f"seeded point {index}", {
             "p": draw.nums(-6.0, 6.0), "x": [float(draw.whole(-400, 650)) for _ in range(3)] + [draw.num(-4.0, 4.0)],
-            "freq": [draw.num(0.25, 1.5)], "octaves": [draw.whole(1, 5)]}))
+            "freq": [draw.num(0.25, 1.5)], "octaves": [draw.whole(1, 5)], "pixel": [draw.whole(0, 4096), draw.whole(0, 4096)]}))
     return merged(base, rows)
 
 
@@ -490,15 +502,15 @@ def look_at(eye: list[float], target: list[float]) -> list[list[float]]:
 
 
 def vulkan_perspective(fov_y: float, aspect: float, near: float, far: float, shift: tuple[float, float] = (0.0, 0.0)):
-    """The C++ makeVulkanProjection: glm::perspective at depth [0, 1] with y flipped, then a viewport remap's shift."""
+    """The C++ makeVulkanProjection: a perspective at depth 1 (near) to 0 (far), y flipped, then a viewport remap's shift."""
     t = 1.0 / math.tan(math.radians(fov_y) / 2.0)
     return [[t / aspect, 0.0, shift[0], 0.0], [0.0, -t, shift[1], 0.0],
-            [0.0, 0.0, far / (near - far), far * near / (near - far)], [0.0, 0.0, -1.0, 0.0]]
+            [0.0, 0.0, near / (far - near), far * near / (far - near)], [0.0, 0.0, -1.0, 0.0]]
 
 
 def orthographic(half: float, near: float, far: float) -> list[list[float]]:
     return [[1.0 / half, 0.0, 0.0, 0.0], [0.0, 1.0 / half, 0.0, 0.0],
-            [0.0, 0.0, 1.0 / (near - far), near / (near - far)], [0.0, 0.0, 0.0, 1.0]]
+            [0.0, 0.0, 1.0 / (far - near), far / (far - near)], [0.0, 0.0, 0.0, 1.0]]
 
 
 def clip_to_world(projection: list[list[float]], eye: list[float], target: list[float]) -> Values:
@@ -540,9 +552,9 @@ def ambient_cases() -> list[tuple[str, Values]]:
     base: Values = {
         "n": [0.0, 1.0, 0.0], "v": unit(0.3, 0.8, 0.5), "albedo": [0.8, 0.6, 0.4], "metallic": [0.0],
         "roughness": [0.5], "f0": [0.04, 0.04, 0.04], "energy": [0.6, 0.05], "irradiance": [0.3, 0.4, 0.6],
-        "reflection": [0.5, 0.6, 0.7], "baked": [0],
+        "reflection": [0.5, 0.6, 0.7], "baked": [0], "sky_yaw": [0.0], "ground": [0.0, 0.0, 0.0],
     }
-    gold = [1.0, 0.766, 0.336]
+    gold, lit = [1.0, 0.766, 0.336], [0.4, 0.35, 0.3]
     rows: list[tuple[str, Values]] = [
         ("ground, its reflection above the horizon", {}),
         ("a face turned down sees the ground and reflects it", {"n": [0.0, -1.0, 0.0], "v": unit(0.2, -0.7, 0.4)}),
@@ -560,6 +572,23 @@ def ambient_cases() -> list[tuple[str, Values]]:
         ("baked maps seen from behind: n.v clamps to 0", {"baked": [1], "v": unit(0.1, -0.9, 0.2)}),
         ("a rough gold metal from the baked maps", {
             "baked": [1], "albedo": gold, "metallic": [1.0], "roughness": [0.9], "f0": gold}),
+        ("baked maps turned a quarter: +Z looks up +X", {"baked": [1], "n": [0.0, 0.0, 1.0], "sky_yaw": [1.5707964]}),
+        ("a tilted mirror under a sky turned back", {
+            "baked": [1], "n": unit(0.9, 0.1, -0.4), "v": unit(0.6, -0.2, 0.2), "roughness": [0.1], "sky_yaw": [-0.7]}),
+        ("a yaw leaves the analytic sky alone", {"sky_yaw": [2.1]}),
+        ("the analytic sky has a ground of its own", {"n": [1.0, 0.0, 0.0], "v": unit(0.9, 0.1, 0.4), "ground": lit}),
+        ("a wall takes half of the ground's light", {
+            "baked": [1], "n": [1.0, 0.0, 0.0], "v": unit(0.9, 0.2, 0.4), "ground": lit, "sky_yaw": [0.4]}),
+        ("a face turned down takes all of it", {
+            "baked": [1], "n": [0.0, -1.0, 0.0], "v": unit(0.2, -0.7, 0.4), "ground": lit, "roughness": [1.0]}),
+        ("a floor takes none, and a smooth one mirrors none", {"baked": [1], "ground": lit, "roughness": [0.05]}),
+        ("a smooth wall seen from above mirrors the ground alone", {
+            "baked": [1], "n": [0.0, 0.0, 1.0], "v": unit(0.3, 0.5, 0.8), "ground": lit, "roughness": [0.0]}),
+        ("a rough gold wall mirrors part of it", {
+            "baked": [1], "n": unit(0.8, 0.45, 0.4), "v": unit(0.6, 0.5, 0.5), "albedo": gold, "metallic": [1.0],
+            "f0": gold, "roughness": [0.5], "ground": lit}),
+        ("a lobe a little below the horizon, where the fit is worst", {
+            "baked": [1], "n": unit(0.8, -0.6, 0.0), "v": unit(0.9, -0.3, 0.3), "roughness": [0.45], "ground": lit}),
     ]
     draw = Draw(9)
     for index in range(6):
@@ -568,7 +597,7 @@ def ambient_cases() -> list[tuple[str, Values]]:
             "n": n, "v": draw.direction(n), "albedo": draw.nums(0.0, 1.0), "metallic": [draw.num(0.0, 1.0)],
             "roughness": [draw.num(0.05, 1.0)], "f0": draw.nums(0.02, 1.0),
             "energy": [draw.num(0.05, 0.95), draw.num(0.0, 0.1)], "irradiance": draw.nums(0.0, 2.0),
-            "reflection": draw.nums(0.0, 4.0), "baked": [index % 2]}))
+            "reflection": draw.nums(0.0, 4.0), "baked": [index % 2], "ground": draw.nums(0.0, 1.0)}))
     return merged(base, rows)
 
 
@@ -631,9 +660,9 @@ MODULES = [
     ], evaluate_brdf, brdf_cases(), {
         "roughness floor", "fresnel clamp", "light below the horizon", "fit coordinate clamp", "energy input clamp",
         "gain floor"}),
-    Module("noise", ports("p:3 x:4 freq octaves/i32"), [
+    Module("noise", ports("p:3 x:4 freq octaves/i32 pixel:2/u32"), [
         out("mod289.float3", 3, (2e-4, 0.0)), out("mod289.float4", 4, (2e-4, 0.0)), out("permute", 4, (1e-3, 0.0)),
-        out("taylorInvSqrt", 4, SMOOTH), out("snoise", 1, (2e-5, 0.0)), out("fbm", 1, (1e-4, 0.0)),
+        out("taylorInvSqrt", 4, SMOOTH), out("snoise", 1, (2e-5, 0.0)), out("fbm", 1, (1e-4, 0.0)), out("bayer_rank", 1),
     ], evaluate_noise, noise_cases(), {"no octave"}),
     Module("path_estimator", ports(
         "pixel_index/u32 stream/u32 rng:3/u32 bounce/u32 throughput:3 n:3 face_normal:3 v:3 albedo:3 metallic roughness "
@@ -669,8 +698,11 @@ MODULES = [
         out("camera_ray_through_pixel.direction_error", 3, (1e-5, 0.0)),
     ], evaluate_camera_ray, camera_ray_cases()),
     Module("ambient", ports(
-        "n:3 v:3 albedo:3 metallic roughness f0:3 energy:2 irradiance:3 reflection:3 baked/u32"), [
+        "n:3 v:3 albedo:3 metallic roughness f0:3 energy:2 irradiance:3 reflection:3 baked/u32 sky_yaw "
+        "ground:3"), [
         out("ambient_split_sum", 3, SMOOTH), out("analytic_ambient", 3, CHAINED), out("sky_ambient", 3, CHAINED),
+        # Against the integral, which the shader's fit meets to a hundredth.
+        out("share_below_horizon", 1, (0.01, 0.0)),
     ], evaluate_ambient, ambient_cases(), {"sky side", "ground side", "gain floor", "baked maps", "analytic sky"}),
     Module("gltf_material", ports(
         "uv:2 row0:3 row1:3 v:3 fallback:3 texel:3 scale normal:3 tangent:4 tangent_normal:3 front_face/u32 "
@@ -683,7 +715,9 @@ MODULES = [
         "two-channel texel", "zero vector", "back face", "mirrored", "metallic clamp", "roughness floor", "not MASK",
         "cut out", "kept"}),
 ] + shader_vectors_lighting.MODULES + shader_vectors_path.MODULES + shader_vectors_sun.MODULES + shader_vectors_post.MODULES \
-    + shader_vectors_clouds.MODULES + shader_vectors_tiles.MODULES
+    + shader_vectors_clouds.MODULES + shader_vectors_tiles.MODULES + shader_vectors_pose.MODULES \
+    + shader_vectors_gtao.MODULES + shader_vectors_shadow.MODULES + shader_vectors_sky_view.MODULES \
+    + shader_vectors_temporal.MODULES + shader_vectors_fog.MODULES
 
 
 def main() -> None:

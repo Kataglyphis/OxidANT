@@ -6,14 +6,20 @@
 //!   angles (yaw -90 looks along -Z, pitch above the horizon), instead of the orbit around the origin;
 //! - `--fov DEG --near N --far F`: the projection;
 //! - `--skybox DIR`: the six cube faces in DIR as the sky and the image-based light, as the app loads them;
+//! - `--atmosphere HAZE`: the sky computed from the air instead, 1 being a clear day's haze;
+//! - `--fog DENSITY`: height fog that hides this share of what stands a scene's size away;
+//! - `--sun X,Y,Z --sun-size DEG`: the direction towards the Sun and how wide it looks;
 //! - `--plain-post`: bloom, SSAO, dither and FXAA off and a fixed exposure of 0 EV;
 //! - `--mode forward|deferred|raytraced|pathtraced`: how the scene is drawn, forward by default;
-//! - `--samples N --bounces N`: a path-traced pixel's paths, over as many frames as they take, and their longest length.
+//! - `--samples N --bounces N`: a path-traced pixel's paths, over as many frames as they take, and their longest length;
+//! - `--temporal N`: temporal anti-aliasing over N frames from one place, in place of FXAA.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use glam::Vec3;
+use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_webgpu_renderer::asset::skybox::CubemapFaces;
 use kataglyphis_webgpu_renderer::render::forward::RasterPath;
 use kataglyphis_webgpu_renderer::render::fxaa::FxaaMode;
@@ -58,10 +64,15 @@ struct Options {
     near: Option<f32>,
     far: Option<f32>,
     skybox: Option<String>,
+    atmosphere: Option<f32>,
+    fog: Option<f32>,
+    sun: Option<Vec3>,
+    sun_size: Option<f32>,
     plain_post: bool,
     mode: Mode,
     samples: Option<u32>,
     bounces: Option<u32>,
+    temporal: Option<u32>,
 }
 
 fn number(flag: &str, value: Option<String>) -> anyhow::Result<f32> {
@@ -69,6 +80,20 @@ fn number(flag: &str, value: Option<String>) -> anyhow::Result<f32> {
     value
         .parse()
         .map_err(|_| anyhow::anyhow!("{flag}: {value} is not a number"))
+}
+
+/// One bad component rejects the whole value, so `1,x,2,3` never reads as (1, 2, 3).
+fn triple(flag: &str, value: Option<String>) -> anyhow::Result<Vec3> {
+    let value = value.unwrap_or_default();
+    let xyz: Vec<f32> = value
+        .split(',')
+        .map(str::parse)
+        .collect::<Result<_, _>>()
+        .unwrap_or_default();
+    let [x, y, z] = xyz[..] else {
+        anyhow::bail!("{flag} takes X,Y,Z, not {value:?}");
+    };
+    Ok(Vec3::new(x, y, z))
 }
 
 fn count(flag: &str, value: Option<String>) -> anyhow::Result<u32> {
@@ -83,19 +108,7 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Optio
     let mut options = Options::default();
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--eye" => {
-                let value = args.next().unwrap_or_default();
-                // One bad component rejects the whole value, so `1,x,2,3` never reads as (1, 2, 3).
-                let xyz: Vec<f32> = value
-                    .split(',')
-                    .map(str::parse)
-                    .collect::<Result<_, _>>()
-                    .unwrap_or_default();
-                let [x, y, z] = xyz[..] else {
-                    anyhow::bail!("--eye takes X,Y,Z, not {value:?}");
-                };
-                options.eye = Some(Vec3::new(x, y, z));
-            }
+            "--eye" => options.eye = Some(triple("--eye", args.next())?),
             "--yaw" => options.yaw_deg = number("--yaw", args.next())?,
             "--pitch" => options.pitch_deg = number("--pitch", args.next())?,
             "--fov" => options.fov_y_deg = Some(number("--fov", args.next())?),
@@ -106,10 +119,15 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Optio
                 options.skybox =
                     Some(dir.ok_or_else(|| anyhow::anyhow!("--skybox needs a value"))?);
             }
+            "--atmosphere" => options.atmosphere = Some(number("--atmosphere", args.next())?),
+            "--fog" => options.fog = Some(number("--fog", args.next())?),
+            "--sun" => options.sun = Some(triple("--sun", args.next())?),
+            "--sun-size" => options.sun_size = Some(number("--sun-size", args.next())?),
             "--plain-post" => options.plain_post = true,
             "--mode" => options.mode = Mode::parse(&args.next().unwrap_or_default())?,
             "--samples" => options.samples = Some(count("--samples", args.next())?),
             "--bounces" => options.bounces = Some(count("--bounces", args.next())?),
+            "--temporal" => options.temporal = Some(count("--temporal", args.next())?),
             flag if flag.starts_with("--") => anyhow::bail!("unknown option {flag}"),
             _ => options.positional.push(arg),
         }
@@ -162,6 +180,24 @@ fn apply_look(
         renderer.set_skybox(gpu, &faces);
         renderer.set_environment(gpu, &EquirectImage::from_cubemap(&faces, 256, 128));
     }
+    if let Some(haze) = options.atmosphere {
+        renderer.atmosphere = AtmosphereSettings {
+            enabled: true,
+            haze,
+        };
+    }
+    if let Some(density) = options.fog {
+        renderer.fog = FogSettings {
+            enabled: true,
+            density,
+            ..FogSettings::default()
+        };
+    }
+    if let Some(sun) = options.sun {
+        renderer.light_dir_ambient = sun.extend(renderer.light_dir_ambient.w);
+    }
+    renderer.sun_angular_size = options.sun_size.unwrap_or(renderer.sun_angular_size);
+    renderer.temporal = options.temporal.is_some();
     if options.plain_post {
         renderer.bloom_strength = 0.0;
         renderer.ssao_strength = 0.0;
@@ -241,7 +277,8 @@ fn main() -> anyhow::Result<()> {
 
     let gpu = GpuContext::new_headless()?;
     gpu.check_target_size(width, height)?;
-    let scene = load_gltf(&model)?;
+    let mut scene = load_gltf(&model)?;
+    let sun = scene.take_sun();
     println!(
         "loaded {model}: {} primitives, {} triangles",
         scene.primitives.len(),
@@ -250,11 +287,15 @@ fn main() -> anyhow::Result<()> {
 
     let mut renderer = ForwardRenderer::new(&gpu, width, height);
     renderer.upload_scene(&gpu, &scene);
+    if let Some(sun) = &sun {
+        renderer.adopt_sun(sun);
+    }
     if renderer.has_animations() {
         renderer.set_animation_time(0.0);
     }
     apply_look(&mut renderer, &gpu, &options)?;
-    let frames = apply_mode(&mut renderer, &gpu, &options, scene)?;
+    let frames =
+        apply_mode(&mut renderer, &gpu, &options, scene)?.max(options.temporal.unwrap_or(1));
 
     let camera = camera_of(&options);
     let mut pixels = renderer.render_to_pixels(&gpu, width, height, &camera)?;
@@ -287,6 +328,16 @@ mod tests {
     }
 
     #[test]
+    fn the_sky_the_fog_and_the_sun_parse() {
+        let options = parse(&["--atmosphere", "2", "--sun", "1,0.2,0", "--sun-size", "5"]).unwrap();
+        assert_eq!(options.atmosphere, Some(2.0));
+        assert_eq!(parse(&["--fog", "0.5"]).unwrap().fog, Some(0.5));
+        assert_eq!(options.sun, Some(Vec3::new(1.0, 0.2, 0.0)));
+        assert_eq!(options.sun_size, Some(5.0));
+        assert!(parse(&["--sun", "1,2"]).is_err());
+    }
+
+    #[test]
     fn yaw_and_pitch_need_an_eye() {
         assert!(parse(&["--yaw", "-90"]).is_err());
         assert!(parse(&["--pitch", "5"]).is_err());
@@ -303,6 +354,7 @@ mod tests {
         assert_eq!(split_samples(64), (1, 64));
         assert_eq!(split_samples(1000), (16, 64), "rounded up to whole frames");
         assert_eq!(parse(&[]).unwrap().mode, Mode::Forward);
+        assert_eq!(parse(&["--temporal", "64"]).unwrap().temporal, Some(64));
         for bad in [["--mode", "raster"], ["--samples", "0"], ["--bounces", "x"]] {
             assert!(parse(&bad).is_err(), "{bad:?} parsed");
         }

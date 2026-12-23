@@ -16,11 +16,14 @@
 )]
 
 mod accessor_check;
+pub mod animation;
+pub mod animator;
 mod attributes;
 #[doc(hidden)]
 pub mod basis;
 #[doc(hidden)]
 pub mod bc_decode;
+pub mod bounds;
 mod files;
 pub mod flat;
 mod gltf_images;
@@ -34,6 +37,7 @@ mod meshopt;
 pub mod meshopt_codec;
 pub mod obj;
 mod parallel;
+pub mod rig;
 pub mod scene;
 pub mod scene_meta;
 pub mod skin;

@@ -1,6 +1,7 @@
 //! The frame's CPU prologue and epilogue: per-frame uniforms, the camera view, submit and readbacks.
 
 use glam::{Mat4, Vec3};
+use kataglyphis_render_core::{fog::FogParams, lens, sun};
 
 use super::cloud_pass::placeholder;
 use super::frame_graph::{FramePass, FramePlan};
@@ -14,6 +15,7 @@ use crate::render::clouds::CLOUD_SHADOW_FORMAT;
 use crate::render::ssao::AO_FORMAT;
 use crate::render::tonemap::TonemapPass;
 use crate::scene::camera::OrbitCamera;
+use crate::scene::CpuLight;
 
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
@@ -29,41 +31,45 @@ struct FrameUniforms {
     /// x: cascades (0 = off), y: PCF radius, z: strength, w: punctual cubes drawn.
     shadow_params: [f32; 4],
     shadow_view_dir: [f32; 4],
+    /// xyz: per cascade; w: the tangent of the sun's angular radius, 0 for a hard sun.
     shadow_bias_scale: [f32; 4],
-    /// x: SSAO strength, 0 on a frame without it; yz: 1 / the scene targets' size, its texel at a fragment.
+    /// x: SSAO strength, 0 on a frame without it; y: the depth of a point infinitely far away.
     ambient_occlusion: [f32; 4],
-    /// x: 1 while the clouds shadow the sun, so binding 3 holds this frame's bake.
+    /// x: 1 while the clouds shadow the sun, so binding 2 holds this frame's bake.
     cloud_shadow_gate: [f32; 4],
     /// The clouds as the cloud march packs them, which `cloud_unpack` reads in the shader.
     cloud_params: CloudParams,
+    fog: FogParams,
 }
 
-/// Group 2 of the forward and shadow layouts: the per-frame uniforms, SSAO's occlusion and the cloud-shadow map.
+/// Group 2 of the forward and shadow layouts: the per-frame uniforms, SSAO's occlusion, the cloud-shadow map and the fog's
+/// volume.
 pub(super) struct FrameBinding {
     /// Read only to build the forward and shadow pipeline layouts.
     pub(super) layout: wgpu::BindGroupLayout,
-    uniform_buffer: wgpu::Buffer,
-    /// Filters the half-resolution occlusion up to the fragment.
-    occlusion_sampler: wgpu::Sampler,
+    pub(super) uniform_buffer: wgpu::Buffer,
     /// What a frame without SSAO binds, its strength then zero.
     no_occlusion: wgpu::TextureView,
     pub(super) bind_group: wgpu::BindGroup,
 }
 
 impl FrameBinding {
-    pub(super) fn new(device: &wgpu::Device) -> Self {
+    /// `fog` is bound until the first [`Self::bind_inputs`], and never read before it.
+    pub(super) fn new(device: &wgpu::Device, fog: &wgpu::TextureView) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("frame_bind_group_layout"),
             entries: &[
                 bind_layout::uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
                 bind_layout::texture_2d(1, wgpu::ShaderStages::FRAGMENT, true),
-                bind_layout::sampler(
-                    2,
-                    wgpu::ShaderStages::FRAGMENT,
-                    wgpu::SamplerBindingType::Filtering,
-                ),
                 // r32float, which core WebGPU does not filter: the shader blends its four texels itself.
-                bind_layout::texture_2d(3, wgpu::ShaderStages::FRAGMENT, false),
+                bind_layout::texture_2d(2, wgpu::ShaderStages::FRAGMENT, false),
+                bind_layout::texture(
+                    3,
+                    wgpu::ShaderStages::FRAGMENT,
+                    wgpu::TextureSampleType::Float { filterable: true },
+                    wgpu::TextureViewDimension::D3,
+                    false,
+                ),
             ],
         });
         let uniform_buffer = buffer_desc::uniform(
@@ -71,12 +77,6 @@ impl FrameBinding {
             "frame_uniforms",
             std::mem::size_of::<FrameUniforms>() as wgpu::BufferAddress,
         );
-        let occlusion_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("frame_occlusion_sampler"),
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            ..Default::default()
-        });
         let no_occlusion = placeholder(device, "frame_occlusion_placeholder", AO_FORMAT);
         let no_cloud_shadow = placeholder(
             device,
@@ -87,34 +87,30 @@ impl FrameBinding {
             device,
             &layout,
             &uniform_buffer,
-            (&no_occlusion, &occlusion_sampler),
-            &no_cloud_shadow,
+            [&no_occlusion, &no_cloud_shadow, fog],
         );
         Self {
             layout,
             uniform_buffer,
-            occlusion_sampler,
             no_occlusion,
             bind_group,
         }
     }
 
-    /// Binds `occlusion`, the pool's this frame, or the placeholder on a frame without SSAO, and the cloud-shadow map.
+    /// Binds `occlusion`, the pool's this frame, or the placeholder on a frame without SSAO, the cloud-shadow map and the fog's
+    /// volume.
     pub(super) fn bind_inputs(
         &mut self,
         device: &wgpu::Device,
         occlusion: Option<&wgpu::TextureView>,
         cloud_shadow: &wgpu::TextureView,
+        fog: &wgpu::TextureView,
     ) {
         self.bind_group = frame_bind_group(
             device,
             &self.layout,
             &self.uniform_buffer,
-            (
-                occlusion.unwrap_or(&self.no_occlusion),
-                &self.occlusion_sampler,
-            ),
-            cloud_shadow,
+            [occlusion.unwrap_or(&self.no_occlusion), cloud_shadow, fog],
         );
     }
 }
@@ -123,8 +119,7 @@ fn frame_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     uniform_buffer: &wgpu::Buffer,
-    (occlusion, sampler): (&wgpu::TextureView, &wgpu::Sampler),
-    cloud_shadow: &wgpu::TextureView,
+    [occlusion, cloud_shadow, fog]: [&wgpu::TextureView; 3],
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("frame_bind_group"),
@@ -140,11 +135,11 @@ fn frame_bind_group(
             },
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: wgpu::BindingResource::Sampler(sampler),
+                resource: wgpu::BindingResource::TextureView(cloud_shadow),
             },
             wgpu::BindGroupEntry {
                 binding: 3,
-                resource: wgpu::BindingResource::TextureView(cloud_shadow),
+                resource: wgpu::BindingResource::TextureView(fog),
             },
         ],
     })
@@ -155,14 +150,24 @@ pub(super) struct FrameView {
     pub(super) width: u32,
     pub(super) height: u32,
     pub(super) view_proj: Mat4,
-    /// The two factors of `view_proj`, which the light binning bounds spheres in.
+    /// The two factors of `view_proj`, which the light binning bounds spheres in; the projection with the frame's jitter.
     pub(super) view: Mat4,
     pub(super) projection: Mat4,
     pub(super) frustum: Frustum,
     pub(super) eye: Vec3,
+    pub(super) fog: FogParams,
 }
 
 impl ForwardRenderer {
+    /// The Sun takes the direction and colour of the light [`crate::scene::CpuScene::take_sun`] found and keeps its intensity: glTF
+    /// gives lux, the renderer no exposure for it.
+    pub fn adopt_sun(&mut self, sun: &CpuLight) {
+        let toward = -Vec3::from_array(sun.direction);
+        self.light_dir_ambient = toward.extend(self.light_dir_ambient.w);
+        self.light_color_intensity =
+            Vec3::from_array(sun.color).extend(self.light_color_intensity.w);
+    }
+
     /// Everything the passes read, written before the frame's encoder exists, and the frame's graph.
     pub(super) fn prepare_frame(
         &mut self,
@@ -174,9 +179,11 @@ impl ForwardRenderer {
         let (width, height) = (scene.0.max(1), scene.1.max(1));
         let output = (output.0.max(1), output.1.max(1));
         self.sync_shadow_map(&gpu.device);
+        self.update_computed_sky(gpu);
         self.apply_model_transform(gpu);
         // Before the plan: whether the noise still has to be filled decides its row.
         self.ensure_cloud_march(gpu);
+        self.ensure_fog_volume(gpu);
         let plan = self.plan_frame(gpu, tonemap.output_format(), ((width, height), output));
         self.prepare_traced();
         self.prepare_clouds(gpu);
@@ -206,6 +213,7 @@ impl ForwardRenderer {
         self.write_frame_uniforms(gpu, &view);
         self.write_light_grid(gpu);
         self.write_dirty_prim_uniforms(gpu);
+        self.write_temporal(gpu);
         (view, plan)
     }
 
@@ -218,12 +226,14 @@ impl ForwardRenderer {
         height: u32,
     ) -> FrameView {
         let aspect = width as f32 / height as f32;
-        let (view, projection) = (camera.view(), camera.projection(aspect));
+        let view = camera.view();
+        let lens = camera.projection(aspect);
+        let projection = self.begin_temporal(view, lens, (width, height));
         let view_proj = projection * view;
         let frustum = Frustum::from_view_proj(&view_proj);
         self.post
             .ssao
-            .write_uniforms(&gpu.queue, projection, 0.6, 0.02, 1.0);
+            .write_uniforms(&gpu.queue, projection, self.ssao_radius);
         self.update_cascades(camera, aspect);
         FrameView {
             width,
@@ -233,7 +243,13 @@ impl ForwardRenderer {
             projection,
             frustum,
             eye: camera.eye(),
+            fog: self.fog_params(camera, lens),
         }
+    }
+
+    /// The tangent of the sun's angular radius, which every shadow it casts softens by.
+    pub(super) fn sun_tan_radius(&self) -> f32 {
+        sun::tan_radius(self.sun_angular_size)
     }
 
     /// Per-frame data: write ONCE, shared by every primitive via @group(2).
@@ -242,13 +258,19 @@ impl ForwardRenderer {
         let eye = view.eye;
         let shadows = self.shadows.sanitized();
         let [bias_0, bias_1, bias_2] = self.shadow.bias_scales;
+        // 0 is a sun without a size, whose edges the PCF square alone softens.
+        let edge_spread = if shadows.soft_edges {
+            self.sun_tan_radius()
+        } else {
+            0.0
+        };
         let frame_uniforms = FrameUniforms {
             view_proj: view.view_proj.to_cols_array_2d(),
             light_space: cascades[0].to_cols_array_2d(),
             light_space_1: cascades[1].to_cols_array_2d(),
             light_space_2: cascades[2].to_cols_array_2d(),
             light_dir_ambient: self.light_dir_ambient.to_array(),
-            light_color_intensity: self.light_color_intensity.to_array(),
+            light_color_intensity: self.sun_light().to_array(),
             camera_position: [eye.x, eye.y, eye.z, self.lights.punctual_count as f32],
             cascade_splits: [
                 self.shadow.cascade_splits[0],
@@ -263,15 +285,16 @@ impl ForwardRenderer {
                 self.punctual_shadow_cubes() as f32,
             ],
             shadow_view_dir: self.shadow.view_dir.extend(0.0).to_array(),
-            shadow_bias_scale: [bias_0, bias_1, bias_2, 0.0],
+            shadow_bias_scale: [bias_0, bias_1, bias_2, edge_spread],
             ambient_occlusion: [
                 self.frame_ssao_strength(),
-                1.0 / view.width as f32,
-                1.0 / view.height as f32,
+                lens::depth_at_infinity(&view.projection),
+                0.0,
                 0.0,
             ],
             cloud_shadow_gate: [f32::from(u8::from(self.cloud_shadow_gate())), 0.0, 0.0, 0.0],
             cloud_params: self.clouds.params_at(self.cloud_time_seconds),
+            fog: view.fog,
         };
         gpu.queue.write_buffer(
             &self.frame.uniform_buffer,
@@ -336,7 +359,8 @@ mod wgsl_layout {
                 shadow_bias_scale,
                 ambient_occlusion,
                 cloud_shadow_gate,
-                cloud_params
+                cloud_params,
+                fog
             }),
             &wgsl("forward.wgsl"),
             "FrameUniforms_std140_0",

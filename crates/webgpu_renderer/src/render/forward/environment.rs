@@ -1,7 +1,9 @@
-//! Group 1 of the forward pipeline: the IBL maps, baked from an environment or the 1x1 fallbacks.
+//! Group 1 of the forward pipeline: the IBL maps, a loaded environment's, the computed sky's or the 1x1 fallbacks.
 
+use glam::Vec3;
 use wgpu::util::DeviceExt as _;
 
+use super::computed_sky::ComputedSky;
 use super::ForwardRenderer;
 use crate::context::GpuContext;
 use crate::render::bind_layout;
@@ -11,20 +13,24 @@ use crate::render::ibl::{BrdfLut, IblEnvironment, IblFallback};
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 pub(super) struct IblUniforms {
-    // x: enabled flag, y: highest prefiltered mip, z: intensity, w: unused
+    // x: enabled flag, y: highest prefiltered mip, z: intensity, w: the baked sky's yaw about up
     enabled_maxmip_intensity: [f32; 4],
+    // rgb: `ForwardRenderer::sky_ground` times the intensity
+    ground: [f32; 4],
 }
 
 impl IblUniforms {
     pub(super) fn disabled() -> Self {
         Self {
             enabled_maxmip_intensity: [0.0, 0.0, 1.0, 0.0],
+            ground: [0.0; 4],
         }
     }
 
-    pub(super) fn enabled(max_mip: f32, intensity: f32) -> Self {
+    pub(super) fn enabled(max_mip: f32, intensity: f32, sky_yaw: f32, ground: Vec3) -> Self {
         Self {
-            enabled_maxmip_intensity: [1.0, max_mip, intensity, 0.0],
+            enabled_maxmip_intensity: [1.0, max_mip, intensity, sky_yaw],
+            ground: (ground * intensity).extend(0.0).to_array(),
         }
     }
 }
@@ -38,6 +44,8 @@ pub(super) struct IblBinding {
     pub(super) fallback: IblFallback,
     /// `None` until `ForwardRenderer::set_environment`; the analytic fallback runs until then.
     pub(super) environment: Option<IblEnvironment>,
+    /// Whether `bind_group` holds the computed sky's maps instead.
+    pub(super) of_computed_sky: bool,
     /// Environment-independent, baked lazily once so a renderer without an environment never pays.
     pub(super) brdf_lut: Option<BrdfLut>,
     /// Bumped by every set or clear, so the path tracer's mean starts over.
@@ -57,9 +65,11 @@ impl IblBinding {
             device,
             &layout,
             &uniform_buffer,
-            &fallback.irradiance,
-            &fallback.prefiltered,
-            &fallback.brdf_lut,
+            (
+                &fallback.irradiance,
+                &fallback.prefiltered,
+                &fallback.brdf_lut,
+            ),
             &fallback.sampler,
         );
         Self {
@@ -68,32 +78,59 @@ impl IblBinding {
             bind_group,
             fallback,
             environment: None,
+            of_computed_sky: false,
             brdf_lut: None,
             generation: 0,
         }
     }
-
-    /// Group 1 over the 1x1 fallback maps, for the analytic path.
-    pub(super) fn fallback_bind_group(&self, device: &wgpu::Device) -> wgpu::BindGroup {
-        create_ibl_bind_group(
-            device,
-            &self.layout,
-            &self.uniform_buffer,
-            &self.fallback.irradiance,
-            &self.fallback.prefiltered,
-            &self.fallback.brdf_lut,
-            &self.fallback.sampler,
-        )
-    }
 }
 
 impl ForwardRenderer {
-    /// The IBL uniforms for the bound environment; per frame, since `ibl_intensity` is a live knob.
-    pub(super) fn write_ibl_uniforms(&self, gpu: &GpuContext) {
-        let uniforms = match &self.ibl.environment {
-            Some(environment) => {
-                IblUniforms::enabled(environment.max_prefiltered_mip(), self.ibl_intensity)
+    /// The baked environment the frame is sampling, the computed sky's while that shows; for tests and diagnostics too.
+    pub fn environment(&self) -> Option<&IblEnvironment> {
+        self.computed_sky()
+            .map(ComputedSky::environment)
+            .or(self.ibl.environment.as_ref())
+    }
+
+    /// Group 1 over the maps [`Self::environment`] lights with, or the 1x1 fallbacks for the analytic path.
+    pub(super) fn bind_environment(&mut self, gpu: &GpuContext) {
+        if self.environment().is_some() {
+            // The BRDF table never touches the environment, so it is baked once and reused.
+            self.ibl.brdf_lut.get_or_insert_with(|| BrdfLut::new(gpu));
+        }
+        let ibl = &self.ibl;
+        let (irradiance, prefiltered, brdf_lut) = match (self.environment(), &ibl.brdf_lut) {
+            (Some(maps), Some(lut)) => {
+                (maps.irradiance_view(), maps.prefiltered_view(), lut.view())
             }
+            _ => (
+                &ibl.fallback.irradiance,
+                &ibl.fallback.prefiltered,
+                &ibl.fallback.brdf_lut,
+            ),
+        };
+        let bind_group = create_ibl_bind_group(
+            &gpu.device,
+            &ibl.layout,
+            &ibl.uniform_buffer,
+            (irradiance, prefiltered, brdf_lut),
+            &ibl.fallback.sampler,
+        );
+        self.ibl.bind_group = bind_group;
+        self.ibl.of_computed_sky = self.computed_sky().is_some();
+        self.ibl.generation += 1;
+    }
+
+    /// The IBL uniforms for the bound environment; per frame, since `ibl_intensity` and the Sun's azimuth are live knobs.
+    pub(super) fn write_ibl_uniforms(&self, gpu: &GpuContext) {
+        let uniforms = match self.environment() {
+            Some(environment) => IblUniforms::enabled(
+                environment.max_prefiltered_mip(),
+                self.ibl_intensity,
+                self.sky_yaw(),
+                self.sky_ground(),
+            ),
             None => IblUniforms::disabled(),
         };
         gpu.queue
@@ -127,13 +164,15 @@ fn create_ibl_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout 
     })
 }
 
-pub(super) fn create_ibl_bind_group(
+fn create_ibl_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     uniforms: &wgpu::Buffer,
-    irradiance: &wgpu::TextureView,
-    prefiltered: &wgpu::TextureView,
-    brdf_lut: &wgpu::TextureView,
+    (irradiance, prefiltered, brdf_lut): (
+        &wgpu::TextureView,
+        &wgpu::TextureView,
+        &wgpu::TextureView,
+    ),
     sampler: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -173,7 +212,8 @@ mod wgsl_layout {
     fn ibl_uniforms_matches_its_wgsl() {
         assert_matches_wgsl(
             &pod_layout!(IblUniforms {
-                enabled_maxmip_intensity
+                enabled_maxmip_intensity,
+                ground
             }),
             &wgsl("forward.wgsl"),
             "IblParams_std140_0",

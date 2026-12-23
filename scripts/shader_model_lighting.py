@@ -2,6 +2,7 @@
 import math
 from collections.abc import Callable, Sequence
 
+import shader_model_shadow as ss
 from shader_model import (
     Real,
     Surface,
@@ -11,6 +12,7 @@ from shader_model import (
     analytic_ambient,
     below,
     clamp,
+    cos,
     cross,
     dot,
     each,
@@ -20,10 +22,12 @@ from shader_model import (
     mul_mat_vec,
     normalize,
     pow_,
+    real,
     reflect,
     rmax,
     rmin,
     saturate,
+    sin,
     sky_gradient,
     sqrt,
     vec3,
@@ -106,11 +110,29 @@ def ramp_cascade_tap(uv: Vec, reference: Real) -> Real:
     return saturate(0.5 + 2.0 * (uv.x - 0.5) - 4.0 * (reference - 0.5))
 
 
+def ramp_cascade_depth(uv: Vec) -> Real:
+    return saturate(0.3 + 0.4 * uv.x)
+
+
+def light_rows(uv: Vec) -> Vec:
+    """WGSL's, as cascade_depth_slope's: the ramps read only x, which both targets share."""
+    return Vec(uv.x, -uv.y)
+
+
+def cascade_cone_reach(rows: Sequence[Vec]) -> Real:
+    return 0.5 * length(rows[0].xyz) / length(rows[2].xyz)
+
+
 def cascade_visibility(rows: Sequence[Vec], uv: Vec, depth: Real, n: Vec, n_dot_l: Real, bias_scale: Real,
-                       texel: Vec, radius: int, layer: int = 0) -> Real:
+                       texel: Vec, radius: int, sun_tan: Real, layer: int = 0) -> Real:
     """`layer` is ScaledMap's: each coarser one half as lit."""
     reference = depth - cascade_bias(n_dot_l, bias_scale)
     slope = cascade_depth_slope(rows, n)
+    if sun_tan.v > 0.0:
+        visit("a sun with a size")
+        taps = ss.Taps(lambda at, ref: ramp_cascade_tap(at, ref) / float(1 << layer), ramp_cascade_depth)
+        return ss.soft_visibility(taps, light_rows(uv), texel.x, reference, light_rows(slope),
+                                  sun_tan * cascade_cone_reach(rows), ss.pcf_disk_radius(radius) * texel.x)
     total = Real(0.0)
     for y in range(-radius, radius + 1):
         for x in range(-radius, radius + 1):
@@ -132,7 +154,7 @@ def cascade_fade(view_depth: Real, splits: Vec, cascade: int, count: int) -> Rea
 
 
 def cascaded_visibility(rows: Sequence[Vec], world: Vec, view_depth: Real, splits: Vec, count: int, n: Vec,
-                        n_dot_l: Real, bias_scale: Real, texel: Vec, radius: int) -> Real:
+                        n_dot_l: Real, bias_scale: Real, texel: Vec, radius: int, sun_tan: Real) -> Real:
     found = find_cascade(rows, world, view_depth, splits, count)
     if found < 0:
         return Real(1.0)
@@ -141,7 +163,7 @@ def cascaded_visibility(rows: Sequence[Vec], world: Vec, view_depth: Real, split
         scaled = scaled_cascade_rows(rows, cascade)
         uv, depth, inside = cascade_hit(scaled, world)
         return cascade_visibility(scaled, uv, depth, n, n_dot_l, bias_scale * float(cascade + 1), texel, radius,
-                                  cascade) if inside else None
+                                  sun_tan, cascade) if inside else None
 
     own = layer(found)
     assert own is not None
@@ -271,11 +293,11 @@ def cloud_upsample_depth_weight(pixel_distance: Real, texel_distance: Real) -> R
 
 
 def half_texel_depth(depth: Callable[[int, int], Real], texel: tuple[int, int], size: tuple[int, int]) -> Real:
-    nearest = Real(1.0)
+    nearest = Real(0.0)
     for i in range(4):
         x = min(texel[0] * 2 + (i & 1), size[0] - 1)
         y = min(texel[1] * 2 + (i >> 1), size[1] - 1)
-        nearest = rmin(nearest, depth(x, y))
+        nearest = rmax(nearest, depth(x, y))
     return nearest
 
 
@@ -309,14 +331,43 @@ def cloud_upsample(depth: Callable[[int, int], Real], half: Callable[[int, int],
 # ---- common/ambient.slang's sky_ambient, over ambient_test.slang's EchoMaps ----
 
 
-def sky_ambient(s: Surface, baked: bool, energy: Vec) -> Vec:
+def turn_about_up(d: Vec, yaw: Real) -> Vec:
+    c, t = cos(yaw), sin(yaw)
+    return Vec(c * d.x + t * d.z, d.y, c * d.z - t * d.x)
+
+
+def share_below_horizon(height: Real, roughness: Real) -> Real:
+    sharpness = 0.5 * (1.0 / rmax(roughness * roughness, 1e-4) + sqrt(roughness))
+    return 0.5 - 0.5 * sharpness * height / sqrt(1.0 + (sharpness * sharpness - 1.0) * height * height)
+
+
+def lobe_below_horizon(height: float, roughness: float, steps: int = 4000) -> float:
+    """What share_below_horizon stands for: the integral over the lobe the prefilter takes, N = V = R, by N.L."""
+    flat, spread = math.sqrt(max(1.0 - height * height, 0.0)), max(roughness, 1e-3) ** 4
+    below = whole = 0.0
+    for step in range(steps):
+        share = (step + 0.5) / steps
+        along = 2.0 * (1.0 - share) / (1.0 + (spread - 1.0) * share) - 1.0
+        if along <= 0.0:
+            continue
+        across = math.sqrt(max(1.0 - along * along, 0.0)) * flat
+        # The ring of directions this far from R leaves the sky where its cosine about R falls under -along * height.
+        edge = along * height / max(across, 1e-12)
+        below += along * math.acos(min(max(edge, -1.0), 1.0)) / math.pi
+        whole += along
+    return below / whole
+
+
+def sky_ambient(s: Surface, baked: bool, sky_yaw: Real, ground: Vec, energy: Vec) -> Vec:
     if not baked:
         visit("analytic sky")
         return analytic_ambient(s, energy)
     visit("baked maps")
     n_dot_v = rmax(dot(s.n, s.v), 0.0)
-    irradiance = s.n * 0.5 + 0.5
-    reflection = (reflect(-s.v, s.n) * 0.5 + 0.5) * (1.0 - 0.5 * s.roughness)
+    r = reflect(-s.v, s.n)
+    irradiance = turn_about_up(s.n, sky_yaw) * 0.5 + 0.5 + ground * share_below_horizon(s.n.y, real(1.0))
+    reflection = (turn_about_up(r, sky_yaw) * 0.5 + 0.5) * (1.0 - 0.5 * s.roughness)
+    reflection = reflection + ground * share_below_horizon(r.y, s.roughness)
     looked_up = Vec(0.5 * n_dot_v + 0.25, 0.1 * s.roughness)
     return ambient_split_sum(irradiance, reflection, s.albedo, s.metallic, s.f0, looked_up)
 
@@ -335,13 +386,20 @@ def sun_disk(d: Vec, light_dir: Vec, intensity: Real) -> Vec:
 SKYBOX_DISABLED = (0.0, 0.0, 0.5)
 
 
-def drawn_sky(mode: Real, cube: Vec, d: Vec, light_dir: Vec, sun_intensity: Real) -> Vec:
+def sky_is_computed(mode: Real) -> bool:
+    return below(2.5, mode, "the computed mode's edge")
+
+
+def drawn_sky(mode: Real, image: Vec, d: Vec, light_dir: Vec, sun_intensity: Real) -> Vec:
+    if sky_is_computed(mode):
+        visit("computed")
+        return each(lambda a: clamp(a, 0.0, HDR_MAX), image)
     if below(1.5, mode, "the switched-off mode's edge"):
         visit("switched off")
         return aces_tonemap_inverse(vec3(SKYBOX_DISABLED))
     if below(0.5, mode, "the cube map mode's edge"):
         visit("cube map")
-        return aces_tonemap_inverse(cube)
+        return aces_tonemap_inverse(image)
     visit("procedural")
     # hdr_safe on a finite radiance is its clamp.
     return each(lambda a: clamp(a, 0.0, HDR_MAX), sky_gradient(d) + sun_disk(d, light_dir, sun_intensity))

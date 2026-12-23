@@ -191,6 +191,10 @@ def cos(x: Real) -> Real:
     return Real(math.cos(x.v))
 
 
+def atan2(y: Real, x: Real) -> Real:
+    return Real(math.atan2(y.v, x.v))
+
+
 def floor(x: Real) -> Real:
     return Real(math.floor(x.v))
 
@@ -477,6 +481,12 @@ def fbm(p: Vec, freq: Real, octaves: int) -> Real:
     return noise
 
 
+def bayer_rank(x: int, y: int) -> int:
+    y &= 7
+    v = (x & 7) ^ y
+    return ((v & 1) << 5) | ((y & 1) << 4) | ((v & 2) << 2) | ((y & 2) << 1) | ((v & 4) >> 1) | ((y & 4) >> 2)
+
+
 # ---- common/hdr_safe.slang ----
 
 HDR_MAX = 65000.0
@@ -562,8 +572,9 @@ def mul_mat_vec(rows: Sequence[Vec], v: Vec) -> Vec:
 
 
 def camera_ray(clip_to_world: Sequence[Vec], ndc: Vec) -> tuple[Vec, Vec, Real]:
-    near = mul_mat_vec(clip_to_world, Vec(ndc.x, ndc.y, 0.0, 1.0))
-    far = mul_mat_vec(clip_to_world, Vec(ndc.x, ndc.y, 1.0, 1.0))
+    # The depth is reversed: 1 on the near plane, 0 on the far one.
+    near = mul_mat_vec(clip_to_world, Vec(ndc.x, ndc.y, 1.0, 1.0))
+    far = mul_mat_vec(clip_to_world, Vec(ndc.x, ndc.y, 0.0, 1.0))
     origin = near.xyz / near.w
     span = far.xyz / far.w - origin
     return origin, normalize(span), sqrt(dot(span, span))

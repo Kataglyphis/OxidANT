@@ -13,6 +13,23 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-23, the dead Slang import check reads generic declarations)
+
+- `check-slang-imports.py` took the type parameter of `cascaded_visibility<M : ICascadeMap>` for its name, so an import
+  used only through a generic function or struct counted as dead.
+
+### Added (2026-12-23, the shaders' Direct3D and Metal translation is tested)
+
+- `shader_export.rs` puts every entry point through naga's HLSL and MSL writers. No lane draws with Metal, and the Windows
+  lanes run on request only.
+
+### Added (2026-12-23, light off the ground under a photo sky)
+
+- **A photo sky stands over a sunlit ground**, as the computed one does: albedo 0.3 under the scene's Sun, scaled by
+  Ambient with the rest of the sky (`render_core::photo_sun::ground_light`, `ambient.slang`'s `share_below_horizon`).
+  Undersides were nearly black, since a photo's own ground is dark. Every mode takes it.
+- `skybox::photo_sky_ground` hands it to the C++ engine.
+
 ### Fixed (2026-12-23, the riscv64 lane has time to finish)
 
 - The riscv64 lane gets 120 minutes instead of 60, and its weekly GPU run 180 instead of 120. Both had outgrown their
@@ -141,6 +158,134 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The API reference's logo pointed to an address that answers 404.
 - The API reference wears the family theme's `rustdoc.css`, light and dark. `resources/web/rustdoc-mapping.css` is gone.
 
+### Added (2026-12-22, glTF animation for the C++ engine too)
+
+- **One animator for both renderers.** `kataglyphis_assets::animator` samples a file's clips into node matrices, morph
+  weights and lights; it was part of `ForwardRenderer`. `rig` turns a pose into what the C++ engine needs: three matrix
+  rows per joint, the non-zero morph weights, and each moved mesh's box and winding. The bounds helpers moved to
+  `kataglyphis_assets::bounds`, whose `PoseBounds` replaces `primitive_local_aabb` and `widen_bounds_for_skin`. A skin's
+  box is now tight per joint.
+- `load_gltf_flat` returns a file's clips, the unposed vertices and morph deltas of the meshes they move and a
+  `SceneAnimator`; `cxx_bridge::animation` is the clock (`render_core::playback`).
+- **The editor plays clips.** The Model tab's ANIMATION section lists them with their lengths, starts the one pressed,
+  holds the pose and sets the time and the speed.
+- `shaders/common/vertex_pose.slang` poses a vertex for both renderers, with a vector kernel on both targets.
+
+### Changed (2026-12-22, animation)
+
+- An animation channel whose target or key format does not fit is dropped with a warning, and the model still loads.
+- A clip shows its last key before it starts over.
+
+### Changed (2026-12-22, ground-truth ambient occlusion)
+
+- **SSAO is ground-truth AO in both renderers.** `gtao.slang` walks one slice a pixel, turned over a 4x4 tile, and
+  adds up the light each newly raised horizon hides, instead of counting which of 12 hemisphere taps lie behind the
+  depth. A sample counts by its height over the surface, so a flat surface stays at 1 at every angle and the bias is
+  gone. An occluder fades with its distance by the light it hides, as a ray that meets it would. Where a sample leaps
+  over what hides the light, as over a floor seen from walking height, the next ones search the gap.
+- The floor stays dark deep under a car. Three samples in a row before a point are a body that goes on behind the front
+  the image shows, and its light counts by how low it hangs. One or two may be a wire.
+- **Occlusion no longer crosses a silhouette.** Both half-size targets are `Rg16Float` and hold the surface's nearness
+  beside the occlusion. The blur (5x5) and the lit passes' upsample weigh each texel by whether it lies on the pixel's
+  own surface, where a 3x3 box and a bilinear sampler drew a corner's darkness over the edge in front of it. SSAO's pair
+  takes 2 bytes per frame pixel instead of 0.5. A wire too thin to show its plane, or to meet a half-size texel, keeps
+  its light instead of taking the wall's.
+- `ForwardRenderer::ssao_radius` and the Renderer tab's "SSAO radius" (0.1 to 5 scene units, 0.6 as before).
+- `ambient_occlusion.rs` holds the occlusion to rays cast from each point, on both raster paths, with a shifted lens and
+  down to three degrees over the floor; the `gtao` vector kernel checks each function on both targets. `noise.slang` gains `bayer_rank`,
+  the dither's 8x8 tile, which also turns the slices.
+
+### Added (2026-12-22, a sun with a size)
+
+- **Shadows soften with the distance to what casts them**, in both renderers and every mode. `SunSettings::angular_size`
+  is the sun's diameter in degrees: 0.53 by default, the real one, up to 10; 0 gives the hard sun as before. The Sun tab's
+  Size row sets it, and `cxx_bridge::frame_math::sun_tan_radius` hands it to the C++ engine.
+- `soft_shadow.slang` searches the cascades for blockers and fills a disk as wide as their penumbra. The PCF radius is
+  now the least an edge is softened. A point nothing shadows costs 24 reads, about the 25 of the default radius before.
+- `ShadowSettings::soft_edges` leaves the size out of the shadow maps' filter, which then reads them (2r+1)² times a pixel
+  instead of 24 to 56 times. The Low and Medium presets switch it off, so a phone's browser reads them nine times, as
+  before; traced rays always go by the size.
+- `sun_disk.slang`: the ray-traced mode sends 5 shadow rays at the sun instead of 1, and 11 more where they disagree. The
+  path tracer aims each shadow ray at a random point of the disk, so its highlights take the sun's size too.
+- `sun_size.rs` compares each mode's penumbra with the closed form for a straight edge; both modules have vector kernels.
+
+### Added (2026-12-22, a sky computed from the air)
+
+- **A third sky beside the photo and the gradient: a clear day's, after Hillaire (2020).** The Sky tab's Sky row picks it
+  and Haze sets the dust and water in the air (0 to 10 times a clear day's). It follows the Sun: blue at noon, red at the
+  horizon, dark once it has set. The air dims and reddens the Sun's own light too. Every mode draws it, a mirror shows it
+  and it lights the scene and the clouds. The photo sky stays the default.
+- `kataglyphis_render_core::atmosphere` computes it on the CPU and bakes only what changed. `cxx_bridge::atmosphere` hands
+  the table to the C++ engine. `sky_view.slang` reads it in the sky pass, the path tracers and `ibl.slang`, with a vector
+  kernel on both targets.
+- `computed_sky.rs` compares each mode's sky, mirror image, white wall and sunlight with the crate's own.
+- `headless_render` takes `--atmosphere HAZE`, `--sun X,Y,Z` and `--sun-size DEG`, and draws a scene's directional light
+  as the app does (`ForwardRenderer::adopt_sun`), not at its glTF intensity in lux.
+
+### Added (2026-12-22, temporal anti-aliasing)
+
+- **An edge shows each side's exact share of its pixels**, in both renderers. `ForwardRenderer::temporal` and the Renderer
+  tab's Temporal AA average the last frames, each sampled at another place in its pixels: 64 while the picture stands
+  still, 16 while something in it changes, 10 while the camera moves. Forward, deferred and ray traced; it runs in FXAA's
+  place, off by default and on in the Ultra preset. The path tracer keeps its own mean.
+- `kataglyphis_render_core::temporal` decides a frame's sample, the reprojection and the weight; `cxx_bridge::temporal`
+  hands it to the C++ engine. `temporal.slang` resolves a pixel, with a vector kernel on both targets, and `taa.slang` is
+  the pass.
+- `ForwardRenderer::render_shot` draws F12's picture: a mean of 16 frames of its own, after which the screen's goes on. It
+  takes no time, so the exposure no longer moves with a shot.
+- The clouds march before the exposure and bloom rows on every frame, as in the C++ engine.
+- `temporal.rs` holds still, panned and moved edges to their exact coverage. `headless_render` takes `--temporal N`.
+
+### Added (2026-12-22, height fog)
+
+- **Fog lies over the scene's bottom, and the Sun's shafts stand in it**, in both renderers and every mode. The Sky tab's
+  FOG section sets `ForwardRenderer::fog`: how much it hides, how high it reaches and how much brighter it is towards the
+  Sun, all measured in the scene's own size. Off by default.
+- `fog.slang` has a closed form for the air along a ray, with a vector kernel on both targets, and the new `FogVolume`
+  pass, with its own row in the timing panel, fills a volume with how much of it the Sun reaches past the cascades and
+  the clouds. Ray-traced frames draw the cascades for it. The path tracer draws a point of the fog and asks a ray there.
+- `kataglyphis_render_core::fog` packs what the passes read; `cxx_bridge::frame_math::fog_params` hands it to the C++ engine.
+- `fog.rs` holds each mode to the closed form and the volume's shafts to the path tracer's. `headless_render` takes
+  `--fog DENSITY`.
+- The web demo's browser check draws a sixth view, with the computed sky, fog and temporal AA on, so Chrome compiles what
+  no default shows.
+
+### Fixed (2026-12-22, glTF clips)
+
+- **A file with an animation channel that targets no node loads**, as `KHR_animation_pointer` writes them. Only that
+  channel is lost, with a warning.
+- A STEP channel changes at its key's own time, not a frame later. A rotation stored in bytes is brought to unit length;
+  it stretched its node by up to 2.6 %.
+- The traced modes draw what the file's pose hides with a zero scale once a clip opens it, and a morphed mesh follows its
+  node.
+- A clip that holds still, or that moves nothing drawn, uploads nothing and lets the temporal mean go on.
+
+### Fixed (2026-12-22, F12 beside the screen)
+
+- **A shot shows what the screen's camera cannot see.** Both shared one occlusion measurement, so with occlusion culling
+  on, the shot's first frame left out what was hidden on the screen, and the screen's next one what was hidden from the
+  shot. It also stays in the mode it began in, and the automatic render scale no longer counts its time.
+
+### Fixed (2026-12-22, path-traced shots)
+
+- **F12 saved one noisy frame of a path-traced scene and started the screen's mean over.** `ForwardRenderer::render_shot` now
+  takes as many samples a pixel as the screen's mean holds, in at most 64 frames, and sets that mean aside meanwhile.
+  `kataglyphis_render_core::shot` holds the size and the frame count for both renderers; `cxx_bridge::frame_math::shot`
+  hands them to the C++ engine. A shot at the screen's size equals the screen byte for byte
+  (`a_path_traced_shot_is_as_clean_as_the_screen_and_leaves_its_mean`).
+
+### Changed (2026-12-22, reversed depth)
+
+- **The camera's depth runs from 1 on the near plane to 0 on the far one**, in both renderers at once, since a float is
+  finest near 0, where the projection crowds the distance. It ran from 0 to 1. `render_core::lens` swaps the planes and
+  names both ends, `NEAR_DEPTH` and `FAR_DEPTH`; `scene_depth.slang` names them for the shaders, and
+  `check-shared-shader-copies.py` refuses a comparison with their literals. Every pass that reads the depth follows: the
+  sky, the G-buffer's lighting, the MSAA resolve, SSAO, the clouds, both occlusion cullers and the traced resolve. Shadow
+  maps keep 0 at the light.
+- The deferred path rebuilds a position 150 m away in an 8 km scene to a tenth of the error it had. In a scene framed
+  20 m deep, shadows no longer stripe the lit faces 11 m away (`tests/deferred.rs`), and two surfaces 4 m apart at 8 km
+  keep their order (`tests/depth_ties.rs`).
+
 ### Added (2026-12-22, better shared lighting for both renderers)
 
 - **The clouds dim the sky's light too**, in every mode. `cloud_shadow.slang` gains `cloud_sky_transmittance`, a ray's
@@ -203,6 +348,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
   candidates) instead of uniformly, so a dim far light no longer takes the bright near one's samples.
 - `cxx_bridge::parity` is `frame_math`: the C++ engine now calls it for its lens, viewport remap, model transform and
   the clouds' drift (`cloud_wind_offset`) instead of testing copies against it.
+
+### Fixed (2026-12-22, the photo sky's light follows the sun)
+
+- The photo sky turns with the sun's azimuth, but the light and reflections baked from it kept the azimuth the sun had at
+  load. `sky_ambient` takes the yaw and turns its lookups, and so do the path tracer's bounce misses, so the bake keeps the
+  photo's own frame and one bake serves every sun (`photo_sky.rs`). `EquirectImage::from_cubemap_turned` is gone.
 
 ### Fixed (2026-12-22, two gaps the bridge work found)
 

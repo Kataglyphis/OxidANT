@@ -1,6 +1,8 @@
 //! What the host hands the editor each frame, all plain data, so the editor runs and tests without a GPU.
 
 use glam::Vec4;
+use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::sun::SunSettings;
 
 use crate::adapter::{self, AdapterClass, AdapterHint, AdapterIdentity};
@@ -14,6 +16,7 @@ use crate::render::forward::{ForwardRenderer, RasterPath};
 use crate::render::fxaa::FxaaMode;
 use crate::render::gpu_timing::TimedPass;
 use crate::render::model_transform::ModelTransform;
+use crate::render::playback::Playback;
 use crate::render::quality::{QualityKnobs, QualityPreset};
 use crate::render::render_scale::RenderScale;
 use crate::render::shadow_settings::ShadowSettings;
@@ -27,11 +30,14 @@ pub struct RendererSettings {
     pub light_dir_ambient: Vec4,
     /// Light colour (rgb) and intensity (w).
     pub light_color_intensity: Vec4,
+    /// Degrees across.
+    pub sun_angular_size: f32,
     pub ibl_intensity: f32,
     pub bloom_strength: f32,
     pub tonemapper: Tonemapper,
     pub dither: bool,
     pub ssao_strength: f32,
+    pub ssao_radius: f32,
     pub exposure_ev: f32,
     pub auto_exposure: bool,
     pub auto_exposure_speed: f32,
@@ -40,8 +46,12 @@ pub struct RendererSettings {
     pub shadows: ShadowSettings,
     pub frustum_culling: bool,
     pub skybox_enabled: bool,
+    pub atmosphere: AtmosphereSettings,
+    pub fog: FogSettings,
     pub model_transform: ModelTransform,
+    pub playback: Playback,
     pub raster_path: RasterPath,
+    pub temporal: bool,
     pub fxaa: FxaaMode,
     pub render_scale: RenderScale,
     pub clouds: CloudSettings,
@@ -60,11 +70,13 @@ impl Default for RendererSettings {
         Self {
             light_dir_ambient: SunSettings::default().light_dir_ambient(),
             light_color_intensity: SunSettings::default().light_color_intensity(),
+            sun_angular_size: SunSettings::default().angular_size,
             ibl_intensity: 1.0,
             bloom_strength: 0.6,
             tonemapper: Tonemapper::Aces,
             dither: true,
             ssao_strength: 0.7,
+            ssao_radius: 0.6,
             exposure_ev: 0.0,
             auto_exposure: false,
             auto_exposure_speed: 3.0,
@@ -73,8 +85,12 @@ impl Default for RendererSettings {
             shadows: ShadowSettings::default(),
             frustum_culling: true,
             skybox_enabled: true,
+            atmosphere: AtmosphereSettings::default(),
+            fog: FogSettings::default(),
             model_transform: ModelTransform::default(),
+            playback: Playback::default(),
             raster_path: RasterPath::Forward,
+            temporal: false,
             fxaa: FxaaMode::Always,
             render_scale: RenderScale::default(),
             clouds: CloudSettings::default(),
@@ -91,11 +107,13 @@ impl RendererSettings {
         Self {
             light_dir_ambient: renderer.light_dir_ambient,
             light_color_intensity: renderer.light_color_intensity,
+            sun_angular_size: renderer.sun_angular_size,
             ibl_intensity: renderer.ibl_intensity,
             bloom_strength: renderer.bloom_strength,
             tonemapper: renderer.tonemapper,
             dither: renderer.dither,
             ssao_strength: renderer.ssao_strength,
+            ssao_radius: renderer.ssao_radius,
             exposure_ev: renderer.exposure_ev,
             auto_exposure: renderer.auto_exposure,
             auto_exposure_speed: renderer.auto_exposure_speed,
@@ -104,8 +122,12 @@ impl RendererSettings {
             shadows: renderer.shadows,
             frustum_culling: renderer.frustum_culling,
             skybox_enabled: renderer.skybox_enabled,
+            atmosphere: renderer.atmosphere,
+            fog: renderer.fog,
             model_transform: renderer.model_transform,
+            playback: renderer.playback,
             raster_path: renderer.raster_path,
+            temporal: renderer.temporal,
             fxaa: renderer.fxaa,
             render_scale: renderer.render_scale,
             clouds: renderer.clouds,
@@ -119,11 +141,13 @@ impl RendererSettings {
     pub fn apply(&self, renderer: &mut ForwardRenderer, gpu: &mut GpuContext) {
         renderer.light_dir_ambient = self.light_dir_ambient;
         renderer.light_color_intensity = self.light_color_intensity;
+        renderer.sun_angular_size = self.sun_angular_size;
         renderer.ibl_intensity = self.ibl_intensity;
         renderer.bloom_strength = self.bloom_strength;
         renderer.tonemapper = self.tonemapper;
         renderer.dither = self.dither;
         renderer.ssao_strength = self.ssao_strength;
+        renderer.ssao_radius = self.ssao_radius;
         renderer.exposure_ev = self.exposure_ev;
         renderer.auto_exposure = self.auto_exposure;
         renderer.auto_exposure_speed = self.auto_exposure_speed;
@@ -132,8 +156,12 @@ impl RendererSettings {
         renderer.shadows = self.shadows;
         renderer.frustum_culling = self.frustum_culling;
         renderer.skybox_enabled = self.skybox_enabled;
+        renderer.atmosphere = self.atmosphere;
+        renderer.fog = self.fog;
         renderer.model_transform = self.model_transform;
+        renderer.playback = self.playback;
         renderer.raster_path = self.raster_path;
+        renderer.temporal = self.temporal;
         renderer.fxaa = self.fxaa;
         renderer.render_scale = self.render_scale;
         renderer.clouds = self.clouds;
@@ -150,7 +178,7 @@ impl RendererSettings {
     /// The knobs the quality presets set.
     pub fn quality_knobs(&self) -> QualityKnobs {
         QualityKnobs::of(
-            (self.raster_path, self.fxaa),
+            (self.raster_path, self.temporal, self.fxaa),
             (self.ssao_strength, self.bloom_strength),
             &self.shadows,
             self.render_scale,
@@ -166,6 +194,7 @@ impl RendererSettings {
     pub fn apply_preset(&mut self, preset: QualityPreset) {
         let knobs = preset.knobs();
         self.raster_path = knobs.raster_path;
+        self.temporal = knobs.temporal;
         self.fxaa = knobs.fxaa;
         self.ssao_strength = knobs.ssao_strength;
         self.bloom_strength = knobs.bloom_strength;
@@ -199,6 +228,8 @@ pub struct SceneStats {
     pub trace_fallback: Option<String>,
     /// Samples per pixel in the path tracer's running mean.
     pub accumulated_samples: u64,
+    /// Each of the scene's clips by name, with its length in seconds.
+    pub clips: Vec<(String, f32)>,
 }
 
 impl SceneStats {
@@ -214,6 +245,10 @@ impl SceneStats {
             drawn_mode: renderer.drawn_mode(),
             trace_fallback: renderer.traced_fallback(),
             accumulated_samples: renderer.accumulated_samples(),
+            clips: renderer
+                .animation_clips()
+                .map(|(name, duration)| (name.to_owned(), duration))
+                .collect(),
         }
     }
 }
@@ -495,11 +530,13 @@ mod tests {
         RendererSettings {
             light_dir_ambient: Vec4::new(0.0, 1.0, 0.0, 0.5),
             light_color_intensity: Vec4::new(0.5, 0.25, 1.0, 2.0),
+            sun_angular_size: 3.0,
             ibl_intensity: 0.25,
             bloom_strength: 0.1,
             tonemapper: Tonemapper::Agx,
             dither: !defaults.dither,
             ssao_strength: 0.1,
+            ssao_radius: 2.5,
             exposure_ev: 1.5,
             auto_exposure: !defaults.auto_exposure,
             auto_exposure_speed: 1.0,
@@ -510,6 +547,7 @@ mod tests {
                 resolution: 512,
                 cascade_count: 1,
                 pcf_radius: 5,
+                soft_edges: false,
                 strength: 0.2,
                 distance: 100.0,
                 split_lambda: 0.5,
@@ -517,11 +555,28 @@ mod tests {
             },
             frustum_culling: !defaults.frustum_culling,
             skybox_enabled: !defaults.skybox_enabled,
+            atmosphere: AtmosphereSettings {
+                enabled: true,
+                haze: 3.0,
+            },
+            fog: FogSettings {
+                enabled: true,
+                density: 0.7,
+                height: 0.5,
+                glow: 0.1,
+            },
             model_transform: ModelTransform {
                 position: glam::Vec3::X,
                 rotation_deg: glam::Vec3::new(0.0, 90.0, 0.0),
             },
+            playback: Playback {
+                clip: 1,
+                playing: false,
+                speed: 0.5,
+                time_s: 1.0,
+            },
             raster_path: RasterPath::Deferred,
+            temporal: !defaults.temporal,
             fxaa: FxaaMode::Deferred,
             render_scale: RenderScale {
                 scale: 0.5,
@@ -553,11 +608,13 @@ mod tests {
         let same = same!(
             light_dir_ambient,
             light_color_intensity,
+            sun_angular_size,
             ibl_intensity,
             bloom_strength,
             tonemapper,
             dither,
             ssao_strength,
+            ssao_radius,
             exposure_ev,
             auto_exposure,
             auto_exposure_speed,
@@ -566,8 +623,12 @@ mod tests {
             shadows,
             frustum_culling,
             skybox_enabled,
+            atmosphere,
+            fog,
             model_transform,
+            playback,
             raster_path,
+            temporal,
             fxaa,
             render_scale,
             clouds,
@@ -589,6 +650,7 @@ mod tests {
         let (defaults, sun) = (RendererSettings::default(), SunSettings::default());
         assert_eq!(defaults.light_dir_ambient, sun.light_dir_ambient());
         assert_eq!(defaults.light_color_intensity, sun.light_color_intensity());
+        assert_eq!(defaults.sun_angular_size, sun.angular_size);
     }
 
     #[test]
@@ -605,6 +667,7 @@ mod tests {
         settings.apply(&mut renderer, &mut gpu);
         assert_eq!(renderer.shadows, settings.shadows);
         assert_eq!(renderer.model_transform, settings.model_transform);
+        assert_eq!(renderer.playback, settings.playback);
         assert_eq!(renderer.clouds, settings.clouds);
         assert_eq!(renderer.render_mode, settings.render_mode);
         assert_eq!(renderer.trace_settings, settings.trace);

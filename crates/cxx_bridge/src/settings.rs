@@ -1,7 +1,9 @@
 //! The settings both renderers share, in the C++ namespace `kataglyphis::oxidant::settings`: their defaults, the
 //! editor's ranges and the clamps the renderers apply, all `kataglyphis_render_core`'s.
 
+use kataglyphis_render_core::atmosphere::{self, AtmosphereSettings};
 use kataglyphis_render_core::clouds::{self, CloudSettings};
+use kataglyphis_render_core::fog::{self, FogSettings};
 use kataglyphis_render_core::shadow_settings::{self, ShadowSettings};
 use kataglyphis_render_core::sun::{self, SunSettings};
 
@@ -36,6 +38,7 @@ pub mod ffi {
         resolution: u32,
         cascade_count: u32,
         pcf_radius: u32,
+        soft_edges: bool,
         strength: f32,
         distance: f32,
         split_lambda: f32,
@@ -49,7 +52,25 @@ pub mod ffi {
         direction: [f32; 3],
         color: [f32; 3],
         radiance: f32,
+        /// Degrees across, 0 for a hard Sun; `frame_math`'s `sun_tan_radius` turns it into what the shaders read.
+        angular_size: f32,
         ambient: f32,
+    }
+
+    /// The computed sky, `kataglyphis_render_core::atmosphere::AtmosphereSettings` field for field.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct AtmosphereSettings {
+        enabled: bool,
+        haze: f32,
+    }
+
+    /// The FOG section, `kataglyphis_render_core::fog::FogSettings` field for field.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct FogSettings {
+        enabled: bool,
+        density: f32,
+        height: f32,
+        glow: f32,
     }
 
     /// Every shared setting. A C++ value starts zeroed, not at these defaults: begin from `default_scene_settings()`.
@@ -58,6 +79,8 @@ pub mod ffi {
         clouds: CloudSettings,
         shadows: ShadowSettings,
         sun: SunSettings,
+        atmosphere: AtmosphereSettings,
+        fog: FogSettings,
     }
 
     /// Both ends included.
@@ -113,7 +136,22 @@ pub mod ffi {
         direction: FloatRange,
         color: FloatRange,
         radiance: FloatRange,
+        angular_size: FloatRange,
         ambient: FloatRange,
+    }
+
+    /// The computed sky's controls' ranges.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct AtmosphereRanges {
+        haze: FloatRange,
+    }
+
+    /// The FOG controls' ranges.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct FogRanges {
+        density: FloatRange,
+        height: FloatRange,
+        glow: FloatRange,
     }
 
     /// The editor's range for every shared setting.
@@ -122,6 +160,8 @@ pub mod ffi {
         clouds: CloudRanges,
         shadows: ShadowRanges,
         sun: SunRanges,
+        atmosphere: AtmosphereRanges,
+        fog: FogRanges,
     }
 
     extern "Rust" {
@@ -141,7 +181,11 @@ pub fn default_scene_settings() -> ffi::SceneSettings {
             scene(
                 CloudSettings::default(),
                 ShadowSettings::default(),
-                SunSettings::default(),
+                (
+                    SunSettings::default(),
+                    AtmosphereSettings::default(),
+                    FogSettings::default(),
+                ),
             )
         },
         nothing,
@@ -158,14 +202,22 @@ pub fn sanitize(settings: ffi::SceneSettings) -> ffi::SceneSettings {
             scene(
                 core_clouds(settings.clouds).sanitized(),
                 core_shadows(settings.shadows).sanitized(),
-                core_sun(settings.sun).sanitized(),
+                (
+                    core_sun(settings.sun).sanitized(),
+                    core_atmosphere(settings.atmosphere).sanitized(),
+                    core_fog(settings.fog).sanitized(),
+                ),
             )
         },
         nothing,
     )
 }
 
-fn scene(clouds: CloudSettings, shadows: ShadowSettings, sun: SunSettings) -> ffi::SceneSettings {
+fn scene(
+    clouds: CloudSettings,
+    shadows: ShadowSettings,
+    (sun, atmosphere, fog): (SunSettings, AtmosphereSettings, FogSettings),
+) -> ffi::SceneSettings {
     ffi::SceneSettings {
         clouds: ffi::CloudSettings {
             enabled: clouds.enabled,
@@ -187,6 +239,7 @@ fn scene(clouds: CloudSettings, shadows: ShadowSettings, sun: SunSettings) -> ff
             resolution: shadows.resolution,
             cascade_count: shadows.cascade_count,
             pcf_radius: shadows.pcf_radius,
+            soft_edges: shadows.soft_edges,
             strength: shadows.strength,
             distance: shadows.distance,
             split_lambda: shadows.split_lambda,
@@ -196,7 +249,18 @@ fn scene(clouds: CloudSettings, shadows: ShadowSettings, sun: SunSettings) -> ff
             direction: sun.direction.into(),
             color: sun.color.into(),
             radiance: sun.radiance,
+            angular_size: sun.angular_size,
             ambient: sun.ambient,
+        },
+        atmosphere: ffi::AtmosphereSettings {
+            enabled: atmosphere.enabled,
+            haze: atmosphere.haze,
+        },
+        fog: ffi::FogSettings {
+            enabled: fog.enabled,
+            density: fog.density,
+            height: fog.height,
+            glow: fog.glow,
         },
     }
 }
@@ -225,6 +289,7 @@ fn core_shadows(s: ffi::ShadowSettings) -> ShadowSettings {
         resolution: s.resolution,
         cascade_count: s.cascade_count,
         pcf_radius: s.pcf_radius,
+        soft_edges: s.soft_edges,
         strength: s.strength,
         distance: s.distance,
         split_lambda: s.split_lambda,
@@ -237,7 +302,24 @@ fn core_sun(s: ffi::SunSettings) -> SunSettings {
         direction: s.direction.into(),
         color: s.color.into(),
         radiance: s.radiance,
+        angular_size: s.angular_size,
         ambient: s.ambient,
+    }
+}
+
+fn core_atmosphere(s: ffi::AtmosphereSettings) -> AtmosphereSettings {
+    AtmosphereSettings {
+        enabled: s.enabled,
+        haze: s.haze,
+    }
+}
+
+fn core_fog(f: ffi::FogSettings) -> FogSettings {
+    FogSettings {
+        enabled: f.enabled,
+        density: f.density,
+        height: f.height,
+        glow: f.glow,
     }
 }
 
@@ -286,7 +368,16 @@ fn ranges() -> ffi::SettingRanges {
             direction: floats(sun::DIRECTION_RANGE),
             color: floats(sun::COLOR_RANGE),
             radiance: floats(sun::RADIANCE_RANGE),
+            angular_size: floats(sun::ANGULAR_SIZE_RANGE),
             ambient: floats(sun::AMBIENT_RANGE),
+        },
+        atmosphere: ffi::AtmosphereRanges {
+            haze: floats(atmosphere::HAZE_RANGE),
+        },
+        fog: ffi::FogRanges {
+            density: floats(fog::DENSITY_RANGE),
+            height: floats(fog::HEIGHT_RANGE),
+            glow: floats(fog::GLOW_RANGE),
         },
     }
 }
@@ -318,6 +409,12 @@ mod tests {
             ([0.5, 0.8, 0.3], [1.0, 0.97, 0.92])
         );
         assert_eq!((sun.radiance, sun.ambient), (5.0, 0.35), "the owner's Sun");
+        assert_eq!(sun.angular_size, 0.53, "as wide as the real one");
+        let atmosphere = settings.atmosphere;
+        assert_eq!(core_atmosphere(atmosphere), AtmosphereSettings::default());
+        assert!(!atmosphere.enabled, "the photo sky is the default");
+        assert_eq!(core_fog(settings.fog), FogSettings::default());
+        assert!(!settings.fog.enabled, "a scene starts in clear air");
         assert_eq!(sanitize(settings), settings, "the defaults are sane");
     }
 
@@ -352,7 +449,13 @@ mod tests {
         assert_eq!(sun.direction, range(-1.0, 1.0));
         assert_eq!(sun.color, unit);
         assert_eq!(sun.radiance, range(0.0, 50.0));
+        assert_eq!(sun.angular_size, range(0.0, 10.0));
         assert_eq!(sun.ambient, range(0.0, 2.0));
+        assert_eq!(ranges.atmosphere.haze, range(0.0, 10.0));
+        let fog = ranges.fog;
+        assert_eq!(fog.density, range(0.0, 0.95));
+        assert_eq!(fog.height, range(0.02, 2.0));
+        assert_eq!(fog.glow, range(0.0, 0.9));
     }
 
     #[test]
@@ -366,14 +469,20 @@ mod tests {
         wild.clouds.offset = [f32::NAN, 500.0, -500.0];
         wild.clouds.wind = [300.0, 0.0, 0.0];
         wild.sun.radiance = 80.0;
+        wild.sun.angular_size = 90.0;
         wild.sun.ambient = f32::NAN;
         wild.sun.direction = [0.0, 3.0, -2.0];
         wild.shadows.resolution = 3000;
         wild.shadows.cascade_count = 9;
         wild.shadows.pcf_radius = 40;
+        wild.shadows.soft_edges = false;
         wild.shadows.strength = f32::NAN;
         wild.shadows.distance = 0.5;
         wild.shadows.split_lambda = 7.0;
+        wild.atmosphere.haze = 40.0;
+        wild.fog.density = 3.0;
+        wild.fog.height = f32::NAN;
+        wild.fog.glow = -1.0;
         let sane = sanitize(wild);
         assert_eq!((sane.clouds.march_steps, sane.clouds.light_steps), (4, 128));
         assert_eq!(sane.clouds.density, 0.001);
@@ -388,6 +497,7 @@ mod tests {
         let expected_sun = ffi::SunSettings {
             direction: [0.0, 1.0, -1.0],
             radiance: 50.0,
+            angular_size: 10.0,
             ambient: 0.35,
             ..wild.sun
         };
@@ -402,5 +512,8 @@ mod tests {
             ..wild.shadows
         };
         assert_eq!(sane.shadows, expected);
+        assert_eq!(sane.atmosphere.haze, 10.0);
+        let fog = sane.fog;
+        assert_eq!((fog.density, fog.height, fog.glow), (0.95, 0.2, 0.0));
     }
 }

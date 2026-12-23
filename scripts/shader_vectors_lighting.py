@@ -30,8 +30,10 @@ def evaluate_cascade_visibility(i: Values) -> dict[str, list[float]]:
         "cascade_hit.inside": [int(inside)],
         "cascade_bias": flat(sl.cascade_bias(n_dot_l, bias_scale)),
         "cascade_depth_slope.y_up": flat(slope.x, -slope.y),
+        "cascade_cone_reach": flat(sl.cascade_cone_reach(rows)),
+        "light_rows": flat(sl.light_rows(slope)),
         "cascade_visibility": flat(sl.cascade_visibility(
-            rows, uv, depth, n, n_dot_l, bias_scale, sm.Vec(*i["texel"]), word(i, "radius"))),
+            rows, uv, depth, n, n_dot_l, bias_scale, sm.Vec(*i["texel"]), word(i, "radius"), one(i, "sun_tan"))),
         "find_cascade.cascade_plus_one": [sl.find_cascade(
             rows, sm.vec3(i["world"]), one(i, "view_depth"), sm.Vec(*i["splits"]), word(i, "count")) + 1],
         "cascade_fade": flat(sl.cascade_fade(
@@ -39,7 +41,7 @@ def evaluate_cascade_visibility(i: Values) -> dict[str, list[float]]:
             sl.select_cascade(one(i, "view_depth"), sm.Vec(*i["splits"]), word(i, "count")), word(i, "count"))),
         "cascaded_visibility": flat(sl.cascaded_visibility(
             rows, sm.vec3(i["world"]), one(i, "view_depth"), sm.Vec(*i["splits"]), word(i, "count"), n, n_dot_l,
-            bias_scale, sm.Vec(*i["texel"]), word(i, "radius"))),
+            bias_scale, sm.Vec(*i["texel"]), word(i, "radius"), one(i, "sun_tan"))),
     }
 
 
@@ -103,7 +105,7 @@ def evaluate_cloud_upsample(i: Values) -> dict[str, list[float]]:
     return {
         "half_texel_depth": flat(sl.half_texel_depth(depth, pair("texel"), pair("depth_size"))),
         "cloud_upsample": flat(sl.cloud_upsample(
-            depth, half, lambda d: d * scale, pair("pixel"), pair("half_size"), pair("depth_size"))),
+            depth, half, lambda d: scale / d, pair("pixel"), pair("half_size"), pair("depth_size"))),
     }
 
 
@@ -112,7 +114,7 @@ def cascade_visibility_cases() -> list[tuple[str, Values]]:
         "row0": [0.1, 0.0, 0.0, 0.0], "row1": [0.0, 0.1, 0.0, 0.0], "row2": [0.0, 0.0, 0.05, 0.4],
         "row3": [0.0, 0.0, 0.0, 1.0], "world": [1.0, 2.0, 3.0], "view_depth": [5.0], "splits": [10.0, 30.0],
         "count": [3], "n": unit(0.2, 1.0, 0.3), "n_dot_l": [0.6], "bias_scale": [1.0],
-        "texel": [1.0 / 2048.0, 1.0 / 2048.0], "radius": [1],
+        "texel": [1.0 / 2048.0, 1.0 / 2048.0], "radius": [1], "sun_tan": [0.0],
     }
     rows: list[tuple[str, Values]] = [
         ("an orthographic box holds the point; three cascades, the first selected", {}),
@@ -138,6 +140,9 @@ def cascade_visibility_cases() -> list[tuple[str, Values]]:
         ("no box holds the point", {"world": [100.0, 2.0, 3.0]}),
         ("two cascades: the last box misses and nothing is coarser", {"world": [45.0, 2.0, 3.0],
                                                                       "view_depth": [15.0], "count": [2]}),
+        ("a sun with a size fills a disk instead", {"sun_tan": [0.01]}),
+        ("a wide sun over a grazing receiver", {"sun_tan": [0.08], "n": unit(1.0, 0.2, 0.3), "radius": [0]}),
+        ("a sun with a size fades into the second cascade", {"sun_tan": [0.02], "view_depth": [9.6], "radius": [3]}),
     ]
     draw = Draw(11)
     for index in range(4):
@@ -242,7 +247,7 @@ def gbuffer_cases() -> list[tuple[str, Values]]:
 def cloud_upsample_cases() -> list[tuple[str, Values]]:
     base: Values = {
         "pixel": [5, 7], "texel": [2, 3], "half_size": [8, 6], "depth_size": [16, 12], "spot": [20, 20],
-        "spot_depth": [0.2], "rest_depth": [0.6], "scale": [10.0],
+        "spot_depth": [0.6], "rest_depth": [0.2], "scale": [10.0],
     }
     rows: list[tuple[str, Values]] = [
         ("one depth everywhere: the bilinear blend", {}),
@@ -253,10 +258,10 @@ def cloud_upsample_cases() -> list[tuple[str, Values]]:
         ("a near spot pulls its texel off a far pixel's blend", {"spot": [4, 6], "pixel": [5, 7]}),
         ("the near spot itself keeps its own texel", {"spot": [5, 7], "pixel": [5, 7]}),
         ("a lone far pixel among near ones: the bilinear blend", {
-            "spot": [5, 7], "pixel": [5, 7], "spot_depth": [0.8], "rest_depth": [0.2]}),
+            "spot": [5, 7], "pixel": [5, 7], "spot_depth": [0.2], "rest_depth": [0.8]}),
         ("an odd-sized depth target clamps its last half texel's pixels", {
             "depth_size": [15, 11], "pixel": [14, 10], "texel": [7, 5]}),
-        ("a far spot in a texel leaves its nearest depth", {"spot": [4, 6], "spot_depth": [0.9], "texel": [2, 3]}),
+        ("a far spot in a texel leaves its nearest depth", {"spot": [4, 6], "spot_depth": [0.1], "texel": [2, 3]}),
         ("a long scale keeps the relative weight", {"spot": [4, 6], "scale": [1000.0]}),
         ("a spot one texel over", {"spot": [7, 7], "pixel": [5, 7]}),
     ]
@@ -264,12 +269,16 @@ def cloud_upsample_cases() -> list[tuple[str, Values]]:
 
 
 def evaluate_drawn_sky(i: Values) -> dict[str, list[float]]:
-    return {"drawn_sky": flat(sl.drawn_sky(
-        one(i, "mode"), sm.vec3(i["cube"]), sm.vec3(i["dir"]), sm.vec3(i["light_dir"]), one(i, "sun_intensity")))}
+    mode = one(i, "mode")
+    return {
+        "sky_is_computed": flat(sl.sky_is_computed(mode)),
+        "drawn_sky": flat(sl.drawn_sky(
+            mode, sm.vec3(i["image"]), sm.vec3(i["dir"]), sm.vec3(i["light_dir"]), one(i, "sun_intensity"))),
+    }
 
 
 def drawn_sky_cases() -> list[tuple[str, Values]]:
-    base: Values = {"mode": [0.0], "cube": [0.3, 0.5, 0.8], "dir": unit(0.3, 0.8, 0.5), "light_dir": [0.5, 0.8, 0.3],
+    base: Values = {"mode": [0.0], "image": [0.3, 0.5, 0.8], "dir": unit(0.3, 0.8, 0.5), "light_dir": [0.5, 0.8, 0.3],
                     "sun_intensity": [5.0]}
     rows: list[tuple[str, Values]] = [
         ("procedural: the gradient above the horizon and the sun's glow", {}),
@@ -283,10 +292,12 @@ def drawn_sky_cases() -> list[tuple[str, Values]]:
         ("the cube map's display colour untonemapped", {"mode": [1.0]}),
         ("the cube map ignores the direction and the sun", {"mode": [1.0], "dir": unit(0.6, -0.2, 0.7),
                                                              "sun_intensity": [0.0]}),
-        ("a cube texel outside [0, 1] clamps first", {"mode": [1.0], "cube": [-0.2, 1.4, 0.95]}),
-        ("a black cube texel", {"mode": [1.0], "cube": [0.0, 0.0, 0.0]}),
+        ("a cube texel outside [0, 1] clamps first", {"mode": [1.0], "image": [-0.2, 1.4, 0.95]}),
+        ("a black cube texel", {"mode": [1.0], "image": [0.0, 0.0, 0.0]}),
         ("switched off: the navy untonemapped", {"mode": [2.0]}),
-        ("switched off ignores the cube map", {"mode": [2.0], "cube": [1.0, 1.0, 1.0]}),
+        ("switched off ignores the cube map", {"mode": [2.0], "image": [1.0, 1.0, 1.0]}),
+        ("computed: the radiance as it comes", {"mode": [3.0], "image": [0.07, 0.4, 2.5]}),
+        ("computed: a sun past the target's largest number", {"mode": [3.0], "image": [90000.0, 5.0, 1.0]}),
     ]
     draw = Draw(14)
     for index in range(4):
@@ -297,15 +308,17 @@ def drawn_sky_cases() -> list[tuple[str, Values]]:
 
 MODULES = [
     Module("cascade_visibility", ports(
-        "row0:4 row1:4 row2:4 row3:4 world:3 view_depth splits:2 count/i32 n:3 n_dot_l bias_scale texel:2 radius/i32"), [
+        "row0:4 row1:4 row2:4 row3:4 world:3 view_depth splits:2 count/i32 n:3 n_dot_l bias_scale texel:2 radius/i32 "
+        "sun_tan"), [
         out("select_cascade", 1), out("cascade_hit.ndc", 2, CHAINED), out("cascade_hit.depth", 1, CHAINED),
         out("cascade_hit.inside", 1), out("cascade_bias", 1, SMOOTH), out("cascade_depth_slope.y_up", 2, CHAINED),
-        out("cascade_visibility", 1, CHAINED), out("find_cascade.cascade_plus_one", 1),
+        out("cascade_cone_reach", 1, SMOOTH), out("light_rows", 2, CHAINED), out("cascade_visibility", 1, CHAINED),
+        out("find_cascade.cascade_plus_one", 1),
         out("cascade_fade", 1, CHAINED), out("cascaded_visibility", 1, CHAINED),
     ], evaluate_cascade_visibility, cascade_visibility_cases(), {
         "past the first split", "past the second split", "fewer cascades", "inside", "outside",
         "receiver facing away", "a coarser cascade holds it", "no cascade holds it", "the last cascade fades into nothing",
-        "fading into the next cascade"}),
+        "fading into the next cascade", "a sun with a size"}),
     Module("punctual_shadow", ports("row:4 major r:3 light:3 world:3 n:3 l:3 width"), [
         out("unpack_punctual_shadow.slot_plus_one", 1), out("unpack_punctual_shadow.range", 2, SMOOTH),
         out("punctual_shadow_depth", 1, CHAINED), out("punctual_shadow_face.face", 1),
@@ -331,7 +344,8 @@ MODULES = [
         out("half_texel_depth", 1, SMOOTH), out("cloud_upsample", 4, CHAINED),
     ], evaluate_cloud_upsample, cloud_upsample_cases(), {"depth weighted", "lone sliver"}),
     # pow(cos, 1200) multiplies the dot product's rounding by 1200, so the sun's disk needs a looser bound.
-    Module("drawn_sky", ports("mode cube:3 dir:3 light_dir:3 sun_intensity"), [out("drawn_sky", 3, (1e-5, 2e-3))],
-           evaluate_drawn_sky, drawn_sky_cases(), {
-               "procedural", "cube map", "switched off", "sky side", "ground side", "display clamp"}),
+    Module("drawn_sky", ports("mode image:3 dir:3 light_dir:3 sun_intensity"), [
+        out("sky_is_computed", 1), out("drawn_sky", 3, (1e-5, 2e-3)),
+    ], evaluate_drawn_sky, drawn_sky_cases(), {
+        "procedural", "cube map", "switched off", "computed", "sky side", "ground side", "display clamp"}),
 ]

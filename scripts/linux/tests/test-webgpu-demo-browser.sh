@@ -33,6 +33,14 @@ judge 'clouds' '{"changed": 0.001}'
 t_case 'clouds that change nothing against deferred fail'
 t_assert_grep "${work}/out" '^VERDICT 0.10 % of pixels differ from deferred'
 
+judge 'effects' '{"changed": 0.05}'
+t_case 'effects that leave the forward frame nearly as it was fail'
+t_assert_grep "${work}/out" '^VERDICT 5.00 % of pixels differ from forward, under 20 %: the effects pass drew nothing of its own$'
+
+judge 'effects' '{"changed": 0.6}' '{"fxaa": true}'
+t_case 'effects whose temporal mean leaves FXAA running fail'
+t_assert_grep "${work}/out" '^VERDICT FXAA ran, expected it off$'
+
 judge 'path traced' '{"changed": 0.001}'
 t_case 'a traced frame is judged by its shadow, not by a share of changed pixels'
 t_assert_no_grep "${work}/out" '^VERDICT'

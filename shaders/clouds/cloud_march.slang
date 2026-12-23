@@ -100,7 +100,7 @@ float4 fs_main(FullscreenVsOut In) : SV_Target
     if (frame.depth_spread.x < 0.5)
         return nearest;
     float2 spread = depthSpread.Load(pixel).rg;
-    if (spread.y <= 0.0 || spread.x <= depth)
+    if (spread.y <= 0.0 || spread.x >= depth)
         return nearest;
     // A silhouette pixel: the samples behind the nearest surface see the cloud beyond it.
     float farDistance = cloud_scene_distance(frame.inv_view_proj, ndc, spread.x, frame.eye.xyz);

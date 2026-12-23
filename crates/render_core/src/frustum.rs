@@ -10,7 +10,8 @@ const MIN_NORMAL_LENGTH: f32 = 1e-8;
 /// The skip's squared threshold, the C++ literal rather than a rounded square of [`MIN_NORMAL_LENGTH`].
 const MIN_NORMAL_LENGTH_SQUARED: f32 = 1e-16;
 
-/// View frustum from a wgpu (0..1 depth) view-projection; Gribb-Hartmann planes, normals inward and normalised.
+/// View frustum from a wgpu (0..1 depth) view-projection; Gribb-Hartmann planes, normals inward and normalised. Near and
+/// far are named as in a light's matrix: the camera's depth is reversed ([`crate::lens`]), so there they are swapped.
 pub struct Frustum {
     planes: [Vec4; 6],
 }
@@ -44,7 +45,7 @@ impl Frustum {
         test_planes(min, max, &self.planes)
     }
 
-    /// Caster test without the near plane: casters between light and cascade box still shadow it.
+    /// A light's caster test, without its near plane: casters between light and cascade box still shadow it.
     pub fn intersects_aabb_as_caster(&self, min: Vec3, max: Vec3) -> bool {
         let [left, right, bottom, top, _near, far] = &self.planes;
         test_planes(min, max, &[*left, *right, *bottom, *top, *far])

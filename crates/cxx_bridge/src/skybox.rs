@@ -5,7 +5,7 @@ use std::path::Path;
 
 use glam::Vec3;
 use kataglyphis_assets::skybox::CubemapFaces;
-use kataglyphis_render_core::photo_sun::{photo_sun, sky_yaw};
+use kataglyphis_render_core::photo_sun::{ground_light, photo_sun, sky_yaw};
 
 use crate::{guarded, nothing};
 
@@ -37,6 +37,8 @@ pub mod ffi {
         fn find_photo_sun(size: u32, rgba8: &[u8]) -> PhotoSun;
         /// The yaw about up, in radians, that turns the photo's sun under the light direction (x, y, z).
         fn photo_sky_yaw(sun: PhotoSun, light_x: f32, light_y: f32, light_z: f32) -> f32;
+        /// The radiance of the ground a photo sky stands over, lit by the Sun: its colour times its radiance.
+        fn photo_sky_ground(towards_sun: [f32; 3], sunlight: [f32; 3]) -> [f32; 3];
     }
 }
 
@@ -61,6 +63,14 @@ pub fn photo_sky_yaw(sun: ffi::PhotoSun, light_x: f32, light_y: f32, light_z: f3
                 0.0
             }
         },
+        nothing,
+    )
+}
+
+/// `render_core::photo_sun::ground_light`: the light from below under a photo sky.
+pub fn photo_sky_ground(towards_sun: [f32; 3], sunlight: [f32; 3]) -> [f32; 3] {
+    guarded(
+        || ground_light(Vec3::from_array(towards_sun), Vec3::from_array(sunlight)).to_array(),
         nothing,
     )
 }
@@ -128,6 +138,16 @@ mod tests {
         let sun = find_photo_sun(4, &dim);
         assert!(!sun.found);
         assert_eq!(photo_sky_yaw(sun, 1.0, 0.0, 0.0), 0.0);
+    }
+
+    #[test]
+    fn the_ground_is_lit_by_a_sun_over_it_alone() {
+        let [red, green, blue] = photo_sky_ground([0.0, 2.0, 0.0], [10.0, 5.0, 0.0]);
+        assert!(
+            (red - 3.0 / std::f32::consts::PI).abs() < 1e-6 && (green - 0.5 * red).abs() < 1e-6
+        );
+        assert_eq!(blue, 0.0);
+        assert_eq!(photo_sky_ground([0.0, -1.0, 0.0], [10.0; 3]), [0.0; 3]);
     }
 
     #[test]

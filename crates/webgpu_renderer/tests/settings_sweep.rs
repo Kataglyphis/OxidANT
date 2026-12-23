@@ -5,6 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glam::Vec3;
+use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_webgpu_renderer::render::clouds::CloudSettings;
 use kataglyphis_webgpu_renderer::render::forward::RasterPath;
 use kataglyphis_webgpu_renderer::render::fxaa::FxaaMode;
@@ -119,6 +121,7 @@ fn corner() -> RendererSettings {
             resolution: 4096,
             cascade_count: 3,
             pcf_radius: 5,
+            soft_edges: true,
             punctual: true,
             ..defaults.shadows
         },
@@ -129,6 +132,16 @@ fn corner() -> RendererSettings {
             half_resolution: false,
             shadows: true,
             ..defaults.clouds
+        },
+        atmosphere: AtmosphereSettings {
+            enabled: true,
+            haze: 10.0,
+        },
+        fog: FogSettings {
+            enabled: true,
+            density: 0.95,
+            height: 2.0,
+            glow: 0.9,
         },
         raster_path: RasterPath::Deferred,
         fxaa: FxaaMode::Always,
@@ -167,20 +180,34 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
     RendererSettings {
         render_mode: MODES[(index % 3) as usize],
         raster_path: PATHS[(index / 3 % 2) as usize],
+        temporal: rng.pick(&[false, true]),
         fxaa: rng.pick(&[FxaaMode::Off, FxaaMode::Deferred, FxaaMode::Always]),
         bloom_strength: rng.unit(),
         ssao_strength: rng.unit(),
+        ssao_radius: 0.1 + rng.unit() * 4.9,
+        sun_angular_size: rng.pick(&[0.0, 0.53, 3.0, 10.0]),
         exposure_ev: rng.unit() * 4.0 - 2.0,
         auto_exposure: rng.pick(&[false, true]),
         occlusion_queries_enabled: rng.pick(&[false, true]),
         gpu_culling_enabled: rng.pick(&[false, true]),
         frustum_culling: rng.pick(&[false, true]),
         skybox_enabled: rng.pick(&[false, true]),
+        atmosphere: AtmosphereSettings {
+            enabled: rng.pick(&[false, true]),
+            haze: rng.unit() * 10.0,
+        },
+        fog: FogSettings {
+            enabled: rng.pick(&[false, true]),
+            density: rng.unit(),
+            height: rng.unit() * 2.0,
+            glow: rng.unit(),
+        },
         shadows: ShadowSettings {
             enabled: rng.pick(&[false, true]),
             resolution: rng.pick(&[512, 1024, 2048, 4096]),
             cascade_count: rng.pick(&[1, 2, 3]),
             pcf_radius: rng.pick(&[0, 1, 3, 5]),
+            soft_edges: rng.pick(&[false, true]),
             punctual: rng.pick(&[false, true]),
             ..defaults.shadows
         },

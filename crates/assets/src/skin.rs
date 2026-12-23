@@ -4,6 +4,14 @@ use glam::{Mat3, Mat4, Vec3};
 
 use crate::scene::{CpuSkin, Vertex};
 
+/// The weight below which no joint moves a vertex and its node does, as `forward.slang` draws it.
+const UNWEIGHTED: f32 = 1e-4;
+
+/// Whether joints move `v`; an unweighted vertex follows its primitive's own matrix.
+pub fn is_weighted(v: &Vertex) -> bool {
+    v.weights.iter().sum::<f32>() > UNWEIGHTED
+}
+
 /// Each joint's world matrix times its inverse bind matrix, as the raster's joint buffer holds them.
 pub fn joint_matrices(skin: &CpuSkin, world: &[Mat4]) -> Vec<Mat4> {
     skin.joints
@@ -22,10 +30,10 @@ pub fn joint_matrices(skin: &CpuSkin, world: &[Mat4]) -> Vec<Mat4> {
 
 /// The matrix [`skin_vertex`] moves `v` by: its joints blended by weight, or `node` when unweighted.
 pub fn skin_matrix(v: &Vertex, joints: &[Mat4], node: Mat4) -> Mat4 {
-    let total: f32 = v.weights.iter().sum();
-    if total <= 1e-4 {
+    if !is_weighted(v) {
         return node;
     }
+    let total: f32 = v.weights.iter().sum();
     let mut m = Mat4::ZERO;
     for k in 0..4 {
         let joint = joints

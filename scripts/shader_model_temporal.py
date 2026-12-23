@@ -1,0 +1,188 @@
+"""The f64 model of temporal.slang: a pixel's mean over the frames, reprojected and held to what this frame shows."""
+import math
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+from shader_model import (
+    Num,
+    Real,
+    Vec,
+    below,
+    clamp,
+    dot,
+    each,
+    floor,
+    fullscreen_ndc_to_uv,
+    fullscreen_uv_to_ndc,
+    lerp,
+    mul_mat_vec,
+    real,
+    rmax,
+    rmin,
+    saturate,
+    sqrt,
+    visit,
+)
+from shader_model_post import exposure_luminance
+
+DEVIATIONS = 1.25
+REFUSED = 0.1
+TENSION = 0.6
+HDR_MAX = 65000.0
+
+
+@dataclass
+class Frame:
+    reprojection: Sequence[Vec]
+    jitter: Vec
+    sky_depth: Real
+    frames: Real
+    held: bool
+    exposure: Real
+
+
+@dataclass
+class Texels:
+    """ITemporalTexels: this frame's radiance and depth, and the last picture with its frames in w."""
+
+    color: Callable[[int, int], Vec]
+    depth: Callable[[int, int], Real]
+    last: Callable[[int, int], Vec]
+
+
+def magnitude(x: Real) -> Real:
+    return Real(abs(x.v))
+
+
+def length(v: Vec) -> Real:
+    return sqrt(dot(v, v))
+
+
+def shown(radiance: Vec, exposure: Real) -> Vec:
+    exposed = radiance * exposure
+    return exposed / (1.0 + exposure_luminance(exposed))
+
+
+def radiance(display: Vec, exposure: Real) -> Vec:
+    left = 1.0 - exposure_luminance(display)
+    visit("no radiance shows so" if left.v < 1e-5 else "a shown radiance")
+    return display / (rmax(left, 1e-5) * exposure)
+
+
+def stored(radiance: Vec) -> Vec:
+    """Each channel rounded to a half's eleven significant bits."""
+    def half(channel: Real) -> Real:
+        step = 2.0 ** (math.frexp(channel.v)[1] - 11)
+        return Real(math.floor(channel.v / step + 0.5) * step)
+
+    return each(half, radiance)
+
+
+def ycocg(rgb: Vec) -> Vec:
+    return Vec(dot(rgb, Vec(0.25, 0.5, 0.25)), 0.5 * (rgb.x - rgb.z), dot(rgb, Vec(-0.25, 0.5, -0.25)))
+
+
+def rgb(c: Vec) -> Vec:
+    magenta = c.x - c.z
+    return Vec(magenta + c.y, c.x + c.z, magenta - c.y)
+
+
+def place(frame: Frame, ndc: Vec, depth: Real) -> Vec:
+    seen = ndc - frame.jitter
+    # The sky's depth is exactly the far plane's: no branch margin.
+    sky = depth.v <= 0.0
+    visit("the sky" if sky else "a surface")
+    clip = mul_mat_vec(frame.reprojection, Vec(seen.x, seen.y, frame.sky_depth if sky else depth, 1.0))
+    if not below(0.0, clip.w, "behind the last camera"):
+        visit("behind the last camera")
+        return Vec(2.0, 0.0)
+    return ndc + (clip.xy / clip.w - seen)
+
+
+def clip(history: Vec, mean: Vec, reach: Vec) -> Vec:
+    offset = history - mean
+    units = [magnitude(o) / rmax(r, 1e-4) for o, r in zip(offset.c, reach.c, strict=True)]
+    most = rmax(units[0], rmax(units[1], units[2]))
+    # Both sides meet at 1, so a device may take either there: no branch margin.
+    if most.v > 1.0:
+        visit("a history out of reach")
+        return mean + offset / most
+    visit("a history within reach")
+    return history
+
+
+def frames(before: Real, moved: Real, most: Real) -> Real:
+    kept = saturate(1.0 - moved / REFUSED)
+    visit("a refused history" if kept.v == 0.0 else "all its frames" if kept.v == 1.0 else "some of its frames")
+    return rmin(before * kept + 1.0, most)
+
+
+def history(texels: Texels, at: Vec, size: Sequence[int], exposure: Real) -> Vec:
+    first = each(floor, at - 0.5)
+    f = at - 0.5 - first
+    c = TENSION
+    weights = [c * f * (f * (2.0 - f) - 1.0), 1.0 + f * f * ((2.0 - c) * f - (3.0 - c)),
+               f * (c + f * (3.0 - 2.0 * c - (2.0 - c) * f)), c * f * f * (f - 1.0)]
+    total, spanned, everything, counted = Vec(0.0, 0.0, 0.0), real(0.0), real(0.0), real(0.0)
+    for y in range(4):
+        for x in range(4):
+            middle = (x in (1, 2), y in (1, 2))
+            if not any(middle):
+                continue
+            weight = weights[x].x * weights[y].y
+            texel = [min(max(int(b.v) + o - 1, 0), s - 1) for b, o, s in zip(first.c, (x, y), size, strict=True)]
+            last = texels.last(*texel)
+            total, everything = total + shown(last.xyz, exposure) * weight, everything + weight
+            if all(middle):
+                spanned, counted = spanned + last.w * weight, counted + weight
+    return Vec(*(total / everything).c, spanned / counted)
+
+
+def hdr_safe(color: Vec) -> Vec:
+    return each(lambda c: clamp(c, 0.0, HDR_MAX), color)
+
+
+def neighbourhood(texels: Texels, texel: Sequence[int], size: Sequence[int], exposure: Real) -> tuple[Vec, Vec, Real]:
+    """The mean and the reach of the 3x3 colours around a texel, and the nearest depth."""
+    total, squares, nearest = Vec(0.0, 0.0, 0.0), Vec(0.0, 0.0, 0.0), real(0.0)
+    for y in range(-1, 2):
+        for x in range(-1, 2):
+            other = [min(max(t + o, 0), s - 1) for t, o, s in zip(texel, (x, y), size, strict=True)]
+            around = ycocg(shown(texels.color(*other), exposure))
+            total = total + around
+            squares = squares + around * around
+            nearest = rmax(nearest, texels.depth(*other))
+    mean = total / 9.0
+    spread = squares / 9.0 - mean * mean
+    return mean, each(lambda c: sqrt(rmax(c, 0.0)), spread) * DEVIATIONS, nearest
+
+
+def resolve(texels: Texels, texel: Sequence[int], size: Sequence[int], frame: Frame) -> Vec:
+    color = texels.color(*texel)
+    if frame.frames.v < 1.0:
+        visit("no history")
+        return Vec(*color.c, 1.0)
+    if frame.held:
+        visit("a held picture")
+        last = texels.last(*texel)
+        count = rmin(last.w + 1.0, frame.frames)
+        kept = shown(last.xyz, frame.exposure)
+    else:
+        mean, reach, nearest = neighbourhood(texels, texel, size, frame.exposure)
+        pixels = Vec(*(float(s) for s in size))
+        ndc = fullscreen_uv_to_ndc(Vec(*(float(t) + 0.5 for t in texel)) / pixels)
+        found = place(frame, ndc, nearest)
+        if below(1.0, rmax(magnitude(found.x), magnitude(found.y)), "the last picture's edge"):
+            visit("off the last picture")
+            return Vec(*color.c, 1.0)
+        last = history(texels, fullscreen_ndc_to_uv(found) * pixels, size, frame.exposure)
+        before = ycocg(last.xyz)
+        within = clip(before, mean, reach)
+        count = frames(last.w, length(within - before), frame.frames)
+        kept = rgb(within)
+    resolved = lerp(kept, shown(color, frame.exposure), 1.0 / count)
+    return Vec(*hdr_safe(radiance(resolved, frame.exposure)).c, count)
+
+
+def of(values: Sequence[Num]) -> Vec:
+    return Vec(*values)

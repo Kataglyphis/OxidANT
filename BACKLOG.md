@@ -66,6 +66,11 @@ its open work is here.
       proof in the field. Done when a packaged service answers 502 to a question whose answer panics and keeps
       streaming (`crates/observant/src/ask.rs`, the poisoned-lock recovery and the failed-task reply).
 
+- [ ] **Watch the weekly riscv64 GPU run's 180 minutes** (M, ★★). Four of the last five runs were cut off at the
+      old 120. Run 50570110338 (2026-12-20) had only come to `feature_matrix`, the renderer's twelfth test file.
+      Done when a scheduled run is green; if one hits the limit again, shards split the suites, as
+      BeschleunigerBallett's `run-riscv64-tests.sh` does.
+
 The renderer entries below come from BeschleunigerBallett's bridge and feature plan (2026-11-18; the ids are the
 plan's). Its C++ and bridge work is in BB's `BACKLOG.md`.
 

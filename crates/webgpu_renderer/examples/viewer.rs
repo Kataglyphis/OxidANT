@@ -18,6 +18,7 @@ use kataglyphis_webgpu_renderer::app::library::EMBEDDED_SCENES;
 use kataglyphis_webgpu_renderer::app::loader::load_options_from_env;
 use kataglyphis_webgpu_renderer::asset::gltf_loader::load_gltf_slice_with;
 use kataglyphis_webgpu_renderer::render::forward::ShaderSources;
+use kataglyphis_webgpu_renderer::render::shot;
 use kataglyphis_webgpu_renderer::ui::ModelSource;
 use kataglyphis_webgpu_renderer::{
     AppSignal, GpuContext, HostCaps, Notice, OrbitCamera, StudioApp,
@@ -78,7 +79,7 @@ impl Viewer {
             shader_paths().iter().map(std::fs::read_to_string).collect();
         let files = read
             .ok()
-            .and_then(|files| <[String; 12]>::try_from(files).ok());
+            .and_then(|files| <[String; ShaderSources::FILES.len()]>::try_from(files).ok());
         let Some(files) = files else {
             log::error!("Failed to read shader sources for reload");
             return;
@@ -104,18 +105,15 @@ impl Viewer {
         }
     }
 
-    /// F12: renders one frame offscreen and writes screenshots/NNN.png.
+    /// F12: renders a shot offscreen and writes screenshots/NNN.png.
     fn save_screenshot(&mut self) {
         let Some(app) = self.app.as_mut() else {
             return;
         };
-        let (width, height) = (1920u32, 1080u32);
+        let (width, height) = shot::SIZE;
         // The whole frame: no dock covers an offscreen shot, so the camera must not centre on the free rect.
         let camera = app.full_frame_camera();
-        match app
-            .renderer
-            .render_to_pixels(&app.gpu, width, height, &camera)
-        {
+        match app.renderer.render_shot(&app.gpu, (width, height), &camera) {
             Ok(pixels) => {
                 let dir = std::path::Path::new("screenshots");
                 let _ = std::fs::create_dir_all(dir);

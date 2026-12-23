@@ -5,11 +5,14 @@ import bvh_traverse;
 import camera_ray;
 import cloud_shadow;
 import drawn_sky;
+import fog;
 import gltf_material;
 import path_integrator;
 import photo_sky;
 import punctual_light;
+import scene_depth;
 import sky_model;
+import sky_view;
 import surface_lighting;
 import trace_constants;
 import volumetric_clouds;
@@ -27,9 +30,11 @@ struct TraceFrame
     float4 furnace;          // the white furnace's sky radiance, metallic, roughness; w: 1 when on
     float4x4 view_proj;      // world to clip, the raster's, so a hit's depth is the one raster writes
     uint4 lights;            // punctual light count, 1 when an environment is bound, the prefiltered map's top mip, sky.slang's mode
-    float4 sky_turn;         // x: the photo sky's yaw about up, as sky.slang turns its lookups
+    float4 sky_turn;         // x: the photo sky's yaw about up, which turns its cube and its baked light; y: the sun's angular radius as a tangent, 0 for a hard sun
+    float4 sky_ground;       // rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground
     float4 cloud_shadow_gate; // x: 1 while the clouds shadow the sun, so the map holds this frame's bake
     CloudParams cloud_params; // the clouds as the raster's CloudFrame packs them
+    FogParams fog;
 };
 
 // One dispatch's pixels and samples, bound at a dynamic offset: render::tracer::modes::TraceDispatch.
@@ -54,6 +59,10 @@ struct TraceTile
 [vk::binding(5, 2)] SamplerState tracerIblSampler;
 // The clouds' optical depth towards the sun, cloud_shadow.slang's map; a 1x1 stand-in while the gate is off.
 [vk::binding(6, 2)] Texture2D<float> tracerCloudShadow;
+// The computed sky's table, as the sky pass binds it.
+[vk::binding(7, 2)] Texture2D<float4> tracerSkyView;
+// The share of the sun's light that reaches the fog, as the raster's passes read it; the path tracer traces it instead.
+[vk::binding(8, 2)] Texture3D<float4> tracerFogVolume;
 
 // The pixel this thread shades, or false past the dispatch's rect.
 bool tile_pixel(uint2 thread, out uint2 pixel)
@@ -83,7 +92,7 @@ TraceRay pixel_ray(float2 pixel)
 float ndc_depth(TraceRay ray, TraceHit hit)
 {
     if (hit.instance == TRACE_NO_HIT)
-        return 1.0;
+        return FAR_DEPTH;
     float4 clip = mul(traceFrame.view_proj, float4(ray.origin + ray.direction * hit.t, 1.0));
     return saturate(clip.z / clip.w);
 }
@@ -119,6 +128,14 @@ PunctualLight tracer_punctual(uint index)
         tracerLights[index * 4u + 3u]);
 }
 
+struct TracerSkyViewTexels : ISkyViewTexels
+{
+    float3 texel(int2 at)
+    {
+        return tracerSkyView.Load(int3(at, 0)).rgb;
+    }
+};
+
 // The tracer's IBL maps, read as the forward pass reads its own.
 struct TracerAmbientMaps : IAmbientMaps
 {
@@ -145,12 +162,20 @@ struct TracerCloudShadowTexels : ICloudShadowTexels
     }
 }
 
+struct TracerFogVolume : IFogVolume
+{
+    float sunlit(float3 place)
+    {
+        return tracerFogVolume.SampleLevel(tracerIblSampler, place, 0.0).r;
+    }
+};
+
 // The raster's ambient term, which only the clouds dim, as in every C++ mode: the baked IBL with an environment, else the analytic sky.
 float3 traced_ambient(TracedSurface s, float3 v, float2 energy)
 {
     TracerAmbientMaps maps;
-    float3 ambient = sky_ambient(maps, traceFrame.lights.y != 0u, s.normal, v, s.albedo, s.metallic, s.roughness,
-        surface_f0(s.albedo, s.metallic), energy);
+    float3 ambient = sky_ambient(maps, traceFrame.lights.y != 0u, traceFrame.sky_turn.x, traceFrame.sky_ground.rgb, s.normal, v,
+        s.albedo, s.metallic, s.roughness, surface_f0(s.albedo, s.metallic), energy);
     float clouds = 1.0;
     if (traceFrame.cloud_shadow_gate.x >= 0.5)
     {
@@ -198,13 +223,24 @@ struct TracerScene : ITracedScene
     [ForceInline]
     float3 camera_sky(float3 dir)
     {
-        float3 cube = tracerSkybox.SampleLevel(tracerIblSampler, turn_about_up(dir, traceFrame.sky_turn.x), 0.0).rgb;
-        return drawn_sky(float(traceFrame.lights.w), cube, dir, traceFrame.light_dir.xyz, traceFrame.light_dir.w);
+        float mode = float(traceFrame.lights.w);
+        float3 sun = traceFrame.light_dir.xyz;
+        float3 image;
+        if (sky_is_computed(mode))
+        {
+            TracerSkyViewTexels texels;
+            image = computed_sky(texels, dir, sun, traceFrame.light_radiance.rgb, traceFrame.sky_turn.y);
+        }
+        else
+            image = tracerSkybox.SampleLevel(tracerIblSampler, turn_about_up(dir, traceFrame.sky_turn.x), 0.0).rgb;
+        return drawn_sky(mode, image, dir, sun, traceFrame.light_dir.w);
     }
     [ForceInline]
     float3 bounce_sky(float3 origin, float3 dir)
     {
-        float3 sky = traceFrame.lights.y != 0u ? tracerPrefiltered.SampleLevel(tracerIblSampler, dir, 0.0).rgb : sky_gradient(dir);
+        float3 baked = tracerPrefiltered.SampleLevel(tracerIblSampler, turn_about_up(dir, traceFrame.sky_turn.x), 0.0).rgb
+                       + traceFrame.sky_ground.rgb * share_below_horizon(dir.y, 0.0);
+        float3 sky = traceFrame.lights.y != 0u ? baked : sky_gradient(dir);
         if (traceFrame.cloud_shadow_gate.x >= 0.5)
         {
             TracerCloudShadowTexels texels;
@@ -219,6 +255,11 @@ struct TracerScene : ITracedScene
         return traceFrame.light_dir.xyz;
     }
     [ForceInline]
+    float sun_tan_radius()
+    {
+        return traceFrame.sky_turn.y;
+    }
+
     float3 sun_radiance()
     {
         return traceFrame.light_radiance.rgb;
@@ -230,6 +271,10 @@ struct TracerScene : ITracedScene
             return 1.0;
         TracerCloudShadowTexels texels;
         return cloud_sun_transmittance(texels, cloud_unpack(traceFrame.cloud_params), traceFrame.light_dir.xyz, position);
+    }
+    Fog fog()
+    {
+        return fog_unpack(traceFrame.fog);
     }
     [ForceInline]
     uint punctual_count()

@@ -19,6 +19,8 @@ pub enum TimedPass {
     PunctualShadows,
     /// The clouds' sun-space optical depth (one compute pass; each frame the wind blows, else when clouds or sun move).
     CloudShadow,
+    /// The sun's light in the fog over the view, from the cascades and the clouds' shadow (one compute pass; only with fog on).
+    FogVolume,
     /// The scene draw: the one of `Forward`, `GBuffer` + `DeferredLighting`, `RayTrace` or `PathTrace` that ran.
     /// No stamps of its own: it spans its nested scopes, from the first one's begin to the last one's end.
     Main,
@@ -35,6 +37,8 @@ pub enum TimedPass {
     PathTrace,
     /// The occlusion-query box pass (only with culling on); its cost is what the cull must beat.
     OcclusionCull,
+    /// The frame's picture into the mean of the last ones (one render pass; only with temporal anti-aliasing on).
+    Temporal,
     /// Histogram clear plus build (two compute passes).
     Histogram,
     /// Histogram -> adapted exposure reduction (one compute pass).
@@ -54,11 +58,12 @@ pub enum TimedPass {
 impl TimedPass {
     /// Every pass in record order, `Main` before the scopes it spans: a raster frame's skip the traced passes, a
     /// traced frame's skip shadows to SSAO. Iteration order is the reporting order.
-    pub const ALL: [TimedPass; 18] = [
+    pub const ALL: [TimedPass; 20] = [
         TimedPass::DrawCull,
         TimedPass::ShadowCascades,
         TimedPass::PunctualShadows,
         TimedPass::CloudShadow,
+        TimedPass::FogVolume,
         TimedPass::Main,
         TimedPass::GBuffer,
         TimedPass::Ssao,
@@ -67,9 +72,10 @@ impl TimedPass {
         TimedPass::RayTrace,
         TimedPass::PathTrace,
         TimedPass::OcclusionCull,
+        TimedPass::Clouds,
+        TimedPass::Temporal,
         TimedPass::Histogram,
         TimedPass::ExposureReduce,
-        TimedPass::Clouds,
         TimedPass::Bloom,
         TimedPass::Tonemap,
         TimedPass::Fxaa,
@@ -81,6 +87,7 @@ impl TimedPass {
             TimedPass::ShadowCascades => "ShadowCascades",
             TimedPass::PunctualShadows => "PunctualShadows",
             TimedPass::CloudShadow => "CloudShadow",
+            TimedPass::FogVolume => "FogVolume",
             TimedPass::Main => "Main",
             TimedPass::Forward => "Forward",
             TimedPass::OcclusionCull => "OcclusionCull",
@@ -92,6 +99,7 @@ impl TimedPass {
             TimedPass::GBuffer => "GBuffer",
             TimedPass::DeferredLighting => "DeferredLighting",
             TimedPass::Clouds => "Clouds",
+            TimedPass::Temporal => "Temporal",
             TimedPass::RayTrace => "RayTrace",
             TimedPass::PathTrace => "PathTrace",
             TimedPass::Fxaa => "Fxaa",
@@ -106,6 +114,7 @@ impl TimedPass {
             TimedPass::ShadowCascades => "Shadow cascades",
             TimedPass::PunctualShadows => "Point/spot shadows",
             TimedPass::CloudShadow => "Cloud shadow",
+            TimedPass::FogVolume => "Fog volume",
             TimedPass::Main => "Main (raster/traced)",
             TimedPass::Forward => "  Forward + sky",
             TimedPass::OcclusionCull => "Occlusion cull",
@@ -117,6 +126,7 @@ impl TimedPass {
             TimedPass::GBuffer => "  G-buffer",
             TimedPass::DeferredLighting => "  Lighting + sky",
             TimedPass::Clouds => "Clouds",
+            TimedPass::Temporal => "Temporal AA",
             TimedPass::RayTrace => "  Ray trace + sky",
             TimedPass::PathTrace => "  Path trace",
             TimedPass::Fxaa => "FXAA",
@@ -162,6 +172,8 @@ impl TimedPass {
             TimedPass::PunctualShadows => 15,
             TimedPass::Main => 16,
             TimedPass::CloudShadow => 17,
+            TimedPass::Temporal => 18,
+            TimedPass::FogVolume => 19,
         }
     }
 }
@@ -722,7 +734,7 @@ mod tests {
     }
 
     /// The C++ engine's `GPU_TIMED_PASS_EXPORT_NAMES` it shares with this renderer, each with its parent.
-    const CPP_SHARED_SCOPES: [(&str, Option<&str>); 10] = [
+    const CPP_SHARED_SCOPES: [(&str, Option<&str>); 11] = [
         ("Clouds", None),
         ("ShadowCascades", None),
         ("Main", None),
@@ -733,6 +745,7 @@ mod tests {
         ("PathTrace", Some("Main")),
         ("PunctualShadows", None),
         ("Fxaa", None),
+        ("Temporal", None),
     ];
 
     #[test]

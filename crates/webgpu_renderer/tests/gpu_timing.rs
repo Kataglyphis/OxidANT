@@ -74,12 +74,16 @@ fn ms(timings: &[(&str, f32)], name: &str) -> Option<f32> {
     timings.iter().find(|(n, _)| *n == name).map(|(_, ms)| *ms)
 }
 
-/// The passes `path` records with occlusion culling, the histogram and the clouds on: all but the other path's and the traced modes'.
-/// FXAA at its default, Always, filters both paths.
+/// The passes `path` records with occlusion culling, the histogram, the clouds and the fog on: all but the other path's and the traced modes'.
+/// The deferred run has temporal anti-aliasing on, which takes FXAA's place; the forward one FXAA at its default, Always.
 fn passes_of(path: RasterPath) -> Vec<TimedPass> {
     let other: &[TimedPass] = match path {
-        RasterPath::Forward => &[TimedPass::GBuffer, TimedPass::DeferredLighting],
-        RasterPath::Deferred => &[TimedPass::Forward],
+        RasterPath::Forward => &[
+            TimedPass::GBuffer,
+            TimedPass::DeferredLighting,
+            TimedPass::Temporal,
+        ],
+        RasterPath::Deferred => &[TimedPass::Forward, TimedPass::Fxaa],
     };
     TimedPass::ALL
         .into_iter()
@@ -90,24 +94,28 @@ fn passes_of(path: RasterPath) -> Vec<TimedPass> {
         .collect()
 }
 
-/// 64 frames of the lit cube on `path` with every optional pass on, then the averaged timings.
-fn measured_timings(gpu: &GpuContext, path: RasterPath) -> Vec<(&'static str, f32)> {
+/// 64 frames of the lit cube on `path` with every optional pass on: the averaged timings, and the milliseconds the frames took.
+fn measured_timings(gpu: &GpuContext, path: RasterPath) -> (Vec<(&'static str, f32)>, f32) {
     let mut renderer = ForwardRenderer::new(gpu, 256, 256);
     assert!(
         renderer.enable_gpu_timing(gpu),
         "the adapter reports TIMESTAMP_QUERY, so enabling must succeed"
     );
     renderer.upload_scene(gpu, &lit_cube());
-    // Occlusion cull, the histogram and the clouds only record when enabled, and every pass must report.
+    // Occlusion cull, the histogram, the clouds and the fog only record when enabled, and every pass must report.
     renderer.occlusion_queries_enabled = true;
     renderer.auto_exposure = true;
     renderer.clouds.enabled = true;
+    renderer.fog.enabled = true;
     // The deferred run times the half-resolution march and its upsample as one Clouds span, forward the full march.
     renderer.clouds.half_resolution = path == RasterPath::Deferred;
     renderer.raster_path = path;
+    renderer.temporal = path == RasterPath::Deferred;
     // Enough frames to clear the async readback latency and fill the averaging window.
+    let start = std::time::Instant::now();
     render_frames(gpu, &mut renderer, (256, 256), 64);
-    renderer.gpu_timings_ms()
+    let took = start.elapsed().as_secs_f32() * 1e3;
+    (renderer.gpu_timings_ms(), took)
 }
 
 #[test]
@@ -119,7 +127,7 @@ fn every_pass_reports_a_finite_non_negative_duration() {
         return;
     }
     for path in RasterPath::ALL {
-        let timings = measured_timings(&gpu, path);
+        let (timings, took) = measured_timings(&gpu, path);
         let expected = passes_of(path);
         assert_eq!(
             timings.len(),
@@ -130,8 +138,11 @@ fn every_pass_reports_a_finite_non_negative_duration() {
             assert_eq!(*name, pass.name(), "passes must report in record order");
             assert!(ms.is_finite(), "{name} reported a non-finite duration");
             assert!(*ms >= 0.0, "{name} reported a negative duration {ms}");
-            // Over a second for a 256x256 cube means wrong tick scaling, not a slow GPU.
-            assert!(*ms < 1000.0, "{name} reported an implausible {ms} ms");
+            // Every frame is waited for, so a pass that outlasts them all has its ticks scaled wrongly, on a machine of any speed.
+            assert!(
+                *ms < took,
+                "{name} reported {ms} ms of the {took} ms that all frames took"
+            );
             eprintln!("{path:?} {name}: {ms:.4} ms");
         }
         // Main has no stamps of its own: it spans the scopes that drew, gaps between them included.

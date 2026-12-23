@@ -25,8 +25,11 @@ pub struct ShadowSettings {
     pub resolution: u32,
     /// 1 to [`CASCADE_COUNT`]; a change reallocates the maps.
     pub cascade_count: u32,
-    /// (2r+1)^2 comparison taps, each a bilinear 2x2 PCF; 0 gives hard edges.
+    /// The least an edge is softened, in texels to each side; a sun with a size softens it further.
     pub pcf_radius: u32,
+    /// Whether an edge spreads with the distance to its caster, as the sun's size has it: up to 56 reads of the maps a
+    /// pixel. A shadow ray always takes the sun's size.
+    pub soft_edges: bool,
     /// How dark shadowed areas get: 0 leaves them lit, 1 takes all of the sun away.
     pub strength: f32,
     /// How far from the camera the cascades reach, along its view axis.
@@ -44,6 +47,7 @@ impl Default for ShadowSettings {
             resolution: 2048,
             cascade_count: CASCADE_COUNT as u32,
             pcf_radius: 2,
+            soft_edges: true,
             strength: 0.65,
             distance: DEFAULT_SHADOW_DISTANCE,
             split_lambda: 0.0,
@@ -64,6 +68,7 @@ impl ShadowSettings {
             resolution: nearest_resolution(self.resolution),
             cascade_count: self.cascade_count.clamp(1, CASCADE_COUNT as u32),
             pcf_radius: self.pcf_radius.min(MAX_PCF_RADIUS),
+            soft_edges: self.soft_edges,
             strength: within(finite(self.strength, defaults.strength), &STRENGTH_RANGE),
             distance: within(
                 finite(self.distance, defaults.distance),
@@ -107,6 +112,7 @@ mod tests {
         assert_eq!(settings.resolution, 2048);
         assert_eq!(settings.cascade_count, 3);
         assert_eq!(settings.pcf_radius, 2);
+        assert!(settings.soft_edges);
         assert_eq!(settings.strength, 0.65);
         assert_eq!(settings.distance, 60.0);
         assert_eq!(settings.split_lambda, 0.0);
@@ -122,6 +128,7 @@ mod tests {
             resolution: 3000,
             cascade_count: 9,
             pcf_radius: 40,
+            soft_edges: false,
             strength: f32::NAN,
             distance: 0.5,
             split_lambda: 7.0,
@@ -137,7 +144,10 @@ mod tests {
         );
         assert_eq!(wild.distance, 5.0);
         assert_eq!(wild.split_lambda, 1.0);
-        assert!(!wild.punctual, "the switch passes through");
+        assert!(
+            !wild.punctual && !wild.soft_edges,
+            "a switch passes through"
+        );
         let none = ShadowSettings {
             cascade_count: 0,
             resolution: 1,

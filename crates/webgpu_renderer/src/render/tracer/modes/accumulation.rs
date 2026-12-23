@@ -1,6 +1,7 @@
 //! When the path tracer's running mean starts over: the C++ `PathTracingHistoryKey`, plus what the C++ resets elsewhere.
 
 use glam::{Mat4, Vec3, Vec4};
+use kataglyphis_render_core::fog::FogParams;
 
 use super::settings::TraceSettings;
 use crate::render::clouds::{cloud_shadow_inputs, CloudParams, CloudSettings};
@@ -17,6 +18,8 @@ pub struct AccumulationKey {
     pub light_dir: Vec3,
     /// Colour and intensity: the sun's radiance and the sky's sun disk.
     pub light_color_intensity: Vec4,
+    /// How wide the sun is, as the tangent of its angular radius.
+    pub sun_tan_radius: f32,
     /// How strongly the sky lights a path: the raster's ambient strength times its environment intensity.
     pub sky_light: f32,
     pub settings: TraceSettings,
@@ -30,6 +33,7 @@ pub struct AccumulationKey {
     pub sky: (u64, u32),
     /// The clouds that shadow the sun, [`cloud_shadow_shape`]'s; `None` while they cast no shadow.
     pub clouds: Option<CloudParams>,
+    pub fog: FogParams,
 }
 
 /// The clouds as the sun's shadow depends on them, the wind left out: under wind the mean averages the moving shadow.
@@ -72,7 +76,7 @@ impl Accumulation {
 
 #[cfg(test)]
 mod tests {
-    use kataglyphis_render_core::sun::SunSettings;
+    use kataglyphis_render_core::sun::{tan_radius, SunSettings};
 
     use super::*;
     use crate::render::tracer::modes::settings::FurnaceSettings;
@@ -85,6 +89,7 @@ mod tests {
             size: (64, 48),
             light_dir: sun.direction,
             light_color_intensity: sun.light_color_intensity(),
+            sun_tan_radius: tan_radius(sun.angular_size),
             sky_light: sun.ambient,
             settings: TraceSettings::default(),
             scene: 1,
@@ -92,6 +97,7 @@ mod tests {
             environment: 0,
             sky: (0, 0),
             clouds: None,
+            fog: FogParams::default(),
         }
     }
 
@@ -115,12 +121,13 @@ mod tests {
 
     #[test]
     fn every_premise_of_the_mean_starts_it_over() {
-        let edits: [fn(&mut AccumulationKey); 16] = [
+        let edits: [fn(&mut AccumulationKey); 18] = [
             |k| k.view_proj = Mat4::from_translation(Vec3::X * 1e-3),
             |k| k.eye.x += 1e-3,
             |k| k.size.0 += 1,
             |k| k.light_dir.z += 0.01,
             |k| k.light_color_intensity.w -= 1.0,
+            |k| k.sun_tan_radius = 0.0,
             |k| k.sky_light = 1.0,
             |k| k.settings.samples_per_pixel = 4,
             |k| k.settings.max_bounces = 1,
@@ -136,6 +143,7 @@ mod tests {
                 denser.density = 0.9;
                 k.clouds = cloud_shadow_shape(&denser);
             },
+            |k| k.fog.air[0] = 0.1,
         ];
         let base = key();
         for edit in edits {

@@ -3,11 +3,14 @@
 
 use super::frame::FrameView;
 use super::primitive::GpuPrimitive;
-use super::{ForwardRenderer, DEPTH_FORMAT, HDR_FORMAT, MSAA_SAMPLE_COUNT};
+use super::{
+    ForwardRenderer, DEPTH_FORMAT, HDR_FORMAT, MSAA_SAMPLE_COUNT, NEARER, NEARER_OR_LEVEL,
+};
 use crate::render::bind_layout;
 use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
 use crate::scene::{InstanceRaw, Vertex, VertexLayout as _};
+use kataglyphis_render_core::lens::FAR_DEPTH;
 
 /// Where the sky's background starts before anything draws, in both raster paths.
 pub(super) const HDR_CLEAR: wgpu::Color = wgpu::Color {
@@ -208,7 +211,7 @@ impl ForwardRenderer {
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: self.targets.view(Resource::PrepassDepth),
                 depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
+                    load: wgpu::LoadOp::Clear(FAR_DEPTH),
                     store: wgpu::StoreOp::Store,
                 }),
                 stencil_ops: None,
@@ -239,7 +242,7 @@ impl ForwardRenderer {
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: self.targets.view(Resource::DepthMsaa),
                 depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
+                    load: wgpu::LoadOp::Clear(FAR_DEPTH),
                     // Not Discard: the depth resolve is a later, separate pass that reads this.
                     store: wgpu::StoreOp::Store,
                 }),
@@ -461,7 +464,7 @@ pub(super) struct SceneTargets<'a> {
 }
 
 impl<'a> SceneTargets<'a> {
-    /// Writes depth; a depth tie goes to the last draw (`LessEqual`), as in the C++ renderer.
+    /// Writes depth; a depth tie goes to the last draw, as in the C++ renderer.
     pub(super) fn opaque(
         fragment: &'a str,
         targets: &'a [Option<wgpu::ColorTargetState>],
@@ -471,12 +474,12 @@ impl<'a> SceneTargets<'a> {
             fragment,
             targets,
             depth_write: true,
-            depth_compare: wgpu::CompareFunction::LessEqual,
+            depth_compare: NEARER_OR_LEVEL,
             samples,
         }
     }
 
-    /// No depth writes; strictly in front of the opaque depth (`Less`), as BLEND is in the C++ renderer.
+    /// No depth writes; strictly in front of the opaque depth, as BLEND is in the C++ renderer.
     pub(super) fn blended(
         fragment: &'a str,
         targets: &'a [Option<wgpu::ColorTargetState>],
@@ -486,7 +489,7 @@ impl<'a> SceneTargets<'a> {
             fragment,
             targets,
             depth_write: false,
-            depth_compare: wgpu::CompareFunction::Less,
+            depth_compare: NEARER,
             samples,
         }
     }

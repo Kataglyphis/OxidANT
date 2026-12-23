@@ -3,6 +3,7 @@ use super::*;
 use glam::camera::rh::proj::directx as clip;
 use glam::camera::rh::view::look_at_mat4;
 
+use crate::lens::FAR_DEPTH;
 use crate::orbit_camera::OrbitCamera;
 use crate::shader_limits::MAX_PUNCTUAL_LIGHTS;
 use crate::viewport::SceneViewport;
@@ -406,7 +407,7 @@ fn shading_tile(camera: &OrbitCamera, width: u32, height: u32, p: Vec3) -> Optio
     let depth = -(camera.view().transform_point3(p)).z;
     let clip = camera.view_projection(aspect) * p.extend(1.0);
     let ndc = clip.xyz() / clip.w;
-    if depth <= camera.near || ndc.z > 1.0 || ndc.x.abs() >= 1.0 || ndc.y.abs() >= 1.0 {
+    if depth <= camera.near || ndc.z < FAR_DEPTH || ndc.x.abs() >= 1.0 || ndc.y.abs() >= 1.0 {
         return None;
     }
     let px = ((ndc.x * 0.5 + 0.5) * width as f32) as u32;

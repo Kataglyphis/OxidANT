@@ -360,6 +360,12 @@ pub fn set_demo_view(mode: &str, path: &str, clouds: bool) -> Result<(), JsValue
     with_app(|app| app.apply_demo_view(view))
 }
 
+/// The browser test's effects, which no default draws: the computed sky, height fog and temporal anti-aliasing.
+#[wasm_bindgen]
+pub fn set_demo_effects(on: bool) -> Result<(), JsValue> {
+    with_app(|app| app.apply_demo_effects(on))
+}
+
 /// The browser test's camera: the orbit's yaw and pitch in degrees; the spin stops.
 #[wasm_bindgen]
 pub fn set_demo_camera(yaw_deg: f32, pitch_deg: f32) -> Result<(), JsValue> {
@@ -372,7 +378,7 @@ pub fn set_demo_render_scale(scale: f32) -> Result<(), JsValue> {
     with_app(|app| app.apply_demo_render_scale(scale))?.map_err(|e| JsValue::from_str(&e))
 }
 
-/// What the demo draws now: `{drawn, picked, path, clouds, skybox, fxaa, trace, detail, samples, viewport,`
+/// What the demo draws now: `{drawn, picked, path, clouds, skybox, fxaa, effects, trace, detail, samples, viewport,`
 /// `model, loading, progress, notice, layout, touch, menu_height, auto_scale, scale, camera: {yaw, pitch, radius, target}}`.
 #[wasm_bindgen]
 pub fn demo_view() -> Result<JsValue, JsValue> {

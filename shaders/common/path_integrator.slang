@@ -2,8 +2,10 @@
 
 import brdf;
 import constants;
+import fog;
 import path_estimator;
 import punctual_light;
+import sun_disk;
 import surface_lighting;
 import trace_constants;
 
@@ -50,11 +52,15 @@ interface ITracedScene
     float3 camera_sky(float3 dir);
     // What a bounce from `origin` that misses gets: the raster's ambient sky, scaled, through the clouds.
     float3 bounce_sky(float3 origin, float3 dir);
-    // Towards the sun, unit.
+    // Towards the middle of the sun, unit.
     float3 sun_direction();
+    // The tangent of the sun's angular radius; 0 for a hard sun.
+    float sun_tan_radius();
     float3 sun_radiance();
     // The share of the sun's light the clouds let through to `position`: 1 without clouds.
     float sun_transmittance(float3 position);
+    // The fog the camera looks through; its density is 0 without one.
+    Fog fog();
     uint punctual_count();
     PunctualLight punctual(uint index);
     bool furnace_on();
@@ -95,10 +101,20 @@ LightSample sun_sample(TracedSurface s, float3 v, float2 energy, float3 l, float
     return o;
 }
 
-// The scene's sun at the surface, dimmed by the clouds between them before its shadow ray.
-LightSample sun_light_sample<S : ITracedScene>(S scene, TracedSurface s, float3 v, float2 energy)
+// The scene's sun at the surface, seen along `l`, dimmed by the clouds between them before its shadow ray.
+LightSample sun_light_sample<S : ITracedScene>(S scene, TracedSurface s, float3 v, float2 energy, float3 l)
 {
-    return sun_sample(s, v, energy, scene.sun_direction(), scene.sun_radiance() * scene.sun_transmittance(s.position));
+    return sun_sample(s, v, energy, l, scene.sun_radiance() * scene.sun_transmittance(s.position));
+}
+
+// Towards a random point of the scene's sun; a hard one draws no number, so its paths stay the ones they were.
+float3 drawn_sun_direction<S : ITracedScene>(S scene, inout PathRng rng)
+{
+    float3 l = scene.sun_direction();
+    float tan_radius = scene.sun_tan_radius();
+    if (tan_radius > 0.0)
+        l = sun_disk_direction(l, tan_radius, unit_disk_point(rng_next_pair(rng)));
+    return l;
 }
 
 // A punctual light as punctual_lighting lights it, its shadow ray stopping short of the light.
@@ -162,16 +178,67 @@ LightSample picked_punctual_sample<S : ITracedScene>(S scene, TracedSurface s, f
     return picked;
 }
 
-// The sun and one punctual light, each through a shadow ray; the furnace has a uniform sky and no lights.
-float3 next_event<S : ITracedScene>(S scene, TracedSurface s, float3 v, float2 energy, inout PathRng rng)
+// What the fog before a camera ray's end does to the picture.
+struct PathFog
+{
+    float left;          // the share of the light from the ray's end that still reaches the eye
+    float3 sky;          // the sky's light the fog sends there
+    TracedSurface point; // a point of the fog, drawn by the light it sends; nothing but its position counts
+    LightSample sun;     // the sun's light that point stands for, before its shadow ray
+};
+
+PathFog no_path_fog()
+{
+    PathFog o;
+    o.left = 1.0;
+    o.sky = float3(0.0);
+    o.point = no_surface();
+    o.sun = unlit_sample();
+    return o;
+}
+
+// The scene's fog along a camera ray to the surface at `position`, or to the sky. It draws no number without fog.
+PathFog path_fog<S : ITracedScene>(S scene, float3 dir, bool hit, float3 position, inout PathRng rng)
+{
+    PathFog o = no_path_fog();
+    Fog fog = scene.fog();
+    if (fog.density <= 0.0 || scene.furnace_on())
+        return o;
+    float distance = hit ? dot(position - fog.eye, dir) : fog_sky_distance(fog);
+    o.left = exp(-fog_optical_depth(fog, dir.y, distance));
+    o.sky = fog.sky * (1.0 - o.left);
+    o.point.position = fog.eye + dir * fog_drawn_distance(fog, dir.y, distance, rng_next(rng));
+    o.sun.l = drawn_sun_direction(scene, rng);
+    o.sun.distance = TRACE_TMAX;
+    // The disk's middle glows, as in the raster modes; its points only decide how much of it the fog sees.
+    o.sun.radiance = fog_glow(fog, dir) * ((1.0 - o.left) * scene.sun_transmittance(o.point.position));
+    return o;
+}
+
+// The sun and one punctual light on a surface and the sun in the fog before it, a shadow ray each; none in the furnace.
+float3 next_event<S : ITracedScene>(S scene, TracedSurface s, bool takes_light, float3 v, float2 energy, float3 throughput,
+    PathFog fog, inout PathRng rng)
 {
     if (scene.furnace_on())
         return float3(0.0);
-    LightSample lights[2] = { sun_light_sample(scene, s, v, energy), picked_punctual_sample(scene, s, v, energy, rng) };
+    LightSample lights[3] = { unlit_sample(), unlit_sample(), fog.sun };
+    if (takes_light)
+    {
+        float3 to_sun = drawn_sun_direction(scene, rng);
+        lights[0] = sun_light_sample(scene, s, v, energy, to_sun);
+        lights[1] = picked_punctual_sample(scene, s, v, energy, rng);
+        lights[0].radiance *= throughput;
+        lights[1].radiance *= throughput;
+    }
     float3 lit = float3(0.0);
     // One shadow-ray call site in a loop: SwiftShader inlines a whole traversal per call site, and compiles for minutes.
-    for (uint i = 0u; i < 2u; i++)
-        lit += shadowed(scene, s, lights[i]);
+    for (uint i = 0u; i < 3u; i++)
+    {
+        TracedSurface from = s;
+        if (i == 2u)
+            from = fog.point;
+        lit += shadowed(scene, from, lights[i]);
+    }
     return lit;
 }
 
@@ -245,26 +312,28 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
             ray = camera;
             continue;
         }
-        if (!hit)
-        {
-            radiance += throughput * path_miss(scene, ray.origin, ray.direction, bounce);
-            break;
-        }
         if (scene.furnace_on())
             s = furnace_surface(scene, s);
-        // KHR_materials_unlit ends the path at its albedo; emission joins before this surface absorbs.
-        if (s.unlit)
-        {
-            radiance += throughput * s.albedo;
-            break;
-        }
+        PathFog fog = no_path_fog();
+        // Scattered once, and only on the way to the eye: no bounce passes fog.
+        if (bounce == 0u)
+            fog = path_fog(scene, ray.direction, hit, s.position, rng);
+        radiance += fog.sky;
+        throughput *= fog.left;
+        // KHR_materials_unlit ends the path at its albedo, a miss at the sky; emission joins before this surface absorbs.
+        bool ends = !hit || s.unlit;
+        float3 own = s.unlit ? s.albedo : s.emissive;
+        if (!hit)
+            own = path_miss(scene, ray.origin, ray.direction, bounce);
         float3 v = -ray.direction;
         // A normal tilted away from the viewer leaves no lobe to shade, so the face normal shades; raster has no such rule.
         if (dot(s.normal, v) < 1e-4)
             s.normal = s.face_normal;
         // The fit once per hit: both lights and the bounce share it.
         float2 energy = ggx_energy(dot(s.normal, v), s.roughness);
-        radiance += throughput * (s.emissive + next_event(scene, s, v, energy, rng));
+        radiance += throughput * own + next_event(scene, s, !ends, v, energy, throughput, fog, rng);
+        if (ends)
+            break;
         Bounce next = sample_bounce(s.normal, s.face_normal, v, s.albedo, s.metallic, s.roughness, energy, rng);
         if (all(next.weight == float3(0.0)))
             break;

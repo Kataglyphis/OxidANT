@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
+use kataglyphis_render_core::lens::FAR_DEPTH;
 use kataglyphis_webgpu_renderer::asset::skybox::CubemapFaces;
 use kataglyphis_webgpu_renderer::render::clouds::CloudSettings;
 use kataglyphis_webgpu_renderer::render::forward::{RasterPath, SkyMode};
@@ -233,6 +234,8 @@ fn the_pcf_radius_widens_the_deferred_penumbra_as_it_widens_forwards() {
     let scene = scene("cube_on_plane.gltf");
     for path in RasterPath::ALL {
         let mut renderer = shadowed(&gpu, &scene, path);
+        // A sun with a size would soften the edges at radius 0 too.
+        renderer.sun_angular_size = 0.0;
         let mut frames = Vec::new();
         let mut counts = Vec::new();
         for radius in [0, 5] {
@@ -643,11 +646,20 @@ fn culling_counts_the_same_on_both_paths_with_frustum_culling_on_and_off() {
 }
 
 /// The passes `mode` records with every optional pass on: a raster path all but the other path's and the traced
-/// passes; a traced mode Main, its kernel through the resolve and the post chain without SSAO. FXAA as `fxaa` decides.
-fn passes_in((path, mode): (RasterPath, RenderMode), fxaa: FxaaMode) -> Vec<&'static str> {
+/// passes; a traced mode Main, its kernel through the resolve and the post chain without SSAO. The path tracer has a mean
+/// and shafts of its own; elsewhere the temporal mean runs in place of FXAA, which else runs as `fxaa` decides, and the
+/// fog fills its volume, on a ray-traced frame from cascades culled and drawn for it alone.
+fn passes_in(
+    (path, mode): (RasterPath, RenderMode),
+    temporal_and_fog: bool,
+    fxaa: FxaaMode,
+) -> Vec<&'static str> {
     let deferred_raster = mode == RenderMode::Raster && path == RasterPath::Deferred;
+    let resolves = temporal_and_fog && mode != RenderMode::PathTraced;
     let runs = |pass: &TimedPass| match (mode, pass) {
-        (_, TimedPass::Fxaa) => fxaa.filters(deferred_raster),
+        (_, TimedPass::Temporal | TimedPass::FogVolume)
+        | (RenderMode::RayTraced, TimedPass::DrawCull | TimedPass::ShadowCascades) => resolves,
+        (_, TimedPass::Fxaa) => !resolves && fxaa.filters(deferred_raster),
         (RenderMode::Raster, TimedPass::GBuffer | TimedPass::DeferredLighting) => {
             path == RasterPath::Deferred
         }
@@ -709,12 +721,15 @@ fn each_path_and_mode_reports_exactly_the_passes_it_runs_with_every_feature_on()
         renderer.occlusion_queries_enabled = true;
         renderer.auto_exposure = true;
         renderer.clouds.enabled = true;
+        renderer.temporal = true;
+        renderer.fog.enabled = true;
         renderer.fxaa = FxaaMode::Always;
         renderer.shadows.cascade_count = 2;
         renderer.set_skybox(&gpu, &CubemapFaces::solid(FACES));
         renderer.model_transform.position = Vec3::new(0.5, 0.0, 0.0);
         let reported = timed(&gpu, &mut renderer);
-        assert_eq!(reported, passes_in(mode, FxaaMode::Always), "{mode:?}");
+        let expected = passes_in(mode, true, FxaaMode::Always);
+        assert_eq!(reported, expected, "{mode:?}");
     }
 }
 
@@ -804,7 +819,7 @@ fn depth_gap(traced: &[f32], reference: &[f32]) -> (f32, usize) {
     let mut worst = 0.0f32;
     let mut coverage = 0;
     for (t, r) in traced.iter().zip(reference) {
-        match (*t < 1.0, *r < 1.0) {
+        match (*t > FAR_DEPTH, *r > FAR_DEPTH) {
             (true, true) => worst = worst.max((t - r).abs()),
             (false, false) => {}
             _ => coverage += 1,
@@ -814,7 +829,7 @@ fn depth_gap(traced: &[f32], reference: &[f32]) -> (f32, usize) {
 }
 
 /// The traced kernels write the primary hit's NDC depth as raytrace.rgen.slang and path_tracing.slang do: the depth
-/// raster writes for the same surface, and 1 where nothing is hit.
+/// raster writes for the same surface, and the far plane's where nothing is hit.
 #[test]
 fn the_traced_depth_is_the_raster_depth_on_a_simple_scene() {
     let Some(gpu) = GpuContext::headless_or_skip() else {
@@ -836,7 +851,7 @@ fn the_traced_depth_is_the_raster_depth_on_a_simple_scene() {
         render_once(&gpu, &mut renderer, &side);
         renderer.read_depth_target(&gpu).expect("depth readback")
     });
-    let sky = depths[0].iter().filter(|d| **d == 1.0).count();
+    let sky = depths[0].iter().filter(|d| **d == FAR_DEPTH).count();
     assert!(
         sky > PIXELS / 10 && sky < PIXELS * 9 / 10,
         "the view must hold sky and geometry: {sky} sky px"
@@ -1115,7 +1130,7 @@ fn the_timings_follow_every_switch_of_mode_and_path_within_four_frames() {
         let fxaa = renderer.fxaa;
         assert_eq!(
             reported,
-            passes_in(mode, fxaa),
+            passes_in(mode, false, fxaa),
             "after switching to {mode:?}"
         );
     }
@@ -1123,7 +1138,8 @@ fn the_timings_follow_every_switch_of_mode_and_path_within_four_frames() {
     (renderer.raster_path, renderer.render_mode) = MODES[1];
     renderer.fxaa = FxaaMode::Off;
     let reported = timed_after(&gpu, &mut renderer, 4);
-    assert_eq!(reported, passes_in(MODES[1], FxaaMode::Off), "FXAA off");
+    let expected = passes_in(MODES[1], false, FxaaMode::Off);
+    assert_eq!(reported, expected, "FXAA off");
 }
 
 /// Whether the ray from `origin` along `dir` passes through the box around `centre`, shrunk (or grown, if negative)
@@ -1178,7 +1194,7 @@ fn cloud_shadow_cores(
         let x = ((pixel % SIZE as usize) as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0;
         let y = 1.0 - ((pixel / SIZE as usize) as f32 + 0.5) / SIZE as f32 * 2.0;
         let world = clip_to_world.project_point3(Vec3::new(x, y, d));
-        if d >= 1.0
+        if d <= FAR_DEPTH
             || world.y.abs() > 0.02
             || ray_hits_box(world, sun, CUBE_CENTRE, CUBE_HALF, -0.2)
         {
@@ -1311,7 +1327,7 @@ fn ground_under_the_cloud(
             CLOUD_SHADOW_HALF,
             -0.2,
         );
-        (*d < 1.0 && world.y.abs() < 0.02 && covered && !seen_through).then_some(pixel)
+        (*d > FAR_DEPTH && world.y.abs() < 0.02 && covered && !seen_through).then_some(pixel)
     };
     depth.iter().enumerate().filter_map(under).collect()
 }
@@ -1408,7 +1424,7 @@ fn an_opaque_cloud_shadow_matches_a_cascade_shadow() {
                 let x = ((pixel % SIZE as usize) as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0;
                 let y = 1.0 - ((pixel / SIZE as usize) as f32 + 0.5) / SIZE as f32 * 2.0;
                 let world = clip_to_world.project_point3(Vec3::new(x, y, depth[pixel]));
-                depth[pixel] < 1.0
+                depth[pixel] > FAR_DEPTH
                     && world.y.abs() < 0.02
                     && ray_hits_box(world, sun, CUBE_CENTRE, CUBE_HALF, 0.15)
                     && !ray_hits_box(world, sun, CLOUD_SHADOW_CENTRE, CLOUD_SHADOW_HALF, -0.15)

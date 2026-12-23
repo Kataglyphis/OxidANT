@@ -2,7 +2,7 @@
 
 use egui::{vec2, Align2, Sense, TextStyle, Ui};
 use glam::Vec3;
-use kataglyphis_render_core::sun::{DIRECTION_RANGE, RADIANCE_RANGE};
+use kataglyphis_render_core::sun::{ANGULAR_SIZE_RANGE, DIRECTION_RANGE, RADIANCE_RANGE};
 
 use super::super::{EditorContext, RendererSettings};
 use crate::render::shadow_settings::{
@@ -13,7 +13,7 @@ use crate::ui::palette as pal;
 use crate::ui::theme;
 use crate::ui::widgets::{
     drag_axes, enabled_ui, frame_fill, frame_height, muted_wrapped, property_row, section_header,
-    FillSlider, Segmented,
+    toggle, FillSlider, Segmented,
 };
 
 /// The C++ segment labels: `kShadowMapResolutions`, then the digits of the cascade and radius rows.
@@ -30,6 +30,10 @@ pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>) {
     });
     let tooltip = "Points from the sun into the scene; normalized before use";
     property_row(ui, "Direction", Some(tooltip), |ui| direction(ui, settings));
+    let tooltip = "How wide the sun looks, in degrees; a shadow softens with the distance to what casts it, 0 keeps it hard";
+    property_row(ui, "Size", Some(tooltip), |ui| {
+        ui.add(FillSlider::new(&mut settings.sun_angular_size, ANGULAR_SIZE_RANGE).decimals(2))
+    });
     shadows(ui, &mut settings.shadows);
     section_header(ui, "LIGHT SHADOWS", Some(&mut settings.shadows.punctual));
     muted_wrapped(
@@ -63,13 +67,17 @@ fn shadows(ui: &mut Ui, shadows: &mut ShadowSettings) {
             shadows.cascade_count = index as u32 + 1;
             response
         });
-        let tooltip = "Filter taps on each side; 0 gives hard edges";
+        let tooltip = "Filter taps on each side: the least an edge is softened; the sun's size softens it further";
         property_row(ui, "PCF radius", Some(tooltip), |ui| {
             let mut index = shadows.pcf_radius.min(MAX_PCF_RADIUS) as usize;
             let labels = &DIGITS[..=MAX_PCF_RADIUS as usize];
             let response = Segmented::new(labels).show(ui, &mut index);
             shadows.pcf_radius = index as u32;
             response
+        });
+        let tooltip = "Widens an edge with the distance to what casts it, by the sun's size; off, the PCF radius alone softens it";
+        property_row(ui, "Soft edges", Some(tooltip), |ui| {
+            toggle(ui, &mut shadows.soft_edges)
         });
         filtering(ui, shadows);
     });

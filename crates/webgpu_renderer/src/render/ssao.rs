@@ -1,4 +1,5 @@
-//! Half-resolution depth-only SSAO with a 3x3 blur into targets the frame graph's pool backs; the lit passes' ambient takes it.
+//! Half-size ground-truth AO from the depth alone, then a blur that keeps to a surface, into targets the frame graph's
+//! pool backs; the lit passes bring it up to full size and darken their ambient light by it.
 
 use crate::context::GpuContext;
 use crate::render::bind_layout;
@@ -6,8 +7,8 @@ use crate::render::buffer_desc;
 use crate::render::gpu_timing::PassScope;
 use crate::render::pipeline_desc::{self, FullscreenPipeline};
 
-/// SSAO's raw and blurred occlusion.
-pub(crate) const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
+/// SSAO's raw and blurred targets: the occlusion, and the nearness that tells its surface from the one behind it.
+pub(crate) const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
 
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
@@ -144,7 +145,7 @@ impl SsaoPass {
                 ],
             })
         };
-        // The ssao pass ignores binding 2; any non-target texture satisfies the layout.
+        // The occlusion pass ignores binding 2; any non-target texture satisfies the layout.
         self.bound = Some(Bound {
             ssao: bind(targets.blurred, "ssao_bg"),
             blur: bind(targets.raw, "ssao_blur_bg"),
@@ -153,19 +154,12 @@ impl SsaoPass {
         });
     }
 
-    /// Per-frame camera matrices + tuning.
-    pub fn write_uniforms(
-        &self,
-        queue: &wgpu::Queue,
-        proj: glam::Mat4,
-        radius: f32,
-        bias: f32,
-        intensity: f32,
-    ) {
+    /// The frame's lens, and how far away an occluder still hides the sky, in scene units.
+    pub fn write_uniforms(&self, queue: &wgpu::Queue, proj: glam::Mat4, radius: f32) {
         let uniforms = SsaoUniforms {
             proj: proj.to_cols_array_2d(),
             inv_proj: proj.inverse().to_cols_array_2d(),
-            params: [radius, bias, intensity, 0.0],
+            params: [radius, 0.0, 0.0, 0.0],
         };
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
     }

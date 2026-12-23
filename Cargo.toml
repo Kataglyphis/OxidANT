@@ -178,6 +178,10 @@ opt-level = 2
 [profile.dev.package.kataglyphis_webgpu_renderer]
 opt-level = 1
 
+# The atmosphere bakes the sky while the Sun is dragged: 47 ms at opt-level 0, 3 ms at 1.
+[profile.dev.package.kataglyphis_render_core]
+opt-level = 1
+
 # The glTF loader left the renderer with its opt-level; a debug C++ engine parses Sponza-sized scenes through it.
 [profile.dev.package.kataglyphis_assets]
 opt-level = 1

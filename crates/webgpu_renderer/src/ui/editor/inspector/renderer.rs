@@ -112,19 +112,31 @@ fn raster_path(ui: &mut Ui, cx: &mut EditorContext<'_>) {
     settings.raster_path = RasterPath::ALL[path];
 }
 
-/// FXAA after the tonemap; live in every mode, since Always filters traced frames too.
+/// Temporal anti-aliasing, idle while the path tracer averages by itself, and FXAA after the tonemap, idle while the
+/// temporal one runs; Always filters traced frames too.
 fn anti_aliasing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
     let settings = &mut *cx.settings;
+    let averages = cx.stats.drawn_mode != RenderMode::PathTraced;
+    enabled_ui(ui, averages, |ui| {
+        property_row(
+            ui,
+            "Temporal AA",
+            Some("Averages the last frames, each sampled at another place in its pixels, in place of FXAA"),
+            |ui| toggle(ui, &mut settings.temporal),
+        );
+    });
     let mut mode = FxaaMode::ALL
         .iter()
         .position(|mode| *mode == settings.fxaa)
         .unwrap_or(0);
-    property_row(
-        ui,
-        "FXAA",
-        Some("Smooths edges after the tonemap: deferred frames only, which have no MSAA, or every frame"),
-        |ui| Segmented::new(&FxaaMode::ALL.map(FxaaMode::label)).show(ui, &mut mode),
-    );
+    enabled_ui(ui, !(averages && settings.temporal), |ui| {
+        property_row(
+            ui,
+            "FXAA",
+            Some("Smooths edges after the tonemap: deferred frames only, which have no MSAA, or every frame"),
+            |ui| Segmented::new(&FxaaMode::ALL.map(FxaaMode::label)).show(ui, &mut mode),
+        );
+    });
     settings.fxaa = FxaaMode::ALL[mode];
 }
 
@@ -208,6 +220,14 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
         Some("Ambient occlusion strength; 0 turns it off"),
         |ui| ui.add(FillSlider::new(&mut settings.ssao_strength, 0.0..=1.0).decimals(2)),
     );
+    enabled_ui(ui, settings.ssao_strength > 0.0, |ui| {
+        property_row(
+            ui,
+            "SSAO radius",
+            Some("How far away an occluder still darkens a surface, in scene units"),
+            |ui| ui.add(FillSlider::new(&mut settings.ssao_radius, 0.1..=5.0).decimals(2)),
+        );
+    });
     let auto = settings.auto_exposure;
     enabled_ui(ui, !auto, |ui| {
         property_row(

@@ -46,6 +46,34 @@ const _: () = assert!(
     "limits.slang declares no `static const int MAX_PUNCTUAL_LIGHTS = <n>;`"
 );
 
+/// The fog volume's width in texels, over the whole view.
+pub const FOG_COLUMNS: u32 = declared(slang_int(LIMITS_SLANG, "FOG_COLUMNS"));
+const _: () = assert!(
+    slang_int(LIMITS_SLANG, "FOG_COLUMNS").is_some(),
+    "limits.slang declares no `static const int FOG_COLUMNS = <n>;`"
+);
+
+/// Its height.
+pub const FOG_ROWS: u32 = declared(slang_int(LIMITS_SLANG, "FOG_ROWS"));
+const _: () = assert!(
+    slang_int(LIMITS_SLANG, "FOG_ROWS").is_some(),
+    "limits.slang declares no `static const int FOG_ROWS = <n>;`"
+);
+
+/// Its depth, whose slices thicken away from the eye.
+pub const FOG_SLICES: u32 = declared(slang_int(LIMITS_SLANG, "FOG_SLICES"));
+const _: () = assert!(
+    slang_int(LIMITS_SLANG, "FOG_SLICES").is_some(),
+    "limits.slang declares no `static const int FOG_SLICES = <n>;`"
+);
+
+/// Columns to a side of the workgroup that fills it.
+pub const FOG_WORKGROUP: u32 = declared(slang_int(LIMITS_SLANG, "FOG_WORKGROUP"));
+const _: () = assert!(
+    slang_int(LIMITS_SLANG, "FOG_WORKGROUP").is_some(),
+    "limits.slang declares no `static const int FOG_WORKGROUP = <n>;`"
+);
+
 /// glTF's alpha modes as both renderers' materials code them, which C++ includes too.
 pub const ALPHA_MODE_SLANG: &str = include_str!("../../../shaders/common/alpha_mode.slang");
 

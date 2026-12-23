@@ -2,6 +2,9 @@ import ambient;
 import brdf;
 import cascade_visibility;
 import cloud_shadow;
+import fog;
+__exported import frame_sun;
+import gtao;
 import light_tiles;
 import limits;
 import punctual_light;
@@ -11,33 +14,11 @@ import volumetric_clouds;
 
 // The lighting forward.slang's forward and deferred lighting passes share, so the two paths cannot drift apart.
 
-
-struct FrameUniforms
-{
-    float4x4 view_proj;
-    float4x4 light_space;
-    float4x4 light_space_1;
-    float4x4 light_space_2;
-    float4 light_dir_ambient;  // xyz: dir towards light, w: ambient
-    float4 light_color_intensity; // rgb: color, w: intensity
-    float4 camera_position;    // xyz: pos, w: punctual light count
-    float4 cascade_splits;     // x,y: splits, z: tile_w, w: tile_h
-    float4 shadow_params;      // x: cascades (0 = off), y: PCF radius, z: strength, w: punctual cubes drawn
-    float4 shadow_view_dir;    // xyz: camera forward, the axis the splits are measured on
-    float4 shadow_bias_scale;  // xyz: per cascade, the C++ box's depth range over this one's
-    float4 ambient_occlusion;  // x: SSAO strength (0 off), yz: 1 / the scene targets' size
-    float4 cloud_shadow_gate;  // x: 1 while the clouds shadow the sun, so cloudShadowMap holds this frame's bake
-    CloudParams cloud_params;  // the clouds as the cloud march's CloudFrame packs them
-};
-
 struct IblParams
 {
-    float4 enabled_maxmip_intensity;
+    float4 enabled_maxmip_intensity; // x: 1 with a baked environment, y: its top prefiltered mip, z: intensity, w: its yaw about up
+    float4 ground; // rgb: the sunlit ground's radiance under a photo sky, times the intensity, 0 where the bake holds a ground
 };
-
-// Group 0 of both passes, beside each pass's own group 0 bindings.
-[vk::binding(1, 0)] DepthTexture2DArray shadowMap;
-[vk::binding(2, 0)] SamplerComparisonState shadowSampler;
 
 [vk::binding(0, 1)] ConstantBuffer<IblParams> iblParams;
 [vk::binding(1, 1)] TextureCube<float4> irradianceMap;
@@ -45,12 +26,10 @@ struct IblParams
 [vk::binding(3, 1)] Texture2D<float4> brdfLut;
 [vk::binding(4, 1)] SamplerState iblSampler;
 
-[vk::binding(0, 2)] ConstantBuffer<FrameUniforms> frame;
-// SSAO's half-resolution occlusion of this frame's depth, which only the ambient and IBL light take.
+// SSAO's half-size occlusion of this frame's depth and its surfaces' nearness, which only the ambient and IBL light take.
 [vk::binding(1, 2)] Texture2D<float4> ambientOcclusionTex;
-[vk::binding(2, 2)] SamplerState ambientOcclusionSampler;
-// cloud_shadow.slang's optical depth towards the sun, unfilterable; a 1x1 stand-in while the gate is off.
-[vk::binding(3, 2)] Texture2D<float> cloudShadowMap;
+// The share of the sun's light that reaches the fog, as fog_volume.slang fills it; a 1x1x1 stand-in while its reach is 0.
+[vk::binding(3, 2)] Texture3D<float4> fogVolume;
 
 // One group for the lights and their tile grid: WebGPU allows 4 bind groups (maxBindGroups), so no group 4.
 [vk::binding(0, 3)] StructuredBuffer<float4> punctualLights;
@@ -59,49 +38,6 @@ struct IblParams
 // One layer per cube face (slot * 6 + face): a 2D array needs no cube-array support, which WebGPU compatibility lacks.
 [vk::binding(3, 3)] DepthTexture2DArray punctualShadowMap;
 
-float4x4 light_space_for(int cascade)
-{
-    if (cascade == 1) return frame.light_space_1;
-    if (cascade == 2) return frame.light_space_2;
-    return frame.light_space;
-}
-
-float bias_scale_for(int cascade)
-{
-    if (cascade == 1) return frame.shadow_bias_scale.y;
-    if (cascade == 2) return frame.shadow_bias_scale.z;
-    return frame.shadow_bias_scale.x;
-}
-
-// This frame's light matrices, map and comparison sampler.
-struct FrameCascadeMap : ICascadeMap
-{
-    float4x4 light_space(int cascade)
-    {
-        return light_space_for(cascade);
-    }
-
-    // Out-of-map taps count as lit here: the web target has no ClampToBorder, and ClampToEdge would shadow them.
-    float lit(int cascade, float2 uv, float reference)
-    {
-        return (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0)
-          ? shadowMap.SampleCmpLevelZero(shadowSampler, float3(uv, float(cascade)), reference)
-          : 1.0;
-    }
-
-    float bias_scale(int cascade)
-    {
-        return bias_scale_for(cascade);
-    }
-
-    float2 texel()
-    {
-        uint width, height, layers;
-        shadowMap.GetDimensions(width, height, layers);
-        return 1.0 / float2(float(width), float(height));
-    }
-};
-
 // Visibility (1 = lit) of the sun.
 float shadow_visibility(float3 worldPos, float3 n, float nDotL)
 {
@@ -109,25 +45,8 @@ float shadow_visibility(float3 worldPos, float3 n, float nDotL)
     float viewDepth = dot(worldPos - frame.camera_position.xyz, frame.shadow_view_dir.xyz);
     int radius = clamp(int(frame.shadow_params.y), 0, MAX_PCF_RADIUS);
     FrameCascadeMap map;
-    return cascaded_visibility(map, worldPos, viewDepth, frame.cascade_splits.xy, count, n, nDotL, radius);
-}
-
-// This frame's cloud-shadow map, read texel by texel.
-struct FrameCloudShadowTexels : ICloudShadowTexels
-{
-    float optical_depth(int2 texel)
-    {
-        return cloudShadowMap.Load(int3(texel, 0));
-    }
-}
-
-// The sun's share the clouds let through, exactly 1 without them; it scales the cascades', so the strength mixes both.
-float frame_cloud_transmittance(float3 worldPos, float3 toLight)
-{
-    if (frame.cloud_shadow_gate.x < 0.5)
-        return 1.0;
-    FrameCloudShadowTexels texels;
-    return cloud_sun_transmittance(texels, cloud_unpack(frame.cloud_params), toLight, worldPos);
+    return cascaded_visibility(map, worldPos, viewDepth, frame.cascade_splits.xy, count, n, nDotL, radius,
+        frame.shadow_bias_scale.w);
 }
 
 // The sky's share the clouds let through to a surface, exactly 1 without them.
@@ -214,24 +133,37 @@ struct ForwardAmbientMaps : IAmbientMaps
     }
 }
 
-// SSAO at the fragment, filtered up from half resolution; 1 while SSAO is off or for a BLEND surface.
+// This pass's occlusion target behind gtao.slang's upsample.
+struct ForwardOcclusionTexels : IGtaoTexels
+{
+    float2 occlusion(int2 texel)
+    {
+        return ambientOcclusionTex.Load(int3(texel, 0)).xy;
+    }
+};
+
+// SSAO at the fragment, brought up from half size on its own surface; 1 while SSAO is off or for a BLEND surface.
 float frame_occlusion(float4 fragCoord, bool blended)
 {
-    float2 uv = fragCoord.xy * frame.ambient_occlusion.yz;
-    return screen_space_occlusion(ambientOcclusionTex.SampleLevel(ambientOcclusionSampler, uv, 0.0).r,
-        frame.ambient_occlusion.x, blended);
+    if (blended || frame.ambient_occlusion.x <= 0.0) return 1.0;
+    uint w, h;
+    ambientOcclusionTex.GetDimensions(w, h);
+    ForwardOcclusionTexels texels;
+    float nearness = gtao_nearness(fragCoord.z, frame.ambient_occlusion.y);
+    float occlusion = gtao_upsample(texels, int2(fragCoord.xy), int2(int(w), int(h)), nearness);
+    return screen_space_occlusion(occlusion, frame.ambient_occlusion.x, blended);
 }
 
 // The ambient term from the baked environment, or from the analytic sky and the surface's energy without one.
 float3 ibl_ambient(SurfacePoint s, float3 v, float3 f0, float2 surfaceEnergy, float screenOcclusion)
 {
     ForwardAmbientMaps maps;
-    float3 ambient = sky_ambient(maps, iblParams.enabled_maxmip_intensity.x > 0.5, s.n, v, s.albedo, s.metallic,
-        s.roughness, f0, surfaceEnergy);
+    float3 ambient = sky_ambient(maps, iblParams.enabled_maxmip_intensity.x > 0.5, iblParams.enabled_maxmip_intensity.w,
+        iblParams.ground.rgb, s.n, v, s.albedo, s.metallic, s.roughness, f0, surfaceEnergy);
     return frame.light_dir_ambient.w * s.occlusion * screenOcclusion * frame_cloud_ambient(s.position, s.n) * ambient;
 }
 
-// The lit HDR colour of `s`; fragCoord picks its light tile and its SSAO texel, which a BLEND surface ignores.
+// The lit HDR colour of `s`; fragCoord picks its light tile and, with its depth, its SSAO, which a BLEND surface ignores.
 float3 shade_surface(SurfacePoint s, float4 fragCoord, bool blended)
 {
     float3 v = normalize(frame.camera_position.xyz - s.position);
@@ -250,4 +182,19 @@ float3 shade_surface(SurfacePoint s, float4 fragCoord, bool blended)
     float3 punctual = punctual_lighting(s.position, s.n, v, s.albedo, s.metallic, s.roughness, f0, energy, fragCoord);
     float3 ambient = ibl_ambient(s, v, f0, energy, frame_occlusion(fragCoord, blended));
     return surface_lighting(directLight, visibility, frame.shadow_params.z, punctual, ambient, s.emissive);
+}
+
+struct FrameFogVolume : IFogVolume
+{
+    float sunlit(float3 place)
+    {
+        return fogVolume.SampleLevel(iblSampler, place, 0.0).r;
+    }
+};
+
+// The colour of what stands at `worldPos`, as the camera sees it.
+float3 through_fog(float3 color, float3 worldPos)
+{
+    FrameFogVolume volume;
+    return fogged(volume, fog_unpack(frame.fog), color, worldPos);
 }

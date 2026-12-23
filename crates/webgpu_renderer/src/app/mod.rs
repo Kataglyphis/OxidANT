@@ -87,7 +87,7 @@ pub struct StudioApp {
     home: OrbitCamera,
     caps: HostCaps,
     clock: FrameClock,
-    /// When the scene's animation and auto-orbit started, in the shell's seconds.
+    /// When the scene's auto-orbit and the clouds' wind started, in the shell's seconds.
     epoch_s: Option<f64>,
     /// Auto render scale's state between frames.
     scaler: AutoScaler,
