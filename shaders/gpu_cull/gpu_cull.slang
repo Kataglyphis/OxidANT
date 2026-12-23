@@ -10,7 +10,7 @@ struct CullParams
     float height;
     uint primitive_count;
 };
-[vk::binding(0, 0)] Texture2D<float> depthTex;
+[vk::binding(0, 0)] DepthTexture2D depthTex;
 [vk::binding(1, 0)] ConstantBuffer<CullParams> params;
 
 struct Aabb

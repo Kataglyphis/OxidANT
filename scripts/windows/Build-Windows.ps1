@@ -31,7 +31,7 @@ Import-BuildModule @(
   'WindowsBuild.Common'     # build context/log/step primitives, Sync-BuildArtifacts
   'WindowsConfig.Common'    # Get-OrDefault, Get-ConfigValue
   'WindowsMsix.Common'      # Get-PackageVersion, Invoke-MsixPackage, Invoke-MsiPackage
-  'WindowsMsiLicense.Common' # Resolve the actual MSI file ID before checking its content
+  'WindowsMsiLicense.Common' # Assert-PackageLicenses, one check for every format
   'WindowsMsix.Signing'     # Invoke-MsixSign, which Invoke-MsixPackage -Sign calls
   'WindowsTargetArch.Common' # the arch facts: accepted spellings, cross or not, the Rust triple
   'WindowsCargoTarget.Common' # project-local: where each arch's build lands, what packages call it
@@ -54,42 +54,22 @@ try { Import-BuildModule @('WindowsNsis.Common', 'WindowsMsvcRuntimeNotice.Commo
   throw "This build needs ANTfrastructure's WindowsNsis.Common (CON302, third_party/ANTfrastructure/docs/adopting-in-a-new-project.md § NSIS setups); move third_party/ANTfrastructure to it or later. ($($_.Exception.Message))"
 }
 
-# Every payload gets the target's crate texts, and the wheel texts that match its ORT DLL when it ships one.
+# Every payload gets the target's crate texts, and the wheel texts that match its ORT DLL when it ships one; returns its licenses folder.
 function Add-ThirdPartyLicenses {
   param([Parameter(Mandatory)][string]$Directory, [Parameter(Mandatory)][string]$CargoLicenses)
-  $cargo = Join-Path $Directory 'licenses\cargo'
-  Initialize-BuildDirectory -Path (Join-Path $Directory 'licenses') -Empty
-  Copy-Item -LiteralPath $CargoLicenses -Destination $cargo -Recurse
+  $licenses = Join-Path $Directory 'licenses'
+  Initialize-BuildDirectory -Path $licenses -Empty
+  Copy-Item -LiteralPath $CargoLicenses -Destination (Join-Path $licenses 'cargo') -Recurse
   $ortDll = Join-Path $Directory 'onnxruntime.dll'
-  $ort = if (Test-Path -LiteralPath $ortDll -PathType Leaf) {
-    Copy-OrtWheelLicenses -OrtDll $ortDll -WheelDir (Get-OrtChainWheelStore) -Destination $Directory
-  } else { '' }
-  return [pscustomobject]@{ Root = Join-Path $Directory 'licenses'; Cargo = $cargo; Ort = $ort }
+  if (Test-Path -LiteralPath $ortDll -PathType Leaf) { $null = Copy-OrtWheelLicenses -OrtDll $ortDll -WheelDir (Get-OrtChainWheelStore) -Destination $Directory }
+  return $licenses
 }
 
-# The read-back rules for an archive or directory payload; MSI members resolve through the WiX fragment instead.
-function Get-ThirdPartyLicenseRules {
-  param([Parameter(Mandatory)]$Licenses, [Parameter(Mandatory)][string]$ProjectLicense, [Parameter(Mandatory)][string]$ModelLicense)
-  @('--require', "LICENSE=$ProjectLicense",
-    '--require', "licenses/cargo/manifest.json=$(Join-Path $Licenses.Cargo 'manifest.json')",
-    # MSIX part names percent-encode the '@' of a crate directory, so the pattern stops before it.
-    '--require', "licenses/cargo/kataglyphis_cli*/workspace/LICENSE=$ProjectLicense",
-    '--require', "resources/models/$(Split-Path $ModelLicense -Leaf)=$ModelLicense")
-}
-
-function Assert-PayloadOrtLicenses {
-  param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)]$Licenses, [ValidateSet('archive', 'msi')][string]$Format = 'archive', [string]$WixPath = '')
-  if (-not $Licenses.Ort) { return }
-  Assert-OrtWheelLicensesInPackage -Path $Path -LicenseDirectory $Licenses.Ort -Format $Format -WixPath $WixPath
-}
-
-# Crate trees repeat the LICENSE basename, so each MSI member resolves by its WiX source path.
-function Assert-MsiLicenseTexts {
-  param([Parameter(Mandatory)][string]$MsiPath, [Parameter(Mandatory)][string]$WixPath, [Parameter(Mandatory)][object[]]$Texts, [Parameter(Mandatory)][string]$VerifierPath)
-  foreach ($text in $Texts) {
-    $member = Get-WixSourceFileId -WixPath $WixPath -SourcePath $text[0]
-    Assert-PackageLicense -Path $MsiPath -Pattern $member -LicensePath $text[1] -VerifierPath $VerifierPath
-  }
+# Every format has to carry the project's LICENSE, the model's terms and each text of its payload's licenses folder.
+function Assert-PayloadTexts {
+  param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$Licenses)
+  $texts = [ordered]@{ LICENSE = $projectLicense; licenses = $Licenses; "resources/models/$(Split-Path $modelLicense -Leaf)" = $modelLicense }
+  Assert-PackageLicenses -Path $Path -Text $texts -MsiRoot 'APPLICATIONFOLDER'
 }
 
 # The step functions read the script's build settings, as their step script blocks did before.
@@ -232,11 +212,8 @@ function Invoke-PortableBundleStep {
     Copy-PackageLicense -Path $projectLicense -Destination $bundleDir | Out-Null
     # The setup ships this tree, so its own gates read the same texts.
     $script:bundleLicenses = Add-ThirdPartyLicenses -Directory $bundleDir -CargoLicenses $cargoLicenses
-    $bundleLicenses = $script:bundleLicenses
     $script:bundleMsvcRedist = Copy-MsvcRuntimeNotice -Root $bundleDir
-    $bundleRules = Get-ThirdPartyLicenseRules -Licenses $bundleLicenses -ProjectLicense $projectLicense -ModelLicense $modelLicense
-    Invoke-BuildExternal -Context $context -File 'python' -Parameters (@($licenseVerifier, $bundleDir) + $bundleRules) | Out-Null
-    Assert-PayloadOrtLicenses -Path $bundleDir -Licenses $bundleLicenses
+    Assert-PayloadTexts -Path $bundleDir -Licenses $script:bundleLicenses
     Write-BuildLogSuccess -Context $context -Message "Portable bundle: $bundleDir ($(@($bundle.Dlls).Count) DLLs beside $binary.exe)"
   } | Out-Null
 }
@@ -267,7 +244,7 @@ function Invoke-MsixPackagingStep {
     $msixLicenses = Add-ThirdPartyLicenses -Directory $payload.Directory -CargoLicenses $cargoLicenses
     # After Add-ThirdPartyLicenses, which empties licenses\ first.
     $null = Copy-MsvcRuntimeNotice -Root $payload.Directory -RedistText ([string]$script:bundleMsvcRedist)
-    $extraFiles += $msixLicenses.Root
+    $extraFiles += $msixLicenses
     $resourcesSource = Join-Path $workspacePath 'resources'
     if (Test-Path $resourcesSource) { $extraFiles += $resourcesSource }
 
@@ -306,9 +283,7 @@ function Invoke-MsixPackagingStep {
       } `
       -Sign -SigningRoot $workspacePath | Out-Null
 
-    $msixRules = Get-ThirdPartyLicenseRules -Licenses $msixLicenses -ProjectLicense $projectLicense -ModelLicense $modelLicense
-    Invoke-BuildExternal -Context $context -File 'python' -Parameters (@($licenseVerifier, $packageFile) + $msixRules) | Out-Null
-    Assert-PayloadOrtLicenses -Path $packageFile -Licenses $msixLicenses
+    Assert-PayloadTexts -Path $packageFile -Licenses $msixLicenses
     Assert-PackageMsvcRuntimeNotice -Path $packageFile -RedistText ([string]$script:bundleMsvcRedist)
 
     Write-BuildLogSuccess -Context $context -Message "MSIX package created: $packageFile"
@@ -342,7 +317,8 @@ function Invoke-MsiPackagingStep {
     $identity = Get-MsiIdentity
     $msiOutputName = $identity.OutputName
 
-    $msiDistDir = Join-Path $layout.DistDir 'msi'
+    # packages\, where the hub's lane installs every MSI and setup it finds.
+    $msiDistDir = Join-Path $layout.DistDir 'packages'
     New-Item -ItemType Directory -Path $msiDistDir -Force | Out-Null
 
     $msiFile = Join-Path $msiDistDir "$msiOutputName-$resolvedVersion-$($layout.PackageArch).msi"
@@ -374,7 +350,7 @@ function Invoke-MsiPackagingStep {
     $msiLicenses = Add-ThirdPartyLicenses -Directory $msiPayload.Directory -CargoLicenses $cargoLicenses
     # After Add-ThirdPartyLicenses, which empties licenses\ first.
     $null = Copy-MsvcRuntimeNotice -Root $msiPayload.Directory -RedistText ([string]$script:bundleMsvcRedist)
-    $trees = @(@($msiPayload.Included) + $msiLicenses.Root | ForEach-Object { [pscustomobject]@{ Base = $msiPayload.Directory; Dir = $_ } })
+    $trees = @(@($msiPayload.Included) + $msiLicenses | ForEach-Object { [pscustomobject]@{ Base = $msiPayload.Directory; Dir = $_ } })
     $resourcesSource = Join-Path $workspacePath 'resources'
     if (Test-Path -LiteralPath $resourcesSource) { $trees += [pscustomobject]@{ Base = $workspacePath; Dir = $resourcesSource } }
     foreach ($tree in $trees) {
@@ -389,13 +365,7 @@ function Invoke-MsiPackagingStep {
       -WixVariables @{ IconSource = $projectIcon } `
       -FragmentPath (Join-Path $layout.ArchTargetDir 'msi-payload-files.wxs') | Out-Null
 
-    $msiFragment = Join-Path $layout.ArchTargetDir 'msi-payload-files.wxs'
-    $msiTexts = @(
-      @($payloadLicense, $projectLicense),
-      @((Join-Path $msiLicenses.Cargo 'manifest.json'), (Join-Path $cargoLicenses 'manifest.json')),
-      @($modelLicense, $modelLicense))
-    Assert-MsiLicenseTexts -MsiPath $msiFile -WixPath $msiFragment -Texts $msiTexts -VerifierPath $licenseVerifier
-    Assert-PayloadOrtLicenses -Path $msiFile -Licenses $msiLicenses -Format msi -WixPath $msiFragment
+    Assert-PayloadTexts -Path $msiFile -Licenses $msiLicenses
     Assert-PackageMsvcRuntimeNotice -Path $msiFile -RedistText ([string]$script:bundleMsvcRedist)
 
     Write-BuildLogSuccess -Context $context -Message "MSI package created: $msiFile"
@@ -453,9 +423,7 @@ function Invoke-NsisPackagingStep {
       Remove-Item -LiteralPath $signing.Pfx -Force -ErrorAction SilentlyContinue
     }
 
-    $setupRules = Get-ThirdPartyLicenseRules -Licenses $script:bundleLicenses -ProjectLicense $projectLicense -ModelLicense $modelLicense
-    Invoke-BuildExternal -Context $context -File 'python' -Parameters (@($licenseVerifier, $setupFile) + $setupRules) | Out-Null
-    Assert-PayloadOrtLicenses -Path $setupFile -Licenses $script:bundleLicenses
+    Assert-PayloadTexts -Path $setupFile -Licenses $script:bundleLicenses
     Assert-PackageMsvcRuntimeNotice -Path $setupFile -RedistText ([string]$script:bundleMsvcRedist)
     Write-BuildLogSuccess -Context $context -Message "NSIS setup created and test-signed: $setupFile"
   } | Out-Null
@@ -517,7 +485,6 @@ try {
   $originalWorkspacePath = $workspacePath
   $workspacePath = $isolatedWorkspace
   $projectLicense = Join-Path $workspacePath 'LICENSE'
-  $licenseVerifier = Join-Path $workspacePath 'third_party\ANTfrastructure\linux\scripts\verify_package_license.py'
   $cargoLicenseStager = Join-Path $workspacePath 'third_party\ANTfrastructure\linux\scripts\06-packaging\stage-cargo-licenses.py'
   $cargoLicensePolicy = Join-Path $workspacePath 'packaging\cargo-license-policy.json'
   $modelLicense = Join-Path $workspacePath "resources\models\$(& (Join-Path $workspacePath 'scripts\windows\Get-ModelLockFile.ps1') -Suffix '.LICENSE')"

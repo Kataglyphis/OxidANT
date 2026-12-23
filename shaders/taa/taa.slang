@@ -5,7 +5,7 @@ import temporal;
 // This frame's HDR picture joins the last ones' mean before exposure, bloom and the tonemap; a: a pixel's frames in it.
 
 [vk::binding(0, 0)] Texture2D<float4> sceneTex;
-[vk::binding(1, 0)] Texture2D<float> depthTex;
+[vk::binding(1, 0)] DepthTexture2D depthTex;
 [vk::binding(2, 0)] Texture2D<float4> lastTex;
 
 struct TemporalUniforms

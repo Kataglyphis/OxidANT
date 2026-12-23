@@ -34,7 +34,7 @@ fn CloudedPictures_last_0( texel_1 : vec2<i32>) -> vec4<f32>
 
 fn exposure_luminance_0( color_0 : vec3<f32>) -> f32
 {
-    return dot(color_0, vec3<f32>(0.2125999927520752f, 0.71520000696182251f, 0.07220000028610229f));
+    return dot(color_0, vec3<f32>(0.2125999927520752f, 0.71520000696182251f, 0.072200000286102295f));
 }
 
 fn temporal_shown_0( radiance_0 : vec3<f32>,  exposure_0 : f32) -> vec3<f32>
@@ -51,16 +51,16 @@ fn temporal_history_0( at_0 : vec2<f32>,  size_0 : vec2<i32>,  exposure_1 : f32)
     var _S3 : vec2<f32> = vec2<f32>(0.60000002384185791f);
     var _S4 : vec2<f32> = _S3 * f_0;
     var _S5 : vec2<f32> = vec2<f32>(1.0f);
-    var _S6 : vec2<f32> = vec2<f32>(1.39999997615814209f) * f_0;
-    var _S7 : array<vec2<f32>, i32(4)> = array<vec2<f32>, i32(4)>( _S4 * (f_0 * (vec2<f32>(2.0f) - f_0) - _S5), _S5 + f_0 * f_0 * (_S6 - vec2<f32>(2.40000009536743164f)), f_0 * (_S3 + f_0 * (vec2<f32>(1.79999995231628418f) - _S6)), _S4 * f_0 * (f_0 - _S5) );
+    var _S6 : vec2<f32> = vec2<f32>(1.3999999761581421f) * f_0;
+    var _S7 : array<vec2<f32>, i32(4)> = array<vec2<f32>, i32(4)>( _S4 * (f_0 * (vec2<f32>(2.0f) - f_0) - _S5), _S5 + f_0 * f_0 * (_S6 - vec2<f32>(2.4000000953674316f)), f_0 * (_S3 + f_0 * (vec2<f32>(1.7999999523162842f) - _S6)), _S4 * f_0 * (f_0 - _S5) );
     var _S8 : vec4<f32> = vec4<f32>(0.0f);
     var _S9 : vec2<f32> = vec2<f32>(0.0f);
     var y_0 : i32 = i32(0);
     var sum_0 : vec4<f32> = _S8;
     var total_0 : vec2<f32> = _S9;
-    for(;;)
+    loop
     {
-        if(y_0 < i32(4))
+        if((y_0 < i32(4)))
         {
         }
         else
@@ -70,9 +70,9 @@ fn temporal_history_0( at_0 : vec2<f32>,  size_0 : vec2<i32>,  exposure_1 : f32)
         var x_0 : i32 = i32(0);
         var sum_1 : vec4<f32> = sum_0;
         var total_1 : vec2<f32> = total_0;
-        for(;;)
+        loop
         {
-            if(x_0 < i32(4))
+            if((x_0 < i32(4)))
             {
             }
             else
@@ -186,7 +186,7 @@ fn temporal_place_0( frame_0 : TemporalFrame_0,  ndc_0 : vec2<f32>,  depth_0 : f
 {
     var shown_0 : vec2<f32> = ndc_0 - frame_0.jitter_0;
     var _S16 : f32;
-    if(depth_0 <= 0.0f)
+    if((depth_0 <= 0.0f))
     {
         _S16 = frame_0.sky_depth_0;
     }
@@ -197,7 +197,7 @@ fn temporal_place_0( frame_0 : TemporalFrame_0,  ndc_0 : vec2<f32>,  depth_0 : f
     var last_0 : vec4<f32> = (((vec4<f32>(shown_0, _S16, 1.0f)) * (frame_0.reprojection_1)));
     var _S17 : f32 = last_0.w;
     var _S18 : vec2<f32>;
-    if(_S17 > 0.0f)
+    if((_S17 > 0.0f))
     {
         _S18 = ndc_0 + (last_0.xy / vec2<f32>(_S17) - shown_0);
     }
@@ -216,10 +216,10 @@ fn fullscreen_ndc_to_uv_0( ndc_1 : vec2<f32>) -> vec2<f32>
 fn temporal_clip_0( history_0 : vec3<f32>,  mean_1 : vec3<f32>,  reach_0 : vec3<f32>) -> vec3<f32>
 {
     var offset_0 : vec3<f32> = history_0 - mean_1;
-    var units_0 : vec3<f32> = abs(offset_0) / max(reach_0, vec3<f32>(0.00009999999747379f));
+    var units_0 : vec3<f32> = abs(offset_0) / max(reach_0, vec3<f32>(9.9999997473787516e-05f));
     var _S19 : f32 = max(units_0.x, max(units_0.y, units_0.z));
     var _S20 : vec3<f32>;
-    if(_S19 > 1.0f)
+    if((_S19 > 1.0f))
     {
         _S20 = mean_1 + offset_0 / vec3<f32>(_S19);
     }
@@ -246,19 +246,19 @@ fn temporal_rgb_0( ycocg_0 : vec3<f32>) -> vec3<f32>
 
 fn temporal_radiance_0( shown_1 : vec3<f32>,  exposure_3 : f32) -> vec3<f32>
 {
-    return shown_1 / vec3<f32>((max(1.0f - exposure_luminance_0(shown_1), 0.00000999999974738f) * exposure_3));
+    return shown_1 / vec3<f32>((max(1.0f - exposure_luminance_0(shown_1), 9.9999997473787516e-06f) * exposure_3));
 }
 
 fn hdr_safe_0( radiance_1 : vec3<f32>) -> vec3<f32>
 {
     var _S24 : vec3<f32> = vec3<f32>(0.0f);
-    return clamp(select(radiance_1, _S24, (((bitcast<vec3<u32>>((radiance_1))) & (vec3<u32>(u32(2147483647))))) > vec3<u32>(u32(2139095040))), _S24, vec3<f32>(65000.0f));
+    return clamp(select(radiance_1, _S24, ((((bitcast<vec3<u32>>((radiance_1))) & (vec3<u32>(u32(2147483647))))) > vec3<u32>(u32(2139095040)))), _S24, vec3<f32>(65000.0f));
 }
 
 fn temporal_resolve_0( texel_5 : vec2<i32>,  size_1 : vec2<i32>,  frame_1 : TemporalFrame_0) -> vec4<f32>
 {
     var _S25 : vec3<f32> = CloudedPictures_color_0(texel_5);
-    if((frame_1.frames_0) < 1.0f)
+    if(((frame_1.frames_0) < 1.0f))
     {
         return vec4<f32>(_S25, 1.0f);
     }
@@ -281,9 +281,9 @@ fn temporal_resolve_0( texel_5 : vec2<i32>,  size_1 : vec2<i32>,  frame_1 : Temp
         var y_1 : i32 = i32(-1);
         var sum_2 : vec3<f32> = _S28;
         var squares_0 : vec3<f32> = _S28;
-        for(;;)
+        loop
         {
-            if(y_1 <= i32(1))
+            if((y_1 <= i32(1)))
             {
             }
             else
@@ -291,9 +291,9 @@ fn temporal_resolve_0( texel_5 : vec2<i32>,  size_1 : vec2<i32>,  frame_1 : Temp
                 break;
             }
             var x_1 : i32 = i32(-1);
-            for(;;)
+            loop
             {
-                if(x_1 <= i32(1))
+                if((x_1 <= i32(1)))
                 {
                 }
                 else
@@ -315,7 +315,7 @@ fn temporal_resolve_0( texel_5 : vec2<i32>,  size_1 : vec2<i32>,  frame_1 : Temp
         }
         var _S31 : vec2<f32> = vec2<f32>(size_1);
         var place_0 : vec2<f32> = temporal_place_0(frame_1, fullscreen_uv_to_ndc_0((vec2<f32>(texel_5) + vec2<f32>(0.5f)) / _S31), nearest_0);
-        if((any(((abs(place_0)) > vec2<f32>(1.0f)))))
+        if((any((((abs(place_0)) > vec2<f32>(1.0f))))))
         {
             return vec4<f32>(_S25, 1.0f);
         }
@@ -347,16 +347,16 @@ fn temporal_history_1( at_1 : vec2<f32>,  size_2 : vec2<i32>,  exposure_4 : f32)
     var _S36 : vec2<f32> = vec2<f32>(0.60000002384185791f);
     var _S37 : vec2<f32> = _S36 * f_1;
     var _S38 : vec2<f32> = vec2<f32>(1.0f);
-    var _S39 : vec2<f32> = vec2<f32>(1.39999997615814209f) * f_1;
-    var _S40 : array<vec2<f32>, i32(4)> = array<vec2<f32>, i32(4)>( _S37 * (f_1 * (vec2<f32>(2.0f) - f_1) - _S38), _S38 + f_1 * f_1 * (_S39 - vec2<f32>(2.40000009536743164f)), f_1 * (_S36 + f_1 * (vec2<f32>(1.79999995231628418f) - _S39)), _S37 * f_1 * (f_1 - _S38) );
+    var _S39 : vec2<f32> = vec2<f32>(1.3999999761581421f) * f_1;
+    var _S40 : array<vec2<f32>, i32(4)> = array<vec2<f32>, i32(4)>( _S37 * (f_1 * (vec2<f32>(2.0f) - f_1) - _S38), _S38 + f_1 * f_1 * (_S39 - vec2<f32>(2.4000000953674316f)), f_1 * (_S36 + f_1 * (vec2<f32>(1.7999999523162842f) - _S39)), _S37 * f_1 * (f_1 - _S38) );
     var _S41 : vec4<f32> = vec4<f32>(0.0f);
     var _S42 : vec2<f32> = vec2<f32>(0.0f);
     var y_2 : i32 = i32(0);
     var sum_4 : vec4<f32> = _S41;
     var total_3 : vec2<f32> = _S42;
-    for(;;)
+    loop
     {
-        if(y_2 < i32(4))
+        if((y_2 < i32(4)))
         {
         }
         else
@@ -366,9 +366,9 @@ fn temporal_history_1( at_1 : vec2<f32>,  size_2 : vec2<i32>,  exposure_4 : f32)
         var x_2 : i32 = i32(0);
         var sum_5 : vec4<f32> = sum_4;
         var total_4 : vec2<f32> = total_3;
-        for(;;)
+        loop
         {
-            if(x_2 < i32(4))
+            if((x_2 < i32(4)))
             {
             }
             else
@@ -454,7 +454,7 @@ fn ScenePictures_depth_0( texel_8 : vec2<i32>) -> f32
 fn temporal_resolve_1( texel_9 : vec2<i32>,  size_3 : vec2<i32>,  frame_2 : TemporalFrame_0) -> vec4<f32>
 {
     var _S48 : vec3<f32> = ScenePictures_color_0(texel_9);
-    if((frame_2.frames_0) < 1.0f)
+    if(((frame_2.frames_0) < 1.0f))
     {
         return vec4<f32>(_S48, 1.0f);
     }
@@ -477,9 +477,9 @@ fn temporal_resolve_1( texel_9 : vec2<i32>,  size_3 : vec2<i32>,  frame_2 : Temp
         var y_3 : i32 = i32(-1);
         var sum_6 : vec3<f32> = _S51;
         var squares_2 : vec3<f32> = _S51;
-        for(;;)
+        loop
         {
-            if(y_3 <= i32(1))
+            if((y_3 <= i32(1)))
             {
             }
             else
@@ -487,9 +487,9 @@ fn temporal_resolve_1( texel_9 : vec2<i32>,  size_3 : vec2<i32>,  frame_2 : Temp
                 break;
             }
             var x_3 : i32 = i32(-1);
-            for(;;)
+            loop
             {
-                if(x_3 <= i32(1))
+                if((x_3 <= i32(1)))
                 {
                 }
                 else
@@ -511,7 +511,7 @@ fn temporal_resolve_1( texel_9 : vec2<i32>,  size_3 : vec2<i32>,  frame_2 : Temp
         }
         var _S54 : vec2<f32> = vec2<f32>(size_3);
         var place_1 : vec2<f32> = temporal_place_0(frame_2, fullscreen_uv_to_ndc_0((vec2<f32>(texel_9) + vec2<f32>(0.5f)) / _S54), nearest_1);
-        if((any(((abs(place_1)) > vec2<f32>(1.0f)))))
+        if((any((((abs(place_1)) > vec2<f32>(1.0f))))))
         {
             return vec4<f32>(_S48, 1.0f);
         }
@@ -550,7 +550,7 @@ fn resolve_0( position_0 : vec2<f32>) -> vec4<f32>
     frame_3.jitter_0 = temporalUniforms_0.view_0.xy;
     frame_3.sky_depth_0 = temporalUniforms_0.view_0.z;
     frame_3.frames_0 = temporalUniforms_0.mean_0.x;
-    frame_3.held_0 = (temporalUniforms_0.mean_0.y) > 0.5f;
+    frame_3.held_0 = ((temporalUniforms_0.mean_0.y) > 0.5f);
     frame_3.exposure_2 = exposure_scale_0(exposureState_0[i32(0)]);
     var _S58 : vec4<f32> = temporal_resolve_0(vec2<i32>(position_0), vec2<i32>(i32(w_0), i32(h_0)), frame_3);
     return vec4<f32>(temporal_stored_0(_S58.xyz), _S58.w);
@@ -566,7 +566,7 @@ fn resolve_1( position_1 : vec2<f32>) -> vec4<f32>
     frame_4.jitter_0 = temporalUniforms_0.view_0.xy;
     frame_4.sky_depth_0 = temporalUniforms_0.view_0.z;
     frame_4.frames_0 = temporalUniforms_0.mean_0.x;
-    frame_4.held_0 = (temporalUniforms_0.mean_0.y) > 0.5f;
+    frame_4.held_0 = ((temporalUniforms_0.mean_0.y) > 0.5f);
     frame_4.exposure_2 = exposure_scale_0(exposureState_0[i32(0)]);
     var _S59 : vec4<f32> = temporal_resolve_1(vec2<i32>(position_1), vec2<i32>(i32(w_1), i32(h_1)), frame_4);
     return vec4<f32>(temporal_stored_0(_S59.xyz), _S59.w);

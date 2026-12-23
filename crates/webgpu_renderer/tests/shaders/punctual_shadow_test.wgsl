@@ -24,14 +24,14 @@ fn punctual_shadow_visibility_0( shadow_0 : PunctualShadow_0,  lightPos_0 : vec3
     var texel_0 : f32 = 2.0f * length(worldPos_0 - lightPos_0) / width_0;
     var d_1 : vec3<f32> = worldPos_0 + n_0 * vec3<f32>((1.5f * texel_0)) + l_0 * vec3<f32>(texel_0) - lightPos_0;
     var _S1 : f32 = max(abs(d_1.x), max(abs(d_1.y), abs(d_1.z)));
-    if(_S1 >= (shadow_0.farPlane_0))
+    if((_S1 >= (shadow_0.farPlane_0)))
     {
         return 1.0f;
     }
     var reference_1 : f32 = punctual_shadow_depth_0(max(_S1, shadow_0.nearPlane_0), shadow_0.nearPlane_0, shadow_0.farPlane_0);
     var axis_0 : vec3<f32> = normalize(d_1);
     var _S2 : vec3<f32>;
-    if((abs(axis_0.y)) < 0.99000000953674316f)
+    if(((abs(axis_0.y)) < 0.99000000953674316f))
     {
         _S2 = vec3<f32>(0.0f, 1.0f, 0.0f);
     }
@@ -71,32 +71,18 @@ fn VectorInputs_f32_0( this_1 : ptr<function, VectorInputs_0>) -> f32
     return (bitcast<f32>((_S6)));
 }
 
-fn VectorInputs_f32_1( this_2 : ptr<function, VectorInputs_0>) -> f32
+fn VectorInputs_f32x3_0( this_2 : ptr<function, VectorInputs_0>) -> vec3<f32>
 {
-    var _S7 : u32 = VectorInputs_u32_0(&((*this_2)));
-    return (bitcast<f32>((_S7)));
-}
-
-fn VectorInputs_f32x3_0( this_3 : ptr<function, VectorInputs_0>) -> vec3<f32>
-{
-    var x_0 : f32 = VectorInputs_f32_1(&((*this_3)));
-    var y_0 : f32 = VectorInputs_f32_1(&((*this_3)));
-    var z_0 : f32 = VectorInputs_f32_1(&((*this_3)));
+    var x_0 : f32 = VectorInputs_f32_0(&((*this_2)));
+    var y_0 : f32 = VectorInputs_f32_0(&((*this_2)));
+    var z_0 : f32 = VectorInputs_f32_0(&((*this_2)));
     return vec3<f32>(x_0, y_0, z_0);
 }
 
-fn VectorInputs_f32x3_1( this_4 : ptr<function, VectorInputs_0>) -> vec3<f32>
+fn VectorInputs_f32x4_0( this_3 : ptr<function, VectorInputs_0>) -> vec4<f32>
 {
-    var x_1 : f32 = VectorInputs_f32_1(&((*this_4)));
-    var y_1 : f32 = VectorInputs_f32_1(&((*this_4)));
-    var z_1 : f32 = VectorInputs_f32_1(&((*this_4)));
-    return vec3<f32>(x_1, y_1, z_1);
-}
-
-fn VectorInputs_f32x4_0( this_5 : ptr<function, VectorInputs_0>) -> vec4<f32>
-{
-    var xyz_0 : vec3<f32> = VectorInputs_f32x3_1(&((*this_5)));
-    var w_0 : f32 = VectorInputs_f32_1(&((*this_5)));
+    var xyz_0 : vec3<f32> = VectorInputs_f32x3_0(&((*this_3)));
+    var w_0 : f32 = VectorInputs_f32_0(&((*this_3)));
     return vec4<f32>(xyz_0, w_0);
 }
 
@@ -119,32 +105,32 @@ fn punctual_shadow_face_0( r_0 : vec3<f32>) -> PunctualShadowFace_0
 {
     var a_0 : vec3<f32> = abs(r_0);
     var o_0 : PunctualShadowFace_0;
-    var _S8 : f32 = a_0.x;
-    var _S9 : f32 = a_0.y;
-    var _S10 : bool;
-    if(_S8 >= _S9)
+    var _S7 : f32 = a_0.x;
+    var _S8 : f32 = a_0.y;
+    var _S9 : bool;
+    if((_S7 >= _S8))
     {
-        _S10 = _S8 >= (a_0.z);
+        _S9 = (_S7 >= (a_0.z));
     }
     else
     {
-        _S10 = false;
+        _S9 = false;
     }
-    var _S11 : u32;
+    var _S10 : u32;
     var ma_0 : f32;
-    if(_S10)
+    if(_S9)
     {
-        var _S12 : bool = (r_0.x) > 0.0f;
-        if(_S12)
+        var _S11 : bool = ((r_0.x) > 0.0f);
+        if(_S11)
         {
-            _S11 = u32(0);
+            _S10 = u32(0);
         }
         else
         {
-            _S11 = u32(1);
+            _S10 = u32(1);
         }
-        o_0.face_0 = _S11;
-        if(_S12)
+        o_0.face_0 = _S10;
+        if(_S11)
         {
             ma_0 = - r_0.z;
         }
@@ -153,25 +139,25 @@ fn punctual_shadow_face_0( r_0 : vec3<f32>) -> PunctualShadowFace_0
             ma_0 = r_0.z;
         }
         o_0.ndc_0 = vec2<f32>(ma_0, - r_0.y);
-        ma_0 = _S8;
+        ma_0 = _S7;
     }
     else
     {
-        var _S13 : f32 = a_0.z;
-        if(_S9 >= _S13)
+        var _S12 : f32 = a_0.z;
+        if((_S8 >= _S12))
         {
-            var _S14 : bool = (r_0.y) > 0.0f;
-            if(_S14)
+            var _S13 : bool = ((r_0.y) > 0.0f);
+            if(_S13)
             {
-                _S11 = u32(2);
+                _S10 = u32(2);
             }
             else
             {
-                _S11 = u32(3);
+                _S10 = u32(3);
             }
-            o_0.face_0 = _S11;
-            var _S15 : f32 = r_0.x;
-            if(_S14)
+            o_0.face_0 = _S10;
+            var _S14 : f32 = r_0.x;
+            if(_S13)
             {
                 ma_0 = r_0.z;
             }
@@ -179,22 +165,22 @@ fn punctual_shadow_face_0( r_0 : vec3<f32>) -> PunctualShadowFace_0
             {
                 ma_0 = - r_0.z;
             }
-            o_0.ndc_0 = vec2<f32>(_S15, ma_0);
-            ma_0 = _S9;
+            o_0.ndc_0 = vec2<f32>(_S14, ma_0);
+            ma_0 = _S8;
         }
         else
         {
-            var _S16 : bool = (r_0.z) > 0.0f;
-            if(_S16)
+            var _S15 : bool = ((r_0.z) > 0.0f);
+            if(_S15)
             {
-                _S11 = u32(4);
+                _S10 = u32(4);
             }
             else
             {
-                _S11 = u32(5);
+                _S10 = u32(5);
             }
-            o_0.face_0 = _S11;
-            if(_S16)
+            o_0.face_0 = _S10;
+            if(_S15)
             {
                 ma_0 = r_0.x;
             }
@@ -203,7 +189,7 @@ fn punctual_shadow_face_0( r_0 : vec3<f32>) -> PunctualShadowFace_0
                 ma_0 = - r_0.x;
             }
             o_0.ndc_0 = vec2<f32>(ma_0, - r_0.y);
-            ma_0 = _S13;
+            ma_0 = _S12;
         }
     }
     o_0.ndc_0 = o_0.ndc_0 / vec2<f32>(max(ma_0, 9.99999968265522539e-21f));
@@ -233,36 +219,23 @@ fn vector_outputs_0( case_index_1 : u32) -> VectorOutputs_0
     return outputs_0;
 }
 
-fn VectorOutputs_put_0( this_6 : ptr<function, VectorOutputs_0>,  word_1 : u32)
+fn VectorOutputs_put_0( this_4 : ptr<function, VectorOutputs_0>,  word_1 : u32)
 {
-    vectorOutputs_0[(*this_6).at_1] = word_1;
-    (*this_6).at_1 = (*this_6).at_1 + u32(1);
+    vectorOutputs_0[(*this_4).at_1] = word_1;
+    (*this_4).at_1 = (*this_4).at_1 + u32(1);
     return;
 }
 
-fn VectorOutputs_put_1( this_7 : ptr<function, VectorOutputs_0>,  word_2 : u32)
+fn VectorOutputs_put_1( this_5 : ptr<function, VectorOutputs_0>,  value_0 : f32)
 {
-    vectorOutputs_0[(*this_7).at_1] = word_2;
-    (*this_7).at_1 = (*this_7).at_1 + u32(1);
+    VectorOutputs_put_0(&((*this_5)), (bitcast<u32>((value_0))));
     return;
 }
 
-fn VectorOutputs_put_2( this_8 : ptr<function, VectorOutputs_0>,  value_0 : f32)
+fn VectorOutputs_put_2( this_6 : ptr<function, VectorOutputs_0>,  value_1 : vec2<f32>)
 {
-    VectorOutputs_put_1(&((*this_8)), (bitcast<u32>((value_0))));
-    return;
-}
-
-fn VectorOutputs_put_3( this_9 : ptr<function, VectorOutputs_0>,  value_1 : f32)
-{
-    VectorOutputs_put_1(&((*this_9)), (bitcast<u32>((value_1))));
-    return;
-}
-
-fn VectorOutputs_put_4( this_10 : ptr<function, VectorOutputs_0>,  value_2 : vec2<f32>)
-{
-    VectorOutputs_put_3(&((*this_10)), value_2.x);
-    VectorOutputs_put_3(&((*this_10)), value_2.y);
+    VectorOutputs_put_1(&((*this_6)), value_1.x);
+    VectorOutputs_put_1(&((*this_6)), value_1.y);
     return;
 }
 
@@ -275,8 +248,8 @@ fn fullscreen_uv_to_ndc_0( uv_0 : vec2<f32>) -> vec2<f32>
 @workgroup_size(1, 1, 1)
 fn punctual_shadow_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
 {
-    var _S17 : u32 = tid_0.x;
-    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S17);
+    var _S16 : u32 = tid_0.x;
+    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S16);
     var row_0 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_1));
     var majorAxis_1 : f32 = VectorInputs_f32_0(&(inputs_1));
     var r_1 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
@@ -288,15 +261,15 @@ fn punctual_shadow_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var shadow_2 : PunctualShadow_0 = unpack_punctual_shadow_0(row_0);
     var face_1 : PunctualShadowFace_0 = punctual_shadow_face_0(r_1);
     var coord_0 : vec3<f32> = punctual_shadow_face_coord_0(r_1, max(shadow_2.slot_0, i32(0)));
-    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S17);
+    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S16);
     VectorOutputs_put_0(&(outputs_1), u32(shadow_2.slot_0 + i32(1)));
-    VectorOutputs_put_4(&(outputs_1), vec2<f32>(shadow_2.nearPlane_0, shadow_2.farPlane_0));
-    VectorOutputs_put_2(&(outputs_1), punctual_shadow_depth_0(majorAxis_1, shadow_2.nearPlane_0, shadow_2.farPlane_0));
+    VectorOutputs_put_2(&(outputs_1), vec2<f32>(shadow_2.nearPlane_0, shadow_2.farPlane_0));
+    VectorOutputs_put_1(&(outputs_1), punctual_shadow_depth_0(majorAxis_1, shadow_2.nearPlane_0, shadow_2.farPlane_0));
     VectorOutputs_put_0(&(outputs_1), face_1.face_0);
-    VectorOutputs_put_4(&(outputs_1), face_1.ndc_0);
-    VectorOutputs_put_4(&(outputs_1), fullscreen_uv_to_ndc_0(coord_0.xy));
-    VectorOutputs_put_2(&(outputs_1), coord_0.z);
-    VectorOutputs_put_2(&(outputs_1), punctual_shadow_visibility_0(shadow_2, lightPos_1, worldPos_1, n_1, l_1, width_1));
+    VectorOutputs_put_2(&(outputs_1), face_1.ndc_0);
+    VectorOutputs_put_2(&(outputs_1), fullscreen_uv_to_ndc_0(coord_0.xy));
+    VectorOutputs_put_1(&(outputs_1), coord_0.z);
+    VectorOutputs_put_1(&(outputs_1), punctual_shadow_visibility_0(shadow_2, lightPos_1, worldPos_1, n_1, l_1, width_1));
     return;
 }
 

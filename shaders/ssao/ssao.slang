@@ -11,7 +11,7 @@ struct SsaoUniforms
     float4x4 inv_proj;
     float4 params; // x: how far away an occluder still hides the sky, in view space; yzw: unused
 };
-[vk::binding(0, 0)] Texture2D<float> depthTex;
+[vk::binding(0, 0)] DepthTexture2D depthTex;
 [vk::binding(1, 0)] ConstantBuffer<SsaoUniforms> u;
 [vk::binding(2, 0)] Texture2D<float4> aoTex;
 

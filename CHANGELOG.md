@@ -25,6 +25,96 @@ on 2026-09-15, verbatim. Nothing was deleted.
   Undersides were nearly black, since a photo's own ground is dark. Every mode takes it.
 - `skybox::photo_sky_ground` hands it to the C++ engine.
 
+### Fixed (2026-12-23, the process's CPU share under QEMU)
+
+- The page's process CPU share comes from the kernel's process clock instead of `/proc/self/stat`. QEMU's user mode
+  shows 0 there, so two tests failed in the riscv64 lane. The clock also counts finer than the file's 10 ms steps.
+
+### Changed (2026-12-23, one place for the crates' license texts)
+
+- OmniAccelerANT's licence list reads `packaging/cargo-license-policy.json` now, instead of a second copy of it. The
+  policy gains the five crates that only stood there, and `zune-inflate`'s own texts with their copyright line.
+- Its test covers the app, ObservANT and the browser modules too, so a new crate without a text fails here and not in
+  OmniAccelerANT's next update.
+
+### Changed (2026-12-23, one run for all script suites)
+
+- The lint workflow and the push hook run the script suites through ANTfrastructure's shared runner, side by side. A
+  new suite needs no entry anywhere. Two jobs of our own are gone. Between them they ran three of the six Python suites.
+
+### Changed (2026-12-23, the container-guard test is one assertion)
+
+- The test that the build, package and lint entry points refuse a host run uses ANTfrastructure's
+  `t_assert_container_only`. The guard itself is tested there.
+
+### Changed (2026-12-22, every package reads back every text)
+
+- The Windows bundle, MSIX, MSI and setup are compared with every text below their `licenses` folder, through
+  ANTfrastructure's `Assert-PackageLicenses`. Before, the MSI and the MSIX were searched for the crate manifest only,
+  not for the texts of the crates. The GPU archive gets the same check; there only ONNX Runtime's texts were compared.
+- `package-linux.sh` packs and checks each format in one `pack_format`, through ANTfrastructure's
+  `verify-package-licenses.sh`. The AppImage is now searched for every crate, ONNX Runtime and plugin text. Before, the
+  crate manifest and the plugin's provenance stood in for the rest, because each text unpacked the image again.
+- `test-package-license-wiring.sh` packs a stand-in bundle and drops each text once. Before, it searched the script's source.
+
+### Changed (2026-12-22, the Windows detector parity check is the hub's)
+
+- `check_gpu_detector_parity.py` names the CLI and its command line. ANTfrastructure's `check_detector_parity.py`
+  checks the ZIP's model files, photo, runtime and adapter and makes the runs. A run that hangs now fails after three
+  minutes; before, it had no limit.
+
+### Changed (2026-12-22, CI installs the MSI too)
+
+- Both Windows lanes install the MSI and the setup on a runner without the image, start the CLI's `onnx-runtime` and
+  `media-check` from each and uninstall them. No lane installed an MSI before.
+- The MSI now lands in `dist\windows-<x64|arm64>\packages`, beside the setup. The `msi` folder is gone.
+- `Test-NsisSetup.ps1` installs through ANTfrastructure's shared check and keeps its own: the signature, the upgrade,
+  the shortcut and the uninstall key. Its `-InstallDir` is gone.
+
+### Changed (2026-12-22, the GPU package checks run on the hub's functions)
+
+- ANTfrastructure's `verify-gpu-packages.sh` checks the finished Linux packages. Our script of that name only says
+  where the files lie. The AppImage now gets the same proof as the tarball and the DEB; links and dangling ONNX
+  Runtime entries in it were not refused before.
+- `profile-gpu-packages.sh`, `profile-gpu-bundle.sh` and `check-gpu-detector-parity.sh` open the packages with the
+  hub's functions.
+- A packaged launcher sees no inherited `KATAGLYPHIS_*`, `ORT_*`, `MIGRAPHX_*` or `GST_*` setting at all. Before, lists
+  named the ones to clear.
+- The Windows GPU scripts prove the ONNX Runtime of the image and of the package with the hub's
+  `Assert-ChainOrtGpuRuntime`. Their own wheel matches and two scratch folders are gone.
+- The finished Windows archive is compared with its bundle through the hub's `Assert-PackagePayload`.
+- Fixed: the next Windows GPU package would have been refused. Since 2026-12-02 the hub adds the chain's DNNL provider
+  to every x64 bundle, and `Test-GpuCandidateArchive.ps1` did not know the file. It now expects it, with `dnnl.dll` and
+  oneDNN's two texts. The tests run the hub's real staging, so the next such change fails a pull request.
+- Fixed: the AMD and NVIDIA candidate workflows stopped in their first job since 2026-12-07. Two of their tests still
+  looked for the old form of two workflow lines. `lint-gates.yml` now runs both tests on every pull request.
+
+### Changed (2026-12-22, the container scripts, the text medians and Pester come from the hub)
+
+- `scripts/linux/lib/container-guard.sh` now sources ANTfrastructure's `linux/scripts/lib/container-guard.sh`, so
+  `require_container_run` is the hub's and this repo's copy is gone. The hub pin moves from `4b72485` to `041bc05`.
+- `scripts/linux/run-in-container.sh` is the hub's `run-in-container-sh` template, declared in the manifest. Only its
+  `RUN_IN_CONTAINER_ARGS` line, the three `ox-*` volumes and `CARGO_HOME`, is this repository's.
+- `perf-host.sh text` takes its medians from the hub's `perf_text_median`.
+- The hub's `stage_plugin_ep_notices` and `verify_plugin_ep_notices` stage and check the AMD plugin's licence texts. In
+  an AMD package the texts sit in `licenses/onnxruntime-ep-amdgpu/licenses/`, beside `provenance.txt`.
+- `lint-gates.yml`, `linux-x64.yml` and `windows-gpu-candidates.yml` run Pester at the hub's `PESTER_VERSION`. They
+  had copied 6.2.0, and the hub has been at 6.3.0 since 2026-12-07.
+- The fake hub in `test-ci-container-steps.sh` carries the guard and the `log-bootstrap.sh` it sources.
+
+### Fixed (2026-12-23, the shaders compile with slangc 2026.23.1)
+
+- The CI image's new slangc refuses to sample a plain texture with a comparison, so `forward.slang` no longer compiled.
+  Every depth texture is now declared as one. The manifest's text patches that did this after the fact are gone.
+- All WGSL is regenerated: the new compiler words the same shaders differently, and the shader check compares text.
+
+### Fixed (2026-12-22, a wall beside a tall cloud loses its sky)
+
+- `cloud_ambient_transmittance` sums the cloud box's faces a point sees, instead of taking the box as a level sheet
+  overhead. A wall facing a tall box at its own height kept up to 0.42 too much of the sky in the raster and ray-traced
+  modes; against 1,500 random rays the largest error is now 0.05 outside the box and 0.08 inside it. Below a cloud layer
+  it still takes nine rays.
+
 ### Changed (2026-12-22, the Linux Pester run needs no image)
 
 - Nightly's Pester run on Linux checks out the repository on the bare runner instead of pulling the 39 GB family image

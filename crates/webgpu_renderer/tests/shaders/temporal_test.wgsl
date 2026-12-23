@@ -27,7 +27,7 @@ fn MovedEdge_shade_0( this_0 : MovedEdge_0,  texel_0 : vec2<i32>,  at_0 : i32) -
 {
     var _S1 : i32 = texel_0.x;
     var _S2 : vec3<f32>;
-    if(_S1 < at_0)
+    if((_S1 < at_0))
     {
         _S2 = this_0.near_shade_0;
     }
@@ -45,7 +45,7 @@ fn MovedEdge_color_0( this_1 : MovedEdge_0,  texel_1 : vec2<i32>) -> vec3<f32>
 
 fn exposure_luminance_0( color_0 : vec3<f32>) -> f32
 {
-    return dot(color_0, vec3<f32>(0.2125999927520752f, 0.71520000696182251f, 0.07220000028610229f));
+    return dot(color_0, vec3<f32>(0.2125999927520752f, 0.71520000696182251f, 0.072200000286102295f));
 }
 
 fn temporal_shown_0( radiance_0 : vec3<f32>,  exposure_1 : f32) -> vec3<f32>
@@ -58,7 +58,7 @@ fn MovedEdge_last_0( this_2 : MovedEdge_0,  texel_2 : vec2<i32>) -> vec4<f32>
 {
     var _S3 : vec3<f32> = MovedEdge_shade_0(this_2, texel_2, this_2.was_0);
     var _S4 : f32;
-    if((texel_2.x) < (this_2.was_0))
+    if(((texel_2.x) < (this_2.was_0)))
     {
         _S4 = this_2.spanned_0;
     }
@@ -77,7 +77,7 @@ fn temporal_ycocg_0( rgb_0 : vec3<f32>) -> vec3<f32>
 fn MovedEdge_depth_0( this_3 : MovedEdge_0,  texel_3 : vec2<i32>) -> f32
 {
     var _S5 : f32;
-    if((texel_3.x) < (this_3.edge_0))
+    if(((texel_3.x) < (this_3.edge_0)))
     {
         _S5 = this_3.depths_0.x;
     }
@@ -97,7 +97,7 @@ fn temporal_place_0( frame_0 : TemporalFrame_0,  ndc_0 : vec2<f32>,  depth_0 : f
 {
     var shown_0 : vec2<f32> = ndc_0 - frame_0.jitter_0;
     var _S6 : f32;
-    if(depth_0 <= 0.0f)
+    if((depth_0 <= 0.0f))
     {
         _S6 = frame_0.sky_depth_0;
     }
@@ -108,7 +108,7 @@ fn temporal_place_0( frame_0 : TemporalFrame_0,  ndc_0 : vec2<f32>,  depth_0 : f
     var last_0 : vec4<f32> = (((vec4<f32>(shown_0, _S6, 1.0f)) * (frame_0.reprojection_0)));
     var _S7 : f32 = last_0.w;
     var _S8 : vec2<f32>;
-    if(_S7 > 0.0f)
+    if((_S7 > 0.0f))
     {
         _S8 = ndc_0 + (last_0.xy / vec2<f32>(_S7) - shown_0);
     }
@@ -132,16 +132,16 @@ fn temporal_history_0( texels_0 : MovedEdge_0,  at_1 : vec2<f32>,  size_1 : vec2
     var _S10 : vec2<f32> = vec2<f32>(0.60000002384185791f);
     var _S11 : vec2<f32> = _S10 * f_0;
     var _S12 : vec2<f32> = vec2<f32>(1.0f);
-    var _S13 : vec2<f32> = vec2<f32>(1.39999997615814209f) * f_0;
-    var _S14 : array<vec2<f32>, i32(4)> = array<vec2<f32>, i32(4)>( _S11 * (f_0 * (vec2<f32>(2.0f) - f_0) - _S12), _S12 + f_0 * f_0 * (_S13 - vec2<f32>(2.40000009536743164f)), f_0 * (_S10 + f_0 * (vec2<f32>(1.79999995231628418f) - _S13)), _S11 * f_0 * (f_0 - _S12) );
+    var _S13 : vec2<f32> = vec2<f32>(1.3999999761581421f) * f_0;
+    var _S14 : array<vec2<f32>, i32(4)> = array<vec2<f32>, i32(4)>( _S11 * (f_0 * (vec2<f32>(2.0f) - f_0) - _S12), _S12 + f_0 * f_0 * (_S13 - vec2<f32>(2.4000000953674316f)), f_0 * (_S10 + f_0 * (vec2<f32>(1.7999999523162842f) - _S13)), _S11 * f_0 * (f_0 - _S12) );
     var _S15 : vec4<f32> = vec4<f32>(0.0f);
     var _S16 : vec2<f32> = vec2<f32>(0.0f);
     var y_0 : i32 = i32(0);
     var sum_0 : vec4<f32> = _S15;
     var total_0 : vec2<f32> = _S16;
-    for(;;)
+    loop
     {
-        if(y_0 < i32(4))
+        if((y_0 < i32(4)))
         {
         }
         else
@@ -151,9 +151,9 @@ fn temporal_history_0( texels_0 : MovedEdge_0,  at_1 : vec2<f32>,  size_1 : vec2
         var x_0 : i32 = i32(0);
         var sum_1 : vec4<f32> = sum_0;
         var total_1 : vec2<f32> = total_0;
-        for(;;)
+        loop
         {
-            if(x_0 < i32(4))
+            if((x_0 < i32(4)))
             {
             }
             else
@@ -228,10 +228,10 @@ fn temporal_history_0( texels_0 : MovedEdge_0,  at_1 : vec2<f32>,  size_1 : vec2
 fn temporal_clip_0( history_0 : vec3<f32>,  mean_0 : vec3<f32>,  reach_0 : vec3<f32>) -> vec3<f32>
 {
     var offset_0 : vec3<f32> = history_0 - mean_0;
-    var units_0 : vec3<f32> = abs(offset_0) / max(reach_0, vec3<f32>(0.00009999999747379f));
+    var units_0 : vec3<f32> = abs(offset_0) / max(reach_0, vec3<f32>(9.9999997473787516e-05f));
     var _S20 : f32 = max(units_0.x, max(units_0.y, units_0.z));
     var _S21 : vec3<f32>;
-    if(_S20 > 1.0f)
+    if((_S20 > 1.0f))
     {
         _S21 = mean_0 + offset_0 / vec3<f32>(_S20);
     }
@@ -258,19 +258,19 @@ fn temporal_rgb_0( ycocg_0 : vec3<f32>) -> vec3<f32>
 
 fn temporal_radiance_0( shown_1 : vec3<f32>,  exposure_3 : f32) -> vec3<f32>
 {
-    return shown_1 / vec3<f32>((max(1.0f - exposure_luminance_0(shown_1), 0.00000999999974738f) * exposure_3));
+    return shown_1 / vec3<f32>((max(1.0f - exposure_luminance_0(shown_1), 9.9999997473787516e-06f) * exposure_3));
 }
 
 fn hdr_safe_0( radiance_1 : vec3<f32>) -> vec3<f32>
 {
     var _S25 : vec3<f32> = vec3<f32>(0.0f);
-    return clamp(select(radiance_1, _S25, (((bitcast<vec3<u32>>((radiance_1))) & (vec3<u32>(u32(2147483647))))) > vec3<u32>(u32(2139095040))), _S25, vec3<f32>(65000.0f));
+    return clamp(select(radiance_1, _S25, ((((bitcast<vec3<u32>>((radiance_1))) & (vec3<u32>(u32(2147483647))))) > vec3<u32>(u32(2139095040)))), _S25, vec3<f32>(65000.0f));
 }
 
 fn temporal_resolve_0( texels_1 : MovedEdge_0,  texel_4 : vec2<i32>,  size_2 : vec2<i32>,  frame_1 : TemporalFrame_0) -> vec4<f32>
 {
     var color_1 : vec3<f32> = MovedEdge_color_0(texels_1, texel_4);
-    if((frame_1.frames_0) < 1.0f)
+    if(((frame_1.frames_0) < 1.0f))
     {
         return vec4<f32>(color_1, 1.0f);
     }
@@ -293,9 +293,9 @@ fn temporal_resolve_0( texels_1 : MovedEdge_0,  texel_4 : vec2<i32>,  size_2 : v
         var y_1 : i32 = i32(-1);
         var sum_2 : vec3<f32> = _S28;
         var squares_0 : vec3<f32> = _S28;
-        for(;;)
+        loop
         {
-            if(y_1 <= i32(1))
+            if((y_1 <= i32(1)))
             {
             }
             else
@@ -303,9 +303,9 @@ fn temporal_resolve_0( texels_1 : MovedEdge_0,  texel_4 : vec2<i32>,  size_2 : v
                 break;
             }
             var x_1 : i32 = i32(-1);
-            for(;;)
+            loop
             {
-                if(x_1 <= i32(1))
+                if((x_1 <= i32(1)))
                 {
                 }
                 else
@@ -327,7 +327,7 @@ fn temporal_resolve_0( texels_1 : MovedEdge_0,  texel_4 : vec2<i32>,  size_2 : v
         }
         var _S31 : vec2<f32> = vec2<f32>(size_2);
         var place_0 : vec2<f32> = temporal_place_0(frame_1, fullscreen_uv_to_ndc_0((vec2<f32>(texel_4) + vec2<f32>(0.5f)) / _S31), nearest_0);
-        if((any(((abs(place_0)) > vec2<f32>(1.0f)))))
+        if((any((((abs(place_0)) > vec2<f32>(1.0f))))))
         {
             return vec4<f32>(color_1, 1.0f);
         }
@@ -365,52 +365,31 @@ fn VectorInputs_u32_0( this_4 : ptr<function, VectorInputs_0>) -> u32
     return word_0;
 }
 
-fn VectorInputs_u32_1( this_5 : ptr<function, VectorInputs_0>) -> u32
+fn VectorInputs_f32_0( this_5 : ptr<function, VectorInputs_0>) -> f32
 {
-    var word_1 : u32 = vectorInputs_0[(*this_5).at_2];
-    (*this_5).at_2 = (*this_5).at_2 + u32(1);
-    return word_1;
-}
-
-fn VectorInputs_f32_0( this_6 : ptr<function, VectorInputs_0>) -> f32
-{
-    var _S35 : u32 = VectorInputs_u32_1(&((*this_6)));
+    var _S35 : u32 = VectorInputs_u32_0(&((*this_5)));
     return (bitcast<f32>((_S35)));
 }
 
-fn VectorInputs_f32_1( this_7 : ptr<function, VectorInputs_0>) -> f32
+fn VectorInputs_f32x3_0( this_6 : ptr<function, VectorInputs_0>) -> vec3<f32>
 {
-    var _S36 : u32 = VectorInputs_u32_1(&((*this_7)));
-    return (bitcast<f32>((_S36)));
-}
-
-fn VectorInputs_f32x3_0( this_8 : ptr<function, VectorInputs_0>) -> vec3<f32>
-{
-    var x_2 : f32 = VectorInputs_f32_1(&((*this_8)));
-    var y_2 : f32 = VectorInputs_f32_1(&((*this_8)));
-    var z_0 : f32 = VectorInputs_f32_1(&((*this_8)));
+    var x_2 : f32 = VectorInputs_f32_0(&((*this_6)));
+    var y_2 : f32 = VectorInputs_f32_0(&((*this_6)));
+    var z_0 : f32 = VectorInputs_f32_0(&((*this_6)));
     return vec3<f32>(x_2, y_2, z_0);
 }
 
-fn VectorInputs_f32x3_1( this_9 : ptr<function, VectorInputs_0>) -> vec3<f32>
+fn VectorInputs_f32x2_0( this_7 : ptr<function, VectorInputs_0>) -> vec2<f32>
 {
-    var x_3 : f32 = VectorInputs_f32_1(&((*this_9)));
-    var y_3 : f32 = VectorInputs_f32_1(&((*this_9)));
-    var z_1 : f32 = VectorInputs_f32_1(&((*this_9)));
-    return vec3<f32>(x_3, y_3, z_1);
+    var x_3 : f32 = VectorInputs_f32_0(&((*this_7)));
+    var y_3 : f32 = VectorInputs_f32_0(&((*this_7)));
+    return vec2<f32>(x_3, y_3);
 }
 
-fn VectorInputs_f32x2_0( this_10 : ptr<function, VectorInputs_0>) -> vec2<f32>
+fn VectorInputs_f32x4_0( this_8 : ptr<function, VectorInputs_0>) -> vec4<f32>
 {
-    var x_4 : f32 = VectorInputs_f32_1(&((*this_10)));
-    var y_4 : f32 = VectorInputs_f32_1(&((*this_10)));
-    return vec2<f32>(x_4, y_4);
-}
-
-fn VectorInputs_f32x4_0( this_11 : ptr<function, VectorInputs_0>) -> vec4<f32>
-{
-    var xyz_0 : vec3<f32> = VectorInputs_f32x3_1(&((*this_11)));
-    var w_0 : f32 = VectorInputs_f32_1(&((*this_11)));
+    var xyz_0 : vec3<f32> = VectorInputs_f32x3_0(&((*this_8)));
+    var w_0 : f32 = VectorInputs_f32_0(&((*this_8)));
     return vec4<f32>(xyz_0, w_0);
 }
 
@@ -419,23 +398,17 @@ fn fullscreen_ndc_uv_y_sign_0() -> f32
     return -1.0f;
 }
 
-fn VectorInputs_i32_0( this_12 : ptr<function, VectorInputs_0>) -> i32
+fn VectorInputs_i32_0( this_9 : ptr<function, VectorInputs_0>) -> i32
 {
-    var _S37 : u32 = VectorInputs_u32_1(&((*this_12)));
-    return (bitcast<i32>((_S37)));
-}
-
-fn VectorInputs_i32_1( this_13 : ptr<function, VectorInputs_0>) -> i32
-{
-    var _S38 : u32 = VectorInputs_u32_1(&((*this_13)));
-    return (bitcast<i32>((_S38)));
+    var _S36 : u32 = VectorInputs_u32_0(&((*this_9)));
+    return (bitcast<i32>((_S36)));
 }
 
 fn pair_input_0( inputs_1 : ptr<function, VectorInputs_0>) -> vec2<i32>
 {
-    var x_5 : i32 = VectorInputs_i32_1(&((*inputs_1)));
-    var y_5 : i32 = VectorInputs_i32_1(&((*inputs_1)));
-    return vec2<i32>(x_5, y_5);
+    var x_4 : i32 = VectorInputs_i32_0(&((*inputs_1)));
+    var y_4 : i32 = VectorInputs_i32_0(&((*inputs_1)));
+    return vec2<i32>(x_4, y_4);
 }
 
 struct VectorOutputs_0
@@ -450,38 +423,24 @@ fn vector_outputs_0( case_index_1 : u32) -> VectorOutputs_0
     return outputs_0;
 }
 
-fn VectorOutputs_put_0( this_14 : ptr<function, VectorOutputs_0>,  word_2 : u32)
+fn VectorOutputs_put_0( this_10 : ptr<function, VectorOutputs_0>,  word_1 : u32)
 {
-    vectorOutputs_0[(*this_14).at_3] = word_2;
-    (*this_14).at_3 = (*this_14).at_3 + u32(1);
+    vectorOutputs_0[(*this_10).at_3] = word_1;
+    (*this_10).at_3 = (*this_10).at_3 + u32(1);
     return;
 }
 
-fn VectorOutputs_put_1( this_15 : ptr<function, VectorOutputs_0>,  value_0 : f32)
+fn VectorOutputs_put_1( this_11 : ptr<function, VectorOutputs_0>,  value_0 : f32)
 {
-    VectorOutputs_put_0(&((*this_15)), (bitcast<u32>((value_0))));
+    VectorOutputs_put_0(&((*this_11)), (bitcast<u32>((value_0))));
     return;
 }
 
-fn VectorOutputs_put_2( this_16 : ptr<function, VectorOutputs_0>,  value_1 : f32)
+fn VectorOutputs_put_2( this_12 : ptr<function, VectorOutputs_0>,  value_1 : vec3<f32>)
 {
-    VectorOutputs_put_0(&((*this_16)), (bitcast<u32>((value_1))));
-    return;
-}
-
-fn VectorOutputs_put_3( this_17 : ptr<function, VectorOutputs_0>,  value_2 : vec3<f32>)
-{
-    VectorOutputs_put_2(&((*this_17)), value_2.x);
-    VectorOutputs_put_2(&((*this_17)), value_2.y);
-    VectorOutputs_put_2(&((*this_17)), value_2.z);
-    return;
-}
-
-fn VectorOutputs_put_4( this_18 : ptr<function, VectorOutputs_0>,  value_3 : vec3<f32>)
-{
-    VectorOutputs_put_2(&((*this_18)), value_3.x);
-    VectorOutputs_put_2(&((*this_18)), value_3.y);
-    VectorOutputs_put_2(&((*this_18)), value_3.z);
+    VectorOutputs_put_1(&((*this_12)), value_1.x);
+    VectorOutputs_put_1(&((*this_12)), value_1.y);
+    VectorOutputs_put_1(&((*this_12)), value_1.z);
     return;
 }
 
@@ -490,17 +449,17 @@ fn temporal_stored_0( radiance_2 : vec3<f32>) -> vec3<f32>
     return (bitcast<vec3<f32>>(((((bitcast<vec3<u32>>((radiance_2))) + vec3<u32>(u32(4096))) & (vec3<u32>(u32(4294959104)))))));
 }
 
-fn VectorOutputs_put_5( this_19 : ptr<function, VectorOutputs_0>,  value_4 : vec2<f32>)
+fn VectorOutputs_put_3( this_13 : ptr<function, VectorOutputs_0>,  value_2 : vec2<f32>)
 {
-    VectorOutputs_put_2(&((*this_19)), value_4.x);
-    VectorOutputs_put_2(&((*this_19)), value_4.y);
+    VectorOutputs_put_1(&((*this_13)), value_2.x);
+    VectorOutputs_put_1(&((*this_13)), value_2.y);
     return;
 }
 
-fn VectorOutputs_put_6( this_20 : ptr<function, VectorOutputs_0>,  value_5 : vec4<f32>)
+fn VectorOutputs_put_4( this_14 : ptr<function, VectorOutputs_0>,  value_3 : vec4<f32>)
 {
-    VectorOutputs_put_4(&((*this_20)), value_5.xyz);
-    VectorOutputs_put_2(&((*this_20)), value_5.w);
+    VectorOutputs_put_2(&((*this_14)), value_3.xyz);
+    VectorOutputs_put_1(&((*this_14)), value_3.w);
     return;
 }
 
@@ -508,8 +467,8 @@ fn VectorOutputs_put_6( this_20 : ptr<function, VectorOutputs_0>,  value_5 : vec
 @workgroup_size(1, 1, 1)
 fn temporal_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
 {
-    var _S39 : u32 = tid_0.x;
-    var inputs_2 : VectorInputs_0 = vector_inputs_0(_S39);
+    var _S37 : u32 = tid_0.x;
+    var inputs_2 : VectorInputs_0 = vector_inputs_0(_S37);
     var radiance_3 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_2));
     var shown_3 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_2));
     var history_2 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_2));
@@ -528,41 +487,41 @@ fn temporal_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var frame_2 : TemporalFrame_0;
     frame_2.reprojection_0 = mat4x4<f32>(toLastX_0 * mirrored_0, toLastY_0 * mirrored_0 * vec4<f32>(up_0), vec4<f32>(0.0f), toLastW_0 * mirrored_0);
     frame_2.jitter_0 = vec2<f32>(jitter_1.x, jitter_1.y * up_0);
-    var _S40 : f32 = VectorInputs_f32_0(&(inputs_2));
-    frame_2.sky_depth_0 = _S40;
+    var _S38 : f32 = VectorInputs_f32_0(&(inputs_2));
+    frame_2.sky_depth_0 = _S38;
+    var _S39 : f32 = VectorInputs_f32_0(&(inputs_2));
+    frame_2.frames_0 = _S39;
+    var _S40 : u32 = VectorInputs_u32_0(&(inputs_2));
+    frame_2.held_0 = _S40 != u32(0);
     var _S41 : f32 = VectorInputs_f32_0(&(inputs_2));
-    frame_2.frames_0 = _S41;
-    var _S42 : u32 = VectorInputs_u32_0(&(inputs_2));
-    frame_2.held_0 = _S42 != u32(0);
-    var _S43 : f32 = VectorInputs_f32_0(&(inputs_2));
-    frame_2.exposure_0 = _S43;
+    frame_2.exposure_0 = _S41;
     var texel_5 : vec2<i32> = pair_input_0(&(inputs_2));
     var picture_0 : MovedEdge_0;
-    var _S44 : vec2<i32> = pair_input_0(&(inputs_2));
-    picture_0.size_0 = _S44;
-    var _S45 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_2));
-    picture_0.near_shade_0 = _S45;
-    var _S46 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_2));
-    picture_0.far_shade_0 = _S46;
-    var _S47 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_2));
-    picture_0.depths_0 = _S47;
-    var _S48 : i32 = VectorInputs_i32_0(&(inputs_2));
-    picture_0.edge_0 = _S48;
-    var _S49 : i32 = VectorInputs_i32_0(&(inputs_2));
-    picture_0.was_0 = _S49;
-    var _S50 : f32 = VectorInputs_f32_0(&(inputs_2));
-    picture_0.spanned_0 = _S50;
-    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S39);
-    VectorOutputs_put_3(&(outputs_1), temporal_shown_0(radiance_3, _S43));
-    VectorOutputs_put_3(&(outputs_1), temporal_radiance_0(shown_3, _S43));
-    VectorOutputs_put_3(&(outputs_1), temporal_stored_0(radiance_3));
-    VectorOutputs_put_3(&(outputs_1), temporal_ycocg_0(radiance_3));
-    VectorOutputs_put_3(&(outputs_1), temporal_rgb_0(history_2));
-    VectorOutputs_put_5(&(outputs_1), temporal_place_0(frame_2, vec2<f32>(ndc_2.x, ndc_2.y * up_0), depth_1) * vec2<f32>(1.0f, up_0));
-    VectorOutputs_put_3(&(outputs_1), temporal_clip_0(history_2, mean_2, reach_1));
-    VectorOutputs_put_1(&(outputs_1), temporal_frames_0(_S50, moved_1, max(_S41, 1.0f)));
-    VectorOutputs_put_6(&(outputs_1), temporal_history_0(picture_0, at_4, _S44, _S43));
-    VectorOutputs_put_6(&(outputs_1), temporal_resolve_0(picture_0, texel_5, _S44, frame_2));
+    var _S42 : vec2<i32> = pair_input_0(&(inputs_2));
+    picture_0.size_0 = _S42;
+    var _S43 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_2));
+    picture_0.near_shade_0 = _S43;
+    var _S44 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_2));
+    picture_0.far_shade_0 = _S44;
+    var _S45 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_2));
+    picture_0.depths_0 = _S45;
+    var _S46 : i32 = VectorInputs_i32_0(&(inputs_2));
+    picture_0.edge_0 = _S46;
+    var _S47 : i32 = VectorInputs_i32_0(&(inputs_2));
+    picture_0.was_0 = _S47;
+    var _S48 : f32 = VectorInputs_f32_0(&(inputs_2));
+    picture_0.spanned_0 = _S48;
+    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S37);
+    VectorOutputs_put_2(&(outputs_1), temporal_shown_0(radiance_3, _S41));
+    VectorOutputs_put_2(&(outputs_1), temporal_radiance_0(shown_3, _S41));
+    VectorOutputs_put_2(&(outputs_1), temporal_stored_0(radiance_3));
+    VectorOutputs_put_2(&(outputs_1), temporal_ycocg_0(radiance_3));
+    VectorOutputs_put_2(&(outputs_1), temporal_rgb_0(history_2));
+    VectorOutputs_put_3(&(outputs_1), temporal_place_0(frame_2, vec2<f32>(ndc_2.x, ndc_2.y * up_0), depth_1) * vec2<f32>(1.0f, up_0));
+    VectorOutputs_put_2(&(outputs_1), temporal_clip_0(history_2, mean_2, reach_1));
+    VectorOutputs_put_1(&(outputs_1), temporal_frames_0(_S48, moved_1, max(_S39, 1.0f)));
+    VectorOutputs_put_4(&(outputs_1), temporal_history_0(picture_0, at_4, _S42, _S41));
+    VectorOutputs_put_4(&(outputs_1), temporal_resolve_0(picture_0, texel_5, _S42, frame_2));
     return;
 }
 

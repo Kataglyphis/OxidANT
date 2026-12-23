@@ -131,9 +131,10 @@ crate `oxidant`, the renderer, and the vision, text and ESP32 modules. The bridg
 because helpers of its native-only functions have no caller there.
 `bash scripts/linux/ci-container-steps.sh fmt-clippy`
 inside the image reproduces the step itself. The shell, workflow, secret and config gates
-are `bash scripts/linux/run-lint-gates.sh`; with the hub's hook pair switched on ([AGENTS.md § 5](../AGENTS.md#5-build-run-test)) a push
-runs them and `scripts/linux/pre-push-checks.sh`, the script suites of the lint lane. On Git Bash an image-only
-suite skips, listed as `SKIPPED`. On Linux it fails.
+are `bash scripts/linux/run-lint-gates.sh`. With the hub's hook pair switched on ([AGENTS.md § 5](../AGENTS.md#5-build-run-test)) a push
+runs them. It then runs `scripts/linux/pre-push-checks.sh`, the script suites of the lint lane.
+[The hub's rules](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/test-tiers.md#a-consumers-script-suites)
+say what a suite is. On Git Bash they run in the CI image.
 
 **Function size is a hard gate in every crate.** `crates/observant`, `crates/inference`,
 `crates/media`, the root crate `src`, `crates/text`, `crates/core`, `crates/esp32`, `crates/esp32-protocol`,

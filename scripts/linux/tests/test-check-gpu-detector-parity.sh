@@ -70,11 +70,11 @@ for flag in FAKE_BAD_CPU FAKE_SECOND_CPU; do
   fake_gpu_accepts "The missing per-run provider check mutant was not exercised: $flag" env "$flag=1" ANTFRASTRUCTURE_DIR="$hub" bash "$work/mutant/scripts/linux/check.sh" "$work/launcher" cuda "$TEST_FIXTURE"
 done
 # shellcheck disable=SC2016
-sed 's@^python3 -I "$comparator" "$work/cpu.json" "$work/$device-repeat.json"@:@; s@^python3 -I "$comparator" --pairwise "$work/cpu-repeat.json" "$work/$device-repeat.json"@:@; s@^python3 -I "$comparator" --pairwise "$work/$device.json" "$work/$device-repeat.json"@:@' "${fake_gpu_tests_dir}/../check-gpu-detector-parity.sh" > "$work/mutant/scripts/linux/check.sh"
+sed 's@ "$work/$device-repeat.json"$@@' "${fake_gpu_tests_dir}/../check-gpu-detector-parity.sh" > "$work/mutant/scripts/linux/check.sh"
 fake_gpu_accepts 'The missing repeated-output comparisons mutant was not exercised' env ANTFRASTRUCTURE_DIR="$hub" FAKE_SECOND_MISMATCH=1 bash "$work/mutant/scripts/linux/check.sh" "$work/launcher" cuda "$TEST_FIXTURE"
 mkdir -p "$work/missing-hub"
 fake_gpu_hub_refuses "$work/missing-hub" 'lacks detector parity comparison' 'Missing shared parity comparator was accepted' "$work/missing.log" bash "${fake_gpu_tests_dir}/../check-gpu-detector-parity.sh" "$work/launcher" cuda "$TEST_FIXTURE"
 mkdir -p "$work/missing-hub/shared/python"
 cp "$hub/shared/python/compare_detector_parity.py" "$hub/shared/python/verify_ort_profile.py" "$work/missing-hub/shared/python/"
-fake_gpu_hub_refuses "$work/missing-hub" 'lacks GPU profile environment isolation' 'Missing GPU profile environment helper was accepted' "$work/missing.log" bash "${fake_gpu_tests_dir}/../check-gpu-detector-parity.sh" "$work/launcher" cuda "$TEST_FIXTURE"
+fake_gpu_hub_refuses "$work/missing-hub" 'lacks the GPU package helpers' 'Missing GPU package helpers were accepted' "$work/missing.log" bash "${fake_gpu_tests_dir}/../check-gpu-detector-parity.sh" "$work/launcher" cuda "$TEST_FIXTURE"
 echo 'Detector parity driver checks passed'

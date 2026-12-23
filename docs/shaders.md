@@ -1,8 +1,8 @@
 # Shader sources and regeneration
 
 `shaders/` owns the WebGPU Slang entry points and shared math. Its manifest
-defines the entry points, WGSL destinations, depth-texture patches and minimum
-compiler version. `crates/webgpu_renderer/src/shaders/`, the GUI's shader
+defines the entry points, WGSL destinations and minimum compiler version. A
+depth texture is declared as one (`DepthTexture2D`, `DepthTexture2DArray`). `crates/webgpu_renderer/src/shaders/`, the GUI's shader
 directory and the renderer's `tests/shaders/` contain generated WGSL, all of
 it: `histogram.wgsl` comes from `shaders/histogram/histogram.slang` since 2026-11-23.
 
@@ -180,8 +180,9 @@ The same map dims the sky's light. `cloud_sky_transmittance` rescales the map's 
 chord. It takes the two-stream loss for diffuse light, `1 / (1 + 0.375 tau)`. `ITracedScene::bounce_sky` applies it to a
 bounce that misses. The raster and ray-traced ambient takes `cloud_ambient_transmittance`. That is the box's share of the
 sky in closed form (`cloud_corner_share`) times the loss along nine rays to the box. The surface's own cosine weights each
-ray. The box counts as a level sheet overhead, where the result is within 0.05 of the path tracer's sum. A wall beside a
-tall box keeps too much sky.
+ray. It sums the box faces the point sees, which cover the box once: one face below a cloud layer, three at most. Inside
+the box it sums all six from within. Under an even sky the result is within 0.05 of the exact sum outside the box and 0.08 inside. The drawn sky is brighter
+at the horizon, which only the path tracer weighs. So it keeps about 0.05 more light right under a small box.
 
 `shaders/common/shadow_pcf.slang` is the directional shadows' PCF kernel for both
 renderers. `pcf_visibility` compares each tap at the receiver plane's depth

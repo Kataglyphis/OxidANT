@@ -76,13 +76,13 @@ fn FrameCascadeMap_depth_0( cascade_1 : i32,  uv_1 : vec2<f32>) -> f32
 {
     var _S1 : f32 = uv_1.x;
     var _S2 : bool;
-    if(_S1 < 0.0f)
+    if((_S1 < 0.0f))
     {
         _S2 = true;
     }
     else
     {
-        _S2 = _S1 >= 1.0f;
+        _S2 = (_S1 >= 1.0f);
     }
     if(_S2)
     {
@@ -90,7 +90,7 @@ fn FrameCascadeMap_depth_0( cascade_1 : i32,  uv_1 : vec2<f32>) -> f32
     }
     else
     {
-        _S2 = (uv_1.y) < 0.0f;
+        _S2 = ((uv_1.y) < 0.0f);
     }
     if(_S2)
     {
@@ -98,7 +98,7 @@ fn FrameCascadeMap_depth_0( cascade_1 : i32,  uv_1 : vec2<f32>) -> f32
     }
     else
     {
-        _S2 = (uv_1.y) >= 1.0f;
+        _S2 = ((uv_1.y) >= 1.0f);
     }
     if(_S2)
     {
@@ -126,9 +126,9 @@ fn FrameCascadeMap_lit_0( cascade_2 : i32,  uv_3 : vec2<f32>,  reference_0 : f32
 {
     var _S4 : f32 = uv_3.x;
     var _S5 : bool;
-    if(_S4 >= 0.0f)
+    if((_S4 >= 0.0f))
     {
-        _S5 = _S4 <= 1.0f;
+        _S5 = (_S4 <= 1.0f);
     }
     else
     {
@@ -136,7 +136,7 @@ fn FrameCascadeMap_lit_0( cascade_2 : i32,  uv_3 : vec2<f32>,  reference_0 : f32
     }
     if(_S5)
     {
-        _S5 = (uv_3.y) >= 0.0f;
+        _S5 = ((uv_3.y) >= 0.0f);
     }
     else
     {
@@ -144,7 +144,7 @@ fn FrameCascadeMap_lit_0( cascade_2 : i32,  uv_3 : vec2<f32>,  reference_0 : f32
     }
     if(_S5)
     {
-        _S5 = (uv_3.y) <= 1.0f;
+        _S5 = ((uv_3.y) <= 1.0f);
     }
     else
     {
@@ -191,16 +191,16 @@ fn soft_visibility_0( taps_1 : LightRowTaps_0,  uv_5 : vec2<f32>,  texel_0 : f32
     var gaps_0 : f32 = 0.0f;
     var weights_0 : f32 = 0.0f;
     var open_0 : f32 = 0.0f;
-    for(;;)
+    loop
     {
-        if(i_0 < i32(24))
+        if((i_0 < i32(24)))
         {
         }
         else
         {
             break;
         }
-        var _S13 : bool = i_0 < i32(8);
+        var _S13 : bool = (i_0 < i32(8));
         if(_S13)
         {
             r_0 = _S10 * sqrt((f32(i_0) + 0.5f) / 8.0f);
@@ -212,7 +212,7 @@ fn soft_visibility_0( taps_1 : LightRowTaps_0,  uv_5 : vec2<f32>,  texel_0 : f32
         var offset_0 : vec2<f32> = turn_0 * vec2<f32>(r_0);
         var _S14 : vec2<f32> = golden_turn_0(turn_0);
         var gap_0 : f32 = min(reference_3 + dot(uv_depth_slope_0, offset_0), 1.0f) - LightRowTaps_depth_0(taps_1, uv_5 + offset_0);
-        if(gap_0 > 0.0f)
+        if((gap_0 > 0.0f))
         {
             var _S15 : f32 = min((reach_0 * gap_0 + _S10) / r_0, 1.0f);
             var share_0 : f32 = _S15 * _S15;
@@ -238,7 +238,7 @@ fn soft_visibility_0( taps_1 : LightRowTaps_0,  uv_5 : vec2<f32>,  texel_0 : f32
         turn_0 = _S14;
         i_0 = _S16;
     }
-    if(weights_0 <= 0.0f)
+    if((weights_0 <= 0.0f))
     {
         return 1.0f;
     }
@@ -246,9 +246,9 @@ fn soft_visibility_0( taps_1 : LightRowTaps_0,  uv_5 : vec2<f32>,  texel_0 : f32
     turn_0 = _S12;
     i_0 = i32(0);
     r_0 = 0.0f;
-    for(;;)
+    loop
     {
-        if(i_0 < i32(32))
+        if((i_0 < i32(32)))
         {
         }
         else
@@ -279,9 +279,9 @@ fn pcf_visibility_0( taps_3 : CascadeLayer_0,  uv_6 : vec2<f32>,  texel_1 : vec2
     var _S21 : i32 = - radius_0;
     var y_0 : i32 = _S21;
     var sum_0 : f32 = 0.0f;
-    for(;;)
+    loop
     {
-        if(y_0 <= radius_0)
+        if((y_0 <= radius_0))
         {
         }
         else
@@ -289,9 +289,9 @@ fn pcf_visibility_0( taps_3 : CascadeLayer_0,  uv_6 : vec2<f32>,  texel_1 : vec2
             break;
         }
         var x_0 : i32 = _S21;
-        for(;;)
+        loop
         {
-            if(x_0 <= radius_0)
+            if((x_0 <= radius_0))
             {
             }
             else
@@ -318,7 +318,7 @@ struct CascadeHit_0
 
 fn cascade_bias_0( nDotL_0 : f32,  biasScale_0 : f32) -> f32
 {
-    return max(0.0020000000949949f * (1.0f - nDotL_0), 0.00050000002374873f) * biasScale_0;
+    return max(0.0020000000949949026f * (1.0f - nDotL_0), 0.00050000002374872565f) * biasScale_0;
 }
 
 fn receiver_plane_depth_slope_0( light_space_1 : mat4x4<f32>,  n_0 : vec3<f32>,  uv_y_sign_0 : f32) -> vec2<f32>
@@ -332,7 +332,7 @@ fn receiver_plane_depth_slope_0( light_space_1 : mat4x4<f32>,  n_0 : vec3<f32>, 
     var mz_0 : f32 = dot(n_0, light_axis_0);
     var floor_z_0 : f32 = 0.10000000149011612f * length(light_axis_0);
     var denom_0 : f32;
-    if(mz_0 >= 0.0f)
+    if((mz_0 >= 0.0f))
     {
         denom_0 = max(mz_0, floor_z_0);
     }
@@ -362,7 +362,7 @@ fn cascade_visibility_0( taps_4 : CascadeLayer_0,  lightSpace_2 : mat4x4<f32>,  
 {
     var reference_5 : f32 = hit_0.depth_0 - cascade_bias_0(nDotL_1, biasScale_1);
     var slope_0 : vec2<f32> = cascade_depth_slope_0(lightSpace_2, n_2);
-    if(sunTan_0 <= 0.0f)
+    if((sunTan_0 <= 0.0f))
     {
         return pcf_visibility_0(taps_4, hit_0.uv_7, texel_2, reference_5, slope_0, radius_2);
     }
@@ -386,7 +386,7 @@ struct CascadeSearch_0
 fn select_cascade_0( viewDepth_0 : f32,  splits_0 : vec2<f32>,  count_0 : i32) -> i32
 {
     var selected_0 : i32;
-    if(viewDepth_0 >= (splits_0.x))
+    if((viewDepth_0 >= (splits_0.x)))
     {
         selected_0 = i32(1);
     }
@@ -394,7 +394,7 @@ fn select_cascade_0( viewDepth_0 : f32,  splits_0 : vec2<f32>,  count_0 : i32) -
     {
         selected_0 = i32(0);
     }
-    if(viewDepth_0 >= (splits_0.y))
+    if((viewDepth_0 >= (splits_0.y)))
     {
         selected_0 = i32(2);
     }
@@ -434,9 +434,9 @@ fn cascade_hit_0( lightSpace_3 : mat4x4<f32>,  worldPos_0 : vec3<f32>) -> Cascad
     var _S26 : f32 = proj_0.z;
     hit_2.depth_0 = _S26;
     var _S27 : bool;
-    if((_S25.x) >= 0.0f)
+    if(((_S25.x) >= 0.0f))
     {
-        _S27 = (hit_2.uv_7.x) <= 1.0f;
+        _S27 = ((hit_2.uv_7.x) <= 1.0f);
     }
     else
     {
@@ -444,7 +444,7 @@ fn cascade_hit_0( lightSpace_3 : mat4x4<f32>,  worldPos_0 : vec3<f32>) -> Cascad
     }
     if(_S27)
     {
-        _S27 = (hit_2.uv_7.y) >= 0.0f;
+        _S27 = ((hit_2.uv_7.y) >= 0.0f);
     }
     else
     {
@@ -452,7 +452,7 @@ fn cascade_hit_0( lightSpace_3 : mat4x4<f32>,  worldPos_0 : vec3<f32>) -> Cascad
     }
     if(_S27)
     {
-        _S27 = (hit_2.uv_7.y) <= 1.0f;
+        _S27 = ((hit_2.uv_7.y) <= 1.0f);
     }
     else
     {
@@ -460,7 +460,7 @@ fn cascade_hit_0( lightSpace_3 : mat4x4<f32>,  worldPos_0 : vec3<f32>) -> Cascad
     }
     if(_S27)
     {
-        _S27 = _S26 >= 0.0f;
+        _S27 = (_S26 >= 0.0f);
     }
     else
     {
@@ -468,7 +468,7 @@ fn cascade_hit_0( lightSpace_3 : mat4x4<f32>,  worldPos_0 : vec3<f32>) -> Cascad
     }
     if(_S27)
     {
-        _S27 = _S26 <= 1.0f;
+        _S27 = (_S26 <= 1.0f);
     }
     else
     {
@@ -485,14 +485,14 @@ fn find_cascade_0( worldPos_1 : vec3<f32>,  viewDepth_1 : f32,  splits_1 : vec2<
     found_0.hit_1.uv_7 = vec2<f32>(0.0f);
     found_0.hit_1.depth_0 = 0.0f;
     found_0.hit_1.inside_0 = false;
-    if(count_1 <= i32(0))
+    if((count_1 <= i32(0)))
     {
         return found_0;
     }
     var cascade_7 : i32 = select_cascade_0(viewDepth_1, splits_1, count_1);
-    for(;;)
+    loop
     {
-        if(cascade_7 < count_1)
+        if((cascade_7 < count_1))
         {
         }
         else
@@ -513,7 +513,7 @@ fn find_cascade_0( worldPos_1 : vec3<f32>,  viewDepth_1 : f32,  splits_1 : vec2<
 
 fn cascade_fade_0( viewDepth_2 : f32,  splits_2 : vec2<f32>,  cascade_8 : i32,  count_2 : i32) -> f32
 {
-    if((cascade_8 + i32(1)) >= count_2)
+    if(((cascade_8 + i32(1)) >= count_2))
     {
         return 0.0f;
     }
@@ -570,7 +570,7 @@ fn FrameCascadeMap_texel_0() -> vec2<f32>
 fn cascaded_visibility_0( worldPos_2 : vec3<f32>,  viewDepth_3 : f32,  splits_3 : vec2<f32>,  count_3 : i32,  n_3 : vec3<f32>,  nDotL_2 : f32,  radius_3 : i32,  sunTan_1 : f32) -> f32
 {
     var _S30 : CascadeSearch_0 = find_cascade_0(worldPos_2, viewDepth_3, splits_3, count_3);
-    if((_S30.cascade_4) < i32(0))
+    if(((_S30.cascade_4) < i32(0)))
     {
         return 1.0f;
     }
@@ -581,12 +581,12 @@ fn cascaded_visibility_0( worldPos_2 : vec3<f32>,  viewDepth_3 : f32,  splits_3 
     var cascade_11 : i32 = _S30.cascade_4;
     var lit_1 : f32 = 0.0f;
     var total_0 : f32 = 0.0f;
-    for(;;)
+    loop
     {
         var _S31 : bool;
-        if(i_1 < i32(2))
+        if((i_1 < i32(2)))
         {
-            _S31 = weight_0 > 0.0f;
+            _S31 = (weight_0 > 0.0f);
         }
         else
         {
@@ -613,13 +613,13 @@ fn cascaded_visibility_0( worldPos_2 : vec3<f32>,  viewDepth_3 : f32,  splits_3 
             total_1 = total_0;
         }
         var _S32 : bool;
-        if(i_1 > i32(0))
+        if((i_1 > i32(0)))
         {
             _S32 = true;
         }
         else
         {
-            _S32 = fade_0 <= 0.0f;
+            _S32 = (fade_0 <= 0.0f);
         }
         if(_S32)
         {
@@ -637,7 +637,7 @@ fn cascaded_visibility_0( worldPos_2 : vec3<f32>,  viewDepth_3 : f32,  splits_3 
         lit_1 = lit_2;
         total_0 = total_1;
     }
-    if(total_0 > 0.0f)
+    if((total_0 > 0.0f))
     {
         weight_0 = lit_1 / total_0;
     }
@@ -695,7 +695,7 @@ fn fog_optical_depth_0( fog_3 : Fog_0,  rise_0 : f32,  distance_0 : f32) -> f32
 {
     var climb_0 : f32 = rise_0 * distance_0 * fog_3.inverse_height_0;
     var mean_0 : f32;
-    if((abs(climb_0)) < 0.00999999977648258f)
+    if(((abs(climb_0)) < 0.0099999997764825821f))
     {
         mean_0 = fog_air_0(fog_3.eye_height_0 + 0.5f * climb_0);
     }
@@ -729,7 +729,7 @@ fn cloud_unpack_0( scene_0 : ptr<function, CloudParams_std140_0>) -> Clouds_0
     cloud_0.threshold_0 = (*scene_0).cloudMeshOffset_0.w;
     cloud_0.pillowness_0 = (*scene_0).cloudParameters_0.x;
     cloud_0.cirrus_effect_0 = (*scene_0).cloudParameters_0.y;
-    cloud_0.powder_effect_0 = ((*scene_0).cloudParameters_0.z) > 0.5f;
+    cloud_0.powder_effect_0 = (((*scene_0).cloudParameters_0.z) > 0.5f);
     cloud_0.radius_4 = (*scene_0).cloudMeshScale_0.xyz * vec3<f32>(10.0f);
     cloud_0.offset_3 = (*scene_0).cloudMeshOffset_0.xyz;
     cloud_0.wind_offset_0 = (*scene_0).cloudLightMarch_0.yzw;
@@ -741,19 +741,19 @@ fn box_intersect_0( ro_0 : vec3<f32>,  rd_0 : vec3<f32>,  cloud_1 : Clouds_0,  o
     (*oT_0) = vec2<f32>(0.0f, 0.0f);
     var m_0 : vec3<f32> = vec3<f32>(1.0f) / select(rd_0, vec3<f32>(1.00000000317107685e-30f), rd_0 == vec3<f32>(0.0f));
     var k_0 : vec3<f32> = abs(m_0) * cloud_1.radius_4;
-    var _S35 : vec3<f32> = (vec3<f32>(0) - m_0 * (ro_0 - cloud_1.offset_3));
+    var _S35 : vec3<f32> = - (m_0 * (ro_0 - cloud_1.offset_3));
     var t1_0 : vec3<f32> = _S35 - k_0;
     var t2_0 : vec3<f32> = _S35 + k_0;
     var _S36 : f32 = max(max(t1_0.x, t1_0.y), t1_0.z);
     var _S37 : f32 = min(min(t2_0.x, t2_0.y), t2_0.z);
     var _S38 : bool;
-    if(_S36 > _S37)
+    if((_S36 > _S37))
     {
         _S38 = true;
     }
     else
     {
-        _S38 = _S37 < 0.0f;
+        _S38 = (_S37 < 0.0f);
     }
     if(_S38)
     {
@@ -774,7 +774,7 @@ struct CloudShadowSpace_0
 fn cloud_shadow_space_0( cloud_2 : Clouds_0,  toLight_0 : vec3<f32>) -> CloudShadowSpace_0
 {
     var reference_6 : vec3<f32>;
-    if((abs(toLight_0.y)) > 0.99900001287460327f)
+    if(((abs(toLight_0.y)) > 0.99900001287460327f))
     {
         reference_6 = vec3<f32>(1.0f, 0.0f, 0.0f);
     }
@@ -828,7 +828,7 @@ fn cloud_sunward_depth_0( cloud_3 : Clouds_0,  toLight_1 : vec3<f32>,  position_
     var _S48 : bool;
     if(is_finite_0(_S47))
     {
-        _S48 = _S47 > 0.0f;
+        _S48 = (_S47 > 0.0f);
     }
     else
     {
@@ -856,7 +856,7 @@ fn cloud_sun_transmittance_0( cloud_4 : Clouds_0,  toLight_2 : vec3<f32>,  posit
     }
     var chord_0 : f32 = oT_1.y - oT_1.x;
     var ahead_0 : f32;
-    if(chord_0 > 0.0f)
+    if((chord_0 > 0.0f))
     {
         ahead_0 = saturate((oT_1.y - max(oT_1.x, 0.0f)) / chord_0);
     }
@@ -869,7 +869,7 @@ fn cloud_sun_transmittance_0( cloud_4 : Clouds_0,  toLight_2 : vec3<f32>,  posit
 
 fn frame_cloud_transmittance_0( worldPos_3 : vec3<f32>,  toLight_3 : vec3<f32>) -> f32
 {
-    if((frame_0.cloud_shadow_gate_0.x) < 0.5f)
+    if(((frame_0.cloud_shadow_gate_0.x) < 0.5f))
     {
         return 1.0f;
     }
@@ -896,9 +896,9 @@ fn fog_column_0( slices_0 : ptr<function, FogColumn_0>,  fog_4 : Fog_0,  column_
     var slice_2 : i32 = i32(0);
     var lit_3 : f32 = 0.0f;
     var total_3 : f32 = 0.0f;
-    for(;;)
+    loop
     {
-        if(slice_2 < i32(64))
+        if((slice_2 < i32(64)))
         {
         }
         else
@@ -908,9 +908,9 @@ fn fog_column_0( slices_0 : ptr<function, FogColumn_0>,  fog_4 : Fog_0,  column_
         var end_1 : f32 = fog_slice_depth_0(fog_4, f32(slice_2));
         var _S53 : f32 = (end_1 - start_1) / 4.0f;
         var i_2 : i32 = i32(0);
-        for(;;)
+        loop
         {
-            if(i_2 < i32(4))
+            if((i_2 < i32(4)))
             {
             }
             else

@@ -25,7 +25,7 @@ struct FrameUniforms
 };
 
 // Group 0 of each pass, beside the bindings of its own there.
-[vk::binding(1, 0)] Texture2DArray<float> shadowMap;
+[vk::binding(1, 0)] DepthTexture2DArray shadowMap;
 [vk::binding(2, 0)] SamplerComparisonState shadowSampler;
 
 [vk::binding(0, 2)] ConstantBuffer<FrameUniforms> frame;

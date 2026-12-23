@@ -36,7 +36,7 @@ struct IblParams
 [vk::binding(1, 3)] StructuredBuffer<uint2> tileLightGrid;
 [vk::binding(2, 3)] StructuredBuffer<uint> tileLightIndices;
 // One layer per cube face (slot * 6 + face): a 2D array needs no cube-array support, which WebGPU compatibility lacks.
-[vk::binding(3, 3)] Texture2DArray<float> punctualShadowMap;
+[vk::binding(3, 3)] DepthTexture2DArray punctualShadowMap;
 
 // Visibility (1 = lit) of the sun.
 float shadow_visibility(float3 worldPos, float3 n, float nDotL)

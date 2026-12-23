@@ -88,16 +88,16 @@ fn soft_visibility_0( taps_1 : LightRowTaps_0,  uv_7 : vec2<f32>,  texel_0 : f32
     var gaps_0 : f32 = 0.0f;
     var weights_0 : f32 = 0.0f;
     var open_0 : f32 = 0.0f;
-    for(;;)
+    loop
     {
-        if(i_0 < i32(24))
+        if((i_0 < i32(24)))
         {
         }
         else
         {
             break;
         }
-        var _S6 : bool = i_0 < i32(8);
+        var _S6 : bool = (i_0 < i32(8));
         if(_S6)
         {
             r_0 = _S3 * sqrt((f32(i_0) + 0.5f) / 8.0f);
@@ -109,7 +109,7 @@ fn soft_visibility_0( taps_1 : LightRowTaps_0,  uv_7 : vec2<f32>,  texel_0 : f32
         var offset_0 : vec2<f32> = turn_0 * vec2<f32>(r_0);
         var _S7 : vec2<f32> = golden_turn_0(turn_0);
         var gap_0 : f32 = min(reference_4 + dot(uv_depth_slope_0, offset_0), 1.0f) - LightRowTaps_depth_0(taps_1, uv_7 + offset_0);
-        if(gap_0 > 0.0f)
+        if((gap_0 > 0.0f))
         {
             var _S8 : f32 = min((reach_0 * gap_0 + _S3) / r_0, 1.0f);
             var share_0 : f32 = _S8 * _S8;
@@ -135,7 +135,7 @@ fn soft_visibility_0( taps_1 : LightRowTaps_0,  uv_7 : vec2<f32>,  texel_0 : f32
         turn_0 = _S7;
         i_0 = _S9;
     }
-    if(weights_0 <= 0.0f)
+    if((weights_0 <= 0.0f))
     {
         return 1.0f;
     }
@@ -143,9 +143,9 @@ fn soft_visibility_0( taps_1 : LightRowTaps_0,  uv_7 : vec2<f32>,  texel_0 : f32
     turn_0 = _S5;
     i_0 = i32(0);
     r_0 = 0.0f;
-    for(;;)
+    loop
     {
-        if(i_0 < i32(32))
+        if((i_0 < i32(32)))
         {
         }
         else
@@ -176,9 +176,9 @@ fn pcf_visibility_0( taps_3 : CascadeLayer_0,  uv_8 : vec2<f32>,  texel_1 : vec2
     var _S14 : i32 = - radius_0;
     var y_0 : i32 = _S14;
     var sum_0 : f32 = 0.0f;
-    for(;;)
+    loop
     {
-        if(y_0 <= radius_0)
+        if((y_0 <= radius_0))
         {
         }
         else
@@ -186,9 +186,9 @@ fn pcf_visibility_0( taps_3 : CascadeLayer_0,  uv_8 : vec2<f32>,  texel_1 : vec2
             break;
         }
         var x_0 : i32 = _S14;
-        for(;;)
+        loop
         {
-            if(x_0 <= radius_0)
+            if((x_0 <= radius_0))
             {
             }
             else
@@ -215,7 +215,7 @@ struct CascadeHit_0
 
 fn cascade_bias_0( nDotL_0 : f32,  biasScale_1 : f32) -> f32
 {
-    return max(0.0020000000949949f * (1.0f - nDotL_0), 0.00050000002374873f) * biasScale_1;
+    return max(0.0020000000949949026f * (1.0f - nDotL_0), 0.00050000002374872565f) * biasScale_1;
 }
 
 fn receiver_plane_depth_slope_0( light_space_0 : mat4x4<f32>,  n_0 : vec3<f32>,  uv_y_sign_0 : f32) -> vec2<f32>
@@ -229,7 +229,7 @@ fn receiver_plane_depth_slope_0( light_space_0 : mat4x4<f32>,  n_0 : vec3<f32>, 
     var mz_0 : f32 = dot(n_0, light_axis_0);
     var floor_z_0 : f32 = 0.10000000149011612f * length(light_axis_0);
     var denom_0 : f32;
-    if(mz_0 >= 0.0f)
+    if((mz_0 >= 0.0f))
     {
         denom_0 = max(mz_0, floor_z_0);
     }
@@ -259,7 +259,7 @@ fn cascade_visibility_0( taps_4 : CascadeLayer_0,  lightSpace_3 : mat4x4<f32>,  
 {
     var reference_6 : f32 = hit_0.depth_0 - cascade_bias_0(nDotL_1, biasScale_2);
     var slope_0 : vec2<f32> = cascade_depth_slope_0(lightSpace_3, n_2);
-    if(sunTan_0 <= 0.0f)
+    if((sunTan_0 <= 0.0f))
     {
         return pcf_visibility_0(taps_4, hit_0.uv_9, texel_2, reference_6, slope_0, radius_2);
     }
@@ -306,16 +306,16 @@ fn soft_visibility_1( uv_12 : vec2<f32>,  texel_3 : f32,  reference_9 : f32,  uv
     var gaps_1 : f32 = 0.0f;
     var weights_2 : f32 = 0.0f;
     var open_2 : f32 = 0.0f;
-    for(;;)
+    loop
     {
-        if(i_1 < i32(24))
+        if((i_1 < i32(24)))
         {
         }
         else
         {
             break;
         }
-        var _S21 : bool = i_1 < i32(8);
+        var _S21 : bool = (i_1 < i32(8));
         if(_S21)
         {
             r_2 = _S18 * sqrt((f32(i_1) + 0.5f) / 8.0f);
@@ -327,7 +327,7 @@ fn soft_visibility_1( uv_12 : vec2<f32>,  texel_3 : f32,  reference_9 : f32,  uv
         var offset_3 : vec2<f32> = turn_1 * vec2<f32>(r_2);
         var _S22 : vec2<f32> = golden_turn_0(turn_1);
         var gap_1 : f32 = min(reference_9 + dot(uv_depth_slope_2, offset_3), 1.0f) - LightRowTaps_depth_1(uv_12 + offset_3);
-        if(gap_1 > 0.0f)
+        if((gap_1 > 0.0f))
         {
             var _S23 : f32 = min((reach_1 * gap_1 + _S18) / r_2, 1.0f);
             var share_2 : f32 = _S23 * _S23;
@@ -353,7 +353,7 @@ fn soft_visibility_1( uv_12 : vec2<f32>,  texel_3 : f32,  reference_9 : f32,  uv
         turn_1 = _S22;
         i_1 = _S24;
     }
-    if(weights_2 <= 0.0f)
+    if((weights_2 <= 0.0f))
     {
         return 1.0f;
     }
@@ -361,9 +361,9 @@ fn soft_visibility_1( uv_12 : vec2<f32>,  texel_3 : f32,  reference_9 : f32,  uv
     turn_1 = _S20;
     i_1 = i32(0);
     r_2 = 0.0f;
-    for(;;)
+    loop
     {
-        if(i_1 < i32(32))
+        if((i_1 < i32(32)))
         {
         }
         else
@@ -387,9 +387,9 @@ fn pcf_visibility_1( uv_13 : vec2<f32>,  texel_4 : vec2<f32>,  reference_10 : f3
     var _S28 : i32 = - radius_3;
     var y_1 : i32 = _S28;
     var sum_2 : f32 = 0.0f;
-    for(;;)
+    loop
     {
-        if(y_1 <= radius_3)
+        if((y_1 <= radius_3))
         {
         }
         else
@@ -397,9 +397,9 @@ fn pcf_visibility_1( uv_13 : vec2<f32>,  texel_4 : vec2<f32>,  reference_10 : f3
             break;
         }
         var x_1 : i32 = _S28;
-        for(;;)
+        loop
         {
-            if(x_1 <= radius_3)
+            if((x_1 <= radius_3))
             {
             }
             else
@@ -426,7 +426,7 @@ struct CascadeSearch_0
 fn select_cascade_0( viewDepth_0 : f32,  splits_0 : vec2<f32>,  count_0 : i32) -> i32
 {
     var selected_0 : i32;
-    if(viewDepth_0 >= (splits_0.x))
+    if((viewDepth_0 >= (splits_0.x)))
     {
         selected_0 = i32(1);
     }
@@ -434,7 +434,7 @@ fn select_cascade_0( viewDepth_0 : f32,  splits_0 : vec2<f32>,  count_0 : i32) -
     {
         selected_0 = i32(0);
     }
-    if(viewDepth_0 >= (splits_0.y))
+    if((viewDepth_0 >= (splits_0.y)))
     {
         selected_0 = i32(2);
     }
@@ -480,9 +480,9 @@ fn cascade_hit_0( lightSpace_4 : mat4x4<f32>,  worldPos_0 : vec3<f32>) -> Cascad
     var _S31 : f32 = proj_0.z;
     hit_2.depth_0 = _S31;
     var _S32 : bool;
-    if((_S30.x) >= 0.0f)
+    if(((_S30.x) >= 0.0f))
     {
-        _S32 = (hit_2.uv_9.x) <= 1.0f;
+        _S32 = ((hit_2.uv_9.x) <= 1.0f);
     }
     else
     {
@@ -490,7 +490,7 @@ fn cascade_hit_0( lightSpace_4 : mat4x4<f32>,  worldPos_0 : vec3<f32>) -> Cascad
     }
     if(_S32)
     {
-        _S32 = (hit_2.uv_9.y) >= 0.0f;
+        _S32 = ((hit_2.uv_9.y) >= 0.0f);
     }
     else
     {
@@ -498,7 +498,7 @@ fn cascade_hit_0( lightSpace_4 : mat4x4<f32>,  worldPos_0 : vec3<f32>) -> Cascad
     }
     if(_S32)
     {
-        _S32 = (hit_2.uv_9.y) <= 1.0f;
+        _S32 = ((hit_2.uv_9.y) <= 1.0f);
     }
     else
     {
@@ -506,7 +506,7 @@ fn cascade_hit_0( lightSpace_4 : mat4x4<f32>,  worldPos_0 : vec3<f32>) -> Cascad
     }
     if(_S32)
     {
-        _S32 = _S31 >= 0.0f;
+        _S32 = (_S31 >= 0.0f);
     }
     else
     {
@@ -514,7 +514,7 @@ fn cascade_hit_0( lightSpace_4 : mat4x4<f32>,  worldPos_0 : vec3<f32>) -> Cascad
     }
     if(_S32)
     {
-        _S32 = _S31 <= 1.0f;
+        _S32 = (_S31 <= 1.0f);
     }
     else
     {
@@ -531,14 +531,14 @@ fn find_cascade_0( spaces_0 : ScaledMap_0,  worldPos_1 : vec3<f32>,  viewDepth_1
     found_0.hit_1.uv_9 = vec2<f32>(0.0f);
     found_0.hit_1.depth_0 = 0.0f;
     found_0.hit_1.inside_0 = false;
-    if(count_1 <= i32(0))
+    if((count_1 <= i32(0)))
     {
         return found_0;
     }
     var cascade_6 : i32 = select_cascade_0(viewDepth_1, splits_1, count_1);
-    for(;;)
+    loop
     {
-        if(cascade_6 < count_1)
+        if((cascade_6 < count_1))
         {
         }
         else
@@ -559,7 +559,7 @@ fn find_cascade_0( spaces_0 : ScaledMap_0,  worldPos_1 : vec3<f32>,  viewDepth_1
 
 fn cascade_fade_0( viewDepth_2 : f32,  splits_2 : vec2<f32>,  cascade_7 : i32,  count_2 : i32) -> f32
 {
-    if((cascade_7 + i32(1)) >= count_2)
+    if(((cascade_7 + i32(1)) >= count_2))
     {
         return 0.0f;
     }
@@ -599,7 +599,7 @@ fn ScaledMap_texel_0( this_8 : ScaledMap_0) -> vec2<f32>
 fn cascaded_visibility_0( map_2 : ScaledMap_0,  worldPos_2 : vec3<f32>,  viewDepth_3 : f32,  splits_3 : vec2<f32>,  count_3 : i32,  n_3 : vec3<f32>,  nDotL_2 : f32,  radius_4 : i32,  sunTan_1 : f32) -> f32
 {
     var found_1 : CascadeSearch_0 = find_cascade_0(map_2, worldPos_2, viewDepth_3, splits_3, count_3);
-    if((found_1.cascade_4) < i32(0))
+    if(((found_1.cascade_4) < i32(0)))
     {
         return 1.0f;
     }
@@ -610,12 +610,12 @@ fn cascaded_visibility_0( map_2 : ScaledMap_0,  worldPos_2 : vec3<f32>,  viewDep
     var cascade_9 : i32 = found_1.cascade_4;
     var lit_2 : f32 = 0.0f;
     var total_0 : f32 = 0.0f;
-    for(;;)
+    loop
     {
         var _S35 : bool;
-        if(i_2 < i32(2))
+        if((i_2 < i32(2)))
         {
-            _S35 = weight_0 > 0.0f;
+            _S35 = (weight_0 > 0.0f);
         }
         else
         {
@@ -642,13 +642,13 @@ fn cascaded_visibility_0( map_2 : ScaledMap_0,  worldPos_2 : vec3<f32>,  viewDep
             total_1 = total_0;
         }
         var _S36 : bool;
-        if(i_2 > i32(0))
+        if((i_2 > i32(0)))
         {
             _S36 = true;
         }
         else
         {
-            _S36 = fade_0 <= 0.0f;
+            _S36 = (fade_0 <= 0.0f);
         }
         if(_S36)
         {
@@ -666,7 +666,7 @@ fn cascaded_visibility_0( map_2 : ScaledMap_0,  worldPos_2 : vec3<f32>,  viewDep
         lit_2 = lit_3;
         total_0 = total_1;
     }
-    if(total_0 > 0.0f)
+    if((total_0 > 0.0f))
     {
         weight_0 = lit_2 / total_0;
     }
@@ -681,7 +681,7 @@ fn cascade_visibility_1( lightSpace_5 : mat4x4<f32>,  hit_5 : CascadeHit_0,  n_4
 {
     var reference_11 : f32 = hit_5.depth_0 - cascade_bias_0(nDotL_3, biasScale_3);
     var slope_1 : vec2<f32> = cascade_depth_slope_0(lightSpace_5, n_4);
-    if(sunTan_2 <= 0.0f)
+    if((sunTan_2 <= 0.0f))
     {
         return pcf_visibility_1(hit_5.uv_9, texel_5, reference_11, slope_1, radius_5);
     }
@@ -714,46 +714,32 @@ fn VectorInputs_f32_0( this_10 : ptr<function, VectorInputs_0>) -> f32
     return (bitcast<f32>((_S40)));
 }
 
-fn VectorInputs_f32_1( this_11 : ptr<function, VectorInputs_0>) -> f32
+fn VectorInputs_f32x3_0( this_11 : ptr<function, VectorInputs_0>) -> vec3<f32>
 {
-    var _S41 : u32 = VectorInputs_u32_0(&((*this_11)));
-    return (bitcast<f32>((_S41)));
-}
-
-fn VectorInputs_f32x3_0( this_12 : ptr<function, VectorInputs_0>) -> vec3<f32>
-{
-    var x_2 : f32 = VectorInputs_f32_1(&((*this_12)));
-    var y_2 : f32 = VectorInputs_f32_1(&((*this_12)));
-    var z_0 : f32 = VectorInputs_f32_1(&((*this_12)));
+    var x_2 : f32 = VectorInputs_f32_0(&((*this_11)));
+    var y_2 : f32 = VectorInputs_f32_0(&((*this_11)));
+    var z_0 : f32 = VectorInputs_f32_0(&((*this_11)));
     return vec3<f32>(x_2, y_2, z_0);
 }
 
-fn VectorInputs_f32x3_1( this_13 : ptr<function, VectorInputs_0>) -> vec3<f32>
+fn VectorInputs_f32x4_0( this_12 : ptr<function, VectorInputs_0>) -> vec4<f32>
 {
-    var x_3 : f32 = VectorInputs_f32_1(&((*this_13)));
-    var y_3 : f32 = VectorInputs_f32_1(&((*this_13)));
-    var z_1 : f32 = VectorInputs_f32_1(&((*this_13)));
-    return vec3<f32>(x_3, y_3, z_1);
-}
-
-fn VectorInputs_f32x4_0( this_14 : ptr<function, VectorInputs_0>) -> vec4<f32>
-{
-    var xyz_0 : vec3<f32> = VectorInputs_f32x3_1(&((*this_14)));
-    var w_0 : f32 = VectorInputs_f32_1(&((*this_14)));
+    var xyz_0 : vec3<f32> = VectorInputs_f32x3_0(&((*this_12)));
+    var w_0 : f32 = VectorInputs_f32_0(&((*this_12)));
     return vec4<f32>(xyz_0, w_0);
 }
 
-fn VectorInputs_f32x2_0( this_15 : ptr<function, VectorInputs_0>) -> vec2<f32>
+fn VectorInputs_f32x2_0( this_13 : ptr<function, VectorInputs_0>) -> vec2<f32>
 {
-    var x_4 : f32 = VectorInputs_f32_1(&((*this_15)));
-    var y_4 : f32 = VectorInputs_f32_1(&((*this_15)));
-    return vec2<f32>(x_4, y_4);
+    var x_3 : f32 = VectorInputs_f32_0(&((*this_13)));
+    var y_3 : f32 = VectorInputs_f32_0(&((*this_13)));
+    return vec2<f32>(x_3, y_3);
 }
 
-fn VectorInputs_i32_0( this_16 : ptr<function, VectorInputs_0>) -> i32
+fn VectorInputs_i32_0( this_14 : ptr<function, VectorInputs_0>) -> i32
 {
-    var _S42 : u32 = VectorInputs_u32_0(&((*this_16)));
-    return (bitcast<i32>((_S42)));
+    var _S41 : u32 = VectorInputs_u32_0(&((*this_14)));
+    return (bitcast<i32>((_S41)));
 }
 
 struct VectorOutputs_0
@@ -768,17 +754,10 @@ fn vector_outputs_0( case_index_1 : u32) -> VectorOutputs_0
     return outputs_0;
 }
 
-fn VectorOutputs_put_0( this_17 : ptr<function, VectorOutputs_0>,  word_1 : u32)
+fn VectorOutputs_put_0( this_15 : ptr<function, VectorOutputs_0>,  word_1 : u32)
 {
-    vectorOutputs_0[(*this_17).at_5] = word_1;
-    (*this_17).at_5 = (*this_17).at_5 + u32(1);
-    return;
-}
-
-fn VectorOutputs_put_1( this_18 : ptr<function, VectorOutputs_0>,  word_2 : u32)
-{
-    vectorOutputs_0[(*this_18).at_5] = word_2;
-    (*this_18).at_5 = (*this_18).at_5 + u32(1);
+    vectorOutputs_0[(*this_15).at_5] = word_1;
+    (*this_15).at_5 = (*this_15).at_5 + u32(1);
     return;
 }
 
@@ -787,40 +766,34 @@ fn fullscreen_uv_to_ndc_0( uv_14 : vec2<f32>) -> vec2<f32>
     return vec2<f32>(uv_14.x * 2.0f - 1.0f, 1.0f - uv_14.y * 2.0f);
 }
 
-fn VectorOutputs_put_2( this_19 : ptr<function, VectorOutputs_0>,  value_0 : f32)
+fn VectorOutputs_put_1( this_16 : ptr<function, VectorOutputs_0>,  value_0 : f32)
 {
-    VectorOutputs_put_1(&((*this_19)), (bitcast<u32>((value_0))));
+    VectorOutputs_put_0(&((*this_16)), (bitcast<u32>((value_0))));
     return;
 }
 
-fn VectorOutputs_put_3( this_20 : ptr<function, VectorOutputs_0>,  value_1 : f32)
+fn VectorOutputs_put_2( this_17 : ptr<function, VectorOutputs_0>,  value_1 : vec2<f32>)
 {
-    VectorOutputs_put_1(&((*this_20)), (bitcast<u32>((value_1))));
-    return;
-}
-
-fn VectorOutputs_put_4( this_21 : ptr<function, VectorOutputs_0>,  value_2 : vec2<f32>)
-{
-    VectorOutputs_put_3(&((*this_21)), value_2.x);
-    VectorOutputs_put_3(&((*this_21)), value_2.y);
+    VectorOutputs_put_1(&((*this_17)), value_1.x);
+    VectorOutputs_put_1(&((*this_17)), value_1.y);
     return;
 }
 
 fn ScaledMap_x24init_0( lightSpace_6 : mat4x4<f32>,  biasScale_4 : f32,  step_1 : vec2<f32>) -> ScaledMap_0
 {
-    var _S43 : ScaledMap_0;
-    _S43.lightSpace_0 = lightSpace_6;
-    _S43.biasScale_0 = biasScale_4;
-    _S43.step_0 = step_1;
-    return _S43;
+    var _S42 : ScaledMap_0;
+    _S42.lightSpace_0 = lightSpace_6;
+    _S42.biasScale_0 = biasScale_4;
+    _S42.step_0 = step_1;
+    return _S42;
 }
 
 @compute
 @workgroup_size(1, 1, 1)
 fn cascade_visibility_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
 {
-    var _S44 : u32 = tid_0.x;
-    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S44);
+    var _S43 : u32 = tid_0.x;
+    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S43);
     var row0_0 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_1));
     var row1_0 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_1));
     var row2_0 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_1));
@@ -837,31 +810,31 @@ fn cascade_visibility_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>
     var sunTan_3 : f32 = VectorInputs_f32_0(&(inputs_1));
     var lightSpace_7 : mat4x4<f32> = mat4x4<f32>(row0_0, row1_0, row2_0, row3_0);
     var hit_6 : CascadeHit_0 = cascade_hit_0(lightSpace_7, world_0);
-    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S44);
-    var _S45 : i32 = select_cascade_0(viewDepth_4, splits_4, count_4);
-    VectorOutputs_put_0(&(outputs_1), u32(_S45));
-    VectorOutputs_put_4(&(outputs_1), fullscreen_uv_to_ndc_0(hit_6.uv_9));
-    VectorOutputs_put_2(&(outputs_1), hit_6.depth_0);
-    var _S46 : u32;
+    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S43);
+    var _S44 : i32 = select_cascade_0(viewDepth_4, splits_4, count_4);
+    VectorOutputs_put_0(&(outputs_1), u32(_S44));
+    VectorOutputs_put_2(&(outputs_1), fullscreen_uv_to_ndc_0(hit_6.uv_9));
+    VectorOutputs_put_1(&(outputs_1), hit_6.depth_0);
+    var _S45 : u32;
     if(hit_6.inside_0)
     {
-        _S46 = u32(1);
+        _S45 = u32(1);
     }
     else
     {
-        _S46 = u32(0);
+        _S45 = u32(0);
     }
-    VectorOutputs_put_0(&(outputs_1), _S46);
-    VectorOutputs_put_2(&(outputs_1), cascade_bias_0(nDotL_4, biasScale_5));
-    var _S47 : vec2<f32> = cascade_depth_slope_0(lightSpace_7, n_5);
-    VectorOutputs_put_4(&(outputs_1), _S47 * vec2<f32>(1.0f, fullscreen_ndc_uv_y_sign_0()));
-    VectorOutputs_put_2(&(outputs_1), cascade_cone_reach_0(lightSpace_7));
-    VectorOutputs_put_4(&(outputs_1), light_rows_0(_S47));
-    VectorOutputs_put_2(&(outputs_1), cascade_visibility_1(lightSpace_7, hit_6, n_5, nDotL_4, biasScale_5, texel_6, radius_6, sunTan_3));
+    VectorOutputs_put_0(&(outputs_1), _S45);
+    VectorOutputs_put_1(&(outputs_1), cascade_bias_0(nDotL_4, biasScale_5));
+    var _S46 : vec2<f32> = cascade_depth_slope_0(lightSpace_7, n_5);
+    VectorOutputs_put_2(&(outputs_1), _S46 * vec2<f32>(1.0f, fullscreen_ndc_uv_y_sign_0()));
+    VectorOutputs_put_1(&(outputs_1), cascade_cone_reach_0(lightSpace_7));
+    VectorOutputs_put_2(&(outputs_1), light_rows_0(_S46));
+    VectorOutputs_put_1(&(outputs_1), cascade_visibility_1(lightSpace_7, hit_6, n_5, nDotL_4, biasScale_5, texel_6, radius_6, sunTan_3));
     var map_3 : ScaledMap_0 = ScaledMap_x24init_0(lightSpace_7, biasScale_5, texel_6);
     VectorOutputs_put_0(&(outputs_1), u32(find_cascade_0(map_3, world_0, viewDepth_4, splits_4, count_4).cascade_4 + i32(1)));
-    VectorOutputs_put_2(&(outputs_1), cascade_fade_0(viewDepth_4, splits_4, _S45, count_4));
-    VectorOutputs_put_2(&(outputs_1), cascaded_visibility_0(map_3, world_0, viewDepth_4, splits_4, count_4, n_5, nDotL_4, radius_6, sunTan_3));
+    VectorOutputs_put_1(&(outputs_1), cascade_fade_0(viewDepth_4, splits_4, _S44, count_4));
+    VectorOutputs_put_1(&(outputs_1), cascaded_visibility_0(map_3, world_0, viewDepth_4, splits_4, count_4, n_5, nDotL_4, radius_6, sunTan_3));
     return;
 }
 

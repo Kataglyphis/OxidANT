@@ -44,45 +44,45 @@ fn exposure_scale_0( ev_0 : f32) -> f32
 
 fn pbr_neutral_tonemap_0( radiance_0 : vec3<f32>) -> vec3<f32>
 {
-    var color_0 : vec3<f32> = max(radiance_0, vec3<f32>(0.0f));
-    var _S1 : f32 = min(color_0.x, min(color_0.y, color_0.z));
+    var _S1 : vec3<f32> = max(radiance_0, vec3<f32>(0.0f));
+    var _S2 : f32 = min(_S1.x, min(_S1.y, _S1.z));
     var offset_0 : f32;
-    if(_S1 < 0.07999999821186066f)
+    if((_S2 < 0.079999998211860657f))
     {
-        offset_0 = _S1 - 6.25f * _S1 * _S1;
+        offset_0 = _S2 - 6.25f * _S2 * _S2;
     }
     else
     {
-        offset_0 = 0.03999999910593033f;
+        offset_0 = 0.039999999105930328f;
     }
-    var color_1 : vec3<f32> = color_0 - vec3<f32>(offset_0);
-    var _S2 : f32 = max(color_1.x, max(color_1.y, color_1.z));
-    if(_S2 < 0.75999999046325684f)
+    var color_0 : vec3<f32> = _S1 - vec3<f32>(offset_0);
+    var _S3 : f32 = max(color_0.x, max(color_0.y, color_0.z));
+    if((_S3 < 0.75999999046325684f))
     {
-        return color_1;
+        return color_0;
     }
-    var new_peak_0 : f32 = 1.0f - 0.0576000027358532f / (_S2 + 0.24000000953674316f - 0.75999999046325684f);
-    return mix(color_1 * vec3<f32>((new_peak_0 / _S2)), vec3<f32>(new_peak_0), vec3<f32>((1.0f - 1.0f / (0.15000000596046448f * (_S2 - new_peak_0) + 1.0f))));
+    var new_peak_0 : f32 = 1.0f - 0.057600002735853195f / (_S3 + 0.24000000953674316f - 0.75999999046325684f);
+    return mix(color_0 * vec3<f32>((new_peak_0 / _S3)), vec3<f32>(new_peak_0), vec3<f32>((1.0f - 1.0f / (0.15000000596046448f * (_S3 - new_peak_0) + 1.0f))));
 }
 
 fn agx_tonemap_0( radiance_1 : vec3<f32>) -> vec3<f32>
 {
-    var _S3 : f32 = radiance_1.x;
-    var _S4 : f32 = radiance_1.y;
-    var _S5 : f32 = 0.07843360304832458f * _S4;
-    var _S6 : f32 = radiance_1.z;
-    var x_1 : vec3<f32> = (clamp(log2(max(vec3<f32>(0.84247905015945435f * _S3 + _S5 + 0.07922374457120895f * _S6, 0.04232824221253395f * _S3 + 0.87846863269805908f * _S4 + 0.07916612923145294f * _S6, 0.04237565398216248f * _S3 + _S5 + 0.87914299964904785f * _S6), vec3<f32>(1.00000001335143196e-10f))), vec3<f32>(-12.47393035888671875f), vec3<f32>(4.02606916427612305f)) - vec3<f32>(-12.47393035888671875f)) / vec3<f32>(16.5f);
-    var curve_0 : vec3<f32> = x_1 * (x_1 * (x_1 * (x_1 * (x_1 * (vec3<f32>(15.5f) * x_1 - vec3<f32>(40.1399993896484375f)) + vec3<f32>(31.95999908447265625f)) - vec3<f32>(6.86800003051757812f)) + vec3<f32>(0.42980000376701355f)) + vec3<f32>(0.11909999698400497f)) - vec3<f32>(0.0023199999704957f);
-    var _S7 : f32 = curve_0.x;
-    var _S8 : f32 = curve_0.y;
-    var _S9 : f32 = curve_0.z;
-    var _S10 : vec3<f32> = vec3<f32>(0.0f);
-    return clamp(pow(max(vec3<f32>(1.19687902927398682f * _S7 - 0.09802088141441345f * _S8 - 0.09902974218130112f * _S9, -0.05289685353636742f * _S7 + 1.15190315246582031f * _S8 - 0.09896117448806763f * _S9, -0.05297163501381874f * _S7 - 0.09804344922304153f * _S8 + 1.15107369422912598f * _S9), _S10), vec3<f32>(2.20000004768371582f)), _S10, vec3<f32>(1.0f));
+    var _S4 : f32 = radiance_1.x;
+    var _S5 : f32 = radiance_1.y;
+    var _S6 : f32 = 0.078433603048324585f * _S5;
+    var _S7 : f32 = radiance_1.z;
+    var x_1 : vec3<f32> = (clamp(log2(max(vec3<f32>(0.84247905015945435f * _S4 + _S6 + 0.079223744571208954f * _S7, 0.042328242212533951f * _S4 + 0.87846863269805908f * _S5 + 0.079166129231452942f * _S7, 0.042375653982162476f * _S4 + _S6 + 0.87914299964904785f * _S7), vec3<f32>(1.00000001335143196e-10f))), vec3<f32>(-12.473930358886719f), vec3<f32>(4.026069164276123f)) - vec3<f32>(-12.473930358886719f)) / vec3<f32>(16.5f);
+    var curve_0 : vec3<f32> = x_1 * (x_1 * (x_1 * (x_1 * (x_1 * (vec3<f32>(15.5f) * x_1 - vec3<f32>(40.139999389648438f)) + vec3<f32>(31.959999084472656f)) - vec3<f32>(6.8680000305175781f)) + vec3<f32>(0.42980000376701355f)) + vec3<f32>(0.11909999698400497f)) - vec3<f32>(0.0023199999704957008f);
+    var _S8 : f32 = curve_0.x;
+    var _S9 : f32 = curve_0.y;
+    var _S10 : f32 = curve_0.z;
+    var _S11 : vec3<f32> = vec3<f32>(0.0f);
+    return clamp(pow(max(vec3<f32>(1.1968790292739868f * _S8 - 0.098020881414413452f * _S9 - 0.099029742181301117f * _S10, -0.052896853536367416f * _S8 + 1.1519031524658203f * _S9 - 0.098961174488067627f * _S10, -0.052971635013818741f * _S8 - 0.098043449223041534f * _S9 + 1.151073694229126f * _S10), _S11), vec3<f32>(2.2000000476837158f)), _S11, vec3<f32>(1.0f));
 }
 
 fn aces_tonemap_0( x_2 : vec3<f32>) -> vec3<f32>
 {
-    return clamp(x_2 * (vec3<f32>(2.50999999046325684f) * x_2 + vec3<f32>(0.02999999932944775f)) / (x_2 * (vec3<f32>(2.43000006675720215f) * x_2 + vec3<f32>(0.5899999737739563f)) + vec3<f32>(0.14000000059604645f)), vec3<f32>(0.0f), vec3<f32>(1.0f));
+    return clamp(x_2 * (vec3<f32>(2.5099999904632568f) * x_2 + vec3<f32>(0.029999999329447746f)) / (x_2 * (vec3<f32>(2.4300000667572021f) * x_2 + vec3<f32>(0.5899999737739563f)) + vec3<f32>(0.14000000059604645f)), vec3<f32>(0.0f), vec3<f32>(1.0f));
 }
 
 fn apply_tonemapper_0( tonemapper_0 : u32,  radiance_2 : vec3<f32>) -> vec3<f32>
@@ -100,7 +100,7 @@ fn apply_tonemapper_0( tonemapper_0 : u32,  radiance_2 : vec3<f32>) -> vec3<f32>
 
 fn linear_to_srgb_0( c_0 : vec3<f32>) -> vec3<f32>
 {
-    return select(vec3<f32>(1.0549999475479126f) * pow(max(c_0, vec3<f32>(0.0f)), vec3<f32>(0.4166666567325592f)) - vec3<f32>(0.05499999970197678f), c_0 * vec3<f32>(12.92000007629394531f), c_0 < vec3<f32>(0.00313080009073019f));
+    return select(vec3<f32>(1.0549999475479126f) * pow(max(c_0, vec3<f32>(0.0f)), vec3<f32>(0.4166666567325592f)) - vec3<f32>(0.054999999701976776f), c_0 * vec3<f32>(12.920000076293945f), (c_0 < vec3<f32>(0.0031308000907301903f)));
 }
 
 fn bayer_rank_0( pixel_0 : vec2<u32>) -> u32
@@ -121,8 +121,8 @@ fn encode_display_0( display_1 : vec3<f32>,  pixel_2 : vec2<u32>,  dither_0 : bo
     var encoded_1 : vec3<f32>;
     if(dither_0)
     {
-        var _S11 : vec3<f32> = vec3<f32>(255.0f);
-        encoded_1 = floor((encoded_0 + vec3<f32>((dither_offset_0(pixel_2) / 255.0f))) * _S11 + vec3<f32>(0.5f)) / _S11;
+        var _S12 : vec3<f32> = vec3<f32>(255.0f);
+        encoded_1 = floor((encoded_0 + vec3<f32>((dither_offset_0(pixel_2) / 255.0f))) * _S12 + vec3<f32>(0.5f)) / _S12;
     }
     else
     {
@@ -133,7 +133,7 @@ fn encode_display_0( display_1 : vec3<f32>,  pixel_2 : vec2<u32>,  dither_0 : bo
 
 fn srgb_to_linear_0( encoded_2 : vec3<f32>) -> vec3<f32>
 {
-    return select(pow((max(encoded_2, vec3<f32>(0.0f)) + vec3<f32>(0.05499999970197678f)) / vec3<f32>(1.0549999475479126f), vec3<f32>(2.40000009536743164f)), encoded_2 / vec3<f32>(12.92000007629394531f), encoded_2 < vec3<f32>(0.04044999927282333f));
+    return select(pow((max(encoded_2, vec3<f32>(0.0f)) + vec3<f32>(0.054999999701976776f)) / vec3<f32>(1.0549999475479126f), vec3<f32>(2.4000000953674316f)), encoded_2 / vec3<f32>(12.920000076293945f), (encoded_2 < vec3<f32>(0.040449999272823334f)));
 }
 
 struct pixelOutput_0
@@ -147,35 +147,35 @@ struct pixelInput_0
 };
 
 @fragment
-fn fs_main( _S12 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> pixelOutput_0
+fn fs_main( _S13 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> pixelOutput_0
 {
-    var hdr_0 : vec3<f32> = (textureSample((hdrTex_0), (hdrSampler_0), (_S12.uv_1))).xyz;
-    var bloom_0 : vec3<f32> = (textureSample((bloomTex_0), (hdrSampler_0), (_S12.uv_1))).xyz;
+    var hdr_0 : vec3<f32> = (textureSample((hdrTex_0), (hdrSampler_0), (_S13.uv_1))).xyz;
+    var bloom_0 : vec3<f32> = (textureSample((bloomTex_0), (hdrSampler_0), (_S13.uv_1))).xyz;
     var exposure_0 : f32 = exposure_scale_0(exposureState_0[i32(0)]);
-    var _S13 : vec4<f32> = vec4<f32>(0.0f);
+    var _S14 : vec4<f32> = vec4<f32>(0.0f);
     var cloud_0 : vec4<f32>;
-    if((tonemapUniforms_0.params_0.z) > 0.5f)
+    if(((tonemapUniforms_0.params_0.z) > 0.5f))
     {
-        cloud_0 = (textureSample((cloudTex_0), (hdrSampler_0), (_S12.uv_1)));
+        cloud_0 = (textureSample((cloudTex_0), (hdrSampler_0), (_S13.uv_1)));
     }
     else
     {
-        cloud_0 = _S13;
+        cloud_0 = _S14;
     }
     var mapped_0 : vec3<f32> = apply_tonemapper_0(tonemapUniforms_0.display_0.x, min((cloud_0.xyz + hdr_0 * vec3<f32>((1.0f - cloud_0.w))) * vec3<f32>(exposure_0) + bloom_0 * vec3<f32>(tonemapUniforms_0.params_0.x), vec3<f32>(10000.0f)));
-    var _S14 : vec2<u32> = vec2<u32>(svPosition_1.xy);
+    var _S15 : vec2<u32> = vec2<u32>(svPosition_1.xy);
     var dither_1 : bool = (tonemapUniforms_0.display_0.y) != u32(0);
-    if((tonemapUniforms_0.params_0.w) > 0.5f)
+    if(((tonemapUniforms_0.params_0.w) > 0.5f))
     {
-        var _S15 : pixelOutput_0 = pixelOutput_0( vec4<f32>(encode_display_0(mapped_0, _S14, dither_1), 1.0f) );
-        return _S15;
+        var _S16 : pixelOutput_0 = pixelOutput_0( vec4<f32>(encode_display_0(mapped_0, _S15, dither_1), 1.0f) );
+        return _S16;
     }
     if(dither_1)
     {
-        var _S16 : pixelOutput_0 = pixelOutput_0( vec4<f32>(srgb_to_linear_0(encode_display_0(mapped_0, _S14, true)), 1.0f) );
-        return _S16;
+        var _S17 : pixelOutput_0 = pixelOutput_0( vec4<f32>(srgb_to_linear_0(encode_display_0(mapped_0, _S15, true)), 1.0f) );
+        return _S17;
     }
-    var _S17 : pixelOutput_0 = pixelOutput_0( vec4<f32>(mapped_0, 1.0f) );
-    return _S17;
+    var _S18 : pixelOutput_0 = pixelOutput_0( vec4<f32>(mapped_0, 1.0f) );
+    return _S18;
 }
 

@@ -8,8 +8,8 @@ fn wrap_cell_0( cell_0 : vec3<f32>,  period_0 : f32) -> vec3<f32>
 
 fn hash33_0( p3_0 : vec3<f32>) -> vec3<f32>
 {
-    var _S2 : vec3<f32> = fract(p3_0 * vec3<f32>(0.1031000018119812f, 0.10300000011920929f, 0.09730000048875809f));
-    var _S3 : vec3<f32> = _S2 + vec3<f32>(dot(_S2, _S2.yxz + vec3<f32>(33.3300018310546875f)));
+    var _S2 : vec3<f32> = fract(p3_0 * vec3<f32>(0.1031000018119812f, 0.10300000011920929f, 0.097300000488758087f));
+    var _S3 : vec3<f32> = _S2 + vec3<f32>(dot(_S2, _S2.yxz + vec3<f32>(33.330001831054688f)));
     return fract((_S3.xxy + _S3.yxx) * _S3.zyx);
 }
 
@@ -20,9 +20,9 @@ fn worley_0( p_0 : vec3<f32>,  numCells_0 : f32) -> f32
     var _S6 : vec3<f32> = fract(_S4);
     var minDist_0 : f32 = 1.0f;
     var z_0 : i32 = i32(-1);
-    for(;;)
+    loop
     {
-        if(z_0 <= i32(1))
+        if((z_0 <= i32(1)))
         {
         }
         else
@@ -30,9 +30,9 @@ fn worley_0( p_0 : vec3<f32>,  numCells_0 : f32) -> f32
             break;
         }
         var y_0 : i32 = i32(-1);
-        for(;;)
+        loop
         {
-            if(y_0 <= i32(1))
+            if((y_0 <= i32(1)))
             {
             }
             else
@@ -41,9 +41,9 @@ fn worley_0( p_0 : vec3<f32>,  numCells_0 : f32) -> f32
             }
             var minDist_1 : f32 = minDist_0;
             var x_0 : i32 = i32(-1);
-            for(;;)
+            loop
             {
-                if(x_0 <= i32(1))
+                if((x_0 <= i32(1)))
                 {
                 }
                 else
@@ -68,7 +68,7 @@ fn worley_0( p_0 : vec3<f32>,  numCells_0 : f32) -> f32
 fn hash13_0( p3_1 : vec3<f32>) -> f32
 {
     var _S10 : vec3<f32> = fract(p3_1 * vec3<f32>(0.1031000018119812f));
-    var _S11 : vec3<f32> = _S10 + vec3<f32>(dot(_S10, _S10.zyx + vec3<f32>(31.31999969482421875f)));
+    var _S11 : vec3<f32> = _S10 + vec3<f32>(dot(_S10, _S10.zyx + vec3<f32>(31.319999694824219f)));
     return fract((_S11.x + _S11.y) * _S11.z);
 }
 
@@ -99,9 +99,9 @@ fn fbm_value_0( x_2 : vec3<f32>,  period_2 : f32,  octaves_0 : i32) -> f32
     var _S21 : vec3<f32> = x_2;
     var _S22 : f32 = period_2;
     var v_0 : f32 = 0.0f;
-    for(;;)
+    loop
     {
-        if(i_1 < octaves_0)
+        if((i_1 < octaves_0))
         {
         }
         else

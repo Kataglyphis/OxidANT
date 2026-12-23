@@ -35,40 +35,25 @@ fn VectorInputs_f32x3_0( this_2 : ptr<function, VectorInputs_0>) -> vec3<f32>
     return vec3<f32>(x_0, y_0, z_0);
 }
 
-fn VectorInputs_f32x3_1( this_3 : ptr<function, VectorInputs_0>) -> vec3<f32>
+fn VectorInputs_f32x4_0( this_3 : ptr<function, VectorInputs_0>) -> vec4<f32>
 {
-    var x_1 : f32 = VectorInputs_f32_0(&((*this_3)));
-    var y_1 : f32 = VectorInputs_f32_0(&((*this_3)));
-    var z_1 : f32 = VectorInputs_f32_0(&((*this_3)));
-    return vec3<f32>(x_1, y_1, z_1);
-}
-
-fn VectorInputs_f32x4_0( this_4 : ptr<function, VectorInputs_0>) -> vec4<f32>
-{
-    var xyz_0 : vec3<f32> = VectorInputs_f32x3_1(&((*this_4)));
-    var w_0 : f32 = VectorInputs_f32_0(&((*this_4)));
+    var xyz_0 : vec3<f32> = VectorInputs_f32x3_0(&((*this_3)));
+    var w_0 : f32 = VectorInputs_f32_0(&((*this_3)));
     return vec4<f32>(xyz_0, w_0);
-}
-
-fn VectorInputs_f32x4_1( this_5 : ptr<function, VectorInputs_0>) -> vec4<f32>
-{
-    var xyz_1 : vec3<f32> = VectorInputs_f32x3_1(&((*this_5)));
-    var w_1 : f32 = VectorInputs_f32_0(&((*this_5)));
-    return vec4<f32>(xyz_1, w_1);
 }
 
 fn matrix_input_0( inputs_1 : ptr<function, VectorInputs_0>) -> mat4x4<f32>
 {
-    var row0_0 : vec4<f32> = VectorInputs_f32x4_1(&((*inputs_1)));
-    var row1_0 : vec4<f32> = VectorInputs_f32x4_1(&((*inputs_1)));
-    var row2_0 : vec4<f32> = VectorInputs_f32x4_1(&((*inputs_1)));
-    var row3_0 : vec4<f32> = VectorInputs_f32x4_1(&((*inputs_1)));
+    var row0_0 : vec4<f32> = VectorInputs_f32x4_0(&((*inputs_1)));
+    var row1_0 : vec4<f32> = VectorInputs_f32x4_0(&((*inputs_1)));
+    var row2_0 : vec4<f32> = VectorInputs_f32x4_0(&((*inputs_1)));
+    var row3_0 : vec4<f32> = VectorInputs_f32x4_0(&((*inputs_1)));
     return mat4x4<f32>(row0_0, row1_0, row2_0, row3_0);
 }
 
 fn is_weighted_0( weights_0 : vec4<f32>) -> bool
 {
-    return (dot(weights_0, vec4<f32>(1.0f))) > 0.00009999999747379f;
+    return ((dot(weights_0, vec4<f32>(1.0f))) > 9.9999997473787516e-05f);
 }
 
 fn blend_joints_0( joint0_0 : mat4x4<f32>,  joint1_0 : mat4x4<f32>,  joint2_0 : mat4x4<f32>,  joint3_0 : mat4x4<f32>,  weights_1 : vec4<f32>) -> mat4x4<f32>
@@ -94,53 +79,38 @@ fn vector_outputs_0( case_index_1 : u32) -> VectorOutputs_0
     return outputs_0;
 }
 
-fn VectorOutputs_put_0( this_6 : ptr<function, VectorOutputs_0>,  word_1 : u32)
+fn VectorOutputs_put_0( this_4 : ptr<function, VectorOutputs_0>,  word_1 : u32)
 {
-    vectorOutputs_0[(*this_6).at_1] = word_1;
-    (*this_6).at_1 = (*this_6).at_1 + u32(1);
+    vectorOutputs_0[(*this_4).at_1] = word_1;
+    (*this_4).at_1 = (*this_4).at_1 + u32(1);
     return;
 }
 
-fn VectorOutputs_put_1( this_7 : ptr<function, VectorOutputs_0>,  word_2 : u32)
+fn VectorOutputs_put_1( this_5 : ptr<function, VectorOutputs_0>,  value_0 : f32)
 {
-    vectorOutputs_0[(*this_7).at_1] = word_2;
-    (*this_7).at_1 = (*this_7).at_1 + u32(1);
+    VectorOutputs_put_0(&((*this_5)), (bitcast<u32>((value_0))));
     return;
 }
 
-fn VectorOutputs_put_2( this_8 : ptr<function, VectorOutputs_0>,  value_0 : f32)
+fn VectorOutputs_put_2( this_6 : ptr<function, VectorOutputs_0>,  value_1 : vec3<f32>)
 {
-    VectorOutputs_put_1(&((*this_8)), (bitcast<u32>((value_0))));
+    VectorOutputs_put_1(&((*this_6)), value_1.x);
+    VectorOutputs_put_1(&((*this_6)), value_1.y);
+    VectorOutputs_put_1(&((*this_6)), value_1.z);
     return;
 }
 
-fn VectorOutputs_put_3( this_9 : ptr<function, VectorOutputs_0>,  value_1 : vec3<f32>)
+fn VectorOutputs_put_3( this_7 : ptr<function, VectorOutputs_0>,  value_2 : vec4<f32>)
 {
-    VectorOutputs_put_2(&((*this_9)), value_1.x);
-    VectorOutputs_put_2(&((*this_9)), value_1.y);
-    VectorOutputs_put_2(&((*this_9)), value_1.z);
-    return;
-}
-
-fn VectorOutputs_put_4( this_10 : ptr<function, VectorOutputs_0>,  value_2 : vec3<f32>)
-{
-    VectorOutputs_put_2(&((*this_10)), value_2.x);
-    VectorOutputs_put_2(&((*this_10)), value_2.y);
-    VectorOutputs_put_2(&((*this_10)), value_2.z);
-    return;
-}
-
-fn VectorOutputs_put_5( this_11 : ptr<function, VectorOutputs_0>,  value_3 : vec4<f32>)
-{
-    VectorOutputs_put_4(&((*this_11)), value_3.xyz);
-    VectorOutputs_put_2(&((*this_11)), value_3.w);
+    VectorOutputs_put_2(&((*this_7)), value_2.xyz);
+    VectorOutputs_put_1(&((*this_7)), value_2.w);
     return;
 }
 
 fn mirror_sign_0( m_0 : mat3x3<f32>) -> f32
 {
     var _S8 : f32;
-    if((dot(m_0[i32(0)], cross(m_0[i32(1)], m_0[i32(2)]))) < 0.0f)
+    if(((dot(m_0[i32(0)], cross(m_0[i32(1)], m_0[i32(2)]))) < 0.0f))
     {
         _S8 = -1.0f;
     }
@@ -161,7 +131,7 @@ fn normal_transform_0( m_1 : mat3x3<f32>) -> mat3x3<f32>
 fn normalize_or_0( v_0 : vec3<f32>,  fallback_0 : vec3<f32>) -> vec3<f32>
 {
     var _S11 : vec3<f32>;
-    if((dot(v_0, v_0)) > 1.00000000317107685e-30f)
+    if(((dot(v_0, v_0)) > 1.00000000317107685e-30f))
     {
         _S11 = normalize(v_0);
     }
@@ -216,13 +186,13 @@ fn vertex_pose_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
         _S14 = u32(0);
     }
     VectorOutputs_put_0(&(outputs_1), _S14);
-    VectorOutputs_put_5(&(outputs_1), model_2[i32(0)]);
-    VectorOutputs_put_5(&(outputs_1), model_2[i32(1)]);
-    VectorOutputs_put_5(&(outputs_1), model_2[i32(2)]);
-    VectorOutputs_put_5(&(outputs_1), model_2[i32(3)]);
+    VectorOutputs_put_3(&(outputs_1), model_2[i32(0)]);
+    VectorOutputs_put_3(&(outputs_1), model_2[i32(1)]);
+    VectorOutputs_put_3(&(outputs_1), model_2[i32(2)]);
+    VectorOutputs_put_3(&(outputs_1), model_2[i32(3)]);
     var _S15 : mat3x3<f32> = mat3x3<f32>(model_2[i32(0)].xyz, model_2[i32(1)].xyz, model_2[i32(2)].xyz);
-    VectorOutputs_put_3(&(outputs_1), posed_normal_0(_S15, normal_1));
-    VectorOutputs_put_5(&(outputs_1), posed_tangent_0(_S15, tangent_1));
+    VectorOutputs_put_2(&(outputs_1), posed_normal_0(_S15, normal_1));
+    VectorOutputs_put_3(&(outputs_1), posed_tangent_0(_S15, tangent_1));
     return;
 }
 

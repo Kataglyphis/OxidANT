@@ -83,8 +83,8 @@ BUILD_MARKERS = (
     "bash scripts/linux/tests/test-profile-parity-mutations.sh",
     "third_party/ANTfrastructure/shared/python/compare_detector_parity.py",
     'python3 -I "$parity_tests"',
-    "python3 -I \"$parity_comparator\" --help | grep -q -- --pairwise || { echo 'Pinned ANTfrastructure lacks pairwise detector comparison' >&2; exit 1; }",
-    "python3 -I \"$ort_profile\" --help | grep -q -- --min-runs || { echo 'Pinned ANTfrastructure lacks per-run ORT profiling' >&2; exit 1; }",
+    "grep -q -- --pairwise <<<\"$(python3 -I \"$parity_comparator\" --help)\" || { echo 'Pinned ANTfrastructure lacks pairwise detector comparison' >&2; exit 1; }",
+    "grep -q -- --min-runs <<<\"$(python3 -I \"$ort_profile\" --help)\" || { echo 'Pinned ANTfrastructure lacks per-run ORT profiling' >&2; exit 1; }",
     "python3 scripts/linux/tests/test-detector-parity.py",
 )
 
@@ -192,11 +192,11 @@ MUTATIONS = (
     ("needs: scope", "needs: []"),
     ("needs.scope.outputs.suffix", "inputs.invocation-scope"),
     (
-        "python3 -I \"$parity_comparator\" --help | grep -q -- --pairwise || { echo 'Pinned ANTfrastructure lacks pairwise detector comparison' >&2; exit 1; }",
+        "grep -q -- --pairwise <<<\"$(python3 -I \"$parity_comparator\" --help)\" || { echo 'Pinned ANTfrastructure lacks pairwise detector comparison' >&2; exit 1; }",
         "true # skipped pairwise comparison API check",
     ),
     (
-        "python3 -I \"$ort_profile\" --help | grep -q -- --min-runs || { echo 'Pinned ANTfrastructure lacks per-run ORT profiling' >&2; exit 1; }",
+        "grep -q -- --min-runs <<<\"$(python3 -I \"$ort_profile\" --help)\" || { echo 'Pinned ANTfrastructure lacks per-run ORT profiling' >&2; exit 1; }",
         "true # skipped per-run ORT API check",
     ),
     (

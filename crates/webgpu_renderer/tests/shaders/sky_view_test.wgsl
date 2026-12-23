@@ -9,7 +9,7 @@ struct SlopedSky_0
 
 fn over_horizon_0( dir_0 : vec3<f32>) -> f32
 {
-    return atan2(dir_0.y, length(dir_0.xz)) + 0.01253883354365826f;
+    return atan2(dir_0.y, length(dir_0.xz)) + 0.012538833543658257f;
 }
 
 fn sky_view_place_0( dir_1 : vec3<f32>,  sun_0 : vec3<f32>) -> vec2<f32>
@@ -18,23 +18,23 @@ fn sky_view_place_0( dir_1 : vec3<f32>,  sun_0 : vec3<f32>) -> vec2<f32>
     var _S2 : vec2<f32> = sun_0.xz;
     var column_0 : f32 = min(0.5f * length(_S1 / vec2<f32>(max(length(_S1), 9.99999997475242708e-07f)) - _S2 / vec2<f32>(max(length(_S2), 9.99999997475242708e-07f))), 1.0f) * 63.0f;
     var over_0 : f32 = over_horizon_0(dir_1);
-    if(over_0 < 0.0f)
+    if((over_0 < 0.0f))
     {
         return vec2<f32>(column_0, 47.0f - 47.0f * sqrt(min(- over_0 / 1.5582575798034668f, 1.0f)));
     }
-    return vec2<f32>(column_0, 48.0f + 47.0f * sqrt(min(over_0 / 1.58333516120910645f, 1.0f)));
+    return vec2<f32>(column_0, 48.0f + 47.0f * sqrt(min(over_0 / 1.5833351612091064f, 1.0f)));
 }
 
 fn SlopedSky_texel_0( this_0 : SlopedSky_0,  at_0 : vec2<i32>) -> vec3<f32>
 {
     var _S3 : bool;
-    if((any((at_0 < vec2<i32>(i32(0))))))
+    if((any(((at_0 < vec2<i32>(i32(0)))))))
     {
         _S3 = true;
     }
     else
     {
-        _S3 = (any((at_0 >= vec2<i32>(i32(64), i32(96)))));
+        _S3 = (any(((at_0 >= vec2<i32>(i32(64), i32(96))))));
     }
     if(_S3)
     {
@@ -42,7 +42,7 @@ fn SlopedSky_texel_0( this_0 : SlopedSky_0,  at_0 : vec2<i32>) -> vec3<f32>
     }
     var _S4 : i32 = at_0.y;
     var over_1 : f32;
-    if(_S4 < i32(48))
+    if((_S4 < i32(48)))
     {
         over_1 = 0.0f;
     }
@@ -58,7 +58,7 @@ fn sky_view_radiance_0( texels_0 : SlopedSky_0,  dir_2 : vec3<f32>,  sun_1 : vec
 {
     var place_0 : vec2<f32> = sky_view_place_0(dir_2, sun_1);
     var last_row_0 : i32;
-    if((place_0.y) < 48.0f)
+    if(((place_0.y) < 48.0f))
     {
         last_row_0 = i32(46);
     }
@@ -66,37 +66,37 @@ fn sky_view_radiance_0( texels_0 : SlopedSky_0,  dir_2 : vec3<f32>,  sun_1 : vec
     {
         last_row_0 = i32(94);
     }
-    var first_0 : vec2<i32> = min(vec2<i32>(place_0), vec2<i32>(i32(62), last_row_0));
-    var blend_0 : vec2<f32> = place_0 - vec2<f32>(first_0);
-    var _S6 : vec3<f32> = vec3<f32>(blend_0.x);
-    return mix(mix(SlopedSky_texel_0(texels_0, first_0), SlopedSky_texel_0(texels_0, first_0 + vec2<i32>(i32(1), i32(0))), _S6), mix(SlopedSky_texel_0(texels_0, first_0 + vec2<i32>(i32(0), i32(1))), SlopedSky_texel_0(texels_0, first_0 + vec2<i32>(i32(1), i32(1))), _S6), vec3<f32>(blend_0.y));
+    var _S6 : vec2<i32> = min(vec2<i32>(place_0), vec2<i32>(i32(62), last_row_0));
+    var blend_0 : vec2<f32> = place_0 - vec2<f32>(_S6);
+    var _S7 : vec3<f32> = vec3<f32>(blend_0.x);
+    return mix(mix(SlopedSky_texel_0(texels_0, _S6), SlopedSky_texel_0(texels_0, _S6 + vec2<i32>(i32(1), i32(0))), _S7), mix(SlopedSky_texel_0(texels_0, _S6 + vec2<i32>(i32(0), i32(1))), SlopedSky_texel_0(texels_0, _S6 + vec2<i32>(i32(1), i32(1))), _S7), vec3<f32>(blend_0.y));
 }
 
 fn sky_view_sun_0( dir_3 : vec3<f32>,  sun_2 : vec3<f32>,  light_0 : vec3<f32>,  tan_radius_0 : f32) -> vec3<f32>
 {
     var along_0 : f32 = dot(dir_3, sun_2);
-    var _S7 : bool;
-    if(tan_radius_0 <= 0.0f)
+    var _S8 : bool;
+    if((tan_radius_0 <= 0.0f))
     {
-        _S7 = true;
+        _S8 = true;
     }
     else
     {
-        _S7 = along_0 <= 0.0f;
+        _S8 = (along_0 <= 0.0f);
     }
-    if(_S7)
+    if(_S8)
     {
-        _S7 = true;
+        _S8 = true;
     }
     else
     {
-        _S7 = (over_horizon_0(dir_3)) < 0.0f;
+        _S8 = ((over_horizon_0(dir_3)) < 0.0f);
     }
-    if(_S7)
+    if(_S8)
     {
         return vec3<f32>(0.0f);
     }
-    return light_0 * vec3<f32>((10.0f * (1.0f - smoothstep(0.89999997615814209f, 1.10000002384185791f, length(cross(dir_3, sun_2)) / (along_0 * tan_radius_0)))));
+    return light_0 * vec3<f32>((10.0f * (1.0f - smoothstep(0.89999997615814209f, 1.1000000238418579f, length(cross(dir_3, sun_2)) / (along_0 * tan_radius_0)))));
 }
 
 fn computed_sky_0( texels_1 : SlopedSky_0,  dir_4 : vec3<f32>,  sun_3 : vec3<f32>,  light_1 : vec3<f32>,  tan_radius_1 : f32) -> vec3<f32>
@@ -125,21 +125,15 @@ fn VectorInputs_u32_0( this_1 : ptr<function, VectorInputs_0>) -> u32
 
 fn VectorInputs_f32_0( this_2 : ptr<function, VectorInputs_0>) -> f32
 {
-    var _S8 : u32 = VectorInputs_u32_0(&((*this_2)));
-    return (bitcast<f32>((_S8)));
-}
-
-fn VectorInputs_f32_1( this_3 : ptr<function, VectorInputs_0>) -> f32
-{
-    var _S9 : u32 = VectorInputs_u32_0(&((*this_3)));
+    var _S9 : u32 = VectorInputs_u32_0(&((*this_2)));
     return (bitcast<f32>((_S9)));
 }
 
-fn VectorInputs_f32x3_0( this_4 : ptr<function, VectorInputs_0>) -> vec3<f32>
+fn VectorInputs_f32x3_0( this_3 : ptr<function, VectorInputs_0>) -> vec3<f32>
 {
-    var x_0 : f32 = VectorInputs_f32_1(&((*this_4)));
-    var y_0 : f32 = VectorInputs_f32_1(&((*this_4)));
-    var z_0 : f32 = VectorInputs_f32_1(&((*this_4)));
+    var x_0 : f32 = VectorInputs_f32_0(&((*this_3)));
+    var y_0 : f32 = VectorInputs_f32_0(&((*this_3)));
+    var z_0 : f32 = VectorInputs_f32_0(&((*this_3)));
     return vec3<f32>(x_0, y_0, z_0);
 }
 
@@ -155,37 +149,31 @@ fn vector_outputs_0( case_index_1 : u32) -> VectorOutputs_0
     return outputs_0;
 }
 
-fn VectorOutputs_put_0( this_5 : ptr<function, VectorOutputs_0>,  word_1 : u32)
+fn VectorOutputs_put_0( this_4 : ptr<function, VectorOutputs_0>,  word_1 : u32)
 {
-    vectorOutputs_0[(*this_5).at_2] = word_1;
-    (*this_5).at_2 = (*this_5).at_2 + u32(1);
+    vectorOutputs_0[(*this_4).at_2] = word_1;
+    (*this_4).at_2 = (*this_4).at_2 + u32(1);
     return;
 }
 
-fn VectorOutputs_put_1( this_6 : ptr<function, VectorOutputs_0>,  value_0 : f32)
+fn VectorOutputs_put_1( this_5 : ptr<function, VectorOutputs_0>,  value_0 : f32)
 {
-    VectorOutputs_put_0(&((*this_6)), (bitcast<u32>((value_0))));
+    VectorOutputs_put_0(&((*this_5)), (bitcast<u32>((value_0))));
     return;
 }
 
-fn VectorOutputs_put_2( this_7 : ptr<function, VectorOutputs_0>,  value_1 : f32)
+fn VectorOutputs_put_2( this_6 : ptr<function, VectorOutputs_0>,  value_1 : vec2<f32>)
 {
-    VectorOutputs_put_0(&((*this_7)), (bitcast<u32>((value_1))));
+    VectorOutputs_put_1(&((*this_6)), value_1.x);
+    VectorOutputs_put_1(&((*this_6)), value_1.y);
     return;
 }
 
-fn VectorOutputs_put_3( this_8 : ptr<function, VectorOutputs_0>,  value_2 : vec2<f32>)
+fn VectorOutputs_put_3( this_7 : ptr<function, VectorOutputs_0>,  value_2 : vec3<f32>)
 {
-    VectorOutputs_put_2(&((*this_8)), value_2.x);
-    VectorOutputs_put_2(&((*this_8)), value_2.y);
-    return;
-}
-
-fn VectorOutputs_put_4( this_9 : ptr<function, VectorOutputs_0>,  value_3 : vec3<f32>)
-{
-    VectorOutputs_put_2(&((*this_9)), value_3.x);
-    VectorOutputs_put_2(&((*this_9)), value_3.y);
-    VectorOutputs_put_2(&((*this_9)), value_3.z);
+    VectorOutputs_put_1(&((*this_7)), value_2.x);
+    VectorOutputs_put_1(&((*this_7)), value_2.y);
+    VectorOutputs_put_1(&((*this_7)), value_2.z);
     return;
 }
 
@@ -204,10 +192,10 @@ fn sky_view_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var tanRadius_0 : f32 = VectorInputs_f32_0(&(inputs_1));
     var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S10);
     VectorOutputs_put_1(&(outputs_1), over_horizon_0(dir_5));
-    VectorOutputs_put_3(&(outputs_1), sky_view_place_0(dir_5, sun_4));
-    VectorOutputs_put_4(&(outputs_1), sky_view_radiance_0(texels_2, dir_5, sun_4));
-    VectorOutputs_put_4(&(outputs_1), sky_view_sun_0(dir_5, sun_4, light_2, tanRadius_0));
-    VectorOutputs_put_4(&(outputs_1), computed_sky_0(texels_2, dir_5, sun_4, light_2, tanRadius_0));
+    VectorOutputs_put_2(&(outputs_1), sky_view_place_0(dir_5, sun_4));
+    VectorOutputs_put_3(&(outputs_1), sky_view_radiance_0(texels_2, dir_5, sun_4));
+    VectorOutputs_put_3(&(outputs_1), sky_view_sun_0(dir_5, sun_4, light_2, tanRadius_0));
+    VectorOutputs_put_3(&(outputs_1), computed_sky_0(texels_2, dir_5, sun_4, light_2, tanRadius_0));
     return;
 }
 

@@ -66,10 +66,10 @@ does not publish a release and requires trusted runners and compatible hub APIs.
 the image's `$ORT_AMDGPU_EP_ROOT/lib`; the hub's `stage_ort_runtime` puts the module in the
 bundle's `lib/`, beside the ONNX Runtime library, where the detector looks for it
 ([running.md](running.md)). The module stays byte for byte the image's, and the image's plugin
-tree of licence texts and its `provenance.txt` travel as `licenses/onnxruntime-ep-amdgpu/`: no
-wheel and no hub helper carries them, so `scripts/linux/lib/ort-runtime-bundle.sh` stages them and
+tree of licence texts and its `provenance.txt` travel in `licenses/onnxruntime-ep-amdgpu/`: no
+wheel carries them, so the hub's `stage_plugin_ep_notices` stages them and
 `verify-gpu-packages.sh` compares them with the image's in every format. An AMD package holds no
-`libonnxruntime_providers_*` file; the check refuses a tar or deb that does. The variants append
+`libonnxruntime_providers_*` file; the check refuses one that does. The variants append
 `+gpu-nvidia` or `+gpu-amd` to the version.
 The DEBs all use the `oxidant` package identity and install the `oxidant` command;
 installing a different variant replaces the existing one rather than installing both.
@@ -126,9 +126,8 @@ The existing bundled-element check requires that sink to load from the package i
 Each format includes the exact project `LICENSE`; the shared staging helpers reject a
 missing or empty source. This check does not prove coverage of every native dependency's
 license or corresponding-source obligations.
-The Linux tar, DEB, AppImage and Flatpak, the Windows bundle, MSIX and MSI are read back by the shared
-license verifier. MSI inspection requires 7-Zip and resolves each license's file identifier from
-its source path in the generated WiX fragment. AppImage verification extracts only the license on a matching native host;
+The Linux tar, DEB, AppImage and Flatpak, the Windows bundle, MSIX, MSI and setup are read back by the shared
+license verifier. Reading an MSI or a setup needs 7-Zip. The MSI's texts are found by their installed path. AppImage verification unpacks the image once on a matching native host;
 cross-architecture verification fails rather than skipping the check.
 
 Linux packaging also matches every bundled `libonnxruntime*.so*` against one
@@ -152,13 +151,12 @@ The same policy covers `kataglyphis_cxx_bridge`, whose graph BeschleunigerBallet
 stages on its own packaged targets, riscv64 included, `kataglyphis_accel_bridge`, whose graph
 AccelerANTgine will link on the same targets, and `kataglyphis_webgpu_renderer` for
 `wasm32-unknown-unknown`, the WebGPU demo on BeschleunigerBallett's docs site; the test stages these roots too.
-Linux tar, DEB and Flatpak read back every staged crate file and the model's `LICENSE` and
-`NOTICE`; the AppImage, the Windows bundle and MSIX check the crate manifest, the CLI's own
-entry and the model license (MSIX part names percent-encode a crate directory's `@`, so
-that pattern stops before it); the MSI resolves each through the generated WiX fragment,
-because the crate trees repeat the `LICENSE` basename. A Windows payload that ships the
+OmniAccelerANT's licence inventory reads this policy as well, so the test stages the app, ObservANT and the browser
+modules on their targets. A new crate without a text fails here and not in OmniAccelerANT's next update.
+Every Linux and Windows format reads back all files below `licenses/` and the model's `LICENSE`.
+Linux also checks the model's `NOTICE`. A Windows payload that ships the
 chain `onnxruntime.dll` also carries the matching wheel's `LICENSE` and
-`ThirdPartyNotices.txt` (`Copy-OrtWheelLicenses`), checked in every format. The bundled
+`ThirdPartyNotices.txt` (`Copy-OrtWheelLicenses`). The bundled
 native libraries (GStreamer, GLib, GTK, FFmpeg, the C and C++ runtimes) are not inventoried
 yet.
 
@@ -294,7 +292,7 @@ not upgrade an installation from before that date: uninstall it first.
 The **MSI Packaging** step of `Build-Windows.ps1` (off with `-SkipMsi`, or
 `Msi.Enabled = $false` in `scripts/windows/Build-Windows.config.psd1`).
 
-Output: `dist\windows-<x64|arm64>\msi\kataglyphis_cli-<VERSION>-<x64|arm64>.msi`
+Output: `dist\windows-<x64|arm64>\packages\kataglyphis_cli-<VERSION>-<x64|arm64>.msi`
 
 It installs the portable bundle's tree: the exe with every DLL of its closure beside it
 (the chain ONNX Runtime and the VC++ runtime included), the GStreamer plugins in
@@ -336,9 +334,10 @@ hub's `Invoke-NsisPackage` builds it from its `setup.nsi`, with zlib and the mak
 - A throwaway test certificate made for each build signs the setup and its uninstaller, so
   Windows names an unknown publisher until the real certificate exists. Its random password
   reaches makensis's signer only through the environment.
-- The build reads the finished setup back with the licence, ONNX Runtime and MSVC runtime gates.
-  The x64 lane installs it on the bare runner (`Test-NsisSetup.ps1`: install, upgrade, the
-  installed CLI, uninstall); the hub's arm64 device job does the same for the arm64 setup.
+- The build reads the finished setup back with the licence and MSVC runtime gates.
+  On x64, `Test-NsisSetup.ps1` also checks the upgrade, the shortcut and the uninstall key.
+- Both lanes install the setup and the MSI on a runner without the image, start the CLI and
+  uninstall them ([the check](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/windows-installed-package-check.md)).
 
 The release publishes both setups beside the MSI and the MSIX.
 
@@ -374,7 +373,7 @@ The **bin** was renamed, not the lib, on purpose: the consumers name the lib (th
 **The Linux packages carry their runtime closure**, by the hub's rules ([`linux-build-basics.md` § *Linux packages that run outside the image*](../third_party/ANTfrastructure/docs/linux-build-basics.md#linux-packages-that-run-outside-the-image)), since the CLI links GStreamer and loads ORT: the hub's `elf-closure.sh` puts the image's GStreamer, GLib, FFmpeg and GCC runtime into `lib/` with `$ORIGIN` RUNPATHs, the chain ORT goes in unpatched, `gstreamer-bundle.sh` copies the GUI pipeline's plugins into `lib/gstreamer-1.0/`, `bundle-loader.sh --beside` leaves the image's glibc for an older host, and the model sits in `resources/models`. Before packing, `elf-closure.sh --check`, the G6 census, `gstreamer-bundle.sh check` and the bundle's own `--help`, `onnx-runtime` and `media-check` must pass; the `clean-host` job then installs the `.deb`, unpacks the tarball and starts the AppImage on a bare runner. `kataglyphis_media::ensure_gst_initialized` sets the four GStreamer variables that keep a package to its own plugins, each only when unset.
 
 Every Linux and Windows package carries the project's `LICENSE`, staged with ANTfrastructure's shared helpers; a missing or empty source is fatal.
-The MSI verifier resolves each license's file identifier from its source path in the generated WiX fragment before checking its bytes; do not assume payload order or a unique basename. The AppImage verifier runs on the matching native architecture and checks the extracted license.
+One call per Windows format compares the project's `LICENSE`, the model's terms and the whole `licenses` folder with the finished package (`Assert-PayloadTexts`). An MSI's texts are found by installed path, since crate trees repeat the `LICENSE` basename. The AppImage verifier runs on the matching native architecture and checks every text.
 The MSIX uses only `images/logo.png`; missing, malformed or transparent project logos fail the selected package step.
 The MSI's installed RTF is generated from the repository `LICENSE` through ANTfrastructure's CMake encoder; retain the existing installer flow.
 Linux packages verify every bundled ORT ELF against one wheel before shipping that wheel's original license and notices; retain the shared verifier and mutation workflow.

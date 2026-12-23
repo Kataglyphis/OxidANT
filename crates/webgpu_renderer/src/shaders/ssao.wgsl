@@ -47,11 +47,11 @@ fn gtao_arc_0( x_0 : f32) -> f32
 {
     var a_0 : f32 = abs(x_0);
     var rest_0 : f32 = 1.0f - a_0;
-    var arc_0 : f32 = rest_0 * sqrt(rest_0) * (1.57079637050628662f + a_0 * (0.35595250129699707f + a_0 * (0.01146440021693707f * a_0 - 0.05216259881854057f)));
+    var arc_0 : f32 = rest_0 * sqrt(rest_0) * (1.5707963705062866f + a_0 * (0.35595250129699707f + a_0 * (0.011464400216937065f * a_0 - 0.052162598818540573f)));
     var _S2 : f32;
-    if(x_0 < 0.0f)
+    if((x_0 < 0.0f))
     {
-        _S2 = 3.14159274101257324f - arc_0;
+        _S2 = 3.1415927410125732f - arc_0;
     }
     else
     {
@@ -81,9 +81,9 @@ fn gtao_walk_0( normal_2 : vec2<f32>) -> GtaoWalk_0
 fn gtao_jumps_0( walk_1 : GtaoWalk_0,  rise_1 : vec4<f32>) -> bool
 {
     var _S3 : bool;
-    if((rise_1.x) > (walk_1.raised_0))
+    if(((rise_1.x) > (walk_1.raised_0)))
     {
-        _S3 = (walk_1.share_0 - rise_1.y) > 0.30000001192092896f;
+        _S3 = ((walk_1.share_0 - rise_1.y) > 0.30000001192092896f);
     }
     else
     {
@@ -120,13 +120,13 @@ fn gtao_step_0( walk_3 : GtaoWalk_0,  normal_4 : vec2<f32>,  rise_2 : vec4<f32>)
 fn outside_0( texel_1 : vec2<i32>,  size_1 : vec2<i32>) -> bool
 {
     var _S11 : bool;
-    if((any((texel_1 < vec2<i32>(i32(0))))))
+    if((any(((texel_1 < vec2<i32>(i32(0)))))))
     {
         _S11 = true;
     }
     else
     {
-        _S11 = (any((texel_1 >= size_1)));
+        _S11 = (any(((texel_1 >= size_1))));
     }
     return _S11;
 }
@@ -170,7 +170,7 @@ fn DepthSide_rise_0( this_0 : DepthSide_0,  distance_2 : f32) -> vec4<f32>
         return vec4<f32>(0.0f, 0.0f, -1.0f, 0.0f);
     }
     var depth_1 : f32 = load_depth_0(_S15);
-    if(depth_1 <= 0.0f)
+    if((depth_1 <= 0.0f))
     {
         return vec4<f32>(0.0f, 0.0f, -1.0f, 0.0f);
     }
@@ -195,9 +195,9 @@ fn gtao_side_0( side_0 : DepthSide_0,  normal_7 : vec2<f32>,  reach_0 : f32,  sh
     var ahead_0 : vec4<f32> = _S19;
     var i_0 : i32 = i32(0);
     var steps_0 : i32 = i32(0);
-    for(;;)
+    loop
     {
-        if(i_0 < i32(8))
+        if((i_0 < i32(8)))
         {
         }
         else
@@ -205,7 +205,7 @@ fn gtao_side_0( side_0 : DepthSide_0,  normal_7 : vec2<f32>,  reach_0 : f32,  sh
             break;
         }
         var search_0 : bool;
-        if((beyond_0 - at_0) > 1.5f)
+        if(((beyond_0 - at_0) > 1.5f))
         {
             search_0 = gtao_jumps_0(walk_5, ahead_0);
         }
@@ -334,12 +334,12 @@ fn gtao_slope_0( before_0 : vec2<f32>,  center_0 : f32,  after_0 : vec2<f32>,  t
     var behind_0 : f32 = abs(2.0f * _S27 - before_0.y - center_0);
     var _S28 : f32 = after_0.x;
     var ahead_1 : f32 = abs(2.0f * _S28 - after_0.y - center_0);
-    if((min(behind_0, ahead_1)) > tolerance_0)
+    if(((min(behind_0, ahead_1)) > tolerance_0))
     {
         return 0.0f;
     }
     var _S29 : f32;
-    if(ahead_1 < behind_0)
+    if((ahead_1 < behind_0))
     {
         _S29 = _S28 - center_0;
     }
@@ -360,12 +360,12 @@ fn surface_normal_0( texel_7 : vec2<i32>,  size_6 : vec2<i32>,  depth_4 : f32,  
 {
     const right_0 : vec2<i32> = vec2<i32>(i32(1), i32(0));
     const down_0 : vec2<i32> = vec2<i32>(i32(0), i32(1));
-    var tolerance_2 : f32 = 0.00999999977648258f * nearness_0;
+    var tolerance_2 : f32 = 0.0099999997764825821f * nearness_0;
     var n_1 : vec3<f32> = normalize(cross(view_pos_at_0(texel_7 + right_0, size_6, depth_4 + depth_slope_0(texel_7, right_0, size_6, depth_4, tolerance_2)) - p_2, view_pos_at_0(texel_7 + down_0, size_6, depth_4 + depth_slope_0(texel_7, down_0, size_6, depth_4, tolerance_2)) - p_2));
     var _S31 : vec3<f32>;
-    if((dot(n_1, p_2)) > 0.0f)
+    if(((dot(n_1, p_2)) > 0.0f))
     {
-        _S31 = (vec3<f32>(0) - n_1);
+        _S31 = - n_1;
     }
     else
     {
@@ -421,7 +421,7 @@ fn fs_ssao( _S33 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) ->
     var depth_5 : f32 = load_depth_0(texel_8);
     var nearness_1 : f32 = gtao_nearness_0(depth_5, - u_0.proj_0.data_0[i32(2)][i32(2)]);
     var open_0 : vec4<f32> = vec4<f32>(1.0f, nearness_1, 0.0f, 1.0f);
-    if(depth_5 <= 0.0f)
+    if((depth_5 <= 0.0f))
     {
         var _S35 : pixelOutput_0 = pixelOutput_0( open_0 );
         return _S35;
@@ -430,19 +430,19 @@ fn fs_ssao( _S33 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) ->
     var across_0 : vec2<f32> = screen_radius_0(p_3, vec3<f32>(1.0f, 0.0f, 0.0f), size_7);
     var along_1 : vec2<f32> = screen_radius_0(p_3, vec3<f32>(0.0f, 1.0f, 0.0f), size_7);
     var reach_1 : f32 = length(across_0);
-    if(reach_1 < 1.0f)
+    if((reach_1 < 1.0f))
     {
         var _S36 : pixelOutput_0 = pixelOutput_0( open_0 );
         return _S36;
     }
     var n_2 : vec3<f32> = surface_normal_0(texel_8, size_7, depth_5, nearness_1, p_3);
     var noise_0 : vec2<f32> = gtao_noise_0(vec2<u32>(_S34));
-    var turn_0 : f32 = noise_0.x * 3.14159274101257324f;
+    var turn_0 : f32 = noise_0.x * 3.1415927410125732f;
     var _S37 : f32 = cos(turn_0);
     var _S38 : f32 = sin(turn_0);
     var pixels_0 : vec2<f32> = (vec2<f32>(_S37) * across_0 + vec2<f32>(_S38) * along_1) * vec2<f32>(min(1.0f, 0.5f * f32(size_7.y) / reach_1));
     var pixel_count_0 : f32 = length(pixels_0);
-    var v_3 : vec3<f32> = normalize((vec3<f32>(0) - p_3));
+    var v_3 : vec3<f32> = normalize(- p_3);
     var _S39 : GtaoSlice_0 = gtao_slice_0(v_3, n_2, vec3<f32>(_S37, _S38, 0.0f));
     var side_1 : DepthSide_0;
     side_1.texel_0 = texel_8;
@@ -454,7 +454,7 @@ fn fs_ssao( _S33 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) ->
     side_1.v_0 = v_3;
     var _S41 : f32 = noise_0.y;
     var hidden_1 : f32 = gtao_side_0(side_1, _S39.normal_8, pixel_count_0, _S41);
-    side_1.along_0 = (vec2<f32>(0) - _S40);
+    side_1.along_0 = - _S40;
     var _S42 : pixelOutput_0 = pixelOutput_0( vec4<f32>(saturate(1.0f - (hidden_1 + gtao_side_0(side_1, vec2<f32>(_S39.normal_8.x, - _S39.normal_8.y), pixel_count_0, _S41))), nearness_1, 0.0f, 1.0f) );
     return _S42;
 }
@@ -482,7 +482,7 @@ fn nearness_or_none_0( texel_10 : vec2<i32>,  size_8 : vec2<i32>) -> f32
 fn nearness_slope_0( texel_11 : vec2<i32>,  step_1 : vec2<i32>,  size_9 : vec2<i32>,  nearness_2 : f32) -> f32
 {
     var _S45 : vec2<i32> = vec2<i32>(i32(2)) * step_1;
-    return gtao_slope_0(vec2<f32>(nearness_or_none_0(texel_11 - step_1, size_9), nearness_or_none_0(texel_11 - _S45, size_9)), nearness_2, vec2<f32>(nearness_or_none_0(texel_11 + step_1, size_9), nearness_or_none_0(texel_11 + _S45, size_9)), 0.00999999977648258f * nearness_2);
+    return gtao_slope_0(vec2<f32>(nearness_or_none_0(texel_11 - step_1, size_9), nearness_or_none_0(texel_11 - _S45, size_9)), nearness_2, vec2<f32>(nearness_or_none_0(texel_11 + step_1, size_9), nearness_or_none_0(texel_11 + _S45, size_9)), 0.0099999997764825821f * nearness_2);
 }
 
 fn gtao_blur_weight_0( offset_1 : vec2<i32>) -> f32
@@ -493,7 +493,7 @@ fn gtao_blur_weight_0( offset_1 : vec2<i32>) -> f32
 
 fn gtao_same_surface_0( nearness_3 : f32,  expected_0 : f32) -> f32
 {
-    var strayed_0 : f32 = (nearness_3 / max(expected_0, 1.00000001168609742e-07f) - 1.0f) / 0.00999999977648258f;
+    var strayed_0 : f32 = (nearness_3 / max(expected_0, 1.00000001168609742e-07f) - 1.0f) / 0.0099999997764825821f;
     return 1.0f / (1.0f + strayed_0 * strayed_0);
 }
 
@@ -520,9 +520,9 @@ fn fs_blur( _S46 : pixelInput_1, @builtin(position) svPosition_2 : vec4<f32>) ->
     var y_2 : i32 = i32(-2);
     var total_0 : f32 = 0.0f;
     var weights_0 : f32 = 0.0f;
-    for(;;)
+    loop
     {
-        if(y_2 <= i32(2))
+        if((y_2 <= i32(2)))
         {
         }
         else
@@ -532,9 +532,9 @@ fn fs_blur( _S46 : pixelInput_1, @builtin(position) svPosition_2 : vec4<f32>) ->
         var x_2 : i32 = i32(-2);
         var total_1 : f32 = total_0;
         var weights_1 : f32 = weights_0;
-        for(;;)
+        loop
         {
-            if(x_2 <= i32(2))
+            if((x_2 <= i32(2)))
             {
             }
             else
