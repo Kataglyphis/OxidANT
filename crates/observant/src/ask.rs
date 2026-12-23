@@ -652,6 +652,15 @@ impl Assistant {
         guard: &mut StopOnDrop,
     ) -> Concluded {
         match stop {
+            // Another answer holds the model and nothing ran: the act waits on, unless a newer one took its place.
+            Err(Refusal::Busy) if run.waits_for().is_some() => {
+                guard.0 = None;
+                self.parked
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .get_or_insert(run);
+                Concluded::Refused(Refusal::Busy)
+            }
             Err(refusal) => Concluded::Refused(refusal),
             Ok(Stop::Waiting(call_id)) => {
                 guard.0 = None;
@@ -1637,6 +1646,23 @@ pub(crate) mod tests {
             .map(|a| a.spec.name)
             .collect();
         assert_eq!(names, [crate::ask_tools::SET_SETTINGS]);
+    }
+
+    /// Holds the model as a running answer does; the returned call lets it go.
+    pub(crate) fn keep_busy(assistant: &Arc<Assistant>) -> impl FnOnce() {
+        let assistant = assistant.clone();
+        let (held, is_held) = std::sync::mpsc::channel();
+        let (free, is_free) = std::sync::mpsc::channel::<()>();
+        let answer = std::thread::spawn(move || {
+            let _model = assistant.lock().expect("the model is idle");
+            held.send(()).unwrap();
+            let _ = is_free.recv();
+        });
+        is_held.recv().unwrap();
+        move || {
+            drop(free);
+            answer.join().unwrap();
+        }
     }
 
     /// The act the approval tests offer: it turns the picture upside down, which `Status::rotation` shows.
