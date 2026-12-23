@@ -94,17 +94,11 @@ fn VectorOutputs_put_1( this_6 : ptr<function, VectorOutputs_0>,  value_0 : f32)
     return;
 }
 
-fn VectorOutputs_put_2( this_7 : ptr<function, VectorOutputs_0>,  value_1 : f32)
+fn VectorOutputs_put_2( this_7 : ptr<function, VectorOutputs_0>,  value_1 : vec3<f32>)
 {
-    VectorOutputs_put_0(&((*this_7)), (bitcast<u32>((value_1))));
-    return;
-}
-
-fn VectorOutputs_put_3( this_8 : ptr<function, VectorOutputs_0>,  value_2 : vec3<f32>)
-{
-    VectorOutputs_put_2(&((*this_8)), value_2.x);
-    VectorOutputs_put_2(&((*this_8)), value_2.y);
-    VectorOutputs_put_2(&((*this_8)), value_2.z);
+    VectorOutputs_put_1(&((*this_7)), value_1.x);
+    VectorOutputs_put_1(&((*this_7)), value_1.y);
+    VectorOutputs_put_1(&((*this_7)), value_1.z);
     return;
 }
 
@@ -139,14 +133,14 @@ fn camera_ray_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var clip_to_world_2 : mat4x4<f32> = mat4x4<f32>(row0_0, row1_0, row2_0, row3_0);
     var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S3);
     var ray_1 : CameraRay_0 = camera_ray_0(clip_to_world_2, ndc_1);
-    VectorOutputs_put_3(&(outputs_1), ray_1.origin_0);
-    VectorOutputs_put_3(&(outputs_1), ray_1.direction_0);
+    VectorOutputs_put_2(&(outputs_1), ray_1.origin_0);
+    VectorOutputs_put_2(&(outputs_1), ray_1.direction_0);
     VectorOutputs_put_1(&(outputs_1), ray_1.length_0);
     var through_0 : CameraRay_0 = camera_ray_through_pixel_0(clip_to_world_2, pixel_1, size_1);
     var uv_1 : vec2<f32> = pixel_1 / size_1;
     var expected_0 : CameraRay_0 = camera_ray_0(clip_to_world_2, vec2<f32>(2.0f * uv_1.x - 1.0f, top_row_clip_y_0() * (1.0f - 2.0f * uv_1.y)));
-    VectorOutputs_put_3(&(outputs_1), through_0.origin_0 - expected_0.origin_0);
-    VectorOutputs_put_3(&(outputs_1), through_0.direction_0 - expected_0.direction_0);
+    VectorOutputs_put_2(&(outputs_1), through_0.origin_0 - expected_0.origin_0);
+    VectorOutputs_put_2(&(outputs_1), through_0.direction_0 - expected_0.direction_0);
     return;
 }
 

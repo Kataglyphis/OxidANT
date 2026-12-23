@@ -1,8 +1,8 @@
 # Shader sources and regeneration
 
 `shaders/` owns the WebGPU Slang entry points and shared math. Its manifest
-defines the entry points, WGSL destinations, depth-texture patches and minimum
-compiler version. `crates/webgpu_renderer/src/shaders/`, the GUI's shader
+defines the entry points, WGSL destinations and minimum compiler version. A
+depth texture is declared as one (`DepthTexture2D`, `DepthTexture2DArray`). `crates/webgpu_renderer/src/shaders/`, the GUI's shader
 directory and the renderer's `tests/shaders/` contain generated WGSL, all of
 it: `histogram.wgsl` comes from `shaders/histogram/histogram.slang` since 2026-11-23.
 

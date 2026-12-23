@@ -2,7 +2,7 @@ import fullscreen;
 
 // MSAA depth resolve keeping the nearest sample; the checked-in depth_resolve.wgsl is generated from this file.
 
-[vk::binding(0, 0)] Texture2DMS<float> msaaDepth;
+[vk::binding(0, 0)] DepthTexture2DMS msaaDepth;
 
 struct ResolveOut
 {

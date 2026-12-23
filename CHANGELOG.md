@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-23, the shaders compile with slangc 2026.23.1)
+
+- The CI image's new slangc refuses to sample a plain texture with a comparison, so `forward.slang` no longer compiled.
+  Every depth texture is now declared as one. The manifest's text patches that did this after the fact are gone.
+- All WGSL is regenerated: the new compiler words the same shaders differently, and the shader check compares text.
+
 ### Changed (2026-12-22, the Linux Pester run needs no image)
 
 - Nightly's Pester run on Linux checks out the repository on the bare runner instead of pulling the 39 GB family image
