@@ -95,9 +95,9 @@ RULES = [
         "unpack_punctual_shadow|fetch_punctual_shadow|punctual_shadow_depth|punctual_shadow_face"
         "|punctual_shadow_face_coord|punctual_shadow_visibility"), "a punctual shadow lookup"),
     ("common/punctual_shadow.slang", r"\bstruct\s+PunctualShadow\b", "the punctual shadow record"),
-    ("common/surface_lighting.slang", defines("surface_f0|surface_lighting|screen_space_occlusion"), "a surface lighting rule"),
+    ("common/surface_lighting.slang", defines("surface_reflectance|surface_lighting|screen_space_occlusion"), "a surface lighting rule"),
     ("common/surface_lighting.slang", r"\bstruct\s+SurfacePoint\b", "the surface point"),
-    ("common/surface_lighting.slang", r"\blerp\(\s*float3\(\s*0\.04\s*\)", "a dielectric f0"),
+    ("common/surface_lighting.slang", r"\bfloat[34]\(\s*0\.04\b", "a dielectric f0"),
     ("common/gbuffer.slang", defines("gbuffer_pack|gbuffer_unlit|gbuffer_unpack"), "a G-buffer packing"),
     ("common/gbuffer.slang", r"\.w\s*<\s*-0\.5\b", "the G-buffer's unlit sign"),
     ("common/cloud_upsample.slang", defines("half_texel_depth|cloud_upsample"), "a cloud upsample"),

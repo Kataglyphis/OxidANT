@@ -131,9 +131,9 @@ def ggx_visible_normal_pdf(n_dot_v: Real, n_dot_h: Real, alpha: Real) -> Real:
     return ndf * g1 / (4.0 * n_dot_v)
 
 
-def specular_lobe_probability(albedo: Vec, metallic: Real, f0: Vec, n_dot_v: Real) -> Real:
+def specular_lobe_probability(albedo: Vec, metallic: Real, reflectance: Vec, n_dot_v: Real) -> Real:
     luma = Vec(0.2126, 0.7152, 0.0722)
-    fresnel = fresnel_schlick(n_dot_v, f0)
+    fresnel = fresnel_schlick(n_dot_v, reflectance)
     specular = dot(fresnel, luma)
     diffuse = dot((1.0 - fresnel) * (1.0 - metallic) * albedo, luma)
     return clamp(specular / rmax(specular + diffuse, 1e-6), 0.1, 1.0)
@@ -158,10 +158,9 @@ def bounce_direction(s: Surface, specular: Real, rng: PathRng) -> tuple[Vec, Pat
 
 
 def sample_bounce(s: Surface, face_normal: Vec, rng: PathRng) -> tuple[Vec, Vec, PathRng]:
-    """`s.l` is unused and `s.f0` is overwritten: the bounce derives f0 from the albedo itself."""
-    s.f0 = Vec(0.04, 0.04, 0.04) + (s.albedo - Vec(0.04, 0.04, 0.04)) * s.metallic
+    """`s.l` is unused."""
     n_dot_v = rmax(dot(s.n, s.v), 1e-4)
-    specular = specular_lobe_probability(s.albedo, s.metallic, s.f0, n_dot_v)
+    specular = specular_lobe_probability(s.albedo, s.metallic, s.reflectance, n_dot_v)
     direction, rng = bounce_direction(s, specular, rng)
     s.l = normalize(direction)
     n_dot_l = dot(s.n, s.l)

@@ -13,6 +13,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, glTF's index of refraction and specular factors)
+
+- **`KHR_materials_ior` and `KHR_materials_specular` shade** in every mode of the WebGPU renderer. A dielectric used to
+  reflect 4 % whatever its file said. `scene::dielectric_reflectance` folds both into four numbers a material.
+- `brdf.slang` takes that reflectance (rgb head on, a at grazing angles) where it took f0. `surface_reflectance` replaces
+  `surface_f0`. The G-buffer has a fourth target for it, `Rgba8Unorm`: 32 bytes a sample, WebGPU's limit.
+- The extension's two textures are not read; the loader warns about them.
+- `FlatMaterial` and the bridge's `GltfMaterial` carry `dielectric` for the C++ engine.
+
 ### Fixed (2026-12-23, the shaders keep their line ends on Windows)
 
 - Git checks `*.slang` and `*.wgsl` out with LF everywhere. A Windows checkout gave them CRLF, so the test that compares

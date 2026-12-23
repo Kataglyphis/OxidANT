@@ -64,7 +64,9 @@ def evaluate_punctual_shadow(i: Values) -> dict[str, list[float]]:
 
 def evaluate_surface_lighting(i: Values) -> dict[str, list[float]]:
     return {
-        "surface_f0": flat(sl.surface_f0(sm.vec3(i["albedo"]), one(i, "metallic"))),
+        "PLAIN_DIELECTRIC": flat(sl.PLAIN_DIELECTRIC),
+        "surface_reflectance": flat(
+            sl.surface_reflectance(sm.vec3(i["albedo"]), one(i, "metallic"), sm.Vec(*i["dielectric"]))),
         "surface_lighting": flat(sl.surface_lighting(
             sm.vec3(i["sun"]), one(i, "visibility"), one(i, "strength"), sm.vec3(i["punctual"]),
             sm.vec3(i["ambient"]), sm.vec3(i["emissive"]))),
@@ -75,17 +77,20 @@ def evaluate_surface_lighting(i: Values) -> dict[str, list[float]]:
 
 def evaluate_gbuffer(i: Values) -> dict[str, list[float]]:
     n, albedo, emissive, stored = sm.vec3(i["n"]), sm.vec3(i["albedo"]), sm.vec3(i["emissive"]), sm.Vec(*i["stored"])
+    dielectric = sm.Vec(*i["dielectric"])
     metallic = -1.0 if word(i, "unlit") != 0 else i["metallic"][0]
     return {
         "gbuffer_pack.normal_metallic": flat(n, sm.real(metallic)),
         "gbuffer_pack.albedo_occlusion": flat(albedo, one(i, "occlusion")),
         "gbuffer_pack.roughness_emissive": flat(one(i, "roughness"), emissive),
+        "gbuffer_pack.dielectric": flat(sl.pack_dielectric(dielectric)),
         "gbuffer_unlit": [int(sl.gbuffer_unlit(stored))],
         "gbuffer_unpack.position": flat(sm.vec3(i["position"])),
         "gbuffer_unpack.n": flat(sm.normalize_or(stored.xyz, sm.Vec(0.0, 1.0, 0.0))),
         "gbuffer_unpack.albedo": flat(albedo),
         "gbuffer_unpack.material": flat(stored.w, one(i, "roughness"), one(i, "occlusion")),
         "gbuffer_unpack.emissive": flat(emissive),
+        "gbuffer_unpack.dielectric": flat(sl.unpack_dielectric(sl.pack_dielectric(dielectric))),
     }
 
 
@@ -185,13 +190,15 @@ def punctual_shadow_cases() -> list[tuple[str, Values]]:
 
 def surface_lighting_cases() -> list[tuple[str, Values]]:
     base: Values = {
-        "albedo": [0.8, 0.2, 0.1], "metallic": [0.0], "sun": [1.5, 1.2, 0.9], "visibility": [0.25],
+        "albedo": [0.8, 0.2, 0.1], "metallic": [0.0], "dielectric": [0.04, 0.04, 0.04, 1.0], "sun": [1.5, 1.2, 0.9], "visibility": [0.25],
         "strength": [1.0], "punctual": [0.1, 0.2, 0.05], "ambient": [0.05, 0.06, 0.08], "emissive": [0.0, 0.0, 0.0],
         "occlusion": [0.4], "occlusion_strength": [0.7], "blended": [0],
     }
     rows: list[tuple[str, Values]] = [
         ("a dielectric in a quarter of the sun's light", {}),
-        ("a metal's f0 is its albedo", {"metallic": [1.0]}),
+        ("a metal reflects its albedo", {"metallic": [1.0]}),
+        ("a metal ignores its dielectric", {"metallic": [1.0], "dielectric": [0.0, 0.1, 0.2, 0.0]}),
+        ("half a metal over a dim dielectric", {"metallic": [0.5], "dielectric": [0.02, 0.01, 0.0, 0.5]}),
         ("a half metal", {"metallic": [0.5]}),
         ("strength 0 leaves the sun unshadowed", {"strength": [0.0]}),
         ("strength 0.6 lifts a full shadow to 0.4", {"visibility": [0.0], "strength": [0.6]}),
@@ -220,7 +227,8 @@ def gbuffer_cases() -> list[tuple[str, Values]]:
     n = unit(0.2, 0.9, -0.3)
     base: Values = {
         "position": [1.0, -2.0, 3.5], "n": n, "albedo": [0.8, 0.5, 0.2], "metallic": [0.3], "roughness": [0.6],
-        "occlusion": [0.9], "emissive": [0.0, 0.0, 0.0], "unlit": [0], "stored": n + [0.3],
+        "occlusion": [0.9], "emissive": [0.0, 0.0, 0.0],
+        "dielectric": [0.04, 0.04, 0.04, 1.0], "unlit": [0], "stored": n + [0.3],
     }
     rows: list[tuple[str, Values]] = [
         ("a lit dielectric round trips", {}),
@@ -232,6 +240,7 @@ def gbuffer_cases() -> list[tuple[str, Values]]:
         ("metallic 0 is lit", {"metallic": [0.0], "stored": n + [0.0]}),
         ("a sign just below -0.5 is unlit", {"stored": n + [-0.6]}),
         ("a sign just above -0.5 is lit", {"stored": n + [-0.4]}),
+        ("a tinted dielectric at half its specular factor", {"dielectric": [0.09, 0.02, 0.0, 0.5]}),
         ("roughness at its floor and full occlusion", {"roughness": [0.045], "occlusion": [0.0]}),
     ]
     draw = Draw(14)
@@ -327,17 +336,19 @@ MODULES = [
     ], evaluate_punctual_shadow, punctual_shadow_cases(), {
         "shadowed", "unshadowed", "x face", "y face", "z face", "beyond the far plane", "near the pole"}),
     Module("surface_lighting", ports(
-        "albedo:3 metallic sun:3 visibility strength punctual:3 ambient:3 emissive:3 occlusion occlusion_strength "
+        "albedo:3 metallic dielectric:4 sun:3 visibility strength punctual:3 ambient:3 emissive:3 occlusion occlusion_strength "
         "blended/u32"), [
-        out("surface_f0", 3, SMOOTH), out("surface_lighting", 3, CHAINED), out("screen_space_occlusion", 1, SMOOTH),
+        out("PLAIN_DIELECTRIC", 4, SMOOTH), out("surface_reflectance", 4, SMOOTH),
+        out("surface_lighting", 3, CHAINED), out("screen_space_occlusion", 1, SMOOTH),
     ], evaluate_surface_lighting, surface_lighting_cases(), {"capped at HDR_MAX", "blended", "saturated"}),
     Module("gbuffer", ports(
-        "position:3 n:3 albedo:3 metallic roughness occlusion emissive:3 unlit/u32 stored:4"), [
+        "position:3 n:3 albedo:3 metallic roughness occlusion emissive:3 dielectric:4 unlit/u32 stored:4"), [
         out("gbuffer_pack.normal_metallic", 4, SMOOTH), out("gbuffer_pack.albedo_occlusion", 4, SMOOTH),
-        out("gbuffer_pack.roughness_emissive", 4, SMOOTH), out("gbuffer_unlit", 1),
+        out("gbuffer_pack.roughness_emissive", 4, SMOOTH), out("gbuffer_pack.dielectric", 4, SMOOTH),
+        out("gbuffer_unlit", 1),
         out("gbuffer_unpack.position", 3, SMOOTH), out("gbuffer_unpack.n", 3, SMOOTH),
         out("gbuffer_unpack.albedo", 3, SMOOTH), out("gbuffer_unpack.material", 3, SMOOTH),
-        out("gbuffer_unpack.emissive", 3, SMOOTH),
+        out("gbuffer_unpack.emissive", 3, SMOOTH), out("gbuffer_unpack.dielectric", 4, SMOOTH),
     ], evaluate_gbuffer, gbuffer_cases(), {"unlit", "lit", "zero vector"}),
     Module("cloud_upsample", ports(
         "pixel:2/i32 texel:2/i32 half_size:2/i32 depth_size:2/i32 spot:2/i32 spot_depth rest_depth scale"), [

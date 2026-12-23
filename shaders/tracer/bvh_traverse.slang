@@ -5,7 +5,7 @@ import gltf_material;
 // render::tracer::query::STACK_SIZE: a top-level path (32) and a bottom-level path (64) below it.
 static const uint TRACE_STACK_SIZE = 96;
 static const uint INSTANCE_STRIDE = 7;
-static const uint MATERIAL_STRIDE = 14;
+static const uint MATERIAL_STRIDE = 15;
 static const uint TRACE_NO_HIT = 0xFFFFFFFFu;
 static const uint TRACE_NO_LAYER = 0xFFFFu;
 static const uint TRIANGLE_MASKED = 0x80000000u;
@@ -100,6 +100,7 @@ struct TraceMaterial
     float normal_scale;
     uint flags;
     uint3 layers;
+    float4 dielectric; // surface_reflectance's third input
 };
 
 struct TraceVertex
@@ -172,6 +173,7 @@ TraceMaterial load_material(uint index)
     m.normal_scale = factors.w;
     m.flags = words.x;
     m.layers = words.yzw;
+    m.dielectric = tracerRecords[base + MATERIAL_STRIDE - 1u];
     return m;
 }
 

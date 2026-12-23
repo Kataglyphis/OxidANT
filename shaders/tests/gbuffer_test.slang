@@ -16,6 +16,7 @@ void gbuffer_test_main(uint3 tid : SV_DispatchThreadID)
     s.roughness = inputs.f32();
     s.occlusion = inputs.f32();
     s.emissive = inputs.f32x3();
+    s.dielectric = inputs.f32x4();
     bool unlit = inputs.u32() != 0u;
     float4 stored = inputs.f32x4();
 
@@ -28,10 +29,12 @@ void gbuffer_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(packed.normalMetallic);
     outputs.put(packed.albedoOcclusion);
     outputs.put(packed.roughnessEmissive);
+    outputs.put(packed.dielectric);
     outputs.put(gbuffer_unlit(stored) ? 1u : 0u);
     outputs.put(back.position);
     outputs.put(back.n);
     outputs.put(back.albedo);
     outputs.put(float3(back.metallic, back.roughness, back.occlusion));
     outputs.put(back.emissive);
+    outputs.put(back.dielectric);
 }

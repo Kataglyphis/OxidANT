@@ -358,6 +358,7 @@ fn a_deferred_frame_with_clouds_and_post_holds_two_fifths_of_the_old_target_memo
                     GBufferNormal,
                     GBufferAlbedo,
                     GBufferMaterial,
+                    GBufferDielectric,
                     CloudColor,
                 ][..],
             ),

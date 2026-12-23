@@ -85,7 +85,7 @@ struct ForwardTileGrid : ITileLightGrid
 };
 
 float3 punctual_lighting(float3 worldPos, float3 n, float3 v, float3 albedo,
-    float metallic, float roughness, float3 f0, float2 energy, float4 fragCoord)
+    float metallic, float roughness, float4 reflectance, float2 energy, float4 fragCoord)
 {
     float3 total = float3(0.0);
     uint shadowCubes = uint(frame.shadow_params.w);
@@ -109,7 +109,7 @@ float3 punctual_lighting(float3 worldPos, float3 n, float3 v, float3 albedo,
             FaceTaps taps = { shadow.slot };
             visibility = punctual_shadow_visibility(taps, shadow, light.position, worldPos, n, incidence.l, float(width));
         }
-        total += brdf_direct(n, v, incidence.l, albedo, metallic, roughness, f0,
+        total += brdf_direct(n, v, incidence.l, albedo, metallic, roughness, reflectance,
             light.radiance * incidence.attenuation * visibility, energy);
     }
     return total;
@@ -155,11 +155,11 @@ float frame_occlusion(float4 fragCoord, bool blended)
 }
 
 // The ambient term from the baked environment, or from the analytic sky and the surface's energy without one.
-float3 ibl_ambient(SurfacePoint s, float3 v, float3 f0, float2 surfaceEnergy, float screenOcclusion)
+float3 ibl_ambient(SurfacePoint s, float3 v, float4 reflectance, float2 surfaceEnergy, float screenOcclusion)
 {
     ForwardAmbientMaps maps;
     float3 ambient = sky_ambient(maps, iblParams.enabled_maxmip_intensity.x > 0.5, iblParams.enabled_maxmip_intensity.w,
-        iblParams.ground.rgb, s.n, v, s.albedo, s.metallic, s.roughness, f0, surfaceEnergy);
+        iblParams.ground.rgb, s.n, v, s.albedo, s.metallic, s.roughness, reflectance, surfaceEnergy);
     return frame.light_dir_ambient.w * s.occlusion * screenOcclusion * frame_cloud_ambient(s.position, s.n) * ambient;
 }
 
@@ -169,18 +169,19 @@ float3 shade_surface(SurfacePoint s, float4 fragCoord, bool blended)
     float3 v = normalize(frame.camera_position.xyz - s.position);
     float3 l = normalize(frame.light_dir_ambient.xyz);
 
-    float3 f0 = surface_f0(s.albedo, s.metallic);
+    float4 reflectance = surface_reflectance(s.albedo, s.metallic, s.dielectric);
     float3 radiance = frame.light_color_intensity.rgb * frame.light_color_intensity.w;
     float nDotL = max(dot(s.n, l), 0.0);
     // The fit once per fragment, not once per light: the sun, every punctual light and the analytic ambient share it.
     float2 energy = ggx_energy(dot(s.n, v), s.roughness);
 
-    float3 directLight = brdf_direct(s.n, v, l, s.albedo, s.metallic, s.roughness, f0, radiance, energy);
+    float3 directLight = brdf_direct(s.n, v, l, s.albedo, s.metallic, s.roughness, reflectance, radiance, energy);
     // Per fragment: a per-vertex depth interpolates too far inside big triangles, picking coarse cascades.
     float visibility = shadow_visibility(s.position, s.n, nDotL) * frame_cloud_transmittance(s.position, l);
 
-    float3 punctual = punctual_lighting(s.position, s.n, v, s.albedo, s.metallic, s.roughness, f0, energy, fragCoord);
-    float3 ambient = ibl_ambient(s, v, f0, energy, frame_occlusion(fragCoord, blended));
+    float3 punctual =
+        punctual_lighting(s.position, s.n, v, s.albedo, s.metallic, s.roughness, reflectance, energy, fragCoord);
+    float3 ambient = ibl_ambient(s, v, reflectance, energy, frame_occlusion(fragCoord, blended));
     return surface_lighting(directLight, visibility, frame.shadow_params.z, punctual, ambient, s.emissive);
 }
 

@@ -617,6 +617,40 @@ fn a_double_sided_mask_card_shows_its_back_in_deferred() {
     );
 }
 
+/// A tinted, half-strength dielectric crosses the G-buffer: both paths shade it alike, and unlike the plain one.
+#[test]
+fn deferred_matches_forward_on_a_tinted_dielectric() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let mut scene = scene("cube.gltf");
+    let mut shade = |dielectric: [f32; 4]| {
+        for primitive in &mut scene.primitives {
+            primitive.material.metallic_factor = 0.0;
+            primitive.material.roughness_factor = 0.3;
+            primitive.material.dielectric = dielectric;
+        }
+        let p = measure(&gpu, &scene, &OrbitCamera::default(), |_, _| {});
+        assert_parity("a dielectric cube", &p);
+        let mut renderer = ForwardRenderer::new(&gpu, W, H);
+        renderer.upload_scene(&gpu, &scene);
+        frame(
+            &gpu,
+            &mut renderer,
+            RasterPath::Deferred,
+            &OrbitCamera::default(),
+        )
+    };
+    let plain = shade([0.04, 0.04, 0.04, 1.0]);
+    let tinted = shade([0.5, 0.1, 0.0, 0.5]);
+    let changed = pixels(&plain)
+        .iter()
+        .zip(pixels(&tinted))
+        .filter(|(a, b)| max_channel_diff(a, b) > 8)
+        .count();
+    assert!(changed > 500, "the tint changed only {changed} pixels");
+}
+
 /// An unlit material is exactly its base colour on the deferred path too, whatever the light does.
 #[test]
 fn an_unlit_material_ignores_the_light_in_deferred() {

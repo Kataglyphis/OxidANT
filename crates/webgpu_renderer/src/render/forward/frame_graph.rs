@@ -277,7 +277,12 @@ fn raster_rows(config: &FrameConfig) -> Vec<Row> {
     // SSAO scales the ambient light only, so its occlusion exists before the pass that lights the scene.
     let ambient: &[Resource] = if config.ssao { &[Ambient] } else { &[] };
     if config.path == RasterPath::Deferred {
-        let gbuffer = [GBufferNormal, GBufferAlbedo, GBufferMaterial];
+        let gbuffer = [
+            GBufferNormal,
+            GBufferAlbedo,
+            GBufferMaterial,
+            GBufferDielectric,
+        ];
         rows.push((
             FramePass::GBuffer,
             vec![DrawArgs],
@@ -439,6 +444,7 @@ pub(super) fn transient_targets(
         (GBufferNormal, target(GBUFFER_FORMATS[0], 1, read_back)),
         (GBufferAlbedo, target(GBUFFER_FORMATS[1], 1, read_back)),
         (GBufferMaterial, target(GBUFFER_FORMATS[2], 1, read_back)),
+        (GBufferDielectric, target(GBUFFER_FORMATS[3], 1, read_back)),
         (CloudColor, target(CLOUD_FORMAT, 1, read_back)),
         (CloudHalf, half),
         (Bloom, post_half(HDR_FORMAT, read_back)),

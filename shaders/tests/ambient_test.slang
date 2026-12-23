@@ -31,6 +31,7 @@ void ambient_test_main(uint3 tid : SV_DispatchThreadID)
     float metallic = inputs.f32();
     float roughness = inputs.f32();
     float3 f0 = inputs.f32x3();
+    float4 reflectance = float4(f0, inputs.f32());
     float2 energy = inputs.f32x2();
     float3 irradiance = inputs.f32x3();
     float3 reflection = inputs.f32x3();
@@ -40,8 +41,8 @@ void ambient_test_main(uint3 tid : SV_DispatchThreadID)
     EchoMaps maps;
 
     VectorOutputs outputs = vector_outputs(tid.x);
-    outputs.put(ambient_split_sum(irradiance, reflection, albedo, metallic, f0, energy));
-    outputs.put(analytic_ambient(n, v, albedo, metallic, roughness, f0, energy));
-    outputs.put(sky_ambient(maps, baked, sky_yaw, ground, n, v, albedo, metallic, roughness, f0, energy));
+    outputs.put(ambient_split_sum(irradiance, reflection, albedo, metallic, reflectance, energy));
+    outputs.put(analytic_ambient(n, v, albedo, metallic, roughness, reflectance, energy));
+    outputs.put(sky_ambient(maps, baked, sky_yaw, ground, n, v, albedo, metallic, roughness, reflectance, energy));
     outputs.put(share_below_horizon(n.y, roughness));
 }

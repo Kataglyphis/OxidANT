@@ -229,11 +229,12 @@ passes call `cascaded_visibility` over an `ICascadeMap`. Across the last `CASCAD
 blends into the next cascade. `render_core::cascades` widens that cascade's box to hold the band. `shaders/common/punctual_shadow.slang`'s `punctual_shadow_visibility` is both renderers'
 five-tap cube shadow behind an `IPunctualShadowTaps`: this renderer's 2D face array through
 `punctual_shadow_face_coord`, the C++ engine's cube array. `shaders/common/surface_lighting.slang` holds the
-`SurfacePoint`, its f0, how its terms combine (the sun shadowed by strength, then punctual, ambient and
+`SurfacePoint`, `surface_reflectance`, how its terms combine (the sun shadowed by strength, then punctual, ambient and
 emissive) and `screen_space_occlusion`, SSAO's factor on the ambient and IBL term alone (`lerp(1, texel, strength)`,
 1 for a BLEND surface, whose texel lies behind it), which both renderers' forward and deferred lighting multiply
 into their ambient only, and `shaders/common/gbuffer.slang` both deferred paths' G-buffer: rgba16f normal and metallic, whose sign -1
-marks unlit; rgba8 sRGB albedo and occlusion; rgba16f roughness and emissive. `shaders/common/cloud_upsample.slang` is
+marks unlit; rgba8 sRGB albedo and occlusion; rgba16f roughness and emissive; rgba8 the
+dielectric's reflectance by its square root. `shaders/common/cloud_upsample.slang` is
 both cloud upsamples, behind an `ICloudUpsampleTexels`.
 
 `shaders/common/gtao.slang` is both renderers' SSAO, ground-truth ambient occlusion after Jimenez et al. (2016), which
@@ -319,6 +320,9 @@ the lobe probability and `sample_bounce`, which picks a lobe, draws the next
 direction and weights it by `brdf_sampled` over the mixture's density. It names
 no binding, so `shaders/tracer/traced.slang` and the C++ kernel each trace their own
 rays around it.
+
+A reflectance is four numbers: rgb head on, a at grazing angles. `KHR_materials_ior` and `KHR_materials_specular`
+set a dielectric's (`scene::dielectric_reflectance`), which is 4 % and 1 without them.
 
 `shaders/common/brdf.slang` compensates the GGX lobe's lost multiple scattering (Turquin 2019):
 the specular term is scaled by `1 + f0 (1 / E_ss - 1)`, and the diffuse term takes

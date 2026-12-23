@@ -30,6 +30,7 @@ pub enum Resource {
     GBufferAlbedo,
     /// The deferred path's roughness and emissive target.
     GBufferMaterial,
+    GBufferDielectric,
     /// HDR scene color.
     HdrColor,
     /// The mean of the last frames' pictures with this one in it, clouds included, which the post chain reads in place of `HdrColor`.

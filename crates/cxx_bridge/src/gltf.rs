@@ -37,6 +37,8 @@ pub mod ffi {
         emission: [f32; 3],
         metallic: f32,
         roughness: f32,
+        /// What a dielectric reflects: rgb head on, a at grazing angles.
+        dielectric: [f32; 4],
         alpha_cutoff: f32,
         normal_scale: f32,
         base_uv_row0: [f32; 3],
@@ -673,6 +675,7 @@ fn material(m: FlatMaterial) -> ffi::GltfMaterial {
         emission: m.emission,
         metallic: m.metallic,
         roughness: m.roughness,
+        dielectric: m.dielectric,
         alpha_cutoff: m.alpha_cutoff,
         normal_scale: m.normal_scale,
         base_uv_row0: m.base_uv[0],

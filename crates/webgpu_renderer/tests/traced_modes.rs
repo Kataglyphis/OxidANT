@@ -935,6 +935,43 @@ fn sphere_disk(rig: &Rig) -> Vec<Vec3> {
         .collect()
 }
 
+/// KHR_materials_ior in both traced modes: a black sphere shows its reflection alone, more of it at a higher index.
+#[test]
+fn a_higher_index_of_refraction_reflects_more_in_both_traced_modes() {
+    let camera = OrbitCamera {
+        target: Vec3::ZERO,
+        radius: 4.0,
+        yaw_deg: 90.0,
+        pitch_deg: 20.0,
+        ..OrbitCamera::default()
+    };
+    for mode in [RenderMode::RayTraced, RenderMode::PathTraced] {
+        let mut means = Vec::new();
+        for dielectric in [[0.0; 4], [0.04, 0.04, 0.04, 1.0], [0.17, 0.17, 0.17, 1.0]] {
+            let black = CpuMaterial {
+                base_color: [0.0, 0.0, 0.0, 1.0],
+                metallic_factor: 0.0,
+                roughness_factor: 0.4,
+                dielectric,
+                ..CpuMaterial::default()
+            };
+            let scene = scene_of(vec![sphere(black)]);
+            let Some(mut rig) = Rig::new(&scene, 96, camera.clone()) else {
+                return;
+            };
+            rig.frames(mode, 6);
+            let disk = sphere_disk(&rig);
+            means.push(disk.iter().map(|p| p.element_sum() / 3.0).sum::<f32>() / disk.len() as f32);
+        }
+        eprintln!("{mode:?}: a black sphere's radiance without specular, at 1.5 and at 2.4: {means:?}");
+        assert!(means[0] < 1e-3, "{mode:?}: no specular, yet it reflects");
+        assert!(
+            means[1] > 0.005 && means[2] > 1.5 * means[1],
+            "{mode:?}: the index changes nothing: {means:?}"
+        );
+    }
+}
+
 /// C++ `PathTracingHonorsTheUntexturedMetallicFactor`: the factor alone, without a texture, turns a sphere to metal.
 #[test]
 fn the_untextured_metallic_factor_changes_a_spheres_look() {

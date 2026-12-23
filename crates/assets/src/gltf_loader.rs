@@ -9,9 +9,10 @@ use glam::{Mat4, Vec2, Vec3};
 use crate::accessor_check::check_channel;
 use crate::attributes::read_f32;
 use crate::scene::{
-    AlphaMode, ChannelValues, CpuAnimation, CpuAnimationChannel, CpuCamera, CpuCameraProjection,
+    dielectric_reflectance, AlphaMode, ChannelValues, CpuAnimation, CpuAnimationChannel, CpuCamera, CpuCameraProjection,
     CpuLight, CpuLightKind, CpuMaterial, CpuNode, CpuPrimitive, CpuSampler, CpuScene, CpuSkin,
     CpuTexture, CpuTextureRef, CpuWrap, Interpolation, MorphTarget, Vertex,
+    PLAIN_DIELECTRIC,
 };
 use crate::{files, gltf_images, skin};
 
@@ -1013,6 +1014,7 @@ pub(crate) fn load_material(
             .occlusion_texture()
             .map_or(1.0, |occ| occ.strength()),
         normal_scale: material.normal_texture().map_or(1.0, |nrm| nrm.scale()),
+        dielectric: dielectric(material),
         double_sided: material.double_sided(),
         unlit: material.unlit(),
         base_color_texture: pbr
@@ -1033,6 +1035,28 @@ pub(crate) fn load_material(
             .and_then(|info| texture_ref(&info.texture(), textures, false)),
         uv_set_mask: uv_set_mask(material),
     }
+}
+
+/// KHR_materials_ior and KHR_materials_specular by their factors; the latter's two textures are not read.
+fn dielectric(material: &gltf::Material) -> [f32; 4] {
+    if material.ior().is_none() && material.specular().is_none() {
+        return PLAIN_DIELECTRIC;
+    }
+    let ior = material.ior().unwrap_or(1.5);
+    let Some(specular) = material.specular() else {
+        return dielectric_reflectance(ior, 1.0, [1.0; 3]);
+    };
+    if specular.specular_texture().is_some() || specular.specular_color_texture().is_some() {
+        log::warn!(
+            "material {:?}: the KHR_materials_specular textures are not read, only the factors",
+            material.name().unwrap_or("unnamed")
+        );
+    }
+    dielectric_reflectance(
+        ior,
+        specular.specular_factor(),
+        specular.specular_color_factor(),
+    )
 }
 
 /// KHR_texture_transform per slot (base, MR, normal, emissive, occlusion): glTF scopes it to `textureInfo`.

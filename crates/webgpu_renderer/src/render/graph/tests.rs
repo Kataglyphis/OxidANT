@@ -220,6 +220,7 @@ static POOL: [Resource; 12] = [
     GBufferNormal,
     GBufferAlbedo,
     GBufferMaterial,
+    GBufferDielectric,
     HdrColor,
     Bloom,
     Ambient,

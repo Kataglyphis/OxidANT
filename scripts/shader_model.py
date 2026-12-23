@@ -319,10 +319,11 @@ def geometry_smith_k(n_dot_v: Real, n_dot_l: Real, k: Real) -> Real:
     return g1 * g2
 
 
-def fresnel_schlick(cos_theta: Real, f0: Vec) -> Vec:
+def fresnel_schlick(cos_theta: Real, reflectance: Vec) -> Vec:
     if not 0.0 <= 1.0 - cos_theta.v <= 1.0:
         visit("fresnel clamp")
-    return f0 + (1.0 - f0) * pow_(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0)
+    grazing = Vec(reflectance.w, reflectance.w, reflectance.w)
+    return reflectance.xyz + (grazing - reflectance.xyz) * pow_(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0)
 
 
 @dataclass
@@ -333,14 +334,14 @@ class Surface:
     albedo: Vec
     metallic: Real
     roughness: Real
-    f0: Vec
+    reflectance: Vec
 
 
-def ggx_single_scatter(n_dot_v: Real, n_dot_l: Real, n_dot_h: Real, h_dot_v: Real, roughness: Real, f0: Vec,
-                       k: Real) -> Vec:
+def ggx_single_scatter(n_dot_v: Real, n_dot_l: Real, n_dot_h: Real, h_dot_v: Real, roughness: Real,
+                       reflectance: Vec, k: Real) -> Vec:
     d = distribution_ggx(n_dot_h, roughness)
     g = geometry_smith_k(n_dot_v, n_dot_l, k)
-    f = fresnel_schlick(h_dot_v, f0)
+    f = fresnel_schlick(h_dot_v, reflectance)
     return f * (d * g) / rmax(4.0 * n_dot_v * n_dot_l, 1e-6)
 
 
@@ -371,14 +372,14 @@ def ggx_energy(n_dot_v: Real, roughness: Real) -> Vec:
     return ggx_energy_fit(ggx_energy_coordinates(n_dot_v, roughness))
 
 
-def multiscatter_gain(energy: Vec, f0: Vec) -> Vec:
+def multiscatter_gain(energy: Vec, reflectance: Vec) -> Vec:
     if (energy.x + energy.y).v < f32(1e-3):
         visit("gain floor")
-    return 1.0 + f0 * (1.0 / rmax(energy.x + energy.y, 1e-3) - 1.0)
+    return 1.0 + reflectance.xyz * (1.0 / rmax(energy.x + energy.y, 1e-3) - 1.0)
 
 
-def specular_albedo(energy: Vec, f0: Vec) -> Vec:
-    return multiscatter_gain(energy, f0) * (f0 * energy.x + energy.y)
+def specular_albedo(energy: Vec, reflectance: Vec) -> Vec:
+    return multiscatter_gain(energy, reflectance) * (reflectance.xyz * energy.x + reflectance.w * energy.y)
 
 
 def brdf_smith_k(s: Surface, radiance: Vec, k: Real) -> Vec:
@@ -391,9 +392,10 @@ def brdf_smith_k(s: Surface, radiance: Vec, k: Real) -> Vec:
     h_dot_v = rmax(dot(h, s.v), 0.0)
     r = min_roughness(s.roughness)
     energy = ggx_energy(n_dot_v, r)
-    single = ggx_single_scatter(n_dot_v, n_dot_l, n_dot_h, h_dot_v, r, s.f0, k)
-    specular = multiscatter_gain(energy, s.f0) * single
-    diffuse = each(saturate, 1.0 - specular_albedo(energy, s.f0)) * (1.0 - s.metallic) * lambert_diffuse(s.albedo)
+    single = ggx_single_scatter(n_dot_v, n_dot_l, n_dot_h, h_dot_v, r, s.reflectance, k)
+    specular = multiscatter_gain(energy, s.reflectance) * single
+    diffuse = each(saturate, 1.0 - specular_albedo(energy, s.reflectance)) * (1.0 - s.metallic)
+    diffuse = diffuse * lambert_diffuse(s.albedo)
     return (diffuse + specular) * radiance * n_dot_l
 
 
@@ -608,8 +610,9 @@ def hemisphere_irradiance(n: Vec) -> Vec:
 # ---- common/ambient.slang ----
 
 
-def ambient_split_sum(irradiance: Vec, reflection: Vec, albedo: Vec, metallic: Real, f0: Vec, energy: Vec) -> Vec:
-    spec = specular_albedo(energy, f0)
+def ambient_split_sum(irradiance: Vec, reflection: Vec, albedo: Vec, metallic: Real, reflectance: Vec,
+                      energy: Vec) -> Vec:
+    spec = specular_albedo(energy, reflectance)
     diffuse = each(saturate, 1.0 - spec) * (1.0 - metallic) * albedo * irradiance
     return diffuse + reflection * spec
 
@@ -617,7 +620,7 @@ def ambient_split_sum(irradiance: Vec, reflection: Vec, albedo: Vec, metallic: R
 def analytic_ambient(s: Surface, energy: Vec) -> Vec:
     irradiance = hemisphere_irradiance(s.n)
     reflection = lerp(sky_gradient(reflect(-s.v, s.n)), irradiance, s.roughness * s.roughness)
-    return ambient_split_sum(irradiance, reflection, s.albedo, s.metallic, s.f0, energy)
+    return ambient_split_sum(irradiance, reflection, s.albedo, s.metallic, s.reflectance, energy)
 
 
 # ---- common/gltf_material.slang ----

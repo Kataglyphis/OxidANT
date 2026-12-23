@@ -1677,6 +1677,37 @@ fn same_png_images(count: usize) -> String {
     format!(r#""images":[{}]"#, vec![image; count].join(","))
 }
 
+/// KHR_materials_ior and KHR_materials_specular: alone, together, past their range, and glTF's defaults without them.
+#[test]
+fn the_index_of_refraction_and_the_specular_factors_reach_the_flat_material() {
+    let model = flat_with(
+        r#","extensionsUsed":["KHR_materials_ior","KHR_materials_specular"],"materials":[{},
+        {"extensions":{"KHR_materials_ior":{"ior":2.0}}},
+        {"extensions":{"KHR_materials_specular":{"specularFactor":0.5,"specularColorFactor":[1.0,0.5,0.0]}}},
+        {"extensions":{"KHR_materials_ior":{"ior":2.0},"KHR_materials_specular":{"specularColorFactor":[1.0,2.0,20.0]}}},
+        {"extensions":{"KHR_materials_ior":{"ior":0.0}}},
+        {"extensions":{"KHR_materials_ior":{"ior":1.0}}}]"#,
+    );
+    let ninth = 1.0 / 9.0;
+    let expected = [
+        [0.04, 0.04, 0.04, 1.0],
+        [ninth, ninth, ninth, 1.0],
+        [0.02, 0.01, 0.0, 0.5],
+        [ninth, 2.0 * ninth, 1.0, 1.0],
+        [1.0; 4],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    for (index, (material, expected)) in model.materials.iter().zip(expected).enumerate() {
+        for (got, want) in material.dielectric.iter().zip(expected) {
+            assert!(
+                (got - want).abs() < 1e-6,
+                "material {index}: {:?}, not {expected:?}",
+                material.dielectric
+            );
+        }
+    }
+}
+
 #[test]
 fn material_factors_reach_the_flat_material() {
     let extra = format!(
