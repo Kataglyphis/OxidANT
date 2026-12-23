@@ -93,7 +93,7 @@ fn read() -> Vec<ThreadTime> {
 
 /// The name stands in parentheses and may hold some itself; user and system time follow as fields 14 and 15.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-pub(crate) fn parse_stat(stat: &str) -> Option<(String, Duration)> {
+fn parse_stat(stat: &str) -> Option<(String, Duration)> {
     /// `USER_HZ`, the same on every architecture the family builds for.
     const TICK: Duration = Duration::from_millis(10);
     let (head, fields) = stat.rsplit_once(") ")?;

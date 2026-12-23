@@ -5677,6 +5677,7 @@ dependencies = [
 name = "kataglyphis_telemetry"
 version = "3.0.0"
 dependencies = [
+ "libc",
  "libloading 0.9.1",
  "log",
  "serde",
