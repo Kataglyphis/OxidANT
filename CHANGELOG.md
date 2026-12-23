@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-23, the shaders keep their line ends on Windows)
+
+- Git checks `*.slang` and `*.wgsl` out with LF everywhere. A Windows checkout gave them CRLF, so the test that compares
+  `scene_depth.slang` with the Rust depth constants failed in the Windows lane.
+
 ### Fixed (2026-12-24, every crate meets its coverage floor again)
 
 - Four crates were under their floors and `crates/etc2_decode` had none, so the nightly coverage step had to fail. It had
