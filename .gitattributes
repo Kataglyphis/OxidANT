@@ -27,3 +27,7 @@ crates/core/src/coco-classes.txt text eol=lf
 
 # The glTF loader's tests patch the fixtures' JSON by its exact text, line ends included.
 crates/assets/tests/assets/*.gltf text eol=lf
+
+# Tests and the C++ side compare shader sources as text, line ends included.
+*.slang text eol=lf
+*.wgsl text eol=lf

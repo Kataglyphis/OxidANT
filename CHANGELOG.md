@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-23, the shaders keep their line ends on Windows)
+
+- Git checks `*.slang` and `*.wgsl` out with LF everywhere. A Windows checkout gave them CRLF, so the test that compares
+  `scene_depth.slang` with the Rust depth constants failed in the Windows lane.
+
 ### Fixed (2026-12-23, the dead Slang import check reads generic declarations)
 
 - `check-slang-imports.py` took the type parameter of `cascaded_visibility<M : ICascadeMap>` for its name, so an import
