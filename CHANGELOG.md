@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-22, the Linux Pester run needs no image)
+
+- Nightly's Pester run on Linux checks out the repository on the bare runner instead of pulling the 39 GB family image
+  first. It runs the same suites, at the Pester version the hub pins.
+
 ### Fixed (2026-12-22, the Linux lane tests again)
 
 - The Linux lane runs the unit, integration and doc tests before the browser's wasm checks. The tokenizer check fails
