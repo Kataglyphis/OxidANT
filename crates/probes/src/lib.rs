@@ -41,7 +41,15 @@ pub struct Span {
     pub frame: u64,
 }
 
-pub use imp::{clock_us, drain, in_frame, set_frame, set_recording, span, Guard, ENABLED, MARKER};
+pub use imp::{clock_us, drain, set_frame, set_recording, span, Guard, ENABLED, MARKER};
+
+/// Runs `work` for one frame on a thread that serves other callers too, and gives the thread back as it was.
+pub fn in_frame<T>(frame: u64, work: impl FnOnce() -> T) -> T {
+    let before = imp::replace_frame(Some(frame));
+    let done = work();
+    imp::replace_frame(before);
+    done
+}
 
 // wasm32 has no `Instant`, so the web build records nothing either.
 #[cfg(all(debug_assertions, not(target_arch = "wasm32")))]
@@ -87,12 +95,9 @@ mod imp {
         FRAME.set(Some(frame));
     }
 
-    /// Runs `work` for one frame on a thread that serves other callers too, and gives the thread back as it was.
-    pub fn in_frame<T>(frame: u64, work: impl FnOnce() -> T) -> T {
-        let before = FRAME.replace(Some(frame));
-        let done = work();
-        FRAME.set(before);
-        done
+    /// Sets this thread's frame and returns the one before.
+    pub fn replace_frame(frame: Option<u64>) -> Option<u64> {
+        FRAME.replace(frame)
     }
 
     /// Times from now until the guard drops. It keeps nothing while not recording, nor on a thread without a camera
@@ -156,8 +161,8 @@ mod imp {
 
     pub fn set_frame(_frame: u64) {}
 
-    pub fn in_frame<T>(_frame: u64, work: impl FnOnce() -> T) -> T {
-        work()
+    pub fn replace_frame(_frame: Option<u64>) -> Option<u64> {
+        None
     }
 
     #[must_use]

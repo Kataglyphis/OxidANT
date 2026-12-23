@@ -590,3 +590,18 @@ fn a_slice_shorter_than_the_count_bins_only_the_lights_it_holds() {
         "half a light's rows is no light"
     );
 }
+
+#[test]
+fn a_projection_that_overflows_bounds_nothing() {
+    let mut proj = clip::perspective(std::f32::consts::FRAC_PI_4, 1.0, 0.1, 100.0);
+    let light = Vec3::new(3.0, 0.0, -5.0);
+    assert!(matches!(
+        sphere_footprint(light, 1.0, &proj),
+        Footprint::Ndc(..)
+    ));
+    proj.x_axis.x = f32::INFINITY;
+    assert!(matches!(
+        sphere_footprint(light, 1.0, &proj),
+        Footprint::Unbounded
+    ));
+}
