@@ -14,6 +14,7 @@ struct MovedEdge : ITemporalTexels
     int was;
     int2 size;
     float spanned;
+    float2 motion_near;
 
     float3 shade(int2 texel, int at)
     {
@@ -28,6 +29,11 @@ struct MovedEdge : ITemporalTexels
     float depth(int2 texel)
     {
         return texel.x < edge ? depths.x : depths.y;
+    }
+
+    float2 motion(int2 texel)
+    {
+        return texel.x < edge ? motion_near : float2(TEMPORAL_UNMOVED);
     }
 
     float4 last(int2 texel)
@@ -80,6 +86,12 @@ void temporal_test_main(uint3 tid : SV_DispatchThreadID)
     picture.edge = inputs.i32();
     picture.was = inputs.i32();
     picture.spanned = inputs.f32();
+    frame.moves = inputs.u32() != 0u;
+    picture.motion_near = inputs.f32x2() * float2(1.0, up);
+    float4 now = inputs.f32x4() * mirrored;
+    float4 before = inputs.f32x4() * mirrored;
+    float slope = inputs.f32();
+    float drawn = inputs.f32();
 
     VectorOutputs outputs = vector_outputs(tid.x);
     outputs.put(temporal_shown(radiance, frame.exposure));
@@ -92,4 +104,6 @@ void temporal_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(temporal_frames(picture.spanned, moved, max(frame.frames, 1.0)));
     outputs.put(temporal_history(picture, at, picture.size, frame.exposure));
     outputs.put(temporal_resolve(picture, texel, picture.size, frame));
+    outputs.put(temporal_motion(now, before, frame.jitter) * float2(1.0, up));
+    outputs.put(temporal_drawn(depth, slope, drawn) ? 1u : 0u);
 }
