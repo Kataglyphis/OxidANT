@@ -5679,6 +5679,7 @@ version = "3.0.0"
 dependencies = [
  "libloading 0.9.1",
  "log",
+ "rustix 1.1.6",
  "serde",
  "sysinfo",
  "tempfile",

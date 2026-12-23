@@ -26,11 +26,12 @@ impl ProcessCpu {
     }
 }
 
-/// The process's line is laid out like a thread's and counts the threads that have ended, too.
+/// Counts the threads that have ended, too. The clock, since QEMU's `/proc/self/stat` always says 0.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn read() -> Option<Duration> {
-    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
-    crate::threads::parse_stat(&stat).map(|(_, cpu)| cpu)
+    use rustix::time::{clock_gettime, ClockId};
+
+    Duration::try_from(clock_gettime(ClockId::ProcessCPUTime)).ok()
 }
 
 #[cfg(windows)]

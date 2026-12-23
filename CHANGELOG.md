@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-23, the process's CPU share under QEMU)
+
+- On Linux and Android the telemetry reads the process's CPU time from `CLOCK_PROCESS_CPUTIME_ID` instead of
+  `/proc/self/stat`. QEMU's user mode always reports 0 there, so two tests could not pass on the riscv64 lane.
+
 ### Changed (2026-12-22, the Linux Pester run needs no image)
 
 - Nightly's Pester run on Linux checks out the repository on the bare runner instead of pulling the 39 GB family image
