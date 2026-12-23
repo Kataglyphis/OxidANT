@@ -24,9 +24,10 @@ the workspace and the root package `oxidant`, a `cdylib`/`staticlib`/`rlib` libr
 
 Crates from A to E: `crates/accel_bridge`, `crates/assets`, `crates/bridge_support`, `crates/burn_demos`,
 `crates/cli`, `crates/core`, `crates/cxx_bridge`, `crates/esp32`, `crates/esp32-protocol`,
-`crates/esp32-protocol-web`, `crates/etc2_decode`. From G to W: `crates/gui`, `crates/inference`, `crates/media`,
-`crates/observant`, `crates/py_bridge`, `crates/render_core`, `crates/speech`, `crates/telemetry`, `crates/text`,
-`crates/text_web`, `crates/vision_core`, `crates/vision_core_web`, `crates/webgpu_renderer`.
+`crates/esp32-protocol-web`, `crates/etc2_decode`. From G to P: `crates/gui`, `crates/inference`, `crates/media`,
+`crates/observant`, `crates/probes`, `crates/py_bridge`. From R to W: `crates/render_core`, `crates/speech`,
+`crates/telemetry`, `crates/text`, `crates/text_web`, `crates/vision_core`, `crates/vision_core_web`,
+`crates/webgpu_renderer`.
 
 ## 2. What ANTfrastructure owns — links only
 

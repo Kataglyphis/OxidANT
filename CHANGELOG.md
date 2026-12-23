@@ -53,6 +53,46 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `headless_render` takes `--mode forward|deferred|raytraced|pathtraced`, `--bounces` and `--samples`, which accumulates
   over as many frames as it takes, so a converged reference is one command.
 
+### Added (2026-12-22, timing spans for the app's profiling page)
+
+- **`crates/probes` times each camera frame**: capture, texture push, preprocess, model, postprocess and publish.
+  It records only in a debug build or `--profile profile`; a release build compiles it to nothing.
+- `--profile profile` keeps line tables instead of full debug info: enough for a profiler, and `liboxidant.so`
+  is 214 MB with them.
+- The bridge gains `profiling_marker`, `profiling_set_recording`, `profiling_clock_us` and `profiling_drain`
+  (`src/api/profiling.rs`), which OmniAccelerANT's Profiling page calls. The marker is empty in a release build.
+
+### Added (2026-12-22, the app's load for its profiling page)
+
+- **`crates/telemetry` samples on a thread of its own** (`Sampling`): CPU, memory and graphics card, for `--resource-log`
+  and for the app. `ThreadTimes` adds up the CPU time of this process's threads by name, on Linux, Android and Windows.
+- The app's CPU share comes from the process's own times. sysinfo needs the machine's totals, which Android keeps to
+  itself, and its first figure on Windows was the average since boot.
+- Without an NVIDIA card, Windows adds up what all programs use of an engine instead of naming the busiest program.
+- After a sleep of the machine the sampling goes on at its pace. On Windows it caught up on every missed second at once.
+- **NVIDIA and AMD cards on Linux report their load**, and NVIDIA's on Windows no longer needs WMI: NVML comes with
+  the driver, amdgpu keeps files. On Windows the machine's CPU share no longer needs the performance counters either,
+  which are missing on some machines.
+- The bridge gains `profiling_drain_load` and `profiling_threads`. A release build samples nothing for them.
+- `--resource-log` writes its first line after 200 ms, with a true CPU share instead of 0 %, and says why it cannot
+  open its file.
+
+### Added (2026-12-22, what each operator of the detector costs)
+
+- **`profiling_operators` times the operators inside the detector's model** for the app's Profiling page: ONNX Runtime
+  profiles a session of its own over three warm-up runs and up to 20 counted ones, on any device a camera session
+  takes. The app gets the time per run of each kind of operator and the ten slowest nodes. A release build refuses.
+  ONNX Runtime's file lies in a folder of its own, which always goes; on Android it is next to the model.
+- The Linux test step also tests `crates/probes` in a release build, where they must record nothing.
+- `crates/probes` records only on a thread that works on a camera frame, so another page's detection no longer counts
+  as frame 0.
+
+### Changed (2026-12-22, Android's frames step by step)
+
+- **`detect_frame` takes the caller's frame number**, so the Profiling page finds the preprocessing, model and
+  postprocessing of the frames that Android's camera page hands in. `kataglyphis_probes::in_frame` holds the number for
+  that one call, as the bridge's threads serve other pages too.
+
 ### Changed (2026-12-22, the path tracers' sampler)
 
 - **An Owen-scrambled Sobol sequence replaces the PCG stream** in `path_estimator.slang`: `PathRng` holds a pixel's

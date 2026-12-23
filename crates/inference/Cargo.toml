@@ -12,6 +12,7 @@ ort-devices = ["cuda", "migraphx", "directml"]
 anyhow = { workspace = true }
 log = { workspace = true }
 kataglyphis_core = { path = "../core" }
+kataglyphis_probes = { path = "../probes" }
 kataglyphis_vision_core = { path = "../vision_core" }
 # The ORT fallback, and Android's when its APK has no chain ORT; exact, as the patched third_party/tract-linalg-0.23.11 drops out at any other version.
 tract-onnx = "=0.23.11"

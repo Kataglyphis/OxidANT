@@ -26,7 +26,7 @@ The profiles in `Cargo.toml`:
 | --- | --- | --- |
 | dev | `cargo build --workspace --locked` | Debug |
 | `release` | `cargo build --workspace --locked --release` | Fat LTO, one codegen unit, `panic = "abort"`, stripped |
-| `profile` | `cargo build --workspace --locked --profile profile` | `release` plus debuginfo |
+| `profile` | `cargo build --workspace --locked --profile profile` | `release` plus line tables for a profiler and the timing spans of `crates/probes`, for the app's profile build |
 | `observant` | `cargo build --locked --profile observant -p kataglyphis_observant` | `release`, but a panic unwinds |
 | `bridge` | `cargo build --locked --profile bridge -p kataglyphis_cxx_bridge` | `release`, but a panic unwinds, so `guarded()` catches it |
 
