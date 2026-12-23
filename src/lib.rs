@@ -1,7 +1,7 @@
 //! Main entry point for Kataglyphis.
 
 #![doc = include_str!("../README.md")]
-#![doc(html_logo_url = "https://rust.jonasheinle.de/logo.png")]
+#![doc(html_logo_url = "https://rust.jonasheinle.de/api/logo.png")]
 // The owner's hard gate on function size; clippy.toml holds the limit.
 #![warn(clippy::too_many_lines)]
 
@@ -14,6 +14,9 @@ pub use kataglyphis_core::detection::Detection;
 pub use kataglyphis_core::logging;
 pub use kataglyphis_telemetry::resource_monitor;
 pub mod platform;
+mod profiling_load;
+#[cfg(any(target_os = "linux", target_os = "android", windows))]
+mod profiling_operators;
 pub mod texture_abi;
 pub mod utils;
 

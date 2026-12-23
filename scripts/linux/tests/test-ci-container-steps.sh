@@ -55,7 +55,7 @@ import xml.etree.ElementTree as ET
 
 root = ET.Element("coverage")
 for area in ("observant", "webgpu_renderer", "inference", "text", "cli", "core", "telemetry",
-             "esp32", "esp32-protocol", "esp32-protocol-web", "burn_demos", "cxx_bridge", "bridge_support", "accel_bridge", "py_bridge", "speech", "assets",
+             "esp32", "esp32-protocol", "esp32-protocol-web", "burn_demos", "cxx_bridge", "bridge_support", "accel_bridge", "py_bridge", "speech", "probes", "assets",
              "render_core", "vision_core", "vision_core_web", "text_web", "media", "gui", "src"):
     filename = "src/lib.rs" if area == "src" else f"crates/{area}/src/lib.rs"
     cls = ET.SubElement(root, "class", filename=filename)
@@ -150,6 +150,8 @@ t_assert_grep "${work}/out" '^CARGO-TEST .* test --locked --workspace --test int
 t_assert_no_grep "${work}/out" '^CARGO-BUILD'
 t_assert_grep "${work}/out" '^ORT and tract agree$'
 t_assert_grep "${work}/out" '^ORT CPU and XNNPACK agree$'
+t_case "the probes are tested in a release build too"
+t_assert_grep "${work}/out" '^CARGO-TEST .* test --locked --release -p kataglyphis_probes$'
 t_case "all required services default to mandatory"
 t_assert_grep "${work}/out" '^GPU=1$'
 t_assert_grep "${work}/out" '^MODEL=1$'
@@ -168,6 +170,11 @@ t_assert_grep "${work}/out" '^GPU=caller-gpu$'
 t_assert_grep "${work}/out" '^MODEL=caller-model$'
 t_assert_grep "${work}/out" '^GST=caller-gst$'
 t_assert_grep "${work}/out" '^GTK=1$'
+
+CI_CARGO_TEST_RC=41 run_step test 0
+t_case "a probe that records in a release build fails the test step"
+t_assert_grep "${work}/rc" '^41$'
+t_assert_no_grep "${work}/out" '^CARGO-BUILD'
 
 sed 's/OgaCreateConfig(const char\* config_path/OgaCreateConfig(const char* path, int flags/' "${work}/ort_genai_c.h" > "${work}/bumped.h"
 KATAGLYPHIS_GENAI_HEADER="${work}/bumped.h" run_step test 0

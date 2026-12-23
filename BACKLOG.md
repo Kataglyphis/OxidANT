@@ -80,6 +80,10 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       last event's failure kind) and passed it three times after; again on 2026-12-02, once in two full
       `-p oxidant --lib` runs, passing alone. Done when the cause is found and a parallel run cannot reach it.
 
+- [ ] **WMI probably never finds the graphics card's memory** (S, ★). `crates/telemetry/src/gpu_wmi.rs` asks
+      `Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapter`. Windows calls the counter set *GPU Adapter Memory*,
+      so the class should end in `GPUAdapterMemory`, and a failed query is silent. It matters only without an NVIDIA
+      card. Done when a Windows with an AMD or Intel card shows the memory, and a failed query warns once.
 ## P3 — ideas, chores and blocked work
 
 - [ ] **The GPU package scripts take the hub's single-artifact helper** (S). `gpu_check_one_package` in

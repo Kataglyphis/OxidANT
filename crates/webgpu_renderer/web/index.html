@@ -3,223 +3,420 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <!-- The staged build's content hash (scripts/linux/webgpu-demo-stage.sh); the unstaged page keeps the placeholder and no service worker. -->
+  <!-- The staged build's content hash and its wasm's size (scripts/linux/webgpu-demo-stage.sh); the unstaged page keeps the placeholders and no service worker. -->
   <meta name="demo-version" content="__DEMO_VERSION__">
-  <meta name="theme-color" content="#2ad488">
-  <title>Kataglyphis WebGPU glTF demo</title>
+  <meta name="demo-wasm-bytes" content="__DEMO_WASM_BYTES__">
+  <meta name="theme-color" content="#0e1013">
+  <meta name="description" content="A renderer written in Rust, running in your browser on WebGPU: glTF scenes with raster, ray and path tracing.">
+  <title>Kataglyphis WebGPU demo</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="brand.css">
   <style>
-    /* Kataglyphis brand palette - mirrors docs/source/_static/css/custom.css so
-       the standalone demo (and its docs iframe) reads as part of the site. */
+    /* The editor's palette (src/ui/palette.rs) in the brand's roles, so the page and the editor read as one window. */
     :root {
-      --brand-accent: #6af0ad;
-      --brand-accent-strong: #2ad488;
-      --bg-top: #12211b;
-      --bg-bottom: #0b1510;
-      --surface: #16261e;
-      --surface-border: #244436;
-      --text-main: #e7efe9;
-      --text-muted: #b8cbc0;
+      color-scheme: dark;
+      --kg-page: #0e1013;
+      --kg-panel: #15181d;
+      --kg-tint: #232833;
+      --kg-line: #2a2f38;
+      --kg-text: #e6e8eb;
+      --kg-text-muted: #9ba3ae;
     }
+
+    [hidden] { display: none !important; }
+    /* One text for a mouse, one for a finger. */
+    @media (pointer: coarse) { .mouse { display: none !important; } }
+    @media not (pointer: coarse) { .touch { display: none !important; } }
 
     html, body {
       margin: 0;
       height: 100%;
       /* A finger at the page's edge must not pull it or bounce it. */
       overscroll-behavior: none;
-      background:
-        radial-gradient(1200px 600px at 50% -10%, rgba(106, 240, 173, 0.12), transparent 60%),
-        linear-gradient(180deg, var(--bg-top) 0%, var(--bg-bottom) 100%);
-      color: var(--text-main);
-      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
     }
-    body { display: flex; flex-direction: column; }
+    body {
+      display: flex;
+      flex-direction: column;
+      background: var(--kg-page);
+      color: var(--kg-text);
+      font: 500 0.875rem/1.45 var(--brand-font-main);
+    }
+    a { color: var(--kg-link); }
+    a:hover { color: var(--kg-link-hover); }
 
-    /* Brand gradient header, matching the site's .bd-header. */
     header {
       display: flex;
-      align-items: center;
-      gap: 0.75rem;
-      padding: 0.7rem max(1.2rem, env(safe-area-inset-right)) 0.7rem max(1.2rem, env(safe-area-inset-left));
       flex: none;
+      align-items: center;
+      gap: 0.5rem;
       min-width: 0;
-      background: linear-gradient(135deg, var(--brand-accent), var(--brand-accent-strong));
-      color: #08251a;
-      box-shadow: 0 4px 18px rgba(15, 60, 40, 0.35);
+      padding: 0.375rem max(0.75rem, env(safe-area-inset-right)) 0.375rem max(0.75rem, env(safe-area-inset-left));
+      border-bottom: 1px solid var(--kg-line);
     }
-    header .brand {
-      font-weight: 700;
-      letter-spacing: 0.2px;
-      font-size: 0.98rem;
+    header .kg-button {
+      min-height: 2.25rem;
+      padding: 0.25rem 0.75rem;
+      border-color: transparent;
+      background-color: transparent;
+      font-size: inherit;
       white-space: nowrap;
     }
-    header .brand .spark { opacity: 0.75; }
-    header .hint {
-      font-size: 0.78rem;
-      opacity: 0.8;
+    header .kg-button:hover { background-color: var(--kg-tint); }
+    header svg {
+      flex: none;
+      width: 1.25rem;
+      height: 1.25rem;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.75;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .home {
+      display: flex;
+      align-items: center;
+      gap: 0.625rem;
+      margin-right: 0.75rem;
+      color: var(--kg-text);
+      text-decoration: none;
       white-space: nowrap;
     }
-    header .hint code { font-size: 0.78rem; }
-    header #scene {
-      font-family: inherit;
-      font-size: 0.82rem;
-      font-weight: 600;
-      color: #06231a;
-      background: rgba(8, 37, 26, 0.18);
-      border: 1px solid rgba(8, 37, 26, 0.35);
-      border-radius: 999px;
-      padding: 0.2rem 0.6rem;
-      cursor: pointer;
-    }
-    header #scene:focus-visible { outline: 2px solid #06231a; outline-offset: 1px; }
-    header #status {
-      margin-left: auto;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      font-size: 0.82rem;
-      font-weight: 600;
-      padding: 0.2rem 0.7rem;
-      border-radius: 999px;
-      background: rgba(8, 37, 26, 0.18);
-      color: #06231a;
-      white-space: nowrap;
-    }
+    .home:hover { color: var(--kg-accent); }
+    .home img { display: block; width: 1.75rem; height: 1.75rem; }
+    .space { flex: 1; }
+    header #scene { min-width: 0; border-color: var(--kg-line); background-color: var(--kg-panel); text-align: start; text-overflow: ellipsis; }
+    /* The input itself stays focusable; its label is what one sees and hits. */
+    #file { position: absolute; width: 1px; height: 1px; opacity: 0; }
+    .home:focus-visible, #file:focus-visible + label { outline: 3px solid var(--kg-link); outline-offset: 2px; }
 
-    #demo { flex: 1 1 auto; min-height: 0; }
+    main { position: relative; flex: 1 1 auto; min-height: 0; }
+    #demo { height: 100%; }
     /* winit sets no touch-action: without it a phone pans and zooms the page under the finger that orbits. */
     #demo canvas { display: block; outline: none; width: 100%; height: 100%; touch-action: none; }
 
-    /* A phone either way up: one short row, the brand's tail and the drop hint gone, the status cut. */
-    @media (max-width: 600px), (max-height: 500px) {
-      header { gap: 0.5rem; padding-top: 0.35rem; padding-bottom: 0.35rem; }
-      header .hint, header .brand .long { display: none; }
-      header #scene { max-width: 40vw; }
-      header #status { font-size: 0.72rem; }
+    /* Over the scene, inside the editor's viewport: how to move, and the scene worth loading. */
+    #invite {
+      position: absolute;
+      display: grid;
+      justify-items: center;
+      gap: 0.625rem;
+      padding: 0 1rem 1rem;
+      pointer-events: none;
+      animation: appear 0.4s ease-out;
     }
-
-    #unsupported {
-      padding: 1.4rem 1.6rem;
-      max-width: 46rem;
-      margin: 1.2rem;
-      background: var(--surface);
-      border: 1px solid var(--surface-border);
-      border-radius: 14px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
-    }
-    #unsupported h2 { margin: 0 0 .6rem; font-size: 1.15rem; color: var(--brand-accent); }
-    #unsupported p { color: var(--text-muted); line-height: 1.5; }
-    #unsupported code {
-      background: #0d1a14;
-      color: var(--brand-accent);
-      padding: .12rem .35rem;
-      border-radius: 4px;
-      border: 1px solid var(--surface-border);
-      font-size: 0.85em;
-    }
-
-    #log {
+    #invite button { pointer-events: auto; }
+    #hint {
       margin: 0;
-      padding: 0 1.2rem 0.6rem;
-      font-size: 0.75rem;
-      color: #ff9a9a;
-      white-space: pre-wrap;
-      word-break: break-word;
+      padding: 0.375rem 0.75rem;
+      border: 1px solid var(--kg-line);
+      border-radius: 8px;
+      background: color-mix(in srgb, var(--kg-panel) 88%, transparent);
+      text-align: center;
     }
+    @keyframes appear { from { opacity: 0; } }
+
+    #controls {
+      inset: 3.75rem 0.75rem auto auto;
+      margin: 0;
+      padding: 1rem 1.25rem;
+      border: 1px solid var(--kg-line);
+      border-radius: 10px;
+      background: var(--kg-panel);
+      color: var(--kg-text);
+      box-shadow: 0 12px 32px rgb(0 0 0 / 45%);
+    }
+    #controls h2 { margin: 0 0 0.75rem; font: inherit; font-size: 1rem; }
+    #controls dl { display: grid; grid-template-columns: auto auto; gap: 0.5rem 1.5rem; margin: 0; }
+    #controls dt { color: var(--kg-text-muted); }
+    #controls dd { margin: 0; }
+    kbd {
+      display: inline-block;
+      min-width: 0.75rem;
+      padding: 0 0.375rem;
+      border: 1px solid var(--kg-line);
+      border-bottom-width: 2px;
+      border-radius: 5px;
+      background: var(--kg-tint);
+      color: var(--kg-text);
+      font: inherit;
+      text-align: center;
+    }
+
+    #drop {
+      position: fixed;
+      inset: 0.75rem;
+      z-index: 5;
+      display: grid;
+      place-content: center;
+      border: 2px dashed var(--kg-accent);
+      border-radius: 14px;
+      background: color-mix(in srgb, var(--kg-page) 80%, transparent);
+      font-size: 1.25rem;
+      pointer-events: none;
+    }
+
+    /* The sun is the progress bar here: it rises with the bytes, so the disc itself stands still. */
+    #start kg-sky { animation: none; }
+    #start p { max-width: 32rem; margin: 0 0 0.75rem; }
+    #start p:first-child { font-size: 1.125rem; }
+    #progress { color: var(--kg-text-muted); font-variant-numeric: tabular-nums; }
+
+    #problems { flex: none; max-height: 40vh; overflow: auto; padding: 0.5rem 0.75rem; border-top: 1px solid var(--kg-line); }
+    #problems summary { color: var(--kg-warning); cursor: pointer; }
+    #log { margin: 0.5rem 0 0; color: var(--kg-text-muted); font-size: 0.75rem; white-space: pre-wrap; word-break: break-word; }
+
+    @media (pointer: coarse) {
+      header .kg-button { min-width: 2.75rem; min-height: 2.75rem; }
+    }
+    /* A phone either way up: the icons speak for themselves, the picker takes the room. */
+    @media (max-width: 700px), (max-height: 500px) {
+      header .label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      header label.kg-button, header button.kg-button { padding: 0.25rem 0.5rem; }
+      .home { margin-right: 0; }
+      #scene { flex: 0 1 14rem; }
+    }
+    /* A phone on its side has no room for two rows over the scene. */
+    @media (max-height: 500px) { #invite { grid-auto-flow: column; place-content: center; align-items: center; } }
   </style>
 </head>
 <body>
   <header>
-    <span class="brand">Kataglyphis <span class="spark">&#9670;</span><span class="long"> WebGPU + glTF demo</span></span>
-    <span class="hint">drop a self-contained <code>.glb</code> anywhere to view it</span>
-    <select id="scene" title="Switch the loaded showcase scene" disabled>
-      <option>Shadows (cube on plane)</option>
-      <option>PBR textures</option>
-      <option>Animation</option>
-      <option>Morph targets</option>
-      <option>Unlit</option>
-      <option>Colosseum (fetches 25 MB)</option>
+    <a class="home" href="../" target="_top" title="To the documentation">
+      <img src="icons/icon.svg" alt="">
+      <span class="label">WebGPU demo</span>
+    </a>
+    <!-- One option per row of the editor's library, in its order (src/app/library.rs), then the visitor's own file. -->
+    <select id="scene" class="kg-button" aria-label="Scene" disabled>
+      <option value="cube_on_plane">Shadows</option>
+      <option value="cube_textured">PBR textures</option>
+      <option value="cube_animated">Animation</option>
+      <option value="cube_morph">Morph targets</option>
+      <option value="cube_unlit">Unlit</option>
+      <option value="Colosseum">Colosseum (25 MB)</option>
+      <option id="own" hidden disabled></option>
     </select>
-    <span id="status">checking WebGPU support&#8230;</span>
+    <input id="file" type="file" accept=".glb,.gltf" disabled>
+    <label for="file" class="kg-button" title="A self-contained .glb or .gltf file; dropping it on the page works too">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 18V6.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2.5h7a1.5 1.5 0 0 1 1.5 1.5v1.5M3.5 18l2.7-6.6a1.5 1.5 0 0 1 1.4-.9h13.2a1 1 0 0 1 .9 1.3l-2.2 6.2a1.5 1.5 0 0 1-1.4 1H4.5a1 1 0 0 1-1-1Z"/></svg>
+      <span class="label">Open your own model</span>
+    </label>
+    <span class="space"></span>
+    <button class="kg-button" popovertarget="controls">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="3" width="11" height="18" rx="5.5"/><path d="M12 7v3.5"/></svg>
+      <span class="label">Controls</span>
+    </button>
+    <button id="fullscreen" class="kg-button" title="Esc leaves the full screen" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/></svg>
+      <span class="label">Full screen</span>
+    </button>
   </header>
-  <div id="unsupported" hidden>
-    <h2>WebGPU is not available in this browser</h2>
-    <p>
-      This demo needs the WebGPU API. It is available in Chrome/Edge 113+,
-      Firefox 141+, and Safari 26+. On Linux you may need to enable
-      <code>chrome://flags/#enable-unsafe-webgpu</code>.
-    </p>
-    <p>
-      The same renderer also runs natively on Vulkan/DX12/Metal:
-      <code>cargo run -p kataglyphis_webgpu_renderer --example viewer</code>
-    </p>
+
+  <main>
+    <div id="demo"></div>
+    <div id="invite" hidden>
+      <p id="hint">
+        <span class="mouse">Drag to orbit, scroll to zoom, <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> to fly</span>
+        <span class="touch">Drag to orbit, pinch to zoom</span>
+      </p>
+      <button id="offer" class="kg-button kg-button--primary">Load the Colosseum (25 MB)</button>
+    </div>
+  </main>
+
+  <details id="problems" hidden>
+    <summary>The demo reported a problem</summary>
+    <pre id="log"></pre>
+  </details>
+
+  <div id="controls" popover>
+    <h2>Controls</h2>
+    <dl class="mouse">
+      <dt>Drag</dt><dd>Orbit</dd>
+      <dt>Scroll</dt><dd>Zoom</dd>
+      <dt>Right-drag</dt><dd>Look around</dd>
+      <dt><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dt><dd>Fly</dd>
+      <dt><kbd>Q</kbd> <kbd>E</kbd></dt><dd>Turn</dd>
+      <dt><kbd>F1</kbd></dt><dd>Hide or show the editor</dd>
+    </dl>
+    <dl class="touch">
+      <dt>One finger</dt><dd>Orbit</dd>
+      <dt>Pinch</dt><dd>Zoom</dd>
+      <dt>Two fingers</dt><dd>Move</dd>
+    </dl>
   </div>
-  <div id="demo"></div>
-  <pre id="log"></pre>
+
+  <div id="drop" hidden>Drop the model to open it</div>
+
+  <section id="start" class="kg-boot">
+    <kg-sky azimuth="-60" elevation="4"></kg-sky>
+    <div>
+      <p><span id="status" role="status">Loading the renderer</span> <span id="progress" aria-hidden="true"></span></p>
+      <div id="unsupported" hidden>
+        <p>
+          The demo draws with your graphics card through WebGPU. Chrome and Edge have it since version 113,
+          Firefox since 141, Safari since 26. Chrome on Linux may need <code>chrome://flags/#enable-unsafe-webgpu</code>.
+        </p>
+        <p><a href="../" target="_top">See the renderer in the documentation</a></p>
+      </div>
+      <button id="reload" class="kg-button kg-button--primary" hidden>Reload the page</button>
+    </div>
+  </section>
+
+  <script src="sky-compass.js"></script>
   <script type="module">
-    const logEl = document.getElementById('log');
+    const $ = (id) => document.getElementById(id);
+    const [select, own, file, demo, invite, hint, offer, start, drop] =
+      ['scene', 'own', 'file', 'demo', 'invite', 'hint', 'offer', 'start', 'drop'].map($);
+    const meta = (name) => document.querySelector(`meta[name="${name}"]`).content;
+
     const append = (kind, args) => {
-      logEl.textContent += kind + ': ' + args.map(a => String(a?.stack ?? a)).join(' ') + '\n';
+      $('log').textContent += kind + ': ' + args.map((a) => String(a?.stack ?? a)).join(' ') + '\n';
+      $('problems').hidden = false;
     };
     const origError = console.error.bind(console);
     console.error = (...args) => { append('error', args); origError(...args); };
     window.addEventListener('error', (e) => append('window.onerror', [e.message]));
     window.addEventListener('unhandledrejection', (e) => append('unhandledrejection', [e.reason]));
 
-    const statusEl = document.getElementById('status');
-    const version = document.querySelector('meta[name="demo-version"]').content;
+    const version = meta('demo-version');
     // A staged build names its module and wasm by its hash, so a cached copy of another release never answers for them.
     const staged = /^[0-9a-f]{16}$/.test(version);
     const query = staged ? `?v=${version}` : '';
-    const finger = matchMedia('(pointer: coarse)').matches;
     if (staged && 'serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
         .catch((err) => console.warn('The demo has no offline copy: ' + err));
     }
-    const select = document.getElementById('scene');
-    const showUnsupported = (status) => {
-      // Graceful fallback instead of a silently black canvas.
-      document.getElementById('unsupported').hidden = false;
-      document.getElementById('demo').hidden = true;
-      statusEl.textContent = status;
+
+    // The start screen: the sun stands as high as the work is done, 0 to 1, or stays while nobody can tell.
+    const say = (text, done) => {
+      if ($('status').textContent !== text) $('status').textContent = text;
+      const known = Number.isFinite(done);
+      $('progress').textContent = known ? `${Math.floor(done * 100)} %` : '';
+      if (known) start.querySelector('kg-sky').setAttribute('elevation', 4 + 76 * done);
     };
+    const stop = (text, part) => {
+      say(text);
+      part.hidden = false;
+      start.classList.remove('fade-out');
+    };
+    $('reload').addEventListener('click', () => location.reload());
+
+    // Counts the bytes against the size the stage script measured: a compressed answer names no length.
+    const count = async (response) => {
+      const total = Number(meta('demo-wasm-bytes'));
+      const reader = response.body.getReader();
+      let got = 0;
+      for (let part = await reader.read(); !part.done; part = await reader.read()) {
+        got += part.value.length;
+        say('Loading the renderer', got / total);
+      }
+      say('Starting the renderer');
+    };
+
+    let module;
+    let waiting = 0;
+    const first = select.value;
+    const pick = (name) => {
+      select.value = name;
+      offer.hidden = true;
+      module.select_demo_scene(select.selectedIndex);
+    };
+    // The keys fly the camera once a scene is picked, unless the keyboard itself is still at work on the page.
+    const steer = () => {
+      if (!document.activeElement?.matches(':focus-visible')) demo.querySelector('canvas').focus({ preventScroll: true });
+    };
+    // The editor's viewport between its docks, in fractions of the canvas.
+    const place = () => {
+      const [left, , right, bottom] = module.demo_view().viewport;
+      invite.style.inset = `auto ${(1 - right) * 100}% ${(1 - bottom) * 100}% ${left * 100}%`;
+      invite.hidden = false;
+    };
+    // Two frames on, the editor has laid itself out.
+    const placeSoon = (ms) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(place)), ms);
+    const uncover = () => {
+      clearInterval(waiting);
+      waiting = 0;
+      start.classList.add('fade-out');
+      steer();
+      placeSoon(500);
+      window.addEventListener('resize', () => placeSoon(0));
+    };
+
     // The demo reports through these hooks (src/app/web.rs); the page owns its DOM.
     window.webgpuDemoReady = () => {
-      statusEl.textContent = finger
-        ? 'drag to orbit · pinch to zoom · two fingers to pan'
-        : 'WASD to fly · right-drag to look · drag to orbit';
-      select.disabled = false;
+      document.fonts.add(new FontFace('Roboto', module.editor_font(), { weight: '500' }));
+      select.disabled = file.disabled = false;
+      // ?scene=Colosseum opens on that scene: the start screen stays until it is there.
+      const asked = new URLSearchParams(location.search).get('scene');
+      const wanted = [...select.options].find((option) => option.value && option.value === asked);
+      if (!wanted || asked === first) return uncover();
+      pick(asked);
+      waiting = setInterval(() => say(`Loading ${wanted.textContent}`, module.demo_view().progress ?? NaN), 100);
+    };
+    window.webgpuDemoScene = (name) => {
+      select.value = name;
+      if (select.selectedIndex < 0) {
+        own.value = own.textContent = name;
+        own.selected = true;
+      }
+      // Here now, its size is no longer news.
+      select.selectedOptions[0].textContent = select.selectedOptions[0].textContent.replace(/ \(.*\)$/, '');
+      offer.hidden = name !== first;
+      const url = new URL(location.href);
+      if (own.selected) url.searchParams.delete('scene');
+      else url.searchParams.set('scene', name);
+      history.replaceState(null, '', url);
+      if (waiting) uncover();
+      else steer();
     };
     window.webgpuDemoFailed = (reason) => {
       // navigator.gpu exists, but no adapter or device came of it.
-      showUnsupported('no usable WebGPU adapter');
+      stop('WebGPU found no graphics card it can use', $('unsupported'));
       console.error('WebGPU init failed: ' + reason);
     };
     window.webgpuDemoLost = () => {
       // The demo draws nothing after a loss; a new device needs a new page.
-      statusEl.textContent = 'The GPU device was lost: reload the page to start again.';
+      stop('The browser took the graphics card away from the demo', $('reload'));
     };
-    window.webgpuDemoDropped = () => {
-      // A dropped model is no listed scene: picking the startup scene again must fire `change`.
-      select.selectedIndex = -1;
-    };
+
+    select.addEventListener('change', () => pick(select.value));
+    offer.addEventListener('click', () => pick('Colosseum'));
+    for (const type of ['pointerdown', 'wheel', 'keydown']) {
+      demo.addEventListener(type, () => { hint.hidden = true; }, { once: true, capture: true, passive: true });
+    }
+
+    // The demo opens what is dropped on the document, so a chosen file goes the same way.
+    file.addEventListener('change', () => {
+      const dataTransfer = new DataTransfer();
+      for (const chosen of file.files) dataTransfer.items.add(chosen);
+      document.dispatchEvent(new DragEvent('drop', { dataTransfer }));
+      file.value = '';
+    });
+    document.addEventListener('dragover', (event) => { drop.hidden = !event.dataTransfer.types.includes('Files'); });
+    document.addEventListener('dragleave', (event) => { if (!event.relatedTarget) drop.hidden = true; });
+    document.addEventListener('drop', () => { drop.hidden = true; });
+
+    $('fullscreen').hidden = !document.fullscreenEnabled;
+    $('fullscreen').addEventListener('click', () => demo.requestFullscreen());
+
     if (!navigator.gpu) {
-      showUnsupported('unsupported browser');
+      stop('This browser has no WebGPU', $('unsupported'));
     } else {
-      statusEl.textContent = 'starting WebGPU…';
-      const module = await import(`./pkg/kataglyphis_webgpu_renderer.js${query}`);
-      const init = module.default;
-      init({ module_or_path: `./pkg/kataglyphis_webgpu_renderer_bg.wasm${query}` }).then(() => {
-        // Option order is the editor library's: the showcase scenes, then the Colosseum.
-        select.addEventListener('change', () => {
-          module.select_demo_scene(select.selectedIndex);
-        });
-      }).catch((err) => {
-        statusEl.textContent = 'failed to start: ' + err;
+      try {
+        const [loaded, wasm] = await Promise.all([
+          import(`./pkg/kataglyphis_webgpu_renderer.js${query}`),
+          fetch(`./pkg/kataglyphis_webgpu_renderer_bg.wasm${query}`),
+        ]);
+        if (!wasm.ok) throw new Error(`the renderer's wasm: HTTP ${wasm.status}`);
+        module = loaded;
+        // A copy is counted: the browser compiles the answer itself, and keeps the compiled code for the next visit.
+        count(wasm.clone());
+        await module.default({ module_or_path: wasm });
+      } catch (err) {
+        stop('The demo did not start', $('reload'));
         console.error(err);
-      });
+      }
     }
   </script>
 </body>

@@ -18,6 +18,29 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The Linux lane runs the unit, integration and doc tests before the browser's wasm checks. The tokenizer check fails
   on the published image, which had kept every run since 2026-12-07 from reaching the tests.
 
+### Changed (2026-12-22, the browser demo gets a page of its own)
+
+- **One bar over the editor**: the scenes by name, "Open your own model" (a file chooser, so a phone can open one too),
+  the controls, full screen and the way back to the docs. The editor's own picker is unchanged, and both stay in step.
+- **A start screen that counts**: a sky compass whose sun climbs with the bytes of the download, then of the scene. A
+  browser without WebGPU, a failed start and a lost graphics card each get one sentence and the next step.
+- **`?scene=Colosseum` opens on that scene**, and the address follows the picker, so a view can be linked. The bare address
+  still opens the small start scene and offers the Colosseum.
+- **The page wears the editor's colours and font.** `brand.css` and `sky-compass.js` are ANTfrastructure's shared web
+  parts; a test holds the page and its manifest to `palette.rs`, and `editor_font()` hands the page the wasm's own Roboto.
+- `DemoReport` gains `progress`; the page's hook `webgpuDemoScene` replaces `webgpuDemoDropped` and names the model on
+  screen after every load. `webgpu-demo-stage.sh` stamps the wasm's size, since the server sends no length for it.
+- The browser check also opens a model through the file chooser and holds the picker to the model on screen.
+
+### Fixed (2026-12-22, the app's web build and the API docs' logo)
+
+- `use_app_model` called code that wasm32 leaves out, so the app's web build failed. In the browser, which has no native
+  detector, it now returns that as its error. The lint lane's `fmt-clippy` builds the bridge crate for wasm32, so the
+  next such call fails there.
+- The browser check's phone gestures wait for drawn frames instead of 200 ms, which a loaded machine missed.
+- The API reference's logo pointed to an address that answers 404.
+- The API reference wears the family theme's `rustdoc.css`, light and dark. `resources/web/rustdoc-mapping.css` is gone.
+
 ### Added (2026-12-22, better shared lighting for both renderers)
 
 - **The clouds dim the sky's light too**, in every mode. `cloud_shadow.slang` gains `cloud_sky_transmittance`, a ray's
@@ -29,6 +52,46 @@ on 2026-09-15, verbatim. Nothing was deleted.
   call, and `render_core::cascades` widens each later box to hold the band.
 - `headless_render` takes `--mode forward|deferred|raytraced|pathtraced`, `--bounces` and `--samples`, which accumulates
   over as many frames as it takes, so a converged reference is one command.
+
+### Added (2026-12-22, timing spans for the app's profiling page)
+
+- **`crates/probes` times each camera frame**: capture, texture push, preprocess, model, postprocess and publish.
+  It records only in a debug build or `--profile profile`; a release build compiles it to nothing.
+- `--profile profile` keeps line tables instead of full debug info: enough for a profiler, and `liboxidant.so`
+  is 214 MB with them.
+- The bridge gains `profiling_marker`, `profiling_set_recording`, `profiling_clock_us` and `profiling_drain`
+  (`src/api/profiling.rs`), which OmniAccelerANT's Profiling page calls. The marker is empty in a release build.
+
+### Added (2026-12-22, the app's load for its profiling page)
+
+- **`crates/telemetry` samples on a thread of its own** (`Sampling`): CPU, memory and graphics card, for `--resource-log`
+  and for the app. `ThreadTimes` adds up the CPU time of this process's threads by name, on Linux, Android and Windows.
+- The app's CPU share comes from the process's own times. sysinfo needs the machine's totals, which Android keeps to
+  itself, and its first figure on Windows was the average since boot.
+- Without an NVIDIA card, Windows adds up what all programs use of an engine instead of naming the busiest program.
+- After a sleep of the machine the sampling goes on at its pace. On Windows it caught up on every missed second at once.
+- **NVIDIA and AMD cards on Linux report their load**, and NVIDIA's on Windows no longer needs WMI: NVML comes with
+  the driver, amdgpu keeps files. On Windows the machine's CPU share no longer needs the performance counters either,
+  which are missing on some machines.
+- The bridge gains `profiling_drain_load` and `profiling_threads`. A release build samples nothing for them.
+- `--resource-log` writes its first line after 200 ms, with a true CPU share instead of 0 %, and says why it cannot
+  open its file.
+
+### Added (2026-12-22, what each operator of the detector costs)
+
+- **`profiling_operators` times the operators inside the detector's model** for the app's Profiling page: ONNX Runtime
+  profiles a session of its own over three warm-up runs and up to 20 counted ones, on any device a camera session
+  takes. The app gets the time per run of each kind of operator and the ten slowest nodes. A release build refuses.
+  ONNX Runtime's file lies in a folder of its own, which always goes; on Android it is next to the model.
+- The Linux test step also tests `crates/probes` in a release build, where they must record nothing.
+- `crates/probes` records only on a thread that works on a camera frame, so another page's detection no longer counts
+  as frame 0.
+
+### Changed (2026-12-22, Android's frames step by step)
+
+- **`detect_frame` takes the caller's frame number**, so the Profiling page finds the preprocessing, model and
+  postprocessing of the frames that Android's camera page hands in. `kataglyphis_probes::in_frame` holds the number for
+  that one call, as the bridge's threads serve other pages too.
 
 ### Changed (2026-12-22, the path tracers' sampler)
 

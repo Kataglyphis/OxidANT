@@ -54,7 +54,15 @@ pub const DETECT_SCORE_FLOOR: f32 = 0.25;
 /// once before the first detection. `KATAGLYPHIS_ONNX_MODEL` still wins.
 #[flutter_rust_bridge::frb(sync)]
 pub fn use_app_model(path: String) -> Result<(), String> {
-    kataglyphis_inference::person_detection::set_app_model_path(&path).map_err(|e| format!("{e:#}"))
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        kataglyphis_inference::person_detection::set_app_model_path(&path)
+            .map_err(|e| format!("{e:#}"))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        Err(format!("no native detector in the browser: {path}"))
+    }
 }
 
 #[flutter_rust_bridge::frb(sync)]
@@ -124,10 +132,17 @@ pub fn detect_rgba_on(
     })
 }
 
-/// [`detect_rgba_on`] the default device off the UI thread: Dart gets a `Future`, so a camera frame each tick does
-/// not stall the page (TP-W5.3, Android's frames from the plugin's appsink).
-pub fn detect_frame(rgba: Vec<u8>, width: u32, height: u32) -> Result<ImageDetectionRun, String> {
-    detect_rgba_on(String::new(), rgba, width, height, Vec::new())
+/// [`detect_rgba_on`] the default device off the UI thread, for Android's camera frames, one a tick (TP-W5.3).
+/// `frame` is the caller's own count, by which the app's profiling page finds this frame's steps.
+pub fn detect_frame(
+    rgba: Vec<u8>,
+    width: u32,
+    height: u32,
+    frame: u32,
+) -> Result<ImageDetectionRun, String> {
+    kataglyphis_probes::in_frame(frame.into(), || {
+        detect_rgba_on(String::new(), rgba, width, height, Vec::new())
+    })
 }
 
 /// An ORT device as [`inference_devices`] found it in this package on this host.
@@ -259,8 +274,11 @@ pub fn profile_person_detection(
 fn profile_person_detection_impl(model_path: &str, profile_prefix: &str) -> anyhow::Result<String> {
     use crate::person_detection::{resolve_model_path, PersonDetector};
     let model_path = resolve_model_path(Some(model_path));
-    let mut detector =
-        PersonDetector::with_ort_profiling(&model_path, std::path::Path::new(profile_prefix))?;
+    let mut detector = PersonDetector::with_ort_profiling(
+        &model_path,
+        std::path::Path::new(profile_prefix),
+        None,
+    )?;
     detector.infer_persons_rgba(&[0; 64 * 64 * 4], 64, 64, 0.5)?;
     detector.end_ort_profiling()
 }

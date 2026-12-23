@@ -49,6 +49,9 @@ const PHONES = [
   { name: 'phone-landscape', width: 844, height: 390, orientation: { type: 'landscapePrimary', angle: 90 } },
 ];
 const PHONE_DPR = 3;
+// A phone opens the page on this scene by its link, then a file by the page's chooser: it has nothing to drop.
+const LINKED_SCENE = 'cube_textured';
+const OWN_FILE = path.join(__dirname, '../../crates/assets/tests/assets/cube_morph.gltf');
 // The gestures in CSS pixels; the orbit turns 0.25 degrees per pixel, a pan moves the target about 0.0015 radii per pixel.
 const SWIPE_PX = 60;
 const MIN_SWIPE_YAW_DEG = 5;
@@ -264,11 +267,12 @@ async function prepare(browser) {
   await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${install})()` });
 }
 
-// Loads (or reloads) the page and waits for the demo; `window.__demo` is the page's own module, so its exports reach the running demo.
+// Loads (or reloads) the page and waits until its start screen uncovers the demo; `window.__demo` is the page's own module, so its exports reach the running demo.
 async function loadDemo(browser, url) {
   await browser.send('Page.navigate', { url });
   await waitFor('the demo ready', READY_TIMEOUT_MS, async () => {
-    const s = await evaluate(browser, "({ ready: !document.getElementById('scene').disabled, unsupported: !document.getElementById('unsupported').hidden, status: document.getElementById('status').textContent })");
+    // A page still being parsed has none of these yet.
+    const s = await evaluate(browser, "document.readyState === 'loading' ? {} : ({ ready: !document.getElementById('scene').disabled && document.getElementById('start').classList.contains('fade-out'), unsupported: !document.getElementById('unsupported').hidden, status: document.getElementById('status').textContent })");
     return s.unsupported ? { error: `the page fell back: ${s.status}` } : { ...s, done: s.ready };
   });
   // The page imports the versioned URL its meta names; the same URL is the same module instance.
@@ -299,13 +303,19 @@ async function colosseumStep(browser, opts) {
   const m = await evaluate(browser, `(${measure})('colosseum', ${JSON.stringify(state.viewport)}, 'forward', ${Boolean(opts.frames)})`);
   if (m.error) throw new Error(`colosseum: ${m.error}`);
   if (opts.frames) fs.writeFileSync(path.join(opts.frames, 'colosseum.png'), Buffer.from(m.png.split(',')[1], 'base64'));
-  return { state, frame, m };
+  return { state, frame, m, picker: await pickerShows(browser) };
+}
+
+// The scene the page's picker names, which must be the one on screen.
+async function pickerShows(browser) {
+  return evaluate(browser, "document.getElementById('scene').value");
 }
 
 // The verdicts on the Colosseum: a drawn scene of its own, empty when it passes.
-function colosseumVerdicts({ state, m }) {
+function colosseumVerdicts({ state, m, picker }) {
   const out = [];
   if (state.model !== 'Colosseum') out.push(`the loaded model is ${state.model}, not the Colosseum`);
+  if (picker !== state.model) out.push(`the page's picker names ${picker || 'nothing'}, not ${state.model}`);
   if (m.colours < MIN_COLOURS) out.push(`${m.colours} colours in the scene viewport, fewer than ${MIN_COLOURS}: nothing drawn`);
   if (m.dominant > MAX_DOMINANT) out.push(`one colour covers ${(m.dominant * 100).toFixed(1)} % of the scene viewport: a cleared target`);
   if (m.changed !== null && m.changed < COLOSSEUM_MIN_CHANGED) out.push(`${(m.changed * 100).toFixed(1)} % of pixels differ from the cube's forward frame, under ${COLOSSEUM_MIN_CHANGED * 100} %: the cube is still drawn`);
@@ -378,13 +388,20 @@ function pageProbe() {
   };
 }
 
+// The editor reads its input once per frame, and SwiftShader on a loaded machine draws one in seconds: count frames, not time.
+async function framesDrawn(browser) {
+  await evaluate(browser, 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))');
+}
+
 // One touch gesture: every finger from its start by `delta`, in four moves; `fingers` are CSS pixels in the viewport.
 async function gesture(browser, fingers, deltas) {
   const points = (t) => fingers.map(([x, y], i) => ({ x: x + deltas[i][0] * t, y: y + deltas[i][1] * t, id: i + 1 }));
   await browser.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points(0) });
+  await framesDrawn(browser);
   for (let step = 1; step <= 4; step++) await browser.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: points(step / 4) });
+  await framesDrawn(browser);
   await browser.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await sleep(200);
+  await framesDrawn(browser);
   return (await demoState(browser)).camera;
 }
 
@@ -400,11 +417,24 @@ async function gestures(browser, page, viewport) {
   return { start, swipe, pan, pinch };
 }
 
-// One phone: the page loaded with touch at three device pixels per CSS pixel, a screenshot over the read-back, then the gestures.
+// The page's file chooser, filled as a person would: the model and the picker's name once it is loaded. The last touch step: afterwards Chrome 157 hands no later page a finger, not even a plain one.
+async function openOwnFile(browser) {
+  const { root } = (await browser.send('DOM.getDocument')).result;
+  const { nodeId } = (await browser.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#file' })).result;
+  await browser.send('DOM.setFileInputFiles', { nodeId, files: [OWN_FILE] });
+  const name = path.basename(OWN_FILE);
+  const { model } = await waitFor(`${name} loaded`, READY_TIMEOUT_MS, async () => {
+    const s = await demoState(browser);
+    return s.notice ? { error: s.notice } : { ...s, done: s.model === name && !s.loading };
+  });
+  return { model, picker: await pickerShows(browser) };
+}
+
+// One phone: the page opened on a linked scene with touch at three device pixels per CSS pixel, a screenshot over the read-back, then the gestures.
 async function phoneStep(browser, url, phone, opts) {
   await browser.send('Emulation.setDeviceMetricsOverride', { width: phone.width, height: phone.height, deviceScaleFactor: PHONE_DPR, mobile: true, screenOrientation: phone.orientation });
   await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
-  await loadDemo(browser, url);
+  await loadDemo(browser, `${url}?scene=${LINKED_SCENE}`);
   await evaluate(browser, `window.__demo.set_demo_camera(${CAMERA.yaw}, 25)`);
   const frame = await readFrame(browser);
   if (opts.frames) {
@@ -418,9 +448,10 @@ async function phoneStep(browser, url, phone, opts) {
   return { phone, frame, state, m, page, moves };
 }
 
-// The verdicts on one phone: the compact editor at touch size, a drawn frame, no sideways scroll and every gesture.
+// The verdicts on one phone: the linked scene, the compact editor at touch size, a drawn frame, no sideways scroll and every gesture.
 function phoneVerdicts({ phone, state, m, page, moves }) {
   const out = [];
+  if (state.model !== LINKED_SCENE) out.push(`?scene=${LINKED_SCENE} opened ${state.model}`);
   if (state.layout !== 'compact') out.push(`the editor is ${state.layout}, not compact`);
   if (!state.touch) out.push('the editor did not take the finger-sized style');
   if (!(state.menu_height >= MIN_TARGET_PT)) out.push(`the Menu button is laid out ${state.menu_height} points high, under ${MIN_TARGET_PT}`);
@@ -436,6 +467,11 @@ function phoneVerdicts({ phone, state, m, page, moves }) {
   if (Math.abs(pan.radius / swipe.radius - 1) > MAX_PAN_RADIUS_CHANGE) out.push(`a two-finger drag zoomed: radius ${swipe.radius.toFixed(3)} -> ${pan.radius.toFixed(3)}`);
   if (pinch.radius / pan.radius > MAX_PINCH_RADIUS_RATIO) out.push(`spreading two fingers kept the radius at ${(pinch.radius / pan.radius).toFixed(3)} of its start`);
   return out;
+}
+
+// The verdict on the chosen file: the picker names what is on screen.
+function ownFileVerdicts({ model, picker }) {
+  return picker === model ? [] : [`the page's picker names ${picker || 'nothing'}, not the opened ${model}`];
 }
 
 function phoneReport({ phone, frame, state, m, page, moves }) {
@@ -502,6 +538,9 @@ async function run(opts) {
       process.stdout.write(`  ${phoneReport(result)}\n`);
       failures.push(...phoneVerdicts(result).map((v) => `${phone.name}: ${v}`));
     }
+    const opened = await openOwnFile(browser);
+    process.stdout.write(`  own file: ${opened.model} on screen, the picker names ${opened.picker || 'nothing'}\n`);
+    failures.push(...ownFileVerdicts(opened).map((v) => `own file: ${v}`));
     if (!opts.mobileOnly) {
       phase.offline = true;
       const offline = await offlineStep(browser, server, url, opts);
@@ -525,4 +564,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((e) => fail(e.stack || String(e)));
-else module.exports = { STEPS, problemOf, verdicts, shadowSignature, evaluate, CALL_TIMEOUT_MS, colosseumVerdicts, pwaVerdicts, phoneVerdicts, offlineVerdicts };
+else module.exports = { STEPS, problemOf, verdicts, shadowSignature, evaluate, CALL_TIMEOUT_MS, colosseumVerdicts, pwaVerdicts, phoneVerdicts, ownFileVerdicts, offlineVerdicts };
