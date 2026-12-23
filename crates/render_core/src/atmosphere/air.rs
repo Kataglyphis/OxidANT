@@ -14,7 +14,7 @@ const EDGE: f64 = 6460.0;
 /// The Sun's angular radius, over which its light fades as it sets.
 const SUN_RADIUS: f32 = 0.004_65;
 /// The share of the light that the ground sends back.
-const GROUND_ALBEDO: f32 = 0.3;
+pub const GROUND_ALBEDO: f32 = 0.3;
 
 /// What a kilometre scatters or absorbs where each kind is densest, for red, green and blue.
 const MOLECULES: Vec3A = Vec3A::new(5.802e-3, 13.558e-3, 33.1e-3);

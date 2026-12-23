@@ -203,6 +203,7 @@ fn the_traced_kernels_read_the_rust_uniforms_and_workgroups() {
             offset_of!(TraceFrameUniforms, view_proj) as u32,
             offset_of!(TraceFrameUniforms, lights) as u32,
             offset_of!(TraceFrameUniforms, sky_turn) as u32,
+            offset_of!(TraceFrameUniforms, sky_ground) as u32,
             offset_of!(TraceFrameUniforms, cloud_shadow_gate) as u32,
             offset_of!(TraceFrameUniforms, cloud_params) as u32,
             offset_of!(TraceFrameUniforms, fog) as u32,

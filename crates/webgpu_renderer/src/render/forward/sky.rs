@@ -210,6 +210,17 @@ impl ForwardRenderer {
         })
     }
 
+    /// The radiance of the sunlit ground a photo sky stands over; none under the other skies, whose own is lit.
+    pub fn sky_ground(&self) -> Vec3 {
+        match self.sky_mode() {
+            SkyMode::Cubemap => {
+                let sun = self.light_color_intensity;
+                photo_sun::ground_light(self.light_dir_ambient.truncate(), sun.truncate() * sun.w)
+            }
+            _ => Vec3::ZERO,
+        }
+    }
+
     /// A cube map is loaded; without one the skybox is the procedural sky.
     pub fn skybox_loaded(&self) -> bool {
         self.sky.cubemap.is_some()

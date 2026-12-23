@@ -1,5 +1,6 @@
 //! Group 1 of the forward pipeline: the IBL maps, a loaded environment's, the computed sky's or the 1x1 fallbacks.
 
+use glam::Vec3;
 use wgpu::util::DeviceExt as _;
 
 use super::computed_sky::ComputedSky;
@@ -14,18 +15,22 @@ use crate::render::ibl::{BrdfLut, IblEnvironment, IblFallback};
 pub(super) struct IblUniforms {
     // x: enabled flag, y: highest prefiltered mip, z: intensity, w: the baked sky's yaw about up
     enabled_maxmip_intensity: [f32; 4],
+    // rgb: `ForwardRenderer::sky_ground` times the intensity
+    ground: [f32; 4],
 }
 
 impl IblUniforms {
     pub(super) fn disabled() -> Self {
         Self {
             enabled_maxmip_intensity: [0.0, 0.0, 1.0, 0.0],
+            ground: [0.0; 4],
         }
     }
 
-    pub(super) fn enabled(max_mip: f32, intensity: f32, sky_yaw: f32) -> Self {
+    pub(super) fn enabled(max_mip: f32, intensity: f32, sky_yaw: f32, ground: Vec3) -> Self {
         Self {
             enabled_maxmip_intensity: [1.0, max_mip, intensity, sky_yaw],
+            ground: (ground * intensity).extend(0.0).to_array(),
         }
     }
 }
@@ -124,6 +129,7 @@ impl ForwardRenderer {
                 environment.max_prefiltered_mip(),
                 self.ibl_intensity,
                 self.sky_yaw(),
+                self.sky_ground(),
             ),
             None => IblUniforms::disabled(),
         };
@@ -206,7 +212,8 @@ mod wgsl_layout {
     fn ibl_uniforms_matches_its_wgsl() {
         assert_matches_wgsl(
             &pod_layout!(IblUniforms {
-                enabled_maxmip_intensity
+                enabled_maxmip_intensity,
+                ground
             }),
             &wgsl("forward.wgsl"),
             "IblParams_std140_0",

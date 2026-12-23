@@ -22,6 +22,7 @@ from shader_model import (
     mul_mat_vec,
     normalize,
     pow_,
+    real,
     reflect,
     rmax,
     rmin,
@@ -335,14 +336,38 @@ def turn_about_up(d: Vec, yaw: Real) -> Vec:
     return Vec(c * d.x + t * d.z, d.y, c * d.z - t * d.x)
 
 
-def sky_ambient(s: Surface, baked: bool, sky_yaw: Real, energy: Vec) -> Vec:
+def share_below_horizon(height: Real, roughness: Real) -> Real:
+    sharpness = 0.5 * (1.0 / rmax(roughness * roughness, 1e-4) + sqrt(roughness))
+    return 0.5 - 0.5 * sharpness * height / sqrt(1.0 + (sharpness * sharpness - 1.0) * height * height)
+
+
+def lobe_below_horizon(height: float, roughness: float, steps: int = 4000) -> float:
+    """What share_below_horizon stands for: the integral over the lobe the prefilter takes, N = V = R, by N.L."""
+    flat, spread = math.sqrt(max(1.0 - height * height, 0.0)), max(roughness, 1e-3) ** 4
+    below = whole = 0.0
+    for step in range(steps):
+        share = (step + 0.5) / steps
+        along = 2.0 * (1.0 - share) / (1.0 + (spread - 1.0) * share) - 1.0
+        if along <= 0.0:
+            continue
+        across = math.sqrt(max(1.0 - along * along, 0.0)) * flat
+        # The ring of directions this far from R leaves the sky where its cosine about R falls under -along * height.
+        edge = along * height / max(across, 1e-12)
+        below += along * math.acos(min(max(edge, -1.0), 1.0)) / math.pi
+        whole += along
+    return below / whole
+
+
+def sky_ambient(s: Surface, baked: bool, sky_yaw: Real, ground: Vec, energy: Vec) -> Vec:
     if not baked:
         visit("analytic sky")
         return analytic_ambient(s, energy)
     visit("baked maps")
     n_dot_v = rmax(dot(s.n, s.v), 0.0)
-    irradiance = turn_about_up(s.n, sky_yaw) * 0.5 + 0.5
-    reflection = (turn_about_up(reflect(-s.v, s.n), sky_yaw) * 0.5 + 0.5) * (1.0 - 0.5 * s.roughness)
+    r = reflect(-s.v, s.n)
+    irradiance = turn_about_up(s.n, sky_yaw) * 0.5 + 0.5 + ground * share_below_horizon(s.n.y, real(1.0))
+    reflection = (turn_about_up(r, sky_yaw) * 0.5 + 0.5) * (1.0 - 0.5 * s.roughness)
+    reflection = reflection + ground * share_below_horizon(r.y, s.roughness)
     looked_up = Vec(0.5 * n_dot_v + 0.25, 0.1 * s.roughness)
     return ambient_split_sum(irradiance, reflection, s.albedo, s.metallic, s.f0, looked_up)
 

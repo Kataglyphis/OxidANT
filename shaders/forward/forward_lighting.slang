@@ -17,6 +17,7 @@ import volumetric_clouds;
 struct IblParams
 {
     float4 enabled_maxmip_intensity; // x: 1 with a baked environment, y: its top prefiltered mip, z: intensity, w: its yaw about up
+    float4 ground; // rgb: the sunlit ground's radiance under a photo sky, times the intensity, 0 where the bake holds a ground
 };
 
 [vk::binding(0, 1)] ConstantBuffer<IblParams> iblParams;
@@ -158,7 +159,7 @@ float3 ibl_ambient(SurfacePoint s, float3 v, float3 f0, float2 surfaceEnergy, fl
 {
     ForwardAmbientMaps maps;
     float3 ambient = sky_ambient(maps, iblParams.enabled_maxmip_intensity.x > 0.5, iblParams.enabled_maxmip_intensity.w,
-        s.n, v, s.albedo, s.metallic, s.roughness, f0, surfaceEnergy);
+        iblParams.ground.rgb, s.n, v, s.albedo, s.metallic, s.roughness, f0, surfaceEnergy);
     return frame.light_dir_ambient.w * s.occlusion * screenOcclusion * frame_cloud_ambient(s.position, s.n) * ambient;
 }
 

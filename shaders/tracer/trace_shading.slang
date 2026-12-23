@@ -31,6 +31,7 @@ struct TraceFrame
     float4x4 view_proj;      // world to clip, the raster's, so a hit's depth is the one raster writes
     uint4 lights;            // punctual light count, 1 when an environment is bound, the prefiltered map's top mip, sky.slang's mode
     float4 sky_turn;         // x: the photo sky's yaw about up, which turns its cube and its baked light; y: the sun's angular radius as a tangent, 0 for a hard sun
+    float4 sky_ground;       // rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground
     float4 cloud_shadow_gate; // x: 1 while the clouds shadow the sun, so the map holds this frame's bake
     CloudParams cloud_params; // the clouds as the raster's CloudFrame packs them
     FogParams fog;
@@ -173,8 +174,8 @@ struct TracerFogVolume : IFogVolume
 float3 traced_ambient(TracedSurface s, float3 v, float2 energy)
 {
     TracerAmbientMaps maps;
-    float3 ambient = sky_ambient(maps, traceFrame.lights.y != 0u, traceFrame.sky_turn.x, s.normal, v, s.albedo, s.metallic,
-        s.roughness, surface_f0(s.albedo, s.metallic), energy);
+    float3 ambient = sky_ambient(maps, traceFrame.lights.y != 0u, traceFrame.sky_turn.x, traceFrame.sky_ground.rgb, s.normal, v,
+        s.albedo, s.metallic, s.roughness, surface_f0(s.albedo, s.metallic), energy);
     float clouds = 1.0;
     if (traceFrame.cloud_shadow_gate.x >= 0.5)
     {
@@ -237,7 +238,8 @@ struct TracerScene : ITracedScene
     [ForceInline]
     float3 bounce_sky(float3 origin, float3 dir)
     {
-        float3 baked = tracerPrefiltered.SampleLevel(tracerIblSampler, turn_about_up(dir, traceFrame.sky_turn.x), 0.0).rgb;
+        float3 baked = tracerPrefiltered.SampleLevel(tracerIblSampler, turn_about_up(dir, traceFrame.sky_turn.x), 0.0).rgb
+                       + traceFrame.sky_ground.rgb * share_below_horizon(dir.y, 0.0);
         float3 sky = traceFrame.lights.y != 0u ? baked : sky_gradient(dir);
         if (traceFrame.cloud_shadow_gate.x >= 0.5)
         {

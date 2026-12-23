@@ -41,6 +41,7 @@ struct TraceFrame_std140_0
     @align(16) view_proj_0 : _MatrixStorage_float4x4_ColMajorstd140_0,
     @align(16) lights_0 : vec4<u32>,
     @align(16) sky_turn_0 : vec4<f32>,
+    @align(16) sky_ground_0 : vec4<f32>,
     @align(16) cloud_shadow_gate_0 : vec4<f32>,
     @align(16) cloud_params_0 : CloudParams_std140_0,
     @align(16) fog_0 : FogParams_std140_0,
@@ -1623,6 +1624,12 @@ fn drawn_sky_0( mode_3 : f32,  image_0 : vec3<f32>,  dir_8 : vec3<f32>,  light_d
     return hdr_safe_0(sky_gradient_0(dir_8) + sun_disk_0(dir_8, light_dir_1, sun_intensity_0));
 }
 
+fn share_below_horizon_0( height_0 : f32,  roughness_7 : f32) -> f32
+{
+    var sharpness_0 : f32 = 0.5f * (1.0f / max(roughness_7 * roughness_7, 0.00009999999747379f) + sqrt(roughness_7));
+    return 0.5f - 0.5f * sharpness_0 * height_0 / sqrt(1.0f + (sharpness_0 * sharpness_0 - 1.0f) * height_0 * height_0);
+}
+
 fn cloud_unpack_1( scene_1 : ptr<function, CloudParams_std140_0>) -> Clouds_0
 {
     var cloud_5 : Clouds_0;
@@ -1712,7 +1719,7 @@ fn path_miss_0( origin_7 : vec3<f32>,  dir_10 : vec3<f32>,  bounce_0 : u32) -> v
         }
         else
         {
-            var baked_0 : vec3<f32> = (textureSampleLevel((tracerPrefiltered_0), (tracerIblSampler_0), (turn_about_up_0(dir_10, traceFrame_0.sky_turn_0.x)), (0.0f))).xyz;
+            var baked_0 : vec3<f32> = (textureSampleLevel((tracerPrefiltered_0), (tracerIblSampler_0), (turn_about_up_0(dir_10, traceFrame_0.sky_turn_0.x)), (0.0f))).xyz + traceFrame_0.sky_ground_0.xyz * vec3<f32>(share_below_horizon_0(dir_10.y, 0.0f));
             if((traceFrame_0.lights_0.y) != u32(0))
             {
                 sky_2 = baked_0;
@@ -1734,7 +1741,7 @@ fn path_miss_0( origin_7 : vec3<f32>,  dir_10 : vec3<f32>,  bounce_0 : u32) -> v
     return sky_2;
 }
 
-fn TracedSurface_x24init_0( position_8 : vec3<f32>,  face_normal_1 : vec3<f32>,  normal_2 : vec3<f32>,  albedo_5 : vec3<f32>,  emissive_3 : vec3<f32>,  metallic_5 : f32,  roughness_7 : f32,  occlusion_1 : f32,  unlit_1 : bool) -> TracedSurface_0
+fn TracedSurface_x24init_0( position_8 : vec3<f32>,  face_normal_1 : vec3<f32>,  normal_2 : vec3<f32>,  albedo_5 : vec3<f32>,  emissive_3 : vec3<f32>,  metallic_5 : f32,  roughness_8 : f32,  occlusion_1 : f32,  unlit_1 : bool) -> TracedSurface_0
 {
     var _S103 : TracedSurface_0;
     _S103.position_0 = position_8;
@@ -1743,7 +1750,7 @@ fn TracedSurface_x24init_0( position_8 : vec3<f32>,  face_normal_1 : vec3<f32>, 
     _S103.albedo_0 = albedo_5;
     _S103.emissive_0 = emissive_3;
     _S103.metallic_0 = metallic_5;
-    _S103.roughness_0 = roughness_7;
+    _S103.roughness_0 = roughness_8;
     _S103.occlusion_0 = occlusion_1;
     _S103.unlit_0 = unlit_1;
     return _S103;
@@ -1812,14 +1819,14 @@ fn fog_sky_distance_0( fog_3 : Fog_0) -> f32
     return 1.0e+06f / fog_3.inverse_height_0;
 }
 
-fn fog_air_0( height_0 : f32) -> f32
+fn fog_air_0( height_1 : f32) -> f32
 {
-    return exp(- max(height_0, 0.0f));
+    return exp(- max(height_1, 0.0f));
 }
 
-fn fog_air_below_0( height_1 : f32) -> f32
+fn fog_air_below_0( height_2 : f32) -> f32
 {
-    return min(height_1, 0.0f) - fog_air_0(height_1);
+    return min(height_2, 0.0f) - fog_air_0(height_2);
 }
 
 fn fog_optical_depth_0( fog_4 : Fog_0,  rise_0 : f32,  distance_2 : f32) -> f32
@@ -1846,16 +1853,16 @@ fn fog_distance_0( fog_5 : Fog_0,  rise_1 : f32,  depth_0 : f32) -> f32
         return depth_0 / max(fog_5.density_0 * fog_air_0(fog_5.eye_height_0 + 0.5f * climb_1), 1.00000000317107685e-30f);
     }
     var below_0 : f32 = fog_air_below_0(fog_5.eye_height_0) + depth_0 * rise_in_heights_0 / fog_5.density_0;
-    var height_2 : f32;
+    var height_3 : f32;
     if(below_0 < -1.0f)
     {
-        height_2 = below_0 + 1.0f;
+        height_3 = below_0 + 1.0f;
     }
     else
     {
-        height_2 = - log(max(- below_0, 1.00000000317107685e-30f));
+        height_3 = - log(max(- below_0, 1.00000000317107685e-30f));
     }
-    return (height_2 - fog_5.eye_height_0) / rise_in_heights_0;
+    return (height_3 - fog_5.eye_height_0) / rise_in_heights_0;
 }
 
 fn fog_drawn_distance_0( fog_6 : Fog_0,  rise_2 : f32,  distance_3 : f32,  u_4 : f32) -> f32
@@ -2199,10 +2206,10 @@ fn shade_hit_0( ray_6 : TraceRay_0,  hit_5 : TraceHit_0) -> TracedSurface_0
     return o_11;
 }
 
-fn ggx_energy_coordinates_0( n_dot_v_2 : f32,  roughness_8 : f32) -> vec2<f32>
+fn ggx_energy_coordinates_0( n_dot_v_2 : f32,  roughness_9 : f32) -> vec2<f32>
 {
     var low_0 : vec2<f32> = vec2<f32>(pow(0.00009999999747379f, 0.3333333432674408f), sqrt(0.04500000178813934f));
-    return (vec2<f32>(pow(clamp(n_dot_v_2, 0.00009999999747379f, 1.0f), 0.3333333432674408f), sqrt(clamp(roughness_8, 0.04500000178813934f, 1.0f))) - low_0) / (vec2<f32>(1.0f) - low_0);
+    return (vec2<f32>(pow(clamp(n_dot_v_2, 0.00009999999747379f, 1.0f), 0.3333333432674408f), sqrt(clamp(roughness_9, 0.04500000178813934f, 1.0f))) - low_0) / (vec2<f32>(1.0f) - low_0);
 }
 
 fn ggx_energy_weights_0( f_1 : f32) -> vec4<f32>
@@ -2255,9 +2262,9 @@ fn ggx_energy_fit_0( t_6 : vec2<f32>) -> vec2<f32>
     return e_1;
 }
 
-fn ggx_energy_0( n_dot_v_3 : f32,  roughness_9 : f32) -> vec2<f32>
+fn ggx_energy_0( n_dot_v_3 : f32,  roughness_10 : f32) -> vec2<f32>
 {
-    return ggx_energy_fit_0(ggx_energy_coordinates_0(n_dot_v_3, roughness_9));
+    return ggx_energy_fit_0(ggx_energy_coordinates_0(n_dot_v_3, roughness_10));
 }
 
 struct Bounce_0
@@ -2327,23 +2334,23 @@ fn ggx_visible_normal_pdf_0( n_dot_v_5 : f32,  n_dot_h_2 : f32,  alpha_2 : f32) 
     return a2_1 / (3.14159274101257324f * d_3 * d_3) * (2.0f * n_dot_v_5 / (n_dot_v_5 + sqrt(a2_1 + (1.0f - a2_1) * n_dot_v_5 * n_dot_v_5))) / (4.0f * n_dot_v_5);
 }
 
-fn smith_k_sampled_0( roughness_10 : f32) -> f32
+fn smith_k_sampled_0( roughness_11 : f32) -> f32
 {
-    var _S151 : f32 = max(roughness_10, 0.04500000178813934f);
+    var _S151 : f32 = max(roughness_11, 0.04500000178813934f);
     return _S151 * _S151 / 2.0f;
 }
 
-fn brdf_sampled_0( n_7 : vec3<f32>,  v_14 : vec3<f32>,  l_8 : vec3<f32>,  albedo_7 : vec3<f32>,  metallic_7 : f32,  roughness_11 : f32,  f0_7 : vec3<f32>,  energy_9 : vec2<f32>) -> vec3<f32>
+fn brdf_sampled_0( n_7 : vec3<f32>,  v_14 : vec3<f32>,  l_8 : vec3<f32>,  albedo_7 : vec3<f32>,  metallic_7 : f32,  roughness_12 : f32,  f0_7 : vec3<f32>,  energy_9 : vec2<f32>) -> vec3<f32>
 {
-    return brdf_smith_k_0(n_7, v_14, l_8, albedo_7, metallic_7, roughness_11, f0_7, vec3<f32>(1.0f), smith_k_sampled_0(roughness_11), energy_9);
+    return brdf_smith_k_0(n_7, v_14, l_8, albedo_7, metallic_7, roughness_12, f0_7, vec3<f32>(1.0f), smith_k_sampled_0(roughness_12), energy_9);
 }
 
-fn sample_bounce_0( n_8 : vec3<f32>,  face_normal_2 : vec3<f32>,  v_15 : vec3<f32>,  albedo_8 : vec3<f32>,  metallic_8 : f32,  roughness_12 : f32,  energy_10 : vec2<f32>,  rng_8 : ptr<function, PathRng_0>) -> Bounce_0
+fn sample_bounce_0( n_8 : vec3<f32>,  face_normal_2 : vec3<f32>,  v_15 : vec3<f32>,  albedo_8 : vec3<f32>,  metallic_8 : f32,  roughness_13 : f32,  energy_10 : vec2<f32>,  rng_8 : ptr<function, PathRng_0>) -> Bounce_0
 {
     var f0_8 : vec3<f32> = surface_f0_0(albedo_8, metallic_8);
     var _S152 : f32 = max(dot(n_8, v_15), 0.00009999999747379f);
     var specular_1 : f32 = specular_lobe_probability_0(albedo_8, metallic_8, f0_8, _S152);
-    var alpha_3 : f32 = roughness_12 * roughness_12;
+    var alpha_3 : f32 = roughness_13 * roughness_13;
     var t_8 : vec3<f32>;
     var b_9 : vec3<f32>;
     orthonormal_basis_1(n_8, &(t_8), &(b_9));
@@ -2399,7 +2406,7 @@ fn sample_bounce_0( n_8 : vec3<f32>,  face_normal_2 : vec3<f32>,  v_15 : vec3<f3
     {
         return o_12;
     }
-    o_12.weight_1 = brdf_sampled_0(n_8, v_15, o_12.direction_8, albedo_8, metallic_8, roughness_12, f0_8, energy_10) / vec3<f32>(max(specular_1 * ggx_visible_normal_pdf_0(_S152, max(dot(n_8, normalize(v_15 + o_12.direction_8)), 0.0f), alpha_3) + (1.0f - specular_1) * n_dot_l_2 / 3.14159274101257324f, 9.99999997475242708e-07f));
+    o_12.weight_1 = brdf_sampled_0(n_8, v_15, o_12.direction_8, albedo_8, metallic_8, roughness_13, f0_8, energy_10) / vec3<f32>(max(specular_1 * ggx_visible_normal_pdf_0(_S152, max(dot(n_8, normalize(v_15 + o_12.direction_8)), 0.0f), alpha_3) + (1.0f - specular_1) * n_dot_l_2 / 3.14159274101257324f, 9.99999997475242708e-07f));
     return o_12;
 }
 
@@ -2598,9 +2605,9 @@ fn fogged_0( fog_10 : Fog_0,  color_2 : vec3<f32>,  position_13 : vec3<f32>) -> 
     return hdr_safe_0(color_2 * vec3<f32>(left_1) + fog_10.sky_3 * vec3<f32>((1.0f - left_1)) + fog_glow_0(fog_10, dir_13) * vec3<f32>((sunlit_0 * (1.0f - left_within_0) + left_within_0 - left_1)));
 }
 
-fn TracerAmbientMaps_energy_0( nDotV_0 : f32,  roughness_13 : f32) -> vec2<f32>
+fn TracerAmbientMaps_energy_0( nDotV_0 : f32,  roughness_14 : f32) -> vec2<f32>
 {
-    return (textureSampleLevel((tracerBrdfLut_0), (tracerIblSampler_0), (vec2<f32>(nDotV_0, roughness_13)), (0.0f))).xy;
+    return (textureSampleLevel((tracerBrdfLut_0), (tracerIblSampler_0), (vec2<f32>(nDotV_0, roughness_14)), (0.0f))).xy;
 }
 
 fn TracerAmbientMaps_irradiance_0( n_9 : vec3<f32>) -> vec3<f32>
@@ -2608,9 +2615,9 @@ fn TracerAmbientMaps_irradiance_0( n_9 : vec3<f32>) -> vec3<f32>
     return (textureSampleLevel((tracerIrradiance_0), (tracerIblSampler_0), (n_9), (0.0f))).xyz;
 }
 
-fn TracerAmbientMaps_reflection_0( r_3 : vec3<f32>,  roughness_14 : f32) -> vec3<f32>
+fn TracerAmbientMaps_reflection_0( r_3 : vec3<f32>,  roughness_15 : f32) -> vec3<f32>
 {
-    return (textureSampleLevel((tracerPrefiltered_0), (tracerIblSampler_0), (r_3), (roughness_14 * f32(traceFrame_0.lights_0.z)))).xyz;
+    return (textureSampleLevel((tracerPrefiltered_0), (tracerIblSampler_0), (r_3), (roughness_15 * f32(traceFrame_0.lights_0.z)))).xyz;
 }
 
 fn ambient_split_sum_0( irradiance_0 : vec3<f32>,  reflection_0 : vec3<f32>,  albedo_9 : vec3<f32>,  metallic_9 : f32,  f0_9 : vec3<f32>,  energy_12 : vec2<f32>) -> vec3<f32>
@@ -2625,19 +2632,20 @@ fn hemisphere_irradiance_0( n_10 : vec3<f32>) -> vec3<f32>
     return mix(vec3<f32>(0.18000000715255737f, 0.15999999642372131f, 0.15000000596046448f) * vec3<f32>(0.69999998807907104f), mix(vec3<f32>(0.55000001192092896f, 0.62000000476837158f, 0.72000002861022949f), vec3<f32>(0.09000000357627869f, 0.15999999642372131f, 0.34999999403953552f), vec3<f32>(pow(clamp(_S173, 0.0f, 1.0f), 0.69999998807907104f))), vec3<f32>(clamp(_S173 * 0.5f + 0.5f, 0.0f, 1.0f)));
 }
 
-fn analytic_ambient_0( n_11 : vec3<f32>,  v_17 : vec3<f32>,  albedo_10 : vec3<f32>,  metallic_10 : f32,  roughness_15 : f32,  f0_10 : vec3<f32>,  energy_13 : vec2<f32>) -> vec3<f32>
+fn analytic_ambient_0( n_11 : vec3<f32>,  v_17 : vec3<f32>,  albedo_10 : vec3<f32>,  metallic_10 : f32,  roughness_16 : f32,  f0_10 : vec3<f32>,  energy_13 : vec2<f32>) -> vec3<f32>
 {
     var irradiance_1 : vec3<f32> = hemisphere_irradiance_0(n_11);
-    return ambient_split_sum_0(irradiance_1, mix(sky_gradient_0(reflect((vec3<f32>(0) - v_17), n_11)), irradiance_1, vec3<f32>((roughness_15 * roughness_15))), albedo_10, metallic_10, f0_10, energy_13);
+    return ambient_split_sum_0(irradiance_1, mix(sky_gradient_0(reflect((vec3<f32>(0) - v_17), n_11)), irradiance_1, vec3<f32>((roughness_16 * roughness_16))), albedo_10, metallic_10, f0_10, energy_13);
 }
 
-fn sky_ambient_0( baked_1 : bool,  sky_yaw_0 : f32,  n_12 : vec3<f32>,  v_18 : vec3<f32>,  albedo_11 : vec3<f32>,  metallic_11 : f32,  roughness_16 : f32,  f0_11 : vec3<f32>,  surfaceEnergy_0 : vec2<f32>) -> vec3<f32>
+fn sky_ambient_0( baked_1 : bool,  sky_yaw_0 : f32,  ground_0 : vec3<f32>,  n_12 : vec3<f32>,  v_18 : vec3<f32>,  albedo_11 : vec3<f32>,  metallic_11 : f32,  roughness_17 : f32,  f0_11 : vec3<f32>,  surfaceEnergy_0 : vec2<f32>) -> vec3<f32>
 {
     if(baked_1)
     {
-        return ambient_split_sum_0(TracerAmbientMaps_irradiance_0(turn_about_up_0(n_12, sky_yaw_0)), TracerAmbientMaps_reflection_0(turn_about_up_0(reflect((vec3<f32>(0) - v_18), n_12), sky_yaw_0), roughness_16), albedo_11, metallic_11, f0_11, TracerAmbientMaps_energy_0(max(dot(n_12, v_18), 0.0f), roughness_16));
+        var r_4 : vec3<f32> = reflect((vec3<f32>(0) - v_18), n_12);
+        return ambient_split_sum_0(TracerAmbientMaps_irradiance_0(turn_about_up_0(n_12, sky_yaw_0)) + ground_0 * vec3<f32>(share_below_horizon_0(n_12.y, 1.0f)), TracerAmbientMaps_reflection_0(turn_about_up_0(r_4, sky_yaw_0), roughness_17) + ground_0 * vec3<f32>(share_below_horizon_0(r_4.y, roughness_17)), albedo_11, metallic_11, f0_11, TracerAmbientMaps_energy_0(max(dot(n_12, v_18), 0.0f), roughness_17));
     }
-    return analytic_ambient_0(n_12, v_18, albedo_11, metallic_11, roughness_16, f0_11, surfaceEnergy_0);
+    return analytic_ambient_0(n_12, v_18, albedo_11, metallic_11, roughness_17, f0_11, surfaceEnergy_0);
 }
 
 fn tile_pixel_0( thread_0 : vec2<u32>,  pixel_0 : ptr<function, vec2<u32>>) -> bool
@@ -2842,9 +2850,9 @@ fn cloud_unpack_3( scene_3 : ptr<function, CloudParams_std140_0>) -> Clouds_0
     return cloud_9;
 }
 
-fn cloud_corner_share_0( corner_2 : vec2<f32>,  height_3 : f32) -> f32
+fn cloud_corner_share_0( corner_2 : vec2<f32>,  height_4 : f32) -> f32
 {
-    var reach_1 : vec2<f32> = sqrt(corner_2 * corner_2 + vec2<f32>((height_3 * height_3)));
+    var reach_1 : vec2<f32> = sqrt(corner_2 * corner_2 + vec2<f32>((height_4 * height_4)));
     var slope_0 : vec2<f32> = corner_2 / reach_1;
     return (slope_0.x * atan(corner_2.y / reach_1.x) + slope_0.y * atan(corner_2.x / reach_1.y)) / 6.28318548202514648f;
 }
@@ -2897,7 +2905,7 @@ fn cloud_ambient_transmittance_0( cloud_10 : Clouds_0,  toLight_5 : vec3<f32>,  
 
 fn traced_ambient_0( s_16 : TracedSurface_0,  v_21 : vec3<f32>,  energy_15 : vec2<f32>) -> vec3<f32>
 {
-    var _S197 : vec3<f32> = sky_ambient_0((traceFrame_0.lights_0.y) != u32(0), traceFrame_0.sky_turn_0.x, s_16.normal_0, v_21, s_16.albedo_0, s_16.metallic_0, s_16.roughness_0, surface_f0_0(s_16.albedo_0, s_16.metallic_0), energy_15);
+    var _S197 : vec3<f32> = sky_ambient_0((traceFrame_0.lights_0.y) != u32(0), traceFrame_0.sky_turn_0.x, traceFrame_0.sky_ground_0.xyz, s_16.normal_0, v_21, s_16.albedo_0, s_16.metallic_0, s_16.roughness_0, surface_f0_0(s_16.albedo_0, s_16.metallic_0), energy_15);
     var clouds_0 : f32;
     if((traceFrame_0.cloud_shadow_gate_0.x) >= 0.5f)
     {

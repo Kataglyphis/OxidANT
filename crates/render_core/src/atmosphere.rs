@@ -12,6 +12,7 @@ use std::ops::RangeInclusive;
 
 use glam::{Vec3, Vec3A};
 
+pub use air::GROUND_ALBEDO;
 use air::{Air, Depths, Level};
 use sky_view::{SkyView, EYE};
 pub use sky_view::{HORIZON_DIP, SKY_VIEW_HEIGHT, SKY_VIEW_WIDTH};

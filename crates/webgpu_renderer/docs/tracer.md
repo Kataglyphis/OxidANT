@@ -235,7 +235,7 @@ the computed sky and its sun, the navy with the skybox off, or the procedural sk
 sky's light as the raster's ambient term does: the IBL's prefiltered map at its sharpest level, or
 the gradient without one, times the ambient strength (`light_dir_ambient.w`) and the environment's
 intensity, without the disk, which NEE brings: the bake leaves a photo's or an `.hdr`'s own sun out
-(`shaders/common/sun_mask.slang`).
+(`shaders/common/sun_mask.slang`). Under a photo it finds the sunlit ground too.
 So the path tracer lights a scene as raster does, plus the bounces and the sky's occlusion. The
 environment is sampled only where a bounce happens to miss, with no importance sampling, so a small
 bright sun in an `.hdr` converges slowly.

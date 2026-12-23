@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-23, light off the ground under a photo sky)
+
+- **A photo sky stands over a sunlit ground**, as the computed one does: albedo 0.3 under the scene's Sun, scaled by
+  Ambient with the rest of the sky (`render_core::photo_sun::ground_light`, `ambient.slang`'s `share_below_horizon`).
+  Undersides were nearly black, since a photo's own ground is dark. Every mode takes it.
+- `skybox::photo_sky_ground` hands it to the C++ engine.
+
 ### Fixed (2026-12-22, the Linux lane tests again)
 
 - The Linux lane runs the unit, integration and doc tests before the browser's wasm checks. The tokenizer check fails

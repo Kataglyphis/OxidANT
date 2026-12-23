@@ -1,9 +1,11 @@
-//! The photo sky's sun: `sun_mask.slang`'s search run on the CPU over the decoded faces, and the yaw that turns the sky under it.
+//! The photo sky under the scene's Sun: `sun_mask.slang`'s search for the photo's own, run on the CPU over the decoded
+//! faces, the yaw that turns the sky under the light, and the ground that light falls on.
 
 use std::f32::consts::{PI, TAU};
 
 use glam::Vec3;
 
+use crate::atmosphere::GROUND_ALBEDO;
 use crate::color::{aces_tonemap_inverse, srgb_to_linear};
 
 /// The environment the search reads: the bake's 128-texel cube, as `ENV_SIZE`.
@@ -247,6 +249,13 @@ pub fn sky_yaw(photo_sun: Vec3, light_towards: Vec3) -> f32 {
     (yaw + PI).rem_euclid(TAU) - PI
 }
 
+/// The radiance of level ground under `sunlight` from `towards_sun`, of any length: what a photo sky, whose own ground
+/// is as dark whatever the Sun does, lights a scene with from below. The computed sky's table holds the same ground.
+pub fn ground_light(towards_sun: Vec3, sunlight: Vec3) -> Vec3 {
+    let height = towards_sun.normalize_or_zero().y.max(0.0);
+    sunlight * height * (GROUND_ALBEDO / PI)
+}
+
 /// The cube direction a drawn direction looks up once the sky turns by `yaw`, as `sky.slang` turns it.
 pub fn turn_about_up(dir: Vec3, yaw: f32) -> Vec3 {
     let (sin, cos) = yaw.sin_cos();
@@ -262,6 +271,7 @@ mod tests {
     use glam::Vec2;
 
     use super::*;
+    use crate::atmosphere::{Atmosphere, SkyInputs};
 
     struct DiskSky {
         sky: Vec3,
@@ -401,5 +411,42 @@ mod tests {
         let drawn_flat = Vec2::new(drawn.x, drawn.z).normalize();
         let light_flat = Vec2::new(light.x, light.z).normalize();
         assert!(drawn_flat.dot(light_flat) > 0.999_99);
+    }
+
+    #[test]
+    fn the_ground_sends_back_its_share_of_the_light_that_falls_on_it() {
+        let sunlight = Vec3::new(5.0, 4.0, 2.0);
+        let overhead = ground_light(Vec3::Y * 7.0, sunlight);
+        assert!((overhead - sunlight * 0.3 / PI).length() < 1e-6);
+        let at_30_degrees = ground_light(Vec3::new(3.0_f32.sqrt(), 1.0, 0.0), sunlight);
+        assert!((at_30_degrees - 0.5 * overhead).length() < 1e-6);
+        assert_eq!(
+            ground_light(Vec3::new(1.0, -0.2, 0.0), sunlight),
+            Vec3::ZERO,
+            "a set Sun"
+        );
+        assert_eq!(
+            ground_light(Vec3::ZERO, sunlight),
+            Vec3::ZERO,
+            "no direction"
+        );
+    }
+
+    /// The computed sky draws this ground and what the sky itself lights it with, which is blue.
+    #[test]
+    fn the_computed_sky_stands_over_the_same_ground() {
+        let towards_sun = Vec3::new(0.5, 0.8, 0.3);
+        let sky = Atmosphere::new(&SkyInputs {
+            haze: 0.0,
+            towards_sun,
+            light: Vec3::splat(5.0),
+        });
+        let ground = ground_light(towards_sun, sky.sunlight());
+        let drawn = sky.radiance(Vec3::NEG_Y, towards_sun) / ground;
+        assert!((1.0..1.1).contains(&drawn.x), "in red {drawn}");
+        assert!(
+            (1.0..1.5).contains(&drawn.z) && drawn.z > drawn.x,
+            "in blue {drawn}"
+        );
     }
 }

@@ -281,7 +281,9 @@ def evaluate_ambient(i: Values) -> dict[str, list[float]]:
         "ambient_split_sum": flat(sm.ambient_split_sum(
             sm.vec3(i["irradiance"]), sm.vec3(i["reflection"]), s.albedo, s.metallic, s.f0, energy)),
         "analytic_ambient": flat(sm.analytic_ambient(s, energy)),
-        "sky_ambient": flat(sl.sky_ambient(s, word(i, "baked") != 0, one(i, "sky_yaw"), energy)),
+        "sky_ambient": flat(sl.sky_ambient(
+            s, word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]), energy)),
+        "share_below_horizon": [sl.lobe_below_horizon(i["n"][1], i["roughness"][0])],
     }
 
 
@@ -550,9 +552,9 @@ def ambient_cases() -> list[tuple[str, Values]]:
     base: Values = {
         "n": [0.0, 1.0, 0.0], "v": unit(0.3, 0.8, 0.5), "albedo": [0.8, 0.6, 0.4], "metallic": [0.0],
         "roughness": [0.5], "f0": [0.04, 0.04, 0.04], "energy": [0.6, 0.05], "irradiance": [0.3, 0.4, 0.6],
-        "reflection": [0.5, 0.6, 0.7], "baked": [0], "sky_yaw": [0.0],
+        "reflection": [0.5, 0.6, 0.7], "baked": [0], "sky_yaw": [0.0], "ground": [0.0, 0.0, 0.0],
     }
-    gold = [1.0, 0.766, 0.336]
+    gold, lit = [1.0, 0.766, 0.336], [0.4, 0.35, 0.3]
     rows: list[tuple[str, Values]] = [
         ("ground, its reflection above the horizon", {}),
         ("a face turned down sees the ground and reflects it", {"n": [0.0, -1.0, 0.0], "v": unit(0.2, -0.7, 0.4)}),
@@ -574,6 +576,19 @@ def ambient_cases() -> list[tuple[str, Values]]:
         ("a tilted mirror under a sky turned back", {
             "baked": [1], "n": unit(0.9, 0.1, -0.4), "v": unit(0.6, -0.2, 0.2), "roughness": [0.1], "sky_yaw": [-0.7]}),
         ("a yaw leaves the analytic sky alone", {"sky_yaw": [2.1]}),
+        ("the analytic sky has a ground of its own", {"n": [1.0, 0.0, 0.0], "v": unit(0.9, 0.1, 0.4), "ground": lit}),
+        ("a wall takes half of the ground's light", {
+            "baked": [1], "n": [1.0, 0.0, 0.0], "v": unit(0.9, 0.2, 0.4), "ground": lit, "sky_yaw": [0.4]}),
+        ("a face turned down takes all of it", {
+            "baked": [1], "n": [0.0, -1.0, 0.0], "v": unit(0.2, -0.7, 0.4), "ground": lit, "roughness": [1.0]}),
+        ("a floor takes none, and a smooth one mirrors none", {"baked": [1], "ground": lit, "roughness": [0.05]}),
+        ("a smooth wall seen from above mirrors the ground alone", {
+            "baked": [1], "n": [0.0, 0.0, 1.0], "v": unit(0.3, 0.5, 0.8), "ground": lit, "roughness": [0.0]}),
+        ("a rough gold wall mirrors part of it", {
+            "baked": [1], "n": unit(0.8, 0.45, 0.4), "v": unit(0.6, 0.5, 0.5), "albedo": gold, "metallic": [1.0],
+            "f0": gold, "roughness": [0.5], "ground": lit}),
+        ("a lobe a little below the horizon, where the fit is worst", {
+            "baked": [1], "n": unit(0.8, -0.6, 0.0), "v": unit(0.9, -0.3, 0.3), "roughness": [0.45], "ground": lit}),
     ]
     draw = Draw(9)
     for index in range(6):
@@ -582,7 +597,7 @@ def ambient_cases() -> list[tuple[str, Values]]:
             "n": n, "v": draw.direction(n), "albedo": draw.nums(0.0, 1.0), "metallic": [draw.num(0.0, 1.0)],
             "roughness": [draw.num(0.05, 1.0)], "f0": draw.nums(0.02, 1.0),
             "energy": [draw.num(0.05, 0.95), draw.num(0.0, 0.1)], "irradiance": draw.nums(0.0, 2.0),
-            "reflection": draw.nums(0.0, 4.0), "baked": [index % 2]}))
+            "reflection": draw.nums(0.0, 4.0), "baked": [index % 2], "ground": draw.nums(0.0, 1.0)}))
     return merged(base, rows)
 
 
@@ -683,8 +698,11 @@ MODULES = [
         out("camera_ray_through_pixel.direction_error", 3, (1e-5, 0.0)),
     ], evaluate_camera_ray, camera_ray_cases()),
     Module("ambient", ports(
-        "n:3 v:3 albedo:3 metallic roughness f0:3 energy:2 irradiance:3 reflection:3 baked/u32 sky_yaw"), [
+        "n:3 v:3 albedo:3 metallic roughness f0:3 energy:2 irradiance:3 reflection:3 baked/u32 sky_yaw "
+        "ground:3"), [
         out("ambient_split_sum", 3, SMOOTH), out("analytic_ambient", 3, CHAINED), out("sky_ambient", 3, CHAINED),
+        # Against the integral, which the shader's fit meets to a hundredth.
+        out("share_below_horizon", 1, (0.01, 0.0)),
     ], evaluate_ambient, ambient_cases(), {"sky side", "ground side", "gain floor", "baked maps", "analytic sky"}),
     Module("gltf_material", ports(
         "uv:2 row0:3 row1:3 v:3 fallback:3 texel:3 scale normal:3 tangent:4 tangent_normal:3 front_face/u32 "

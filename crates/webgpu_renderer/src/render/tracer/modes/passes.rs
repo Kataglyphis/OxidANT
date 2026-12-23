@@ -38,6 +38,8 @@ pub struct TraceFrameUniforms {
     /// x: the photo sky's yaw about up, which turns its cube and its baked light, as in the raster passes; y: the tangent
     /// of the sun's angular radius, 0 for a hard sun.
     pub sky_turn: [f32; 4],
+    /// rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground.
+    pub sky_ground: [f32; 4],
     /// x: 1 while the clouds shadow the sun, so [`TraceLights::cloud_shadow`] holds this frame's bake.
     pub cloud_shadow_gate: [f32; 4],
     /// The clouds as the cloud march packs them, which `cloud_unpack` reads in the shader.
@@ -601,6 +603,7 @@ mod wgsl_layout {
                 view_proj,
                 lights,
                 sky_turn,
+                sky_ground,
                 cloud_shadow_gate,
                 cloud_params,
                 fog

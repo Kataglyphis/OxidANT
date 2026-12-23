@@ -32,7 +32,7 @@ const BRIDGE_FILES: [&str; 14] = [
 ];
 
 /// Everything C++ can call, over every file.
-const BRIDGED_FUNCTIONS: [&str; 60] = [
+const BRIDGED_FUNCTIONS: [&str; 61] = [
     "advanced",
     "another",
     "begin",
@@ -67,6 +67,7 @@ const BRIDGED_FUNCTIONS: [&str; 60] = [
     "orbit_reach",
     "oxidant_version",
     "part_poses",
+    "photo_sky_ground",
     "photo_sky_yaw",
     "pose",
     "posed_lights",

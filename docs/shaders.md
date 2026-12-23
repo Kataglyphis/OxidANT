@@ -78,12 +78,21 @@ and kept a glossy surface's glint inside the sun's shadow (`forward_ambient.rs`'
 `the_analytic_ambient_adds_the_sky_and_no_sun`). `sky_ambient<M : IAmbientMaps>` takes one or the other on a
 uniform flag: the split sum over a renderer's baked irradiance, prefiltered map and table, which it reads through
 `IAmbientMaps`, else `analytic_ambient`. Its `sky_yaw` turns the maps' lookups as `sky.slang` turns the drawn photo, so
-the baked light follows the sun without a new bake. `forward_lighting.slang`'s `ibl_ambient` and the tracer's
-`traced_ambient` call it over their own bindings and scale it by the ambient strength and the occlusion;
+the baked light follows the sun without a new bake.
+
+Its `ground` is what lies under a photo sky. A photo's own ground is dark whatever the Sun does. So
+`render_core::photo_sun::ground_light` lights one of albedo 0.3 with the scene's Sun. The computed sky's table holds the
+same ground. A surface takes the part of its lobes that looks below the horizon (`share_below_horizon`). For the diffuse
+lobe that is `(1 - n.y) / 2`. For the reflection it is a fit to the prefilter's GGX lobe, within 0.01 of the integral that
+`ambient.json` holds. The rule does not know what stands on the ground, so a wall in its own building's shade takes this
+light too. Between tall walls the shade is therefore lighter than the path tracer's. The clouds and the fog take none.
+
+`forward_lighting.slang`'s `ibl_ambient` and the tracer's
+`traced_ambient` call `sky_ambient` over their own bindings and scale it by the ambient strength and the occlusion;
 BeschleunigerBallett's forward, deferred and closest-hit shaders call it over the maps its `AmbientMaps` bakes from the
 drawn skybox with `ibl.slang` (its `fs_skybox_to_cube`, `fs_find_sun` and `vs_vulkan_fullscreen` are SPIR-V for that bake), scaled by
-the Sun's ambient, after the sun's shadow. Both path tracers get the sky through their bounces' misses. The copy
-gate fails a second definition of either function.
+the Sun's ambient, after the sun's shadow. Both path tracers get the sky and the ground through their bounces' misses.
+The copy gate fails a second definition of these functions.
 
 `shaders/sky/sky.slang` is the sky both renderers draw into their HDR target, tonemapped with
 the scene. The C++ renderer compiles `vs_vulkan_main` and `fs_main` to SPIR-V and fills

@@ -36,10 +36,12 @@ void ambient_test_main(uint3 tid : SV_DispatchThreadID)
     float3 reflection = inputs.f32x3();
     bool baked = inputs.u32() != 0u;
     float sky_yaw = inputs.f32();
+    float3 ground = inputs.f32x3();
     EchoMaps maps;
 
     VectorOutputs outputs = vector_outputs(tid.x);
     outputs.put(ambient_split_sum(irradiance, reflection, albedo, metallic, f0, energy));
     outputs.put(analytic_ambient(n, v, albedo, metallic, roughness, f0, energy));
-    outputs.put(sky_ambient(maps, baked, sky_yaw, n, v, albedo, metallic, roughness, f0, energy));
+    outputs.put(sky_ambient(maps, baked, sky_yaw, ground, n, v, albedo, metallic, roughness, f0, energy));
+    outputs.put(share_below_horizon(n.y, roughness));
 }
