@@ -39,6 +39,7 @@ jobs:
       cache-lane: riscv64-cargo
       cache-mounts: 'cargo-home:/tmp/cargo-home sccache:/var/cache/sccache'
       cache-env: 'SCCACHE_CACHE_SIZE=1500M RUSTC_WRAPPER=/workspace/third_party/ANTfrastructure/linux/scripts/01-core/sccache-launcher.sh'
-      timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.gpu-tests) && 120 || 60 }}
+      # A slow runner took 83 min on 2026-12-23, 20 of them for the text model under QEMU; the weekly GPU run ran past 120.
+      timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.gpu-tests) && 180 || 120 }}
     secrets:
       GHCR_PAT: ${{ secrets.GHCR_PAT }}

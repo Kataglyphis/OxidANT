@@ -30,6 +30,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
   Undersides were nearly black, since a photo's own ground is dark. Every mode takes it.
 - `skybox::photo_sky_ground` hands it to the C++ engine.
 
+### Fixed (2026-12-23, the riscv64 lane has time to finish)
+
+- The riscv64 lane gets 120 minutes instead of 60, and its weekly GPU run 180 instead of 120. Both had outgrown their
+  limit, so every run since the beginning of December was cancelled before its end.
+
 ### Fixed (2026-12-23, the process's CPU share under QEMU)
 
 - The page's process CPU share comes from the kernel's process clock instead of `/proc/self/stat`. QEMU's user mode
