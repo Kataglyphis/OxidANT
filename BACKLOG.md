@@ -131,10 +131,6 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       `cache: None` sites, written on a graceful exit; the windowed native viewer only (not `new_headless`, so
       `cargo test` never writes it), and `pipeline_cache/` in `.gitignore`.
 
-- [ ] **A wall beside a tall cloud box keeps too much sky** (S, ★). `cloud_ambient_transmittance` takes the box as a level
-  sheet overhead. For a wall facing a box 10 high at its own height it keeps up to 0.42 more of the sky than the path
-  tracer (2026-12-22); overhead they agree within 0.05. Summing the box's visible faces would close it, at up to three
-  times the rays.
 - [ ] **Vertex streams by use** (L, ★). Plan X12. Every primitive uploads the 104-byte `Vertex`, 32 bytes of it
       joints and weights that static meshes leave zero, and the shadow passes read 44 bytes of that stride. Split at
       upload into a 72-byte base stream (C++'s layout) and a 12-byte position stream for opaque casters; skinned

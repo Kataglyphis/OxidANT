@@ -126,36 +126,56 @@ float cloud_corner_share(float2 corner, float height)
     return (slope.x * atan(corner.y / reach.x) + slope.y * atan(corner.x / reach.y)) / (2.0 * PI);
 }
 
-// The sky's light a surface facing `n` keeps, exactly 1 under an empty box, which counts as a level sheet half way up.
+// The sky's light a surface facing `n` keeps, exactly 1 under an empty box: the box faces the point sees cover it once.
 float cloud_ambient_transmittance(ICloudShadowTexels texels, Clouds cloud, float3 toLight, float3 position, float3 n)
 {
-    float top = cloud.offset.y + cloud.radius.y;
-    if (position.y >= top)
-        return 1.0;
-    // A height near 0 would scale the shares' rounding up; a hundredth of the box is out of sight.
-    float height = max(0.5 * (max(position.y, cloud.offset.y - cloud.radius.y) + top) - position.y, 0.01 * cloud.radius.y);
-    float2 lo = cloud.offset.xz - cloud.radius.xz - position.xz;
-    float2 hi = cloud.offset.xz + cloud.radius.xz - position.xz;
-    float share = cloud_corner_share(hi, height) - cloud_corner_share(float2(lo.x, hi.y), height)
-        - cloud_corner_share(float2(hi.x, lo.y), height) + cloud_corner_share(lo, height);
-    // Even steps in angle, so a wall's rays reach the horizon it faces.
-    float2 first = atan(lo / height);
-    float2 last = atan(hi / height);
-    float seen = 0.0;
+    float3 centre = cloud.offset - position;
+    bool inside = all(abs(centre) < cloud.radius);
+    // A distance near 0 would scale the shares' rounding up; a hundredth of the box is out of sight.
+    float nearest = 0.01 * min(min(cloud.radius.x, cloud.radius.y), cloud.radius.z);
     float lost = 0.0;
-    for (int i = 0; i < CLOUD_SKY_RAYS * CLOUD_SKY_RAYS; i++)
+    for (int face = 0; face < 6; face++)
     {
-        float2 cell = (float2(float(i % CLOUD_SKY_RAYS), float(i / CLOUD_SKY_RAYS)) + 0.5) / float(CLOUD_SKY_RAYS);
-        float2 across = tan(lerp(first, last, cell));
-        float3 towards = float3(across.x, 1.0, across.y);
-        // The sheet's area in this step, as an upward surface's cosine sees it.
-        float2 stretch = 1.0 + across * across;
-        float reach = dot(towards, towards);
-        float weight = stretch.x * stretch.y / (reach * reach);
-        seen += weight;
-        // From the upward cosine to n's own, so clouds behind the surface take nothing.
-        float facing = max(dot(n, towards), 0.0);
-        lost += weight * facing * (1.0 - cloud_sky_transmittance(texels, cloud, toLight, position, normalize(towards)));
+        int axis = face / 2;
+        int across = (axis + 1) % 3;
+        int along = (axis + 2) % 3;
+        float side = face % 2 == 0 ? 1.0 : -1.0;
+        // From outside the near faces hold the box, from inside every far one does.
+        float distance = side * centre[axis] + (inside ? cloud.radius[axis] : -cloud.radius[axis]);
+        if (distance <= 0.0)
+            continue;
+        distance = max(distance, nearest);
+        float2 middle = float2(centre[across], centre[along]);
+        float2 half = float2(cloud.radius[across], cloud.radius[along]);
+        float2 lo = middle - half;
+        float2 hi = middle + half;
+        float share = cloud_corner_share(hi, distance) - cloud_corner_share(float2(lo.x, hi.y), distance)
+            - cloud_corner_share(float2(hi.x, lo.y), distance) + cloud_corner_share(lo, distance);
+        // Even steps in angle, so a surface's rays reach the horizon it faces.
+        float2 first = atan(lo / distance);
+        float2 last = atan(hi / distance);
+        float seen = 0.0;
+        float faceLost = 0.0;
+        for (int i = 0; i < CLOUD_SKY_RAYS * CLOUD_SKY_RAYS; i++)
+        {
+            float2 cell = (float2(float(i % CLOUD_SKY_RAYS), float(i / CLOUD_SKY_RAYS)) + 0.5) / float(CLOUD_SKY_RAYS);
+            float2 slope = tan(lerp(first, last, cell));
+            float3 towards;
+            towards[axis] = side;
+            towards[across] = slope.x;
+            towards[along] = slope.y;
+            // The face's area in this step, as a surface looking straight at it sees it.
+            float2 stretch = 1.0 + slope * slope;
+            float reach = dot(towards, towards);
+            float weight = stretch.x * stretch.y / (reach * reach);
+            seen += weight;
+            // From that cosine to n's own, so clouds behind the surface take nothing.
+            float facing = max(dot(n, towards), 0.0);
+            if (facing > 0.0)
+                faceLost += weight * facing
+                    * (1.0 - cloud_sky_transmittance(texels, cloud, toLight, position, normalize(towards)));
+        }
+        lost += share * faceLost / seen;
     }
-    return 1.0 - saturate(share * lost / seen);
+    return 1.0 - saturate(lost);
 }

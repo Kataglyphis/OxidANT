@@ -351,103 +351,145 @@ fn cloud_corner_share_0( corner_0 : vec2<f32>,  height_0 : f32) -> f32
 
 fn cloud_ambient_transmittance_0( texels_4 : RampTexels_0,  cloud_10 : Clouds_0,  toLight_5 : vec3<f32>,  position_6 : vec3<f32>,  n_0 : vec3<f32>) -> f32
 {
-    var _S28 : f32 = cloud_10.offset_0.y;
-    var _S29 : f32 = cloud_10.radius_0.y;
-    var top_0 : f32 = _S28 + _S29;
-    var _S30 : f32 = position_6.y;
-    if((_S30 >= top_0))
-    {
-        return 1.0f;
-    }
-    var _S31 : f32 = max(0.5f * (max(_S30, _S28 - _S29) + top_0) - _S30, 0.0099999997764825821f * _S29);
-    var _S32 : vec2<f32> = cloud_10.offset_0.xz;
-    var _S33 : vec2<f32> = cloud_10.radius_0.xz;
-    var _S34 : vec2<f32> = position_6.xz;
-    var lo_1 : vec2<f32> = _S32 - _S33 - _S34;
-    var hi_1 : vec2<f32> = _S32 + _S33 - _S34;
-    var share_0 : f32 = cloud_corner_share_0(hi_1, _S31) - cloud_corner_share_0(vec2<f32>(lo_1.x, hi_1.y), _S31) - cloud_corner_share_0(vec2<f32>(hi_1.x, lo_1.y), _S31) + cloud_corner_share_0(lo_1, _S31);
-    var _S35 : vec2<f32> = vec2<f32>(_S31);
-    var _S36 : vec2<f32> = atan(lo_1 / _S35);
-    var _S37 : vec2<f32> = atan(hi_1 / _S35);
-    var i_1 : i32 = i32(0);
-    var seen_0 : f32 = 0.0f;
+    var centre_1 : vec3<f32> = cloud_10.offset_0 - position_6;
+    var _S28 : bool = (all((((abs(centre_1)) < (cloud_10.radius_0)))));
+    var _S29 : f32 = 0.0099999997764825821f * min(min(cloud_10.radius_0.x, cloud_10.radius_0.y), cloud_10.radius_0.z);
+    var face_0 : i32 = i32(0);
     var lost_0 : f32 = 0.0f;
     loop
     {
-        if((i_1 < i32(9)))
+        if((face_0 < i32(6)))
         {
         }
         else
         {
             break;
         }
-        var across_0 : vec2<f32> = tan(mix(_S36, _S37, (vec2<f32>(f32(i_1 % i32(3)), f32(i_1 / i32(3))) + vec2<f32>(0.5f)) / vec2<f32>(3.0f)));
-        var towards_0 : vec3<f32> = vec3<f32>(across_0.x, 1.0f, across_0.y);
-        var stretch_0 : vec2<f32> = vec2<f32>(1.0f) + across_0 * across_0;
-        var reach_1 : f32 = dot(towards_0, towards_0);
-        var weight_0 : f32 = stretch_0.x * stretch_0.y / (reach_1 * reach_1);
-        var seen_1 : f32 = seen_0 + weight_0;
-        var lost_1 : f32 = lost_0 + weight_0 * max(dot(n_0, towards_0), 0.0f) * (1.0f - cloud_sky_transmittance_0(texels_4, cloud_10, toLight_5, position_6, normalize(towards_0)));
-        i_1 = i_1 + i32(1);
-        seen_0 = seen_1;
-        lost_0 = lost_1;
+        var axis_0 : i32 = face_0 / i32(2);
+        var across_0 : i32 = (axis_0 + i32(1)) % i32(3);
+        var along_0 : i32 = (axis_0 + i32(2)) % i32(3);
+        var side_0 : f32;
+        if((face_0 % i32(2)) == i32(0))
+        {
+            side_0 = 1.0f;
+        }
+        else
+        {
+            side_0 = -1.0f;
+        }
+        var _S30 : f32 = side_0 * centre_1[axis_0];
+        var _S31 : f32;
+        if(_S28)
+        {
+            _S31 = cloud_10.radius_0[axis_0];
+        }
+        else
+        {
+            _S31 = - cloud_10.radius_0[axis_0];
+        }
+        var distance_0 : f32 = _S30 + _S31;
+        if((distance_0 <= 0.0f))
+        {
+            face_0 = face_0 + i32(1);
+            continue;
+        }
+        var _S32 : f32 = max(distance_0, _S29);
+        var middle_1 : vec2<f32> = vec2<f32>(centre_1[across_0], centre_1[along_0]);
+        var half_0 : vec2<f32> = vec2<f32>(cloud_10.radius_0[across_0], cloud_10.radius_0[along_0]);
+        var lo_1 : vec2<f32> = middle_1 - half_0;
+        var hi_1 : vec2<f32> = middle_1 + half_0;
+        var share_0 : f32 = cloud_corner_share_0(hi_1, _S32) - cloud_corner_share_0(vec2<f32>(lo_1.x, hi_1.y), _S32) - cloud_corner_share_0(vec2<f32>(hi_1.x, lo_1.y), _S32) + cloud_corner_share_0(lo_1, _S32);
+        var _S33 : vec2<f32> = vec2<f32>(_S32);
+        var _S34 : vec2<f32> = atan(lo_1 / _S33);
+        var _S35 : vec2<f32> = atan(hi_1 / _S33);
+        var i_1 : i32 = i32(0);
+        var seen_0 : f32 = 0.0f;
+        var faceLost_0 : f32 = 0.0f;
+        loop
+        {
+            if((i_1 < i32(9)))
+            {
+            }
+            else
+            {
+                break;
+            }
+            var slope_1 : vec2<f32> = tan(mix(_S34, _S35, (vec2<f32>(f32(i_1 % i32(3)), f32(i_1 / i32(3))) + vec2<f32>(0.5f)) / vec2<f32>(3.0f)));
+            var towards_0 : vec3<f32>;
+            towards_0[axis_0] = side_0;
+            towards_0[across_0] = slope_1.x;
+            towards_0[along_0] = slope_1.y;
+            var stretch_0 : vec2<f32> = vec2<f32>(1.0f) + slope_1 * slope_1;
+            var reach_1 : f32 = dot(towards_0, towards_0);
+            var weight_0 : f32 = stretch_0.x * stretch_0.y / (reach_1 * reach_1);
+            var seen_1 : f32 = seen_0 + weight_0;
+            var _S36 : f32 = max(dot(n_0, towards_0), 0.0f);
+            if((_S36 > 0.0f))
+            {
+                faceLost_0 = faceLost_0 + weight_0 * _S36 * (1.0f - cloud_sky_transmittance_0(texels_4, cloud_10, toLight_5, position_6, normalize(towards_0)));
+            }
+            i_1 = i_1 + i32(1);
+            seen_0 = seen_1;
+        }
+        lost_0 = lost_0 + share_0 * faceLost_0 / seen_0;
+        face_0 = face_0 + i32(1);
     }
-    return 1.0f - saturate(share_0 * lost_0 / seen_0);
+    return 1.0f - saturate(lost_0);
 }
 
 @compute
 @workgroup_size(1, 1, 1)
 fn cloud_shadow_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
 {
-    var _S38 : u32 = tid_0.x;
-    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S38);
+    var _S37 : u32 = tid_0.x;
+    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S37);
     var cloud_11 : Clouds_0;
+    var _S38 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    cloud_11.radius_0 = _S38;
     var _S39 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    cloud_11.radius_0 = _S39;
-    var _S40 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    cloud_11.offset_0 = _S40;
+    cloud_11.offset_0 = _S39;
     var toLight_6 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var position_7 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var texelX_0 : u32 = VectorInputs_u32_0(&(inputs_1));
     var texelY_0 : u32 = VectorInputs_u32_0(&(inputs_1));
     var noise_3 : ConstantNoise_0;
-    var _S41 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_1));
-    noise_3.value_3 = _S41;
+    var _S40 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_1));
+    noise_3.value_3 = _S40;
+    var _S41 : f32 = VectorInputs_f32_0(&(inputs_1));
+    cloud_11.scale_0 = _S41;
     var _S42 : f32 = VectorInputs_f32_0(&(inputs_1));
-    cloud_11.scale_0 = _S42;
+    cloud_11.threshold_0 = _S42;
     var _S43 : f32 = VectorInputs_f32_0(&(inputs_1));
-    cloud_11.threshold_0 = _S43;
+    cloud_11.pillowness_0 = _S43;
     var _S44 : f32 = VectorInputs_f32_0(&(inputs_1));
-    cloud_11.pillowness_0 = _S44;
-    var _S45 : f32 = VectorInputs_f32_0(&(inputs_1));
-    cloud_11.cirrus_effect_0 = _S45;
-    var _S46 : i32 = VectorInputs_i32_0(&(inputs_1));
-    cloud_11.num_march_steps_0 = _S46;
+    cloud_11.cirrus_effect_0 = _S44;
+    var _S45 : i32 = VectorInputs_i32_0(&(inputs_1));
+    cloud_11.num_march_steps_0 = _S45;
     cloud_11.num_march_steps_to_light_0 = i32(1);
     cloud_11.powder_effect_0 = false;
     cloud_11.wind_offset_0 = vec3<f32>(0.0f);
     var texels_5 : RampTexels_0;
-    var _S47 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    texels_5.ramp_0 = _S47;
-    var _S48 : u32 = VectorInputs_u32_0(&(inputs_1));
-    texels_5.broken_0 = _S48;
+    var _S46 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    texels_5.ramp_0 = _S46;
+    var _S47 : u32 = VectorInputs_u32_0(&(inputs_1));
+    texels_5.broken_0 = _S47;
     var dir_1 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S38);
+    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S37);
     var space_3 : CloudShadowSpace_0 = cloud_shadow_space_0(cloud_11, toLight_6);
     VectorOutputs_put_2(&(outputs_1), space_3.u_0);
     VectorOutputs_put_2(&(outputs_1), space_3.v_0);
     VectorOutputs_put_3(&(outputs_1), space_3.centre_0);
     VectorOutputs_put_3(&(outputs_1), space_3.half_extent_0);
-    var _S49 : vec2<f32> = cloud_shadow_texel_position_0(space_3, position_7);
-    VectorOutputs_put_3(&(outputs_1), _S49);
+    var _S48 : vec2<f32> = cloud_shadow_texel_position_0(space_3, position_7);
+    VectorOutputs_put_3(&(outputs_1), _S48);
     VectorOutputs_put_1(&(outputs_1), cloud_shadow_bake_0(noise_3, cloud_11, toLight_6, vec2<u32>(texelX_0, texelY_0)));
     var ramp_1 : RampTexels_0 = texels_5;
     ramp_1.broken_0 = u32(0);
-    VectorOutputs_put_1(&(outputs_1), cloud_shadow_bilinear_0(ramp_1, _S49));
+    VectorOutputs_put_1(&(outputs_1), cloud_shadow_bilinear_0(ramp_1, _S48));
     VectorOutputs_put_1(&(outputs_1), cloud_sunward_depth_0(texels_5, cloud_11, toLight_6, position_7));
     VectorOutputs_put_1(&(outputs_1), cloud_sun_transmittance_0(texels_5, cloud_11, toLight_6, position_7));
     VectorOutputs_put_1(&(outputs_1), cloud_sky_transmittance_0(texels_5, cloud_11, toLight_6, position_7, dir_1));
-    VectorOutputs_put_1(&(outputs_1), cloud_corner_share_0(position_7.xz - _S40.xz, 1.0f + abs(position_7.y)));
+    VectorOutputs_put_1(&(outputs_1), cloud_corner_share_0(position_7.xz - _S39.xz, 1.0f + abs(position_7.y)));
     VectorOutputs_put_1(&(outputs_1), cloud_ambient_transmittance_0(texels_5, cloud_11, toLight_6, position_7, dir_1));
     return;
 }
