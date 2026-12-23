@@ -26,11 +26,16 @@ impl ProcessCpu {
     }
 }
 
-/// The process's line is laid out like a thread's and counts the threads that have ended, too.
+/// Counts the threads that have ended, too. QEMU's user mode shows a time of 0 in `/proc/self/stat`.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn read() -> Option<Duration> {
-    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
-    crate::threads::parse_stat(&stat).map(|(_, cpu)| cpu)
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: the time is this function's own.
+    let timed = unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &raw mut time) } == 0;
+    timed.then(|| Duration::new(time.tv_sec as u64, time.tv_nsec as u32))
 }
 
 #[cfg(windows)]

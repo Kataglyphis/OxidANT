@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-23, the process's CPU share under QEMU)
+
+- The page's process CPU share comes from the kernel's process clock instead of `/proc/self/stat`. QEMU's user mode
+  shows 0 there, so two tests failed in the riscv64 lane. The clock also counts finer than the file's 10 ms steps.
+
 ### Changed (2026-12-23, one place for the crates' license texts)
 
 - OmniAccelerANT's licence list reads `packaging/cargo-license-policy.json` now, instead of a second copy of it. The
