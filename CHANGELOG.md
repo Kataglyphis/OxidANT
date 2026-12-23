@@ -15,7 +15,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ### Fixed (2026-12-23, the riscv64 lane has time to finish)
 
-- The riscv64 lane gets 90 minutes instead of 60, and its weekly GPU run 180 instead of 120. Both had outgrown their
+- The riscv64 lane gets 120 minutes instead of 60, and its weekly GPU run 180 instead of 120. Both had outgrown their
   limit, so every run since the beginning of December was cancelled before its end.
 
 ### Fixed (2026-12-23, the process's CPU share under QEMU)
