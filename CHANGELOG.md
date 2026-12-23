@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-23, one run for all script suites)
+
+- The lint workflow and the push hook run the script suites through ANTfrastructure's shared runner, side by side. A
+  new suite needs no entry anywhere. Two jobs of our own are gone. Between them they ran three of the six Python suites.
+
 ### Changed (2026-12-23, the container-guard test is one assertion)
 
 - The test that the build, package and lint entry points refuse a host run uses ANTfrastructure's

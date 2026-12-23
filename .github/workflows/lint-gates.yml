@@ -26,6 +26,7 @@ jobs:
       exclude: third_party
       ratchets: true
       agents-drift: true
+      script-suites: true
       # Measured clean of tag-pinned actions, so the sha-pin convention is enforced here.
       workflow-conventions: sha-pin
 
@@ -39,41 +40,6 @@ jobs:
       lint-powershell: true
       # Upstream's default too; explicit so a change to that default cannot re-point this gate.
       lint-path: scripts
-
-  # The CI scripts' own suites on synthetic input: the per-crate coverage floor and the benchmark report.
-  script-tests:
-    name: CI script suites
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The suites source the hub's lib/test-harness.sh.
-          submodules: true
-      # The hub's pre-push hook runs the same file, so a red suite stops the push before it reaches this job.
-      - name: Run every suite and the detector parity comparison
-        run: bash scripts/linux/pre-push-checks.sh
-
-  # The GPU-candidate scripts run only on GPU hosts, so their suites need a lane every push reaches.
-  gpu-candidate-suites:
-    name: GPU candidate suites
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: true
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15'
-      - name: Run the four suites
-        run: |
-          python -m unittest -v scripts/windows/tests/test_gpu_candidate_inputs.py
-          python -m unittest -v scripts/windows/tests/test_gpu_workflow.py
-          python scripts/linux/tests/test-amd-gpu-promotion.py
-          python scripts/linux/tests/test-nvidia-gpu-promotion.py
 
   # .gitignore does nothing once a path is tracked, so only this gate sees generated output reaching the index.
   generated-artifacts:

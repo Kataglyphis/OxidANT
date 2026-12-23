@@ -1,3 +1,4 @@
+# suite-lane-only: the command python, which the Windows scripts call
 """Exercise Windows GPU image preflight with shared modules and synthetic wheels."""
 
 from __future__ import annotations

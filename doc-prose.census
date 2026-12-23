@@ -55,8 +55,8 @@ docs/shaders.md | avg-sentence | 26.5
 docs/shaders.md | long-share | 33.3
 docs/shaders.md | ids-per-k | 1.3
 docs/shaders.md | bold-per-k | 0.0
-docs/testing.md | avg-sentence | 23.5
-docs/testing.md | long-share | 22.6
+docs/testing.md | avg-sentence | 23.3
+docs/testing.md | long-share | 22.0
 docs/testing.md | ids-per-k | 0.4
 docs/testing.md | bold-per-k | 2.5
 docs/text.md | avg-sentence | 18.2
