@@ -115,7 +115,7 @@ float4x4 shadow_view_proj()
 [vk::binding(14, 0)] Texture2D<float4> gbufferNormal;
 [vk::binding(15, 0)] Texture2D<float4> gbufferAlbedo;
 [vk::binding(16, 0)] Texture2D<float4> gbufferMaterial;
-[vk::binding(17, 0)] Texture2D<float> gbufferDepth;
+[vk::binding(17, 0)] DepthTexture2D gbufferDepth;
 
 struct DeferredUniforms
 {

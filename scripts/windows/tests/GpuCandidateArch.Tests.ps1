@@ -41,7 +41,7 @@ Describe 'Windows GPU candidate architecture' {
 function Test-PayloadLoadsOrt { param($ExePath, $IncludeDirectory) throw 'PE_ARCH_ACCEPTED' }
 Export-ModuleMember -Function Test-PayloadLoadsOrt
 '@
-    foreach ($name in 'WindowsOrtProvenance.Common', 'WindowsOrtLicense.Common', 'WindowsScripts.Shared') {
+    foreach ($name in 'WindowsOrtGpu.Common', 'WindowsScripts.Shared') {
       Set-Content -LiteralPath (Join-Path $modules "$name.psm1") -Value 'Export-ModuleMember -Function @()'
     }
     foreach ($name in 'kataglyphis_cli.exe', 'onnxruntime.dll', 'onnxruntime_providers_shared.dll', 'DirectML.dll') {

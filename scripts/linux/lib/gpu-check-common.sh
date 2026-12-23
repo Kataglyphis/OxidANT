@@ -34,12 +34,6 @@ gpu_check_fixture() {
     printf '%s\n' "${fixture}"
 }
 
-# Host overrides that could redirect a packaged launcher away from its own runtime, plugin module and model.
-gpu_check_clean_env_args() {
-    printf '%s ' env -u LD_PRELOAD -u LD_AUDIT -u KATAGLYPHIS_ONNX_MODEL -u KATAGLYPHIS_ONNX_BACKEND \
-        -u ORT_DYLIB_PATH -u ORT_LIB_LOCATION -u ORT_AMDGPU_EP_ROOT
-}
-
 gpu_check_hub_dir() {
     local repo
     repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
@@ -62,34 +56,18 @@ gpu_check_profile_tool() {
     gpu_check_hub_tool shared/python/verify_ort_profile.py "$1"
 }
 
-gpu_check_load_profile_env() {
+# The hub's gpu_package_* functions: a clean environment, the one file of a kind, and opening each package format.
+gpu_check_load_package_helpers() {
     local helper
-    helper="$(gpu_check_hub_tool linux/scripts/lib/gpu-profile-env.sh 'Pinned ANTfrastructure lacks GPU profile environment isolation')"
+    helper="$(gpu_check_hub_tool linux/scripts/lib/gpu-profile-env.sh 'Pinned ANTfrastructure lacks the GPU package helpers')"
     # shellcheck source=/dev/null
     source "${helper}"
-    declare -F gpu_without_migraphx_overrides >/dev/null || {
-        echo 'Pinned ANTfrastructure lacks GPU profile environment API' >&2
+    declare -F gpu_package_env gpu_package_only gpu_package_open >/dev/null || {
+        echo 'Pinned ANTfrastructure lacks the GPU package API' >&2
         exit 1
     }
 }
 
 gpu_check_workspace() {
     mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/oxidant-$1.XXXXXXXX"
-}
-
-# Call these two in a substitution, so nullglob stays local and the refusal only stops the substitution's assignment.
-gpu_check_one_match() {
-    local -a found=()
-    shopt -s nullglob
-    found=("$1"*"$2")
-    [ "${#found[@]}" -eq 1 ] || { printf '%s\n' "$3" >&2; exit 1; }
-    printf '%s\n' "${found[0]}"
-}
-
-gpu_check_one_package() {
-    gpu_check_one_match "$1/" "$2" 'Expected exactly one tarball, DEB and AppImage'
-}
-
-gpu_check_one_profile() {
-    gpu_check_one_match "$1" .json "Expected one $2 profile"
 }

@@ -11,6 +11,7 @@
 
 antfrastructure-sh
 renovate-git-mode-sh
+run-in-container-sh
 resolve-build-module
 coco-classes crates/core/src/coco-classes.txt
 # The GenAI search's directory of the library that holds this code (owner D17).

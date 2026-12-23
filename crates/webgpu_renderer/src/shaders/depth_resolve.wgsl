@@ -44,9 +44,9 @@ fn fs_main( _S1 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> 
     var minDepth_0 : f32 = 1.0f;
     var maxDepth_0 : f32 = 0.0f;
     var i_0 : u32 = u32(0);
-    for(;;)
+    loop
     {
-        if(i_0 < samples_0)
+        if((i_0 < samples_0))
         {
         }
         else
@@ -64,16 +64,16 @@ fn fs_main( _S1 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> 
     var _S6 : f32 = 0.5f * (minDepth_0 + maxDepth_0);
     var j_0 : u32 = u32(0);
     var far_0 : u32 = u32(0);
-    for(;;)
+    loop
     {
-        if(j_0 < samples_0)
+        if((j_0 < samples_0))
         {
         }
         else
         {
             break;
         }
-        if((textureLoad((msaaDepth_0), (_S2), (i32(j_0)))) > _S6)
+        if(((textureLoad((msaaDepth_0), (_S2), (i32(j_0)))) > _S6))
         {
             i_0 = u32(1);
         }

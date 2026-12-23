@@ -6,8 +6,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 # shellcheck source=lib/antfrastructure.sh
 source "${SCRIPT_DIR}/lib/antfrastructure.sh"
-# shellcheck source=lib/models-lock.sh
-source "${SCRIPT_DIR}/lib/models-lock.sh"
 # shellcheck source=lib/cli-args.sh
 source "${SCRIPT_DIR}/lib/cli-args.sh"
 # shellcheck source=lib/container-guard.sh
@@ -147,7 +145,7 @@ bash "$(hub elf-closure.sh)" "${closure[@]}" --ldconfig
 source "$(antfrastructure_path linux/scripts/06-packaging/ort-wheel-licenses.sh)"
 stage_ort_wheel_licenses "${bundle}"
 # The plugin is no wheel's: its texts come from the image's plugin tree.
-[ "${ort_variant}" != amd ] || stage_amdgpu_ep_notices "${bundle}"
+[ "${ort_variant}" != amd ] || stage_plugin_ep_notices "$(ort_amdgpu_ep_root)" "${bundle}/${ORT_AMDGPU_EP_NOTICES}"
 bash "$(hub bundle-loader.sh)" --beside "${bundle}" "${bundle}/lib" "${binary}"
 if [ "${ort_variant}" != cpu ]; then
     case "${ort_variant}" in nvidia) default_device=cuda ;; amd) default_device=migraphx ;; esac
@@ -186,61 +184,22 @@ case "${arch}" in x64) rust_target=x86_64-unknown-linux-gnu ;; arm64) rust_targe
 cargo fetch --locked --manifest-path "${REPO_ROOT}/Cargo.toml" --target "${rust_target}"
 python3 "$(hub stage-cargo-licenses.py)" --workspace "${REPO_ROOT}" --root-package kataglyphis_cli \
     --target "${rust_target}" --policy "${REPO_ROOT}/packaging/cargo-license-policy.json" --output-dir "${bundle}/licenses/cargo"
-license_verifier="$(antfrastructure_path linux/scripts/verify_package_license.py)"
-# Every staged crate text and model notice, read back from the finished package.
-third_party_rules() {
-    local prefix="$1" text
-    local -a trees=("${bundle}/licenses/cargo" "${bundle}/resources/models")
-    [ "${ort_variant}" != amd ] || trees+=("${bundle}/${ORT_AMDGPU_EP_NOTICES}")
-    rules=(--require "${prefix}/LICENSE=${REPO_ROOT}/LICENSE")
-    while IFS= read -r -d '' text; do
-        rules+=(--require "${prefix}/${text#"${bundle}/"}=${text}")
-    done < <(find "${trees[@]}" -type f \
-        \( -path '*/licenses/cargo/*' -o -name '*.LICENSE' -o -name '*.NOTICE' -o -path "*/${ORT_AMDGPU_EP_NOTICES}/*" \) -print0 | sort -z)
-}
-package_name="$(app_packaging_sanitize_package_name "${binary}")"
-read -r -a formats <<< "${package_types//,/ }"
-for format in "${formats[@]}"; do
-    case "${format}" in
+# pack_format FORMAT: writes one package, then finds the project's license and every text of the bundle in it.
+pack_format() {
+    local text
+    local -a texts=("LICENSE=${REPO_ROOT}/LICENSE" "licenses=${bundle}/licenses")
+    for text in "${bundle}"/resources/models/*.LICENSE "${bundle}"/resources/models/*.NOTICE; do
+        texts+=("resources/models/${text##*/}=${text}")
+    done
+    case "$1" in
         tar)
             tar -C "${work}" -czf "${tarball}" "${binary}"
-            third_party_rules "${binary}"
-            python3 "${license_verifier}" "${tarball}" "${rules[@]}"
-            verify_ort_wheel_package_licenses "${tarball}" "${bundle}" "${binary}"
-            ;;
-        deb)
-            app_packaging_package_linux_bundle_deb "${arch}" "${binary}"
-            deb_arch="$(app_packaging_map_arch_to_deb "${arch}")"
-            third_party_rules "opt/${package_name}"
-            python3 "${license_verifier}" "${out_dir}/${package_name}_${version#v}_${deb_arch}.deb" "${rules[@]}"
-            verify_ort_wheel_package_licenses "${out_dir}/${package_name}_${version#v}_${deb_arch}.deb" "${bundle}" "opt/${package_name}"
-            ;;
-        appimage)
-            app_packaging_package_linux_bundle_appimage "${arch}" "${binary}"
-            appimage_arch="$(app_packaging_map_arch_to_appimage "${arch}")"
-            bash "$(antfrastructure_path linux/scripts/06-packaging/verify-native-appimage-license.sh)" \
-                "${out_dir}/${package_name}-${version#v}-${appimage_arch}.AppImage" "${arch}" "usr/lib/${package_name}/LICENSE" "${REPO_ROOT}/LICENSE"
-            # One extraction per entry, so the crate manifest stands in for the tree the archive formats check file by file.
-            model_license="$(models_lock_file "${REPO_ROOT}/resources/models/models.lock" .LICENSE)"
-            for text in licenses/cargo/manifest.json "resources/models/${model_license}"; do
-                bash "$(antfrastructure_path linux/scripts/06-packaging/verify-native-appimage-license.sh)" \
-                    "${out_dir}/${package_name}-${version#v}-${appimage_arch}.AppImage" "${arch}" "usr/lib/${package_name}/${text}" "${bundle}/${text}"
-            done
-            # The provenance stands in for the plugin's tree here; verify-gpu-packages.sh compares all of it.
-            if [ "${ort_variant}" = amd ]; then
-                bash "$(antfrastructure_path linux/scripts/06-packaging/verify-native-appimage-license.sh)" \
-                    "${out_dir}/${package_name}-${version#v}-${appimage_arch}.AppImage" "${arch}" \
-                    "usr/lib/${package_name}/${ORT_AMDGPU_EP_NOTICES}/provenance.txt" "${bundle}/${ORT_AMDGPU_EP_NOTICES}/provenance.txt"
-            fi
-            verify_ort_wheel_appimage_licenses "${out_dir}/${package_name}-${version#v}-${appimage_arch}.AppImage" "${bundle}" "${arch}" "usr/lib/${package_name}"
-            ;;
-        flatpak)
-            app_packaging_package_linux_bundle_flatpak "${arch}" "${binary}"
-            third_party_rules "files/lib/${package_name}"
-            python3 "${license_verifier}" "${out_dir}/${package_name}-${version#v}.flatpak" "${rules[@]}"
-            verify_ort_wheel_package_licenses "${out_dir}/${package_name}-${version#v}.flatpak" "${bundle}" "files/lib/${package_name}"
-            ;;
-        *) printf 'unknown package type: %s\n' "${format}" >&2; exit 2 ;;
+            APP_PACKAGING_ARTIFACT="${tarball}" APP_PACKAGING_PREFIX="${binary}" ;;
+        deb|appimage|flatpak) "app_packaging_package_linux_bundle_$1" "${arch}" "${binary}" ;;
+        *) printf 'unknown package type: %s\n' "$1" >&2; exit 2 ;;
     esac
-done
+    bash "$(hub verify-package-licenses.sh)" "${APP_PACKAGING_ARTIFACT}" "${texts[@]/#/${APP_PACKAGING_PREFIX}/}"
+}
+read -r -a formats <<< "${package_types//,/ }"
+for format in "${formats[@]}"; do pack_format "${format}"; done
 ls -l "${out_dir}"

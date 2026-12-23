@@ -36,7 +36,7 @@ struct IblParams
 };
 
 // Group 0 of both passes, beside each pass's own group 0 bindings.
-[vk::binding(1, 0)] Texture2DArray<float> shadowMap;
+[vk::binding(1, 0)] DepthTexture2DArray shadowMap;
 [vk::binding(2, 0)] SamplerComparisonState shadowSampler;
 
 [vk::binding(0, 1)] ConstantBuffer<IblParams> iblParams;
@@ -57,7 +57,7 @@ struct IblParams
 [vk::binding(1, 3)] StructuredBuffer<uint2> tileLightGrid;
 [vk::binding(2, 3)] StructuredBuffer<uint> tileLightIndices;
 // One layer per cube face (slot * 6 + face): a 2D array needs no cube-array support, which WebGPU compatibility lacks.
-[vk::binding(3, 3)] Texture2DArray<float> punctualShadowMap;
+[vk::binding(3, 3)] DepthTexture2DArray punctualShadowMap;
 
 float4x4 light_space_for(int cascade)
 {

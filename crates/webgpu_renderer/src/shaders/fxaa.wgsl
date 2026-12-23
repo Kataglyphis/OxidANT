@@ -34,7 +34,7 @@ fn luma_of_0( rgb_0 : vec3<f32>) -> f32
 {
     var luma_0 : f32 = dot(rgb_0, vec3<f32>(0.29899999499320984f, 0.58700001239776611f, 0.11400000005960464f));
     var _S1 : f32;
-    if((fxaaUniforms_0.params_0.z) > 0.5f)
+    if(((fxaaUniforms_0.params_0.z) > 0.5f))
     {
         _S1 = sqrt(luma_0);
     }
@@ -52,7 +52,7 @@ fn luma_at_0( uv_1 : vec2<f32>) -> f32
 
 fn search_step_0( i_0 : i32) -> f32
 {
-    if(i_0 < i32(5))
+    if((i_0 < i32(5)))
     {
         return 1.0f;
     }
@@ -60,7 +60,7 @@ fn search_step_0( i_0 : i32) -> f32
     {
         return 1.5f;
     }
-    if(i_0 < i32(10))
+    if((i_0 < i32(10)))
     {
         return 2.0f;
     }
@@ -86,18 +86,18 @@ fn edge_offset_0( uv_3 : vec2<f32>,  span_0 : EdgeSpan_0,  lumaCenter_0 : f32,  
     var uv2_0 : vec2<f32> = span_0.uv_2 + span_0.offset_0;
     var end1_0 : f32 = luma_at_0(uv1_0) - span_0.lumaAverage_0;
     var end2_0 : f32 = luma_at_0(uv2_0) - span_0.lumaAverage_0;
-    var _S2 : bool = (abs(end2_0)) >= (span_0.gradientScaled_0);
-    var reached1_0 : bool = (abs(end1_0)) >= (span_0.gradientScaled_0);
+    var _S2 : bool = ((abs(end2_0)) >= (span_0.gradientScaled_0));
+    var reached1_0 : bool = ((abs(end1_0)) >= (span_0.gradientScaled_0));
     var reached2_0 : bool = _S2;
     var end1_1 : f32 = end1_0;
     var end2_1 : f32 = end2_0;
     var i_1 : i32 = i32(1);
     var uv1_1 : vec2<f32> = uv1_0;
     var uv2_1 : vec2<f32> = uv2_0;
-    for(;;)
+    loop
     {
         var _S3 : bool;
-        if(i_1 < i32(12))
+        if((i_1 < i32(12)))
         {
             if(reached1_0)
             {
@@ -124,7 +124,7 @@ fn edge_offset_0( uv_3 : vec2<f32>,  span_0 : EdgeSpan_0,  lumaCenter_0 : f32,  
         {
             var uv1_2 : vec2<f32> = uv1_1 - span_0.offset_0 * vec2<f32>(search_step_0(i_1));
             var end1_2 : f32 = luma_at_0(uv1_2) - span_0.lumaAverage_0;
-            reached1_0 = (abs(end1_2)) >= (span_0.gradientScaled_0);
+            reached1_0 = ((abs(end1_2)) >= (span_0.gradientScaled_0));
             end1_1 = end1_2;
             uv1_1 = uv1_2;
         }
@@ -132,7 +132,7 @@ fn edge_offset_0( uv_3 : vec2<f32>,  span_0 : EdgeSpan_0,  lumaCenter_0 : f32,  
         {
             var uv2_2 : vec2<f32> = uv2_1 + span_0.offset_0 * vec2<f32>(search_step_0(i_1));
             var end2_2 : f32 = luma_at_0(uv2_2) - span_0.lumaAverage_0;
-            reached2_0 = (abs(end2_2)) >= (span_0.gradientScaled_0);
+            reached2_0 = ((abs(end2_2)) >= (span_0.gradientScaled_0));
             end2_1 = end2_2;
             uv2_1 = uv2_2;
         }
@@ -157,8 +157,8 @@ fn edge_offset_0( uv_3 : vec2<f32>,  span_0 : EdgeSpan_0,  lumaCenter_0 : f32,  
         distance2_0 = uv2_1.y - uv_3.y;
     }
     var pixelOffset_0 : f32 = 0.5f - min(distance1_0, distance2_0) / (distance1_0 + distance2_0);
-    var centerSmaller_0 : bool = lumaCenter_0 < (span_0.lumaAverage_0);
-    if(distance1_0 < distance2_0)
+    var centerSmaller_0 : bool = (lumaCenter_0 < (span_0.lumaAverage_0));
+    if((distance1_0 < distance2_0))
     {
     }
     else
@@ -203,7 +203,7 @@ fn fs_main( _S4 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> 
     var lumaRight_0 : f32 = luma_at_0(_S4.uv_4 + _S10);
     var _S11 : f32 = max(lumaCenter_1, max(max(lumaDown_0, lumaUp_0), max(lumaLeft_0, lumaRight_0)));
     var range_0 : f32 = _S11 - min(lumaCenter_1, min(min(lumaDown_0, lumaUp_0), min(lumaLeft_0, lumaRight_0)));
-    if(range_0 < (max(0.03119999915361404f, _S11 * 0.125f)))
+    if((range_0 < (max(0.031199999153614044f, _S11 * 0.125f))))
     {
         var _S12 : pixelOutput_0 = pixelOutput_0( vec4<f32>(_S6, 1.0f) );
         return _S12;
@@ -217,7 +217,7 @@ fn fs_main( _S4 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> 
     var leftCorners_0 : f32 = lumaDownLeft_0 + lumaUpLeft_0;
     var rightCorners_0 : f32 = lumaDownRight_0 + lumaUpRight_0;
     var _S13 : f32 = -2.0f * lumaCenter_1;
-    var horizontal_1 : bool = (abs(-2.0f * lumaLeft_0 + leftCorners_0) + abs(_S13 + downUp_0) * 2.0f + abs(-2.0f * lumaRight_0 + rightCorners_0)) >= (abs(-2.0f * lumaUp_0 + (lumaUpRight_0 + lumaUpLeft_0)) + abs(_S13 + leftRight_0) * 2.0f + abs(-2.0f * lumaDown_0 + (lumaDownLeft_0 + lumaDownRight_0)));
+    var horizontal_1 : bool = ((abs(-2.0f * lumaLeft_0 + leftCorners_0) + abs(_S13 + downUp_0) * 2.0f + abs(-2.0f * lumaRight_0 + rightCorners_0)) >= (abs(-2.0f * lumaUp_0 + (lumaUpRight_0 + lumaUpLeft_0)) + abs(_S13 + leftRight_0) * 2.0f + abs(-2.0f * lumaDown_0 + (lumaDownLeft_0 + lumaDownRight_0))));
     var luma1_0 : f32;
     if(horizontal_1)
     {
@@ -238,7 +238,7 @@ fn fs_main( _S4 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> 
     }
     var _S14 : f32 = abs(luma1_0 - lumaCenter_1);
     var _S15 : f32 = abs(luma2_0 - lumaCenter_1);
-    var steepest1_0 : bool = _S14 >= _S15;
+    var steepest1_0 : bool = (_S14 >= _S15);
     var span_1 : EdgeSpan_0;
     span_1.gradientScaled_0 = 0.25f * max(_S14, _S15);
     var _S16 : f32;

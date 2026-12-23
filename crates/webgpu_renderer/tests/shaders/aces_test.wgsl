@@ -49,7 +49,7 @@ fn vector_outputs_0( case_index_1 : u32) -> VectorOutputs_0
 
 fn aces_tonemap_0( x_1 : vec3<f32>) -> vec3<f32>
 {
-    return clamp(x_1 * (vec3<f32>(2.50999999046325684f) * x_1 + vec3<f32>(0.02999999932944775f)) / (x_1 * (vec3<f32>(2.43000006675720215f) * x_1 + vec3<f32>(0.5899999737739563f)) + vec3<f32>(0.14000000059604645f)), vec3<f32>(0.0f), vec3<f32>(1.0f));
+    return clamp(x_1 * (vec3<f32>(2.5099999904632568f) * x_1 + vec3<f32>(0.029999999329447746f)) / (x_1 * (vec3<f32>(2.4300000667572021f) * x_1 + vec3<f32>(0.5899999737739563f)) + vec3<f32>(0.14000000059604645f)), vec3<f32>(0.0f), vec3<f32>(1.0f));
 }
 
 fn VectorOutputs_put_0( this_3 : ptr<function, VectorOutputs_0>,  word_1 : u32)
@@ -76,14 +76,14 @@ fn VectorOutputs_put_2( this_5 : ptr<function, VectorOutputs_0>,  value_1 : vec3
 fn aces_tonemap_inverse_0( display_0 : vec3<f32>) -> vec3<f32>
 {
     var y_1 : vec3<f32> = clamp(display_0, vec3<f32>(0.0f), vec3<f32>(1.0f));
-    var qa_0 : vec3<f32> = vec3<f32>(2.50999999046325684f) - vec3<f32>(2.43000006675720215f) * y_1;
-    var qb_0 : vec3<f32> = vec3<f32>(0.02999999932944775f) - vec3<f32>(0.5899999737739563f) * y_1;
-    return ((vec3<f32>(0) - qb_0) + sqrt(qb_0 * qb_0 + vec3<f32>(4.0f) * qa_0 * vec3<f32>(0.14000000059604645f) * y_1)) / (vec3<f32>(2.0f) * qa_0);
+    var qa_0 : vec3<f32> = vec3<f32>(2.5099999904632568f) - vec3<f32>(2.4300000667572021f) * y_1;
+    var qb_0 : vec3<f32> = vec3<f32>(0.029999999329447746f) - vec3<f32>(0.5899999737739563f) * y_1;
+    return (- qb_0 + sqrt(qb_0 * qb_0 + vec3<f32>(4.0f) * qa_0 * vec3<f32>(0.14000000059604645f) * y_1)) / (vec3<f32>(2.0f) * qa_0);
 }
 
 fn linear_to_srgb_0( c_0 : vec3<f32>) -> vec3<f32>
 {
-    return select(vec3<f32>(1.0549999475479126f) * pow(max(c_0, vec3<f32>(0.0f)), vec3<f32>(0.4166666567325592f)) - vec3<f32>(0.05499999970197678f), c_0 * vec3<f32>(12.92000007629394531f), c_0 < vec3<f32>(0.00313080009073019f));
+    return select(vec3<f32>(1.0549999475479126f) * pow(max(c_0, vec3<f32>(0.0f)), vec3<f32>(0.4166666567325592f)) - vec3<f32>(0.054999999701976776f), c_0 * vec3<f32>(12.920000076293945f), (c_0 < vec3<f32>(0.0031308000907301903f)));
 }
 
 @compute

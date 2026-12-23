@@ -70,10 +70,8 @@ script suites.
 
 | Lane (display name) | Workflow | Runs when | Image and runner |
 | --- | --- | --- | --- |
-| Lint gates | `lint-gates.yml` (job `lint-gates`) | every push/PR to `main`/`develop` | none — the hub's reusable `lint-gates.yml` with `ratchets: true`; the same aggregator `bash scripts/linux/run-lint-gates.sh` runs locally |
+| Lint gates | `lint-gates.yml` (job `lint-gates`) | every push/PR to `main`/`develop` | none — the hub's reusable `lint-gates.yml` with `ratchets: true`; the same aggregator `bash scripts/linux/run-lint-gates.sh` runs locally. Then `bash scripts/linux/pre-push-checks.sh --lane` (`script-suites: true`): every suite in a `tests/` folder below `scripts/`, those of the GPU-candidate scripts among them |
 | Lint gates | `lint-gates.yml` (job `powershell-lint`) | same | none — the hub's reusable `python-ci-windows.yml` with `build-python-package: false`, `lint-powershell: true`, `lint-path: scripts`, and no `secrets:` block; `Invoke-Lint.ps1 -Path scripts -FailOnAnalyzer` on `windows-2025` |
-| Lint gates | `lint-gates.yml` (job `script-tests`) | same | none — every `scripts/linux/tests/test-*.sh` on `ubuntu-26.04`, on the hub's `third_party/ANTfrastructure/linux/scripts/lib/test-harness.sh` (so the checkout takes the submodule) |
-| Lint gates | `lint-gates.yml` (job `gpu-candidate-suites`) | same | none — `scripts/windows/tests/test_gpu_candidate_inputs.py` and `test_gpu_workflow.py` under Python 3.14 on `ubuntu-26.04`, since the GPU-candidate scripts otherwise run only on GPU hosts |
 | Lint gates | `lint-gates.yml` (job `generated-artifacts`) | same | none — the hub's `third_party/ANTfrastructure/shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1`, then every suite in `scripts/windows/tests/`, both under Pester 6.2.0 on `windows-2025` |
 | Submodule pins | `submodule-pins.yml` | push/PR to `main`/`develop` touching `.gitmodules`, `third_party/**` or itself | none — the hub's reusable `submodule-pins.yml` (`Submodule.Pins.Tests.ps1`, Pester 3.4.0, `windows-2025`) |
 | Linux x64 · build + test | `linux-x64.yml` → `reusable-linux.yml` | tier 1 on every push to `develop` and PR; the full lane nightly, by `workflow_dispatch` and on `main` through `release.yml` | family Linux CI image, inherited; `ubuntu-26.04` |

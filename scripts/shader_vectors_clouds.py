@@ -50,7 +50,7 @@ def evaluate_cloud_shadow(i: Values) -> dict[str, list[float]]:
 def cloud_shadow_cases() -> list[tuple[str, Values]]:
     base: Values = {
         "radius": [3.0, 1.0, 2.0], "offset": [1.0, 5.0, -2.0], "to_light": unit(0.3, 0.8, 0.5),
-        "position": [-0.87, 0.0, -5.13], "texel": [251, 263], "noise": [0.9, 0.8, 0.7, 0.6], "density": [0.5],
+        "position": [-0.93, 0.0, -5.16], "texel": [251, 263], "noise": [0.9, 0.8, 0.7, 0.6], "density": [0.5],
         "coverage": [0.4], "pillowness": [0.5], "cirrus": [0.2], "march_steps": [8], "ramp": [0.3, 0.0011, 0.0023],
         "broken": [0], "dir": unit(0.25, 0.9, 0.35),
     }
@@ -61,8 +61,8 @@ def cloud_shadow_cases() -> list[tuple[str, Values]]:
         ("ground in the box's shadow", {}),
         ("a point above the box sees the whole sun", {"position": [1.1, 8.2, -1.9]}),
         ("ground beside the shadow, its lookup clamped to the map", {"position": [20.7, 0.0, 19.3]}),
-        ("a point inside the box takes the chord's share", {"position": [1.13, 5.07, -1.91]}),
-        ("an overhead sun", {"to_light": [0.0, 1.0, 0.0], "radius": [3.0, 1.3, 1.2], "position": [0.3, 0.0, -1.1]}),
+        ("a point inside the box takes the chord's share", {"position": [1.07, 5.07, -1.94]}),
+        ("an overhead sun", {"to_light": [0.0, 1.0, 0.0], "radius": [3.0, 1.3, 1.2], "position": [0.24, 0.0, -1.16]}),
         ("a low sun across the box's long side", {"to_light": low, "position": low_entry}),
         ("the map's corner texel misses the box", {"texel": [0, 0]}),
         ("a NaN texel lights", {"broken": [0x7FC00000]}),
@@ -73,6 +73,11 @@ def cloud_shadow_cases() -> list[tuple[str, Values]]:
         ("a wall under the box loses the sky it faces", {"dir": unit(0.95, 0.03, 0.3)}),
         ("a wall facing away from a box beside it loses nothing", {
             "position": [-9.1, 0.3, -2.2], "dir": unit(-0.95, 0.03, 0.3)}),
+        ("a wall facing a tall box beside it", {
+            "radius": [8.0, 5.0, 3.0], "offset": [0.0, 0.0, -10.0], "position": [0.31, 0.17, 0.23],
+            "dir": unit(0.05, 0.02, -1.0)}),
+        ("a slope diagonally below the box's corner", {
+            "position": [-4.3, 1.1, -6.2], "dir": unit(0.5, 0.7, 0.45)}),
         ("a ceiling under the box sees the ground", {"dir": unit(0.1, -1.0, 0.2)}),
         ("coverage above the noise leaves the box clear", {"coverage": [0.95]}),
         ("the default slab under a sun 10 degrees up", {
@@ -96,5 +101,6 @@ MODULES = [
     ], evaluate_cloud_shadow, cloud_shadow_cases(), {
         "box hit", "box missed", "overhead sun", "inside the box", "the texel's line misses the box",
         "the bake's step cap", "clamped to the map", "a broken or negative texel lights",
-        "the sky beside the box", "above the box", "behind the surface"}),
+        "the sky beside the box", "behind the surface", "the sky from inside the box",
+        "faces seen: 1", "faces seen: 2", "faces seen: 3"}),
 ]

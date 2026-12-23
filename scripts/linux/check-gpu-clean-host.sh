@@ -5,8 +5,9 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib/gpu-check-common.sh"
 gpu_check_argc "$#" 2 2 'usage: check-gpu-clean-host.sh nvidia|amd EXECUTABLE'
 case "$1" in nvidia|amd) ;; *) echo 'unsupported GPU vendor' >&2; exit 2 ;; esac
-read -r -a clean <<< "$(gpu_check_clean_env_args)"
-exec "${clean[@]}" -u LD_LIBRARY_PATH KATAGLYPHIS_ORT_DEVICE=cpu \
+# The clean-host job checks out no submodule, so this list stands in for the hub's gpu_package_env.
+exec env -u LD_PRELOAD -u LD_AUDIT -u LD_LIBRARY_PATH -u ORT_DYLIB_PATH -u ORT_LIB_LOCATION -u ORT_AMDGPU_EP_ROOT \
+  -u KATAGLYPHIS_ONNX_MODEL -u KATAGLYPHIS_ONNX_BACKEND KATAGLYPHIS_ORT_DEVICE=cpu \
   bash -c 'set -euo pipefail
     "$2" onnx-check
     "$2" media-check

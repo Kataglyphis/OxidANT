@@ -41,9 +41,9 @@ fn half_texel_depth_0( texels_0 : SpotTexels_0,  texel_1 : vec2<i32>,  depthSize
     var _S4 : vec2<i32> = depthSize_0 - vec2<i32>(i32(1));
     var nearest_0 : f32 = 1.0f;
     var i_0 : i32 = i32(0);
-    for(;;)
+    loop
     {
-        if(i_0 < i32(4))
+        if((i_0 < i32(4)))
         {
         }
         else
@@ -60,7 +60,7 @@ fn half_texel_depth_0( texels_0 : SpotTexels_0,  texel_1 : vec2<i32>,  depthSize
 
 fn cloud_upsample_depth_weight_0( pixelDistance_0 : f32,  texelDistance_0 : f32) -> f32
 {
-    return exp(- min(abs(pixelDistance_0 - texelDistance_0) / max(min(pixelDistance_0, texelDistance_0), 0.00009999999747379f), 100.0f) * 16.0f);
+    return exp(- min(abs(pixelDistance_0 - texelDistance_0) / max(min(pixelDistance_0, texelDistance_0), 9.9999997473787516e-05f), 100.0f) * 16.0f);
 }
 
 fn cloud_upsample_0( texels_1 : SpotTexels_0,  pixel_1 : vec2<i32>,  halfSize_0 : vec2<i32>,  depthSize_1 : vec2<i32>) -> vec4<f32>
@@ -76,9 +76,9 @@ fn cloud_upsample_0( texels_1 : SpotTexels_0,  pixel_1 : vec2<i32>,  halfSize_0 
     var weighted_0 : vec4<f32> = _S12;
     var weightSum_0 : f32 = 0.0f;
     var bilinear_0 : vec4<f32> = _S12;
-    for(;;)
+    loop
     {
-        if(i_1 < i32(4))
+        if((i_1 < i32(4)))
         {
         }
         else
@@ -99,7 +99,7 @@ fn cloud_upsample_0( texels_1 : SpotTexels_0,  pixel_1 : vec2<i32>,  halfSize_0 
         weightSum_0 = weightSum_1;
         bilinear_0 = bilinear_1;
     }
-    if(weightSum_0 > 0.00009999999747379f)
+    if((weightSum_0 > 9.9999997473787516e-05f))
     {
         weighted_0 = weighted_0 / vec4<f32>(weightSum_0);
     }
@@ -173,24 +173,18 @@ fn VectorOutputs_put_1( this_7 : ptr<function, VectorOutputs_0>,  value_1 : f32)
     return;
 }
 
-fn VectorOutputs_put_2( this_8 : ptr<function, VectorOutputs_0>,  value_2 : f32)
+fn VectorOutputs_put_2( this_8 : ptr<function, VectorOutputs_0>,  value_2 : vec3<f32>)
 {
-    VectorOutputs_put_0(&((*this_8)), (bitcast<u32>((value_2))));
+    VectorOutputs_put_1(&((*this_8)), value_2.x);
+    VectorOutputs_put_1(&((*this_8)), value_2.y);
+    VectorOutputs_put_1(&((*this_8)), value_2.z);
     return;
 }
 
-fn VectorOutputs_put_3( this_9 : ptr<function, VectorOutputs_0>,  value_3 : vec3<f32>)
+fn VectorOutputs_put_3( this_9 : ptr<function, VectorOutputs_0>,  value_3 : vec4<f32>)
 {
-    VectorOutputs_put_2(&((*this_9)), value_3.x);
-    VectorOutputs_put_2(&((*this_9)), value_3.y);
-    VectorOutputs_put_2(&((*this_9)), value_3.z);
-    return;
-}
-
-fn VectorOutputs_put_4( this_10 : ptr<function, VectorOutputs_0>,  value_4 : vec4<f32>)
-{
-    VectorOutputs_put_3(&((*this_10)), value_4.xyz);
-    VectorOutputs_put_2(&((*this_10)), value_4.w);
+    VectorOutputs_put_2(&((*this_9)), value_3.xyz);
+    VectorOutputs_put_1(&((*this_9)), value_3.w);
     return;
 }
 
@@ -215,7 +209,7 @@ fn cloud_upsample_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     texels_2.scale_0 = _S19;
     var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S15);
     VectorOutputs_put_1(&(outputs_1), half_texel_depth_0(texels_2, texel_3, depthSize_2));
-    VectorOutputs_put_4(&(outputs_1), cloud_upsample_0(texels_2, pixel_2, halfSize_1, depthSize_2));
+    VectorOutputs_put_3(&(outputs_1), cloud_upsample_0(texels_2, pixel_2, halfSize_1, depthSize_2));
     return;
 }
 

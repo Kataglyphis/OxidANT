@@ -14,7 +14,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 . (Join-Path $PSScriptRoot 'Resolve-BuildModule.ps1')
-Import-BuildModule @('WindowsTargetArch.Common', 'WindowsOrtPayload.Common', 'WindowsOrtProvenance.Common', 'WindowsOrtLicense.Common')
+Import-BuildModule @('WindowsTargetArch.Common', 'WindowsOrtPayload.Common', 'WindowsOrtGpu.Common')
 
 function Assert-CandidateLocation {
   param([Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$DestinationPath)
@@ -54,9 +54,7 @@ if (-not (Test-PayloadLoadsOrt -ExePath (Join-Path $source 'kataglyphis_cli.exe'
 $null = Assert-ChainOrtTree -Root $source
 $hub = Join-Path $repoRoot 'third_party\ANTfrastructure'
 & python -I (Join-Path $hub 'shared\python\verify_locked_files.py') --root $source `
-  --directory (Join-Path $source 'resources\models') --lock (Join-Path $repoRoot 'resources\models\models.lock') `
-  --fetcher (Join-Path $hub 'linux\scripts\lib\fetch-data-lock.py') `
-  @(& (Join-Path $PSScriptRoot 'Get-ModelLockFile.ps1') | ForEach-Object { '--file', $_ })
+  --directory (Join-Path $source 'resources\models') --lock (Join-Path $repoRoot 'resources\models\models.lock')
 if ($LASTEXITCODE -ne 0) { throw 'The candidate model files do not match models.lock.' }
 & (Join-Path $PSScriptRoot 'Test-GpuCandidateInputs.ps1') -Image -Provider $Provider
 $parent = Split-Path -Parent $destinationPath
@@ -65,23 +63,8 @@ Copy-Item -LiteralPath $source -Destination $destinationPath -Recurse
 if ($Provider -eq 'cuda') {
   $null = Copy-ChainOrtBeside -OnnxRoot $env:ONNX_ROOT -Destination $destinationPath -RequiredProvider 'onnxruntime_providers_cuda.dll'
 }
-$sourceOrtLicense = Join-Path $source 'licenses\onnxruntime'
-$originalHashes = @{}
-foreach ($name in 'LICENSE', 'ThirdPartyNotices.txt') {
-  $originalHashes[$name] = (Get-FileHash -LiteralPath (Join-Path $sourceOrtLicense $name) -Algorithm SHA256).Hash
-}
-$providerDlls = @((Join-Path $destinationPath 'onnxruntime_providers_shared.dll'))
-if ($Provider -eq 'cuda') { $providerDlls += Join-Path $destinationPath 'onnxruntime_providers_cuda.dll' }
-$directMl = if ($Provider -eq 'directml') { Join-Path $destinationPath 'DirectML.dll' } else { '' }
-$licenseDir = Copy-OrtWheelLicenses -OrtDll (Join-Path $destinationPath 'onnxruntime.dll') `
-  -ProviderDll $providerDlls -DirectMlDll $directMl `
-  -WheelDir (Get-OrtChainWheelStore) -Destination $destinationPath
-foreach ($name in 'LICENSE', 'ThirdPartyNotices.txt') {
-  if ((Get-FileHash -LiteralPath (Join-Path $licenseDir $name) -Algorithm SHA256).Hash -ne $originalHashes[$name]) {
-    throw "Source ORT notice does not match its chain wheel: $name"
-  }
-}
-Assert-OrtWheelLicensesInPackage -Path $destinationPath -LicenseDirectory $licenseDir -Format archive
+$null = Assert-ChainOrtGpuRuntime -Provider $Provider -OnnxRoot $env:ONNX_ROOT -Bundle $destinationPath `
+  -LicenseDirectory (Join-Path $destinationPath 'licenses\onnxruntime')
 $null = Assert-ChainOrtTree -Root $destinationPath
 Copy-Item -LiteralPath (Join-Path $repoRoot "packaging\windows\oxidant-$Provider.cmd") -Destination $destinationPath
 Copy-Item -LiteralPath (Join-Path $repoRoot "packaging\windows\$($Provider.ToUpperInvariant())-README.txt") -Destination $destinationPath

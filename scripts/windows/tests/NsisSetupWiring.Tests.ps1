@@ -68,9 +68,8 @@ Describe 'NSIS setup wiring' {
     $try[0].Finally.Extent.Text.Contains('Remove-Item -LiteralPath $signing.Pfx') | Should -Be $true
   }
 
-  It 'grades the written setup with the licence, ONNX Runtime and MSVC runtime gates' {
-    (Get-SetupGateCall $script:ast 'Invoke-BuildExternal').Count | Should -Be 1
-    (Get-SetupGateCall $script:ast 'Assert-PayloadOrtLicenses').Count | Should -Be 1
+  It 'grades the written setup with the licence and MSVC runtime gates' {
+    (Get-SetupGateCall $script:ast 'Assert-PayloadTexts').Count | Should -Be 1
     (Get-SetupGateCall $script:ast 'Assert-PackageMsvcRuntimeNotice').Count | Should -Be 1
     $script:setup['PayloadDir'] | Should -Be '$payloadDir'
     $script:setup['OutFile'].Contains('packages\') | Should -Be $true

@@ -36,7 +36,7 @@ fn vector_outputs_0( case_index_1 : u32) -> VectorOutputs_0
 fn hdr_safe_0( radiance_0 : vec3<f32>) -> vec3<f32>
 {
     var _S1 : vec3<f32> = vec3<f32>(0.0f);
-    return clamp(select(radiance_0, _S1, (((bitcast<vec3<u32>>((radiance_0))) & (vec3<u32>(u32(2147483647))))) > vec3<u32>(u32(2139095040))), _S1, vec3<f32>(65000.0f));
+    return clamp(select(radiance_0, _S1, ((((bitcast<vec3<u32>>((radiance_0))) & (vec3<u32>(u32(2147483647))))) > vec3<u32>(u32(2139095040)))), _S1, vec3<f32>(65000.0f));
 }
 
 fn VectorOutputs_put_0( this_1 : ptr<function, VectorOutputs_0>,  word_1 : u32)
@@ -46,24 +46,17 @@ fn VectorOutputs_put_0( this_1 : ptr<function, VectorOutputs_0>,  word_1 : u32)
     return;
 }
 
-fn VectorOutputs_put_1( this_2 : ptr<function, VectorOutputs_0>,  word_2 : u32)
+fn VectorOutputs_put_1( this_2 : ptr<function, VectorOutputs_0>,  value_0 : f32)
 {
-    vectorOutputs_0[(*this_2).at_1] = word_2;
-    (*this_2).at_1 = (*this_2).at_1 + u32(1);
+    VectorOutputs_put_0(&((*this_2)), (bitcast<u32>((value_0))));
     return;
 }
 
-fn VectorOutputs_put_2( this_3 : ptr<function, VectorOutputs_0>,  value_0 : f32)
+fn VectorOutputs_put_2( this_3 : ptr<function, VectorOutputs_0>,  value_1 : vec3<f32>)
 {
-    VectorOutputs_put_1(&((*this_3)), (bitcast<u32>((value_0))));
-    return;
-}
-
-fn VectorOutputs_put_3( this_4 : ptr<function, VectorOutputs_0>,  value_1 : vec3<f32>)
-{
-    VectorOutputs_put_2(&((*this_4)), value_1.x);
-    VectorOutputs_put_2(&((*this_4)), value_1.y);
-    VectorOutputs_put_2(&((*this_4)), value_1.z);
+    VectorOutputs_put_1(&((*this_3)), value_1.x);
+    VectorOutputs_put_1(&((*this_3)), value_1.y);
+    VectorOutputs_put_1(&((*this_3)), value_1.z);
     return;
 }
 
@@ -82,7 +75,7 @@ fn hdr_safe_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var y_0 : u32 = VectorInputs_u32_0(&(inputs_1));
     var z_0 : u32 = VectorInputs_u32_0(&(inputs_1));
     var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S2);
-    VectorOutputs_put_3(&(outputs_1), hdr_safe_0((bitcast<vec3<f32>>((vec3<u32>(x_1, y_0, z_0))))));
+    VectorOutputs_put_2(&(outputs_1), hdr_safe_0((bitcast<vec3<f32>>((vec3<u32>(x_1, y_0, z_0))))));
     var _S3 : u32;
     if(is_finite_0((bitcast<f32>((x_1)))))
     {
