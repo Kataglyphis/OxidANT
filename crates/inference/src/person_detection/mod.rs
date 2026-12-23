@@ -24,6 +24,7 @@ use crate::ort_ext::{extract_first_f32_output, OrtResultExt};
 use kataglyphis_core::coco;
 use kataglyphis_core::config::{self, PreprocessMode};
 use kataglyphis_core::detection::Detection;
+use kataglyphis_probes::{self as probes, Stage};
 use preprocess::{rgba_to_nchw_f32_letterboxed, rgba_to_nchw_f32_stretched};
 
 /// The model's file name, in the checkout's `resources/models/` and in every package's.
@@ -225,10 +226,15 @@ impl PersonDetector {
         Ok((preprocess, swap_xy))
     }
 
-    /// Load ORT with profiling enabled; call [`Self::end_ort_profiling`] after inference.
+    /// Load ORT with profiling enabled, on `device` or else `KATAGLYPHIS_ORT_DEVICE`; call
+    /// [`Self::end_ort_profiling`] after inference.
     #[cfg(any(target_os = "linux", target_os = "android", windows))]
-    pub fn with_ort_profiling(model_path: &str, profile_prefix: &std::path::Path) -> Result<Self> {
-        let device = ort_backend::Device::parse(config::ort_device())?;
+    pub fn with_ort_profiling(
+        model_path: &str,
+        profile_prefix: &std::path::Path,
+        device: Option<&str>,
+    ) -> Result<Self> {
+        let device = ort_backend::Device::parse(device.unwrap_or(config::ort_device()))?;
         model_says::ModelSays::read(model_path).check(config::preprocess_mode())?;
         let load = Self::load_ort_on(model_path, Some(profile_prefix), device)?;
         Ok(Self::from_parts(
@@ -403,6 +409,7 @@ impl PersonDetector {
         score_threshold: f32,
         class_filter: Option<&[i64]>,
     ) -> Result<Vec<Detection>> {
+        let preprocessing = probes::span(Stage::Preprocess);
         let mapping = match self.preprocess {
             PreprocessMode::Letterbox => rgba_to_nchw_f32_letterboxed(
                 rgba,
@@ -421,7 +428,9 @@ impl PersonDetector {
                 &mut self.preprocess_buf,
             )?,
         };
+        drop(preprocessing);
 
+        let running = probes::span(Stage::Model);
         let (shape, data) = Self::infer_raw_nchw_f32(
             &mut self.backend,
             &self.preprocess_buf,
@@ -429,7 +438,9 @@ impl PersonDetector {
             self.input_w,
         )
         .context("Failed to run ONNX model")?;
+        drop(running);
 
+        let _span = probes::span(Stage::Postprocess);
         let mut detections = postprocess::parse_yolo_like_detections(
             &shape,
             &data,

@@ -38,25 +38,28 @@ jobs:
     secrets:
       GHCR_PAT: ${{ secrets.GHCR_PAT }}
 
-  # In the image: its pwsh carries the pinned Pester; the Windows-only cases skip off Windows.
+  # On the bare runner: the suites need pwsh, Pester and Python, not the family image; the Windows-only cases skip off Windows.
   pester-linux:
     name: Pester suites on Linux (scripts/windows/tests)
-    # A PR runs the same suites on windows-2025 in lint-gates.yml, so this image pull waits for nightly.
+    # A PR runs the same suites on windows-2025 in lint-gates.yml, so this run waits for nightly.
     if: github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/develop')
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
-      - name: Prepare CI host (checkout + pull the family Linux image)
-        uses: Kataglyphis/ANTfrastructure/.github/actions/prepare-linux-ci-host@develop
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: '1'
-          submodules: 'true'
-          free-disk-space: 'true'
-          pull-first: 'false'
+          # The suites import the hub's modules.
+          submodules: true
 
-      - name: Run scripts/windows/tests under the image's Pester 6.2.0
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+      # ThirdPartyLicenses.Tests.ps1 runs `python`.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          script: pwsh -NoProfile -File third_party/ANTfrastructure/.github/actions/run-pester-suite/Invoke-PesterSuite.ps1 -Path scripts/windows/tests -Version 6.2.0
+          python-version: '3.15'
+
+      - name: Run scripts/windows/tests under the hub's Pester
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-pester-suite@develop
+        with:
+          path: scripts/windows/tests

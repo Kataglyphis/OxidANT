@@ -55,7 +55,7 @@ import xml.etree.ElementTree as ET
 
 root = ET.Element("coverage")
 for area in ("observant", "webgpu_renderer", "inference", "text", "cli", "core", "telemetry",
-             "esp32", "esp32-protocol", "esp32-protocol-web", "burn_demos", "cxx_bridge", "bridge_support", "accel_bridge", "py_bridge", "speech", "assets",
+             "esp32", "esp32-protocol", "esp32-protocol-web", "burn_demos", "cxx_bridge", "bridge_support", "accel_bridge", "py_bridge", "speech", "probes", "assets",
              "render_core", "vision_core", "vision_core_web", "text_web", "media", "gui", "src"):
     filename = "src/lib.rs" if area == "src" else f"crates/{area}/src/lib.rs"
     cls = ET.SubElement(root, "class", filename=filename)
@@ -143,10 +143,15 @@ t_case "arguments, including spaces and an empty value, reach the driver"
 t_assert_grep "${work}/out" '^ARG=--package$'
 t_assert_grep "${work}/out" '^ARG=two words$'
 t_assert_grep "${work}/out" '^ARG=$'
-t_case "after the tests, the CLI is built and the backend parity check runs on ModelANT's photo"
-t_assert_grep "${work}/out" '^CARGO-BUILD build --locked -p kataglyphis_cli$'
+t_case "the log shows the free disk before the step"
+t_assert_grep "${work}/out" '^free disk before test: +[0-9]+G$'
+t_case "after the tests, their own build of the CLI runs the backend parity check on ModelANT's photo"
+t_assert_grep "${work}/out" '^CARGO-TEST .* test --locked --workspace --test integration --no-run$'
+t_assert_no_grep "${work}/out" '^CARGO-BUILD'
 t_assert_grep "${work}/out" '^ORT and tract agree$'
 t_assert_grep "${work}/out" '^ORT CPU and XNNPACK agree$'
+t_case "the probes are tested in a release build too"
+t_assert_grep "${work}/out" '^CARGO-TEST .* test --locked --release -p kataglyphis_probes$'
 t_case "all required services default to mandatory"
 t_assert_grep "${work}/out" '^GPU=1$'
 t_assert_grep "${work}/out" '^MODEL=1$'
@@ -157,14 +162,19 @@ export KATAGLYPHIS_REQUIRE_GPU=caller-gpu KATAGLYPHIS_REQUIRE_MODEL=caller-model
 export KATAGLYPHIS_REQUIRE_GST=caller-gst KATAGLYPHIS_REQUIRE_GTK=caller-gtk
 rm -rf "${work}/logs"
 run_step test 37
-t_case "the driver's failure status reaches CI"
+t_case "the driver's failure status reaches CI, and nothing is built after it"
 t_assert_grep "${work}/rc" '^37$'
-t_assert_no_grep "${work}/out" '^CARGO-BUILD'
+t_assert_no_grep "${work}/out" '^CARGO-'
 t_case "caller overrides are preserved while GTK stays mandatory"
 t_assert_grep "${work}/out" '^GPU=caller-gpu$'
 t_assert_grep "${work}/out" '^MODEL=caller-model$'
 t_assert_grep "${work}/out" '^GST=caller-gst$'
 t_assert_grep "${work}/out" '^GTK=1$'
+
+CI_CARGO_TEST_RC=41 run_step test 0
+t_case "a probe that records in a release build fails the test step"
+t_assert_grep "${work}/rc" '^41$'
+t_assert_no_grep "${work}/out" '^CARGO-BUILD'
 
 sed 's/OgaCreateConfig(const char\* config_path/OgaCreateConfig(const char* path, int flags/' "${work}/ort_genai_c.h" > "${work}/bumped.h"
 KATAGLYPHIS_GENAI_HEADER="${work}/bumped.h" run_step test 0

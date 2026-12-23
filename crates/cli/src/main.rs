@@ -105,7 +105,7 @@ fn onnx_check(profile: Option<&std::path::Path>) -> Result<()> {
     let model = oxidant::person_detection::resolve_model_path(None);
     let mut detector = match profile {
         Some(prefix) => {
-            oxidant::person_detection::PersonDetector::with_ort_profiling(&model, prefix)?
+            oxidant::person_detection::PersonDetector::with_ort_profiling(&model, prefix, None)?
         }
         None => oxidant::person_detection::PersonDetector::with_backend(&model, Some("ort"))?,
     };

@@ -25,6 +25,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
   Undersides were nearly black, since a photo's own ground is dark. Every mode takes it.
 - `skybox::photo_sky_ground` hands it to the C++ engine.
 
+### Changed (2026-12-22, the Linux Pester run needs no image)
+
+- Nightly's Pester run on Linux checks out the repository on the bare runner instead of pulling the 39 GB family image
+  first. It runs the same suites, at the Pester version the hub pins.
+
 ### Fixed (2026-12-22, the Linux lane tests again)
 
 - The Linux lane runs the unit, integration and doc tests before the browser's wasm checks. The tokenizer check fails
@@ -193,6 +198,46 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `headless_render` takes `--mode forward|deferred|raytraced|pathtraced`, `--bounces` and `--samples`, which accumulates
   over as many frames as it takes, so a converged reference is one command.
 
+### Added (2026-12-22, timing spans for the app's profiling page)
+
+- **`crates/probes` times each camera frame**: capture, texture push, preprocess, model, postprocess and publish.
+  It records only in a debug build or `--profile profile`; a release build compiles it to nothing.
+- `--profile profile` keeps line tables instead of full debug info: enough for a profiler, and `liboxidant.so`
+  is 214 MB with them.
+- The bridge gains `profiling_marker`, `profiling_set_recording`, `profiling_clock_us` and `profiling_drain`
+  (`src/api/profiling.rs`), which OmniAccelerANT's Profiling page calls. The marker is empty in a release build.
+
+### Added (2026-12-22, the app's load for its profiling page)
+
+- **`crates/telemetry` samples on a thread of its own** (`Sampling`): CPU, memory and graphics card, for `--resource-log`
+  and for the app. `ThreadTimes` adds up the CPU time of this process's threads by name, on Linux, Android and Windows.
+- The app's CPU share comes from the process's own times. sysinfo needs the machine's totals, which Android keeps to
+  itself, and its first figure on Windows was the average since boot.
+- Without an NVIDIA card, Windows adds up what all programs use of an engine instead of naming the busiest program.
+- After a sleep of the machine the sampling goes on at its pace. On Windows it caught up on every missed second at once.
+- **NVIDIA and AMD cards on Linux report their load**, and NVIDIA's on Windows no longer needs WMI: NVML comes with
+  the driver, amdgpu keeps files. On Windows the machine's CPU share no longer needs the performance counters either,
+  which are missing on some machines.
+- The bridge gains `profiling_drain_load` and `profiling_threads`. A release build samples nothing for them.
+- `--resource-log` writes its first line after 200 ms, with a true CPU share instead of 0 %, and says why it cannot
+  open its file.
+
+### Added (2026-12-22, what each operator of the detector costs)
+
+- **`profiling_operators` times the operators inside the detector's model** for the app's Profiling page: ONNX Runtime
+  profiles a session of its own over three warm-up runs and up to 20 counted ones, on any device a camera session
+  takes. The app gets the time per run of each kind of operator and the ten slowest nodes. A release build refuses.
+  ONNX Runtime's file lies in a folder of its own, which always goes; on Android it is next to the model.
+- The Linux test step also tests `crates/probes` in a release build, where they must record nothing.
+- `crates/probes` records only on a thread that works on a camera frame, so another page's detection no longer counts
+  as frame 0.
+
+### Changed (2026-12-22, Android's frames step by step)
+
+- **`detect_frame` takes the caller's frame number**, so the Profiling page finds the preprocessing, model and
+  postprocessing of the frames that Android's camera page hands in. `kataglyphis_probes::in_frame` holds the number for
+  that one call, as the bridge's threads serve other pages too.
+
 ### Changed (2026-12-22, the path tracers' sampler)
 
 - **An Owen-scrambled Sobol sequence replaces the PCG stream** in `path_estimator.slang`: `PathRng` holds a pixel's
@@ -216,6 +261,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
   `[f32; 3]` parameter was never checked.
 - `CloudSettings::wind_offset` could return -0 or the full period; both are now 0, as the C++ engine had it.
 
+### Fixed (2026-12-22, a yes to an act outlives a busy model)
+
+- `/ask/approve` no longer drops the run when another answer, such as a summary, holds the model. The 503 stays, and
+  the act waits for the next yes or no. Before, a second press got 409.
+
 ### Fixed (2026-12-21, the local Windows container build uses sccache)
 
 - `Build-RustAll.ps1` and `Test-RustAll.ps1` never set `RUSTC_WRAPPER`, so a local build in the Windows
@@ -233,6 +283,17 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `packaging/cargo-license-policy.json` moves `tract-extra` and `tract-transformers` to 0.23.11. Both ship no
   license file and name tract commit e0b59803; its `LICENSE`, `LICENSE-APACHE` and `LICENSE-MIT` are byte for
   byte the texts reviewed at 248335349c0f, so the vendored directory moves to `sonos-tract-e0b5980363b8`.
+
+### Fixed (2026-12-22, the Linux lane needs less of the runner's disk)
+
+- `reusable-linux.yml` builds with line tables instead of full debug info and without incremental
+  caches. All tests passed, and the build after them had no space left (run 51123040261). Only the
+  coverage build keeps full debug info, because tarpaulin sets it.
+- The backend parity check runs the CLI that the tests built. Building it alone compiled over a
+  hundred crates a second time, with other features.
+- The full lane deletes the test and coverage builds before the release build instead of after it. The
+  last green full run had 1 GB left there (run 47928956542).
+- `ci-container-steps.sh` prints the free disk before each step.
 
 ### Changed (2026-12-17, hooks by absolute path)
 
@@ -515,7 +576,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   also the only names it takes there besides `cpu`. An APK without the chain ORT runs tract as before, with ORT's
   reason in `fallback`.
 - Checked: `clippy -D warnings --all-targets` for `aarch64-linux-android`, and host tests for core and inference.
-  Not checked yet: the emulator run (OmniAccelerANT TP-W5.3).
+  Checked on 2026-12-22 on the emulator of OmniAccelerANT's Android lane (its run 51187118110): `ort on xnnpack` on a
+  test-pattern frame.
 
 ### Added (2026-12-07, local text on Android: OmniAccelerANT TP-W2.4)
 

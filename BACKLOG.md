@@ -85,6 +85,10 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       last event's failure kind) and passed it three times after; again on 2026-12-02, once in two full
       `-p oxidant --lib` runs, passing alone. Done when the cause is found and a parallel run cannot reach it.
 
+- [ ] **WMI probably never finds the graphics card's memory** (S, ★). `crates/telemetry/src/gpu_wmi.rs` asks
+      `Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapter`. Windows calls the counter set *GPU Adapter Memory*,
+      so the class should end in `GPUAdapterMemory`, and a failed query is silent. It matters only without an NVIDIA
+      card. Done when a Windows with an AMD or Intel card shows the memory, and a failed query warns once.
 ## P3 — ideas, chores and blocked work
 
 - [ ] **The GPU package scripts take the hub's single-artifact helper** (S). `gpu_check_one_package` in
@@ -251,10 +255,6 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
 - [ ] **TP-W2.4: local text on Android** (L, ★★). `text_local_available` and the GenAI path are
       `cfg(any(target_os = "linux", windows))` (`src/api/text.rs`); widen them to Android once the image builds
       GenAI for Android (hub LAI-H6). Done when the APK on the emulator decodes the tiny model locally.
-- [ ] **TP-W5.3: Android detection on the chain ORT with XNNPACK** (L, ★★). The image's Android ORT in the Rust
-      core, `DetectionEvent`s to the plugin's appsink tee (OmniAccelerANT TP-W5.3); tract runs today. Done when the
-      emulator check reports the ORT backend on a test-pattern frame. The Rust side is in feat/tp-w5.3-android-chain-ort
-      (ORT beside the module, `auto` = XNNPACK then the CPU); left is the emulator run.
 - [b] **TP-W3.7: a `tensorrt` device** (M, ★★). A `tensorrt` row beside `cuda` in the device parse
       (`crates/inference/src/person_detection/ort_backend.rs`) and `crates/inference/src/ort_plugin.rs`, on the hub's
       TensorRT plugin EP. Blocked on TP-W3.6. Done when a request by name registers it or fails by name, and a

@@ -1,0 +1,9 @@
+[package]
+name = "kataglyphis_probes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Timing spans of the camera pipeline for debug and profile builds, compiled away in release; no dependencies."
+
+[lints]
+workspace = true

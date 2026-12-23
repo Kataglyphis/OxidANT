@@ -210,6 +210,9 @@ Also to a file:
 cargo run -p kataglyphis_cli -- --resource-log --resource-log-file .\resource.log gui
 ```
 
+The GPU figures are the whole card's. They come from the first NVIDIA card, on Linux and Windows; else
+from the first AMD card on Linux, and from WMI on Windows. Without any of these the line has none.
+
 ## Burn / PyTorch-replacement demos
 
 Their own crate and binary, `crates/burn_demos`, so the library the consumers link carries

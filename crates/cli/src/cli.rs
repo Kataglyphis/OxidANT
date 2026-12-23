@@ -13,7 +13,7 @@ use kataglyphis_gui::gui_wgpu::GpuBackend;
     long_about = None
 )]
 pub struct Cli {
-    /// Enable lightweight periodic resource logging (CPU/RAM and best-effort GPU on Windows).
+    /// Enable lightweight periodic resource logging (CPU, RAM and, where the driver tells, GPU).
     #[arg(long, global = true, default_value_t = false)]
     pub resource_log: bool,
 
@@ -25,7 +25,7 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub resource_log_file: Option<PathBuf>,
 
-    /// Include GPU metrics in resource logging (best-effort; Windows only).
+    /// Include GPU metrics in resource logging (best-effort; Windows, and NVIDIA or AMD on Linux).
     #[arg(
         long,
         global = true,

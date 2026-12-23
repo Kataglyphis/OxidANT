@@ -1807,6 +1807,42 @@ mod tests {
         assert!(again.starts_with("HTTP/1.1 409"), "{again}");
     }
 
+    /// A summary can hold the model: the yes is refused, but the act still waits for it.
+    #[tokio::test]
+    async fn a_yes_that_finds_the_model_busy_can_be_given_again() {
+        let (assistant, _) = crate::ask::tests::calling_assistant(
+            &[("turn_upside_down", "{}")],
+            "Turned.",
+            vec![crate::ask::tests::turn_act()],
+        );
+        let mut with_model = site(4, Vec::new(), 9);
+        with_model.assistant = Some(assistant.clone());
+        let status = with_model.status.clone();
+        let addr = start_with(with_model).await;
+        let reply = post(
+            addr,
+            "/ask",
+            "application/json",
+            r#"{"question":"Turn it"}"#,
+        )
+        .await;
+        let waiting = body_json(&reply)["approval_needed"].clone();
+        let approve = serde_json::json!({"run_id": waiting["run_id"], "call_id": waiting["call_id"], "approve": true})
+            .to_string();
+        let let_go = crate::ask::tests::keep_busy(&assistant);
+        for extra in ["", STREAMED] {
+            let refused = post_with(addr, "/ask/approve", extra, &approve).await;
+            assert!(refused.starts_with("HTTP/1.1 503"), "{refused}");
+            assert_eq!(body_text(&refused), "still answering another question");
+        }
+        assert_eq!(status.rotation(), 0, "a refused yes runs nothing");
+        let_go();
+        let reply = post(addr, "/ask/approve", "application/json", &approve).await;
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        assert_eq!(body_json(&reply)["answer"], "Turned.");
+        assert_eq!(status.rotation(), 180);
+    }
+
     /// The settings act behind the approval: the rotation the model asked for, once approved, as `GET /settings` shows it.
     #[tokio::test]
     async fn the_settings_act_changes_the_camera_only_after_approve() {

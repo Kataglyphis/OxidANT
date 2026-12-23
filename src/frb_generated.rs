@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1311418596;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1569251047;
 
 // Section: executor
 
@@ -434,11 +434,12 @@ fn wire__crate__api__onnx__detect_frame_impl(
             let api_rgba = <Vec<u8>>::sse_decode(&mut deserializer);
             let api_width = <u32>::sse_decode(&mut deserializer);
             let api_height = <u32>::sse_decode(&mut deserializer);
+            let api_frame = <u32>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
                     let output_ok =
-                        crate::api::onnx::detect_frame(api_rgba, api_width, api_height)?;
+                        crate::api::onnx::detect_frame(api_rgba, api_width, api_height, api_frame)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -1168,6 +1169,218 @@ fn wire__crate__api__onnx__profile_person_detection_impl(
             transform_result_sse::<_, String>((move || {
                 let output_ok =
                     crate::api::onnx::profile_person_detection(api_model_path, api_profile_prefix)?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__profiling__profiling_clock_us_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "profiling_clock_us",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::profiling::profiling_clock_us())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__profiling__profiling_drain_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "profiling_drain",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::profiling::profiling_drain())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__profiling__profiling_drain_load_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "profiling_drain_load",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::profiling::profiling_drain_load())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__profiling__profiling_marker_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "profiling_marker",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::profiling::profiling_marker())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__profiling__profiling_operators_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "profiling_operators",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_model_path = <String>::sse_decode(&mut deserializer);
+            let api_device = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok =
+                        crate::api::profiling::profiling_operators(api_model_path, api_device)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__profiling__profiling_set_recording_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "profiling_set_recording",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_recording = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>({
+                    crate::api::profiling::profiling_set_recording(api_recording);
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__profiling__profiling_threads_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "profiling_threads",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::profiling::profiling_threads())?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -2213,6 +2426,46 @@ impl SseDecode for Vec<Vec<f32>> {
     }
 }
 
+impl SseDecode for Vec<crate::api::profiling::LoadSample> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::profiling::LoadSample>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::profiling::NodeLoad> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::profiling::NodeLoad>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::profiling::OperatorLoad> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::profiling::OperatorLoad>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<f32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2244,6 +2497,18 @@ impl SseDecode for Vec<u8> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<u8>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::profiling::StageSpan> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::profiling::StageSpan>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -2299,6 +2564,20 @@ impl SseDecode for Vec<crate::api::text::TextToolCall> {
     }
 }
 
+impl SseDecode for Vec<crate::api::profiling::ThreadLoad> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::profiling::ThreadLoad>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::webcam::TimedDetection> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2310,6 +2589,77 @@ impl SseDecode for Vec<crate::api::webcam::TimedDetection> {
             ));
         }
         return ans_;
+    }
+}
+
+impl SseDecode for crate::api::profiling::LoadSample {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_atUs = <f64>::sse_decode(deserializer);
+        let mut var_appCpu = <f64>::sse_decode(deserializer);
+        let mut var_machineCpu = <Option<f64>>::sse_decode(deserializer);
+        let mut var_appMemoryMib = <f64>::sse_decode(deserializer);
+        let mut var_gpu = <Option<f64>>::sse_decode(deserializer);
+        let mut var_gpuMemoryMib = <Option<f64>>::sse_decode(deserializer);
+        return crate::api::profiling::LoadSample {
+            at_us: var_atUs,
+            app_cpu: var_appCpu,
+            machine_cpu: var_machineCpu,
+            app_memory_mib: var_appMemoryMib,
+            gpu: var_gpu,
+            gpu_memory_mib: var_gpuMemoryMib,
+        };
+    }
+}
+
+impl SseDecode for crate::api::profiling::NodeLoad {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_kind = <String>::sse_decode(deserializer);
+        let mut var_timeUs = <f64>::sse_decode(deserializer);
+        return crate::api::profiling::NodeLoad {
+            name: var_name,
+            kind: var_kind,
+            time_us: var_timeUs,
+        };
+    }
+}
+
+impl SseDecode for crate::api::profiling::OperatorLoad {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <String>::sse_decode(deserializer);
+        let mut var_provider = <String>::sse_decode(deserializer);
+        let mut var_calls = <u32>::sse_decode(deserializer);
+        let mut var_timeUs = <f64>::sse_decode(deserializer);
+        return crate::api::profiling::OperatorLoad {
+            kind: var_kind,
+            provider: var_provider,
+            calls: var_calls,
+            time_us: var_timeUs,
+        };
+    }
+}
+
+impl SseDecode for crate::api::profiling::OperatorProfile {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_model = <String>::sse_decode(deserializer);
+        let mut var_provider = <String>::sse_decode(deserializer);
+        let mut var_runs = <u32>::sse_decode(deserializer);
+        let mut var_runUs = <f64>::sse_decode(deserializer);
+        let mut var_operators =
+            <Vec<crate::api::profiling::OperatorLoad>>::sse_decode(deserializer);
+        let mut var_slowest = <Vec<crate::api::profiling::NodeLoad>>::sse_decode(deserializer);
+        return crate::api::profiling::OperatorProfile {
+            model: var_model,
+            provider: var_provider,
+            runs: var_runs,
+            run_us: var_runUs,
+            operators: var_operators,
+            slowest: var_slowest,
+        };
     }
 }
 
@@ -2435,6 +2785,38 @@ impl SseDecode for Option<u64> {
         } else {
             return None;
         }
+    }
+}
+
+impl SseDecode for crate::api::profiling::PipelineStage {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::profiling::PipelineStage::Capture,
+            1 => crate::api::profiling::PipelineStage::Display,
+            2 => crate::api::profiling::PipelineStage::Preprocess,
+            3 => crate::api::profiling::PipelineStage::Model,
+            4 => crate::api::profiling::PipelineStage::Postprocess,
+            5 => crate::api::profiling::PipelineStage::Publish,
+            _ => unreachable!("Invalid variant for PipelineStage: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::profiling::StageSpan {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_stage = <crate::api::profiling::PipelineStage>::sse_decode(deserializer);
+        let mut var_startUs = <f64>::sse_decode(deserializer);
+        let mut var_durationUs = <f64>::sse_decode(deserializer);
+        let mut var_frame = <u32>::sse_decode(deserializer);
+        return crate::api::profiling::StageSpan {
+            stage: var_stage,
+            start_us: var_startUs,
+            duration_us: var_durationUs,
+            frame: var_frame,
+        };
     }
 }
 
@@ -2726,6 +3108,22 @@ impl SseDecode for crate::api::text::TextToolChoice {
     }
 }
 
+impl SseDecode for crate::api::profiling::ThreadLoad {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_threads = <u32>::sse_decode(deserializer);
+        let mut var_cpuMs = <f64>::sse_decode(deserializer);
+        let mut var_coreShare = <f64>::sse_decode(deserializer);
+        return crate::api::profiling::ThreadLoad {
+            name: var_name,
+            threads: var_threads,
+            cpu_ms: var_cpuMs,
+            core_share: var_coreShare,
+        };
+    }
+}
+
 impl SseDecode for crate::api::webcam::TimedDetection {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2855,22 +3253,25 @@ fn pde_ffi_dispatcher_primary_impl(
         30 => wire__crate__api__onnx__inference_devices_impl(port, ptr, rust_vec_len, data_len),
         31 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
         32 => wire__crate__api__webcam__list_cameras_impl(port, ptr, rust_vec_len, data_len),
-        35 => {
+        39 => {
+            wire__crate__api__profiling__profiling_operators_impl(port, ptr, rust_vec_len, data_len)
+        }
+        42 => {
             wire__crate__api__webcam__start_webcam_inference_impl(port, ptr, rust_vec_len, data_len)
         }
-        39 => wire__crate__api__text__text_embed_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__text__text_generate_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__text_models__text_model_download_impl(
+        46 => wire__crate__api__text__text_embed_impl(port, ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__text__text_generate_impl(port, ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__text_models__text_model_download_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        46 => {
+        53 => {
             wire__crate__api__text_models__text_model_size_impl(port, ptr, rust_vec_len, data_len)
         }
-        47 => wire__crate__api__text__text_providers_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__speech__transcribe_wav_impl(port, ptr, rust_vec_len, data_len),
+        54 => wire__crate__api__text__text_providers_impl(port, ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__speech__transcribe_wav_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2911,18 +3312,26 @@ fn pde_ffi_dispatcher_sync_impl(
         29 => wire__crate__api__simple__heavy_computation_impl(ptr, rust_vec_len, data_len),
         33 => wire__crate__api__onnx__profile_detector_image_impl(ptr, rust_vec_len, data_len),
         34 => wire__crate__api__onnx__profile_person_detection_impl(ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__webcam__stop_webcam_inference_impl(ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__text__text_cancel_impl(ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__text__text_default_options_impl(ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__text__text_local_available_impl(ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__text_models__text_model_cancel_impl(ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__text_models__text_model_catalog_impl(ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__text_models__text_model_installed_impl(ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__onnx__use_app_model_impl(ptr, rust_vec_len, data_len),
-        50 => {
+        35 => wire__crate__api__profiling__profiling_clock_us_impl(ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__profiling__profiling_drain_impl(ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__profiling__profiling_drain_load_impl(ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__profiling__profiling_marker_impl(ptr, rust_vec_len, data_len),
+        40 => {
+            wire__crate__api__profiling__profiling_set_recording_impl(ptr, rust_vec_len, data_len)
+        }
+        41 => wire__crate__api__profiling__profiling_threads_impl(ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__webcam__stop_webcam_inference_impl(ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__text__text_cancel_impl(ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__text__text_default_options_impl(ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__text__text_local_available_impl(ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__text_models__text_model_cancel_impl(ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__text_models__text_model_catalog_impl(ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__text_models__text_model_installed_impl(ptr, rust_vec_len, data_len),
+        56 => wire__crate__api__onnx__use_app_model_impl(ptr, rust_vec_len, data_len),
+        57 => {
             wire__crate__api__webcam__webcam_inference_available_impl(ptr, rust_vec_len, data_len)
         }
-        51 => wire__crate__api__webcam__webcam_status_impl(ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__webcam__webcam_status_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3245,6 +3654,149 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::onnx::InferenceDevice>
     for crate::api::onnx::InferenceDevice
 {
     fn into_into_dart(self) -> crate::api::onnx::InferenceDevice {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::profiling::LoadSample {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.at_us.into_into_dart().into_dart(),
+            self.app_cpu.into_into_dart().into_dart(),
+            self.machine_cpu.into_into_dart().into_dart(),
+            self.app_memory_mib.into_into_dart().into_dart(),
+            self.gpu.into_into_dart().into_dart(),
+            self.gpu_memory_mib.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::profiling::LoadSample
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::profiling::LoadSample>
+    for crate::api::profiling::LoadSample
+{
+    fn into_into_dart(self) -> crate::api::profiling::LoadSample {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::profiling::NodeLoad {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.name.into_into_dart().into_dart(),
+            self.kind.into_into_dart().into_dart(),
+            self.time_us.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::profiling::NodeLoad
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::profiling::NodeLoad>
+    for crate::api::profiling::NodeLoad
+{
+    fn into_into_dart(self) -> crate::api::profiling::NodeLoad {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::profiling::OperatorLoad {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.provider.into_into_dart().into_dart(),
+            self.calls.into_into_dart().into_dart(),
+            self.time_us.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::profiling::OperatorLoad
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::profiling::OperatorLoad>
+    for crate::api::profiling::OperatorLoad
+{
+    fn into_into_dart(self) -> crate::api::profiling::OperatorLoad {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::profiling::OperatorProfile {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.model.into_into_dart().into_dart(),
+            self.provider.into_into_dart().into_dart(),
+            self.runs.into_into_dart().into_dart(),
+            self.run_us.into_into_dart().into_dart(),
+            self.operators.into_into_dart().into_dart(),
+            self.slowest.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::profiling::OperatorProfile
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::profiling::OperatorProfile>
+    for crate::api::profiling::OperatorProfile
+{
+    fn into_into_dart(self) -> crate::api::profiling::OperatorProfile {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::profiling::PipelineStage {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Capture => 0.into_dart(),
+            Self::Display => 1.into_dart(),
+            Self::Preprocess => 2.into_dart(),
+            Self::Model => 3.into_dart(),
+            Self::Postprocess => 4.into_dart(),
+            Self::Publish => 5.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::profiling::PipelineStage
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::profiling::PipelineStage>
+    for crate::api::profiling::PipelineStage
+{
+    fn into_into_dart(self) -> crate::api::profiling::PipelineStage {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::profiling::StageSpan {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.stage.into_into_dart().into_dart(),
+            self.start_us.into_into_dart().into_dart(),
+            self.duration_us.into_into_dart().into_dart(),
+            self.frame.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::profiling::StageSpan
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::profiling::StageSpan>
+    for crate::api::profiling::StageSpan
+{
+    fn into_into_dart(self) -> crate::api::profiling::StageSpan {
         self
     }
 }
@@ -3621,6 +4173,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::text::TextToolChoice>
     for crate::api::text::TextToolChoice
 {
     fn into_into_dart(self) -> crate::api::text::TextToolChoice {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::profiling::ThreadLoad {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.name.into_into_dart().into_dart(),
+            self.threads.into_into_dart().into_dart(),
+            self.cpu_ms.into_into_dart().into_dart(),
+            self.core_share.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::profiling::ThreadLoad
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::profiling::ThreadLoad>
+    for crate::api::profiling::ThreadLoad
+{
+    fn into_into_dart(self) -> crate::api::profiling::ThreadLoad {
         self
     }
 }
@@ -4059,6 +4634,36 @@ impl SseEncode for Vec<Vec<f32>> {
     }
 }
 
+impl SseEncode for Vec<crate::api::profiling::LoadSample> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::profiling::LoadSample>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::profiling::NodeLoad> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::profiling::NodeLoad>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::profiling::OperatorLoad> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::profiling::OperatorLoad>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<f32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4085,6 +4690,16 @@ impl SseEncode for Vec<u8> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <u8>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::profiling::StageSpan> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::profiling::StageSpan>::sse_encode(item, serializer);
         }
     }
 }
@@ -4129,6 +4744,16 @@ impl SseEncode for Vec<crate::api::text::TextToolCall> {
     }
 }
 
+impl SseEncode for Vec<crate::api::profiling::ThreadLoad> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::profiling::ThreadLoad>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::webcam::TimedDetection> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4136,6 +4761,49 @@ impl SseEncode for Vec<crate::api::webcam::TimedDetection> {
         for item in self {
             <crate::api::webcam::TimedDetection>::sse_encode(item, serializer);
         }
+    }
+}
+
+impl SseEncode for crate::api::profiling::LoadSample {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <f64>::sse_encode(self.at_us, serializer);
+        <f64>::sse_encode(self.app_cpu, serializer);
+        <Option<f64>>::sse_encode(self.machine_cpu, serializer);
+        <f64>::sse_encode(self.app_memory_mib, serializer);
+        <Option<f64>>::sse_encode(self.gpu, serializer);
+        <Option<f64>>::sse_encode(self.gpu_memory_mib, serializer);
+    }
+}
+
+impl SseEncode for crate::api::profiling::NodeLoad {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.kind, serializer);
+        <f64>::sse_encode(self.time_us, serializer);
+    }
+}
+
+impl SseEncode for crate::api::profiling::OperatorLoad {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.kind, serializer);
+        <String>::sse_encode(self.provider, serializer);
+        <u32>::sse_encode(self.calls, serializer);
+        <f64>::sse_encode(self.time_us, serializer);
+    }
+}
+
+impl SseEncode for crate::api::profiling::OperatorProfile {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.model, serializer);
+        <String>::sse_encode(self.provider, serializer);
+        <u32>::sse_encode(self.runs, serializer);
+        <f64>::sse_encode(self.run_us, serializer);
+        <Vec<crate::api::profiling::OperatorLoad>>::sse_encode(self.operators, serializer);
+        <Vec<crate::api::profiling::NodeLoad>>::sse_encode(self.slowest, serializer);
     }
 }
 
@@ -4246,6 +4914,36 @@ impl SseEncode for Option<u64> {
         if let Some(value) = self {
             <u64>::sse_encode(value, serializer);
         }
+    }
+}
+
+impl SseEncode for crate::api::profiling::PipelineStage {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::profiling::PipelineStage::Capture => 0,
+                crate::api::profiling::PipelineStage::Display => 1,
+                crate::api::profiling::PipelineStage::Preprocess => 2,
+                crate::api::profiling::PipelineStage::Model => 3,
+                crate::api::profiling::PipelineStage::Postprocess => 4,
+                crate::api::profiling::PipelineStage::Publish => 5,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::profiling::StageSpan {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::profiling::PipelineStage>::sse_encode(self.stage, serializer);
+        <f64>::sse_encode(self.start_us, serializer);
+        <f64>::sse_encode(self.duration_us, serializer);
+        <u32>::sse_encode(self.frame, serializer);
     }
 }
 
@@ -4482,6 +5180,16 @@ impl SseEncode for crate::api::text::TextToolChoice {
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for crate::api::profiling::ThreadLoad {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.name, serializer);
+        <u32>::sse_encode(self.threads, serializer);
+        <f64>::sse_encode(self.cpu_ms, serializer);
+        <f64>::sse_encode(self.core_share, serializer);
     }
 }
 

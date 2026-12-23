@@ -5576,6 +5576,7 @@ dependencies = [
  "criterion",
  "image 0.25.10",
  "kataglyphis_core",
+ "kataglyphis_probes",
  "kataglyphis_vision_core",
  "libc",
  "libloading 0.9.1",
@@ -5592,6 +5593,7 @@ dependencies = [
  "gstreamer",
  "gstreamer-app",
  "gstreamer-video",
+ "kataglyphis_probes",
  "log",
 ]
 
@@ -5630,6 +5632,10 @@ dependencies = [
  "ureq",
  "zopfli",
 ]
+
+[[package]]
+name = "kataglyphis_probes"
+version = "3.0.0"
 
 [[package]]
 name = "kataglyphis_py_bridge"
@@ -5671,10 +5677,12 @@ dependencies = [
 name = "kataglyphis_telemetry"
 version = "3.0.0"
 dependencies = [
+ "libloading 0.9.1",
  "log",
  "serde",
  "sysinfo",
  "tempfile",
+ "windows-sys 0.61.2",
  "wmi",
 ]
 
@@ -7136,6 +7144,7 @@ dependencies = [
  "kataglyphis_esp32",
  "kataglyphis_inference",
  "kataglyphis_media",
+ "kataglyphis_probes",
  "kataglyphis_speech",
  "kataglyphis_telemetry",
  "kataglyphis_text",

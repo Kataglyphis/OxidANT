@@ -13,7 +13,7 @@ require_container_run
 
 RUST_DRIVERS='linux/scripts/02-toolchain/rust'
 # Each crate's own floor, just under its latest figure, so one well-tested crate cannot carry a weak one; raise them as tests come.
-COVERAGE_FLOORS='--floor crates/observant=83 --floor crates/webgpu_renderer=89 --floor crates/inference=85 --floor crates/text=94 --floor crates/cli=87 --floor crates/core=80 --floor crates/telemetry=89 --floor crates/esp32=91 --floor crates/esp32-protocol=97 --floor crates/esp32-protocol-web=62 --floor crates/burn_demos=95 --floor crates/cxx_bridge=100 --floor crates/bridge_support=99 --floor crates/accel_bridge=97 --floor crates/py_bridge=80 --floor crates/speech=65 --floor crates/assets=91 --floor crates/render_core=100 --floor crates/vision_core=90 --floor crates/vision_core_web=83 --floor crates/text_web=86 --floor crates/media=72 --floor crates/gui=29 --floor src=65 --max-slack 3'
+COVERAGE_FLOORS='--floor crates/observant=83 --floor crates/webgpu_renderer=89 --floor crates/inference=85 --floor crates/text=94 --floor crates/cli=87 --floor crates/core=80 --floor crates/telemetry=89 --floor crates/esp32=91 --floor crates/esp32-protocol=97 --floor crates/esp32-protocol-web=62 --floor crates/burn_demos=95 --floor crates/cxx_bridge=100 --floor crates/bridge_support=99 --floor crates/accel_bridge=97 --floor crates/py_bridge=80 --floor crates/speech=65 --floor crates/probes=95 --floor crates/assets=91 --floor crates/render_core=100 --floor crates/vision_core=90 --floor crates/vision_core_web=83 --floor crates/text_web=86 --floor crates/media=72 --floor crates/gui=29 --floor src=65 --max-slack 3'
 # The vendored crates under third_party/ are upstream's code: tract-linalg's took the workspace figure from 71 % to 56 %.
 COVERAGE_EXCLUDE='third_party/*'
 # flutter_rust_bridge's output, 1157 of src's 1795 lines and never run by a Rust test: src read 24 % with it, 67.6 % without.
@@ -26,7 +26,7 @@ usage: ci-container-steps.sh <step>
   debug       cargo_debug.sh            - dev profile build
   security    cargo_security_checks.sh  - cargo audit + cargo deny (GATING)
   fmt-clippy  cargo_fmt_clippy.sh         - bridge freshness + fmt --check + clippy -D warnings, the bridge, renderer and vision crates on wasm32 too (GATING)
-  test        cargo_test.sh             - unit + integration + proptest + doc, then ORT/tract/XNNPACK/DNNL parity
+  test        cargo_test.sh             - unit + integration + proptest + doc, the probes in release, then ORT/tract/XNNPACK/DNNL parity
   coverage    cargo_coverage.sh         - tarpaulin over the workspace
   bench       cargo_bench.sh
   release     cargo_release.sh          - fat LTO release build
@@ -54,6 +54,8 @@ if [ "$(uname -m)" = aarch64 ]; then export LP_NATIVE_VECTOR_WIDTH=128; fi
 step="${1-}"
 [ "$#" -ge 1 ] || { usage; exit 2; }
 shift
+# A full disk stops whichever build comes next, so the log shows what each step used.
+echo "free disk before ${step}: $(df -BG --output=avail . | tail -n 1)" >&2
 
 case "$step" in
     debug)     antfrastructure_exec "${RUST_DRIVERS}/cargo_debug.sh" "$@" ;;
@@ -74,7 +76,10 @@ case "$step" in
         rc=0
         xvfb-run -a bash "$(antfrastructure_path "${RUST_DRIVERS}/cargo_test.sh")" "$@" || rc=$?
         [ "${rc}" = 0 ] || exit "${rc}"
-        cargo build --locked -p kataglyphis_cli
+        # The driver tests the dev profile only, and the probes must record nothing in a release build.
+        cargo test --locked --release -p kataglyphis_probes
+        # The tests' own build of the CLI; alone it has other features, so over a hundred crates would compile again.
+        cargo test --locked --workspace --test integration --no-run
         target_dir="$(cargo_target_dir)"
         exec bash "${SCRIPT_DIR}/check-backend-parity.sh" "${target_dir}/debug/kataglyphis_cli" \
             "${KATAGLYPHIS_REPO_ROOT}/third_party/ModelANT/contracts/fixtures/two_cats.jpg"
