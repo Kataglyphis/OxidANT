@@ -49,9 +49,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ### Changed (2026-12-22, the GPU package checks run on the hub's functions)
 
-- `verify-gpu-packages.sh`, `profile-gpu-packages.sh`, `profile-gpu-bundle.sh` and `check-gpu-detector-parity.sh` use
-  ANTfrastructure's checks for finished packages. The AppImage now gets the same proof as the tarball and the DEB;
-  links and dangling ONNX Runtime entries in it were not refused before.
+- ANTfrastructure's `verify-gpu-packages.sh` checks the finished Linux packages. Our script of that name only says
+  where the files lie. The AppImage now gets the same proof as the tarball and the DEB; links and dangling ONNX
+  Runtime entries in it were not refused before.
+- `profile-gpu-packages.sh`, `profile-gpu-bundle.sh` and `check-gpu-detector-parity.sh` open the packages with the
+  hub's functions.
 - A packaged launcher sees no inherited `KATAGLYPHIS_*`, `ORT_*`, `MIGRAPHX_*` or `GST_*` setting at all. Before, lists
   named the ones to clear.
 - The Windows GPU scripts prove the ONNX Runtime of the image and of the package with the hub's

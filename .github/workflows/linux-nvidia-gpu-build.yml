@@ -101,13 +101,6 @@ jobs:
           if ! test -f "$model_verifier" || ! test -f "$model_fetcher" || ! grep -q '^def read_lock(' "$model_fetcher" || ! grep -q '^def matches(' "$model_fetcher"; then
             echo 'Pinned ANTfrastructure lacks locked-model verification APIs' >&2; exit 1
           fi
-          grep -q '^ort_package_verify_gpu_tree()' "$hub/ort-package-proof.sh" || { echo 'Pinned ANTfrastructure lacks the finished GPU package proof' >&2; exit 1; }
-          if ! test -f "$hub/ort-runtime-bundle.sh" || ! grep -q 'ort_assert_no_bundled_host_runtime' "$hub/ort-runtime-bundle.sh"; then
-            echo 'Pinned ANTfrastructure lacks the GPU host-runtime exclusion check' >&2; exit 1
-          fi
-          if ! test -f "$hub/../01-core/platform.sh" || ! grep -q '^arch_normalize()' "$hub/../01-core/platform.sh"; then
-            echo 'Pinned ANTfrastructure lacks GPU package architecture normalization' >&2; exit 1
-          fi
           grep -q -- --require-unstripped <<<"$(python3 "$hub/stage-ort-wheel-licenses.py" --help)" || { echo 'Pinned ANTfrastructure lacks exact GPU wheel verification' >&2; exit 1; }
           bash scripts/linux/tests/test-verify-gpu-packages.sh
           bash scripts/linux/tests/test-profile-gpu-bundle.sh
@@ -149,9 +142,6 @@ jobs:
             "$IMAGE" bash -c '
               set -euo pipefail
               hub=third_party/ANTfrastructure/linux/scripts/06-packaging
-              grep -q "^ort_package_verify_gpu_tree()" "$hub/ort-package-proof.sh" || {
-                echo "Pinned ANTfrastructure lacks the finished GPU package proof" >&2; exit 1;
-              }
               grep -q -- --require-unstripped <<<"$(python3 "$hub/stage-ort-wheel-licenses.py" --help)" || {
                 echo "Pinned ANTfrastructure lacks exact GPU wheel verification" >&2; exit 1;
               }

@@ -86,15 +86,8 @@ jobs:
         run: |
           set -euo pipefail
           hub=third_party/ANTfrastructure/linux/scripts/06-packaging
-          grep -q '^ort_package_verify_gpu_tree()' "$hub/ort-package-proof.sh" || { echo 'Pinned ANTfrastructure lacks the finished GPU package proof' >&2; exit 1; }
-          if ! test -f "$hub/ort-runtime-bundle.sh" || ! grep -q 'ort_assert_no_bundled_host_runtime' "$hub/ort-runtime-bundle.sh"; then
-            echo 'Pinned ANTfrastructure lacks the GPU host-runtime exclusion check' >&2; exit 1
-          fi
           if ! grep -q '^ORT_AMDGPU_EP_MODULE=' "$hub/ort-runtime-bundle.sh" || ! grep -q '^ort_assert_plugin_module()' "$hub/ort-runtime-bundle.sh"; then
             echo 'Pinned ANTfrastructure lacks the plugin MIGraphX EP package checks' >&2; exit 1
-          fi
-          if ! test -f "$hub/../01-core/platform.sh" || ! grep -q '^arch_normalize()' "$hub/../01-core/platform.sh"; then
-            echo 'Pinned ANTfrastructure lacks GPU package architecture normalization' >&2; exit 1
           fi
           model_verifier=third_party/ANTfrastructure/shared/python/verify_locked_files.py
           model_fetcher=third_party/ANTfrastructure/linux/scripts/lib/fetch-data-lock.py

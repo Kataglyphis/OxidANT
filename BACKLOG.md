@@ -87,8 +87,8 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
 ## P3 — ideas, chores and blocked work
 
 - [ ] **A GPU round proves the hub's package checks** (S). `verify-gpu-packages.sh`, `profile-gpu-packages.sh` and the
-      detector parity check open, start and prove the packages with ANTfrastructure's `gpu_package_*` and
-      `ort_package_verify_gpu_tree`. Their suites use stand-in packages; on real ones they run only in the
+      detector parity check prove, open and start the packages with ANTfrastructure's `verify-gpu-packages.sh` and
+      `gpu_package_*`. Their suites use stand-in packages; on real ones they run only in the
       dispatch-only GPU lanes on the self-hosted `gpu-amd-rocm` and `gpu-nvidia-cuda` runners. Done when an AMD and
       an NVIDIA round pass and `inference_devices()` names each card as loading, which no run has shown yet.
 

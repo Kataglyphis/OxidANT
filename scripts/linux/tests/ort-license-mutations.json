@@ -640,17 +640,17 @@
   "why": "An AMD bundle stages the plugin's licence texts and provenance."
  },
  {
-  "id": "consumer.oxidant-gpu-packages-runtime-proof",
+  "id": "consumer.oxidant-gpu-packages-both-cores",
   "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "    ort_package_verify_gpu_tree --reject-invalid",
-  "replace": "    : --reject-invalid",
+  "find": " --core libonnxruntime.so.1",
+  "replace": "",
   "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
-  "why": "Every finished package's runtime, plugin module and texts go through the hub's proof."
+  "why": "The program loads the bare name and the provider the versioned one, so a package needs both."
  },
  {
   "id": "consumer.oxidant-amd-plugin-texts-packages",
   "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": " --plugin-notices \"${bundle}/${ORT_AMDGPU_EP_NOTICES}\"",
+  "find": " --plugin-notices \"$ORT_AMDGPU_EP_NOTICES\"",
   "replace": "",
   "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
   "why": "A package with a missing or changed plugin text is refused."
@@ -658,18 +658,34 @@
  {
   "id": "consumer.oxidant-gpu-appimage-proof",
   "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": "verify_format appimage \"$appimage\" usr/lib/oxidant",
-  "replace": ":",
+  "find": " --at appimage=usr/lib/oxidant",
+  "replace": "",
   "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
   "why": "The AppImage gets the same proof as the tarball and the DEB."
  },
  {
   "id": "consumer.oxidant-gpu-packages-no-links",
   "target": "scripts/linux/verify-gpu-packages.sh",
-  "find": " --reject-invalid --reject-links ",
-  "replace": " --reject-invalid ",
+  "find": " --reject-links",
+  "replace": "",
   "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
   "why": "The tree a bundle ships holds real files, so a linked ONNX Runtime library is a packaging fault."
+ },
+ {
+  "id": "consumer.oxidant-gpu-packages-model",
+  "target": "scripts/linux/verify-gpu-packages.sh",
+  "find": " --models resources/models --lock \"${KATAGLYPHIS_REPO_ROOT}/resources/models/models.lock\"",
+  "replace": "",
+  "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
+  "why": "A package without the locked model starts and then finds nothing to run."
+ },
+ {
+  "id": "consumer.oxidant-gpu-packages-deb-identity",
+  "target": "scripts/linux/verify-gpu-packages.sh",
+  "find": " --deb-field Package=oxidant --deb-field \"Version=*+gpu-$3\"",
+  "replace": "",
+  "test": "bash scripts/linux/tests/test-verify-gpu-packages.sh",
+  "why": "One vendor's DEB under the other's name would replace a working installation."
  },
  {
   "id": "consumer.oxidant-gpu-checks-clear-plugin-root",
