@@ -39,18 +39,18 @@ struct DrawInput_std430_0
 
 fn known_0( lo_0 : vec3<f32>,  hi_0 : vec3<f32>) -> bool
 {
-    return (all((lo_0 <= hi_0)));
+    return (all(((lo_0 <= hi_0))));
 }
 
 fn outside_plane_0( plane_0 : vec4<f32>,  lo_1 : vec3<f32>,  hi_1 : vec3<f32>) -> bool
 {
     var _S1 : vec3<f32> = plane_0.xyz;
-    if((dot(_S1, _S1)) < 1.00000001686238353e-16f)
+    if(((dot(_S1, _S1)) < 1.00000001686238353e-16f))
     {
         return false;
     }
     var _S2 : f32;
-    if((plane_0.x) >= 0.0f)
+    if(((plane_0.x) >= 0.0f))
     {
         _S2 = hi_1.x;
     }
@@ -59,7 +59,7 @@ fn outside_plane_0( plane_0 : vec4<f32>,  lo_1 : vec3<f32>,  hi_1 : vec3<f32>) -
         _S2 = lo_1.x;
     }
     var _S3 : f32;
-    if((plane_0.y) >= 0.0f)
+    if(((plane_0.y) >= 0.0f))
     {
         _S3 = hi_1.y;
     }
@@ -68,7 +68,7 @@ fn outside_plane_0( plane_0 : vec4<f32>,  lo_1 : vec3<f32>,  hi_1 : vec3<f32>) -
         _S3 = lo_1.y;
     }
     var _S4 : f32;
-    if((plane_0.z) >= 0.0f)
+    if(((plane_0.z) >= 0.0f))
     {
         _S4 = hi_1.z;
     }
@@ -76,7 +76,7 @@ fn outside_plane_0( plane_0 : vec4<f32>,  lo_1 : vec3<f32>,  hi_1 : vec3<f32>) -
     {
         _S4 = lo_1.z;
     }
-    return (dot(_S1, vec3<f32>(_S2, _S3, _S4)) + plane_0.w) < -0.00009999999747379f;
+    return ((dot(_S1, vec3<f32>(_S2, _S3, _S4)) + plane_0.w) < -9.9999997473787516e-05f);
 }
 
 fn in_camera_0( lo_2 : vec3<f32>,  hi_2 : vec3<f32>) -> bool
@@ -86,9 +86,9 @@ fn in_camera_0( lo_2 : vec3<f32>,  hi_2 : vec3<f32>) -> bool
         return true;
     }
     var i_0 : u32 = u32(0);
-    for(;;)
+    loop
     {
-        if(i_0 < u32(6))
+        if((i_0 < u32(6)))
         {
         }
         else
@@ -115,11 +115,11 @@ fn count_0( stat_0 : u32,  counted_0 : bool)
 
 fn contains_0( lo_3 : vec3<f32>,  hi_3 : vec3<f32>,  p_0 : vec3<f32>) -> bool
 {
-    var expand_0 : vec3<f32> = (hi_3 - lo_3) * vec3<f32>(0.5f) * vec3<f32>(0.01999999955296516f) + vec3<f32>(0.00999999977648258f, 0.00999999977648258f, 0.00999999977648258f);
+    var expand_0 : vec3<f32> = (hi_3 - lo_3) * vec3<f32>(0.5f) * vec3<f32>(0.019999999552965164f) + vec3<f32>(0.0099999997764825821f, 0.0099999997764825821f, 0.0099999997764825821f);
     var _S6 : bool;
-    if((all((p_0 >= (lo_3 - expand_0)))))
+    if((all(((p_0 >= (lo_3 - expand_0))))))
     {
-        _S6 = (all((p_0 <= (hi_3 + expand_0))));
+        _S6 = (all(((p_0 <= (hi_3 + expand_0)))));
     }
     else
     {
@@ -131,7 +131,7 @@ fn contains_0( lo_3 : vec3<f32>,  hi_3 : vec3<f32>,  p_0 : vec3<f32>) -> bool
 fn occluded_0( draw_0 : ptr<function, DrawInput_std430_0>) -> bool
 {
     var _S7 : u32 = (*draw_0).primitive_0;
-    if(((*draw_0).primitive_0) >= (views_0.occlusion_count_0))
+    if((((*draw_0).primitive_0) >= (views_0.occlusion_count_0)))
     {
         return false;
     }
@@ -258,9 +258,9 @@ fn in_cascade_0( cascade_0 : u32,  lo_5 : vec3<f32>,  hi_5 : vec3<f32>) -> bool
         return true;
     }
     var i_1 : u32 = u32(0);
-    for(;;)
+    loop
     {
-        if(i_1 < u32(6))
+        if((i_1 < u32(6)))
         {
         }
         else
@@ -285,9 +285,9 @@ fn cull_cascades_0( idx_1 : u32,  draw_2 : ptr<function, DrawInput_std430_0>,  c
 {
     var _S14 : bool = ((((*draw_2).flags_1) & (u32(2)))) != u32(0);
     var cascade_1 : u32 = u32(0);
-    for(;;)
+    loop
     {
-        if(cascade_1 < (views_0.cascade_count_0))
+        if((cascade_1 < (views_0.cascade_count_0)))
         {
         }
         else
@@ -353,7 +353,7 @@ fn cull_cascades_0( idx_1 : u32,  draw_2 : ptr<function, DrawInput_std430_0>,  c
 fn cs_main(@builtin(global_invocation_id) gid_0 : vec3<u32>)
 {
     var idx_2 : u32 = gid_0.x;
-    if(idx_2 >= (views_0.slot_count_0))
+    if((idx_2 >= (views_0.slot_count_0)))
     {
         return;
     }

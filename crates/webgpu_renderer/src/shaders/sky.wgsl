@@ -75,17 +75,17 @@ fn turn_about_up_0( dir_0 : vec3<f32>,  yaw_0 : f32) -> vec3<f32>
 fn aces_tonemap_inverse_0( display_0 : vec3<f32>) -> vec3<f32>
 {
     var y_1 : vec3<f32> = clamp(display_0, vec3<f32>(0.0f), vec3<f32>(1.0f));
-    var qa_0 : vec3<f32> = vec3<f32>(2.50999999046325684f) - vec3<f32>(2.43000006675720215f) * y_1;
-    var qb_0 : vec3<f32> = vec3<f32>(0.02999999932944775f) - vec3<f32>(0.5899999737739563f) * y_1;
-    return ((vec3<f32>(0) - qb_0) + sqrt(qb_0 * qb_0 + vec3<f32>(4.0f) * qa_0 * vec3<f32>(0.14000000059604645f) * y_1)) / (vec3<f32>(2.0f) * qa_0);
+    var qa_0 : vec3<f32> = vec3<f32>(2.5099999904632568f) - vec3<f32>(2.4300000667572021f) * y_1;
+    var qb_0 : vec3<f32> = vec3<f32>(0.029999999329447746f) - vec3<f32>(0.5899999737739563f) * y_1;
+    return (- qb_0 + sqrt(qb_0 * qb_0 + vec3<f32>(4.0f) * qa_0 * vec3<f32>(0.14000000059604645f) * y_1)) / (vec3<f32>(2.0f) * qa_0);
 }
 
 fn sky_gradient_0( dir_1 : vec3<f32>) -> vec3<f32>
 {
     var _S4 : f32 = dir_1.y;
-    if(_S4 >= 0.0f)
+    if((_S4 >= 0.0f))
     {
-        return mix(vec3<f32>(0.55000001192092896f, 0.62000000476837158f, 0.72000002861022949f), vec3<f32>(0.09000000357627869f, 0.15999999642372131f, 0.34999999403953552f), vec3<f32>(pow(clamp(_S4, 0.0f, 1.0f), 0.69999998807907104f)));
+        return mix(vec3<f32>(0.55000001192092896f, 0.62000000476837158f, 0.72000002861022949f), vec3<f32>(0.090000003576278687f, 0.15999999642372131f, 0.34999999403953552f), vec3<f32>(pow(clamp(_S4, 0.0f, 1.0f), 0.69999998807907104f)));
     }
     else
     {
@@ -102,16 +102,16 @@ fn sun_disk_0( dir_2 : vec3<f32>,  lightDir_0 : vec3<f32>,  intensity_0 : f32) -
 fn hdr_safe_0( radiance_0 : vec3<f32>) -> vec3<f32>
 {
     var _S6 : vec3<f32> = vec3<f32>(0.0f);
-    return clamp(select(radiance_0, _S6, (((bitcast<vec3<u32>>((radiance_0))) & (vec3<u32>(u32(2147483647))))) > vec3<u32>(u32(2139095040))), _S6, vec3<f32>(65000.0f));
+    return clamp(select(radiance_0, _S6, ((((bitcast<vec3<u32>>((radiance_0))) & (vec3<u32>(u32(2147483647))))) > vec3<u32>(u32(2139095040)))), _S6, vec3<f32>(65000.0f));
 }
 
 fn drawn_sky_0( mode_1 : f32,  cube_0 : vec3<f32>,  dir_3 : vec3<f32>,  light_dir_0 : vec3<f32>,  sun_intensity_0 : f32) -> vec3<f32>
 {
-    if(mode_1 > 1.5f)
+    if((mode_1 > 1.5f))
     {
         return aces_tonemap_inverse_0(vec3<f32>(0.0f, 0.0f, 0.5f));
     }
-    if(mode_1 > 0.5f)
+    if((mode_1 > 0.5f))
     {
         return aces_tonemap_inverse_0(cube_0);
     }

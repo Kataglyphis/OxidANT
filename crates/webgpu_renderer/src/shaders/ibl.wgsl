@@ -32,7 +32,7 @@ fn sun_mask_level_0( c_0 : vec3<f32>) -> f32
 fn sun_search_tangent_0( n_0 : vec3<f32>) -> vec3<f32>
 {
     var up_0 : vec3<f32>;
-    if((abs(n_0.y)) < 0.99900001287460327f)
+    if(((abs(n_0.y)) < 0.99900001287460327f))
     {
         up_0 = vec3<f32>(0.0f, 1.0f, 0.0f);
     }
@@ -52,9 +52,9 @@ fn find_sun_0() -> SunMask_0
     var coarsePeak_1 : f32 = 0.0f;
     var centre_1 : vec3<f32> = _S1;
     var j_0 : u32 = u32(0);
-    for(;;)
+    loop
     {
-        if(j_0 < u32(18))
+        if((j_0 < u32(18)))
         {
         }
         else
@@ -65,9 +65,9 @@ fn find_sun_0() -> SunMask_0
         coarsePeak_0 = coarsePeak_1;
         centre_0 = centre_1;
         i_0 = u32(0);
-        for(;;)
+        loop
         {
-            if(i_0 < u32(36))
+            if((i_0 < u32(36)))
             {
             }
             else
@@ -78,7 +78,7 @@ fn find_sun_0() -> SunMask_0
             var _S3 : f32 = cos(_S2);
             var dir_2 : vec3<f32> = vec3<f32>(_S3 * cos(lon_0), sin(_S2), _S3 * sin(lon_0));
             var l_0 : f32 = sun_mask_level_0(EnvironmentMips_radiance_0(dir_2, 4.0f));
-            if(l_0 > coarsePeak_0)
+            if((l_0 > coarsePeak_0))
             {
                 coarsePeak_0 = l_0;
                 centre_0 = dir_2;
@@ -92,9 +92,9 @@ fn find_sun_0() -> SunMask_0
     }
     coarsePeak_0 = 0.0f;
     i_0 = u32(0);
-    for(;;)
+    loop
     {
-        if(i_0 < u32(2))
+        if((i_0 < u32(2)))
         {
         }
         else
@@ -106,9 +106,9 @@ fn find_sun_0() -> SunMask_0
         var _S6 : vec3<f32> = vec3<f32>(0.0f);
         var y_0 : i32 = i32(-6);
         centre_0 = _S6;
-        for(;;)
+        loop
         {
-            if(y_0 <= i32(6))
+            if((y_0 <= i32(6)))
             {
             }
             else
@@ -117,16 +117,16 @@ fn find_sun_0() -> SunMask_0
             }
             var peak_0 : f32 = coarsePeak_0;
             var x_0 : i32 = i32(-6);
-            for(;;)
+            loop
             {
-                if(x_0 <= i32(6))
+                if((x_0 <= i32(6)))
                 {
                 }
                 else
                 {
                     break;
                 }
-                var dir_3 : vec3<f32> = normalize(centre_1 + (vec3<f32>(f32(x_0)) * t_0 + vec3<f32>(f32(y_0)) * _S5) * vec3<f32>(0.02618592046201229f));
+                var dir_3 : vec3<f32> = normalize(centre_1 + (vec3<f32>(f32(x_0)) * t_0 + vec3<f32>(f32(y_0)) * _S5) * vec3<f32>(0.026185920462012291f));
                 var l_1 : f32 = sun_mask_level_0(EnvironmentMips_radiance_0(dir_3, 2.0f));
                 var _S7 : f32 = max(peak_0, l_1);
                 var weighted_0 : vec3<f32> = centre_0 + vec3<f32>(max(l_1 - 0.5f * coarsePeak_1, 0.0f)) * dir_3;
@@ -139,7 +139,7 @@ fn find_sun_0() -> SunMask_0
             coarsePeak_0 = peak_0;
             y_0 = _S9;
         }
-        if((dot(centre_0, centre_0)) > 0.0f)
+        if(((dot(centre_0, centre_0)) > 0.0f))
         {
             centre_1 = normalize(centre_0);
         }
@@ -150,16 +150,16 @@ fn find_sun_0() -> SunMask_0
     var _S11 : vec3<f32> = vec3<f32>(0.0f);
     var k_0 : u32 = u32(0);
     centre_0 = _S11;
-    for(;;)
+    loop
     {
-        if(k_0 < u32(16))
+        if((k_0 < u32(16)))
         {
         }
         else
         {
             break;
         }
-        var phi_0 : f32 = 6.28318548202514648f * (f32(k_0) + 0.5f) / 16.0f;
+        var phi_0 : f32 = 6.2831854820251465f * (f32(k_0) + 0.5f) / 16.0f;
         var ring_1 : vec3<f32> = centre_0 + EnvironmentMips_radiance_0(centre_1 * vec3<f32>(0.97814762592315674f) + (vec3<f32>(cos(phi_0)) * t_1 + vec3<f32>(sin(phi_0)) * _S10) * vec3<f32>(0.20791168510913849f), 2.0f);
         k_0 = k_0 + u32(1);
         centre_0 = ring_1;
@@ -167,7 +167,7 @@ fn find_sun_0() -> SunMask_0
     var mask_0 : SunMask_0;
     var _S12 : vec3<f32> = centre_0 / vec3<f32>(16.0f);
     mask_0.ring_0 = _S12;
-    if(coarsePeak_0 > (3.0f * sun_mask_level_0(_S12)))
+    if((coarsePeak_0 > (3.0f * sun_mask_level_0(_S12))))
     {
     }
     else
@@ -253,7 +253,7 @@ fn cube_direction_0( face_0 : u32,  uv_1 : vec2<f32>) -> vec3<f32>
 
 fn equirect_uv_0( dir_5 : vec3<f32>) -> vec2<f32>
 {
-    return vec2<f32>(atan2(dir_5.z, dir_5.x) / 6.28318548202514648f + 0.5f, 0.5f - asin(clamp(dir_5.y, -1.0f, 1.0f)) / 3.14159274101257324f);
+    return vec2<f32>(atan2(dir_5.z, dir_5.x) / 6.2831854820251465f + 0.5f, 0.5f - asin(clamp(dir_5.y, -1.0f, 1.0f)) / 3.1415927410125732f);
 }
 
 fn sample_equirect_0( dir_6 : vec3<f32>) -> vec3<f32>
@@ -308,9 +308,9 @@ fn fs_equirect_to_cube( _S25 : pixelInput_0, @builtin(position) svPosition_1 : v
     var _S28 : vec3<f32> = vec3<f32>(0.0f);
     var y_2 : u32 = u32(0);
     var sum_0 : vec3<f32> = _S28;
-    for(;;)
+    loop
     {
-        if(y_2 < taps_0)
+        if((y_2 < taps_0))
         {
         }
         else
@@ -318,9 +318,9 @@ fn fs_equirect_to_cube( _S25 : pixelInput_0, @builtin(position) svPosition_1 : v
             break;
         }
         var x_2 : u32 = u32(0);
-        for(;;)
+        loop
         {
-            if(x_2 < taps_0)
+            if((x_2 < taps_0))
             {
             }
             else
@@ -352,9 +352,9 @@ fn turn_about_up_0( dir_9 : vec3<f32>,  yaw_0 : f32) -> vec3<f32>
 fn aces_tonemap_inverse_0( display_0 : vec3<f32>) -> vec3<f32>
 {
     var y_3 : vec3<f32> = clamp(display_0, vec3<f32>(0.0f), vec3<f32>(1.0f));
-    var qa_0 : vec3<f32> = vec3<f32>(2.50999999046325684f) - vec3<f32>(2.43000006675720215f) * y_3;
-    var qb_0 : vec3<f32> = vec3<f32>(0.02999999932944775f) - vec3<f32>(0.5899999737739563f) * y_3;
-    return ((vec3<f32>(0) - qb_0) + sqrt(qb_0 * qb_0 + vec3<f32>(4.0f) * qa_0 * vec3<f32>(0.14000000059604645f) * y_3)) / (vec3<f32>(2.0f) * qa_0);
+    var qa_0 : vec3<f32> = vec3<f32>(2.5099999904632568f) - vec3<f32>(2.4300000667572021f) * y_3;
+    var qb_0 : vec3<f32> = vec3<f32>(0.029999999329447746f) - vec3<f32>(0.5899999737739563f) * y_3;
+    return (- qb_0 + sqrt(qb_0 * qb_0 + vec3<f32>(4.0f) * qa_0 * vec3<f32>(0.14000000059604645f) * y_3)) / (vec3<f32>(2.0f) * qa_0);
 }
 
 struct pixelOutput_1
@@ -377,9 +377,9 @@ fn fs_skybox_to_cube( _S34 : pixelInput_1, @builtin(position) svPosition_2 : vec
     var _S37 : vec3<f32> = vec3<f32>(0.0f);
     var y_4 : u32 = u32(0);
     var sum_2 : vec3<f32> = _S37;
-    for(;;)
+    loop
     {
-        if(y_4 < taps_1)
+        if((y_4 < taps_1))
         {
         }
         else
@@ -387,9 +387,9 @@ fn fs_skybox_to_cube( _S34 : pixelInput_1, @builtin(position) svPosition_2 : vec
             break;
         }
         var x_3 : u32 = u32(0);
-        for(;;)
+        loop
         {
-            if(x_3 < taps_1)
+            if((x_3 < taps_1))
             {
             }
             else
@@ -423,7 +423,7 @@ fn fs_find_sun( _S40 : pixelInput_2, @builtin(position) svPosition_3 : vec4<f32>
 {
     var _S41 : SunMask_0 = find_sun_0();
     var _S42 : vec4<f32>;
-    if((_S40.uv_4.x) < 0.5f)
+    if(((_S40.uv_4.x) < 0.5f))
     {
         _S42 = vec4<f32>(_S41.dir_0, 0.0f);
     }
@@ -467,7 +467,7 @@ fn fs_irradiance( _S46 : pixelInput_4, @builtin(position) svPosition_5 : vec4<f3
 {
     var dir_11 : vec3<f32> = cube_direction_0(u32(params_0.face_roughness_samples_mip_0.x), _S46.uv_6);
     var up_1 : vec3<f32>;
-    if((abs(dir_11.y)) < 0.99900001287460327f)
+    if(((abs(dir_11.y)) < 0.99900001287460327f))
     {
         up_1 = vec3<f32>(0.0f, 1.0f, 0.0f);
     }
@@ -478,35 +478,35 @@ fn fs_irradiance( _S46 : pixelInput_4, @builtin(position) svPosition_5 : vec4<f3
     var right_0 : vec3<f32> = normalize(cross(up_1, dir_11));
     var _S47 : vec3<f32> = cross(dir_11, right_0);
     var _S48 : vec3<f32> = vec3<f32>(0.0f);
-    var _S49 : f32 = 12.56637096405029297f / (6.0f * params_0.source_resolution_0.x * params_0.source_resolution_0.x);
+    var _S49 : f32 = 12.566370964050293f / (6.0f * params_0.source_resolution_0.x * params_0.source_resolution_0.x);
     var phi_i_0 : u32 = u32(0);
     var irradiance_0 : vec3<f32> = _S48;
     var weightSum_0 : f32 = 0.0f;
-    for(;;)
+    loop
     {
-        if(phi_i_0 < u32(64))
+        if((phi_i_0 < u32(64)))
         {
         }
         else
         {
             break;
         }
-        var _S50 : f32 = 6.28318548202514648f * (f32(phi_i_0) + 0.5f) / 64.0f;
+        var _S50 : f32 = 6.2831854820251465f * (f32(phi_i_0) + 0.5f) / 64.0f;
         var theta_i_0 : u32 = u32(0);
-        for(;;)
+        loop
         {
-            if(theta_i_0 < u32(32))
+            if((theta_i_0 < u32(32)))
             {
             }
             else
             {
                 break;
             }
-            var theta_0 : f32 = 1.57079637050628662f * (f32(theta_i_0) + 0.5f) / 32.0f;
+            var theta_0 : f32 = 1.5707963705062866f * (f32(theta_i_0) + 0.5f) / 32.0f;
             var _S51 : f32 = sin(theta_0);
             var _S52 : f32 = cos(theta_0);
             var weight_0 : f32 = _S52 * _S51;
-            var irradiance_1 : vec3<f32> = irradiance_0 + (textureSampleLevel((srcCube_0), (srcSampler_0), (vec3<f32>((_S51 * cos(_S50))) * right_0 + vec3<f32>((_S51 * sin(_S50))) * _S47 + vec3<f32>(_S52) * dir_11), (max(0.5f * log2(0.0048191430978477f * _S51 / _S49) + 1.0f, 0.0f)))).xyz * vec3<f32>(weight_0);
+            var irradiance_1 : vec3<f32> = irradiance_0 + (textureSampleLevel((srcCube_0), (srcSampler_0), (vec3<f32>((_S51 * cos(_S50))) * right_0 + vec3<f32>((_S51 * sin(_S50))) * _S47 + vec3<f32>(_S52) * dir_11), (max(0.5f * log2(0.0048191430978477001f * _S51 / _S49) + 1.0f, 0.0f)))).xyz * vec3<f32>(weight_0);
             var weightSum_1 : f32 = weightSum_0 + weight_0;
             theta_i_0 = theta_i_0 + u32(1);
             irradiance_0 = irradiance_1;
@@ -535,14 +535,14 @@ fn hammersley_0( i_1 : u32,  count_0 : u32) -> vec2<f32>
 fn importance_sample_ggx_0( xi_0 : vec2<f32>,  normal_0 : vec3<f32>,  roughness_0 : f32) -> vec3<f32>
 {
     var a_1 : f32 = roughness_0 * roughness_0;
-    var phi_1 : f32 = 6.28318548202514648f * xi_0.x;
+    var phi_1 : f32 = 6.2831854820251465f * xi_0.x;
     var _S54 : f32 = xi_0.y;
     var cosTheta_0 : f32 = sqrt(clamp((1.0f - _S54) / (1.0f + (a_1 * a_1 - 1.0f) * _S54), 0.0f, 1.0f));
     var sinTheta_0 : f32 = sqrt(max(1.0f - cosTheta_0 * cosTheta_0, 0.0f));
     var _S55 : f32 = sinTheta_0 * cos(phi_1);
     var _S56 : f32 = sinTheta_0 * sin(phi_1);
     var up_2 : vec3<f32>;
-    if((abs(normal_0.z)) < 0.99900001287460327f)
+    if(((abs(normal_0.z)) < 0.99900001287460327f))
     {
         up_2 = vec3<f32>(0.0f, 0.0f, 1.0f);
     }
@@ -559,7 +559,7 @@ fn distribution_ggx_0( nDotH_0 : f32,  roughness_1 : f32) -> f32
     var a_2 : f32 = roughness_1 * roughness_1;
     var a2_0 : f32 = a_2 * a_2;
     var denom_0 : f32 = nDotH_0 * nDotH_0 * (a2_0 - 1.0f) + 1.0f;
-    return a2_0 / max(3.14159274101257324f * denom_0 * denom_0, 9.99999997475242708e-07f);
+    return a2_0 / max(3.1415927410125732f * denom_0 * denom_0, 9.99999997475242708e-07f);
 }
 
 struct pixelOutput_5
@@ -579,7 +579,7 @@ fn fs_prefilter( _S57 : pixelInput_5, @builtin(position) svPosition_6 : vec4<f32
     var roughness_2 : f32 = params_0.face_roughness_samples_mip_0.y;
     var _S58 : u32 = u32(params_0.face_roughness_samples_mip_0.z);
     var _S59 : f32 = params_0.source_resolution_0.x;
-    if(roughness_2 <= 0.0f)
+    if((roughness_2 <= 0.0f))
     {
         var _S60 : pixelOutput_5 = pixelOutput_5( (textureSampleLevel((srcCube_0), (srcSampler_0), (normal_1), (0.0f))) );
         return _S60;
@@ -588,9 +588,9 @@ fn fs_prefilter( _S57 : pixelInput_5, @builtin(position) svPosition_6 : vec4<f32
     var i_2 : u32 = u32(0);
     var color_0 : vec3<f32> = _S61;
     var totalWeight_0 : f32 = 0.0f;
-    for(;;)
+    loop
     {
-        if(i_2 < _S58)
+        if((i_2 < _S58))
         {
         }
         else
@@ -601,15 +601,15 @@ fn fs_prefilter( _S57 : pixelInput_5, @builtin(position) svPosition_6 : vec4<f32
         var _S62 : f32 = dot(normal_1, halfVector_0);
         var sampleDir_0 : vec3<f32> = normalize(vec3<f32>((2.0f * _S62)) * halfVector_0 - normal_1);
         var nDotL_0 : f32 = dot(normal_1, sampleDir_0);
-        if(nDotL_0 > 0.0f)
+        if((nDotL_0 > 0.0f))
         {
             var totalWeight_1 : f32 = totalWeight_0 + nDotL_0;
-            color_0 = color_0 + (textureSampleLevel((srcCube_0), (srcSampler_0), (sampleDir_0), (max(0.5f * log2(1.0f / (f32(_S58) * (distribution_ggx_0(max(_S62, 0.0f), roughness_2) * 0.25f + 0.00009999999747379f)) / (12.56637096405029297f / (6.0f * _S59 * _S59))), 0.0f)))).xyz * vec3<f32>(nDotL_0);
+            color_0 = color_0 + (textureSampleLevel((srcCube_0), (srcSampler_0), (sampleDir_0), (max(0.5f * log2(1.0f / (f32(_S58) * (distribution_ggx_0(max(_S62, 0.0f), roughness_2) * 0.25f + 9.9999997473787516e-05f)) / (12.566370964050293f / (6.0f * _S59 * _S59))), 0.0f)))).xyz * vec3<f32>(nDotL_0);
             totalWeight_0 = totalWeight_1;
         }
         i_2 = i_2 + u32(1);
     }
-    var _S63 : pixelOutput_5 = pixelOutput_5( vec4<f32>(color_0 / vec3<f32>(max(totalWeight_0, 0.00009999999747379f)), 1.0f) );
+    var _S63 : pixelOutput_5 = pixelOutput_5( vec4<f32>(color_0 / vec3<f32>(max(totalWeight_0, 9.9999997473787516e-05f)), 1.0f) );
     return _S63;
 }
 
@@ -617,7 +617,7 @@ fn geometry_smith_ibl_0( nDotV_0 : f32,  nDotL_1 : f32,  roughness_3 : f32) -> f
 {
     var k_1 : f32 = roughness_3 * roughness_3 / 2.0f;
     var _S64 : f32 = 1.0f - k_1;
-    return nDotV_0 / max(nDotV_0 * _S64 + k_1, 0.00009999999747379f) * (nDotL_1 / max(nDotL_1 * _S64 + k_1, 0.00009999999747379f));
+    return nDotV_0 / max(nDotV_0 * _S64 + k_1, 9.9999997473787516e-05f) * (nDotL_1 / max(nDotL_1 * _S64 + k_1, 9.9999997473787516e-05f));
 }
 
 struct pixelOutput_6
@@ -640,9 +640,9 @@ fn fs_brdf_lut( _S65 : pixelInput_6, @builtin(position) svPosition_7 : vec4<f32>
     var _S69 : vec2<f32> = vec2<f32>(0.0f);
     var i_3 : u32 = u32(0);
     var result_0 : vec2<f32> = _S69;
-    for(;;)
+    loop
     {
-        if(i_3 < u32(1024))
+        if((i_3 < u32(1024)))
         {
         }
         else
@@ -652,10 +652,10 @@ fn fs_brdf_lut( _S65 : pixelInput_6, @builtin(position) svPosition_7 : vec4<f32>
         var halfVector_1 : vec3<f32> = importance_sample_ggx_0(hammersley_0(i_3, u32(1024)), _S68, _S66);
         var _S70 : f32 = dot(_S67, halfVector_1);
         var _S71 : f32 = max(normalize(vec3<f32>((2.0f * _S70)) * halfVector_1 - _S67).z, 0.0f);
-        if(_S71 > 0.0f)
+        if((_S71 > 0.0f))
         {
             var _S72 : f32 = max(_S70, 0.0f);
-            var _S73 : f32 = max(nDotV_1, 0.00009999999747379f);
+            var _S73 : f32 = max(nDotV_1, 9.9999997473787516e-05f);
             var gVis_0 : f32 = geometry_smith_ibl_0(_S73, _S71, _S66) * _S72 / max(max(halfVector_1.z, 0.0f) * _S73, 9.99999997475242708e-07f);
             var fc_0 : f32 = pow(1.0f - _S72, 5.0f);
             result_0 = result_0 + vec2<f32>((1.0f - fc_0) * gVis_0, fc_0 * gVis_0);

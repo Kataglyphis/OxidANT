@@ -25,7 +25,7 @@ struct Aabb_std430_0
 
 @binding(0) @group(0) var depthTex_0 : texture_depth_2d;
 
-var<private> UNIT_CORNERS_0 : array<vec3<f32>, i32(8)> = array<vec3<f32>, i32(8)>( vec3<f32>(0.0f, 0.0f, 0.0f), vec3<f32>(1.0f, 0.0f, 0.0f), vec3<f32>(0.0f, 1.0f, 0.0f), vec3<f32>(1.0f, 1.0f, 0.0f), vec3<f32>(0.0f, 0.0f, 1.0f), vec3<f32>(1.0f, 0.0f, 1.0f), vec3<f32>(0.0f, 1.0f, 1.0f), vec3<f32>(1.0f, 1.0f, 1.0f) );
+const UNIT_CORNERS_0 : array<vec3<f32>, i32(8)> = array<vec3<f32>, i32(8)>( vec3<f32>(0.0f, 0.0f, 0.0f), vec3<f32>(1.0f, 0.0f, 0.0f), vec3<f32>(0.0f, 1.0f, 0.0f), vec3<f32>(1.0f, 1.0f, 0.0f), vec3<f32>(0.0f, 0.0f, 1.0f), vec3<f32>(1.0f, 0.0f, 1.0f), vec3<f32>(0.0f, 1.0f, 1.0f), vec3<f32>(1.0f, 1.0f, 1.0f) );
 fn fullscreen_ndc_to_uv_0( ndc_0 : vec2<f32>) -> vec2<f32>
 {
     return vec2<f32>(ndc_0.x * 0.5f + 0.5f, 0.5f - ndc_0.y * 0.5f);
@@ -36,7 +36,7 @@ fn fullscreen_ndc_to_uv_0( ndc_0 : vec2<f32>) -> vec2<f32>
 fn cs_main(@builtin(global_invocation_id) gid_0 : vec3<u32>)
 {
     var idx_0 : u32 = gid_0.x;
-    if(idx_0 >= (params_0.primitive_count_0))
+    if((idx_0 >= (params_0.primitive_count_0)))
     {
         return;
     }
@@ -47,9 +47,9 @@ fn cs_main(@builtin(global_invocation_id) gid_0 : vec3<u32>)
     var uvMin_0 : vec2<f32> = _S2;
     var uvMax_0 : vec2<f32> = _S3;
     var i_0 : u32 = u32(0);
-    for(;;)
+    loop
     {
-        if(i_0 < u32(8))
+        if((i_0 < u32(8)))
         {
         }
         else
@@ -58,7 +58,7 @@ fn cs_main(@builtin(global_invocation_id) gid_0 : vec3<u32>)
         }
         var clip_0 : vec4<f32> = (((vec4<f32>(mix(_S1.min_0.xyz, _S1.max_0.xyz, UNIT_CORNERS_0[i_0]), 1.0f)) * (mat4x4<f32>(params_0.view_proj_0.data_0[i32(0)][i32(0)], params_0.view_proj_0.data_0[i32(1)][i32(0)], params_0.view_proj_0.data_0[i32(2)][i32(0)], params_0.view_proj_0.data_0[i32(3)][i32(0)], params_0.view_proj_0.data_0[i32(0)][i32(1)], params_0.view_proj_0.data_0[i32(1)][i32(1)], params_0.view_proj_0.data_0[i32(2)][i32(1)], params_0.view_proj_0.data_0[i32(3)][i32(1)], params_0.view_proj_0.data_0[i32(0)][i32(2)], params_0.view_proj_0.data_0[i32(1)][i32(2)], params_0.view_proj_0.data_0[i32(2)][i32(2)], params_0.view_proj_0.data_0[i32(3)][i32(2)], params_0.view_proj_0.data_0[i32(0)][i32(3)], params_0.view_proj_0.data_0[i32(1)][i32(3)], params_0.view_proj_0.data_0[i32(2)][i32(3)], params_0.view_proj_0.data_0[i32(3)][i32(3)]))));
         var _S4 : f32 = clip_0.w;
-        if(_S4 <= 0.0f)
+        if((_S4 <= 0.0f))
         {
             visibility_0[idx_0] = u32(1);
             return;
@@ -78,13 +78,13 @@ fn cs_main(@builtin(global_invocation_id) gid_0 : vec3<u32>)
     var uvMin_1 : vec2<f32> = clamp(uvMin_0, _S8, _S9);
     var uvMax_1 : vec2<f32> = clamp(uvMax_0, _S8, _S9);
     var _S10 : bool;
-    if((uvMax_1.x) <= (uvMin_1.x))
+    if(((uvMax_1.x) <= (uvMin_1.x)))
     {
         _S10 = true;
     }
     else
     {
-        _S10 = (uvMax_1.y) <= (uvMin_1.y);
+        _S10 = ((uvMax_1.y) <= (uvMin_1.y));
     }
     if(_S10)
     {
@@ -99,15 +99,15 @@ fn cs_main(@builtin(global_invocation_id) gid_0 : vec3<u32>)
     var lo_0 : vec2<i32> = clamp(vec2<i32>(floor(uvMin_1 * size_0)), vec2<i32>(i32(0), i32(0)), maxCoord_0);
     var hi_0 : vec2<i32> = clamp(vec2<i32>(ceil(uvMax_1 * size_0)) - vec2<i32>(i32(1), i32(1)), lo_0, maxCoord_0);
     var extent_0 : vec2<u32> = vec2<u32>(hi_0 - lo_0) + vec2<u32>(u32(1), u32(1));
-    if((extent_0.x * extent_0.y) > u32(4096))
+    if(((extent_0.x * extent_0.y) > u32(4096)))
     {
         visibility_0[idx_0] = u32(1);
         return;
     }
     var y_0 : i32 = lo_0.y;
-    for(;;)
+    loop
     {
-        if(y_0 <= (hi_0.y))
+        if((y_0 <= (hi_0.y)))
         {
         }
         else
@@ -115,9 +115,9 @@ fn cs_main(@builtin(global_invocation_id) gid_0 : vec3<u32>)
             break;
         }
         var x_0 : i32 = lo_0.x;
-        for(;;)
+        loop
         {
-            if(x_0 <= (hi_0.x))
+            if((x_0 <= (hi_0.x)))
             {
             }
             else
@@ -125,7 +125,7 @@ fn cs_main(@builtin(global_invocation_id) gid_0 : vec3<u32>)
                 break;
             }
             var coords_0 : vec3<i32> = vec3<i32>(x_0, y_0, i32(0));
-            if((textureLoad((depthTex_0), ((coords_0)).xy, ((coords_0)).z)) >= aabbNear_0)
+            if(((textureLoad((depthTex_0), ((coords_0)).xy, ((coords_0)).z)) >= aabbNear_0))
             {
                 visibility_0[idx_0] = u32(1);
                 return;
