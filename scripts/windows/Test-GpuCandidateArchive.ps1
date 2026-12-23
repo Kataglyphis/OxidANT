@@ -10,8 +10,8 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'Resolve-BuildModule.ps1')
 Import-BuildModule @('WindowsOrtGpu.Common', 'WindowsMsiLicense.Common', 'WindowsPackageBinary.Common')
-if (-not (Get-Command Assert-PackageOrtFamily -ErrorAction SilentlyContinue)) {
-  throw 'The pinned ANTfrastructure lacks complete ORT-family package verification.'
+if (-not (Get-Command Assert-PackagePayload -ErrorAction SilentlyContinue)) {
+  throw 'The pinned ANTfrastructure lacks finished-package verification.'
 }
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $bundleRoot = (Resolve-Path -LiteralPath $Bundle).Path
@@ -21,12 +21,12 @@ if ($LASTEXITCODE -ne 0) { throw 'The finished candidate model files do not matc
 $licenses = Join-Path $bundleRoot 'licenses\onnxruntime'
 $runtime = @(Assert-ChainOrtGpuRuntime -Provider $Provider -OnnxRoot $env:ONNX_ROOT -Bundle $bundleRoot -LicenseDirectory $licenses |
     Split-Path -Leaf)
-Assert-PackageOrtProviderSet -Path $Archive -Expected $runtime -Label 'GPU archive'
 Assert-PackageOrtFamily -Path $bundleRoot -Name $runtime
-Assert-PackageOrtFamily -Path $Archive -Name $runtime
 $members = @('kataglyphis_cli.exe', 'LICENSE', "oxidant-$Provider.cmd", "$($Provider.ToUpperInvariant())-README.txt") +
   @(& (Join-Path $PSScriptRoot 'Get-ModelLockFile.ps1') | ForEach-Object { "resources/models/$_" }) + $runtime
 if ('onnxruntime_providers_dnnl.dll' -in $runtime) { $members += 'dnnl.dll', 'licenses/onednn/LICENSE', 'licenses/onednn/THIRD-PARTY-PROGRAMS' }
-Assert-PackageBinary -Path $Archive -Member $members -SourcePath @($members | ForEach-Object { Join-Path $bundleRoot $_ })
+$payload = @{}
+foreach ($member in $members) { $payload[$member] = Join-Path $bundleRoot $member }
+Assert-PackagePayload -Path $Archive -File $payload
 Assert-PackageLicenses -Path $Archive -Text @{ licenses = Join-Path $bundleRoot 'licenses' }
 Write-Host "GPU archive matches its proven $Provider bundle and provider set."

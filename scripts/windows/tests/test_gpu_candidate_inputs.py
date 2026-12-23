@@ -170,18 +170,18 @@ class GpuPreflight(unittest.TestCase):
             "lacks the GPU runtime proof of a bundle", plain_diagnostic(result.stderr)
         )
 
-    def test_missing_family_api_fails_before_image_or_archive_checks(self) -> None:
+    def test_missing_package_check_fails_before_image_or_archive_checks(self) -> None:
         module = self.hub / "windows/scripts/modules/WindowsPackageBinary.Common.psm1"
         source = module.read_text(encoding="utf-8")
-        self.assertIn("Assert-PackageOrtFamily", source)
+        self.assertIn("Assert-PackagePayload", source)
         module.write_text(
-            source.replace("Assert-PackageOrtFamily", "Assert-LegacyOrtFamily"),
+            source.replace("Assert-PackagePayload", "Assert-LegacyPayload"),
             encoding="utf-8",
         )
         result = self.run_preflight(False)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(
-            "lacks complete ORT-family package verification",
+            "lacks finished-package verification",
             plain_diagnostic(result.stderr),
         )
         bundle, archive = self.make_archive_fixture()
@@ -189,7 +189,7 @@ class GpuPreflight(unittest.TestCase):
         result = self.run_archive_check(bundle, archive)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(
-            "lacks complete ORT-family package verification",
+            "lacks finished-package verification",
             plain_diagnostic(result.stderr),
         )
 
@@ -613,7 +613,7 @@ class GpuPreflight(unittest.TestCase):
             output.writestr("onnxruntime_providers_other.dll", b"extra provider")
         result = self.run_archive_check(bundle, archive)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("GPU archive ORT providers differ", result.stderr)
+        self.assertIn("unexpected or duplicate ORT family archive file", result.stderr)
 
     def test_changed_provider_in_finished_archive_is_rejected(self) -> None:
         bundle, archive = self.make_archive_fixture()

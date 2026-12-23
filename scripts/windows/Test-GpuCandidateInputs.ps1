@@ -19,8 +19,7 @@ Import-BuildModule @('WindowsOrtPayload.Common', 'WindowsPackageBinary.Common', 
 $requirements = @(
   @{ Name = 'Assert-ChainOrtGpuRuntime'; Parameter = 'Bundle'; Message = 'The pinned ANTfrastructure lacks the GPU runtime proof of a bundle.' }
   @{ Name = 'Copy-ChainOrtBeside'; Parameter = 'RequiredProvider'; Message = 'The pinned ANTfrastructure lacks selected-provider staging.' }
-  @{ Name = 'Assert-PackageOrtProviderSet'; Parameter = 'Label'; Message = 'The pinned ANTfrastructure lacks finished-package provider-set verification.' }
-  @{ Name = 'Assert-PackageOrtFamily'; Parameter = ''; Message = 'The pinned ANTfrastructure lacks complete ORT-family package verification.' }
+  @{ Name = 'Assert-PackagePayload'; Parameter = ''; Message = 'The pinned ANTfrastructure lacks finished-package verification.' }
 )
 foreach ($requirement in $requirements) {
   $command = Get-Command -Name $requirement.Name -ErrorAction SilentlyContinue
