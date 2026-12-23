@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-23, one place for the crates' license texts)
+
+- OmniAccelerANT's licence list reads `packaging/cargo-license-policy.json` now, instead of a second copy of it. The
+  policy gains the five crates that only stood there, and `zune-inflate`'s own texts with their copyright line.
+- Its test covers the app, ObservANT and the browser modules too, so a new crate without a text fails here and not in
+  OmniAccelerANT's next update.
+
 ### Changed (2026-12-23, one run for all script suites)
 
 - The lint workflow and the push hook run the script suites through ANTfrastructure's shared runner, side by side. A

@@ -151,6 +151,8 @@ The same policy covers `kataglyphis_cxx_bridge`, whose graph BeschleunigerBallet
 stages on its own packaged targets, riscv64 included, `kataglyphis_accel_bridge`, whose graph
 AccelerANTgine will link on the same targets, and `kataglyphis_webgpu_renderer` for
 `wasm32-unknown-unknown`, the WebGPU demo on BeschleunigerBallett's docs site; the test stages these roots too.
+OmniAccelerANT's licence inventory reads this policy as well, so the test stages the app, ObservANT and the browser
+modules on their targets. A new crate without a text fails here and not in OmniAccelerANT's next update.
 Every Linux and Windows format reads back all files below `licenses/` and the model's `LICENSE`.
 Linux also checks the model's `NOTICE`. A Windows payload that ships the
 chain `onnxruntime.dll` also carries the matching wheel's `LICENSE` and
