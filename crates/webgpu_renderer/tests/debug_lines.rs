@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glam::{Mat4, Vec3};
+use kataglyphis_render_core::color::aces_tonemap;
 use kataglyphis_render_core::debug_lines::{LineSet, LineSets};
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_webgpu_renderer::render::forward::RasterPath;
@@ -383,9 +384,12 @@ fn a_line_is_as_bright_at_any_exposure_and_leaves_nothing_behind() {
     renderer.dither = false;
     renderer.fxaa = FxaaMode::Off;
     let pixel = rig.pixel_of(Vec3::new(max.x, 0.1, max.z)).expect("inside");
-    let brightest = |frame: &[u8]| {
-        let sums = near(frame, pixel).into_iter();
-        sums.max_by_key(|shown| shown.map(u16::from).iter().sum::<u16>())
+    // White light through the tonemapper; the sky beside the line is brighter or darker with the exposure.
+    let white = code([aces_tonemap(1.0); 3]);
+    let closest = |frame: &[u8]| {
+        let shown = near(frame, pixel).into_iter();
+        shown
+            .min_by_key(|shown| apart(*shown, white))
             .unwrap_or_default()
     };
     let mut seen: Vec<[u8; 3]> = Vec::new();
@@ -400,7 +404,7 @@ fn a_line_is_as_bright_at_any_exposure_and_leaves_nothing_behind() {
             "the card's and the scene's"
         );
         assert!(with != before);
-        seen.push(brightest(&with));
+        seen.push(closest(&with));
         let after = rig.lines(&[], RasterPath::Deferred);
         assert!(after == before, "EV {ev}: the picture changed for good");
     }
@@ -410,12 +414,13 @@ fn a_line_is_as_bright_at_any_exposure_and_leaves_nothing_behind() {
     for _ in 0..60 {
         rig.lines(&[LineSet::Boxes], RasterPath::Deferred);
     }
-    seen.push(brightest(
-        &rig.lines(&[LineSet::Boxes], RasterPath::Deferred),
-    ));
+    seen.push(closest(&rig.lines(&[LineSet::Boxes], RasterPath::Deferred)));
     eprintln!("a white line at EV -4, 0, 4 and adapted: {seen:?}");
     for shown in &seen {
-        assert!(apart(*shown, seen[1]) <= 2 * ROUNDING, "{seen:?}");
+        assert!(
+            apart(*shown, white) <= 2 * ROUNDING,
+            "{seen:?}, not {white:?}"
+        );
     }
 }
 
