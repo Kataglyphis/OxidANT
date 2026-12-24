@@ -922,8 +922,8 @@ fn each_path_holds_only_its_own_targets_and_deferred_clouds_alias_the_gbuffer() 
     };
     let forward = bytes_of(RasterPath::Forward);
     let deferred = bytes_of(RasterPath::Deferred);
-    // Bloom's pair 16 and SSAO's pair 8 bytes a half-size pixel, on either path.
-    let post = 24 * (w / 2) * (h / 2);
+    // Bloom's pair 16 and SSAO's pair 16 bytes a half-size pixel, on either path.
+    let post = 32 * (w / 2) * (h / 2);
     // MSAA HDR 32 and depth 16, HDR 8, depth 4, SSAO's prepass depth 4, spread 8, clouds 8 and FXAA's input 4.
     assert_eq!(forward, 84 * w * h + post);
     // HDR 8, depth 4, the G-buffer 24 and FXAA's input 4; the clouds' 8 reuse the G-buffer normal's texture.
