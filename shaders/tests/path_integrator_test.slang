@@ -135,7 +135,8 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     scene.sun_tan = inputs.f32();
     float4 lobes = inputs.f32x4();
     float4 sheen = inputs.f32x4();
-    scene.floor.layers = material_layers(lobes, sheen, inputs.f32x3());
+    float3 vertex_normal = inputs.f32x3();
+    scene.floor.layers = material_layers(lobes, sheen, vertex_normal, inputs.f32x4(), true);
     s.layers = scene.floor.layers;
     scene.air.air = inputs.f32x4();
     scene.air.sky = inputs.f32x4();

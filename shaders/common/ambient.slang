@@ -1,3 +1,4 @@
+import anisotropy;
 import brdf;
 import layered_brdf;
 import photo_sky;
@@ -113,7 +114,16 @@ float3 layered_ambient<M : IAmbientMaps, V : ISkyVisibility>(M maps, bool baked,
     float4 reflectance, float2 energy, SurfaceLayers layers)
 {
     SkySeen seen = sky_seen(volume, grid, position, n, v, roughness);
-    SkyLight sky = sky_light(maps, baked, sky_yaw, ground, n, reflect(-v, n), dot(n, v), roughness, energy, seen);
+    float3 mirror = n;
+    if (layers.anisotropy > 0.0)
+    {
+        mirror = stretched_mirror_normal(n, v, layers.stretch, roughness, layers.anisotropy);
+        seen.mirror = sky_seen(volume, grid, position, mirror, v, roughness).mirror;
+    }
+    SkyLight sky = sky_light(maps, baked, sky_yaw, ground, n, reflect(-v, mirror), dot(n, v), roughness, energy, seen);
+    // The baked table knows the round lobe alone.
+    if (layers.anisotropy > 0.0)
+        sky.energy = energy;
     float3 below = ambient_split_sum(sky.irradiance, sky.reflection, albedo, metallic, reflectance, sky.energy);
     // The fibres' lobe is wide, so they take the light from all around.
     if (has_sheen(layers))

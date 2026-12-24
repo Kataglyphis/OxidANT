@@ -142,9 +142,9 @@ def hit_reflectance(s: TracedSurface) -> Vec:
 
 
 def brdf_at(s: TracedSurface, v: Vec, l: Vec, radiance: Vec) -> Vec:
-    layers, _ = la.layers_toward(s.layers, s.normal, v, s.roughness)
+    layers, energy = la.layers_toward(s.layers, s.normal, v, s.roughness)
     return la.layered_direct(Surface(s.normal, v, l, s.albedo, s.metallic, s.roughness, hit_reflectance(s)), radiance,
-                             layers)
+                             energy, layers)
 
 
 def faces(s: TracedSurface, v: Vec, l: Vec) -> bool:

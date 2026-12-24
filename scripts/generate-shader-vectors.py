@@ -19,6 +19,7 @@ import shader_model_estimator as se
 import shader_model_layers as la
 import shader_model_lighting as sl
 import shader_model_sky_visibility as sv
+import shader_vectors_anisotropy
 import shader_vectors_clouds
 import shader_vectors_color_lut
 import shader_vectors_contact
@@ -294,12 +295,14 @@ def evaluate_camera_ray(i: Values) -> dict[str, list[float]]:
 
 def ambient_layers(i: Values, s: sm.Surface) -> sm.Vec:
     """layered_ambient over ambient_test.slang's EchoMaps, SlopedVolume and grid."""
-    layers, energy = la.layers_toward(
-        la.material_layers(sm.Vec(*i["lobes"]), sm.Vec(*i["sheen"]), sm.vec3(i["vertex_normal"])), s.n, s.v, s.roughness)
+    layers = la.material_layers(
+        sm.Vec(*i["lobes"]), sm.Vec(*i["sheen"]), sm.vec3(i["vertex_normal"]), sm.Vec(*i["tangent"]))
+    layers, energy = la.layers_toward(layers, s.n, s.v, s.roughness)
 
-    def sky(of: sm.Surface, energy: sm.Vec) -> tuple[sm.Vec, sm.Vec, sm.Vec]:
-        seen = sv.cube_seen(sm.Vec(*i["volume"]), sm.Vec(1.0, 0.5, -2.0), of.n, of.v, of.roughness)
-        return sl.sky_light(of, sm.reflect(-of.v, of.n), word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]),
+    def sky(of: sm.Surface, energy: sm.Vec, mirror: sm.Vec) -> tuple[sm.Vec, sm.Vec, sm.Vec]:
+        around, aside = (sv.cube_seen(sm.Vec(*i["volume"]), sm.Vec(1.0, 0.5, -2.0), n, of.v, of.roughness) for n in (of.n, mirror))
+        seen = (around[0], aside[1])
+        return sl.sky_light(of, sm.reflect(-of.v, mirror), word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]),
                             energy, seen)
 
     return la.layered_ambient(s, energy, layers, sky)
@@ -603,7 +606,7 @@ def ambient_cases() -> list[tuple[str, Values]]:
         "roughness": [0.5], "f0": [0.04, 0.04, 0.04], "f90": [1.0], "energy": [0.6, 0.05], "irradiance": [0.3, 0.4, 0.6],
         "reflection": [0.5, 0.6, 0.7], "baked": [0], "sky_yaw": [0.0], "ground": [0.0, 0.0, 0.0],
         "seen_diffuse": [0.6, 0.1, 0.25], "seen_mirror": [0.3, 0.05, 0.4], "volume": [0.5, 0.1, -0.2, 0.15],
-        "lobes": [0.0, 0.0, 0.0, 0.0], "sheen": [0.0, 0.0, 0.0, 0.5], "vertex_normal": [0.0, 1.0, 0.0],
+        "lobes": [0.0, 0.0, 0.0, 0.0], "sheen": [0.0, 0.0, 0.0, 0.5], "vertex_normal": [0.0, 1.0, 0.0], "tangent": [1.0, 0.0, 0.0, 1.0],
     }
     gold, lit = [1.0, 0.766, 0.336], [0.4, 0.35, 0.3]
     rows: list[tuple[str, Values]] = [
@@ -643,6 +646,9 @@ def ambient_cases() -> list[tuple[str, Values]]:
         ("a sheen takes the diffuse sky", {"sheen": [0.8, 0.5, 0.2, 0.6], "v": unit(0.9, 0.3, 0.1)}),
         ("a sheen and a coat over baked maps", {
             "baked": [1], "lobes": [0.7, 0.3, 0.0, 0.0], "sheen": [0.3, 0.5, 0.9, 0.9], "v": unit(0.9, 0.3, 0.1)}),
+        ("brushed metal mirrors a band of the sky", {"metallic": [1.0], "roughness": [0.3], "lobes": [0.0, 0.0, 0.9, 0.4]}),
+        ("brushed metal over baked maps keeps its own energy", {
+            "baked": [1], "metallic": [1.0], "roughness": [0.3], "lobes": [0.0, 0.0, 0.7, 1.2]}),
         ("half a rough coat over baked maps", {"baked": [1], "lobes": [0.5, 0.6, 0.0, 0.0]}),
         ("a coat along another normal than the base's, over a ground", {
             "baked": [1], "ground": lit, "n": unit(0.5, 0.8, 0.0), "lobes": [1.0, 0.2, 0.0, 0.0]}),
@@ -760,14 +766,14 @@ MODULES = [
     ], evaluate_camera_ray, camera_ray_cases()),
     Module("ambient", ports(
         "n:3 v:3 albedo:3 metallic roughness f0:3 f90 energy:2 irradiance:3 reflection:3 baked/u32 sky_yaw "
-        "ground:3 seen_diffuse:3 seen_mirror:3 volume:4 lobes:4 sheen:4 vertex_normal:3"), [
+        "ground:3 seen_diffuse:3 seen_mirror:3 volume:4 lobes:4 sheen:4 vertex_normal:3 tangent:4"), [
         out("ambient_split_sum", 3, SMOOTH), out("analytic_ambient", 3, CHAINED), out("sky_ambient", 3, CHAINED),
         out("sky_ambient.partly_seen", 3, CHAINED),
         # Against the integral, which the shader's fit meets to a hundredth.
         out("share_below_horizon", 1, (0.01, 0.0)), out("sky_light.irradiance", 3, CHAINED),
         out("sky_light.reflection", 3, CHAINED), out("sky_light.energy", 2, CHAINED), out("layered_ambient", 3, CHAINED),
     ], evaluate_ambient, ambient_cases(), {"sky side", "ground side", "gain floor", "baked maps", "analytic sky",
-                                                "the maps' own ground", "coated", "sheen"}),
+                                                "the maps' own ground", "coated", "sheen", "a stretched base"}),
     Module("gltf_material", ports(
         "uv:2 row0:3 row1:3 v:3 fallback:3 texel:3 scale normal:3 tangent:4 tangent_normal:3 front_face/u32 "
         "m0:3 m1:3 m2:3 factor sampled alpha_mode/i32 alpha cutoff"), [
@@ -783,7 +789,8 @@ MODULES = [
     + shader_vectors_gtao.MODULES + shader_vectors_shadow.MODULES + shader_vectors_sky_view.MODULES \
     + shader_vectors_temporal.MODULES + shader_vectors_specular_aa.MODULES + shader_vectors_contact.MODULES + shader_vectors_color_lut.MODULES \
     + shader_vectors_sky_visibility.MODULES + shader_vectors_denoise.MODULES \
-    + shader_vectors_sheen.MODULES + shader_vectors_layers.MODULES + shader_vectors_fog.MODULES + [shader_vectors_lens.module(camera_ray_cases())]
+    + shader_vectors_sheen.MODULES + shader_vectors_anisotropy.MODULES + shader_vectors_layers.MODULES \
+    + shader_vectors_fog.MODULES + [shader_vectors_lens.module(camera_ray_cases())]
 
 
 def main() -> None:

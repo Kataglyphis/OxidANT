@@ -6,12 +6,12 @@ import shader_model_lighting as sl
 from shader_vector_format import CHAINED, SMOOTH, Draw, Module, Values, flat, merged, one, out, ports, unit
 
 SURFACE = "albedo:3 metallic roughness dielectric:4"
-LAYERS = "lobes:4 sheen:4 vertex_normal:3"
+LAYERS = "lobes:4 sheen:4 vertex_normal:3 tangent:4"
 BARE = [0.0, 0.2, 0.0, 0.0]
 
 
 def layers_of(i: Values) -> la.Layers:
-    return la.material_layers(sm.Vec(*i["lobes"]), sm.Vec(*i["sheen"]), sm.vec3(i["vertex_normal"]))
+    return la.material_layers(sm.Vec(*i["lobes"]), sm.Vec(*i["sheen"]), sm.vec3(i["vertex_normal"]), sm.Vec(*i["tangent"]))
 
 
 def surface_of(i: Values) -> sm.Surface:
@@ -32,17 +32,20 @@ def evaluate_layered_brdf(i: Values) -> dict[str, list[float]]:
         "layers_toward.sheen_seen": flat(layers.sheen_seen),
         "sheen_albedo": flat(la.sheen_albedo(layers)),
         "sheen_transmission": flat(la.sheen_transmission(layers)),
+        "layers_toward.stretch": flat(layers.stretch, layers.anisotropy),
+        "layers_toward.stretch_alpha": flat(layers.stretch_alpha),
         "layers_face": flat(la.layers_face(layers, s.n, s.l)),
-        "layered_brdf": flat(la.layered_brdf(s, radiance, layers, sampled=True)),
-        "layered_direct": flat(la.layered_direct(s, radiance, layers)),
-        "layered_sampled": flat(la.layered_sampled(s, layers)),
+        "base_brdf": flat(la.base_brdf(s, radiance, energy, layers, sampled=True)),
+        "layered_brdf": flat(la.layered_brdf(s, radiance, energy, layers, sampled=True)),
+        "layered_direct": flat(la.layered_direct(s, radiance, energy, layers)),
+        "layered_sampled": flat(la.layered_sampled(s, energy, layers)),
     }
 
 
 BASE: Values = {
     "n": [0.0, 1.0, 0.0], "v": unit(0.3, 0.8, 0.5), "l": unit(-0.4, 0.8, -0.2), "albedo": [0.8, 0.2, 0.1], "metallic": [0.0],
     "roughness": [0.6], "dielectric": [0.04, 0.04, 0.04, 1.0], "lobes": [1.0, 0.2, 0.0, 0.0],
-    "sheen": [0.0, 0.0, 0.0, 0.5], "vertex_normal": [0.0, 1.0, 0.0],
+    "sheen": [0.0, 0.0, 0.0, 0.5], "vertex_normal": [0.0, 1.0, 0.0], "tangent": [1.0, 0.0, 0.0, 1.0],
 }
 GOLD: Values = {"albedo": [1.0, 0.766, 0.336], "metallic": [1.0]}
 
@@ -57,6 +60,13 @@ def seeded(draw: Draw) -> Values:
 def woven(draw: Draw) -> Values:
     """A seeded surface that has a sheen too."""
     return seeded(draw) | {"sheen": [*draw.nums(0.1, 1.0), draw.num(0.25, 1.0)]}
+
+
+def brushed(draw: Draw) -> Values:
+    """A seeded surface with every layer over a stretched base."""
+    given = woven(draw)
+    return given | {"lobes": [*given["lobes"][:2], draw.num(0.2, 1.0), draw.num(-3.0, 3.0)],
+                    "tangent": [*draw.direction(), -1.0]}
 
 
 def layered_brdf_cases() -> list[tuple[str, Values]]:
@@ -85,6 +95,16 @@ def layered_brdf_cases() -> list[tuple[str, Values]]:
     rows += [(f"seeded layers {index}", seeded(draw)) for index in range(6)]
     draw = Draw(44)
     rows += [(f"seeded sheen {index}", woven(draw)) for index in range(4)]
+    brushed_steel: Values = {"metallic": [1.0], "albedo": [0.6, 0.6, 0.6], "roughness": [0.4], "lobes": [0.0, 0.2, 0.8, 0.0]}
+    rows += [
+        ("brushed steel", brushed_steel),
+        ("brushed steel, turned by a third of a circle", {**brushed_steel, "lobes": [0.0, 0.2, 0.8, 2.0944]}),
+        ("a stretched base under a coat, bent by a normal map", {
+            **brushed_steel, "lobes": [1.0, 0.3, 0.6, 0.5], "n": unit(0.4, 0.8, -0.1)}),
+        ("a mesh without tangents keeps its round lobe", {**brushed_steel, "tangent": [0.0, 0.0, 0.0, 0.0]}),
+    ]
+    draw = Draw(47)
+    rows += [(f"seeded stretch {index}", brushed(draw)) for index in range(4)]
     return merged(base, rows)
 
 
@@ -98,6 +118,8 @@ def evaluate_layered_bounce(i: Values) -> dict[str, list[float]]:
         "mirrored_direction": flat(la.mirrored_direction(s.n, s.v, s.roughness * s.roughness, u)),
         "scattered_direction": flat(la.scattered_direction(s.n, u)),
         "even_direction": flat(la.even_direction(s.n, u)),
+        "base_direction": flat(la.base_direction(s, layers, u)),
+        "base_pdf": flat(la.base_pdf(s, sm.normalize(s.v + s.l), layers)),
     }
     direction, weight, rng = la.layered_bounce(
         s, sm.vec3(i["face_normal"]), energy, layers, se.PathRng(*(int(w) for w in i["rng"])))
@@ -124,6 +146,9 @@ def layered_bounce_cases() -> list[tuple[str, Values]]:
         ("an odd dimension skips to the next pair", {"rng": [4242, 6, 3]}),
         *((f"a sheen under a coat, sample {index}", {"sheen": [0.9, 0.8, 0.7, 0.4], "v": unit(0.9, 0.3, 0.2),
            "rng": [12345, index, 0]}) for index in range(3, 7)),
+        *((f"brushed steel, sample {index}", {
+            "metallic": [1.0], "albedo": [0.6, 0.6, 0.6], "roughness": [0.4], "lobes": [0.0, 0.2, 0.8, 0.7],
+            "rng": [12345, index, 0]}) for index in (3, 4)),
         ("a sheen over metal: no cosine lobe", {**GOLD, "lobes": BARE, "sheen": [0.5, 0.5, 0.5, 0.8], "roughness": [0.4]}),
     ]
     draw = Draw(42)
@@ -132,9 +157,9 @@ def layered_bounce_cases() -> list[tuple[str, Values]]:
         rows.append((f"seeded bounce {index}", {
             **given, "face_normal": given["n"], "u": draw.nums(0.05, 0.95, 2), "rng": [int(draw.num(1.0, 4.0e9)), index, 0]}))
     draw = Draw(45)
-    for index in range(5):
-        given = woven(draw)
-        rows.append((f"seeded sheen bounce {index}", {
+    for index in range(10):
+        given = woven(draw) if index < 5 else brushed(draw)
+        rows.append((f"seeded {'sheen' if index < 5 else 'stretched'} bounce {index}", {
             **given, "face_normal": given["n"], "u": draw.nums(0.05, 0.95, 2), "rng": [int(draw.num(1.0, 4.0e9)), index, 0]}))
     return merged(base, rows)
 
@@ -144,13 +169,16 @@ MODULES = [
         out("layers_toward", 2, CHAINED), out("layers_toward.coat_normal", 3, SMOOTH),
         out("layers_toward.coat_energy", 2, CHAINED), out("coat_albedo", 1, CHAINED), out("coat_transmission", 1, CHAINED),
         out("layers_toward.sheen_seen", 1, CHAINED), out("sheen_albedo", 3, CHAINED), out("sheen_transmission", 1, CHAINED),
+        out("layers_toward.stretch", 4, CHAINED), out("layers_toward.stretch_alpha", 2, CHAINED), out("base_brdf", 3, CHAINED),
         out("layers_face", 1), out("layered_brdf", 3, CHAINED), out("layered_direct", 3, CHAINED),
         out("layered_sampled", 3, CHAINED),
     ], evaluate_layered_brdf, layered_brdf_cases(), {
-        "coated", "no coat", "sheen", "the shading normal carries the coat", "only the coat faces the light", "light below the horizon"}),
+        "coated", "no coat", "sheen", "a stretched base", "no direction to stretch along",
+        "the shading normal carries the coat", "only the coat faces the light", "light below the horizon"}),
     Module("layered_bounce", ports(f"n:3 face_normal:3 v:3 l:3 {SURFACE} {LAYERS} u:2 rng:3/u32"), [
         out("layered_chances", 4, CHAINED), out("layered_pdf", 1, CHAINED), out("mirrored_direction", 3, CHAINED),
-        out("scattered_direction", 3, CHAINED), out("even_direction", 3, CHAINED), out("layered_bounce.direction", 3, CHAINED),
+        out("scattered_direction", 3, CHAINED), out("even_direction", 3, CHAINED),
+        out("base_direction", 3, CHAINED), out("base_pdf", 1, CHAINED), out("layered_bounce.direction", 3, CHAINED),
         out("layered_bounce.weight", 3, CHAINED), out("layered_bounce.dimension", 1),
     ], evaluate_layered_bounce, layered_bounce_cases(), {
         "no layers", "coat lobe", "base lobe", "cosine lobe", "sheen lobe", "a weak lobe's floor", "a lobe that is not there",

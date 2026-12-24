@@ -3,6 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 import shader_model as sm
+import shader_model_anisotropy as an
 import shader_model_estimator as se
 import shader_model_sheen as ss
 from shader_model import Real, Surface, Vec, below, dot, normalize, real, rmax, visit
@@ -20,10 +21,14 @@ class Layers:
     sheen: Vec
     sheen_roughness: Real
     sheen_seen: Real
+    anisotropy: Real
+    stretch: Vec
+    stretch_alpha: Vec
 
 
 def no_layers() -> Layers:
-    return Layers(Real(0.0), Real(0.0), Vec(0.0, 0.0, 0.0), Vec(0.0, 0.0), Vec(0.0, 0.0, 0.0), Real(0.0), Real(0.0))
+    return Layers(Real(0.0), Real(0.0), Vec(0.0, 0.0, 0.0), Vec(0.0, 0.0), Vec(0.0, 0.0, 0.0), Real(0.0), Real(0.0),
+                  Real(0.0), Vec(0.0, 0.0, 0.0), Vec(0.0, 0.0))
 
 
 def has_sheen(layers: Layers) -> bool:
@@ -31,12 +36,15 @@ def has_sheen(layers: Layers) -> bool:
 
 
 def has_layers(layers: Layers) -> bool:
-    return layers.coat.v > 0.0 or has_sheen(layers)
+    return layers.coat.v > 0.0 or has_sheen(layers) or layers.anisotropy.v > 0.0
 
 
-def material_layers(lobes: Vec, sheen: Vec, vertex_normal: Vec) -> Layers:
-    return replace(no_layers(), coat=lobes.x, coat_roughness=sm.min_roughness(lobes.y), coat_normal=vertex_normal,
-                   sheen=sheen.xyz, sheen_roughness=rmax(sheen.w, ss.MIN_SHEEN_ROUGHNESS))
+def material_layers(lobes: Vec, sheen: Vec, normal: Vec, tangent: Vec, front_face: bool = True) -> Layers:
+    t = sm.normalize_or(tangent.xyz - normal * dot(normal, tangent.xyz), Vec(0.0, 0.0, 0.0))
+    stretch = t * sm.cos(lobes.w) + sm.cross(normal, t) * (sm.sin(lobes.w) * tangent.w)
+    return replace(no_layers(), coat=lobes.x, coat_roughness=sm.min_roughness(lobes.y),
+                   coat_normal=normal if front_face else -normal, sheen=sheen.xyz,
+                   sheen_roughness=rmax(sheen.w, ss.MIN_SHEEN_ROUGHNESS), anisotropy=lobes.z, stretch=stretch)
 
 
 # ---- common/layered_brdf.slang ----
@@ -71,6 +79,16 @@ def layers_toward(layers: Layers, n: Vec, v: Vec, roughness: Real) -> tuple[Laye
     if has_sheen(layers):
         visit("sheen")
         layers = replace(layers, sheen_seen=ss.sheen_energy(dot(n, v), layers.sheen_roughness))
+    if layers.anisotropy.v > 0.0:
+        stretch = layers.stretch - n * dot(n, layers.stretch)
+        if below(dot(stretch, stretch), 1e-4, "the stretch along the normal"):
+            visit("no direction to stretch along")
+            layers = replace(layers, anisotropy=Real(0.0))
+        else:
+            visit("a stretched base")
+            layers = replace(layers, stretch=normalize(stretch),
+                             stretch_alpha=an.stretched_alpha(roughness, layers.anisotropy))
+            return layers, an.stretched_energy(an.stretched_frame(n, layers.stretch, v), layers.stretch_alpha)
     return layers, sm.ggx_energy(dot(n, v), roughness)
 
 
@@ -89,9 +107,16 @@ def coat_surface(s: Surface, layers: Layers) -> Surface:
                    roughness=layers.coat_roughness, reflectance=Vec(*PLAIN_DIELECTRIC))
 
 
-def layered_brdf(s: Surface, radiance: Vec, layers: Layers, sampled: bool) -> Vec:
+def base_brdf(s: Surface, radiance: Vec, energy: Vec, layers: Layers, sampled: bool) -> Vec:
+    if layers.anisotropy.v > 0.0:
+        v, l = (an.stretched_frame(s.n, layers.stretch, direction) for direction in (s.v, s.l))
+        return an.stretched_brdf(v, l, s.albedo, s.metallic, layers.stretch_alpha, s.reflectance, radiance, energy, sampled)
+    return sm.brdf_smith_k(s, radiance, (sm.smith_k_sampled if sampled else sm.smith_k_analytic)(s.roughness))
+
+
+def layered_brdf(s: Surface, radiance: Vec, energy: Vec, layers: Layers, sampled: bool) -> Vec:
     remap = sm.smith_k_sampled if sampled else sm.smith_k_analytic
-    base = sm.brdf_smith_k(s, radiance, remap(s.roughness))
+    base = base_brdf(s, radiance, energy, layers, sampled)
     if has_sheen(layers):
         lobe = ss.sheen_lobe(s.n, s.v, s.l, layers.sheen_roughness)
         base = base * sheen_transmission(layers) + layers.sheen * radiance * (lobe / rmax(layers.sheen_seen, 1.0))
@@ -102,31 +127,35 @@ def layered_brdf(s: Surface, radiance: Vec, layers: Layers, sampled: bool) -> Ve
     return base * coat_transmission(layers) + coat * layers.coat
 
 
-def layered_direct(s: Surface, radiance: Vec, layers: Layers) -> Vec:
-    return layered_brdf(s, radiance, layers, sampled=False)
+def layered_direct(s: Surface, radiance: Vec, energy: Vec, layers: Layers) -> Vec:
+    return layered_brdf(s, radiance, energy, layers, sampled=False)
 
 
-def layered_sampled(s: Surface, layers: Layers) -> Vec:
-    return layered_brdf(s, Vec(1.0, 1.0, 1.0), layers, sampled=True)
+def layered_sampled(s: Surface, energy: Vec, layers: Layers) -> Vec:
+    return layered_brdf(s, Vec(1.0, 1.0, 1.0), energy, layers, sampled=True)
 
 
-SkyLight = Callable[[Surface, Vec], tuple[Vec, Vec, Vec]]
+SkyLight = Callable[[Surface, Vec, Vec], tuple[Vec, Vec, Vec]]
 
 
 def layered_ambient(s: Surface, energy: Vec, layers: Layers, sky: SkyLight) -> Vec:
-    """ambient.slang's, over `sky`, which gives a surface's irradiance, reflection and energy."""
+    """ambient.slang's, over `sky`: the irradiance, reflection and energy of a surface and its mirror's normal."""
 
     def lit(of: Surface, light: tuple[Vec, Vec, Vec]) -> Vec:
         return sm.ambient_split_sum(light[0], light[1], of.albedo, of.metallic, of.reflectance, light[2])
 
-    light = sky(s, energy)
+    if layers.anisotropy.v > 0.0:
+        mirror = an.stretched_mirror_normal(s.n, s.v, layers.stretch, s.roughness, layers.anisotropy)
+        light = (*sky(s, energy, mirror)[:2], energy)
+    else:
+        light = sky(s, energy, s.n)
     base = lit(s, light)
     if has_sheen(layers):
         base = base * sheen_transmission(layers) + sheen_albedo(layers) * light[0]
     if not layers.coat.v > 0.0:
         return base
     coat = coat_surface(s, layers)
-    return base * coat_transmission(layers) + lit(coat, sky(coat, layers.coat_energy)) * layers.coat
+    return base * coat_transmission(layers) + lit(coat, sky(coat, layers.coat_energy, coat.n)) * layers.coat
 
 
 # ---- common/layered_bounce.slang ----
@@ -152,10 +181,16 @@ def layered_chances(s: Surface, energy: Vec, layers: Layers) -> Vec:
     return Vec(*chances) / (chances[0] + chances[1] + chances[2] + chances[3])
 
 
+def base_pdf(s: Surface, h: Vec, layers: Layers) -> Real:
+    if layers.anisotropy.v > 0.0:
+        v, local = (an.stretched_frame(s.n, layers.stretch, direction) for direction in (s.v, h))
+        return an.stretched_pdf(v, local, layers.stretch_alpha)
+    return se.ggx_visible_normal_pdf(rmax(dot(s.n, s.v), 1e-4), rmax(dot(s.n, h), 0.0), s.roughness * s.roughness)
+
+
 def layered_pdf(s: Surface, l: Vec, layers: Layers, chances: Vec) -> Real:
     h = normalize(s.v + l)
-    base = se.ggx_visible_normal_pdf(rmax(dot(s.n, s.v), 1e-4), rmax(dot(s.n, h), 0.0), s.roughness * s.roughness)
-    pdf = chances.y * base + chances.z * rmax(dot(s.n, l), 0.0) / sm.PI
+    pdf = chances.y * base_pdf(s, h, layers) + chances.z * rmax(dot(s.n, l), 0.0) / sm.PI
     if below(0.0, dot(s.n, l), "the light against the sheen's hemisphere"):
         pdf = pdf + chances.w / (2.0 * real(sm.PI))
     if chances.x.v > 0.0:
@@ -168,6 +203,14 @@ def mirrored_direction(n: Vec, v: Vec, alpha: Real, u: Vec) -> Vec:
     t, b = se.orthonormal_basis(n)
     h = se.sample_ggx_visible_normal(Vec(dot(v, t), dot(v, b), dot(v, n)), alpha, u)
     return normalize(sm.reflect(-v, t * h.x + b * h.y + n * h.z))
+
+
+def base_direction(s: Surface, layers: Layers, u: Vec) -> Vec:
+    if not layers.anisotropy.v > 0.0:
+        return mirrored_direction(s.n, s.v, s.roughness * s.roughness, u)
+    h = an.stretched_normal(an.stretched_frame(s.n, layers.stretch, s.v), layers.stretch_alpha, u)
+    across = sm.cross(s.n, layers.stretch)
+    return normalize(sm.reflect(-s.v, layers.stretch * h.x + across * h.y + s.n * h.z))
 
 
 def scattered_direction(n: Vec, u: Vec) -> Vec:
@@ -193,7 +236,7 @@ def drawn_direction(s: Surface, layers: Layers, chances: Vec, u: Vec) -> Vec:
         return mirrored_direction(layers.coat_normal, s.v, alpha, Vec(u.x / chances.x, u.y))
     if below(u.x, glossy, "the base's lobe"):
         visit("base lobe")
-        return mirrored_direction(s.n, s.v, s.roughness * s.roughness, Vec((u.x - chances.x) / chances.y, u.y))
+        return base_direction(s, layers, Vec((u.x - chances.x) / chances.y, u.y))
     if chances.w.v > 0.0 and not below(u.x, glossy + chances.z, "the cosine lobe"):
         visit("sheen lobe")
         return even_direction(s.n, Vec(sm.saturate((u.x - glossy - chances.z) / chances.w), u.y))
@@ -213,4 +256,4 @@ def layered_bounce(s: Surface, face_normal: Vec, energy: Vec, layers: Layers,
     if not below(0.0, dot(face_normal, l), "below the face") or not layers_face(layers, s.n, l):
         visit("the path ends below a surface")
         return l, Vec(0.0, 0.0, 0.0), rng
-    return l, layered_sampled(replace(s, l=l), layers) / rmax(layered_pdf(s, l, layers, chances), 1e-6), rng
+    return l, layered_sampled(replace(s, l=l), energy, layers) / rmax(layered_pdf(s, l, layers, chances), 1e-6), rng

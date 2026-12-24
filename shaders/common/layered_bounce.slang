@@ -1,12 +1,13 @@
 // The path tracers' bounce off a surface with layers; one without is path_estimator.slang's, number for number.
 
+import anisotropy;
 import brdf;
 import constants;
 import layered_brdf;
 import path_estimator;
 import surface_lighting;
 
-// The chance to sample each lobe by its share of the light: the coat's, the base's GGX, the cosine lobe and the sheen's.
+// The chance to sample each lobe by its share of the light: the coat's, the base's GGX, the cosine one, the sheen's.
 float4 layered_chances(float3 albedo, float metallic, float4 reflectance, float2 energy, SurfaceLayers layers)
 {
     const float3 LUMA = float3(0.2126, 0.7152, 0.0722);
@@ -22,12 +23,19 @@ float4 layered_chances(float3 albedo, float metallic, float4 reflectance, float2
     return chances / (chances.x + chances.y + chances.z + chances.w);
 }
 
+// The density base_direction draws the direction that mirrors v at h with.
+float base_pdf(float3 n, float3 v, float3 h, float roughness, SurfaceLayers layers)
+{
+    if (layers.anisotropy > 0.0)
+        return stretched_pdf(stretched_frame(n, layers.stretch, v), stretched_frame(n, layers.stretch, h), layers.stretch_alpha);
+    return ggx_visible_normal_pdf(max(dot(n, v), 1e-4), max(dot(n, h), 0.0), roughness * roughness);
+}
+
 // The density layered_bounce draws `l` with, over all of its lobes.
 float layered_pdf(float3 n, float3 v, float3 l, float roughness, SurfaceLayers layers, float4 chances)
 {
     float3 h = normalize(v + l);
-    float base = ggx_visible_normal_pdf(max(dot(n, v), 1e-4), max(dot(n, h), 0.0), roughness * roughness);
-    float pdf = chances.y * base + chances.z * max(dot(n, l), 0.0) / PI;
+    float pdf = chances.y * base_pdf(n, v, h, roughness, layers) + chances.z * max(dot(n, l), 0.0) / PI;
     if (dot(n, l) > 0.0)
         pdf += chances.w / (2.0 * PI);
     if (chances.x > 0.0)
@@ -47,6 +55,15 @@ float3 mirrored_direction(float3 n, float3 v, float alpha, float2 u)
     orthonormal_basis(n, t, b);
     float3 h = sample_ggx_visible_normal(float3(dot(v, t), dot(v, b), dot(v, n)), alpha, u);
     return normalize(reflect(-v, h.x * t + h.y * b + h.z * n));
+}
+
+// v mirrored at a microfacet of the surface below the layers.
+float3 base_direction(float3 n, float3 v, float roughness, SurfaceLayers layers, float2 u)
+{
+    if (layers.anisotropy <= 0.0)
+        return mirrored_direction(n, v, roughness * roughness, u);
+    float3 h = stretched_normal(stretched_frame(n, layers.stretch, v), layers.stretch_alpha, u);
+    return normalize(reflect(-v, h.x * layers.stretch + h.y * cross(n, layers.stretch) + h.z * n));
 }
 
 // A cosine-weighted direction about n, as sample_bounce draws its own.
@@ -85,7 +102,7 @@ Bounce layered_bounce(float3 n, float3 face_normal, float3 v, float3 albedo, flo
         o.direction = mirrored_direction(layers.coat_normal, v, layers.coat_roughness * layers.coat_roughness,
             float2(u.x / chances.x, u.y));
     else if (u.x < glossy)
-        o.direction = mirrored_direction(n, v, roughness * roughness, float2((u.x - chances.x) / chances.y, u.y));
+        o.direction = base_direction(n, v, roughness, layers, float2((u.x - chances.x) / chances.y, u.y));
     else if (u.x < glossy + chances.z || chances.w <= 0.0)
         o.direction = scattered_direction(n, float2(saturate((u.x - glossy) / max(chances.z, 1e-6)), u.y));
     else

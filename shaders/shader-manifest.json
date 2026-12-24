@@ -723,6 +723,15 @@
       ]
     },
     {
+      "file": "tests/anisotropy_test.slang",
+      "entry": "anisotropy_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/denoise_test.slang",
       "entry": "denoise_test_main",
       "stage": "compute",
@@ -1168,6 +1177,11 @@
     {
       "src": "tests/sheen_test.slang",
       "out": "sheen_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/anisotropy_test.slang",
+      "out": "anisotropy_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

@@ -1,5 +1,6 @@
 // A surface with the KHR_materials extensions' layers on it, lit; without one every function here is brdf.slang's.
 
+import anisotropy;
 import brdf;
 import sheen;
 import surface_lighting;
@@ -29,7 +30,7 @@ float sheen_transmission(SurfaceLayers layers)
     return 1.0 - max(kept.r, max(kept.g, kept.b));
 }
 
-// Fills in what depends on the viewer, once per shading point; returns the base's energy, which the functions below take.
+// Fills in what depends on the viewer, once per shading point; returns the base's energy for the functions below.
 float2 layers_toward(inout SurfaceLayers layers, float3 n, float3 v, float roughness)
 {
     if (layers.coat > 0.0)
@@ -41,6 +42,19 @@ float2 layers_toward(inout SurfaceLayers layers, float3 n, float3 v, float rough
     }
     if (has_sheen(layers))
         layers.sheen_seen = sheen_energy(dot(n, v), layers.sheen_roughness);
+    if (layers.anisotropy > 0.0)
+    {
+        float3 stretch = layers.stretch - n * dot(n, layers.stretch);
+        // A mesh without tangents, or a normal along them, names no direction: the lobe stays round.
+        if (dot(stretch, stretch) < 1e-4)
+            layers.anisotropy = 0.0;
+        else
+        {
+            layers.stretch = normalize(stretch);
+            layers.stretch_alpha = stretched_alpha(roughness, layers.anisotropy);
+            return stretched_energy(stretched_frame(n, layers.stretch, v), layers.stretch_alpha);
+        }
+    }
     return ggx_energy(dot(n, v), roughness);
 }
 
@@ -50,12 +64,22 @@ bool layers_face(SurfaceLayers layers, float3 n, float3 l)
     return dot(n, l) > 0.0 || (layers.coat > 0.0 && dot(layers.coat_normal, l) > 0.0);
 }
 
-// f n.l times the radiance over all layers, the coat over the sheen over the base; `sampled` picks brdf_sampled's remap, else brdf_direct's.
+// brdf_smith_k of the surface below the layers, whose lobe KHR_materials_anisotropy stretches.
+float3 base_brdf(float3 n, float3 v, float3 l, float3 albedo, float metallic, float roughness, float4 reflectance,
+    float3 radiance, float2 energy, SurfaceLayers layers, bool sampled)
+{
+    if (layers.anisotropy > 0.0)
+        return stretched_brdf(stretched_frame(n, layers.stretch, v), stretched_frame(n, layers.stretch, l), albedo, metallic,
+            layers.stretch_alpha, reflectance, radiance, energy, sampled);
+    float k = sampled ? smith_k_sampled(roughness) : smith_k_analytic(roughness);
+    return brdf_smith_k(n, v, l, albedo, metallic, roughness, reflectance, radiance, k, energy);
+}
+
+// f n.l times the radiance: coat over sheen over base; `sampled` picks brdf_sampled's remap, not brdf_direct's.
 float3 layered_brdf(float3 n, float3 v, float3 l, float3 albedo, float metallic, float roughness, float4 reflectance,
     float3 radiance, float2 energy, SurfaceLayers layers, bool sampled)
 {
-    float k = sampled ? smith_k_sampled(roughness) : smith_k_analytic(roughness);
-    float3 below = brdf_smith_k(n, v, l, albedo, metallic, roughness, reflectance, radiance, k, energy);
+    float3 below = base_brdf(n, v, l, albedo, metallic, roughness, reflectance, radiance, energy, layers, sampled);
     if (has_sheen(layers))
     {
         float3 fibres = layers.sheen * radiance * (sheen_lobe(n, v, l, layers.sheen_roughness) / max(layers.sheen_seen, 1.0));

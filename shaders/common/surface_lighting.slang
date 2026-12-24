@@ -1,4 +1,5 @@
 import constants;
+import gltf_material;
 import hdr_safe;
 
 // How both renderers' raster and deferred passes combine a surface point's lighting terms.
@@ -17,6 +18,10 @@ struct SurfaceLayers
     float3 sheen;
     float sheen_roughness;
     float sheen_seen;
+    // KHR_materials_anisotropy's strength, 0 without it, the way its highlights stretch and anisotropy.slang's widths.
+    float anisotropy;
+    float3 stretch;
+    float2 stretch_alpha;
 };
 
 // What lighting needs of a surface point, whether a forward pass sampled it or a deferred pass read it back.
@@ -53,6 +58,9 @@ SurfaceLayers no_layers()
     layers.sheen = float3(0.0);
     layers.sheen_roughness = 0.0;
     layers.sheen_seen = 0.0;
+    layers.anisotropy = 0.0;
+    layers.stretch = float3(0.0);
+    layers.stretch_alpha = float2(0.0);
     return layers;
 }
 
@@ -64,18 +72,22 @@ bool has_sheen(SurfaceLayers layers)
 // Whether anything lies on the surface; without it every path shades as it did before there were layers.
 bool has_layers(SurfaceLayers layers)
 {
-    return layers.coat > 0.0 || has_sheen(layers);
+    return layers.coat > 0.0 || has_sheen(layers) || layers.anisotropy > 0.0;
 }
 
-// The layers of a material's rows, MaterialLayers' in kataglyphis_assets, on a surface whose smooth normal is `vertex_normal`.
-SurfaceLayers material_layers(float4 lobes, float4 sheen, float3 vertex_normal)
+// The layers of a material's rows (kataglyphis_assets' MaterialLayers) on a vertex frame as apply_normal_map takes it.
+SurfaceLayers material_layers(float4 lobes, float4 sheen, float3 normal, float4 tangent, bool front_face)
 {
     SurfaceLayers layers = no_layers();
     layers.coat = lobes.x;
     layers.coat_roughness = max(lobes.y, MIN_ROUGHNESS);
-    layers.coat_normal = vertex_normal;
+    layers.coat_normal = front_face ? normal : -normal;
     layers.sheen = sheen.rgb;
     layers.sheen_roughness = max(sheen.a, MIN_SHEEN_ROUGHNESS);
+    layers.anisotropy = lobes.z;
+    // Counter-clockwise from the tangent; a back face turns the whole frame round, which leaves the line it is.
+    float3 t = normalize_or(tangent.xyz - normal * dot(normal, tangent.xyz), float3(0.0));
+    layers.stretch = cos(lobes.w) * t + sin(lobes.w) * tangent.w * cross(normal, t);
     return layers;
 }
 

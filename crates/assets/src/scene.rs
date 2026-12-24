@@ -215,7 +215,7 @@ pub fn dielectric_reflectance(ior: f32, specular: f32, color: [f32; 3]) -> [f32;
     [r, g, b, specular]
 }
 
-/// What the KHR_materials extensions lay on a material: factors in 0 to 1.
+/// What the KHR_materials extensions lay on a material or do to its highlight: factors in 0 to 1, and an angle.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MaterialLayers {
     /// KHR_materials_clearcoat: how much of the surface the coat covers, and the coat's own roughness.
@@ -224,6 +224,9 @@ pub struct MaterialLayers {
     /// KHR_materials_sheen: the linear colour of a cloth's fibres, black without them, and their roughness.
     pub sheen_color: [f32; 3],
     pub sheen_roughness: f32,
+    /// KHR_materials_anisotropy: how far highlights stretch, and which way: radians counter-clockwise from the tangent.
+    pub anisotropy: f32,
+    pub anisotropy_rotation: f32,
 }
 
 impl MaterialLayers {
@@ -233,12 +236,19 @@ impl MaterialLayers {
         clearcoat_roughness: 0.0,
         sheen_color: [0.0; 3],
         sheen_roughness: 0.0,
+        anisotropy: 0.0,
+        anisotropy_rotation: 0.0,
     };
 
-    /// The first row `surface_lighting.slang`'s `material_layers` reads in every renderer; its last two numbers are free.
+    /// The first row `surface_lighting.slang`'s `material_layers` reads in every renderer.
     #[must_use]
     pub fn lobes(&self) -> [f32; 4] {
-        [self.clearcoat, self.clearcoat_roughness, 0.0, 0.0]
+        [
+            self.clearcoat,
+            self.clearcoat_roughness,
+            self.anisotropy,
+            self.anisotropy_rotation,
+        ]
     }
 
     /// The second row: the sheen's colour and its roughness.
@@ -251,7 +261,9 @@ impl MaterialLayers {
     /// Whether anything lies on the material: `surface_lighting.slang`'s `has_layers`.
     #[must_use]
     pub fn any(&self) -> bool {
-        self.clearcoat > 0.0 || self.sheen_color.iter().any(|&channel| channel > 0.0)
+        self.clearcoat > 0.0
+            || self.anisotropy > 0.0
+            || self.sheen_color.iter().any(|&channel| channel > 0.0)
     }
 }
 

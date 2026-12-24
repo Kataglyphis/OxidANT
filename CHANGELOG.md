@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, anisotropy)
+
+- **A glTF material's `KHR_materials_anisotropy` is drawn** in every render mode: brushed metal, whose highlights stretch
+  along the mesh's tangent, turned by the material's rotation. Its texture is not read yet, which the log says.
+- `common/anisotropy.slang` holds the lobe, its energy and its sampling. `ambient.slang`'s `sky_light` gives the sky's light
+  before the material, so a stretched lobe can mirror another direction.
+- `lobes` carries the strength and the rotation in its last two numbers. `material_layers` takes the vertex tangent.
+
 ### Added (2026-12-24, sheen)
 
 - **A glTF material's `KHR_materials_sheen` is drawn** in every render mode: the soft rim of velvet and other cloth, by

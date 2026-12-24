@@ -64,7 +64,8 @@ def evaluate_punctual_shadow(i: Values) -> dict[str, list[float]]:
 
 
 def evaluate_surface_lighting(i: Values) -> dict[str, list[float]]:
-    layers = la.material_layers(sm.Vec(*i["lobes"]), sm.Vec(*i["sheen"]), sm.vec3(i["vertex_normal"]))
+    layers = la.material_layers(sm.Vec(*i["lobes"]), sm.Vec(*i["sheen"]), sm.vec3(i["vertex_normal"]), sm.Vec(*i["tangent"]),
+                                word(i, "front_face") != 0)
     return {
         "surface_reflectance": flat(
             sl.surface_reflectance(sm.vec3(i["albedo"]), one(i, "metallic"), sm.Vec(*i["dielectric"]))),
@@ -75,12 +76,14 @@ def evaluate_surface_lighting(i: Values) -> dict[str, list[float]]:
             one(i, "occlusion"), one(i, "occlusion_strength"), word(i, "blended") != 0)),
         "no_layers": [0.0, 0.0],
         "no_layers.sheen": [0.0, 0.0, 0.0, 0.0],
+        "no_layers.stretch": [0.0, 0.0, 0.0, 0.0],
         "has_layers.none": [0],
         "has_layers": flat(la.has_layers(layers)),
         "material_layers": flat(layers.coat, layers.coat_roughness),
         "material_layers.coat_normal": flat(layers.coat_normal),
         "has_sheen": flat(la.has_sheen(layers)),
         "material_layers.sheen": flat(layers.sheen, layers.sheen_roughness),
+        "material_layers.stretch": flat(layers.stretch, layers.anisotropy),
     }
 
 
@@ -204,7 +207,7 @@ def surface_lighting_cases() -> list[tuple[str, Values]]:
         "strength": [1.0], "punctual": [0.1, 0.2, 0.05], "ambient": [0.05, 0.06, 0.08], "emissive": [0.0, 0.0, 0.0],
         "occlusion": [0.4], "occlusion_strength": [0.7], "blended": [0], "lobes": [0.0, 0.0, 0.0, 0.0],
         "sheen": [0.0, 0.0, 0.0, 0.0],
-        "vertex_normal": [0.0, 1.0, 0.0],
+        "vertex_normal": [0.0, 1.0, 0.0], "tangent": [1.0, 0.0, 0.0, 1.0], "front_face": [1],
     }
     rows: list[tuple[str, Values]] = [
         ("a dielectric in a quarter of the sun's light", {}),
@@ -226,6 +229,11 @@ def surface_lighting_cases() -> list[tuple[str, Values]]:
         ("a coat with a roughness of its own", {"lobes": [0.75, 0.3, 0.0, 0.0], "vertex_normal": unit(0.3, 0.8, 0.2)}),
         ("a sheen of one colour channel", {"sheen": [0.0, 0.0, 0.3, 0.6]}),
         ("a coat and a sheen at its roughness floor", {"lobes": [0.2, 0.5, 0.0, 0.0], "sheen": [0.4, 0.1, 0.0, 0.0]}),
+        ("a stretch a quarter turn from the tangent", {"lobes": [0.0, 0.0, 0.6, 1.5708]}),
+        ("a mirrored frame turns the other way", {"lobes": [0.0, 0.0, 1.0, 0.5], "tangent": [1.0, 0.0, 0.0, -1.0]}),
+        ("a back face: the coat faces the viewer, the stretch keeps its line", {
+            "lobes": [0.5, 0.2, 0.7, 0.5], "front_face": [0], "vertex_normal": unit(0.3, 0.8, 0.2)}),
+        ("a mesh without tangents has no direction", {"lobes": [0.0, 0.0, 0.6, 0.5], "tangent": [0.0, 0.0, 0.0, 0.0]}),
         ("a smooth coat takes the roughness floor", {"lobes": [1.0, 0.0, 0.0, 0.0]}),
         ("an occlusion and strength past their range saturate", {"occlusion": [1.5], "occlusion_strength": [2.0]}),
     ]
@@ -353,12 +361,13 @@ MODULES = [
         "shadowed", "unshadowed", "x face", "y face", "z face", "beyond the far plane", "near the pole"}),
     Module("surface_lighting", ports(
         "albedo:3 metallic dielectric:4 sun:3 visibility strength punctual:3 ambient:3 emissive:3 occlusion occlusion_strength "
-        "blended/u32 lobes:4 sheen:4 vertex_normal:3"), [
+        "blended/u32 lobes:4 sheen:4 vertex_normal:3 tangent:4 front_face/u32"), [
         out("surface_reflectance", 4, SMOOTH),
         out("surface_lighting", 3, CHAINED), out("screen_space_occlusion", 1, SMOOTH),
-        out("no_layers", 2, SMOOTH), out("no_layers.sheen", 4, SMOOTH), out("has_layers.none", 1), out("has_layers", 1),
+        out("no_layers", 2, SMOOTH), out("no_layers.sheen", 4, SMOOTH),
+        out("no_layers.stretch", 4, SMOOTH), out("has_layers.none", 1), out("has_layers", 1),
         out("material_layers", 2, SMOOTH), out("material_layers.coat_normal", 3, SMOOTH),
-        out("has_sheen", 1), out("material_layers.sheen", 4, SMOOTH),
+        out("has_sheen", 1), out("material_layers.sheen", 4, SMOOTH), out("material_layers.stretch", 4, SMOOTH),
     ], evaluate_surface_lighting, surface_lighting_cases(), {"capped at HDR_MAX", "blended", "saturated"}),
     Module("gbuffer", ports(
         "position:3 n:3 albedo:3 metallic roughness occlusion emissive:3 dielectric:4 unlit/u32 stored:4"), [

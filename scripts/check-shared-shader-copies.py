@@ -102,9 +102,11 @@ RULES = [
     ("common/surface_lighting.slang", defines("no_layers|has_layers|has_sheen|material_layers"), "a rule of a surface's layers"),
     ("common/surface_lighting.slang", r"\bstruct\s+SurfaceLayers\b", "a surface's layers"),
     ("common/sheen.slang", defines("sheen_(?:distribution|hiding|lobe|energy)"), "a cloth's sheen"),
-    ("common/layered_brdf.slang", defines(r"layered_(?:brdf|direct|sampled)|layers_(?:toward|face)|(?:coat|sheen)_(?:albedo|transmission)"),
+    ("common/anisotropy.slang", defines(
+        "stretched_(?:alpha|frame|distribution|roughness|masking|normal|pdf|energy|brdf|mirror_normal)"), "a stretched highlight"),
+    ("common/layered_brdf.slang", defines(r"base_brdf|layered_(?:brdf|direct|sampled)|layers_(?:toward|face)|(?:coat|sheen)_(?:albedo|transmission)"),
      "a layered surface's BRDF"),
-    ("common/layered_bounce.slang", defines("layered_(?:bounce|pdf|chances)|(?:mirrored|scattered|even)_direction"),
+    ("common/layered_bounce.slang", defines("layered_(?:bounce|pdf|chances)|base_pdf|(?:base|mirrored|scattered|even)_direction"),
      "a layered surface's bounce"),
     ("common/surface_lighting.slang", r"\bstruct\s+SurfacePoint\b", "the surface point"),
     ("common/surface_lighting.slang", r"\bfloat[34]\(\s*0\.04\b", "a dielectric f0"),

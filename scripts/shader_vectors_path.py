@@ -25,7 +25,8 @@ from shader_vector_format import (
 def scene_of(i: Values) -> sp.FloorScene:
     floor = sp.TracedSurface(sm.Vec(0.0, 0.0, 0.0), sm.Vec(0.0, 1.0, 0.0), sm.vec3(i["normal"]), sm.vec3(i["albedo"]),
                              sm.vec3(i["emissive"]), one(i, "metallic"), one(i, "roughness"), sm.Vec(*i["dielectric"]),
-                             word(i, "unlit") != 0, la.material_layers(sm.Vec(*i["lobes"]), sm.Vec(*i["sheen"]), sm.vec3(i["vertex_normal"])))
+                             word(i, "unlit") != 0, la.material_layers(
+                                 sm.Vec(*i["lobes"]), sm.Vec(*i["sheen"]), sm.vec3(i["vertex_normal"]), sm.Vec(*i["tangent"])))
     light = sp.unpack_punctual_light(*(sm.Vec(*i[f"light_{row}"]) for row in "abcd"))
     air, sky = sm.Vec(*i["fog_air"]), sm.Vec(*i["fog_sky"])
     # The path tracer reads no volume, so nothing of the picture's corners.
@@ -111,7 +112,8 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
         "light_d": [0.85, 0.0, 0.0, 0.0], "lights": [1], "furnace": [0.0, 0.0, 0.5, 0.0],
         "origin": [0.0, 1.5, 3.0], "direction": unit(0.1, -0.5, -0.8), "tmax": [100.0], "max_bounces": [4],
         "rng": [12345, 3, 0], "probe": [0], "position": [0.2, 0.0, -0.4], "v": unit(0.1, 0.7, 0.6), "sun_t": [1.0],
-        "sun_tan": [0.0], "lobes": [0.0, 0.0, 0.0, 0.0], "sheen": [0.0, 0.0, 0.0, 0.5], "vertex_normal": [0.0, 1.0, 0.0], "fog_air": [0.0, 0.0, 1.0, 0.0], "fog_sky": [0.0, 0.0, 0.0, 0.0],
+        "sun_tan": [0.0], "lobes": [0.0, 0.0, 0.0, 0.0], "sheen": [0.0, 0.0, 0.0, 0.5],
+        "vertex_normal": [0.0, 1.0, 0.0], "tangent": [1.0, 0.0, 0.0, 1.0], "fog_air": [0.0, 0.0, 1.0, 0.0], "fog_sky": [0.0, 0.0, 0.0, 0.0],
         **{f"far_{part}": [0.0, 0.0, 0.0] for part in sf.FAR_AIR},
     }
     far: Values = {"far_takes": [0.05, 0.1, 0.2], "far_molecules": [2.0, 3.0, 4.0], "far_haze": [1.5, 1.0, 0.4],
@@ -152,6 +154,8 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
         *((f"a coated floor, sample {index}", {**coat, "rng": [12345, index, 0]}) for index in (4, 5, 6)),
         ("a coated metal floor", {**coat, "metallic": [1.0], "roughness": [0.4]}),
         *((f"a woven floor, sample {index}", {"sheen": [0.9, 0.7, 0.5, 0.5], "rng": [12345, index, 0]}) for index in (3, 4, 5, 6)),
+        *((f"a brushed floor, sample {index}", {
+            "metallic": [1.0], "lobes": [0.0, 0.4, 0.8, 0.6], "rng": [12345, index, 0]}) for index in (3, 4)),
         ("a coated floor that glows", {**coat, "emissive": [2.0, 1.0, 0.5]}),
         ("a sun only the coat faces", {**coat, "normal": unit(0.1, 0.8, 0.7), "sun_l": unit(-0.2, 0.3, -0.9)}),
         ("the furnace's surface has no coat", {**coat, "furnace": [1.0, 0.0, 0.5, 1.0]}),
@@ -181,7 +185,7 @@ MODULES = [
         "normal:3 albedo:3 emissive:3 metallic roughness dielectric:4 unlit/u32 sun_l:3 "
         "sun_rad:3 light_a:4 light_b:4 light_c:4 light_d:4 "
         "lights/u32 furnace:4 origin:3 direction:3 tmax max_bounces/u32 rng:3/u32 probe/u32 position:3 v:3 sun_t "
-        "sun_tan lobes:4 sheen:4 vertex_normal:3 fog_air:4 fog_sky:4 far_takes:3 far_molecules:3 far_haze:3 far_glow:3"), [
+        "sun_tan lobes:4 sheen:4 vertex_normal:3 tangent:4 fog_air:4 fog_sky:4 far_takes:3 far_molecules:3 far_haze:3 far_glow:3"), [
         out("no_surface", 4, CHAINED), out("hit_reflectance", 4, SMOOTH),
         out("unlit_sample", 4, CHAINED), out("unlit_sample.l", 3, CHAINED),
         out("sun_sample.radiance", 3, CHAINED), out("sun_sample.l", 3, CHAINED), out("sun_sample.distance", 1, CHAINED),
@@ -207,5 +211,5 @@ MODULES = [
         "the furnace has no lights", "furnace sky", "camera sky", "bounce sky", "depth probed", "unlit surface",
         "the face normal shades", "a hard sun draws no number", "a point of the sun's disk", "fog before the sky",
         "fog before a surface", "far air before a surface",
-        "coat lobe", "base lobe", "cosine lobe", "sheen lobe", "only the coat faces the light"}),
+        "coat lobe", "base lobe", "cosine lobe", "sheen lobe", "a stretched base", "only the coat faces the light"}),
 ]

@@ -44,7 +44,7 @@ pub mod ffi {
         roughness: f32,
         /// What a dielectric reflects: rgb head on, a at grazing angles.
         dielectric: [f32; 4],
-        /// The rows `material_layers` in surface_lighting.slang reads: clearcoat, its roughness, two numbers still free.
+        /// surface_lighting.slang's `material_layers` rows: clearcoat, its roughness, anisotropy, its rotation.
         lobes: [f32; 4],
         /// Then the sheen's linear colour and its roughness.
         sheen: [f32; 4],
@@ -1111,12 +1111,13 @@ mod tests {
     #[test]
     fn a_materials_layers_cross_in_the_shaders_row() {
         let dir = tempfile::tempdir().unwrap();
-        let extra = r#","extensionsUsed":["KHR_materials_clearcoat","KHR_materials_sheen"],"materials":[{"extensions":{
+        let extra = r#","extensionsUsed":["KHR_materials_clearcoat","KHR_materials_sheen","KHR_materials_anisotropy"],"materials":[{"extensions":{
             "KHR_materials_clearcoat":{"clearcoatFactor":0.75,"clearcoatRoughnessFactor":0.25},
-            "KHR_materials_sheen":{"sheenColorFactor":[0.25,0.5,1],"sheenRoughnessFactor":0.375}}}]"#;
+            "KHR_materials_sheen":{"sheenColorFactor":[0.25,0.5,1],"sheenRoughnessFactor":0.375},
+            "KHR_materials_anisotropy":{"anisotropyStrength":0.5,"anisotropyRotation":1.5}}}]"#;
         let model = load_gltf_flat(&triangle(dir.path(), "", "", extra));
         assert!(model.ok, "{}", model.error);
-        assert_eq!(model.materials[0].lobes, [0.75, 0.25, 0.0, 0.0]);
+        assert_eq!(model.materials[0].lobes, [0.75, 0.25, 0.5, 1.5]);
         assert_eq!(model.materials[0].sheen, [0.25, 0.5, 1.0, 0.375]);
         let plain = load_gltf_flat(&asset("cube_basisu.gltf"));
         let rows = [plain.materials[0].lobes, plain.materials[0].sheen];

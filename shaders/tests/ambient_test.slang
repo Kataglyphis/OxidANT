@@ -60,6 +60,7 @@ void ambient_test_main(uint3 tid : SV_DispatchThreadID)
     float4 lobes = inputs.f32x4();
     float4 sheen = inputs.f32x4();
     float3 vertex_normal = inputs.f32x3();
+    float4 tangent = inputs.f32x4();
     EchoMaps maps;
     // A cube of ten units about the origin, in cells of half a unit.
     SkyVisibilityGrid grid;
@@ -67,7 +68,7 @@ void ambient_test_main(uint3 tid : SV_DispatchThreadID)
     grid.up = float4(0.0, 0.1, 0.0, 0.5);
     grid.along = float4(0.0, 0.0, 0.1, 0.5);
     grid.extent_cell = float4(10.0, 10.0, 10.0, 0.5);
-    SurfaceLayers layers = material_layers(lobes, sheen, vertex_normal);
+    SurfaceLayers layers = material_layers(lobes, sheen, vertex_normal, tangent, true);
     float2 toward = layers_toward(layers, n, v, roughness);
 
     VectorOutputs outputs = vector_outputs(tid.x);

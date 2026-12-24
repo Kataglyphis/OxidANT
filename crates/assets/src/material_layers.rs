@@ -1,5 +1,7 @@
 //! The KHR_materials extensions gltf 1.4.1 has no type for, read from their JSON: factors only, no textures.
 
+use std::f64::consts::TAU;
+
 use gltf::json::Value;
 
 use crate::scene::MaterialLayers;
@@ -7,9 +9,10 @@ use crate::scene::MaterialLayers;
 const CLEARCOAT: &str = "KHR_materials_clearcoat";
 
 const SHEEN: &str = "KHR_materials_sheen";
+const ANISOTROPY: &str = "KHR_materials_anisotropy";
 
 /// The extensions read here, which a file may name as required.
-pub(crate) const EXTENSIONS: [&str; 2] = [CLEARCOAT, SHEEN];
+pub(crate) const EXTENSIONS: [&str; 3] = [CLEARCOAT, SHEEN, ANISOTROPY];
 
 /// One extension of one material.
 struct Extension<'a> {
@@ -32,6 +35,18 @@ impl<'a> Extension<'a> {
         self.value.get(member).map_or(0.0, |value| self.held(member, value))
     }
 
+    /// The angle `member` in radians, brought to one turn; 0 when it is absent or no number.
+    fn angle(&self, member: &str) -> f32 {
+        let Some(value) = self.value.get(member) else {
+            return 0.0;
+        };
+        let Some(given) = value.as_f64() else {
+            self.warn(member, value, "a number", 0.0);
+            return 0.0;
+        };
+        given.rem_euclid(TAU) as f32
+    }
+
     /// The linear colour `member`, each channel held in 0 to 1; black when it is absent or no array.
     fn color(&self, member: &str) -> [f32; 3] {
         let Some(value) = self.value.get(member) else {
@@ -44,13 +59,17 @@ impl<'a> Extension<'a> {
         let given = value.as_f64();
         let held = given.unwrap_or(0.0).clamp(0.0, 1.0);
         if given != Some(held) {
-            log::warn!(
-                "material {:?}: {}'s {member} is {value}, not a number from 0 to 1; {held} draws",
-                self.material,
-                self.name
-            );
+            self.warn(member, value, "a number from 0 to 1", held);
         }
         held as f32
+    }
+
+    fn warn(&self, member: &str, value: &Value, wanted: &str, drawn: f64) {
+        log::warn!(
+            "material {:?}: {}'s {member} is {value}, not {wanted}; {drawn} draws",
+            self.material,
+            self.name
+        );
     }
 
     /// Says which of `textures` the file has and the renderers leave out.
@@ -90,6 +109,11 @@ pub(crate) fn material_layers(material: &gltf::Material) -> MaterialLayers {
         layers.sheen_color = sheen.color("sheenColorFactor");
         layers.sheen_roughness = sheen.factor("sheenRoughnessFactor");
         sheen.report_unread(&["sheenColorTexture", "sheenRoughnessTexture"]);
+    }
+    if let Some(brushed) = Extension::of(material, ANISOTROPY) {
+        layers.anisotropy = brushed.factor("anisotropyStrength");
+        layers.anisotropy_rotation = brushed.angle("anisotropyRotation");
+        brushed.report_unread(&["anisotropyTexture"]);
     }
     layers
 }
@@ -142,6 +166,28 @@ mod tests {
     }
 
     #[test]
+    fn an_anisotropy_is_read_by_its_strength_and_rotation() {
+        let brushed = layers_of(
+            r#"{"extensions":{"KHR_materials_anisotropy":{"anisotropyStrength":0.5,"anisotropyRotation":0.75,
+            "anisotropyTexture":{"index":0}}}}"#,
+        );
+        assert_eq!(brushed.lobes(), [0.0, 0.0, 0.5, 0.75]);
+        let bare = layers_of(r#"{"extensions":{"KHR_materials_anisotropy":{}}}"#);
+        assert_eq!(bare, MaterialLayers::NONE);
+        // A quarter turn clockwise is three quarters of one counter-clockwise; the strength is held.
+        let wild = layers_of(
+            r#"{"extensions":{"KHR_materials_anisotropy":{"anisotropyStrength":7,
+            "anisotropyRotation":-1.5707963267948966}}}"#,
+        );
+        assert_eq!(wild.anisotropy, 1.0);
+        assert!((wild.anisotropy_rotation - 1.5 * std::f32::consts::PI).abs() < 1e-6);
+        let word = layers_of(
+            r#"{"extensions":{"KHR_materials_anisotropy":{"anisotropyRotation":"left"}}}"#,
+        );
+        assert_eq!(word, MaterialLayers::NONE);
+    }
+
+    #[test]
     fn a_factor_out_of_range_is_held_and_one_that_is_no_number_is_the_default() {
         let wild = layers_of(
             r#"{"extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":1e300,"clearcoatRoughnessFactor":-2}}}"#,
@@ -157,7 +203,8 @@ mod tests {
     fn an_unlit_material_has_no_layers() {
         let unlit = layers_of(
             r#"{"extensions":{"KHR_materials_unlit":{},"KHR_materials_clearcoat":{"clearcoatFactor":1},
-            "KHR_materials_sheen":{"sheenColorFactor":[1,1,1]}}}"#,
+            "KHR_materials_sheen":{"sheenColorFactor":[1,1,1]},
+            "KHR_materials_anisotropy":{"anisotropyStrength":1}}}"#,
         );
         assert_eq!(unlit, MaterialLayers::NONE);
     }

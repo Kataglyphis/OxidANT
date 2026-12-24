@@ -696,6 +696,14 @@ fn deferred_matches_forward_on_layered_surfaces() {
             .count();
         assert!(changed > 500, "coat {only} changed {changed} pixels");
     }
+    let mut brushed = scene("cube.gltf");
+    for primitive in &mut brushed.primitives {
+        primitive.material.metallic_factor = 1.0;
+        primitive.material.roughness_factor = 0.4;
+        primitive.material.layers.anisotropy = 0.8;
+        primitive.material.layers.anisotropy_rotation = 0.6;
+    }
+    draw(&brushed, "a brushed cube");
     let mut cut = back_facing_card(true);
     coated(&mut cut.material, 0.0);
     cut.material.layers.sheen_color = [0.2, 0.4, 0.9];

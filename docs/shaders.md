@@ -383,7 +383,7 @@ set a dielectric's (`scene::dielectric_reflectance`), which is 4 % and 1 without
 
 ### Layered materials
 
-Three modules shade what the `KHR_materials` extensions lay on a surface. `surface_lighting.slang` holds the
+These modules shade what the `KHR_materials` extensions lay on a surface. `surface_lighting.slang` holds the
 `SurfaceLayers` a material's row gives. `layered_brdf.slang` lights them, and `ambient.slang`'s `layered_ambient` gives
 each layer its share of the sky. `layered_bounce.slang` samples them in the path tracers. A surface without layers takes
 the same numbers as before from each of them. `scene::MaterialLayers` is the row, read by `kataglyphis_assets` from the
@@ -401,6 +401,14 @@ returns of a uniform sky, and the base keeps one minus that share of the brighte
 Below a roughness of 0.07 the lobe is a rim thinner than a sample finds, so the shaders hold it there. That rim also
 returns more light than fell on it at grazing angles, so the lobe is divided by its share where that passes 1. In the
 ambient term the fibres take the diffuse light, and the surface's glow passes them undimmed.
+
+Anisotropy (`KHR_materials_anisotropy`) is no layer, but it takes the same way through both raster paths and the path
+tracers. `anisotropy.slang` has the base's GGX lobe with a width along the stretch and one across it. The masking takes the
+remap of the width towards each direction, so at strength 0 it is `brdf.slang`'s lobe. The stretch follows the mesh's
+tangent, turned by the rotation. A mesh without tangents keeps a round highlight. Two widths and two angles are too many
+for a fitted energy, so `stretched_energy` takes 32 samples of the lobe at each shading point. It misses the true value by
+1 % on average and 3.5 % at worst. The sky's reflection is looked up once, about the bent normal the extension proposes. So
+in the ambient term a stretched highlight is a shifted one, not a band. The path tracer draws the band.
 
 A path-traced bounce picks one lobe by its share of the light: the coat's, the base's GGX, the cosine lobe or the
 sheen's, at least one in ten each. The sheen's samples spread evenly over the hemisphere, because its light sits at the
@@ -474,7 +482,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `layered_brdf`, `layered_bounce`, `sheen`, `denoise` and `thin_lens` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `layered_brdf`, `layered_bounce`, `sheen`, `anisotropy`, `denoise` and `thin_lens` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

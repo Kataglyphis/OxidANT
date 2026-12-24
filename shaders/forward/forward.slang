@@ -270,10 +270,10 @@ MaterialSample sample_material(VsOut In, bool isFrontFace)
     float3 n = apply_normal_map(nGeom, In.worldTangent, nTs, front);
     m.surface.n = n;
     m.surface.roughness = roughness_over_pixel(m.surface.roughness, ddx(n), ddy(n));
-    float3 smoothNormal = front ? nGeom : -nGeom;
-    m.surface.layers = material_layers(prim.lobes, prim.sheen, smoothNormal);
+    m.surface.layers = material_layers(prim.lobes, prim.sheen, nGeom, In.worldTangent, front);
+    float3 coatNormal = m.surface.layers.coat_normal;
     m.surface.layers.coat_roughness =
-        roughness_over_pixel(m.surface.layers.coat_roughness, ddx(smoothNormal), ddy(smoothNormal));
+        roughness_over_pixel(m.surface.layers.coat_roughness, ddx(coatNormal), ddy(coatNormal));
     return m;
 }
 
