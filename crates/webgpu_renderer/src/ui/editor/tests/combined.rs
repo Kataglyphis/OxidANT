@@ -173,7 +173,8 @@ fn the_renderer_tab_sets_how_much_a_loaded_table_grades() {
 
 #[test]
 fn the_sky_tab_switches_the_skybox_and_the_clouds_apart() {
-    let mut studio = Harness::new((1600.0, 900.0), 1.0);
+    // Tall enough for the clouds' rows: a scroll bar that comes in moves the switches.
+    let mut studio = Harness::new((1600.0, 1400.0), 1.0);
     studio.editor.select(SceneObject::Skybox);
     studio.frame(Vec::new());
     for section in ["SKYBOX", "ENVIRONMENT", "CLOUDS"] {

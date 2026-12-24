@@ -1,5 +1,5 @@
 //! The denoiser between the path tracer's accumulation and its resolve: `denoise_passes.slang`'s join, then its filter,
-//! each pass reaching twice as far as the last.
+//! each pass reaching twice as far as the last, and one that settles between the two.
 
 use kataglyphis_render_core::denoise::{DenoiseUniforms, DenoiseView, PASSES};
 
@@ -31,7 +31,7 @@ pub struct DenoiseTargets {
 }
 
 impl DenoiseTargets {
-    /// The light the last filter pass wrote.
+    /// The light the last pass wrote.
     pub fn light(&self) -> &wgpu::Buffer {
         &self.light
     }
@@ -115,11 +115,11 @@ impl Denoiser {
             })
         };
         let groups = [0, 1].map(|written| [0, 1].map(|from| group(written, from)));
-        let [_, light] = lights;
+        let light = lights[(PASSES - 1) % 2].clone();
         DenoiseTargets { groups, light }
     }
 
-    /// Records the join into the first light, then the filter passes from one light into the other.
+    /// Records the join into the first light, then the other passes from one light into the other.
     pub fn encode(
         &self,
         gpu: &GpuContext,

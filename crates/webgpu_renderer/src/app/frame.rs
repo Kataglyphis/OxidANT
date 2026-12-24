@@ -427,7 +427,7 @@ pub(in crate::app) mod tests {
         let Some(mut app) = studio() else { return };
         app.renderer.dither = false;
         app.renderer.fxaa = FxaaMode::Off;
-        app.renderer.exposure_ev = 1.0;
+        app.renderer.exposure_ev = 0.0;
         // The profiler prints new times each frame, and the chip over the scene lets highlights through.
         app.editor_mut().set_visible(false);
         app.gpu.set_hdr(HdrSettings {

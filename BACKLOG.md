@@ -133,6 +133,11 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       primitives read joints and weights from a per-primitive storage buffer by vertex index, which avoids doubling
       every pipeline set. The morph re-blend, the tracer's CPU deformation and the LOD levels keep the CPU `Vertex`.
 
+- [ ] **The forward path's edges gain little from temporal upscaling** (M, ★). At half size `tests/temporal.rs` measures
+      0.19 of a side off the exact edge with its 4x MSAA, and 0.08 for the deferred path, which has none. The resolve
+      averages a frame's four samples, as radiance, over a pixel twice as wide. Reading them one by one at their own
+      places, as `temporal_reading` reads pixels, needs the MSAA target stored and bound: measure what that costs first.
+
 - [ ] **An amd64 crash of the GPU tests is unreproduced** (S). On 2026-10-19 the headless tests segfaulted now and
       then in parallel on the Ryzen 9950X dev host. The arm64 crash has its cause, llvmpipe at 256-bit vectors, which
       the tests now refuse ([testing.md](docs/testing.md#the-gpu-tests-must-render)); amd64 has none. When one dies,

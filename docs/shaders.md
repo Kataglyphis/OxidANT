@@ -332,9 +332,16 @@ both path tracers' camera misses read.
 `denoise_albedo` divides out what the surface makes of it, so no texture blurs. `denoise_begun` measures how much a
 pixel's mean still varies and joins it with what the last view held of the same surface, found by position and normal.
 `denoise_filtered` then averages 25 pixels in each of five passes, every pass reaching twice as far. A pixel counts as
-far as it lies on the same plane, faces the same way and differs by no more than the noise. The noise of a grown mean is
-nearly none, so the filter fades out by itself; the last view's share is gone after 512 samples (`DENOISE_FORGOTTEN`).
-`kataglyphis_render_core::denoise` decides for both renderers which view's light may go on: only a moved camera's.
+far as it lies on the same plane, faces the same way and differs by no more than the noise.
+
+An edge inside a pixel is its own, though, and no neighbour's. `denoise_settled`, the last pass, therefore draws a pixel
+back to its own mean in two cases. In the first, other surfaces share the pixel: the path tracer counts the samples that
+met the surface in its middle (`DenoiseSurface::whole`). In the second, the 3 by 3 pixels around it lie further off the
+filtered light than their noise explains, as at a shadow's edge. So edges stay smooth and the filter fades with more samples.
+
+The last view's share is gone after 512 samples (`DENOISE_FORGOTTEN`). `kataglyphis_render_core::denoise` decides for both
+renderers which view's light may go on: only a moved camera's. Such a view also goes on with the random numbers
+(`DenoiseView::stream`). The same ones in each view would bring the same noise, which no mean over views lowers.
 
 `shaders/common/sky_view.slang` is the computed sky, a clear day's after Hillaire (2020). `kataglyphis_render_core`'s
 `atmosphere` bakes it on the CPU for both renderers: how much light the air lets through and scatters again and again,
