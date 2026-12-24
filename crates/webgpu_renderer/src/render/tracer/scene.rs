@@ -47,7 +47,11 @@ impl GpuInstance {
             object_to_world: rows(world),
             blas_root: mesh.root,
             flags: (if mirrored { INSTANCE_MIRRORED } else { 0 })
-                | (if mesh.winding_unsure { INSTANCE_WINDING_UNSURE } else { 0 }),
+                | (if mesh.winding_unsure {
+                    INSTANCE_WINDING_UNSURE
+                } else {
+                    0
+                }),
             primitive: source.primitive,
             mesh: source.mesh,
         }

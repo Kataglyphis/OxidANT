@@ -373,7 +373,9 @@ fn a_joint_a_clip_mirrors_keeps_its_front_faces_in_every_mode() {
             renderer.set_animation_time(0.75);
             let after = radiance(&gpu, &mut renderer, mode);
             let off = differing(&before, &after);
-            eprintln!("{mode:?}, double-sided {double_sided}: {off:.5} change when the joint mirrors");
+            eprintln!(
+                "{mode:?}, double-sided {double_sided}: {off:.5} change when the joint mirrors"
+            );
             assert!(off < 0.002, "{mode:?} shows the mirrored cube's inside");
         }
     }

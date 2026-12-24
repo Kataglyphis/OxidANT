@@ -41,7 +41,7 @@ fn constant(name: &str) -> u64 {
 
 #[test]
 fn the_slang_constants_match_the_rust_layout() {
-    let pairs: [(&str, u64); 13] = [
+    let pairs: [(&str, u64); 14] = [
         ("TRACE_STACK_SIZE", STACK_SIZE as u64),
         ("INSTANCE_STRIDE", GpuInstance::RECORDS as u64),
         ("MATERIAL_STRIDE", GpuMaterial::RECORDS as u64),

@@ -397,7 +397,7 @@ mod tests {
                     };
                     (0..4).fold(Mat4::ZERO, blend) * (1.0 / total)
                 };
-                let linear = Mat3::from_mat4(m);
+                let linear = glam::Mat3::from_mat4(m);
                 (
                     m.transform_point3(position),
                     (linear.inverse().transpose() * normal).normalize_or_zero(),
