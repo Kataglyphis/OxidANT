@@ -92,7 +92,7 @@ pub fn spawn(status: Arc<Status>) {
                     cores: thread::available_parallelism().map_or(1, |n| n.get()),
                     rss_mb: read("/proc/self/status")
                         .and_then(|s| rss_kb(&s))
-                        .map(|kb| round(kb as f64 / 1024.0, 1)),
+                        .map(megabytes),
                     load_1m: read("/proc/loadavg").and_then(|s| load_1m(&s)),
                     temperature_c: read("/sys/class/thermal/thermal_zone0/temp")
                         .and_then(|s| millidegrees(&s))
@@ -114,6 +114,10 @@ fn read(path: &str) -> Option<String> {
 fn round(value: f64, places: i32) -> f64 {
     let scale = 10f64.powi(places);
     (value * scale).round() / scale
+}
+
+fn megabytes(kb: u64) -> f64 {
+    round(kb as f64 / 1024.0, 1)
 }
 
 /// User plus system time from `/proc/<pid>/stat`; the name in parentheses may hold spaces.
@@ -177,6 +181,7 @@ mod tests {
         let status =
             "Name:\tkataglyphis_cat\nVmPeak:\t  300000 kB\nVmRSS:\t  225432 kB\nThreads:\t9\n";
         assert_eq!(rss_kb(status), Some(225_432));
+        assert!((megabytes(225_432) - 220.1).abs() < 1e-9);
         assert_eq!(rss_kb("Name:\tx\n"), None);
         assert_eq!(load_1m("0.13 0.20 0.25 1/412 3001\n"), Some(0.13));
         assert_eq!(millidegrees("51250\n"), Some(51.25));

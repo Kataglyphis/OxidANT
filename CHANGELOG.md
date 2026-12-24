@@ -68,6 +68,34 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `FogParams` grew by four rows. The bridge's `SkyBaker::far_air` and `AtmosphereSettings::distance` carry it to C++.
 - `headless_render` takes `--distance KM`.
 
+### Added (2026-12-24, tests for the mutation gaps)
+
+- Each miss of the weekly mutation run of 2026-12-20 has a test now, or a reason in `docs/testing.md`. New are
+  a replay, a recording, the score, the kinds of webcam a source is built for, the viewers' ICE ports, a failed clip
+  encode, the privacy block's size, a slow or stuck camera probe and a look at the app's session slot.
+
+### Added (2026-12-24, a model run can be ended)
+
+- `RunStopper` ends the ONNX Runtime run in flight of the detector it was given to
+  (`PersonDetector::stopped_by`), through `RunOptions::terminate`. The run fails with `RunStopped`; the next one works.
+- **ObservANT**: a device picked on the page ends the run on the old one, so a run that hangs no longer keeps the new
+  device from loading. A stop of the service ends the run instead of waiting for it.
+- **The app's webcam session**: a stop ends the run in flight, so the camera is free sooner. The result is lost.
+- A run stuck inside one operator still cannot be ended, nor can one on tract.
+
+### Changed (2026-12-24, ObservANT's status in parts)
+
+- `status.rs` held 35 fields in one struct. The page's settings, the model, the visits, the files kept per arrival and
+  the picture now have a file each under `crates/observant/src/status/`, and `Status` holds 18 fields. `/healthz` and the
+  public paths are the same; the 45 tests moved unchanged.
+- The weekly mutation run's `arrival` group names the new files, and `test-run-mutants.sh` fails for a file that is gone.
+
+### Changed (2026-12-24, DNNL must run on amd64)
+
+- `check-backend-parity.sh` and `cpu_accelerators.rs` fail when DNNL is unavailable on amd64 Linux, whose image ships
+  `libdnnl.so.3` since 2026-12-23. A lost library passed before. Off amd64 DNNL stays `ProviderUnavailable`.
+- `cpu_accelerators.rs` holds XNNPACK's and DNNL's boxes against the CPU provider's, by the script's limits.
+
 ### Added (2026-12-24, choose what the model runs on)
 
 - **Each graphics card is a device of its own.** `inference_devices()` lists the plain name for the default card and
