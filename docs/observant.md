@@ -373,7 +373,7 @@ board runs it as one service unit. How to run and configure it:
   spots marked "not a cat". Test inputs that never move, such as `image:FILE`, still arrive
   once: the pacer's first look stamps every block. With the motion gate off there is no
   `Moving`, and every detection counts.
-- **Per-arrival files** (`status/kept.rs`, `Kept`): clips (`clip-<t>.mp4`) and pictures
+- **Per-arrival files** (`crates/observant/src/status/kept.rs`, `Kept`): clips (`clip-<t>.mp4`) and pictures
   (`arrival-<t>.jpg`) both keep the last five by the visit log's arrival time, so `?t=`
   names the visit's own; set them after `set_cat`, which writes that time.
 - **A webhook hears about every visit** (`notify.rs`). With `notify_url` set, each
