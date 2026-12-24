@@ -33,6 +33,7 @@ pub struct RendererSettings {
     /// Degrees across.
     pub sun_angular_size: f32,
     pub ibl_intensity: f32,
+    pub sky_visibility: bool,
     pub bloom_strength: f32,
     pub tonemapper: Tonemapper,
     pub dither: bool,
@@ -73,6 +74,7 @@ impl Default for RendererSettings {
             light_color_intensity: SunSettings::default().light_color_intensity(),
             sun_angular_size: SunSettings::default().angular_size,
             ibl_intensity: 1.0,
+            sky_visibility: true,
             bloom_strength: 0.6,
             tonemapper: Tonemapper::Aces,
             dither: true,
@@ -111,6 +113,7 @@ impl RendererSettings {
             light_color_intensity: renderer.light_color_intensity,
             sun_angular_size: renderer.sun_angular_size,
             ibl_intensity: renderer.ibl_intensity,
+            sky_visibility: renderer.sky_visibility,
             bloom_strength: renderer.bloom_strength,
             tonemapper: renderer.tonemapper,
             dither: renderer.dither,
@@ -146,6 +149,7 @@ impl RendererSettings {
         renderer.light_color_intensity = self.light_color_intensity;
         renderer.sun_angular_size = self.sun_angular_size;
         renderer.ibl_intensity = self.ibl_intensity;
+        renderer.sky_visibility = self.sky_visibility;
         renderer.bloom_strength = self.bloom_strength;
         renderer.tonemapper = self.tonemapper;
         renderer.dither = self.dither;
@@ -542,6 +546,7 @@ mod tests {
             light_color_intensity: Vec4::new(0.5, 0.25, 1.0, 2.0),
             sun_angular_size: 3.0,
             ibl_intensity: 0.25,
+            sky_visibility: !defaults.sky_visibility,
             bloom_strength: 0.1,
             tonemapper: Tonemapper::Agx,
             dither: !defaults.dither,
@@ -627,6 +632,7 @@ mod tests {
             light_color_intensity,
             sun_angular_size,
             ibl_intensity,
+            sky_visibility,
             bloom_strength,
             tonemapper,
             dither,

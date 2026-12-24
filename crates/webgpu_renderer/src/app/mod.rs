@@ -170,7 +170,7 @@ impl StudioApp {
             overlay,
         };
         app.upload(scene, SceneMeta::default());
-        app.renderer.set_trace_source(Arc::new(scene.clone()));
+        app.trace_from(Arc::new(scene.clone()));
         app
     }
 

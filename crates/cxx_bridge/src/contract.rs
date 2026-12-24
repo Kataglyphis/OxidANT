@@ -34,9 +34,10 @@ const BRIDGE_FILES: [&str; 16] = [
 ];
 
 /// Everything C++ can call, over every file.
-const BRIDGED_FUNCTIONS: [&str; 66] = [
+const BRIDGED_FUNCTIONS: [&str; 69] = [
     "advanced",
     "another",
+    "bake_sky_visibility",
     "begin",
     "bin",
     "cloud_wind_offset",
@@ -50,6 +51,7 @@ const BRIDGED_FUNCTIONS: [&str; 66] = [
     "follow",
     "frame_samples",
     "frame_scene",
+    "grid_rows",
     "lens_projection",
     "light",
     "load_color_table",
@@ -75,6 +77,7 @@ const BRIDGED_FUNCTIONS: [&str; 66] = [
     "part_poses",
     "photo_sky_ground",
     "photo_sky_yaw",
+    "poll",
     "pose",
     "posed_lights",
     "quality_presets",

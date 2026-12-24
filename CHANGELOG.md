@@ -89,6 +89,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The accelerator tests run on Windows x86_64 too, where no test had opened an XNNPACK session. The docs no longer say
   that the image lacks oneDNN.
 
+### Added (2026-12-24, sky visibility)
+
+- **Courtyards, arcades and rooms no longer glow in the raster modes.** The sky and the sunlit ground lit every surface
+  as if nothing stood around it. A grid over the scene now says how much of the sky, of the ground and of lit surfaces
+  each place sees, and the ambient light is scaled by it. The Sky panel's "Occluded" turns it off, `--open-sky` does in
+  `headless_render`.
+- The bake is Rust on the CPU, `kataglyphis_assets::sky_visibility`: rays against a hierarchy over the scene's still
+  triangles. It runs on a thread beside the frames, in the browser a little each frame. The scene is drawn as before
+  until it ends. `common/sky_visibility.slang` reads the grid. The tracer's BVH builder moved to `kataglyphis_assets::bvh`.
+
 ### Added (2026-12-24, specular anti-aliasing)
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the raster paths. The roughness rises

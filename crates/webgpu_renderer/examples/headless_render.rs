@@ -8,6 +8,7 @@
 //! - `--fov DEG --near N --far F`: the projection;
 //! - `--skybox DIR`: the six cube faces in DIR as the sky and the image-based light, as the app loads them;
 //! - `--lut FILE.cube`: a colour table that grades the picture;
+//! - `--open-sky`: light every place as if nothing in the scene hid the sky from it;
 //! - `--atmosphere HAZE`: the sky computed from the air instead, 1 being a clear day's haze;
 //! - `--distance KM`: how many kilometres of that air the scene's size stands for;
 //! - `--fog DENSITY`: height fog that hides this share of what stands a scene's size away;
@@ -70,6 +71,7 @@ struct Options {
     far: Option<f32>,
     skybox: Option<String>,
     lut: Option<String>,
+    open_sky: bool,
     atmosphere: Option<f32>,
     distance: Option<f32>,
     fog: Option<f32>,
@@ -130,6 +132,7 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Optio
                 let file = args.next();
                 options.lut = Some(file.ok_or_else(|| anyhow::anyhow!("--lut needs a value"))?);
             }
+            "--open-sky" => options.open_sky = true,
             "--atmosphere" => options.atmosphere = Some(number("--atmosphere", args.next())?),
             "--distance" => options.distance = Some(number("--distance", args.next())?),
             "--fog" => options.fog = Some(number("--fog", args.next())?),
@@ -232,14 +235,19 @@ fn split_samples(samples: u32) -> (u32, u32) {
     (samples.div_ceil(per_frame), per_frame)
 }
 
-/// The mode's switches; a traced one also builds the traced scene, so the first frame already traces.
+/// The mode's switches; the scene's sky visibility or, for a traced mode, the traced scene, so the first frame holds it.
 /// Returns the frames to draw.
 fn apply_mode(
     renderer: &mut ForwardRenderer,
     gpu: &GpuContext,
     options: &Options,
-    scene: CpuScene,
+    scene: Arc<CpuScene>,
 ) -> anyhow::Result<u32> {
+    renderer.sky_visibility = !options.open_sky;
+    if options.mode != Mode::PathTraced {
+        renderer.set_sky_visibility_source(Arc::clone(&scene));
+        renderer.finish_sky_visibility(gpu, Duration::from_secs(600));
+    }
     renderer.raster_path = match options.mode {
         Mode::Deferred => RasterPath::Deferred,
         _ => RasterPath::Forward,
@@ -257,7 +265,7 @@ fn apply_mode(
         max_bounces: options.bounces.unwrap_or(defaults.max_bounces),
         ..defaults
     };
-    renderer.set_trace_source(Arc::new(scene));
+    renderer.set_trace_source(scene);
     let built = renderer
         .tracer_mut()
         .finish_build(gpu, Duration::from_secs(600));
@@ -311,8 +319,8 @@ fn main() -> anyhow::Result<()> {
         renderer.set_animation_time(0.0);
     }
     apply_look(&mut renderer, &gpu, &options)?;
-    let frames =
-        apply_mode(&mut renderer, &gpu, &options, scene)?.max(options.temporal.unwrap_or(1));
+    let frames = apply_mode(&mut renderer, &gpu, &options, Arc::new(scene))?
+        .max(options.temporal.unwrap_or(1));
 
     let camera = camera_of(&options);
     let mut pixels = renderer.render_to_pixels(&gpu, width, height, &camera)?;

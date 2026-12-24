@@ -182,6 +182,7 @@ impl ForwardRenderer {
         self.sync_shadow_map(&gpu.device);
         self.update_computed_sky(gpu);
         self.apply_model_transform(gpu);
+        self.update_sky_visibility(gpu);
         // Before the plan: whether the noise still has to be filled decides its row.
         self.ensure_cloud_march(gpu);
         self.ensure_fog_volume(gpu);

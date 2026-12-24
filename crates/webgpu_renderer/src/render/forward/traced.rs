@@ -316,6 +316,7 @@ impl ForwardRenderer {
             ],
             cloud_params: self.clouds.params_at(self.cloud_time_seconds),
             fog: view.fog,
+            seen: self.sky_visibility_uniforms(),
         }
     }
 
@@ -387,6 +388,7 @@ impl ForwardRenderer {
             cloud_shadow: self.cloud_pass.shadow_view(),
             sky_view: self.sky.sky_view(),
             fog_volume: self.fog_pass.view(),
+            sky_visibility: &self.sky_visibility_grid.view,
         };
         let frame = TracedFrame {
             kernel,
