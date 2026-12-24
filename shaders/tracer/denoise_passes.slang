@@ -1,12 +1,12 @@
 import denoise;
 import fullscreen;
 
-// Both renderers' denoiser between their path tracer's means and the HDR image: cs_join once, then cs_filter DENOISE_PASSES times.
+// Both renderers' denoiser, from the path tracer's means to the HDR image: cs_join, cs_filter DENOISE_PASSES times, once more to settle.
 
 // render_core::denoise::DenoiseUniforms.
 struct DenoiseFrame
 {
-    uint4 size;                   // width, height, the samples in the mean, the filter pass's step
+    uint4 size;                   // width, height, the samples in the mean, the filter pass's step, 0 to settle
     float4x4 clip_to_world;
     float4x4 last_world_to_clip;  // the view the last pictures were drawn from
     float4x4 last_clip_to_world;
@@ -41,8 +41,10 @@ DenoiseSurface traced_surface(int2 pixel)
 {
     uint index = texel_index(pixel);
     float3 normal = denoiseTraced[index + 2u * denoiseFrame.size.x * denoiseFrame.size.y].xyz;
-    return denoise_surface(denoiseFrame.clip_to_world, texel_ndc(pixel), denoiseTraced[index].a,
+    DenoiseSurface o = denoise_surface(denoiseFrame.clip_to_world, texel_ndc(pixel), denoiseTraced[index].a,
         normal / max(length(normal), 1e-6));
+    o.whole = denoise_whole(normal);
+    return o;
 }
 
 // The path tracer's mean, without what its surface does to the light.
@@ -82,6 +84,26 @@ struct LastTexels : IDenoiseTexels
     DenoiseLight light(int2 pixel)
     {
         uint4 words = denoiseLast[texel_index(pixel)];
+        DenoiseLight o = denoise_unpack_light(words.xy);
+        o.samples = denoise_unpack_normal(words.z).w;
+        return o;
+    }
+}
+
+// What the join left: the light before the filter.
+struct JoinedTexels : IDenoiseTexels
+{
+    int2 size()
+    {
+        return picture_size();
+    }
+    DenoiseSurface surface(int2 pixel)
+    {
+        return traced_surface(pixel);
+    }
+    DenoiseLight light(int2 pixel)
+    {
+        uint4 words = denoiseNext[texel_index(pixel)];
         DenoiseLight o = denoise_unpack_light(words.xy);
         o.samples = denoise_unpack_normal(words.z).w;
         return o;
@@ -132,5 +154,12 @@ void cs_filter(uint3 id : SV_DispatchThreadID)
     if (any(pixel >= picture_size()))
         return;
     FilterTexels texels;
-    denoiseTo[texel_index(pixel)] = denoise_pack_light(denoise_filtered(texels, pixel, int(denoiseFrame.size.w)));
+    JoinedTexels own;
+    int step = int(denoiseFrame.size.w);
+    DenoiseLight light;
+    if (step == 0)
+        light = denoise_settled(texels, own, pixel);
+    else
+        light = denoise_filtered(texels, pixel, step);
+    denoiseTo[texel_index(pixel)] = denoise_pack_light(light);
 }

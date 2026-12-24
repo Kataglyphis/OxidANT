@@ -23,7 +23,7 @@ static const uint TRACE_GROUP_SIZE = 8;
 // render::tracer::modes::TraceFrameUniforms; `size` stays first, as trace_resolve.slang reads only it.
 struct TraceFrame
 {
-    uint4 size;              // width, height, the path tracer's bounce cap, 1 when the denoiser wants its means
+    uint4 size;              // width, height, the path tracer's bounce cap, 1 + the samples of the views before when a denoiser follows, else 0
     float4x4 inv_view_proj;  // clip to world: the raster camera's, the viewport's lens shift included
     float4 light_dir;        // towards the sun, unit; w: the sky's sun-disk intensity
     float4 light_radiance;   // colour times intensity; w: the sky's light, the raster's ambient strength times its environment's

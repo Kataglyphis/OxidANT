@@ -12,7 +12,7 @@ static const float DENOISE_FORGOTTEN = 512.0;
 // Below as many samples a pixel's own spread says too little, so its neighbours' counts as well.
 static const float DENOISE_TRUSTED = 16.0;
 // Standard deviations that two pixels' light may lie apart and still be one noise.
-static const float DENOISE_REACH = 4.0;
+static const float DENOISE_REACH = 3.0;
 // How far off a pixel's plane its surface goes on, as a share of its distance.
 static const float DENOISE_PLANE = 0.01;
 // The least a surface is taken to reflect, so that its light can be told apart from it.
@@ -26,6 +26,8 @@ struct DenoiseSurface
     // From the eye along its axis.
     float distance;
     bool hit;
+    // 1 where all of the pixel shows this surface, 0 where a tenth of its samples or more met something else.
+    float whole;
 };
 
 // The light that arrives at a pixel's surface, how much that mean varies, and the samples in it.
@@ -59,6 +61,7 @@ DenoiseSurface denoise_surface(float4x4 clip_to_world, float2 ndc, float depth, 
     o.normal = normal;
     o.distance = 1.0 / at.w;
     o.hit = depth != FAR_DEPTH;
+    o.whole = 1.0;
     return o;
 }
 
@@ -174,6 +177,18 @@ float denoise_mean_variance(float2 moments, float samples)
     return max(moments.y - moments.x * moments.x, 0.0) / max(samples, 1.0);
 }
 
+// Whether a surface through `position` goes on through `centre`, which the eye sees at `distance`.
+bool denoise_on_plane(float3 centre, float3 position, float3 normal, float distance)
+{
+    return abs(dot(normal, centre - position)) <= DENOISE_PLANE * distance;
+}
+
+// DenoiseSurface::whole from the mean of the samples' normals, which are 0 where they missed the surface.
+float denoise_whole(float3 mean_normal)
+{
+    return saturate(10.0 * length(mean_normal) - 9.0);
+}
+
 // How surely `b` goes on with the surface of `a`: along its plane, facing the same way.
 float denoise_same_surface(DenoiseSurface a, DenoiseSurface b)
 {
@@ -244,7 +259,8 @@ float denoise_spread<T : IDenoiseTexels>(T texels, int2 pixel)
         int2 tap = pixel + int2(i % 5, i / 5) - 2;
         if (any(tap < 0) || any(tap >= texels.size()))
             continue;
-        float weight = denoise_same_surface(centre, texels.surface(tap));
+        DenoiseSurface there = texels.surface(tap);
+        float weight = denoise_same_surface(centre, there) * there.whole;
         float luma = denoise_luma(texels.light(tap).light);
         moments += float2(luma, luma * luma) * weight;
         total += weight;
@@ -294,8 +310,11 @@ DenoiseLight denoise_filtered<T : IDenoiseTexels>(T texels, int2 pixel, int step
         int2 far = abs(off);
         float weight = (far.x == 0 ? 6.0 : (far.x == 1 ? 4.0 : 1.0)) * (far.y == 0 ? 6.0 : (far.y == 1 ? 4.0 : 1.0));
         if (any(off != 0))
-            weight *= denoise_same_surface(surface, texels.surface(tap))
+        {
+            DenoiseSurface around = texels.surface(tap);
+            weight *= denoise_same_surface(surface, around) * around.whole
                       * denoise_same_light(luma, denoise_luma(there.light), variance);
+        }
         light += there.light * weight;
         spread += there.variance * weight * weight;
         total += weight;
@@ -304,6 +323,34 @@ DenoiseLight denoise_filtered<T : IDenoiseTexels>(T texels, int2 pixel, int step
     o.light = light / total;
     o.variance = spread / (total * total);
     o.samples = centre.samples;
+    return o;
+}
+
+// The filtered light, drawn back to the pixel's own at an edge: not whole, or further off around it than noise explains.
+DenoiseLight denoise_settled<F : IDenoiseTexels, O : IDenoiseTexels>(F filtered, O own, int2 pixel)
+{
+    DenoiseLight o = filtered.light(pixel);
+    DenoiseSurface surface = filtered.surface(pixel);
+    if (!surface.hit)
+        return o;
+    float apart = 0.0;
+    float noise = 0.0;
+    for (int i = 0; i < 9; i++)
+    {
+        int2 tap = pixel + int2(i % 3, i / 3) - 1;
+        if (any(tap < 0) || any(tap >= filtered.size()))
+            continue;
+        DenoiseSurface around = filtered.surface(tap);
+        float weight = denoise_same_surface(surface, around) * around.whole;
+        DenoiseLight found = own.light(tap);
+        float off = denoise_luma(abs(found.light - filtered.light(tap).light));
+        apart += off * off * weight;
+        noise += found.variance * weight;
+    }
+    DenoiseLight found = own.light(pixel);
+    float sure = max(1.0 - surface.whole, saturate(1.0 - noise / max(apart, 1e-12)));
+    // One sample tells neither.
+    o.light = lerp(o.light, found.light, sure * (1.0 - 1.0 / max(found.samples, 1.0)));
     return o;
 }
 

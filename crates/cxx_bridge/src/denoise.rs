@@ -26,8 +26,16 @@ pub mod ffi {
 
         /// A view with none before it.
         fn new_denoise_view() -> Box<DenoiseView>;
-        /// A mean starts over from `view_projection`; `only_the_camera` when nothing else changed since the last one.
-        fn start(self: &mut DenoiseView, view_projection: [f32; 16], only_the_camera: bool);
+        /// A mean starts over from `view_projection`; `only_the_camera` when nothing else changed since the last one, which
+        /// held `samples`.
+        fn start(
+            self: &mut DenoiseView,
+            view_projection: [f32; 16],
+            only_the_camera: bool,
+            samples: u64,
+        );
+        /// What the path tracer is told: one more than the number its first sample draws from, never 0.
+        fn stream(self: &DenoiseView) -> u32;
         /// Which of the two pictures of a view the frames of this mean write, 0 or 1.
         fn written(self: &DenoiseView) -> u32;
         /// What a pass reads for a mean of `samples`: pass 0 joins, the others filter.
@@ -56,14 +64,18 @@ pub struct DenoiseView {
 }
 
 impl DenoiseView {
-    pub fn start(&mut self, view_projection: [f32; 16], only_the_camera: bool) {
+    pub fn start(&mut self, view_projection: [f32; 16], only_the_camera: bool, samples: u64) {
         guarded(
             || {
                 let view_projection = Mat4::from_cols_array(&view_projection);
-                self.view.start(view_projection, only_the_camera);
+                self.view.start(view_projection, only_the_camera, samples);
             },
             nothing,
         );
+    }
+
+    pub fn stream(&self) -> u32 {
+        guarded(|| self.view.stream(), nothing)
     }
 
     pub fn written(&self) -> u32 {
@@ -115,9 +127,10 @@ mod tests {
         let (mut bridge, mut core) = (new_denoise_view(), CoreView::default());
         for (x, only_the_camera) in [(0.0, false), (1.0, true), (1.0, false), (2.0, true)] {
             let view_projection = Mat4::from_translation(Vec3::X * x);
-            bridge.start(view_projection.to_cols_array(), only_the_camera);
-            core.start(view_projection, only_the_camera);
+            bridge.start(view_projection.to_cols_array(), only_the_camera, 4);
+            core.start(view_projection, only_the_camera, 4);
             assert_eq!(bridge.written() as usize, core.written());
+            assert_eq!(bridge.stream(), core.stream());
             for pass in 0..denoise_passes() {
                 let expected = core.uniforms((640, 360), 9, pass as usize);
                 assert_eq!(bridge.pass_frame(640, 360, 9, pass), bridged(&expected));

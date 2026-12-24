@@ -308,6 +308,7 @@ fn bloom_takes_the_half_resolution_cloud_march_when_the_sizes_agree() {
     assert_ne!(graph.slot(BloomScratch), graph.slot(Bloom));
     // An odd output's march rounds up and bloom rounds down, so they cannot share a texture.
     config.size = (1919, 1079);
+    config.output_size = config.size;
     let graph = plan(&config).expect("compiles").graph;
     assert_ne!(graph.slot(Bloom), graph.slot(CloudHalf));
 }
