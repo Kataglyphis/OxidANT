@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, the adapted exposure)
+
+- **The editor shows the EV that auto exposure settled on**, in the POST panel's Adapted row, as the C++ editor does. The
+  value comes back a few frames late and never stalls a frame (`ForwardRenderer::adapted_ev`).
+
 ### Fixed (2026-12-24, the graphics card's memory on Windows)
 
 - Without an NVIDIA card the app asked WMI for a class that does not exist, so it never showed the card's memory. It asks
