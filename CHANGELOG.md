@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, specular anti-aliasing)
+
+- **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the raster paths. The roughness rises
+  with the normals a pixel spans, by the shared `specular_aa.slang`. Flat surfaces look as before.
+
 ### Added (2026-12-24, contact shadows)
 
 - **Contact shadows**, off by default: SHADOWS has "Contact", how far off a caster may stand. A short walk over the depth
