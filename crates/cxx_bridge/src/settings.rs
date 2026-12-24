@@ -63,6 +63,7 @@ pub mod ffi {
     struct AtmosphereSettings {
         enabled: bool,
         haze: f32,
+        distance: f32,
     }
 
     /// The FOG section, `kataglyphis_render_core::fog::FogSettings` field for field.
@@ -146,6 +147,7 @@ pub mod ffi {
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     struct AtmosphereRanges {
         haze: FloatRange,
+        distance: FloatRange,
     }
 
     /// The FOG controls' ranges.
@@ -258,6 +260,7 @@ fn scene(
         atmosphere: ffi::AtmosphereSettings {
             enabled: atmosphere.enabled,
             haze: atmosphere.haze,
+            distance: atmosphere.distance,
         },
         fog: ffi::FogSettings {
             enabled: fog.enabled,
@@ -315,6 +318,7 @@ fn core_atmosphere(s: ffi::AtmosphereSettings) -> AtmosphereSettings {
     AtmosphereSettings {
         enabled: s.enabled,
         haze: s.haze,
+        distance: s.distance,
     }
 }
 
@@ -378,6 +382,7 @@ fn ranges() -> ffi::SettingRanges {
         },
         atmosphere: ffi::AtmosphereRanges {
             haze: floats(atmosphere::HAZE_RANGE),
+            distance: floats(atmosphere::DISTANCE_RANGE),
         },
         fog: ffi::FogRanges {
             density: floats(fog::DENSITY_RANGE),
@@ -460,6 +465,7 @@ mod tests {
         assert_eq!(sun.angular_size, range(0.0, 10.0));
         assert_eq!(sun.ambient, range(0.0, 2.0));
         assert_eq!(ranges.atmosphere.haze, range(0.0, 10.0));
+        assert_eq!(ranges.atmosphere.distance, range(0.0, 50.0));
         let fog = ranges.fog;
         assert_eq!(fog.density, range(0.0, 0.95));
         assert_eq!(fog.height, range(0.02, 2.0));
@@ -489,6 +495,7 @@ mod tests {
         wild.shadows.split_lambda = 7.0;
         wild.shadows.contact = 7.0;
         wild.atmosphere.haze = 40.0;
+        wild.atmosphere.distance = 90.0;
         wild.fog.density = 3.0;
         wild.fog.height = f32::NAN;
         wild.fog.glow = -1.0;
@@ -522,7 +529,10 @@ mod tests {
             ..wild.shadows
         };
         assert_eq!(sane.shadows, expected);
-        assert_eq!(sane.atmosphere.haze, 10.0);
+        assert_eq!(
+            (sane.atmosphere.haze, sane.atmosphere.distance),
+            (10.0, 50.0)
+        );
         let fog = sane.fog;
         assert_eq!((fog.density, fog.height, fog.glow), (0.95, 0.2, 0.0));
     }

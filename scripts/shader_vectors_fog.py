@@ -24,7 +24,8 @@ def evaluate_fog(i: Values) -> dict[str, list[float]]:
     air, sky, at = sm.Vec(*i["air"]), sm.Vec(*i["sky"]), sm.Vec(*i["eye"])
     eye, axis, to_sun, sun = at.xyz, sm.vec3(i["axis"]), sm.vec3(i["to_sun"]), sm.vec3(i["sun"])
     corner, across, down = sm.vec3(i["corner"]), sm.Vec(*i["across"]), sm.Vec(*i["down"])
-    fog = sf.Fog(air.x, air.y, air.z, air.w, sky.xyz, sky.w, eye, at.w, axis, corner, across, down, to_sun, sun)
+    fog = sf.Fog(air.x, air.y, air.z, air.w, sky.xyz, sky.w, eye, at.w, axis, corner, across, down, to_sun, sun,
+                 *(sm.vec3(i[f"far_{part}"]) for part in sf.FAR_AIR))
     uv, rise, distance = sm.Vec(*i["uv"]), one(i, "rise"), one(i, "distance")
     color, position = sm.vec3(i["color"]), sm.vec3(i["position"])
 
@@ -62,6 +63,14 @@ def evaluate_fog(i: Values) -> dict[str, list[float]]:
         "fogged": flat(sf.fogged(fog, volume, color, position)),
         "fogged.sky": flat(sf.fogged(fog, volume, color, eye + towards * sf.sky_distance(fog))),
         "fog_sky_distance": flat(sf.sky_distance(fog)),
+        "fog_unpack.far_takes": flat(fog.far_takes),
+        "fog_unpack.far_molecules": flat(fog.far_molecules),
+        "fog_unpack.far_haze": flat(fog.far_haze),
+        "fog_unpack.far_glow": flat(fog.far_glow),
+        "far_air_left": flat(sf.far_left(fog, distance)),
+        "far_air_light": flat(sf.far_light(fog, axis)),
+        "through_far_air": flat(sf.through_far_air(fog, color, position)),
+        "seen_at": flat(sf.fogged(fog, volume, sf.through_far_air(fog, color, position), position)),
     }
 
 
@@ -85,10 +94,14 @@ def fog_cases() -> list[tuple[str, Values]]:
         **seen(), **looks(0.0, 0.0, -1.0), "sky": [0.4, 0.5, 0.7, 0.6], "to_sun": unit(0.4, 0.7, -0.6),
         "sun": [5.0, 4.8, 4.5], "height": [0.5], "rise": [0.2], "distance": [12.0], "u": [0.4], "slice": [31.0],
         "uv": [0.3, 0.6], "depth": [8.0], "column_x": [70], "column_y": [40], "color": [0.8, 0.3, 0.1],
-        "position": [-2.0, 0.5, -9.0]}
+        "position": [-2.0, 0.5, -9.0], "far_takes": [0.01, 0.02, 0.05], "far_molecules": [2.0, 3.0, 4.0],
+        "far_haze": [1.5, 1.0, 0.4], "far_glow": [0.05, 0.08, 0.1]}
     rows: list[tuple[str, Values]] = [
         ("a wall in the fog", {}),
         ("no fog changes nothing", {**seen(density=0.0), "distance": [3.0]}),
+        ("no far air changes nothing", {"far_takes": [0.0, 0.0, 0.0]}),
+        ("neither fog nor far air", {**seen(density=0.0), "distance": [3.0], "far_takes": [0.0, 0.0, 0.0]}),
+        ("far air that hides the wall", {"distance": [250.0], "position": [-90.0, 25.0, -400.0]}),
         ("no volume: the sun reaches all of the fog", {**seen(reach=0.0), "depth": [0.0]}),
         ("shadows that take half the sun's light", seen(shade=0.5)),
         ("a level ray", {"rise": [0.0], "position": [4.0, 2.0, -7.0]}),
@@ -132,13 +145,16 @@ def fog_cases() -> list[tuple[str, Values]]:
             "distance": [draw.num(0.05, 2.0) * size], "u": [draw.num(0.0, 1.0)], "slice": [float(draw.whole(0, 64))],
             "uv": draw.nums(0.0, 1.0, 2), "depth": [draw.num(0.0, 2.0) * size], "column_x": [draw.whole(0, 160)],
             "column_y": [draw.whole(0, 96)], "color": draw.nums(0.0, 3.0),
+            "far_takes": [c / size for c in draw.nums(0.01, 2.0)], "far_molecules": draw.nums(0.0, 9.0),
+            "far_haze": draw.nums(0.0, 9.0), "far_glow": draw.nums(0.0, 1.0),
             "position": [size * (e + far * a + b) for e, a, b in zip(eye, axis, aside, strict=True)]}))
     return merged(base, rows)
 
 
 MODULES = [
     Module("fog", ports("air:4 sky:4 eye:4 axis:3 corner:3 across:4 down:4 to_sun:3 sun:3 height rise distance u slice "
-                        "uv:2 depth column_x/i32 column_y/i32 color:3 position:3"), [
+                        "uv:2 depth column_x/i32 column_y/i32 color:3 position:3 "
+                        "far_takes:3 far_molecules:3 far_haze:3 far_glow:3"), [
         out("fog_unpack", 4, CHAINED), out("fog_unpack.sky", 4, CHAINED), out("fog_unpack.eye", 4, CHAINED),
         out("fog_unpack.axis", 3, CHAINED), out("fog_unpack.corner", 3, CHAINED), out("fog_unpack.across", 4, CHAINED),
         out("fog_unpack.down", 4, CHAINED), out("fog_unpack.to_sun", 3, CHAINED), out("fog_unpack.sun", 3, CHAINED),
@@ -146,8 +162,11 @@ MODULES = [
         out("fog_distance", 1, INVERSE), out("fog_drawn_distance", 1, INVERSE), out("fog_glow", 3, CHAINED),
         out("fog_slice_depth", 1, CHAINED), out("fog_point", 3, CHAINED), out("fog_place", 3, CHAINED),
         out("fog_column", 3, CHAINED), out("fogged", 3, CHAINED), out("fogged.sky", 3, CHAINED),
-        out("fog_sky_distance", 1, CHAINED),
+        out("fog_sky_distance", 1, CHAINED), out("fog_unpack.far_takes", 3, CHAINED),
+        out("fog_unpack.far_molecules", 3, CHAINED), out("fog_unpack.far_haze", 3, CHAINED),
+        out("fog_unpack.far_glow", 3, CHAINED), out("far_air_left", 3, CHAINED), out("far_air_light", 3, CHAINED),
+        out("through_far_air", 3, CHAINED), out("seen_at", 3, CHAINED),
     ], evaluate_fog, fog_cases(), {
         "a ray that hardly climbs", "a ray that climbs or falls", "an end below the base", "an end above the base",
-        "no fog", "no volume", "within the volume", "past the volume"}),
+        "no fog", "no volume", "within the volume", "past the volume", "no far air", "far air"}),
 ]

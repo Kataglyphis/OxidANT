@@ -137,6 +137,7 @@ fn corner() -> RendererSettings {
         atmosphere: AtmosphereSettings {
             enabled: true,
             haze: 10.0,
+            distance: 50.0,
         },
         fog: FogSettings {
             enabled: true,
@@ -200,6 +201,7 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
         atmosphere: AtmosphereSettings {
             enabled: rng.pick(&[false, true]),
             haze: rng.unit() * 10.0,
+            distance: rng.pick(&[0.0, 1.0, 50.0]),
         },
         fog: FogSettings {
             enabled: rng.pick(&[false, true]),

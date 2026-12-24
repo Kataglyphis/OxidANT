@@ -1,7 +1,7 @@
 //! The Sky tab: the C++ SKYBOX section, the image-based light the sky gives the scene, then the C++ FOG and CLOUDS sections.
 
 use egui::Ui;
-use kataglyphis_render_core::atmosphere::{AtmosphereSettings, HAZE_RANGE};
+use kataglyphis_render_core::atmosphere::{AtmosphereSettings, DISTANCE_RANGE, HAZE_RANGE};
 use kataglyphis_render_core::sun::AMBIENT_RANGE;
 
 use super::super::EditorContext;
@@ -45,6 +45,14 @@ fn sky(ui: &mut Ui, atmosphere: &mut AtmosphereSettings) {
     enabled_ui(ui, atmosphere.enabled, |ui| {
         property_row(ui, "Haze", Some(tooltip), |ui| {
             ui.add(FillSlider::new(&mut atmosphere.haze, HAZE_RANGE).decimals(2))
-        })
+        });
+        let tooltip = "How many kilometres of air the scene's size stands for: it dims and blues what is far away";
+        property_row(ui, "Distance", Some(tooltip), |ui| {
+            ui.add(
+                FillSlider::new(&mut atmosphere.distance, DISTANCE_RANGE)
+                    .decimals(1)
+                    .suffix(" km"),
+            )
+        });
     });
 }
