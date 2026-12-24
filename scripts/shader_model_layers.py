@@ -67,6 +67,14 @@ def sheen_transmission(layers: Layers) -> Real:
     return 1.0 - rmax(kept.x, rmax(kept.y, kept.z))
 
 
+def layers_transmission(layers: Layers) -> Real:
+    return coat_transmission(layers) * sheen_transmission(layers)
+
+
+def layered_albedo(base: Vec, layers: Layers) -> Vec:
+    return base * layers_transmission(layers) + sheen_albedo(layers) * coat_transmission(layers) + coat_albedo(layers)
+
+
 def layers_toward(layers: Layers, n: Vec, v: Vec, roughness: Real) -> tuple[Layers, Vec]:
     """The layers with their view-dependent terms, and the base's energy."""
     if layers.coat.v > 0.0:
@@ -166,7 +174,7 @@ def layered_chances(s: Surface, energy: Vec, layers: Layers) -> Vec:
     mirrored = sm.specular_albedo(energy, s.reflectance)
     scattered = sm.each(sm.saturate, 1.0 - mirrored) * (1.0 - s.metallic) * s.albedo
     under_coat = coat_transmission(layers)
-    under_all = under_coat * sheen_transmission(layers)
+    under_all = layers_transmission(layers)
     shares = (coat_albedo(layers), under_all * dot(mirrored, luma), under_all * dot(scattered, luma),
               under_coat * dot(sheen_albedo(layers), luma))
     chances = []

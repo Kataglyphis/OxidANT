@@ -363,7 +363,10 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
             bool shared = hit && depth.hit
                           && denoise_on_plane(depth.position, s.position, s.face_normal, distance(depth.position, ray.origin));
             depth.normal = shared ? s.normal : float3(0.0);
-            depth.albedo = ends ? float3(1.0) : denoise_albedo(s.albedo, s.metallic, hit_reflectance(s).rgb, fog.left);
+            // The layers' own part goes with the reflectance, or the light over a dark cloth would look brighter than it is.
+            float3 mirrored = layered_albedo(hit_reflectance(s).rgb, layers);
+            float3 scattered = s.albedo * layers_transmission(layers);
+            depth.albedo = ends ? float3(1.0) : denoise_albedo(scattered, s.metallic, mirrored, fog.left);
         }
         radiance += throughput * own + next_event(scene, s, !ends, v, energy, throughput, fog, rng);
         if (ends)

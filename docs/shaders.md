@@ -427,7 +427,8 @@ in the ambient term a stretched highlight is a shifted one, not a band. The path
 
 A path-traced bounce picks one lobe by its share of the light: the coat's, the base's GGX, the cosine lobe or the
 sheen's, at least one in ten each. The sheen's samples spread evenly over the hemisphere, because its light sits at the
-rim, where a cosine lobe has few. The density counts all four.
+rim, where a cosine lobe has few. The density counts all four. The denoiser filters the light alone, so it divides the
+picture by what a surface returns: `layered_albedo`, the layers' own share included.
 
 The G-buffer has no room for layers: a pixel already takes all 32 bytes WebGPU allows. The deferred path writes a
 layered surface like any other, for its depth and what screen-space passes read. The lighting pass then draws it once

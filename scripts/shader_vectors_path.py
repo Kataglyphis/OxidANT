@@ -55,7 +55,7 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
     both, _ = sp.next_event(scene, s, v, sm.Vec(0.5, 0.25, 0.125), misty, rng)
     fog_only, fog_only_rng = sp.next_event(scene, None, v, ones, misty, rng)
     white = sp.furnace_surface(scene, s)
-    radiance, path_rng, depth_hit, depth_position = sp.trace_path(
+    radiance, path_rng, depth_hit, depth_position, reflects = sp.trace_path(
         scene, camera, word(i, "max_bounces"), rng, word(i, "probe") != 0)
     return {
         "no_surface": [0.0, 0.0, 0.0, 0.0],
@@ -100,6 +100,7 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
         "trace_path.dimension": [path_rng.dimension],
         "trace_path.depth_hit": [int(depth_hit)],
         "trace_path.depth_position": flat(depth_position),
+        "trace_path.reflects": flat(reflects),
     }
 
 
@@ -203,7 +204,7 @@ MODULES = [
         out("furnace_surface", 4, CHAINED),
         out("furnace_surface.unlit", 1, CHAINED), out("furnace_surface.layers", 1), out("path_miss", 3, CHAINED), out("path_miss.bounce", 3, CHAINED),
         out("no_depth", 1), out("trace_path", 3, CHAINED), out("trace_path.dimension", 1), out("trace_path.depth_hit", 1),
-        out("trace_path.depth_position", 3, CHAINED),
+        out("trace_path.depth_position", 3, CHAINED), out("trace_path.reflects", 3, CHAINED),
     ], evaluate_path_integrator, path_integrator_cases(), {
         "floor hit", "floor missed", "shadowed", "unshadowed", "no radiance, no shadow ray", "sun below the surface",
         "light unlit", "no punctual light", "a later light picked", "an earlier light kept",

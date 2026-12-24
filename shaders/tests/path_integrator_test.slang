@@ -217,4 +217,5 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(path_rng.dimension);
     outputs.put(uint(depth.hit));
     outputs.put(depth.position);
+    outputs.put(depth.albedo);
 }

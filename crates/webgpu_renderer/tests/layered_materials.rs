@@ -174,27 +174,33 @@ impl Rig {
         assert!(built, "{:?}", self.renderer.trace_status());
     }
 
+    /// The radiance of every pixel after `frames` more frames, seen at a cosine of `mu` to the card's normal.
+    fn picture(&mut self, mu: f32, frames: u32) -> Vec<Vec3> {
+        for _ in 0..frames {
+            self.renderer
+                .render_to_pixels(&self.gpu, SIZE, SIZE, &view(mu))
+                .expect("renders");
+        }
+        let bits = self.renderer.read_hdr_target(&self.gpu).expect("reads");
+        let texels = bits.as_chunks::<4>().0.iter();
+        texels
+            .map(|&[r, g, b, _]| Vec3::from([r, g, b].map(half_to_f32)))
+            .collect()
+    }
+
     /// The card's mean radiance at its centre, seen at a cosine of `mu` to its normal.
     fn centre(&mut self, (path, mode): (RasterPath, RenderMode), mu: f32) -> DVec3 {
         self.renderer.raster_path = path;
         self.renderer.render_mode = mode;
         self.renderer.reset_accumulation();
-        let camera = view(mu);
         let frames = if mode == RenderMode::PathTraced { 8 } else { 1 };
-        for _ in 0..frames {
-            self.renderer
-                .render_to_pixels(&self.gpu, SIZE, SIZE, &camera)
-                .expect("renders");
-        }
+        let hdr = self.picture(mu, frames);
         assert_eq!(self.renderer.drawn_mode(), mode, "it drew another mode");
-        let bits = self.renderer.read_hdr_target(&self.gpu).expect("reads");
-        let hdr = bits.as_chunks::<4>().0;
         let rows = (SIZE - CENTRE) / 2..(SIZE + CENTRE) / 2;
         let mut sum = Vec3::ZERO;
         for y in rows.clone() {
             for x in rows.clone() {
-                let [r, g, b, _] = hdr[(y * SIZE + x) as usize].map(half_to_f32);
-                sum += Vec3::new(r, g, b);
+                sum += hdr[(y * SIZE + x) as usize];
             }
         }
         sum.as_dvec3() / f64::from(CENTRE * CENTRE)
@@ -323,7 +329,9 @@ fn a_coat_on_black_reflects_its_albedo_along_the_vertex_normal() {
         }
     }
     assert!(off.is_empty(), "coats off their albedo: {off:#?}");
-    let bare = rig.off("bare black", black(MaterialLayers::NONE), 1e-3, |_| DVec3::ZERO);
+    let bare = rig.off("bare black", black(MaterialLayers::NONE), 1e-3, |_| {
+        DVec3::ZERO
+    });
     assert!(bare.is_empty(), "black without a coat reflects: {bare:#?}");
 }
 
@@ -412,9 +420,62 @@ fn a_coat_and_a_sheen_add_their_own_lobes_under_the_sun() {
         let off = rig.off(name, base.clone(), 0.02, expected);
         assert!(off.is_empty(), "off the layers' lobes: {off:#?}");
         let v = view(mu).eye().as_dvec3().normalize();
-        let own = if name == "coat" { shine(v) } else { fibres(v).x };
+        let own = if name == "coat" {
+            shine(v)
+        } else {
+            fibres(v).x
+        };
         let share = own / expected(v).x;
         assert!(share > 0.2, "the {name} is only {share} of what it lies on");
+    }
+}
+
+/// The denoiser filters the light and not what a surface makes of it. The fibres over a black stripe return light too:
+/// were they left out, that stripe would seem lit many times brighter than the white one beside it.
+#[test]
+fn a_denoised_cloth_keeps_the_stripes_below_its_layers() {
+    let Some(mut rig) = Rig::new() else {
+        return;
+    };
+    rig.renderer.raster_path = RasterPath::Forward;
+    rig.renderer.render_mode = RenderMode::PathTraced;
+    let stripes = CpuTextureRef {
+        texture: Arc::new(CpuTexture {
+            width: 1,
+            height: 8,
+            rgba8: [[0, 0, 0, 255], [255; 4]].concat().repeat(4),
+            compressed: None,
+        }),
+        sampler: CpuSampler {
+            mag_nearest: true,
+            min_nearest: true,
+            mipmaps: false,
+            ..CpuSampler::default()
+        },
+        srgb: true,
+    };
+    for (name, layers) in [("sheen", sheen([1.0; 3], 0.5)), ("coat", coat(1.0, 0.5))] {
+        rig.show(CpuMaterial {
+            base_color: [1.0; 4],
+            base_color_texture: Some(stripes.clone()),
+            ..black(layers)
+        });
+        rig.renderer.reset_accumulation();
+        let grown = rig.picture(0.25, 32);
+        let mut young = |denoise: bool| {
+            rig.renderer.trace_settings.samples_per_pixel = 4;
+            rig.renderer.trace_settings.denoise = denoise;
+            rig.renderer.reset_accumulation();
+            let picture = rig.picture(0.25, 1);
+            let off = picture.iter().zip(&grown);
+            let squares: f32 = off.map(|(a, b)| (*a - *b).length_squared()).sum();
+            (squares / grown.len() as f32).sqrt()
+        };
+        let (raw, denoised) = (young(false), young(true));
+        rig.renderer.trace_settings.samples_per_pixel = 32;
+        rig.renderer.trace_settings.denoise = false;
+        eprintln!("striped cloth under a {name}: {raw:.4} raw, {denoised:.4} denoised");
+        assert!(denoised < 0.6 * raw, "{name}: {denoised} against {raw}");
     }
 }
 

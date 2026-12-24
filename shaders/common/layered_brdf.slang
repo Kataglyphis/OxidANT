@@ -30,6 +30,18 @@ float sheen_transmission(SurfaceLayers layers)
     return 1.0 - max(kept.r, max(kept.g, kept.b));
 }
 
+// The share of the base's light that gets out past all layers.
+float layers_transmission(SurfaceLayers layers)
+{
+    return coat_transmission(layers) * sheen_transmission(layers);
+}
+
+// What the whole surface returns of a uniform sky towards the viewer, whose base alone would return `below`.
+float3 layered_albedo(float3 below, SurfaceLayers layers)
+{
+    return below * layers_transmission(layers) + sheen_albedo(layers) * coat_transmission(layers) + coat_albedo(layers);
+}
+
 // Fills in what depends on the viewer, once per shading point; returns the base's energy for the functions below.
 float2 layers_toward(inout SurfaceLayers layers, float3 n, float3 v, float roughness)
 {

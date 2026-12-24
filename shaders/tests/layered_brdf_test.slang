@@ -34,6 +34,8 @@ void layered_brdf_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(layers.sheen_seen);
     outputs.put(sheen_albedo(layers));
     outputs.put(sheen_transmission(layers));
+    outputs.put(layers_transmission(layers));
+    outputs.put(layered_albedo(albedo, layers));
     outputs.put(float4(layers.stretch, layers.anisotropy));
     outputs.put(layers.stretch_alpha);
     outputs.put(base_brdf(n, v, l, albedo, metallic, roughness, reflectance, radiance, energy, layers, true));

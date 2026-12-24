@@ -14,7 +14,7 @@ float4 layered_chances(float3 albedo, float metallic, float4 reflectance, float2
     float3 mirrored = specular_albedo(energy, reflectance);
     float3 scattered = saturate(float3(1.0) - mirrored) * (1.0 - metallic) * albedo;
     float under_coat = coat_transmission(layers);
-    float under_all = under_coat * sheen_transmission(layers);
+    float under_all = layers_transmission(layers);
     float4 share = float4(coat_albedo(layers), under_all * dot(mirrored, LUMA), under_all * dot(scattered, LUMA),
         under_coat * dot(sheen_albedo(layers), LUMA));
     // One in ten at least for a lobe that is there: left to the others' samples a narrow one sparkles.

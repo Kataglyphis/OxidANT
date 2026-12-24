@@ -35,6 +35,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - **A glTF material's `KHR_materials_clearcoat` is drawn**, in both raster paths and both traced modes: a smooth layer
   of lacquer with its own roughness over any surface. What it reflects it takes from the surface below and from its glow.
   It ignores the material's normal map. Its textures are not read yet, which the log says.
+- The path tracer's denoiser counts what the layers return, so a texture below them stays sharp.
 - `common/layered_brdf.slang` and `common/layered_bounce.slang` hold it for both renderers. `SurfacePoint` and
   `TracedSurface` gained `layers`, which a caller without any fills with `no_layers()`.
 - The material rows grew by a `float4`, `lobes`: `GltfMaterial` in the bridge, `PrimUniforms`, and the tracer's material,
