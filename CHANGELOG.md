@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-25, occlusion culling for each place of a shared mesh)
+
+- `kataglyphis_render_core::occlusion::plan_draws` gives a mesh with several places one draw a place, over one copy of its
+  geometry, so the C++ engine can skip the places that a wall hides. Mirrored places have a state of their own. A mesh with
+  more places than the caller's limit stays one instanced draw of the CPU. The WebGPU renderer culls by its own
+  `draw_cull.slang` and does not use this plan.
+
 ### Fixed (2026-12-24, a graphics card with a long name)
 
 - The Renderer tab's adapter list no longer pushes the inspector over the scene. A long name ends in "…" and shows whole
