@@ -1,6 +1,7 @@
 //! `upload_scene`'s per-primitive work: buffers, material textures, bind groups and LOD chains.
 
 use glam::{Mat4, Vec3};
+use kataglyphis_assets::skin::RestWinding;
 use wgpu::util::DeviceExt as _;
 
 use super::animate::JOINT_MATRIX_BYTES;
@@ -127,6 +128,7 @@ struct PrimitiveParts {
     slots: MaterialSlots,
     lod: (Vec<LodLevel>, Vec<f32>),
     pose_bounds: PoseBounds,
+    rest_winding: RestWinding,
     prim_bounds: (Vec3, Vec3),
 }
 
@@ -171,6 +173,7 @@ impl ForwardRenderer {
         let buffers = PrimitiveBuffers::new(device, prim, i);
         let joints = self.animation.joints_of(prim.skin_index);
         let pose_bounds = PoseBounds::new(&prim.vertices, &prim.morph_targets, joints.is_some());
+        let rest_winding = RestWinding::new(&prim.vertices, prim.transform, joints);
         // A skin's joints may start posed, and nothing poses a scene without a clip again.
         let prim_bounds = joints.map_or_else(
             || primitive_world_aabb(prim),
@@ -204,6 +207,7 @@ impl ForwardRenderer {
                 slots,
                 lod,
                 pose_bounds,
+                rest_winding,
                 prim_bounds,
             },
         )
@@ -418,6 +422,8 @@ fn assemble_primitive(prim: &CpuPrimitive, parts: PrimitiveParts) -> GpuPrimitiv
         instance_count: 1,
         mirrored_instances_from: 1,
         mirrored: is_mirrored(&prim.transform),
+        winding_unsure: false,
+        rest_winding: parts.rest_winding,
         instance_transforms: Vec::new(),
         root: Mat4::IDENTITY,
         pre_instance_aabb: parts.prim_bounds,

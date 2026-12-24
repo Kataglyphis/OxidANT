@@ -10,6 +10,7 @@ use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowId};
 
+use kataglyphis_assets::hdr_export::encode_hdr;
 use kataglyphis_webgpu_renderer::adapter::{
     first_positional, relaunch_args, split_adapter_arg, AdapterRequest,
 };
@@ -26,6 +27,16 @@ use kataglyphis_webgpu_renderer::{
 
 /// The C++ editor's start size, in logical pixels.
 const WINDOW_SIZE: winit::dpi::LogicalSize<u32> = winit::dpi::LogicalSize::new(1600, 900);
+
+/// The first free `screenshots/screenshot-NNN.<extension>`; the folder is made.
+fn next_file(extension: &str) -> PathBuf {
+    let dir = Path::new("screenshots");
+    let _ = std::fs::create_dir_all(dir);
+    (0..)
+        .map(|index| dir.join(format!("screenshot-{index:03}.{extension}")))
+        .find(|path| !path.exists())
+        .expect("a free number")
+}
 
 struct Viewer {
     /// The command line's model, first in the startup chain.
@@ -115,22 +126,33 @@ impl Viewer {
         let camera = app.full_frame_camera();
         match app.renderer.render_shot(&app.gpu, (width, height), &camera) {
             Ok(pixels) => {
-                let dir = std::path::Path::new("screenshots");
-                let _ = std::fs::create_dir_all(dir);
-                let mut index = 0;
-                let path = loop {
-                    let candidate = dir.join(format!("screenshot-{index:03}.png"));
-                    if !candidate.exists() {
-                        break candidate;
-                    }
-                    index += 1;
-                };
+                let path = next_file("png");
                 match image::save_buffer(&path, &pixels, width, height, image::ColorType::Rgba8) {
                     Ok(()) => log::info!("Saved {}", path.display()),
                     Err(err) => log::error!("Failed to save screenshot: {err}"),
                 }
             }
             Err(err) => log::error!("Screenshot render failed: {err:#}"),
+        }
+    }
+
+    /// The scene view as it is on screen, before exposure and tonemap: a path-traced mean keeps all its samples.
+    fn save_hdr(&self) {
+        let Some(app) = self.app.as_ref() else {
+            return;
+        };
+        let saved = app
+            .renderer
+            .read_linear_picture(&app.gpu)
+            .and_then(|((width, height), rgb)| encode_hdr(width, height, &rgb))
+            .and_then(|bytes| {
+                let path = next_file("hdr");
+                std::fs::write(&path, bytes)?;
+                Ok(path)
+            });
+        match saved {
+            Ok(path) => log::info!("Saved {}", path.display()),
+            Err(err) => log::error!("Failed to save the .hdr file: {err:#}"),
         }
     }
 
@@ -143,6 +165,7 @@ impl Viewer {
             match signal {
                 AppSignal::Quit => event_loop.exit(),
                 AppSignal::Screenshot => self.save_screenshot(),
+                AppSignal::SaveHdr => self.save_hdr(),
                 AppSignal::ReloadShaders => self.reload_shaders(),
                 AppSignal::UseAdapter(row) => self.relaunch(event_loop, row),
                 AppSignal::DeviceLost => {

@@ -12,6 +12,8 @@ use crate::render::bounds::transform_aabb;
 
 /// Set in [`GpuInstance::flags`] when the instance mirrors space, which flips its bitangent sign.
 pub const INSTANCE_MIRRORED: u32 = 1;
+/// Set in [`GpuInstance::flags`] when a skin's joints mirror otherwise than its triangles are wound for.
+pub const INSTANCE_WINDING_UNSURE: u32 = 2;
 
 /// One top-level instance: 7 float4 records.
 #[repr(C)]
@@ -44,7 +46,12 @@ impl GpuInstance {
             world_to_object: rows(into_object(world)),
             object_to_world: rows(world),
             blas_root: mesh.root,
-            flags: if mirrored { INSTANCE_MIRRORED } else { 0 },
+            flags: (if mirrored { INSTANCE_MIRRORED } else { 0 })
+                | (if mesh.winding_unsure {
+                    INSTANCE_WINDING_UNSURE
+                } else {
+                    0
+                }),
             primitive: source.primitive,
             mesh: source.mesh,
         }
@@ -93,6 +100,8 @@ pub struct MeshInfo {
     pub vertex_count: u32,
     /// Object-space bounds.
     pub bounds: Aabb,
+    /// Its pose mirrors some corners otherwise than its triangles are wound for, so their normals tell the side.
+    pub winding_unsure: bool,
 }
 
 /// Float4 offsets of the sections in the records buffer: each node's min half first, then instances, then materials.
@@ -201,6 +210,7 @@ impl TraceScene {
                 first_vertex,
                 vertex_count: mesh.positions.len() as u32,
                 bounds: bvh.nodes[0].bounds(),
+                winding_unsure: false,
             });
             take_or_append(&mut scene.positions, mesh.positions);
             take_or_append(&mut scene.vertices, mesh.vertices);
@@ -277,6 +287,7 @@ impl TraceScene {
                 bounds
             });
             mesh.bounds = self.nodes[mesh.root as usize].bounds();
+            mesh.winding_unsure = source.winding_unsure();
             changed.push(source.mesh);
         }
         if !changed.is_empty() {

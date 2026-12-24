@@ -135,6 +135,7 @@ impl InspectorTab {
 pub enum EditorAction {
     Quit,
     Screenshot,
+    SaveHdr,
     ReloadShaders,
     /// Load this library row; the scene on screen stays until it is ready.
     LoadModel(usize),

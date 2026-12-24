@@ -25,6 +25,7 @@ pub use kataglyphis_render_core::playback;
 #[cfg(test)]
 pub(crate) mod pod_layout;
 pub mod quality;
+pub(crate) mod readback_ring;
 // Moved to kataglyphis_render_core, which the C++ engine links without wgpu.
 pub use kataglyphis_render_core::render_scale;
 // The settings moved to kataglyphis_render_core, which the C++ engine links without wgpu.

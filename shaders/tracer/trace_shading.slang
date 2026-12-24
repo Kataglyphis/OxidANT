@@ -31,7 +31,7 @@ struct TraceFrame
     uint4 lights;            // punctual light count, 1 when an environment is bound, the prefiltered map's top mip, sky.slang's mode
     float4 sky_turn;         // x: the photo sky's yaw about up, which turns its cube and its baked light; y: the sun's angular radius as a tangent, 0 for a hard sun
     float4 sky_ground;       // rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground
-    float4 cloud_shadow_gate; // x: 1 while the clouds shadow the sun, so the map holds this frame's bake
+    float4 cloud_shadow_gate; // x: 1 while the clouds shadow the sun, so the map holds this frame's bake; y, z: the path tracer's lens radius, 0 for a pinhole, and its focus distance
     CloudParams cloud_params; // the clouds as the raster's CloudFrame packs them
     FogParams fog;
 };
@@ -40,7 +40,7 @@ struct TraceFrame
 struct TraceTile
 {
     uint4 rect;     // first pixel x, y, then width, height
-    uint4 samples;  // first sample, count, samples the accumulation held before this dispatch, unused
+    uint4 samples;  // first sample, count, samples the accumulation held before this dispatch, the firefly clamp's bits
 };
 
 [vk::binding(0, 0)] ConstantBuffer<TraceFrame> traceFrame;

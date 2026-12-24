@@ -498,6 +498,14 @@ def bits_to_f32(word: int) -> float:
     return struct.unpack("<f", struct.pack("<I", word & M32))[0]
 
 
+def clamp_sample(radiance: Vec, limit: Real) -> Vec:
+    peak = rmax(radiance.x, rmax(radiance.y, radiance.z))
+    if limit.v > 0.0 and below(limit, peak, "the sample against the firefly clamp"):
+        visit("a firefly clamped")
+        return radiance * (limit / peak)
+    return radiance
+
+
 def hdr_safe(words: Sequence[int]) -> Vec:
     """The radiance arrives as its bits, as the kernel reads it, so NaN and the infinities can be inputs."""
     out: list[Real] = []
