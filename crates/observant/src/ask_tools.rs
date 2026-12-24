@@ -3,8 +3,9 @@
 
 use std::sync::Arc;
 
+use jiff::civil::Date;
 use jiff::tz::Offset;
-use jiff::Zoned;
+use jiff::{ToSpan, Zoned};
 use kataglyphis_text::agent::ToolRegistry;
 use kataglyphis_text::tools::{call_arguments, no_parameters, whole_number};
 use kataglyphis_text::{CancelToken, ToolCall, ToolSpec};
@@ -75,7 +76,7 @@ fn set_settings(status: &Status, args: Map<String, Value>) -> Result<String, Str
 pub(crate) fn read_tools() -> Vec<ToolSpec> {
     let visits = json!({"type": "object", "properties": {
         "days": {"type": "integer", "minimum": 1, "maximum": MAX_DAYS,
-                 "description": "How many days back, today included; default 7."},
+                 "description": "How many local days, today included: 1 is today only, 2 adds yesterday; default 7."},
         "max": {"type": "integer", "minimum": 0, "maximum": MAX_VISITS,
                 "description": "How many visits to list, newest first; default 50."}},
         "additionalProperties": false});
@@ -95,7 +96,7 @@ pub(crate) fn read_tools() -> Vec<ToolSpec> {
         ),
         ToolSpec::new(
             VISITS,
-            "Each visit of the last days, newest first: its local arrival time and its stay in seconds (null while it lasts).",
+            "Each visit of the last days, newest first: its local arrival time and its stay in seconds (null while it lasts). For one day, day_summary is shorter.",
             &visits,
             false,
         ),
@@ -127,6 +128,12 @@ fn clock(unix_s: u64, offset: Offset) -> Value {
     })
 }
 
+/// The first of the last `days` local days, today included.
+fn first_day(now: &Zoned, days: u64) -> Date {
+    let back = i64::try_from(days.saturating_sub(1)).unwrap_or(0);
+    now.date().saturating_sub(back.days())
+}
+
 impl AskTools {
     fn now(&self) -> Zoned {
         jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::fixed(self.offset))
@@ -144,21 +151,28 @@ impl AskTools {
     }
 
     fn visits(&self, days: u64, max: u64) -> Value {
-        let since = u64::try_from(self.now().timestamp().as_second())
-            .unwrap_or(0)
-            .saturating_sub(days * 86_400);
-        let stays: Vec<_> = self
-            .status
-            .stays()
-            .into_iter()
-            .filter(|(arrived, _)| *arrived >= since)
+        let log = self.status.stays();
+        let since = first_day(&self.now(), days);
+        let stays: Vec<_> = log
+            .iter()
+            .filter(|(arrived, _)| {
+                local(*arrived, self.offset).is_some_and(|at| at.date() >= since)
+            })
             .collect();
         let listed: Vec<Value> = stays
             .iter()
             .take(usize::try_from(max).unwrap_or(usize::MAX))
             .map(|(arrived, stayed)| json!({"arrived": clock(*arrived, self.offset), "stayed_s": stayed}))
             .collect();
-        json!({"days": days, "count": stays.len(), "visits": listed})
+        let left_out = log.len() - listed.len();
+        let mut answer = json!({"days": days, "since": since.to_string(), "count": stays.len(), "visits": listed});
+        // A model reads a day that is missing here as a day without visits, unless the answer says otherwise.
+        if left_out > 0 {
+            answer["note"] = json!(format!(
+                "The log holds {left_out} more visits that are not listed here, so a day missing here may have visits. Call day_summary for one day, or visits with more days or a larger max."
+            ));
+        }
+        answer
     }
 
     fn detection_history(&self, max: u64) -> Value {
@@ -324,6 +338,33 @@ mod tests {
         assert!(typed.contains("wrong type"), "{typed}");
         let bird = call(&mut tools, SET_SETTINGS, r#"{"classes":["dragon"]}"#).unwrap_err();
         assert!(bird.contains("no COCO class"), "{bird}");
+    }
+
+    #[test]
+    fn the_days_of_a_list_are_whole_local_days_with_today() {
+        let now = local(1_793_752_200, Offset::from_hours(1).unwrap()).unwrap();
+        let day = |days| first_day(&now, days).to_string();
+        assert_eq!((day(1), day(2)), ("2026-11-04".into(), "2026-11-03".into()));
+        assert_eq!(day(30), "2026-10-06");
+    }
+
+    #[test]
+    fn a_list_names_the_visits_it_leaves_out_and_the_tool_that_has_them() {
+        let mut tools = tools();
+        let arrived = crate::presence::Change::Arrived {
+            count: 1,
+            best: 0.9,
+            class: 15,
+        };
+        tools.status.set_detection(true, Some(0.9), Some(&arrived));
+        let all = call(&mut tools, VISITS, "{}").unwrap();
+        assert!(all["note"].is_null(), "nothing is left out: {all}");
+        let cut = call(&mut tools, VISITS, r#"{"max":0}"#).unwrap();
+        let note = cut["note"].as_str().unwrap();
+        assert!(
+            note.contains("holds 1 more visits") && note.contains(DAY_SUMMARY),
+            "{note}"
+        );
     }
 
     #[test]

@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-24, the camera's agent reads its rules once and learns what a list leaves out)
+
+- `POST /ask` tells the model the current minute with the question, no longer in the system message. So a model server
+  reuses the rules, the facts and the tools from its prompt cache instead of reading them at every question.
+- The agent's `visits` tool counts whole local days, today included, as its description says; it counted back 24 hours
+  per day before. Its answer names the first day and how many visits of the log it leaves out.
+
 ### Added (2026-12-24, depth of field in the path tracer)
 
 - **The path tracer has a lens.** PATH TRACING's "Lens radius" and "Focus distance" blur what lies off the focus. 0, the

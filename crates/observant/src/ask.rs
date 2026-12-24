@@ -923,14 +923,8 @@ impl DayFacts {
     }
 }
 
-/// What `/ask` tells the model: bounded by [`ASK_DAYS`] lines, whatever the history holds.
-pub(crate) fn facts_text(
-    camera: &str,
-    watching: &str,
-    in_view: bool,
-    stays: &[Stay],
-    now: &Zoned,
-) -> String {
+/// What `/ask` tells the model for the whole day: bounded by [`ASK_DAYS`] lines, whatever the history holds.
+pub(crate) fn facts_text(camera: &str, watching: &str, stays: &[Stay], now: &Zoned) -> String {
     let today = now.date();
     let days: Vec<String> = (0..ASK_DAYS)
         .filter_map(|back| today.checked_sub(i64::try_from(back).ok()?.days()).ok())
@@ -943,8 +937,13 @@ pub(crate) fn facts_text(
     } else {
         days.join("\n")
     };
+    format!("Camera {camera:?} watches for {watching}. Today is {today}.\n{log}")
+}
+
+/// What changes from one question to the next.
+fn moment_text(in_view: bool, now: &Zoned) -> String {
     format!(
-        "Camera {camera:?} watches for {watching}. Now {}. In view now: {}.\n{log}",
+        "Now {}. In view now: {}.",
         now.strftime("%Y-%m-%d %H:%M %:z"),
         if in_view { "yes" } else { "no" },
     )
@@ -1136,23 +1135,30 @@ pub(crate) async fn ask(
         .and_then(|()| offset_of(body.tz_offset_min))
         .and_then(|offset| {
             let language = language_line(body.language.as_deref())?;
+            let now = now_at(offset);
             let facts = facts_text(
                 &status.name(),
                 &status.watching_text(),
-                status.anything_seen(),
                 &status.stays(),
-                &now_at(offset),
+                &now,
             );
-            Ok((facts, language, offset))
+            Ok((
+                facts,
+                moment_text(status.anything_seen(), &now),
+                language,
+                offset,
+            ))
         });
-    let (facts, language, offset) = match prompt {
+    let (facts, moment, language, offset) = match prompt {
         Ok(prompt) => prompt,
         Err(err) => return bad_request(&err),
     };
+    // The minute stands behind the tools, so a model server reuses all before it from its prompt cache.
     let messages = vec![
         ChatMessage::new("system", format!("{ASK_SYSTEM}\n{facts}{language}")),
-        ChatMessage::user(body.question),
+        ChatMessage::user(format!("{moment}\n\n{}", body.question)),
     ];
+    let facts = format!("{facts}\n{moment}");
     let tools = AskTools {
         status,
         offset,
@@ -1728,7 +1734,6 @@ pub(crate) mod tests {
         let text = facts_text(
             "Garden",
             "cat",
-            true,
             &[
                 (NIGHT, Some(60)),
                 (older, Some(5)),
@@ -1737,8 +1742,16 @@ pub(crate) mod tests {
             &now,
         );
         assert!(text.contains("\"Garden\" watches for cat"), "{text}");
-        assert!(text.contains("Now 2026-11-04 01:30 +01:00"), "{text}");
-        assert!(text.contains("In view now: yes"), "{text}");
+        assert!(text.contains("Today is 2026-11-04."), "{text}");
+        assert!(
+            !text.contains("01:30 +01:00"),
+            "the minute empties a prompt cache: {text}"
+        );
+        assert_eq!(
+            moment_text(true, &now),
+            "Now 2026-11-04 01:30 +01:00. In view now: yes."
+        );
+        assert!(moment_text(false, &now).ends_with("In view now: no."));
         assert!(
             text.contains("2026-11-04: 1 visits, first 01:30, last 01:30, longest stay 60 s, total stay 60 s."),
             "{text}"
@@ -1746,16 +1759,15 @@ pub(crate) mod tests {
         assert!(text.contains("2026-11-02: 1 visits"), "{text}");
         assert!(!text.contains("total stay 9 s"), "{text}");
         assert_eq!(text.lines().count(), 3, "{text}");
-        let none = facts_text("Garden", "cat", false, &[], &now);
+        let none = facts_text("Garden", "cat", &[], &now);
         assert!(none.contains("No visits in the last 7 days."), "{none}");
-        assert!(none.contains("In view now: no"), "{none}");
     }
 
     #[test]
     fn a_full_history_keeps_the_facts_bounded() {
         let now = local(NIGHT, utc_plus_one()).unwrap();
         let stays: Vec<Stay> = (0..10_000).map(|i| (NIGHT - i * 300, Some(5))).collect();
-        let text = facts_text("Garden", "cat", false, &stays, &now);
+        let text = facts_text("Garden", "cat", &stays, &now);
         assert_eq!(text.lines().count(), 1 + ASK_DAYS as usize, "{text}");
         assert!(text.len() < 1000, "{}", text.len());
     }
