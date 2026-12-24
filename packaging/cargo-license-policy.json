@@ -106,13 +106,13 @@
         }
       ]
     },
-    "clipboard-win@5.5.0": {
+    "clipboard-win@5.5.1": {
       "files": [
         {
           "root": "workspace",
-          "path": "packaging/licenses/cargo/DoumanAsh-clipboard-win-a71229f8eab0/LICENSE",
+          "path": "packaging/licenses/cargo/DoumanAsh-clipboard-win-f5c82a7986ab/LICENSE",
           "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
-          "provenance": "https://github.com/DoumanAsh/clipboard-win/blob/a71229f8eab05000491982a0e6b4b3e66b3e0c6c/LICENSE"
+          "provenance": "https://github.com/DoumanAsh/clipboard-win/blob/f5c82a7986ab40b61fc11969cdc10a243e73c175/LICENSE"
         }
       ]
     },
