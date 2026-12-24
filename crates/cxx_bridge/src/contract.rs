@@ -34,7 +34,7 @@ const BRIDGE_FILES: [&str; 16] = [
 ];
 
 /// Everything C++ can call, over every file.
-const BRIDGED_FUNCTIONS: [&str; 65] = [
+const BRIDGED_FUNCTIONS: [&str; 66] = [
     "advanced",
     "another",
     "begin",
@@ -60,6 +60,7 @@ const BRIDGED_FUNCTIONS: [&str; 65] = [
     "load_progress_text",
     "matching_preset",
     "matrix_count",
+    "mip_bias",
     "model_credit",
     "model_transform",
     "native_startup_preset",
