@@ -771,6 +771,62 @@ fn the_firefly_clamp_caps_every_pixel_and_restarts_the_mean() {
     assert!((0.1..=0.2001).contains(&clamped), "{clamped}");
 }
 
+/// The card's edges stay as sharp as a pinhole's in the focus plane and blur by the closed form off it.
+#[test]
+fn a_lens_blurs_a_card_off_its_focus_and_keeps_one_on_it() {
+    // Far brighter than the sky, whose own changes along the row then count as none.
+    let bright = CpuMaterial {
+        unlit: true,
+        base_color: [8.0, 8.0, 8.0, 1.0],
+        ..CpuMaterial::default()
+    };
+    let camera = OrbitCamera {
+        target: Vec3::ZERO,
+        radius: 3.0,
+        yaw_deg: 90.0,
+        pitch_deg: 0.0,
+        ..OrbitCamera::default()
+    };
+    let near = camera.near;
+    let half_view = (camera.fov_y_deg.to_radians() * 0.5).tan() * camera.radius;
+    let Some(mut rig) = Rig::new(&scene_of(vec![card(bright)]), 64, camera) else {
+        return;
+    };
+    // Pixels of the middle row that are neither the card nor the sky, both edges together.
+    let mut soft_pixels = |lens_radius: f32, focus_distance: f32| {
+        rig.renderer.trace_settings = TraceSettings {
+            samples_per_pixel: 16,
+            max_bounces: 1,
+            lens_radius,
+            focus_distance,
+            ..TraceSettings::default()
+        };
+        rig.frames(RenderMode::PathTraced, 16);
+        let hdr = rig.hdr();
+        let row = &hdr[32 * 64..33 * 64];
+        let (sky, card) = (row[0][0], row[32][0]);
+        assert!(card - sky > 5.0, "the card {card} on the sky {sky}");
+        row.iter()
+            .map(|p| (p[0] - sky) / (card - sky))
+            .filter(|share| (0.02..0.98).contains(share))
+            .count() as f32
+    };
+    let pinhole = soft_pixels(0.0, 5.0);
+    let focused = soft_pixels(0.3, 3.0 - near);
+    let blurred = soft_pixels(0.3, 2.0 * (3.0 - near));
+    // Halfway to the focus the lens's image is half its size: 0.3 across, at each of two edges.
+    let expected = 2.0 * 0.3 / (2.0 * half_view) * 64.0;
+    eprintln!(
+        "soft pixels: pinhole {pinhole}, in focus {focused}, off it {blurred} (expected {expected:.1})"
+    );
+    assert!(pinhole <= 2.0, "{pinhole}");
+    assert!(focused <= 4.0, "{focused}");
+    assert!(
+        (blurred - expected).abs() <= 4.0,
+        "{blurred} for {expected}"
+    );
+}
+
 /// C++ `CloudShadowWindKeepsThePathTracedMeanAndADensityChangeRestartsIt`: the owner's rule, at the renderer's call
 /// site. The wind rebakes the map every frame and the mean keeps averaging; a density change starts it over.
 #[test]

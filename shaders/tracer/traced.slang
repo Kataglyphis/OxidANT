@@ -8,6 +8,7 @@ import path_estimator;
 import path_integrator;
 import scene_depth;
 import sun_disk;
+import thin_lens;
 import trace_shading;
 
 // The ray- and path-traced modes' kernels: each dispatch shades one tile into the accumulation, which trace_resolve.slang copies into the HDR target.
@@ -92,7 +93,18 @@ float3 trace_pixel_path(uint2 pixel, inout PathRng rng, inout PathDepth depth)
 {
     float2 jitter = rng_next_pair(rng);
     TracerScene scene;
-    return trace_path(scene, camera_segment(float2(pixel) + jitter), traceFrame.size.z, rng, depth);
+    TracedSegment camera = camera_segment(float2(pixel) + jitter);
+    float2 lens = traceFrame.cloud_shadow_gate.yz;
+    // A pinhole draws no numbers for its lens, so its picture is the one without this branch.
+    if (lens.x > 0.0)
+    {
+        CameraRay ray = { camera.origin, camera.direction, camera.tmax };
+        ray = thin_lens_ray(traceFrame.inv_view_proj, ray, lens.x, lens.y, rng_next_pair(rng));
+        camera.origin = ray.origin;
+        camera.direction = ray.direction;
+        camera.tmax = ray.length;
+    }
+    return trace_path(scene, camera, traceFrame.size.z, rng, depth);
 }
 
 // The NDC depth raster writes for the probe's surface, FAR_DEPTH for nothing hit, as a cleared depth buffer holds.
