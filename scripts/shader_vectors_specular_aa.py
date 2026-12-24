@@ -1,7 +1,17 @@
 """specular_aa's cases and evaluation for generate-shader-vectors.py."""
 import shader_model as sm
 import shader_model_specular_aa as ss
-from shader_vector_format import SMOOTH, Draw, Module, Values, flat, merged, one, out, ports
+from shader_vector_format import (
+    SMOOTH,
+    Draw,
+    Module,
+    Values,
+    flat,
+    merged,
+    one,
+    out,
+    ports,
+)
 
 
 def evaluate_specular_aa(i: Values) -> dict[str, list[float]]:
