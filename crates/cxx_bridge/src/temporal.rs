@@ -22,6 +22,7 @@ pub mod ffi {
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     struct TemporalResolve {
         reprojection: [f32; 16],
+        last_view_projection: [f32; 16],
         jitter: [f32; 2],
         sky_depth: f32,
         frames: u32,
@@ -83,6 +84,7 @@ impl TemporalView {
 fn bridged(resolve: &Resolve) -> ffi::TemporalResolve {
     ffi::TemporalResolve {
         reprojection: resolve.reprojection.to_cols_array(),
+        last_view_projection: resolve.last_view_projection.to_cols_array(),
         jitter: resolve.jitter.into(),
         sky_depth: resolve.sky_depth,
         frames: resolve.frames,

@@ -21,6 +21,8 @@ struct TemporalUniforms_std140_0
 
 @binding(5) @group(0) var cloudTex_0 : texture_2d<f32>;
 
+@binding(6) @group(0) var motionTex_0 : texture_2d<f32>;
+
 fn last_texel_0( texel_0 : vec2<i32>) -> vec4<f32>
 {
     var _S1 : vec3<i32> = vec3<i32>(texel_0, i32(0));
@@ -151,6 +153,7 @@ struct TemporalFrame_0
      sky_depth_0 : f32,
      frames_0 : f32,
      held_0 : bool,
+     moves_0 : bool,
      exposure_2 : f32,
 };
 
@@ -177,6 +180,12 @@ fn CloudedPictures_depth_0( texel_4 : vec2<i32>) -> f32
     return scene_depth_at_0(texel_4);
 }
 
+fn CloudedPictures_motion_0( texel_5 : vec2<i32>) -> vec2<f32>
+{
+    var _S16 : vec3<i32> = vec3<i32>(texel_5, i32(0));
+    return (textureLoad((motionTex_0), ((_S16)).xy, ((_S16)).z).xy);
+}
+
 fn fullscreen_uv_to_ndc_0( uv_0 : vec2<f32>) -> vec2<f32>
 {
     return vec2<f32>(uv_0.x * 2.0f - 1.0f, 1.0f - uv_0.y * 2.0f);
@@ -185,27 +194,27 @@ fn fullscreen_uv_to_ndc_0( uv_0 : vec2<f32>) -> vec2<f32>
 fn temporal_place_0( frame_0 : TemporalFrame_0,  ndc_0 : vec2<f32>,  depth_0 : f32) -> vec2<f32>
 {
     var shown_0 : vec2<f32> = ndc_0 - frame_0.jitter_0;
-    var _S16 : f32;
+    var _S17 : f32;
     if((depth_0 <= 0.0f))
     {
-        _S16 = frame_0.sky_depth_0;
+        _S17 = frame_0.sky_depth_0;
     }
     else
     {
-        _S16 = depth_0;
+        _S17 = depth_0;
     }
-    var last_0 : vec4<f32> = (((vec4<f32>(shown_0, _S16, 1.0f)) * (frame_0.reprojection_1)));
-    var _S17 : f32 = last_0.w;
-    var _S18 : vec2<f32>;
-    if((_S17 > 0.0f))
+    var last_0 : vec4<f32> = (((vec4<f32>(shown_0, _S17, 1.0f)) * (frame_0.reprojection_1)));
+    var _S18 : f32 = last_0.w;
+    var _S19 : vec2<f32>;
+    if((_S18 > 0.0f))
     {
-        _S18 = ndc_0 + (last_0.xy / vec2<f32>(_S17) - shown_0);
+        _S19 = ndc_0 + (last_0.xy / vec2<f32>(_S18) - shown_0);
     }
     else
     {
-        _S18 = vec2<f32>(2.0f, 0.0f);
+        _S19 = vec2<f32>(2.0f, 0.0f);
     }
-    return _S18;
+    return _S19;
 }
 
 fn fullscreen_ndc_to_uv_0( ndc_1 : vec2<f32>) -> vec2<f32>
@@ -217,17 +226,17 @@ fn temporal_clip_0( history_0 : vec3<f32>,  mean_1 : vec3<f32>,  reach_0 : vec3<
 {
     var offset_0 : vec3<f32> = history_0 - mean_1;
     var units_0 : vec3<f32> = abs(offset_0) / max(reach_0, vec3<f32>(9.9999997473787516e-05f));
-    var _S19 : f32 = max(units_0.x, max(units_0.y, units_0.z));
-    var _S20 : vec3<f32>;
-    if((_S19 > 1.0f))
+    var _S20 : f32 = max(units_0.x, max(units_0.y, units_0.z));
+    var _S21 : vec3<f32>;
+    if((_S20 > 1.0f))
     {
-        _S20 = mean_1 + offset_0 / vec3<f32>(_S19);
+        _S21 = mean_1 + offset_0 / vec3<f32>(_S20);
     }
     else
     {
-        _S20 = history_0;
+        _S21 = history_0;
     }
-    return _S20;
+    return _S21;
 }
 
 fn temporal_frames_0( before_0 : f32,  moved_0 : f32,  most_0 : f32) -> f32
@@ -237,11 +246,11 @@ fn temporal_frames_0( before_0 : f32,  moved_0 : f32,  most_0 : f32) -> f32
 
 fn temporal_rgb_0( ycocg_0 : vec3<f32>) -> vec3<f32>
 {
-    var _S21 : f32 = ycocg_0.x;
-    var _S22 : f32 = ycocg_0.z;
-    var magenta_0 : f32 = _S21 - _S22;
-    var _S23 : f32 = ycocg_0.y;
-    return vec3<f32>(magenta_0 + _S23, _S21 + _S22, magenta_0 - _S23);
+    var _S22 : f32 = ycocg_0.x;
+    var _S23 : f32 = ycocg_0.z;
+    var magenta_0 : f32 = _S22 - _S23;
+    var _S24 : f32 = ycocg_0.y;
+    return vec3<f32>(magenta_0 + _S24, _S22 + _S23, magenta_0 - _S24);
 }
 
 fn temporal_radiance_0( shown_1 : vec3<f32>,  exposure_3 : f32) -> vec3<f32>
@@ -251,36 +260,41 @@ fn temporal_radiance_0( shown_1 : vec3<f32>,  exposure_3 : f32) -> vec3<f32>
 
 fn hdr_safe_0( radiance_1 : vec3<f32>) -> vec3<f32>
 {
-    var _S24 : vec3<f32> = vec3<f32>(0.0f);
-    return clamp(select(radiance_1, _S24, ((((bitcast<vec3<u32>>((radiance_1))) & (vec3<u32>(u32(2147483647))))) > vec3<u32>(u32(2139095040)))), _S24, vec3<f32>(65000.0f));
+    var _S25 : vec3<f32> = vec3<f32>(0.0f);
+    return clamp(select(radiance_1, _S25, ((((bitcast<vec3<u32>>((radiance_1))) & (vec3<u32>(u32(2147483647))))) > vec3<u32>(u32(2139095040)))), _S25, vec3<f32>(65000.0f));
 }
 
-fn temporal_resolve_0( texel_5 : vec2<i32>,  size_1 : vec2<i32>,  frame_1 : TemporalFrame_0) -> vec4<f32>
+fn temporal_resolve_0( texel_6 : vec2<i32>,  size_1 : vec2<i32>,  frame_1 : TemporalFrame_0) -> vec4<f32>
 {
-    var _S25 : vec3<f32> = CloudedPictures_color_0(texel_5);
+    var motion_0 : vec2<f32>;
+    var carried_0 : bool;
+    var _S26 : vec3<f32> = CloudedPictures_color_0(texel_6);
     if(((frame_1.frames_0) < 1.0f))
     {
-        return vec4<f32>(_S25, 1.0f);
+        return vec4<f32>(_S26, 1.0f);
     }
-    var shown_2 : vec3<f32> = temporal_shown_0(_S25, frame_1.exposure_2);
+    var shown_2 : vec3<f32> = temporal_shown_0(_S26, frame_1.exposure_2);
     var last_1 : vec4<f32>;
     if(frame_1.held_0)
     {
-        var _S26 : vec4<f32> = CloudedPictures_last_0(texel_5);
-        last_1 = _S26;
-        last_1[i32(3)] = min(_S26.w + 1.0f, frame_1.frames_0);
-        var _S27 : vec3<f32> = temporal_shown_0(last_1.xyz, frame_1.exposure_2);
-        last_1.x = _S27.x;
-        last_1.y = _S27.y;
-        last_1.z = _S27.z;
+        var _S27 : vec4<f32> = CloudedPictures_last_0(texel_6);
+        last_1 = _S27;
+        last_1[i32(3)] = min(_S27.w + 1.0f, frame_1.frames_0);
+        var _S28 : vec3<f32> = temporal_shown_0(last_1.xyz, frame_1.exposure_2);
+        last_1.x = _S28.x;
+        last_1.y = _S28.y;
+        last_1.z = _S28.z;
     }
     else
     {
-        var _S28 : vec3<f32> = vec3<f32>(0.0f);
+        var _S29 : vec3<f32> = vec3<f32>(0.0f);
+        var _S30 : vec2<f32> = vec2<f32>(0.0f);
         var nearest_0 : f32 = 0.0f;
+        var moved_1 : f32 = 0.0f;
+        var motion_1 : vec2<f32> = _S30;
         var y_1 : i32 = i32(-1);
-        var sum_2 : vec3<f32> = _S28;
-        var squares_0 : vec3<f32> = _S28;
+        var sum_2 : vec3<f32> = _S29;
+        var squares_0 : vec3<f32> = _S29;
         loop
         {
             if((y_1 <= i32(1)))
@@ -290,6 +304,8 @@ fn temporal_resolve_0( texel_5 : vec2<i32>,  size_1 : vec2<i32>,  frame_1 : Temp
             {
                 break;
             }
+            var moved_2 : f32 = moved_1;
+            motion_0 = motion_1;
             var x_1 : i32 = i32(-1);
             loop
             {
@@ -300,60 +316,109 @@ fn temporal_resolve_0( texel_5 : vec2<i32>,  size_1 : vec2<i32>,  frame_1 : Temp
                 {
                     break;
                 }
-                var other_0 : vec2<i32> = clamp(texel_5 + vec2<i32>(x_1, y_1), vec2<i32>(i32(0)), size_1 - vec2<i32>(i32(1)));
+                var other_0 : vec2<i32> = clamp(texel_6 + vec2<i32>(x_1, y_1), vec2<i32>(i32(0)), size_1 - vec2<i32>(i32(1)));
                 var around_0 : vec3<f32> = temporal_ycocg_0(temporal_shown_0(CloudedPictures_color_0(other_0), frame_1.exposure_2));
                 var sum_3 : vec3<f32> = sum_2 + around_0;
                 var squares_1 : vec3<f32> = squares_0 + around_0 * around_0;
-                var _S29 : f32 = max(nearest_0, CloudedPictures_depth_0(other_0));
-                var _S30 : i32 = x_1 + i32(1);
-                nearest_0 = _S29;
-                x_1 = _S30;
+                var _S31 : f32 = CloudedPictures_depth_0(other_0);
+                var _S32 : f32 = max(nearest_0, _S31);
+                if(!frame_1.moves_0)
+                {
+                    carried_0 = true;
+                }
+                else
+                {
+                    carried_0 = (_S31 <= moved_2);
+                }
+                if(carried_0)
+                {
+                    var _S33 : i32 = x_1 + i32(1);
+                    nearest_0 = _S32;
+                    x_1 = _S33;
+                    sum_2 = sum_3;
+                    squares_0 = squares_1;
+                    continue;
+                }
+                var _S34 : vec2<f32> = CloudedPictures_motion_0(other_0);
+                if(((_S34.x) >= 64.0f))
+                {
+                    var _S33 : i32 = x_1 + i32(1);
+                    nearest_0 = _S32;
+                    x_1 = _S33;
+                    sum_2 = sum_3;
+                    squares_0 = squares_1;
+                    continue;
+                }
+                moved_2 = _S31;
+                motion_0 = _S34;
+                var _S33 : i32 = x_1 + i32(1);
+                nearest_0 = _S32;
+                x_1 = _S33;
                 sum_2 = sum_3;
                 squares_0 = squares_1;
             }
-            y_1 = y_1 + i32(1);
+            var _S35 : i32 = y_1 + i32(1);
+            moved_1 = moved_2;
+            motion_1 = motion_0;
+            y_1 = _S35;
         }
-        var _S31 : vec2<f32> = vec2<f32>(size_1);
-        var place_0 : vec2<f32> = temporal_place_0(frame_1, fullscreen_uv_to_ndc_0((vec2<f32>(texel_5) + vec2<f32>(0.5f)) / _S31), nearest_0);
-        if((any((((abs(place_0)) > vec2<f32>(1.0f))))))
+        var _S36 : vec2<f32> = vec2<f32>(size_1);
+        var ndc_2 : vec2<f32> = fullscreen_uv_to_ndc_0((vec2<f32>(texel_6) + vec2<f32>(0.5f)) / _S36);
+        if((moved_1 > 0.0f))
         {
-            return vec4<f32>(_S25, 1.0f);
+            carried_0 = (moved_1 >= (0.94999998807907104f * nearest_0));
         }
-        var _S32 : vec4<f32> = temporal_history_0(fullscreen_ndc_to_uv_0(place_0) * _S31, size_1, frame_1.exposure_2);
-        last_1 = _S32;
-        var _S33 : vec3<f32> = vec3<f32>(9.0f);
-        var mean_2 : vec3<f32> = sum_2 / _S33;
-        var history_1 : vec3<f32> = temporal_ycocg_0(_S32.xyz);
-        var kept_0 : vec3<f32> = temporal_clip_0(history_1, mean_2, vec3<f32>(1.25f) * sqrt(max(squares_0 / _S33 - mean_2 * mean_2, _S28)));
-        last_1[i32(3)] = temporal_frames_0(_S32.w, length(kept_0 - history_1), frame_1.frames_0);
-        var _S34 : vec3<f32> = temporal_rgb_0(kept_0);
-        last_1.x = _S34.x;
-        last_1.y = _S34.y;
-        last_1.z = _S34.z;
+        else
+        {
+            carried_0 = false;
+        }
+        if(carried_0)
+        {
+            motion_0 = ndc_2 + motion_1;
+        }
+        else
+        {
+            motion_0 = temporal_place_0(frame_1, ndc_2, nearest_0);
+        }
+        if((any((((abs(motion_0)) > vec2<f32>(1.0f))))))
+        {
+            return vec4<f32>(_S26, 1.0f);
+        }
+        var _S37 : vec4<f32> = temporal_history_0(fullscreen_ndc_to_uv_0(motion_0) * _S36, size_1, frame_1.exposure_2);
+        last_1 = _S37;
+        var _S38 : vec3<f32> = vec3<f32>(9.0f);
+        var mean_2 : vec3<f32> = sum_2 / _S38;
+        var history_1 : vec3<f32> = temporal_ycocg_0(_S37.xyz);
+        var kept_0 : vec3<f32> = temporal_clip_0(history_1, mean_2, vec3<f32>(1.25f) * sqrt(max(squares_0 / _S38 - mean_2 * mean_2, _S29)));
+        last_1[i32(3)] = temporal_frames_0(_S37.w, length(kept_0 - history_1), frame_1.frames_0);
+        var _S39 : vec3<f32> = temporal_rgb_0(kept_0);
+        last_1.x = _S39.x;
+        last_1.y = _S39.y;
+        last_1.z = _S39.z;
     }
     return vec4<f32>(hdr_safe_0(temporal_radiance_0(mix(last_1.xyz, shown_2, vec3<f32>((1.0f / last_1.w))), frame_1.exposure_2)), last_1.w);
 }
 
-fn ScenePictures_last_0( texel_6 : vec2<i32>) -> vec4<f32>
+fn ScenePictures_last_0( texel_7 : vec2<i32>) -> vec4<f32>
 {
-    return last_texel_0(texel_6);
+    return last_texel_0(texel_7);
 }
 
 fn temporal_history_1( at_1 : vec2<f32>,  size_2 : vec2<i32>,  exposure_4 : f32) -> vec4<f32>
 {
-    var _S35 : vec2<f32> = at_1 - vec2<f32>(0.5f);
-    var first_1 : vec2<f32> = floor(_S35);
-    var f_1 : vec2<f32> = _S35 - first_1;
-    var _S36 : vec2<f32> = vec2<f32>(0.60000002384185791f);
-    var _S37 : vec2<f32> = _S36 * f_1;
-    var _S38 : vec2<f32> = vec2<f32>(1.0f);
-    var _S39 : vec2<f32> = vec2<f32>(1.3999999761581421f) * f_1;
-    var _S40 : array<vec2<f32>, i32(4)> = array<vec2<f32>, i32(4)>( _S37 * (f_1 * (vec2<f32>(2.0f) - f_1) - _S38), _S38 + f_1 * f_1 * (_S39 - vec2<f32>(2.4000000953674316f)), f_1 * (_S36 + f_1 * (vec2<f32>(1.7999999523162842f) - _S39)), _S37 * f_1 * (f_1 - _S38) );
-    var _S41 : vec4<f32> = vec4<f32>(0.0f);
-    var _S42 : vec2<f32> = vec2<f32>(0.0f);
+    var _S40 : vec2<f32> = at_1 - vec2<f32>(0.5f);
+    var first_1 : vec2<f32> = floor(_S40);
+    var f_1 : vec2<f32> = _S40 - first_1;
+    var _S41 : vec2<f32> = vec2<f32>(0.60000002384185791f);
+    var _S42 : vec2<f32> = _S41 * f_1;
+    var _S43 : vec2<f32> = vec2<f32>(1.0f);
+    var _S44 : vec2<f32> = vec2<f32>(1.3999999761581421f) * f_1;
+    var _S45 : array<vec2<f32>, i32(4)> = array<vec2<f32>, i32(4)>( _S42 * (f_1 * (vec2<f32>(2.0f) - f_1) - _S43), _S43 + f_1 * f_1 * (_S44 - vec2<f32>(2.4000000953674316f)), f_1 * (_S41 + f_1 * (vec2<f32>(1.7999999523162842f) - _S44)), _S42 * f_1 * (f_1 - _S43) );
+    var _S46 : vec4<f32> = vec4<f32>(0.0f);
+    var _S47 : vec2<f32> = vec2<f32>(0.0f);
     var y_2 : i32 = i32(0);
-    var sum_4 : vec4<f32> = _S41;
-    var total_3 : vec2<f32> = _S42;
+    var sum_4 : vec4<f32> = _S46;
+    var total_3 : vec2<f32> = _S47;
     loop
     {
         if((y_2 < i32(4)))
@@ -393,32 +458,32 @@ fn temporal_history_1( at_1 : vec2<f32>,  size_2 : vec2<i32>,  exposure_4 : f32)
             {
                 down_1 = y_2 == i32(2);
             }
-            var _S43 : bool;
+            var _S48 : bool;
             if(!across_1)
             {
-                _S43 = !down_1;
+                _S48 = !down_1;
             }
             else
             {
-                _S43 = false;
+                _S48 = false;
             }
-            if(_S43)
+            if(_S48)
             {
                 x_2 = x_2 + i32(1);
                 continue;
             }
-            var weight_1 : f32 = _S40[x_2].x * _S40[y_2].y;
-            var _S44 : bool;
+            var weight_1 : f32 = _S45[x_2].x * _S45[y_2].y;
+            var _S49 : bool;
             if(across_1)
             {
-                _S44 = down_1;
+                _S49 = down_1;
             }
             else
             {
-                _S44 = false;
+                _S49 = false;
             }
             var counted_1 : f32;
-            if(_S44)
+            if(_S49)
             {
                 counted_1 = weight_1;
             }
@@ -426,10 +491,10 @@ fn temporal_history_1( at_1 : vec2<f32>,  size_2 : vec2<i32>,  exposure_4 : f32)
             {
                 counted_1 = 0.0f;
             }
-            var _S45 : vec2<i32> = vec2<i32>(i32(1));
-            var _S46 : vec4<f32> = ScenePictures_last_0(clamp(vec2<i32>(first_1) + vec2<i32>(x_2, y_2) - _S45, vec2<i32>(i32(0)), size_2 - _S45));
+            var _S50 : vec2<i32> = vec2<i32>(i32(1));
+            var _S51 : vec4<f32> = ScenePictures_last_0(clamp(vec2<i32>(first_1) + vec2<i32>(x_2, y_2) - _S50, vec2<i32>(i32(0)), size_2 - _S50));
             var total_5 : vec2<f32> = total_4 + vec2<f32>(weight_1, counted_1);
-            sum_5 = sum_5 + vec4<f32>(vec3<f32>(weight_1) * temporal_shown_0(_S46.xyz, exposure_4), counted_1 * _S46.w);
+            sum_5 = sum_5 + vec4<f32>(vec3<f32>(weight_1) * temporal_shown_0(_S51.xyz, exposure_4), counted_1 * _S51.w);
             total_4 = total_5;
             x_2 = x_2 + i32(1);
         }
@@ -440,43 +505,54 @@ fn temporal_history_1( at_1 : vec2<f32>,  size_2 : vec2<i32>,  exposure_4 : f32)
     return sum_4 / vec4<f32>(vec3<f32>(total_3.x), total_3.y);
 }
 
-fn ScenePictures_color_0( texel_7 : vec2<i32>) -> vec3<f32>
+fn ScenePictures_color_0( texel_8 : vec2<i32>) -> vec3<f32>
 {
-    var _S47 : vec3<i32> = vec3<i32>(texel_7, i32(0));
-    return (textureLoad((sceneTex_0), ((_S47)).xy, ((_S47)).z)).xyz;
+    var _S52 : vec3<i32> = vec3<i32>(texel_8, i32(0));
+    return (textureLoad((sceneTex_0), ((_S52)).xy, ((_S52)).z)).xyz;
 }
 
-fn ScenePictures_depth_0( texel_8 : vec2<i32>) -> f32
+fn ScenePictures_depth_0( texel_9 : vec2<i32>) -> f32
 {
-    return scene_depth_at_0(texel_8);
+    return scene_depth_at_0(texel_9);
 }
 
-fn temporal_resolve_1( texel_9 : vec2<i32>,  size_3 : vec2<i32>,  frame_2 : TemporalFrame_0) -> vec4<f32>
+fn ScenePictures_motion_0( texel_10 : vec2<i32>) -> vec2<f32>
 {
-    var _S48 : vec3<f32> = ScenePictures_color_0(texel_9);
+    var _S53 : vec3<i32> = vec3<i32>(texel_10, i32(0));
+    return (textureLoad((motionTex_0), ((_S53)).xy, ((_S53)).z).xy);
+}
+
+fn temporal_resolve_1( texel_11 : vec2<i32>,  size_3 : vec2<i32>,  frame_2 : TemporalFrame_0) -> vec4<f32>
+{
+    var motion_2 : vec2<f32>;
+    var carried_1 : bool;
+    var _S54 : vec3<f32> = ScenePictures_color_0(texel_11);
     if(((frame_2.frames_0) < 1.0f))
     {
-        return vec4<f32>(_S48, 1.0f);
+        return vec4<f32>(_S54, 1.0f);
     }
-    var shown_3 : vec3<f32> = temporal_shown_0(_S48, frame_2.exposure_2);
+    var shown_3 : vec3<f32> = temporal_shown_0(_S54, frame_2.exposure_2);
     var last_2 : vec4<f32>;
     if(frame_2.held_0)
     {
-        var _S49 : vec4<f32> = ScenePictures_last_0(texel_9);
-        last_2 = _S49;
-        last_2[i32(3)] = min(_S49.w + 1.0f, frame_2.frames_0);
-        var _S50 : vec3<f32> = temporal_shown_0(last_2.xyz, frame_2.exposure_2);
-        last_2.x = _S50.x;
-        last_2.y = _S50.y;
-        last_2.z = _S50.z;
+        var _S55 : vec4<f32> = ScenePictures_last_0(texel_11);
+        last_2 = _S55;
+        last_2[i32(3)] = min(_S55.w + 1.0f, frame_2.frames_0);
+        var _S56 : vec3<f32> = temporal_shown_0(last_2.xyz, frame_2.exposure_2);
+        last_2.x = _S56.x;
+        last_2.y = _S56.y;
+        last_2.z = _S56.z;
     }
     else
     {
-        var _S51 : vec3<f32> = vec3<f32>(0.0f);
+        var _S57 : vec3<f32> = vec3<f32>(0.0f);
+        var _S58 : vec2<f32> = vec2<f32>(0.0f);
         var nearest_1 : f32 = 0.0f;
+        var moved_3 : f32 = 0.0f;
+        var motion_3 : vec2<f32> = _S58;
         var y_3 : i32 = i32(-1);
-        var sum_6 : vec3<f32> = _S51;
-        var squares_2 : vec3<f32> = _S51;
+        var sum_6 : vec3<f32> = _S57;
+        var squares_2 : vec3<f32> = _S57;
         loop
         {
             if((y_3 <= i32(1)))
@@ -486,6 +562,8 @@ fn temporal_resolve_1( texel_9 : vec2<i32>,  size_3 : vec2<i32>,  frame_2 : Temp
             {
                 break;
             }
+            var moved_4 : f32 = moved_3;
+            motion_2 = motion_3;
             var x_3 : i32 = i32(-1);
             loop
             {
@@ -496,36 +574,85 @@ fn temporal_resolve_1( texel_9 : vec2<i32>,  size_3 : vec2<i32>,  frame_2 : Temp
                 {
                     break;
                 }
-                var other_1 : vec2<i32> = clamp(texel_9 + vec2<i32>(x_3, y_3), vec2<i32>(i32(0)), size_3 - vec2<i32>(i32(1)));
+                var other_1 : vec2<i32> = clamp(texel_11 + vec2<i32>(x_3, y_3), vec2<i32>(i32(0)), size_3 - vec2<i32>(i32(1)));
                 var around_1 : vec3<f32> = temporal_ycocg_0(temporal_shown_0(ScenePictures_color_0(other_1), frame_2.exposure_2));
                 var sum_7 : vec3<f32> = sum_6 + around_1;
                 var squares_3 : vec3<f32> = squares_2 + around_1 * around_1;
-                var _S52 : f32 = max(nearest_1, ScenePictures_depth_0(other_1));
-                var _S53 : i32 = x_3 + i32(1);
-                nearest_1 = _S52;
-                x_3 = _S53;
+                var _S59 : f32 = ScenePictures_depth_0(other_1);
+                var _S60 : f32 = max(nearest_1, _S59);
+                if(!frame_2.moves_0)
+                {
+                    carried_1 = true;
+                }
+                else
+                {
+                    carried_1 = (_S59 <= moved_4);
+                }
+                if(carried_1)
+                {
+                    var _S61 : i32 = x_3 + i32(1);
+                    nearest_1 = _S60;
+                    x_3 = _S61;
+                    sum_6 = sum_7;
+                    squares_2 = squares_3;
+                    continue;
+                }
+                var _S62 : vec2<f32> = ScenePictures_motion_0(other_1);
+                if(((_S62.x) >= 64.0f))
+                {
+                    var _S61 : i32 = x_3 + i32(1);
+                    nearest_1 = _S60;
+                    x_3 = _S61;
+                    sum_6 = sum_7;
+                    squares_2 = squares_3;
+                    continue;
+                }
+                moved_4 = _S59;
+                motion_2 = _S62;
+                var _S61 : i32 = x_3 + i32(1);
+                nearest_1 = _S60;
+                x_3 = _S61;
                 sum_6 = sum_7;
                 squares_2 = squares_3;
             }
-            y_3 = y_3 + i32(1);
+            var _S63 : i32 = y_3 + i32(1);
+            moved_3 = moved_4;
+            motion_3 = motion_2;
+            y_3 = _S63;
         }
-        var _S54 : vec2<f32> = vec2<f32>(size_3);
-        var place_1 : vec2<f32> = temporal_place_0(frame_2, fullscreen_uv_to_ndc_0((vec2<f32>(texel_9) + vec2<f32>(0.5f)) / _S54), nearest_1);
-        if((any((((abs(place_1)) > vec2<f32>(1.0f))))))
+        var _S64 : vec2<f32> = vec2<f32>(size_3);
+        var ndc_3 : vec2<f32> = fullscreen_uv_to_ndc_0((vec2<f32>(texel_11) + vec2<f32>(0.5f)) / _S64);
+        if((moved_3 > 0.0f))
         {
-            return vec4<f32>(_S48, 1.0f);
+            carried_1 = (moved_3 >= (0.94999998807907104f * nearest_1));
         }
-        var _S55 : vec4<f32> = temporal_history_1(fullscreen_ndc_to_uv_0(place_1) * _S54, size_3, frame_2.exposure_2);
-        last_2 = _S55;
-        var _S56 : vec3<f32> = vec3<f32>(9.0f);
-        var mean_3 : vec3<f32> = sum_6 / _S56;
-        var history_2 : vec3<f32> = temporal_ycocg_0(_S55.xyz);
-        var kept_1 : vec3<f32> = temporal_clip_0(history_2, mean_3, vec3<f32>(1.25f) * sqrt(max(squares_2 / _S56 - mean_3 * mean_3, _S51)));
-        last_2[i32(3)] = temporal_frames_0(_S55.w, length(kept_1 - history_2), frame_2.frames_0);
-        var _S57 : vec3<f32> = temporal_rgb_0(kept_1);
-        last_2.x = _S57.x;
-        last_2.y = _S57.y;
-        last_2.z = _S57.z;
+        else
+        {
+            carried_1 = false;
+        }
+        if(carried_1)
+        {
+            motion_2 = ndc_3 + motion_3;
+        }
+        else
+        {
+            motion_2 = temporal_place_0(frame_2, ndc_3, nearest_1);
+        }
+        if((any((((abs(motion_2)) > vec2<f32>(1.0f))))))
+        {
+            return vec4<f32>(_S54, 1.0f);
+        }
+        var _S65 : vec4<f32> = temporal_history_1(fullscreen_ndc_to_uv_0(motion_2) * _S64, size_3, frame_2.exposure_2);
+        last_2 = _S65;
+        var _S66 : vec3<f32> = vec3<f32>(9.0f);
+        var mean_3 : vec3<f32> = sum_6 / _S66;
+        var history_2 : vec3<f32> = temporal_ycocg_0(_S65.xyz);
+        var kept_1 : vec3<f32> = temporal_clip_0(history_2, mean_3, vec3<f32>(1.25f) * sqrt(max(squares_2 / _S66 - mean_3 * mean_3, _S57)));
+        last_2[i32(3)] = temporal_frames_0(_S65.w, length(kept_1 - history_2), frame_2.frames_0);
+        var _S67 : vec3<f32> = temporal_rgb_0(kept_1);
+        last_2.x = _S67.x;
+        last_2.y = _S67.y;
+        last_2.z = _S67.z;
     }
     return vec4<f32>(hdr_safe_0(temporal_radiance_0(mix(last_2.xyz, shown_3, vec3<f32>((1.0f / last_2.w))), frame_2.exposure_2)), last_2.w);
 }
@@ -551,9 +678,10 @@ fn resolve_0( position_0 : vec2<f32>) -> vec4<f32>
     frame_3.sky_depth_0 = temporalUniforms_0.view_0.z;
     frame_3.frames_0 = temporalUniforms_0.mean_0.x;
     frame_3.held_0 = ((temporalUniforms_0.mean_0.y) > 0.5f);
+    frame_3.moves_0 = ((temporalUniforms_0.mean_0.z) > 0.5f);
     frame_3.exposure_2 = exposure_scale_0(exposureState_0[i32(0)]);
-    var _S58 : vec4<f32> = temporal_resolve_0(vec2<i32>(position_0), vec2<i32>(i32(w_0), i32(h_0)), frame_3);
-    return vec4<f32>(temporal_stored_0(_S58.xyz), _S58.w);
+    var _S68 : vec4<f32> = temporal_resolve_0(vec2<i32>(position_0), vec2<i32>(i32(w_0), i32(h_0)), frame_3);
+    return vec4<f32>(temporal_stored_0(_S68.xyz), _S68.w);
 }
 
 fn resolve_1( position_1 : vec2<f32>) -> vec4<f32>
@@ -567,9 +695,10 @@ fn resolve_1( position_1 : vec2<f32>) -> vec4<f32>
     frame_4.sky_depth_0 = temporalUniforms_0.view_0.z;
     frame_4.frames_0 = temporalUniforms_0.mean_0.x;
     frame_4.held_0 = ((temporalUniforms_0.mean_0.y) > 0.5f);
+    frame_4.moves_0 = ((temporalUniforms_0.mean_0.z) > 0.5f);
     frame_4.exposure_2 = exposure_scale_0(exposureState_0[i32(0)]);
-    var _S59 : vec4<f32> = temporal_resolve_1(vec2<i32>(position_1), vec2<i32>(i32(w_1), i32(h_1)), frame_4);
-    return vec4<f32>(temporal_stored_0(_S59.xyz), _S59.w);
+    var _S69 : vec4<f32> = temporal_resolve_1(vec2<i32>(position_1), vec2<i32>(i32(w_1), i32(h_1)), frame_4);
+    return vec4<f32>(temporal_stored_0(_S69.xyz), _S69.w);
 }
 
 struct FullscreenVsOut_0
@@ -605,10 +734,10 @@ struct pixelInput_0
 };
 
 @fragment
-fn fs_main( _S60 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> pixelOutput_0
+fn fs_main( _S70 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> pixelOutput_0
 {
-    var _S61 : pixelOutput_0 = pixelOutput_0( resolve_1(svPosition_1.xy) );
-    return _S61;
+    var _S71 : pixelOutput_0 = pixelOutput_0( resolve_1(svPosition_1.xy) );
+    return _S71;
 }
 
 struct pixelOutput_1
@@ -622,9 +751,9 @@ struct pixelInput_1
 };
 
 @fragment
-fn fs_clouds( _S62 : pixelInput_1, @builtin(position) svPosition_2 : vec4<f32>) -> pixelOutput_1
+fn fs_clouds( _S72 : pixelInput_1, @builtin(position) svPosition_2 : vec4<f32>) -> pixelOutput_1
 {
-    var _S63 : pixelOutput_1 = pixelOutput_1( resolve_0(svPosition_2.xy) );
-    return _S63;
+    var _S73 : pixelOutput_1 = pixelOutput_1( resolve_0(svPosition_2.xy) );
+    return _S73;
 }
 

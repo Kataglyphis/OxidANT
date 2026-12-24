@@ -227,6 +227,24 @@
       ]
     },
     {
+      "_comment": "The motion picture temporal.slang reads: the surfaces that moved by themselves since the last frame. The C++ engine poses its vertices on the GPU and has a vertex stage of its own.",
+      "file": "motion/motion.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "motion/motion.slang",
+      "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
       "_comment": "The split-sum IBL precompute (WGSL for Rust/WebGPU; SPIR-V for C++, which bakes the drawn skybox's cube).",
       "file": "ibl/ibl.slang",
       "entry": "vs_fullscreen",
@@ -838,6 +856,11 @@
     {
       "src": "taa/taa.slang",
       "out": "taa.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "motion/motion.slang",
+      "out": "motion.wgsl",
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {
