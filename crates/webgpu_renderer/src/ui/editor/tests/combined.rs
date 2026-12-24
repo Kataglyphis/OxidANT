@@ -23,7 +23,7 @@ fn text_and_clip(studio: &mut Harness, text: &str) -> Option<(Rect, Rect)> {
 }
 
 #[test]
-fn the_render_menu_holds_the_raster_path_radios_and_the_frustum_culling_switch() {
+fn the_render_menu_holds_the_raster_paths_and_the_frustum_culling_switch() {
     let mut studio = Harness::new((1600.0, 900.0), 1.0);
     studio.frame(Vec::new());
     click_text(&mut studio, "Render");
@@ -45,7 +45,7 @@ fn the_render_menu_holds_the_raster_path_radios_and_the_frustum_culling_switch()
     assert_eq!(studio.settings.raster_path, RasterPath::Deferred);
     assert!(
         !studio.settings.frustum_culling,
-        "the radio left culling alone"
+        "the path left culling alone"
     );
 }
 
@@ -258,7 +258,7 @@ fn a_traced_frame_disables_the_raster_path_rows() {
     for drawn in [RenderMode::Raster, RenderMode::PathTraced] {
         let mut tab = drawing(drawn, SceneObject::Renderer);
         click_text(&mut tab, "Deferred");
-        // The Model tab has no "Deferred" of its own, so the click lands on the menu's radio.
+        // The Model tab has no "Deferred" of its own, so the click lands on the menu's entry.
         let mut menu = drawing(drawn, SceneObject::Model);
         click_text(&mut menu, "Render");
         click_text(&mut menu, "Deferred");

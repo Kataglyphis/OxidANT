@@ -7,8 +7,8 @@ README.md | avg-sentence | 14.2
 README.md | long-share | 0.0
 README.md | ids-per-k | 0.0
 README.md | bold-per-k | 8.0
-crates/webgpu_renderer/README.md | avg-sentence | 32.7
-crates/webgpu_renderer/README.md | long-share | 40.7
+crates/webgpu_renderer/README.md | avg-sentence | 31.9
+crates/webgpu_renderer/README.md | long-share | 39.3
 crates/webgpu_renderer/README.md | ids-per-k | 1.0
 crates/webgpu_renderer/README.md | bold-per-k | 9.8
 crates/webgpu_renderer/docs/renderer-bounds-invariant.md | avg-sentence | 17.3
@@ -47,7 +47,7 @@ docs/packaging.md | avg-sentence | 20.0
 docs/packaging.md | long-share | 12.8
 docs/packaging.md | ids-per-k | 0.8
 docs/packaging.md | bold-per-k | 3.6
-docs/running.md | avg-sentence | 19.0
+docs/running.md | avg-sentence | 18.9
 docs/running.md | long-share | 13.0
 docs/running.md | ids-per-k | 1.3
 docs/running.md | bold-per-k | 1.6

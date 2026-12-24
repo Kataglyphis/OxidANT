@@ -36,11 +36,10 @@ pub fn keycap(ui: &mut Ui, key: &str) -> Response {
     let lip = (height * 0.06).round().max(1.0);
     let text = galley(ui, key, fonts::caption_font(), pal::TEXT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    let radius = (height * 0.22).round();
     let painter = ui.painter();
-    painter.rect_filled(rect, radius, pal::BASE);
+    painter.rect_filled(rect, 0.0, pal::BASE);
     let face = Rect::from_min_max(rect.min, pos2(rect.right(), rect.bottom() - lip));
-    painter.rect_filled(face, radius, pal::RAISED);
+    painter.rect_filled(face, 0.0, pal::RAISED);
     let text_pos = pos2(
         (rect.left() + (width - text.size().x) * 0.5).round(),
         (rect.top() + (height - lip - text.size().y) * 0.5).round(),
@@ -60,7 +59,7 @@ pub struct MetricRow<'a> {
     pub active: bool,
 }
 
-/// The name, a pill bar across the middle and the value right-aligned, on one line.
+/// The name, a bar across the middle and the value right-aligned, on one line.
 pub fn metric_row(ui: &mut Ui, columns: (f32, f32), row: &MetricRow<'_>) -> Response {
     let line = line_height(ui);
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), line), Sense::hover());
@@ -91,14 +90,14 @@ pub fn metric_row(ui: &mut Ui, columns: (f32, f32), row: &MetricRow<'_>) -> Resp
     let bar_height = (line * 0.32).round().max(3.0);
     let top = rect.center().y - bar_height * 0.5;
     let track = Rect::from_min_max(pos2(left, top), pos2(right, top + bar_height));
-    painter.rect_filled(track, bar_height * 0.5, pal::FRAME);
+    painter.rect_filled(track, 0.0, pal::FRAME);
     let fraction = row.fraction.clamp(0.0, 1.0);
     if row.active && fraction > 0.0 {
         let filled = (track.width() * fraction)
             .max(bar_height)
             .min(track.width());
         let fill = Rect::from_min_size(track.min, vec2(filled, bar_height));
-        painter.rect_filled(fill, bar_height * 0.5, pal::ACCENT);
+        painter.rect_filled(fill, 0.0, pal::ACCENT);
     }
     response
 }
