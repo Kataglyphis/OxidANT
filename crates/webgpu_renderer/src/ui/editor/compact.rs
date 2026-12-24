@@ -1,6 +1,6 @@
 //! The phone's editor: one menu in the bar, and the docks as a sheet over the scene that the menu opens.
 
-use egui::{vec2, Area, Frame, Id, Margin, MenuBar, Order, Rect, RichText, ScrollArea, Ui};
+use egui::{vec2, Area, Frame, Id, Margin, Order, Rect, RichText, ScrollArea, Ui};
 
 use super::docks::{self, Side};
 use super::layout;
@@ -41,8 +41,7 @@ pub(super) fn menu_bar(ui: &mut Ui, editor: &mut Editor, cx: &mut EditorContext<
         let right = ui
             .horizontal_centered(|ui| {
                 icons::icon_text(ui, StudioIcon::Menu, line_height(ui), pal::TEXT_MUTED);
-                MenuBar::new()
-                    .style(menu_bar::bar_style)
+                menu_bar::bar_of_menus()
                     .ui(ui, |ui| {
                         let menu = ui.menu_button("Menu", |ui| menu(ui, editor, cx));
                         editor.menu_height = menu.response.rect.height();

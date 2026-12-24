@@ -9,7 +9,7 @@ use kataglyphis_render_core::fog::FogSettings;
 use super::*;
 use crate::render::model_transform::ModelTransform;
 
-/// The knob of the pill switch at the right end of `caption`'s line.
+/// The knob of the switch at the right end of `caption`'s line.
 pub(super) fn switch_of(studio: &mut Harness, caption: &str) -> Pos2 {
     let line = studio
         .text_rect(caption)
@@ -17,7 +17,7 @@ pub(super) fn switch_of(studio: &mut Harness, caption: &str) -> Pos2 {
     let (_, full) = studio.painted_frame(Vec::new());
     let mut knobs = Vec::new();
     for clipped in &full.shapes {
-        collect_circles(&clipped.shape, &mut knobs);
+        collect_squares(&clipped.shape, &mut knobs);
     }
     full.drop_without_applying_deltas();
     knobs
@@ -26,12 +26,14 @@ pub(super) fn switch_of(studio: &mut Harness, caption: &str) -> Pos2 {
         .unwrap_or_else(|| panic!("no switch on the {caption} line"))
 }
 
-fn collect_circles(shape: &egui::Shape, knobs: &mut Vec<Pos2>) {
+fn collect_squares(shape: &egui::Shape, knobs: &mut Vec<Pos2>) {
     match shape {
-        egui::Shape::Circle(circle) => knobs.push(circle.center),
+        egui::Shape::Rect(knob) if (knob.rect.width() - knob.rect.height()).abs() < 0.01 => {
+            knobs.push(knob.rect.center());
+        }
         egui::Shape::Vec(shapes) => shapes
             .iter()
-            .for_each(|shape| collect_circles(shape, knobs)),
+            .for_each(|shape| collect_squares(shape, knobs)),
         _ => {}
     }
 }
