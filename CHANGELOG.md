@@ -46,6 +46,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The material rows grew by a `float4`, `lobes`: `GltfMaterial` in the bridge, `PrimUniforms`, and the tracer's material,
   which has 16 records now.
 
+### Changed (2026-12-24, cut-out textures in the distance)
+
+- **Leaves, grass and fences no longer thin out or vanish with distance.** The mips of a MASK material's texture are scaled
+  until as much of each passes the cut as of the full image. Both renderers get it: the C++ engine through the bridge, an
+  OBJ's `map_d` too. A texture that an opaque material uses as well is then held twice.
+- Block-compressed levels a file brings along (BC7 from a KTX2) stay as they are stored. The path tracer reads level 0 and
+  does not change.
+
 ### Added (2026-12-24, HDR output)
 
 - **The studio shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with
