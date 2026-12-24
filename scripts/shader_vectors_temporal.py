@@ -41,7 +41,8 @@ def evaluate_temporal(i: Values) -> dict[str, list[float]]:
     frame = st.Frame([rows[0], rows[1], sm.Vec(0.0, 0.0, 0.0, 0.0), rows[2]], sm.Vec(*i["jitter"]), one(i, "sky_depth"),
                      one(i, "frames"), word(i, "held") != 0, one(i, "exposure"), word(i, "moves") != 0)
     history, picture = sm.vec3(i["history"]), moved_edge(i)
-    texel, size = ([int(c) for c in i[name]] for name in ("texel", "size"))
+    texel, size, larger, target = ([int(c) for c in i[name]] for name in ("texel", "size", "larger", "target"))
+    nearest = st.nearest_texel(target, larger, size, frame.jitter)
     return {
         "temporal_shown": flat(st.shown(sm.vec3(i["radiance"]), frame.exposure)),
         "temporal_radiance": flat(st.radiance(sm.vec3(i["shown"]), frame.exposure)),
@@ -50,11 +51,14 @@ def evaluate_temporal(i: Values) -> dict[str, list[float]]:
         "temporal_rgb": flat(st.rgb(history)),
         "temporal_place": flat(st.place(frame, sm.Vec(*i["ndc"]), one(i, "depth"))),
         "temporal_clip": flat(st.clip(history, sm.vec3(i["mean"]), sm.vec3(i["reach"]))),
-        "temporal_frames": flat(st.frames(one(i, "spanned"), one(i, "moved"), sm.rmax(frame.frames, 1.0))),
+        "temporal_frames": flat(st.frames(one(i, "spanned"), one(i, "moved"), 1.0, sm.rmax(frame.frames, 1.0))),
         "temporal_history": flat(st.history(picture, sm.Vec(*i["at"]), size, frame.exposure)),
-        "temporal_resolve": flat(st.resolve(picture, texel, size, frame)),
+        "temporal_resolve": flat(st.resolve(picture, texel, size, size, frame)),
         "temporal_motion": flat(st.motion(sm.Vec(*i["now"]), sm.Vec(*i["before"]), frame.jitter)),
         "temporal_drawn": flat(st.drawn(one(i, "depth"), one(i, "slope"), one(i, "drawn"))),
+        "temporal_nearest.x": [float(nearest[0])], "temporal_nearest.y": [float(nearest[1])],
+        "temporal_reading": flat(st.reading(picture, target, larger, size, nearest, frame)),
+        "temporal_resolve.larger": flat(st.resolve(picture, target, larger, size, frame)),
     }
 
 
@@ -74,7 +78,7 @@ def temporal_cases() -> list[tuple[str, Values]]:
         "texel": [7, 5], "size": [16, 12], "near_shade": [0.9, 0.6, 0.3], "far_shade": [0.2, 0.3, 0.6],
         "depths": [0.05, 0.01], "edge": [8], "was": [8], "spanned": [6.0],
         "moves": [0], "motion_near": [-0.125, 0.0], "now": [0.4, -0.2, 0.05, 2.0], "before": [0.1, -0.3, 0.05, 2.2],
-        "slope": [0.001], "drawn": [0.0205]}
+        "slope": [0.001], "drawn": [0.0205], "larger": [32, 24], "target": [15, 11]}
     rows: list[tuple[str, Values]] = [
         ("nothing moved, and the edge is held to this frame's shades", {}),
         ("a held picture takes its mean as it is", {"held": [1], "frames": [64.0], "was": [5]}),
@@ -115,6 +119,14 @@ def temporal_cases() -> list[tuple[str, Values]]:
         ("a rim as near as what moved", {"moves": [1], "depths": [0.049, 0.05], "texel": [8, 5], "was": [7]}),
         ("a surface moved off the picture", {
             "moves": [1], "motion_near": [-4.0, 0.0], "before": [0.1, 0.2, 0.0, -0.5]}),
+        ("a pixel of a picture four times as wide lies between two samples", {
+            "larger": [64, 48], "target": [31, 21], "jitter": [-0.05, 0.06]}),
+        ("a held larger picture", {"held": [1], "frames": [64.0], "larger": [24, 18], "target": [11, 8]}),
+        ("a larger picture without a history", {"frames": [0.0], "larger": [20, 16], "target": [10, 7]}),
+        ("a larger picture's first pixel", {"target": [0, 0], "jitter": [0.055, 0.07]}),
+        ("a larger picture's last pixel", {"target": [31, 23], "edge": [15], "jitter": [-0.055, -0.07]}),
+        ("a larger picture that moved off", {"to_last_x": [1.0, 0.0, 0.0, 1.3], "target": [30, 11]}),
+        ("a moved surface in a larger picture", {"moves": [1], "was": [7], "target": [16, 10]}),
         ("a surface that crossed the whole picture", {"before": [9.0, -30.0, 0.05, 1.0]}),
     ]
     draw = Draw(97)
@@ -134,22 +146,28 @@ def temporal_cases() -> list[tuple[str, Values]]:
             "was": [min(max(edge + draw.whole(-1, 2), 1), size[0] - 1)], "spanned": [draw.num(1.0, 20.0)],
             "moves": [index % 2], "motion_near": draw.nums(-0.2, 0.2, 2),
             "now": [*draw.nums(-1.0, 1.0), draw.num(0.5, 4.0)], "before": [*draw.nums(-1.0, 1.0), draw.num(0.5, 4.0)],
-            "slope": [draw.num(0.0, 0.01)], "drawn": [draw.num(0.001, 0.5)]}))
+            "slope": [draw.num(0.0, 0.01)], "drawn": [draw.num(0.001, 0.5)],
+            "larger": [size[0] + draw.whole(1, 40), size[1] + draw.whole(1, 40)],
+            "target": [draw.whole(1, size[0]), draw.whole(1, size[1])]}))
     return merged(base, rows)
 
 
 MODULES = [
     Module("temporal", ports("radiance:3 shown:3 history:3 mean:3 reach:3 moved ndc:2 depth at:2 to_last_x:4 to_last_y:4 "
                              "to_last_w:4 jitter:2 sky_depth frames held/u32 exposure texel:2/i32 size:2/i32 near_shade:3 "
-                             "far_shade:3 depths:2 edge/i32 was/i32 spanned moves/u32 motion_near:2 now:4 before:4 slope drawn"), [
+                             "far_shade:3 depths:2 edge/i32 was/i32 spanned moves/u32 motion_near:2 now:4 before:4 slope drawn "
+                             "larger:2/i32 target:2/i32"), [
         out("temporal_shown", 3, SMOOTH), out("temporal_radiance", 3, CHAINED), out("temporal_stored", 3, SMOOTH),
         out("temporal_ycocg", 3, SMOOTH), out("temporal_rgb", 3, SMOOTH), out("temporal_place", 2, CHAINED),
         out("temporal_clip", 3, CHAINED), out("temporal_frames", 1, CHAINED), out("temporal_history", 4, (2e-4, 2e-4)),
         out("temporal_resolve", 4, (2e-4, 1e-3)), out("temporal_motion", 2, CHAINED), out("temporal_drawn", 1),
+        out("temporal_nearest.x", 1), out("temporal_nearest.y", 1), out("temporal_reading", 4, (2e-4, 2e-4)),
+        out("temporal_resolve.larger", 4, (2e-4, 1e-3)),
     ], evaluate_temporal, temporal_cases(), {
         "no radiance shows so", "a shown radiance", "the sky", "a surface", "behind the last camera",
         "a history out of reach", "a history within reach", "a refused history", "all its frames", "some of its frames",
         "no history", "a held picture", "off the last picture",
         "a surface behind the last camera", "a surface that moved", "a hidden surface", "a drawn surface",
-        "nothing moved around the pixel", "a surface before the moved one", "a moved surface carries the pixel"}),
+        "nothing moved around the pixel", "a surface before the moved one", "a moved surface carries the pixel",
+        "a scene smaller than the picture", "no sample near the pixel", "a sample near the pixel"}),
 ]

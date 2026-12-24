@@ -2,7 +2,7 @@
 
 use glam::{Mat4, Vec4};
 use kataglyphis_render_core::fog::FogSettings;
-use kataglyphis_render_core::temporal::TemporalView;
+use kataglyphis_render_core::temporal::{mip_bias, TemporalView};
 
 use super::frame::FrameView;
 use super::motion::Pose;
@@ -65,19 +65,29 @@ impl ForwardRenderer {
         self.temporal && self.drawn_mode() != RenderMode::PathTraced
     }
 
-    /// The frame's projection, moved to its sample of every pixel where the frame is resolved.
+    /// The frame's projection, moved to its sample of every pixel of the scene where the frame is resolved, for `sizes`,
+    /// the scene's and the output's.
     pub(super) fn begin_temporal(
         &mut self,
         view: Mat4,
         projection: Mat4,
-        size: (u32, u32),
+        sizes: ((u32, u32), (u32, u32)),
     ) -> Mat4 {
         if self.temporal_runs() {
-            return self.temporal_state.view.begin(view, projection, size);
+            return self.temporal_state.view.begin(view, projection, sizes);
         }
         self.temporal_state.view.skip();
         self.temporal_state.poses.clear();
         projection
+    }
+
+    /// The level bias of the scene's textures: a mean of the output's size shows more of them than one frame samples.
+    pub(super) fn mip_bias(&self) -> f32 {
+        if self.temporal_runs() {
+            mip_bias(self.targets.size, self.targets.output_size)
+        } else {
+            0.0
+        }
     }
 
     /// The scene changed in place, so the next frame holds the history to what it shows.

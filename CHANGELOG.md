@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, temporal upscaling)
+
+- **A render scale below 1 with temporal anti-aliasing now fills the output's own pixels over the frames.** Before, the
+  mean was as small as the scene and the tonemap stretched it. Auto scale profits as well, and changing the scale keeps
+  the mean.
+- `temporal_resolve` takes the scene's size beside the picture's. `mip_bias` keeps the textures as fine as the output
+  shows them. `TemporalCamera` in the bridge grew by the picture's size.
+
 ### Added (2026-12-24, colour tables)
 
 - **A `.cube` file grades the picture.** `KATAGLYPHIS_COLOR_LUT` names it for the viewer, `--lut` for `headless_render`.

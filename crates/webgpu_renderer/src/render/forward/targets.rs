@@ -49,6 +49,12 @@ impl RenderTargets {
             .unwrap_or_else(|| self.view(Resource::HdrColor))
     }
 
+    /// [`Self::picture`]'s texture; an error before the first frame.
+    pub(super) fn picture_texture(&self) -> anyhow::Result<&wgpu::Texture> {
+        self.texture(Resource::Smoothed)
+            .or_else(|_| self.texture(Resource::HdrColor))
+    }
+
     /// The last frame's `resource` texture, for the readbacks.
     pub(super) fn texture(&self, resource: Resource) -> anyhow::Result<&wgpu::Texture> {
         self.pool
@@ -182,16 +188,14 @@ impl ForwardRenderer {
     /// Stalls on a readback, so tests and diagnostics only.
     #[doc(hidden)]
     pub fn read_hdr_target(&self, gpu: &GpuContext) -> anyhow::Result<Vec<u16>> {
-        let (width, height) = self.targets.size;
+        let picture = self.targets.picture_texture()?;
         let bytes = read_texture(
             gpu,
-            self.targets
-                .texture(Resource::Smoothed)
-                .or_else(|_| self.targets.texture(Resource::HdrColor))?,
+            picture,
             &TextureRegion {
                 aspect: wgpu::TextureAspect::All,
-                width,
-                height,
+                width: picture.width(),
+                height: picture.height(),
                 layers: 1,
                 texel_bytes: 8,
             },
@@ -209,7 +213,8 @@ impl ForwardRenderer {
             .iter()
             .flat_map(|&[r, g, b, _]| [r, g, b].map(half_to_f32))
             .collect();
-        Ok((self.targets.size, rgb))
+        let picture = self.targets.picture_texture()?;
+        Ok(((picture.width(), picture.height()), rgb))
     }
 
     /// The last frame's single-sample depth, row-major: what SSAO, the cullers and the clouds read.

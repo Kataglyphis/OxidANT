@@ -155,6 +155,13 @@ that pixel's count, the picture's alpha, starts anew: ten frames later a trail i
 leaves without it. Sixteen frames after the last change it reads the last mean texel by texel and clips nothing, so an
 edge reaches each side's exact share. Until then it clips on: beside an edge that has just come to lie there one frame
 alone lets nine tenths of a wrong history through.
+
+Below a render scale of 1 the mean has the output's size, and the scene stays small. The jitter lays the scene's samples
+on every output pixel in turn. `temporal_reading` weighs the nine around a pixel by a Gaussian of their distance
+(`TEMPORAL_FALLOFF`). The sum of these weights is what the pixel's count grows by. A sample that falls beside a pixel
+therefore hardly moves it. The materials are sampled with `mip_bias`, or the mean would hold a smaller picture's texture
+levels. Exposure, bloom and the tonemap then work on the output's pixels.
+
 Frames are averaged in `c / (1 + luma(c))` at the exposure the display last had, or one sample of the sun would outweigh
 its pixel. `temporal_stored` rounds to a half before the target does, which cuts the last bits off on llvmpipe and would
 darken a long mean. `fs_clouds` composites the clouds first; bloom and the tonemap leave them alone then.

@@ -72,7 +72,7 @@ fn render_scale(ui: &mut Ui, cx: &mut EditorContext<'_>) {
         property_row(
             ui,
             "Render scale",
-            Some("The scene's resolution against the viewport; the tonemap upsamples it"),
+            Some("The scene's resolution against the viewport; temporal AA fills it up, else the tonemap does"),
             |ui| ui.add(FillSlider::new(&mut scale.scale, RENDER_SCALE_RANGE).decimals(2)),
         );
     });

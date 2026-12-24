@@ -34,7 +34,7 @@ struct FrameUniforms {
     /// xyz: per cascade; w: the tangent of the sun's angular radius, 0 for a hard sun.
     shadow_bias_scale: [f32; 4],
     /// x: SSAO strength, 0 on a frame without it; y: the depth of a point infinitely far away; z: 1 with
-    /// contact shadows.
+    /// contact shadows; w: the textures' level bias.
     ambient_occlusion: [f32; 4],
     /// x: 1 while the clouds shadow the sun, so binding 2 holds this frame's bake.
     cloud_shadow_gate: [f32; 4],
@@ -230,7 +230,7 @@ impl ForwardRenderer {
         let aspect = width as f32 / height as f32;
         let view = camera.view();
         let lens = camera.projection(aspect);
-        let projection = self.begin_temporal(view, lens, (width, height));
+        let projection = self.begin_temporal(view, lens, ((width, height), output));
         let view_proj = projection * view;
         let frustum = Frustum::from_view_proj(&view_proj);
         let sun = view.transform_vector3(self.light_dir_ambient.truncate());
@@ -294,7 +294,7 @@ impl ForwardRenderer {
                 self.frame_ssao_strength(),
                 lens::depth_at_infinity(&view.projection),
                 f32::from(u8::from(self.contact_reach() > 0.0)),
-                0.0,
+                self.mip_bias(),
             ],
             cloud_shadow_gate: [f32::from(u8::from(self.cloud_shadow_gate())), 0.0, 0.0, 0.0],
             cloud_params: self.clouds.params_at(self.cloud_time_seconds),

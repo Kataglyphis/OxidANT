@@ -15,6 +15,10 @@ static const float TEMPORAL_TENSION = 0.6;
 static const float TEMPORAL_UNMOVED = 64.0;
 // How far behind the nearest surface around it a pixel still moves with that one, as a share of its distance: a MSAA rim.
 static const float TEMPORAL_RIM = 0.05;
+// How fast a sample of a smaller scene counts for less by its distance from a pixel, in squared pixels.
+static const float TEMPORAL_FALLOFF = 2.29;
+// The least that a frame counts for a pixel that none of its samples lies near.
+static const float TEMPORAL_LEAST = 0.01;
 
 // One frame for the resolve: render_core::temporal::Resolve, and the display's exposure.
 struct TemporalFrame
@@ -103,10 +107,40 @@ float3 temporal_clip(float3 history, float3 mean, float3 reach)
     return most > 1.0 ? mean + offset / most : history;
 }
 
-// The frames a pixel's mean spans with this one, when its history of `before` had to move by `moved` to fit it.
-float temporal_frames(float before, float moved, float most)
+// The frames a mean of `before` spans with a further `share` of one, when it had to move by `moved` to fit this frame.
+float temporal_frames(float before, float moved, float share, float most)
 {
-    return min(before * saturate(1.0 - moved / TEMPORAL_REFUSED) + 1.0, most);
+    return min(before * saturate(1.0 - moved / TEMPORAL_REFUSED) + share, most);
+}
+
+// The scene's texel whose sample lies nearest to a pixel of a picture of another size: the jitter moved the samples.
+int2 temporal_nearest(int2 texel, int2 size, int2 scene, float2 jitter)
+{
+    float2 at = (float2(texel) + 0.5) / float2(size) * float2(scene);
+    float2 moved = (fullscreen_ndc_to_uv(jitter) - fullscreen_ndc_to_uv(float2(0.0))) * float2(scene);
+    return clamp(int2(floor(at + moved)), int2(0), scene - 1);
+}
+
+// What the scene's samples around `nearest` show of a pixel of a larger picture; w: how much of a frame they are worth.
+float4 temporal_reading<T : ITemporalTexels>(T texels, int2 texel, int2 size, int2 scene, int2 nearest,
+    TemporalFrame frame)
+{
+    float2 at = (float2(texel) + 0.5) / float2(size) * float2(scene);
+    float2 moved = (fullscreen_ndc_to_uv(frame.jitter) - fullscreen_ndc_to_uv(float2(0.0))) * float2(scene);
+    float3 sum = float3(0.0);
+    float total = 0.0;
+    for (int y = -1; y <= 1; y++)
+    {
+        for (int x = -1; x <= 1; x++)
+        {
+            int2 other = clamp(nearest + int2(x, y), int2(0), scene - 1);
+            float2 off = (float2(other) + 0.5 - moved - at) * float2(size) / float2(scene);
+            float weight = exp(-TEMPORAL_FALLOFF * dot(off, off));
+            sum += weight * temporal_shown(texels.color(other), frame.exposure);
+            total += weight;
+        }
+    }
+    return float4(sum / total, max(total, TEMPORAL_LEAST));
 }
 
 // The last picture at `at`, w its frames, by twelve loads: a sampler would blend radiance, where bright swallows dark.
@@ -139,18 +173,26 @@ float4 temporal_history<T : ITemporalTexels>(T texels, float2 at, int2 size, flo
     return sum / float4(float3(total.x), total.y);
 }
 
-// The pixel's mean with this frame in it, and in w the frames it spans.
-float4 temporal_resolve<T : ITemporalTexels>(T texels, int2 texel, int2 size, TemporalFrame frame)
+// The mean with this frame in it, w: the frames it spans. A `scene` below the picture's `size` fills it over the frames.
+float4 temporal_resolve<T : ITemporalTexels>(T texels, int2 texel, int2 size, int2 scene, TemporalFrame frame)
 {
-    float3 color = texels.color(texel);
+    bool whole = all(scene == size);
+    int2 center = whole ? texel : temporal_nearest(texel, size, scene, frame.jitter);
+    float3 color = texels.color(center);
+    float4 reading = float4(temporal_shown(color, frame.exposure), 1.0);
+    if (!whole)
+    {
+        reading = temporal_reading(texels, texel, size, scene, center, frame);
+        color = temporal_radiance(reading.rgb, frame.exposure);
+    }
+    float4 alone = float4(color, reading.w);
     if (frame.frames < 1.0)
-        return float4(color, 1.0);
-    float3 shown = temporal_shown(color, frame.exposure);
+        return alone;
     float4 last;
     if (frame.held)
     {
         last = texels.last(texel);
-        last.w = min(last.w + 1.0, frame.frames);
+        last.w = min(last.w + reading.w, frame.frames);
         last.rgb = temporal_shown(last.rgb, frame.exposure);
     }
     else
@@ -165,7 +207,7 @@ float4 temporal_resolve<T : ITemporalTexels>(T texels, int2 texel, int2 size, Te
         {
             for (int x = -1; x <= 1; x++)
             {
-                int2 other = clamp(texel + int2(x, y), int2(0), size - 1);
+                int2 other = clamp(center + int2(x, y), int2(0), scene - 1);
                 float3 around = temporal_ycocg(temporal_shown(texels.color(other), frame.exposure));
                 sum += around;
                 squares += around * around;
@@ -184,15 +226,15 @@ float4 temporal_resolve<T : ITemporalTexels>(T texels, int2 texel, int2 size, Te
         bool carried = moved > FAR_DEPTH && moved >= (1.0 - TEMPORAL_RIM) * nearest;
         float2 place = carried ? ndc + motion : temporal_place(frame, ndc, nearest);
         if (any(abs(place) > float2(1.0)))
-            return float4(color, 1.0);
+            return alone;
         last = temporal_history(texels, fullscreen_ndc_to_uv(place) * float2(size), size, frame.exposure);
         float3 mean = sum / 9.0;
         float3 reach = TEMPORAL_DEVIATIONS * sqrt(max(squares / 9.0 - mean * mean, float3(0.0)));
         float3 history = temporal_ycocg(last.rgb);
         float3 kept = temporal_clip(history, mean, reach);
-        last.w = temporal_frames(last.w, length(kept - history), frame.frames);
+        last.w = temporal_frames(last.w, length(kept - history), reading.w, frame.frames);
         last.rgb = temporal_rgb(kept);
     }
-    float3 resolved = lerp(last.rgb, shown, 1.0 / last.w);
+    float3 resolved = lerp(last.rgb, reading.rgb, reading.w / last.w);
     return float4(hdr_safe(temporal_radiance(resolved, frame.exposure)), last.w);
 }
