@@ -24,13 +24,7 @@ fn leaves(texel: impl Fn(u8) -> [u8; 4]) -> Vec<u8> {
         })
     };
     (0..SIDE * SIDE)
-        .flat_map(|i| {
-            texel(if covered(i % SIDE, i / SIDE) {
-                255
-            } else {
-                0
-            })
-        })
+        .flat_map(|i| texel(if covered(i % SIDE, i / SIDE) { 255 } else { 0 }))
         .collect()
 }
 

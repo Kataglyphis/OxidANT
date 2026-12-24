@@ -28,6 +28,7 @@ const BRIDGE_FILES: [&str; 20] = [
     "gltf",
     "hdr_display",
     "light_tiles",
+    "occlusion",
     "quality",
     "reference",
     "render_scale",
@@ -38,7 +39,7 @@ const BRIDGE_FILES: [&str; 20] = [
 ];
 
 /// Everything C++ can call, over every file.
-const BRIDGED_FUNCTIONS: [&str; 93] = [
+const BRIDGED_FUNCTIONS: [&str; 95] = [
     "add_view",
     "advanced",
     "another",
@@ -67,6 +68,7 @@ const BRIDGED_FUNCTIONS: [&str; 93] = [
     "grid_rows",
     "hdr_defaults",
     "hdr_shown",
+    "hi_z_levels",
     "is_flying",
     "lens_projection",
     "light",
@@ -98,6 +100,7 @@ const BRIDGED_FUNCTIONS: [&str; 93] = [
     "pass_frame",
     "photo_sky_ground",
     "photo_sky_yaw",
+    "plan_draws",
     "poll",
     "pose",
     "posed_lights",

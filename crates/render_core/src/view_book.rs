@@ -290,7 +290,10 @@ mod tests {
         let _ = book.open("cube");
         book.unreadable = false;
         let problem = add(&mut book, 1.0).unwrap_err();
-        assert!(problem.starts_with("The views are not saved in"), "{problem}");
+        assert!(
+            problem.starts_with("The views are not saved in"),
+            "{problem}"
+        );
         assert_eq!(names(&book), ["View"]);
         std::fs::remove_file(&folder.0).unwrap();
     }
