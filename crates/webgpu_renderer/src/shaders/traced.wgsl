@@ -2698,7 +2698,7 @@ fn sky_mean_height_0( height_4 : f32) -> f32
 fn sky_shares_0( sky_4 : vec4<f32>,  ground_1 : vec4<f32>,  lit_3 : vec4<f32>,  toward_0 : vec3<f32>,  high_0 : f32,  reach_1 : f32) -> vec3<f32>
 {
     var half_moments_0 : vec4<f32> = vec4<f32>(1.0f, reach_1 * toward_0.x, 2.0f * (high_0 - 0.5f), reach_1 * toward_0.z);
-    return saturate(vec3<f32>(dot(sky_4, half_moments_0), dot(ground_1, half_moments_0), dot(lit_3, vec4<f32>(1.0f, vec3<f32>(reach_1) * toward_0))));
+    return saturate(vec3<f32>(dot(sky_4, half_moments_0), dot(ground_1, half_moments_0), dot(lit_3, vec4<f32>(1.0f, vec3<f32>(reach_1) * toward_0)))) * vec3<f32>(1.0f, 1.0f, 3.3333332538604736f);
 }
 
 fn sky_seen_0( grid_0 : ptr<function, SkyVisibilityGrid_std140_0>,  position_16 : vec3<f32>,  n_11 : vec3<f32>,  v_18 : vec3<f32>,  roughness_17 : f32) -> SkySeen_0
