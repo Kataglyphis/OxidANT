@@ -13,6 +13,20 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, debug views, wireframe and GPU memory)
+
+- **Debug views** in both raster paths, off by default. The Renderer tab's DEBUG section shows one value of the surfaces
+  in place of the lit picture: base colour, normal, roughness, metallic, emissive, occlusion, dielectric reflectance,
+  depth or shadow cascade. A pixel holds the value itself: no light, sky, clouds, fog, bloom, exposure, tonemapper or
+  anti-aliasing after the tonemap touches it. A traced mode rasters meanwhile, and the editor says so.
+- **Wireframe** draws every triangle edge once over dark faces, as lines, so it needs no optional GPU feature. The edge
+  lists are made the first time it is chosen. Blended surfaces have edges and no faces, so what lies behind them shows.
+- `DebugView` is `kataglyphis_render_core`'s and crosses the bridge (`debug_view.rs`), as do the edge lists. The colours
+  are `shaders/common/debug_view.slang`'s. The C++ engine does not draw them yet.
+- `headless_render --debug-view NAME` writes one to a file.
+- **The profiler's Memory tab** shows what wgpu's allocator holds, on Vulkan and Direct3D 12, and its largest labels. It
+  does not know the card's size or what other programs hold. A browser and Metal report nothing.
+
 ### Added (2026-12-24, specular anti-aliasing)
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the raster paths. The roughness rises

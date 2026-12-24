@@ -242,6 +242,13 @@ impl Editor {
         self.prefs = prefs;
     }
 
+    /// The profiler shows its Memory tab, whose report the host reads only then.
+    pub fn shows_memory(&self) -> bool {
+        let docked = !self.compact && self.prefs.show_profiler;
+        let open = docked || self.sheet == Some(Sheet::Profiler);
+        self.visible && open && self.profiler_tab == profiler::MEMORY_TAB
+    }
+
     pub fn selection(&self) -> SceneObject {
         self.selection
     }

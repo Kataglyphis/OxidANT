@@ -162,20 +162,38 @@ fn fs_main( _S13 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) ->
     {
         cloud_0 = _S14;
     }
-    var mapped_0 : vec3<f32> = apply_tonemapper_0(tonemapUniforms_0.display_0.x, min((cloud_0.xyz + hdr_0 * vec3<f32>((1.0f - cloud_0.w))) * vec3<f32>(exposure_0) + bloom_0 * vec3<f32>(tonemapUniforms_0.params_0.x), vec3<f32>(10000.0f)));
-    var _S15 : vec2<u32> = vec2<u32>(svPosition_1.xy);
-    var dither_1 : bool = (tonemapUniforms_0.display_0.y) != u32(0);
+    var _S15 : vec3<f32> = min((cloud_0.xyz + hdr_0 * vec3<f32>((1.0f - cloud_0.w))) * vec3<f32>(exposure_0) + bloom_0 * vec3<f32>(tonemapUniforms_0.params_0.x), vec3<f32>(10000.0f));
+    var plain_0 : bool = (tonemapUniforms_0.display_0.z) != u32(0);
+    var mapped_0 : vec3<f32>;
+    if(plain_0)
+    {
+        mapped_0 = hdr_0;
+    }
+    else
+    {
+        mapped_0 = apply_tonemapper_0(tonemapUniforms_0.display_0.x, _S15);
+    }
+    var _S16 : vec2<u32> = vec2<u32>(svPosition_1.xy);
+    var dither_1 : bool;
+    if((tonemapUniforms_0.display_0.y) != u32(0))
+    {
+        dither_1 = !plain_0;
+    }
+    else
+    {
+        dither_1 = false;
+    }
     if(((tonemapUniforms_0.params_0.w) > 0.5f))
     {
-        var _S16 : pixelOutput_0 = pixelOutput_0( vec4<f32>(encode_display_0(mapped_0, _S15, dither_1), 1.0f) );
-        return _S16;
+        var _S17 : pixelOutput_0 = pixelOutput_0( vec4<f32>(encode_display_0(mapped_0, _S16, dither_1), 1.0f) );
+        return _S17;
     }
     if(dither_1)
     {
-        var _S17 : pixelOutput_0 = pixelOutput_0( vec4<f32>(srgb_to_linear_0(encode_display_0(mapped_0, _S15, true)), 1.0f) );
-        return _S17;
+        var _S18 : pixelOutput_0 = pixelOutput_0( vec4<f32>(srgb_to_linear_0(encode_display_0(mapped_0, _S16, true)), 1.0f) );
+        return _S18;
     }
-    var _S18 : pixelOutput_0 = pixelOutput_0( vec4<f32>(mapped_0, 1.0f) );
-    return _S18;
+    var _S19 : pixelOutput_0 = pixelOutput_0( vec4<f32>(mapped_0, 1.0f) );
+    return _S19;
 }
 

@@ -134,21 +134,23 @@ impl ForwardRenderer {
         let mode = self.drawn_mode();
         let traced = mode.is_traced();
         let culls = self.gpu_culling_enabled || self.occlusion_queries_enabled;
+        let lit = !self.debug_view.is_on();
         FrameConfig {
             size: self.targets.size,
             output_size: self.targets.output_size,
             output_format,
             mode,
             path: self.raster_path,
-            clouds: self.clouds.enabled.then(|| CloudShape {
+            clouds: self.clouds_show().then(|| CloudShape {
                 half: self.clouds.half_resolution,
                 noise: self.cloud_pass.noise_pending(),
                 shadow: self.cloud_pass.shadow_pending(self.cloud_shadow_key()),
             }),
             fog: self.fog_is_shadowed(),
-            bloom: self.bloom_strength > 0.0,
-            ssao: self.ssao_strength > 0.0 || self.contact_reach() > 0.0,
-            histogram: self.auto_exposure,
+            bloom: lit && self.bloom_strength > 0.0,
+            ssao: lit && (self.ssao_strength > 0.0 || self.contact_reach() > 0.0),
+            exposure: lit,
+            histogram: lit && self.auto_exposure,
             occlusion: !traced && culls && !self.primitives.is_empty(),
             temporal: self.temporal_runs(),
             motion: self.post.motion.runs(),

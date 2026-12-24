@@ -90,6 +90,10 @@ const SOURCES: &[(&str, &str)] = &[
         include_str!("../src/render/forward/upload.rs"),
     ),
     (
+        "render/forward/wireframe.rs",
+        include_str!("../src/render/forward/wireframe.rs"),
+    ),
+    (
         "render/occlusion.rs",
         include_str!("../src/render/occlusion.rs"),
     ),

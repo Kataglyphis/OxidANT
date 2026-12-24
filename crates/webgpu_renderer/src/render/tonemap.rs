@@ -52,6 +52,8 @@ pub struct DisplaySettings {
     pub tonemapper: Tonemapper,
     /// An 8x8 Bayer dither in the encoded domain, so an 8-bit target shows no bands in a gradient.
     pub dither: bool,
+    /// Encodes the picture as it is, a debug view's: no exposure, bloom, tonemapper or dither.
+    pub plain: bool,
 }
 
 impl Default for DisplaySettings {
@@ -59,6 +61,7 @@ impl Default for DisplaySettings {
         Self {
             tonemapper: Tonemapper::Aces,
             dither: true,
+            plain: false,
         }
     }
 }
@@ -245,7 +248,7 @@ impl TonemapPass {
             display: [
                 display.tonemapper.shader_index(),
                 u32::from(display.dither),
-                0,
+                u32::from(display.plain),
                 0,
             ],
         };

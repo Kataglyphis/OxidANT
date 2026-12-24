@@ -22,6 +22,8 @@ struct FrameUniforms
     float4 cloud_shadow_gate;  // x: 1 while the clouds shadow the sun, so cloudShadowMap holds this frame's bake
     CloudParams cloud_params;  // the clouds as the cloud march's CloudFrame packs them
     FogParams fog;
+    // x: debug_view.slang's DEBUG_VIEW_*, y: how far the depth view reaches.
+    float4 debug_view;
 };
 
 // Group 0 of each pass, beside the bindings of its own there.

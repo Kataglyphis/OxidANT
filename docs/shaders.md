@@ -226,6 +226,16 @@ what looks smaller than the sun, and eleven more where those disagree (`sun_ray_
 Both raster paths raise the roughness by what the shading normal turns from pixel to pixel (`roughness_over_pixel`). The
 traced modes need none, as their samples spread over the pixel.
 
+`shaders/common/debug_view.slang` is what a debug view shows of a surface (`debug_view_color`), for both renderers.
+`kataglyphis_render_core::debug_view::DebugView` has the values of its `DEBUG_VIEW_*`. A colour shows as light. Any other
+value shows as its code: a roughness of 0.5 is 128 on the screen (`debug_code` undoes the display's encode).
+`forward_lighting.slang` calls it for `fs_main` and `fs_deferred_lighting`, both with what the G-buffer holds of the
+surface, so the two paths agree. The frame then has no pass that belongs to light, and `tonemap.slang` only encodes
+(`display.z`). `vs_wire` and `fs_wire` draw the wireframe from `kataglyphis_assets::wireframe::edge_indices`. A line lies
+up to half a pixel beside its face, whose depth would hide it at a slant. WebGPU takes no depth bias for lines, so the
+faces take one: a wireframe draws them one pixel's depth further back (`FACES_BACK`).
+`crates/webgpu_renderer/tests/debug_view.rs` holds every view to stated codes.
+
 `shaders/common/contact_shadow.slang` finds the shadows the maps' texels are too coarse for, where things touch. From each
 surface `ssao.slang` walks `ShadowSettings::contact` scene units towards the sun over the depth (`contact_visibility`). A
 sample behind the visible surface hides the sun, unless it lies so far behind that light passes. The blur and the upsample
@@ -410,7 +420,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `temporal`, `fog` and `thin_lens` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `debug_view`, `contact_shadow`, `sky_view`, `temporal`, `fog` and `thin_lens` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

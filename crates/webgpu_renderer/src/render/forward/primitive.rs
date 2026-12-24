@@ -233,10 +233,15 @@ impl GpuPrimitive {
         placed(self.root, &self.instance_transforms)
     }
 
+    /// The simplified level drawn from `eye`, `None` for the full mesh.
+    pub(super) fn level_for(&self, eye: Vec3) -> Option<usize> {
+        let distance = self.world_center.distance(eye);
+        crate::scene::lod::select_lod_by_distance(&self.lod_min_distances, distance)
+    }
+
     /// Buffers and index count to draw from `eye`, by `world_center` distance like the blend sort.
     pub(super) fn geometry_for(&self, eye: Vec3) -> (&wgpu::Buffer, &wgpu::Buffer, u32) {
-        let distance = self.world_center.distance(eye);
-        match crate::scene::lod::select_lod_by_distance(&self.lod_min_distances, distance) {
+        match self.level_for(eye) {
             Some(level) => {
                 let lod = &self.lod_levels[level];
                 (&lod.vertex_buffer, &lod.index_buffer, lod.index_count)

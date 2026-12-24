@@ -23,6 +23,7 @@ pub use scenes::Notice;
 use crate::context::GpuContext;
 use crate::render::forward::{ForwardRenderer, TextureStreaming};
 use crate::render::frame_clock::FrameClock;
+use crate::render::gpu_memory::MemoryMeter;
 use crate::render::ibl::EquirectImage;
 use crate::render::overlay::Overlay;
 use crate::render::quality;
@@ -93,6 +94,8 @@ pub struct StudioApp {
     epoch_s: Option<f64>,
     /// Auto render scale's state between frames.
     scaler: AutoScaler,
+    /// The profiler's Memory tab, read only while it is open.
+    memory: MemoryMeter,
     scene: scenes::SceneState,
 }
 
@@ -165,6 +168,7 @@ impl StudioApp {
             clock: FrameClock::new(),
             epoch_s: None,
             scaler: AutoScaler::default(),
+            memory: MemoryMeter::default(),
             gpu,
             renderer,
             overlay,

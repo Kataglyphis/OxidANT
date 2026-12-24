@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use glam::Vec3;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_webgpu_renderer::render::clouds::CloudSettings;
 use kataglyphis_webgpu_renderer::render::forward::RasterPath;
@@ -185,6 +186,12 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
     RendererSettings {
         render_mode: MODES[(index % 3) as usize],
         raster_path: PATHS[(index / 3 % 2) as usize],
+        // Every other case lit, as every debug view turns most of the other settings off.
+        debug_view: if index.is_multiple_of(2) {
+            DebugView::Off
+        } else {
+            rng.pick(&DebugView::ALL)
+        },
         temporal: rng.pick(&[false, true]),
         fxaa: rng.pick(&[FxaaMode::Off, FxaaMode::Deferred, FxaaMode::Always]),
         bloom_strength: rng.unit(),

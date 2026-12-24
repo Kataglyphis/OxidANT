@@ -14,7 +14,7 @@ struct TonemapUniforms
 {
     // x: bloom strength, y: unused (SSAO scales the lit ambient), z: 1 composites clouds, w: 1 encodes sRGB (web).
     float4 params;
-    // x: the tonemapper, tonemappers.slang's TONEMAPPER_*; y: 1 dithers the encoded display.
+    // x: tonemappers.slang's TONEMAPPER_*; y: 1 dithers the encoded display; z: 1 only encodes, for a debug view.
     uint4 display;
 };
 [vk::binding(3, 0)] ConstantBuffer<TonemapUniforms> tonemapUniforms;
@@ -43,9 +43,10 @@ float4 fs_main(FullscreenVsOut In) : SV_Target
     // Every tonemapper is flat long before 1e4, and capping there keeps ACES's x*x terms off Inf/Inf = NaN.
     float3 scene = min((cloud.rgb + hdr * transmittance) * exposure
                        + bloom * tonemapUniforms.params.x, float3(1e4));
-    float3 mapped = apply_tonemapper(tonemapUniforms.display.x, scene);
+    bool plain = tonemapUniforms.display.z != 0u;
+    float3 mapped = plain ? hdr : apply_tonemapper(tonemapUniforms.display.x, scene);
     uint2 pixel = uint2(In.svPosition.xy);
-    bool dither = tonemapUniforms.display.y != 0u;
+    bool dither = tonemapUniforms.display.y != 0u && !plain;
 
     // WebGPU canvases have no sRGB surface format, so the web encodes here (docs/shaders.md#color-space).
     if (tonemapUniforms.params.w > 0.5)

@@ -5,6 +5,7 @@ use winit::window::Window;
 use super::{AppSignal, StudioApp};
 use crate::context::AcquireRetry;
 use crate::render::forward::readback;
+use crate::render::gpu_memory::GpuMemory;
 use crate::render::render_scale::FrameCost;
 use crate::render::texture::create_viewable_2d_texture;
 use crate::render::tracer::RenderMode;
@@ -152,7 +153,11 @@ impl StudioApp {
         ctx.options_mut(|options| options.input_options.max_double_click_delay = delay);
         let esc_armed = self.editor.esc_armed(ctx);
         let mut settings = RendererSettings::of(&self.renderer, &self.gpu);
-        let stats = SceneStats::of(&self.renderer);
+        let mut stats = SceneStats::of(&self.renderer);
+        let device = &self.gpu.device;
+        stats.memory = self.memory.follow(self.editor.shows_memory(), now_s, || {
+            GpuMemory::read(device)
+        });
         let mut cx = EditorContext {
             settings: &mut settings,
             camera: &mut self.camera,

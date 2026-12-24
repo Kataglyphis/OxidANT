@@ -20,6 +20,7 @@ fn maximal(mode: RenderMode, path: RasterPath) -> FrameConfig {
         fog: mode != RenderMode::PathTraced,
         bloom: true,
         ssao: true,
+        exposure: true,
         histogram: true,
         occlusion: true,
         temporal: mode != RenderMode::PathTraced,
@@ -68,6 +69,7 @@ fn every_config() -> Vec<FrameConfig> {
                         }),
                         bloom: bit(0),
                         ssao: bit(1),
+                        exposure: true,
                         histogram: bit(2),
                         occlusion: bit(3),
                         fxaa: bit(4),
@@ -171,12 +173,60 @@ fn each_frame_times_the_passes_its_timings_report_and_no_others() {
             temporal: config.temporal,
             fxaa: true,
             fog: config.fog,
+            lit: true,
         };
         let expected: Vec<TimedPass> = TimedPass::ALL
             .into_iter()
             .filter(|&pass| records(pass, kind))
             .collect();
         assert_eq!(timed, expected, "{kind:?}");
+    }
+}
+
+/// A debug view's frame: the scene passes, and the tonemap that encodes them. Every pass that belongs to light is gone.
+#[test]
+fn a_debug_views_frame_draws_the_scene_and_only_encodes_it() {
+    let scene = [
+        (
+            RasterPath::Forward,
+            &["draw_cull", "shadow", "forward+sky", "depth_resolve"][..],
+        ),
+        (
+            RasterPath::Deferred,
+            &["draw_cull", "shadow", "gbuffer", "deferred_lighting+sky"][..],
+        ),
+    ];
+    for (path, passes) in scene {
+        let config = FrameConfig {
+            clouds: None,
+            fog: false,
+            bloom: false,
+            ssao: false,
+            exposure: false,
+            histogram: false,
+            temporal: false,
+            motion: false,
+            fxaa: false,
+            ..maximal(RenderMode::Raster, path)
+        };
+        let expected = [passes, &["occlusion_cull", "tonemap"]].concat();
+        assert_eq!(names(&config), expected, "{path:?}");
+        let kind = FrameKind {
+            mode: RenderMode::Raster,
+            path,
+            temporal: false,
+            fxaa: false,
+            fog: false,
+            lit: false,
+        };
+        let recorded = plan(&config).expect("compiles").passes;
+        for timed in TimedPass::ALL {
+            let shadows = timed == TimedPass::PunctualShadows;
+            assert!(
+                shadows || times(&recorded, timed) == records(timed, kind),
+                "{path:?}: {timed:?}"
+            );
+        }
     }
 }
 

@@ -2,6 +2,7 @@ import ambient;
 import brdf;
 import cascade_visibility;
 import cloud_shadow;
+__exported import debug_view;
 import fog;
 __exported import frame_sun;
 import gtao;
@@ -47,6 +48,22 @@ float shadow_visibility(float3 worldPos, float3 n, float nDotL)
     FrameCascadeMap map;
     return cascaded_visibility(map, worldPos, viewDepth, frame.cascade_splits.xy, count, n, nDotL, radius,
         frame.shadow_bias_scale.w);
+}
+
+// The debug view this frame shows, DEBUG_VIEW_OFF for the lit picture.
+uint frame_debug_view()
+{
+    return uint(frame.debug_view.x);
+}
+
+// What this frame's debug view shows of a surface as the G-buffer hands it over, so both raster paths agree.
+float3 frame_debug_color(SurfacePoint s)
+{
+    float viewDepth = dot(s.position - frame.camera_position.xyz, frame.shadow_view_dir.xyz);
+    int count = clamp(int(frame.shadow_params.x), 0, CASCADE_COUNT);
+    FrameCascadeMap map;
+    CascadeSearch found = find_cascade(map, s.position, viewDepth, frame.cascade_splits.xy, count);
+    return debug_view_color(frame_debug_view(), s, viewDepth, frame.debug_view.y, found.cascade);
 }
 
 // The sky's share the clouds let through to a surface, exactly 1 without them.

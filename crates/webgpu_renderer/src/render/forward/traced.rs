@@ -62,10 +62,15 @@ pub(super) struct FrameKind {
     pub(super) fxaa: bool,
     /// The fog's volume is filled.
     pub(super) fog: bool,
+    /// The frame shows the lit picture and no debug view.
+    pub(super) lit: bool,
 }
 
 /// Whether a frame of `kind` records `pass`, with its other optional passes on.
 pub(super) fn records(pass: TimedPass, kind: FrameKind) -> bool {
+    if !kind.lit && belongs_to_light(pass) {
+        return false;
+    }
     match (kind.mode, pass) {
         (_, TimedPass::Fxaa) => kind.fxaa,
         (_, TimedPass::Temporal) => kind.temporal,
@@ -91,6 +96,22 @@ pub(super) fn records(pass: TimedPass, kind: FrameKind) -> bool {
     }
 }
 
+/// Whether only a lit picture needs `pass`.
+fn belongs_to_light(pass: TimedPass) -> bool {
+    matches!(
+        pass,
+        TimedPass::Histogram
+            | TimedPass::ExposureReduce
+            | TimedPass::Bloom
+            | TimedPass::Ssao
+            | TimedPass::CloudShadow
+            | TimedPass::Clouds
+    )
+}
+
+/// Why a traced pick rasters while a debug view is on.
+const DEBUG_VIEW_RASTERS: &str = "a debug view is drawn by the rasteriser";
+
 impl ForwardRenderer {
     /// The scene the traced modes build from, the one [`Self::upload_scene`] took; kept until the next upload.
     pub fn set_trace_source(&mut self, scene: Arc<CpuScene>) {
@@ -109,7 +130,8 @@ impl ForwardRenderer {
         &mut self.tracer
     }
 
-    /// What a frame draws: the picked traced mode once its scene is on the GPU and its accumulation fits, raster otherwise.
+    /// What a frame draws: the picked traced mode once its scene is on the GPU and its accumulation fits, raster otherwise
+    /// and under a debug view.
     pub fn drawn_mode(&self) -> RenderMode {
         if self.tracer.gpu_scene().is_some() && self.traced_fallback().is_none() {
             self.render_mode
@@ -118,10 +140,14 @@ impl ForwardRenderer {
         }
     }
 
-    /// Why a traced pick whose scene is ready rasters anyway: this output's accumulation does not fit the device.
+    /// Why a traced pick whose scene is ready rasters anyway: a debug view is on, or this output's accumulation does not
+    /// fit the device.
     pub fn traced_fallback(&self) -> Option<String> {
         if !self.render_mode.is_traced() || self.tracer.gpu_scene().is_none() {
             return None;
+        }
+        if self.debug_view.is_on() {
+            return Some(DEBUG_VIEW_RASTERS.to_owned());
         }
         accumulation_bytes(self.targets.size, self.traced.accumulation_limit).err()
     }
@@ -175,6 +201,7 @@ impl ForwardRenderer {
             temporal: self.temporal_runs(),
             fxaa: self.fxaa_filters(mode.is_traced()),
             fog: self.fog_is_shadowed(),
+            lit: !self.debug_view.is_on(),
         };
         if self.traced.timed_as.replace(kind) == Some(kind) {
             return;
@@ -437,6 +464,10 @@ impl ForwardRenderer {
 
     /// Logs once per output size that a traced pick rasters because its accumulation does not fit.
     fn log_traced_fallback(&mut self) {
+        // A debug view is the user's own pick, which the editor explains.
+        if self.debug_view.is_on() {
+            return;
+        }
         let Some(why) = self.traced_fallback() else {
             return;
         };
