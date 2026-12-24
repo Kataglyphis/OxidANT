@@ -30,6 +30,10 @@ const SOURCES: &[(&str, &str)] = &[
         include_str!("../src/render/forward/culling.rs"),
     ),
     (
+        "render/forward/debug_lines.rs",
+        include_str!("../src/render/forward/debug_lines.rs"),
+    ),
+    (
         "render/forward/deferred.rs",
         include_str!("../src/render/forward/deferred.rs"),
     ),

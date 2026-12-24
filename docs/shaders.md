@@ -263,6 +263,10 @@ up to half a pixel beside its face, whose depth would hide it at a slant. WebGPU
 faces take one: a wireframe draws them one pixel's depth further back (`FACES_BACK`).
 `crates/webgpu_renderer/tests/debug_view.rs` holds every view to stated codes.
 
+`shaders/debug_lines/debug_lines.slang` draws the debug lines in both renderers. `kataglyphis_render_core::debug_lines`
+collects them on the CPU and hands over their ends in clip space, so the shader binds nothing. Each renderer draws the
+buffer twice, last in the scene's pass: whole where the line lies before the depth buffer, a fifth where it lies behind.
+
 `shaders/common/contact_shadow.slang` finds the shadows the maps' texels are too coarse for, where things touch. From each
 surface `ssao.slang` walks `ShadowSettings::contact` scene units towards the sun over the depth (`contact_visibility`). A
 sample behind the visible surface hides the sun, unless it lies so far behind that light passes. The blur and the upsample

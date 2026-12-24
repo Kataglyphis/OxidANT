@@ -141,6 +141,7 @@ impl ForwardRenderer {
     pub(super) fn reset_scene_state(&mut self, scene: &CpuScene) {
         self.primitives.clear();
         self.wireframe.forget_scene();
+        self.lines.forget_scene();
         self.restart_temporal();
         // A cached bundle references buffers that are about to be dropped.
         self.shadow.caster_bundles = None;

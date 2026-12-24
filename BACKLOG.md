@@ -120,10 +120,6 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       per step instead of rebuilding each user's group 0 (`rebind_primitives`); (e) a GPU test that the two paths
       render identical frames. Guard: `tests/texture_streaming.rs`.
 
-- [ ] **Free debug lines** (S, ★). Plan N5's last part: 3D lines over the scene for its bounds, the lights and the shadow
-      cascades. The debug views and the wireframe are done; `render/forward/wireframe.rs` has the line pipeline to start
-      from. Done when each kind has a switch in the Renderer tab's DEBUG section and a rendered golden.
-
 - [ ] **Persist a pipeline cache in the native viewer, if it pays** (S, ★). Plan X16. Measure a cold against a warm
       start on Vulkan first (RX 9070 XT, lavapipe): drivers keep their own shader caches, and naga's parse and SPIR-V
       emission run at every start regardless. If it pays: `wgpu::Features::PIPELINE_CACHE` where offered, one

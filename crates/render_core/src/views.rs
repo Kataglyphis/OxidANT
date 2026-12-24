@@ -94,6 +94,24 @@ impl ViewMode {
     }
 }
 
+/// What a model's file goes by, in both editors and for its views: its folder and its stem, such as `Dinosaurs/dinosaurs`.
+pub fn scene_name(path: &str) -> String {
+    // Split by hand: the C++ engine's Windows scans hold both slashes, and `Path` knows only its own system's.
+    let mut parts = path
+        .rsplit(['/', '\\'])
+        .filter(|part| !part.is_empty() && *part != ".");
+    let file = parts.next().unwrap_or_default();
+    let stem = match file.rfind('.') {
+        Some(dot) if dot > 0 => &file[..dot],
+        _ => file,
+    };
+    // A drive and the way up are places, not names.
+    match parts.next() {
+        Some(folder) if folder != ".." && !folder.ends_with(':') => format!("{folder}/{stem}"),
+        _ => stem.to_owned(),
+    }
+}
+
 /// What a scene's views are filed under: its name in lower case without a model's extension, a dash for what is no
 /// letter or digit.
 pub fn file_stem(scene: &str) -> String {
@@ -465,6 +483,34 @@ pub(crate) mod tests {
             assert_eq!(ViewMode::named(mode.name()), Some(mode));
         }
         assert_eq!(ViewMode::named("Forward"), None);
+    }
+
+    #[test]
+    fn a_scene_goes_by_its_files_folder_and_stem_wherever_the_file_lies() {
+        for (path, name) in [
+            ("Models/Dinosaurs/dinosaurs.obj", "Dinosaurs/dinosaurs"),
+            ("Models/plane.obj", "Models/plane"),
+            ("Models/A/B/c.gltf", "B/c"),
+            (
+                "/tmp/some folder/The Arena.v2.glb",
+                "some folder/The Arena.v2",
+            ),
+            // Windows' own, and a scan that mixes both slashes.
+            ("C:\\scenes\\arena.obj", "scenes/arena"),
+            ("Models\\Dinosaurs/dinosaurs.obj", "Dinosaurs/dinosaurs"),
+            ("Models//.//plane.obj", "Models/plane"),
+            // No folder to name.
+            ("cube.glb", "cube"),
+            ("./cube.glb", "cube"),
+            ("../cube.glb", "cube"),
+            ("/cube.glb", "cube"),
+            ("C:\\cube.glb", "cube"),
+            // No extension, and nothing at all.
+            ("Models/.hidden", "Models/.hidden"),
+            ("", ""),
+        ] {
+            assert_eq!(scene_name(path), name, "{path}");
+        }
     }
 
     #[test]

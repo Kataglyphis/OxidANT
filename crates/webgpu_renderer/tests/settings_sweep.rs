@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use glam::Vec3;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::debug_lines::LineSets;
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_webgpu_renderer::render::clouds::CloudSettings;
@@ -203,6 +204,7 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
         } else {
             rng.pick(&DebugView::ALL)
         },
+        debug_lines: LineSets(rng.pick(&[0, 1, 2, 4, 8, 15])),
         temporal: rng.pick(&[false, true]),
         fxaa: rng.pick(&[FxaaMode::Off, FxaaMode::Deferred, FxaaMode::Always]),
         bloom_strength: rng.unit(),

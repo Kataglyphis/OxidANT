@@ -2,6 +2,7 @@
 //! controls, the WebGPU renderer's post and culling settings, the debug views, then the adapter.
 
 use egui::{vec2, Button, ComboBox, Label, Ui};
+use kataglyphis_render_core::debug_lines::LineSet;
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::hdr_display::{HdrSettings, PAPER_WHITE_RANGE, PEAK_RANGE};
 
@@ -450,6 +451,20 @@ fn debug_view(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             ui,
             "Without light, sky, clouds, fog, bloom, exposure, tonemapper and temporal AA or FXAA.",
         );
+    }
+    debug_lines(ui, cx);
+}
+
+/// Lines over whatever the scene shows, each kind with its own switch.
+fn debug_lines(ui: &mut Ui, cx: &mut EditorContext<'_>) {
+    let sets = &mut cx.settings.debug_lines;
+    for set in LineSet::ALL {
+        let mut on = sets.has(set);
+        property_row(ui, set.label(), Some(set.hint()), |ui| toggle(ui, &mut on));
+        *sets = sets.with(set, on);
+    }
+    if sets.any() && cx.stats.drawn_mode.is_traced() {
+        muted_wrapped(ui, "The traced modes show no lines.");
     }
 }
 

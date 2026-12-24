@@ -13,6 +13,22 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-25, debug lines)
+
+- **Four kinds of lines over the scene**, each with a switch in the Renderer tab's DEBUG section, all off by default: the
+  scene's and each part's box, how far the lights reach, what the shadow cascades cover, and the culling frustum.
+- The culling frustum's switch holds the view that culls. The camera moves on, and what that view leaves out is gone.
+- A line keeps its colour before the scene and a fifth of it behind. It has the same brightness at any exposure. The
+  traced modes show none. Off, not a byte of the picture changes.
+- `kataglyphis_render_core::debug_lines` collects them for both renderers, and the bridge's `debug_lines` hands them to the
+  C++ engine. `shaders/debug_lines` draws them.
+
+### Changed (2026-12-25, one name for a scene)
+
+- **A scene goes by its file's folder and name in both renderers**, in the editor's title and for its views:
+  `kataglyphis_render_core::views::scene_name`. A file in `Models/` itself was `plane` and is `Models/plane`. One nested
+  deeper was `A/B/c` and is `B/c`. Views saved under such an old name need their file renamed.
+
 ### Fixed (2026-12-25, the web demo's app icon)
 
 - An installed demo fills Android's icon shape: `icon-maskable-512.png` has a full tile with the gear inside the safe

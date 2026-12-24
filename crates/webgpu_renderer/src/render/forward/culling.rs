@@ -223,7 +223,7 @@ impl ForwardRenderer {
             None => OcclusionSource::None,
         };
         let frame = CullFrame {
-            camera: view.view_proj,
+            camera: view.culling,
             cascades: &self.shadow.cascade_matrices[..cascades],
             eye: view.eye,
             occlusion_eye: measured.map_or(view.eye, |m| m.eye),

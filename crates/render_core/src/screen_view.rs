@@ -7,6 +7,14 @@ use crate::ray::Ray;
 /// How near the eye a line is cut off, in shares of its own reach.
 const NEAREST: f32 = 1e-3;
 
+/// Which corners of a box its twelve edges join, x turning fastest, then y.
+pub(crate) fn box_edges() -> impl Iterator<Item = (usize, usize)> {
+    [1usize, 2, 4].into_iter().flat_map(|bit| {
+        let from = (0..8).filter(move |corner| corner & bit == 0);
+        from.map(move |corner| (corner, corner | bit))
+    })
+}
+
 /// A camera over a rectangle of `size` points, whose origin is the upper left corner with y down, as both editors count.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScreenView {
@@ -88,11 +96,7 @@ impl ScreenView {
 
     /// The edges of a box given by its corners, x turning fastest, then y.
     pub fn box_lines(&self, corners: &[Vec3; 8]) -> Vec<[Vec2; 2]> {
-        let edges = [1usize, 2, 4].into_iter().flat_map(|bit| {
-            let from = (0..8).filter(move |corner| corner & bit == 0);
-            from.map(move |corner| (corner, corner | bit))
-        });
-        edges
+        box_edges()
             .filter_map(|(from, to)| self.line(corners[from], corners[to]))
             .collect()
     }

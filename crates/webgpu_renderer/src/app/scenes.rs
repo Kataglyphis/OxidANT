@@ -237,7 +237,7 @@ impl StudioApp {
         let entry = outcome.entry.and_then(|row| self.scene.library.entry(row));
         self.model = Some(match entry {
             Some(entry) => ModelSource {
-                name: entry.display.clone(),
+                name: entry.scene_name(),
                 path: entry.location.clone(),
             },
             None => ModelSource {

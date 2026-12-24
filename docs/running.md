@@ -297,6 +297,11 @@ A debug view, from the Renderer tab's DEBUG section, shows one value of the surf
 picture. The values are as stored, so a pixel can be read off: 128 is a roughness of 0.5. The background is black. A
 traced mode rasters meanwhile. The wireframe draws blended surfaces such as glass without faces, so what lies behind them
 shows. `headless_render --debug-view NAME` writes the same picture to a file.
+Four switches below it draw lines over the scene. "Boxes" is the scene's box in white and each part's in blue. "Light
+ranges" is a ball for a point light and a cone for a spot, in amber. A light without a range gets a small star. "Cascade
+boxes" is what each shadow map covers: red, green, blue, the finest first. "Culling frustum" holds the view that culls
+where the camera stands and shows it in magenta. Move on, and what it leaves out is gone. Switch it off to let go. A line
+behind something is faint. The traced modes show none.
 The profiler's Memory tab shows what this renderer holds on the GPU, as wgpu's allocator reports it on Vulkan
 and Direct3D 12, and the largest labels. "Pass targets" are the textures that a frame's passes share. wgpu tells neither
 the card's size nor what other programs hold. A browser and Metal report nothing, so there only the pass targets show.
@@ -306,7 +311,8 @@ hides them. The Edit menu takes changes of the settings back and makes them agai
 is no such change, and loading a scene starts the list anew.
 
 "Save this view" in the Camera tab keeps the camera, the sun and the render mode. The file is `views/<scene>.json` below
-the working directory. In a browser it is the page's storage. A row shows its view again. "Fly through" moves the camera
+the working directory. A scene goes by its file's folder and name, such as `Sponza/Sponza`. In a browser it is the
+page's storage. A row shows its view again. "Fly through" moves the camera
 from view to view, and moving it yourself ends the flight. You may edit the file: rename a view, or leave out its sun or
 its mode. `seconds` is how long the flight takes to reach a view.
 

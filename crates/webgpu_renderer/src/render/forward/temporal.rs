@@ -2,6 +2,7 @@
 
 use glam::{Mat4, Vec4};
 use kataglyphis_render_core::atmosphere::FarAir;
+use kataglyphis_render_core::debug_lines::LineSets;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::temporal::{mip_bias, TemporalView};
 
@@ -39,6 +40,8 @@ struct Drawn {
     trace: TraceSettings,
     /// How many draws the last read-back occlusion cull hid: one that it lets back in changes the picture.
     hidden: u32,
+    /// The switch that holds the culling view also changes what is there.
+    lines: LineSets,
     /// Changes in place: [`TemporalState::scene`], and the traced scene's generation.
     scene: (u64, u64),
 }
@@ -156,6 +159,7 @@ impl ForwardRenderer {
             seen: self.sky_visibility_uniforms(),
             trace: self.trace_settings,
             hidden: considered.saturating_sub(drawn),
+            lines: self.debug_lines,
             scene: (self.temporal_state.scene, self.tracer.generation()),
         }
     }

@@ -3,6 +3,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::cloud_pass::CloudPipelines;
+use super::debug_lines::LinePipelines;
 use super::deferred::DeferredResources;
 use super::fog::FogPipeline;
 use super::main_pass::{self, ForwardPipelineSet};
@@ -39,11 +40,12 @@ pub struct ShaderSources<'a> {
     pub motion: &'a str,
     pub histogram: &'a str,
     pub depth_resolve: &'a str,
+    pub debug_lines: &'a str,
 }
 
 impl ShaderSources<'static> {
     /// The files under `src/shaders/`, in field order, as a hot reload watches them.
-    pub const FILES: [&'static str; 16] = [
+    pub const FILES: [&'static str; 17] = [
         "forward.wgsl",
         "sky.wgsl",
         "cloud_march.wgsl",
@@ -60,6 +62,7 @@ impl ShaderSources<'static> {
         "motion.wgsl",
         "histogram.wgsl",
         "depth_resolve.wgsl",
+        "debug_lines.wgsl",
     ];
 
     /// The WGSL this crate was built with.
@@ -82,14 +85,15 @@ impl ShaderSources<'static> {
             motion: include_str!("../../shaders/motion.wgsl"),
             histogram: include_str!("../../shaders/histogram.wgsl"),
             depth_resolve: include_str!("../../shaders/depth_resolve.wgsl"),
+            debug_lines: include_str!("../../shaders/debug_lines.wgsl"),
         }
     }
 }
 
 impl<'a> ShaderSources<'a> {
     /// The sources of [`ShaderSources::FILES`], read in that order.
-    pub fn from_files(files: &'a [String; 16]) -> Self {
-        let [forward, sky, cloud_march, cloud_noise, fog_volume, traced, trace_resolve, denoise_passes, tonemap, fxaa, bloom, ssao, taa, motion, histogram, depth_resolve] =
+    pub fn from_files(files: &'a [String; 17]) -> Self {
+        let [forward, sky, cloud_march, cloud_noise, fog_volume, traced, trace_resolve, denoise_passes, tonemap, fxaa, bloom, ssao, taa, motion, histogram, depth_resolve, debug_lines] =
             files.each_ref().map(String::as_str);
         Self {
             forward,
@@ -108,6 +112,7 @@ impl<'a> ShaderSources<'a> {
             motion,
             histogram,
             depth_resolve,
+            debug_lines,
         }
     }
 }
@@ -125,6 +130,7 @@ struct SceneReload {
     upright: ForwardPipelineSet,
     prepass: ForwardPipelineSet,
     wires: WirePipelines,
+    lines: LinePipelines,
     shadow: shadow::ShadowPipelines,
     sky: wgpu::RenderPipeline,
     deferred: DeferredResources,
@@ -187,6 +193,7 @@ impl ForwardRenderer {
         );
         // Even before a wireframe was drawn: its pipelines are built lazily, outside any error scope.
         let wires = WirePipelines::new(device, &shader, &self.main.layout);
+        let lines = LinePipelines::new(device, sources.debug_lines);
         let shadow = shadow::ShadowPipelines::new(
             device,
             &shader,
@@ -215,6 +222,7 @@ impl ForwardRenderer {
             upright,
             prepass,
             wires,
+            lines,
             shadow,
             sky,
             deferred,
@@ -254,6 +262,7 @@ impl ForwardRenderer {
         self.main.mirrored = None;
         self.main.prepass_mirrored = None;
         self.wireframe.replace_pipelines(scene.wires);
+        self.lines.replace_pipelines(scene.lines);
         self.main.shader = scene.shader;
         self.shadow.pipelines = scene.shadow;
         // The cached bundles still hold the old shadow pipelines.
