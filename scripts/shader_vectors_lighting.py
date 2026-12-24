@@ -1,6 +1,7 @@
 """The shadow, lighting and sky modules' cases and evaluations for generate-shader-vectors.py: cascade_visibility,
 punctual_shadow, surface_lighting, gbuffer, cloud_upsample and drawn_sky."""
 import shader_model as sm
+import shader_model_layers as la
 import shader_model_lighting as sl
 from shader_vector_format import (
     CHAINED,
@@ -63,6 +64,7 @@ def evaluate_punctual_shadow(i: Values) -> dict[str, list[float]]:
 
 
 def evaluate_surface_lighting(i: Values) -> dict[str, list[float]]:
+    layers = la.material_layers(sm.Vec(*i["lobes"]), sm.vec3(i["vertex_normal"]))
     return {
         "surface_reflectance": flat(
             sl.surface_reflectance(sm.vec3(i["albedo"]), one(i, "metallic"), sm.Vec(*i["dielectric"]))),
@@ -71,6 +73,11 @@ def evaluate_surface_lighting(i: Values) -> dict[str, list[float]]:
             sm.vec3(i["ambient"]), sm.vec3(i["emissive"]))),
         "screen_space_occlusion": flat(sl.screen_space_occlusion(
             one(i, "occlusion"), one(i, "occlusion_strength"), word(i, "blended") != 0)),
+        "no_layers": [0.0, 0.0],
+        "has_layers.none": [0],
+        "has_layers": flat(la.has_layers(layers)),
+        "material_layers": flat(layers.coat, layers.coat_roughness),
+        "material_layers.coat_normal": flat(layers.coat_normal),
     }
 
 
@@ -90,6 +97,7 @@ def evaluate_gbuffer(i: Values) -> dict[str, list[float]]:
         "gbuffer_unpack.material": flat(stored.w, one(i, "roughness"), one(i, "occlusion")),
         "gbuffer_unpack.emissive": flat(emissive),
         "gbuffer_unpack.dielectric": flat(sl.unpack_dielectric(sl.pack_dielectric(dielectric))),
+        "gbuffer_unpack.layers": [0],
     }
 
 
@@ -191,7 +199,8 @@ def surface_lighting_cases() -> list[tuple[str, Values]]:
     base: Values = {
         "albedo": [0.8, 0.2, 0.1], "metallic": [0.0], "dielectric": [0.04, 0.04, 0.04, 1.0], "sun": [1.5, 1.2, 0.9], "visibility": [0.25],
         "strength": [1.0], "punctual": [0.1, 0.2, 0.05], "ambient": [0.05, 0.06, 0.08], "emissive": [0.0, 0.0, 0.0],
-        "occlusion": [0.4], "occlusion_strength": [0.7], "blended": [0],
+        "occlusion": [0.4], "occlusion_strength": [0.7], "blended": [0], "lobes": [0.0, 0.0, 0.0, 0.0],
+        "vertex_normal": [0.0, 1.0, 0.0],
     }
     rows: list[tuple[str, Values]] = [
         ("a dielectric in a quarter of the sun's light", {}),
@@ -210,6 +219,8 @@ def surface_lighting_cases() -> list[tuple[str, Values]]:
         ("SSAO strength 0 leaves the ambient whole", {"occlusion": [0.1], "occlusion_strength": [0.0]}),
         ("SSAO strength 1 takes the occlusion as it is", {"occlusion": [0.25], "occlusion_strength": [1.0]}),
         ("a BLEND surface takes no SSAO: its texel is the surface behind", {"blended": [1]}),
+        ("a coat with a roughness of its own", {"lobes": [0.75, 0.3, 0.0, 0.0], "vertex_normal": unit(0.3, 0.8, 0.2)}),
+        ("a smooth coat takes the roughness floor", {"lobes": [1.0, 0.0, 0.0, 0.0]}),
         ("an occlusion and strength past their range saturate", {"occlusion": [1.5], "occlusion_strength": [2.0]}),
     ]
     draw = Draw(13)
@@ -336,9 +347,11 @@ MODULES = [
         "shadowed", "unshadowed", "x face", "y face", "z face", "beyond the far plane", "near the pole"}),
     Module("surface_lighting", ports(
         "albedo:3 metallic dielectric:4 sun:3 visibility strength punctual:3 ambient:3 emissive:3 occlusion occlusion_strength "
-        "blended/u32"), [
+        "blended/u32 lobes:4 vertex_normal:3"), [
         out("surface_reflectance", 4, SMOOTH),
         out("surface_lighting", 3, CHAINED), out("screen_space_occlusion", 1, SMOOTH),
+        out("no_layers", 2, SMOOTH), out("has_layers.none", 1), out("has_layers", 1),
+        out("material_layers", 2, SMOOTH), out("material_layers.coat_normal", 3, SMOOTH),
     ], evaluate_surface_lighting, surface_lighting_cases(), {"capped at HDR_MAX", "blended", "saturated"}),
     Module("gbuffer", ports(
         "position:3 n:3 albedo:3 metallic roughness occlusion emissive:3 dielectric:4 unlit/u32 stored:4"), [
@@ -348,6 +361,7 @@ MODULES = [
         out("gbuffer_unpack.position", 3, SMOOTH), out("gbuffer_unpack.n", 3, SMOOTH),
         out("gbuffer_unpack.albedo", 3, SMOOTH), out("gbuffer_unpack.material", 3, SMOOTH),
         out("gbuffer_unpack.emissive", 3, SMOOTH), out("gbuffer_unpack.dielectric", 4, SMOOTH),
+        out("gbuffer_unpack.layers", 1),
     ], evaluate_gbuffer, gbuffer_cases(), {"unlit", "lit", "zero vector"}),
     Module("cloud_upsample", ports(
         "pixel:2/i32 texel:2/i32 half_size:2/i32 depth_size:2/i32 spot:2/i32 spot_depth rest_depth scale"), [

@@ -44,6 +44,8 @@ pub mod ffi {
         roughness: f32,
         /// What a dielectric reflects: rgb head on, a at grazing angles.
         dielectric: [f32; 4],
+        /// The row `material_layers` in surface_lighting.slang reads: clearcoat, its roughness, two numbers still free.
+        lobes: [f32; 4],
         alpha_cutoff: f32,
         normal_scale: f32,
         base_uv_row0: [f32; 3],
@@ -790,6 +792,7 @@ fn material(m: FlatMaterial) -> ffi::GltfMaterial {
         metallic: m.metallic,
         roughness: m.roughness,
         dielectric: m.dielectric,
+        lobes: m.lobes,
         alpha_cutoff: m.alpha_cutoff,
         normal_scale: m.normal_scale,
         base_uv_row0: m.base_uv[0],
@@ -1100,6 +1103,18 @@ mod tests {
         );
         assert_eq!(material.uv1_slot_mask, 0b1_0000, "occlusion is bit 4");
         assert_eq!(model.materials.last().unwrap().occlusion_texture, -1);
+    }
+
+    #[test]
+    fn a_materials_layers_cross_in_the_shaders_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let extra = r#","extensionsUsed":["KHR_materials_clearcoat"],"materials":[{"extensions":{
+            "KHR_materials_clearcoat":{"clearcoatFactor":0.75,"clearcoatRoughnessFactor":0.25}}}]"#;
+        let model = load_gltf_flat(&triangle(dir.path(), "", "", extra));
+        assert!(model.ok, "{}", model.error);
+        assert_eq!(model.materials[0].lobes, [0.75, 0.25, 0.0, 0.0]);
+        let plain = load_gltf_flat(&asset("cube_basisu.gltf"));
+        assert_eq!(plain.materials[0].lobes, [0.0; 4], "no extension, no layers");
     }
 
     #[test]

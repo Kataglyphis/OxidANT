@@ -1,0 +1,129 @@
+//! The KHR_materials extensions gltf 1.4.1 has no type for, read from their JSON: factors only, no textures.
+
+use gltf::json::Value;
+
+use crate::scene::MaterialLayers;
+
+const CLEARCOAT: &str = "KHR_materials_clearcoat";
+
+/// The extensions read here, which a file may name as required.
+pub(crate) const EXTENSIONS: [&str; 1] = [CLEARCOAT];
+
+/// One extension of one material.
+struct Extension<'a> {
+    material: &'a str,
+    name: &'static str,
+    value: &'a Value,
+}
+
+impl<'a> Extension<'a> {
+    fn of(material: &'a gltf::Material, name: &'static str) -> Option<Self> {
+        Some(Self {
+            material: material.name().unwrap_or("unnamed"),
+            name,
+            value: material.extension_value(name)?,
+        })
+    }
+
+    /// The factor `member`, held in 0 to 1; 0, glTF's default for all of these, when it is absent or no number.
+    fn factor(&self, member: &str) -> f32 {
+        self.value.get(member).map_or(0.0, |value| self.held(member, value))
+    }
+
+    fn held(&self, member: &str, value: &Value) -> f32 {
+        let given = value.as_f64();
+        let held = given.unwrap_or(0.0).clamp(0.0, 1.0);
+        if given != Some(held) {
+            log::warn!(
+                "material {:?}: {}'s {member} is {value}, not a number from 0 to 1; {held} draws",
+                self.material,
+                self.name
+            );
+        }
+        held as f32
+    }
+
+    /// Says which of `textures` the file has and the renderers leave out.
+    fn report_unread(&self, textures: &[&str]) {
+        let unread: Vec<&str> = textures
+            .iter()
+            .copied()
+            .filter(|texture| self.value.get(texture).is_some())
+            .collect();
+        if !unread.is_empty() {
+            log::warn!(
+                "material {:?}: {}'s {} not read, only the factors",
+                self.material,
+                self.name,
+                unread.join(" and ") + if unread.len() == 1 { " is" } else { " are" }
+            );
+        }
+    }
+}
+
+/// What the extensions lay on `material`; an unlit one has no layers, as KHR_materials_unlit takes the whole surface.
+pub(crate) fn material_layers(material: &gltf::Material) -> MaterialLayers {
+    let mut layers = MaterialLayers::NONE;
+    if material.unlit() {
+        return layers;
+    }
+    if let Some(coat) = Extension::of(material, CLEARCOAT) {
+        layers.clearcoat = coat.factor("clearcoatFactor");
+        layers.clearcoat_roughness = coat.factor("clearcoatRoughnessFactor");
+        coat.report_unread(&[
+            "clearcoatTexture",
+            "clearcoatRoughnessTexture",
+            "clearcoatNormalTexture",
+        ]);
+    }
+    layers
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The layers of one material whose members are `json`, through the loader's own parse.
+    fn layers_of(json: &str) -> MaterialLayers {
+        let document = format!(
+            r#"{{"asset":{{"version":"2.0"}},"extensionsUsed":["{CLEARCOAT}"],
+            "extensionsRequired":["{CLEARCOAT}"],"materials":[{json}]}}"#
+        );
+        let parsed = crate::gltf_images::parse(document.as_bytes()).expect("the file loads");
+        let material = parsed.document.materials().next().expect("one material");
+        material_layers(&material)
+    }
+
+    #[test]
+    fn a_clearcoat_is_read_by_its_factors() {
+        assert_eq!(layers_of("{}"), MaterialLayers::NONE);
+        let coated = layers_of(
+            r#"{"extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":0.75,"clearcoatRoughnessFactor":0.25,
+            "clearcoatTexture":{"index":0}}}}"#,
+        );
+        assert_eq!((coated.clearcoat, coated.clearcoat_roughness), (0.75, 0.25));
+        // glTF's defaults: the bare extension lays no coat.
+        let bare = layers_of(r#"{"extensions":{"KHR_materials_clearcoat":{}}}"#);
+        assert_eq!(bare, MaterialLayers::NONE);
+    }
+
+    #[test]
+    fn a_factor_out_of_range_is_held_and_one_that_is_no_number_is_the_default() {
+        let wild = layers_of(
+            r#"{"extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":1e300,"clearcoatRoughnessFactor":-2}}}"#,
+        );
+        assert_eq!((wild.clearcoat, wild.clearcoat_roughness), (1.0, 0.0));
+        let words = layers_of(
+            r#"{"extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":"much","clearcoatRoughnessFactor":null}}}"#,
+        );
+        assert_eq!(words, MaterialLayers::NONE);
+    }
+
+    #[test]
+    fn an_unlit_material_has_no_layers() {
+        let unlit = layers_of(
+            r#"{"extensions":{"KHR_materials_unlit":{},"KHR_materials_clearcoat":{"clearcoatFactor":1}}}"#,
+        );
+        assert_eq!(unlit, MaterialLayers::NONE);
+    }
+}

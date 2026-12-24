@@ -1708,6 +1708,17 @@ fn the_index_of_refraction_and_the_specular_factors_reach_the_flat_material() {
     }
 }
 
+/// The KHR_materials extensions that lie on a material, in the row the shaders of both engines read.
+#[test]
+fn a_materials_layers_reach_the_flat_material() {
+    let model = flat_with(
+        r#","extensionsUsed":["KHR_materials_clearcoat"],"materials":[{},
+        {"extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":0.75,"clearcoatRoughnessFactor":0.25}}}]"#,
+    );
+    let lobes: Vec<[f32; 4]> = model.materials.iter().map(|m| m.lobes).collect();
+    assert_eq!(lobes[..2], [[0.0; 4], [0.75, 0.25, 0.0, 0.0]]);
+}
+
 #[test]
 fn material_factors_reach_the_flat_material() {
     let extra = format!(

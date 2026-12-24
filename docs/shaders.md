@@ -381,6 +381,28 @@ rays around it.
 A reflectance is four numbers: rgb head on, a at grazing angles. `KHR_materials_ior` and `KHR_materials_specular`
 set a dielectric's (`scene::dielectric_reflectance`), which is 4 % and 1 without them.
 
+### Layered materials
+
+Three modules shade what the `KHR_materials` extensions lay on a surface. `surface_lighting.slang` holds the
+`SurfaceLayers` a material's row gives. `layered_brdf.slang` lights them, and `ambient.slang`'s `layered_ambient` gives
+each layer its share of the sky. `layered_bounce.slang` samples them in the path tracers. A surface without layers takes
+the same numbers as before from each of them. `scene::MaterialLayers` is the row, read by `kataglyphis_assets` from the
+factors alone. A layer's textures are reported in the log and not drawn: they would need more texture bindings than the
+material has.
+
+Clearcoat (`KHR_materials_clearcoat`) is a second GGX lobe of a plain dielectric with its own roughness. It follows
+the smooth vertex normal, because the material's normal map belongs to the surface below. `coat_albedo` is what it
+reflects of a uniform sky towards the viewer. The base and its emission keep `1 - coat_albedo`, so a coated white surface
+still returns the whole sky. Like the diffuse term's `1 - E_spec`, that share looks at the viewer's angle only.
+
+A path-traced bounce picks one lobe, the coat's, the base's GGX or the cosine lobe, by its share of the light, at least
+one in ten each. The density counts all three.
+
+The G-buffer has no room for layers: a pixel already takes all 32 bytes WebGPU allows. The deferred path writes a
+layered surface like any other, for its depth and what screen-space passes read. The lighting pass then draws it once
+more with forward's own `fs_main`, over its own depth. So both paths shade it with the same code. A layered pixel is lit
+twice, and one without layers costs nothing more.
+
 `shaders/common/brdf.slang` compensates the GGX lobe's lost multiple scattering (Turquin 2019):
 the specular term is scaled by `1 + f0 (1 / E_ss - 1)`, and the diffuse term takes
 `1 - E_spec(mu)` of the light, not `1 - F`, keeping `1 - metallic`. A white surface then
@@ -444,7 +466,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise` and `thin_lens` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `layered_brdf`, `layered_bounce`, `denoise` and `thin_lens` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

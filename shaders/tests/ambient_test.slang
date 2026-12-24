@@ -1,6 +1,8 @@
 import ambient;
 import kernel_vectors;
+import layered_brdf;
 import sky_visibility;
+import surface_lighting;
 
 // Every public ambient.slang function, one thread per case of vectors/ambient.json; both renderers' runners check it.
 
@@ -18,6 +20,17 @@ struct EchoMaps : IAmbientMaps
     float2 energy(float nDotV, float roughness)
     {
         return float2(0.5 * nDotV + 0.25, 0.1 * roughness);
+    }
+};
+
+// A volume whose sky opens to one side, so the vectors check that each layer looks along its own normal.
+struct SlopedVolume : ISkyVisibility
+{
+    float4 base;
+
+    float4 texel(float3 place)
+    {
+        return base + float4(0.0, 0.1, 0.2, -0.1) * place.z;
     }
 };
 
@@ -42,7 +55,19 @@ void ambient_test_main(uint3 tid : SV_DispatchThreadID)
     SkySeen seen;
     seen.diffuse = inputs.f32x3();
     seen.mirror = inputs.f32x3();
+    SlopedVolume volume;
+    volume.base = inputs.f32x4();
+    float4 lobes = inputs.f32x4();
+    float3 vertex_normal = inputs.f32x3();
     EchoMaps maps;
+    // A cube of ten units about the origin, in cells of half a unit.
+    SkyVisibilityGrid grid;
+    grid.across = float4(0.1, 0.0, 0.0, 0.5);
+    grid.up = float4(0.0, 0.1, 0.0, 0.5);
+    grid.along = float4(0.0, 0.0, 0.1, 0.5);
+    grid.extent_cell = float4(10.0, 10.0, 10.0, 0.5);
+    SurfaceLayers layers = material_layers(lobes, vertex_normal);
+    float2 toward = layers_toward(layers, n, v, roughness);
 
     VectorOutputs outputs = vector_outputs(tid.x);
     outputs.put(ambient_split_sum(irradiance, reflection, albedo, metallic, reflectance, energy));
@@ -51,4 +76,6 @@ void ambient_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(sky_ambient(maps, baked, sky_yaw, ground, n, v, albedo, metallic, roughness, reflectance, energy,
         seen));
     outputs.put(share_below_horizon(n.y, roughness));
+    outputs.put(layered_ambient(maps, baked, sky_yaw, ground, volume, grid, float3(1.0, 0.5, -2.0), n, v, albedo, metallic,
+        roughness, reflectance, toward, layers));
 }

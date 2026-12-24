@@ -20,9 +20,18 @@ void surface_lighting_test_main(uint3 tid : SV_DispatchThreadID)
     float occlusion = inputs.f32();
     float occlusionStrength = inputs.f32();
     uint blended = inputs.u32();
+    float4 lobes = inputs.f32x4();
+    float3 vertex_normal = inputs.f32x3();
 
     VectorOutputs outputs = vector_outputs(tid.x);
     outputs.put(surface_reflectance(albedo, metallic, dielectric));
     outputs.put(surface_lighting(sun, visibility, strength, punctual, ambient, emissive));
     outputs.put(screen_space_occlusion(occlusion, occlusionStrength, blended != 0u));
+    SurfaceLayers none = no_layers();
+    outputs.put(float2(none.coat, none.coat_roughness));
+    outputs.put(has_layers(none) ? 1u : 0u);
+    SurfaceLayers layers = material_layers(lobes, vertex_normal);
+    outputs.put(has_layers(layers) ? 1u : 0u);
+    outputs.put(float2(layers.coat, layers.coat_roughness));
+    outputs.put(layers.coat_normal);
 }

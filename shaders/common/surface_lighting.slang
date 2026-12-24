@@ -1,6 +1,19 @@
+import constants;
 import hdr_safe;
 
 // How both renderers' raster and deferred passes combine a surface point's lighting terms.
+
+// What the KHR_materials extensions lay on a surface: no_layers() for a caller that knows of none.
+struct SurfaceLayers
+{
+    // KHR_materials_clearcoat's factor, 0 without a coat, and the coat's own roughness.
+    float coat;
+    float coat_roughness;
+    // The smooth normal the coat follows, facing the viewer: the material's normal map bends only what lies below.
+    float3 coat_normal;
+    // ggx_energy of the coat towards the viewer, which layered_brdf.slang's layers_toward fills in.
+    float2 coat_energy;
+};
 
 // What lighting needs of a surface point, whether a forward pass sampled it or a deferred pass read it back.
 struct SurfacePoint
@@ -14,6 +27,7 @@ struct SurfacePoint
     float roughness;
     float occlusion;
     float3 emissive;
+    SurfaceLayers layers;
 };
 
 // A plain dielectric's reflectance: 4 % at normal incidence (an index of refraction of 1.5), all of it at grazing angles.
@@ -23,6 +37,32 @@ static const float4 PLAIN_DIELECTRIC = float4(0.04, 0.04, 0.04, 1.0);
 float4 surface_reflectance(float3 albedo, float metallic, float4 dielectric)
 {
     return lerp(dielectric, float4(albedo, 1.0), metallic);
+}
+
+SurfaceLayers no_layers()
+{
+    SurfaceLayers layers;
+    layers.coat = 0.0;
+    layers.coat_roughness = 0.0;
+    layers.coat_normal = float3(0.0);
+    layers.coat_energy = float2(0.0);
+    return layers;
+}
+
+// Whether anything lies on the surface; without it every path shades as it did before there were layers.
+bool has_layers(SurfaceLayers layers)
+{
+    return layers.coat > 0.0;
+}
+
+// The layers of a material's row, MaterialLayers::lobes in kataglyphis_assets, on a surface whose smooth normal is `vertex_normal`.
+SurfaceLayers material_layers(float4 lobes, float3 vertex_normal)
+{
+    SurfaceLayers layers = no_layers();
+    layers.coat = lobes.x;
+    layers.coat_roughness = max(lobes.y, MIN_ROUGHNESS);
+    layers.coat_normal = vertex_normal;
+    return layers;
 }
 
 // SSAO's factor on a surface's ambient and IBL light, never its direct light; a BLEND surface's texel lies behind it.

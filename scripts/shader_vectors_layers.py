@@ -1,0 +1,131 @@
+"""The cases and evaluations of layered_brdf and layered_bounce for generate-shader-vectors.py."""
+import shader_model as sm
+import shader_model_estimator as se
+import shader_model_layers as la
+import shader_model_lighting as sl
+from shader_vector_format import CHAINED, SMOOTH, Draw, Module, Values, flat, merged, one, out, ports, unit
+
+SURFACE = "albedo:3 metallic roughness dielectric:4"
+LAYERS = "lobes:4 vertex_normal:3"
+
+
+def layers_of(i: Values) -> la.Layers:
+    return la.material_layers(sm.Vec(*i["lobes"]), sm.vec3(i["vertex_normal"]))
+
+
+def surface_of(i: Values) -> sm.Surface:
+    albedo, metallic = sm.vec3(i["albedo"]), one(i, "metallic")
+    return sm.Surface(sm.vec3(i["n"]), sm.vec3(i["v"]), sm.vec3(i["l"]), albedo, metallic, one(i, "roughness"),
+                      sl.surface_reflectance(albedo, metallic, sm.Vec(*i["dielectric"])))
+
+
+def evaluate_layered_brdf(i: Values) -> dict[str, list[float]]:
+    s, radiance = surface_of(i), sm.vec3(i["radiance"])
+    layers, energy = la.layers_toward(layers_of(i), s.n, s.v, s.roughness)
+    return {
+        "layers_toward": flat(energy),
+        "layers_toward.coat_normal": flat(layers.coat_normal),
+        "layers_toward.coat_energy": flat(layers.coat_energy),
+        "coat_albedo": flat(la.coat_albedo(layers)),
+        "coat_transmission": flat(la.coat_transmission(layers)),
+        "layers_face": flat(la.layers_face(layers, s.n, s.l)),
+        "layered_brdf": flat(la.layered_brdf(s, radiance, layers, sampled=True)),
+        "layered_direct": flat(la.layered_direct(s, radiance, layers)),
+        "layered_sampled": flat(la.layered_sampled(s, layers)),
+    }
+
+
+BASE: Values = {
+    "n": [0.0, 1.0, 0.0], "v": unit(0.3, 0.8, 0.5), "l": unit(-0.4, 0.8, -0.2), "albedo": [0.8, 0.2, 0.1], "metallic": [0.0],
+    "roughness": [0.6], "dielectric": [0.04, 0.04, 0.04, 1.0], "lobes": [1.0, 0.2, 0.0, 0.0],
+    "vertex_normal": [0.0, 1.0, 0.0],
+}
+GOLD: Values = {"albedo": [1.0, 0.766, 0.336], "metallic": [1.0]}
+
+
+def seeded(draw: Draw) -> Values:
+    n = draw.direction()
+    return {"n": n, "v": draw.direction(n), "l": draw.direction(n), "albedo": draw.nums(0.0, 1.0),
+            "metallic": [draw.num(0.0, 1.0)], "roughness": [draw.num(0.25, 1.0)],
+            "lobes": [draw.num(0.1, 1.0), draw.num(0.25, 1.0), 0.0, 0.0], "vertex_normal": n}
+
+
+def layered_brdf_cases() -> list[tuple[str, Values]]:
+    base = BASE | {"radiance": [3.0, 2.0, 1.0]}
+    rows: list[tuple[str, Values]] = [
+        ("a smooth coat over red plastic", {}),
+        ("no coat: the base alone, by brdf_direct and brdf_sampled", {"lobes": [0.0, 0.2, 0.0, 0.0]}),
+        ("half a coat", {"lobes": [0.5, 0.2, 0.0, 0.0]}),
+        ("a rough coat over gold", {**GOLD, "roughness": [0.3], "lobes": [1.0, 0.7, 0.0, 0.0]}),
+        ("a coat of roughness 0 takes the lobe's floor", {"lobes": [1.0, 0.0, 0.0, 0.0], "l": unit(-0.2, 0.8, -0.3)}),
+        ("a grazing view: the coat keeps most of the light", {"v": unit(1.0, 0.06, 0.2)}),
+        ("a normal map bends the base and not the coat", {"n": unit(0.4, 0.8, -0.1)}),
+        ("a light only the coat faces", {"n": unit(0.8, 0.5, 0.2), "l": unit(-0.9, 0.3, 0.1)}),
+        ("a light only the base faces", {"n": unit(-0.5, 0.8, 0.0), "l": unit(-0.9, -0.2, 0.1)}),
+        ("a light below both", {"l": unit(0.3, -0.7, 0.2)}),
+        ("a vertex normal turned away from the viewer leaves the shading normal", {"vertex_normal": unit(-0.6, -0.4, -0.5)}),
+        ("a tinted dielectric at half its specular factor under a coat", {"dielectric": [0.09, 0.02, 0.0, 0.5]}),
+    ]
+    draw = Draw(41)
+    rows += [(f"seeded layers {index}", seeded(draw)) for index in range(6)]
+    return merged(base, rows)
+
+
+def evaluate_layered_bounce(i: Values) -> dict[str, list[float]]:
+    s, u = surface_of(i), sm.Vec(*i["u"])
+    layers, energy = la.layers_toward(layers_of(i), s.n, s.v, s.roughness)
+    chances = la.layered_chances(s, energy, layers)
+    given = {
+        "layered_chances": flat(chances),
+        "layered_pdf": flat(la.layered_pdf(s, s.l, layers, chances)),
+        "mirrored_direction": flat(la.mirrored_direction(s.n, s.v, s.roughness * s.roughness, u)),
+        "scattered_direction": flat(la.scattered_direction(s.n, u)),
+    }
+    direction, weight, rng = la.layered_bounce(
+        s, sm.vec3(i["face_normal"]), energy, layers, se.PathRng(*(int(w) for w in i["rng"])))
+    return given | {
+        "layered_bounce.direction": flat(direction),
+        "layered_bounce.weight": flat(weight),
+        "layered_bounce.dimension": flat(rng.dimension),
+    }
+
+
+def layered_bounce_cases() -> list[tuple[str, Values]]:
+    base = BASE | {"face_normal": [0.0, 1.0, 0.0], "u": [0.3, 0.7], "rng": [12345, 3, 0], "lobes": [1.0, 0.4, 0.0, 0.0]}
+    rows: list[tuple[str, Values]] = [
+        ("a coat over red plastic", {}),
+        *((f"the same, sample {index}", {"rng": [12345, index, 0]}) for index in range(4, 9)),
+        ("no layers: sample_bounce, number for number", {"lobes": [0.0, 0.4, 0.0, 0.0]}),
+        ("a coat over gold: no cosine lobe", {**GOLD, "roughness": [0.4]}),
+        ("a coat over black: its lobe and the base's mirror", {"albedo": [0.0, 0.0, 0.0]}),
+        ("a coat over a surface that reflects nothing head on or aside", {"dielectric": [0.0, 0.0, 0.0, 0.0]}),
+        ("a grazing view draws the coat most of the time", {"v": unit(1.0, 0.1, 0.2), "rng": [77, 2, 4]}),
+        ("a bent base under a level coat", {"n": unit(0.4, 0.8, -0.1), "rng": [99, 1, 0]}),
+        ("a view along the normal", {"v": [0.0, 1.0, 0.0], "rng": [5, 1, 0]}),
+        ("a tilted face ends a path below it", {"face_normal": unit(0.95, 0.1, 0.3), "rng": [12345, 1, 0]}),
+        ("an odd dimension skips to the next pair", {"rng": [4242, 6, 3]}),
+    ]
+    draw = Draw(42)
+    for index in range(8):
+        given = seeded(draw)
+        rows.append((f"seeded bounce {index}", {
+            **given, "face_normal": given["n"], "u": draw.nums(0.05, 0.95, 2), "rng": [int(draw.num(1.0, 4.0e9)), index, 0]}))
+    return merged(base, rows)
+
+
+MODULES = [
+    Module("layered_brdf", ports(f"n:3 v:3 l:3 {SURFACE} radiance:3 {LAYERS}"), [
+        out("layers_toward", 2, CHAINED), out("layers_toward.coat_normal", 3, SMOOTH),
+        out("layers_toward.coat_energy", 2, CHAINED), out("coat_albedo", 1, CHAINED), out("coat_transmission", 1, CHAINED),
+        out("layers_face", 1), out("layered_brdf", 3, CHAINED), out("layered_direct", 3, CHAINED),
+        out("layered_sampled", 3, CHAINED),
+    ], evaluate_layered_brdf, layered_brdf_cases(), {
+        "coated", "no coat", "the shading normal carries the coat", "only the coat faces the light", "light below the horizon"}),
+    Module("layered_bounce", ports(f"n:3 face_normal:3 v:3 l:3 {SURFACE} {LAYERS} u:2 rng:3/u32"), [
+        out("layered_chances", 3, CHAINED), out("layered_pdf", 1, CHAINED), out("mirrored_direction", 3, CHAINED),
+        out("scattered_direction", 3, CHAINED), out("layered_bounce.direction", 3, CHAINED),
+        out("layered_bounce.weight", 3, CHAINED), out("layered_bounce.dimension", 1),
+    ], evaluate_layered_bounce, layered_bounce_cases(), {
+        "no layers", "coat lobe", "base lobe", "cosine lobe", "a weak lobe's floor", "a lobe that is not there",
+        "the path ends below a surface", "view along the normal", "a pair skips a dimension"}),
+]

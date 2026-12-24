@@ -1,7 +1,9 @@
 import brdf;
+import layered_brdf;
 import photo_sky;
 import sky_model;
 import sky_visibility;
+import surface_lighting;
 
 // The sky's share of a surface's light, which both renderers' raster and ray-traced modes add after shadowing.
 
@@ -85,4 +87,19 @@ float3 sky_ambient<M : IAmbientMaps>(M maps, bool baked, float sky_yaw, float3 g
 {
     return sky_ambient(maps, baked, sky_yaw, ground, n, v, albedo, metallic, roughness, reflectance, surfaceEnergy,
         sky_all_seen());
+}
+
+// sky_ambient of a surface and what lies on it, each layer under the share of the sky its own normal sees.
+float3 layered_ambient<M : IAmbientMaps, V : ISkyVisibility>(M maps, bool baked, float sky_yaw, float3 ground, V volume,
+    SkyVisibilityGrid grid, float3 position, float3 n, float3 v, float3 albedo, float metallic, float roughness,
+    float4 reflectance, float2 energy, SurfaceLayers layers)
+{
+    SkySeen seen = sky_seen(volume, grid, position, n, v, roughness);
+    float3 light = sky_ambient(maps, baked, sky_yaw, ground, n, v, albedo, metallic, roughness, reflectance, energy, seen);
+    if (layers.coat <= 0.0)
+        return light;
+    seen = sky_seen(volume, grid, position, layers.coat_normal, v, layers.coat_roughness);
+    float3 coat = sky_ambient(maps, baked, sky_yaw, ground, layers.coat_normal, v, float3(0.0), 0.0, layers.coat_roughness,
+        PLAIN_DIELECTRIC, layers.coat_energy, seen);
+    return light * coat_transmission(layers) + coat * layers.coat;
 }

@@ -13,6 +13,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, clearcoat)
+
+- **A glTF material's `KHR_materials_clearcoat` is drawn**, in both raster paths and both traced modes: a smooth layer
+  of lacquer with its own roughness over any surface. What it reflects it takes from the surface below and from its glow.
+  It ignores the material's normal map. Its textures are not read yet, which the log says.
+- `common/layered_brdf.slang` and `common/layered_bounce.slang` hold it for both renderers. `SurfacePoint` and
+  `TracedSurface` gained `layers`, which a caller without any fills with `no_layers()`.
+- The material rows grew by a `float4`, `lobes`: `GltfMaterial` in the bridge, `PrimUniforms`, and the tracer's material,
+  which has 16 records now.
+
 ### Added (2026-12-24, path-tracing denoiser)
 
 - **"Denoise" in the PATH TRACING section filters a young path-traced picture along its surfaces** (SVGF), and a moving

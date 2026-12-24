@@ -1,9 +1,10 @@
 // Both renderers' path tracer: a scene gives its rays, its sky and its lights, and trace_path walks one path over them.
 
-import brdf;
 import constants;
 import denoise;
 import fog;
+import layered_bounce;
+import layered_brdf;
 import path_estimator;
 import punctual_light;
 import sun_disk;
@@ -25,6 +26,7 @@ struct TracedSurface
     float roughness;
     float occlusion;
     bool unlit;
+    SurfaceLayers layers;
 };
 
 // A ray over [tmin, tmax] along a unit direction.
@@ -96,15 +98,16 @@ LightSample unlit_sample()
     return o;
 }
 
-// A directional light towards `l`, through the raster's BRDF; energy is the hit's, as brdf_direct takes it.
+// A directional light towards `l`, through the raster's BRDF; energy and s.layers are the hit's from layers_toward.
 LightSample sun_sample(TracedSurface s, float3 v, float2 energy, float3 l, float3 radiance)
 {
     LightSample o = unlit_sample();
     o.l = l;
     o.distance = TRACE_TMAX;
-    if (dot(s.normal, l) <= 0.0)
+    if (!layers_face(s.layers, s.normal, l))
         return o;
-    o.radiance = brdf_direct(s.normal, v, l, s.albedo, s.metallic, s.roughness, hit_reflectance(s), radiance, energy);
+    o.radiance = layered_direct(s.normal, v, l, s.albedo, s.metallic, s.roughness, hit_reflectance(s), radiance, energy,
+        s.layers);
     return o;
 }
 
@@ -131,10 +134,10 @@ LightSample punctual_sample(TracedSurface s, float3 v, float2 energy, PunctualLi
     PunctualIncidence incidence = punctual_incidence(light, s.position);
     o.l = incidence.l;
     o.distance = incidence.distance * TRACE_LIGHT_SPAN;
-    if (incidence.attenuation <= 0.0 || dot(s.normal, incidence.l) <= 0.0)
+    if (incidence.attenuation <= 0.0 || !layers_face(s.layers, s.normal, incidence.l))
         return o;
-    o.radiance = brdf_direct(s.normal, v, incidence.l, s.albedo, s.metallic, s.roughness, hit_reflectance(s),
-        light.radiance * incidence.attenuation, energy);
+    o.radiance = layered_direct(s.normal, v, incidence.l, s.albedo, s.metallic, s.roughness, hit_reflectance(s),
+        light.radiance * incidence.attenuation, energy, s.layers);
     return o;
 }
 
@@ -265,6 +268,7 @@ TracedSurface furnace_surface<S : ITracedScene>(S scene, TracedSurface s)
     s.albedo = float3(1.0);
     s.emissive = float3(0.0);
     s.unlit = false;
+    s.layers = no_layers();
     s.metallic = material.x;
     s.roughness = clamp(material.y, MIN_ROUGHNESS, 1.0);
     return s;
@@ -343,15 +347,17 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
         throughput *= fog.left;
         // KHR_materials_unlit ends the path at its albedo, a miss at the sky; emission joins before this surface absorbs.
         bool ends = !hit || s.unlit;
-        float3 own = s.unlit ? s.albedo : s.emissive;
-        if (!hit)
-            own = path_miss(scene, ray.origin, ray.direction, bounce);
         float3 v = -ray.direction;
         // A normal tilted away from the viewer leaves no lobe to shade, so the face normal shades; raster has no such rule.
         if (dot(s.normal, v) < 1e-4)
             s.normal = s.face_normal;
         // The fit once per hit: both lights and the bounce share it.
-        float2 energy = ggx_energy(dot(s.normal, v), s.roughness);
+        SurfaceLayers layers = s.layers;
+        float2 energy = layers_toward(layers, s.normal, v, s.roughness);
+        s.layers = layers;
+        float3 own = s.unlit ? s.albedo : s.emissive * coat_transmission(layers);
+        if (!hit)
+            own = path_miss(scene, ray.origin, ray.direction, bounce);
         if (bounce == 0u)
         {
             depth.normal = hit ? s.normal : float3(0.0);
@@ -360,14 +366,14 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
         radiance += throughput * own + next_event(scene, s, !ends, v, energy, throughput, fog, rng);
         if (ends)
             break;
-        Bounce next = sample_bounce(s.normal, s.face_normal, v, s.albedo, s.metallic, s.roughness,
-            hit_reflectance(s), energy, rng);
+        Bounce next = layered_bounce(s.normal, s.face_normal, v, s.albedo, s.metallic, s.roughness,
+            hit_reflectance(s), energy, layers, rng);
         if (all(next.weight == float3(0.0)))
             break;
         throughput *= next.weight;
         ray.origin = s.position + s.face_normal * TRACE_SURFACE_OFFSET;
         ray.tmin = TRACE_TMIN;
-        // sample_bounce normalizes it, which tmin and tmax assume.
+        // The bounce normalizes it, which tmin and tmax assume.
         ray.direction = next.direction;
         ray.tmax = TRACE_TMAX;
         bounce++;

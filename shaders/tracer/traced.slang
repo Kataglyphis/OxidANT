@@ -1,14 +1,15 @@
-import brdf;
 import bvh_traverse;
 import camera_ray;
 import denoise;
 import fog;
 import hdr_safe;
+import layered_brdf;
 import noise;
 import path_estimator;
 import path_integrator;
 import scene_depth;
 import sun_disk;
+import surface_lighting;
 import thin_lens;
 import trace_shading;
 
@@ -62,9 +63,12 @@ float4 ray_trace_pixel(uint2 pixel)
     {
         float3 v = -ray.direction;
         // The fit once per hit: every light and the ambient share it.
-        float2 energy = ggx_energy(dot(s.normal, v), s.roughness);
+        SurfaceLayers layers = s.layers;
+        float2 energy = layers_toward(layers, s.normal, v, s.roughness);
+        s.layers = layers;
         float turn = (float(bayer_rank(pixel)) + 0.5) / 64.0;
-        color = direct_light(s, v, energy, turn) + traced_ambient(s, v, energy) + s.emissive;
+        color = direct_light(s, v, energy, turn) + traced_ambient(s, v, energy)
+                + s.emissive * coat_transmission(layers);
     }
     TracerFogVolume volume;
     return float4(seen_at(volume, fog_unpack(traceFrame.fog), color, s.position), ndc_depth(ray, hit));

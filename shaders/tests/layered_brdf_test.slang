@@ -1,0 +1,36 @@
+import kernel_vectors;
+import layered_brdf;
+import surface_lighting;
+
+// Every public layered_brdf.slang function, one thread per case of vectors/layered_brdf.json; both renderers' runners check it.
+
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void layered_brdf_test_main(uint3 tid : SV_DispatchThreadID)
+{
+    VectorInputs inputs = vector_inputs(tid.x);
+    float3 n = inputs.f32x3();
+    float3 v = inputs.f32x3();
+    float3 l = inputs.f32x3();
+    float3 albedo = inputs.f32x3();
+    float metallic = inputs.f32();
+    float roughness = inputs.f32();
+    float4 dielectric = inputs.f32x4();
+    float3 radiance = inputs.f32x3();
+    float4 lobes = inputs.f32x4();
+    float3 vertex_normal = inputs.f32x3();
+    float4 reflectance = surface_reflectance(albedo, metallic, dielectric);
+    SurfaceLayers layers = material_layers(lobes, vertex_normal);
+    float2 energy = layers_toward(layers, n, v, roughness);
+
+    VectorOutputs outputs = vector_outputs(tid.x);
+    outputs.put(energy);
+    outputs.put(layers.coat_normal);
+    outputs.put(layers.coat_energy);
+    outputs.put(coat_albedo(layers));
+    outputs.put(coat_transmission(layers));
+    outputs.put(layers_face(layers, n, l) ? 1u : 0u);
+    outputs.put(layered_brdf(n, v, l, albedo, metallic, roughness, reflectance, radiance, energy, layers, true));
+    outputs.put(layered_direct(n, v, l, albedo, metallic, roughness, reflectance, radiance, energy, layers));
+    outputs.put(layered_sampled(n, v, l, albedo, metallic, roughness, reflectance, energy, layers));
+}

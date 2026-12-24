@@ -1,9 +1,10 @@
-import brdf;
 import fog;
 import kernel_vectors;
+import layered_brdf;
 import path_estimator;
 import path_integrator;
 import punctual_light;
+import surface_lighting;
 
 // Every public path_integrator.slang function, one thread per case of vectors/path_integrator.json; both renderers' runners check it.
 
@@ -132,6 +133,9 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     float3 v = inputs.f32x3();
     scene.sun_t = inputs.f32();
     scene.sun_tan = inputs.f32();
+    float4 lobes = inputs.f32x4();
+    scene.floor.layers = material_layers(lobes, inputs.f32x3());
+    s.layers = scene.floor.layers;
     scene.air.air = inputs.f32x4();
     scene.air.sky = inputs.f32x4();
     scene.air.eye = float4(camera.origin, 1.0);
@@ -145,7 +149,9 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     scene.air.far_molecules = float4(inputs.f32x3(), 0.0);
     scene.air.far_haze = float4(inputs.f32x3(), 0.0);
     scene.air.far_glow = float4(inputs.f32x3(), 0.0);
-    float2 energy = ggx_energy(dot(s.normal, v), s.roughness);
+    SurfaceLayers layers = s.layers;
+    float2 energy = layers_toward(layers, s.normal, v, s.roughness);
+    s.layers = layers;
 
     VectorOutputs outputs = vector_outputs(tid.x);
     TracedSurface none = no_surface();
@@ -197,6 +203,7 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     TracedSurface white = furnace_surface(scene, s);
     outputs.put(float4(white.albedo.x, white.emissive.x, white.metallic, white.roughness));
     outputs.put(float(white.unlit));
+    outputs.put(has_layers(white.layers) ? 1u : 0u);
     outputs.put(path_miss(scene, camera.origin, camera.direction, 0u));
     outputs.put(path_miss(scene, camera.origin, camera.direction, 1u));
     PathDepth depth = no_depth();

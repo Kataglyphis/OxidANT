@@ -15,7 +15,7 @@ struct Kernel {
     slang: &'static str,
 }
 
-const KERNELS: [Kernel; 35] = [
+const KERNELS: [Kernel; 37] = [
     Kernel {
         module: "brdf",
         vectors: include_str!("../../../shaders/tests/vectors/brdf.json"),
@@ -225,6 +225,18 @@ const KERNELS: [Kernel; 35] = [
         vectors: include_str!("../../../shaders/tests/vectors/denoise.json"),
         wgsl: include_str!("shaders/denoise_test.wgsl"),
         slang: include_str!("../../../shaders/common/denoise.slang"),
+    },
+    Kernel {
+        module: "layered_brdf",
+        vectors: include_str!("../../../shaders/tests/vectors/layered_brdf.json"),
+        wgsl: include_str!("shaders/layered_brdf_test.wgsl"),
+        slang: include_str!("../../../shaders/common/layered_brdf.slang"),
+    },
+    Kernel {
+        module: "layered_bounce",
+        vectors: include_str!("../../../shaders/tests/vectors/layered_bounce.json"),
+        wgsl: include_str!("shaders/layered_bounce_test.wgsl"),
+        slang: include_str!("../../../shaders/common/layered_bounce.slang"),
     },
 ];
 
@@ -623,6 +635,16 @@ fn sky_visibility_kernel_meets_its_vectors() {
 #[test]
 fn denoise_kernel_meets_its_vectors() {
     check(&KERNELS[34]);
+}
+
+#[test]
+fn layered_brdf_kernel_meets_its_vectors() {
+    check(&KERNELS[35]);
+}
+
+#[test]
+fn layered_bounce_kernel_meets_its_vectors() {
+    check(&KERNELS[36]);
 }
 
 /// The names of the functions `slang` defines at file scope, overloads once.
