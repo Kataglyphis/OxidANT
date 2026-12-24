@@ -28,6 +28,8 @@ from shader_model_post import exposure_luminance
 DEVIATIONS = 1.25
 REFUSED = 0.1
 TENSION = 0.6
+UNMOVED = 64.0
+RIM = 0.05
 HDR_MAX = 65000.0
 
 
@@ -39,14 +41,16 @@ class Frame:
     frames: Real
     held: bool
     exposure: Real
+    moves: bool = False
 
 
 @dataclass
 class Texels:
-    """ITemporalTexels: this frame's radiance and depth, and the last picture with its frames in w."""
+    """ITemporalTexels: this frame's radiance, depth and motion, and the last picture with its frames in w."""
 
     color: Callable[[int, int], Vec]
     depth: Callable[[int, int], Real]
+    motion: Callable[[int, int], Vec]
     last: Callable[[int, int], Vec]
 
 
@@ -99,6 +103,20 @@ def place(frame: Frame, ndc: Vec, depth: Real) -> Vec:
     return ndc + (clip.xy / clip.w - seen)
 
 
+def motion(now: Vec, last: Vec, jitter: Vec) -> Vec:
+    if not below(0.0, last.w, "a surface behind the last camera"):
+        visit("a surface behind the last camera")
+        return Vec(4.0, 0.0)
+    visit("a surface that moved")
+    return each(lambda c: clamp(c, -4.0, 4.0), last.xy / last.w - (now.xy / now.w - jitter))
+
+
+def drawn(depth: Real, slope: Real, seen: Real) -> bool:
+    hidden = below(slope + 2e-4 * depth, magnitude(seen - depth), "a hidden surface")
+    visit("a hidden surface" if hidden else "a drawn surface")
+    return not hidden
+
+
 def clip(history: Vec, mean: Vec, reach: Vec) -> Vec:
     offset = history - mean
     units = [magnitude(o) / rmax(r, 1e-4) for o, r in zip(offset.c, reach.c, strict=True)]
@@ -142,6 +160,25 @@ def hdr_safe(color: Vec) -> Vec:
     return each(lambda c: clamp(c, 0.0, HDR_MAX), color)
 
 
+def carried(texels: Texels, texel: Sequence[int], size: Sequence[int], nearest: Real) -> Vec | None:
+    """The motion of the nearest moved surface around a texel, unless another one lies well before it."""
+    moved, found = real(0.0), None
+    for y in range(-1, 2):
+        for x in range(-1, 2):
+            other = [min(max(t + o, 0), s - 1) for t, o, s in zip(texel, (x, y), size, strict=True)]
+            own, depth = texels.motion(*other), texels.depth(*other)
+            if own.x.v < UNMOVED and depth.v > moved.v:
+                moved, found = depth, own
+    if found is None:
+        visit("nothing moved around the pixel")
+        return None
+    if below(moved, (1.0 - RIM) * nearest, "a rim's distance"):
+        visit("a surface before the moved one")
+        return None
+    visit("a moved surface carries the pixel")
+    return found
+
+
 def neighbourhood(texels: Texels, texel: Sequence[int], size: Sequence[int], exposure: Real) -> tuple[Vec, Vec, Real]:
     """The mean and the reach of the 3x3 colours around a texel, and the nearest depth."""
     total, squares, nearest = Vec(0.0, 0.0, 0.0), Vec(0.0, 0.0, 0.0), real(0.0)
@@ -171,7 +208,8 @@ def resolve(texels: Texels, texel: Sequence[int], size: Sequence[int], frame: Fr
         mean, reach, nearest = neighbourhood(texels, texel, size, frame.exposure)
         pixels = Vec(*(float(s) for s in size))
         ndc = fullscreen_uv_to_ndc(Vec(*(float(t) + 0.5 for t in texel)) / pixels)
-        found = place(frame, ndc, nearest)
+        own = carried(texels, texel, size, nearest) if frame.moves else None
+        found = place(frame, ndc, nearest) if own is None else ndc + own
         if below(1.0, rmax(magnitude(found.x), magnitude(found.y)), "the last picture's edge"):
             visit("off the last picture")
             return Vec(*color.c, 1.0)

@@ -264,7 +264,7 @@ impl ForwardRenderer {
     }
 
     /// Outside the camera frustum, unless frustum culling is off: the draw cull would zero it too, so it is never encoded.
-    fn frustum_culls(&self, prim: &GpuPrimitive, view: &FrameView) -> bool {
+    pub(super) fn frustum_culls(&self, prim: &GpuPrimitive, view: &FrameView) -> bool {
         self.frustum_culling && !view.frustum.intersects_aabb(prim.aabb_min, prim.aabb_max)
     }
 

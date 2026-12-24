@@ -11,6 +11,7 @@ use crate::render::bloom::{BloomInputs, BloomPass, BloomTargets};
 use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
 use crate::render::histogram::{ExposureSettings, HistogramPass};
+use crate::render::motion::MotionPass;
 use crate::render::ssao::{SsaoPass, SsaoTargets};
 use crate::render::temporal::{TemporalPass, TemporalTargets};
 use crate::render::tonemap::{DisplaySettings, TonemapPass};
@@ -19,8 +20,11 @@ pub(super) struct PostChain {
     pub(super) bloom: BloomPass,
     pub(super) ssao: SsaoPass,
     pub(super) temporal: TemporalPass,
+    /// What moved by itself, for the temporal mean.
+    pub(super) motion: MotionPass,
     pub(super) histogram: HistogramPass,
-    /// What the tonemap samples for bloom on a frame without it, whose bloom strength is zero.
+    /// What the tonemap samples for bloom on a frame without it, whose bloom strength is zero, and the temporal mean for the
+    /// motion of one where nothing moved.
     no_bloom: wgpu::TextureView,
     /// The passes must rebind to the current targets before the next frame.
     pub(super) rebuild_needed: bool,
@@ -41,6 +45,7 @@ impl PostChain {
             bloom: BloomPass::new(gpu),
             ssao: SsaoPass::new(gpu),
             temporal: TemporalPass::new(gpu),
+            motion: MotionPass::new(gpu),
             histogram: HistogramPass::new(gpu),
             no_bloom: placeholder(&gpu.device, "bloom_placeholder", HDR_FORMAT),
             rebuild_needed: true,
@@ -66,6 +71,7 @@ impl ForwardRenderer {
             scene: targets.view(Resource::HdrColor),
             depth: targets.view(Resource::Depth),
             clouds,
+            motion: targets.get(Resource::Motion).unwrap_or(&post.no_bloom),
             exposure: post.histogram.exposure_buffer(),
             resolved,
         });

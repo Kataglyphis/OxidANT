@@ -33,13 +33,14 @@ pub struct ShaderSources<'a> {
     pub bloom: &'a str,
     pub ssao: &'a str,
     pub taa: &'a str,
+    pub motion: &'a str,
     pub histogram: &'a str,
     pub depth_resolve: &'a str,
 }
 
 impl ShaderSources<'static> {
     /// The files under `src/shaders/`, in field order, as a hot reload watches them.
-    pub const FILES: [&'static str; 14] = [
+    pub const FILES: [&'static str; 15] = [
         "forward.wgsl",
         "sky.wgsl",
         "cloud_march.wgsl",
@@ -52,6 +53,7 @@ impl ShaderSources<'static> {
         "bloom.wgsl",
         "ssao.wgsl",
         "taa.wgsl",
+        "motion.wgsl",
         "histogram.wgsl",
         "depth_resolve.wgsl",
     ];
@@ -72,6 +74,7 @@ impl ShaderSources<'static> {
             bloom: include_str!("../../shaders/bloom.wgsl"),
             ssao: include_str!("../../shaders/ssao.wgsl"),
             taa: include_str!("../../shaders/taa.wgsl"),
+            motion: include_str!("../../shaders/motion.wgsl"),
             histogram: include_str!("../../shaders/histogram.wgsl"),
             depth_resolve: include_str!("../../shaders/depth_resolve.wgsl"),
         }
@@ -80,8 +83,8 @@ impl ShaderSources<'static> {
 
 impl<'a> ShaderSources<'a> {
     /// The sources of [`ShaderSources::FILES`], read in that order.
-    pub fn from_files(files: &'a [String; 14]) -> Self {
-        let [forward, sky, cloud_march, cloud_noise, fog_volume, traced, trace_resolve, tonemap, fxaa, bloom, ssao, taa, histogram, depth_resolve] =
+    pub fn from_files(files: &'a [String; 15]) -> Self {
+        let [forward, sky, cloud_march, cloud_noise, fog_volume, traced, trace_resolve, tonemap, fxaa, bloom, ssao, taa, motion, histogram, depth_resolve] =
             files.each_ref().map(String::as_str);
         Self {
             forward,
@@ -96,6 +99,7 @@ impl<'a> ShaderSources<'a> {
             bloom,
             ssao,
             taa,
+            motion,
             histogram,
             depth_resolve,
         }
@@ -129,6 +133,7 @@ struct PostReload {
     bloom: BloomPipelines,
     ssao: SsaoPipelines,
     temporal: TemporalPipelines,
+    motion: wgpu::RenderPipeline,
     histogram: HistogramPipelines,
     depth_resolve: wgpu::RenderPipeline,
 }
@@ -224,6 +229,7 @@ impl ForwardRenderer {
             bloom: self.post.bloom.compile(device, sources.bloom),
             ssao: self.post.ssao.compile(device, sources.ssao),
             temporal: self.post.temporal.compile(device, sources.taa),
+            motion: self.post.motion.compile(device, sources.motion),
             histogram: self.post.histogram.compile(device, sources.histogram),
             depth_resolve: self.depth_resolve.compile(device, sources.depth_resolve),
         }
@@ -256,6 +262,7 @@ impl ForwardRenderer {
         self.post.bloom.replace_pipelines(post.bloom);
         self.post.ssao.replace_pipelines(post.ssao);
         self.post.temporal.replace_pipelines(post.temporal);
+        self.post.motion.replace_pipeline(post.motion);
         self.post.histogram.replace_pipelines(post.histogram);
         self.depth_resolve.replace_pipeline(post.depth_resolve);
     }

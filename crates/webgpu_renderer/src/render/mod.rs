@@ -32,6 +32,7 @@ pub use kataglyphis_render_core::render_scale;
 pub use kataglyphis_render_core::shadow_settings;
 // F12's picture is the C++ engine's too.
 pub use kataglyphis_render_core::shot;
+pub mod motion;
 pub mod ssao;
 pub mod temporal;
 pub mod texture;
