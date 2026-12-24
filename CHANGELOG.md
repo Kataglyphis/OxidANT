@@ -47,6 +47,19 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `temporal_resolve` takes the scene's size beside the picture's. `mip_bias` keeps the textures as fine as the output
   shows them. `TemporalCamera` in the bridge grew by the picture's size.
 
+### Added (2026-12-24, glTF instancing)
+
+- **`EXT_mesh_gpu_instancing` loads**, also as a required extension, in the WebGPU renderer and over the bridge. A file
+  that required it was refused. A file that only used it drew each mesh once.
+- The WebGPU renderer's scene holds one primitive per instance, so its raster paths still store a copy each. The tracer
+  shares equal ones as before. Under a node that a clip moves, a copy's place is baked into its vertices.
+- **`LoadOptions::share_meshes`**, off by default, lets `load_flat` store a still mesh once however often it is drawn.
+  `FlatModel::instances` then has its places, and `FlatRange` names its run. The bridge carries both to the C++ engine as
+  `GltfInstance` rows. Off, every array is what it was.
+- Skinned meshes, meshes a clip moves and places without an inverse are never shared. A skinned node ignores the extension,
+  with a warning.
+- A malformed instance attribute fails the load with its reason. So do more than 67 million copied vertices of one mesh.
+
 ### Added (2026-12-24, colour tables)
 
 - **A `.cube` file grades the picture.** `KATAGLYPHIS_COLOR_LUT` names it for the viewer, `--lut` for `headless_render`.
@@ -125,7 +138,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The bake is Rust on the CPU, `kataglyphis_assets::sky_visibility`: rays against a hierarchy over the scene's still
   triangles. It runs on a thread beside the frames, in the browser a little each frame. The scene is drawn as before
   until it ends. A surface sends back as much light as its colour leaves, over up to three bounces; a block-compressed
-  texture counts as 0.4. `common/sky_visibility.slang` reads the grid. The tracer's BVH builder moved to `kataglyphis_assets::bvh`.
+  texture counts as 0.4. Every place of a shared mesh hides the sky; a scene of more than eight million triangles bakes
+  nothing. `common/sky_visibility.slang` reads the grid. The tracer's BVH builder moved to `kataglyphis_assets::bvh`.
 
 ### Added (2026-12-24, specular anti-aliasing)
 
