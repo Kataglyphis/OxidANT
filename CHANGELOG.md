@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-24, crate updates)
+
+- `sysinfo` 0.40, `sha2` 0.11, `tokenizers` 0.23 for the browser's text, and the lock's compatible updates. Where
+  sysinfo cannot read the system, the overlay shows no CPU and memory use, the resource monitor stops with a warning,
+  and `inference = "auto"` tries the model. `llguidance` and `toktrie` stay at 1.10.1, which GenAI's build uses.
+
 ### Fixed (2026-12-24, ObservANT's start on a Windows PC with an NVIDIA card)
 
 - ObservANT could crash in its first seconds, in NVIDIA's video encoder. It now prefers another H.264 encoder and keeps

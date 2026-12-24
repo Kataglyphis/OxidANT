@@ -421,8 +421,8 @@ fn load_detector(config: &Config) -> anyhow::Result<Option<PersonDetector>> {
         }
         Inference::On => open().map(Some),
         Inference::Auto => {
-            let mib = total_memory_mib();
-            if !auto_inference_fits(mib) {
+            // A system that does not tell its memory still tries the model: a camera without boxes is the worse guess.
+            if let Some(mib) = total_memory_mib().filter(|mib| !auto_inference_fits(*mib)) {
                 log::info!(
                     "inference off: {mib} MiB RAM is below the {AUTO_INFERENCE_MIN_MIB} MiB auto needs"
                 );
@@ -503,10 +503,13 @@ fn auto_inference_fits(total_mib: u64) -> bool {
     total_mib >= AUTO_INFERENCE_MIN_MIB
 }
 
-fn total_memory_mib() -> u64 {
-    let mut system = sysinfo::System::new();
+/// `None` where the system does not tell.
+fn total_memory_mib() -> Option<u64> {
+    let mut system = sysinfo::System::new()
+        .inspect_err(|e| log::warn!("could not read this system's memory: {e}"))
+        .ok()?;
     system.refresh_memory();
-    system.total_memory() / (1024 * 1024)
+    Some(system.total_memory() / (1024 * 1024))
 }
 
 fn start_web(
