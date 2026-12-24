@@ -334,6 +334,47 @@ fn a_moving_cameras_edges_stay_smoother_than_one_frames() {
     }
 }
 
+/// A card that slides over the other one, a part of a pixel a frame, keeps edges as smooth as a panned picture's: the
+/// motion picture finds it where the last frame drew it. By its instance, and by the model's transform as well.
+#[test]
+fn a_sliding_cards_edges_stay_smoother_than_one_frames() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let camera = head_on(Vec2::ZERO);
+    let pixel = (head_on(Vec2::X).target - camera.target).x;
+    for mode in MODES {
+        let mut renderer = renderer_of(&gpu, two_cards(STARK), mode);
+        let mut alone = renderer_of(&gpu, two_cards(STARK), mode);
+        let (mut single, mut moving, mut flat) = (0.0, 0.0, 0.0f32);
+        const STEPS: u32 = 8;
+        for step in 0..40 + STEPS {
+            let shift = step as f32 * 0.37 * pixel;
+            let at = [Mat4::from_translation(Vec3::X * shift)];
+            renderer.set_instances(&gpu, 0, &at);
+            alone.set_instances(&gpu, 0, &at);
+            frames(&gpu, &mut renderer, &camera, 1);
+            if step < 40 {
+                continue;
+            }
+            let exact = coverage(mode, &camera, shift);
+            let off = |picture: &[[f32; 4]]| errors(picture, &exact, STARK, (W, 2));
+            let found = off(&picture(&gpu, &renderer));
+            moving += found.0 / STEPS as f32;
+            flat = flat.max(found.2);
+            for temporal in [false, true] {
+                alone.temporal = temporal;
+                frames(&gpu, &mut alone, &camera, 1);
+            }
+            single += off(&picture(&gpu, &alone)).0 / STEPS as f32;
+        }
+        println!("{mode:?}: one frame {single:.4}, the sliding mean {moving:.4}, flat {flat:.4}");
+        let most = if mode == MODES[0] { 0.6 } else { 0.45 };
+        assert!(moving < most * single, "{mode:?}: {moving} of {single}");
+        assert!(flat < 0.02, "{mode:?}: the edge smears by {flat}");
+    }
+}
+
 /// A card that jumps aside leaves nothing behind from the first frame on, and the edge it lands on settles again.
 #[test]
 fn a_moved_card_leaves_no_trail() {

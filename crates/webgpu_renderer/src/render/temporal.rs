@@ -17,7 +17,7 @@ struct TemporalUniforms {
     reprojection: [[f32; 4]; 4],
     /// xy: the jitter in NDC; z: the depth of a point infinitely far away.
     view: [f32; 4],
-    /// x: the most frames a pixel's mean spans, 0 without a history; y: 1 while the picture stands still.
+    /// x: the most frames a pixel's mean spans, 0 without a history; y: 1 while the picture stands still; z: 1 with a motion picture.
     mean: [f32; 4],
 }
 
@@ -63,6 +63,8 @@ pub struct TemporalTargets<'a> {
     pub depth: &'a wgpu::TextureView,
     /// The clouds over the scene, or any texture on a frame without them.
     pub clouds: &'a wgpu::TextureView,
+    /// What moved by itself, or any texture on a frame where nothing did.
+    pub motion: &'a wgpu::TextureView,
     pub exposure: &'a wgpu::Buffer,
     /// The resolved picture's texture and its view.
     pub resolved: (&'a wgpu::Texture, &'a wgpu::TextureView),
@@ -102,6 +104,7 @@ impl TemporalPass {
                 bind_layout::uniform(3, fragment),
                 bind_layout::storage_buffer(4, fragment, true),
                 bind_layout::texture_2d(5, fragment, true),
+                bind_layout::texture_2d(6, fragment, true),
             ],
         });
         let shipped = include_str!("../shaders/taa.wgsl");
@@ -178,6 +181,7 @@ impl TemporalPass {
             self.uniform_buffer.as_entire_binding(),
             targets.exposure.as_entire_binding(),
             wgpu::BindingResource::TextureView(targets.clouds),
+            wgpu::BindingResource::TextureView(targets.motion),
         ];
         let entries: Vec<wgpu::BindGroupEntry<'_>> = (0..)
             .zip(entries)
@@ -190,22 +194,28 @@ impl TemporalPass {
         })
     }
 
-    pub fn write_uniforms(&self, queue: &wgpu::Queue, resolve: &Resolve) {
+    /// `moves` where the frame has a motion picture.
+    pub fn write_uniforms(&self, queue: &wgpu::Queue, resolve: &Resolve, moves: bool) {
         let uniforms = TemporalUniforms {
             reprojection: resolve.reprojection.to_cols_array_2d(),
             view: [resolve.jitter.x, resolve.jitter.y, resolve.sky_depth, 0.0],
             mean: [
                 resolve.frames as f32,
                 f32::from(u8::from(resolve.held)),
-                0.0,
+                f32::from(u8::from(moves)),
                 0.0,
             ],
         };
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
     }
 
-    /// Records the resolve, under the clouds where `clouds`, and keeps its result for the next frame.
-    pub fn encode(&self, encoder: &mut wgpu::CommandEncoder, scope: PassScope<'_>, clouds: bool) {
+    /// Records the resolve, under the clouds where `clouds`, and keeps its result for the next frame; it is sub-pass `sub` of `subs` in `scope`.
+    pub fn encode(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        (scope, (sub, subs)): (PassScope<'_>, (usize, usize)),
+        clouds: bool,
+    ) {
         let (Some(bound), Some(history)) = (self.bound.as_ref(), self.history.as_ref()) else {
             log::error!("the temporal resolve ran on a frame that backs no target for it");
             return;
@@ -223,7 +233,7 @@ impl TemporalPass {
                 depth_slice: None,
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: scope.render_writes(0, 1),
+            timestamp_writes: scope.render_writes(sub, subs),
             occlusion_query_set: None,
             multiview_mask: None,
         });
