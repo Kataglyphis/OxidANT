@@ -3,8 +3,10 @@ import math
 from dataclasses import dataclass, replace
 
 import shader_model as sm
+import shader_model_denoise as sd
 import shader_model_estimator as se
 import shader_model_fog as sf
+import shader_model_layers as la
 import shader_model_shadow as ss
 from shader_model import (
     Real,
@@ -81,6 +83,7 @@ class TracedSurface:
     roughness: Real
     dielectric: Vec
     unlit: bool
+    layers: la.Layers
 
 
 @dataclass
@@ -140,13 +143,20 @@ def hit_reflectance(s: TracedSurface) -> Vec:
 
 
 def brdf_at(s: TracedSurface, v: Vec, l: Vec, radiance: Vec) -> Vec:
-    return sm.brdf_direct(Surface(s.normal, v, l, s.albedo, s.metallic, s.roughness, hit_reflectance(s)),
-                          radiance)
+    layers, energy = la.layers_toward(s.layers, s.normal, v, s.roughness)
+    return la.layered_direct(Surface(s.normal, v, l, s.albedo, s.metallic, s.roughness, hit_reflectance(s)), radiance,
+                             energy, layers)
+
+
+def faces(s: TracedSurface, v: Vec, l: Vec) -> bool:
+    """Whether light from `l` falls on the surface or on a layer of it."""
+    layers, _ = la.layers_toward(s.layers, s.normal, v, s.roughness)
+    return la.layers_face(layers, s.normal, l)
 
 
 def sun_sample(s: TracedSurface, v: Vec, l: Vec, radiance: Vec) -> LightSample:
     o = LightSample(Vec(*ZERO), l, Real(TRACE_TMAX))
-    if not below(0.0, dot(s.normal, l), "the sun against the surface"):
+    if not faces(s, v, l):
         visit("sun below the surface")
         return o
     o.radiance = brdf_at(s, v, l, radiance)
@@ -170,7 +180,7 @@ def punctual_sample(s: TracedSurface, v: Vec, light: PunctualLight) -> LightSamp
     l, distance, attenuation = punctual_incidence(light, s.position)
     o = LightSample(Vec(*ZERO), l, distance * TRACE_LIGHT_SPAN)
     # A clamp or the cone's smoothstep pins a zero attenuation, and the light is continuous across either edge.
-    if not attenuation.v > 0.0 or not below(0.0, dot(s.normal, l), "the light against the surface"):
+    if not attenuation.v > 0.0 or not faces(s, v, l):
         visit("light unlit")
         return o
     o.radiance = brdf_at(s, v, l, light.radiance * attenuation)
@@ -283,7 +293,7 @@ def next_event(scene: FloorScene, s: TracedSurface | None, v: Vec, throughput: V
 
 def furnace_surface(scene: FloorScene, s: TracedSurface) -> TracedSurface:
     return replace(s, albedo=Vec(1.0, 1.0, 1.0), emissive=Vec(*ZERO), unlit=False, metallic=scene.furnace.y,
-                   roughness=clamp(scene.furnace.z, sm.MIN_ROUGHNESS, 1.0))
+                   layers=la.no_layers(), roughness=clamp(scene.furnace.z, sm.MIN_ROUGHNESS, 1.0))
 
 
 def path_miss(scene: FloorScene, origin: Vec, d: Vec, bounce: int) -> Vec:
@@ -298,10 +308,11 @@ def path_miss(scene: FloorScene, origin: Vec, d: Vec, bounce: int) -> Vec:
 
 
 def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.PathRng,
-               probe: bool) -> tuple[Vec, se.PathRng, bool, Vec]:
-    """The radiance, the rng after it and the depth probe's hit and position."""
+               probe: bool) -> tuple[Vec, se.PathRng, bool, Vec, Vec]:
+    """The radiance, the rng after it, the depth probe's hit and position, and what the first surface reflects."""
     probing, ray = probe, camera
     depth_hit, depth_position = False, Vec(*ZERO)
+    reflected: list[Vec] = []
     throughput, radiance, bounce = Vec(1.0, 1.0, 1.0), Vec(*ZERO), 0
     while probing or bounce < max_bounces:
         if not probing:
@@ -330,12 +341,17 @@ def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.Pat
             visit("the face normal shades")
             s = replace(s, normal=s.face_normal)
         lit, rng = next_event(scene, s, v, throughput, fog, rng)
-        radiance = radiance + throughput * s.emissive + lit
-        direction, weight, rng = se.sample_bounce(
-            Surface(s.normal, v, Vec(*ZERO), s.albedo, s.metallic, s.roughness, hit_reflectance(s)), s.face_normal, rng)
+        layers, energy = la.layers_toward(s.layers, s.normal, v, s.roughness)
+        mirrored = la.layered_albedo(hit_reflectance(s).xyz, layers)
+        reflected.append(sd.albedo(s.albedo * la.layers_transmission(layers), s.metallic, mirrored, fog.left))
+        radiance = radiance + throughput * (s.emissive * la.coat_transmission(layers)) + lit
+        direction, weight, rng = la.layered_bounce(
+            Surface(s.normal, v, Vec(*ZERO), s.albedo, s.metallic, s.roughness, hit_reflectance(s)), s.face_normal,
+            energy, layers, rng)
         if all(c.v == 0.0 for c in weight.c):
             break
         throughput = throughput * weight
         ray = Segment(s.position + s.face_normal * TRACE_SURFACE_OFFSET, Real(TRACE_TMIN), direction, Real(TRACE_TMAX))
         bounce += 1
-    return radiance, rng, depth_hit, depth_position
+    # A path that ends at once met light of its own.
+    return radiance, rng, depth_hit, depth_position, [*reflected, Vec(1.0, 1.0, 1.0)][0]

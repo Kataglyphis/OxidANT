@@ -27,6 +27,8 @@ struct PrimUniforms
     float4 occlusion_uv_row1;
     float4 material_flags;    // x: unlit, y: uv mask bits, z: alpha_mode.slang's mode, w: 1 while the winding tells no side
     float4 dielectric; // surface_reflectance's third input
+    float4 lobes; // material_layers' first row, and its second
+    float4 sheen;
 };
 
 // The primitive's glTF alphaMode.
@@ -282,6 +284,10 @@ MaterialSample sample_material(VsOut In, bool isFrontFace)
     float3 n = apply_normal_map(nGeom, In.worldTangent, nTs, front);
     m.surface.n = n;
     m.surface.roughness = roughness_over_pixel(m.surface.roughness, ddx(n), ddy(n));
+    m.surface.layers = material_layers(prim.lobes, prim.sheen, nGeom, In.worldTangent, front);
+    float3 coatNormal = m.surface.layers.coat_normal;
+    m.surface.layers.coat_roughness =
+        roughness_over_pixel(m.surface.layers.coat_roughness, ddx(coatNormal), ddy(coatNormal));
     return m;
 }
 

@@ -36,6 +36,7 @@ mod instancing;
 pub mod ktx2_loader;
 mod ktx2_zstd;
 pub mod levels;
+mod material_layers;
 mod meshopt;
 #[doc(hidden)]
 pub mod meshopt_codec;

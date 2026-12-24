@@ -51,6 +51,26 @@ impl ForwardPipelineSet {
         }
     }
 
+    /// Builds a set that never draws a blended primitive; its blended slots repeat the opaque pipelines.
+    pub(super) fn build_unblended(
+        device: &wgpu::Device,
+        source: &PipelineSource<'_>,
+        front_face: wgpu::FrontFace,
+        targets: &SceneTargets<'_>,
+        label: &str,
+    ) -> Self {
+        let back = (front_face, Some(wgpu::Face::Back));
+        let opaque = scene_pipeline(device, source, targets, back, label);
+        let both = format!("{label}_double_sided");
+        let double_sided = scene_pipeline(device, source, targets, (front_face, None), &both);
+        Self {
+            blend: opaque.clone(),
+            blend_double_sided: double_sided.clone(),
+            opaque,
+            double_sided,
+        }
+    }
+
     /// The pipeline for a material's sidedness and blending.
     fn pick(&self, double_sided: bool, blend: bool) -> &wgpu::RenderPipeline {
         match (double_sided, blend) {
@@ -334,7 +354,7 @@ impl ForwardRenderer {
     }
 
     /// Binds primitive `index`'s group 0 and LOD-selected geometry, then draws each slot from its camera arguments.
-    fn draw_primitive(
+    pub(super) fn draw_primitive(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         sets: WindingSets<'_>,
@@ -438,26 +458,7 @@ pub(super) fn create_prepass_pipeline_set(
         layout: pipeline_layout,
     };
     let targets = SceneTargets::opaque("fs_depth_prepass", &[], 1, Default::default());
-    let opaque = scene_pipeline(
-        device,
-        &source,
-        &targets,
-        (front_face, Some(wgpu::Face::Back)),
-        "depth_prepass",
-    );
-    let double_sided = scene_pipeline(
-        device,
-        &source,
-        &targets,
-        (front_face, None),
-        "depth_prepass_double_sided",
-    );
-    ForwardPipelineSet {
-        blend: opaque.clone(),
-        blend_double_sided: double_sided.clone(),
-        opaque,
-        double_sided,
-    }
+    ForwardPipelineSet::build_unblended(device, &source, front_face, &targets, "depth_prepass")
 }
 
 /// The HDR colour target, alpha-blended for BLEND materials.
@@ -504,6 +505,22 @@ impl<'a> SceneTargets<'a> {
             depth_compare: NEARER_OR_LEVEL,
             bias,
             samples,
+        }
+    }
+
+    /// Over the depth the same primitives left: nothing promises two pipelines a vertex's place to the last bit.
+    pub(super) fn again(
+        fragment: &'a str,
+        targets: &'a [Option<wgpu::ColorTargetState>],
+        samples: u32,
+    ) -> Self {
+        let nearer = wgpu::DepthBiasState {
+            constant: 4,
+            ..Default::default()
+        };
+        Self {
+            depth_write: false,
+            ..Self::opaque(fragment, targets, samples, nearer)
         }
     }
 

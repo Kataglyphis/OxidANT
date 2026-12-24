@@ -13,6 +13,34 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, anisotropy)
+
+- **A glTF material's `KHR_materials_anisotropy` is drawn** in every render mode: brushed metal, whose highlights stretch
+  along the mesh's tangent, turned by the material's rotation. Its texture is not read yet, which the log says.
+- `common/anisotropy.slang` holds the lobe, its energy and its sampling. `ambient.slang`'s `sky_light` gives the sky's light
+  before the material, so a stretched lobe can mirror another direction.
+- `lobes` carries the strength and the rotation in its last two numbers. `material_layers` takes the vertex tangent.
+
+### Added (2026-12-24, sheen)
+
+- **A glTF material's `KHR_materials_sheen` is drawn** in every render mode: the soft rim of velvet and other cloth, by
+  its colour and roughness. The surface below loses what the fibres return. Its textures are not read yet, which the log
+  says.
+- `common/sheen.slang` holds the lobe and a fit to its energy. The path tracers sample it evenly over the hemisphere.
+- `material_layers` takes a second row, `sheen`. The same `float4` joins `GltfMaterial`, `PrimUniforms` and the tracer's
+  material, which has 17 records now.
+
+### Added (2026-12-24, clearcoat)
+
+- **A glTF material's `KHR_materials_clearcoat` is drawn**, in both raster paths and both traced modes: a smooth layer
+  of lacquer with its own roughness over any surface. What it reflects it takes from the surface below and from its glow.
+  It ignores the material's normal map. Its textures are not read yet, which the log says.
+- The path tracer's denoiser counts what the layers return, so a texture below them stays sharp.
+- `common/layered_brdf.slang` and `common/layered_bounce.slang` hold it for both renderers. `SurfacePoint` and
+  `TracedSurface` gained `layers`, which a caller without any fills with `no_layers()`.
+- The material rows grew by a `float4`, `lobes`: `GltfMaterial` in the bridge, `PrimUniforms`, and the tracer's material,
+  which has 16 records now.
+
 ### Added (2026-12-24, HDR output)
 
 - **The studio shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with

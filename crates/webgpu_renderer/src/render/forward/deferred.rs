@@ -10,6 +10,7 @@ use crate::render::bind_layout;
 use crate::render::buffer_desc;
 use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
+use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::lens::FAR_DEPTH;
 
 // Moved to kataglyphis_render_core, which the C++ engine links without wgpu.
@@ -43,12 +44,51 @@ struct DeferredPipelines {
     upright: ForwardPipelineSet,
     /// Clockwise fronts, built the first frame a mirrored primitive is drawn.
     mirrored: Option<ForwardPipelineSet>,
+    /// `fs_main` over the lit picture for materials with layers, and its clockwise twin: built once a scene has one.
+    layered: Option<ForwardPipelineSet>,
+    layered_mirrored: Option<ForwardPipelineSet>,
     lighting: wgpu::RenderPipeline,
     /// The sky at one sample, drawn in the lighting pass.
     sky: wgpu::RenderPipeline,
 }
 
 impl DeferredPipelines {
+    /// Builds the sets `primitives` need and no frame before needed.
+    fn follow_scene(
+        &mut self,
+        device: &wgpu::Device,
+        source: &PipelineSource<'_>,
+        primitives: &[GpuPrimitive],
+    ) {
+        let clockwise = wgpu::FrontFace::Cw;
+        let mirrored = primitives.iter().any(GpuPrimitive::needs_clockwise);
+        if mirrored && self.mirrored.is_none() {
+            self.mirrored = Some(create_deferred_pipeline_set(
+                device,
+                source,
+                clockwise,
+                Default::default(),
+            ));
+        }
+        if !primitives.iter().any(GpuPrimitive::has_layers) {
+            return;
+        }
+        if self.layered.is_none() {
+            let upright = create_layered_pipeline_set(device, source, wgpu::FrontFace::Ccw);
+            self.layered = Some(upright);
+        }
+        if mirrored && self.layered_mirrored.is_none() {
+            self.layered_mirrored = Some(create_layered_pipeline_set(device, source, clockwise));
+        }
+    }
+
+    fn layered_sets(&self) -> Option<WindingSets<'_>> {
+        Some(WindingSets {
+            upright: self.layered.as_ref()?,
+            mirrored: self.layered_mirrored.as_ref(),
+        })
+    }
+
     fn sets(&self) -> WindingSets<'_> {
         WindingSets {
             upright: &self.upright,
@@ -180,6 +220,8 @@ impl ForwardRenderer {
                 Default::default(),
             ),
             mirrored: None,
+            layered: None,
+            layered_mirrored: None,
             lighting: create_lighting_pipeline(device, shader, &pipeline_layout),
             sky: sky::sky_pipeline(device, sky_shader, &self.sky.pipeline_layout, 1),
         };
@@ -202,21 +244,14 @@ impl ForwardRenderer {
         if self.deferred.is_none() {
             self.deferred = Some(self.build_deferred(device, &self.main.shader, &self.sky.shader));
         }
-        let mirrored = self.primitives.iter().any(GpuPrimitive::needs_clockwise);
         let deferred = self.deferred.as_mut().expect("built above");
-        if mirrored && deferred.pipelines.mirrored.is_none() {
-            let source = PipelineSource {
-                shader: &self.main.shader,
-                layout: &self.main.layout,
-            };
-            let set = create_deferred_pipeline_set(
-                device,
-                &source,
-                wgpu::FrontFace::Cw,
-                Default::default(),
-            );
-            deferred.pipelines.mirrored = Some(set);
-        }
+        let source = PipelineSource {
+            shader: &self.main.shader,
+            layout: &self.main.layout,
+        };
+        deferred
+            .pipelines
+            .follow_scene(device, &source, &self.primitives);
         let depth = self.targets.view(Resource::Depth);
         let views = GBUFFER.map(|resource| self.targets.view(resource).clone());
         let stale = |t: &GBufferTargets| t.depth != *depth || t.views != views;
@@ -273,7 +308,24 @@ impl ForwardRenderer {
         self.draw_opaque(&mut pass, view, self.wire_faces(deferred.pipelines.sets()))
     }
 
-    /// Lights the G-buffer, then draws the sky and blended geometry against its depth.
+    /// The primitives with layers once more, by the forward shader: the G-buffer holds only what lies below them.
+    fn draw_layered(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        view: &FrameView,
+        sets: WindingSets<'_>,
+    ) {
+        if self.debug_view == DebugView::Wireframe {
+            return;
+        }
+        for (i, prim) in self.primitives.iter().enumerate() {
+            if prim.has_layers() && !prim.alpha_blend && !self.frustum_culls(prim, view) {
+                self.draw_primitive(pass, sets, i, view);
+            }
+        }
+    }
+
+    /// Lights the G-buffer, then draws the layered materials, the sky and blended geometry against its depth.
     fn encode_deferred_lighting(&self, encoder: &mut wgpu::CommandEncoder, view: &FrameView) {
         let (deferred, gbuffer) = self.deferred_frame();
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -304,6 +356,9 @@ impl ForwardRenderer {
         pass.set_bind_group(0, &gbuffer.bind_group, &[]);
         self.bind_frame_groups(&mut pass);
         pass.draw(0..3, 0..1);
+        if let Some(sets) = deferred.pipelines.layered_sets() {
+            self.draw_layered(&mut pass, view, sets);
+        }
         if !self.debug_view.is_on() {
             self.sky.draw_with(&mut pass, &deferred.pipelines.sky);
         }
@@ -373,6 +428,17 @@ pub(super) fn create_deferred_pipeline_set(
         ],
         "deferred_pipeline",
     )
+}
+
+/// The forward shader at one sample over the lit G-buffer, against the depth its own primitives left there.
+fn create_layered_pipeline_set(
+    device: &wgpu::Device,
+    source: &PipelineSource<'_>,
+    front_face: wgpu::FrontFace,
+) -> ForwardPipelineSet {
+    let targets = [Some(hdr_target(false))];
+    let again = SceneTargets::again("fs_main", &targets, 1);
+    ForwardPipelineSet::build_unblended(device, source, front_face, &again, "deferred_layered")
 }
 
 /// Bindings 1-2 are the shadow map as the forward group 0 has them, 14-17 and 19 the G-buffer and its depth.

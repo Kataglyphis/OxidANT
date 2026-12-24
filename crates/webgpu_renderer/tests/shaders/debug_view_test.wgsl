@@ -113,6 +113,20 @@ fn debug_cascade_code_0( cascade_0 : i32) -> vec3<f32>
     return vec3<f32>(0.5f, 0.5f, 0.5f);
 }
 
+struct SurfaceLayers_0
+{
+     coat_0 : f32,
+     coat_roughness_0 : f32,
+     coat_normal_0 : vec3<f32>,
+     coat_energy_0 : vec2<f32>,
+     sheen_0 : vec3<f32>,
+     sheen_roughness_0 : f32,
+     sheen_seen_0 : f32,
+     anisotropy_0 : f32,
+     stretch_0 : vec3<f32>,
+     stretch_alpha_0 : vec2<f32>,
+};
+
 struct SurfacePoint_0
 {
      position_0 : vec3<f32>,
@@ -123,6 +137,7 @@ struct SurfacePoint_0
      roughness_0 : f32,
      occlusion_0 : f32,
      emissive_0 : vec3<f32>,
+     layers_0 : SurfaceLayers_0,
 };
 
 fn debug_view_color_0( view_0 : u32,  s_0 : SurfacePoint_0,  viewDepth_1 : f32,  reach_1 : f32,  cascade_1 : i32) -> vec3<f32>

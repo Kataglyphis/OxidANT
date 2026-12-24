@@ -8,7 +8,7 @@ use super::upload::MaterialSlots;
 use crate::context::GpuContext;
 use crate::render::bounds::{instanced_bounds, PoseBounds};
 use crate::render::tracer::material::alpha_mode_code;
-use crate::scene::{AlphaMode, CpuMaterial, InstanceRaw, MorphTarget, Vertex};
+use crate::scene::{AlphaMode, CpuMaterial, InstanceRaw, MaterialLayers, MorphTarget, Vertex};
 
 /// True when `m` mirrors space (negative determinant), which reverses its triangles' winding.
 pub(super) fn is_mirrored(m: &Mat4) -> bool {
@@ -38,6 +38,9 @@ pub(super) struct PrimUniforms {
     /// w: 1.0 while the winding tells no side.
     material_flags: [f32; 4],
     dielectric: [f32; 4],
+    /// `MaterialLayers::lobes` and `MaterialLayers::sheen`.
+    lobes: [f32; 4],
+    sheen: [f32; 4],
 }
 
 /// One LOD level, uploaded at `upload_scene` so frame cost never depends on camera motion.
@@ -64,6 +67,7 @@ pub(super) struct PrimMaterial {
     /// `alpha_mode_code` of the material's alphaMode, packed into `material_flags.z`.
     alpha_mode: u32,
     dielectric: [f32; 4],
+    layers: MaterialLayers,
 }
 
 impl PrimMaterial {
@@ -100,6 +104,7 @@ impl PrimMaterial {
             unlit: material.unlit,
             alpha_mode: alpha_mode_code(material.alpha_mode),
             dielectric: material.dielectric,
+            layers: material.layers,
         }
     }
 }
@@ -175,6 +180,11 @@ impl GpuPrimitive {
         ]
         .into_iter()
         .filter(|(range, _)| !range.is_empty())
+    }
+
+    /// Whether a KHR_materials extension lies on its material.
+    pub(super) fn has_layers(&self) -> bool {
+        self.material.layers.any()
     }
 
     /// Whether back faces are drawn too.
@@ -281,6 +291,8 @@ impl GpuPrimitive {
                 if self.winding_unsure { 1.0 } else { 0.0 },
             ],
             dielectric: material.dielectric,
+            lobes: material.layers.lobes(),
+            sheen: material.layers.sheen(),
         }
     }
 }
@@ -329,7 +341,9 @@ mod wgsl_layout {
                 occlusion_uv_row0,
                 occlusion_uv_row1,
                 material_flags,
-                dielectric
+                dielectric,
+                lobes,
+                sheen
             }),
             &wgsl("forward.wgsl"),
             "PrimUniforms_std140_0",

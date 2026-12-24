@@ -1,11 +1,11 @@
 import ambient;
-import brdf;
 import cascade_visibility;
 import cloud_shadow;
 __exported import debug_view;
 import fog;
 __exported import frame_sun;
 import gtao;
+import layered_brdf;
 import light_tiles;
 import limits;
 import punctual_light;
@@ -106,7 +106,7 @@ struct ForwardTileGrid : ITileLightGrid
 };
 
 float3 punctual_lighting(float3 worldPos, float3 n, float3 v, float3 albedo,
-    float metallic, float roughness, float4 reflectance, float2 energy, float4 fragCoord)
+    float metallic, float roughness, float4 reflectance, float2 energy, SurfaceLayers layers, float4 fragCoord)
 {
     float3 total = float3(0.0);
     uint shadowCubes = uint(frame.shadow_params.w);
@@ -123,15 +123,15 @@ float3 punctual_lighting(float3 worldPos, float3 n, float3 v, float3 albedo,
         if (incidence.attenuation <= 0.0) continue;
         float visibility = 1.0;
         PunctualShadow shadow = unpack_punctual_shadow(punctualLights[lightIdx * 4u + 3u]);
-        if (shadow.slot >= 0 && uint(shadow.slot) < shadowCubes && dot(n, incidence.l) > 0.0)
+        if (shadow.slot >= 0 && uint(shadow.slot) < shadowCubes && layers_face(layers, n, incidence.l))
         {
-            uint width, height, layers;
-            punctualShadowMap.GetDimensions(width, height, layers);
+            uint width, height, faces;
+            punctualShadowMap.GetDimensions(width, height, faces);
             FaceTaps taps = { shadow.slot };
             visibility = punctual_shadow_visibility(taps, shadow, light.position, worldPos, n, incidence.l, float(width));
         }
-        total += brdf_direct(n, v, incidence.l, albedo, metallic, roughness, reflectance,
-            light.radiance * incidence.attenuation * visibility, energy);
+        total += layered_direct(n, v, incidence.l, albedo, metallic, roughness, reflectance,
+            light.radiance * incidence.attenuation * visibility, energy, layers);
     }
     return total;
 }
@@ -207,10 +207,9 @@ float3 ibl_ambient(SurfacePoint s, float3 v, float4 reflectance, float2 surfaceE
 {
     ForwardAmbientMaps maps;
     ForwardSkyVisibility volume;
-    SkySeen seen = sky_seen(volume, iblParams.seen, s.position, s.n, v, s.roughness);
-    float3 ambient = sky_ambient(maps, iblParams.enabled_maxmip_intensity.x > 0.5, iblParams.enabled_maxmip_intensity.w,
-        iblParams.ground.rgb, s.n, v, s.albedo, s.metallic, s.roughness, reflectance, surfaceEnergy,
-        seen);
+    float3 ambient = layered_ambient(maps, iblParams.enabled_maxmip_intensity.x > 0.5, iblParams.enabled_maxmip_intensity.w,
+        iblParams.ground.rgb, volume, iblParams.seen, s.position, s.n, v, s.albedo, s.metallic, s.roughness, reflectance,
+        surfaceEnergy, s.layers);
     return frame.light_dir_ambient.w * s.occlusion * screenOcclusion * frame_cloud_ambient(s.position, s.n) * ambient;
 }
 
@@ -224,9 +223,12 @@ float3 shade_surface(SurfacePoint s, float4 fragCoord, bool blended)
     float3 radiance = frame.light_color_intensity.rgb * frame.light_color_intensity.w;
     float nDotL = max(dot(s.n, l), 0.0);
     // The fit once per fragment, not once per light: the sun, every punctual light and the analytic ambient share it.
-    float2 energy = ggx_energy(dot(s.n, v), s.roughness);
+    SurfaceLayers layers = s.layers;
+    float2 energy = layers_toward(layers, s.n, v, s.roughness);
+    s.layers = layers;
 
-    float3 directLight = brdf_direct(s.n, v, l, s.albedo, s.metallic, s.roughness, reflectance, radiance, energy);
+    float3 directLight =
+        layered_direct(s.n, v, l, s.albedo, s.metallic, s.roughness, reflectance, radiance, energy, layers);
     // Per fragment: a per-vertex depth interpolates too far inside big triangles, picking coarse cascades.
     float mapped = shadow_visibility(s.position, s.n, nDotL);
     // The maps and the depth find the same casters, so the darker one counts.
@@ -234,9 +236,10 @@ float3 shade_surface(SurfacePoint s, float4 fragCoord, bool blended)
     float visibility = shadowed * frame_cloud_transmittance(s.position, l);
 
     float3 punctual =
-        punctual_lighting(s.position, s.n, v, s.albedo, s.metallic, s.roughness, reflectance, energy, fragCoord);
+        punctual_lighting(s.position, s.n, v, s.albedo, s.metallic, s.roughness, reflectance, energy, layers, fragCoord);
     float3 ambient = ibl_ambient(s, v, reflectance, energy, frame_occlusion(fragCoord, blended));
-    return surface_lighting(directLight, visibility, frame.shadow_params.z, punctual, ambient, s.emissive);
+    return surface_lighting(directLight, visibility, frame.shadow_params.z, punctual, ambient,
+        s.emissive * coat_transmission(layers));
 }
 
 struct FrameFogVolume : IFogVolume

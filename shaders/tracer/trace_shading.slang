@@ -14,6 +14,7 @@ import scene_depth;
 import sky_model;
 import sky_view;
 import sky_visibility;
+import surface_lighting;
 import trace_constants;
 import volumetric_clouds;
 
@@ -121,6 +122,7 @@ TracedSurface shade_hit(TraceRay ray, TraceHit hit)
     o.roughness = material_roughness(m.roughness, mr.g);
     o.occlusion = material_occlusion(m.occlusion_strength, occlusion.r);
     o.unlit = (m.flags & MATERIAL_UNLIT) != 0u;
+    o.layers = material_layers(m.lobes, m.sheen, s.normal, s.tangent, s.front_face);
     return o;
 }
 
@@ -187,9 +189,8 @@ float3 traced_ambient(TracedSurface s, float3 v, float2 energy)
 {
     TracerAmbientMaps maps;
     TracerSkyVisibility volume;
-    SkySeen seen = sky_seen(volume, traceFrame.seen, s.position, s.normal, v, s.roughness);
-    float3 ambient = sky_ambient(maps, traceFrame.lights.y != 0u, traceFrame.sky_turn.x, traceFrame.sky_ground.rgb, s.normal, v,
-        s.albedo, s.metallic, s.roughness, hit_reflectance(s), energy, seen);
+    float3 ambient = layered_ambient(maps, traceFrame.lights.y != 0u, traceFrame.sky_turn.x, traceFrame.sky_ground.rgb, volume,
+        traceFrame.seen, s.position, s.normal, v, s.albedo, s.metallic, s.roughness, hit_reflectance(s), energy, s.layers);
     float clouds = 1.0;
     if (traceFrame.cloud_shadow_gate.x >= 0.5)
     {

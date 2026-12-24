@@ -739,6 +739,42 @@
       ]
     },
     {
+      "file": "tests/layered_brdf_test.slang",
+      "entry": "layered_brdf_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/layered_bounce_test.slang",
+      "entry": "layered_bounce_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/sheen_test.slang",
+      "entry": "sheen_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/anisotropy_test.slang",
+      "entry": "anisotropy_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/denoise_test.slang",
       "entry": "denoise_test_main",
       "stage": "compute",
@@ -1188,6 +1224,26 @@
     {
       "src": "tests/sky_visibility_test.slang",
       "out": "sky_visibility_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/layered_brdf_test.slang",
+      "out": "layered_brdf_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/layered_bounce_test.slang",
+      "out": "layered_bounce_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/sheen_test.slang",
+      "out": "sheen_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/anisotropy_test.slang",
+      "out": "anisotropy_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

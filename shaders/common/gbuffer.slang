@@ -43,5 +43,7 @@ SurfacePoint gbuffer_unpack(GBufferTexels t, float3 position)
     s.occlusion = t.albedoOcclusion.a;
     s.emissive = t.roughnessEmissive.gba;
     s.dielectric = float4(t.dielectric.rgb * t.dielectric.rgb, t.dielectric.a);
+    // The texels hold none: a renderer draws a surface that has some again, with its forward shader.
+    s.layers = no_layers();
     return s;
 }

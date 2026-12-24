@@ -165,16 +165,25 @@ fn the_ggx_lobe_integrates_to_one_at_every_roughness() {
     }
 }
 
-/// brdf_smith_k takes the GGX energy from its caller, so a shading point fits it once however many lights it takes.
+/// brdf_smith_k takes the GGX energy from its caller, so a shading point fits it once for the surface and once for its
+/// coat, however many lights it takes.
 #[test]
 fn the_energy_fit_runs_once_per_shading_point() {
     assert_eq!(
-        callers(FORWARD_WGSL, "ggx_energy_0"),
+        callers(FORWARD_WGSL, "layers_toward_0"),
         [("shade_surface_0", 1)],
         "forward.wgsl: once per fragment"
     );
+    for wgsl in [FORWARD_WGSL, TRACED_WGSL] {
+        let fits = callers(wgsl, "ggx_energy_0");
+        assert_eq!(
+            fits,
+            [("layers_toward_0", 2)],
+            "the surface's and its coat's"
+        );
+    }
     assert_eq!(
-        callers(TRACED_WGSL, "ggx_energy_0"),
+        callers(TRACED_WGSL, "layers_toward_0"),
         [("trace_path_0", 1), ("ray_trace_pixel_0", 1)],
         "traced.wgsl: once per ray-traced hit, which its sun, lights and ambient share, and once per path vertex"
     );
