@@ -223,10 +223,7 @@ fn stabilized_light_matrix(
             (lo.min(z), hi.max(z))
         });
     let near = -max_z - Z_PADDING;
-    let mut far = -min_z + Z_PADDING;
-    if far <= near {
-        far = near + 1.0;
-    }
+    let far = -min_z + Z_PADDING;
     // WebGPU core has no depth clamp to pancake casters in front of the box, so the near plane reaches them.
     let reach = if nearest_caster.is_finite() {
         near.min(nearest_caster - Z_PADDING)
