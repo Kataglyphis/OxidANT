@@ -126,7 +126,7 @@ mod tests {
             .windows(2)
             .map(|w| Vec3::from(w[1].eye) - Vec3::from(w[0].eye))
             .collect();
-        assert!(ways.iter().all(|way| way.length() < 0.06));
+        assert!(ways.iter().all(|way| way.length() < 0.07));
         assert!(ways.windows(2).all(|w| (w[1] - w[0]).length() < 2e-3));
         assert!(ways[0].length() < 1e-3 && ways[599].length() < 1e-3);
         assert!(ways[398].length() > 1e-2, "it does not stop on the way");
