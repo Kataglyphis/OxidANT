@@ -9,6 +9,7 @@
 //! - `--skybox DIR`: the six cube faces in DIR as the sky and the image-based light, as the app loads them;
 //! - `--lut FILE.cube`: a colour table that grades the picture;
 //! - `--open-sky`: light every place as if nothing in the scene hid the sky from it;
+//! - `--shadow-distance D`: how far from the camera the raster paths' sun shadows reach;
 //! - `--atmosphere HAZE`: the sky computed from the air instead, 1 being a clear day's haze;
 //! - `--distance KM`: how many kilometres of that air the scene's size stands for;
 //! - `--fog DENSITY`: height fog that hides this share of what stands a scene's size away;
@@ -73,6 +74,7 @@ struct Options {
     skybox: Option<String>,
     lut: Option<String>,
     open_sky: bool,
+    shadow_distance: Option<f32>,
     atmosphere: Option<f32>,
     distance: Option<f32>,
     fog: Option<f32>,
@@ -135,6 +137,9 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Optio
                 options.lut = Some(file.ok_or_else(|| anyhow::anyhow!("--lut needs a value"))?);
             }
             "--open-sky" => options.open_sky = true,
+            "--shadow-distance" => {
+                options.shadow_distance = Some(number("--shadow-distance", args.next())?);
+            }
             "--atmosphere" => options.atmosphere = Some(number("--atmosphere", args.next())?),
             "--distance" => options.distance = Some(number("--distance", args.next())?),
             "--fog" => options.fog = Some(number("--fog", args.next())?),
@@ -247,6 +252,9 @@ fn apply_mode(
     scene: Arc<CpuScene>,
 ) -> anyhow::Result<u32> {
     renderer.sky_visibility = !options.open_sky;
+    if let Some(distance) = options.shadow_distance {
+        renderer.shadows.distance = distance;
+    }
     if options.mode != Mode::PathTraced {
         renderer.set_sky_visibility_source(Arc::clone(&scene));
         renderer.finish_sky_visibility(gpu, Duration::from_secs(600));
