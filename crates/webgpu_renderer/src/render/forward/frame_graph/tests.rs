@@ -370,8 +370,8 @@ fn a_deferred_frame_with_clouds_and_post_holds_two_fifths_of_the_old_target_memo
             eprintln!("  {name}: {:.1} MiB", mib(slot_bytes(&graph, resources)));
         }
         let half_march = if half { 8 * quarter } else { 0 };
-        // Bytes a pixel: HDR 8, depth 4, G-buffer 20, FXAA 4; a half pixel: bloom 16, SSAO 8; clouds alias.
-        assert_eq!(after, 36 * pixels + 24 * quarter);
+        // Bytes a pixel: HDR 8, depth 4, G-buffer 24, FXAA 4; a half pixel: bloom 16, SSAO 8; clouds alias.
+        assert_eq!(after, 40 * pixels + 24 * quarter);
         assert_eq!(unaliased - after, 8 * pixels + half_march);
         assert_eq!(before, 100 * pixels + 24 * quarter + half_march);
     }
