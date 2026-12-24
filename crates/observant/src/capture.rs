@@ -125,6 +125,11 @@ impl Worker {
             .then(|| started + self.timing.reprobe_every)
     }
 
+    /// A stand-in shows nothing to find; the model only runs on it until a visit the lost camera left open has ended.
+    fn model_runs_on(&self, plan: &Plan) -> bool {
+        !plan.is_stand_in() || self.status.anything_seen()
+    }
+
     fn capture(
         &self,
         plan: &Plan,
@@ -196,7 +201,8 @@ impl Worker {
                 flip.set_property_from_str("method", flip_method(wanted)?);
                 turned = wanted;
             }
-            if !self.push(&sample, boxes, inference, &mut pacer)? {
+            let model = inference.filter(|_| self.model_runs_on(plan));
+            if !self.push(&sample, boxes, model, &mut pacer)? {
                 return Ok(Ended::Done);
             }
         }
@@ -798,6 +804,49 @@ mod tests {
         output.set_state(gst::State::Null).unwrap();
         assert!(matches!(ended, Ok(Ended::Done)), "{ended:?}");
         assert!(at.elapsed() < Duration::from_secs(5), "{:?}", at.elapsed());
+    }
+
+    /// Whether `plan` sends the model a frame within its first ten, after a run that saw a cat or did not.
+    fn model_gets_a_frame(plan: &Plan, cat_seen: bool) -> bool {
+        let config = Config {
+            camera: "test".into(),
+            width: 64,
+            height: 48,
+            ..Config::default()
+        };
+        let (worker, _sink, output) = unstarted(config, None, Timing::default());
+        let status = worker.status.clone();
+        status.set_detection(cat_seen, cat_seen.then_some(0.9), None);
+        let (tx, rx) = mpsc::sync_channel::<Look>(1);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let got = thread::scope(|scope| {
+            let shutdown = worker.shutdown.clone();
+            let watch = scope.spawn(move || {
+                let mut got = false;
+                while !got && status.counters().0 < 10 && Instant::now() < deadline {
+                    got = rx.recv_timeout(Duration::from_millis(20)).is_ok();
+                }
+                shutdown.store(true, Ordering::Relaxed);
+                (got, status.counters().0)
+            });
+            let found = camera::probe(&Choice::Test);
+            let ended = worker.capture(plan, &found, &Boxes::default(), Some(&tx), Some(deadline));
+            assert!(matches!(ended, Ok(Ended::Done)), "{ended:?}");
+            let (got, frames) = watch.join().unwrap();
+            assert!(got || frames >= 10, "only {frames} frames came");
+            got
+        });
+        output.set_state(gst::State::Null).unwrap();
+        got
+    }
+
+    /// Without a camera the moving pattern once kept the model busy at the full rate for a whole night.
+    #[test]
+    fn the_model_rests_on_a_stand_in_but_ends_an_open_visit_and_runs_on_a_chosen_pattern() {
+        let stand_in = Plan::Test(Some("no USB webcam found".into()));
+        assert!(!model_gets_a_frame(&stand_in, false), "nothing to find");
+        assert!(model_gets_a_frame(&stand_in, true), "the visit has to end");
+        assert!(model_gets_a_frame(&Plan::Test(None), false), "asked for");
     }
 
     /// A camera path that is missing at start is tried again after the backoff, and its frames come once it exists.
