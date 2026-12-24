@@ -339,10 +339,10 @@ pub(in crate::app) mod tests {
     }
     use crate::app::scene_meta::SceneMeta;
     use crate::render::fxaa::FxaaMode;
+    use crate::render::ibl::half_to_f32;
     use crate::render::playback::Playback;
     use crate::scene::camera::OrbitCamera;
     use crate::scene::viewport::SceneViewport;
-    use crate::render::ibl::half_to_f32;
     use crate::{load_gltf, GpuContext};
     use kataglyphis_render_core::hdr_display::HdrSettings;
 
