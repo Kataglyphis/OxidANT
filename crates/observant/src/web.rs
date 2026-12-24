@@ -1707,31 +1707,26 @@ mod tests {
             (Some(11), Some(2))
         );
         let facts = json["facts"].as_str().unwrap();
-        assert!(
-            facts.contains("1 visits") && facts.contains("total stay 42 s"),
-            "{facts}"
-        );
         assert!(facts.contains("\"Cam\" watches for cat"), "{facts}");
+        assert!(!facts.contains("visits"), "the tools hold the log: {facts}");
         let sent = seen.lock().unwrap().clone();
         assert_eq!(sent.len(), 2);
         assert_eq!(
             (sent[0].role.as_str(), sent[1].role.as_str()),
             ("system", "user")
         );
-        let (day, moment) = facts.rsplit_once('\n').unwrap();
-        assert!(moment.starts_with("Now "), "{facts}");
         assert!(
             sent[0]
                 .content
-                .ends_with(&format!("{day}\nAnswer in German.")),
+                .ends_with(&format!("{facts}\nAnswer in German.")),
             "{}",
             sent[0].content
         );
-        assert_eq!(sent[1].content, format!("{moment}\n\nHow often?"));
+        assert_eq!(sent[1].content, "How often?");
     }
 
     #[tokio::test]
-    async fn a_cat_in_view_changes_the_question_and_not_the_system_text() {
+    async fn a_cat_in_view_changes_nothing_that_a_prompt_cache_holds() {
         let (assistant, seen) = crate::ask::tests::stub_assistant(Ok("Twice.".into()), false);
         let mut with_model = site(4, Vec::new(), 9);
         with_model.assistant = Some(assistant);
@@ -1744,18 +1739,10 @@ mod tests {
             let question = r#"{"question":"Is the cat there?"}"#;
             let reply = post(addr, "/ask", "application/json", question).await;
             assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
-            sent.push(seen.lock().unwrap().clone());
+            let messages = seen.lock().unwrap().clone();
+            sent.push(messages.into_iter().map(|m| m.content).collect::<Vec<_>>());
         }
-        assert_eq!(sent[0][0].content, sent[1][0].content);
-        for (messages, view) in sent.iter().zip(["no", "yes"]) {
-            let question = &messages[1].content;
-            assert!(
-                question.starts_with("Now ")
-                    && question.contains(&format!("In view now: {view}."))
-                    && question.ends_with("\n\nIs the cat there?"),
-                "{question}"
-            );
-        }
+        assert_eq!(sent[0], sent[1]);
     }
 
     #[tokio::test]
@@ -1823,7 +1810,10 @@ mod tests {
         );
         let lines = ndjson_lines(&reply);
         assert!(
-            lines[0]["facts"].as_str().unwrap().contains("1 visits"),
+            lines[0]["facts"]
+                .as_str()
+                .unwrap()
+                .contains("watches for cat"),
             "{lines:?}"
         );
         assert_eq!(lines[1]["step"]["index"], 0, "{lines:?}");

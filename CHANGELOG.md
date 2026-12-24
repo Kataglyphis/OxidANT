@@ -104,6 +104,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the raster paths. The roughness rises
   with the normals a pixel spans, by the shared `specular_aa.slang`. Flat surfaces look as before.
 
+### Changed (2026-12-24, ObservANT's agent looks everything up)
+
+- **The model gets no summary of the last days any more**, only the camera's name, its classes and the dates of today
+  and yesterday. It took the seven days for the whole log and answered "no data" for the others without a look. `facts`
+  in `/ask`'s reply is that one line now.
+- With Qwen3 4B on the K3 the agent answers 26 of 26 questions, 19 before. LFM2.5 8B-A1B gets worse with it.
+- `day_summary` tells the model `first_visit_began` and `last_visit_began`, because it read `last` as the first. An empty
+  day or list names the latest visit before it. `GET /summary` is unchanged.
+- `visits` lists at most 50 visits, not 200. Its count covers all of them, and the K3 read 178 entries for three minutes.
+
 ### Fixed (2026-12-24, ObservANT without a camera)
 
 - **The model rests while no camera is found.** The moving test pattern passed the motion gate, so a board without its
