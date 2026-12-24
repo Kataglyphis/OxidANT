@@ -16,6 +16,8 @@ pub const DEFAULT_SHADOW_DISTANCE: f32 = 60.0;
 pub const STRENGTH_RANGE: RangeInclusive<f32> = 0.0..=1.0;
 /// The Split lambda slider: 0 splits evenly, 1 logarithmically.
 pub const SPLIT_LAMBDA_RANGE: RangeInclusive<f32> = 0.0..=1.0;
+/// How far off a contact shadow's caster may stand, in scene units.
+pub const CONTACT_RANGE: RangeInclusive<f32> = 0.0..=1.0;
 
 /// What the cascaded shadow maps do; [`Self::sanitized`] is what the renderer reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,6 +38,9 @@ pub struct ShadowSettings {
     pub distance: f32,
     /// 0 splits the cascades evenly, 1 logarithmically (Zhang's practical split scheme).
     pub split_lambda: f32,
+    /// How far off the caster of a contact shadow may stand, in scene units; 0 draws none. They come from the depth buffer
+    /// and close the gap the maps' texels leave where things touch.
+    pub contact: f32,
     /// A cube for each of the first four point and spot lights, the C++ LIGHT SHADOWS switch; independent of `enabled`.
     pub punctual: bool,
 }
@@ -51,6 +56,7 @@ impl Default for ShadowSettings {
             strength: 0.65,
             distance: DEFAULT_SHADOW_DISTANCE,
             split_lambda: 0.0,
+            contact: 0.0,
             punctual: true,
         }
     }
@@ -78,6 +84,7 @@ impl ShadowSettings {
                 finite(self.split_lambda, defaults.split_lambda),
                 &SPLIT_LAMBDA_RANGE,
             ),
+            contact: within(finite(self.contact, defaults.contact), &CONTACT_RANGE),
             punctual: self.punctual,
         }
     }
@@ -115,7 +122,7 @@ mod tests {
         assert!(settings.soft_edges);
         assert_eq!(settings.strength, 0.65);
         assert_eq!(settings.distance, 60.0);
-        assert_eq!(settings.split_lambda, 0.0);
+        assert_eq!((settings.split_lambda, settings.contact), (0.0, 0.0));
         assert!(settings.punctual);
         assert_eq!(settings.sanitized(), settings);
         assert_eq!(settings.active_cascades(), 3);
@@ -132,6 +139,7 @@ mod tests {
             strength: f32::NAN,
             distance: 0.5,
             split_lambda: 7.0,
+            contact: 3.0,
             punctual: false,
         }
         .sanitized();
@@ -143,7 +151,7 @@ mod tests {
             "a NaN takes the default, not the range's top"
         );
         assert_eq!(wild.distance, 5.0);
-        assert_eq!(wild.split_lambda, 1.0);
+        assert_eq!((wild.split_lambda, wild.contact), (1.0, 1.0));
         assert!(
             !wild.punctual && !wild.soft_edges,
             "a switch passes through"
@@ -176,6 +184,7 @@ mod tests {
                 strength: bad,
                 distance: bad,
                 split_lambda: bad,
+                contact: bad,
                 ..defaults
             }
             .sanitized();

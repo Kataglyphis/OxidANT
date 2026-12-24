@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, contact shadows)
+
+- **Contact shadows**, off by default: SHADOWS has "Contact", how far off a caster may stand. A short walk over the depth
+  towards the sun darkens what the shadow maps' texels are too coarse for, in both raster paths. It runs in the SSAO pass
+  and shares its blur. `ShadowSettings::contact` reaches the C++ engine over the bridge.
+
 ### Added (2026-12-24, glTF's index of refraction and specular factors)
 
 - **`KHR_materials_ior` and `KHR_materials_specular` shade** in every mode of the WebGPU renderer. A dielectric used to
