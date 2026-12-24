@@ -159,3 +159,25 @@ impl ForwardRenderer {
         }
     }
 }
+
+#[cfg(test)]
+mod wgsl_layout {
+    use super::*;
+    use crate::render::pod_layout::{assert_matches_wgsl, pod_layout, wgsl};
+
+    #[test]
+    fn sky_visibility_grid_matches_its_wgsl() {
+        for shader in ["forward.wgsl", "traced.wgsl"] {
+            assert_matches_wgsl(
+                &pod_layout!(SkyVisibilityGrid {
+                    across,
+                    up,
+                    along,
+                    extent_cell
+                }),
+                &wgsl(shader),
+                "SkyVisibilityGrid_std140_0",
+            );
+        }
+    }
+}

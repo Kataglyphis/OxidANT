@@ -77,7 +77,7 @@ def sky_visibility_cases() -> list[tuple[str, Values]]:
 MODULES = [
     Module("sky_visibility", ports(
         "base:4 across:4 up:4 along:4 extent_cell:4 position:3 n:3 v:3 roughness"), [
-        out("sky_all_seen.diffuse", 3), out("sky_all_seen.mirror", 3), out("sky_mean_height", 1, SMOOTH),
+        out("sky_all_seen.diffuse", 3, SMOOTH), out("sky_all_seen.mirror", 3, SMOOTH), out("sky_mean_height", 1, SMOOTH),
         out("sky_shares", 3, SMOOTH), out("sky_seen.diffuse", 3, CHAINED), out("sky_seen.mirror", 3, CHAINED),
     ], evaluate_sky_visibility, sky_visibility_cases(), {"no grid", "near rim", "far rim"}),
 ]

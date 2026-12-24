@@ -35,6 +35,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
   The POST panel's new "Grade" slider mixes it in. It works on the tonemapped, display-encoded picture, before the dither.
 - `common/color_lut.slang` blends a colour's nearest four neighbours in the table, on both renderers. The file reader is
   `kataglyphis_assets::color_lut`, bridged to C++ as `color_lut::load_color_table`. It takes 3D tables over 0 to 1.
+- Moving the Sky tab's "Distance" no longer leaves the old picture fading out under temporal anti-aliasing.
 
 ### Added (2026-12-24, the air before a distant scene)
 
@@ -111,6 +112,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the raster paths. The roughness rises
   with the normals a pixel spans, by the shared `specular_aa.slang`. Flat surfaces look as before.
+
+### Fixed (2026-12-24, ObservANT without a camera)
+
+- **The model rests while no camera is found.** The moving test pattern passed the motion gate, so a board without its
+  webcam spent two cores on it all night. A visit that was open when the camera went away still ends.
 
 ### Added (2026-12-24, contact shadows)
 

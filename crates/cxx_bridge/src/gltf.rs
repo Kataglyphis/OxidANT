@@ -515,7 +515,7 @@ fn failed(error: String) -> ffi::GltfModel {
 pub struct SkyOccluders(Arc<sky_visibility::SkyOccluders>);
 
 impl SkyOccluders {
-    fn bake_sky_visibility(&self) -> Box<SkyVisibilityBake> {
+    pub fn bake_sky_visibility(&self) -> Box<SkyVisibilityBake> {
         guarded(
             || {
                 let occluders = Arc::clone(&self.0);
@@ -545,7 +545,7 @@ pub struct SkyVisibilityBake {
 }
 
 impl SkyVisibilityBake {
-    fn poll(&mut self) -> ffi::SkyVisibilityBaked {
+    pub fn poll(&mut self) -> ffi::SkyVisibilityBaked {
         guarded(|| self.take(), nothing)
     }
 
@@ -576,7 +576,7 @@ impl SkyVisibilityBake {
         }
     }
 
-    fn grid_rows(&self, root: &[f32; 16]) -> [f32; 16] {
+    pub fn grid_rows(&self, root: &[f32; 16]) -> [f32; 16] {
         guarded(
             || {
                 let rows = self
