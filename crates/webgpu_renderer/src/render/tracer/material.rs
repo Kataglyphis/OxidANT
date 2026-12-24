@@ -372,8 +372,8 @@ mod tests {
     }
 
     #[test]
-    fn a_material_is_fourteen_float4_records() {
-        assert_eq!(GpuMaterial::RECORDS, 14);
+    fn a_material_is_fifteen_float4_records() {
+        assert_eq!(GpuMaterial::RECORDS, 15);
         assert_eq!(std::mem::size_of::<GpuMaterial>() % 16, 0);
     }
 }
