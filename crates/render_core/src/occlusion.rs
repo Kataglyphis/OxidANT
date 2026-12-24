@@ -1,0 +1,268 @@
+//! What occlusion culling on the GPU needs from the CPU: the sizes of `box_cull.slang`'s depth pyramid, and a scene's
+//! draws laid out for indirect calls, one a run of draws that need the same pipeline state.
+
+/// The pyramid's levels over a depth buffer, `hi_z_size`'s: half its side rounded down, then halved to one texel.
+pub fn hi_z_sizes(width: u32, height: u32) -> Vec<[u32; 2]> {
+    if width == 0 || height == 0 {
+        return Vec::new();
+    }
+    let mut size = [width, height].map(half);
+    let mut sizes = vec![size];
+    while size != [1, 1] {
+        size = size.map(half);
+        sizes.push(size);
+    }
+    sizes
+}
+
+fn half(side: u32) -> u32 {
+    (side / 2).max(1)
+}
+
+/// One mesh in the scene's order. Draws of one `state` share a pipeline, a cull mode and a front face.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MeshDraw {
+    pub state: u32,
+    /// False for a mesh the CPU records itself: one a clip moves, whose vertices change every frame.
+    pub gpu_driven: bool,
+    pub vertices: u32,
+    pub indices: u32,
+}
+
+/// A GPU-driven mesh's place in the merged buffers. `run` counts the plan's GPU-driven steps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlannedDraw {
+    pub mesh: u32,
+    pub run: u32,
+    pub first_index: u32,
+    pub vertex_offset: i32,
+}
+
+/// What one draw plan may ask of a device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DrawLimits {
+    /// Of the merged index buffer.
+    pub indices: u32,
+    /// Of one indirect call.
+    pub run: u32,
+}
+
+/// What the CPU records next: a run of `count` planned draws from `first` on, or the mesh `first` alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DrawStep {
+    pub gpu_driven: bool,
+    pub state: u32,
+    pub first: u32,
+    pub count: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DrawPlan {
+    pub draws: Vec<PlannedDraw>,
+    pub steps: Vec<DrawStep>,
+    /// The merged buffers' sizes.
+    pub vertices: u32,
+    pub indices: u32,
+}
+
+/// Lays `meshes` out without changing their order, because a depth tie goes to the last draw. A mesh past
+/// `limits.indices` or a 32-bit vertex offset is drawn by the CPU, an empty one by nobody.
+pub fn plan_draws(meshes: &[MeshDraw], limits: DrawLimits) -> DrawPlan {
+    let mut plan = DrawPlan::default();
+    let mut runs = 0;
+    for (mesh, draw) in (0..).zip(meshes) {
+        if draw.vertices == 0 || draw.indices == 0 {
+            continue;
+        }
+        let vertices = plan.vertices.checked_add(draw.vertices);
+        let indices = plan.indices.checked_add(draw.indices);
+        let room = match (vertices, indices) {
+            (Some(vertices), Some(indices)) if indices <= limits.indices => i32::try_from(vertices)
+                .is_ok()
+                .then_some((vertices, indices)),
+            _ => None,
+        };
+        let Some((vertices, indices)) = room.filter(|_| draw.gpu_driven) else {
+            plan.steps.push(DrawStep {
+                gpu_driven: false,
+                state: draw.state,
+                first: mesh,
+                count: 1,
+            });
+            continue;
+        };
+        match plan.steps.last_mut() {
+            Some(step)
+                if step.gpu_driven && step.state == draw.state && step.count < limits.run =>
+            {
+                step.count += 1;
+            }
+            _ => {
+                plan.steps.push(DrawStep {
+                    gpu_driven: true,
+                    state: draw.state,
+                    first: plan.draws.len() as u32,
+                    count: 1,
+                });
+                runs += 1;
+            }
+        }
+        plan.draws.push(PlannedDraw {
+            mesh,
+            run: runs - 1,
+            first_index: plan.indices,
+            vertex_offset: plan.vertices as i32,
+        });
+        (plan.vertices, plan.indices) = (vertices, indices);
+    }
+    plan
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NO_LIMIT: DrawLimits = DrawLimits {
+        indices: u32::MAX,
+        run: u32::MAX,
+    };
+
+    fn mesh(state: u32, vertices: u32, indices: u32) -> MeshDraw {
+        MeshDraw {
+            state,
+            gpu_driven: true,
+            vertices,
+            indices,
+        }
+    }
+
+    fn step(gpu_driven: bool, state: u32, first: u32, count: u32) -> DrawStep {
+        DrawStep {
+            gpu_driven,
+            state,
+            first,
+            count,
+        }
+    }
+
+    #[test]
+    fn a_pyramid_halves_rounding_down_until_one_texel_is_left() {
+        assert_eq!(
+            hi_z_sizes(321, 45),
+            [
+                [160, 22],
+                [80, 11],
+                [40, 5],
+                [20, 2],
+                [10, 1],
+                [5, 1],
+                [2, 1],
+                [1, 1]
+            ]
+        );
+        assert_eq!(hi_z_sizes(1, 1), [[1, 1]]);
+        assert_eq!(hi_z_sizes(2, 3), [[1, 1]]);
+        assert!(hi_z_sizes(0, 4).is_empty() && hi_z_sizes(4, 0).is_empty());
+    }
+
+    #[test]
+    fn neighbours_of_one_state_share_a_run_and_the_order_stays() {
+        let plan = plan_draws(
+            &[mesh(0, 4, 6), mesh(0, 8, 36), mesh(1, 3, 3), mesh(0, 5, 9)],
+            NO_LIMIT,
+        );
+        assert_eq!(
+            plan.steps,
+            [
+                step(true, 0, 0, 2),
+                step(true, 1, 2, 1),
+                step(true, 0, 3, 1)
+            ],
+            "the last mesh must not move before state 1's"
+        );
+        let places: Vec<_> = plan
+            .draws
+            .iter()
+            .map(|draw| (draw.mesh, draw.run, draw.first_index, draw.vertex_offset))
+            .collect();
+        assert_eq!(
+            places,
+            [(0, 0, 0, 0), (1, 0, 6, 4), (2, 1, 42, 12), (3, 2, 45, 15)]
+        );
+        assert_eq!((plan.vertices, plan.indices), (20, 54));
+    }
+
+    #[test]
+    fn a_mesh_the_cpu_draws_splits_a_run_and_takes_no_room() {
+        let moved = MeshDraw {
+            gpu_driven: false,
+            ..mesh(0, 7, 21)
+        };
+        let plan = plan_draws(&[mesh(0, 4, 6), moved, mesh(0, 4, 6)], NO_LIMIT);
+        assert_eq!(
+            plan.steps,
+            [
+                step(true, 0, 0, 1),
+                step(false, 0, 1, 1),
+                step(true, 0, 1, 1)
+            ]
+        );
+        assert_eq!(plan.draws[1].mesh, 2);
+        assert_eq!((plan.vertices, plan.indices), (8, 12));
+    }
+
+    #[test]
+    fn an_empty_mesh_is_drawn_by_nobody() {
+        let plan = plan_draws(&[mesh(0, 0, 0), mesh(0, 4, 0), mesh(0, 4, 6)], NO_LIMIT);
+        assert_eq!(plan.steps, [step(true, 0, 0, 1)]);
+        assert_eq!(plan.draws[0].mesh, 2);
+        assert_eq!(plan_draws(&[], NO_LIMIT), DrawPlan::default());
+    }
+
+    #[test]
+    fn what_the_merged_buffers_cannot_address_the_cpu_draws() {
+        let half = 1 << 30;
+        let plan = plan_draws(
+            &[mesh(0, half, 3), mesh(0, half, 3), mesh(0, 5, 3)],
+            NO_LIMIT,
+        );
+        assert_eq!(
+            plan.steps,
+            [
+                step(true, 0, 0, 1),
+                step(false, 0, 1, 1),
+                step(true, 0, 1, 1)
+            ],
+            "2^31 vertices pass an i32 offset"
+        );
+        let limits = DrawLimits {
+            indices: 100,
+            ..NO_LIMIT
+        };
+        let plan = plan_draws(&[mesh(0, 4, 60), mesh(0, 4, 60), mesh(0, 4, 40)], limits);
+        assert_eq!(
+            plan.steps[1],
+            step(false, 0, 1, 1),
+            "120 indices pass the limit"
+        );
+        assert_eq!(plan.indices, 100);
+        let plan = plan_draws(&[mesh(0, 4, 9), mesh(0, 4, u32::MAX)], NO_LIMIT);
+        assert_eq!(plan.steps[1], step(false, 0, 1, 1), "the sum overflows");
+    }
+
+    #[test]
+    fn a_run_ends_at_what_one_call_may_draw() {
+        let limits = DrawLimits { run: 2, ..NO_LIMIT };
+        let plan = plan_draws(&[mesh(0, 4, 6); 5], limits);
+        assert_eq!(
+            plan.steps,
+            [
+                step(true, 0, 0, 2),
+                step(true, 0, 2, 2),
+                step(true, 0, 4, 1)
+            ]
+        );
+        let runs: Vec<u32> = plan.draws.iter().map(|draw| draw.run).collect();
+        assert_eq!(runs, [0, 0, 1, 1, 2]);
+    }
+}

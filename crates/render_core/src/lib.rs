@@ -32,6 +32,7 @@ pub mod hdr_display;
 pub mod lens;
 pub mod load_notice;
 pub mod model_transform;
+pub mod occlusion;
 pub mod orbit_camera;
 pub mod orbit_controls;
 pub mod path_target;
