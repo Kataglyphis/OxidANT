@@ -115,7 +115,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   `headless_render`.
 - The bake is Rust on the CPU, `kataglyphis_assets::sky_visibility`: rays against a hierarchy over the scene's still
   triangles. It runs on a thread beside the frames, in the browser a little each frame. The scene is drawn as before
-  until it ends. `common/sky_visibility.slang` reads the grid. The tracer's BVH builder moved to `kataglyphis_assets::bvh`.
+  until it ends. A surface sends back as much light as its colour leaves, over up to three bounces; a block-compressed
+  texture counts as 0.4. `common/sky_visibility.slang` reads the grid. The tracer's BVH builder moved to `kataglyphis_assets::bvh`.
 
 ### Added (2026-12-24, specular anti-aliasing)
 
