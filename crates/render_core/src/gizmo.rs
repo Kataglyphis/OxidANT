@@ -188,16 +188,20 @@ fn strokes(view: &ScreenView, middle: Vec3) -> Vec<Stroke> {
     strokes
 }
 
-/// The handle whose stroke lies nearest to `pointer`, within reach.
+/// The handle whose stroke lies nearest to `pointer`, within reach. An arrow goes before a ring: a ring on its edge lies
+/// along two of them, and has its other half to be grabbed by.
 fn under(strokes: &[Stroke], pointer: Vec2) -> Option<Handle> {
-    let mut nearest = (REACH, None);
-    for stroke in strokes {
-        let distance = distance_to_segment(pointer, stroke.from, stroke.to);
-        if distance < nearest.0 {
-            nearest = (distance, Some(stroke.handle));
+    let nearest = |arrows: bool| {
+        let mut nearest = (REACH, None);
+        for stroke in strokes {
+            let distance = distance_to_segment(pointer, stroke.from, stroke.to);
+            if matches!(stroke.handle, Handle::Move(_)) == arrows && distance < nearest.0 {
+                nearest = (distance, Some(stroke.handle));
+            }
         }
-    }
-    nearest.1
+        nearest.1
+    };
+    nearest(true).or_else(|| nearest(false))
 }
 
 fn distance_to_segment(point: Vec2, from: Vec2, to: Vec2) -> f32 {
@@ -270,16 +274,16 @@ mod tests {
         ScreenView::new(eye, -eye, 45.0, SIZE).expect("it shows")
     }
 
-    /// Where the middle of `handle`'s longest stroke lies.
+    /// The middle of the longest stroke that grabs `handle` there.
     fn grip_of(view: &ScreenView, at: &Placed, handle: Handle) -> Vec2 {
         let strokes = strokes(view, at.middle());
-        let own = strokes.iter().filter(|stroke| stroke.handle == handle);
-        let longest = own.max_by(|a, b| {
+        let middle = |stroke: &Stroke| 0.5 * (stroke.from + stroke.to);
+        let grabs = |stroke: &&Stroke| under(&strokes, middle(stroke)) == Some(handle);
+        let longest = strokes.iter().filter(grabs).max_by(|a, b| {
             let length = |stroke: &Stroke| stroke.from.distance(stroke.to);
             length(a).total_cmp(&length(b))
         });
-        let longest = longest.expect("the handle is drawn");
-        0.5 * (longest.from + longest.to)
+        middle(longest.expect("the handle can be grabbed"))
     }
 
     #[test]
@@ -373,6 +377,10 @@ mod tests {
             hot(Some(MIDDLE - Vec2::new(1.0, 85.0))),
             Some(Handle::Move(1))
         );
+        // The ring about x stands on its edge along the y arrow, which has its upper half.
+        let up = Vec2::new(0.0, -50.0);
+        assert_eq!(hot(Some(MIDDLE + up)), Some(Handle::Move(1)));
+        assert_eq!(hot(Some(MIDDLE - up)), Some(Handle::Turn(0)));
         let diagonal = Vec2::splat(RING * ARROW * std::f32::consts::FRAC_1_SQRT_2);
         assert_eq!(hot(Some(MIDDLE - diagonal)), Some(Handle::Turn(2)));
         assert_eq!(hot(Some(MIDDLE + Vec2::splat(200.0))), None);

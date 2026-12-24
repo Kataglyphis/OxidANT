@@ -212,7 +212,7 @@ mod tests {
     }
 
     fn cube() -> ffi::ToolPart {
-        let side = |i: usize| (i / 3 >> (i % 3) & 1) as f32 - 0.5;
+        let side = |i: usize| ((i / 3) >> (i % 3) & 1) as f32 - 0.5;
         ffi::ToolPart {
             picked: true,
             part: 1,
