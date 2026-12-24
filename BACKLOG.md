@@ -19,11 +19,10 @@ its open work is here.
 
 ## P0 — broken or blocking
 
-- [ ] **The NVIDIA packages have not run on a GPU they support** (S, ★★★). The Linux and Windows packages are built and
-      passed on the CPU, and hosted runners have no GPU. Done on an RTX 30xx or newer when
-      `compare_detector_parity.py` passes against the CPU and the profile shows the provider; the hub's
-      `docs/gpu-artifact-receipts.md` has the commands. DirectML on an NVIDIA card is unproven too.
-      The owner runs this on a machine with an NVIDIA GPU. No release until this and the Linux AMD check are done.
+- [ ] **The NVIDIA packages have no receipt yet** (S, ★★★). On 2026-12-25 the detector ran on the owner's RTX 2080 through
+      the CUDA plugin, in the `:latest` container under WSL: every operator on CUDA, `compare_detector_parity.py` passes.
+      Left: the packages of a release run, in every format; the hub's `docs/gpu-artifact-receipts.md` has the commands.
+      No release until this and the Linux AMD check are done.
 
 - [ ] **AMD's MIGraphX plugin has not run on a card** (S, ★★★). Hub CON231 step 2.
       Since 2026-11-12 `migraphx` registers `libmigraphx-ep.so` by path (`crates/inference/src/ort_plugin.rs`) and the
@@ -162,11 +161,6 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       riscv64 process that loads a 4-bit `accuracy_level=4` model on RVV crashes: the override covers
       this test, not a shipped riscv64 binary. Real silicon is untested, and the guard theory has no
       patched-build proof yet.
-
-- [ ] **Require DNNL on amd64** (S). `:latest` of 2026-12-23 ships `libdnnl.so.3` beside the chain ORT, and
-      `cpu_accelerators.rs` runs the real model on it. A lost library would still pass: the test and
-      `check-backend-parity.sh` accept `ProviderUnavailable` on every architecture. Done when both require DNNL to run
-      and match the CPU provider on amd64 and `test-check-backend-parity.sh` with `FAKE_DNNL=unavailable` fails there.
 
 - [b] **A push type-checks Rust for the host target only** (L, ★★). Audit 2026-11-12: the
       `fmt-clippy` step lints the host target, and no workflow or step calls
