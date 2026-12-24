@@ -18,7 +18,7 @@ struct FrameUniforms
     float4 shadow_params;      // x: cascades (0 = off), y: PCF radius, z: strength, w: punctual cubes drawn
     float4 shadow_view_dir;    // xyz: camera forward, the axis the splits are measured on
     float4 shadow_bias_scale;  // xyz: per cascade, the C++ box's depth range over this one's; w: the sun's angular radius as a tangent
-    float4 ambient_occlusion;  // x: SSAO strength (0 off), y: the depth of a point infinitely far away
+    float4 ambient_occlusion;  // x: SSAO strength (0 off), y: the depth of a point infinitely far away, z: 1 with contact shadows
     float4 cloud_shadow_gate;  // x: 1 while the clouds shadow the sun, so cloudShadowMap holds this frame's bake
     CloudParams cloud_params;  // the clouds as the cloud march's CloudFrame packs them
     FogParams fog;

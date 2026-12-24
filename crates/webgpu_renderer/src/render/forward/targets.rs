@@ -146,7 +146,7 @@ impl ForwardRenderer {
             }),
             fog: self.fog_is_shadowed(),
             bloom: self.bloom_strength > 0.0,
-            ssao: self.ssao_strength > 0.0,
+            ssao: self.ssao_strength > 0.0 || self.contact_reach() > 0.0,
             histogram: self.auto_exposure,
             occlusion: !traced && culls && !self.primitives.is_empty(),
             temporal: self.temporal_runs(),

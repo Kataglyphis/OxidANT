@@ -446,3 +446,55 @@ fn check(name: &str, pixels: &[Option<(usize, Vec3, f32)>], quads: &[Quad], radi
     assert!(rms < 0.08, "{name}: rms {rms}");
     assert!(bias.abs() < 0.035, "{name}: mean {bias}");
 }
+
+/// The sun stands behind the wall: the depth alone darkens the floor at its foot, as
+/// far out as a ray of the walk's length meets it, and nothing beyond.
+#[test]
+fn contact_shadows_darken_the_floor_at_a_walls_foot_and_no_further() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    const REACH: f32 = 0.6;
+    let quads = [FLOOR, WALL];
+    let sun = Vec3::new(0.0, 1.0, -1.0).normalize();
+    let mut renderer = renderer_over(&gpu, &quads);
+    renderer.ssao_strength = 0.0;
+    renderer.light_dir_ambient = sun.extend(0.1);
+    renderer.light_color_intensity.w = 3.0;
+    renderer.shadows.strength = 1.0;
+    let camera = OrbitCamera {
+        target: Vec3::new(0.0, 0.2, -0.6),
+        radius: 9.0,
+        yaw_deg: 90.0,
+        pitch_deg: 35.0,
+        fov_y_deg: 15.0,
+        ..OrbitCamera::default()
+    };
+    // The maps end before the wall, so the depth alone can shadow the floor.
+    renderer.shadows.distance = 5.0;
+    for path in RasterPath::ALL {
+        renderer.raster_path = path;
+        renderer.shadows.contact = 0.0;
+        let open = frame(&gpu, &mut renderer, &camera, &quads);
+        renderer.shadows.contact = REACH;
+        let shadowed = frame(&gpu, &mut renderer, &camera, &quads);
+        let (mut near, mut far) = ((0, 0.0f32), (0, 1.0f32));
+        for (open, shadowed) in open.iter().zip(&shadowed) {
+            let (Some((0, at, before)), Some((_, _, after))) = (open, shadowed) else {
+                continue;
+            };
+            let kept = after / before;
+            // The share of the walk after which its ray crosses the wall.
+            let crossing = (at.z - WALL.corner.z) / sun.z.abs() / REACH;
+            if (0.1..0.5).contains(&crossing) {
+                near = (near.0 + 1, near.1.max(kept));
+            } else if crossing > 1.15 {
+                far = (far.0 + 1, far.1.min(kept));
+            }
+        }
+        eprintln!("{path:?}: the lightest of {} near pixels keeps {:.3}, the darkest of {} far ones {:.3}", near.0, near.1, far.0, far.1);
+        assert!(near.0 > 300 && far.0 > 300, "{path:?}: too few pixels");
+        assert!(near.1 < 0.3, "{path:?}: {} of the light at the wall's foot", near.1);
+        assert!(far.1 > 0.995, "{path:?}: {} of the light in the open", far.1);
+    }
+}

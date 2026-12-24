@@ -42,6 +42,7 @@ pub mod ffi {
         strength: f32,
         distance: f32,
         split_lambda: f32,
+        contact: f32,
         punctual: bool,
     }
 
@@ -128,6 +129,7 @@ pub mod ffi {
         strength: FloatRange,
         distance: FloatRange,
         split_lambda: FloatRange,
+        contact: FloatRange,
     }
 
     /// The Sun's controls' ranges; the direction's holds for each axis of the way the light travels.
@@ -243,6 +245,7 @@ fn scene(
             strength: shadows.strength,
             distance: shadows.distance,
             split_lambda: shadows.split_lambda,
+            contact: shadows.contact,
             punctual: shadows.punctual,
         },
         sun: ffi::SunSettings {
@@ -293,6 +296,7 @@ fn core_shadows(s: ffi::ShadowSettings) -> ShadowSettings {
         strength: s.strength,
         distance: s.distance,
         split_lambda: s.split_lambda,
+        contact: s.contact,
         punctual: s.punctual,
     }
 }
@@ -363,6 +367,7 @@ fn ranges() -> ffi::SettingRanges {
             strength: floats(shadow_settings::STRENGTH_RANGE),
             distance: floats(shadow_settings::SHADOW_DISTANCE_RANGE),
             split_lambda: floats(shadow_settings::SPLIT_LAMBDA_RANGE),
+            contact: floats(shadow_settings::CONTACT_RANGE),
         },
         sun: ffi::SunRanges {
             direction: floats(sun::DIRECTION_RANGE),
@@ -443,7 +448,10 @@ mod tests {
         assert_eq!(shadows.resolutions, [512, 1024, 2048, 4096]);
         assert_eq!(shadows.cascade_count, ffi::UintRange { min: 1, max: 3 });
         assert_eq!(shadows.pcf_radius, ffi::UintRange { min: 0, max: 5 });
-        assert_eq!([shadows.strength, shadows.split_lambda], [unit; 2]);
+        assert_eq!(
+            [shadows.strength, shadows.split_lambda, shadows.contact],
+            [unit; 3]
+        );
         assert_eq!(shadows.distance, range(5.0, 500.0));
         let sun = ranges.sun;
         assert_eq!(sun.direction, range(-1.0, 1.0));
@@ -479,6 +487,7 @@ mod tests {
         wild.shadows.strength = f32::NAN;
         wild.shadows.distance = 0.5;
         wild.shadows.split_lambda = 7.0;
+        wild.shadows.contact = 7.0;
         wild.atmosphere.haze = 40.0;
         wild.fog.density = 3.0;
         wild.fog.height = f32::NAN;
@@ -509,6 +518,7 @@ mod tests {
             strength: 0.65,
             distance: 5.0,
             split_lambda: 1.0,
+            contact: 1.0,
             ..wild.shadows
         };
         assert_eq!(sane.shadows, expected);
