@@ -148,6 +148,8 @@ fn corner() -> RendererSettings {
         trace: TraceSettings {
             samples_per_pixel: 64,
             max_bounces: 16,
+            target_samples: 0,
+            clamp_sample: 0.0,
             furnace: None,
         },
         ..defaults
@@ -222,6 +224,8 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
         trace: TraceSettings {
             samples_per_pixel: rng.pick(&[1, 4, 8]),
             max_bounces: rng.pick(&[1, 4, 16]),
+            target_samples: rng.pick(&[0, 1, 64]),
+            clamp_sample: rng.pick(&[0.0, 0.5, 100.0]),
             furnace: None,
         },
         ..defaults

@@ -7,6 +7,7 @@ use super::{ForwardRenderer, DEPTH_FORMAT};
 use crate::context::GpuContext;
 use crate::render::bind_layout;
 use crate::render::graph::{Resource, TransientPool};
+use crate::render::ibl::half_to_f32;
 use crate::render::pipeline_desc;
 use kataglyphis_render_core::lens::FAR_DEPTH;
 
@@ -195,6 +196,19 @@ impl ForwardRenderer {
             },
         )?;
         Ok(bytemuck::pod_collect_to_vec(&bytes))
+    }
+
+    /// The last frame's picture before exposure and tonemap, its size and three floats a pixel, for an `.hdr` file.
+    /// Stalls on a readback.
+    pub fn read_linear_picture(&self, gpu: &GpuContext) -> anyhow::Result<((u32, u32), Vec<f32>)> {
+        let texels = self.read_hdr_target(gpu)?;
+        let rgb = texels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|&[r, g, b, _]| [r, g, b].map(half_to_f32))
+            .collect();
+        Ok((self.targets.size, rgb))
     }
 
     /// The last frame's single-sample depth, row-major: what SSAO, the cullers and the clouds read.
