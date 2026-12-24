@@ -49,6 +49,8 @@ struct Drawn {
 pub struct Resolve {
     /// From this frame's clip space, without its jitter, to the last frame's.
     pub reprojection: Mat4,
+    /// From the world to the last frame's clip space, without its jitter; this frame's without a history.
+    pub last_view_projection: Mat4,
     /// The frame's sample as the projection moved it, in normalized device coordinates.
     pub jitter: Vec2,
     /// The depth of a point infinitely far away, which the sky's pixels stand for.
@@ -64,6 +66,7 @@ impl Default for Resolve {
     fn default() -> Self {
         Self {
             reprojection: Mat4::IDENTITY,
+            last_view_projection: Mat4::IDENTITY,
             jitter: Vec2::ZERO,
             sky_depth: 0.0,
             frames: 0,
@@ -121,6 +124,7 @@ impl TemporalView {
                 Some(last) if !still => reprojection(&last, &now),
                 _ => Mat4::IDENTITY,
             },
+            last_view_projection: clip(&last.unwrap_or(now)).as_mat4(),
             jitter,
             sky_depth: lens::depth_at_infinity(&now.projection),
             frames: match last {
@@ -147,8 +151,12 @@ impl TemporalView {
 
 /// In doubles: the two cameras' positions cancel, and a scene may lie far from its origin.
 fn reprojection(last: &Drawn, now: &Drawn) -> Mat4 {
-    let clip = |drawn: &Drawn| wide(&drawn.projection) * wide(&drawn.view);
     (clip(last) * clip(now).inverse()).as_mat4()
+}
+
+/// From the world to `drawn`'s clip space.
+fn clip(drawn: &Drawn) -> DMat4 {
+    wide(&drawn.projection) * wide(&drawn.view)
 }
 
 fn wide(matrix: &Mat4) -> DMat4 {
@@ -239,7 +247,15 @@ mod tests {
                     let seen = view.as_dmat4() * (origin + offset).as_dvec3().extend(1.0);
                     (lens.as_dmat4() * seen).as_vec4()
                 };
-                check(place(clip(after, wider)), place(clip(before, lens)));
+                let seen = place(clip(before, lens));
+                check(place(clip(after, wider)), seen);
+                let last = resolve.last_view_projection;
+                let off = (last.project_point3(origin + offset) - seen).truncate() * 320.0;
+                // A world point eight thousand units out has lost a few thousandths of one in f32.
+                assert!(
+                    off.length() < 1.0,
+                    "{offset} from {origin}: {off} pixels off"
+                );
             }
             let sky = |lens: Mat4| place(lens * Vec3::new(0.2, -0.1, -1.0).extend(0.0));
             assert!((sky(wider).z - resolve.sky_depth).abs() < 1e-7);

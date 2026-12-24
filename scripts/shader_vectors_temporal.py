@@ -32,13 +32,14 @@ def moved_edge(i: Values) -> st.Texels:
     return st.Texels(
         color=lambda x, y: shade(x, y, edge),
         depth=lambda x, _: sm.real(i["depths"][0 if x < edge else 1]),
+        motion=lambda x, _: sm.Vec(*(i["motion_near"] if x < edge else (st.UNMOVED, st.UNMOVED))),
         last=last)
 
 
 def evaluate_temporal(i: Values) -> dict[str, list[float]]:
     rows = [sm.Vec(*i[name]) for name in ("to_last_x", "to_last_y", "to_last_w")]
     frame = st.Frame([rows[0], rows[1], sm.Vec(0.0, 0.0, 0.0, 0.0), rows[2]], sm.Vec(*i["jitter"]), one(i, "sky_depth"),
-                     one(i, "frames"), word(i, "held") != 0, one(i, "exposure"))
+                     one(i, "frames"), word(i, "held") != 0, one(i, "exposure"), word(i, "moves") != 0)
     history, picture = sm.vec3(i["history"]), moved_edge(i)
     texel, size = ([int(c) for c in i[name]] for name in ("texel", "size"))
     return {
@@ -52,6 +53,8 @@ def evaluate_temporal(i: Values) -> dict[str, list[float]]:
         "temporal_frames": flat(st.frames(one(i, "spanned"), one(i, "moved"), sm.rmax(frame.frames, 1.0))),
         "temporal_history": flat(st.history(picture, sm.Vec(*i["at"]), size, frame.exposure)),
         "temporal_resolve": flat(st.resolve(picture, texel, size, frame)),
+        "temporal_motion": flat(st.motion(sm.Vec(*i["now"]), sm.Vec(*i["before"]), frame.jitter)),
+        "temporal_drawn": flat(st.drawn(one(i, "depth"), one(i, "slope"), one(i, "drawn"))),
     }
 
 
@@ -69,7 +72,9 @@ def temporal_cases() -> list[tuple[str, Values]]:
         "to_last_x": [1.0, 0.0, 0.0, 0.0], "to_last_y": [0.0, 1.0, 0.0, 0.0], "to_last_w": [0.0, 0.0, 0.0, 1.0],
         "jitter": [0.01, -0.02], "sky_depth": [-0.0002], "frames": [10.0], "held": [0], "exposure": [1.0],
         "texel": [7, 5], "size": [16, 12], "near_shade": [0.9, 0.6, 0.3], "far_shade": [0.2, 0.3, 0.6],
-        "depths": [0.05, 0.01], "edge": [8], "was": [8], "spanned": [6.0]}
+        "depths": [0.05, 0.01], "edge": [8], "was": [8], "spanned": [6.0],
+        "moves": [0], "motion_near": [-0.125, 0.0], "now": [0.4, -0.2, 0.05, 2.0], "before": [0.1, -0.3, 0.05, 2.2],
+        "slope": [0.001], "drawn": [0.0205]}
     rows: list[tuple[str, Values]] = [
         ("nothing moved, and the edge is held to this frame's shades", {}),
         ("a held picture takes its mean as it is", {"held": [1], "frames": [64.0], "was": [5]}),
@@ -102,6 +107,15 @@ def temporal_cases() -> list[tuple[str, Values]]:
         ("a texel's corner weighs every tap", {"at": [8.0, 6.0]}),
         ("a nearly full mean", {"spanned": [9.5], "to_last_x": [1.0, 0.0, 0.0, 0.01]}),
         ("a still view's longer mean", {"frames": [32.0], "spanned": [31.5]}),
+        ("a surface that moved on its own", {"moves": [1], "was": [7], "drawn": [0.0215]}),
+        ("a moved surface takes what lies beside its edge along", {"moves": [1], "was": [7], "texel": [8, 5]}),
+        ("nothing that moved is near", {"moves": [1], "texel": [12, 5], "to_last_x": [1.0, 0.0, 0.0, 0.0625]}),
+        ("a still surface before one that moved", {
+            "moves": [1], "depths": [0.01, 0.05], "to_last_x": [1.0, 0.0, 0.0, 0.0625], "drawn": [0.05]}),
+        ("a rim as near as what moved", {"moves": [1], "depths": [0.049, 0.05], "texel": [8, 5], "was": [7]}),
+        ("a surface moved off the picture", {
+            "moves": [1], "motion_near": [-4.0, 0.0], "before": [0.1, 0.2, 0.0, -0.5]}),
+        ("a surface that crossed the whole picture", {"before": [9.0, -30.0, 0.05, 1.0]}),
     ]
     draw = Draw(97)
     for index in range(6):
@@ -117,20 +131,25 @@ def temporal_cases() -> list[tuple[str, Values]]:
             "frames": [draw.num(4.0, 33.0)], "exposure": [draw.num(0.2, 3.0)], "texel": [*texel], "size": [*size],
             "near_shade": draw.nums(0.1, 2.0), "far_shade": draw.nums(0.1, 2.0),
             "depths": [draw.num(0.05, 0.3), draw.num(0.001, 0.04)], "edge": [edge],
-            "was": [min(max(edge + draw.whole(-1, 2), 1), size[0] - 1)], "spanned": [draw.num(1.0, 20.0)]}))
+            "was": [min(max(edge + draw.whole(-1, 2), 1), size[0] - 1)], "spanned": [draw.num(1.0, 20.0)],
+            "moves": [index % 2], "motion_near": draw.nums(-0.2, 0.2, 2),
+            "now": [*draw.nums(-1.0, 1.0), draw.num(0.5, 4.0)], "before": [*draw.nums(-1.0, 1.0), draw.num(0.5, 4.0)],
+            "slope": [draw.num(0.0, 0.01)], "drawn": [draw.num(0.001, 0.5)]}))
     return merged(base, rows)
 
 
 MODULES = [
     Module("temporal", ports("radiance:3 shown:3 history:3 mean:3 reach:3 moved ndc:2 depth at:2 to_last_x:4 to_last_y:4 "
                              "to_last_w:4 jitter:2 sky_depth frames held/u32 exposure texel:2/i32 size:2/i32 near_shade:3 "
-                             "far_shade:3 depths:2 edge/i32 was/i32 spanned"), [
+                             "far_shade:3 depths:2 edge/i32 was/i32 spanned moves/u32 motion_near:2 now:4 before:4 slope drawn"), [
         out("temporal_shown", 3, SMOOTH), out("temporal_radiance", 3, CHAINED), out("temporal_stored", 3, SMOOTH),
         out("temporal_ycocg", 3, SMOOTH), out("temporal_rgb", 3, SMOOTH), out("temporal_place", 2, CHAINED),
         out("temporal_clip", 3, CHAINED), out("temporal_frames", 1, CHAINED), out("temporal_history", 4, (2e-4, 2e-4)),
-        out("temporal_resolve", 4, (2e-4, 1e-3)),
+        out("temporal_resolve", 4, (2e-4, 1e-3)), out("temporal_motion", 2, CHAINED), out("temporal_drawn", 1),
     ], evaluate_temporal, temporal_cases(), {
         "no radiance shows so", "a shown radiance", "the sky", "a surface", "behind the last camera",
         "a history out of reach", "a history within reach", "a refused history", "all its frames", "some of its frames",
-        "no history", "a held picture", "off the last picture"}),
+        "no history", "a held picture", "off the last picture",
+        "a surface behind the last camera", "a surface that moved", "a hidden surface", "a drawn surface",
+        "nothing moved around the pixel", "a surface before the moved one", "a moved surface carries the pixel"}),
 ]
