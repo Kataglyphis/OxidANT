@@ -1122,7 +1122,7 @@ mod tests {
             let grid = Grid::over((Vec3::ZERO, high), 96 * 1024);
             let longest = grid.size.into_iter().max();
             assert!(longest.is_some_and(|n| (600..=LONGEST).contains(&n)));
-            assert!(LONGEST * PARTS <= 2048);
+            const { assert!(LONGEST * PARTS <= 2048) };
             let last = grid.centre(grid.size.map(|n| n - 1));
             assert!(last.cmpge(high - 1e-3).all(), "{axis}: {last}");
         }
