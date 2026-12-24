@@ -53,6 +53,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - Without an NVIDIA card the app asked WMI for a class that does not exist, so it never showed the card's memory. It asks
   for `…_GPUAdapterMemory` and takes the adapter that holds the most. A failed query warns once.
 
+### Changed (2026-12-24, the camera's agent reads its rules once and learns what a list leaves out)
+
+- `POST /ask` tells the model the current minute with the question, no longer in the system message. So a model server
+  reuses the rules, the facts and the tools from its prompt cache instead of reading them at every question.
+- The agent's `visits` tool counts whole local days, today included, as its description says; it counted back 24 hours
+  per day before. Its answer names the first day and how many visits of the log it leaves out.
+
 ### Added (2026-12-24, reference pictures from the path tracer)
 
 - **A path-traced picture can end.** PATH TRACING has "Stop at": the mean stops at that many samples a pixel and the GPU

@@ -1633,13 +1633,16 @@ mod tests {
             (sent[0].role.as_str(), sent[1].role.as_str()),
             ("system", "user")
         );
-        assert!(sent[0].content.contains(facts), "{}", sent[0].content);
+        let (day, moment) = facts.rsplit_once('\n').unwrap();
+        assert!(moment.starts_with("Now "), "{facts}");
         assert!(
-            sent[0].content.ends_with("Answer in German."),
+            sent[0]
+                .content
+                .ends_with(&format!("{day}\nAnswer in German.")),
             "{}",
             sent[0].content
         );
-        assert_eq!(sent[1].content, "How often?");
+        assert_eq!(sent[1].content, format!("{moment}\n\nHow often?"));
     }
 
     #[tokio::test]
