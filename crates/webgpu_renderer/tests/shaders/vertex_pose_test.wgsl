@@ -152,22 +152,39 @@ fn posed_tangent_0( model_1 : mat3x3<f32>,  tangent_0 : vec4<f32>) -> vec4<f32>
     return vec4<f32>(normalize_or_0((((tangent_0.xyz) * (model_1))), vec3<f32>(0.0f)), tangent_0.w * mirror_sign_0(model_1));
 }
 
+fn shows_front_0( wound_front_0 : bool,  unsure_0 : bool,  normal_1 : vec3<f32>,  to_viewer_0 : vec3<f32>) -> bool
+{
+    var _S12 : bool;
+    if(unsure_0)
+    {
+        _S12 = ((dot(normal_1, to_viewer_0)) >= 0.0f);
+    }
+    else
+    {
+        _S12 = wound_front_0;
+    }
+    return _S12;
+}
+
 @compute
 @workgroup_size(1, 1, 1)
 fn vertex_pose_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
 {
-    var _S12 : u32 = tid_0.x;
-    var inputs_2 : VectorInputs_0 = vector_inputs_0(_S12);
+    var _S13 : u32 = tid_0.x;
+    var inputs_2 : VectorInputs_0 = vector_inputs_0(_S13);
     var joint0_1 : mat4x4<f32> = matrix_input_0(&(inputs_2));
     var joint1_1 : mat4x4<f32> = matrix_input_0(&(inputs_2));
     var joint2_1 : mat4x4<f32> = matrix_input_0(&(inputs_2));
     var joint3_1 : mat4x4<f32> = matrix_input_0(&(inputs_2));
     var weights_2 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_2));
-    var normal_1 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_2));
+    var normal_2 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_2));
     var tangent_1 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_2));
-    var _S13 : bool = is_weighted_0(weights_2);
+    var to_viewer_1 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_2));
+    var _S14 : u32 = VectorInputs_u32_0(&(inputs_2));
+    var unsure_1 : bool = _S14 != u32(0);
+    var _S15 : bool = is_weighted_0(weights_2);
     var model_2 : mat4x4<f32>;
-    if(_S13)
+    if(_S15)
     {
         model_2 = blend_joints_0(joint0_1, joint1_1, joint2_1, joint3_1, weights_2);
     }
@@ -175,24 +192,42 @@ fn vertex_pose_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     {
         model_2 = joint0_1;
     }
-    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S12);
-    var _S14 : u32;
-    if(_S13)
+    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S13);
+    var _S16 : u32;
+    if(_S15)
     {
-        _S14 = u32(1);
+        _S16 = u32(1);
     }
     else
     {
-        _S14 = u32(0);
+        _S16 = u32(0);
     }
-    VectorOutputs_put_0(&(outputs_1), _S14);
+    VectorOutputs_put_0(&(outputs_1), _S16);
     VectorOutputs_put_3(&(outputs_1), model_2[i32(0)]);
     VectorOutputs_put_3(&(outputs_1), model_2[i32(1)]);
     VectorOutputs_put_3(&(outputs_1), model_2[i32(2)]);
     VectorOutputs_put_3(&(outputs_1), model_2[i32(3)]);
-    var _S15 : mat3x3<f32> = mat3x3<f32>(model_2[i32(0)].xyz, model_2[i32(1)].xyz, model_2[i32(2)].xyz);
-    VectorOutputs_put_2(&(outputs_1), posed_normal_0(_S15, normal_1));
-    VectorOutputs_put_3(&(outputs_1), posed_tangent_0(_S15, tangent_1));
+    var _S17 : mat3x3<f32> = mat3x3<f32>(model_2[i32(0)].xyz, model_2[i32(1)].xyz, model_2[i32(2)].xyz);
+    VectorOutputs_put_2(&(outputs_1), posed_normal_0(_S17, normal_2));
+    VectorOutputs_put_3(&(outputs_1), posed_tangent_0(_S17, tangent_1));
+    if(shows_front_0(true, unsure_1, normal_2, to_viewer_1))
+    {
+        _S16 = u32(1);
+    }
+    else
+    {
+        _S16 = u32(0);
+    }
+    VectorOutputs_put_0(&(outputs_1), _S16);
+    if(shows_front_0(false, unsure_1, normal_2, to_viewer_1))
+    {
+        _S16 = u32(1);
+    }
+    else
+    {
+        _S16 = u32(0);
+    }
+    VectorOutputs_put_0(&(outputs_1), _S16);
     return;
 }
 

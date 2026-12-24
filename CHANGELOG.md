@@ -13,12 +13,19 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
-### Changed (2026-12-24, the camera's agent reads its rules once and learns what a list leaves out)
+### Added (2026-12-24, glTF's index of refraction and specular factors)
 
-- `POST /ask` tells the model the current minute with the question, no longer in the system message. So a model server
-  reuses the rules, the facts and the tools from its prompt cache instead of reading them at every question.
-- The agent's `visits` tool counts whole local days, today included, as its description says; it counted back 24 hours
-  per day before. Its answer names the first day and how many visits of the log it leaves out.
+- **`KHR_materials_ior` and `KHR_materials_specular` shade** in every mode of the WebGPU renderer. A dielectric used to
+  reflect 4 % whatever its file said. `scene::dielectric_reflectance` folds both into four numbers a material.
+- `brdf.slang` takes that reflectance (rgb head on, a at grazing angles) where it took f0. `surface_reflectance` replaces
+  `surface_f0`. The G-buffer has a fourth target for it, `Rgba8Unorm`: 32 bytes a sample, WebGPU's limit.
+- The extension's two textures are not read; the loader warns about them.
+- `FlatMaterial` and the bridge's `GltfMaterial` carry `dielectric` for the C++ engine.
+
+### Fixed (2026-12-24, joints that mirror)
+
+- **A joint that a clip mirrors no longer turns its part of the skin inside out**, in every render mode. While only some
+  of a skin's joints mirror, both sides of its triangles are drawn and the normals say which one shows.
 
 ### Added (2026-12-24, depth of field in the path tracer)
 
@@ -34,6 +41,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - Without an NVIDIA card the app asked WMI for a class that does not exist, so it never showed the card's memory. It asks
   for `…_GPUAdapterMemory` and takes the adapter that holds the most. A failed query warns once.
+
+### Changed (2026-12-24, the camera's agent reads its rules once and learns what a list leaves out)
+
+- `POST /ask` tells the model the current minute with the question, no longer in the system message. So a model server
+  reuses the rules, the facts and the tools from its prompt cache instead of reading them at every question.
+- The agent's `visits` tool counts whole local days, today included, as its description says; it counted back 24 hours
+  per day before. Its answer names the first day and how many visits of the log it leaves out.
 
 ### Added (2026-12-24, reference pictures from the path tracer)
 

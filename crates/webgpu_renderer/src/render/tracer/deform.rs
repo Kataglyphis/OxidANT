@@ -1,7 +1,7 @@
 //! Meshes an animation skins or morphs: a mesh each, re-posed on the CPU and refitted when the pose moves.
 
 use glam::Mat4;
-use kataglyphis_assets::skin::joint_matrices;
+use kataglyphis_assets::skin::{joint_matrices, RestWinding, Winding};
 
 use super::geometry::{
     append_primitive, append_vertices, Deformation, Gathered, InstanceSource, MeshBuild,
@@ -19,6 +19,8 @@ pub struct DeformedSource {
     skin: Option<CpuSkin>,
     /// The primitive's own transform, which no animation moves: glTF ignores a skinned mesh's node.
     transform: Mat4,
+    /// The skin's joints in the pose its triangles are wound for.
+    winding: Option<RestWinding>,
     /// The weights the build saw, for a caller that passes none.
     rest_weights: Vec<f32>,
     /// The joint matrices and weights the arrays hold now.
@@ -50,6 +52,12 @@ impl DeformedSource {
         pose.apply(&self.vertices).0.into_owned()
     }
 
+    /// Whether the pose mirrors joints otherwise than the triangles are wound for; a node's mirror is its instance's.
+    pub fn winding_unsure(&self) -> bool {
+        let at = |rest: &RestWinding| rest.at(self.transform, &self.posed.0);
+        self.winding.as_ref().map_or(Winding::Kept, at) != Winding::Kept
+    }
+
     /// The positions and packed vertices at `world` with `weights` (by the primitive's targets); `None` when unmoved.
     pub fn pose(&mut self, world: &[Mat4], weights: &[f32]) -> Option<MeshBuild> {
         let inputs = self.inputs(world, weights);
@@ -79,10 +87,15 @@ pub(super) fn push_deformed(
         targets: prim.morph_targets.clone(),
         skin: prim.skin_index.and_then(|s| scene.skins.get(s)).cloned(),
         transform: prim.transform,
+        winding: None,
         rest_weights: prim.morph_weights.clone(),
         posed: (Vec::new(), Vec::new()),
     };
     source.posed = source.inputs(world, &prim.morph_weights);
+    if source.skin.is_some() {
+        let joints = Some(source.posed.0.as_slice());
+        source.winding = Some(RestWinding::new(&prim.vertices, prim.transform, joints));
+    }
     let mut build = MeshBuild::default();
     let material = table.primitive_material[primitive];
     let vertices = source.deformed(&source.posed);

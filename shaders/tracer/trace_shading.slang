@@ -13,7 +13,6 @@ import punctual_light;
 import scene_depth;
 import sky_model;
 import sky_view;
-import surface_lighting;
 import trace_constants;
 import volumetric_clouds;
 
@@ -114,6 +113,7 @@ TracedSurface shade_hit(TraceRay ray, TraceHit hit)
     o.albedo = m.base_color.rgb * base.rgb * s.color.rgb;
     o.emissive = m.emissive * emission.rgb;
     o.metallic = material_metallic(m.metallic, mr.b);
+    o.dielectric = m.dielectric;
     o.roughness = material_roughness(m.roughness, mr.g);
     o.occlusion = material_occlusion(m.occlusion_strength, occlusion.r);
     o.unlit = (m.flags & MATERIAL_UNLIT) != 0u;
@@ -175,7 +175,7 @@ float3 traced_ambient(TracedSurface s, float3 v, float2 energy)
 {
     TracerAmbientMaps maps;
     float3 ambient = sky_ambient(maps, traceFrame.lights.y != 0u, traceFrame.sky_turn.x, traceFrame.sky_ground.rgb, s.normal, v,
-        s.albedo, s.metallic, s.roughness, surface_f0(s.albedo, s.metallic), energy);
+        s.albedo, s.metallic, s.roughness, hit_reflectance(s), energy);
     float clouds = 1.0;
     if (traceFrame.cloud_shadow_gate.x >= 0.5)
     {

@@ -7,6 +7,7 @@ import shader_model_fog as sf
 import shader_model_path as sp
 from shader_vector_format import (
     CHAINED,
+    SMOOTH,
     Draw,
     Module,
     Values,
@@ -22,7 +23,8 @@ from shader_vector_format import (
 
 def scene_of(i: Values) -> sp.FloorScene:
     floor = sp.TracedSurface(sm.Vec(0.0, 0.0, 0.0), sm.Vec(0.0, 1.0, 0.0), sm.vec3(i["normal"]), sm.vec3(i["albedo"]),
-                             sm.vec3(i["emissive"]), one(i, "metallic"), one(i, "roughness"), word(i, "unlit") != 0)
+                             sm.vec3(i["emissive"]), one(i, "metallic"), one(i, "roughness"), sm.Vec(*i["dielectric"]),
+                             word(i, "unlit") != 0)
     light = sp.unpack_punctual_light(*(sm.Vec(*i[f"light_{row}"]) for row in "abcd"))
     air, sky = sm.Vec(*i["fog_air"]), sm.Vec(*i["fog_sky"])
     # The path tracer reads no volume, so nothing of the picture's corners.
@@ -54,6 +56,7 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
         scene, camera, word(i, "max_bounces"), rng, word(i, "probe") != 0)
     return {
         "no_surface": [0.0, 0.0, 0.0, 0.0],
+        "hit_reflectance": flat(sp.hit_reflectance(s)),
         "unlit_sample": [0.0, 0.0, 0.0, 0.0],
         "unlit_sample.l": [0.0, 1.0, 0.0],
         "sun_sample.radiance": flat(sun.radiance),
@@ -95,7 +98,8 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
 
 def path_integrator_cases() -> list[tuple[str, Values]]:
     base: Values = {
-        "normal": [0.0, 1.0, 0.0], "albedo": [0.8, 0.6, 0.4], "emissive": [0.1, 0.0, 0.0], "metallic": [0.2], "roughness": [0.5], "unlit": [0],
+        "normal": [0.0, 1.0, 0.0], "albedo": [0.8, 0.6, 0.4], "emissive": [0.1, 0.0, 0.0], "metallic": [0.2], "roughness": [0.5],
+        "dielectric": [0.04, 0.04, 0.04, 1.0], "unlit": [0],
         "sun_l": unit(0.3, 0.8, 0.5), "sun_rad": [5.0, 4.85, 4.6],
         "light_a": [1.0, 2.0, 0.5, 1.0], "light_b": [10.0, 8.0, 6.0, 0.0], "light_c": [0.0, -1.0, 0.0, 0.95],
         "light_d": [0.85, 0.0, 0.0, 0.0], "lights": [1], "furnace": [0.0, 0.0, 0.5, 0.0],
@@ -132,6 +136,8 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
         ("an opaque cloud leaves the sun no light, so no shadow ray", {"sun_t": [0.0]}),
         ("a sun with a size lights from a random point of its disk", {"sun_tan": [0.05]}),
         ("a sun with a size draws its pair before the light's pick", {"sun_tan": [0.0046], "lights": [3], "rng": [77, 9, 1]}),
+        ("a floor of a high index under a tint, at half its specular factor", {
+            "metallic": [0.0], "roughness": [0.2], "dielectric": [0.02, 0.05, 0.09, 0.5]}),
         ("a smooth metal floor", {"metallic": [1.0], "roughness": [0.1]}),
         ("a shading normal tilted towards the view lights by itself", {"normal": unit(0.2, 0.9, 0.3)}),
         ("a shading normal tilted away from the view: the face normal shades", {"normal": unit(0.0, 0.1, -1.0)}),
@@ -151,10 +157,12 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
 
 MODULES = [
     Module("path_integrator", ports(
-        "normal:3 albedo:3 emissive:3 metallic roughness unlit/u32 sun_l:3 sun_rad:3 light_a:4 light_b:4 light_c:4 light_d:4 "
+        "normal:3 albedo:3 emissive:3 metallic roughness dielectric:4 unlit/u32 sun_l:3 "
+        "sun_rad:3 light_a:4 light_b:4 light_c:4 light_d:4 "
         "lights/u32 furnace:4 origin:3 direction:3 tmax max_bounces/u32 rng:3/u32 probe/u32 position:3 v:3 sun_t "
         "sun_tan fog_air:4 fog_sky:4"), [
-        out("no_surface", 4, CHAINED), out("unlit_sample", 4, CHAINED), out("unlit_sample.l", 3, CHAINED),
+        out("no_surface", 4, CHAINED), out("hit_reflectance", 4, SMOOTH),
+        out("unlit_sample", 4, CHAINED), out("unlit_sample.l", 3, CHAINED),
         out("sun_sample.radiance", 3, CHAINED), out("sun_sample.l", 3, CHAINED), out("sun_sample.distance", 1, CHAINED),
         out("sun_light_sample.radiance", 3, CHAINED), out("drawn_sun_direction", 3, CHAINED),
         out("drawn_sun_direction.dimension", 1), out("punctual_sample.radiance", 3, CHAINED),
