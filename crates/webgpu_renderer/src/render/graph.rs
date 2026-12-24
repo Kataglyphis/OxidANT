@@ -37,6 +37,10 @@ pub enum Resource {
     Smoothed,
     /// The last frame's `Smoothed`, kept: the temporal pass reads it, then copies the new one into it.
     History,
+    /// How far each surface that moved by itself since the last frame moved over the picture, which the temporal pass draws and reads.
+    Motion,
+    /// The depth buffer `Motion` is drawn with.
+    MotionDepth,
     /// Cull-pass visibility; the *next* frame's draw cull reads it, so nothing here does.
     Visibility,
     /// Every draw's indirect arguments, which the draw cull writes and the scene passes draw from.

@@ -185,6 +185,7 @@ impl ForwardRenderer {
         // Before the plan: whether the noise still has to be filled decides its row.
         self.ensure_cloud_march(gpu);
         self.ensure_fog_volume(gpu);
+        self.collect_moves();
         let plan = self.plan_frame(gpu, tonemap.output_format(), ((width, height), output));
         self.prepare_traced();
         self.prepare_clouds(gpu);
@@ -214,7 +215,7 @@ impl ForwardRenderer {
         self.write_frame_uniforms(gpu, &view);
         self.write_light_grid(gpu);
         self.write_dirty_prim_uniforms(gpu);
-        self.write_temporal(gpu);
+        self.write_temporal(gpu, &view);
         (view, plan)
     }
 

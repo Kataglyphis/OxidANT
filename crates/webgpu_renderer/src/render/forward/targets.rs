@@ -150,6 +150,7 @@ impl ForwardRenderer {
             histogram: self.auto_exposure,
             occlusion: !traced && culls && !self.primitives.is_empty(),
             temporal: self.temporal_runs(),
+            motion: self.post.motion.runs(),
             fxaa: self.fxaa_filters(traced),
         }
     }
