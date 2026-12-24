@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-24, sky visibility of long scenes)
+
+- **A scene many times as long as it is thick no longer fails once its sky visibility is baked.** Its grid could grow past
+  the 2048 texels that WebGPU promises along one side of a 3D texture. Such a scene now gets larger cells.
+
 ### Added (2026-12-24, anisotropy)
 
 - **A glTF material's `KHR_materials_anisotropy` is drawn** in every render mode: brushed metal, whose highlights stretch

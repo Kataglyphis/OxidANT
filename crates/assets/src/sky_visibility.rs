@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::{atomic::AtomicUsize, Arc};
 
-use glam::{Mat4, Vec3, Vec3A};
+use glam::{Mat4, UVec3, Vec3, Vec3A};
 use kataglyphis_render_core::color::srgb_to_linear;
 
 use crate::animator::Motion;
@@ -369,6 +369,9 @@ fn spiral(count: u32) -> Vec<Vec3> {
     (0..count).map(direction).collect()
 }
 
+/// The most cubes along one axis: the blocks lie behind each other in one 3D texture, which WebGPU promises up to 2048 long.
+const LONGEST: u32 = 2048 / PARTS;
+
 /// The cubes the scene is cut into.
 struct Grid {
     size: [u32; 3],
@@ -384,7 +387,11 @@ impl Grid {
         let mut edge = (span.element_product() / cells as f32).cbrt();
         // The row past each face counts most for a flat scene, so the edge grows until the whole grid fits.
         let sizes = |edge: f32| (span / edge).ceil().as_uvec3() + 1;
-        while sizes(edge).as_u64vec3().element_product() > u64::from(cells.max(64)) {
+        let fits = |size: UVec3| {
+            size.max_element() <= LONGEST
+                && size.as_u64vec3().element_product() <= u64::from(cells.max(64))
+        };
+        while !fits(sizes(edge)) {
             edge *= 1.05;
         }
         let size = sizes(edge);
@@ -1104,6 +1111,20 @@ mod tests {
             assert!(grid.centre([0; 3]).cmple(Vec3::splat(1e-4)).all(), "{high}");
             let last = grid.centre(grid.size.map(|n| n - 1));
             assert!(last.cmpge(high - 1e-4).all(), "{high}: {last}");
+        }
+    }
+
+    /// A train or a cable: cubes for its thickness alone would make a texture no device has to take.
+    #[test]
+    fn a_long_scene_keeps_within_the_longest_texture() {
+        for axis in Vec3::AXES {
+            let high = Vec3::ONE + 999.0 * axis;
+            let grid = Grid::over((Vec3::ZERO, high), 96 * 1024);
+            let longest = grid.size.into_iter().max();
+            assert!(longest.is_some_and(|n| (600..=LONGEST).contains(&n)));
+            assert!(LONGEST * PARTS <= 2048);
+            let last = grid.centre(grid.size.map(|n| n - 1));
+            assert!(last.cmpge(high - 1e-3).all(), "{axis}: {last}");
         }
     }
 
