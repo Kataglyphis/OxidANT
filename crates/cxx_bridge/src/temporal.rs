@@ -68,7 +68,9 @@ impl TemporalView {
             || {
                 let [view, projection] =
                     [camera.view, camera.projection].map(|m| Mat4::from_cols_array(&m));
-                self.view.begin(view, projection, sizes(&camera)).to_cols_array()
+                self.view
+                    .begin(view, projection, sizes(&camera))
+                    .to_cols_array()
             },
             unmoved_on_panic(camera.projection),
         )
@@ -88,7 +90,7 @@ impl TemporalView {
 }
 
 pub fn mip_bias(scene: u32, picture: u32) -> f32 {
-    core_mip_bias((scene, 1), (picture, 1))
+    guarded(|| core_mip_bias((scene, 1), (picture, 1)), nothing)
 }
 
 /// The scene's size and the picture's.
