@@ -91,16 +91,8 @@ struct LastTexels : IDenoiseTexels
 }
 
 // What the join left: the light before the filter.
-struct JoinedTexels : IDenoiseTexels
+struct JoinedTexels : IDenoiseLights
 {
-    int2 size()
-    {
-        return picture_size();
-    }
-    DenoiseSurface surface(int2 pixel)
-    {
-        return traced_surface(pixel);
-    }
     DenoiseLight light(int2 pixel)
     {
         uint4 words = denoiseNext[texel_index(pixel)];
