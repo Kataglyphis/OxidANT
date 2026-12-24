@@ -1,9 +1,20 @@
 """The f64 model of box_cull.slang: a box against a plane, and against a pyramid of the farthest depths."""
-
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from shader_model import Model, Num, Real, Vec, below, dot, mul_mat_vec, real, rmax, rmin, visit
+from shader_model import (
+    Model,
+    Num,
+    Real,
+    Vec,
+    below,
+    dot,
+    mul_mat_vec,
+    real,
+    rmax,
+    rmin,
+    visit,
+)
 
 PLANE_TOLERANCE = 1e-4
 MIN_NORMAL_LENGTH_SQUARED = 1e-16
