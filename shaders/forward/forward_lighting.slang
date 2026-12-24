@@ -26,7 +26,7 @@ struct IblParams
 [vk::binding(3, 1)] Texture2D<float4> brdfLut;
 [vk::binding(4, 1)] SamplerState iblSampler;
 
-// SSAO's half-size occlusion of this frame's depth and its surfaces' nearness, which only the ambient and IBL light take.
+// ssao.slang's half-size target: the occlusion only the ambient and IBL light take, its nearness, the sun past contact shadows.
 [vk::binding(1, 2)] Texture2D<float4> ambientOcclusionTex;
 // The share of the sun's light that reaches the fog, as fog_volume.slang fills it; a 1x1x1 stand-in while its reach is 0.
 [vk::binding(3, 2)] Texture3D<float4> fogVolume;
@@ -142,6 +142,25 @@ struct ForwardOcclusionTexels : IGtaoTexels
     }
 };
 
+struct ForwardContactTexels : IGtaoTexels
+{
+    float2 occlusion(int2 texel)
+    {
+        return ambientOcclusionTex.Load(int3(texel, 0)).zy;
+    }
+};
+
+// The sun's share contact shadows let through at the fragment, as frame_occlusion brings it up; 1 without them.
+float frame_contact(float4 fragCoord, bool blended)
+{
+    if (blended || frame.ambient_occlusion.z <= 0.0) return 1.0;
+    uint w, h;
+    ambientOcclusionTex.GetDimensions(w, h);
+    ForwardContactTexels texels;
+    float nearness = gtao_nearness(fragCoord.z, frame.ambient_occlusion.y);
+    return gtao_upsample(texels, int2(fragCoord.xy), int2(int(w), int(h)), nearness);
+}
+
 // SSAO at the fragment, brought up from half size on its own surface; 1 while SSAO is off or for a BLEND surface.
 float frame_occlusion(float4 fragCoord, bool blended)
 {
@@ -177,7 +196,10 @@ float3 shade_surface(SurfacePoint s, float4 fragCoord, bool blended)
 
     float3 directLight = brdf_direct(s.n, v, l, s.albedo, s.metallic, s.roughness, reflectance, radiance, energy);
     // Per fragment: a per-vertex depth interpolates too far inside big triangles, picking coarse cascades.
-    float visibility = shadow_visibility(s.position, s.n, nDotL) * frame_cloud_transmittance(s.position, l);
+    float mapped = shadow_visibility(s.position, s.n, nDotL);
+    // The maps and the depth find the same casters, so the darker one counts.
+    float shadowed = min(mapped, frame_contact(fragCoord, blended));
+    float visibility = shadowed * frame_cloud_transmittance(s.position, l);
 
     float3 punctual =
         punctual_lighting(s.position, s.n, v, s.albedo, s.metallic, s.roughness, reflectance, energy, fragCoord);

@@ -15,7 +15,7 @@ struct Kernel {
     slang: &'static str,
 }
 
-const KERNELS: [Kernel; 30] = [
+const KERNELS: [Kernel; 32] = [
     Kernel {
         module: "brdf",
         vectors: include_str!("../../../shaders/tests/vectors/brdf.json"),
@@ -195,6 +195,18 @@ const KERNELS: [Kernel; 30] = [
         vectors: include_str!("../../../shaders/tests/vectors/specular_aa.json"),
         wgsl: include_str!("shaders/specular_aa_test.wgsl"),
         slang: include_str!("../../../shaders/common/specular_aa.slang"),
+    },
+    Kernel {
+        module: "contact_shadow",
+        vectors: include_str!("../../../shaders/tests/vectors/contact_shadow.json"),
+        wgsl: include_str!("shaders/contact_shadow_test.wgsl"),
+        slang: include_str!("../../../shaders/common/contact_shadow.slang"),
+    },
+    Kernel {
+        module: "thin_lens",
+        vectors: include_str!("../../../shaders/tests/vectors/thin_lens.json"),
+        wgsl: include_str!("shaders/thin_lens_test.wgsl"),
+        slang: include_str!("../../../shaders/common/thin_lens.slang"),
     },
 ];
 
@@ -568,6 +580,16 @@ fn fog_kernel_meets_its_vectors() {
 #[test]
 fn specular_aa_kernel_meets_its_vectors() {
     check(&KERNELS[29]);
+}
+
+#[test]
+fn contact_shadow_kernel_meets_its_vectors() {
+    check(&KERNELS[30]);
+}
+
+#[test]
+fn thin_lens_kernel_meets_its_vectors() {
+    check(&KERNELS[31]);
 }
 
 /// The names of the functions `slang` defines at file scope, overloads once.

@@ -139,6 +139,16 @@ impl ForwardRenderer {
         }
     }
 
+    /// How far off a contact shadow's caster may stand this frame, in scene units; 0 without them and on a traced frame.
+    pub(super) fn contact_reach(&self) -> f32 {
+        let shadows = self.shadows.sanitized();
+        if shadows.enabled && !self.drawn_mode().is_traced() {
+            shadows.contact
+        } else {
+            0.0
+        }
+    }
+
     /// This frame's bloom mix, display transform and the exposure mode the reduce pass applies.
     pub(super) fn write_post_settings(&self, gpu: &GpuContext, tonemap: &TonemapPass) {
         let display = DisplaySettings {
@@ -167,6 +177,11 @@ impl ForwardRenderer {
             .reset_exposure(&gpu.queue, self.exposure_ev);
     }
 
+    /// The EV auto exposure settled on a few frames ago, `None` while it is off or before the first readback.
+    pub fn adapted_ev(&self) -> Option<f32> {
+        self.post.histogram.adapted_ev()
+    }
+
     /// The exposure state the tonemap reads, as (adapted EV, target EV); stalls, so tests only.
     #[doc(hidden)]
     pub fn read_exposure(&self, gpu: &GpuContext) -> (f32, f32) {
@@ -187,7 +202,7 @@ impl ForwardRenderer {
             .encode(encoder, self.gpu_timing.scope(TimedPass::Bloom));
     }
 
-    /// The frame graph adds the row only above zero strength on a raster frame; the forward path draws its depth first.
+    /// The frame graph adds the row only on a raster frame with SSAO or contact shadows; the forward path draws its depth first.
     pub(super) fn encode_ssao(&self, encoder: &mut wgpu::CommandEncoder, view: &FrameView) {
         let scope = self.gpu_timing.scope(TimedPass::Ssao);
         if self.targets.get(Resource::PrepassDepth).is_some() {

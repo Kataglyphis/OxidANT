@@ -717,7 +717,7 @@ impl Walk<'_> {
                 vertices: geometry.vertices.clone(),
                 targets: geometry.morph_targets.clone(),
                 weights: weights.map_or_else(|| vec![0.0; targets], <[f32]>::to_vec),
-                skin: joints.map(|(skin, joints)| (skin, joints.len())),
+                skin: joints.map(|(skin, joints)| (skin, joints.to_vec())),
                 world,
             });
             bake(&mut geometry, weights, joints.map(|(_, joints)| joints));

@@ -122,6 +122,7 @@ fn corner() -> RendererSettings {
             cascade_count: 3,
             pcf_radius: 5,
             soft_edges: true,
+            contact: 1.0,
             punctual: true,
             ..defaults.shadows
         },
@@ -148,6 +149,10 @@ fn corner() -> RendererSettings {
         trace: TraceSettings {
             samples_per_pixel: 64,
             max_bounces: 16,
+            target_samples: 0,
+            clamp_sample: 0.0,
+            lens_radius: 0.0,
+            focus_distance: 5.0,
             furnace: None,
         },
         ..defaults
@@ -208,6 +213,7 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
             cascade_count: rng.pick(&[1, 2, 3]),
             pcf_radius: rng.pick(&[0, 1, 3, 5]),
             soft_edges: rng.pick(&[false, true]),
+            contact: rng.pick(&[0.0, 0.2, 1.0]),
             punctual: rng.pick(&[false, true]),
             ..defaults.shadows
         },
@@ -222,6 +228,10 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
         trace: TraceSettings {
             samples_per_pixel: rng.pick(&[1, 4, 8]),
             max_bounces: rng.pick(&[1, 4, 16]),
+            target_samples: rng.pick(&[0, 1, 64]),
+            clamp_sample: rng.pick(&[0.0, 0.5, 100.0]),
+            lens_radius: rng.pick(&[0.0, 0.05, 1.0]),
+            focus_distance: rng.pick(&[0.1, 5.0, 100.0]),
             furnace: None,
         },
         ..defaults

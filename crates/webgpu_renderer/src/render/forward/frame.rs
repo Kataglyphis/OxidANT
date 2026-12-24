@@ -33,7 +33,8 @@ struct FrameUniforms {
     shadow_view_dir: [f32; 4],
     /// xyz: per cascade; w: the tangent of the sun's angular radius, 0 for a hard sun.
     shadow_bias_scale: [f32; 4],
-    /// x: SSAO strength, 0 on a frame without it; y: the depth of a point infinitely far away.
+    /// x: SSAO strength, 0 on a frame without it; y: the depth of a point infinitely far away; z: 1 with
+    /// contact shadows.
     ambient_occlusion: [f32; 4],
     /// x: 1 while the clouds shadow the sun, so binding 2 holds this frame's bake.
     cloud_shadow_gate: [f32; 4],
@@ -232,9 +233,11 @@ impl ForwardRenderer {
         let projection = self.begin_temporal(view, lens, (width, height));
         let view_proj = projection * view;
         let frustum = Frustum::from_view_proj(&view_proj);
+        let sun = view.transform_vector3(self.light_dir_ambient.truncate());
+        let sun = sun.normalize_or_zero().extend(self.contact_reach());
         self.post
             .ssao
-            .write_uniforms(&gpu.queue, projection, self.ssao_radius);
+            .write_uniforms(&gpu.queue, projection, self.ssao_radius, sun);
         self.update_cascades(camera, aspect);
         FrameView {
             width,
@@ -290,7 +293,7 @@ impl ForwardRenderer {
             ambient_occlusion: [
                 self.frame_ssao_strength(),
                 lens::depth_at_infinity(&view.projection),
-                0.0,
+                f32::from(u8::from(self.contact_reach() > 0.0)),
                 0.0,
             ],
             cloud_shadow_gate: [f32::from(u8::from(self.cloud_shadow_gate())), 0.0, 0.0, 0.0],
@@ -323,8 +326,12 @@ impl ForwardRenderer {
     pub(super) fn finish_frame(&mut self, gpu: &GpuContext, mut encoder: wgpu::CommandEncoder) {
         // In the frame's encoder: a second submit would serialise against the frame it measures.
         self.gpu_timing.resolve(&mut encoder);
+        self.post
+            .histogram
+            .record_exposure(&mut encoder, self.auto_exposure);
         gpu.queue.submit(Some(encoder.finish()));
         self.gpu_timing.end_frame(&gpu.device);
+        self.post.histogram.end_frame(&gpu.device);
         self.culling.draw_cull.end_frame(&gpu.device);
         self.apply_draw_stats();
         // Non-blocking, and only diagnostics: the next frame's draw cull reads the measurements on the GPU.

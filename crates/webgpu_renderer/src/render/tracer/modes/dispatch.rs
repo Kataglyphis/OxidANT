@@ -6,7 +6,7 @@ pub const TILE_SIZE: u32 = 256;
 pub const DISPATCH_SEGMENTS: u64 = 1 << 22;
 
 /// One dispatch: a tile and the samples it adds to each of its pixels.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TraceDispatch {
     pub x: u32,
     pub y: u32,
@@ -17,6 +17,8 @@ pub struct TraceDispatch {
     pub samples: u32,
     /// Samples each of the tile's pixels held before this dispatch; 0 overwrites the pixel.
     pub accumulated: u32,
+    /// The firefly clamp, 0 for none; [`plan`] leaves it off.
+    pub clamp_sample: f32,
 }
 
 /// Samples one dispatch of a full tile takes, so it traces at most [`DISPATCH_SEGMENTS`].
@@ -47,6 +49,7 @@ pub fn plan(
             first_sample: 0,
             samples,
             accumulated: u32::try_from(accumulated).unwrap_or(u32::MAX),
+            clamp_sample: 0.0,
         }];
     }
     let chunk = samples_per_dispatch(samples, segments_per_sample);
@@ -65,6 +68,7 @@ pub fn plan(
                     first_sample,
                     samples: count,
                     accumulated: u32::try_from(before).unwrap_or(u32::MAX),
+                    clamp_sample: 0.0,
                 });
             }
         }
@@ -139,6 +143,7 @@ mod tests {
                 first_sample: 0,
                 samples: 1,
                 accumulated: 7,
+                clamp_sample: 0.0,
             }]
         );
     }

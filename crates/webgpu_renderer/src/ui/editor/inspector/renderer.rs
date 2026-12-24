@@ -5,13 +5,15 @@ use egui::{vec2, Button, Ui};
 
 use super::super::menu_bar::RENDER_MODES;
 use super::super::render_mode::{mode_switch, pending_note};
-use super::super::{EditorAction, EditorContext};
+use super::super::{EditorAction, EditorContext, RendererSettings};
 use crate::render::forward::RasterPath;
 use crate::render::fxaa::FxaaMode;
 use crate::render::quality::QualityPreset;
 use crate::render::render_scale::{RENDER_SCALE_RANGE, TARGET_FPS_RANGE};
 use crate::render::tonemap::Tonemapper;
-use crate::render::tracer::modes::{MAX_BOUNCES, SAMPLES_PER_PIXEL};
+use crate::render::tracer::modes::{
+    CLAMP_SAMPLE, FOCUS_DISTANCE, LENS_RADIUS, MAX_BOUNCES, SAMPLES_PER_PIXEL,
+};
 use crate::render::tracer::RenderMode;
 use crate::ui::widgets::{
     enabled_ui, frame_height, muted, muted_wrapped, property_row, section_header, toggle,
@@ -28,6 +30,9 @@ pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>, actions: &mut Vec<Ed
     anti_aliasing(ui, cx);
     display(ui, cx);
     path_tracing(ui, cx);
+    if save_hdr(ui, cx) {
+        actions.push(EditorAction::SaveHdr);
+    }
     post(ui, cx);
     culling(ui, cx);
     adapter(ui, cx, actions);
@@ -160,6 +165,7 @@ fn display(ui: &mut Ui, cx: &mut EditorContext<'_>) {
 fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
     section_header(ui, "PATH TRACING", None);
     let samples = cx.stats.accumulated_samples;
+    let target = cx.settings.trace.target_samples;
     let settings = &mut *cx.settings;
     enabled_ui(ui, cx.stats.drawn_mode == RenderMode::PathTraced, |ui| {
         property_row(
@@ -184,6 +190,26 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
                 ))
             },
         );
+        property_row(
+            ui,
+            "Stop at",
+            Some("Samples per pixel after which the picture is done and the GPU rests; 0 goes on"),
+            |ui| {
+                ui.add(FillSlider::new(
+                    &mut settings.trace.target_samples,
+                    0..=4096,
+                ))
+            },
+        );
+        property_row(
+            ui,
+            "Firefly clamp",
+            Some("The brightest a sample may be: less noise, but a darker picture; 0 turns it off"),
+            |ui| {
+                ui.add(FillSlider::new(&mut settings.trace.clamp_sample, CLAMP_SAMPLE).decimals(1))
+            },
+        );
+        lens(ui, settings);
         let mut furnace = settings.trace.furnace.is_some();
         property_row(
             ui,
@@ -196,7 +222,7 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             ui,
             "Accumulated",
             Some("Samples per pixel in the running mean"),
-            |ui| muted(ui, format!("{samples} samples")),
+            |ui| muted(ui, accumulated_text(samples, target)),
         );
         let size = vec2(ui.available_width(), frame_height(ui));
         if ui
@@ -206,6 +232,38 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             settings.reset_accumulation = true;
         }
     });
+}
+
+/// The thin lens of the traced camera: how wide it is and what it is focused on.
+fn lens(ui: &mut Ui, settings: &mut RendererSettings) {
+    property_row(
+        ui,
+        "Lens radius",
+        Some(
+            "Depth of field, in scene units: a wider lens blurs more off the focus; 0 is a pinhole",
+        ),
+        |ui| ui.add(FillSlider::new(&mut settings.trace.lens_radius, LENS_RADIUS).decimals(3)),
+    );
+    property_row(
+        ui,
+        "Focus distance",
+        Some("From the camera to what stays sharp, in scene units; it needs a lens radius"),
+        |ui| {
+            ui.add(FillSlider::new(&mut settings.trace.focus_distance, FOCUS_DISTANCE).decimals(2))
+        },
+    );
+}
+
+/// The scene view as an `.hdr` file, live only where the shell can write one; true on a click.
+fn save_hdr(ui: &mut Ui, cx: &EditorContext<'_>) -> bool {
+    let size = vec2(ui.available_width(), frame_height(ui));
+    enabled_ui(ui, cx.caps.screenshot, |ui| {
+        ui.add_sized(size, Button::new("Save as .hdr"))
+    })
+    .inner
+    .on_hover_text("The view's light before exposure and tonemap, into screenshots/")
+    .on_disabled_hover_text("Needs the native viewer")
+    .clicked()
 }
 
 fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
@@ -229,6 +287,7 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
         );
     });
     let auto = settings.auto_exposure;
+    let adapted = cx.stats.adapted_ev;
     enabled_ui(ui, !auto, |ui| {
         property_row(
             ui,
@@ -253,6 +312,17 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
         property_row(ui, "Adaptation", Some("Higher settles faster"), |ui| {
             ui.add(FillSlider::new(&mut settings.auto_exposure_speed, 0.1..=10.0).decimals(1))
         });
+        property_row(
+            ui,
+            "Adapted",
+            Some("The EV auto exposure settled on, a few frames late"),
+            |ui| {
+                muted(
+                    ui,
+                    adapted.map_or_else(|| "-".to_owned(), |ev| format!("{ev:+.2} EV")),
+                )
+            },
+        );
     });
     let mut tonemapper = Tonemapper::ALL
         .iter()
@@ -328,6 +398,15 @@ fn adapter(ui: &mut Ui, cx: &EditorContext<'_>, actions: &mut Vec<EditorAction>)
             }
             ui.label(label);
         });
+    }
+}
+
+/// The mean's samples, beside those it stops at.
+fn accumulated_text(samples: u64, target: u32) -> String {
+    match target {
+        0 => format!("{samples} samples"),
+        target if samples >= u64::from(target) => format!("{samples} samples, done"),
+        target => format!("{samples} of {target} samples"),
     }
 }
 

@@ -1,15 +1,17 @@
 import constants;
+import contact_shadow;
 import fullscreen;
 import gtao;
 import scene_depth;
 
-// Both renderers' half-size ambient occlusion (x) and its surfaces' nearness (y), which keeps the blur to one surface.
+// Both renderers' half-size image: ambient occlusion, nearness, the sun past contact shadows, whether the surface faces it.
 
 struct SsaoUniforms
 {
     float4x4 proj;
     float4x4 inv_proj;
     float4 params; // x: how far away an occluder still hides the sky, in view space; yzw: unused
+    float4 sun;    // xyz: towards the sun in view space, w: how far off a contact shadow's caster may stand, 0 without them
 };
 [vk::binding(0, 0)] DepthTexture2D depthTex;
 [vk::binding(1, 0)] ConstantBuffer<SsaoUniforms> u;
@@ -88,6 +90,38 @@ struct DepthSide : IGtaoSide
     }
 };
 
+// The walk from `start` to `start + walk` in view space, over the depth.
+struct ContactWalk : IContactDepth
+{
+    int2 size;
+    float3 start;
+    float3 walk;
+
+    float buried(float along)
+    {
+        float3 at = start + walk * along;
+        float4 clip = mul(u.proj, float4(at, 1.0));
+        if (clip.w <= 0.0) return -1.0;
+        int2 texel = int2(floor(fullscreen_ndc_to_uv(clip.xy / clip.w) * float2(size)));
+        if (outside(texel, size)) return -1.0;
+        float depth = load_depth(texel);
+        // The eye looks down -z, and the sky hides nothing.
+        return depth <= FAR_DEPTH ? -1.0 : view_pos_at(texel, size, depth).z - at.z;
+    }
+};
+
+// The sun's share at `p`, which faces it; `pixel` is a pixel's size there.
+float contact(float3 p, float3 n, float pixel, int2 size, float shift)
+{
+    if (u.sun.w <= 0.0) return 1.0;
+    ContactWalk walk;
+    walk.size = size;
+    // Off the surface by what a texel's depth may stray within it.
+    walk.start = p + n * pixel;
+    walk.walk = u.sun.xyz * u.sun.w;
+    return contact_visibility(walk, u.sun.w, shift);
+}
+
 // The radius on screen, in pixels, along the view's x or y axis.
 float2 screen_radius(float3 p, float3 axis, int2 size)
 {
@@ -109,7 +143,7 @@ float4 fs_ssao(FullscreenVsOut In) : SV_Target
     int2 texel = gtao_site(int2(In.svPosition.xy), size - 1);
     float depth = load_depth(texel);
     float nearness = gtao_nearness(depth, -u.proj[2][2]);
-    float4 open = float4(1.0, nearness, 0.0, 1.0);
+    float4 open = float4(1.0, nearness, 1.0, 1.0);
     if (depth <= FAR_DEPTH) return open;
 
     float3 p = view_pos_at(texel, size, depth);
@@ -139,12 +173,15 @@ float4 fs_ssao(FullscreenVsOut In) : SV_Target
     float hidden = gtao_side(side, normal, pixel_count, noise.y);
     side.along = -side.along;
     hidden += gtao_side(side, float2(normal.x, -normal.y), pixel_count, noise.y);
-    return float4(saturate(1.0 - hidden), nearness, 0.0, 1.0);
+    // The blur leaves a surface facing away out, or its share would light the floor at a wall's foot.
+    if (dot(n, u.sun.xyz) <= 0.0) return float4(saturate(1.0 - hidden), nearness, 1.0, 0.0);
+    float lit = contact(p, n, u.params.x / reach, size, noise.y);
+    return float4(saturate(1.0 - hidden), nearness, lit, 1.0);
 }
 
-float2 load_occlusion(int2 texel)
+float4 load_occlusion(int2 texel)
 {
-    return aoTex.Load(int3(texel, 0)).xy;
+    return aoTex.Load(int3(texel, 0));
 }
 
 float nearness_or_none(int2 texel, int2 size)
@@ -169,21 +206,22 @@ float4 fs_blur(FullscreenVsOut In) : SV_Target
     float nearness = load_occlusion(texel).y;
     float2 slope = float2(nearness_slope(texel, int2(1, 0), size, nearness),
         nearness_slope(texel, int2(0, 1), size, nearness));
-    float total = 0.0;
-    float weights = 0.0;
+    float2 total = float2(0.0);
+    float2 weights = float2(0.0);
     for (int y = -2; y <= 2; y++)
     {
         for (int x = -2; x <= 2; x++)
         {
             int2 offset = int2(x, y);
             if (outside(texel + offset, size)) continue;
-            float2 other = load_occlusion(texel + offset);
+            float4 other = load_occlusion(texel + offset);
             float expected = nearness + dot(slope, float2(offset));
-            float weight = gtao_blur_weight(offset) * gtao_same_surface(other.y, expected);
-            total += weight * other.x;
+            float2 weight = gtao_blur_weight(offset) * gtao_same_surface(other.y, expected) * float2(1.0, other.w);
+            total += weight * other.xz;
             weights += weight;
         }
     }
-    // The texel's own weight is 1.
-    return float4(total / weights, nearness, 0.0, 1.0);
+    // The texel's own weight is 1, for the sun only where it faces it.
+    float lit = weights.y > 0.0 ? total.y / weights.y : 1.0;
+    return float4(total.x / weights.x, nearness, lit, 1.0);
 }
