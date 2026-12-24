@@ -215,8 +215,8 @@ what looks smaller than the sun, and eleven more where those disagree (`sun_ray_
 `crates/webgpu_renderer/tests/sun_size.rs` holds every mode's penumbra to the closed form for a straight edge, and the
 shadow rays to a leaf smaller than the sun.
 
-`shaders/common/thin_lens.slang` gives the path tracer depth of field. `thin_lens_ray` moves a camera ray's start over a
-disk in the near plane and aims it at the pinhole ray's point on the focus plane, so only what lies there stays sharp.
+`shaders/common/thin_lens.slang` gives the path tracer depth of field. `thin_lens_ray` starts a camera ray on a disk
+in the near plane. It aims at the pinhole ray's point on the focus plane. Only what lies there stays sharp.
 
 `shaders/common/light_tiles.slang` is the lookup of the tile-light grid. `tile_lights` picks a fragment's tile, clamped to
 the grid's edge, and returns its list. It returns every light when the grid has no tiles or the tile overflows.
