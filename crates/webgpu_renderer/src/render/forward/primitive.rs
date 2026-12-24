@@ -266,7 +266,7 @@ impl GpuPrimitive {
 }
 
 /// `transforms` placed by `root`; empty stays empty (one identity instance) only while the root is too.
-fn placed(root: Mat4, transforms: &[Mat4]) -> Vec<Mat4> {
+pub(super) fn placed(root: Mat4, transforms: &[Mat4]) -> Vec<Mat4> {
     if root == Mat4::IDENTITY {
         transforms.to_vec()
     } else if transforms.is_empty() {

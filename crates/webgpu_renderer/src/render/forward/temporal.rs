@@ -4,6 +4,8 @@ use glam::{Mat4, Vec4};
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::temporal::TemporalView;
 
+use super::frame::FrameView;
+use super::motion::Pose;
 use super::{ForwardRenderer, RasterPath};
 use crate::context::GpuContext;
 use crate::render::clouds::{CloudParams, CloudSettings};
@@ -44,12 +46,15 @@ pub(super) struct TemporalMean {
     history: Option<wgpu::Texture>,
     view: TemporalView,
     drawn: Option<Drawn>,
+    poses: Vec<Pose>,
 }
 
 #[derive(Default)]
 pub(super) struct TemporalState {
     view: TemporalView,
     drawn: Option<Drawn>,
+    /// How the last resolved frame drew each primitive; empty without a history.
+    pub(super) poses: Vec<Pose>,
     /// Counts the changes to the scene in place: a pose, moved instances, a texture's finer level.
     pub(super) scene: u64,
 }
@@ -71,6 +76,7 @@ impl ForwardRenderer {
             return self.temporal_state.view.begin(view, projection, size);
         }
         self.temporal_state.view.skip();
+        self.temporal_state.poses.clear();
         projection
     }
 
@@ -82,6 +88,7 @@ impl ForwardRenderer {
     /// Another scene, or pipelines that draw it otherwise: the next frame stands alone.
     pub(super) fn restart_temporal(&mut self) {
         self.temporal_state.view.restart();
+        self.temporal_state.poses.clear();
         self.scene_changed();
     }
 
@@ -94,11 +101,12 @@ impl ForwardRenderer {
             history: self.post.temporal.exchange_history(mean.history),
             view: std::mem::replace(&mut state.view, mean.view),
             drawn: std::mem::replace(&mut state.drawn, mean.drawn),
+            poses: std::mem::replace(&mut state.poses, mean.poses),
         }
     }
 
     /// The resolve's uniforms, after everything that may still change what the frame draws.
-    pub(super) fn write_temporal(&mut self, gpu: &GpuContext) {
+    pub(super) fn write_temporal(&mut self, gpu: &GpuContext, view: &FrameView) {
         if !self.temporal_runs() {
             return;
         }
@@ -106,7 +114,11 @@ impl ForwardRenderer {
         let state = &mut self.temporal_state;
         let unchanged = state.drawn.replace(drawn) == Some(drawn);
         let resolve = state.view.resolve(unchanged);
-        self.post.temporal.write_uniforms(&gpu.queue, &resolve);
+        let moves = self.post.motion.runs();
+        self.post
+            .temporal
+            .write_uniforms(&gpu.queue, &resolve, moves);
+        self.prepare_motion(gpu, view, &resolve);
     }
 
     fn drawn(&self) -> Drawn {
@@ -134,10 +146,15 @@ impl ForwardRenderer {
     }
 
     /// The scene, under its clouds, into the mean the post chain reads; the graph adds the row where the frame resolves.
-    pub(super) fn encode_temporal(&self, encoder: &mut wgpu::CommandEncoder) {
+    pub(super) fn encode_temporal(&self, encoder: &mut wgpu::CommandEncoder, view: &FrameView) {
+        let moves = self.post.motion.runs();
+        if moves {
+            self.encode_motion(encoder, view);
+        }
+        let subs = if moves { (1, 2) } else { (0, 1) };
         self.post.temporal.encode(
             encoder,
-            self.gpu_timing.scope(TimedPass::Temporal),
+            (self.gpu_timing.scope(TimedPass::Temporal), subs),
             self.clouds.enabled,
         );
     }
