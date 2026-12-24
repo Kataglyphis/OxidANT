@@ -478,12 +478,18 @@ fn contact_shadows_darken_the_floor_at_a_walls_foot_and_no_further() {
         let open = frame(&gpu, &mut renderer, &camera, &quads);
         renderer.shadows.contact = REACH;
         let shadowed = frame(&gpu, &mut renderer, &camera, &quads);
+        renderer.light_color_intensity.w = 0.0;
+        let sunless = frame(&gpu, &mut renderer, &camera, &quads);
+        renderer.light_color_intensity.w = 3.0;
         let (mut near, mut far) = ((0, 0.0f32), (0, 1.0f32));
-        for (open, shadowed) in open.iter().zip(&shadowed) {
-            let (Some((0, at, before)), Some((_, _, after))) = (open, shadowed) else {
+        for ((open, shadowed), sunless) in open.iter().zip(&shadowed).zip(&sunless) {
+            let (Some((0, at, before)), Some((_, _, after)), Some((_, _, sky))) =
+                (open, shadowed, sunless)
+            else {
                 continue;
             };
-            let kept = after / before;
+            // Of the sun alone; the sky's light is no contact shadow's to take.
+            let kept = (after - sky) / (before - sky);
             // The share of the walk after which its ray crosses the wall.
             let crossing = (at.z - WALL.corner.z) / sun.z.abs() / REACH;
             if (0.1..0.5).contains(&crossing) {
@@ -495,13 +501,13 @@ fn contact_shadows_darken_the_floor_at_a_walls_foot_and_no_further() {
         eprintln!("{path:?}: the lightest of {} near pixels keeps {:.3}, the darkest of {} far ones {:.3}", near.0, near.1, far.0, far.1);
         assert!(near.0 > 300 && far.0 > 300, "{path:?}: too few pixels");
         assert!(
-            near.1 < 0.3,
-            "{path:?}: {} of the light at the wall's foot",
+            near.1 < 0.05,
+            "{path:?}: {} of the sun at the wall's foot",
             near.1
         );
         assert!(
             far.1 > 0.995,
-            "{path:?}: {} of the light in the open",
+            "{path:?}: {} of the sun in the open",
             far.1
         );
     }
