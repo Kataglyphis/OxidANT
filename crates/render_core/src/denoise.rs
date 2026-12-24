@@ -45,7 +45,12 @@ impl DenoiseView {
     }
 
     /// What `pass` of [`PASSES`] reads for a mean of `samples` in a picture of `size`.
-    pub fn uniforms(&self, (width, height): (u32, u32), samples: u64, pass: usize) -> DenoiseUniforms {
+    pub fn uniforms(
+        &self,
+        (width, height): (u32, u32),
+        samples: u64,
+        pass: usize,
+    ) -> DenoiseUniforms {
         let last = self.last.unwrap_or(Mat4::IDENTITY);
         let samples = u32::try_from(samples).unwrap_or(u32::MAX);
         DenoiseUniforms {
@@ -115,6 +120,10 @@ mod tests {
     fn the_shader_filters_as_often() {
         let source = include_str!("../../../shaders/common/denoise.slang");
         assert!(source.contains(&format!("DENOISE_PASSES = {FILTER_PASSES}u;")));
-        assert_eq!(FILTER_PASSES % 2, 1, "the last pass writes the second light");
+        assert_eq!(
+            FILTER_PASSES % 2,
+            1,
+            "the last pass writes the second light"
+        );
     }
 }

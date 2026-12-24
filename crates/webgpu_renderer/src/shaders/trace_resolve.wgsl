@@ -6,6 +6,8 @@ struct TraceResolveParams_std140_0
 @binding(0) @group(0) var<uniform> resolveParams_0 : TraceResolveParams_std140_0;
 @binding(1) @group(0) var<storage, read> resolveAccumulation_0 : array<vec4<f32>>;
 
+@binding(2) @group(0) var<storage, read> resolveLight_0 : array<vec2<u32>>;
+
 struct FullscreenVsOut_0
 {
     @builtin(position) svPosition_0 : vec4<f32>,
@@ -48,5 +50,55 @@ fn fs_main( _S1 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> 
     o_1.colour_0 = vec4<f32>(traced_0.xyz, 1.0f);
     o_1.depth_0 = traced_0.w;
     return o_1;
+}
+
+struct DenoiseLight_0
+{
+     light_0 : vec3<f32>,
+     variance_0 : f32,
+     samples_0 : f32,
+};
+
+fn denoise_unpack_light_0( words_0 : vec2<u32>) -> DenoiseLight_0
+{
+    var o_2 : DenoiseLight_0;
+    var _S3 : u32 = words_0.x;
+    var _S4 : u32 = words_0.y;
+    o_2.light_0 = vec3<f32>((unpack2x16float(((_S3 & (u32(65535))))).x), (unpack2x16float(((_S3 >> (u32(16))))).x), (unpack2x16float(((_S4 & (u32(65535))))).x));
+    var deviation_0 : f32 = (unpack2x16float(((_S4 >> (u32(16))))).x);
+    o_2.variance_0 = deviation_0 * deviation_0;
+    o_2.samples_0 = 0.0f;
+    return o_2;
+}
+
+fn denoise_shown_0( traced_1 : vec4<f32>,  albedo_0 : vec3<f32>,  light_1 : vec3<f32>) -> vec3<f32>
+{
+    var _S5 : vec3<f32>;
+    if((traced_1.w) == 0.0f)
+    {
+        _S5 = traced_1.xyz;
+    }
+    else
+    {
+        _S5 = light_1 * max(albedo_0, vec3<f32>(0.019999999552965164f));
+    }
+    return _S5;
+}
+
+struct pixelInput_1
+{
+    @location(0) uv_2 : vec2<f32>,
+};
+
+@fragment
+fn fs_denoised( _S6 : pixelInput_1, @builtin(position) svPosition_2 : vec4<f32>) -> ResolveOut_0
+{
+    var _S7 : vec2<u32> = vec2<u32>(svPosition_2.xy);
+    var index_0 : u32 = _S7.y * resolveParams_0.size_0.x + _S7.x;
+    var traced_2 : vec4<f32> = resolveAccumulation_0[index_0];
+    var o_3 : ResolveOut_0;
+    o_3.colour_0 = vec4<f32>(denoise_shown_0(traced_2, resolveAccumulation_0[index_0 + resolveParams_0.size_0.x * resolveParams_0.size_0.y].xyz, denoise_unpack_light_0(resolveLight_0[index_0]).light_0), 1.0f);
+    o_3.depth_0 = traced_2.w;
+    return o_3;
 }
 

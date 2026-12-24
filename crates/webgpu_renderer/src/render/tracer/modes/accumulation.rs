@@ -49,6 +49,7 @@ impl AccumulationKey {
         Self {
             view_proj,
             eye,
+            fog: other.fog.seen_from(&self.fog),
             ..*other
         } == *self
     }
@@ -66,7 +67,9 @@ impl Accumulation {
     /// Opens a frame under `key` and returns the samples it adds to: none after a change or a reset.
     pub fn begin(&mut self, key: AccumulationKey) -> u64 {
         if self.key != Some(key) {
-            let only_the_camera = self.key.is_some_and(|last| last.differs_by_the_camera(&key));
+            let only_the_camera = self
+                .key
+                .is_some_and(|last| last.differs_by_the_camera(&key));
             self.view.start(key.view_proj, only_the_camera);
             self.key = Some(key);
             self.samples = 0;
@@ -260,10 +263,13 @@ mod tests {
         let moved = |k: &mut AccumulationKey| {
             k.view_proj = Mat4::from_translation(Vec3::X);
             k.eye.x += 1.0;
+            k.fog.eye[0] += 1.0;
+            k.fog.axis[2] -= 0.1;
         };
         assert_eq!(last_view_after(moved), 1);
         assert_eq!(last_view_after(|k| k.light_dir.z += 0.01), 0);
         assert_eq!(last_view_after(|k| k.scene += 1), 0);
+        assert_eq!(last_view_after(|k| k.fog.air[0] = 0.1), 0);
     }
 
     #[test]

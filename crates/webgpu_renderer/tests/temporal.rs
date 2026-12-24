@@ -539,7 +539,10 @@ fn a_smaller_scenes_mean_has_the_outputs_edges() {
     let Some(gpu) = GpuContext::headless_or_skip() else {
         return;
     };
-    for (mode, scale) in MODES.into_iter().flat_map(|mode| [(mode, 0.5), (mode, 0.7)]) {
+    for (mode, scale) in MODES
+        .into_iter()
+        .flat_map(|mode| [(mode, 0.5), (mode, 0.7)])
+    {
         let of_scale = |temporal: bool| {
             let mut renderer = renderer_of(&gpu, two_cards(STARK), mode);
             renderer.temporal = temporal;
@@ -564,7 +567,9 @@ fn a_smaller_scenes_mean_has_the_outputs_edges() {
         let (_, first) = compare(&camera, 4);
         frames(&gpu, &mut renderer, &camera, 250);
         let (single, still) = compare(&camera, 4);
-        println!("{mode:?} at {scale}: stretched {single:.4?}, first {first:.4?}, still {still:.4?}");
+        println!(
+            "{mode:?} at {scale}: stretched {single:.4?}, first {first:.4?}, still {still:.4?}"
+        );
         assert!(still.0 < 0.5 * single.0, "{mode:?} at {scale}: {still:?}");
         assert!(still.2 < 0.01, "{mode:?} at {scale}: {still:?}");
         let (mut stretched, mut moving, mut flat) = (0.0, 0.0, 0.0f32);
@@ -580,8 +585,14 @@ fn a_smaller_scenes_mean_has_the_outputs_edges() {
             }
         }
         println!("{mode:?} at {scale}: panned, stretched {stretched:.4}, the mean {moving:.4}, flat {flat:.4}");
-        assert!(moving < 0.75 * stretched, "{mode:?} at {scale}: {moving} of {stretched}");
-        assert!(flat < 0.02, "{mode:?} at {scale}: the edge smears by {flat}");
+        assert!(
+            moving < 0.75 * stretched,
+            "{mode:?} at {scale}: {moving} of {stretched}"
+        );
+        assert!(
+            flat < 0.02,
+            "{mode:?} at {scale}: the edge smears by {flat}"
+        );
     }
 }
 
@@ -619,9 +630,15 @@ fn a_smaller_scenes_mean_keeps_the_textures_detail() {
             let mut renderer = renderer_of(&gpu, scene.clone(), mode);
             renderer.render_scale.scale = scale;
             frames(&gpu, &mut renderer, &camera, 250);
-            let shades: Vec<f32> = picture(&gpu, &renderer).iter().map(|texel| texel[1]).collect();
+            let shades: Vec<f32> = picture(&gpu, &renderer)
+                .iter()
+                .map(|texel| texel[1])
+                .collect();
             let mean = shades.iter().sum::<f32>() / shades.len() as f32;
-            let spread = shades.iter().map(|shade| (shade - mean).powi(2)).sum::<f32>();
+            let spread = shades
+                .iter()
+                .map(|shade| (shade - mean).powi(2))
+                .sum::<f32>();
             (spread / shades.len() as f32).sqrt()
         };
         let (full, half) = (contrast(1.0), contrast(0.5));

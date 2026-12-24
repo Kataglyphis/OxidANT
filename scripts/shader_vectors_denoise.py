@@ -49,6 +49,9 @@ def evaluate_denoise(i: Values) -> dict[str, list[float]]:
     world, clip = ([sm.Vec(*i[f"{name}{k}"]) for k in range(4)] for name in ("world", "clip"))
     seen = sd.surface(world, sm.Vec(*i["ndc"]), one(i, "depth"), normal)
     here = now.surface(x, y)
+    albedo = sm.vec3(i["albedo"])
+    guide = sd.added([sm.Vec(0.0, 0.0, 0.0, 0.0)] * 2, now.tone.light, albedo, normal)
+    averaged = sd.averaged(guide, last.tone.samples, sd.added(guide, last.tone.light, sm.vec3(i["reflectance"]), now.normal_far), 2.0)
     return {
         "denoise_surface.position": flat(seen.position),
         "denoise_surface.distance": flat(seen.distance),
@@ -61,9 +64,12 @@ def evaluate_denoise(i: Values) -> dict[str, list[float]]:
         "denoise_dark": [0.0] * 5,
         "denoise_luma": flat(sd.luma(now.tone.light)),
         "denoise_albedo": flat(sd.albedo(
-            sm.vec3(i["albedo"]), one(i, "metallic"), sm.vec3(i["reflectance"]), sm.vec3(i["fog_left"]))),
-        "denoise_light": flat(sd.light_of(now.tone.light, sm.vec3(i["albedo"]))),
-        "denoise_shown": flat(sd.shown(last.tone.light, one(i, "depth"), sm.vec3(i["albedo"]), now.tone.light)),
+            albedo, one(i, "metallic"), sm.vec3(i["reflectance"]), sm.vec3(i["fog_left"]))),
+        "denoise_light": flat(sd.light_of(now.tone.light, albedo)),
+        "denoise_added": flat(*guide),
+        "denoise_averaged": flat(*averaged),
+        "denoise_no_guide": [0.0] * 4,
+        "denoise_shown": flat(sd.shown(last.tone.light, one(i, "depth"), albedo, now.tone.light)),
         "denoise_mean_variance": flat(sd.mean_variance(moments, now.tone.samples)),
         "denoise_same_surface": flat(sd.same_surface(here, now.surface(*other))),
         "denoise_same_light": flat(sd.same_light(now.tone.light.x, last.tone.light.x, now.tone.variance)),
@@ -138,6 +144,7 @@ MODULES = [
         out("denoise_place", 2, WEIGHED), out("denoise_pack_light", 4, HALF), out("denoise_unpack_light", 4, SMOOTH),
         out("denoise_pack_normal", 4, OCTAHEDRAL), out("denoise_unpack_normal", 4, SMOOTH), out("denoise_dark", 5, SMOOTH),
         out("denoise_luma", 1, SMOOTH), out("denoise_albedo", 3, SMOOTH), out("denoise_light", 3, SMOOTH),
+        out("denoise_added", 8, SMOOTH), out("denoise_averaged", 8, SMOOTH), out("denoise_no_guide", 4, SMOOTH),
         out("denoise_shown", 3, SMOOTH), out("denoise_mean_variance", 1, SMOOTH),
         out("denoise_same_surface", 1, WEIGHED), out("denoise_same_light", 1, WEIGHED), out("denoise_joined", 5, SMOOTH),
         out("denoise_before", 5, WEIGHED), out("denoise_spread", 1, WEIGHED), out("denoise_steadied", 1, SMOOTH),

@@ -1,6 +1,4 @@
-// The path tracer's denoiser (Schied et al. 2017, spatiotemporal variance-guided filtering), one for both renderers: a
-// young mean joins what the last view held of the same surfaces, then a widening filter spreads its light along them.
-// What a pixel's mean varies by steers the filter, so a grown mean passes it unchanged.
+// The path tracer's denoiser, one for both renderers: spatiotemporal variance-guided filtering (Schied et al. 2017).
 
 import fullscreen;
 import hdr_safe;
@@ -36,6 +34,13 @@ struct DenoiseLight
     float3 light;
     float variance;
     float samples;
+};
+
+// Beside the path tracer's mean: the first hits' albedo and normals over its samples, in w the light squared and as it is.
+struct DenoiseGuide
+{
+    float4 albedo;
+    float4 normal;
 };
 
 interface IDenoiseTexels
@@ -124,6 +129,36 @@ float3 denoise_albedo(float3 albedo, float metallic, float3 reflectance, float3 
 float3 denoise_light(float3 radiance, float3 albedo)
 {
     return radiance / max(albedo, DENOISE_LEAST);
+}
+
+DenoiseGuide denoise_no_guide()
+{
+    DenoiseGuide o;
+    o.albedo = float4(0.0);
+    o.normal = float4(0.0);
+    return o;
+}
+
+// `sum` with one more sample, which brought `radiance` from a surface of `albedo` and `normal`.
+DenoiseGuide denoise_added(DenoiseGuide sum, float3 radiance, float3 albedo, float3 normal)
+{
+    float luma = denoise_luma(denoise_light(radiance, albedo));
+    sum.albedo += float4(albedo, luma * luma);
+    sum.normal += float4(normal, luma);
+    return sum;
+}
+
+// The mean over the `held` samples of `mean` and the `added` ones of `sum`.
+DenoiseGuide denoise_averaged(DenoiseGuide mean, float held, DenoiseGuide sum, float added)
+{
+    if (held > 0.0)
+    {
+        sum.albedo += mean.albedo * held;
+        sum.normal += mean.normal * held;
+    }
+    sum.albedo /= held + added;
+    sum.normal /= held + added;
+    return sum;
 }
 
 // What a pixel whose mean and depth are `traced` shows of its filtered light; the sky was never filtered.
@@ -271,8 +306,7 @@ DenoiseLight denoise_filtered<T : IDenoiseTexels>(T texels, int2 pixel, int step
     return o;
 }
 
-// A pixel's young mean, whose samples' light has `moments` (its mean, its square's mean), steadied by its neighbours and,
-// where `has_last`, joined with what the last view held of its surface.
+// A pixel's young mean, its light's mean and squares' mean in `moments`, steadied by its neighbours and by the last view.
 DenoiseLight denoise_begun<N : IDenoiseTexels, L : IDenoiseTexels>(N now, int2 pixel, float2 moments, L last, float2 place,
     bool has_last)
 {

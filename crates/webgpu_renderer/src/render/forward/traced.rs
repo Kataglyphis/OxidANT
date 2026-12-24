@@ -130,7 +130,7 @@ impl ForwardRenderer {
     pub fn denoises(&self) -> bool {
         let limit = self.traced.accumulation_limit;
         self.trace_settings.denoise
-            && accumulation_bytes(self.targets.size, DENOISE_PICTURES, limit).is_ok()
+            && accumulation_bytes(self.targets.size, PICTURES, limit).is_ok()
     }
 
     /// Lowers the accumulation limit below the device's, so a test can refuse an output without a huge one.
@@ -364,14 +364,8 @@ impl ForwardRenderer {
             .passes
             .take()
             .unwrap_or_else(|| TracedPasses::new(&gpu.device));
-        let recorded = self.record_traced_kernel(
-            gpu,
-            encoder,
-            &mut passes,
-            (kernel, timed),
-            uniforms,
-            work,
-        );
+        let recorded =
+            self.record_traced_kernel(gpu, encoder, &mut passes, (kernel, timed), uniforms, work);
         self.traced.passes = Some(passes);
         recorded
     }

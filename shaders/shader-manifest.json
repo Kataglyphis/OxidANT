@@ -893,6 +893,7 @@
       "entry": "cs_join",
       "stage": "compute",
       "targets": [
+        "spirv",
         "wgsl"
       ]
     },
@@ -901,6 +902,7 @@
       "entry": "cs_filter",
       "stage": "compute",
       "targets": [
+        "spirv",
         "wgsl"
       ]
     }

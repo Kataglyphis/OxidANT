@@ -31,7 +31,13 @@ pub mod ffi {
         /// Which of the two pictures of a view the frames of this mean write, 0 or 1.
         fn written(self: &DenoiseView) -> u32;
         /// What a pass reads for a mean of `samples`: pass 0 joins, the others filter.
-        fn pass_frame(self: &DenoiseView, width: u32, height: u32, samples: u64, pass: u32) -> DenoiseFrame;
+        fn pass_frame(
+            self: &DenoiseView,
+            width: u32,
+            height: u32,
+            samples: u64,
+            pass: u32,
+        ) -> DenoiseFrame;
         /// How many passes a frame takes.
         fn denoise_passes() -> u32;
         /// How many pictures of four floats a pixel the path tracer hands over.
@@ -64,7 +70,13 @@ impl DenoiseView {
         guarded(|| self.view.written() as u32, nothing)
     }
 
-    pub fn pass_frame(&self, width: u32, height: u32, samples: u64, pass: u32) -> ffi::DenoiseFrame {
+    pub fn pass_frame(
+        &self,
+        width: u32,
+        height: u32,
+        samples: u64,
+        pass: u32,
+    ) -> ffi::DenoiseFrame {
         guarded(
             || bridged(&self.view.uniforms((width, height), samples, pass as usize)),
             nothing,

@@ -128,7 +128,7 @@ RULES = [
      "the path tracer's surface, segment, light, fog or depth record"),
     ("common/denoise.slang", declares(r"DENOISE_\w+"), "a denoiser constant"),
     ("common/denoise.slang", defines(r"denoise_(?!test_main\b)\w+"), "a denoiser rule"),
-    ("common/denoise.slang", r"\bstruct\s+Denoise(?:Surface|Light)\b", "the denoiser's surface or light"),
+    ("common/denoise.slang", r"\bstruct\s+Denoise(?:Surface|Light|Guide)\b", "the denoiser's surface, light or guide"),
     ("common/sun_mask.slang", defines("find_sun|sun_masked"), "the IBL bake's sun search or mask"),
     ("common/sun_mask.slang", r"\bstruct\s+SunMask\b", "the IBL bake's sun mask"),
 ]

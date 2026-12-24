@@ -129,6 +129,17 @@ def light_of(radiance: Vec, base: Vec) -> Vec:
     return radiance / each(lambda c: rmax(c, LEAST), base)
 
 
+def added(total: Sequence[Vec], radiance: Vec, base: Vec, normal: Vec) -> list[Vec]:
+    """The guide's albedo and normal sums with one more sample."""
+    there = luma(light_of(radiance, base))
+    more = (Vec(base.x, base.y, base.z, there * there), Vec(normal.x, normal.y, normal.z, there))
+    return [a + b for a, b in zip(total, more, strict=True)]
+
+
+def averaged(mean: Sequence[Vec], held: Real, total: Sequence[Vec], samples: float) -> list[Vec]:
+    return [(b + a * held) / (held + samples) for a, b in zip(mean, total, strict=True)]
+
+
 def shown(traced: Vec, depth: Real, base: Vec, light: Vec) -> Vec:
     return traced if depth.v == 0.0 else light * each(lambda c: rmax(c, LEAST), base)
 

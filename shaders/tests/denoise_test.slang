@@ -127,6 +127,14 @@ void denoise_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(denoise_luma(now.tone.light));
     outputs.put(denoise_albedo(albedo, metallic, reflectance, fog_left));
     outputs.put(denoise_light(now.tone.light, albedo));
+    DenoiseGuide guide = denoise_added(denoise_no_guide(), now.tone.light, albedo, now.normal_near);
+    outputs.put(guide.albedo);
+    outputs.put(guide.normal);
+    DenoiseGuide averaged = denoise_averaged(guide, last.tone.samples, denoise_added(guide, last.tone.light, reflectance, now.normal_far), 2.0);
+    outputs.put(averaged.albedo);
+    outputs.put(averaged.normal);
+    DenoiseGuide first = denoise_averaged(guide, 0.0, denoise_no_guide(), 1.0);
+    outputs.put(first.albedo + first.normal);
     outputs.put(denoise_shown(float4(last.tone.light, depth), albedo, now.tone.light));
     outputs.put(denoise_mean_variance(moments, now.tone.samples));
     DenoiseSurface here = now.surface(pixel);

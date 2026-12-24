@@ -137,6 +137,22 @@ impl FogSettings {
     }
 }
 
+impl FogParams {
+    /// The same air as the camera of `other` sees it, so that what still differs from `other` is not the camera's doing.
+    pub fn seen_from(&self, other: &Self) -> Self {
+        let ([density, _, thins, reach], [x, y, z, _]) = (self.air, other.eye);
+        Self {
+            air: [density, other.air[1], thins, reach],
+            eye: [x, y, z, self.eye[3]],
+            axis: other.axis,
+            corner: other.corner,
+            across: other.across,
+            down: other.down,
+            ..*self
+        }
+    }
+}
+
 /// The picture a camera sees, one unit deep into its view: the way to its corner at clip (-1, 1) and its two edges.
 struct Picture {
     axis: Vec3,
@@ -247,6 +263,22 @@ mod tests {
         assert_eq!(params.far_molecules, [1.0, 2.0, 3.0, 0.0]);
         assert_eq!(params.far_haze, [4.0, 5.0, 6.0, 0.0]);
         assert_eq!(params.far_glow, [7.0, 8.0, 9.0, 0.0]);
+    }
+
+    #[test]
+    fn from_the_same_camera_only_other_air_differs() {
+        let (here, mut moved) = (seen(), seen());
+        moved.eye += Vec3::new(1.0, 2.0, 3.0);
+        moved.view = Mat4::from_rotation_y(0.4) * moved.view;
+        moved.projection.x_axis.x *= 1.5;
+        let (first, second) = (on().params(&here), on().params(&moved));
+        assert_ne!(second, first);
+        assert_eq!(second.seen_from(&first), first);
+        let mut denser = on();
+        denser.density *= 0.5;
+        assert_ne!(denser.params(&moved).seen_from(&first), first);
+        moved.shade *= 0.5;
+        assert_ne!(on().params(&moved).seen_from(&first), first);
     }
 
     #[test]
