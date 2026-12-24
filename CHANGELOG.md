@@ -165,6 +165,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
   `libdnnl.so.3` since 2026-12-23. A lost library passed before. Off amd64 DNNL stays `ProviderUnavailable`.
 - `cpu_accelerators.rs` holds XNNPACK's and DNNL's boxes against the CPU provider's, by the script's limits.
 
+### Changed (2026-12-24, ModelANT and clipboard-win)
+
+- The ModelANT pin moves to 90f3e50 and `clipboard-win` to 5.5.1, with the same licence text. `chrono` stays at 0.4.45 and
+  `llguidance` at 1.10.1: the first is under RUSTSEC-2026-0543, the second must match the image's GenAI.
+
 ### Added (2026-12-24, choose what the model runs on)
 
 - **Each graphics card is a device of its own.** `inference_devices()` lists the plain name for the default card and
@@ -182,6 +187,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - **ObservANT's `auto` is the app's rule now**: without `KATAGLYPHIS_ORT_DEVICE`, Windows takes DirectML before the CPU.
   It took the CPU until now; `device = "cpu"` keeps that. `KATAGLYPHIS_ONNX_BACKEND=tract` still means tract for `auto`,
   in ObservANT and in the app's stream on Windows.
+
+### Changed (2026-12-24, one look with the family)
+
+- **The editor, the WebGPU demo's page and the camera overlay wear the kataglyphis-theme**: the brand's dark greens and
+  square corners, as on the slides, the websites and in the apps. Only status dots, drawn icons and the colour picker's
+  handle stay round.
+- `ui/palette.rs` names the brand's roles and mixes the steps between them, the same bytes as in BeschleunigerBallett. A
+  test holds the roles to `web/brand.css`, so a new brand colour fails until the editor follows.
+- Menus, tooltips, the About window and the scroll bars take the C++ editor's colours too, and a menu ticks its current
+  option instead of drawing a radio button. Disabled text is brighter.
+- The camera overlay stays dark when the system is in light mode.
+- ANTfrastructure pin f8fa9019, for the brand's square buttons.
 
 ### Changed (2026-12-24, crate updates)
 

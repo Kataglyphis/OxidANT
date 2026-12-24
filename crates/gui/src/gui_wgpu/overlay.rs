@@ -1,5 +1,7 @@
 use std::collections::VecDeque;
 
+use super::look;
+
 pub(crate) fn draw_cpu_history(ui: &mut egui::Ui, history: &VecDeque<f32>) {
     let desired = egui::vec2(160.0, 48.0);
     let (rect, _response) = ui.allocate_exact_size(desired, egui::Sense::hover());
@@ -7,8 +9,8 @@ pub(crate) fn draw_cpu_history(ui: &mut egui::Ui, history: &VecDeque<f32>) {
     let painter = ui.painter();
     painter.rect_stroke(
         rect,
-        2.0,
-        egui::Stroke::new(1.0, egui::Color32::GRAY),
+        0.0,
+        egui::Stroke::new(1.0, look::BORDER),
         egui::StrokeKind::Inside,
     );
 
@@ -16,7 +18,7 @@ pub(crate) fn draw_cpu_history(ui: &mut egui::Ui, history: &VecDeque<f32>) {
         return;
     }
 
-    let stroke = egui::Stroke::new(1.5, egui::Color32::LIGHT_BLUE);
+    let stroke = egui::Stroke::new(1.5, look::ACCENT);
     painter.add(egui::Shape::line(history_points(rect, history), stroke));
 }
 

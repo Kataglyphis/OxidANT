@@ -5,6 +5,7 @@ use winit::window::Window;
 use kataglyphis_core::detection::Detection;
 
 use super::inference::InferenceState;
+use super::look;
 
 use super::overlay::draw_cpu_history;
 use super::overlay_stats::OverlayStats;
@@ -193,7 +194,7 @@ impl EguiOverlay {
             painter.rect_stroke(
                 rect,
                 0.0,
-                egui::Stroke::new(2.0, egui::Color32::LIGHT_GREEN),
+                egui::Stroke::new(2.0, look::ACCENT),
                 egui::StrokeKind::Inside,
             );
         }
@@ -243,9 +244,7 @@ mod tests {
                     text.push_str(t.galley.text());
                     text.push('\n');
                 }
-                Shape::Rect(RectShape { stroke, .. })
-                    if stroke.color == egui::Color32::LIGHT_GREEN =>
-                {
+                Shape::Rect(RectShape { stroke, .. }) if stroke.color == look::ACCENT => {
                     *boxes += 1;
                 }
                 Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, text, boxes)),

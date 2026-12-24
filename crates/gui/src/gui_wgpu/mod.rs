@@ -1,5 +1,6 @@
 pub(crate) mod inference;
 pub(crate) mod inference_bridge;
+pub(crate) mod look;
 pub(crate) mod overlay;
 pub(crate) mod overlay_stats;
 pub(crate) mod pipeline;
