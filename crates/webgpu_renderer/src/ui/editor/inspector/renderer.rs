@@ -1,7 +1,7 @@
 //! The Renderer tab: the C++ mode switch, the quality presets and render scale, raster path, VSync and path-tracing
 //! controls, the WebGPU renderer's post and culling settings, the debug views, then the adapter.
 
-use egui::{vec2, Button, ComboBox, Ui};
+use egui::{vec2, Button, ComboBox, Label, Ui};
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::hdr_display::{HdrSettings, PAPER_WHITE_RANGE, PEAK_RANGE};
 
@@ -477,7 +477,8 @@ fn adapter(ui: &mut Ui, cx: &EditorContext<'_>, actions: &mut Vec<EditorAction>)
                     actions.push(EditorAction::UseAdapter(row));
                 }
             }
-            ui.label(label);
+            // A name longer than the dock would push the dock's edge over the scene.
+            ui.add(Label::new(label).truncate());
         });
     }
 }

@@ -1,4 +1,4 @@
-//! The C++ main menu bar: brand, File/View/Render/Help, a centred renderer switch and the frame rate.
+//! The C++ main menu bar: brand, File/Edit/View/Render/Help, a centred renderer switch and the frame rate.
 
 use egui::containers::menu::{menu_style, MenuConfig};
 use egui::{
@@ -79,9 +79,10 @@ fn brand(ui: &mut Ui) {
     ui.painter().rect_filled(rect, 0.0, pal::BORDER);
 }
 
-/// File, View, Render and Help; returns the right edge of the last.
+/// File, Edit, View, Render and Help; returns the right edge of the last.
 fn menus(ui: &mut Ui, editor: &mut Editor, cx: &mut EditorContext<'_>) -> f32 {
     ui.menu_button("File", |ui| file_menu(ui, cx, &mut editor.actions));
+    ui.menu_button("Edit", |ui| edit_menu(ui, cx, &mut editor.actions));
     ui.menu_button("View", |ui| view_menu(ui, editor));
     ui.menu_button("Render", |ui| render_menu(ui, cx));
     let help = ui.menu_button("Help", |ui| help_menu(ui, editor));
@@ -113,6 +114,19 @@ pub(super) fn file_menu(ui: &mut Ui, cx: &EditorContext<'_>, actions: &mut Vec<E
         .on_disabled_hover_text("A browser tab cannot quit");
     if quit.clicked() {
         actions.push(EditorAction::Quit);
+    }
+}
+
+pub(super) fn edit_menu(ui: &mut Ui, cx: &EditorContext<'_>, actions: &mut Vec<EditorAction>) {
+    let steps = [
+        ("Undo", "Ctrl+Z", cx.scene.can_undo, EditorAction::Undo),
+        ("Redo", "Ctrl+Y", cx.scene.can_redo, EditorAction::Redo),
+    ];
+    for (name, keys, there, action) in steps {
+        let row = Button::new(name).shortcut_text(keys);
+        if ui.add_enabled(there, row).clicked() {
+            actions.push(action);
+        }
     }
 }
 

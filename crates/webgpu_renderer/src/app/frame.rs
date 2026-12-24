@@ -11,7 +11,7 @@ use crate::render::hdr_present::{HdrPresent, HDR_FORMAT};
 use crate::render::render_scale::FrameCost;
 use crate::render::texture::create_viewable_2d_texture;
 use crate::render::tracer::RenderMode;
-use crate::ui::editor::{EditorAction, EditorContext, RendererSettings, SceneStats};
+use crate::ui::editor::{EditorAction, EditorContext, RendererSettings, SceneStats, SceneStatus};
 
 /// Frames whose median frame time Auto reads when nothing is GPU-timed.
 const AUTO_SCALE_WINDOW: usize = 15;
@@ -149,6 +149,9 @@ impl StudioApp {
         ctx.options_mut(|options| options.input_options.max_double_click_delay = delay);
         let esc_armed = self.editor.esc_armed(ctx);
         let mut settings = RendererSettings::of(&self.renderer, &self.gpu);
+        // What the last frame left, so a value the renderer clamps is one step and not two.
+        let held = ctx.input(|input| input.pointer.any_down()) || ctx.egui_wants_keyboard_input();
+        self.tools.history.observe(&settings.lasting(), held);
         self.device.hdr = self.gpu.hdr_surface().is_some();
         let mut stats = SceneStats::of(&self.renderer);
         let device = &self.gpu.device;
@@ -163,7 +166,12 @@ impl StudioApp {
             frames: &self.frames,
             device: &self.device,
             model: self.model.as_ref(),
-            scene: self.scene.status(&self.views),
+            scene: SceneStatus {
+                picked: self.tools.part(&self.renderer),
+                can_undo: self.tools.history.can_undo(),
+                can_redo: self.tools.history.can_redo(),
+                ..self.scene.status(&self.views)
+            },
             caps: self.caps,
             surface_px,
         };
@@ -174,6 +182,9 @@ impl StudioApp {
         settings.apply(&mut self.renderer, &mut self.gpu);
         self.steer_render_scale(now_s);
         self.camera.viewport = editor_output.viewport;
+        if editor_output.holds_pointer {
+            self.controller.forget_pointers();
+        }
         let signals = self.act(editor_output.actions);
         self.advance(now_s);
         (output, signals)
@@ -191,6 +202,9 @@ impl StudioApp {
                 EditorAction::ShowView(row) => self.show_saved_view(row),
                 EditorAction::RemoveView(row) => self.remove_view(row),
                 EditorAction::ToggleFlight => self.toggle_flight(),
+                EditorAction::Pick(ray) => self.pick(&ray),
+                EditorAction::Undo => self.step_settings(true),
+                EditorAction::Redo => self.step_settings(false),
                 EditorAction::Quit => signals.push(AppSignal::Quit),
                 EditorAction::Screenshot => signals.push(AppSignal::Screenshot),
                 EditorAction::SaveHdr => signals.push(AppSignal::SaveHdr),
@@ -409,7 +423,7 @@ pub(in crate::app) mod tests {
         );
     }
 
-    fn frame(now_s: f64, events: Vec<egui::Event>) -> OffscreenFrame {
+    pub(in crate::app) fn frame(now_s: f64, events: Vec<egui::Event>) -> OffscreenFrame {
         OffscreenFrame {
             size_px: [800, 450],
             pixels_per_point: 1.0,

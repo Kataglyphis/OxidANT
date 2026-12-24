@@ -107,6 +107,16 @@ fn extent(preferred: f32, minimum: f32, maximum: f32, pixels_per_point: f32) -> 
 }
 
 impl DockPlan {
+    /// What the docks leave of `inner`, whatever egui makes of a dock whose content is wider than it.
+    pub fn scene_in(&self, inner: Rect) -> Rect {
+        let [left, right, bottom] =
+            [self.scene, self.inspector, self.profiler].map(|extent| extent.unwrap_or(0.0));
+        Rect::from_min_max(
+            pos2(inner.left() + left, inner.top()),
+            pos2(inner.right() - right, inner.bottom() - bottom),
+        )
+    }
+
     /// The plan for `inner`, the room between the bars; a narrow window drops the scene dock, then the inspector.
     pub fn new(inner: Vec2, prefs: &DockPrefs, pixels_per_point: f32) -> Self {
         let scene = extent(

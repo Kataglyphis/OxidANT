@@ -5,6 +5,7 @@ use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::hdr_display::HdrSettings;
+use kataglyphis_render_core::scene_tools::PickedPart;
 use kataglyphis_render_core::sun::SunSettings;
 use kataglyphis_render_core::views::View;
 
@@ -196,6 +197,24 @@ impl RendererSettings {
 }
 
 impl RendererSettings {
+    /// The settings without what moves by itself, so a frame that only goes on is no change to undo.
+    pub fn lasting(&self) -> Self {
+        let mut lasting = self.at_the_moment_of(&Self::default());
+        lasting.playback.time_s = 0.0;
+        lasting
+    }
+
+    /// The settings with the clip's clock and Auto's render scale as `now` has them.
+    pub fn at_the_moment_of(&self, now: &Self) -> Self {
+        let mut settings = self.clone();
+        settings.playback.time_s = now.playback.time_s;
+        settings.reset_accumulation = false;
+        if settings.render_scale.auto {
+            settings.render_scale.scale = now.render_scale.scale;
+        }
+        settings
+    }
+
     /// The knobs the quality presets set.
     pub fn quality_knobs(&self) -> QualityKnobs {
         QualityKnobs::of(
@@ -311,6 +330,10 @@ pub struct SceneStatus<'a> {
     pub views: &'a [View],
     /// The camera flies through them.
     pub flying: bool,
+    pub picked: Option<PickedPart>,
+    /// There is a step of the settings to take back, and one to take again.
+    pub can_undo: bool,
+    pub can_redo: bool,
 }
 
 impl SceneStatus<'static> {
@@ -325,6 +348,9 @@ impl SceneStatus<'static> {
             credit: None,
             views: &[],
             flying: false,
+            picked: None,
+            can_undo: false,
+            can_redo: false,
         }
     }
 }

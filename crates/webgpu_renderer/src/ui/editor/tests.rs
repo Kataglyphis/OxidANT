@@ -1,6 +1,7 @@
 //! The editor driven headless: dock geometry, F1, the two-stage Esc, the splitters and every glyph it writes.
 
 use egui::{pos2, Event, Key, Modifiers, PointerButton, Pos2, Rect};
+use kataglyphis_render_core::scene_tools::PickedPart;
 use kataglyphis_render_core::views::View;
 
 use super::*;
@@ -36,6 +37,9 @@ struct Harness {
     credit: Option<String>,
     views: Vec<View>,
     flying: bool,
+    picked: Option<PickedPart>,
+    can_undo: bool,
+    can_redo: bool,
     caps: HostCaps,
     /// The window in points, and its pixels per point.
     size: (f32, f32),
@@ -84,6 +88,9 @@ impl Harness {
             credit: None,
             views: Vec::new(),
             flying: false,
+            picked: None,
+            can_undo: false,
+            can_redo: false,
             caps: NATIVE,
             size,
             ppp,
@@ -136,6 +143,9 @@ impl Harness {
                     credit: self.credit.as_deref(),
                     views: &self.views,
                     flying: self.flying,
+                    picked: self.picked,
+                    can_undo: self.can_undo,
+                    can_redo: self.can_redo,
                 },
                 caps: self.caps,
                 surface_px,
@@ -621,5 +631,6 @@ mod combined;
 mod compact;
 mod look;
 mod quality;
+mod scene_tools;
 mod settings;
 mod views;

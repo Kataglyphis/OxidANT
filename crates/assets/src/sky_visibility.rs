@@ -7,6 +7,7 @@ use std::sync::{atomic::AtomicUsize, Arc};
 
 use glam::{Mat4, UVec3, Vec3, Vec3A};
 use kataglyphis_render_core::color::srgb_to_linear;
+use kataglyphis_render_core::ray::Ray;
 
 use crate::animator::Motion;
 use crate::bounds::Aabb as Bounds;
@@ -670,19 +671,10 @@ impl Triangle {
         Aabb::from_points(&[corner, first, second])
     }
 
-    /// Möller and Trumbore's distance along `toward` in (near, far), from either side.
+    /// The distance along `toward` in (near, far), from either side.
     fn meets(&self, origin: Vec3, toward: Vec3, near: f32, far: f32) -> Option<f32> {
-        let [first, second] = self.edges.map(Vec3::from_array);
-        let across = toward.cross(second);
-        let scale = 1.0 / first.dot(across);
-        let from = origin - Vec3::from_array(self.corner);
-        let u = from.dot(across) * scale;
-        let turned = from.cross(first);
-        let v = toward.dot(turned) * scale;
-        let distance = second.dot(turned) * scale;
-        // An edge-on triangle's infinite scale makes a NaN, which fails here.
-        (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && distance > near && distance < far)
-            .then_some(distance)
+        let edges = self.edges.map(Vec3::from_array);
+        Ray { origin, toward }.meets_triangle(self.corner.into(), edges, near, far)
     }
 
     fn hit(&self, distance: f32, toward: Vec3) -> Hit {

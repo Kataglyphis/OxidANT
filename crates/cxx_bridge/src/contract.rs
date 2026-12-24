@@ -14,7 +14,7 @@ fn crate_dir() -> Option<&'static std::path::Path> {
 }
 
 /// `BeschleunigerBallett` lists each in `corrosion_add_cxxbridge`.
-const BRIDGE_FILES: [&str; 20] = [
+const BRIDGE_FILES: [&str; 22] = [
     "animation",
     "atmosphere",
     "camera",
@@ -32,6 +32,7 @@ const BRIDGE_FILES: [&str; 20] = [
     "quality",
     "reference",
     "render_scale",
+    "scene_tools",
     "settings",
     "skybox",
     "temporal",
@@ -39,13 +40,14 @@ const BRIDGE_FILES: [&str; 20] = [
 ];
 
 /// Everything C++ can call, over every file.
-const BRIDGED_FUNCTIONS: [&str; 95] = [
+const BRIDGED_FUNCTIONS: [&str; 100] = [
     "add_view",
     "advanced",
     "another",
     "bake_sky_visibility",
     "begin",
     "bin",
+    "box_corners",
     "cloud_wind_offset",
     "debug_view_named",
     "debug_views",
@@ -63,6 +65,7 @@ const BRIDGED_FUNCTIONS: [&str; 95] = [
     "fly",
     "fog_params",
     "follow",
+    "frame",
     "frame_samples",
     "frame_scene",
     "grid_rows",
@@ -71,6 +74,7 @@ const BRIDGED_FUNCTIONS: [&str; 95] = [
     "hi_z_levels",
     "is_flying",
     "lens_projection",
+    "let_go",
     "light",
     "load_color_table",
     "load_faces",
@@ -87,6 +91,7 @@ const BRIDGED_FUNCTIONS: [&str; 95] = [
     "native_startup_preset",
     "new_auto_scaler",
     "new_denoise_view",
+    "new_scene_tools",
     "new_sky_baker",
     "new_temporal_view",
     "new_tile_light_binner",
@@ -100,6 +105,7 @@ const BRIDGED_FUNCTIONS: [&str; 95] = [
     "pass_frame",
     "photo_sky_ground",
     "photo_sky_yaw",
+    "pick",
     "plan_draws",
     "poll",
     "pose",

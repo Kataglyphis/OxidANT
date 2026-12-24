@@ -9,6 +9,7 @@ pub mod library;
 pub mod loader;
 pub mod scene_meta;
 mod scenes;
+mod tools;
 pub mod views;
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) mod web;
@@ -102,6 +103,7 @@ pub struct StudioApp {
     memory: MemoryMeter,
     scene: scenes::SceneState,
     views: views::SceneViews,
+    tools: tools::SceneTools,
 }
 
 impl StudioApp {
@@ -168,6 +170,7 @@ impl StudioApp {
             lost_reported: false,
             scene: scenes::SceneState::new(home.clone()),
             views: views::SceneViews::default(),
+            tools: tools::SceneTools::default(),
             home,
             caps,
             format,
