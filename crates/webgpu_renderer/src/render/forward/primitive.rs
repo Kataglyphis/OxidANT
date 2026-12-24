@@ -38,8 +38,9 @@ pub(super) struct PrimUniforms {
     /// w: 1.0 while the winding tells no side.
     material_flags: [f32; 4],
     dielectric: [f32; 4],
-    /// `MaterialLayers::lobes`.
+    /// `MaterialLayers::lobes` and `MaterialLayers::sheen`.
     lobes: [f32; 4],
+    sheen: [f32; 4],
 }
 
 /// One LOD level, uploaded at `upload_scene` so frame cost never depends on camera motion.
@@ -286,6 +287,7 @@ impl GpuPrimitive {
             ],
             dielectric: material.dielectric,
             lobes: material.layers.lobes(),
+            sheen: material.layers.sheen(),
         }
     }
 }
@@ -335,7 +337,8 @@ mod wgsl_layout {
                 occlusion_uv_row1,
                 material_flags,
                 dielectric,
-                lobes
+                lobes,
+                sheen
             }),
             &wgsl("forward.wgsl"),
             "PrimUniforms_std140_0",

@@ -1,5 +1,6 @@
-//! `KHR_materials_clearcoat` in every mode, against what `docs/shaders.md` says a coat returns.
+//! `KHR_materials_clearcoat` and `_sheen` in every mode, against what `docs/shaders.md` says each layer returns.
 
+use std::f64::consts::PI;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -39,7 +40,61 @@ fn coat(clearcoat: f32, clearcoat_roughness: f32) -> MaterialLayers {
     MaterialLayers {
         clearcoat,
         clearcoat_roughness,
+        ..MaterialLayers::NONE
     }
+}
+
+fn sheen(sheen_color: [f32; 3], sheen_roughness: f32) -> MaterialLayers {
+    MaterialLayers {
+        sheen_color,
+        sheen_roughness,
+        ..MaterialLayers::NONE
+    }
+}
+
+/// How much a cloth's fibres hide one another at a cosine of `x` to its normal: KHR_materials_sheen's fit.
+fn sheen_hiding(x: f64, alpha: f64) -> f64 {
+    let t = (1.0 - alpha).powi(2);
+    let mix = |rough: f64, smooth: f64| rough + (smooth - rough) * t;
+    let (a, b, c) = (
+        mix(21.5473, 25.3245),
+        mix(3.82987, 3.32435),
+        mix(0.19823, 0.16801),
+    );
+    let (d, e) = (mix(-1.97760, -1.27393), mix(-4.32054, -4.85967));
+    let curve = |x: f64| a / (1.0 + b * x.powf(c)) + d * x + e;
+    if x < 0.5 {
+        curve(x).exp()
+    } else {
+        (2.0 * curve(0.5) - curve(1.0 - x)).exp()
+    }
+}
+
+/// `f n.l` of a white sheen on the card, whose normal is +Z.
+fn sheen_lobe(v: DVec3, l: DVec3, roughness: f64) -> f64 {
+    let alpha = roughness * roughness;
+    let cosine = (v + l).normalize().z;
+    let density =
+        (2.0 + 1.0 / alpha) * (1.0 - cosine * cosine).powf(0.5 / alpha) / (2.0 * PI);
+    density / ((1.0 + sheen_hiding(v.z, alpha) + sheen_hiding(l.z, alpha)) * 4.0 * v.z)
+}
+
+/// A white sheen's share of a uniform sky seen at `mu`: its lobe over the hemisphere.
+fn sheen_albedo(mu: f32, roughness: f32) -> f64 {
+    const STEPS: u32 = 200;
+    let mu = f64::from(mu);
+    let v = DVec3::new((1.0 - mu * mu).sqrt(), 0.0, mu);
+    let step = |i: u32, whole: f64| (f64::from(i) + 0.5) / f64::from(STEPS) * whole;
+    let mut sum = 0.0;
+    for ring in 0..STEPS {
+        let (across, up) = step(ring, PI / 2.0).sin_cos();
+        for spoke in 0..STEPS {
+            let (y, x) = step(spoke, 2.0 * PI).sin_cos();
+            let l = DVec3::new(across * x, across * y, up);
+            sum += sheen_lobe(v, l, f64::from(roughness)) * across;
+        }
+    }
+    sum * PI * PI / f64::from(STEPS * STEPS)
 }
 
 /// A 2 x 2 card in the XY plane facing +Z.
@@ -111,7 +166,7 @@ impl Rig {
     }
 
     /// The card's mean radiance at its centre, seen at a cosine of `mu` to its normal.
-    fn centre(&mut self, (path, mode): (RasterPath, RenderMode), mu: f32) -> f64 {
+    fn centre(&mut self, (path, mode): (RasterPath, RenderMode), mu: f32) -> DVec3 {
         self.renderer.raster_path = path;
         self.renderer.render_mode = mode;
         self.renderer.reset_accumulation();
@@ -126,14 +181,14 @@ impl Rig {
         let bits = self.renderer.read_hdr_target(&self.gpu).expect("reads");
         let hdr = bits.as_chunks::<4>().0;
         let rows = (SIZE - CENTRE) / 2..(SIZE + CENTRE) / 2;
-        let mut sum = 0.0;
+        let mut sum = Vec3::ZERO;
         for y in rows.clone() {
             for x in rows.clone() {
-                let p = hdr[(y * SIZE + x) as usize];
-                sum += p[..3].iter().map(|&c| half_to_f32(c)).sum::<f32>() / 3.0;
+                let [r, g, b, _] = hdr[(y * SIZE + x) as usize].map(half_to_f32);
+                sum += Vec3::new(r, g, b);
             }
         }
-        f64::from(sum) / f64::from(CENTRE * CENTRE)
+        sum.as_dvec3() / f64::from(CENTRE * CENTRE)
     }
 
     /// Every mode and view of `material` whose radiance is `tolerance` or more off `expected(mu)`.
@@ -142,7 +197,7 @@ impl Rig {
         name: &str,
         material: CpuMaterial,
         tolerance: f64,
-        expected: impl Fn(f32) -> f64,
+        expected: impl Fn(f32) -> DVec3,
     ) -> Vec<String> {
         self.show(material);
         let mut off = Vec::new();
@@ -151,7 +206,7 @@ impl Rig {
                 let (measured, expected) = (self.centre(of, mu), expected(mu));
                 let line = format!("{name}, {of:?}, mu {mu}: {measured:.4}, not {expected:.4}");
                 eprintln!("{line}");
-                if (measured - expected).abs() >= tolerance {
+                if (measured - expected).abs().max_element() >= tolerance {
                     off.push(line);
                 }
             }
@@ -171,9 +226,9 @@ fn view(mu: f32) -> OrbitCamera {
     }
 }
 
-/// The white furnace: what a coat reflects, it takes from its base, so a coated white card still returns the whole sky.
+/// The white furnace: what a layer reflects, it takes from what lies below, so a white card still returns the whole sky.
 #[test]
-fn a_coated_white_card_returns_a_uniform_sky_whole() {
+fn a_layered_white_card_returns_a_uniform_sky_whole() {
     let Some(mut rig) = Rig::new() else {
         return;
     };
@@ -182,6 +237,17 @@ fn a_coated_white_card_returns_a_uniform_sky_whole() {
         (0.0, 0.5, coat(1.0, 0.3)),
         (0.0, 1.0, coat(1.0, 0.9)),
         (1.0, 0.4, coat(0.6, 0.5)),
+        (0.0, 0.8, sheen([1.0; 3], 0.3)),
+        (0.0, 0.8, sheen([1.0; 3], 0.9)),
+        (
+            1.0,
+            0.5,
+            MaterialLayers {
+                sheen_color: [1.0; 3],
+                sheen_roughness: 0.5,
+                ..coat(0.8, 0.4)
+            },
+        ),
     ] {
         let white = CpuMaterial {
             metallic_factor: metallic,
@@ -190,9 +256,9 @@ fn a_coated_white_card_returns_a_uniform_sky_whole() {
             ..CpuMaterial::default()
         };
         let name = format!("metallic {metallic}, roughness {roughness}, {layers:?}");
-        off.extend(rig.off(&name, white, 0.01, |_| 1.0));
+        off.extend(rig.off(&name, white, 0.01, |_| DVec3::ONE));
     }
-    assert!(off.is_empty(), "coated white cards off the sky: {off:#?}");
+    assert!(off.is_empty(), "layered white cards off the sky: {off:#?}");
 }
 
 /// A black base shows the coat alone: its directional albedo along the vertex normal, whatever the normal map says.
@@ -221,12 +287,34 @@ fn a_coat_on_black_reflects_its_albedo_along_the_vertex_normal() {
         };
         for (name, material) in [("flat", flat), ("normal-mapped", mapped)] {
             let name = format!("{name} black under {layers:?}");
-            off.extend(rig.off(&name, material, 0.01, |mu| coat_albedo(layers, mu)));
+            off.extend(rig.off(&name, material, 0.01, |mu| {
+                DVec3::splat(coat_albedo(layers, mu))
+            }));
         }
     }
     assert!(off.is_empty(), "coats off their albedo: {off:#?}");
-    let bare = rig.off("bare black", black(MaterialLayers::NONE), 1e-3, |_| 0.0);
+    let bare = rig.off("bare black", black(MaterialLayers::NONE), 1e-3, |_| DVec3::ZERO);
     assert!(bare.is_empty(), "black without a coat reflects: {bare:#?}");
+}
+
+/// A black cloth shows its fibres alone: their colour times their lobe over the hemisphere, more of it towards the rim.
+#[test]
+fn a_sheen_on_black_reflects_its_colour_by_its_albedo() {
+    let Some(mut rig) = Rig::new() else {
+        return;
+    };
+    let color = [0.9, 0.5, 0.1];
+    let mut off = Vec::new();
+    for roughness in [0.3, 0.6, 1.0] {
+        let name = format!("black under a sheen of roughness {roughness}");
+        let material = black(sheen(color, roughness));
+        // The shaders' fit to the lobe's integral is off by 0.0075 at most here, times the colour.
+        off.extend(rig.off(&name, material, 0.01, |mu| {
+            Vec3::from(color).as_dvec3() * sheen_albedo(mu, roughness)
+        }));
+    }
+    assert!(off.is_empty(), "sheens off their albedo: {off:#?}");
+    assert!(sheen_albedo(0.25, 0.3) > 5.0 * sheen_albedo(1.0, 0.3));
 }
 
 /// The coat lies over what its base emits: the card's glow loses what the coat reflects.
@@ -241,20 +329,26 @@ fn a_coat_dims_the_glow_below_it() {
         emissive_factor: [1.0; 3],
         ..black(layers)
     };
-    let mut off = rig.off("a bare glow", glowing(MaterialLayers::NONE), 2e-3, |_| 1.0);
+    let mut off = rig.off("a bare glow", glowing(MaterialLayers::NONE), 2e-3, |_| {
+        DVec3::ONE
+    });
     off.extend(rig.off("a coated glow", glowing(layers), 5e-3, |mu| {
-        1.0 - coat_albedo(layers, mu)
+        DVec3::splat(1.0 - coat_albedo(layers, mu))
     }));
     assert!(off.is_empty(), "glows off what the coat leaves: {off:#?}");
 }
 
-/// Under the sun alone the coat adds its own lobe to what it leaves of the base's, in every mode.
+/// Under the sun alone each layer adds its own lobe to what it leaves of those below, in every mode.
 #[test]
-fn a_coat_adds_its_own_highlight_under_the_sun() {
+fn a_coat_and_a_sheen_add_their_own_lobes_under_the_sun() {
     let Some(mut rig) = Rig::new() else {
         return;
     };
-    let layers = coat(1.0, 0.45);
+    let layers = MaterialLayers {
+        sheen_color: [0.8, 0.4, 0.2],
+        sheen_roughness: 0.5,
+        ..coat(1.0, 0.45)
+    };
     let base = CpuMaterial {
         base_color: [0.5, 0.5, 0.5, 1.0],
         metallic_factor: 0.0,
@@ -262,20 +356,34 @@ fn a_coat_adds_its_own_highlight_under_the_sun() {
         layers,
         ..CpuMaterial::default()
     };
-    // Mirrors the eye at mu 0.5, so that view sits on the highlight's peak and the others beside it.
-    let to_sun = Vec3::new(-(0.75f32.sqrt()), 0.0, 0.5);
-    rig.renderer.light_dir_ambient = to_sun.extend(0.0);
     rig.renderer.light_color_intensity = Vec4::new(1.0, 1.0, 1.0, 2.0);
-    let shaded = |mu: f32, albedo: f64, roughness: f64| {
-        let v = view(mu).eye().as_dvec3().normalize();
-        direct::brdf_direct(DVec3::Z, v, to_sun.as_dvec3(), albedo, roughness, 2.0)
-    };
-    let expected = |mu: f32| {
-        shaded(mu, 0.5, 0.9) * (1.0 - coat_albedo(layers, mu)) + shaded(mu, 0.0, 0.45)
-    };
-    // The path tracer's bounces see a black sky, so all of it is the sun's.
-    let off = rig.off("a coated card", base, 0.02, expected);
-    assert!(off.is_empty(), "highlights off the coat's lobe: {off:#?}");
-    let share = shaded(0.5, 0.0, 0.45) / expected(0.5);
-    assert!(share > 0.3, "the coat is {share} of the view that shows it");
+    // The first mirrors the eye at mu 0.5, where the coat shines; the second stands beside it, where the fibres do.
+    for (name, to_sun, mu) in [
+        ("coat", Vec3::new(-(0.75f32.sqrt()), 0.0, 0.5), 0.5),
+        ("sheen", Vec3::new(0.6, 0.7, 0.4).normalize(), 0.25),
+    ] {
+        rig.renderer.light_dir_ambient = to_sun.extend(0.0);
+        let l = to_sun.as_dvec3();
+        let eye = |mu: f32| view(mu).eye().as_dvec3().normalize();
+        let shaded = |mu: f32, albedo: f64, roughness: f64| {
+            direct::brdf_direct(DVec3::Z, eye(mu), l, albedo, roughness, 2.0)
+        };
+        let shine = |mu: f32| shaded(mu, 0.0, 0.45);
+        let fibres = |mu: f32| {
+            let color = Vec3::from(layers.sheen_color).as_dvec3();
+            color * 2.0 * sheen_lobe(eye(mu), l, 0.5) * (1.0 - coat_albedo(layers, mu))
+        };
+        let expected = |mu: f32| {
+            // The brightest channel's share leaves the base, in every colour alike.
+            let left = 1.0 - 0.8 * sheen_albedo(mu, 0.5);
+            let base = shaded(mu, 0.5, 0.9) * left * (1.0 - coat_albedo(layers, mu));
+            fibres(mu) + base + shine(mu)
+        };
+        // The path tracer's bounces see a black sky, so all of it is the sun's.
+        let off = rig.off(name, base.clone(), 0.02, expected);
+        assert!(off.is_empty(), "off the layers' lobes: {off:#?}");
+        let own = if name == "coat" { shine(mu) } else { fibres(mu).x };
+        let share = own / expected(mu).x;
+        assert!(share > 0.2, "the {name} is only {share} of what it lies on");
+    }
 }

@@ -221,6 +221,9 @@ pub struct MaterialLayers {
     /// KHR_materials_clearcoat: how much of the surface the coat covers, and the coat's own roughness.
     pub clearcoat: f32,
     pub clearcoat_roughness: f32,
+    /// KHR_materials_sheen: the linear colour of a cloth's fibres, black without them, and their roughness.
+    pub sheen_color: [f32; 3],
+    pub sheen_roughness: f32,
 }
 
 impl MaterialLayers {
@@ -228,18 +231,27 @@ impl MaterialLayers {
     pub const NONE: Self = Self {
         clearcoat: 0.0,
         clearcoat_roughness: 0.0,
+        sheen_color: [0.0; 3],
+        sheen_roughness: 0.0,
     };
 
-    /// The row `surface_lighting.slang`'s `material_layers` reads in every renderer; its last two numbers are free.
+    /// The first row `surface_lighting.slang`'s `material_layers` reads in every renderer; its last two numbers are free.
     #[must_use]
     pub fn lobes(&self) -> [f32; 4] {
         [self.clearcoat, self.clearcoat_roughness, 0.0, 0.0]
     }
 
+    /// The second row: the sheen's colour and its roughness.
+    #[must_use]
+    pub fn sheen(&self) -> [f32; 4] {
+        let [r, g, b] = self.sheen_color;
+        [r, g, b, self.sheen_roughness]
+    }
+
     /// Whether anything lies on the material: `surface_lighting.slang`'s `has_layers`.
     #[must_use]
     pub fn any(&self) -> bool {
-        self.clearcoat > 0.0
+        self.clearcoat > 0.0 || self.sheen_color.iter().any(|&channel| channel > 0.0)
     }
 }
 

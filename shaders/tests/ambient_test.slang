@@ -58,6 +58,7 @@ void ambient_test_main(uint3 tid : SV_DispatchThreadID)
     SlopedVolume volume;
     volume.base = inputs.f32x4();
     float4 lobes = inputs.f32x4();
+    float4 sheen = inputs.f32x4();
     float3 vertex_normal = inputs.f32x3();
     EchoMaps maps;
     // A cube of ten units about the origin, in cells of half a unit.
@@ -66,7 +67,7 @@ void ambient_test_main(uint3 tid : SV_DispatchThreadID)
     grid.up = float4(0.0, 0.1, 0.0, 0.5);
     grid.along = float4(0.0, 0.0, 0.1, 0.5);
     grid.extent_cell = float4(10.0, 10.0, 10.0, 0.5);
-    SurfaceLayers layers = material_layers(lobes, vertex_normal);
+    SurfaceLayers layers = material_layers(lobes, sheen, vertex_normal);
     float2 toward = layers_toward(layers, n, v, roughness);
 
     VectorOutputs outputs = vector_outputs(tid.x);
@@ -76,6 +77,11 @@ void ambient_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(sky_ambient(maps, baked, sky_yaw, ground, n, v, albedo, metallic, roughness, reflectance, energy,
         seen));
     outputs.put(share_below_horizon(n.y, roughness));
+    float3 aside = normalize(float3(v.z, v.y, v.x));
+    SkyLight light = sky_light(maps, baked, sky_yaw, ground, n, aside, dot(n, v), roughness, energy, seen);
+    outputs.put(light.irradiance);
+    outputs.put(light.reflection);
+    outputs.put(light.energy);
     outputs.put(layered_ambient(maps, baked, sky_yaw, ground, volume, grid, float3(1.0, 0.5, -2.0), n, v, albedo, metallic,
         roughness, reflectance, toward, layers));
 }

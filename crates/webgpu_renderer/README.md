@@ -37,13 +37,13 @@ the C++ engine's OBJ reader too (`asset::obj_to_gltf`, the `obj2gltf` example).
 multiple-scattering energy compensation from a fitted spline, so a white surface
 returns all of a uniform sky at any roughness) with base color / metallic-roughness / normal / emissive / occlusion maps,
 `KHR_materials_unlit`, alpha OPAQUE/MASK/BLEND, double-sided materials,
-CPU-generated mip chains. `KHR_materials_emissive_strength`, `_ior`, `_specular` and `_clearcoat` are read as
-factors, without their textures. Two raster paths, switched at run time like the C++
+CPU-generated mip chains. `KHR_materials_emissive_strength`, `_ior`, `_specular`, `_clearcoat` and `_sheen` give
+their factors. Their textures are not read. Two raster paths, switched at run time like the C++
 engine's (`ForwardRenderer::raster_path`): forward, and deferred, whose
 single-sample G-buffer (normal + metallic, albedo + occlusion, roughness +
-emissive: 24 of WebGPU's 32 colour bytes per sample) one full-screen pass lights
+emissive, dielectric: all of WebGPU's 32 colour bytes per sample) one full-screen pass lights
 with the forward pass's own lighting module (`shaders/forward/forward_lighting.slang`);
-the sky and blended materials draw forward after it. A clearcoat draws forward too, over its own surface.
+the sky and blended materials draw forward after it. A clearcoat or sheen draws forward too, over its own surface.
 
 **Lighting** — directional sun with the C++ engine's cascaded shadow maps
 (`render::shadow_settings`: 1 to 3 cascades fitted to slices of the view frustum by

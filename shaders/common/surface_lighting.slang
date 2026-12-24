@@ -13,6 +13,10 @@ struct SurfaceLayers
     float3 coat_normal;
     // ggx_energy of the coat towards the viewer, which layered_brdf.slang's layers_toward fills in.
     float2 coat_energy;
+    // KHR_materials_sheen's colour, black without one, its roughness and sheen_energy towards the viewer.
+    float3 sheen;
+    float sheen_roughness;
+    float sheen_seen;
 };
 
 // What lighting needs of a surface point, whether a forward pass sampled it or a deferred pass read it back.
@@ -46,22 +50,32 @@ SurfaceLayers no_layers()
     layers.coat_roughness = 0.0;
     layers.coat_normal = float3(0.0);
     layers.coat_energy = float2(0.0);
+    layers.sheen = float3(0.0);
+    layers.sheen_roughness = 0.0;
+    layers.sheen_seen = 0.0;
     return layers;
+}
+
+bool has_sheen(SurfaceLayers layers)
+{
+    return max(layers.sheen.r, max(layers.sheen.g, layers.sheen.b)) > 0.0;
 }
 
 // Whether anything lies on the surface; without it every path shades as it did before there were layers.
 bool has_layers(SurfaceLayers layers)
 {
-    return layers.coat > 0.0;
+    return layers.coat > 0.0 || has_sheen(layers);
 }
 
-// The layers of a material's row, MaterialLayers::lobes in kataglyphis_assets, on a surface whose smooth normal is `vertex_normal`.
-SurfaceLayers material_layers(float4 lobes, float3 vertex_normal)
+// The layers of a material's rows, MaterialLayers' in kataglyphis_assets, on a surface whose smooth normal is `vertex_normal`.
+SurfaceLayers material_layers(float4 lobes, float4 sheen, float3 vertex_normal)
 {
     SurfaceLayers layers = no_layers();
     layers.coat = lobes.x;
     layers.coat_roughness = max(lobes.y, MIN_ROUGHNESS);
     layers.coat_normal = vertex_normal;
+    layers.sheen = sheen.rgb;
+    layers.sheen_roughness = max(sheen.a, MIN_SHEEN_ROUGHNESS);
     return layers;
 }
 

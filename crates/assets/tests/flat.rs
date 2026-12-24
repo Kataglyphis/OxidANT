@@ -1712,11 +1712,14 @@ fn the_index_of_refraction_and_the_specular_factors_reach_the_flat_material() {
 #[test]
 fn a_materials_layers_reach_the_flat_material() {
     let model = flat_with(
-        r#","extensionsUsed":["KHR_materials_clearcoat"],"materials":[{},
-        {"extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":0.75,"clearcoatRoughnessFactor":0.25}}}]"#,
+        r#","extensionsUsed":["KHR_materials_clearcoat","KHR_materials_sheen"],"materials":[{},
+        {"extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":0.75,"clearcoatRoughnessFactor":0.25},
+        "KHR_materials_sheen":{"sheenColorFactor":[0.25,0.5,1],"sheenRoughnessFactor":0.375}}}]"#,
     );
     let lobes: Vec<[f32; 4]> = model.materials.iter().map(|m| m.lobes).collect();
     assert_eq!(lobes[..2], [[0.0; 4], [0.75, 0.25, 0.0, 0.0]]);
+    let sheen: Vec<[f32; 4]> = model.materials.iter().map(|m| m.sheen).collect();
+    assert_eq!(sheen[..2], [[0.0; 4], [0.25, 0.5, 1.0, 0.375]]);
 }
 
 #[test]

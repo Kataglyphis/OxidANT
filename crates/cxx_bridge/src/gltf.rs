@@ -44,8 +44,10 @@ pub mod ffi {
         roughness: f32,
         /// What a dielectric reflects: rgb head on, a at grazing angles.
         dielectric: [f32; 4],
-        /// The row `material_layers` in surface_lighting.slang reads: clearcoat, its roughness, two numbers still free.
+        /// The rows `material_layers` in surface_lighting.slang reads: clearcoat, its roughness, two numbers still free.
         lobes: [f32; 4],
+        /// Then the sheen's linear colour and its roughness.
+        sheen: [f32; 4],
         alpha_cutoff: f32,
         normal_scale: f32,
         base_uv_row0: [f32; 3],
@@ -793,6 +795,7 @@ fn material(m: FlatMaterial) -> ffi::GltfMaterial {
         roughness: m.roughness,
         dielectric: m.dielectric,
         lobes: m.lobes,
+        sheen: m.sheen,
         alpha_cutoff: m.alpha_cutoff,
         normal_scale: m.normal_scale,
         base_uv_row0: m.base_uv[0],
@@ -1108,13 +1111,16 @@ mod tests {
     #[test]
     fn a_materials_layers_cross_in_the_shaders_row() {
         let dir = tempfile::tempdir().unwrap();
-        let extra = r#","extensionsUsed":["KHR_materials_clearcoat"],"materials":[{"extensions":{
-            "KHR_materials_clearcoat":{"clearcoatFactor":0.75,"clearcoatRoughnessFactor":0.25}}}]"#;
+        let extra = r#","extensionsUsed":["KHR_materials_clearcoat","KHR_materials_sheen"],"materials":[{"extensions":{
+            "KHR_materials_clearcoat":{"clearcoatFactor":0.75,"clearcoatRoughnessFactor":0.25},
+            "KHR_materials_sheen":{"sheenColorFactor":[0.25,0.5,1],"sheenRoughnessFactor":0.375}}}]"#;
         let model = load_gltf_flat(&triangle(dir.path(), "", "", extra));
         assert!(model.ok, "{}", model.error);
         assert_eq!(model.materials[0].lobes, [0.75, 0.25, 0.0, 0.0]);
+        assert_eq!(model.materials[0].sheen, [0.25, 0.5, 1.0, 0.375]);
         let plain = load_gltf_flat(&asset("cube_basisu.gltf"));
-        assert_eq!(plain.materials[0].lobes, [0.0; 4], "no extension, no layers");
+        let rows = [plain.materials[0].lobes, plain.materials[0].sheen];
+        assert_eq!(rows, [[0.0; 4]; 2], "no extension, no layers");
     }
 
     #[test]

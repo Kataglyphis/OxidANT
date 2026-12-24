@@ -23,7 +23,6 @@ import shader_vectors_clouds
 import shader_vectors_color_lut
 import shader_vectors_contact
 import shader_vectors_denoise
-import shader_vectors_sky_visibility
 import shader_vectors_fog
 import shader_vectors_gtao
 import shader_vectors_layers
@@ -33,7 +32,9 @@ import shader_vectors_path
 import shader_vectors_pose
 import shader_vectors_post
 import shader_vectors_shadow
+import shader_vectors_sheen
 import shader_vectors_sky_view
+import shader_vectors_sky_visibility
 import shader_vectors_specular_aa
 import shader_vectors_sun
 import shader_vectors_temporal
@@ -294,18 +295,25 @@ def evaluate_camera_ray(i: Values) -> dict[str, list[float]]:
 def ambient_layers(i: Values, s: sm.Surface) -> sm.Vec:
     """layered_ambient over ambient_test.slang's EchoMaps, SlopedVolume and grid."""
     layers, energy = la.layers_toward(
-        la.material_layers(sm.Vec(*i["lobes"]), sm.vec3(i["vertex_normal"])), s.n, s.v, s.roughness)
+        la.material_layers(sm.Vec(*i["lobes"]), sm.Vec(*i["sheen"]), sm.vec3(i["vertex_normal"])), s.n, s.v, s.roughness)
 
-    def light(of: sm.Surface, energy: sm.Vec) -> sm.Vec:
+    def sky(of: sm.Surface, energy: sm.Vec) -> tuple[sm.Vec, sm.Vec, sm.Vec]:
         seen = sv.cube_seen(sm.Vec(*i["volume"]), sm.Vec(1.0, 0.5, -2.0), of.n, of.v, of.roughness)
-        return sl.sky_ambient(of, word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]), energy, seen)
+        return sl.sky_light(of, sm.reflect(-of.v, of.n), word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]),
+                            energy, seen)
 
-    return la.layered_ambient(s, energy, layers, light)
+    return la.layered_ambient(s, energy, layers, sky)
 
 
 def evaluate_ambient(i: Values) -> dict[str, list[float]]:
     s, energy = surface(i, l="none"), sm.Vec(*i["energy"])
+    irradiance, reflection, kept = sl.sky_light(
+        s, sm.normalize(sm.Vec(s.v.z, s.v.y, s.v.x)), word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]),
+        energy, (sm.vec3(i["seen_diffuse"]), sm.vec3(i["seen_mirror"])))
     return {
+        "sky_light.irradiance": flat(irradiance),
+        "sky_light.reflection": flat(reflection),
+        "sky_light.energy": flat(kept),
         "ambient_split_sum": flat(sm.ambient_split_sum(
             sm.vec3(i["irradiance"]), sm.vec3(i["reflection"]), s.albedo, s.metallic, s.reflectance, energy)),
         "analytic_ambient": flat(sm.analytic_ambient(s, energy)),
@@ -595,7 +603,7 @@ def ambient_cases() -> list[tuple[str, Values]]:
         "roughness": [0.5], "f0": [0.04, 0.04, 0.04], "f90": [1.0], "energy": [0.6, 0.05], "irradiance": [0.3, 0.4, 0.6],
         "reflection": [0.5, 0.6, 0.7], "baked": [0], "sky_yaw": [0.0], "ground": [0.0, 0.0, 0.0],
         "seen_diffuse": [0.6, 0.1, 0.25], "seen_mirror": [0.3, 0.05, 0.4], "volume": [0.5, 0.1, -0.2, 0.15],
-        "lobes": [0.0, 0.0, 0.0, 0.0], "vertex_normal": [0.0, 1.0, 0.0],
+        "lobes": [0.0, 0.0, 0.0, 0.0], "sheen": [0.0, 0.0, 0.0, 0.5], "vertex_normal": [0.0, 1.0, 0.0],
     }
     gold, lit = [1.0, 0.766, 0.336], [0.4, 0.35, 0.3]
     rows: list[tuple[str, Values]] = [
@@ -632,6 +640,9 @@ def ambient_cases() -> list[tuple[str, Values]]:
             "baked": [1], "n": unit(0.8, 0.45, 0.4), "v": unit(0.6, 0.5, 0.5), "albedo": gold, "metallic": [1.0],
             "f0": gold, "roughness": [0.5], "ground": lit}),
         ("a coat reflects the analytic sky over the base", {"lobes": [1.0, 0.1, 0.0, 0.0]}),
+        ("a sheen takes the diffuse sky", {"sheen": [0.8, 0.5, 0.2, 0.6], "v": unit(0.9, 0.3, 0.1)}),
+        ("a sheen and a coat over baked maps", {
+            "baked": [1], "lobes": [0.7, 0.3, 0.0, 0.0], "sheen": [0.3, 0.5, 0.9, 0.9], "v": unit(0.9, 0.3, 0.1)}),
         ("half a rough coat over baked maps", {"baked": [1], "lobes": [0.5, 0.6, 0.0, 0.0]}),
         ("a coat along another normal than the base's, over a ground", {
             "baked": [1], "ground": lit, "n": unit(0.5, 0.8, 0.0), "lobes": [1.0, 0.2, 0.0, 0.0]}),
@@ -749,13 +760,14 @@ MODULES = [
     ], evaluate_camera_ray, camera_ray_cases()),
     Module("ambient", ports(
         "n:3 v:3 albedo:3 metallic roughness f0:3 f90 energy:2 irradiance:3 reflection:3 baked/u32 sky_yaw "
-        "ground:3 seen_diffuse:3 seen_mirror:3 volume:4 lobes:4 vertex_normal:3"), [
+        "ground:3 seen_diffuse:3 seen_mirror:3 volume:4 lobes:4 sheen:4 vertex_normal:3"), [
         out("ambient_split_sum", 3, SMOOTH), out("analytic_ambient", 3, CHAINED), out("sky_ambient", 3, CHAINED),
         out("sky_ambient.partly_seen", 3, CHAINED),
         # Against the integral, which the shader's fit meets to a hundredth.
-        out("share_below_horizon", 1, (0.01, 0.0)), out("layered_ambient", 3, CHAINED),
+        out("share_below_horizon", 1, (0.01, 0.0)), out("sky_light.irradiance", 3, CHAINED),
+        out("sky_light.reflection", 3, CHAINED), out("sky_light.energy", 2, CHAINED), out("layered_ambient", 3, CHAINED),
     ], evaluate_ambient, ambient_cases(), {"sky side", "ground side", "gain floor", "baked maps", "analytic sky",
-                                                "the maps' own ground", "coated"}),
+                                                "the maps' own ground", "coated", "sheen"}),
     Module("gltf_material", ports(
         "uv:2 row0:3 row1:3 v:3 fallback:3 texel:3 scale normal:3 tangent:4 tangent_normal:3 front_face/u32 "
         "m0:3 m1:3 m2:3 factor sampled alpha_mode/i32 alpha cutoff"), [
@@ -771,7 +783,7 @@ MODULES = [
     + shader_vectors_gtao.MODULES + shader_vectors_shadow.MODULES + shader_vectors_sky_view.MODULES \
     + shader_vectors_temporal.MODULES + shader_vectors_specular_aa.MODULES + shader_vectors_contact.MODULES + shader_vectors_color_lut.MODULES \
     + shader_vectors_sky_visibility.MODULES + shader_vectors_denoise.MODULES \
-    + shader_vectors_layers.MODULES + shader_vectors_fog.MODULES + [shader_vectors_lens.module(camera_ray_cases())]
+    + shader_vectors_sheen.MODULES + shader_vectors_layers.MODULES + shader_vectors_fog.MODULES + [shader_vectors_lens.module(camera_ray_cases())]
 
 
 def main() -> None:

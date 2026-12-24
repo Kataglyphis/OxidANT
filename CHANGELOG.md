@@ -13,6 +13,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, sheen)
+
+- **A glTF material's `KHR_materials_sheen` is drawn** in every render mode: the soft rim of velvet and other cloth, by
+  its colour and roughness. The surface below loses what the fibres return. Its textures are not read yet, which the log
+  says.
+- `common/sheen.slang` holds the lobe and a fit to its energy. The path tracers sample it evenly over the hemisphere.
+- `material_layers` takes a second row, `sheen`. The same `float4` joins `GltfMaterial`, `PrimUniforms` and the tracer's
+  material, which has 17 records now.
+
 ### Added (2026-12-24, clearcoat)
 
 - **A glTF material's `KHR_materials_clearcoat` is drawn**, in both raster paths and both traced modes: a smooth layer

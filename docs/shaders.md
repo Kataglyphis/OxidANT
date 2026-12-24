@@ -395,8 +395,16 @@ the smooth vertex normal, because the material's normal map belongs to the surfa
 reflects of a uniform sky towards the viewer. The base and its emission keep `1 - coat_albedo`, so a coated white surface
 still returns the whole sky. Like the diffuse term's `1 - E_spec`, that share looks at the viewer's angle only.
 
-A path-traced bounce picks one lobe, the coat's, the base's GGX or the cosine lobe, by its share of the light, at least
-one in ten each. The density counts all three.
+Sheen (`KHR_materials_sheen`) is the fibres of a cloth: Charlie's distribution with the extension's own masking, in
+`sheen.slang`. It lies between the coat and the base and follows the normal map. `sheen_energy` fits what the lobe
+returns of a uniform sky, and the base keeps one minus that share of the brightest colour channel, as the extension asks.
+Below a roughness of 0.07 the lobe is a rim thinner than a sample finds, so the shaders hold it there. That rim also
+returns more light than fell on it at grazing angles, so the lobe is divided by its share where that passes 1. In the
+ambient term the fibres take the diffuse light, and the surface's glow passes them undimmed.
+
+A path-traced bounce picks one lobe by its share of the light: the coat's, the base's GGX, the cosine lobe or the
+sheen's, at least one in ten each. The sheen's samples spread evenly over the hemisphere, because its light sits at the
+rim, where a cosine lobe has few. The density counts all four.
 
 The G-buffer has no room for layers: a pixel already takes all 32 bytes WebGPU allows. The deferred path writes a
 layered surface like any other, for its depth and what screen-space passes read. The lighting pass then draws it once
@@ -466,7 +474,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `layered_brdf`, `layered_bounce`, `denoise` and `thin_lens` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `layered_brdf`, `layered_bounce`, `sheen`, `denoise` and `thin_lens` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

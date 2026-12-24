@@ -653,10 +653,10 @@ fn deferred_matches_forward_on_a_tinted_dielectric() {
     assert!(changed > 500, "the tint changed only {changed} pixels");
 }
 
-/// The G-buffer has no room for a coat, so deferred draws coated surfaces again over their own depth: as forward does,
+/// The G-buffer has no room for layers, so deferred draws layered surfaces again over their own depth: as forward does,
 /// behind what hides them and cut out where their mask says so.
 #[test]
-fn deferred_matches_forward_on_coated_surfaces() {
+fn deferred_matches_forward_on_layered_surfaces() {
     let Some(gpu) = GpuContext::headless_or_skip() else {
         return;
     };
@@ -669,6 +669,7 @@ fn deferred_matches_forward_on_coated_surfaces() {
         material.layers = MaterialLayers {
             clearcoat,
             clearcoat_roughness: 0.25,
+            ..MaterialLayers::NONE
         };
     };
     let draw = |scene: &CpuScene, name: &str| {
@@ -696,12 +697,14 @@ fn deferred_matches_forward_on_coated_surfaces() {
         assert!(changed > 500, "coat {only} changed {changed} pixels");
     }
     let mut cut = back_facing_card(true);
-    coated(&mut cut.material, 1.0);
+    coated(&mut cut.material, 0.0);
+    cut.material.layers.sheen_color = [0.2, 0.4, 0.9];
+    cut.material.layers.sheen_roughness = 0.6;
     let cut = CpuScene {
         primitives: vec![cut],
         ..CpuScene::default()
     };
-    draw(&cut, "a coated cutout");
+    draw(&cut, "a cutout with a sheen");
 }
 
 /// An unlit material is exactly its base colour on the deferred path too, whatever the light does.

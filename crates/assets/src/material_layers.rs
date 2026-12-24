@@ -6,8 +6,10 @@ use crate::scene::MaterialLayers;
 
 const CLEARCOAT: &str = "KHR_materials_clearcoat";
 
+const SHEEN: &str = "KHR_materials_sheen";
+
 /// The extensions read here, which a file may name as required.
-pub(crate) const EXTENSIONS: [&str; 1] = [CLEARCOAT];
+pub(crate) const EXTENSIONS: [&str; 2] = [CLEARCOAT, SHEEN];
 
 /// One extension of one material.
 struct Extension<'a> {
@@ -28,6 +30,14 @@ impl<'a> Extension<'a> {
     /// The factor `member`, held in 0 to 1; 0, glTF's default for all of these, when it is absent or no number.
     fn factor(&self, member: &str) -> f32 {
         self.value.get(member).map_or(0.0, |value| self.held(member, value))
+    }
+
+    /// The linear colour `member`, each channel held in 0 to 1; black when it is absent or no array.
+    fn color(&self, member: &str) -> [f32; 3] {
+        let Some(value) = self.value.get(member) else {
+            return [0.0; 3];
+        };
+        std::array::from_fn(|channel| self.held(member, value.get(channel).unwrap_or(value)))
     }
 
     fn held(&self, member: &str, value: &Value) -> f32 {
@@ -76,6 +86,11 @@ pub(crate) fn material_layers(material: &gltf::Material) -> MaterialLayers {
             "clearcoatNormalTexture",
         ]);
     }
+    if let Some(sheen) = Extension::of(material, SHEEN) {
+        layers.sheen_color = sheen.color("sheenColorFactor");
+        layers.sheen_roughness = sheen.factor("sheenRoughnessFactor");
+        sheen.report_unread(&["sheenColorTexture", "sheenRoughnessTexture"]);
+    }
     layers
 }
 
@@ -85,9 +100,10 @@ mod tests {
 
     /// The layers of one material whose members are `json`, through the loader's own parse.
     fn layers_of(json: &str) -> MaterialLayers {
+        let names = EXTENSIONS.map(|name| format!("{name:?}")).join(",");
         let document = format!(
-            r#"{{"asset":{{"version":"2.0"}},"extensionsUsed":["{CLEARCOAT}"],
-            "extensionsRequired":["{CLEARCOAT}"],"materials":[{json}]}}"#
+            r#"{{"asset":{{"version":"2.0"}},"extensionsUsed":[{names}],
+            "extensionsRequired":[{names}],"materials":[{json}]}}"#
         );
         let parsed = crate::gltf_images::parse(document.as_bytes()).expect("the file loads");
         let material = parsed.document.materials().next().expect("one material");
@@ -108,6 +124,24 @@ mod tests {
     }
 
     #[test]
+    fn a_sheen_is_read_by_its_factors() {
+        let cloth = layers_of(
+            r#"{"extensions":{"KHR_materials_sheen":{"sheenColorFactor":[0.25,0.5,1],"sheenRoughnessFactor":0.75,
+            "sheenColorTexture":{"index":0},"sheenRoughnessTexture":{"index":0}}}}"#,
+        );
+        assert_eq!(cloth.sheen(), [0.25, 0.5, 1.0, 0.75]);
+        // glTF's defaults: the bare extension has a black sheen, which is none.
+        let bare = layers_of(r#"{"extensions":{"KHR_materials_sheen":{}}}"#);
+        assert_eq!(bare, MaterialLayers::NONE);
+        let wild = layers_of(
+            r#"{"extensions":{"KHR_materials_sheen":{"sheenColorFactor":[-1,2],"sheenRoughnessFactor":9}}}"#,
+        );
+        assert_eq!(wild.sheen(), [0.0, 1.0, 0.0, 1.0], "a missing channel is 0");
+        let word = layers_of(r#"{"extensions":{"KHR_materials_sheen":{"sheenColorFactor":"red"}}}"#);
+        assert_eq!(word, MaterialLayers::NONE);
+    }
+
+    #[test]
     fn a_factor_out_of_range_is_held_and_one_that_is_no_number_is_the_default() {
         let wild = layers_of(
             r#"{"extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":1e300,"clearcoatRoughnessFactor":-2}}}"#,
@@ -122,7 +156,8 @@ mod tests {
     #[test]
     fn an_unlit_material_has_no_layers() {
         let unlit = layers_of(
-            r#"{"extensions":{"KHR_materials_unlit":{},"KHR_materials_clearcoat":{"clearcoatFactor":1}}}"#,
+            r#"{"extensions":{"KHR_materials_unlit":{},"KHR_materials_clearcoat":{"clearcoatFactor":1},
+            "KHR_materials_sheen":{"sheenColorFactor":[1,1,1]}}}"#,
         );
         assert_eq!(unlit, MaterialLayers::NONE);
     }

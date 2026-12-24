@@ -122,7 +122,7 @@ TracedSurface shade_hit(TraceRay ray, TraceHit hit)
     o.roughness = material_roughness(m.roughness, mr.g);
     o.occlusion = material_occlusion(m.occlusion_strength, occlusion.r);
     o.unlit = (m.flags & MATERIAL_UNLIT) != 0u;
-    o.layers = material_layers(m.lobes, s.front_face ? s.normal : -s.normal);
+    o.layers = material_layers(m.lobes, m.sheen, s.front_face ? s.normal : -s.normal);
     return o;
 }
 

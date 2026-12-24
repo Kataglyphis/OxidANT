@@ -29,7 +29,7 @@ pub mod flags {
     pub const WRAP_CLAMP: u32 = 2;
 }
 
-/// One material as the traversal and the shading kernels read it: 16 float4 records.
+/// One material as the traversal and the shading kernels read it: 17 float4 records.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct GpuMaterial {
@@ -45,8 +45,10 @@ pub struct GpuMaterial {
     pub uv_rows: [[f32; 4]; 2 * SLOT_COUNT],
     /// `CpuMaterial::dielectric`.
     pub dielectric: [f32; 4],
-    /// `MaterialLayers::lobes`; the shader reads it as the last record.
+    /// `MaterialLayers::lobes`.
     pub lobes: [f32; 4],
+    /// `MaterialLayers::sheen`; the shader reads it as the last record.
+    pub sheen: [f32; 4],
 }
 
 impl GpuMaterial {
@@ -247,6 +249,7 @@ fn gpu_material(material: &CpuMaterial, assigner: &mut LayerAssigner) -> GpuMate
         uv_rows,
         dielectric: material.dielectric,
         lobes: material.layers.lobes(),
+        sheen: material.layers.sheen(),
     }
 }
 
@@ -375,8 +378,8 @@ mod tests {
     }
 
     #[test]
-    fn a_material_is_sixteen_float4_records() {
-        assert_eq!(GpuMaterial::RECORDS, 16);
+    fn a_material_is_seventeen_float4_records() {
+        assert_eq!(GpuMaterial::RECORDS, 17);
         assert_eq!(std::mem::size_of::<GpuMaterial>() % 16, 0);
     }
 }
