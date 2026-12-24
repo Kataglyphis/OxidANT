@@ -26,6 +26,7 @@ pub mod bc_decode;
 pub mod bounds;
 pub mod bvh;
 pub mod color_lut;
+pub mod coverage;
 mod files;
 pub mod flat;
 mod gltf_images;

@@ -10,6 +10,7 @@ use anyhow::Context as _;
 use glam::{Mat4, Vec3};
 
 use crate::animator::{Animator, Motion};
+use crate::coverage::AlphaCut;
 use crate::gltf_images::{self, ImageExtension, LocatedImage, StoredImage, TextureSource};
 use crate::gltf_loader::{self, Geometry, Imported, LoadOptions};
 use crate::image_decode;
@@ -88,12 +89,20 @@ pub struct FlatTexture {
     pub srgb: bool,
 }
 
+/// How a slot reads its image: the sampler, the colour space and, for a cut-out's mask, the cut its mips keep.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct SlotRead {
+    pub(crate) sampler: CpuSampler,
+    pub(crate) srgb: bool,
+    pub(crate) cut: Option<AlphaCut>,
+}
+
 impl FlatTexture {
     /// The chain of `stored`, or for PSD and PIC its bytes for the engine's stb; `None`, with a warning, when it does
     /// not load or is over the pixel cap, which stb would not have refused.
     pub(crate) fn from_stored(
         stored: &StoredImage,
-        (sampler, srgb): (CpuSampler, bool),
+        read: SlotRead,
         what: &dyn std::fmt::Display,
         budget: &Budget,
         blocks: &BlockSupport,
@@ -101,10 +110,10 @@ impl FlatTexture {
         let texture = |chain: TextureChain, encoded: Vec<u8>| FlatTexture {
             chain,
             encoded,
-            sampler,
-            srgb: levels::reads_srgb(&stored.bytes, srgb),
+            sampler: read.sampler,
+            srgb: levels::reads_srgb(&stored.bytes, read.srgb),
         };
-        match decode_chain(stored, srgb, budget, blocks) {
+        match decode_chain(stored, read, budget, blocks) {
             Ok(Some(chain)) => Some(texture(chain, Vec::new())),
             Ok(None) => Some(texture(TextureChain::default(), stored.bytes.clone())),
             Err(err) => {
@@ -117,6 +126,19 @@ impl FlatTexture {
 
 /// `stored`'s chain, `None` for a PSD or PIC within the cap; the decode holds its bytes from `budget` meanwhile.
 fn decode_chain(
+    stored: &StoredImage,
+    read: SlotRead,
+    budget: &Budget,
+    blocks: &BlockSupport,
+) -> anyhow::Result<Option<TextureChain>> {
+    let mut chain = decode_levels(stored, read.srgb, budget, blocks)?;
+    if let (Some(chain), Some(cut)) = (&mut chain, read.cut) {
+        chain.keep_coverage(cut);
+    }
+    Ok(chain)
+}
+
+fn decode_levels(
     stored: &StoredImage,
     srgb: bool,
     budget: &Budget,
@@ -259,14 +281,14 @@ pub fn load_flat(path: impl AsRef<Path>, options: &LoadOptions) -> anyhow::Resul
     let meta = read_meta(path);
     (model.cameras, model.active_camera) = flat_cameras(&imported.document, &meta);
     model.credit = scene_meta_credit(path, meta.copyright);
-    // One decode per image and colour space; a second sampler of it shares the decoded chain.
-    let mut decode_of: HashMap<(TextureSource, bool), usize> = HashMap::new();
+    // One decode per image, colour space and cut; a second sampler of it shares the decoded chain.
+    let mut decode_of: HashMap<(TextureSource, bool, Option<AlphaCut>), usize> = HashMap::new();
     let mut located: Vec<LocatedSlot> = Vec::new();
     let jobs: Vec<usize> = pending
         .iter()
         .map(|slot| {
             *decode_of
-                .entry((slot.source, slot.srgb))
+                .entry((slot.source, slot.read.srgb, slot.read.cut))
                 .or_insert_with(|| {
                     located.push(slot.locate(&imported));
                     located.len() - 1
@@ -482,7 +504,7 @@ fn share_decodes(
                 decoded[job].clone()
             };
             texture.map(|texture| FlatTexture {
-                sampler: slot.sampler,
+                sampler: slot.read.sampler,
                 ..texture
             })
         })
@@ -522,53 +544,61 @@ pub(crate) fn renumber_slots(
     textures
 }
 
-/// Dedups slots on (sources, sampler settings, colour space): an image sampled two ways gets one slot per way.
+/// Dedups slots on their sources and how they read them: an image sampled two ways gets one slot per way.
 struct Slots<'a> {
     imported: &'a Imported,
     /// The settings, not the sampler's index: two equal sampler objects, or none and a default one, share a slot.
-    keys: HashMap<(TextureSource, CpuSampler, bool), i32>,
+    keys: HashMap<(TextureSource, SlotRead), i32>,
     pending: Vec<PendingSlot>,
 }
 
 /// A slot to decode: its extensions' images, preferred, and its core one.
 struct PendingSlot {
     source: TextureSource,
-    sampler: CpuSampler,
-    srgb: bool,
+    read: SlotRead,
 }
 
 impl Slots<'_> {
     /// Base colour, metallic-roughness, normal, emissive and occlusion, in the C++ material's order.
     fn material_slots(&mut self, material: &gltf::Material) -> [i32; 5] {
         let pbr = material.pbr_metallic_roughness();
+        let cut = AlphaCut::of(
+            gltf_loader::alpha_mode(material),
+            pbr.base_color_factor()[3],
+        );
+        let mr = pbr.metallic_roughness_texture();
         [
-            self.slot(pbr.base_color_texture().map(|i| i.texture()), true),
-            self.slot(pbr.metallic_roughness_texture().map(|i| i.texture()), false),
-            self.slot(material.normal_texture().map(|i| i.texture()), false),
-            self.slot(material.emissive_texture().map(|i| i.texture()), true),
-            self.slot(material.occlusion_texture().map(|i| i.texture()), false),
+            self.slot(pbr.base_color_texture().map(|i| i.texture()), true, cut),
+            self.slot(mr.map(|i| i.texture()), false, None),
+            self.slot(material.normal_texture().map(|i| i.texture()), false, None),
+            self.slot(material.emissive_texture().map(|i| i.texture()), true, None),
+            self.slot(
+                material.occlusion_texture().map(|i| i.texture()),
+                false,
+                None,
+            ),
         ]
     }
 
-    fn slot(&mut self, texture: Option<gltf::Texture>, srgb: bool) -> i32 {
+    fn slot(&mut self, texture: Option<gltf::Texture>, srgb: bool, cut: Option<AlphaCut>) -> i32 {
         let Some(texture) = texture else {
             return -1;
         };
         let Some(&source) = self.imported.sources.get(texture.index()) else {
             return -1;
         };
-        let sampler = gltf_loader::to_cpu_sampler(&texture.sampler());
-        let key = (source, sampler, srgb);
+        let read = SlotRead {
+            sampler: gltf_loader::to_cpu_sampler(&texture.sampler()),
+            srgb,
+            cut,
+        };
+        let key = (source, read);
         if let Some(&slot) = self.keys.get(&key) {
             return slot;
         }
         let slot = self.pending.len() as i32;
         self.keys.insert(key, slot);
-        self.pending.push(PendingSlot {
-            source,
-            sampler,
-            srgb,
-        });
+        self.pending.push(PendingSlot { source, read });
         slot
     }
 }
@@ -598,8 +628,7 @@ impl PendingSlot {
         LocatedSlot {
             preferred,
             fallback,
-            sampler: self.sampler,
-            srgb: self.srgb,
+            read: self.read,
         }
     }
 }
@@ -608,8 +637,7 @@ impl PendingSlot {
 struct LocatedSlot {
     preferred: Vec<(ImageExtension, (usize, anyhow::Result<LocatedImage>))>,
     fallback: Option<(usize, anyhow::Result<LocatedImage>)>,
-    sampler: CpuSampler,
-    srgb: bool,
+    read: SlotRead,
 }
 
 impl LocatedSlot {
@@ -622,7 +650,7 @@ impl LocatedSlot {
                 .and_then(LocatedImage::load)
                 .and_then(|stored| {
                     let chain =
-                        decode_chain(&stored, self.srgb, budget, blocks)?.with_context(|| {
+                        decode_chain(&stored, self.read, budget, blocks)?.with_context(|| {
                             format!(
                                 "a {} image that is no {}",
                                 extension.name(),
@@ -632,8 +660,8 @@ impl LocatedSlot {
                     Ok(FlatTexture {
                         chain,
                         encoded: Vec::new(),
-                        sampler: self.sampler,
-                        srgb: levels::reads_srgb(&stored.bytes, self.srgb),
+                        sampler: self.read.sampler,
+                        srgb: levels::reads_srgb(&stored.bytes, self.read.srgb),
                     })
                 });
             match texture {
@@ -648,9 +676,7 @@ impl LocatedSlot {
             .map_err(|err| anyhow::anyhow!("{err:#}"))
             .and_then(LocatedImage::load)
         {
-            Ok(stored) => {
-                FlatTexture::from_stored(&stored, (self.sampler, self.srgb), &what, budget, blocks)
-            }
+            Ok(stored) => FlatTexture::from_stored(&stored, self.read, &what, budget, blocks),
             Err(err) => {
                 log::warn!("{what}: {err:#}");
                 None

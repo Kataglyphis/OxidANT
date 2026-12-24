@@ -49,6 +49,7 @@ pub(crate) fn anisotropy_for(desc: &CpuSampler) -> u16 {
 }
 
 // The chain both renderers build, so the C++ engine's levels are this renderer's.
+use kataglyphis_assets::coverage::AlphaCut;
 use kataglyphis_assets::levels::{completed_levels, decoded_levels, mips_below_base, BlockSupport};
 pub(crate) use kataglyphis_assets::levels::{linear_to_srgb, srgb_to_linear};
 
@@ -310,15 +311,25 @@ fn block_support(gpu: &GpuContext) -> BlockSupport {
     }
 }
 
+/// The scene image a material texture comes from, the colour space it uploads in and a cut-out's cut.
+pub(crate) struct TextureSource {
+    pub(crate) image: Arc<CpuTexture>,
+    pub(crate) srgb: bool,
+    pub(crate) cut: Option<AlphaCut>,
+}
+
 /// A material texture's chain as this adapter uploads it, decoding a BCn payload the device refuses; `None` if even that fails.
-/// Its levels share the image's base or stored blocks rather than copy them.
+/// Its levels share the image's base or stored blocks rather than copy them; a cut-out's RGBA8 levels keep its coverage.
 pub(crate) fn material_chain(
     gpu: &GpuContext,
-    texture: &Arc<CpuTexture>,
-    srgb: bool,
+    source: &TextureSource,
     label: Option<&str>,
 ) -> Option<LevelChain> {
-    material_chain_for(&block_support(gpu), texture, srgb, label)
+    let mut chain = material_chain_for(&block_support(gpu), &source.image, source.srgb, label)?;
+    if let Some(cut) = source.cut {
+        chain.keep_coverage(cut);
+    }
+    Some(chain)
 }
 
 /// [`material_chain`] for an adapter that samples `blocks`: the levels `levels::ktx2_chain` hands the C++ engine.
@@ -690,6 +701,53 @@ mod tests {
             })
             .collect();
         (format, levels)
+    }
+
+    /// A cut-out's chain is the C++ engine's too, its base still the image's own; blocks and an uncut chain stay.
+    #[test]
+    fn a_cut_out_s_levels_are_the_ones_the_cpp_engine_gets() {
+        let cut = AlphaCut::of(crate::scene::AlphaMode::Mask(0.5), 1.0).unwrap();
+        let blades = |i: u32| {
+            let alpha = if (i % 16 + i / 48).is_multiple_of(5) { 255 } else { 0 };
+            [40, 160, 20, alpha]
+        };
+        let rgba8: Vec<u8> = (0..16 * 16).flat_map(blades).collect();
+        let mut theirs =
+            kataglyphis_assets::levels::box_filtered_chain(rgba8.clone(), 16, 16, true);
+        let plain = theirs.clone();
+        theirs.keep_coverage(cut);
+        assert_ne!(theirs, plain);
+        let image = Arc::new(CpuTexture {
+            width: 16,
+            height: 16,
+            rgba8,
+            compressed: None,
+        });
+        let mut ours = rgba8_chain(&image, true);
+        ours.keep_coverage(cut);
+        let levels =
+            |chain: &kataglyphis_assets::levels::TextureChain| -> Vec<(u32, u32, Vec<u8>)> {
+                let levels = chain.levels();
+                levels.map(|(w, h, t)| (w, h, t.to_vec())).collect()
+            };
+        assert_eq!(
+            as_texture_chain(&ours),
+            (ChainFormat::Rgba8, levels(&theirs))
+        );
+        assert!(matches!(ours.levels[0].data, LevelBytes::Base(_)));
+
+        let file = include_bytes!("../../../assets/tests/assets/red_bc1.ktx2");
+        let blocks = Arc::new(crate::asset::ktx2_loader::load_ktx2(file).unwrap());
+        let bc = BlockSupport {
+            bc: true,
+            ..BlockSupport::default()
+        };
+        let mut stored = material_chain_for(&bc, &blocks, true, None).unwrap();
+        stored.keep_coverage(cut);
+        assert!(stored
+            .levels
+            .iter()
+            .all(|l| matches!(l.data, LevelBytes::Stored(..))));
     }
 
     /// Every KTX2 fixture, under every support set: this renderer's chain is the one the C++ engine's loader hands over,
