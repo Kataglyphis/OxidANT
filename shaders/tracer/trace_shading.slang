@@ -13,7 +13,6 @@ import punctual_light;
 import scene_depth;
 import sky_model;
 import sky_view;
-import surface_lighting;
 import trace_constants;
 import volumetric_clouds;
 

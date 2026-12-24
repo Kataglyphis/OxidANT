@@ -86,4 +86,27 @@ mod tests {
             assert!(err.to_string().contains(text), "{err}");
         }
     }
+
+    #[test]
+    fn only_a_file_error_has_a_source() {
+        use std::error::Error as _;
+        let io = Error::Io {
+            path: "x.wav".into(),
+            source: std::io::Error::other("gone"),
+        };
+        assert_eq!(
+            io.source().map(ToString::to_string).as_deref(),
+            Some("gone")
+        );
+        assert!(Error::Wav("no data chunk").source().is_none());
+    }
+
+    #[test]
+    fn a_failed_tensor_operation_is_a_failed_transcription() {
+        let err = Error::from(candle_core::Error::Msg("shape mismatch".to_owned()));
+        assert!(
+            matches!(&err, Error::Transcribe(reason) if reason.contains("shape mismatch")),
+            "{err}"
+        );
+    }
 }
