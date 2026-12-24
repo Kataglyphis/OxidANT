@@ -1,6 +1,6 @@
 //! The computed sky: `render_core::atmosphere`'s table on the GPU and the light baked from it, in step with the Sun.
 
-use glam::Vec4;
+use glam::{Vec3, Vec4};
 use kataglyphis_render_core::atmosphere::{Atmosphere, SkyInputs, SKY_VIEW_HEIGHT, SKY_VIEW_WIDTH};
 
 use super::cloud_pass::placeholder;
@@ -75,6 +75,11 @@ impl ComputedSky {
     /// The maps the sky lights the scene with, baked under a Sun towards +X.
     pub(super) fn environment(&self) -> &IblEnvironment {
         self.light.maps()
+    }
+
+    /// The sky without its Sun's disk, in the frame of [`Self::environment`].
+    pub(super) fn radiance(&self, dir: Vec3) -> Vec3 {
+        self.air.radiance(dir, Vec3::X)
     }
 
     pub(super) fn cloud_ambient(&self) -> CloudAmbient {

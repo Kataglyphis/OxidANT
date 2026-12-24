@@ -153,6 +153,7 @@ fn corner() -> RendererSettings {
             clamp_sample: 0.0,
             lens_radius: 0.0,
             focus_distance: 5.0,
+            sample_sky: true,
             furnace: None,
         },
         ..defaults
@@ -232,6 +233,7 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
             clamp_sample: rng.pick(&[0.0, 0.5, 100.0]),
             lens_radius: rng.pick(&[0.0, 0.05, 1.0]),
             focus_distance: rng.pick(&[0.1, 5.0, 100.0]),
+            sample_sky: rng.pick(&[true, false]),
             furnace: None,
         },
         ..defaults

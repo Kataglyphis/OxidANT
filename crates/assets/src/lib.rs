@@ -16,6 +16,7 @@
 )]
 
 mod accessor_check;
+pub mod alias_table;
 pub mod animation;
 pub mod animator;
 mod attributes;
@@ -42,6 +43,7 @@ pub mod rig;
 pub mod scene;
 pub mod scene_meta;
 pub mod skin;
+pub mod sky_table;
 pub mod skybox;
 
 pub use gltf_loader::{

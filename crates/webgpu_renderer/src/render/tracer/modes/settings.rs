@@ -52,6 +52,8 @@ pub struct TraceSettings {
     /// Depth of field: `thin_lens.slang`'s radius, 0 for none.
     pub lens_radius: f32,
     pub focus_distance: f32,
+    /// Surfaces ask the bright parts of the sky for light, not only the bounces that miss: the same mean, less noise.
+    pub sample_sky: bool,
     /// The white furnace in place of the scene's materials, sky and sun.
     pub furnace: Option<FurnaceSettings>,
 }
@@ -66,6 +68,7 @@ impl Default for TraceSettings {
             clamp_sample: 0.0,
             lens_radius: 0.0,
             focus_distance: 5.0,
+            sample_sky: true,
             furnace: None,
         }
     }
@@ -108,6 +111,7 @@ impl TraceSettings {
                 .clamp(*LENS_RADIUS.start(), *LENS_RADIUS.end()),
             focus_distance: finite(self.focus_distance, 5.0)
                 .clamp(*FOCUS_DISTANCE.start(), *FOCUS_DISTANCE.end()),
+            sample_sky: self.sample_sky,
             furnace,
         }
     }
@@ -150,6 +154,7 @@ mod tests {
             clamp_sample: f32::NAN,
             lens_radius: -1.0,
             focus_distance: 0.0,
+            sample_sky: false,
             furnace: Some(FurnaceSettings {
                 radiance: f32::NAN,
                 metallic: 2.0,

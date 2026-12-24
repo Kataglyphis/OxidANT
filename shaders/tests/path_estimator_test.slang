@@ -30,6 +30,8 @@ void path_estimator_test_main(uint3 tid : SV_DispatchThreadID)
     float2 u = inputs.f32x2();
     float n_dot_v = inputs.f32();
     float n_dot_h = inputs.f32();
+    float2 pdfs = inputs.f32x2();
+    float3 towards = inputs.f32x3();
 
     VectorOutputs outputs = vector_outputs(tid.x);
     outputs.put(mix_bits(pixel_index));
@@ -66,5 +68,11 @@ void path_estimator_test_main(uint3 tid : SV_DispatchThreadID)
     Bounce next = sample_bounce(n, face_normal, v, albedo, metallic, roughness, reflectance, energy, bounce_rng);
     outputs.put(next.direction);
     outputs.put(next.weight);
+    outputs.put(next.pdf);
     outputs.put(bounce_rng.dimension);
+    outputs.put(power_heuristic(pdfs.x, pdfs.y));
+    Bounce given = bounce_towards(towards, n, face_normal, v, albedo, metallic, roughness, reflectance, energy);
+    outputs.put(given.direction);
+    outputs.put(given.weight);
+    outputs.put(given.pdf);
 }

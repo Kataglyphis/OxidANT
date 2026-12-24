@@ -289,9 +289,20 @@ the eye, since the slope to the wall behind would tilt it until it hid most of i
 `shaders/common/path_integrator.slang` is both path tracers: `trace_path<S : ITracedScene>` walks a path
 over the renderer's scene (its closest hit, its shadow rays, its drawn sky and bounce sky, its sun,
 punctual lights and furnace), with `next_event`, `sun_sample` and `punctual_sample` shared with the
-ray tracers. A `PathDepth` probe takes the loop's first pass, so the clouds' depth ray needs no
+ray tracers. An `ITracedScene` is an `ISkyTable` too. `sky_light_sample` draws a direction from it, and `path_miss`
+weighs what a bounce finds in the sky by what the table could have drawn. A renderer without a table returns 0 from
+`sky_table_edge`. Its paths then draw the numbers and find the light they did before there was one. A `PathDepth` probe takes the loop's first pass, so the clouds' depth ray needs no
 traversal of its own. `shaders/common/drawn_sky.slang` is the sky the sky pass draws, per direction, which
 both path tracers' camera misses read.
+
+`shaders/common/sky_table.slang` draws a direction by the sky's light. An `ISkyTable` hands out the cells of an alias
+table over a cube map: the chance to keep a draw, the cell that gets it otherwise, and how often each of the two is
+drawn. `draw_sky` picks a cell with two numbers and a place in it with two more, and returns the density per steradian
+there. `sky_table_pdf` gives that density for a direction that came from elsewhere. Both turn with the sky
+(`sky_table_yaw`). `cube_direction` and `cube_place` are a cube map's two mappings, which `ibl.slang`'s bake shares.
+`kataglyphis_assets::sky_table` builds the cells from what outshines three times the sky's mean, so an even sky has none.
+`alias_table` under it is Vose's method: a NaN, infinite or negative weight counts as zero, and without a weight the
+table is empty.
 
 `shaders/common/sky_view.slang` is the computed sky, a clear day's after Hillaire (2020). `kataglyphis_render_core`'s
 `atmosphere` bakes it on the CPU for both renderers: how much light the air lets through and scatters again and again,
@@ -340,7 +351,8 @@ C++ `path_tracing.slang`: the sampler (`PathRng`, an Owen-scrambled Sobol sequen
 stratified together, scrambled anew per pixel and per pair of numbers), Russian roulette,
 the branchless orthonormal basis, visible-normal GGX sampling and its density,
 the lobe probability and `sample_bounce`, which picks a lobe, draws the next
-direction and weights it by `brdf_sampled` over the mixture's density. It names
+direction and weights it by `brdf_sampled` over the mixture's density. `bounce_towards` gives that weight and
+density for a direction drawn elsewhere, and `power_heuristic` shares a sample between two ways to draw it. It names
 no binding, so `shaders/tracer/traced.slang` and the C++ kernel each trace their own
 rays around it.
 
@@ -410,9 +422,10 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `temporal`, `fog` and `thin_lens` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `temporal`, `fog`, `thin_lens` and
+`sky_table` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
-end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
+end after one bounce, `cloud_shadow`'s a constant noise, `sky_table`'s a formula for each cell, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes
 only what both targets share: the positions, x, each mapping's round trip through its inverse, and its
 distance from `shaders/tests/clip_y.slang`'s own top row per target, so a swapped `__target_switch` branch fails;

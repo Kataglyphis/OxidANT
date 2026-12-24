@@ -13,6 +13,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, the path tracer samples the sky)
+
+- **A small bright part of the sky no longer speckles the path tracer's picture.** Every surface now asks the sky for
+  light where it outshines three times its mean, from an alias table over a cube map (`kataglyphis_assets::sky_table`,
+  the shared `sky_table.slang`), and shares it with the bounces by the power heuristic. The mean stays the same, and an
+  even sky's picture does to the bit. The Sun is in no table, as it already has its own shadow ray. PATH TRACING has
+  "Sample the sky" (`TraceSettings::sample_sky`), on by default. `ITracedScene` has three new members; an edge of 0 is a
+  scene without a table.
+
 ### Added (2026-12-24, specular anti-aliasing)
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the raster paths. The roughness rises

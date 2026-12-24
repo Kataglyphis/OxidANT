@@ -121,7 +121,7 @@ mod tests {
 
     #[test]
     fn every_premise_of_the_mean_starts_it_over() {
-        let edits: [fn(&mut AccumulationKey); 18] = [
+        let edits: [fn(&mut AccumulationKey); 19] = [
             |k| k.view_proj = Mat4::from_translation(Vec3::X * 1e-3),
             |k| k.eye.x += 1e-3,
             |k| k.size.0 += 1,
@@ -131,6 +131,7 @@ mod tests {
             |k| k.sky_light = 1.0,
             |k| k.settings.samples_per_pixel = 4,
             |k| k.settings.max_bounces = 1,
+            |k| k.settings.sample_sky = false,
             |k| k.settings.furnace = Some(FurnaceSettings::default()),
             |k| k.scene += 1,
             |k| k.lights ^= 1,

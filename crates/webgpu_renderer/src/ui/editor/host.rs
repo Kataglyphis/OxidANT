@@ -600,6 +600,7 @@ mod tests {
                 clamp_sample: 10.0,
                 lens_radius: 0.1,
                 focus_distance: 3.0,
+                sample_sky: false,
                 furnace: Some(FurnaceSettings::default()),
             },
             reset_accumulation: true,

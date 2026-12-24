@@ -25,6 +25,7 @@ mod shadow;
 mod shadow_casters;
 mod shot;
 mod sky;
+mod sky_table;
 mod streamed_texture;
 mod streaming;
 mod targets;

@@ -122,7 +122,7 @@ Visibility tab, with the C++ counts) and the raster path (also the Render menu's
 named by the viewport chip while the frame rasters); a scene's start view sets the shadow
 distance to twice its distance to the target, never under the C++ 60 m. The menu bar's
 switch, the Render menu and the Renderer tab pick raster, ray or path tracing, and the
-Renderer tab's PATH TRACING rows set its samples, bounces and white furnace. "Stop at" ends a reference picture. The firefly
+Renderer tab's PATH TRACING rows set its samples, bounces, sky sampling and white furnace. "Stop at" ends a reference picture. The firefly
 clamp is off for one. "Save as .hdr" writes the view before exposure and tonemap.
 
 **Performance and adapters** — the Renderer tab's QUALITY presets (Low, Medium, High,

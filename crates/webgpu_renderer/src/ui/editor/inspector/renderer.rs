@@ -210,6 +210,12 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             },
         );
         lens(ui, settings);
+        property_row(
+            ui,
+            "Sample the sky",
+            Some("Light from the bright parts of the sky: the same picture with less noise"),
+            |ui| toggle(ui, &mut settings.trace.sample_sky),
+        );
         let mut furnace = settings.trace.furnace.is_some();
         property_row(
             ui,

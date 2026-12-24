@@ -19,6 +19,8 @@ struct FloorScene : ITracedScene
     float sun_t;
     float sun_tan;
     FogParams air;
+    uint table_edge;
+    float table_yaw;
 
     bool closest(TracedSegment ray, out TracedSurface s)
     {
@@ -39,6 +41,24 @@ struct FloorScene : ITracedScene
     float3 bounce_sky(float3 origin, float3 dir)
     {
         return (dir * 0.5 + 0.5) * (0.25 + 0.01 * origin.x);
+    }
+    uint sky_table_edge()
+    {
+        return table_edge;
+    }
+    // sky_table_test.slang's SteppedTable.
+    float table_share(uint index)
+    {
+        return 0.25 + 0.5 * float(index % 5u);
+    }
+    float4 sky_table_cell(uint index)
+    {
+        uint other = (index + 7u) % (6u * table_edge * table_edge);
+        return float4(0.25 * float(index % 5u), float(other), table_share(index), table_share(other));
+    }
+    float sky_table_yaw()
+    {
+        return table_yaw;
     }
     float3 sun_direction()
     {
@@ -134,6 +154,9 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     scene.sun_tan = inputs.f32();
     scene.air.air = inputs.f32x4();
     scene.air.sky = inputs.f32x4();
+    scene.table_edge = inputs.u32();
+    scene.table_yaw = inputs.f32();
+    float bounce_pdf = inputs.f32();
     scene.air.eye = float4(camera.origin, 1.0);
     scene.air.axis = float4(camera.direction, 0.0);
     scene.air.corner = float4(0.0);
@@ -180,18 +203,27 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     PathFog before_sky = path_fog(scene, camera.direction, false, s.position, sky_rng);
     outputs.put(float4(before_sky.left, before_sky.sky));
     PathRng event_rng = rng;
-    outputs.put(next_event(scene, s, true, v, energy, float3(1.0), clear, event_rng));
+    outputs.put(next_event(scene, s, true, true, v, energy, float3(1.0), clear, event_rng));
     outputs.put(event_rng.dimension);
     PathRng both_rng = rng;
-    outputs.put(next_event(scene, s, true, v, energy, float3(0.5, 0.25, 0.125), misty, both_rng));
+    outputs.put(next_event(scene, s, true, true, v, energy, float3(0.5, 0.25, 0.125), misty, both_rng));
     PathRng fog_only_rng = rng;
-    outputs.put(next_event(scene, s, false, v, energy, float3(1.0), misty, fog_only_rng));
+    outputs.put(next_event(scene, s, false, true, v, energy, float3(1.0), misty, fog_only_rng));
     outputs.put(fog_only_rng.dimension);
+    PathRng last_rng = rng;
+    outputs.put(next_event(scene, s, true, false, v, energy, float3(1.0), clear, last_rng));
+    outputs.put(last_rng.dimension);
+    PathRng table_rng = rng;
+    LightSample sky = sky_light_sample(scene, s, v, energy, table_rng);
+    outputs.put(sky.radiance);
+    outputs.put(sky.l);
+    outputs.put(sky.distance);
+    outputs.put(table_rng.dimension);
     TracedSurface white = furnace_surface(scene, s);
     outputs.put(float4(white.albedo.x, white.emissive.x, white.metallic, white.roughness));
     outputs.put(float(white.unlit));
-    outputs.put(path_miss(scene, camera.origin, camera.direction, 0u));
-    outputs.put(path_miss(scene, camera.origin, camera.direction, 1u));
+    outputs.put(path_miss(scene, camera.origin, camera.direction, 0u, bounce_pdf));
+    outputs.put(path_miss(scene, camera.origin, camera.direction, 1u, bounce_pdf));
     PathDepth depth = no_depth();
     outputs.put(uint(depth.wanted) + 2u * uint(depth.hit));
     depth.wanted = probe;

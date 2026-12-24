@@ -116,11 +116,14 @@ RULES = [
     ("common/sky_view.slang", defines("over_horizon|sky_view_place|sky_view_radiance|sky_view_sun|computed_sky"),
      "the computed sky's table lookup"),
     ("common/sky_view.slang", declares(r"SKY_VIEW_SIZE|HORIZON_DIP|SUN_DISK_GAIN"), "a computed sky constant"),
+    ("common/path_estimator.slang", defines("power_heuristic|bounce_towards|sample_bounce"), "a bounce or its weight"),
+    ("common/sky_table.slang", defines("cube_direction|cube_place|sky_cell_density|sky_table_pdf|draw_sky"),
+     "a cube map's direction or a draw from the sky's table"),
     ("common/drawn_sky.slang", declares(r"SKYBOX_DISABLED\w*"), "the switched-off sky's navy"),
     ("common/path_integrator.slang", defines(
         "trace_path|next_event|path_miss|(?:no_)?path_fog|furnace_surface|sun_sample|sun_light_sample"
         "|drawn_sun_direction|punctual_sample"
-        "|picked_punctual_sample|shadowed"),
+        "|picked_punctual_sample|sky_light_sample|shadowed"),
      "a path tracer step"),
     ("common/path_integrator.slang", r"\bstruct\s+(?:TracedSurface|TracedSegment|LightSample|PathFog|PathDepth)\b",
      "the path tracer's surface, segment, light, fog or depth record"),

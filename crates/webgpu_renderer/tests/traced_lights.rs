@@ -6,8 +6,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glam::{DVec3, Mat4, Vec2, Vec3, Vec4};
+use kataglyphis_render_core::photo_sun::{cube_direction, turn_about_up};
+use kataglyphis_webgpu_renderer::asset::skybox::CubemapFaces;
 use kataglyphis_webgpu_renderer::render::ibl::half_to_f32;
-use kataglyphis_webgpu_renderer::render::tracer::{RenderMode, TraceSettings};
+use kataglyphis_webgpu_renderer::render::tracer::{FurnaceSettings, RenderMode, TraceSettings};
 use kataglyphis_webgpu_renderer::scene::{
     CpuLight, CpuLightKind, CpuMaterial, CpuPrimitive, CpuScene, Vertex,
 };
@@ -483,6 +485,11 @@ fn the_ray_traced_mode_shadows_a_point_light_behind_an_occluder() {
 
 /// A white card of roughness 0.5 filling the view head on, lit by the sky alone.
 fn card_head_on() -> Option<Rig> {
+    card_of(white(0.5), Vec::new())
+}
+
+/// A card facing +Z that fills the view, lit by the sky and `lights`.
+fn card_of(material: CpuMaterial, lights: Vec<CpuLight>) -> Option<Rig> {
     let card = quad(
         [
             Vec3::new(-1.0, -1.0, 0.0),
@@ -490,7 +497,7 @@ fn card_head_on() -> Option<Rig> {
             Vec3::new(1.0, 1.0, 0.0),
             Vec3::new(-1.0, 1.0, 0.0),
         ],
-        white(0.5),
+        material,
     );
     let head_on = OrbitCamera {
         radius: 2.0,
@@ -498,7 +505,7 @@ fn card_head_on() -> Option<Rig> {
         pitch_deg: 0.0,
         ..OrbitCamera::default()
     };
-    let mut rig = Rig::new(&scene(vec![card], Vec::new()), head_on)?;
+    let mut rig = Rig::new(&scene(vec![card], lights), head_on)?;
     rig.renderer.light_dir_ambient = Vec4::new(0.0, 1.0, 0.0, 1.0);
     Some(rig)
 }
@@ -577,4 +584,231 @@ fn a_bounce_that_misses_sees_the_loaded_environment() {
             "the card is not lit by the environment: {relative}"
         );
     }
+}
+
+/// A dim sky with a patch of `radius` degrees around `towards`. The patch has no blue, so no search takes it for a sun.
+fn patched_sky(towards: Vec3, radius: f32, patch: Vec3) -> EquirectImage {
+    let (width, height) = (512, 256);
+    let mut sky = EquirectImage::constant(width, height, [0.05; 3]);
+    for (i, texel) in sky.rgba32f.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let (x, y) = (i as u32 % width, i as u32 / width);
+        // The inverse of `equirect_uv` in ibl.slang.
+        let longitude = ((x as f32 + 0.5) / width as f32 - 0.5) * std::f32::consts::TAU;
+        let latitude = (0.5 - (y as f32 + 0.5) / height as f32) * std::f32::consts::PI;
+        let (up, along) = latitude.sin_cos();
+        let dir = Vec3::new(along * longitude.cos(), up, along * longitude.sin());
+        if dir.dot(towards) > radius.to_radians().cos() {
+            *texel = patch.extend(1.0).to_array();
+        }
+    }
+    sky
+}
+
+/// The path-traced frame with the sky's table, then without it.
+fn with_and_without_the_table(rig: &mut Rig, frames: u32) -> [Vec<Vec3>; 2] {
+    [true, false].map(|sample_sky| {
+        rig.renderer.trace_settings.sample_sky = sample_sky;
+        rig.radiance(RenderMode::PathTraced, frames)
+    })
+}
+
+/// Both pictures have one mean, to four standard errors by their pixels' own differences and a thousandth for the half
+/// floats; those errors stay below `most` of the picture, or the comparison says nothing.
+fn assert_one_mean(name: &str, [with, without]: &[Vec<Vec3>; 2], most: f32) {
+    assert!(with != without, "{name}: no table took part");
+    for channel in 0..3 {
+        let level = mean(without.iter().map(|p| p[channel]));
+        let apart: Vec<f32> = with
+            .iter()
+            .zip(without)
+            .map(|(a, b)| a[channel] - b[channel])
+            .collect();
+        let offset = mean(apart.iter().copied());
+        let spread = mean(apart.iter().map(|d| (d - offset).powi(2))).sqrt();
+        let tolerance = 4.0 * spread / (apart.len() as f32).sqrt() + 1e-3 * level;
+        eprintln!("{name}, channel {channel}: {level} without the table, {offset} more with it, to {tolerance}");
+        assert!(
+            tolerance < most * level,
+            "{name}: noise of {tolerance} hides a wrong mean of {level}"
+        );
+        assert!(
+            offset.abs() < tolerance,
+            "{name}: the table moves the mean {level} by {offset}, past {tolerance}"
+        );
+    }
+}
+
+/// A pixel's standard deviation from what its neighbour shows, which is all noise on a card under a distant sky.
+fn noise(frame: &[Vec3]) -> f32 {
+    let row = SIZE as usize;
+    let beside = (0..frame.len()).filter(|i| i % row + 1 < row);
+    (mean(beside.map(|i| (frame[i].x - frame[i + 1].x).powi(2))) / 2.0).sqrt()
+}
+
+/// A patch of the sky as wide as a dozen Suns lights a card: the table finds it in every sample, a bounce in few.
+#[test]
+fn the_sky_table_quiets_a_small_bright_patch_and_keeps_the_mean() {
+    let towards = Vec3::new(0.5, 0.6, 0.7).normalize();
+    let metal = CpuMaterial {
+        metallic_factor: 1.0,
+        ..white(0.5)
+    };
+    for (name, material, gain) in [
+        ("a white dielectric", white(0.5), 10.0),
+        ("a rough metal", metal, 4.0),
+    ] {
+        let Some(mut rig) = card_of(material, Vec::new()) else {
+            return;
+        };
+        let sky = patched_sky(towards, 3.0, Vec3::new(300.0, 60.0, 0.0));
+        rig.renderer.set_environment(&rig.gpu, &sky);
+        let frames = with_and_without_the_table(&mut rig, 12);
+        let [quiet, loud] = [noise(&frames[0]), noise(&frames[1])];
+        eprintln!("{name}: a pixel strays {quiet} with the table, {loud} without");
+        assert!(
+            quiet * gain < loud,
+            "{name}: a pixel strays {quiet} with the table, {loud} without"
+        );
+        let wide = patched_sky(towards, 12.0, Vec3::new(20.0, 4.0, 0.0));
+        rig.renderer.set_environment(&rig.gpu, &wide);
+        assert_one_mean(name, &with_and_without_the_table(&mut rig, 12), 0.03);
+    }
+}
+
+/// Six faces of a dim sky with a saturated sun towards `sun`.
+fn photo_with_a_sun(sun: Vec3) -> CubemapFaces {
+    let size = 64;
+    let centre = |x: usize| (x as f32 + 0.5) / size as f32;
+    let mut rgba8 = Vec::with_capacity(6 * size * size * 4);
+    for face in 0..6 {
+        for i in 0..size * size {
+            let dir = cube_direction(face, centre(i % size), centre(i / size)).normalize();
+            let level = if dir.dot(sun) > 0.995 { 255 } else { 90 };
+            rgba8.extend([level, level, level, 255]);
+        }
+    }
+    CubemapFaces {
+        size: size as u32,
+        rgba8,
+    }
+}
+
+/// The photo's sun is a quarter turn from the light, so the sky turns: an unturned table would draw behind the card.
+#[test]
+fn the_sky_table_turns_with_the_sky() {
+    let Some(mut rig) = card_head_on() else {
+        return;
+    };
+    let photo = photo_with_a_sun(Vec3::new(0.0, 0.5, 0.9).normalize());
+    rig.renderer.set_skybox(&rig.gpu, &photo);
+    rig.renderer.light_dir_ambient = Vec4::new(1.0, 0.5, 0.0, 1.0);
+    let yaw = rig.renderer.sky_yaw();
+    assert!(yaw.abs() > 1.4, "the sky turns by {yaw} only");
+    let towards = Vec3::new(0.2, 0.5, 0.8).normalize();
+    let sky = patched_sky(
+        turn_about_up(towards, yaw),
+        3.0,
+        Vec3::new(300.0, 60.0, 0.0),
+    );
+    rig.renderer.set_environment(&rig.gpu, &sky);
+    let frames = with_and_without_the_table(&mut rig, 12);
+    let [quiet, loud] = [noise(&frames[0]), noise(&frames[1])];
+    eprintln!("turned by {yaw}: a pixel strays {quiet} with the table, {loud} without");
+    assert!(
+        quiet * 10.0 < loud,
+        "{quiet} with the table, {loud} without"
+    );
+    // Drawn elsewhere, the patch would be quiet too, but lost: a bounce that finds it leaves its light to the table.
+    assert_one_mean("a turned patch", &frames, 0.1);
+}
+
+/// A small floor and a wall beside it, which light each other and see the ground below the horizon past the floor.
+fn floor_and_wall() -> Option<Rig> {
+    let floor = quad(
+        [
+            Vec3::new(-2.0, 0.0, -2.0),
+            Vec3::new(-2.0, 0.0, 2.0),
+            Vec3::new(2.0, 0.0, 2.0),
+            Vec3::new(2.0, 0.0, -2.0),
+        ],
+        white(1.0),
+    );
+    let wall = quad(
+        [
+            Vec3::new(-2.0, -1.0, 2.0),
+            Vec3::new(-2.0, -1.0, -2.0),
+            Vec3::new(-2.0, 3.0, -2.0),
+            Vec3::new(-2.0, 3.0, 2.0),
+        ],
+        white(0.4),
+    );
+    let camera = OrbitCamera {
+        radius: 5.0,
+        yaw_deg: 20.0,
+        pitch_deg: 25.0,
+        ..OrbitCamera::default()
+    };
+    let mut rig = Rig::new(&scene(vec![floor, wall], Vec::new()), camera)?;
+    rig.renderer.trace_settings.max_bounces = 4;
+    rig.renderer.light_dir_ambient = Vec4::new(0.8, 0.5, 0.4, 1.0);
+    Some(rig)
+}
+
+/// Over several bounces, where Russian roulette and the light between surfaces join in.
+#[test]
+fn the_sky_table_keeps_the_mean_over_several_bounces() {
+    let Some(mut rig) = floor_and_wall() else {
+        return;
+    };
+    rig.renderer.light_color_intensity.w = 3.0;
+    rig.renderer.light_dir_ambient = Vec4::new(0.8, 0.1, 0.4, 1.0);
+    rig.renderer.atmosphere.enabled = true;
+    let computed = with_and_without_the_table(&mut rig, 6);
+    assert_one_mean("the computed sky and its low Sun", &computed, 0.02);
+    rig.renderer.atmosphere.enabled = false;
+
+    rig.renderer.light_dir_ambient = Vec4::new(0.8, 0.5, 0.4, 1.0);
+    let photo = photo_with_a_sun(Vec3::new(0.0, 0.5, 0.9).normalize());
+    rig.renderer.set_skybox(&rig.gpu, &photo);
+    let towards = turn_about_up(
+        Vec3::new(0.6, 0.6, -0.2).normalize(),
+        rig.renderer.sky_yaw(),
+    );
+    let window = patched_sky(towards, 12.0, Vec3::new(20.0, 4.0, 0.0));
+    rig.renderer.set_environment(&rig.gpu, &window);
+    assert!(rig.renderer.sky_ground().x > 0.1, "no sunlit ground");
+    let turned = with_and_without_the_table(&mut rig, 6);
+    assert_one_mean("a turned window over a sunlit ground", &turned, 0.05);
+}
+
+/// One segment has no bounce to share the sky with, the furnace no sky, and an even sky nothing the bounces miss.
+#[test]
+fn nothing_changes_where_the_sky_table_has_no_part() {
+    let light = point_light(Vec3::new(0.3, 0.4, 1.5), 5.0, 0.0);
+    let Some(mut rig) = card_of(white(0.5), vec![light]) else {
+        return;
+    };
+    let assert_unmoved = |rig: &mut Rig, name: &str| {
+        let [with, without] = with_and_without_the_table(rig, 1);
+        assert!(mean(with.iter().map(|p| p.x)) > 0.01, "{name}: black");
+        assert!(with == without, "{name}: the table changes the picture");
+    };
+    let towards = Vec3::new(0.5, 0.6, 0.7).normalize();
+    let window = patched_sky(towards, 12.0, Vec3::new(20.0, 4.0, 0.0));
+    rig.renderer.set_environment(&rig.gpu, &window);
+    rig.renderer.trace_settings.max_bounces = 1;
+    assert_unmoved(&mut rig, "one segment");
+    rig.renderer.trace_settings.max_bounces = 3;
+    let [with, without] = with_and_without_the_table(&mut rig, 1);
+    assert!(with != without, "the table changes nothing at all");
+    rig.renderer.trace_settings.furnace = Some(FurnaceSettings::default());
+    assert_unmoved(&mut rig, "the furnace");
+    rig.renderer.trace_settings.furnace = None;
+    for level in [0.0, 0.6] {
+        let even = EquirectImage::constant(32, 16, [level; 3]);
+        rig.renderer.set_environment(&rig.gpu, &even);
+        assert_unmoved(&mut rig, "an even environment");
+    }
+    rig.renderer.clear_environment(&rig.gpu);
+    assert_unmoved(&mut rig, "the gradient");
 }

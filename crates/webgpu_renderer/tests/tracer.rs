@@ -225,6 +225,7 @@ fn the_traced_kernels_read_the_rust_uniforms_and_workgroups() {
         (0, "tracerLights"),
         (1, "tracerSkybox"),
         (6, "tracerCloudShadow"),
+        (10, "tracerSkyTable"),
     ];
     for (binding, name) in lights {
         let declared = format!("@binding({binding}) @group({TRACE_LIGHTS_GROUP}) var");
