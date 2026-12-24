@@ -64,7 +64,7 @@ impl TemporalView {
                 let size = (camera.width, camera.height);
                 self.view.begin(view, projection, size).to_cols_array()
             },
-            |_| camera.projection,
+            unmoved_on_panic(camera.projection),
         )
     }
 
@@ -79,6 +79,11 @@ impl TemporalView {
     pub fn skip(&mut self) {
         guarded(|| self.view.skip(), nothing);
     }
+}
+
+/// `begin`'s panic fallback, named so a test can make it run.
+fn unmoved_on_panic(projection: [f32; 16]) -> impl FnOnce(String) -> [f32; 16] {
+    move |_| projection
 }
 
 fn bridged(resolve: &Resolve) -> ffi::TemporalResolve {
@@ -106,6 +111,13 @@ mod tests {
             width: 1200,
             height: 768,
         }
+    }
+
+    #[test]
+    fn a_panic_leaves_the_projection_unmoved() {
+        let projection = camera(0.0).projection;
+        let drawn = guarded(|| panic!("broken view"), unmoved_on_panic(projection));
+        assert_eq!(drawn, projection);
     }
 
     /// Frame by frame the bridge hands over what render_core's view gives, moved, held and restarted alike.
