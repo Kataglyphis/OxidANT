@@ -165,6 +165,17 @@ On Windows the service lists H.264 before the other codecs in its offer, and a v
 first one it knows: the Windows chain's VP8 reaches a viewer's decoder and never becomes a picture.
 Other systems keep webrtcsink's own order, VP8 first.
 
+## Windows encoders
+
+At each start webrtcsink opens and closes an encoder for every codec it may offer. NVIDIA's Media Foundation encoders
+can crash the process with `0xC0000005` right after such a close: work they queued runs on freed memory. Measured
+2026-12-24 on an RTX 2080 (driver 32.0.16.2147): 2 of 120 starts on a still image, both in `nvEncMFTH264x.dll` as a codec
+test ended, and one start with a webcam, in `nvEncMFThevcx.dll`.
+
+So `output.rs` ranks NVIDIA's `mfh264enc` last and takes its `mfh265enc` out; Windows' own H.264 encoder does the work.
+With both encoders switched off, 120 starts on the same image had no crash. GStreamer still opens NVIDIA's encoders
+once while it reads its plugins; no crash was seen there.
+
 ## The cat cam service
 
 `kataglyphis_observant` is one process doing everything an ObservANT board needs, so a

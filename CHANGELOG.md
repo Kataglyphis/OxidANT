@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-24, ObservANT's start on a Windows PC with an NVIDIA card)
+
+- ObservANT could crash in its first seconds, in NVIDIA's video encoder. It now prefers another H.264 encoder and keeps
+  NVIDIA's as the last resort (`docs/observant.md` § *Windows encoders*).
+
 ### Fixed (2026-12-24, ObservANT keeps its visits on Windows)
 
 - The Windows service cut its state folder at the drive's colon and wrote visits, zones and pictures to a folder `C`
