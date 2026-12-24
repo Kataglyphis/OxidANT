@@ -169,8 +169,8 @@ def evaluate_layered_bounce(i: Values) -> dict[str, list[float]]:
     }
     face_normal = sm.vec3(i["face_normal"])
     direction, weight, pdf, rng = la.layered_bounce(s, face_normal, energy, layers, se.PathRng(*(int(w) for w in i["rng"])))
-    # Twice as long as a unit vector: the function normalizes what it is given.
-    towards = la.layered_towards(s, s.l * 2.0, face_normal, energy, layers)
+    # Twice as long as a unit vector, as it need not be one; from the case, since the bounce may leave its own in s.l.
+    towards = la.layered_towards(s, sm.vec3(i["l"]) * 2.0, face_normal, energy, layers)
     return given | {
         "layered_bounce.direction": flat(direction),
         "layered_bounce.weight": flat(weight),
