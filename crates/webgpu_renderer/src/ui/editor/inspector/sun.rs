@@ -6,8 +6,8 @@ use kataglyphis_render_core::sun::{ANGULAR_SIZE_RANGE, DIRECTION_RANGE, RADIANCE
 
 use super::super::{EditorContext, RendererSettings};
 use crate::render::shadow_settings::{
-    nearest_resolution, ShadowSettings, CASCADE_COUNT, CONTACT_RANGE, MAX_PCF_RADIUS, SHADOW_DISTANCE_RANGE,
-    SHADOW_MAP_RESOLUTIONS, SPLIT_LAMBDA_RANGE, STRENGTH_RANGE,
+    nearest_resolution, ShadowSettings, CASCADE_COUNT, CONTACT_RANGE, MAX_PCF_RADIUS,
+    SHADOW_DISTANCE_RANGE, SHADOW_MAP_RESOLUTIONS, SPLIT_LAMBDA_RANGE, STRENGTH_RANGE,
 };
 use crate::ui::palette as pal;
 use crate::ui::theme;

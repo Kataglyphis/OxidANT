@@ -494,7 +494,15 @@ fn contact_shadows_darken_the_floor_at_a_walls_foot_and_no_further() {
         }
         eprintln!("{path:?}: the lightest of {} near pixels keeps {:.3}, the darkest of {} far ones {:.3}", near.0, near.1, far.0, far.1);
         assert!(near.0 > 300 && far.0 > 300, "{path:?}: too few pixels");
-        assert!(near.1 < 0.3, "{path:?}: {} of the light at the wall's foot", near.1);
-        assert!(far.1 > 0.995, "{path:?}: {} of the light in the open", far.1);
+        assert!(
+            near.1 < 0.3,
+            "{path:?}: {} of the light at the wall's foot",
+            near.1
+        );
+        assert!(
+            far.1 > 0.995,
+            "{path:?}: {} of the light in the open",
+            far.1
+        );
     }
 }
