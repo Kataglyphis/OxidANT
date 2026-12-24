@@ -10,6 +10,7 @@ pub mod capture;
 pub mod clip;
 pub use kataglyphis_core::coco;
 pub mod config;
+pub mod device;
 pub mod frame;
 #[cfg(test)]
 mod golden;

@@ -22,6 +22,10 @@ struct FogParams_std140_0
     @align(16) down_0 : vec4<f32>,
     @align(16) to_sun_0 : vec4<f32>,
     @align(16) sun_0 : vec4<f32>,
+    @align(16) far_takes_0 : vec4<f32>,
+    @align(16) far_molecules_0 : vec4<f32>,
+    @align(16) far_haze_0 : vec4<f32>,
+    @align(16) far_glow_0 : vec4<f32>,
 };
 
 struct FrameUniforms_std140_0
@@ -669,6 +673,10 @@ struct Fog_0
      down_1 : vec4<f32>,
      to_sun_1 : vec3<f32>,
      sun_1 : vec3<f32>,
+     far_takes_1 : vec3<f32>,
+     far_molecules_1 : vec3<f32>,
+     far_haze_1 : vec3<f32>,
+     far_glow_1 : vec3<f32>,
 };
 
 fn fog_slice_depth_0( fog_1 : Fog_0,  slice_0 : f32) -> f32
@@ -954,6 +962,10 @@ fn fog_unpack_0() -> Fog_0
     fog_5.down_1 = frame_0.fog_0.down_0;
     fog_5.to_sun_1 = frame_0.fog_0.to_sun_0.xyz;
     fog_5.sun_1 = frame_0.fog_0.sun_0.xyz;
+    fog_5.far_takes_1 = frame_0.fog_0.far_takes_0.xyz;
+    fog_5.far_molecules_1 = frame_0.fog_0.far_molecules_0.xyz;
+    fog_5.far_haze_1 = frame_0.fog_0.far_haze_0.xyz;
+    fog_5.far_glow_1 = frame_0.fog_0.far_glow_0.xyz;
     return fog_5;
 }
 

@@ -312,17 +312,24 @@ once with the sun towards +X, and lookups turn as the photo's do (`photo_sky.sla
 
 `shaders/common/fog.slang` is both renderers' height fog, which lies over the scene's bottom and thins with height by e.
 `kataglyphis_render_core::fog` packs the settings, the scene's box, the view, the sky's light and the Sun into
-`FogParams`, the last member of every pass's uniforms. `fogged` is all a pass calls: the forward and deferred lighting,
-unlit surfaces, glass, the sky and both tracers. The air along a ray has a closed form (`fog_optical_depth`), so nothing
-marches there. What it hides it replaces with the sky's light and the Sun's, scattered once (`fog_glow`). Only how much
-of the way the Sun reaches needs shadows: `fog_column` walks one column of a volume of 160 by 96 by 64 texels away from
-the eye and stores the mean of that share, weighed by the light each slice sends to the eye. Its slices grow with the
-distance (`fog_slice_depth`), and four samples a slice at different places in the texel hide their steps.
-`shaders/forward/fog_volume.slang` fills the volume from the cascades and the clouds' shadow when either is there. It
-shares the frame's uniforms and shadows with the lit passes through `frame_sun.slang`. Past the volume's reach the Sun
-counts as reaching all of the fog. The path tracers have no volume: `path_fog` draws one point on the way from the eye
-(`fog_drawn_distance`) and asks one shadow ray there. `crates/webgpu_renderer/tests/fog.rs` holds every mode to the
-closed form and the volume's shafts to the path tracer's.
+`FogParams`, the last member of every pass's uniforms. Two functions are all a pass calls. `seen_at` is for surfaces:
+the forward and deferred lighting, unlit surfaces, glass and the ray tracer. `fogged` is for the sky. The air along a
+ray has a closed form (`fog_optical_depth`), so nothing marches there. What it hides it replaces with the sky's light
+and the Sun's, scattered once (`fog_glow`). Only how much of the way the Sun reaches needs shadows: `fog_column` walks
+one column of a volume of 160 by 96 by 64 texels away from the eye and stores the mean of that share, weighed by the
+light each slice sends to the eye. Its slices grow with the distance (`fog_slice_depth`), and four samples a slice at
+different places in the texel hide their steps. `shaders/forward/fog_volume.slang` fills the volume from the cascades
+and the clouds' shadow when either is there. It shares the frame's uniforms and shadows with the lit passes through
+`frame_sun.slang`. Past the volume's reach the Sun counts as reaching all of the fog. The path tracers have no volume:
+`path_fog` draws one point on the way from the eye (`fog_drawn_distance`) and asks one shadow ray there.
+`crates/webgpu_renderer/tests/fog.rs` holds every mode to the closed form and the volume's shafts to the path tracer's.
+
+`seen_at` first draws the far air of the computed sky, then the fog. A scene's units say nothing of its real size, so
+`AtmosphereSettings::distance` says how many kilometres its size stands for; 0 leaves this air out. The air is that at
+the sky's eye, half a kilometre up, and alike all the way. So `through_far_air` is one exponential a channel. What it
+hides turns into `far_air_light`: the Sun's light off the molecules and the haze, and the glow of light scattered more
+than once. An endless way looks much like the horizon behind it. The sky and the clouds do not pass through it, no
+shadow falls into it, and it does not thin with height. `computed_sky.rs` holds every mode to the closed form.
 
 `shaders/common/sun_mask.slang` leaves a sky's sun out of both renderers' IBL bake, so the directional Sun alone lights
 with it (BeschleunigerBallett's owner, 2026-11-25). `ibl.slang` draws the environment cube twice: `fs_find_sun`

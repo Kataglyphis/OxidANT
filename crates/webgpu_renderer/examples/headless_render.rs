@@ -9,6 +9,7 @@
 //! - `--skybox DIR`: the six cube faces in DIR as the sky and the image-based light, as the app loads them;
 //! - `--lut FILE.cube`: a colour table that grades the picture;
 //! - `--atmosphere HAZE`: the sky computed from the air instead, 1 being a clear day's haze;
+//! - `--distance KM`: how many kilometres of that air the scene's size stands for;
 //! - `--fog DENSITY`: height fog that hides this share of what stands a scene's size away;
 //! - `--sun X,Y,Z --sun-size DEG`: the direction towards the Sun and how wide it looks;
 //! - `--plain-post`: bloom, SSAO, dither and FXAA off and a fixed exposure of 0 EV;
@@ -70,6 +71,7 @@ struct Options {
     skybox: Option<String>,
     lut: Option<String>,
     atmosphere: Option<f32>,
+    distance: Option<f32>,
     fog: Option<f32>,
     sun: Option<Vec3>,
     sun_size: Option<f32>,
@@ -129,6 +131,7 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Optio
                 options.lut = Some(file.ok_or_else(|| anyhow::anyhow!("--lut needs a value"))?);
             }
             "--atmosphere" => options.atmosphere = Some(number("--atmosphere", args.next())?),
+            "--distance" => options.distance = Some(number("--distance", args.next())?),
             "--fog" => options.fog = Some(number("--fog", args.next())?),
             "--sun" => options.sun = Some(triple("--sun", args.next())?),
             "--sun-size" => options.sun_size = Some(number("--sun-size", args.next())?),
@@ -197,6 +200,7 @@ fn apply_look(
         renderer.atmosphere = AtmosphereSettings {
             enabled: true,
             haze,
+            distance: options.distance.unwrap_or_default(),
         };
     }
     if let Some(density) = options.fog {
@@ -355,6 +359,7 @@ mod tests {
             Some("x.cube")
         );
         assert!(parse(&["--lut"]).is_err());
+        assert_eq!(parse(&["--distance", "9"]).unwrap().distance, Some(9.0));
         assert_eq!(parse(&["--fog", "0.5"]).unwrap().fog, Some(0.5));
         assert_eq!(options.sun, Some(Vec3::new(1.0, 0.2, 0.0)));
         assert_eq!(options.sun_size, Some(5.0));

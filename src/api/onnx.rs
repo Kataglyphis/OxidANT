@@ -49,7 +49,6 @@ use crate::api::webcam::DetectionBox;
 /// The lowest score [`detect_rgba`] returns; callers raise their own bar over it.
 pub const DETECT_SCORE_FLOOR: f32 = 0.25;
 
-/// The detector's class names, at their class ids.
 /// Names the detector model the app ships itself, such as the APK's copy in its files directory (TP-W5.3); call it
 /// once before the first detection. `KATAGLYPHIS_ONNX_MODEL` still wins.
 #[flutter_rust_bridge::frb(sync)]
@@ -65,6 +64,7 @@ pub fn use_app_model(path: String) -> Result<(), String> {
     }
 }
 
+/// The detector's class names, at their class ids.
 #[flutter_rust_bridge::frb(sync)]
 pub fn detector_labels() -> Vec<String> {
     kataglyphis_core::coco::NAMES
@@ -100,7 +100,7 @@ pub struct ImageDetectionRun {
     pub model: String,
 }
 
-/// [`detect_rgba`] on a named device from [`inference_devices`]; an empty name keeps the default device. A device that cannot load fails with its name, it never falls back to the CPU.
+/// [`detect_rgba`] on a named device from [`inference_devices`]; `auto` or an empty name follows the camera stream's rule. A named device that cannot load fails with its name, it never falls back to the CPU.
 #[flutter_rust_bridge::frb(sync)]
 pub fn detect_rgba_on(
     device: String,
@@ -110,10 +110,13 @@ pub fn detect_rgba_on(
     classes: Vec<i64>,
 ) -> Result<ImageDetectionRun, String> {
     let filter = (!classes.is_empty()).then_some(classes.as_slice());
-    let device = device.trim();
+    #[cfg(not(target_arch = "wasm32"))]
+    let device = crate::person_detection::engine_device(&device);
+    #[cfg(target_arch = "wasm32")]
+    let device = Some(device);
     detect_rgba_run_impl(
         "",
-        (!device.is_empty()).then_some(device),
+        device.as_deref(),
         &rgba,
         width,
         height,
@@ -132,47 +135,51 @@ pub fn detect_rgba_on(
     })
 }
 
-/// [`detect_rgba_on`] the default device off the UI thread, for Android's camera frames, one a tick (TP-W5.3).
+/// [`detect_rgba_on`] `device` off the UI thread, for Android's camera frames, one a tick (TP-W5.3).
 /// `frame` is the caller's own count, by which the app's profiling page finds this frame's steps.
 pub fn detect_frame(
+    device: String,
     rgba: Vec<u8>,
     width: u32,
     height: u32,
     frame: u32,
 ) -> Result<ImageDetectionRun, String> {
     kataglyphis_probes::in_frame(frame.into(), || {
-        detect_rgba_on(String::new(), rgba, width, height, Vec::new())
+        detect_rgba_on(device, rgba, width, height, Vec::new())
     })
 }
 
 /// An ORT device as [`inference_devices`] found it in this package on this host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InferenceDevice {
-    /// `cpu`, `cuda`, `migraphx`, `directml`, `xnnpack` or `dnnl`: what `WebcamStreamConfig.device` takes.
+    /// What `WebcamStreamConfig.device` takes: `cpu`, `cuda`, `migraphx`, `directml`, `xnnpack` or `dnnl`, the plain
+    /// name for the default card, and `cuda:1` or `directml:1` for each further one.
     pub name: String,
+    /// `cpu` or `gpu`; `npu` is reserved, since nothing here runs on one yet.
+    pub kind: String,
+    /// The graphics card's own name; `None` for a CPU and where the driver names none.
+    pub adapter: Option<String>,
     pub loads: bool,
     /// Why it does not load; `None` when it does.
     pub reason: Option<String>,
 }
 
-/// Each ORT device this build registers, probed once per process with one kernel and no model.
-/// Not sync and never on a start path: with a GPU stack the probe takes seconds.
+/// Each ORT device this build registers and each further graphics card, probed once per process with one kernel and no
+/// model. Not sync and never on a start path: with a GPU stack the probe takes seconds. Empty on the web, where the page's
+/// own ONNX Runtime Web runs the models.
 pub fn inference_devices() -> Vec<InferenceDevice> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        static PROBED: OnceLock<Vec<InferenceDevice>> = OnceLock::new();
-        PROBED
-            .get_or_init(|| {
-                crate::person_detection::probe_devices()
-                    .into_iter()
-                    .map(|probe| InferenceDevice {
-                        name: probe.name.to_owned(),
-                        loads: probe.error.is_none(),
-                        reason: probe.error,
-                    })
-                    .collect()
+        crate::person_detection::probed_devices()
+            .iter()
+            .map(|probe| InferenceDevice {
+                name: probe.name.clone(),
+                kind: probe.kind.as_str().to_owned(),
+                adapter: probe.adapter.clone(),
+                loads: probe.error.is_none(),
+                reason: probe.error.clone(),
             })
-            .clone()
+            .collect()
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -418,7 +425,7 @@ fn detect_rgba_run_impl(
 }
 
 /// A detector on `device` as the webcam engine loads one: a named device runs or fails, it never falls back to the CPU.
-#[cfg(all(not(target_arch = "wasm32"), any(target_os = "linux", windows)))]
+#[cfg(any(target_os = "linux", target_os = "android", windows))]
 fn load_on_device(
     model_path: &str,
     device: &str,
@@ -426,13 +433,16 @@ fn load_on_device(
     crate::person_detection::PersonDetector::on_device(model_path, device)
 }
 
-/// Without Linux or Windows there is no named device to load.
-#[cfg(all(not(target_arch = "wasm32"), not(any(target_os = "linux", windows))))]
+/// The family builds an ONNX Runtime for Linux, Windows and Android; elsewhere there is no named device to load.
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    not(any(target_os = "linux", target_os = "android", windows))
+))]
 fn load_on_device(
     _model_path: &str,
     device: &str,
 ) -> anyhow::Result<crate::person_detection::PersonDetector> {
-    anyhow::bail!("the device {device} needs Linux or Windows, which this build lacks")
+    anyhow::bail!("the device {device} needs Linux, Windows or Android, which this build lacks")
 }
 
 #[cfg(test)]
@@ -443,8 +453,14 @@ mod tests {
     #[test]
     fn the_devices_name_each_registered_device_and_the_cpu_loads_with_the_chain_ort() {
         let devices = inference_devices();
-        let names: Vec<_> = devices.iter().map(|d| d.name.as_str()).collect();
-        assert_eq!(names, crate::person_detection::ort_devices());
+        // A second card adds a `cuda:1`; the plain names are always there, in their order.
+        let names = devices.iter().map(|d| d.name.as_str());
+        let plain: Vec<_> = names.filter(|name| !name.contains(':')).collect();
+        assert_eq!(plain, crate::person_detection::ort_devices());
+        assert_eq!(
+            (devices[0].kind.as_str(), &devices[0].adapter),
+            ("cpu", &None)
+        );
         for device in &devices {
             assert_eq!(device.loads, device.reason.is_none(), "{device:?}");
         }
@@ -487,6 +503,35 @@ mod tests {
             .err()
             .expect("an unknown device must not load");
         assert!(error.contains("no-such-device"), "{error}");
+        let error = detect_frame("no-such-device".into(), vec![0; 4], 1, 1, 7)
+            .err()
+            .expect("a frame's unknown device must not load");
+        assert!(error.contains("no-such-device"), "{error}");
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn a_frame_runs_on_the_device_it_names() {
+        let path = crate::person_detection::resolve_model_path(None);
+        if !std::path::Path::new(&path).is_file() {
+            let required = std::env::var("KATAGLYPHIS_REQUIRE_MODEL").as_deref() == Ok("1");
+            assert!(!required, "no model at {path}");
+            eprintln!("SKIP: no model at {path}");
+            return;
+        }
+        let _turn = crate::model_turn();
+        // XNNPACK is on no platform's list for the default device but Android's, so the name must have reached the session.
+        for device in ["cpu", "xnnpack"] {
+            if !inference_devices()
+                .iter()
+                .any(|d| d.name == device && d.loads)
+            {
+                eprintln!("SKIP: {device} does not load here");
+                continue;
+            }
+            let run = detect_frame(device.into(), vec![0; 64 * 48 * 4], 64, 48, 7).unwrap();
+            assert_eq!(run.execution_provider, device);
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]

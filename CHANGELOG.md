@@ -20,6 +20,67 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `common/color_lut.slang` blends a colour's nearest four neighbours in the table, on both renderers. The file reader is
   `kataglyphis_assets::color_lut`, bridged to C++ as `color_lut::load_color_table`. It takes 3D tables over 0 to 1.
 
+### Added (2026-12-24, the air before a distant scene)
+
+- **What stands far away fades into the computed sky**, in every render mode. The Sky tab's new "Distance" says how many
+  kilometres of air the scene's size stands for. 0, the default, leaves every picture as it was. The far ground pales,
+  turns blue, glows towards the Sun and reddens as the Sun sinks.
+- `Atmosphere::far_air` gives the air at the sky's own eye. `fog.slang`'s `seen_at` draws it, before the height fog.
+- `FogParams` grew by four rows. The bridge's `SkyBaker::far_air` and `AtmosphereSettings::distance` carry it to C++.
+- `headless_render` takes `--distance KM`.
+
+### Added (2026-12-24, choose what the model runs on)
+
+- **Each graphics card is a device of its own.** `inference_devices()` lists the plain name for the default card and
+  `cuda:1` or `directml:0` for another one, and every place that takes a device name takes these.
+- **A device says what it is**: `InferenceDevice` has a `kind` (`cpu` or `gpu`; `npu` waits for a provider that runs on
+  one) and the card's name in `adapter`. The Dart bindings need regenerating.
+- **ObservANT runs on the device you choose**: `device` in its config, `--device`, or the settings page, where it switches
+  while the camera streams. A device that does not load leaves the old one at work, with the reason in `device_error`.
+- ObservANT's `GET /devices` lists the choices. `GET /settings` adds `device`, `device_switching` and `device_error`.
+
+### Changed (2026-12-24, ObservANT takes the GPU on Windows)
+
+- A picture's `auto` in the app is the stream's too (`detect_rgba_on`): DirectML before the CPU on Windows, where an
+  empty name took the CPU.
+- **ObservANT's `auto` is the app's rule now**: without `KATAGLYPHIS_ORT_DEVICE`, Windows takes DirectML before the CPU.
+  It took the CPU until now; `device = "cpu"` keeps that. `KATAGLYPHIS_ONNX_BACKEND=tract` still means tract for `auto`,
+  in ObservANT and in the app's stream on Windows.
+
+### Changed (2026-12-24, crate updates)
+
+- `sysinfo` 0.40, `sha2` 0.11, `tokenizers` 0.23 for the browser's text, and the lock's compatible updates. Where
+  sysinfo cannot read the system, the overlay shows no CPU and memory use, the resource monitor stops with a warning,
+  and `inference = "auto"` tries the model. `llguidance` and `toktrie` stay at 1.10.1, which GenAI's build uses.
+
+### Fixed (2026-12-24, ObservANT's start on a Windows PC with an NVIDIA card)
+
+- ObservANT could crash in its first seconds, in NVIDIA's video encoder. It now prefers another H.264 encoder and keeps
+  NVIDIA's as the last resort (`docs/observant.md` § *Windows encoders*).
+
+### Fixed (2026-12-24, ObservANT keeps its visits on Windows)
+
+- The Windows service cut its state folder at the drive's colon and wrote visits, zones and pictures to a folder `C`
+  under the directory it was started in, or lost them where that is not writable. It uses the whole path now. Nothing
+  is moved: the files in such a `C` folder can be copied to `%LOCALAPPDATA%\omni-observant` by hand.
+
+### Changed (2026-12-24, ObservANT asks one camera provider after the other)
+
+- The probe stops at the first provider that lists the camera to use. On Windows, kernel streaming no longer opens a
+  webcam that Media Foundation already listed. The camera chosen is the same on every platform.
+
+### Added (2026-12-24, ObservANT's exe names itself on Windows)
+
+- `kataglyphis_observant.exe` carries an icon and a version: product ObservANT, company Kataglyphis, version
+  `OBSERVANT_VERSION`. `OBSERVANT_ICON` names a packager's own ICO.
+
+### Changed (2026-12-24, a camera frame's detection takes a device)
+
+- **Breaking for the bridge:** `detect_frame` takes `device` first, as `detect_rgba_on` does, and a named device loads on
+  Android too (`cpu`, `xnnpack`). OmniAccelerANT regenerates its bindings and passes the device.
+- The accelerator tests run on Windows x86_64 too, where no test had opened an XNNPACK session. The docs no longer say
+  that the image lacks oneDNN.
+
 ### Added (2026-12-24, specular anti-aliasing)
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the raster paths. The roughness rises

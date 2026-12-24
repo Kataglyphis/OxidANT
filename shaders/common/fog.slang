@@ -1,3 +1,4 @@
+import constants;
 import hdr_safe;
 import limits;
 import volumetric_clouds;
@@ -10,6 +11,8 @@ static const int FOG_SLICE_SAMPLES = 4;
 static const float FOG_SLICE_GROWTH = 3.0;
 // The sky stands behind this many of the fog's heights.
 static const float FOG_SKY_HEIGHTS = 1e6;
+// How far ahead the far air's haze sends light: atmosphere/air.rs's haze_phase.
+static const float FAR_HAZE_AHEAD = 0.8;
 
 // render_core::fog::FogParams, one frame's fog as its camera sees it: the last member of every pass's uniforms.
 struct FogParams
@@ -23,6 +26,11 @@ struct FogParams
     float4 down;   // and to the one at (0, 1), likewise
     float4 to_sun; // the way to the middle of the sun
     float4 sun;    // the light it sends into the scene
+    // The far air, which is there under the computed sky alone; render_core::atmosphere::FarAir says what each is.
+    float4 far_takes;
+    float4 far_molecules;
+    float4 far_haze;
+    float4 far_glow;
 };
 
 struct Fog
@@ -41,6 +49,10 @@ struct Fog
     float4 down;
     float3 to_sun;
     float3 sun;
+    float3 far_takes;     // the far air's optical depth of one unit, a channel each; 0 without any
+    float3 far_molecules; // the sun's light that endless air sends to the eye, over its molecules' phase function
+    float3 far_haze;      // and over its haze's
+    float3 far_glow;      // the light it scattered more than once, alike from every side
 };
 
 Fog fog_unpack(FogParams params)
@@ -60,6 +72,10 @@ Fog fog_unpack(FogParams params)
     fog.down = params.down;
     fog.to_sun = params.to_sun.xyz;
     fog.sun = params.sun.rgb;
+    fog.far_takes = params.far_takes.rgb;
+    fog.far_molecules = params.far_molecules.rgb;
+    fog.far_haze = params.far_haze.rgb;
+    fog.far_glow = params.far_glow.rgb;
     return fog;
 }
 
@@ -208,4 +224,38 @@ float3 fogged<V : IFogVolume>(V volume, Fog fog, float3 color, float3 position)
     }
     float lit = sunlit * (1.0 - left_within) + left_within - left;
     return hdr_safe(color * left + fog.sky * (1.0 - left) + fog_glow(fog, dir) * lit);
+}
+
+// The share of a light that is left after `distance` of the far air, a clear day's between the scene and the eye.
+float3 far_air_left(Fog fog, float distance)
+{
+    return exp(-fog.far_takes * distance);
+}
+
+// What the far air along `dir` sends to the eye, were there no end to it.
+float3 far_air_light(Fog fog, float3 dir)
+{
+    float cosine = dot(dir, fog.to_sun);
+    float g = FAR_HAZE_AHEAD;
+    float spread = 1.0 + g * g - 2.0 * g * cosine;
+    float even = 3.0 / (16.0 * PI) * (1.0 + cosine * cosine);
+    float ahead = 2.0 * (1.0 - g * g) / ((2.0 + g * g) * spread * sqrt(spread));
+    return (fog.far_molecules + fog.far_haze * ahead) * even + fog.far_glow;
+}
+
+// `color`, which stands at `position`, as the eye sees it through the far air. The sky has its own air in it already.
+float3 through_far_air(Fog fog, float3 color, float3 position)
+{
+    if (fog.far_takes.x <= 0.0)
+        return color;
+    float3 way = position - fog.eye;
+    float distance = length(way);
+    float3 left = far_air_left(fog, distance);
+    return hdr_safe(color * left + far_air_light(fog, way / distance) * (1.0 - left));
+}
+
+// `color` of a surface at `position` as the eye sees it: through the far air, and through the fog, which lies nearer.
+float3 seen_at<V : IFogVolume>(V volume, Fog fog, float3 color, float3 position)
+{
+    return fogged(volume, fog, through_far_air(fog, color, position), position);
 }

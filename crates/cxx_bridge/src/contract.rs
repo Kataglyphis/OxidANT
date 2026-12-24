@@ -43,6 +43,7 @@ const BRIDGED_FUNCTIONS: [&str; 64] = [
     "default_playback",
     "default_render_scale",
     "default_scene_settings",
+    "far_air",
     "find_photo_sun",
     "fit_cascades",
     "fog_params",
