@@ -1,7 +1,9 @@
 //! What an HDR swapchain needs besides the picture, in the C++ namespace `kataglyphis::oxidant::hdr_display`:
 //! `kataglyphis_render_core::hdr_display`'s defaults, slider ranges and the numbers `hdr_display.slang` takes.
 
-use kataglyphis_render_core::hdr_display::{HdrSettings, HdrSurface, PAPER_WHITE_RANGE, PEAK_RANGE};
+use kataglyphis_render_core::hdr_display::{
+    HdrSettings, HdrSurface, PAPER_WHITE_RANGE, PEAK_RANGE,
+};
 
 use crate::{guarded, nothing};
 

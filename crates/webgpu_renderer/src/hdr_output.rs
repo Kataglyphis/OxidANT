@@ -85,11 +85,7 @@ fn color_space(surface: HdrSurface) -> wgpu::SurfaceColorSpace {
 }
 
 /// `config` for `hdr`, or for `sdr` without it; true if that changed it.
-fn present(
-    config: &mut wgpu::SurfaceConfiguration,
-    sdr: &Format,
-    hdr: Option<HdrSurface>,
-) -> bool {
+fn present(config: &mut wgpu::SurfaceConfiguration, sdr: &Format, hdr: Option<HdrSurface>) -> bool {
     let ((format, views), space) = match hdr {
         Some(surface) => ((HDR_FORMAT, Vec::new()), color_space(surface)),
         None => (sdr.clone(), wgpu::SurfaceColorSpace::Auto),

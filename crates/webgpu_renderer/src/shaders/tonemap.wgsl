@@ -192,6 +192,27 @@ fn apply_tonemapper_0( tonemapper_0 : u32,  radiance_2 : vec3<f32>) -> vec3<f32>
     return aces_tonemap_0(radiance_2);
 }
 
+fn hdr_highlights_0( mapped_0 : vec3<f32>,  peak_0 : f32) -> vec3<f32>
+{
+    var _S21 : f32 = max(mapped_0.x, max(mapped_0.y, mapped_0.z));
+    var _S22 : bool;
+    if((peak_0 <= 1.0f))
+    {
+        _S22 = true;
+    }
+    else
+    {
+        _S22 = (_S21 <= 0.5f);
+    }
+    if(_S22)
+    {
+        return mapped_0;
+    }
+    var room_0 : f32 = (peak_0 - 0.5f) / 0.5f;
+    var _S23 : f32 = min((_S21 - 0.5f) / 0.5f, 1.0f);
+    return mapped_0 * vec3<f32>(((0.5f + 0.5f * _S23 * room_0 / (room_0 - (room_0 - 1.0f) * _S23)) / _S21));
+}
+
 fn bayer_rank_0( pixel_0 : vec2<u32>) -> u32
 {
     var y_1 : u32 = ((pixel_0.y) & (u32(7)));
@@ -210,8 +231,8 @@ fn encode_display_0( display_2 : vec3<f32>,  pixel_2 : vec2<u32>,  dither_0 : bo
     var encoded_4 : vec3<f32>;
     if(dither_0)
     {
-        var _S21 : vec3<f32> = vec3<f32>(255.0f);
-        encoded_4 = floor((encoded_3 + vec3<f32>((dither_offset_0(pixel_2) / 255.0f))) * _S21 + vec3<f32>(0.5f)) / _S21;
+        var _S24 : vec3<f32> = vec3<f32>(255.0f);
+        encoded_4 = floor((encoded_3 + vec3<f32>((dither_offset_0(pixel_2) / 255.0f))) * _S24 + vec3<f32>(0.5f)) / _S24;
     }
     else
     {
@@ -231,35 +252,41 @@ struct pixelInput_0
 };
 
 @fragment
-fn fs_main( _S22 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> pixelOutput_0
+fn fs_main( _S25 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) -> pixelOutput_0
 {
-    var hdr_0 : vec3<f32> = (textureSample((hdrTex_0), (hdrSampler_0), (_S22.uv_1))).xyz;
-    var bloom_0 : vec3<f32> = (textureSample((bloomTex_0), (hdrSampler_0), (_S22.uv_1))).xyz;
+    var hdr_0 : vec3<f32> = (textureSample((hdrTex_0), (hdrSampler_0), (_S25.uv_1))).xyz;
+    var bloom_0 : vec3<f32> = (textureSample((bloomTex_0), (hdrSampler_0), (_S25.uv_1))).xyz;
     var exposure_0 : f32 = exposure_scale_0(exposureState_0[i32(0)]);
-    var _S23 : vec4<f32> = vec4<f32>(0.0f);
+    var _S26 : vec4<f32> = vec4<f32>(0.0f);
     var cloud_0 : vec4<f32>;
     if(((tonemapUniforms_0.params_0.z) > 0.5f))
     {
-        cloud_0 = (textureSample((cloudTex_0), (hdrSampler_0), (_S22.uv_1)));
+        cloud_0 = (textureSample((cloudTex_0), (hdrSampler_0), (_S25.uv_1)));
     }
     else
     {
-        cloud_0 = _S23;
+        cloud_0 = _S26;
     }
-    var _S24 : vec3<f32> = graded_0(i32(tonemapUniforms_0.display_0.z), tonemapUniforms_0.params_0.y, apply_tonemapper_0(tonemapUniforms_0.display_0.x, min((cloud_0.xyz + hdr_0 * vec3<f32>((1.0f - cloud_0.w))) * vec3<f32>(exposure_0) + bloom_0 * vec3<f32>(tonemapUniforms_0.params_0.x), vec3<f32>(10000.0f))));
-    var _S25 : vec2<u32> = vec2<u32>(svPosition_1.xy);
+    var _S27 : vec3<f32> = graded_0(i32(tonemapUniforms_0.display_0.z), tonemapUniforms_0.params_0.y, apply_tonemapper_0(tonemapUniforms_0.display_0.x, min((cloud_0.xyz + hdr_0 * vec3<f32>((1.0f - cloud_0.w))) * vec3<f32>(exposure_0) + bloom_0 * vec3<f32>(tonemapUniforms_0.params_0.x), vec3<f32>(10000.0f))));
+    var peak_1 : f32 = (bitcast<f32>((tonemapUniforms_0.display_0.w)));
+    if((peak_1 > 0.0f))
+    {
+        var _S28 : pixelOutput_0 = pixelOutput_0( vec4<f32>(linear_to_srgb_0(hdr_highlights_0(_S27, peak_1)), 1.0f) );
+        return _S28;
+    }
+    var _S29 : vec2<u32> = vec2<u32>(svPosition_1.xy);
     var dither_1 : bool = (tonemapUniforms_0.display_0.y) != u32(0);
     if(((tonemapUniforms_0.params_0.w) > 0.5f))
     {
-        var _S26 : pixelOutput_0 = pixelOutput_0( vec4<f32>(encode_display_0(_S24, _S25, dither_1), 1.0f) );
-        return _S26;
+        var _S30 : pixelOutput_0 = pixelOutput_0( vec4<f32>(encode_display_0(_S27, _S29, dither_1), 1.0f) );
+        return _S30;
     }
     if(dither_1)
     {
-        var _S27 : pixelOutput_0 = pixelOutput_0( vec4<f32>(srgb_to_linear_0(encode_display_0(_S24, _S25, true)), 1.0f) );
-        return _S27;
+        var _S31 : pixelOutput_0 = pixelOutput_0( vec4<f32>(srgb_to_linear_0(encode_display_0(_S27, _S29, true)), 1.0f) );
+        return _S31;
     }
-    var _S28 : pixelOutput_0 = pixelOutput_0( vec4<f32>(_S24, 1.0f) );
-    return _S28;
+    var _S32 : pixelOutput_0 = pixelOutput_0( vec4<f32>(_S27, 1.0f) );
+    return _S32;
 }
 
