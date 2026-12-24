@@ -41,6 +41,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - Git checks `*.slang` and `*.wgsl` out with LF everywhere. A Windows checkout gave them CRLF, so the test that compares
   `scene_depth.slang` with the Rust depth constants failed in the Windows lane.
 
+### Fixed (2026-12-24, every crate meets its coverage floor again)
+
+- Five crates were under their floors and `crates/etc2_decode` had none, so the nightly coverage step had to fail. It had
+  gone unseen: the step before it stopped every night. New tests cover the refusals of a browser chat request, reading
+  a WAV file, a shadow map too small for its padding, a projection that overflows, and the C++ bridge's photo sky.
+- `kataglyphis_probes::in_frame` exists once instead of once per build kind. The cascade fit loses a guard that could
+  not act: at coordinates where both paddings round away, the 1 it added rounds away too.
+
 ### Fixed (2026-12-23, the dead Slang import check reads generic declarations)
 
 - `check-slang-imports.py` took the type parameter of `cascaded_visibility<M : ICascadeMap>` for its name, so an import
