@@ -72,6 +72,16 @@ impl Status {
         }
     }
 
+    /// A run ended on request: neither a result nor a failure.
+    pub fn run_stopped(&self) {
+        self.set_run_started(None);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn run_in_flight(&self) -> bool {
+        self.run_started.lock().unwrap().is_some()
+    }
+
     /// Moves the last run into the past, for a test of what an old run still counts for.
     #[cfg(test)]
     pub(crate) fn age_last_run(&self, by: std::time::Duration) {
@@ -283,6 +293,25 @@ mod tests {
         assert_eq!(health(&status)["ok"], true);
         status.set_detection(false, None, None);
         assert!(status.run_age().unwrap() < std::time::Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_run_is_in_flight_until_its_time_its_failure_or_its_stop() {
+        let status = Status::new("Cam", true, 4, 4);
+        assert!(!status.run_in_flight());
+        let ends: [&dyn Fn(); 3] = [
+            &|| status.record_model_time(std::time::Duration::from_secs(1)),
+            &|| assert_eq!(status.record_model_failure("ort: gave up".into()), 1),
+            &|| status.run_stopped(),
+        ];
+        for end in ends {
+            status.run_starts();
+            assert!(status.run_in_flight());
+            end();
+            assert!(!status.run_in_flight());
+        }
+        // The stop counted as neither: the next failure is still the second in a row.
+        assert_eq!(status.record_model_failure("ort: gave up".into()), 2);
     }
 
     #[test]

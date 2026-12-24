@@ -288,7 +288,14 @@ board runs it as one service unit. How to run and configure it:
   gives `ok: false` and `the model has not answered for N s` until it ends. Its boxes are
   gone long before: they count for two runs at the slowest rate a cat in view is looked at
   (2 s at least), then the list is emptied. With `privacy = "pixelate"` that blurs the
-  whole frame, so a hung model leaves no area sharp. The run itself is not ended.
+  whole frame, so a hung model leaves no area sharp.
+  A device picked on the page ends the run in flight, and so does a stop of the service.
+  A hung GPU run then does not keep the CPU from taking over.
+  An ended run counts as neither a result nor a failure.
+  ONNX Runtime itself logs one error line for it.
+  ONNX Runtime looks for the request between two operators. A run stuck inside one goes on.
+  A run on tract always goes on.
+  No timer ends a run, since a slow machine can need a minute for a good one.
 - **A cat counts after two hits in a row** (`presence.rs`), and leaves once no hit came
   for 3 s, or 2.5 inference periods when that is longer. Until then no box is drawn and
   nothing is logged. A lone detection near `score` is mostly noise: of the 72 arrivals
