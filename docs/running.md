@@ -313,6 +313,9 @@ The startup scene is the first that exists of:
    when run from that checkout;
 4. the embedded cube, with the fetch command in the status bar.
 
+`KATAGLYPHIS_COLOR_LUT` names a `.cube` file whose colours grade the picture, and the POST panel's Grade mixes them in
+([shaders.md](shaders.md)). One that does not load leaves the picture as it is, and the log says why.
+
 A missing or broken file never stops the viewer: the status bar says why, and the scene on screen
 stays. The library lists `.gltf`, `.glb` and `.obj` (converted in memory) under BeschleunigerBallett's
 `Resources/Models` (found from the working directory up, as the C++ finds it), under

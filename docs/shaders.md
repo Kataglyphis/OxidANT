@@ -130,6 +130,12 @@ low. `srgb_to_linear` undoes the encode for a target whose format encodes again.
 display transform. `tonemap.slang` reads the pick and the dither from `TonemapUniforms.display`, the C++ post pass from
 its push constants; `render::tonemap::Tonemapper` is the Rust pick, whose unit test reads the indices from the module.
 
+`shaders/common/color_lut.slang` lays a colour table over the tonemapped picture. `kataglyphis_assets::color_lut` reads it
+from a `.cube` file: a 3D table of 2 to 128 colours a side over 0 to 1, for display-encoded colours. `graded` encodes the
+picture as sRGB, looks each colour up and mixes the result in by the strength. `lut_color` blends the four colours of the
+table that lie nearest (tetrahedral), which keeps greys grey where the table does. A renderer hands it the texels through
+`IColorLut` and fetches them unfiltered. Both post passes call `graded` between the tonemapper and the dither.
+
 `shaders/fxaa/fxaa.slang`'s `fs_main` is the C++ renderer's FXAA too, behind its own
 `SV_VulkanVertexID` fullscreen vertex, with the same three bindings and
 `FxaaUniforms`; a change to either reaches its `FxaaStage` with the pin. Its manifest
@@ -417,7 +423,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `temporal`, `fog` and `thin_lens` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `temporal`, `fog`, `color_lut` and `thin_lens` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes
