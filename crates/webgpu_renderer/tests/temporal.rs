@@ -552,21 +552,21 @@ fn a_smaller_scenes_mean_has_the_outputs_edges() {
         };
         let (mut renderer, mut plain) = (of_scale(true), of_scale(false));
         let small = plain.render_scale.extent((W, H));
-        let mut compare = |camera: &OrbitCamera, clear: i32| {
+        let mut compare = |renderer: &ForwardRenderer, camera: &OrbitCamera| {
             let exact = coverage(MODES[1], camera, 0.0);
-            let off = |picture: &[[f32; 4]]| errors(picture, &exact, STARK, (W, clear));
+            let off = |picture: &[[f32; 4]]| errors(picture, &exact, STARK, (W, 4));
             frames(&gpu, &mut plain, camera, 1);
             let single = picture(&gpu, &plain);
             assert_eq!(single.len(), (small.0 * small.1) as usize, "the scene");
-            let mean = picture(&gpu, &renderer);
+            let mean = picture(&gpu, renderer);
             assert_eq!(mean.len(), (W * H) as usize, "the mean");
             (off(&stretched(&single, small)), off(&mean))
         };
         let camera = head_on(Vec2::ZERO);
         frames(&gpu, &mut renderer, &camera, 1);
-        let (_, first) = compare(&camera, 4);
+        let (_, first) = compare(&renderer, &camera);
         frames(&gpu, &mut renderer, &camera, 250);
-        let (single, still) = compare(&camera, 4);
+        let (single, still) = compare(&renderer, &camera);
         println!(
             "{mode:?} at {scale}: stretched {single:.4?}, first {first:.4?}, still {still:.4?}"
         );
@@ -578,7 +578,7 @@ fn a_smaller_scenes_mean_has_the_outputs_edges() {
             let camera = head_on(step as f32 * Vec2::new(0.37, 0.23));
             frames(&gpu, &mut renderer, &camera, 1);
             if step >= 60 {
-                let (single, mean) = compare(&camera, 4);
+                let (single, mean) = compare(&renderer, &camera);
                 stretched += single.0 / STEPS as f32;
                 moving += mean.0 / STEPS as f32;
                 flat = flat.max(mean.2);
