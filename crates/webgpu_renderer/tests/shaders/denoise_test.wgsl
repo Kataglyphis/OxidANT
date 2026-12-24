@@ -585,16 +585,15 @@ fn VectorOutputs_put_3( this_12 : ptr<function, VectorOutputs_0>,  value_2 : vec
 fn denoise_pack_light_0( light_3 : DenoiseLight_0) -> vec2<u32>
 {
     var _S44 : vec4<f32> = min(vec4<f32>(light_3.light_0, sqrt(light_3.variance_0)), vec4<f32>(65000.0f));
-    return vec2<u32>(((pack2x16float(vec2f((_S44.x),0.0))) | ((((pack2x16float(vec2f((_S44.y),0.0))) << (u32(16)))))), ((pack2x16float(vec2f((_S44.z),0.0))) | ((((pack2x16float(vec2f((_S44.w),0.0))) << (u32(16)))))));
+    return vec2<u32>(pack2x16float(_S44.xy), pack2x16float(_S44.zw));
 }
 
 fn denoise_unpack_light_0( words_0 : vec2<u32>) -> DenoiseLight_0
 {
+    var blue_and_deviation_0 : vec2<f32> = unpack2x16float(words_0.y);
     var o_9 : DenoiseLight_0;
-    var _S45 : u32 = words_0.x;
-    var _S46 : u32 = words_0.y;
-    o_9.light_0 = vec3<f32>((unpack2x16float(((_S45 & (u32(65535))))).x), (unpack2x16float(((_S45 >> (u32(16))))).x), (unpack2x16float(((_S46 & (u32(65535))))).x));
-    var deviation_0 : f32 = (unpack2x16float(((_S46 >> (u32(16))))).x);
+    o_9.light_0 = vec3<f32>(unpack2x16float(words_0.x), blue_and_deviation_0.x);
+    var deviation_0 : f32 = blue_and_deviation_0.y;
     o_9.variance_0 = deviation_0 * deviation_0;
     o_9.samples_0 = 0.0f;
     return o_9;
@@ -610,68 +609,68 @@ fn VectorOutputs_put_4( this_13 : ptr<function, VectorOutputs_0>,  value_3 : vec
 fn denoise_pack_normal_0( normal_2 : vec3<f32>,  samples_2 : f32) -> u32
 {
     var n_0 : vec3<f32> = normal_2 / vec3<f32>(max(abs(normal_2.x) + abs(normal_2.y) + abs(normal_2.z), 9.99999997475242708e-07f));
-    var _S47 : vec2<f32> = vec2<f32>(1.0f) - abs(n_0.yx);
-    var _S48 : f32;
+    var _S45 : vec2<f32> = vec2<f32>(1.0f) - abs(n_0.yx);
+    var _S46 : f32;
     if(((n_0.x) < 0.0f))
     {
-        _S48 = -1.0f;
+        _S46 = -1.0f;
     }
     else
     {
-        _S48 = 1.0f;
+        _S46 = 1.0f;
     }
-    var _S49 : f32;
+    var _S47 : f32;
     if(((n_0.y) < 0.0f))
     {
-        _S49 = -1.0f;
+        _S47 = -1.0f;
     }
     else
     {
-        _S49 = 1.0f;
+        _S47 = 1.0f;
     }
-    var folded_0 : vec2<f32> = _S47 * vec2<f32>(_S48, _S49);
-    var _S50 : vec2<f32>;
+    var folded_0 : vec2<f32> = _S45 * vec2<f32>(_S46, _S47);
+    var _S48 : vec2<f32>;
     if(((n_0.z) < 0.0f))
     {
-        _S50 = folded_0;
+        _S48 = folded_0;
     }
     else
     {
-        _S50 = n_0.xy;
+        _S48 = n_0.xy;
     }
-    var _S51 : vec2<f32> = vec2<f32>(2047.0f);
-    var _S52 : vec2<u32> = vec2<u32>(round(_S50 * _S51 + _S51));
-    return ((((_S52.x) | ((((_S52.y) << (u32(12))))))) | (((u32(min(samples_2, 255.0f)) << (u32(24))))));
+    var _S49 : vec2<f32> = vec2<f32>(2047.0f);
+    var _S50 : vec2<u32> = vec2<u32>(round(_S48 * _S49 + _S49));
+    return ((((_S50.x) | ((((_S50.y) << (u32(12))))))) | (((u32(min(samples_2, 255.0f)) << (u32(24))))));
 }
 
 fn denoise_unpack_normal_0( word_2 : u32) -> vec4<f32>
 {
     var at_4 : vec2<f32> = vec2<f32>(f32((word_2 & (u32(4095)))), f32((((word_2 >> (u32(12)))) & (u32(4095))))) / vec2<f32>(2047.0f) - vec2<f32>(1.0f);
-    var _S53 : vec3<f32> = vec3<f32>(at_4, 1.0f - abs(at_4.x) - abs(at_4.y));
-    var n_1 : vec3<f32> = _S53;
-    var _S54 : f32 = max(- _S53.z, 0.0f);
-    var _S55 : vec2<f32> = _S53.xy;
-    var _S56 : f32;
-    if(((_S53.x) < 0.0f))
+    var _S51 : vec3<f32> = vec3<f32>(at_4, 1.0f - abs(at_4.x) - abs(at_4.y));
+    var n_1 : vec3<f32> = _S51;
+    var _S52 : f32 = max(- _S51.z, 0.0f);
+    var _S53 : vec2<f32> = _S51.xy;
+    var _S54 : f32;
+    if(((_S51.x) < 0.0f))
     {
-        _S56 = _S54;
+        _S54 = _S52;
     }
     else
     {
-        _S56 = - _S54;
+        _S54 = - _S52;
     }
-    var _S57 : f32;
+    var _S55 : f32;
     if(((n_1.y) < 0.0f))
     {
-        _S57 = _S54;
+        _S55 = _S52;
     }
     else
     {
-        _S57 = - _S54;
+        _S55 = - _S52;
     }
-    var _S58 : vec2<f32> = _S55 + vec2<f32>(_S56, _S57);
-    n_1.x = _S58.x;
-    n_1.y = _S58.y;
+    var _S56 : vec2<f32> = _S53 + vec2<f32>(_S54, _S55);
+    n_1.x = _S56.x;
+    n_1.y = _S56.y;
     return vec4<f32>(normalize(n_1), f32((word_2 >> (u32(24)))));
 }
 
@@ -685,8 +684,8 @@ fn put_light_0( outputs_1 : ptr<function, VectorOutputs_0>,  light_4 : DenoiseLi
 
 fn denoise_albedo_0( albedo_0 : vec3<f32>,  metallic_0 : f32,  reflectance_0 : vec3<f32>,  fog_left_0 : vec3<f32>) -> vec3<f32>
 {
-    var _S59 : vec3<f32> = vec3<f32>(1.0f);
-    return mix(_S59, clamp(albedo_0 * vec3<f32>((1.0f - metallic_0)) + reflectance_0, vec3<f32>(0.019999999552965164f), _S59), fog_left_0);
+    var _S57 : vec3<f32> = vec3<f32>(1.0f);
+    return mix(_S57, clamp(albedo_0 * vec3<f32>((1.0f - metallic_0)) + reflectance_0, vec3<f32>(0.019999999552965164f), _S57), fog_left_0);
 }
 
 fn denoise_light_0( radiance_0 : vec3<f32>,  albedo_1 : vec3<f32>) -> vec3<f32>
@@ -703,83 +702,83 @@ struct DenoiseGuide_0
 fn denoise_no_guide_0() -> DenoiseGuide_0
 {
     var o_10 : DenoiseGuide_0;
-    var _S60 : vec4<f32> = vec4<f32>(0.0f);
-    o_10.albedo_2 = _S60;
-    o_10.normal_3 = _S60;
+    var _S58 : vec4<f32> = vec4<f32>(0.0f);
+    o_10.albedo_2 = _S58;
+    o_10.normal_3 = _S58;
     return o_10;
 }
 
 fn denoise_added_0( sum_1 : DenoiseGuide_0,  radiance_1 : vec3<f32>,  albedo_3 : vec3<f32>,  normal_4 : vec3<f32>) -> DenoiseGuide_0
 {
-    var _S61 : DenoiseGuide_0 = sum_1;
+    var _S59 : DenoiseGuide_0 = sum_1;
     var luma_1 : f32 = denoise_luma_0(denoise_light_0(radiance_1, albedo_3));
-    _S61.albedo_2 = _S61.albedo_2 + vec4<f32>(albedo_3, luma_1 * luma_1);
-    _S61.normal_3 = _S61.normal_3 + vec4<f32>(normal_4, luma_1);
-    return _S61;
+    _S59.albedo_2 = _S59.albedo_2 + vec4<f32>(albedo_3, luma_1 * luma_1);
+    _S59.normal_3 = _S59.normal_3 + vec4<f32>(normal_4, luma_1);
+    return _S59;
 }
 
 fn denoise_averaged_0( mean_0 : DenoiseGuide_0,  held_0 : f32,  sum_2 : DenoiseGuide_0,  added_0 : f32) -> DenoiseGuide_0
 {
-    var _S62 : DenoiseGuide_0 = sum_2;
+    var _S60 : DenoiseGuide_0 = sum_2;
     if((held_0 > 0.0f))
     {
-        var _S63 : vec4<f32> = vec4<f32>(held_0);
-        _S62.albedo_2 = _S62.albedo_2 + mean_0.albedo_2 * _S63;
-        _S62.normal_3 = _S62.normal_3 + mean_0.normal_3 * _S63;
+        var _S61 : vec4<f32> = vec4<f32>(held_0);
+        _S60.albedo_2 = _S60.albedo_2 + mean_0.albedo_2 * _S61;
+        _S60.normal_3 = _S60.normal_3 + mean_0.normal_3 * _S61;
     }
-    var _S64 : vec4<f32> = vec4<f32>((held_0 + added_0));
-    _S62.albedo_2 = _S62.albedo_2 / _S64;
-    _S62.normal_3 = _S62.normal_3 / _S64;
-    return _S62;
+    var _S62 : vec4<f32> = vec4<f32>((held_0 + added_0));
+    _S60.albedo_2 = _S60.albedo_2 / _S62;
+    _S60.normal_3 = _S60.normal_3 / _S62;
+    return _S60;
 }
 
 fn denoise_shown_0( traced_0 : vec4<f32>,  albedo_4 : vec3<f32>,  light_5 : vec3<f32>) -> vec3<f32>
 {
-    var _S65 : vec3<f32>;
+    var _S63 : vec3<f32>;
     if((traced_0.w) == 0.0f)
     {
-        _S65 = traced_0.xyz;
+        _S63 = traced_0.xyz;
     }
     else
     {
-        _S65 = light_5 * max(albedo_4, vec3<f32>(0.019999999552965164f));
+        _S63 = light_5 * max(albedo_4, vec3<f32>(0.019999999552965164f));
     }
-    return _S65;
+    return _S63;
 }
 
 @compute
 @workgroup_size(1, 1, 1)
 fn denoise_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
 {
-    var _S66 : u32 = tid_0.x;
-    var inputs_4 : VectorInputs_0 = vector_inputs_0(_S66);
+    var _S64 : u32 = tid_0.x;
+    var inputs_4 : VectorInputs_0 = vector_inputs_0(_S64);
     var now_3 : MottledWall_0;
-    var _S67 : vec2<i32> = pair_input_0(&(inputs_4));
-    now_3.extent_0 = _S67;
-    var _S68 : i32 = VectorInputs_i32_0(&(inputs_4));
-    now_3.edge_0 = _S68;
-    var _S69 : i32 = VectorInputs_i32_0(&(inputs_4));
-    now_3.sky_0 = _S69;
-    var _S70 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_4));
-    now_3.normal_near_0 = _S70;
-    var _S71 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_4));
-    now_3.normal_far_0 = _S71;
-    var _S72 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_4));
-    now_3.distances_0 = _S72;
-    var _S73 : f32 = VectorInputs_f32_0(&(inputs_4));
-    now_3.ripple_0 = _S73;
-    var _S74 : DenoiseLight_0 = light_input_0(&(inputs_4));
-    now_3.tone_0 = _S74;
+    var _S65 : vec2<i32> = pair_input_0(&(inputs_4));
+    now_3.extent_0 = _S65;
+    var _S66 : i32 = VectorInputs_i32_0(&(inputs_4));
+    now_3.edge_0 = _S66;
+    var _S67 : i32 = VectorInputs_i32_0(&(inputs_4));
+    now_3.sky_0 = _S67;
+    var _S68 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_4));
+    now_3.normal_near_0 = _S68;
+    var _S69 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_4));
+    now_3.normal_far_0 = _S69;
+    var _S70 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_4));
+    now_3.distances_0 = _S70;
+    var _S71 : f32 = VectorInputs_f32_0(&(inputs_4));
+    now_3.ripple_0 = _S71;
+    var _S72 : DenoiseLight_0 = light_input_0(&(inputs_4));
+    now_3.tone_0 = _S72;
     var last_2 : MottledWall_0 = now_3;
-    var _S75 : DenoiseLight_0 = light_input_0(&(inputs_4));
-    last_2.tone_0 = _S75;
+    var _S73 : DenoiseLight_0 = light_input_0(&(inputs_4));
+    last_2.tone_0 = _S73;
     var pixel_7 : vec2<i32> = pair_input_0(&(inputs_4));
     var other_0 : vec2<i32> = pair_input_0(&(inputs_4));
     var place_2 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_4));
     var apart_0 : i32 = VectorInputs_i32_0(&(inputs_4));
     var moments_4 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_4));
-    var _S76 : u32 = VectorInputs_u32_0(&(inputs_4));
-    var has_last_1 : bool = _S76 != u32(0);
+    var _S74 : u32 = VectorInputs_u32_0(&(inputs_4));
+    var has_last_1 : bool = _S74 != u32(0);
     var to_world_0 : mat4x4<f32> = matrix_input_0(&(inputs_4), vec4<f32>(1.0f));
     var to_clip_0 : mat4x4<f32> = matrix_input_0(&(inputs_4), vec4<f32>(1.0f, - fullscreen_ndc_uv_y_sign_0(), 1.0f, 1.0f));
     var ndc_2 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_4));
@@ -790,25 +789,25 @@ fn denoise_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var reflectance_1 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_4));
     var fog_left_1 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_4));
     var words_1 : vec2<u32>;
-    var _S77 : u32 = VectorInputs_u32_0(&(inputs_4));
-    words_1[i32(0)] = _S77;
-    var _S78 : u32 = VectorInputs_u32_0(&(inputs_4));
-    words_1[i32(1)] = _S78;
+    var _S75 : u32 = VectorInputs_u32_0(&(inputs_4));
+    words_1[i32(0)] = _S75;
+    var _S76 : u32 = VectorInputs_u32_0(&(inputs_4));
+    words_1[i32(1)] = _S76;
     var packed_normal_0 : u32 = VectorInputs_u32_0(&(inputs_4));
-    var outputs_2 : VectorOutputs_0 = vector_outputs_0(_S66);
-    var seen_0 : DenoiseSurface_0 = denoise_surface_0(to_world_0, ndc_2, depth_1, _S70);
+    var outputs_2 : VectorOutputs_0 = vector_outputs_0(_S64);
+    var seen_0 : DenoiseSurface_0 = denoise_surface_0(to_world_0, ndc_2, depth_1, _S68);
     VectorOutputs_put_2(&(outputs_2), seen_0.position_0);
     VectorOutputs_put_1(&(outputs_2), seen_0.distance_0);
-    var _S79 : u32;
+    var _S77 : u32;
     if(seen_0.hit_0)
     {
-        _S79 = u32(1);
+        _S77 = u32(1);
     }
     else
     {
-        _S79 = u32(0);
+        _S77 = u32(0);
     }
-    VectorOutputs_put_0(&(outputs_2), _S79);
+    VectorOutputs_put_0(&(outputs_2), _S77);
     VectorOutputs_put_3(&(outputs_2), denoise_place_0(to_clip_0, position_2, vec2<f32>(now_3.extent_0)));
     var held_1 : DenoiseLight_0 = denoise_unpack_light_0(denoise_pack_light_0(now_3.tone_0));
     VectorOutputs_put_4(&(outputs_2), vec4<f32>(held_1.light_0, held_1.variance_0));
@@ -820,14 +819,14 @@ fn denoise_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     VectorOutputs_put_1(&(outputs_2), denoise_luma_0(now_3.tone_0.light_0));
     VectorOutputs_put_2(&(outputs_2), denoise_albedo_0(albedo_5, metallic_1, reflectance_1, fog_left_1));
     VectorOutputs_put_2(&(outputs_2), denoise_light_0(now_3.tone_0.light_0, albedo_5));
-    var _S80 : DenoiseGuide_0 = denoise_no_guide_0();
-    var guide_0 : DenoiseGuide_0 = denoise_added_0(_S80, now_3.tone_0.light_0, albedo_5, now_3.normal_near_0);
+    var _S78 : DenoiseGuide_0 = denoise_no_guide_0();
+    var guide_0 : DenoiseGuide_0 = denoise_added_0(_S78, now_3.tone_0.light_0, albedo_5, now_3.normal_near_0);
     VectorOutputs_put_4(&(outputs_2), guide_0.albedo_2);
     VectorOutputs_put_4(&(outputs_2), guide_0.normal_3);
     var averaged_0 : DenoiseGuide_0 = denoise_averaged_0(guide_0, last_2.tone_0.samples_0, denoise_added_0(guide_0, last_2.tone_0.light_0, reflectance_1, now_3.normal_far_0), 2.0f);
     VectorOutputs_put_4(&(outputs_2), averaged_0.albedo_2);
     VectorOutputs_put_4(&(outputs_2), averaged_0.normal_3);
-    var first_0 : DenoiseGuide_0 = denoise_averaged_0(guide_0, 0.0f, _S80, 1.0f);
+    var first_0 : DenoiseGuide_0 = denoise_averaged_0(guide_0, 0.0f, _S78, 1.0f);
     VectorOutputs_put_4(&(outputs_2), first_0.albedo_2 + first_0.normal_3);
     VectorOutputs_put_2(&(outputs_2), denoise_shown_0(vec4<f32>(last_2.tone_0.light_0, depth_1), albedo_5, now_3.tone_0.light_0));
     VectorOutputs_put_1(&(outputs_2), denoise_mean_variance_0(moments_4, now_3.tone_0.samples_0));
