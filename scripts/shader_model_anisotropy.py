@@ -1,7 +1,20 @@
 """The reference model of common/anisotropy.slang."""
 import shader_model as sm
 import shader_model_estimator as se
-from shader_model import Num, Real, Vec, below, cross, dot, lerp, normalize, real, rmax, sqrt, visit
+from shader_model import (
+    Num,
+    Real,
+    Vec,
+    below,
+    cross,
+    dot,
+    lerp,
+    normalize,
+    real,
+    rmax,
+    sqrt,
+    visit,
+)
 
 SAMPLES = 32
 FIRST_TURN = 0.90625

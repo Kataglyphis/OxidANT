@@ -1,7 +1,19 @@
 """anisotropy's cases and evaluation for generate-shader-vectors.py."""
 import shader_model as sm
 import shader_model_anisotropy as an
-from shader_vector_format import CHAINED, SMOOTH, Draw, Module, Values, flat, merged, one, out, ports, unit
+from shader_vector_format import (
+    CHAINED,
+    SMOOTH,
+    Draw,
+    Module,
+    Values,
+    flat,
+    merged,
+    one,
+    out,
+    ports,
+    unit,
+)
 
 
 def evaluate_anisotropy(i: Values) -> dict[str, list[float]]:

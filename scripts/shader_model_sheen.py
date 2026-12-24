@@ -1,9 +1,22 @@
 """The reference model of common/sheen.slang."""
 import math
-from functools import lru_cache
+from functools import cache
 
 import shader_model as sm
-from shader_model import Num, Real, Vec, below, clamp, dot, normalize, pow_, real, rmax, sqrt, visit
+from shader_model import (
+    Num,
+    Real,
+    Vec,
+    below,
+    clamp,
+    dot,
+    normalize,
+    pow_,
+    real,
+    rmax,
+    sqrt,
+    visit,
+)
 from shader_model_post import exp
 
 # constants.slang's floor.
@@ -61,7 +74,7 @@ def sheen_energy(n_dot_v: Real, roughness: Real) -> Real:
     return exp(dot(c, Vec(1.0, u, u * u, u * u * u)))
 
 
-@lru_cache(maxsize=None)
+@cache
 def sheen_integral(n_dot_v: float, roughness: float, rings: int = 160, spokes: int = 96) -> float:
     """sheen_lobe over the hemisphere, which sheen_energy fits: midpoints in the angle off the normal and around it."""
     mu = max(n_dot_v, 1e-4)

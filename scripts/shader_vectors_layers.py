@@ -3,7 +3,22 @@ import shader_model as sm
 import shader_model_estimator as se
 import shader_model_layers as la
 import shader_model_lighting as sl
-from shader_vector_format import CHAINED, SMOOTH, Draw, Module, Values, flat, merged, one, out, ports, unit
+import shader_model_sky_visibility as sv
+from shader_vector_format import (
+    CHAINED,
+    SMOOTH,
+    Draw,
+    Module,
+    Values,
+    drawn_by,
+    flat,
+    merged,
+    one,
+    out,
+    ports,
+    unit,
+    word,
+)
 
 SURFACE = "albedo:3 metallic roughness dielectric:4"
 LAYERS = "lobes:4 sheen:4 vertex_normal:3 tangent:4"
@@ -42,6 +57,35 @@ def evaluate_layered_brdf(i: Values) -> dict[str, list[float]]:
         "layered_direct": flat(la.layered_direct(s, radiance, energy, layers)),
         "layered_sampled": flat(la.layered_sampled(s, energy, layers)),
     }
+
+
+def ambient_layers(i: Values, s: sm.Surface) -> sm.Vec:
+    """layered_ambient over ambient_test.slang's EchoMaps, SlopedVolume and grid."""
+    layers, energy = la.layers_toward(layers_of(i), s.n, s.v, s.roughness)
+
+    def sky(of: sm.Surface, energy: sm.Vec, mirror: sm.Vec) -> tuple[sm.Vec, sm.Vec, sm.Vec]:
+        around, aside = (sv.cube_seen(sm.Vec(*i["volume"]), sm.Vec(1.0, 0.5, -2.0), n, of.v, of.roughness) for n in (of.n, mirror))
+        seen = (around[0], aside[1])
+        return sl.sky_light(of, sm.reflect(-of.v, mirror), word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]),
+                            energy, seen)
+
+    return la.layered_ambient(s, energy, layers, sky)
+
+
+def ambient_cases(lit: list[float]) -> list[tuple[str, Values]]:
+    """The ambient kernel's cases with layers; `lit` is the light its ground sends up."""
+    return [
+        ("a coat reflects the analytic sky over the base", {"lobes": [1.0, 0.1, 0.0, 0.0]}),
+        ("a sheen takes the diffuse sky", {"sheen": [0.8, 0.5, 0.2, 0.6], "v": unit(0.9, 0.3, 0.1)}),
+        ("a sheen and a coat over baked maps", {
+            "baked": [1], "lobes": [0.7, 0.3, 0.0, 0.0], "sheen": [0.3, 0.5, 0.9, 0.9], "v": unit(0.9, 0.3, 0.1)}),
+        ("brushed metal mirrors a band of the sky", {"metallic": [1.0], "roughness": [0.3], "lobes": [0.0, 0.0, 0.9, 0.4]}),
+        ("brushed metal over baked maps keeps its own energy", {
+            "baked": [1], "metallic": [1.0], "roughness": [0.3], "lobes": [0.0, 0.0, 0.7, 1.2]}),
+        ("half a rough coat over baked maps", {"baked": [1], "lobes": [0.5, 0.6, 0.0, 0.0]}),
+        ("a coat along another normal than the base's, over a ground", {
+            "baked": [1], "ground": lit, "n": unit(0.5, 0.8, 0.0), "lobes": [1.0, 0.2, 0.0, 0.0]}),
+    ]
 
 
 BASE: Values = {
@@ -133,10 +177,10 @@ def evaluate_layered_bounce(i: Values) -> dict[str, list[float]]:
 
 
 def layered_bounce_cases() -> list[tuple[str, Values]]:
-    base = BASE | {"face_normal": [0.0, 1.0, 0.0], "u": [0.3, 0.7], "rng": [12345, 3, 0], "lobes": [1.0, 0.4, 0.0, 0.0]}
+    base: Values = {**BASE, "face_normal": [0.0, 1.0, 0.0], "u": [0.3, 0.7], "rng": [12345, 3, 0], "lobes": [1.0, 0.4, 0.0, 0.0]}
     rows: list[tuple[str, Values]] = [
         ("a coat over red plastic", {}),
-        *((f"the same, sample {index}", {"rng": [12345, index, 0]}) for index in range(4, 9)),
+        *drawn_by("the same", {}, range(4, 9)),
         ("no layers: sample_bounce, number for number", {"lobes": [0.0, 0.4, 0.0, 0.0]}),
         ("a coat over gold: no cosine lobe", {**GOLD, "roughness": [0.4]}),
         ("a coat over black: its lobe and the base's mirror", {"albedo": [0.0, 0.0, 0.0]}),
@@ -146,11 +190,9 @@ def layered_bounce_cases() -> list[tuple[str, Values]]:
         ("a view along the normal", {"v": [0.0, 1.0, 0.0], "rng": [5, 1, 0]}),
         ("a tilted face ends a path below it", {"face_normal": unit(0.95, 0.1, 0.3), "rng": [12345, 1, 0]}),
         ("an odd dimension skips to the next pair", {"rng": [4242, 6, 3]}),
-        *((f"a sheen under a coat, sample {index}", {"sheen": [0.9, 0.8, 0.7, 0.4], "v": unit(0.9, 0.3, 0.2),
-           "rng": [12345, index, 0]}) for index in range(3, 7)),
-        *((f"brushed steel, sample {index}", {
-            "metallic": [1.0], "albedo": [0.6, 0.6, 0.6], "roughness": [0.4], "lobes": [0.0, 0.2, 0.8, 0.7],
-            "rng": [12345, index, 0]}) for index in (3, 4)),
+        *drawn_by("a sheen under a coat", {"sheen": [0.9, 0.8, 0.7, 0.4], "v": unit(0.9, 0.3, 0.2)}, range(3, 7)),
+        *drawn_by("brushed steel", {
+            "metallic": [1.0], "albedo": [0.6, 0.6, 0.6], "roughness": [0.4], "lobes": [0.0, 0.2, 0.8, 0.7]}, range(3, 5)),
         ("a sheen over metal: no cosine lobe", {**GOLD, "lobes": BARE, "sheen": [0.5, 0.5, 0.5, 0.8], "roughness": [0.4]}),
     ]
     draw = Draw(42)

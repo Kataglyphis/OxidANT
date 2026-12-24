@@ -74,6 +74,11 @@ def merged(base: Values, rows: Sequence[tuple[str, Values]]) -> list[tuple[str, 
     return [(name, base | row) for name, row in rows]
 
 
+def drawn_by(name: str, given: Values, samples: range) -> list[tuple[str, Values]]:
+    """`given` under the numbers of several samples of one pixel."""
+    return [(f"{name}, sample {index}", {**given, "rng": [12345, index, 0]}) for index in samples]
+
+
 class Draw:
     """Seeded inputs from arithmetic and sqrt alone, which round alike on every platform."""
 

@@ -16,9 +16,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 import shader_model as sm
 import shader_model_estimator as se
-import shader_model_layers as la
 import shader_model_lighting as sl
-import shader_model_sky_visibility as sv
 import shader_vectors_anisotropy
 import shader_vectors_clouds
 import shader_vectors_color_lut
@@ -294,21 +292,6 @@ def evaluate_camera_ray(i: Values) -> dict[str, list[float]]:
     }
 
 
-def ambient_layers(i: Values, s: sm.Surface) -> sm.Vec:
-    """layered_ambient over ambient_test.slang's EchoMaps, SlopedVolume and grid."""
-    layers = la.material_layers(
-        sm.Vec(*i["lobes"]), sm.Vec(*i["sheen"]), sm.vec3(i["vertex_normal"]), sm.Vec(*i["tangent"]))
-    layers, energy = la.layers_toward(layers, s.n, s.v, s.roughness)
-
-    def sky(of: sm.Surface, energy: sm.Vec, mirror: sm.Vec) -> tuple[sm.Vec, sm.Vec, sm.Vec]:
-        around, aside = (sv.cube_seen(sm.Vec(*i["volume"]), sm.Vec(1.0, 0.5, -2.0), n, of.v, of.roughness) for n in (of.n, mirror))
-        seen = (around[0], aside[1])
-        return sl.sky_light(of, sm.reflect(-of.v, mirror), word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]),
-                            energy, seen)
-
-    return la.layered_ambient(s, energy, layers, sky)
-
-
 def evaluate_ambient(i: Values) -> dict[str, list[float]]:
     s, energy = surface(i, l="none"), sm.Vec(*i["energy"])
     irradiance, reflection, kept = sl.sky_light(
@@ -327,7 +310,7 @@ def evaluate_ambient(i: Values) -> dict[str, list[float]]:
             s, word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]), energy,
             (sm.vec3(i["seen_diffuse"]), sm.vec3(i["seen_mirror"])))),
         "share_below_horizon": [sl.lobe_below_horizon(i["n"][1], i["roughness"][0])],
-        "layered_ambient": flat(ambient_layers(i, s)),
+        "layered_ambient": flat(shader_vectors_layers.ambient_layers(i, s)),
     }
 
 
@@ -643,16 +626,7 @@ def ambient_cases() -> list[tuple[str, Values]]:
         ("a rough gold wall mirrors part of it", {
             "baked": [1], "n": unit(0.8, 0.45, 0.4), "v": unit(0.6, 0.5, 0.5), "albedo": gold, "metallic": [1.0],
             "f0": gold, "roughness": [0.5], "ground": lit}),
-        ("a coat reflects the analytic sky over the base", {"lobes": [1.0, 0.1, 0.0, 0.0]}),
-        ("a sheen takes the diffuse sky", {"sheen": [0.8, 0.5, 0.2, 0.6], "v": unit(0.9, 0.3, 0.1)}),
-        ("a sheen and a coat over baked maps", {
-            "baked": [1], "lobes": [0.7, 0.3, 0.0, 0.0], "sheen": [0.3, 0.5, 0.9, 0.9], "v": unit(0.9, 0.3, 0.1)}),
-        ("brushed metal mirrors a band of the sky", {"metallic": [1.0], "roughness": [0.3], "lobes": [0.0, 0.0, 0.9, 0.4]}),
-        ("brushed metal over baked maps keeps its own energy", {
-            "baked": [1], "metallic": [1.0], "roughness": [0.3], "lobes": [0.0, 0.0, 0.7, 1.2]}),
-        ("half a rough coat over baked maps", {"baked": [1], "lobes": [0.5, 0.6, 0.0, 0.0]}),
-        ("a coat along another normal than the base's, over a ground", {
-            "baked": [1], "ground": lit, "n": unit(0.5, 0.8, 0.0), "lobes": [1.0, 0.2, 0.0, 0.0]}),
+        *shader_vectors_layers.ambient_cases(lit),
         ("a lobe a little below the horizon, where the fit is worst", {
             "baked": [1], "n": unit(0.8, -0.6, 0.0), "v": unit(0.9, -0.3, 0.3), "roughness": [0.45], "ground": lit}),
     ]

@@ -12,6 +12,7 @@ from shader_vector_format import (
     Draw,
     Module,
     Values,
+    drawn_by,
     flat,
     merged,
     one,
@@ -121,6 +122,8 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
                    "far_glow": [0.05, 0.08, 0.1]}
     fog: Values = {"fog_air": [0.2, 0.75, 0.5, 0.0], "fog_sky": [0.4, 0.5, 0.7, 0.6]}
     coat: Values = {"lobes": [1.0, 0.4, 0.0, 0.0]}
+    woven: Values = {"sheen": [0.9, 0.7, 0.5, 0.5]}
+    brushed: Values = {"metallic": [1.0], "lobes": [0.0, 0.4, 0.8, 0.6]}
     rows: list[tuple[str, Values]] = [
         ("a camera ray hits the floor, the sun and a point light light it, the bounce sees the sky", {}),
         ("a camera ray that misses sees the camera sky", {"direction": unit(0.2, 0.6, -0.7)}),
@@ -152,11 +155,10 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
         ("a floor of a high index under a tint, at half its specular factor", {
             "metallic": [0.0], "roughness": [0.2], "dielectric": [0.02, 0.05, 0.09, 0.5]}),
         ("a coated floor", coat),
-        *((f"a coated floor, sample {index}", {**coat, "rng": [12345, index, 0]}) for index in (4, 5, 6)),
+        *drawn_by("a coated floor", coat, range(4, 7)),
         ("a coated metal floor", {**coat, "metallic": [1.0], "roughness": [0.4]}),
-        *((f"a woven floor, sample {index}", {"sheen": [0.9, 0.7, 0.5, 0.5], "rng": [12345, index, 0]}) for index in (3, 4, 5, 6)),
-        *((f"a brushed floor, sample {index}", {
-            "metallic": [1.0], "lobes": [0.0, 0.4, 0.8, 0.6], "rng": [12345, index, 0]}) for index in (3, 4)),
+        *drawn_by("a woven floor", woven, range(3, 7)),
+        *drawn_by("a brushed floor", brushed, range(3, 5)),
         ("a coated floor that glows", {**coat, "emissive": [2.0, 1.0, 0.5]}),
         ("a sun only the coat faces", {**coat, "normal": unit(0.1, 0.8, 0.7), "sun_l": unit(-0.2, 0.3, -0.9)}),
         ("the furnace's surface has no coat", {**coat, "furnace": [1.0, 0.0, 0.5, 1.0]}),

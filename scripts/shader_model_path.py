@@ -311,7 +311,8 @@ def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.Pat
                probe: bool) -> tuple[Vec, se.PathRng, bool, Vec, Vec]:
     """The radiance, the rng after it, the depth probe's hit and position, and what the first surface reflects."""
     probing, ray = probe, camera
-    depth_hit, depth_position, reflects = False, Vec(*ZERO), Vec(1.0, 1.0, 1.0)
+    depth_hit, depth_position = False, Vec(*ZERO)
+    reflected: list[Vec] = []
     throughput, radiance, bounce = Vec(1.0, 1.0, 1.0), Vec(*ZERO), 0
     while probing or bounce < max_bounces:
         if not probing:
@@ -341,9 +342,8 @@ def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.Pat
             s = replace(s, normal=s.face_normal)
         lit, rng = next_event(scene, s, v, throughput, fog, rng)
         layers, energy = la.layers_toward(s.layers, s.normal, v, s.roughness)
-        if bounce == 0:
-            mirrored = la.layered_albedo(hit_reflectance(s).xyz, layers)
-            reflects = sd.albedo(s.albedo * la.layers_transmission(layers), s.metallic, mirrored, fog.left)
+        mirrored = la.layered_albedo(hit_reflectance(s).xyz, layers)
+        reflected.append(sd.albedo(s.albedo * la.layers_transmission(layers), s.metallic, mirrored, fog.left))
         radiance = radiance + throughput * (s.emissive * la.coat_transmission(layers)) + lit
         direction, weight, rng = la.layered_bounce(
             Surface(s.normal, v, Vec(*ZERO), s.albedo, s.metallic, s.roughness, hit_reflectance(s)), s.face_normal,
@@ -353,4 +353,5 @@ def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.Pat
         throughput = throughput * weight
         ray = Segment(s.position + s.face_normal * TRACE_SURFACE_OFFSET, Real(TRACE_TMIN), direction, Real(TRACE_TMAX))
         bounce += 1
-    return radiance, rng, depth_hit, depth_position, reflects
+    # A path that ends at once met light of its own.
+    return radiance, rng, depth_hit, depth_position, [*reflected, Vec(1.0, 1.0, 1.0)][0]

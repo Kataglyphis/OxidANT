@@ -1,7 +1,18 @@
 """sheen's cases and evaluation for generate-shader-vectors.py."""
 import shader_model as sm
 import shader_model_sheen as ss
-from shader_vector_format import CHAINED, Draw, Module, Values, flat, merged, one, out, ports, unit
+from shader_vector_format import (
+    CHAINED,
+    Draw,
+    Module,
+    Values,
+    flat,
+    merged,
+    one,
+    out,
+    ports,
+    unit,
+)
 
 
 def evaluate_sheen(i: Values) -> dict[str, list[float]]:
