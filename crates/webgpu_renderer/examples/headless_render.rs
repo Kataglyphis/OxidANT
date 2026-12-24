@@ -7,18 +7,24 @@
 //!   angles (yaw -90 looks along -Z, pitch above the horizon), instead of the orbit around the origin;
 //! - `--fov DEG --near N --far F`: the projection;
 //! - `--skybox DIR`: the six cube faces in DIR as the sky and the image-based light, as the app loads them;
+//! - `--lut FILE.cube`: a colour table that grades the picture;
+//! - `--open-sky`: light every place as if nothing in the scene hid the sky from it;
+//! - `--shadow-distance D`: how far from the camera the raster paths' sun shadows reach;
 //! - `--atmosphere HAZE`: the sky computed from the air instead, 1 being a clear day's haze;
+//! - `--distance KM`: how many kilometres of that air the scene's size stands for;
 //! - `--fog DENSITY`: height fog that hides this share of what stands a scene's size away;
 //! - `--sun X,Y,Z --sun-size DEG`: the direction towards the Sun and how wide it looks;
 //! - `--plain-post`: bloom, SSAO, dither and FXAA off and a fixed exposure of 0 EV;
 //! - `--mode forward|deferred|raytraced|pathtraced`: how the scene is drawn, forward by default;
 //! - `--samples N --bounces N`: a path-traced pixel's paths, over as many frames as they take, and their longest length;
+//! - `--denoise`: filter a path-traced picture along its surfaces;
 //! - `--temporal N`: temporal anti-aliasing over N frames from one place, in place of FXAA.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use glam::Vec3;
+use kataglyphis_assets::color_lut::ColorLut;
 use kataglyphis_assets::hdr_export::encode_hdr;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 use kataglyphis_render_core::fog::FogSettings;
@@ -66,7 +72,11 @@ struct Options {
     near: Option<f32>,
     far: Option<f32>,
     skybox: Option<String>,
+    lut: Option<String>,
+    open_sky: bool,
+    shadow_distance: Option<f32>,
     atmosphere: Option<f32>,
+    distance: Option<f32>,
     fog: Option<f32>,
     sun: Option<Vec3>,
     sun_size: Option<f32>,
@@ -74,6 +84,7 @@ struct Options {
     mode: Mode,
     samples: Option<u32>,
     bounces: Option<u32>,
+    denoise: bool,
     temporal: Option<u32>,
 }
 
@@ -121,7 +132,16 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Optio
                 options.skybox =
                     Some(dir.ok_or_else(|| anyhow::anyhow!("--skybox needs a value"))?);
             }
+            "--lut" => {
+                let file = args.next();
+                options.lut = Some(file.ok_or_else(|| anyhow::anyhow!("--lut needs a value"))?);
+            }
+            "--open-sky" => options.open_sky = true,
+            "--shadow-distance" => {
+                options.shadow_distance = Some(number("--shadow-distance", args.next())?);
+            }
             "--atmosphere" => options.atmosphere = Some(number("--atmosphere", args.next())?),
+            "--distance" => options.distance = Some(number("--distance", args.next())?),
             "--fog" => options.fog = Some(number("--fog", args.next())?),
             "--sun" => options.sun = Some(triple("--sun", args.next())?),
             "--sun-size" => options.sun_size = Some(number("--sun-size", args.next())?),
@@ -129,6 +149,7 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Optio
             "--mode" => options.mode = Mode::parse(&args.next().unwrap_or_default())?,
             "--samples" => options.samples = Some(count("--samples", args.next())?),
             "--bounces" => options.bounces = Some(count("--bounces", args.next())?),
+            "--denoise" => options.denoise = true,
             "--temporal" => options.temporal = Some(count("--temporal", args.next())?),
             flag if flag.starts_with("--") => anyhow::bail!("unknown option {flag}"),
             _ => options.positional.push(arg),
@@ -182,10 +203,15 @@ fn apply_look(
         renderer.set_skybox(gpu, &faces);
         renderer.set_environment(gpu, &EquirectImage::from_cubemap(&faces, 256, 128));
     }
+    if let Some(file) = &options.lut {
+        let table = ColorLut::load(std::path::Path::new(file))?;
+        renderer.set_color_table(gpu, Some(&table));
+    }
     if let Some(haze) = options.atmosphere {
         renderer.atmosphere = AtmosphereSettings {
             enabled: true,
             haze,
+            distance: options.distance.unwrap_or_default(),
         };
     }
     if let Some(density) = options.fog {
@@ -217,14 +243,22 @@ fn split_samples(samples: u32) -> (u32, u32) {
     (samples.div_ceil(per_frame), per_frame)
 }
 
-/// The mode's switches; a traced one also builds the traced scene, so the first frame already traces.
+/// The mode's switches; the scene's sky visibility or, for a traced mode, the traced scene, so the first frame holds it.
 /// Returns the frames to draw.
 fn apply_mode(
     renderer: &mut ForwardRenderer,
     gpu: &GpuContext,
     options: &Options,
-    scene: CpuScene,
+    scene: Arc<CpuScene>,
 ) -> anyhow::Result<u32> {
+    renderer.sky_visibility = !options.open_sky;
+    if let Some(distance) = options.shadow_distance {
+        renderer.shadows.distance = distance;
+    }
+    if options.mode != Mode::PathTraced {
+        renderer.set_sky_visibility_source(Arc::clone(&scene));
+        renderer.finish_sky_visibility(gpu, Duration::from_secs(600));
+    }
     renderer.raster_path = match options.mode {
         Mode::Deferred => RasterPath::Deferred,
         _ => RasterPath::Forward,
@@ -240,9 +274,10 @@ fn apply_mode(
     renderer.trace_settings = TraceSettings {
         samples_per_pixel,
         max_bounces: options.bounces.unwrap_or(defaults.max_bounces),
+        denoise: options.denoise,
         ..defaults
     };
-    renderer.set_trace_source(Arc::new(scene));
+    renderer.set_trace_source(scene);
     let built = renderer
         .tracer_mut()
         .finish_build(gpu, Duration::from_secs(600));
@@ -296,8 +331,8 @@ fn main() -> anyhow::Result<()> {
         renderer.set_animation_time(0.0);
     }
     apply_look(&mut renderer, &gpu, &options)?;
-    let frames =
-        apply_mode(&mut renderer, &gpu, &options, scene)?.max(options.temporal.unwrap_or(1));
+    let frames = apply_mode(&mut renderer, &gpu, &options, Arc::new(scene))?
+        .max(options.temporal.unwrap_or(1));
 
     let camera = camera_of(&options);
     let mut pixels = renderer.render_to_pixels(&gpu, width, height, &camera)?;
@@ -339,6 +374,12 @@ mod tests {
     fn the_sky_the_fog_and_the_sun_parse() {
         let options = parse(&["--atmosphere", "2", "--sun", "1,0.2,0", "--sun-size", "5"]).unwrap();
         assert_eq!(options.atmosphere, Some(2.0));
+        assert_eq!(
+            parse(&["--lut", "x.cube"]).unwrap().lut.as_deref(),
+            Some("x.cube")
+        );
+        assert!(parse(&["--lut"]).is_err());
+        assert_eq!(parse(&["--distance", "9"]).unwrap().distance, Some(9.0));
         assert_eq!(parse(&["--fog", "0.5"]).unwrap().fog, Some(0.5));
         assert_eq!(options.sun, Some(Vec3::new(1.0, 0.2, 0.0)));
         assert_eq!(options.sun_size, Some(5.0));
@@ -363,6 +404,7 @@ mod tests {
         assert_eq!(split_samples(1000), (16, 64), "rounded up to whole frames");
         assert_eq!(parse(&[]).unwrap().mode, Mode::Forward);
         assert_eq!(parse(&["--temporal", "64"]).unwrap().temporal, Some(64));
+        assert!(parse(&["--denoise"]).unwrap().denoise && !parse(&[]).unwrap().denoise);
         for bad in [["--mode", "raster"], ["--samples", "0"], ["--bounces", "x"]] {
             assert!(parse(&bad).is_err(), "{bad:?} parsed");
         }

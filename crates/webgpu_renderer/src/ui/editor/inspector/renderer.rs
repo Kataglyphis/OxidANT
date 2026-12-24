@@ -2,6 +2,7 @@
 //! controls, the WebGPU renderer's post and culling settings, then the adapter.
 
 use egui::{vec2, Button, Ui};
+use kataglyphis_render_core::hdr_display::{HdrSettings, PAPER_WHITE_RANGE, PEAK_RANGE};
 
 use super::super::menu_bar::RENDER_MODES;
 use super::super::render_mode::{mode_switch, pending_note};
@@ -72,7 +73,7 @@ fn render_scale(ui: &mut Ui, cx: &mut EditorContext<'_>) {
         property_row(
             ui,
             "Render scale",
-            Some("The scene's resolution against the viewport; the tonemap upsamples it"),
+            Some("The scene's resolution against the viewport; temporal AA fills it up, else the tonemap does"),
             |ui| ui.add(FillSlider::new(&mut scale.scale, RENDER_SCALE_RANGE).decimals(2)),
         );
     });
@@ -209,6 +210,12 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
                 ui.add(FillSlider::new(&mut settings.trace.clamp_sample, CLAMP_SAMPLE).decimals(1))
             },
         );
+        property_row(
+            ui,
+            "Denoise",
+            Some("Filters the picture along its surfaces while it holds few samples; a grown mean stays as it is"),
+            |ui| toggle(ui, &mut settings.trace.denoise),
+        );
         lens(ui, settings);
         property_row(
             ui,
@@ -272,28 +279,9 @@ fn save_hdr(ui: &mut Ui, cx: &EditorContext<'_>) -> bool {
     .clicked()
 }
 
-fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
-    section_header(ui, "POST", None);
-    let settings = &mut *cx.settings;
-    property_row(ui, "Bloom", None, |ui| {
-        ui.add(FillSlider::new(&mut settings.bloom_strength, 0.0..=2.0).decimals(2))
-    });
-    property_row(
-        ui,
-        "SSAO",
-        Some("Ambient occlusion strength; 0 turns it off"),
-        |ui| ui.add(FillSlider::new(&mut settings.ssao_strength, 0.0..=1.0).decimals(2)),
-    );
-    enabled_ui(ui, settings.ssao_strength > 0.0, |ui| {
-        property_row(
-            ui,
-            "SSAO radius",
-            Some("How far away an occluder still darkens a surface, in scene units"),
-            |ui| ui.add(FillSlider::new(&mut settings.ssao_radius, 0.1..=5.0).decimals(2)),
-        );
-    });
+/// `adapted` is the EV auto exposure settled on, once a frame came back with it.
+fn exposure(ui: &mut Ui, settings: &mut RendererSettings, adapted: Option<f32>) {
     let auto = settings.auto_exposure;
-    let adapted = cx.stats.adapted_ev;
     enabled_ui(ui, !auto, |ui| {
         property_row(
             ui,
@@ -330,6 +318,29 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             },
         );
     });
+}
+
+fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
+    section_header(ui, "POST", None);
+    let settings = &mut *cx.settings;
+    property_row(ui, "Bloom", None, |ui| {
+        ui.add(FillSlider::new(&mut settings.bloom_strength, 0.0..=2.0).decimals(2))
+    });
+    property_row(
+        ui,
+        "SSAO",
+        Some("Ambient occlusion strength; 0 turns it off"),
+        |ui| ui.add(FillSlider::new(&mut settings.ssao_strength, 0.0..=1.0).decimals(2)),
+    );
+    enabled_ui(ui, settings.ssao_strength > 0.0, |ui| {
+        property_row(
+            ui,
+            "SSAO radius",
+            Some("How far away an occluder still darkens a surface, in scene units"),
+            |ui| ui.add(FillSlider::new(&mut settings.ssao_radius, 0.1..=5.0).decimals(2)),
+        );
+    });
+    exposure(ui, settings, cx.stats.adapted_ev);
     let mut tonemapper = Tonemapper::ALL
         .iter()
         .position(|pick| *pick == settings.tonemapper)
@@ -347,6 +358,41 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
         Some("Breaks the bands of an 8-bit gradient with under half a code of noise"),
         |ui| toggle(ui, &mut settings.dither),
     );
+    enabled_ui(ui, cx.stats.color_table, |ui| {
+        property_row(
+            ui,
+            "Grade",
+            Some("How much of the colour table's grade shows; KATAGLYPHIS_COLOR_LUT names its .cube file"),
+            |ui| ui.add(FillSlider::new(&mut settings.color_table_strength, 0.0..=1.0).decimals(2)),
+        )
+    });
+    hdr(ui, &mut settings.hdr, cx.device.hdr);
+}
+
+/// Shown on a surface without HDR too, greyed, so the rows' places do not depend on the display.
+fn hdr(ui: &mut Ui, hdr: &mut HdrSettings, offered: bool) {
+    enabled_ui(ui, offered, |ui| {
+        property_row(
+            ui,
+            "HDR",
+            Some("Shows highlights brighter than white, where the display and the system's HDR mode offer it"),
+            |ui| toggle(ui, &mut hdr.enabled),
+        );
+    });
+    enabled_ui(ui, offered && hdr.enabled, |ui| {
+        property_row(
+            ui,
+            "Paper white",
+            Some("How bright white and the editor show, in nits"),
+            |ui| ui.add(FillSlider::new(&mut hdr.paper_white, PAPER_WHITE_RANGE).decimals(0)),
+        );
+        property_row(
+            ui,
+            "Peak",
+            Some("The brightest the display shows, in nits"),
+            |ui| ui.add(FillSlider::new(&mut hdr.peak, PEAK_RANGE).decimals(0)),
+        );
+    });
 }
 
 fn culling(ui: &mut Ui, cx: &mut EditorContext<'_>) {

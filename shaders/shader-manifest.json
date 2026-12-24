@@ -19,6 +19,24 @@
       ]
     },
     {
+      "_comment": "The picture and the editor onto an HDR surface: WGSL for Rust/WebGPU, SPIR-V of fs_main for BeschleunigerBallett.",
+      "file": "hdr_present/hdr_present.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "hdr_present/hdr_present.slang",
+      "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
       "_comment": "FXAA after the tonemap: WGSL for Rust/WebGPU; fs_main's SPIR-V is BeschleunigerBallett's, guarded here.",
       "file": "fxaa/fxaa.slang",
       "entry": "vs_main",
@@ -678,6 +696,42 @@
       ]
     },
     {
+      "file": "tests/color_lut_test.slang",
+      "entry": "color_lut_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/hdr_display_test.slang",
+      "entry": "hdr_display_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/sky_visibility_test.slang",
+      "entry": "sky_visibility_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/denoise_test.slang",
+      "entry": "denoise_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/contact_shadow_test.slang",
       "entry": "contact_shadow_test_main",
       "stage": "compute",
@@ -861,6 +915,32 @@
       "targets": [
         "wgsl"
       ]
+    },
+    {
+      "file": "tracer/trace_resolve.slang",
+      "entry": "fs_denoised",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tracer/denoise_passes.slang",
+      "entry": "cs_join",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tracer/denoise_passes.slang",
+      "entry": "cs_filter",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
     }
   ],
   "wgslMap": [
@@ -925,6 +1005,11 @@
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {
+      "src": "hdr_present/hdr_present.slang",
+      "out": "hdr_present.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
       "src": "fxaa/fxaa.slang",
       "out": "fxaa.wgsl",
       "dst": "crates/webgpu_renderer/src/shaders"
@@ -972,6 +1057,11 @@
     {
       "src": "tracer/trace_resolve.slang",
       "out": "trace_resolve.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "tracer/denoise_passes.slang",
+      "out": "denoise_passes.wgsl",
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {
@@ -1067,6 +1157,26 @@
     {
       "src": "tests/specular_aa_test.slang",
       "out": "specular_aa_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/color_lut_test.slang",
+      "out": "color_lut_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/hdr_display_test.slang",
+      "out": "hdr_display_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/sky_visibility_test.slang",
+      "out": "sky_visibility_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/denoise_test.slang",
+      "out": "denoise_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

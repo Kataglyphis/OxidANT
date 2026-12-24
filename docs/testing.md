@@ -92,9 +92,8 @@ on `third_party/ModelANT/contracts/fixtures/two_cats.jpg` with ORT on the CPU pr
 ORT CPU result with the hub's `third_party/ANTfrastructure/shared/python/compare_detector_parity.py` (IoU at least 0.90,
 score difference at most 0.05). Each ORT run's profile must name its provider through the hub's
 `verify_ort_profile.py`, so an XNNPACK request that ran on the CPU provider fails. A DNNL run may
-fail only with `ProviderUnavailable: DnnlExecutionProvider` (arm64, and amd64 while `:latest`
-lacks `libdnnl.so.3`). `crates/inference/tests/cpu_accelerators.rs` checks the same providers
-in-process and that a missing GPU provider is `ProviderUnavailable`. `plugin_ep.rs` runs AMD's
+fail only with `ProviderUnavailable: DnnlExecutionProvider` (arm64; an x86_64 `:latest` runs it).
+`crates/inference/tests/cpu_accelerators.rs` checks the same providers in-process, on Windows x86_64 too, and that a missing GPU provider is `ProviderUnavailable`. `plugin_ep.rs` runs AMD's
 plugin path where it cannot run, against the image's ONNX Runtime: no module, a file that does
 not load, and (on arm64, with Qualcomm's module as the stand-in) a module that registers and
 lists no device. Each makes a named `migraphx` fail with `ProviderUnavailable: MIGraphX` and
@@ -177,7 +176,7 @@ own Rust root and Dart output, so neither repository carries a second copy.
    `flutter_rust_bridge` pin must equal it.
 2. Full cross-target `cargo metadata --locked` must succeed. The generator reads every target's
    dependencies and silently writes the Dart loader stem `UNKNOWN` when that fails.
-3. cargo-expand 1.0.127 is installed from its checksummed crate when another version is found;
+3. cargo-expand 1.0.129 is installed from its checksummed crate when another version is found;
    the generator would otherwise install whatever is newest.
 4. Both sides are regenerated, the Dart side into a temporary package named `omni_accelerant`:
    that name prefixes every exported Rust symbol.
@@ -415,7 +414,11 @@ Some tests pin code by its text. Update them in the change that moves the code:
   error) in `crates/esp32-protocol/tests/framing.rs`; and on `load_flat`, the glTF loader
   BeschleunigerBallett's engine calls, over mutated copies of ten self-contained renderer
   assets (512 per run, `crates/assets/tests/flat.rs`), and in a second property over the five meshopt fixtures
-  below: a mutant is an error or consistent arrays. There is no `cargo-fuzz`/libFuzzer target.
+  below: a mutant is an error or consistent arrays. Another one mutates `instanced_props.gltf`, its meshes shared or copied. There is no `cargo-fuzz`/libFuzzer target.
+- Instancing: `instanced_props.gltf` has `EXT_mesh_gpu_instancing` nodes, still and under a clip, and meshes that two
+  nodes use. `copied_props.gltf` is its twin, whose every copy is a node and a mesh of its own. Both loaders must draw the
+  two alike (`crates/assets/tests/instancing.rs`), and so must every mode of the renderer
+  (`crates/webgpu_renderer/tests/animation.rs`). Change one of the files only together with the other.
 - `EXT_` and `KHR_meshopt_compression`: `crates/assets/tests/meshopt.rs` reads gltfpack 1.3's output, built from
   `meshoptimizer-1.3.tar.gz` (SHA-256 `d50a0b5e1323ba4379cdb32f89436c20652b7393445f8e18c88ae64445b67b77`) with
   `-ffp-contract=off`, next to its original: `gltfpack -i cube.gltf -o cube_meshopt.glb -noq -kv -c`,
@@ -516,8 +519,8 @@ The lane's build and run sequence is in [ci.md](ci.md#lanes).
 provider and `chat` through `crates/text` in the CI image, against `perf/baseline-<cpu>.json`:
 hub `third_party/ANTfrastructure/docs/fleet-health.md` § perf-host. `detect-latency --image FILE --runs N` prints warm p50 and p95
 as one JSON line, or `not_collected` for a provider the runtime cannot load. It is not run in CI, whose
-hosted wall time varies too much to grade. It grades two-cats p50 and p95 per CPU provider (CPU, XNNPACK;
-DNNL reports `not_collected` while the image lacks `libdnnl.so.3`), and SmolLM2-135M's time to first token
+hosted wall time varies too much to grade. It grades two-cats p50 and p95 per CPU provider (CPU, XNNPACK
+and, on x86_64, DNNL; `not_collected` elsewhere), and SmolLM2-135M's time to first token
 and decode rate. It refuses a dirty tree, a loaded host or a running image chain, so run it as a
 `systemd-run --user` unit. `--update-baseline` rewrites the baseline. On a host under 12 GB RAM the setup links the CLI with thin LTO and 16
 codegen units: the release profile's fat-LTO link needs more than 6 GB, and that host's figures go to its

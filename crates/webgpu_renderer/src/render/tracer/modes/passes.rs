@@ -1,9 +1,12 @@
 //! The traced modes on the GPU: both kernels, the accumulation they write, and the resolve into the HDR target.
 
+use kataglyphis_render_core::denoise::PICTURES as DENOISE_PICTURES;
+
+use super::denoise::{DenoiseFrame, DenoiseTargets, Denoiser};
 use super::dispatch::TraceDispatch;
 use crate::context::GpuContext;
 use crate::render::clouds::CloudParams;
-use crate::render::forward::{DEPTH_FORMAT, HDR_FORMAT};
+use crate::render::forward::{SkyVisibilityGrid, DEPTH_FORMAT, HDR_FORMAT};
 use crate::render::gpu_timing::PassScope;
 use crate::render::pipeline_desc;
 use crate::render::tracer::gpu::{TraceGpuScene, TRACE_SCENE_GROUP};
@@ -22,7 +25,7 @@ const INITIAL_TILE_SLOTS: usize = 64;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct TraceFrameUniforms {
-    /// Width, height, the path tracer's bounce cap, unused.
+    /// Width, height, the path tracer's bounce cap, `DenoiseView::stream` when the denoiser wants its means, else 0.
     pub size: [u32; 4],
     pub inv_view_proj: [[f32; 4]; 4],
     /// Towards the sun, unit length; w is the sky's sun-disk intensity.
@@ -46,6 +49,8 @@ pub struct TraceFrameUniforms {
     /// The clouds as the cloud march packs them, which `cloud_unpack` reads in the shader.
     pub cloud_params: CloudParams,
     pub fog: FogParams,
+    /// Where the raster's sky visibility lies; the path tracer finds what hides the sky itself.
+    pub seen: SkyVisibilityGrid,
 }
 
 /// `TraceTile` in `trace_shading.slang`: one dispatch's tile and samples.
@@ -100,6 +105,8 @@ pub struct TraceLights<'a> {
     pub sky_view: &'a wgpu::TextureView,
     /// The share of the sun's light that reaches the fog, or a stand-in while its reach is 0.
     pub fog_volume: &'a wgpu::TextureView,
+    /// How much sky each place sees, or a texel the uniforms' empty grid keeps unread.
+    pub sky_visibility: &'a wgpu::TextureView,
     /// The cells the path tracer draws the sky by, or a 1x1 stand-in while there are none.
     pub sky_table: &'a wgpu::TextureView,
 }
@@ -111,6 +118,8 @@ pub struct TracedFrame<'a> {
     pub lights: TraceLights<'a>,
     pub uniforms: TraceFrameUniforms,
     pub dispatches: &'a [TraceDispatch],
+    /// Filters the path tracer's mean before the resolve shows it.
+    pub denoise: Option<DenoiseFrame>,
 }
 
 /// The HDR and single-sample depth targets the resolve writes, and what draws against that depth after it.
@@ -125,6 +134,7 @@ pub struct TraceResolve<'a> {
 pub struct TracedSources<'a> {
     pub traced: &'a str,
     pub resolve: &'a str,
+    pub denoise: &'a str,
 }
 
 impl TracedSources<'static> {
@@ -132,14 +142,16 @@ impl TracedSources<'static> {
         Self {
             traced: include_str!("../../../shaders/traced.wgsl"),
             resolve: include_str!("../../../shaders/trace_resolve.wgsl"),
+            denoise: include_str!("../../../shaders/denoise_passes.wgsl"),
         }
     }
 }
 
-/// One running mean per pixel of an output.
+/// One running mean per pixel of an output, and what the denoiser keeps beside it.
 pub struct AccumulationBuffer {
     size: (u32, u32),
     buffer: wgpu::Buffer,
+    denoise: Option<DenoiseTargets>,
 }
 
 /// The accumulation the frames add to and the groups that bind it.
@@ -147,6 +159,7 @@ struct Target {
     accumulation: AccumulationBuffer,
     kernel_group: wgpu::BindGroup,
     resolve_group: wgpu::BindGroup,
+    denoised_group: Option<wgpu::BindGroup>,
 }
 
 /// The per-dispatch uniforms, one slot per dispatch at the device's offset alignment.
@@ -223,8 +236,13 @@ impl Kernels {
 pub struct TracedPasses {
     kernels: Kernels,
     resolve: wgpu::RenderPipeline,
+    denoised_resolve: wgpu::RenderPipeline,
+    denoiser: Denoiser,
+    /// Whether the last frame's mean went through the denoiser.
+    denoised: bool,
     kernel_layout: wgpu::BindGroupLayout,
     resolve_layout: wgpu::BindGroupLayout,
+    denoised_layout: wgpu::BindGroupLayout,
     lights_layout: wgpu::BindGroupLayout,
     /// The last frame's lights group, kept with the pass that binds it.
     lights_group: Option<wgpu::BindGroup>,
@@ -265,22 +283,33 @@ impl TracedPasses {
                 bind_layout::dynamic_uniform(2, compute, tile_size),
             ],
         });
-        let resolve_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("traced_resolve_layout"),
-            entries: &[
-                bind_layout::uniform(0, wgpu::ShaderStages::FRAGMENT),
-                bind_layout::storage_buffer(1, wgpu::ShaderStages::FRAGMENT, true),
-            ],
-        });
+        let fragment = wgpu::ShaderStages::FRAGMENT;
+        let resolve_layout = |buffers: u32| {
+            let mut entries = vec![bind_layout::uniform(0, fragment)];
+            entries.extend((1..=buffers).map(|i| bind_layout::storage_buffer(i, fragment, true)));
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("traced_resolve_layout"),
+                entries: &entries,
+            })
+        };
+        let (resolve_layout, denoised_layout) = (resolve_layout(1), resolve_layout(2));
         let stride = tile_size.next_multiple_of(u64::from(
             device.limits().min_uniform_buffer_offset_alignment,
         ));
         let lights_layout = create_lights_layout(device);
         Self {
             kernels: Kernels::new(device, (&kernel_layout, &lights_layout), sources.traced),
-            resolve: create_resolve(device, &resolve_layout, sources.resolve),
+            resolve: create_resolve(device, (&resolve_layout, "fs_main"), sources.resolve),
+            denoised_resolve: create_resolve(
+                device,
+                (&denoised_layout, "fs_denoised"),
+                sources.resolve,
+            ),
+            denoiser: Denoiser::new(device, sources.denoise),
+            denoised: false,
             kernel_layout,
             resolve_layout,
+            denoised_layout,
             lights_layout,
             lights_group: None,
             frame: buffer_desc::uniform(
@@ -303,14 +332,31 @@ impl TracedPasses {
         scope: PassScope<'_>,
     ) -> Result<(), String> {
         let size = (frame.uniforms.size[0], frame.uniforms.size[1]);
-        self.prepare(gpu, size, frame.dispatches.len())?;
+        self.prepare(gpu, size, frame.dispatches.len(), frame.denoise.is_some())?;
         self.kernels.compile(&gpu.device, frame.kernel);
         gpu.queue
             .write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame.uniforms));
         self.tiles.write(gpu, frame.dispatches);
         self.lights_group = Some(self.bind_lights(&gpu.device, frame.lights));
         self.encode_kernel(encoder, frame, scope);
+        self.encode_denoise(gpu, encoder, frame.denoise.as_ref());
         Ok(())
+    }
+
+    /// The mean's way through the denoiser, for the resolve to show.
+    fn encode_denoise(
+        &mut self,
+        gpu: &GpuContext,
+        encoder: &mut wgpu::CommandEncoder,
+        frame: Option<&DenoiseFrame>,
+    ) {
+        let accumulation = self.target.as_ref().map(|target| &target.accumulation);
+        let targets = accumulation.and_then(|a| Some((a.size, a.denoise.as_ref()?)));
+        self.denoised = false;
+        if let (Some(frame), Some((size, targets))) = (frame, targets) {
+            self.denoiser.encode(gpu, encoder, targets, size, frame);
+            self.denoised = true;
+        }
     }
 
     /// Every dispatch in one compute pass; each binds its tile slot at its own offset.
@@ -345,17 +391,39 @@ impl TracedPasses {
         gpu: &GpuContext,
         size: (u32, u32),
         dispatches: usize,
+        denoises: bool,
     ) -> Result<(), String> {
         let grown = self.tiles.reserve(&gpu.device, dispatches);
-        let fits = |target: &Target| target.accumulation.size == size;
+        let fits = |target: &Target| {
+            target.accumulation.size == size && target.accumulation.denoise.is_some() == denoises
+        };
         if grown || !self.target.as_ref().is_some_and(fits) {
             let accumulation = match self.target.take().filter(fits) {
                 Some(target) => target.accumulation,
-                None => create_accumulation(&gpu.device, size)?,
+                None => self.create_accumulation(&gpu.device, size, denoises)?,
             };
             self.target = Some(self.bind(&gpu.device, accumulation));
         }
         Ok(())
+    }
+
+    /// The accumulation of an output, or why this device cannot bind one that large.
+    fn create_accumulation(
+        &self,
+        device: &wgpu::Device,
+        size: (u32, u32),
+        denoises: bool,
+    ) -> Result<AccumulationBuffer, String> {
+        let pictures = if denoises { DENOISE_PICTURES } else { 1 };
+        let bytes = accumulation_bytes(size, pictures, accumulation_limit(&device.limits()))?;
+        let buffer = buffer_desc::storage_src(device, "traced_accumulation", bytes.max(16));
+        let pixels = u64::from(size.0) * u64::from(size.1);
+        let denoise = denoises.then(|| self.denoiser.targets(device, &buffer, pixels));
+        Ok(AccumulationBuffer {
+            size,
+            buffer,
+            denoise,
+        })
     }
 
     /// Sets the accumulation aside for `other`, one this returned earlier: the groups bind the tile slots of today.
@@ -383,6 +451,7 @@ impl TracedPasses {
                 buffer_entry(6, wgpu::BindingResource::TextureView(lights.cloud_shadow)),
                 buffer_entry(7, wgpu::BindingResource::TextureView(lights.sky_view)),
                 buffer_entry(8, wgpu::BindingResource::TextureView(lights.fog_volume)),
+                buffer_entry(9, wgpu::BindingResource::TextureView(lights.sky_visibility)),
                 buffer_entry(10, wgpu::BindingResource::TextureView(lights.sky_table)),
             ],
         })
@@ -411,10 +480,22 @@ impl TracedPasses {
                 buffer_entry(1, accumulation.buffer.as_entire_binding()),
             ],
         });
+        let denoised_group = accumulation.denoise.as_ref().map(|denoise| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("traced_denoised_group"),
+                layout: &self.denoised_layout,
+                entries: &[
+                    buffer_entry(0, self.frame.as_entire_binding()),
+                    buffer_entry(1, accumulation.buffer.as_entire_binding()),
+                    buffer_entry(2, denoise.light().as_entire_binding()),
+                ],
+            })
+        });
         Target {
             accumulation,
             kernel_group,
             resolve_group,
+            denoised_group,
         }
     }
 
@@ -450,8 +531,12 @@ impl TracedPasses {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(&self.resolve);
-        pass.set_bind_group(0, &target.resolve_group, &[]);
+        let denoised = target.denoised_group.as_ref().filter(|_| self.denoised);
+        let (pipeline, group) = denoised.map_or((&self.resolve, &target.resolve_group), |group| {
+            (&self.denoised_resolve, group)
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
         if let Some(draw) = frame.after_resolve {
             draw(&mut pass);
@@ -496,25 +581,19 @@ pub fn accumulation_limit(limits: &wgpu::Limits) -> u64 {
         .min(limits.max_buffer_size)
 }
 
-/// The bytes a `width` x `height` accumulation takes, or why `limit` cannot hold it.
-pub fn accumulation_bytes((width, height): (u32, u32), limit: u64) -> Result<u64, String> {
-    let bytes = u64::from(width) * u64::from(height) * 16;
+/// The bytes `pictures` accumulations of `width` x `height` take, or why `limit` cannot hold them.
+pub fn accumulation_bytes(
+    (width, height): (u32, u32),
+    pictures: u64,
+    limit: u64,
+) -> Result<u64, String> {
+    let bytes = u64::from(width) * u64::from(height) * 16 * pictures;
     if bytes > limit {
         return Err(format!(
             "a {width} x {height} accumulation needs {bytes} bytes, past this device's {limit}"
         ));
     }
     Ok(bytes)
-}
-
-/// The accumulation of an output, or why this device cannot bind one that large.
-fn create_accumulation(
-    device: &wgpu::Device,
-    size: (u32, u32),
-) -> Result<AccumulationBuffer, String> {
-    let bytes = accumulation_bytes(size, accumulation_limit(&device.limits()))?;
-    let buffer = buffer_desc::storage_src(device, "traced_accumulation", bytes.max(16));
-    Ok(AccumulationBuffer { size, buffer })
 }
 
 fn buffer_entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEntry<'_> {
@@ -546,6 +625,7 @@ fn create_lights_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             bind_layout::texture_2d(6, compute, false),
             bind_layout::texture_2d(7, compute, false),
             texture(8, wgpu::TextureViewDimension::D3),
+            texture(9, wgpu::TextureViewDimension::D3),
             bind_layout::texture_2d(10, compute, false),
         ],
     })
@@ -554,7 +634,7 @@ fn create_lights_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
 /// A full-screen copy that writes every pixel's depth too, so it tests nothing and always writes.
 fn create_resolve(
     device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
+    (layout, fragment): (&wgpu::BindGroupLayout, &str),
     wgsl: &str,
 ) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -574,7 +654,7 @@ fn create_resolve(
         },
         fragment: Some(wgpu::FragmentState {
             module: &module,
-            entry_point: Some("fs_main"),
+            entry_point: Some(fragment),
             targets: &[Some(wgpu::ColorTargetState {
                 format: HDR_FORMAT,
                 blend: None,
@@ -616,7 +696,8 @@ mod wgsl_layout {
                 sky_ground,
                 cloud_shadow_gate,
                 cloud_params,
-                fog
+                fog,
+                seen
             }),
             &wgsl("traced.wgsl"),
             "TraceFrame_std140_0",

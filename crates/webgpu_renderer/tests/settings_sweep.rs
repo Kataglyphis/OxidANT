@@ -137,6 +137,7 @@ fn corner() -> RendererSettings {
         atmosphere: AtmosphereSettings {
             enabled: true,
             haze: 10.0,
+            distance: 50.0,
         },
         fog: FogSettings {
             enabled: true,
@@ -154,6 +155,7 @@ fn corner() -> RendererSettings {
             lens_radius: 0.0,
             focus_distance: 5.0,
             sample_sky: true,
+            denoise: true,
             furnace: None,
         },
         ..defaults
@@ -201,6 +203,7 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
         atmosphere: AtmosphereSettings {
             enabled: rng.pick(&[false, true]),
             haze: rng.unit() * 10.0,
+            distance: rng.pick(&[0.0, 1.0, 50.0]),
         },
         fog: FogSettings {
             enabled: rng.pick(&[false, true]),
@@ -234,6 +237,7 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
             lens_radius: rng.pick(&[0.0, 0.05, 1.0]),
             focus_distance: rng.pick(&[0.1, 5.0, 100.0]),
             sample_sky: rng.pick(&[true, false]),
+            denoise: rng.pick(&[false, true]),
             furnace: None,
         },
         ..defaults

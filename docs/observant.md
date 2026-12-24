@@ -17,6 +17,8 @@ curl -o cat.mp4 'localhost:8080/arrival.mp4?t=1791763273'  # one of the last fiv
 curl localhost:8080/settings                   # what the settings page can change
 curl -X POST -H 'content-type: application/json' -d '{"rotate": 270, "score": 0.5}' localhost:8080/settings
 curl -X POST -H 'content-type: application/json' -d '{"ignore": [[0.25, 0.75, 0.75, 1.0]]}' localhost:8080/settings  # "not a cat" here
+curl -X POST -H 'content-type: application/json' -d '{"device": "cpu"}' localhost:8080/settings  # run the model there
+curl localhost:8080/devices                    # what it can run on; the first call takes seconds with a GPU stack
 curl localhost:8080/visits                     # every visit of the last 30 days
 curl 'localhost:8080/summary?day=2026-11-04&tz=60'  # one local day's figures; no model runs
 curl -H 'content-type: application/json' -d '{"question": "How often today?", "tz_offset_min": 60}' localhost:8080/ask
@@ -132,9 +134,30 @@ the older `$KATAGLYPHIS_CATCAM_CONFIG`), else `/etc/omni-accelerant/observant.to
 flags on top. Unknown keys are errors, `--print-config` prints the effective set, and
 every earlier flag still works. `inference = "auto"` skips the model below 768 MiB of RAM
 (a 512 MB board; a 1 GB Pi 3 reports 905 MiB) or when it does not load. `--web-root`
-names OmniAccelerANT's web build, served on `:8080`. `width` must be a multiple of 8 and
+names OmniAccelerANT's web build, served on `:8080`. `device` (or `--device`) names what the
+model runs on ([§ The device](#the-device)). `width` must be a multiple of 8 and
 `height` even: GStreamer pads the rows of any other I420 width, and the service reads them
 tightly packed.
+
+### The device
+
+`device` is `"auto"` or a name `GET /devices` lists, such as `"cpu"`, `"directml"` or `"cuda:1"`
+([running.md](running.md#which-card-a-number-names)). `auto` follows the app's rule: `KATAGLYPHIS_ORT_DEVICE` when set,
+else DirectML then the CPU on Windows, and the CPU elsewhere.
+
+| The device | When it does not load |
+| --- | --- |
+| Named in the file or by `--device`, `inference = "on"` | The service stops with the error |
+| Named in the file or by `--device`, `inference = "auto"` | The log names it, and the camera streams without boxes |
+| Saved by the page | The model runs on `auto`, so a camera keeps detecting after a driver update breaks its GPU |
+| Picked on the page while the camera streams | The model stays where it runs |
+
+In the last two cases `GET /settings` keeps the chosen `device`, with the reason in `device_error`, and `/healthz` says it
+in `problem`. Picking the same device again tries it again.
+
+`GET /devices` answers `{"devices": [{"name", "kind", "adapter", "loads", "reason"}]}`. It probes each device with one
+kernel, once per start and only when asked. It is the page's own, like `/settings`: `peers` and `read_origins` cannot
+read it.
 
 OmniAccelerANT packages the service as a .deb, AppImage, flatpak, MSI and MSIX. How it
 picks the camera and paces the model, and the measurements behind both:
@@ -168,6 +191,17 @@ On Windows the service lists H.264 before the other codecs in its offer, and a v
 first one it knows: the Windows chain's VP8 reaches a viewer's decoder and never becomes a picture.
 Other systems keep webrtcsink's own order, VP8 first.
 
+## Windows encoders
+
+At each start webrtcsink opens and closes an encoder for every codec it may offer. NVIDIA's Media Foundation encoders
+can crash the process with `0xC0000005` right after such a close: work they queued runs on freed memory. Measured
+2026-12-24 on an RTX 2080 (driver 32.0.16.2147): 2 of 120 starts on a still image, both in `nvEncMFTH264x.dll` as a codec
+test ended, and one start with a webcam, in `nvEncMFThevcx.dll`.
+
+So `output.rs` ranks NVIDIA's `mfh264enc` last and takes its `mfh265enc` out; Windows' own H.264 encoder does the work.
+With both encoders switched off, 120 starts on the same image had no crash. GStreamer still opens NVIDIA's encoders
+once while it reads its plugins; no crash was seen there.
+
 ## The cat cam service
 
 `kataglyphis_observant` is one process doing everything an ObservANT board needs, so a
@@ -180,11 +214,15 @@ board runs it as one service unit. How to run and configure it:
   otherwise a CSI camera libcamera lists, then a UVC webcam (`v4l2src`, MJPEG only when
   it offers no raw format), then Media Foundation or kernel streaming on Windows. The
   Pi's `rp1-cfe`, `unicam` and ISP nodes never qualify. With no camera it streams a test
-  pattern and probes again every 30 s. A capture that ends, errors or delivers nothing
+  pattern and probes again every 30 s. The model rests on that pattern, once a visit that the lost
+  camera left open has ended; `--camera test` runs it. A capture that ends, errors or delivers nothing
   for 10 s is rebuilt with backoff, so an unplugged or late camera needs no restart.
 - **Probes start only the camera device providers** (`libcameraprovider`,
   `v4l2deviceprovider`, `mfdeviceprovider`, `ksdeviceprovider`); a device monitor would
   start every provider, NDI and PipeWire included, on each probe.
+  - **One after the other, until one lists the camera to use** (`camera::ask_providers`). So on Windows kernel
+    streaming is not loaded, and does not open the webcam, once Media Foundation lists it. A named kind (`mf`, `v4l2`)
+    asks its own provider alone.
   - **And only for the choice that needs them.** When `rpicam-hello` lists a camera, no
     provider starts: `libcameraprovider` loads the host's libcamera into the service,
     and on the test Pi (2026-10-05) that brought the host's abseil, TensorFlow Lite and
@@ -241,7 +279,7 @@ board runs it as one service unit. How to run and configure it:
 - **`/healthz` names what runs the model.** `backend` is `ort` or `tract` and
   `execution_provider` is `cpu`, `xnnpack` or another provider
   ([running.md](running.md#the-camera-gui-with-onnx-detection-wgpu)), both read from the
-  detector once, when the service starts; without a model (`inference` is false) both are
+  detector that runs now, so they follow a device picked on the page; without a model (`inference` is false) both are
   `null`. When ONNX Runtime cannot load, the detector logs one warning and runs on tract.
   The camera goes on detecting, slower, and `/healthz` says so for as long as it lasts:
   `ok: false` with `the model runs on tract, ONNX Runtime did not load: <ORT's reason>`.
@@ -299,6 +337,10 @@ board runs it as one service unit. How to run and configure it:
   event. `webrtcsink`'s `meta` keeps the name it started with. The frame caps say square
   pixels, so `videoscale` borders a quarter turn instead of stretching it; do not drop
   `pixel-aspect-ratio` from `frame::caps`.
+- **The page's `device` switches while the camera streams** (2026-12-24, `device::follow`). The inference thread loads the
+  new detector before it drops the old one, so for a moment both are in memory. It looks for a picked device every 500 ms
+  even when no frame comes. `device_switching` in `GET /settings` is true until it is done. A device picked while
+  no model runs is saved for the next start.
 - **Who may read a cat cam from another origin** (2026-10-14): only the origins in its
   `peers` or `read_origins` (2026-11-28), and only the reads (`web::handle`'s `reads`). The page's COOP/COEP stay, so a
   peer's pictures need `Cross-Origin-Resource-Policy: cross-origin` as well as CORS. Acting endpoints never get CORS headers; `own_page` still guards them.
@@ -333,7 +375,7 @@ board runs it as one service unit. How to run and configure it:
   arrival goes out, `/arrival.jpg` is set to the frame the model confirmed it on, boxes
   drawn. Logs name only the URL's origin: a Home Assistant webhook's path is its secret.
 - **The cat outlives a restart.** When systemd sets `$STATE_DIRECTORY` (the unit's
-  `StateDirectory=`), every arrival and departure writes `visits.json` (last seen, visits,
+  `StateDirectory=`; the first of its colon-separated folders, on Windows the whole value), every arrival and departure writes `visits.json` (last seen, visits,
   last score) and the arrival pictures there, each through a rename so a crash leaves no torn
   file, and the next start reads them back (a `cat.json` from before the rename too). Without
   it nothing is kept. Where no systemd provides it, the installer does: the Windows exe's
@@ -356,6 +398,9 @@ board runs it as one service unit. How to run and configure it:
     `No codec available for encoding stream video_0` on a fresh registry
     ([`docs/observant.md` § *A fresh registry and webrtcsink*](observant.md#a-fresh-registry-and-webrtcsink)).
   - On Linux the bundle's `observant` launcher does the same job, so `adopt` is a no-op there.
+  - `build.rs` gives the exe its icon and version resource, with the image's `llvm-rc`: product ObservANT, company
+    Kataglyphis, version `OBSERVANT_VERSION`. `OBSERVANT_ICON` names the ICO by absolute path, so a packager uses its
+    own logo without a copy here; without it the exe carries `images/logo.ico`.
   - OmniAccelerANT's [`Package-ObservANT.ps1`](https://github.com/Kataglyphis/OmniAccelerANT/blob/develop/scripts/windows/observant/Package-ObservANT.ps1) builds that folder
     and the MSI around it.
 - **Logs and exit:** it logs at info (`KATAGLYPHIS_LOG_LEVEL`) and quiets the signalling

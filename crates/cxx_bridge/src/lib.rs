@@ -1,8 +1,9 @@
 //! The cxx bridge BeschleunigerBallett's C++ engine calls; Corrosion's `corrosion_add_cxxbridge` generates its C++ half.
 //!
 //! One bridge file per area, each in the C++ namespace `kataglyphis::oxidant::<file stem>`: [`gltf`], [`settings`],
-//! [`render_scale`], [`quality`], [`camera`], [`animation`], [`cascades`], [`cloud_ambient`], [`skybox`], [`atmosphere`],
-//! [`frame_math`], [`temporal`], [`light_tiles`], [`reference`] and [`diagnostics`]. Every bridged function runs inside `guarded`, since
+//! [`render_scale`], [`quality`], [`camera`], [`animation`], [`cascades`], [`cloud_ambient`], [`color_lut`], [`skybox`],
+//! [`atmosphere`], [`frame_math`], [`temporal`], [`denoise`], [`light_tiles`], [`reference`] and [`diagnostics`]. Every
+//! bridged function runs inside `guarded`, since
 //! the engine builds without exceptions: the loader's calls return their errors as values, the others, which have none,
 //! their type's zero value on a panic (`nothing`); a path arrives as UTF-8 bytes. `contract.rs` holds every bridge file to
 //! that.
@@ -15,11 +16,14 @@ pub mod atmosphere;
 pub mod camera;
 pub mod cascades;
 pub mod cloud_ambient;
+pub mod color_lut;
 #[cfg(test)]
 mod contract;
+pub mod denoise;
 pub mod diagnostics;
 pub mod frame_math;
 pub mod gltf;
+pub mod hdr_display;
 pub mod light_tiles;
 pub mod quality;
 pub mod reference;

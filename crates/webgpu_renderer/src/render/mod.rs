@@ -12,6 +12,7 @@ pub mod fxaa;
 pub mod gpu_occlusion;
 pub mod gpu_timing;
 pub mod graph;
+pub mod hdr_present;
 pub mod histogram;
 pub mod ibl;
 pub mod lights;

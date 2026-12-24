@@ -3,6 +3,7 @@
 use glam::Vec4;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 use kataglyphis_render_core::fog::FogSettings;
+use kataglyphis_render_core::hdr_display::HdrSettings;
 use kataglyphis_render_core::sun::SunSettings;
 
 use crate::adapter::{self, AdapterClass, AdapterHint, AdapterIdentity};
@@ -33,9 +34,11 @@ pub struct RendererSettings {
     /// Degrees across.
     pub sun_angular_size: f32,
     pub ibl_intensity: f32,
+    pub sky_visibility: bool,
     pub bloom_strength: f32,
     pub tonemapper: Tonemapper,
     pub dither: bool,
+    pub color_table_strength: f32,
     pub ssao_strength: f32,
     pub ssao_radius: f32,
     pub exposure_ev: f32,
@@ -62,6 +65,8 @@ pub struct RendererSettings {
     pub reset_accumulation: bool,
     /// The surface's present mode, which [`GpuContext`] owns: [`crate::context::present_mode`].
     pub vsync: bool,
+    /// The surface's HDR, which [`GpuContext`] owns too and ignores where it has none.
+    pub hdr: HdrSettings,
 }
 
 impl Default for RendererSettings {
@@ -72,9 +77,11 @@ impl Default for RendererSettings {
             light_color_intensity: SunSettings::default().light_color_intensity(),
             sun_angular_size: SunSettings::default().angular_size,
             ibl_intensity: 1.0,
+            sky_visibility: kataglyphis_assets::sky_visibility::ON_BY_DEFAULT,
             bloom_strength: 0.6,
             tonemapper: Tonemapper::Aces,
             dither: true,
+            color_table_strength: 1.0,
             ssao_strength: 0.7,
             ssao_radius: 0.6,
             exposure_ev: 0.0,
@@ -98,6 +105,7 @@ impl Default for RendererSettings {
             trace: TraceSettings::default(),
             reset_accumulation: false,
             vsync: true,
+            hdr: HdrSettings::default(),
         }
     }
 }
@@ -109,9 +117,11 @@ impl RendererSettings {
             light_color_intensity: renderer.light_color_intensity,
             sun_angular_size: renderer.sun_angular_size,
             ibl_intensity: renderer.ibl_intensity,
+            sky_visibility: renderer.sky_visibility,
             bloom_strength: renderer.bloom_strength,
             tonemapper: renderer.tonemapper,
             dither: renderer.dither,
+            color_table_strength: renderer.color_table_strength,
             ssao_strength: renderer.ssao_strength,
             ssao_radius: renderer.ssao_radius,
             exposure_ev: renderer.exposure_ev,
@@ -135,6 +145,7 @@ impl RendererSettings {
             trace: renderer.trace_settings,
             reset_accumulation: false,
             vsync: gpu.vsync(),
+            hdr: gpu.hdr(),
         }
     }
 
@@ -143,9 +154,11 @@ impl RendererSettings {
         renderer.light_color_intensity = self.light_color_intensity;
         renderer.sun_angular_size = self.sun_angular_size;
         renderer.ibl_intensity = self.ibl_intensity;
+        renderer.sky_visibility = self.sky_visibility;
         renderer.bloom_strength = self.bloom_strength;
         renderer.tonemapper = self.tonemapper;
         renderer.dither = self.dither;
+        renderer.color_table_strength = self.color_table_strength;
         renderer.ssao_strength = self.ssao_strength;
         renderer.ssao_radius = self.ssao_radius;
         renderer.exposure_ev = self.exposure_ev;
@@ -171,6 +184,7 @@ impl RendererSettings {
             renderer.reset_accumulation();
         }
         gpu.set_vsync(self.vsync);
+        gpu.set_hdr(self.hdr.sanitized());
     }
 }
 
@@ -220,6 +234,8 @@ pub struct SceneStats {
     pub primitives: (u32, u32),
     /// A cube map is loaded, so the skybox is the C++ one rather than the procedural sky.
     pub cubemap: bool,
+    /// Whether a colour table is loaded.
+    pub color_table: bool,
     /// Where the traced modes' scene is.
     pub trace: TraceStatus,
     /// What the frame draws: raster while a traced pick waits for its scene, or while its accumulation does not fit.
@@ -243,6 +259,7 @@ impl SceneStats {
             gpu_timing: renderer.gpu_timing_available(),
             primitives: renderer.primitive_stats(),
             cubemap: renderer.skybox_loaded(),
+            color_table: renderer.color_table_loaded(),
             trace: renderer.trace_status(),
             drawn_mode: renderer.drawn_mode(),
             trace_fallback: renderer.traced_fallback(),
@@ -383,6 +400,8 @@ pub struct DeviceInfo {
     pub adapters: Vec<String>,
     /// Which of `adapters` the renderer runs on.
     pub current: Option<usize>,
+    /// The surface takes colours above white.
+    pub hdr: bool,
 }
 
 impl DeviceInfo {
@@ -402,6 +421,7 @@ impl DeviceInfo {
         device.hint = adapter::hint(device.class, browser, discrete);
         device.adapters = gpu.adapter_entries.clone();
         device.current = gpu.adapter_index;
+        device.hdr = gpu.hdr_surface().is_some();
         device
     }
 
@@ -416,6 +436,7 @@ impl DeviceInfo {
             hint: None,
             adapters: Vec::new(),
             current: None,
+            hdr: false,
         }
     }
 }
@@ -535,9 +556,11 @@ mod tests {
             light_color_intensity: Vec4::new(0.5, 0.25, 1.0, 2.0),
             sun_angular_size: 3.0,
             ibl_intensity: 0.25,
+            sky_visibility: !defaults.sky_visibility,
             bloom_strength: 0.1,
             tonemapper: Tonemapper::Agx,
             dither: !defaults.dither,
+            color_table_strength: 0.25,
             ssao_strength: 0.1,
             ssao_radius: 2.5,
             exposure_ev: 1.5,
@@ -562,6 +585,7 @@ mod tests {
             atmosphere: AtmosphereSettings {
                 enabled: true,
                 haze: 3.0,
+                distance: 20.0,
             },
             fog: FogSettings {
                 enabled: true,
@@ -601,10 +625,16 @@ mod tests {
                 lens_radius: 0.1,
                 focus_distance: 3.0,
                 sample_sky: false,
+                denoise: true,
                 furnace: Some(FurnaceSettings::default()),
             },
             reset_accumulation: true,
             vsync: !defaults.vsync,
+            hdr: HdrSettings {
+                enabled: true,
+                paper_white: 250.0,
+                peak: 1500.0,
+            },
         }
     }
 
@@ -619,9 +649,11 @@ mod tests {
             light_color_intensity,
             sun_angular_size,
             ibl_intensity,
+            sky_visibility,
             bloom_strength,
             tonemapper,
             dither,
+            color_table_strength,
             ssao_strength,
             ssao_radius,
             exposure_ev,
@@ -644,7 +676,8 @@ mod tests {
             render_mode,
             trace,
             reset_accumulation,
-            vsync
+            vsync,
+            hdr
         );
         let unchanged: Vec<&str> = same
             .iter()
@@ -681,6 +714,7 @@ mod tests {
         assert_eq!(renderer.render_mode, settings.render_mode);
         assert_eq!(renderer.trace_settings, settings.trace);
         assert_eq!(gpu.vsync(), settings.vsync);
+        assert_eq!(gpu.hdr(), settings.hdr);
         // A Reset is a one-frame request the renderer does not keep.
         let kept = RendererSettings {
             reset_accumulation: false,

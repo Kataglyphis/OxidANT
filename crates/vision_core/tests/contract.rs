@@ -115,7 +115,11 @@ fn sha256(output: &[f32]) -> String {
     for value in output {
         digest.update(value.to_le_bytes());
     }
-    format!("{:x}", digest.finalize())
+    digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn assert_digest(item: &Value, output: &[f32], label: &str) {

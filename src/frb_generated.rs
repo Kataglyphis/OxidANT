@@ -431,6 +431,7 @@ fn wire__crate__api__onnx__detect_frame_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_device = <String>::sse_decode(&mut deserializer);
             let api_rgba = <Vec<u8>>::sse_decode(&mut deserializer);
             let api_width = <u32>::sse_decode(&mut deserializer);
             let api_height = <u32>::sse_decode(&mut deserializer);
@@ -438,8 +439,9 @@ fn wire__crate__api__onnx__detect_frame_impl(
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, String>((move || {
-                    let output_ok =
-                        crate::api::onnx::detect_frame(api_rgba, api_width, api_height, api_frame)?;
+                    let output_ok = crate::api::onnx::detect_frame(
+                        api_device, api_rgba, api_width, api_height, api_frame,
+                    )?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -2318,10 +2320,14 @@ impl SseDecode for crate::api::onnx::InferenceDevice {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_kind = <String>::sse_decode(deserializer);
+        let mut var_adapter = <Option<String>>::sse_decode(deserializer);
         let mut var_loads = <bool>::sse_decode(deserializer);
         let mut var_reason = <Option<String>>::sse_decode(deserializer);
         return crate::api::onnx::InferenceDevice {
             name: var_name,
+            kind: var_kind,
+            adapter: var_adapter,
             loads: var_loads,
             reason: var_reason,
         };
@@ -3640,6 +3646,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::onnx::InferenceDevice {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.name.into_into_dart().into_dart(),
+            self.kind.into_into_dart().into_dart(),
+            self.adapter.into_into_dart().into_dart(),
             self.loads.into_into_dart().into_dart(),
             self.reason.into_into_dart().into_dart(),
         ]
@@ -4549,6 +4557,8 @@ impl SseEncode for crate::api::onnx::InferenceDevice {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.kind, serializer);
+        <Option<String>>::sse_encode(self.adapter, serializer);
         <bool>::sse_encode(self.loads, serializer);
         <Option<String>>::sse_encode(self.reason, serializer);
     }

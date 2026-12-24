@@ -17,6 +17,7 @@ use hyper::body::{Frame, Incoming};
 use hyper::header::{self, HeaderMap, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
+use kataglyphis_inference::person_detection::DeviceProbe;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -39,6 +40,9 @@ pub const ARRIVAL_PATH: &str = "/arrival.jpg";
 pub const CLIP_PATH: &str = "/arrival.mp4";
 /// `GET` the settings the page can change; `POST` any of them as JSON, e.g. `{"rotate": 90}`.
 pub const SETTINGS_PATH: &str = "/settings";
+
+/// The devices the model can run on, probed with one kernel each, once and only when asked: seconds with a GPU stack.
+pub const DEVICES_PATH: &str = "/devices";
 
 /// The visits of the last 30 days, for the page's statistics; kept out of `/healthz`, which is polled.
 pub const VISITS_PATH: &str = "/visits";
@@ -114,6 +118,8 @@ pub struct Site {
     pub read_origins: Vec<String>,
     /// The language model behind `/ask` and `/summary`; `None` leaves their POSTs answering 503.
     pub assistant: Option<Arc<Assistant>>,
+    /// The probe behind `/devices`; it runs off the async threads and keeps its answer.
+    pub devices: fn() -> &'static [DeviceProbe],
 }
 
 /// `origin` when it is one of `peers`: a page another ObservANT serves, for the overview.
@@ -293,6 +299,8 @@ async fn handle(req: Request<Incoming>, site: Arc<Site>) -> Result<Response<Body
         json_response(site.status.to_json())
     } else if path == VISITS_PATH {
         json_response(site.status.visits_json())
+    } else if path == DEVICES_PATH {
+        devices(site.devices).await
     } else if path == SNAPSHOT_PATH {
         snapshot(site.status.clone()).await
     } else if path == ARRIVAL_PATH {
@@ -447,6 +455,14 @@ pub(crate) fn plain(status: StatusCode, text: &'static str) -> Response<Body> {
         HeaderValue::from_static("text/plain; charset=utf-8"),
     );
     response
+}
+
+/// Off the runtime's two workers, as the probe loads each device's driver.
+async fn devices(probe: fn() -> &'static [DeviceProbe]) -> Response<Body> {
+    match tokio::task::spawn_blocking(move || crate::device::devices_json(probe())).await {
+        Ok(json) => json_response(json),
+        Err(_) => plain(StatusCode::INTERNAL_SERVER_ERROR, "the device probe failed"),
+    }
 }
 
 async fn snapshot(status: Arc<Status>) -> Response<Body> {
@@ -749,6 +765,34 @@ mod tests {
         String::from_utf8_lossy(&response).into_owned()
     }
 
+    static PROBES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    /// A desktop with a broken second card; it notes the thread it is probed on.
+    fn two_devices() -> &'static [DeviceProbe] {
+        use kataglyphis_inference::person_detection::DeviceKind;
+        static PROBED: std::sync::OnceLock<Vec<DeviceProbe>> = std::sync::OnceLock::new();
+        PROBES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        PROBED.get_or_init(|| {
+            let device =
+                |name: &str, kind, adapter: Option<&str>, error: Option<&str>| DeviceProbe {
+                    name: name.into(),
+                    kind,
+                    adapter: adapter.map(str::to_owned),
+                    error: error.map(str::to_owned),
+                };
+            vec![
+                device("cpu", DeviceKind::Cpu, None, None),
+                device("directml", DeviceKind::Gpu, Some("Fake GPU 1"), None),
+                device(
+                    "directml:1",
+                    DeviceKind::Gpu,
+                    Some("Fake GPU 2"),
+                    Some("no driver"),
+                ),
+            ]
+        })
+    }
+
     async fn start(web_root: Option<PathBuf>, signalling_port: u16) -> std::net::SocketAddr {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -762,6 +806,7 @@ mod tests {
             peers: Vec::new(),
             read_origins: Vec::new(),
             assistant: None,
+            devices: two_devices,
         });
         tokio::spawn(serve(listener, site, None));
         addr
@@ -1037,6 +1082,7 @@ mod tests {
             peers: Vec::new(),
             read_origins: Vec::new(),
             assistant: None,
+            devices: two_devices,
         });
         tokio::spawn(serve(listener, site, None));
         assert!(get(addr, SNAPSHOT_PATH, "")
@@ -1069,6 +1115,7 @@ mod tests {
             peers: Vec::new(),
             read_origins: Vec::new(),
             assistant: None,
+            devices: two_devices,
         });
         tokio::spawn(serve(listener, site, None));
         assert!(get(addr, ARRIVAL_PATH, "")
@@ -1312,6 +1359,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_page_picks_a_device_and_an_unknown_one_is_refused_by_name() {
+        let addr = start(None, 9).await;
+        let before = body_json(&get(addr, "/settings", "").await);
+        assert_eq!(before["device"], "auto");
+        assert_eq!(before["device_error"], serde_json::Value::Null);
+        let json = "application/json";
+        let picked = post(addr, "/settings", json, r#"{"device": "cpu"}"#).await;
+        assert_eq!(body_json(&picked)["device"], "cpu");
+        let refused = post(addr, "/settings", json, r#"{"device": "hailo"}"#).await;
+        assert!(refused.starts_with("HTTP/1.1 400"), "{refused}");
+        assert!(refused.contains("no device \"hailo\""), "{refused}");
+        let after = body_json(&get(addr, "/settings", "").await);
+        assert_eq!(after["device"], "cpu");
+    }
+
+    #[tokio::test]
+    async fn the_devices_are_probed_only_when_asked_and_only_for_the_page() {
+        let peer = "http://cat.local:8080";
+        let addr = start_with(site(4, vec![peer.into()], 9)).await;
+        let origin = format!("Origin: {peer}\r\n");
+        // What another camera's overview may read, and this route is not among it.
+        assert!(get(addr, "/healthz", &origin)
+            .await
+            .contains("access-control-allow-origin"));
+        let reply = get(addr, "/devices", &origin).await;
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        assert!(!reply.contains("access-control-allow-origin"), "{reply}");
+        assert_eq!(body_json(&reply)["devices"][2]["reason"], "no driver");
+        assert!(PROBES.load(std::sync::atomic::Ordering::Relaxed) > 0);
+        let post = post(addr, "/devices", "application/json", "{}").await;
+        assert!(post.starts_with("HTTP/1.1 405"), "{post}");
+    }
+
+    #[tokio::test]
     async fn only_settings_take_a_post_and_no_clip_is_a_404() {
         let addr = start(None, 9).await;
         let post = post(addr, "/healthz", "application/json", "{}").await;
@@ -1404,6 +1485,7 @@ mod tests {
             SNAPSHOT_PATH,
             ARRIVAL_PATH,
             SETTINGS_PATH,
+            DEVICES_PATH,
             "/",
         ] {
             let reply = get_as(addr, path, "rebind.evil.example").await;
@@ -1497,6 +1579,7 @@ mod tests {
             peers,
             read_origins: Vec::new(),
             assistant: None,
+            devices: two_devices,
         }
     }
 
@@ -1568,6 +1651,7 @@ mod tests {
         let ask = r#"{"question":"How often?","tz_offset_min":0}"#;
         let answers = [
             ("settings", get(addr, "/settings", "").await, "/settings"),
+            ("devices", get(addr, "/devices", "").await, "/devices"),
             ("visits", get(addr, "/visits", "").await, "/visits"),
             ("summary", get(addr, "/summary", "").await, "/summary"),
             (
@@ -1584,6 +1668,7 @@ mod tests {
         // Embedded at build time: a cross-built test runs where no checkout sits beside it.
         let goldens = [
             include_str!("../tests/fixtures/api/settings.json"),
+            include_str!("../tests/fixtures/api/devices.json"),
             include_str!("../tests/fixtures/api/visits.json"),
             include_str!("../tests/fixtures/api/summary.json"),
             include_str!("../tests/fixtures/api/summary_words.json"),
@@ -1643,6 +1728,34 @@ mod tests {
             sent[0].content
         );
         assert_eq!(sent[1].content, format!("{moment}\n\nHow often?"));
+    }
+
+    #[tokio::test]
+    async fn a_cat_in_view_changes_the_question_and_not_the_system_text() {
+        let (assistant, seen) = crate::ask::tests::stub_assistant(Ok("Twice.".into()), false);
+        let mut with_model = site(4, Vec::new(), 9);
+        with_model.assistant = Some(assistant);
+        arrive_and_leave(&with_model.status);
+        let status = with_model.status.clone();
+        let addr = start_with(with_model).await;
+        let mut sent = Vec::new();
+        for in_view in [false, true] {
+            status.set_detection(in_view, in_view.then_some(0.9), None);
+            let question = r#"{"question":"Is the cat there?"}"#;
+            let reply = post(addr, "/ask", "application/json", question).await;
+            assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+            sent.push(seen.lock().unwrap().clone());
+        }
+        assert_eq!(sent[0][0].content, sent[1][0].content);
+        for (messages, view) in sent.iter().zip(["no", "yes"]) {
+            let question = &messages[1].content;
+            assert!(
+                question.starts_with("Now ")
+                    && question.contains(&format!("In view now: {view}."))
+                    && question.ends_with("\n\nIs the cat there?"),
+                "{question}"
+            );
+        }
     }
 
     #[tokio::test]

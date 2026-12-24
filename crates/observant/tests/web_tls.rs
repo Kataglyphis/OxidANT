@@ -26,6 +26,7 @@ async fn start_tls(pair: &common_tls::TestPair) -> std::net::SocketAddr {
         peers: Vec::new(),
         read_origins: Vec::new(),
         assistant: None,
+        devices: || &[],
     };
     let tls = kataglyphis_observant::tls::acceptor(&pair.cert, &pair.key).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

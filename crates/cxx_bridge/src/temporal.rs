@@ -3,19 +3,24 @@
 //! Matrices are column-major, in whatever clip space the caller draws in, as long as its depth is the reversed one.
 
 use glam::Mat4;
-use kataglyphis_render_core::temporal::{Resolve, TemporalView as CoreView};
+use kataglyphis_render_core::temporal::{
+    mip_bias as core_mip_bias, Resolve, TemporalView as CoreView,
+};
 
 use crate::{guarded, nothing};
 
 #[cxx::bridge(namespace = "kataglyphis::oxidant::temporal")]
 pub mod ffi {
-    /// The camera of one frame before its jitter, and the size of the picture it draws, in pixels.
+    /// The camera of one frame before its jitter, and in pixels the size of the scene it draws and that of the picture its
+    /// frames make up.
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     struct TemporalCamera {
         view: [f32; 16],
         projection: [f32; 16],
         width: u32,
         height: u32,
+        picture_width: u32,
+        picture_height: u32,
     }
 
     /// `Resolve` field for field: what `temporal.slang` reads for one frame.
@@ -38,6 +43,8 @@ pub mod ffi {
         fn begin(self: &mut TemporalView, camera: TemporalCamera) -> [f32; 16];
         /// What resolves the open frame; `unchanged` when nothing it draws changed since the last but, perhaps, its camera.
         fn resolve(self: &mut TemporalView, unchanged: bool) -> TemporalResolve;
+        /// The level bias of the textures of a scene `scene` pixels wide in a picture of `picture`.
+        fn mip_bias(scene: u32, picture: u32) -> f32;
         /// The next frame stands alone: another scene, or targets without a history.
         fn restart(self: &mut TemporalView);
         /// The frame is not resolved, so it draws its own projection.
@@ -61,8 +68,9 @@ impl TemporalView {
             || {
                 let [view, projection] =
                     [camera.view, camera.projection].map(|m| Mat4::from_cols_array(&m));
-                let size = (camera.width, camera.height);
-                self.view.begin(view, projection, size).to_cols_array()
+                self.view
+                    .begin(view, projection, sizes(&camera))
+                    .to_cols_array()
             },
             unmoved_on_panic(camera.projection),
         )
@@ -79,6 +87,18 @@ impl TemporalView {
     pub fn skip(&mut self) {
         guarded(|| self.view.skip(), nothing);
     }
+}
+
+pub fn mip_bias(scene: u32, picture: u32) -> f32 {
+    guarded(|| core_mip_bias((scene, 1), (picture, 1)), nothing)
+}
+
+/// The scene's size and the picture's.
+fn sizes(camera: &ffi::TemporalCamera) -> ((u32, u32), (u32, u32)) {
+    (
+        (camera.width, camera.height),
+        (camera.picture_width, camera.picture_height),
+    )
 }
 
 /// `begin`'s panic fallback, named so a test can make it run.
@@ -110,7 +130,15 @@ mod tests {
             projection: projection.to_cols_array(),
             width: 1200,
             height: 768,
+            picture_width: 2400,
+            picture_height: 1536,
         }
+    }
+
+    #[test]
+    fn a_scene_half_as_wide_samples_one_level_finer() {
+        assert_eq!(mip_bias(1200, 2400), -1.0);
+        assert_eq!(mip_bias(1200, 1200), 0.0);
     }
 
     #[test]
@@ -132,7 +160,7 @@ mod tests {
             let expected = core.begin(
                 Mat4::from_cols_array(&camera.view),
                 Mat4::from_cols_array(&camera.projection),
-                (camera.width, camera.height),
+                sizes(&camera),
             );
             assert_eq!(bridge.begin(camera), expected.to_cols_array());
             let resolve = core.resolve(unchanged);

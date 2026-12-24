@@ -1,7 +1,9 @@
 //! The computed sky in the C++ namespace `kataglyphis::oxidant::atmosphere`: `kataglyphis_render_core::atmosphere`
 //! behind one opaque baker, which keeps its tables between frames.
 
-use kataglyphis_render_core::atmosphere::{Atmosphere, SkyInputs, SKY_VIEW_HEIGHT, SKY_VIEW_WIDTH};
+use kataglyphis_render_core::atmosphere::{
+    self as core, Atmosphere, SkyInputs, SKY_VIEW_HEIGHT, SKY_VIEW_WIDTH,
+};
 
 use crate::{guarded, nothing};
 
@@ -27,6 +29,15 @@ pub mod ffi {
         below: [f32; 3],
     }
 
+    /// The air before the scene, `kataglyphis_render_core::atmosphere::FarAir` field for field: `FogView`'s last four.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct FarAir {
+        takes: [f32; 3],
+        molecules: [f32; 3],
+        haze: [f32; 3],
+        glow: [f32; 3],
+    }
+
     /// In texels.
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     struct TableSize {
@@ -45,6 +56,8 @@ pub mod ffi {
         fn follow(self: &mut SkyBaker, inputs: SkyInputs) -> bool;
         /// The last sky's light; none before the first.
         fn light(self: &SkyBaker) -> SkyLight;
+        /// The last sky's air before a scene whose size stands for `distance` kilometres; none before the first sky.
+        fn far_air(self: &SkyBaker, distance: f32) -> FarAir;
         /// The last sky's table, four floats a texel, row by row as `sky_view.slang` reads it; empty before the first.
         fn texels(self: &SkyBaker) -> &[f32];
         /// The last sky towards `dir` as the shaders read it, without the Sun's disk; for the renderers' tests.
@@ -80,6 +93,17 @@ impl SkyBaker {
     pub fn light(&self) -> ffi::SkyLight {
         guarded(
             || self.sky.as_ref().map(light_of).unwrap_or_default(),
+            nothing,
+        )
+    }
+
+    pub fn far_air(&self, distance: f32) -> ffi::FarAir {
+        guarded(
+            || {
+                let sky = self.sky.as_ref();
+                sky.map(|sky| far_air_of(sky.far_air(distance)))
+                    .unwrap_or_default()
+            },
             nothing,
         )
     }
@@ -130,6 +154,15 @@ fn light_of(sky: &Atmosphere) -> ffi::SkyLight {
     }
 }
 
+fn far_air_of(air: core::FarAir) -> ffi::FarAir {
+    ffi::FarAir {
+        takes: air.takes.into(),
+        molecules: air.molecules.into(),
+        haze: air.haze.into(),
+        glow: air.glow.into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,6 +181,7 @@ mod tests {
         assert!(baker.texels().is_empty(), "no sky yet");
         assert_eq!(baker.light(), ffi::SkyLight::default());
         assert_eq!(baker.radiance([0.0, 1.0, 0.0], [1.0, 0.1, 0.0]), [0.0; 3]);
+        assert_eq!(baker.far_air(10.0), ffi::FarAir::default());
         let inputs = low_sun();
         assert!(baker.follow(inputs), "the first sky");
         assert!(!baker.follow(inputs), "the same one");
@@ -160,6 +194,11 @@ mod tests {
         assert_eq!(baker.light().sunlight, sky.sunlight().to_array());
         assert_eq!(baker.light().above, sky.means()[0].to_array());
         assert_eq!(baker.light().below, sky.means()[1].to_array());
+        let (air, expected) = (baker.far_air(10.0), sky.far_air(10.0));
+        assert_eq!(air.takes, expected.takes.to_array());
+        assert_eq!(air.molecules, expected.molecules.to_array());
+        assert_eq!(air.haze, expected.haze.to_array());
+        assert_eq!(air.glow, expected.glow.to_array());
         let (dir, sun) = ([0.2, 0.3, -0.5], inputs.towards_sun);
         assert_eq!(
             baker.radiance(dir, sun),

@@ -4,6 +4,7 @@
 //! Matrices are column-major in WebGPU's clip space (Y up, depth 0..1); the engine's `FrameMath.cpp` negates Y for Vulkan.
 
 use glam::{Mat4, Vec3};
+use kataglyphis_render_core::atmosphere::FarAir;
 use kataglyphis_render_core::clouds::CloudSettings;
 use kataglyphis_render_core::fog::{self, FogSettings};
 use kataglyphis_render_core::lens;
@@ -89,6 +90,11 @@ pub mod ffi {
         towards_sun: [f32; 3],
         /// The Sun's colour times its radiance, where it meets the scene.
         sun: [f32; 3],
+        /// The computed sky's air before the scene, `atmosphere`'s `FarAir`; zeros under another sky.
+        far_takes: [f32; 3],
+        far_molecules: [f32; 3],
+        far_haze: [f32; 3],
+        far_glow: [f32; 3],
     }
 
     /// `fog.slang`'s struct of this name, which says what each row is.
@@ -103,6 +109,10 @@ pub mod ffi {
         down: [f32; 4],
         to_sun: [f32; 4],
         sun: [f32; 4],
+        far_takes: [f32; 4],
+        far_molecules: [f32; 4],
+        far_haze: [f32; 4],
+        far_glow: [f32; 4],
     }
 
     extern "Rust" {
@@ -120,6 +130,8 @@ pub mod ffi {
         fn shot(temporal: bool, screen_samples: u64, samples_per_frame: u32) -> Shot;
         /// What the shaders draw a frame's fog from, its settings clamped to the editor's ranges.
         fn fog_params(view: FogView) -> FogParams;
+        /// Whether two frames' fogs differ at most by the camera that sees them.
+        fn same_air(last: FogParams, now: FogParams) -> bool;
     }
 }
 
@@ -220,6 +232,12 @@ pub fn fog_params(view: ffi::FogView) -> ffi::FogParams {
                 sky: [view.sky_top.into(), view.sky_bottom.into()],
                 towards_sun: view.towards_sun.into(),
                 sun: view.sun.into(),
+                far_air: FarAir {
+                    takes: view.far_takes.into(),
+                    molecules: view.far_molecules.into(),
+                    haze: view.far_haze.into(),
+                    glow: view.far_glow.into(),
+                },
             });
             ffi::FogParams {
                 air: params.air,
@@ -231,10 +249,42 @@ pub fn fog_params(view: ffi::FogView) -> ffi::FogParams {
                 down: params.down,
                 to_sun: params.to_sun,
                 sun: params.sun,
+                far_takes: params.far_takes,
+                far_molecules: params.far_molecules,
+                far_haze: params.far_haze,
+                far_glow: params.far_glow,
             }
         },
         nothing,
     )
+}
+
+pub fn same_air(last: ffi::FogParams, now: ffi::FogParams) -> bool {
+    guarded(
+        || {
+            let last = core_fog(last);
+            core_fog(now).seen_from(&last) == last
+        },
+        nothing,
+    )
+}
+
+fn core_fog(fog: ffi::FogParams) -> fog::FogParams {
+    fog::FogParams {
+        air: fog.air,
+        sky: fog.sky,
+        eye: fog.eye,
+        axis: fog.axis,
+        corner: fog.corner,
+        across: fog.across,
+        down: fog.down,
+        to_sun: fog.to_sun,
+        sun: fog.sun,
+        far_takes: fog.far_takes,
+        far_molecules: fog.far_molecules,
+        far_haze: fog.far_haze,
+        far_glow: fog.far_glow,
+    }
 }
 
 fn viewport(rect: ffi::ViewportRect) -> SceneViewport {
@@ -367,6 +417,42 @@ mod tests {
         }
     }
 
+    fn bridged_rows(p: ffi::FogParams) -> [[f32; 4]; 13] {
+        [
+            p.air,
+            p.sky,
+            p.eye,
+            p.axis,
+            p.corner,
+            p.across,
+            p.down,
+            p.to_sun,
+            p.sun,
+            p.far_takes,
+            p.far_molecules,
+            p.far_haze,
+            p.far_glow,
+        ]
+    }
+
+    fn core_rows(p: fog::FogParams) -> [[f32; 4]; 13] {
+        [
+            p.air,
+            p.sky,
+            p.eye,
+            p.axis,
+            p.corner,
+            p.across,
+            p.down,
+            p.to_sun,
+            p.sun,
+            p.far_takes,
+            p.far_molecules,
+            p.far_haze,
+            p.far_glow,
+        ]
+    }
+
     /// Each field crosses to its own place, a scene without a box as none, and the box's bottom is the fog's base.
     #[test]
     fn the_fog_is_render_cores() {
@@ -395,6 +481,10 @@ mod tests {
             sky_bottom: [0.4, 0.2, 0.0],
             towards_sun: [0.0, 3.0, 4.0],
             sun: [5.0, 4.0, 3.0],
+            far_takes: [0.1, 0.2, 0.4],
+            far_molecules: [1.0, 2.0, 3.0],
+            far_haze: [4.0, 5.0, 6.0],
+            far_glow: [7.0, 8.0, 9.0],
         };
         let expected = |view: &ffi::FogView, bounds: Option<(Vec3, Vec3)>| {
             let settings = FogSettings {
@@ -413,25 +503,29 @@ mod tests {
                 sky: [Vec3::new(0.2, 0.4, 0.8), Vec3::new(0.4, 0.2, 0.0)],
                 towards_sun: Vec3::new(0.0, 3.0, 4.0),
                 sun: Vec3::new(5.0, 4.0, 3.0),
+                far_air: FarAir {
+                    takes: Vec3::new(0.1, 0.2, 0.4),
+                    molecules: Vec3::new(1.0, 2.0, 3.0),
+                    haze: Vec3::new(4.0, 5.0, 6.0),
+                    glow: Vec3::new(7.0, 8.0, 9.0),
+                },
             })
-        };
-        let rows = |p: ffi::FogParams| {
-            [
-                p.air, p.sky, p.eye, p.axis, p.corner, p.across, p.down, p.to_sun, p.sun,
-            ]
-        };
-        let core = |p: fog::FogParams| {
-            [
-                p.air, p.sky, p.eye, p.axis, p.corner, p.across, p.down, p.to_sun, p.sun,
-            ]
         };
         let file = Some((view.box_min.into(), view.box_max.into()));
         let params = fog_params(view);
-        assert_eq!(rows(params), core(expected(&view, file)));
+        assert_eq!(bridged_rows(params), core_rows(expected(&view, file)));
         let base = params.eye[1] - params.air[1] / params.air[2];
         assert!((base + 2.0).abs() < 1e-5, "the box's bottom, not {base}");
         (view.box_min, view.box_max) = ([1.0; 3], [-1.0; 3]);
-        assert_eq!(rows(fog_params(view)), core(expected(&view, None)));
+        assert_eq!(
+            bridged_rows(fog_params(view)),
+            core_rows(expected(&view, None))
+        );
+        let mut moved = view;
+        moved.eye[1] += 2.0;
+        assert!(same_air(fog_params(view), fog_params(moved)));
+        moved.density *= 0.5;
+        assert!(!same_air(fog_params(view), fog_params(moved)));
         view.enabled = false;
         assert_eq!(fog_params(view).air[0], 0.0, "clear air");
     }

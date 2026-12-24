@@ -74,6 +74,25 @@ pub(crate) fn check_channel(
     check(&sampler.output(), output).context("sampler output")
 }
 
+/// One attribute of `EXT_mesh_gpu_instancing` has the format the extension allows it and fits its view.
+pub(crate) fn check_instance_attribute(
+    accessor: &gltf::Accessor,
+    rotation: bool,
+) -> anyhow::Result<()> {
+    // Without a view nothing in the file bounds the count, and each element is one more copy of a mesh.
+    ensure!(
+        accessor.view().is_some(),
+        "accessor {} has no buffer view",
+        accessor.index()
+    );
+    let rule = if rotation {
+        INSTANCE_ROTATIONS
+    } else {
+        KEY_VECTORS
+    };
+    check(accessor, rule)
+}
+
 /// The formats an accessor may have; `unit` when an integer one must be `normalized`, as a direction's or a rotation's.
 #[derive(Clone, Copy)]
 struct Rule {
@@ -136,6 +155,7 @@ const KEY_ROTATIONS: Rule = unit(&[
     (I16, Vec4),
     (U16, Vec4),
 ]);
+const INSTANCE_ROTATIONS: Rule = unit(&[(F32, Vec4), (I8, Vec4), (I16, Vec4)]);
 const KEY_WEIGHTS: Rule = unit(&[
     (F32, Scalar),
     (I8, Scalar),

@@ -81,7 +81,11 @@ impl SkyLuminance {
             .map(|((face, x, y), luminance)| {
                 let dir = cube_direction(face, centre(x), centre(y));
                 let light = luminance + if dir.y < 0.0 { ground } else { 0.0 };
-                let light = if light.is_finite() { light.max(0.0) } else { 0.0 };
+                let light = if light.is_finite() {
+                    light.max(0.0)
+                } else {
+                    0.0
+                };
                 (light, dir.length_squared().powf(-1.5))
             })
             .collect();

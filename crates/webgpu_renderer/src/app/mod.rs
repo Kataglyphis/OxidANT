@@ -23,6 +23,7 @@ pub use scenes::Notice;
 use crate::context::GpuContext;
 use crate::render::forward::{ForwardRenderer, TextureStreaming};
 use crate::render::frame_clock::FrameClock;
+use crate::render::hdr_present::HdrPresent;
 use crate::render::ibl::EquirectImage;
 use crate::render::overlay::Overlay;
 use crate::render::quality;
@@ -83,6 +84,8 @@ pub struct StudioApp {
     /// What egui paints through: `format`'s linear twin where the device can view it, so text blends as in the browser.
     ui_format: wgpu::TextureFormat,
     tonemap: TonemapPass,
+    /// Built the first frame an HDR surface shows, and let go once it shows SDR again.
+    hdr: Option<HdrPresent>,
     overlay: Overlay,
     controller: OrbitController,
     fly: FlyController,
@@ -149,6 +152,7 @@ impl StudioApp {
         renderer.set_environment(&gpu, &EquirectImage::sky(256, 128));
         let mut app = Self {
             tonemap: TonemapPass::new(&gpu, format),
+            hdr: None,
             device: DeviceInfo::of_context(&gpu),
             controller: OrbitController::default(),
             fly: FlyController::default(),
@@ -170,7 +174,7 @@ impl StudioApp {
             overlay,
         };
         app.upload(scene, SceneMeta::default());
-        app.renderer.set_trace_source(Arc::new(scene.clone()));
+        app.trace_from(Arc::new(scene.clone()));
         app
     }
 

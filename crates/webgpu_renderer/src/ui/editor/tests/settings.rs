@@ -152,7 +152,7 @@ fn the_skybox_eye_and_the_sky_tab_switch_both_toggle_the_skybox() {
 
 /// The digits stand in the slider's middle, so a click on them takes half the range.
 #[test]
-fn the_sky_tab_picks_the_computed_sky_and_its_haze() {
+fn the_sky_tab_picks_the_computed_sky_its_haze_and_its_distance() {
     let mut studio = Harness::new((1600.0, 900.0), 1.0);
     studio.editor.select(SceneObject::Skybox);
     studio.frame(Vec::new());
@@ -171,6 +171,11 @@ fn the_sky_tab_picks_the_computed_sky_and_its_haze() {
     studio.frame(click(middle.x, middle.y));
     let haze = studio.settings.atmosphere.haze;
     assert!((haze - 5.0).abs() < 0.1, "{haze}");
+    let digits = studio.text_rect("0.0 km").expect("no air before a room");
+    let middle = digits.center();
+    studio.frame(click(middle.x, middle.y));
+    let distance = studio.settings.atmosphere.distance;
+    assert!((distance - 25.0).abs() < 0.5, "{distance}");
     click_text(&mut studio, "Photo");
     assert!(!studio.settings.atmosphere.enabled);
 }
@@ -255,7 +260,7 @@ fn the_model_tab_steers_the_scenes_clips_and_hides_for_a_still_one() {
 #[test]
 fn frustum_culling_is_one_switch_in_the_renderer_tab_and_the_visibility_tab() {
     // Tall enough for the culling sections below POST.
-    let mut studio = Harness::new((1600.0, 1300.0), 1.0);
+    let mut studio = Harness::new((1600.0, 1500.0), 1.0);
     studio.stats.primitives = (3, 7);
     studio.editor.select(SceneObject::Renderer);
     studio.frame(Vec::new());

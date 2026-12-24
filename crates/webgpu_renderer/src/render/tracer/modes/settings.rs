@@ -54,6 +54,8 @@ pub struct TraceSettings {
     pub focus_distance: f32,
     /// Surfaces ask the bright parts of the sky for light, not only the bounces that miss: the same mean, less noise.
     pub sample_sky: bool,
+    /// Whether `denoise.slang` filters the mean along the surfaces, less and less as it grows.
+    pub denoise: bool,
     /// The white furnace in place of the scene's materials, sky and sun.
     pub furnace: Option<FurnaceSettings>,
 }
@@ -69,6 +71,7 @@ impl Default for TraceSettings {
             lens_radius: 0.0,
             focus_distance: 5.0,
             sample_sky: true,
+            denoise: false,
             furnace: None,
         }
     }
@@ -112,6 +115,7 @@ impl TraceSettings {
             focus_distance: finite(self.focus_distance, 5.0)
                 .clamp(*FOCUS_DISTANCE.start(), *FOCUS_DISTANCE.end()),
             sample_sky: self.sample_sky,
+            denoise: self.denoise,
             furnace,
         }
     }
@@ -155,6 +159,7 @@ mod tests {
             lens_radius: -1.0,
             focus_distance: 0.0,
             sample_sky: false,
+            denoise: false,
             furnace: Some(FurnaceSettings {
                 radiance: f32::NAN,
                 metallic: 2.0,

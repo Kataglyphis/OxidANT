@@ -14,6 +14,10 @@ struct FogParams_std140_0
     @align(16) down_0 : vec4<f32>,
     @align(16) to_sun_0 : vec4<f32>,
     @align(16) sun_0 : vec4<f32>,
+    @align(16) far_takes_0 : vec4<f32>,
+    @align(16) far_molecules_0 : vec4<f32>,
+    @align(16) far_haze_0 : vec4<f32>,
+    @align(16) far_glow_0 : vec4<f32>,
 };
 
 struct SkyUniforms_std140_0
@@ -92,6 +96,10 @@ struct Fog_0
      down_1 : vec4<f32>,
      to_sun_1 : vec3<f32>,
      sun_3 : vec3<f32>,
+     far_takes_1 : vec3<f32>,
+     far_molecules_1 : vec3<f32>,
+     far_haze_1 : vec3<f32>,
+     far_glow_1 : vec3<f32>,
 };
 
 fn fog_air_0( height_0 : f32) -> f32
@@ -356,6 +364,10 @@ fn fog_unpack_0() -> Fog_0
     fog_6.down_1 = sky_1.fog_0.down_0;
     fog_6.to_sun_1 = sky_1.fog_0.to_sun_0.xyz;
     fog_6.sun_3 = sky_1.fog_0.sun_0.xyz;
+    fog_6.far_takes_1 = sky_1.fog_0.far_takes_0.xyz;
+    fog_6.far_molecules_1 = sky_1.fog_0.far_molecules_0.xyz;
+    fog_6.far_haze_1 = sky_1.fog_0.far_haze_0.xyz;
+    fog_6.far_glow_1 = sky_1.fog_0.far_glow_0.xyz;
     return fog_6;
 }
 
