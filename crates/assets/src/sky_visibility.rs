@@ -19,6 +19,8 @@ use crate::skin::mirrors;
 /// `sky_visibility.slang`'s `SKY_VISIBILITY_PARTS`: what the grid keeps of the sky, of the ground below it and of the
 /// lit surfaces in between, one part behind the other along z.
 pub const PARTS: u32 = 3;
+/// Whether both editors' "Occluded" starts on.
+pub const ON_BY_DEFAULT: bool = true;
 /// More rays from a place than this share meeting the backs of one-sided triangles put it inside something solid.
 const INSIDE_SHARE: f32 = 0.25;
 const GOLDEN_ANGLE: f32 = 2.399_963_1;

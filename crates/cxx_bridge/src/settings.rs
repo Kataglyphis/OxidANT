@@ -1,6 +1,7 @@
 //! The settings both renderers share, in the C++ namespace `kataglyphis::oxidant::settings`: their defaults, the
-//! editor's ranges and the clamps the renderers apply, all `kataglyphis_render_core`'s.
+//! editor's ranges and the clamps the renderers apply, all `kataglyphis_render_core`'s but the sky visibility's switch.
 
+use kataglyphis_assets::sky_visibility;
 use kataglyphis_render_core::atmosphere::{self, AtmosphereSettings};
 use kataglyphis_render_core::clouds::{self, CloudSettings};
 use kataglyphis_render_core::fog::{self, FogSettings};
@@ -83,6 +84,8 @@ pub mod ffi {
         sun: SunSettings,
         atmosphere: AtmosphereSettings,
         fog: FogSettings,
+        /// The Sky tab's "Occluded".
+        sky_visibility: bool,
     }
 
     /// Both ends included.
@@ -190,6 +193,7 @@ pub fn default_scene_settings() -> ffi::SceneSettings {
                     AtmosphereSettings::default(),
                     FogSettings::default(),
                 ),
+                sky_visibility::ON_BY_DEFAULT,
             )
         },
         nothing,
@@ -211,6 +215,7 @@ pub fn sanitize(settings: ffi::SceneSettings) -> ffi::SceneSettings {
                     core_atmosphere(settings.atmosphere).sanitized(),
                     core_fog(settings.fog).sanitized(),
                 ),
+                settings.sky_visibility,
             )
         },
         nothing,
@@ -221,8 +226,10 @@ fn scene(
     clouds: CloudSettings,
     shadows: ShadowSettings,
     (sun, atmosphere, fog): (SunSettings, AtmosphereSettings, FogSettings),
+    sky_visibility: bool,
 ) -> ffi::SceneSettings {
     ffi::SceneSettings {
+        sky_visibility,
         clouds: ffi::CloudSettings {
             enabled: clouds.enabled,
             march_steps: clouds.march_steps,
@@ -425,7 +432,13 @@ mod tests {
         assert!(!atmosphere.enabled, "the photo sky is the default");
         assert_eq!(core_fog(settings.fog), FogSettings::default());
         assert!(!settings.fog.enabled, "a scene starts in clear air");
+        assert!(settings.sky_visibility, "a courtyard does not glow");
         assert_eq!(sanitize(settings), settings, "the defaults are sane");
+        let off = ffi::SceneSettings {
+            sky_visibility: false,
+            ..settings
+        };
+        assert_eq!(sanitize(off), off, "a switch stays where it is set");
     }
 
     #[test]
