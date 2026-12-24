@@ -35,8 +35,13 @@ pub fn save_hdr(path: &[u8], width: u32, height: u32, rgb: &[f32]) -> String {
                 .err()
                 .unwrap_or_default()
         },
-        |reason| format!("the .hdr export panicked: {reason}"),
+        export_panicked,
     )
+}
+
+/// `save_hdr`'s panic fallback, named so a test can make it run.
+fn export_panicked(reason: String) -> String {
+    format!("the .hdr export panicked: {reason}")
 }
 
 fn write_hdr(path: &[u8], width: u32, height: u32, rgb: &[f32]) -> Result<(), String> {
@@ -60,6 +65,12 @@ mod tests {
         assert!(!save_hdr(b"\xff", 2, 1, &[1.0; 6]).is_empty());
         let missing = dir.path().join("none/picture.hdr");
         assert!(save_hdr(missing.to_str().unwrap().as_bytes(), 2, 1, &[1.0; 6]).contains("none"));
+    }
+
+    #[test]
+    fn a_panic_in_the_export_is_its_error() {
+        let error = guarded(|| panic!("broken picture"), export_panicked);
+        assert!(error.starts_with("the .hdr export panicked: ") && error.contains("broken picture"));
     }
 
     #[test]
