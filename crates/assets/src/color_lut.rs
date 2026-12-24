@@ -31,6 +31,7 @@ impl ColorLut {
                 "LUT_1D_SIZE" => anyhow::bail!("a 1D table, which grades no colour as a whole"),
                 "DOMAIN_MIN" => domain(words, 0.0).with_context(row)?,
                 "DOMAIN_MAX" => domain(words, 1.0).with_context(row)?,
+                "LUT_3D_INPUT_RANGE" => input_range(words).with_context(row)?,
                 _ => {
                     let edge =
                         size.with_context(|| format!("{}: a colour before LUT_3D_SIZE", row()))?;
@@ -55,6 +56,7 @@ impl ColorLut {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn load(path: &std::path::Path) -> anyhow::Result<Self> {
         let named = || format!("colour table {}", path.display());
+        crate::files::require_regular_file(path).with_context(named)?;
         let text = std::fs::read_to_string(path).with_context(named)?;
         Self::parse(&text).with_context(named)
     }
@@ -102,6 +104,23 @@ fn domain<'a>(words: impl Iterator<Item = &'a str>, expected: f32) -> anyhow::Re
     Ok(())
 }
 
+/// The same in the one line that DaVinci Resolve writes for it.
+fn input_range<'a>(words: impl Iterator<Item = &'a str>) -> anyhow::Result<()> {
+    let ends: Vec<&str> = words.collect();
+    let ends: Vec<f32> = ends
+        .iter()
+        .map(|word| {
+            word.parse()
+                .with_context(|| format!("{word:?} is no number"))
+        })
+        .collect::<anyhow::Result<_>>()?;
+    anyhow::ensure!(
+        ends == [0.0, 1.0],
+        "a table over {ends:?}, not from 0 to 1"
+    );
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,6 +137,8 @@ mod tests {
         assert_eq!(lut.texels[4], [1.0, 0.0, 0.0, 1.0], "and blue last");
         let windows = ColorLut::parse(&SWAPPED.replace('\n', "\r\n")).expect("CRLF lines");
         assert_eq!(windows, lut);
+        let resolve = SWAPPED.replace("DOMAIN_MIN 0 0 0\nDOMAIN_MAX 1.0 1.0 1.0", "LUT_3D_INPUT_RANGE 0.0 1.0");
+        assert_eq!(ColorLut::parse(&resolve).expect("Resolve's lines"), lut);
     }
 
     #[test]
@@ -136,6 +157,8 @@ mod tests {
             ("LUT_3D_SIZE 2\n0 0 inf\n", "not finite"),
             ("DOMAIN_MAX 4 4 4\n", "a table over [4.0, 4.0, 4.0]"),
             ("DOMAIN_MIN -1 0 0\n", "not from 0 to 1"),
+            ("LUT_3D_INPUT_RANGE 0 4\n", "a table over [0.0, 4.0]"),
+            ("LUT_3D_INPUT_RANGE 0\n", "a table over [0.0]"),
         ];
         for (text, reason) in cases {
             let error = format!("{:#}", ColorLut::parse(text).expect_err(text));
@@ -154,5 +177,8 @@ mod tests {
         std::fs::write(&path, SWAPPED).expect("written");
         assert_eq!(ColorLut::load(&path).expect("read").size, 2);
         std::fs::remove_file(&path).ok();
+        // As a FIFO or a device, whose end never comes.
+        let folder = format!("{:#}", ColorLut::load(&std::env::temp_dir()).unwrap_err());
+        assert!(folder.contains("not a regular file"), "{folder}");
     }
 }
