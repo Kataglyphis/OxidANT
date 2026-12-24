@@ -300,7 +300,12 @@ impl ForwardRenderer {
     }
 
     /// The primitives with layers once more, by the forward shader: the G-buffer holds only what lies below them.
-    fn draw_layered(&self, pass: &mut wgpu::RenderPass<'_>, view: &FrameView, sets: WindingSets<'_>) {
+    fn draw_layered(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        view: &FrameView,
+        sets: WindingSets<'_>,
+    ) {
         for (i, prim) in self.primitives.iter().enumerate() {
             if prim.has_layers() && !prim.alpha_blend && !self.frustum_culls(prim, view) {
                 self.draw_primitive(pass, sets, i, view);

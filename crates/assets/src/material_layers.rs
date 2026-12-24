@@ -32,7 +32,9 @@ impl<'a> Extension<'a> {
 
     /// The factor `member`, held in 0 to 1; 0, glTF's default for all of these, when it is absent or no number.
     fn factor(&self, member: &str) -> f32 {
-        self.value.get(member).map_or(0.0, |value| self.held(member, value))
+        self.value
+            .get(member)
+            .map_or(0.0, |value| self.held(member, value))
     }
 
     /// The angle `member` in radians, brought to one turn; 0 when it is absent or no number.
@@ -161,7 +163,8 @@ mod tests {
             r#"{"extensions":{"KHR_materials_sheen":{"sheenColorFactor":[-1,2],"sheenRoughnessFactor":9}}}"#,
         );
         assert_eq!(wild.sheen(), [0.0, 1.0, 0.0, 1.0], "a missing channel is 0");
-        let word = layers_of(r#"{"extensions":{"KHR_materials_sheen":{"sheenColorFactor":"red"}}}"#);
+        let word =
+            layers_of(r#"{"extensions":{"KHR_materials_sheen":{"sheenColorFactor":"red"}}}"#);
         assert_eq!(word, MaterialLayers::NONE);
     }
 

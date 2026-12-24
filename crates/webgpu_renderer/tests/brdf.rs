@@ -176,7 +176,11 @@ fn the_energy_fit_runs_once_per_shading_point() {
     );
     for wgsl in [FORWARD_WGSL, TRACED_WGSL] {
         let fits = callers(wgsl, "ggx_energy_0");
-        assert_eq!(fits, [("layers_toward_0", 2)], "the surface's and its coat's");
+        assert_eq!(
+            fits,
+            [("layers_toward_0", 2)],
+            "the surface's and its coat's"
+        );
     }
     assert_eq!(
         callers(TRACED_WGSL, "layers_toward_0"),
