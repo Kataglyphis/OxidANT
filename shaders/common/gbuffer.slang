@@ -2,8 +2,7 @@ import gltf_material;
 // Callers build and read surface_lighting.slang's SurfacePoint.
 __exported import surface_lighting;
 
-// Both renderers' G-buffer layout, 32 bytes a sample as WebGPU counts them, its limit: rgba16f, rgba8 sRGB,
-// rgba16f and rgba8 linear.
+// Both renderers' G-buffer: rgba16f, rgba8 sRGB, rgba16f, rgba8 linear; as WebGPU counts, 32 bytes a sample, its limit.
 
 // The four texels a geometry pass writes and a lighting pass reads back at one pixel.
 struct GBufferTexels
