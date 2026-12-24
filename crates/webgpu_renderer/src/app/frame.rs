@@ -240,7 +240,7 @@ impl StudioApp {
     }
 
     /// The frame's time step: the fly camera's held keys, the idle spin, the animation clock and the clouds' wind.
-    fn advance(&mut self, now_s: f64) {
+    pub(super) fn advance(&mut self, now_s: f64) {
         let elapsed_s = now_s - *self.epoch_s.get_or_insert(now_s);
         let step_s = self.clock.tick_at(now_s);
         self.renderer.frame_delta_seconds = step_s;

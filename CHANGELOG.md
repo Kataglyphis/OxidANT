@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-24, a GTK test that hung)
+
+- `gtk_window_keeps_bus_watch_until_session_shutdown` could wait for ever and take a CI job's 150 minutes with it. It
+  started GTK while another test of the process started GStreamer, and both took the same GObject type number. It now
+  waits for GStreamer first.
+
 ### Fixed (2026-12-24, sky visibility of long scenes)
 
 - **A scene many times as long as it is thick no longer fails once its sky visibility is baked.** Its grid could grow past
