@@ -18,6 +18,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `cargo audit` no longer ignores RUSTSEC-2026-0344. `basisu` 0.1.1 takes the repaired `ruzstd` 0.9.1, so the old one has
   left `Cargo.lock`.
 
+### Fixed (2026-12-25, a media test that failed now and then)
+
+- The test of the bundled GStreamer's paths copies its program with `cp`. Written by the test itself, the copy was at
+  times still open in another test's child, and the start failed with "Text file busy".
+
 ### Fixed (2026-12-25, the web demo's app icon)
 
 - An installed demo fills Android's icon shape: `icon-maskable-512.png` has a full tile with the gear inside the safe
