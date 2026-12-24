@@ -74,7 +74,7 @@ impl Default for RendererSettings {
             light_color_intensity: SunSettings::default().light_color_intensity(),
             sun_angular_size: SunSettings::default().angular_size,
             ibl_intensity: 1.0,
-            sky_visibility: true,
+            sky_visibility: kataglyphis_assets::sky_visibility::ON_BY_DEFAULT,
             bloom_strength: 0.6,
             tonemapper: Tonemapper::Aces,
             dither: true,
