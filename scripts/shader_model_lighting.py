@@ -250,8 +250,6 @@ def punctual_shadow_visibility(near: Real, far: Real, light: Vec, world: Vec, n:
 HDR_MAX = 65000.0
 
 
-
-
 def surface_reflectance(albedo: Vec, metallic: Real, dielectric: Vec) -> Vec:
     return lerp(dielectric, Vec(albedo.x, albedo.y, albedo.z, 1.0), metallic)
 
