@@ -1,4 +1,5 @@
 """box_cull's cases and evaluation for generate-shader-vectors.py."""
+
 import shader_model as sm
 import shader_model_box_cull as bc
 from shader_vector_format import SMOOTH, Draw, Module, Values, flat, merged, out, ports, unit, word

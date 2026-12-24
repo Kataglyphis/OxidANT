@@ -1,4 +1,5 @@
 """The f64 model of box_cull.slang: a box against a plane, and against a pyramid of the farthest depths."""
+
 from collections.abc import Sequence
 from dataclasses import dataclass
 
