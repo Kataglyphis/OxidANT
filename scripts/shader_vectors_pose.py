@@ -36,8 +36,8 @@ def evaluate_vertex_pose(i: Values) -> dict[str, list[float]]:
         "blend_joints": flat(*model),
         "posed_normal": flat(sp.posed_normal(linear, sm.vec3(i["normal"]))),
         "posed_tangent": flat(sp.posed_tangent(linear, sm.Vec(*i["tangent"]))),
-        "front_wound_front": flat(shows(True, i)),
-        "back_wound_front": flat(shows(False, i)),
+        "shows_front.front": flat(shows(True, i)),
+        "shows_front.back": flat(shows(False, i)),
     }
 
 
@@ -89,6 +89,6 @@ MODULES = [
     Module("vertex_pose", ports("joint0:16 joint1:16 joint2:16 joint3:16 weights:4 normal:3 tangent:4 "
                                 "to_viewer:3 unsure/u32"), [
         out("is_weighted", 1), out("blend_joints", 16, SMOOTH), out("posed_normal", 3, CHAINED),
-        out("posed_tangent", 4, CHAINED), out("front_wound_front", 1), out("back_wound_front", 1),
+        out("posed_tangent", 4, CHAINED), out("shows_front.front", 1), out("shows_front.back", 1),
     ], evaluate_vertex_pose, vertex_pose_cases(), {"unweighted", "mirrored", "zero vector", "told by its normal"}),
 ]
