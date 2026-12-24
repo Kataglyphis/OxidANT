@@ -869,7 +869,8 @@ pub(crate) mod tests {
         engine.stop();
         // Android's page hands its frames in one by one instead, each under its own number.
         let handed_in = u32::MAX;
-        crate::api::onnx::detect_frame(vec![0; 64 * 48 * 4], 64, 48, handed_in).unwrap();
+        crate::api::onnx::detect_frame(String::new(), vec![0; 64 * 48 * 4], 64, 48, handed_in)
+            .unwrap();
         probes::set_recording(false);
 
         let spans = probes::drain();

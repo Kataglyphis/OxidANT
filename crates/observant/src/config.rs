@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context as _};
+use kataglyphis_inference::person_detection::{known_device, AUTO};
 use serde::{Deserialize, Serialize};
 
 /// Environment variable naming the config file, for installs that keep it elsewhere.
@@ -73,6 +74,8 @@ pub struct Config {
     /// Producer name shown to viewers; this machine's host name unless set.
     pub name: String,
     pub inference: Inference,
+    /// `auto`, or a device `GET /devices` lists, such as `cpu`, `directml` or `cuda:1`; one the page saved wins.
+    pub device: String,
     /// ONNX model; unset means `KATAGLYPHIS_ONNX_MODEL`, then the one beside the binary.
     pub model: Option<String>,
     pub score: f32,
@@ -166,6 +169,7 @@ impl Default for Config {
                     .or_else(|| std::env::var("COMPUTERNAME").ok()),
             ),
             inference: Inference::Auto,
+            device: AUTO.into(),
             model: None,
             score: 0.25,
             max_box_area: 0.9,
@@ -277,6 +281,7 @@ impl Config {
             bail!("fps must be non-zero");
         }
         crate::status::check_classes(&self.classes)?;
+        known_device(&self.device).context("device")?;
         if !(0.0..=1.0).contains(&self.score) {
             bail!("score must lie in 0..=1 (got {})", self.score);
         }
@@ -369,6 +374,18 @@ fn validate_origins(what: &str, origins: &[String]) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_device_is_auto_or_one_this_platform_has() {
+        assert_eq!(Config::parse("").unwrap().device, "auto");
+        for device in ["auto", "cpu", "CUDA:1"] {
+            let config = Config::parse(&format!("device = {device:?}")).unwrap();
+            assert_eq!(config.validate().map_err(|e| e.to_string()), Ok(()));
+        }
+        let error = Config::parse("device = \"hailo\"").unwrap().validate();
+        let error = format!("{:#}", error.unwrap_err());
+        assert!(error.contains("device: no device \"hailo\""), "{error}");
+    }
 
     #[test]
     fn the_language_settings_are_validated() {

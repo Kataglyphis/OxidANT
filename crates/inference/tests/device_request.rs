@@ -27,7 +27,7 @@ fn a_device_that_cannot_load_fails_by_name_and_the_cpu_falls_back() {
         let Some(refused) = &probe.error else {
             continue;
         };
-        let error = load_error(model, probe.name);
+        let error = load_error(model, &probe.name);
         assert!(
             !error.contains("tract could not load"),
             "{}: {error}",

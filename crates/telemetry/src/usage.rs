@@ -37,10 +37,10 @@ struct UsageSampler {
 
 impl UsageSampler {
     /// The first CPU shares count from here.
-    fn new(gpu: bool) -> Self {
-        let mut system = System::new();
+    fn new(gpu: bool) -> Result<Self, sysinfo::Error> {
+        let mut system = System::new()?;
         system.refresh_cpu_list(CpuRefreshKind::nothing());
-        Self {
+        Ok(Self {
             // Android keeps the list to itself, but lets an app use every core.
             cores: match system.cpus().len() {
                 0 => thread::available_parallelism().map_or(1, usize::from),
@@ -51,7 +51,7 @@ impl UsageSampler {
             process: ProcessCpu::new(),
             machine: MachineCpu::new(),
             gpu: gpu.then(gpu::open).flatten(),
-        }
+        })
     }
 
     fn sample(&mut self) -> Usage {
@@ -101,7 +101,10 @@ impl Sampling {
         let thread = thread::Builder::new()
             .name("resource-monitor".into())
             .spawn(move || {
-                let mut sampler = UsageSampler::new(gpu);
+                let mut sampler = match UsageSampler::new(gpu) {
+                    Ok(sampler) => sampler,
+                    Err(e) => return log::warn!("No resource samples on this system: {e}"),
+                };
                 let mut next = Instant::now() + FIRST_SHARES;
                 // Nothing is ever sent, so the wait ends early only when the sender is gone.
                 while stopped.recv_timeout(next.saturating_duration_since(Instant::now()))
