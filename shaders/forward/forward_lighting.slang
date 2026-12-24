@@ -196,8 +196,9 @@ float3 shade_surface(SurfacePoint s, float4 fragCoord, bool blended)
 
     float3 directLight = brdf_direct(s.n, v, l, s.albedo, s.metallic, s.roughness, reflectance, radiance, energy);
     // Per fragment: a per-vertex depth interpolates too far inside big triangles, picking coarse cascades.
+    float mapped = shadow_visibility(s.position, s.n, nDotL);
     // The maps and the depth find the same casters, so the darker one counts.
-    float shadowed = min(shadow_visibility(s.position, s.n, nDotL), frame_contact(fragCoord, blended));
+    float shadowed = min(mapped, frame_contact(fragCoord, blended));
     float visibility = shadowed * frame_cloud_transmittance(s.position, l);
 
     float3 punctual =
