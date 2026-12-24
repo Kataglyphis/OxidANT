@@ -41,7 +41,7 @@ struct TraceFrame
 struct TraceTile
 {
     uint4 rect;     // first pixel x, y, then width, height
-    uint4 samples;  // first sample, count, samples the accumulation held before this dispatch, unused
+    uint4 samples;  // first sample, count, samples the accumulation held before this dispatch, the firefly clamp's bits
 };
 
 [vk::binding(0, 0)] ConstantBuffer<TraceFrame> traceFrame;

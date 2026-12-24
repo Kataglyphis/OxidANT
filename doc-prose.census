@@ -7,10 +7,10 @@ README.md | avg-sentence | 14.2
 README.md | long-share | 0.0
 README.md | ids-per-k | 0.0
 README.md | bold-per-k | 8.0
-crates/webgpu_renderer/README.md | avg-sentence | 34.1
-crates/webgpu_renderer/README.md | long-share | 42.9
+crates/webgpu_renderer/README.md | avg-sentence | 32.7
+crates/webgpu_renderer/README.md | long-share | 40.7
 crates/webgpu_renderer/README.md | ids-per-k | 1.0
-crates/webgpu_renderer/README.md | bold-per-k | 10.0
+crates/webgpu_renderer/README.md | bold-per-k | 9.8
 crates/webgpu_renderer/docs/renderer-bounds-invariant.md | avg-sentence | 17.3
 crates/webgpu_renderer/docs/renderer-bounds-invariant.md | long-share | 9.4
 crates/webgpu_renderer/docs/renderer-bounds-invariant.md | ids-per-k | 0.0

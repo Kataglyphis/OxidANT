@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
+use kataglyphis_render_core::path_target::frame_samples;
 
 use super::frame::FrameView;
 use super::{sky, ForwardRenderer, RasterPath};
@@ -224,7 +225,7 @@ impl ForwardRenderer {
         let mode = self.drawn_mode();
         self.sync_animated_instances(gpu);
         let settings = self.trace_settings.clamped();
-        let (kernel, timed, dispatches) = self.plan_traced_frame(mode, settings, view);
+        let (kernel, timed, dispatches, added) = self.plan_traced_frame(mode, settings, view);
         let uniforms = self.trace_uniforms(view, settings);
         let encoded =
             self.encode_traced_kernel(gpu, encoder, (kernel, timed), uniforms, &dispatches);
@@ -233,24 +234,23 @@ impl ForwardRenderer {
             return;
         }
         if kernel == Kernel::Path {
-            self.traced
-                .accumulation
-                .add(u64::from(settings.samples_per_pixel));
+            self.traced.accumulation.add(u64::from(added));
         }
         // No raster pass ran, so none reports what it drew, as in the C++ engine's traced frames.
         self.forget_raster_culling();
     }
 
-    /// The kernel, its timed pass and its dispatches; a path-traced frame adds to the samples its history kept.
+    /// The kernel, its timed pass, its dispatches and the samples they add; a path-traced frame adds to the samples its
+    /// history kept, and none once it holds the target: its resolve shows the finished mean.
     fn plan_traced_frame(
         &mut self,
         mode: RenderMode,
         settings: TraceSettings,
         view: &FrameView,
-    ) -> (Kernel, TimedPass, Vec<TraceDispatch>) {
+    ) -> (Kernel, TimedPass, Vec<TraceDispatch>, u32) {
         let size = (view.width, view.height);
         if mode == RenderMode::RayTraced {
-            return (Kernel::Ray, TimedPass::RayTrace, plan(size, 1, 1, 0));
+            return (Kernel::Ray, TimedPass::RayTrace, plan(size, 1, 1, 0), 1);
         }
         let key = AccumulationKey {
             view_proj: view.view_proj,
@@ -260,7 +260,7 @@ impl ForwardRenderer {
             light_color_intensity: self.sun_light(),
             sun_tan_radius: self.sun_tan_radius(),
             sky_light: self.sky_light(),
-            settings,
+            settings: settings.traced(),
             scene: self.tracer.generation(),
             lights: self.lights.fingerprint(),
             environment: self.ibl.generation,
@@ -269,13 +269,19 @@ impl ForwardRenderer {
             fog: view.fog,
         };
         let accumulated = self.traced.accumulation.begin(key);
-        let dispatches = plan(
-            size,
+        let samples = frame_samples(
             settings.samples_per_pixel,
-            settings.max_bounces,
             accumulated,
+            settings.target_samples,
         );
-        (Kernel::Path, TimedPass::PathTrace, dispatches)
+        let mut dispatches = Vec::new();
+        if samples > 0 {
+            dispatches = plan(size, samples, settings.max_bounces, accumulated);
+        }
+        for dispatch in &mut dispatches {
+            dispatch.clamp_sample = settings.clamp_sample;
+        }
+        (Kernel::Path, TimedPass::PathTrace, dispatches, samples)
     }
 
     /// The camera, the sun, the punctual lights, the environment and the furnace as both kernels read them.
