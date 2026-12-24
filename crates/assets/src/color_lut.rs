@@ -114,10 +114,7 @@ fn input_range<'a>(words: impl Iterator<Item = &'a str>) -> anyhow::Result<()> {
                 .with_context(|| format!("{word:?} is no number"))
         })
         .collect::<anyhow::Result<_>>()?;
-    anyhow::ensure!(
-        ends == [0.0, 1.0],
-        "a table over {ends:?}, not from 0 to 1"
-    );
+    anyhow::ensure!(ends == [0.0, 1.0], "a table over {ends:?}, not from 0 to 1");
     Ok(())
 }
 
@@ -137,7 +134,10 @@ mod tests {
         assert_eq!(lut.texels[4], [1.0, 0.0, 0.0, 1.0], "and blue last");
         let windows = ColorLut::parse(&SWAPPED.replace('\n', "\r\n")).expect("CRLF lines");
         assert_eq!(windows, lut);
-        let resolve = SWAPPED.replace("DOMAIN_MIN 0 0 0\nDOMAIN_MAX 1.0 1.0 1.0", "LUT_3D_INPUT_RANGE 0.0 1.0");
+        let resolve = SWAPPED.replace(
+            "DOMAIN_MIN 0 0 0\nDOMAIN_MAX 1.0 1.0 1.0",
+            "LUT_3D_INPUT_RANGE 0.0 1.0",
+        );
         assert_eq!(ColorLut::parse(&resolve).expect("Resolve's lines"), lut);
     }
 

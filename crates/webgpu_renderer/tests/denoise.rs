@@ -73,13 +73,27 @@ impl Rig {
 
 /// The root of the mean squared difference of two pictures' channels.
 fn error(a: &[[f32; 3]], b: &[[f32; 3]]) -> f32 {
-    let squares: f32 = a
-        .iter()
-        .flatten()
-        .zip(b.iter().flatten())
-        .map(|(a, b)| (a - b) * (a - b))
-        .sum();
-    (squares / (a.len() * 3) as f32).sqrt()
+    error_where(a, b, |_| true)
+}
+
+/// [`error`] over the pixels that `counts` takes.
+fn error_where(a: &[[f32; 3]], b: &[[f32; 3]], counts: impl Fn(usize) -> bool) -> f32 {
+    let squares: Vec<f32> = (0..a.len())
+        .filter(|&pixel| counts(pixel))
+        .flat_map(|pixel| [0, 1, 2].map(|c| (a[pixel][c] - b[pixel][c]).powi(2)))
+        .collect();
+    (squares.iter().sum::<f32>() / squares.len() as f32).sqrt()
+}
+
+/// Whether a pixel of `picture` looks like all those around it: no edge runs beside it.
+fn inside(picture: &[[f32; 3]], pixel: usize) -> bool {
+    let size = SIZE as i32;
+    let (x, y) = (pixel as i32 % size, pixel as i32 / size);
+    (0..9).all(|i| {
+        let near = |at: i32| at.clamp(0, size - 1);
+        let other = near(y + i / 3 - 1) * size + near(x + i % 3 - 1);
+        (0..3).all(|c| (picture[other as usize][c] - picture[pixel][c]).abs() < 0.08)
+    })
 }
 
 #[test]
@@ -92,6 +106,19 @@ fn a_young_picture_comes_closer_to_its_grown_mean() {
     assert!(denoised < 0.6 * raw, "{denoised} against {raw}");
 }
 
+/// The filter must not cost the edges more than it brings the surfaces, where a mean already has its edges.
+#[test]
+fn a_growing_picture_is_never_worse_for_the_filter() {
+    let Some(mut rig) = Rig::new() else { return };
+    let grown = rig.picture(false, 64, 32);
+    for samples in [16, 64] {
+        let raw = error(&rig.picture(false, samples, 1), &grown);
+        let denoised = error(&rig.picture(true, samples, 1), &grown);
+        eprintln!("{samples} samples: {raw:.4} raw, {denoised:.4} denoised");
+        assert!(denoised < raw, "{samples}: {denoised} against {raw}");
+    }
+}
+
 #[test]
 fn a_grown_mean_passes_nearly_unchanged() {
     let Some(mut rig) = Rig::new() else { return };
@@ -102,19 +129,21 @@ fn a_grown_mean_passes_nearly_unchanged() {
     assert!(off < 0.05 * noise, "{off} against {noise}");
 }
 
-/// A camera that moves keeps what it found: the new view's first frame beats one that starts from nothing.
+/// A camera that moves keeps what it found: on the surfaces the new view's first frame beats one that starts from nothing.
+/// Which surfaces share an edge's pixels one sample cannot tell, whatever the views before knew of their light.
 #[test]
 fn the_last_views_help_the_next_one() {
     let Some(mut rig) = Rig::new() else { return };
     let last = rig.camera.yaw_deg + 6.0;
     rig.camera.yaw_deg = last;
     let grown = rig.picture(false, 64, 32);
-    let fresh = error(&rig.picture(true, 1, 1), &grown);
+    let on_surfaces = |picture: &[[f32; 3]]| error_where(picture, &grown, |p| inside(&grown, p));
+    let fresh = on_surfaces(&rig.picture(true, 1, 1));
     for step in 0..=12u8 {
         rig.camera.yaw_deg = last - 6.0 + 0.5 * f32::from(step);
         rig.picture(true, 1, 1);
     }
-    let moved = error(&rig.picture(true, 1, 0), &grown);
+    let moved = on_surfaces(&rig.picture(true, 1, 0));
     eprintln!("one sample: {fresh:.4} from nothing, {moved:.4} after 12 views");
     assert!(moved < 0.7 * fresh, "{moved} against {fresh}");
 }

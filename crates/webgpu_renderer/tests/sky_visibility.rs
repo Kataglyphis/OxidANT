@@ -178,3 +178,11 @@ fn an_open_floor_keeps_its_light() {
         "a new scene keeps no grid"
     );
 }
+
+/// The bake keeps what surfaces send back and the shader counts it in grounds, whose colour both must agree on.
+#[test]
+fn the_shader_knows_the_grounds_albedo() {
+    let slang = include_str!("../../../shaders/common/sky_visibility.slang");
+    let albedo = kataglyphis_render_core::atmosphere::GROUND_ALBEDO;
+    assert!(slang.contains(&format!("static const float SKY_GROUND_ALBEDO = {albedo};")));
+}

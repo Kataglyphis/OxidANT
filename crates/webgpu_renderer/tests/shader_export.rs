@@ -8,6 +8,10 @@ const SHADERS: &[(&str, &str)] = &[
     ("sky", include_str!("../src/shaders/sky.wgsl")),
     ("tonemap", include_str!("../src/shaders/tonemap.wgsl")),
     ("fxaa", include_str!("../src/shaders/fxaa.wgsl")),
+    (
+        "hdr_present",
+        include_str!("../src/shaders/hdr_present.wgsl"),
+    ),
     ("bloom", include_str!("../src/shaders/bloom.wgsl")),
     ("ssao", include_str!("../src/shaders/ssao.wgsl")),
     ("taa", include_str!("../src/shaders/taa.wgsl")),

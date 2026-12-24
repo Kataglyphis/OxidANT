@@ -1,10 +1,12 @@
 //! One frame: acquire, egui pass, its actions, the scene with the camera on the free rect, egui paint, present.
 
+use kataglyphis_render_core::hdr_display::HdrSurface;
 use winit::window::Window;
 
 use super::{AppSignal, StudioApp};
-use crate::context::AcquireRetry;
+use crate::context::{AcquireRetry, GpuContext};
 use crate::render::forward::readback;
+use crate::render::hdr_present::{HdrPresent, HDR_FORMAT};
 use crate::render::render_scale::FrameCost;
 use crate::render::texture::create_viewable_2d_texture;
 use crate::render::tracer::RenderMode;
@@ -81,11 +83,7 @@ impl StudioApp {
         self.overlay.handle_platform_output(window, platform);
         // A surface the texture limit shrank is stretched over the window, so egui paints at the same shrink.
         output.pixels_per_point *= self.gpu.surface_scale();
-        let view = frame
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
-        let ui_view = self.ui_view(&frame.texture);
-        self.draw((&view, &ui_view), size, output);
+        self.draw(&frame.texture, output);
         window.pre_present_notify();
         self.gpu.present(frame);
         window.request_redraw();
@@ -129,9 +127,7 @@ impl StudioApp {
             (self.format, usage),
             views,
         );
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let ui_view = self.ui_view(&texture);
-        self.draw((&view, &ui_view), frame.size_px, output);
+        self.draw(&texture, output);
         let pixels = readback::read_rgba8(&self.gpu, &texture, width, height)?;
         Ok((pixels, signals))
     }
@@ -152,6 +148,7 @@ impl StudioApp {
         ctx.options_mut(|options| options.input_options.max_double_click_delay = delay);
         let esc_armed = self.editor.esc_armed(ctx);
         let mut settings = RendererSettings::of(&self.renderer, &self.gpu);
+        self.device.hdr = self.gpu.hdr_surface().is_some();
         let stats = SceneStats::of(&self.renderer);
         let mut cx = EditorContext {
             settings: &mut settings,
@@ -244,31 +241,66 @@ impl StudioApp {
         })
     }
 
-    /// The scene into `view`, then the editor over it through `ui_view`, a view of the same texture.
-    fn draw(
-        &mut self,
-        (view, ui_view): (&wgpu::TextureView, &wgpu::TextureView),
-        [width, height]: [u32; 2],
-        output: egui::FullOutput,
-    ) {
+    /// The scene into `target`, then the editor over it.
+    fn draw(&mut self, target: &wgpu::Texture, output: egui::FullOutput) {
+        let view = target.create_view(&wgpu::TextureViewDescriptor::default());
+        // The texture says which it is: a switch reaches the surface a frame after the setting.
+        if target.format() == HDR_FORMAT {
+            return self.draw_hdr(&view, [target.width(), target.height()], output);
+        }
+        self.hdr = None;
+        let (width, height) = (target.width(), target.height());
+        let ui_view = self.ui_view(target);
         self.renderer.render_tonemapped(
             &self.gpu,
             &mut self.tonemap,
-            view,
+            &view,
             width,
             height,
             &self.camera,
         );
-        let mut encoder = self
-            .gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("overlay_encoder"),
-            });
+        let mut encoder = overlay_encoder(&self.gpu);
         self.overlay
-            .paint(&self.gpu, &mut encoder, ui_view, [width, height], output);
+            .paint(&self.gpu, &mut encoder, &ui_view, [width, height], output);
         self.gpu.queue.submit(Some(encoder.finish()));
     }
+
+    /// The scene and the editor into pictures of their own, then both into `surface`.
+    fn draw_hdr(&mut self, surface: &wgpu::TextureView, size: [u32; 2], output: egui::FullOutput) {
+        let gpu = &self.gpu;
+        let ui_format = self.ui_format;
+        let sdr_tonemap = &mut self.tonemap;
+        let hdr = self.hdr.get_or_insert_with(|| {
+            sdr_tonemap.release_inputs();
+            HdrPresent::new(gpu, ui_format, size)
+        });
+        hdr.resize(gpu, size);
+        let settings = gpu.hdr();
+        hdr.tonemap.set_hdr_peak(settings.peak_over_white());
+        let scene = hdr.scene();
+        self.renderer.render_tonemapped(
+            gpu,
+            &mut hdr.tonemap,
+            &scene,
+            size[0],
+            size[1],
+            &self.camera,
+        );
+        let mut encoder = overlay_encoder(gpu);
+        hdr.clear_editor(&mut encoder);
+        self.overlay
+            .paint(gpu, &mut encoder, hdr.editor(), size, output);
+        let white = settings.surface_white(gpu.hdr_surface().unwrap_or(HdrSurface::Scrgb));
+        hdr.encode(&gpu.queue, &mut encoder, surface, white);
+        gpu.queue.submit(Some(encoder.finish()));
+    }
+}
+
+fn overlay_encoder(gpu: &GpuContext) -> wgpu::CommandEncoder {
+    gpu.device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("overlay_encoder"),
+        })
 }
 
 /// The idle spin's yaw `elapsed_s` after it began, wrapped in f64: f32 degrees step visibly after a few hours.
@@ -306,10 +338,13 @@ pub(in crate::app) mod tests {
         );
     }
     use crate::app::scene_meta::SceneMeta;
+    use crate::render::fxaa::FxaaMode;
+    use crate::render::ibl::half_to_f32;
     use crate::render::playback::Playback;
     use crate::scene::camera::OrbitCamera;
     use crate::scene::viewport::SceneViewport;
     use crate::{load_gltf, GpuContext};
+    use kataglyphis_render_core::hdr_display::HdrSettings;
 
     pub(in crate::app) fn studio() -> Option<StudioApp> {
         studio_of("cube_on_plane.gltf")
@@ -371,6 +406,80 @@ pub(in crate::app) mod tests {
             now_s,
             events,
         }
+    }
+
+    /// One frame as [`StudioApp::render_offscreen`] draws it, into an HDR surface's format, as linear RGBA.
+    fn hdr_frame(app: &mut StudioApp, frame: &OffscreenFrame) -> Vec<[f32; 4]> {
+        let (output, _) = app.pass(frame.raw_input(), frame.now_s, frame.size_px);
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
+        let size = (frame.size_px[0], frame.size_px[1]);
+        let target =
+            create_viewable_2d_texture(&app.gpu.device, None, size, (HDR_FORMAT, usage), &[]);
+        app.draw(&target, output);
+        let halves = readback::read_rgba16f(&app.gpu, &target).expect("reads back");
+        let texels = halves.as_chunks::<4>().0.iter();
+        texels.map(|texel| texel.map(half_to_f32)).collect()
+    }
+
+    /// Below the knee an HDR surface shows the SDR frame at paper white's nits, above it brighter, and the editor as it is.
+    #[test]
+    fn an_hdr_surface_shows_the_same_frame_with_room_above_white() {
+        let Some(mut app) = studio() else { return };
+        app.renderer.dither = false;
+        app.renderer.fxaa = FxaaMode::Off;
+        app.renderer.exposure_ev = 0.0;
+        // The profiler prints new times each frame, and the chip over the scene lets highlights through.
+        app.editor_mut().set_visible(false);
+        app.gpu.set_hdr(HdrSettings {
+            enabled: true,
+            paper_white: 200.0,
+            peak: 1000.0,
+        });
+        for step in 0..3 {
+            app.render_offscreen(&frame(f64::from(step) / 60.0, Vec::new()))
+                .expect("renders");
+        }
+        let still = frame(2.0 / 60.0, Vec::new());
+        let (sdr, _) = app.render_offscreen(&still).expect("renders");
+        let hdr = hdr_frame(&mut app, &still);
+        let decode = |code: u8| {
+            let c = f32::from(code) / 255.0;
+            if c < 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        let (mut same, mut brighter) = (0, 0);
+        for (codes, shown) in sdr.as_chunks::<4>().0.iter().zip(&hdr) {
+            let linear = [0, 1, 2].map(|c| decode(codes[c]));
+            // scRGB's 1 is 80 nits, so paper white at 200 nits is 2.5.
+            let shown = [0, 1, 2].map(|c| shown[c] / 2.5);
+            let peak = linear.iter().copied().fold(0.0, f32::max);
+            if peak < 0.49 {
+                for (a, b) in linear.iter().zip(shown) {
+                    assert!((a - b).abs() < 0.012, "SDR {linear:?}, HDR {shown:?}");
+                }
+                same += 1;
+            } else if peak > 0.8 && shown.iter().any(|c| *c > 1.05) {
+                brighter += 1;
+            }
+            assert!(shown.iter().all(|c| *c <= 5.01), "past the peak: {shown:?}");
+        }
+        assert!(same > 50_000, "{same} pixels below the knee");
+        assert!(brighter > 200, "{brighter} highlights above paper white");
+        app.editor_mut().set_visible(true);
+        let shown = hdr_frame(&mut app, &still);
+        let panel = crate::ui::palette::PANEL.to_array();
+        for (c, code) in panel[..3].iter().enumerate() {
+            let menu_bar = shown[14 * 800 + 4][c] / 2.5;
+            assert!(
+                (menu_bar - decode(*code)).abs() < 0.004,
+                "the menu bar is the panel colour at paper white: {menu_bar}"
+            );
+        }
+        app.render_offscreen(&still).expect("SDR again");
+        assert!(app.hdr.is_none(), "an SDR surface keeps no HDR pictures");
     }
 
     fn f1() -> Vec<egui::Event> {

@@ -294,7 +294,7 @@ struct PathDepth
     TracedSegment ray;
     bool hit;
     float3 position;
-    // What the path itself met first, for the denoiser: how it reflects, 1 for light of its own, and its normal, 0 for the sky.
+    // For the denoiser, what the path met first: how it reflects, 1 for light of its own, and its normal, 0 off the pixel's surface.
     float3 albedo;
     float3 normal;
 };
@@ -360,7 +360,9 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
             own = path_miss(scene, ray.origin, ray.direction, bounce);
         if (bounce == 0u)
         {
-            depth.normal = hit ? s.normal : float3(0.0);
+            bool shared = hit && depth.hit
+                          && denoise_on_plane(depth.position, s.position, s.face_normal, distance(depth.position, ray.origin));
+            depth.normal = shared ? s.normal : float3(0.0);
             depth.albedo = ends ? float3(1.0) : denoise_albedo(s.albedo, s.metallic, hit_reflectance(s).rgb, fog.left);
         }
         radiance += throughput * own + next_event(scene, s, !ends, v, energy, throughput, fog, rng);

@@ -2,7 +2,7 @@
 import math
 import struct
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from shader_model import (
     Real,
@@ -27,7 +27,7 @@ from shader_model_post import exp
 KEPT = 64.0
 FORGOTTEN = 512.0
 TRUSTED = 16.0
-REACH = 4.0
+REACH = 3.0
 PLANE = 0.01
 LEAST = 0.02
 
@@ -38,6 +38,7 @@ class Surface:
     normal: Vec
     distance: Real
     hit: bool
+    whole: Real = field(default_factory=lambda: Real(1.0))
 
 
 @dataclass
@@ -57,6 +58,7 @@ class Wall:
     normal_near: Vec
     normal_far: Vec
     distances: Vec
+    wholes: Vec
     tone: Light
     ripple: Real
 
@@ -64,7 +66,8 @@ class Wall:
         near = x < self.edge
         distance = self.distances.x if near else self.distances.y
         return Surface(Vec(0.02 * Real(float(x)), 0.02 * Real(float(y)), -distance),
-                       self.normal_near if near else self.normal_far, distance, y >= self.sky)
+                       self.normal_near if near else self.normal_far, distance, y >= self.sky,
+                       self.wholes.x if near else self.wholes.y)
 
     def light(self, x: int, y: int) -> Light:
         shade = 1.0 + self.ripple * float((5 * x + 3 * y) & 7)
@@ -156,6 +159,14 @@ def same_surface(a: Surface, b: Surface) -> Real:
     return pow_(facing, 64.0) * exp(-off)
 
 
+def on_plane(centre: Vec, position: Vec, normal: Vec, distance: Real) -> bool:
+    return not below(PLANE * distance, Real(abs(dot(normal, centre - position).v)), "off the plane")
+
+
+def whole(mean_normal: Vec) -> Real:
+    return saturate(10.0 * sqrt(dot(mean_normal, mean_normal)) - 9.0)
+
+
 def same_light(a: Real, b: Real, variance: Real) -> Real:
     return exp(-Real(abs((a - b).v)) / (REACH * sqrt(variance) + 1e-5))
 
@@ -201,7 +212,8 @@ def spread(wall: Wall, x: int, y: int) -> Real:
         tx, ty = x + i % 5 - 2, y + i // 5 - 2
         if not wall.holds(tx, ty):
             continue
-        weight = same_surface(centre, wall.surface(tx, ty))
+        there_at = wall.surface(tx, ty)
+        weight = same_surface(centre, there_at) * there_at.whole
         there = luma(wall.light(tx, ty).light)
         moments = moments + Vec(there, there * there) * weight
         total = total + weight
@@ -237,11 +249,34 @@ def filtered(wall: Wall, x: int, y: int, apart: int) -> Light:
         there = wall.light(tx, ty)
         weight = Real(share[abs(dx)] * share[abs(dy)])
         if (dx, dy) != (0, 0):
-            weight = weight * (same_surface(here, wall.surface(tx, ty)) * same_light(shade, luma(there.light), variance))
+            around = wall.surface(tx, ty)
+            weight = weight * (same_surface(here, around) * around.whole * same_light(shade, luma(there.light), variance))
         light = light + there.light * weight
         spreads = spreads + there.variance * weight * weight
         total = total + weight
     return Light(light / total, spreads / (total * total), centre.samples)
+
+
+def settled(found: Wall, own: Wall, x: int, y: int) -> Light:
+    here, o, mine = found.surface(x, y), found.light(x, y), own.light(x, y)
+    if not here.hit:
+        return o
+    apart, noise = Real(0.0), Real(0.0)
+    for i in range(9):
+        tx, ty = x + i % 3 - 1, y + i // 3 - 1
+        if not found.holds(tx, ty):
+            continue
+        around, there = found.surface(tx, ty), own.light(tx, ty)
+        weight = same_surface(here, around) * around.whole
+        off = luma(each(lambda c: rmax(c, -c), there.light - found.light(tx, ty).light))
+        apart = apart + off * off * weight
+        noise = noise + there.variance * weight
+    sure = saturate(1.0 - noise / rmax(apart, 1e-12))
+    visit("the pixels know better" if sure.v > 0.0 else "noise explains it")
+    if here.whole.v < 1.0:
+        visit("another surface shares the pixel")
+    sure = rmax(1.0 - here.whole, sure) * (1.0 - 1.0 / rmax(mine.samples, 1.0))
+    return replace(o, light=o.light + (mine.light - o.light) * sure)
 
 
 def begun(now: Wall, x: int, y: int, moments: Vec, last: Wall, at_place: Vec, has_last: bool) -> Light:

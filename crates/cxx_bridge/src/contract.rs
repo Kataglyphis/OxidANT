@@ -14,7 +14,7 @@ fn crate_dir() -> Option<&'static std::path::Path> {
 }
 
 /// `BeschleunigerBallett` lists each in `corrosion_add_cxxbridge`.
-const BRIDGE_FILES: [&str; 17] = [
+const BRIDGE_FILES: [&str; 18] = [
     "animation",
     "atmosphere",
     "camera",
@@ -25,6 +25,7 @@ const BRIDGE_FILES: [&str; 17] = [
     "diagnostics",
     "frame_math",
     "gltf",
+    "hdr_display",
     "light_tiles",
     "quality",
     "reference",
@@ -35,7 +36,7 @@ const BRIDGE_FILES: [&str; 17] = [
 ];
 
 /// Everything C++ can call, over every file.
-const BRIDGED_FUNCTIONS: [&str; 76] = [
+const BRIDGED_FUNCTIONS: [&str; 79] = [
     "advanced",
     "another",
     "bake_sky_visibility",
@@ -55,6 +56,8 @@ const BRIDGED_FUNCTIONS: [&str; 76] = [
     "frame_samples",
     "frame_scene",
     "grid_rows",
+    "hdr_defaults",
+    "hdr_shown",
     "lens_projection",
     "light",
     "load_color_table",
@@ -101,6 +104,7 @@ const BRIDGED_FUNCTIONS: [&str; 76] = [
     "sky_table_size",
     "speed_range",
     "start",
+    "stream",
     "sun_tan_radius",
     "take_log_records",
     "texels",

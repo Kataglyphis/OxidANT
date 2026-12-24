@@ -6,22 +6,35 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{atomic::AtomicUsize, Arc};
 
 use glam::{Mat4, Vec3, Vec3A};
+use kataglyphis_render_core::color::srgb_to_linear;
 
 use crate::animator::Motion;
 use crate::bounds::Aabb as Bounds;
 use crate::bvh::{Aabb, Bvh, BvhBuilder, BvhNode, BvhParams, BLAS_MAX_DEPTH};
-use crate::flat::FlatModel;
-use crate::scene::{AlphaMode, CpuPrimitive, CpuScene};
+use crate::flat::{FlatMaterial, FlatModel};
+use crate::levels::ChainFormat;
+use crate::scene::{AlphaMode, CpuMaterial, CpuPrimitive, CpuScene};
 use crate::skin::mirrors;
 
 /// `sky_visibility.slang`'s `SKY_VISIBILITY_PARTS`: what the grid keeps of the sky, of the ground below it and of the
 /// lit surfaces in between, one part behind the other along z.
 pub const PARTS: u32 = 3;
+/// Whether both editors' "Occluded" starts on.
+pub const ON_BY_DEFAULT: bool = true;
 /// More rays from a place than this share meeting the backs of one-sided triangles put it inside something solid.
 const INSIDE_SHARE: f32 = 0.25;
 const GOLDEN_ANGLE: f32 = 2.399_963_1;
+/// How often light may be sent back between surfaces on its way from the open to a cell.
+const BOUNCES: usize = 3;
+/// No surface sends back more of the light than this, whatever its material says.
+const MAX_ALBEDO: f32 = 0.9;
+/// What a block-compressed colour texture counts as: nothing here decodes one, and stone or wood lies about there.
+const TEXTURED_ALBEDO: f32 = 0.4;
+/// A scene of more triangles bakes nothing: a shared mesh's copies cost its file little, but the bake their whole size.
+const MAX_TRIANGLES: usize = 1 << 23;
 
-/// How fine a bake is, which is its cost: `cells` times `rays`, and half as many again for the light off surfaces.
+/// How fine a bake is, which is its cost: `cells` times `rays`, and up to [`BOUNCES`] times that for the light off
+/// surfaces, which mostly ends at the first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SkyVisibilityQuality {
     pub cells: u32,
@@ -247,16 +260,32 @@ impl SkyVisibilityBaker {
             if hit.back && !hit.two_sided {
                 found.backs += 1;
             }
-            // One ray off the surface, spread as its light is: does the light it sends back come from the open?
-            let place = origin + toward * hit.distance + hit.normal * near;
-            let spread = self.rays[(i * 7 + seed as usize % 31) % self.rays.len()];
-            let away = (hit.normal + spread * 0.999).normalize();
-            if self.occluders.closest(place, away, near).is_none() {
-                // The sun and the sky light what faces up more than what faces aside.
-                found.lit(toward, 0.5 + 0.5 * hit.normal.y);
-            }
+            let from = origin + toward * hit.distance;
+            found.lit(
+                toward,
+                self.sent_back(from, hit, i * 7 + seed as usize % 31, near),
+            );
         }
         found.cell(self.rays.len() as f32)
+    }
+
+    /// How much light the surface `hit` at `place` sends back, of what falls on open level ground: one path off it, each
+    /// ray spread as the surface's light is, until it finds the open or has been sent back too often.
+    fn sent_back(&self, mut place: Vec3, mut hit: Hit, turn: usize, near: f32) -> f32 {
+        let mut share = 1.0;
+        for bounce in 0..BOUNCES {
+            share *= hit.albedo;
+            place += hit.normal * near;
+            let spread = self.rays[(turn + bounce * 37) % self.rays.len()];
+            let away = (hit.normal + spread * 0.999).normalize();
+            let Some(next) = self.occluders.closest(place, away, near) else {
+                // The sun and the sky light what faces up more than what faces aside.
+                return share * (0.5 + 0.5 * hit.normal.y);
+            };
+            place += away * next.distance;
+            hit = next;
+        }
+        0.0
     }
 
     /// The texels once every cell is done; a cell inside something solid takes its open neighbours' mean.
@@ -431,7 +460,73 @@ pub struct SkyOccluders(Vec<Triangle>);
 struct Triangle {
     corner: [f32; 3],
     edges: [[f32; 3]; 2],
+    surface: Surface,
+}
+
+/// What a triangle's material tells a ray: whether its back is drawn, and how much of the light it sends back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Surface {
     two_sided: bool,
+    albedo: f32,
+}
+
+impl Surface {
+    fn of_material(material: &CpuMaterial) -> Self {
+        let texture = material.base_color_texture.as_ref().map(|slot| {
+            let texels = slot.texture.rgba8.as_chunks::<4>().0;
+            mean_luminance(texels, slot.srgb).unwrap_or(TEXTURED_ALBEDO)
+        });
+        let [r, g, b, _] = material.base_color;
+        Self::new([r, g, b], texture, material.double_sided)
+    }
+
+    fn of_flat(model: &FlatModel, material: Option<&FlatMaterial>, two_sided: bool) -> Self {
+        let texture =
+            material.and_then(|m| model.textures.get(usize::try_from(m.base_texture).ok()?));
+        let texture = texture.map(|texture| {
+            // The smallest level is the mean already.
+            let last = match texture.chain.format {
+                ChainFormat::Rgba8 => texture.chain.levels().last(),
+                ChainFormat::Blocks(_) => None,
+            };
+            last.and_then(|(_, _, bytes)| mean_luminance(bytes.as_chunks::<4>().0, texture.srgb))
+                .unwrap_or(TEXTURED_ALBEDO)
+        });
+        Self::new(material.map_or([1.0; 3], |m| m.diffuse), texture, two_sided)
+    }
+
+    fn new(color: [f32; 3], texture: Option<f32>, two_sided: bool) -> Self {
+        let albedo = luminance(color) * texture.unwrap_or(1.0);
+        Self {
+            two_sided,
+            // `max` first: it turns a NaN into 0.
+            albedo: albedo.max(0.0).min(MAX_ALBEDO),
+        }
+    }
+}
+
+fn luminance([r, g, b]: [f32; 3]) -> f32 {
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/// Over about a thousand texels spread through the picture; `None` without one.
+fn mean_luminance(texels: &[[u8; 4]], srgb: bool) -> Option<f32> {
+    let linear = |byte: u8| {
+        if srgb {
+            srgb_to_linear(byte)
+        } else {
+            f32::from(byte) / 255.0
+        }
+    };
+    // Odd, so it does not run down one column of a power-of-two picture.
+    let step = (texels.len() / 1024) | 1;
+    let (sum, count) = texels
+        .iter()
+        .step_by(step)
+        .fold((0.0, 0.0), |(sum, count), &[r, g, b, _]| {
+            (sum + luminance([r, g, b].map(linear)), count + 1.0)
+        });
+    (count > 0.0).then(|| sum / count)
 }
 
 struct Hit {
@@ -440,6 +535,7 @@ struct Hit {
     normal: Vec3,
     back: bool,
     two_sided: bool,
+    albedo: f32,
 }
 
 /// The scene's still triangles that stop light, and the hierarchy over them once built.
@@ -549,11 +645,11 @@ impl Occluders {
 
 impl Triangle {
     /// `None` for a corner that is nowhere.
-    fn of([a, b, c]: [Vec3; 3], two_sided: bool) -> Option<Self> {
+    fn of([a, b, c]: [Vec3; 3], surface: Surface) -> Option<Self> {
         (a.is_finite() && b.is_finite() && c.is_finite()).then(|| Self {
             corner: a.to_array(),
             edges: [(b - a).to_array(), (c - a).to_array()],
-            two_sided,
+            surface,
         })
     }
 
@@ -586,13 +682,18 @@ impl Triangle {
             distance,
             normal: if back { -normal } else { normal },
             back,
-            two_sided: self.two_sided,
+            two_sided: self.surface.two_sided,
+            albedo: self.surface.albedo,
         }
     }
 }
 
 impl SkyOccluders {
     pub fn of_scene(scene: &CpuScene) -> Self {
+        Self::of_scene_within(scene, MAX_TRIANGLES)
+    }
+
+    fn of_scene_within(scene: &CpuScene, limit: usize) -> Self {
         let motion = Motion::new(&scene.nodes, &scene.animations);
         let mut triangles = Vec::new();
         for primitive in scene.primitives.iter().filter(|p| stands_still(p, &motion)) {
@@ -602,37 +703,67 @@ impl SkyOccluders {
             };
             // A mirroring transform turns the winding about, which a swap of two corners undoes.
             let mirrored = mirrors(primitive.transform);
-            triangles.extend(primitive.indices.as_chunks::<3>().0.iter().filter_map(
-                |&[a, b, c]| {
-                    let (b, c) = if mirrored { (c, b) } else { (b, c) };
-                    Triangle::of(
-                        [place(a)?, place(b)?, place(c)?],
-                        primitive.material.double_sided,
-                    )
-                },
-            ));
+            let surface = Surface::of_material(&primitive.material);
+            let room = (limit + 1).saturating_sub(triangles.len());
+            let placed = primitive.indices.as_chunks::<3>().0.iter();
+            let placed = placed.filter_map(|&[a, b, c]| {
+                let (b, c) = if mirrored { (c, b) } else { (b, c) };
+                Triangle::of([place(a)?, place(b)?, place(c)?], surface)
+            });
+            triangles.extend(placed.take(room));
+        }
+        Self::within(triangles, limit)
+    }
+
+    /// Nothing at all over the limit, as half the scene would hide the sky in half of it.
+    fn within(triangles: Vec<Triangle>, limit: usize) -> Self {
+        if triangles.len() > limit {
+            log::warn!("no sky visibility: the scene has more than {limit} triangles");
+            return Self(Vec::new());
         }
         Self(triangles)
     }
 
-    /// The same of a flattened model, whose indices already wind every front face alike.
+    /// The same of a flattened model, whose indices already wind every front face alike in their mesh's own space.
     pub fn of_flat(model: &FlatModel) -> Self {
+        Self::of_flat_within(model, MAX_TRIANGLES)
+    }
+
+    fn of_flat_within(model: &FlatModel, limit: usize) -> Self {
         let mut triangles = Vec::new();
         for (index, range) in model.ranges.iter().enumerate() {
             if range.alpha_blended || model.rig.parts.iter().any(|part| part.range == index) {
                 continue;
             }
-            let place = |index: u32| {
-                let vertex = model.vertices.get(index as usize)?;
-                Some(Vec3::from_array(vertex.position))
-            };
+            // A range has one material, which its first triangle names.
+            let material = model.material_index.get(range.index_start / 3);
+            let material = material.and_then(|&index| model.materials.get(index as usize));
+            let surface = Surface::of_flat(model, material, range.double_sided);
             let indices = range.index_start..range.index_start + range.index_count;
             let indices = model.indices.get(indices).unwrap_or_default();
-            triangles.extend(indices.as_chunks::<3>().0.iter().filter_map(|&[a, b, c]| {
-                Triangle::of([place(a)?, place(b)?, place(c)?], range.double_sided)
-            }));
+            let instances = range.first_instance..range.first_instance + range.instance_count;
+            let instances = match range.instance_count {
+                0 => &[Mat4::IDENTITY],
+                _ => model.instances.get(instances).unwrap_or_default(),
+            };
+            for &at in instances {
+                let room = (limit + 1).saturating_sub(triangles.len());
+                if room == 0 {
+                    break;
+                }
+                let place = |index: u32| {
+                    let vertex = model.vertices.get(index as usize)?;
+                    Some(at.transform_point3(vertex.position.into()))
+                };
+                let mirrored = mirrors(at);
+                let placed = indices.as_chunks::<3>().0.iter().filter_map(|&[a, b, c]| {
+                    let (b, c) = if mirrored { (c, b) } else { (b, c) };
+                    Triangle::of([place(a)?, place(b)?, place(c)?], surface)
+                });
+                triangles.extend(placed.take(room));
+            }
         }
-        Self(triangles)
+        Self::within(triangles, limit)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -652,7 +783,8 @@ fn stands_still(primitive: &CpuPrimitive, motion: &Motion<'_>) -> bool {
 mod tests {
     use super::*;
     use crate::scene::{ChannelValues, Interpolation};
-    use crate::scene::{CpuAnimation, CpuAnimationChannel, CpuMaterial, CpuNode, Vertex};
+    use crate::scene::{CpuAnimation, CpuAnimationChannel, CpuNode, Vertex};
+    use crate::scene::{CpuSampler, CpuTexture, CpuTextureRef};
 
     const QUALITY: SkyVisibilityQuality = SkyVisibilityQuality {
         cells: 1000,
@@ -755,11 +887,11 @@ mod tests {
         );
         assert!(ground[0] < 0.1, "the floor hides the ground: {ground:?}");
         assert!(
-            (lit[0] - 0.5).abs() < 0.06,
-            "half of all directions: {lit:?}"
+            (lit[0] - 0.5 * MAX_ALBEDO).abs() < 0.06,
+            "half of all directions, and white: {lit:?}"
         );
         assert!(
-            (lit[2] + 0.75).abs() < 0.08,
+            (lit[2] + 0.75 * MAX_ALBEDO).abs() < 0.08,
             "and that half is below: {lit:?}"
         );
     }
@@ -779,6 +911,70 @@ mod tests {
         assert!(sky[1] > 5.0 * sky[3].abs(), "{sky:?}");
         assert!(lit[0] > 0.02, "and lights the walls: {lit:?}");
         assert!(lit[1] < 0.05, "which stand on the other sides: {lit:?}");
+    }
+
+    /// A darker floor sends less back, and white walls hand on what a dark room's swallow.
+    #[test]
+    fn a_surface_sends_back_what_its_colour_leaves() {
+        let painted = |shade: f32, primitive: CpuPrimitive| CpuPrimitive {
+            material: CpuMaterial {
+                base_color: [shade, shade, shade, 1.0],
+                ..CpuMaterial::default()
+            },
+            ..primitive
+        };
+        let over = Vec3::new(0.0, 0.4, 0.0);
+        let post = || {
+            boxed(
+                Vec3::new(4.8, 0.0, 4.8),
+                Vec3::new(5.0, 3.0, 5.0),
+                false,
+                &[],
+            )
+        };
+        let lit =
+            |shade| parts_at(&bake(&scene(vec![painted(shade, floor()), post()])), over)[2][0];
+        assert!((lit(0.2) - 0.1).abs() < 0.02, "{}", lit(0.2));
+        assert!((lit(0.8) - 0.4).abs() < 0.05, "{}", lit(0.8));
+        let (low, high) = (Vec3::new(-3.0, 0.0, -3.0), Vec3::new(3.0, 3.0, 3.0));
+        let room = |shade| {
+            let walls = painted(shade, boxed(low, high, true, &[Vec3::X]));
+            parts_at(&bake(&scene(vec![walls])), Vec3::new(-2.0, 1.5, 0.1))[2][0]
+        };
+        assert!(
+            room(0.8) > 5.0 * room(0.2),
+            "four times the colour and more for each bounce: {} and {}",
+            room(0.8),
+            room(0.2)
+        );
+    }
+
+    #[test]
+    fn a_textures_mean_is_its_surfaces_colour() {
+        let textured = |rgba8: Vec<u8>| CpuMaterial {
+            base_color: [0.5, 0.5, 0.5, 1.0],
+            base_color_texture: Some(CpuTextureRef {
+                texture: Arc::new(CpuTexture {
+                    width: (rgba8.len() / 4) as u32,
+                    height: 1,
+                    rgba8,
+                    compressed: None,
+                }),
+                sampler: CpuSampler::default(),
+                srgb: false,
+            }),
+            ..CpuMaterial::default()
+        };
+        let halves = [[0, 0, 0, 255], [255, 255, 255, 255]].concat();
+        let albedo = |material: &CpuMaterial| Surface::of_material(material).albedo;
+        assert!((albedo(&textured(halves)) - 0.25).abs() < 1e-6);
+        let compressed = albedo(&textured(Vec::new()));
+        assert!((compressed - 0.5 * TEXTURED_ALBEDO).abs() < 1e-6);
+        let nowhere = CpuMaterial {
+            base_color: [f32::NAN, 0.0, 0.0, 1.0],
+            ..CpuMaterial::default()
+        };
+        assert_eq!(albedo(&nowhere), 0.0);
     }
 
     /// Inside a block the cells take what is seen around it, so its own surface does not darken; mirrored too.
@@ -910,13 +1106,22 @@ mod tests {
     /// A flattened model hides the sky with the same triangles as its scene, for the C++ renderer's bake.
     #[test]
     fn a_flattened_model_hides_what_its_scene_does() {
-        for name in ["cube_on_plane.gltf", "moving_parts.gltf"] {
+        for (name, share_meshes) in [
+            ("cube_on_plane.gltf", false),
+            ("moving_parts.gltf", false),
+            ("instanced_props.gltf", false),
+            ("instanced_props.gltf", true),
+        ] {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("tests/assets")
                 .join(name);
             let scene = crate::load_gltf(&path).expect("loads");
-            let model =
-                crate::flat::load_flat(&path, &crate::LoadOptions::default()).expect("flattens");
+            let options = crate::LoadOptions {
+                share_meshes,
+                ..crate::LoadOptions::default()
+            };
+            let model = crate::flat::load_flat(&path, &options).expect("flattens");
+            assert_eq!(!model.instances.is_empty(), share_meshes, "{name}");
             let (of_scene, of_flat) = (
                 SkyOccluders::of_scene(&scene),
                 SkyOccluders::of_flat(&model),
@@ -939,6 +1144,16 @@ mod tests {
                 all
             };
             assert_eq!(corners(&of_flat), corners(&of_scene), "{name}");
+            // One triangle over the limit hides nothing at all, in either renderer.
+            let count = of_scene.0.len();
+            assert_eq!(
+                SkyOccluders::of_flat_within(&model, count).0.len(),
+                count,
+                "{name}"
+            );
+            assert!(SkyOccluders::of_flat_within(&model, count - 1).is_empty());
+            assert!(!SkyOccluders::of_scene_within(&scene, count).is_empty());
+            assert!(SkyOccluders::of_scene_within(&scene, count - 1).is_empty());
         }
     }
 

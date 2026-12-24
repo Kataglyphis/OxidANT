@@ -274,7 +274,7 @@ impl ForwardRenderer {
             sun_angular_size: SunSettings::default().angular_size,
             lod_enabled: false,
             ibl_intensity: 1.0,
-            sky_visibility: true,
+            sky_visibility: kataglyphis_assets::sky_visibility::ON_BY_DEFAULT,
             gpu_timing: GpuTiming::unavailable(),
             occlusion_queries_enabled: false,
             gpu_culling_enabled: false,

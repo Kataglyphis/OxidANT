@@ -20,7 +20,8 @@ def sky_mean_height(height: Real) -> Real:
 def sky_shares(sky: Vec, ground: Vec, lit: Vec, toward: Vec, high: Real, reach: Real) -> Vec:
     half_moments = Vec(1.0, reach * toward.x, 2.0 * (high - 0.5), reach * toward.z)
     around = Vec(1.0, reach * toward.x, reach * toward.y, reach * toward.z)
-    return Vec(saturate(dot(sky, half_moments)), saturate(dot(ground, half_moments)), saturate(dot(lit, around)))
+    lit_share = saturate(dot(lit, around)) * (1.0 / 0.3)
+    return Vec(saturate(dot(sky, half_moments)), saturate(dot(ground, half_moments)), lit_share)
 
 
 def sloped_texel(base: Vec, place: Vec) -> Vec:

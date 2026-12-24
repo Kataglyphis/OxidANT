@@ -27,6 +27,7 @@ pub mod fog;
 pub mod framing;
 pub mod frustum;
 pub mod fxaa_mode;
+pub mod hdr_display;
 pub mod lens;
 pub mod load_notice;
 pub mod model_transform;

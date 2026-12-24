@@ -308,7 +308,11 @@ impl ForwardRenderer {
                 view.width,
                 view.height,
                 settings.max_bounces,
-                u32::from(settings.denoise),
+                if settings.denoise {
+                    self.traced.accumulation.view().stream()
+                } else {
+                    0
+                },
             ],
             inv_view_proj: view.view_proj.inverse().to_cols_array_2d(),
             light_dir: [light.x, light.y, light.z, self.light_color_intensity.w],

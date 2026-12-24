@@ -23,6 +23,7 @@ pub mod denoise;
 pub mod diagnostics;
 pub mod frame_math;
 pub mod gltf;
+pub mod hdr_display;
 pub mod light_tiles;
 pub mod quality;
 pub mod reference;

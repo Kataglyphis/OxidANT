@@ -49,7 +49,7 @@ the CPU alpha test reads) for CPU queries of the uploaded scene (`cpu_scene()`).
 
 **Two levels.** Primitives with equal vertices, indices and material share one
 object-space mesh, instanced once per copy (the Colosseum's 1112 repeated primitives, its
-trees among them, become 15 meshes). So do primitives on an animated node, or with explicit instances
+trees among them, become 15 meshes). `EXT_mesh_gpu_instancing`'s copies share it that way too. So do primitives on an animated node, or with explicit instances
 (`TraceSceneBuilder::new`'s `explicit`, as `set_instances`). A skin whose joints an animation
 moves, or a morphed primitive whose weights or node one does, gets a mesh of its own (`deform`), a
 skin in world space under an identity instance, a morph in object space under its node's.
