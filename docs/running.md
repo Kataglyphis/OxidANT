@@ -300,12 +300,13 @@ shows. `headless_render --debug-view NAME` writes the same picture to a file.
 The profiler's Memory tab shows what this renderer holds on the GPU, as wgpu's allocator reports it on Vulkan
 and Direct3D 12, and the largest labels. "Pass targets" are the textures that a frame's passes share. wgpu tells neither
 the card's size nor what other programs hold. A browser and Metal report nothing, so there only the pass targets show.
-**Views.** "Save this view" in the Camera tab keeps the camera, the sun and the render mode under the scene's name:
-`views/<scene>.json` below the working directory, the page's storage in a browser. A row shows its view again. "Fly
-through" moves the camera from view to view; moving it yourself ends the flight. In the file a view may be renamed, may
-leave out its sun or mode, and says in `seconds` how long the flight takes to reach it. `--view <file>#<name>` starts the
-viewer there, and `headless_render --view` draws the view, both the file's first one without a name. The C++ engine reads
-the same files.
+"Save this view" in the Camera tab keeps the camera, the sun and the render mode. The file is `views/<scene>.json` below
+the working directory. In a browser it is the page's storage. A row shows its view again. "Fly through" moves the camera
+from view to view, and moving it yourself ends the flight. You may edit the file: rename a view, or leave out its sun or
+its mode. `seconds` is how long the flight takes to reach a view.
+
+`--view <file>#<name>` starts the viewer there, and `headless_render --view` draws it. Without a name both take the
+file's first view. The C++ engine reads the same files.
 
 **VSync** is on (Fifo), as in the C++ engine; the Renderer tab's DISPLAY switch or the Render menu
 turns it off, which presents Mailbox where the surface offers it, else Immediate, else Fifo. The
