@@ -1,6 +1,7 @@
 //! The rows the three renderer features share once merged: one Render menu, one Renderer and Sky tab, both eyes.
 
 use egui::{vec2, MouseWheelSource, MouseWheelUnit, TouchPhase};
+use kataglyphis_render_core::debug_view::DebugView;
 
 use super::settings::switch_of;
 use super::*;
@@ -23,7 +24,7 @@ fn text_and_clip(studio: &mut Harness, text: &str) -> Option<(Rect, Rect)> {
 }
 
 #[test]
-fn the_render_menu_holds_the_raster_path_radios_and_the_frustum_culling_switch() {
+fn the_render_menu_holds_the_raster_paths_and_the_frustum_culling_switch() {
     let mut studio = Harness::new((1600.0, 900.0), 1.0);
     studio.frame(Vec::new());
     click_text(&mut studio, "Render");
@@ -45,14 +46,14 @@ fn the_render_menu_holds_the_raster_path_radios_and_the_frustum_culling_switch()
     assert_eq!(studio.settings.raster_path, RasterPath::Deferred);
     assert!(
         !studio.settings.frustum_culling,
-        "the radio left culling alone"
+        "the path left culling alone"
     );
 }
 
 #[test]
 fn the_renderer_tab_switches_the_raster_path_and_frustum_culling_together() {
     // Tall enough for the culling sections below POST.
-    let mut studio = Harness::new((1600.0, 1500.0), 1.0);
+    let mut studio = Harness::new((1600.0, 1800.0), 1.0);
     studio.editor.select(SceneObject::Renderer);
     studio.frame(Vec::new());
     click_text(&mut studio, "Deferred");
@@ -280,7 +281,7 @@ fn a_traced_frame_disables_the_raster_path_rows() {
     for drawn in [RenderMode::Raster, RenderMode::PathTraced] {
         let mut tab = drawing(drawn, SceneObject::Renderer);
         click_text(&mut tab, "Deferred");
-        // The Model tab has no "Deferred" of its own, so the click lands on the menu's radio.
+        // The Model tab has no "Deferred" of its own, so the click lands on the menu's entry.
         let mut menu = drawing(drawn, SceneObject::Model);
         click_text(&mut menu, "Render");
         click_text(&mut menu, "Deferred");
@@ -292,4 +293,67 @@ fn a_traced_frame_disables_the_raster_path_rows() {
         let picked = (tab.settings.raster_path, menu.settings.raster_path);
         assert_eq!(picked, (expected, expected), "drawing {drawn:?}");
     }
+}
+
+/// Too many views for a switch: the DEBUG row drops them down, and says what the chosen one leaves out.
+#[test]
+fn the_renderer_tab_picks_a_debug_view_and_the_chip_names_it() {
+    // Tall enough for the section below culling, with the list under it.
+    let mut studio = Harness::new((1600.0, 2400.0), 1.0);
+    studio.editor.select(SceneObject::Renderer);
+    studio.frame(Vec::new());
+    assert_eq!(studio.settings.debug_view, DebugView::Off);
+    let without =
+        "Without light, sky, clouds, fog, bloom, exposure, tonemapper and temporal AA or FXAA.";
+    assert!(studio.text_rect(without).is_none());
+    // FXAA has an "Off" too, so the row's control is found by its line.
+    let row = studio.text_rect("Debug view").expect("the row");
+    let list = row.center() + vec2(150.0, 0.0);
+    studio.frame(click(list.x, list.y));
+    // A new popup lays out in an invisible sizing pass first.
+    studio.frame(Vec::new());
+    for view in DebugView::ALL.into_iter().filter(|view| view.is_on()) {
+        assert!(studio.text_rect(view.label()).is_some(), "{view:?}");
+    }
+    click_text(&mut studio, "Shadow cascades");
+    assert_eq!(studio.settings.debug_view, DebugView::ShadowCascades);
+    studio.frame(Vec::new());
+    assert!(studio.text_rect(without).is_some());
+    assert!(studio
+        .text_rect("Raster  ·  Forward  ·  Shadow cascades")
+        .is_some());
+}
+
+/// The Memory tab shows the report's bytes, or says that there is none, and the host reads it only while it is open.
+#[test]
+fn the_memory_tab_shows_the_report_or_that_there_is_none() {
+    use crate::render::gpu_memory::GpuMemory;
+    let mut studio = Harness::new((1600.0, 900.0), 1.0);
+    assert!(!studio.editor.shows_memory(), "Performance is open");
+    studio.stats.pass_targets = 3 << 20;
+    studio.frame(Vec::new());
+    click_text(&mut studio, "Memory");
+    assert!(studio.editor.shows_memory());
+    for text in [
+        "wgpu reports no memory on Vulkan",
+        "Pass targets",
+        "3.0 MiB",
+    ] {
+        assert!(studio.text_rect(text).is_some(), "{text}");
+    }
+    studio.stats.memory = Some(GpuMemory {
+        allocated: 40 << 20,
+        reserved: 64 << 20,
+        allocations: 12,
+        blocks: 2,
+        largest: vec![("vertices".to_owned(), 25 << 20)],
+    });
+    for text in ["40.0 MiB", "64.0 MiB", "vertices", "25.0 MiB"] {
+        assert!(studio.text_rect(text).is_some(), "{text}");
+    }
+    studio.editor.prefs.show_profiler = false;
+    assert!(!studio.editor.shows_memory(), "the dock is closed");
+    studio.editor.prefs.show_profiler = true;
+    studio.editor.set_visible(false);
+    assert!(!studio.editor.shows_memory(), "the editor is hidden");
 }

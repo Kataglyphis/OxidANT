@@ -6,6 +6,7 @@ use super::cloud_pass::CloudPipelines;
 use super::deferred::DeferredResources;
 use super::fog::FogPipeline;
 use super::main_pass::{self, ForwardPipelineSet};
+use super::wireframe::WirePipelines;
 use super::{shadow, sky, ForwardRenderer};
 use crate::context::GpuContext;
 use crate::render::bloom::BloomPipelines;
@@ -123,6 +124,7 @@ struct SceneReload {
     sky_shader: wgpu::ShaderModule,
     upright: ForwardPipelineSet,
     prepass: ForwardPipelineSet,
+    wires: WirePipelines,
     shadow: shadow::ShadowPipelines,
     sky: wgpu::RenderPipeline,
     deferred: DeferredResources,
@@ -175,6 +177,7 @@ impl ForwardRenderer {
             &shader,
             &self.main.layout,
             wgpu::FrontFace::Ccw,
+            Default::default(),
         );
         let prepass = main_pass::create_prepass_pipeline_set(
             device,
@@ -182,6 +185,8 @@ impl ForwardRenderer {
             &self.main.layout,
             wgpu::FrontFace::Ccw,
         );
+        // Even before a wireframe was drawn: its pipelines are built lazily, outside any error scope.
+        let wires = WirePipelines::new(device, &shader, &self.main.layout);
         let shadow = shadow::ShadowPipelines::new(
             device,
             &shader,
@@ -209,6 +214,7 @@ impl ForwardRenderer {
             sky_shader,
             upright,
             prepass,
+            wires,
             shadow,
             sky,
             deferred,
@@ -247,6 +253,7 @@ impl ForwardRenderer {
         // The mirrored sets are rebuilt from the new module the next frame one is drawn.
         self.main.mirrored = None;
         self.main.prepass_mirrored = None;
+        self.wireframe.replace_pipelines(scene.wires);
         self.main.shader = scene.shader;
         self.shadow.pipelines = scene.shadow;
         // The cached bundles still hold the old shadow pipelines.

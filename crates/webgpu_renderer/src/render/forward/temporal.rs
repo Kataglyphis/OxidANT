@@ -65,7 +65,7 @@ pub(super) struct TemporalState {
 impl ForwardRenderer {
     /// Whether the frame [`Self::drawn_mode`] draws joins the mean of the last ones; a path-traced one keeps its own.
     pub fn temporal_runs(&self) -> bool {
-        self.temporal && self.drawn_mode() != RenderMode::PathTraced
+        self.temporal && !self.debug_view.is_on() && self.drawn_mode() != RenderMode::PathTraced
     }
 
     /// The frame's projection, moved to its sample of every pixel of the scene where the frame is resolved, for `sizes`,

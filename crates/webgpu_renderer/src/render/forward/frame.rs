@@ -1,6 +1,7 @@
 //! The frame's CPU prologue and epilogue: per-frame uniforms, the camera view, submit and readbacks.
 
 use glam::{Mat4, Vec3};
+use kataglyphis_render_core::debug_view::depth_reach;
 use kataglyphis_render_core::{fog::FogParams, lens, sun};
 
 use super::cloud_pass::placeholder;
@@ -41,6 +42,8 @@ struct FrameUniforms {
     /// The clouds as the cloud march packs them, which `cloud_unpack` reads in the shader.
     cloud_params: CloudParams,
     fog: FogParams,
+    /// x: the debug view's value, y: how far the depth view reaches.
+    debug_view: [f32; 4],
 }
 
 /// Group 2 of the forward and shadow layouts: the per-frame uniforms, SSAO's occlusion, the cloud-shadow map and the fog's
@@ -199,6 +202,7 @@ impl ForwardRenderer {
         self.update_joint_matrices(gpu);
         self.apply_morph_targets(gpu);
         self.ensure_mirrored_pipelines(&gpu.device);
+        self.prepare_wireframe(gpu);
         self.reset_culling_on_mode_change();
 
         let view = self.prepare_view(gpu, camera, width, height);
@@ -301,12 +305,23 @@ impl ForwardRenderer {
             cloud_shadow_gate: [f32::from(u8::from(self.cloud_shadow_gate())), 0.0, 0.0, 0.0],
             cloud_params: self.clouds.params_at(self.cloud_time_seconds),
             fog: view.fog,
+            debug_view: self.debug_uniforms(view),
         };
         gpu.queue.write_buffer(
             &self.frame.uniform_buffer,
             0,
             bytemuck::bytes_of(&frame_uniforms),
         );
+    }
+
+    /// What the shaders draw this frame's debug view from.
+    fn debug_uniforms(&self, view: &FrameView) -> [f32; 4] {
+        [
+            f32::from(self.debug_view.value()),
+            depth_reach(view.eye, self.shadow.view_dir, self.scene_bounds),
+            0.0,
+            0.0,
+        ]
     }
 
     /// Re-uploads the uniforms of every primitive whose model or material moved.
@@ -370,7 +385,8 @@ mod wgsl_layout {
                 ambient_occlusion,
                 cloud_shadow_gate,
                 cloud_params,
-                fog
+                fog,
+                debug_view
             }),
             &wgsl("forward.wgsl"),
             "FrameUniforms_std140_0",

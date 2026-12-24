@@ -1,0 +1,116 @@
+// The path tracers' bounce off a surface with layers; one without is path_estimator.slang's, number for number.
+
+import anisotropy;
+import brdf;
+import constants;
+import layered_brdf;
+import path_estimator;
+import surface_lighting;
+
+// The chance to sample each lobe by its share of the light: the coat's, the base's GGX, the cosine one, the sheen's.
+float4 layered_chances(float3 albedo, float metallic, float4 reflectance, float2 energy, SurfaceLayers layers)
+{
+    const float3 LUMA = float3(0.2126, 0.7152, 0.0722);
+    float3 mirrored = specular_albedo(energy, reflectance);
+    float3 scattered = saturate(float3(1.0) - mirrored) * (1.0 - metallic) * albedo;
+    float under_coat = coat_transmission(layers);
+    float under_all = layers_transmission(layers);
+    float4 share = float4(coat_albedo(layers), under_all * dot(mirrored, LUMA), under_all * dot(scattered, LUMA),
+        under_coat * dot(sheen_albedo(layers), LUMA));
+    // One in ten at least for a lobe that is there: left to the others' samples a narrow one sparkles.
+    float4 chances = float4(share.x > 0.0 ? max(share.x, 0.1) : 0.0, share.y > 0.0 ? max(share.y, 0.1) : 0.0,
+        share.z > 0.0 ? max(share.z, 0.1) : 0.0, share.w > 0.0 ? max(share.w, 0.1) : 0.0);
+    return chances / (chances.x + chances.y + chances.z + chances.w);
+}
+
+// The density base_direction draws the direction that mirrors v at h with.
+float base_pdf(float3 n, float3 v, float3 h, float roughness, SurfaceLayers layers)
+{
+    if (layers.anisotropy > 0.0)
+        return stretched_pdf(stretched_frame(n, layers.stretch, v), stretched_frame(n, layers.stretch, h), layers.stretch_alpha);
+    return ggx_visible_normal_pdf(max(dot(n, v), 1e-4), max(dot(n, h), 0.0), roughness * roughness);
+}
+
+// The density layered_bounce draws `l` with, over all of its lobes.
+float layered_pdf(float3 n, float3 v, float3 l, float roughness, SurfaceLayers layers, float4 chances)
+{
+    float3 h = normalize(v + l);
+    float pdf = chances.y * base_pdf(n, v, h, roughness, layers) + chances.z * max(dot(n, l), 0.0) / PI;
+    if (dot(n, l) > 0.0)
+        pdf += chances.w / (2.0 * PI);
+    if (chances.x > 0.0)
+    {
+        float3 coat_n = layers.coat_normal;
+        pdf += chances.x * ggx_visible_normal_pdf(max(dot(coat_n, v), 1e-4), max(dot(coat_n, h), 0.0),
+            layers.coat_roughness * layers.coat_roughness);
+    }
+    return pdf;
+}
+
+// v mirrored at a GGX microfacet of a surface along n; alpha is distribution_ggx's.
+float3 mirrored_direction(float3 n, float3 v, float alpha, float2 u)
+{
+    float3 t;
+    float3 b;
+    orthonormal_basis(n, t, b);
+    float3 h = sample_ggx_visible_normal(float3(dot(v, t), dot(v, b), dot(v, n)), alpha, u);
+    return normalize(reflect(-v, h.x * t + h.y * b + h.z * n));
+}
+
+// v mirrored at a microfacet of the surface below the layers.
+float3 base_direction(float3 n, float3 v, float roughness, SurfaceLayers layers, float2 u)
+{
+    if (layers.anisotropy <= 0.0)
+        return mirrored_direction(n, v, roughness * roughness, u);
+    float3 h = stretched_normal(stretched_frame(n, layers.stretch, v), layers.stretch_alpha, u);
+    return normalize(reflect(-v, h.x * layers.stretch + h.y * cross(n, layers.stretch) + h.z * n));
+}
+
+// A cosine-weighted direction about n, as sample_bounce draws its own.
+float3 scattered_direction(float3 n, float2 u)
+{
+    float theta = 2.0 * PI * u.x;
+    float z = 2.0 * u.y - 1.0;
+    float r = sqrt(max(1.0 - z * z, 0.0));
+    float3 direction = n + float3(r * cos(theta), r * sin(theta), z);
+    return normalize(dot(direction, direction) < 1e-8 ? n : direction);
+}
+
+// Any direction over the surface alike: the sheen's rim lies where a cosine lobe has few samples.
+float3 even_direction(float3 n, float2 u)
+{
+    float3 t;
+    float3 b;
+    orthonormal_basis(n, t, b);
+    float phi = 2.0 * PI * u.x;
+    float across = sqrt(max(1.0 - u.y * u.y, 0.0));
+    return normalize(across * cos(phi) * t + across * sin(phi) * b + u.y * n);
+}
+
+// sample_bounce over the layers: one lobe picked, the direction weighed by the density of all.
+Bounce layered_bounce(float3 n, float3 face_normal, float3 v, float3 albedo, float metallic, float roughness,
+    float4 reflectance, float2 energy, SurfaceLayers layers, inout PathRng rng)
+{
+    if (!has_layers(layers))
+        return sample_bounce(n, face_normal, v, albedo, metallic, roughness, reflectance, energy, rng);
+    float4 chances = layered_chances(albedo, metallic, reflectance, energy, layers);
+    float2 u = rng_next_pair(rng);
+    float glossy = chances.x + chances.y;
+    Bounce o;
+    o.weight = float3(0.0);
+    if (u.x < chances.x)
+        o.direction = mirrored_direction(layers.coat_normal, v, layers.coat_roughness * layers.coat_roughness,
+            float2(u.x / chances.x, u.y));
+    else if (u.x < glossy)
+        o.direction = base_direction(n, v, roughness, layers, float2((u.x - chances.x) / chances.y, u.y));
+    else if (u.x < glossy + chances.z || chances.w <= 0.0)
+        o.direction = scattered_direction(n, float2(saturate((u.x - glossy) / max(chances.z, 1e-6)), u.y));
+    else
+        o.direction = even_direction(n, float2(saturate((u.x - glossy - chances.z) / chances.w), u.y));
+    // Past the face normal light would leak through the surface; past both shading normals there is no lobe.
+    if (dot(face_normal, o.direction) <= 0.0 || !layers_face(layers, n, o.direction))
+        return o;
+    float pdf = layered_pdf(n, v, o.direction, roughness, layers, chances);
+    o.weight = layered_sampled(n, v, o.direction, albedo, metallic, roughness, reflectance, energy, layers) / max(pdf, 1e-6);
+    return o;
+}

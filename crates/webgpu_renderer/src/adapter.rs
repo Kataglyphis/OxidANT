@@ -306,22 +306,28 @@ pub fn choose(
 
 /// The command line without its `--adapter` (spaced or with `=`), and that adapter; from a `--` on, all is positional.
 pub fn split_adapter_arg(args: &[String]) -> (Option<String>, Vec<String>) {
-    let mut adapter = None;
+    let (adapter, rest) = split_value_arg(args, ADAPTER_FLAG);
+    (adapter.filter(|name| !name.trim().is_empty()), rest)
+}
+
+/// Takes `flag value` or `flag=value` out of `args`, up to a `--`; the last one counts.
+pub fn split_value_arg(args: &[String], flag: &str) -> (Option<String>, Vec<String>) {
+    let mut value = None;
     let mut rest = Vec::new();
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         if arg == FLAG_TERMINATOR {
             rest.push(arg.clone());
             rest.extend(args.by_ref().cloned());
-        } else if arg == ADAPTER_FLAG {
-            adapter = args.next().cloned();
-        } else if let Some(value) = arg.strip_prefix("--adapter=") {
-            adapter = Some(value.to_owned());
+        } else if arg == flag {
+            value = args.next().cloned();
+        } else if let Some(given) = arg.strip_prefix(flag).and_then(|v| v.strip_prefix('=')) {
+            value = Some(given.to_owned());
         } else {
             rest.push(arg.clone());
         }
     }
-    (adapter.filter(|name| !name.trim().is_empty()), rest)
+    (value, rest)
 }
 
 /// The arguments a relaunch on `entry` passes: the original ones with its `--adapter` replaced, before a `--`.
@@ -619,6 +625,16 @@ mod tests {
             Some("scene.glb")
         );
         assert_eq!(first_positional(&["--".to_owned()]), None);
+    }
+
+    #[test]
+    fn a_flag_takes_its_last_value_and_no_longer_flags() {
+        let args = ["--view=a.json#x", "m.glb", "--viewer", "--view", "b.json"].map(String::from);
+        let (view, rest) = split_value_arg(&args, "--view");
+        assert_eq!(view.as_deref(), Some("b.json"));
+        assert_eq!(rest, ["m.glb", "--viewer"]);
+        let (none, rest) = split_value_arg(&["--".into(), "--view".into()], "--view");
+        assert_eq!((none, rest.len()), (None, 2));
     }
 
     /// Two identical GPUs on one backend: the list and a relaunch tell them apart by their order.

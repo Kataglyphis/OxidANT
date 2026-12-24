@@ -54,6 +54,8 @@ pub struct DisplaySettings {
     pub dither: bool,
     /// Colours along an edge of the bound colour table, 0 without one, and how much of its grade shows.
     pub table: (u32, f32),
+    /// Encodes the picture as it is, a debug view's: no exposure, bloom, tonemapper or dither.
+    pub plain: bool,
 }
 
 impl Default for DisplaySettings {
@@ -62,9 +64,13 @@ impl Default for DisplaySettings {
             tonemapper: Tonemapper::Aces,
             dither: true,
             table: (0, 0.0),
+            plain: false,
         }
     }
 }
+
+/// `tonemap.slang`'s `DISPLAY_PLAIN`.
+const DISPLAY_PLAIN: u32 = 2;
 
 /// `tonemap.slang`'s `TonemapUniforms`.
 #[repr(C)]
@@ -287,7 +293,10 @@ impl TonemapPass {
             ],
             display: [
                 display.tonemapper.shader_index(),
-                u32::from(display.dither),
+                match (display.plain, display.dither) {
+                    (true, _) => DISPLAY_PLAIN,
+                    (false, dither) => u32::from(dither),
+                },
                 display.table.0,
                 self.hdr_peak.to_bits(),
             ],

@@ -401,21 +401,16 @@ mod tests {
     }
 
     #[test]
-    fn the_page_and_its_manifest_wear_the_editors_palette() {
-        let hex =
-            |color: egui::Color32| format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b());
-        for (role, color) in [
-            ("page", pal::BASE),
-            ("panel", pal::PANEL),
-            ("tint", pal::FRAME_HOVER),
-            ("line", pal::BORDER),
-            ("text", pal::TEXT),
-            ("text-muted", pal::TEXT_MUTED),
-        ] {
-            let rule = format!("--kg-{role}: {};", hex(color));
-            assert!(PAGE.contains(&rule), "{rule}");
+    fn the_page_and_its_manifest_wear_the_brands_dark_colours() {
+        assert!(PAGE.contains(":root { color-scheme: dark; }"));
+        for own in ["--kg-page:", "--kg-panel:", "--kg-text:", "border-radius"] {
+            assert!(
+                !PAGE.contains(own),
+                "brand.css sets {own}, for the editor too"
+            );
         }
-        let base = hex(pal::BASE);
+        let [r, g, b, _] = pal::BASE.to_array();
+        let base = format!("#{r:02x}{g:02x}{b:02x}");
         assert!(PAGE.contains(&format!(r#"<meta name="theme-color" content="{base}">"#)));
         let manifest: serde_json::Value =
             serde_json::from_str(MANIFEST).expect("manifest.json parses");

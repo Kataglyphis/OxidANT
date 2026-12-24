@@ -45,6 +45,7 @@ struct FrameUniforms_std140_0
     @align(16) cloud_shadow_gate_0 : vec4<f32>,
     @align(16) cloud_params_0 : CloudParams_std140_0,
     @align(16) fog_0 : FogParams_std140_0,
+    @align(16) debug_view_0 : vec4<f32>,
 };
 
 @binding(0) @group(2) var<uniform> frame_0 : FrameUniforms_std140_0;

@@ -11,7 +11,7 @@ use crate::bvh::{self, into_object, Aabb, BvhNode, BvhParams};
 use crate::flat::{FlatModel, FlatRange};
 use crate::rig::{RigAnimator, RigPart, RigVertex};
 use crate::scene::AlphaMode;
-use crate::skin::weighted_matrix;
+use crate::skin::blend;
 
 /// Set in [`TraceTriangle::range`] where the triangle's material has an alpha test.
 pub const TRIANGLE_MASKED: u32 = 1 << 31;
@@ -212,7 +212,7 @@ impl Rest {
                 }
                 let own = matrices[part.first_matrix];
                 let joints = &matrices[part.first_matrix + 1..];
-                weighted_matrix(vertex.joints.map(usize::from), vertex.weights, joints, own)
+                blend(vertex.joints.map(usize::from), vertex.weights, joints, own)
                     .transform_point3(position)
             }));
         }

@@ -262,7 +262,7 @@ BeschleunigerBallett's scene fetch uses too. No package and no CI step fetches t
 
 ```bash
 scripts/linux/fetch-models.sh --scenes   # Windows: scripts\windows\Get-Models.ps1 -Scenes
-cargo run -p kataglyphis_webgpu_renderer --example viewer [scene.gltf|scene.glb|model.obj] [--adapter <name>]
+cargo run -p kataglyphis_webgpu_renderer --example viewer [scene.gltf|scene.glb|model.obj] [--adapter <name>] [--view <file>#<name>]
 ```
 
 **The adapter.** The viewer logs every adapter at startup (`RUST_LOG=info`) and takes the one whose
@@ -293,6 +293,26 @@ picture stands still, 10 while the camera moves. It runs in FXAA's place in the 
 ray-traced modes, off by default. The path tracer has a mean of its own. F12 averages 16 frames under it,
 `headless_render --temporal N` as many as it is told. A path-traced F12 takes as many samples a pixel as the screen's
 mean holds, in at most 64 frames. In both cases the screen's mean goes on after the shot.
+A debug view, from the Renderer tab's DEBUG section, shows one value of the surfaces, or their edges, in place of the lit
+picture. The values are as stored, so a pixel can be read off: 128 is a roughness of 0.5. The background is black. A
+traced mode rasters meanwhile. The wireframe draws blended surfaces such as glass without faces, so what lies behind them
+shows. `headless_render --debug-view NAME` writes the same picture to a file.
+The profiler's Memory tab shows what this renderer holds on the GPU, as wgpu's allocator reports it on Vulkan
+and Direct3D 12, and the largest labels. "Pass targets" are the textures that a frame's passes share. wgpu tells neither
+the card's size nor what other programs hold. A browser and Metal report nothing, so there only the pass targets show.
+A click on the scene picks a part of the model. A box marks it, with three arrows and three rings in the middle. They move
+and turn the whole model along the world's axes. A drag beside them still turns the camera. A click beside the model
+hides them. The Edit menu takes changes of the settings back and makes them again, with Ctrl+Z and Ctrl+Y. The camera
+is no such change, and loading a scene starts the list anew.
+
+"Save this view" in the Camera tab keeps the camera, the sun and the render mode. The file is `views/<scene>.json` below
+the working directory. In a browser it is the page's storage. A row shows its view again. "Fly through" moves the camera
+from view to view, and moving it yourself ends the flight. You may edit the file: rename a view, or leave out its sun or
+its mode. `seconds` is how long the flight takes to reach a view.
+
+`--view <file>#<name>` starts the viewer there, and `headless_render --view` draws it. Without a name both take the
+file's first view. The C++ engine reads the same files.
+
 **VSync** is on (Fifo), as in the C++ engine; the Renderer tab's DISPLAY switch or the Render menu
 turns it off, which presents Mailbox where the surface offers it, else Immediate, else Fifo. The
 browser always presents in step with the display, so its switch stays on.
@@ -334,8 +354,8 @@ The browser demo starts on its embedded cube. The library's `Colosseum` row fetc
 `Colosseum-web.glb` beside the page, or from `?scene-base=<folder URL>`: GitHub release downloads
 send no CORS header, so the site that serves the demo must serve the file. The page opens on the library
 scene its link names, for example `?scene=Colosseum`, and keeps its start screen until that scene is there. A
-visitor's own file comes from the page's button or a drop. The bar wears the editor's palette and typeface; the rest of
-its look is DocumANTation's `brand.css` and `sky-compass.js`, taken through the hub's shared assets.
+visitor's own file comes from the page's button or a drop. The page's look is DocumANTation's `brand.css` and
+`sky-compass.js`, taken through the hub's shared assets; the editor wears the same dark colours.
 
 In the browser the profiler starts hidden, and a narrow canvas gives up the inspector before the scene dock, the
 reverse of the C++ order, so a canvas of about 800 px keeps the library. Under 520 points

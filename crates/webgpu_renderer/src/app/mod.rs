@@ -9,6 +9,8 @@ pub mod library;
 pub mod loader;
 pub mod scene_meta;
 mod scenes;
+mod tools;
+pub mod views;
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) mod web;
 
@@ -23,6 +25,7 @@ pub use scenes::Notice;
 use crate::context::GpuContext;
 use crate::render::forward::{ForwardRenderer, TextureStreaming};
 use crate::render::frame_clock::FrameClock;
+use crate::render::gpu_memory::MemoryMeter;
 use crate::render::hdr_present::HdrPresent;
 use crate::render::ibl::EquirectImage;
 use crate::render::overlay::Overlay;
@@ -96,7 +99,11 @@ pub struct StudioApp {
     epoch_s: Option<f64>,
     /// Auto render scale's state between frames.
     scaler: AutoScaler,
+    /// The profiler's Memory tab, read only while it is open.
+    memory: MemoryMeter,
     scene: scenes::SceneState,
+    views: views::SceneViews,
+    tools: tools::SceneTools,
 }
 
 impl StudioApp {
@@ -162,6 +169,8 @@ impl StudioApp {
             frames: FrameHistory::default(),
             lost_reported: false,
             scene: scenes::SceneState::new(home.clone()),
+            views: views::SceneViews::default(),
+            tools: tools::SceneTools::default(),
             home,
             caps,
             format,
@@ -169,6 +178,7 @@ impl StudioApp {
             clock: FrameClock::new(),
             epoch_s: None,
             scaler: AutoScaler::default(),
+            memory: MemoryMeter::default(),
             gpu,
             renderer,
             overlay,

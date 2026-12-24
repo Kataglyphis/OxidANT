@@ -1,6 +1,9 @@
-//! The C++ main menu bar: brand, File/View/Render/Help, a centred renderer switch and the frame rate.
+//! The C++ main menu bar: brand, File/Edit/View/Render/Help, a centred renderer switch and the frame rate.
 
-use egui::{pos2, vec2, Align2, Button, Margin, MenuBar, Rect, Style, TextStyle, Ui, UiBuilder};
+use egui::containers::menu::{menu_style, MenuConfig};
+use egui::{
+    pos2, vec2, Align2, Button, Checkbox, Margin, MenuBar, Rect, Style, TextStyle, Ui, UiBuilder,
+};
 
 use super::docks::{self, Side};
 use super::render_mode::mode_switch;
@@ -37,10 +40,7 @@ pub(super) fn show(ui: &mut Ui, editor: &mut Editor, cx: &mut EditorContext<'_>)
             .horizontal_centered(|ui| {
                 brand(ui);
                 // The bar claims the whole width, so the last menu's edge is where the menus end.
-                MenuBar::new()
-                    .style(bar_style)
-                    .ui(ui, |ui| menus(ui, editor, cx))
-                    .inner
+                bar_of_menus().ui(ui, |ui| menus(ui, editor, cx)).inner
             })
             .inner;
         let switch_right = renderer_switch(ui, bar, menus_right, cx);
@@ -48,9 +48,24 @@ pub(super) fn show(ui: &mut Ui, editor: &mut Editor, cx: &mut EditorContext<'_>)
     });
 }
 
-/// egui's menu style, with the C++ spacing: labels 16 points apart.
-pub(super) fn bar_style(style: &mut Style) {
-    egui::containers::menu::menu_style(style);
+/// A menu bar whose titles and entries wear the C++ colours.
+pub(super) fn bar_of_menus() -> MenuBar {
+    MenuBar::new()
+        .style(bar_style)
+        .config(MenuConfig::new().style(entry_style))
+}
+
+/// egui's menu style in the C++ Header colours, a shortcut in the disabled text's.
+fn entry_style(style: &mut Style) {
+    menu_style(style);
+    style.visuals.weak_text_color = Some(pal::TEXT_DISABLED);
+    style.visuals.widgets.hovered.weak_bg_fill = pal::RAISED_HOVER;
+    style.visuals.widgets.active.weak_bg_fill = pal::RAISED_ACTIVE;
+}
+
+/// The C++ spacing of the bar: labels 16 points apart.
+fn bar_style(style: &mut Style) {
+    entry_style(style);
     style.spacing.button_padding = vec2(4.0, 0.0);
     style.spacing.item_spacing.x = 8.0;
 }
@@ -64,9 +79,10 @@ fn brand(ui: &mut Ui) {
     ui.painter().rect_filled(rect, 0.0, pal::BORDER);
 }
 
-/// File, View, Render and Help; returns the right edge of the last.
+/// File, Edit, View, Render and Help; returns the right edge of the last.
 fn menus(ui: &mut Ui, editor: &mut Editor, cx: &mut EditorContext<'_>) -> f32 {
     ui.menu_button("File", |ui| file_menu(ui, cx, &mut editor.actions));
+    ui.menu_button("Edit", |ui| edit_menu(ui, cx, &mut editor.actions));
     ui.menu_button("View", |ui| view_menu(ui, editor));
     ui.menu_button("Render", |ui| render_menu(ui, cx));
     let help = ui.menu_button("Help", |ui| help_menu(ui, editor));
@@ -101,6 +117,19 @@ pub(super) fn file_menu(ui: &mut Ui, cx: &EditorContext<'_>, actions: &mut Vec<E
     }
 }
 
+pub(super) fn edit_menu(ui: &mut Ui, cx: &EditorContext<'_>, actions: &mut Vec<EditorAction>) {
+    let steps = [
+        ("Undo", "Ctrl+Z", cx.scene.can_undo, EditorAction::Undo),
+        ("Redo", "Ctrl+Y", cx.scene.can_redo, EditorAction::Redo),
+    ];
+    for (name, keys, there, action) in steps {
+        let row = Button::new(name).shortcut_text(keys);
+        if ui.add_enabled(there, row).clicked() {
+            actions.push(action);
+        }
+    }
+}
+
 pub(super) fn view_menu(ui: &mut Ui, editor: &mut Editor) {
     ui.checkbox(&mut editor.prefs.show_scene, "Scene");
     ui.checkbox(&mut editor.prefs.show_inspector, "Inspector");
@@ -115,7 +144,7 @@ pub(super) fn view_menu(ui: &mut Ui, editor: &mut Editor) {
     ui.menu_button("UI scale", |ui| {
         let zoom = ui.ctx().zoom_factor();
         for (scale, label) in UI_SCALES {
-            if ui.radio((zoom - scale).abs() < 0.01, label).clicked() {
+            if option(ui, true, (zoom - scale).abs() < 0.01, label) {
                 ui.ctx().set_zoom_factor(scale);
             }
         }
@@ -135,29 +164,31 @@ pub(super) fn view_menu(ui: &mut Ui, editor: &mut Editor) {
     ui.checkbox(&mut editor.windows.inspection, "egui inspection");
 }
 
-/// The C++ Render menu, its radio on the drawn mode; the raster path applies while the frame rasters.
+/// One of several options, ticked like the C++ entry, true when clicked; egui's own radio button is round.
+fn option(ui: &mut Ui, enabled: bool, mut current: bool, label: &str) -> bool {
+    ui.add_enabled(enabled, Checkbox::new(&mut current, label))
+        .clicked()
+}
+
+/// The C++ Render menu, its tick on the drawn mode; the raster path applies while the frame rasters.
 pub(super) fn render_menu(ui: &mut Ui, cx: &mut EditorContext<'_>) {
-    for (option, label) in RenderMode::ALL.into_iter().zip(RENDER_MODES) {
-        if ui.radio(cx.stats.drawn_mode == option, label).clicked() {
-            cx.settings.render_mode = option;
+    for (mode, label) in RenderMode::ALL.into_iter().zip(RENDER_MODES) {
+        if option(ui, true, cx.stats.drawn_mode == mode, label) {
+            cx.settings.render_mode = mode;
         }
     }
     ui.separator();
     let rasters = cx.stats.drawn_mode == RenderMode::Raster;
     let settings = &mut *cx.settings;
-    for option in RasterPath::ALL {
-        let radio = egui::RadioButton::new(settings.raster_path == option, option.label());
-        if ui.add_enabled(rasters, radio).clicked() {
-            settings.raster_path = option;
+    for path in RasterPath::ALL {
+        if option(ui, rasters, settings.raster_path == path, path.label()) {
+            settings.raster_path = path;
         }
     }
     ui.separator();
     ui.checkbox(&mut settings.frustum_culling, "Frustum culling");
-    ui.add_enabled(
-        cx.caps.vsync,
-        egui::Checkbox::new(&mut settings.vsync, "VSync"),
-    )
-    .on_disabled_hover_text("A browser presents in step with the display");
+    ui.add_enabled(cx.caps.vsync, Checkbox::new(&mut settings.vsync, "VSync"))
+        .on_disabled_hover_text("A browser presents in step with the display");
 }
 
 /// The centred mode switch, dropped when it would touch the menus; returns its right edge.

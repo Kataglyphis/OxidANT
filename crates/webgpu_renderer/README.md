@@ -38,12 +38,14 @@ the C++ engine's OBJ reader too (`asset::obj_to_gltf`, the `obj2gltf` example).
 multiple-scattering energy compensation from a fitted spline, so a white surface
 returns all of a uniform sky at any roughness) with base color / metallic-roughness / normal / emissive / occlusion maps,
 `KHR_materials_unlit`, alpha OPAQUE/MASK/BLEND, double-sided materials,
-CPU-generated mip chains. Two raster paths, switched at run time like the C++
+CPU-generated mip chains. `KHR_materials_emissive_strength`, `_ior` and `_specular` are read. `_clearcoat`, `_sheen` and
+`_anisotropy` lie on top. These give their factors. Their textures are not read. Two raster paths, switched at run time like the C++
 engine's (`ForwardRenderer::raster_path`): forward, and deferred, whose
 single-sample G-buffer (normal + metallic, albedo + occlusion, roughness +
-emissive: 24 of WebGPU's 32 colour bytes per sample) one full-screen pass lights
+emissive, dielectric: all of WebGPU's 32 colour bytes per sample) one full-screen pass lights
 with the forward pass's own lighting module (`shaders/forward/forward_lighting.slang`);
-the sky and blended materials draw forward after it.
+the sky and blended materials draw forward after it. One with a clearcoat, sheen or
+anisotropy is drawn forward as well.
 
 **Lighting** — directional sun with the C++ engine's cascaded shadow maps
 (`render::shadow_settings`: 1 to 3 cascades fitted to slices of the view frustum by
@@ -101,9 +103,10 @@ and screenshot capture.
 **Editor** — BeschleunigerBallett's docked C++ editor ("Studio Pro") in egui
 (`ui::Editor`): menu bar, status bar, a scene dock (outliner and model library),
 an inspector with the Model, Sun, Camera, Sky and Renderer tabs, a profiler, the
-viewport chip and an About modal, in the C++ palette, metrics and fonts (Roboto
+viewport chip and an About modal, in the C++ metrics and fonts (Roboto
 Medium and Cousine, plus two small subsets of egui's emoji faces for egui's own debug
-windows, embedded from `assets/fonts/` with their licences). The docks
+windows, embedded from `assets/fonts/` with their licences). It wears the Kataglyphis
+brand's dark colours and square corners. A test holds `src/ui/palette.rs` to `web/brand.css`. The docks
 take the C++ sizes, caps and drop order, and custom splitters inside the scene's
 edge resize them. The native viewer and the browser demo run one host,
 `app::StudioApp`; its camera centres on the rect the docks leave free
@@ -125,6 +128,7 @@ distance to twice its distance to the target, never under the C++ 60 m. The menu
 switch, the Render menu and the Renderer tab pick raster, ray or path tracing, and the
 Renderer tab's PATH TRACING rows set its samples, bounces and white furnace. "Stop at" ends a reference picture. The firefly
 clamp is off for one. "Save as .hdr" writes the view before exposure and tonemap.
+The DEBUG row shows one value of the surfaces, or a wireframe; the profiler's Memory tab shows what wgpu holds.
 
 **Performance and adapters** — the Renderer tab's QUALITY presets (Low, Medium, High,
 Ultra; Custom after an edit) set the raster path, FXAA, SSAO, bloom, the shadow maps and

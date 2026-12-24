@@ -20,6 +20,89 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The bridge's `GltfLoadOptions::trace_bvh` builds a model's hierarchies, `TraceMesh::follow_pose` refits the moving one, and
   `trace_scene::build_top_level` puts a scene's models under one root. `kataglyphis_assets::trace_bvh` holds the code.
 
+### Fixed (2026-12-24, a graphics card with a long name)
+
+- The Renderer tab's adapter list no longer pushes the inspector over the scene. A long name ends in "…" and shows whole
+  under the pointer.
+
+### Added (2026-12-24, scene tools)
+
+- **A click on the picture picks a part of the model.** A box marks it, and three arrows and three rings on it move and
+  turn the whole model. A click beside the model takes them away again.
+- **The settings can be taken back and made again**, up to 200 steps: Edit menu, Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z. All of
+  one drag is one step. The camera, a playing clip and Auto's render scale are no steps, and a load starts anew.
+- Picking works without the GPU, on what the CPU knows of the geometry, in the pose on screen (`kataglyphis_assets::pick`).
+  A hole that a texture cuts counts as its surface.
+- `kataglyphis_render_core` holds the rest: `scene_tools`, `gizmo`, `screen_view`, `ray` and `history`. The bridge hands
+  the C++ engine the same through `scene_tools` and `GltfModel::picker`.
+
+### Fixed (2026-12-24, a GTK test that hung)
+
+- `gtk_window_keeps_bus_watch_until_session_shutdown` could wait for ever and take a CI job's 150 minutes with it. It
+  started GTK while another test of the process started GStreamer, and both took the same GObject type number. It now
+  waits for GStreamer first.
+
+### Fixed (2026-12-24, sky visibility of long scenes)
+
+- **A scene many times as long as it is thick no longer fails once its sky visibility is baked.** Its grid could grow past
+  the 2048 texels that WebGPU promises along one side of a 3D texture. Such a scene now gets larger cells.
+
+### Added (2026-12-24, saved views)
+
+- **The Camera tab saves views of a scene and flies through them.** A view is the camera, the sun and the render mode. A
+  click shows it, "Fly through" moves the camera smoothly from one to the next, and moving the camera ends the flight.
+- They are kept as one JSON file a scene: in `views/` beside the program, in the page's storage in a browser. A file that
+  does not read is reported and never written over.
+- `--view FILE#NAME` starts the viewer at a saved view, and `headless_render` draws one. Later options change it.
+- `kataglyphis_render_core` holds the file (`views`), the flight (`flight`) and the book of them (`view_book`), and the
+  bridge's `views` hands all three to the C++ engine, so both renderers read the same files.
+
+### Added (2026-12-24, anisotropy)
+
+- **A glTF material's `KHR_materials_anisotropy` is drawn** in every render mode: brushed metal, whose highlights stretch
+  along the mesh's tangent, turned by the material's rotation. Its texture is not read yet, which the log says.
+- `common/anisotropy.slang` holds the lobe, its energy and its sampling. `ambient.slang`'s `sky_light` gives the sky's light
+  before the material, so a stretched lobe can mirror another direction.
+- `lobes` carries the strength and the rotation in its last two numbers. `material_layers` takes the vertex tangent.
+
+### Added (2026-12-24, sheen)
+
+- **A glTF material's `KHR_materials_sheen` is drawn** in every render mode: the soft rim of velvet and other cloth, by
+  its colour and roughness. The surface below loses what the fibres return. Its textures are not read yet, which the log
+  says.
+- `common/sheen.slang` holds the lobe and a fit to its energy. The path tracers sample it evenly over the hemisphere.
+- `material_layers` takes a second row, `sheen`. The same `float4` joins `GltfMaterial`, `PrimUniforms` and the tracer's
+  material, which has 17 records now.
+
+### Added (2026-12-24, clearcoat)
+
+- **A glTF material's `KHR_materials_clearcoat` is drawn**, in both raster paths and both traced modes: a smooth layer
+  of lacquer with its own roughness over any surface. What it reflects it takes from the surface below and from its glow.
+  It ignores the material's normal map. Its textures are not read yet, which the log says.
+- The path tracer's denoiser counts what the layers return, so a texture below them stays sharp.
+- `common/layered_brdf.slang` and `common/layered_bounce.slang` hold it for both renderers. `SurfacePoint` and
+  `TracedSurface` gained `layers`, which a caller without any fills with `no_layers()`.
+- The material rows grew by a `float4`, `lobes`: `GltfMaterial` in the bridge, `PrimUniforms`, and the tracer's material,
+  which has 16 records now.
+
+### Changed (2026-12-24, cut-out textures in the distance)
+
+- **Leaves, grass and fences no longer thin out or vanish with distance.** The mips of a MASK material's texture are scaled
+  until as much of each passes the cut as of the full image. Both renderers get it: the C++ engine through the bridge, an
+  OBJ's `map_d` too. A texture that an opaque material uses as well is then held twice.
+- Block-compressed levels a file brings along (BC7 from a KTX2) stay as they are stored. The path tracer reads level 0 and
+  does not change.
+
+### Added (2026-12-24, a depth pyramid for occlusion culling)
+
+- `shaders/common/box_cull.slang` tells whether a box can show: the frustum's test, which `draw_cull.slang` now takes from
+  it, and a test against a pyramid of the farthest depths. The pyramid keeps every pixel of an odd side, so nothing that
+  shows is ever called hidden. `tests/vectors/box_cull.json` holds its cases.
+- `kataglyphis_render_core::occlusion` has the pyramid's sizes and lays a scene's draws out as runs of one pipeline state
+  without changing their order. A mesh past the vertex, index or run limit it is given is left to the CPU or starts a new
+  run. The bridge offers both to the C++ engine, the first to bind them.
+- The Occlusion row's tooltip says what both renderers do: "Skips what nearer surfaces hide".
+
 ### Added (2026-12-24, HDR output)
 
 - **The studio shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with
@@ -57,6 +140,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - Skinned meshes, meshes a clip moves and places without an inverse are never shared. A skinned node ignores the extension,
   with a warning.
 - A malformed instance attribute fails the load with its reason. So do more than 67 million copied vertices of one mesh.
+- The bridge finds a model's box from every vertex at every place up to 67 million of them, and from the meshes' boxes past
+  that. A forest of a hundred thousand trees no longer waits for billions of points.
 
 ### Added (2026-12-24, colour tables)
 
@@ -75,6 +160,39 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `FogParams` grew by four rows. The bridge's `SkyBaker::far_air` and `AtmosphereSettings::distance` carry it to C++.
 - `headless_render` takes `--distance KM`.
 
+### Added (2026-12-24, tests for the mutation gaps)
+
+- Each miss of the weekly mutation run of 2026-12-20 has a test now, or a reason in `docs/testing.md`. New are
+  a replay, a recording, the score, the kinds of webcam a source is built for, the viewers' ICE ports, a failed clip
+  encode, the privacy block's size, a slow or stuck camera probe and a look at the app's session slot.
+
+### Added (2026-12-24, a model run can be ended)
+
+- `RunStopper` ends the ONNX Runtime run in flight of the detector it was given to
+  (`PersonDetector::stopped_by`), through `RunOptions::terminate`. The run fails with `RunStopped`; the next one works.
+- **ObservANT**: a device picked on the page ends the run on the old one, so a run that hangs no longer keeps the new
+  device from loading. A stop of the service ends the run instead of waiting for it.
+- **The app's webcam session**: a stop ends the run in flight, so the camera is free sooner. The result is lost.
+- A run stuck inside one operator still cannot be ended, nor can one on tract.
+
+### Changed (2026-12-24, ObservANT's status in parts)
+
+- `status.rs` held 35 fields in one struct. The page's settings, the model, the visits, the files kept per arrival and
+  the picture now have a file each under `crates/observant/src/status/`, and `Status` holds 18 fields. `/healthz` and the
+  public paths are the same; the 45 tests moved unchanged.
+- The weekly mutation run's `arrival` group names the new files, and `test-run-mutants.sh` fails for a file that is gone.
+
+### Changed (2026-12-24, DNNL must run on amd64)
+
+- `check-backend-parity.sh` and `cpu_accelerators.rs` fail when DNNL is unavailable on amd64 Linux, whose image ships
+  `libdnnl.so.3` since 2026-12-23. A lost library passed before. Off amd64 DNNL stays `ProviderUnavailable`.
+- `cpu_accelerators.rs` holds XNNPACK's and DNNL's boxes against the CPU provider's, by the script's limits.
+
+### Changed (2026-12-24, ModelANT and clipboard-win)
+
+- The ModelANT pin moves to 90f3e50 and `clipboard-win` to 5.5.1, with the same licence text. `chrono` stays at 0.4.45 and
+  `llguidance` at 1.10.1: the first is under RUSTSEC-2026-0543, the second must match the image's GenAI.
+
 ### Added (2026-12-24, choose what the model runs on)
 
 - **Each graphics card is a device of its own.** `inference_devices()` lists the plain name for the default card and
@@ -92,6 +210,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - **ObservANT's `auto` is the app's rule now**: without `KATAGLYPHIS_ORT_DEVICE`, Windows takes DirectML before the CPU.
   It took the CPU until now; `device = "cpu"` keeps that. `KATAGLYPHIS_ONNX_BACKEND=tract` still means tract for `auto`,
   in ObservANT and in the app's stream on Windows.
+
+### Changed (2026-12-24, one look with the family)
+
+- **The editor, the WebGPU demo's page and the camera overlay wear the kataglyphis-theme**: the brand's dark greens and
+  square corners, as on the slides, the websites and in the apps. Only status dots, drawn icons and the colour picker's
+  handle stay round.
+- `ui/palette.rs` names the brand's roles and mixes the steps between them, the same bytes as in BeschleunigerBallett. A
+  test holds the roles to `web/brand.css`, so a new brand colour fails until the editor follows.
+- Menus, tooltips, the About window and the scroll bars take the C++ editor's colours too, and a menu ticks its current
+  option instead of drawing a radio button. Disabled text is brighter.
+- The camera overlay stays dark when the system is in light mode.
+- ANTfrastructure pin f8fa9019, for the brand's square buttons.
 
 ### Changed (2026-12-24, crate updates)
 
@@ -138,6 +268,20 @@ on 2026-09-15, verbatim. Nothing was deleted.
   until it ends. A surface sends back as much light as its colour leaves, over up to three bounces; a block-compressed
   texture counts as 0.4. Every place of a shared mesh hides the sky; a scene of more than eight million triangles bakes
   nothing. `common/sky_visibility.slang` reads the grid. The tracer's BVH builder moved to `kataglyphis_assets::bvh`.
+
+### Added (2026-12-24, debug views, wireframe and GPU memory)
+
+- **Debug views** in both raster paths, off by default. The Renderer tab's DEBUG section shows one value of the surfaces
+  in place of the lit picture: base colour, normal, roughness, metallic, emissive, occlusion, dielectric reflectance,
+  depth or shadow cascade. A pixel holds the value itself: no light, sky, clouds, fog, bloom, exposure, tonemapper or
+  anti-aliasing after the tonemap touches it. A traced mode rasters meanwhile, and the editor says so.
+- **Wireframe** draws every triangle edge once over dark faces, as lines, so it needs no optional GPU feature. The edge
+  lists are made the first time it is chosen. Blended surfaces have edges and no faces, so what lies behind them shows.
+- `DebugView` is `kataglyphis_render_core`'s and crosses the bridge (`debug_view.rs`), as do the edge lists. The colours
+  are `shaders/common/debug_view.slang`'s. The C++ engine does not draw them yet.
+- `headless_render --debug-view NAME` writes one to a file.
+- **The profiler's Memory tab** shows what wgpu's allocator holds, on Vulkan and Direct3D 12, and its largest labels. It
+  does not know the card's size or what other programs hold. A browser and Metal report nothing.
 
 ### Added (2026-12-24, specular anti-aliasing)
 

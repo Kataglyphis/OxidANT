@@ -6,7 +6,7 @@
   <!-- The staged build's content hash and its wasm's size (scripts/linux/webgpu-demo-stage.sh); the unstaged page keeps the placeholders and no service worker. -->
   <meta name="demo-version" content="__DEMO_VERSION__">
   <meta name="demo-wasm-bytes" content="__DEMO_WASM_BYTES__">
-  <meta name="theme-color" content="#0e1013">
+  <meta name="theme-color" content="#0d1410">
   <meta name="description" content="A renderer written in Rust, running in your browser on WebGPU: glTF scenes with raster, ray and path tracing.">
   <title>Kataglyphis WebGPU demo</title>
   <link rel="manifest" href="manifest.json">
@@ -14,16 +14,8 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="brand.css">
   <style>
-    /* The editor's palette (src/ui/palette.rs) in the brand's roles, so the page and the editor read as one window. */
-    :root {
-      color-scheme: dark;
-      --kg-page: #0e1013;
-      --kg-panel: #15181d;
-      --kg-tint: #232833;
-      --kg-line: #2a2f38;
-      --kg-text: #e6e8eb;
-      --kg-text-muted: #9ba3ae;
-    }
+    /* The brand's dark roles, which the editor wears too (src/ui/palette.rs), so the page and the editor read as one window. */
+    :root { color-scheme: dark; }
 
     [hidden] { display: none !important; }
     /* One text for a mouse, one for a finger. */
@@ -111,7 +103,6 @@
       margin: 0;
       padding: 0.375rem 0.75rem;
       border: 1px solid var(--kg-line);
-      border-radius: 8px;
       background: color-mix(in srgb, var(--kg-panel) 88%, transparent);
       text-align: center;
     }
@@ -122,7 +113,6 @@
       margin: 0;
       padding: 1rem 1.25rem;
       border: 1px solid var(--kg-line);
-      border-radius: 10px;
       background: var(--kg-panel);
       color: var(--kg-text);
       box-shadow: 0 12px 32px rgb(0 0 0 / 45%);
@@ -137,7 +127,6 @@
       padding: 0 0.375rem;
       border: 1px solid var(--kg-line);
       border-bottom-width: 2px;
-      border-radius: 5px;
       background: var(--kg-tint);
       color: var(--kg-text);
       font: inherit;
@@ -151,7 +140,6 @@
       display: grid;
       place-content: center;
       border: 2px dashed var(--kg-accent);
-      border-radius: 14px;
       background: color-mix(in srgb, var(--kg-page) 80%, transparent);
       font-size: 1.25rem;
       pointer-events: none;

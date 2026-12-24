@@ -26,6 +26,7 @@ pub mod bc_decode;
 pub mod bounds;
 pub mod bvh;
 pub mod color_lut;
+pub mod coverage;
 mod files;
 pub mod flat;
 mod gltf_images;
@@ -36,11 +37,13 @@ mod instancing;
 pub mod ktx2_loader;
 mod ktx2_zstd;
 pub mod levels;
+mod material_layers;
 mod meshopt;
 #[doc(hidden)]
 pub mod meshopt_codec;
 pub mod obj;
 mod parallel;
+pub mod pick;
 pub mod rig;
 pub mod scene;
 pub mod scene_meta;
@@ -49,6 +52,7 @@ pub mod sky_visibility;
 pub mod skybox;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod trace_bvh;
+pub mod wireframe;
 
 pub use gltf_loader::{
     load_gltf, load_gltf_slice, load_gltf_slice_with, load_gltf_with, LoadOptions,

@@ -15,7 +15,7 @@ struct Kernel {
     slang: &'static str,
 }
 
-const KERNELS: [Kernel; 37] = [
+const KERNELS: [Kernel; 43] = [
     Kernel {
         module: "brdf",
         vectors: include_str!("../../../shaders/tests/vectors/brdf.json"),
@@ -231,6 +231,42 @@ const KERNELS: [Kernel; 37] = [
         vectors: include_str!("../../../shaders/tests/vectors/hdr_display.json"),
         wgsl: include_str!("shaders/hdr_display_test.wgsl"),
         slang: include_str!("../../../shaders/common/hdr_display.slang"),
+    },
+    Kernel {
+        module: "debug_view",
+        vectors: include_str!("../../../shaders/tests/vectors/debug_view.json"),
+        wgsl: include_str!("shaders/debug_view_test.wgsl"),
+        slang: include_str!("../../../shaders/common/debug_view.slang"),
+    },
+    Kernel {
+        module: "layered_brdf",
+        vectors: include_str!("../../../shaders/tests/vectors/layered_brdf.json"),
+        wgsl: include_str!("shaders/layered_brdf_test.wgsl"),
+        slang: include_str!("../../../shaders/common/layered_brdf.slang"),
+    },
+    Kernel {
+        module: "layered_bounce",
+        vectors: include_str!("../../../shaders/tests/vectors/layered_bounce.json"),
+        wgsl: include_str!("shaders/layered_bounce_test.wgsl"),
+        slang: include_str!("../../../shaders/common/layered_bounce.slang"),
+    },
+    Kernel {
+        module: "sheen",
+        vectors: include_str!("../../../shaders/tests/vectors/sheen.json"),
+        wgsl: include_str!("shaders/sheen_test.wgsl"),
+        slang: include_str!("../../../shaders/common/sheen.slang"),
+    },
+    Kernel {
+        module: "anisotropy",
+        vectors: include_str!("../../../shaders/tests/vectors/anisotropy.json"),
+        wgsl: include_str!("shaders/anisotropy_test.wgsl"),
+        slang: include_str!("../../../shaders/common/anisotropy.slang"),
+    },
+    Kernel {
+        module: "box_cull",
+        vectors: include_str!("../../../shaders/tests/vectors/box_cull.json"),
+        wgsl: include_str!("shaders/box_cull_test.wgsl"),
+        slang: include_str!("../../../shaders/common/box_cull.slang"),
     },
     Kernel {
         module: "bvh_walk",
@@ -618,6 +654,11 @@ fn contact_shadow_kernel_meets_its_vectors() {
 }
 
 #[test]
+fn debug_view_kernel_meets_its_vectors() {
+    check(&KERNELS[36]);
+}
+
+#[test]
 fn thin_lens_kernel_meets_its_vectors() {
     check(&KERNELS[31]);
 }
@@ -643,8 +684,33 @@ fn hdr_display_kernel_meets_its_vectors() {
 }
 
 #[test]
+fn layered_brdf_kernel_meets_its_vectors() {
+    check(&KERNELS[37]);
+}
+
+#[test]
+fn layered_bounce_kernel_meets_its_vectors() {
+    check(&KERNELS[38]);
+}
+
+#[test]
+fn sheen_kernel_meets_its_vectors() {
+    check(&KERNELS[39]);
+}
+
+#[test]
+fn anisotropy_kernel_meets_its_vectors() {
+    check(&KERNELS[40]);
+}
+
+#[test]
+fn box_cull_kernel_meets_its_vectors() {
+    check(&KERNELS[41]);
+}
+
+#[test]
 fn bvh_walk_kernel_meets_its_vectors() {
-    check(&KERNELS[36]);
+    check(&KERNELS[42]);
 }
 
 /// The names of the functions `slang` defines at file scope, overloads once.

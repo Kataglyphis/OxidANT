@@ -10,6 +10,7 @@ use crate::accessor_check::check_channel;
 use crate::animator::Motion;
 use crate::attributes::read_f32;
 use crate::instancing::{instance_primitive, read_instances};
+use crate::material_layers::material_layers;
 use crate::scene::{
     dielectric_reflectance, AlphaMode, ChannelValues, CpuAnimation, CpuAnimationChannel, CpuCamera,
     CpuCameraProjection, CpuLight, CpuLightKind, CpuMaterial, CpuNode, CpuPrimitive, CpuSampler,
@@ -1013,17 +1014,21 @@ fn read_morph_targets(
         .collect()
 }
 
+/// The file's `alphaMode`, with glTF's default cutoff.
+pub(crate) fn alpha_mode(material: &gltf::Material) -> AlphaMode {
+    match material.alpha_mode() {
+        gltf::material::AlphaMode::Opaque => AlphaMode::Opaque,
+        gltf::material::AlphaMode::Mask => AlphaMode::Mask(material.alpha_cutoff().unwrap_or(0.5)),
+        gltf::material::AlphaMode::Blend => AlphaMode::Blend,
+    }
+}
+
 /// The metallic-roughness material with each slot's texture, sampler, UV set and transform.
 pub(crate) fn load_material(
     material: &gltf::Material,
     textures: &[Arc<CpuTexture>],
 ) -> CpuMaterial {
     let pbr = material.pbr_metallic_roughness();
-    let alpha_mode = match material.alpha_mode() {
-        gltf::material::AlphaMode::Opaque => AlphaMode::Opaque,
-        gltf::material::AlphaMode::Mask => AlphaMode::Mask(material.alpha_cutoff().unwrap_or(0.5)),
-        gltf::material::AlphaMode::Blend => AlphaMode::Blend,
-    };
     let [base_uv_transform, mr_uv_transform, normal_uv_transform, emissive_uv_transform, occlusion_uv_transform] =
         slot_uv_transforms(material);
     CpuMaterial {
@@ -1033,7 +1038,7 @@ pub(crate) fn load_material(
         normal_uv_transform,
         emissive_uv_transform,
         occlusion_uv_transform,
-        alpha_mode,
+        alpha_mode: alpha_mode(material),
         metallic_factor: pbr.metallic_factor(),
         roughness_factor: pbr.roughness_factor(),
         // KHR_materials_emissive_strength folds into the factor so the shader path stays unchanged.
@@ -1047,6 +1052,7 @@ pub(crate) fn load_material(
             .map_or(1.0, |occ| occ.strength()),
         normal_scale: material.normal_texture().map_or(1.0, |nrm| nrm.scale()),
         dielectric: dielectric(material),
+        layers: material_layers(material),
         double_sided: material.double_sided(),
         unlit: material.unlit(),
         base_color_texture: pbr

@@ -11,7 +11,7 @@ use kataglyphis_media::{CameraSource, CaptureConfig, CaptureSession};
 use kataglyphis_probes::{self as probes, Stage};
 
 use crate::detection_history::{DetectionLog, RanOn};
-use crate::person_detection::PersonDetector;
+use crate::person_detection::{PersonDetector, RunStopped, RunStopper};
 use crate::texture_abi::{ApiVersionFn, PushFrameFn, API_VERSION, OK};
 use crate::Detection;
 
@@ -153,6 +153,7 @@ pub struct WebcamEngine {
     capture: CaptureSession,
     status: Arc<Mutex<EngineStatus>>,
     stop: Arc<AtomicBool>,
+    stopper: RunStopper,
     worker: Option<JoinHandle<()>>,
 }
 
@@ -166,6 +167,8 @@ type OnEvent = Box<dyn Fn(Result<EngineEvent, String>) + Send + 'static>;
 /// What the inference worker keeps once the capture runs.
 struct Inference {
     detect: Detect,
+    /// Ends a run of `detect` in flight.
+    stopper: RunStopper,
     backend: &'static str,
     execution_provider: &'static str,
     score_threshold: f32,
@@ -188,7 +191,9 @@ impl WebcamEngine {
     /// Starts capture and inference; `on_event` gets every result, and once an `Err` when the session ends by itself.
     pub fn start(config: EngineConfig, on_event: OnEvent) -> Result<Self> {
         let model_path = crate::person_detection::resolve_model_path(Some(&config.model_path));
-        let mut detector = open_detector(&model_path, config.device.as_deref())?;
+        let stopper = RunStopper::default();
+        let mut detector =
+            open_detector(&model_path, config.device.as_deref())?.stopped_by(&stopper);
 
         let pusher = config
             .texture
@@ -211,6 +216,7 @@ impl WebcamEngine {
             detect: Box::new(move |rgba, width, height, score, filter| {
                 detector.infer_rgba(rgba, width, height, score, filter)
             }),
+            stopper,
             backend,
             execution_provider,
             score_threshold: config.score_threshold,
@@ -226,6 +232,7 @@ impl WebcamEngine {
         let frames = capture.frames();
         let stop = Arc::new(AtomicBool::new(false));
         let stop_worker = stop.clone();
+        let stopper = inference.stopper.clone();
         let status = Arc::new(Mutex::new(EngineStatus {
             backend: inference.backend,
             execution_provider: inference.execution_provider,
@@ -244,6 +251,7 @@ impl WebcamEngine {
             capture,
             status,
             stop,
+            stopper,
             worker: Some(worker),
         })
     }
@@ -260,16 +268,17 @@ impl WebcamEngine {
         self.worker.as_ref().is_none_or(JoinHandle::is_finished)
     }
 
-    /// Ends the worker after its current frame without waiting for it; `stop` and the drop wait.
+    /// Ends the worker and its model run in flight without waiting for them; `stop` and the drop wait.
     pub fn request_stop(&self) {
         self.stop.store(true, Ordering::Release);
+        self.stopper.stop();
     }
 
     pub fn stop(&mut self) {
-        self.stop.store(true, Ordering::Release);
+        self.request_stop();
         self.capture.stop();
         if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+            let _ = self.stopper.join(worker);
         }
     }
 }
@@ -304,6 +313,7 @@ fn infer_until_done(
             filter,
         ) {
             Ok(d) => d,
+            Err(e) if e.is::<RunStopped>() => break,
             Err(e) => {
                 failed_runs += 1;
                 // The first of a streak: every frame of a broken model would say the same.
@@ -607,6 +617,7 @@ pub(crate) mod tests {
         capture.frames().set_stall_after(stall);
         let inference = Inference {
             detect,
+            stopper: RunStopper::default(),
             backend: "fake",
             execution_provider: "none",
             score_threshold: 0.5,
@@ -711,6 +722,37 @@ pub(crate) mod tests {
             ended.is_empty(),
             "ended though no streak reached 30: {ended:?}"
         );
+    }
+
+    /// The endless model on the test picture's white bar: its first run would last for centuries.
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn a_stop_ends_a_model_run_that_hangs_and_reports_no_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let model = crate::endless::endless_model(dir.path());
+        let (tx, rx) = mpsc::channel();
+        let mut engine = WebcamEngine::start(
+            EngineConfig {
+                device: Some("cpu".into()),
+                ..config(model.to_str().unwrap().into(), None)
+            },
+            Box::new(move |event| {
+                let _ = tx.send(event.map(|event| event.frame_sequence));
+            }),
+        )
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !engine.stopper.runs() {
+            assert!(Instant::now() < deadline, "no run started");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        engine.request_stop();
+        while !engine.is_finished() {
+            assert!(Instant::now() < deadline, "the run outlived its stop");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        engine.stop();
+        assert_eq!(rx.recv(), Err(mpsc::RecvError), "an event for no result");
     }
 
     #[test]

@@ -1,5 +1,5 @@
-//! The Studio editor: `cargo run -p kataglyphis_webgpu_renderer --example viewer [model] [--adapter <name>]`;
-//! without a model the fetched Colosseum.
+//! The Studio editor: `cargo run -p kataglyphis_webgpu_renderer --example viewer [model] [--adapter <name>]
+//! [--view <file>#<name>]`; without a model the fetched Colosseum, without a view the scene's own.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,8 +11,9 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowId};
 
 use kataglyphis_assets::hdr_export::encode_hdr;
+use kataglyphis_render_core::views::View;
 use kataglyphis_webgpu_renderer::adapter::{
-    first_positional, relaunch_args, split_adapter_arg, AdapterRequest,
+    first_positional, relaunch_args, split_adapter_arg, split_value_arg, AdapterRequest,
 };
 use kataglyphis_webgpu_renderer::app::discovery::{native_startup, skybox_dir, COLOR_LUT};
 use kataglyphis_webgpu_renderer::app::library::EMBEDDED_SCENES;
@@ -43,6 +44,8 @@ struct Viewer {
     model_path: Option<PathBuf>,
     /// The command line's `--adapter`, over `KATAGLYPHIS_ADAPTER`.
     adapter: Option<String>,
+    /// The command line's `--view`, shown once its scene is loaded.
+    view: Option<View>,
     window: Option<Arc<Window>>,
     app: Option<StudioApp>,
     started: Instant,
@@ -68,10 +71,11 @@ fn shader_mtimes() -> Vec<(PathBuf, std::time::SystemTime)> {
 }
 
 impl Viewer {
-    fn new(model_path: Option<PathBuf>, adapter: Option<String>) -> Self {
+    fn new(model_path: Option<PathBuf>, adapter: Option<String>, view: Option<View>) -> Self {
         Self {
             model_path,
             adapter,
+            view,
             window: None,
             app: None,
             started: Instant::now(),
@@ -243,7 +247,11 @@ impl ApplicationHandler for Viewer {
             name: name.to_owned(),
             path: format!("{name}.gltf (embedded)"),
         });
+        app.set_view_store(Box::new(PathBuf::from("views")));
         start_scene(&mut app, self.model_path.as_deref());
+        if let Some(view) = self.view.take() {
+            app.start_at_view(view);
+        }
         self.app = Some(app);
         self.window = Some(window);
     }
@@ -295,10 +303,15 @@ fn main() -> anyhow::Result<()> {
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (adapter, rest) = split_adapter_arg(&args);
+    let (view, rest) = split_value_arg(&rest, "--view");
+    let view = view
+        .map(|address| View::load(&address))
+        .transpose()
+        .map_err(|problem| anyhow::anyhow!("--view {problem}"))?;
     let model_path = first_positional(&rest).map(PathBuf::from);
 
     let event_loop = EventLoop::new()?;
-    let mut viewer = Viewer::new(model_path, adapter);
+    let mut viewer = Viewer::new(model_path, adapter, view);
     event_loop.run_app(&mut viewer)?;
     if viewer.device_lost {
         anyhow::bail!("the GPU device was lost; start the viewer again");

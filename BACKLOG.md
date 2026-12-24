@@ -55,10 +55,10 @@ its open work is here.
 
 ## P2 — medium
 
-- [ ] **Close the mutation gaps the first weekly run found** (M, ★★). Run 46508210070 (2026-11-30, `:latest` with
-      cargo-mutants 27.1.0) scored all six groups and `docs/testing.md` holds its counts. Missed against the
-      2026-10-15 table: camera 20 (was 11), media 22 (was 12), capture 29, arrival 6 (was 4), network 4 (was 3),
-      session 0. Done when each new miss has a test or a reason in the table's "Left, and why" column.
+- [ ] **Read the next weekly mutation run against its reasons** (S, ★★). Each miss of run 50571168094 (2026-12-20)
+      has a test since 2026-12-24 or a reason in `docs/testing.md`, column "Left, and why". Planted by hand, the closed
+      ones are caught; `cargo mutants` itself has not run since. Done when a weekly run misses only what the column
+      names, and its counts are in the table.
 
 - [ ] **No packaged ObservANT has answered 502 to a panicking question yet** (S, ★★). Since 2026-11-14 every
       ObservANT build uses its own profile (`[profile.observant]`, release with `panic = "unwind"`, owner decision of
@@ -120,6 +120,10 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       per step instead of rebuilding each user's group 0 (`rebind_primitives`); (e) a GPU test that the two paths
       render identical frames. Guard: `tests/texture_streaming.rs`.
 
+- [ ] **Free debug lines** (S, ★). Plan N5's last part: 3D lines over the scene for its bounds, the lights and the shadow
+      cascades. The debug views and the wireframe are done; `render/forward/wireframe.rs` has the line pipeline to start
+      from. Done when each kind has a switch in the Renderer tab's DEBUG section and a rendered golden.
+
 - [ ] **Persist a pipeline cache in the native viewer, if it pays** (S, ★). Plan X16. Measure a cold against a warm
       start on Vulkan first (RX 9070 XT, lavapipe): drivers keep their own shader caches, and naga's parse and SPIR-V
       emission run at every start regardless. If it pays: `wgpu::Features::PIPELINE_CACHE` where offered, one
@@ -144,14 +148,10 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       the JUnit record names the binary and its `ADAPTER:` line the width: loop that binary at `--test-threads 4`
       under `gdb -batch -ex run -ex "thread apply all bt"` and record the stack here.
 
-- [ ] **A model run that hangs cannot be ended** (S, ★). A run in flight for over 20 s shows in `/healthz`, its
-      boxes are dropped and a start in the app gives up after 10 s, but the run itself goes on: nothing calls
-      `RunOptions::terminate`. Leave it until a GPU provider ships; on the CPU no hung run is on record.
-
-- [ ] **`status.rs` holds 34 fields** (S, ★). Audit 2026-11-12; `capture.rs` is split since 2026-11-16 (the camera
-      half and `capture/logic.rs`). Split `crates/observant/src/status.rs` when the next feature adds a field. Guard: the
-      tests move unchanged, and the file names in the `cargo mutants` commands of `docs/testing.md` change in the same
-      commit.
+- [ ] **Ending a run is not proven on a GPU** (S, ★). `RunStopper` ends a run between two operators, proven on the
+      CPU provider. DirectML and MIGraphX may join the whole model into one operator; a stop then waits for its end.
+      Done when `stopped_run.rs`'s real-model test has run on `directml` and on an AMD or NVIDIA package, with the
+      time from stop to end noted in `docs/observant.md`.
 
 - [b] **CUDA still loads the old way; move it to the plugin row when the hub publishes its new NVIDIA image** (S, ★★).
       Owner, 2026-11-12: only AMD now. The hub's contract (`docs/consumer-image-contract.md`, *The CUDA plugin EP*)
@@ -178,11 +178,6 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       riscv64 process that loads a 4-bit `accuracy_level=4` model on RVV crashes: the override covers
       this test, not a shipped riscv64 binary. Real silicon is untested, and the guard theory has no
       patched-build proof yet.
-
-- [ ] **Require DNNL on amd64** (S). `:latest` of 2026-12-23 ships `libdnnl.so.3` beside the chain ORT, and
-      `cpu_accelerators.rs` runs the real model on it. A lost library would still pass: the test and
-      `check-backend-parity.sh` accept `ProviderUnavailable` on every architecture. Done when both require DNNL to run
-      and match the CPU provider on amd64 and `test-check-backend-parity.sh` with `FAKE_DNNL=unavailable` fails there.
 
 - [b] **A push type-checks Rust for the host target only** (L, ★★). Audit 2026-11-12: the
       `fmt-clippy` step lints the host target, and no workflow or step calls

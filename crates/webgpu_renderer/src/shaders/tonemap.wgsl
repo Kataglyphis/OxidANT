@@ -267,26 +267,43 @@ fn fs_main( _S25 : pixelInput_0, @builtin(position) svPosition_1 : vec4<f32>) ->
     {
         cloud_0 = _S26;
     }
-    var _S27 : vec3<f32> = graded_0(i32(tonemapUniforms_0.display_0.z), tonemapUniforms_0.params_0.y, apply_tonemapper_0(tonemapUniforms_0.display_0.x, min((cloud_0.xyz + hdr_0 * vec3<f32>((1.0f - cloud_0.w))) * vec3<f32>(exposure_0) + bloom_0 * vec3<f32>(tonemapUniforms_0.params_0.x), vec3<f32>(10000.0f))));
+    var _S27 : vec3<f32> = min((cloud_0.xyz + hdr_0 * vec3<f32>((1.0f - cloud_0.w))) * vec3<f32>(exposure_0) + bloom_0 * vec3<f32>(tonemapUniforms_0.params_0.x), vec3<f32>(10000.0f));
+    var plain_0 : bool = (tonemapUniforms_0.display_0.y) == u32(2);
+    var mapped_1 : vec3<f32>;
+    if(!plain_0)
+    {
+        mapped_1 = graded_0(i32(tonemapUniforms_0.display_0.z), tonemapUniforms_0.params_0.y, apply_tonemapper_0(tonemapUniforms_0.display_0.x, _S27));
+    }
+    else
+    {
+        mapped_1 = hdr_0;
+    }
     var peak_1 : f32 = (bitcast<f32>((tonemapUniforms_0.display_0.w)));
     if((peak_1 > 0.0f))
     {
-        var _S28 : pixelOutput_0 = pixelOutput_0( vec4<f32>(linear_to_srgb_0(hdr_highlights_0(_S27, peak_1)), 1.0f) );
+        if(plain_0)
+        {
+        }
+        else
+        {
+            mapped_1 = hdr_highlights_0(mapped_1, peak_1);
+        }
+        var _S28 : pixelOutput_0 = pixelOutput_0( vec4<f32>(linear_to_srgb_0(mapped_1), 1.0f) );
         return _S28;
     }
     var _S29 : vec2<u32> = vec2<u32>(svPosition_1.xy);
-    var dither_1 : bool = (tonemapUniforms_0.display_0.y) != u32(0);
+    var dither_1 : bool = (tonemapUniforms_0.display_0.y) == u32(1);
     if(((tonemapUniforms_0.params_0.w) > 0.5f))
     {
-        var _S30 : pixelOutput_0 = pixelOutput_0( vec4<f32>(encode_display_0(_S27, _S29, dither_1), 1.0f) );
+        var _S30 : pixelOutput_0 = pixelOutput_0( vec4<f32>(encode_display_0(mapped_1, _S29, dither_1), 1.0f) );
         return _S30;
     }
     if(dither_1)
     {
-        var _S31 : pixelOutput_0 = pixelOutput_0( vec4<f32>(srgb_to_linear_0(encode_display_0(_S27, _S29, true)), 1.0f) );
+        var _S31 : pixelOutput_0 = pixelOutput_0( vec4<f32>(srgb_to_linear_0(encode_display_0(mapped_1, _S29, true)), 1.0f) );
         return _S31;
     }
-    var _S32 : pixelOutput_0 = pixelOutput_0( vec4<f32>(_S27, 1.0f) );
+    var _S32 : pixelOutput_0 = pixelOutput_0( vec4<f32>(mapped_1, 1.0f) );
     return _S32;
 }
 

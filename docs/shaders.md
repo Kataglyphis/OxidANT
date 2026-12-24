@@ -257,6 +257,16 @@ what looks smaller than the sun, and eleven more where those disagree (`sun_ray_
 Both raster paths raise the roughness by what the shading normal turns from pixel to pixel (`roughness_over_pixel`). The
 traced modes need none, as their samples spread over the pixel.
 
+`shaders/common/debug_view.slang` is what a debug view shows of a surface (`debug_view_color`), for both renderers.
+`kataglyphis_render_core::debug_view::DebugView` has the values of its `DEBUG_VIEW_*`. A colour shows as light. Any other
+value shows as its code: a roughness of 0.5 is 128 on the screen (`debug_code` undoes the display's encode).
+`forward_lighting.slang` calls it for `fs_main` and `fs_deferred_lighting`, both with what the G-buffer holds of the
+surface, so the two paths agree. The frame then has no pass that belongs to light, and `tonemap.slang` only encodes
+(`DISPLAY_PLAIN`). `vs_wire` and `fs_wire` draw the wireframe from `kataglyphis_assets::wireframe::edge_indices`. A line lies
+up to half a pixel beside its face, whose depth would hide it at a slant. WebGPU takes no depth bias for lines, so the
+faces take one: a wireframe draws them one pixel's depth further back (`FACES_BACK`).
+`crates/webgpu_renderer/tests/debug_view.rs` holds every view to stated codes.
+
 `shaders/common/contact_shadow.slang` finds the shadows the maps' texels are too coarse for, where things touch. From each
 surface `ssao.slang` walks `ShadowSettings::contact` scene units towards the sun over the depth (`contact_visibility`). A
 sample behind the visible surface hides the sun, unless it lies so far behind that light passes. The blur and the upsample
@@ -268,6 +278,14 @@ shadow rays to a leaf smaller than the sun.
 
 `shaders/common/thin_lens.slang` gives the path tracer depth of field. `thin_lens_ray` starts a camera ray on a disk
 in the near plane. It aims at the pinhole ray's point on the focus plane. Only what lies there stays sharp.
+
+`shaders/common/box_cull.slang` decides whether a world box can show. `box_outside_plane` is the frustum's test, which
+`draw_cull.slang` runs too. The `hi_z_*` functions are occlusion culling over a pyramid of depths. Level 0 has half the depth
+buffer's side, and each texel holds the farthest depth of its sources. The last texel of an odd side takes the one left
+over, so no pixel is lost (`hi_z_last_source`, `hi_z_texel`). `hi_z_footprint` finds the pixels a box covers and its nearest
+corner's depth. `hi_z_level` picks the level where four texels hold them all. `hi_z_hides` answers yes only where every
+one of the four is nearer than the box. A box that reaches behind the camera is never hidden. The C++ engine binds them;
+the passes are its own.
 
 `shaders/common/light_tiles.slang` is the lookup of the tile-light grid. `tile_lights` picks a fragment's tile, clamped to
 the grid's edge, and returns its list. It returns every light when the grid has no tiles or the tile overflows.
@@ -400,6 +418,45 @@ rays around it.
 A reflectance is four numbers: rgb head on, a at grazing angles. `KHR_materials_ior` and `KHR_materials_specular`
 set a dielectric's (`scene::dielectric_reflectance`), which is 4 % and 1 without them.
 
+### Layered materials
+
+These modules shade what the `KHR_materials` extensions lay on a surface. `surface_lighting.slang` holds the
+`SurfaceLayers` a material's row gives. `layered_brdf.slang` lights them, and `ambient.slang`'s `layered_ambient` gives
+each layer its share of the sky. `layered_bounce.slang` samples them in the path tracers. A surface without layers takes
+the same numbers as before from each of them. `scene::MaterialLayers` is the row, read by `kataglyphis_assets` from the
+factors alone. A layer's textures are reported in the log and not drawn: they would need more texture bindings than the
+material has.
+
+Clearcoat (`KHR_materials_clearcoat`) is a second GGX lobe of a plain dielectric with its own roughness. It follows
+the smooth vertex normal, because the material's normal map belongs to the surface below. `coat_albedo` is what it
+reflects of a uniform sky towards the viewer. The base and its emission keep `1 - coat_albedo`, so a coated white surface
+still returns the whole sky. Like the diffuse term's `1 - E_spec`, that share looks at the viewer's angle only.
+
+Sheen (`KHR_materials_sheen`) is the fibres of a cloth: Charlie's distribution with the extension's own masking, in
+`sheen.slang`. It lies between the coat and the base and follows the normal map. `sheen_energy` fits what the lobe
+returns of a uniform sky, and the base keeps one minus that share of the brightest colour channel, as the extension asks.
+Below a roughness of 0.07 the lobe is a rim thinner than a sample finds, so the shaders hold it there. That rim also
+returns more light than fell on it at grazing angles, so the lobe is divided by its share where that passes 1. In the
+ambient term the fibres take the diffuse light, and the surface's glow passes them undimmed.
+
+Anisotropy (`KHR_materials_anisotropy`) is no layer, but it takes the same way through both raster paths and the path
+tracers. `anisotropy.slang` has the base's GGX lobe with a width along the stretch and one across it. The masking takes the
+remap of the width towards each direction, so at strength 0 it is `brdf.slang`'s lobe. The stretch follows the mesh's
+tangent, turned by the rotation. A mesh without tangents keeps a round highlight. Two widths and two angles are too many
+for a fitted energy, so `stretched_energy` takes 32 samples of the lobe at each shading point. It misses the true value by
+1 % on average and 3.5 % at worst. The sky's reflection is looked up once, about the bent normal the extension proposes. So
+in the ambient term a stretched highlight is a shifted one, not a band. The path tracer draws the band.
+
+A path-traced bounce picks one lobe by its share of the light: the coat's, the base's GGX, the cosine lobe or the
+sheen's, at least one in ten each. The sheen's samples spread evenly over the hemisphere, because its light sits at the
+rim, where a cosine lobe has few. The density counts all four. The denoiser filters the light alone, so it divides the
+picture by what a surface returns: `layered_albedo`, the layers' own share included.
+
+The G-buffer has no room for layers: a pixel already takes all 32 bytes WebGPU allows. The deferred path writes a
+layered surface like any other, for its depth and what screen-space passes read. The lighting pass then draws it once
+more with forward's own `fs_main`, over its own depth. So both paths shade it with the same code. A layered pixel is lit
+twice, and one without layers costs nothing more.
+
 `shaders/common/brdf.slang` compensates the GGX lobe's lost multiple scattering (Turquin 2019):
 the specular term is scaled by `1 + f0 (1 / E_ss - 1)`, and the diffuse term takes
 `1 - E_spec(mu)` of the light, not `1 - F`, keeping `1 - metallic`. A white surface then
@@ -463,7 +520,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display`, `thin_lens` and `bvh_walk` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `debug_view`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display`, `layered_brdf`, `layered_bounce`, `sheen`, `anisotropy`, `box_cull`, `thin_lens` and `bvh_walk` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, `bvh_walk`'s two stands of three cards, whose reference tests every triangle, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes
