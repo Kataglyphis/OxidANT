@@ -161,6 +161,11 @@ impl ForwardRenderer {
             .reset_exposure(&gpu.queue, self.exposure_ev);
     }
 
+    /// The EV auto exposure settled on a few frames ago, `None` while it is off or before the first readback.
+    pub fn adapted_ev(&self) -> Option<f32> {
+        self.post.histogram.adapted_ev()
+    }
+
     /// The exposure state the tonemap reads, as (adapted EV, target EV); stalls, so tests only.
     #[doc(hidden)]
     pub fn read_exposure(&self, gpu: &GpuContext) -> (f32, f32) {

@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, the adapted exposure)
+
+- **The editor shows the EV that auto exposure settled on**, in the POST panel's Adapted row, as the C++ editor does. The
+  value comes back a few frames late and never stalls a frame (`ForwardRenderer::adapted_ev`).
+
 ### Fixed (2026-12-23, the shaders keep their line ends on Windows)
 
 - Git checks `*.slang` and `*.wgsl` out with LF everywhere. A Windows checkout gave them CRLF, so the test that compares

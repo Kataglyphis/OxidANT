@@ -229,6 +229,7 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
         );
     });
     let auto = settings.auto_exposure;
+    let adapted = cx.stats.adapted_ev;
     enabled_ui(ui, !auto, |ui| {
         property_row(
             ui,
@@ -253,6 +254,12 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
         property_row(ui, "Adaptation", Some("Higher settles faster"), |ui| {
             ui.add(FillSlider::new(&mut settings.auto_exposure_speed, 0.1..=10.0).decimals(1))
         });
+        property_row(
+            ui,
+            "Adapted",
+            Some("The EV auto exposure settled on, a few frames late"),
+            |ui| muted(ui, adapted.map_or_else(|| "-".to_owned(), |ev| format!("{ev:+.2} EV"))),
+        );
     });
     let mut tonemapper = Tonemapper::ALL
         .iter()
