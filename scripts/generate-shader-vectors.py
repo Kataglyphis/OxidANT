@@ -232,7 +232,12 @@ def f32_word(x: float) -> int:
 
 def evaluate_hdr_safe(i: Values) -> dict[str, list[float]]:
     words = [int(w) for w in i["radiance"]]
-    return {"hdr_safe": flat(sm.hdr_safe(words)), "is_finite": [float(math.isfinite(sm.bits_to_f32(w))) for w in words]}
+    safe = sm.hdr_safe(words)
+    return {
+        "hdr_safe": flat(safe),
+        "clamp_sample": flat(sm.clamp_sample(safe, one(i, "limit"))),
+        "is_finite": [float(math.isfinite(sm.bits_to_f32(w))) for w in words],
+    }
 
 
 def evaluate_aces(i: Values) -> dict[str, list[float]]:
@@ -428,11 +433,15 @@ def hdr_safe_cases() -> list[tuple[str, Values]]:
             "radiance": [f32_word(65000.0) + 1, f32_word(65000.0) - 1, f32_word(64999.0)]}),
         ("negative radiance clamps to zero", {"radiance": [f32_word(-5.0), f32_word(-1.0e-3), f32_word(-1.0e30)]}),
         ("negative zero and the smallest subnormal", {"radiance": [0x80000000, 1, 0]}),
+        ("a firefly keeps its colour under the clamp", {
+            "radiance": [f32_word(400.0), f32_word(100.0), f32_word(0.0)], "limit": [10.0]}),
+        ("a sample below the clamp passes", {"radiance": [f32_word(9.5), f32_word(1.0), f32_word(2.0)], "limit": [10.0]}),
+        ("an infinite sample clamps by what hdr_safe left", {"radiance": [inf, f32_word(650.0), nan], "limit": [2.5]}),
     ]
     draw = Draw(5)
     for index in range(6):
         rows.append((f"seeded radiance {index}", {"radiance": [f32_word(draw.num(0.0, 70000.0)) for _ in range(3)]}))
-    return rows
+    return merged({"radiance": [0, 0, 0], "limit": [0.0]}, rows)
 
 
 def aces_cases() -> list[tuple[str, Values]]:
@@ -678,8 +687,10 @@ MODULES = [
     ], evaluate_path_estimator, path_estimator_cases(), {
         "roulette not yet", "roulette ends the path", "roulette keeps the path", "view along the normal",
         "specular lobe", "diffuse lobe", "the path ends below a surface", "a pair skips a dimension"}),
-    Module("hdr_safe", ports("radiance:3/u32"), [out("hdr_safe", 3, SMOOTH), out("is_finite", 3)], evaluate_hdr_safe, hdr_safe_cases(), {
-        "NaN zeroed", "negative zeroed", "infinity capped", "capped at HDR_MAX"}),
+    Module("hdr_safe", ports("radiance:3/u32 limit"), [
+        out("hdr_safe", 3, SMOOTH), out("clamp_sample", 3, SMOOTH), out("is_finite", 3),
+    ], evaluate_hdr_safe, hdr_safe_cases(), {
+        "a firefly clamped", "NaN zeroed", "negative zeroed", "infinity capped", "capped at HDR_MAX"}),
     Module("aces", ports("radiance:3 display:3 encoded:3"), [
         out("aces_tonemap", 3, SMOOTH), out("aces_tonemap_inverse", 3, CHAINED),
         out("aces_tonemap_inverse.round_trip", 3, CHAINED), out("linear_to_srgb", 3, CHAINED),

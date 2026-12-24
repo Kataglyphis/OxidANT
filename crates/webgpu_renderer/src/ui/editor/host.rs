@@ -595,6 +595,8 @@ mod tests {
             trace: TraceSettings {
                 samples_per_pixel: 2,
                 max_bounces: 3,
+                target_samples: 64,
+                clamp_sample: 10.0,
                 furnace: Some(FurnaceSettings::default()),
             },
             reset_accumulation: true,

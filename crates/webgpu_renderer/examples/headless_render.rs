@@ -1,4 +1,5 @@
-//! Renders a glTF file to a PNG without opening a window, through the golden tests' path.
+//! Renders a glTF file to a PNG without opening a window, through the golden tests' path. An output named `*.hdr` holds
+//! the scene's radiance before exposure and tonemap instead.
 //! Usage: `cargo run --example headless_render -- model.gltf out.png [width height] [options]`
 //!
 //! Options, for a frame another renderer drew the same way (BeschleunigerBallett's pixel comparison):
@@ -18,6 +19,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glam::Vec3;
+use kataglyphis_assets::hdr_export::encode_hdr;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_webgpu_renderer::asset::skybox::CubemapFaces;
@@ -305,7 +307,13 @@ fn main() -> anyhow::Result<()> {
     if options.mode == Mode::PathTraced {
         println!("{} samples per pixel", renderer.accumulated_samples());
     }
-    image::save_buffer(&output, &pixels, width, height, image::ColorType::Rgba8)?;
+    // Scene radiance for an `.hdr`, the displayed picture for the rest.
+    if output.ends_with(".hdr") {
+        let ((width, height), rgb) = renderer.read_linear_picture(&gpu)?;
+        std::fs::write(&output, encode_hdr(width, height, &rgb)?)?;
+    } else {
+        image::save_buffer(&output, &pixels, width, height, image::ColorType::Rgba8)?;
+    }
     println!("wrote {output} ({width}x{height})");
     Ok(())
 }

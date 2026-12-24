@@ -178,7 +178,7 @@ fn the_sky_tab_picks_the_computed_sky_and_its_haze() {
 /// The digits stand in the slider's middle, so a click on them takes half the range.
 #[test]
 fn the_sky_tab_switches_the_fog_and_sets_its_three_rows() {
-    let mut studio = Harness::new((1600.0, 1100.0), 1.0);
+    let mut studio = Harness::new((1600.0, 1300.0), 1.0);
     studio.editor.select(SceneObject::Skybox);
     studio.frame(Vec::new());
     let digits = ["0.40", "0.20", "0.60"].map(|shown| {
@@ -255,7 +255,7 @@ fn the_model_tab_steers_the_scenes_clips_and_hides_for_a_still_one() {
 #[test]
 fn frustum_culling_is_one_switch_in_the_renderer_tab_and_the_visibility_tab() {
     // Tall enough for the culling sections below POST.
-    let mut studio = Harness::new((1600.0, 1100.0), 1.0);
+    let mut studio = Harness::new((1600.0, 1300.0), 1.0);
     studio.stats.primitives = (3, 7);
     studio.editor.select(SceneObject::Renderer);
     studio.frame(Vec::new());

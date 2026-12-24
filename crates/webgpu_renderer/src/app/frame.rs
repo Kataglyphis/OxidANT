@@ -187,6 +187,7 @@ impl StudioApp {
                 EditorAction::FrameScene => self.frame_scene(),
                 EditorAction::Quit => signals.push(AppSignal::Quit),
                 EditorAction::Screenshot => signals.push(AppSignal::Screenshot),
+                EditorAction::SaveHdr => signals.push(AppSignal::SaveHdr),
                 EditorAction::ReloadShaders => signals.push(AppSignal::ReloadShaders),
                 EditorAction::UseAdapter(row) => signals.push(AppSignal::UseAdapter(row)),
             }
@@ -690,12 +691,14 @@ pub(in crate::app) mod tests {
             EditorAction::FrameScene,
             EditorAction::Quit,
             EditorAction::Screenshot,
+            EditorAction::SaveHdr,
             EditorAction::ReloadShaders,
             EditorAction::UseAdapter(1),
         ]);
         let shell = [
             AppSignal::Quit,
             AppSignal::Screenshot,
+            AppSignal::SaveHdr,
             AppSignal::ReloadShaders,
             AppSignal::UseAdapter(1),
         ];
