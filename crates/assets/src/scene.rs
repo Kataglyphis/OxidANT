@@ -198,6 +198,23 @@ pub enum AlphaMode {
     Blend,
 }
 
+/// `surface_lighting.slang`'s `PLAIN_DIELECTRIC`: an index of refraction of 1.5 and no KHR_materials_specular.
+pub const PLAIN_DIELECTRIC: [f32; 4] = [0.04, 0.04, 0.04, 1.0];
+
+/// KHR_materials_ior's index of refraction under KHR_materials_specular's factor and colour. An index of 0 stands for
+/// an infinite one, as that extension says: everything is reflected head on.
+#[must_use]
+pub fn dielectric_reflectance(ior: f32, specular: f32, color: [f32; 3]) -> [f32; 4] {
+    let specular = specular.clamp(0.0, 1.0);
+    let head_on = if ior == 0.0 {
+        1.0
+    } else {
+        ((ior.max(1.0) - 1.0) / (ior.max(1.0) + 1.0)).powi(2)
+    };
+    let [r, g, b] = color.map(|c| (head_on * c.max(0.0)).min(1.0) * specular);
+    [r, g, b, specular]
+}
+
 #[derive(Clone, Debug)]
 pub struct CpuMaterial {
     pub base_color: [f32; 4],
@@ -215,6 +232,8 @@ pub struct CpuMaterial {
     pub emissive_factor: [f32; 3],
     pub occlusion_strength: f32,
     pub normal_scale: f32,
+    /// What a dielectric reflects: rgb head on, a at grazing angles ([`dielectric_reflectance`]).
+    pub dielectric: [f32; 4],
     pub double_sided: bool,
     /// KHR_materials_unlit: flat base color, ignoring lights, IBL and shadows.
     pub unlit: bool,
@@ -241,6 +260,7 @@ impl Default for CpuMaterial {
             emissive_factor: [0.0, 0.0, 0.0],
             occlusion_strength: 1.0,
             normal_scale: 1.0,
+            dielectric: PLAIN_DIELECTRIC,
             double_sided: false,
             unlit: false,
             base_color_texture: None,

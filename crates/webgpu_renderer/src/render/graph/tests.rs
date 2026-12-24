@@ -212,7 +212,9 @@ impl Lcg {
     }
 }
 
-static POOL: [Resource; 12] = [
+const POOL_SIZE: usize = 13;
+
+static POOL: [Resource; POOL_SIZE] = [
     HdrMsaa,
     DepthMsaa,
     Depth,
@@ -220,6 +222,7 @@ static POOL: [Resource; 12] = [
     GBufferNormal,
     GBufferAlbedo,
     GBufferMaterial,
+    GBufferDielectric,
     HdrColor,
     Bloom,
     Ambient,
@@ -228,7 +231,7 @@ static POOL: [Resource; 12] = [
 ];
 
 /// Pass `i` writes resource `i` and reads a few written earlier, so the graph is acyclic and every read defined.
-fn random_graph<'a>(rng: &mut Lcg, reads: &'a mut [Vec<Resource>; 12]) -> FrameGraph<'a> {
+fn random_graph<'a>(rng: &mut Lcg, reads: &'a mut [Vec<Resource>; POOL_SIZE]) -> FrameGraph<'a> {
     for (i, read) in reads.iter_mut().enumerate() {
         read.clear();
         for _ in 0..rng.below(3) {
@@ -237,16 +240,16 @@ fn random_graph<'a>(rng: &mut Lcg, reads: &'a mut [Vec<Resource>; 12]) -> FrameG
             }
         }
     }
-    let reads: &'a [Vec<Resource>; 12] = reads;
+    let reads: &'a [Vec<Resource>; POOL_SIZE] = reads;
     let mut graph = FrameGraph::new();
     for (i, read) in reads.iter().enumerate() {
         graph.add_pass(pass("p", read, std::slice::from_ref(&POOL[i])));
         let desc = if rng.below(3) == 0 { DEPTH } else { COLOR };
         graph.transient(POOL[i], desc);
     }
-    graph.export(POOL[11]);
+    graph.export(POOL[POOL_SIZE - 1]);
     if rng.below(2) == 0 {
-        graph.export(POOL[rng.below(12)]);
+        graph.export(POOL[rng.below(POOL_SIZE)]);
     }
     graph
 }
@@ -254,7 +257,7 @@ fn random_graph<'a>(rng: &mut Lcg, reads: &'a mut [Vec<Resource>; 12]) -> FrameG
 #[test]
 fn aliased_transients_never_live_at_the_same_time() {
     let mut rng = Lcg(0x5eed);
-    let mut reads: [Vec<Resource>; 12] = Default::default();
+    let mut reads: [Vec<Resource>; POOL_SIZE] = Default::default();
     let mut aliased = 0;
     for _ in 0..2000 {
         let graph = random_graph(&mut rng, &mut reads);
@@ -279,7 +282,7 @@ fn aliased_transients_never_live_at_the_same_time() {
 #[test]
 fn every_running_pass_follows_the_writers_of_what_it_reads() {
     let mut rng = Lcg(0xfeed);
-    let mut reads: [Vec<Resource>; 12] = Default::default();
+    let mut reads: [Vec<Resource>; POOL_SIZE] = Default::default();
     for _ in 0..500 {
         let graph = random_graph(&mut rng, &mut reads);
         let compiled = graph.compile().expect("an acyclic graph compiles");

@@ -25,6 +25,7 @@ struct PrimUniforms
     float4 occlusion_uv_row0;
     float4 occlusion_uv_row1;
     float4 material_flags;    // x: unlit, y: uv mask bits, z: alpha_mode.slang's mode, w: 1 while the winding tells no side
+    float4 dielectric; // surface_reflectance's third input
 };
 
 // The primitive's glTF alphaMode.
@@ -124,6 +125,7 @@ struct DeferredUniforms
     float4x4 inv_view_proj;
 };
 [vk::binding(18, 0)] ConstantBuffer<DeferredUniforms> deferredParams;
+[vk::binding(19, 0)] Texture2D<float4> gbufferDielectric;
 
 struct VsIn
 {
@@ -251,6 +253,7 @@ MaterialSample sample_material(VsOut In, bool isFrontFace)
     m.surface.position = In.worldPosition;
     m.surface.albedo = albedo.rgb;
     m.surface.metallic = material_metallic(prim.material_factors.x, mrSample.b);
+    m.surface.dielectric = prim.dielectric;
     m.surface.roughness = material_roughness(prim.material_factors.y, mrSample.g);
     m.surface.occlusion = material_occlusion(prim.material_factors.z, occlusionSample.r);
     m.surface.emissive = prim.emissive_factor.rgb * emissiveSample.rgb;
@@ -291,6 +294,7 @@ struct GBufferOut
     float4 normalMetallic : SV_Target0;
     float4 albedoOcclusion : SV_Target1;
     float4 roughnessEmissive : SV_Target2;
+    float4 dielectric : SV_Target3;
 };
 
 [shader("fragment")]
@@ -303,6 +307,7 @@ GBufferOut fs_gbuffer(VsOut In, bool isFrontFace : SV_IsFrontFace)
     g.normalMetallic = t.normalMetallic;
     g.albedoOcclusion = t.albedoOcclusion;
     g.roughnessEmissive = t.roughnessEmissive;
+    g.dielectric = t.dielectric;
     return g;
 }
 
@@ -329,6 +334,7 @@ float4 fs_deferred_lighting(FullscreenVsOut In) : SV_Target
     if (!gbuffer_unlit(t.normalMetallic))
     {
         t.roughnessEmissive = gbufferMaterial.Load(texel);
+        t.dielectric = gbufferDielectric.Load(texel);
         color = shade_surface(gbuffer_unpack(t, position), float4(In.svPosition.xy, depth, 1.0), false);
     }
     return float4(through_fog(color, position), 1.0);

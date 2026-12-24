@@ -47,6 +47,7 @@ struct GBufferTexels_0
      normalMetallic_0 : vec4<f32>,
      albedoOcclusion_0 : vec4<f32>,
      roughnessEmissive_0 : vec4<f32>,
+     dielectric_0 : vec4<f32>,
 };
 
 struct SurfacePoint_0
@@ -55,6 +56,7 @@ struct SurfacePoint_0
      n_0 : vec3<f32>,
      albedo_0 : vec3<f32>,
      metallic_0 : f32,
+     dielectric_1 : vec4<f32>,
      roughness_0 : f32,
      occlusion_0 : f32,
      emissive_0 : vec3<f32>,
@@ -75,6 +77,7 @@ fn gbuffer_pack_0( s_0 : SurfacePoint_0,  unlit_0 : bool) -> GBufferTexels_0
     t_0.normalMetallic_0 = vec4<f32>(s_0.n_0, _S2);
     t_0.albedoOcclusion_0 = vec4<f32>(s_0.albedo_0, s_0.occlusion_0);
     t_0.roughnessEmissive_0 = vec4<f32>(s_0.roughness_0, s_0.emissive_0);
+    t_0.dielectric_0 = vec4<f32>(sqrt(saturate(s_0.dielectric_1.xyz)), s_0.dielectric_1.w);
     return t_0;
 }
 
@@ -102,6 +105,8 @@ fn gbuffer_unpack_0( t_1 : GBufferTexels_0,  position_1 : vec3<f32>) -> SurfaceP
     s_1.roughness_0 = t_1.roughnessEmissive_0.x;
     s_1.occlusion_0 = t_1.albedoOcclusion_0.w;
     s_1.emissive_0 = t_1.roughnessEmissive_0.yzw;
+    var _S4 : vec3<f32> = t_1.dielectric_0.xyz;
+    s_1.dielectric_1 = vec4<f32>(_S4 * _S4, t_1.dielectric_0.w);
     return s_1;
 }
 
@@ -154,49 +159,53 @@ fn gbuffer_unlit_0( normalMetallic_1 : vec4<f32>) -> bool
 @workgroup_size(1, 1, 1)
 fn gbuffer_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
 {
-    var _S4 : u32 = tid_0.x;
-    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S4);
+    var _S5 : u32 = tid_0.x;
+    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S5);
     var s_2 : SurfacePoint_0;
-    var _S5 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    s_2.position_0 = _S5;
     var _S6 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    s_2.n_0 = _S6;
+    s_2.position_0 = _S6;
     var _S7 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    s_2.albedo_0 = _S7;
-    var _S8 : f32 = VectorInputs_f32_0(&(inputs_1));
-    s_2.metallic_0 = _S8;
+    s_2.n_0 = _S7;
+    var _S8 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    s_2.albedo_0 = _S8;
     var _S9 : f32 = VectorInputs_f32_0(&(inputs_1));
-    s_2.roughness_0 = _S9;
+    s_2.metallic_0 = _S9;
     var _S10 : f32 = VectorInputs_f32_0(&(inputs_1));
-    s_2.occlusion_0 = _S10;
-    var _S11 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    s_2.emissive_0 = _S11;
-    var _S12 : u32 = VectorInputs_u32_0(&(inputs_1));
-    var unlit_1 : bool = _S12 != u32(0);
+    s_2.roughness_0 = _S10;
+    var _S11 : f32 = VectorInputs_f32_0(&(inputs_1));
+    s_2.occlusion_0 = _S11;
+    var _S12 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    s_2.emissive_0 = _S12;
+    var _S13 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_1));
+    s_2.dielectric_1 = _S13;
+    var _S14 : u32 = VectorInputs_u32_0(&(inputs_1));
+    var unlit_1 : bool = _S14 != u32(0);
     var stored_0 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_1));
     var packed_0 : GBufferTexels_0 = gbuffer_pack_0(s_2, unlit_1);
     var read_0 : GBufferTexels_0 = packed_0;
     read_0.normalMetallic_0 = stored_0;
-    var back_0 : SurfacePoint_0 = gbuffer_unpack_0(read_0, _S5);
-    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S4);
+    var back_0 : SurfacePoint_0 = gbuffer_unpack_0(read_0, _S6);
+    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S5);
     VectorOutputs_put_3(&(outputs_1), packed_0.normalMetallic_0);
     VectorOutputs_put_3(&(outputs_1), packed_0.albedoOcclusion_0);
     VectorOutputs_put_3(&(outputs_1), packed_0.roughnessEmissive_0);
-    var _S13 : u32;
+    VectorOutputs_put_3(&(outputs_1), packed_0.dielectric_0);
+    var _S15 : u32;
     if(gbuffer_unlit_0(stored_0))
     {
-        _S13 = u32(1);
+        _S15 = u32(1);
     }
     else
     {
-        _S13 = u32(0);
+        _S15 = u32(0);
     }
-    VectorOutputs_put_0(&(outputs_1), _S13);
+    VectorOutputs_put_0(&(outputs_1), _S15);
     VectorOutputs_put_2(&(outputs_1), back_0.position_0);
     VectorOutputs_put_2(&(outputs_1), back_0.n_0);
     VectorOutputs_put_2(&(outputs_1), back_0.albedo_0);
     VectorOutputs_put_2(&(outputs_1), vec3<f32>(back_0.metallic_0, back_0.roughness_0, back_0.occlusion_0));
     VectorOutputs_put_2(&(outputs_1), back_0.emissive_0);
+    VectorOutputs_put_3(&(outputs_1), back_0.dielectric_1);
     return;
 }
 

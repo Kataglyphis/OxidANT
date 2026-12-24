@@ -612,3 +612,15 @@ fn every_public_function_has_vectors() {
         );
     }
 }
+
+/// The loader fills a material without the extensions with the value the shaders name.
+#[test]
+fn a_plain_dielectric_is_the_shaders() {
+    let [r, g, b, a] = kataglyphis_assets::scene::PLAIN_DIELECTRIC;
+    let line = format!("static const float4 PLAIN_DIELECTRIC = float4({r}, {g}, {b}, {a:.1});");
+    let slang = include_str!("../../../shaders/common/surface_lighting.slang");
+    assert!(
+        slang.contains(&line),
+        "surface_lighting.slang has no `{line}`"
+    );
+}

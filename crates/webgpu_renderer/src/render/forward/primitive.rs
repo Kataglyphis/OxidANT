@@ -37,6 +37,7 @@ pub(super) struct PrimUniforms {
     /// x: 1.0 when KHR_materials_unlit, else 0.0. y: per-slot UV1 mask bits. z: the alpha mode's code.
     /// w: 1.0 while the winding tells no side.
     material_flags: [f32; 4],
+    dielectric: [f32; 4],
 }
 
 /// One LOD level, uploaded at `upload_scene` so frame cost never depends on camera motion.
@@ -62,6 +63,7 @@ pub(super) struct PrimMaterial {
     unlit: bool,
     /// `alpha_mode_code` of the material's alphaMode, packed into `material_flags.z`.
     alpha_mode: u32,
+    dielectric: [f32; 4],
 }
 
 impl PrimMaterial {
@@ -97,6 +99,7 @@ impl PrimMaterial {
             uv_set_mask: material.uv_set_mask,
             unlit: material.unlit,
             alpha_mode: alpha_mode_code(material.alpha_mode),
+            dielectric: material.dielectric,
         }
     }
 }
@@ -272,6 +275,7 @@ impl GpuPrimitive {
                 material.alpha_mode as f32,
                 if self.winding_unsure { 1.0 } else { 0.0 },
             ],
+            dielectric: material.dielectric,
         }
     }
 }
@@ -319,7 +323,8 @@ mod wgsl_layout {
                 emissive_uv_row1,
                 occlusion_uv_row0,
                 occlusion_uv_row1,
-                material_flags
+                material_flags,
+                dielectric
             }),
             &wgsl("forward.wgsl"),
             "PrimUniforms_std140_0",

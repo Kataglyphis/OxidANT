@@ -20,7 +20,7 @@ from shader_model import (
     visit,
 )
 from shader_model_clouds import exp_
-from shader_model_lighting import length, surface_f0
+from shader_model_lighting import length, surface_reflectance
 
 TRACE_TMIN = 0.001
 TRACE_TMAX = 10000.0
@@ -79,6 +79,7 @@ class TracedSurface:
     emissive: Vec
     metallic: Real
     roughness: Real
+    dielectric: Vec
     unlit: bool
 
 
@@ -134,8 +135,12 @@ class FloorScene:
         return below(0.5, self.furnace.w, "the furnace switch")
 
 
+def hit_reflectance(s: TracedSurface) -> Vec:
+    return surface_reflectance(s.albedo, s.metallic, s.dielectric)
+
+
 def brdf_at(s: TracedSurface, v: Vec, l: Vec, radiance: Vec) -> Vec:
-    return sm.brdf_direct(Surface(s.normal, v, l, s.albedo, s.metallic, s.roughness, surface_f0(s.albedo, s.metallic)),
+    return sm.brdf_direct(Surface(s.normal, v, l, s.albedo, s.metallic, s.roughness, hit_reflectance(s)),
                           radiance)
 
 
@@ -320,7 +325,7 @@ def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.Pat
         lit, rng = next_event(scene, s, v, throughput, fog, rng)
         radiance = radiance + throughput * s.emissive + lit
         direction, weight, rng = se.sample_bounce(
-            Surface(s.normal, v, Vec(*ZERO), s.albedo, s.metallic, s.roughness, Vec(*ZERO)), s.face_normal, rng)
+            Surface(s.normal, v, Vec(*ZERO), s.albedo, s.metallic, s.roughness, hit_reflectance(s)), s.face_normal, rng)
         if all(c.v == 0.0 for c in weight.c):
             break
         throughput = throughput * weight

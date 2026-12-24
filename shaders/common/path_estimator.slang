@@ -2,7 +2,6 @@
 
 import brdf;
 import constants;
-import surface_lighting;
 
 // One path's numbers, dimension by dimension: each pair of dimensions is a scrambled Sobol (0,2) sequence over the pixel's samples.
 struct PathRng
@@ -124,10 +123,10 @@ float ggx_visible_normal_pdf(float n_dot_v, float n_dot_h, float alpha)
 }
 
 // Chance to sample the GGX lobe: its Fresnel share at n.v; the floor keeps a white dielectric's highlight sampled.
-float specular_lobe_probability(float3 albedo, float metallic, float3 f0, float n_dot_v)
+float specular_lobe_probability(float3 albedo, float metallic, float4 reflectance, float n_dot_v)
 {
     const float3 LUMA = float3(0.2126, 0.7152, 0.0722);
-    float3 fresnel = fresnel_schlick(n_dot_v, f0);
+    float3 fresnel = fresnel_schlick(n_dot_v, reflectance);
     float specular = dot(fresnel, LUMA);
     float diffuse = dot((float3(1.0) - fresnel) * (1.0 - metallic) * albedo, LUMA);
     return clamp(specular / max(specular + diffuse, 1e-6), 0.1, 1.0);
@@ -141,12 +140,11 @@ struct Bounce
 };
 
 // One-sample MIS over the GGX and Lambert lobes; the weight takes brdf_sampled's f n.l, NEE and raster brdf_direct's.
-Bounce sample_bounce(float3 n, float3 face_normal, float3 v, float3 albedo, float metallic, float roughness, float2 energy,
-    inout PathRng rng)
+Bounce sample_bounce(float3 n, float3 face_normal, float3 v, float3 albedo, float metallic, float roughness, float4 reflectance,
+    float2 energy, inout PathRng rng)
 {
-    float3 f0 = surface_f0(albedo, metallic);
     float n_dot_v = max(dot(n, v), 1e-4);
-    float specular = specular_lobe_probability(albedo, metallic, f0, n_dot_v);
+    float specular = specular_lobe_probability(albedo, metallic, reflectance, n_dot_v);
     float alpha = roughness * roughness;
     float3 t;
     float3 b;
@@ -180,6 +178,6 @@ Bounce sample_bounce(float3 n, float3 face_normal, float3 v, float3 albedo, floa
         return o;
     float n_dot_h = max(dot(n, normalize(v + o.direction)), 0.0);
     float pdf = specular * ggx_visible_normal_pdf(n_dot_v, n_dot_h, alpha) + (1.0 - specular) * n_dot_l / PI;
-    o.weight = brdf_sampled(n, v, o.direction, albedo, metallic, roughness, f0, energy) / max(pdf, 1e-6);
+    o.weight = brdf_sampled(n, v, o.direction, albedo, metallic, roughness, reflectance, energy) / max(pdf, 1e-6);
     return o;
 }
