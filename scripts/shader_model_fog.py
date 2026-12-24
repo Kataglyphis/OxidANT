@@ -1,4 +1,4 @@
-"""The f64 model of fog.slang: air that thins with height, the light it scatters and how much of it the sun reaches."""
+"""The f64 model of fog.slang: air that thins with height, the light it scatters, its shadows, and the far air."""
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -22,6 +22,8 @@ COLUMNS, ROWS, SLICES = 160, 96, 64
 SLICE_SAMPLES = 4
 SLICE_GROWTH = 3.0
 SKY_HEIGHTS = 1e6
+# What the far air's four rows are.
+FAR_AIR = ("takes", "molecules", "haze", "glow")
 
 
 @dataclass
@@ -40,6 +42,10 @@ class Fog:
     down: Vec
     to_sun: Vec
     sun: Vec
+    far_takes: Vec
+    far_molecules: Vec
+    far_haze: Vec
+    far_glow: Vec
 
 
 def log_(x: Real) -> Real:
@@ -167,3 +173,29 @@ def fogged(fog: Fog, volume: Callable[[Vec], Real], color: Vec, position: Vec) -
     lit = sunlit * (1.0 - left_within) + left_within - left
     # hdr_safe leaves what a scene shows as it is; its own vectors hold its limits.
     return color * left + fog.sky * (1.0 - left) + glow(fog, d) * lit
+
+
+def far_left(fog: Fog, distance: Real) -> Vec:
+    return Vec(*(exp_(-c * distance) for c in fog.far_takes.c))
+
+
+def far_light(fog: Fog, d: Vec) -> Vec:
+    """Rayleigh's phase function for the molecules, Cornette and Shanks' for the haze."""
+    cosine = dot(d, fog.to_sun)
+    g = 0.8
+    spread = 1.0 + g * g - 2.0 * g * cosine
+    molecules = 3.0 / (16.0 * PI) * (1.0 + cosine * cosine)
+    haze = 3.0 / (8.0 * PI) * ((1.0 - g * g) * (1.0 + cosine * cosine)) / ((2.0 + g * g) * (spread * sqrt(spread)))
+    return fog.far_molecules * molecules + fog.far_haze * haze + fog.far_glow
+
+
+def through_far_air(fog: Fog, color: Vec, position: Vec) -> Vec:
+    # No far air takes exactly nothing, which no rounding moves.
+    if fog.far_takes.x.v <= 0.0:
+        visit("no far air")
+        return color
+    visit("far air")
+    way = position - fog.eye
+    distance = sqrt(dot(way, way))
+    left = far_left(fog, distance)
+    return color * left + far_light(fog, way / distance) * (Vec(1.0, 1.0, 1.0) - left)

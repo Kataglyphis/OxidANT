@@ -219,5 +219,5 @@ struct FrameFogVolume : IFogVolume
 float3 through_fog(float3 color, float3 worldPos)
 {
     FrameFogVolume volume;
-    return fogged(volume, fog_unpack(frame.fog), color, worldPos);
+    return seen_at(volume, fog_unpack(frame.fog), color, worldPos);
 }

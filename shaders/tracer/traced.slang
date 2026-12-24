@@ -66,7 +66,7 @@ float4 ray_trace_pixel(uint2 pixel)
         color = direct_light(s, v, energy, turn) + traced_ambient(s, v, energy) + s.emissive;
     }
     TracerFogVolume volume;
-    return float4(fogged(volume, fog_unpack(traceFrame.fog), color, s.position), ndc_depth(ray, hit));
+    return float4(seen_at(volume, fog_unpack(traceFrame.fog), color, s.position), ndc_depth(ray, hit));
 }
 
 [shader("compute")]

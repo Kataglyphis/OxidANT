@@ -14,7 +14,7 @@ use kataglyphis_assets::hdr_export::encode_hdr;
 use kataglyphis_webgpu_renderer::adapter::{
     first_positional, relaunch_args, split_adapter_arg, AdapterRequest,
 };
-use kataglyphis_webgpu_renderer::app::discovery::{native_startup, skybox_dir};
+use kataglyphis_webgpu_renderer::app::discovery::{native_startup, skybox_dir, COLOR_LUT};
 use kataglyphis_webgpu_renderer::app::library::EMBEDDED_SCENES;
 use kataglyphis_webgpu_renderer::app::loader::load_options_from_env;
 use kataglyphis_webgpu_renderer::asset::gltf_loader::load_gltf_slice_with;
@@ -278,6 +278,9 @@ fn start_scene(app: &mut StudioApp, model_path: Option<&Path>) {
     app.set_library(library, None);
     if let Some(dir) = skybox_dir(&std::env::current_dir().unwrap_or_default()) {
         app.load_skybox(&dir);
+    }
+    if let Some(path) = std::env::var_os(COLOR_LUT).filter(|path| !path.is_empty()) {
+        app.load_color_table(std::path::Path::new(&path));
     }
     if let Some(path) = &startup.path {
         app.open_path(path);

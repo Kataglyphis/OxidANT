@@ -24,6 +24,7 @@ pub mod basis;
 #[doc(hidden)]
 pub mod bc_decode;
 pub mod bounds;
+pub mod color_lut;
 mod files;
 pub mod flat;
 mod gltf_images;
