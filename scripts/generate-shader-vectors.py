@@ -34,6 +34,7 @@ import shader_vectors_pose
 import shader_vectors_post
 import shader_vectors_shadow
 import shader_vectors_sheen
+import shader_vectors_sky_table
 import shader_vectors_sky_view
 import shader_vectors_sky_visibility
 import shader_vectors_specular_aa
@@ -213,7 +214,8 @@ def evaluate_path_estimator(i: Values) -> dict[str, list[float]]:
     t, b = se.orthonormal_basis(sm.vec3(i["n"]))
     s, dielectric = surface(i, l="none"), sm.Vec(*i["dielectric"])
     s.reflectance = sl.surface_reflectance(s.albedo, s.metallic, dielectric)
-    direction, weight, bounce_rng = se.sample_bounce(s, sm.vec3(i["face_normal"]), rng)
+    direction, weight, density, bounce_rng = se.sample_bounce(s, sm.vec3(i["face_normal"]), rng)
+    given = se.bounce_towards(s, sm.vec3(i["towards"]), sm.vec3(i["face_normal"]))
     n_dot_v, alpha = one(i, "n_dot_v"), one(i, "alpha")
     return {
         "mix_bits": flat(se.mix_bits(word(i, "pixel_index"))),
@@ -235,7 +237,12 @@ def evaluate_path_estimator(i: Values) -> dict[str, list[float]]:
             se.specular_lobe_probability(s.albedo, s.metallic, sm.Vec(*i["f0"], dielectric.w), n_dot_v)),
         "sample_bounce.direction": flat(direction),
         "sample_bounce.weight": flat(weight),
+        "sample_bounce.pdf": flat(density),
         "sample_bounce.dimension": flat(bounce_rng.dimension),
+        "power_heuristic": flat(se.power_heuristic(*sm.Vec(*i["pdfs"]).c)),
+        "bounce_towards.direction": flat(given[0]),
+        "bounce_towards.weight": flat(given[1]),
+        "bounce_towards.pdf": flat(given[2]),
     }
 
 
@@ -411,6 +418,7 @@ def path_estimator_cases() -> list[tuple[str, Values]]:
         "n": unit(0.2, 1.0, -0.1), "face_normal": [0.0, 1.0, 0.0], "v": unit(0.0, 1.0, 1.0),
         "albedo": [0.8, 0.2, 0.1], "metallic": [0.5], "roughness": [0.4], "f0": [0.42, 0.12, 0.07],
         "dielectric": [0.04, 0.04, 0.04, 1.0], "local_v": [0.0, 0.6, 0.8], "alpha": [0.16], "u": [0.3, 0.6], "n_dot_v": [0.8], "n_dot_h": [0.95],
+        "pdfs": [0.3, 1.2], "towards": [0.4, 1.5, 0.3],
     }
     white = [0.9, 0.9, 0.9]
     rows: list[tuple[str, Values]] = [
@@ -433,8 +441,12 @@ def path_estimator_cases() -> list[tuple[str, Values]]:
         ("half a dielectric without its specular term", {"dielectric": [0.0, 0.0, 0.0, 0.0]}),
         ("a bounce below the face normal ends the path", {"face_normal": [0.0, -1.0, 0.0], "metallic": [0.0],
                                                          "albedo": white, "rng": [4, 3, 0]}),
+        ("a sample no other technique could draw counts whole", {"pdfs": [0.3, 0.0]}),
+        ("a sample another technique draws far more densely hardly counts", {"pdfs": [0.02, 90.0]}),
+        ("a given direction below the surface", {"towards": [0.1, -1.0, 0.2]}),
+        ("a given direction in a metal's highlight", {"metallic": [1.0], "rng": [62, 3, 0], "towards": [0.24, 0.5, -0.83]}),
     ]
-    draw = Draw(3)
+    draw, given = Draw(3), Draw(119)
     for index in range(6):
         n = draw.direction()
         local_v = draw.direction([0.0, 0.0, 1.0])
@@ -444,7 +456,7 @@ def path_estimator_cases() -> list[tuple[str, Values]]:
             "v": draw.direction(n), "albedo": draw.nums(0.0, 1.0), "metallic": [draw.num(0.0, 1.0)],
             "roughness": [draw.num(0.05, 1.0)], "f0": draw.nums(0.02, 1.0), "local_v": local_v,
             "alpha": [draw.num(0.01, 1.0)], "u": draw.nums(0.0, 1.0, 2), "n_dot_v": [draw.num(0.05, 1.0)],
-            "n_dot_h": [draw.num(0.0, 1.0)]}))
+            "n_dot_h": [draw.num(0.0, 1.0)], "pdfs": given.nums(0.0, 20.0, 2), "towards": given.direction(n)}))
     return merged(base, rows)
 
 
@@ -707,7 +719,7 @@ MODULES = [
     ], evaluate_noise, noise_cases(), {"no octave"}),
     Module("path_estimator", ports(
         "pixel_index/u32 stream/u32 rng:3/u32 bounce/u32 throughput:3 n:3 face_normal:3 v:3 albedo:3 metallic roughness "
-        "f0:3 dielectric:4 local_v:3 alpha u:2 n_dot_v n_dot_h"), [
+        "f0:3 dielectric:4 local_v:3 alpha u:2 n_dot_v n_dot_h pdfs:2 towards:3"), [
         out("mix_bits", 1), out("owen_scramble", 1), out("sobol_second", 1), out("path_rng_seed", 3),
         out("rng_next", 1, (1e-7, 1e-6)), out("rng_next.dimension", 1), out("rng_next_pair", 2, (1e-7, 1e-6)),
         out("rng_next_pair.dimension", 1),
@@ -715,10 +727,12 @@ MODULES = [
         out("russian_roulette_survives.dimension", 1), out("orthonormal_basis.t", 3, SMOOTH),
         out("orthonormal_basis.b", 3, SMOOTH), out("sample_ggx_visible_normal", 3, CHAINED),
         out("ggx_visible_normal_pdf", 1, SMOOTH), out("specular_lobe_probability", 1, SMOOTH),
-        out("sample_bounce.direction", 3, CHAINED), out("sample_bounce.weight", 3, CHAINED), out("sample_bounce.dimension", 1),
+        out("sample_bounce.direction", 3, CHAINED), out("sample_bounce.weight", 3, CHAINED), out("sample_bounce.pdf", 1, CHAINED),
+        out("sample_bounce.dimension", 1), out("power_heuristic", 1, SMOOTH), out("bounce_towards.direction", 3, SMOOTH),
+        out("bounce_towards.weight", 3, CHAINED), out("bounce_towards.pdf", 1, CHAINED),
     ], evaluate_path_estimator, path_estimator_cases(), {
         "roulette not yet", "roulette ends the path", "roulette keeps the path", "view along the normal",
-        "specular lobe", "diffuse lobe", "the path ends below a surface", "a pair skips a dimension"}),
+        "specular lobe", "diffuse lobe", "the path ends below a surface", "a pair skips a dimension", "no other technique"}),
     Module("hdr_safe", ports("radiance:3/u32 limit"), [
         out("hdr_safe", 3, SMOOTH), out("clamp_sample", 3, SMOOTH), out("is_finite", 3),
     ], evaluate_hdr_safe, hdr_safe_cases(), {
@@ -762,7 +776,8 @@ MODULES = [
         "cut out", "kept"}),
 ] + shader_vectors_lighting.MODULES + shader_vectors_path.MODULES + shader_vectors_sun.MODULES + shader_vectors_post.MODULES \
     + shader_vectors_clouds.MODULES + shader_vectors_tiles.MODULES + shader_vectors_pose.MODULES \
-    + shader_vectors_gtao.MODULES + shader_vectors_shadow.MODULES + shader_vectors_sky_view.MODULES \
+    + shader_vectors_gtao.MODULES + shader_vectors_shadow.MODULES + shader_vectors_sky_table.MODULES \
+    + shader_vectors_sky_view.MODULES \
     + shader_vectors_temporal.MODULES + shader_vectors_specular_aa.MODULES + shader_vectors_contact.MODULES + shader_vectors_color_lut.MODULES \
     + shader_vectors_sky_visibility.MODULES + shader_vectors_denoise.MODULES + shader_vectors_hdr_display.MODULES \
     + shader_vectors_sheen.MODULES + shader_vectors_anisotropy.MODULES + shader_vectors_layers.MODULES \

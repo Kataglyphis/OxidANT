@@ -157,17 +157,30 @@ def bounce_direction(s: Surface, specular: Real, rng: PathRng) -> tuple[Vec, Pat
     return (s.n if below(dot(direction, direction), 1e-8, "lobe tip") else direction), rng
 
 
-def sample_bounce(s: Surface, face_normal: Vec, rng: PathRng) -> tuple[Vec, Vec, PathRng]:
-    """`s.l` is unused."""
-    n_dot_v = rmax(dot(s.n, s.v), 1e-4)
-    specular = specular_lobe_probability(s.albedo, s.metallic, s.reflectance, n_dot_v)
-    direction, rng = bounce_direction(s, specular, rng)
+def power_heuristic(pdf: Real, other: Real) -> Real:
+    if not other.v > 0.0:
+        visit("no other technique")
+        return Real(1.0)
+    return pdf * pdf / (pdf * pdf + other * other)
+
+
+def bounce_towards(s: Surface, direction: Vec, face_normal: Vec) -> tuple[Vec, Vec, Real]:
+    """The unit direction, its weight f n.l / pdf and that density; sets `s.l`."""
     s.l = normalize(direction)
     n_dot_l = dot(s.n, s.l)
     if not below(0.0, n_dot_l, "below the surface") or not below(0.0, dot(face_normal, s.l), "below the face"):
         visit("the path ends below a surface")
-        return s.l, Vec(0.0, 0.0, 0.0), rng
+        return s.l, Vec(0.0, 0.0, 0.0), Real(0.0)
+    n_dot_v = rmax(dot(s.n, s.v), 1e-4)
+    specular = specular_lobe_probability(s.albedo, s.metallic, s.reflectance, n_dot_v)
     n_dot_h = rmax(dot(s.n, normalize(s.v + s.l)), 0.0)
     pdf = specular * ggx_visible_normal_pdf(n_dot_v, n_dot_h, s.roughness * s.roughness)
     pdf = pdf + (1.0 - specular) * n_dot_l / PI
-    return s.l, brdf_sampled(s) / rmax(pdf, 1e-6), rng
+    return s.l, brdf_sampled(s) / rmax(pdf, 1e-6), pdf
+
+
+def sample_bounce(s: Surface, face_normal: Vec, rng: PathRng) -> tuple[Vec, Vec, Real, PathRng]:
+    """`s.l` is unused."""
+    specular = specular_lobe_probability(s.albedo, s.metallic, s.reflectance, rmax(dot(s.n, s.v), 1e-4))
+    direction, rng = bounce_direction(s, specular, rng)
+    return *bounce_towards(s, direction, face_normal), rng

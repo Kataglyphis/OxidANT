@@ -120,8 +120,9 @@ array render with their factor alone.
 
 The scene binds 6 storage buffers, so a kernel keeps 2 of WebGPU's default 8 per stage,
 plus 2 sampled textures and 2 samplers. The modes' kernels use all 8: the scene's 6, the
-accumulation and the punctual lights; 3 sampled textures (the sky pass's cube is the third) and
-the scene's 2 samplers. A further kernel buffer has to share one of those. Every binding holds
+accumulation and the punctual lights; 11 of the 16 sampled textures (the scene's 2 and the 9 of
+`TraceLights`) and 3 samplers. A further kernel buffer has to share one of those or be a texture, as
+the sky table is. Every binding holds
 16 bytes an entry, so in the browser, at WebGPU's 128 MiB per storage binding, a scene holds
 about 8.4 M stored triangles, vertices and nodes, and 1.1 M instances. Natively `GpuContext`
 requests the adapter's `max_storage_buffer_binding_size` and `max_buffer_size` and every other
@@ -237,9 +238,36 @@ sky's light as the raster's ambient term does: the IBL's prefiltered map at its 
 the gradient without one, times the ambient strength (`light_dir_ambient.w`) and the environment's
 intensity, without the disk, which NEE brings: the bake leaves a photo's or an `.hdr`'s own sun out
 (`shaders/common/sun_mask.slang`). Under a photo it finds the sunlit ground too.
-So the path tracer lights a scene as raster does, plus the bounces and the sky's occlusion. The
-environment is sampled only where a bounce happens to miss, with no importance sampling, so a small
-bright sun in an `.hdr` converges slowly.
+So the path tracer lights a scene as raster does, plus the bounces and the sky's occlusion.
+
+The sky table: every surface a path bounces off also asks the sky for light along a direction drawn where the sky
+stands out. So a small bright patch, a window in an interior panorama say, lights each sample a little instead of a
+few samples a lot. `shaders/common/sky_table.slang` draws the direction from an alias table over a cube map of 64 x 64
+cells a face, which `kataglyphis_assets::sky_table` builds on the CPU in about a millisecond. It is built from what a
+bounce miss gets, `bounce_sky`: the environment's panorama without the sun the bake masks, the computed sky without
+its disk, or the gradient, and the sunlit ground under a photo. So the Sun is in no table, and `sun_sample` alone
+brings it. A direction can come from the table or from a bounce, so each counts by the power heuristic
+(`power_heuristic`) of both densities, and the mean stays what it was. On a layered surface both densities and the light
+are those of all its lobes (`layered_towards`). The table steers the draws only: `bounce_sky`
+still gives the light, so the clouds before it need no place in the table.
+
+A cell counts as far as its luminance outshines three times the sky's mean, times its solid angle. The bounces find an
+even sky with less noise than a second way to draw it adds: with every cell in the table, a white card under a constant
+sky strayed 2.3 times as far. So the gradient and an even photo have no table, and their picture is the same to the bit.
+The error at 32 samples a pixel, of the card's mean, with that table and without:
+
+| Sky | With | Without |
+| --- | --- | --- |
+| A patch of 6 degrees, 400 times as bright | 0.060 | 1.551 |
+| A glow of 20 degrees, 10 times as bright | 0.032 | 0.194 |
+| The computed sky, a low Sun | 0.006 | 0.019 |
+| The computed sky, a high Sun | 0.009 | 0.009 |
+
+The last segment of a path has no bounce, so it takes no light from the table either. The sun's, the punctual light's,
+the sky's and the fog's shadow rays leave from the one loop of `next_event`. `forward/sky_table.rs` builds the table for
+the first path-traced frame under another sky and rewrites it when the ground's light changes. It is an `Rgba32Float`
+texture at binding 10 of `TRACE_LIGHTS_GROUP`, and `TraceFrame::sky_turn.z` holds its cells a side. 0 means no table:
+with `TraceSettings::sample_sky` off, in the furnace, without ambient light and under an even sky.
 
 **Punctual lights.** Each path-traced segment picks one of the raster's `KHR_lights_punctual` lights
 uniformly, evaluates it as the raster does (`shaders/common/punctual_light.slang`, shared with
@@ -296,8 +324,8 @@ browser's GPU watchdog. Each dispatch binds its tile and samples at a dynamic un
 Each kernel compiles the first time its mode draws: SwiftShader, which backs WebGPU in a
 GPU-less Chrome, takes about two minutes for the path-tracing kernel and three seconds for the
 ray-tracing one; lavapipe takes about a second. SwiftShader inlines a whole traversal at every call site, so
-each kernel keeps one any-hit call: `next_event` traces the sun's and the punctual light's shadow
-rays from one loop, `direct_light` the sun's and every punctual light's (`tests/tracer.rs` counts
+each kernel keeps one any-hit call: `next_event` traces the sun's, the punctual light's, the sky's and
+the fog's shadow rays from one loop, `direct_light` the sun's and every punctual light's (`tests/tracer.rs` counts
 each kernel's call paths to `trace_any`, and the path tracer's to `trace_closest`). With a call each, the web demo's path-traced frame did not arrive within
 the browser test's 300 s; with the loop it took 117 s, against 124 before the punctual lights.
 
@@ -371,6 +399,11 @@ shadow ray lights the wall's shadow (0.096 against 0.097 raster), and the gradie
 environment turns the card blue (0.36, 0.80, 1.99 of the environment): each fails its test. So
 do the ray tracer without the punctual lights (IoU 0) and without their shadow ray (0.0960 behind
 the wall).
+The sky table's tests stand there too. A patch of the sky 6 degrees across lights a card: at 192 samples a pixel strays
+0.017 with the table and 0.739 without on a white dielectric, 0.019 and 0.642 on a rough metal. The test asks for a
+tenth and a quarter. Under a sky turned by 90 degrees it is 0.027 and 0.766 around one mean; a table turned the wrong
+way loses that light. The mean stays within four standard errors under these patches, the computed sky with a low Sun and
+a turned window over a sunlit ground. A frame of one segment, of the furnace or under an even sky is the same to the bit.
 `tests/feature_matrix.rs` runs the traced modes over the deferred path beside both raster paths:
 the clouds stop at a wall in front (0 wall pixels change in either mode while 10743 and 10748 of
 13332 sky pixels do), the traced depth against the raster one, the cube map, navy and procedural

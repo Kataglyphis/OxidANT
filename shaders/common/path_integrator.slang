@@ -7,6 +7,7 @@ import layered_bounce;
 import layered_brdf;
 import path_estimator;
 import punctual_light;
+import sky_table;
 import sun_disk;
 import surface_lighting;
 import trace_constants;
@@ -47,7 +48,7 @@ struct LightSample
 };
 
 // What a renderer gives its path tracer: the C++ engine's over ray queries, OxidANT's over bvh_traverse.
-interface ITracedScene
+interface ITracedScene : ISkyTable
 {
     // The closest surface along the segment, shaded at level 0; false when the segment hits nothing.
     bool closest(TracedSegment ray, out TracedSurface s);
@@ -55,7 +56,7 @@ interface ITracedScene
     bool visible(TracedSurface s, float3 l, float distance);
     // What a camera ray that hits nothing sees: the drawn sky.
     float3 camera_sky(float3 dir);
-    // What a bounce from `origin` that misses gets: the raster's ambient sky, scaled, through the clouds.
+    // What a bounce from `origin` that misses gets, the sky table's light: the raster's ambient sky through the clouds.
     float3 bounce_sky(float3 origin, float3 dir);
     // Towards the middle of the sun, unit.
     float3 sun_direction();
@@ -188,6 +189,27 @@ LightSample picked_punctual_sample<S : ITracedScene>(S scene, TracedSurface s, f
     return picked;
 }
 
+// The sky along a direction drawn by its light, for the share of it that bounces do not bring.
+LightSample sky_light_sample<S : ITracedScene>(S scene, TracedSurface s, float3 v, float2 energy, inout PathRng rng)
+{
+    LightSample o = unlit_sample();
+    // No draw without a table.
+    if (scene.sky_table_edge() == 0u)
+        return o;
+    float2 pick = rng_next_pair(rng);
+    SkyDraw sky = draw_sky(scene, pick, rng_next_pair(rng));
+    Bounce bounce = layered_towards(sky.direction, s.normal, s.face_normal, v, s.albedo, s.metallic, s.roughness,
+        hit_reflectance(s), energy, s.layers);
+    o.l = bounce.direction;
+    o.distance = TRACE_TMAX;
+    if (bounce.pdf <= 0.0 || sky.pdf <= 0.0)
+        return o;
+    // f n.l over the table's density: the bounce's weight has its own density in it.
+    o.radiance = bounce.weight * (bounce.pdf / sky.pdf * power_heuristic(sky.pdf, bounce.pdf))
+                 * scene.bounce_sky(s.position, o.l);
+    return o;
+}
+
 // What the fog before a camera ray's end does to the picture.
 struct PathFog
 {
@@ -234,27 +256,31 @@ PathFog path_fog<S : ITracedScene>(S scene, float3 dir, bool hit, float3 positio
     return o;
 }
 
-// The sun and one punctual light on a surface and the sun in the fog before it, a shadow ray each; none in the furnace.
-float3 next_event<S : ITracedScene>(S scene, TracedSurface s, bool takes_light, float3 v, float2 energy, float3 throughput,
-    PathFog fog, inout PathRng rng)
+// The sun, one punctual light and the sky on a surface and the sun in the fog before it, a shadow ray each.
+float3 next_event<S : ITracedScene>(S scene, TracedSurface s, bool takes_light, bool bounces, float3 v, float2 energy,
+    float3 throughput, PathFog fog, inout PathRng rng)
 {
     if (scene.furnace_on())
         return float3(0.0);
-    LightSample lights[3] = { unlit_sample(), unlit_sample(), fog.sun };
+    LightSample lights[4] = { unlit_sample(), unlit_sample(), unlit_sample(), fog.sun };
     if (takes_light)
     {
         float3 to_sun = drawn_sun_direction(scene, rng);
         lights[0] = sun_light_sample(scene, s, v, energy, to_sun);
         lights[1] = picked_punctual_sample(scene, s, v, energy, rng);
+        // Only where a bounce would look for the sky too: the last surface of a path takes none of it.
+        if (bounces)
+            lights[2] = sky_light_sample(scene, s, v, energy, rng);
         lights[0].radiance *= throughput;
         lights[1].radiance *= throughput;
+        lights[2].radiance *= throughput;
     }
     float3 lit = float3(0.0);
     // One shadow-ray call site in a loop: SwiftShader inlines a whole traversal per call site, and compiles for minutes.
-    for (uint i = 0u; i < 3u; i++)
+    for (uint i = 0u; i < 4u; i++)
     {
         TracedSurface from = s;
-        if (i == 2u)
+        if (i == 3u)
             from = fog.point;
         lit += shadowed(scene, from, lights[i]);
     }
@@ -274,8 +300,8 @@ TracedSurface furnace_surface<S : ITracedScene>(S scene, TracedSurface s)
     return s;
 }
 
-// The sky a path ends in: a camera ray sees the drawn sky; a bounce the ambient term's light, without the sun NEE brings.
-float3 path_miss<S : ITracedScene>(S scene, float3 origin, float3 dir, uint bounce)
+// The sky a path ends in: a camera ray sees the drawn one, a bounce of density `pdf` its share of the ambient term's.
+float3 path_miss<S : ITracedScene>(S scene, float3 origin, float3 dir, uint bounce, float pdf)
 {
     float3 sky;
     if (scene.furnace_on())
@@ -283,7 +309,7 @@ float3 path_miss<S : ITracedScene>(S scene, float3 origin, float3 dir, uint boun
     else if (bounce == 0u)
         sky = scene.camera_sky(dir);
     else
-        sky = scene.bounce_sky(origin, dir);
+        sky = scene.bounce_sky(origin, dir) * power_heuristic(pdf, sky_table_pdf(scene, dir));
     return sky;
 }
 
@@ -323,6 +349,7 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
     float3 throughput = float3(1.0);
     float3 radiance = float3(0.0);
     uint bounce = 0u;
+    float bounce_pdf = 0.0;
     while (probing || bounce < max_bounces)
     {
         if (!probing && !russian_roulette_survives(bounce, throughput, rng))
@@ -357,7 +384,7 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
         s.layers = layers;
         float3 own = s.unlit ? s.albedo : s.emissive * coat_transmission(layers);
         if (!hit)
-            own = path_miss(scene, ray.origin, ray.direction, bounce);
+            own = path_miss(scene, ray.origin, ray.direction, bounce, bounce_pdf);
         if (bounce == 0u)
         {
             bool shared = hit && depth.hit
@@ -368,7 +395,8 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
             float3 scattered = s.albedo * layers_transmission(layers);
             depth.albedo = ends ? float3(1.0) : denoise_albedo(scattered, s.metallic, mirrored, fog.left);
         }
-        radiance += throughput * own + next_event(scene, s, !ends, v, energy, throughput, fog, rng);
+        radiance += throughput * own + next_event(scene, s, !ends, bounce + 1u < max_bounces, v, energy, throughput,
+            fog, rng);
         if (ends)
             break;
         Bounce next = layered_bounce(s.normal, s.face_normal, v, s.albedo, s.metallic, s.roughness,
@@ -381,6 +409,7 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
         // The bounce normalizes it, which tmin and tmax assume.
         ray.direction = next.direction;
         ray.tmax = TRACE_TMAX;
+        bounce_pdf = next.pdf;
         bounce++;
     }
     return radiance;
