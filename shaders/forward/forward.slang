@@ -24,7 +24,7 @@ struct PrimUniforms
     float4 emissive_uv_row1;
     float4 occlusion_uv_row0;
     float4 occlusion_uv_row1;
-    float4 material_flags;    // x: unlit, y: uv mask bits, z: alpha_mode.slang's mode
+    float4 material_flags;    // x: unlit, y: uv mask bits, z: alpha_mode.slang's mode, w: 1 while the winding tells no side
 };
 
 // The primitive's glTF alphaMode.
@@ -259,7 +259,8 @@ MaterialSample sample_material(VsOut In, bool isFrontFace)
     // A fragment whose vertices all collapsed faces the camera; a zero tangent leaves the mapped normal at nGeom.
     float3 nGeom = normalize_or(In.worldNormal, v);
     float3 nTs = tangent_space_normal(normalSample.xyz, prim.material_factors.w);
-    float3 n = apply_normal_map(nGeom, In.worldTangent, nTs, isFrontFace);
+    bool front = shows_front(isFrontFace, prim.material_flags.w > 0.5, nGeom, v);
+    float3 n = apply_normal_map(nGeom, In.worldTangent, nTs, front);
     m.surface.n = n;
     return m;
 }

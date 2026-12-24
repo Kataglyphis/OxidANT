@@ -58,7 +58,8 @@ also may not convert between uv and NDC by hand. `render::tonemap`'s `aces_tonem
 
 `shaders/common/vertex_pose.slang` is how both renderers pose a vertex. `blend_joints` weighs its four joints'
 matrices. `is_weighted` tells a vertex that no joint holds, which its primitive's own matrix moves. `posed_normal`
-and `posed_tangent` bring its frame along, the handedness included. `forward.slang` skins in its vertex stage.
+and `posed_tangent` bring its frame along, the handedness included. `shows_front` tells the side of a triangle, by its
+normal where only some of a skin's joints mirror and no winding holds. `forward.slang` skins in its vertex stage.
 BeschleunigerBallett writes the posed vertices once per frame, for raster and its acceleration structures alike.
 
 `shaders/common/camera_ray.slang` is the camera's ray in both renderers: `camera_ray(clip_to_world, ndc)` unprojects

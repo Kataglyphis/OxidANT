@@ -3,13 +3,13 @@
 
 use std::collections::HashMap;
 
-use glam::{Mat3, Mat4, Vec3};
+use glam::{Mat4, Vec3};
 
 use crate::animator::Animator;
 use crate::bounds::PoseBounds;
 use crate::flat::{flat_light, FlatLight};
 use crate::scene::{MorphTarget, Vertex};
-use crate::skin::joint_matrices;
+use crate::skin::{joint_matrices, RestWinding, Winding};
 
 /// One vertex before it is posed, in its mesh's own space; colour and UVs stay in the baked vertex, which no pose moves.
 #[repr(C)]
@@ -68,8 +68,8 @@ enum Placement {
 struct PartRest {
     /// An index into [`RigAnimator::placements`].
     placement: usize,
-    /// The file's pose mirrors the part, which its triangles are wound for.
-    mirrored: bool,
+    /// What the file's pose mirrors, which the part's triangles are wound for.
+    winding: RestWinding,
     bounds: PoseBounds,
 }
 
@@ -87,8 +87,8 @@ pub struct PartPose {
     /// The box its vertices lie in, in the model's space.
     pub min: [f32; 3],
     pub max: [f32; 3],
-    /// Its front faces wind the other way than its indices: the pose mirrors it where the file's does not, or back.
-    pub reversed: bool,
+    /// How its front faces wind against its indices.
+    pub winding: Winding,
     /// Its run of [`RigAnimator::weights`]; a target missing there moves nothing.
     pub first_weight: usize,
     pub weight_count: usize,
@@ -235,19 +235,13 @@ impl RigAnimator {
             poses.push(PartPose {
                 min: min.to_array(),
                 max: max.to_array(),
-                // A skin's triangles are wound one by one for the file's pose, and its own matrix mirrors nothing.
-                reversed: mirrors(own) != part.mirrored,
+                winding: part.winding.at(own, joints),
                 first_weight,
                 weight_count: weights.len() - first_weight,
             });
         }
         (weights, poses)
     }
-}
-
-/// Whether `m` mirrors space, which reverses a triangle's winding.
-fn mirrors(m: Mat4) -> bool {
-    Mat3::from_mat4(m).determinant() < 0.0
 }
 
 /// The top three rows of an affine matrix, row by row.
@@ -263,8 +257,8 @@ pub(crate) struct Unposed {
     pub targets: Vec<MorphTarget>,
     /// The file's morph weights, one per target.
     pub weights: Vec<f32>,
-    /// Its skin, with how many joints that has.
-    pub skin: Option<(usize, usize)>,
+    /// Its skin, with the joints' matrices in the file's pose.
+    pub skin: Option<(usize, Vec<Mat4>)>,
     /// Its node's world matrix in the file's pose; the identity for a skinned one.
     pub world: Mat4,
 }
@@ -282,8 +276,8 @@ pub(crate) struct RigBuilder {
 impl RigBuilder {
     /// Adds `unposed`, whose baked vertices are range `range` of the model.
     pub fn push(&mut self, range: usize, unposed: Unposed) {
-        let (placement, matrices) = match unposed.skin {
-            Some((skin, joints)) => (Placement::Skin(skin), 1 + joints),
+        let (placement, matrices) = match &unposed.skin {
+            Some((skin, joints)) => (Placement::Skin(*skin), 1 + joints.len()),
             None => (Placement::Node(unposed.node), 1),
         };
         let animator = &mut self.rig.animator;
@@ -294,7 +288,11 @@ impl RigBuilder {
         });
         animator.parts.push(PartRest {
             placement: index,
-            mirrored: mirrors(unposed.world),
+            winding: RestWinding::new(
+                &unposed.vertices,
+                unposed.world,
+                unposed.skin.as_ref().map(|(_, joints)| joints.as_slice()),
+            ),
             bounds: PoseBounds::new(&unposed.vertices, &unposed.targets, unposed.skin.is_some()),
         });
         self.rig.parts.push(RigPart {
@@ -532,13 +530,29 @@ mod tests {
             .collect();
         assert_eq!(weights, [(0, 0.5), (1, 0.25)]);
         assert_eq!(animator.lights().count(), 1);
-        assert!(animator.poses().iter().all(|pose| !pose.reversed));
+        assert!(animator
+            .poses()
+            .iter()
+            .all(|pose| pose.winding == Winding::Kept));
 
         animator.pose(1, 0.75);
-        let reversed: Vec<bool> = animator.poses().iter().map(|pose| pose.reversed).collect();
-        assert_eq!(reversed, [true, false, false], "the slider's x is negative");
+        let windings: Vec<Winding> = animator.poses().iter().map(|pose| pose.winding).collect();
+        assert_eq!(
+            windings,
+            [Winding::Reversed, Winding::Kept, Winding::Kept],
+            "the slider's x is negative"
+        );
         assert!(animator.weights().is_empty(), "back at the file's zero");
         assert_eq!(animator.weight_capacity(), 2, "whatever the pose");
+    }
+
+    #[test]
+    fn a_joint_a_clip_mirrors_leaves_its_parts_winding_unsure() {
+        let mut animator = flat("skinned_mirroring.gltf").rig.animator;
+        animator.pose(0, 0.25);
+        assert_eq!(animator.poses()[0].winding, Winding::Kept);
+        animator.pose(0, 0.75);
+        assert_eq!(animator.poses()[0].winding, Winding::Unsure);
     }
 
     #[test]

@@ -228,7 +228,7 @@ impl ShadowResources {
         clockwise: bool,
     ) -> &wgpu::RenderPipeline {
         let pipelines = &self.pipelines;
-        match (masked, prim.double_sided) {
+        match (masked, prim.draws_both_sides()) {
             (true, _) => &pipelines.masked,
             (false, true) => &pipelines.double_sided,
             (false, false) => pipelines.opaque_for(clockwise),

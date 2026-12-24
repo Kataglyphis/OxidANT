@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-24, joints that mirror)
+
+- **A joint that a clip mirrors no longer turns its part of the skin inside out**, in every render mode. While only some
+  of a skin's joints mirror, both sides of its triangles are drawn and the normals say which one shows.
+
 ### Fixed (2026-12-23, the shaders keep their line ends on Windows)
 
 - Git checks `*.slang` and `*.wgsl` out with LF everywhere. A Windows checkout gave them CRLF, so the test that compares

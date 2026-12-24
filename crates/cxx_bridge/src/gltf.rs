@@ -227,8 +227,9 @@ pub mod ffi {
     struct PartPose {
         min: [f32; 3],
         max: [f32; 3],
-        /// Its front faces wind the other way than its indices, as a pose that mirrors it leaves them.
-        reversed: bool,
+        /// How its front faces wind against its indices: 0 as they say, 1 the other way, 2 some either way, which only
+        /// the normals tell.
+        winding: u32,
         /// Its run of the animator's weights; a target missing there moves nothing.
         first_weight: usize,
         weight_count: usize,
@@ -811,7 +812,7 @@ fn part_pose(p: &rig::PartPose) -> ffi::PartPose {
     ffi::PartPose {
         min: p.min,
         max: p.max,
-        reversed: p.reversed,
+        winding: p.winding as u32,
         first_weight: p.first_weight,
         weight_count: p.weight_count,
     }

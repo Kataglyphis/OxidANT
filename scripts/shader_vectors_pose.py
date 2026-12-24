@@ -21,6 +21,10 @@ def rows_of(values: list[float]) -> list[sm.Vec]:
     return [sm.Vec(*values[k:k + 4]) for k in range(0, 16, 4)]
 
 
+def shows(wound_front: bool, i: Values) -> bool:
+    return sp.shows_front(wound_front, i["unsure"][0] != 0, sm.vec3(i["normal"]), sm.vec3(i["to_viewer"]))
+
+
 def evaluate_vertex_pose(i: Values) -> dict[str, list[float]]:
     joints = [rows_of(i[f"joint{k}"]) for k in range(4)]
     weights = sm.Vec(*i["weights"])
@@ -32,6 +36,8 @@ def evaluate_vertex_pose(i: Values) -> dict[str, list[float]]:
         "blend_joints": flat(*model),
         "posed_normal": flat(sp.posed_normal(linear, sm.vec3(i["normal"]))),
         "posed_tangent": flat(sp.posed_tangent(linear, sm.Vec(*i["tangent"]))),
+        "front_wound_front": flat(shows(True, i)),
+        "back_wound_front": flat(shows(False, i)),
     }
 
 
@@ -50,7 +56,8 @@ def affine(scale: list[float], degrees: float, offset: list[float]) -> list[floa
 def vertex_pose_cases() -> list[tuple[str, Values]]:
     identity = affine([1.0, 1.0, 1.0], 0.0, [0.0, 0.0, 0.0])
     base: Values = {f"joint{k}": identity for k in range(4)} | {
-        "weights": [1.0, 0.0, 0.0, 0.0], "normal": unit(0.3, 0.9, 0.1), "tangent": [1.0, 0.0, 0.0, 1.0]}
+        "weights": [1.0, 0.0, 0.0, 0.0], "normal": unit(0.3, 0.9, 0.1), "tangent": [1.0, 0.0, 0.0, 1.0],
+        "to_viewer": unit(0.2, 0.8, 0.4), "unsure": [0]}
     raised = affine([1.0, 1.0, 1.0], 30.0, [0.0, 2.0, 0.0])
     rows: list[tuple[str, Values]] = [
         ("one joint at rest", {}),
@@ -63,6 +70,8 @@ def vertex_pose_cases() -> list[tuple[str, Values]]:
         ("no weight at all takes the vertex's own matrix", {"joint1": raised, "weights": [0.0, 0.0, 0.0, 0.0]}),
         ("a non-uniform scale tilts the normal the other way", {"joint0": affine([3.0, 1.0, 0.5], 25.0, [0.0, 0.0, 0.0])}),
         ("a mirroring joint flips the bitangent sign", {"joint0": affine([-1.0, 1.0, 1.0], 10.0, [0.0, 0.0, 0.0])}),
+        ("a normal towards the viewer shows the front of an unsure triangle", {"unsure": [1]}),
+        ("a normal away from the viewer shows its back", {"unsure": [1], "to_viewer": unit(0.2, -0.8, 0.4)}),
         ("a vertex without a normal keeps none", {"joint0": raised, "normal": [0.0, 0.0, 0.0]}),
         ("a vertex without a tangent keeps none", {"joint0": raised, "tangent": [0.0, 0.0, 0.0, 1.0]}),
     ]
@@ -77,8 +86,9 @@ def vertex_pose_cases() -> list[tuple[str, Values]]:
 
 
 MODULES = [
-    Module("vertex_pose", ports("joint0:16 joint1:16 joint2:16 joint3:16 weights:4 normal:3 tangent:4"), [
+    Module("vertex_pose", ports("joint0:16 joint1:16 joint2:16 joint3:16 weights:4 normal:3 tangent:4 "
+                                "to_viewer:3 unsure/u32"), [
         out("is_weighted", 1), out("blend_joints", 16, SMOOTH), out("posed_normal", 3, CHAINED),
-        out("posed_tangent", 4, CHAINED),
-    ], evaluate_vertex_pose, vertex_pose_cases(), {"unweighted", "mirrored", "zero vector"}),
+        out("posed_tangent", 4, CHAINED), out("front_wound_front", 1), out("back_wound_front", 1),
+    ], evaluate_vertex_pose, vertex_pose_cases(), {"unweighted", "mirrored", "zero vector", "told by its normal"}),
 ]

@@ -7,7 +7,9 @@ use kataglyphis_webgpu_renderer::render::tracer::geometry::{TRIANGLE_MASKED, TRI
 use kataglyphis_webgpu_renderer::render::tracer::limits::TraceBufferSizes;
 use kataglyphis_webgpu_renderer::render::tracer::material::{flags, GpuMaterial, NO_LAYER};
 use kataglyphis_webgpu_renderer::render::tracer::query::{TraceRay, STACK_SIZE};
-use kataglyphis_webgpu_renderer::render::tracer::scene::{GpuInstance, INSTANCE_MIRRORED};
+use kataglyphis_webgpu_renderer::render::tracer::scene::{
+    GpuInstance, INSTANCE_MIRRORED, INSTANCE_WINDING_UNSURE,
+};
 use kataglyphis_webgpu_renderer::render::tracer::{
     RenderMode, TraceDebugPass, TraceStage, TraceStats, TraceStatus, TRACE_SCENE_GROUP,
 };
@@ -47,6 +49,10 @@ fn the_slang_constants_match_the_rust_layout() {
         ("TRIANGLE_MASKED", u64::from(TRIANGLE_MASKED)),
         ("TRIANGLE_MATERIAL", u64::from(TRIANGLE_MATERIAL)),
         ("INSTANCE_MIRRORED", u64::from(INSTANCE_MIRRORED)),
+        (
+            "INSTANCE_WINDING_UNSURE",
+            u64::from(INSTANCE_WINDING_UNSURE),
+        ),
         ("ALPHA_MODE_MASK", u64::from(flags::ALPHA_MODE_MASK)),
         ("MATERIAL_DOUBLE_SIDED", u64::from(flags::DOUBLE_SIDED)),
         ("MATERIAL_UNLIT", u64::from(flags::UNLIT)),

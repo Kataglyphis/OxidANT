@@ -1,6 +1,7 @@
 //! One uploaded primitive: its buffers, bind groups, bounds, material, LOD chain and morph state.
 
 use glam::{Mat4, Vec3};
+use kataglyphis_assets::skin::{mirrors, RestWinding};
 use wgpu::util::DeviceExt as _;
 
 use super::upload::MaterialSlots;
@@ -11,7 +12,7 @@ use crate::scene::{AlphaMode, CpuMaterial, InstanceRaw, MorphTarget, Vertex};
 
 /// True when `m` mirrors space (negative determinant), which reverses its triangles' winding.
 pub(super) fn is_mirrored(m: &Mat4) -> bool {
-    glam::Mat3::from_mat4(*m).determinant() < 0.0
+    mirrors(*m)
 }
 
 /// Group 0 binding 0 of the forward and shadow pipelines.
@@ -34,6 +35,7 @@ pub(super) struct PrimUniforms {
     occlusion_uv_row0: [f32; 4],
     occlusion_uv_row1: [f32; 4],
     /// x: 1.0 when KHR_materials_unlit, else 0.0. y: per-slot UV1 mask bits. z: the alpha mode's code.
+    /// w: 1.0 while the winding tells no side.
     material_flags: [f32; 4],
 }
 
@@ -117,8 +119,12 @@ pub(super) struct GpuPrimitive {
     pub(super) instance_count: u32,
     /// The buffer holds unmirrored instances first; those from this index on mirror space.
     pub(super) mirrored_instances_from: u32,
-    /// `model` mirrors space, so its front faces wind clockwise (glTF 3.7.4).
+    /// `model`, or every joint of the skin, mirrors space, so its front faces wind clockwise (glTF 3.7.4).
     pub(super) mirrored: bool,
+    /// Only some joints mirror: both sides of a triangle are drawn, and its normal says which one shows.
+    pub(super) winding_unsure: bool,
+    /// A skin's joints in the pose its triangles are wound for.
+    pub(super) rest_winding: RestWinding,
     /// Last-set instance transforms (empty = identity); bounds recompose when either side moves.
     pub(super) instance_transforms: Vec<Mat4>,
     /// The Model tab's transform, left of every instance.
@@ -166,6 +172,11 @@ impl GpuPrimitive {
         ]
         .into_iter()
         .filter(|(range, _)| !range.is_empty())
+    }
+
+    /// Whether back faces are drawn too.
+    pub(super) fn draws_both_sides(&self) -> bool {
+        self.double_sided || self.winding_unsure
     }
 
     /// Whether any draw of this primitive needs the clockwise-front pipelines.
@@ -259,7 +270,7 @@ impl GpuPrimitive {
                 if material.unlit { 1.0 } else { 0.0 },
                 material.uv_set_mask as f32,
                 material.alpha_mode as f32,
-                0.0,
+                if self.winding_unsure { 1.0 } else { 0.0 },
             ],
         }
     }

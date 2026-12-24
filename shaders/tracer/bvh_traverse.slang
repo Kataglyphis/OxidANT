@@ -1,4 +1,5 @@
 import gltf_material;
+import vertex_pose;
 
 // The tracer's scene and its two-level BVH traversal for compute kernels; render::tracer documents the layout.
 
@@ -11,6 +12,7 @@ static const uint TRACE_NO_LAYER = 0xFFFFu;
 static const uint TRIANGLE_MASKED = 0x80000000u;
 static const uint TRIANGLE_MATERIAL = 0x00FFFFFFu;
 static const uint INSTANCE_MIRRORED = 1u;
+static const uint INSTANCE_WINDING_UNSURE = 2u;
 static const float TRACE_FAR = 3.0e38;
 // PBRT's 1 + 2 gamma(3): rounding must not miss a box a triangle lies flat in.
 static const float TRACE_EXIT_SCALE = 1.00000036;
@@ -114,7 +116,7 @@ struct TraceVertex
 struct TraceSurface
 {
     float3 position;
-    // World space, unit length, as the triangle winds; front_face says which side the ray came from.
+    // World space, unit length, out of the front; front_face says which side the ray came from.
     float3 geometric_normal;
     float3 normal;
     float4 tangent;
@@ -482,6 +484,8 @@ TraceSurface trace_surface(TraceRay ray, TraceHit hit)
     s.uv1 = a.uv1 * w.x + b.uv1 * w.y + c.uv1 * w.z;
     s.color = a.color * w.x + b.color * w.y + c.color * w.z;
     s.material = tri.w & TRIANGLE_MATERIAL;
-    s.front_face = dot(s.geometric_normal, ray.direction) < 0.0;
+    bool wound_front = dot(s.geometric_normal, ray.direction) < 0.0;
+    s.front_face = shows_front(wound_front, (inst.flags & INSTANCE_WINDING_UNSURE) != 0u, s.normal, -ray.direction);
+    if (s.front_face != wound_front) s.geometric_normal = -s.geometric_normal;
     return s;
 }
