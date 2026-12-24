@@ -18,6 +18,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - **The editor shows the EV that auto exposure settled on**, in the POST panel's Adapted row, as the C++ editor does. The
   value comes back a few frames late and never stalls a frame (`ForwardRenderer::adapted_ev`).
 
+### Fixed (2026-12-24, the graphics card's memory on Windows)
+
+- Without an NVIDIA card the app asked WMI for a class that does not exist, so it never showed the card's memory. It asks
+  for `…_GPUAdapterMemory` and takes the adapter that holds the most. A failed query warns once.
+
 ### Added (2026-12-24, reference pictures from the path tracer)
 
 - **A path-traced picture can end.** PATH TRACING has "Stop at": the mean stops at that many samples a pixel and the GPU
@@ -26,6 +31,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
   (`hdr_safe.slang`'s `clamp_sample`).
 - **"Save as .hdr"** writes the view's radiance before exposure and tonemap, and so does `headless_render` for an output
   named `*.hdr`. `kataglyphis_assets::hdr_export` encodes it; the bridge hands both to the C++ engine (`reference.rs`).
+
+### Fixed (2026-12-24, the Windows setup passes its licence check)
+
+- The hub's check hands 7-Zip its members in a list file. The setup carries 863 licence texts, and their paths exceeded
+  Windows' command line, so the Windows lane failed at its last step.
 
 ### Added (2026-12-24, temporal anti-aliasing follows what moves by itself)
 
