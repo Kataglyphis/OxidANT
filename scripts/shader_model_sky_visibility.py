@@ -1,5 +1,16 @@
 """The f64 model of sky_visibility.slang, over sky_visibility_test.slang's EchoVolume."""
-from shader_model import Num, Real, Vec, below, dot, normalize, real, reflect, saturate, visit
+from shader_model import (
+    Num,
+    Real,
+    Vec,
+    below,
+    dot,
+    normalize,
+    real,
+    reflect,
+    saturate,
+    visit,
+)
 
 
 def scalar_lerp(a: Num, b: Num, t: Num) -> Real:

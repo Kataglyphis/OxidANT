@@ -548,6 +548,34 @@ mod tests {
         );
     }
 
+    fn changed_shadows() -> ShadowSettings {
+        ShadowSettings {
+            enabled: false,
+            resolution: 512,
+            cascade_count: 1,
+            pcf_radius: 5,
+            soft_edges: false,
+            strength: 0.2,
+            distance: 100.0,
+            split_lambda: 0.5,
+            contact: 0.3,
+            punctual: false,
+        }
+    }
+
+    fn changed_trace() -> TraceSettings {
+        TraceSettings {
+            samples_per_pixel: 2,
+            max_bounces: 3,
+            target_samples: 64,
+            clamp_sample: 10.0,
+            lens_radius: 0.1,
+            focus_distance: 3.0,
+            denoise: true,
+            furnace: Some(FurnaceSettings::default()),
+        }
+    }
+
     /// Every field away from its default, written as a literal so a new field must join it.
     fn changed_settings() -> RendererSettings {
         let defaults = RendererSettings::default();
@@ -568,18 +596,7 @@ mod tests {
             auto_exposure_speed: 1.0,
             occlusion_queries_enabled: !defaults.occlusion_queries_enabled,
             gpu_culling_enabled: !defaults.gpu_culling_enabled,
-            shadows: ShadowSettings {
-                enabled: false,
-                resolution: 512,
-                cascade_count: 1,
-                pcf_radius: 5,
-                soft_edges: false,
-                strength: 0.2,
-                distance: 100.0,
-                split_lambda: 0.5,
-                contact: 0.3,
-                punctual: false,
-            },
+            shadows: changed_shadows(),
             frustum_culling: !defaults.frustum_culling,
             skybox_enabled: !defaults.skybox_enabled,
             atmosphere: AtmosphereSettings {
@@ -617,16 +634,7 @@ mod tests {
                 ..defaults.clouds
             },
             render_mode: RenderMode::PathTraced,
-            trace: TraceSettings {
-                samples_per_pixel: 2,
-                max_bounces: 3,
-                target_samples: 64,
-                clamp_sample: 10.0,
-                lens_radius: 0.1,
-                focus_distance: 3.0,
-                denoise: true,
-                furnace: Some(FurnaceSettings::default()),
-            },
+            trace: changed_trace(),
             reset_accumulation: true,
             vsync: !defaults.vsync,
             hdr: HdrSettings {

@@ -69,6 +69,31 @@ def turned(degrees: float, shift: tuple[float, float], depth_shift: float) -> Va
             "to_last_w": [0.01, -0.02, 0.3 * depth_shift, 1.0]}
 
 
+def seeded_motions() -> list[tuple[str, Values]]:
+    rows: list[tuple[str, Values]] = []
+    draw = Draw(97)
+    for index in range(6):
+        size = [draw.whole(6, 40), draw.whole(6, 40)]
+        texel = [draw.whole(1, size[0] - 1), draw.whole(1, size[1] - 1)]
+        edge = min(max(texel[0] + draw.whole(-1, 3), 1), size[0] - 1)
+        rows.append((f"seeded motion {index}", {
+            **turned(draw.num(-6.0, 6.0), (draw.num(-0.1, 0.1), draw.num(-0.1, 0.1)), draw.num(-1.0, 1.0)),
+            "radiance": draw.nums(0.0, 4.0), "shown": draw.nums(0.0, 0.8), "history": draw.nums(-0.3, 0.9),
+            "mean": draw.nums(-0.2, 0.6), "reach": draw.nums(0.01, 0.3), "moved": [draw.num(0.0, 0.12)],
+            "ndc": draw.nums(-0.9, 0.9, 2), "depth": [draw.num(0.001, 0.5)],
+            "at": [draw.num(0.5, size[0] - 0.5), draw.num(0.5, size[1] - 0.5)], "jitter": draw.nums(-0.05, 0.05, 2),
+            "frames": [draw.num(4.0, 33.0)], "exposure": [draw.num(0.2, 3.0)], "texel": [*texel], "size": [*size],
+            "near_shade": draw.nums(0.1, 2.0), "far_shade": draw.nums(0.1, 2.0),
+            "depths": [draw.num(0.05, 0.3), draw.num(0.001, 0.04)], "edge": [edge],
+            "was": [min(max(edge + draw.whole(-1, 2), 1), size[0] - 1)], "spanned": [draw.num(1.0, 20.0)],
+            "moves": [index % 2], "motion_near": draw.nums(-0.2, 0.2, 2),
+            "now": [*draw.nums(-1.0, 1.0), draw.num(0.5, 4.0)], "before": [*draw.nums(-1.0, 1.0), draw.num(0.5, 4.0)],
+            "slope": [draw.num(0.0, 0.01)], "drawn": [draw.num(0.001, 0.5)],
+            "larger": [size[0] + draw.whole(1, 40), size[1] + draw.whole(1, 40)],
+            "target": [draw.whole(1, size[0]), draw.whole(1, size[1])]}))
+    return rows
+
+
 def temporal_cases() -> list[tuple[str, Values]]:
     base: Values = {
         "radiance": [0.8, 0.5, 0.2], "shown": [0.4, 0.3, 0.1], "history": [0.42, 0.05, -0.03], "mean": [0.4, 0.04, -0.02],
@@ -129,27 +154,7 @@ def temporal_cases() -> list[tuple[str, Values]]:
         ("a moved surface in a larger picture", {"moves": [1], "was": [7], "target": [16, 10]}),
         ("a surface that crossed the whole picture", {"before": [9.0, -30.0, 0.05, 1.0]}),
     ]
-    draw = Draw(97)
-    for index in range(6):
-        size = [draw.whole(6, 40), draw.whole(6, 40)]
-        texel = [draw.whole(1, size[0] - 1), draw.whole(1, size[1] - 1)]
-        edge = min(max(texel[0] + draw.whole(-1, 3), 1), size[0] - 1)
-        rows.append((f"seeded motion {index}", {
-            **turned(draw.num(-6.0, 6.0), (draw.num(-0.1, 0.1), draw.num(-0.1, 0.1)), draw.num(-1.0, 1.0)),
-            "radiance": draw.nums(0.0, 4.0), "shown": draw.nums(0.0, 0.8), "history": draw.nums(-0.3, 0.9),
-            "mean": draw.nums(-0.2, 0.6), "reach": draw.nums(0.01, 0.3), "moved": [draw.num(0.0, 0.12)],
-            "ndc": draw.nums(-0.9, 0.9, 2), "depth": [draw.num(0.001, 0.5)],
-            "at": [draw.num(0.5, size[0] - 0.5), draw.num(0.5, size[1] - 0.5)], "jitter": draw.nums(-0.05, 0.05, 2),
-            "frames": [draw.num(4.0, 33.0)], "exposure": [draw.num(0.2, 3.0)], "texel": [*texel], "size": [*size],
-            "near_shade": draw.nums(0.1, 2.0), "far_shade": draw.nums(0.1, 2.0),
-            "depths": [draw.num(0.05, 0.3), draw.num(0.001, 0.04)], "edge": [edge],
-            "was": [min(max(edge + draw.whole(-1, 2), 1), size[0] - 1)], "spanned": [draw.num(1.0, 20.0)],
-            "moves": [index % 2], "motion_near": draw.nums(-0.2, 0.2, 2),
-            "now": [*draw.nums(-1.0, 1.0), draw.num(0.5, 4.0)], "before": [*draw.nums(-1.0, 1.0), draw.num(0.5, 4.0)],
-            "slope": [draw.num(0.0, 0.01)], "drawn": [draw.num(0.001, 0.5)],
-            "larger": [size[0] + draw.whole(1, 40), size[1] + draw.whole(1, 40)],
-            "target": [draw.whole(1, size[0]), draw.whole(1, size[1])]}))
-    return merged(base, rows)
+    return merged(base, rows + seeded_motions())
 
 
 MODULES = [
