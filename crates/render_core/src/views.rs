@@ -380,7 +380,7 @@ pub(crate) mod tests {
     fn text_that_is_no_view_file_is_refused_with_its_reason() {
         for (text, want) in [
             ("", "EOF"),
-            ("[]", "invalid type"),
+            ("[]", "invalid length 0"),
             (r#"{"views":[]}"#, "missing field `version`"),
             (r#"{"version":0,"views":[]}"#, "version 0"),
             (r#"{"version":2,"views":[],"look":3}"#, "version 2, and this build reads up to 1"),
