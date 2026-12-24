@@ -72,11 +72,16 @@ pub fn hi_z_levels(width: u32, height: u32) -> Vec<ffi::HiZLevel> {
 }
 
 pub fn plan_draws(meshes: &[ffi::MeshDraw], max_indices: u32, max_run: u32) -> ffi::DrawPlan {
-    let limits = core::DrawLimits {
-        indices: max_indices,
-        run: max_run,
-    };
-    guarded(|| planned(meshes, limits), nothing)
+    guarded(
+        || {
+            let limits = core::DrawLimits {
+                indices: max_indices,
+                run: max_run,
+            };
+            planned(meshes, limits)
+        },
+        nothing,
+    )
 }
 
 fn planned(meshes: &[ffi::MeshDraw], limits: core::DrawLimits) -> ffi::DrawPlan {

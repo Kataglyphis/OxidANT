@@ -77,9 +77,9 @@ pub fn plan_draws(meshes: &[MeshDraw], limits: DrawLimits) -> DrawPlan {
         let vertices = plan.vertices.checked_add(draw.vertices);
         let indices = plan.indices.checked_add(draw.indices);
         let room = match (vertices, indices) {
-            (Some(vertices), Some(indices)) if indices <= limits.indices => {
-                i32::try_from(vertices).is_ok().then_some((vertices, indices))
-            }
+            (Some(vertices), Some(indices)) if indices <= limits.indices => i32::try_from(vertices)
+                .is_ok()
+                .then_some((vertices, indices)),
             _ => None,
         };
         let Some((vertices, indices)) = room.filter(|_| draw.gpu_driven) else {
@@ -92,7 +92,9 @@ pub fn plan_draws(meshes: &[MeshDraw], limits: DrawLimits) -> DrawPlan {
             continue;
         };
         match plan.steps.last_mut() {
-            Some(step) if step.gpu_driven && step.state == draw.state && step.count < limits.run => {
+            Some(step)
+                if step.gpu_driven && step.state == draw.state && step.count < limits.run =>
+            {
                 step.count += 1;
             }
             _ => {
@@ -147,7 +149,16 @@ mod tests {
     fn a_pyramid_halves_rounding_down_until_one_texel_is_left() {
         assert_eq!(
             hi_z_sizes(321, 45),
-            [[160, 22], [80, 11], [40, 5], [20, 2], [10, 1], [5, 1], [2, 1], [1, 1]]
+            [
+                [160, 22],
+                [80, 11],
+                [40, 5],
+                [20, 2],
+                [10, 1],
+                [5, 1],
+                [2, 1],
+                [1, 1]
+            ]
         );
         assert_eq!(hi_z_sizes(1, 1), [[1, 1]]);
         assert_eq!(hi_z_sizes(2, 3), [[1, 1]]);
@@ -162,7 +173,11 @@ mod tests {
         );
         assert_eq!(
             plan.steps,
-            [step(true, 0, 0, 2), step(true, 1, 2, 1), step(true, 0, 3, 1)],
+            [
+                step(true, 0, 0, 2),
+                step(true, 1, 2, 1),
+                step(true, 0, 3, 1)
+            ],
             "the last mesh must not move before state 1's"
         );
         let places: Vec<_> = plan
@@ -170,7 +185,10 @@ mod tests {
             .iter()
             .map(|draw| (draw.mesh, draw.run, draw.first_index, draw.vertex_offset))
             .collect();
-        assert_eq!(places, [(0, 0, 0, 0), (1, 0, 6, 4), (2, 1, 42, 12), (3, 2, 45, 15)]);
+        assert_eq!(
+            places,
+            [(0, 0, 0, 0), (1, 0, 6, 4), (2, 1, 42, 12), (3, 2, 45, 15)]
+        );
         assert_eq!((plan.vertices, plan.indices), (20, 54));
     }
 
@@ -183,7 +201,11 @@ mod tests {
         let plan = plan_draws(&[mesh(0, 4, 6), moved, mesh(0, 4, 6)], NO_LIMIT);
         assert_eq!(
             plan.steps,
-            [step(true, 0, 0, 1), step(false, 0, 1, 1), step(true, 0, 1, 1)]
+            [
+                step(true, 0, 0, 1),
+                step(false, 0, 1, 1),
+                step(true, 0, 1, 1)
+            ]
         );
         assert_eq!(plan.draws[1].mesh, 2);
         assert_eq!((plan.vertices, plan.indices), (8, 12));
@@ -200,10 +222,17 @@ mod tests {
     #[test]
     fn what_the_merged_buffers_cannot_address_the_cpu_draws() {
         let half = 1 << 30;
-        let plan = plan_draws(&[mesh(0, half, 3), mesh(0, half, 3), mesh(0, 5, 3)], NO_LIMIT);
+        let plan = plan_draws(
+            &[mesh(0, half, 3), mesh(0, half, 3), mesh(0, 5, 3)],
+            NO_LIMIT,
+        );
         assert_eq!(
             plan.steps,
-            [step(true, 0, 0, 1), step(false, 0, 1, 1), step(true, 0, 1, 1)],
+            [
+                step(true, 0, 0, 1),
+                step(false, 0, 1, 1),
+                step(true, 0, 1, 1)
+            ],
             "2^31 vertices pass an i32 offset"
         );
         let limits = DrawLimits {
@@ -211,7 +240,11 @@ mod tests {
             ..NO_LIMIT
         };
         let plan = plan_draws(&[mesh(0, 4, 60), mesh(0, 4, 60), mesh(0, 4, 40)], limits);
-        assert_eq!(plan.steps[1], step(false, 0, 1, 1), "120 indices pass the limit");
+        assert_eq!(
+            plan.steps[1],
+            step(false, 0, 1, 1),
+            "120 indices pass the limit"
+        );
         assert_eq!(plan.indices, 100);
         let plan = plan_draws(&[mesh(0, 4, 9), mesh(0, 4, u32::MAX)], NO_LIMIT);
         assert_eq!(plan.steps[1], step(false, 0, 1, 1), "the sum overflows");
@@ -223,7 +256,11 @@ mod tests {
         let plan = plan_draws(&[mesh(0, 4, 6); 5], limits);
         assert_eq!(
             plan.steps,
-            [step(true, 0, 0, 2), step(true, 0, 2, 2), step(true, 0, 4, 1)]
+            [
+                step(true, 0, 0, 2),
+                step(true, 0, 2, 2),
+                step(true, 0, 4, 1)
+            ]
         );
         let runs: Vec<u32> = plan.draws.iter().map(|draw| draw.run).collect();
         assert_eq!(runs, [0, 0, 1, 1, 2]);
