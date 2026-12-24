@@ -22,6 +22,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - **"Save as .hdr"** writes the view's radiance before exposure and tonemap, and so does `headless_render` for an output
   named `*.hdr`. `kataglyphis_assets::hdr_export` encodes it; the bridge hands both to the C++ engine (`reference.rs`).
 
+### Fixed (2026-12-24, the Windows setup passes its licence check)
+
+- The hub's check hands 7-Zip its members in a list file. The setup carries 863 licence texts, and their paths exceeded
+  Windows' command line, so the Windows lane failed at its last step.
+
 ### Added (2026-12-24, temporal anti-aliasing follows what moves by itself)
 
 - **A mesh that moves keeps smooth edges** under temporal anti-aliasing. Before the resolve, `motion.slang` draws how far
