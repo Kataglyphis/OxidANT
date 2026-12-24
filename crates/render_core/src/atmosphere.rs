@@ -19,6 +19,8 @@ pub use sky_view::{HORIZON_DIP, SKY_VIEW_HEIGHT, SKY_VIEW_WIDTH};
 
 /// The Haze slider: how much dust and water the air holds, as a multiple of a clear day's.
 pub const HAZE_RANGE: RangeInclusive<f32> = 0.0..=10.0;
+/// The Distance slider: how many kilometres of air the scene's size stands for, 0 for none before the scene.
+pub const DISTANCE_RANGE: RangeInclusive<f32> = 0.0..=50.0;
 
 /// The sky the Sun's place and the air give, in place of the photo.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,6 +28,8 @@ pub struct AtmosphereSettings {
     /// Off by default: the photo sky is the scenes' own.
     pub enabled: bool,
     pub haze: f32,
+    /// A scene's units say nothing of its real size, so this does; 0 by default, which leaves a room clear.
+    pub distance: f32,
 }
 
 impl Default for AtmosphereSettings {
@@ -33,21 +37,23 @@ impl Default for AtmosphereSettings {
         Self {
             enabled: false,
             haze: 1.0,
+            distance: 0.0,
         }
     }
 }
 
 impl AtmosphereSettings {
-    /// The haze in its editor range, a non-finite one at its default, as `SunSettings::sanitized`.
+    /// Every field in its editor range, a non-finite one at its default, as `SunSettings::sanitized`.
     pub fn sanitized(&self) -> Self {
-        let haze = if self.haze.is_finite() {
-            self.haze
-        } else {
-            Self::default().haze
+        let defaults = Self::default();
+        let within = |value: f32, fallback: f32, range: &RangeInclusive<f32>| {
+            let finite = if value.is_finite() { value } else { fallback };
+            finite.clamp(*range.start(), *range.end())
         };
         Self {
             enabled: self.enabled,
-            haze: haze.clamp(*HAZE_RANGE.start(), *HAZE_RANGE.end()),
+            haze: within(self.haze, defaults.haze, &HAZE_RANGE),
+            distance: within(self.distance, defaults.distance, &DISTANCE_RANGE),
         }
     }
 }
@@ -60,6 +66,18 @@ pub struct SkyInputs {
     pub towards_sun: Vec3,
     /// The Sun's colour times its radiance, over the air.
     pub light: Vec3,
+}
+
+/// The air before what a scene shows, even all the way: as it is where the sky's eye stands. None by default.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FarAir {
+    /// The optical depth of a way as long as the scene is large.
+    pub takes: Vec3,
+    /// The Sun's light that endless such air sends to the eye, over the molecules' phase function and over the haze's.
+    pub molecules: Vec3,
+    pub haze: Vec3,
+    /// The light it scattered more than once, which comes from all around alike.
+    pub glow: Vec3,
 }
 
 /// The sky for the last inputs, and the tables that carry over to the next.
@@ -120,6 +138,21 @@ impl Atmosphere {
         self.light * Vec3::from(self.air.sunlight(&Level::new(EYE), self.sun_height))
     }
 
+    /// The air before a scene whose size stands for `distance` kilometres, a non-finite or negative one for none.
+    pub fn far_air(&self, distance: f32) -> FarAir {
+        if !(distance.is_finite() && distance > 0.0) {
+            return FarAir::default();
+        }
+        let even = self.air.even(&Level::new(EYE), self.sun_height);
+        let lit = |share: Vec3A| self.light * Vec3::from(share);
+        FarAir {
+            takes: Vec3::from(even.takes) * distance,
+            molecules: lit(even.molecules),
+            haze: lit(even.haze),
+            glow: lit(even.glow),
+        }
+    }
+
     /// The sky's mean radiance over the directions above and below the horizon.
     pub fn means(&self) -> [Vec3; 2] {
         self.view.means().map(|mean| self.light * Vec3::from(mean))
@@ -136,6 +169,7 @@ fn sane(inputs: &SkyInputs) -> (f32, f32, Vec3) {
     let haze = AtmosphereSettings {
         enabled: true,
         haze: inputs.haze,
+        ..AtmosphereSettings::default()
     }
     .sanitized()
     .haze;

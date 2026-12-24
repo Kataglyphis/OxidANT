@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glam::{Mat4, Vec3};
-use kataglyphis_render_core::atmosphere::{Atmosphere, SkyInputs, HORIZON_DIP};
+use kataglyphis_render_core::atmosphere::{Atmosphere, FarAir, SkyInputs, HORIZON_DIP};
 use kataglyphis_webgpu_renderer::asset::skybox::CubemapFaces;
 use kataglyphis_webgpu_renderer::render::forward::{RasterPath, SkyMode};
 use kataglyphis_webgpu_renderer::render::ibl::{half_to_f32, ENV_SIZE, IRRADIANCE_SIZE};
@@ -418,6 +418,74 @@ fn the_air_dims_and_reddens_the_suns_light_in_every_mode() {
             );
         }
     }
+}
+
+/// The light of an endless way through `air` along `dir`: its two kinds' phase functions and the glow.
+fn endless(air: &FarAir, dir: Vec3, sun: Vec3) -> Vec3 {
+    let cosine = dir.dot(sun);
+    let even = 3.0 / (16.0 * PI) * (1.0 + cosine * cosine);
+    let ahead = 0.72 / (2.64 * (1.64 - 1.6 * cosine).powf(1.5));
+    (air.molecules + air.haze * ahead) * even + air.glow
+}
+
+/// The box through as much air as the settings say, against the same box without any; the sky is the same behind both.
+#[test]
+fn the_air_before_the_box_dims_it_and_sends_its_own_light_in_every_mode() {
+    const DISTANCE: f32 = 40.0;
+    let Some(mut stage) = Stage::new(&chalk()) else {
+        return;
+    };
+    let camera = OrbitCamera {
+        target: Vec3::ZERO,
+        radius: 5.0,
+        yaw_deg: 45.0,
+        pitch_deg: 0.0,
+        ..OrbitCamera::default()
+    };
+    let (eye, looks) = (camera.eye(), looks(&camera));
+    let sun = towards(25.0, 40.0);
+    stage.set_sun(sun, 1.0);
+    let air = stage.sky().far_air(DISTANCE);
+    // The box is open below, which changes nothing of its size.
+    let size = Vec3::splat(2.0).length();
+    for mode in MODES {
+        let mut frame = |distance: f32| {
+            stage.renderer.atmosphere.distance = distance;
+            stage.frame(mode, &camera)
+        };
+        let (clear, seen) = (frame(0.0), frame(DISTANCE));
+        let (mut on_box, mut in_sky, mut worst, mut least) = (0, 0, 0.0_f32, f32::MAX);
+        for ((clear, seen), dir) in clear.iter().zip(&seen).zip(&looks) {
+            let near = (-dir.signum() - eye) / dir;
+            let way = near.max_element();
+            if side_met(eye, *dir).is_some() {
+                let left = (-air.takes * way / size).exp();
+                let expected = *clear * left + endless(&air, *dir, sun) * (1.0 - left);
+                worst = worst.max(off(*seen, expected));
+                least = least.min(off(*seen, *clear));
+                on_box += 1;
+            } else if (eye + way * *dir).abs().max_element() > 1.1 {
+                assert_eq!(seen, clear, "{mode:?}: the sky has its air already");
+                in_sky += 1;
+            }
+        }
+        eprintln!(
+            "{mode:?}: {worst} off over {on_box} pixels, {least} from the clear box at least"
+        );
+        assert!(
+            on_box > 300 && in_sky > 1000,
+            "{on_box} and {in_sky} pixels"
+        );
+        assert!(least > 0.1, "{mode:?}: the air shows on every pixel");
+        assert!(worst < 0.01, "{mode:?}: {worst} off the air");
+    }
+    stage.renderer.atmosphere.enabled = false;
+    let photo = |stage: &mut Stage, distance: f32| {
+        stage.renderer.atmosphere.distance = distance;
+        stage.frame(MODES[0], &camera)
+    };
+    let same = photo(&mut stage, 0.0) == photo(&mut stage, DISTANCE);
+    assert!(same, "another sky has no such air");
 }
 
 /// Whatever is loaded while the computed sky shows waits for the photo's return.

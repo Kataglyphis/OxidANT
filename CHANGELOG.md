@@ -13,6 +13,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, the air before a distant scene)
+
+- **What stands far away fades into the computed sky**, in every render mode. The Sky tab's new "Distance" says how many
+  kilometres of air the scene's size stands for. 0, the default, leaves every picture as it was. The far ground pales,
+  turns blue, glows towards the Sun and reddens as the Sun sinks.
+- `Atmosphere::far_air` gives the air at the sky's own eye. `fog.slang`'s `seen_at` draws it, before the height fog.
+- `FogParams` grew by four rows. The bridge's `SkyBaker::far_air` and `AtmosphereSettings::distance` carry it to C++.
+- `headless_render` takes `--distance KM`.
+
 ### Added (2026-12-24, specular anti-aliasing)
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the raster paths. The roughness rises

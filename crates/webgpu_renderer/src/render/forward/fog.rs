@@ -186,6 +186,7 @@ impl ForwardRenderer {
             sky: [sky.top, sky.bottom],
             towards_sun: self.light_dir_ambient.truncate(),
             sun: sun.truncate() * sun.w,
+            far_air: self.far_air(),
         })
     }
 
@@ -275,7 +276,11 @@ mod tests {
                 across,
                 down,
                 to_sun,
-                sun
+                sun,
+                far_takes,
+                far_molecules,
+                far_haze,
+                far_glow
             }),
             &wgsl("fog_volume.wgsl"),
             "FogParams_std140_0",

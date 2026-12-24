@@ -4,6 +4,8 @@ use std::ops::RangeInclusive;
 
 use glam::{Mat4, Vec3};
 
+use crate::atmosphere::FarAir;
+
 /// The Density slider: the share of what stands a scene's size away that the fog hides at its base.
 pub const DENSITY_RANGE: RangeInclusive<f32> = 0.0..=0.95;
 /// The Height slider: how far up the fog has thinned to 1/e, in scene sizes.
@@ -56,6 +58,8 @@ pub struct FogView {
     pub towards_sun: Vec3,
     /// The Sun's colour times its radiance, where it meets the scene.
     pub sun: Vec3,
+    /// The computed sky's air before the scene, there with or without fog.
+    pub far_air: FarAir,
 }
 
 /// `fog.slang`'s struct of this name, which says what each number is.
@@ -71,6 +75,10 @@ pub struct FogParams {
     pub down: [f32; 4],
     pub to_sun: [f32; 4],
     pub sun: [f32; 4],
+    pub far_takes: [f32; 4],
+    pub far_molecules: [f32; 4],
+    pub far_haze: [f32; 4],
+    pub far_glow: [f32; 4],
 }
 
 impl FogSettings {
@@ -121,6 +129,10 @@ impl FogSettings {
                 .extend(0.0)
                 .to_array(),
             sun: view.sun.extend(0.0).to_array(),
+            far_takes: (view.far_air.takes / size).extend(0.0).to_array(),
+            far_molecules: view.far_air.molecules.extend(0.0).to_array(),
+            far_haze: view.far_air.haze.extend(0.0).to_array(),
+            far_glow: view.far_air.glow.extend(0.0).to_array(),
         }
     }
 }
@@ -187,6 +199,12 @@ mod tests {
             sky: [Vec3::new(0.2, 0.4, 0.8), Vec3::new(0.4, 0.2, 0.0)],
             towards_sun: Vec3::new(0.0, 3.0, 4.0),
             sun: Vec3::new(5.0, 4.0, 3.0),
+            far_air: FarAir {
+                takes: Vec3::new(0.1, 0.2, 0.4),
+                molecules: Vec3::new(1.0, 2.0, 3.0),
+                haze: Vec3::new(4.0, 5.0, 6.0),
+                glow: Vec3::new(7.0, 8.0, 9.0),
+            },
         }
     }
 
@@ -218,6 +236,17 @@ mod tests {
             );
             assert_eq!(reach, 40.0);
         }
+    }
+
+    #[test]
+    fn the_far_air_is_there_without_fog_and_takes_its_share_a_scenes_size_away() {
+        let size = (36.0f32 + 9.0 + 144.0).sqrt();
+        let params = FogSettings::default().params(&seen());
+        let takes = Vec4::from(params.far_takes) * size;
+        assert!(takes.abs_diff_eq(Vec4::new(0.1, 0.2, 0.4, 0.0), 1e-6));
+        assert_eq!(params.far_molecules, [1.0, 2.0, 3.0, 0.0]);
+        assert_eq!(params.far_haze, [4.0, 5.0, 6.0, 0.0]);
+        assert_eq!(params.far_glow, [7.0, 8.0, 9.0, 0.0]);
     }
 
     #[test]

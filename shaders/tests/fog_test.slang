@@ -64,6 +64,10 @@ void fog_test_main(uint3 tid : SV_DispatchThreadID)
     int2 column = int2(x, inputs.i32());
     float3 color = inputs.f32x3();
     float3 position = inputs.f32x3();
+    params.far_takes = float4(inputs.f32x3(), 0.0);
+    params.far_molecules = float4(inputs.f32x3(), 0.0);
+    params.far_haze = float4(inputs.f32x3(), 0.0);
+    params.far_glow = float4(inputs.f32x3(), 0.0);
 
     Fog fog = fog_unpack(params);
     VectorOutputs outputs = vector_outputs(tid.x);
@@ -99,4 +103,12 @@ void fog_test_main(uint3 tid : SV_DispatchThreadID)
     float3 sky_at = fog.eye + normalize(position - fog.eye) * fog_sky_distance(fog);
     outputs.put(fogged(volume, fog, color, sky_at));
     outputs.put(fog_sky_distance(fog));
+    outputs.put(fog.far_takes);
+    outputs.put(fog.far_molecules);
+    outputs.put(fog.far_haze);
+    outputs.put(fog.far_glow);
+    outputs.put(far_air_left(fog, distance));
+    outputs.put(far_air_light(fog, fog.axis));
+    outputs.put(through_far_air(fog, color, position));
+    outputs.put(seen_at(volume, fog, color, position));
 }

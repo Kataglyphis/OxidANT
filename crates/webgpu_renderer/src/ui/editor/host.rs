@@ -562,6 +562,7 @@ mod tests {
             atmosphere: AtmosphereSettings {
                 enabled: true,
                 haze: 3.0,
+                distance: 20.0,
             },
             fog: FogSettings {
                 enabled: true,
