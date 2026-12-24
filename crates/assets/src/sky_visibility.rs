@@ -257,7 +257,10 @@ impl SkyVisibilityBaker {
                 found.backs += 1;
             }
             let from = origin + toward * hit.distance;
-            found.lit(toward, self.sent_back(from, hit, i * 7 + seed as usize % 31, near));
+            found.lit(
+                toward,
+                self.sent_back(from, hit, i * 7 + seed as usize % 31, near),
+            );
         }
         found.cell(self.rays.len() as f32)
     }
@@ -474,7 +477,8 @@ impl Surface {
     }
 
     fn of_flat(model: &FlatModel, material: Option<&FlatMaterial>, two_sided: bool) -> Self {
-        let texture = material.and_then(|m| model.textures.get(usize::try_from(m.base_texture).ok()?));
+        let texture =
+            material.and_then(|m| model.textures.get(usize::try_from(m.base_texture).ok()?));
         let texture = texture.map(|texture| {
             // The smallest level is the mean already.
             let last = match texture.chain.format {
@@ -719,9 +723,11 @@ impl SkyOccluders {
             let surface = Surface::of_flat(model, material, range.double_sided);
             let indices = range.index_start..range.index_start + range.index_count;
             let indices = model.indices.get(indices).unwrap_or_default();
-            triangles.extend(indices.as_chunks::<3>().0.iter().filter_map(|&[a, b, c]| {
-                Triangle::of([place(a)?, place(b)?, place(c)?], surface)
-            }));
+            triangles.extend(
+                indices.as_chunks::<3>().0.iter().filter_map(|&[a, b, c]| {
+                    Triangle::of([place(a)?, place(b)?, place(c)?], surface)
+                }),
+            );
         }
         Self(triangles)
     }
@@ -892,7 +898,8 @@ mod tests {
                 &[],
             )
         };
-        let lit = |shade| parts_at(&bake(&scene(vec![painted(shade, floor()), post()])), over)[2][0];
+        let lit =
+            |shade| parts_at(&bake(&scene(vec![painted(shade, floor()), post()])), over)[2][0];
         assert!((lit(0.2) - 0.1).abs() < 0.02, "{}", lit(0.2));
         assert!((lit(0.8) - 0.4).abs() < 0.05, "{}", lit(0.8));
         let (low, high) = (Vec3::new(-3.0, 0.0, -3.0), Vec3::new(3.0, 3.0, 3.0));

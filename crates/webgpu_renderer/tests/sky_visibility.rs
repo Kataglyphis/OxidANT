@@ -184,7 +184,5 @@ fn an_open_floor_keeps_its_light() {
 fn the_shader_knows_the_grounds_albedo() {
     let slang = include_str!("../../../shaders/common/sky_visibility.slang");
     let albedo = kataglyphis_render_core::atmosphere::GROUND_ALBEDO;
-    assert!(slang.contains(&format!(
-        "static const float SKY_GROUND_ALBEDO = {albedo};"
-    )));
+    assert!(slang.contains(&format!("static const float SKY_GROUND_ALBEDO = {albedo};")));
 }
