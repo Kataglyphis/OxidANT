@@ -52,6 +52,15 @@ fn scene() -> CpuScene {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../assets/tests/assets/cube_on_plane.gltf");
     let mut scene = load_gltf(path).expect("the test scene loads");
+    // A debug view of a value that nothing here has would rightly be one colour, which `check` refuses.
+    for cube in scene
+        .primitives
+        .iter_mut()
+        .filter(|p| p.vertices.len() != 4)
+    {
+        cube.material.emissive_factor = [0.2, 0.1, 0.05];
+        cube.material.metallic_factor = 0.5;
+    }
     let spot = CpuLightKind::Spot {
         cos_inner: 0.95,
         cos_outer: 0.85,
