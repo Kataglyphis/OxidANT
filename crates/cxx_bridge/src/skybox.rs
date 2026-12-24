@@ -116,6 +116,46 @@ fn decode_folder(dir: &[u8]) -> ffi::DecodedFaces {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kataglyphis_assets::skybox::SKYBOX_FACES;
+
+    /// One RGBA texel, (9, 8, 7, 255).
+    const ONE_TEXEL_PNG: [u8; 70] = [
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+        0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xe0,
+        0xe4, 0x60, 0xff, 0x0f, 0x00, 0x01, 0x4e, 0x01, 0x18, 0xf6, 0xc1, 0x27, 0xd7, 0x00, 0x00,
+        0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+
+    #[test]
+    fn a_folder_of_six_faces_is_handed_over_back_to_back() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in SKYBOX_FACES {
+            std::fs::write(dir.path().join(name), ONE_TEXEL_PNG).unwrap();
+        }
+        let decoded = load_faces(dir.path().to_str().unwrap().as_bytes());
+        assert!(decoded.ok, "{}", decoded.error);
+        assert_eq!((decoded.size, decoded.error.as_str()), (1, ""));
+        assert_eq!(decoded.rgba8, [9, 8, 7, 255].repeat(6));
+    }
+
+    /// A bright square in the middle of the +X face, so the photo's sun stands along +X.
+    #[test]
+    fn a_bright_spot_is_the_photos_sun_and_turns_under_the_light() {
+        const SIZE: usize = 64;
+        let mut photo = [90u8, 90, 90, 255].repeat(6 * SIZE * SIZE);
+        for row in 30..34 {
+            for column in 30..34 {
+                photo[(row * SIZE + column) * 4..][..3].fill(255);
+            }
+        }
+        let sun = find_photo_sun(SIZE as u32, &photo);
+        assert!(sun.found);
+        let dir = Vec3::new(sun.x, sun.y, sun.z);
+        assert!(dir.angle_between(Vec3::X) < 0.03, "found {dir}");
+        let turn = photo_sky_yaw(sun, 0.0, 0.5, 1.0);
+        assert!((turn - std::f32::consts::FRAC_PI_2).abs() < 0.03, "{turn}");
+    }
 
     #[test]
     fn a_missing_folder_is_an_error_not_a_panic() {

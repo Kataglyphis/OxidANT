@@ -284,3 +284,18 @@ fn matrices_stay_finite_for_degenerate_inputs() {
         }
     }
 }
+
+#[test]
+fn a_map_too_small_for_a_texel_of_padding_is_fitted_without_the_snap() {
+    let basis = Mat4::IDENTITY;
+    let corners: [Vec3; 8] = std::array::from_fn(|i| {
+        let side = |bit: usize| if i & bit == 0 { -1.0 } else { 1.0 };
+        Vec3::new(5.3 + side(1), -2.7 + side(2), side(4))
+    });
+    let (matrix, _) = stabilized_light_matrix(basis, &corners, 2, f32::INFINITY);
+    let center = ndc(matrix, Vec3::new(5.3, -2.7, 0.0));
+    assert!(center.truncate().length() < 1e-5, "unsnapped: {center:?}");
+    for corner in corners {
+        assert!(covers(matrix, corner), "{corner:?}");
+    }
+}
