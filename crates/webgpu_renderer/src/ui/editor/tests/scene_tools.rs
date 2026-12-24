@@ -35,10 +35,13 @@ fn primary(at: Pos2, pressed: bool) -> Event {
 /// The strokes a pass paints in `colour`.
 fn strokes(harness: &mut Harness, colour: egui::Color32) -> Vec<[Pos2; 2]> {
     let (_, full) = harness.painted_frame(Vec::new());
-    let lines = full.shapes.iter().filter_map(|clipped| match &clipped.shape {
-        Shape::LineSegment { points, stroke } if stroke.color == colour => Some(*points),
-        _ => None,
-    });
+    let lines = full
+        .shapes
+        .iter()
+        .filter_map(|clipped| match &clipped.shape {
+            Shape::LineSegment { points, stroke } if stroke.color == colour => Some(*points),
+            _ => None,
+        });
     let lines = lines.collect();
     full.drop_without_applying_deltas();
     lines
@@ -57,7 +60,9 @@ fn a_click_on_the_scene_picks_along_the_pointer_and_one_on_a_panel_does_not() {
     assert!(ray.toward.abs_diff_eq(forward, 5e-3), "{ray:?}");
     assert_eq!(harness.editor.selection(), SceneObject::Model);
     let on_a_panel = harness.frame(click(1500.0, 700.0)).actions;
-    assert!(!on_a_panel.iter().any(|a| matches!(a, EditorAction::Pick(_))));
+    assert!(!on_a_panel
+        .iter()
+        .any(|a| matches!(a, EditorAction::Pick(_))));
 }
 
 #[test]
@@ -124,10 +129,16 @@ fn undo_and_redo_answer_their_keys_and_only_when_there_is_a_step() {
     assert_eq!(harness.frame(press(Key::Z, Modifiers::NONE)).actions, []);
     for can_undo in [false, true] {
         harness.can_undo = can_undo;
-        let edit = harness.text_rect("Edit").expect("the menu is there").center();
+        let edit = harness
+            .text_rect("Edit")
+            .expect("the menu is there")
+            .center();
         harness.frame(click(edit.x, edit.y));
         harness.frame(Vec::new());
-        let undo = harness.text_rect("Undo").expect("the row is there").center();
+        let undo = harness
+            .text_rect("Undo")
+            .expect("the row is there")
+            .center();
         let expected: &[EditorAction] = if can_undo { &[EditorAction::Undo] } else { &[] };
         assert_eq!(harness.frame(click(undo.x, undo.y)).actions, expected);
         harness.frame(press(Key::Escape, Modifiers::NONE));

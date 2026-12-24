@@ -1781,9 +1781,15 @@ mod tests {
         assert!((pick.part as usize) < model.mesh_ranges.len());
         let corners = model.picker.box_corners(&pick, &root, &model.animator);
         assert_eq!(corners.len(), 24);
-        assert!(corners[0] <= 0.0 && corners[21] >= 0.0, "it is under the ray");
+        assert!(
+            corners[0] <= 0.0 && corners[21] >= 0.0,
+            "it is under the ray"
+        );
         let middle = 0.5 * (corners[1] + corners[22]) - 5.0;
-        assert!((pick.pivot[1] - middle).abs() < 1e-4, "in the model's space");
+        assert!(
+            (pick.pivot[1] - middle).abs() < 1e-4,
+            "in the model's space"
+        );
         let missed = model
             .picker
             .pick(&above, &[0.0, 1.0, 0.0], &root, &model.animator);
@@ -1792,6 +1798,9 @@ mod tests {
         assert!(none.is_empty());
         root[0] = f32::NAN;
         let pick = model.picker.pick(&above, &down, &root, &model.animator);
-        assert!(!pick.hit, "a model that is nowhere is not under the pointer");
+        assert!(
+            !pick.hit,
+            "a model that is nowhere is not under the pointer"
+        );
     }
 }

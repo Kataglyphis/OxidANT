@@ -109,7 +109,8 @@ mod tests {
         assert!((0.5 * (low + high) - part.pivot).length() < 1e-4);
         let away = Vec3::new(0.0, 2.0, 0.0);
         app.renderer.model_transform.position = away;
-        app.render_offscreen(&frame(0.1, Vec::new())).expect("renders");
+        app.render_offscreen(&frame(0.1, Vec::new()))
+            .expect("renders");
         let moved = app.picked_part().expect("it is still picked");
         assert!((moved.corners[0] - low - away).length() < 1e-4);
         assert_eq!(moved.pivot, part.pivot, "in the model's own space");

@@ -239,18 +239,20 @@ mod tests {
             pressed: false,
             ..press(grip)
         };
-        for end in [
-            |tools: &mut SceneTools, view: &ScreenView, going, _: &PickedPart| {
-                tools.frame(Some(view), going, None, ModelTransform::default());
+        let ends: [&dyn Fn(&mut SceneTools); 3] = [
+            &|tools| {
+                tools.frame(Some(&view), going, None, still);
             },
-            |tools, _, going, part| {
-                tools.frame(None, going, Some(part), ModelTransform::default());
+            &|tools| {
+                tools.frame(None, going, Some(&part), still);
             },
-            |tools, _, _, _| tools.let_go(),
-        ] {
+            &SceneTools::let_go,
+        ];
+        for end in ends {
             let mut tools = SceneTools::default();
-            assert!(tools.frame(Some(&view), press(grip), Some(&part), still).holds_pointer);
-            end(&mut tools, &view, going, &part);
+            let held = tools.frame(Some(&view), press(grip), Some(&part), still);
+            assert!(held.holds_pointer);
+            end(&mut tools);
             let after = tools.frame(Some(&view), going, Some(&part), still);
             assert_eq!((after.moved, after.holds_pointer), (None, false));
         }
