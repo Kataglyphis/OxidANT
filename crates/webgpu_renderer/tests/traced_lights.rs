@@ -38,6 +38,7 @@ impl Rig {
             samples_per_pixel: 16,
             max_bounces: 2,
             furnace: None,
+            ..TraceSettings::default()
         };
         let built = renderer
             .tracer_mut()

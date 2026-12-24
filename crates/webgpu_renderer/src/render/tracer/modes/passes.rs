@@ -59,7 +59,12 @@ impl From<&TraceDispatch> for TraceTileUniforms {
     fn from(d: &TraceDispatch) -> Self {
         Self {
             rect: [d.x, d.y, d.width, d.height],
-            samples: [d.first_sample, d.samples, d.accumulated, 0],
+            samples: [
+                d.first_sample,
+                d.samples,
+                d.accumulated,
+                d.clamp_sample.to_bits(),
+            ],
         }
     }
 }

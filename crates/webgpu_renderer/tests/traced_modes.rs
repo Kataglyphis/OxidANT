@@ -399,6 +399,7 @@ fn the_white_furnace_converges_to_the_sky_through_the_post_chain() {
         samples_per_pixel: 8,
         max_bounces: 16,
         furnace: Some(furnace),
+        ..TraceSettings::default()
     };
     rig.renderer.exposure_ev = -1.0;
     let frame = rig.frames(RenderMode::PathTraced, 12);
@@ -436,6 +437,7 @@ fn card_radiance(rig: &mut Rig, metallic: f32, roughness: f32, mu: f64) -> f64 {
             metallic,
             roughness,
         }),
+        ..TraceSettings::default()
     };
     rig.camera = OrbitCamera {
         target: Vec3::ZERO,
@@ -526,6 +528,7 @@ fn path_tracing_accumulates_and_converges() {
         samples_per_pixel: 1,
         max_bounces: 4,
         furnace: None,
+        ..TraceSettings::default()
     };
     rig.frames(RenderMode::PathTraced, 1);
     let first = rig.hdr();
@@ -592,6 +595,7 @@ fn path_tracing_splits_a_frame_without_changing_its_mean() {
             samples_per_pixel,
             max_bounces: BOUNCES,
             furnace: None,
+            ..TraceSettings::default()
         };
         rig.frames(RenderMode::PathTraced, 8 / samples_per_pixel);
         assert_eq!(rig.renderer.accumulated_samples(), 8, "the mean restarted");
@@ -623,6 +627,7 @@ fn a_path_traced_shot_is_as_clean_as_the_screen_and_leaves_its_mean() {
             samples_per_pixel: 64,
             max_bounces: 16,
             furnace: None,
+            ..TraceSettings::default()
         };
         screen = rig.frames(RenderMode::PathTraced, 2);
     }
@@ -713,6 +718,57 @@ fn the_accumulation_starts_over_whenever_a_premise_changes() {
             "{premise} kept the mean"
         );
     }
+}
+
+/// The reference mode: the last frame adds what is left, the ones after it show the same mean, and a raised target goes on.
+#[test]
+fn a_path_traced_picture_stops_at_its_target_and_stays_on_screen() {
+    let Some(mut rig) = Rig::new(&asset("cube_on_plane.gltf"), 32, OrbitCamera::default()) else {
+        return;
+    };
+    rig.renderer.trace_settings = TraceSettings {
+        samples_per_pixel: 8,
+        max_bounces: 2,
+        target_samples: 20,
+        ..TraceSettings::default()
+    };
+    rig.renderer.dither = false;
+    let mut counts = Vec::new();
+    let mut pictures = Vec::new();
+    for _ in 0..5 {
+        pictures.push(rig.frames(RenderMode::PathTraced, 1));
+        counts.push(rig.renderer.accumulated_samples());
+    }
+    assert_eq!(counts, [8, 16, 20, 20, 20]);
+    assert_ne!(pictures[1], pictures[2], "the last four samples are in");
+    assert!(pictures[2].iter().any(|&byte| byte != 0 && byte != 255));
+    assert_eq!(pictures[2], pictures[3], "a done picture changed");
+    assert_eq!(pictures[2], pictures[4], "a done picture changed");
+    rig.renderer.trace_settings.target_samples = 0;
+    rig.frames(RenderMode::PathTraced, 1);
+    assert_eq!(rig.renderer.accumulated_samples(), 28, "the mean goes on");
+}
+
+/// No sample passes the clamp, so no mean does; without it the sunlit card is brighter.
+#[test]
+fn the_firefly_clamp_caps_every_pixel_and_restarts_the_mean() {
+    let Some(mut rig) = lone_card() else {
+        return;
+    };
+    rig.renderer.trace_settings.max_bounces = 2;
+    let mut brightest = |clamp: f32| {
+        rig.renderer.trace_settings.clamp_sample = clamp;
+        rig.frames(RenderMode::PathTraced, 2);
+        let per_frame = u64::from(rig.renderer.trace_settings.samples_per_pixel);
+        assert_eq!(rig.renderer.accumulated_samples(), 2 * per_frame);
+        let (size, rgb) = rig.renderer.read_linear_picture(&rig.gpu).expect("reads");
+        assert_eq!(rgb.len(), (size.0 * size.1 * 3) as usize);
+        rgb.into_iter().fold(0.0, f32::max)
+    };
+    let (free, clamped) = (brightest(0.0), brightest(0.2));
+    eprintln!("brightest pixel {free:.3}, under a clamp of 0.2 {clamped:.3}");
+    assert!(free > 0.4, "nothing to clamp: {free}");
+    assert!((0.1..=0.2001).contains(&clamped), "{clamped}");
 }
 
 /// C++ `CloudShadowWindKeepsThePathTracedMeanAndADensityChangeRestartsIt`: the owner's rule, at the renderer's call
@@ -1317,6 +1373,7 @@ fn a_path_traced_camera_miss_shows_the_drawn_sky() {
         samples_per_pixel: 1,
         max_bounces: 1,
         furnace: None,
+        ..TraceSettings::default()
     };
     let mut seen = Vec::new();
     for sky in ["procedural", "cube map", "off"] {
@@ -1393,6 +1450,7 @@ fn a_mirror_facing_a_photo_skys_sun_returns_the_sky_around_it() {
         samples_per_pixel: 4,
         max_bounces: 2,
         furnace: None,
+        ..TraceSettings::default()
     };
     let mut radiance = [[0.0f32; 3]; 2];
     for (index, sun) in [false, true].into_iter().enumerate() {
@@ -1429,6 +1487,7 @@ fn a_bounce_miss_takes_the_sky_light_the_ambient_term_does() {
         samples_per_pixel: 8,
         max_bounces: 2,
         furnace: None,
+        ..TraceSettings::default()
     };
     let card = |rig: &mut Rig, ambient: f32| {
         rig.renderer.light_dir_ambient.w = ambient;

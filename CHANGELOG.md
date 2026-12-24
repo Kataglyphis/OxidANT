@@ -18,6 +18,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - **A joint that a clip mirrors no longer turns its part of the skin inside out**, in every render mode. While only some
   of a skin's joints mirror, both sides of its triangles are drawn and the normals say which one shows.
 
+### Added (2026-12-24, reference pictures from the path tracer)
+
+- **A path-traced picture can end.** PATH TRACING has "Stop at": the mean stops at that many samples a pixel and the GPU
+  rests while the picture stays. 0, the default, goes on for ever (`render_core::path_target`).
+- **A firefly clamp**, off by default: a sample brighter than the limit keeps its colour and drops to it
+  (`hdr_safe.slang`'s `clamp_sample`).
+- **"Save as .hdr"** writes the view's radiance before exposure and tonemap, and so does `headless_render` for an output
+  named `*.hdr`. `kataglyphis_assets::hdr_export` encodes it; the bridge hands both to the C++ engine (`reference.rs`).
+
 ### Added (2026-12-24, temporal anti-aliasing follows what moves by itself)
 
 - **A mesh that moves keeps smooth edges** under temporal anti-aliasing. Before the resolve, `motion.slang` draws how far
@@ -30,6 +39,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - Git checks `*.slang` and `*.wgsl` out with LF everywhere. A Windows checkout gave them CRLF, so the test that compares
   `scene_depth.slang` with the Rust depth constants failed in the Windows lane.
+
+### Fixed (2026-12-24, every crate meets its coverage floor again)
+
+- Five crates were under their floors and `crates/etc2_decode` had none, so the nightly coverage step had to fail. It had
+  gone unseen: the step before it stopped every night. New tests cover the refusals of a browser chat request, reading
+  a WAV file, a shadow map too small for its padding, a projection that overflows, and the C++ bridge's photo sky.
+- `kataglyphis_probes::in_frame` exists once instead of once per build kind. The cascade fit loses a guard that could
+  not act: at coordinates where both paddings round away, the 1 it added rounds away too.
 
 ### Fixed (2026-12-23, the dead Slang import check reads generic declarations)
 

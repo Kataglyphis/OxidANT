@@ -616,4 +616,82 @@ mod tests {
             "a call without a name"
         );
     }
+
+    #[test]
+    fn a_message_or_option_of_the_wrong_shape_is_refused_by_name() {
+        let refused = |m: Value| chat_messages(&m).unwrap_err().to_string();
+        assert!(refused(json!({})).contains("not a JSON array"));
+        assert!(refused(json!([{"content": "hi"}])).contains("message 0 has no string role"));
+        assert!(refused(json!([{"role": "user", "content": 7}]))
+            .contains("message 0 has no string content"));
+        for (options, name) in [
+            (json!({"top_k": "many"}), "top_k"),
+            (json!({"temperature": "hot"}), "temperature"),
+            (json!({"stop": "x"}), "stop is not a JSON array"),
+            (json!({"stop": [1]}), "a stop is not a string"),
+            (json!({"json_schema": {}}), "json_schema is not JSON text"),
+        ] {
+            let error = generation_options(&options, &Value::Null).unwrap_err();
+            assert_eq!(error.kind(), "invalid_options");
+            assert!(error.to_string().contains(name), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_calls_arguments_become_json_text() {
+        let call = |arguments: Value| {
+            let messages = json!([{"role": "assistant", "content": null, "tool_calls": [{"id": "c1",
+                "function": {"name": "act", "arguments": arguments}}]}]);
+            chat_messages(&messages).unwrap()[0].tool_calls[0]
+                .arguments
+                .clone()
+        };
+        assert_eq!(call(Value::Null), "{}");
+        assert_eq!(call(json!({"n": 7})), r#"{"n":7}"#);
+        assert_eq!(call(json!("{}")), "{}");
+    }
+
+    #[test]
+    fn the_time_limit_reaches_the_loop() {
+        let limited = options(json!({"max_millis": 250}), Value::Null);
+        assert_eq!(loop_options(&limited, None)["max_millis"], 250);
+    }
+
+    #[test]
+    fn a_template_that_fails_is_the_requests_error() {
+        let user = chat_messages(&json!([{"role": "user", "content": "hello"}])).unwrap();
+        let tok = ChatTokenizer::new(TOKENIZER.as_bytes(), "{{ messages.nope() }}").unwrap();
+        let error = tok
+            .turn(&user, &options(json!({}), Value::Null))
+            .err()
+            .unwrap();
+        assert!(matches!(error, TextError::ChatTemplateFailed(_)), "{error}");
+        let other = template_error(TextWebError::Tokenizer("broken".into()));
+        assert!(matches!(other, TextError::EncodeFailed(_)), "{other}");
+    }
+
+    #[test]
+    fn the_loops_refusals_keep_their_contract_names() {
+        for code in [
+            "invalid_options",
+            "json_schema_unsupported",
+            "context_length_exceeded",
+            "endpoint_unreachable",
+            "endpoint_timed_out",
+            "generation_failed",
+        ] {
+            let error = loop_error(&json!({"code": code, "message": "why"}));
+            assert_eq!(error.kind(), code);
+            assert!(error.to_string().contains("why"), "{error}");
+        }
+        let error = |e: Value| loop_error(&e);
+        assert!(matches!(
+            error(json!({"code": "invalid_model", "message": "m"})),
+            TextError::ModelLoadFailed(_)
+        ));
+        assert!(matches!(
+            error(json!({"code": "endpoint_status", "message": "no status"})),
+            TextError::GenerationFailed(_)
+        ));
+    }
 }
