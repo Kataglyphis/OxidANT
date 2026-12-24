@@ -23,7 +23,7 @@ use crate::{guarded, nothing};
 
 #[cxx::bridge(namespace = "kataglyphis::oxidant::gltf")]
 pub mod ffi {
-    /// The C++ `Vertex`'s fields in its order and sizes, in world space.
+    /// The C++ `Vertex`'s fields in its order and sizes, in world space, or its mesh's own in a range with instances.
     #[derive(Debug, PartialEq)]
     struct GltfVertex {
         position: [f32; 3],
@@ -125,6 +125,17 @@ pub mod ffi {
         tri_count: usize,
         double_sided: bool,
         alpha_blended: bool,
+        /// Its first of `GltfModel::instances`; a mesh's ranges follow one another and name the same ones.
+        first_instance: usize,
+        /// How often it is drawn; 0 for once, its vertices in world space.
+        instance_count: usize,
+    }
+
+    /// One place of a shared mesh: the top three rows of its world transform, row by row, as `VkTransformMatrixKHR`
+    /// has them. It has an inverse, and a negative determinant where it mirrors, which turns the winding.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct GltfInstance {
+        rows: [f32; 12],
     }
 
     /// A punctual light in world space; `kind` 1 point, 2 spot, 3 directional, 0 for `GltfModel::sun`'s none.
@@ -260,7 +271,10 @@ pub mod ffi {
         material_index: Vec<u32>,
         materials: Vec<GltfMaterial>,
         textures: Vec<GltfTexture>,
+        /// What is drawn once, then what has instances, then what a clip moves.
         mesh_ranges: Vec<GltfMeshRange>,
+        /// Empty without `GltfLoadOptions::share_meshes`.
+        instances: Vec<GltfInstance>,
         /// Every punctual light but the Sun.
         lights: Vec<GltfLight>,
         /// The first directional light, which the engine adopts as its Sun: direction and colour, not the glTF lux.
@@ -314,6 +328,9 @@ pub mod ffi {
         /// Where a KTX2 may arrive as blocks: Basis transcoded to BC7, else ETC2, else ASTC 4x4, BCn as stored; none
         /// keeps every texture RGBA8.
         blocks: GltfBlockSupport,
+        /// Stores a still mesh that several nodes or `EXT_mesh_gpu_instancing` place once, with its places in
+        /// `GltfModel::instances`; false bakes every copy into the vertices.
+        share_meshes: bool,
     }
 
     /// `LoadStage`, where a load is.
@@ -482,6 +499,7 @@ fn load_options(options: &ffi::GltfLoadOptions) -> LoadOptions {
             astc: blocks.astc,
             max_side: blocks.max_side,
         },
+        share_meshes: options.share_meshes,
     }
 }
 
@@ -593,7 +611,7 @@ impl SkyVisibilityBake {
 
 // Each map keeps its element's size, so collect reuses the allocation instead of copying the arrays again.
 fn to_ffi(model: FlatModel, ok: bool, error: String) -> ffi::GltfModel {
-    let bounds = bounds(&model.vertices);
+    let bounds = bounds(&model);
     let occluders = sky_visibility::SkyOccluders::of_flat(&model);
     ffi::GltfModel {
         ok,
@@ -604,6 +622,7 @@ fn to_ffi(model: FlatModel, ok: bool, error: String) -> ffi::GltfModel {
         materials: model.materials.into_iter().map(material).collect(),
         textures: model.textures.into_iter().map(texture).collect(),
         mesh_ranges: model.ranges.into_iter().map(range).collect(),
+        instances: model.instances.iter().map(instance).collect(),
         lights: model.lights.into_iter().map(light).collect(),
         has_sun: model.sun.is_some(),
         sun: model.sun.map_or_else(no_light, light),
@@ -642,16 +661,22 @@ fn camera(c: FlatCamera) -> ffi::GltfCamera {
     }
 }
 
-fn bounds(vertices: &[FlatVertex]) -> ffi::GltfBounds {
-    let (min, max) = vertices.iter().fold(
-        (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)),
-        |(min, max), v| {
+/// The box of every vertex wherever it is drawn, so a shared mesh frames the camera as its copies do.
+fn bounds(model: &FlatModel) -> ffi::GltfBounds {
+    let (mut min, mut max) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
+    let mut add = |p: Vec3| (min, max) = (min.min(p), max.max(p));
+    for range in &model.ranges {
+        let places = &model.instances[range.first_instance..][..range.instance_count];
+        for v in &model.vertices[range.vertex_base..][..range.vertex_count] {
             let p = Vec3::from(v.position);
-            (min.min(p), max.max(p))
-        },
-    );
+            if places.is_empty() {
+                add(p);
+            }
+            places.iter().for_each(|at| add(at.transform_point3(p)));
+        }
+    }
     ffi::GltfBounds {
-        valid: !vertices.is_empty() && min.is_finite() && max.is_finite(),
+        valid: !model.vertices.is_empty() && min.is_finite() && max.is_finite(),
         min: min.to_array(),
         max: max.to_array(),
     }
@@ -886,6 +911,15 @@ fn range(r: FlatRange) -> ffi::GltfMeshRange {
         tri_count: r.tri_count,
         double_sided: r.double_sided,
         alpha_blended: r.alpha_blended,
+        first_instance: r.first_instance,
+        instance_count: r.instance_count,
+    }
+}
+
+fn instance(world: &Mat4) -> ffi::GltfInstance {
+    let rows = world.transpose().to_cols_array();
+    ffi::GltfInstance {
+        rows: std::array::from_fn(|i| rows[i]),
     }
 }
 
@@ -1122,13 +1156,13 @@ mod tests {
     #[test]
     fn a_webp_only_texture_crosses_as_its_rgba8_chain_even_where_blocks_are_sampled() {
         let options = ffi::GltfLoadOptions {
-            mikktspace_tangents: false,
             blocks: ffi::GltfBlockSupport {
                 bc: true,
                 etc2: true,
                 astc: true,
                 max_side: 16384,
             },
+            ..ffi::GltfLoadOptions::default()
         };
         let model = load_gltf_flat_with(&asset("cube_webp.gltf"), &options);
         assert!(model.ok, "{}", model.error);
@@ -1146,8 +1180,8 @@ mod tests {
     /// `cube_basisu.gltf`'s one texture, loaded for a device sampling `blocks`.
     fn basisu_texture(blocks: ffi::GltfBlockSupport) -> ffi::GltfTexture {
         let options = ffi::GltfLoadOptions {
-            mikktspace_tangents: false,
             blocks,
+            ..ffi::GltfLoadOptions::default()
         };
         let mut model = load_gltf_flat_with(&asset("cube_basisu.gltf"), &options);
         assert!(model.ok, "{}", model.error);
@@ -1385,6 +1419,37 @@ mod tests {
         );
         let missing = load_gltf_flat_with(b"/no/such/model.glb", &mikktspace);
         assert!(!missing.ok && missing.error.contains("model.glb"));
+    }
+
+    #[test]
+    fn a_shared_mesh_crosses_once_with_its_places_and_the_box_of_its_copies() {
+        let path = asset("instanced_props.gltf");
+        let copied = load_gltf_flat(&path);
+        assert!(copied.ok, "{}", copied.error);
+        assert!(copied.instances.is_empty());
+        let shared = load_gltf_flat_with(
+            &path,
+            &ffi::GltfLoadOptions {
+                share_meshes: true,
+                ..ffi::GltfLoadOptions::default()
+            },
+        );
+        assert!(shared.ok, "{}", shared.error);
+        assert!(shared.vertices.len() < copied.vertices.len());
+        assert_eq!(
+            shared.bounds, copied.bounds,
+            "the camera frames either alike"
+        );
+        let prop = &shared.mesh_ranges[1];
+        assert_eq!((prop.first_instance, prop.instance_count), (0, 2));
+        let rows = shared.instances[0].rows;
+        let translated = [
+            [1.0, 0.0, 0.0, -1.8],
+            [0.0, 1.0, 0.0, -0.3],
+            [0.0, 0.0, 1.0, 0.3],
+        ];
+        assert_eq!(rows, *translated.as_flattened(), "row by row");
+        assert_eq!(size_of::<ffi::GltfInstance>(), 48);
     }
 
     #[test]
