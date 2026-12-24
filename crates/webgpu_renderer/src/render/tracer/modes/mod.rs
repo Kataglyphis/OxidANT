@@ -2,11 +2,13 @@
 //! What each mode computes and how it differs from the C++ engine: `../../../../docs/tracer.md` § The modes.
 
 pub mod accumulation;
+pub mod denoise;
 pub mod dispatch;
 pub mod passes;
 pub mod settings;
 
 pub use accumulation::{cloud_shadow_shape, Accumulation, AccumulationKey};
+pub use denoise::DenoiseFrame;
 pub use dispatch::{plan, TraceDispatch, DISPATCH_SEGMENTS, TILE_SIZE};
 pub use passes::{
     accumulation_bytes, accumulation_limit, AccumulationBuffer, AfterResolve, Kernel,

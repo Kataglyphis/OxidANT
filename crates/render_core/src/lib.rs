@@ -21,6 +21,7 @@ pub mod atmosphere;
 pub mod cascades;
 pub mod clouds;
 pub mod color;
+pub mod denoise;
 pub mod fly_speed;
 pub mod fog;
 pub mod framing;

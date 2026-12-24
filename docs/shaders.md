@@ -312,6 +312,14 @@ ray tracers. A `PathDepth` probe takes the loop's first pass, so the clouds' dep
 traversal of its own. `shaders/common/drawn_sky.slang` is the sky the sky pass draws, per direction, which
 both path tracers' camera misses read.
 
+`shaders/common/denoise.slang` filters a path tracer's young mean (SVGF, Schied et al. 2017). It works on the light alone:
+`denoise_albedo` divides out what the surface makes of it, so no texture blurs. `denoise_begun` measures how much a
+pixel's mean still varies and joins it with what the last view held of the same surface, found by position and normal.
+`denoise_filtered` then averages 25 pixels in each of five passes, every pass reaching twice as far. A pixel counts as
+far as it lies on the same plane, faces the same way and differs by no more than the noise. The noise of a grown mean is
+nearly none, so the filter fades out by itself; the last view's share is gone after 512 samples (`DENOISE_FORGOTTEN`).
+`kataglyphis_render_core::denoise` decides for both renderers which view's light may go on: only a moved camera's.
+
 `shaders/common/sky_view.slang` is the computed sky, a clear day's after Hillaire (2020). `kataglyphis_render_core`'s
 `atmosphere` bakes it on the CPU for both renderers: how much light the air lets through and scatters again and again,
 then one table of 64 by 96 texels as an eye half a kilometre up sees that sky. A first bake takes about 55 ms, a moved
@@ -436,7 +444,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut` and `thin_lens` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise` and `thin_lens` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

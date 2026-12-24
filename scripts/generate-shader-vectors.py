@@ -20,6 +20,7 @@ import shader_model_lighting as sl
 import shader_vectors_clouds
 import shader_vectors_color_lut
 import shader_vectors_contact
+import shader_vectors_denoise
 import shader_vectors_sky_visibility
 import shader_vectors_fog
 import shader_vectors_gtao
@@ -748,7 +749,7 @@ MODULES = [
     + shader_vectors_clouds.MODULES + shader_vectors_tiles.MODULES + shader_vectors_pose.MODULES \
     + shader_vectors_gtao.MODULES + shader_vectors_shadow.MODULES + shader_vectors_sky_view.MODULES \
     + shader_vectors_temporal.MODULES + shader_vectors_specular_aa.MODULES + shader_vectors_contact.MODULES + shader_vectors_color_lut.MODULES \
-    + shader_vectors_sky_visibility.MODULES \
+    + shader_vectors_sky_visibility.MODULES + shader_vectors_denoise.MODULES \
     + shader_vectors_fog.MODULES + [shader_vectors_lens.module(camera_ray_cases())]
 
 

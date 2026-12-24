@@ -264,6 +264,14 @@ a new scene, which rebuilds the traced one. `render_shot` sets the buffer and it
 picture accumulates in one of its own size. It takes as many samples a pixel as the screen holds, in at most 64 frames. The RNG stream of a dispatch is its pixel index plus
 the samples accumulated before it times 2654435769, the C++ seed with samples for frames.
 
+The denoiser: `TraceSettings::denoise` ("Denoise" in the PATH TRACING section, `headless_render --denoise`), off by
+default. The path kernel then writes two more pictures behind the mean: what the samples' first hits reflect and their
+normals, with the first two moments of the light in the alphas. `denoise_passes.slang` turns the mean into light, joins
+it with the last view's and filters it (`cs_join`, then `cs_filter` five times), and `trace_resolve.slang`'s
+`fs_denoised` puts the surfaces back on ([shaders.md](../../../docs/shaders.md)). The mean itself stays raw, so it converges
+as before. A picture costs 96 bytes a pixel instead of 16; where the device cannot bind that, `denoises()` is false and
+the raw mean is drawn. `tests/denoise.rs` measures it.
+
 **Depth and clouds.** Both kernels write the primary hit's NDC depth, through the raster's
 view-projection, into the accumulation's alpha, `FAR_DEPTH` where nothing is hit: the ray tracer its one
 ray's hit, the path tracer an unjittered ray through the pixel centre on each frame's first sample

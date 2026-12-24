@@ -2,6 +2,7 @@
 
 import brdf;
 import constants;
+import denoise;
 import fog;
 import path_estimator;
 import punctual_light;
@@ -289,6 +290,9 @@ struct PathDepth
     TracedSegment ray;
     bool hit;
     float3 position;
+    // What the path itself met first, for the denoiser: how it reflects, 1 for light of its own, and its normal, 0 for the sky.
+    float3 albedo;
+    float3 normal;
 };
 
 PathDepth no_depth()
@@ -301,6 +305,8 @@ PathDepth no_depth()
     d.ray.tmax = 0.0;
     d.hit = false;
     d.position = float3(0.0);
+    d.albedo = float3(1.0);
+    d.normal = float3(0.0);
     return d;
 }
 
@@ -346,6 +352,11 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
             s.normal = s.face_normal;
         // The fit once per hit: both lights and the bounce share it.
         float2 energy = ggx_energy(dot(s.normal, v), s.roughness);
+        if (bounce == 0u)
+        {
+            depth.normal = hit ? s.normal : float3(0.0);
+            depth.albedo = ends ? float3(1.0) : denoise_albedo(s.albedo, s.metallic, hit_reflectance(s).rgb, fog.left);
+        }
         radiance += throughput * own + next_event(scene, s, !ends, v, energy, throughput, fog, rng);
         if (ends)
             break;

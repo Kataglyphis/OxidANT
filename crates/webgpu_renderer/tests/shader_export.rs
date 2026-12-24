@@ -46,6 +46,10 @@ const SHADERS: &[(&str, &str)] = &[
         "trace_resolve",
         include_str!("../src/shaders/trace_resolve.wgsl"),
     ),
+    (
+        "denoise_passes",
+        include_str!("../src/shaders/denoise_passes.wgsl"),
+    ),
 ];
 
 #[test]
@@ -304,7 +308,8 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
     ),
     ("trace_debug", &["cs_trace_closest", "cs_trace_any"]),
     ("traced", &["cs_ray_trace", "cs_path_trace"]),
-    ("trace_resolve", &["vs_main", "fs_main"]),
+    ("trace_resolve", &["vs_main", "fs_main", "fs_denoised"]),
+    ("denoise_passes", &["cs_join", "cs_filter"]),
 ];
 
 #[test]

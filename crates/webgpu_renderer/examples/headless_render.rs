@@ -16,6 +16,7 @@
 //! - `--plain-post`: bloom, SSAO, dither and FXAA off and a fixed exposure of 0 EV;
 //! - `--mode forward|deferred|raytraced|pathtraced`: how the scene is drawn, forward by default;
 //! - `--samples N --bounces N`: a path-traced pixel's paths, over as many frames as they take, and their longest length;
+//! - `--denoise`: filter a path-traced picture along its surfaces;
 //! - `--temporal N`: temporal anti-aliasing over N frames from one place, in place of FXAA.
 
 use std::sync::Arc;
@@ -81,6 +82,7 @@ struct Options {
     mode: Mode,
     samples: Option<u32>,
     bounces: Option<u32>,
+    denoise: bool,
     temporal: Option<u32>,
 }
 
@@ -142,6 +144,7 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Optio
             "--mode" => options.mode = Mode::parse(&args.next().unwrap_or_default())?,
             "--samples" => options.samples = Some(count("--samples", args.next())?),
             "--bounces" => options.bounces = Some(count("--bounces", args.next())?),
+            "--denoise" => options.denoise = true,
             "--temporal" => options.temporal = Some(count("--temporal", args.next())?),
             flag if flag.starts_with("--") => anyhow::bail!("unknown option {flag}"),
             _ => options.positional.push(arg),
@@ -263,6 +266,7 @@ fn apply_mode(
     renderer.trace_settings = TraceSettings {
         samples_per_pixel,
         max_bounces: options.bounces.unwrap_or(defaults.max_bounces),
+        denoise: options.denoise,
         ..defaults
     };
     renderer.set_trace_source(scene);
@@ -392,6 +396,7 @@ mod tests {
         assert_eq!(split_samples(1000), (16, 64), "rounded up to whole frames");
         assert_eq!(parse(&[]).unwrap().mode, Mode::Forward);
         assert_eq!(parse(&["--temporal", "64"]).unwrap().temporal, Some(64));
+        assert!(parse(&["--denoise"]).unwrap().denoise && !parse(&[]).unwrap().denoise);
         for bad in [["--mode", "raster"], ["--samples", "0"], ["--bounces", "x"]] {
             assert!(parse(&bad).is_err(), "{bad:?} parsed");
         }

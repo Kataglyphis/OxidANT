@@ -82,7 +82,7 @@ tonemapping.
 light each through a traced shadow ray, emission) and path-traced mode (NEE to the sun and
 one punctual light, GGX and Lambert lobes, Russian
 roulette, a jittered, accumulated running mean, 1-64 samples and 1-16 bounces, a white
-furnace), over a CPU-built, binned-SAH BVH in two levels (repeated and moving meshes
+furnace, a denoiser), over a CPU-built, binned-SAH BVH in two levels (repeated and moving meshes
 instanced) that compute kernels traverse natively and in the browser, alpha-testing MASK
 materials; the scene's materials and textures as one table and two texture arrays. Built the
 first time a traced mode is picked, off the frame (the full 6 M-triangle Colosseum in about

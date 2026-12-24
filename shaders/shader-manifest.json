@@ -696,6 +696,15 @@
       ]
     },
     {
+      "file": "tests/denoise_test.slang",
+      "entry": "denoise_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/contact_shadow_test.slang",
       "entry": "contact_shadow_test_main",
       "stage": "compute",
@@ -870,6 +879,30 @@
       "targets": [
         "wgsl"
       ]
+    },
+    {
+      "file": "tracer/trace_resolve.slang",
+      "entry": "fs_denoised",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tracer/denoise_passes.slang",
+      "entry": "cs_join",
+      "stage": "compute",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tracer/denoise_passes.slang",
+      "entry": "cs_filter",
+      "stage": "compute",
+      "targets": [
+        "wgsl"
+      ]
     }
   ],
   "wgslMap": [
@@ -984,6 +1017,11 @@
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {
+      "src": "tracer/denoise_passes.slang",
+      "out": "denoise_passes.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
       "src": "tests/brdf_test.slang",
       "out": "brdf_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
@@ -1086,6 +1124,11 @@
     {
       "src": "tests/sky_visibility_test.slang",
       "out": "sky_visibility_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/denoise_test.slang",
+      "out": "denoise_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

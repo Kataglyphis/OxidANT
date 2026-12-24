@@ -88,7 +88,7 @@ impl TemporalView {
 }
 
 pub fn mip_bias(scene: u32, picture: u32) -> f32 {
-    core_mip_bias((scene, 1), (picture, 1))
+    guarded(|| core_mip_bias((scene, 1), (picture, 1)), nothing)
 }
 
 /// The scene's size and the picture's.

@@ -209,6 +209,12 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
                 ui.add(FillSlider::new(&mut settings.trace.clamp_sample, CLAMP_SAMPLE).decimals(1))
             },
         );
+        property_row(
+            ui,
+            "Denoise",
+            Some("Filters the picture along its surfaces while it holds few samples; a grown mean stays as it is"),
+            |ui| toggle(ui, &mut settings.trace.denoise),
+        );
         lens(ui, settings);
         let mut furnace = settings.trace.furnace.is_some();
         property_row(

@@ -14,13 +14,14 @@ fn crate_dir() -> Option<&'static std::path::Path> {
 }
 
 /// `BeschleunigerBallett` lists each in `corrosion_add_cxxbridge`.
-const BRIDGE_FILES: [&str; 16] = [
+const BRIDGE_FILES: [&str; 17] = [
     "animation",
     "atmosphere",
     "camera",
     "cascades",
     "cloud_ambient",
     "color_lut",
+    "denoise",
     "diagnostics",
     "frame_math",
     "gltf",
@@ -34,7 +35,7 @@ const BRIDGE_FILES: [&str; 16] = [
 ];
 
 /// Everything C++ can call, over every file.
-const BRIDGED_FUNCTIONS: [&str; 69] = [
+const BRIDGED_FUNCTIONS: [&str; 75] = [
     "advanced",
     "another",
     "bake_sky_visibility",
@@ -44,6 +45,8 @@ const BRIDGED_FUNCTIONS: [&str; 69] = [
     "default_playback",
     "default_render_scale",
     "default_scene_settings",
+    "denoise_passes",
+    "denoise_pictures",
     "far_air",
     "find_photo_sun",
     "fit_cascades",
@@ -67,6 +70,7 @@ const BRIDGED_FUNCTIONS: [&str; 69] = [
     "model_transform",
     "native_startup_preset",
     "new_auto_scaler",
+    "new_denoise_view",
     "new_sky_baker",
     "new_temporal_view",
     "new_tile_light_binner",
@@ -75,6 +79,7 @@ const BRIDGED_FUNCTIONS: [&str; 69] = [
     "orbit_reach",
     "oxidant_version",
     "part_poses",
+    "pass_frame",
     "photo_sky_ground",
     "photo_sky_yaw",
     "poll",
@@ -94,6 +99,7 @@ const BRIDGED_FUNCTIONS: [&str; 69] = [
     "sky_off",
     "sky_table_size",
     "speed_range",
+    "start",
     "sun_tan_radius",
     "take_log_records",
     "texels",
@@ -103,6 +109,7 @@ const BRIDGED_FUNCTIONS: [&str; 69] = [
     "write_grid",
     "write_matrices",
     "write_weights",
+    "written",
     "zoomed_radius",
 ];
 

@@ -12,8 +12,8 @@ use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
 use crate::render::tracer::modes::{
     accumulation_bytes, accumulation_limit, cloud_shadow_shape, plan, Accumulation,
-    AccumulationBuffer, AccumulationKey, AfterResolve, Kernel, TraceDispatch, TraceFrameUniforms,
-    TraceLights, TraceResolve, TracedFrame, TracedPasses,
+    AccumulationBuffer, AccumulationKey, AfterResolve, DenoiseFrame, Kernel, TraceDispatch,
+    TraceFrameUniforms, TraceLights, TraceResolve, TracedFrame, TracedPasses,
 };
 use crate::render::tracer::{RenderMode, TraceSettings, TraceStatus, Tracer};
 use crate::scene::CpuScene;
@@ -123,7 +123,14 @@ impl ForwardRenderer {
         if !self.render_mode.is_traced() || self.tracer.gpu_scene().is_none() {
             return None;
         }
-        accumulation_bytes(self.targets.size, self.traced.accumulation_limit).err()
+        accumulation_bytes(self.targets.size, 1, self.traced.accumulation_limit).err()
+    }
+
+    /// Whether a path-traced frame's mean goes through the denoiser, whose pictures the device must hold as well.
+    pub fn denoises(&self) -> bool {
+        let limit = self.traced.accumulation_limit;
+        self.trace_settings.denoise
+            && accumulation_bytes(self.targets.size, DENOISE_PICTURES, limit).is_ok()
     }
 
     /// Lowers the accumulation limit below the device's, so a test can refuse an output without a huge one.
@@ -224,11 +231,18 @@ impl ForwardRenderer {
     ) {
         let mode = self.drawn_mode();
         self.sync_animated_instances(gpu);
-        let settings = self.trace_settings.clamped();
+        let settings = TraceSettings {
+            denoise: mode == RenderMode::PathTraced && self.denoises(),
+            ..self.trace_settings.clamped()
+        };
         let (kernel, timed, dispatches, added) = self.plan_traced_frame(mode, settings, view);
         let uniforms = self.trace_uniforms(view, settings);
-        let encoded =
-            self.encode_traced_kernel(gpu, encoder, (kernel, timed), uniforms, &dispatches);
+        let denoise = settings.denoise.then(|| DenoiseFrame {
+            view: self.traced.accumulation.view(),
+            samples: self.traced.accumulation.samples() + u64::from(added),
+        });
+        let work = (dispatches.as_slice(), denoise);
+        let encoded = self.encode_traced_kernel(gpu, encoder, (kernel, timed), uniforms, work);
         self.traced.resolve_pending = encoded.then_some(kernel);
         if !encoded {
             return;
@@ -289,7 +303,12 @@ impl ForwardRenderer {
         let light = self.light_dir_ambient.truncate().normalize_or(Vec3::Y);
         let colour = self.sun_light();
         TraceFrameUniforms {
-            size: [view.width, view.height, settings.max_bounces, 0],
+            size: [
+                view.width,
+                view.height,
+                settings.max_bounces,
+                u32::from(settings.denoise),
+            ],
             inv_view_proj: view.view_proj.inverse().to_cols_array_2d(),
             light_dir: [light.x, light.y, light.z, self.light_color_intensity.w],
             light_radiance: (colour.truncate() * colour.w)
@@ -337,7 +356,7 @@ impl ForwardRenderer {
         encoder: &mut wgpu::CommandEncoder,
         (kernel, timed): (Kernel, TimedPass),
         uniforms: TraceFrameUniforms,
-        dispatches: &[TraceDispatch],
+        work: (&[TraceDispatch], Option<DenoiseFrame>),
     ) -> bool {
         // Taken out while it records, as it borrows the rest of the renderer.
         let mut passes = self
@@ -351,7 +370,7 @@ impl ForwardRenderer {
             &mut passes,
             (kernel, timed),
             uniforms,
-            dispatches,
+            work,
         );
         self.traced.passes = Some(passes);
         recorded
@@ -364,7 +383,7 @@ impl ForwardRenderer {
         passes: &mut TracedPasses,
         (kernel, timed): (Kernel, TimedPass),
         uniforms: TraceFrameUniforms,
-        dispatches: &[TraceDispatch],
+        work: (&[TraceDispatch], Option<DenoiseFrame>),
     ) -> bool {
         let Some(scene) = self.tracer.gpu_scene() else {
             return false;
@@ -395,7 +414,8 @@ impl ForwardRenderer {
             scene,
             lights,
             uniforms,
-            dispatches,
+            dispatches: work.0,
+            denoise: work.1,
         };
         if let Err(why) = passes.encode(gpu, encoder, &frame, self.gpu_timing.scope(timed)) {
             log::error!("tracer: {why}, although the drawn mode said it fits");

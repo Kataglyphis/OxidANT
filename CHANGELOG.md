@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, path-tracing denoiser)
+
+- **"Denoise" in the PATH TRACING section filters a young path-traced picture along its surfaces** (SVGF), and a moving
+  camera keeps the light it has already found. A grown mean passes nearly unchanged. Off by default; `--denoise` for
+  `headless_render`.
+- `common/denoise.slang` holds the filter for both renderers, `kataglyphis_render_core::denoise` which view's light goes on.
+  `ShaderSources` gains `denoise_passes` (16 files).
+
 ### Added (2026-12-24, temporal upscaling)
 
 - **A render scale below 1 with temporal anti-aliasing now fills the output's own pixels over the frames.** Before, the

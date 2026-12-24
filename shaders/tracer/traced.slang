@@ -1,6 +1,7 @@
 import brdf;
 import bvh_traverse;
 import camera_ray;
+import denoise;
 import fog;
 import hdr_safe;
 import noise;
@@ -128,16 +129,34 @@ void cs_path_trace(uint3 id : SV_DispatchThreadID)
     probe.wanted = traceTile.samples.x == 0u;
     probe.ray = camera_segment(float2(pixel) + 0.5);
     float3 sum = float3(0.0);
+    float4 albedo = float4(0.0);
+    float4 normal = float4(0.0);
     for (uint i = 0u; i < traceTile.samples.y; i++)
     {
         // The sample's index in the mean picks its numbers, so tiles and chunks never change what a pixel draws.
         PathRng rng = path_rng_seed(index, traceTile.samples.z + i);
-        sum += clamp_sample(hdr_safe(trace_pixel_path(pixel, rng, probe)), asfloat(traceTile.samples.w));
+        float3 path = clamp_sample(hdr_safe(trace_pixel_path(pixel, rng, probe)), asfloat(traceTile.samples.w));
+        sum += path;
+        float light = denoise_luma(denoise_light(path, probe.albedo));
+        albedo += float4(probe.albedo, light * light);
+        normal += float4(probe.normal, light);
         probe.wanted = false;
     }
     float before = float(traceTile.samples.z);
     float4 held = traceAccumulation[index];
     float3 previous = traceTile.samples.z > 0u ? held.rgb : float3(0.0);
     float depth = traceTile.samples.x == 0u ? probe_depth(probe) : held.a;
-    traceAccumulation[index] = float4((previous * before + sum) / (before + float(traceTile.samples.y)), depth);
+    float after = before + float(traceTile.samples.y);
+    traceAccumulation[index] = float4((previous * before + sum) / after, depth);
+    if (traceFrame.size.w == 0u)
+        return;
+    // The denoiser's two pictures of the same samples' first hits: what they reflect and their normals, a moment behind each.
+    uint pixels = traceFrame.size.x * traceFrame.size.y;
+    if (before > 0.0)
+    {
+        albedo += traceAccumulation[index + pixels] * before;
+        normal += traceAccumulation[index + 2u * pixels] * before;
+    }
+    traceAccumulation[index + pixels] = albedo / after;
+    traceAccumulation[index + 2u * pixels] = normal / after;
 }

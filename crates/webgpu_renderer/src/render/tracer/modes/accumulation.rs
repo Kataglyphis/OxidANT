@@ -1,6 +1,7 @@
 //! When the path tracer's running mean starts over: the C++ `PathTracingHistoryKey`, plus what the C++ resets elsewhere.
 
 use glam::{Mat4, Vec3, Vec4};
+use kataglyphis_render_core::denoise::DenoiseView;
 use kataglyphis_render_core::fog::FogParams;
 
 use super::settings::TraceSettings;
@@ -41,17 +42,32 @@ pub fn cloud_shadow_shape(clouds: &CloudSettings) -> Option<CloudParams> {
     (clouds.enabled && clouds.shadows).then(|| cloud_shadow_inputs(clouds.params()))
 }
 
+impl AccumulationKey {
+    /// Whether `other` sees the same scene under the same light, from wherever.
+    fn differs_by_the_camera(&self, other: &Self) -> bool {
+        let (view_proj, eye) = (self.view_proj, self.eye);
+        Self {
+            view_proj,
+            eye,
+            ..*other
+        } == *self
+    }
+}
+
 /// How many samples the accumulation holds, and the key they were traced under.
 #[derive(Clone, Debug, Default)]
 pub struct Accumulation {
     key: Option<AccumulationKey>,
     samples: u64,
+    view: DenoiseView,
 }
 
 impl Accumulation {
     /// Opens a frame under `key` and returns the samples it adds to: none after a change or a reset.
     pub fn begin(&mut self, key: AccumulationKey) -> u64 {
         if self.key != Some(key) {
+            let only_the_camera = self.key.is_some_and(|last| last.differs_by_the_camera(&key));
+            self.view.start(key.view_proj, only_the_camera);
             self.key = Some(key);
             self.samples = 0;
         }
@@ -66,6 +82,11 @@ impl Accumulation {
     /// Forgets the mean: the next frame starts over, whatever its key.
     pub fn reset(&mut self) {
         *self = Self::default();
+    }
+
+    /// What the denoiser may join the mean with.
+    pub fn view(&self) -> DenoiseView {
+        self.view
     }
 
     /// Samples per pixel in the mean.
@@ -224,6 +245,25 @@ mod tests {
             ..capped
         };
         assert_ne!(cloud_shadow_shape(&fewer), cloud_shadow_shape(&capped));
+    }
+
+    #[test]
+    fn only_a_moved_camera_lets_the_denoiser_keep_the_last_view() {
+        let last_view_after = |edit: fn(&mut AccumulationKey)| {
+            let mut accumulation = Accumulation::default();
+            accumulation.begin(key());
+            let mut changed = key();
+            edit(&mut changed);
+            accumulation.begin(changed);
+            accumulation.view().uniforms((1, 1), 0, 0).last[0]
+        };
+        let moved = |k: &mut AccumulationKey| {
+            k.view_proj = Mat4::from_translation(Vec3::X);
+            k.eye.x += 1.0;
+        };
+        assert_eq!(last_view_after(moved), 1);
+        assert_eq!(last_view_after(|k| k.light_dir.z += 0.01), 0);
+        assert_eq!(last_view_after(|k| k.scene += 1), 0);
     }
 
     #[test]
