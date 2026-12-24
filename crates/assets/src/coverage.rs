@@ -208,10 +208,15 @@ mod tests {
             texels.iter().map(|&[r, g, b, _]| [r, g, b]).collect()
         };
         assert_eq!(colours(&kept), colours(&plain));
-        // A second pass finds every level right.
-        let once = kept.clone();
-        kept.keep_coverage(HALF);
-        assert_eq!(kept, once);
+    }
+
+    #[test]
+    fn a_level_that_covers_as_much_as_the_base_stays() {
+        let base = box_filtered_chain(leaves(64), 64, 64, false);
+        let mut level = base.bytes[..64 * 64 * 4].to_vec();
+        let before = level.clone();
+        keep_coverage(HALF, (64, 64, &before), [(64, 64, level.as_mut_slice())]);
+        assert_eq!(level, before);
     }
 
     #[test]
