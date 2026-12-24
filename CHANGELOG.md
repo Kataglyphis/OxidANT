@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-24, the forward shader compiles for Direct3D 12 again)
+
+- The clouds' loss of ambient light wrote a direction by a component picked at run time. Direct3D's FXC refuses that in a
+  loop, so on Windows no scene drew with Direct3D 12. The direction is picked whole now, with the same values.
+- `shader_export.rs` refuses such a write in every shader, on any system.
+
 ### Fixed (2026-12-24, the graphics card's memory on Windows)
 
 - Without an NVIDIA card the app asked WMI for a class that does not exist, so it never showed the card's memory. It asks
