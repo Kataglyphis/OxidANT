@@ -331,6 +331,14 @@ no neighbour in its plane, and one that passes between the half-size texels has 
 the eye, since the slope to the wall behind would tilt it until it hid most of its sky, and the second keeps its light.
 `crates/webgpu_renderer/tests/ambient_occlusion.rs` holds it to cast rays.
 
+For bent normals the same walk also says where the light it finds hidden would have come from. `gtao_visible_way` is
+`gtao_visible` with each part of the light times its direction, and `GtaoWalk.way` adds it up as `hidden` adds the light.
+`fs_ssao_bent` and `fs_blur_bent` write it to a second half-size target in view space, beside the same occlusion.
+`ambient.slang`'s `bent_normal` takes it off the whole sky's mean direction. What is left is the way the diffuse light is
+looked up about, on both raster paths; SSAO's factor scales it as before. The mirrored light keeps the plain factor. Cones
+about the open and the hidden way followed cast rays far better there, but strayed further from the path tracer on polished
+steel, because what stands before a mirror is not black. Without bent normals the second target is not allocated.
+
 `shaders/common/path_integrator.slang` is both path tracers: `trace_path<S : ITracedScene>` walks a path
 over the renderer's scene (its closest hit, its shadow rays, its drawn sky and bounce sky, its sun,
 punctual lights and furnace), with `next_event`, `sun_sample` and `punctual_sample` shared with the

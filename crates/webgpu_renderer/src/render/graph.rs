@@ -55,6 +55,10 @@ pub enum Resource {
     PrepassDepth,
     /// SSAO's occlusion before its blur into `Ambient`.
     AmbientRaw,
+    /// With bent normals, the way the light that `Ambient` lacks came from, which the scene passes read beside it.
+    HiddenWay,
+    /// `HiddenWay` before the blur.
+    HiddenWayRaw,
     /// Luminance histogram bins.
     Histogram,
     /// Adapted exposure value reduced from `Histogram`.

@@ -104,6 +104,14 @@ def visible(normal: Vec, found: Real) -> Real:
     return 0.5 * (normal.x * (1.0 - h * h) + normal.y * arc(h))
 
 
+def visible_way(normal: Vec, found: Real) -> Vec:
+    """visible's light times where each part of it comes from."""
+    h = clamp(found, -1.0, 1.0)
+    across = sqrt(1.0 - h * h)
+    mixed, cubed = across * across * across, h * h * h
+    return Vec(normal.x * (1.0 - cubed) + normal.y * mixed, normal.x * mixed + normal.y * (2.0 - 3.0 * h + cubed)) / 3.0
+
+
 @dataclass
 class Walk:
     raised: Real
@@ -112,11 +120,13 @@ class Walk:
     hidden: Real
     fronts: Vec
     unders: Vec
+    open: Real
+    way: Vec
 
 
 def walk(normal: Vec) -> Walk:
-    left = visible(normal, horizon(normal, real(0.0)))
-    return Walk(real(0.0), left, real(1.0), real(0.0), Vec(-1.0, -1.0), Vec(0.0, 0.0))
+    flat = horizon(normal, real(0.0))
+    return Walk(real(0.0), visible(normal, flat), real(1.0), real(0.0), Vec(-1.0, -1.0), Vec(0.0, 0.0), flat, Vec(0.0, 0.0))
 
 
 def left_beside(walked: Walk, normal: Vec, front: Num) -> Real:
@@ -129,12 +139,17 @@ def step(last: Walk, normal: Vec, risen: Vec) -> Walk:
     mean, most = 0.5 * (rmax(last.share, risen.y) + risen.y), 2.0 * risen.y
     visit("a share of its own" if most.v < mean.v else "the mean of two shares")
     over = left_beside(walked, normal, -1.0)
-    left = left_beside(walked, normal, rmin(risen.z, rmin(last.fronts.x, last.fronts.y)))
+    front = rmin(risen.z, rmin(last.fronts.x, last.fronts.y))
+    left = left_beside(walked, normal, front)
     visit("a body before the point" if left.v < over.v else "nothing or a wire before the point")
     under = rmax(risen.w, rmax(last.unders.x, last.unders.y))
     hidden = last.hidden + (last.left - over) * rmin(mean, most) + (over - left) * under
+    raised = rmax(last.open, horizon(normal, walked.raised))
+    behind = rmax(raised, front)
+    ways = [visible_way(normal, h) for h in (last.open, raised, behind)]
+    way = last.way + (ways[0] - ways[1]) * rmin(mean, most) + (ways[1] - ways[2]) * under
     return replace(walked, left=left, hidden=hidden, fronts=Vec(risen.z, last.fronts.x),
-                   unders=Vec(risen.w, last.unders.x))
+                   unders=Vec(risen.w, last.unders.x), open=behind, way=way)
 
 
 def end(walked: Walk, normal: Vec) -> Real:
@@ -147,6 +162,14 @@ def end(walked: Walk, normal: Vec) -> Real:
             + 0.5 * (two - one) * walked.unders.x)
 
 
+def end_way(walked: Walk, normal: Vec) -> Vec:
+    """Where the light that end tells came from."""
+    one = rmax(walked.open, walked.fronts.x)
+    ways = [visible_way(normal, h) for h in (walked.open, rmax(walked.open, rmin(walked.fronts.x, walked.fronts.y)), one)]
+    return (walked.way + (ways[0] - ways[1]) * rmax(walked.unders.x, walked.unders.y)
+            + (ways[1] - ways[2]) * (0.5 * walked.unders.x))
+
+
 def jumps(last: Walk, risen: Vec) -> bool:
     # A sample on the surface itself rises by exactly nothing: no branch margin.
     if risen.x.v == last.raised.v or not below(last.raised, risen.x, "the horizon's rise"):
@@ -154,8 +177,8 @@ def jumps(last: Walk, risen: Vec) -> bool:
     return below(JUMP, last.share - risen.y, "the share's fall")
 
 
-def side(meets: Callable[[Real], Vec], normal: Vec, reach: Real, shift: Real) -> Real:
-    """The light lost along one side: where a sample jumps, the next ones halve the gap to the last."""
+def walk_side(meets: Callable[[Real], Vec], normal: Vec, reach: Real, shift: Real) -> Walk:
+    """The walk along one side: where a sample jumps, the next ones halve the gap to the last."""
     walked = walk(normal)
     ahead, at, beyond, steps = Vec(0.0, 1.0, -1.0, 0.0), real(0.0), real(0.0), 0
     for _ in range(STEPS):
@@ -174,7 +197,7 @@ def side(meets: Callable[[Real], Vec], normal: Vec, reach: Real, shift: Real) ->
         else:
             visit("the gap closes from beyond" if search else "a step ahead")
             ahead, beyond = risen, distance
-    return end(step(walked, normal, ahead), normal)
+    return step(walked, normal, ahead)
 
 
 def noise(x: int, y: int) -> Vec:
@@ -197,20 +220,20 @@ def same_surface(near: Real, expected: Real) -> Real:
     return 1.0 / (1.0 + strayed * strayed)
 
 
-def upsample(occlusion: Callable[[int, int], tuple[Real, Real]], pixel: list[int], half_size: list[int],
-             near: Real) -> Real:
+def upsample(values: Callable[[int, int], tuple[Vec, Real]], pixel: list[int], half_size: list[int], near: Real,
+             open_value: Vec) -> Vec:
     base = [(c - 1) >> 1 for c in pixel]
     f = [0.5 * float((c - 1) & 1) for c in pixel]
-    total, weights = real(0.0), real(0.0)
+    total, weights = open_value * 0.0, real(0.0)
     low, high = real(NO_TEXEL), real(0.0)
     for i in range(4):
         corner = (i & 1, i >> 1)
         axis = [real(f[k] if corner[k] else 1.0 - f[k]) for k in range(2)]
         texel = [base[k] + corner[k] for k in range(2)]
         held = [min(max(texel[k], 0), half_size[k] - 1) for k in range(2)]
-        value, surface = occlusion(*held)
+        value, surface = values(*held)
         weight = axis[0] * axis[1] * same_surface(surface, near)
-        total = total + weight * value
+        total = total + value * weight
         weights = weights + weight
         if held != texel:
             visit("past the target's edge")
@@ -219,4 +242,4 @@ def upsample(occlusion: Callable[[int, int], tuple[Real, Real]], pixel: list[int
     slack = 0.5 * (high - low)
     met = same_surface(rmin(rmax(near, low - slack), high + slack), near)
     visit("a wire between the texels" if met.v < 0.1 else "a surface the texels lie on")
-    return (1.0 - met) + total / weights * met
+    return open_value * (1.0 - met) + total / weights * met

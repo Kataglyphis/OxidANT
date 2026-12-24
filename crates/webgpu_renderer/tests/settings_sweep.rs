@@ -156,6 +156,7 @@ fn corner() -> RendererSettings {
             glow: 0.9,
         },
         raster_path: RasterPath::Deferred,
+        bent_normals: true,
         fxaa: FxaaMode::Always,
         trace: TraceSettings {
             samples_per_pixel: 64,
@@ -208,6 +209,7 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
         bloom_strength: rng.unit(),
         ssao_strength: rng.unit(),
         ssao_radius: 0.1 + rng.unit() * 4.9,
+        bent_normals: rng.pick(&[false, true]),
         sun_angular_size: rng.pick(&[0.0, 0.53, 3.0, 10.0]),
         exposure_ev: rng.unit() * 4.0 - 2.0,
         auto_exposure: rng.pick(&[false, true]),

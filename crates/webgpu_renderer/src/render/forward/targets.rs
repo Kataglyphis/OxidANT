@@ -155,6 +155,7 @@ impl ForwardRenderer {
             fog: self.fog_is_shadowed(),
             bloom: lit && self.bloom_strength > 0.0,
             ssao: lit && (self.ssao_strength > 0.0 || self.contact_reach() > 0.0),
+            bent: self.frame_bent_normals(),
             exposure: lit,
             histogram: lit && self.auto_exposure,
             occlusion: !traced && culls && !self.primitives.is_empty(),

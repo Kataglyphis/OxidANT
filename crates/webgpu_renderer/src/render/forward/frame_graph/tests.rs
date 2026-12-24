@@ -20,6 +20,7 @@ fn maximal(mode: RenderMode, path: RasterPath) -> FrameConfig {
         fog: mode != RenderMode::PathTraced,
         bloom: true,
         ssao: true,
+        bent: true,
         exposure: true,
         histogram: true,
         occlusion: true,
@@ -54,8 +55,8 @@ fn every_config() -> Vec<FrameConfig> {
     for mode in RenderMode::ALL {
         for path in RasterPath::ALL {
             for &cloud in &clouds {
-                for flags in 0u8..=255 {
-                    let bit = |n: u8| flags & (1 << n) != 0;
+                for flags in 0u16..512 {
+                    let bit = |n: u16| flags & (1 << n) != 0;
                     configs.push(FrameConfig {
                         size: (640, 360),
                         output_size: (640, 360),
@@ -76,6 +77,7 @@ fn every_config() -> Vec<FrameConfig> {
                         temporal: bit(5),
                         fog: bit(6),
                         motion: bit(7),
+                        bent: bit(8),
                     });
                 }
             }
@@ -338,6 +340,9 @@ fn the_post_chain_allocates_only_the_targets_of_its_running_rows() {
         assert_eq!(has(Bloom) || has(BloomScratch), config.bloom, "{config:?}");
         assert_eq!(has(AmbientRaw) && has(Ambient), ssao, "{config:?}");
         assert_eq!(has(AmbientRaw) || has(Ambient), ssao, "{config:?}");
+        let bent = ssao && config.bent;
+        assert_eq!(has(HiddenWayRaw) && has(HiddenWay), bent, "{config:?}");
+        assert_eq!(has(HiddenWayRaw) || has(HiddenWay), bent, "{config:?}");
         // Only the forward path draws a depth for SSAO; the deferred one has the G-buffer's.
         let prepass = ssao && config.path == RasterPath::Forward;
         assert_eq!(has(PrepassDepth), prepass, "{config:?}");
@@ -402,6 +407,8 @@ fn a_deferred_frame_with_clouds_and_post_holds_two_fifths_of_the_old_target_memo
     for half in [false, true] {
         let mut config = maximal(RenderMode::Raster, RasterPath::Deferred);
         config.temporal = false;
+        // They came later.
+        config.bent = false;
         config.clouds = Some(CloudShape {
             half,
             noise: false,

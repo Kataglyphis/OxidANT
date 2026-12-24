@@ -16,6 +16,19 @@ struct TwoWalls : IGtaoTexels
     }
 };
 
+// Three values that differ, on the same walls.
+struct TwoWallsValues : IGtaoValues
+{
+    TwoWalls walls;
+
+    float3 value(int2 texel, out float nearness)
+    {
+        float2 held = walls.occlusion(texel);
+        nearness = held.y;
+        return float3(held.x, -held.x, held.x * held.x);
+    }
+};
+
 // A wall up to `foot` pixels away, then a floor towards the eye, out of reach after `fade`; `girth` pixels are a body.
 struct FloorSide : IGtaoSide
 {
@@ -127,4 +140,15 @@ void gtao_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(nearness);
     outputs.put(gtao_same_surface(nearness, walls.nearness));
     outputs.put(gtao_upsample(walls, pixel, size / 2, nearness));
+    outputs.put(gtao_visible_way(slice.normal, raised.x));
+    outputs.put(gtao_visible_way(other, raised.y));
+    outputs.put(float2(second[0].open, second[1].open));
+    outputs.put(second[0].way);
+    outputs.put(second[1].way);
+    outputs.put(gtao_end_way(met[0], slice.normal));
+    outputs.put(gtao_end_way(first[1], other));
+    outputs.put(gtao_end_way(gtao_walked(floorSide, slice.normal, reach, shift), slice.normal));
+    TwoWallsValues values;
+    values.walls = walls;
+    outputs.put(gtao_upsample_values(values, pixel, size / 2, nearness, float3(0.0, 0.5, 0.0)));
 }

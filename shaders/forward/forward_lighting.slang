@@ -36,6 +36,9 @@ struct IblParams
 // The share of the sun's light that reaches the fog, as fog_volume.slang fills it; a 1x1x1 stand-in while its reach is 0.
 [vk::binding(3, 2)] Texture3D<float4> fogVolume;
 
+// ssao.slang's second half-size target with bent normals: the way its hidden light came from in view space, nearness.
+[vk::binding(4, 2)] Texture2D<float4> hiddenWayTex;
+
 // One group for the lights and their tile grid: WebGPU allows 4 bind groups (maxBindGroups), so no group 4.
 [vk::binding(0, 3)] StructuredBuffer<float4> punctualLights;
 [vk::binding(1, 3)] StructuredBuffer<uint2> tileLightGrid;
@@ -202,14 +205,38 @@ float frame_occlusion(float4 fragCoord, bool blended)
     return screen_space_occlusion(occlusion, frame.ambient_occlusion.x, blended);
 }
 
+struct ForwardWayTexels : IGtaoValues
+{
+    float3 value(int2 texel, out float nearness)
+    {
+        float4 held = hiddenWayTex.Load(int3(texel, 0));
+        nearness = held.w;
+        return held.xyz;
+    }
+};
+
+// Where the sky's diffuse light on the fragment comes from, as far as the image shows; `n` itself without bent normals.
+float3 frame_bent_normal(float4 fragCoord, float3 n, bool blended)
+{
+    if (frame.view_right.w <= 0.5 || blended) return n;
+    uint w, h;
+    hiddenWayTex.GetDimensions(w, h);
+    ForwardWayTexels texels;
+    float nearness = gtao_nearness(fragCoord.z, frame.ambient_occlusion.y);
+    float3 way = gtao_upsample_values(texels, int2(fragCoord.xy), int2(int(w), int(h)), nearness, float3(0.0));
+    way = frame.view_right.xyz * way.x + frame.view_up.xyz * way.y + frame.view_back.xyz * way.z;
+    return bent_normal(n, way * saturate(frame.ambient_occlusion.x));
+}
+
 // The ambient term from the baked environment, or from the analytic sky and the surface's energy without one.
-float3 ibl_ambient(SurfacePoint s, float3 v, float4 reflectance, float2 surfaceEnergy, float screenOcclusion)
+float3 ibl_ambient(SurfacePoint s, float3 v, float4 reflectance, float2 surfaceEnergy, float4 fragCoord, bool blended)
 {
     ForwardAmbientMaps maps;
     ForwardSkyVisibility volume;
+    float screenOcclusion = frame_occlusion(fragCoord, blended);
     float3 ambient = layered_ambient(maps, iblParams.enabled_maxmip_intensity.x > 0.5, iblParams.enabled_maxmip_intensity.w,
         iblParams.ground.rgb, volume, iblParams.seen, s.position, s.n, v, s.albedo, s.metallic, s.roughness, reflectance,
-        surfaceEnergy, s.layers);
+        surfaceEnergy, s.layers, frame_bent_normal(fragCoord, s.n, blended));
     return frame.light_dir_ambient.w * s.occlusion * screenOcclusion * frame_cloud_ambient(s.position, s.n) * ambient;
 }
 
@@ -237,7 +264,7 @@ float3 shade_surface(SurfacePoint s, float4 fragCoord, bool blended)
 
     float3 punctual =
         punctual_lighting(s.position, s.n, v, s.albedo, s.metallic, s.roughness, reflectance, energy, layers, fragCoord);
-    float3 ambient = ibl_ambient(s, v, reflectance, energy, frame_occlusion(fragCoord, blended));
+    float3 ambient = ibl_ambient(s, v, reflectance, energy, fragCoord, blended);
     return surface_lighting(directLight, visibility, frame.shadow_params.z, punctual, ambient,
         s.emissive * coat_transmission(layers));
 }

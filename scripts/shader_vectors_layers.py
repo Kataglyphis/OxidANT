@@ -59,17 +59,17 @@ def evaluate_layered_brdf(i: Values) -> dict[str, list[float]]:
     }
 
 
-def ambient_layers(i: Values, s: sm.Surface) -> sm.Vec:
+def ambient_layers(i: Values, s: sm.Surface, bent: sm.Vec | None = None) -> sm.Vec:
     """layered_ambient over ambient_test.slang's EchoMaps, SlopedVolume and grid."""
     layers, energy = la.layers_toward(layers_of(i), s.n, s.v, s.roughness)
 
-    def sky(of: sm.Surface, energy: sm.Vec, mirror: sm.Vec) -> tuple[sm.Vec, sm.Vec, sm.Vec]:
+    def sky(of: sm.Surface, energy: sm.Vec, mirror: sm.Vec, about: sm.Vec) -> tuple[sm.Vec, sm.Vec, sm.Vec]:
         around, aside = (sv.cube_seen(sm.Vec(*i["volume"]), sm.Vec(1.0, 0.5, -2.0), n, of.v, of.roughness) for n in (of.n, mirror))
         seen = (around[0], aside[1])
         return sl.sky_light(of, sm.reflect(-of.v, mirror), word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]),
-                            energy, seen)
+                            energy, seen, about)
 
-    return la.layered_ambient(s, energy, layers, sky)
+    return la.layered_ambient(s, energy, layers, sky, bent)
 
 
 def ambient_cases(lit: list[float]) -> list[tuple[str, Values]]:
@@ -229,3 +229,29 @@ MODULES = [
         "no layers", "coat lobe", "base lobe", "cosine lobe", "sheen lobe", "a weak lobe's floor", "a lobe that is not there",
         "the path ends below a surface", "view along the normal", "a pair skips a dimension"}),
 ]
+
+
+def bent_light(i: Values, s: sm.Surface) -> dict[str, list[float]]:
+    bent = la.bent_normal(s.n, sm.vec3(i["way"]))
+    return {
+        "bent_normal": flat(bent),
+        "layered_ambient.bent": flat(ambient_layers(i, s, bent)),
+    }
+
+
+def bent_cases() -> list[tuple[str, Values]]:
+    # Half the sky, behind a wall towards +X over a floor: 1/3 along the normal and 2/(3 pi) along the wall's side.
+    wall = {"way": [0.21220659, 0.33333334, 0.0]}
+    return [
+        ("nothing hidden: the normal itself", {"way": [0.0, 0.0, 0.0]}),
+        ("a wall bends the way off it", {**wall, "v": [0.0, 1.0, 0.0]}),
+        ("everything hidden still leaves a way", {"way": [0.0, 0.6666667, 0.0]}),
+        ("noise bends the way under the surface", {"way": [0.5, 0.9, 0.0]}),
+        ("a tilted wall between a floor and a ceiling", {
+            "n": unit(0.9, 0.1, -0.4), "v": unit(0.6, -0.2, 0.2), "way": [0.2, 0.15, -0.1]}),
+        ("baked maps are read along the bent way", {**wall, "baked": [1], "v": unit(0.2, 0.5, 0.8)}),
+        ("a coat keeps its own normal", {
+            **wall, "baked": [1], "n": unit(0.4, 0.8, 0.0), "lobes": [1.0, 0.2, 0.0, 0.0]}),
+        ("a sheen and brushed metal in a corner", {
+            **wall, "metallic": [1.0], "roughness": [0.3], "lobes": [0.0, 0.0, 0.9, 0.4], "sheen": [0.3, 0.5, 0.9, 0.9]}),
+    ]

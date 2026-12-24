@@ -335,6 +335,12 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             Some("How far away an occluder still darkens a surface, in scene units"),
             |ui| ui.add(FillSlider::new(&mut settings.ssao_radius, 0.1..=5.0).decimals(2)),
         );
+        property_row(
+            ui,
+            "Bent normals",
+            Some("Takes the sky's diffuse light from where SSAO finds it open, not from about the normal"),
+            |ui| toggle(ui, &mut settings.bent_normals),
+        );
     });
     exposure(ui, settings, cx.stats.adapted_ev);
     let mut tonemapper = Tonemapper::ALL

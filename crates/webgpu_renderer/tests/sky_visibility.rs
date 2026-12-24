@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, Vec3Swizzles};
 use kataglyphis_webgpu_renderer::render::forward::RasterPath;
 use kataglyphis_webgpu_renderer::render::fxaa::FxaaMode;
 use kataglyphis_webgpu_renderer::render::ibl::half_to_f32;
@@ -185,4 +185,100 @@ fn the_shader_knows_the_grounds_albedo() {
     let slang = include_str!("../../../shaders/common/sky_visibility.slang");
     let albedo = kataglyphis_render_core::atmosphere::GROUND_ALBEDO;
     assert!(slang.contains(&format!("static const float SKY_GROUND_ALBEDO = {albedo};")));
+}
+
+/// The faces of the box from `low` to `high` whose outsides show.
+fn block(low: Vec3, high: Vec3) -> Vec<CpuPrimitive> {
+    let (centre, half) = ((low + high) * 0.5, (high - low) * 0.5);
+    [Vec3::X, Vec3::Y, Vec3::Z]
+        .into_iter()
+        .flat_map(|axis| {
+            let (u, v) = (axis.yzx() * half, axis.zxy() * half);
+            [axis, -axis].map(|normal| face(centre + normal * half, normal, u, v))
+        })
+        .collect()
+}
+
+/// The courtyard with a crate on its floor and a balcony: feet, corners and an underside that SSAO reaches.
+fn furnished(roughness: f32, metallic: f32) -> CpuScene {
+    let mut scene = courtyard();
+    scene
+        .primitives
+        .extend(block(Vec3::new(-0.6, 0.0, -0.9), Vec3::new(0.2, 0.7, -0.1)));
+    scene.primitives.extend(block(
+        Vec3::new(-2.0, 1.0, -2.0),
+        Vec3::new(2.0, 1.15, -1.4),
+    ));
+    for primitive in &mut scene.primitives {
+        primitive.material.roughness_factor = roughness;
+        primitive.material.metallic_factor = metallic;
+    }
+    scene
+}
+
+/// `scene` from two sides on the deferred path, each view with what the path tracer finds there.
+fn beside_the_path_tracer(
+    gpu: &GpuContext,
+    scene: &CpuScene,
+    mut check: impl FnMut(usize, &mut ForwardRenderer, &OrbitCamera, &[f32]),
+) {
+    let mut renderer = sky_lit(gpu, scene);
+    renderer.raster_path = RasterPath::Deferred;
+    renderer.trace_settings.samples_per_pixel = 16;
+    let patience = Duration::from_secs(120);
+    assert!(renderer.tracer_mut().finish_build(gpu, patience));
+    assert!(renderer.finish_sky_visibility(gpu, patience));
+    for (view, (yaw_deg, pitch_deg)) in [(60.0, 35.0), (110.0, 15.0)].into_iter().enumerate() {
+        let camera = OrbitCamera {
+            target: Vec3::new(0.0, 0.5, -0.8),
+            radius: 2.4,
+            yaw_deg,
+            pitch_deg,
+            ..OrbitCamera::default()
+        };
+        renderer.render_mode = RenderMode::PathTraced;
+        renderer.reset_accumulation();
+        let mut traced = Vec::new();
+        for _ in 0..16 {
+            traced = radiance(&mut renderer, gpu, &camera);
+        }
+        renderer.render_mode = RenderMode::Raster;
+        check(view, &mut renderer, &camera, &traced);
+    }
+}
+
+/// SSAO with and without bent normals, both over the baked sky visibility: no surface strays further from the path tracer
+/// with them, and what scatters the sky's light comes closer. A metal has no diffuse light to bend.
+#[test]
+fn bent_normals_bring_the_diffuse_light_closer_to_the_path_tracer() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let mut strayed = Vec::new();
+    for (name, roughness, metallic) in [
+        ("plaster", 1.0, 0.0),
+        ("varnish", 0.4, 0.0),
+        ("steel", 0.2, 1.0),
+    ] {
+        let scene = furnished(roughness, metallic);
+        beside_the_path_tracer(&gpu, &scene, |view, renderer, camera, traced| {
+            for strength in [0.7, 1.0] {
+                renderer.ssao_strength = strength;
+                let [plain, bent] = [false, true].map(|bent| {
+                    renderer.bent_normals = bent;
+                    let found = radiance(renderer, &gpu, camera);
+                    (rms(&found, traced), mean(&found) - mean(traced))
+                });
+                let case = format!(
+                    "{name}, view {view}, SSAO {strength}: off (rms, mean) {plain:.5?}, bent {bent:.5?}"
+                );
+                eprintln!("{case}, traced {:.4}", mean(traced));
+                let closer = bent.0 < plain.0 || (metallic == 1.0 && bent == plain);
+                if !closer {
+                    strayed.push(case);
+                }
+            }
+        });
+    }
+    assert!(strayed.is_empty(), "{strayed:#?}");
 }

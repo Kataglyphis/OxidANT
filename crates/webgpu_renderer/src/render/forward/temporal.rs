@@ -29,8 +29,8 @@ struct Drawn {
     /// A fingerprint of the punctual lights.
     lights: u64,
     shadows: ShadowSettings,
-    /// SSAO's strength and radius.
-    occlusion: (f32, f32),
+    /// SSAO's strength and radius, and whether it bends normals.
+    occlusion: (f32, f32, bool),
     /// `None` without clouds; the parameters move with the wind.
     clouds: Option<(CloudSettings, CloudParams)>,
     fog: FogSettings,
@@ -147,7 +147,7 @@ impl ForwardRenderer {
             sky: (self.sky.generation(), self.sky_mode() as u32),
             lights: self.lights.fingerprint(),
             shadows: self.shadows,
-            occlusion: (self.ssao_strength, self.ssao_radius),
+            occlusion: (self.ssao_strength, self.ssao_radius, self.bent_normals),
             clouds: clouds
                 .enabled
                 .then(|| (clouds, clouds.params_at(self.cloud_time_seconds))),
@@ -195,7 +195,7 @@ mod tests {
         crate::load_gltf(&path).expect("moving_parts.gltf must load")
     }
 
-    const EDITS: [Edit; 22] = [
+    const EDITS: [Edit; 23] = [
         ("the raster path", |r, _| {
             r.raster_path = RasterPath::Deferred;
         }),
@@ -220,6 +220,7 @@ mod tests {
         ("the shadows", |r, _| r.shadows.strength = 0.5),
         ("SSAO's strength", |r, _| r.ssao_strength = 0.2),
         ("SSAO's radius", |r, _| r.ssao_radius = 1.5),
+        ("the bent normals", |r, _| r.bent_normals = !r.bent_normals),
         ("the clouds", |r, _| r.clouds.enabled = true),
         ("the wind", |r, _| r.cloud_time_seconds = 90.0),
         ("the clouds' march", |r, _| r.clouds.march_steps = 7),

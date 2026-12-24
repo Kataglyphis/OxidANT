@@ -130,6 +130,8 @@ pub(super) struct FrameConfig {
     pub(super) fog: bool,
     pub(super) bloom: bool,
     pub(super) ssao: bool,
+    /// SSAO also finds where the hidden light came from; read only with `ssao`.
+    pub(super) bent: bool,
     /// The exposure is reduced for bloom and the tonemap; a debug view reads none, and leaves it as it was.
     pub(super) exposure: bool,
     /// Auto exposure builds the histogram; manual exposure only reduces.
@@ -291,7 +293,11 @@ fn raster_rows(config: &FrameConfig) -> Vec<Row> {
     rows.extend(fog_row(config));
     let air = air_reads(config);
     // SSAO scales the ambient light only, so its occlusion exists before the pass that lights the scene.
-    let ambient: &[Resource] = if config.ssao { &[Ambient] } else { &[] };
+    let (ambient, raw): (&[Resource], &[Resource]) = match (config.ssao, config.bent) {
+        (false, _) => (&[], &[]),
+        (true, false) => (&[Ambient], &[AmbientRaw]),
+        (true, true) => (&[Ambient, HiddenWay], &[AmbientRaw, HiddenWayRaw]),
+    };
     if config.path == RasterPath::Deferred {
         let gbuffer = [
             GBufferNormal,
@@ -305,14 +311,14 @@ fn raster_rows(config: &FrameConfig) -> Vec<Row> {
             [&gbuffer[..], &[Depth]].concat(),
         ));
         if config.ssao {
-            rows.push((FramePass::Ssao, vec![Depth], vec![AmbientRaw, Ambient]));
+            rows.push((FramePass::Ssao, vec![Depth], [raw, ambient].concat()));
         }
         let reads = [&gbuffer[..], &[Depth, ShadowMap, DrawArgs], ambient, &air].concat();
         rows.push((FramePass::DeferredLighting, reads, vec![HdrColor]));
     } else {
         if config.ssao {
             // Its own depth prepass: the forward pass shades as it draws, before any depth of its own exists.
-            let writes = vec![PrepassDepth, AmbientRaw, Ambient];
+            let writes = [&[PrepassDepth][..], raw, ambient].concat();
             rows.push((FramePass::Ssao, vec![DrawArgs], writes));
         }
         let writes = vec![HdrMsaa, HdrColor, DepthMsaa];
@@ -437,7 +443,7 @@ fn declare_resources(graph: &mut FrameGraph<'_>, config: &FrameConfig) {
 pub(super) fn transient_targets(
     (size, picture_size, output_size): ((u32, u32), (u32, u32), (u32, u32)),
     output: wgpu::TextureFormat,
-) -> [(Resource, TextureDesc); 20] {
+) -> [(Resource, TextureDesc); 22] {
     use wgpu::TextureUsages as U;
     let sampled = U::RENDER_ATTACHMENT | U::TEXTURE_BINDING;
     // One usage for every single-sample colour target, so a G-buffer target and the clouds can share a texture.
@@ -480,6 +486,8 @@ pub(super) fn transient_targets(
         (BloomScratch, half_of(picture_size, HDR_FORMAT, read_back)),
         (AmbientRaw, half_of(size, AO_FORMAT, sampled)),
         (Ambient, half_of(size, AO_FORMAT, sampled)),
+        (HiddenWayRaw, half_of(size, AO_FORMAT, sampled)),
+        (HiddenWay, half_of(size, AO_FORMAT, sampled)),
         (PrepassDepth, target(DEPTH_FORMAT, 1, sampled)),
         (Motion, target(MOTION_FORMAT, 1, sampled)),
         (MotionDepth, target(DEPTH_FORMAT, 1, sampled)),

@@ -157,6 +157,8 @@ pub struct ForwardRenderer {
     pub ssao_strength: f32,
     /// How far away an occluder still darkens a surface, in scene units.
     pub ssao_radius: f32,
+    /// Light comes from where SSAO finds the sky open, by its mean way and a cone about it, in place of the normal.
+    pub bent_normals: bool,
     /// Exposure in EV stops (0 = neutral).
     pub exposure_ev: f32,
     /// Drive exposure from the scene histogram instead of `exposure_ev`.
@@ -274,6 +276,7 @@ impl ForwardRenderer {
             color_table_strength: 1.0,
             ssao_strength: 0.7,
             ssao_radius: 0.6,
+            bent_normals: false,
             exposure_ev: 0.0,
             auto_exposure: false,
             auto_exposure_speed: 3.0,

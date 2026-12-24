@@ -44,9 +44,13 @@ struct FrameUniforms {
     fog: FogParams,
     /// x: the debug view's value, y: how far the depth view reaches.
     debug_view: [f32; 4],
+    /// The view's axes in the world; w: 1 with bent normals.
+    view_right: [f32; 4],
+    view_up: [f32; 4],
+    view_back: [f32; 4],
 }
 
-/// Group 2 of the forward and shadow layouts: the per-frame uniforms, SSAO's occlusion, the cloud-shadow map and the fog's
+/// Group 2 of the forward and shadow layouts: the per-frame uniforms, SSAO's targets, the cloud-shadow map, the fog's
 /// volume.
 pub(super) struct FrameBinding {
     /// Read only to build the forward and shadow pipeline layouts.
@@ -74,6 +78,7 @@ impl FrameBinding {
                     wgpu::TextureViewDimension::D3,
                     false,
                 ),
+                bind_layout::texture_2d(4, wgpu::ShaderStages::FRAGMENT, true),
             ],
         });
         let uniform_buffer = buffer_desc::uniform(
@@ -91,7 +96,7 @@ impl FrameBinding {
             device,
             &layout,
             &uniform_buffer,
-            [&no_occlusion, &no_cloud_shadow, fog],
+            [&no_occlusion, &no_cloud_shadow, fog, &no_occlusion],
         );
         Self {
             layout,
@@ -101,12 +106,12 @@ impl FrameBinding {
         }
     }
 
-    /// Binds `occlusion`, the pool's this frame, or the placeholder on a frame without SSAO, the cloud-shadow map and the fog's
-    /// volume.
+    /// Binds SSAO's `occlusion` and hidden `way`, the pool's this frame, or the placeholder for either, the cloud-shadow
+    /// map and the fog's volume.
     pub(super) fn bind_inputs(
         &mut self,
         device: &wgpu::Device,
-        occlusion: Option<&wgpu::TextureView>,
+        [occlusion, way]: [Option<&wgpu::TextureView>; 2],
         cloud_shadow: &wgpu::TextureView,
         fog: &wgpu::TextureView,
     ) {
@@ -114,7 +119,12 @@ impl FrameBinding {
             device,
             &self.layout,
             &self.uniform_buffer,
-            [occlusion.unwrap_or(&self.no_occlusion), cloud_shadow, fog],
+            [
+                occlusion.unwrap_or(&self.no_occlusion),
+                cloud_shadow,
+                fog,
+                way.unwrap_or(&self.no_occlusion),
+            ],
         );
     }
 }
@@ -123,7 +133,7 @@ fn frame_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     uniform_buffer: &wgpu::Buffer,
-    [occlusion, cloud_shadow, fog]: [&wgpu::TextureView; 3],
+    [occlusion, cloud_shadow, fog, way]: [&wgpu::TextureView; 4],
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("frame_bind_group"),
@@ -144,6 +154,10 @@ fn frame_bind_group(
             wgpu::BindGroupEntry {
                 binding: 3,
                 resource: wgpu::BindingResource::TextureView(fog),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(way),
             },
         ],
     })
@@ -274,6 +288,8 @@ impl ForwardRenderer {
         } else {
             0.0
         };
+        let bent = f32::from(u8::from(self.frame_bent_normals()));
+        let axis = |row: usize| view.view.row(row).truncate();
         let frame_uniforms = FrameUniforms {
             view_proj: view.view_proj.to_cols_array_2d(),
             light_space: cascades[0].to_cols_array_2d(),
@@ -306,6 +322,9 @@ impl ForwardRenderer {
             cloud_params: self.clouds.params_at(self.cloud_time_seconds),
             fog: view.fog,
             debug_view: self.debug_uniforms(view),
+            view_right: axis(0).extend(bent).to_array(),
+            view_up: axis(1).extend(0.0).to_array(),
+            view_back: axis(2).extend(0.0).to_array(),
         };
         gpu.queue.write_buffer(
             &self.frame.uniform_buffer,
@@ -386,7 +405,10 @@ mod wgsl_layout {
                 cloud_shadow_gate,
                 cloud_params,
                 fog,
-                debug_view
+                debug_view,
+                view_right,
+                view_up,
+                view_back
             }),
             &wgsl("forward.wgsl"),
             "FrameUniforms_std140_0",

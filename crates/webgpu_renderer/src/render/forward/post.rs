@@ -106,12 +106,15 @@ impl ForwardRenderer {
                 depth,
                 raw,
                 blurred,
+                way: targets
+                    .get(Resource::HiddenWayRaw)
+                    .zip(targets.get(Resource::HiddenWay)),
             });
         post.ssao.bind(&gpu.device, ssao);
-        let occlusion = targets.get(Resource::Ambient);
+        let (occlusion, way) = (Resource::Ambient, Resource::HiddenWay);
         self.frame.bind_inputs(
             &gpu.device,
-            occlusion,
+            [targets.get(occlusion), targets.get(way)],
             self.cloud_pass.shadow_view(),
             self.fog_pass.view(),
         );
@@ -147,6 +150,11 @@ impl ForwardRenderer {
         } else {
             self.ssao_strength.max(0.0)
         }
+    }
+
+    /// Whether this frame's sky light comes by SSAO's bent normals.
+    pub(super) fn frame_bent_normals(&self) -> bool {
+        self.bent_normals && self.frame_ssao_strength() > 0.0
     }
 
     /// How far off a contact shadow's caster may stand this frame, in scene units; 0 without them and on a traced frame.

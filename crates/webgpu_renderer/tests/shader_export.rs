@@ -283,7 +283,16 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
         "bloom",
         &["vs_main", "fs_brightpass", "fs_blur_h", "fs_blur_v"],
     ),
-    ("ssao", &["vs_main", "fs_ssao", "fs_blur"]),
+    (
+        "ssao",
+        &[
+            "vs_main",
+            "fs_ssao",
+            "fs_blur",
+            "fs_ssao_bent",
+            "fs_blur_bent",
+        ],
+    ),
     ("taa", &["vs_main", "fs_main", "fs_clouds"]),
     ("motion", &["vs_main", "fs_main"]),
     (

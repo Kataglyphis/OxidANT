@@ -234,6 +234,23 @@
       ]
     },
     {
+      "_comment": "SSAO with bent normals, for Rust/WebGPU alone so far.",
+      "file": "ssao/ssao.slang",
+      "entry": "fs_ssao_bent",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "ssao/ssao.slang",
+      "entry": "fs_blur_bent",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
       "_comment": "Temporal anti-aliasing in both renderers; the SPIR-V is BeschleunigerBallett's. fs_clouds composites the clouds first.",
       "file": "taa/taa.slang",
       "entry": "vs_main",
