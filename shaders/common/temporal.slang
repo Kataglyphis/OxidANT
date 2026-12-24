@@ -13,8 +13,7 @@ static const float TEMPORAL_REFUSED = 0.1;
 static const float TEMPORAL_TENSION = 0.6;
 // What the motion picture is cleared to, far past any motion: the camera alone moved what a pixel shows.
 static const float TEMPORAL_UNMOVED = 64.0;
-// How far behind the nearest surface around a pixel, as a share of its distance, a moved one still carries the pixel: a
-// multisampled depth holds a rim that no motion was drawn for.
+// How far behind the nearest surface around it a pixel still moves with that one, as a share of its distance: a MSAA rim.
 static const float TEMPORAL_RIM = 0.05;
 
 // One frame for the resolve: render_core::temporal::Resolve, and the display's exposure.
