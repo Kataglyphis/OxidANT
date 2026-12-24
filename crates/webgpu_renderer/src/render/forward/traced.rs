@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
+use kataglyphis_render_core::denoise::PICTURES;
 use kataglyphis_render_core::path_target::frame_samples;
 
 use super::frame::FrameView;
