@@ -1,3 +1,6 @@
+#[cfg(any(target_os = "linux", target_os = "android", windows))]
+mod adapters;
+mod devices;
 mod model_lock;
 mod model_says;
 mod model_utils;
@@ -5,6 +8,11 @@ mod model_utils;
 pub use kataglyphis_vision_core::{postprocess, preprocess};
 
 mod tract_backend;
+
+pub use devices::{
+    engine_device, known_device, ort_devices, probe_devices, probed_devices, DeviceKind,
+    DeviceProbe, AUTO,
+};
 
 #[cfg(any(target_os = "linux", target_os = "android", windows))]
 mod cuda_probe;
@@ -96,44 +104,6 @@ fn default_model_path() -> String {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let root = manifest.ancestors().nth(2).unwrap_or(manifest);
     model_under(root).to_string_lossy().to_string()
-}
-
-/// A device [`probe_devices`] tried; `error` is `None` when it loaded.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeviceProbe {
-    /// A `KATAGLYPHIS_ORT_DEVICE` name: `cpu`, `cuda`, `migraphx`, `directml`, `xnnpack` or `dnnl`.
-    pub name: &'static str,
-    pub error: Option<String>,
-}
-
-/// The ORT devices this target registers, `cpu` first; none where no chain ORT exists.
-pub fn ort_devices() -> &'static [&'static str] {
-    #[cfg(any(target_os = "linux", target_os = "android", windows))]
-    {
-        ort_backend::NAMED
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
-    {
-        &[]
-    }
-}
-
-/// Runs one kernel on each of [`ort_devices`], loading no model; seconds with a GPU stack, so never on a start path.
-pub fn probe_devices() -> Vec<DeviceProbe> {
-    #[cfg(any(target_os = "linux", target_os = "android", windows))]
-    {
-        ort_backend::probe()
-            .into_iter()
-            .map(|(name, result)| DeviceProbe {
-                name,
-                error: result.err().map(|e| format!("{e:#}")),
-            })
-            .collect()
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
-    {
-        Vec::new()
-    }
 }
 
 enum Backend {

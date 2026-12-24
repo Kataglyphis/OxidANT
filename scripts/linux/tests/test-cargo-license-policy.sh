@@ -78,7 +78,7 @@ def entry(name):
 if sys.argv[2] == "drop":
     packages.pop(entry("accesskit"))
 elif sys.argv[2] == "digest":
-    packages[entry("simd_helpers")]["files"][0]["sha256"] = "0" * 64
+    packages[entry("clipboard-win")]["files"][0]["sha256"] = "0" * 64
 elif sys.argv[2] == "unreviewed":
     packages[entry("unicode-ident")].pop("reviewed_expression")
 elif sys.argv[2] == "orphan":
