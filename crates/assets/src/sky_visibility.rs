@@ -499,8 +499,12 @@ impl Surface {
         let albedo = luminance(color) * texture.unwrap_or(1.0);
         Self {
             two_sided,
-            // `max` first: it turns a NaN into 0.
-            albedo: albedo.max(0.0).min(MAX_ALBEDO),
+            // Not `clamp`, which would pass a NaN on.
+            albedo: if albedo > 0.0 {
+                albedo.min(MAX_ALBEDO)
+            } else {
+                0.0
+            },
         }
     }
 }
