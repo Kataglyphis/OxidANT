@@ -13,6 +13,7 @@ struct MottledWall : IDenoiseTexels
     float3 normal_near;
     float3 normal_far;
     float2 distances;
+    float2 wholes;
     DenoiseLight tone;
     float ripple;
 
@@ -29,6 +30,7 @@ struct MottledWall : IDenoiseTexels
         o.distance = near ? distances.x : distances.y;
         o.position = float3(0.02 * float(pixel.x), 0.02 * float(pixel.y), -o.distance);
         o.hit = pixel.y >= sky;
+        o.whole = near ? wholes.x : wholes.y;
         return o;
     }
 
@@ -86,6 +88,7 @@ void denoise_test_main(uint3 tid : SV_DispatchThreadID)
     now.normal_near = inputs.f32x3();
     now.normal_far = inputs.f32x3();
     now.distances = inputs.f32x2();
+    now.wholes = inputs.f32x2();
     now.ripple = inputs.f32();
     now.tone = light_input(inputs);
     MottledWall last = now;
@@ -139,11 +142,14 @@ void denoise_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(denoise_mean_variance(moments, now.tone.samples));
     DenoiseSurface here = now.surface(pixel);
     outputs.put(denoise_same_surface(here, now.surface(other)));
+    outputs.put(denoise_on_plane(here.position, now.surface(other).position, now.surface(other).normal, here.distance) ? 1u : 0u);
+    outputs.put(denoise_whole(now.normal_near * now.wholes.x));
     outputs.put(denoise_same_light(now.tone.light.x, last.tone.light.x, now.tone.variance));
     put_light(outputs, denoise_joined(now.tone, last.tone));
     put_light(outputs, denoise_before(last, place, here));
     outputs.put(denoise_spread(now, pixel));
     outputs.put(denoise_steadied(now, pixel));
     put_light(outputs, denoise_filtered(now, pixel, apart));
+    put_light(outputs, denoise_settled(now, last, pixel));
     put_light(outputs, denoise_begun(now, pixel, moments, last, place, has_last));
 }

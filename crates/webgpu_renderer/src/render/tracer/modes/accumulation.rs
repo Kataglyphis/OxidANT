@@ -67,10 +67,13 @@ impl Accumulation {
     /// Opens a frame under `key` and returns the samples it adds to: none after a change or a reset.
     pub fn begin(&mut self, key: AccumulationKey) -> u64 {
         if self.key != Some(key) {
-            let only_the_camera = self
-                .key
-                .is_some_and(|last| last.differs_by_the_camera(&key));
-            self.view.start(key.view_proj, only_the_camera);
+            // A mean without a sample drew nothing that could go on.
+            let only_the_camera = self.samples > 0
+                && self
+                    .key
+                    .is_some_and(|last| last.differs_by_the_camera(&key));
+            self.view
+                .start(key.view_proj, only_the_camera, self.samples);
             self.key = Some(key);
             self.samples = 0;
         }
@@ -255,10 +258,12 @@ mod tests {
         let last_view_after = |edit: fn(&mut AccumulationKey)| {
             let mut accumulation = Accumulation::default();
             accumulation.begin(key());
+            accumulation.add(8);
             let mut changed = key();
             edit(&mut changed);
             accumulation.begin(changed);
-            accumulation.view().uniforms((1, 1), 0, 0).last[0]
+            let view = accumulation.view();
+            (view.uniforms((1, 1), 0, 0).last[0], view.stream())
         };
         let moved = |k: &mut AccumulationKey| {
             k.view_proj = Mat4::from_translation(Vec3::X);
@@ -266,10 +271,21 @@ mod tests {
             k.fog.eye[0] += 1.0;
             k.fog.axis[2] -= 0.1;
         };
-        assert_eq!(last_view_after(moved), 1);
-        assert_eq!(last_view_after(|k| k.light_dir.z += 0.01), 0);
-        assert_eq!(last_view_after(|k| k.scene += 1), 0);
-        assert_eq!(last_view_after(|k| k.fog.air[0] = 0.1), 0);
+        assert_eq!(last_view_after(moved), (1, 9), "other numbers go on");
+        assert_eq!(last_view_after(|k| k.light_dir.z += 0.01), (0, 1));
+        assert_eq!(last_view_after(|k| k.scene += 1), (0, 1));
+        assert_eq!(last_view_after(|k| k.fog.air[0] = 0.1), (0, 1));
+    }
+
+    #[test]
+    fn a_view_that_drew_nothing_is_not_kept() {
+        let mut accumulation = Accumulation::default();
+        accumulation.begin(key());
+        accumulation.begin(AccumulationKey {
+            view_proj: Mat4::from_translation(Vec3::X),
+            ..key()
+        });
+        assert_eq!(accumulation.view().uniforms((1, 1), 0, 0).last[0], 0);
     }
 
     #[test]

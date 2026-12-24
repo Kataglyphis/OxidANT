@@ -22,7 +22,7 @@ WEIGHED = (1e-5, 1e-3)
 # Half a step of a half float's mantissa, squared where a deviation carries it, and of the octahedron's 12 bits.
 HALF = (1e-6, 2e-3)
 OCTAHEDRAL = (1.5e-3, 0.0)
-GEOMETRY = "extent:2/i32 edge/i32 sky/i32 normal_near:3 normal_far:3 distances:2 ripple"
+GEOMETRY = "extent:2/i32 edge/i32 sky/i32 normal_near:3 normal_far:3 distances:2 wholes:2 ripple"
 LIGHTS = "light:3 variance samples last_light:3 last_variance last_samples"
 PLACES = "pixel:2/i32 other:2/i32 place:2 apart/i32 moments:2 has_last/u32"
 VIEWS = "world0:4 world1:4 world2:4 world3:4 clip0:4 clip1:4 clip2:4 clip3:4 ndc:2 depth position:3"
@@ -41,14 +41,14 @@ def evaluate_denoise(i: Values) -> dict[str, list[float]]:
     extent = [int(c) for c in i["extent"]]
     normal = sm.vec3(i["normal_near"])
     now = sd.Wall(extent, word(i, "edge"), word(i, "sky"), normal, sm.vec3(i["normal_far"]), sm.Vec(*i["distances"]),
-                  light(i), one(i, "ripple"))
+                  sm.Vec(*i["wholes"]), light(i), one(i, "ripple"))
     last = sd.replace(now, tone=light(i, "last_"))
     x, y = (int(c) for c in i["pixel"])
     other = (int(c) for c in i["other"])
     place, moments = sm.Vec(*i["place"]), sm.Vec(*i["moments"])
     world, clip = ([sm.Vec(*i[f"{name}{k}"]) for k in range(4)] for name in ("world", "clip"))
     seen = sd.surface(world, sm.Vec(*i["ndc"]), one(i, "depth"), normal)
-    here = now.surface(x, y)
+    here, there = now.surface(x, y), now.surface(*other)
     albedo = sm.vec3(i["albedo"])
     guide = sd.added([sm.Vec(0.0, 0.0, 0.0, 0.0)] * 2, now.tone.light, albedo, normal)
     averaged = sd.averaged(guide, last.tone.samples, sd.added(guide, last.tone.light, sm.vec3(i["reflectance"]), now.normal_far), 2.0)
@@ -71,13 +71,16 @@ def evaluate_denoise(i: Values) -> dict[str, list[float]]:
         "denoise_no_guide": [0.0] * 4,
         "denoise_shown": flat(sd.shown(last.tone.light, one(i, "depth"), albedo, now.tone.light)),
         "denoise_mean_variance": flat(sd.mean_variance(moments, now.tone.samples)),
-        "denoise_same_surface": flat(sd.same_surface(here, now.surface(*other))),
+        "denoise_same_surface": flat(sd.same_surface(here, there)),
+        "denoise_on_plane": flat(sd.on_plane(here.position, there.position, there.normal, here.distance)),
+        "denoise_whole": flat(sd.whole(normal * now.wholes.x)),
         "denoise_same_light": flat(sd.same_light(now.tone.light.x, last.tone.light.x, now.tone.variance)),
         "denoise_joined": flat_light(sd.joined(now.tone, last.tone)),
         "denoise_before": flat_light(sd.before(last, place, here)),
         "denoise_spread": flat(sd.spread(now, x, y)),
         "denoise_steadied": flat(sd.steadied(now, x, y)),
         "denoise_filtered": flat_light(sd.filtered(now, x, y, word(i, "apart"))),
+        "denoise_settled": flat_light(sd.settled(now, last, x, y)),
         "denoise_begun": flat_light(sd.begun(now, x, y, moments, last, place, word(i, "has_last") != 0)),
     }
 
@@ -95,7 +98,7 @@ def denoise_cases() -> list[tuple[str, Values]]:
                      "world2": [0.0, 0.0, 40.0, -0.92], "world3": [0.0, 0.0, 10.0, 0.02]}
     base: Values = {
         "extent": [12, 10], "edge": [7], "sky": [0], "normal_near": [0.0, 0.0, 1.0], "normal_far": unit(1.0, 0.0, 0.2),
-        "distances": [4.0, 5.0], "ripple": [0.05], "light": [0.8, 0.6, 0.4], "variance": [0.02], "samples": [8.0],
+        "distances": [4.0, 5.0], "wholes": [1.0, 1.0], "ripple": [0.05], "light": [0.8, 0.6, 0.4], "variance": [0.02], "samples": [8.0],
         "last_light": [0.7, 0.65, 0.5], "last_variance": [0.004], "last_samples": [40.0], "pixel": [4, 5], "other": [5, 5],
         "place": [4.8, 5.3], "apart": [1], "moments": [0.6, 0.5], "has_last": [1], **clip, **world, "ndc": [0.2, -0.3],
         "depth": [0.02], "position": [0.4, 0.7, -1.5], "albedo": [0.8, 0.5, 0.2], "metallic": [0.0],
@@ -117,6 +120,9 @@ def denoise_cases() -> list[tuple[str, Values]]:
             "samples": [600.0], "variance": [0.0001], "moments": [0.6, 0.3601], "last_samples": [64.0]}),
         ("more samples than are kept", {"last_samples": [200.7], "samples": [32.0], "apart": [16]}),
         ("light without noise is not spread", {"variance": [0.0], "ripple": [0.4]}),
+        ("a mean that no noise explains", {"last_light": [2.0, 0.1, 0.4], "last_variance": [0.0], "last_samples": [1.0]}),
+        ("a rim beside a whole piece", {"wholes": [0.93, 1.0], "pixel": [6, 6], "normal_far": [0.0, 0.0, 1.0], "distances": [4.0] * 2}),
+        ("a whole piece beside a rim", {"wholes": [1.0, 0.3], "pixel": [6, 6], "normal_far": [0.0, 0.0, 1.0], "distances": [4.0] * 2}),
         ("a metal in fog", {"metallic": [1.0], "reflectance": [0.95, 0.64, 0.54], "fog_left": [0.3, 0.4, 0.5]}),
         ("a black surface keeps a share to divide by", {"albedo": [0.0] * 3, "reflectance": [0.0] * 3}),
         ("a normal straight down and one on the far half", {
@@ -146,11 +152,12 @@ MODULES = [
         out("denoise_luma", 1, SMOOTH), out("denoise_albedo", 3, SMOOTH), out("denoise_light", 3, SMOOTH),
         out("denoise_added", 8, SMOOTH), out("denoise_averaged", 8, SMOOTH), out("denoise_no_guide", 4, SMOOTH),
         out("denoise_shown", 3, SMOOTH), out("denoise_mean_variance", 1, SMOOTH),
-        out("denoise_same_surface", 1, WEIGHED), out("denoise_same_light", 1, WEIGHED), out("denoise_joined", 5, SMOOTH),
+        out("denoise_same_surface", 1, WEIGHED), out("denoise_on_plane", 1), out("denoise_whole", 1, SMOOTH),
+        out("denoise_same_light", 1, WEIGHED), out("denoise_joined", 5, SMOOTH),
         out("denoise_before", 5, WEIGHED), out("denoise_spread", 1, WEIGHED), out("denoise_steadied", 1, SMOOTH),
-        out("denoise_filtered", 5, WEIGHED), out("denoise_begun", 5, WEIGHED),
+        out("denoise_filtered", 5, WEIGHED), out("denoise_settled", 5, WEIGHED), out("denoise_begun", 5, WEIGHED),
     ], evaluate_denoise, denoise_cases(), {
         "past the picture's rim", "a surface", "the sky", "behind the last eye", "a normal on the octahedron's far half",
         "nothing left of the views before", "the last view did not see it", "the last view saw it", "the sky is not filtered",
-        "too few samples to trust", "no last view"}),
+        "too few samples to trust", "no last view", "the pixels know better", "noise explains it", "another surface shares the pixel"}),
 ]

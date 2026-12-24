@@ -25,7 +25,7 @@ const INITIAL_TILE_SLOTS: usize = 64;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct TraceFrameUniforms {
-    /// Width, height, the path tracer's bounce cap, 1 when the denoiser wants its means.
+    /// Width, height, the path tracer's bounce cap, `DenoiseView::stream` when the denoiser wants its means, else 0.
     pub size: [u32; 4],
     pub inv_view_proj: [[f32; 4]; 4],
     /// Towards the sun, unit length; w is the sky's sun-disk intensity.
