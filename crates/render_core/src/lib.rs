@@ -44,6 +44,7 @@ pub mod quality;
 pub mod raster_path;
 pub mod ray;
 pub mod render_scale;
+pub mod scene_tools;
 pub mod screen_view;
 pub mod shader_limits;
 pub mod shadow_settings;

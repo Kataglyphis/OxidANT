@@ -266,7 +266,7 @@ mod tests {
 
     /// Over the shoulder, so that every arrow and every ring is seen.
     fn aslant() -> ScreenView {
-        let eye = Vec3::new(4.0, 5.0, 9.0);
+        let eye = Vec3::new(6.0, 6.0, 7.0);
         ScreenView::new(eye, -eye, 45.0, SIZE).expect("it shows")
     }
 
@@ -345,14 +345,15 @@ mod tests {
     fn a_ring_on_its_edge_turns_by_the_way_across_it() {
         let view = front();
         let mut gizmo = Gizmo::default();
-        assert!(gizmo.press(&view, &at_origin(), MIDDLE + Vec2::new(30.0, 0.0)));
+        let grip = MIDDLE - Vec2::new(30.0, 0.0);
+        assert!(gizmo.press(&view, &at_origin(), grip));
         assert_eq!(
             gizmo.hot(&view, &at_origin(), None),
             Some(Handle::Turn(1)),
             "about y, which runs left to right here"
         );
         let quarter = std::f32::consts::FRAC_PI_2 * RING * ARROW;
-        let turned = gizmo.drag(&view, MIDDLE + Vec2::new(30.0 + quarter, 9.0));
+        let turned = gizmo.drag(&view, grip + Vec2::new(quarter, 9.0));
         let turned = turned.expect("it turns").rotation_deg;
         assert!(
             (turned - Vec3::new(0.0, 90.0, 0.0)).length() < 0.1,

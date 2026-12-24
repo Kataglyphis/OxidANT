@@ -423,7 +423,7 @@ pub(in crate::app) mod tests {
         );
     }
 
-    fn frame(now_s: f64, events: Vec<egui::Event>) -> OffscreenFrame {
+    pub(in crate::app) fn frame(now_s: f64, events: Vec<egui::Event>) -> OffscreenFrame {
         OffscreenFrame {
             size_px: [800, 450],
             pixels_per_point: 1.0,

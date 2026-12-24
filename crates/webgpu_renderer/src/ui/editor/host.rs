@@ -5,6 +5,7 @@ use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::hdr_display::HdrSettings;
+use kataglyphis_render_core::scene_tools::PickedPart;
 use kataglyphis_render_core::sun::SunSettings;
 use kataglyphis_render_core::views::View;
 

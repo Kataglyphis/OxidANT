@@ -9,6 +9,7 @@ pub mod library;
 pub mod loader;
 pub mod scene_meta;
 mod scenes;
+mod tools;
 pub mod views;
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) mod web;

@@ -17,8 +17,8 @@ mod status_bar;
 mod windows;
 
 use egui::{Context, Rect, Ui};
-use kataglyphis_render_core::gizmo::Gizmo;
 use kataglyphis_render_core::ray::Ray;
+use kataglyphis_render_core::scene_tools::SceneTools;
 
 pub use compact::Sheet;
 pub use host::{
@@ -28,7 +28,6 @@ pub use host::{
 pub use keys::{KeyBinding, Shortcut, KEY_BINDINGS};
 pub use layout::{DockPlan, DockPrefs, DropOrder, SplitterDrag};
 pub use library::LibraryState;
-pub use scene_tools::PickedPart;
 
 use crate::app::HostCaps;
 use crate::scene::camera::OrbitCamera;
@@ -221,8 +220,7 @@ pub struct Editor {
     touch_sized: bool,
     /// The compact bar's Menu button as the last pass laid it out, in points; 0 when docked.
     menu_height: f32,
-    /// The handles over the picked part.
-    gizmo: Gizmo,
+    tools: SceneTools,
 }
 
 impl Default for Editor {
@@ -241,7 +239,7 @@ impl Default for Editor {
             sheet: None,
             touch_sized: false,
             menu_height: 0.0,
-            gizmo: Gizmo::default(),
+            tools: SceneTools::default(),
         }
     }
 }
@@ -395,7 +393,7 @@ impl Editor {
     fn hidden(&mut self, ctx: &Context) {
         self.drags = [SplitterDrag::default(); 3];
         self.windows.about = false;
-        self.gizmo.release();
+        self.tools.let_go();
         ctx.memory_mut(|memory| {
             if let Some(focused) = memory.focused() {
                 memory.surrender_focus(focused);

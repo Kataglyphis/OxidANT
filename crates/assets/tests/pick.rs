@@ -9,7 +9,7 @@ use kataglyphis_assets::flat::load_flat;
 use kataglyphis_assets::gltf_loader::{load_gltf, LoadOptions};
 use kataglyphis_assets::pick::{FlatPicker, PickModel, PickPose, Picked};
 use kataglyphis_assets::scene::{blend_morph_targets, CpuMaterial, CpuPrimitive, CpuScene, Vertex};
-use kataglyphis_assets::skin::{joint_matrices, skin_vertex};
+use kataglyphis_assets::skin::{joint_matrices, mirrors, skin_vertex};
 use kataglyphis_render_core::ray::Ray;
 
 fn asset(name: &str) -> PathBuf {
@@ -140,7 +140,10 @@ fn posed(scene: &CpuScene, animator: &Animator) -> Vec<(usize, [Vec3; 3], bool)>
         let loose = primitive.skin_index.is_some() || weights.iter().any(|&w| w != 0.0);
         let both = primitive.material.double_sided || loose;
         for corners in primitive.indices.as_chunks::<3>().0 {
-            triangles.push((part, corners.each_ref().map(place), both));
+            let [a, b, c] = corners.each_ref().map(place);
+            // A mirroring transform turns the winding about.
+            let corners = if mirrors(own) { [a, c, b] } else { [a, b, c] };
+            triangles.push((part, corners, both));
         }
     }
     triangles
