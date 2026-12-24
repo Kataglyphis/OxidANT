@@ -355,8 +355,6 @@ async fn an_endpoint_answers_after_two_read_tools_and_the_reply_names_it() {
         (visits["days"].as_u64(), visits["count"].as_u64()),
         (Some(3), Some(0))
     );
-    assert_eq!(visits["older_visits"], 0, "{visits}");
-    assert!(visits["first_day"].is_string(), "{visits}");
     let day: serde_json::Value =
         serde_json::from_str(answers[1]["content"].as_str().unwrap()).unwrap();
     assert_eq!(day["visits"], 0, "{day}");

@@ -58,20 +58,17 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `kataglyphis_observant.exe` carries an icon and a version: product ObservANT, company Kataglyphis, version
   `OBSERVANT_VERSION`. `OBSERVANT_ICON` names a packager's own ICO.
 
-### Changed (2026-12-24, `/ask` knows how far its visit list reaches)
-
-- The `visits` tool also says from which day its list is whole (`first_day`) and how many older visits the log holds
-  (`older_visits`); small models read a short list as the whole log. `days` counts local days now, today included, as
-  the tool always said, instead of steps of 24 hours.
-- The minute and the view moved from the system text into the question's message, so a model server can reuse the text
-  before it for the next question. The reply's `facts` is unchanged.
-
 ### Changed (2026-12-24, a camera frame's detection takes a device)
 
 - **Breaking for the bridge:** `detect_frame` takes `device` first, as `detect_rgba_on` does, and a named device loads on
   Android too (`cpu`, `xnnpack`). OmniAccelerANT regenerates its bindings and passes the device.
 - The accelerator tests run on Windows x86_64 too, where no test had opened an XNNPACK session. The docs no longer say
   that the image lacks oneDNN.
+
+### Added (2026-12-24, specular anti-aliasing)
+
+- **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the raster paths. The roughness rises
+  with the normals a pixel spans, by the shared `specular_aa.slang`. Flat surfaces look as before.
 
 ### Added (2026-12-24, contact shadows)
 
@@ -107,6 +104,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - Without an NVIDIA card the app asked WMI for a class that does not exist, so it never showed the card's memory. It asks
   for `…_GPUAdapterMemory` and takes the adapter that holds the most. A failed query warns once.
+
+### Changed (2026-12-24, the camera's agent reads its rules once and learns what a list leaves out)
+
+- `POST /ask` tells the model the current minute with the question, no longer in the system message. So a model server
+  reuses the rules, the facts and the tools from its prompt cache instead of reading them at every question.
+- The agent's `visits` tool counts whole local days, today included, as its description says; it counted back 24 hours
+  per day before. Its answer names the first day and how many visits of the log it leaves out.
 
 ### Added (2026-12-24, reference pictures from the path tracer)
 

@@ -923,52 +923,30 @@ impl DayFacts {
     }
 }
 
-/// What `/ask` tells the model: bounded by [`ASK_DAYS`] lines, whatever the history holds.
-#[derive(Debug, PartialEq, Eq)]
-struct Facts {
-    camera: String,
-    /// The minute and the view. They go with the question: a model server keeps what it read only up to the first change.
-    now: String,
-    days: String,
+/// What `/ask` tells the model for the whole day: bounded by [`ASK_DAYS`] lines, whatever the history holds.
+pub(crate) fn facts_text(camera: &str, watching: &str, stays: &[Stay], now: &Zoned) -> String {
+    let today = now.date();
+    let days: Vec<String> = (0..ASK_DAYS)
+        .filter_map(|back| today.checked_sub(i64::try_from(back).ok()?.days()).ok())
+        .map(|day| day_facts(stays, day, now.offset()))
+        .filter(|facts| facts.visits > 0)
+        .map(|facts| facts.line())
+        .collect();
+    let log = if days.is_empty() {
+        format!("No visits in the last {ASK_DAYS} days.")
+    } else {
+        days.join("\n")
+    };
+    format!("Camera {camera:?} watches for {watching}. Today is {today}.\n{log}")
 }
 
-impl Facts {
-    fn new(camera: &str, watching: &str, in_view: bool, stays: &[Stay], now: &Zoned) -> Self {
-        let today = now.date();
-        let days: Vec<String> = (0..ASK_DAYS)
-            .filter_map(|back| today.checked_sub(i64::try_from(back).ok()?.days()).ok())
-            .map(|day| day_facts(stays, day, now.offset()))
-            .filter(|facts| facts.visits > 0)
-            .map(|facts| facts.line())
-            .collect();
-        Self {
-            camera: format!("Camera {camera:?} watches for {watching}."),
-            now: format!(
-                "Now {}. In view now: {}.",
-                now.strftime("%Y-%m-%d %H:%M %:z"),
-                if in_view { "yes" } else { "no" },
-            ),
-            days: if days.is_empty() {
-                format!("No visits in the last {ASK_DAYS} days.")
-            } else {
-                days.join("\n")
-            },
-        }
-    }
-
-    /// The reply's `facts`, everything the model was given.
-    fn text(&self) -> String {
-        format!("{} {}\n{}", self.camera, self.now, self.days)
-    }
-
-    /// The question stands last, behind all that changes with the minute.
-    fn messages(&self, language: &str, question: &str) -> Vec<ChatMessage> {
-        let system = format!("{ASK_SYSTEM}\n{}\n{}{language}", self.camera, self.days);
-        vec![
-            ChatMessage::new("system", system),
-            ChatMessage::user(format!("{}\n\n{question}", self.now)),
-        ]
-    }
+/// What changes from one question to the next.
+fn moment_text(in_view: bool, now: &Zoned) -> String {
+    format!(
+        "Now {}. In view now: {}.",
+        now.strftime("%Y-%m-%d %H:%M %:z"),
+        if in_view { "yes" } else { "no" },
+    )
 }
 
 fn offset_of(minutes: i32) -> anyhow::Result<Offset> {
@@ -1157,26 +1135,36 @@ pub(crate) async fn ask(
         .and_then(|()| offset_of(body.tz_offset_min))
         .and_then(|offset| {
             let language = language_line(body.language.as_deref())?;
-            let facts = Facts::new(
+            let now = now_at(offset);
+            let facts = facts_text(
                 &status.name(),
                 &status.watching_text(),
-                status.anything_seen(),
                 &status.stays(),
-                &now_at(offset),
+                &now,
             );
-            Ok((facts, language, offset))
+            Ok((
+                facts,
+                moment_text(status.anything_seen(), &now),
+                language,
+                offset,
+            ))
         });
-    let (facts, language, offset) = match prompt {
+    let (facts, moment, language, offset) = match prompt {
         Ok(prompt) => prompt,
         Err(err) => return bad_request(&err),
     };
-    let messages = facts.messages(language, &body.question);
+    // The minute stands behind the tools, so a model server reuses all before it from its prompt cache.
+    let messages = vec![
+        ChatMessage::new("system", format!("{ASK_SYSTEM}\n{facts}{language}")),
+        ChatMessage::user(format!("{moment}\n\n{}", body.question)),
+    ];
+    let facts = format!("{facts}\n{moment}");
     let tools = AskTools {
         status,
         offset,
         acts: assistant.acts.clone(),
     };
-    let run = assistant.start(messages, tools, facts.text());
+    let run = assistant.start(messages, tools, facts);
     if streamed {
         return assistant.stream(run).await;
     }
@@ -1743,21 +1731,27 @@ pub(crate) mod tests {
         let now = local(NIGHT, utc_plus_one()).unwrap();
         let older = NIGHT - 2 * 86_400;
         let past_the_window = NIGHT - (ASK_DAYS + 1) * 86_400;
-        let text = Facts::new(
+        let text = facts_text(
             "Garden",
             "cat",
-            true,
             &[
                 (NIGHT, Some(60)),
                 (older, Some(5)),
                 (past_the_window, Some(9)),
             ],
             &now,
-        )
-        .text();
+        );
         assert!(text.contains("\"Garden\" watches for cat"), "{text}");
-        assert!(text.contains("Now 2026-11-04 01:30 +01:00"), "{text}");
-        assert!(text.contains("In view now: yes"), "{text}");
+        assert!(text.contains("Today is 2026-11-04."), "{text}");
+        assert!(
+            !text.contains("01:30 +01:00"),
+            "the minute empties a prompt cache: {text}"
+        );
+        assert_eq!(
+            moment_text(true, &now),
+            "Now 2026-11-04 01:30 +01:00. In view now: yes."
+        );
+        assert!(moment_text(false, &now).ends_with("In view now: no."));
         assert!(
             text.contains("2026-11-04: 1 visits, first 01:30, last 01:30, longest stay 60 s, total stay 60 s."),
             "{text}"
@@ -1765,50 +1759,15 @@ pub(crate) mod tests {
         assert!(text.contains("2026-11-02: 1 visits"), "{text}");
         assert!(!text.contains("total stay 9 s"), "{text}");
         assert_eq!(text.lines().count(), 3, "{text}");
-        let none = Facts::new("Garden", "cat", false, &[], &now).text();
+        let none = facts_text("Garden", "cat", &[], &now);
         assert!(none.contains("No visits in the last 7 days."), "{none}");
-        assert!(none.contains("In view now: no"), "{none}");
-    }
-
-    #[test]
-    fn a_minute_later_only_the_question_s_message_differs() {
-        let stays = [(NIGHT - 3600, Some(60))];
-        let ask_at = |now: u64, in_view: bool| {
-            let now = local(now, utc_plus_one()).unwrap();
-            let facts = Facts::new("Garden", "cat", in_view, &stays, &now);
-            assert_eq!(
-                facts.text(),
-                format!(
-                    "Camera \"Garden\" watches for cat. {}\n{}",
-                    facts.now, facts.days
-                )
-            );
-            facts.messages("\nAnswer in English.", "How often?")
-        };
-        let (first, later) = (ask_at(NIGHT, false), ask_at(NIGHT + 60, true));
-        assert_eq!(first[0].content, later[0].content);
-        for moving in ["Now ", "In view now"] {
-            assert!(
-                !first[0].content.contains(moving),
-                "{moving}: {}",
-                first[0].content
-            );
-        }
-        assert_eq!(
-            first[1].content,
-            "Now 2026-11-04 01:30 +01:00. In view now: no.\n\nHow often?"
-        );
-        assert_eq!(
-            later[1].content,
-            "Now 2026-11-04 01:31 +01:00. In view now: yes.\n\nHow often?"
-        );
     }
 
     #[test]
     fn a_full_history_keeps_the_facts_bounded() {
         let now = local(NIGHT, utc_plus_one()).unwrap();
         let stays: Vec<Stay> = (0..10_000).map(|i| (NIGHT - i * 300, Some(5))).collect();
-        let text = Facts::new("Garden", "cat", false, &stays, &now).text();
+        let text = facts_text("Garden", "cat", &stays, &now);
         assert_eq!(text.lines().count(), 1 + ASK_DAYS as usize, "{text}");
         assert!(text.len() < 1000, "{}", text.len());
     }

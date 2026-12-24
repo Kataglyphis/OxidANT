@@ -3,15 +3,16 @@
 
 use std::sync::Arc;
 
+use jiff::civil::Date;
 use jiff::tz::Offset;
-use jiff::{ToSpan as _, Zoned};
+use jiff::{ToSpan, Zoned};
 use kataglyphis_text::agent::ToolRegistry;
 use kataglyphis_text::tools::{call_arguments, no_parameters, whole_number};
 use kataglyphis_text::{CancelToken, ToolCall, ToolSpec};
 use serde_json::{json, Map, Value};
 
 use crate::ask::{chosen_day, day_facts, local};
-use crate::status::{Settings, Status, Stay};
+use crate::status::{Settings, Status};
 
 pub(crate) const CAMERA_STATUS: &str = "camera_status";
 pub(crate) const VISITS: &str = "visits";
@@ -75,7 +76,7 @@ fn set_settings(status: &Status, args: Map<String, Value>) -> Result<String, Str
 pub(crate) fn read_tools() -> Vec<ToolSpec> {
     let visits = json!({"type": "object", "properties": {
         "days": {"type": "integer", "minimum": 1, "maximum": MAX_DAYS,
-                 "description": "How many days back, today included; default 7."},
+                 "description": "How many local days, today included: 1 is today only, 2 adds yesterday; default 7."},
         "max": {"type": "integer", "minimum": 0, "maximum": MAX_VISITS,
                 "description": "How many visits to list, newest first; default 50."}},
         "additionalProperties": false});
@@ -95,7 +96,7 @@ pub(crate) fn read_tools() -> Vec<ToolSpec> {
         ),
         ToolSpec::new(
             VISITS,
-            "Each visit of the last days, newest first: its local arrival time and its stay in seconds (null while it lasts). The list is whole from first_day on; older_visits more are in the log, not listed. For an earlier day call day_summary.",
+            "Each visit of the last days, newest first: its local arrival time and its stay in seconds (null while it lasts). For one day, day_summary is shorter.",
             &visits,
             false,
         ),
@@ -127,30 +128,10 @@ fn clock(unix_s: u64, offset: Offset) -> Value {
     })
 }
 
-/// The visits of the last `days` local days, at most `max`, and what the list leaves out; `stays` is newest first.
-fn visits_answer(stays: &[Stay], now: &Zoned, days: u64, max: u64) -> Value {
-    let (today, offset) = (now.date(), now.offset());
+/// The first of the last `days` local days, today included.
+fn first_day(now: &Zoned, days: u64) -> Date {
     let back = i64::try_from(days.saturating_sub(1)).unwrap_or(0);
-    let from = today.checked_sub(back.days()).unwrap_or(today);
-    let day_of = |arrived: u64| local(arrived, offset).map(|at| at.date());
-    let inside: Vec<&Stay> = stays
-        .iter()
-        .filter(|(arrived, _)| day_of(*arrived).is_some_and(|day| day >= from))
-        .collect();
-    let listed = inside.len().min(usize::try_from(max).unwrap_or(usize::MAX));
-    // The day of the newest visit `max` cut is not whole in the list; without a day after it there is no first day.
-    let first_day = match inside.get(listed) {
-        None => Some(from),
-        Some((cut, _)) => day_of(*cut)
-            .and_then(|day| day.tomorrow().ok())
-            .filter(|day| *day <= today),
-    };
-    let visits: Vec<Value> = inside[..listed]
-        .iter()
-        .map(|(arrived, stayed)| json!({"arrived": clock(*arrived, offset), "stayed_s": stayed}))
-        .collect();
-    json!({"days": days, "count": inside.len(), "first_day": first_day.map(|day| day.to_string()),
-           "older_visits": stays.len() - listed, "visits": visits})
+    now.date().saturating_sub(back.days())
 }
 
 impl AskTools {
@@ -167,6 +148,31 @@ impl AskTools {
                "last_seen": d["last_seen"].as_u64().map_or(Value::Null, |t| clock(t, self.offset)),
                "visits_since_start": d["visits"], "dark": s["dark"], "inference": s["inference"],
                "backend": s["backend"], "execution_provider": s["execution_provider"]})
+    }
+
+    fn visits(&self, days: u64, max: u64) -> Value {
+        let log = self.status.stays();
+        let since = first_day(&self.now(), days);
+        let stays: Vec<_> = log
+            .iter()
+            .filter(|(arrived, _)| {
+                local(*arrived, self.offset).is_some_and(|at| at.date() >= since)
+            })
+            .collect();
+        let listed: Vec<Value> = stays
+            .iter()
+            .take(usize::try_from(max).unwrap_or(usize::MAX))
+            .map(|(arrived, stayed)| json!({"arrived": clock(*arrived, self.offset), "stayed_s": stayed}))
+            .collect();
+        let left_out = log.len() - listed.len();
+        let mut answer = json!({"days": days, "since": since.to_string(), "count": stays.len(), "visits": listed});
+        // A model reads a day that is missing here as a day without visits, unless the answer says otherwise.
+        if left_out > 0 {
+            answer["note"] = json!(format!(
+                "The log holds {left_out} more visits that are not listed here, so a day missing here may have visits. Call day_summary for one day, or visits with more days or a larger max."
+            ));
+        }
+        answer
     }
 
     fn detection_history(&self, max: u64) -> Value {
@@ -193,7 +199,7 @@ impl AskTools {
             VISITS => call_arguments(call).and_then(|args| {
                 let days = whole_number(&args, "days", DEFAULT_DAYS, MAX_DAYS)?.max(1);
                 let max = whole_number(&args, "max", DEFAULT_VISITS, MAX_VISITS)?;
-                Ok(visits_answer(&self.status.stays(), &self.now(), days, max))
+                Ok(self.visits(days, max))
             }),
             DAY_SUMMARY => call_arguments(call).and_then(|args| {
                 let day = match args.get("day") {
@@ -334,77 +340,31 @@ mod tests {
         assert!(bird.contains("no COCO class"), "{bird}");
     }
 
-    /// 2026-12-22 01:30 in UTC+1.
-    fn night() -> (Zoned, u64) {
-        let offset = Offset::from_hours(1).unwrap();
-        let now = jiff::civil::date(2026, 12, 22)
-            .at(1, 30, 0, 0)
-            .to_zoned(jiff::tz::TimeZone::fixed(offset))
-            .unwrap();
-        let seconds = u64::try_from(now.timestamp().as_second()).unwrap();
-        (now, seconds)
-    }
-
-    const HOUR: u64 = 3600;
-    const DAY: u64 = 24 * HOUR;
-
-    /// What an answer says beside the visits it lists: their number, `count`, `first_day` and `older_visits`.
-    fn bounds(answer: &Value) -> (usize, u64, Option<&str>, u64) {
-        (
-            answer["visits"].as_array().unwrap().len(),
-            answer["count"].as_u64().unwrap(),
-            answer["first_day"].as_str(),
-            answer["older_visits"].as_u64().unwrap(),
-        )
+    #[test]
+    fn the_days_of_a_list_are_whole_local_days_with_today() {
+        let now = local(1_793_752_200, Offset::from_hours(1).unwrap()).unwrap();
+        let day = |days| first_day(&now, days).to_string();
+        assert_eq!((day(1), day(2)), ("2026-11-04".into(), "2026-11-03".into()));
+        assert_eq!(day(30), "2026-10-06");
     }
 
     #[test]
-    fn a_window_without_visits_says_that_the_log_holds_older_ones() {
-        let (now, at) = night();
-        let stays = [(at - 2 * DAY, Some(5)), (at - 10 * DAY, Some(5))];
-        let today = visits_answer(&stays, &now, 1, 50);
-        assert_eq!(bounds(&today), (0, 0, Some("2026-12-22"), 2), "{today}");
-        let three = visits_answer(&stays, &now, 3, 50);
-        assert_eq!(bounds(&three), (1, 1, Some("2026-12-20"), 1), "{three}");
-        let month = visits_answer(&stays, &now, 30, 50);
-        assert_eq!(bounds(&month), (2, 2, Some("2026-11-23"), 0), "{month}");
-    }
-
-    #[test]
-    fn the_day_max_cuts_through_is_not_called_whole() {
-        let (now, at) = night();
-        // Today 00:30; 21 December 22:30, 18:30 and 14:30; 20 December 22:30.
-        let stays: Vec<Stay> = [1, 3, 7, 11, 27].map(|h| (at - h * HOUR, Some(9))).into();
-        let cut = |max| visits_answer(&stays, &now, 30, max);
-        assert_eq!(bounds(&cut(2)), (2, 5, Some("2026-12-22"), 3));
-        assert_eq!(bounds(&cut(4)), (4, 5, Some("2026-12-21"), 1));
-        assert_eq!(bounds(&cut(5)), (5, 5, Some("2026-11-23"), 0));
-        // Today itself is cut: no day is whole.
-        assert_eq!(bounds(&cut(0)), (0, 5, None, 5));
-    }
-
-    #[test]
-    fn a_day_back_is_a_whole_local_day_and_not_24_hours() {
-        let (now, at) = night();
-        // 21 December 00:10 local, 25 hours and 20 minutes ago, and still 20 December in UTC.
-        let stays = [(at - 25 * HOUR - 20 * 60, Some(9))];
-        assert_eq!(visits_answer(&stays, &now, 2, 50)["count"], 1);
-        assert_eq!(visits_answer(&stays, &now, 1, 50)["count"], 0);
-    }
-
-    #[test]
-    fn the_visits_tool_names_what_a_kept_log_holds_beyond_its_window() {
-        let dir = tempfile::tempdir().unwrap();
-        let now = u64::try_from(jiff::Timestamp::now().as_second()).unwrap();
-        let (recent, old) = (now - 2 * DAY, now - 10 * DAY);
-        let kept = json!({"last_seen": recent, "visits": 2, "history": [[recent, 5], [old, 5]]});
-        std::fs::write(dir.path().join("visits.json"), kept.to_string()).unwrap();
+    fn a_list_names_the_visits_it_leaves_out_and_the_tool_that_has_them() {
         let mut tools = tools();
-        tools.status =
-            Arc::new(Status::new("Cam", false, 4, 4).remember_in(dir.path().to_path_buf()));
-        let answer = call(&mut tools, VISITS, r#"{"days":3}"#).unwrap();
-        let first = local(recent, Offset::UTC).unwrap().date().to_string();
-        assert_eq!(bounds(&answer), (1, 1, Some(first.as_str()), 1), "{answer}");
+        let arrived = crate::presence::Change::Arrived {
+            count: 1,
+            best: 0.9,
+            class: 15,
+        };
+        tools.status.set_detection(true, Some(0.9), Some(&arrived));
+        let all = call(&mut tools, VISITS, "{}").unwrap();
+        assert!(all["note"].is_null(), "nothing is left out: {all}");
+        let cut = call(&mut tools, VISITS, r#"{"max":0}"#).unwrap();
+        let note = cut["note"].as_str().unwrap();
+        assert!(
+            note.contains("holds 1 more visits") && note.contains(DAY_SUMMARY),
+            "{note}"
+        );
     }
 
     #[test]
@@ -425,12 +385,6 @@ mod tests {
                 visits["visits"].as_array().map(Vec::len)
             ),
             (Some(1), Some(0))
-        );
-        // Today's visit is cut, so no day is whole.
-        assert_eq!(
-            (&visits["first_day"], visits["older_visits"].as_u64()),
-            (&Value::Null, Some(1)),
-            "{visits}"
         );
         let visits = call(&mut tools, VISITS, "{}").unwrap();
         let first = visits["visits"][0]["arrived"].as_str().unwrap();
