@@ -165,18 +165,26 @@ pub struct InferenceDevice {
 }
 
 /// Each ORT device this build registers and each further graphics card, probed once per process with one kernel and no
-/// model. Not sync and never on a start path: with a GPU stack the probe takes seconds.
+/// model. Not sync and never on a start path: with a GPU stack the probe takes seconds. Empty on the web, where the page's
+/// own ONNX Runtime Web runs the models.
 pub fn inference_devices() -> Vec<InferenceDevice> {
-    crate::person_detection::probed_devices()
-        .iter()
-        .map(|probe| InferenceDevice {
-            name: probe.name.clone(),
-            kind: probe.kind.as_str().to_owned(),
-            adapter: probe.adapter.clone(),
-            loads: probe.error.is_none(),
-            reason: probe.error.clone(),
-        })
-        .collect()
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        crate::person_detection::probed_devices()
+            .iter()
+            .map(|probe| InferenceDevice {
+                name: probe.name.clone(),
+                kind: probe.kind.as_str().to_owned(),
+                adapter: probe.adapter.clone(),
+                loads: probe.error.is_none(),
+                reason: probe.error.clone(),
+            })
+            .collect()
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        Vec::new()
+    }
 }
 
 /// Times `runs` every-class [`detect_rgba`] calls on one frame as the `{"p50_ms":..,"p95_ms":..}` line of `--perf-host`.
