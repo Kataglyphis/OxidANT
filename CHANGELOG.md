@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Security (2026-12-25, one audit exception less)
+
+- `cargo audit` no longer ignores RUSTSEC-2026-0344. `basisu` 0.1.1 takes the repaired `ruzstd` 0.9.1, so the old one has
+  left `Cargo.lock`.
+
 ### Fixed (2026-12-25, the web demo's app icon)
 
 - An installed demo fills Android's icon shape: `icon-maskable-512.png` has a full tile with the gear inside the safe
