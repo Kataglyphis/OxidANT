@@ -64,7 +64,6 @@ def evaluate_punctual_shadow(i: Values) -> dict[str, list[float]]:
 
 def evaluate_surface_lighting(i: Values) -> dict[str, list[float]]:
     return {
-        "PLAIN_DIELECTRIC": flat(sl.PLAIN_DIELECTRIC),
         "surface_reflectance": flat(
             sl.surface_reflectance(sm.vec3(i["albedo"]), one(i, "metallic"), sm.Vec(*i["dielectric"]))),
         "surface_lighting": flat(sl.surface_lighting(
@@ -338,7 +337,7 @@ MODULES = [
     Module("surface_lighting", ports(
         "albedo:3 metallic dielectric:4 sun:3 visibility strength punctual:3 ambient:3 emissive:3 occlusion occlusion_strength "
         "blended/u32"), [
-        out("PLAIN_DIELECTRIC", 4, SMOOTH), out("surface_reflectance", 4, SMOOTH),
+        out("surface_reflectance", 4, SMOOTH),
         out("surface_lighting", 3, CHAINED), out("screen_space_occlusion", 1, SMOOTH),
     ], evaluate_surface_lighting, surface_lighting_cases(), {"capped at HDR_MAX", "blended", "saturated"}),
     Module("gbuffer", ports(

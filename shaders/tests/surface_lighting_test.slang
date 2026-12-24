@@ -22,7 +22,6 @@ void surface_lighting_test_main(uint3 tid : SV_DispatchThreadID)
     uint blended = inputs.u32();
 
     VectorOutputs outputs = vector_outputs(tid.x);
-    outputs.put(PLAIN_DIELECTRIC);
     outputs.put(surface_reflectance(albedo, metallic, dielectric));
     outputs.put(surface_lighting(sun, visibility, strength, punctual, ambient, emissive));
     outputs.put(screen_space_occlusion(occlusion, occlusionStrength, blended != 0u));
