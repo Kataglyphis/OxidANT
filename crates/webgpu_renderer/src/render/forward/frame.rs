@@ -326,8 +326,12 @@ impl ForwardRenderer {
     pub(super) fn finish_frame(&mut self, gpu: &GpuContext, mut encoder: wgpu::CommandEncoder) {
         // In the frame's encoder: a second submit would serialise against the frame it measures.
         self.gpu_timing.resolve(&mut encoder);
+        self.post
+            .histogram
+            .record_exposure(&mut encoder, self.auto_exposure);
         gpu.queue.submit(Some(encoder.finish()));
         self.gpu_timing.end_frame(&gpu.device);
+        self.post.histogram.end_frame(&gpu.device);
         self.culling.draw_cull.end_frame(&gpu.device);
         self.apply_draw_stats();
         // Non-blocking, and only diagnostics: the next frame's draw cull reads the measurements on the GPU.

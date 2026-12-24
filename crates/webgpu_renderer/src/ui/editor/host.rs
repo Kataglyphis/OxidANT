@@ -228,6 +228,8 @@ pub struct SceneStats {
     pub trace_fallback: Option<String>,
     /// Samples per pixel in the path tracer's running mean.
     pub accumulated_samples: u64,
+    /// The EV auto exposure settled on, a few frames late.
+    pub adapted_ev: Option<f32>,
     /// Each of the scene's clips by name, with its length in seconds.
     pub clips: Vec<(String, f32)>,
 }
@@ -245,6 +247,7 @@ impl SceneStats {
             drawn_mode: renderer.drawn_mode(),
             trace_fallback: renderer.traced_fallback(),
             accumulated_samples: renderer.accumulated_samples(),
+            adapted_ev: renderer.adapted_ev(),
             clips: renderer
                 .animation_clips()
                 .map(|(name, duration)| (name.to_owned(), duration))
@@ -593,6 +596,10 @@ mod tests {
             trace: TraceSettings {
                 samples_per_pixel: 2,
                 max_bounces: 3,
+                target_samples: 64,
+                clamp_sample: 10.0,
+                lens_radius: 0.1,
+                focus_distance: 3.0,
                 furnace: Some(FurnaceSettings::default()),
             },
             reset_accumulation: true,

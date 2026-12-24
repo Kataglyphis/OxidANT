@@ -1257,6 +1257,41 @@ fn uploading_a_scene_resets_the_adapted_exposure() {
     );
 }
 
+/// The editor's Adapted row: what the exposure buffer holds, a few frames late and never waited for.
+#[test]
+fn the_adapted_exposure_arrives_without_a_stall_and_leaves_with_auto_exposure() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../assets/tests/assets/cube_on_plane.gltf");
+    let scene = load_gltf(path).expect("cube_on_plane.gltf must load");
+    let mut renderer = ForwardRenderer::new(&gpu, 64, 64);
+    renderer.upload_scene(&gpu, &scene);
+    renderer.auto_exposure = true;
+    // Settles at once, so a late value is the same one.
+    renderer.auto_exposure_speed = 0.0;
+    assert_eq!(renderer.adapted_ev(), None, "no frame has metered yet");
+    let frames = |renderer: &mut ForwardRenderer| {
+        for _ in 0..8 {
+            renderer
+                .render_to_pixels(&gpu, 64, 64, &OrbitCamera::default())
+                .expect("render must succeed");
+        }
+    };
+    frames(&mut renderer);
+    let shown = renderer.adapted_ev().expect("eight frames bring one value");
+    let (held, _) = renderer.read_exposure(&gpu);
+    assert!(
+        (shown - held).abs() < 0.01,
+        "shown {shown}, in the buffer {held}"
+    );
+    assert!(held != 0.0, "the scene must not sit at the manual EV");
+    renderer.auto_exposure = false;
+    frames(&mut renderer);
+    assert_eq!(renderer.adapted_ev(), None, "nothing is adapted by hand");
+}
+
 /// Bloom thresholds at the frame's own exposure, so a fresh renderer's first frame is already steady.
 #[test]
 fn the_first_frame_blooms_at_its_own_manual_exposure() {

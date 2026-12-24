@@ -678,6 +678,15 @@
       ]
     },
     {
+      "file": "tests/thin_lens_test.slang",
+      "entry": "thin_lens_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/sky_view_test.slang",
       "entry": "sky_view_test_main",
       "stage": "compute",
@@ -1040,6 +1049,11 @@
     {
       "src": "tests/contact_shadow_test.slang",
       "out": "contact_shadow_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/thin_lens_test.slang",
+      "out": "thin_lens_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

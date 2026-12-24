@@ -1,5 +1,7 @@
 //! Skinning on the CPU as `forward.slang` skins: each joint's matrix, and a vertex through its weighted joints.
 
+use std::collections::BTreeSet;
+
 use glam::{Mat3, Mat4, Vec3};
 
 use crate::scene::{CpuSkin, Vertex};
@@ -86,6 +88,82 @@ pub fn rewind_mirrored_triangles(
     reversed
 }
 
+/// Whether `m` mirrors space, which reverses a triangle's winding.
+pub fn mirrors(m: Mat4) -> bool {
+    Mat3::from_mat4(m).determinant() < 0.0
+}
+
+/// How a pose winds a primitive's front faces against its indices, which are wound for the file's pose.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u32)]
+pub enum Winding {
+    #[default]
+    Kept = 0,
+    /// Every matrix that moves a vertex mirrors where it did not, or the other way round.
+    Reversed = 1,
+    /// Only some of them do: a triangle's winding tells nothing, its normals do.
+    Unsure = 2,
+}
+
+/// Which of the matrices that move a primitive's vertices mirror space in the file's pose.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RestWinding {
+    /// The primitive's own matrix, unless every vertex hangs from a joint.
+    own: Option<bool>,
+    joints: Vec<(usize, bool)>,
+}
+
+impl RestWinding {
+    /// For `vertices` placed by `own`, or by `joints` where the primitive has a skin.
+    pub fn new(vertices: &[Vertex], own: Mat4, joints: Option<&[Mat4]>) -> Self {
+        let Some(joints) = joints else {
+            return Self {
+                own: Some(mirrors(own)),
+                joints: Vec::new(),
+            };
+        };
+        let used: BTreeSet<usize> = vertices
+            .iter()
+            .filter(|v| is_weighted(v))
+            .flat_map(|v| v.joints.iter().zip(&v.weights))
+            .filter(|(_, &weight)| weight != 0.0)
+            .map(|(&joint, _)| joint as usize)
+            .collect();
+        Self {
+            own: vertices
+                .iter()
+                .any(|v| !is_weighted(v))
+                .then(|| mirrors(own)),
+            joints: used
+                .into_iter()
+                .map(|joint| (joint, joint_mirrors(joints, joint)))
+                .collect(),
+        }
+    }
+
+    /// The winding once the primitive's own matrix is `own` and its joints' are `joints`.
+    pub fn at(&self, own: Mat4, joints: &[Mat4]) -> Winding {
+        let own = self.own.map(|rest| mirrors(own) != rest);
+        let mut turned = self
+            .joints
+            .iter()
+            .map(|&(joint, rest)| joint_mirrors(joints, joint) != rest)
+            .chain(own);
+        let first = turned.next().unwrap_or(false);
+        if turned.any(|other| other != first) {
+            Winding::Unsure
+        } else if first {
+            Winding::Reversed
+        } else {
+            Winding::Kept
+        }
+    }
+}
+
+fn joint_mirrors(joints: &[Mat4], joint: usize) -> bool {
+    joints.get(joint).is_some_and(|m| mirrors(*m))
+}
+
 /// Inverse-transpose of a model matrix, identity when singular.
 /// Zero-scale nodes (how exporters hide objects) are common; a NaN normal matrix shades garbage.
 pub fn normal_matrix_of(model: Mat4) -> Mat4 {
@@ -107,11 +185,7 @@ pub struct Pose {
 
 impl Pose {
     pub fn new(model: Mat4) -> Self {
-        let mirror = if Mat3::from_mat4(model).determinant() < 0.0 {
-            -1.0
-        } else {
-            1.0
-        };
+        let mirror = if mirrors(model) { -1.0 } else { 1.0 };
         Self {
             model,
             normal: normal_matrix_of(model),
@@ -176,6 +250,27 @@ mod tests {
             indices,
             [0, 1, 4, 2, 2, 3, 2, 0, 3, 2, 0, 1, 2, 99, 3, 0, 2, 4]
         );
+    }
+
+    /// Only what moves a vertex counts, and only against the file's pose, which the triangles are wound for.
+    #[test]
+    fn a_pose_that_mirrors_some_joints_leaves_the_winding_unsure() {
+        let mirror = Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0));
+        let (upright, turned) = (Mat4::IDENTITY, mirror);
+        // Joint 2 moves nothing; joint 1 mirrors in the file already.
+        let vertices = [on(Some(0.0)), on(Some(1.0))];
+        let rest = RestWinding::new(&vertices, upright, Some(&[upright, turned, upright]));
+        let at = |joints: [Mat4; 3]| rest.at(turned, &joints);
+        assert_eq!(at([upright, turned, turned]), Winding::Kept);
+        assert_eq!(at([turned, upright, upright]), Winding::Reversed);
+        assert_eq!(at([turned, turned, upright]), Winding::Unsure);
+        assert_eq!(at([upright, upright, upright]), Winding::Unsure);
+
+        let half_held = RestWinding::new(&[on(Some(0.0)), on(None)], upright, Some(&[upright]));
+        assert_eq!(half_held.at(upright, &[turned]), Winding::Unsure);
+        let unskinned = RestWinding::new(&[on(None)], turned, None);
+        assert_eq!(unskinned.at(turned, &[]), Winding::Kept);
+        assert_eq!(unskinned.at(upright, &[]), Winding::Reversed);
     }
 
     /// An unweighted vertex follows the node, so a mirroring node reverses its triangles too.

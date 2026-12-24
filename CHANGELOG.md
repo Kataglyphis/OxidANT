@@ -28,6 +28,40 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The extension's two textures are not read; the loader warns about them.
 - `FlatMaterial` and the bridge's `GltfMaterial` carry `dielectric` for the C++ engine.
 
+### Fixed (2026-12-24, joints that mirror)
+
+- **A joint that a clip mirrors no longer turns its part of the skin inside out**, in every render mode. While only some
+  of a skin's joints mirror, both sides of its triangles are drawn and the normals say which one shows.
+
+### Added (2026-12-24, depth of field in the path tracer)
+
+- **The path tracer has a lens.** PATH TRACING's "Lens radius" and "Focus distance" blur what lies off the focus. 0, the
+  default, is the pinhole of before, sample for sample (`common/thin_lens.slang`, `TraceSettings::lens_radius`).
+
+### Added (2026-12-24, the adapted exposure)
+
+- **The editor shows the EV that auto exposure settled on**, in the POST panel's Adapted row, as the C++ editor does. The
+  value comes back a few frames late and never stalls a frame (`ForwardRenderer::adapted_ev`).
+
+### Fixed (2026-12-24, the graphics card's memory on Windows)
+
+- Without an NVIDIA card the app asked WMI for a class that does not exist, so it never showed the card's memory. It asks
+  for `…_GPUAdapterMemory` and takes the adapter that holds the most. A failed query warns once.
+
+### Added (2026-12-24, reference pictures from the path tracer)
+
+- **A path-traced picture can end.** PATH TRACING has "Stop at": the mean stops at that many samples a pixel and the GPU
+  rests while the picture stays. 0, the default, goes on for ever (`render_core::path_target`).
+- **A firefly clamp**, off by default: a sample brighter than the limit keeps its colour and drops to it
+  (`hdr_safe.slang`'s `clamp_sample`).
+- **"Save as .hdr"** writes the view's radiance before exposure and tonemap, and so does `headless_render` for an output
+  named `*.hdr`. `kataglyphis_assets::hdr_export` encodes it; the bridge hands both to the C++ engine (`reference.rs`).
+
+### Fixed (2026-12-24, the Windows setup passes its licence check)
+
+- The hub's check hands 7-Zip its members in a list file. The setup carries 863 licence texts, and their paths exceeded
+  Windows' command line, so the Windows lane failed at its last step.
+
 ### Added (2026-12-24, temporal anti-aliasing follows what moves by itself)
 
 - **A mesh that moves keeps smooth edges** under temporal anti-aliasing. Before the resolve, `motion.slang` draws how far
