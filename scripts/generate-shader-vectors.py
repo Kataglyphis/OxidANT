@@ -22,7 +22,6 @@ import shader_vectors_color_lut
 import shader_vectors_contact
 import shader_vectors_debug_view
 import shader_vectors_denoise
-import shader_vectors_sky_visibility
 import shader_vectors_fog
 import shader_vectors_gtao
 import shader_vectors_hdr_display
@@ -33,6 +32,7 @@ import shader_vectors_pose
 import shader_vectors_post
 import shader_vectors_shadow
 import shader_vectors_sky_view
+import shader_vectors_sky_visibility
 import shader_vectors_specular_aa
 import shader_vectors_sun
 import shader_vectors_temporal
