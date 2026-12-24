@@ -258,7 +258,12 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             ui,
             "Adapted",
             Some("The EV auto exposure settled on, a few frames late"),
-            |ui| muted(ui, adapted.map_or_else(|| "-".to_owned(), |ev| format!("{ev:+.2} EV"))),
+            |ui| {
+                muted(
+                    ui,
+                    adapted.map_or_else(|| "-".to_owned(), |ev| format!("{ev:+.2} EV")),
+                )
+            },
         );
     });
     let mut tonemapper = Tonemapper::ALL

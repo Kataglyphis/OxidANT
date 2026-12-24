@@ -249,7 +249,8 @@ impl HistogramPass {
     /// Copies the exposure state out with a frame that metered; one that did not has none to show.
     pub fn record_exposure(&mut self, encoder: &mut wgpu::CommandEncoder, metered: bool) {
         if metered {
-            self.exposure_readback.record(encoder, &self.exposure_buffer);
+            self.exposure_readback
+                .record(encoder, &self.exposure_buffer);
         } else {
             self.exposure_readback.forget();
         }
