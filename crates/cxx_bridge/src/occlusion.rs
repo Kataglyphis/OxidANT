@@ -53,8 +53,9 @@ pub mod ffi {
     extern "Rust" {
         /// Finest first, down to one texel; none for an empty depth buffer.
         fn hi_z_levels(width: u32, height: u32) -> Vec<HiZLevel>;
-        /// The meshes' order stays. One that `max_indices` leaves no room for is a step of its own.
-        fn plan_draws(meshes: &[MeshDraw], max_indices: u32) -> DrawPlan;
+        /// The meshes' order stays. One that `max_indices` leaves no room for is a step of its own, and no run is
+        /// longer than `max_run`.
+        fn plan_draws(meshes: &[MeshDraw], max_indices: u32, max_run: u32) -> DrawPlan;
     }
 }
 
@@ -70,11 +71,15 @@ pub fn hi_z_levels(width: u32, height: u32) -> Vec<ffi::HiZLevel> {
     )
 }
 
-pub fn plan_draws(meshes: &[ffi::MeshDraw], max_indices: u32) -> ffi::DrawPlan {
-    guarded(|| planned(meshes, max_indices), nothing)
+pub fn plan_draws(meshes: &[ffi::MeshDraw], max_indices: u32, max_run: u32) -> ffi::DrawPlan {
+    let limits = core::DrawLimits {
+        indices: max_indices,
+        run: max_run,
+    };
+    guarded(|| planned(meshes, limits), nothing)
 }
 
-fn planned(meshes: &[ffi::MeshDraw], max_indices: u32) -> ffi::DrawPlan {
+fn planned(meshes: &[ffi::MeshDraw], limits: core::DrawLimits) -> ffi::DrawPlan {
     let meshes: Vec<core::MeshDraw> = meshes
         .iter()
         .map(|mesh| core::MeshDraw {
@@ -84,7 +89,7 @@ fn planned(meshes: &[ffi::MeshDraw], max_indices: u32) -> ffi::DrawPlan {
             indices: mesh.indices,
         })
         .collect();
-    let plan = core::plan_draws(&meshes, max_indices);
+    let plan = core::plan_draws(&meshes, limits);
     let draws = plan.draws.iter().map(|draw| ffi::PlannedDraw {
         mesh: draw.mesh,
         run: draw.run,
@@ -127,7 +132,7 @@ mod tests {
             vertices: 4,
             indices: 6,
         };
-        let plan = plan_draws(&[mesh(2, true), mesh(3, false), mesh(3, true)], 1000);
+        let plan = plan_draws(&[mesh(2, true), mesh(3, false), mesh(3, true)], 1000, 10);
         let draw = |mesh, run| ffi::PlannedDraw {
             mesh,
             run,
