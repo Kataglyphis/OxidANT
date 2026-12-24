@@ -414,7 +414,7 @@ pub(super) fn transient_targets(
     size: (u32, u32),
     output_size: (u32, u32),
     output: wgpu::TextureFormat,
-) -> [(Resource, TextureDesc); 17] {
+) -> [(Resource, TextureDesc); 18] {
     use wgpu::TextureUsages as U;
     let sampled = U::RENDER_ATTACHMENT | U::TEXTURE_BINDING;
     // One usage for every single-sample colour target, so a G-buffer target and the clouds can share a texture.
