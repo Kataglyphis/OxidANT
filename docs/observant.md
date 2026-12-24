@@ -214,7 +214,8 @@ board runs it as one service unit. How to run and configure it:
   otherwise a CSI camera libcamera lists, then a UVC webcam (`v4l2src`, MJPEG only when
   it offers no raw format), then Media Foundation or kernel streaming on Windows. The
   Pi's `rp1-cfe`, `unicam` and ISP nodes never qualify. With no camera it streams a test
-  pattern and probes again every 30 s. A capture that ends, errors or delivers nothing
+  pattern and probes again every 30 s. The model rests on that pattern, once a visit that the lost
+  camera left open has ended; `--camera test` runs it. A capture that ends, errors or delivers nothing
   for 10 s is rebuilt with backoff, so an unplugged or late camera needs no restart.
 - **Probes start only the camera device providers** (`libcameraprovider`,
   `v4l2deviceprovider`, `mfdeviceprovider`, `ksdeviceprovider`); a device monitor would

@@ -70,6 +70,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the raster paths. The roughness rises
   with the normals a pixel spans, by the shared `specular_aa.slang`. Flat surfaces look as before.
 
+### Fixed (2026-12-24, ObservANT without a camera)
+
+- **The model rests while no camera is found.** The moving test pattern passed the motion gate, so a board without its
+  webcam spent two cores on it all night. A visit that was open when the camera went away still ends.
+
 ### Added (2026-12-24, contact shadows)
 
 - **Contact shadows**, off by default: SHADOWS has "Contact", how far off a caster may stand. A short walk over the depth
