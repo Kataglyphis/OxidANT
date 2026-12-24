@@ -1,9 +1,6 @@
 //! Per-draw culling on the GPU: a compute pass writes every draw's indirect arguments, no instances when culled.
 //! The camera's draws are frustum- and occlusion-tested, each cascade's casters frustum-tested; the CPU reads only stats.
 
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::Arc;
-
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
 use wgpu::util::DrawIndexedIndirectArgs;
@@ -13,8 +10,8 @@ use crate::render::bind_layout;
 use crate::render::bounds::Frustum;
 use crate::render::buffer_desc;
 use crate::render::gpu_timing::PassScope;
-use crate::render::occlusion::newer_readback;
 use crate::render::pipeline_desc;
+use crate::render::readback_ring::ReadbackRing;
 
 /// Must match `cs_main`'s `@workgroup_size(64, 1, 1)` in `draw_cull.wgsl`.
 pub const DRAW_CULL_WORKGROUP: u32 = 64;
@@ -121,7 +118,7 @@ pub struct DrawCull {
     uploaded: Vec<DrawInput>,
     /// Bumped whenever `args` is replaced, so recorded bundles know they point at a dropped buffer.
     generation: u64,
-    readback: StatsReadback,
+    readback: ReadbackRing<DrawStats>,
 }
 
 impl DrawCull {
@@ -167,7 +164,7 @@ impl DrawCull {
             slot_count: 0,
             uploaded: Vec::new(),
             generation: 0,
-            readback: StatsReadback::new(device),
+            readback: ReadbackRing::new(device, "draw_cull_stats"),
         }
     }
 
@@ -294,13 +291,12 @@ impl DrawCull {
 
     /// The newest stats that landed, `None` until one does after [`Self::forget`].
     pub fn stats(&self) -> Option<DrawStats> {
-        self.readback.latest
+        self.readback.latest()
     }
 
     /// Drops every stats readback in flight, for a frame that culled nothing.
     pub fn forget(&mut self) {
-        self.readback.generation += 1;
-        self.readback.latest = None;
+        self.readback.forget();
     }
 
     /// Every slot's arguments for `view` as the last submitted frame wrote them; stalls, so tests only.
@@ -353,112 +349,6 @@ fn args_buffer(device: &wgpu::Device, slots: u32) -> wgpu::Buffer {
         "draw_cull_args",
         views * u64::from(slots) * ARGS_BYTES,
     )
-}
-
-/// Map state of one readback slot, shared with the `map_async` callback.
-const MAP_PENDING: u8 = 0;
-const MAP_READY: u8 = 1;
-const MAP_FAILED: u8 = 2;
-/// Frame latency 2, plus a spare so an empty poll drops no frame.
-const READBACK_SLOTS: usize = 3;
-
-struct ReadbackSlot {
-    buffer: wgpu::Buffer,
-    map_state: Option<Arc<AtomicU8>>,
-    generation: u64,
-    sequence: u64,
-}
-
-/// The stats' non-blocking readback ring, as the occlusion paths' rings.
-struct StatsReadback {
-    slots: Vec<ReadbackSlot>,
-    /// The slot this frame copied into, if one was free.
-    recorded: Option<usize>,
-    generation: u64,
-    sequence: u64,
-    applied_sequence: u64,
-    latest: Option<DrawStats>,
-}
-
-impl StatsReadback {
-    fn new(device: &wgpu::Device) -> Self {
-        let slots = (0..READBACK_SLOTS)
-            .map(|i| ReadbackSlot {
-                buffer: buffer_desc::readback(device, &format!("draw_cull_stats_{i}"), STATS_BYTES),
-                map_state: None,
-                generation: 0,
-                sequence: 0,
-            })
-            .collect();
-        Self {
-            slots,
-            recorded: None,
-            generation: 0,
-            sequence: 0,
-            applied_sequence: 0,
-            latest: None,
-        }
-    }
-
-    fn record(&mut self, encoder: &mut wgpu::CommandEncoder, stats: &wgpu::Buffer) {
-        self.recorded = self.slots.iter().position(|slot| slot.map_state.is_none());
-        if let Some(index) = self.recorded {
-            encoder.copy_buffer_to_buffer(stats, 0, &self.slots[index].buffer, 0, STATS_BYTES);
-        }
-    }
-
-    fn end_frame(&mut self, device: &wgpu::Device) {
-        if let Some(index) = self.recorded.take() {
-            let state = Arc::new(AtomicU8::new(MAP_PENDING));
-            let callback_state = Arc::clone(&state);
-            self.slots[index]
-                .buffer
-                .slice(..)
-                .map_async(wgpu::MapMode::Read, move |result| {
-                    let code = if result.is_ok() {
-                        MAP_READY
-                    } else {
-                        MAP_FAILED
-                    };
-                    callback_state.store(code, Ordering::Release);
-                });
-            self.sequence += 1;
-            let slot = &mut self.slots[index];
-            slot.map_state = Some(state);
-            slot.generation = self.generation;
-            slot.sequence = self.sequence;
-        }
-        // Never a waiting poll: the stats are advisory and must not stall the frame.
-        let _ = device.poll(wgpu::PollType::Poll);
-        for index in 0..self.slots.len() {
-            self.drain(index);
-        }
-    }
-
-    fn drain(&mut self, index: usize) {
-        let slot = &mut self.slots[index];
-        let Some(state) = slot.map_state.as_ref() else {
-            return;
-        };
-        match state.load(Ordering::Acquire) {
-            MAP_READY => {
-                let stats = slot
-                    .buffer
-                    .slice(..)
-                    .get_mapped_range()
-                    .map(|view| *bytemuck::from_bytes::<DrawStats>(&view))
-                    .ok();
-                slot.buffer.unmap();
-                slot.map_state = None;
-                let current = slot.generation == self.generation;
-                if current && newer_readback(slot.sequence, &mut self.applied_sequence) {
-                    self.latest = stats.or(self.latest);
-                }
-            }
-            MAP_FAILED => slot.map_state = None,
-            _ => {}
-        }
-    }
 }
 
 #[cfg(test)]
