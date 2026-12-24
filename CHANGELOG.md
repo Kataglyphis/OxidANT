@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-24, the graphics card's memory on Windows)
+
+- Without an NVIDIA card the app asked WMI for a class that does not exist, so it never showed the card's memory. It asks
+  for `…_GPUAdapterMemory` and takes the adapter that holds the most. A failed query warns once.
+
 ### Added (2026-12-24, reference pictures from the path tracer)
 
 - **A path-traced picture can end.** PATH TRACING has "Stop at": the mean stops at that many samples a pixel and the GPU
