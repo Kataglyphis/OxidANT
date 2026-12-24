@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-25, the web demo's app icon)
+
+- An installed demo fills Android's icon shape: `icon-maskable-512.png` has a full tile with the gear inside the safe
+  circle. The 512 px icon is drawn from the SVG now and no longer blown up from 256 px.
+
 ### Fixed (2026-12-24, a graphics card with a long name)
 
 - The Renderer tab's adapter list no longer pushes the inspector over the scene. A long name ends in "…" and shows whole

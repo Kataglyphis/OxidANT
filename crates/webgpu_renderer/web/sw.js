@@ -10,6 +10,7 @@ const BUILD = [
   './sky-compass.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
   './icons/icon.svg',
   `./pkg/kataglyphis_webgpu_renderer.js?v=${VERSION}`,
   `./pkg/kataglyphis_webgpu_renderer_bg.wasm?v=${VERSION}`,
