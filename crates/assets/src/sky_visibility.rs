@@ -28,6 +28,8 @@ const BOUNCES: usize = 3;
 const MAX_ALBEDO: f32 = 0.9;
 /// What a block-compressed colour texture counts as: nothing here decodes one, and stone or wood lies about there.
 const TEXTURED_ALBEDO: f32 = 0.4;
+/// A scene of more triangles bakes nothing: a shared mesh's copies cost its file little, but the bake their whole size.
+const MAX_TRIANGLES: usize = 1 << 23;
 
 /// How fine a bake is, which is its cost: `cells` times `rays`, and up to [`BOUNCES`] times that for the light off
 /// surfaces, which mostly ends at the first.
@@ -686,6 +688,10 @@ impl Triangle {
 
 impl SkyOccluders {
     pub fn of_scene(scene: &CpuScene) -> Self {
+        Self::of_scene_within(scene, MAX_TRIANGLES)
+    }
+
+    fn of_scene_within(scene: &CpuScene, limit: usize) -> Self {
         let motion = Motion::new(&scene.nodes, &scene.animations);
         let mut triangles = Vec::new();
         for primitive in scene.primitives.iter().filter(|p| stands_still(p, &motion)) {
@@ -696,40 +702,66 @@ impl SkyOccluders {
             // A mirroring transform turns the winding about, which a swap of two corners undoes.
             let mirrored = mirrors(primitive.transform);
             let surface = Surface::of_material(&primitive.material);
-            triangles.extend(primitive.indices.as_chunks::<3>().0.iter().filter_map(
-                |&[a, b, c]| {
-                    let (b, c) = if mirrored { (c, b) } else { (b, c) };
-                    Triangle::of([place(a)?, place(b)?, place(c)?], surface)
-                },
-            ));
+            let room = (limit + 1).saturating_sub(triangles.len());
+            let placed = primitive.indices.as_chunks::<3>().0.iter();
+            let placed = placed.filter_map(|&[a, b, c]| {
+                let (b, c) = if mirrored { (c, b) } else { (b, c) };
+                Triangle::of([place(a)?, place(b)?, place(c)?], surface)
+            });
+            triangles.extend(placed.take(room));
+        }
+        Self::within(triangles, limit)
+    }
+
+    /// Nothing at all over the limit, as half the scene would hide the sky in half of it.
+    fn within(triangles: Vec<Triangle>, limit: usize) -> Self {
+        if triangles.len() > limit {
+            log::warn!("no sky visibility: the scene has more than {limit} triangles");
+            return Self(Vec::new());
         }
         Self(triangles)
     }
 
-    /// The same of a flattened model, whose indices already wind every front face alike.
+    /// The same of a flattened model, whose indices already wind every front face alike in their mesh's own space.
     pub fn of_flat(model: &FlatModel) -> Self {
+        Self::of_flat_within(model, MAX_TRIANGLES)
+    }
+
+    fn of_flat_within(model: &FlatModel, limit: usize) -> Self {
         let mut triangles = Vec::new();
         for (index, range) in model.ranges.iter().enumerate() {
             if range.alpha_blended || model.rig.parts.iter().any(|part| part.range == index) {
                 continue;
             }
-            let place = |index: u32| {
-                let vertex = model.vertices.get(index as usize)?;
-                Some(Vec3::from_array(vertex.position))
-            };
             // A range has one material, which its first triangle names.
             let material = model.material_index.get(range.index_start / 3);
             let material = material.and_then(|&index| model.materials.get(index as usize));
             let surface = Surface::of_flat(model, material, range.double_sided);
             let indices = range.index_start..range.index_start + range.index_count;
             let indices = model.indices.get(indices).unwrap_or_default();
-            triangles.extend(
-                indices.as_chunks::<3>().0.iter().filter_map(|&[a, b, c]| {
+            let instances = range.first_instance..range.first_instance + range.instance_count;
+            let instances = match range.instance_count {
+                0 => &[Mat4::IDENTITY],
+                _ => model.instances.get(instances).unwrap_or_default(),
+            };
+            for &at in instances {
+                let room = (limit + 1).saturating_sub(triangles.len());
+                if room == 0 {
+                    break;
+                }
+                let place = |index: u32| {
+                    let vertex = model.vertices.get(index as usize)?;
+                    Some(at.transform_point3(vertex.position.into()))
+                };
+                let mirrored = mirrors(at);
+                let placed = indices.as_chunks::<3>().0.iter().filter_map(|&[a, b, c]| {
+                    let (b, c) = if mirrored { (c, b) } else { (b, c) };
                     Triangle::of([place(a)?, place(b)?, place(c)?], surface)
-                }),
-            );
+                });
+                triangles.extend(placed.take(room));
+            }
         }
-        Self(triangles)
+        Self::within(triangles, limit)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -1072,13 +1104,22 @@ mod tests {
     /// A flattened model hides the sky with the same triangles as its scene, for the C++ renderer's bake.
     #[test]
     fn a_flattened_model_hides_what_its_scene_does() {
-        for name in ["cube_on_plane.gltf", "moving_parts.gltf"] {
+        for (name, share_meshes) in [
+            ("cube_on_plane.gltf", false),
+            ("moving_parts.gltf", false),
+            ("instanced_props.gltf", false),
+            ("instanced_props.gltf", true),
+        ] {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("tests/assets")
                 .join(name);
             let scene = crate::load_gltf(&path).expect("loads");
-            let model =
-                crate::flat::load_flat(&path, &crate::LoadOptions::default()).expect("flattens");
+            let options = crate::LoadOptions {
+                share_meshes,
+                ..crate::LoadOptions::default()
+            };
+            let model = crate::flat::load_flat(&path, &options).expect("flattens");
+            assert_eq!(!model.instances.is_empty(), share_meshes, "{name}");
             let (of_scene, of_flat) = (
                 SkyOccluders::of_scene(&scene),
                 SkyOccluders::of_flat(&model),
@@ -1101,6 +1142,16 @@ mod tests {
                 all
             };
             assert_eq!(corners(&of_flat), corners(&of_scene), "{name}");
+            // One triangle over the limit hides nothing at all, in either renderer.
+            let count = of_scene.0.len();
+            assert_eq!(
+                SkyOccluders::of_flat_within(&model, count).0.len(),
+                count,
+                "{name}"
+            );
+            assert!(SkyOccluders::of_flat_within(&model, count - 1).is_empty());
+            assert!(!SkyOccluders::of_scene_within(&scene, count).is_empty());
+            assert!(SkyOccluders::of_scene_within(&scene, count - 1).is_empty());
         }
     }
 

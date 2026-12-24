@@ -1,17 +1,19 @@
 //! A glTF (or, through `obj::load_obj_flat`, an OBJ) flattened into the arrays BeschleunigerBallett's C++ engine draws: world-space vertices in one list,
 //! a material id per triangle, a range per primitive, and each texture's mip chain, decoded on every core: RGBA8, or a
-//! KTX2's blocks in a format the engine samples.
+//! KTX2's blocks in a format the engine samples. `LoadOptions::share_meshes` keeps a repeated mesh once.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use std::path::Path;
 
 use anyhow::Context as _;
-use glam::{Mat3, Mat4, Vec3};
+use glam::{Mat4, Vec3};
 
 use crate::animator::{Animator, Motion};
 use crate::gltf_images::{self, ImageExtension, LocatedImage, StoredImage, TextureSource};
 use crate::gltf_loader::{self, Geometry, Imported, LoadOptions};
 use crate::image_decode;
+use crate::instancing::{can_share, check_copies, read_instances, Frame};
 use crate::levels::{self, BlockSupport, ChainFormat, TextureChain};
 use crate::parallel::{self, Budget};
 use crate::rig::{FlatRig, RigBuilder, Unposed};
@@ -22,7 +24,7 @@ use crate::scene::{
 use crate::scene_meta::SceneMeta;
 use crate::skin;
 
-/// One vertex in the C++ `Vertex`'s field order, in world space.
+/// One vertex in the C++ `Vertex`'s field order, in world space, or in its mesh's own when its range has instances.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct FlatVertex {
@@ -187,6 +189,10 @@ pub struct FlatRange {
     pub tri_count: usize,
     pub double_sided: bool,
     pub alpha_blended: bool,
+    /// Its first of [`FlatModel::instances`]; a mesh's ranges follow one another and name the same ones.
+    pub first_instance: usize,
+    /// How often it is drawn, by transforms that each have an inverse; 0 for once, its vertices in world space.
+    pub instance_count: usize,
 }
 
 /// A KHR_lights_punctual light in world space; `kind` is 1 point, 2 spot, 3 directional, as the shaders count.
@@ -213,7 +219,10 @@ pub struct FlatModel {
     pub material_index: Vec<u32>,
     pub materials: Vec<FlatMaterial>,
     pub textures: Vec<FlatTexture>,
+    /// What is drawn once, then what has instances, then what a clip moves.
     pub ranges: Vec<FlatRange>,
+    /// Where each shared mesh stands in the world, in node order; empty without [`LoadOptions::share_meshes`].
+    pub instances: Vec<Mat4>,
     /// Every punctual light but the Sun.
     pub lights: Vec<FlatLight>,
     /// The first directional light, which the engine adopts as its Sun: [`crate::CpuScene::take_sun`]'s rule.
@@ -361,6 +370,21 @@ impl<'a> Source<'a> {
         }
     }
 
+    /// `node`'s mesh and where it stands; `None` for a node without one.
+    fn mesh_use(&self, node: &gltf::Node<'a>, world: Mat4) -> anyhow::Result<Option<MeshUse<'a>>> {
+        let Some(mesh) = node.mesh() else {
+            return Ok(None);
+        };
+        let instances = read_instances(node, &self.imported.document, &self.imported.buffers)?;
+        Ok(Some(MeshUse {
+            node: node.clone(),
+            mesh,
+            world,
+            instances,
+            moves: self.moves(node),
+        }))
+    }
+
     /// Whether a clip moves the primitives of `node`'s mesh: its joints, or without a skin itself, or its morph weights.
     fn moves(&self, node: &gltf::Node) -> bool {
         let placed = match node.skin().and_then(|skin| self.skins.get(skin.index())) {
@@ -379,26 +403,32 @@ fn flat_geometry(
 ) -> anyhow::Result<FlatModel> {
     let clips = gltf_loader::read_animations(&imported.document, &imported.buffers);
     let source = Source::new(imported, options, &clips);
-    let mut walk = Walk {
-        source: &source,
-        model: FlatModel {
-            materials,
-            ..FlatModel::default()
-        },
-        lights: Vec::new(),
-        moving: Vec::new(),
-    };
-    gltf_loader::walk_nodes(&imported.document, |node, world| walk.visit(node, world))?;
+    let (mut lights, mut uses) = (Vec::new(), Vec::new());
+    gltf_loader::walk_nodes(&imported.document, |node, world| {
+        lights.extend(gltf_loader::read_light(node, world));
+        uses.extend(source.mesh_use(node, world)?);
+        Ok(())
+    })?;
+    let mut walk = Walk::new(&source, materials, &uses);
+    for each in &uses {
+        walk.visit(each)?;
+    }
     let Walk {
         mut model,
-        mut lights,
+        shared,
         moving,
         ..
     } = walk;
+    for (baked, run) in shared {
+        baked.append(&mut model);
+        if let Some(range) = model.ranges.last_mut() {
+            (range.first_instance, range.instance_count) = (run.start, run.len());
+        }
+    }
     let mut rig = RigBuilder::default();
     for (baked, unposed) in moving {
         rig.push(model.ranges.len(), unposed);
-        append_primitive(&mut model, &baked.geometry, baked.world, baked.material);
+        baked.append(&mut model);
     }
     anyhow::ensure!(
         !model.vertices.is_empty(),
@@ -663,6 +693,46 @@ pub(crate) fn flat_material(material: &CpuMaterial, ids: [i32; 5]) -> FlatMateri
     }
 }
 
+/// One node's mesh, and what places it.
+struct MeshUse<'a> {
+    node: gltf::Node<'a>,
+    mesh: gltf::Mesh<'a>,
+    /// The node's world transform.
+    world: Mat4,
+    /// `EXT_mesh_gpu_instancing`'s copies, in the node's space.
+    instances: Option<Vec<Mat4>>,
+    /// Whether a clip moves it.
+    moves: bool,
+}
+
+/// A mesh in one default morph pose: its index and its weights' bits, for `HashMap`.
+type MeshKey = (usize, Vec<u32>);
+
+impl MeshUse<'_> {
+    fn key(&self) -> MeshKey {
+        let weights = self.node.weights().or_else(|| self.mesh.weights());
+        let bits = weights.unwrap_or_default().iter().map(|w| w.to_bits());
+        (self.mesh.index(), bits.collect())
+    }
+
+    /// Every world transform its still mesh is drawn with. glTF ignores a skinned mesh's node: its joints place it.
+    fn places(&self) -> Vec<Mat4> {
+        match &self.instances {
+            _ if self.node.skin().is_some() => vec![Mat4::IDENTITY],
+            Some(instances) => instances.iter().map(|at| self.world * *at).collect(),
+            None => vec![self.world],
+        }
+    }
+
+    /// The places one stored copy can stand at: none for a mesh whose vertices a skin or a clip moves.
+    fn shareable_places(&self) -> Vec<Mat4> {
+        if self.moves || self.node.skin().is_some() {
+            return Vec::new();
+        }
+        self.places().into_iter().filter(can_share).collect()
+    }
+}
+
 /// One primitive in the file's pose, and where [`append_primitive`] places it.
 struct Baked {
     geometry: Geometry,
@@ -670,36 +740,74 @@ struct Baked {
     material: u32,
 }
 
-/// The node walk's output: still primitives go straight into the model, moving ones wait for its end.
+impl Baked {
+    fn append(&self, model: &mut FlatModel) {
+        append_primitive(model, &self.geometry, self.world, self.material);
+    }
+}
+
+/// The node walk's output: what is drawn once goes straight into the model, shared and moving primitives go after it.
 struct Walk<'a> {
     source: &'a Source<'a>,
     model: FlatModel,
-    lights: Vec<CpuLight>,
+    /// Each shared mesh's run of [`FlatModel::instances`], and whether it is in `shared` already.
+    runs: HashMap<MeshKey, (Range<usize>, bool)>,
+    shared: Vec<(Baked, Range<usize>)>,
     moving: Vec<(Baked, Unposed)>,
 }
 
-impl Walk<'_> {
-    /// One node: its light, then each drawable primitive in its default morph pose, baked by its world transform, or by
-    /// its skin at rest.
-    fn visit(&mut self, node: &gltf::Node, world: Mat4) -> anyhow::Result<()> {
-        self.lights.extend(gltf_loader::read_light(node, world));
-        let Some(mesh) = node.mesh() else {
-            return Ok(());
-        };
+impl<'a> Walk<'a> {
+    /// With `LoadOptions::share_meshes`, a mesh that `uses` places more than once gets a run of instances.
+    fn new(source: &'a Source<'a>, materials: Vec<FlatMaterial>, uses: &[MeshUse]) -> Self {
+        let mut places: Vec<(MeshKey, Vec<Mat4>)> = Vec::new();
+        let mut index_of: HashMap<MeshKey, usize> = HashMap::new();
+        for each in uses.iter().filter(|_| source.options.share_meshes) {
+            let index = *index_of.entry(each.key()).or_insert_with(|| {
+                places.push((each.key(), Vec::new()));
+                places.len() - 1
+            });
+            places[index].1.extend(each.shareable_places());
+        }
+        let mut instances = Vec::new();
+        let mut runs = HashMap::new();
+        for (key, places) in places.into_iter().filter(|(_, places)| places.len() > 1) {
+            let first = instances.len();
+            instances.extend(places);
+            runs.insert(key, (first..instances.len(), false));
+        }
+        Self {
+            source,
+            model: FlatModel {
+                materials,
+                instances,
+                ..FlatModel::default()
+            },
+            runs,
+            shared: Vec::new(),
+            moving: Vec::new(),
+        }
+    }
+
+    /// One node's drawable primitives in their default morph pose, baked by the node's transform, or its skin at rest.
+    fn visit(&mut self, each: &MeshUse) -> anyhow::Result<()> {
         let source = self.source;
-        // glTF ignores a skinned mesh's node transform: its joints place it.
-        let joints = node.skin().map(|skin| {
+        let joints = each.node.skin().map(|skin| {
             let rest = source.joints.get(skin.index());
             (skin.index(), rest.map_or(&[][..], Vec::as_slice))
         });
-        let world = if joints.is_some() {
-            Mat4::IDENTITY
-        } else {
-            world
-        };
-        let moves = source.moves(node);
+        let mut own = each.places();
+        let mut run = None;
+        if !each.moves && joints.is_none() {
+            if let Some((instances, stored)) = self.runs.get_mut(&each.key()) {
+                own.retain(|world| !can_share(world));
+                run = (!std::mem::replace(stored, true)).then(|| instances.clone());
+            }
+        }
+        if own.is_empty() && run.is_none() {
+            return Ok(());
+        }
         let fallback = (self.model.materials.len() - 1) as u32;
-        for primitive in mesh.primitives().filter(gltf_loader::draws_triangles) {
+        for primitive in each.mesh.primitives().filter(gltf_loader::draws_triangles) {
             let Some(mut geometry) = gltf_loader::primitive_geometry(
                 &primitive,
                 &source.imported.buffers,
@@ -710,33 +818,72 @@ impl Walk<'_> {
             };
             let joint_count = joints.map(|(_, joints)| joints.len());
             gltf_loader::bind_influences(&mut geometry.vertices, joint_count, primitive.index());
-            let targets = geometry.morph_targets.len();
-            let weights = gltf_loader::default_morph_weights(node, targets);
-            let unposed = moves.then(|| Unposed {
-                node: node.index(),
+            if each.instances.is_some() {
+                check_copies(&own, geometry.vertices.len())?;
+            }
+            let material = primitive.material().index().map_or(fallback, |i| i as u32);
+            if each.moves {
+                self.push_moving(each, geometry, joints, material);
+                continue;
+            }
+            let weights =
+                gltf_loader::default_morph_weights(&each.node, geometry.morph_targets.len());
+            bake(&mut geometry, weights, joints.map(|(_, joints)| joints));
+            for world in &own {
+                append_primitive(&mut self.model, &geometry, *world, material);
+            }
+            if let Some(run) = &run {
+                let baked = Baked {
+                    geometry,
+                    world: Mat4::IDENTITY,
+                    material,
+                };
+                self.shared.push((baked, run.clone()));
+            }
+        }
+        Ok(())
+    }
+
+    /// A primitive a clip moves, once per instance: the clip owns the node's transform, so a copy's place goes into its
+    /// vertices.
+    fn push_moving(
+        &mut self,
+        each: &MeshUse,
+        geometry: Geometry,
+        joints: Option<(usize, &[Mat4])>,
+        material: u32,
+    ) {
+        let targets = geometry.morph_targets.len();
+        let copies = match &each.instances {
+            Some(instances) => instances
+                .iter()
+                .map(|at| geometry.clone().placed(*at))
+                .collect(),
+            None => vec![geometry],
+        };
+        let world = if joints.is_some() {
+            Mat4::IDENTITY
+        } else {
+            each.world
+        };
+        let weights = gltf_loader::default_morph_weights(&each.node, targets);
+        for mut geometry in copies {
+            let unposed = Unposed {
+                node: each.node.index(),
                 vertices: geometry.vertices.clone(),
                 targets: geometry.morph_targets.clone(),
                 weights: weights.map_or_else(|| vec![0.0; targets], <[f32]>::to_vec),
                 skin: joints.map(|(skin, joints)| (skin, joints.to_vec())),
                 world,
-            });
+            };
             bake(&mut geometry, weights, joints.map(|(_, joints)| joints));
             let baked = Baked {
                 geometry,
                 world,
-                material: primitive.material().index().map_or(fallback, |i| i as u32),
+                material,
             };
-            match unposed {
-                Some(unposed) => self.moving.push((baked, unposed)),
-                None => append_primitive(
-                    &mut self.model,
-                    &baked.geometry,
-                    baked.world,
-                    baked.material,
-                ),
-            }
+            self.moving.push((baked, unposed));
         }
-        Ok(())
     }
 }
 
@@ -762,31 +909,25 @@ pub(crate) fn append_primitive(
     world: Mat4,
     material: u32,
 ) {
-    let linear = Mat3::from_mat4(world);
-    let normal_matrix = linear.inverse().transpose();
-    let mirrored = linear.determinant() < 0.0;
-    let handedness = if mirrored { -1.0 } else { 1.0 };
+    let frame = Frame::new(world);
     let vertex_base = model.vertices.len();
     model.vertices.extend(geometry.vertices.iter().map(|v| {
-        let tangent = (linear * Vec3::from_slice(&v.tangent[..3])).normalize_or_zero();
+        let v = frame.vertex(v);
         FlatVertex {
-            position: world
-                .transform_point3(Vec3::from_array(v.position))
-                .to_array(),
-            normal: (normal_matrix * Vec3::from_array(v.normal))
-                .normalize_or_zero()
-                .to_array(),
+            position: v.position,
+            normal: v.normal,
             color: v.color,
             uv0: v.uv,
-            tangent: [tangent.x, tangent.y, tangent.z, v.tangent[3] * handedness],
+            tangent: v.tangent,
             uv1: v.uv1,
         }
     }));
     let base = vertex_base as u32;
     let index_start = model.indices.len();
-    for &[a, b, c] in geometry.indices.as_chunks::<3>().0 {
-        let triangle = if mirrored { [a, c, b] } else { [a, b, c] };
-        model.indices.extend(triangle.map(|i| base + i));
+    for &corners in geometry.indices.as_chunks::<3>().0 {
+        model
+            .indices
+            .extend(frame.triangle(corners).map(|i| base + i));
     }
     let tri_start = model.material_index.len();
     let tri_count = (model.indices.len() - index_start) / 3;
@@ -803,6 +944,8 @@ pub(crate) fn append_primitive(
         tri_count,
         double_sided: flat.double_sided,
         alpha_blended: flat.alpha_mode == AlphaMode::Blend,
+        first_instance: 0,
+        instance_count: 0,
     });
 }
 

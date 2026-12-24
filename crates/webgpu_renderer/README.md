@@ -25,7 +25,8 @@ hierarchy, samplers + wrap modes, `KHR_texture_transform`, tangents (loaded,
 Lengyel-generated, or MikkTSpace via an opt-in), `COLOR_0` vertex colours, a
 second UV set, skins, morph targets, animations, punctual lights, cameras,
 `KHR_mesh_quantization` (gltfpack's integer attributes), `EXT_meshopt_compression`
-(gltfpack's `-c` and `-cc`) and `KHR_meshopt_compression` (`-cz`). KTX2
+(gltfpack's `-c` and `-cc`) and `KHR_meshopt_compression` (`-cz`). `EXT_mesh_gpu_instancing` loads as
+one primitive per instance: the raster paths store a copy each, and the tracer shares them. KTX2
 textures with BC1/3/5/7 passthrough, and Basis ETC1S/UASTC KTX2 (also through
 `KHR_texture_basisu`) transcoded to BC7, ETC2 or ASTC by adapter; WebP, also through `EXT_texture_webp`.
 Stored ETC2 RGBA8 and ASTC 4x4 KTX2 pass through too. The CPU decodes them where the adapter lacks them.
