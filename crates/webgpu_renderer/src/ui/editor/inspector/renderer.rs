@@ -194,13 +194,20 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             ui,
             "Stop at",
             Some("Samples per pixel after which the picture is done and the GPU rests; 0 goes on"),
-            |ui| ui.add(FillSlider::new(&mut settings.trace.target_samples, 0..=4096)),
+            |ui| {
+                ui.add(FillSlider::new(
+                    &mut settings.trace.target_samples,
+                    0..=4096,
+                ))
+            },
         );
         property_row(
             ui,
             "Firefly clamp",
             Some("The brightest a sample may be: less noise, but a darker picture; 0 turns it off"),
-            |ui| ui.add(FillSlider::new(&mut settings.trace.clamp_sample, CLAMP_SAMPLE).decimals(1)),
+            |ui| {
+                ui.add(FillSlider::new(&mut settings.trace.clamp_sample, CLAMP_SAMPLE).decimals(1))
+            },
         );
         property_row(
             ui,
@@ -213,7 +220,9 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             "Focus distance",
             Some("From the camera to what stays sharp, in scene units; it needs a lens radius"),
             |ui| {
-                ui.add(FillSlider::new(&mut settings.trace.focus_distance, FOCUS_DISTANCE).decimals(2))
+                ui.add(
+                    FillSlider::new(&mut settings.trace.focus_distance, FOCUS_DISTANCE).decimals(2),
+                )
             },
         );
         let mut furnace = settings.trace.furnace.is_some();

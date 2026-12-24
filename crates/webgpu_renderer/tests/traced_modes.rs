@@ -819,7 +819,10 @@ fn a_lens_blurs_a_card_off_its_focus_and_keeps_one_on_it() {
     );
     assert!(pinhole <= 2.0, "{pinhole}");
     assert!(focused <= 4.0, "{focused}");
-    assert!((blurred - expected).abs() <= 4.0, "{blurred} for {expected}");
+    assert!(
+        (blurred - expected).abs() <= 4.0,
+        "{blurred} for {expected}"
+    );
 }
 
 /// C++ `CloudShadowWindKeepsThePathTracedMeanAndADensityChangeRestartsIt`: the owner's rule, at the renderer's call
