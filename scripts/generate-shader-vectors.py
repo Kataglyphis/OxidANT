@@ -17,6 +17,7 @@ sys.dont_write_bytecode = True
 import shader_model as sm
 import shader_model_estimator as se
 import shader_model_lighting as sl
+import shader_vectors_bvh
 import shader_vectors_clouds
 import shader_vectors_color_lut
 import shader_vectors_contact
@@ -751,7 +752,8 @@ MODULES = [
     + shader_vectors_gtao.MODULES + shader_vectors_shadow.MODULES + shader_vectors_sky_view.MODULES \
     + shader_vectors_temporal.MODULES + shader_vectors_specular_aa.MODULES + shader_vectors_contact.MODULES + shader_vectors_color_lut.MODULES \
     + shader_vectors_sky_visibility.MODULES + shader_vectors_denoise.MODULES + shader_vectors_hdr_display.MODULES \
-    + shader_vectors_fog.MODULES + [shader_vectors_lens.module(camera_ray_cases())]
+    + shader_vectors_fog.MODULES + [shader_vectors_lens.module(camera_ray_cases())] \
+    + shader_vectors_bvh.MODULES
 
 
 def main() -> None:

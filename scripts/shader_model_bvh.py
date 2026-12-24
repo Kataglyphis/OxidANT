@@ -1,0 +1,100 @@
+"""The reference model of common/bvh_walk.slang: walk_bvh's hit is the best of every triangle tested in turn."""
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+
+import shader_model as sm
+from shader_model import Real, Vec, below, cross, dot, real
+
+NO_HIT = 0xFFFFFFFF
+FAR = 3.0e38
+EXIT_SCALE = 1.00000036
+
+
+@dataclass
+class Hit:
+    t: Real
+    instance: int
+    triangle: int
+    barycentrics: Vec
+
+
+@dataclass
+class Ray:
+    origin: Vec
+    direction: Vec
+    tmin: Real
+    tmax: Real
+
+
+def nudge(c: Real) -> Real:
+    if abs(c.v) > sm.f32(1e-30):
+        return c
+    sm.visit("zero component")
+    return real(-1e-30 if c.v < 0.0 else 1e-30)
+
+
+def safe_inverse(d: Vec) -> Vec:
+    return Vec(*(1.0 / nudge(c) for c in d.c))
+
+
+def box_entry(lo: Vec, hi: Vec, origin: Vec, inv: Vec, tmin: Real, tmax: Real) -> Real:
+    ends = [(a, b) if a.v < b.v else (b, a) for a, b in zip(((lo - origin) * inv).c, ((hi - origin) * inv).c, strict=True)]
+    enter = max((*(near for near, _ in ends), tmin), key=lambda x: x.v)
+    leave = min((*(far for _, far in ends), tmax), key=lambda x: x.v) * EXIT_SCALE
+    if below(leave, enter, "box edge"):
+        sm.visit("box missed")
+        return real(FAR)
+    return enter
+
+
+def intersect_triangle(o: Vec, d: Vec, corners: Sequence[Vec]) -> Vec:
+    miss = Vec(-1.0, 0.0, 0.0)
+    e1, e2 = corners[1] - corners[0], corners[2] - corners[0]
+    p = cross(d, e2)
+    det = dot(e1, p)
+    if det.v == 0.0:
+        sm.visit("parallel ray")
+        return miss
+    inv = 1.0 / det
+    s = o - corners[0]
+    u = dot(s, p) * inv
+    if below(u, 0.0, "u's low edge") or below(1.0, u, "u's high edge"):
+        sm.visit("missed along u")
+        return miss
+    q = cross(s, e1)
+    v = dot(d, q) * inv
+    if below(v, 0.0, "v's low edge") or below(1.0, u + v, "the third edge"):
+        sm.visit("missed along v")
+        return miss
+    return Vec(dot(e2, q) * inv, u, v)
+
+
+def trace_closer(t: Real, instance: int, triangle: int, best: Hit) -> bool:
+    if t.v == best.t.v:
+        sm.visit("tie")
+        return (instance, triangle) < (best.instance, best.triangle)
+    return below(t, best.t, "a distance against the best one")
+
+
+def trace_miss(tmax: Real) -> Hit:
+    return Hit(tmax, NO_HIT, 0, Vec(0.0, 0.0))
+
+
+# An instance's ray in its own space, and a mesh's triangle: its corners, and whether its cut-out lets a hit through.
+Enter = Callable[[Ray], tuple[Vec, Vec]]
+Triangle = tuple[Sequence[Vec], Callable[[Vec], bool]]
+
+
+def walk_bvh(instances: Sequence[Enter], mesh: Sequence[Triangle], ray: Ray) -> Hit:
+    best = trace_miss(ray.tmax)
+    for instance, enter in enumerate(instances):
+        origin, direction = enter(ray)
+        for triangle, (corners, cut_out) in enumerate(mesh):
+            hit = intersect_triangle(origin, direction, corners)
+            if below(hit.x, ray.tmin, "tmin") or not trace_closer(hit.x, instance, triangle, best):
+                continue
+            if cut_out(hit.yz):
+                sm.visit("cut out")
+                continue
+            best = Hit(hit.x, instance, triangle, hit.yz)
+    return best

@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, the tracer's hierarchy for the C++ engine)
+
+- **The C++ engine can trace without ray-tracing hardware, over this renderer's BVH.** `common/bvh_walk.slang` holds the walk
+  that `tracer/bvh_traverse.slang` had, for both renderers. The traced pictures here are unchanged.
+- The bridge's `GltfLoadOptions::trace_bvh` builds a model's hierarchies, `TraceMesh::follow_pose` refits the moving one, and
+  `trace_scene::build_top_level` puts a scene's models under one root. `kataglyphis_assets::trace_bvh` holds the code.
+
 ### Added (2026-12-24, HDR output)
 
 - **The studio shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with

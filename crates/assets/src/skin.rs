@@ -32,17 +32,23 @@ pub fn joint_matrices(skin: &CpuSkin, world: &[Mat4]) -> Vec<Mat4> {
 
 /// The matrix [`skin_vertex`] moves `v` by: its joints blended by weight, or `node` when unweighted.
 pub fn skin_matrix(v: &Vertex, joints: &[Mat4], node: Mat4) -> Mat4 {
-    if !is_weighted(v) {
-        return node;
+    weighted_matrix(v.joints.map(|joint| joint as usize), v.weights, joints, node)
+}
+
+/// `joints[indices]` blended by `weights`, which need not sum to 1, or `own` when they are [`UNWEIGHTED`].
+pub(crate) fn weighted_matrix(
+    indices: [usize; 4],
+    weights: [f32; 4],
+    joints: &[Mat4],
+    own: Mat4,
+) -> Mat4 {
+    let total: f32 = weights.iter().sum();
+    if total <= UNWEIGHTED {
+        return own;
     }
-    let total: f32 = v.weights.iter().sum();
     let mut m = Mat4::ZERO;
-    for k in 0..4 {
-        let joint = joints
-            .get(v.joints[k] as usize)
-            .copied()
-            .unwrap_or(Mat4::IDENTITY);
-        m += joint * v.weights[k];
+    for (index, weight) in indices.into_iter().zip(weights) {
+        m += joints.get(index).copied().unwrap_or(Mat4::IDENTITY) * weight;
     }
     m * (1.0 / total)
 }
