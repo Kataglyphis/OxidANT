@@ -12,6 +12,7 @@ mod frame;
 mod frame_graph;
 mod light_grid;
 mod main_pass;
+mod motion;
 mod placement;
 mod post;
 mod primitive;

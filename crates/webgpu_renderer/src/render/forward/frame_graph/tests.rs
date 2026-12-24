@@ -23,6 +23,7 @@ fn maximal(mode: RenderMode, path: RasterPath) -> FrameConfig {
         histogram: true,
         occlusion: true,
         temporal: mode != RenderMode::PathTraced,
+        motion: mode != RenderMode::PathTraced,
         fxaa: true,
     }
 }
@@ -52,7 +53,7 @@ fn every_config() -> Vec<FrameConfig> {
     for mode in RenderMode::ALL {
         for path in RasterPath::ALL {
             for &cloud in &clouds {
-                for flags in 0u8..128 {
+                for flags in 0u8..=255 {
                     let bit = |n: u8| flags & (1 << n) != 0;
                     configs.push(FrameConfig {
                         size: (640, 360),
@@ -72,6 +73,7 @@ fn every_config() -> Vec<FrameConfig> {
                         fxaa: bit(4),
                         temporal: bit(5),
                         fog: bit(6),
+                        motion: bit(7),
                     });
                 }
             }
@@ -213,10 +215,24 @@ fn a_temporal_mean_stands_between_the_picture_and_the_post_chain() {
     }
 }
 
+/// The motion picture belongs to the frames whose mean reads it, and its depth takes over the prepass's texture.
+#[test]
+fn a_motion_picture_comes_with_the_mean_alone() {
+    for config in every_config() {
+        let rows = rows(&config);
+        let drawn = rows.iter().any(|row| row.2.contains(&Motion));
+        assert_eq!(drawn, config.temporal && config.motion, "{config:?}");
+    }
+    let forward = maximal(RenderMode::Raster, RasterPath::Forward);
+    let graph = plan(&forward).expect("compiles").graph;
+    assert_eq!(graph.slot(MotionDepth), graph.slot(PrepassDepth));
+}
+
 /// Its target takes over a G-buffer texture, so a deferred frame allocates none for it.
 #[test]
 fn a_deferred_frames_mean_lands_in_a_gbuffer_texture() {
     let mut config = maximal(RenderMode::Raster, RasterPath::Deferred);
+    config.motion = false;
     let with = plan(&config).expect("compiles").graph;
     config.temporal = false;
     let without = plan(&config).expect("compiles").graph;

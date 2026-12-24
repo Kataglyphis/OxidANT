@@ -22,6 +22,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The extension's two textures are not read; the loader warns about them.
 - `FlatMaterial` and the bridge's `GltfMaterial` carry `dielectric` for the C++ engine.
 
+### Added (2026-12-24, temporal anti-aliasing follows what moves by itself)
+
+- **A mesh that moves keeps smooth edges** under temporal anti-aliasing. Before the resolve, `motion.slang` draws how far
+  each moved instance, animated node, skinned or morphed mesh went since the last resolved frame. Until now such a mesh
+  relied on the clip of its history alone. A frame in which nothing moves by itself draws nothing.
+- `TemporalResolve` hands the C++ engine the last frame's view and projection, and `motion.slang`'s fragment builds to
+  SPIR-V for it.
+
 ### Fixed (2026-12-23, the shaders keep their line ends on Windows)
 
 - Git checks `*.slang` and `*.wgsl` out with LF everywhere. A Windows checkout gave them CRLF, so the test that compares
