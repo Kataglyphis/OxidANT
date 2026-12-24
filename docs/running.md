@@ -147,7 +147,7 @@ GPU inference notes:
   devices its source supports. Consumers can check it before enabling a device; the
   marker does not prove that the installed ONNX Runtime or hardware supports it.
 - `cuda` requires NVIDIA drivers, compatible CUDA/cuDNN runtime libraries and a
-  chain-built ONNX Runtime with the CUDA provider. `directml` uses the DirectML provider on
+  chain-built ONNX Runtime with the CUDA provider, a plugin that lies beside it. `directml` uses the DirectML provider on
   Windows and supports compatible GPUs from multiple vendors.
 - `migraphx` (Linux) runs on AMD's plugin module `libmigraphx-ep.so`; the chain ONNX Runtime has
   no MIGraphX provider of its own. It needs an AMD GPU and the ROCm/MIGraphX runtime on the host.

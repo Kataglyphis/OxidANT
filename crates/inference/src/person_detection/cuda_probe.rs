@@ -3,9 +3,8 @@
 use std::ffi::{c_char, c_int, c_uint, CStr};
 
 use super::adapters::Adapter;
-use crate::ort_ext::{Builtin, Provider};
+use crate::ort_ext::Provider;
 use anyhow::Result;
-use ort::ep::CUDA;
 use ort::logging::LogLevel;
 use ort::session::builder::SessionBuilder;
 use ort::session::Session;
@@ -27,13 +26,11 @@ const CUDA_DRIVER: &str = "nvcuda.dll";
 const CUDA_DRIVER: &str = "libcuda.so.1";
 
 /// Fails only when the card has no kernel. CUDA reports every other failure when the real session starts.
-pub(super) fn require_kernel(provider: &'static str, card: i32) -> Result<()> {
+pub(super) fn require_kernel(provider: &dyn Provider, card: i32) -> Result<()> {
     verdict(
-        provider,
+        provider.name(),
         run_one_kernel(|mut builder| {
-            Builtin(CUDA::default().with_device_id(card))
-                .register(&mut builder)
-                .map_err(|e| e.to_string())?;
+            provider.register(&mut builder).map_err(|e| e.to_string())?;
             Ok(builder)
         }),
         || cards_on(CUDA_DRIVER).into_iter().find(|c| c.id == card),
@@ -171,6 +168,8 @@ impl Driver {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(any(target_os = "linux", windows))]
+    use crate::ort_plugin::{PluginEp, CUDA};
 
     fn rtx_2080() -> Card {
         Card {
@@ -275,12 +274,13 @@ mod tests {
         assert_eq!(unsafe { fake(refuses).cards() }, []);
     }
 
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn the_check_fails_only_with_the_way_out() {
         if crate::ort_runtime::ensure_ort_loaded().is_err() {
             return;
         }
-        if let Err(error) = require_kernel("CUDAExecutionProvider", 0) {
+        if let Err(error) = require_kernel(&PluginEp::first(&CUDA), 0) {
             let message = error.to_string();
             assert!(message.contains("KATAGLYPHIS_ORT_DEVICE=cpu"), "{message}");
         }

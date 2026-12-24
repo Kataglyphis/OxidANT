@@ -64,18 +64,17 @@ fn the_default_session_runs_on_the_cpu_provider() {
 
 #[test]
 fn an_absent_gpu_provider_is_unavailable_not_a_cpu_session() {
-    use kataglyphis_inference::ort_ext::{Builtin, Provider};
-    use ort::ep::CUDA;
+    use kataglyphis_inference::ort_ext::Provider;
+    use kataglyphis_inference::ort_plugin::{PluginEp, CUDA};
     let Some(path) = model() else { return };
     ensure_ort_loaded().unwrap();
-    let cuda = Builtin(CUDA::default());
+    let cuda = PluginEp::first(&CUDA);
+    // A plugin is available when its module is on disk; GetAvailableProviders never lists it.
     let candidates = [
         ("cuda", cuda.name(), cuda.is_available()),
-        // A plugin is available when its module is on disk; GetAvailableProviders never lists it.
         #[cfg(target_os = "linux")]
         {
-            use kataglyphis_inference::ort_plugin::{PluginEp, MIGRAPHX};
-            let migraphx = PluginEp(&MIGRAPHX);
+            let migraphx = PluginEp::first(&kataglyphis_inference::ort_plugin::MIGRAPHX);
             ("migraphx", migraphx.name(), migraphx.is_available())
         },
     ];
