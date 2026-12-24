@@ -22,8 +22,7 @@ fn ball(centre: Vec3, radius: f32) -> CpuPrimitive {
     for row in 0..=rows {
         let (sin, cos) = (std::f32::consts::PI * row as f32 / rows as f32).sin_cos();
         for column in 0..=columns {
-            let (east, north) =
-                (std::f32::consts::TAU * column as f32 / columns as f32).sin_cos();
+            let (east, north) = (std::f32::consts::TAU * column as f32 / columns as f32).sin_cos();
             let n = Vec3::new(sin * north, cos, sin * east);
             vertices.push(Vertex {
                 position: (centre + n * radius).to_array(),
