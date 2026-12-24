@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
+use kataglyphis_assets::bounds::instanced_bounds;
 use kataglyphis_assets::flat::{
     load_flat, FlatCamera, FlatLight, FlatMaterial, FlatModel, FlatRange, FlatTexture, FlatVertex,
 };
@@ -661,18 +662,30 @@ fn camera(c: FlatCamera) -> ffi::GltfCamera {
     }
 }
 
+/// The most vertices a load moves to their places to find a model's box; the ranges past it place their own box.
+const MAX_PLACED_VERTICES: usize = 1 << 26;
+
 /// The box of every vertex wherever it is drawn, so a shared mesh frames the camera as its copies do.
 fn bounds(model: &FlatModel) -> ffi::GltfBounds {
-    let (mut min, mut max) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
-    let mut add = |p: Vec3| (min, max) = (min.min(p), max.max(p));
+    const NOWHERE: (Vec3, Vec3) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+    let holding = |(min, max): (Vec3, Vec3), p: Vec3| (min.min(p), max.max(p));
+    let mut left = MAX_PLACED_VERTICES;
+    let (mut min, mut max) = NOWHERE;
     for range in &model.ranges {
         let places = &model.instances[range.first_instance..][..range.instance_count];
-        for v in &model.vertices[range.vertex_base..][..range.vertex_count] {
-            let p = Vec3::from(v.position);
-            if places.is_empty() {
-                add(p);
-            }
-            places.iter().for_each(|at| add(at.transform_point3(p)));
+        let vertices = &model.vertices[range.vertex_base..][..range.vertex_count];
+        let points = vertices.iter().map(|v| Vec3::from(v.position));
+        let placed = vertices.len().saturating_mul(places.len());
+        if places.is_empty() {
+            (min, max) = points.fold((min, max), holding);
+        } else if placed <= left {
+            left -= placed;
+            (min, max) = points
+                .flat_map(|p| places.iter().map(move |at| at.transform_point3(p)))
+                .fold((min, max), holding);
+        } else if !vertices.is_empty() {
+            let (low, high) = instanced_bounds(points.fold(NOWHERE, holding), places);
+            (min, max) = (min.min(low), max.max(high));
         }
     }
     ffi::GltfBounds {
@@ -1450,6 +1463,36 @@ mod tests {
         ];
         assert_eq!(rows, *translated.as_flattened(), "row by row");
         assert_eq!(size_of::<ffi::GltfInstance>(), 48);
+    }
+
+    /// Its corners moved one by one would take a forest's load seconds, so past the limit only its box is.
+    #[test]
+    fn a_mesh_with_very_many_places_is_bounded_by_its_box_at_each() {
+        // A diamond: turned by 45 degrees it is a square of half the diagonal, and its box a wider diamond.
+        let corners = [Vec3::X, Vec3::Y, Vec3::NEG_X, Vec3::NEG_Y];
+        let vertex = |i: usize| FlatVertex {
+            position: corners[i % 4].to_array(),
+            ..FlatVertex::default()
+        };
+        let turned = Mat4::from_rotation_z(std::f32::consts::FRAC_PI_4);
+        let of = |vertices: usize, places: usize| {
+            bounds(&FlatModel {
+                vertices: (0..vertices).map(vertex).collect(),
+                instances: vec![turned; places],
+                ranges: vec![FlatRange {
+                    vertex_count: vertices,
+                    instance_count: places,
+                    ..FlatRange::default()
+                }],
+                ..FlatModel::default()
+            })
+        };
+        let few = of(4, 16);
+        assert!((few.max[0] - 0.5_f32.sqrt()).abs() < 1e-6, "{few:?}");
+        let many = of(1 << 14, MAX_PLACED_VERTICES / (1 << 14) + 1);
+        assert!(many.valid);
+        assert!((many.max[0] - 2.0_f32.sqrt()).abs() < 1e-6, "{many:?}");
+        assert!((many.min[1] + 2.0_f32.sqrt()).abs() < 1e-6, "{many:?}");
     }
 
     #[test]
