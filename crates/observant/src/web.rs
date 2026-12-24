@@ -773,16 +773,22 @@ mod tests {
         static PROBED: std::sync::OnceLock<Vec<DeviceProbe>> = std::sync::OnceLock::new();
         PROBES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         PROBED.get_or_init(|| {
-            let device = |name: &str, kind, adapter: Option<&str>, error: Option<&str>| DeviceProbe {
-                name: name.into(),
-                kind,
-                adapter: adapter.map(str::to_owned),
-                error: error.map(str::to_owned),
-            };
+            let device =
+                |name: &str, kind, adapter: Option<&str>, error: Option<&str>| DeviceProbe {
+                    name: name.into(),
+                    kind,
+                    adapter: adapter.map(str::to_owned),
+                    error: error.map(str::to_owned),
+                };
             vec![
                 device("cpu", DeviceKind::Cpu, None, None),
                 device("directml", DeviceKind::Gpu, Some("Fake GPU 1"), None),
-                device("directml:1", DeviceKind::Gpu, Some("Fake GPU 2"), Some("no driver")),
+                device(
+                    "directml:1",
+                    DeviceKind::Gpu,
+                    Some("Fake GPU 2"),
+                    Some("no driver"),
+                ),
             ]
         })
     }

@@ -449,7 +449,10 @@ mod tests {
         let names = devices.iter().map(|d| d.name.as_str());
         let plain: Vec<_> = names.filter(|name| !name.contains(':')).collect();
         assert_eq!(plain, crate::person_detection::ort_devices());
-        assert_eq!((devices[0].kind.as_str(), &devices[0].adapter), ("cpu", &None));
+        assert_eq!(
+            (devices[0].kind.as_str(), &devices[0].adapter),
+            ("cpu", &None)
+        );
         for device in &devices {
             assert_eq!(device.loads, device.reason.is_none(), "{device:?}");
         }

@@ -104,9 +104,8 @@ mod tests {
 
     #[test]
     fn a_saved_device_that_does_not_load_gives_way_to_auto_and_a_configured_one_fails() {
-        let start = |configured, saved| {
-            at_start(configured, saved, broken_gpu).map_err(|e| e.to_string())
-        };
+        let start =
+            |configured, saved| at_start(configured, saved, broken_gpu).map_err(|e| e.to_string());
         assert_eq!(start("auto", None), Ok(("auto".into(), None)));
         assert_eq!(start("auto", Some("cpu")), Ok(("cpu".into(), None)));
         assert_eq!(

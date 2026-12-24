@@ -612,7 +612,13 @@ impl Status {
     /// The slower stand-in is no outage, but nobody chose it: the owner wants to see it.
     fn fallback_problem(&self) -> Option<String> {
         let engine = self.engine.lock().ok()?;
-        let reason: String = engine.as_ref()?.fallback.as_ref()?.chars().take(200).collect();
+        let reason: String = engine
+            .as_ref()?
+            .fallback
+            .as_ref()?
+            .chars()
+            .take(200)
+            .collect();
         Some(format!(
             "the model runs on tract, ONNX Runtime did not load: {reason}"
         ))
@@ -1634,7 +1640,10 @@ mod tests {
         assert_eq!(settings["device"], "cuda:1");
         assert_eq!(settings["device_error"], "no driver");
         assert_eq!(after.device_to_load(), None);
-        assert!(after.device_problem().unwrap().contains("cuda:1: no driver"));
+        assert!(after
+            .device_problem()
+            .unwrap()
+            .contains("cuda:1: no driver"));
 
         let gone = r#"{"name": "Futtertrog", "device": "hailo"}"#;
         std::fs::write(dir.path().join(SETTINGS_FILE), gone).unwrap();

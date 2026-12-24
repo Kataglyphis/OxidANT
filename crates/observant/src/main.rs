@@ -20,8 +20,8 @@ use kataglyphis_inference::person_detection::{
 
 use kataglyphis_observant::config::{Config, Inference};
 use kataglyphis_observant::{
-    ask, camera, capture, clip, device, install, notify, output, precompress, static_files, stats, status,
-    web,
+    ask, camera, capture, clip, device, install, notify, output, precompress, static_files, stats,
+    status, web,
 };
 
 /// Environment variable naming the still image looped as the demo source.

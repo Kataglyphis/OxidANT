@@ -82,7 +82,10 @@ fn rank_down_nvidia_encoders() {
     for encoder in encoders {
         let device = encoder.metadata("long-name").unwrap_or_default();
         if let Some(rank) = encoder_rank(&encoder.name(), device) {
-            log::info!("{} ({device}): rank {rank:?} for the stream", encoder.name());
+            log::info!(
+                "{} ({device}): rank {rank:?} for the stream",
+                encoder.name()
+            );
             encoder.set_rank(rank);
         }
     }
@@ -176,12 +179,25 @@ mod tests {
 
     #[test]
     fn only_nvidias_media_foundation_encoders_are_ranked_down() {
-        let rank = |element, device: &str| encoder_rank(element, &format!("Media Foundation {device}"));
-        assert_eq!(rank("mfh264enc", "NVIDIA H.264 Encoder MFT"), Some(gst::Rank::MARGINAL));
-        assert_eq!(rank("mfh264device1enc", "NVIDIA H.264 Encoder MFT"), Some(gst::Rank::MARGINAL));
-        assert_eq!(rank("mfh265enc", "NVIDIA HEVC Encoder MFT"), Some(gst::Rank::NONE));
+        let rank =
+            |element, device: &str| encoder_rank(element, &format!("Media Foundation {device}"));
+        assert_eq!(
+            rank("mfh264enc", "NVIDIA H.264 Encoder MFT"),
+            Some(gst::Rank::MARGINAL)
+        );
+        assert_eq!(
+            rank("mfh264device1enc", "NVIDIA H.264 Encoder MFT"),
+            Some(gst::Rank::MARGINAL)
+        );
+        assert_eq!(
+            rank("mfh265enc", "NVIDIA HEVC Encoder MFT"),
+            Some(gst::Rank::NONE)
+        );
         assert_eq!(rank("mfh264device1enc", "H264 Encoder MFT"), None);
-        assert_eq!(rank("mfh264enc", "Intel® Quick Sync Video H.264 Encoder MFT"), None);
+        assert_eq!(
+            rank("mfh264enc", "Intel® Quick Sync Video H.264 Encoder MFT"),
+            None
+        );
         assert_eq!(encoder_rank("nvh264enc", "NVIDIA H.264 Encoder"), None);
     }
 
