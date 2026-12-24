@@ -254,6 +254,40 @@ fn sse(body: String) -> (u16, String, String) {
     (200, "text/event-stream".into(), body)
 }
 
+/// The JSON a request carried.
+fn body_of(request: &str) -> serde_json::Value {
+    serde_json::from_str(&request[request.find("\r\n\r\n").unwrap() + 4..]).unwrap()
+}
+
+/// A model server reuses what it read up to the first change: the tools and the system text stay the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_questions_share_all_that_stands_before_the_question() {
+    let answer = || sse(common::chat_stream(&["Once."], "stop", 30));
+    let server = common::FakeServer::script(vec![answer(), answer()]);
+    let addr = start(&Config {
+        llm_base_url: Some(server.base_url.clone()),
+        llm_model: Some("m".into()),
+        ..Config::default()
+    })
+    .await;
+    let mut sent = Vec::new();
+    for question in ["How often?", "And today?"] {
+        let (reply, _) = ask(addr, question).await;
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        let body = body_of(&server.request());
+        let last = body["messages"][1]["content"].as_str().unwrap().to_owned();
+        assert!(
+            last.starts_with("Now ") && last.ends_with(&format!("\n\n{question}")),
+            "{last}"
+        );
+        sent.push(body);
+    }
+    assert_eq!(sent[0]["messages"][0], sent[1]["messages"][0]);
+    assert_eq!(sent[0]["tools"], sent[1]["tools"]);
+    let system = sent[0]["messages"][0]["content"].as_str().unwrap();
+    assert!(!system.contains("In view now"), "{system}");
+}
+
 /// The owner's done-when for TP-W6.8, on a scripted endpoint: a question that needs two tool calls.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_endpoint_answers_after_two_read_tools_and_the_reply_names_it() {
@@ -305,9 +339,7 @@ async fn an_endpoint_answers_after_two_read_tools_and_the_reply_names_it() {
         );
     }
     // The second turn carries both answers, the visits' own window among them.
-    let second = server.request();
-    let body: serde_json::Value =
-        serde_json::from_str(&second[second.find("\r\n\r\n").unwrap() + 4..]).unwrap();
+    let body = body_of(&server.request());
     let answers: Vec<&serde_json::Value> = body["messages"]
         .as_array()
         .unwrap()
@@ -322,6 +354,8 @@ async fn an_endpoint_answers_after_two_read_tools_and_the_reply_names_it() {
         (visits["days"].as_u64(), visits["count"].as_u64()),
         (Some(3), Some(0))
     );
+    assert_eq!(visits["older_visits"], 0, "{visits}");
+    assert!(visits["first_day"].is_string(), "{visits}");
     let day: serde_json::Value =
         serde_json::from_str(answers[1]["content"].as_str().unwrap()).unwrap();
     assert_eq!(day["visits"], 0, "{day}");

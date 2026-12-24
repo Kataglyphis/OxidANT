@@ -1633,13 +1633,50 @@ mod tests {
             (sent[0].role.as_str(), sent[1].role.as_str()),
             ("system", "user")
         );
-        assert!(sent[0].content.contains(facts), "{}", sent[0].content);
         assert!(
             sent[0].content.ends_with("Answer in German."),
             "{}",
             sent[0].content
         );
-        assert_eq!(sent[1].content, "How often?");
+        // The two messages hold all the reply's facts: the minute and the view with the question, the rest above it.
+        let now = sent[1].content.strip_suffix("\n\nHow often?").unwrap();
+        assert!(now.starts_with("Now "), "{now}");
+        let (camera, days) = facts.split_once(&format!(" {now}\n")).unwrap();
+        assert!(
+            sent[0]
+                .content
+                .ends_with(&format!("\n{camera}\n{days}\nAnswer in German.")),
+            "{}",
+            sent[0].content
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cat_in_view_changes_the_question_and_not_the_system_text() {
+        let (assistant, seen) = crate::ask::tests::stub_assistant(Ok("Twice.".into()), false);
+        let mut with_model = site(4, Vec::new(), 9);
+        with_model.assistant = Some(assistant);
+        arrive_and_leave(&with_model.status);
+        let status = with_model.status.clone();
+        let addr = start_with(with_model).await;
+        let mut sent = Vec::new();
+        for in_view in [false, true] {
+            status.set_detection(in_view, in_view.then_some(0.9), None);
+            let question = r#"{"question":"Is the cat there?"}"#;
+            let reply = post(addr, "/ask", "application/json", question).await;
+            assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+            sent.push(seen.lock().unwrap().clone());
+        }
+        assert_eq!(sent[0][0].content, sent[1][0].content);
+        for (messages, view) in sent.iter().zip(["no", "yes"]) {
+            let question = &messages[1].content;
+            assert!(
+                question.starts_with("Now ")
+                    && question.contains(&format!("In view now: {view}."))
+                    && question.ends_with("\n\nIs the cat there?"),
+                "{question}"
+            );
+        }
     }
 
     #[tokio::test]

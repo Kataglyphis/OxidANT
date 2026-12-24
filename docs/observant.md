@@ -76,11 +76,14 @@ page cache, measured 2026-11-15); 0 keeps it loaded, and an endpoint holds nothi
   timeout or a reply without words is its last line, `error` with the status the JSON reply would have had. A
   client that closes the connection cancels the answer.
 - **The model sees the log, not the picture.** `facts` is one line about the camera and one per day
-  with visits, at most seven, so a month of history cannot outgrow its context. The rest it reads through tools. An answer is
+  with visits, at most seven, so a month of history cannot outgrow its context. The minute and whether something is in
+  view stand in the question's message, the rest in the system text: a model server reuses what it read up to the first
+  change, so the next question reads only itself again until a visit, midnight or a setting changes the rest. The rest it reads through tools. An answer is
   the model's reading of those lines and may be wrong; show `facts` beside it. The figures in
   `GET /summary` are computed, not generated.
 - **`/ask` is the family's agent loop** ([text.md](text.md#tool-calls-and-the-agent-loop)), over four read tools
-  (`crates/observant/src/ask_tools.rs`): `camera_status`, `visits` (`days` up to 30, `max` up to 200),
+  (`crates/observant/src/ask_tools.rs`): `camera_status`, `visits` (`days` up to 30, today included, `max` up to 200; `first_day` is
+  the first day its list holds whole, `older_visits` how many the log holds before the last one listed),
   `day_summary` (`day`) and `detection_history` (the latest 20 arrivals with their class). A question gets 4 turns,
   4 × `llm_max_new_tokens` tokens and `llm_timeout_s`, the wait for an approval included. Reads run at once; an
   act waits: the reply is `approval_needed`, and `/ask/approve` with `approve: false` hands the model `denied by the
@@ -179,6 +182,9 @@ board runs it as one service unit. How to run and configure it:
 - **Probes start only the camera device providers** (`libcameraprovider`,
   `v4l2deviceprovider`, `mfdeviceprovider`, `ksdeviceprovider`); a device monitor would
   start every provider, NDI and PipeWire included, on each probe.
+  - **One after the other, until one lists the camera to use** (`camera::ask_providers`). So on Windows kernel
+    streaming is not loaded, and does not open the webcam, once Media Foundation lists it. A named kind (`mf`, `v4l2`)
+    asks its own provider alone.
   - **And only for the choice that needs them.** When `rpicam-hello` lists a camera, no
     provider starts: `libcameraprovider` loads the host's libcamera into the service,
     and on the test Pi (2026-10-05) that brought the host's abseil, TensorFlow Lite and
@@ -327,7 +333,7 @@ board runs it as one service unit. How to run and configure it:
   arrival goes out, `/arrival.jpg` is set to the frame the model confirmed it on, boxes
   drawn. Logs name only the URL's origin: a Home Assistant webhook's path is its secret.
 - **The cat outlives a restart.** When systemd sets `$STATE_DIRECTORY` (the unit's
-  `StateDirectory=`), every arrival and departure writes `visits.json` (last seen, visits,
+  `StateDirectory=`; the first of its colon-separated folders, on Windows the whole value), every arrival and departure writes `visits.json` (last seen, visits,
   last score) and the arrival pictures there, each through a rename so a crash leaves no torn
   file, and the next start reads them back (a `cat.json` from before the rename too). Without
   it nothing is kept. Where no systemd provides it, the installer does: the Windows exe's
@@ -350,6 +356,9 @@ board runs it as one service unit. How to run and configure it:
     `No codec available for encoding stream video_0` on a fresh registry
     ([`docs/observant.md` § *A fresh registry and webrtcsink*](observant.md#a-fresh-registry-and-webrtcsink)).
   - On Linux the bundle's `observant` launcher does the same job, so `adopt` is a no-op there.
+  - `build.rs` gives the exe its icon and version resource, with the image's `llvm-rc`: product ObservANT, company
+    Kataglyphis, version `OBSERVANT_VERSION`. `OBSERVANT_ICON` names the ICO by absolute path, so a packager uses its
+    own logo without a copy here; without it the exe carries `images/logo.ico`.
   - OmniAccelerANT's [`Package-ObservANT.ps1`](https://github.com/Kataglyphis/OmniAccelerANT/blob/develop/scripts/windows/observant/Package-ObservANT.ps1) builds that folder
     and the MSI around it.
 - **Logs and exit:** it logs at info (`KATAGLYPHIS_LOG_LEVEL`) and quiets the signalling

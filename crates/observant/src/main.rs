@@ -308,7 +308,8 @@ fn build_status(config: &Config, detector: Option<&PersonDetector>) -> Arc<statu
     .naming_model(detector.map(|_| model_file_name(&resolve_model_path(config.model.as_deref()))))
     .fell_back(detector.and_then(PersonDetector::fallback_reason))
     .peered(config.peers.clone());
-    Arc::new(match state_dir() {
+    let kept_in = std::env::var(STATE_DIR_ENV).ok();
+    Arc::new(match kept_in.as_deref().and_then(state_dir) {
         Some(dir) => {
             log::info!("state: {}", dir.display());
             status.remember_in(dir)
@@ -481,13 +482,19 @@ fn start_notifier(
     }
 }
 
-/// The first of `$STATE_DIRECTORY`'s colon-separated directories, if systemd set one.
-fn state_dir() -> Option<PathBuf> {
-    first_dir(&std::env::var(STATE_DIR_ENV).ok()?)
+/// The folder `$STATE_DIRECTORY`'s `value` names here; systemd sets it, or [`install::adopt`] in a Windows install.
+fn state_dir(value: &str) -> Option<PathBuf> {
+    first_dir(value, cfg!(unix))
 }
 
-fn first_dir(list: &str) -> Option<PathBuf> {
-    let first = list.split(':').next()?.trim();
+/// systemd joins several folders with colons (`colon_list`); on Windows a colon follows the drive letter, so `value` is one folder.
+fn first_dir(value: &str, colon_list: bool) -> Option<PathBuf> {
+    let first = if colon_list {
+        value.split(':').next()?
+    } else {
+        value
+    };
+    let first = first.trim();
     (!first.is_empty()).then(|| PathBuf::from(first))
 }
 
@@ -812,15 +819,29 @@ mod tests {
     #[test]
     fn systemd_names_the_state_directory_first() {
         assert_eq!(
-            first_dir("/var/lib/cat:/var/lib/other"),
+            first_dir("/var/lib/cat:/var/lib/other", true),
             Some(PathBuf::from("/var/lib/cat"))
         );
         assert_eq!(
-            first_dir(" /var/lib/cat "),
+            first_dir(" /var/lib/cat ", true),
             Some(PathBuf::from("/var/lib/cat"))
         );
-        assert_eq!(first_dir(""), None);
-        assert_eq!(first_dir(":/var/lib/other"), None);
+        assert_eq!(first_dir("", true), None);
+        assert_eq!(first_dir(":/var/lib/other", true), None);
+    }
+
+    #[test]
+    fn a_windows_state_directory_keeps_its_drive() {
+        let folder = r"C:\Users\cat\AppData\Local\omni-observant";
+        assert_eq!(first_dir(folder, false), Some(PathBuf::from(folder)));
+        assert_eq!(first_dir(" ", false), None);
+    }
+
+    #[test]
+    fn a_folder_of_this_platform_is_the_state_directory_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let value = dir.path().to_str().unwrap();
+        assert_eq!(state_dir(value).as_deref(), Some(dir.path()));
     }
 
     #[test]

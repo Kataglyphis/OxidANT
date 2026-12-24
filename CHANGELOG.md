@@ -13,6 +13,37 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-24, ObservANT keeps its visits on Windows)
+
+- The Windows service cut its state folder at the drive's colon and wrote visits, zones and pictures to a folder `C`
+  under the directory it was started in, or lost them where that is not writable. It uses the whole path now. Nothing
+  is moved: the files in such a `C` folder can be copied to `%LOCALAPPDATA%\omni-observant` by hand.
+
+### Changed (2026-12-24, ObservANT asks one camera provider after the other)
+
+- The probe stops at the first provider that lists the camera to use. On Windows, kernel streaming no longer opens a
+  webcam that Media Foundation already listed. The camera chosen is the same on every platform.
+
+### Added (2026-12-24, ObservANT's exe names itself on Windows)
+
+- `kataglyphis_observant.exe` carries an icon and a version: product ObservANT, company Kataglyphis, version
+  `OBSERVANT_VERSION`. `OBSERVANT_ICON` names a packager's own ICO.
+
+### Changed (2026-12-24, `/ask` knows how far its visit list reaches)
+
+- The `visits` tool also says from which day its list is whole (`first_day`) and how many older visits the log holds
+  (`older_visits`); small models read a short list as the whole log. `days` counts local days now, today included, as
+  the tool always said, instead of steps of 24 hours.
+- The minute and the view moved from the system text into the question's message, so a model server can reuse the text
+  before it for the next question. The reply's `facts` is unchanged.
+
+### Changed (2026-12-24, a camera frame's detection takes a device)
+
+- **Breaking for the bridge:** `detect_frame` takes `device` first, as `detect_rgba_on` does, and a named device loads on
+  Android too (`cpu`, `xnnpack`). OmniAccelerANT regenerates its bindings and passes the device.
+- The accelerator tests run on Windows x86_64 too, where no test had opened an XNNPACK session. The docs no longer say
+  that the image lacks oneDNN.
+
 ### Added (2026-12-24, depth of field in the path tracer)
 
 - **The path tracer has a lens.** PATH TRACING's "Lens radius" and "Focus distance" blur what lies off the focus. 0, the
