@@ -5,7 +5,7 @@ use egui::{vec2, Button, Ui};
 
 use super::super::menu_bar::RENDER_MODES;
 use super::super::render_mode::{mode_switch, pending_note};
-use super::super::{EditorAction, EditorContext};
+use super::super::{EditorAction, EditorContext, RendererSettings};
 use crate::render::forward::RasterPath;
 use crate::render::fxaa::FxaaMode;
 use crate::render::quality::QualityPreset;
@@ -209,22 +209,7 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
                 ui.add(FillSlider::new(&mut settings.trace.clamp_sample, CLAMP_SAMPLE).decimals(1))
             },
         );
-        property_row(
-            ui,
-            "Lens radius",
-            Some("Depth of field, in scene units: a wider lens blurs more off the focus; 0 is a pinhole"),
-            |ui| ui.add(FillSlider::new(&mut settings.trace.lens_radius, LENS_RADIUS).decimals(3)),
-        );
-        property_row(
-            ui,
-            "Focus distance",
-            Some("From the camera to what stays sharp, in scene units; it needs a lens radius"),
-            |ui| {
-                ui.add(
-                    FillSlider::new(&mut settings.trace.focus_distance, FOCUS_DISTANCE).decimals(2),
-                )
-            },
-        );
+        lens(ui, settings);
         let mut furnace = settings.trace.furnace.is_some();
         property_row(
             ui,
@@ -247,6 +232,26 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             settings.reset_accumulation = true;
         }
     });
+}
+
+/// The thin lens of the traced camera: how wide it is and what it is focused on.
+fn lens(ui: &mut Ui, settings: &mut RendererSettings) {
+    property_row(
+        ui,
+        "Lens radius",
+        Some("Depth of field, in scene units: a wider lens blurs more off the focus; 0 is a pinhole"),
+        |ui| ui.add(FillSlider::new(&mut settings.trace.lens_radius, LENS_RADIUS).decimals(3)),
+    );
+    property_row(
+        ui,
+        "Focus distance",
+        Some("From the camera to what stays sharp, in scene units; it needs a lens radius"),
+        |ui| {
+            ui.add(
+                FillSlider::new(&mut settings.trace.focus_distance, FOCUS_DISTANCE).decimals(2),
+            )
+        },
+    );
 }
 
 /// The scene view as an `.hdr` file, live only where the shell can write one; true on a click.
