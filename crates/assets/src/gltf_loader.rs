@@ -9,9 +9,9 @@ use glam::{Mat4, Vec2, Vec3};
 use crate::accessor_check::check_channel;
 use crate::attributes::read_f32;
 use crate::scene::{
-    dielectric_reflectance, AlphaMode, ChannelValues, CpuAnimation, CpuAnimationChannel, CpuCamera, CpuCameraProjection,
-    CpuLight, CpuLightKind, CpuMaterial, CpuNode, CpuPrimitive, CpuSampler, CpuScene, CpuSkin,
-    CpuTexture, CpuTextureRef, CpuWrap, Interpolation, MorphTarget, Vertex,
+    dielectric_reflectance, AlphaMode, ChannelValues, CpuAnimation, CpuAnimationChannel, CpuCamera,
+    CpuCameraProjection, CpuLight, CpuLightKind, CpuMaterial, CpuNode, CpuPrimitive, CpuSampler,
+    CpuScene, CpuSkin, CpuTexture, CpuTextureRef, CpuWrap, Interpolation, MorphTarget, Vertex,
     PLAIN_DIELECTRIC,
 };
 use crate::{files, gltf_images, skin};
