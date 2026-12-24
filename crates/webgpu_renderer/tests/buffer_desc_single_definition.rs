@@ -107,6 +107,10 @@ const SOURCES: &[(&str, &str)] = &[
         include_str!("../src/render/histogram.rs"),
     ),
     (
+        "render/readback_ring.rs",
+        include_str!("../src/render/readback_ring.rs"),
+    ),
+    (
         "render/draw_cull.rs",
         include_str!("../src/render/draw_cull.rs"),
     ),
@@ -155,20 +159,18 @@ fn buffer_descriptor_literals_are_the_single_definition_or_the_two_named_outlier
     for (path, contents) in SOURCES {
         for (i, line) in contents.lines().enumerate() {
             if code_of(line).contains(NEEDLE) {
-                unmarked.push(format!("{path}:{}", i + 1));
+                unmarked.push((*path, i + 1));
             }
         }
     }
 
+    let files: Vec<&str> = unmarked.iter().map(|(path, _)| *path).collect();
     assert_eq!(
-        unmarked,
-        vec![
-            "render/occlusion.rs:397".to_string(),
-            "render/histogram.rs:110".to_string(),
-        ],
+        files,
+        ["render/occlusion.rs", "render/histogram.rs"],
         "found unexpected wgpu::BufferDescriptor literals outside render/buffer_desc.rs - \
          route new buffer sites through the helpers, or add a genuinely new outlier here \
-         if the shape does not fit"
+         if the shape does not fit; the lines are {unmarked:?}"
     );
 
     let occlusion_block = descriptor_block(include_str!("../src/render/occlusion.rs"), NEEDLE);
