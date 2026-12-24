@@ -14,6 +14,7 @@ use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::{
     CompiledGraph, FrameGraph, GraphError, PassDesc, Resource, TextureDesc,
 };
+use crate::render::motion::MOTION_FORMAT;
 use crate::render::ssao::AO_FORMAT;
 use crate::render::tracer::RenderMode;
 use Resource::*;
@@ -134,6 +135,8 @@ pub(super) struct FrameConfig {
     pub(super) occlusion: bool,
     /// The picture joins the mean of the last frames' before the post chain reads it.
     pub(super) temporal: bool,
+    /// Something moved by itself since the last mean, so the temporal pass draws the motion picture first.
+    pub(super) motion: bool,
     pub(super) fxaa: bool,
 }
 
@@ -357,7 +360,11 @@ fn temporal_row(config: &FrameConfig) -> Row {
     if config.clouds.is_some() {
         reads.push(CloudColor);
     }
-    (FramePass::Temporal, reads, vec![Smoothed, History])
+    let mut writes = vec![Smoothed, History];
+    if config.motion {
+        writes.extend([Motion, MotionDepth]);
+    }
+    (FramePass::Temporal, reads, writes)
 }
 
 /// Bloom and the tonemap of everything before it, through FXAA when the frame filters.
@@ -409,7 +416,7 @@ pub(super) fn transient_targets(
     size: (u32, u32),
     output_size: (u32, u32),
     output: wgpu::TextureFormat,
-) -> [(Resource, TextureDesc); 17] {
+) -> [(Resource, TextureDesc); 19] {
     use wgpu::TextureUsages as U;
     let sampled = U::RENDER_ATTACHMENT | U::TEXTURE_BINDING;
     // One usage for every single-sample colour target, so a G-buffer target and the clouds can share a texture.
@@ -446,6 +453,8 @@ pub(super) fn transient_targets(
         (AmbientRaw, post_half(AO_FORMAT, sampled)),
         (Ambient, post_half(AO_FORMAT, sampled)),
         (PrepassDepth, target(DEPTH_FORMAT, 1, sampled)),
+        (Motion, target(MOTION_FORMAT, 1, sampled)),
+        (MotionDepth, target(DEPTH_FORMAT, 1, sampled)),
         (
             Tonemapped,
             TextureDesc {
