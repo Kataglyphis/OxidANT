@@ -243,6 +243,12 @@ impl TonemapPass {
             .prepare(gpu, input, width, height);
     }
 
+    /// Lets the last frame's targets go, while another pass tonemaps.
+    pub fn release_inputs(&mut self) {
+        (self.bind_group, self.bound_inputs) = (None, None);
+        self.release_fxaa();
+    }
+
     /// Lets FXAA's intermediate go, on a frame that does not filter.
     pub fn release_fxaa(&mut self) {
         if let Some(fxaa) = self.fxaa.as_mut() {

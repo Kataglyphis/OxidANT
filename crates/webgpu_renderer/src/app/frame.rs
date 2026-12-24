@@ -148,6 +148,7 @@ impl StudioApp {
         ctx.options_mut(|options| options.input_options.max_double_click_delay = delay);
         let esc_armed = self.editor.esc_armed(ctx);
         let mut settings = RendererSettings::of(&self.renderer, &self.gpu);
+        self.device.hdr = self.gpu.hdr_surface().is_some();
         let stats = SceneStats::of(&self.renderer);
         let mut cx = EditorContext {
             settings: &mut settings,
@@ -268,9 +269,11 @@ impl StudioApp {
     fn draw_hdr(&mut self, surface: &wgpu::TextureView, size: [u32; 2], output: egui::FullOutput) {
         let gpu = &self.gpu;
         let ui_format = self.ui_format;
-        let hdr = self
-            .hdr
-            .get_or_insert_with(|| HdrPresent::new(gpu, ui_format, size));
+        let sdr_tonemap = &mut self.tonemap;
+        let hdr = self.hdr.get_or_insert_with(|| {
+            sdr_tonemap.release_inputs();
+            HdrPresent::new(gpu, ui_format, size)
+        });
         hdr.resize(gpu, size);
         let settings = gpu.hdr();
         hdr.tonemap.set_hdr_peak(settings.peak_over_white());
@@ -425,6 +428,8 @@ pub(in crate::app) mod tests {
         app.renderer.dither = false;
         app.renderer.fxaa = FxaaMode::Off;
         app.renderer.exposure_ev = 1.0;
+        // The profiler prints new times each frame, and the chip over the scene lets highlights through.
+        app.editor_mut().set_visible(false);
         app.gpu.set_hdr(HdrSettings {
             enabled: true,
             paper_white: 200.0,
@@ -463,6 +468,16 @@ pub(in crate::app) mod tests {
         }
         assert!(same > 50_000, "{same} pixels below the knee");
         assert!(brighter > 200, "{brighter} highlights above paper white");
+        app.editor_mut().set_visible(true);
+        let shown = hdr_frame(&mut app, &still);
+        let panel = crate::ui::palette::PANEL.to_array();
+        for (c, code) in panel[..3].iter().enumerate() {
+            let menu_bar = shown[14 * 800 + 4][c] / 2.5;
+            assert!(
+                (menu_bar - decode(*code)).abs() < 0.004,
+                "the menu bar is the panel colour at paper white: {menu_bar}"
+            );
+        }
         app.render_offscreen(&still).expect("SDR again");
         assert!(app.hdr.is_none(), "an SDR surface keeps no HDR pictures");
     }

@@ -9,8 +9,8 @@ use anyhow::Context as _;
 use winit::window::Window;
 
 use crate::adapter::{AdapterIdentity, AdapterRequest};
+use crate::hdr_output::HdrOutput;
 pub use crate::surface_recovery::AcquireRetry;
-use crate::render::hdr_present::HDR_FORMAT;
 use crate::surface_recovery::{recovery, Repair};
 use kataglyphis_render_core::hdr_display::{HdrSettings, HdrSurface};
 
@@ -48,9 +48,8 @@ pub struct GpuContext {
     present_modes: Vec<wgpu::PresentMode>,
     /// VSync as last asked for, which a surface without an uncapped mode presents as Fifo all the same.
     vsync: bool,
-    /// How the surface takes HDR colours, if it does, and what it presents without them.
-    hdr_surface: Option<HdrSurface>,
-    sdr_format: Option<(wgpu::TextureFormat, Vec<wgpu::TextureFormat>)>,
+    /// How the surface takes HDR colours; `None` without one.
+    hdr_output: Option<HdrOutput>,
     /// HDR as last asked for, which a surface without it ignores.
     hdr: HdrSettings,
     /// The instance and window the surface came from, to make it again when the platform loses it.
@@ -103,11 +102,12 @@ impl GpuContext {
             wgpu::DownlevelFlags::VIEW_FORMATS | wgpu::DownlevelFlags::SURFACE_VIEW_FORMATS,
         );
         let caps = surface.get_capabilities(adapter);
-        let surface_config = surface_config(&caps, &device, size, srgb_twin_views)?;
+        let mut surface_config = surface_config(&caps, &device, size, srgb_twin_views)?;
         surface.configure(&device, &surface_config);
 
         let lost = watch_device(&device);
-        let backend = adapter_info.backend;
+        let mut hdr_output = HdrOutput::new(picked.adapter, &surface_config);
+        hdr_output.fit(&surface, &mut surface_config, false);
         Ok(Self {
             device,
             queue,
@@ -117,8 +117,7 @@ impl GpuContext {
             supports_timestamps: features.contains(wgpu::Features::TIMESTAMP_QUERY),
             adapter_info,
             identity,
-            hdr_surface: hdr_surface(caps.color_spaces(HDR_FORMAT), backend),
-            sdr_format: Some((surface_config.format, surface_config.view_formats.clone())),
+            hdr_output: Some(hdr_output),
             hdr: HdrSettings::default(),
             adapters: picked.listed,
             adapter_index: picked.index,
@@ -175,8 +174,7 @@ impl GpuContext {
             srgb_twin_views,
             surface: None,
             surface_config: None,
-            hdr_surface: None,
-            sdr_format: None,
+            hdr_output: None,
             hdr: HdrSettings::default(),
             present_modes: Vec::new(),
             vsync: true,
@@ -262,6 +260,9 @@ impl GpuContext {
             self.requested_size = Some((width, height));
             config.width = fit_width;
             config.height = fit_height;
+            if let Some(output) = self.hdr_output.as_mut() {
+                output.fit(surface, config, self.hdr.enabled);
+            }
             surface.configure(&self.device, config);
         }
     }
@@ -305,7 +306,7 @@ impl GpuContext {
 
     /// How the surface takes HDR colours; `None` where the display, the driver or the browser offers none.
     pub fn hdr_surface(&self) -> Option<HdrSurface> {
-        self.hdr_surface
+        self.hdr_output.as_ref().and_then(HdrOutput::offered)
     }
 
     /// HDR as last asked for.
@@ -317,29 +318,34 @@ impl GpuContext {
     pub fn set_hdr(&mut self, hdr: HdrSettings) {
         let switched = hdr.enabled != self.hdr.enabled;
         self.hdr = hdr;
-        let (Some(config), Some(sdr), Some(surface)) = (
+        if switched {
+            self.check_display();
+        }
+    }
+
+    /// Asks the window's display again how it takes HDR; a change waits until the frame in flight is presented.
+    pub fn check_display(&mut self) {
+        let changed = self.fit_hdr();
+        self.reconfigure_after_present |= changed;
+    }
+
+    /// [`HdrOutput::fit`] for this surface.
+    fn fit_hdr(&mut self) -> bool {
+        match (
+            self.hdr_output.as_mut(),
+            self.surface.as_ref(),
             self.surface_config.as_mut(),
-            self.sdr_format.as_ref(),
-            self.hdr_surface,
-        ) else {
-            return;
-        };
-        if !switched {
-            return;
+        ) {
+            (Some(output), Some(surface), Some(config)) => {
+                output.fit(surface, config, self.hdr.enabled)
+            }
+            _ => false,
         }
-        if hdr.enabled {
-            (config.format, config.view_formats) = (HDR_FORMAT, Vec::new());
-            config.color_space = hdr_color_space(surface);
-        } else {
-            (config.format, config.view_formats) = sdr.clone();
-            config.color_space = wgpu::SurfaceColorSpace::Auto;
-        }
-        log::info!("Presenting {:?} as {:?}", config.format, config.color_space);
-        self.reconfigure_after_present = true;
     }
 
     /// Reconfigures the surface with its current size (Outdated recovery).
-    pub fn reconfigure(&self) {
+    pub fn reconfigure(&mut self) {
+        self.fit_hdr();
         if let (Some(surface), Some(config)) = (self.surface.as_ref(), self.surface_config.as_ref())
         {
             surface.configure(&self.device, config);
@@ -393,18 +399,10 @@ impl GpuContext {
 
     /// A new surface from the same window, configured as the lost one was.
     fn recreate_surface(&mut self) {
-        let (Some((instance, window)), Some(config)) =
-            (self.origin.as_ref(), self.surface_config.as_ref())
-        else {
-            return self.reconfigure();
-        };
-        crate::surface_recovery::recreate_surface(
-            &mut self.surface,
-            instance,
-            window,
-            &self.device,
-            config,
-        );
+        if let Some((instance, window)) = self.origin.as_ref() {
+            crate::surface_recovery::recreate_surface(&mut self.surface, instance, window);
+        }
+        self.reconfigure();
     }
 }
 
@@ -501,32 +499,6 @@ pub fn present_mode(vsync: bool, offered: &[wgpu::PresentMode]) -> wgpu::Present
         .into_iter()
         .find(|mode| offered.contains(mode))
         .unwrap_or(Fifo)
-}
-
-/// Linear scRGB before a browser's codes; a surface that has HDR10 alone counts as SDR.
-pub fn hdr_surface(
-    offered: wgpu::SurfaceColorSpaces,
-    backend: wgpu::Backend,
-) -> Option<HdrSurface> {
-    if offered.contains(wgpu::SurfaceColorSpaces::EXTENDED_SRGB_LINEAR) {
-        return Some(if backend == wgpu::Backend::Metal {
-            HdrSurface::LinearPaperWhite
-        } else {
-            HdrSurface::Scrgb
-        });
-    }
-    offered
-        .contains(wgpu::SurfaceColorSpaces::EXTENDED_SRGB)
-        .then_some(HdrSurface::Codes)
-}
-
-fn hdr_color_space(surface: HdrSurface) -> wgpu::SurfaceColorSpace {
-    match surface {
-        HdrSurface::Scrgb | HdrSurface::LinearPaperWhite => {
-            wgpu::SurfaceColorSpace::ExtendedSrgbLinear
-        }
-        HdrSurface::Codes => wgpu::SurfaceColorSpace::ExtendedSrgb,
-    }
 }
 
 /// An sRGB format where the surface has one, at the window's size within the device's limit; `twin_view` adds its linear view.
@@ -811,39 +783,6 @@ mod tests {
         assert_eq!(surface_extent(20000, 1, 8192), Some((8192, 1)));
         assert_eq!(surface_extent(8192, 4096, 8192), Some((8192, 4096)));
         assert_eq!(surface_extent(1920, 1080, 8192), Some((1920, 1080)));
-    }
-
-    #[test]
-    fn a_surface_is_hdr_by_the_colour_spaces_it_offers() {
-        use wgpu::{Backend, SurfaceColorSpaces as Spaces};
-        let linear = Spaces::SRGB | Spaces::EXTENDED_SRGB_LINEAR;
-        assert_eq!(
-            hdr_surface(linear, Backend::Vulkan),
-            Some(HdrSurface::Scrgb)
-        );
-        assert_eq!(hdr_surface(linear, Backend::Dx12), Some(HdrSurface::Scrgb));
-        assert_eq!(
-            hdr_surface(linear, Backend::Metal),
-            Some(HdrSurface::LinearPaperWhite)
-        );
-        let canvas = Spaces::SRGB | Spaces::EXTENDED_SRGB;
-        assert_eq!(
-            hdr_surface(canvas, Backend::BrowserWebGpu),
-            Some(HdrSurface::Codes)
-        );
-        let sdr = Spaces::SRGB | Spaces::DISPLAY_P3 | Spaces::BT2100_PQ;
-        assert_eq!(hdr_surface(sdr, Backend::Vulkan), None);
-        for surface in [
-            HdrSurface::Scrgb,
-            HdrSurface::LinearPaperWhite,
-            HdrSurface::Codes,
-        ] {
-            let space = hdr_color_space(surface).to_color_spaces();
-            assert_eq!(
-                space.is_some_and(|space| space == Spaces::EXTENDED_SRGB),
-                surface == HdrSurface::Codes
-            );
-        }
     }
 
     #[test]

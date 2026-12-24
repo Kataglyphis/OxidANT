@@ -90,7 +90,7 @@ light too. The clouds and the fog take none.
 
 `shaders/common/sky_visibility.slang` knows. `kataglyphis_assets::sky_visibility` traces rays from every cell of a grid
 over the scene, on a thread of its own, and keeps how much sky, sunlit ground and lit surface each cell sees in every
-direction. `sky_ambient`'s overload scales the two lights by it and adds what the surfaces around send back. A surface
+direction. A lit surface counts by its colour, and light may be sent back up to three times. `sky_ambient`'s overload scales the two lights by it and adds what the surfaces around send back. A surface
 reads the grid a little before itself, so a wall does not darken its own front. The forward, deferred and ray-traced
 modes read it; the path tracer finds the same light by its bounces. Without a grid every cell sees everything.
 

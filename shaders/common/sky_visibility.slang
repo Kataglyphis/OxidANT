@@ -2,6 +2,8 @@
 
 // The grid's parts, one behind the other along z: the open sky, the open ground, the lit surfaces before them.
 static const int SKY_VISIBILITY_PARTS = 3;
+// render_core::atmosphere::GROUND_ALBEDO: the lit part holds what surfaces send back, the ambient light the ground's light.
+static const float SKY_GROUND_ALBEDO = 0.3;
 
 // Where the grid lies; extent_cell.w is a cell's edge, 0 without a grid.
 struct SkyVisibilityGrid
@@ -20,7 +22,7 @@ interface ISkyVisibility
     float4 texel(float3 place);
 };
 
-// What a surface sees all around (`diffuse`) and where it mirrors: x the sky, y the lit ground, z lit surfaces.
+// What a surface sees all around (`diffuse`) and where it mirrors: x the sky, y the lit ground, z lit surfaces in grounds.
 struct SkySeen
 {
     float3 diffuse;
@@ -46,10 +48,12 @@ float sky_mean_height(float height)
 float3 sky_shares(float4 sky, float4 ground, float4 lit, float3 toward, float high, float reach)
 {
     float4 half_moments = float4(1.0, reach * toward.x, 2.0 * (high - 0.5), reach * toward.z);
-    return saturate(float3(dot(sky, half_moments), dot(ground, half_moments), dot(lit, float4(1.0, reach * toward))));
+    float3 shares = saturate(float3(dot(sky, half_moments), dot(ground, half_moments), dot(lit, float4(1.0, reach * toward))));
+    return shares * float3(1.0, 1.0, 1.0 / SKY_GROUND_ALBEDO);
 }
 
-SkySeen sky_seen<V : ISkyVisibility>(V volume, SkyVisibilityGrid grid, float3 position, float3 n, float3 v, float roughness)
+SkySeen sky_seen<V : ISkyVisibility>(V volume, SkyVisibilityGrid grid, float3 position, float3 n, float3 v,
+    float roughness)
 {
     float cell = grid.extent_cell.w;
     if (cell <= 0.0)
