@@ -505,10 +505,6 @@ fn contact_shadows_darken_the_floor_at_a_walls_foot_and_no_further() {
             "{path:?}: {} of the sun at the wall's foot",
             near.1
         );
-        assert!(
-            far.1 > 0.995,
-            "{path:?}: {} of the sun in the open",
-            far.1
-        );
+        assert!(far.1 > 0.995, "{path:?}: {} of the sun in the open", far.1);
     }
 }

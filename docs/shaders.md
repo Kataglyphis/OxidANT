@@ -224,7 +224,8 @@ what looks smaller than the sun, and eleven more where those disagree (`sun_ray_
 `shaders/common/contact_shadow.slang` finds the shadows the maps' texels are too coarse for, where things touch. From each
 surface `ssao.slang` walks `ShadowSettings::contact` scene units towards the sun over the depth (`contact_visibility`). A
 sample behind the visible surface hides the sun, unless it lies so far behind that light passes. The blur and the upsample
-are SSAO's, in the same target. The lit passes take the darker of the maps' shadow and this one. The traced modes need
+are SSAO's, in the same target. The blur skips surfaces that face away from the sun: a wall's unshadowed back would light
+the floor at its foot. The lit passes take the darker of the maps' shadow and this one. The traced modes need
 none. 0, the default, turns it off.
 `crates/webgpu_renderer/tests/sun_size.rs` holds every mode's penumbra to the closed form for a straight edge, and the
 shadow rays to a leaf smaller than the sun.
