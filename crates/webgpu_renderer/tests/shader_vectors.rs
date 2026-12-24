@@ -15,7 +15,7 @@ struct Kernel {
     slang: &'static str,
 }
 
-const KERNELS: [Kernel; 36] = [
+const KERNELS: [Kernel; 37] = [
     Kernel {
         module: "brdf",
         vectors: include_str!("../../../shaders/tests/vectors/brdf.json"),
@@ -231,6 +231,12 @@ const KERNELS: [Kernel; 36] = [
         vectors: include_str!("../../../shaders/tests/vectors/hdr_display.json"),
         wgsl: include_str!("shaders/hdr_display_test.wgsl"),
         slang: include_str!("../../../shaders/common/hdr_display.slang"),
+    },
+    Kernel {
+        module: "debug_view",
+        vectors: include_str!("../../../shaders/tests/vectors/debug_view.json"),
+        wgsl: include_str!("shaders/debug_view_test.wgsl"),
+        slang: include_str!("../../../shaders/common/debug_view.slang"),
     },
 ];
 
@@ -609,6 +615,11 @@ fn specular_aa_kernel_meets_its_vectors() {
 #[test]
 fn contact_shadow_kernel_meets_its_vectors() {
     check(&KERNELS[30]);
+}
+
+#[test]
+fn debug_view_kernel_meets_its_vectors() {
+    check(&KERNELS[36]);
 }
 
 #[test]

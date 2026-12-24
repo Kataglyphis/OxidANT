@@ -2,6 +2,7 @@
 
 use glam::Vec4;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::hdr_display::HdrSettings;
 use kataglyphis_render_core::sun::SunSettings;
@@ -15,6 +16,7 @@ use crate::app::Notice;
 use crate::render::clouds::CloudSettings;
 use crate::render::forward::{ForwardRenderer, RasterPath};
 use crate::render::fxaa::FxaaMode;
+use crate::render::gpu_memory::GpuMemory;
 use crate::render::gpu_timing::TimedPass;
 use crate::render::model_transform::ModelTransform;
 use crate::render::playback::Playback;
@@ -54,6 +56,7 @@ pub struct RendererSettings {
     pub model_transform: ModelTransform,
     pub playback: Playback,
     pub raster_path: RasterPath,
+    pub debug_view: DebugView,
     pub temporal: bool,
     pub fxaa: FxaaMode,
     pub render_scale: RenderScale,
@@ -97,6 +100,7 @@ impl Default for RendererSettings {
             model_transform: ModelTransform::default(),
             playback: Playback::default(),
             raster_path: RasterPath::Forward,
+            debug_view: DebugView::Off,
             temporal: false,
             fxaa: FxaaMode::Always,
             render_scale: RenderScale::default(),
@@ -137,6 +141,7 @@ impl RendererSettings {
             model_transform: renderer.model_transform,
             playback: renderer.playback,
             raster_path: renderer.raster_path,
+            debug_view: renderer.debug_view,
             temporal: renderer.temporal,
             fxaa: renderer.fxaa,
             render_scale: renderer.render_scale,
@@ -174,6 +179,7 @@ impl RendererSettings {
         renderer.model_transform = self.model_transform;
         renderer.playback = self.playback;
         renderer.raster_path = self.raster_path;
+        renderer.debug_view = self.debug_view;
         renderer.temporal = self.temporal;
         renderer.fxaa = self.fxaa;
         renderer.render_scale = self.render_scale;
@@ -238,7 +244,7 @@ pub struct SceneStats {
     pub color_table: bool,
     /// Where the traced modes' scene is.
     pub trace: TraceStatus,
-    /// What the frame draws: raster while a traced pick waits for its scene, or while its accumulation does not fit.
+    /// What the frame draws: raster while a traced pick waits for its scene or cannot draw.
     pub drawn_mode: RenderMode,
     /// Why a traced pick with its scene ready rasters, see [`ForwardRenderer::traced_fallback`].
     pub trace_fallback: Option<String>,
@@ -248,6 +254,10 @@ pub struct SceneStats {
     pub adapted_ev: Option<f32>,
     /// Each of the scene's clips by name, with its length in seconds.
     pub clips: Vec<(String, f32)>,
+    /// The host's while the profiler's Memory tab is open; `None` also where wgpu reports nothing.
+    pub memory: Option<GpuMemory>,
+    /// Bytes of the textures that the frame's passes draw into and share.
+    pub pass_targets: u64,
 }
 
 impl SceneStats {
@@ -269,6 +279,8 @@ impl SceneStats {
                 .animation_clips()
                 .map(|(name, duration)| (name.to_owned(), duration))
                 .collect(),
+            memory: None,
+            pass_targets: renderer.transient_texture_bytes(),
         }
     }
 }
@@ -604,6 +616,7 @@ mod tests {
                 time_s: 1.0,
             },
             raster_path: RasterPath::Deferred,
+            debug_view: DebugView::Normal,
             temporal: !defaults.temporal,
             fxaa: FxaaMode::Deferred,
             render_scale: RenderScale {
@@ -668,6 +681,7 @@ mod tests {
             model_transform,
             playback,
             raster_path,
+            debug_view,
             temporal,
             fxaa,
             render_scale,
@@ -711,6 +725,7 @@ mod tests {
         assert_eq!(renderer.playback, settings.playback);
         assert_eq!(renderer.clouds, settings.clouds);
         assert_eq!(renderer.render_mode, settings.render_mode);
+        assert_eq!(renderer.debug_view, settings.debug_view);
         assert_eq!(renderer.trace_settings, settings.trace);
         assert_eq!(gpu.vsync(), settings.vsync);
         assert_eq!(gpu.hdr(), settings.hdr);

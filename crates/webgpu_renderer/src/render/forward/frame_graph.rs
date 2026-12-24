@@ -130,6 +130,8 @@ pub(super) struct FrameConfig {
     pub(super) fog: bool,
     pub(super) bloom: bool,
     pub(super) ssao: bool,
+    /// The exposure is reduced for bloom and the tonemap; a debug view reads none, and leaves it as it was.
+    pub(super) exposure: bool,
     /// Auto exposure builds the histogram; manual exposure only reduces.
     pub(super) histogram: bool,
     pub(super) occlusion: bool,
@@ -231,7 +233,9 @@ fn rows(config: &FrameConfig) -> Vec<Row> {
     } else {
         vec![]
     };
-    rows.push((FramePass::ExposureReduce, bins, vec![Exposure]));
+    if config.exposure {
+        rows.push((FramePass::ExposureReduce, bins, vec![Exposure]));
+    }
     rows.extend(post_rows(config));
     rows
 }
@@ -384,7 +388,10 @@ fn temporal_row(config: &FrameConfig) -> Row {
 /// Bloom and the tonemap of everything before it, through FXAA when the frame filters.
 fn post_rows(config: &FrameConfig) -> Vec<Row> {
     let mut rows = Vec::new();
-    let mut tonemap_reads = vec![config.picture(), Exposure];
+    let mut tonemap_reads = vec![config.picture()];
+    if config.exposure {
+        tonemap_reads.push(Exposure);
+    }
     tonemap_reads.extend(config.composited());
     if config.bloom {
         let reads = tonemap_reads.clone();

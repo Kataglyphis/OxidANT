@@ -189,7 +189,7 @@ merges.
 a frame draws: the pick once the traced scene is on the GPU, raster until then, on whichever
 `raster_path` is set. An output whose 16-byte-per-pixel accumulation passes the device's storage
 binding or buffer limit rasters too, and `traced_fallback()` says why (the chip reads
-`accumulation too large, rastering`), so SSAO, the profiler and the outliner follow the frame drawn.
+`accumulation too large, rastering`). A debug view rasters too. So SSAO, the profiler and the outliner follow the frame drawn.
 A traced frame runs its kernel (`shaders/tracer/traced.slang`) over
 256 x 256 tiles into a per-pixel accumulation buffer, then `trace_resolve.slang` copies that into
 the HDR target, so exposure, bloom, the clouds and the tonemap run as after raster. The shadow

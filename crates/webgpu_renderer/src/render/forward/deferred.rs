@@ -2,9 +2,7 @@
 //! full-screen with the forward lighting and draws the sky and blended geometry over it.
 
 use super::frame::FrameView;
-use super::main_pass::{
-    hdr_target, ForwardPipelineSet, PipelineSource, SceneTargets, WindingSets, HDR_CLEAR,
-};
+use super::main_pass::{hdr_target, ForwardPipelineSet, PipelineSource, SceneTargets, WindingSets};
 use super::primitive::GpuPrimitive;
 use super::{sky, ForwardRenderer, DEPTH_FORMAT};
 use crate::context::GpuContext;
@@ -175,7 +173,12 @@ impl ForwardRenderer {
             layout: &self.main.layout,
         };
         let pipelines = DeferredPipelines {
-            upright: create_deferred_pipeline_set(device, &source, wgpu::FrontFace::Ccw),
+            upright: create_deferred_pipeline_set(
+                device,
+                &source,
+                wgpu::FrontFace::Ccw,
+                Default::default(),
+            ),
             mirrored: None,
             lighting: create_lighting_pipeline(device, shader, &pipeline_layout),
             sky: sky::sky_pipeline(device, sky_shader, &self.sky.pipeline_layout, 1),
@@ -206,7 +209,12 @@ impl ForwardRenderer {
                 shader: &self.main.shader,
                 layout: &self.main.layout,
             };
-            let set = create_deferred_pipeline_set(device, &source, wgpu::FrontFace::Cw);
+            let set = create_deferred_pipeline_set(
+                device,
+                &source,
+                wgpu::FrontFace::Cw,
+                Default::default(),
+            );
             deferred.pipelines.mirrored = Some(set);
         }
         let depth = self.targets.view(Resource::Depth);
@@ -262,7 +270,7 @@ impl ForwardRenderer {
             multiview_mask: None,
         });
         self.bind_frame_groups(&mut pass);
-        self.draw_opaque(&mut pass, view, deferred.pipelines.sets())
+        self.draw_opaque(&mut pass, view, self.wire_faces(deferred.pipelines.sets()))
     }
 
     /// Lights the G-buffer, then draws the sky and blended geometry against its depth.
@@ -274,7 +282,7 @@ impl ForwardRenderer {
                 view: self.targets.view(Resource::HdrColor),
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(HDR_CLEAR),
+                    load: wgpu::LoadOp::Clear(self.background()),
                     store: wgpu::StoreOp::Store,
                 },
                 depth_slice: None,
@@ -296,8 +304,11 @@ impl ForwardRenderer {
         pass.set_bind_group(0, &gbuffer.bind_group, &[]);
         self.bind_frame_groups(&mut pass);
         pass.draw(0..3, 0..1);
-        self.sky.draw_with(&mut pass, &deferred.pipelines.sky);
-        self.draw_blended(&mut pass, view, deferred.pipelines.sets())
+        if !self.debug_view.is_on() {
+            self.sky.draw_with(&mut pass, &deferred.pipelines.sky);
+        }
+        self.draw_blended(&mut pass, view, deferred.pipelines.sets());
+        self.draw_wireframe(&mut pass, view, 1);
     }
 }
 
@@ -336,11 +347,13 @@ fn texture_entry(binding: u32, view: &wgpu::TextureView) -> wgpu::BindGroupEntry
     }
 }
 
-/// G-buffer pipelines for opaque materials and single-sample blend ones for the lighting pass.
-fn create_deferred_pipeline_set(
+/// G-buffer pipelines for opaque materials and single-sample blend ones for the lighting pass; `bias` moves the opaque
+/// faces' depth, by nothing outside a wireframe.
+pub(super) fn create_deferred_pipeline_set(
     device: &wgpu::Device,
     source: &PipelineSource<'_>,
     front_face: wgpu::FrontFace,
+    bias: wgpu::DepthBiasState,
 ) -> ForwardPipelineSet {
     let gbuffer = GBUFFER_FORMATS.map(|format| {
         Some(wgpu::ColorTargetState {
@@ -355,7 +368,7 @@ fn create_deferred_pipeline_set(
         source,
         front_face,
         [
-            &SceneTargets::opaque("fs_gbuffer", &gbuffer, 1),
+            &SceneTargets::opaque("fs_gbuffer", &gbuffer, 1, bias),
             &SceneTargets::blended("fs_main", &blend, 1),
         ],
         "deferred_pipeline",

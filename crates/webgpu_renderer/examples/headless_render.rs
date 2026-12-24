@@ -18,7 +18,8 @@
 //! - `--mode forward|deferred|raytraced|pathtraced`: how the scene is drawn, forward by default;
 //! - `--samples N --bounces N`: a path-traced pixel's paths, over as many frames as they take, and their longest length;
 //! - `--denoise`: filter a path-traced picture along its surfaces;
-//! - `--temporal N`: temporal anti-aliasing over N frames from one place, in place of FXAA.
+//! - `--temporal N`: temporal anti-aliasing over N frames from one place, in place of FXAA;
+//! - `--debug-view NAME`: one value of the surfaces, or their edges, in place of the lit picture, such as `normal`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,6 +28,7 @@ use glam::Vec3;
 use kataglyphis_assets::color_lut::ColorLut;
 use kataglyphis_assets::hdr_export::encode_hdr;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_webgpu_renderer::asset::skybox::CubemapFaces;
 use kataglyphis_webgpu_renderer::render::forward::RasterPath;
@@ -86,6 +88,7 @@ struct Options {
     bounces: Option<u32>,
     denoise: bool,
     temporal: Option<u32>,
+    debug_view: DebugView,
 }
 
 fn number(flag: &str, value: Option<String>) -> anyhow::Result<f32> {
@@ -115,6 +118,14 @@ fn count(flag: &str, value: Option<String>) -> anyhow::Result<u32> {
         Ok(n) if n > 0 => Ok(n),
         _ => anyhow::bail!("{flag}: {value} is not a positive whole number"),
     }
+}
+
+/// An unknown name lists the known ones.
+fn debug_view(name: &str) -> anyhow::Result<DebugView> {
+    DebugView::named(name).ok_or_else(|| {
+        let known = DebugView::ALL.map(DebugView::name).join(", ");
+        anyhow::anyhow!("--debug-view takes {known}, not {name:?}")
+    })
 }
 
 fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Options> {
@@ -151,6 +162,7 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Optio
             "--bounces" => options.bounces = Some(count("--bounces", args.next())?),
             "--denoise" => options.denoise = true,
             "--temporal" => options.temporal = Some(count("--temporal", args.next())?),
+            "--debug-view" => options.debug_view = debug_view(&args.next().unwrap_or_default())?,
             flag if flag.starts_with("--") => anyhow::bail!("unknown option {flag}"),
             _ => options.positional.push(arg),
         }
@@ -226,6 +238,7 @@ fn apply_look(
     }
     renderer.sun_angular_size = options.sun_size.unwrap_or(renderer.sun_angular_size);
     renderer.temporal = options.temporal.is_some();
+    renderer.debug_view = options.debug_view;
     if options.plain_post {
         renderer.bloom_strength = 0.0;
         renderer.ssao_strength = 0.0;
@@ -407,6 +420,17 @@ mod tests {
         assert!(parse(&["--denoise"]).unwrap().denoise && !parse(&[]).unwrap().denoise);
         for bad in [["--mode", "raster"], ["--samples", "0"], ["--bounces", "x"]] {
             assert!(parse(&bad).is_err(), "{bad:?} parsed");
+        }
+    }
+
+    #[test]
+    fn a_debug_view_parses_by_name_or_lists_the_names() {
+        assert_eq!(parse(&[]).unwrap().debug_view, DebugView::Off);
+        let options = parse(&["--debug-view", "base-color"]).unwrap();
+        assert_eq!(options.debug_view, DebugView::BaseColor);
+        for bad in [&["--debug-view", "albedo"][..], &["--debug-view"]] {
+            let error = parse(bad).err().expect("refused").to_string();
+            assert!(error.contains("shadow-cascades, wireframe"), "{error}");
         }
     }
 

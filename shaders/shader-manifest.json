@@ -120,6 +120,22 @@
       ]
     },
     {
+      "file": "forward/forward.slang",
+      "entry": "vs_wire",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "forward/forward.slang",
+      "entry": "fs_wire",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
       "_comment": "The fog's volume of the sun's light, filled before the passes that draw into the picture (WGSL emit).",
       "file": "forward/fog_volume.slang",
       "entry": "cs_fog_volume",
@@ -732,6 +748,15 @@
       ]
     },
     {
+      "file": "tests/debug_view_test.slang",
+      "entry": "debug_view_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/contact_shadow_test.slang",
       "entry": "contact_shadow_test_main",
       "stage": "compute",
@@ -1168,6 +1193,11 @@
     {
       "src": "tests/denoise_test.slang",
       "out": "denoise_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/debug_view_test.slang",
+      "out": "debug_view_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

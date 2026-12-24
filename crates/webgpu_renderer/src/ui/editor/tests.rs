@@ -365,7 +365,7 @@ fn every_character_the_editor_writes_has_a_glyph() {
     studio.editor.show_about();
     studio.settings.occlusion_queries_enabled = true;
     for object in SceneObject::ALL {
-        for profiler_tab in [0, 1] {
+        for profiler_tab in [0, 1, 2] {
             studio.editor.select(object);
             studio.editor.profiler_tab = profiler_tab;
             // Two passes: a new window lays its contents out in an invisible sizing pass first.

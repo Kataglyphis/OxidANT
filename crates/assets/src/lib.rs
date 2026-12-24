@@ -47,6 +47,7 @@ pub mod scene_meta;
 pub mod skin;
 pub mod sky_visibility;
 pub mod skybox;
+pub mod wireframe;
 
 pub use gltf_loader::{
     load_gltf, load_gltf_slice, load_gltf_slice_with, load_gltf_with, LoadOptions,

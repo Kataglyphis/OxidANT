@@ -19,6 +19,10 @@ use crate::render::playback::Playback;
 use crate::render::texture::create_material_texture;
 use crate::scene::{AlphaMode, CpuMaterial, CpuPrimitive, CpuScene, CpuTexture, InstanceRaw};
 
+/// Copied out once if the wireframe is chosen, as nothing keeps a mesh's indices on the CPU.
+const INDEX_USAGE: wgpu::BufferUsages =
+    wgpu::BufferUsages::INDEX.union(wgpu::BufferUsages::COPY_SRC);
+
 /// 1x1 stand-ins for the material slots a primitive leaves empty.
 pub(super) struct MaterialDefaults {
     pub(super) white: wgpu::TextureView,
@@ -100,7 +104,7 @@ impl PrimitiveBuffers {
                 device,
                 &format!("indices_{i}"),
                 &non_empty_contents(&prim.indices),
-                wgpu::BufferUsages::INDEX,
+                INDEX_USAGE,
             ),
             uniform: buffer_desc::uniform(
                 device,
@@ -136,6 +140,7 @@ impl ForwardRenderer {
     /// Forgets the previous scene and takes over `scene`'s bounds, lights and animation data.
     pub(super) fn reset_scene_state(&mut self, scene: &CpuScene) {
         self.primitives.clear();
+        self.wireframe.forget_scene();
         self.restart_temporal();
         // A cached bundle references buffers that are about to be dropped.
         self.shadow.caster_bundles = None;
@@ -393,7 +398,7 @@ impl ForwardRenderer {
                     device,
                     &format!("indices_{i}_lod_{level}"),
                     bytemuck::cast_slice(&lod.primitive.indices),
-                    wgpu::BufferUsages::INDEX,
+                    INDEX_USAGE,
                 ),
                 index_count: lod.primitive.indices.len() as u32,
             });
@@ -498,7 +503,7 @@ fn non_empty_contents<T: bytemuck::Pod>(items: &[T]) -> std::borrow::Cow<'_, [u8
     }
 }
 
-fn init_buffer(
+pub(super) fn init_buffer(
     device: &wgpu::Device,
     label: &str,
     contents: &[u8],

@@ -125,6 +125,7 @@ distance to twice its distance to the target, never under the C++ 60 m. The menu
 switch, the Render menu and the Renderer tab pick raster, ray or path tracing, and the
 Renderer tab's PATH TRACING rows set its samples, bounces and white furnace. "Stop at" ends a reference picture. The firefly
 clamp is off for one. "Save as .hdr" writes the view before exposure and tonemap.
+The DEBUG row shows one value of the surfaces, or a wireframe; the profiler's Memory tab shows what wgpu holds.
 
 **Performance and adapters** — the Renderer tab's QUALITY presets (Low, Medium, High,
 Ultra; Custom after an edit) set the raster path, FXAA, SSAO, bloom, the shadow maps and

@@ -32,9 +32,11 @@ mod targets;
 mod temporal;
 mod traced;
 mod upload;
+mod wireframe;
 
 use glam::{Mat4, Vec3, Vec4};
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::sun::SunSettings;
 
@@ -82,6 +84,7 @@ use targets::{DepthResolve, RenderTargets};
 use temporal::TemporalState;
 use traced::TracedState;
 use upload::MaterialDefaults;
+use wireframe::Wireframe;
 
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// The camera's depth is reversed (`render_core::lens`): the nearer surface has the larger one, and a tie goes to the
@@ -131,6 +134,8 @@ pub struct ForwardRenderer {
     culling: Culling,
     /// The deferred path's G-buffer and pipelines, built by its first frame.
     deferred: Option<DeferredResources>,
+    /// The debug views' edges, made by the first wireframe.
+    wireframe: Wireframe,
     primitives: Vec<GpuPrimitive>,
     scene_bounds: Option<(Vec3, Vec3)>,
     /// Those of the last upload, which the fog lies in: no animation moves them.
@@ -199,6 +204,9 @@ pub struct ForwardRenderer {
     pub playback: Playback,
     /// Forward or deferred shading, read every frame.
     pub raster_path: RasterPath,
+    /// Shows one value of the surfaces, or their edges, in place of the lit picture; read every frame. The frame then
+    /// rasters without the sky, clouds, fog, bloom, exposure, tonemapper and anti-aliasing after the tonemap.
+    pub debug_view: DebugView,
     /// Which frames FXAA smooths after the tonemap, read every frame.
     pub fxaa: FxaaMode,
     /// Averages the last frames, each sampled at another place in its pixels, in place of FXAA; see [`Self::temporal_runs`].
@@ -253,6 +261,7 @@ impl ForwardRenderer {
             tonemap_shaders: TonemapShaders::shipped(),
             culling: Culling::new(device),
             deferred: None,
+            wireframe: Wireframe::default(),
             primitives: Vec::new(),
             scene_bounds: None,
             rest_bounds: None,
@@ -287,6 +296,7 @@ impl ForwardRenderer {
             model_transform: ModelTransform::default(),
             playback: Playback::default(),
             raster_path: RasterPath::Forward,
+            debug_view: DebugView::Off,
             fxaa: FxaaMode::default(),
             temporal: false,
             render_scale: RenderScale::default(),

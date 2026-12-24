@@ -293,6 +293,13 @@ picture stands still, 10 while the camera moves. It runs in FXAA's place in the 
 ray-traced modes, off by default. The path tracer has a mean of its own. F12 averages 16 frames under it,
 `headless_render --temporal N` as many as it is told. A path-traced F12 takes as many samples a pixel as the screen's
 mean holds, in at most 64 frames. In both cases the screen's mean goes on after the shot.
+A debug view, from the Renderer tab's DEBUG section, shows one value of the surfaces, or their edges, in place of the lit
+picture. The values are as stored, so a pixel can be read off: 128 is a roughness of 0.5. The background is black. A
+traced mode rasters meanwhile. The wireframe draws blended surfaces such as glass without faces, so what lies behind them
+shows. `headless_render --debug-view NAME` writes the same picture to a file.
+The profiler's Memory tab shows what this renderer holds on the GPU, as wgpu's allocator reports it on Vulkan
+and Direct3D 12, and the largest labels. "Pass targets" are the textures that a frame's passes share. wgpu tells neither
+the card's size nor what other programs hold. A browser and Metal report nothing, so there only the pass targets show.
 **VSync** is on (Fifo), as in the C++ engine; the Renderer tab's DISPLAY switch or the Render menu
 turns it off, which presents Mailbox where the surface offers it, else Immediate, else Fifo. The
 browser always presents in step with the display, so its switch stays on.

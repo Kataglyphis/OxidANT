@@ -9,6 +9,7 @@ pub mod draw_cull;
 pub mod forward;
 pub mod frame_clock;
 pub mod fxaa;
+pub mod gpu_memory;
 pub mod gpu_occlusion;
 pub mod gpu_timing;
 pub mod graph;

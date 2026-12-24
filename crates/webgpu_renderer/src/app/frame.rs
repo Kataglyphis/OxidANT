@@ -6,6 +6,7 @@ use winit::window::Window;
 use super::{AppSignal, StudioApp};
 use crate::context::{AcquireRetry, GpuContext};
 use crate::render::forward::readback;
+use crate::render::gpu_memory::GpuMemory;
 use crate::render::hdr_present::{HdrPresent, HDR_FORMAT};
 use crate::render::render_scale::FrameCost;
 use crate::render::texture::create_viewable_2d_texture;
@@ -149,7 +150,11 @@ impl StudioApp {
         let esc_armed = self.editor.esc_armed(ctx);
         let mut settings = RendererSettings::of(&self.renderer, &self.gpu);
         self.device.hdr = self.gpu.hdr_surface().is_some();
-        let stats = SceneStats::of(&self.renderer);
+        let mut stats = SceneStats::of(&self.renderer);
+        let device = &self.gpu.device;
+        stats.memory = self.memory.follow(self.editor.shows_memory(), now_s, || {
+            GpuMemory::read(device)
+        });
         let mut cx = EditorContext {
             settings: &mut settings,
             camera: &mut self.camera,

@@ -194,6 +194,20 @@ VsOut vs_main(VsIn In)
     return o;
 }
 
+// A wireframe's edge, where vs_main puts it; the faces are drawn with a depth bias, so they do not hide it.
+[shader("vertex")]
+float4 vs_wire(VsIn In) : SV_Position
+{
+    float4 world = mul(mul(instance_matrix(In), skin_matrix(In)), float4(In.position, 1.0));
+    return mul(frame.view_proj, world);
+}
+
+[shader("fragment")]
+float4 fs_wire() : SV_Target
+{
+    return float4(debug_code(DEBUG_WIRE_EDGE), 1.0);
+}
+
 [shader("vertex")]
 float4 vs_shadow(VsIn In) : SV_Position
 {
@@ -276,8 +290,15 @@ float4 fs_main(VsOut In, bool isFrontFace : SV_IsFrontFace) : SV_Target
 {
     MaterialSample m = sample_material(In, isFrontFace);
     if (alpha_masked_out(prim_alpha_mode(), m.alpha, prim.emissive_factor.w)) discard;
+    bool unlit = prim.material_flags.x > 0.5;
+    if (frame_debug_view() != DEBUG_VIEW_OFF)
+    {
+        SurfacePoint s = gbuffer_unpack(gbuffer_pack(m.surface, unlit), m.surface.position);
+        // A BLEND surface shows whole wherever it shows at all: a mix of two values would be neither's.
+        return float4(frame_debug_color(s), m.alpha > 0.0 ? 1.0 : 0.0);
+    }
     float3 color = m.surface.albedo;
-    if (prim.material_flags.x <= 0.5)
+    if (!unlit)
         color = shade_surface(m.surface, In.svPosition, prim_alpha_mode() == ALPHA_BLEND);
     return float4(through_fog(color, m.surface.position), m.alpha);
 }
@@ -334,6 +355,12 @@ float4 fs_deferred_lighting(FullscreenVsOut In) : SV_Target
     t.albedoOcclusion = gbufferAlbedo.Load(texel);
     float4 world = mul(deferredParams.inv_view_proj, float4(fullscreen_uv_to_ndc(In.uv), depth, 1.0));
     float3 position = world.xyz / world.w;
+    if (frame_debug_view() != DEBUG_VIEW_OFF)
+    {
+        t.roughnessEmissive = gbufferMaterial.Load(texel);
+        t.dielectric = gbufferDielectric.Load(texel);
+        return float4(frame_debug_color(gbuffer_unpack(t, position)), 1.0);
+    }
     float3 color = t.albedoOcclusion.rgb;
     if (!gbuffer_unlit(t.normalMetallic))
     {

@@ -157,6 +157,7 @@ impl ForwardRenderer {
     /// Whether something may shadow this frame's fog, so that the volume is filled; the path tracer asks its rays.
     pub(super) fn fog_is_shadowed(&self) -> bool {
         self.fog.enabled
+            && !self.debug_view.is_on()
             && self.drawn_mode() != RenderMode::PathTraced
             && (self.shadows.active_cascades() > 0 || self.cloud_shadow_gate())
     }

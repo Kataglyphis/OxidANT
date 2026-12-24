@@ -43,6 +43,8 @@ RULES = [
      defines("pbr_neutral_tonemap|agx_tonemap|apply_tonemapper|dither_offset|encode_display|srgb_to_linear"),
      "a tonemapper, the dither or the sRGB decode"),
     ("common/tonemappers.slang", r"\b40\.14\b|\b0\.842479\d*", "an AgX coefficient"),
+    ("common/debug_view.slang", declares(r"DEBUG_(?:VIEW|WIRE)_\w+"), "a debug-view constant"),
+    ("common/debug_view.slang", defines("debug_code|debug_nearness|debug_cascade_code|debug_view_color"), "a debug view's colour"),
     ("common/trace_constants.slang", declares(r"\w*TMIN|\w*TMAX|\w*SURFACE_OFFSET|\w*LIGHT_SPAN"), "a ray bound"),
     ("common/trace_constants.slang", r"(?i)\btm(?:in|ax)\s*=\s*[\d.]*[1-9]", "a literal ray bound"),
     ("common/trace_constants.slang", r"\b10000\.0\b|\b0\.0001\s*\*|\*\s*0\.0001\b|\b1\.0\s*-\s*1e-4\b", "a ray-bound literal"),

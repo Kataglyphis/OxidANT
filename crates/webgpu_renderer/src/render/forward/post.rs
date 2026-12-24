@@ -165,9 +165,10 @@ impl ForwardRenderer {
             tonemapper: self.tonemapper,
             dither: self.dither,
             table: (self.post.table.1, self.color_table_strength),
+            plain: self.debug_view.is_on(),
         };
         // A temporal mean holds the clouds already.
-        let clouds = self.clouds.enabled && !self.temporal_runs();
+        let clouds = self.clouds_show() && !self.temporal_runs();
         tonemap.set_params(&gpu.queue, self.bloom_strength, clouds, display);
         self.post.bloom.set_clouds(&gpu.queue, clouds);
         self.post.histogram.set_exposure_settings(
@@ -309,9 +310,9 @@ impl ForwardRenderer {
     }
 
     /// Whether this frame runs FXAA; `traced` when it was traced rather than rastered. A temporal mean's edges are smooth
-    /// already, and FXAA would only blur its texture.
+    /// already, and FXAA would only blur its texture; a debug view's pixels keep their codes.
     pub(super) fn fxaa_filters(&self, traced: bool) -> bool {
         let deferred = !traced && self.raster_path == RasterPath::Deferred;
-        !self.temporal_runs() && self.fxaa.filters(deferred)
+        !self.debug_view.is_on() && !self.temporal_runs() && self.fxaa.filters(deferred)
     }
 }

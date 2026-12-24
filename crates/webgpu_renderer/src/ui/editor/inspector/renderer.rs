@@ -1,7 +1,8 @@
 //! The Renderer tab: the C++ mode switch, the quality presets and render scale, raster path, VSync and path-tracing
-//! controls, the WebGPU renderer's post and culling settings, then the adapter.
+//! controls, the WebGPU renderer's post and culling settings, the debug views, then the adapter.
 
-use egui::{vec2, Button, Ui};
+use egui::{vec2, Button, ComboBox, Ui};
+use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::hdr_display::{HdrSettings, PAPER_WHITE_RANGE, PEAK_RANGE};
 
 use super::super::menu_bar::RENDER_MODES;
@@ -36,6 +37,7 @@ pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>, actions: &mut Vec<Ed
     }
     post(ui, cx);
     culling(ui, cx);
+    debug_view(ui, cx);
     adapter(ui, cx, actions);
     if shaders(ui, cx) {
         actions.push(EditorAction::ReloadShaders);
@@ -420,6 +422,39 @@ fn culling(ui: &mut Ui, cx: &mut EditorContext<'_>) {
     };
     muted_wrapped(ui, text);
 }
+
+/// The debug view in place of the lit picture; too many to stand beside each other, so they drop down.
+fn debug_view(ui: &mut Ui, cx: &mut EditorContext<'_>) {
+    section_header(ui, "DEBUG", None);
+    let picked = &mut cx.settings.debug_view;
+    property_row(
+        ui,
+        "Debug view",
+        Some("One value of the surfaces, as stored, in place of the lit picture; the traced modes raster meanwhile"),
+        |ui| {
+            ComboBox::from_id_salt("debug_view")
+                .width(ui.available_width())
+                .height(DEBUG_VIEW_LIST_HEIGHT)
+                .selected_text(picked.label())
+                .show_ui(ui, |ui| {
+                    for view in DebugView::ALL {
+                        ui.selectable_value(picked, view, view.label())
+                            .on_hover_text(view.hint());
+                    }
+                });
+        },
+    );
+    if picked.is_on() {
+        muted_wrapped(ui, format!("{}.", picked.hint()));
+        muted_wrapped(
+            ui,
+            "Without light, sky, clouds, fog, bloom, exposure, tonemapper and temporal AA or FXAA.",
+        );
+    }
+}
+
+/// Room for every view without a scroll bar, also at a finger's size.
+const DEBUG_VIEW_LIST_HEIGHT: f32 = 600.0;
 
 /// The adapter and its hint; natively every adapter the viewer can restart on, the one in use marked.
 fn adapter(ui: &mut Ui, cx: &EditorContext<'_>, actions: &mut Vec<EditorAction>) {
