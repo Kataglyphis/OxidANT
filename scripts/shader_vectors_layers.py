@@ -187,7 +187,7 @@ def layered_bounce_cases() -> list[tuple[str, Values]]:
         ("a coat over a surface that reflects nothing head on or aside", {"dielectric": [0.0, 0.0, 0.0, 0.0]}),
         ("a grazing view draws the coat most of the time", {"v": unit(1.0, 0.1, 0.2), "rng": [77, 2, 4]}),
         ("a bent base under a level coat", {"n": unit(0.4, 0.8, -0.1), "rng": [99, 1, 0]}),
-        ("a view along the normal", {"v": [0.0, 1.0, 0.0], "rng": [5, 1, 0]}),
+        ("a view along the normal", {"v": [0.0, 1.0, 0.0], "rng": [5, 2, 0]}),
         ("a tilted face ends a path below it", {"face_normal": unit(0.95, 0.1, 0.3), "rng": [12345, 1, 0]}),
         ("an odd dimension skips to the next pair", {"rng": [4242, 6, 3]}),
         *drawn_by("a sheen under a coat", {"sheen": [0.9, 0.8, 0.7, 0.4], "v": unit(0.9, 0.3, 0.2)}, range(3, 7)),
@@ -200,7 +200,7 @@ def layered_bounce_cases() -> list[tuple[str, Values]]:
         given = seeded(draw)
         rows.append((f"seeded bounce {index}", {
             **given, "face_normal": given["n"], "u": draw.nums(0.05, 0.95, 2), "rng": [int(draw.num(1.0, 4.0e9)), index, 0]}))
-    draw = Draw(45)
+    draw = Draw(48)
     for index in range(10):
         given = woven(draw) if index < 5 else brushed(draw)
         rows.append((f"seeded {'sheen' if index < 5 else 'stretched'} bounce {index}", {
