@@ -22,7 +22,11 @@ mod tests {
         assert_eq!(frame_samples(8, 0, 20), 8);
         assert_eq!(frame_samples(8, 16, 20), 4);
         assert_eq!(frame_samples(8, 20, 20), 0);
-        assert_eq!(frame_samples(8, 1000, 20), 0, "a target lowered below the mean");
+        assert_eq!(
+            frame_samples(8, 1000, 20),
+            0,
+            "a target lowered below the mean"
+        );
         assert_eq!(frame_samples(64, 0, 1), 1);
     }
 

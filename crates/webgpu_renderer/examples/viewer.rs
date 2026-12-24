@@ -10,10 +10,10 @@ use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowId};
 
+use kataglyphis_assets::hdr_export::encode_hdr;
 use kataglyphis_webgpu_renderer::adapter::{
     first_positional, relaunch_args, split_adapter_arg, AdapterRequest,
 };
-use kataglyphis_assets::hdr_export::encode_hdr;
 use kataglyphis_webgpu_renderer::app::discovery::{native_startup, skybox_dir};
 use kataglyphis_webgpu_renderer::app::library::EMBEDDED_SCENES;
 use kataglyphis_webgpu_renderer::app::loader::load_options_from_env;

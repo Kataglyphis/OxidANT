@@ -13,6 +13,4 @@ pub use passes::{
     TraceFrameUniforms, TraceLights, TraceResolve, TraceTileUniforms, TracedFrame, TracedPasses,
     TracedSources, KERNEL_GROUP_SIZE, TRACE_LIGHTS_GROUP,
 };
-pub use settings::{
-    FurnaceSettings, TraceSettings, CLAMP_SAMPLE, MAX_BOUNCES, SAMPLES_PER_PIXEL,
-};
+pub use settings::{FurnaceSettings, TraceSettings, CLAMP_SAMPLE, MAX_BOUNCES, SAMPLES_PER_PIXEL};

@@ -30,7 +30,11 @@ pub fn frame_samples(per_frame: u32, held: u64, target: u32) -> u32 {
 /// `assets::hdr_export::encode_hdr` into a file; the folder must exist.
 pub fn save_hdr(path: &[u8], width: u32, height: u32, rgb: &[f32]) -> String {
     guarded(
-        || write_hdr(path, width, height, rgb).err().unwrap_or_default(),
+        || {
+            write_hdr(path, width, height, rgb)
+                .err()
+                .unwrap_or_default()
+        },
         |reason| format!("the .hdr export panicked: {reason}"),
     )
 }
