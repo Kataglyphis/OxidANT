@@ -774,8 +774,10 @@ fn the_firefly_clamp_caps_every_pixel_and_restarts_the_mean() {
 /// The card's edges stay as sharp as a pinhole's in the focus plane and blur by the closed form off it.
 #[test]
 fn a_lens_blurs_a_card_off_its_focus_and_keeps_one_on_it() {
-    let white = CpuMaterial {
+    // Far brighter than the sky, whose own changes along the row then count as none.
+    let bright = CpuMaterial {
         unlit: true,
+        base_color: [8.0, 8.0, 8.0, 1.0],
         ..CpuMaterial::default()
     };
     let camera = OrbitCamera {
@@ -787,7 +789,7 @@ fn a_lens_blurs_a_card_off_its_focus_and_keeps_one_on_it() {
     };
     let near = camera.near;
     let half_view = (camera.fov_y_deg.to_radians() * 0.5).tan() * camera.radius;
-    let Some(mut rig) = Rig::new(&scene_of(vec![card(white)]), 64, camera) else {
+    let Some(mut rig) = Rig::new(&scene_of(vec![card(bright)]), 64, camera) else {
         return;
     };
     // Pixels of the middle row that are neither the card nor the sky, both edges together.
@@ -803,7 +805,7 @@ fn a_lens_blurs_a_card_off_its_focus_and_keeps_one_on_it() {
         let hdr = rig.hdr();
         let row = &hdr[32 * 64..33 * 64];
         let (sky, card) = (row[0][0], row[32][0]);
-        assert!(card - sky > 0.5, "the card {card} on the sky {sky}");
+        assert!(card - sky > 5.0, "the card {card} on the sky {sky}");
         row.iter()
             .map(|p| (p[0] - sky) / (card - sky))
             .filter(|share| (0.02..0.98).contains(share))

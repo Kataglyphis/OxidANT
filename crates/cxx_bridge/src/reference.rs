@@ -70,7 +70,9 @@ mod tests {
     #[test]
     fn a_panic_in_the_export_is_its_error() {
         let error = guarded(|| panic!("broken picture"), export_panicked);
-        assert!(error.starts_with("the .hdr export panicked: ") && error.contains("broken picture"));
+        assert!(
+            error.starts_with("the .hdr export panicked: ") && error.contains("broken picture")
+        );
     }
 
     #[test]
