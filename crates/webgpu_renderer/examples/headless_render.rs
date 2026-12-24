@@ -7,6 +7,7 @@
 //!   angles (yaw -90 looks along -Z, pitch above the horizon), instead of the orbit around the origin;
 //! - `--fov DEG --near N --far F`: the projection;
 //! - `--skybox DIR`: the six cube faces in DIR as the sky and the image-based light, as the app loads them;
+//! - `--lut FILE.cube`: a colour table that grades the picture;
 //! - `--atmosphere HAZE`: the sky computed from the air instead, 1 being a clear day's haze;
 //! - `--fog DENSITY`: height fog that hides this share of what stands a scene's size away;
 //! - `--sun X,Y,Z --sun-size DEG`: the direction towards the Sun and how wide it looks;
@@ -19,6 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use glam::Vec3;
+use kataglyphis_assets::color_lut::ColorLut;
 use kataglyphis_assets::hdr_export::encode_hdr;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 use kataglyphis_render_core::fog::FogSettings;
@@ -66,6 +68,7 @@ struct Options {
     near: Option<f32>,
     far: Option<f32>,
     skybox: Option<String>,
+    lut: Option<String>,
     atmosphere: Option<f32>,
     fog: Option<f32>,
     sun: Option<Vec3>,
@@ -120,6 +123,10 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Optio
                 let dir = args.next();
                 options.skybox =
                     Some(dir.ok_or_else(|| anyhow::anyhow!("--skybox needs a value"))?);
+            }
+            "--lut" => {
+                let file = args.next();
+                options.lut = Some(file.ok_or_else(|| anyhow::anyhow!("--lut needs a value"))?);
             }
             "--atmosphere" => options.atmosphere = Some(number("--atmosphere", args.next())?),
             "--fog" => options.fog = Some(number("--fog", args.next())?),
@@ -181,6 +188,10 @@ fn apply_look(
         let faces = CubemapFaces::load_dir(std::path::Path::new(dir))?;
         renderer.set_skybox(gpu, &faces);
         renderer.set_environment(gpu, &EquirectImage::from_cubemap(&faces, 256, 128));
+    }
+    if let Some(file) = &options.lut {
+        let table = ColorLut::load(std::path::Path::new(file))?;
+        renderer.set_color_table(gpu, Some(&table));
     }
     if let Some(haze) = options.atmosphere {
         renderer.atmosphere = AtmosphereSettings {
@@ -339,6 +350,11 @@ mod tests {
     fn the_sky_the_fog_and_the_sun_parse() {
         let options = parse(&["--atmosphere", "2", "--sun", "1,0.2,0", "--sun-size", "5"]).unwrap();
         assert_eq!(options.atmosphere, Some(2.0));
+        assert_eq!(
+            parse(&["--lut", "x.cube"]).unwrap().lut.as_deref(),
+            Some("x.cube")
+        );
+        assert!(parse(&["--lut"]).is_err());
         assert_eq!(parse(&["--fog", "0.5"]).unwrap().fog, Some(0.5));
         assert_eq!(options.sun, Some(Vec3::new(1.0, 0.2, 0.0)));
         assert_eq!(options.sun_size, Some(5.0));
