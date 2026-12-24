@@ -308,7 +308,12 @@ impl ForwardRenderer {
             ],
             sky_turn: [self.sky_yaw(), self.sun_tan_radius(), 0.0, 0.0],
             sky_ground: self.sky_ground().extend(0.0).to_array(),
-            cloud_shadow_gate: [f32::from(u8::from(self.cloud_shadow_gate())), 0.0, 0.0, 0.0],
+            cloud_shadow_gate: [
+                f32::from(u8::from(self.cloud_shadow_gate())),
+                settings.lens_radius,
+                settings.focus_distance,
+                0.0,
+            ],
             cloud_params: self.clouds.params_at(self.cloud_time_seconds),
             fog: view.fog,
         }
