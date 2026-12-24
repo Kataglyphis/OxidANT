@@ -102,6 +102,7 @@ pub struct StudioApp {
     memory: MemoryMeter,
     scene: scenes::SceneState,
     views: views::SceneViews,
+    tools: tools::SceneTools,
 }
 
 impl StudioApp {
@@ -168,6 +169,7 @@ impl StudioApp {
             lost_reported: false,
             scene: scenes::SceneState::new(home.clone()),
             views: views::SceneViews::default(),
+            tools: tools::SceneTools::default(),
             home,
             caps,
             format,

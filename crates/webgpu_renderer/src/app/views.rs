@@ -314,7 +314,9 @@ mod tests {
         assert!(app.camera.eye().abs_diff_eq(from, 1e-3));
         app.advance(101.5);
         let middle = app.camera.eye();
-        assert!(app.views.book.is_flying() && middle.distance(from) > 0.1 && middle.distance(to) > 0.1);
+        assert!(
+            app.views.book.is_flying() && middle.distance(from) > 0.1 && middle.distance(to) > 0.1
+        );
         // The docks may open meanwhile.
         app.camera.viewport.x0 = 0.25;
         app.advance(102.0);

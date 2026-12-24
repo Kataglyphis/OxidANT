@@ -67,6 +67,7 @@ fn menu(ui: &mut Ui, editor: &mut Editor, cx: &mut EditorContext<'_>) {
     ui.menu_button("File", |ui| {
         menu_bar::file_menu(ui, cx, &mut editor.actions)
     });
+    ui.menu_button("Edit", |ui| menu_bar::edit_menu(ui, cx, &mut editor.actions));
     ui.menu_button("View", |ui| menu_bar::view_menu(ui, editor));
     ui.menu_button("Render", |ui| menu_bar::render_menu(ui, cx));
     ui.menu_button("Help", |ui| menu_bar::help_menu(ui, editor));

@@ -708,7 +708,11 @@ mod tests {
     fn a_cut_out_s_levels_are_the_ones_the_cpp_engine_gets() {
         let cut = AlphaCut::of(crate::scene::AlphaMode::Mask(0.5), 1.0).unwrap();
         let blades = |i: u32| {
-            let alpha = if (i % 16 + i / 48).is_multiple_of(5) { 255 } else { 0 };
+            let alpha = if (i % 16 + i / 48).is_multiple_of(5) {
+                255
+            } else {
+                0
+            };
             [40, 160, 20, alpha]
         };
         let rgba8: Vec<u8> = (0..16 * 16).flat_map(blades).collect();

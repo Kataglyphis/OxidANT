@@ -12,10 +12,13 @@ mod menu_bar;
 mod outliner;
 mod profiler;
 mod render_mode;
+mod scene_tools;
 mod status_bar;
 mod windows;
 
 use egui::{Context, Rect, Ui};
+use kataglyphis_render_core::gizmo::Gizmo;
+use kataglyphis_render_core::ray::Ray;
 
 pub use compact::Sheet;
 pub use host::{
@@ -25,6 +28,7 @@ pub use host::{
 pub use keys::{KeyBinding, Shortcut, KEY_BINDINGS};
 pub use layout::{DockPlan, DockPrefs, DropOrder, SplitterDrag};
 pub use library::LibraryState;
+pub use scene_tools::PickedPart;
 
 use crate::app::HostCaps;
 use crate::scene::camera::OrbitCamera;
@@ -131,7 +135,7 @@ impl InspectorTab {
 }
 
 /// What the editor asks of the host; the expensive or shell-side work happens there, after the pass.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EditorAction {
     Quit,
     Screenshot,
@@ -148,6 +152,12 @@ pub enum EditorAction {
     RemoveView(usize),
     /// Start the flight through the views, or end the one there is.
     ToggleFlight,
+    /// Pick the part of the model this ray meets first, or none.
+    Pick(Ray),
+    /// Take the settings a step back.
+    Undo,
+    /// Take the step again that [`Self::Undo`] took back.
+    Redo,
     /// Restart the viewer on this row of [`DeviceInfo::adapters`].
     UseAdapter(usize),
 }
@@ -158,6 +168,8 @@ pub struct EditorOutput {
     /// The free rect between the docks; the whole frame while the editor is hidden.
     pub viewport: SceneViewport,
     pub actions: Vec<EditorAction>,
+    /// A handle over the scene has the pointer, so the camera lets go of it.
+    pub holds_pointer: bool,
 }
 
 /// What the editor reads and edits in one pass.
@@ -209,6 +221,8 @@ pub struct Editor {
     touch_sized: bool,
     /// The compact bar's Menu button as the last pass laid it out, in points; 0 when docked.
     menu_height: f32,
+    /// The handles over the picked part.
+    gizmo: Gizmo,
 }
 
 impl Default for Editor {
@@ -227,6 +241,7 @@ impl Default for Editor {
             sheet: None,
             touch_sized: false,
             menu_height: 0.0,
+            gizmo: Gizmo::default(),
         }
     }
 }
@@ -335,6 +350,7 @@ impl Editor {
             return EditorOutput {
                 viewport: SceneViewport::FULL,
                 actions: std::mem::take(&mut self.actions),
+                holds_pointer: false,
             };
         }
         self.compact = layout::is_compact(frame.size(), cx.caps.touch);
@@ -354,11 +370,13 @@ impl Editor {
         } else {
             self.docks(ui, cx)
         };
+        let holds_pointer = scene_tools::show(ui, self, cx, scene);
         chip::paint(ui, scene, cx);
         windows::show(ui.ctx(), self, cx);
         EditorOutput {
             viewport: layout::viewport_of(scene, frame),
             actions: std::mem::take(&mut self.actions),
+            holds_pointer,
         }
     }
 
@@ -377,6 +395,7 @@ impl Editor {
     fn hidden(&mut self, ctx: &Context) {
         self.drags = [SplitterDrag::default(); 3];
         self.windows.about = false;
+        self.gizmo.release();
         ctx.memory_mut(|memory| {
             if let Some(focused) = memory.focused() {
                 memory.surrender_focus(focused);

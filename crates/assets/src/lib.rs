@@ -43,6 +43,7 @@ mod meshopt;
 pub mod meshopt_codec;
 pub mod obj;
 mod parallel;
+pub mod pick;
 pub mod rig;
 pub mod scene;
 pub mod scene_meta;

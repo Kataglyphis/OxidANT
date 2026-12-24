@@ -8,6 +8,7 @@ use super::framing::{self, Framing};
 use super::library::{ModelLibrary, SceneSource};
 use super::loader::{LoadOutcome, LoadProgress, SceneLoader, SceneRequest};
 use super::scene_meta::SceneMeta;
+use super::tools::SceneTools;
 use super::views::SceneViews;
 use super::StudioApp;
 use crate::scene::camera::OrbitCamera;
@@ -64,6 +65,7 @@ impl SceneState {
             credit: self.credit.as_deref(),
             views: views.book.views(),
             flying: views.book.is_flying(),
+            ..SceneStatus::empty()
         }
     }
 }
@@ -260,7 +262,9 @@ impl StudioApp {
     }
 
     /// The scene the renderer keeps for what it builds from it later: the tracer's hierarchies, the sky visibility.
+    /// The tools take what a click needs of it.
     pub(super) fn trace_from(&mut self, scene: Arc<CpuScene>) {
+        self.tools = SceneTools::of_scene(&scene);
         self.renderer.set_sky_visibility_source(Arc::clone(&scene));
         self.renderer.set_trace_source(scene);
     }

@@ -216,7 +216,11 @@ impl View {
         let triples = triples
             .iter()
             .flat_map(|(name, xyz)| xyz.map(|v| (*name, v)));
-        if let Some((name, _)) = numbers.into_iter().chain(triples).find(|(_, v)| !v.is_finite()) {
+        if let Some((name, _)) = numbers
+            .into_iter()
+            .chain(triples)
+            .find(|(_, v)| !v.is_finite())
+        {
             return Err(format!("{name} is not a finite number"));
         }
         let rules = [
@@ -230,7 +234,10 @@ impl View {
                 "camera.fov_y_deg is not within 1 to 170",
             ),
             (camera.near > 0.0, "camera.near is not above 0"),
-            (camera.far > camera.near, "camera.far is not past camera.near"),
+            (
+                camera.far > camera.near,
+                "camera.far is not past camera.near",
+            ),
             (self.seconds > 0.0, "seconds is not above 0"),
             (
                 self.sun.is_none() || Vec3::from(sun).length_squared() > 0.0,
@@ -329,7 +336,10 @@ pub(crate) mod tests {
 
     #[test]
     fn a_file_reads_back_as_it_was_written() {
-        let file = ViewFile::new("Colosseum", vec![gate(), view("above", [1.5, 90.0, 0.0], 0.0)]);
+        let file = ViewFile::new(
+            "Colosseum",
+            vec![gate(), view("above", [1.5, 90.0, 0.0], 0.0)],
+        );
         let text = file.to_json().unwrap();
         assert_eq!(ViewFile::parse(&text).unwrap(), file);
         assert!(text.contains(r#""mode": "pathtraced""#) && text.ends_with("}\n"));
@@ -352,7 +362,8 @@ pub(crate) mod tests {
     #[test]
     fn a_file_no_renderer_could_draw_names_the_view_and_the_field() {
         let broken = |change: &dyn Fn(&mut View)| {
-            let mut file = ViewFile::new("", vec![view("a", [0.0; 3], 0.0), view("b", [1.0; 3], 0.0)]);
+            let mut file =
+                ViewFile::new("", vec![view("a", [0.0; 3], 0.0), view("b", [1.0; 3], 0.0)]);
             change(&mut file.views[1]);
             // Written without the check, as a person's editor would.
             let text = serde_json::to_string(&file).unwrap();
@@ -360,12 +371,27 @@ pub(crate) mod tests {
         };
         type Change = fn(&mut View);
         let cases: [(Change, &str); 9] = [
-            (|v| v.camera.near = 0.0, r#"view "b": camera.near is not above 0"#),
-            (|v| v.camera.far = 0.1, r#"view "b": camera.far is not past"#),
-            (|v| v.camera.fov_y_deg = 180.0, r#"view "b": camera.fov_y_deg"#),
-            (|v| v.camera.pitch_deg = -91.0, r#"view "b": camera.pitch_deg"#),
+            (
+                |v| v.camera.near = 0.0,
+                r#"view "b": camera.near is not above 0"#,
+            ),
+            (
+                |v| v.camera.far = 0.1,
+                r#"view "b": camera.far is not past"#,
+            ),
+            (
+                |v| v.camera.fov_y_deg = 180.0,
+                r#"view "b": camera.fov_y_deg"#,
+            ),
+            (
+                |v| v.camera.pitch_deg = -91.0,
+                r#"view "b": camera.pitch_deg"#,
+            ),
             (|v| v.seconds = 0.0, r#"view "b": seconds"#),
-            (|v| v.sun = Some(ViewSun { toward: [0.0; 3] }), r#"view "b": sun.toward"#),
+            (
+                |v| v.sun = Some(ViewSun { toward: [0.0; 3] }),
+                r#"view "b": sun.toward"#,
+            ),
             (|v| v.name = String::new(), "view 1: it has no name"),
             (|v| v.name = "a".to_owned(), r#"two views are named "a""#),
             (|v| v.camera.eye[1] = f32::NAN, "null"),
@@ -383,8 +409,14 @@ pub(crate) mod tests {
             ("[]", "invalid type"),
             (r#"{"views":[]}"#, "missing field `version`"),
             (r#"{"version":0,"views":[]}"#, "version 0"),
-            (r#"{"version":2,"views":[],"look":3}"#, "version 2, and this build reads up to 1"),
-            (r#"{"version":1,"views":[],"look":3}"#, "unknown field `look`"),
+            (
+                r#"{"version":2,"views":[],"look":3}"#,
+                "version 2, and this build reads up to 1",
+            ),
+            (
+                r#"{"version":1,"views":[],"look":3}"#,
+                "unknown field `look`",
+            ),
             (r#"{"version":1}"#, "missing field `views`"),
         ] {
             let problem = ViewFile::parse(text).unwrap_err();
@@ -397,7 +429,11 @@ pub(crate) mod tests {
         for change in [
             (|v: &mut View| v.camera.far = f32::INFINITY) as fn(&mut View),
             |v| v.camera.eye[2] = f32::NAN,
-            |v| v.sun = Some(ViewSun { toward: [f32::NAN, 0.0, 0.0] }),
+            |v| {
+                v.sun = Some(ViewSun {
+                    toward: [f32::NAN, 0.0, 0.0],
+                })
+            },
         ] {
             let mut file = ViewFile::new("", vec![view("a", [0.0; 3], 0.0)]);
             change(&mut file.views[0]);
@@ -408,7 +444,10 @@ pub(crate) mod tests {
 
     #[test]
     fn a_view_is_found_by_its_name_and_a_free_name_is_taken_by_none() {
-        let file = ViewFile::new("", vec![view("a", [0.0; 3], 0.0), view("a 2", [1.0; 3], 0.0)]);
+        let file = ViewFile::new(
+            "",
+            vec![view("a", [0.0; 3], 0.0), view("a 2", [1.0; 3], 0.0)],
+        );
         assert_eq!(file.find("").unwrap().name, "a");
         assert_eq!(file.find("a 2").unwrap().camera.eye, [1.0; 3]);
         assert_eq!(file.find("c").unwrap_err(), r#"no view "c", only a, a 2"#);
