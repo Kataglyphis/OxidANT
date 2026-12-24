@@ -117,10 +117,17 @@ mod tests {
             shared_usage: shared,
             total_committed: Some(1),
         };
-        let (idle, card, software) = (row(Some(0), Some(9)), row(Some(5), Some(1)), row(None, None));
+        let (idle, card, software) = (
+            row(Some(0), Some(9)),
+            row(Some(5), Some(1)),
+            row(None, None),
+        );
         let picked = fullest_adapter(vec![idle.clone(), card.clone(), software.clone()]);
         assert_eq!(picked, Some(card));
-        assert_eq!(fullest_adapter(vec![software.clone(), idle.clone()]), Some(idle));
+        assert_eq!(
+            fullest_adapter(vec![software.clone(), idle.clone()]),
+            Some(idle)
+        );
         assert_eq!(fullest_adapter(vec![software]), None);
     }
 
