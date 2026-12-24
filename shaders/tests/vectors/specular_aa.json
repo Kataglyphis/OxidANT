@@ -1,0 +1,26 @@
+{
+  "about": "Inputs, f64 references and tolerances for tests/specular_aa_test.slang, which runs every public function of common/specular_aa.slang once per case. OxidANT's crates/webgpu_renderer/tests/shader_vectors.rs and BeschleunigerBallett's C++ runner check it. The kernel reads two u32 header words (input words per case, output words per case), then each case's inputs in `inputs` order, one 32-bit word per component (an f32 as its IEEE bits, a u32 or i32 as the integer), and writes each case's outputs the same way in `outputs` order. An f32 output passes when |gpu - ref| <= abs + rel * |ref| in every component; a u32 or i32 output must be equal. Written by scripts/generate-shader-vectors.py from an f64 model of the module: edit that.",
+  "module": "common/specular_aa.slang",
+  "kernel": "tests/specular_aa_test.slang",
+  "entry": "specular_aa_test_main",
+  "inputs": [
+    {"name": "roughness", "type": "f32", "width": 1},
+    {"name": "across", "type": "f32", "width": 3},
+    {"name": "down", "type": "f32", "width": 3}
+  ],
+  "outputs": [
+    {"name": "roughness_over_pixel", "type": "f32", "width": 1, "abs": 1e-06, "rel": 1e-05}
+  ],
+  "cases": [
+    {"name": "a small ball's sharp lobe", "inputs": {"roughness": [0.1], "across": [0.1, 0.05, 0.0], "down": [0.0, 0.08, 0.02]}, "outputs": {"roughness_over_pixel": [0.314232538885]}},
+    {"name": "a flat surface keeps its roughness", "inputs": {"roughness": [0.3], "across": [0.0, 0.0, 0.0], "down": [0.0, 0.0, 0.0]}, "outputs": {"roughness_over_pixel": [0.300000011921]}},
+    {"name": "a silhouette is held to the limit", "inputs": {"roughness": [0.1], "across": [0.9, -0.6, 0.2], "down": [0.0, 0.08, 0.02]}, "outputs": {"roughness_over_pixel": [0.651446016115]}},
+    {"name": "a matte surface hardly changes", "inputs": {"roughness": [1.0], "across": [0.1, 0.05, 0.0], "down": [0.0, 0.08, 0.02]}, "outputs": {"roughness_over_pixel": [1.0]}},
+    {"name": "a mirror", "inputs": {"roughness": [0.0], "across": [0.1, 0.05, 0.0], "down": [0.0, 0.08, 0.02]}, "outputs": {"roughness_over_pixel": [0.313423696769]}},
+    {"name": "seeded pixel 0", "inputs": {"roughness": [0.9800976], "across": [-0.026221035, 0.13130823, 0.14093174], "down": [-0.171059, -0.25317723, 0.06164594]}, "outputs": {"roughness_over_pixel": [0.997543779057]}},
+    {"name": "seeded pixel 1", "inputs": {"roughness": [0.16582353], "across": [-0.07066402, 0.23382169, 0.22329018], "down": [-0.22878657, -0.2506596, -0.16650836]}, "outputs": {"roughness_over_pixel": [0.59692980227]}},
+    {"name": "seeded pixel 2", "inputs": {"roughness": [0.83668655], "across": [-0.2851653, -0.16489029, -0.23565795], "down": [-0.22341706, 0.014054991, -0.18994096]}, "outputs": {"roughness_over_pixel": [0.885625910578]}},
+    {"name": "seeded pixel 3", "inputs": {"roughness": [0.43897116], "across": [0.13991146, 0.13379732, -0.05097745], "down": [0.1716809, 0.04350451, 0.1961761]}, "outputs": {"roughness_over_pixel": [0.550883237162]}},
+    {"name": "seeded pixel 4", "inputs": {"roughness": [0.28643778], "across": [-0.07852585, 0.048200995, 0.26753634], "down": [0.07100396, -0.015178505, -0.14942506]}, "outputs": {"roughness_over_pixel": [0.496082629033]}}
+  ]
+}

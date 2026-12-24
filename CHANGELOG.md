@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, specular anti-aliasing)
+
+- **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the raster paths. The roughness rises
+  with the normals a pixel spans, by the shared `specular_aa.slang`. Flat surfaces look as before.
+
 ### Added (2026-12-24, glTF's index of refraction and specular factors)
 
 - **`KHR_materials_ior` and `KHR_materials_specular` shade** in every mode of the WebGPU renderer. A dielectric used to

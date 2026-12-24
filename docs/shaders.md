@@ -212,6 +212,10 @@ sample the same ground. `cascade_cone_reach` turns the sun's size into map units
 `shaders/common/sun_disk.slang` is the same sun for the shadow rays. `sun_disk_direction` points at a place on its disk.
 The path tracer draws the place (`drawn_sun_direction`). The ray tracers send four rays near the rim and one inside, for
 what looks smaller than the sun, and eleven more where those disagree (`sun_ray_point`, `sun_rays_agree`).
+
+`shaders/common/specular_aa.slang` keeps a highlight from sparkling where it is narrower than a pixel's spread of normals.
+Both raster paths raise the roughness by what the shading normal turns from pixel to pixel (`roughness_over_pixel`). The
+traced modes need none, as their samples spread over the pixel.
 `crates/webgpu_renderer/tests/sun_size.rs` holds every mode's penumbra to the closed form for a straight edge, and the
 shadow rays to a leaf smaller than the sun.
 
@@ -387,7 +391,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `sky_view`, `temporal` and `fog` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `sky_view`, `temporal` and `fog` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

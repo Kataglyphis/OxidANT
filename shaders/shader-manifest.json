@@ -651,6 +651,15 @@
       ]
     },
     {
+      "file": "tests/specular_aa_test.slang",
+      "entry": "specular_aa_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/sky_view_test.slang",
       "entry": "sky_view_test_main",
       "stage": "compute",
@@ -1003,6 +1012,11 @@
     {
       "src": "tests/sun_disk_test.slang",
       "out": "sun_disk_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/specular_aa_test.slang",
+      "out": "specular_aa_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

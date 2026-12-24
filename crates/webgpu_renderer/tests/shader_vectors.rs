@@ -190,6 +190,12 @@ const KERNELS: [Kernel; 29] = [
         wgsl: include_str!("shaders/fog_test.wgsl"),
         slang: include_str!("../../../shaders/common/fog.slang"),
     },
+    Kernel {
+        module: "specular_aa",
+        vectors: include_str!("../../../shaders/tests/vectors/specular_aa.json"),
+        wgsl: include_str!("shaders/specular_aa_test.wgsl"),
+        slang: include_str!("../../../shaders/common/specular_aa.slang"),
+    },
 ];
 
 /// `width` words of `kind` (f32, u32 or i32); an f32 output passes within `abs + rel * |ref|`.
@@ -557,6 +563,11 @@ fn temporal_kernel_meets_its_vectors() {
 #[test]
 fn fog_kernel_meets_its_vectors() {
     check(&KERNELS[28]);
+}
+
+#[test]
+fn specular_aa_kernel_meets_its_vectors() {
+    check(&KERNELS[29]);
 }
 
 /// The names of the functions `slang` defines at file scope, overloads once.

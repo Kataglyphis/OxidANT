@@ -26,6 +26,7 @@ import shader_vectors_pose
 import shader_vectors_post
 import shader_vectors_shadow
 import shader_vectors_sky_view
+import shader_vectors_specular_aa
 import shader_vectors_sun
 import shader_vectors_temporal
 import shader_vectors_tiles
@@ -725,7 +726,7 @@ MODULES = [
 ] + shader_vectors_lighting.MODULES + shader_vectors_path.MODULES + shader_vectors_sun.MODULES + shader_vectors_post.MODULES \
     + shader_vectors_clouds.MODULES + shader_vectors_tiles.MODULES + shader_vectors_pose.MODULES \
     + shader_vectors_gtao.MODULES + shader_vectors_shadow.MODULES + shader_vectors_sky_view.MODULES \
-    + shader_vectors_temporal.MODULES + shader_vectors_fog.MODULES
+    + shader_vectors_temporal.MODULES + shader_vectors_specular_aa.MODULES + shader_vectors_fog.MODULES
 
 
 def main() -> None:

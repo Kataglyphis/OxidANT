@@ -3,6 +3,7 @@ import fullscreen;
 import gbuffer;
 import gltf_material;
 import scene_depth;
+import specular_aa;
 import vertex_pose;
 
 // Rust/WebGPU forward PBR pass and its deferred twin: the checked-in forward.wgsl is generated from this file.
@@ -264,6 +265,7 @@ MaterialSample sample_material(VsOut In, bool isFrontFace)
     float3 nTs = tangent_space_normal(normalSample.xyz, prim.material_factors.w);
     float3 n = apply_normal_map(nGeom, In.worldTangent, nTs, isFrontFace);
     m.surface.n = n;
+    m.surface.roughness = roughness_over_pixel(m.surface.roughness, ddx(n), ddy(n));
     return m;
 }
 
