@@ -18,6 +18,7 @@ import shader_model as sm
 import shader_model_estimator as se
 import shader_model_lighting as sl
 import shader_vectors_clouds
+import shader_vectors_contact
 import shader_vectors_fog
 import shader_vectors_gtao
 import shader_vectors_lens
@@ -52,9 +53,9 @@ MARGIN = 1e-5
 REF_DIGITS = 12
 
 
-def surface(i: Values, l: str = "l", f0: str = "f0") -> sm.Surface:
+def surface(i: Values, l: str = "l") -> sm.Surface:
     return sm.Surface(sm.vec3(i["n"]), sm.vec3(i["v"]), sm.vec3(i.get(l, [0.0, 0.0, 1.0])), sm.vec3(i["albedo"]),
-                   one(i, "metallic"), one(i, "roughness"), sm.vec3(i.get(f0, [0.0, 0.0, 0.0])))
+                   one(i, "metallic"), one(i, "roughness"), sm.Vec(*i["f0"], *i.get("f90", [1.0])))
 
 
 def canonical(module: Module, name: str, raw: Values) -> Values:
@@ -167,14 +168,14 @@ def evaluate_brdf(i: Values) -> dict[str, list[float]]:
         "smith_k_analytic": flat(sm.smith_k_analytic(s.roughness)),
         "smith_k_sampled": flat(sm.smith_k_sampled(s.roughness)),
         "geometry_smith_k": flat(sm.geometry_smith_k(one(i, "n_dot_v"), one(i, "n_dot_l"), k)),
-        "fresnel_schlick": flat(sm.fresnel_schlick(one(i, "cos_theta"), s.f0)),
+        "fresnel_schlick": flat(sm.fresnel_schlick(one(i, "cos_theta"), s.reflectance)),
         "ggx_single_scatter": flat(sm.ggx_single_scatter(
-            n_dot_v, one(i, "n_dot_l"), one(i, "n_dot_h"), one(i, "cos_theta"), s.roughness, s.f0, k)),
+            n_dot_v, one(i, "n_dot_l"), one(i, "n_dot_h"), one(i, "cos_theta"), s.roughness, s.reflectance, k)),
         "ggx_energy_node": flat(sm.ggx_energy_node(sm.Vec(*i["t"]))),
         "ggx_energy_coordinates": flat(sm.ggx_energy_coordinates(n_dot_v, s.roughness)),
         "ggx_energy": flat(sm.ggx_energy(n_dot_v, s.roughness)),
-        "multiscatter_gain": flat(sm.multiscatter_gain(energy, s.f0)),
-        "specular_albedo": flat(sm.specular_albedo(energy, s.f0)),
+        "multiscatter_gain": flat(sm.multiscatter_gain(energy, s.reflectance)),
+        "specular_albedo": flat(sm.specular_albedo(energy, s.reflectance)),
         "brdf_smith_k": flat(sm.brdf_smith_k(s, radiance, k)),
         "brdf_direct": flat(sm.brdf_direct(s, radiance)),
         "brdf_sampled": flat(sm.brdf_sampled(s)),
@@ -201,7 +202,9 @@ def evaluate_path_estimator(i: Values) -> dict[str, list[float]]:
     pair, pair_rng = se.rng_next_pair(rng)
     alive, kept, roulette_rng = se.russian_roulette_survives(word(i, "bounce"), sm.vec3(i["throughput"]), rng)
     t, b = se.orthonormal_basis(sm.vec3(i["n"]))
-    direction, weight, bounce_rng = se.sample_bounce(surface(i, l="none"), sm.vec3(i["face_normal"]), rng)
+    s, dielectric = surface(i, l="none"), sm.Vec(*i["dielectric"])
+    s.reflectance = sl.surface_reflectance(s.albedo, s.metallic, dielectric)
+    direction, weight, bounce_rng = se.sample_bounce(s, sm.vec3(i["face_normal"]), rng)
     n_dot_v, alpha = one(i, "n_dot_v"), one(i, "alpha")
     return {
         "mix_bits": flat(se.mix_bits(word(i, "pixel_index"))),
@@ -220,7 +223,7 @@ def evaluate_path_estimator(i: Values) -> dict[str, list[float]]:
         "sample_ggx_visible_normal": flat(se.sample_ggx_visible_normal(sm.vec3(i["local_v"]), alpha, sm.Vec(*i["u"]))),
         "ggx_visible_normal_pdf": flat(se.ggx_visible_normal_pdf(n_dot_v, one(i, "n_dot_h"), alpha)),
         "specular_lobe_probability": flat(
-            se.specular_lobe_probability(sm.vec3(i["albedo"]), one(i, "metallic"), sm.vec3(i["f0"]), n_dot_v)),
+            se.specular_lobe_probability(s.albedo, s.metallic, sm.Vec(*i["f0"], dielectric.w), n_dot_v)),
         "sample_bounce.direction": flat(direction),
         "sample_bounce.weight": flat(weight),
         "sample_bounce.dimension": flat(bounce_rng.dimension),
@@ -285,7 +288,7 @@ def evaluate_ambient(i: Values) -> dict[str, list[float]]:
     s, energy = surface(i, l="none"), sm.Vec(*i["energy"])
     return {
         "ambient_split_sum": flat(sm.ambient_split_sum(
-            sm.vec3(i["irradiance"]), sm.vec3(i["reflection"]), s.albedo, s.metallic, s.f0, energy)),
+            sm.vec3(i["irradiance"]), sm.vec3(i["reflection"]), s.albedo, s.metallic, s.reflectance, energy)),
         "analytic_ambient": flat(sm.analytic_ambient(s, energy)),
         "sky_ambient": flat(sl.sky_ambient(
             s, word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]), energy)),
@@ -314,7 +317,7 @@ def evaluate_gltf_material(i: Values) -> dict[str, list[float]]:
 def brdf_cases() -> list[tuple[str, Values]]:
     base: Values = {
         "n": [0.0, 1.0, 0.0], "v": [0.0, 1.0, 0.0], "l": unit(1.0, 1.0, 0.0), "albedo": [0.8, 0.2, 0.1],
-        "metallic": [0.0], "roughness": [0.5], "f0": [0.04, 0.04, 0.04], "radiance": [1.0, 1.0, 1.0],
+        "metallic": [0.0], "roughness": [0.5], "f0": [0.04, 0.04, 0.04], "f90": [1.0], "radiance": [1.0, 1.0, 1.0],
         "k": [0.28125], "n_dot_h": [0.9], "n_dot_v": [0.8], "n_dot_l": [0.6], "cos_theta": [0.7],
         "t": [0.3, 0.7], "energy": [0.6, 0.2],
     }
@@ -343,6 +346,9 @@ def brdf_cases() -> list[tuple[str, Values]]:
             "t": [0.0, 1.0], "energy": [0.67, 0.0]}),
         ("fit coordinates outside [0, 1] clamp to its edges", {"t": [-0.5, 1.5]}),
         ("an energy below the gain's 1e-3 floor", {"energy": [0.0002, 0.0003], "f0": [0.9, 0.5, 0.1]}),
+        ("a specular factor of a quarter dims the grazing reflection too", {
+            "f0": [0.01, 0.01, 0.01], "f90": [0.25], "cos_theta": [0.1], "v": unit(1.0, 0.1, 0.0)}),
+        ("a specular factor of zero leaves the diffuse share alone", {"f0": [0.0, 0.0, 0.0], "f90": [0.0]}),
     ]
     draw, fit = Draw(1), Draw(4)
     for index in range(6):
@@ -385,7 +391,7 @@ def path_estimator_cases() -> list[tuple[str, Values]]:
         "pixel_index": [0], "stream": [3], "rng": [12345, 3, 0], "bounce": [4], "throughput": [0.5, 0.5, 0.5],
         "n": unit(0.2, 1.0, -0.1), "face_normal": [0.0, 1.0, 0.0], "v": unit(0.0, 1.0, 1.0),
         "albedo": [0.8, 0.2, 0.1], "metallic": [0.5], "roughness": [0.4], "f0": [0.42, 0.12, 0.07],
-        "local_v": [0.0, 0.6, 0.8], "alpha": [0.16], "u": [0.3, 0.6], "n_dot_v": [0.8], "n_dot_h": [0.95],
+        "dielectric": [0.04, 0.04, 0.04, 1.0], "local_v": [0.0, 0.6, 0.8], "alpha": [0.16], "u": [0.3, 0.6], "n_dot_v": [0.8], "n_dot_h": [0.95],
     }
     white = [0.9, 0.9, 0.9]
     rows: list[tuple[str, Values]] = [
@@ -404,6 +410,8 @@ def path_estimator_cases() -> list[tuple[str, Values]]:
         ("visible normals at alpha one", {"local_v": unit(-0.4, 0.3, 0.6), "alpha": [1.0], "u": [0.95, 0.05]}),
         ("a metal bounces into its specular lobe", {"metallic": [1.0], "albedo": [0.95, 0.64, 0.54], "rng": [62, 3, 0]}),
         ("a white dielectric bounces into its diffuse lobe", {"metallic": [0.0], "albedo": white, "rng": [4, 3, 0]}),
+        ("a diamond under a blue specular colour", {"metallic": [0.0], "dielectric": [0.05, 0.05, 0.17, 1.0]}),
+        ("half a dielectric without its specular term", {"dielectric": [0.0, 0.0, 0.0, 0.0]}),
         ("a bounce below the face normal ends the path", {"face_normal": [0.0, -1.0, 0.0], "metallic": [0.0],
                                                          "albedo": white, "rng": [4, 3, 0]}),
     ]
@@ -561,7 +569,7 @@ def camera_ray_cases() -> list[tuple[str, Values]]:
 def ambient_cases() -> list[tuple[str, Values]]:
     base: Values = {
         "n": [0.0, 1.0, 0.0], "v": unit(0.3, 0.8, 0.5), "albedo": [0.8, 0.6, 0.4], "metallic": [0.0],
-        "roughness": [0.5], "f0": [0.04, 0.04, 0.04], "energy": [0.6, 0.05], "irradiance": [0.3, 0.4, 0.6],
+        "roughness": [0.5], "f0": [0.04, 0.04, 0.04], "f90": [1.0], "energy": [0.6, 0.05], "irradiance": [0.3, 0.4, 0.6],
         "reflection": [0.5, 0.6, 0.7], "baked": [0], "sky_yaw": [0.0], "ground": [0.0, 0.0, 0.0],
     }
     gold, lit = [1.0, 0.766, 0.336], [0.4, 0.35, 0.3]
@@ -577,6 +585,7 @@ def ambient_cases() -> list[tuple[str, Values]]:
         ("the smoothest surface reflects the gradient itself", {"v": unit(-0.5, 0.8, -0.3), "roughness": [0.05]}),
         ("a tilted wall between sky and ground", {"n": unit(0.9, 0.1, -0.4), "v": unit(0.6, -0.2, 0.2)}),
         ("an energy below the gain's 1e-3 floor", {"energy": [0.0002, 0.0003], "f0": [0.9, 0.5, 0.1]}),
+        ("a specular factor of a quarter reflects a quarter", {"f0": [0.01, 0.01, 0.01], "f90": [0.25]}),
         ("baked maps: irradiance at n, the prefiltered map at reflect(-v, n), the table at n.v", {"baked": [1]}),
         ("baked maps under a face turned down", {"baked": [1], "n": [0.0, -1.0, 0.0], "v": unit(0.2, -0.7, 0.4)}),
         ("baked maps seen from behind: n.v clamps to 0", {"baked": [1], "v": unit(0.1, -0.9, 0.2)}),
@@ -660,7 +669,7 @@ def gltf_material_cases() -> list[tuple[str, Values]]:
 
 MODULES = [
     Module("brdf", ports(
-        "n:3 v:3 l:3 albedo:3 metallic roughness f0:3 radiance:3 k n_dot_h n_dot_v n_dot_l cos_theta t:2 energy:2"), [
+        "n:3 v:3 l:3 albedo:3 metallic roughness f0:3 f90 radiance:3 k n_dot_h n_dot_v n_dot_l cos_theta t:2 energy:2"), [
         out("lambert_diffuse", 3, SMOOTH), out("distribution_ggx", 1, SMOOTH), out("smith_k_analytic", 1, SMOOTH),
         out("smith_k_sampled", 1, SMOOTH), out("geometry_smith_k", 1, SMOOTH), out("fresnel_schlick", 3, SMOOTH),
         out("ggx_single_scatter", 3, CHAINED), out("ggx_energy_node", 2, SMOOTH),
@@ -676,7 +685,7 @@ MODULES = [
     ], evaluate_noise, noise_cases(), {"no octave"}),
     Module("path_estimator", ports(
         "pixel_index/u32 stream/u32 rng:3/u32 bounce/u32 throughput:3 n:3 face_normal:3 v:3 albedo:3 metallic roughness "
-        "f0:3 local_v:3 alpha u:2 n_dot_v n_dot_h"), [
+        "f0:3 dielectric:4 local_v:3 alpha u:2 n_dot_v n_dot_h"), [
         out("mix_bits", 1), out("owen_scramble", 1), out("sobol_second", 1), out("path_rng_seed", 3),
         out("rng_next", 1, (1e-7, 1e-6)), out("rng_next.dimension", 1), out("rng_next_pair", 2, (1e-7, 1e-6)),
         out("rng_next_pair.dimension", 1),
@@ -710,7 +719,7 @@ MODULES = [
         out("camera_ray_through_pixel.direction_error", 3, (1e-5, 0.0)),
     ], evaluate_camera_ray, camera_ray_cases()),
     Module("ambient", ports(
-        "n:3 v:3 albedo:3 metallic roughness f0:3 energy:2 irradiance:3 reflection:3 baked/u32 sky_yaw "
+        "n:3 v:3 albedo:3 metallic roughness f0:3 f90 energy:2 irradiance:3 reflection:3 baked/u32 sky_yaw "
         "ground:3"), [
         out("ambient_split_sum", 3, SMOOTH), out("analytic_ambient", 3, CHAINED), out("sky_ambient", 3, CHAINED),
         # Against the integral, which the shader's fit meets to a hundredth.
@@ -729,7 +738,7 @@ MODULES = [
 ] + shader_vectors_lighting.MODULES + shader_vectors_path.MODULES + shader_vectors_sun.MODULES + shader_vectors_post.MODULES \
     + shader_vectors_clouds.MODULES + shader_vectors_tiles.MODULES + shader_vectors_pose.MODULES \
     + shader_vectors_gtao.MODULES + shader_vectors_shadow.MODULES + shader_vectors_sky_view.MODULES \
-    + shader_vectors_temporal.MODULES + shader_vectors_fog.MODULES \
+    + shader_vectors_temporal.MODULES + shader_vectors_contact.MODULES + shader_vectors_fog.MODULES \
     + [shader_vectors_lens.module(camera_ray_cases())]
 
 

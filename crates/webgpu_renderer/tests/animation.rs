@@ -356,3 +356,27 @@ fn a_mesh_a_clip_mirrors_keeps_its_front_faces_in_every_mode() {
         assert!(off < 0.002, "{mode:?} shows the mirrored cube's inside");
     }
 }
+
+/// The same for a skin of two cubes of which the clip mirrors one's joint: no winding holds for the whole mesh.
+#[test]
+fn a_joint_a_clip_mirrors_keeps_its_front_faces_in_every_mode() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let mut scene = load_gltf(asset("skinned_mirroring.gltf")).expect("the fixture loads");
+    for double_sided in [false, true] {
+        scene.primitives[0].material.double_sided = double_sided;
+        let mut renderer = drawn_plainly(&gpu, &scene);
+        for mode in MODES {
+            renderer.set_animation_time(0.25);
+            let before = radiance(&gpu, &mut renderer, mode);
+            renderer.set_animation_time(0.75);
+            let after = radiance(&gpu, &mut renderer, mode);
+            let off = differing(&before, &after);
+            eprintln!(
+                "{mode:?}, double-sided {double_sided}: {off:.5} change when the joint mirrors"
+            );
+            assert!(off < 0.002, "{mode:?} shows the mirrored cube's inside");
+        }
+    }
+}

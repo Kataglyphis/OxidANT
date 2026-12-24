@@ -29,7 +29,7 @@ pub mod flags {
     pub const WRAP_CLAMP: u32 = 2;
 }
 
-/// One material as the traversal and the shading kernels read it: 14 float4 records.
+/// One material as the traversal and the shading kernels read it: 15 float4 records.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct GpuMaterial {
@@ -43,6 +43,8 @@ pub struct GpuMaterial {
     pub layers: [u32; 3],
     /// Two KHR_texture_transform rows (xyz) per slot.
     pub uv_rows: [[f32; 4]; 2 * SLOT_COUNT],
+    /// `CpuMaterial::dielectric`; the shader reads it as the last record.
+    pub dielectric: [f32; 4],
 }
 
 impl GpuMaterial {
@@ -241,6 +243,7 @@ fn gpu_material(material: &CpuMaterial, assigner: &mut LayerAssigner) -> GpuMate
             layer[4] | nearest << 16,
         ],
         uv_rows,
+        dielectric: material.dielectric,
     }
 }
 
@@ -369,8 +372,8 @@ mod tests {
     }
 
     #[test]
-    fn a_material_is_fourteen_float4_records() {
-        assert_eq!(GpuMaterial::RECORDS, 14);
+    fn a_material_is_fifteen_float4_records() {
+        assert_eq!(GpuMaterial::RECORDS, 15);
         assert_eq!(std::mem::size_of::<GpuMaterial>() % 16, 0);
     }
 }

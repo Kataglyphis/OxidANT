@@ -48,6 +48,8 @@ pub struct FlatMaterial {
     pub emission: [f32; 3],
     pub metallic: f32,
     pub roughness: f32,
+    /// `CpuMaterial::dielectric`.
+    pub dielectric: [f32; 4],
     /// MASK's cutoff, -1 for OPAQUE and BLEND.
     pub alpha_cutoff: f32,
     pub normal_scale: f32,
@@ -636,6 +638,7 @@ pub(crate) fn flat_material(material: &CpuMaterial, ids: [i32; 5]) -> FlatMateri
         emission: material.emissive_factor,
         metallic: material.metallic_factor.clamp(0.0, 1.0),
         roughness: material.roughness_factor.clamp(0.0, 1.0),
+        dielectric: material.dielectric,
         alpha_cutoff: match material.alpha_mode {
             AlphaMode::Mask(cutoff) => cutoff,
             AlphaMode::Opaque | AlphaMode::Blend => -1.0,
@@ -714,7 +717,7 @@ impl Walk<'_> {
                 vertices: geometry.vertices.clone(),
                 targets: geometry.morph_targets.clone(),
                 weights: weights.map_or_else(|| vec![0.0; targets], <[f32]>::to_vec),
-                skin: joints.map(|(skin, joints)| (skin, joints.len())),
+                skin: joints.map(|(skin, joints)| (skin, joints.to_vec())),
                 world,
             });
             bake(&mut geometry, weights, joints.map(|(_, joints)| joints));

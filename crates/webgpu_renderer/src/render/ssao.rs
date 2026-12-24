@@ -7,8 +7,9 @@ use crate::render::buffer_desc;
 use crate::render::gpu_timing::PassScope;
 use crate::render::pipeline_desc::{self, FullscreenPipeline};
 
-/// SSAO's raw and blurred targets: the occlusion, and the nearness that tells its surface from the one behind it.
-pub(crate) const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
+/// The raw and blurred targets: the occlusion, the nearness that tells its surface from the one behind it, and the sun's
+/// share contact shadows let through.
+pub(crate) const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
@@ -16,6 +17,7 @@ struct SsaoUniforms {
     proj: [[f32; 4]; 4],
     inv_proj: [[f32; 4]; 4],
     params: [f32; 4],
+    sun: [f32; 4],
 }
 
 /// The occlusion and blur pipelines from one WGSL module; a shader reload builds them inside its error scope.
@@ -154,12 +156,20 @@ impl SsaoPass {
         });
     }
 
-    /// The frame's lens, and how far away an occluder still hides the sky, in scene units.
-    pub fn write_uniforms(&self, queue: &wgpu::Queue, proj: glam::Mat4, radius: f32) {
+    /// The frame's lens, how far away an occluder still hides the sky, in scene units, and where the sun stands in view space
+    /// with how far off a contact shadow's caster may be.
+    pub fn write_uniforms(
+        &self,
+        queue: &wgpu::Queue,
+        proj: glam::Mat4,
+        radius: f32,
+        sun: glam::Vec4,
+    ) {
         let uniforms = SsaoUniforms {
             proj: proj.to_cols_array_2d(),
             inv_proj: proj.inverse().to_cols_array_2d(),
             params: [radius, 0.0, 0.0, 0.0],
+            sun: sun.to_array(),
         };
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
     }
@@ -214,7 +224,8 @@ mod wgsl_layout {
             &pod_layout!(SsaoUniforms {
                 proj,
                 inv_proj,
-                params
+                params,
+                sun
             }),
             &wgsl("ssao.wgsl"),
             "SsaoUniforms_std140_0",

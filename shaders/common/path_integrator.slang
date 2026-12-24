@@ -19,6 +19,8 @@ struct TracedSurface
     float3 albedo;
     float3 emissive;
     float metallic;
+    // surface_reflectance's third input.
+    float4 dielectric;
     float roughness;
     float occlusion;
     bool unlit;
@@ -78,6 +80,11 @@ TracedSurface no_surface()
     return s;
 }
 
+float4 hit_reflectance(TracedSurface s)
+{
+    return surface_reflectance(s.albedo, s.metallic, s.dielectric);
+}
+
 [ForceInline]
 LightSample unlit_sample()
 {
@@ -96,8 +103,7 @@ LightSample sun_sample(TracedSurface s, float3 v, float2 energy, float3 l, float
     o.distance = TRACE_TMAX;
     if (dot(s.normal, l) <= 0.0)
         return o;
-    o.radiance = brdf_direct(s.normal, v, l, s.albedo, s.metallic, s.roughness, surface_f0(s.albedo, s.metallic),
-        radiance, energy);
+    o.radiance = brdf_direct(s.normal, v, l, s.albedo, s.metallic, s.roughness, hit_reflectance(s), radiance, energy);
     return o;
 }
 
@@ -126,7 +132,7 @@ LightSample punctual_sample(TracedSurface s, float3 v, float2 energy, PunctualLi
     o.distance = incidence.distance * TRACE_LIGHT_SPAN;
     if (incidence.attenuation <= 0.0 || dot(s.normal, incidence.l) <= 0.0)
         return o;
-    o.radiance = brdf_direct(s.normal, v, incidence.l, s.albedo, s.metallic, s.roughness, surface_f0(s.albedo, s.metallic),
+    o.radiance = brdf_direct(s.normal, v, incidence.l, s.albedo, s.metallic, s.roughness, hit_reflectance(s),
         light.radiance * incidence.attenuation, energy);
     return o;
 }
@@ -334,7 +340,8 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
         radiance += throughput * own + next_event(scene, s, !ends, v, energy, throughput, fog, rng);
         if (ends)
             break;
-        Bounce next = sample_bounce(s.normal, s.face_normal, v, s.albedo, s.metallic, s.roughness, energy, rng);
+        Bounce next = sample_bounce(s.normal, s.face_normal, v, s.albedo, s.metallic, s.roughness,
+            hit_reflectance(s), energy, rng);
         if (all(next.weight == float3(0.0)))
             break;
         throughput *= next.weight;

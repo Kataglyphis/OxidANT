@@ -24,6 +24,8 @@ void vertex_pose_test_main(uint3 tid : SV_DispatchThreadID)
     float4 weights = inputs.f32x4();
     float3 normal = inputs.f32x3();
     float4 tangent = inputs.f32x4();
+    float3 to_viewer = inputs.f32x3();
+    bool unsure = inputs.u32() != 0u;
 
     // An unweighted vertex has no blend, so its own matrix stands in, as in both renderers.
     float4x4 model = joint0;
@@ -36,4 +38,6 @@ void vertex_pose_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(model[3]);
     outputs.put(posed_normal((float3x3)model, normal));
     outputs.put(posed_tangent((float3x3)model, tangent));
+    outputs.put(shows_front(true, unsure, normal, to_viewer) ? 1u : 0u);
+    outputs.put(shows_front(false, unsure, normal, to_viewer) ? 1u : 0u);
 }

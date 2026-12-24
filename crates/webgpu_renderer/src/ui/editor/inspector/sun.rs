@@ -6,8 +6,8 @@ use kataglyphis_render_core::sun::{ANGULAR_SIZE_RANGE, DIRECTION_RANGE, RADIANCE
 
 use super::super::{EditorContext, RendererSettings};
 use crate::render::shadow_settings::{
-    nearest_resolution, ShadowSettings, CASCADE_COUNT, MAX_PCF_RADIUS, SHADOW_DISTANCE_RANGE,
-    SHADOW_MAP_RESOLUTIONS, SPLIT_LAMBDA_RANGE, STRENGTH_RANGE,
+    nearest_resolution, ShadowSettings, CASCADE_COUNT, CONTACT_RANGE, MAX_PCF_RADIUS,
+    SHADOW_DISTANCE_RANGE, SHADOW_MAP_RESOLUTIONS, SPLIT_LAMBDA_RANGE, STRENGTH_RANGE,
 };
 use crate::ui::palette as pal;
 use crate::ui::theme;
@@ -83,7 +83,7 @@ fn shadows(ui: &mut Ui, shadows: &mut ShadowSettings) {
     });
 }
 
-/// Strength, the logarithmic distance and the split lambda, the C++ sliders.
+/// Strength, the logarithmic distance and the split lambda and the contact shadows, the C++ sliders.
 fn filtering(ui: &mut Ui, shadows: &mut ShadowSettings) {
     let tooltip = "How dark shadowed areas get: 0 leaves them lit, 1 makes them black";
     property_row(ui, "Strength", Some(tooltip), |ui| {
@@ -99,6 +99,10 @@ fn filtering(ui: &mut Ui, shadows: &mut ShadowSettings) {
     let tooltip = "0 splits the cascades evenly, 1 logarithmically";
     property_row(ui, "Split lambda", Some(tooltip), |ui| {
         ui.add(FillSlider::new(&mut shadows.split_lambda, SPLIT_LAMBDA_RANGE).decimals(2))
+    });
+    let tooltip = "Shadows where things touch, from the depth: how far off a caster may stand, in scene units; 0 draws none";
+    property_row(ui, "Contact", Some(tooltip), |ui| {
+        ui.add(FillSlider::new(&mut shadows.contact, CONTACT_RANGE).decimals(2))
     });
 }
 

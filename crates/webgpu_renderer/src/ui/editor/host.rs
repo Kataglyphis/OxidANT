@@ -554,6 +554,7 @@ mod tests {
                 strength: 0.2,
                 distance: 100.0,
                 split_lambda: 0.5,
+                contact: 0.3,
                 punctual: false,
             },
             frustum_culling: !defaults.frustum_culling,

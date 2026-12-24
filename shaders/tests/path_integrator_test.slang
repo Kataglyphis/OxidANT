@@ -107,6 +107,7 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     scene.floor.emissive = inputs.f32x3();
     scene.floor.metallic = inputs.f32();
     scene.floor.roughness = inputs.f32();
+    scene.floor.dielectric = inputs.f32x4();
     scene.floor.occlusion = 1.0;
     scene.floor.unlit = inputs.u32() != 0u;
     scene.sun_l = inputs.f32x3();
@@ -146,6 +147,7 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     TracedSurface none = no_surface();
     outputs.put(float4(none.position.x + none.normal.y + none.face_normal.z, none.albedo.x + none.emissive.y, none.roughness + none.metallic + none.occlusion, float(none.unlit)));
     LightSample unlit = unlit_sample();
+    outputs.put(hit_reflectance(s));
     outputs.put(float4(unlit.radiance, unlit.distance));
     outputs.put(unlit.l);
     LightSample sun = sun_sample(s, v, energy, scene.sun_l, scene.sun_rad);

@@ -73,6 +73,26 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The accelerator tests run on Windows x86_64 too, where no test had opened an XNNPACK session. The docs no longer say
   that the image lacks oneDNN.
 
+### Added (2026-12-24, contact shadows)
+
+- **Contact shadows**, off by default: SHADOWS has "Contact", how far off a caster may stand. A short walk over the depth
+  towards the sun darkens what the shadow maps' texels are too coarse for, in both raster paths. It runs in the SSAO pass
+  and shares its blur. `ShadowSettings::contact` reaches the C++ engine over the bridge.
+
+### Added (2026-12-24, glTF's index of refraction and specular factors)
+
+- **`KHR_materials_ior` and `KHR_materials_specular` shade** in every mode of the WebGPU renderer. A dielectric used to
+  reflect 4 % whatever its file said. `scene::dielectric_reflectance` folds both into four numbers a material.
+- `brdf.slang` takes that reflectance (rgb head on, a at grazing angles) where it took f0. `surface_reflectance` replaces
+  `surface_f0`. The G-buffer has a fourth target for it, `Rgba8Unorm`: 32 bytes a sample, WebGPU's limit.
+- The extension's two textures are not read; the loader warns about them.
+- `FlatMaterial` and the bridge's `GltfMaterial` carry `dielectric` for the C++ engine.
+
+### Fixed (2026-12-24, joints that mirror)
+
+- **A joint that a clip mirrors no longer turns its part of the skin inside out**, in every render mode. While only some
+  of a skin's joints mirror, both sides of its triangles are drawn and the normals say which one shows.
+
 ### Added (2026-12-24, depth of field in the path tracer)
 
 - **The path tracer has a lens.** PATH TRACING's "Lens radius" and "Focus distance" blur what lies off the focus. 0, the

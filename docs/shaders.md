@@ -58,7 +58,8 @@ also may not convert between uv and NDC by hand. `render::tonemap`'s `aces_tonem
 
 `shaders/common/vertex_pose.slang` is how both renderers pose a vertex. `blend_joints` weighs its four joints'
 matrices. `is_weighted` tells a vertex that no joint holds, which its primitive's own matrix moves. `posed_normal`
-and `posed_tangent` bring its frame along, the handedness included. `forward.slang` skins in its vertex stage.
+and `posed_tangent` bring its frame along, the handedness included. `shows_front` tells the side of a triangle, by its
+normal where only some of a skin's joints mirror and no winding holds. `forward.slang` skins in its vertex stage.
 BeschleunigerBallett writes the posed vertices once per frame, for raster and its acceleration structures alike.
 
 `shaders/common/camera_ray.slang` is the camera's ray in both renderers: `camera_ray(clip_to_world, ndc)` unprojects
@@ -220,6 +221,13 @@ sample the same ground. `cascade_cone_reach` turns the sun's size into map units
 `shaders/common/sun_disk.slang` is the same sun for the shadow rays. `sun_disk_direction` points at a place on its disk.
 The path tracer draws the place (`drawn_sun_direction`). The ray tracers send four rays near the rim and one inside, for
 what looks smaller than the sun, and eleven more where those disagree (`sun_ray_point`, `sun_rays_agree`).
+
+`shaders/common/contact_shadow.slang` finds the shadows the maps' texels are too coarse for, where things touch. From each
+surface `ssao.slang` walks `ShadowSettings::contact` scene units towards the sun over the depth (`contact_visibility`). A
+sample behind the visible surface hides the sun, unless it lies so far behind that light passes. The blur and the upsample
+are SSAO's, in the same target. The blur skips surfaces that face away from the sun: a wall's unshadowed back would light
+the floor at its foot. The lit passes take the darker of the maps' shadow and this one. The traced modes need
+none. 0, the default, turns it off.
 `crates/webgpu_renderer/tests/sun_size.rs` holds every mode's penumbra to the closed form for a straight edge, and the
 shadow rays to a leaf smaller than the sun.
 
@@ -240,11 +248,12 @@ passes call `cascaded_visibility` over an `ICascadeMap`. Across the last `CASCAD
 blends into the next cascade. `render_core::cascades` widens that cascade's box to hold the band. `shaders/common/punctual_shadow.slang`'s `punctual_shadow_visibility` is both renderers'
 five-tap cube shadow behind an `IPunctualShadowTaps`: this renderer's 2D face array through
 `punctual_shadow_face_coord`, the C++ engine's cube array. `shaders/common/surface_lighting.slang` holds the
-`SurfacePoint`, its f0, how its terms combine (the sun shadowed by strength, then punctual, ambient and
+`SurfacePoint`, `surface_reflectance`, how its terms combine (the sun shadowed by strength, then punctual, ambient and
 emissive) and `screen_space_occlusion`, SSAO's factor on the ambient and IBL term alone (`lerp(1, texel, strength)`,
 1 for a BLEND surface, whose texel lies behind it), which both renderers' forward and deferred lighting multiply
 into their ambient only, and `shaders/common/gbuffer.slang` both deferred paths' G-buffer: rgba16f normal and metallic, whose sign -1
-marks unlit; rgba8 sRGB albedo and occlusion; rgba16f roughness and emissive. `shaders/common/cloud_upsample.slang` is
+marks unlit; rgba8 sRGB albedo and occlusion; rgba16f roughness and emissive; rgba8 the
+dielectric's reflectance by its square root. `shaders/common/cloud_upsample.slang` is
 both cloud upsamples, behind an `ICloudUpsampleTexels`.
 
 `shaders/common/gtao.slang` is both renderers' SSAO, ground-truth ambient occlusion after Jimenez et al. (2016), which
@@ -331,6 +340,9 @@ direction and weights it by `brdf_sampled` over the mixture's density. It names
 no binding, so `shaders/tracer/traced.slang` and the C++ kernel each trace their own
 rays around it.
 
+A reflectance is four numbers: rgb head on, a at grazing angles. `KHR_materials_ior` and `KHR_materials_specular`
+set a dielectric's (`scene::dielectric_reflectance`), which is 4 % and 1 without them.
+
 `shaders/common/brdf.slang` compensates the GGX lobe's lost multiple scattering (Turquin 2019):
 the specular term is scaled by `1 + f0 (1 / E_ss - 1)`, and the diffuse term takes
 `1 - E_spec(mu)` of the light, not `1 - F`, keeping `1 - metallic`. A white surface then
@@ -394,7 +406,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `sky_view`, `temporal`, `fog` and `thin_lens` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `contact_shadow`, `sky_view`, `temporal`, `fog` and `thin_lens` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

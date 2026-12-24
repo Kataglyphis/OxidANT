@@ -250,8 +250,8 @@ def punctual_shadow_visibility(near: Real, far: Real, light: Vec, world: Vec, n:
 HDR_MAX = 65000.0
 
 
-def surface_f0(albedo: Vec, metallic: Real) -> Vec:
-    return lerp(Vec(0.04, 0.04, 0.04), albedo, metallic)
+def surface_reflectance(albedo: Vec, metallic: Real, dielectric: Vec) -> Vec:
+    return lerp(dielectric, Vec(albedo.x, albedo.y, albedo.z, 1.0), metallic)
 
 
 def screen_space_occlusion(occlusion: Real, strength: Real, blended: bool) -> Real:
@@ -280,6 +280,15 @@ def gbuffer_unlit(normal_metallic: Vec) -> bool:
     unlit = below(normal_metallic.w, -0.5, "metallic against the unlit sign")
     visit("unlit" if unlit else "lit")
     return unlit
+
+
+def pack_dielectric(dielectric: Vec) -> Vec:
+    r = each(lambda c: sqrt(saturate(c)), dielectric.xyz)
+    return Vec(r.x, r.y, r.z, dielectric.w)
+
+
+def unpack_dielectric(texel: Vec) -> Vec:
+    return Vec(texel.x * texel.x, texel.y * texel.y, texel.z * texel.z, texel.w)
 
 
 # ---- common/cloud_upsample.slang ----
@@ -369,7 +378,7 @@ def sky_ambient(s: Surface, baked: bool, sky_yaw: Real, ground: Vec, energy: Vec
     reflection = (turn_about_up(r, sky_yaw) * 0.5 + 0.5) * (1.0 - 0.5 * s.roughness)
     reflection = reflection + ground * share_below_horizon(r.y, s.roughness)
     looked_up = Vec(0.5 * n_dot_v + 0.25, 0.1 * s.roughness)
-    return ambient_split_sum(irradiance, reflection, s.albedo, s.metallic, s.f0, looked_up)
+    return ambient_split_sum(irradiance, reflection, s.albedo, s.metallic, s.reflectance, looked_up)
 
 
 # ---- common/sky_model.slang's sun_disk ----

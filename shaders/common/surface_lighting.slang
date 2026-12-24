@@ -9,15 +9,20 @@ struct SurfacePoint
     float3 n;
     float3 albedo;
     float metallic;
+    // The dielectric's reflectance, as gltf_material.slang's materials carry it: surface_reflectance's third input.
+    float4 dielectric;
     float roughness;
     float occlusion;
     float3 emissive;
 };
 
-// Normal-incidence reflectance: 4 % for a dielectric, the albedo for a metal.
-float3 surface_f0(float3 albedo, float metallic)
+// A plain dielectric's reflectance: 4 % at normal incidence (an index of refraction of 1.5), all of it at grazing angles.
+static const float4 PLAIN_DIELECTRIC = float4(0.04, 0.04, 0.04, 1.0);
+
+// rgb: the reflectance at normal incidence, a: at grazing angles. A metal's is its albedo, any other surface's its own.
+float4 surface_reflectance(float3 albedo, float metallic, float4 dielectric)
 {
-    return lerp(float3(0.04), albedo, metallic);
+    return lerp(dielectric, float4(albedo, 1.0), metallic);
 }
 
 // SSAO's factor on a surface's ambient and IBL light, never its direct light; a BLEND surface's texel lies behind it.

@@ -35,6 +35,13 @@ fn VectorInputs_f32x3_0( this_2 : ptr<function, VectorInputs_0>) -> vec3<f32>
     return vec3<f32>(x_0, y_0, z_0);
 }
 
+fn VectorInputs_f32x4_0( this_3 : ptr<function, VectorInputs_0>) -> vec4<f32>
+{
+    var xyz_0 : vec3<f32> = VectorInputs_f32x3_0(&((*this_3)));
+    var w_0 : f32 = VectorInputs_f32_0(&((*this_3)));
+    return vec4<f32>(xyz_0, w_0);
+}
+
 struct VectorOutputs_0
 {
      at_1 : u32,
@@ -47,29 +54,36 @@ fn vector_outputs_0( case_index_1 : u32) -> VectorOutputs_0
     return outputs_0;
 }
 
-fn surface_f0_0( albedo_0 : vec3<f32>,  metallic_0 : f32) -> vec3<f32>
+fn surface_reflectance_0( albedo_0 : vec3<f32>,  metallic_0 : f32,  dielectric_0 : vec4<f32>) -> vec4<f32>
 {
-    return mix(vec3<f32>(0.039999999105930328f), albedo_0, vec3<f32>(metallic_0));
+    return mix(dielectric_0, vec4<f32>(albedo_0, 1.0f), vec4<f32>(metallic_0));
 }
 
-fn VectorOutputs_put_0( this_3 : ptr<function, VectorOutputs_0>,  word_1 : u32)
+fn VectorOutputs_put_0( this_4 : ptr<function, VectorOutputs_0>,  word_1 : u32)
 {
-    vectorOutputs_0[(*this_3).at_1] = word_1;
-    (*this_3).at_1 = (*this_3).at_1 + u32(1);
+    vectorOutputs_0[(*this_4).at_1] = word_1;
+    (*this_4).at_1 = (*this_4).at_1 + u32(1);
     return;
 }
 
-fn VectorOutputs_put_1( this_4 : ptr<function, VectorOutputs_0>,  value_0 : f32)
+fn VectorOutputs_put_1( this_5 : ptr<function, VectorOutputs_0>,  value_0 : f32)
 {
-    VectorOutputs_put_0(&((*this_4)), (bitcast<u32>((value_0))));
+    VectorOutputs_put_0(&((*this_5)), (bitcast<u32>((value_0))));
     return;
 }
 
-fn VectorOutputs_put_2( this_5 : ptr<function, VectorOutputs_0>,  value_1 : vec3<f32>)
+fn VectorOutputs_put_2( this_6 : ptr<function, VectorOutputs_0>,  value_1 : vec3<f32>)
 {
-    VectorOutputs_put_1(&((*this_5)), value_1.x);
-    VectorOutputs_put_1(&((*this_5)), value_1.y);
-    VectorOutputs_put_1(&((*this_5)), value_1.z);
+    VectorOutputs_put_1(&((*this_6)), value_1.x);
+    VectorOutputs_put_1(&((*this_6)), value_1.y);
+    VectorOutputs_put_1(&((*this_6)), value_1.z);
+    return;
+}
+
+fn VectorOutputs_put_3( this_7 : ptr<function, VectorOutputs_0>,  value_2 : vec4<f32>)
+{
+    VectorOutputs_put_2(&((*this_7)), value_2.xyz);
+    VectorOutputs_put_1(&((*this_7)), value_2.w);
     return;
 }
 
@@ -106,6 +120,7 @@ fn surface_lighting_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var inputs_1 : VectorInputs_0 = vector_inputs_0(_S4);
     var albedo_1 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var metallic_1 : f32 = VectorInputs_f32_0(&(inputs_1));
+    var dielectric_1 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_1));
     var sun_0 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var visibility_0 : f32 = VectorInputs_f32_0(&(inputs_1));
     var strength_1 : f32 = VectorInputs_f32_0(&(inputs_1));
@@ -116,7 +131,7 @@ fn surface_lighting_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var occlusionStrength_0 : f32 = VectorInputs_f32_0(&(inputs_1));
     var blended_1 : u32 = VectorInputs_u32_0(&(inputs_1));
     var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S4);
-    VectorOutputs_put_2(&(outputs_1), surface_f0_0(albedo_1, metallic_1));
+    VectorOutputs_put_3(&(outputs_1), surface_reflectance_0(albedo_1, metallic_1, dielectric_1));
     VectorOutputs_put_2(&(outputs_1), surface_lighting_0(sun_0, visibility_0, strength_1, punctual_1, ambient_1, emissive_1));
     VectorOutputs_put_1(&(outputs_1), screen_space_occlusion_0(occlusion_1, occlusionStrength_0, blended_1 != u32(0)));
     return;

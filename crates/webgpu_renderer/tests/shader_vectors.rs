@@ -15,7 +15,7 @@ struct Kernel {
     slang: &'static str,
 }
 
-const KERNELS: [Kernel; 30] = [
+const KERNELS: [Kernel; 31] = [
     Kernel {
         module: "brdf",
         vectors: include_str!("../../../shaders/tests/vectors/brdf.json"),
@@ -189,6 +189,12 @@ const KERNELS: [Kernel; 30] = [
         vectors: include_str!("../../../shaders/tests/vectors/fog.json"),
         wgsl: include_str!("shaders/fog_test.wgsl"),
         slang: include_str!("../../../shaders/common/fog.slang"),
+    },
+    Kernel {
+        module: "contact_shadow",
+        vectors: include_str!("../../../shaders/tests/vectors/contact_shadow.json"),
+        wgsl: include_str!("shaders/contact_shadow_test.wgsl"),
+        slang: include_str!("../../../shaders/common/contact_shadow.slang"),
     },
     Kernel {
         module: "thin_lens",
@@ -566,8 +572,13 @@ fn fog_kernel_meets_its_vectors() {
 }
 
 #[test]
-fn thin_lens_kernel_meets_its_vectors() {
+fn contact_shadow_kernel_meets_its_vectors() {
     check(&KERNELS[29]);
+}
+
+#[test]
+fn thin_lens_kernel_meets_its_vectors() {
+    check(&KERNELS[30]);
 }
 
 /// The names of the functions `slang` defines at file scope, overloads once.
@@ -611,4 +622,16 @@ fn every_public_function_has_vectors() {
             kernel.module
         );
     }
+}
+
+/// The loader fills a material without the extensions with the value the shaders name.
+#[test]
+fn a_plain_dielectric_is_the_shaders() {
+    let [r, g, b, a] = kataglyphis_assets::scene::PLAIN_DIELECTRIC;
+    let line = format!("static const float4 PLAIN_DIELECTRIC = float4({r}, {g}, {b}, {a:.1});");
+    let slang = include_str!("../../../shaders/common/surface_lighting.slang");
+    assert!(
+        slang.contains(&line),
+        "surface_lighting.slang has no `{line}`"
+    );
 }
