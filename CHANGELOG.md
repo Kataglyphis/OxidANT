@@ -107,6 +107,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - Skinned meshes, meshes a clip moves and places without an inverse are never shared. A skinned node ignores the extension,
   with a warning.
 - A malformed instance attribute fails the load with its reason. So do more than 67 million copied vertices of one mesh.
+- The bridge finds a model's box from every vertex at every place up to 67 million of them, and from the meshes' boxes past
+  that. A forest of a hundred thousand trees no longer waits for billions of points.
 
 ### Added (2026-12-24, colour tables)
 
