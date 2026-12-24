@@ -106,13 +106,13 @@
         }
       ]
     },
-    "clipboard-win@5.4.3": {
+    "clipboard-win@5.5.0": {
       "files": [
         {
           "root": "workspace",
-          "path": "packaging/licenses/cargo/DoumanAsh-clipboard-win-ed27008ae5d1/LICENSE",
+          "path": "packaging/licenses/cargo/DoumanAsh-clipboard-win-a71229f8eab0/LICENSE",
           "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
-          "provenance": "https://github.com/DoumanAsh/clipboard-win/blob/ed27008ae5d1f10cfbb266de039f0fb35fd05a56/LICENSE"
+          "provenance": "https://github.com/DoumanAsh/clipboard-win/blob/a71229f8eab05000491982a0e6b4b3e66b3e0c6c/LICENSE"
         }
       ]
     },
@@ -669,16 +669,6 @@
         }
       ]
     },
-    "simd_helpers@0.1.0": {
-      "files": [
-        {
-          "root": "workspace",
-          "path": "packaging/licenses/cargo/lu-zero-simd_helpers-82040194cd05/LICENSE",
-          "sha256": "d69f24ad84ec2ade64c0b68bdb31b41170e997b158370342056918329cc9af1e",
-          "provenance": "https://github.com/lu-zero/simd_helpers/blob/82040194cd05affb060bf94d6f19f82a771d07fb/LICENSE"
-        }
-      ]
-    },
     "spirv@0.4.0+sdk-1.4.341.0": {
       "files": [
         {
@@ -755,28 +745,6 @@
         }
       ]
     },
-    "zune-inflate@0.2.54": {
-      "files": [
-        {
-          "root": "workspace",
-          "path": "packaging/licenses/cargo/etemesi254-zune-image-2f9086b07cdf/LICENSE-APACHE",
-          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
-          "provenance": "https://github.com/etemesi254/zune-image/blob/2f9086b07cdf5a36621ce18f79d310f99b751de9/crates/zune-inflate/LICENSE-APACHE"
-        },
-        {
-          "root": "workspace",
-          "path": "packaging/licenses/cargo/etemesi254-zune-image-2f9086b07cdf/LICENSE-MIT",
-          "sha256": "d30047bca3b516639339a3c279bb84c3483124fb5a9dafe3c75056a85090e745",
-          "provenance": "https://github.com/etemesi254/zune-image/blob/2f9086b07cdf5a36621ce18f79d310f99b751de9/crates/zune-inflate/LICENSE-MIT"
-        },
-        {
-          "root": "workspace",
-          "path": "packaging/licenses/cargo/etemesi254-zune-image-2f9086b07cdf/LICENSE-ZLIB",
-          "sha256": "d201d14804d3bcd3b944147173175e4abfbd838b7c8069b6bd3452496bf13e6c",
-          "provenance": "https://github.com/etemesi254/zune-image/blob/2f9086b07cdf5a36621ce18f79d310f99b751de9/crates/zune-inflate/LICENSE-ZLIB"
-        }
-      ]
-    },
     "instant@0.1.13": {
       "files": [
         {
@@ -787,19 +755,19 @@
         }
       ]
     },
-    "liblzma-sys@0.4.9": {
+    "uuid-rng-internal@1.30.0": {
       "files": [
         {
-          "root": "package",
-          "path": "xz/COPYING",
-          "sha256": "616a3ad264ce29b8f1cb97e53037b139d406899ca8d1f799651e17bfa09830b8",
-          "provenance": "liblzma-sys 0.4.9's bundled xz source (crates.io package, xz/COPYING): the static liblzma it builds is xz's 0BSD code, which the crate's own MIT/Apache texts do not cover"
+          "root": "workspace",
+          "path": "packaging/licenses/cargo/uuid-rs-uuid-168eb39ed1e2/LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "provenance": "https://github.com/uuid-rs/uuid/blob/168eb39ed1e20b7d5c45c2e1ee4570015d6e11ca/LICENSE-APACHE"
         },
         {
-          "root": "package",
-          "path": "xz/COPYING.0BSD",
-          "sha256": "0b01625d853911cd0e2e088dcfb743261034a091bb379246cb25a14cc4c74bf1",
-          "provenance": "liblzma-sys 0.4.9's bundled xz source (crates.io package, xz/COPYING.0BSD): the static liblzma it builds is xz's 0BSD code, which the crate's own MIT/Apache texts do not cover"
+          "root": "workspace",
+          "path": "packaging/licenses/cargo/uuid-rs-uuid-168eb39ed1e2/LICENSE-MIT",
+          "sha256": "436bc5a105d8e57dcd8778730f3754f7bf39c14d2f530e4cde4bd2d17a83ec3d",
+          "provenance": "https://github.com/uuid-rs/uuid/blob/168eb39ed1e20b7d5c45c2e1ee4570015d6e11ca/LICENSE-MIT"
         }
       ]
     }
