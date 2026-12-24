@@ -8,6 +8,7 @@ use super::framing::{self, Framing};
 use super::library::{ModelLibrary, SceneSource};
 use super::loader::{LoadOutcome, LoadProgress, SceneLoader, SceneRequest};
 use super::scene_meta::SceneMeta;
+use super::views::SceneViews;
 use super::StudioApp;
 use crate::scene::camera::OrbitCamera;
 use crate::scene::controller::OrbitController;
@@ -54,13 +55,15 @@ impl SceneState {
     }
 
     /// The editor's view of it for one pass.
-    pub(super) fn status(&self) -> SceneStatus<'_> {
+    pub(super) fn status<'a>(&'a self, views: &'a SceneViews) -> SceneStatus<'a> {
         SceneStatus {
             library: &self.library,
             loaded: self.loaded,
             loading: self.loader.progress(),
             notice: self.notice.as_ref(),
             credit: self.credit.as_deref(),
+            views: views.book.views(),
+            flying: views.book.is_flying(),
         }
     }
 }
@@ -196,6 +199,8 @@ impl StudioApp {
     pub fn load_scene(&mut self, scene: CpuScene) {
         self.upload_loaded(scene, SceneMeta::default(), None);
         self.scene.loaded = None;
+        let forgotten = self.views.book.open("");
+        self.report(forgotten);
     }
 
     /// Back to the loaded scene's start view, which the user asked for, so the idle spin stays off.
@@ -220,6 +225,7 @@ impl StudioApp {
                     &outcome.name,
                     &error,
                 )));
+                self.show_pending_view(false);
                 return;
             }
         };
@@ -239,6 +245,8 @@ impl StudioApp {
         });
         self.upload_loaded(loaded.scene, loaded.meta, loaded.credit);
         self.scene.loaded = outcome.entry;
+        self.open_views();
+        self.show_pending_view(true);
     }
 
     /// A loaded scene's first directional light becomes the Sun, then the scene uploads without it.

@@ -13,6 +13,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, saved views)
+
+- **The Camera tab saves views of a scene and flies through them.** A view is the camera, the sun and the render mode. A
+  click shows it, "Fly through" moves the camera smoothly from one to the next, and moving the camera ends the flight.
+- They are kept as one JSON file a scene: in `views/` beside the program, in the page's storage in a browser. A file that
+  does not read is reported and never written over.
+- `--view FILE#NAME` starts the viewer at a saved view, and `headless_render` draws one. Later options change it.
+- `kataglyphis_render_core` holds the file (`views`), the flight (`flight`) and the book of them (`view_book`), and the
+  bridge's `views` hands all three to the C++ engine, so both renderers read the same files.
+
 ### Added (2026-12-24, anisotropy)
 
 - **A glTF material's `KHR_materials_anisotropy` is drawn** in every render mode: brushed metal, whose highlights stretch

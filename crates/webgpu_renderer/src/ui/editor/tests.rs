@@ -1,6 +1,7 @@
 //! The editor driven headless: dock geometry, F1, the two-stage Esc, the splitters and every glyph it writes.
 
 use egui::{pos2, Event, Key, Modifiers, PointerButton, Pos2, Rect};
+use kataglyphis_render_core::views::View;
 
 use super::*;
 use crate::app::library::{LibraryEntry, ModelLibrary, SceneSource};
@@ -33,6 +34,8 @@ struct Harness {
     progress: Option<LoadProgress>,
     notice: Option<Notice>,
     credit: Option<String>,
+    views: Vec<View>,
+    flying: bool,
     caps: HostCaps,
     /// The window in points, and its pixels per point.
     size: (f32, f32),
@@ -79,6 +82,8 @@ impl Harness {
             progress: None,
             notice: None,
             credit: None,
+            views: Vec::new(),
+            flying: false,
             caps: NATIVE,
             size,
             ppp,
@@ -129,6 +134,8 @@ impl Harness {
                     loading: self.progress.as_ref(),
                     notice: self.notice.as_ref(),
                     credit: self.credit.as_deref(),
+                    views: &self.views,
+                    flying: self.flying,
                 },
                 caps: self.caps,
                 surface_px,
@@ -614,3 +621,4 @@ mod combined;
 mod compact;
 mod quality;
 mod settings;
+mod views;

@@ -14,7 +14,7 @@ fn crate_dir() -> Option<&'static std::path::Path> {
 }
 
 /// `BeschleunigerBallett` lists each in `corrosion_add_cxxbridge`.
-const BRIDGE_FILES: [&str; 19] = [
+const BRIDGE_FILES: [&str; 20] = [
     "animation",
     "atmosphere",
     "camera",
@@ -34,10 +34,12 @@ const BRIDGE_FILES: [&str; 19] = [
     "settings",
     "skybox",
     "temporal",
+    "views",
 ];
 
 /// Everything C++ can call, over every file.
-const BRIDGED_FUNCTIONS: [&str; 83] = [
+const BRIDGED_FUNCTIONS: [&str; 93] = [
+    "add_view",
     "advanced",
     "another",
     "bake_sky_visibility",
@@ -53,9 +55,11 @@ const BRIDGED_FUNCTIONS: [&str; 83] = [
     "denoise_pictures",
     "depth_reach",
     "edge_indices",
+    "end_flight",
     "far_air",
     "find_photo_sun",
     "fit_cascades",
+    "fly",
     "fog_params",
     "follow",
     "frame_samples",
@@ -63,6 +67,7 @@ const BRIDGED_FUNCTIONS: [&str; 83] = [
     "grid_rows",
     "hdr_defaults",
     "hdr_shown",
+    "is_flying",
     "lens_projection",
     "light",
     "load_color_table",
@@ -71,6 +76,7 @@ const BRIDGED_FUNCTIONS: [&str; 83] = [
     "load_gltf_flat",
     "load_gltf_flat_with",
     "load_progress_text",
+    "load_view",
     "matching_preset",
     "matrix_count",
     "mip_bias",
@@ -82,7 +88,9 @@ const BRIDGED_FUNCTIONS: [&str; 83] = [
     "new_sky_baker",
     "new_temporal_view",
     "new_tile_light_binner",
+    "new_view_book",
     "of_cubemap",
+    "open_scene",
     "orbit_controls",
     "orbit_reach",
     "oxidant_version",
@@ -95,6 +103,7 @@ const BRIDGED_FUNCTIONS: [&str; 83] = [
     "posed_lights",
     "quality_presets",
     "radiance",
+    "remove_view",
     "render_scale_extent",
     "render_scale_ranges",
     "resolve",
@@ -102,6 +111,7 @@ const BRIDGED_FUNCTIONS: [&str; 83] = [
     "same_air",
     "sanitize",
     "save_hdr",
+    "saved_views",
     "setting_ranges",
     "shot",
     "skip",
@@ -113,6 +123,7 @@ const BRIDGED_FUNCTIONS: [&str; 83] = [
     "sun_tan_radius",
     "take_log_records",
     "texels",
+    "toggle_flight",
     "update",
     "viewport_remap",
     "weight_capacity",
