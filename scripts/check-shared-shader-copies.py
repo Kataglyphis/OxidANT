@@ -63,6 +63,7 @@ RULES = [
     ("common/scene_depth.slang", declares("(?:NEAR|FAR)_DEPTH"), "the near or the far plane's depth"),
     ("common/scene_depth.slang", r"\b\w*[dD]epth\w*\s*(?:[<>]=?|[!=]=)\s*[01]\.0\b",
      "a comparison with a plane's literal depth"),
+    ("common/sky_visibility.slang", defines("sky_all_seen|sky_mean_height|sky_shares|sky_seen"), "the sky's shares"),
     ("common/ambient.slang", defines("ambient_split_sum|analytic_ambient|sky_ambient|share_below_horizon"),
      "an ambient term"),
     ("common/limits.slang", declares(r"CASCADE_COUNT|CASCADE_FADE_PERCENT|MAX_PCF_RADIUS"), "a cascade or PCF limit"),

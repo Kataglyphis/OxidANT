@@ -7,7 +7,8 @@ use kataglyphis_render_core::sun::AMBIENT_RANGE;
 use super::super::EditorContext;
 use super::{clouds, fog};
 use crate::ui::widgets::{
-    caption_line, enabled_ui, muted_wrapped, property_row, section_header, FillSlider, Segmented,
+    caption_line, enabled_ui, muted_wrapped, property_row, section_header, toggle, FillSlider,
+    Segmented,
 };
 
 /// The Sky row's segments: the loaded cube map, or the sky computed from the Sun and the air.
@@ -28,6 +29,12 @@ pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>) {
         "Ambient",
         Some("How strongly the sky lights the scene"),
         |ui| ui.add(FillSlider::new(ambient, AMBIENT_RANGE).decimals(2)),
+    );
+    property_row(
+        ui,
+        "Occluded",
+        Some("The sky lights a place only as far as the scene lets it see the sky; baked once per scene"),
+        |ui| toggle(ui, &mut cx.settings.sky_visibility),
     );
     fog::show(ui, &mut cx.settings.fog);
     clouds::show(ui, &mut cx.settings.clouds);

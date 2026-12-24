@@ -1,6 +1,8 @@
 //! The model loader for the engine: `kataglyphis_assets::flat`'s arrays for a glTF or an OBJ, in the C++ namespace `kataglyphis::oxidant::gltf`.
 
-use glam::Vec3;
+use std::sync::Arc;
+
+use glam::{Mat4, Vec3};
 use kataglyphis_assets::flat::{
     load_flat, FlatCamera, FlatLight, FlatMaterial, FlatModel, FlatRange, FlatTexture, FlatVertex,
 };
@@ -9,6 +11,9 @@ use kataglyphis_assets::obj::{is_obj_path, load_obj_flat};
 use kataglyphis_assets::rig::{self, RigAnimator};
 use kataglyphis_assets::scene::{AlphaMode, AstcBlock, CompressedFormat, CpuSampler, CpuWrap};
 use kataglyphis_assets::scene_meta::file_credit;
+use kataglyphis_assets::sky_visibility::{
+    self, SkyVisibilityJob, SkyVisibilityPlace, SkyVisibilityQuality, PARTS,
+};
 use kataglyphis_assets::LoadOptions;
 use kataglyphis_render_core::framing::{frame_for_cpp, CppPose, FramingSource, SceneCamera};
 use kataglyphis_render_core::load_notice::{self, LoadStage};
@@ -275,6 +280,21 @@ pub mod ffi {
         clips: Vec<AnimationClip>,
         /// At the file's pose; a parse is shared, so each uploaded model plays its own `another`.
         animator: Box<SceneAnimator>,
+        /// What hides the sky from places in the scene.
+        occluders: Box<SkyOccluders>,
+    }
+
+    /// What a bake of the sky visibility has come to.
+    #[derive(Debug, Default, PartialEq)]
+    struct SkyVisibilityBaked {
+        /// False while it runs; true once, with the grid, and from then on without one.
+        done: bool,
+        /// The 3D texture's, 0 for a scene in which nothing still hides the sky.
+        width: u32,
+        height: u32,
+        depth: u32,
+        /// Its RGBA8 snorm texels, x running fastest and z slowest.
+        texels: Vec<i8>,
     }
 
     /// The block formats the engine's device samples, by family, and its longest image side, 0 for no limit.
@@ -325,6 +345,16 @@ pub mod ffi {
         fn part_poses(self: &SceneAnimator) -> Vec<PartPose>;
         /// `GltfModel::lights` where the pose has them.
         fn posed_lights(self: &SceneAnimator) -> Vec<GltfLight>;
+
+        type SkyOccluders;
+        type SkyVisibilityBake;
+
+        /// Starts the bake on a thread of its own; dropped, it ends.
+        fn bake_sky_visibility(self: &SkyOccluders) -> Box<SkyVisibilityBake>;
+        fn poll(self: &mut SkyVisibilityBake) -> SkyVisibilityBaked;
+        /// `sky_visibility.slang`'s `SkyVisibilityGrid`, row by row, for the model that the column-major `root` places;
+        /// all zero before the grid is baked.
+        fn grid_rows(self: &SkyVisibilityBake, root: &[f32; 16]) -> [f32; 16];
 
         /// Parses the .gltf, .glb or .obj at the UTF-8 `path` with OxidANT's loaders, flattened for the engine.
         fn load_gltf_flat(path: &[u8]) -> GltfModel;
@@ -480,9 +510,91 @@ fn failed(error: String) -> ffi::GltfModel {
     to_ffi(FlatModel::default(), false, error)
 }
 
+/// What hides the sky in a parsed model, which every upload of it may bake.
+#[derive(Debug, PartialEq)]
+pub struct SkyOccluders(Arc<sky_visibility::SkyOccluders>);
+
+impl SkyOccluders {
+    fn bake_sky_visibility(&self) -> Box<SkyVisibilityBake> {
+        guarded(
+            || {
+                let occluders = Arc::clone(&self.0);
+                let quality = SkyVisibilityQuality::default();
+                Box::new(SkyVisibilityBake {
+                    job: Some(SkyVisibilityJob::start(
+                        move || Arc::unwrap_or_clone(occluders),
+                        quality,
+                    )),
+                    place: None,
+                })
+            },
+            |_| {
+                Box::new(SkyVisibilityBake {
+                    job: None,
+                    place: None,
+                })
+            },
+        )
+    }
+}
+
+/// A bake the engine polls, then where its grid lies.
+pub struct SkyVisibilityBake {
+    job: Option<SkyVisibilityJob>,
+    place: Option<SkyVisibilityPlace>,
+}
+
+impl SkyVisibilityBake {
+    fn poll(&mut self) -> ffi::SkyVisibilityBaked {
+        guarded(|| self.take(), nothing)
+    }
+
+    fn take(&mut self) -> ffi::SkyVisibilityBaked {
+        let baked = match &mut self.job {
+            Some(job) => match job.poll() {
+                None => return ffi::SkyVisibilityBaked::default(),
+                Some(baked) => baked,
+            },
+            None => None,
+        };
+        self.job = None;
+        let done = ffi::SkyVisibilityBaked {
+            done: true,
+            ..ffi::SkyVisibilityBaked::default()
+        };
+        let Some(baked) = baked else {
+            return done;
+        };
+        self.place = Some(baked.place());
+        let [width, height, depth] = baked.size;
+        ffi::SkyVisibilityBaked {
+            width,
+            height,
+            depth: depth * PARTS,
+            texels: baked.texels.into_flattened(),
+            ..done
+        }
+    }
+
+    fn grid_rows(&self, root: &[f32; 16]) -> [f32; 16] {
+        guarded(
+            || {
+                let rows = self
+                    .place
+                    .map(|place| place.rows(Mat4::from_cols_array(root)));
+                let mut flat = [0.0; 16];
+                flat.copy_from_slice(rows.unwrap_or_default().as_flattened());
+                flat
+            },
+            nothing,
+        )
+    }
+}
+
 // Each map keeps its element's size, so collect reuses the allocation instead of copying the arrays again.
 fn to_ffi(model: FlatModel, ok: bool, error: String) -> ffi::GltfModel {
     let bounds = bounds(&model.vertices);
+    let occluders = sky_visibility::SkyOccluders::of_flat(&model);
     ffi::GltfModel {
         ok,
         error,
@@ -507,6 +619,7 @@ fn to_ffi(model: FlatModel, ok: bool, error: String) -> ffi::GltfModel {
         rig_vertices: model.rig.vertices.into_iter().map(rig_vertex).collect(),
         rig_deltas: model.rig.deltas.into_iter().map(rig_delta).collect(),
         animator: Box::new(SceneAnimator(model.rig.animator)),
+        occluders: Box::new(SkyOccluders(Arc::new(occluders))),
     }
 }
 
@@ -1444,5 +1557,31 @@ mod tests {
         ]
         .map(wrap);
         assert_eq!(codes, [0, 1, 2]);
+    }
+
+    #[test]
+    fn a_parsed_model_bakes_its_sky_visibility_off_the_callers_thread() {
+        let model = load_gltf_flat(&asset("cube_on_plane.gltf"));
+        assert!(model.ok, "{}", model.error);
+        let mut bake = model.occluders.bake_sky_visibility();
+        let identity = Mat4::IDENTITY.to_cols_array();
+        assert_eq!(bake.grid_rows(&identity), [0.0; 16], "no grid yet");
+        let baked = loop {
+            let baked = bake.poll();
+            if baked.done {
+                break baked;
+            }
+            std::thread::yield_now();
+        };
+        let texels = 4 * baked.width * baked.height * baked.depth;
+        assert!(baked.width > 1 && baked.depth.is_multiple_of(PARTS));
+        assert_eq!(baked.texels.len(), texels as usize);
+        let rows = bake.grid_rows(&identity);
+        assert!(rows[15] > 0.0, "a cell's edge: {rows:?}");
+        let again = bake.poll();
+        assert!(again.done && again.texels.is_empty(), "handed over once");
+        let nothing = load_gltf_flat(b"missing.gltf");
+        let nothing = nothing.occluders.bake_sky_visibility().poll();
+        assert!(nothing.texels.is_empty());
     }
 }

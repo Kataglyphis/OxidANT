@@ -19,6 +19,7 @@ import shader_model_estimator as se
 import shader_model_lighting as sl
 import shader_vectors_clouds
 import shader_vectors_contact
+import shader_vectors_sky_visibility
 import shader_vectors_fog
 import shader_vectors_gtao
 import shader_vectors_lens
@@ -293,6 +294,9 @@ def evaluate_ambient(i: Values) -> dict[str, list[float]]:
         "analytic_ambient": flat(sm.analytic_ambient(s, energy)),
         "sky_ambient": flat(sl.sky_ambient(
             s, word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]), energy)),
+        "sky_ambient.partly_seen": flat(sl.sky_ambient(
+            s, word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]), energy,
+            (sm.vec3(i["seen_diffuse"]), sm.vec3(i["seen_mirror"])))),
         "share_below_horizon": [sl.lobe_below_horizon(i["n"][1], i["roughness"][0])],
     }
 
@@ -572,6 +576,7 @@ def ambient_cases() -> list[tuple[str, Values]]:
         "n": [0.0, 1.0, 0.0], "v": unit(0.3, 0.8, 0.5), "albedo": [0.8, 0.6, 0.4], "metallic": [0.0],
         "roughness": [0.5], "f0": [0.04, 0.04, 0.04], "f90": [1.0], "energy": [0.6, 0.05], "irradiance": [0.3, 0.4, 0.6],
         "reflection": [0.5, 0.6, 0.7], "baked": [0], "sky_yaw": [0.0], "ground": [0.0, 0.0, 0.0],
+        "seen_diffuse": [0.6, 0.1, 0.25], "seen_mirror": [0.3, 0.05, 0.4],
     }
     gold, lit = [1.0, 0.766, 0.336], [0.4, 0.35, 0.3]
     rows: list[tuple[str, Values]] = [
@@ -721,11 +726,13 @@ MODULES = [
     ], evaluate_camera_ray, camera_ray_cases()),
     Module("ambient", ports(
         "n:3 v:3 albedo:3 metallic roughness f0:3 f90 energy:2 irradiance:3 reflection:3 baked/u32 sky_yaw "
-        "ground:3"), [
+        "ground:3 seen_diffuse:3 seen_mirror:3"), [
         out("ambient_split_sum", 3, SMOOTH), out("analytic_ambient", 3, CHAINED), out("sky_ambient", 3, CHAINED),
+        out("sky_ambient.partly_seen", 3, CHAINED),
         # Against the integral, which the shader's fit meets to a hundredth.
         out("share_below_horizon", 1, (0.01, 0.0)),
-    ], evaluate_ambient, ambient_cases(), {"sky side", "ground side", "gain floor", "baked maps", "analytic sky"}),
+    ], evaluate_ambient, ambient_cases(), {"sky side", "ground side", "gain floor", "baked maps", "analytic sky",
+                                                "the maps' own ground"}),
     Module("gltf_material", ports(
         "uv:2 row0:3 row1:3 v:3 fallback:3 texel:3 scale normal:3 tangent:4 tangent_normal:3 front_face/u32 "
         "m0:3 m1:3 m2:3 factor sampled alpha_mode/i32 alpha cutoff"), [
@@ -740,6 +747,7 @@ MODULES = [
     + shader_vectors_clouds.MODULES + shader_vectors_tiles.MODULES + shader_vectors_pose.MODULES \
     + shader_vectors_gtao.MODULES + shader_vectors_shadow.MODULES + shader_vectors_sky_view.MODULES \
     + shader_vectors_temporal.MODULES + shader_vectors_specular_aa.MODULES + shader_vectors_contact.MODULES \
+    + shader_vectors_sky_visibility.MODULES \
     + shader_vectors_fog.MODULES + [shader_vectors_lens.module(camera_ray_cases())]
 
 

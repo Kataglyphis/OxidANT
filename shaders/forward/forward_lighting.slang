@@ -9,6 +9,7 @@ import light_tiles;
 import limits;
 import punctual_light;
 import punctual_shadow;
+import sky_visibility;
 __exported import surface_lighting;
 import volumetric_clouds;
 
@@ -18,6 +19,7 @@ struct IblParams
 {
     float4 enabled_maxmip_intensity; // x: 1 with a baked environment, y: its top prefiltered mip, z: intensity, w: its yaw about up
     float4 ground; // rgb: the sunlit ground's radiance under a photo sky, times the intensity, 0 where the bake holds a ground
+    SkyVisibilityGrid seen;
 };
 
 [vk::binding(0, 1)] ConstantBuffer<IblParams> iblParams;
@@ -25,6 +27,8 @@ struct IblParams
 [vk::binding(2, 1)] TextureCube<float4> prefilteredMap;
 [vk::binding(3, 1)] Texture2D<float4> brdfLut;
 [vk::binding(4, 1)] SamplerState iblSampler;
+// The scene's sky visibility, or a texel while iblParams.seen holds no grid.
+[vk::binding(5, 1)] Texture3D<float4> skyVisibility;
 
 // ssao.slang's half-size target: the occlusion only the ambient and IBL light take, its nearness, the sun past contact shadows.
 [vk::binding(1, 2)] Texture2D<float4> ambientOcclusionTex;
@@ -134,6 +138,14 @@ struct ForwardAmbientMaps : IAmbientMaps
 }
 
 // This pass's occlusion target behind gtao.slang's upsample.
+struct ForwardSkyVisibility : ISkyVisibility
+{
+    float4 texel(float3 place)
+    {
+        return skyVisibility.SampleLevel(iblSampler, place, 0.0);
+    }
+};
+
 struct ForwardOcclusionTexels : IGtaoTexels
 {
     float2 occlusion(int2 texel)
@@ -177,8 +189,11 @@ float frame_occlusion(float4 fragCoord, bool blended)
 float3 ibl_ambient(SurfacePoint s, float3 v, float4 reflectance, float2 surfaceEnergy, float screenOcclusion)
 {
     ForwardAmbientMaps maps;
+    ForwardSkyVisibility volume;
+    SkySeen seen = sky_seen(volume, iblParams.seen, s.position, s.n, v, s.roughness);
     float3 ambient = sky_ambient(maps, iblParams.enabled_maxmip_intensity.x > 0.5, iblParams.enabled_maxmip_intensity.w,
-        iblParams.ground.rgb, s.n, v, s.albedo, s.metallic, s.roughness, reflectance, surfaceEnergy);
+        iblParams.ground.rgb, s.n, v, s.albedo, s.metallic, s.roughness, reflectance, surfaceEnergy,
+        seen);
     return frame.light_dir_ambient.w * s.occlusion * screenOcclusion * frame_cloud_ambient(s.position, s.n) * ambient;
 }
 

@@ -85,8 +85,14 @@ Its `ground` is what lies under a photo sky. A photo's own ground is dark whatev
 `render_core::photo_sun::ground_light` lights one of albedo 0.3 with the scene's Sun. The computed sky's table holds the
 same ground. A surface takes the part of its lobes that looks below the horizon (`share_below_horizon`). For the diffuse
 lobe that is `(1 - n.y) / 2`. For the reflection it is a fit to the prefilter's GGX lobe, within 0.01 of the integral that
-`ambient.json` holds. The rule does not know what stands on the ground, so a wall in its own building's shade takes this
-light too. Between tall walls the shade is therefore lighter than the path tracer's. The clouds and the fog take none.
+`ambient.json` holds. The rule does not know what stands on the ground, so a wall in its own building's shade would take this
+light too. The clouds and the fog take none.
+
+`shaders/common/sky_visibility.slang` knows. `kataglyphis_assets::sky_visibility` traces rays from every cell of a grid
+over the scene, on a thread of its own, and keeps how much sky, sunlit ground and lit surface each cell sees in every
+direction. `sky_ambient`'s overload scales the two lights by it and adds what the surfaces around send back. A surface
+reads the grid a little before itself, so a wall does not darken its own front. The forward, deferred and ray-traced
+modes read it; the path tracer finds the same light by its bounces. Without a grid every cell sees everything.
 
 `forward_lighting.slang`'s `ibl_ambient` and the tracer's
 `traced_ambient` call `sky_ambient` over their own bindings and scale it by the ambient strength and the occlusion;
@@ -410,7 +416,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `temporal`, `fog` and `thin_lens` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog` and `thin_lens` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

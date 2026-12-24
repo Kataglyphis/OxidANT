@@ -233,7 +233,13 @@ impl StudioApp {
         }
         self.upload(&scene, meta);
         self.scene.credit = credit;
-        self.renderer.set_trace_source(Arc::new(scene));
+        self.trace_from(Arc::new(scene));
+    }
+
+    /// The scene the renderer keeps for what it builds from it later: the tracer's hierarchies, the sky visibility.
+    pub(super) fn trace_from(&mut self, scene: Arc<CpuScene>) {
+        self.renderer.set_sky_visibility_source(Arc::clone(&scene));
+        self.renderer.set_trace_source(scene);
     }
 
     /// The renderer takes `scene`; the camera starts at its framing, the idle spin and the wind over.

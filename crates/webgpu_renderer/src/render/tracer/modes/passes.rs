@@ -3,7 +3,7 @@
 use super::dispatch::TraceDispatch;
 use crate::context::GpuContext;
 use crate::render::clouds::CloudParams;
-use crate::render::forward::{DEPTH_FORMAT, HDR_FORMAT};
+use crate::render::forward::{SkyVisibilityGrid, DEPTH_FORMAT, HDR_FORMAT};
 use crate::render::gpu_timing::PassScope;
 use crate::render::pipeline_desc;
 use crate::render::tracer::gpu::{TraceGpuScene, TRACE_SCENE_GROUP};
@@ -46,6 +46,8 @@ pub struct TraceFrameUniforms {
     /// The clouds as the cloud march packs them, which `cloud_unpack` reads in the shader.
     pub cloud_params: CloudParams,
     pub fog: FogParams,
+    /// Where the raster's sky visibility lies; the path tracer finds what hides the sky itself.
+    pub seen: SkyVisibilityGrid,
 }
 
 /// `TraceTile` in `trace_shading.slang`: one dispatch's tile and samples.
@@ -100,6 +102,8 @@ pub struct TraceLights<'a> {
     pub sky_view: &'a wgpu::TextureView,
     /// The share of the sun's light that reaches the fog, or a stand-in while its reach is 0.
     pub fog_volume: &'a wgpu::TextureView,
+    /// How much sky each place sees, or a texel the uniforms' empty grid keeps unread.
+    pub sky_visibility: &'a wgpu::TextureView,
 }
 
 /// One traced frame's kernel: what it traces and how.
@@ -381,6 +385,7 @@ impl TracedPasses {
                 buffer_entry(6, wgpu::BindingResource::TextureView(lights.cloud_shadow)),
                 buffer_entry(7, wgpu::BindingResource::TextureView(lights.sky_view)),
                 buffer_entry(8, wgpu::BindingResource::TextureView(lights.fog_volume)),
+                buffer_entry(9, wgpu::BindingResource::TextureView(lights.sky_visibility)),
             ],
         })
     }
@@ -543,6 +548,7 @@ fn create_lights_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             bind_layout::texture_2d(6, compute, false),
             bind_layout::texture_2d(7, compute, false),
             texture(8, wgpu::TextureViewDimension::D3),
+            texture(9, wgpu::TextureViewDimension::D3),
         ],
     })
 }
@@ -612,7 +618,8 @@ mod wgsl_layout {
                 sky_ground,
                 cloud_shadow_gate,
                 cloud_params,
-                fog
+                fog,
+                seen
             }),
             &wgsl("traced.wgsl"),
             "TraceFrame_std140_0",
