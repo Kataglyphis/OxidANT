@@ -59,6 +59,8 @@ pub struct HostCaps {
 pub enum AppSignal {
     Quit,
     Screenshot,
+    /// The scene view before exposure and tonemap, as an `.hdr` file.
+    SaveHdr,
     ReloadShaders,
     /// Restart on this row of [`GpuContext::adapters`].
     UseAdapter(usize),

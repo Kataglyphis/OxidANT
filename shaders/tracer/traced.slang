@@ -120,7 +120,7 @@ void cs_path_trace(uint3 id : SV_DispatchThreadID)
     {
         // The sample's index in the mean picks its numbers, so tiles and chunks never change what a pixel draws.
         PathRng rng = path_rng_seed(index, traceTile.samples.z + i);
-        sum += hdr_safe(trace_pixel_path(pixel, rng, probe));
+        sum += clamp_sample(hdr_safe(trace_pixel_path(pixel, rng, probe)), asfloat(traceTile.samples.w));
         probe.wanted = false;
     }
     float before = float(traceTile.samples.z);

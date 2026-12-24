@@ -10,6 +10,13 @@ float3 hdr_safe(float3 radiance)
     return clamp(select(nan, float3(0.0), radiance), float3(0.0), float3(HDR_MAX));
 }
 
+// The path tracer's firefly clamp: a brighter sample drops to `limit` in its own colour, which biases the mean; 0: off.
+float3 clamp_sample(float3 radiance, float limit)
+{
+    float peak = max(radiance.r, max(radiance.g, radiance.b));
+    return limit > 0.0 && peak > limit ? radiance * (limit / peak) : radiance;
+}
+
 // False for NaN and both infinities, read from the exponent bits for the same reason; x == x may fold to true.
 bool is_finite(float x)
 {
