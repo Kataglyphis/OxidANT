@@ -40,29 +40,30 @@ fn geometry_smith_k_0( n_dot_v_0 : f32,  n_dot_l_0 : f32,  k_0 : f32) -> f32
     return n_dot_v_0 / max(n_dot_v_0 * _S7 + k_0, 9.99999997475242708e-07f) * (n_dot_l_0 / max(n_dot_l_0 * _S7 + k_0, 9.99999997475242708e-07f));
 }
 
-fn fresnel_schlick_0( cos_theta_0 : f32,  f0_0 : vec3<f32>) -> vec3<f32>
+fn fresnel_schlick_0( cos_theta_0 : f32,  reflectance_0 : vec4<f32>) -> vec3<f32>
 {
-    return f0_0 + (vec3<f32>(1.0f) - f0_0) * vec3<f32>(pow(clamp(1.0f - cos_theta_0, 0.0f, 1.0f), 5.0f));
+    var _S8 : vec3<f32> = reflectance_0.xyz;
+    return _S8 + (vec3<f32>(reflectance_0.w) - _S8) * vec3<f32>(pow(clamp(1.0f - cos_theta_0, 0.0f, 1.0f), 5.0f));
 }
 
-fn ggx_single_scatter_0( n_dot_v_1 : f32,  n_dot_l_1 : f32,  n_dot_h_1 : f32,  h_dot_v_0 : f32,  roughness_2 : f32,  f0_1 : vec3<f32>,  k_1 : f32) -> vec3<f32>
+fn ggx_single_scatter_0( n_dot_v_1 : f32,  n_dot_l_1 : f32,  n_dot_h_1 : f32,  h_dot_v_0 : f32,  roughness_2 : f32,  reflectance_1 : vec4<f32>,  k_1 : f32) -> vec3<f32>
 {
-    return vec3<f32>((distribution_ggx_0(n_dot_h_1, roughness_2) * geometry_smith_k_0(n_dot_v_1, n_dot_l_1, k_1))) * fresnel_schlick_0(h_dot_v_0, f0_1) / vec3<f32>(max(4.0f * n_dot_v_1 * n_dot_l_1, 9.99999997475242708e-07f));
+    return vec3<f32>((distribution_ggx_0(n_dot_h_1, roughness_2) * geometry_smith_k_0(n_dot_v_1, n_dot_l_1, k_1))) * fresnel_schlick_0(h_dot_v_0, reflectance_1) / vec3<f32>(max(4.0f * n_dot_v_1 * n_dot_l_1, 9.99999997475242708e-07f));
 }
 
 fn bake_chunk_0( node_0 : vec2<f32>,  chunk_0 : u32) -> vec2<f32>
 {
     var mu_0 : f32 = node_0.x;
     var roughness_3 : f32 = node_0.y;
-    var _S8 : f32 = max(roughness_3, 0.045000001788139343f);
-    var a_1 : f32 = _S8 * _S8;
-    var _S9 : f32 = a_1 * a_1;
-    var _S10 : f32 = smith_k_sampled_0(roughness_3);
-    var _S11 : vec3<f32> = vec3<f32>(sqrt(max(1.0f - mu_0 * mu_0, 0.0f)), 0.0f, mu_0);
-    var _S12 : f32 = max(mu_0, 9.9999997473787516e-05f);
-    var _S13 : vec2<f32> = vec2<f32>(0.0f);
+    var _S9 : f32 = max(roughness_3, 0.045000001788139343f);
+    var a_1 : f32 = _S9 * _S9;
+    var _S10 : f32 = a_1 * a_1;
+    var _S11 : f32 = smith_k_sampled_0(roughness_3);
+    var _S12 : vec3<f32> = vec3<f32>(sqrt(max(1.0f - mu_0 * mu_0, 0.0f)), 0.0f, mu_0);
+    var _S13 : f32 = max(mu_0, 9.9999997473787516e-05f);
+    var _S14 : vec2<f32> = vec2<f32>(0.0f);
     var i_0 : u32 = chunk_0 * u32(64);
-    var sum_0 : vec2<f32> = _S13;
+    var sum_0 : vec2<f32> = _S14;
     loop
     {
         if((i_0 < ((chunk_0 + u32(1)) * u32(64))))
@@ -73,14 +74,14 @@ fn bake_chunk_0( node_0 : vec2<f32>,  chunk_0 : u32) -> vec2<f32>
             break;
         }
         var xi_0 : f32 = (f32(i_0) + 0.5f) / 2048.0f;
-        var _S14 : f32 = _S9 - 1.0f;
-        var n_dot_h_2 : f32 = sqrt((1.0f - xi_0) / (1.0f + _S14 * xi_0));
-        var _S15 : f32 = n_dot_h_2 * n_dot_h_2;
-        var _S16 : f32 = sqrt(max(1.0f - _S15, 0.0f));
-        var denom_1 : f32 = _S15 * _S14 + 1.0f;
-        var _S17 : f32 = _S9 / (3.1415927410125732f * denom_1 * denom_1) * n_dot_h_2;
+        var _S15 : f32 = _S10 - 1.0f;
+        var n_dot_h_2 : f32 = sqrt((1.0f - xi_0) / (1.0f + _S15 * xi_0));
+        var _S16 : f32 = n_dot_h_2 * n_dot_h_2;
+        var _S17 : f32 = sqrt(max(1.0f - _S16, 0.0f));
+        var denom_1 : f32 = _S16 * _S15 + 1.0f;
+        var _S18 : f32 = _S10 / (3.1415927410125732f * denom_1 * denom_1) * n_dot_h_2;
         var j_0 : u32 = u32(0);
-        var row_0 : vec2<f32> = _S13;
+        var row_0 : vec2<f32> = _S14;
         loop
         {
             if((j_0 < u32(128)))
@@ -91,24 +92,24 @@ fn bake_chunk_0( node_0 : vec2<f32>,  chunk_0 : u32) -> vec2<f32>
                 break;
             }
             var phi_0 : f32 = (f32(j_0) + 0.5f) / 128.0f * 2.0f * 3.1415927410125732f;
-            var v_dot_h_0 : f32 = dot(_S11, vec3<f32>(_S16 * cos(phi_0), _S16 * sin(phi_0), n_dot_h_2));
+            var v_dot_h_0 : f32 = dot(_S12, vec3<f32>(_S17 * cos(phi_0), _S17 * sin(phi_0), n_dot_h_2));
             var n_dot_l_2 : f32 = 2.0f * v_dot_h_0 * n_dot_h_2 - mu_0;
-            var _S18 : bool;
+            var _S19 : bool;
             if((v_dot_h_0 <= 0.0f))
             {
-                _S18 = true;
+                _S19 = true;
             }
             else
             {
-                _S18 = (n_dot_l_2 <= 0.0f);
+                _S19 = (n_dot_l_2 <= 0.0f);
             }
-            if(_S18)
+            if(_S19)
             {
                 j_0 = j_0 + u32(1);
                 continue;
             }
-            var bias_0 : f32 = ggx_single_scatter_0(_S12, n_dot_l_2, n_dot_h_2, v_dot_h_0, roughness_3, vec3<f32>(0.0f), _S10).x;
-            row_0 = row_0 + vec2<f32>(ggx_single_scatter_0(_S12, n_dot_l_2, n_dot_h_2, v_dot_h_0, roughness_3, vec3<f32>(1.0f), _S10).x - bias_0, bias_0) * vec2<f32>((n_dot_l_2 * 4.0f * v_dot_h_0 / _S17));
+            var bias_0 : f32 = ggx_single_scatter_0(_S13, n_dot_l_2, n_dot_h_2, v_dot_h_0, roughness_3, vec4<f32>(0.0f, 0.0f, 0.0f, 1.0f), _S11).x;
+            row_0 = row_0 + vec2<f32>(ggx_single_scatter_0(_S13, n_dot_l_2, n_dot_h_2, v_dot_h_0, roughness_3, vec4<f32>(1.0f), _S11).x - bias_0, bias_0) * vec2<f32>((n_dot_l_2 * 4.0f * v_dot_h_0 / _S18));
             j_0 = j_0 + u32(1);
         }
         var sum_1 : vec2<f32> = sum_0 + row_0;
@@ -122,14 +123,14 @@ fn bake_chunk_0( node_0 : vec2<f32>,  chunk_0 : u32) -> vec2<f32>
 @workgroup_size(64, 1, 1)
 fn cs_bake(@builtin(global_invocation_id) id_0 : vec3<u32>)
 {
-    var _S19 : u32 = id_0.x;
-    var probe_0 : u32 = _S19 / u32(32);
+    var _S20 : u32 = id_0.x;
+    var probe_0 : u32 = _S20 / u32(32);
     if((probe_0 >= (probe_count_0())))
     {
         return;
     }
     var node_1 : vec2<f32> = ggx_energy_node_0(energyProbes_0[probe_0]);
-    energyResults_0[_S19] = vec4<f32>(bake_chunk_0(node_1, _S19 % u32(32)), node_1);
+    energyResults_0[_S20] = vec4<f32>(bake_chunk_0(node_1, _S20 % u32(32)), node_1);
     return;
 }
 
@@ -149,14 +150,14 @@ fn ggx_energy_fit_0( t_1 : vec2<f32>) -> vec2<f32>
 {
     var x_0 : vec2<f32> = t_1 * vec2<f32>(11.0f) + vec2<f32>(1.0f);
     var cell_0 : vec2<f32> = clamp(floor(x_0), vec2<f32>(1.0f), vec2<f32>(11.0f));
-    var _S20 : f32 = cell_0.x;
-    var _S21 : vec4<f32> = ggx_energy_weights_0(x_0.x - _S20);
-    var _S22 : f32 = cell_0.y;
-    var _S23 : vec4<f32> = ggx_energy_weights_0(x_0.y - _S22);
-    var _S24 : i32 = i32(_S20 - 1.0f) * i32(14) + i32(_S22 - 1.0f);
-    var _S25 : vec2<f32> = vec2<f32>(0.0f);
+    var _S21 : f32 = cell_0.x;
+    var _S22 : vec4<f32> = ggx_energy_weights_0(x_0.x - _S21);
+    var _S23 : f32 = cell_0.y;
+    var _S24 : vec4<f32> = ggx_energy_weights_0(x_0.y - _S23);
+    var _S25 : i32 = i32(_S21 - 1.0f) * i32(14) + i32(_S23 - 1.0f);
+    var _S26 : vec2<f32> = vec2<f32>(0.0f);
     var i_1 : i32 = i32(0);
-    var e_0 : vec2<f32> = _S25;
+    var e_0 : vec2<f32> = _S26;
     loop
     {
         if((i_1 < i32(4)))
@@ -167,7 +168,7 @@ fn ggx_energy_fit_0( t_1 : vec2<f32>) -> vec2<f32>
             break;
         }
         var j_1 : i32 = i32(0);
-        var row_1 : vec2<f32> = _S25;
+        var row_1 : vec2<f32> = _S26;
         loop
         {
             if((j_1 < i32(4)))
@@ -177,11 +178,11 @@ fn ggx_energy_fit_0( t_1 : vec2<f32>) -> vec2<f32>
             {
                 break;
             }
-            var row_2 : vec2<f32> = row_1 + GGX_ENERGY_COEFFICIENTS_0[_S24 + i_1 * i32(14) + j_1] * vec2<f32>(_S23[j_1]);
+            var row_2 : vec2<f32> = row_1 + GGX_ENERGY_COEFFICIENTS_0[_S25 + i_1 * i32(14) + j_1] * vec2<f32>(_S24[j_1]);
             j_1 = j_1 + i32(1);
             row_1 = row_2;
         }
-        var e_1 : vec2<f32> = e_0 + row_1 * vec2<f32>(_S21[i_1]);
+        var e_1 : vec2<f32> = e_0 + row_1 * vec2<f32>(_S22[i_1]);
         i_1 = i_1 + i32(1);
         e_0 = e_1;
     }
@@ -197,13 +198,13 @@ fn ggx_energy_0( n_dot_v_3 : f32,  roughness_5 : f32) -> vec2<f32>
 @workgroup_size(64, 1, 1)
 fn cs_lookup(@builtin(global_invocation_id) id_1 : vec3<u32>)
 {
-    var _S26 : u32 = id_1.x;
-    if((_S26 >= (probe_count_0())))
+    var _S27 : u32 = id_1.x;
+    if((_S27 >= (probe_count_0())))
     {
         return;
     }
-    var node_2 : vec2<f32> = ggx_energy_node_0(energyProbes_0[_S26]);
-    energyResults_0[_S26] = vec4<f32>(ggx_energy_0(node_2.x, node_2.y), node_2);
+    var node_2 : vec2<f32> = ggx_energy_node_0(energyProbes_0[_S27]);
+    energyResults_0[_S27] = vec4<f32>(ggx_energy_0(node_2.x, node_2.y), node_2);
     return;
 }
 

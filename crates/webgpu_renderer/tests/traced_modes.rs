@@ -963,7 +963,9 @@ fn a_higher_index_of_refraction_reflects_more_in_both_traced_modes() {
             let disk = sphere_disk(&rig);
             means.push(disk.iter().map(|p| p.element_sum() / 3.0).sum::<f32>() / disk.len() as f32);
         }
-        eprintln!("{mode:?}: a black sphere's radiance without specular, at 1.5 and at 2.4: {means:?}");
+        eprintln!(
+            "{mode:?}: a black sphere's radiance without specular, at 1.5 and at 2.4: {means:?}"
+        );
         assert!(means[0] < 1e-3, "{mode:?}: no specular, yet it reflects");
         assert!(
             means[1] > 0.005 && means[2] > 1.5 * means[1],
