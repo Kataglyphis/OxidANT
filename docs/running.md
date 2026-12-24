@@ -296,6 +296,9 @@ mean holds, in at most 64 frames. In both cases the screen's mean goes on after 
 **VSync** is on (Fifo), as in the C++ engine; the Renderer tab's DISPLAY switch or the Render menu
 turns it off, which presents Mailbox where the surface offers it, else Immediate, else Fifo. The
 browser always presents in step with the display, so its switch stays on.
+HDR output shows highlights brighter than white. POST's switch is off by default. It is greyed where the display, its
+driver or the browser offers none. Turn the system's own HDR mode on first. Paper white is how bright white and
+the editor show, Peak the display's brightest, both in nits. Screenshots stay SDR.
 **Render scale** renders the scene at 0.25 to 1 of the viewport's size. Temporal anti-aliasing fills
 the viewport's pixels up over the frames; without it the tonemap upsamples. The chip shows the internal size. **Auto** steers it toward a target frame rate (60 FPS by
 default) on raster frames: down by the root of the over-run when a frame takes 15 % over the

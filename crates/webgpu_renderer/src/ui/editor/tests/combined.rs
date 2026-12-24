@@ -133,6 +133,27 @@ fn the_renderer_tab_picks_the_tonemapper_and_switches_the_dither() {
     assert!(!studio.settings.dither, "the switch turns it off");
 }
 
+/// The HDR rows wait for a surface that offers it.
+#[test]
+fn the_renderer_tab_switches_hdr_where_the_surface_has_it() {
+    let mut studio = Harness::new((1600.0, 2600.0), 1.0);
+    studio.editor.select(SceneObject::Renderer);
+    for offered in [false, true] {
+        studio.device.hdr = offered;
+        studio.frame(Vec::new());
+        let knob = super::settings::switch_of(&mut studio, "HDR");
+        studio.frame(click(knob.x, knob.y));
+        assert_eq!(studio.settings.hdr.enabled, offered);
+    }
+    // Digits no other row shows.
+    studio.settings.hdr.paper_white = 137.0;
+    studio.frame(Vec::new());
+    let middle = studio.text_rect("137").expect("the row stands").center();
+    studio.frame(click(middle.x, middle.y));
+    let white = studio.settings.hdr.paper_white;
+    assert!((white - 290.0).abs() < 15.0, "{white}");
+}
+
 /// The Grade slider waits for a table; a click on its middle then takes half of the grade.
 #[test]
 fn the_renderer_tab_sets_how_much_a_loaded_table_grades() {

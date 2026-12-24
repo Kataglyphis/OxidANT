@@ -1,6 +1,7 @@
 import color_lut;
 import exposure;
 import fullscreen;
+import hdr_display;
 import tonemappers;
 
 // Rust/WebGPU tonemap: tonemap.wgsl is generated from this file; bindings match forward.rs's TonemapPass.
@@ -26,7 +27,7 @@ struct TonemapUniforms
 {
     // x: bloom strength, y: how much the colour table grades, z: 1 composites clouds, w: 1 encodes sRGB (web).
     float4 params;
-    // x: the tonemapper, tonemappers.slang's TONEMAPPER_*; y: 1 dithers the encoded display; z: colours along an edge of the table, 0 without one.
+    // x: TONEMAPPER_*; y: 1 dithers; z: the table's colours a side, 0 without one; w: an HDR display's peak in paper whites as float bits, 0 for SDR.
     uint4 display;
 };
 [vk::binding(3, 0)] ConstantBuffer<TonemapUniforms> tonemapUniforms;
@@ -58,6 +59,10 @@ float4 fs_main(FullscreenVsOut In) : SV_Target
     float3 mapped = apply_tonemapper(tonemapUniforms.display.x, scene);
     ToneTable table;
     mapped = graded(table, int(tonemapUniforms.display.z), tonemapUniforms.params.y, mapped);
+    float peak = asfloat(tonemapUniforms.display.w);
+    // Sixteen bits a channel show no bands, so nothing is dithered.
+    if (peak > 0.0)
+        return float4(linear_to_srgb(hdr_highlights(mapped, peak)), 1.0);
     uint2 pixel = uint2(In.svPosition.xy);
     bool dither = tonemapUniforms.display.y != 0u;
 

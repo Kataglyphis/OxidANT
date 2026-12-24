@@ -142,6 +142,14 @@ picture as sRGB, looks each colour up and mixes the result in by the strength. `
 table that lie nearest (tetrahedral), which keeps greys grey where the table does. A renderer hands it the texels through
 `IColorLut` and fetches them unfiltered. Both post passes call `graded` between the tonemapper and the dither.
 
+`shaders/common/hdr_display.slang` is what an HDR surface needs. `hdr_highlights` keeps the tonemapped picture up to
+`HDR_KNEE` (0.5, linear) and lets its highlights run up to the display's peak, where SDR ends at white. It works on the
+display's colours, so every tonemapper and every colour table keeps its look. `hdr_surface` lays the editor over the
+picture in sRGB codes, as on an SDR surface, and turns the result into what the surface takes. `shaders/hdr_present`
+runs it as the last pass: linear scRGB natively, encoded extended sRGB in a browser. The scene goes into a 16-bit
+picture first, the editor into one of its own. An SDR surface runs none of this. The sizes of paper white and the peak
+are `render_core::hdr_display`'s.
+
 `shaders/fxaa/fxaa.slang`'s `fs_main` is the C++ renderer's FXAA too, behind its own
 `SV_VulkanVertexID` fullscreen vertex, with the same three bindings and
 `FxaaUniforms`; a change to either reaches its `FxaaStage` with the pin. Its manifest
@@ -444,7 +452,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise` and `thin_lens` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display` and `thin_lens` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

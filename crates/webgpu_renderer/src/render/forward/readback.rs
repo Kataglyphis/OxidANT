@@ -35,6 +35,22 @@ pub(crate) fn read_rgba8(
     )
 }
 
+/// Every texel of an RGBA16F `texture`, as raw half-float bits, row-major.
+pub(crate) fn read_rgba16f(gpu: &GpuContext, texture: &wgpu::Texture) -> anyhow::Result<Vec<u16>> {
+    let bytes = read_texture(
+        gpu,
+        texture,
+        &TextureRegion {
+            aspect: wgpu::TextureAspect::All,
+            width: texture.width(),
+            height: texture.height(),
+            layers: 1,
+            texel_bytes: 8,
+        },
+    )?;
+    Ok(bytemuck::pod_collect_to_vec(&bytes))
+}
+
 /// Copies `region` of `texture` out, layer-major then row-major, without the row padding.
 pub(super) fn read_texture(
     gpu: &GpuContext,

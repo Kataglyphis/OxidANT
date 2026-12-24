@@ -2,7 +2,7 @@
 //! MSAA depth to single-sample: the nearest sample as the depth, and the farthest with its share for the cloud march.
 
 use super::frame_graph::{self, CloudShape, FrameConfig, FramePass, FramePlan};
-use super::readback::{read_texture, TextureRegion};
+use super::readback::{read_rgba16f, read_texture, TextureRegion};
 use super::{ForwardRenderer, DEPTH_FORMAT};
 use crate::context::GpuContext;
 use crate::render::bind_layout;
@@ -188,19 +188,7 @@ impl ForwardRenderer {
     /// Stalls on a readback, so tests and diagnostics only.
     #[doc(hidden)]
     pub fn read_hdr_target(&self, gpu: &GpuContext) -> anyhow::Result<Vec<u16>> {
-        let picture = self.targets.picture_texture()?;
-        let bytes = read_texture(
-            gpu,
-            picture,
-            &TextureRegion {
-                aspect: wgpu::TextureAspect::All,
-                width: picture.width(),
-                height: picture.height(),
-                layers: 1,
-                texel_bytes: 8,
-            },
-        )?;
-        Ok(bytemuck::pod_collect_to_vec(&bytes))
+        read_rgba16f(gpu, self.targets.picture_texture()?)
     }
 
     /// The last frame's picture before exposure and tonemap, its size and three floats a pixel, for an `.hdr` file.

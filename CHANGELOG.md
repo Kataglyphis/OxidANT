@@ -13,6 +13,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, HDR output)
+
+- **The studio shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with
+  "Paper white" and "Peak" in nits. It is greyed where the surface offers no HDR. Up to half of white the picture is the SDR
+  one, whatever the tonemapper or colour table; above that it runs up to the display's peak.
+- Natively the surface is linear scRGB, in a browser extended sRGB. Screenshots stay SDR. Nobody has seen it on an HDR
+  display yet: the tests check the numbers in a sixteen-bit target.
+- `hdr_display.slang`, `hdr_present.slang` and the bridge's `hdr_display` are there for the C++ engine too.
+
 ### Added (2026-12-24, path-tracing denoiser)
 
 - **"Denoise" in the PATH TRACING section filters a young path-traced picture along its surfaces** (SVGF), and a moving

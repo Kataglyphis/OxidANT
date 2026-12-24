@@ -3,6 +3,7 @@
 use glam::Vec4;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 use kataglyphis_render_core::fog::FogSettings;
+use kataglyphis_render_core::hdr_display::HdrSettings;
 use kataglyphis_render_core::sun::SunSettings;
 
 use crate::adapter::{self, AdapterClass, AdapterHint, AdapterIdentity};
@@ -64,6 +65,8 @@ pub struct RendererSettings {
     pub reset_accumulation: bool,
     /// The surface's present mode, which [`GpuContext`] owns: [`crate::context::present_mode`].
     pub vsync: bool,
+    /// The surface's HDR, which [`GpuContext`] owns too and ignores where it has none.
+    pub hdr: HdrSettings,
 }
 
 impl Default for RendererSettings {
@@ -102,6 +105,7 @@ impl Default for RendererSettings {
             trace: TraceSettings::default(),
             reset_accumulation: false,
             vsync: true,
+            hdr: HdrSettings::default(),
         }
     }
 }
@@ -141,6 +145,7 @@ impl RendererSettings {
             trace: renderer.trace_settings,
             reset_accumulation: false,
             vsync: gpu.vsync(),
+            hdr: gpu.hdr(),
         }
     }
 
@@ -179,6 +184,7 @@ impl RendererSettings {
             renderer.reset_accumulation();
         }
         gpu.set_vsync(self.vsync);
+        gpu.set_hdr(self.hdr.sanitized());
     }
 }
 
@@ -394,6 +400,8 @@ pub struct DeviceInfo {
     pub adapters: Vec<String>,
     /// Which of `adapters` the renderer runs on.
     pub current: Option<usize>,
+    /// The surface takes colours above white.
+    pub hdr: bool,
 }
 
 impl DeviceInfo {
@@ -413,6 +421,7 @@ impl DeviceInfo {
         device.hint = adapter::hint(device.class, browser, discrete);
         device.adapters = gpu.adapter_entries.clone();
         device.current = gpu.adapter_index;
+        device.hdr = gpu.hdr_surface().is_some();
         device
     }
 
@@ -427,6 +436,7 @@ impl DeviceInfo {
             hint: None,
             adapters: Vec::new(),
             current: None,
+            hdr: false,
         }
     }
 }
@@ -619,6 +629,11 @@ mod tests {
             },
             reset_accumulation: true,
             vsync: !defaults.vsync,
+            hdr: HdrSettings {
+                enabled: true,
+                paper_white: 250.0,
+                peak: 1500.0,
+            },
         }
     }
 
@@ -660,7 +675,8 @@ mod tests {
             render_mode,
             trace,
             reset_accumulation,
-            vsync
+            vsync,
+            hdr
         );
         let unchanged: Vec<&str> = same
             .iter()
@@ -697,6 +713,7 @@ mod tests {
         assert_eq!(renderer.render_mode, settings.render_mode);
         assert_eq!(renderer.trace_settings, settings.trace);
         assert_eq!(gpu.vsync(), settings.vsync);
+        assert_eq!(gpu.hdr(), settings.hdr);
         // A Reset is a one-frame request the renderer does not keep.
         let kept = RendererSettings {
             reset_accumulation: false,
