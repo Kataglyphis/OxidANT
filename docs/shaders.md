@@ -265,6 +265,14 @@ shadow rays to a leaf smaller than the sun.
 `shaders/common/thin_lens.slang` gives the path tracer depth of field. `thin_lens_ray` starts a camera ray on a disk
 in the near plane. It aims at the pinhole ray's point on the focus plane. Only what lies there stays sharp.
 
+`shaders/common/box_cull.slang` decides whether a world box can show. `box_outside_plane` is the frustum's test, which
+`draw_cull.slang` runs too. The `hi_z_*` functions are occlusion culling over a pyramid of depths. Level 0 has half the depth
+buffer's side, and each texel holds the farthest depth of its sources. The last texel of an odd side takes the one left
+over, so no pixel is lost (`hi_z_last_source`, `hi_z_texel`). `hi_z_footprint` finds the pixels a box covers and its nearest
+corner's depth. `hi_z_level` picks the level where four texels hold them all. `hi_z_hides` answers yes only where every
+one of the four is nearer than the box. A box that reaches behind the camera is never hidden. The C++ engine binds them;
+the passes are its own.
+
 `shaders/common/light_tiles.slang` is the lookup of the tile-light grid. `tile_lights` picks a fragment's tile, clamped to
 the grid's edge, and returns its list. It returns every light when the grid has no tiles or the tile overflows.
 `tile_light_index` walks the list. Each renderer reads its own buffers through an `ITileLightGrid`.
@@ -452,7 +460,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display` and `thin_lens` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display`, `box_cull` and `thin_lens` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

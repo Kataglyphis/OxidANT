@@ -13,6 +13,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, a depth pyramid for occlusion culling)
+
+- `shaders/common/box_cull.slang` tells whether a box can show: the frustum's test, which `draw_cull.slang` now takes from
+  it, and a test against a pyramid of the farthest depths. The pyramid keeps every pixel of an odd side, so nothing that
+  shows is ever called hidden. `tests/vectors/box_cull.json` holds its cases.
+- `kataglyphis_render_core::occlusion` has the pyramid's sizes and lays a scene's draws out as runs of one pipeline state
+  without changing their order. The bridge offers both to the C++ engine, the first to bind them.
+- The Occlusion row's tooltip says what both renderers do: "Skips what nearer surfaces hide".
+
 ### Added (2026-12-24, HDR output)
 
 - **The studio shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with

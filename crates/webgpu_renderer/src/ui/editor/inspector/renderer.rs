@@ -400,7 +400,7 @@ fn culling(ui: &mut Ui, cx: &mut EditorContext<'_>) {
     property_row(
         ui,
         "Occlusion",
-        Some("Skips what the depth of the last frame hides"),
+        Some("Skips what nearer surfaces hide"),
         |ui| toggle(ui, &mut settings.occlusion_queries_enabled),
     );
     enabled_ui(ui, settings.occlusion_queries_enabled, |ui| {

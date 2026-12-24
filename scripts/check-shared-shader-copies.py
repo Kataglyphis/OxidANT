@@ -129,6 +129,9 @@ RULES = [
     ("common/denoise.slang", declares(r"DENOISE_\w+"), "a denoiser constant"),
     ("common/denoise.slang", defines(r"denoise_(?!test_main\b)\w+"), "a denoiser rule"),
     ("common/denoise.slang", r"\bstruct\s+Denoise(?:Surface|Light|Guide)\b", "the denoiser's surface, light or guide"),
+    ("common/box_cull.slang", declares(r"PLANE_TOLERANCE|HI_Z_\w+"), "a culling tolerance"),
+    ("common/box_cull.slang", defines(r"box_known|box_outside_plane|hi_z_\w+"), "a box's culling test"),
+    ("common/box_cull.slang", r"\bstruct\s+HiZFootprint\b", "a box's footprint in the depth pyramid"),
     ("common/sun_mask.slang", defines("find_sun|sun_masked"), "the IBL bake's sun search or mask"),
     ("common/sun_mask.slang", r"\bstruct\s+SunMask\b", "the IBL bake's sun mask"),
 ]

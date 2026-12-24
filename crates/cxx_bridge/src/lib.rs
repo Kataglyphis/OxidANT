@@ -2,7 +2,7 @@
 //!
 //! One bridge file per area, each in the C++ namespace `kataglyphis::oxidant::<file stem>`: [`gltf`], [`settings`],
 //! [`render_scale`], [`quality`], [`camera`], [`animation`], [`cascades`], [`cloud_ambient`], [`color_lut`], [`skybox`],
-//! [`atmosphere`], [`frame_math`], [`temporal`], [`denoise`], [`light_tiles`], [`reference`] and [`diagnostics`]. Every
+//! [`atmosphere`], [`frame_math`], [`temporal`], [`denoise`], [`light_tiles`], [`occlusion`], [`reference`] and [`diagnostics`]. Every
 //! bridged function runs inside `guarded`, since
 //! the engine builds without exceptions: the loader's calls return their errors as values, the others, which have none,
 //! their type's zero value on a panic (`nothing`); a path arrives as UTF-8 bytes. `contract.rs` holds every bridge file to
@@ -24,6 +24,7 @@ pub mod diagnostics;
 pub mod frame_math;
 pub mod gltf;
 pub mod light_tiles;
+pub mod occlusion;
 pub mod quality;
 pub mod reference;
 pub mod render_scale;
