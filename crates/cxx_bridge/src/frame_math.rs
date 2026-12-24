@@ -130,6 +130,8 @@ pub mod ffi {
         fn shot(temporal: bool, screen_samples: u64, samples_per_frame: u32) -> Shot;
         /// What the shaders draw a frame's fog from, its settings clamped to the editor's ranges.
         fn fog_params(view: FogView) -> FogParams;
+        /// Whether two frames' fogs differ at most by the camera that sees them.
+        fn same_air(last: FogParams, now: FogParams) -> bool;
     }
 }
 
@@ -255,6 +257,34 @@ pub fn fog_params(view: ffi::FogView) -> ffi::FogParams {
         },
         nothing,
     )
+}
+
+pub fn same_air(last: ffi::FogParams, now: ffi::FogParams) -> bool {
+    guarded(
+        || {
+            let last = core_fog(last);
+            core_fog(now).seen_from(&last) == last
+        },
+        nothing,
+    )
+}
+
+fn core_fog(fog: ffi::FogParams) -> fog::FogParams {
+    fog::FogParams {
+        air: fog.air,
+        sky: fog.sky,
+        eye: fog.eye,
+        axis: fog.axis,
+        corner: fog.corner,
+        across: fog.across,
+        down: fog.down,
+        to_sun: fog.to_sun,
+        sun: fog.sun,
+        far_takes: fog.far_takes,
+        far_molecules: fog.far_molecules,
+        far_haze: fog.far_haze,
+        far_glow: fog.far_glow,
+    }
 }
 
 fn viewport(rect: ffi::ViewportRect) -> SceneViewport {
@@ -491,6 +521,11 @@ mod tests {
             bridged_rows(fog_params(view)),
             core_rows(expected(&view, None))
         );
+        let mut moved = view;
+        moved.eye[1] += 2.0;
+        assert!(same_air(fog_params(view), fog_params(moved)));
+        moved.density *= 0.5;
+        assert!(!same_air(fog_params(view), fog_params(moved)));
         view.enabled = false;
         assert_eq!(fog_params(view).air[0], 0.0, "clear air");
     }
