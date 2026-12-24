@@ -187,8 +187,8 @@ LightSample picked_punctual_sample<S : ITracedScene>(S scene, TracedSurface s, f
 // What the fog before a camera ray's end does to the picture.
 struct PathFog
 {
-    float left;          // the share of the light from the ray's end that still reaches the eye
-    float3 sky;          // the sky's light the fog sends there
+    float3 left;         // the share of the light from the ray's end that still reaches the eye
+    float3 sky;          // the sky's light the fog sends there, and all the light of the far air before a surface
     TracedSurface point; // a point of the fog, drawn by the light it sends; nothing but its position counts
     LightSample sun;     // the sun's light that point stands for, before its shadow ray
 };
@@ -196,7 +196,7 @@ struct PathFog
 PathFog no_path_fog()
 {
     PathFog o;
-    o.left = 1.0;
+    o.left = float3(1.0);
     o.sky = float3(0.0);
     o.point = no_surface();
     o.sun = unlit_sample();
@@ -208,16 +208,25 @@ PathFog path_fog<S : ITracedScene>(S scene, float3 dir, bool hit, float3 positio
 {
     PathFog o = no_path_fog();
     Fog fog = scene.fog();
-    if (fog.density <= 0.0 || scene.furnace_on())
+    if (scene.furnace_on())
         return o;
     float distance = hit ? dot(position - fog.eye, dir) : fog_sky_distance(fog);
-    o.left = exp(-fog_optical_depth(fog, dir.y, distance));
-    o.sky = fog.sky * (1.0 - o.left);
+    // The sky has its own air in it.
+    if (hit && fog.far_takes.x > 0.0)
+    {
+        o.left = far_air_left(fog, distance);
+        o.sky = far_air_light(fog, dir) * (1.0 - o.left);
+    }
+    if (fog.density <= 0.0)
+        return o;
+    float left = exp(-fog_optical_depth(fog, dir.y, distance));
+    o.left *= left;
+    o.sky = o.sky * left + fog.sky * (1.0 - left);
     o.point.position = fog.eye + dir * fog_drawn_distance(fog, dir.y, distance, rng_next(rng));
     o.sun.l = drawn_sun_direction(scene, rng);
     o.sun.distance = TRACE_TMAX;
     // The disk's middle glows, as in the raster modes; its points only decide how much of it the fog sees.
-    o.sun.radiance = fog_glow(fog, dir) * ((1.0 - o.left) * scene.sun_transmittance(o.point.position));
+    o.sun.radiance = fog_glow(fog, dir) * ((1.0 - left) * scene.sun_transmittance(o.point.position));
     return o;
 }
 

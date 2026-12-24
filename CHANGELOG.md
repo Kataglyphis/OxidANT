@@ -13,6 +13,23 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, colour tables)
+
+- **A `.cube` file grades the picture.** `KATAGLYPHIS_COLOR_LUT` names it for the viewer, `--lut` for `headless_render`.
+  The POST panel's new "Grade" slider mixes it in. It works on the tonemapped, display-encoded picture, before the dither.
+- `common/color_lut.slang` blends a colour's nearest four neighbours in the table, on both renderers. The file reader is
+  `kataglyphis_assets::color_lut`, bridged to C++ as `color_lut::load_color_table`. It takes 3D tables over 0 to 1.
+- Moving the Sky tab's "Distance" no longer leaves the old picture fading out under temporal anti-aliasing.
+
+### Added (2026-12-24, the air before a distant scene)
+
+- **What stands far away fades into the computed sky**, in every render mode. The Sky tab's new "Distance" says how many
+  kilometres of air the scene's size stands for. 0, the default, leaves every picture as it was. The far ground pales,
+  turns blue, glows towards the Sun and reddens as the Sun sinks.
+- `Atmosphere::far_air` gives the air at the sky's own eye. `fog.slang`'s `seen_at` draws it, before the height fog.
+- `FogParams` grew by four rows. The bridge's `SkyBaker::far_air` and `AtmosphereSettings::distance` carry it to C++.
+- `headless_render` takes `--distance KM`.
+
 ### Changed (2026-12-24, ModelANT and clipboard-win)
 
 - The ModelANT pin moves to 90f3e50 and `clipboard-win` to 5.5.1, with the same licence text. `chrono` stays at 0.4.45 and

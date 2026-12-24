@@ -1,6 +1,7 @@
 //! Which frames temporal anti-aliasing resolves, where in their pixels they sample, and whether what they draw changed.
 
 use glam::{Mat4, Vec4};
+use kataglyphis_render_core::atmosphere::FarAir;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::temporal::TemporalView;
 
@@ -33,6 +34,7 @@ struct Drawn {
     /// `None` without clouds; the parameters move with the wind.
     clouds: Option<(CloudSettings, CloudParams)>,
     fog: FogSettings,
+    far_air: FarAir,
     trace: TraceSettings,
     /// How many draws the last read-back occlusion cull hid: one that it lets back in changes the picture.
     hidden: u32,
@@ -139,6 +141,7 @@ impl ForwardRenderer {
                 .enabled
                 .then(|| (clouds, clouds.params_at(self.cloud_time_seconds))),
             fog: self.fog,
+            far_air: self.far_air(),
             trace: self.trace_settings,
             hidden: considered.saturating_sub(drawn),
             scene: (self.temporal_state.scene, self.tracer.generation()),
@@ -170,7 +173,7 @@ mod tests {
 
     type Edit = (&'static str, fn(&mut ForwardRenderer, &GpuContext));
 
-    const EDITS: [Edit; 20] = [
+    const EDITS: [Edit; 21] = [
         ("the raster path", |r, _| {
             r.raster_path = RasterPath::Deferred;
         }),
@@ -184,6 +187,9 @@ mod tests {
         ("its strength", |r, _| r.ibl_intensity = 0.5),
         // Before the next one: it shows in the skybox's place.
         ("the computed sky", |r, _| r.atmosphere.enabled = true),
+        ("the air before the scene", |r, _| {
+            r.atmosphere.distance = 9.0;
+        }),
         ("the skybox", |r, _| r.skybox_enabled = false),
         ("the shadows", |r, _| r.shadows.strength = 0.5),
         ("SSAO's strength", |r, _| r.ssao_strength = 0.2),

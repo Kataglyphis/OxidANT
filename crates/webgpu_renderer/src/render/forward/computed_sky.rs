@@ -1,7 +1,9 @@
 //! The computed sky: `render_core::atmosphere`'s table on the GPU and the light baked from it, in step with the Sun.
 
 use glam::Vec4;
-use kataglyphis_render_core::atmosphere::{Atmosphere, SkyInputs, SKY_VIEW_HEIGHT, SKY_VIEW_WIDTH};
+use kataglyphis_render_core::atmosphere::{
+    Atmosphere, FarAir, SkyInputs, SKY_VIEW_HEIGHT, SKY_VIEW_WIDTH,
+};
 
 use super::cloud_pass::placeholder;
 use super::{ForwardRenderer, SkyMode};
@@ -105,6 +107,14 @@ impl ForwardRenderer {
     pub(super) fn computed_sky(&self) -> Option<&ComputedSky> {
         let shows = self.sky_mode() == SkyMode::Atmosphere;
         self.sky.computed.as_ref().filter(|_| shows)
+    }
+
+    /// The computed sky's air before the scene; none under another sky.
+    pub(super) fn far_air(&self) -> FarAir {
+        let distance = self.atmosphere.sanitized().distance;
+        self.computed_sky()
+            .map(|sky| sky.air.far_air(distance))
+            .unwrap_or_default()
     }
 
     /// The Sun's light where it meets the scene, its colour and in w its intensity: as set, or through the computed
