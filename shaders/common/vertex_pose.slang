@@ -26,6 +26,12 @@ float3 posed_normal(float3x3 model, float3 normal)
     return normalize_or(mul(normal_transform(model), normal), float3(0.0));
 }
 
+// Whether a fragment shows its front: by its winding, or by its normal where only some of a skin's joints mirror.
+bool shows_front(bool wound_front, bool unsure, float3 normal, float3 to_viewer)
+{
+    return unsure ? dot(normal, to_viewer) >= 0.0 : wound_front;
+}
+
 // A mirroring transform reverses the tangent frame's handedness, so the bitangent sign follows.
 float4 posed_tangent(float3x3 model, float4 tangent)
 {

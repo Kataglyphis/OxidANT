@@ -807,11 +807,25 @@ fn transform_normal_0( world_to_object_1 : array<vec4<f32>, i32(3)>,  n_0 : vec3
     return world_to_object_1[i32(0)].xyz * vec3<f32>(n_0.x) + world_to_object_1[i32(1)].xyz * vec3<f32>(n_0.y) + world_to_object_1[i32(2)].xyz * vec3<f32>(n_0.z);
 }
 
+fn shows_front_0( wound_front_0 : bool,  unsure_0 : bool,  normal_1 : vec3<f32>,  to_viewer_0 : vec3<f32>) -> bool
+{
+    var _S36 : bool;
+    if(unsure_0)
+    {
+        _S36 = ((dot(normal_1, to_viewer_0)) >= 0.0f);
+    }
+    else
+    {
+        _S36 = wound_front_0;
+    }
+    return _S36;
+}
+
 struct TraceSurface_0
 {
      position_0 : vec3<f32>,
      geometric_normal_0 : vec3<f32>,
-     normal_1 : vec3<f32>,
+     normal_2 : vec3<f32>,
      tangent_1 : vec4<f32>,
      uv0_3 : vec2<f32>,
      uv1_3 : vec2<f32>,
@@ -824,36 +838,36 @@ fn trace_surface_0( ray_3 : TraceRay_0,  hit_2 : TraceHit_0) -> TraceSurface_0
 {
     var tri_2 : vec4<u32> = tracerTriangles_0[hit_2.triangle_0];
     var inst_2 : TraceInstance_0 = load_instance_0(hit_2.instance_0);
-    var _S36 : f32 = hit_2.barycentrics_0.x;
-    var _S37 : f32 = hit_2.barycentrics_0.y;
-    var _S38 : f32 = 1.0f - _S36 - _S37;
-    var _S39 : u32 = tri_2.x;
-    var p0_1 : vec3<f32> = trace_position_0(_S39);
-    var _S40 : u32 = tri_2.y;
-    var p1_1 : vec3<f32> = trace_position_0(_S40);
-    var _S41 : u32 = tri_2.z;
-    var p2_1 : vec3<f32> = trace_position_0(_S41);
-    var a_5 : TraceVertex_0 = load_vertex_0(_S39);
-    var b_5 : TraceVertex_0 = load_vertex_0(_S40);
-    var c_3 : TraceVertex_0 = load_vertex_0(_S41);
+    var _S37 : f32 = hit_2.barycentrics_0.x;
+    var _S38 : f32 = hit_2.barycentrics_0.y;
+    var _S39 : f32 = 1.0f - _S37 - _S38;
+    var _S40 : u32 = tri_2.x;
+    var p0_1 : vec3<f32> = trace_position_0(_S40);
+    var _S41 : u32 = tri_2.y;
+    var p1_1 : vec3<f32> = trace_position_0(_S41);
+    var _S42 : u32 = tri_2.z;
+    var p2_1 : vec3<f32> = trace_position_0(_S42);
+    var a_5 : TraceVertex_0 = load_vertex_0(_S40);
+    var b_5 : TraceVertex_0 = load_vertex_0(_S41);
+    var c_3 : TraceVertex_0 = load_vertex_0(_S42);
     var s_1 : TraceSurface_0;
     s_1.position_0 = ray_3.origin_0 + ray_3.direction_0 * vec3<f32>(hit_2.t_0);
     s_1.geometric_normal_0 = normalize(transform_normal_0(inst_2.world_to_object_0, cross(p1_1 - p0_1, p2_1 - p0_1)));
-    var n_1 : vec3<f32> = transform_normal_0(inst_2.world_to_object_0, a_5.normal_0 * vec3<f32>(_S38) + b_5.normal_0 * vec3<f32>(_S36) + c_3.normal_0 * vec3<f32>(_S37));
-    var _S42 : vec3<f32>;
+    var n_1 : vec3<f32> = transform_normal_0(inst_2.world_to_object_0, a_5.normal_0 * vec3<f32>(_S39) + b_5.normal_0 * vec3<f32>(_S37) + c_3.normal_0 * vec3<f32>(_S38));
+    var _S43 : vec3<f32>;
     if(((dot(n_1, n_1)) > 1.00000000317107685e-30f))
     {
-        _S42 = normalize(n_1);
+        _S43 = normalize(n_1);
     }
     else
     {
-        _S42 = s_1.geometric_normal_0;
+        _S43 = s_1.geometric_normal_0;
     }
-    s_1.normal_1 = _S42;
-    var _S43 : vec4<f32> = vec4<f32>(_S38);
-    var _S44 : vec4<f32> = vec4<f32>(_S36);
+    s_1.normal_2 = _S43;
+    var _S44 : vec4<f32> = vec4<f32>(_S39);
     var _S45 : vec4<f32> = vec4<f32>(_S37);
-    var t_2 : vec4<f32> = a_5.tangent_0 * _S43 + b_5.tangent_0 * _S44 + c_3.tangent_0 * _S45;
+    var _S46 : vec4<f32> = vec4<f32>(_S38);
+    var t_2 : vec4<f32> = a_5.tangent_0 * _S44 + b_5.tangent_0 * _S45 + c_3.tangent_0 * _S46;
     var tw_0 : vec3<f32> = transform_vector_0(inst_2.object_to_world_0, t_2.xyz);
     var mirror_0 : f32;
     if((((inst_2.flags_1) & (u32(1)))) != u32(0))
@@ -866,30 +880,36 @@ fn trace_surface_0( ray_3 : TraceRay_0,  hit_2 : TraceHit_0) -> TraceSurface_0
     }
     if(((dot(tw_0, tw_0)) > 1.00000000317107685e-30f))
     {
-        _S42 = normalize(tw_0);
+        _S43 = normalize(tw_0);
     }
     else
     {
-        _S42 = vec3<f32>(0.0f, 0.0f, 0.0f);
+        _S43 = vec3<f32>(0.0f, 0.0f, 0.0f);
     }
-    var _S46 : f32;
+    var _S47 : f32;
     if(((t_2.w) < 0.0f))
     {
-        _S46 = -1.0f;
+        _S47 = -1.0f;
     }
     else
     {
-        _S46 = 1.0f;
+        _S47 = 1.0f;
     }
-    s_1.tangent_1 = vec4<f32>(_S42, _S46 * mirror_0);
-    var _S47 : vec2<f32> = vec2<f32>(_S38);
-    var _S48 : vec2<f32> = vec2<f32>(_S36);
+    s_1.tangent_1 = vec4<f32>(_S43, _S47 * mirror_0);
+    var _S48 : vec2<f32> = vec2<f32>(_S39);
     var _S49 : vec2<f32> = vec2<f32>(_S37);
-    s_1.uv0_3 = a_5.uv0_0 * _S47 + b_5.uv0_0 * _S48 + c_3.uv0_0 * _S49;
-    s_1.uv1_3 = a_5.uv1_0 * _S47 + b_5.uv1_0 * _S48 + c_3.uv1_0 * _S49;
-    s_1.color_1 = a_5.color_0 * _S43 + b_5.color_0 * _S44 + c_3.color_0 * _S45;
+    var _S50 : vec2<f32> = vec2<f32>(_S38);
+    s_1.uv0_3 = a_5.uv0_0 * _S48 + b_5.uv0_0 * _S49 + c_3.uv0_0 * _S50;
+    s_1.uv1_3 = a_5.uv1_0 * _S48 + b_5.uv1_0 * _S49 + c_3.uv1_0 * _S50;
+    s_1.color_1 = a_5.color_0 * _S44 + b_5.color_0 * _S45 + c_3.color_0 * _S46;
     s_1.material_3 = ((tri_2.w) & (u32(16777215)));
-    s_1.front_face_0 = ((dot(s_1.geometric_normal_0, ray_3.direction_0)) < 0.0f);
+    var wound_front_1 : bool = ((dot(s_1.geometric_normal_0, ray_3.direction_0)) < 0.0f);
+    var _S51 : bool = shows_front_0(wound_front_1, (((inst_2.flags_1) & (u32(2)))) != u32(0), s_1.normal_2, - ray_3.direction_0);
+    s_1.front_face_0 = _S51;
+    if(_S51 != wound_front_1)
+    {
+        s_1.geometric_normal_0 = - s_1.geometric_normal_0;
+    }
     return s_1;
 }
 
@@ -897,39 +917,39 @@ fn trace_surface_0( ray_3 : TraceRay_0,  hit_2 : TraceHit_0) -> TraceSurface_0
 @workgroup_size(64, 1, 1)
 fn cs_trace_closest(@builtin(global_invocation_id) id_0 : vec3<u32>)
 {
-    var _S50 : u32 = id_0.x;
-    if((_S50 >= (debugParams_0.ray_count_0)))
+    var _S52 : u32 = id_0.x;
+    if((_S52 >= (debugParams_0.ray_count_0)))
     {
         return;
     }
-    var ray_4 : TraceRay_0 = debug_ray_0(_S50);
+    var ray_4 : TraceRay_0 = debug_ray_0(_S52);
     var hit_3 : TraceHit_0 = trace_closest_0(ray_4);
-    var out_index_0 : u32 = _S50 * u32(4);
+    var out_index_0 : u32 = _S52 * u32(4);
     debugHits_0[out_index_0] = vec4<f32>(hit_3.t_0, (bitcast<f32>((hit_3.instance_0))), (bitcast<f32>((hit_3.triangle_0))), hit_3.barycentrics_0.x);
     if((hit_3.instance_0) == u32(4294967295))
     {
-        const _S51 : vec4<f32> = vec4<f32>(0.0f, 0.0f, 0.0f, 0.0f);
-        debugHits_0[out_index_0 + u32(1)] = _S51;
-        debugHits_0[out_index_0 + u32(2)] = _S51;
-        debugHits_0[out_index_0 + u32(3)] = _S51;
+        const _S53 : vec4<f32> = vec4<f32>(0.0f, 0.0f, 0.0f, 0.0f);
+        debugHits_0[out_index_0 + u32(1)] = _S53;
+        debugHits_0[out_index_0 + u32(2)] = _S53;
+        debugHits_0[out_index_0 + u32(3)] = _S53;
         return;
     }
     var s_2 : TraceSurface_0 = trace_surface_0(ray_4, hit_3);
     var base_3 : vec4<f32> = sample_material_slot_0(s_2.material_3, load_material_0(s_2.material_3), u32(0), s_2.uv0_3, s_2.uv1_3, 0.0f);
-    var _S52 : u32 = out_index_0 + u32(1);
-    var _S53 : f32 = hit_3.barycentrics_0.y;
-    var _S54 : f32 = (bitcast<f32>((s_2.material_3)));
-    var _S55 : f32;
+    var _S54 : u32 = out_index_0 + u32(1);
+    var _S55 : f32 = hit_3.barycentrics_0.y;
+    var _S56 : f32 = (bitcast<f32>((s_2.material_3)));
+    var _S57 : f32;
     if(s_2.front_face_0)
     {
-        _S55 = 1.0f;
+        _S57 = 1.0f;
     }
     else
     {
-        _S55 = 0.0f;
+        _S57 = 0.0f;
     }
-    debugHits_0[_S52] = vec4<f32>(_S53, _S54, _S55, s_2.tangent_1.w);
-    debugHits_0[out_index_0 + u32(2)] = vec4<f32>(s_2.normal_1, s_2.color_1.w);
+    debugHits_0[_S54] = vec4<f32>(_S55, _S56, _S57, s_2.tangent_1.w);
+    debugHits_0[out_index_0 + u32(2)] = vec4<f32>(s_2.normal_2, s_2.color_1.w);
     debugHits_0[out_index_0 + u32(3)] = vec4<f32>(s_2.uv0_3, base_3.x, base_3.w);
     return;
 }
@@ -943,22 +963,22 @@ fn trace_any_0( ray_5 : TraceRay_0) -> bool
 @workgroup_size(64, 1, 1)
 fn cs_trace_any(@builtin(global_invocation_id) id_1 : vec3<u32>)
 {
-    var _S56 : u32 = id_1.x;
-    if((_S56 >= (debugParams_0.ray_count_0)))
+    var _S58 : u32 = id_1.x;
+    if((_S58 >= (debugParams_0.ray_count_0)))
     {
         return;
     }
-    var out_index_1 : u32 = _S56 * u32(4);
-    var _S57 : f32;
-    if(trace_any_0(debug_ray_0(_S56)))
+    var out_index_1 : u32 = _S58 * u32(4);
+    var _S59 : f32;
+    if(trace_any_0(debug_ray_0(_S58)))
     {
-        _S57 = 1.0f;
+        _S59 = 1.0f;
     }
     else
     {
-        _S57 = 0.0f;
+        _S59 = 0.0f;
     }
-    debugHits_0[out_index_1] = vec4<f32>(_S57, 0.0f, 0.0f, 0.0f);
+    debugHits_0[out_index_1] = vec4<f32>(_S59, 0.0f, 0.0f, 0.0f);
     return;
 }
 

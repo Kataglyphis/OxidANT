@@ -328,7 +328,7 @@ impl ForwardRenderer {
             let instances = prim.instance_buffer.slice(slot.instance_offset()..);
             pass.set_vertex_buffer(1, instances);
             let set = sets.for_winding(slot.clockwise);
-            pass.set_pipeline(set.pick(prim.double_sided, prim.alpha_blend));
+            pass.set_pipeline(set.pick(prim.draws_both_sides(), prim.alpha_blend));
             pass.draw_indexed_indirect(draw_cull.args(), draw_cull.args_offset(0, slot_index));
         }
     }
