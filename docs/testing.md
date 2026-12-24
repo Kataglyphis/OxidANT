@@ -85,6 +85,12 @@ the chain ORT is the backend on Linux and Windows and that tract finds both cats
 ORT's reason and falls back to tract; `model_errors.rs` checks each backend's error, and that
 a model neither loads names both reasons.
 
+`stopped_run.rs` ends runs in flight with `RunStopper`. The next run on the same detector must work.
+Its model is written out by hand in `crates/inference/tests/common/endless.rs`.
+It loops for centuries on a bright frame and answers a dark one at once.
+So no test has to catch a real run in the middle.
+ObservANT and the webcam engine use the same model to test a device change and a stop.
+
 **After the tests, the test step compares the backends on ModelANT's photo.**
 `scripts/linux/check-backend-parity.sh LAUNCHER FIXTURE` runs `kataglyphis_cli onnx-detect`
 on `third_party/ModelANT/contracts/fixtures/two_cats.jpg` with ORT on the CPU provider, with

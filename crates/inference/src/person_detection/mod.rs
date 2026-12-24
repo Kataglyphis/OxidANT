@@ -7,12 +7,14 @@ mod model_utils;
 // Moved to the crate without ORT, tract or environment reads; these paths stay for every caller of the old ones.
 pub use kataglyphis_vision_core::{postprocess, preprocess};
 
+mod stopper;
 mod tract_backend;
 
 pub use devices::{
     engine_device, known_device, ort_devices, probe_devices, probed_devices, DeviceKind,
     DeviceProbe, AUTO,
 };
+pub use stopper::{RunStopped, RunStopper};
 
 #[cfg(any(target_os = "linux", target_os = "android", windows))]
 mod cuda_probe;
@@ -138,6 +140,7 @@ pub struct PersonDetector {
     preprocess: PreprocessMode,
     swap_xy: bool,
     preprocess_buf: Vec<f32>,
+    stopper: RunStopper,
 }
 
 impl PersonDetector {
@@ -158,7 +161,14 @@ impl PersonDetector {
             preprocess,
             swap_xy,
             preprocess_buf: vec![0.0; buf_len],
+            stopper: RunStopper::default(),
         }
+    }
+
+    /// Lets `stopper` end this detector's runs; one stopper may serve several detectors that run one after the other.
+    pub fn stopped_by(mut self, stopper: &RunStopper) -> Self {
+        self.stopper = stopper.clone();
+        self
     }
 
     /// [`Self::with_backend`] with `KATAGLYPHIS_ONNX_BACKEND`.
@@ -369,7 +379,7 @@ impl PersonDetector {
         self.infer_rgba(rgba, width, height, score_threshold, Some(&[0]))
     }
 
-    /// Run detection and keep only the given COCO class ids.
+    /// Run detection and keep only the given COCO class ids; a run that was ended is the error [`RunStopped`].
     /// `None` keeps every class the model emits (e.g. 15 = cat, 16 = dog).
     pub fn infer_rgba(
         &mut self,
@@ -406,6 +416,7 @@ impl PersonDetector {
             &self.preprocess_buf,
             self.input_h,
             self.input_w,
+            &self.stopper,
         )
         .context("Failed to run ONNX model")?;
         drop(running);
@@ -431,10 +442,14 @@ impl PersonDetector {
         input: &[f32],
         input_h: u32,
         input_w: u32,
+        stopper: &RunStopper,
     ) -> Result<(Vec<usize>, Vec<f32>)> {
         match backend {
             Backend::Tract { model } => {
                 use tract_onnx::prelude::*;
+
+                // tract takes no request to end a run.
+                let _ = stopper;
 
                 let shape = [1usize, 3usize, input_h as usize, input_w as usize];
                 let tensor = Tensor::from_shape(&shape, input)?;
@@ -465,12 +480,12 @@ impl PersonDetector {
                 ))
                 .context("Failed to create ORT input tensor")?;
 
-                let outputs = session
-                    .run(ort::inputs![input_tensor])
-                    .context("Failed to run ONNX model (ort)")?;
-
-                let (shape, data) = extract_first_f32_output(&outputs)?;
-                Ok((shape, data))
+                stopper.during(|options| {
+                    let outputs = session
+                        .run_with_options(ort::inputs![input_tensor], options)
+                        .context("Failed to run ONNX model (ort)")?;
+                    extract_first_f32_output(&outputs)
+                })
             }
         }
     }

@@ -33,6 +33,10 @@ pub use kataglyphis_text as text;
 
 #[cfg(desktop)]
 mod detection_history;
+#[cfg(all(test, any(target_os = "linux", windows)))]
+#[path = "../crates/inference/tests/common/endless.rs"]
+#[allow(dead_code)]
+mod endless;
 #[cfg(desktop)]
 mod session_slot;
 #[cfg(desktop)]

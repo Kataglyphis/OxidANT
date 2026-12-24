@@ -139,9 +139,10 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       the JUnit record names the binary and its `ADAPTER:` line the width: loop that binary at `--test-threads 4`
       under `gdb -batch -ex run -ex "thread apply all bt"` and record the stack here.
 
-- [ ] **A model run that hangs cannot be ended** (S, ★). A run in flight for over 20 s shows in `/healthz`, its
-      boxes are dropped and a start in the app gives up after 10 s, but the run itself goes on: nothing calls
-      `RunOptions::terminate`. Leave it until a GPU provider ships; on the CPU no hung run is on record.
+- [ ] **Ending a run is not proven on a GPU** (S, ★). `RunStopper` ends a run between two operators, proven on the
+      CPU provider. DirectML and MIGraphX may join the whole model into one operator; a stop then waits for its end.
+      Done when `stopped_run.rs`'s real-model test has run on `directml` and on an AMD or NVIDIA package, with the
+      time from stop to end noted in `docs/observant.md`.
 
 - [b] **CUDA still loads the old way; move it to the plugin row when the hub publishes its new NVIDIA image** (S, ★★).
       Owner, 2026-11-12: only AMD now. The hub's contract (`docs/consumer-image-contract.md`, *The CUDA plugin EP*)

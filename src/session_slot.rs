@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-/// How long a start waits for the session before; a model run that hangs holds its camera for good.
+/// How long a start waits for the session before; a model run stuck inside one operator holds its camera for good.
 const RETIRE_PATIENCE: Duration = Duration::from_secs(10);
 
 /// A session whose drop waits for its threads and devices.

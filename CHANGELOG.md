@@ -13,6 +13,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, a model run can be ended)
+
+- `RunStopper` ends the ONNX Runtime run in flight of the detector it was given to
+  (`PersonDetector::stopped_by`), through `RunOptions::terminate`. The run fails with `RunStopped`; the next one works.
+- **ObservANT**: a device picked on the page ends the run on the old one, so a run that hangs no longer keeps the new
+  device from loading. A stop of the service ends the run instead of waiting for it.
+- **The app's webcam session**: a stop ends the run in flight, so the camera is free sooner. The result is lost.
+- A run stuck inside one operator still cannot be ended, nor can one on tract.
+
 ### Changed (2026-12-24, ObservANT's status in parts)
 
 - `status.rs` held 35 fields in one struct. The page's settings, the model, the visits, the files kept per arrival and
