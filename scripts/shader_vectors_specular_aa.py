@@ -20,7 +20,7 @@ def specular_aa_cases() -> list[tuple[str, Values]]:
     draw = Draw(103)
     rows += [(f"seeded pixel {index}", {
         "roughness": [draw.num(0.05, 1.0)], "across": draw.nums(-0.3, 0.3), "down": draw.nums(-0.3, 0.3),
-    }) for index in range(5)]
+    }) for index in range(8)]
     return merged(base, rows)
 
 

@@ -21,6 +21,9 @@
     {"name": "seeded pixel 1", "inputs": {"roughness": [0.16582353], "across": [-0.07066402, 0.23382169, 0.22329018], "down": [-0.22878657, -0.2506596, -0.16650836]}, "outputs": {"roughness_over_pixel": [0.59692980227]}},
     {"name": "seeded pixel 2", "inputs": {"roughness": [0.83668655], "across": [-0.2851653, -0.16489029, -0.23565795], "down": [-0.22341706, 0.014054991, -0.18994096]}, "outputs": {"roughness_over_pixel": [0.885625910578]}},
     {"name": "seeded pixel 3", "inputs": {"roughness": [0.43897116], "across": [0.13991146, 0.13379732, -0.05097745], "down": [0.1716809, 0.04350451, 0.1961761]}, "outputs": {"roughness_over_pixel": [0.550883237162]}},
-    {"name": "seeded pixel 4", "inputs": {"roughness": [0.28643778], "across": [-0.07852585, 0.048200995, 0.26753634], "down": [0.07100396, -0.015178505, -0.14942506]}, "outputs": {"roughness_over_pixel": [0.496082629033]}}
+    {"name": "seeded pixel 4", "inputs": {"roughness": [0.28643778], "across": [-0.07852585, 0.048200995, 0.26753634], "down": [0.07100396, -0.015178505, -0.14942506]}, "outputs": {"roughness_over_pixel": [0.496082629033]}},
+    {"name": "seeded pixel 5", "inputs": {"roughness": [0.31726703], "across": [-0.17052798, 0.2918187, 0.23195119], "down": [0.23673722, 0.017141337, 0.1250307]}, "outputs": {"roughness_over_pixel": [0.600620871649]}},
+    {"name": "seeded pixel 6", "inputs": {"roughness": [0.33166468], "across": [-0.011057703, -0.21267512, -0.04791594], "down": [-0.14837798, -0.24001397, 0.25166646]}, "outputs": {"roughness_over_pixel": [0.572473338729]}},
+    {"name": "seeded pixel 7", "inputs": {"roughness": [0.1418492], "across": [0.18775874, 0.11974743, -0.24596736], "down": [-0.008908369, 0.29751858, 0.29211742]}, "outputs": {"roughness_over_pixel": [0.614312829412]}}
   ]
 }
