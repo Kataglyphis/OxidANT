@@ -13,6 +13,17 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, scene tools)
+
+- **A click on the picture picks a part of the model.** A box marks it, and three arrows and three rings on it move and
+  turn the whole model. A click beside the model takes them away again.
+- **The settings can be taken back and made again**, up to 200 steps: Edit menu, Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z. All of
+  one drag is one step. The camera, a playing clip and Auto's render scale are no steps, and a load starts anew.
+- Picking works without the GPU, on what the CPU knows of the geometry, in the pose on screen (`kataglyphis_assets::pick`).
+  A hole that a texture cuts counts as its surface.
+- `kataglyphis_render_core` holds the rest: `scene_tools`, `gizmo`, `screen_view`, `ray` and `history`. The bridge hands
+  the C++ engine the same through `scene_tools` and `GltfModel::picker`.
+
 ### Fixed (2026-12-24, a GTK test that hung)
 
 - `gtk_window_keeps_bus_watch_until_session_shutdown` could wait for ever and take a CI job's 150 minutes with it. It

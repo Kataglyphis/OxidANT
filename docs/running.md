@@ -300,6 +300,11 @@ shows. `headless_render --debug-view NAME` writes the same picture to a file.
 The profiler's Memory tab shows what this renderer holds on the GPU, as wgpu's allocator reports it on Vulkan
 and Direct3D 12, and the largest labels. "Pass targets" are the textures that a frame's passes share. wgpu tells neither
 the card's size nor what other programs hold. A browser and Metal report nothing, so there only the pass targets show.
+A click on the scene picks a part of the model. A box marks it, with three arrows and three rings in the middle. They move
+and turn the whole model along the world's axes. A drag beside them still turns the camera. A click beside the model
+hides them. The Edit menu takes changes of the settings back and makes them again, with Ctrl+Z and Ctrl+Y. The camera
+is no such change, and loading a scene starts the list anew.
+
 "Save this view" in the Camera tab keeps the camera, the sun and the render mode. The file is `views/<scene>.json` below
 the working directory. In a browser it is the page's storage. A row shows its view again. "Fly through" moves the camera
 from view to view, and moving it yourself ends the flight. You may edit the file: rename a view, or leave out its sun or

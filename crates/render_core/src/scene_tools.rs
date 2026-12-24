@@ -1,7 +1,7 @@
 //! What the pointer does over the scene besides the camera: a click picks a part of the model, and handles on that part
 //! move and turn the model. The editor of either renderer says where the pointer is and draws the lines.
 
-use glam::{Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 
 use crate::gizmo::{Gizmo, Handle, Placed};
 use crate::model_transform::ModelTransform;
@@ -31,6 +31,14 @@ pub struct PickedPart {
     pub corners: [Vec3; 8],
     /// Where the handles sit, in the model's own space.
     pub pivot: Vec3,
+}
+
+impl PickedPart {
+    /// Where the handles of a part with these `corners` sit while `root` places the model.
+    pub fn pivot_of(corners: &[Vec3; 8], root: Mat4) -> Vec3 {
+        let middle = 0.5 * (corners[0] + corners[7]);
+        root.inverse().transform_point3(middle)
+    }
 }
 
 /// What a line shows, from which an editor takes its colour and width.
@@ -211,6 +219,15 @@ mod tests {
         let moved = last.moved.expect("the last step counts too");
         assert!(moved.position.y > 0.0 && moved.position.x.abs() < 1e-5);
         assert_eq!((last.pick, last.holds_pointer), (None, false));
+    }
+
+    #[test]
+    fn the_handles_sit_in_the_middle_of_the_box_wherever_the_model_stands() {
+        let root = Mat4::from_rotation_y(0.7) * Mat4::from_translation(Vec3::new(1.0, 2.0, 3.0));
+        let middle = Vec3::new(-2.0, 0.5, 4.0);
+        let corners = part().corners.map(|c| root.transform_point3(c + middle));
+        let pivot = PickedPart::pivot_of(&corners, root);
+        assert!(pivot.abs_diff_eq(middle, 1e-5), "{pivot}");
     }
 
     #[test]

@@ -3,7 +3,7 @@
 use glam::{Mat4, Vec3};
 
 /// `toward` need not be a unit vector: every distance counts in its lengths, so a moved ray keeps its distances.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Ray {
     pub origin: Vec3,
     pub toward: Vec3,

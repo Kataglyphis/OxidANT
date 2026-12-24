@@ -15,7 +15,7 @@ use crate::ui::editor::RendererSettings;
 #[derive(Default)]
 pub(super) struct SceneTools {
     parts: PickModel,
-    /// The part, and the model-space middle of its box when it was picked.
+    /// The part, and where its handles sit.
     picked: Option<(Picked, Vec3)>,
     pub(super) history: History<RendererSettings>,
 }
@@ -36,9 +36,8 @@ impl SceneTools {
             .nearest(ray, |part| renderer.pick_pose(part))
             .and_then(|picked| {
                 let corners = self.corners(picked, renderer)?;
-                let middle = 0.5 * (corners[0] + corners[7]);
-                let root = renderer.placed_root().inverse();
-                Some((picked, root.transform_point3(middle)))
+                let pivot = PickedPart::pivot_of(&corners, renderer.placed_root());
+                Some((picked, pivot))
             });
     }
 
