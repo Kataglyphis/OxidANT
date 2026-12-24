@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-24, DNNL must run on amd64)
+
+- `check-backend-parity.sh` and `cpu_accelerators.rs` fail when DNNL is unavailable on amd64 Linux, whose image ships
+  `libdnnl.so.3` since 2026-12-23. A lost library passed before. Off amd64 DNNL stays `ProviderUnavailable`.
+- `cpu_accelerators.rs` holds XNNPACK's and DNNL's boxes against the CPU provider's, by the script's limits.
+
 ### Added (2026-12-24, choose what the model runs on)
 
 - **Each graphics card is a device of its own.** `inference_devices()` lists the plain name for the default card and

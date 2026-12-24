@@ -91,9 +91,9 @@ on `third_party/ModelANT/contracts/fixtures/two_cats.jpg` with ORT on the CPU pr
 `--tract`, with `KATAGLYPHIS_ORT_DEVICE=xnnpack` and with `dnnl`, and compares each against the
 ORT CPU result with the hub's `third_party/ANTfrastructure/shared/python/compare_detector_parity.py` (IoU at least 0.90,
 score difference at most 0.05). Each ORT run's profile must name its provider through the hub's
-`verify_ort_profile.py`, so an XNNPACK request that ran on the CPU provider fails. A DNNL run may
-fail only with `ProviderUnavailable: DnnlExecutionProvider` (arm64; an x86_64 `:latest` runs it).
-`crates/inference/tests/cpu_accelerators.rs` checks the same providers in-process, on Windows x86_64 too, and that a missing GPU provider is `ProviderUnavailable`. `plugin_ep.rs` runs AMD's
+`verify_ort_profile.py`, so an XNNPACK request that ran on the CPU provider fails. DNNL must run on x86_64,
+whose `:latest` ships `libdnnl.so.3`; elsewhere it may fail, but only with `ProviderUnavailable: DnnlExecutionProvider`.
+`crates/inference/tests/cpu_accelerators.rs` checks the same in-process, and that a missing GPU provider is `ProviderUnavailable`. On Windows x86_64 it asks DNNL to run only where `dnnl.dll` lies beside ONNX Runtime. `plugin_ep.rs` runs AMD's
 plugin path where it cannot run, against the image's ONNX Runtime: no module, a file that does
 not load, and (on arm64, with Qualcomm's module as the stand-in) a module that registers and
 lists no device. Each makes a named `migraphx` fail with `ProviderUnavailable: MIGraphX` and

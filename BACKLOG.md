@@ -174,11 +174,6 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       this test, not a shipped riscv64 binary. Real silicon is untested, and the guard theory has no
       patched-build proof yet.
 
-- [ ] **Require DNNL on amd64** (S). `:latest` of 2026-12-23 ships `libdnnl.so.3` beside the chain ORT, and
-      `cpu_accelerators.rs` runs the real model on it. A lost library would still pass: the test and
-      `check-backend-parity.sh` accept `ProviderUnavailable` on every architecture. Done when both require DNNL to run
-      and match the CPU provider on amd64 and `test-check-backend-parity.sh` with `FAKE_DNNL=unavailable` fails there.
-
 - [b] **A push type-checks Rust for the host target only** (L, ★★). Audit 2026-11-12: the
       `fmt-clippy` step lints the host target, and no workflow or step calls
       `scripts/linux/clippy-windows.sh`. Code that fails on Windows alone is first compiled when
