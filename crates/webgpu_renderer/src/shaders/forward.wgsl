@@ -1735,11 +1735,12 @@ struct MaterialSample_0
 
 fn sample_material_0( In_2 : VsOut_0,  isFrontFace_0 : bool) -> MaterialSample_0
 {
-    var mrSample_0 : vec4<f32> = (textureSample((metalRoughTex_0), (metalRoughSampler_0), (metallic_roughness_uv_0(In_2.uv_9, In_2.uv1_1))));
-    var normalSample_0 : vec4<f32> = (textureSample((normalTex_0), (normalSampler_0), (normal_uv_0(In_2.uv_9, In_2.uv1_1))));
-    var emissiveSample_0 : vec4<f32> = (textureSample((emissiveTex_0), (emissiveSampler_0), (emissive_uv_0(In_2.uv_9, In_2.uv1_1))));
-    var occlusionSample_0 : vec4<f32> = (textureSample((occlusionTex_0), (occlusionSampler_0), (occlusion_uv_0(In_2.uv_9, In_2.uv1_1))));
-    var albedo_4 : vec4<f32> = prim_0.base_color_0 * (textureSample((baseColorTex_0), (baseColorSampler_0), (base_color_uv_0(In_2.uv_9, In_2.uv1_1)))) * In_2.vertexColor_0;
+    var bias_0 : f32 = frame_0.ambient_occlusion_0.w;
+    var mrSample_0 : vec4<f32> = (textureSampleBias((metalRoughTex_0), (metalRoughSampler_0), (metallic_roughness_uv_0(In_2.uv_9, In_2.uv1_1)), (bias_0)));
+    var normalSample_0 : vec4<f32> = (textureSampleBias((normalTex_0), (normalSampler_0), (normal_uv_0(In_2.uv_9, In_2.uv1_1)), (bias_0)));
+    var emissiveSample_0 : vec4<f32> = (textureSampleBias((emissiveTex_0), (emissiveSampler_0), (emissive_uv_0(In_2.uv_9, In_2.uv1_1)), (bias_0)));
+    var occlusionSample_0 : vec4<f32> = (textureSampleBias((occlusionTex_0), (occlusionSampler_0), (occlusion_uv_0(In_2.uv_9, In_2.uv1_1)), (bias_0)));
+    var albedo_4 : vec4<f32> = prim_0.base_color_0 * (textureSampleBias((baseColorTex_0), (baseColorSampler_0), (base_color_uv_0(In_2.uv_9, In_2.uv1_1)), (bias_0))) * In_2.vertexColor_0;
     var m_2 : MaterialSample_0;
     m_2.alpha_4 = albedo_4.w;
     m_2.surface_0.position_8 = In_2.worldPosition_0;
@@ -2473,7 +2474,7 @@ struct pixelInput_2
 @fragment
 fn fs_depth_prepass( _S170 : pixelInput_2, @builtin(position) svPosition_2 : vec4<f32>)
 {
-    if(alpha_masked_out_0(prim_alpha_mode_0(), prim_0.base_color_0.w * (textureSample((baseColorTex_0), (baseColorSampler_0), (base_color_uv_0(_S170.uv_22, _S170.uv1_12)))).w * _S170.vertexColor_2.w, prim_0.emissive_factor_0.w))
+    if(alpha_masked_out_0(prim_alpha_mode_0(), prim_0.base_color_0.w * (textureSampleBias((baseColorTex_0), (baseColorSampler_0), (base_color_uv_0(_S170.uv_22, _S170.uv1_12)), (frame_0.ambient_occlusion_0.w))).w * _S170.vertexColor_2.w, prim_0.emissive_factor_0.w))
     {
         discard;
     }

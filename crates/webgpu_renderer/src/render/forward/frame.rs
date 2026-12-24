@@ -230,7 +230,7 @@ impl ForwardRenderer {
         let aspect = width as f32 / height as f32;
         let view = camera.view();
         let lens = camera.projection(aspect);
-        let projection = self.begin_temporal(view, lens, ((width, height), output));
+        let projection = self.begin_temporal(view, lens, ((width, height), self.targets.output_size));
         let view_proj = projection * view;
         let frustum = Frustum::from_view_proj(&view_proj);
         let sun = view.transform_vector3(self.light_dir_ambient.truncate());

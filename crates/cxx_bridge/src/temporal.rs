@@ -68,7 +68,9 @@ impl TemporalView {
             || {
                 let [view, projection] =
                     [camera.view, camera.projection].map(|m| Mat4::from_cols_array(&m));
-                self.view.begin(view, projection, sizes(&camera)).to_cols_array()
+                self.view
+                    .begin(view, projection, sizes(&camera))
+                    .to_cols_array()
             },
             unmoved_on_panic(camera.projection),
         )

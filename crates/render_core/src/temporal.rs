@@ -124,7 +124,10 @@ impl TemporalView {
             self.restart();
             return Resolve::default();
         };
-        let last = self.last.replace(now).filter(|last| last.picture == now.picture);
+        let last = self
+            .last
+            .replace(now)
+            .filter(|last| last.picture == now.picture);
         let still = last == Some(now);
         let same = still && unchanged;
         let held = same && self.unsettled == 0;
