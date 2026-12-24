@@ -205,8 +205,8 @@ fn a_box_is_whole_before_the_scene_and_faint_behind_it() {
             }
         };
         check(edge(max.x, max.z), MESH, "the free edge");
-        // The card's own edge, which must not flicker through the box's.
-        check(edge(max.x, min.z), MESH, "the edge on the card's");
+        // The card's own edge, which must not flicker through the scene's box, whose edge this is too.
+        check(edge(max.x, min.z), WHITE, "the edge on the card's");
         check(edge(min.x, max.z), faint(MESH), "the edge behind the wall");
         check(edge(max.x, 1.0), WHITE, "the scene's");
         for point in along(edge(min.x, max.z).0, edge(min.x, max.z).1) {
