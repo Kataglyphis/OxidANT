@@ -6,6 +6,7 @@ use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::hdr_display::HdrSettings;
 use kataglyphis_render_core::sun::SunSettings;
+use kataglyphis_render_core::views::View;
 
 use crate::adapter::{self, AdapterClass, AdapterHint, AdapterIdentity};
 use crate::context::GpuContext;
@@ -306,6 +307,10 @@ pub struct SceneStatus<'a> {
     pub notice: Option<&'a Notice>,
     /// The loaded scene's credit, `asset.copyright` else its `ATTRIBUTION.txt`, which CC BY asks to show.
     pub credit: Option<&'a str>,
+    /// The scene's saved views, in the order a flight visits them.
+    pub views: &'a [View],
+    /// The camera flies through them.
+    pub flying: bool,
 }
 
 impl SceneStatus<'static> {
@@ -318,6 +323,8 @@ impl SceneStatus<'static> {
             loading: None,
             notice: None,
             credit: None,
+            views: &[],
+            flying: false,
         }
     }
 }

@@ -163,7 +163,7 @@ impl StudioApp {
             frames: &self.frames,
             device: &self.device,
             model: self.model.as_ref(),
-            scene: self.scene.status(),
+            scene: self.scene.status(&self.views),
             caps: self.caps,
             surface_px,
         };
@@ -187,6 +187,10 @@ impl StudioApp {
                 EditorAction::LoadModel(row) => self.open_entry(row),
                 // A frame the user asked for is an interaction: frame_scene ends the idle spin.
                 EditorAction::FrameScene => self.frame_scene(),
+                EditorAction::SaveView => self.save_view(),
+                EditorAction::ShowView(row) => self.show_saved_view(row),
+                EditorAction::RemoveView(row) => self.remove_view(row),
+                EditorAction::ToggleFlight => self.toggle_flight(),
                 EditorAction::Quit => signals.push(AppSignal::Quit),
                 EditorAction::Screenshot => signals.push(AppSignal::Screenshot),
                 EditorAction::SaveHdr => signals.push(AppSignal::SaveHdr),
@@ -230,6 +234,7 @@ impl StudioApp {
         if self.fly.is_engaged() || self.renderer.render_mode == RenderMode::PathTraced {
             self.controller.auto_orbit = false;
         }
+        self.advance_flight(now_s);
         self.fly.advance(&mut self.camera, step_s);
         if self.controller.auto_orbit {
             self.camera.yaw_deg = auto_orbit_yaw(self.home.yaw_deg, elapsed_s);

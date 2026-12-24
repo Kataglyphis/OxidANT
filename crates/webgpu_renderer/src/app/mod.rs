@@ -9,6 +9,7 @@ pub mod library;
 pub mod loader;
 pub mod scene_meta;
 mod scenes;
+pub mod views;
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) mod web;
 
@@ -100,6 +101,7 @@ pub struct StudioApp {
     /// The profiler's Memory tab, read only while it is open.
     memory: MemoryMeter,
     scene: scenes::SceneState,
+    views: views::SceneViews,
 }
 
 impl StudioApp {
@@ -165,6 +167,7 @@ impl StudioApp {
             frames: FrameHistory::default(),
             lost_reported: false,
             scene: scenes::SceneState::new(home.clone()),
+            views: views::SceneViews::default(),
             home,
             caps,
             format,

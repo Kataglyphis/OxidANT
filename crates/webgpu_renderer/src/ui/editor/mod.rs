@@ -141,6 +141,13 @@ pub enum EditorAction {
     LoadModel(usize),
     /// Back to the loaded scene's start view, with clip planes and fly speed for its size.
     FrameScene,
+    /// Save the camera, the sun and the mode as another view of the scene.
+    SaveView,
+    /// Show this row of [`SceneStatus::views`].
+    ShowView(usize),
+    RemoveView(usize),
+    /// Start the flight through the views, or end the one there is.
+    ToggleFlight,
     /// Restart the viewer on this row of [`DeviceInfo::adapters`].
     UseAdapter(usize),
 }
