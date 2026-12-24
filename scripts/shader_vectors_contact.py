@@ -1,7 +1,17 @@
 """contact_shadow's cases and evaluation for generate-shader-vectors.py."""
 import shader_model as sm
 import shader_model_contact as sc
-from shader_vector_format import SMOOTH, Draw, Module, Values, flat, merged, one, out, ports
+from shader_vector_format import (
+    SMOOTH,
+    Draw,
+    Module,
+    Values,
+    flat,
+    merged,
+    one,
+    out,
+    ports,
+)
 
 
 def one_caster(i: Values, along: sm.Real) -> sm.Real:
