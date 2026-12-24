@@ -943,6 +943,157 @@ mod tests {
         output.set_state(gst::State::Null).unwrap();
         assert!(matches!(ended, Ok(Ended::Done)), "{ended:?}");
         assert!(at.elapsed() < Duration::from_secs(5), "{:?}", at.elapsed());
+        assert!(at.elapsed() >= timing.reprobe_every, "{:?}", at.elapsed());
+    }
+
+    /// Only a scaler that costs nothing changes the capture's size, so any other source turns while it runs.
+    #[test]
+    fn a_turn_that_keeps_the_capture_size_does_not_restart_the_capture() {
+        let config = Config {
+            camera: "test".into(),
+            width: 64,
+            height: 48,
+            ..Config::default()
+        };
+        let (worker, _sink, output) = unstarted(config, None, Timing::default());
+        let (status, shutdown) = (worker.status.clone(), worker.shutdown.clone());
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let (ended, went_on) = thread::scope(|scope| {
+            let turn = scope.spawn(move || {
+                let frames_after = |frames: u64| {
+                    let wanted = status.counters().0 + frames;
+                    while status.counters().0 < wanted && Instant::now() < deadline {
+                        thread::sleep(Duration::from_millis(10));
+                    }
+                    status.counters().0 >= wanted
+                };
+                assert!(frames_after(3), "the capture never began");
+                status.set_rotation(90).unwrap();
+                let went_on = frames_after(5);
+                shutdown.store(true, Ordering::Relaxed);
+                went_on
+            });
+            let found = camera::probe(&Choice::Test);
+            let plan = Plan::Test(None);
+            let ended = worker.capture(&plan, &found, &Boxes::default(), None, Some(deadline));
+            (ended, turn.join().unwrap())
+        });
+        output.set_state(gst::State::Null).unwrap();
+        assert!(matches!(ended, Ok(Ended::Done)), "{ended:?}");
+        assert!(went_on, "no frame came after the turn");
+    }
+
+    /// Each kind of webcam gets the elements that make raw pictures of what it sends.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_webcams_source_filters_for_what_it_sends_and_decodes_mjpeg() {
+        if !crate::gst_has(&["v4l2src", "jpegdec"]) {
+            return;
+        }
+        let built = |factory: &str, mjpeg: bool| {
+            let mut probe = camera::Probe::default();
+            probe.devices.push(camera::DeviceInfo {
+                factory: factory.into(),
+                ..Default::default()
+            });
+            let devices = vec![camera::webcam::listed("image/jpeg; video/x-raw")];
+            let found = Found { probe, devices };
+            let plan = Plan::Device { index: 0, mjpeg };
+            let source = Source::build(&plan, &found, &Config::default(), (640, 480)).unwrap();
+            let describe = |element: &gst::Element| {
+                let caps = element.find_property("caps");
+                let caps = caps.map(|_| element.property::<gst::Caps>("caps"));
+                let name = element.factory().unwrap().name().to_string();
+                caps.map_or(name, |caps| caps.structure(0).unwrap().name().to_string())
+            };
+            source.elements.iter().map(describe).collect::<Vec<_>>()
+        };
+        let mjpeg = ["v4l2src", "image/jpeg", "jpegdec"];
+        assert_eq!(built("v4l2src", true), mjpeg);
+        assert_eq!(built("v4l2src", false), ["v4l2src", "video/x-raw"]);
+        assert_eq!(built(LIBCAMERA_SOURCE, false), ["v4l2src", "video/x-raw"]);
+        assert_eq!(built("mfvideosrc", false), ["v4l2src"]);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn dropping_the_rpicam_process_ends_and_reaps_it() {
+        let child = std::process::Command::new("sh")
+            .args(["-c", "exec sleep 60"])
+            .spawn()
+            .unwrap();
+        let process = std::path::Path::new("/proc").join(child.id().to_string());
+        assert!(process.exists());
+        drop(RpicamProcess {
+            child,
+            stdout: None,
+        });
+        assert!(!process.exists(), "rpicam-vid would keep the camera");
+    }
+
+    #[test]
+    fn a_frame_goes_to_the_model_once_and_only_when_the_pacer_wants_it() {
+        let status = Arc::new(Status::new("Cam", true, 64, 48));
+        let worker = idle_worker(Privacy::Off, &status);
+        let frame = gst::Buffer::from_mut_slice(vec![128u8; frame::size(64, 48)]);
+        let sample = gst::Sample::builder().buffer(&frame).build();
+        let (frames, sent) = mpsc::sync_channel::<Look>(1);
+        let feed = Feed {
+            frames,
+            stopper: RunStopper::default(),
+        };
+        // One look a minute: the first frame is wanted, the next one is not.
+        let mut pacer = Pacer::new(1.0 / 60.0, 1.0 / 120.0, Instant::now());
+        for wanted in [true, false] {
+            let boxes = Boxes::default();
+            worker
+                .push(&sample, &boxes, Some(&feed), &mut pacer)
+                .unwrap();
+            assert_eq!(sent.try_recv().is_ok(), wanted);
+        }
+    }
+
+    /// The endless model answers a black frame at once, with one cat of score 0.9.
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn a_run_counts_from_the_score_on_and_the_recording_keeps_what_lies_below() {
+        let dir = tempfile::tempdir().unwrap();
+        let model = crate::endless::endless_model(dir.path());
+        let recording = dir.path().join("runs.jsonl");
+        let config = Config {
+            width: 64,
+            height: 48,
+            record_scenario: Some(recording.clone()),
+            ..Config::default()
+        };
+        let status = Arc::new(Status::new("test", true, 64, 48));
+        let detector = PersonDetector::on_device(model.to_str().unwrap(), "cpu").unwrap();
+        let boxes = Boxes::default();
+        let (feed, thread) =
+            spawn_inference(detector, &config, boxes, status.clone(), None, None).unwrap();
+        let black = [vec![16u8; 64 * 48], vec![128; 64 * 48 / 2]].concat();
+        let run_at = |score: f32| {
+            let update = crate::status::Settings {
+                score: Some(score),
+                ..Default::default()
+            };
+            status.apply(update).unwrap();
+            let runs = status.counters().1;
+            feed.frames.send((black.clone(), None)).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while status.counters().1 == runs {
+                assert!(Instant::now() < deadline, "the run never ended");
+                thread::sleep(Duration::from_millis(5));
+            }
+            status.anything_seen()
+        };
+        assert!(!run_at(0.95), "a hit below the score");
+        assert!(run_at(0.85), "no hit above the score");
+        feed.close(thread).unwrap();
+        let text = std::fs::read_to_string(recording).unwrap();
+        let recorded = scenario::Scenario::parse(&text).unwrap();
+        let boxes: Vec<usize> = recorded.frames.iter().map(|f| f.boxes.len()).collect();
+        assert_eq!(boxes, [1, 1]);
     }
 
     /// Whether `plan` sends the model a frame within its first ten, after a run that saw a cat or did not.
