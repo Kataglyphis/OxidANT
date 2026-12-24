@@ -36,6 +36,35 @@ float gtao_slope(float2 before, float center, float2 after, float tolerance)
     return ahead < behind ? after.x - center : center - before.x;
 }
 
+// The depth around a pixel; each pass reads its own.
+interface IGtaoDepth
+{
+    // GTAO_NO_TEXEL outside the image.
+    float depth(int2 texel);
+    // Where the texel's centre lies at `depth`.
+    float3 position(int2 texel, float depth);
+};
+
+float gtao_depth_slope<T : IGtaoDepth>(T texels, int2 texel, int2 step, float depth, float tolerance)
+{
+    float2 before = float2(texels.depth(texel - step), texels.depth(texel - 2 * step));
+    float2 after = float2(texels.depth(texel + step), texels.depth(texel + 2 * step));
+    return gtao_slope(before, depth, after, tolerance);
+}
+
+// The unit normal, towards `eye`, of the surface that the texel shows at `p`, from the neighbours that lie on it.
+float3 gtao_normal<T : IGtaoDepth>(T texels, int2 texel, float depth, float nearness, float3 p, float3 eye)
+{
+    int2 right = int2(1, 0);
+    int2 down = int2(0, 1);
+    float tolerance = GTAO_SURFACE_TOLERANCE * nearness;
+    float3 across = texels.position(texel + right, depth + gtao_depth_slope(texels, texel, right, depth, tolerance)) - p;
+    float3 along = texels.position(texel + down, depth + gtao_depth_slope(texels, texel, down, depth, tolerance)) - p;
+    float3 n = normalize(cross(across, along));
+    // Whichever way the target's rows run.
+    return dot(n, p - eye) > 0.0 ? -n : n;
+}
+
 // A plane through the view vector. Its other side is the same slice with `normal.y` turned round.
 struct GtaoSlice
 {

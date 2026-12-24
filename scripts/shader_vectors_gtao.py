@@ -19,6 +19,9 @@ from shader_vector_format import (
     word,
 )
 
+# The differences of neighbouring depths, which magnify a rounding.
+REBUILT = (1e-4, 1e-4)
+
 
 def two_walls(near: sm.Real, edge: int, x: int, y: int) -> tuple[sm.Real, sm.Real]:
     """gtao_test.slang's TwoWalls: a wall at `near`, and from column `edge` on one twice as far away."""
@@ -31,6 +34,10 @@ def floor_side(i: Values, distance: sm.Real) -> sm.Vec:
     inside = past.v > 0.0 and one(i, "girth").v > 0.0 and sm.below(past, one(i, "girth"), "the body's far side")
     return sm.Vec(one(i, "height") * past / (past + 0.25 * fade), sm.saturate(1.0 - past / fade),
                   *(i["body"] if inside else (-1.0, 0.0)))
+
+
+def lined_position(x: int, y: int, depth: sm.Real) -> sm.Vec:
+    return sm.Vec(0.02 * sm.Real(float(x)), -0.02 * sm.Real(float(y)), -1.0) / depth
 
 
 def evaluate_gtao(i: Values) -> dict[str, list[float]]:
@@ -47,10 +54,19 @@ def evaluate_gtao(i: Values) -> dict[str, list[float]]:
     second = [sg.step(*walked) for walked in zip(first, sides, nexts, strict=True)]
     texel, pixel, size = ([int(c) for c in i[name]] for name in ("texel", "pixel", "size"))
     near = sg.nearness(one(i, "depth"), one(i, "infinity"))
+    center = one(i, "center")
+
+    def lined(x: int, y: int) -> sm.Real:
+        """gtao_test.slang's LinedDepth."""
+        row = [*reversed(i["before"]), i["center"][0], *i["after"]]
+        return sm.Real(row[x - pixel[0] + 2]) + 0.002 * sm.Real(float(y - pixel[1]))
+
     return {
         "gtao_site": [float(c) for c in sg.site([c // 2 for c in pixel], [c - 1 for c in size])],
         "gtao_slope": flat(sg.slope(
             sm.Vec(*i["before"]), one(i, "center"), sm.Vec(*i["after"]), one(i, "tolerance"))),
+        "gtao_depth_slope": flat(*(sg.depth_slope(lined, pixel, step, center, one(i, "tolerance")) for step in ((1, 0), (0, 1)))),
+        "gtao_normal": flat(sg.surface_normal(lined, lined_position, pixel, center, center, sm.Vec(0.0, 0.0, 0.0))),
         "gtao_slice.tangent": flat(tangent),
         "gtao_slice.normal": flat(normal),
         "gtao_falloff": flat(sg.falloff(sg.length(offset), radius)),
@@ -210,7 +226,8 @@ MODULES = [
     Module("gtao", ports("to_eye:3 normal:3 direction:3 offset:3 radius rises:2 shares:2 next:2 next_shares:2 "
                          "fronts:2 unders:2 body:2 cosine pixel:2/u32 texel:2/i32 size:2/i32 before:2 center after:2 "
                          "tolerance depth infinity expected edge/i32 foot fade height girth reach shift"), [
-        out("gtao_site", 2), out("gtao_slope", 1, SMOOTH), out("gtao_slice.tangent", 3, SMOOTH),
+        out("gtao_site", 2), out("gtao_slope", 1, SMOOTH), out("gtao_depth_slope", 2, SMOOTH), out("gtao_normal", 3, REBUILT),
+        out("gtao_slice.tangent", 3, SMOOTH),
         out("gtao_slice.normal", 2, SMOOTH), out("gtao_falloff", 1, SMOOTH), out("gtao_rise", 4, SMOOTH),
         out("gtao_horizon", 2, CHAINED), out("gtao_arc", 1, SMOOTH), out("gtao_visible", 2, CHAINED),
         out("gtao_walk.left", 2, CHAINED), out("gtao_walk.hidden", 2, SMOOTH), out("gtao_walk.fronts", 2, SMOOTH),

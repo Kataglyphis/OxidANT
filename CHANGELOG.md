@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, traced shadows and AO for a raster frame)
+
+- `common/traced_occlusion.slang` casts a pixel's rays to the sun's disk and into the sky, joins what they find with the last
+  frame's and packs both shares. `tracer/occlusion_passes.slang` steadies them with the denoiser. The C++ engine's deferred
+  path draws with both; this renderer has no pass for them yet.
+- `gtao_normal`, `gtao_depth_slope` and `cosine_direction` are functions of their modules now, and `denoise_begun` takes how
+  many samples a pixel may keep. No picture changes.
+
 ### Added (2026-12-24, HDR output)
 
 - **The studio shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with

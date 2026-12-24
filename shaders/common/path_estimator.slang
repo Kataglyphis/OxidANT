@@ -94,6 +94,16 @@ void orthonormal_basis(float3 n, out float3 t, out float3 b)
     b = float3(c, s + n.y * n.y * a, -n.y);
 }
 
+// Cosine-weighted, not unit: a random unit-sphere point around the normal tip (RTIOW 8.5); landing on -n leaves n.
+float3 cosine_direction(float3 n, float2 u)
+{
+    float theta = 2.0 * PI * u.x;
+    float z = 2.0 * u.y - 1.0;
+    float r = sqrt(max(1.0 - z * z, 0.0));
+    float3 direction = n + float3(r * cos(theta), r * sin(theta), z);
+    return dot(direction, direction) < 1e-8 ? n : direction;
+}
+
 // A GGX microfacet normal visible from v (Heitz 2018), in the frame where n is +z; alpha is distribution_ggx's.
 float3 sample_ggx_visible_normal(float3 v, float alpha, float2 u)
 {
@@ -161,14 +171,7 @@ Bounce sample_bounce(float3 n, float3 face_normal, float3 v, float3 albedo, floa
         direction = reflect(-v, h.x * t + h.y * b + h.z * n);
     }
     else
-    {
-        // Cosine-weighted: a random unit-sphere point around the normal tip (RTIOW 8.5); landing on -n leaves n.
-        float theta = 2.0 * PI * u.x;
-        float z = 2.0 * u.y - 1.0;
-        float r = sqrt(max(1.0 - z * z, 0.0));
-        direction = n + float3(r * cos(theta), r * sin(theta), z);
-        direction = dot(direction, direction) < 1e-8 ? n : direction;
-    }
+        direction = cosine_direction(n, u);
     Bounce o;
     o.direction = normalize(direction);
     o.weight = float3(0.0);

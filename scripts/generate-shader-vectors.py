@@ -36,6 +36,7 @@ import shader_vectors_specular_aa
 import shader_vectors_sun
 import shader_vectors_temporal
 import shader_vectors_tiles
+import shader_vectors_traced_occlusion
 from shader_vector_format import (
     CHAINED,
     SMOOTH,
@@ -225,6 +226,7 @@ def evaluate_path_estimator(i: Values) -> dict[str, list[float]]:
         "russian_roulette_survives.dimension": flat(roulette_rng.dimension),
         "orthonormal_basis.t": flat(t),
         "orthonormal_basis.b": flat(b),
+        "cosine_direction": flat(se.cosine_direction(s.n, sm.Vec(*i["u"]))),
         "sample_ggx_visible_normal": flat(se.sample_ggx_visible_normal(sm.vec3(i["local_v"]), alpha, sm.Vec(*i["u"]))),
         "ggx_visible_normal_pdf": flat(se.ggx_visible_normal_pdf(n_dot_v, one(i, "n_dot_h"), alpha)),
         "specular_lobe_probability": flat(
@@ -700,7 +702,7 @@ MODULES = [
         out("rng_next_pair.dimension", 1),
         out("russian_roulette_survives", 1), out("russian_roulette_survives.throughput", 3, SMOOTH),
         out("russian_roulette_survives.dimension", 1), out("orthonormal_basis.t", 3, SMOOTH),
-        out("orthonormal_basis.b", 3, SMOOTH), out("sample_ggx_visible_normal", 3, CHAINED),
+        out("orthonormal_basis.b", 3, SMOOTH), out("cosine_direction", 3, SMOOTH), out("sample_ggx_visible_normal", 3, CHAINED),
         out("ggx_visible_normal_pdf", 1, SMOOTH), out("specular_lobe_probability", 1, SMOOTH),
         out("sample_bounce.direction", 3, CHAINED), out("sample_bounce.weight", 3, CHAINED), out("sample_bounce.dimension", 1),
     ], evaluate_path_estimator, path_estimator_cases(), {
@@ -751,7 +753,7 @@ MODULES = [
     + shader_vectors_gtao.MODULES + shader_vectors_shadow.MODULES + shader_vectors_sky_view.MODULES \
     + shader_vectors_temporal.MODULES + shader_vectors_specular_aa.MODULES + shader_vectors_contact.MODULES + shader_vectors_color_lut.MODULES \
     + shader_vectors_sky_visibility.MODULES + shader_vectors_denoise.MODULES + shader_vectors_hdr_display.MODULES \
-    + shader_vectors_fog.MODULES + [shader_vectors_lens.module(camera_ray_cases())]
+    + shader_vectors_fog.MODULES + shader_vectors_traced_occlusion.MODULES + [shader_vectors_lens.module(camera_ray_cases())]
 
 
 def main() -> None:

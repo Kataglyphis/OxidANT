@@ -16,6 +16,26 @@ struct TwoWalls : IGtaoTexels
     }
 };
 
+// The depths of `gtao_slope`'s case along a row through `texel`, and a gentle slope down its column.
+struct LinedDepth : IGtaoDepth
+{
+    int2 texel;
+    float2 before;
+    float center;
+    float2 after;
+
+    float depth(int2 at)
+    {
+        int2 off = at - texel;
+        float shown = off.x == 0 ? center : off.x == -1 ? before.x : off.x == -2 ? before.y : off.x == 1 ? after.x : after.y;
+        return shown + 0.002 * float(off.y);
+    }
+    float3 position(int2 at, float depth)
+    {
+        return float3(0.02 * float(at.x), -0.02 * float(at.y), -1.0) / depth;
+    }
+};
+
 // A wall up to `foot` pixels away, then a floor towards the eye, out of reach after `fade`; `girth` pixels are a body.
 struct FloorSide : IGtaoSide
 {
@@ -99,6 +119,14 @@ void gtao_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(uint(site.x));
     outputs.put(uint(site.y));
     outputs.put(gtao_slope(before, center, after, tolerance));
+    LinedDepth lined;
+    lined.texel = pixel;
+    lined.before = before;
+    lined.center = center;
+    lined.after = after;
+    outputs.put(float2(gtao_depth_slope(lined, pixel, int2(1, 0), center, tolerance),
+        gtao_depth_slope(lined, pixel, int2(0, 1), center, tolerance)));
+    outputs.put(gtao_normal(lined, pixel, center, center, lined.position(pixel, center), float3(0.0)));
     outputs.put(slice.tangent);
     outputs.put(slice.normal);
     outputs.put(gtao_falloff(length(offset), radius));
