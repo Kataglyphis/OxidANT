@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, depth of field in the path tracer)
+
+- **The path tracer has a lens.** PATH TRACING's "Lens radius" and "Focus distance" blur what lies off the focus. 0, the
+  default, is the pinhole of before, sample for sample (`common/thin_lens.slang`, `TraceSettings::lens_radius`).
+
 ### Added (2026-12-24, reference pictures from the path tracer)
 
 - **A path-traced picture can end.** PATH TRACING has "Stop at": the mean stops at that many samples a pixel and the GPU

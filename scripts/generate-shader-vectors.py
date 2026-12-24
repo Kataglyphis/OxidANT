@@ -20,6 +20,7 @@ import shader_model_lighting as sl
 import shader_vectors_clouds
 import shader_vectors_fog
 import shader_vectors_gtao
+import shader_vectors_lens
 import shader_vectors_lighting
 import shader_vectors_path
 import shader_vectors_pose
@@ -728,7 +729,8 @@ MODULES = [
 ] + shader_vectors_lighting.MODULES + shader_vectors_path.MODULES + shader_vectors_sun.MODULES + shader_vectors_post.MODULES \
     + shader_vectors_clouds.MODULES + shader_vectors_tiles.MODULES + shader_vectors_pose.MODULES \
     + shader_vectors_gtao.MODULES + shader_vectors_shadow.MODULES + shader_vectors_sky_view.MODULES \
-    + shader_vectors_temporal.MODULES + shader_vectors_fog.MODULES
+    + shader_vectors_temporal.MODULES + shader_vectors_fog.MODULES \
+    + [shader_vectors_lens.module(camera_ray_cases())]
 
 
 def main() -> None:

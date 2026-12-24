@@ -11,7 +11,9 @@ use crate::render::fxaa::FxaaMode;
 use crate::render::quality::QualityPreset;
 use crate::render::render_scale::{RENDER_SCALE_RANGE, TARGET_FPS_RANGE};
 use crate::render::tonemap::Tonemapper;
-use crate::render::tracer::modes::{CLAMP_SAMPLE, MAX_BOUNCES, SAMPLES_PER_PIXEL};
+use crate::render::tracer::modes::{
+    CLAMP_SAMPLE, FOCUS_DISTANCE, LENS_RADIUS, MAX_BOUNCES, SAMPLES_PER_PIXEL,
+};
 use crate::render::tracer::RenderMode;
 use crate::ui::widgets::{
     enabled_ui, frame_height, muted, muted_wrapped, property_row, section_header, toggle,
@@ -199,6 +201,20 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             "Firefly clamp",
             Some("The brightest a sample may be: less noise, but a darker picture; 0 turns it off"),
             |ui| ui.add(FillSlider::new(&mut settings.trace.clamp_sample, CLAMP_SAMPLE).decimals(1)),
+        );
+        property_row(
+            ui,
+            "Lens radius",
+            Some("Depth of field, in scene units: a wider lens blurs more off the focus; 0 is a pinhole"),
+            |ui| ui.add(FillSlider::new(&mut settings.trace.lens_radius, LENS_RADIUS).decimals(3)),
+        );
+        property_row(
+            ui,
+            "Focus distance",
+            Some("From the camera to what stays sharp, in scene units; it needs a lens radius"),
+            |ui| {
+                ui.add(FillSlider::new(&mut settings.trace.focus_distance, FOCUS_DISTANCE).decimals(2))
+            },
         );
         let mut furnace = settings.trace.furnace.is_some();
         property_row(

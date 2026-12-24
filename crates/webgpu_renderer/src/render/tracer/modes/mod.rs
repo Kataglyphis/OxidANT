@@ -14,5 +14,6 @@ pub use passes::{
     TracedSources, KERNEL_GROUP_SIZE, TRACE_LIGHTS_GROUP,
 };
 pub use settings::{
-    FurnaceSettings, TraceSettings, CLAMP_SAMPLE, MAX_BOUNCES, SAMPLES_PER_PIXEL,
+    FurnaceSettings, TraceSettings, CLAMP_SAMPLE, FOCUS_DISTANCE, LENS_RADIUS, MAX_BOUNCES,
+    SAMPLES_PER_PIXEL,
 };
