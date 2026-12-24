@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-24, a graphics card with a long name)
+
+- The Renderer tab's adapter list no longer pushes the inspector over the scene. A long name ends in "…" and shows whole
+  under the pointer.
+
 ### Added (2026-12-24, scene tools)
 
 - **A click on the picture picks a part of the model.** A box marks it, and three arrows and three rings on it move and

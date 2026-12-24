@@ -420,7 +420,7 @@ impl Editor {
                 profiler::show(ui, self, cx)
             });
         }
-        let scene = ui.available_rect_before_wrap();
+        let scene = plan.scene_in(inner);
         docks::splitters(ui.ctx(), self, &plan, scene);
         scene
     }
