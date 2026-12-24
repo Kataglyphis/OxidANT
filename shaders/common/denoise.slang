@@ -45,11 +45,15 @@ struct DenoiseGuide
     float4 normal;
 };
 
-interface IDenoiseTexels
+interface IDenoiseLights
+{
+    DenoiseLight light(int2 pixel);
+}
+
+interface IDenoiseTexels : IDenoiseLights
 {
     int2 size();
     DenoiseSurface surface(int2 pixel);
-    DenoiseLight light(int2 pixel);
 }
 
 // The surface a pixel at `ndc` shows at `depth`; FAR_DEPTH holds none.
@@ -327,7 +331,7 @@ DenoiseLight denoise_filtered<T : IDenoiseTexels>(T texels, int2 pixel, int step
 }
 
 // The filtered light, drawn back to the pixel's own at an edge: not whole, or further off around it than noise explains.
-DenoiseLight denoise_settled<F : IDenoiseTexels, O : IDenoiseTexels>(F filtered, O own, int2 pixel)
+DenoiseLight denoise_settled<F : IDenoiseTexels, O : IDenoiseLights>(F filtered, O own, int2 pixel)
 {
     DenoiseLight o = filtered.light(pixel);
     DenoiseSurface surface = filtered.surface(pixel);
