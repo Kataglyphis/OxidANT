@@ -149,36 +149,31 @@ pub fn detect_frame(
 /// An ORT device as [`inference_devices`] found it in this package on this host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InferenceDevice {
-    /// `cpu`, `cuda`, `migraphx`, `directml`, `xnnpack` or `dnnl`: what `WebcamStreamConfig.device` takes.
+    /// What `WebcamStreamConfig.device` takes: `cpu`, `cuda`, `migraphx`, `directml`, `xnnpack` or `dnnl`, the plain
+    /// name for the default card, and `cuda:1` or `directml:1` for each further one.
     pub name: String,
+    /// `cpu` or `gpu`; `npu` is reserved, since nothing here runs on one yet.
+    pub kind: String,
+    /// The graphics card's own name; `None` for a CPU and where the driver names none.
+    pub adapter: Option<String>,
     pub loads: bool,
     /// Why it does not load; `None` when it does.
     pub reason: Option<String>,
 }
 
-/// Each ORT device this build registers, probed once per process with one kernel and no model.
-/// Not sync and never on a start path: with a GPU stack the probe takes seconds.
+/// Each ORT device this build registers and each further graphics card, probed once per process with one kernel and no
+/// model. Not sync and never on a start path: with a GPU stack the probe takes seconds.
 pub fn inference_devices() -> Vec<InferenceDevice> {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        static PROBED: OnceLock<Vec<InferenceDevice>> = OnceLock::new();
-        PROBED
-            .get_or_init(|| {
-                crate::person_detection::probe_devices()
-                    .into_iter()
-                    .map(|probe| InferenceDevice {
-                        name: probe.name.to_owned(),
-                        loads: probe.error.is_none(),
-                        reason: probe.error,
-                    })
-                    .collect()
-            })
-            .clone()
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        Vec::new()
-    }
+    crate::person_detection::probed_devices()
+        .iter()
+        .map(|probe| InferenceDevice {
+            name: probe.name.clone(),
+            kind: probe.kind.as_str().to_owned(),
+            adapter: probe.adapter.clone(),
+            loads: probe.error.is_none(),
+            reason: probe.error.clone(),
+        })
+        .collect()
 }
 
 /// Times `runs` every-class [`detect_rgba`] calls on one frame as the `{"p50_ms":..,"p95_ms":..}` line of `--perf-host`.
@@ -447,8 +442,11 @@ mod tests {
     #[test]
     fn the_devices_name_each_registered_device_and_the_cpu_loads_with_the_chain_ort() {
         let devices = inference_devices();
-        let names: Vec<_> = devices.iter().map(|d| d.name.as_str()).collect();
-        assert_eq!(names, crate::person_detection::ort_devices());
+        // A second card adds a `cuda:1`; the plain names are always there, in their order.
+        let names = devices.iter().map(|d| d.name.as_str());
+        let plain: Vec<_> = names.filter(|name| !name.contains(':')).collect();
+        assert_eq!(plain, crate::person_detection::ort_devices());
+        assert_eq!((devices[0].kind.as_str(), &devices[0].adapter), ("cpu", &None));
         for device in &devices {
             assert_eq!(device.loads, device.reason.is_none(), "{device:?}");
         }

@@ -15,12 +15,12 @@ use clap::Parser;
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use kataglyphis_inference::person_detection::{
-    model_file_name, resolve_model_path, PersonDetector,
+    model_file_name, probed_devices, resolve_model_path, PersonDetector,
 };
 
 use kataglyphis_observant::config::{Config, Inference};
 use kataglyphis_observant::{
-    ask, camera, capture, clip, install, notify, output, precompress, static_files, stats, status,
+    ask, camera, capture, clip, device, install, notify, output, precompress, static_files, stats, status,
     web,
 };
 
@@ -78,6 +78,9 @@ struct Args {
     /// Same as --inference off.
     #[arg(long)]
     no_inference: bool,
+    /// auto, or a device to run the model on, such as cpu, directml or cuda:1 (GET /devices lists them).
+    #[arg(long)]
+    device: Option<String>,
     /// Rotate the stream by 0, 90, 180 or 270 degrees.
     #[arg(long)]
     rotate: Option<u32>,
@@ -203,8 +206,9 @@ fn run(args: Args) -> anyhow::Result<()> {
     let choice = camera::Choice::parse(&config.camera)?;
     kataglyphis_media::ensure_gst_initialized()?;
 
-    let detector = load_detector(&config)?;
-    let status = build_status(&config, detector.as_ref());
+    let saved = kept_state_dir().and_then(|dir| status::saved_settings(&dir)?.device);
+    let (detector, device_error) = load_detector(&config, saved.as_deref())?;
+    let status = build_status(&config, detector.as_ref(), device_error);
     stats::spawn(status.clone());
     let (pipeline, appsrc) = output::build(&config)?;
     pipeline
@@ -291,7 +295,11 @@ fn start_runtime(
 }
 
 /// What `/healthz` starts from: the config's settings, the model's engine, and the state kept across restarts.
-fn build_status(config: &Config, detector: Option<&PersonDetector>) -> Arc<status::Status> {
+fn build_status(
+    config: &Config,
+    detector: Option<&PersonDetector>,
+    device_error: Option<String>,
+) -> Arc<status::Status> {
     let status = status::Status::new(
         &config.name,
         detector.is_some(),
@@ -307,9 +315,9 @@ fn build_status(config: &Config, detector: Option<&PersonDetector>) -> Arc<statu
     .running_on(detector.map(engine))
     .naming_model(detector.map(|_| model_file_name(&resolve_model_path(config.model.as_deref()))))
     .fell_back(detector.and_then(PersonDetector::fallback_reason))
+    .on_device(&config.device, device_error)
     .peered(config.peers.clone());
-    let kept_in = std::env::var(STATE_DIR_ENV).ok();
-    Arc::new(match kept_in.as_deref().and_then(state_dir) {
+    Arc::new(match kept_state_dir() {
         Some(dir) => {
             log::info!("state: {}", dir.display());
             status.remember_in(dir)
@@ -363,7 +371,7 @@ fn apply_args(args: &Args, config: &mut Config) -> anyhow::Result<()> {
         fps,
         http_port
     );
-    cloned!(name, signalling_host, http_host);
+    cloned!(device, name, signalling_host, http_host);
     if let Some(port) = args.listen_port {
         config.signalling_port = port;
     }
@@ -407,34 +415,36 @@ fn apply_path_args(args: &Args, config: &mut Config) {
     }
 }
 
-/// `None` when inference is off, or when `auto` finds a small board or a model that does not load.
-fn load_detector(config: &Config) -> anyhow::Result<Option<PersonDetector>> {
+/// No detector when inference is off, or when `auto` finds a small board or a model that does not load. Beside it, why
+/// the device `saved` by the page gave way to `auto`.
+fn load_detector(
+    config: &Config,
+    saved: Option<&str>,
+) -> anyhow::Result<(Option<PersonDetector>, Option<String>)> {
     let open = || {
         let path = resolve_model_path(config.model.as_deref());
         log::info!("model: {path}");
-        PersonDetector::new(&path).with_context(|| format!("load ONNX model {path}"))
+        device::at_start(&config.device, saved, |name| device::open(&path, name))
+            .map(|(detector, reason)| (Some(detector), reason))
     };
     match config.inference {
         Inference::Off => {
             log::info!("inference off: streaming frames without boxes");
-            Ok(None)
+            Ok((None, None))
         }
-        Inference::On => open().map(Some),
+        Inference::On => open(),
         Inference::Auto => {
             // A system that does not tell its memory still tries the model: a camera without boxes is the worse guess.
             if let Some(mib) = total_memory_mib().filter(|mib| !auto_inference_fits(*mib)) {
                 log::info!(
                     "inference off: {mib} MiB RAM is below the {AUTO_INFERENCE_MIN_MIB} MiB auto needs"
                 );
-                return Ok(None);
+                return Ok((None, None));
             }
-            match open() {
-                Ok(detector) => Ok(Some(detector)),
-                Err(err) => {
-                    log::warn!("inference off: {err:#}");
-                    Ok(None)
-                }
-            }
+            open().or_else(|err| {
+                log::warn!("inference off: {err:#}");
+                Ok((None, None))
+            })
         }
     }
 }
@@ -480,6 +490,11 @@ fn start_notifier(
             None
         }
     }
+}
+
+/// The folder this service keeps its state in; `None` where nothing sets one.
+fn kept_state_dir() -> Option<PathBuf> {
+    state_dir(&std::env::var(STATE_DIR_ENV).ok()?)
 }
 
 /// The folder `$STATE_DIRECTORY`'s `value` names here; systemd sets it, or [`install::adopt`] in a Windows install.
@@ -564,6 +579,7 @@ fn start_web(
         peers: config.peers.clone(),
         read_origins: config.read_origins.clone(),
         assistant: assistant.clone(),
+        devices: probed_devices,
     });
     if let Some(assistant) = &assistant {
         runtime.spawn(ask::unload_when_idle(Arc::downgrade(assistant)));
@@ -696,6 +712,19 @@ mod tests {
     }
 
     #[test]
+    fn the_device_flag_wins_over_the_file_and_a_configured_device_that_does_not_load_is_named() {
+        assert_eq!(applied(&[]).device, "auto");
+        let mut config = applied(&["--device", "cuda:999"]);
+        assert_eq!(config.device, "cuda:999");
+        assert!(config.validate().is_ok());
+        config.model = Some("/no/model.onnx".into());
+        config.inference = Inference::On;
+        let error = format!("{:#}", load_detector(&config, None).err().unwrap());
+        assert!(error.contains("on the device cuda:999"), "{error}");
+        assert!(applied(&["--device", "hailo"]).validate().is_err());
+    }
+
+    #[test]
     fn a_wildcard_signalling_address_is_reached_through_loopback() {
         assert_eq!(loopback_for("0.0.0.0"), "127.0.0.1");
         assert_eq!(loopback_for("::"), "127.0.0.1");
@@ -780,7 +809,7 @@ mod tests {
     #[test]
     fn with_the_model_off_there_is_no_detector_and_no_notifier() {
         let mut config = applied(&["--no-inference", "--notify-url", "http://ha.local/hook"]);
-        assert!(load_detector(&config).unwrap().is_none());
+        assert!(load_detector(&config, None).unwrap().0.is_none());
         let status = Arc::new(status::Status::new("Cam", false, 4, 4));
         // Without the model no cat is ever seen, so no delivery thread is started.
         assert!(start_notifier(&config, false, status.clone()).is_none());
@@ -792,7 +821,7 @@ mod tests {
     fn a_missing_model_stops_on_and_turns_auto_off() {
         let mut config = applied(&["--inference", "on"]);
         config.model = Some("/nonexistent/yolo.onnx".into());
-        let err = load_detector(&config)
+        let err = load_detector(&config, None)
             .err()
             .expect("on must fail without its model");
         assert!(
@@ -800,7 +829,7 @@ mod tests {
             "{err:#}"
         );
         config.inference = Inference::Auto;
-        assert!(load_detector(&config).unwrap().is_none());
+        assert!(load_detector(&config, None).unwrap().0.is_none());
     }
 
     #[test]

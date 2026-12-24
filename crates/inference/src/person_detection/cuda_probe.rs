@@ -2,6 +2,7 @@
 
 use std::ffi::{c_char, c_int, c_uint, CStr};
 
+use super::adapters::Adapter;
 use crate::ort_ext::{Builtin, Provider};
 use anyhow::Result;
 use ort::ep::CUDA;
@@ -26,23 +27,23 @@ const CUDA_DRIVER: &str = "nvcuda.dll";
 const CUDA_DRIVER: &str = "libcuda.so.1";
 
 /// Fails only when the card has no kernel. CUDA reports every other failure when the real session starts.
-pub(super) fn require_kernel(provider: &'static str) -> Result<()> {
+pub(super) fn require_kernel(provider: &'static str, card: i32) -> Result<()> {
     verdict(
         provider,
         run_one_kernel(|mut builder| {
-            Builtin(CUDA::default())
+            Builtin(CUDA::default().with_device_id(card))
                 .register(&mut builder)
                 .map_err(|e| e.to_string())?;
             Ok(builder)
         }),
-        || card_on(CUDA_DRIVER),
+        || cards_on(CUDA_DRIVER).into_iter().find(|c| c.id == card),
     )
 }
 
 fn verdict(
     provider: &'static str,
     run: Result<f32, String>,
-    card: impl FnOnce() -> Option<String>,
+    card: impl FnOnce() -> Option<Card>,
 ) -> Result<()> {
     match run {
         Err(error) if error.contains(NO_KERNEL) => Err(no_kernel(provider, card()).into()),
@@ -50,8 +51,11 @@ fn verdict(
     }
 }
 
-fn no_kernel(provider: &'static str, card: Option<String>) -> ProviderUnavailable {
-    let card = card.unwrap_or_else(|| "this NVIDIA GPU".into());
+fn no_kernel(provider: &'static str, card: Option<Card>) -> ProviderUnavailable {
+    let card = card.map_or_else(
+        || "this NVIDIA GPU".into(),
+        |c| format!("{} (compute capability {})", c.name, c.capability),
+    );
     ProviderUnavailable {
         provider,
         reason: format!(
@@ -80,58 +84,108 @@ pub(super) fn run_one_kernel(
     Ok(values[0])
 }
 
-/// The card's name and compute capability, as the driver reports them.
-fn card_on(driver: &str) -> Option<String> {
+/// A card under CUDA's number for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Card {
+    id: i32,
+    name: String,
+    capability: String,
+}
+
+/// The cards CUDA counts here, `CUDA_VISIBLE_DEVICES` applied; none without the driver.
+pub(super) fn cards() -> Vec<Adapter> {
+    cards_on(CUDA_DRIVER)
+        .into_iter()
+        .map(|Card { id, name, .. }| Adapter { id, name })
+        .collect()
+}
+
+/// Each card's name and compute capability, as the driver reports them.
+fn cards_on(driver: &str) -> Vec<Card> {
     // SAFETY: the signatures are those of NVIDIA's cuda.h, and the library outlives the calls.
     unsafe {
-        let cuda = libloading::Library::new(driver).ok()?;
-        let init = cuda.get::<Init>(b"cuInit\0").ok()?;
-        let device_get = cuda.get::<DeviceGet>(b"cuDeviceGet\0").ok()?;
-        let device_name = cuda.get::<DeviceName>(b"cuDeviceGetName\0").ok()?;
-        let capability = cuda
-            .get::<Capability>(b"cuDeviceComputeCapability\0")
-            .ok()?;
-        card_from(*init, *device_get, *device_name, *capability)
+        let Ok(cuda) = libloading::Library::new(driver) else {
+            return Vec::new();
+        };
+        Driver::of(&cuda).map_or_else(Vec::new, |driver| driver.cards())
     }
 }
 
 type Init = unsafe extern "C" fn(c_uint) -> c_int;
+type DeviceCount = unsafe extern "C" fn(*mut c_int) -> c_int;
 type DeviceGet = unsafe extern "C" fn(*mut c_int, c_int) -> c_int;
 type DeviceName = unsafe extern "C" fn(*mut c_char, c_int, c_int) -> c_int;
 type Capability = unsafe extern "C" fn(*mut c_int, *mut c_int, c_int) -> c_int;
 
-/// # Safety
-/// The functions must follow cuda.h: `device_name` writes a NUL-terminated name of at most the length it is given.
-unsafe fn card_from(
+struct Driver {
     init: Init,
-    device_get: DeviceGet,
-    device_name: DeviceName,
+    count: DeviceCount,
+    get: DeviceGet,
+    name: DeviceName,
     capability: Capability,
-) -> Option<String> {
-    let mut device = 0;
-    let mut name: [c_char; 256] = [0; 256];
-    let (mut major, mut minor) = (0, 0);
-    if init(0) != 0
-        || device_get(&raw mut device, 0) != 0
-        || device_name(name.as_mut_ptr(), 256, device) != 0
-        || capability(&raw mut major, &raw mut minor, device) != 0
-    {
-        return None;
+}
+
+impl Driver {
+    /// # Safety
+    /// `cuda` must be NVIDIA's driver library, and outlive what this returns.
+    unsafe fn of(cuda: &libloading::Library) -> Option<Self> {
+        Some(Self {
+            init: *cuda.get(b"cuInit\0").ok()?,
+            count: *cuda.get(b"cuDeviceGetCount\0").ok()?,
+            get: *cuda.get(b"cuDeviceGet\0").ok()?,
+            name: *cuda.get(b"cuDeviceGetName\0").ok()?,
+            capability: *cuda.get(b"cuDeviceComputeCapability\0").ok()?,
+        })
     }
-    let name = CStr::from_ptr(name.as_ptr()).to_string_lossy();
-    Some(format!("{name} (compute capability {major}.{minor})"))
+
+    /// # Safety
+    /// The functions must follow cuda.h.
+    unsafe fn cards(&self) -> Vec<Card> {
+        let mut count = 0;
+        if (self.init)(0) != 0 || (self.count)(&raw mut count) != 0 {
+            return Vec::new();
+        }
+        (0..count).filter_map(|id| self.card(id)).collect()
+    }
+
+    /// # Safety
+    /// The functions must follow cuda.h: `name` writes a NUL-terminated name of at most the length it is given.
+    unsafe fn card(&self, id: i32) -> Option<Card> {
+        let mut device = 0;
+        let mut name: [c_char; 256] = [0; 256];
+        let (mut major, mut minor) = (0, 0);
+        if (self.get)(&raw mut device, id) != 0
+            || (self.name)(name.as_mut_ptr(), 256, device) != 0
+            || (self.capability)(&raw mut major, &raw mut minor, device) != 0
+        {
+            return None;
+        }
+        Some(Card {
+            id,
+            name: CStr::from_ptr(name.as_ptr()).to_string_lossy().into_owned(),
+            capability: format!("{major}.{minor}"),
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn rtx_2080() -> Card {
+        Card {
+            id: 0,
+            name: "NVIDIA GeForce RTX 2080".into(),
+            capability: "7.5".into(),
+        }
+    }
+
     const ON_THE_CARD: &str = "Non-zero status code returned while running Relu node. Status Message: CUDA error cudaErrorNoKernelImageForDevice:no kernel image is available";
 
     #[test]
     fn no_kernel_names_the_card_and_the_way_out() {
         let error = verdict("CUDAExecutionProvider", Err(ON_THE_CARD.into()), || {
-            Some("NVIDIA GeForce RTX 2080 (compute capability 7.5)".into())
+            Some(rtx_2080())
         })
         .unwrap_err();
         let unavailable = error.downcast_ref::<ProviderUnavailable>().unwrap();
@@ -150,7 +204,7 @@ mod tests {
 
     #[test]
     fn every_other_outcome_is_left_to_the_real_session() {
-        let never = || -> Option<String> { panic!("only a missing kernel asks for the card") };
+        let never = || -> Option<Card> { panic!("only a missing kernel asks for the card") };
         assert!(verdict("CUDAExecutionProvider", Ok(0.0), never).is_ok());
         assert!(verdict(
             "CUDAExecutionProvider",
@@ -162,9 +216,9 @@ mod tests {
 
     #[test]
     fn no_driver_or_one_without_the_symbols_names_nothing() {
-        assert_eq!(card_on("libnot-a-cuda-driver.so"), None);
+        assert_eq!(cards_on("libnot-a-cuda-driver.so"), []);
         #[cfg(target_os = "linux")]
-        assert_eq!(card_on("libc.so.6"), None);
+        assert_eq!(cards_on("libc.so.6"), []);
     }
 
     unsafe extern "C" fn answers(_: c_uint) -> c_int {
@@ -173,13 +227,21 @@ mod tests {
     unsafe extern "C" fn refuses(_: c_uint) -> c_int {
         1
     }
-    unsafe extern "C" fn first_device(device: *mut c_int, _: c_int) -> c_int {
-        *device = 3;
+    unsafe extern "C" fn two_cards(count: *mut c_int) -> c_int {
+        *count = 2;
+        0
+    }
+    unsafe extern "C" fn device_at(device: *mut c_int, ordinal: c_int) -> c_int {
+        *device = ordinal + 3;
         0
     }
     unsafe extern "C" fn fake_name(name: *mut c_char, _: c_int, device: c_int) -> c_int {
-        assert_eq!(device, 3);
-        std::ptr::copy_nonoverlapping(c"Fake GPU".as_ptr(), name, 9);
+        let text = if device == 3 {
+            c"Fake GPU"
+        } else {
+            c"Next GPU"
+        };
+        std::ptr::copy_nonoverlapping(text.as_ptr(), name, 9);
         0
     }
     unsafe extern "C" fn fake_capability(major: *mut c_int, minor: *mut c_int, _: c_int) -> c_int {
@@ -188,18 +250,29 @@ mod tests {
         0
     }
 
+    fn fake(init: Init) -> Driver {
+        Driver {
+            init,
+            count: two_cards,
+            get: device_at,
+            name: fake_name,
+            capability: fake_capability,
+        }
+    }
+
     #[test]
-    fn a_driver_that_answers_names_the_card() {
+    fn a_driver_that_answers_names_every_card_under_its_number() {
         // SAFETY: the fakes above follow cuda.h.
-        let card = unsafe { card_from(answers, first_device, fake_name, fake_capability) };
-        assert_eq!(card.as_deref(), Some("Fake GPU (compute capability 12.0)"));
+        let cards = unsafe { fake(answers).cards() };
+        let named: Vec<_> = cards.iter().map(|c| (c.id, c.name.as_str())).collect();
+        assert_eq!(named, [(0, "Fake GPU"), (1, "Next GPU")]);
+        assert_eq!(cards[0].capability, "12.0");
     }
 
     #[test]
     fn a_driver_that_refuses_names_nothing() {
         // SAFETY: the fakes above follow cuda.h.
-        let card = unsafe { card_from(refuses, first_device, fake_name, fake_capability) };
-        assert_eq!(card, None);
+        assert_eq!(unsafe { fake(refuses).cards() }, []);
     }
 
     #[test]
@@ -207,7 +280,7 @@ mod tests {
         if crate::ort_runtime::ensure_ort_loaded().is_err() {
             return;
         }
-        if let Err(error) = require_kernel("CUDAExecutionProvider") {
+        if let Err(error) = require_kernel("CUDAExecutionProvider", 0) {
             let message = error.to_string();
             assert!(message.contains("KATAGLYPHIS_ORT_DEVICE=cpu"), "{message}");
         }

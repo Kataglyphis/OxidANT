@@ -5616,6 +5616,7 @@ dependencies = [
  "log",
  "ort",
  "tract-onnx",
+ "windows",
 ]
 
 [[package]]

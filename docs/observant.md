@@ -17,6 +17,8 @@ curl -o cat.mp4 'localhost:8080/arrival.mp4?t=1791763273'  # one of the last fiv
 curl localhost:8080/settings                   # what the settings page can change
 curl -X POST -H 'content-type: application/json' -d '{"rotate": 270, "score": 0.5}' localhost:8080/settings
 curl -X POST -H 'content-type: application/json' -d '{"ignore": [[0.25, 0.75, 0.75, 1.0]]}' localhost:8080/settings  # "not a cat" here
+curl -X POST -H 'content-type: application/json' -d '{"device": "cpu"}' localhost:8080/settings  # run the model there
+curl localhost:8080/devices                    # what it can run on; the first call takes seconds with a GPU stack
 curl localhost:8080/visits                     # every visit of the last 30 days
 curl 'localhost:8080/summary?day=2026-11-04&tz=60'  # one local day's figures; no model runs
 curl -H 'content-type: application/json' -d '{"question": "How often today?", "tz_offset_min": 60}' localhost:8080/ask
@@ -129,9 +131,30 @@ the older `$KATAGLYPHIS_CATCAM_CONFIG`), else `/etc/omni-accelerant/observant.to
 flags on top. Unknown keys are errors, `--print-config` prints the effective set, and
 every earlier flag still works. `inference = "auto"` skips the model below 768 MiB of RAM
 (a 512 MB board; a 1 GB Pi 3 reports 905 MiB) or when it does not load. `--web-root`
-names OmniAccelerANT's web build, served on `:8080`. `width` must be a multiple of 8 and
+names OmniAccelerANT's web build, served on `:8080`. `device` (or `--device`) names what the
+model runs on ([§ The device](#the-device)). `width` must be a multiple of 8 and
 `height` even: GStreamer pads the rows of any other I420 width, and the service reads them
 tightly packed.
+
+### The device
+
+`device` is `"auto"` or a name `GET /devices` lists, such as `"cpu"`, `"directml"` or `"cuda:1"`
+([running.md](running.md#which-card-a-number-names)). `auto` follows the app's rule: `KATAGLYPHIS_ORT_DEVICE` when set,
+else DirectML then the CPU on Windows, and the CPU elsewhere.
+
+| The device | When it does not load |
+| --- | --- |
+| Named in the file or by `--device`, `inference = "on"` | The service stops with the error |
+| Named in the file or by `--device`, `inference = "auto"` | The log names it, and the camera streams without boxes |
+| Saved by the page | The model runs on `auto`, so a camera keeps detecting after a driver update breaks its GPU |
+| Picked on the page while the camera streams | The model stays where it runs |
+
+In the last two cases `GET /settings` keeps the chosen `device`, with the reason in `device_error`, and `/healthz` says it
+in `problem`. Picking the same device again tries it again.
+
+`GET /devices` answers `{"devices": [{"name", "kind", "adapter", "loads", "reason"}]}`. It probes each device with one
+kernel, once per start and only when asked. It is the page's own, like `/settings`: `peers` and `read_origins` cannot
+read it.
 
 OmniAccelerANT packages the service as a .deb, AppImage, flatpak, MSI and MSIX. How it
 picks the camera and paces the model, and the measurements behind both:
@@ -252,7 +275,7 @@ board runs it as one service unit. How to run and configure it:
 - **`/healthz` names what runs the model.** `backend` is `ort` or `tract` and
   `execution_provider` is `cpu`, `xnnpack` or another provider
   ([running.md](running.md#the-camera-gui-with-onnx-detection-wgpu)), both read from the
-  detector once, when the service starts; without a model (`inference` is false) both are
+  detector that runs now, so they follow a device picked on the page; without a model (`inference` is false) both are
   `null`. When ONNX Runtime cannot load, the detector logs one warning and runs on tract.
   The camera goes on detecting, slower, and `/healthz` says so for as long as it lasts:
   `ok: false` with `the model runs on tract, ONNX Runtime did not load: <ORT's reason>`.
@@ -310,6 +333,10 @@ board runs it as one service unit. How to run and configure it:
   event. `webrtcsink`'s `meta` keeps the name it started with. The frame caps say square
   pixels, so `videoscale` borders a quarter turn instead of stretching it; do not drop
   `pixel-aspect-ratio` from `frame::caps`.
+- **The page's `device` switches while the camera streams** (2026-12-24, `device::follow`). The inference thread loads the
+  new detector before it drops the old one, so for a moment both are in memory. It looks for a picked device every 500 ms
+  even when no frame comes. `device_switching` in `GET /settings` is true until it is done. A device picked while
+  no model runs is saved for the next start.
 - **Who may read a cat cam from another origin** (2026-10-14): only the origins in its
   `peers` or `read_origins` (2026-11-28), and only the reads (`web::handle`'s `reads`). The page's COOP/COEP stay, so a
   peer's pictures need `Cross-Origin-Resource-Policy: cross-origin` as well as CORS. Acting endpoints never get CORS headers; `own_page` still guards them.

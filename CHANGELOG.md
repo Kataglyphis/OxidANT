@@ -13,6 +13,22 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, choose what the model runs on)
+
+- **Each graphics card is a device of its own.** `inference_devices()` lists the plain name for the default card and
+  `cuda:1` or `directml:0` for another one, and every place that takes a device name takes these.
+- **A device says what it is**: `InferenceDevice` has a `kind` (`cpu` or `gpu`; `npu` waits for a provider that runs on
+  one) and the card's name in `adapter`. The Dart bindings need regenerating.
+- **ObservANT runs on the device you choose**: `device` in its config, `--device`, or the settings page, where it switches
+  while the camera streams. A device that does not load leaves the old one at work, with the reason in `device_error`.
+- ObservANT's `GET /devices` lists the choices. `GET /settings` adds `device`, `device_switching` and `device_error`.
+
+### Changed (2026-12-24, ObservANT takes the GPU on Windows)
+
+- **ObservANT's `auto` is the app's rule now**: without `KATAGLYPHIS_ORT_DEVICE`, Windows takes DirectML before the CPU.
+  It took the CPU until now; `device = "cpu"` keeps that. `KATAGLYPHIS_ONNX_BACKEND=tract` still means tract for `auto`,
+  in ObservANT and in the app's stream on Windows.
+
 ### Changed (2026-12-24, crate updates)
 
 - `sysinfo` 0.40, `sha2` 0.11, `tokenizers` 0.23 for the browser's text, and the lock's compatible updates. Where

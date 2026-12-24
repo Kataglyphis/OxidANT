@@ -93,8 +93,11 @@ It lives in memory for one app run, up to 1 h. It spans webcam sessions. A resta
 The inference worker writes it, never the texture path.
 `clear_detection_history()` forgets it.
 `webcam_status()` says whether the stream runs, its engine, its rate and its latest frame.
-`inference_devices()` lists this target's ORT devices with `loads` and a `reason`.
-It runs one `Relu` per device, no model, once per process.
+`inference_devices()` lists this target's ORT devices: `name`, `kind` (`cpu` or `gpu`), the card's name in `adapter`,
+`loads` and a `reason`. It runs one `Relu` per device, no model, once per process.
+`npu` is a kind too, for later: no provider here runs on an NPU yet, so no entry has it.
+A host with several graphics cards has an entry for each: the plain name is the default card, `cuda:1` or `directml:0`
+another one. Every place that takes a device name takes these ([§ Which card a number names](#which-card-a-number-names)).
 With a GPU stack that takes seconds, so a settings page calls it, never a stream's start.
 `WebcamStreamConfig.device` takes such a name or `auto`, the Dart default.
 `auto` is the package's `KATAGLYPHIS_ORT_DEVICE` when set.
@@ -119,7 +122,7 @@ Optional environment variables:
   downloads what `resources/models/models.lock` names and checks its SHA-256
 - `KATAGLYPHIS_ONNX_BACKEND` – `tract` or `ort` (default: automatic)
 - `KATAGLYPHIS_ORT_DEVICE` – `cpu` | `auto` | `cuda` | `migraphx` (Linux) | `directml` (Windows) |
-  `xnnpack` | `dnnl`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
+  `xnnpack` | `dnnl`, or a further card as `cuda:1`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
   is missing or cannot load, the load fails with `ProviderUnavailable`, never a CPU session.
   The chain ONNX Runtime builds XNNPACK on every arch and DNNL on x86_64 only, so `dnnl` is
   `ProviderUnavailable` on arm64. A host without oneDNN's library (`libdnnl.so.3`, on Windows `dnnl.dll`
@@ -171,6 +174,18 @@ GPU inference notes:
 
 The overlay shows FPS, inference latency, CPU/RSS and a CPU history, and inference
 can be toggled from it.
+
+### Which card a number names
+
+| Provider | The number after the colon | The plain name |
+| --- | --- | --- |
+| `cuda:N` | CUDA's own number for the card, `CUDA_VISIBLE_DEVICES` applied | Card 0 |
+| `directml:N` | The card's place in DXGI's list (`EnumAdapters1`), as in `KATAGLYPHIS_DIRECTML_DEVICE_ID` | That variable's card when set, else the one ONNX Runtime picks: the fastest that can draw |
+
+Software adapters keep their place in DXGI's list and get no entry, since ONNX Runtime refuses them. So a number may be
+missing. When the default DirectML card of several cannot be told, only the plain `directml` is listed.
+MIGraphX has one entry: which card its plugin gives a number to was never checked on a machine with two.
+`text_providers()` stays per provider, because GenAI's provider names carry no card.
 
 ## The GUI's backends
 

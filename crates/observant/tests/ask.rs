@@ -25,6 +25,7 @@ async fn start(config: &Config) -> std::net::SocketAddr {
         peers: Vec::new(),
         read_origins: Vec::new(),
         assistant: Assistant::from_config(config).map(Arc::new),
+        devices: || &[],
     };
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
