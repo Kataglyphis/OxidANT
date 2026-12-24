@@ -25,6 +25,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ### Changed (2026-12-24, ObservANT takes the GPU on Windows)
 
+- A picture's `auto` in the app is the stream's too (`detect_rgba_on`): DirectML before the CPU on Windows, where an
+  empty name took the CPU.
 - **ObservANT's `auto` is the app's rule now**: without `KATAGLYPHIS_ORT_DEVICE`, Windows takes DirectML before the CPU.
   It took the CPU until now; `device = "cpu"` keeps that. `KATAGLYPHIS_ONNX_BACKEND=tract` still means tract for `auto`,
   in ObservANT and in the app's stream on Windows.

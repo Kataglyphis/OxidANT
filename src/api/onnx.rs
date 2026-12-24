@@ -100,7 +100,7 @@ pub struct ImageDetectionRun {
     pub model: String,
 }
 
-/// [`detect_rgba`] on a named device from [`inference_devices`]; an empty name keeps the default device. A device that cannot load fails with its name, it never falls back to the CPU.
+/// [`detect_rgba`] on a named device from [`inference_devices`]; `auto` or an empty name follows the camera stream's rule. A named device that cannot load fails with its name, it never falls back to the CPU.
 #[flutter_rust_bridge::frb(sync)]
 pub fn detect_rgba_on(
     device: String,
@@ -110,10 +110,13 @@ pub fn detect_rgba_on(
     classes: Vec<i64>,
 ) -> Result<ImageDetectionRun, String> {
     let filter = (!classes.is_empty()).then_some(classes.as_slice());
-    let device = device.trim();
+    #[cfg(not(target_arch = "wasm32"))]
+    let device = crate::person_detection::engine_device(&device);
+    #[cfg(target_arch = "wasm32")]
+    let device = Some(device);
     detect_rgba_run_impl(
         "",
-        (!device.is_empty()).then_some(device),
+        device.as_deref(),
         &rgba,
         width,
         height,
