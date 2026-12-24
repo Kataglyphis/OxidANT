@@ -19,7 +19,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   it, and a test against a pyramid of the farthest depths. The pyramid keeps every pixel of an odd side, so nothing that
   shows is ever called hidden. `tests/vectors/box_cull.json` holds its cases.
 - `kataglyphis_render_core::occlusion` has the pyramid's sizes and lays a scene's draws out as runs of one pipeline state
-  without changing their order. The bridge offers both to the C++ engine, the first to bind them.
+  without changing their order. A mesh past the vertex, index or run limit it is given is left to the CPU or starts a new
+  run. The bridge offers both to the C++ engine, the first to bind them.
 - The Occlusion row's tooltip says what both renderers do: "Skips what nearer surfaces hide".
 
 ### Added (2026-12-24, HDR output)

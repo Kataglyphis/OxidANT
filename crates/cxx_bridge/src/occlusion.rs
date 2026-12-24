@@ -53,9 +53,14 @@ pub mod ffi {
     extern "Rust" {
         /// Finest first, down to one texel; none for an empty depth buffer.
         fn hi_z_levels(width: u32, height: u32) -> Vec<HiZLevel>;
-        /// The meshes' order stays. One that `max_indices` leaves no room for is a step of its own, and no run is
-        /// longer than `max_run`.
-        fn plan_draws(meshes: &[MeshDraw], max_indices: u32, max_run: u32) -> DrawPlan;
+        /// The meshes' order stays. One that `max_vertices` or `max_indices` leaves no room for is a step of its own,
+        /// and no run is longer than `max_run`.
+        fn plan_draws(
+            meshes: &[MeshDraw],
+            max_vertices: u32,
+            max_indices: u32,
+            max_run: u32,
+        ) -> DrawPlan;
     }
 }
 
@@ -71,10 +76,16 @@ pub fn hi_z_levels(width: u32, height: u32) -> Vec<ffi::HiZLevel> {
     )
 }
 
-pub fn plan_draws(meshes: &[ffi::MeshDraw], max_indices: u32, max_run: u32) -> ffi::DrawPlan {
+pub fn plan_draws(
+    meshes: &[ffi::MeshDraw],
+    max_vertices: u32,
+    max_indices: u32,
+    max_run: u32,
+) -> ffi::DrawPlan {
     guarded(
         || {
             let limits = core::DrawLimits {
+                vertices: max_vertices,
                 indices: max_indices,
                 run: max_run,
             };
@@ -137,7 +148,8 @@ mod tests {
             vertices: 4,
             indices: 6,
         };
-        let plan = plan_draws(&[mesh(2, true), mesh(3, false), mesh(3, true)], 1000, 10);
+        let meshes = [mesh(2, true), mesh(3, false), mesh(3, true)];
+        let plan = plan_draws(&meshes, 1000, 1000, 10);
         let draw = |mesh, run| ffi::PlannedDraw {
             mesh,
             run,
@@ -159,5 +171,13 @@ mod tests {
                 indices: 12,
             }
         );
+        // Each limit reaches its own field: the last mesh is the CPU's by the first two, a run of its own by the third.
+        for (vertices, indices) in [(7, 1000), (1000, 11)] {
+            let plan = plan_draws(&meshes, vertices, indices, 10);
+            assert!(!plan.steps[2].gpu_driven, "{vertices} and {indices}");
+        }
+        let alike = [mesh(3, true); 2];
+        assert_eq!(plan_draws(&alike, 1000, 1000, 1).steps.len(), 2);
+        assert_eq!(plan_draws(&alike, 1000, 1000, 2).steps.len(), 1);
     }
 }

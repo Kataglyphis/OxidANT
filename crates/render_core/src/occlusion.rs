@@ -41,6 +41,8 @@ pub struct PlannedDraw {
 /// What one draw plan may ask of a device.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DrawLimits {
+    /// Of the merged vertex buffer.
+    pub vertices: u32,
     /// Of the merged index buffer.
     pub indices: u32,
     /// Of one indirect call.
@@ -66,7 +68,7 @@ pub struct DrawPlan {
 }
 
 /// Lays `meshes` out without changing their order, because a depth tie goes to the last draw. A mesh past
-/// `limits.indices` or a 32-bit vertex offset is drawn by the CPU, an empty one by nobody.
+/// `limits` or a 32-bit vertex offset is drawn by the CPU, an empty one by nobody.
 pub fn plan_draws(meshes: &[MeshDraw], limits: DrawLimits) -> DrawPlan {
     let mut plan = DrawPlan::default();
     let mut runs = 0;
@@ -77,9 +79,12 @@ pub fn plan_draws(meshes: &[MeshDraw], limits: DrawLimits) -> DrawPlan {
         let vertices = plan.vertices.checked_add(draw.vertices);
         let indices = plan.indices.checked_add(draw.indices);
         let room = match (vertices, indices) {
-            (Some(vertices), Some(indices)) if indices <= limits.indices => i32::try_from(vertices)
-                .is_ok()
-                .then_some((vertices, indices)),
+            (Some(vertices), Some(indices))
+                if vertices <= limits.vertices.min(i32::MAX as u32)
+                    && indices <= limits.indices =>
+            {
+                Some((vertices, indices))
+            }
             _ => None,
         };
         let Some((vertices, indices)) = room.filter(|_| draw.gpu_driven) else {
@@ -123,6 +128,7 @@ mod tests {
     use super::*;
 
     const NO_LIMIT: DrawLimits = DrawLimits {
+        vertices: u32::MAX,
         indices: u32::MAX,
         run: u32::MAX,
     };
@@ -246,6 +252,17 @@ mod tests {
             "120 indices pass the limit"
         );
         assert_eq!(plan.indices, 100);
+        let limits = DrawLimits {
+            vertices: 100,
+            ..NO_LIMIT
+        };
+        let plan = plan_draws(&[mesh(0, 60, 3), mesh(0, 41, 3), mesh(0, 40, 3)], limits);
+        assert_eq!(
+            plan.steps[1],
+            step(false, 0, 1, 1),
+            "101 vertices pass the limit"
+        );
+        assert_eq!((plan.vertices, plan.draws.len()), (100, 2));
         let plan = plan_draws(&[mesh(0, 4, 9), mesh(0, 4, u32::MAX)], NO_LIMIT);
         assert_eq!(plan.steps[1], step(false, 0, 1, 1), "the sum overflows");
     }
