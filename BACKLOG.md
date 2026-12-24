@@ -143,11 +143,6 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       boxes are dropped and a start in the app gives up after 10 s, but the run itself goes on: nothing calls
       `RunOptions::terminate`. Leave it until a GPU provider ships; on the CPU no hung run is on record.
 
-- [ ] **`status.rs` holds 34 fields** (S, ★). Audit 2026-11-12; `capture.rs` is split since 2026-11-16 (the camera
-      half and `capture/logic.rs`). Split `crates/observant/src/status.rs` when the next feature adds a field. Guard: the
-      tests move unchanged, and the file names in the `cargo mutants` commands of `docs/testing.md` change in the same
-      commit.
-
 - [b] **CUDA still loads the old way; move it to the plugin row when the hub publishes its new NVIDIA image** (S, ★★).
       Owner, 2026-11-12: only AMD now. The hub's contract (`docs/consumer-image-contract.md`, *The CUDA plugin EP*)
       says a Rust consumer of the new `:latest-nvidia` registers `libonnxruntime_providers_cuda.so` by path under the

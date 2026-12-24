@@ -12,7 +12,7 @@ package=kataglyphis_observant
 src=crates/observant/src
 case "${group}" in
     network) files=(web.rs static_files.rs) ;;
-    arrival) files=(motion.rs presence.rs status.rs) ;;
+    arrival) files=(motion.rs presence.rs status.rs status/{kept,model,picture,settings,visits}.rs) ;;
     camera) files=(camera.rs config.rs notify.rs) ;;
     media) files=(clip.rs frame.rs stats.rs output.rs precompress.rs) ;;
     capture) files=(capture.rs capture/logic.rs) ;;

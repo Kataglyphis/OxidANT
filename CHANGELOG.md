@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-24, ObservANT's status in parts)
+
+- `status.rs` held 35 fields in one struct. The page's settings, the model, the visits, the files kept per arrival and
+  the picture now have a file each under `crates/observant/src/status/`, and `Status` holds 18 fields. `/healthz` and the
+  public paths are the same; the 45 tests moved unchanged.
+- The weekly mutation run's `arrival` group names the new files, and `test-run-mutants.sh` fails for a file that is gone.
+
 ### Changed (2026-12-24, DNNL must run on amd64)
 
 - `check-backend-parity.sh` and `cpu_accelerators.rs` fail when DNNL is unavailable on amd64 Linux, whose image ships
