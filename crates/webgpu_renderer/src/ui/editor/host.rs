@@ -37,6 +37,7 @@ pub struct RendererSettings {
     pub bloom_strength: f32,
     pub tonemapper: Tonemapper,
     pub dither: bool,
+    pub color_table_strength: f32,
     pub ssao_strength: f32,
     pub ssao_radius: f32,
     pub exposure_ev: f32,
@@ -77,6 +78,7 @@ impl Default for RendererSettings {
             bloom_strength: 0.6,
             tonemapper: Tonemapper::Aces,
             dither: true,
+            color_table_strength: 1.0,
             ssao_strength: 0.7,
             ssao_radius: 0.6,
             exposure_ev: 0.0,
@@ -115,6 +117,7 @@ impl RendererSettings {
             bloom_strength: renderer.bloom_strength,
             tonemapper: renderer.tonemapper,
             dither: renderer.dither,
+            color_table_strength: renderer.color_table_strength,
             ssao_strength: renderer.ssao_strength,
             ssao_radius: renderer.ssao_radius,
             exposure_ev: renderer.exposure_ev,
@@ -150,6 +153,7 @@ impl RendererSettings {
         renderer.bloom_strength = self.bloom_strength;
         renderer.tonemapper = self.tonemapper;
         renderer.dither = self.dither;
+        renderer.color_table_strength = self.color_table_strength;
         renderer.ssao_strength = self.ssao_strength;
         renderer.ssao_radius = self.ssao_radius;
         renderer.exposure_ev = self.exposure_ev;
@@ -224,6 +228,8 @@ pub struct SceneStats {
     pub primitives: (u32, u32),
     /// A cube map is loaded, so the skybox is the C++ one rather than the procedural sky.
     pub cubemap: bool,
+    /// Whether a colour table is loaded.
+    pub color_table: bool,
     /// Where the traced modes' scene is.
     pub trace: TraceStatus,
     /// What the frame draws: raster while a traced pick waits for its scene, or while its accumulation does not fit.
@@ -247,6 +253,7 @@ impl SceneStats {
             gpu_timing: renderer.gpu_timing_available(),
             primitives: renderer.primitive_stats(),
             cubemap: renderer.skybox_loaded(),
+            color_table: renderer.color_table_loaded(),
             trace: renderer.trace_status(),
             drawn_mode: renderer.drawn_mode(),
             trace_fallback: renderer.traced_fallback(),
@@ -543,6 +550,7 @@ mod tests {
             bloom_strength: 0.1,
             tonemapper: Tonemapper::Agx,
             dither: !defaults.dither,
+            color_table_strength: 0.25,
             ssao_strength: 0.1,
             ssao_radius: 2.5,
             exposure_ev: 1.5,
@@ -567,6 +575,7 @@ mod tests {
             atmosphere: AtmosphereSettings {
                 enabled: true,
                 haze: 3.0,
+                distance: 20.0,
             },
             fog: FogSettings {
                 enabled: true,
@@ -627,6 +636,7 @@ mod tests {
             bloom_strength,
             tonemapper,
             dither,
+            color_table_strength,
             ssao_strength,
             ssao_radius,
             exposure_ev,

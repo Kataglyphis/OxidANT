@@ -154,7 +154,7 @@ pub fn profiling_operators(model_path: String, device: String) -> Result<Operato
 
 #[cfg(any(target_os = "linux", target_os = "android", windows))]
 fn operators_impl(model_path: &str, device: &str) -> anyhow::Result<OperatorProfile> {
-    let device = super::webcam::engine_device(device);
+    let device = crate::person_detection::engine_device(device);
     crate::profiling_operators::measure(model_path, device.as_deref())
 }
 

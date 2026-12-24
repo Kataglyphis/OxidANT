@@ -254,8 +254,7 @@ pub fn probe(choice: &Choice) -> Found {
             devices: Vec::new(),
         };
     }
-    let (infos, devices) = monitor_devices();
-    probe.devices = infos;
+    let devices = ask_providers(choice, &mut probe, provider_devices);
     Found { probe, devices }
 }
 
@@ -279,30 +278,53 @@ fn asks_providers(choice: &Choice, probe: &Probe) -> bool {
     !rpicam_wins && *choice != Choice::Rpicam
 }
 
-/// The device providers that can see a camera this service captures. A device monitor would start
-/// every provider instead, NDI and PipeWire included, each probe.
-const CAMERA_PROVIDERS: &[&str] = &[
-    "libcameraprovider",
-    "v4l2deviceprovider",
-    "mfdeviceprovider",
-    "ksdeviceprovider",
-];
-
-fn monitor_devices() -> (Vec<DeviceInfo>, Vec<gst::Device>) {
-    let mut devices = Vec::new();
-    for name in CAMERA_PROVIDERS {
-        let Some(provider) = gst::DeviceProviderFactory::find(name).and_then(|f| f.get()) else {
-            continue;
-        };
-        devices.extend(
-            provider
-                .devices()
-                .into_iter()
-                .filter(|device| device.has_classes("Video/Source")),
-        );
+/// The device providers whose cameras can satisfy `choice`, in the order [`choose`] prefers them. A device monitor
+/// would start every provider instead, NDI and PipeWire included, each probe.
+fn camera_providers(choice: &Choice) -> &'static [&'static str] {
+    match choice {
+        Choice::Auto => &[
+            "libcameraprovider",
+            "v4l2deviceprovider",
+            "mfdeviceprovider",
+            "ksdeviceprovider",
+        ],
+        Choice::Libcamera => &["libcameraprovider"],
+        Choice::V4l2(_) => &["v4l2deviceprovider"],
+        Choice::MediaFoundation => &["mfdeviceprovider"],
+        Choice::KernelStreaming => &["ksdeviceprovider"],
+        Choice::Rpicam | Choice::Test | Choice::Image(_) => &[],
     }
-    let infos = devices.iter().map(describe_device).collect();
-    (infos, devices)
+}
+
+/// Asks `choice`'s providers in turn until one lists a camera [`choose`] takes; the later ones are not even loaded.
+fn ask_providers<D>(
+    choice: &Choice,
+    probe: &mut Probe,
+    mut ask: impl FnMut(&str) -> Vec<(DeviceInfo, D)>,
+) -> Vec<D> {
+    let mut devices = Vec::new();
+    for name in camera_providers(choice) {
+        let (infos, listed): (Vec<_>, Vec<_>) = ask(name).into_iter().unzip();
+        probe.devices.extend(infos);
+        devices.extend(listed);
+        if matches!(choose(choice, probe), Plan::Device { .. }) {
+            break;
+        }
+    }
+    devices
+}
+
+/// The cameras the GStreamer provider `name` lists now; none when this GStreamer lacks it.
+fn provider_devices(name: &str) -> Vec<(DeviceInfo, gst::Device)> {
+    let Some(provider) = gst::DeviceProviderFactory::find(name).and_then(|f| f.get()) else {
+        return Vec::new();
+    };
+    provider
+        .devices()
+        .into_iter()
+        .filter(|device| device.has_classes("Video/Source"))
+        .map(|device| (describe_device(&device), device))
+        .collect()
 }
 
 fn describe_device(device: &gst::Device) -> DeviceInfo {
@@ -772,6 +794,121 @@ mod tests {
         assert!(asks_providers(&Choice::Auto, &listed_only));
         assert!(asks_providers(&Choice::V4l2(None), &Probe::default()));
         assert!(!asks_providers(&Choice::Rpicam, &Probe::default()));
+    }
+
+    fn listed_by(factory: &str) -> DeviceInfo {
+        DeviceInfo {
+            factory: factory.into(),
+            name: "Webcam".into(),
+            media_types: vec!["video/x-raw".into()],
+            ..DeviceInfo::default()
+        }
+    }
+
+    /// The providers asked while `attached` is all there is, what they listed, and the plan [`choose`] makes of it.
+    fn asked_and_planned(
+        choice: &Choice,
+        attached: &[(&str, DeviceInfo)],
+    ) -> (Vec<String>, Probe, Plan) {
+        let mut asked = Vec::new();
+        let mut probe = Probe::default();
+        let devices = ask_providers(choice, &mut probe, |name| {
+            asked.push(name.to_owned());
+            attached
+                .iter()
+                .filter(|(provider, _)| *provider == name)
+                .map(|(_, info)| (info.clone(), info.name.clone()))
+                .collect()
+        });
+        assert_eq!(devices.len(), probe.devices.len());
+        let plan = choose(choice, &probe);
+        (asked, probe, plan)
+    }
+
+    #[test]
+    fn auto_never_asks_kernel_streaming_once_media_foundation_lists_the_webcam() {
+        let both = [
+            ("mfdeviceprovider", listed_by("mfvideosrc")),
+            ("ksdeviceprovider", listed_by("ksvideosrc")),
+        ];
+        let (asked, probe, plan) = asked_and_planned(&Choice::Auto, &both);
+        assert_eq!(
+            asked,
+            [
+                "libcameraprovider",
+                "v4l2deviceprovider",
+                "mfdeviceprovider"
+            ]
+        );
+        assert_eq!(plan.describe(&probe), "mfvideosrc (Webcam)");
+        // A camera only kernel streaming lists is still found.
+        let (asked, probe, plan) = asked_and_planned(&Choice::Auto, &both[1..]);
+        assert_eq!(asked.last().map(String::as_str), Some("ksdeviceprovider"));
+        assert_eq!(plan.describe(&probe), "ksvideosrc (Webcam)");
+    }
+
+    #[test]
+    fn a_provider_whose_devices_are_no_camera_does_not_end_the_search() {
+        let attached = [
+            ("v4l2deviceprovider", pi_node("rp1-cfe")),
+            ("v4l2deviceprovider", uvc("/dev/video8")),
+        ];
+        let (asked, probe, plan) = asked_and_planned(&Choice::Auto, &attached);
+        assert_eq!(asked, ["libcameraprovider", "v4l2deviceprovider"]);
+        assert_eq!(
+            plan.describe(&probe),
+            "v4l2src /dev/video8 (HD Pro Webcam C920)"
+        );
+        let (asked, _, plan) = asked_and_planned(&Choice::Auto, &attached[..1]);
+        assert_eq!(asked.len(), 4);
+        assert!(plan.is_stand_in(), "{plan:?}");
+    }
+
+    #[test]
+    fn a_named_kind_of_camera_asks_its_own_provider_alone() {
+        for (spec, provider) in [
+            ("libcamera", "libcameraprovider"),
+            ("v4l2", "v4l2deviceprovider"),
+            ("v4l2:/dev/video2", "v4l2deviceprovider"),
+            ("mf", "mfdeviceprovider"),
+            ("ks", "ksdeviceprovider"),
+        ] {
+            let choice = Choice::parse(spec).unwrap();
+            assert_eq!(asked_and_planned(&choice, &[]).0, [provider], "{spec}");
+        }
+    }
+
+    /// What [`choose`] takes from every provider's list at once, it takes from the shortened one.
+    #[test]
+    fn asking_in_turn_picks_the_camera_that_asking_everyone_picked() {
+        let attached = [
+            ("libcameraprovider", csi()),
+            ("v4l2deviceprovider", pi_node("rp1-cfe")),
+            ("v4l2deviceprovider", uvc("/dev/video8")),
+            ("mfdeviceprovider", listed_by("mfvideosrc")),
+            ("ksdeviceprovider", listed_by("ksvideosrc")),
+        ];
+        for spec in ["auto", "libcamera", "v4l2", "v4l2:/dev/video8", "mf", "ks"] {
+            let choice = Choice::parse(spec).unwrap();
+            for present in 0u32..1 << attached.len() {
+                let attached: Vec<_> = attached
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| present & (1 << i) != 0)
+                    .map(|(_, device)| device.clone())
+                    .collect();
+                let everyone = Probe {
+                    devices: attached.iter().map(|(_, info)| info.clone()).collect(),
+                    ..Probe::default()
+                };
+                let (_, probe, plan) = asked_and_planned(&choice, &attached);
+                assert_eq!(
+                    plan.describe(&probe),
+                    choose(&choice, &everyone).describe(&everyone),
+                    "{spec}: {attached:?}"
+                );
+            }
+        }
     }
 
     #[test]

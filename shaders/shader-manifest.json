@@ -678,6 +678,15 @@
       ]
     },
     {
+      "file": "tests/color_lut_test.slang",
+      "entry": "color_lut_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/sky_visibility_test.slang",
       "entry": "sky_visibility_test_main",
       "stage": "compute",
@@ -1067,6 +1076,11 @@
     {
       "src": "tests/specular_aa_test.slang",
       "out": "specular_aa_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/color_lut_test.slang",
+      "out": "color_lut_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

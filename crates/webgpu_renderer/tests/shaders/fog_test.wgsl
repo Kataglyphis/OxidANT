@@ -18,7 +18,41 @@ struct Fog_0
      down_0 : vec4<f32>,
      to_sun_0 : vec3<f32>,
      sun_0 : vec3<f32>,
+     far_takes_0 : vec3<f32>,
+     far_molecules_0 : vec3<f32>,
+     far_haze_0 : vec3<f32>,
+     far_glow_0 : vec3<f32>,
 };
+
+fn far_air_left_0( fog_0 : Fog_0,  distance_0 : f32) -> vec3<f32>
+{
+    return exp(- fog_0.far_takes_0 * vec3<f32>(distance_0));
+}
+
+fn far_air_light_0( fog_1 : Fog_0,  dir_0 : vec3<f32>) -> vec3<f32>
+{
+    var cosine_0 : f32 = dot(dir_0, fog_1.to_sun_0);
+    var spread_0 : f32 = 1.6400001049041748f - 1.6000000238418579f * cosine_0;
+    return (fog_1.far_molecules_0 + fog_1.far_haze_0 * vec3<f32>((0.71999990940093994f / (2.6400001049041748f * spread_0 * sqrt(spread_0))))) * vec3<f32>((0.059683103114366531f * (1.0f + cosine_0 * cosine_0))) + fog_1.far_glow_0;
+}
+
+fn hdr_safe_0( radiance_0 : vec3<f32>) -> vec3<f32>
+{
+    var _S1 : vec3<f32> = vec3<f32>(0.0f);
+    return clamp(select(radiance_0, _S1, ((((bitcast<vec3<u32>>((radiance_0))) & (vec3<u32>(u32(2147483647))))) > vec3<u32>(u32(2139095040)))), _S1, vec3<f32>(65000.0f));
+}
+
+fn through_far_air_0( fog_2 : Fog_0,  color_0 : vec3<f32>,  position_0 : vec3<f32>) -> vec3<f32>
+{
+    if(((fog_2.far_takes_0.x) <= 0.0f))
+    {
+        return color_0;
+    }
+    var way_0 : vec3<f32> = position_0 - fog_2.eye_0;
+    var distance_1 : f32 = length(way_0);
+    var left_0 : vec3<f32> = far_air_left_0(fog_2, distance_1);
+    return hdr_safe_0(color_0 * left_0 + far_air_light_0(fog_2, way_0 / vec3<f32>(distance_1)) * (vec3<f32>(1.0f) - left_0));
+}
 
 fn fog_air_0( height_0 : f32) -> f32
 {
@@ -30,27 +64,27 @@ fn fog_air_below_0( height_1 : f32) -> f32
     return min(height_1, 0.0f) - fog_air_0(height_1);
 }
 
-fn fog_optical_depth_0( fog_0 : Fog_0,  rise_0 : f32,  distance_0 : f32) -> f32
+fn fog_optical_depth_0( fog_3 : Fog_0,  rise_0 : f32,  distance_2 : f32) -> f32
 {
-    var climb_0 : f32 = rise_0 * distance_0 * fog_0.inverse_height_0;
+    var climb_0 : f32 = rise_0 * distance_2 * fog_3.inverse_height_0;
     var mean_0 : f32;
     if(((abs(climb_0)) < 0.0099999997764825821f))
     {
-        mean_0 = fog_air_0(fog_0.eye_height_0 + 0.5f * climb_0);
+        mean_0 = fog_air_0(fog_3.eye_height_0 + 0.5f * climb_0);
     }
     else
     {
-        mean_0 = (fog_air_below_0(fog_0.eye_height_0 + climb_0) - fog_air_below_0(fog_0.eye_height_0)) / climb_0;
+        mean_0 = (fog_air_below_0(fog_3.eye_height_0 + climb_0) - fog_air_below_0(fog_3.eye_height_0)) / climb_0;
     }
-    return fog_0.density_0 * distance_0 * mean_0;
+    return fog_3.density_0 * distance_2 * mean_0;
 }
 
-fn fog_place_0( fog_1 : Fog_0,  position_0 : vec3<f32>) -> vec3<f32>
+fn fog_place_0( fog_4 : Fog_0,  position_1 : vec3<f32>) -> vec3<f32>
 {
-    var way_0 : vec3<f32> = position_0 - fog_1.eye_0;
-    var depth_0 : f32 = dot(way_0, fog_1.axis_0);
-    var aside_0 : vec3<f32> = way_0 / vec3<f32>(depth_0) - fog_1.corner_0;
-    return vec3<f32>(dot(aside_0, fog_1.across_0.xyz) * fog_1.across_0.w, dot(aside_0, fog_1.down_0.xyz) * fog_1.down_0.w, log(1.0f + (exp(3.0f) - 1.0f) * saturate(depth_0 / max(fog_1.reach_0, 9.99999997475242708e-07f))) / 3.0f * 0.9921875f);
+    var way_1 : vec3<f32> = position_1 - fog_4.eye_0;
+    var depth_0 : f32 = dot(way_1, fog_4.axis_0);
+    var aside_0 : vec3<f32> = way_1 / vec3<f32>(depth_0) - fog_4.corner_0;
+    return vec3<f32>(dot(aside_0, fog_4.across_0.xyz) * fog_4.across_0.w, dot(aside_0, fog_4.down_0.xyz) * fog_4.down_0.w, log(1.0f + (exp(3.0f) - 1.0f) * saturate(depth_0 / max(fog_4.reach_0, 9.99999997475242708e-07f))) / 3.0f * 0.9921875f);
 }
 
 fn SlopedVolume_sunlit_0( place_0 : vec3<f32>) -> f32
@@ -60,39 +94,33 @@ fn SlopedVolume_sunlit_0( place_0 : vec3<f32>) -> f32
 
 fn phase_HG_0( cosTheta_0 : f32,  g_0 : f32) -> f32
 {
-    var _S1 : f32 = g_0 * g_0;
-    var denom_0 : f32 = 1.0f + _S1 - 2.0f * g_0 * cosTheta_0;
-    return 0.07957746833562851f * ((1.0f - _S1) / (denom_0 * sqrt(denom_0)));
+    var _S2 : f32 = g_0 * g_0;
+    var denom_0 : f32 = 1.0f + _S2 - 2.0f * g_0 * cosTheta_0;
+    return 0.07957746833562851f * ((1.0f - _S2) / (denom_0 * sqrt(denom_0)));
 }
 
-fn fog_glow_0( fog_2 : Fog_0,  dir_0 : vec3<f32>) -> vec3<f32>
+fn fog_glow_0( fog_5 : Fog_0,  dir_1 : vec3<f32>) -> vec3<f32>
 {
-    return fog_2.sun_0 * vec3<f32>(phase_HG_0(dot(dir_0, fog_2.to_sun_0), fog_2.anisotropy_0));
+    return fog_5.sun_0 * vec3<f32>(phase_HG_0(dot(dir_1, fog_5.to_sun_0), fog_5.anisotropy_0));
 }
 
-fn hdr_safe_0( radiance_0 : vec3<f32>) -> vec3<f32>
+fn fogged_0( fog_6 : Fog_0,  color_1 : vec3<f32>,  position_2 : vec3<f32>) -> vec3<f32>
 {
-    var _S2 : vec3<f32> = vec3<f32>(0.0f);
-    return clamp(select(radiance_0, _S2, ((((bitcast<vec3<u32>>((radiance_0))) & (vec3<u32>(u32(2147483647))))) > vec3<u32>(u32(2139095040)))), _S2, vec3<f32>(65000.0f));
-}
-
-fn fogged_0( fog_3 : Fog_0,  color_0 : vec3<f32>,  position_1 : vec3<f32>) -> vec3<f32>
-{
-    if(((fog_3.density_0) <= 0.0f))
+    if(((fog_6.density_0) <= 0.0f))
     {
-        return color_0;
+        return color_1;
     }
-    var way_1 : vec3<f32> = position_1 - fog_3.eye_0;
-    var distance_1 : f32 = length(way_1);
-    var dir_1 : vec3<f32> = way_1 / vec3<f32>(distance_1);
-    var _S3 : f32 = dir_1.y;
-    var left_0 : f32 = exp(- fog_optical_depth_0(fog_3, _S3, distance_1));
+    var way_2 : vec3<f32> = position_2 - fog_6.eye_0;
+    var distance_3 : f32 = length(way_2);
+    var dir_2 : vec3<f32> = way_2 / vec3<f32>(distance_3);
+    var _S3 : f32 = dir_2.y;
+    var left_1 : f32 = exp(- fog_optical_depth_0(fog_6, _S3, distance_3));
     var sunlit_0 : f32;
     var left_within_0 : f32;
-    if(((fog_3.reach_0) > 0.0f))
+    if(((fog_6.reach_0) > 0.0f))
     {
-        var _S4 : f32 = exp(- fog_optical_depth_0(fog_3, _S3, distance_1 * min(fog_3.reach_0 / dot(way_1, fog_3.axis_0), 1.0f)));
-        sunlit_0 = SlopedVolume_sunlit_0(fog_place_0(fog_3, position_1));
+        var _S4 : f32 = exp(- fog_optical_depth_0(fog_6, _S3, distance_3 * min(fog_6.reach_0 / dot(way_2, fog_6.axis_0), 1.0f)));
+        sunlit_0 = SlopedVolume_sunlit_0(fog_place_0(fog_6, position_2));
         left_within_0 = _S4;
     }
     else
@@ -100,7 +128,12 @@ fn fogged_0( fog_3 : Fog_0,  color_0 : vec3<f32>,  position_1 : vec3<f32>) -> ve
         sunlit_0 = 1.0f;
         left_within_0 = 1.0f;
     }
-    return hdr_safe_0(color_0 * vec3<f32>(left_0) + fog_3.sky_0 * vec3<f32>((1.0f - left_0)) + fog_glow_0(fog_3, dir_1) * vec3<f32>((sunlit_0 * (1.0f - left_within_0) + left_within_0 - left_0)));
+    return hdr_safe_0(color_1 * vec3<f32>(left_1) + fog_6.sky_0 * vec3<f32>((1.0f - left_1)) + fog_glow_0(fog_6, dir_2) * vec3<f32>((sunlit_0 * (1.0f - left_within_0) + left_within_0 - left_1)));
+}
+
+fn seen_at_0( fog_7 : Fog_0,  color_2 : vec3<f32>,  position_3 : vec3<f32>) -> vec3<f32>
+{
+    return fogged_0(fog_7, through_far_air_0(fog_7, color_2, position_3), position_3);
 }
 
 struct KeptSlices_0
@@ -108,19 +141,19 @@ struct KeptSlices_0
      kept_0 : vec3<f32>,
 };
 
-fn fog_slice_depth_0( fog_4 : Fog_0,  slice_0 : f32) -> f32
+fn fog_slice_depth_0( fog_8 : Fog_0,  slice_0 : f32) -> f32
 {
-    return fog_4.reach_0 * (exp(3.0f * ((slice_0 + 0.5f) / 63.5f)) - 1.0f) / (exp(3.0f) - 1.0f);
+    return fog_8.reach_0 * (exp(3.0f * ((slice_0 + 0.5f) / 63.5f)) - 1.0f) / (exp(3.0f) - 1.0f);
 }
 
-fn fog_point_0( fog_5 : Fog_0,  uv_0 : vec2<f32>,  depth_1 : f32) -> vec3<f32>
+fn fog_point_0( fog_9 : Fog_0,  uv_0 : vec2<f32>,  depth_1 : f32) -> vec3<f32>
 {
-    return fog_5.eye_0 + (fog_5.corner_0 + fog_5.across_0.xyz * vec3<f32>(uv_0.x) + fog_5.down_0.xyz * vec3<f32>(uv_0.y)) * vec3<f32>(depth_1);
+    return fog_9.eye_0 + (fog_9.corner_0 + fog_9.across_0.xyz * vec3<f32>(uv_0.x) + fog_9.down_0.xyz * vec3<f32>(uv_0.y)) * vec3<f32>(depth_1);
 }
 
-fn SlopedSun_sunlit_0( position_2 : vec3<f32>,  depth_2 : f32) -> f32
+fn SlopedSun_sunlit_0( position_4 : vec3<f32>,  depth_2 : f32) -> f32
 {
-    return saturate(0.5f + 0.10000000149011612f * position_2.x - 0.0099999997764825821f * depth_2);
+    return saturate(0.5f + 0.10000000149011612f * position_4.x - 0.0099999997764825821f * depth_2);
 }
 
 fn KeptSlices_store_0( this_0 : ptr<function, KeptSlices_0>,  slice_1 : i32,  sunlit_1 : f32)
@@ -146,7 +179,7 @@ fn KeptSlices_store_0( this_0 : ptr<function, KeptSlices_0>,  slice_1 : i32,  su
     return;
 }
 
-fn fog_column_0( slices_0 : ptr<function, KeptSlices_0>,  fog_6 : Fog_0,  column_0 : vec2<i32>)
+fn fog_column_0( slices_0 : ptr<function, KeptSlices_0>,  fog_10 : Fog_0,  column_0 : vec2<i32>)
 {
     var start_0 : f32 = 0.0f;
     var slice_2 : i32 = i32(0);
@@ -161,7 +194,7 @@ fn fog_column_0( slices_0 : ptr<function, KeptSlices_0>,  fog_6 : Fog_0,  column
         {
             break;
         }
-        var end_0 : f32 = fog_slice_depth_0(fog_6, f32(slice_2));
+        var end_0 : f32 = fog_slice_depth_0(fog_10, f32(slice_2));
         var _S5 : f32 = (end_0 - start_0) / 4.0f;
         var i_0 : i32 = i32(0);
         loop
@@ -174,12 +207,12 @@ fn fog_column_0( slices_0 : ptr<function, KeptSlices_0>,  fog_6 : Fog_0,  column
                 break;
             }
             var depth_3 : f32 = start_0 + (f32(i_0) + 0.5f) * _S5;
-            var position_3 : vec3<f32> = fog_point_0(fog_6, (vec2<f32>(column_0) + fract(vec2<f32>(f32(slice_2 * i32(4) + i_0)) * vec2<f32>(0.75487768650054932f, 0.56984031200408936f) + vec2<f32>(0.5f))) / vec2<f32>(160.0f, 96.0f), depth_3);
-            var way_2 : vec3<f32> = position_3 - fog_6.eye_0;
-            var distance_2 : f32 = length(way_2);
-            var _S6 : f32 = way_2.y;
-            var weight_0 : f32 = _S5 * fog_air_0(fog_6.eye_height_0 + _S6 * fog_6.inverse_height_0) * exp(- fog_optical_depth_0(fog_6, _S6 / distance_2, distance_2));
-            var lit_1 : f32 = lit_0 + weight_0 * mix(1.0f, SlopedSun_sunlit_0(position_3, depth_3), fog_6.shade_0);
+            var position_5 : vec3<f32> = fog_point_0(fog_10, (vec2<f32>(column_0) + fract(vec2<f32>(f32(slice_2 * i32(4) + i_0)) * vec2<f32>(0.75487768650054932f, 0.56984031200408936f) + vec2<f32>(0.5f))) / vec2<f32>(160.0f, 96.0f), depth_3);
+            var way_3 : vec3<f32> = position_5 - fog_10.eye_0;
+            var distance_4 : f32 = length(way_3);
+            var _S6 : f32 = way_3.y;
+            var weight_0 : f32 = _S5 * fog_air_0(fog_10.eye_height_0 + _S6 * fog_10.inverse_height_0) * exp(- fog_optical_depth_0(fog_10, _S6 / distance_4, distance_4));
+            var lit_1 : f32 = lit_0 + weight_0 * mix(1.0f, SlopedSun_sunlit_0(position_5, depth_3), fog_10.shade_0);
             var total_1 : f32 = total_0 + weight_0;
             i_0 = i_0 + i32(1);
             lit_0 = lit_1;
@@ -257,26 +290,34 @@ struct FogParams_0
      down_1 : vec4<f32>,
      to_sun_1 : vec4<f32>,
      sun_1 : vec4<f32>,
+     far_takes_1 : vec4<f32>,
+     far_molecules_1 : vec4<f32>,
+     far_haze_1 : vec4<f32>,
+     far_glow_1 : vec4<f32>,
 };
 
 fn fog_unpack_0( params_0 : FogParams_0) -> Fog_0
 {
-    var fog_7 : Fog_0;
-    fog_7.density_0 = params_0.air_0.x;
-    fog_7.eye_height_0 = params_0.air_0.y;
-    fog_7.inverse_height_0 = params_0.air_0.z;
-    fog_7.reach_0 = params_0.air_0.w;
-    fog_7.sky_0 = params_0.sky_1.xyz;
-    fog_7.anisotropy_0 = params_0.sky_1.w;
-    fog_7.eye_0 = params_0.eye_1.xyz;
-    fog_7.shade_0 = params_0.eye_1.w;
-    fog_7.axis_0 = params_0.axis_1.xyz;
-    fog_7.corner_0 = params_0.corner_1.xyz;
-    fog_7.across_0 = params_0.across_1;
-    fog_7.down_0 = params_0.down_1;
-    fog_7.to_sun_0 = params_0.to_sun_1.xyz;
-    fog_7.sun_0 = params_0.sun_1.xyz;
-    return fog_7;
+    var fog_11 : Fog_0;
+    fog_11.density_0 = params_0.air_0.x;
+    fog_11.eye_height_0 = params_0.air_0.y;
+    fog_11.inverse_height_0 = params_0.air_0.z;
+    fog_11.reach_0 = params_0.air_0.w;
+    fog_11.sky_0 = params_0.sky_1.xyz;
+    fog_11.anisotropy_0 = params_0.sky_1.w;
+    fog_11.eye_0 = params_0.eye_1.xyz;
+    fog_11.shade_0 = params_0.eye_1.w;
+    fog_11.axis_0 = params_0.axis_1.xyz;
+    fog_11.corner_0 = params_0.corner_1.xyz;
+    fog_11.across_0 = params_0.across_1;
+    fog_11.down_0 = params_0.down_1;
+    fog_11.to_sun_0 = params_0.to_sun_1.xyz;
+    fog_11.sun_0 = params_0.sun_1.xyz;
+    fog_11.far_takes_0 = params_0.far_takes_1.xyz;
+    fog_11.far_molecules_0 = params_0.far_molecules_1.xyz;
+    fog_11.far_haze_0 = params_0.far_haze_1.xyz;
+    fog_11.far_glow_0 = params_0.far_glow_1.xyz;
+    return fog_11;
 }
 
 struct VectorOutputs_0
@@ -319,15 +360,15 @@ fn VectorOutputs_put_3( this_10 : ptr<function, VectorOutputs_0>,  value_2 : vec
     return;
 }
 
-fn fog_distance_0( fog_8 : Fog_0,  rise_1 : f32,  depth_4 : f32) -> f32
+fn fog_distance_0( fog_12 : Fog_0,  rise_1 : f32,  depth_4 : f32) -> f32
 {
-    var rise_in_heights_0 : f32 = rise_1 * fog_8.inverse_height_0;
-    var climb_1 : f32 = depth_4 / max(fog_8.density_0 * fog_air_0(fog_8.eye_height_0), 1.00000000317107685e-30f) * rise_in_heights_0;
+    var rise_in_heights_0 : f32 = rise_1 * fog_12.inverse_height_0;
+    var climb_1 : f32 = depth_4 / max(fog_12.density_0 * fog_air_0(fog_12.eye_height_0), 1.00000000317107685e-30f) * rise_in_heights_0;
     if(((abs(climb_1)) < 0.0099999997764825821f))
     {
-        return depth_4 / max(fog_8.density_0 * fog_air_0(fog_8.eye_height_0 + 0.5f * climb_1), 1.00000000317107685e-30f);
+        return depth_4 / max(fog_12.density_0 * fog_air_0(fog_12.eye_height_0 + 0.5f * climb_1), 1.00000000317107685e-30f);
     }
-    var below_0 : f32 = fog_air_below_0(fog_8.eye_height_0) + depth_4 * rise_in_heights_0 / fog_8.density_0;
+    var below_0 : f32 = fog_air_below_0(fog_12.eye_height_0) + depth_4 * rise_in_heights_0 / fog_12.density_0;
     var height_2 : f32;
     if((below_0 < -1.0f))
     {
@@ -337,17 +378,17 @@ fn fog_distance_0( fog_8 : Fog_0,  rise_1 : f32,  depth_4 : f32) -> f32
     {
         height_2 = - log(max(- below_0, 1.00000000317107685e-30f));
     }
-    return (height_2 - fog_8.eye_height_0) / rise_in_heights_0;
+    return (height_2 - fog_12.eye_height_0) / rise_in_heights_0;
 }
 
-fn fog_drawn_distance_0( fog_9 : Fog_0,  rise_2 : f32,  distance_3 : f32,  u_0 : f32) -> f32
+fn fog_drawn_distance_0( fog_13 : Fog_0,  rise_2 : f32,  distance_5 : f32,  u_0 : f32) -> f32
 {
-    return clamp(fog_distance_0(fog_9, rise_2, - log(max(1.0f - u_0 * (1.0f - exp(- fog_optical_depth_0(fog_9, rise_2, distance_3))), 1.00000001168609742e-07f))), 0.0f, distance_3);
+    return clamp(fog_distance_0(fog_13, rise_2, - log(max(1.0f - u_0 * (1.0f - exp(- fog_optical_depth_0(fog_13, rise_2, distance_5))), 1.00000001168609742e-07f))), 0.0f, distance_5);
 }
 
-fn fog_sky_distance_0( fog_10 : Fog_0) -> f32
+fn fog_sky_distance_0( fog_14 : Fog_0) -> f32
 {
-    return 1.0e+06f / fog_10.inverse_height_0;
+    return 1.0e+06f / fog_14.inverse_height_0;
 }
 
 @compute
@@ -377,7 +418,7 @@ fn fog_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     params_1.sun_1 = vec4<f32>(_S19, 0.0f);
     var height_3 : f32 = VectorInputs_f32_0(&(inputs_1));
     var rise_3 : f32 = VectorInputs_f32_0(&(inputs_1));
-    var distance_4 : f32 = VectorInputs_f32_0(&(inputs_1));
+    var distance_6 : f32 = VectorInputs_f32_0(&(inputs_1));
     var u_1 : f32 = VectorInputs_f32_0(&(inputs_1));
     var slice_3 : f32 = VectorInputs_f32_0(&(inputs_1));
     var uv_1 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_1));
@@ -385,58 +426,74 @@ fn fog_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var x_2 : i32 = VectorInputs_i32_0(&(inputs_1));
     var _S20 : i32 = VectorInputs_i32_0(&(inputs_1));
     var column_1 : vec2<i32> = vec2<i32>(x_2, _S20);
-    var color_1 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    var position_4 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    var fog_11 : Fog_0 = fog_unpack_0(params_1);
+    var color_3 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    var position_6 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    var _S21 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    params_1.far_takes_1 = vec4<f32>(_S21, 0.0f);
+    var _S22 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    params_1.far_molecules_1 = vec4<f32>(_S22, 0.0f);
+    var _S23 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    params_1.far_haze_1 = vec4<f32>(_S23, 0.0f);
+    var _S24 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    params_1.far_glow_1 = vec4<f32>(_S24, 0.0f);
+    var fog_15 : Fog_0 = fog_unpack_0(params_1);
     var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S10);
-    VectorOutputs_put_3(&(outputs_1), vec4<f32>(fog_11.density_0, fog_11.eye_height_0, fog_11.inverse_height_0, fog_11.reach_0));
-    VectorOutputs_put_3(&(outputs_1), vec4<f32>(fog_11.sky_0, fog_11.anisotropy_0));
-    VectorOutputs_put_3(&(outputs_1), vec4<f32>(fog_11.eye_0, fog_11.shade_0));
-    VectorOutputs_put_2(&(outputs_1), fog_11.axis_0);
-    VectorOutputs_put_2(&(outputs_1), fog_11.corner_0);
-    VectorOutputs_put_3(&(outputs_1), fog_11.across_0);
-    VectorOutputs_put_3(&(outputs_1), fog_11.down_0);
-    VectorOutputs_put_2(&(outputs_1), fog_11.to_sun_0);
-    VectorOutputs_put_2(&(outputs_1), fog_11.sun_0);
+    VectorOutputs_put_3(&(outputs_1), vec4<f32>(fog_15.density_0, fog_15.eye_height_0, fog_15.inverse_height_0, fog_15.reach_0));
+    VectorOutputs_put_3(&(outputs_1), vec4<f32>(fog_15.sky_0, fog_15.anisotropy_0));
+    VectorOutputs_put_3(&(outputs_1), vec4<f32>(fog_15.eye_0, fog_15.shade_0));
+    VectorOutputs_put_2(&(outputs_1), fog_15.axis_0);
+    VectorOutputs_put_2(&(outputs_1), fog_15.corner_0);
+    VectorOutputs_put_3(&(outputs_1), fog_15.across_0);
+    VectorOutputs_put_3(&(outputs_1), fog_15.down_0);
+    VectorOutputs_put_2(&(outputs_1), fog_15.to_sun_0);
+    VectorOutputs_put_2(&(outputs_1), fog_15.sun_0);
     VectorOutputs_put_1(&(outputs_1), fog_air_0(height_3));
     VectorOutputs_put_1(&(outputs_1), fog_air_below_0(height_3));
-    var optical_depth_0 : f32 = fog_optical_depth_0(fog_11, rise_3, distance_4);
+    var optical_depth_0 : f32 = fog_optical_depth_0(fog_15, rise_3, distance_6);
     VectorOutputs_put_1(&(outputs_1), exp(- optical_depth_0));
-    var foggy_0 : bool = ((fog_11.density_0) > 0.0f);
-    var _S21 : f32;
+    var foggy_0 : bool = ((fog_15.density_0) > 0.0f);
+    var _S25 : f32;
     if(foggy_0)
     {
-        _S21 = fog_distance_0(fog_11, rise_3, min(0.5f * optical_depth_0, 2.0f));
+        _S25 = fog_distance_0(fog_15, rise_3, min(0.5f * optical_depth_0, 2.0f));
     }
     else
     {
-        _S21 = 0.0f;
+        _S25 = 0.0f;
     }
-    VectorOutputs_put_1(&(outputs_1), _S21);
+    VectorOutputs_put_1(&(outputs_1), _S25);
     if(foggy_0)
     {
-        _S21 = fog_drawn_distance_0(fog_11, rise_3, distance_4, u_1);
+        _S25 = fog_drawn_distance_0(fog_15, rise_3, distance_6, u_1);
     }
     else
     {
-        _S21 = 0.0f;
+        _S25 = 0.0f;
     }
-    VectorOutputs_put_1(&(outputs_1), _S21);
-    VectorOutputs_put_2(&(outputs_1), fog_glow_0(fog_11, fog_11.axis_0));
-    VectorOutputs_put_1(&(outputs_1), fog_slice_depth_0(fog_11, slice_3));
-    VectorOutputs_put_2(&(outputs_1), fog_point_0(fog_11, uv_1, depth_5));
-    VectorOutputs_put_2(&(outputs_1), fog_place_0(fog_11, position_4));
+    VectorOutputs_put_1(&(outputs_1), _S25);
+    VectorOutputs_put_2(&(outputs_1), fog_glow_0(fog_15, fog_15.axis_0));
+    VectorOutputs_put_1(&(outputs_1), fog_slice_depth_0(fog_15, slice_3));
+    VectorOutputs_put_2(&(outputs_1), fog_point_0(fog_15, uv_1, depth_5));
+    VectorOutputs_put_2(&(outputs_1), fog_place_0(fog_15, position_6));
     var slices_1 : KeptSlices_0;
     slices_1.kept_0 = vec3<f32>(0.0f);
-    if(((fog_11.reach_0) > 0.0f))
+    if(((fog_15.reach_0) > 0.0f))
     {
-        fog_column_0(&(slices_1), fog_11, column_1);
+        fog_column_0(&(slices_1), fog_15, column_1);
     }
     VectorOutputs_put_2(&(outputs_1), slices_1.kept_0);
-    VectorOutputs_put_2(&(outputs_1), fogged_0(fog_11, color_1, position_4));
-    var _S22 : f32 = fog_sky_distance_0(fog_11);
-    VectorOutputs_put_2(&(outputs_1), fogged_0(fog_11, color_1, fog_11.eye_0 + normalize(position_4 - fog_11.eye_0) * vec3<f32>(_S22)));
-    VectorOutputs_put_1(&(outputs_1), _S22);
+    VectorOutputs_put_2(&(outputs_1), fogged_0(fog_15, color_3, position_6));
+    var _S26 : f32 = fog_sky_distance_0(fog_15);
+    VectorOutputs_put_2(&(outputs_1), fogged_0(fog_15, color_3, fog_15.eye_0 + normalize(position_6 - fog_15.eye_0) * vec3<f32>(_S26)));
+    VectorOutputs_put_1(&(outputs_1), _S26);
+    VectorOutputs_put_2(&(outputs_1), fog_15.far_takes_0);
+    VectorOutputs_put_2(&(outputs_1), fog_15.far_molecules_0);
+    VectorOutputs_put_2(&(outputs_1), fog_15.far_haze_0);
+    VectorOutputs_put_2(&(outputs_1), fog_15.far_glow_0);
+    VectorOutputs_put_2(&(outputs_1), far_air_left_0(fog_15, distance_6));
+    VectorOutputs_put_2(&(outputs_1), far_air_light_0(fog_15, fog_15.axis_0));
+    VectorOutputs_put_2(&(outputs_1), through_far_air_0(fog_15, color_3, position_6));
+    VectorOutputs_put_2(&(outputs_1), seen_at_0(fog_15, color_3, position_6));
     return;
 }
 

@@ -20,8 +20,7 @@ interface ISkyVisibility
     float4 texel(float3 place);
 };
 
-// Of the light about a surface's normal and about its mirror direction: the shares of the open sky's and of the open
-// ground's that arrive, and how much of what is seen instead is lit.
+// What a surface sees all around (`diffuse`) and where it mirrors: x the sky, y the lit ground, z lit surfaces.
 struct SkySeen
 {
     float3 diffuse;

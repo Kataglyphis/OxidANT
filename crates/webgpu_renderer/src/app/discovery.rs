@@ -8,6 +8,8 @@ use super::scene_meta::file_credit;
 
 /// The C++ engine's startup override: a path under `Resources/`, or absolute.
 pub const MODEL_OVERRIDE: &str = "KATAGLYPHIS_MODEL_OVERRIDE";
+/// The `.cube` file the native viewers grade their picture with.
+pub const COLOR_LUT: &str = "KATAGLYPHIS_COLOR_LUT";
 /// The folder the scene fetch puts the native default in, AssetANT's `Colosseum-gltf`.
 pub const DEFAULT_SCENE: &str = "Colosseum-gltf";
 /// What the status bar says when the chain found no scene and the cube stands in.

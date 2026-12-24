@@ -226,21 +226,28 @@ def picked_punctual_sample(scene: FloorScene, s: TracedSurface, v: Vec,
 
 @dataclass
 class PathFog:
-    left: Real
+    left: Vec
     sky: Vec
     position: Vec
     sun: LightSample
 
 
 def no_path_fog() -> PathFog:
-    return PathFog(Real(1.0), Vec(*ZERO), Vec(*ZERO), LightSample(Vec(*ZERO), Vec(0.0, 1.0, 0.0), Real(0.0)))
+    return PathFog(Vec(1.0, 1.0, 1.0), Vec(*ZERO), Vec(*ZERO), LightSample(Vec(*ZERO), Vec(0.0, 1.0, 0.0), Real(0.0)))
 
 
 def path_fog(scene: FloorScene, d: Vec, position: Vec | None, rng: se.PathRng) -> tuple[PathFog, se.PathRng]:
     """The fog before the surface at `position`, or before the sky for none."""
     fog = scene.fog
-    if fog.density.v <= 0.0 or scene.furnace_on():
+    if scene.furnace_on():
         return no_path_fog(), rng
+    clear = no_path_fog()
+    if position is not None and fog.far_takes.x.v > 0.0:
+        visit("far air before a surface")
+        far = sf.far_left(fog, dot(position - fog.eye, d))
+        clear = replace(clear, left=far, sky=sf.far_light(fog, d) * (Vec(1.0, 1.0, 1.0) - far))
+    if fog.density.v <= 0.0:
+        return clear, rng
     visit("fog before the sky" if position is None else "fog before a surface")
     distance = sf.sky_distance(fog) if position is None else dot(position - fog.eye, d)
     left = exp_(-sf.optical_depth(fog, d.y, distance))
@@ -248,7 +255,7 @@ def path_fog(scene: FloorScene, d: Vec, position: Vec | None, rng: se.PathRng) -
     at = fog.eye + d * sf.drawn_distance(fog, d.y, distance, u)
     l, rng = drawn_sun_direction(scene, rng)
     sun = LightSample(sf.glow(fog, d) * ((1.0 - left) * scene.sun_t), l, Real(TRACE_TMAX))
-    return PathFog(left, fog.sky * (1.0 - left), at, sun), rng
+    return PathFog(clear.left * left, clear.sky * left + fog.sky * (1.0 - left), at, sun), rng
 
 
 def crossed_fog(scene: FloorScene, ray: Segment, position: Vec | None, bounce: int,

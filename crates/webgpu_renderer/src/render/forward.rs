@@ -146,6 +146,8 @@ pub struct ForwardRenderer {
     pub tonemapper: Tonemapper,
     /// Whether the tonemap pass dithers its encoded output, so an 8-bit target shows no bands.
     pub dither: bool,
+    /// How much of the loaded colour table's grade shows, 0 to 1 ([`Self::set_color_table`]).
+    pub color_table_strength: f32,
     /// How far SSAO darkens the ambient light (0 = off).
     pub ssao_strength: f32,
     /// How far away an occluder still darkens a surface, in scene units.
@@ -260,6 +262,7 @@ impl ForwardRenderer {
             bloom_strength: 0.6,
             tonemapper: Tonemapper::Aces,
             dither: true,
+            color_table_strength: 1.0,
             ssao_strength: 0.7,
             ssao_radius: 0.6,
             exposure_ev: 0.0,

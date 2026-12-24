@@ -72,7 +72,7 @@ fn render_scale(ui: &mut Ui, cx: &mut EditorContext<'_>) {
         property_row(
             ui,
             "Render scale",
-            Some("The scene's resolution against the viewport; the tonemap upsamples it"),
+            Some("The scene's resolution against the viewport; temporal AA fills it up, else the tonemap does"),
             |ui| ui.add(FillSlider::new(&mut scale.scale, RENDER_SCALE_RANGE).decimals(2)),
         );
     });
@@ -266,28 +266,9 @@ fn save_hdr(ui: &mut Ui, cx: &EditorContext<'_>) -> bool {
     .clicked()
 }
 
-fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
-    section_header(ui, "POST", None);
-    let settings = &mut *cx.settings;
-    property_row(ui, "Bloom", None, |ui| {
-        ui.add(FillSlider::new(&mut settings.bloom_strength, 0.0..=2.0).decimals(2))
-    });
-    property_row(
-        ui,
-        "SSAO",
-        Some("Ambient occlusion strength; 0 turns it off"),
-        |ui| ui.add(FillSlider::new(&mut settings.ssao_strength, 0.0..=1.0).decimals(2)),
-    );
-    enabled_ui(ui, settings.ssao_strength > 0.0, |ui| {
-        property_row(
-            ui,
-            "SSAO radius",
-            Some("How far away an occluder still darkens a surface, in scene units"),
-            |ui| ui.add(FillSlider::new(&mut settings.ssao_radius, 0.1..=5.0).decimals(2)),
-        );
-    });
+/// `adapted` is the EV auto exposure settled on, once a frame came back with it.
+fn exposure(ui: &mut Ui, settings: &mut RendererSettings, adapted: Option<f32>) {
     let auto = settings.auto_exposure;
-    let adapted = cx.stats.adapted_ev;
     enabled_ui(ui, !auto, |ui| {
         property_row(
             ui,
@@ -324,6 +305,29 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             },
         );
     });
+}
+
+fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
+    section_header(ui, "POST", None);
+    let settings = &mut *cx.settings;
+    property_row(ui, "Bloom", None, |ui| {
+        ui.add(FillSlider::new(&mut settings.bloom_strength, 0.0..=2.0).decimals(2))
+    });
+    property_row(
+        ui,
+        "SSAO",
+        Some("Ambient occlusion strength; 0 turns it off"),
+        |ui| ui.add(FillSlider::new(&mut settings.ssao_strength, 0.0..=1.0).decimals(2)),
+    );
+    enabled_ui(ui, settings.ssao_strength > 0.0, |ui| {
+        property_row(
+            ui,
+            "SSAO radius",
+            Some("How far away an occluder still darkens a surface, in scene units"),
+            |ui| ui.add(FillSlider::new(&mut settings.ssao_radius, 0.1..=5.0).decimals(2)),
+        );
+    });
+    exposure(ui, settings, cx.stats.adapted_ev);
     let mut tonemapper = Tonemapper::ALL
         .iter()
         .position(|pick| *pick == settings.tonemapper)
@@ -341,6 +345,14 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
         Some("Breaks the bands of an 8-bit gradient with under half a code of noise"),
         |ui| toggle(ui, &mut settings.dither),
     );
+    enabled_ui(ui, cx.stats.color_table, |ui| {
+        property_row(
+            ui,
+            "Grade",
+            Some("How much of the colour table's grade shows; KATAGLYPHIS_COLOR_LUT names its .cube file"),
+            |ui| ui.add(FillSlider::new(&mut settings.color_table_strength, 0.0..=1.0).decimals(2)),
+        )
+    });
 }
 
 fn culling(ui: &mut Ui, cx: &mut EditorContext<'_>) {

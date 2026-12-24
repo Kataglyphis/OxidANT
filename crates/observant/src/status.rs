@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use gstreamer as gst;
+use kataglyphis_inference::person_detection::{known_device, AUTO};
 use serde::{Deserialize, Serialize};
 
 use crate::config::Privacy;
@@ -83,6 +84,41 @@ pub struct Settings {
     /// The COCO classes that count, by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub classes: Option<Vec<String>>,
+    /// `auto`, or a device `GET /devices` lists; the inference thread loads it while the stream runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+}
+
+/// What the page set in `dir`, or `None` when nothing or something damaged is there.
+pub fn saved_settings(dir: &Path) -> Option<Settings> {
+    let text = std::fs::read_to_string(dir.join(SETTINGS_FILE)).ok()?;
+    let page: Settings = serde_json::from_str(&text).ok()?;
+    // Not the device: one an update took away must not cost the camera its name and rotation.
+    let others = Settings {
+        device: None,
+        ..page.clone()
+    };
+    others.validate().is_ok().then_some(page)
+}
+
+/// What the detector runs on.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Running {
+    pub backend: &'static str,
+    /// The execution provider.
+    pub provider: &'static str,
+    /// Why ONNX Runtime did not load, when tract runs in its place.
+    pub fallback: Option<String>,
+}
+
+/// The device chosen by the config or the page, and how its load went.
+#[derive(Default)]
+struct Device {
+    chosen: String,
+    /// The page chose it and the inference thread has not loaded it yet.
+    switching: bool,
+    /// Why the chosen one does not run.
+    error: Option<String>,
 }
 
 /// `classes` is one to all 80 COCO names, each once.
@@ -127,6 +163,9 @@ impl Settings {
         }
         if let Some(classes) = &self.classes {
             check_classes(classes)?;
+        }
+        if let Some(device) = &self.device {
+            known_device(device)?;
         }
         if let Some(zones) = &self.ignore {
             if zones.len() > IGNORE_MAX {
@@ -254,12 +293,11 @@ struct Detected {
 pub struct Status {
     name: Mutex<String>,
     inference: bool,
-    /// The detector's backend and execution provider; `None` without a model.
-    engine: Option<(&'static str, &'static str)>,
+    /// What the detector runs on; `None` without a model. The page's device changes it while the service runs.
+    engine: Mutex<Option<Running>>,
+    device: Mutex<Device>,
     /// The model's file name, such as `yolov8n.onnx`; `None` without a model.
     model: Option<String>,
-    /// Why ONNX Runtime did not load, when tract runs in its place.
-    fallback: Option<String>,
     privacy: Privacy,
     /// The sampler's latest look, for `/healthz`'s `stats`.
     stats: Mutex<Stats>,
@@ -317,9 +355,12 @@ impl Status {
         Self {
             name: Mutex::new(name.to_owned()),
             inference,
-            engine: None,
+            engine: Mutex::new(None),
+            device: Mutex::new(Device {
+                chosen: AUTO.into(),
+                ..Device::default()
+            }),
             model: None,
-            fallback: None,
             privacy: Privacy::Off,
             stats: Mutex::new(Stats::default()),
             model_ms: Mutex::new(None),
@@ -479,8 +520,77 @@ impl Status {
 
     /// Names in `/healthz` the backend and the execution provider the detector loaded with.
     pub fn running_on(mut self, engine: Option<(&'static str, &'static str)>) -> Self {
-        self.engine = engine;
+        self.engine = Mutex::new(engine.map(|(backend, provider)| Running {
+            backend,
+            provider,
+            fallback: None,
+        }));
         self
+    }
+
+    /// The device the config chose; `error` is why the page's saved one, which overrides it, does not run.
+    pub fn on_device(mut self, chosen: &str, error: Option<String>) -> Self {
+        self.device = Mutex::new(Device {
+            chosen: known_device(chosen).unwrap_or_else(|_| chosen.to_owned()),
+            switching: false,
+            error,
+        });
+        self
+    }
+
+    /// The device the page picked and the inference thread has still to load.
+    pub(crate) fn device_to_load(&self) -> Option<String> {
+        let device = self.device.lock().ok()?;
+        device.switching.then(|| device.chosen.clone())
+    }
+
+    /// The model runs on `device` now, on what `engine` says; its times and failures so far were the old one's.
+    pub(crate) fn switched(&self, device: &str, engine: Running) {
+        if let Ok(mut current) = self.engine.lock() {
+            *current = Some(engine);
+        }
+        if let Ok(mut mean) = self.model_ms.lock() {
+            *mean = None;
+        }
+        self.model_failures.store(0, Ordering::Relaxed);
+        self.settle(device, None);
+    }
+
+    /// `device` did not load, so the detector before it still runs.
+    pub(crate) fn not_switched(&self, device: &str, reason: String) {
+        self.settle(device, Some(reason));
+    }
+
+    /// Ends the switch to `device`, unless the page has picked another one since.
+    fn settle(&self, device: &str, error: Option<String>) {
+        if let Ok(mut current) = self.device.lock() {
+            if current.chosen == device {
+                current.switching = false;
+                current.error = error;
+            }
+        }
+    }
+
+    /// Takes the page's device: a switch when it is another one, or the same after it failed.
+    fn choose_device(&self, device: &str) {
+        if let Ok(mut current) = self.device.lock() {
+            if current.chosen != device || current.error.is_some() {
+                // Without a model nothing follows; the next start reads the saved choice.
+                current.switching = self.inference;
+                current.error = None;
+                device.clone_into(&mut current.chosen);
+            }
+        }
+    }
+
+    /// The owner chose a device and the model runs on another one.
+    fn device_problem(&self) -> Option<String> {
+        let device = self.device.lock().ok()?;
+        let reason: String = device.error.as_ref()?.chars().take(200).collect();
+        Some(format!(
+            "the model does not run on the chosen device {}: {reason}",
+            device.chosen
+        ))
     }
 
     /// Names in `/healthz` the model the detector loaded, by its file name.
@@ -490,14 +600,25 @@ impl Status {
     }
 
     /// ONNX Runtime did not load and tract runs in its place: a problem in `/healthz` while it lasts.
-    pub fn fell_back(mut self, reason: Option<&str>) -> Self {
-        self.fallback = reason.map(str::to_owned);
+    pub fn fell_back(self, reason: Option<&str>) -> Self {
+        if let Ok(mut engine) = self.engine.lock() {
+            if let (Some(engine), Some(reason)) = (engine.as_mut(), reason) {
+                engine.fallback = Some(reason.to_owned());
+            }
+        }
         self
     }
 
     /// The slower stand-in is no outage, but nobody chose it: the owner wants to see it.
     fn fallback_problem(&self) -> Option<String> {
-        let reason: String = self.fallback.as_ref()?.chars().take(200).collect();
+        let engine = self.engine.lock().ok()?;
+        let reason: String = engine
+            .as_ref()?
+            .fallback
+            .as_ref()?
+            .chars()
+            .take(200)
+            .collect();
         Some(format!(
             "the model runs on tract, ONNX Runtime did not load: {reason}"
         ))
@@ -573,7 +694,15 @@ impl Status {
 
     /// The values the page can change, as `GET /settings` answers them.
     pub fn settings_json(&self) -> String {
+        let (device, switching, error) = self
+            .device
+            .lock()
+            .map(|d| (d.chosen.clone(), d.switching, d.error.clone()))
+            .unwrap_or_default();
         serde_json::json!({
+            "device": device,
+            "device_switching": switching,
+            "device_error": error,
             "name": self.name(),
             "rotate": self.rotation(),
             "score": self.score_rounded(),
@@ -587,6 +716,9 @@ impl Status {
     /// Applies what `update` carries, all or nothing, and keeps it in the state directory.
     pub fn apply(&self, mut update: Settings) -> anyhow::Result<()> {
         update.validate()?;
+        if let Some(device) = &mut update.device {
+            *device = known_device(device)?;
+        }
         if self.privacy == Privacy::Pixelate
             && update
                 .classes
@@ -603,6 +735,9 @@ impl Status {
             update.ignore = Some(Vec::new());
         }
         self.take(&update);
+        if let Some(device) = &update.device {
+            self.choose_device(device);
+        }
         let Ok(mut page) = self.page.lock() else {
             return Ok(());
         };
@@ -621,6 +756,9 @@ impl Status {
         if update.classes.is_some() {
             page.classes.clone_from(&update.classes);
         }
+        if update.device.is_some() {
+            page.device.clone_from(&update.device);
+        }
         if let Some(dir) = &self.state_dir {
             write_atomic(&dir.join(SETTINGS_FILE), &serde_json::to_vec(&*page)?)?;
         }
@@ -631,7 +769,7 @@ impl Status {
         Ok(())
     }
 
-    /// Sets the values `settings` carries; [`Settings::validate`] has passed.
+    /// Sets the values `settings` carries, the device apart; [`Settings::validate`] has passed.
     fn take(&self, settings: &Settings) {
         if let Some(degrees) = settings.rotate {
             self.rotate.store(degrees, Ordering::Relaxed);
@@ -699,11 +837,7 @@ impl Status {
         if let Ok(clips) = self.clips.get_mut() {
             *clips = restored;
         }
-        if let Some(mut page) = std::fs::read_to_string(dir.join(SETTINGS_FILE))
-            .ok()
-            .and_then(|text| serde_json::from_str::<Settings>(&text).ok())
-            .filter(|page| page.validate().is_ok())
-        {
+        if let Some(mut page) = saved_settings(&dir) {
             if self.privacy == Privacy::Pixelate && page.classes.take().is_some() {
                 log::warn!("the privacy filter is on: the classes the page once set give way to observant.toml's");
             }
@@ -712,6 +846,10 @@ impl Status {
                 serde_json::to_string(&page).unwrap_or_default()
             );
             self.take(&page);
+            // The start has already loaded it, or put the reason it could not beside it.
+            if let (Some(device), Ok(current)) = (&page.device, self.device.get_mut()) {
+                device.clone_into(&mut current.chosen);
+            }
             if let Ok(saved) = self.page.get_mut() {
                 *saved = page;
             }
@@ -765,7 +903,8 @@ impl Status {
                 Some(_) => self
                     .slow_run_problem()
                     .or_else(|| self.model_problem())
-                    .or_else(|| self.fallback_problem()),
+                    .or_else(|| self.fallback_problem())
+                    .or_else(|| self.device_problem()),
             }
         };
         (problem.is_none(), problem, frame_age, model_age)
@@ -988,6 +1127,7 @@ impl Status {
             .map(|c| c.iter().map(|(t, _)| *t).collect())
             .unwrap_or_default();
         let (ok, problem, frame_age, model_age) = self.health();
+        let engine = self.engine.lock().ok().and_then(|e| e.clone());
         serde_json::json!({
             "ok": ok,
             "problem": problem,
@@ -1002,8 +1142,8 @@ impl Status {
             "frame": {"width": self.width, "height": self.height, "fps": self.fps},
             "camera": camera,
             "inference": self.inference,
-            "backend": self.engine.map(|(backend, _)| backend),
-            "execution_provider": self.engine.map(|(_, provider)| provider),
+            "backend": engine.as_ref().map(|e| e.backend),
+            "execution_provider": engine.as_ref().map(|e| e.provider),
             "model": self.model.clone(),
             "dark": self.dark.load(Ordering::Relaxed),
             "privacy": self.privacy,
@@ -1480,6 +1620,60 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_device_survives_a_restart_and_an_unknown_one_costs_no_other_setting() {
+        let dir = tempfile::tempdir().unwrap();
+        let before = Status::new("Cam", true, 4, 4).remember_in(dir.path().to_path_buf());
+        before
+            .apply(Settings {
+                name: Some("Futtertrog".into()),
+                device: Some("CUDA:1".into()),
+                ..Settings::default()
+            })
+            .unwrap();
+        let saved = saved_settings(dir.path()).unwrap();
+        assert_eq!(saved.device.as_deref(), Some("cuda:1"));
+        // As main.rs builds it when the saved device did not load: chosen still, with its reason, and nothing to load.
+        let after = Status::new("Cam", true, 4, 4)
+            .on_device("cpu", Some("no driver".into()))
+            .remember_in(dir.path().to_path_buf());
+        let settings: serde_json::Value = serde_json::from_str(&after.settings_json()).unwrap();
+        assert_eq!(settings["device"], "cuda:1");
+        assert_eq!(settings["device_error"], "no driver");
+        assert_eq!(after.device_to_load(), None);
+        assert!(after
+            .device_problem()
+            .unwrap()
+            .contains("cuda:1: no driver"));
+
+        let gone = r#"{"name": "Futtertrog", "device": "hailo"}"#;
+        std::fs::write(dir.path().join(SETTINGS_FILE), gone).unwrap();
+        let after = Status::new("Cam", true, 4, 4).remember_in(dir.path().to_path_buf());
+        assert_eq!(after.name(), "Futtertrog");
+        let error = after
+            .apply(Settings {
+                device: Some("hailo".into()),
+                ..Settings::default()
+            })
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("no device"), "{error}");
+    }
+
+    #[test]
+    fn a_device_picked_without_a_model_waits_for_the_next_start() {
+        let status = Status::new("Cam", false, 4, 4);
+        let device = Some("cpu".to_owned());
+        status
+            .apply(Settings {
+                device,
+                ..Settings::default()
+            })
+            .unwrap();
+        assert_eq!(status.device_to_load(), None);
+        assert!(status.settings_json().contains(r#""device":"cpu""#));
+    }
+
+    #[test]
     fn a_settings_update_is_checked_whole_before_any_of_it_applies() {
         let status = Status::new("Cam", true, 4, 4).scored(0.25);
         let mixed = Settings {
@@ -1488,6 +1682,7 @@ mod tests {
             name: Some("New".into()),
             ignore: None,
             classes: None,
+            device: None,
         };
         assert!(status.apply(mixed).is_err());
         assert_eq!(

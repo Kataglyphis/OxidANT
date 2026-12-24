@@ -36,6 +36,7 @@ RULES = [
     ("common/bloom_filter.slang", declares(r"BLOOM_\w+"), "a bloom constant"),
     ("common/bloom_filter.slang", defines("bloom_bright|bloom_tap_weight"), "a bloom rule"),
     ("common/bloom_filter.slang", r"\b0\.227027\b|\b0\.1945946\b", "a bloom tap weight"),
+    ("common/color_lut.slang", defines("lut_color|graded"), "a colour table's lookup"),
     ("common/aces.slang", defines("aces_tonemap|aces_tonemap_inverse|untonemapped|linear_to_srgb"), "an ACES or sRGB curve"),
     ("common/tonemappers.slang", declares(r"TONEMAPPER_\w+|NEUTRAL_\w+|AGX_\w+"), "a tonemapper constant"),
     ("common/tonemappers.slang",

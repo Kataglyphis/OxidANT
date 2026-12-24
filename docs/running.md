@@ -93,8 +93,11 @@ It lives in memory for one app run, up to 1 h. It spans webcam sessions. A resta
 The inference worker writes it, never the texture path.
 `clear_detection_history()` forgets it.
 `webcam_status()` says whether the stream runs, its engine, its rate and its latest frame.
-`inference_devices()` lists this target's ORT devices with `loads` and a `reason`.
-It runs one `Relu` per device, no model, once per process.
+`inference_devices()` lists this target's ORT devices: `name`, `kind` (`cpu` or `gpu`), the card's name in `adapter`,
+`loads` and a `reason`. It runs one `Relu` per device, no model, once per process.
+`npu` is a kind too, for later: no provider here runs on an NPU yet, so no entry has it.
+A host with several graphics cards has an entry for each: the plain name is the default card, `cuda:1` or `directml:0`
+another one. Every place that takes a device name takes these ([§ Which card a number names](#which-card-a-number-names)).
 With a GPU stack that takes seconds, so a settings page calls it, never a stream's start.
 `WebcamStreamConfig.device` takes such a name or `auto`, the Dart default.
 `auto` is the package's `KATAGLYPHIS_ORT_DEVICE` when set.
@@ -119,11 +122,11 @@ Optional environment variables:
   downloads what `resources/models/models.lock` names and checks its SHA-256
 - `KATAGLYPHIS_ONNX_BACKEND` – `tract` or `ort` (default: automatic)
 - `KATAGLYPHIS_ORT_DEVICE` – `cpu` | `auto` | `cuda` | `migraphx` (Linux) | `directml` (Windows) |
-  `xnnpack` | `dnnl`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
+  `xnnpack` | `dnnl`, or a further card as `cuda:1`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
   is missing or cannot load, the load fails with `ProviderUnavailable`, never a CPU session.
   The chain ONNX Runtime builds XNNPACK on every arch and DNNL on x86_64 only, so `dnnl` is
-  `ProviderUnavailable` on arm64; the current `:latest` also lacks oneDNN's `libdnnl.so.3`, so
-  `dnnl` is `ProviderUnavailable` on amd64 too (BACKLOG.md).
+  `ProviderUnavailable` on arm64. A host without oneDNN's library (`libdnnl.so.3`, on Windows `dnnl.dll`
+  beside ONNX Runtime) gets the same answer on x86_64.
 - `KATAGLYPHIS_DIRECTML_DEVICE_ID` – optional non-negative Windows DXGI adapter index for DirectML; unset uses ONNX Runtime's default GPU selection
 - `KATAGLYPHIS_ORT_THREADS` – ONNX Runtime's intra-op threads (default: the usable CPUs but one, 1 to 8, the
   family's rule since 2026-11-15; `0` keeps ORT's own one per core). A usable CPU is in the affinity mask and
@@ -171,6 +174,18 @@ GPU inference notes:
 
 The overlay shows FPS, inference latency, CPU/RSS and a CPU history, and inference
 can be toggled from it.
+
+### Which card a number names
+
+| Provider | The number after the colon | The plain name |
+| --- | --- | --- |
+| `cuda:N` | CUDA's own number for the card, `CUDA_VISIBLE_DEVICES` applied | Card 0 |
+| `directml:N` | The card's place in DXGI's list (`EnumAdapters1`), as in `KATAGLYPHIS_DIRECTML_DEVICE_ID` | That variable's card when set, else the one ONNX Runtime picks: the fastest that can draw |
+
+Software adapters keep their place in DXGI's list and get no entry, since ONNX Runtime refuses them. So a number may be
+missing. When the default DirectML card of several cannot be told, only the plain `directml` is listed.
+MIGraphX has one entry: which card its plugin gives a number to was never checked on a machine with two.
+`text_providers()` stays per provider, because GenAI's provider names carry no card.
 
 ## The GUI's backends
 
@@ -281,8 +296,8 @@ mean holds, in at most 64 frames. In both cases the screen's mean goes on after 
 **VSync** is on (Fifo), as in the C++ engine; the Renderer tab's DISPLAY switch or the Render menu
 turns it off, which presents Mailbox where the surface offers it, else Immediate, else Fifo. The
 browser always presents in step with the display, so its switch stays on.
-**Render scale** renders the scene at 0.25 to 1 of the viewport's size and upsamples in the
-tonemap; the chip shows the internal size. **Auto** steers it toward a target frame rate (60 FPS by
+**Render scale** renders the scene at 0.25 to 1 of the viewport's size. Temporal anti-aliasing fills
+the viewport's pixels up over the frames; without it the tonemap upsamples. The chip shows the internal size. **Auto** steers it toward a target frame rate (60 FPS by
 default) on raster frames: down by the root of the over-run when a frame takes 15 % over the
 target, up a 0.05 step after two seconds of headroom, at most once a second and 40 frames. It
 reads the GPU's pass times where timestamps exist (Chrome included), else the median frame time,
@@ -297,6 +312,9 @@ The startup scene is the first that exists of:
 3. `resources/scenes/Colosseum-gltf/`, then BeschleunigerBallett's `Resources/Models/Colosseum-gltf/`
    when run from that checkout;
 4. the embedded cube, with the fetch command in the status bar.
+
+`KATAGLYPHIS_COLOR_LUT` names a `.cube` file whose colours grade the picture, and the POST panel's Grade mixes them in
+([shaders.md](shaders.md)). One that does not load leaves the picture as it is, and the log says why.
 
 A missing or broken file never stops the viewer: the status bar says why, and the scene on screen
 stays. The library lists `.gltf`, `.glb` and `.obj` (converted in memory) under BeschleunigerBallett's

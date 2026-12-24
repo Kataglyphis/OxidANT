@@ -133,6 +133,23 @@ fn the_renderer_tab_picks_the_tonemapper_and_switches_the_dither() {
     assert!(!studio.settings.dither, "the switch turns it off");
 }
 
+/// The Grade slider waits for a table; a click on its middle then takes half of the grade.
+#[test]
+fn the_renderer_tab_sets_how_much_a_loaded_table_grades() {
+    let mut studio = Harness::new((1600.0, 2400.0), 1.0);
+    studio.editor.select(SceneObject::Renderer);
+    // Digits no other row shows.
+    studio.settings.color_table_strength = 0.37;
+    for (loaded, expected) in [(false, 0.37), (true, 0.5)] {
+        studio.stats.color_table = loaded;
+        studio.frame(Vec::new());
+        let middle = studio.text_rect("0.37").expect("the row stands").center();
+        studio.frame(click(middle.x, middle.y));
+        let strength = studio.settings.color_table_strength;
+        assert!((strength - expected).abs() < 0.03, "{loaded}: {strength}");
+    }
+}
+
 #[test]
 fn the_sky_tab_switches_the_skybox_and_the_clouds_apart() {
     let mut studio = Harness::new((1600.0, 900.0), 1.0);

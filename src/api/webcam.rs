@@ -201,23 +201,6 @@ pub fn webcam_inference_available() -> bool {
     cfg!(desktop)
 }
 
-/// The engine's device for a config's `device`: `None` keeps `KATAGLYPHIS_ORT_DEVICE`, whose unset default is the CPU.
-#[cfg(any(target_os = "linux", target_os = "android", windows, desktop))]
-pub(super) fn engine_device(device: &str) -> Option<String> {
-    let environment_names_one = std::env::var_os("KATAGLYPHIS_ORT_DEVICE").is_some();
-    device_or_default(device, environment_names_one, cfg!(windows))
-}
-
-#[cfg(any(target_os = "linux", target_os = "android", windows, desktop, test))]
-fn device_or_default(device: &str, environment_names_one: bool, windows: bool) -> Option<String> {
-    let device = device.trim().to_ascii_lowercase();
-    match device.as_str() {
-        "" | "auto" if environment_names_one || !windows => None,
-        "" | "auto" => Some("auto".into()),
-        _ => Some(device),
-    }
-}
-
 /// Not sync on purpose: the device monitor starts libcamera, about a second the UI thread must not wait out.
 pub fn list_cameras() -> Result<Vec<CameraDesc>, String> {
     #[cfg(desktop)]
@@ -384,7 +367,7 @@ mod enabled {
                 framerate: config.framerate,
                 model_path: config.model_path,
                 score_threshold: config.score_threshold,
-                device: super::engine_device(&config.device),
+                device: crate::person_detection::engine_device(&config.device),
                 classes: config.classes,
                 texture,
                 on_detections: Some(Arc::new(crate::api::esp32::notify_detections)),
@@ -484,37 +467,6 @@ mod tests {
         assert_eq!(history.recent[0].frame_sequence, 41);
         assert_eq!(history.recent[0].detection.class_id, 15);
         assert_eq!(history.execution_provider.as_deref(), Some("cpu"));
-    }
-
-    #[test]
-    fn auto_keeps_the_package_s_device_and_is_directml_then_the_cpu_on_windows() {
-        use super::device_or_default;
-        for windows in [false, true] {
-            assert_eq!(
-                device_or_default("auto", true, windows),
-                None,
-                "the package's"
-            );
-            assert_eq!(
-                device_or_default(" CUDA ", true, windows).as_deref(),
-                Some("cuda")
-            );
-            assert_eq!(
-                device_or_default("cpu", false, windows).as_deref(),
-                Some("cpu")
-            );
-        }
-        assert_eq!(
-            device_or_default("auto", false, false),
-            None,
-            "the CPU default"
-        );
-        assert_eq!(device_or_default("", false, false), None);
-        assert_eq!(
-            device_or_default("auto", false, true).as_deref(),
-            Some("auto")
-        );
-        assert_eq!(device_or_default("", false, true).as_deref(), Some("auto"));
     }
 
     #[test]
