@@ -6,9 +6,6 @@ use super::{frame_height, galley, segmented::underline};
 use crate::ui::palette as pal;
 use crate::ui::theme;
 
-/// The C++ tab rounding.
-const TAB_RADIUS: f32 = 4.0;
-
 /// One row of tabs over the available width; true when a click opened another tab.
 pub fn tab_bar(ui: &mut Ui, open: &mut usize, labels: &[&str]) -> bool {
     let height = frame_height(ui);
@@ -39,17 +36,11 @@ pub fn tab_bar(ui: &mut Ui, open: &mut usize, labels: &[&str]) -> bool {
 
 fn paint_tab(ui: &Ui, rect: Rect, label: &str, open: bool, hovered: bool) {
     let painter = ui.painter();
-    let top = egui::CornerRadius {
-        nw: TAB_RADIUS as u8,
-        ne: TAB_RADIUS as u8,
-        sw: 0,
-        se: 0,
-    };
     if open {
-        painter.rect_filled(rect, top, pal::RAISED);
+        painter.rect_filled(rect, 0.0, pal::RAISED);
         underline(ui, rect);
     } else if hovered {
-        painter.rect_filled(rect, top, pal::FRAME_HOVER);
+        painter.rect_filled(rect, 0.0, pal::FRAME_HOVER);
     }
     let colour = if open { pal::TEXT } else { pal::TEXT_MUTED };
     let font = TextStyle::Body.resolve(ui.style());

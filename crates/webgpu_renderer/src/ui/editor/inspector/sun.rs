@@ -115,8 +115,7 @@ fn colour(ui: &mut Ui, settings: &mut RendererSettings) -> egui::Response {
         side,
     );
     let (rect, _) = ui.allocate_exact_size(field, Sense::hover());
-    ui.painter()
-        .rect_filled(rect, theme::FRAME_RADIUS, frame_fill(ui));
+    ui.painter().rect_filled(rect, 0.0, frame_fill(ui));
     let hex = format!(
         "#{:02X}{:02X}{:02X}",
         byte(rgb[0]),
