@@ -13,6 +13,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, reference pictures from the path tracer)
+
+- **A path-traced picture can end.** PATH TRACING has "Stop at": the mean stops at that many samples a pixel and the GPU
+  rests while the picture stays. 0, the default, goes on for ever (`render_core::path_target`).
+- **A firefly clamp**, off by default: a sample brighter than the limit keeps its colour and drops to it
+  (`hdr_safe.slang`'s `clamp_sample`).
+- **"Save as .hdr"** writes the view's radiance before exposure and tonemap, and so does `headless_render` for an output
+  named `*.hdr`. `kataglyphis_assets::hdr_export` encodes it; the bridge hands both to the C++ engine (`reference.rs`).
+
 ### Fixed (2026-12-24, the Windows setup passes its licence check)
 
 - The hub's check hands 7-Zip its members in a list file. The setup carries 863 licence texts, and their paths exceeded
