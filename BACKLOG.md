@@ -56,8 +56,9 @@ its open work is here.
 ## P2 — medium
 
 - [ ] **Read the next weekly mutation run against its reasons** (S, ★★). Each miss of run 50571168094 (2026-12-20)
-      has a test since 2026-12-24 or a reason in `docs/testing.md`, column "Left, and why", but the tests have not met
-      the mutants. Done when a run after them misses only what the column names, and its counts are in the table.
+      has a test since 2026-12-24 or a reason in `docs/testing.md`, column "Left, and why". Planted by hand, the closed
+      ones are caught; `cargo mutants` itself has not run since. Done when a weekly run misses only what the column
+      names, and its counts are in the table.
 
 - [ ] **No packaged ObservANT has answered 502 to a panicking question yet** (S, ★★). Since 2026-11-14 every
       ObservANT build uses its own profile (`[profile.observant]`, release with `panic = "unwind"`, owner decision of
