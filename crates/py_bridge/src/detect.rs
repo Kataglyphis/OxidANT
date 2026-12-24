@@ -3,7 +3,7 @@
 
 use anyhow::{bail, Result};
 use kataglyphis_core::detection::Detection;
-use kataglyphis_inference::person_detection::PersonDetector;
+use kataglyphis_inference::person_detection::{self, PersonDetector};
 
 /// The lowest score a detection may have, as the app's `detect_rgba` floor.
 pub const SCORE_FLOOR: f32 = 0.25;
@@ -11,7 +11,7 @@ pub const SCORE_FLOOR: f32 = 0.25;
 /// Every device name [`Detector::load`] takes on this target: `auto`, the ORT devices, then `tract`.
 pub fn devices() -> Vec<&'static str> {
     let mut names = vec!["auto"];
-    names.extend_from_slice(kataglyphis_inference::person_detection::ort_devices());
+    names.extend_from_slice(person_detection::ort_devices());
     names.push("tract");
     names
 }
@@ -35,7 +35,8 @@ impl Detector {
     /// Loads `model_path` on `device`; a named ORT device runs or fails, never a silent CPU session.
     pub fn load(model_path: &str, device: &str) -> Result<Self> {
         let device = device.trim().to_ascii_lowercase();
-        if !devices().contains(&device.as_str()) {
+        // A name past the list is a further card's, such as `cuda:1`.
+        if device != "tract" && person_detection::known_device(&device).is_err() {
             bail!(
                 "unknown device '{device}'; this build takes {}",
                 devices().join(", ")

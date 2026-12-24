@@ -8,7 +8,8 @@ use kataglyphis_telemetry::resource_monitor::{self, CounterSnapshot};
 /// Cached overlay statistics from atomic counters and sysinfo.
 /// Call `update()` every frame; it samples at most every 500 ms to amortise the sysinfo refresh.
 pub(crate) struct OverlayStats {
-    sysinfo: System,
+    /// `None` where sysinfo cannot read the system: the overlay then shows no CPU and memory use.
+    sysinfo: Option<System>,
     pid: Pid,
     last_sample_at: Instant,
     counters: CounterSnapshot,
@@ -32,7 +33,9 @@ impl OverlayStats {
     pub fn new() -> Self {
         let pid = Pid::from_u32(std::process::id());
         Self {
-            sysinfo: System::new(),
+            sysinfo: System::new()
+                .inspect_err(|e| log::warn!("No CPU and memory use in the overlay: {e}"))
+                .ok(),
             pid,
             last_sample_at: Instant::now(),
             counters: CounterSnapshot::new(),
@@ -54,13 +57,15 @@ impl OverlayStats {
         }
         self.last_sample_at = now;
 
-        self.sysinfo
-            .refresh_processes(ProcessesToUpdate::Some(&[self.pid]), true);
-        // No refresh_memory(): the overlay needs only per-process CPU% and RSS.
+        if let Some(system) = &mut self.sysinfo {
+            // No refresh_memory(): the overlay needs only per-process CPU% and RSS.
+            system.refresh_processes(ProcessesToUpdate::Some(&[self.pid]), true);
+        }
 
         let (cpu_pct, rss_bytes) = self
             .sysinfo
-            .process(self.pid)
+            .as_ref()
+            .and_then(|system| system.process(self.pid))
             .map(|p| (p.cpu_usage(), p.memory()))
             .unwrap_or((0.0, 0));
 

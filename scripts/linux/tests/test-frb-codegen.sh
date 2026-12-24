@@ -12,8 +12,8 @@ printf 'FLUTTER_RUST_BRIDGE_VERSION=2.13.0\n' > "${hub}/linux/scripts/01-core/ve
 cat > "${hub}/linux/scripts/01-core/downloads.sh" <<'SH'
 download_verified_file() {
     printf 'DOWNLOAD %s %s\n' "$1" "$2" >> "${FRB_LOG}"
-    mkdir -p "${FRB_TMP_CRATE}/cargo-expand-1.0.127"
-    tar -czf "$3" -C "${FRB_TMP_CRATE}" cargo-expand-1.0.127
+    mkdir -p "${FRB_TMP_CRATE}/cargo-expand-1.0.129"
+    tar -czf "$3" -C "${FRB_TMP_CRATE}" cargo-expand-1.0.129
 }
 SH
 cat > "${repo}/Cargo.toml" <<'TOML'
@@ -35,7 +35,7 @@ cat > "${work}/bin/cargo" <<'SH'
 printf 'CARGO %s\n' "$*" >> "${FRB_LOG}"
 case "$1" in
     metadata) exit "${FAKE_METADATA_RC:-0}" ;;
-    expand) printf 'cargo-expand %s\n' "${FAKE_EXPAND_VERSION:-1.0.127}" ;;
+    expand) printf 'cargo-expand %s\n' "${FAKE_EXPAND_VERSION:-1.0.129}" ;;
     install) exit 0 ;;
     *) exit 2 ;;
 esac
@@ -119,8 +119,8 @@ t_assert_grep "${work}/out" 'flutter_rust_bridge_codegen generate failed'
 run env FAKE_EXPAND_VERSION=1.0.126
 t_case "another cargo-expand is replaced by the checksummed pin"
 t_assert_grep "${work}/rc" '^0$'
-t_assert_grep "${FRB_LOG}" '^DOWNLOAD https://static.crates.io/crates/cargo-expand/cargo-expand-1.0.127.crate c72c8589dbf5399e67fd6dc66710490ea7ca2c2b898961131dbb7e42c0f3dd9c$'
-t_assert_grep "${FRB_LOG}" '^CARGO install --locked --path .*/cargo-expand-1.0.127$'
+t_assert_grep "${FRB_LOG}" '^DOWNLOAD https://static.crates.io/crates/cargo-expand/cargo-expand-1.0.129.crate 8947e80051465855d7f3e39cc96cc33049e2a5aa90cf9530eeea563ea66356ed$'
+t_assert_grep "${FRB_LOG}" '^CARGO install --locked --path .*/cargo-expand-1.0.129$'
 
 printf 'FLUTTER_RUST_BRIDGE_VERSION=2.14.0\n' > "${hub}/linux/scripts/01-core/versions.env"
 run env
