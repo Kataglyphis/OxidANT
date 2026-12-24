@@ -11,6 +11,7 @@ const SHADERS: &[(&str, &str)] = &[
     ("bloom", include_str!("../src/shaders/bloom.wgsl")),
     ("ssao", include_str!("../src/shaders/ssao.wgsl")),
     ("taa", include_str!("../src/shaders/taa.wgsl")),
+    ("motion", include_str!("../src/shaders/motion.wgsl")),
     ("ibl", include_str!("../src/shaders/ibl.wgsl")),
     (
         "occlusion_bbox",
@@ -276,6 +277,7 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
     ),
     ("ssao", &["vs_main", "fs_ssao", "fs_blur"]),
     ("taa", &["vs_main", "fs_main", "fs_clouds"]),
+    ("motion", &["vs_main", "fs_main"]),
     (
         "ibl",
         &[

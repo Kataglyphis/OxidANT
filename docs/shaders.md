@@ -152,8 +152,16 @@ alone lets nine tenths of a wrong history through.
 Frames are averaged in `c / (1 + luma(c))` at the exposure the display last had, or one sample of the sun would outweigh
 its pixel. `temporal_stored` rounds to a half before the target does, which cuts the last bits off on llvmpipe and would
 darken a long mean. `fs_clouds` composites the clouds first; bloom and the tonemap leave them alone then.
+
+A depth says where the camera's motion put a surface, but nothing of a surface that moved by itself. For those
+`shaders/motion/motion.slang` draws the *motion picture* first: how far each instance, joint-driven or morphed mesh moved
+over the picture since the last resolved frame. Only what moved is drawn, so a still scene pays nothing. A fragment whose
+depth is not the frame's own is dropped (`temporal_drawn`): it is hidden, or its alpha cut it out. The resolve takes the
+motion of the nearest moved surface of the 3x3 neighbours, unless a surface clearly in front of it carries the pixel
+(`TEMPORAL_RIM`), and the camera's motion everywhere else. Glass has no motion of its own, and neither has a shadow.
+
 On the forward path each frame is multisampled already, which spreads an edge over about 1.75 pixels instead of one.
-`crates/webgpu_renderer/tests/temporal.rs` holds still, panned and moved edges to their exact coverage. The pass is not
+`crates/webgpu_renderer/tests/temporal.rs` holds still, panned, sliding and moved edges to their exact coverage. The pass is not
 called `temporal.slang`: a file with an imported module's name imports itself.
 
 `shaders/common/volumetric_clouds.slang` is the volumetric clouds' mathematics for both
