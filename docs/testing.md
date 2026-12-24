@@ -176,7 +176,7 @@ own Rust root and Dart output, so neither repository carries a second copy.
    `flutter_rust_bridge` pin must equal it.
 2. Full cross-target `cargo metadata --locked` must succeed. The generator reads every target's
    dependencies and silently writes the Dart loader stem `UNKNOWN` when that fails.
-3. cargo-expand 1.0.127 is installed from its checksummed crate when another version is found;
+3. cargo-expand 1.0.129 is installed from its checksummed crate when another version is found;
    the generator would otherwise install whatever is newest.
 4. Both sides are regenerated, the Dart side into a temporary package named `omni_accelerant`:
    that name prefixes every exported Rust symbol.
