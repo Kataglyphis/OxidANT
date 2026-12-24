@@ -80,15 +80,6 @@ The top 5 of `logs/code-quality/queue.md` (`bash scripts/linux/quality-report.sh
 and two rows the owner kept on 2026-11-17: `large-files.allow`'s `images/Rust.webp` (lossy VP8 already; smaller is a visibly worse hero image)
 and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alone). Re-sync when it moves.
 
-- [ ] **`a_changed_archive_ends_in_a_hash_mismatch_after_its_progress` failed once in four runs** (S, ★★). In
-      `:latest` on 2026-12-01, `cargo test -p oxidant --lib api::` failed it at `src/api/text_models.rs:277` (the
-      last event's failure kind) and passed it three times after; again on 2026-12-02, once in two full
-      `-p oxidant --lib` runs, passing alone. Done when the cause is found and a parallel run cannot reach it.
-
-- [ ] **WMI probably never finds the graphics card's memory** (S, ★). `crates/telemetry/src/gpu_wmi.rs` asks
-      `Win32_PerfFormattedData_GPUPerformanceCounters_GPUAdapter`. Windows calls the counter set *GPU Adapter Memory*,
-      so the class should end in `GPUAdapterMemory`, and a failed query is silent. It matters only without an NVIDIA
-      card. Done when a Windows with an AMD or Intel card shows the memory, and a failed query warns once.
 ## P3 — ideas, chores and blocked work
 
 - [ ] **A GPU round proves the hub's package checks** (S). `verify-gpu-packages.sh`, `profile-gpu-packages.sh` and the

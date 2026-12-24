@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-24, the graphics card's memory on Windows)
+
+- Without an NVIDIA card the app asked WMI for a class that does not exist, so it never showed the card's memory. It asks
+  for `…_GPUAdapterMemory` and takes the adapter that holds the most. A failed query warns once.
+
 ### Fixed (2026-12-23, the shaders keep their line ends on Windows)
 
 - Git checks `*.slang` and `*.wgsl` out with LF everywhere. A Windows checkout gave them CRLF, so the test that compares
