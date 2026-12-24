@@ -396,6 +396,19 @@ mod tests {
     }
 
     #[test]
+    fn a_visit_of_four_weeks_ago_is_still_served() {
+        let dir = tempfile::tempdir().unwrap();
+        let arrived = unix_now() - 28 * 86_400;
+        let file = format!(
+            r#"{{"last_seen": {arrived}, "visits": 1, "recent": [], "history": [[{arrived}, 5]]}}"#
+        );
+        std::fs::write(dir.path().join(VISITS_FILE), file).unwrap();
+        let status = Status::new("Cam", true, 4, 4).remember_in(dir.path().to_path_buf());
+        let served: serde_json::Value = serde_json::from_str(&status.visits_json()).unwrap();
+        assert_eq!(served["visits"], serde_json::json!([[arrived, 5]]));
+    }
+
+    #[test]
     fn the_history_keeps_exactly_30_days_and_at_most_its_cap() {
         let now = 100 * 86_400;
         let edge = now - 30 * 86_400;

@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, tests for the mutation gaps)
+
+- Each miss of the weekly mutation run of 2026-12-20 has a test now, or a reason in `docs/testing.md`. New are
+  a replay, a recording, the score, the kinds of webcam a source is built for, the viewers' ICE ports, a failed clip
+  encode, the privacy block's size, a slow or stuck camera probe and a look at the app's session slot.
+
 ### Added (2026-12-24, a model run can be ended)
 
 - `RunStopper` ends the ONNX Runtime run in flight of the detector it was given to

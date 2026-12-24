@@ -279,6 +279,27 @@ mod tests {
     }
 
     #[test]
+    fn a_look_tells_an_idle_slot_from_a_start_at_work_and_a_live_session() {
+        let slot = SessionSlot::new();
+        assert_eq!(slot.peek(|_: &Slow| ()), Peek::Idle);
+        let (running, running_handles) = slow(false);
+        slot.start(|| {
+            assert_eq!(slot.peek(|_| ()), Peek::Busy);
+            Ok(running)
+        })
+        .unwrap();
+        assert_eq!(slot.peek(|session| session.finished), Peek::Live(false));
+        running_handles.release.send(()).unwrap();
+        slot.stop();
+        assert_eq!(slot.peek(|_| ()), Peek::Idle);
+        // One that ended by itself is still in the slot, and no live one.
+        let (ended, ended_handles) = slow(true);
+        ended_handles.release.send(()).unwrap();
+        slot.start(|| Ok(ended)).unwrap();
+        assert_eq!(slot.peek(|_| ()), Peek::Idle);
+    }
+
+    #[test]
     fn a_second_start_is_refused_while_a_session_runs_and_taken_once_it_ended() {
         let slot = SessionSlot::new();
         let (running, running_handles) = slow(false);

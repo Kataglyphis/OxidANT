@@ -699,6 +699,39 @@ mod tests {
         );
     }
 
+    /// Its output is complete before the program is gone: the exit code decides, and only until the deadline.
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_closed_its_output_has_until_the_deadline_to_exit() {
+        let late = "echo imx708; exec >&-; sleep 0.3";
+        let out = run_with_timeout("sh", &["-c", late], Duration::from_secs(20));
+        assert_eq!(out.as_deref(), Some("imx708\n"));
+        let started = Instant::now();
+        let never = "echo imx708; exec sleep 30 >&-";
+        let out = run_with_timeout("sh", &["-c", never], Duration::from_millis(500));
+        assert_eq!(out, None);
+        assert!(started.elapsed() < Duration::from_secs(15));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_v4l2_webcam_is_described_by_its_providers_properties() {
+        if !crate::gst_has(&["v4l2src"]) {
+            return;
+        }
+        let info = describe_device(&webcam::listed("image/jpeg; video/x-raw; image/jpeg"));
+        let expected = DeviceInfo {
+            factory: "v4l2src".into(),
+            name: "C920".into(),
+            path: Some("/dev/video0".into()),
+            driver: Some("uvcvideo".into()),
+            bus: Some("usb-0000:01:00.0-1.2".into()),
+            camera_id: None,
+            media_types: vec!["image/jpeg".into(), "video/x-raw".into()],
+        };
+        assert_eq!(info, expected);
+    }
+
     #[test]
     fn a_webcam_counts_by_its_driver_or_its_usb_bus_and_needs_a_format_it_can_decode() {
         let by_driver = DeviceInfo {
@@ -945,5 +978,57 @@ mod tests {
                 prop_assert_eq!(Choice::parse(&format!("{pad}{spelled}{pad}")).unwrap(), Choice::parse(&kind).unwrap());
             }
         }
+    }
+}
+
+/// Tests: a USB webcam as `v4l2deviceprovider` lists it, on a machine without one.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod webcam {
+    use gstreamer::glib;
+    use gstreamer::prelude::*;
+    use gstreamer::subclass::prelude::*;
+
+    #[derive(Default)]
+    pub struct Listed;
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Listed {
+        const NAME: &'static str = "ObservantTestWebcam";
+        type Type = Webcam;
+        type ParentType = gstreamer::Device;
+    }
+
+    impl ObjectImpl for Listed {}
+    impl GstObjectImpl for Listed {}
+
+    impl DeviceImpl for Listed {
+        fn create_element(
+            &self,
+            _name: Option<&str>,
+        ) -> Result<gstreamer::Element, gstreamer::LoggableError> {
+            let made = gstreamer::ElementFactory::make("v4l2src").build();
+            Ok(made.expect("the test asked for v4l2src first"))
+        }
+    }
+
+    glib::wrapper! {
+        pub struct Webcam(ObjectSubclass<Listed>) @extends gstreamer::Device, gstreamer::Object;
+    }
+
+    /// The webcam with `caps`; one key of the older kind is empty, so the newer one has to answer.
+    pub fn listed(caps: &str) -> gstreamer::Device {
+        let properties = gstreamer::Structure::builder("v4l2deviceprovider")
+            .field("device.path", "")
+            .field("api.v4l2.path", "/dev/video0")
+            .field("v4l2.device.driver", "uvcvideo")
+            .field("v4l2.device.bus_info", "usb-0000:01:00.0-1.2")
+            .build();
+        glib::Object::builder::<Webcam>()
+            .property("display-name", "C920")
+            .property("device-class", "Video/Source")
+            .property("caps", caps.parse::<gstreamer::Caps>().unwrap())
+            .property("properties", properties)
+            .build()
+            .upcast()
     }
 }
