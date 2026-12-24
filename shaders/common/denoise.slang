@@ -69,18 +69,19 @@ float2 denoise_place(float4x4 world_to_clip, float3 position, float2 size)
     return clip.w > 0.0 ? fullscreen_ndc_to_uv(clip.xy / clip.w) * size : float2(-1e6);
 }
 
-// The light and its deviation in four halves.
+// The light and its deviation in four halves; `f32tof16` would ask a Vulkan device for 16-bit types.
 uint2 denoise_pack_light(DenoiseLight light)
 {
     float4 held = min(float4(light.light, sqrt(light.variance)), HDR_MAX);
-    return uint2(f32tof16(held.x) | (f32tof16(held.y) << 16), f32tof16(held.z) | (f32tof16(held.w) << 16));
+    return uint2(packHalf2x16(held.xy), packHalf2x16(held.zw));
 }
 
 DenoiseLight denoise_unpack_light(uint2 words)
 {
     DenoiseLight o;
-    o.light = float3(f16tof32(words.x & 0xffffu), f16tof32(words.x >> 16), f16tof32(words.y & 0xffffu));
-    float deviation = f16tof32(words.y >> 16);
+    float2 blue_and_deviation = unpackHalf2x16ToFloat(words.y);
+    o.light = float3(unpackHalf2x16ToFloat(words.x), blue_and_deviation.x);
+    float deviation = blue_and_deviation.y;
     o.variance = deviation * deviation;
     o.samples = 0.0;
     return o;
