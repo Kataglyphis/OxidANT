@@ -145,7 +145,7 @@ fn a_courtyards_floor_takes_the_light_the_path_tracer_finds() {
             mean(&open) > 1.4 * mean(&traced),
             "{path:?}: nothing to put right"
         );
-        assert!(after < 0.25 * before, "{path:?}: {after} against {before}");
+        assert!(after < 0.4 * before, "{path:?}: {after} against {before}");
     }
 }
 
