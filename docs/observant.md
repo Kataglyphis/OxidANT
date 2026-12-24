@@ -79,7 +79,7 @@ page cache, measured 2026-11-15); 0 keeps it loaded, and an endpoint holds nothi
   with visits, at most seven, so a month of history cannot outgrow its context. The rest it reads through tools. An answer is
   the model's reading of those lines and may be wrong; show `facts` beside it. The figures in
   `GET /summary` are computed, not generated.
-- **What changes every minute stands last.** The clock and what is in view stand in the user's message, not in the system
+- What changes every minute stands last. The clock and what is in view stand in the user's message, not in the system
   message. Chat templates put the tools after the system message, so a model server with a prompt cache reuses rules,
   facts and tools until the next visit. Keep the facts in the system message: beside the question, Qwen3 4B took them
   for the whole log and called fewer tools.
