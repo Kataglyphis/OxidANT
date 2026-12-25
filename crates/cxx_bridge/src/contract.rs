@@ -43,7 +43,7 @@ const BRIDGE_FILES: [&str; 25] = [
 ];
 
 /// Everything C++ can call, over every file.
-const BRIDGED_FUNCTIONS: [&str; 117] = [
+const BRIDGED_FUNCTIONS: [&str; 121] = [
     "adapter_rows",
     "add_adapter",
     "add_view",
@@ -69,7 +69,6 @@ const BRIDGED_FUNCTIONS: [&str; 117] = [
     "edge_indices",
     "end_flight",
     "far_air",
-    "find_photo_sun",
     "first_range",
     "fit_cascades",
     "fly",
@@ -129,6 +128,7 @@ const BRIDGED_FUNCTIONS: [&str; 117] = [
     "posed_lights",
     "quality_presets",
     "radiance",
+    "read_photo",
     "remove_view",
     "render_scale_extent",
     "render_scale_ranges",
@@ -142,11 +142,15 @@ const BRIDGED_FUNCTIONS: [&str; 117] = [
     "setting_ranges",
     "shot",
     "skip",
+    "sky_cells",
+    "sky_cells",
+    "sky_cells_edge",
     "sky_off",
     "sky_table_size",
     "speed_range",
     "start",
     "stream",
+    "sun",
     "sun_tan_radius",
     "take_log_records",
     "texels",

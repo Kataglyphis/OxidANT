@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-25, the sky's cells for the C++ engine)
+
+- The bridge hands the C++ path tracer the cells it draws the sky by, from the same `kataglyphis_assets::sky_table`:
+  `SkyBaker::sky_cells` for the computed sky and `PhotoLight::sky_cells` for a photo. `read_photo` reads a photo's faces once
+  and replaces `find_photo_sun`; `PhotoLight::sun` gives the sun.
+
 ### Added (2026-12-24, traced shadows and AO for a raster frame)
 
 - `common/traced_occlusion.slang` casts a pixel's rays to the sun's disk and into the sky, joins what they find with the last
