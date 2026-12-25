@@ -31,7 +31,7 @@ libc = "0.2"
 [target.'cfg(windows)'.dependencies]
 ort = { workspace = true, features = ["directml"] }
 # The graphics cards by name and in DirectML's order; the version wmi already brings.
-windows = { version = "0.62", default-features = false, features = ["std", "Win32_Graphics_DXCore", "Win32_Graphics_Dxgi"] }
+windows = { version = "0.101", default-features = false, features = ["std", "Win32_Graphics_DXCore", "Win32_Graphics_Dxgi"] }
 
 [lints]
 workspace = true

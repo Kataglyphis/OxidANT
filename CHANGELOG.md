@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-25, dependency updates)
+
+- `jiff` 1.1, `minijinja` and `minijinja-contrib` 3.1, `windows` and `windows-sys` 0.101, `wasm-bindgen` 0.2.131.
+  `jiff` renamed `Zoned` to `ZonedDateTime`, and minijinja dropped its `deserialization` feature.
+- The three wasm modules still match native on ModelANT's contracts, and clippy passes for Windows.
+- Left out: `naga` 31, until `wgpu` uses it, `llguidance` 1.11, until GenAI does, and `chrono`, which nothing builds. Renovate now proposes `naga` with `wgpu`, and
+  the two minijinja crates together.
+
 ### Changed (2026-12-25, oneDNN is required on x86_64)
 
 - `cpu_accelerators.rs` and `check-backend-parity.sh` fail when `dnnl` is unavailable on Linux x86_64. The image ships

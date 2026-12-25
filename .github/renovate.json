@@ -23,6 +23,18 @@
       "matchDepNames": ["burn"],
       "matchFileNames": ["Cargo.toml"],
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "minijinja-contrib takes minijinja's own types, so one alone does not build.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["minijinja", "minijinja-contrib"],
+      "groupName": "minijinja"
+    },
+    {
+      "description": "The shader tests must validate with the naga that wgpu uses.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["naga", "wgpu"],
+      "groupName": "wgpu and naga"
     }
   ]
 }
