@@ -149,6 +149,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `.github/actions/cargo-cache` restores, trims and saves the cargo home and sccache for five jobs, which repeated its
   steps. It passes `CARGO_HOME` to the container itself. The cache keys are the same, so no cache starts empty.
 
+### Changed (2026-12-25, more from the hub)
+
+- `quality-report.toml`'s `[lint-gates]` table holds the lint gates' flags. The hooks, `lint-gates.yml` and
+  `run-lint-gates.sh` read them there, so they no longer have to match by hand. The refactor preview reads them too, so it
+  now checks AGENTS.md and the SHA pins as well.
+- The Pester job on Linux is the hub's. `windows-gpu-candidates.yml` installs the Python that the hub pins, and the GPU
+  lanes take the images' package name from `ci-image-ref.sh --repository`.
+- The documents no longer say that AccelerANTgine builds this repository already. Its text pilot will.
+
 ### Changed (2026-12-25, the GPU packaging follows the hub)
 
 - Six steps of `linux-nvidia-gpu.yml` and `linux-x64-amd-gpu.yml` called ANTfrastructure's GPU actions at a commit of

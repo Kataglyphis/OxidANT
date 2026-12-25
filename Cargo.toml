@@ -156,7 +156,7 @@ panic = "abort"
 inherits = "release"
 panic = "unwind"
 
-# The C++ engines' non-Debug bridge builds (BeschleunigerBallett's, AccelerANTgine's): guarded() turns a panic into an error value (owner decision).
+# The C++ engines' non-Debug bridge builds (BeschleunigerBallett's, later AccelerANTgine's): guarded() turns a panic into an error value (owner decision).
 [profile.bridge]
 inherits = "release"
 panic = "unwind"

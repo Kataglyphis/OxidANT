@@ -120,8 +120,8 @@ jobs:
         id: image
         shell: bash
         run: |
-          cpu_image="$(bash third_party/ANTfrastructure/linux/scripts/ci-image-ref.sh --linux)"
-          printf 'ref=%s:latest-rocm\n' "${cpu_image%:*}" >> "$GITHUB_OUTPUT"
+          repository="$(bash third_party/ANTfrastructure/linux/scripts/ci-image-ref.sh --repository)"
+          printf 'ref=%s:latest-rocm\n' "$repository" >> "$GITHUB_OUTPUT"
       - name: Prepare disk and pull the GPU image
         uses: Kataglyphis/ANTfrastructure/.github/actions/prepare-linux-ci-host@develop
         with:

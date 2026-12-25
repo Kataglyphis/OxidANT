@@ -64,7 +64,7 @@ A rename, a `[lib] name` change or a bridge file change goes into every consumer
 - BeschleunigerBallett: `crates/cxx_bridge` through Corrosion (a new bridge file joins its `FILES`), and
   `crates/webgpu_renderer` through cargo. Its non-Debug builds select `[profile.bridge]`; without it
   `guarded()` catches no panic.
-- AccelerANTgine: `crates/accel_bridge` through Corrosion, under the same rules.
+- AccelerANTgine, from its text pilot on: `crates/accel_bridge` through Corrosion. The same rules hold.
 - OrchestrANT: `crates/py_bridge` through a path dependency. Its patch entry names `third_party/tract-linalg`.
 
 The C++ bridges link only wgpu-free crates. A renderer module moves to `crates/render_core`, re-exported
@@ -165,6 +165,6 @@ in the same change as the behaviour it describes.
   in the docs site's sidebar.
 - The README is also the `oxidant` crate's rustdoc front page (`src/lib.rs`): link with absolute GitHub
   URLs and give every code block a language. The guides keep relative links.
-- `run-lint-gates.sh --agents-drift` holds this file to the tree: § 1 names every crate and `src` module,
+- `agents-drift` holds this file to the tree: § 1 names every crate and `src` module,
   § 5 every workflow and binary, the README every page, `BACKLOG.md` every open `LAI-O` ID. Fix a finding
   by naming the thing.
