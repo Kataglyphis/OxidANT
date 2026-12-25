@@ -30,7 +30,7 @@ def scene_of(i: Values) -> sp.FloorScene:
     glass = tr.lay_glass(sm.Vec(*i["glass"]), sm.Vec(*i["absorption"]), one(i, "roughness"), front_face=True)
     floor = sp.TracedSurface(sm.Vec(0.0, 0.0, 0.0), sm.Vec(0.0, 1.0, 0.0), sm.vec3(i["normal"]), sm.vec3(i["albedo"]),
                              sm.vec3(i["emissive"]), one(i, "metallic"), one(i, "roughness"), sm.Vec(*i["dielectric"]),
-                             word(i, "unlit") != 0, replace(layers, glass=glass))
+                             word(i, "unlit") != 0, replace(layers, glass=glass, film=sm.Vec(*i["film"][:3])))
     light = sp.unpack_punctual_light(*(sm.Vec(*i[f"light_{row}"]) for row in "abcd"))
     air, sky = sm.Vec(*i["fog_air"]), sm.Vec(*i["fog_sky"])
     # The path tracer reads no volume, so nothing of the picture's corners.
@@ -66,7 +66,7 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
         scene, camera, word(i, "max_bounces"), rng, word(i, "probe") != 0)
     return {
         "no_surface": [0.0, 0.0, 0.0, 0.0],
-        "hit_reflectance": flat(sp.hit_reflectance(s)),
+        "hit_reflectance": flat(sp.hit_reflectance(s, v)),
         "ray_start": flat(sp.ray_start(s, camera.direction)),
         "unlit_sample": [0.0, 0.0, 0.0, 0.0],
         "unlit_sample.l": [0.0, 1.0, 0.0],
@@ -122,6 +122,7 @@ FOG: Values = {"fog_air": [0.2, 0.75, 0.5, 0.0], "fog_sky": [0.4, 0.5, 0.7, 0.6]
 COAT: Values = {"lobes": [1.0, 0.4, 0.0, 0.0]}
 WOVEN: Values = {"sheen": [0.9, 0.7, 0.5, 0.5]}
 PANE: Values = {"metallic": [0.0], "glass": [1.0, 1.5, 0.0, 0.0]}
+BUBBLE: Values = {"metallic": [0.3], "film": [0.75, 1.6, 420.0, 0.0]}
 BRUSHED: Values = {"metallic": [1.0], "lobes": [0.0, 0.4, 0.8, 0.6]}
 
 
@@ -137,7 +138,7 @@ def sky_table_rows() -> list[tuple[str, Values]]:
         ("a furnace asks no sky table", {**table, "furnace": [1.0, 0.0, 0.5, 1.0]}),
         ("a sky table under fog", {**table, **FOG, "rng": [99, 4, 0]}),
     ]
-    for name, layers in (("a coated", COAT), ("a woven", WOVEN), ("a brushed", BRUSHED)):
+    for name, layers in (("a coated", COAT), ("a woven", WOVEN), ("a brushed", BRUSHED), ("a filmed", BUBBLE)):
         rows += [(f"a sky table over {name} floor, {index}", {**table, **layers, "rng": [977, index, 0]}) for index in range(3)]
     rows += [(f"another direction from the sky table, {index}", {**table, "rng": [4242, index, 0]}) for index in range(4)]
     return rows
@@ -154,7 +155,7 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
         "rng": [12345, 3, 0], "probe": [0], "position": [0.2, 0.0, -0.4], "v": unit(0.1, 0.7, 0.6), "sun_t": [1.0],
         "sun_tan": [0.0], "lobes": [0.0, 0.0, 0.0, 0.0], "sheen": [0.0, 0.0, 0.0, 0.5],
         "vertex_normal": [0.0, 1.0, 0.0], "tangent": [1.0, 0.0, 0.0, 1.0], "glass": [0.0, 1.5, 0.0, 0.0],
-        "absorption": [0.0, 0.0, 0.0, 0.0], "fog_air": [0.0, 0.0, 1.0, 0.0], "fog_sky": [0.0, 0.0, 0.0, 0.0],
+        "absorption": [0.0, 0.0, 0.0, 0.0], "film": [0.0, 1.3, 400.0, 0.0], "fog_air": [0.0, 0.0, 1.0, 0.0], "fog_sky": [0.0, 0.0, 0.0, 0.0],
         "sky_edge": [0], "sky_yaw": [0.0], "bounce_pdf": [0.3],
         **{f"far_{part}": [0.0, 0.0, 0.0] for part in sf.FAR_AIR},
     }
@@ -229,7 +230,7 @@ MODULES = [
         "normal:3 albedo:3 emissive:3 metallic roughness dielectric:4 unlit/u32 sun_l:3 "
         "sun_rad:3 light_a:4 light_b:4 light_c:4 light_d:4 "
         "lights/u32 furnace:4 origin:3 direction:3 tmax max_bounces/u32 rng:3/u32 probe/u32 position:3 v:3 sun_t "
-        "sun_tan lobes:4 sheen:4 vertex_normal:3 tangent:4 glass:4 absorption:4 fog_air:4 fog_sky:4 far_takes:3 far_molecules:3 far_haze:3 far_glow:3 "
+        "sun_tan lobes:4 sheen:4 vertex_normal:3 tangent:4 glass:4 absorption:4 film:4 fog_air:4 fog_sky:4 far_takes:3 far_molecules:3 far_haze:3 far_glow:3 "
         "sky_edge/u32 sky_yaw bounce_pdf"), [
         out("no_surface", 4, CHAINED), out("hit_reflectance", 4, SMOOTH), out("ray_start", 3, SMOOTH),
         out("unlit_sample", 4, CHAINED), out("unlit_sample.l", 3, CHAINED),
@@ -261,5 +262,6 @@ MODULES = [
         "fog before a surface", "far air before a surface", "no sky table", "the drawn sky lies below the surface",
         "the drawn sky lights the surface", "the cell keeps the draw", "another cell gets the draw",
         "coat lobe", "base lobe", "cosine lobe", "sheen lobe", "a stretched base", "only the coat faces the light",
-        "transmitted lobe", "looking through clear glass", "the depth behind glass"}),
+        "transmitted lobe", "looking through clear glass", "the depth behind glass",
+        "a film", "over a denser base"}),
 ]

@@ -505,6 +505,15 @@ one more surface like the near one, at the thickness from the material. Glass le
 ambient occlusion, the culling and the temporal mean see what lies behind it. The Sun and the lights cast its whole shadow,
 as they do a blended surface's. A frame without glass takes no copy, and a debug view shows glass as the surface it is on.
 
+Iridescence (`KHR_materials_iridescence`) is a film as thin as light is long, on the base and below the coat. `thin_film.slang`
+adds the waves its two faces mirror, for the colour of a white light (Belcour and Barla 2017). The result is a reflectance
+like any other: the one head on whose Schlick curve goes through the film's value at the view's angle. So every lobe, the
+sky's split sum and the light left for the base take the film without a rule of their own. Inside a glass body the angle outside
+decides, as for the glass itself. Two things differ from the extension's sample code. White light stays white where the waves
+do not differ, which the sample tints red. And a film of the air's index changes nothing. Against a sum over the
+wavelengths, 900 films over dielectrics are 0.004 off in the median and 0.04 at worst. Over metals it is 0.01 and 0.18, the
+latter near the rim.
+
 A path-traced bounce picks one lobe by its share of the light: the coat's, the base's GGX, the cosine lobe, the
 sheen's or the transmitted one, at least one in ten each. The sheen's samples spread evenly over the hemisphere, because its light sits at the
 rim, where a cosine lobe has few. `layered_towards` gives the light and the density for any direction, and the density
@@ -588,7 +597,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `debug_view`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display`, `layered_brdf`, `layered_bounce`, `sheen`, `anisotropy`, `transmission`, `thin_lens`, `box_cull`,
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `debug_view`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display`, `layered_brdf`, `layered_bounce`, `sheen`, `anisotropy`, `transmission`, `thin_film`, `thin_lens`, `box_cull`,
 `bvh_walk`, `traced_occlusion`, `ray_cone` and `sky_table` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, `sky_table`'s a formula for each cell, `bvh_walk`'s two stands of three cards, whose reference tests every triangle, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and

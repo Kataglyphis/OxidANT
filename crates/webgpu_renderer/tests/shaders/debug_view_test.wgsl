@@ -131,6 +131,10 @@ struct SurfaceLayers_0
      bend_0 : f32,
      absorption_0 : vec3<f32>,
      through_0 : vec3<f32>,
+     film_0 : f32,
+     film_ior_0 : f32,
+     film_thickness_0 : f32,
+     film_seen_0 : vec4<f32>,
 };
 
 struct SurfacePoint_0

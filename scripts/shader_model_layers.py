@@ -26,11 +26,13 @@ class Layers:
     stretch: Vec
     stretch_alpha: Vec
     glass: tr.Glass
+    # lay_film's row: how much of the film shows, its index, its nanometres.
+    film: Vec
 
 
 def no_layers() -> Layers:
     return Layers(Real(0.0), Real(0.0), Vec(0.0, 0.0, 0.0), Vec(0.0, 0.0), Vec(0.0, 0.0, 0.0), Real(0.0), Real(0.0),
-                  Real(0.0), Vec(0.0, 0.0, 0.0), Vec(0.0, 0.0), tr.no_glass())
+                  Real(0.0), Vec(0.0, 0.0, 0.0), Vec(0.0, 0.0), tr.no_glass(), Vec(0.0, 1.0, 0.0))
 
 
 def has_sheen(layers: Layers) -> bool:
@@ -38,7 +40,8 @@ def has_sheen(layers: Layers) -> bool:
 
 
 def has_layers(layers: Layers) -> bool:
-    return layers.coat.v > 0.0 or has_sheen(layers) or layers.anisotropy.v > 0.0 or layers.glass.transmission.v > 0.0
+    return layers.coat.v > 0.0 or has_sheen(layers) or layers.anisotropy.v > 0.0 or layers.glass.transmission.v > 0.0 \
+        or layers.film.x.v > 0.0
 
 
 def material_layers(lobes: Vec, sheen: Vec, normal: Vec, tangent: Vec, front_face: bool = True) -> Layers:

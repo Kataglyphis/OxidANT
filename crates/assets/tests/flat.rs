@@ -1820,6 +1820,17 @@ fn a_materials_layers_reach_the_flat_material() {
     assert_eq!(sheen[..2], [[0.0; 4], [0.25, 0.5, 1.0, 0.375]]);
 }
 
+/// KHR_materials_iridescence, in the row the shaders of both engines read.
+#[test]
+fn a_materials_film_reaches_the_flat_material() {
+    let model = flat_with(
+        r#","extensionsUsed":["KHR_materials_iridescence"],"materials":[{},{"extensions":{"KHR_materials_iridescence":
+        {"iridescenceFactor":0.5,"iridescenceIor":1.75,"iridescenceThicknessMaximum":300}}}]"#,
+    );
+    let film: Vec<[f32; 4]> = model.materials.iter().map(|m| m.film).collect();
+    assert_eq!(film[..2], [[0.0, 1.3, 400.0, 0.0], [0.5, 1.75, 300.0, 0.0]]);
+}
+
 /// KHR_materials_transmission and KHR_materials_volume, with the index light bends by, in the rows the shaders read.
 #[test]
 fn a_materials_glass_reaches_the_flat_material() {

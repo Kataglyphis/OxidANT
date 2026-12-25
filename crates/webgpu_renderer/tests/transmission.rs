@@ -1,4 +1,4 @@
-//! `KHR_materials_transmission` and `_volume` in every mode, against what `docs/shaders.md` says of each.
+//! `KHR_materials_transmission` and `_volume` in every mode, and `_iridescence` on them, against what `docs/shaders.md` says of each.
 
 use std::f64::consts::PI;
 use std::sync::Arc;
@@ -15,6 +15,8 @@ use kataglyphis_webgpu_renderer::scene::{
 use kataglyphis_webgpu_renderer::{ForwardRenderer, GpuContext, OrbitCamera};
 
 mod common;
+#[path = "common/film.rs"]
+mod film;
 
 const SIZE: u32 = 64;
 /// The square at the frame's centre most tests read.
@@ -277,6 +279,34 @@ fn a_pane_shows_what_lies_behind_it_in_its_colour() {
     assert!(off.is_empty(), "panes off their tint: {off:#?}");
 }
 
+/// What a film mirrors of each colour is missing behind the pane, so that shows the other colours.
+#[test]
+fn a_filmed_pane_lets_the_other_colours_through() {
+    let Some(mut rig) = Rig::new() else {
+        return;
+    };
+    let layers = MaterialLayers {
+        iridescence: 1.0,
+        iridescence_ior: 2.0,
+        iridescence_thickness: 380.0,
+        ..WALL
+    };
+    rig.show([
+        card(glass([1.0; 3], 0.0, layers), 1.5, (0.0, 0.0), false),
+        card(paint([1.0; 3]), 300.0, (0.0, -1.0), false),
+    ]);
+    let mut off = Vec::new();
+    for mu in [1.0f32, 0.5] {
+        let energy = common::ggx_energy(f64::from(mu), 0.045);
+        let facing = film::facing([0.04; 3], (2.0, 380.0), f64::from(mu));
+        let left = facing.map(|f0| 1.0 - common::specular_albedo(energy, f0));
+        // A pixel's eye is up to 3 degrees off the centre's, and the shaders' fit up to 0.01.
+        let expected = (DVec3::from(left), 0.03);
+        off.extend(rig.off(&format!("mu {mu}"), &MODES, &view(mu), expected));
+    }
+    assert!(off.is_empty(), "panes off their film: {off:#?}");
+}
+
 /// Half a pane scatters the other half like paper, and a metal lets nothing through.
 #[test]
 fn only_a_dielectrics_diffuse_light_goes_through() {
@@ -473,10 +503,15 @@ fn a_glass_ball_in_a_bright_room_vanishes() {
         ..ball(CpuMaterial::default(), 30.0)
     };
     let mut off = Vec::new();
-    for roughness in [0.0, 0.5] {
-        let ball = ball(glass([1.0; 3], roughness, body(1.0)), 0.6);
+    let bubble = MaterialLayers {
+        iridescence: 1.0,
+        ..body(1.0)
+    };
+    for (roughness, layers) in [(0.0, body(1.0)), (0.5, body(1.0)), (0.0, bubble)] {
+        let ball = ball(glass([1.0; 3], roughness, layers), 0.6);
         rig.show([ball, room.clone()]);
-        let name = format!("a ball of roughness {roughness}");
+        let film = layers.iridescence;
+        let name = format!("a ball of roughness {roughness} under {film} of a film");
         off.extend(rig.off(&name, &[PATH_TRACED], &view(1.0), (DVec3::ONE, 0.02)));
     }
     assert!(off.is_empty(), "balls that lose light: {off:#?}");

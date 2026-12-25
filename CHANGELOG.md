@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-25, iridescence)
+
+- **`KHR_materials_iridescence` is drawn in every render mode.** A thin film on a metal, a dielectric or glass gives the
+  highlight and the mirrored sky the colours of soap and oil, which turn with the view.
+- The Model tab has the rows Iridescence, Film IOR and Film where the file has them.
+- The textures are not read. A film is as thick as the file's maximum says everywhere, as the extension asks without one.
+
 ### Added (2026-12-25, glass)
 
 - **`KHR_materials_transmission` and `KHR_materials_volume` are drawn in every render mode.** Clear and frosted panes show

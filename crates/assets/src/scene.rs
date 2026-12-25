@@ -264,6 +264,11 @@ pub struct MaterialLayers {
     /// What is left of white light after `attenuation_distance` inside, in the scene's units; 0 stands for an infinite one.
     pub attenuation_color: [f32; 3],
     pub attenuation_distance: f32,
+    /// KHR_materials_iridescence: how much of the highlight a thin film on the base gives its colours.
+    pub iridescence: f32,
+    /// The film's index of refraction, and how many nanometres thick it is.
+    pub iridescence_ior: f32,
+    pub iridescence_thickness: f32,
 }
 
 /// The darkest attenuation colour a volume is worked out for: a black one would absorb without end.
@@ -282,6 +287,9 @@ impl MaterialLayers {
         thickness: 0.0,
         attenuation_color: [1.0; 3],
         attenuation_distance: 0.0,
+        iridescence: 0.0,
+        iridescence_ior: 1.3,
+        iridescence_thickness: 400.0,
     };
 
     /// The first row `surface_lighting.slang`'s `material_layers` reads in every renderer.
@@ -322,12 +330,20 @@ impl MaterialLayers {
         [r, g, b, 0.0]
     }
 
+    /// `thin_film.slang`'s `lay_film` row: how much of the film shows, its index and its nanometres.
+    #[must_use]
+    pub fn film(&self) -> [f32; 4] {
+        let index = self.iridescence_ior.max(1.0);
+        [self.iridescence, index, self.iridescence_thickness, 0.0]
+    }
+
     /// Whether anything lies on the material: `surface_lighting.slang`'s `has_layers`.
     #[must_use]
     pub fn any(&self) -> bool {
         self.clearcoat > 0.0
             || self.anisotropy > 0.0
             || self.transmission > 0.0
+            || self.iridescence > 0.0
             || self.sheen_color.iter().any(|&channel| channel > 0.0)
     }
 }

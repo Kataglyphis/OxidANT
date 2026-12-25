@@ -12,9 +12,17 @@ const SHEEN: &str = "KHR_materials_sheen";
 const ANISOTROPY: &str = "KHR_materials_anisotropy";
 const TRANSMISSION: &str = "KHR_materials_transmission";
 const VOLUME: &str = "KHR_materials_volume";
+const IRIDESCENCE: &str = "KHR_materials_iridescence";
 
 /// The extensions read here, which a file may name as required.
-pub(crate) const EXTENSIONS: [&str; 5] = [CLEARCOAT, SHEEN, ANISOTROPY, TRANSMISSION, VOLUME];
+pub(crate) const EXTENSIONS: [&str; 6] = [
+    CLEARCOAT,
+    SHEEN,
+    ANISOTROPY,
+    TRANSMISSION,
+    VOLUME,
+    IRIDESCENCE,
+];
 
 /// One extension of one material.
 struct Extension<'a> {
@@ -51,15 +59,15 @@ impl<'a> Extension<'a> {
         given.rem_euclid(TAU) as f32
     }
 
-    /// The length `member`; 0 when it is absent, negative or no number.
-    fn length(&self, member: &str) -> f32 {
+    /// The number `member`, which has no upper end; `absent` without one, 0 when it is negative or no number.
+    fn from_zero(&self, member: &str, absent: f32) -> f32 {
         let Some(value) = self.value.get(member) else {
-            return 0.0;
+            return absent;
         };
         let given = value.as_f64();
         let held = given.unwrap_or(0.0).clamp(0.0, f64::from(f32::MAX));
         if given != Some(held) {
-            self.warn(member, value, "a length", held);
+            self.warn(member, value, "a number from 0 up", held);
         }
         held as f32
     }
@@ -137,10 +145,18 @@ pub(crate) fn material_layers(material: &gltf::Material) -> MaterialLayers {
         glass.report_unread(&["transmissionTexture"]);
     }
     if let Some(volume) = Extension::of(material, VOLUME) {
-        layers.thickness = volume.length("thicknessFactor");
+        layers.thickness = volume.from_zero("thicknessFactor", 0.0);
         layers.attenuation_color = volume.color("attenuationColor", [1.0; 3]);
-        layers.attenuation_distance = volume.length("attenuationDistance");
+        layers.attenuation_distance = volume.from_zero("attenuationDistance", 0.0);
         volume.report_unread(&["thicknessTexture"]);
+    }
+    if let Some(film) = Extension::of(material, IRIDESCENCE) {
+        layers.iridescence = film.factor("iridescenceFactor");
+        layers.iridescence_ior = film.from_zero("iridescenceIor", layers.iridescence_ior);
+        // Without its texture a film is as thick as the maximum says everywhere; the minimum belongs to the texture.
+        let thickest = "iridescenceThicknessMaximum";
+        layers.iridescence_thickness = film.from_zero(thickest, layers.iridescence_thickness);
+        film.report_unread(&["iridescenceTexture", "iridescenceThicknessTexture"]);
     }
     layers
 }
@@ -265,6 +281,27 @@ mod tests {
     }
 
     #[test]
+    fn an_iridescence_is_read_by_its_factors() {
+        let bubble = layers_of(
+            r#"{"extensions":{"KHR_materials_iridescence":{"iridescenceFactor":0.75,"iridescenceIor":1.5,
+            "iridescenceThicknessMinimum":200,"iridescenceThicknessMaximum":550,"iridescenceTexture":{"index":0}}}}"#,
+        );
+        assert_eq!(bubble.film(), [0.75, 1.5, 550.0, 0.0]);
+        assert!(bubble.any());
+        let bare = layers_of(r#"{"extensions":{"KHR_materials_iridescence":{}}}"#);
+        assert_eq!(bare, MaterialLayers::NONE, "glTF's defaults, and no film");
+        assert_eq!(bare.film(), [0.0, 1.3, 400.0, 0.0]);
+        let thin = layers_of(
+            r#"{"extensions":{"KHR_materials_iridescence":{"iridescenceIor":0.5,"iridescenceThicknessMaximum":-3}}}"#,
+        );
+        assert_eq!(
+            thin.film(),
+            [0.0, 1.0, 0.0, 0.0],
+            "no film is thinner than the air"
+        );
+    }
+
+    #[test]
     fn a_factor_out_of_range_is_held_and_one_that_is_no_number_is_the_default() {
         let wild = layers_of(
             r#"{"extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":1e300,"clearcoatRoughnessFactor":-2}}}"#,
@@ -281,7 +318,7 @@ mod tests {
         let unlit = layers_of(
             r#"{"extensions":{"KHR_materials_unlit":{},"KHR_materials_clearcoat":{"clearcoatFactor":1},
             "KHR_materials_sheen":{"sheenColorFactor":[1,1,1]},"KHR_materials_transmission":{"transmissionFactor":1},
-            "KHR_materials_anisotropy":{"anisotropyStrength":1}}}"#,
+            "KHR_materials_iridescence":{"iridescenceFactor":1},"KHR_materials_anisotropy":{"anisotropyStrength":1}}}"#,
         );
         assert_eq!(unlit, MaterialLayers::NONE);
     }

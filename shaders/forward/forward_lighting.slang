@@ -13,6 +13,7 @@ import punctual_light;
 import punctual_shadow;
 import sky_visibility;
 __exported import surface_lighting;
+import thin_film;
 import transmission;
 import volumetric_clouds;
 
@@ -229,7 +230,7 @@ float3 shade_surface(SurfacePoint s, float4 fragCoord, bool seenThrough)
     SurfaceLayers layers = s.layers;
     float2 energy = layers_toward(layers, s.n, v, s.roughness);
     s.layers = layers;
-    float4 reflectance = surface_reflectance(s.albedo, s.metallic, dielectric_seen(s.dielectric, layers, s.n));
+    float4 reflectance = reflectance_toward(layers, s.albedo, s.metallic, s.dielectric, s.n, v);
     // The side the sun lights: the far one of a surface its light goes through.
     float3 lit = goes_through(layers, s.n, l) ? -s.n : s.n;
 
@@ -287,7 +288,7 @@ float3 light_through(SurfacePoint s, float4 fragCoord)
     float3 v = normalize(frame.camera_position.xyz - s.position);
     SurfaceLayers layers = s.layers;
     float2 energy = layers_toward(layers, s.n, v, s.roughness);
-    float4 reflectance = surface_reflectance(s.albedo, s.metallic, dielectric_seen(s.dielectric, layers, s.n));
+    float4 reflectance = reflectance_toward(layers, s.albedo, s.metallic, s.dielectric, s.n, v);
     uint width, height, levels;
     sceneBehind.GetDimensions(0, width, height, levels);
     // Where the light comes into the body on its far side: all that lies behind is taken for as far as that.

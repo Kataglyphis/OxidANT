@@ -144,6 +144,20 @@ fn layers(ui: &mut Ui, material: &EditableMaterial, values: &mut MaterialValues)
             layers.anisotropy_rotation = degrees.to_radians();
         }
     }
+    if material.has_iridescence() {
+        let tooltip = "How much of a thin film's colors the highlight shows";
+        factor(ui, "Iridescence", Some(tooltip), &mut layers.iridescence);
+        let tooltip = "The film's index of refraction";
+        property_row(ui, "Film IOR", Some(tooltip), |ui| {
+            ui.add(FillSlider::new(&mut layers.iridescence_ior, IOR_RANGE).decimals(2))
+        });
+        let tooltip = "How thick the film is, which sets its colors";
+        property_row(ui, "Film", Some(tooltip), |ui| {
+            let range = material.file.iridescence_thickness_range();
+            let thickness = &mut layers.iridescence_thickness;
+            ui.add(FillSlider::new(thickness, range).decimals(0).suffix(" nm"))
+        });
+    }
 }
 
 /// The rows of a material that light goes through.

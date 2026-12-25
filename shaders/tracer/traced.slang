@@ -13,6 +13,7 @@ import ray_cone;
 import scene_depth;
 import sun_disk;
 import surface_lighting;
+import thin_film;
 import thin_lens;
 import trace_constants;
 import trace_shading;
@@ -68,6 +69,7 @@ float3 ray_traced_light(TracedSurface s, float3 v, uint2 pixel)
     // The fit once per hit: every light and the ambient share it.
     SurfaceLayers layers = s.layers;
     float2 energy = layers_toward(layers, s.normal, v, s.roughness);
+    film_toward(layers, surface_reflectance(s.albedo, s.metallic, s.dielectric), s.normal, v);
     s.layers = layers;
     float turn = (float(bayer_rank(pixel)) + 0.5) / 64.0;
     return direct_light(s, v, energy, turn) + traced_ambient(s, v, energy) + s.emissive * coat_transmission(layers);
@@ -89,6 +91,8 @@ TracedSegment behind_glass(TracedSurface s, float3 v, RayCone cone, float2 u, in
         s.normal = s.face_normal;
     SurfaceLayers layers = s.layers;
     float2 energy = layers_toward(layers, s.normal, v, s.roughness);
+    film_toward(layers, surface_reflectance(s.albedo, s.metallic, s.dielectric), s.normal, v);
+    s.layers = layers;
     s.dielectric = dielectric_seen(s.dielectric, layers, s.normal);
     TracedSegment next;
     next.tmin = TRACE_TMIN;

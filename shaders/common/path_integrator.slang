@@ -12,6 +12,7 @@ import sky_table;
 import sun_disk;
 import surface_lighting;
 import trace_constants;
+import thin_film;
 import transmission;
 
 // A hit as both renderers shade it.
@@ -89,7 +90,7 @@ TracedSurface no_surface()
 
 float4 hit_reflectance(TracedSurface s)
 {
-    return surface_reflectance(s.albedo, s.metallic, s.dielectric);
+    return filmed(surface_reflectance(s.albedo, s.metallic, s.dielectric), s.layers);
 }
 
 // Where a ray along `l` leaves the surface: off the side it goes to.
@@ -404,6 +405,7 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
         // The fit once per hit: both lights and the bounce share it.
         SurfaceLayers layers = s.layers;
         float2 energy = layers_toward(layers, s.normal, v, s.roughness);
+        film_toward(layers, surface_reflectance(s.albedo, s.metallic, s.dielectric), s.normal, v);
         s.layers = layers;
         s.dielectric = dielectric_seen(s.dielectric, layers, s.normal);
         float3 own = s.unlit ? s.albedo : s.emissive * coat_transmission(layers);

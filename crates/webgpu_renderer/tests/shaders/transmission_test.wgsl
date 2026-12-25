@@ -67,6 +67,10 @@ struct SurfaceLayers_0
      bend_0 : f32,
      absorption_0 : vec3<f32>,
      through_0 : vec3<f32>,
+     film_0 : f32,
+     film_ior_0 : f32,
+     film_thickness_0 : f32,
+     film_seen_0 : vec4<f32>,
 };
 
 fn no_layers_0() -> SurfaceLayers_0
@@ -90,6 +94,10 @@ fn no_layers_0() -> SurfaceLayers_0
     layers_0.bend_0 = 1.0f;
     layers_0.absorption_0 = _S2;
     layers_0.through_0 = _S2;
+    layers_0.film_0 = 0.0f;
+    layers_0.film_ior_0 = 1.0f;
+    layers_0.film_thickness_0 = 0.0f;
+    layers_0.film_seen_0 = vec4<f32>(0.0f);
     return layers_0;
 }
 

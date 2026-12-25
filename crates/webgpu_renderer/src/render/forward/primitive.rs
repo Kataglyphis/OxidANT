@@ -46,6 +46,8 @@ pub(super) struct PrimUniforms {
     /// `MaterialLayers::glass` and `MaterialLayers::absorption`.
     glass: [f32; 4],
     absorption: [f32; 4],
+    /// `MaterialLayers::film`.
+    film: [f32; 4],
 }
 
 /// One LOD level, uploaded at `upload_scene` so frame cost never depends on camera motion.
@@ -345,6 +347,7 @@ impl GpuPrimitive {
             sheen: material.layers.sheen(),
             glass: material.layers.glass(material.ior),
             absorption: material.layers.absorption(),
+            film: material.layers.film(),
         }
     }
 }
@@ -397,7 +400,8 @@ mod wgsl_layout {
                 lobes,
                 sheen,
                 glass,
-                absorption
+                absorption,
+                film
             }),
             &wgsl("forward.wgsl"),
             "PrimUniforms_std140_0",

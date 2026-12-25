@@ -6,7 +6,7 @@ import vertex_pose;
 // The tracer's scene and bvh_walk's traversal over it for compute kernels; render::tracer documents the layout.
 
 static const uint INSTANCE_STRIDE = 7;
-static const uint MATERIAL_STRIDE = 19;
+static const uint MATERIAL_STRIDE = 20;
 static const uint TRACE_NO_LAYER = 0xFFFFu;
 static const uint TRIANGLE_MASKED = 0x80000000u;
 static const uint TRIANGLE_MATERIAL = 0x00FFFFFFu;
@@ -78,6 +78,7 @@ struct TraceMaterial
     float4 sheen;
     float4 glass; // transmission.slang's lay_glass's first row, and its second
     float4 absorption;
+    float4 film; // thin_film.slang's lay_film's row
 };
 
 struct TraceVertex
@@ -150,11 +151,12 @@ TraceMaterial load_material(uint index)
     m.normal_scale = factors.w;
     m.flags = words.x;
     m.layers = words.yzw;
-    m.dielectric = tracerRecords[base + MATERIAL_STRIDE - 5u];
-    m.lobes = tracerRecords[base + MATERIAL_STRIDE - 4u];
-    m.sheen = tracerRecords[base + MATERIAL_STRIDE - 3u];
-    m.glass = tracerRecords[base + MATERIAL_STRIDE - 2u];
-    m.absorption = tracerRecords[base + MATERIAL_STRIDE - 1u];
+    m.dielectric = tracerRecords[base + MATERIAL_STRIDE - 6u];
+    m.lobes = tracerRecords[base + MATERIAL_STRIDE - 5u];
+    m.sheen = tracerRecords[base + MATERIAL_STRIDE - 4u];
+    m.glass = tracerRecords[base + MATERIAL_STRIDE - 3u];
+    m.absorption = tracerRecords[base + MATERIAL_STRIDE - 2u];
+    m.film = tracerRecords[base + MATERIAL_STRIDE - 1u];
     return m;
 }
 

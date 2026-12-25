@@ -109,6 +109,8 @@ RULES = [
         "stretched_(?:alpha|frame|distribution|roughness|masking|normal|pdf|energy|brdf|mirror_normal)"), "a stretched highlight"),
     ("common/transmission.slang", defines("lay_glass|glass_toward|goes_through|dielectric_seen|narrow_mirror_density|body_left|behind_level"
                                           "|through_(?:share|density)"), "light through a surface"),
+    ("common/thin_film.slang", defines("lay_film|film_(?:colour|mirrors|toward)|filmed|reflectance_toward"), "a thin film's function"),
+    ("common/thin_film.slang", declares("FILM_(?:RED|GREEN|BLUE|BRIGHTEST_BASE)"), "a thin film's constant"),
     ("common/transmission.slang", declares(r"CLEAR_(?:DENSITY|ALPHA)"), "a clear glass constant"),
     ("common/layered_brdf.slang", defines(r"base_brdf|layered_(?:brdf|direct|sampled|view_through)|layers_(?:toward|face)|(?:coat|sheen)_(?:albedo|transmission)"),
      "a layered surface's BRDF"),

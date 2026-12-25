@@ -5,6 +5,7 @@ import path_estimator;
 import path_integrator;
 import punctual_light;
 import surface_lighting;
+import thin_film;
 import transmission;
 
 // Every public path_integrator.slang function, one thread per case of vectors/path_integrator.json; both renderers' runners check it.
@@ -164,6 +165,7 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     float4 glass = inputs.f32x4();
     float4 absorption = inputs.f32x4();
     lay_glass(scene.floor.layers, glass, absorption, scene.floor.roughness, true);
+    lay_film(scene.floor.layers, inputs.f32x4());
     s.layers = scene.floor.layers;
     scene.air.air = inputs.f32x4();
     scene.air.sky = inputs.f32x4();
@@ -183,6 +185,7 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     float bounce_pdf = inputs.f32();
     SurfaceLayers layers = s.layers;
     float2 energy = layers_toward(layers, s.normal, v, s.roughness);
+    film_toward(layers, surface_reflectance(s.albedo, s.metallic, s.dielectric), s.normal, v);
     s.layers = layers;
 
     VectorOutputs outputs = vector_outputs(tid.x);

@@ -9,6 +9,7 @@ import shader_model_fog as sf
 import shader_model_layers as la
 import shader_model_shadow as ss
 import shader_model_sky_table as st
+import shader_model_thin_film as tf
 import shader_model_transmission as tr
 from shader_model import (
     Real,
@@ -144,8 +145,8 @@ class FloorScene:
         return below(0.5, self.furnace.w, "the furnace switch")
 
 
-def hit_reflectance(s: TracedSurface) -> Vec:
-    return surface_reflectance(s.albedo, s.metallic, s.dielectric)
+def hit_reflectance(s: TracedSurface, v: Vec) -> Vec:
+    return tf.filmed_toward(surface_reflectance(s.albedo, s.metallic, s.dielectric), s.layers.film, s.normal, v)
 
 
 def ray_start(s: TracedSurface, l: Vec) -> Vec:
@@ -155,7 +156,7 @@ def ray_start(s: TracedSurface, l: Vec) -> Vec:
 
 def brdf_at(s: TracedSurface, v: Vec, l: Vec, radiance: Vec) -> Vec:
     layers, energy = la.layers_toward(s.layers, s.normal, v, s.roughness)
-    return la.layered_direct(Surface(s.normal, v, l, s.albedo, s.metallic, s.roughness, hit_reflectance(s)), radiance,
+    return la.layered_direct(Surface(s.normal, v, l, s.albedo, s.metallic, s.roughness, hit_reflectance(s, v)), radiance,
                              energy, layers)
 
 
@@ -288,7 +289,7 @@ def crossed_fog(scene: FloorScene, ray: Segment, position: Vec | None, bounce: i
 
 
 def scattering(s: TracedSurface, v: Vec) -> Surface:
-    return Surface(s.normal, v, Vec(*ZERO), s.albedo, s.metallic, s.roughness, hit_reflectance(s))
+    return Surface(s.normal, v, Vec(*ZERO), s.albedo, s.metallic, s.roughness, hit_reflectance(s, v))
 
 
 def sky_light_sample(scene: FloorScene, s: TracedSurface, v: Vec, rng: se.PathRng) -> tuple[LightSample, se.PathRng]:
@@ -387,7 +388,7 @@ def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.Pat
         lit, rng = next_event(scene, s, v, throughput, fog, rng, bounce + 1 < max_bounces)
         layers, energy = la.layers_toward(s.layers, s.normal, v, s.roughness)
         s = replace(s, dielectric=tr.dielectric_seen(s.dielectric, layers.glass, s.normal))
-        mirrored = la.layered_albedo(hit_reflectance(s).xyz, layers)
+        mirrored = la.layered_albedo(hit_reflectance(s, v).xyz, layers)
         reflected.append(sd.albedo(s.albedo * la.layers_transmission(layers), s.metallic, mirrored, fog.left))
         radiance = radiance + throughput * (s.emissive * la.coat_transmission(layers)) + lit
         direction, weight, pdf, rng = la.layered_bounce(scattering(s, v), s.face_normal, energy, layers, rng)

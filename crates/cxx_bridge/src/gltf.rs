@@ -57,6 +57,8 @@ pub mod ffi {
         glass: [f32; 4],
         /// Then how much of each colour a unit of the volume absorbs.
         absorption: [f32; 4],
+        /// thin_film.slang's `lay_film` row: iridescence, the film's index of refraction, its nanometres.
+        film: [f32; 4],
         alpha_cutoff: f32,
         normal_scale: f32,
         base_uv_row0: [f32; 3],
@@ -1023,6 +1025,7 @@ fn material(m: FlatMaterial) -> ffi::GltfMaterial {
         sheen: m.sheen,
         glass: m.glass,
         absorption: m.absorption,
+        film: m.film,
         alpha_cutoff: m.alpha_cutoff,
         normal_scale: m.normal_scale,
         base_uv_row0: m.base_uv[0],
@@ -1348,7 +1351,8 @@ mod tests {
     fn a_materials_layers_cross_in_the_shaders_row() {
         let dir = tempfile::tempdir().unwrap();
         let extra = r#","extensionsUsed":["KHR_materials_clearcoat","KHR_materials_sheen","KHR_materials_anisotropy",
-            "KHR_materials_transmission","KHR_materials_volume"],"materials":[{"extensions":{
+            "KHR_materials_transmission","KHR_materials_volume","KHR_materials_iridescence"],"materials":[{"extensions":{
+            "KHR_materials_iridescence":{"iridescenceFactor":0.25,"iridescenceIor":1.5,"iridescenceThicknessMaximum":350},
             "KHR_materials_transmission":{"transmissionFactor":0.5},
             "KHR_materials_volume":{"thicknessFactor":0.25,"attenuationDistance":1,"attenuationColor":[1,1,0.5]},
             "KHR_materials_clearcoat":{"clearcoatFactor":0.75,"clearcoatRoughnessFactor":0.25},
@@ -1361,11 +1365,13 @@ mod tests {
         assert_eq!(model.materials[0].glass, [0.5, 1.5, 0.25, 0.0]);
         let absorption = [0.0, 0.0, std::f32::consts::LN_2, 0.0];
         assert_eq!(model.materials[0].absorption, absorption);
+        assert_eq!(model.materials[0].film, [0.25, 1.5, 350.0, 0.0]);
         let plain = load_gltf_flat(&asset("cube_basisu.gltf"));
         let rows = [plain.materials[0].lobes, plain.materials[0].sheen];
         assert_eq!(rows, [[0.0; 4]; 2], "no extension, no layers");
         assert_eq!(plain.materials[0].glass[0], 0.0);
         assert_eq!(plain.materials[0].absorption, [0.0; 4]);
+        assert_eq!(plain.materials[0].film[0], 0.0);
     }
 
     #[test]

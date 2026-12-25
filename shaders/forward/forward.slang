@@ -5,6 +5,7 @@ import gltf_material;
 import scene_depth;
 import skin_stream;
 import specular_aa;
+import thin_film;
 import transmission;
 import vertex_pose;
 
@@ -33,6 +34,7 @@ struct PrimUniforms
     float4 sheen;
     float4 glass; // transmission.slang's lay_glass's first row, and its second
     float4 absorption;
+    float4 film; // thin_film.slang's lay_film's row
 };
 
 // The primitive's glTF alphaMode.
@@ -333,6 +335,7 @@ MaterialSample sample_material(VsOut In, bool isFrontFace)
     m.surface.layers = material_layers(prim.lobes, prim.sheen, nGeom, In.worldTangent, front);
     // The file's roughness: light that goes through a wall is not turned with its normals over the pixel.
     lay_glass(m.surface.layers, float4(prim.glass.xy, In.thickness, 0.0), prim.absorption, roughness, front);
+    lay_film(m.surface.layers, prim.film);
     float3 coatNormal = m.surface.layers.coat_normal;
     m.surface.layers.coat_roughness =
         roughness_over_pixel(m.surface.layers.coat_roughness, ddx(coatNormal), ddy(coatNormal));

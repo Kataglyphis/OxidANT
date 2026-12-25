@@ -199,6 +199,11 @@ impl MaterialValues {
         up_from(self.layers.attenuation_distance, 1.0)
     }
 
+    /// A film's nanometres an editor offers for a material whose file has these values.
+    pub fn iridescence_thickness_range(&self) -> RangeInclusive<f32> {
+        up_from(self.layers.iridescence_thickness, 1000.0)
+    }
+
     /// The values within their limits, for a material whose file has `file`.
     fn held(&self, file: &Self) -> Self {
         let unit = |value, file| held(value, file, &UNIT_RANGE);
@@ -243,6 +248,13 @@ impl MaterialValues {
                     layers.attenuation_distance,
                     of_file.attenuation_distance,
                     &file.attenuation_distance_range(),
+                ),
+                iridescence: unit(layers.iridescence, of_file.iridescence),
+                iridescence_ior: held(layers.iridescence_ior, of_file.iridescence_ior, &IOR_RANGE),
+                iridescence_thickness: held(
+                    layers.iridescence_thickness,
+                    of_file.iridescence_thickness,
+                    &file.iridescence_thickness_range(),
                 ),
             },
         }
@@ -314,6 +326,10 @@ impl EditableMaterial {
     /// Only light that goes through a body has a way in it to lose some on.
     pub fn has_volume(&self) -> bool {
         self.has_transmission() && self.file.layers.thickness > 0.0
+    }
+
+    pub fn has_iridescence(&self) -> bool {
+        self.file.layers.iridescence > 0.0
     }
 
     /// What a renderer draws `values` with; what the file worked out itself stays bit for bit where nothing changed it.
@@ -494,7 +510,8 @@ fn identity(material: &CpuMaterial) -> Vec<usize> {
         .chain(layers.sheen())
         .chain([layers.transmission, layers.thickness])
         .chain(layers.attenuation_color)
-        .chain([layers.attenuation_distance]);
+        .chain([layers.attenuation_distance])
+        .chain(layers.film());
     let mut identity: Vec<usize> = floats.map(|value| value.to_bits() as usize).collect();
     identity.extend([
         mode,

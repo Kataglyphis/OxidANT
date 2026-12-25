@@ -129,6 +129,9 @@ fn a_material_shows_the_rows_that_mean_something_for_it() {
         thickness: 0.66,
         attenuation_color: [0.5; 3],
         attenuation_distance: 0.67,
+        iridescence: 0.68,
+        iridescence_ior: 1.69,
+        iridescence_thickness: 700.0,
     };
     let coated = CpuMaterial {
         layers,
@@ -145,6 +148,9 @@ fn a_material_shows_the_rows_that_mean_something_for_it() {
         "Thickness",
         "Attenuation",
         "Att. distance",
+        "Iridescence",
+        "Film IOR",
+        "Film",
     ];
     pick(&mut studio, 0);
     for row in rows {
@@ -160,7 +166,7 @@ fn a_material_shows_the_rows_that_mean_something_for_it() {
     }
     assert!(studio.text_rect("Cut out below an alpha of 0.25").is_some());
     for digits in [
-        "0.61", "0.62", "0.63", "0.64", "57°", "0.65", "0.66", "0.67",
+        "0.61", "0.62", "0.63", "0.64", "57°", "0.65", "0.66", "0.67", "0.68", "1.69", "700 nm",
     ] {
         halve(&mut studio, digits);
     }
@@ -175,6 +181,9 @@ fn a_material_shows_the_rows_that_mean_something_for_it() {
         // Their rows go to four times what the file has.
         edited.thickness / (4.0 * layers.thickness),
         edited.attenuation_distance / (4.0 * layers.attenuation_distance),
+        edited.iridescence,
+        (edited.iridescence_ior - 1.0) / 2.0,
+        edited.iridescence_thickness / (4.0 * layers.iridescence_thickness),
     ];
     assert!(halves.iter().all(|v| (v - 0.5).abs() < 0.03), "{edited:?}");
 }
