@@ -57,6 +57,12 @@ impl RenderScale {
         }
     }
 
+    /// These settings with the scale Auto is at `now`: it moves by itself and is no choice of the user's.
+    pub fn steered_as(&self, now: &Self) -> Self {
+        let scale = if self.auto { now.scale } else { self.scale };
+        Self { scale, ..*self }
+    }
+
     /// The scene targets' size for an output of `size`: each side scaled and rounded, at least 1.
     pub fn extent(&self, (width, height): (u32, u32)) -> (u32, u32) {
         let scale = self.clamped();

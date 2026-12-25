@@ -224,9 +224,7 @@ impl RendererSettings {
         let mut settings = self.clone();
         settings.playback.time_s = now.playback.time_s;
         settings.reset_accumulation = false;
-        if settings.render_scale.auto {
-            settings.render_scale.scale = now.render_scale.scale;
-        }
+        settings.render_scale = self.render_scale.steered_as(&now.render_scale);
         settings
     }
 

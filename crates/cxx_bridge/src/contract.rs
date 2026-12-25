@@ -43,7 +43,7 @@ const BRIDGE_FILES: [&str; 25] = [
 ];
 
 /// Everything C++ can call, over every file.
-const BRIDGED_FUNCTIONS: [&str; 122] = [
+const BRIDGED_FUNCTIONS: [&str; 130] = [
     "adapter_rows",
     "add_adapter",
     "add_view",
@@ -55,6 +55,8 @@ const BRIDGED_FUNCTIONS: [&str; 122] = [
     "bin",
     "box_corners",
     "build_top_level",
+    "can_redo_settings",
+    "can_undo_settings",
     "choose_adapter",
     "cloud_wind_offset",
     "culling_view",
@@ -78,6 +80,7 @@ const BRIDGED_FUNCTIONS: [&str; 122] = [
     "follow_pose",
     "forget_defaults",
     "forget_scene",
+    "forget_steps",
     "frame",
     "frame_samples",
     "frame_scene",
@@ -86,6 +89,7 @@ const BRIDGED_FUNCTIONS: [&str; 122] = [
     "hdr_shown",
     "hi_z_levels",
     "is_flying",
+    "kept_defaults",
     "lens_projection",
     "let_go",
     "light",
@@ -110,11 +114,13 @@ const BRIDGED_FUNCTIONS: [&str; 122] = [
     "new_denoise_view",
     "new_preference_book",
     "new_scene_tools",
+    "new_settings_history",
     "new_sky_baker",
     "new_temporal_view",
     "new_tile_light_binner",
     "new_view_book",
     "node_bytes",
+    "observe_settings",
     "of_cubemap",
     "open_scene",
     "orbit_controls",
@@ -132,6 +138,7 @@ const BRIDGED_FUNCTIONS: [&str; 122] = [
     "quality_presets",
     "radiance",
     "read_defaults",
+    "redo_settings",
     "remove_view",
     "render_scale_extent",
     "render_scale_ranges",
@@ -157,6 +164,7 @@ const BRIDGED_FUNCTIONS: [&str; 122] = [
     "toggle_flight",
     "traced_bounds",
     "triangle_bytes",
+    "undo_settings",
     "update",
     "user_folder",
     "viewport_remap",
