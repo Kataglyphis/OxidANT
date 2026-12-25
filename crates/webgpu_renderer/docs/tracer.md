@@ -291,6 +291,16 @@ drawn point as `closest` shades a hit: its texture, its coat, and black where a 
   and with `TraceSettings::sample_emitters` ("Sample glowing surfaces") off. The paths then draw the numbers they always
   did, and the picture is the same to the bit.
 
+How far a pixel strays at 64 samples, on a card a unit away from a lamp a tenth as wide:
+
+| Card | With | Without |
+| --- | --- | --- |
+| A white dielectric | 0.007 | 0.845 |
+| A metal of roughness 0.4 | 0.064 | 0.729 |
+| Under a coat | 0.008 | 0.319 |
+| A cloth | 0.002 | 0.112 |
+| A brushed metal | 0.011 | 0.883 |
+
 **Punctual lights.** Each path-traced segment picks one of the raster's `KHR_lights_punctual` lights
 uniformly, evaluates it as the raster does (`shaders/common/punctual_light.slang`, shared with
 `forward_lighting.slang`: inverse square, the KHR range window, the spot cone's smoothstep;
