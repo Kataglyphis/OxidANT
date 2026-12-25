@@ -23,11 +23,15 @@ pub(super) enum Device {
     Directml(Option<i32>),
     Xnnpack,
     Dnnl,
+    /// The AI cores of a SpacemiT K3.
+    Spacemit,
 }
 
 /// Every name [`Device::parse`] takes on this target but `auto`, `cpu` first.
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_arch = "riscv64")))]
 pub(super) const NAMED: &[&str] = &["cpu", "cuda", "migraphx", "xnnpack", "dnnl"];
+#[cfg(all(target_os = "linux", target_arch = "riscv64"))]
+pub(super) const NAMED: &[&str] = &["cpu", "spacemit", "cuda", "migraphx", "xnnpack", "dnnl"];
 #[cfg(windows)]
 pub(super) const NAMED: &[&str] = &["cpu", "cuda", "directml", "xnnpack", "dnnl"];
 /// The image's Android ORT carries XNNPACK alone beside the CPU (hub `build-android.sh`).
@@ -64,15 +68,19 @@ impl Device {
             ("directml", card) if cfg!(windows) => Ok(Self::Directml(card)),
             ("xnnpack", None) => Ok(Self::Xnnpack),
             ("dnnl", None) if !cfg!(target_os = "android") => Ok(Self::Dnnl),
+            ("spacemit", None) if cfg!(all(target_os = "linux", target_arch = "riscv64")) => {
+                Ok(Self::Spacemit)
+            }
             _ => Err(unsupported()),
         }
     }
 
-    /// Exhaustive on purpose: a new provider, an NPU's first, must say what it runs on.
+    /// Exhaustive on purpose: a new provider must say what it runs on.
     fn kind(self) -> DeviceKind {
         match self {
             Self::Cpu | Self::Auto | Self::Xnnpack | Self::Dnnl => DeviceKind::Cpu,
             Self::Cuda(_) | Self::Migraphx | Self::Directml(_) => DeviceKind::Gpu,
+            Self::Spacemit => DeviceKind::Npu,
         }
     }
 
@@ -105,6 +113,7 @@ pub(super) fn provider_label(provider: Option<&str>) -> &'static str {
         Some("DmlExecutionProvider") => "directml",
         Some("XnnpackExecutionProvider") => "xnnpack",
         Some("DnnlExecutionProvider") => "dnnl",
+        Some("SpacemiTExecutionProvider") => "spacemit",
         Some(_) => "other",
     }
 }
@@ -205,6 +214,9 @@ fn providers_for_device(device: Device) -> Result<Vec<Box<dyn crate::ort_ext::Pr
     if device == Device::Migraphx && !cfg!(target_os = "linux") {
         return Err(anyhow!("MIGraphX is available only on Linux"));
     }
+    if device == Device::Spacemit && !cfg!(target_os = "linux") {
+        return Err(anyhow!("SpacemiT's AI cores are available only on Linux"));
+    }
     // The chain ONNX Runtime builds oneDNN on x86_64 only.
     if device == Device::Dnnl && !cfg!(target_arch = "x86_64") {
         return Err(ProviderUnavailable {
@@ -232,6 +244,12 @@ fn providers_for_device(device: Device) -> Result<Vec<Box<dyn crate::ort_ext::Pr
     if device == Device::Migraphx {
         providers.push(Box::new(crate::ort_plugin::PluginEp::first(
             &crate::ort_plugin::MIGRAPHX,
+        )));
+    }
+    #[cfg(target_os = "linux")]
+    if device == Device::Spacemit {
+        providers.push(Box::new(crate::ort_plugin::PluginEp::first(
+            &crate::ort_plugin::SPACEMIT,
         )));
     }
     if device == Device::Xnnpack {
@@ -327,6 +345,15 @@ fn one_kernel_verdict(ran: Result<f32, String>) -> Result<()> {
     }
 }
 
+/// Spinning suits back-to-back inference runs. SpacemiT's plugin brings its own workers on the AI cores, so ORT's pool
+/// would only keep ordinary cores busy: one thread, without spinning, as measured on a K3.
+fn intra_op_pool(provider: Option<&str>, spin: bool, threads: usize) -> (bool, usize) {
+    match provider {
+        Some("SpacemiTExecutionProvider") => (false, 1),
+        _ => (spin, threads),
+    }
+}
+
 fn create_session(
     path: &std::path::Path,
     provider: Option<&dyn crate::ort_ext::Provider>,
@@ -344,11 +371,14 @@ fn create_session(
     if let Some(provider) = provider {
         builder = with_provider(builder, provider, card)?;
     }
-    // Spinning suits back-to-back inference runs.
+    let (spin, threads) = intra_op_pool(
+        provider.map(|provider| provider.name()),
+        config::ort_spin_enabled(),
+        config::ort_intra_threads(),
+    );
     builder = builder
-        .with_intra_op_spinning(config::ort_spin_enabled())
+        .with_intra_op_spinning(spin)
         .with_ort_context("Failed to set ORT intra-op spinning")?;
-    let threads = config::ort_intra_threads();
     if threads > 0 {
         builder = builder
             .with_intra_threads(threads)
@@ -432,9 +462,9 @@ mod dims_tests {
 #[cfg(test)]
 mod device_tests {
     use super::{
-        auto_devices, one_kernel_verdict, parse_directml_device_id, probe, probe_entries,
-        provider_label, providers_for_device, require_provider_available, try_device, Device,
-        NAMED,
+        auto_devices, intra_op_pool, one_kernel_verdict, parse_directml_device_id, probe,
+        probe_entries, provider_label, providers_for_device, require_provider_available,
+        try_device, Device, NAMED,
     };
     use crate::person_detection::DeviceKind;
     use crate::provider::ProviderUnavailable;
@@ -635,6 +665,38 @@ mod device_tests {
     }
 
     #[test]
+    fn spacemit_is_an_npu_a_person_must_name() {
+        let on_riscv64_linux = cfg!(all(target_os = "linux", target_arch = "riscv64"));
+        assert_eq!(Device::parse("spacemit").is_ok(), on_riscv64_linux);
+        assert_eq!(NAMED.contains(&"spacemit"), on_riscv64_linux);
+        assert!(Device::parse("spacemit:1").is_err());
+        assert_eq!(Device::Spacemit.kind(), DeviceKind::Npu);
+        assert!(Device::Spacemit.is_explicit());
+        for windows in [false, true] {
+            assert!(!auto_devices(windows).contains(&Device::Spacemit));
+        }
+        let provider = providers_for_device(Device::Spacemit).map(|providers| providers[0].name());
+        assert_eq!(provider.is_ok(), cfg!(target_os = "linux"));
+        assert_eq!(
+            provider.unwrap_or("SpacemiTExecutionProvider"),
+            "SpacemiTExecutionProvider"
+        );
+    }
+
+    #[test]
+    fn spacemits_workers_replace_ort_s_own_pool() {
+        assert_eq!(
+            intra_op_pool(Some("SpacemiTExecutionProvider"), true, 7),
+            (false, 1)
+        );
+        assert_eq!(
+            intra_op_pool(Some("CUDAExecutionProvider"), true, 7),
+            (true, 7)
+        );
+        assert_eq!(intra_op_pool(None, false, 3), (false, 3));
+    }
+
+    #[test]
     fn a_card_without_a_kernel_stops_a_named_cuda_and_leaves_auto_the_cpu() {
         let attempt_without_a_gpu = |attempts: &mut Vec<Option<&'static str>>,
                                      p: Option<&dyn crate::ort_ext::Provider>|
@@ -708,6 +770,10 @@ mod device_tests {
         assert_eq!(provider_label(Some("MIGraphX")), "migraphx");
         assert_eq!(provider_label(Some("MIGraphXExecutionProvider")), "other");
         assert_eq!(provider_label(Some("DmlExecutionProvider")), "directml");
+        assert_eq!(
+            provider_label(Some("SpacemiTExecutionProvider")),
+            "spacemit"
+        );
         assert_eq!(provider_label(Some("TensorrtExecutionProvider")), "other");
     }
 

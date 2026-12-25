@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-25, the AI cores of a SpacemiT K3)
+
+- `KATAGLYPHIS_ORT_DEVICE=spacemit` runs a model on a K3's AI cores through SpacemiT's plugin, on riscv64 Linux.
+  ObservANT's `device` takes the name too. `auto` never picks it. `GET /devices` lists it as an `npu`.
+- Not run on a K3 yet: the image with the plugin is not published.
+
 ### Changed (2026-12-25, dependency updates)
 
 - `jiff` 1.1, `minijinja` and `minijinja-contrib` 3.1, `windows` and `windows-sys` 0.101, `wasm-bindgen` 0.2.131.
