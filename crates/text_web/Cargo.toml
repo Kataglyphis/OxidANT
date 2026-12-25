@@ -13,7 +13,7 @@ crate-type = ["cdylib", "rlib"]
 # unstable_wasm: the onig-free, single-threaded build that compiles for wasm32.
 tokenizers = { version = "0.23", default-features = false, features = ["unstable_wasm"] }
 # The model's own chat template is Jinja, as GenAI renders it; tools keep their key order, which a template prints.
-minijinja = { version = "2.24", default-features = false, features = ["builtins", "serde", "deserialization", "preserve_order"] }
+minijinja = { version = "3.0", default-features = false, features = ["builtins", "serde", "deserialization", "preserve_order"] }
 # Python's string methods (startswith, split, strip), which Qwen3's template calls.
 minijinja-contrib = { version = "2.24", default-features = false, features = ["pycompat"] }
 # Serialize, for tojson over a template value.
