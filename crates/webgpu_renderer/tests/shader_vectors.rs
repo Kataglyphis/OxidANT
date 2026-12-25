@@ -774,6 +774,7 @@ fn thin_film_kernel_meets_its_vectors() {
     check(&KERNELS[47]);
 }
 
+#[test]
 fn blend_chance_kernel_meets_its_vectors() {
     check(&KERNELS[48]);
 }
