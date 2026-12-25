@@ -53,7 +53,7 @@ Runner slots are what is scarce, so a PR gets the cheap signal and the heavy wor
 
 ## Lanes
 
-**Security audit lane.** `.github/workflows/security-audit.yml` calls the hub's reusable `security-audit.yml` on push, pull request, Mondays and dispatch. It scans `Cargo.lock` with the hub-pinned osv-scanner, records `cargo_security_checks.sh` for each `Cargo.lock`, fails a push or PR that adds a HIGH or CRITICAL advisory absent from the base commit, lists every finding on the weekly and dispatched runs, and uploads `security-audit.json`. Locally: `bash third_party/ANTfrastructure/linux/scripts/security-audit.sh`. The lint gates enforce the hub's `sha-pin` workflow convention (`workflow-conventions: sha-pin`): every third-party `uses:` names a 40-hex commit SHA.
+**Security audit lane.** `.github/workflows/security-audit.yml` calls the hub's reusable `security-audit.yml` on push, pull request, Mondays and dispatch. It scans `Cargo.lock` with the hub-pinned osv-scanner, records `cargo_security_checks.sh` for each `Cargo.lock`, fails a push or PR that adds a HIGH or CRITICAL advisory absent from the base commit, lists every finding on the weekly and dispatched runs, and uploads `security-audit.json`. Locally: `bash third_party/ANTfrastructure/linux/scripts/security-audit.sh`. The lint gates enforce the hub's `sha-pin` workflow convention (`workflow-conventions` in `quality-report.toml`): every third-party `uses:` names a 40-hex commit SHA.
 
 **Python static analysis is strict.** `.github/workflows/python-static.yml` calls the hub's reusable `python-static.yml` with `strict: true` on push, PR and dispatch: one Ruff finding or ty diagnostic in a tracked `.py` file fails the lane. Locally: `bash third_party/ANTfrastructure/linux/scripts/python-static.sh --root "$PWD" --strict`. Fix a finding in the code; never add a suppression, and give a script with a shebang the executable mode.
 
@@ -64,15 +64,14 @@ Linux GPU candidate uploads are immutable and scoped to the run attempt; clean-h
 Windows GPU candidate uploads are immutable and attempt-scoped; the hardware profile must select the current attempt's ZIP.
 
 The five build lanes, one file per platform + arch, run inside ANTfrastructure images rather than on
-the runner. The gate lanes pull no image, and **three of the five gate jobs run ANTfrastructure's
-code**, two a reusable workflow and one its `run-pester-suite` action; the other two run this repo's
-script suites.
+the runner. The gate lanes pull no image. **Three of the four gate jobs are ANTfrastructure's reusable
+workflows**; the fourth runs its suite for tracked artifacts and this repo's own Pester suites.
 
 | Lane (display name) | Workflow | Runs when | Image and runner |
 | --- | --- | --- | --- |
-| Lint gates | `lint-gates.yml` (job `lint-gates`) | every push/PR to `main`/`develop` | none — the hub's reusable `lint-gates.yml` with `ratchets: true`; the same aggregator `bash scripts/linux/run-lint-gates.sh` runs locally. Then `bash scripts/linux/pre-push-checks.sh --lane` (`script-suites: true`): every suite in a `tests/` folder below `scripts/`, those of the GPU-candidate scripts among them |
+| Lint gates | `lint-gates.yml` (job `lint-gates`) | every push/PR to `main`/`develop` | none — the hub's reusable `lint-gates.yml` with the flags of `quality-report.toml`'s `[lint-gates]` table; the same aggregator `bash scripts/linux/run-lint-gates.sh` runs locally. Then `bash scripts/linux/pre-push-checks.sh --lane` (`script-suites: true`): every suite in a `tests/` folder below `scripts/`, those of the GPU-candidate scripts among them |
 | Lint gates | `lint-gates.yml` (job `powershell-lint`) | same | none — the hub's reusable `python-ci-windows.yml` with `build-python-package: false`, `lint-powershell: true`, `lint-path: scripts`, and no `secrets:` block; `Invoke-Lint.ps1 -Path scripts -FailOnAnalyzer` on `windows-2025` |
-| Lint gates | `lint-gates.yml` (job `generated-artifacts`) | same | none — the hub's `third_party/ANTfrastructure/shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1`, then every suite in `scripts/windows/tests/`, both under Pester 6.2.0 on `windows-2025` |
+| Lint gates | `lint-gates.yml` (job `generated-artifacts`) | same | none — the hub's `third_party/ANTfrastructure/shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1`, then every suite in `scripts/windows/tests/`, both under the hub's `PESTER_VERSION` on `windows-2025` |
 | Submodule pins | `submodule-pins.yml` | push/PR to `main`/`develop` touching `.gitmodules`, `third_party/**` or itself | none — the hub's reusable `submodule-pins.yml` (`Submodule.Pins.Tests.ps1`, Pester 3.4.0, `windows-2025`) |
 | Linux x64 · build + test | `linux-x64.yml` → `reusable-linux.yml` | tier 1 on every push to `develop` and PR; the full lane nightly, by `workflow_dispatch` and on `main` through `release.yml` | family Linux CI image, inherited; `ubuntu-26.04` |
 | Linux arm64 · build + test | `linux-arm64.yml` → `reusable-linux.yml` | on request: `[ci arm64]` or `[ci linux]` in a commit message (`on-request.yml`), or `workflow_dispatch` | same image (a multi-arch index); native `ubuntu-26.04-arm`, no QEMU |
@@ -158,7 +157,7 @@ reproduce a lane, run it by hand in a local container of the image; no local dri
 **Every Windows build compiles C and C++ with the image's clang-cl, never MSVC's `cl`**
 (owner rule): `Invoke-WindowsLane.ps1` sets `CC` and `CXX` for both lanes, and so do
 `Build-RustAll.ps1` and `Test-RustAll.ps1`, the local driver's. Unset, cc-rs falls back to `cl`, which hid tract-linalg's
-clang-cl break (`third_party/tract-linalg-0.23.11/PATCHED.md`). cc-rs adds `--target=<triple>`
+clang-cl break (`third_party/tract-linalg/PATCHED.md`). cc-rs adds `--target=<triple>`
 to every clang-cl call itself (cc 1.8: `--target=aarch64-pc-windows-msvc` on the cross
 lane) and archives with the `llvm-lib` beside it; tract-linalg calls `clang` on
 aarch64 Windows by its own choice.
@@ -236,7 +235,7 @@ function for that reason. Split code into functions; never raise a limit. A manu
 
 **Nothing generated may be tracked.** The hub's `third_party/ANTfrastructure/shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1` runs `Get-TrackedIgnoredFile` and `Get-TrackedGeneratedArtifact` over this root; only the generated-output pathspecs are local, one per line in `scripts/windows/generated-artifacts.txt`. Locally, from the repo root: `Invoke-Pester -Path third_party/ANTfrastructure/shared/windows/tests/Repo.GeneratedArtifacts.Tests.ps1`. A `.gitignore` rule stops a file from being *added* and does nothing once a path is in the index: untrack it with `git rm --cached`. Mind the pathspec form: `'**/__pycache__/*'` matches, `'**/__pycache__/'` matches **nothing**, and the suite refuses it.
 
-**The lint lane runs with `--ratchets` on.** On top of the six always-on gates that adds the docs cross-reference gate plus eight measurement gates (code size, complexity, dead functions, comment size, stdout returns, masked declarations, trailing conditionals, and a shellcheck *warning* ratchet), each graded against a freeze file at the repo root. Three of them carry rows (`comment-size.allow`, `code-complexity.allow`, `dead-functions.allow`), seeded from the first run; the rest are absent, which the gates read as a zero baseline. The contract is two-way: a new offender fails, and so does an entry that is no longer over the limit, so fixing one means deleting or updating its row in the same change. The docs gate has no freeze file and never will: a `docs/…md` pointer in code either resolves from the repo root (or, when it starts `../`, from the file) or it is a finding.
+**The lint lane runs with the ratchets on.** On top of the six always-on gates that adds the docs cross-reference gate plus eight measurement gates (code size, complexity, dead functions, comment size, stdout returns, masked declarations, trailing conditionals, and a shellcheck *warning* ratchet), each graded against a freeze file at the repo root. Three of them carry rows (`comment-size.allow`, `code-complexity.allow`, `dead-functions.allow`), seeded from the first run; the rest are absent, which the gates read as a zero baseline. The contract is two-way: a new offender fails, and so does an entry that is no longer over the limit, so fixing one means deleting or updating its row in the same change. The docs gate has no freeze file and never will: a `docs/…md` pointer in code either resolves from the repo root (or, when it starts `../`, from the file) or it is a finding.
 
 ## The riscv64 lane
 

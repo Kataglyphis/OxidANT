@@ -199,9 +199,9 @@ impl MaterialTable {
         }
     }
 
-    /// True when record `material` alpha-tests (MASK).
-    pub fn masked(&self, material: u32) -> bool {
-        self.records[material as usize].alpha_mode() == flags::ALPHA_MASK
+    /// True when a ray may pass record `material`: MASK by its cutoff, BLEND by chance.
+    pub fn lets_rays_through(&self, material: u32) -> bool {
+        self.records[material as usize].alpha_mode() != flags::ALPHA_OPAQUE
     }
 }
 
@@ -366,7 +366,7 @@ mod tests {
             (0..SLOT_COUNT).map(|s| record.layer(s)).collect::<Vec<_>>(),
             [0, 0, NO_LAYER, 0, 0]
         );
-        assert!(table.masked(0) && !table.masked(1));
+        assert!(table.lets_rays_through(0) && !table.lets_rays_through(1));
         assert_eq!(record.emissive_cutoff[3], 0.4);
         assert_eq!(
             record.factors[0], 0.75,

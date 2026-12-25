@@ -57,8 +57,8 @@ per-pixel alpha-tested shadows for cut-out (MASK) materials, up to 256
 four with the C++ engine's 512 px depth-cube shadows (six layers of a 2D array each),
 the C++ cube-map skybox (Poly Haven's CC0 `kloofendal_43d_clear_puresky`, shown untonemapped as the C++ draws it):
 natively from BeschleunigerBallett's `Resources/Textures/Skybox`, in the browser from a
-`kloofendal_43d_clear_puresky/` folder beside the page (`?scene-base=` too), which BeschleunigerBallett's docs build
-stages with the faces' CC0 notice. Without the faces a procedural sky with an analytic sun stands in, and
+`kloofendal_43d_clear_puresky/` folder beside the page (`?scene-base=` too), which `scripts/linux/webgpu-demo-site.sh`
+fills, with the faces' CC0 notice. Without the faces a procedural sky with an analytic sun stands in, and
 image-based lighting: analytic
 (hemisphere irradiance + sky reflections via the split-sum approximation), or
 from a Radiance `.hdr` environment map (irradiance and prefiltered specular
@@ -185,9 +185,8 @@ cargo build -p kataglyphis_webgpu_renderer --target wasm32-unknown-unknown --rel
 wasm-bindgen target/wasm32-unknown-unknown/release/kataglyphis_webgpu_renderer.wasm \
   --out-dir crates/webgpu_renderer/web/pkg --target web
 python -m http.server 8931 --directory crates/webgpu_renderer/web
-# The same page as a site serves it, installable and offline: stamped with its content hash, with its service worker;
-# stage a scene into the site first, so the hash covers it
-scripts/linux/webgpu-demo-stage.sh crates/webgpu_renderer/web/pkg /tmp/webgpu-demo
+# The whole site as it is published, installable and offline, with the Colosseum, the sky and every licence text
+scripts/linux/webgpu-demo-site.sh /tmp/webgpu-demo
 ```
 
 Controls (also listed in the inspector's Camera tab): **W A S D** fly, **Q E**

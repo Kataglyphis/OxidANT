@@ -87,15 +87,42 @@ env_cached!(
 );
 
 env_cached!(
-    /// `KATAGLYPHIS_ORT_DEVICE`: `"cpu"` (default; `"auto"` on Android, so XNNPACK, then the CPU, then tract) |
-    /// `"auto"` | `"cuda"` | `"migraphx"` (Linux) | `"directml"` (Windows) | `"xnnpack"`;
-    /// `"cuda:1"` and `"directml:1"` name a further card.
+    /// `KATAGLYPHIS_ORT_DEVICE`: `"cpu"` (default; `"auto"` on Android, so XNNPACK, then the CPU, then tract; a GPU
+    /// package's own provider there, [`package_ort_device`]) | `"auto"` | `"cuda"` | `"migraphx"` (Linux) |
+    /// `"directml"` (Windows) | `"xnnpack"` | `"spacemit"` (riscv64); `"cuda:1"` and `"directml:1"` name a further
+    /// card.
     ref fn ort_device -> String, || {
-        std::env::var("KATAGLYPHIS_ORT_DEVICE")
-            .unwrap_or_else(|_| if cfg!(target_os = "android") { "auto" } else { "cpu" }.to_string())
-            .to_ascii_lowercase()
+        ort_device_from(
+            std::env::var("KATAGLYPHIS_ORT_DEVICE").ok(),
+            package_ort_device(),
+            cfg!(target_os = "android"),
+        )
     }
 );
+
+fn ort_device_from(raw: Option<String>, package: Option<&str>, android: bool) -> String {
+    raw.unwrap_or_else(|| {
+        package
+            .unwrap_or(if android { "auto" } else { "cpu" })
+            .to_string()
+    })
+    .to_ascii_lowercase()
+}
+
+/// The provider a GPU package is built for, such as `"cuda"`: `KATAGLYPHIS_PACKAGE_ORT_DEVICE` at compile time.
+pub fn package_ort_device() -> Option<&'static str> {
+    named_package(option_env!("KATAGLYPHIS_PACKAGE_ORT_DEVICE"))
+}
+
+/// A build system may hand on an unset value as an empty one.
+fn named_package(value: Option<&str>) -> Option<&str> {
+    value.map(str::trim).filter(|name| !name.is_empty())
+}
+
+/// Whether someone chose the device: the environment, or the package.
+pub fn ort_device_is_chosen() -> bool {
+    std::env::var_os("KATAGLYPHIS_ORT_DEVICE").is_some() || package_ort_device().is_some()
+}
 
 env_cached!(
     /// `KATAGLYPHIS_ORT_THREADS`: ORT intra-op threads; unset takes [`family_threads`], `0` ORT's own one per core.
@@ -245,6 +272,25 @@ mod tests {
         assert_eq!(threads_from(Some("many"), 4), 3);
         assert_eq!(threads_from(Some(" 2 "), 4), 2);
         assert_eq!(threads_from(Some("0"), 4), 0, "0 keeps ORT's own default");
+    }
+
+    #[test]
+    fn a_package_s_device_is_the_default_that_the_environment_overrides() {
+        let set = |value: &str| Some(value.to_string());
+        assert_eq!(ort_device_from(None, None, false), "cpu");
+        assert_eq!(ort_device_from(None, None, true), "auto");
+        assert_eq!(ort_device_from(None, Some("cuda"), false), "cuda");
+        assert_eq!(
+            ort_device_from(set("CUDA:1"), Some("cuda"), false),
+            "cuda:1"
+        );
+        assert_eq!(ort_device_from(set("cpu"), Some("cuda"), false), "cpu");
+        // A set but empty variable names no device: the reader refuses it, as it did before.
+        assert_eq!(ort_device_from(set(""), Some("cuda"), false), "");
+        assert_eq!(named_package(Some(" cuda ")), Some("cuda"));
+        for unset in [None, Some(""), Some(" ")] {
+            assert_eq!(named_package(unset), None, "{unset:?}");
+        }
     }
 
     /// Owner D16: a container's `--cpus 3` on a Pi 5 leaves 3 usable CPUs, not the mask's 4.

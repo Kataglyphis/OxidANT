@@ -19,11 +19,10 @@ its open work is here.
 
 ## P0 — broken or blocking
 
-- [ ] **The NVIDIA packages have not run on a GPU they support** (S, ★★★). The Linux and Windows packages are built and
-      passed on the CPU, and hosted runners have no GPU. Done on an RTX 30xx or newer when
-      `compare_detector_parity.py` passes against the CPU and the profile shows the provider; the hub's
-      `docs/gpu-artifact-receipts.md` has the commands. DirectML on an NVIDIA card is unproven too.
-      The owner runs this on a machine with an NVIDIA GPU. No release until this and the Linux AMD check are done.
+- [ ] **The NVIDIA packages have no receipt yet** (S, ★★★). On 2026-12-25 the detector ran on the owner's RTX 2080 through
+      the CUDA plugin, in the `:latest` container under WSL: every operator on CUDA, `compare_detector_parity.py` passes.
+      Left: the packages of a release run, in every format; the hub's `docs/gpu-artifact-receipts.md` has the commands.
+      No release until this and the Linux AMD check are done.
 
 - [ ] **AMD's MIGraphX plugin has not run on a card** (S, ★★★). Hub CON231 step 2.
       Since 2026-11-12 `migraphx` registers `libmigraphx-ep.so` by path (`crates/inference/src/ort_plugin.rs`) and the
@@ -33,7 +32,8 @@ its open work is here.
       packaged module is found beside the packaged ONNX Runtime and registered, AMD's factory answers `HIP failure 100:
       no ROCm-capable device is detected`, the request by name is refused with that text and `auto` runs on the CPU.
       Since hub bebbfd33 the tarball, the DEB and the AppImage build and pass the package check and the clean-host job
-      (run 45969846071, 2026-11-27). Never run: a session on the module, and anything on a card. Next: under native
+      (run 45969846071, 2026-11-27). Since then the build stops at the run paths of the image's ONNX Runtime and plugin
+      (run 51661537882, 2026-12-24); the hub corrected both on 2026-12-16, and the next `:latest-rocm` brings it. Never run: a session on the module, and anything on a card. Next: under native
       Ubuntu on the RX 9070 XT (under WSL even a plain HIP copy does not return, hub CON202), run
       `scripts/linux/profile-gpu-packages.sh <dir> migraphx crates/inference/tests/fixtures/two_cats.jpg`.
       The hub's `shared/python/verify_ort_profile.py`, which that parity run uses, expects `MIGraphX` since hub
@@ -54,17 +54,6 @@ its open work is here.
       ORT and tract, so a new model passes it before it reaches a camera.
 
 ## P2 — medium
-
-- [ ] **Read the next weekly mutation run against its reasons** (S, ★★). Each miss of run 50571168094 (2026-12-20)
-      has a test since 2026-12-24 or a reason in `docs/testing.md`, column "Left, and why". Planted by hand, the closed
-      ones are caught; `cargo mutants` itself has not run since. Done when a weekly run misses only what the column
-      names, and its counts are in the table.
-
-- [ ] **No packaged ObservANT has answered 502 to a panicking question yet** (S, ★★). Since 2026-11-14 every
-      ObservANT build uses its own profile (`[profile.observant]`, release with `panic = "unwind"`, owner decision of
-      2026-11-13): OxidANT's producer helper (790f8bb) and OmniAccelerANT's three package paths (8108bd6). Left: the
-      proof in the field. Done when a packaged service answers 502 to a question whose answer panics and keeps
-      streaming (`crates/observant/src/ask.rs`, the poisoned-lock recovery and the failed-task reply).
 
 - [ ] **Watch the weekly riscv64 GPU run's 180 minutes** (M, ★★). Four of the last five runs were cut off at the
       old 120. Run 50570110338 (2026-12-20) had only come to `feature_matrix`, the renderer's twelfth test file.
@@ -139,17 +128,6 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       Done when `stopped_run.rs`'s real-model test has run on `directml` and on an AMD or NVIDIA package, with the
       time from stop to end noted in `docs/observant.md`.
 
-- [b] **CUDA still loads the old way; move it to the plugin row when the hub publishes its new NVIDIA image** (S, ★★).
-      Owner, 2026-11-12: only AMD now. The hub's contract (`docs/consumer-image-contract.md`, *The CUDA plugin EP*)
-      says a Rust consumer of the new `:latest-nvidia` registers `libonnxruntime_providers_cuda.so` by path under the
-      name `CUDAExecutionProvider`: the module there has no `GetProvider` bridge, and `ort`'s `CUDA::default()`
-      appends in the in-tree form (`SessionOptionsAppendExecutionProvider_CUDA_V2`). Not run against that image.
-      Blocked: the hub records its runtime wrappers and receipts as open. Then: one more row in
-      `crates/inference/src/ort_plugin.rs` (the name, the variable that names its root, the module's file name), that
-      row in `providers_for_device` in place of `CUDA::default()`, `cuda_probe` taking the row's provider, and `ort`'s
-      `cuda` feature dropped if nothing else needs it. The module lies beside the GPU ONNX Runtime library, in the
-      image and in the NVIDIA package, which the search's second step finds; the hub names no root variable for it.
-
 - [b] **RVV `MatMulNBits` segfaults on a 4-bit model in the chain's ORT 1.31.0** (M, ★★). Crash:
       `kataglyphis_text --test contract`, `signal: 11, SIGSEGV`, run 41463196239 and locally on
       image `7d4d4129`. Under QEMU, intra-op workers fault in `libonnxruntime.so.1.31.0` at vaddr
@@ -205,7 +183,7 @@ The OxidANT half of OmniAccelerANT's target-parity plan: same feature IDs on eve
 frontend. The owner's decisions and the app's rows: [OmniAccelerANT's BACKLOG](https://github.com/Kataglyphis/OmniAccelerANT/blob/develop/BACKLOG.md) § Open — target parity; the IDs
 match. Owner decisions that bind here: the agent loop lives in Rust here, shared by the app, ObservANT `/ask` and
 the browser; read tools run freely and every action asks first; Qwen3-0.6B is the baseline model; no MCP; a named
-device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 row *CUDA still loads the old way*.
+device never falls back to the CPU.
 
 - [ ] **GenAI on MIGraphX, for OmniAccelerANT TP-W1.5's AMD Linux decode** (M, ★★). Code landed 2026-12-02
       (`CHANGELOG.md`): `genai::Provider::MigraphX` appends `MIGraphX` with `device_id` 0 after the host registers
@@ -226,9 +204,9 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
 - [ ] **TP-W2.4: local text on Android** (L, ★★). `text_local_available` and the GenAI path are
       `cfg(any(target_os = "linux", windows))` (`src/api/text.rs`); widen them to Android once the image builds
       GenAI for Android (hub LAI-H6). Done when the APK on the emulator decodes the tiny model locally.
-- [b] **TP-W3.7: a `tensorrt` device** (M, ★★). A `tensorrt` row beside `cuda` in the device parse
+- [ ] **TP-W3.7: a `tensorrt` device** (M, ★★). A `tensorrt` row beside `cuda` in the device parse
       (`crates/inference/src/person_detection/ort_backend.rs`) and `crates/inference/src/ort_plugin.rs`, on the hub's
-      TensorRT plugin EP. Blocked on TP-W3.6. Done when a request by name registers it or fails by name, and a
+      TensorRT plugin EP, as `cuda` is since 2026-12-25. Done when a request by name registers it or fails by name, and a
       receipt on the owner's RTX 2080 shows the detector's operators on `TensorrtExecutionProvider`.
 - [b] **TP-W7.2: a Hailo backend through libhailort** (L, ★). libhailort directly, not GStreamer `hailonet`, which
       Windows lacks: a verified library path, `/dev/hailo0`, the HEF, decoding through `vision_core`. A `hailo` device

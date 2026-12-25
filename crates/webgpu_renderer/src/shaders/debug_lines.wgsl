@@ -1,3 +1,5 @@
+@binding(0) @group(0) var tracedDepth_0 : texture_2d<f32>;
+
 struct LineVsOut_0
 {
     @builtin(position) position_0 : vec4<f32>,
@@ -51,5 +53,32 @@ fn fs_behind( _S4 : pixelInput_1, @builtin(position) position_2 : vec4<f32>) -> 
 {
     var _S5 : pixelOutput_1 = pixelOutput_1( vec4<f32>(_S4.light_3, 0.20000000298023224f) );
     return _S5;
+}
+
+struct pixelOutput_2
+{
+    @location(0) output_2 : vec4<f32>,
+};
+
+struct pixelInput_2
+{
+    @location(0) light_4 : vec3<f32>,
+};
+
+@fragment
+fn fs_traced( _S6 : pixelInput_2, @builtin(position) position_3 : vec4<f32>) -> pixelOutput_2
+{
+    var _S7 : vec3<i32> = vec3<i32>(vec2<i32>(position_3.xy), i32(0));
+    var _S8 : f32;
+    if(((position_3.z) >= (textureLoad((tracedDepth_0), ((_S7)).xy, ((_S7)).z).x)))
+    {
+        _S8 = 1.0f;
+    }
+    else
+    {
+        _S8 = 0.20000000298023224f;
+    }
+    var _S9 : pixelOutput_2 = pixelOutput_2( vec4<f32>(_S6.light_4, _S8) );
+    return _S9;
 }
 

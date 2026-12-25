@@ -1,5 +1,6 @@
 //! The log records bridged calls leave on their thread: the engine drains them into its own log after each call, so
-//! it logs each record on the thread whose call made it. Each bridge maps them onto its own `LogRecord` type.
+//! it logs each record on the thread whose call made it. [`bridge_log_records`](crate::bridge_log_records) maps them
+//! onto a bridge's own `LogRecord` type.
 
 use std::cell::RefCell;
 use std::fmt::Write as _;
@@ -96,6 +97,84 @@ pub fn install() {
             log::set_max_level(log::LevelFilter::Info);
         }
     });
+}
+
+/// The shared half of a bridge's `diagnostics.rs`: `record`, which makes a [`LogRecord`] the `ffi::LogRecord` beside it,
+/// and the tests. A macro, since cxx gives each bridge types of its own; it reads them and the bridged functions from
+/// the file's text, so those stay there.
+#[macro_export]
+macro_rules! bridge_log_records {
+    () => {
+        fn record(from: $crate::log_records::LogRecord) -> ffi::LogRecord {
+            ffi::LogRecord {
+                level: level(from.level),
+                target: from.target,
+                message: from.message,
+            }
+        }
+
+        fn level(level: log::Level) -> ffi::LogLevel {
+            match level {
+                log::Level::Error => ffi::LogLevel::Error,
+                log::Level::Warn => ffi::LogLevel::Warn,
+                log::Level::Info => ffi::LogLevel::Info,
+                log::Level::Debug => ffi::LogLevel::Debug,
+                log::Level::Trace => ffi::LogLevel::Trace,
+            }
+        }
+
+        #[cfg(test)]
+        mod tests {
+            use super::*;
+
+            #[test]
+            fn the_version_is_the_workspace_one() {
+                assert_eq!(oxidant_version(), env!("CARGO_PKG_VERSION"));
+                assert!(!oxidant_version().is_empty());
+            }
+
+            #[test]
+            fn a_bridged_call_leaves_its_records_on_its_own_thread() {
+                take_log_records();
+                guarded(|| log::warn!(target: "test", "from here"), nothing::<()>);
+                let elsewhere = std::thread::spawn(|| {
+                    guarded(|| log::error!(target: "test", "from there"), nothing::<()>);
+                    take_log_records()
+                })
+                .join()
+                .unwrap();
+                assert_eq!(
+                    take_log_records(),
+                    [ffi::LogRecord {
+                        level: ffi::LogLevel::Warn,
+                        target: "test".to_owned(),
+                        message: "from here".to_owned(),
+                    }]
+                );
+                assert_eq!(elsewhere.len(), 1);
+                assert_eq!(elsewhere[0].level, ffi::LogLevel::Error);
+                assert!(
+                    take_log_records().is_empty(),
+                    "taking empties the thread's records"
+                );
+            }
+
+            #[test]
+            fn every_level_keeps_its_name_and_number() {
+                for (from, expected) in [
+                    (log::Level::Error, ffi::LogLevel::Error),
+                    (log::Level::Warn, ffi::LogLevel::Warn),
+                    (log::Level::Info, ffi::LogLevel::Info),
+                    (log::Level::Debug, ffi::LogLevel::Debug),
+                    (log::Level::Trace, ffi::LogLevel::Trace),
+                ] {
+                    assert_eq!(level(from), expected);
+                    assert_eq!(usize::from(level(from).repr), from as usize);
+                    assert_eq!(format!("{:?}", level(from)), format!("{from:?}"));
+                }
+            }
+        }
+    };
 }
 
 #[cfg(test)]

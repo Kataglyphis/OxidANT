@@ -143,6 +143,14 @@ pub(crate) fn material_layers(material: &gltf::Material) -> MaterialLayers {
     if let Some(glass) = Extension::of(material, TRANSMISSION) {
         layers.transmission = glass.factor("transmissionFactor");
         glass.report_unread(&["transmissionTexture"]);
+        // Exporters add an alpha for renderers without transmission; both at once would let the light through twice.
+        if material.alpha_mode() == gltf::material::AlphaMode::Blend && layers.transmission > 0.0 {
+            log::warn!(
+                "material {:?}: BLEND lets light through by its alpha, not by {TRANSMISSION}",
+                glass.material
+            );
+            layers.transmission = 0.0;
+        }
     }
     if let Some(volume) = Extension::of(material, VOLUME) {
         layers.thickness = volume.upwards("thicknessFactor", 0.0);
@@ -242,6 +250,18 @@ mod tests {
         let bare = layers_of(r#"{"extensions":{"KHR_materials_transmission":{}}}"#);
         assert_eq!(bare, MaterialLayers::NONE);
         assert_eq!(pane.glass(0.0)[1], 1.0, "an infinite index bends nothing");
+    }
+
+    #[test]
+    fn a_blended_material_lets_light_through_by_its_alpha_alone() {
+        let read = |mode: &str| {
+            let extension = r#""KHR_materials_transmission":{"transmissionFactor":1}"#;
+            layers_of(&format!(
+                r#"{{"alphaMode":"{mode}","extensions":{{{extension}}}}}"#
+            ))
+        };
+        assert_eq!(read("BLEND"), MaterialLayers::NONE);
+        assert_eq!(read("MASK").transmission, 1.0);
     }
 
     #[test]

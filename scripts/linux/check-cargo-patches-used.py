@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when a [patch.crates-io] source copy is missing from Cargo.lock, which cargo only warns about."""
+"""Fail when a [patch.crates-io] copy is missing from Cargo.lock, which cargo only warns about, or its folder is not named for its crate."""
 
 import argparse
 import sys
@@ -51,7 +51,14 @@ def main() -> int:
             f"pin the dependency that pulls {name} to the patched version",
             file=sys.stderr,
         )
-    if unused:
+    # Another repository's manifest names these folders, so a version in the name breaks it at every re-vendor.
+    misnamed = [p for p in patches if Path(p[2]).name != p[0]]
+    for name, _, path in misnamed:
+        print(
+            f"cargo patches: rename the folder {path} to {name}; PATCHED.md holds the version",
+            file=sys.stderr,
+        )
+    if unused or misnamed:
         return 1
     print(f"cargo patches: all {len(patches)} patched source copies are in Cargo.lock")
     return 0

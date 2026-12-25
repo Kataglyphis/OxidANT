@@ -129,7 +129,10 @@ pub(crate) fn check_copies(instances: &[Mat4], vertices: usize) -> anyhow::Resul
 
 /// Whether one stored mesh can stand at `world`: Vulkan refuses an instance matrix without an inverse.
 pub(crate) fn can_share(world: &Mat4) -> bool {
-    world.is_finite() && Mat3::from_mat4(*world).determinant().is_normal()
+    // A tiny scale far from the origin has a determinant, but its inverse overflows.
+    world.is_finite()
+        && Mat3::from_mat4(*world).determinant().is_normal()
+        && world.inverse().is_finite()
 }
 
 /// `primitive`, its node's, at each of `instances`. A clip replaces a moving node's transform, so there a copy's place
@@ -326,6 +329,8 @@ mod tests {
         assert!(!can_share(&Mat4::from_scale(Vec3::new(1.0, 1.0, 0.0))));
         assert!(!can_share(&Mat4::from_translation(Vec3::X * f32::INFINITY)));
         assert!(!can_share(&Mat4::from_scale(Vec3::splat(1e30))));
+        let far = Mat4::from_translation(Vec3::X * 1e30);
+        assert!(!can_share(&(far * Mat4::from_scale(Vec3::splat(1e-12)))));
     }
 
     #[test]

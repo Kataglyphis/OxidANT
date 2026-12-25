@@ -540,9 +540,9 @@ fn what_lies_behind_glass_is_not_culled_and_keeps_its_depth() {
     }
 }
 
-/// Of two panes the nearer one shows, and what is blended before both lies over it.
+/// Of two panes raster shows the nearer one and the tracers both, and what is blended before them lies over it.
 #[test]
-fn the_nearer_pane_shows_and_blended_surfaces_lie_over_it() {
+fn panes_behind_one_another_lie_below_a_blended_surface() {
     let Some(mut rig) = Rig::new() else {
         return;
     };
@@ -553,7 +553,7 @@ fn the_nearer_pane_shows_and_blended_surfaces_lie_over_it() {
         alpha_mode: AlphaMode::Blend,
         ..paint([0.0; 3])
     };
-    for mode in RASTER {
+    for mode in MODES {
         for flipped in [false, true] {
             let mut panes = [pane([1.0, 0.0, 0.0], 0.2), pane([0.0, 1.0, 0.0], -0.2)];
             if flipped {
@@ -562,10 +562,13 @@ fn the_nearer_pane_shows_and_blended_surfaces_lie_over_it() {
             let veil = card(veil.clone(), 1.0, (0.0, 0.5), false);
             let back = card(paint([1.0; 3]), 9.0, (0.0, -1.0), false);
             rig.show(panes.into_iter().chain([veil, back]));
-            let expected = DVec3::new(0.75 * share, 0.0, 0.25);
+            // No light is left behind a red pane and a green one.
+            let red = if RASTER.contains(&mode) { share } else { 0.0 };
+            let expected = DVec3::new(0.75 * red, 0.0, 0.25);
             let measured = rig.centre(mode, &view(1.0));
             let off = (measured - expected).abs().max_element();
-            assert!(off < 0.01, "{mode:?}: {measured}, not {expected}");
+            // The path tracer meets the veil by chance: 16384 paths stray by 0.003.
+            assert!(off < 0.012, "{mode:?}: {measured}, not {expected}");
         }
     }
 }

@@ -13,7 +13,7 @@ use crate::rig::{RigAnimator, RigPart, RigVertex};
 use crate::scene::AlphaMode;
 use crate::skin::blend;
 
-/// Set in [`TraceTriangle::range`] where the triangle's material has an alpha test.
+/// Set in [`TraceTriangle::range`] where the material's alpha may let a ray through: MASK and BLEND.
 pub const TRIANGLE_MASKED: u32 = 1 << 31;
 
 /// One triangle with its corners, so the walk reads nothing else to test it.
@@ -134,8 +134,8 @@ impl TraceMesh {
             .map(|&slot| {
                 let id @ (range, primitive) = ids[slot as usize];
                 let [p0, p1, p2] = corners(&id);
-                let masked =
-                    is_masked(model, ranges[range as usize].tri_start + primitive as usize);
+                let triangle = ranges[range as usize].tri_start + primitive as usize;
+                let masked = lets_rays_through(model, triangle);
                 TraceTriangle {
                     p0,
                     primitive,
@@ -233,11 +233,11 @@ fn corner_indices(model: &FlatModel, range: &FlatRange, primitive: u32) -> [u32;
     [0, 1, 2].map(|k| model.indices[first + k])
 }
 
-fn is_masked(model: &FlatModel, triangle: usize) -> bool {
+fn lets_rays_through(model: &FlatModel, triangle: usize) -> bool {
     let material = model.material_index.get(triangle);
     material
         .and_then(|&index| model.materials.get(index as usize))
-        .is_some_and(|material| matches!(material.alpha_mode, AlphaMode::Mask(_)))
+        .is_some_and(|material| !matches!(material.alpha_mode, AlphaMode::Opaque))
 }
 
 /// The matrix whose top three rows `rows` are.
@@ -357,7 +357,7 @@ mod tests {
     }
 
     #[test]
-    fn only_an_alpha_tested_material_masks_its_triangles() {
+    fn only_a_material_whose_alpha_has_a_say_masks_its_triangles() {
         let mut model = flat("cube.gltf");
         let masked = |model: &FlatModel| {
             let mesh = TraceMesh::still(model);
@@ -369,7 +369,7 @@ mod tests {
         };
         for (mode, count) in [
             (AlphaMode::Opaque, 0),
-            (AlphaMode::Blend, 0),
+            (AlphaMode::Blend, 12),
             (AlphaMode::Mask(0.5), 12),
         ] {
             for material in &mut model.materials {

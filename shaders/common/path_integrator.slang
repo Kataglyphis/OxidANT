@@ -1,5 +1,6 @@
 // Both renderers' path tracer: a scene gives its rays, its sky and its lights, and trace_path walks one path over them.
 
+import blend_chance;
 import constants;
 import denoise;
 import fog;
@@ -29,6 +30,8 @@ struct TracedSurface
     float4 dielectric;
     float roughness;
     float occlusion;
+    // How much of what lies behind it a BLEND surface covers, 1 for the others. A path meets it that often and never reads it.
+    float coverage;
     bool unlit;
     SurfaceLayers layers;
 };
@@ -41,6 +44,7 @@ struct TracedSegment
     float3 direction;
     float tmax;
     RayCone cone;
+    uint blends; // which blended surfaces it meets, blend_chance.slang's choice
 };
 
 // A light's unshadowed term at a surface, and the shadow ray that decides it.
@@ -49,6 +53,8 @@ struct LightSample
     float3 radiance;
     float3 l;
     float distance;
+    // The blended surfaces that shadow it: all, but for light that bounces find too, which reaches both the same way.
+    uint blends;
 };
 
 // What a renderer gives its path tracer: the C++ engine's over ray queries, OxidANT's over bvh_traverse.
@@ -56,8 +62,8 @@ interface ITracedScene : ISkyTable
 {
     // The closest surface along the segment, its textures as wide as the cone; false when the segment hits nothing.
     bool closest(TracedSegment ray, out TracedSurface s);
-    // Whether nothing lies within `distance` along `l` from the surface, MASK cut-outs alpha-tested.
-    bool visible(TracedSurface s, float3 l, float distance);
+    // Whether nothing that `blends` meets lies within `distance` along `l` from the surface, MASK cut-outs alpha-tested.
+    bool visible(TracedSurface s, float3 l, float distance, uint blends);
     // What a camera ray that hits nothing sees: the drawn sky.
     float3 camera_sky(float3 dir);
     // What a bounce from `origin` that misses gets, the sky table's light: the raster's ambient sky through the clouds.
@@ -107,6 +113,7 @@ LightSample unlit_sample()
     o.radiance = float3(0.0);
     o.l = float3(0.0, 1.0, 0.0);
     o.distance = 0.0;
+    o.blends = MEETS_EVERY_BLEND;
     return o;
 }
 
@@ -156,7 +163,7 @@ LightSample punctual_sample(TracedSurface s, float3 v, float2 energy, PunctualLi
 // Its term, or nothing when the shadow ray is blocked; a zero term traces no ray.
 float3 shadowed<S : ITracedScene>(S scene, TracedSurface s, LightSample light)
 {
-    return any(light.radiance > 0.0) && scene.visible(s, light.l, light.distance) ? light.radiance : float3(0.0);
+    return any(light.radiance > 0.0) && scene.visible(s, light.l, light.distance, light.blends) ? light.radiance : float3(0.0);
 }
 
 // The lights one pick weighs at most; past it, one drawn light stands for each of this many stretches of the list.
@@ -213,6 +220,7 @@ LightSample sky_light_sample<S : ITracedScene>(S scene, TracedSurface s, float3 
         hit_reflectance(s), energy, s.layers);
     o.l = bounce.direction;
     o.distance = TRACE_TMAX;
+    o.blends = blend_choice(rng, 1u);
     if (bounce.pdf <= 0.0 || sky.pdf <= 0.0)
         return o;
     // f n.l over the table's density: the bounce's weight has its own density in it.
@@ -346,6 +354,7 @@ PathDepth no_depth()
     d.ray.tmax = 0.0;
     d.ray.cone.width = 0.0;
     d.ray.cone.spread = 0.0;
+    d.ray.blends = MEETS_MOST_BLENDS;
     d.hit = false;
     d.position = float3(0.0);
     d.albedo = float3(1.0);
@@ -370,12 +379,14 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
     {
         if (!probing && !russian_roulette_survives(bounce, throughput, rng))
             break;
+        if (!probing)
+            ray.blends = blend_choice(rng, 0u);
         TracedSurface s;
         bool hit = scene.closest(ray, s);
         // The depth behind glass, as raster has it: a clear one leaves none of its own.
         if (probing && hit && s.layers.transmission > 0.0)
         {
-            ray.tmin = distance(ray.origin, s.position) * 1.00001 + 1e-6;
+            ray.tmin = behind_blend(distance(ray.origin, s.position));
             continue;
         }
         if (probing)

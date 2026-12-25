@@ -57,8 +57,8 @@ also may not convert between uv and NDC by hand. `render::tonemap`'s `aces_tonem
 `aces_tonemap_inverse` are the CPU twins, whose unit test reads the coefficients from `aces.slang`.
 
 `shaders/common/bvh_walk.slang` walks the two-level hierarchy `kataglyphis_assets::bvh` builds. Its `IBvhScene` says where
-nodes and corners lie. It also says whether a masked triangle is cut out. The tracer here and the C++ engine's compute
-fallback both use it. So the visiting order, the triangle test and the rule for ties exist once.
+nodes and corners lie. It also says whether a triangle's alpha lets the ray through. The tracer here and the C++ engine's
+compute fallback both use it. So the visiting order, the triangle test and the rule for ties exist once.
 
 `shaders/common/vertex_pose.slang` is how both renderers pose a vertex. `blend_joints` weighs its four joints'
 matrices. `is_weighted` tells a vertex that no joint holds, which its primitive's own matrix moves. `posed_normal`
@@ -273,6 +273,9 @@ faces take one: a wireframe draws them one pixel's depth further back (`FACES_BA
 `shaders/debug_lines/debug_lines.slang` draws the debug lines in both renderers. `kataglyphis_render_core::debug_lines`
 collects them on the CPU and hands over their ends in clip space, so the shader binds nothing. Each renderer draws the
 buffer twice, last in the scene's pass: whole where the line lies before the depth buffer, a fifth where it lies behind.
+A traced frame draws them after `trace_resolve.slang` has copied the mean and its first hits' depth into the scene's
+targets, so no line enters the mean. The C++ engine keeps that depth in a storage image, so its `fs_traced` compares by
+itself.
 
 `shaders/outline/outline.slang` draws the line round the picked part. `ForwardRenderer::encode_outline` first draws the
 part alone, white, into a mask of the picture's size with four samples and no depth, by `forward.slang`'s `vs_shadow` and
@@ -292,9 +295,18 @@ shadow rays to a leaf smaller than the sun.
 `shaders/common/thin_lens.slang` gives the path tracer depth of field. `thin_lens_ray` starts a camera ray on a disk
 in the near plane. It aims at the pinhole ray's point on the focus plane. Only what lies there stays sharp.
 
+`shaders/common/blend_chance.slang` decides which BLEND surfaces a ray meets. Each ray carries a choice (`blends`). A
+shadow ray meets every one. A pixel's depth takes those that cover more than half. A path's own ray meets each with the
+chance of its alpha. That chance is a hash of the ray's choice and the triangle. So a hardware traversal and `bvh_walk`
+agree, in whatever order they find the triangles. A scene without glass draws the numbers it drew before. The sky's light
+passes glass by the same chance, or the two halves of its estimate would not add up. The ray tracer has one ray a pixel.
+It goes on behind each surface and lays up to `BLEND_LAYERS` over each other.
+
 `shaders/common/ray_cone.slang` tells a ray which mip level to read, as raster's derivatives tell a pixel. A `RayCone` has
 a width where its ray starts and grows by `spread` a metre. `camera_cone` takes both from the neighbour pixel's ray.
-`cone_footprint` lays the cone on the hit triangle, and the sampler reads the texture over that ellipse. The ray tracer's
+`cone_footprint` lays the cone on the hit triangle as an ellipse. `cone_taps` works out what a 16x anisotropic sampler reads
+over it: the level of its short axis, and up to 16 points along the long one. The shader reads them itself, because a
+sampler's answer to given gradients depends on the driver. llvmpipe takes them from the pixels beside instead. The ray tracer's
 cone is a pixel wide, or less where temporal anti-aliasing fills a larger picture. The path tracer's is a quarter of a
 pixel (`PATH_PIXEL_SHARE`), since its samples blur the pixel themselves. `bounced_cone` widens it by an eighth of the disk
 that the bounce's density stands for (`PATH_LOBE_SHARE`): a mirror's reflection stays sharp, a rough wall reads small
@@ -495,7 +507,8 @@ and past the critical angle all is. A body's lobe is narrower than a wall's, by 
 than light it mirrors. At the least roughness the glass is clear: a bounce goes straight on, and no light source finds that way.
 The path tracer follows all of this. Radiance is not scaled by the index inside a body, which cancels out on the way back out.
 
-The ray tracer sends a ray on through up to eight glass surfaces, and eight rays through a frosted one. It mirrors the sky on
+The ray tracer sends a ray on through up to eight glass or blended surfaces, and eight rays through a frosted one. The
+file's alpha wins over its transmission on a BLEND material, which draws as it always did. It mirrors the sky on
 glass, as it does on all else, and the scene only past total reflection inside a body. Raster draws glass after everything
 opaque and the sky. It takes that picture with its depth, halves it level by level (`scene_behind.slang`), and draws the glass
 over it. A pixel of glass reads the picture where its bent ray leaves the body, at the level as wide as its lobe is at the
