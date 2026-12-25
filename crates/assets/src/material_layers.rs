@@ -60,7 +60,7 @@ impl<'a> Extension<'a> {
     }
 
     /// The number `member`, which has no upper end; `absent` without one, 0 when it is negative or no number.
-    fn from_zero(&self, member: &str, absent: f32) -> f32 {
+    fn upwards(&self, member: &str, absent: f32) -> f32 {
         let Some(value) = self.value.get(member) else {
             return absent;
         };
@@ -145,17 +145,17 @@ pub(crate) fn material_layers(material: &gltf::Material) -> MaterialLayers {
         glass.report_unread(&["transmissionTexture"]);
     }
     if let Some(volume) = Extension::of(material, VOLUME) {
-        layers.thickness = volume.from_zero("thicknessFactor", 0.0);
+        layers.thickness = volume.upwards("thicknessFactor", 0.0);
         layers.attenuation_color = volume.color("attenuationColor", [1.0; 3]);
-        layers.attenuation_distance = volume.from_zero("attenuationDistance", 0.0);
+        layers.attenuation_distance = volume.upwards("attenuationDistance", 0.0);
         volume.report_unread(&["thicknessTexture"]);
     }
     if let Some(film) = Extension::of(material, IRIDESCENCE) {
         layers.iridescence = film.factor("iridescenceFactor");
-        layers.iridescence_ior = film.from_zero("iridescenceIor", layers.iridescence_ior);
+        layers.iridescence_ior = film.upwards("iridescenceIor", layers.iridescence_ior);
         // Without its texture a film is as thick as the maximum says everywhere; the minimum belongs to the texture.
         let thickest = "iridescenceThicknessMaximum";
-        layers.iridescence_thickness = film.from_zero(thickest, layers.iridescence_thickness);
+        layers.iridescence_thickness = film.upwards(thickest, layers.iridescence_thickness);
         film.report_unread(&["iridescenceTexture", "iridescenceThicknessTexture"]);
     }
     layers
