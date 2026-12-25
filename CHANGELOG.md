@@ -13,6 +13,10 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-25, the web demo is checked every night)
+
+- The nightly run draws the web demo in Chrome and weighs its module. Until now only a request or a release did.
+
 ### Changed (2026-12-25, the benchmark's load comes from the hub)
 
 - `quality-report.sh --perf-host` takes the prompt, the reply's length, the follow-up questions and the run counts from

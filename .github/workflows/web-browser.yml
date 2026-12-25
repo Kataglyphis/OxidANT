@@ -1,7 +1,7 @@
 # The web demo in headless Chrome: every render mode drawn on SwiftShader's WebGPU, read back and checked (docs/testing.md).
 name: Web demo · browser draw
 
-# On request ([ci web], [ci browser]) and by hand: a release wasm build plus about ten minutes of SwiftShader.
+# Every night, on request ([ci web], [ci browser]) and by hand: a release wasm build plus about ten minutes of SwiftShader.
 on:
   workflow_dispatch:
   workflow_call:

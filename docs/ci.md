@@ -13,7 +13,7 @@ tokens are the hub's [branch-and-release-strategy.md](../third_party/ANTfrastruc
 | `linux-riscv64.yml` | Cross-built on amd64, tested under QEMU; the GPU suites weekly ([§ The riscv64 lane](#the-riscv64-lane)) |
 | `windows-x64.yml`, `windows-arm64-cross.yml` | Thin callers of the hub's `container-ci-windows.yml` |
 | `on-request.yml` | Reads the commit message's `[ci ...]` tokens and starts those lanes |
-| `web-browser.yml` | On `[ci web]` or `[ci browser]`: the wasm demo in headless Chrome ([testing.md](testing.md#the-web-demo-in-a-browser)) |
+| `web-browser.yml` | Every night when `develop` moved, and on `[ci web]` or `[ci browser]`: the wasm demo in headless Chrome ([testing.md](testing.md#the-web-demo-in-a-browser)) |
 | `release.yml` | Every push to `main`: every lane, then `v<version>` |
 | `retry-disk-refusal.yml` | Re-runs one job refused for runner disk; never `On request`, `release.yml` or a GPU candidate lane |
 | `docs.yml` | The docs site: the README, the guides and rustdoc |
