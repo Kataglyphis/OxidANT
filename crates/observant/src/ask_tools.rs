@@ -12,7 +12,7 @@ use kataglyphis_text::{CancelToken, ToolCall, ToolSpec};
 use serde_json::{json, Map, Value};
 
 use crate::ask::{chosen_day, day_facts, local};
-use crate::status::{Settings, Status};
+use crate::status::{Settings, Status, Stay};
 
 pub(crate) const CAMERA_STATUS: &str = "camera_status";
 pub(crate) const VISITS: &str = "visits";
@@ -25,8 +25,8 @@ const SETTINGS_FIELDS: [&str; 4] = ["rotate", "score", "name", "classes"];
 /// The visit log's own reach, so the schema tells the model what an answer can hold.
 const MAX_DAYS: u64 = 30;
 const DEFAULT_DAYS: u64 = 7;
-const MAX_VISITS: u64 = 200;
-const DEFAULT_VISITS: u64 = 50;
+/// The count covers every visit, and a list of 178 took a small board three minutes to read.
+const MAX_VISITS: u64 = 50;
 /// The status keeps the last 20 arrivals with their class.
 const MAX_RECENT: u64 = 20;
 const DEFAULT_RECENT: u64 = 10;
@@ -134,6 +134,20 @@ fn first_day(now: &Zoned, days: u64) -> Date {
     now.date().saturating_sub(back.days())
 }
 
+/// What a list leaves out, as facts only: a model followed "call day_summary for each missing day" until its turns were over.
+fn left_out_note(listed: usize, since_then: usize, log: usize, since: Date) -> Option<String> {
+    let cut = (listed < since_then)
+        .then(|| format!("Only the newest {listed} of these {since_then} visits are listed."));
+    let older = (since_then < log).then(|| {
+        format!(
+            "The log also holds {} visits before {since}: day_summary has the figures of one such day.",
+            log - since_then
+        )
+    });
+    let note: Vec<String> = cut.into_iter().chain(older).collect();
+    (!note.is_empty()).then(|| note.join(" "))
+}
+
 impl AskTools {
     fn now(&self) -> Zoned {
         jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::fixed(self.offset))
@@ -164,15 +178,35 @@ impl AskTools {
             .take(usize::try_from(max).unwrap_or(usize::MAX))
             .map(|(arrived, stayed)| json!({"arrived": clock(*arrived, self.offset), "stayed_s": stayed}))
             .collect();
-        let left_out = log.len() - listed.len();
+        let listed_count = listed.len();
         let mut answer = json!({"days": days, "since": since.to_string(), "count": stays.len(), "visits": listed});
-        // A model reads a day that is missing here as a day without visits, unless the answer says otherwise.
-        if left_out > 0 {
-            answer["note"] = json!(format!(
-                "The log holds {left_out} more visits that are not listed here, so a day missing here may have visits. Call day_summary for one day, or visits with more days or a larger max."
-            ));
+        if stays.is_empty() {
+            answer["latest_visit_before"] = self.latest_before(&log, since);
+        }
+        if let Some(note) = left_out_note(listed_count, stays.len(), log.len(), since) {
+            answer["note"] = json!(note);
         }
         answer
+    }
+
+    fn day_summary(&self, day: Date) -> Value {
+        let log = self.status.stays();
+        let facts = day_facts(&log, day, self.offset);
+        let mut answer = facts.for_model();
+        if facts.visits == 0 {
+            answer["latest_visit_before"] = self.latest_before(&log, day);
+        }
+        answer
+    }
+
+    /// The newest visit before `day`, so an empty answer still says when the last one was.
+    fn latest_before(&self, log: &[Stay], day: Date) -> Value {
+        log.iter()
+            .find(|(at, _)| local(*at, self.offset).is_some_and(|at| at.date() < day))
+            .map_or(
+                Value::Null,
+                |(at, stayed)| json!({"arrived": clock(*at, self.offset), "stayed_s": stayed}),
+            )
     }
 
     fn detection_history(&self, max: u64) -> Value {
@@ -198,7 +232,7 @@ impl AskTools {
             CAMERA_STATUS => Ok(self.camera_status()),
             VISITS => call_arguments(call).and_then(|args| {
                 let days = whole_number(&args, "days", DEFAULT_DAYS, MAX_DAYS)?.max(1);
-                let max = whole_number(&args, "max", DEFAULT_VISITS, MAX_VISITS)?;
+                let max = whole_number(&args, "max", MAX_VISITS, MAX_VISITS)?;
                 Ok(self.visits(days, max))
             }),
             DAY_SUMMARY => call_arguments(call).and_then(|args| {
@@ -208,7 +242,7 @@ impl AskTools {
                     Some(other) => return Err(format!("day is not a YYYY-MM-DD string: {other}")),
                 };
                 let day = chosen_day(day.as_deref(), &self.now()).map_err(|e| format!("{e:#}"))?;
-                Ok(day_facts(&self.status.stays(), day, self.offset).json())
+                Ok(self.day_summary(day))
             }),
             DETECTION_HISTORY => call_arguments(call).and_then(|args| {
                 Ok(self.detection_history(whole_number(&args, "max", DEFAULT_RECENT, MAX_RECENT)?))
@@ -348,6 +382,57 @@ mod tests {
         assert_eq!(day(30), "2026-10-06");
     }
 
+    /// Asked for the latest visit, a model looks at today first and took its emptiness for an empty log.
+    #[test]
+    fn an_empty_day_names_the_latest_visit_before_it() {
+        let mut tools = tools();
+        let arrived = crate::presence::Change::Arrived {
+            count: 1,
+            best: 0.9,
+            class: 15,
+        };
+        let today = |tools: &mut AskTools| call(tools, DAY_SUMMARY, "{}").unwrap();
+        assert!(today(&mut tools)["latest_visit_before"].is_null());
+        let none = call(&mut tools, VISITS, "{}").unwrap();
+        assert!(none.get("latest_visit_before").is_some(), "{none}");
+        tools.status.set_detection(true, Some(0.9), Some(&arrived));
+        let busy = today(&mut tools);
+        assert_eq!(busy["visits"], 1);
+        assert!(busy["first_visit_began"].is_string(), "{busy}");
+        assert!(busy["last_visit_began"].is_string(), "{busy}");
+        assert!(busy.get("latest_visit_before").is_none(), "{busy}");
+        let later = call(&mut tools, DAY_SUMMARY, r#"{"day":"2100-01-01"}"#).unwrap();
+        assert_eq!(later["visits"], 0);
+        assert!(
+            later["latest_visit_before"]["arrived"].is_string(),
+            "{later}"
+        );
+        let earlier = call(&mut tools, DAY_SUMMARY, r#"{"day":"2020-01-01"}"#).unwrap();
+        assert!(earlier["latest_visit_before"].is_null(), "{earlier}");
+    }
+
+    #[test]
+    fn a_list_says_what_it_leaves_out_and_orders_nothing() {
+        let since = jiff::civil::date(2026, 11, 4);
+        assert_eq!(left_out_note(3, 3, 3, since), None);
+        assert_eq!(
+            left_out_note(2, 3, 3, since).unwrap(),
+            "Only the newest 2 of these 3 visits are listed."
+        );
+        let older = left_out_note(3, 3, 5, since).unwrap();
+        assert!(
+            older.starts_with("The log also holds 2 visits before 2026-11-04: day_summary"),
+            "{older}"
+        );
+        assert_eq!(
+            left_out_note(2, 3, 5, since)
+                .unwrap()
+                .matches("visits")
+                .count(),
+            2
+        );
+    }
+
     #[test]
     fn a_list_names_the_visits_it_leaves_out_and_the_tool_that_has_them() {
         let mut tools = tools();
@@ -360,11 +445,18 @@ mod tests {
         let all = call(&mut tools, VISITS, "{}").unwrap();
         assert!(all["note"].is_null(), "nothing is left out: {all}");
         let cut = call(&mut tools, VISITS, r#"{"max":0}"#).unwrap();
-        let note = cut["note"].as_str().unwrap();
-        assert!(
-            note.contains("holds 1 more visits") && note.contains(DAY_SUMMARY),
-            "{note}"
+        assert_eq!(cut["count"], 1);
+        assert_eq!(
+            cut["note"],
+            "Only the newest 0 of these 1 visits are listed."
         );
+        for _ in 0..MAX_VISITS {
+            tools.status.set_detection(true, Some(0.9), Some(&arrived));
+        }
+        let long = call(&mut tools, VISITS, "{}").unwrap();
+        assert_eq!(long["count"], 51, "the count covers what the list drops");
+        assert_eq!(long["visits"].as_array().map(Vec::len), Some(50));
+        assert!(call(&mut tools, VISITS, r#"{"max":51}"#).is_err());
     }
 
     #[test]
