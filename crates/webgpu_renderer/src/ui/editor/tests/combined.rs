@@ -54,7 +54,7 @@ fn the_render_menu_holds_the_raster_paths_and_the_frustum_culling_switch() {
 #[test]
 fn the_renderer_tab_switches_the_raster_path_and_frustum_culling_together() {
     // Tall enough for the culling sections below POST.
-    let mut studio = Harness::new((1600.0, 2400.0), 1.0);
+    let mut studio = Harness::new((1600.0, 2800.0), 1.0);
     studio.editor.select(SceneObject::Renderer);
     studio.frame(Vec::new());
     click_text(&mut studio, "Deferred");
@@ -116,7 +116,7 @@ fn the_renderer_tab_switches_temporal_anti_aliasing_in_place_of_fxaa() {
 fn the_renderer_tab_picks_the_tonemapper_and_switches_the_dither() {
     use crate::render::tonemap::Tonemapper;
     // Tall, so the POST rows below path tracing are on screen.
-    let mut studio = Harness::new((1600.0, 2400.0), 1.0);
+    let mut studio = Harness::new((1600.0, 2800.0), 1.0);
     studio.editor.select(SceneObject::Renderer);
     studio.frame(Vec::new());
     assert_eq!(studio.settings.tonemapper, Tonemapper::Aces);
@@ -159,7 +159,7 @@ fn the_renderer_tab_switches_hdr_where_the_surface_has_it() {
 /// The Grade slider waits for a table; a click on its middle then takes half of the grade.
 #[test]
 fn the_renderer_tab_sets_how_much_a_loaded_table_grades() {
-    let mut studio = Harness::new((1600.0, 2400.0), 1.0);
+    let mut studio = Harness::new((1600.0, 2800.0), 1.0);
     studio.editor.select(SceneObject::Renderer);
     // Digits no other row shows.
     studio.settings.color_table_strength = 0.37;
@@ -300,7 +300,7 @@ fn a_traced_frame_disables_the_raster_path_rows() {
 #[test]
 fn the_renderer_tab_picks_a_debug_view_and_the_chip_names_it() {
     // Tall enough for the section below culling, with the list under it.
-    let mut studio = Harness::new((1600.0, 2400.0), 1.0);
+    let mut studio = Harness::new((1600.0, 2800.0), 1.0);
     studio.editor.select(SceneObject::Renderer);
     studio.frame(Vec::new());
     assert_eq!(studio.settings.debug_view, DebugView::Off);
@@ -328,7 +328,7 @@ fn the_renderer_tab_picks_a_debug_view_and_the_chip_names_it() {
 /// Each kind of line has its own switch below the debug view, and a traced frame says that no culling changes it.
 #[test]
 fn the_renderer_tab_switches_each_kind_of_debug_line_by_itself() {
-    let mut studio = Harness::new((1600.0, 2400.0), 1.0);
+    let mut studio = Harness::new((1600.0, 2800.0), 1.0);
     studio.editor.select(SceneObject::Renderer);
     studio.frame(Vec::new());
     assert_eq!(studio.settings.debug_lines, LineSets::NONE);
