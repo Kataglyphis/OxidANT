@@ -3,6 +3,7 @@ import fullscreen;
 import gbuffer;
 import gltf_material;
 import scene_depth;
+import skin_stream;
 import specular_aa;
 import vertex_pose;
 

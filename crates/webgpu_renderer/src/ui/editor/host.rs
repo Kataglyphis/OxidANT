@@ -2,6 +2,7 @@
 
 use glam::Vec4;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::debug_lines::LineSets;
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::hdr_display::HdrSettings;
@@ -59,6 +60,7 @@ pub struct RendererSettings {
     pub playback: Playback,
     pub raster_path: RasterPath,
     pub debug_view: DebugView,
+    pub debug_lines: LineSets,
     pub temporal: bool,
     pub fxaa: FxaaMode,
     pub render_scale: RenderScale,
@@ -103,6 +105,7 @@ impl Default for RendererSettings {
             playback: Playback::default(),
             raster_path: RasterPath::Forward,
             debug_view: DebugView::Off,
+            debug_lines: LineSets::NONE,
             temporal: false,
             fxaa: FxaaMode::Always,
             render_scale: RenderScale::default(),
@@ -144,6 +147,7 @@ impl RendererSettings {
             playback: renderer.playback,
             raster_path: renderer.raster_path,
             debug_view: renderer.debug_view,
+            debug_lines: renderer.debug_lines,
             temporal: renderer.temporal,
             fxaa: renderer.fxaa,
             render_scale: renderer.render_scale,
@@ -182,6 +186,7 @@ impl RendererSettings {
         renderer.playback = self.playback;
         renderer.raster_path = self.raster_path;
         renderer.debug_view = self.debug_view;
+        renderer.debug_lines = self.debug_lines;
         renderer.temporal = self.temporal;
         renderer.fxaa = self.fxaa;
         renderer.render_scale = self.render_scale;
@@ -497,21 +502,12 @@ pub struct ModelSource {
 }
 
 impl ModelSource {
-    /// Named by its folder and file stem, the C++ display name.
+    /// Named by its folder and file stem, as in the C++ editor.
     pub fn from_path(path: &std::path::Path) -> Self {
-        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned());
-        let folder = path
-            .parent()
-            .and_then(|p| p.file_name())
-            .map(|s| s.to_string_lossy().into_owned());
-        let name = match (folder, stem) {
-            (Some(folder), Some(stem)) => format!("{folder}/{stem}"),
-            (None, Some(stem)) => stem,
-            _ => path.display().to_string(),
-        };
+        let path = path.display().to_string();
         Self {
-            name,
-            path: path.display().to_string(),
+            name: kataglyphis_render_core::views::scene_name(&path),
+            path,
         }
     }
 }
@@ -669,6 +665,7 @@ mod tests {
             },
             raster_path: RasterPath::Deferred,
             debug_view: DebugView::Normal,
+            debug_lines: LineSets(5),
             temporal: !defaults.temporal,
             fxaa: FxaaMode::Deferred,
             render_scale: RenderScale {
@@ -725,6 +722,7 @@ mod tests {
             playback,
             raster_path,
             debug_view,
+            debug_lines,
             temporal,
             fxaa,
             render_scale,
@@ -769,6 +767,7 @@ mod tests {
         assert_eq!(renderer.clouds, settings.clouds);
         assert_eq!(renderer.render_mode, settings.render_mode);
         assert_eq!(renderer.debug_view, settings.debug_view);
+        assert_eq!(renderer.debug_lines, settings.debug_lines);
         assert_eq!(renderer.trace_settings, settings.trace);
         assert_eq!(gpu.vsync(), settings.vsync);
         assert_eq!(gpu.hdr(), settings.hdr);

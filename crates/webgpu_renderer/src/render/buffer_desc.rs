@@ -69,6 +69,16 @@ pub fn filled<T: bytemuck::Pod>(
     buffer
 }
 
+/// A vertex buffer the host writes anew each frame: `VERTEX | COPY_DST`.
+pub fn vertex_dst(device: &wgpu::Device, label: &str, size: wgpu::BufferAddress) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some(label),
+        size,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
 /// A host-mappable readback buffer: `COPY_DST | MAP_READ`.
 pub fn readback(device: &wgpu::Device, label: &str, size: wgpu::BufferAddress) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {

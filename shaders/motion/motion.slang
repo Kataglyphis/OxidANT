@@ -1,4 +1,5 @@
 import motion_picture;
+import skin_stream;
 import temporal;
 import vertex_pose;
 

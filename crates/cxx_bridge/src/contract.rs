@@ -14,7 +14,7 @@ fn crate_dir() -> Option<&'static std::path::Path> {
 }
 
 /// `BeschleunigerBallett` lists each in `corrosion_add_cxxbridge`.
-const BRIDGE_FILES: [&str; 24] = [
+const BRIDGE_FILES: [&str; 25] = [
     "adapters",
     "animation",
     "atmosphere",
@@ -22,6 +22,7 @@ const BRIDGE_FILES: [&str; 24] = [
     "cascades",
     "cloud_ambient",
     "color_lut",
+    "debug_lines",
     "debug_view",
     "denoise",
     "diagnostics",
@@ -42,7 +43,7 @@ const BRIDGE_FILES: [&str; 24] = [
 ];
 
 /// Everything C++ can call, over every file.
-const BRIDGED_FUNCTIONS: [&str; 111] = [
+const BRIDGED_FUNCTIONS: [&str; 117] = [
     "adapter_rows",
     "add_adapter",
     "add_view",
@@ -56,6 +57,7 @@ const BRIDGED_FUNCTIONS: [&str; 111] = [
     "build_top_level",
     "choose_adapter",
     "cloud_wind_offset",
+    "culling_view",
     "debug_view_named",
     "debug_views",
     "default_playback",
@@ -74,6 +76,7 @@ const BRIDGED_FUNCTIONS: [&str; 111] = [
     "fog_params",
     "follow",
     "follow_pose",
+    "forget_scene",
     "frame",
     "frame_samples",
     "frame_scene",
@@ -85,6 +88,8 @@ const BRIDGED_FUNCTIONS: [&str; 111] = [
     "lens_projection",
     "let_go",
     "light",
+    "line_ends",
+    "line_sets",
     "load_color_table",
     "load_faces",
     "load_failed_text",
@@ -100,6 +105,7 @@ const BRIDGED_FUNCTIONS: [&str; 111] = [
     "native_startup_preset",
     "new_adapter_list",
     "new_auto_scaler",
+    "new_culling_view",
     "new_denoise_view",
     "new_scene_tools",
     "new_sky_baker",
@@ -132,6 +138,7 @@ const BRIDGED_FUNCTIONS: [&str; 111] = [
     "sanitize",
     "save_hdr",
     "saved_views",
+    "scene_name",
     "setting_ranges",
     "shot",
     "skip",

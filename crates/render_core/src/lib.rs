@@ -22,6 +22,7 @@ pub mod atmosphere;
 pub mod cascades;
 pub mod clouds;
 pub mod color;
+pub mod debug_lines;
 pub mod debug_view;
 pub mod denoise;
 pub mod flight;

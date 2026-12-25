@@ -61,6 +61,8 @@ pub mod ffi {
 
         /// The view at a UTF-8 `file#name`, the file's first without a name.
         fn load_view(address: &[u8]) -> LoadedView;
+        /// What the model file at this UTF-8 path goes by, in the editor's title and for its views.
+        fn scene_name(path: &[u8]) -> String;
         /// Views kept as one file a scene in this UTF-8 folder; an empty one keeps them for the run only.
         fn new_view_book(folder: &[u8]) -> Box<ViewBook>;
         /// Takes up the views of the scene of this name. Empty when that worked, else why not.
@@ -111,6 +113,14 @@ fn unread(problem: String) -> ffi::LoadedView {
         problem,
         ..ffi::LoadedView::default()
     }
+}
+
+/// A path that is no UTF-8 names nothing.
+pub fn scene_name(path: &[u8]) -> String {
+    guarded(
+        || views::scene_name(&text(path).unwrap_or_default()),
+        nothing,
+    )
 }
 
 pub fn new_view_book(folder: &[u8]) -> Box<ViewBook> {
@@ -290,6 +300,14 @@ mod tests {
         );
         assert_eq!(book.remove_view(0), "");
         assert_eq!(book.saved_views(), views[1..]);
+    }
+
+    #[test]
+    fn a_scene_is_named_as_the_rust_app_names_it() {
+        assert_eq!(scene_name(b"Models/plane.obj"), "Models/plane");
+        assert_eq!(scene_name("Models/A/Bäume/c.gltf".as_bytes()), "Bäume/c");
+        assert_eq!(scene_name(b"/tmp/scenes/arena.glb"), "scenes/arena");
+        assert_eq!(scene_name(b"\xff"), "");
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! The rows the three renderer features share once merged: one Render menu, one Renderer and Sky tab, both eyes.
 
 use egui::{vec2, MouseWheelSource, MouseWheelUnit, TouchPhase};
+use kataglyphis_render_core::debug_lines::{LineSet, LineSets};
 use kataglyphis_render_core::debug_view::DebugView;
 
 use super::settings::switch_of;
@@ -53,7 +54,7 @@ fn the_render_menu_holds_the_raster_paths_and_the_frustum_culling_switch() {
 #[test]
 fn the_renderer_tab_switches_the_raster_path_and_frustum_culling_together() {
     // Tall enough for the culling sections below POST.
-    let mut studio = Harness::new((1600.0, 1800.0), 1.0);
+    let mut studio = Harness::new((1600.0, 2000.0), 1.0);
     studio.editor.select(SceneObject::Renderer);
     studio.frame(Vec::new());
     click_text(&mut studio, "Deferred");
@@ -322,6 +323,38 @@ fn the_renderer_tab_picks_a_debug_view_and_the_chip_names_it() {
     assert!(studio
         .text_rect("Raster  ·  Forward  ·  Shadow cascades")
         .is_some());
+}
+
+/// Each kind of line has its own switch below the debug view, and a traced frame says that it has none.
+#[test]
+fn the_renderer_tab_switches_each_kind_of_debug_line_by_itself() {
+    let mut studio = Harness::new((1600.0, 2400.0), 1.0);
+    studio.editor.select(SceneObject::Renderer);
+    studio.frame(Vec::new());
+    assert_eq!(studio.settings.debug_lines, LineSets::NONE);
+    let mut expected = LineSets::NONE;
+    let press = |studio: &mut Harness, set: LineSet| {
+        let knob = switch_of(studio, set.label());
+        studio.frame(click(knob.x, knob.y));
+    };
+    for set in LineSet::ALL {
+        press(&mut studio, set);
+        expected = expected.with(set, true);
+        assert_eq!(studio.settings.debug_lines, expected, "{set:?}");
+    }
+    let none = "The traced modes show no lines.";
+    studio.frame(Vec::new());
+    assert!(studio.text_rect(none).is_none(), "raster shows them");
+    studio.stats.drawn_mode = RenderMode::RayTraced;
+    studio.frame(Vec::new());
+    assert!(studio.text_rect(none).is_some());
+    for set in LineSet::ALL {
+        press(&mut studio, set);
+        expected = expected.with(set, false);
+        assert_eq!(studio.settings.debug_lines, expected, "{set:?}");
+    }
+    studio.frame(Vec::new());
+    assert!(studio.text_rect(none).is_none(), "no line is asked for");
 }
 
 /// The Memory tab shows the report's bytes, or says that there is none, and the host reads it only while it is open.
