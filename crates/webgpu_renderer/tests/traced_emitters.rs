@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use glam::{DVec3, Mat4, Quat, Vec3, Vec4};
+use kataglyphis_assets::edits::MaterialValues;
 use kataglyphis_webgpu_renderer::render::tracer::{FurnaceSettings, RenderMode};
 use kataglyphis_webgpu_renderer::scene::{
     AlphaMode, CpuLight, CpuLightKind, CpuMaterial, CpuPrimitive, CpuSampler, CpuTexture,
@@ -267,6 +268,37 @@ fn a_lamp_with_a_doubled_back_is_as_bright_as_a_bounce_finds_it() {
     };
     let frames = with_and_without_draws(&mut rig, 16);
     assert_one_mean("a doubled lamp beside a single one", &frames, 0.03);
+}
+
+/// The draws keep the shares of the file's light, so an edited lamp must not hang on them, nor one that did not glow.
+#[test]
+fn lamps_changed_in_the_editor_send_what_a_bounce_finds() {
+    let place = |x: f32| Mat4::from_translation(Vec3::new(x, 0.1, 1.0));
+    let lamps = vec![
+        placed(lamp(0.8, GLOW), place(1.3)),
+        placed(lamp(0.8, [0.0; 3]), place(-1.3)),
+    ];
+    let Some(mut rig) = lit_card(white(0.5), lamps) else {
+        return;
+    };
+    let as_loaded = rig.radiance(RenderMode::PathTraced, 8);
+    let scene = rig.renderer.editable_scene().clone();
+    for (material, emissive, emissive_strength) in
+        [(1, [0.25, 0.5, 1.0], 6.0), (2, [1.0, 0.5, 0.25], 12.0)]
+    {
+        let values = MaterialValues {
+            emissive,
+            emissive_strength,
+            ..scene.materials[material].file
+        };
+        let edits = &mut rig.renderer.scene_edits;
+        edits.set_material(&scene, material, &values);
+    }
+    let edited = with_and_without_draws(&mut rig, 24);
+    assert_one_mean("edited lamps", &edited, 0.03);
+    let [before, after] = [&as_loaded, &edited[0]].map(|frame| mean(frame.iter().map(|p| p.z)));
+    // Blue was 3 from one lamp and is 6 from it and 3 from the other.
+    assert!((after / before - 3.0).abs() < 0.1, "{before}, then {after}");
 }
 
 /// A lamp under a sky with a table of its own over surfaces that light each other: every way to find light at once.

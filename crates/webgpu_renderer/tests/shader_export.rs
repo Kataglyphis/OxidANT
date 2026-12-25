@@ -12,6 +12,7 @@ const SHADERS: &[(&str, &str)] = &[
         "debug_lines",
         include_str!("../src/shaders/debug_lines.wgsl"),
     ),
+    ("outline", include_str!("../src/shaders/outline.wgsl")),
     (
         "hdr_present",
         include_str!("../src/shaders/hdr_present.wgsl"),
@@ -489,7 +490,11 @@ fn shadow_masked_uses_the_forward_pass_uv_set() {
     let if_idx = fs_body.find("if(").unwrap_or_else(|| {
         panic!("fs_shadow_masked must contain the discard test; body:\n{fs_body}")
     });
-    let condition = extract_balanced(fs_body, if_idx + 2, '(', ')');
+    let mut condition = extract_balanced(fs_body, if_idx + 2, '(', ')');
+    // The outline's silhouette asks the same helper.
+    if condition.contains("cut_out_0(") {
+        condition = fn_body(source, "cut_out_0");
+    }
     assert!(
         condition.contains("base_color"),
         "fs_shadow_masked's discard test must include the base-colour alpha factor; condition:\n{condition}"

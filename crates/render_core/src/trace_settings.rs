@@ -2,7 +2,9 @@
 
 use std::ops::RangeInclusive;
 
-use kataglyphis_render_core::path_target::MAX_TARGET;
+use serde::{Deserialize, Serialize};
+
+use crate::path_target::MAX_TARGET;
 
 /// The C++ editor's "Samples / pixel" range.
 pub const SAMPLES_PER_PIXEL: RangeInclusive<u32> = 1..=64;
@@ -39,7 +41,8 @@ impl Default for FurnaceSettings {
 }
 
 /// What the path-traced mode traces; a change starts its accumulation over.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TraceSettings {
     /// Paths per pixel and frame.
     pub samples_per_pixel: u32,
@@ -58,7 +61,8 @@ pub struct TraceSettings {
     pub sample_emitters: bool,
     /// Whether `denoise.slang` filters the mean along the surfaces, less and less as it grows.
     pub denoise: bool,
-    /// The white furnace in place of the scene's materials, sky and sun.
+    /// The white furnace in place of the scene's materials, sky and sun; a test of the moment, which no file keeps.
+    #[serde(skip)]
     pub furnace: Option<FurnaceSettings>,
 }
 

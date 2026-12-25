@@ -5,6 +5,10 @@ use egui::{vec2, Button, ComboBox, Label, Ui};
 use kataglyphis_render_core::debug_lines::LineSet;
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::hdr_display::{HdrSettings, PAPER_WHITE_RANGE, PEAK_RANGE};
+use kataglyphis_render_core::picture_settings::{
+    ADAPTATION_RANGE, BLOOM_RANGE, COLOR_TABLE_RANGE, EXPOSURE_RANGE, SSAO_RADIUS_RANGE,
+    SSAO_STRENGTH_RANGE,
+};
 
 use super::super::menu_bar::RENDER_MODES;
 use super::super::render_mode::{mode_switch, pending_note};
@@ -302,7 +306,7 @@ fn exposure(ui: &mut Ui, settings: &mut RendererSettings, adapted: Option<f32>) 
             Some("In stops; auto exposure overrides it"),
             |ui| {
                 ui.add(
-                    FillSlider::new(&mut settings.exposure_ev, -4.0..=4.0)
+                    FillSlider::new(&mut settings.exposure_ev, EXPOSURE_RANGE)
                         .decimals(1)
                         .suffix(" EV"),
                 )
@@ -317,7 +321,7 @@ fn exposure(ui: &mut Ui, settings: &mut RendererSettings, adapted: Option<f32>) 
     );
     enabled_ui(ui, settings.auto_exposure, |ui| {
         property_row(ui, "Adaptation", Some("Higher settles faster"), |ui| {
-            ui.add(FillSlider::new(&mut settings.auto_exposure_speed, 0.1..=10.0).decimals(1))
+            ui.add(FillSlider::new(&mut settings.auto_exposure_speed, ADAPTATION_RANGE).decimals(1))
         });
         property_row(
             ui,
@@ -337,20 +341,20 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
     section_header(ui, "POST", None);
     let settings = &mut *cx.settings;
     property_row(ui, "Bloom", None, |ui| {
-        ui.add(FillSlider::new(&mut settings.bloom_strength, 0.0..=2.0).decimals(2))
+        ui.add(FillSlider::new(&mut settings.bloom_strength, BLOOM_RANGE).decimals(2))
     });
     property_row(
         ui,
         "SSAO",
         Some("Ambient occlusion strength; 0 turns it off"),
-        |ui| ui.add(FillSlider::new(&mut settings.ssao_strength, 0.0..=1.0).decimals(2)),
+        |ui| ui.add(FillSlider::new(&mut settings.ssao_strength, SSAO_STRENGTH_RANGE).decimals(2)),
     );
     enabled_ui(ui, settings.ssao_strength > 0.0, |ui| {
         property_row(
             ui,
             "SSAO radius",
             Some("How far away an occluder still darkens a surface, in scene units"),
-            |ui| ui.add(FillSlider::new(&mut settings.ssao_radius, 0.1..=5.0).decimals(2)),
+            |ui| ui.add(FillSlider::new(&mut settings.ssao_radius, SSAO_RADIUS_RANGE).decimals(2)),
         );
     });
     exposure(ui, settings, cx.stats.adapted_ev);
@@ -376,7 +380,7 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             ui,
             "Grade",
             Some("How much of the colour table's grade shows; KATAGLYPHIS_COLOR_LUT names its .cube file"),
-            |ui| ui.add(FillSlider::new(&mut settings.color_table_strength, 0.0..=1.0).decimals(2)),
+            |ui| ui.add(FillSlider::new(&mut settings.color_table_strength, COLOR_TABLE_RANGE).decimals(2)),
         )
     });
     hdr(ui, &mut settings.hdr, cx.device.hdr);

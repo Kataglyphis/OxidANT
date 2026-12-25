@@ -6,6 +6,7 @@ import shader_model_estimator as se
 import shader_model_fog as sf
 import shader_model_layers as la
 import shader_model_path as sp
+import shader_model_ray_cone as rc
 import shader_model_sky_table as st
 from shader_vector_format import (
     CHAINED,
@@ -45,7 +46,9 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
     scene = scene_of(i)
     s = replace(scene.floor, position=sm.vec3(i["position"]))
     v = sm.vec3(i["v"])
-    camera = sp.Segment(sm.vec3(i["origin"]), sm.Real(0.0), sm.vec3(i["direction"]), one(i, "tmax"))
+    camera = sp.Segment(sm.vec3(i["origin"]), sm.Real(0.0), sm.vec3(i["direction"]), one(i, "tmax"),
+                        rc.Cone(sm.Real(0.25), sm.Real(0.125)))
+    arrived = replace(camera, direction=-v)
     rng = se.PathRng(*(int(w) for w in i["rng"]))
     sun = sp.sun_sample(s, v, scene.sun_l, scene.sun_rad)
     punctual = sp.punctual_sample(s, v, scene.light)
@@ -54,13 +57,13 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
     clear, ones = sp.no_path_fog(), sm.Vec(1.0, 1.0, 1.0)
     misty, fog_rng = sp.path_fog(scene, sm.normalize(s.position - camera.origin), s.position, rng)
     before_sky, _ = sp.path_fog(scene, camera.direction, None, rng)
-    lit, event_rng = sp.next_event(scene, s, v, ones, clear, rng)
-    both, _ = sp.next_event(scene, s, v, sm.Vec(0.5, 0.25, 0.125), misty, rng)
-    fog_only, fog_only_rng = sp.next_event(scene, None, v, ones, misty, rng)
+    lit, event_rng = sp.next_event(scene, s, arrived, ones, clear, rng)
+    both, _ = sp.next_event(scene, s, arrived, sm.Vec(0.5, 0.25, 0.125), misty, rng)
+    fog_only, fog_only_rng = sp.next_event(scene, None, arrived, ones, misty, rng)
     sky, sky_rng = sp.sky_light_sample(scene, s, v, rng)
-    last, last_rng = sp.next_event(scene, s, v, ones, clear, rng, bounces=False)
-    lamp, lamp_rng = sp.emitter_light_sample(scene, s, v, rng)
-    up = sp.Segment(s.position, sm.Real(0.0), sm.Vec(0.0, 1.0, 0.0), sm.Real(sp.TRACE_TMAX))
+    last, last_rng = sp.next_event(scene, s, arrived, ones, clear, rng, bounces=False)
+    lamp, lamp_rng = sp.emitter_light_sample(scene, s, arrived, rng)
+    up = sp.Segment(s.position, sm.Real(0.0), sm.Vec(0.0, 1.0, 0.0), sm.Real(sp.TRACE_TMAX), camera.cone)
     _, above = scene.closest(up)
     white = sp.furnace_surface(scene, s)
     radiance, path_rng, depth_hit, depth_position, reflects = sp.trace_path(

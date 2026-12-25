@@ -1,6 +1,7 @@
 //! The traced scene on the CPU: every mesh's BVH and the top level over instances, flattened as the GPU binds them.
 
 use glam::{Mat3, Mat4, Vec3, Vec3A};
+use kataglyphis_assets::edits::MaterialFactors;
 use kataglyphis_assets::emitter_table::TriangleEmitters;
 
 use super::bvh::{self, Aabb, Bvh, BvhNode, BvhParams};
@@ -168,6 +169,12 @@ pub struct TraceScene {
 }
 
 impl TraceScene {
+    /// Gives a material `factors`; whether the scene has it.
+    pub fn set_material(&mut self, material: usize, factors: &MaterialFactors) -> bool {
+        let record = self.materials.get_mut(material);
+        record.map(|record| record.set_factors(factors)).is_some()
+    }
+
     /// Flattens the meshes and their hierarchies and builds the top level.
     pub fn assemble(
         table: MaterialTable,

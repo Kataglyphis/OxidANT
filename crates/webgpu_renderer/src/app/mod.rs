@@ -1,5 +1,7 @@
 //! The app both shells run, the native viewer example and the browser demo: one frame order and one input path.
 
+#[cfg(target_arch = "wasm32")]
+pub mod browser_store;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod discovery;
 mod frame;
@@ -7,6 +9,7 @@ pub mod framing;
 mod input;
 pub mod library;
 pub mod loader;
+pub mod preferences;
 pub mod scene_meta;
 mod scenes;
 mod tools;
@@ -17,6 +20,7 @@ pub(crate) mod web;
 use std::sync::Arc;
 
 use anyhow::Context as _;
+use kataglyphis_render_core::preference_book::PreferenceBook;
 use winit::window::Window;
 
 pub use frame::OffscreenFrame;
@@ -104,6 +108,7 @@ pub struct StudioApp {
     scene: scenes::SceneState,
     views: views::SceneViews,
     tools: tools::SceneTools,
+    preferences: PreferenceBook,
 }
 
 impl StudioApp {
@@ -171,6 +176,7 @@ impl StudioApp {
             scene: scenes::SceneState::new(home.clone()),
             views: views::SceneViews::default(),
             tools: tools::SceneTools::default(),
+            preferences: PreferenceBook::default(),
             home,
             caps,
             format,

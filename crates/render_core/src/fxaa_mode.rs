@@ -1,7 +1,10 @@
 //! Which frames FXAA smooths after the tonemap, the Renderer tab's ANTI-ALIASING row.
 
+use serde::{Deserialize, Serialize};
+
 /// Which frames FXAA smooths; the deferred path shades one sample, the forward one resolves 4x MSAA.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum FxaaMode {
     Off,
     /// Deferred raster frames only, which have no other anti-aliasing.

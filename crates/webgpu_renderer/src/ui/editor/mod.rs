@@ -10,6 +10,7 @@ mod layout;
 mod library;
 mod menu_bar;
 mod outliner;
+mod preferences;
 mod profiler;
 mod render_mode;
 mod scene_tools;
@@ -17,6 +18,7 @@ mod status_bar;
 mod windows;
 
 use egui::{Context, Rect, Ui};
+use kataglyphis_render_core::layout_settings::LayoutSettings;
 use kataglyphis_render_core::ray::Ray;
 use kataglyphis_render_core::scene_tools::SceneTools;
 
@@ -157,6 +159,10 @@ pub enum EditorAction {
     Undo,
     /// Take the step again that [`Self::Undo`] took back.
     Redo,
+    /// Keep every setting that is no scene's, and the layout, for the next start.
+    SavePreferences,
+    /// Remove what [`Self::SavePreferences`] kept.
+    ForgetPreferences,
     /// Restart the viewer on this row of [`DeviceInfo::adapters`].
     UseAdapter(usize),
 }
@@ -221,6 +227,8 @@ pub struct Editor {
     /// The compact bar's Menu button as the last pass laid it out, in points; 0 when docked.
     menu_height: f32,
     tools: SceneTools,
+    /// The row of the scene's lights whose values the Model tab shows.
+    light: usize,
 }
 
 impl Default for Editor {
@@ -240,6 +248,7 @@ impl Default for Editor {
             touch_sized: false,
             menu_height: 0.0,
             tools: SceneTools::default(),
+            light: 0,
         }
     }
 }
@@ -327,6 +336,17 @@ impl Editor {
     pub fn reset_layout(&mut self, ctx: &Context) {
         self.prefs = self.default_prefs.clone();
         ctx.set_zoom_factor(1.0);
+    }
+
+    /// The docks and the UI's scale as the user has them.
+    pub fn layout(&self, ctx: &Context) -> LayoutSettings {
+        self.prefs.kept(ctx.zoom_factor())
+    }
+
+    /// Lays the docks out as the user keeps them; Reset layout still returns to the program's own.
+    pub fn restore_layout(&mut self, layout: &LayoutSettings, ctx: &Context) {
+        self.prefs = DockPrefs::of(layout, self.prefs.drop_order);
+        ctx.set_zoom_factor(layout.ui_scale);
     }
 
     /// One pass: keys, bars, docks, splitters, the chip and the floating windows; the root's leftover rect is the scene.

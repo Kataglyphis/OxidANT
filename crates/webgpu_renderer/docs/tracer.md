@@ -276,13 +276,16 @@ with `TraceSettings::sample_sky` off, in the furnace, without ambient light and 
 small lamp lights every sample a little, where a bounce would find it in few. `shaders/common/emitters.slang` draws the
 instance by its light, then a triangle of its mesh, then a point evenly over it. A draw and a bounce count by the power
 heuristic of both densities, as with the sky, and the mean stays what it was. `TracerScene::emitter_surface` shades the
-drawn point as `closest` shades a hit: its texture, its coat, and black where a MASK cuts it out.
+drawn point as `closest` shades a hit: its texture, its coat, and black where a MASK cuts it out. The drawn ray gets the
+cone of the bounce it stands in for, so both read the texture at one level.
 
 - The tables: `emitters.rs` weighs each triangle once a build, by its emissive factor, the mean of its emissive texels
   and its area. `kataglyphis_assets::emitter_table` makes the cells. Moved instances only get new cells for themselves,
   by their size. A pose does not weigh its triangles again.
 - A cell steers the draws only. The density takes the triangle's area as it lies in the world, and the picture stays
   right when a weight is out of date.
+- The weights are the file's, whatever the inspector changes. A part that glows by an edit alone has no cell, so only
+  the bounces find it: the right light, with more noise.
 - Without a cell, found by the bounces alone: what lies past the 262144 strongest triangles (4 MiB), a triangle whose
   texels were all black where they were read, and one that another triangle of its mesh or a second instance lies on
   corner by corner, as a lamp's doubled back does. A ray meets one of such two and a draw would count both.
