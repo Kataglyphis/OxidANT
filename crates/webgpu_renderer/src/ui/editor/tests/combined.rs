@@ -325,7 +325,7 @@ fn the_renderer_tab_picks_a_debug_view_and_the_chip_names_it() {
         .is_some());
 }
 
-/// Each kind of line has its own switch below the debug view, and a traced frame says that it has none.
+/// Each kind of line has its own switch below the debug view, and a traced frame says that no culling changes it.
 #[test]
 fn the_renderer_tab_switches_each_kind_of_debug_line_by_itself() {
     let mut studio = Harness::new((1600.0, 2400.0), 1.0);
@@ -342,9 +342,9 @@ fn the_renderer_tab_switches_each_kind_of_debug_line_by_itself() {
         expected = expected.with(set, true);
         assert_eq!(studio.settings.debug_lines, expected, "{set:?}");
     }
-    let none = "The traced modes show no lines.";
+    let none = "The traced modes cull nothing, so nothing is left out.";
     studio.frame(Vec::new());
-    assert!(studio.text_rect(none).is_none(), "raster shows them");
+    assert!(studio.text_rect(none).is_none(), "raster culls");
     studio.stats.drawn_mode = RenderMode::RayTraced;
     studio.frame(Vec::new());
     assert!(studio.text_rect(none).is_some());
@@ -354,7 +354,7 @@ fn the_renderer_tab_switches_each_kind_of_debug_line_by_itself() {
         assert_eq!(studio.settings.debug_lines, expected, "{set:?}");
     }
     studio.frame(Vec::new());
-    assert!(studio.text_rect(none).is_none(), "no line is asked for");
+    assert!(studio.text_rect(none).is_none(), "no view is held");
 }
 
 /// The Memory tab shows the report's bytes, or says that there is none, and the host reads it only while it is open.
