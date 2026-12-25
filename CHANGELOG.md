@@ -160,6 +160,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The Pester job on Linux is the hub's. `windows-gpu-candidates.yml` installs the Python that the hub pins, and the GPU
   lanes take the images' package name from `ci-image-ref.sh --repository`.
 - The documents no longer say that AccelerANTgine builds this repository already. Its text pilot will.
+- `.github/FUNDING.yml` is gone. GitHub shows the one in the account's public `.github` repository.
 
 ### Changed (2026-12-25, the GPU packaging follows the hub)
 
