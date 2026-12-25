@@ -171,7 +171,7 @@ async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
     Ok(js_sys::Uint8Array::new(&buffer).to_vec())
 }
 
-/// The C++ engine's sky, which the docs build stages in a folder beside the page; without it the procedural sky stays.
+/// The C++ engine's sky, from its folder beside the page; without it the procedural sky stays.
 fn spawn_skybox_fetch(slot: SkyboxSlot) {
     wasm_bindgen_futures::spawn_local(async move {
         let mut files = Vec::with_capacity(SKYBOX_FACES.len());

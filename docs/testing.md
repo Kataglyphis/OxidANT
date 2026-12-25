@@ -42,6 +42,8 @@ Before it fetches anything, the `test` step runs `scripts/linux/check-genai-sign
 types GenAI's C functions by hand, so the declarations of every symbol it binds are taken from the image's
 `ort_genai_c.h` and compared with `crates/text/genai-signatures.txt`; a GenAI bump that changes one fails the step and
 prints the changed lines. After checking `genai.rs` against the header, `--write` in the image renews the snapshot.
+At its end the step builds `crates/inference/tests/package_device.rs` with `KATAGLYPHIS_PACKAGE_ORT_DEVICE=cuda`. A
+package's device is a build value, so no other test sees it.
 
 The CLI suite's `gui_finishes_its_first_frame` starts `kataglyphis_cli gui` under the same display with no
 model and waits for its `First GUI frame finished` line. That first frame uploads the font atlas, so a
@@ -247,13 +249,27 @@ cargo test -p kataglyphis_webgpu_renderer --test tracer the_full_colosseum -- --
 
 ## The web demo in a browser
 
-`bash scripts/linux/ci-container-steps.sh web-browser [--frames DIR] [--mobile-only]` in the family image builds
-the wasm demo (release, `wasm-bindgen` pinned to `Cargo.lock`), stages it as a site serves it
-(`scripts/linux/webgpu-demo-stage.sh`: the page and what it loads, stamped with the size of its wasm and the build's
-content hash, which covers the scene staged before it) with `Colosseum-web.glb` beside it (`fetch-models.sh --scenes --only Colosseum-web`), and runs
-`scripts/linux/webgpu-demo-browser.js` against it: the image's headless Chrome on SwiftShader's
+`bash scripts/linux/webgpu-demo-site.sh <site dir>` builds the demo and writes its whole site into a new or empty
+folder. BeschleunigerBallett's docs build publishes what it writes, and the check below opens the same. The site holds:
+
+- the module: the locked release build, bound by `Cargo.lock`'s `wasm-bindgen`, then made smaller by the hub's pinned
+  `wasm-opt -Oz`;
+- the notices of the fonts in the module and of its crates, by the hub's `stage-cargo-licenses.py` under
+  `packaging/cargo-license-policy.json`;
+- `Colosseum-web.glb` and the C++ engine's sky from `resources/scenes/scenes.lock`, each with its attribution and
+  licence texts;
+- the page and what it loads, staged last by `webgpu-demo-stage.sh`. It stamps the page with the module's size and with
+  one hash over every file of the site.
+
+The published module may have at most 12 MiB (`max_bytes`); the script prints its size before and after `wasm-opt`.
+A larger module, a crate without a reviewed licence or a file that cannot be fetched fails the script, and the folder
+then has no page.
+
+`bash scripts/linux/ci-container-steps.sh web-browser [--frames DIR] [--mobile-only]` in the family image builds that
+site and runs `scripts/linux/webgpu-demo-browser.js` against it: the image's headless Chrome on SwiftShader's
 WebGPU (the hub's `webgpu-canvas-readback.js` flags and read-back, `check-docs-sidebars.js`'s launcher).
-It turns the camera to 5° so half the scene is sky and fixes the render scale at 1 (the browser
+A page counts as open once it draws the sky beside it (`demo_view().skybox`), not the procedural one that stands in
+until then. The check turns the camera to 5° so half the scene is sky and fixes the render scale at 1 (the browser
 presets steer it down to a quarter on SwiftShader). Then it sets six views: forward, deferred, deferred with
 clouds, forward with the effects, ray traced and path traced (2 samples at least). The effects are what no default
 draws: the computed sky, height fog and temporal AA. The demo exports `set_demo_view(mode, path, clouds)`,
@@ -270,7 +286,7 @@ reports that mode drawn and reads the second frame back. It fails when:
   0.75 of forward's (the cascades keep 35 % of the sun at strength 0.65, the shadow ray none), covers
   under 0.05 % of the viewport, or the ambient term leaves it black (mean brightest channel under 48);
 - in that shadow the path-traced frame is not lit by the sky (mean brightest channel under 80) or not
-  tinted by the cube's red bounce and the blue sky (mean (r + b) / 2 − g under 10, forward's is about 0);
+  tinted by the cube's red bounce and the blue sky (mean (r + b) / 2 − g under 10, forward's is about −5);
 - the page logged any console error or warning, a browser log error or warning (WebGPU's
   validation messages arrive there) or an uncaught exception; Chrome's favicon 404 alone is let pass.
 
@@ -299,8 +315,8 @@ After both, a file given to the page's chooser must load, and the picker name it
 has set a file, Chrome 157 hands no later page a touch, not even an empty one.
 
 With `--frames` each phone leaves a screenshot of the page over its read-back. Last, the server is closed and the page
-reloaded: the worker must control it and the frame have colours. Offline, the browser's failed update check of `sw.js`
-and the unstaged sky's `504` are let pass. `--mobile-only` runs the phones alone.
+reloaded: the worker must control it, and the frame have colours and the sky. Offline, only the browser's failed update
+check of `sw.js` is let pass. `--mobile-only` runs the phones alone.
 
 The traced modes are judged by those shadows, not by a share of changed pixels: a traced frame differs
 from forward by only 2.6 to 3.2 %, too close to any floor.
@@ -312,7 +328,8 @@ slow runner one path-traced frame held the page's main thread longer, and an unp
 `--frames DIR` keeps each read-back as a PNG (the Colosseum's too) and each phone's screenshot. `web-browser.yml` runs it on request (`[ci web]`,
 `[ci browser]`) and by hand, and uploads the frames. `scripts/linux/tests/test-webgpu-demo-browser.sh`
 checks the verdicts (the modes', the Colosseum's, the PWA's, the phones' and the offline reload's) and the console
-filter without a browser.
+filter without a browser. `test-webgpu-demo-site.sh` checks what the site holds, what stops it and that the check opens
+it, with stand-ins for cargo, `wasm-bindgen`, `wasm-opt` and the fetcher.
 
 ## vision_core in the browser
 
@@ -338,8 +355,9 @@ checks the exports against `vision_core` on the host, and the class names agains
 wasm32 and runs `scripts/linux/esp32-protocol-web.mjs` on the module in node. Its input is the native report of
 `crates/esp32-protocol-web/examples/replay_report.rs`. That report holds every message variant at its smallest and
 largest values, encoded. It also holds one stream with boot noise, a lone magic byte, broken frames and a cut tail,
-read in three split patterns. The CRCs and the refusals complete it. The script feeds the same inputs to the
-module. Every frame must match byte for byte, every decoded frame as JSON, and every refusal by its `Error` name.
+read in three split patterns. The CRCs, the refusals and the link's numbers complete it. The script feeds the same
+inputs to the module. Every frame must match byte for byte, every decoded frame and its event as JSON, and every
+refusal by its `Error` name.
 Both Linux lanes run it after `vision-web`.
 
 ## The tokenizer in the browser

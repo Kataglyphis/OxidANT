@@ -2,7 +2,7 @@
 //! inputs to the wasm module in node and wants every byte and frame the same. See docs/testing.md.
 
 use kataglyphis_esp32_proto::{Decoder, MAGIC};
-use kataglyphis_esp32_proto_web::{encode_json, frame_json};
+use kataglyphis_esp32_proto_web::{disconnected, encode_json, frame_json, link_rules};
 use serde_json::{json, Value};
 
 fn hex(bytes: &[u8]) -> String {
@@ -115,6 +115,9 @@ fn main() {
         )
         .collect();
 
-    let report = json!({ "encode": encode, "decode": decode, "crc": crc, "refusals": refusals });
+    let report = json!({
+        "encode": encode, "decode": decode, "crc": crc, "refusals": refusals,
+        "link_rules": link_rules(), "disconnected": disconnected("the port closed"),
+    });
     println!("{report}");
 }

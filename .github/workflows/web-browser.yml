@@ -35,16 +35,14 @@ jobs:
 
       - name: Restore the cargo and compiler cache
         id: cc
-        uses: Kataglyphis/ANTfrastructure/.github/actions/compiler-cache-restore@develop
+        uses: ./.github/actions/cargo-cache
         with:
           key: x64-wasm
-          mounts: 'cargo-home:/tmp/cargo-home sccache:/var/cache/sccache'
-          env: 'SCCACHE_CACHE_SIZE=1500M RUSTC_WRAPPER=/workspace/third_party/ANTfrastructure/linux/scripts/01-core/sccache-launcher.sh'
 
       - name: Draw every mode in headless Chrome
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: --platform linux/amd64 -e CARGO_HOME=/tmp/cargo-home -e CARGO_TERM_COLOR=always ${{ steps.cc.outputs.docker-args }}
+          extra-args: --platform linux/amd64 -e CARGO_TERM_COLOR=always ${{ steps.cc.outputs.docker-args }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh web-browser --frames logs/web-browser'
 
       - name: Upload the read-back frames
@@ -55,14 +53,9 @@ jobs:
           if-no-files-found: error
           path: logs/web-browser/*.png
 
-      - name: Trim the cargo home
-        if: always() && steps.cc.outputs.path != ''
-        env:
-          CACHE_PATH: ${{ steps.cc.outputs.path }}
-        run: rm -rf "${CACHE_PATH}/cargo-home/registry/src" "${CACHE_PATH}/cargo-home/git/checkouts"
-
       - name: Save the cargo and compiler cache
         if: always() && steps.cc.outputs.path != ''
-        uses: Kataglyphis/ANTfrastructure/.github/actions/compiler-cache-save@develop
+        uses: ./.github/actions/cargo-cache
         with:
           key: x64-wasm
+          save: ${{ steps.cc.outputs.path }}

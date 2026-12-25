@@ -75,6 +75,42 @@ impl Device {
         }
     }
 
+    /// What a load without a named device takes: `KATAGLYPHIS_ORT_DEVICE`, or its default here.
+    pub(super) fn requested() -> Result<Self> {
+        Self::in_package(config::ort_device(), config::package_ort_device())
+    }
+
+    /// A package takes its own device, a card of it, `cpu` and `auto`: it carries no other provider's libraries.
+    fn in_package(value: &str, package: Option<&str>) -> Result<Self> {
+        let Some(package) = package else {
+            return Self::parse(value);
+        };
+        let own = Self::parse(package).map_err(|_| {
+            anyhow!("this package was built for '{package}', which is no device on this platform")
+        })?;
+        match Self::parse(value) {
+            Ok(device)
+                if matches!(device, Self::Cpu | Self::Auto)
+                    || std::mem::discriminant(&device) == std::mem::discriminant(&own) =>
+            {
+                Ok(device)
+            }
+            _ => Err(anyhow!(
+                "KATAGLYPHIS_ORT_DEVICE='{value}' is not in this package; it takes {}cpu and auto",
+                if own == Self::Cpu {
+                    String::new()
+                } else {
+                    format!("{package}, ")
+                }
+            )),
+        }
+    }
+
+    /// What an app asks at its start. A package without a device of its own starts with any value; its load names a wrong one.
+    pub(super) fn check_at_start(value: &str, package: Option<&str>) -> Result<()> {
+        package.map_or(Ok(()), |_| Self::in_package(value, package).map(drop))
+    }
+
     /// Exhaustive on purpose: a new provider must say what it runs on.
     fn kind(self) -> DeviceKind {
         match self {
@@ -609,6 +645,70 @@ mod device_tests {
             assert!(
                 error.contains("Unsupported") && error.contains(bad),
                 "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_package_takes_its_own_device_the_cpu_and_auto() {
+        for free in ["cpu", "auto", "cuda", "cuda:1", "dnnl"] {
+            assert!(Device::in_package(free, None).is_ok(), "{free}");
+        }
+        for (taken, device) in [
+            ("cuda", Device::Cuda(None)),
+            (" CUDA:1 ", Device::Cuda(Some(1))),
+            ("cpu", Device::Cpu),
+            ("auto", Device::Auto),
+        ] {
+            assert_eq!(Device::in_package(taken, Some("cuda")).unwrap(), device);
+        }
+        #[cfg(windows)]
+        assert_eq!(
+            Device::in_package("DirectML:0", Some("directml")).unwrap(),
+            Device::Directml(Some(0))
+        );
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            Device::in_package("MiGraphX", Some("migraphx")).unwrap(),
+            Device::Migraphx
+        );
+        // OmniAccelerANT's Windows build may fix the CPU too.
+        assert_eq!(
+            Device::in_package("auto", Some("cpu")).unwrap(),
+            Device::Auto
+        );
+        for (foreign, package, takes) in [
+            ("xnnpack", "cuda", "cuda, cpu and auto"),
+            ("dnnl", "cuda", "cuda, cpu and auto"),
+            ("cuda:1", "cpu", "cpu and auto"),
+            // No device at all, a card's wrong form and an empty value get the same help.
+            ("gpu", "cuda", "cuda, cpu and auto"),
+            ("cuda:01", "cuda", "cuda, cpu and auto"),
+            ("", "cuda", "cuda, cpu and auto"),
+        ] {
+            let error = Device::in_package(foreign, Some(package)).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "KATAGLYPHIS_ORT_DEVICE='{foreign}' is not in this package; it takes {takes}"
+                )
+            );
+        }
+        for (value, package, starts) in [
+            ("hailo", None, true),
+            ("hailo", Some("cuda"), false),
+            ("dnnl", Some("cuda"), false),
+            ("cuda", Some("cuda"), true),
+        ] {
+            let checked = Device::check_at_start(value, package);
+            assert_eq!(checked.is_ok(), starts, "{value} in {package:?}");
+        }
+        // A build with a wrong package value must not run on another device without a word, nor blame the user's setting.
+        for value in ["cpu", "cdua"] {
+            let wrong = Device::in_package(value, Some("cdua")).unwrap_err();
+            assert_eq!(
+                wrong.to_string(),
+                "this package was built for 'cdua', which is no device on this platform"
             );
         }
     }

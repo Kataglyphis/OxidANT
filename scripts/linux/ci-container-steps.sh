@@ -80,6 +80,8 @@ case "$step" in
         cargo test --locked --release -p kataglyphis_probes
         # The tests' own build of the CLI; alone it has other features, so over a hundred crates would compile again.
         cargo test --locked --workspace --test integration --no-run
+        # A package's device is a build value. After the CLI's build, so that one keeps the plain crates.
+        KATAGLYPHIS_PACKAGE_ORT_DEVICE=cuda cargo test --locked --workspace --test package_device -- --ignored
         target_dir="$(cargo_target_dir)"
         exec bash "${SCRIPT_DIR}/check-backend-parity.sh" "${target_dir}/debug/kataglyphis_cli" \
             "${KATAGLYPHIS_REPO_ROOT}/third_party/ModelANT/contracts/fixtures/two_cats.jpg"
