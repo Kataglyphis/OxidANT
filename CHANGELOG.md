@@ -132,6 +132,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
   `generation_failed`.
 - A chat that offers no tools fails as `no_answer` when the model only calls one, in the app and in the browser. The app
   showed an empty answer.
+- An empty answer names the server's own finish reason, such as `content_filter`, instead of `stop`.
 
 ### Changed (2026-12-25, one ESP32 event for the app, Python and the browser)
 

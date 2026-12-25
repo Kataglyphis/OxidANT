@@ -249,7 +249,8 @@ hub's `ort-web-generate.mjs` end there with `length`. Natively a timer also canc
 the run ends with `budget`. `Agent::ran_out_of_time` says it was time.
 
 A last reply without words fails the run as `no_answer`, with the sentence of `GenerationResult::no_answer`, when the
-host names its budget setting in `AgentOptions::budget_knob`. The bridge and the browser name `max_new_tokens`.
+host names its budget setting in `AgentOptions::budget_knob`. The bridge and the browser name `max_new_tokens`. That
+sentence gives a server's own finish reason, such as `content_filter`.
 A call is no answer in the last turn of a run without tools, nor in a chat that offers none (`GenerationResult::no_words`).
 ObservANT's `/ask` names none and words such a reply itself. A `budget` end stays one.
 

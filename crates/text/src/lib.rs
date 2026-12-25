@@ -155,6 +155,11 @@ impl FinishReason {
             Self::ToolCalls => "tool_calls",
         }
     }
+
+    /// A server's own word `raw`, which was read as this reason, unless it is this one's name.
+    pub fn own_word(self, raw: &str) -> Option<String> {
+        (raw != self.as_str()).then(|| raw.to_owned())
+    }
 }
 
 /// An endpoint reports no token ids, so `tokens` is empty there and `completion_tokens` comes from its usage.
@@ -174,6 +179,8 @@ pub struct GenerationResult {
     pub thinking: String,
     /// The calls the reply made, in order.
     pub tool_calls: Vec<ToolCall>,
+    /// The server's word for the end where [`FinishReason`] has none, such as `content_filter`.
+    pub server_reason: Option<String>,
 }
 
 impl GenerationResult {
@@ -193,7 +200,8 @@ impl GenerationResult {
         if self.finish_reason == FinishReason::Cancelled || !self.text.trim().is_empty() {
             return None;
         }
-        let reason = self.finish_reason.as_str();
+        let own = self.server_reason.as_deref();
+        let reason = own.unwrap_or(self.finish_reason.as_str());
         let mut text = format!("the model gave no answer (finish_reason {reason})");
         if self.thinking_chars > 0 {
             text.push_str(&self.thinking_hint(budget_knob));
@@ -602,6 +610,7 @@ mod tests {
             thinking_chars,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         }
     }
 
@@ -633,6 +642,17 @@ mod tests {
         );
         called.text = "Twice.".into();
         assert_eq!(called.no_words("knob"), None);
+    }
+
+    #[test]
+    fn a_reply_that_a_server_emptied_names_the_servers_own_reason() {
+        let mut filtered = wordless(FinishReason::Stop, 0);
+        filtered.server_reason = FinishReason::Stop.own_word("content_filter");
+        assert_eq!(
+            filtered.no_answer("knob").as_deref(),
+            Some("the model gave no answer (finish_reason content_filter)")
+        );
+        assert_eq!(FinishReason::Stop.own_word("stop"), None);
     }
 
     #[test]

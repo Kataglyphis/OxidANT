@@ -527,6 +527,7 @@ mod enabled {
             thinking_chars: 0,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         }))
     }
 
@@ -816,6 +817,7 @@ mod tests {
                     thinking_chars: 0,
                     thinking: String::new(),
                     tool_calls: Vec::new(),
+                    server_reason: None,
                 })
             },
         )
@@ -851,6 +853,7 @@ mod tests {
             thinking_chars: 4,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         };
         let event = enabled::last(&result, false);
         assert_eq!(event.kind, TextEventKind::Done);
@@ -875,6 +878,7 @@ mod tests {
             thinking_chars: 0,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         };
         let event = enabled::last(&result, true);
         assert_eq!(event.kind, TextEventKind::Failed);

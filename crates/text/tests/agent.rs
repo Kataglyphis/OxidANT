@@ -70,6 +70,7 @@ impl TextBackend for FakeModel {
                 thinking_chars: 0,
                 thinking: String::new(),
                 tool_calls: Vec::new(),
+                server_reason: None,
             });
         }
         self.clock.pass(self.model_millis);
@@ -109,6 +110,7 @@ impl TextBackend for FakeModel {
             thinking_chars: if names.contains(&"thought") { 7 } else { 0 },
             thinking: String::new(),
             tool_calls: if cut { Vec::new() } else { calls },
+            server_reason: None,
         })
     }
 }
@@ -635,6 +637,7 @@ fn the_timer_ends_a_generation_that_ignores_its_time_budget() {
                 thinking_chars: 0,
                 thinking: String::new(),
                 tool_calls: Vec::new(),
+                server_reason: None,
             })
         }
     }

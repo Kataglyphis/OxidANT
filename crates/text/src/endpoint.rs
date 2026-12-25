@@ -530,6 +530,7 @@ fn unread() -> GenerationResult {
         thinking_chars: 0,
         thinking: String::new(),
         tool_calls: Vec::new(),
+        server_reason: None,
     }
 }
 
@@ -583,8 +584,9 @@ impl TextBackend for Endpoint {
                         answer.push(&text, on_text);
                     }
                     StreamEvent::Thinking(thinking) => answer.push_thinking(&thinking),
-                    StreamEvent::Finish { reason, .. } => {
+                    StreamEvent::Finish { reason, raw } => {
                         result.finish_reason = reason;
+                        result.server_reason = reason.own_word(&raw);
                         finished = true;
                     }
                     StreamEvent::Usage { prompt, completion } => usage = Some((prompt, completion)),

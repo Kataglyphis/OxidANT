@@ -246,6 +246,7 @@ impl Turn {
             thinking_chars: 0,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         };
         if let Some(reply) = self.reply.take() {
             reply.finish(&mut result, finish == "stop", on_text);
@@ -345,6 +346,9 @@ impl EndpointReply {
             thinking_chars: 0,
             thinking: String::new(),
             tool_calls: endpoint_calls(r)?,
+            server_reason: r["raw_finish_reason"]
+                .as_str()
+                .and_then(|raw| finish_reason.own_word(raw)),
         };
         // A host that streamed nothing hands the whole text over here.
         if !self.streamed {
@@ -721,6 +725,17 @@ mod tests {
         assert_eq!(
             refused(json!({"text": "", "finish_reason": "content_filter"})).kind(),
             "generation_failed"
+        );
+        let filtered =
+            json!({"text": "", "finish_reason": "stop", "raw_finish_reason": "content_filter"});
+        assert_eq!(
+            endpoint_result(&[], filtered)
+                .1
+                .unwrap()
+                .no_words("knob")
+                .as_deref(),
+            Some("the model gave no answer (finish_reason content_filter)"),
+            "the server's own word"
         );
         assert_eq!(
             refused(json!({"finish_reason": "tool_calls", "tool_calls": [{"id": "c1", "arguments": "{}"}]}))

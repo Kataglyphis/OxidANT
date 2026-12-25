@@ -170,6 +170,28 @@ fn a_reply_cut_inside_its_thinking_has_no_answer_and_a_thinking_count() {
 }
 
 #[test]
+fn an_answer_that_the_server_filtered_away_names_the_servers_own_reason() {
+    let server = FakeServer::answer(
+        200,
+        "text/event-stream",
+        common::delta_stream(&[], "content_filter", 0),
+    );
+    let result = endpoint(&server)
+        .generate(
+            &[ChatMessage::user("x")],
+            &GenerationOptions::default(),
+            &CancelToken::default(),
+            &mut |_| {},
+        )
+        .unwrap();
+    assert_eq!(result.finish_reason, FinishReason::Stop);
+    assert_eq!(
+        result.no_answer("knob").as_deref(),
+        Some("the model gave no answer (finish_reason content_filter)")
+    );
+}
+
+#[test]
 fn thinking_pieces_count_as_tokens_when_the_server_reports_no_usage() {
     let stream = concat!(
         "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"a\"}}]}\n\n",

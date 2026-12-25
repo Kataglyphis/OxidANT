@@ -225,6 +225,7 @@ fn unanswered() -> GenerationResult {
         thinking_chars: 0,
         thinking: String::new(),
         tool_calls: Vec::new(),
+        server_reason: None,
     }
 }
 
@@ -1346,6 +1347,7 @@ pub(crate) mod tests {
                 thinking_chars: self.thinking_chars,
                 thinking: String::new(),
                 tool_calls: Vec::new(),
+                server_reason: None,
             })
         }
     }
@@ -1826,6 +1828,7 @@ pub(crate) mod tests {
             thinking_chars: 0,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         };
         let refusal = no_words(&result).expect("a blank reply is no answer");
         assert_eq!(refusal.status(), StatusCode::BAD_GATEWAY);
@@ -1849,6 +1852,7 @@ pub(crate) mod tests {
             thinking_chars: 412,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         };
         let hint = no_words_text(&result).unwrap();
         for part in [
