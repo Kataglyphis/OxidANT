@@ -137,17 +137,17 @@ setup = "bash scripts/linux/perf-host.sh setup"
 
 [[perf.command]]
 name = "detector_cpu"
-run = "KATAGLYPHIS_ORT_DEVICE=cpu target/release/kataglyphis_cli detect-latency --image third_party/ModelANT/contracts/fixtures/two_cats.jpg --runs 30"
+run = "KATAGLYPHIS_ORT_DEVICE=cpu target/release/kataglyphis_cli detect-latency --image third_party/ModelANT/contracts/fixtures/two_cats.jpg --runs $QUALITY_PERF_DETECTOR_RUNS"
 metrics = [{ key = "p50_ms", unit = "ms", better = "lower" }, { key = "p95_ms", unit = "ms", better = "lower" }]
 
 [[perf.command]]
 name = "detector_xnnpack"
-run = "KATAGLYPHIS_ORT_DEVICE=xnnpack target/release/kataglyphis_cli detect-latency --image third_party/ModelANT/contracts/fixtures/two_cats.jpg --runs 30"
+run = "KATAGLYPHIS_ORT_DEVICE=xnnpack target/release/kataglyphis_cli detect-latency --image third_party/ModelANT/contracts/fixtures/two_cats.jpg --runs $QUALITY_PERF_DETECTOR_RUNS"
 metrics = [{ key = "p50_ms", unit = "ms", better = "lower" }, { key = "p95_ms", unit = "ms", better = "lower" }]
 
 [[perf.command]]
 name = "detector_dnnl"
-run = "KATAGLYPHIS_ORT_DEVICE=dnnl target/release/kataglyphis_cli detect-latency --image third_party/ModelANT/contracts/fixtures/two_cats.jpg --runs 30"
+run = "KATAGLYPHIS_ORT_DEVICE=dnnl target/release/kataglyphis_cli detect-latency --image third_party/ModelANT/contracts/fixtures/two_cats.jpg --runs $QUALITY_PERF_DETECTOR_RUNS"
 metrics = [{ key = "p50_ms", unit = "ms", better = "lower" }, { key = "p95_ms", unit = "ms", better = "lower" }]
 
 [[perf.command]]

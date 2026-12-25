@@ -325,7 +325,7 @@ Every DevTools call into the page waits up to 3 min (`CALL_TIMEOUT_MS`), not the
 slow runner one path-traced frame held the page's main thread longer, and an unpolled call failed on
 `develop` and on a branch alike.
 
-`--frames DIR` keeps each read-back as a PNG (the Colosseum's too) and each phone's screenshot. `web-browser.yml` runs it on request (`[ci web]`,
+`--frames DIR` keeps each read-back as a PNG (the Colosseum's too) and each phone's screenshot. `web-browser.yml` runs it every night and on request (`[ci web]`,
 `[ci browser]`) and by hand, and uploads the frames. `scripts/linux/tests/test-webgpu-demo-browser.sh`
 checks the verdicts (the modes', the Colosseum's, the PWA's, the phones' and the offline reload's) and the console
 filter without a browser. `test-webgpu-demo-site.sh` checks what the site holds, what stops it and that the check opens

@@ -42,6 +42,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - Eleven coverage floors rise to just under what x86_64 and arm64 measure, such as `src` from 65 to 76 % and
   `crates/media` from 72 to 82 %. They had fallen up to 13 points behind.
 
+### Changed (2026-12-25, the web demo is checked every night)
+
+- The nightly run draws the web demo in Chrome and weighs its module. Until now only a request or a release did.
+
+### Changed (2026-12-25, the benchmark's load comes from the hub)
+
+- `quality-report.sh --perf-host` takes the prompt, the reply's length, the follow-up questions and the run counts from
+  ANTfrastructure's `perf-host.json`, as the other repositories do. The values are the same, so the baselines stay.
+
 ### Tests (2026-12-25, what nothing noticed)
 
 - The weekly mutation run listed 84 changes to ObservANT and the session slot that no test noticed. 20 have a test now,
@@ -185,6 +194,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - The ModelANT pin moves to 90f3e50 and `clipboard-win` to 5.5.1, with the same licence text. `chrono` stays at 0.4.45 and
   `llguidance` at 1.10.1: the first is under RUSTSEC-2026-0543, the second must match the image's GenAI.
+
+### Changed (2026-12-25, the MSI comes from the family's one WiX source)
+
+- `wix/` is gone. `Build-Windows.ps1` hands ANTfrastructure's WiX source OxidANT's names, icon and shortcut, and a new MSI
+  still replaces an installed one. `Msi.UpgradeCode` in `Build-Windows.config.psd1` is the code the setup reads too.
+- Both Windows lanes install the MSI of the latest release first, and the new one must replace it.
 
 ### Changed (2026-12-25, the patched crates' folders carry no version)
 
