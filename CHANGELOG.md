@@ -123,6 +123,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `.github/actions/cargo-cache` restores, trims and saves the cargo home and sccache for five jobs, which repeated its
   steps. It passes `CARGO_HOME` to the container itself. The cache keys are the same, so no cache starts empty.
 
+### Changed (2026-12-25, the GPU packaging follows the hub)
+
+- Six steps of `linux-nvidia-gpu.yml` and `linux-x64-amd-gpu.yml` called ANTfrastructure's GPU actions at a commit of
+  31 October and missed every later fix. They now call them at `develop`, as all other steps do.
+
 ### Added (2026-12-24, choose what the model runs on)
 
 - **Each graphics card is a device of its own.** `inference_devices()` lists the plain name for the default card and
