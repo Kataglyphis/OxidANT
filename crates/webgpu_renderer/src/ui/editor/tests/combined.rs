@@ -54,7 +54,7 @@ fn the_render_menu_holds_the_raster_paths_and_the_frustum_culling_switch() {
 #[test]
 fn the_renderer_tab_switches_the_raster_path_and_frustum_culling_together() {
     // Tall enough for the culling sections below POST.
-    let mut studio = Harness::new((1600.0, 2000.0), 1.0);
+    let mut studio = Harness::new((1600.0, 2400.0), 1.0);
     studio.editor.select(SceneObject::Renderer);
     studio.frame(Vec::new());
     click_text(&mut studio, "Deferred");

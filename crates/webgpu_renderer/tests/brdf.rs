@@ -178,10 +178,19 @@ fn the_energy_fit_runs_once_per_shading_point() {
         let fits = callers(wgsl, "ggx_energy_0");
         assert_eq!(
             fits,
-            [("layers_toward_0", 2)],
-            "the surface's and its coat's"
+            [("coat_toward_0", 1), ("layers_toward_0", 1)],
+            "the coat's and the surface's"
         );
     }
+    assert_eq!(
+        callers(FORWARD_WGSL, "coat_toward_0"),
+        [("layers_toward_0", 1)]
+    );
+    assert_eq!(
+        callers(TRACED_WGSL, "coat_toward_0"),
+        [("emission_towards_0", 1), ("layers_toward_0", 1)],
+        "traced.wgsl: and once on the lamp that a surface asks for light"
+    );
     assert_eq!(
         callers(TRACED_WGSL, "layers_toward_0"),
         [("trace_path_0", 1), ("ray_traced_light_0", 1)],
