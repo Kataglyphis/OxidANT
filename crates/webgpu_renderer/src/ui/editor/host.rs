@@ -666,6 +666,15 @@ pub(super) mod tests {
         edits
     }
 
+    fn changed_fog() -> FogSettings {
+        FogSettings {
+            enabled: true,
+            density: 0.7,
+            height: 0.5,
+            glow: 0.1,
+        }
+    }
+
     /// Every field away from its default, written as a literal so a new field must join it.
     pub(in crate::ui::editor) fn changed_settings() -> RendererSettings {
         let defaults = RendererSettings::default();
@@ -705,12 +714,7 @@ pub(super) mod tests {
                 haze: 3.0,
                 distance: 20.0,
             },
-            fog: FogSettings {
-                enabled: true,
-                density: 0.7,
-                height: 0.5,
-                glow: 0.1,
-            },
+            fog: changed_fog(),
             model_transform: ModelTransform {
                 position: glam::Vec3::X,
                 rotation_deg: glam::Vec3::new(0.0, 90.0, 0.0),
