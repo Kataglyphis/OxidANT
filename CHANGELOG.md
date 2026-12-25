@@ -91,6 +91,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - A second build of one version would install beside the first, with two entries in Add/Remove Programs. The MSI removes
   the first one now, as OmniAccelerANT's installers do.
 
+### Fixed (2026-12-25, `renovate.json` names who opens the pull requests)
+
+- Its note said that the Renovate App is not installed here. The App opens the pull requests, and the local CLI reads
+  the same file. No setting changed.
+
 ### Added (2026-12-24, choose what the model runs on)
 
 - **Each graphics card is a device of its own.** `inference_devices()` lists the plain name for the default card and
