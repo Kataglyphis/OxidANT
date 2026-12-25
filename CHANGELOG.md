@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-25, an instance without a finite inverse)
+
+- A shared mesh no longer stands at a place whose inverse overflows, such as a tiny copy very far away. Vulkan refuses
+  such an instance. The mesh is copied there instead, as at a place without an inverse.
+
 ### Fixed (2026-12-25, the nightly's coverage step)
 
 - `cxx_bridge` was at 99.6 % of its 100 % floor since 2026-12-24: the sky bake's answer after a panic had no test. It is
