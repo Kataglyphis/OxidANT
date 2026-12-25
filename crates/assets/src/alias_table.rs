@@ -49,20 +49,7 @@ pub fn alias_table(weights: &[f32]) -> Vec<AliasSlot> {
             small.push(over);
         }
     }
-    // Rounding can leave a slot of no weight without a partner: it hands its draws to one that has some.
-    let heaviest = (0..slots.len()).fold(0, |best, i| {
-        if slots[i].share > slots[best].share {
-            i
-        } else {
-            best
-        }
-    });
-    for under in small {
-        if slots[under].share <= 0.0 {
-            slots[under].keep = 0.0;
-            slots[under].alias = heaviest as u32;
-        }
-    }
+    // Slots left over keep their draws: in f64 rounding leaves only shares next to 1 here, never a slot of no weight.
     slots
 }
 
@@ -132,6 +119,24 @@ mod tests {
         assert_eq!(drawn(&alias_table(&[f32::MAX; 3])), [1.0; 3]);
         let tiny = f32::from_bits(1);
         assert_eq!(drawn(&alias_table(&[tiny, 0.0, tiny])), [1.5, 0.0, 1.5]);
+    }
+
+    /// In f32 each faint weight would round off the bright one's remainder, and those without a weight get draws.
+    #[test]
+    fn one_bright_cell_among_a_whole_skys_faint_ones_leaves_the_black_ones_undrawn() {
+        let mut weights = vec![3.7e-8_f32; 24_576];
+        weights[..4].fill(0.0);
+        weights[4] = 1.0;
+        let drawn = drawn(&alias_table(&weights));
+        assert_eq!(drawn[..4], [0.0; 4]);
+        let total: f64 = weights.iter().map(|&w| f64::from(w)).sum();
+        for (drawn, &weight) in drawn.iter().zip(&weights) {
+            let share = f64::from(weight) * weights.len() as f64 / total;
+            assert!(
+                (drawn - share).abs() <= 1e-6 * share.max(1.0),
+                "{drawn}, not {share}"
+            );
+        }
     }
 
     fn weight() -> impl Strategy<Value = f32> {
