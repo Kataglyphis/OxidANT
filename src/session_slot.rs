@@ -302,6 +302,21 @@ mod tests {
     }
 
     #[test]
+    fn a_look_sees_a_running_session_and_neither_an_ended_one_nor_an_empty_slot() {
+        let slot = SessionSlot::new();
+        assert!(matches!(slot.peek(|_| ()), Peek::Idle), "empty");
+        for finished in [false, true] {
+            let (session, handles) = slow(finished);
+            handles.release.send(()).unwrap();
+            slot.start(|| Ok(session)).unwrap();
+            let seen = slot.peek(|session| session.finished);
+            assert_eq!(matches!(seen, Peek::Live(false)), !finished);
+            assert_eq!(matches!(seen, Peek::Idle), finished);
+            slot.stop();
+        }
+    }
+
+    #[test]
     fn a_stop_while_the_model_loads_returns_at_once_and_ends_the_new_session() {
         let slot = Arc::new(SessionSlot::new());
         let (session, handles) = slow(false);

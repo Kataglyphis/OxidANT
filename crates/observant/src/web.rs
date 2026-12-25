@@ -1428,6 +1428,19 @@ mod tests {
     }
 
     #[test]
+    fn only_a_post_that_acts_is_kept_to_the_page_itself() {
+        for path in [
+            SETTINGS_PATH,
+            ask::ASK_PATH,
+            ask::ASK_APPROVE_PATH,
+            ask::SUMMARY_PATH,
+        ] {
+            assert!(acting_post(path), "{path}");
+        }
+        assert!(!acting_post(HEALTHZ_PATH) && !acting_post("/"));
+    }
+
+    #[test]
     fn only_the_cat_cams_own_page_may_act() {
         let none: &[String] = &[];
         // The page itself, under an IP, a bare name or a local suffix, port and all.

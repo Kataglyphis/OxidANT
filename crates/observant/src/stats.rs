@@ -90,9 +90,7 @@ pub fn spawn(status: Arc<Status>) {
                     model_ms: status.model_ms().map(|v| round(v, 1)),
                     cpu_percent,
                     cores: thread::available_parallelism().map_or(1, |n| n.get()),
-                    rss_mb: read("/proc/self/status")
-                        .and_then(|s| rss_kb(&s))
-                        .map(|kb| round(kb as f64 / 1024.0, 1)),
+                    rss_mb: read("/proc/self/status").and_then(|s| rss_kb(&s)).map(mb),
                     load_1m: read("/proc/loadavg").and_then(|s| load_1m(&s)),
                     temperature_c: read("/sys/class/thermal/thermal_zone0/temp")
                         .and_then(|s| millidegrees(&s))
@@ -109,6 +107,11 @@ pub fn spawn(status: Arc<Status>) {
 
 fn read(path: &str) -> Option<String> {
     std::fs::read_to_string(path).ok()
+}
+
+/// The kernel's kB as MB, to one place.
+fn mb(kb: u64) -> f64 {
+    round(kb as f64 / 1024.0, 1)
 }
 
 fn round(value: f64, places: i32) -> f64 {
@@ -181,6 +184,11 @@ mod tests {
         assert_eq!(load_1m("0.13 0.20 0.25 1/412 3001\n"), Some(0.13));
         assert_eq!(millidegrees("51250\n"), Some(51.25));
         assert_eq!(millidegrees(""), None);
+    }
+
+    #[test]
+    fn memory_reads_in_mb_to_one_place() {
+        assert_eq!([mb(2048), mb(61_000)], [2.0, 59.6]);
     }
 
     #[test]
