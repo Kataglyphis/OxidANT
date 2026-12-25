@@ -6,6 +6,7 @@ use glam::{Mat4, Vec3};
 use serde::{Deserialize, Serialize};
 
 use crate::atmosphere::FarAir;
+use crate::clamp::within;
 
 /// The Density slider: the share of what stands a scene's size away that the fog hides at its base.
 pub const DENSITY_RANGE: RangeInclusive<f32> = 0.0..=0.95;
@@ -87,10 +88,6 @@ impl FogSettings {
     /// Every field in its editor range, a non-finite one at its default, as `SunSettings::sanitized`.
     pub fn sanitized(&self) -> Self {
         let defaults = Self::default();
-        let within = |value: f32, fallback: f32, range: &RangeInclusive<f32>| {
-            let finite = if value.is_finite() { value } else { fallback };
-            finite.clamp(*range.start(), *range.end())
-        };
         Self {
             enabled: self.enabled,
             density: within(self.density, defaults.density, &DENSITY_RANGE),

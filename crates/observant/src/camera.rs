@@ -677,6 +677,21 @@ mod tests {
             run_with_timeout("sh", &["-c", "echo half; exit 3"], secs(10)),
             None
         );
+        // Done with stdout, not yet ended: its answer counts once it exits, and not when it outlives the timeout.
+        assert_eq!(
+            run_with_timeout("sh", &["-c", "echo late; exec >&-; sleep 0.3"], secs(10)).as_deref(),
+            Some("late\n")
+        );
+        let started = Instant::now();
+        assert_eq!(
+            run_with_timeout(
+                "sh",
+                &["-c", "echo stuck; exec >&-; sleep 30"],
+                Duration::from_millis(500)
+            ),
+            None
+        );
+        assert!(started.elapsed() < secs(10), "waited for the stuck probe");
         // Through sh: under the riscv64 lane's QEMU a bare `sleep` exits at once instead of hanging.
         let hang = run_with_timeout("sh", &["-c", "sleep 5"], Duration::from_millis(200));
         assert_eq!(hang, None);

@@ -382,8 +382,10 @@ impl Provider {
     /// The plugin registration name the process's ONNX Runtime must know before GenAI appends this provider.
     pub fn plugin(self) -> Option<&'static str> {
         match self {
+            // GenAI's "cuda" takes the registered plugin; unregistered, it asks the module for the old bridge, which it lacks.
+            Self::Cuda => Some("CUDAExecutionProvider"),
             Self::MigraphX => Some("MIGraphX"),
-            Self::Cpu | Self::Cuda | Self::DirectMl => None,
+            Self::Cpu | Self::DirectMl => None,
         }
     }
 }
@@ -1161,6 +1163,7 @@ impl GenaiGenerator {
                 thinking_chars: 0,
                 thinking: String::new(),
                 tool_calls: Vec::new(),
+                server_reason: None,
             },
             start,
             first: start,
@@ -1598,6 +1601,7 @@ mod tests {
             thinking_chars: 0,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         };
         hold.finish(&mut |t| shown.push_str(t), &mut result);
         assert_eq!(shown, "Reading.\n");
@@ -1672,7 +1676,9 @@ mod tests {
         assert_eq!(Provider::MigraphX.name(), Some(c"MIGraphX"));
         assert_eq!(Provider::MigraphX.plugin(), Some("MIGraphX"));
         assert_eq!(Provider::MigraphX.options(), [(c"device_id", c"0")]);
-        for provider in [Provider::Cpu, Provider::Cuda, Provider::DirectMl] {
+        assert_eq!(Provider::Cuda.plugin(), Some("CUDAExecutionProvider"));
+        assert!(Provider::Cuda.options().is_empty());
+        for provider in [Provider::Cpu, Provider::DirectMl] {
             assert_eq!(provider.plugin(), None, "{provider:?}");
             assert!(provider.options().is_empty(), "{provider:?}");
         }
@@ -1681,19 +1687,21 @@ mod tests {
     #[test]
     fn a_plugin_provider_is_registered_first_and_a_missing_module_refuses_it() {
         fn missing(name: &str) -> Result<(), String> {
-            Err(format!("{name} has no module libmigraphx-ep.so"))
+            Err(format!("{name} has no module"))
         }
         fn registers(name: &str) -> Result<(), String> {
-            assert_eq!(name, "MIGraphX");
+            assert!(["MIGraphX", "CUDAExecutionProvider"].contains(&name));
             Ok(())
         }
-        let refused = register_plugin(Provider::MigraphX, Some(missing)).unwrap_err();
-        assert!(
-            matches!(&refused, TextError::ProviderUnavailable(d) if d.contains("has no module")),
-            "{refused}"
-        );
-        register_plugin(Provider::MigraphX, Some(registers)).unwrap();
-        for provider in [Provider::Cpu, Provider::Cuda, Provider::DirectMl] {
+        for provider in [Provider::MigraphX, Provider::Cuda] {
+            let refused = register_plugin(provider, Some(missing)).unwrap_err();
+            assert!(
+                matches!(&refused, TextError::ProviderUnavailable(d) if d.contains("has no module")),
+                "{refused}"
+            );
+            register_plugin(provider, Some(registers)).unwrap();
+        }
+        for provider in [Provider::Cpu, Provider::DirectMl] {
             register_plugin(provider, Some(missing)).unwrap();
         }
     }

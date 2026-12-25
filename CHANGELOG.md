@@ -13,6 +13,91 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-25, the nightly's coverage step)
+
+- `cxx_bridge` was at 99.6 % of its 100 % floor since 2026-12-24: the sky bake's answer after a panic had no test. It is
+  the type's default now, with a test.
+- Eleven coverage floors rise to just under what x86_64 and arm64 measure, such as `src` from 65 to 76 % and
+  `crates/media` from 72 to 82 %. They had fallen up to 13 points behind.
+
+### Tests (2026-12-25, what nothing noticed)
+
+- The weekly mutation run listed 84 changes to ObservANT and the session slot that no test noticed. 20 have a test now,
+  and `docs/testing.md` names the reason for each of the other 64.
+- The one that mattered: the privacy filter could have used blocks a quarter as wide, and shown the room, unseen. The
+  filter was right, but nothing held its block size.
+- The `capture` group also runs the recorded scenarios.
+- A packaged ObservANT whose first answer panics replies 502, answers the next question and keeps streaming at 30
+  pictures per second, in the same process. Tried by hand with a build that panics once.
+
+### Added (2026-12-25, the AI cores of a SpacemiT K3)
+
+- `KATAGLYPHIS_ORT_DEVICE=spacemit` runs a model on a K3's AI cores through SpacemiT's plugin, on riscv64 Linux.
+  ObservANT's `device` takes the name too. `auto` never picks it. `GET /devices` lists it as an `npu`.
+- Not run on a K3 yet: the image with the plugin is not published.
+
+### Changed (2026-12-25, the web demo's site has one build)
+
+- **`scripts/linux/webgpu-demo-site.sh` builds the whole site of the web demo**: the locked module, the notices of its
+  fonts and crates, the Colosseum and the sky with their licence texts, and the page last. BeschleunigerBallett's docs
+  build made that site a second time, without `--locked`. With its next pin it publishes this one.
+- The module is published after `wasm-opt -Oz`, so a visitor downloads less. Its 12 MiB limit came here from
+  BeschleunigerBallett and weighs the published file.
+- The browser check opens that same site. A missing sky fails it now, online and offline. It was let pass before.
+- `resources/scenes/scenes.lock` names the sky too, and `fetch-models.sh --scenes` fetches it with the two Colosseums
+  (0.6 MB more).
+
+### Changed (2026-12-25, one settings clamp and one cancelled result)
+
+- `render_core`'s settings share one clamp (`clamp.rs`), and `GenerationResult::cancelled()` is the result of a run that
+  was cancelled before its first word. Each had copies. No setting and no answer changes.
+
+### Changed (2026-12-25, one ring for the renderer's readbacks)
+
+- **A GPU buffer that cannot be read back no longer stops the renderer.** Both occlusion cullings and the GPU timings
+  panicked there. They now keep their last value, as the exposure and the draw counts already did.
+- `render/readback_ring.rs` holds the states of a mapped buffer once, for all five passes. The two cullings and the
+  timings each had a copy.
+
+### Changed (2026-12-25, a package names its own device)
+
+- **`KATAGLYPHIS_PACKAGE_ORT_DEVICE` at build time names the device of a package with one provider, such as `cuda`.** It
+  replaces the default of `KATAGLYPHIS_ORT_DEVICE`, which then takes only this device, a card of it, `cpu` and `auto`.
+- `check_ort_device()` is new for apps: it says at the start why a package refuses the value, and loads no library.
+- A bundled model is also found in `data/resources/models` beside the exe, where a Flutter bundle on Linux keeps it.
+- OmniAccelerANT had the device rule in C++, once for Linux and once for Windows. Without the build-time value the device
+  rules stay as they were.
+
+### Changed (2026-12-25, dependency updates)
+
+- `jiff` 1.1, `minijinja` and `minijinja-contrib` 3.1, `windows` and `windows-sys` 0.101, `wasm-bindgen` 0.2.131.
+  `jiff` renamed `Zoned` to `ZonedDateTime`, and minijinja dropped its `deserialization` feature.
+- The three wasm modules still match native on ModelANT's contracts, and clippy passes for Windows.
+- Left out: `naga` 31, until `wgpu` uses it, `llguidance` 1.11, until GenAI does, and `chrono`, which nothing builds. Renovate now proposes `naga` with `wgpu`, and
+  the two minijinja crates together.
+
+### Changed (2026-12-25, oneDNN is required on x86_64)
+
+- `cpu_accelerators.rs` and `check-backend-parity.sh` fail when `dnnl` is unavailable on Linux x86_64. The image ships
+  `libdnnl.so.3` since 2026-12-23, and a lost library used to pass.
+- Measured on a Ryzen 9 5950X, one picture: CPU 30 ms, XNNPACK 76 ms, oneDNN 788 ms. `cpu` stays the default.
+
+### Fixed (2026-12-25, text runs on CUDA again)
+
+- **Text generation on `cuda` works again.** GenAI asked the CUDA module for `GetProvider`, which the plugin lacks. The host now
+  registers the plugin first, on Linux and Windows, in the app, in ObservANT and in the Python bridge.
+- Checked on an RTX 2080: OmniAccelerANT's NVIDIA package decodes the test model on the card once it carries
+  `libonnxruntime-genai-cuda.so`. Windows is not checked yet.
+
+### Fixed (2026-12-25, CUDA runs again)
+
+- **`cuda` works with the images of November 2026 and later.** Their CUDA provider is a plugin without the old
+  `GetProvider` entry, so every NVIDIA package failed on every card. `ort_plugin.rs` registers it by path, as AMD's.
+- `cuda:N` takes the card CUDA counts as N; the plugin lists the cards in the system's order.
+- Checked on an RTX 2080 with the CUDA libraries of `:latest-nvidia`: every operator ran on the card, with the CPU's boxes.
+- `check-missing-gpu-runtime.sh` demands that the package's own module was refused. Before, a machine without CUDA
+  hid the fault, because both ways fail there for the same missing library.
+
 ### Added (2026-12-25, the sky's cells for the C++ engine)
 
 - The bridge hands the C++ path tracer the cells it draws the sky by, from the same `kataglyphis_assets::sky_table`:
@@ -343,16 +428,82 @@ on 2026-09-15, verbatim. Nothing was deleted.
   public paths are the same; the 45 tests moved unchanged.
 - The weekly mutation run's `arrival` group names the new files, and `test-run-mutants.sh` fails for a file that is gone.
 
-### Changed (2026-12-24, DNNL must run on amd64)
-
-- `check-backend-parity.sh` and `cpu_accelerators.rs` fail when DNNL is unavailable on amd64 Linux, whose image ships
-  `libdnnl.so.3` since 2026-12-23. A lost library passed before. Off amd64 DNNL stays `ProviderUnavailable`.
-- `cpu_accelerators.rs` holds XNNPACK's and DNNL's boxes against the CPU provider's, by the script's limits.
-
 ### Changed (2026-12-24, ModelANT and clipboard-win)
 
 - The ModelANT pin moves to 90f3e50 and `clipboard-win` to 5.5.1, with the same licence text. `chrono` stays at 0.4.45 and
   `llguidance` at 1.10.1: the first is under RUSTSEC-2026-0543, the second must match the image's GenAI.
+
+### Changed (2026-12-25, the patched crates' folders carry no version)
+
+- **Breaking for OrchestrANT:** `third_party/tract-linalg-0.23.11` is `third_party/tract-linalg` now. OrchestrANT's
+  `native/Cargo.toml` names the folder, so every tract update broke its build. It changes the path once more, with its
+  next OxidANT pin.
+- `third_party/burn-dispatch` and `third_party/instant` follow. `PATCHED.md` holds the version, and
+  `check-cargo-patches-used.py` fails a folder that is not named for its crate.
+
+### Fixed (2026-12-25, a push to develop lets the running pins check finish)
+
+- `submodule-pins.yml` cancelled its running check on `develop` at the next push, so a commit could stay without a
+  verdict. It has the family's concurrency block now, as every other gate here.
+
+### Fixed (2026-12-25, the MSI replaces a build of its own version)
+
+- A second build of one version would install beside the first, with two entries in Add/Remove Programs. The MSI removes
+  the first one now, as OmniAccelerANT's installers do.
+
+### Fixed (2026-12-25, `renovate.json` names who opens the pull requests)
+
+- Its note said that the Renovate App is not installed here. The App opens the pull requests, and the local CLI reads
+  the same file. No setting changed.
+
+### Fixed (2026-12-25, an endpoint's thinking in the browser's agent)
+
+- **The browser's agent no longer shows an endpoint's `<think>` block as the answer**, nor sends it back with the next
+  turn. An endpoint's words go through `ReplyStream` now, as a local model's do.
+- **An agent run whose last reply has no words fails as `no_answer`** and says why, in the app and in the browser, as the
+  chat does. It ended as `done` with nothing to read. ObservANT's `/ask` is as before.
+- `agentRun(...).done` gives the last reply with its token counts, finish reason and times, so a chat page can run the
+  loop without tools. `chatGenerate` now returns the reasoning too (`thinking`), which it left out.
+- The browser's loop sent `"tool_calls": null` with every message that calls nothing, which a strict server refuses. It
+  leaves the key out now, as the native client does.
+- A stream line over 1 MiB ends a run in the browser as `stream_line_too_long`, as natively, no longer as
+  `generation_failed`.
+- A chat that offers no tools fails as `no_answer` when the model only calls one, in the app and in the browser. The app
+  showed an empty answer.
+- An empty answer names the server's own finish reason, such as `content_filter`, instead of `stop`.
+
+### Changed (2026-12-25, one ESP32 event for the app, Python and the browser)
+
+- `kataglyphis_esp32::Event` holds a board message's fields side by side. The app's `Esp32Event` and `py_bridge`'s event
+  are made from it, and neither interface changes. `kataglyphis_esp32::rules` holds the link's numbers.
+- The browser's module gives the same event: `nextFrame()` adds `event` to a frame, `disconnected(reason)` makes the last
+  one, and `linkRules()` gives the baud rate, the hello interval, the silence that ends a link and Espressif's USB vendor.
+  A page needs no copy of them. `esp32-protocol-web.mjs` compares all of it with native.
+
+### Changed (2026-12-25, one shared half for both bridges' diagnostics)
+
+- `bridge_support`'s `bridge_log_records!` maps the log records onto a bridge's own C++ type and brings the tests. Both
+  `diagnostics.rs` files had a copy. The generated C++ is the same, byte for byte.
+
+### Changed (2026-12-25, one cache action for the Linux container jobs)
+
+- `.github/actions/cargo-cache` restores, trims and saves the cargo home and sccache for five jobs, which repeated its
+  steps. It passes `CARGO_HOME` to the container itself. The cache keys are the same, so no cache starts empty.
+
+### Changed (2026-12-25, more from the hub)
+
+- `quality-report.toml`'s `[lint-gates]` table holds the lint gates' flags. The hooks, `lint-gates.yml` and
+  `run-lint-gates.sh` read them there, so they no longer have to match by hand. The refactor preview reads them too, so it
+  now checks AGENTS.md and the SHA pins as well.
+- The Pester job on Linux is the hub's. `windows-gpu-candidates.yml` installs the Python that the hub pins, and the GPU
+  lanes take the images' package name from `ci-image-ref.sh --repository`.
+- The documents no longer say that AccelerANTgine builds this repository already. Its text pilot will.
+- `.github/FUNDING.yml` is gone. GitHub shows the one in the account's public `.github` repository.
+
+### Changed (2026-12-25, the GPU packaging follows the hub)
+
+- Six steps of `linux-nvidia-gpu.yml` and `linux-x64-amd-gpu.yml` called ANTfrastructure's GPU actions at a commit of
+  31 October and missed every later fix. They now call them at `develop`, as all other steps do.
 
 ### Added (2026-12-24, choose what the model runs on)
 

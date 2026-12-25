@@ -3,9 +3,10 @@
 mod common;
 
 use common::{chat_stream, FakeServer};
-use kataglyphis_text::endpoint::{Endpoint, STREAM_LINE_LIMIT};
+use kataglyphis_text::endpoint::Endpoint;
 use kataglyphis_text::{
     CancelToken, ChatMessage, FinishReason, GenerationOptions, TextBackend, TextError,
+    STREAM_LINE_LIMIT,
 };
 
 fn endpoint(server: &FakeServer) -> Endpoint {
@@ -166,6 +167,28 @@ fn a_reply_cut_inside_its_thinking_has_no_answer_and_a_thinking_count() {
         assert!(result.thinking_chars >= "Let me count".len(), "{dialect}");
         assert_eq!(result.finish_reason, FinishReason::Length, "{dialect}");
     }
+}
+
+#[test]
+fn an_answer_that_the_server_filtered_away_names_the_servers_own_reason() {
+    let server = FakeServer::answer(
+        200,
+        "text/event-stream",
+        common::delta_stream(&[], "content_filter", 0),
+    );
+    let result = endpoint(&server)
+        .generate(
+            &[ChatMessage::user("x")],
+            &GenerationOptions::default(),
+            &CancelToken::default(),
+            &mut |_| {},
+        )
+        .unwrap();
+    assert_eq!(result.finish_reason, FinishReason::Stop);
+    assert_eq!(
+        result.no_answer("knob").as_deref(),
+        Some("the model gave no answer (finish_reason content_filter)")
+    );
 }
 
 #[test]

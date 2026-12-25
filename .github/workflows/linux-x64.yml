@@ -43,23 +43,9 @@ jobs:
     name: Pester suites on Linux (scripts/windows/tests)
     # A PR runs the same suites on windows-2025 in lint-gates.yml, so this run waits for nightly.
     if: github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/develop')
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # The suites import the hub's modules.
-          submodules: true
-
+    uses: Kataglyphis/ANTfrastructure/.github/workflows/cmake-product-pester.yml@develop
+    with:
+      runs-on: ubuntu-26.04
+      timeout-minutes: 10
       # ThirdPartyLicenses.Tests.ps1 runs `python`.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15'
-
-      - name: Run scripts/windows/tests under the hub's Pester
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-pester-suite@develop
-        with:
-          path: scripts/windows/tests
+      pinned-python: true
