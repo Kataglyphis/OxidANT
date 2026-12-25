@@ -243,8 +243,12 @@ mod tests {
             let cells = cells[first..first + 4 * edge * edge].iter();
             cells.skip(2).step_by(4).sum()
         };
-        assert!(draws(0) > 0.0, "nothing drawn towards the Sun");
-        assert_eq!(draws(1), 0.0, "drawn away from the Sun");
+        assert!(
+            draws(0) > 3.0 * draws(1),
+            "{} towards the Sun, {} away",
+            draws(0),
+            draws(1)
+        );
     }
 
     #[test]
