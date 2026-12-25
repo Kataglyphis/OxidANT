@@ -327,10 +327,10 @@ fn a_lamp_of_glass_sends_what_a_bounce_finds() {
 #[test]
 fn lamps_changed_in_the_editor_send_what_a_bounce_finds() {
     let place = |x: f32| Mat4::from_translation(Vec3::new(x, 0.1, 1.0));
-    let lamps = vec![
-        placed(lamp(0.8, GLOW), place(1.3)),
-        placed(lamp(0.8, [0.0; 3]), place(-1.3)),
-    ];
+    let mut dark = placed(lamp(0.8, [0.0; 3]), place(-1.3));
+    // Else it would share the card's material.
+    dark.material.roughness_factor = 0.6;
+    let lamps = vec![placed(lamp(0.8, GLOW), place(1.3)), dark];
     let Some(mut rig) = lit_card(white(0.5), lamps) else {
         return;
     };
@@ -415,7 +415,7 @@ fn nothing_changes_where_the_draws_have_no_part() {
     let place = Mat4::from_translation(ASIDE);
     let mut sign = placed(lamp(0.8, GLOW), place);
     sign.material.unlit = true;
-    let Some(mut rig) = head_on(vec![card(white(0.5)), sign], vec![light.clone()]) else {
+    let Some(mut rig) = head_on(vec![card(white(0.5)), sign], vec![light]) else {
         return;
     };
     assert_unmoved(&mut rig, "an unlit sign");
