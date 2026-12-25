@@ -47,6 +47,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   Without ambient occlusion and bloom, the ray tracer's textured floor is raster's.
 - The path tracer reads a quarter of a pixel, and after a rough bounce a part of the lobe. Fine textures seen by a bounce
   need fewer samples. A mirror still shows what it reflects sharply.
+- The shaders work out the level and up to 16 points along the footprint themselves (`cone_taps`). A sampler's answer to
+  given gradients depends on the driver: llvmpipe ignores them and blurred a wall seen from the front.
 
 ### Added (2026-12-24, preferences)
 

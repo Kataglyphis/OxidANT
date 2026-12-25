@@ -294,7 +294,9 @@ in the near plane. It aims at the pinhole ray's point on the focus plane. Only w
 
 `shaders/common/ray_cone.slang` tells a ray which mip level to read, as raster's derivatives tell a pixel. A `RayCone` has
 a width where its ray starts and grows by `spread` a metre. `camera_cone` takes both from the neighbour pixel's ray.
-`cone_footprint` lays the cone on the hit triangle, and the sampler reads the texture over that ellipse. The ray tracer's
+`cone_footprint` lays the cone on the hit triangle as an ellipse. `cone_taps` works out what a 16x anisotropic sampler reads
+over it: the level of its short axis, and up to 16 points along the long one. The shader reads them itself, because a
+sampler's answer to given gradients depends on the driver. llvmpipe takes them from the pixels beside instead. The ray tracer's
 cone is a pixel wide, or less where temporal anti-aliasing fills a larger picture. The path tracer's is a quarter of a
 pixel (`PATH_PIXEL_SHARE`), since its samples blur the pixel themselves. `bounced_cone` widens it by an eighth of the disk
 that the bounce's density stands for (`PATH_LOBE_SHARE`): a mirror's reflection stays sharp, a rough wall reads small

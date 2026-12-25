@@ -1,11 +1,13 @@
 """The reference model of common/ray_cone.slang."""
+import math
 from dataclasses import dataclass
 
-from shader_model import PI, Real, Vec, cross, dot, rmax, sqrt, visit
+from shader_model import PI, Real, Vec, below, cross, dot, rmax, rmin, sqrt, visit
 from shader_model_clouds import abs_
 
 LOBE_SHARE = 0.125
 MIN_COSINE = 0.01
+MAX_TAPS = 16
 
 
 @dataclass
@@ -73,3 +75,29 @@ def cone_footprint(cone: Cone, t: Real, direction: Vec, triangle: Triangle) -> t
         visit("edge-on")
     along = cross(across, normal) * (1.0 / rmax(cosine, MIN_COSINE))
     return uv_step(across, triangle), uv_step(along, triangle)
+
+
+@dataclass
+class Taps:
+    first: Vec
+    step: Vec
+    level: Real
+    count: int
+
+
+def cone_taps(across: Vec, along: Vec, texels: Vec) -> Taps:
+    """The short axis gives the level; the points along the long one lie that far apart, give or take a half."""
+    wide, long = length(across * texels), length(along * texels)
+    longest, shortest = rmax(wide, long), rmin(wide, long)
+    width = rmax(rmax(shortest, longest / MAX_TAPS), 1.0)
+    if width.v == 1.0:
+        visit("within a texel")
+    if longest.v > shortest.v * MAX_TAPS:
+        visit("more than the most points")
+    ratio = (longest / width).v
+    below(ratio % 1.0, 0.5, "tap count")
+    count = max(math.floor(ratio + 0.5), 1)
+    step = Vec(0.0, 0.0)
+    if count > 1:
+        step = (across if below(long, wide, "long axis") else along) * (1.0 / count)
+    return Taps(step * (0.5 - 0.5 * count), step, Real(math.log2(width.v)), count)
