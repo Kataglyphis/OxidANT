@@ -67,7 +67,7 @@ KATAGLYPHIS_ORT_DEVICE=cuda cargo run -p kataglyphis_cli -- gui --backend vulkan
 ```
 
 CUDA first runs one kernel on the card. On a card the images' ONNX Runtime has no kernel for
-(an RTX 20xx today), `cuda` fails naming the card and its compute capability, and `auto` moves on,
+(an RTX 20xx today), `cuda` fails and names the card and its compute capability. `auto` moves on,
 to the CPU in the end. An NVIDIA package defaults to `cuda`, so such a card sets `cpu` or `auto`.
 `auto` tries DirectML on Windows, CUDA then MIGraphX on Linux, then the CPU.
 
@@ -162,10 +162,10 @@ GPU inference notes:
   the paths tried or ONNX Runtime's reason. Before the registration four bytes are copied to the
   GPU in a child process; the load fails with `ProviderUnavailable` if that takes over
   30 seconds, as it does under WSL on an RX 9070 XT. Not run on a card yet: [BACKLOG.md](../BACKLOG.md).
-- `spacemit` runs a model on the AI cores of a SpacemiT K3 through SpacemiT's plugin. The module comes from
-  `$ORT_SPACEMIT_EP_ROOT/lib` (the hub's riscv64 image) or lies beside ONNX Runtime, with `libspacemit_core.so.2` and
-  `libspert.so.1` in the same folder. `auto` never picks it: name it. ONNX Runtime's own pool then has one thread
-  that does not spin, because the plugin brings its workers, so `KATAGLYPHIS_ORT_THREADS` has no effect.
+- `spacemit` runs a model on the AI cores of a SpacemiT K3, through SpacemiT's plugin. The module comes from
+  `$ORT_SPACEMIT_EP_ROOT/lib`, which the hub's riscv64 image has, or lies beside ONNX Runtime. Its folder also needs
+  `libspacemit_core.so.2` and `libspert.so.1`. `auto` never picks it. The plugin brings its own workers. So
+  ONNX Runtime's pool has one thread, and `KATAGLYPHIS_ORT_THREADS` has no effect.
 - These options select an execution provider; they do not install its libraries.
   The current CPU packages do not include the GPU runtime closure.
 - `auto` tries CUDA, then MIGraphX on Linux or DirectML on Windows, and falls back
