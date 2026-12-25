@@ -12,6 +12,7 @@ const SHADERS: &[(&str, &str)] = &[
         "debug_lines",
         include_str!("../src/shaders/debug_lines.wgsl"),
     ),
+    ("outline", include_str!("../src/shaders/outline.wgsl")),
     (
         "hdr_present",
         include_str!("../src/shaders/hdr_present.wgsl"),

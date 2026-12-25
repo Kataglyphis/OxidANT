@@ -122,12 +122,12 @@ fn line_pipeline(
 impl ForwardRenderer {
     /// The view this frame culls with: `camera`, unless the lines hold an earlier one.
     pub(super) fn culling_view(&mut self, camera: Mat4) -> Mat4 {
-        self.lines.culling.of_frame(self.debug_lines, camera)
+        self.aids.lines.culling.of_frame(self.debug_lines, camera)
     }
 
     /// Lays the lines a raster frame draws; after the cascades are fitted and the lights placed.
     pub(super) fn prepare_debug_lines(&mut self, gpu: &GpuContext, view: &FrameView) {
-        self.lines.count = 0;
+        self.aids.lines.count = 0;
         if !self.debug_lines.any() || self.drawn_mode().is_traced() {
             return;
         }
@@ -153,7 +153,7 @@ impl ForwardRenderer {
         }
         let bytes: &[u8] = bytemuck::cast_slice(&vertices);
         let size = bytes.len() as u64;
-        let lines = &mut self.lines;
+        let lines = &mut self.aids.lines;
         let buffer = lines.vertices.take().filter(|buffer| buffer.size() >= size);
         let buffer =
             buffer.unwrap_or_else(|| buffer_desc::vertex_dst(&gpu.device, "debug_lines", size));
@@ -176,12 +176,12 @@ impl ForwardRenderer {
     /// The lines the last frame drew, for the tests of when there are none.
     #[doc(hidden)]
     pub fn debug_line_count(&self) -> u32 {
-        self.lines.count / 2
+        self.aids.lines.count / 2
     }
 
     /// This frame's lines, last in the scene's pass: before the scene whole, behind it faint.
     pub(super) fn draw_debug_lines(&self, pass: &mut wgpu::RenderPass<'_>, samples: u32) {
-        let lines = &self.lines;
+        let lines = &self.aids.lines;
         let (Some(pipelines), Some(vertices)) = (&lines.pipelines, &lines.vertices) else {
             return;
         };

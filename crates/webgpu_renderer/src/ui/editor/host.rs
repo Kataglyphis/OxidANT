@@ -1,6 +1,7 @@
 //! What the host hands the editor each frame, all plain data, so the editor runs and tests without a GPU.
 
 use glam::Vec4;
+use kataglyphis_assets::edits::{EditableScene, SceneEdits};
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 use kataglyphis_render_core::debug_lines::LineSets;
 use kataglyphis_render_core::debug_view::DebugView;
@@ -57,6 +58,8 @@ pub struct RendererSettings {
     pub atmosphere: AtmosphereSettings,
     pub fog: FogSettings,
     pub model_transform: ModelTransform,
+    /// The values in place of the file's, for [`SceneStatus::editable`]'s materials and lights.
+    pub scene_edits: SceneEdits,
     pub playback: Playback,
     pub raster_path: RasterPath,
     pub debug_view: DebugView,
@@ -102,6 +105,7 @@ impl Default for RendererSettings {
             atmosphere: AtmosphereSettings::default(),
             fog: FogSettings::default(),
             model_transform: ModelTransform::default(),
+            scene_edits: SceneEdits::default(),
             playback: Playback::default(),
             raster_path: RasterPath::Forward,
             debug_view: DebugView::Off,
@@ -144,6 +148,7 @@ impl RendererSettings {
             atmosphere: renderer.atmosphere,
             fog: renderer.fog,
             model_transform: renderer.model_transform,
+            scene_edits: renderer.scene_edits.clone(),
             playback: renderer.playback,
             raster_path: renderer.raster_path,
             debug_view: renderer.debug_view,
@@ -183,6 +188,7 @@ impl RendererSettings {
         renderer.atmosphere = self.atmosphere;
         renderer.fog = self.fog;
         renderer.model_transform = self.model_transform;
+        renderer.scene_edits.clone_from(&self.scene_edits);
         renderer.playback = self.playback;
         renderer.raster_path = self.raster_path;
         renderer.debug_view = self.debug_view;
@@ -336,6 +342,8 @@ pub struct SceneStatus<'a> {
     /// The camera flies through them.
     pub flying: bool,
     pub picked: Option<PickedPart>,
+    /// The materials and lights the inspector edits, as the file has them.
+    pub editable: &'a EditableScene,
     /// There is a step of the settings to take back, and one to take again.
     pub can_undo: bool,
     pub can_redo: bool,
@@ -345,6 +353,7 @@ impl SceneStatus<'static> {
     /// No library, nothing loaded or loading.
     pub fn empty() -> Self {
         static EMPTY: ModelLibrary = ModelLibrary::empty();
+        static NOTHING: EditableScene = EditableScene::empty();
         Self {
             library: &EMPTY,
             loaded: None,
@@ -354,6 +363,7 @@ impl SceneStatus<'static> {
             views: &[],
             flying: false,
             picked: None,
+            editable: &NOTHING,
             can_undo: false,
             can_redo: false,
         }
@@ -617,6 +627,19 @@ mod tests {
         }
     }
 
+    /// A scene of one material, made rough.
+    fn changed_scene() -> SceneEdits {
+        let scene = EditableScene::of(&crate::scene::CpuScene {
+            primitives: vec![crate::ui::editor::tests::part_of(Default::default())],
+            ..Default::default()
+        });
+        let mut edits = SceneEdits::default();
+        let mut values = scene.materials[0].file;
+        values.roughness = 0.25;
+        edits.set_material(&scene, 0, &values);
+        edits
+    }
+
     /// Every field away from its default, written as a literal so a new field must join it.
     fn changed_settings() -> RendererSettings {
         let defaults = RendererSettings::default();
@@ -655,6 +678,7 @@ mod tests {
                 position: glam::Vec3::X,
                 rotation_deg: glam::Vec3::new(0.0, 90.0, 0.0),
             },
+            scene_edits: changed_scene(),
             playback: Playback {
                 clip: 1,
                 playing: false,
@@ -717,6 +741,7 @@ mod tests {
             atmosphere,
             fog,
             model_transform,
+            scene_edits,
             playback,
             raster_path,
             debug_view,
@@ -761,6 +786,7 @@ mod tests {
         settings.apply(&mut renderer, &mut gpu);
         assert_eq!(renderer.shadows, settings.shadows);
         assert_eq!(renderer.model_transform, settings.model_transform);
+        assert_eq!(renderer.scene_edits, settings.scene_edits);
         assert_eq!(renderer.playback, settings.playback);
         assert_eq!(renderer.clouds, settings.clouds);
         assert_eq!(renderer.render_mode, settings.render_mode);

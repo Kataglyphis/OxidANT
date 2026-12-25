@@ -1,9 +1,10 @@
-//! The Model tab: the C++ transform rows over the loaded scene, its clips, then its source.
+//! The Model tab: the C++ transform rows over the loaded scene, the picked part's material, its lights, clips and source.
 
 use egui::{vec2, Button, Label, RichText, Ui};
 use glam::Vec3;
 
 use super::super::EditorContext;
+use super::{lights, material};
 use crate::render::model_transform::ModelTransform;
 use crate::render::playback::SPEED_RANGE;
 use crate::ui::palette as pal;
@@ -12,7 +13,8 @@ use crate::ui::widgets::{
     FillSlider, RowSpec,
 };
 
-pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>) {
+/// `light` is the row of the lights that is open.
+pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>, light: &mut usize) {
     let transform = &mut cx.settings.model_transform;
     enabled_ui(ui, cx.model.is_some(), |ui| {
         let unbounded = f32::NEG_INFINITY..=f32::INFINITY;
@@ -31,6 +33,8 @@ pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             *transform = ModelTransform::default();
         }
     });
+    material::show(ui, cx);
+    lights::show(ui, cx, light);
     animation(ui, cx);
     section_header(ui, "SOURCE", None);
     match cx.model {

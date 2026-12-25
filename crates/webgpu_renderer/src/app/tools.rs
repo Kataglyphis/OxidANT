@@ -7,9 +7,13 @@ use kataglyphis_render_core::ray::Ray;
 use kataglyphis_render_core::scene_tools::PickedPart;
 
 use super::StudioApp;
-use crate::render::forward::ForwardRenderer;
+use crate::render::forward::{ForwardRenderer, OutlinedPart};
 use crate::scene::CpuScene;
 use crate::ui::editor::RendererSettings;
+use crate::ui::palette as pal;
+
+/// The outline's width, in points.
+const OUTLINE_WIDTH: f32 = 2.0;
 
 /// What the tools know of the scene on screen.
 #[derive(Default)]
@@ -44,6 +48,25 @@ impl SceneTools {
     fn corners(&self, picked: Picked, renderer: &ForwardRenderer) -> Option<[Vec3; 8]> {
         let pose = renderer.pick_pose(picked.part);
         self.parts.corners(picked.part, picked.instance, &pose)
+    }
+
+    /// The line round the picked part, for a picture of `format` at `pixels_per_point`.
+    pub(super) fn outlined(
+        &self,
+        format: wgpu::TextureFormat,
+        pixels_per_point: f32,
+    ) -> Option<OutlinedPart> {
+        let (picked, _) = self.picked?;
+        Some(OutlinedPart {
+            part: picked.part,
+            instance: picked.instance,
+            width: OUTLINE_WIDTH * pixels_per_point,
+            color: if format.is_srgb() {
+                egui::Rgba::from(pal::ACCENT).to_array()
+            } else {
+                pal::ACCENT.to_normalized_gamma_f32()
+            },
+        })
     }
 
     /// The picked part where the last frame drew it.
@@ -149,5 +172,85 @@ mod tests {
         assert_eq!(app.renderer.bloom_strength, 1.25);
         app.act(vec![EditorAction::Redo]);
         assert_eq!(app.renderer.model_transform.position.x, 3.0);
+    }
+    /// The pixels that `a` and `b` have apart.
+    fn apart(a: &[u8], b: &[u8]) -> usize {
+        let pairs = a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0);
+        pairs.filter(|(a, b)| a != b).count()
+    }
+
+    #[test]
+    fn the_editor_shows_the_picked_parts_outline_and_no_shot_does() {
+        let Some(mut app) = studio() else {
+            return;
+        };
+        // The profiler prints new times each frame.
+        app.editor_mut().set_visible(false);
+        app.renderer.dither = false;
+        let still = frame(0.0, Vec::new());
+        let screen = |app: &mut StudioApp| {
+            let (pixels, _) = app.render_offscreen(&still).expect("renders");
+            pixels
+        };
+        let shot = |app: &mut StudioApp| {
+            let camera = app.camera.clone();
+            app.renderer
+                .render_shot(&app.gpu, (200, 120), &camera)
+                .expect("renders")
+        };
+        screen(&mut app);
+        let plain = (screen(&mut app), shot(&mut app));
+        let ray = ray(&app, Vec2::ZERO);
+        app.act(vec![EditorAction::Pick(ray)]);
+        let picked = (screen(&mut app), shot(&mut app));
+        assert_eq!(apart(&plain.1, &picked.1), 0, "F12's picture");
+        assert_eq!(apart(&plain.0, &picked.0), 0, "F1 hides it");
+        let accent = |app: &mut StudioApp| {
+            let accent = pal::ACCENT.to_array();
+            let pixels = screen(app);
+            let pixels = pixels.as_chunks::<4>().0.iter().enumerate();
+            let scene = pixels.filter(|(i, _)| (300..500).contains(&(i % 800)));
+            scene
+                .filter(|(_, p)| p.iter().zip(accent).all(|(&a, b)| a.abs_diff(b) <= 1))
+                .count()
+        };
+        app.editor_mut().set_visible(true);
+        let with = accent(&mut app);
+        let away = Ray {
+            origin: ray.origin,
+            toward: -ray.toward,
+        };
+        app.act(vec![EditorAction::Pick(away)]);
+        let without = accent(&mut app);
+        assert!(with > without + 100, "{with} pixels, {without} without");
+    }
+
+    #[test]
+    fn an_inspectors_edit_is_taken_back_and_made_again_and_a_load_drops_both() {
+        let Some(mut app) = studio() else {
+            return;
+        };
+        let seen = |app: &mut StudioApp| {
+            let settings = RendererSettings::of(&app.renderer, &app.gpu);
+            app.tools.history.observe(&settings.lasting(), false);
+        };
+        seen(&mut app);
+        let scene = app.renderer.editable_scene().clone();
+        let mut values = scene.materials[0].file;
+        values.metallic = 1.0 - values.metallic;
+        app.renderer.scene_edits.set_material(&scene, 0, &values);
+        let edited = app.renderer.scene_edits.clone();
+        assert!(!edited.is_empty());
+        seen(&mut app);
+        app.act(vec![EditorAction::Undo]);
+        assert!(app.renderer.scene_edits.is_empty());
+        seen(&mut app);
+        app.act(vec![EditorAction::Redo]);
+        assert_eq!(app.renderer.scene_edits, edited);
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let path = path.join("../assets/tests/assets/cube_on_plane.gltf");
+        app.load_scene(crate::load_gltf(&path).expect("the test scene loads"));
+        assert!(app.renderer.scene_edits.is_empty());
+        assert!(!app.tools.history.can_undo() && !app.tools.history.can_redo());
     }
 }

@@ -7,6 +7,7 @@ mod computed_sky;
 mod culling;
 mod debug_lines;
 mod deferred;
+mod edits;
 mod environment;
 mod fog;
 mod frame;
@@ -14,6 +15,7 @@ mod frame_graph;
 mod light_grid;
 mod main_pass;
 mod motion;
+mod outline;
 mod pick;
 mod placement;
 mod post;
@@ -37,6 +39,7 @@ mod upload;
 mod wireframe;
 
 use glam::{Mat4, Vec3, Vec4};
+use kataglyphis_assets::edits::SceneEdits;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 use kataglyphis_render_core::debug_lines::LineSets;
 use kataglyphis_render_core::debug_view::DebugView;
@@ -67,11 +70,14 @@ use culling::Culling;
 use debug_lines::DebugLines;
 use deferred::DeferredResources;
 pub use deferred::RasterPath;
+use edits::EditedScene;
 use environment::IblBinding;
 use fog::FogPass;
 use frame::FrameBinding;
 use light_grid::LightResources;
 use main_pass::MainPipelines;
+use outline::Outline;
+pub use outline::OutlinedPart;
 use post::PostChain;
 use primitive::GpuPrimitive;
 use punctual_shadow::PunctualShadowResources;
@@ -109,6 +115,15 @@ const _: () = assert!(
 pub const SHADOW_MAP_SIZE: u32 = 2048;
 pub use kataglyphis_render_core::shadow_settings::CASCADE_COUNT;
 
+/// What an editor draws of a scene beside its light; the first frame that shows one makes its pipelines.
+#[derive(Default)]
+struct EditorAids {
+    wireframe: Wireframe,
+    lines: DebugLines,
+    /// Round the picked part.
+    outline: Outline,
+}
+
 pub struct ForwardRenderer {
     /// The forward pass's four pipelines and its group 0 layout.
     main: MainPipelines,
@@ -138,10 +153,9 @@ pub struct ForwardRenderer {
     culling: Culling,
     /// The deferred path's G-buffer and pipelines, built by its first frame.
     deferred: Option<DeferredResources>,
-    /// The debug views' edges, made by the first wireframe.
-    wireframe: Wireframe,
-    /// The debug lines' pipelines, made by the first frame with a line.
-    lines: DebugLines,
+    aids: EditorAids,
+    /// What of the uploaded scene can be edited, and the edits it shows.
+    edited: EditedScene,
     primitives: Vec<GpuPrimitive>,
     scene_bounds: Option<(Vec3, Vec3)>,
     /// Those of the last upload, which the fog lies in: no animation moves them.
@@ -215,6 +229,8 @@ pub struct ForwardRenderer {
     pub debug_view: DebugView,
     /// Draws lines in the scene over its picture, read every frame; a traced frame has none.
     pub debug_lines: LineSets,
+    /// The editor's values for the uploaded scene's materials and lights; an upload drops them.
+    pub scene_edits: SceneEdits,
     /// Which frames FXAA smooths after the tonemap, read every frame.
     pub fxaa: FxaaMode,
     /// Averages the last frames, each sampled at another place in its pixels, in place of FXAA; see [`Self::temporal_runs`].
@@ -265,8 +281,8 @@ impl ForwardRenderer {
             tonemap_shaders: TonemapShaders::shipped(),
             culling: Culling::new(device),
             deferred: None,
-            wireframe: Wireframe::default(),
-            lines: DebugLines::default(),
+            aids: EditorAids::default(),
+            edited: EditedScene::default(),
             primitives: Vec::new(),
             scene_bounds: None,
             rest_bounds: None,
@@ -303,6 +319,7 @@ impl ForwardRenderer {
             raster_path: RasterPath::Forward,
             debug_view: DebugView::Off,
             debug_lines: LineSets::NONE,
+            scene_edits: SceneEdits::default(),
             fxaa: FxaaMode::default(),
             temporal: false,
             render_scale: RenderScale::default(),

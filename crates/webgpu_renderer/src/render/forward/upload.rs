@@ -1,10 +1,12 @@
 //! `upload_scene`'s per-primitive work: buffers, material textures, bind groups and LOD chains.
 
 use glam::{Mat4, Vec3};
+use kataglyphis_assets::edits::SceneEdits;
 use kataglyphis_assets::skin::RestWinding;
 use wgpu::util::DeviceExt as _;
 
 use super::animate::JOINT_MATRIX_BYTES;
+use super::edits::EditedScene;
 use super::primitive::{is_mirrored, GpuPrimitive, LodLevel, PrimMaterial, PrimUniforms};
 use super::streaming::MaterialTextures;
 use super::{ForwardRenderer, MAX_PUNCTUAL_LIGHTS};
@@ -140,8 +142,8 @@ impl ForwardRenderer {
     /// Forgets the previous scene and takes over `scene`'s bounds, lights and animation data.
     pub(super) fn reset_scene_state(&mut self, scene: &CpuScene) {
         self.primitives.clear();
-        self.wireframe.forget_scene();
-        self.lines.forget_scene();
+        self.aids.wireframe.forget_scene();
+        self.aids.lines.forget_scene();
         self.restart_temporal();
         // A cached bundle references buffers that are about to be dropped.
         self.shadow.caster_bundles = None;
@@ -152,6 +154,8 @@ impl ForwardRenderer {
         self.model_transform = ModelTransform::default();
         self.placed_root = Mat4::IDENTITY;
         self.playback = Playback::default();
+        self.scene_edits = SceneEdits::default();
+        self.edited = EditedScene::as_loaded(scene);
         let (packed, count) = pack_punctual_lights(&scene.lights);
         self.lights.punctual = packed;
         self.lights.punctual_count = count;
@@ -414,6 +418,7 @@ fn assemble_primitive(prim: &CpuPrimitive, parts: PrimitiveParts) -> GpuPrimitiv
     let material = &prim.material;
     let has_morph = !prim.morph_targets.is_empty();
     let (min, max) = parts.prim_bounds;
+    let factors = PrimMaterial::from_cpu(material);
     GpuPrimitive {
         vertex_buffer: parts.buffers.vertex,
         index_buffer: parts.buffers.index,
@@ -435,14 +440,10 @@ fn assemble_primitive(prim: &CpuPrimitive, parts: PrimitiveParts) -> GpuPrimitiv
         pre_instance_aabb: parts.prim_bounds,
         model: prim.transform,
         normal_matrix: normal_matrix_of(prim.transform),
-        material: PrimMaterial::from_cpu(material),
         double_sided: material.double_sided,
         alpha_blend: material.alpha_mode == AlphaMode::Blend,
-        // BLEND casts an opaque shadow, as the tracers do (owner 2026-11-19); a MASK below its cutoff is invisible.
-        casts_shadow: match material.alpha_mode {
-            AlphaMode::Mask(cutoff) => material.base_color[3] >= cutoff,
-            AlphaMode::Opaque | AlphaMode::Blend => true,
-        },
+        casts_shadow: factors.casts_shadow(),
+        material: factors,
         // AABB centre, not vertex centroid: `world_center` must stay one metric everywhere.
         world_center: (min + max) * 0.5,
         aabb_min: min,

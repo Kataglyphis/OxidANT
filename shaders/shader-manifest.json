@@ -65,6 +65,23 @@
       ]
     },
     {
+      "_comment": "The line round a picked part (WGSL emit).",
+      "file": "outline/outline.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "outline/outline.slang",
+      "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
       "_comment": "FXAA after the tonemap: WGSL for Rust/WebGPU; fs_main's SPIR-V is BeschleunigerBallett's, guarded here.",
       "file": "fxaa/fxaa.slang",
       "entry": "vs_main",
@@ -118,6 +135,22 @@
     {
       "file": "forward/forward.slang",
       "entry": "fs_shadow_masked",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "forward/forward.slang",
+      "entry": "fs_silhouette",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "forward/forward.slang",
+      "entry": "fs_silhouette_masked",
       "stage": "fragment",
       "targets": [
         "wgsl"
@@ -1101,6 +1134,11 @@
     {
       "src": "debug_lines/debug_lines.slang",
       "out": "debug_lines.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "outline/outline.slang",
+      "out": "outline.wgsl",
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {

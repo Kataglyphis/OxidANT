@@ -1,13 +1,14 @@
 //! One uploaded primitive: its buffers, bind groups, bounds, material, LOD chain and morph state.
 
 use glam::{Mat4, Vec3};
+use kataglyphis_assets::edits::MaterialFactors;
 use kataglyphis_assets::skin::{mirrors, RestWinding};
 use wgpu::util::DeviceExt as _;
 
 use super::upload::MaterialSlots;
 use crate::context::GpuContext;
 use crate::render::bounds::{instanced_bounds, PoseBounds};
-use crate::render::tracer::material::alpha_mode_code;
+use crate::render::tracer::material::{alpha_mode_code, flags::ALPHA_MASK};
 use crate::scene::{AlphaMode, CpuMaterial, InstanceRaw, MaterialLayers, MorphTarget, Vertex};
 
 /// True when `m` mirrors space (negative determinant), which reverses its triangles' winding.
@@ -50,7 +51,7 @@ pub(super) struct LodLevel {
     pub(super) index_count: u32,
 }
 
-/// The material parameters `PrimUniforms` carries, fixed at upload.
+/// The material parameters `PrimUniforms` carries: the file's, or what an editor put in their place.
 pub(super) struct PrimMaterial {
     base_color: [f32; 4],
     material_factors: [f32; 4],
@@ -72,29 +73,14 @@ pub(super) struct PrimMaterial {
 
 impl PrimMaterial {
     pub(super) fn from_cpu(material: &CpuMaterial) -> Self {
-        Self {
-            base_color: material.base_color,
-            material_factors: [
-                material.metallic_factor,
-                material.roughness_factor,
-                material.occlusion_strength,
-                // The flat fallback decodes 128 to about 0.004, a 0.32 degree tilt; scale 0 keeps the geometric normal, as C++ does.
-                if material.normal_texture.is_some() {
-                    material.normal_scale
-                } else {
-                    0.0
-                },
-            ],
-            emissive_factor: [
-                material.emissive_factor[0],
-                material.emissive_factor[1],
-                material.emissive_factor[2],
-                // w carries the MASK alpha cutoff; material_flags.z says whether it applies.
-                match material.alpha_mode {
-                    AlphaMode::Mask(cutoff) => cutoff,
-                    _ => 0.0,
-                },
-            ],
+        let mut prim = Self {
+            base_color: [0.0; 4],
+            material_factors: [0.0; 4],
+            // w carries the MASK alpha cutoff; material_flags.z says whether it applies.
+            emissive_factor: match material.alpha_mode {
+                AlphaMode::Mask(cutoff) => [0.0, 0.0, 0.0, cutoff],
+                AlphaMode::Opaque | AlphaMode::Blend => [0.0; 4],
+            },
             base_uv_transform: material.base_uv_transform,
             mr_uv_transform: material.mr_uv_transform,
             normal_uv_transform: material.normal_uv_transform,
@@ -103,9 +89,36 @@ impl PrimMaterial {
             uv_set_mask: material.uv_set_mask,
             unlit: material.unlit,
             alpha_mode: alpha_mode_code(material.alpha_mode),
-            dielectric: material.dielectric,
-            layers: material.layers,
-        }
+            dielectric: [0.0; 4],
+            layers: MaterialLayers::NONE,
+        };
+        let normal_mapped = material.normal_texture.is_some();
+        prim.set_factors(&MaterialFactors::of(material), normal_mapped);
+        prim
+    }
+
+    /// Takes `factors`; the textures, their transforms and the alpha mode stay the file's.
+    pub(super) fn set_factors(&mut self, factors: &MaterialFactors, normal_mapped: bool) {
+        self.base_color = factors.base_color;
+        self.material_factors = [
+            factors.metallic,
+            factors.roughness,
+            factors.occlusion_strength,
+            // The flat fallback decodes 128 to about 0.004, a 0.32 degree tilt; scale 0 keeps the geometric normal, as C++ does.
+            if normal_mapped {
+                factors.normal_scale
+            } else {
+                0.0
+            },
+        ];
+        self.emissive_factor[..3].copy_from_slice(&factors.emissive);
+        self.dielectric = factors.dielectric;
+        self.layers = factors.layers;
+    }
+
+    /// BLEND casts an opaque shadow, as the tracers do (owner 2026-11-19); a MASK below its cutoff is invisible.
+    pub(super) fn casts_shadow(&self) -> bool {
+        self.alpha_mode != ALPHA_MASK || self.base_color[3] >= self.emissive_factor[3]
     }
 }
 
@@ -236,6 +249,31 @@ impl GpuPrimitive {
         self.aabb_max = max;
         self.world_center = (min + max) * 0.5;
         replaced || before != (self.instance_count, self.mirrored_instances_from)
+    }
+
+    /// The alpha-testing group of a part that its texture's alpha cuts out, `None` for one that is drawn whole.
+    pub(super) fn cut_out_group(&self) -> Option<&wgpu::BindGroup> {
+        self.shadow_masked_bind_group
+            .as_ref()
+            .filter(|_| self.alpha_masked)
+    }
+
+    /// Where the instance buffer holds instance `index` of [`Self::placed_instances`]: the mirrored ones stand behind the rest.
+    pub(super) fn instance_slot(&self, index: usize) -> Option<u32> {
+        let placed = self.placed_instances();
+        if placed.is_empty() {
+            return (index == 0).then_some(0);
+        }
+        let mirrored = is_mirrored(placed.get(index)?);
+        let alike = placed[..index]
+            .iter()
+            .filter(|m| is_mirrored(m) == mirrored);
+        let first = if mirrored {
+            self.mirrored_instances_from
+        } else {
+            0
+        };
+        Some(first + alike.count() as u32)
     }
 
     /// The instances as drawn: the user's transforms, each placed by the Model tab's root.
