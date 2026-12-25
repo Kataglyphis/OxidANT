@@ -176,6 +176,12 @@ impl PhotoEnvironment {
         Self::with_mips(texels)
     }
 
+    /// The sun as a unit direction in the cube's frame; `None` when the sky shows none.
+    pub fn sun(&self) -> Option<Vec3> {
+        let dir = find_sun(self).dir;
+        (dir != Vec3::ZERO).then_some(dir)
+    }
+
     /// The full-size texels, face by face and row by row.
     pub fn texels(&self) -> &[Vec3] {
         &self.mips[0].texels
@@ -285,9 +291,7 @@ fn face_uv(dir: Vec3) -> (usize, f32, f32) {
 
 /// The photo's sun as a unit direction in the cube's frame; `None` when the photo shows none.
 pub fn photo_sun(faces: [&[u8]; 6], size: u32) -> Option<Vec3> {
-    let environment = PhotoEnvironment::new(faces, size)?;
-    let dir = find_sun(&environment).dir;
-    (dir != Vec3::ZERO).then_some(dir)
+    PhotoEnvironment::new(faces, size)?.sun()
 }
 
 /// The yaw about +Y, in radians, that puts the photo's sun under `light_towards`.
