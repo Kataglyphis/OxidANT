@@ -34,7 +34,7 @@ criterion = { workspace = true }
 # Only the examples set up logging; the library leaves that to its host.
 env_logger = { workspace = true }
 # WGSL -> SPIR-V / GLSL for the C++ Vulkan engine, HLSL and MSL as Direct3D 12 and Metal get them.
-naga = { version = "30", features = ["wgsl-in", "spv-out", "glsl-out", "hlsl-out", "msl-out"] }
+naga = { version = "31", features = ["wgsl-in", "spv-out", "glsl-out", "hlsl-out", "msl-out"] }
 # Pins the embedded fonts and their licence texts to BeschleunigerBallett's copies.
 sha2 = "0.11"
 # Reads render_core's frustum verdicts, which the draw cull must reach too.
