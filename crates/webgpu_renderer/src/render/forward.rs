@@ -100,7 +100,6 @@ use streams::Skinning;
 use targets::{DepthResolve, RenderTargets};
 use temporal::TemporalState;
 use traced::TracedState;
-use traced_occlusion::TracedOcclusionState;
 pub use traced_occlusion::TracedShares;
 use upload::MaterialDefaults;
 use wireframe::Wireframe;
@@ -261,15 +260,20 @@ pub struct ForwardRenderer {
     /// The path-traced mode's samples, bounces and white furnace.
     pub trace_settings: TraceSettings,
     traced: TracedState,
-    occlusion_rays: TracedOcclusionState,
+}
+
+/// The fog's pass, and the frame's group that binds its volume.
+fn fog_and_frame(device: &wgpu::Device) -> (FogPass, FrameBinding) {
+    let fog = FogPass::new(device);
+    let frame = FrameBinding::new(device, fog.view());
+    (fog, frame)
 }
 
 impl ForwardRenderer {
     pub fn new(gpu: &GpuContext, width: u32, height: u32) -> Self {
         let device = &gpu.device;
         let shader = main_pass::create_forward_shader(device);
-        let fog_pass = FogPass::new(device);
-        let frame = FrameBinding::new(device, fog_pass.view());
+        let (fog_pass, frame) = fog_and_frame(device);
         let sky_visibility_grid = SkyVisibilityBinding::new(device);
         let ibl = IblBinding::new(device, &sky_visibility_grid.view);
         let shadow = ShadowResources::new(device, &shader, &frame.layout);
@@ -344,7 +348,6 @@ impl ForwardRenderer {
             tracer: Tracer::default(),
             trace_settings: TraceSettings::default(),
             traced: TracedState::new(&gpu.device.limits()),
-            occlusion_rays: TracedOcclusionState::default(),
         }
     }
 

@@ -8,6 +8,7 @@ use kataglyphis_render_core::path_target::frame_samples;
 
 use super::frame::FrameView;
 use super::sky_table::SkyTable;
+use super::traced_occlusion::TracedOcclusionState;
 use super::{sky, ForwardRenderer, RasterPath};
 use crate::context::GpuContext;
 use crate::render::gpu_timing::TimedPass;
@@ -39,6 +40,8 @@ pub(super) struct TracedState {
     resolve_pending: Option<Kernel>,
     /// What the path tracer draws the sky by.
     pub(super) sky_table: SkyTable,
+    /// The rays that find a deferred frame's sun shadows and ambient occlusion.
+    pub(super) occlusion: TracedOcclusionState,
 }
 
 impl TracedState {

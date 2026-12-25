@@ -97,7 +97,7 @@ impl ForwardRenderer {
 
     /// Before the targets' groups are bound: the buffers for this frame's rays, or none without them.
     pub(super) fn prepare_traced_shares(&mut self, gpu: &GpuContext, runs: bool) {
-        let state = &mut self.occlusion_rays;
+        let state = &mut self.traced.occlusion;
         let size = self.targets.size;
         if !runs {
             self.post.rebuild_needed |= state.pictures.take().is_some();
@@ -116,13 +116,13 @@ impl ForwardRenderer {
 
     /// Another scene, or kernels: the next frame's samples start over.
     pub(super) fn restart_traced_shares(&mut self) {
-        self.post.rebuild_needed |= self.occlusion_rays.pictures.take().is_some();
+        self.post.rebuild_needed |= self.traced.occlusion.pictures.take().is_some();
     }
 
     /// A shader reload's kernels.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn replace_occlusion_passes(&mut self, passes: OcclusionPasses) {
-        self.occlusion_rays.passes = Some(passes);
+        self.traced.occlusion.passes = Some(passes);
     }
 
     /// The frame graph records it between the G-buffer, whose depth the rays start from, and the lighting.
@@ -147,7 +147,7 @@ impl ForwardRenderer {
             depth_at_infinity: lens::depth_at_infinity(&view.projection),
             rays: self.traced_occlusion.sanitized().rays_per_pixel,
         };
-        let state = &mut self.occlusion_rays;
+        let state = &mut self.traced.occlusion;
         let (Some(passes), Some(pictures), Some(scene)) = (
             state.passes.as_mut(),
             state.pictures.as_mut(),
@@ -170,14 +170,14 @@ impl ForwardRenderer {
             self.traced_occlusion = TracedOcclusionSettings::default();
         }
         self.post.rebuild_needed = true;
-        let pictures = self.occlusion_rays.pictures.take();
+        let pictures = self.traced.occlusion.pictures.take();
         let frames = if runs { SHOT_FRAMES } else { 1 };
         (ScreenShares { picked, pictures }, frames)
     }
 
     pub(super) fn take_back_traced_shares(&mut self, screen: ScreenShares) {
         self.traced_occlusion = screen.picked;
-        self.occlusion_rays.pictures = screen.pictures;
+        self.traced.occlusion.pictures = screen.pictures;
         self.post.rebuild_needed = true;
     }
 }

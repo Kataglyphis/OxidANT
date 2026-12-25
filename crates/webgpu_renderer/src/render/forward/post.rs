@@ -114,7 +114,7 @@ impl ForwardRenderer {
         let occlusion = targets.get(Resource::Ambient);
         self.frame.bind_inputs(
             &gpu.device,
-            (occlusion, self.occlusion_rays.shares()),
+            (occlusion, self.traced.occlusion.shares()),
             self.cloud_pass.shadow_view(),
             self.fog_pass.view(),
         );
