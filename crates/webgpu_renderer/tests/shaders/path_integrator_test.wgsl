@@ -302,12 +302,19 @@ fn draw_sky_0( table_1 : FloorScene_0,  pick_0 : vec2<f32>,  within_0 : vec2<f32
     return o_1;
 }
 
+struct RayCone_0
+{
+     width_0 : f32,
+     spread_0 : f32,
+};
+
 struct TracedSegment_0
 {
      origin_0 : vec3<f32>,
      tmin_0 : f32,
      direction_2 : vec3<f32>,
      tmax_0 : f32,
+     cone_0 : RayCone_0,
 };
 
 struct PathRng_0
@@ -599,8 +606,8 @@ fn far_air_left_0( fog_2 : Fog_0,  distance_1 : f32) -> vec3<f32>
 fn far_air_light_0( fog_3 : Fog_0,  dir_4 : vec3<f32>) -> vec3<f32>
 {
     var cosine_0 : f32 = dot(dir_4, fog_3.to_sun_1);
-    var spread_0 : f32 = 1.6400001049041748f - 1.6000000238418579f * cosine_0;
-    return (fog_3.far_molecules_1 + fog_3.far_haze_1 * vec3<f32>((0.71999990940093994f / (2.6400001049041748f * spread_0 * sqrt(spread_0))))) * vec3<f32>((0.059683103114366531f * (1.0f + cosine_0 * cosine_0))) + fog_3.far_glow_1;
+    var spread_1 : f32 = 1.6400001049041748f - 1.6000000238418579f * cosine_0;
+    return (fog_3.far_molecules_1 + fog_3.far_haze_1 * vec3<f32>((0.71999990940093994f / (2.6400001049041748f * spread_1 * sqrt(spread_1))))) * vec3<f32>((0.059683103114366531f * (1.0f + cosine_0 * cosine_0))) + fog_3.far_glow_1;
 }
 
 fn fog_air_0( height_0 : f32) -> f32
@@ -1965,6 +1972,14 @@ fn layered_bounce_0( n_21 : vec3<f32>,  face_normal_5 : vec3<f32>,  v_26 : vec3<
     return layered_towards_0(direction_12, n_21, face_normal_5, v_26, albedo_18, metallic_16, roughness_27, reflectance_17, energy_19, layers_22);
 }
 
+fn bounced_cone_0( cone_1 : RayCone_0,  t_8 : f32,  pdf_6 : f32) -> RayCone_0
+{
+    var next_0 : RayCone_0;
+    next_0.width_0 = cone_1.width_0 + cone_1.spread_0 * t_8;
+    next_0.spread_0 = cone_1.spread_0 + 0.25f / sqrt(3.1415927410125732f * max(pdf_6, 9.9999997473787516e-05f));
+    return next_0;
+}
+
 fn trace_path_0( scene_9 : FloorScene_0,  camera_0 : TracedSegment_0,  max_bounces_0 : u32,  rng_10 : ptr<function, PathRng_0>,  depth_1 : ptr<function, PathDepth_0>) -> vec3<f32>
 {
     var probing_0 : bool = (*depth_1).wanted_0;
@@ -2136,18 +2151,19 @@ fn trace_path_0( scene_9 : FloorScene_0,  camera_0 : TracedSegment_0,  max_bounc
             radiance_8 = radiance_10;
             break;
         }
-        var next_0 : Bounce_0 = layered_bounce_0(s_14.normal_0, s_14.face_normal_0, v_27, s_14.albedo_0, s_14.metallic_0, s_14.roughness_0, hit_reflectance_0(s_14), energy_20, layers_23, &((*rng_10)));
-        if((all(((next_0.weight_1) == _S138))))
+        var next_1 : Bounce_0 = layered_bounce_0(s_14.normal_0, s_14.face_normal_0, v_27, s_14.albedo_0, s_14.metallic_0, s_14.roughness_0, hit_reflectance_0(s_14), energy_20, layers_23, &((*rng_10)));
+        if((all(((next_1.weight_1) == _S138))))
         {
             radiance_8 = radiance_10;
             break;
         }
-        throughput_2 = throughput_2 * next_0.weight_1;
+        throughput_2 = throughput_2 * next_1.weight_1;
+        ray_2.cone_0 = bounced_cone_0(ray_2.cone_0, distance(ray_2.origin_0, s_14.position_0), next_1.pdf_3);
         ray_2.origin_0 = s_14.position_0 + s_14.face_normal_0 * vec3<f32>(9.9999997473787516e-05f);
         ray_2.tmin_0 = 0.0010000000474974513f;
-        ray_2.direction_2 = next_0.direction_6;
+        ray_2.direction_2 = next_1.direction_6;
         ray_2.tmax_0 = 10000.0f;
-        bounce_pdf_0 = next_0.pdf_3;
+        bounce_pdf_0 = next_1.pdf_3;
         bounce_3 = _S153;
         radiance_8 = radiance_10;
     }
@@ -2257,9 +2273,9 @@ fn material_layers_0( lobes_0 : vec4<f32>,  sheen_2 : vec4<f32>,  normal_4 : vec
     layers_24.sheen_roughness_0 = max(sheen_2.w, 0.070000000298023224f);
     layers_24.anisotropy_0 = lobes_0.z;
     var _S160 : vec3<f32> = tangent_0.xyz;
-    var t_8 : vec3<f32> = normalize_or_0(_S160 - normal_4 * vec3<f32>(dot(normal_4, _S160)), vec3<f32>(0.0f));
+    var t_9 : vec3<f32> = normalize_or_0(_S160 - normal_4 * vec3<f32>(dot(normal_4, _S160)), vec3<f32>(0.0f));
     var _S161 : f32 = lobes_0.w;
-    layers_24.stretch_0 = vec3<f32>(cos(_S161)) * t_8 + vec3<f32>((sin(_S161) * tangent_0.w)) * cross(normal_4, t_8);
+    layers_24.stretch_0 = vec3<f32>(cos(_S161)) * t_9 + vec3<f32>((sin(_S161) * tangent_0.w)) * cross(normal_4, t_9);
     return layers_24;
 }
 
@@ -2312,6 +2328,8 @@ fn no_depth_0() -> PathDepth_0
     d_4.ray_0.tmin_0 = 0.0f;
     d_4.ray_0.direction_2 = vec3<f32>(0.0f, 0.0f, 1.0f);
     d_4.ray_0.tmax_0 = 0.0f;
+    d_4.ray_0.cone_0.width_0 = 0.0f;
+    d_4.ray_0.cone_0.spread_0 = 0.0f;
     d_4.hit_0 = false;
     d_4.position_2 = _S162;
     d_4.albedo_1 = vec3<f32>(1.0f);
@@ -2363,6 +2381,8 @@ fn path_integrator_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var _S179 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_2));
     scene_10.furnace_0 = _S179;
     var camera_1 : TracedSegment_0;
+    camera_1.cone_0.width_0 = 0.0f;
+    camera_1.cone_0.spread_0 = 0.0f;
     var _S180 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_2));
     camera_1.origin_0 = _S180;
     camera_1.tmin_0 = 0.0f;

@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-25, undo for the C++ editor)
+
+- The bridge's `SettingsHistory` lends the C++ editor `render_core::history`, the steps this editor takes too. C++ says what
+  each frame shows, the shared settings and beside them the scene's and the moment's, and gets back the state to show.
+- `RenderScale::steered_as` is the one rule that Auto's render scale is no step, for both editors.
+- The settings file keeps the C++ engine's four samples on the forward path as `msaa`. Each renderer saves its settings over
+  what the file held (`PreferenceBook::kept`), so neither loses what only the other one has.
+
 ### Added (2026-12-25, inspectors and an outline)
 
 - **The Model tab edits the picked part's material**: base colour and alpha, metallic, roughness, the glow, IOR and
@@ -31,6 +39,31 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - A material that states an IOR of 1.5 and nothing else has exactly the plain material's reflectance. It was one
   rounding step off.
+
+### Changed (2026-12-25, mip levels for the traced modes)
+
+- **Traced pictures no longer sparkle on far textures.** Both traced modes read every texture at its finest level. A ray now
+  carries a cone (`common/ray_cone.slang`), which gives the level and the anisotropy that raster takes from its derivatives.
+  Without ambient occlusion and bloom, the ray tracer's textured floor is raster's.
+- The path tracer reads a quarter of a pixel, and after a rough bounce a part of the lobe. Fine textures seen by a bounce
+  need fewer samples. A mirror still shows what it reflects sharply.
+
+### Added (2026-12-24, preferences)
+
+- **Your settings survive a restart when you ask for it.** The View menu has "Save as my defaults" and "Forget my
+  defaults". The next start takes every setting of how a picture is made and shown, the docks and the UI's scale from there.
+  Nothing is saved by itself.
+- A scene's and a moment's settings are left out: the model's place, its clip, the render mode, the debug view, the
+  camera, the shadows' distance and the white furnace. A scene that brings its own sun still sets it.
+- One file serves both renderers: `kataglyphis/preferences.json` in the user's configuration folder, the page's storage in
+  a browser. It reads whatever an older or newer build wrote, as far as it knows it. A file that does not read is reported
+  and replaced only when asked twice.
+- `viewer --no-preferences` starts as shipped. `headless_render` and the tests never read the file.
+- `kataglyphis_render_core` holds the schema (`preferences`), the book that keeps it (`preference_book`) and the store it
+  shares with the saved views (`text_store`, before `view_book::ViewStore`). `Tonemapper` and the tracers' settings moved
+  there too, re-exported under their old paths, and every default has one place now.
+- The bridge's `SceneSettings` is that whole schema: it gained the skybox, the picture, HDR, how a frame is drawn, the
+  render scale, the tracers and the layout. `PreferenceBook` and `user_folder` keep it for the C++ engine.
 
 ### Added (2026-12-24, traced shadows and AO for a raster frame)
 

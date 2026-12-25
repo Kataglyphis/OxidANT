@@ -650,6 +650,7 @@ mod combined;
 mod compact;
 mod inspectors;
 mod look;
+mod preferences;
 mod quality;
 mod scene_tools;
 mod settings;

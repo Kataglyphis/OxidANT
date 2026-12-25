@@ -372,7 +372,7 @@ impl ForwardRenderer {
                 f32::from(u8::from(self.cloud_shadow_gate())),
                 settings.lens_radius,
                 settings.focus_distance,
-                0.0,
+                self.mip_bias().exp2(),
             ],
             cloud_params: self.clouds.params_at(self.cloud_time_seconds),
             fog: view.fog,

@@ -21,7 +21,7 @@ use crate::skin::mirrors;
 /// lit surfaces in between, one part behind the other along z.
 pub const PARTS: u32 = 3;
 /// Whether both editors' "Occluded" starts on.
-pub const ON_BY_DEFAULT: bool = true;
+pub const ON_BY_DEFAULT: bool = kataglyphis_render_core::preferences::SKY_VISIBILITY;
 /// More rays from a place than this share meeting the backs of one-sided triangles put it inside something solid.
 const INSIDE_SHARE: f32 = 0.25;
 const GOLDEN_ANGLE: f32 = 2.399_963_1;

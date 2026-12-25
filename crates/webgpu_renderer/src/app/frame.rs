@@ -206,6 +206,8 @@ impl StudioApp {
                 EditorAction::Pick(ray) => self.pick(&ray),
                 EditorAction::Undo => self.step_settings(true),
                 EditorAction::Redo => self.step_settings(false),
+                EditorAction::SavePreferences => self.save_preferences(),
+                EditorAction::ForgetPreferences => self.forget_preferences(),
                 EditorAction::Quit => signals.push(AppSignal::Quit),
                 EditorAction::Screenshot => signals.push(AppSignal::Screenshot),
                 EditorAction::SaveHdr => signals.push(AppSignal::SaveHdr),

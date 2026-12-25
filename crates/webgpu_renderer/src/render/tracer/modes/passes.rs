@@ -44,7 +44,8 @@ pub struct TraceFrameUniforms {
     /// rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground.
     pub sky_ground: [f32; 4],
     /// x: 1 while the clouds shadow the sun, so [`TraceLights::cloud_shadow`] holds this frame's bake; y, z: the path
-    /// tracer's lens radius, 0 for a pinhole, and its focus distance.
+    /// tracer's lens radius, 0 for a pinhole, and its focus distance; w: the share of a pixel the ray tracer reads its
+    /// textures over, less than 1 where temporal anti-aliasing fills a larger picture.
     pub cloud_shadow_gate: [f32; 4],
     /// The clouds as the cloud march packs them, which `cloud_unpack` reads in the shader.
     pub cloud_params: CloudParams,

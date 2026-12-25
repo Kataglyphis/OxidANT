@@ -11,8 +11,8 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::platform::web::{EventLoopExtWebSys, WindowExtWebSys};
 use winit::window::{Window, WindowId};
 
+use crate::app::browser_store::{BrowserStore, SETTINGS, VIEWS};
 use crate::app::library::{ModelLibrary, EMBEDDED_SCENES};
-use crate::app::views::BrowserStore;
 use crate::app::{web, AppSignal, HostCaps, StudioApp};
 use crate::asset::gltf_loader::load_gltf_slice;
 use crate::asset::skybox::{CubemapFaces, SKYBOX_FACES, SKYBOX_NAME};
@@ -217,7 +217,9 @@ fn spawn_app_init(slot: AppSlot, window: Arc<Window>, size: (u32, u32)) {
             name: name.to_owned(),
             path: format!("{name}.gltf (embedded)"),
         });
-        app.set_view_store(Box::new(BrowserStore));
+        app.set_view_store(Box::new(BrowserStore(VIEWS)));
+        // Last, over the preset, the canvas's scale and the browser's docks.
+        app.set_preference_store(Box::new(BrowserStore(SETTINGS)), true);
         slot.borrow_mut().replace(app);
         web::notify_page(web::PAGE_READY, "");
         window.request_redraw();
