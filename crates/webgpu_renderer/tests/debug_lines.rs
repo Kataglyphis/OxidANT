@@ -333,7 +333,8 @@ fn the_culling_frustum_stays_behind_and_still_culls() {
     for path in RasterPath::ALL {
         rig.camera = outside.clone();
         let far = rig.pixel_of(aside).expect("in the picture");
-        let middle = rig.pixel_of(Vec3::ZERO).expect("in the picture");
+        // Above the held view's near side, whose own lines lie over the card's middle.
+        let above = rig.pixel_of(0.3 * Vec3::Y).expect("in the picture");
         let free = rig.lines(&[], path);
         assert!(apart(at(&free, far), ground) <= ROUNDING, "{path:?}");
 
@@ -342,7 +343,7 @@ fn the_culling_frustum_stays_behind_and_still_culls() {
         rig.camera = outside.clone();
         let held = rig.lines(&[LineSet::CullingFrustum], path);
         assert_eq!(at(&held, far), [0; 3], "{path:?}: outside the held view");
-        assert!(apart(at(&held, middle), ground) <= ROUNDING, "{path:?}");
+        assert!(apart(at(&held, above), ground) <= ROUNDING, "{path:?}");
         let up = (0.5 * inside.fov_y_deg.to_radians()).tan();
         let right = up * W as f32 / H as f32;
         for (x, y) in [(right, up), (-right, up), (right, -up), (-right, -up)] {
@@ -433,6 +434,8 @@ fn every_raster_frame_shows_the_lines_and_a_traced_one_none() {
         return;
     };
     rig.renderer.debug_view = DebugView::Off;
+    // The sky is nearly as bright as the white line before it.
+    rig.renderer.skybox_enabled = false;
     let (_, max) = rig.renderer.primitive_world_aabb(0).expect("the card");
     let pixel = rig.pixel_of(Vec3::new(max.x, 0.1, max.z)).expect("inside");
     let scale = rig.renderer.render_scale;
