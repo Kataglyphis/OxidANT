@@ -334,9 +334,9 @@ file's first view. The C++ engine reads the same files.
 "Save as my defaults" in the View menu keeps every setting that belongs to no scene, the docks and
 the UI's scale. The next start takes them up, and "Forget my defaults" removes them. Nothing is saved by itself. Left out
 are the model's place, its clip, the render mode, the debug view, the camera, the shadows' distance and the white furnace. A
-scene that brings its own sun still sets it. The file is `kataglyphis/preferences.json` below `%APPDATA%` on Windows, and
-below `$XDG_CONFIG_HOME` or `~/.config` elsewhere; a browser keeps it in the page's storage. `--no-preferences` starts the
-viewer without it. A file that does not read is reported, and replaced only when you ask twice. "Reset layout" returns to
+scene that brings its own sun still sets it. The file is `preferences.json` in the folder `kataglyphis`, below `%APPDATA%`
+on Windows and below `$XDG_CONFIG_HOME` or `~/.config` elsewhere; a browser keeps it in the page's storage.
+`--no-preferences` starts the viewer without it. A file that does not read is reported, and replaced only when you ask twice. "Reset layout" returns to
 the program's own docks.
 
 **VSync** is on (Fifo), as in the C++ engine; the Renderer tab's DISPLAY switch or the Render menu
