@@ -31,6 +31,7 @@ impl RendererSettings {
             occlusion_queries_enabled,
             gpu_culling_enabled,
             shadows,
+            traced_occlusion,
             frustum_culling,
             skybox_enabled,
             atmosphere,
@@ -63,6 +64,7 @@ impl RendererSettings {
             fog,
             clouds,
             shadows,
+            traced_occlusion,
             picture: PictureSettings {
                 exposure_ev,
                 auto_exposure,
@@ -87,7 +89,6 @@ impl RendererSettings {
             },
             render_scale,
             trace,
-            traced_occlusion: kept.traced_occlusion,
             layout,
         }
     }
@@ -102,13 +103,12 @@ impl RendererSettings {
             fog,
             clouds,
             shadows,
+            traced_occlusion,
             picture,
             hdr,
             drawing,
             render_scale,
             trace,
-            // The C++ engine's alone so far.
-            traced_occlusion: _,
             layout: _,
         } = *kept;
         self.light_dir_ambient = sun.light_dir_ambient();
@@ -119,6 +119,7 @@ impl RendererSettings {
         self.clouds = clouds;
         self.hdr = hdr;
         self.render_scale = render_scale;
+        self.traced_occlusion = traced_occlusion;
         self.shadows = ShadowSettings {
             distance: self.shadows.distance,
             ..shadows
@@ -176,7 +177,6 @@ mod tests {
         let started = RendererSettings::default().preferences(&kept, layout);
         assert_eq!(started, kept);
         kept.drawing.msaa = true;
-        kept.traced_occlusion.shadows = true;
         let saved = RendererSettings::default().preferences(&kept, layout);
         assert_eq!(saved, kept, "the C++ engine's alone, and handed on");
     }

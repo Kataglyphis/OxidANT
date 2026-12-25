@@ -59,6 +59,14 @@ const SHADERS: &[(&str, &str)] = &[
         "denoise_passes",
         include_str!("../src/shaders/denoise_passes.wgsl"),
     ),
+    (
+        "occlusion_rays",
+        include_str!("../src/shaders/occlusion_rays.wgsl"),
+    ),
+    (
+        "occlusion_passes",
+        include_str!("../src/shaders/occlusion_passes.wgsl"),
+    ),
 ];
 
 #[test]
@@ -410,6 +418,8 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
     ("traced", &["cs_ray_trace", "cs_path_trace"]),
     ("trace_resolve", &["vs_main", "fs_main", "fs_denoised"]),
     ("denoise_passes", &["cs_join", "cs_filter"]),
+    ("occlusion_rays", &["cs_occlusion_rays"]),
+    ("occlusion_passes", &["cs_join", "cs_filter"]),
 ];
 
 #[test]

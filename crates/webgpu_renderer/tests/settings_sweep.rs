@@ -9,6 +9,7 @@ use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 use kataglyphis_render_core::debug_lines::LineSets;
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
+use kataglyphis_render_core::traced_occlusion::TracedOcclusionSettings;
 use kataglyphis_webgpu_renderer::render::clouds::CloudSettings;
 use kataglyphis_webgpu_renderer::render::forward::RasterPath;
 use kataglyphis_webgpu_renderer::render::fxaa::FxaaMode;
@@ -137,6 +138,11 @@ fn corner() -> RendererSettings {
             punctual: true,
             ..defaults.shadows
         },
+        traced_occlusion: TracedOcclusionSettings {
+            shadows: true,
+            ambient: true,
+            rays_per_pixel: 8,
+        },
         clouds: CloudSettings {
             enabled: true,
             march_steps: 128,
@@ -238,6 +244,11 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
             contact: rng.pick(&[0.0, 0.2, 1.0]),
             punctual: rng.pick(&[false, true]),
             ..defaults.shadows
+        },
+        traced_occlusion: TracedOcclusionSettings {
+            shadows: rng.pick(&[false, true]),
+            ambient: rng.pick(&[false, true]),
+            rays_per_pixel: rng.pick(&[0, 1, 4]),
         },
         clouds: CloudSettings {
             enabled: rng.pick(&[false, true]),

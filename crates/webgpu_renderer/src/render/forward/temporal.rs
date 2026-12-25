@@ -8,7 +8,7 @@ use kataglyphis_render_core::temporal::{mip_bias, TemporalView};
 
 use super::frame::FrameView;
 use super::motion::Pose;
-use super::{ForwardRenderer, RasterPath, SkyVisibilityGrid};
+use super::{ForwardRenderer, RasterPath, SkyVisibilityGrid, TracedShares};
 use crate::context::GpuContext;
 use crate::render::clouds::{CloudParams, CloudSettings};
 use crate::render::gpu_timing::TimedPass;
@@ -32,6 +32,7 @@ struct Drawn {
     shadows: ShadowSettings,
     /// SSAO's strength and radius.
     occlusion: (f32, f32),
+    traced_shares: TracedShares,
     /// `None` without clouds; the parameters move with the wind.
     clouds: Option<(CloudSettings, CloudParams)>,
     fog: FogSettings,
@@ -105,6 +106,7 @@ impl ForwardRenderer {
     pub(super) fn restart_temporal(&mut self) {
         self.temporal_state.view.restart();
         self.temporal_state.poses.clear();
+        self.restart_traced_shares();
         self.scene_changed();
     }
 
@@ -151,6 +153,7 @@ impl ForwardRenderer {
             lights: self.lights.fingerprint(),
             shadows: self.shadows,
             occlusion: (self.ssao_strength, self.ssao_radius),
+            traced_shares: self.traced_shares(),
             clouds: clouds
                 .enabled
                 .then(|| (clouds, clouds.params_at(self.cloud_time_seconds))),
@@ -199,7 +202,7 @@ mod tests {
         crate::load_gltf(&path).expect("moving_parts.gltf must load")
     }
 
-    const EDITS: [Edit; 22] = [
+    const EDITS: [Edit; 23] = [
         ("the raster path", |r, _| {
             r.raster_path = RasterPath::Deferred;
         }),
@@ -236,6 +239,11 @@ mod tests {
             r.model_transform.position = Vec3::X;
         }),
         ("the pose", |r, _| r.set_animation_time(0.4_f32)),
+        ("what finds the shadows", |r, gpu| {
+            r.set_trace_source(Arc::new(moving_parts()));
+            assert!(r.tracer_mut().finish_build(gpu, Duration::from_secs(60)));
+            r.traced_occlusion.shadows = true;
+        }),
     ];
 
     /// The frame after an edit holds the history to what it shows; the one behind it, in which nothing changed, does not.

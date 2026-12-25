@@ -12,6 +12,7 @@ import punctual_light;
 import punctual_shadow;
 import sky_visibility;
 __exported import surface_lighting;
+import traced_occlusion;
 import volumetric_clouds;
 
 // The lighting forward.slang's forward and deferred lighting passes share, so the two paths cannot drift apart.
@@ -35,6 +36,8 @@ struct IblParams
 [vk::binding(1, 2)] Texture2D<float4> ambientOcclusionTex;
 // The share of the sun's light that reaches the fog, as fog_volume.slang fills it; a 1x1x1 stand-in while its reach is 0.
 [vk::binding(3, 2)] Texture3D<float4> fogVolume;
+// occlusion_passes.slang's two shares a pixel on a deferred frame that traces them, one unread pair on any other.
+[vk::binding(4, 2)] StructuredBuffer<uint2> tracedShares;
 
 // One group for the lights and their tile grid: WebGPU allows 4 bind groups (maxBindGroups), so no group 4.
 [vk::binding(0, 3)] StructuredBuffer<float4> punctualLights;
@@ -179,6 +182,18 @@ struct ForwardContactTexels : IGtaoTexels
     }
 };
 
+// Whether rays found `share` for the fragment; what they start from lies behind a BLEND surface.
+bool share_is_traced(uint share, bool blended)
+{
+    return !blended && (share == OCCLUSION_SUN ? frame.traced_shares.x : frame.traced_shares.y) > 0.5;
+}
+
+float traced_share(float4 fragCoord, uint share)
+{
+    uint2 words = tracedShares[uint(fragCoord.y) * uint(frame.traced_shares.z) + uint(fragCoord.x)];
+    return occlusion_unpack_share(share == OCCLUSION_SUN ? words.x : words.y, 0.0).light.x;
+}
+
 // The sun's share contact shadows let through at the fragment, as frame_occlusion brings it up; 1 without them.
 float frame_contact(float4 fragCoord, bool blended)
 {
@@ -190,10 +205,12 @@ float frame_contact(float4 fragCoord, bool blended)
     return gtao_upsample(texels, int2(fragCoord.xy), int2(int(w), int(h)), nearness);
 }
 
-// SSAO at the fragment, brought up from half size on its own surface; 1 while SSAO is off or for a BLEND surface.
+// The ambient occlusion at the fragment: the rays', or SSAO brought up from half size on its own surface; 1 while both are off or for a BLEND surface.
 float frame_occlusion(float4 fragCoord, bool blended)
 {
     if (blended || frame.ambient_occlusion.x <= 0.0) return 1.0;
+    if (share_is_traced(OCCLUSION_SKY, blended))
+        return screen_space_occlusion(traced_share(fragCoord, OCCLUSION_SKY), frame.ambient_occlusion.x, blended);
     uint w, h;
     ambientOcclusionTex.GetDimensions(w, h);
     ForwardOcclusionTexels texels;
@@ -229,10 +246,16 @@ float3 shade_surface(SurfacePoint s, float4 fragCoord, bool blended)
 
     float3 directLight =
         layered_direct(s.n, v, l, s.albedo, s.metallic, s.roughness, reflectance, radiance, energy, layers);
-    // Per fragment: a per-vertex depth interpolates too far inside big triangles, picking coarse cascades.
-    float mapped = shadow_visibility(s.position, s.n, nDotL);
-    // The maps and the depth find the same casters, so the darker one counts.
-    float shadowed = min(mapped, frame_contact(fragCoord, blended));
+    float shadowed;
+    if (share_is_traced(OCCLUSION_SUN, blended))
+        shadowed = traced_share(fragCoord, OCCLUSION_SUN);
+    else
+    {
+        // Per fragment: a per-vertex depth interpolates too far inside big triangles, picking coarse cascades.
+        float mapped = shadow_visibility(s.position, s.n, nDotL);
+        // The maps and the depth find the same casters, so the darker one counts.
+        shadowed = min(mapped, frame_contact(fragCoord, blended));
+    }
     float visibility = shadowed * frame_cloud_transmittance(s.position, l);
 
     float3 punctual =

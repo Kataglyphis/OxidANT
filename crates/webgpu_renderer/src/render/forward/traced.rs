@@ -8,6 +8,7 @@ use kataglyphis_render_core::path_target::frame_samples;
 
 use super::frame::FrameView;
 use super::sky_table::SkyTable;
+use super::traced_occlusion::TracedOcclusionState;
 use super::{sky, ForwardRenderer, RasterPath};
 use crate::context::GpuContext;
 use crate::render::gpu_timing::TimedPass;
@@ -32,13 +33,15 @@ pub(super) struct TracedState {
     /// The output an accumulation was refused for, so the refusal is logged once.
     refused: Option<(u32, u32)>,
     /// The largest accumulation the device binds, in bytes; an output past it rasters.
-    accumulation_limit: u64,
+    pub(super) accumulation_limit: u64,
     /// The kind of frame the timings last measured.
     timed_as: Option<FrameKind>,
     /// The kernel this frame recorded, whose accumulation the resolve row reads; `None` when it recorded none.
     resolve_pending: Option<Kernel>,
     /// What the path tracer draws the sky by.
     pub(super) sky_table: SkyTable,
+    /// The rays that find a deferred frame's sun shadows and ambient occlusion.
+    pub(super) occlusion: TracedOcclusionState,
 }
 
 impl TracedState {
@@ -68,6 +71,8 @@ pub(super) struct FrameKind {
     pub(super) fog: bool,
     /// The frame shows the lit picture and no debug view.
     pub(super) lit: bool,
+    /// Rays find a share of its light.
+    pub(super) traced_shares: bool,
 }
 
 /// Whether a frame of `kind` records `pass`, with its other optional passes on.
@@ -79,6 +84,7 @@ pub(super) fn records(pass: TimedPass, kind: FrameKind) -> bool {
         (_, TimedPass::Fxaa) => kind.fxaa,
         (_, TimedPass::Temporal) => kind.temporal,
         (_, TimedPass::FogVolume) => kind.fog,
+        (_, TimedPass::TracedOcclusion) => kind.traced_shares,
         (RenderMode::Raster, TimedPass::Forward) => kind.path == RasterPath::Forward,
         (RenderMode::Raster, TimedPass::GBuffer | TimedPass::DeferredLighting) => {
             kind.path == RasterPath::Deferred
@@ -213,6 +219,7 @@ impl ForwardRenderer {
             fxaa: self.fxaa_filters(mode.is_traced()),
             fog: self.fog_is_shadowed(),
             lit: !self.debug_view.is_on(),
+            traced_shares: self.traced_shares().any(),
         };
         if self.traced.timed_as.replace(kind) == Some(kind) {
             return;
@@ -516,7 +523,7 @@ impl ForwardRenderer {
     }
 
     /// Moves the traced scene's animated instances to the poses the raster draws and re-poses its skins and morphs.
-    fn sync_animated_instances(&mut self, gpu: &GpuContext) {
+    pub(super) fn sync_animated_instances(&mut self, gpu: &GpuContext) {
         if !self.has_animations() {
             return;
         }

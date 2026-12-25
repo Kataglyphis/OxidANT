@@ -663,6 +663,8 @@ fn passes_in(
         (RenderMode::Raster, TimedPass::GBuffer | TimedPass::DeferredLighting) => {
             path == RasterPath::Deferred
         }
+        // The matrix with every feature on is the one that picks the traced shadows.
+        (RenderMode::Raster, TimedPass::TracedOcclusion) => deferred_raster && temporal_and_fog,
         (RenderMode::Raster, TimedPass::Forward) => path == RasterPath::Forward,
         (RenderMode::Raster, pass) => !pass.is_traced(),
         (_, TimedPass::RayTrace) => mode == RenderMode::RayTraced,
@@ -713,7 +715,9 @@ fn each_path_and_mode_reports_exactly_the_passes_it_runs_with_every_feature_on()
         renderer.raster_path = mode.0;
         renderer.render_mode = mode.1;
         trace(&mut renderer, &scene);
-        if mode.1.is_traced() {
+        // The sky's share stays SSAO's, whose pass runs as well.
+        renderer.traced_occlusion.shadows = true;
+        if mode.1.is_traced() || mode.0 == RasterPath::Deferred {
             build(&gpu, &mut renderer);
         }
         renderer.shadows.pcf_radius = 5;

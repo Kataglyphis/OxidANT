@@ -28,7 +28,7 @@ struct OcclusionFrame
     DenoiseFrame view;
     float4 sun;  // xyz: towards it, w: its angular radius' tangent, below 0 without traced shadows
     float4 sky;  // x: how far an occluder still hides it, 0 without traced occlusion, y: the depth infinitely far away
-    uint4 drawn; // x: the number of the frame's first ray, y: how many frames ago the scene or the sun changed
+    uint4 drawn; // x: the number of the frame's first ray, y: how many frames ago the scene or the sun changed, zw: a tile's first pixel
 };
 
 // What each renderer asks its own acceleration structure; a hit that a MASK material cuts out is none.

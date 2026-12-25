@@ -1145,11 +1145,21 @@
       ]
     },
     {
+      "_comment": "The deferred path's traced shadows and ambient occlusion: Rust/WebGPU's rays, then the passes both renderers run.",
+      "file": "tracer/occlusion_rays.slang",
+      "entry": "cs_occlusion_rays",
+      "stage": "compute",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
       "file": "tracer/occlusion_passes.slang",
       "entry": "cs_join",
       "stage": "compute",
       "targets": [
-        "spirv"
+        "spirv",
+        "wgsl"
       ]
     },
     {
@@ -1157,7 +1167,8 @@
       "entry": "cs_filter",
       "stage": "compute",
       "targets": [
-        "spirv"
+        "spirv",
+        "wgsl"
       ]
     }
   ],
@@ -1290,6 +1301,16 @@
     {
       "src": "tracer/denoise_passes.slang",
       "out": "denoise_passes.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "tracer/occlusion_rays.slang",
+      "out": "occlusion_rays.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "tracer/occlusion_passes.slang",
+      "out": "occlusion_passes.wgsl",
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {

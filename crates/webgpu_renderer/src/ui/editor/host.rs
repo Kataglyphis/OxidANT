@@ -11,6 +11,7 @@ use kataglyphis_render_core::picture_settings::PictureSettings;
 use kataglyphis_render_core::preferences::{DrawSettings, SkySettings};
 use kataglyphis_render_core::scene_tools::PickedPart;
 use kataglyphis_render_core::sun::SunSettings;
+use kataglyphis_render_core::traced_occlusion::TracedOcclusionSettings;
 use kataglyphis_render_core::views::View;
 
 use crate::adapter::{self, AdapterClass, AdapterHint, AdapterIdentity};
@@ -55,6 +56,7 @@ pub struct RendererSettings {
     pub occlusion_queries_enabled: bool,
     pub gpu_culling_enabled: bool,
     pub shadows: ShadowSettings,
+    pub traced_occlusion: TracedOcclusionSettings,
     pub frustum_culling: bool,
     pub skybox_enabled: bool,
     pub atmosphere: AtmosphereSettings,
@@ -104,6 +106,7 @@ impl Default for RendererSettings {
             occlusion_queries_enabled: drawing.occlusion_queries,
             gpu_culling_enabled: drawing.gpu_culling,
             shadows: ShadowSettings::default(),
+            traced_occlusion: TracedOcclusionSettings::default(),
             frustum_culling: drawing.frustum_culling,
             skybox_enabled: sky.skybox,
             atmosphere: AtmosphereSettings::default(),
@@ -147,6 +150,7 @@ impl RendererSettings {
             occlusion_queries_enabled: renderer.occlusion_queries_enabled,
             gpu_culling_enabled: renderer.gpu_culling_enabled,
             shadows: renderer.shadows,
+            traced_occlusion: renderer.traced_occlusion,
             frustum_culling: renderer.frustum_culling,
             skybox_enabled: renderer.skybox_enabled,
             atmosphere: renderer.atmosphere,
@@ -187,6 +191,7 @@ impl RendererSettings {
         renderer.occlusion_queries_enabled = self.occlusion_queries_enabled;
         renderer.gpu_culling_enabled = self.gpu_culling_enabled;
         renderer.shadows = self.shadows;
+        renderer.traced_occlusion = self.traced_occlusion.sanitized();
         renderer.frustum_culling = self.frustum_culling;
         renderer.skybox_enabled = self.skybox_enabled;
         renderer.atmosphere = self.atmosphere;
@@ -281,6 +286,8 @@ pub struct SceneStats {
     pub drawn_mode: RenderMode,
     /// Why a traced pick with its scene ready rasters, see [`ForwardRenderer::traced_fallback`].
     pub trace_fallback: Option<String>,
+    /// What the deferred path's traced shadows and AO wait for, see [`ForwardRenderer::traced_shares_wait`].
+    pub traced_shares_wait: Option<String>,
     /// Samples per pixel in the path tracer's running mean.
     pub accumulated_samples: u64,
     /// The EV auto exposure settled on, a few frames late.
@@ -306,6 +313,7 @@ impl SceneStats {
             trace: renderer.trace_status(),
             drawn_mode: renderer.drawn_mode(),
             trace_fallback: renderer.traced_fallback(),
+            traced_shares_wait: renderer.traced_shares_wait(),
             accumulated_samples: renderer.accumulated_samples(),
             adapted_ev: renderer.adapted_ev(),
             clips: renderer
@@ -665,6 +673,11 @@ pub(super) mod tests {
             occlusion_queries_enabled: !defaults.occlusion_queries_enabled,
             gpu_culling_enabled: !defaults.gpu_culling_enabled,
             shadows: changed_shadows(),
+            traced_occlusion: TracedOcclusionSettings {
+                shadows: true,
+                ambient: true,
+                rays_per_pixel: 4,
+            },
             frustum_culling: !defaults.frustum_culling,
             skybox_enabled: !defaults.skybox_enabled,
             atmosphere: AtmosphereSettings {
@@ -740,6 +753,7 @@ pub(super) mod tests {
             occlusion_queries_enabled,
             gpu_culling_enabled,
             shadows,
+            traced_occlusion,
             frustum_culling,
             skybox_enabled,
             atmosphere,
@@ -789,6 +803,7 @@ pub(super) mod tests {
         let settings = changed_settings();
         settings.apply(&mut renderer, &mut gpu);
         assert_eq!(renderer.shadows, settings.shadows);
+        assert_eq!(renderer.traced_occlusion, settings.traced_occlusion);
         assert_eq!(renderer.model_transform, settings.model_transform);
         assert_eq!(renderer.scene_edits, settings.scene_edits);
         assert_eq!(renderer.playback, settings.playback);
