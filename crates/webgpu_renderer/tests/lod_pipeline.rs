@@ -14,17 +14,19 @@ const SIZE: u32 = 256;
 /// Cells along each side of the sheet.
 const SIDE: u32 = 48;
 
-/// A rolling sheet two units wide around the origin, facing +Z, its normals the surface's own.
+/// A sheet two units wide, facing +Z, that waves both ways so that each level strays further than the last.
 fn sheet() -> CpuPrimitive {
     let row = SIDE + 1;
     let place = |i: u32| 2.0 * i as f32 / SIDE as f32 - 1.0;
     let vertices = (0..row * row)
         .map(|i| [place(i % row), place(i / row)])
         .map(|[x, y]| {
-            let (height, slope) = (0.1 * (4.0 * x).sin(), 0.4 * (4.0 * x).cos());
+            let height = 0.1 * (4.0 * x).sin() * (3.0 * y).cos();
+            let along_x = 0.4 * (4.0 * x).cos() * (3.0 * y).cos();
+            let along_y = -0.3 * (4.0 * x).sin() * (3.0 * y).sin();
             Vertex {
                 position: [x, y, height],
-                normal: Vec3::new(-slope, 0.0, 1.0).normalize().to_array(),
+                normal: Vec3::new(-along_x, -along_y, 1.0).normalize().to_array(),
                 uv: [x, y],
                 tangent: [1.0, 0.0, 0.0, 1.0],
                 joints: [0.0; 4],
@@ -127,15 +129,15 @@ fn an_enlarged_mesh_and_an_enlarged_instance_ask_for_more_detail() {
     let mut placed = renderer_with(&gpu, true, sheet());
     let places = [Mat4::from_scale(Vec3::splat(2.0)), Mat4::IDENTITY];
     placed.set_instances(&gpu, 0, &places);
-    let error = plain.lod_level_error(0, 1).expect("a level");
-    let distance = 1.5 * error * 500.0;
+    let error = plain.lod_level_error(0, 0).expect("a level");
+    let distance = 1.1 * 2.0 * error * 500.0;
     let drawn = |renderer: &ForwardRenderer| {
         // From the front of the larger sheet, so that each is at the distance or nearer.
         let mut view = view(distance);
         view.eye.z += 0.1;
         renderer.selected_index_count(0, &view)
     };
-    assert_eq!(drawn(&plain), plain.lod_level_index_count(0, 1));
+    assert_eq!(drawn(&plain), plain.lod_level_index_count(0, 2));
     assert_eq!(drawn(&large), plain.lod_level_index_count(0, 0));
     assert_eq!(drawn(&placed), plain.lod_level_index_count(0, 0));
 }
@@ -172,6 +174,19 @@ fn frame(gpu: &GpuContext, renderer: &mut ForwardRenderer, camera: &OrbitCamera)
         .expect("a frame renders")
 }
 
+/// The pixels where two pictures differ by more than `limit` in a channel.
+fn apart(a: &[u8], b: &[u8], limit: u8) -> Vec<bool> {
+    let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
+    a.iter()
+        .zip(b)
+        .map(|(a, b)| a.iter().zip(b).any(|(a, b)| a.abs_diff(*b) > limit))
+        .collect()
+}
+
+fn count(pixels: &[bool]) -> usize {
+    pixels.iter().filter(|pixel| **pixel).count()
+}
+
 /// The camera's indices of the sheet's one draw, as the GPU got them.
 fn drawn_indices(gpu: &GpuContext, renderer: &ForwardRenderer) -> u32 {
     let args = renderer.read_draw_args(gpu, 0).expect("args readback");
@@ -202,10 +217,10 @@ fn a_level_changes_the_near_picture_not_at_all_and_the_far_one_by_little() {
         );
         assert!(drawn_indices(&gpu, &with) < full / 3, "{path:?} far off");
         assert_eq!(drawn_indices(&gpu, &without), full);
-        let off = level.iter().zip(&reference).map(|(a, b)| a.abs_diff(*b));
-        let changed = off.clone().filter(|off| *off > 16).count();
+        let changed = count(&apart(&level, &reference, 16));
         // The sheet covers some 40 pixels a side; its rim may lie a pixel off.
-        assert!(changed < 4 * 40, "{path:?}: {changed} values are far off");
+        assert!(changed < 4 * 40, "{path:?}: {changed} pixels are off");
+        assert_eq!(count(&apart(&level, &reference, 40)), 0, "{path:?}");
         assert!(level != reference, "{path:?}: the level is the full mesh");
     }
 }
@@ -250,6 +265,9 @@ fn a_shadow_is_the_full_meshs_whatever_level_the_mesh_is_drawn_at() {
     let ground = Vec3::new(0.0, -1.0, -2.5);
     let sun = Vec3::new(0.2, 1.0, 0.1);
     let mut below = card();
+    // Dark enough that the lit ground is not white, where a shadow would hardly show.
+    below.material.base_color = [0.3, 0.3, 0.3, 1.0];
+    below.material.metallic_factor = 0.0;
     below.transform = Mat4::from_translation(ground)
         * Mat4::from_rotation_x(-0.5 * PI)
         * Mat4::from_scale(Vec3::splat(5.0));
@@ -285,8 +303,8 @@ fn a_shadow_is_the_full_meshs_whatever_level_the_mesh_is_drawn_at() {
             "{path:?}: the shadow is a level's"
         );
         let lit = draw(true, false);
-        let off = with.iter().zip(&lit).filter(|(a, b)| a.abs_diff(**b) > 40);
-        assert!(off.count() > 1000, "{path:?}: no shadow to compare");
+        let shade = count(&apart(&with, &lit, 40));
+        assert!(shade > 1000, "{path:?}: a shadow of {shade} pixels");
     }
 }
 
@@ -312,19 +330,17 @@ fn deferred_draws_a_far_meshs_sheen_over_the_same_level() {
         assert!(drawn < SIDE * SIDE * 6, "{path:?} drew the full mesh");
         pixels
     };
-    let forward = draw(RasterPath::Forward, 1.0);
-    let deferred = draw(RasterPath::Deferred, 1.0);
-    let apart = |a: &[u8], b: &[u8]| {
-        let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
-        a.iter()
-            .zip(b)
-            .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 4))
-            .count()
-    };
-    let shown = apart(&deferred, &draw(RasterPath::Deferred, 0.0));
+    let [forward, deferred] = [RasterPath::Forward, RasterPath::Deferred]
+        .map(|path| apart(&draw(path, 1.0), &draw(path, 0.0), 4));
+    // Forward smooths the rim over four samples and deferred does not, so only pixels within it compare.
+    let row = SIZE as usize;
+    let inside: Vec<usize> = (row + 1..forward.len() - row - 1)
+        .filter(|at| (0..9).all(|n| forward[at + n / 3 * row + n % 3 - row - 1]))
+        .collect();
+    let shown = inside.len();
     assert!(shown > 1000, "the sheen shows at {shown} pixels only");
-    let lost = apart(&forward, &deferred);
-    assert!(lost < shown / 100, "{lost} of {shown} pixels lose it");
+    let lost = inside.iter().filter(|at| !deferred[**at]).count();
+    assert_eq!(lost, 0, "of {shown} pixels lose it");
 }
 
 #[test]
