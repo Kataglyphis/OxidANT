@@ -99,7 +99,7 @@ float2 occlusion_uv(float2 uv0, float2 uv1)
 [vk::binding(12, 0)] SamplerState occlusionSampler;
 [vk::binding(13, 0)] StructuredBuffer<float4x4> jointMatrices;
 
-// Which view a shadow pass draws: index.x is the cascade, or 3 for one whose matrix is `face`: a punctual cube face or the outline.
+// Which view a shadow pass draws: index.x is the cascade, or 3 for `face`'s, a punctual cube face's or the outline's.
 struct ShadowView
 {
     uint4 index;

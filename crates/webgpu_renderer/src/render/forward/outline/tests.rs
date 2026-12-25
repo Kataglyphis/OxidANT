@@ -299,9 +299,7 @@ fn a_part_drawn_at_a_simplified_level_has_the_line_round_that_level() {
     let corner = sheet.vertices[0];
     let place = |k: u32| k as f32 / SIDE as f32 * 2.0 - 1.0;
     let rows = (0..=SIDE).flat_map(|y| (0..=SIDE).map(move |x| [place(x), place(y), 0.0]));
-    sheet.vertices = rows
-        .map(|position| Vertex { position, ..corner })
-        .collect();
+    sheet.vertices = rows.map(|position| Vertex { position, ..corner }).collect();
     let row = SIDE + 1;
     sheet.indices = (0..SIDE * SIDE)
         .map(|cell| cell / SIDE * row + cell % SIDE)
