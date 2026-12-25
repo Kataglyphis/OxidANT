@@ -7,8 +7,8 @@ use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::hdr_display::{HdrSettings, PAPER_WHITE_RANGE, PEAK_RANGE};
 use kataglyphis_render_core::lod;
 use kataglyphis_render_core::picture_settings::{
-    ADAPTATION_RANGE, BLOOM_RANGE, COLOR_TABLE_RANGE, EXPOSURE_RANGE, SSAO_RADIUS_RANGE,
-    SSAO_STRENGTH_RANGE,
+    ADAPTATION_RANGE, BLOOM_RANGE, COLOR_TABLE_RANGE, EXPOSURE_RANGE, REFLECTION_ROUGHNESS_RANGE,
+    SSAO_RADIUS_RANGE, SSAO_STRENGTH_RANGE,
 };
 use kataglyphis_render_core::traced_occlusion::RAYS_PER_PIXEL;
 
@@ -299,6 +299,27 @@ fn save_hdr(ui: &mut Ui, cx: &EditorContext<'_>) -> bool {
     .clicked()
 }
 
+/// The deferred path's own: the forward path keeps no picture of its surfaces that a mirror could ask.
+fn reflections(ui: &mut Ui, settings: &mut RendererSettings) {
+    enabled_ui(ui, settings.raster_path == RasterPath::Deferred, |ui| {
+        property_row(
+            ui,
+            "Reflections",
+            Some("Smooth surfaces mirror what the picture shows, on the deferred path; the sky fills the rest"),
+            |ui| toggle(ui, &mut settings.reflections.enabled),
+        );
+        enabled_ui(ui, settings.reflections.enabled, |ui| {
+            let roughness = &mut settings.reflections.roughness;
+            property_row(
+                ui,
+                "Mirror roughness",
+                Some("Surfaces rougher than this mirror the sky alone"),
+                |ui| ui.add(FillSlider::new(roughness, REFLECTION_ROUGHNESS_RANGE).decimals(2)),
+            );
+        });
+    });
+}
+
 /// `adapted` is the EV auto exposure settled on, once a frame came back with it.
 fn exposure(ui: &mut Ui, settings: &mut RendererSettings, adapted: Option<f32>) {
     let auto = settings.auto_exposure;
@@ -364,6 +385,17 @@ fn ambient_occlusion(ui: &mut Ui, cx: &mut EditorContext<'_>) {
                 traced_occlusion::pick(ui, &OCCLUSION_SOURCES, traced)
             });
         });
+        let traced = hint.is_none() && settings.traced_occlusion.ambient;
+        enabled_ui(ui, !traced, |ui| {
+            let tooltip = if traced {
+                "Traced AO tells how much of the sky is hidden, not where; pick GTAO for bent normals"
+            } else {
+                "Takes the sky's diffuse light from where SSAO finds it open, not from about the normal"
+            };
+            property_row(ui, "Bent normals", Some(tooltip), |ui| {
+                toggle(ui, &mut settings.bent_normals)
+            });
+        });
     });
     let casts = hint.is_none() && settings.traced_occlusion.is_on();
     enabled_ui(ui, casts, |ui| {
@@ -390,6 +422,7 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
     });
     ambient_occlusion(ui, cx);
     let settings = &mut *cx.settings;
+    reflections(ui, settings);
     exposure(ui, settings, cx.stats.adapted_ev);
     let mut tonemapper = Tonemapper::ALL
         .iter()

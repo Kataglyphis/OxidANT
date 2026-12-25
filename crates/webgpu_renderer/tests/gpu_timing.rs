@@ -81,6 +81,7 @@ fn passes_of(path: RasterPath) -> Vec<TimedPass> {
         RasterPath::Forward => &[
             TimedPass::GBuffer,
             TimedPass::DeferredLighting,
+            TimedPass::Reflections,
             TimedPass::Temporal,
         ],
         RasterPath::Deferred => &[TimedPass::Forward, TimedPass::Fxaa],
@@ -113,6 +114,7 @@ fn measured_timings(gpu: &GpuContext, path: RasterPath) -> (Vec<(&'static str, f
     renderer.clouds.half_resolution = path == RasterPath::Deferred;
     renderer.raster_path = path;
     renderer.temporal = path == RasterPath::Deferred;
+    renderer.reflections.enabled = true;
     // Enough frames to clear the async readback latency and fill the averaging window.
     let start = std::time::Instant::now();
     render_frames(gpu, &mut renderer, (256, 256), 64);

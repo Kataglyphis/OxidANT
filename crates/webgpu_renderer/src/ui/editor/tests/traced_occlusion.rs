@@ -1,5 +1,6 @@
 //! The picks of what finds the sun's shadows and the ambient occlusion, their rays, and why they are greyed.
 
+use super::settings::switch_of;
 use super::*;
 use crate::render::forward::RasterPath;
 use crate::render::tracer::{RenderMode, TraceStatus};
@@ -97,4 +98,19 @@ fn a_pick_whose_scene_is_still_built_says_how_far_it_is() {
         click_text(&mut studio, "Traced");
         assert!(studio.settings.traced_occlusion.is_on(), "it can be picked");
     }
+}
+
+#[test]
+fn bent_normals_are_greyed_while_rays_find_the_occlusion() {
+    let mut studio = deferred(SceneObject::Renderer);
+    let mut clicked = |ambient| {
+        studio.settings.bent_normals = false;
+        studio.settings.traced_occlusion.ambient = ambient;
+        studio.frame(Vec::new());
+        let knob = switch_of(&mut studio, "Bent normals");
+        studio.frame(click(knob.x, knob.y));
+        studio.settings.bent_normals
+    };
+    assert!(clicked(false), "GTAO tells the way");
+    assert!(!clicked(true), "rays do not");
 }

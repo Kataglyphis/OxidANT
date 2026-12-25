@@ -28,6 +28,7 @@ use crate::render::gpu_timing::TimedPass;
 use crate::render::model_transform::ModelTransform;
 use crate::render::playback::Playback;
 use crate::render::quality::{QualityKnobs, QualityPreset};
+use crate::render::reflections::ReflectionSettings;
 use crate::render::render_scale::RenderScale;
 use crate::render::shadow_settings::ShadowSettings;
 use crate::render::tonemap::Tonemapper;
@@ -50,6 +51,8 @@ pub struct RendererSettings {
     pub color_table_strength: f32,
     pub ssao_strength: f32,
     pub ssao_radius: f32,
+    pub bent_normals: bool,
+    pub reflections: ReflectionSettings,
     pub exposure_ev: f32,
     pub auto_exposure: bool,
     pub auto_exposure_speed: f32,
@@ -101,6 +104,8 @@ impl Default for RendererSettings {
             color_table_strength: picture.color_table_strength,
             ssao_strength: picture.ssao_strength,
             ssao_radius: picture.ssao_radius,
+            bent_normals: picture.bent_normals,
+            reflections: picture.reflections,
             exposure_ev: picture.exposure_ev,
             auto_exposure: picture.auto_exposure,
             auto_exposure_speed: picture.auto_exposure_speed,
@@ -146,6 +151,8 @@ impl RendererSettings {
             color_table_strength: renderer.color_table_strength,
             ssao_strength: renderer.ssao_strength,
             ssao_radius: renderer.ssao_radius,
+            bent_normals: renderer.bent_normals,
+            reflections: renderer.reflections,
             exposure_ev: renderer.exposure_ev,
             auto_exposure: renderer.auto_exposure,
             auto_exposure_speed: renderer.auto_exposure_speed,
@@ -188,6 +195,8 @@ impl RendererSettings {
         renderer.color_table_strength = self.color_table_strength;
         renderer.ssao_strength = self.ssao_strength;
         renderer.ssao_radius = self.ssao_radius;
+        renderer.bent_normals = self.bent_normals;
+        renderer.reflections = self.reflections;
         renderer.exposure_ev = self.exposure_ev;
         renderer.auto_exposure = self.auto_exposure;
         renderer.auto_exposure_speed = self.auto_exposure_speed;
@@ -657,6 +666,15 @@ pub(super) mod tests {
         edits
     }
 
+    fn changed_fog() -> FogSettings {
+        FogSettings {
+            enabled: true,
+            density: 0.7,
+            height: 0.5,
+            glow: 0.1,
+        }
+    }
+
     /// Every field away from its default, written as a literal so a new field must join it.
     pub(in crate::ui::editor) fn changed_settings() -> RendererSettings {
         let defaults = RendererSettings::default();
@@ -672,6 +690,11 @@ pub(super) mod tests {
             color_table_strength: 0.25,
             ssao_strength: 0.1,
             ssao_radius: 2.5,
+            bent_normals: !defaults.bent_normals,
+            reflections: ReflectionSettings {
+                enabled: true,
+                roughness: 0.9,
+            },
             exposure_ev: 1.5,
             auto_exposure: !defaults.auto_exposure,
             auto_exposure_speed: 1.0,
@@ -691,12 +714,7 @@ pub(super) mod tests {
                 haze: 3.0,
                 distance: 20.0,
             },
-            fog: FogSettings {
-                enabled: true,
-                density: 0.7,
-                height: 0.5,
-                glow: 0.1,
-            },
+            fog: changed_fog(),
             model_transform: ModelTransform {
                 position: glam::Vec3::X,
                 rotation_deg: glam::Vec3::new(0.0, 90.0, 0.0),
@@ -753,6 +771,8 @@ pub(super) mod tests {
             color_table_strength,
             ssao_strength,
             ssao_radius,
+            bent_normals,
+            reflections,
             exposure_ev,
             auto_exposure,
             auto_exposure_speed,

@@ -164,6 +164,8 @@ impl ForwardRenderer {
             bloom: lit && self.bloom_strength > 0.0,
             ssao: lit && (darkens || self.contact_reach() > 0.0),
             traced_shares: shares.any(),
+            bent: self.frame_bent_normals(),
+            reflections: self.frame_reflections().is_some(),
             exposure: lit,
             histogram: lit && self.auto_exposure,
             occlusion: !traced && culls && !self.primitives.is_empty(),

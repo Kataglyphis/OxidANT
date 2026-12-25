@@ -114,19 +114,34 @@ fn nearest(quads: &[Quad], origin: Vec3, direction: Vec3) -> Option<(usize, f32)
 
 /// The cosine-weighted light left at `point` when an occluder counts by its distance as in the shader.
 fn light_left(quads: &[Quad], point: Vec3, normal: Vec3, radius: f32) -> f32 {
+    sky_left(quads, point, normal, radius, |_| 1.0)
+}
+
+/// How much of an occluder this far away counts.
+fn counted(distance: f32, radius: f32) -> f32 {
+    ((radius - distance) / (radius * FALLOFF)).clamp(0.0, 1.0)
+}
+
+/// [`light_left`] of a sky whose radiance `sky` gives by direction.
+fn sky_left(
+    quads: &[Quad],
+    point: Vec3,
+    normal: Vec3,
+    radius: f32,
+    sky: impl Fn(Vec3) -> f32,
+) -> f32 {
     const SIDE: usize = 24;
     let (t, b) = normal.any_orthonormal_pair();
-    let mut hidden = 0.0;
+    let mut light = 0.0;
     for i in 0..SIDE * SIDE {
         let u = ((i % SIDE) as f32 + 0.5) / SIDE as f32;
         let angle = ((i / SIDE) as f32 + 0.5) / SIDE as f32 * TAU;
         let r = u.sqrt();
         let direction = t * (r * angle.cos()) + b * (r * angle.sin()) + normal * (1.0 - u).sqrt();
-        if let Some((_, distance)) = nearest(quads, point, direction) {
-            hidden += ((radius - distance) / (radius * FALLOFF)).clamp(0.0, 1.0);
-        }
+        let hidden = nearest(quads, point, direction).map_or(0.0, |hit| counted(hit.1, radius));
+        light += (1.0 - hidden) * sky(direction);
     }
-    1.0 - hidden / (SIDE * SIDE) as f32
+    light / (SIDE * SIDE) as f32
 }
 
 fn renderer_over(gpu: &GpuContext, quads: &[Quad]) -> ForwardRenderer {
@@ -563,5 +578,117 @@ fn contact_shadows_darken_the_floor_at_a_walls_foot_and_no_further() {
             near.1
         );
         assert!(far.1 > 0.995, "{path:?}: {} of the sun in the open", far.1);
+    }
+}
+
+/// Two skies as bright on average, one brighter towards +Z, which the wall leaves open, one behind the wall.
+fn slanted(towards_z: f32) -> impl Fn(Vec3) -> f32 {
+    move |direction| 1.0 + towards_z * direction.z
+}
+
+fn environment(sky: impl Fn(Vec3) -> f32) -> EquirectImage {
+    let (width, height) = (128_u32, 64_u32);
+    let texels = (0..width * height).flat_map(|index| {
+        let latitude = (0.5 - ((index / width) as f32 + 0.5) / height as f32) * TAU / 2.0;
+        let longitude = (((index % width) as f32 + 0.5) / width as f32 - 0.5) * TAU;
+        let (x, z) = (longitude.cos(), longitude.sin());
+        let light = sky(Vec3::new(
+            latitude.cos() * x,
+            latitude.sin(),
+            latitude.cos() * z,
+        ));
+        [light, light, light, 1.0]
+    });
+    EquirectImage::new(width, height, texels.collect()).expect("the sky's size")
+}
+
+/// How far `found` strays from `expected`: root mean square and mean.
+fn strayed(pairs: &[(f32, f32)]) -> (f32, f32) {
+    let count = pairs.len() as f32;
+    let squares: f32 = pairs.iter().map(|(a, b)| (a - b) * (a - b)).sum();
+    let sum: f32 = pairs.iter().map(|(a, b)| a - b).sum();
+    ((squares / count).sqrt(), sum / count)
+}
+
+/// At a wall's foot the light comes from the open side: from a sky bright there the floor and the wall keep more, from
+/// one bright behind the wall less. Bent normals find both as rays do, and the normal alone neither.
+#[test]
+fn bent_normals_take_the_light_from_where_the_sky_is_open() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    const RADIUS: f32 = 0.6;
+    let quads = [FLOOR, WALL];
+    let mut renderer = renderer_over(&gpu, &quads);
+    renderer.ssao_radius = RADIUS;
+    let camera = OrbitCamera {
+        target: Vec3::new(0.0, 0.3, -1.0),
+        radius: 3.0,
+        yaw_deg: 75.0,
+        pitch_deg: 30.0,
+        ..OrbitCamera::default()
+    };
+    for towards_z in [0.9, -0.9] {
+        renderer.set_environment(&gpu, &environment(slanted(towards_z)));
+        for path in RasterPath::ALL {
+            renderer.raster_path = path;
+            let [plain, bent] = [false, true].map(|bent| {
+                renderer.bent_normals = bent;
+                let pixels = frame(&gpu, &mut renderer, &camera, &quads);
+                let near = pixels.iter().flatten().filter(|(_, p, _)| {
+                    p.y.max(p.z + 1.0) < 0.5 * RADIUS && p.y.max(p.z + 1.0) > 0.03
+                });
+                let pairs: Vec<(f32, f32)> = near
+                    .step_by(3)
+                    .map(|&(quad, point, light)| {
+                        let normal = quads[quad].normal();
+                        let sky = slanted(towards_z);
+                        (light, sky_left(&quads, point, normal, RADIUS, sky))
+                    })
+                    .collect();
+                assert!(pairs.len() > 500, "too few points in the corner");
+                strayed(&pairs)
+            });
+            eprintln!(
+                "{path:?}, a sky slanted by {towards_z}: off (rms, mean) {plain:.4?}, bent {bent:.4?}"
+            );
+            assert!(
+                bent.0 < 0.5 * plain.0,
+                "{path:?}, {towards_z}: {bent:?} against {plain:?}"
+            );
+            assert!(bent.1.abs() < 0.05, "{path:?}, {towards_z}: {bent:?}");
+        }
+    }
+}
+
+/// Under an even sky the bent light is what the occlusion alone leaves, so the corner still darkens as rays find it.
+/// With SSAO at 0 the switch changes no bit.
+#[test]
+fn bent_normals_leave_an_even_sky_and_a_frame_without_ssao_alone() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let quads = [FLOOR, WALL, CARDS[0], CARDS[1]];
+    let mut renderer = renderer_over(&gpu, &quads);
+    let camera = OrbitCamera {
+        target: Vec3::new(0.0, 0.4, -1.0),
+        radius: 4.5,
+        yaw_deg: 90.0,
+        pitch_deg: 25.0,
+        ..OrbitCamera::default()
+    };
+    for path in RasterPath::ALL {
+        renderer.raster_path = path;
+        renderer.ssao_strength = 1.0;
+        renderer.bent_normals = true;
+        let pixels = frame(&gpu, &mut renderer, &camera, &quads);
+        check(&format!("{path:?}, bent"), &pixels, &quads, 0.6);
+        renderer.ssao_strength = 0.0;
+        let [off, on] = [false, true].map(|bent| {
+            renderer.bent_normals = bent;
+            frame(&gpu, &mut renderer, &camera, &quads);
+            renderer.read_hdr_target(&gpu).expect("reads back")
+        });
+        assert_eq!(off, on, "{path:?}: a frame without SSAO shows its switch");
     }
 }

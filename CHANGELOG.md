@@ -30,6 +30,30 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `the_last_views_help_the_next_one` failed the Windows run: the error fell to 0.72 of a fresh start, and the limit was 0.7.
   Mesa measures 0.70, just inside. The limit is 0.8 now; a view without the ones before it is at 1.
 
+### Added (2026-12-25, screen-space reflections)
+
+- **Smooth surfaces can mirror what the picture shows** on the deferred path (`ForwardRenderer::reflections`, the Renderer
+  tab's Reflections and Mirror roughness rows, `headless_render --reflections`). A ray walks over a pyramid of the nearest
+  depths. What it meets takes the place of the sky's reflection, blurred as the roughness spreads it.
+- Off by default. Against the path tracer the error (rms) of a courtyard falls by 9 to 15 % with a steel floor and by 1 %
+  with a varnished one. Where every surface is steel it falls by 8 % in one view and grows by 4 % in another: the picture
+  holds the light a second mirror sends to the eye, not to the first.
+- `common/screen_reflection.slang` holds the walk for both renderers, with vectors. The timer names it `Reflections`.
+- The preferences keep both settings and the bent normals. The bridge's `PictureSettings` has them too, for a C++ engine
+  that draws none of it yet.
+
+### Added (2026-12-25, bent normals)
+
+- **SSAO can also find where the sky is open** (`ForwardRenderer::bent_normals`, the Renderer tab's Bent normals row,
+  `headless_render --bent-normals`), on the forward and the deferred path. The sky's diffuse light then comes from there.
+  Against the path tracer the error (rms) of a courtyard falls by 3 % in plaster and varnish. Steel stays as it was.
+- Off by default: it costs a second half-size target. What a surface mirrors keeps SSAO's plain factor.
+- While rays find the occlusion they change nothing, and the row is greyed. A ray's share says how much of the sky is
+  hidden, not where.
+- `gtao.slang` returns the light's way (`gtao_visible_way`, `gtao_end_way`) and `ambient.slang`'s `bent_normal` takes it
+  off the sky's, with vectors. `layered_ambient` gained an overload that takes the bent normal; callers without one keep
+  theirs.
+
 ### Added (2026-12-25, traced shadows and occlusion on the deferred path)
 
 - **Rays can find the deferred path's sun shadows and ambient occlusion**, as in the C++ engine. The Sun tab's "Shadows" row

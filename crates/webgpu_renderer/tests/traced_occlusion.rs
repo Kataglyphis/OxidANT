@@ -291,7 +291,7 @@ const PICKS: [TracedOcclusionSettings; 2] = [
     },
 ];
 
-/// The picture of the next frame, whose means and samples start over.
+/// The next frame's picture. The path tracer's mean starts over, the samples of picks that stay on do not.
 fn picture(
     gpu: &GpuContext,
     renderer: &mut ForwardRenderer,
@@ -380,4 +380,117 @@ fn glass_keeps_the_shadow_of_the_maps() {
         "no shadow falls on the glass"
     );
     assert!(picked == mapped, "the glass read another surface's share");
+}
+
+/// Rays tell how much of the sky is hidden and not where, so bent normals change nothing under them.
+#[test]
+fn bent_normals_wait_while_rays_find_the_occlusion() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let mut renderer = cube(&gpu, RasterPath::Deferred, true);
+    let mut pair = |picks| {
+        [false, true].map(|bent| {
+            renderer.bent_normals = bent;
+            // Without a pick the rays' samples are dropped, so both pictures of a pair start at the first one.
+            picture(&gpu, &mut renderer, TracedOcclusionSettings::default());
+            picture(&gpu, &mut renderer, picks)
+        })
+    };
+    let [plain, bent] = pair(TracedOcclusionSettings::default());
+    assert!(plain != bent, "SSAO's bent normals do nothing here");
+    let [plain, bent] = pair(PICKS[0]);
+    assert!(plain != bent, "traced shadows alone leave SSAO its way");
+    let [plain, bent] = pair(PICKS[1]);
+    assert!(plain == bent, "bent normals reached the rays' occlusion");
+}
+
+/// A smooth steel floor before a wall of `shade`, half of it under a card's shadow, on the deferred path.
+fn mirrored_wall(gpu: &GpuContext, shade: f32) -> ForwardRenderer {
+    let mut floor = card(0.0, (-4.0, 4.0), (-2.0, 4.0));
+    floor.material.metallic_factor = 1.0;
+    floor.material.roughness_factor = 0.05;
+    let mut wall = card(0.0, (-4.0, 4.0), (-3.0, 0.0));
+    wall.material.base_color = [shade, shade, shade, 1.0];
+    wall.transform = Mat4::from_translation(Vec3::NEG_Z * 2.0)
+        * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2);
+    let over = card(2.0, (0.0, 4.0), (-1.9, -0.5));
+    let mut renderer = renderer_over(gpu, vec![floor, wall, over]);
+    renderer.raster_path = RasterPath::Deferred;
+    renderer.light_dir_ambient = Vec3::new(0.3, 1.0, 1.0).normalize().extend(0.0);
+    renderer.sun_angular_size = 0.0;
+    renderer.shadows.pcf_radius = 0;
+    renderer.sky_visibility = false;
+    renderer
+}
+
+fn before_the_wall() -> OrbitCamera {
+    OrbitCamera {
+        target: Vec3::new(0.0, 0.5, -1.0),
+        radius: 5.0,
+        yaw_deg: 90.0,
+        pitch_deg: 25.0,
+        ..OrbitCamera::default()
+    }
+}
+
+/// With a hard sun the rays find the maps' shadow, so the floor mirrors the same half of the wall dark.
+#[test]
+fn a_mirror_shows_the_traced_shadow_where_it_shows_the_maps() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let mut renderer = mirrored_wall(&gpu, 1.0);
+    let mut drawn = |reflections, traced| {
+        renderer.reflections.enabled = reflections;
+        renderer.traced_occlusion.shadows = traced;
+        let light = after(&gpu, &mut renderer, 1, &before_the_wall());
+        assert_eq!(renderer.traced_shares().sun, traced);
+        light
+    };
+    let (plain, mapped, traced) = (drawn(false, true), drawn(true, false), drawn(true, true));
+    let brightest = mapped.iter().copied().fold(0.0, f32::max);
+    let apart = |a: &[f32], b: &[f32]| {
+        let off = a
+            .iter()
+            .zip(b)
+            .filter(|(a, b)| (*a - *b).abs() > 0.05 * brightest);
+        off.count() as f32 / a.len() as f32
+    };
+    let (mirrored, off) = (apart(&traced, &plain), apart(&traced, &mapped));
+    eprintln!("{mirrored:.3} of the picture mirrors the wall, {off:.4} differs from the maps'");
+    assert!(mirrored > 0.03, "the floor mirrors nothing");
+    assert!(off < 0.01, "{off} of the picture differs");
+}
+
+/// A mirror shows a black wall black: the reflections take out the sky by the occlusion the lighting used.
+#[test]
+fn a_mirror_loses_the_whole_sky_under_traced_occlusion() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let mut renderer = mirrored_wall(&gpu, 0.0);
+    renderer.light_dir_ambient.w = 1.0;
+    renderer.light_color_intensity.w = 0.0;
+    renderer.ssao_strength = 1.0;
+    let mut black = |ambient| {
+        renderer.traced_occlusion.ambient = ambient;
+        let [sky, shown] = [false, true].map(|reflections| {
+            renderer.reflections.enabled = reflections;
+            renderer.reset_accumulation();
+            after(&gpu, &mut renderer, 1, &before_the_wall())
+        });
+        assert_eq!(renderer.traced_shares().sky, ambient);
+        let brightest = sky.iter().copied().fold(0.0, f32::max);
+        let least = shown.iter().copied().fold(0.0, f32::min);
+        assert!(least > -0.001 * brightest, "a pixel owes light: {least}");
+        let pairs = sky.iter().zip(&shown);
+        pairs
+            .filter(|(sky, shown)| **sky > 0.1 * brightest && **shown < 0.02 * **sky)
+            .count()
+    };
+    let (screen, rays) = (black(false), black(true));
+    eprintln!("{screen} pixels show the black wall under SSAO, {rays} under traced occlusion");
+    assert!(screen > 300, "the floor mirrors no wall");
+    assert!(rays * 10 > screen * 9, "{rays} of {screen}");
 }

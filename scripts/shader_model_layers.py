@@ -148,27 +148,40 @@ def layered_sampled(s: Surface, energy: Vec, layers: Layers) -> Vec:
     return layered_brdf(s, Vec(1.0, 1.0, 1.0), energy, layers, sampled=True)
 
 
-SkyLight = Callable[[Surface, Vec, Vec], tuple[Vec, Vec, Vec]]
+SkyLight = Callable[[Surface, Vec, Vec, Vec], tuple[Vec, Vec, Vec]]
 
 
-def layered_ambient(s: Surface, energy: Vec, layers: Layers, sky: SkyLight) -> Vec:
-    """ambient.slang's, over `sky`: the irradiance, reflection and energy of a surface and its mirror's normal."""
+def bent_normal(n: Vec, way: Vec) -> Vec:
+    left = n * (2.0 / 3.0) - way
+    lift = sm.rmax(0.05 - sm.dot(left, n), 0.0)
+    if lift.v > 0.0:
+        sm.visit("a way from under the surface")
+    return sm.normalize(left + n * lift)
+
+
+def surface_sky(s: Surface, energy: Vec, layers: Layers, sky: SkyLight, bent: Vec) -> tuple[Vec, Vec, Vec]:
+    """ambient.slang's, over `sky`: the irradiance about a way, reflection and energy of a surface and its mirror's normal."""
+    if layers.anisotropy.v > 0.0:
+        mirror = an.stretched_mirror_normal(s.n, s.v, layers.stretch, s.roughness, layers.anisotropy)
+        return (*sky(s, energy, mirror, bent)[:2], energy)
+    return sky(s, energy, s.n, bent)
+
+
+def layered_ambient(s: Surface, energy: Vec, layers: Layers, sky: SkyLight, bent: Vec | None = None) -> Vec:
+    bent = bent or s.n
 
     def lit(of: Surface, light: tuple[Vec, Vec, Vec]) -> Vec:
         return sm.ambient_split_sum(light[0], light[1], of.albedo, of.metallic, of.reflectance, light[2])
 
-    if layers.anisotropy.v > 0.0:
-        mirror = an.stretched_mirror_normal(s.n, s.v, layers.stretch, s.roughness, layers.anisotropy)
-        light = (*sky(s, energy, mirror)[:2], energy)
-    else:
-        light = sky(s, energy, s.n)
+    light = surface_sky(s, energy, layers, sky, bent)
     base = lit(s, light)
     if has_sheen(layers):
         base = base * sheen_transmission(layers) + sheen_albedo(layers) * light[0]
     if not layers.coat.v > 0.0:
         return base
     coat = coat_surface(s, layers)
-    return base * coat_transmission(layers) + lit(coat, sky(coat, layers.coat_energy, coat.n)) * layers.coat
+    lacquer = lit(coat, sky(coat, layers.coat_energy, coat.n, coat.n))
+    return base * coat_transmission(layers) + lacquer * layers.coat
 
 
 # ---- common/layered_bounce.slang ----
