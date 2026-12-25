@@ -538,7 +538,7 @@
  {
   "id": "consumer.oxidant-backend-parity-dnnl-amd64",
   "target": "scripts/linux/check-backend-parity.sh",
-  "find": "[[ $(uname -m) != x86_64 ]]",
+  "find": "[ \"$(uname -m)\" != x86_64 ]",
   "replace": "true",
   "test": "bash scripts/linux/tests/test-check-backend-parity.sh",
   "why": "The amd64 image ships DNNL, so an unavailable one there is a lost library."

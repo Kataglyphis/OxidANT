@@ -22,7 +22,7 @@ mod cuda_probe;
 mod hip_probe;
 #[cfg(any(target_os = "linux", target_os = "android", windows))]
 mod ort_backend;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub(crate) use ort_backend::register_plugin;
 
 use anyhow::{bail, Context, Result};

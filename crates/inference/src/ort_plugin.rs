@@ -2,7 +2,7 @@
 //! `GetAvailableProviders` never lists one and the by-name append never reaches one.
 //! The path and registration policy is the hub's `ort_plugin_eps.rs`; this file binds it to the pinned ort.
 
-use std::ffi::{CStr, CString};
+use std::ffi::{CStr, CString, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -16,10 +16,20 @@ use ort::AsPointer;
 use crate::provider::ProviderUnavailable;
 
 /// Every plugin a session may ask for by its registration name.
-const PLUGINS: &[&PluginLibrary] = &[&MIGRAPHX];
+const PLUGINS: &[&PluginLibrary] = &[&CUDA, &MIGRAPHX];
 
-/// The device a session gets: the plugin's first, which is also the vendor runtime's device 0.
-const FIRST_DEVICE: usize = 0;
+/// ONNX Runtime's CUDA provider, a plugin under its old name and file name since the hub's images of November 2026.
+/// It lies beside ONNX Runtime in the image and in a package; the hub names no variable for another root.
+pub const CUDA: PluginLibrary = PluginLibrary {
+    name: "CUDAExecutionProvider",
+    root_variable: "",
+    filename: if cfg!(windows) {
+        "onnxruntime_providers_cuda.dll"
+    } else {
+        "libonnxruntime_providers_cuda.so"
+    },
+    root_subdirectory: "",
+};
 
 /// The plugin registered under `name`, if `name` is a plugin's.
 pub fn named(name: &str) -> Option<&'static PluginLibrary> {
@@ -35,17 +45,12 @@ pub fn register(name: &str) -> Result<(), String> {
 /// The module this process would register: the image's root when it names one, else beside the loaded ONNX Runtime.
 pub fn module(plugin: &'static PluginLibrary) -> anyhow::Result<PathBuf> {
     let bundled = bundled_directory()?;
-    let root = std::env::var_os(plugin.root_variable);
+    let root = advertised_root(plugin);
     match plugin_library_path(plugin, &bundled, root.as_deref()) {
         Ok(Some(path)) => Ok(path),
         Ok(None) => Err(ProviderUnavailable {
             provider: plugin.name,
-            reason: format!(
-                "has no module {}: ${} is empty or unset and {} does not exist",
-                plugin.filename,
-                plugin.root_variable,
-                bundled.join(plugin.filename).display()
-            ),
+            reason: missing_module(plugin, &bundled),
         }
         .into()),
         Err(reason) => Err(ProviderUnavailable {
@@ -54,6 +59,25 @@ pub fn module(plugin: &'static PluginLibrary) -> anyhow::Result<PathBuf> {
         }
         .into()),
     }
+}
+
+/// The root an image names for the plugin, when the plugin has a variable for it.
+fn advertised_root(plugin: &PluginLibrary) -> Option<OsString> {
+    (!plugin.root_variable.is_empty())
+        .then(|| std::env::var_os(plugin.root_variable))
+        .flatten()
+}
+
+fn missing_module(plugin: &PluginLibrary, bundled: &Path) -> String {
+    let variable = match plugin.root_variable {
+        "" => String::new(),
+        name => format!("${name} is empty or unset and "),
+    };
+    format!(
+        "has no module {}: {variable}{} does not exist",
+        plugin.filename,
+        bundled.join(plugin.filename).display()
+    )
 }
 
 /// The directory of the loaded ONNX Runtime, where a package carries the module.
@@ -68,40 +92,56 @@ fn bundled_directory() -> anyhow::Result<PathBuf> {
 }
 
 /// A plugin as a session's provider: its module registered once per process, then one of its devices appended.
-pub struct PluginEp(pub &'static PluginLibrary);
+pub struct PluginEp {
+    plugin: &'static PluginLibrary,
+    device: usize,
+}
+
+impl PluginEp {
+    /// The vendor runtime's device 0.
+    pub const fn first(plugin: &'static PluginLibrary) -> Self {
+        Self::on(plugin, 0)
+    }
+
+    /// The device under the number the vendor's runtime gives it.
+    pub const fn on(plugin: &'static PluginLibrary, device: usize) -> Self {
+        Self { plugin, device }
+    }
+}
 
 /// By name: the hub's exact `PluginLibrary` carries no `Debug`.
 impl std::fmt::Debug for PluginEp {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
-            .debug_tuple("PluginEp")
-            .field(&self.0.name)
+            .debug_struct("PluginEp")
+            .field("plugin", &self.plugin.name)
+            .field("device", &self.device)
             .finish()
     }
 }
 
 impl Provider for PluginEp {
     fn name(&self) -> &'static str {
-        self.0.name
+        self.plugin.name
     }
 
     /// The module on disk makes a plugin available; `GetAvailableProviders` would always answer no.
     fn is_available(&self) -> ort::Result<bool> {
-        Ok(module(self.0).is_ok())
+        Ok(module(self.plugin).is_ok())
     }
 
     fn register(&self, builder: &mut SessionBuilder) -> ort::Result<()> {
-        let module = module(self.0).map_err(|err| ort::Error::new(format!("{err:#}")))?;
+        let module = module(self.plugin).map_err(|err| ort::Error::new(format!("{err:#}")))?;
         let bundled = bundled_directory().map_err(|err| ort::Error::new(format!("{err:#}")))?;
-        let root = std::env::var_os(self.0.root_variable);
-        let device = FIRST_DEVICE.to_string();
+        let root = advertised_root(self.plugin);
+        let device = self.device.to_string();
         // Another library of the process may have registered the name first: AccelerANTgine beside this crate in one app.
         registry()
             .map_err(|err| ort::Error::new(format!("{err:#}")))?
             .append_provider_reusing_external(
                 builder,
-                self.0,
-                FIRST_DEVICE,
+                self.plugin,
+                self.device,
                 &bundled,
                 root.as_deref(),
                 &[("device_id", device.as_str())],
@@ -155,7 +195,7 @@ impl RuntimeBinding for OrtBinding {
             return Err("ONNX Runtime returned a null plugin device list".into());
         }
         // SAFETY: a successful call returned a non-null array of `count` entries owned by the environment.
-        unsafe { std::slice::from_raw_parts(devices, count) }
+        let listed = unsafe { std::slice::from_raw_parts(devices, count) }
             .iter()
             .map(|&device| {
                 if device.is_null() {
@@ -171,9 +211,12 @@ impl RuntimeBinding for OrtBinding {
                     .to_str()
                     .map_err(|err| err.to_string())?
                     .to_owned();
-                Ok(PluginDevice { provider, device })
+                // SAFETY: the entry belongs to this environment, which owns its metadata.
+                let number = unsafe { cuda_number(device) };
+                Ok((number, PluginDevice { provider, device }))
             })
-            .collect()
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(in_cuda_order(listed))
     }
 
     /// One device only: AMD's factory refuses more, and takes the card from `device_id`, not from the device.
@@ -209,6 +252,28 @@ impl RuntimeBinding for OrtBinding {
     }
 }
 
+/// The number CUDA gives the card, as its plugin records it; `None` for every other provider's device.
+///
+/// # Safety
+/// `device` must be a live entry of the environment's device list.
+unsafe fn cuda_number(device: *const ort::sys::OrtEpDevice) -> Option<u32> {
+    let metadata = (ort::api().EpDevice_EpMetadata)(device);
+    if metadata.is_null() {
+        return None;
+    }
+    let value = (ort::api().GetKeyValue)(metadata, c"cuda_device_id".as_ptr());
+    if value.is_null() {
+        return None;
+    }
+    CStr::from_ptr(value).to_str().ok()?.parse().ok()
+}
+
+/// CUDA's plugin lists its cards in the system's order, and `cuda:1` means CUDA's; it numbers every card, without a gap.
+fn in_cuda_order<D>(mut listed: Vec<(Option<u32>, PluginDevice<D>)>) -> Vec<PluginDevice<D>> {
+    listed.sort_by_key(|(number, _)| *number);
+    listed.into_iter().map(|(_, device)| device).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,8 +282,15 @@ mod tests {
     fn a_plugin_is_found_by_its_registration_name_only() {
         assert_eq!(named("MIGraphX").unwrap().filename, MIGRAPHX.filename);
         assert!(named("MIGraphXExecutionProvider").is_none());
-        assert!(named("CUDAExecutionProvider").is_none());
-        assert_eq!(PluginEp(&MIGRAPHX).name(), "MIGraphX");
+        assert_eq!(
+            named("CUDAExecutionProvider").unwrap().filename,
+            CUDA.filename
+        );
+        assert_eq!(PluginEp::first(&MIGRAPHX).name(), "MIGraphX");
+        assert_eq!(
+            format!("{:?}", PluginEp::on(&CUDA, 1)),
+            "PluginEp { plugin: \"CUDAExecutionProvider\", device: 1 }"
+        );
         // A name ending in ".virtual" would switch ONNX Runtime's virtual devices on.
         assert!(PLUGINS
             .iter()
@@ -227,13 +299,41 @@ mod tests {
 
     #[test]
     fn registering_an_unknown_name_or_a_missing_module_is_refused() {
-        let unknown = register("CUDAExecutionProvider").unwrap_err();
+        let unknown = register("TensorrtExecutionProvider").unwrap_err();
         assert!(unknown.contains("is not a plugin provider"), "{unknown}");
         if crate::ort_runtime::ensure_ort_loaded().is_err() || module(&MIGRAPHX).is_ok() {
             return;
         }
         let missing = register("MIGraphX").unwrap_err();
         assert!(missing.contains(MIGRAPHX.filename), "{missing}");
+    }
+
+    #[test]
+    fn a_missing_module_names_its_variable_only_when_it_has_one() {
+        let dir = Path::new("/ort");
+        assert!(
+            missing_module(&MIGRAPHX, dir).contains("$ORT_AMDGPU_EP_ROOT is empty or unset and ")
+        );
+        let cuda = missing_module(&CUDA, dir);
+        assert!(
+            !cuda.contains('$') && cuda.contains(CUDA.filename),
+            "{cuda}"
+        );
+        assert_eq!(advertised_root(&CUDA), None);
+    }
+
+    #[test]
+    fn cards_come_in_cudas_order_not_the_systems() {
+        let listed = [(None, "cpu"), (Some(1), "second"), (Some(0), "first")];
+        let listed = listed.map(|(number, device)| {
+            let provider = String::new();
+            (number, PluginDevice { provider, device })
+        });
+        let order: Vec<_> = in_cuda_order(listed.into())
+            .into_iter()
+            .map(|d| d.device)
+            .collect();
+        assert_eq!(order, ["cpu", "first", "second"]);
     }
 
     /// The CPU provider's device stands in: a plugin lists a device only on its own hardware.

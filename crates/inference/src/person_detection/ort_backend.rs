@@ -116,7 +116,7 @@ fn register_provider(
 ) -> Result<()> {
     require_available(provider)?;
     if provider.name() == "CUDAExecutionProvider" {
-        super::cuda_probe::require_kernel(provider.name(), card.unwrap_or(0))?;
+        super::cuda_probe::require_kernel(provider, card.unwrap_or(0))?;
     }
     // Registering AMD's module already asks HIP for its devices, so the probe goes first.
     #[cfg(target_os = "linux")]
@@ -135,16 +135,20 @@ fn register_provider(
 }
 
 /// A plugin registered as a detector session gets it, on a builder no session uses: GenAI then appends it by name.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub(crate) fn register_plugin(plugin: &'static crate::ort_plugin::PluginLibrary) -> Result<()> {
     let mut unused = Session::builder(crate::ort_runtime::environment()?)
         .with_ort_context("Failed to create ORT SessionBuilder")?;
-    register_provider(&mut unused, &crate::ort_plugin::PluginEp(plugin), None)
+    register_provider(
+        &mut unused,
+        &crate::ort_plugin::PluginEp::first(plugin),
+        None,
+    )
 }
 
 fn require_available(provider: &dyn crate::ort_ext::Provider) -> Result<()> {
     // GetAvailableProviders never lists a plugin: its module on disk makes it available.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     if let Some(plugin) = crate::ort_plugin::named(provider.name()) {
         return crate::ort_plugin::module(plugin).map(drop);
     }
@@ -194,7 +198,6 @@ pub(super) fn directml_device_id() -> Result<Option<i32>> {
 
 fn providers_for_device(device: Device) -> Result<Vec<Box<dyn crate::ort_ext::Provider>>> {
     use crate::ort_ext::Builtin;
-    use ort::ep::CUDA;
 
     if matches!(device, Device::Directml(_)) && !cfg!(windows) {
         return Err(anyhow!("DirectML is available only on Windows"));
@@ -217,16 +220,17 @@ fn providers_for_device(device: Device) -> Result<Vec<Box<dyn crate::ort_ext::Pr
         }
         return Ok(providers);
     }
+    #[cfg(any(target_os = "linux", windows))]
     if let Device::Cuda(card) = device {
-        let cuda = CUDA::default();
-        providers.push(Box::new(Builtin(match card {
-            Some(card) => cuda.with_device_id(card),
-            None => cuda,
-        })));
+        let card = usize::try_from(card.unwrap_or(0))?;
+        providers.push(Box::new(crate::ort_plugin::PluginEp::on(
+            &crate::ort_plugin::CUDA,
+            card,
+        )));
     }
     #[cfg(target_os = "linux")]
     if device == Device::Migraphx {
-        providers.push(Box::new(crate::ort_plugin::PluginEp(
+        providers.push(Box::new(crate::ort_plugin::PluginEp::first(
             &crate::ort_plugin::MIGRAPHX,
         )));
     }
