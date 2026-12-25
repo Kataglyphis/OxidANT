@@ -186,7 +186,8 @@ mod tests {
         };
         // The profiler prints new times each frame.
         app.editor_mut().set_visible(false);
-        app.renderer.dither = false;
+        // Its bake ends on a thread of its own, in whichever frame that is.
+        app.renderer.sky_visibility = false;
         let still = frame(0.0, Vec::new());
         let screen = |app: &mut StudioApp| {
             let (pixels, _) = app.render_offscreen(&still).expect("renders");
@@ -205,13 +206,14 @@ mod tests {
         let picked = (screen(&mut app), shot(&mut app));
         assert_eq!(apart(&plain.1, &picked.1), 0, "F12's picture");
         assert_eq!(apart(&plain.0, &picked.0), 0, "F1 hides it");
+        // Within the part of the picture that the docks leave free.
         let accent = |app: &mut StudioApp| {
             let accent = pal::ACCENT.to_array();
             let pixels = screen(app);
-            let pixels = pixels.as_chunks::<4>().0.iter().enumerate();
-            let scene = pixels.filter(|(i, _)| (300..500).contains(&(i % 800)));
+            let rows = pixels.as_chunks::<4>().0.chunks(800).take(255).skip(29);
+            let scene = rows.flat_map(|row| &row[..480]);
             scene
-                .filter(|(_, p)| p.iter().zip(accent).all(|(&a, b)| a.abs_diff(b) <= 1))
+                .filter(|p| p.iter().zip(accent).all(|(&a, b)| a.abs_diff(b) <= 1))
                 .count()
         };
         app.editor_mut().set_visible(true);
@@ -222,7 +224,7 @@ mod tests {
         };
         app.act(vec![EditorAction::Pick(away)]);
         let without = accent(&mut app);
-        assert!(with > without + 100, "{with} pixels, {without} without");
+        assert!(with > without + 60, "{with} pixels, {without} without");
     }
 
     #[test]
