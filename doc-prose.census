@@ -18,7 +18,7 @@ crates/webgpu_renderer/docs/renderer-bounds-invariant.md | bold-per-k | 16.2
 crates/webgpu_renderer/docs/tracer.md | avg-sentence | 28.4
 crates/webgpu_renderer/docs/tracer.md | long-share | 29.1
 crates/webgpu_renderer/docs/tracer.md | ids-per-k | 0.4
-crates/webgpu_renderer/docs/tracer.md | bold-per-k | 2.5
+crates/webgpu_renderer/docs/tracer.md | bold-per-k | 2.4
 crates/webgpu_renderer/docs/webgpu-gltf-rust-plan.md | avg-sentence | 22.6
 crates/webgpu_renderer/docs/webgpu-gltf-rust-plan.md | long-share | 16.2
 crates/webgpu_renderer/docs/webgpu-gltf-rust-plan.md | ids-per-k | 6.0

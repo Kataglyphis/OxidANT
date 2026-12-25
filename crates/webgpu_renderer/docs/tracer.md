@@ -272,7 +272,7 @@ the first path-traced frame under another sky and rewrites it when the ground's 
 texture at binding 10 of `TRACE_LIGHTS_GROUP`, and `TraceFrame::sky_turn.z` holds its cells a side. 0 means no table:
 with `TraceSettings::sample_sky` off, in the furnace, without ambient light and under an even sky.
 
-**Glowing triangles.** Each of those surfaces also asks one glowing triangle for light, through a fourth shadow ray. So a
+Glowing triangles: each of those surfaces also asks one glowing triangle for light, through a fourth shadow ray. So a
 small lamp lights every sample a little, where a bounce would find it in few. `shaders/common/emitters.slang` draws the
 instance by its light, then a triangle of its mesh, then a point evenly over it. A draw and a bounce count by the power
 heuristic of both densities, as with the sky, and the mean stays what it was. `TracerScene::emitter_surface` shades the
