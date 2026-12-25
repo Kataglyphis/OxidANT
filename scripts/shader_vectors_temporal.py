@@ -45,6 +45,7 @@ def evaluate_temporal(i: Values) -> dict[str, list[float]]:
     history, picture = sm.vec3(i["history"]), moved_edge(i)
     texel, size, larger, target = ([int(c) for c in i[name]] for name in ("texel", "size", "larger", "target"))
     nearest = st.nearest_texel(target, larger, size, frame.jitter)
+    samples, apart = st.pixel_samples(picture, nearest, frame.exposure)
     return {
         "temporal_shown": flat(st.shown(sm.vec3(i["radiance"]), frame.exposure)),
         "temporal_radiance": flat(st.radiance(sm.vec3(i["shown"]), frame.exposure)),
@@ -60,6 +61,8 @@ def evaluate_temporal(i: Values) -> dict[str, list[float]]:
         "temporal_drawn": flat(st.drawn(one(i, "depth"), one(i, "slope"), one(i, "drawn"))),
         "temporal_nearest.x": [float(nearest[0])], "temporal_nearest.y": [float(nearest[1])],
         "temporal_sample_place": flat(st.sample_place(target[0] & 3, picture.samples)),
+        "temporal_pixel.first": flat(samples[0]), "temporal_pixel.last": flat(samples[3]),
+        "temporal_pixel.apart": flat(apart),
         "temporal_reading": flat(st.reading(picture, target, larger, size, nearest, frame)),
         "temporal_resolve.larger": flat(st.resolve(picture, target, larger, size, frame)),
     }
@@ -175,6 +178,7 @@ MODULES = [
         out("temporal_clip", 3, CHAINED), out("temporal_frames", 1, CHAINED), out("temporal_history", 4, (2e-4, 2e-4)),
         out("temporal_resolve", 4, (2e-4, 1e-3)), out("temporal_motion", 2, CHAINED), out("temporal_drawn", 1),
         out("temporal_nearest.x", 1), out("temporal_nearest.y", 1), out("temporal_sample_place", 2, SMOOTH),
+        out("temporal_pixel.first", 3, SMOOTH), out("temporal_pixel.last", 3, SMOOTH), out("temporal_pixel.apart", 1),
         out("temporal_reading", 4, (2e-4, 2e-4)),
         out("temporal_resolve.larger", 4, (2e-4, 1e-3)),
     ], evaluate_temporal, temporal_cases(), {
