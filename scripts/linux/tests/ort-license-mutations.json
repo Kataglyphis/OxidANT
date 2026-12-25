@@ -474,8 +474,8 @@
  {
   "id": "consumer.oxidant-ci-max-slack",
   "target": "scripts/linux/ci-container-steps.sh",
-  "find": " --floor src=65 --max-slack 3'",
-  "replace": " --floor src=65'",
+  "find": " --floor src=76 --max-slack 3'",
+  "replace": " --floor src=76'",
   "test": "bash scripts/linux/tests/test-ci-container-steps.sh",
   "why": "The CI coverage step passes --max-slack 3."
  },

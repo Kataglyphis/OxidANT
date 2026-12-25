@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-25, the nightly's coverage step)
+
+- `cxx_bridge` was at 99.6 % of its 100 % floor since 2026-12-24: the sky bake's answer after a panic had no test. It is
+  the type's default now, with a test.
+- Eleven coverage floors rise to just under what x86_64 and arm64 measure, such as `src` from 65 to 76 % and
+  `crates/media` from 72 to 82 %. They had fallen up to 13 points behind.
+
 ### Changed (2026-12-25, the web demo is checked every night)
 
 - The nightly run draws the web demo in Chrome and weighs its module. Until now only a request or a release did.
