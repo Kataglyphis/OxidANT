@@ -250,6 +250,13 @@ fn lamps_of_one_mesh_are_drawn_where_and_as_large_as_they_are() {
         "{other} after a lamp more, {level} before"
     );
     assert_one_mean("four lamps", &after, 0.03);
+    // Without their cells the bounces alone would find the same light, in more noise.
+    let [quiet, loud] = [noise(&after[0]), noise(&after[1])];
+    eprintln!("four lamps: a pixel strays {quiet} with the draws, {loud} without");
+    assert!(
+        quiet * 1.5 < loud,
+        "four lamps: a pixel strays {quiet} with the draws, {loud} without"
+    );
 }
 
 /// A ray meets one of two surfaces in one place and a draw would count both, so neither is drawn.
