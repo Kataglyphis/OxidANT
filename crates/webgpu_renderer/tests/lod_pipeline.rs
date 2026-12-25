@@ -315,8 +315,9 @@ fn deferred_draws_a_far_meshs_sheen_over_the_same_level() {
     let forward = draw(RasterPath::Forward, 1.0);
     let deferred = draw(RasterPath::Deferred, 1.0);
     let apart = |a: &[u8], b: &[u8]| {
-        a.chunks_exact(4)
-            .zip(b.chunks_exact(4))
+        let (a, b) = (a.as_chunks::<4>().0, b.as_chunks::<4>().0);
+        a.iter()
+            .zip(b)
             .filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 4))
             .count()
     };
