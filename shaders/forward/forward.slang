@@ -355,12 +355,13 @@ float4 fs_main(VsOut In, bool isFrontFace : SV_IsFrontFace) : SV_Target
         return float4(frame_debug_color(s), m.alpha > 0.0 ? 1.0 : 0.0);
     }
     float3 color = m.surface.albedo;
-    bool transmissive = m.surface.layers.transmission > 0.0;
+    bool transmissive = !unlit && m.surface.layers.transmission > 0.0;
+    float2 energy = float2(0.0);
     if (!unlit)
-        color = shade_surface(m.surface, In.svPosition, transmissive || prim_alpha_mode() == ALPHA_BLEND);
+        color = shade_surface(m.surface, In.svPosition, transmissive || prim_alpha_mode() == ALPHA_BLEND, energy);
     color = through_fog(color, m.surface.position);
     if (transmissive)
-        color += light_through(m.surface, In.svPosition);
+        color += light_through(m.surface, energy, In.svPosition);
     return float4(color, m.alpha);
 }
 
@@ -427,7 +428,9 @@ float4 fs_deferred_lighting(FullscreenVsOut In) : SV_Target
     {
         t.roughnessEmissive = gbufferMaterial.Load(texel);
         t.dielectric = gbufferDielectric.Load(texel);
-        color = shade_surface(gbuffer_unpack(t, position), float4(In.svPosition.xy, depth, 1.0), false);
+        SurfacePoint surface = gbuffer_unpack(t, position);
+        float2 energy;
+        color = shade_surface(surface, float4(In.svPosition.xy, depth, 1.0), false, energy);
     }
     return float4(through_fog(color, position), 1.0);
 }

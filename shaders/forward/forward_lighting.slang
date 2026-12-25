@@ -220,7 +220,7 @@ float3 ibl_ambient(SurfacePoint s, float3 v, float4 reflectance, float2 surfaceE
 }
 
 // The lit HDR colour of `s`; fragCoord picks its light tile and its SSAO, which a surface that leaves no depth ignores.
-float3 shade_surface(SurfacePoint s, float4 fragCoord, bool seenThrough)
+float3 shade_surface(inout SurfacePoint s, float4 fragCoord, bool seenThrough, out float2 energy)
 {
     float3 v = normalize(frame.camera_position.xyz - s.position);
     float3 l = normalize(frame.light_dir_ambient.xyz);
@@ -228,9 +228,9 @@ float3 shade_surface(SurfacePoint s, float4 fragCoord, bool seenThrough)
     float3 radiance = frame.light_color_intensity.rgb * frame.light_color_intensity.w;
     // The fit once per fragment, not once per light: the sun, every punctual light and the analytic ambient share it.
     SurfaceLayers layers = s.layers;
-    float2 energy = layers_toward(layers, s.n, v, s.roughness);
-    s.layers = layers;
+    energy = layers_toward(layers, s.n, v, s.roughness);
     float4 reflectance = reflectance_toward(layers, s.albedo, s.metallic, s.dielectric, s.n, v);
+    s.layers = layers;
     // The side the sun lights: the far one of a surface its light goes through.
     float3 lit = goes_through(layers, s.n, l) ? -s.n : s.n;
 
@@ -282,12 +282,11 @@ float behind_nearness(float2 uv, float level)
     return gtao_nearness(behind_at(uv, level).a, frame.ambient_occlusion.y);
 }
 
-// What a transmissive surface shows of the picture behind it, as the eye sees it: bent, blurred by its lobe, and absorbed.
-float3 light_through(SurfacePoint s, float4 fragCoord)
+// What a surface that shade_surface has shaded shows of the picture behind it: bent, blurred by its lobe, and absorbed.
+float3 light_through(SurfacePoint s, float2 energy, float4 fragCoord)
 {
     float3 v = normalize(frame.camera_position.xyz - s.position);
     SurfaceLayers layers = s.layers;
-    float2 energy = layers_toward(layers, s.n, v, s.roughness);
     float4 reflectance = reflectance_toward(layers, s.albedo, s.metallic, s.dielectric, s.n, v);
     uint width, height, levels;
     sceneBehind.GetDimensions(0, width, height, levels);

@@ -61,18 +61,26 @@ float3 direct_light(TracedSurface s, float3 v, float2 energy, float turn)
     return lit + sun.radiance * (float(sunlit) / float(max(traced, 1u)));
 }
 
-// A hit's light towards the eye, before the fog; the sun's shadow rays turn with the pixel.
-float3 ray_traced_light(TracedSurface s, float3 v, uint2 pixel)
+// The fit once per hit: every light, the ambient and what lies behind glass share it.
+float2 toward_eye(inout TracedSurface s, float3 v)
 {
-    if (s.unlit)
-        return s.albedo;
-    // The fit once per hit: every light and the ambient share it.
+    // As the path tracer: a normal tilted away from the viewer bends nothing.
+    if (s.layers.transmission > 0.0 && dot(s.normal, v) < 1e-4)
+        s.normal = s.face_normal;
     SurfaceLayers layers = s.layers;
     float2 energy = layers_toward(layers, s.normal, v, s.roughness);
     film_toward(layers, surface_reflectance(s.albedo, s.metallic, s.dielectric), s.normal, v);
     s.layers = layers;
+    return energy;
+}
+
+// A hit's light towards the eye, before the fog; the sun's shadow rays turn with the pixel.
+float3 ray_traced_light(TracedSurface s, float3 v, float2 energy, uint2 pixel)
+{
+    if (s.unlit)
+        return s.albedo;
     float turn = (float(bayer_rank(pixel)) + 0.5) / 64.0;
-    return direct_light(s, v, energy, turn) + traced_ambient(s, v, energy) + s.emissive * coat_transmission(layers);
+    return direct_light(s, v, energy, turn) + traced_ambient(s, v, energy) + s.emissive * coat_transmission(s.layers);
 }
 
 // What the sky pass draws along `dir`, for glass before it.
@@ -84,15 +92,9 @@ float3 sky_behind_glass(Fog fog, float3 dir)
 }
 
 // Where a ray goes on through the glass at `s`, `left` taking what the surface keeps; all of it turns back past total reflection.
-TracedSegment behind_glass(TracedSurface s, float3 v, RayCone cone, float2 u, inout float3 left, inout float3 medium)
+TracedSegment behind_glass(TracedSurface s, float3 v, float2 energy, RayCone cone, float2 u, inout float3 left, inout float3 medium)
 {
-    // As the path tracer: a normal tilted away from the viewer bends nothing.
-    if (dot(s.normal, v) < 1e-4)
-        s.normal = s.face_normal;
     SurfaceLayers layers = s.layers;
-    float2 energy = layers_toward(layers, s.normal, v, s.roughness);
-    film_toward(layers, surface_reflectance(s.albedo, s.metallic, s.dielectric), s.normal, v);
-    s.layers = layers;
     s.dielectric = dielectric_seen(s.dielectric, layers, s.normal);
     TracedSegment next;
     next.tmin = TRACE_TMIN;
@@ -153,10 +155,11 @@ float4 ray_trace_pixel(uint2 pixel)
             left *= body_left(medium, hit.t - walked);
             bool glass = s.layers.transmission > 0.0 && s.coverage == 1.0;
             float covered = glass || layer + 1u == BLEND_LAYERS ? 1.0 : s.coverage;
+            float2 energy = toward_eye(s, -ray.direction);
             // From inside a body it mirrors the body, not the sky.
             if (s.layers.bend >= 1.0 && (i == 0u || !shared))
                 color += left * covered
-                         * max(seen_at(volume, fog, ray_traced_light(s, -ray.direction, pixel), s.position) - air, float3(0.0));
+                         * max(seen_at(volume, fog, ray_traced_light(s, -ray.direction, energy, pixel), s.position) - air, float3(0.0));
             if (i == 0u)
                 depth = max(depth, !glass && covered > 0.5 && depth <= NEXT_TO_FAR ? ndc_depth(ray, hit) : NEXT_TO_FAR);
             if (!glass)
@@ -176,7 +179,7 @@ float4 ray_trace_pixel(uint2 pixel)
                 shared = false;
             }
             air = seen_at(volume, fog, float3(0.0), s.position);
-            TracedSegment next = behind_glass(s, -ray.direction, bounced_cone(cone, hit.t, CLEAR_DENSITY), u, left, medium);
+            TracedSegment next = behind_glass(s, -ray.direction, energy, bounced_cone(cone, hit.t, CLEAR_DENSITY), u, left, medium);
             ray = trace_ray(next);
             cone = next.cone;
             walked = 0.0;

@@ -413,7 +413,7 @@ fn a_slab_shifts_what_lies_behind_it() {
 /// The mean of the middle eight rows, over which the ray tracer dithers the few rays it sends through frosted glass.
 fn middle_rows(picture: &[Vec3]) -> Vec<Vec3> {
     let rows = SIZE / 2 - 4..SIZE / 2 + 4;
-    let column = |x| rows.clone().map(|y| picture[(y * SIZE + x) as usize]);
+    let column = |x: u32| rows.clone().map(move |y| picture[(y * SIZE + x) as usize]);
     (0..SIZE).map(|x| column(x).sum::<Vec3>() / 8.0).collect()
 }
 
