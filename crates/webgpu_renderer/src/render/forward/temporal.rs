@@ -205,7 +205,7 @@ mod tests {
         crate::load_gltf(&path).expect("moving_parts.gltf must load")
     }
 
-    const EDITS: [Edit; 23] = [
+    const EDITS: [Edit; 24] = [
         ("the raster path", |r, _| {
             r.raster_path = RasterPath::Deferred;
         }),
