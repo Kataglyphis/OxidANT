@@ -151,8 +151,6 @@ pub struct ForwardRenderer {
     lines: DebugLines,
     primitives: Vec<GpuPrimitive>,
     scene_bounds: Option<(Vec3, Vec3)>,
-    /// Those of the last upload, which the fog lies in: no animation moves them.
-    rest_bounds: Option<(Vec3, Vec3)>,
     /// The material textures of the last `upload_scene`, and how far each has streamed.
     textures: MaterialTextures,
     /// Whether material textures upload whole or as a tail that sharpens with the camera.
@@ -253,6 +251,7 @@ impl ForwardRenderer {
         let shadow = ShadowResources::new(device, &shader, &frame.layout);
         let punctual_shadow = PunctualShadowResources::new(device, &shadow.view_layout);
         let lights = LightResources::new(device, &punctual_shadow.view);
+        let post = PostChain::new(gpu);
         Self {
             main: MainPipelines::new(device, shader, &ibl.layout, &frame.layout, &lights.layout),
             sky: SkyResources::new(gpu, fog_pass.view()),
@@ -266,7 +265,7 @@ impl ForwardRenderer {
             unskinned: Skinning::none(device, &post.motion),
             targets: RenderTargets::new(width, height),
             depth_resolve: DepthResolve::new(device),
-            post: PostChain::new(gpu),
+            post,
             temporal_state: TemporalState::default(),
             cloud_pass: CloudPass::new(device),
             fog_pass,
@@ -277,7 +276,6 @@ impl ForwardRenderer {
             lines: DebugLines::default(),
             primitives: Vec::new(),
             scene_bounds: None,
-            rest_bounds: None,
             textures: MaterialTextures::default(),
             texture_streaming: TextureStreaming::default(),
             animation: SceneAnimation::default(),
@@ -490,7 +488,7 @@ impl ForwardRenderer {
         }
         self.textures = textures;
         self.recompute_scene_bounds();
-        self.rest_bounds = self.scene_bounds;
+        self.fog_pass.rest_bounds = self.scene_bounds;
     }
 
     /// Renders the scene HDR->tonemap into `output_view`, which must be `width` x `height`; the scene at [`Self::render_scale`].
