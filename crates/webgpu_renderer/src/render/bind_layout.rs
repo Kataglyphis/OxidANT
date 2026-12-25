@@ -85,6 +85,20 @@ pub const fn texture_2d(
     )
 }
 
+/// A single-sampled 2D depth texture that a shader loads from.
+pub const fn depth_texture(
+    binding: u32,
+    visibility: wgpu::ShaderStages,
+) -> wgpu::BindGroupLayoutEntry {
+    texture(
+        binding,
+        visibility,
+        wgpu::TextureSampleType::Depth,
+        wgpu::TextureViewDimension::D2,
+        false,
+    )
+}
+
 /// A storage texture binding; WebGPU writes most formats only write-only.
 pub const fn storage_texture(
     binding: u32,

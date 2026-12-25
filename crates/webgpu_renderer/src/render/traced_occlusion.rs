@@ -161,7 +161,7 @@ fn create_rays_layout(device: &wgpu::Device, slot: u64) -> wgpu::BindGroupLayout
         label: Some("occlusion_rays_layout"),
         entries: &[
             bind_layout::dynamic_uniform(0, compute, slot),
-            depth_layout(1),
+            bind_layout::depth_texture(1, compute),
             bind_layout::storage_buffer(2, compute, false),
             bind_layout::uniform(3, compute),
         ],
@@ -174,7 +174,7 @@ fn create_passes_layout(device: &wgpu::Device, slot: u64) -> wgpu::BindGroupLayo
         label: Some("occlusion_passes_layout"),
         entries: &[
             bind_layout::dynamic_uniform(0, compute, slot),
-            depth_layout(1),
+            bind_layout::depth_texture(1, compute),
             bind_layout::storage_buffer(2, compute, true),
             bind_layout::storage_buffer(3, compute, true),
             bind_layout::storage_buffer(4, compute, false),
@@ -182,16 +182,6 @@ fn create_passes_layout(device: &wgpu::Device, slot: u64) -> wgpu::BindGroupLayo
             bind_layout::storage_buffer(6, compute, false),
         ],
     })
-}
-
-fn depth_layout(binding: u32) -> wgpu::BindGroupLayoutEntry {
-    bind_layout::texture(
-        binding,
-        wgpu::ShaderStages::COMPUTE,
-        wgpu::TextureSampleType::Depth,
-        wgpu::TextureViewDimension::D2,
-        false,
-    )
 }
 
 fn pipeline(
