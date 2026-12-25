@@ -4,6 +4,8 @@ use std::ops::RangeInclusive;
 
 use glam::{Vec3, Vec4};
 
+use crate::clamp::{axes_within, within};
+
 /// The Direction drag, per axis of the way the light travels; both editors show that way and store its opposite.
 pub const DIRECTION_RANGE: RangeInclusive<f32> = -1.0..=1.0;
 /// The Color picker, per channel.
@@ -66,25 +68,14 @@ impl SunSettings {
     /// A direction that clamps to zero points straight up, where both renderers send a light with no direction.
     pub fn sanitized(&self) -> Self {
         let defaults = Self::default();
-        let within = |value: f32, fallback: f32, range: &RangeInclusive<f32>| {
-            let finite = if value.is_finite() { value } else { fallback };
-            finite.clamp(*range.start(), *range.end())
-        };
-        let axes = |value: Vec3, fallback: Vec3, range: &RangeInclusive<f32>| {
-            Vec3::new(
-                within(value.x, fallback.x, range),
-                within(value.y, fallback.y, range),
-                within(value.z, fallback.z, range),
-            )
-        };
-        let direction = axes(self.direction, defaults.direction, &DIRECTION_RANGE);
+        let direction = axes_within(self.direction, defaults.direction, &DIRECTION_RANGE);
         Self {
             direction: if direction.length_squared() < 1e-12 {
                 Vec3::Y
             } else {
                 direction
             },
-            color: axes(self.color, defaults.color, &COLOR_RANGE),
+            color: axes_within(self.color, defaults.color, &COLOR_RANGE),
             radiance: within(self.radiance, defaults.radiance, &RADIANCE_RANGE),
             angular_size: within(
                 self.angular_size,

@@ -20,8 +20,7 @@ use kataglyphis_text::agent::{
 };
 use kataglyphis_text::endpoint::EndpointChoice;
 use kataglyphis_text::{
-    CancelToken, ChatMessage, FinishReason, GenerationOptions, GenerationResult, TextBackend,
-    TextError,
+    CancelToken, ChatMessage, GenerationOptions, GenerationResult, TextBackend, TextError,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -181,7 +180,7 @@ impl Answering<'_> {
             };
             // A client that left while the model loaded gets no answer decoded for nobody.
             if cancel.is_cancelled() {
-                return Ok(unanswered());
+                return Ok(GenerationResult::cancelled());
             }
             if !self.report.started {
                 self.report.started = true;
@@ -209,22 +208,6 @@ impl Answering<'_> {
         Err(TextError::ModelLoadFailed(
             "neither the local model nor the endpoint answered".into(),
         ))
-    }
-}
-
-/// A cancelled generation that never began.
-fn unanswered() -> GenerationResult {
-    GenerationResult {
-        text: String::new(),
-        tokens: Vec::new(),
-        finish_reason: FinishReason::Cancelled,
-        prompt_tokens: 0,
-        completion_tokens: 0,
-        time_to_first_token_ms: 0.0,
-        decode_tokens_per_second: 0.0,
-        thinking_chars: 0,
-        thinking: String::new(),
-        tool_calls: Vec::new(),
     }
 }
 
@@ -286,7 +269,11 @@ impl AskRun {
         if finish == AgentFinish::Cancelled {
             return Err(Refusal::Cancelled);
         }
-        let last = self.report.last.clone().unwrap_or_else(unanswered);
+        let last = self
+            .report
+            .last
+            .clone()
+            .unwrap_or_else(GenerationResult::cancelled);
         if last.text.trim().is_empty() {
             // llm_timeout_s is a 504 whichever timer fired first: the endpoint's request, the turn's or the run's.
             if self.agent.ran_out_of_time() {
@@ -1319,7 +1306,7 @@ pub(crate) mod tests {
                 return Ok(GenerationResult {
                     finish_reason: FinishReason::ToolCalls,
                     tool_calls: calls,
-                    ..unanswered()
+                    ..GenerationResult::cancelled()
                 });
             }
             if let Ok(reply) = &self.reply {
@@ -1551,7 +1538,7 @@ pub(crate) mod tests {
             }
             Ok(GenerationResult {
                 finish_reason: FinishReason::Length,
-                ..unanswered()
+                ..GenerationResult::cancelled()
             })
         }
     }
@@ -1575,7 +1562,7 @@ pub(crate) mod tests {
                     name: "camera_status".into(),
                     arguments: "{}".into(),
                 }],
-                ..unanswered()
+                ..GenerationResult::cancelled()
             })
         }
     }

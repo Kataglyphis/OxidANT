@@ -5,6 +5,7 @@ use std::ops::RangeInclusive;
 
 use glam::Vec3;
 
+use crate::clamp::{axes_within, within};
 use crate::color::{aces_tonemap_inverse, srgb_to_linear};
 
 /// March steps along each view ray; the shader clamps to the same bounds.
@@ -99,17 +100,6 @@ impl CloudSettings {
     /// Every field in its editor range, a non-finite one at its default, as `ShadowSettings`; the bridge's `sanitize`.
     pub fn sanitized(&self) -> Self {
         let defaults = Self::default();
-        let within = |value: f32, fallback: f32, range: &RangeInclusive<f32>| {
-            let finite = if value.is_finite() { value } else { fallback };
-            finite.clamp(*range.start(), *range.end())
-        };
-        let axes = |value: Vec3, fallback: Vec3, range: &RangeInclusive<f32>| {
-            Vec3::new(
-                within(value.x, fallback.x, range),
-                within(value.y, fallback.y, range),
-                within(value.z, fallback.z, range),
-            )
-        };
         Self {
             enabled: self.enabled,
             march_steps: self
@@ -123,9 +113,9 @@ impl CloudSettings {
             pillowness: within(self.pillowness, defaults.pillowness, &PILLOWNESS_RANGE),
             cirrus: within(self.cirrus, defaults.cirrus, &CIRRUS_RANGE),
             powder: self.powder,
-            scale: axes(self.scale, defaults.scale, &SCALE_RANGE),
-            offset: axes(self.offset, defaults.offset, &OFFSET_RANGE),
-            wind: axes(self.wind, defaults.wind, &WIND_RANGE),
+            scale: axes_within(self.scale, defaults.scale, &SCALE_RANGE),
+            offset: axes_within(self.offset, defaults.offset, &OFFSET_RANGE),
+            wind: axes_within(self.wind, defaults.wind, &WIND_RANGE),
             half_resolution: self.half_resolution,
             shadows: self.shadows,
         }

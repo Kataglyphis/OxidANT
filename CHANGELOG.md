@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-25, one settings clamp and one cancelled result)
+
+- `render_core`'s settings share one clamp (`clamp.rs`), and `GenerationResult::cancelled()` is the result of a run that
+  was cancelled before its first word. Each had copies. No setting and no answer changes.
+
 ### Changed (2026-12-25, one ring for the renderer's readbacks)
 
 - **A GPU buffer that cannot be read back no longer stops the renderer.** Both occlusion cullings and the GPU timings

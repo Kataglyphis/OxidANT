@@ -12,6 +12,8 @@ use std::ops::RangeInclusive;
 
 use glam::{Vec3, Vec3A};
 
+use crate::clamp::within;
+
 pub use air::GROUND_ALBEDO;
 use air::{Air, Depths, Level};
 use sky_view::{SkyView, EYE};
@@ -46,10 +48,6 @@ impl AtmosphereSettings {
     /// Every field in its editor range, a non-finite one at its default, as `SunSettings::sanitized`.
     pub fn sanitized(&self) -> Self {
         let defaults = Self::default();
-        let within = |value: f32, fallback: f32, range: &RangeInclusive<f32>| {
-            let finite = if value.is_finite() { value } else { fallback };
-            finite.clamp(*range.start(), *range.end())
-        };
         Self {
             enabled: self.enabled,
             haze: within(self.haze, defaults.haze, &HAZE_RANGE),
