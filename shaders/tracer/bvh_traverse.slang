@@ -1,4 +1,5 @@
 __exported import bvh_walk;
+import blend_chance;
 import gltf_material;
 import ray_cone;
 import vertex_pose;
@@ -287,15 +288,27 @@ float4 sample_material_slot(uint material, TraceMaterial m, uint slot, float4 uv
     return sum / float(taps.count);
 }
 
-// The forward pass's MASK test at level 0: base colour alpha, texture alpha and vertex alpha against the cutoff.
-bool hit_masked_out(uint4 tri, float2 barycentrics)
+// Whether raster culls the blended triangle, which shows the ray a back that its material does not have.
+bool blend_faces_away(BvhCandidate at, uint material_flags)
 {
+    return (material_flags & MATERIAL_DOUBLE_SIDED) == 0u && !at.front && (load_instance(at.instance).flags & INSTANCE_WINDING_UNSURE) == 0u;
+}
+
+// The forward pass's MASK test at level 0, base colour alpha, texture alpha and vertex alpha against the cutoff, and BLEND by chance.
+bool alpha_lets_through(BvhCandidate at, uint blends)
+{
+    uint4 tri = tracerTriangles[at.triangle];
+    float2 barycentrics = at.barycentrics;
     uint material = tri.w & TRIANGLE_MATERIAL;
     TraceMaterial m = load_material(material);
     int mode = int(m.flags & ALPHA_MODE_MASK);
-    // Only a MASK material pays for the texel; alpha_masked_out decides.
-    if (mode != ALPHA_MASK)
+    // Only a triangle whose alpha has a say pays for the texel.
+    bool blended = mode == ALPHA_BLEND && blends != MEETS_EVERY_BLEND;
+    if (mode != ALPHA_MASK && !blended)
         return false;
+    // Raster culls the back of glass that has one side, and a closed one would cover twice.
+    if (blended && blend_faces_away(at, m.flags))
+        return true;
     float3 w = float3(1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
     TraceVertex a = load_vertex(tri.x);
     TraceVertex b = load_vertex(tri.y);
@@ -303,7 +316,7 @@ bool hit_masked_out(uint4 tri, float2 barycentrics)
     float4 uvs = float4(a.uv0, a.uv1) * w.x + float4(b.uv0, b.uv1) * w.y + float4(c.uv0, c.uv1) * w.z;
     float alpha = m.base_color.a * (a.color.a * w.x + b.color.a * w.y + c.color.a * w.z);
     alpha *= sample_material_finest(material, m, SLOT_BASE_COLOR, uvs).a;
-    return alpha_masked_out(mode, alpha, m.alpha_cutoff);
+    return blended ? passes_blend(blends, at.instance, at.triangle, alpha) : alpha_masked_out(mode, alpha, m.alpha_cutoff);
 }
 
 // The one node buffer holds every mesh's tree and the top level behind them.
@@ -336,13 +349,13 @@ struct TracerBvh : IBvhScene
         c.masked = (tri.w & TRIANGLE_MASKED) != 0u;
         return c;
     }
-    bool cut_out(uint triangle, float2 barycentrics)
+    bool lets_through(BvhCandidate candidate, TraceRay ray)
     {
-        return hit_masked_out(tracerTriangles[triangle], barycentrics);
+        return alpha_lets_through(candidate, ray.blends);
     }
 };
 
-// The closest hit in [tmin, tmax], MASK materials alpha-tested.
+// The closest hit in [tmin, tmax], MASK materials alpha-tested, of the blended ones those that `ray.blends` meets.
 TraceHit trace_closest(TraceRay ray)
 {
     TracerBvh scene;

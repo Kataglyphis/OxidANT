@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use jiff::civil::Date;
 use jiff::tz::Offset;
-use jiff::{ToSpan, Zoned};
+use jiff::{ToSpan, ZonedDateTime};
 use kataglyphis_text::agent::ToolRegistry;
 use kataglyphis_text::tools::{call_arguments, no_parameters, whole_number};
 use kataglyphis_text::{CancelToken, ToolCall, ToolSpec};
@@ -129,7 +129,7 @@ fn clock(unix_s: u64, offset: Offset) -> Value {
 }
 
 /// The first of the last `days` local days, today included.
-fn first_day(now: &Zoned, days: u64) -> Date {
+fn first_day(now: &ZonedDateTime, days: u64) -> Date {
     let back = i64::try_from(days.saturating_sub(1)).unwrap_or(0);
     now.date().saturating_sub(back.days())
 }
@@ -149,8 +149,8 @@ fn left_out_note(listed: usize, since_then: usize, log: usize, since: Date) -> O
 }
 
 impl AskTools {
-    fn now(&self) -> Zoned {
-        jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::fixed(self.offset))
+    fn now(&self) -> ZonedDateTime {
+        jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::fixed(self.offset))
     }
 
     fn camera_status(&self) -> Value {

@@ -7,7 +7,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = ROOT / ".github/workflows/linux-x64-amd-gpu.yml"
-HUB_SHA = "da0bdf709f491b900a9ed02c821d7cbc3a13c8be"
 
 
 def job(text: str, name: str) -> str:
@@ -127,7 +126,7 @@ def clean_host_splits_on_promotion(clean: str) -> bool:
         "if: ${{ !inputs.promote-verified }}" in legacy
         and "actions/clean-host-package-check@develop" in legacy
         and "if: ${{ inputs.promote-verified }}" in isolated
-        and f"actions/clean-host-package-check@{HUB_SHA}" in isolated
+        and "actions/clean-host-package-check@develop" in isolated
         and all(part in isolated for part in SHARED)
         and isolated.count(
             'bash "$GITHUB_WORKSPACE/scripts/linux/check-gpu-clean-host.sh" amd'
@@ -153,7 +152,7 @@ def gpu_profile_wired(gpu: str, stage: str) -> bool:
         )
         is not None
         and profile_line in gpu.splitlines()
-        and f"actions/gpu-package-check@{HUB_SHA}" in gpu
+        and "actions/gpu-package-check@develop" in gpu
     )
 
 
@@ -162,7 +161,7 @@ def stage_takes_checked_receipts(clean: str, gpu: str, stage: str) -> bool:
     gpu_name = "unverified-oxidant-amd-gpu-receipt-${{ github.run_id }}-attempt-${{ github.run_attempt }}${{ needs.scope.outputs.suffix }}"
     gpu_file = "oxidant-amd-${{ github.run_id }}-${{ github.run_attempt }}${{ needs.scope.outputs.suffix }}-gpu-receipt.json"
     return (
-        f"actions/stage-gpu-artifact@{HUB_SHA}" in stage
+        "actions/stage-gpu-artifact@develop" in stage
         and "skip-decompress: true" in stage
         and "digest-mismatch: error" in stage
         and clean_name in clean
@@ -173,7 +172,7 @@ def stage_takes_checked_receipts(clean: str, gpu: str, stage: str) -> bool:
         and gpu_file in stage
         and "verified-oxidant-linux-x64-amd-" in stage
         and "path: ${{ runner.temp }}/oxidant-amd-verified-packages/*" in stage
-        and stage.index(f"actions/stage-gpu-artifact@{HUB_SHA}")
+        and stage.index("actions/stage-gpu-artifact@develop")
         < stage.index("Upload the checked AMD packages")
         and all("always()" not in part for part in (clean, gpu, stage))
     )
@@ -253,17 +252,11 @@ MUTATIONS = (
     ('"$GPU_PACKAGE_DIR" migraphx', '"$GPU_PACKAGE_DIR" cpu'),
     ('"$GPU_PACKAGE_DIR" migraphx', '"$GPU_PACKAGE_DIR" migraphx || true'),
     (
-        f"actions/clean-host-package-check@{HUB_SHA}",
         "actions/clean-host-package-check@develop",
+        "actions/clean-host-package-check@main",
     ),
-    (
-        f"actions/gpu-package-check@{HUB_SHA}",
-        "actions/gpu-package-check@develop",
-    ),
-    (
-        f"actions/stage-gpu-artifact@{HUB_SHA}",
-        "actions/stage-gpu-artifact@develop",
-    ),
+    ("actions/gpu-package-check@develop", "actions/gpu-package-check@main"),
+    ("actions/stage-gpu-artifact@develop", "actions/stage-gpu-artifact@main"),
     (
         "if: ${{ inputs.promote-verified && inputs.verify-gpu }}",
         "if: ${{ always() }}",

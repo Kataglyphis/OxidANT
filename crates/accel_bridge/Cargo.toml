@@ -3,7 +3,7 @@ name = "kataglyphis_accel_bridge"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The cxx bridge AccelerANTgine's C++ engine links through Corrosion: kataglyphis_text's GenAI generation pulled piece by piece, OxidANT's version and each call's log records."
+description = "The cxx bridge for AccelerANTgine's C++ engine, to link through Corrosion: kataglyphis_text's GenAI generation pulled piece by piece, OxidANT's version and each call's log records."
 
 [lib]
 crate-type = ["staticlib", "rlib"]

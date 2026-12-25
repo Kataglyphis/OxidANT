@@ -12,14 +12,11 @@ use crate::answer::Answer;
 use crate::tools::ToolCallDeltas;
 use crate::{
     check_request, decode_rate, messages_json, unit_length, CancelToken, ChatMessage, FinishReason,
-    GenerationOptions, GenerationResult, TextBackend, TextError,
+    GenerationOptions, GenerationResult, TextBackend, TextError, STREAM_LINE_LIMIT,
 };
 
 /// Error bodies are cut here, so a server's HTML page cannot flood a message.
 const ERROR_BODY_LIMIT: usize = 2000;
-
-/// One streamed line may hold this many bytes before its terminator, so a server cannot grow the buffer without bound.
-pub const STREAM_LINE_LIMIT: usize = 1 << 20;
 
 /// How often a generation that waits for the server looks at its cancel token.
 const CANCEL_POLL: Duration = Duration::from_millis(20);
@@ -533,6 +530,7 @@ fn unread() -> GenerationResult {
         thinking_chars: 0,
         thinking: String::new(),
         tool_calls: Vec::new(),
+        server_reason: None,
     }
 }
 
@@ -586,8 +584,9 @@ impl TextBackend for Endpoint {
                         answer.push(&text, on_text);
                     }
                     StreamEvent::Thinking(thinking) => answer.push_thinking(&thinking),
-                    StreamEvent::Finish { reason, .. } => {
+                    StreamEvent::Finish { reason, raw } => {
                         result.finish_reason = reason;
+                        result.server_reason = reason.own_word(&raw);
                         finished = true;
                     }
                     StreamEvent::Usage { prompt, completion } => usage = Some((prompt, completion)),

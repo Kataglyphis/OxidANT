@@ -57,8 +57,8 @@ also may not convert between uv and NDC by hand. `render::tonemap`'s `aces_tonem
 `aces_tonemap_inverse` are the CPU twins, whose unit test reads the coefficients from `aces.slang`.
 
 `shaders/common/bvh_walk.slang` walks the two-level hierarchy `kataglyphis_assets::bvh` builds. Its `IBvhScene` says where
-nodes and corners lie. It also says whether a masked triangle is cut out. The tracer here and the C++ engine's compute
-fallback both use it. So the visiting order, the triangle test and the rule for ties exist once.
+nodes and corners lie. It also says whether a triangle's alpha lets the ray through. The tracer here and the C++ engine's
+compute fallback both use it. So the visiting order, the triangle test and the rule for ties exist once.
 
 `shaders/common/vertex_pose.slang` is how both renderers pose a vertex. `blend_joints` weighs its four joints'
 matrices. `is_weighted` tells a vertex that no joint holds, which its primitive's own matrix moves. `posed_normal`
@@ -273,6 +273,9 @@ faces take one: a wireframe draws them one pixel's depth further back (`FACES_BA
 `shaders/debug_lines/debug_lines.slang` draws the debug lines in both renderers. `kataglyphis_render_core::debug_lines`
 collects them on the CPU and hands over their ends in clip space, so the shader binds nothing. Each renderer draws the
 buffer twice, last in the scene's pass: whole where the line lies before the depth buffer, a fifth where it lies behind.
+A traced frame draws them after `trace_resolve.slang` has copied the mean and its first hits' depth into the scene's
+targets, so no line enters the mean. The C++ engine keeps that depth in a storage image, so its `fs_traced` compares by
+itself.
 
 `shaders/outline/outline.slang` draws the line round the picked part. `ForwardRenderer::encode_outline` first draws the
 part alone, white, into a mask of the picture's size with four samples and no depth, by `forward.slang`'s `vs_shadow` and
@@ -291,6 +294,13 @@ shadow rays to a leaf smaller than the sun.
 
 `shaders/common/thin_lens.slang` gives the path tracer depth of field. `thin_lens_ray` starts a camera ray on a disk
 in the near plane. It aims at the pinhole ray's point on the focus plane. Only what lies there stays sharp.
+
+`shaders/common/blend_chance.slang` decides which BLEND surfaces a ray meets. Each ray carries a choice (`blends`). A
+shadow ray meets every one. A pixel's depth takes those that cover more than half. A path's own ray meets each with the
+chance of its alpha. That chance is a hash of the ray's choice and the triangle. So a hardware traversal and `bvh_walk`
+agree, in whatever order they find the triangles. A scene without glass draws the numbers it drew before. The sky's light
+passes glass by the same chance, or the two halves of its estimate would not add up. The ray tracer has one ray a pixel.
+It goes on behind each surface and lays up to `BLEND_LAYERS` over each other.
 
 `shaders/common/ray_cone.slang` tells a ray which mip level to read, as raster's derivatives tell a pixel. A `RayCone` has
 a width where its ray starts and grows by `spread` a metre. `camera_cone` takes both from the neighbour pixel's ray.
@@ -394,10 +404,10 @@ renderers which view's light may go on: only a moved camera's. Such a view also 
 `shaders/common/traced_occlusion.slang` finds the sun's shadow and the ambient occlusion of a raster frame by rays. A renderer
 gives it the G-buffer's depth (`IGtaoDepth`) and its scene (`IOcclusionScene`): whether a ray is blocked, and how far off
 the nearest surface is. `occlusion_found` casts from a pixel, and a sky ray hides light by the distance as SSAO does.
-`shaders/tracer/occlusion_rays.slang` is this renderer's kernel for it, over the tracer's BVH; the C++ engine's asks the
-hardware. `shaders/tracer/occlusion_passes.slang` then joins and filters both shares with `denoise.slang`, for either.
-`fs_deferred_lighting` reads them (`tracedShares`) in place of the maps with the contact shadows, and of SSAO. A blended
-surface keeps the maps, as the depth that the rays start from lies behind it.
+`shaders/tracer/occlusion_rays.slang` is this renderer's kernel for it, over the tracer's BVH. The C++ engine's asks the
+hardware. Both meet every BLEND surface, as shadows do in every mode. `shaders/tracer/occlusion_passes.slang` then joins and
+filters the shares with `denoise.slang`. `fs_deferred_lighting` reads them (`tracedShares`) in place of the maps and SSAO.
+A blended surface keeps the maps. The rays start from the depth behind it.
 
 `shaders/common/sky_view.slang` is the computed sky, a clear day's after Hillaire (2020). `kataglyphis_render_core`'s
 `atmosphere` bakes it on the CPU for both renderers: how much light the air lets through and scatters again and again,

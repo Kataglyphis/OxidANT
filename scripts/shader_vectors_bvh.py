@@ -32,23 +32,32 @@ def card(z: float) -> Sequence[sm.Vec]:
     return sm.Vec(-1.0, -1.0, z), sm.Vec(1.0, -1.0, z), sm.Vec(-1.0, 1.0, z)
 
 
-def opaque(_: sm.Vec) -> bool:
+def opaque(_: sm.Vec, __: bool) -> bool:
     return False
 
 
-def far_half(barycentrics: sm.Vec) -> bool:
+def far_half(barycentrics: sm.Vec, _: bool) -> bool:
     return sm.below(0.5, barycentrics.x, "the cut-out's edge")
 
 
+def far_half_or_back(barycentrics: sm.Vec, front: bool) -> bool:
+    if not front:
+        sm.visit("a back")
+    return far_half(barycentrics, front) or not front
+
+
 TWO_STANDS = (stand, large_stand)
-MESH = ((card(0.0), opaque), (card(1.0), far_half), (card(0.0), opaque))
+
+
+def mesh(blends: int) -> Sequence[sb.Triangle]:
+    return (card(0.0), opaque), (card(1.0), far_half_or_back if blends else far_half), (card(0.0), opaque)
 
 
 def evaluate_bvh_walk(i: Values) -> dict[str, list[float]]:
     ray = sb.Ray(sm.vec3(i["origin"]), sm.vec3(i["direction"]), one(i, "tmin"), one(i, "tmax"))
     inv = sb.safe_inverse(ray.direction)
     best = sb.Hit(one(i, "best_t"), word(i, "best_instance"), word(i, "best_triangle"), sm.Vec(0.0, 0.0))
-    hit = sb.walk_bvh(() if word(i, "empty") else TWO_STANDS, MESH, ray)
+    hit = sb.walk_bvh(() if word(i, "empty") else TWO_STANDS, mesh(word(i, "blends")), ray)
     return {
         "nudge": flat(sb.nudge(ray.direction.x)),
         "safe_inverse": flat(inv),
@@ -67,7 +76,7 @@ def evaluate_bvh_walk(i: Values) -> dict[str, list[float]]:
 
 def bvh_walk_cases() -> list[tuple[str, Values]]:
     base: Values = {
-        "origin": [-0.4, -0.3, 5.0], "direction": [0.0, 0.0, -1.0], "tmin": [0.0], "tmax": [100.0], "empty": [0],
+        "origin": [-0.4, -0.3, 5.0], "direction": [0.0, 0.0, -1.0], "tmin": [0.0], "tmax": [100.0], "empty": [0], "blends": [0],
         "lo": [-1.0, -1.0, -1.0], "hi": [1.0, 1.0, 1.0],
         "p0": [-1.0, -1.0, 0.5], "p1": [1.0, -1.0, 0.5], "p2": [-1.0, 1.0, 0.5],
         "t": [2.0], "instance": [1], "triangle": [4], "best_t": [3.0], "best_instance": [1], "best_triangle": [2],
@@ -82,6 +91,11 @@ def bvh_walk_cases() -> list[tuple[str, Values]]:
         ("the large stand's front card", {"origin": [2.2, -0.9, 6.0]}),
         ("the large stand's cut-out", {"origin": [3.8, -1.5, 6.0], "best_t": [2.0], "best_instance": [2]}),
         ("from behind the back card comes first", {"origin": [-0.4, -0.3, -9.0], "direction": [0.0, 0.0, 1.0]}),
+        ("a card between two others stops a ray from behind",
+         {"origin": [-0.4, -0.3, 0.5], "direction": [0.0, 0.0, 1.0]}),
+        ("a ray with a choice passes the same card's back",
+         {"origin": [-0.4, -0.3, 0.5], "direction": [0.0, 0.0, 1.0], "blends": [7]}),
+        ("and meets its front", {"blends": [7]}),
         ("a slanted ray leaves the small stand for the large one",
          {"origin": [-0.9, 0.4, 3.0], "direction": [1.1, -0.3, -1.4]}),
         ("a ray past every card", {"origin": [0.9, 0.9, 5.0], "p1": [-0.5, -1.0, 0.5]}),
@@ -105,12 +119,12 @@ def bvh_walk_cases() -> list[tuple[str, Values]]:
 
 MODULES = [
     Module("bvh_walk", ports(
-        "origin:3 direction:3 tmin tmax empty/u32 lo:3 hi:3 p0:3 p1:3 p2:3 t instance/u32 triangle/u32 best_t "
+        "origin:3 direction:3 tmin tmax empty/u32 blends/u32 lo:3 hi:3 p0:3 p1:3 p2:3 t instance/u32 triangle/u32 best_t "
         "best_instance/u32 best_triangle/u32"), [
         out("nudge", 1, EXACT), out("safe_inverse", 3, EXACT), out("box_entry", 1, SMOOTH),
         out("intersect_triangle", 3, CHAINED), out("trace_closer", 1), out("trace_miss.t", 1, EXACT),
         out("trace_miss.instance", 1), out("walk_bvh.t", 1, CHAINED), out("walk_bvh.instance", 1),
         out("walk_bvh.triangle", 1), out("walk_bvh.barycentrics", 2, CHAINED), out("walk_bvh.any", 1),
     ], evaluate_bvh_walk, bvh_walk_cases(), {
-        "zero component", "box missed", "parallel ray", "missed along u", "missed along v", "tie", "cut out"}),
+        "zero component", "box missed", "parallel ray", "missed along u", "missed along v", "tie", "let through", "a back"}),
 ]

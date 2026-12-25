@@ -14,8 +14,8 @@ use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
 use crate::render::tracer::modes::{
     accumulation_bytes, accumulation_limit, cloud_shadow_shape, plan, Accumulation,
-    AccumulationBuffer, AccumulationKey, AfterResolve, DenoiseFrame, Kernel, TraceDispatch,
-    TraceFrameUniforms, TraceLights, TraceResolve, TracedFrame, TracedPasses,
+    AccumulationBuffer, AccumulationKey, DenoiseFrame, Kernel, TraceDispatch, TraceFrameUniforms,
+    TraceLights, TraceResolve, TracedFrame, TracedPasses,
 };
 use crate::render::tracer::{RenderMode, TraceSettings, TraceStatus, Tracer};
 use crate::scene::CpuScene;
@@ -479,20 +479,23 @@ impl ForwardRenderer {
         else {
             return;
         };
-        let sky_res = &self.sky;
+        let (sky_res, lines) = (&self.sky, &self.aids.lines);
         // The C++ ray-traced mode shows the sky pass where its rays miss; the path tracer keeps its own sky, as in C++.
         let sky_pipeline = (kernel == Kernel::Ray).then(|| {
             &*traced.sky.get_or_insert_with(|| {
                 sky::sky_pipeline(&gpu.device, &sky_res.shader, &sky_res.pipeline_layout, 1)
             })
         });
-        let draw_sky = sky_pipeline.map(|pipeline| {
-            move |pass: &mut wgpu::RenderPass<'_>| sky_res.draw_with(pass, pipeline)
-        });
+        let draw_sky_and_lines = |pass: &mut wgpu::RenderPass<'_>| {
+            if let Some(pipeline) = sky_pipeline {
+                sky_res.draw_with(pass, pipeline);
+            }
+            lines.draw(pass, 1);
+        };
         let resolve = TraceResolve {
             hdr_view: self.targets.view(Resource::HdrColor),
             depth_view: self.targets.view(Resource::Depth),
-            after_resolve: draw_sky.as_ref().map(|draw| draw as AfterResolve<'_>),
+            after_resolve: &draw_sky_and_lines,
         };
         let timed = match kernel {
             Kernel::Ray => TimedPass::RayTrace,

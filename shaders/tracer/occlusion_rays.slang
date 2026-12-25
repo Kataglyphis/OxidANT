@@ -1,3 +1,4 @@
+import blend_chance;
 import bvh_traverse;
 import fullscreen;
 import trace_constants;
@@ -24,6 +25,7 @@ TraceRay occlusion_ray(float3 origin, float3 direction, float reach)
     ray.tmin = TRACE_TMIN;
     ray.direction = direction;
     ray.tmax = reach;
+    ray.blends = MEETS_EVERY_BLEND;
     return ray;
 }
 

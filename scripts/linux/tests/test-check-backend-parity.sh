@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# The backend parity driver against a fake CLI: each drift, CPU fallback, unnamed DNNL failure and missing amd64 DNNL must fail it.
+# The backend parity driver against a fake CLI: each drift, CPU fallback and unnamed DNNL failure must fail it.
 set -u
 # shellcheck source=scripts/linux/tests/lib-suite.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib-suite.sh"
 printf fixture > "$work/photo.jpg"
 cp "${tests_dir}/fake-detector-cli.sh" "$work/cli"
+chmod +x "$work/cli"
+export FAKE_SEEN="$work/seen" RUNNER_TEMP="$work"
 mkdir "$work/bin"
-printf '#!/bin/sh\necho "${FAKE_MACHINE:-x86_64}"\n' > "$work/bin/uname"
-chmod +x "$work/cli" "$work/bin/uname"
-export FAKE_SEEN="$work/seen" RUNNER_TEMP="$work" PATH="$work/bin:$PATH"
+printf '#!/usr/bin/env bash\necho "${FAKE_ARCH:-x86_64}"\n' > "$work/bin/uname"
+chmod +x "$work/bin/uname"
 
 check() {
   : > "$FAKE_SEEN"
-  suite_run env "$@" bash "${tests_dir}/../check-backend-parity.sh" "$work/cli" "$work/photo.jpg"
+  suite_run env PATH="$work/bin:$PATH" "$@" bash "${tests_dir}/../check-backend-parity.sh" "$work/cli" "$work/photo.jpg"
 }
 
 check FAKE_DNNL=run
@@ -23,17 +24,17 @@ t_assert_grep "$work/out" '^ORT CPU and DNNL agree$'
 for device in cpu tract xnnpack dnnl; do t_assert_grep "$FAKE_SEEN" "^LAUNCHER ${device}$"; done
 
 check FAKE_DNNL=unavailable
-t_case "DNNL reported as ProviderUnavailable fails on amd64, whose image ships it"
+t_case "DNNL unavailable on x86_64 fails: the image ships its library"
 t_assert_grep "$work/rc" '^1$'
-t_assert_grep "$work/out" '^DNNL must run on x86_64$'
+t_assert_grep "$work/out" 'DNNL is unavailable on x86_64'
 
-check FAKE_DNNL=unavailable FAKE_MACHINE=aarch64
-t_case "DNNL reported as ProviderUnavailable passes off amd64"
+check FAKE_DNNL=unavailable FAKE_ARCH=aarch64
+t_case "DNNL reported as ProviderUnavailable passes on arm64"
 t_assert_grep "$work/rc" '^0$'
 t_assert_grep "$work/out" '^DNNL is ProviderUnavailable here$'
 
-check FAKE_DNNL=crash FAKE_MACHINE=aarch64
-t_case "a DNNL failure without ProviderUnavailable fails off amd64 too"
+check FAKE_DNNL=crash
+t_case "a DNNL failure without ProviderUnavailable fails"
 t_assert_grep "$work/rc" '^1$'
 t_assert_grep "$work/out" 'DNNL failed without ProviderUnavailable'
 

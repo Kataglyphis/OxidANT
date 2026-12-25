@@ -364,7 +364,7 @@ impl ForwardRenderer {
         }
         self.draw_blended(&mut pass, view, deferred.pipelines.sets());
         self.draw_wireframe(&mut pass, view, 1);
-        self.draw_debug_lines(&mut pass, 1);
+        self.aids.lines.draw(&mut pass, 1);
     }
 }
 
