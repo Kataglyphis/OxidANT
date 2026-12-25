@@ -330,6 +330,20 @@ pub fn split_value_arg(args: &[String], flag: &str) -> (Option<String>, Vec<Stri
     (value, rest)
 }
 
+/// Takes the switch `flag` out of `args`, up to a `--`: whether it was there.
+pub fn split_switch(args: &[String], flag: &str) -> (bool, Vec<String>) {
+    let flags = args
+        .iter()
+        .take_while(|arg| *arg != FLAG_TERMINATOR)
+        .count();
+    let mut rest = args.to_vec();
+    let past = rest.split_off(flags);
+    rest.retain(|arg| arg != flag);
+    let given = rest.len() < flags;
+    rest.extend(past);
+    (given, rest)
+}
+
 /// The arguments a relaunch on `entry` passes: the original ones with its `--adapter` replaced, before a `--`.
 pub fn relaunch_args(args: &[String], entry: &str) -> Vec<String> {
     let (_, mut rest) = split_adapter_arg(args);
@@ -635,6 +649,20 @@ mod tests {
         assert_eq!(rest, ["m.glb", "--viewer"]);
         let (none, rest) = split_value_arg(&["--".into(), "--view".into()], "--view");
         assert_eq!((none, rest.len()), (None, 2));
+    }
+
+    #[test]
+    fn a_switch_is_found_before_the_terminator_and_only_there() {
+        let switch = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
+            split_switch(&args, "--plain")
+        };
+        let rest =
+            |args: &[&str]| -> Vec<String> { args.iter().map(|arg| (*arg).into()).collect() };
+        assert_eq!(switch(&["a.gltf", "--plain"]), (true, rest(&["a.gltf"])));
+        assert_eq!(switch(&["a.gltf"]), (false, rest(&["a.gltf"])));
+        let file = ["--", "--plain"];
+        assert_eq!(switch(&file), (false, rest(&file)), "a file of that name");
     }
 
     /// Two identical GPUs on one backend: the list and a relaunch tell them apart by their order.

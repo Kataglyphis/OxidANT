@@ -1,47 +1,12 @@
 //! The saved views of the scene on screen, kept where the program says, and the flight through them.
 
-use std::io::ErrorKind;
-use std::path::{Path, PathBuf};
-
 use crate::flight::Flight;
+use crate::text_store::TextStore;
 use crate::views::{file_stem, View, ViewCamera, ViewFile, ViewMode, ViewSun};
-
-/// Where a program keeps the view files, one a scene.
-pub trait ViewStore {
-    /// The text filed under `stem`, `None` before the first.
-    fn read(&self, stem: &str) -> Result<Option<String>, String>;
-    fn write(&self, stem: &str, text: &str) -> Result<(), String>;
-    /// What a message calls the file.
-    fn place(&self, stem: &str) -> String;
-}
-
-/// `<folder>/<stem>.json`; the folder is made with the first view.
-impl ViewStore for PathBuf {
-    fn read(&self, stem: &str) -> Result<Option<String>, String> {
-        match std::fs::read_to_string(self.place(stem)) {
-            Ok(text) => Ok(Some(text)),
-            Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
-            Err(err) => Err(err.to_string()),
-        }
-    }
-
-    fn write(&self, stem: &str, text: &str) -> Result<(), String> {
-        // Beside the file and then over it, so a full disk leaves the views there were.
-        let new = self.join(format!("{stem}.json.new"));
-        std::fs::create_dir_all(Path::new(self))
-            .and_then(|()| std::fs::write(&new, text))
-            .and_then(|()| std::fs::rename(&new, self.place(stem)))
-            .map_err(|err| err.to_string())
-    }
-
-    fn place(&self, stem: &str) -> String {
-        self.join(format!("{stem}.json")).display().to_string()
-    }
-}
 
 /// One scene's views; without a store, or a scene's name, they end with the program.
 pub struct ViewBook {
-    store: Option<Box<dyn ViewStore>>,
+    store: Option<Box<dyn TextStore>>,
     file: ViewFile,
     /// The scene's file is there but does not read, so nothing is written over it.
     unreadable: bool,
@@ -77,7 +42,7 @@ impl ViewBook {
     }
 
     /// Keeps every scene's views in `store` from the next [`Self::open`] on.
-    pub fn keep_in(&mut self, store: Box<dyn ViewStore>) {
+    pub fn keep_in(&mut self, store: Box<dyn TextStore>) {
         self.store = Some(store);
     }
 
@@ -106,7 +71,7 @@ impl ViewBook {
         }
     }
 
-    fn kept(&self) -> Option<(&dyn ViewStore, String)> {
+    fn kept(&self) -> Option<(&dyn TextStore, String)> {
         let store = self.store.as_deref()?;
         (!self.file.scene.is_empty()).then(|| (store, file_stem(&self.file.scene)))
     }
@@ -200,30 +165,15 @@ impl ViewBook {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text_store::tests::Folder;
     use crate::views::tests::view;
 
-    /// An empty folder of this test's own, gone with it.
-    struct Folder(PathBuf);
-
     impl Folder {
-        fn new(test: &str) -> Self {
-            let name = format!("kataglyphis-{test}-{}", std::process::id());
-            let dir = std::env::temp_dir().join(name);
-            let _ = std::fs::remove_dir_all(&dir);
-            Self(dir)
-        }
-
         fn book(&self, scene: &str) -> ViewBook {
             let mut book = ViewBook::default();
             book.keep_in(Box::new(self.0.clone()));
             book.open(scene).unwrap();
             book
-        }
-    }
-
-    impl Drop for Folder {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 
@@ -290,7 +240,10 @@ mod tests {
         let _ = book.open("cube");
         book.unreadable = false;
         let problem = add(&mut book, 1.0).unwrap_err();
-        assert!(problem.starts_with("The views are not saved in"), "{problem}");
+        assert!(
+            problem.starts_with("The views are not saved in"),
+            "{problem}"
+        );
         assert_eq!(names(&book), ["View"]);
         std::fs::remove_file(&folder.0).unwrap();
     }

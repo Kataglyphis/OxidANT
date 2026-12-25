@@ -124,6 +124,20 @@ pub(super) fn view_menu(ui: &mut Ui, editor: &mut Editor) {
         editor.reset_layout(ui.ctx());
     }
     if ui
+        .button("Save as my defaults")
+        .on_hover_text("The next start takes every setting and the layout as they are now")
+        .clicked()
+    {
+        editor.actions.push(EditorAction::SavePreferences);
+    }
+    if ui
+        .button("Forget my defaults")
+        .on_hover_text("The next start takes the program's own settings again")
+        .clicked()
+    {
+        editor.actions.push(EditorAction::ForgetPreferences);
+    }
+    if ui
         .button("Frame scene")
         .on_hover_text("Back to the scene's start view: its active camera, else its bounds")
         .clicked()

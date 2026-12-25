@@ -5,6 +5,8 @@ use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::hdr_display::HdrSettings;
+use kataglyphis_render_core::picture_settings::PictureSettings;
+use kataglyphis_render_core::preferences::{DrawSettings, SkySettings};
 use kataglyphis_render_core::sun::SunSettings;
 use kataglyphis_render_core::views::View;
 
@@ -76,40 +78,42 @@ pub struct RendererSettings {
 impl Default for RendererSettings {
     /// `ForwardRenderer::new`'s values and a new context's VSync; a GPU test keeps them equal.
     fn default() -> Self {
+        let picture = PictureSettings::default();
+        let (sky, drawing) = (SkySettings::default(), DrawSettings::default());
         Self {
             light_dir_ambient: SunSettings::default().light_dir_ambient(),
             light_color_intensity: SunSettings::default().light_color_intensity(),
             sun_angular_size: SunSettings::default().angular_size,
             ibl_intensity: 1.0,
-            sky_visibility: kataglyphis_assets::sky_visibility::ON_BY_DEFAULT,
-            bloom_strength: 0.6,
-            tonemapper: Tonemapper::Aces,
-            dither: true,
-            color_table_strength: 1.0,
-            ssao_strength: 0.7,
-            ssao_radius: 0.6,
-            exposure_ev: 0.0,
-            auto_exposure: false,
-            auto_exposure_speed: 3.0,
-            occlusion_queries_enabled: false,
-            gpu_culling_enabled: false,
+            sky_visibility: sky.visibility,
+            bloom_strength: picture.bloom_strength,
+            tonemapper: picture.tonemapper,
+            dither: picture.dither,
+            color_table_strength: picture.color_table_strength,
+            ssao_strength: picture.ssao_strength,
+            ssao_radius: picture.ssao_radius,
+            exposure_ev: picture.exposure_ev,
+            auto_exposure: picture.auto_exposure,
+            auto_exposure_speed: picture.auto_exposure_speed,
+            occlusion_queries_enabled: drawing.occlusion_queries,
+            gpu_culling_enabled: drawing.gpu_culling,
             shadows: ShadowSettings::default(),
-            frustum_culling: true,
-            skybox_enabled: true,
+            frustum_culling: drawing.frustum_culling,
+            skybox_enabled: sky.skybox,
             atmosphere: AtmosphereSettings::default(),
             fog: FogSettings::default(),
             model_transform: ModelTransform::default(),
             playback: Playback::default(),
-            raster_path: RasterPath::Forward,
+            raster_path: drawing.raster_path,
             debug_view: DebugView::Off,
-            temporal: false,
-            fxaa: FxaaMode::Always,
+            temporal: drawing.temporal,
+            fxaa: drawing.fxaa,
             render_scale: RenderScale::default(),
             clouds: CloudSettings::default(),
             render_mode: RenderMode::Raster,
             trace: TraceSettings::default(),
             reset_accumulation: false,
-            vsync: true,
+            vsync: drawing.vsync,
             hdr: HdrSettings::default(),
         }
     }
@@ -490,7 +494,7 @@ impl ModelSource {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::render::tracer::FurnaceSettings;
 
@@ -596,7 +600,7 @@ mod tests {
     }
 
     /// Every field away from its default, written as a literal so a new field must join it.
-    fn changed_settings() -> RendererSettings {
+    pub(in crate::ui::editor) fn changed_settings() -> RendererSettings {
         let defaults = RendererSettings::default();
         RendererSettings {
             light_dir_ambient: Vec4::new(0.0, 1.0, 0.0, 0.5),

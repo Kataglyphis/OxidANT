@@ -13,6 +13,23 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, preferences)
+
+- **Your settings survive a restart when you ask for it.** The View menu has "Save as my defaults" and "Forget my
+  defaults". The next start takes every setting of how a picture is made and shown, the docks and the UI's scale from there.
+  Nothing is saved by itself.
+- A scene's and a moment's settings are left out: the model's place, its clip, the render mode, the debug view, the
+  camera, the shadows' distance and the white furnace. A scene that brings its own sun still sets it.
+- One file serves both renderers: `kataglyphis/preferences.json` in the user's configuration folder, the page's storage in
+  a browser. It reads whatever an older or newer build wrote, as far as it knows it. A file that does not read is reported
+  and replaced only when asked twice.
+- `viewer --no-preferences` starts as shipped. `headless_render` and the tests never read the file.
+- `kataglyphis_render_core` holds the schema (`preferences`), the book that keeps it (`preference_book`) and the store it
+  shares with the saved views (`text_store`, before `view_book::ViewStore`). `Tonemapper` and the tracers' settings moved
+  there too, re-exported under their old paths, and every default has one place now.
+- The bridge's `SceneSettings` is that whole schema: it gained the skybox, the picture, HDR, how a frame is drawn, the
+  render scale, the tracers and the layout. `PreferenceBook` and `user_folder` keep it for the C++ engine.
+
 ### Added (2026-12-24, saved views)
 
 - **The Camera tab saves views of a scene and flies through them.** A view is the camera, the sun and the render mode. A

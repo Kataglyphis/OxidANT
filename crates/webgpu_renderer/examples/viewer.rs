@@ -1,5 +1,6 @@
 //! The Studio editor: `cargo run -p kataglyphis_webgpu_renderer --example viewer [model] [--adapter <name>]
-//! [--view <file>#<name>]`; without a model the fetched Colosseum, without a view the scene's own.
+//! [--view <file>#<name>] [--no-preferences]`; without a model the fetched Colosseum, without a view the scene's own, and
+//! unless told otherwise with the settings the user saved as their defaults.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,9 +12,11 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowId};
 
 use kataglyphis_assets::hdr_export::encode_hdr;
+use kataglyphis_render_core::preference_book::user_folder;
 use kataglyphis_render_core::views::View;
 use kataglyphis_webgpu_renderer::adapter::{
-    first_positional, relaunch_args, split_adapter_arg, split_value_arg, AdapterRequest,
+    first_positional, relaunch_args, split_adapter_arg, split_switch, split_value_arg,
+    AdapterRequest,
 };
 use kataglyphis_webgpu_renderer::app::discovery::{native_startup, skybox_dir, COLOR_LUT};
 use kataglyphis_webgpu_renderer::app::library::EMBEDDED_SCENES;
@@ -39,13 +42,20 @@ fn next_file(extension: &str) -> PathBuf {
         .expect("a free number")
 }
 
-struct Viewer {
-    /// The command line's model, first in the startup chain.
+/// What the command line asks for.
+struct Asked {
+    /// The model, first in the startup chain.
     model_path: Option<PathBuf>,
-    /// The command line's `--adapter`, over `KATAGLYPHIS_ADAPTER`.
+    /// `--adapter`, over `KATAGLYPHIS_ADAPTER`.
     adapter: Option<String>,
-    /// The command line's `--view`, shown once its scene is loaded.
+    /// `--view`, shown once its scene is loaded.
     view: Option<View>,
+    /// Not `--no-preferences`: start from the user's own defaults.
+    preferences: bool,
+}
+
+struct Viewer {
+    asked: Asked,
     window: Option<Arc<Window>>,
     app: Option<StudioApp>,
     started: Instant,
@@ -71,11 +81,9 @@ fn shader_mtimes() -> Vec<(PathBuf, std::time::SystemTime)> {
 }
 
 impl Viewer {
-    fn new(model_path: Option<PathBuf>, adapter: Option<String>, view: Option<View>) -> Self {
+    fn new(asked: Asked) -> Self {
         Self {
-            model_path,
-            adapter,
-            view,
+            asked,
             window: None,
             app: None,
             started: Instant::now(),
@@ -224,7 +232,7 @@ impl ApplicationHandler for Viewer {
                 )
                 .expect("failed to create window"),
         );
-        let request = AdapterRequest::from_env().with_name(self.adapter.clone());
+        let request = AdapterRequest::from_env().with_name(self.asked.adapter.clone());
         let gpu = GpuContext::new_windowed_with(Arc::clone(&window), &request)
             .expect("failed to init wgpu");
         let caps = HostCaps {
@@ -248,8 +256,12 @@ impl ApplicationHandler for Viewer {
             path: format!("{name}.gltf (embedded)"),
         });
         app.set_view_store(Box::new(PathBuf::from("views")));
-        start_scene(&mut app, self.model_path.as_deref());
-        if let Some(view) = self.view.take() {
+        start_scene(&mut app, self.asked.model_path.as_deref());
+        match user_folder() {
+            Some(folder) => app.set_preference_store(Box::new(folder), self.asked.preferences),
+            None => log::warn!("This environment names no folder to keep settings in"),
+        }
+        if let Some(view) = self.asked.view.take() {
             app.start_at_view(view);
         }
         self.app = Some(app);
@@ -308,10 +320,16 @@ fn main() -> anyhow::Result<()> {
         .map(|address| View::load(&address))
         .transpose()
         .map_err(|problem| anyhow::anyhow!("--view {problem}"))?;
-    let model_path = first_positional(&rest).map(PathBuf::from);
+    let (no_preferences, rest) = split_switch(&rest, "--no-preferences");
+    let asked = Asked {
+        model_path: first_positional(&rest).map(PathBuf::from),
+        adapter,
+        view,
+        preferences: !no_preferences,
+    };
 
     let event_loop = EventLoop::new()?;
-    let mut viewer = Viewer::new(model_path, adapter, view);
+    let mut viewer = Viewer::new(asked);
     event_loop.run_app(&mut viewer)?;
     if viewer.device_lost {
         anyhow::bail!("the GPU device was lost; start the viewer again");

@@ -2,6 +2,8 @@
 
 use std::ops::RangeInclusive;
 
+use serde::{Deserialize, Serialize};
+
 /// The most cascades, `limits.slang`'s; [`ShadowSettings::cascade_count`] renders 1 to this many.
 pub use crate::shader_limits::CASCADE_COUNT;
 /// The C++ `kShadowMapResolutions`: texels per side of each cascade's map.
@@ -20,7 +22,8 @@ pub const SPLIT_LAMBDA_RANGE: RangeInclusive<f32> = 0.0..=1.0;
 pub const CONTACT_RANGE: RangeInclusive<f32> = 0.0..=1.0;
 
 /// What the cascaded shadow maps do; [`Self::sanitized`] is what the renderer reads.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ShadowSettings {
     pub enabled: bool,
     /// One of [`SHADOW_MAP_RESOLUTIONS`]; a change reallocates the maps.
@@ -34,7 +37,8 @@ pub struct ShadowSettings {
     pub soft_edges: bool,
     /// How dark shadowed areas get: 0 leaves them lit, 1 takes all of the sun away.
     pub strength: f32,
-    /// How far from the camera the cascades reach, along its view axis.
+    /// How far from the camera the cascades reach, along its view axis; every load fits it to the scene, so no file keeps it.
+    #[serde(skip)]
     pub distance: f32,
     /// 0 splits the cascades evenly, 1 logarithmically (Zhang's practical split scheme).
     pub split_lambda: f32,

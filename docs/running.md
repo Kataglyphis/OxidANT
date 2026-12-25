@@ -262,7 +262,7 @@ BeschleunigerBallett's scene fetch uses too. No package and no CI step fetches t
 
 ```bash
 scripts/linux/fetch-models.sh --scenes   # Windows: scripts\windows\Get-Models.ps1 -Scenes
-cargo run -p kataglyphis_webgpu_renderer --example viewer [scene.gltf|scene.glb|model.obj] [--adapter <name>] [--view <file>#<name>]
+cargo run -p kataglyphis_webgpu_renderer --example viewer [scene.gltf|scene.glb|model.obj] [--adapter <name>] [--view <file>#<name>] [--no-preferences]
 ```
 
 **The adapter.** The viewer logs every adapter at startup (`RUST_LOG=info`) and takes the one whose
@@ -287,7 +287,7 @@ bloom, one 1024 cascade, Auto scale from 0.75), Medium (deferred and FXAA, SSAO 
 cascades, Auto scale from 1), High (the defaults: forward at 4x MSAA, FXAA on every frame, three 2048
 cascades whose edges soften by the sun's size, scale 1) and Ultra (High with temporal anti-aliasing, 4096 cascades and PCF radius 3). Editing a setting a
 preset owns shows Custom. The browser starts at Medium on an integrated, virtual or unknown GPU,
-Low on a CPU one and High on a discrete one; the viewer starts at High. Nothing is persisted.
+Low on a CPU one and High on a discrete one; the viewer starts at High. Your own defaults go over either.
 Temporal AA averages the last frames, each sampled at another place in its pixels: up to 64 while the
 picture stands still, 10 while the camera moves. It runs in FXAA's place in the forward, deferred and
 ray-traced modes, off by default. The path tracer has a mean of its own. F12 averages 16 frames under it,
@@ -300,12 +300,20 @@ shows. `headless_render --debug-view NAME` writes the same picture to a file.
 The profiler's Memory tab shows what this renderer holds on the GPU, as wgpu's allocator reports it on Vulkan
 and Direct3D 12, and the largest labels. "Pass targets" are the textures that a frame's passes share. wgpu tells neither
 the card's size nor what other programs hold. A browser and Metal report nothing, so there only the pass targets show.
-**Views.** "Save this view" in the Camera tab keeps the camera, the sun and the render mode under the scene's name:
+"Save this view" in the Camera tab keeps the camera, the sun and the render mode under the scene's name:
 `views/<scene>.json` below the working directory, the page's storage in a browser. A row shows its view again. "Fly
 through" moves the camera from view to view; moving it yourself ends the flight. In the file a view may be renamed, may
 leave out its sun or mode, and says in `seconds` how long the flight takes to reach it. `--view <file>#<name>` starts the
 viewer there, and `headless_render --view` draws the view, both the file's first one without a name. The C++ engine reads
 the same files.
+
+"Save as my defaults" in the View menu keeps every setting that belongs to no scene, the docks and
+the UI's scale. The next start takes them up, and "Forget my defaults" removes them. Nothing is saved by itself. Left out
+are the model's place, its clip, the render mode, the debug view, the camera, the shadows' distance and the white furnace. A
+scene that brings its own sun still sets it. The file is `kataglyphis/preferences.json` below `%APPDATA%` on Windows, and
+below `$XDG_CONFIG_HOME` or `~/.config` elsewhere; a browser keeps it in the page's storage. `--no-preferences` starts the
+viewer without it. A file that does not read is reported, and replaced only when you ask twice. "Reset layout" returns to
+the program's own docks.
 
 **VSync** is on (Fifo), as in the C++ engine; the Renderer tab's DISPLAY switch or the Render menu
 turns it off, which presents Mailbox where the surface offers it, else Immediate, else Fifo. The

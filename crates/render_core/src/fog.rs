@@ -3,6 +3,7 @@
 use std::ops::RangeInclusive;
 
 use glam::{Mat4, Vec3};
+use serde::{Deserialize, Serialize};
 
 use crate::atmosphere::FarAir;
 
@@ -17,7 +18,8 @@ pub const GLOW_RANGE: RangeInclusive<f32> = 0.0..=0.9;
 const EMPTY_SCENE: (Vec3, Vec3) = (Vec3::splat(-5.0), Vec3::splat(5.0));
 
 /// Fog that lies over the scene's bottom, measured in the scene's own size, so one setting fits a table and a town.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FogSettings {
     pub enabled: bool,
     pub density: f32,

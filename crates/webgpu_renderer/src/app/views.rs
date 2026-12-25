@@ -2,7 +2,8 @@
 
 use glam::Vec3;
 use kataglyphis_render_core::framing;
-use kataglyphis_render_core::view_book::{ViewBook, ViewStore};
+use kataglyphis_render_core::text_store::TextStore;
+use kataglyphis_render_core::view_book::ViewBook;
 use kataglyphis_render_core::views::{View, ViewCamera, ViewMode};
 
 use super::{Notice, StudioApp};
@@ -10,39 +11,6 @@ use crate::render::forward::{ForwardRenderer, RasterPath};
 use crate::render::tracer::RenderMode;
 use crate::scene::camera::OrbitCamera;
 use crate::scene::controller::OrbitController;
-
-/// The page's local storage, under `kataglyphis/views/<stem>.json`.
-#[cfg(target_arch = "wasm32")]
-pub struct BrowserStore;
-
-#[cfg(target_arch = "wasm32")]
-impl BrowserStore {
-    /// A page may be refused its storage, in a private window for one.
-    fn storage() -> Result<web_sys::Storage, String> {
-        let window = web_sys::window().ok_or("there is no page")?;
-        match window.local_storage() {
-            Ok(storage) => storage.ok_or_else(|| "this page has no storage".to_owned()),
-            Err(err) => Err(format!("{err:?}")),
-        }
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-impl ViewStore for BrowserStore {
-    fn read(&self, stem: &str) -> Result<Option<String>, String> {
-        let read = Self::storage()?.get_item(&self.place(stem));
-        read.map_err(|err| format!("{err:?}"))
-    }
-
-    fn write(&self, stem: &str, text: &str) -> Result<(), String> {
-        let written = Self::storage()?.set_item(&self.place(stem), text);
-        written.map_err(|err| format!("{err:?}"))
-    }
-
-    fn place(&self, stem: &str) -> String {
-        format!("kataglyphis/views/{stem}.json")
-    }
-}
 
 /// The scene's views, and the one the command line asked for while its scene still loads.
 #[derive(Default)]
@@ -53,7 +21,7 @@ pub(super) struct SceneViews {
 
 impl StudioApp {
     /// Keeps the views of every scene in `store` from now on, and takes up the ones it holds for the scene on screen.
-    pub fn set_view_store(&mut self, store: Box<dyn ViewStore>) {
+    pub fn set_view_store(&mut self, store: Box<dyn TextStore>) {
         self.views.book.keep_in(store);
         self.open_views();
     }
@@ -205,7 +173,7 @@ mod tests {
             Self(dir)
         }
 
-        fn store(&self) -> Box<dyn ViewStore> {
+        fn store(&self) -> Box<dyn TextStore> {
             Box::new(self.0.clone())
         }
     }
@@ -314,7 +282,9 @@ mod tests {
         assert!(app.camera.eye().abs_diff_eq(from, 1e-3));
         app.advance(101.5);
         let middle = app.camera.eye();
-        assert!(app.views.book.is_flying() && middle.distance(from) > 0.1 && middle.distance(to) > 0.1);
+        assert!(
+            app.views.book.is_flying() && middle.distance(from) > 0.1 && middle.distance(to) > 0.1
+        );
         // The docks may open meanwhile.
         app.camera.viewport.x0 = 0.25;
         app.advance(102.0);

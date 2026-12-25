@@ -191,6 +191,8 @@ impl StudioApp {
                 EditorAction::ShowView(row) => self.show_saved_view(row),
                 EditorAction::RemoveView(row) => self.remove_view(row),
                 EditorAction::ToggleFlight => self.toggle_flight(),
+                EditorAction::SavePreferences => self.save_preferences(),
+                EditorAction::ForgetPreferences => self.forget_preferences(),
                 EditorAction::Quit => signals.push(AppSignal::Quit),
                 EditorAction::Screenshot => signals.push(AppSignal::Screenshot),
                 EditorAction::SaveHdr => signals.push(AppSignal::SaveHdr),

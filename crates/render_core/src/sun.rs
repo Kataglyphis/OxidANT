@@ -3,6 +3,7 @@
 use std::ops::RangeInclusive;
 
 use glam::{Vec3, Vec4};
+use serde::{Deserialize, Serialize};
 
 /// The Direction drag, per axis of the way the light travels; both editors show that way and store its opposite.
 pub const DIRECTION_RANGE: RangeInclusive<f32> = -1.0..=1.0;
@@ -16,7 +17,8 @@ pub const ANGULAR_SIZE_RANGE: RangeInclusive<f32> = 0.0..=10.0;
 pub const AMBIENT_RANGE: RangeInclusive<f32> = 0.0..=2.0;
 
 /// The directional light and the constant ambient beside it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SunSettings {
     /// Towards the Sun, unnormalised, as the C++ engine's `directional_light_direction` holds it.
     pub direction: Vec3,
@@ -52,6 +54,21 @@ pub fn tan_radius(angular_size: f32) -> f32 {
 }
 
 impl SunSettings {
+    /// From the renderer's two vectors, as [`Self::light_dir_ambient`] and [`Self::light_color_intensity`] pack them.
+    pub fn unpacked(
+        light_dir_ambient: Vec4,
+        light_color_intensity: Vec4,
+        angular_size: f32,
+    ) -> Self {
+        Self {
+            direction: light_dir_ambient.truncate(),
+            color: light_color_intensity.truncate(),
+            radiance: light_color_intensity.w,
+            angular_size,
+            ambient: light_dir_ambient.w,
+        }
+    }
+
     /// The direction with the ambient in w, as the renderer's `light_dir_ambient` holds them.
     pub fn light_dir_ambient(&self) -> Vec4 {
         self.direction.extend(self.ambient)
@@ -106,6 +123,8 @@ mod tests {
         assert_eq!(sun.light_dir_ambient(), Vec4::new(0.5, 0.8, 0.3, 0.35));
         assert_eq!(sun.light_color_intensity(), Vec4::new(1.0, 0.97, 0.92, 5.0));
         assert_eq!(sun.sanitized(), sun, "the defaults are sane");
+        let packed = (sun.light_dir_ambient(), sun.light_color_intensity());
+        assert_eq!(SunSettings::unpacked(packed.0, packed.1, 0.53), sun);
     }
 
     #[test]

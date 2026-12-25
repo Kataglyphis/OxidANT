@@ -38,7 +38,7 @@ const BRIDGE_FILES: [&str; 20] = [
 ];
 
 /// Everything C++ can call, over every file.
-const BRIDGED_FUNCTIONS: [&str; 93] = [
+const BRIDGED_FUNCTIONS: [&str; 98] = [
     "add_view",
     "advanced",
     "another",
@@ -62,6 +62,7 @@ const BRIDGED_FUNCTIONS: [&str; 93] = [
     "fly",
     "fog_params",
     "follow",
+    "forget_defaults",
     "frame_samples",
     "frame_scene",
     "grid_rows",
@@ -85,6 +86,7 @@ const BRIDGED_FUNCTIONS: [&str; 93] = [
     "native_startup_preset",
     "new_auto_scaler",
     "new_denoise_view",
+    "new_preference_book",
     "new_sky_baker",
     "new_temporal_view",
     "new_tile_light_binner",
@@ -103,6 +105,7 @@ const BRIDGED_FUNCTIONS: [&str; 93] = [
     "posed_lights",
     "quality_presets",
     "radiance",
+    "read_defaults",
     "remove_view",
     "render_scale_extent",
     "render_scale_ranges",
@@ -110,6 +113,7 @@ const BRIDGED_FUNCTIONS: [&str; 93] = [
     "restart",
     "same_air",
     "sanitize",
+    "save_defaults",
     "save_hdr",
     "saved_views",
     "setting_ranges",
@@ -125,6 +129,7 @@ const BRIDGED_FUNCTIONS: [&str; 93] = [
     "texels",
     "toggle_flight",
     "update",
+    "user_folder",
     "viewport_remap",
     "weight_capacity",
     "write_grid",
