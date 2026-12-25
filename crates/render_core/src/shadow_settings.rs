@@ -2,6 +2,10 @@
 
 use std::ops::RangeInclusive;
 
+use serde::{Deserialize, Serialize};
+
+use crate::clamp::within;
+
 /// The most cascades, `limits.slang`'s; [`ShadowSettings::cascade_count`] renders 1 to this many.
 pub use crate::shader_limits::CASCADE_COUNT;
 /// The C++ `kShadowMapResolutions`: texels per side of each cascade's map.
@@ -20,7 +24,8 @@ pub const SPLIT_LAMBDA_RANGE: RangeInclusive<f32> = 0.0..=1.0;
 pub const CONTACT_RANGE: RangeInclusive<f32> = 0.0..=1.0;
 
 /// What the cascaded shadow maps do; [`Self::sanitized`] is what the renderer reads.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct ShadowSettings {
     pub enabled: bool,
     /// One of [`SHADOW_MAP_RESOLUTIONS`]; a change reallocates the maps.
@@ -34,7 +39,8 @@ pub struct ShadowSettings {
     pub soft_edges: bool,
     /// How dark shadowed areas get: 0 leaves them lit, 1 takes all of the sun away.
     pub strength: f32,
-    /// How far from the camera the cascades reach, along its view axis.
+    /// How far from the camera the cascades reach, along its view axis; every load fits it to the scene, so no file keeps it.
+    #[serde(skip)]
     pub distance: f32,
     /// 0 splits the cascades evenly, 1 logarithmically (Zhang's practical split scheme).
     pub split_lambda: f32,
@@ -66,25 +72,20 @@ impl ShadowSettings {
     /// Every field in its C++ range, a non-finite one at its default; an unlisted resolution takes the nearest listed one.
     pub fn sanitized(&self) -> Self {
         let defaults = Self::default();
-        let finite = |value: f32, fallback: f32| if value.is_finite() { value } else { fallback };
-        let within =
-            |value: f32, range: &RangeInclusive<f32>| value.clamp(*range.start(), *range.end());
         Self {
             enabled: self.enabled,
             resolution: nearest_resolution(self.resolution),
             cascade_count: self.cascade_count.clamp(1, CASCADE_COUNT as u32),
             pcf_radius: self.pcf_radius.min(MAX_PCF_RADIUS),
             soft_edges: self.soft_edges,
-            strength: within(finite(self.strength, defaults.strength), &STRENGTH_RANGE),
-            distance: within(
-                finite(self.distance, defaults.distance),
-                &SHADOW_DISTANCE_RANGE,
-            ),
+            strength: within(self.strength, defaults.strength, &STRENGTH_RANGE),
+            distance: within(self.distance, defaults.distance, &SHADOW_DISTANCE_RANGE),
             split_lambda: within(
-                finite(self.split_lambda, defaults.split_lambda),
+                self.split_lambda,
+                defaults.split_lambda,
                 &SPLIT_LAMBDA_RANGE,
             ),
-            contact: within(finite(self.contact, defaults.contact), &CONTACT_RANGE),
+            contact: within(self.contact, defaults.contact, &CONTACT_RANGE),
             punctual: self.punctual,
         }
     }

@@ -1,4 +1,4 @@
-//! The debug lines over the raster picture: `kataglyphis_render_core::debug_lines` lays them, this draws them.
+//! The debug lines over the scene: `kataglyphis_render_core::debug_lines` lays them, this draws them.
 
 use glam::{Mat4, Vec3};
 use kataglyphis_render_core::debug_lines::{CullingView, LineScene, LineSet, LineVertex};
@@ -26,6 +26,26 @@ impl DebugLines {
         self.culling.let_go();
     }
 
+    /// This frame's lines, last in the scene's pass or a trace's resolve: before the scene whole, behind it faint.
+    pub(super) fn draw(&self, pass: &mut wgpu::RenderPass<'_>, samples: u32) {
+        let (Some(pipelines), Some(vertices)) = (&self.pipelines, &self.vertices) else {
+            return;
+        };
+        if self.count == 0 {
+            return;
+        }
+        let pair = if samples == 1 {
+            &pipelines.single
+        } else {
+            &pipelines.forward
+        };
+        pass.set_vertex_buffer(0, vertices.slice(..));
+        for pipeline in [&pair.behind, &pair.before] {
+            pass.set_pipeline(pipeline);
+            pass.draw(0..self.count, 0..1);
+        }
+    }
+
     /// A shader reload's pipelines.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn replace_pipelines(&mut self, pipelines: LinePipelines) {
@@ -41,7 +61,8 @@ struct LinePair {
 
 pub(super) struct LinePipelines {
     forward: LinePair,
-    deferred: LinePair,
+    /// The deferred path's and the traced modes'.
+    single: LinePair,
 }
 
 impl LinePipelines {
@@ -62,7 +83,7 @@ impl LinePipelines {
         };
         Self {
             forward: pair(MSAA_SAMPLE_COUNT),
-            deferred: pair(1),
+            single: pair(1),
         }
     }
 }
@@ -122,13 +143,13 @@ fn line_pipeline(
 impl ForwardRenderer {
     /// The view this frame culls with: `camera`, unless the lines hold an earlier one.
     pub(super) fn culling_view(&mut self, camera: Mat4) -> Mat4 {
-        self.lines.culling.of_frame(self.debug_lines, camera)
+        self.aids.lines.culling.of_frame(self.debug_lines, camera)
     }
 
-    /// Lays the lines a raster frame draws; after the cascades are fitted and the lights placed.
+    /// Lays the lines a frame draws; after the cascades are fitted and the lights placed.
     pub(super) fn prepare_debug_lines(&mut self, gpu: &GpuContext, view: &FrameView) {
-        self.lines.count = 0;
-        if !self.debug_lines.any() || self.drawn_mode().is_traced() {
+        self.aids.lines.count = 0;
+        if !self.debug_lines.any() {
             return;
         }
         let mesh_boxes: Vec<[Vec3; 2]> = if self.debug_lines.has(LineSet::Boxes) {
@@ -153,7 +174,7 @@ impl ForwardRenderer {
         }
         let bytes: &[u8] = bytemuck::cast_slice(&vertices);
         let size = bytes.len() as u64;
-        let lines = &mut self.lines;
+        let lines = &mut self.aids.lines;
         let buffer = lines.vertices.take().filter(|buffer| buffer.size() >= size);
         let buffer =
             buffer.unwrap_or_else(|| buffer_desc::vertex_dst(&gpu.device, "debug_lines", size));
@@ -176,27 +197,6 @@ impl ForwardRenderer {
     /// The lines the last frame drew, for the tests of when there are none.
     #[doc(hidden)]
     pub fn debug_line_count(&self) -> u32 {
-        self.lines.count / 2
-    }
-
-    /// This frame's lines, last in the scene's pass: before the scene whole, behind it faint.
-    pub(super) fn draw_debug_lines(&self, pass: &mut wgpu::RenderPass<'_>, samples: u32) {
-        let lines = &self.lines;
-        let (Some(pipelines), Some(vertices)) = (&lines.pipelines, &lines.vertices) else {
-            return;
-        };
-        if lines.count == 0 {
-            return;
-        }
-        let pair = if samples == 1 {
-            &pipelines.deferred
-        } else {
-            &pipelines.forward
-        };
-        pass.set_vertex_buffer(0, vertices.slice(..));
-        for pipeline in [&pair.behind, &pair.before] {
-            pass.set_pipeline(pipeline);
-            pass.draw(0..lines.count, 0..1);
-        }
+        self.aids.lines.count / 2
     }
 }

@@ -57,8 +57,8 @@ also may not convert between uv and NDC by hand. `render::tonemap`'s `aces_tonem
 `aces_tonemap_inverse` are the CPU twins, whose unit test reads the coefficients from `aces.slang`.
 
 `shaders/common/bvh_walk.slang` walks the two-level hierarchy `kataglyphis_assets::bvh` builds. Its `IBvhScene` says where
-nodes and corners lie. It also says whether a masked triangle is cut out. The tracer here and the C++ engine's compute
-fallback both use it. So the visiting order, the triangle test and the rule for ties exist once.
+nodes and corners lie. It also says whether a triangle's alpha lets the ray through. The tracer here and the C++ engine's
+compute fallback both use it. So the visiting order, the triangle test and the rule for ties exist once.
 
 `shaders/common/vertex_pose.slang` is how both renderers pose a vertex. `blend_joints` weighs its four joints'
 matrices. `is_weighted` tells a vertex that no joint holds, which its primitive's own matrix moves. `posed_normal`
@@ -273,6 +273,15 @@ faces take one: a wireframe draws them one pixel's depth further back (`FACES_BA
 `shaders/debug_lines/debug_lines.slang` draws the debug lines in both renderers. `kataglyphis_render_core::debug_lines`
 collects them on the CPU and hands over their ends in clip space, so the shader binds nothing. Each renderer draws the
 buffer twice, last in the scene's pass: whole where the line lies before the depth buffer, a fifth where it lies behind.
+A traced frame draws them after `trace_resolve.slang` has copied the mean and its first hits' depth into the scene's
+targets, so no line enters the mean. The C++ engine keeps that depth in a storage image, so its `fs_traced` compares by
+itself.
+
+`shaders/outline/outline.slang` draws the line round the picked part. `ForwardRenderer::encode_outline` first draws the
+part alone, white, into a mask of the picture's size with four samples and no depth, by `forward.slang`'s `vs_shadow` and
+`fs_silhouette`, so skins, morphs and cut-outs are in it. The shader then takes the greatest coverage within reach of each
+pixel outside. Across a straight edge the line's shares add up to its width. Only the app calls it, over the finished
+picture, so no other output has it. The unit tests in `render/forward/outline` hold its width at two distances.
 
 `shaders/common/contact_shadow.slang` finds the shadows the maps' texels are too coarse for, where things touch. From each
 surface `ssao.slang` walks `ShadowSettings::contact` scene units towards the sun over the depth (`contact_visibility`). A
@@ -285,6 +294,23 @@ shadow rays to a leaf smaller than the sun.
 
 `shaders/common/thin_lens.slang` gives the path tracer depth of field. `thin_lens_ray` starts a camera ray on a disk
 in the near plane. It aims at the pinhole ray's point on the focus plane. Only what lies there stays sharp.
+
+`shaders/common/blend_chance.slang` decides which BLEND surfaces a ray meets. Each ray carries a choice (`blends`). A
+shadow ray meets every one. A pixel's depth takes those that cover more than half. A path's own ray meets each with the
+chance of its alpha. That chance is a hash of the ray's choice and the triangle. So a hardware traversal and `bvh_walk`
+agree, in whatever order they find the triangles. A scene without glass draws the numbers it drew before. The sky's light
+passes glass by the same chance, or the two halves of its estimate would not add up. The ray tracer has one ray a pixel.
+It goes on behind each surface and lays up to `BLEND_LAYERS` over each other.
+
+`shaders/common/ray_cone.slang` tells a ray which mip level to read, as raster's derivatives tell a pixel. A `RayCone` has
+a width where its ray starts and grows by `spread` a metre. `camera_cone` takes both from the neighbour pixel's ray.
+`cone_footprint` lays the cone on the hit triangle as an ellipse. `cone_taps` works out what a 16x anisotropic sampler reads
+over it: the level of its short axis, and up to 16 points along the long one. The shader reads them itself, because a
+sampler's answer to given gradients depends on the driver. llvmpipe takes them from the pixels beside instead. The ray tracer's
+cone is a pixel wide, or less where temporal anti-aliasing fills a larger picture. The path tracer's is a quarter of a
+pixel (`PATH_PIXEL_SHARE`), since its samples blur the pixel themselves. `bounced_cone` widens it by an eighth of the disk
+that the bounce's density stands for (`PATH_LOBE_SHARE`): a mirror's reflection stays sharp, a rough wall reads small
+levels. An alpha test reads the finest level, as in raster.
 
 `shaders/common/box_cull.slang` decides whether a world box can show. `box_outside_plane` is the frustum's test, which
 `draw_cull.slang` runs too. The `hi_z_*` functions are occlusion culling over a pyramid of depths. Level 0 has half the depth
@@ -556,7 +582,7 @@ once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
 `tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `debug_view`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display`, `layered_brdf`, `layered_bounce`, `sheen`, `anisotropy`, `thin_lens`, `box_cull`,
-`bvh_walk`, `traced_occlusion` and `sky_table` today. A generic's interface is a kernel's own struct, a
+`bvh_walk`, `traced_occlusion`, `ray_cone` and `sky_table` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, `sky_table`'s a formula for each cell, `bvh_walk`'s two stands of three cards, whose reference tests every triangle, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

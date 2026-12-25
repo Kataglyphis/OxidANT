@@ -2,12 +2,6 @@
 
 @binding(1) @group(0) var<storage, read_write> vectorOutputs_0 : array<u32>;
 
-struct TemporalPixel_0
-{
-     shown_0 : array<vec3<f32>, i32(4)>,
-     apart_0 : bool,
-};
-
 struct MovedEdge_0
 {
      near_shade_0 : vec3<f32>,
@@ -21,26 +15,53 @@ struct MovedEdge_0
      per_pixel_0 : i32,
 };
 
-fn MovedEdge_shade_0( this_0 : MovedEdge_0,  texel_0 : vec2<i32>,  at_0 : i32) -> vec3<f32>
+struct TemporalFrame_0
+{
+     reprojection_0 : mat4x4<f32>,
+     jitter_0 : vec2<f32>,
+     sky_depth_0 : f32,
+     frames_0 : f32,
+     held_0 : bool,
+     moves_0 : bool,
+     exposure_0 : f32,
+};
+
+fn fullscreen_ndc_to_uv_0( ndc_0 : vec2<f32>) -> vec2<f32>
+{
+    return vec2<f32>(ndc_0.x * 0.5f + 0.5f, 0.5f - ndc_0.y * 0.5f);
+}
+
+fn MovedEdge_samples_0( this_0 : MovedEdge_0) -> i32
+{
+    return this_0.per_pixel_0;
+}
+
+struct TemporalPixel_0
+{
+     shown_0 : array<vec3<f32>, i32(4)>,
+     apart_0 : bool,
+};
+
+fn MovedEdge_shade_0( this_1 : MovedEdge_0,  texel_0 : vec2<i32>,  at_0 : i32) -> vec3<f32>
 {
     var _S1 : i32 = texel_0.x;
     var _S2 : vec3<f32>;
     if((_S1 < at_0))
     {
-        _S2 = this_0.near_shade_0;
+        _S2 = this_1.near_shade_0;
     }
     else
     {
-        _S2 = this_0.far_shade_0;
+        _S2 = this_1.far_shade_0;
     }
     return _S2 * vec3<f32>((1.0f + 0.125f * f32(((_S1 + i32(3) * texel_0.y) & (i32(3))))));
 }
 
-fn MovedEdge_sampled_0( this_1 : MovedEdge_0,  texel_1 : vec2<i32>,  index_0 : i32) -> vec3<f32>
+fn MovedEdge_sampled_0( this_2 : MovedEdge_0,  texel_1 : vec2<i32>,  index_0 : i32) -> vec3<f32>
 {
-    var _S3 : vec3<f32> = MovedEdge_shade_0(this_1, texel_1, this_1.edge_0);
+    var _S3 : vec3<f32> = MovedEdge_shade_0(this_2, texel_1, this_2.edge_0);
     var _S4 : f32;
-    if((texel_1.x) == (this_1.edge_0))
+    if((texel_1.x) == (this_2.edge_0))
     {
         _S4 = 1.0f + 0.0625f * f32(index_0);
     }
@@ -56,13 +77,13 @@ fn exposure_luminance_0( color_0 : vec3<f32>) -> f32
     return dot(color_0, vec3<f32>(0.2125999927520752f, 0.71520000696182251f, 0.072200000286102295f));
 }
 
-fn temporal_shown_0( radiance_0 : vec3<f32>,  exposure_0 : f32) -> vec3<f32>
+fn temporal_shown_0( radiance_0 : vec3<f32>,  exposure_1 : f32) -> vec3<f32>
 {
-    var exposed_0 : vec3<f32> = radiance_0 * vec3<f32>(exposure_0);
+    var exposed_0 : vec3<f32> = radiance_0 * vec3<f32>(exposure_1);
     return exposed_0 / vec3<f32>((1.0f + exposure_luminance_0(exposed_0)));
 }
 
-fn temporal_pixel_0( texels_0 : MovedEdge_0,  texel_2 : vec2<i32>,  samples_0 : i32,  exposure_1 : f32) -> TemporalPixel_0
+fn temporal_pixel_0( texels_0 : MovedEdge_0,  texel_2 : vec2<i32>,  samples_0 : i32,  exposure_2 : f32) -> TemporalPixel_0
 {
     var pixel_0 : TemporalPixel_0;
     pixel_0.apart_0 = false;
@@ -81,7 +102,7 @@ fn temporal_pixel_0( texels_0 : MovedEdge_0,  texel_2 : vec2<i32>,  samples_0 : 
         var _S7 : vec3<f32>;
         if(_S6)
         {
-            _S7 = temporal_shown_0(MovedEdge_sampled_0(texels_0, texel_2, index_1), exposure_1);
+            _S7 = temporal_shown_0(MovedEdge_sampled_0(texels_0, texel_2, index_1), exposure_2);
         }
         else
         {
@@ -108,27 +129,6 @@ fn temporal_pixel_0( texels_0 : MovedEdge_0,  texel_2 : vec2<i32>,  samples_0 : 
         index_1 = index_1 + i32(1);
     }
     return pixel_0;
-}
-
-struct TemporalFrame_0
-{
-     reprojection_0 : mat4x4<f32>,
-     jitter_0 : vec2<f32>,
-     sky_depth_0 : f32,
-     frames_0 : f32,
-     held_0 : bool,
-     moves_0 : bool,
-     exposure_2 : f32,
-};
-
-fn fullscreen_ndc_to_uv_0( ndc_0 : vec2<f32>) -> vec2<f32>
-{
-    return vec2<f32>(ndc_0.x * 0.5f + 0.5f, 0.5f - ndc_0.y * 0.5f);
-}
-
-fn MovedEdge_samples_0( this_2 : MovedEdge_0) -> i32
-{
-    return this_2.per_pixel_0;
 }
 
 const TEMPORAL_SAMPLES_0 : array<vec2<f32>, i32(4)> = array<vec2<f32>, i32(4)>( vec2<f32>(-0.125f, -0.375f), vec2<f32>(0.375f, -0.125f), vec2<f32>(-0.375f, 0.125f), vec2<f32>(0.125f, 0.375f) );
@@ -178,7 +178,7 @@ fn temporal_reading_0( texels_1 : MovedEdge_0,  texel_3 : vec2<i32>,  size_1 : v
                 break;
             }
             var other_0 : vec2<i32> = clamp(nearest_0 + vec2<i32>(x_0, y_0), vec2<i32>(i32(0)), scene_0 - vec2<i32>(i32(1)));
-            var pixel_1 : TemporalPixel_0 = temporal_pixel_0(texels_1, other_0, _S15, frame_0.exposure_2);
+            var pixel_1 : TemporalPixel_0 = temporal_pixel_0(texels_1, other_0, _S15, frame_0.exposure_0);
             var _S17 : i32;
             if(pixel_1.apart_0)
             {
@@ -465,13 +465,13 @@ fn temporal_resolve_0( texels_3 : MovedEdge_0,  texel_9 : vec2<i32>,  size_4 : v
         center_0 = temporal_nearest_0(texel_9, size_4, scene_2, frame_2.jitter_0);
     }
     var color_1 : vec3<f32> = MovedEdge_color_0(texels_3, center_0);
-    var _S43 : vec4<f32> = vec4<f32>(temporal_shown_0(color_1, frame_2.exposure_2), 1.0f);
+    var _S43 : vec4<f32> = vec4<f32>(temporal_shown_0(color_1, frame_2.exposure_0), 1.0f);
     var color_2 : vec3<f32>;
     var reading_0 : vec4<f32>;
     if(!whole_0)
     {
         var reading_1 : vec4<f32> = temporal_reading_0(texels_3, texel_9, size_4, scene_2, center_0, frame_2);
-        color_2 = temporal_radiance_0(reading_1.xyz, frame_2.exposure_2);
+        color_2 = temporal_radiance_0(reading_1.xyz, frame_2.exposure_0);
         reading_0 = reading_1;
     }
     else
@@ -491,7 +491,7 @@ fn temporal_resolve_0( texels_3 : MovedEdge_0,  texel_9 : vec2<i32>,  size_4 : v
         var _S45 : vec4<f32> = MovedEdge_last_0(texels_3, texel_9);
         last_2 = _S45;
         last_2[i32(3)] = min(_S45.w + _S44, frame_2.frames_0);
-        var _S46 : vec3<f32> = temporal_shown_0(last_2.xyz, frame_2.exposure_2);
+        var _S46 : vec3<f32> = temporal_shown_0(last_2.xyz, frame_2.exposure_0);
         last_2.x = _S46.x;
         last_2.y = _S46.y;
         last_2.z = _S46.z;
@@ -528,7 +528,7 @@ fn temporal_resolve_0( texels_3 : MovedEdge_0,  texel_9 : vec2<i32>,  size_4 : v
                     break;
                 }
                 var other_1 : vec2<i32> = clamp(center_0 + vec2<i32>(x_2, y_2), vec2<i32>(i32(0)), scene_2 - vec2<i32>(i32(1)));
-                var around_0 : vec3<f32> = temporal_ycocg_0(temporal_shown_0(MovedEdge_color_0(texels_3, other_1), frame_2.exposure_2));
+                var around_0 : vec3<f32> = temporal_ycocg_0(temporal_shown_0(MovedEdge_color_0(texels_3, other_1), frame_2.exposure_0));
                 var sum_6 : vec3<f32> = sum_5 + around_0;
                 var squares_1 : vec3<f32> = squares_0 + around_0 * around_0;
                 var depth_1 : f32 = MovedEdge_depth_0(texels_3, other_1);
@@ -595,7 +595,7 @@ fn temporal_resolve_0( texels_3 : MovedEdge_0,  texel_9 : vec2<i32>,  size_4 : v
         {
             return alone_0;
         }
-        var _S53 : vec4<f32> = temporal_history_0(texels_3, fullscreen_ndc_to_uv_0(motion_0) * _S52, size_4, frame_2.exposure_2);
+        var _S53 : vec4<f32> = temporal_history_0(texels_3, fullscreen_ndc_to_uv_0(motion_0) * _S52, size_4, frame_2.exposure_0);
         last_2 = _S53;
         var _S54 : vec3<f32> = vec3<f32>(9.0f);
         var mean_1 : vec3<f32> = sum_5 / _S54;
@@ -607,7 +607,7 @@ fn temporal_resolve_0( texels_3 : MovedEdge_0,  texel_9 : vec2<i32>,  size_4 : v
         last_2.y = _S55.y;
         last_2.z = _S55.z;
     }
-    return vec4<f32>(hdr_safe_0(temporal_radiance_0(mix(last_2.xyz, reading_0.xyz, vec3<f32>((_S44 / last_2.w))), frame_2.exposure_2)), last_2.w);
+    return vec4<f32>(hdr_safe_0(temporal_radiance_0(mix(last_2.xyz, reading_0.xyz, vec3<f32>((_S44 / last_2.w))), frame_2.exposure_0)), last_2.w);
 }
 
 struct VectorInputs_0
@@ -774,7 +774,7 @@ fn temporal_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var _S63 : u32 = VectorInputs_u32_0(&(inputs_2));
     frame_3.held_0 = _S63 != u32(0);
     var _S64 : f32 = VectorInputs_f32_0(&(inputs_2));
-    frame_3.exposure_2 = _S64;
+    frame_3.exposure_0 = _S64;
     var texel_10 : vec2<i32> = pair_input_0(&(inputs_2));
     var picture_0 : MovedEdge_0;
     var _S65 : vec2<i32> = pair_input_0(&(inputs_2));
@@ -832,6 +832,18 @@ fn temporal_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     VectorOutputs_put_0(&(outputs_1), u32(nearest_2.x));
     VectorOutputs_put_0(&(outputs_1), u32(nearest_2.y));
     VectorOutputs_put_3(&(outputs_1), temporal_sample_place_0(((target_0.x) & (i32(3))), picture_0.per_pixel_0));
+    var pixel_2 : TemporalPixel_0 = temporal_pixel_0(picture_0, nearest_2, picture_0.per_pixel_0, frame_3.exposure_0);
+    VectorOutputs_put_2(&(outputs_1), pixel_2.shown_0[i32(0)]);
+    VectorOutputs_put_2(&(outputs_1), pixel_2.shown_0[i32(3)]);
+    if(pixel_2.apart_0)
+    {
+        _S78 = u32(1);
+    }
+    else
+    {
+        _S78 = u32(0);
+    }
+    VectorOutputs_put_0(&(outputs_1), _S78);
     VectorOutputs_put_4(&(outputs_1), temporal_reading_0(picture_0, target_0, larger_0, picture_0.size_0, nearest_2, frame_3));
     VectorOutputs_put_4(&(outputs_1), temporal_resolve_0(picture_0, target_0, larger_0, picture_0.size_0, frame_3));
     return;

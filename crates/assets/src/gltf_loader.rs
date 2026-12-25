@@ -12,10 +12,9 @@ use crate::attributes::read_f32;
 use crate::instancing::{instance_primitive, read_instances};
 use crate::material_layers::material_layers;
 use crate::scene::{
-    dielectric_reflectance, AlphaMode, ChannelValues, CpuAnimation, CpuAnimationChannel, CpuCamera,
-    CpuCameraProjection, CpuLight, CpuLightKind, CpuMaterial, CpuNode, CpuPrimitive, CpuSampler,
-    CpuScene, CpuSkin, CpuTexture, CpuTextureRef, CpuWrap, Interpolation, MorphTarget, Vertex,
-    PLAIN_DIELECTRIC,
+    AlphaMode, ChannelValues, CpuAnimation, CpuAnimationChannel, CpuCamera, CpuCameraProjection,
+    CpuLight, CpuLightKind, CpuMaterial, CpuNode, CpuPrimitive, CpuSampler, CpuScene, CpuSkin,
+    CpuTexture, CpuTextureRef, CpuWrap, Interpolation, MorphTarget, SpecularFactors, Vertex,
 };
 use crate::{files, gltf_images, skin};
 
@@ -594,6 +593,12 @@ pub(crate) fn read_light(node: &gltf::Node, world: Mat4) -> Option<CpuLight> {
     Some(cpu)
 }
 
+/// The light's own name, else its node's.
+fn light_name(node: &gltf::Node) -> Arc<str> {
+    let own = node.light().and_then(|light| light.name().map(Arc::from));
+    own.unwrap_or_else(|| node.name().unwrap_or_default().into())
+}
+
 /// What the node walk of [`build_scene`] reads.
 struct SceneSource<'a> {
     document: &'a gltf::Document,
@@ -609,6 +614,7 @@ impl SceneSource<'_> {
     fn visit(&self, node: &gltf::Node, world: Mat4, scene: &mut CpuScene) -> anyhow::Result<()> {
         if let Some(light) = read_light(node, world) {
             scene.lights.push(light);
+            scene.light_names.push(light_name(node));
         }
         let Some(mesh) = node.mesh() else {
             return Ok(());
@@ -1033,7 +1039,9 @@ pub(crate) fn load_material(
     let pbr = material.pbr_metallic_roughness();
     let [base_uv_transform, mr_uv_transform, normal_uv_transform, emissive_uv_transform, occlusion_uv_transform] =
         slot_uv_transforms(material);
+    let specular = specular_factors(material);
     CpuMaterial {
+        name: material.name().unwrap_or_default().into(),
         base_color: pbr.base_color_factor(),
         base_uv_transform,
         mr_uv_transform,
@@ -1053,7 +1061,8 @@ pub(crate) fn load_material(
             .occlusion_texture()
             .map_or(1.0, |occ| occ.strength()),
         normal_scale: material.normal_texture().map_or(1.0, |nrm| nrm.scale()),
-        dielectric: dielectric(material),
+        dielectric: specular.reflectance(),
+        specular,
         layers: material_layers(material),
         double_sided: material.double_sided(),
         unlit: material.unlit(),
@@ -1078,13 +1087,11 @@ pub(crate) fn load_material(
 }
 
 /// KHR_materials_ior and KHR_materials_specular by their factors; the latter's two textures are not read.
-fn dielectric(material: &gltf::Material) -> [f32; 4] {
-    if material.ior().is_none() && material.specular().is_none() {
-        return PLAIN_DIELECTRIC;
-    }
-    let ior = material.ior().unwrap_or(1.5);
+fn specular_factors(material: &gltf::Material) -> SpecularFactors {
+    let plain = SpecularFactors::default();
+    let ior = material.ior().unwrap_or(plain.ior);
     let Some(specular) = material.specular() else {
-        return dielectric_reflectance(ior, 1.0, [1.0; 3]);
+        return SpecularFactors { ior, ..plain };
     };
     if specular.specular_texture().is_some() || specular.specular_color_texture().is_some() {
         log::warn!(
@@ -1092,11 +1099,11 @@ fn dielectric(material: &gltf::Material) -> [f32; 4] {
             material.name().unwrap_or("unnamed")
         );
     }
-    dielectric_reflectance(
+    SpecularFactors {
         ior,
-        specular.specular_factor(),
-        specular.specular_color_factor(),
-    )
+        factor: specular.specular_factor(),
+        color: specular.specular_color_factor(),
+    }
 }
 
 /// KHR_texture_transform per slot (base, MR, normal, emissive, occlusion): glTF scopes it to `textureInfo`.

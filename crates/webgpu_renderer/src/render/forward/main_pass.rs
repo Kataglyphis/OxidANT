@@ -228,7 +228,7 @@ impl ForwardRenderer {
         }
         self.draw_blended(&mut pass, view, self.main.sets());
         self.draw_wireframe(&mut pass, view, MSAA_SAMPLE_COUNT);
-        self.draw_debug_lines(&mut pass, MSAA_SAMPLE_COUNT);
+        self.aids.lines.draw(&mut pass, MSAA_SAMPLE_COUNT);
     }
 
     /// SSAO's single-sample depth of the opaque and MASK primitives, before the forward pass shades them.

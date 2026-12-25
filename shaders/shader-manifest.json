@@ -65,6 +65,31 @@
       ]
     },
     {
+      "file": "debug_lines/debug_lines.slang",
+      "entry": "fs_traced",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "The line round a picked part (WGSL emit).",
+      "file": "outline/outline.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "outline/outline.slang",
+      "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
       "_comment": "FXAA after the tonemap: WGSL for Rust/WebGPU; fs_main's SPIR-V is BeschleunigerBallett's, guarded here.",
       "file": "fxaa/fxaa.slang",
       "entry": "vs_main",
@@ -118,6 +143,22 @@
     {
       "file": "forward/forward.slang",
       "entry": "fs_shadow_masked",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "forward/forward.slang",
+      "entry": "fs_silhouette",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "forward/forward.slang",
+      "entry": "fs_silhouette_masked",
       "stage": "fragment",
       "targets": [
         "wgsl"
@@ -893,6 +934,24 @@
       ]
     },
     {
+      "file": "tests/ray_cone_test.slang",
+      "entry": "ray_cone_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/blend_chance_test.slang",
+      "entry": "blend_chance_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/bvh_walk_test.slang",
       "entry": "bvh_walk_test_main",
       "stage": "compute",
@@ -1174,6 +1233,11 @@
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {
+      "src": "outline/outline.slang",
+      "out": "outline.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
       "src": "fxaa/fxaa.slang",
       "out": "fxaa.wgsl",
       "dst": "crates/webgpu_renderer/src/shaders"
@@ -1396,6 +1460,16 @@
     {
       "src": "tests/sky_table_test.slang",
       "out": "sky_table_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/ray_cone_test.slang",
+      "out": "ray_cone_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/blend_chance_test.slang",
+      "out": "blend_chance_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

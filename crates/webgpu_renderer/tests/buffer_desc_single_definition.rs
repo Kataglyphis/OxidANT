@@ -54,6 +54,10 @@ const SOURCES: &[(&str, &str)] = &[
         include_str!("../src/render/forward/main_pass.rs"),
     ),
     (
+        "render/forward/outline.rs",
+        include_str!("../src/render/forward/outline.rs"),
+    ),
+    (
         "render/forward/placement.rs",
         include_str!("../src/render/forward/placement.rs"),
     ),

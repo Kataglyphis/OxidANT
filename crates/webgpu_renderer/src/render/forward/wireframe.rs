@@ -233,7 +233,7 @@ impl ForwardRenderer {
         }
         let device = &gpu.device;
         self.ensure_wire_faces(device);
-        let wireframe = &mut self.wireframe;
+        let wireframe = &mut self.aids.wireframe;
         if wireframe.pipelines.is_none() {
             let pipelines = WirePipelines::new(device, &self.main.shader, &self.main.layout);
             wireframe.pipelines = Some(pipelines);
@@ -270,7 +270,7 @@ impl ForwardRenderer {
                 create_deferred_pipeline_set(device, &source, front_face, FACES_BACK)
             }
         };
-        let faces = self.wireframe.faces.take();
+        let faces = self.aids.wireframe.faces.take();
         let mut faces = faces
             .filter(|faces| faces.path == path)
             .unwrap_or_else(|| FacePipelines {
@@ -281,12 +281,12 @@ impl ForwardRenderer {
         if faces.mirrored.is_none() && self.primitives.iter().any(GpuPrimitive::needs_clockwise) {
             faces.mirrored = Some(build(wgpu::FrontFace::Cw));
         }
-        self.wireframe.faces = Some(faces);
+        self.aids.wireframe.faces = Some(faces);
     }
 
     /// What the opaque faces draw with: `sets`, and under a wireframe the ones that stand back.
     pub(super) fn wire_faces<'a>(&'a self, sets: WindingSets<'a>) -> WindingSets<'a> {
-        match &self.wireframe.faces {
+        match &self.aids.wireframe.faces {
             Some(faces) if self.debug_view == DebugView::Wireframe => WindingSets {
                 upright: &faces.upright,
                 mirrored: faces.mirrored.as_ref(),
@@ -307,7 +307,7 @@ impl ForwardRenderer {
             return;
         }
         let (Some(pipelines), Edges::Made(edges)) =
-            (&self.wireframe.pipelines, &self.wireframe.edges)
+            (&self.aids.wireframe.pipelines, &self.aids.wireframe.edges)
         else {
             return;
         };
@@ -336,6 +336,6 @@ impl ForwardRenderer {
     /// Whether the uploaded scene's line lists exist, for the tests of when they are made.
     #[doc(hidden)]
     pub fn wireframe_is_made(&self) -> bool {
-        matches!(self.wireframe.edges, Edges::Made(_))
+        matches!(self.aids.wireframe.edges, Edges::Made(_))
     }
 }

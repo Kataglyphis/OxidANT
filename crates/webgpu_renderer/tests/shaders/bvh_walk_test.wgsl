@@ -21,6 +21,7 @@ struct TraceRay_0
      tmin_0 : f32,
      direction_0 : vec3<f32>,
      tmax_0 : f32,
+     blends_0 : u32,
 };
 
 fn trace_miss_0( tmax_1 : f32) -> TraceHit_0
@@ -319,33 +320,67 @@ fn trace_closer_0( t_1 : f32,  instance_2 : u32,  triangle_2 : u32,  best_0 : Tr
     return earlier_0;
 }
 
-fn TwoStands_cut_out_0( this_4 : TwoStands_0,  triangle_3 : u32,  barycentrics_1 : vec2<f32>) -> bool
+struct BvhCandidate_0
 {
-    return ((barycentrics_1.x) > 0.5f);
+     instance_3 : u32,
+     triangle_3 : u32,
+     barycentrics_1 : vec2<f32>,
+     front_0 : bool,
+};
+
+fn BvhCandidate_x24init_0( instance_4 : u32,  triangle_4 : u32,  barycentrics_2 : vec2<f32>,  front_1 : bool) -> BvhCandidate_0
+{
+    var _S15 : BvhCandidate_0;
+    _S15.instance_3 = instance_4;
+    _S15.triangle_3 = triangle_4;
+    _S15.barycentrics_1 = barycentrics_2;
+    _S15.front_0 = front_1;
+    return _S15;
 }
 
-fn walk_bvh_0( scene_0 : ptr<function, TwoStands_0>,  ray_1 : TraceRay_0,  any_hit_0 : bool) -> TraceHit_0
+fn TwoStands_lets_through_0( this_4 : TwoStands_0,  candidate_0 : BvhCandidate_0,  ray_1 : TraceRay_0) -> bool
+{
+    var _S16 : bool;
+    if(((candidate_0.barycentrics_1.x) > 0.5f))
+    {
+        _S16 = true;
+    }
+    else
+    {
+        if((ray_1.blends_0) != u32(0))
+        {
+            _S16 = !candidate_0.front_0;
+        }
+        else
+        {
+            _S16 = false;
+        }
+    }
+    return _S16;
+}
+
+fn walk_bvh_0( scene_0 : ptr<function, TwoStands_0>,  ray_2 : TraceRay_0,  any_hit_0 : bool) -> TraceHit_0
 {
     var blas_floor_0 : u32;
     var origin_3 : vec3<f32>;
     var inv_2 : vec3<f32>;
     var direction_2 : vec3<f32>;
-    var best_1 : TraceHit_0 = trace_miss_0(ray_1.tmax_0);
+    var best_1 : TraceHit_0 = trace_miss_0(ray_2.tmax_0);
     var root_1 : u32 = TwoStands_top_root_0((*scene_0));
     if(root_1 == u32(4294967295))
     {
         return best_1;
     }
-    var inv_3 : vec3<f32> = safe_inverse_0(ray_1.direction_0);
+    var inv_3 : vec3<f32> = safe_inverse_0(ray_2.direction_0);
     var stack_0 : array<u32, i32(96)>;
     var node_1 : BvhNode_0 = TwoStands_node_0((*scene_0), root_1, false);
-    var live_0 : bool = ((box_entry_0(node_1, ray_1.origin_0, inv_3, ray_1.tmin_0, best_1.t_0)) < 3.00000000549775576e+38f);
+    var live_0 : bool = ((box_entry_0(node_1, ray_2.origin_0, inv_3, ray_2.tmin_0, best_1.t_0)) < 3.00000000549775576e+38f);
     var node_2 : BvhNode_0 = node_1;
     var blas_floor_1 : u32 = u32(4294967295);
-    var origin_4 : vec3<f32> = ray_1.origin_0;
+    var origin_4 : vec3<f32> = ray_2.origin_0;
     var inv_4 : vec3<f32> = inv_3;
-    var direction_3 : vec3<f32> = ray_1.direction_0;
-    var instance_3 : u32 = u32(0);
+    var direction_3 : vec3<f32> = ray_2.direction_0;
+    var instance_5 : u32 = u32(0);
     var sp_0 : u32 = u32(0);
     loop
     {
@@ -356,8 +391,8 @@ fn walk_bvh_0( scene_0 : ptr<function, TwoStands_0>,  ray_1 : TraceRay_0,  any_h
         {
             break;
         }
-        var _S15 : BvhNode_0 = node_2;
-        var _S16 : bool;
+        var _S17 : BvhNode_0 = node_2;
+        var _S18 : bool;
         var node_3 : BvhNode_0;
         var blas_floor_2 : u32;
         var blas_floor_3 : u32;
@@ -366,13 +401,13 @@ fn walk_bvh_0( scene_0 : ptr<function, TwoStands_0>,  ray_1 : TraceRay_0,  any_h
         var direction_4 : vec3<f32>;
         if((node_2.count_0) == u32(0))
         {
-            var _S17 : BvhNode_0 = node_2;
-            var _S18 : bool = blas_floor_1 != u32(4294967295);
-            var a_0 : BvhNode_0 = TwoStands_node_0((*scene_0), node_2.first_0, _S18);
-            var _S19 : u32 = node_2.first_0 + u32(1);
-            var b_0 : BvhNode_0 = TwoStands_node_0((*scene_0), _S19, _S18);
-            var ta_0 : f32 = box_entry_0(a_0, origin_4, inv_4, ray_1.tmin_0, best_1.t_0);
-            var tb_0 : f32 = box_entry_0(b_0, origin_4, inv_4, ray_1.tmin_0, best_1.t_0);
+            var _S19 : BvhNode_0 = node_2;
+            var _S20 : bool = blas_floor_1 != u32(4294967295);
+            var a_0 : BvhNode_0 = TwoStands_node_0((*scene_0), node_2.first_0, _S20);
+            var _S21 : u32 = node_2.first_0 + u32(1);
+            var b_0 : BvhNode_0 = TwoStands_node_0((*scene_0), _S21, _S20);
+            var ta_0 : f32 = box_entry_0(a_0, origin_4, inv_4, ray_2.tmin_0, best_1.t_0);
+            var tb_0 : f32 = box_entry_0(b_0, origin_4, inv_4, ray_2.tmin_0, best_1.t_0);
             var flip_0 : bool = (tb_0 < ta_0);
             var t_near_0 : f32;
             if(flip_0)
@@ -396,24 +431,24 @@ fn walk_bvh_0( scene_0 : ptr<function, TwoStands_0>,  ray_1 : TraceRay_0,  any_h
             {
                 if((t_far_0 < 3.00000000549775576e+38f))
                 {
-                    _S16 = (sp_0 < u32(96));
+                    _S18 = (sp_0 < u32(96));
                 }
                 else
                 {
-                    _S16 = false;
+                    _S18 = false;
                 }
-                if(_S16)
+                if(_S18)
                 {
-                    var _S20 : u32 = sp_0;
+                    var _S22 : u32 = sp_0;
                     if(flip_0)
                     {
-                        blas_floor_2 = _S17.first_0;
+                        blas_floor_2 = _S19.first_0;
                     }
                     else
                     {
-                        blas_floor_2 = _S19;
+                        blas_floor_2 = _S21;
                     }
-                    stack_0[_S20] = blas_floor_2;
+                    stack_0[_S22] = blas_floor_2;
                     sp_0 = sp_0 + u32(1);
                 }
                 if(flip_0)
@@ -436,18 +471,18 @@ fn walk_bvh_0( scene_0 : ptr<function, TwoStands_0>,  ray_1 : TraceRay_0,  any_h
         {
             if(blas_floor_1 == u32(4294967295))
             {
-                var _S21 : BvhNode_0 = node_2;
-                var entry_1 : BvhEntry_0 = TwoStands_enter_0(&((*scene_0)), node_2.first_0, ray_1);
+                var _S23 : BvhNode_0 = node_2;
+                var entry_1 : BvhEntry_0 = TwoStands_enter_0(&((*scene_0)), node_2.first_0, ray_2);
                 var inv_6 : vec3<f32> = safe_inverse_0(entry_1.direction_1);
                 var node_4 : BvhNode_0 = TwoStands_node_0((*scene_0), entry_1.root_0, true);
-                if(((box_entry_0(node_4, entry_1.origin_2, inv_6, ray_1.tmin_0, best_1.t_0)) < 3.00000000549775576e+38f))
+                if(((box_entry_0(node_4, entry_1.origin_2, inv_6, ray_2.tmin_0, best_1.t_0)) < 3.00000000549775576e+38f))
                 {
                     node_2 = node_4;
                     blas_floor_1 = sp_0;
                     origin_4 = entry_1.origin_2;
                     inv_4 = inv_6;
                     direction_3 = entry_1.direction_1;
-                    instance_3 = _S21.first_0;
+                    instance_5 = _S23.first_0;
                     continue;
                 }
                 blas_floor_2 = sp_0;
@@ -455,54 +490,48 @@ fn walk_bvh_0( scene_0 : ptr<function, TwoStands_0>,  ray_1 : TraceRay_0,  any_h
                 inv_5 = inv_6;
                 node_3 = node_4;
                 direction_4 = entry_1.direction_1;
-                blas_floor_3 = _S21.first_0;
+                blas_floor_3 = _S23.first_0;
             }
             else
             {
                 blas_floor_2 = u32(0);
                 loop
                 {
-                    if((blas_floor_2 < (_S15.count_0)))
+                    if((blas_floor_2 < (_S17.count_0)))
                     {
                     }
                     else
                     {
                         break;
                     }
-                    var triangle_4 : u32 = node_2.first_0 + blas_floor_2;
-                    var c_2 : BvhCorners_0 = TwoStands_corners_0((*scene_0), triangle_4);
+                    var triangle_5 : u32 = node_2.first_0 + blas_floor_2;
+                    var c_2 : BvhCorners_0 = TwoStands_corners_0((*scene_0), triangle_5);
                     var hit_1 : vec3<f32> = intersect_triangle_0(origin_4, direction_3, c_2.p0_0, c_2.p1_0, c_2.p2_0);
-                    var _S22 : f32 = hit_1.x;
-                    if((_S22 < (ray_1.tmin_0)))
+                    var _S24 : f32 = hit_1.x;
+                    if((_S24 < (ray_2.tmin_0)))
                     {
-                        _S16 = true;
+                        _S18 = true;
                     }
                     else
                     {
-                        _S16 = !trace_closer_0(_S22, instance_3, triangle_4, best_1);
+                        _S18 = !trace_closer_0(_S24, instance_5, triangle_5, best_1);
                     }
-                    if(_S16)
+                    if(_S18)
                     {
                         blas_floor_2 = blas_floor_2 + u32(1);
                         continue;
                     }
-                    var _S23 : bool;
                     if(c_2.masked_0)
                     {
-                        _S23 = TwoStands_cut_out_0((*scene_0), triangle_4, hit_1.yz);
+                        if(TwoStands_lets_through_0((*scene_0), BvhCandidate_x24init_0(instance_5, triangle_5, hit_1.yz, ((dot(cross(c_2.p1_0 - c_2.p0_0, c_2.p2_0 - c_2.p0_0), direction_3)) < 0.0f)), ray_2))
+                        {
+                            blas_floor_2 = blas_floor_2 + u32(1);
+                            continue;
+                        }
                     }
-                    else
-                    {
-                        _S23 = false;
-                    }
-                    if(_S23)
-                    {
-                        blas_floor_2 = blas_floor_2 + u32(1);
-                        continue;
-                    }
-                    best_1.t_0 = _S22;
-                    best_1.instance_0 = instance_3;
-                    best_1.triangle_0 = triangle_4;
+                    best_1.t_0 = _S24;
+                    best_1.instance_0 = instance_5;
+                    best_1.triangle_0 = triangle_5;
                     best_1.barycentrics_0 = hit_1.yz;
                     if(any_hit_0)
                     {
@@ -515,9 +544,9 @@ fn walk_bvh_0( scene_0 : ptr<function, TwoStands_0>,  ray_1 : TraceRay_0,  any_h
                 inv_5 = inv_4;
                 node_3 = node_2;
                 direction_4 = direction_3;
-                blas_floor_3 = instance_3;
+                blas_floor_3 = instance_5;
             }
-            instance_3 = blas_floor_3;
+            instance_5 = blas_floor_3;
         }
         blas_floor_3 = blas_floor_2;
         var origin_6 : vec3<f32> = origin_5;
@@ -530,9 +559,9 @@ fn walk_bvh_0( scene_0 : ptr<function, TwoStands_0>,  ray_1 : TraceRay_0,  any_h
             if(sp_1 == blas_floor_3)
             {
                 blas_floor_0 = u32(4294967295);
-                origin_3 = ray_1.origin_0;
+                origin_3 = ray_2.origin_0;
                 inv_2 = inv_3;
-                direction_2 = ray_1.direction_0;
+                direction_2 = ray_2.direction_0;
             }
             else
             {
@@ -550,7 +579,7 @@ fn walk_bvh_0( scene_0 : ptr<function, TwoStands_0>,  ray_1 : TraceRay_0,  any_h
             }
             var sp_2 : u32 = sp_1 - u32(1);
             var node_6 : BvhNode_0 = TwoStands_node_0((*scene_0), stack_0[sp_2], blas_floor_0 != u32(4294967295));
-            if(((box_entry_0(node_6, origin_3, inv_2, ray_1.tmin_0, best_1.t_0)) < 3.00000000549775576e+38f))
+            if(((box_entry_0(node_6, origin_3, inv_2, ray_2.tmin_0, best_1.t_0)) < 3.00000000549775576e+38f))
             {
                 live_0 = true;
                 node_2 = node_6;
@@ -593,8 +622,8 @@ fn VectorInputs_u32_0( this_5 : ptr<function, VectorInputs_0>) -> u32
 
 fn VectorInputs_f32_0( this_6 : ptr<function, VectorInputs_0>) -> f32
 {
-    var _S24 : u32 = VectorInputs_u32_0(&((*this_6)));
-    return (bitcast<f32>((_S24)));
+    var _S25 : u32 = VectorInputs_u32_0(&((*this_6)));
+    return (bitcast<f32>((_S25)));
 }
 
 fn VectorInputs_f32x3_0( this_7 : ptr<function, VectorInputs_0>) -> vec3<f32>
@@ -649,73 +678,75 @@ fn VectorOutputs_put_3( this_11 : ptr<function, VectorOutputs_0>,  value_2 : vec
 @workgroup_size(1, 1, 1)
 fn bvh_walk_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
 {
-    var _S25 : u32 = tid_0.x;
-    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S25);
-    var ray_2 : TraceRay_0;
-    var _S26 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    ray_2.origin_0 = _S26;
+    var _S26 : u32 = tid_0.x;
+    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S26);
+    var ray_3 : TraceRay_0;
     var _S27 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    ray_2.direction_0 = _S27;
-    var _S28 : f32 = VectorInputs_f32_0(&(inputs_1));
-    ray_2.tmin_0 = _S28;
+    ray_3.origin_0 = _S27;
+    var _S28 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    ray_3.direction_0 = _S28;
     var _S29 : f32 = VectorInputs_f32_0(&(inputs_1));
-    ray_2.tmax_0 = _S29;
+    ray_3.tmin_0 = _S29;
+    var _S30 : f32 = VectorInputs_f32_0(&(inputs_1));
+    ray_3.tmax_0 = _S30;
     var scene_1 : TwoStands_0;
-    var _S30 : u32 = VectorInputs_u32_0(&(inputs_1));
-    scene_1.empty_0 = _S30 != u32(0);
+    var _S31 : u32 = VectorInputs_u32_0(&(inputs_1));
+    scene_1.empty_0 = _S31 != u32(0);
+    var _S32 : u32 = VectorInputs_u32_0(&(inputs_1));
+    ray_3.blends_0 = _S32;
     var box_0 : BvhNode_0;
-    var _S31 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    box_0.lo_0 = _S31;
-    var _S32 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    box_0.hi_0 = _S32;
+    var _S33 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    box_0.lo_0 = _S33;
+    var _S34 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    box_0.hi_0 = _S34;
     box_0.first_0 = u32(0);
     box_0.count_0 = u32(1);
     var p0_2 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var p1_2 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var p2_2 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var t_2 : f32 = VectorInputs_f32_0(&(inputs_1));
-    var instance_4 : u32 = VectorInputs_u32_0(&(inputs_1));
-    var triangle_5 : u32 = VectorInputs_u32_0(&(inputs_1));
-    var _S33 : f32 = VectorInputs_f32_0(&(inputs_1));
-    var best_2 : TraceHit_0 = trace_miss_0(_S33);
-    var _S34 : u32 = VectorInputs_u32_0(&(inputs_1));
-    best_2.instance_0 = _S34;
-    var _S35 : u32 = VectorInputs_u32_0(&(inputs_1));
-    best_2.triangle_0 = _S35;
-    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S25);
-    var inv_8 : vec3<f32> = safe_inverse_0(_S27);
-    VectorOutputs_put_1(&(outputs_1), nudge_0(_S27.x));
+    var instance_6 : u32 = VectorInputs_u32_0(&(inputs_1));
+    var triangle_6 : u32 = VectorInputs_u32_0(&(inputs_1));
+    var _S35 : f32 = VectorInputs_f32_0(&(inputs_1));
+    var best_2 : TraceHit_0 = trace_miss_0(_S35);
+    var _S36 : u32 = VectorInputs_u32_0(&(inputs_1));
+    best_2.instance_0 = _S36;
+    var _S37 : u32 = VectorInputs_u32_0(&(inputs_1));
+    best_2.triangle_0 = _S37;
+    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S26);
+    var inv_8 : vec3<f32> = safe_inverse_0(_S28);
+    VectorOutputs_put_1(&(outputs_1), nudge_0(_S28.x));
     VectorOutputs_put_2(&(outputs_1), inv_8);
-    VectorOutputs_put_1(&(outputs_1), box_entry_0(box_0, _S26, inv_8, _S28, _S29));
-    VectorOutputs_put_2(&(outputs_1), intersect_triangle_0(_S26, _S27, p0_2, p1_2, p2_2));
-    var _S36 : u32;
-    if(trace_closer_0(t_2, instance_4, triangle_5, best_2))
+    VectorOutputs_put_1(&(outputs_1), box_entry_0(box_0, _S27, inv_8, _S29, _S30));
+    VectorOutputs_put_2(&(outputs_1), intersect_triangle_0(_S27, _S28, p0_2, p1_2, p2_2));
+    var _S38 : u32;
+    if(trace_closer_0(t_2, instance_6, triangle_6, best_2))
     {
-        _S36 = u32(1);
+        _S38 = u32(1);
     }
     else
     {
-        _S36 = u32(0);
+        _S38 = u32(0);
     }
-    VectorOutputs_put_0(&(outputs_1), _S36);
-    var miss_1 : TraceHit_0 = trace_miss_0(ray_2.tmax_0);
+    VectorOutputs_put_0(&(outputs_1), _S38);
+    var miss_1 : TraceHit_0 = trace_miss_0(ray_3.tmax_0);
     VectorOutputs_put_1(&(outputs_1), miss_1.t_0);
     VectorOutputs_put_0(&(outputs_1), miss_1.instance_0);
-    var hit_2 : TraceHit_0 = walk_bvh_0(&(scene_1), ray_2, false);
+    var hit_2 : TraceHit_0 = walk_bvh_0(&(scene_1), ray_3, false);
     VectorOutputs_put_1(&(outputs_1), hit_2.t_0);
     VectorOutputs_put_0(&(outputs_1), hit_2.instance_0);
     VectorOutputs_put_0(&(outputs_1), hit_2.triangle_0);
     VectorOutputs_put_3(&(outputs_1), hit_2.barycentrics_0);
-    var _S37 : TraceHit_0 = walk_bvh_0(&(scene_1), ray_2, true);
-    if((_S37.instance_0) != u32(4294967295))
+    var _S39 : TraceHit_0 = walk_bvh_0(&(scene_1), ray_3, true);
+    if((_S39.instance_0) != u32(4294967295))
     {
-        _S36 = u32(1);
+        _S38 = u32(1);
     }
     else
     {
-        _S36 = u32(0);
+        _S38 = u32(0);
     }
-    VectorOutputs_put_0(&(outputs_1), _S36);
+    VectorOutputs_put_0(&(outputs_1), _S38);
     return;
 }
 

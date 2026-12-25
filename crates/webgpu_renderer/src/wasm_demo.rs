@@ -11,8 +11,8 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::platform::web::{EventLoopExtWebSys, WindowExtWebSys};
 use winit::window::{Window, WindowId};
 
+use crate::app::browser_store::{BrowserStore, SETTINGS, VIEWS};
 use crate::app::library::{ModelLibrary, EMBEDDED_SCENES};
-use crate::app::views::BrowserStore;
 use crate::app::{web, AppSignal, HostCaps, StudioApp};
 use crate::asset::gltf_loader::load_gltf_slice;
 use crate::asset::skybox::{CubemapFaces, SKYBOX_FACES, SKYBOX_NAME};
@@ -172,7 +172,7 @@ async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
     Ok(js_sys::Uint8Array::new(&buffer).to_vec())
 }
 
-/// The C++ engine's sky, which the docs build stages in a folder beside the page; without it the procedural sky stays.
+/// The C++ engine's sky, from its folder beside the page; without it the procedural sky stays.
 fn spawn_skybox_fetch(slot: SkyboxSlot) {
     wasm_bindgen_futures::spawn_local(async move {
         let mut files = Vec::with_capacity(SKYBOX_FACES.len());
@@ -217,7 +217,9 @@ fn spawn_app_init(slot: AppSlot, window: Arc<Window>, size: (u32, u32)) {
             name: name.to_owned(),
             path: format!("{name}.gltf (embedded)"),
         });
-        app.set_view_store(Box::new(BrowserStore));
+        app.set_view_store(Box::new(BrowserStore(VIEWS)));
+        // Last, over the preset, the canvas's scale and the browser's docks.
+        app.set_preference_store(Box::new(BrowserStore(SETTINGS)), true);
         slot.borrow_mut().replace(app);
         web::notify_page(web::PAGE_READY, "");
         window.request_redraw();

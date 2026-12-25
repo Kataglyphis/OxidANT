@@ -630,7 +630,7 @@ fn a_smaller_scenes_mean_keeps_the_textures_detail() {
         sampler: CpuSampler::default(),
         srgb: false,
     });
-    for mode in [MODES[0], MODES[1]] {
+    for mode in MODES {
         let contrast = |scale: f32| {
             let mut renderer = renderer_of(&gpu, scene.clone(), mode);
             renderer.render_scale.scale = scale;

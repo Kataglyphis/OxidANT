@@ -1,11 +1,14 @@
 //! What the host hands the editor each frame, all plain data, so the editor runs and tests without a GPU.
 
 use glam::Vec4;
+use kataglyphis_assets::edits::{EditableScene, SceneEdits};
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 use kataglyphis_render_core::debug_lines::LineSets;
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::hdr_display::HdrSettings;
+use kataglyphis_render_core::picture_settings::PictureSettings;
+use kataglyphis_render_core::preferences::{DrawSettings, SkySettings};
 use kataglyphis_render_core::scene_tools::PickedPart;
 use kataglyphis_render_core::sun::SunSettings;
 use kataglyphis_render_core::views::View;
@@ -58,6 +61,8 @@ pub struct RendererSettings {
     pub atmosphere: AtmosphereSettings,
     pub fog: FogSettings,
     pub model_transform: ModelTransform,
+    /// The values in place of the file's, for [`SceneStatus::editable`]'s materials and lights.
+    pub scene_edits: SceneEdits,
     pub playback: Playback,
     pub raster_path: RasterPath,
     pub debug_view: DebugView,
@@ -80,42 +85,45 @@ pub struct RendererSettings {
 impl Default for RendererSettings {
     /// `ForwardRenderer::new`'s values and a new context's VSync; a GPU test keeps them equal.
     fn default() -> Self {
+        let picture = PictureSettings::default();
+        let (sky, drawing) = (SkySettings::default(), DrawSettings::default());
         Self {
             light_dir_ambient: SunSettings::default().light_dir_ambient(),
             light_color_intensity: SunSettings::default().light_color_intensity(),
             sun_angular_size: SunSettings::default().angular_size,
             ibl_intensity: 1.0,
-            sky_visibility: kataglyphis_assets::sky_visibility::ON_BY_DEFAULT,
-            bloom_strength: 0.6,
-            tonemapper: Tonemapper::Aces,
-            dither: true,
-            color_table_strength: 1.0,
-            ssao_strength: 0.7,
-            ssao_radius: 0.6,
-            exposure_ev: 0.0,
-            auto_exposure: false,
-            auto_exposure_speed: 3.0,
-            occlusion_queries_enabled: false,
-            gpu_culling_enabled: false,
-            lod_enabled: false,
+            sky_visibility: sky.visibility,
+            bloom_strength: picture.bloom_strength,
+            tonemapper: picture.tonemapper,
+            dither: picture.dither,
+            color_table_strength: picture.color_table_strength,
+            ssao_strength: picture.ssao_strength,
+            ssao_radius: picture.ssao_radius,
+            exposure_ev: picture.exposure_ev,
+            auto_exposure: picture.auto_exposure,
+            auto_exposure_speed: picture.auto_exposure_speed,
+            occlusion_queries_enabled: drawing.occlusion_queries,
+            gpu_culling_enabled: drawing.gpu_culling,
+            lod_enabled: drawing.levels_of_detail,
             shadows: ShadowSettings::default(),
-            frustum_culling: true,
-            skybox_enabled: true,
+            frustum_culling: drawing.frustum_culling,
+            skybox_enabled: sky.skybox,
             atmosphere: AtmosphereSettings::default(),
             fog: FogSettings::default(),
             model_transform: ModelTransform::default(),
+            scene_edits: SceneEdits::default(),
             playback: Playback::default(),
-            raster_path: RasterPath::Forward,
+            raster_path: drawing.raster_path,
             debug_view: DebugView::Off,
             debug_lines: LineSets::NONE,
-            temporal: false,
-            fxaa: FxaaMode::Always,
+            temporal: drawing.temporal,
+            fxaa: drawing.fxaa,
             render_scale: RenderScale::default(),
             clouds: CloudSettings::default(),
             render_mode: RenderMode::Raster,
             trace: TraceSettings::default(),
             reset_accumulation: false,
-            vsync: true,
+            vsync: drawing.vsync,
             hdr: HdrSettings::default(),
         }
     }
@@ -147,6 +155,7 @@ impl RendererSettings {
             atmosphere: renderer.atmosphere,
             fog: renderer.fog,
             model_transform: renderer.model_transform,
+            scene_edits: renderer.scene_edits.clone(),
             playback: renderer.playback,
             raster_path: renderer.raster_path,
             debug_view: renderer.debug_view,
@@ -187,6 +196,7 @@ impl RendererSettings {
         renderer.atmosphere = self.atmosphere;
         renderer.fog = self.fog;
         renderer.model_transform = self.model_transform;
+        renderer.scene_edits.clone_from(&self.scene_edits);
         renderer.playback = self.playback;
         renderer.raster_path = self.raster_path;
         renderer.debug_view = self.debug_view;
@@ -218,9 +228,7 @@ impl RendererSettings {
         let mut settings = self.clone();
         settings.playback.time_s = now.playback.time_s;
         settings.reset_accumulation = false;
-        if settings.render_scale.auto {
-            settings.render_scale.scale = now.render_scale.scale;
-        }
+        settings.render_scale = self.render_scale.steered_as(&now.render_scale);
         settings
     }
 
@@ -340,6 +348,8 @@ pub struct SceneStatus<'a> {
     /// The camera flies through them.
     pub flying: bool,
     pub picked: Option<PickedPart>,
+    /// The materials and lights the inspector edits, as the file has them.
+    pub editable: &'a EditableScene,
     /// There is a step of the settings to take back, and one to take again.
     pub can_undo: bool,
     pub can_redo: bool,
@@ -349,6 +359,7 @@ impl SceneStatus<'static> {
     /// No library, nothing loaded or loading.
     pub fn empty() -> Self {
         static EMPTY: ModelLibrary = ModelLibrary::empty();
+        static NOTHING: EditableScene = EditableScene::empty();
         Self {
             library: &EMPTY,
             loaded: None,
@@ -358,6 +369,7 @@ impl SceneStatus<'static> {
             views: &[],
             flying: false,
             picked: None,
+            editable: &NOTHING,
             can_undo: false,
             can_redo: false,
         }
@@ -517,7 +529,7 @@ impl ModelSource {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::render::tracer::FurnaceSettings;
 
@@ -623,8 +635,21 @@ mod tests {
         }
     }
 
+    /// A scene of one material, made rough.
+    fn changed_scene() -> SceneEdits {
+        let scene = EditableScene::of(&crate::scene::CpuScene {
+            primitives: vec![crate::ui::editor::tests::part_of(Default::default())],
+            ..Default::default()
+        });
+        let mut edits = SceneEdits::default();
+        let mut values = scene.materials[0].file;
+        values.roughness = 0.25;
+        edits.set_material(&scene, 0, &values);
+        edits
+    }
+
     /// Every field away from its default, written as a literal so a new field must join it.
-    fn changed_settings() -> RendererSettings {
+    pub(in crate::ui::editor) fn changed_settings() -> RendererSettings {
         let defaults = RendererSettings::default();
         RendererSettings {
             light_dir_ambient: Vec4::new(0.0, 1.0, 0.0, 0.5),
@@ -662,6 +687,7 @@ mod tests {
                 position: glam::Vec3::X,
                 rotation_deg: glam::Vec3::new(0.0, 90.0, 0.0),
             },
+            scene_edits: changed_scene(),
             playback: Playback {
                 clip: 1,
                 playing: false,
@@ -725,6 +751,7 @@ mod tests {
             atmosphere,
             fog,
             model_transform,
+            scene_edits,
             playback,
             raster_path,
             debug_view,
@@ -769,6 +796,7 @@ mod tests {
         settings.apply(&mut renderer, &mut gpu);
         assert_eq!(renderer.shadows, settings.shadows);
         assert_eq!(renderer.model_transform, settings.model_transform);
+        assert_eq!(renderer.scene_edits, settings.scene_edits);
         assert_eq!(renderer.playback, settings.playback);
         assert_eq!(renderer.clouds, settings.clouds);
         assert_eq!(renderer.render_mode, settings.render_mode);

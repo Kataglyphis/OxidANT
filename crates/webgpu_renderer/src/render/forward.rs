@@ -7,6 +7,7 @@ mod computed_sky;
 mod culling;
 mod debug_lines;
 mod deferred;
+mod edits;
 mod environment;
 mod fog;
 mod frame;
@@ -14,6 +15,7 @@ mod frame_graph;
 mod light_grid;
 mod main_pass;
 mod motion;
+mod outline;
 mod pick;
 mod placement;
 mod post;
@@ -39,11 +41,14 @@ mod upload;
 mod wireframe;
 
 use glam::{Mat4, Vec3, Vec4};
+use kataglyphis_assets::edits::SceneEdits;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 use kataglyphis_render_core::debug_lines::LineSets;
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::lod::LodView;
+use kataglyphis_render_core::picture_settings::PictureSettings;
+use kataglyphis_render_core::preferences::{DrawSettings, SkySettings};
 use kataglyphis_render_core::sun::SunSettings;
 
 use crate::context::GpuContext;
@@ -70,11 +75,14 @@ use culling::Culling;
 use debug_lines::DebugLines;
 use deferred::DeferredResources;
 pub use deferred::RasterPath;
+use edits::EditedScene;
 use environment::IblBinding;
 use fog::FogPass;
 use frame::FrameBinding;
 use light_grid::LightResources;
 use main_pass::MainPipelines;
+use outline::Outline;
+pub use outline::OutlinedPart;
 use post::PostChain;
 use primitive::GpuPrimitive;
 use punctual_shadow::PunctualShadowResources;
@@ -113,6 +121,17 @@ const _: () = assert!(
 pub const SHADOW_MAP_SIZE: u32 = 2048;
 pub use kataglyphis_render_core::shadow_settings::CASCADE_COUNT;
 
+/// What an editor adds to a scene; the first frame that draws one of the first three makes its pipelines.
+#[derive(Default)]
+struct EditorAids {
+    wireframe: Wireframe,
+    lines: DebugLines,
+    /// Round the picked part.
+    outline: Outline,
+    /// What of the uploaded scene can be edited, and the edits it shows.
+    edited: EditedScene,
+}
+
 pub struct ForwardRenderer {
     /// The forward pass's four pipelines and its group 0 layout.
     main: MainPipelines,
@@ -144,10 +163,7 @@ pub struct ForwardRenderer {
     culling: Culling,
     /// The deferred path's G-buffer and pipelines, built by its first frame.
     deferred: Option<DeferredResources>,
-    /// The debug views' edges, made by the first wireframe.
-    wireframe: Wireframe,
-    /// The debug lines' pipelines, made by the first frame with a line.
-    lines: DebugLines,
+    aids: EditorAids,
     primitives: Vec<GpuPrimitive>,
     scene_bounds: Option<(Vec3, Vec3)>,
     /// The material textures of the last `upload_scene`, and how far each has streamed.
@@ -216,6 +232,8 @@ pub struct ForwardRenderer {
     pub debug_view: DebugView,
     /// Draws lines in the scene over its picture, read every frame; a traced frame has none.
     pub debug_lines: LineSets,
+    /// The editor's values for the uploaded scene's materials and lights; an upload drops them.
+    pub scene_edits: SceneEdits,
     /// Which frames FXAA smooths after the tonemap, read every frame.
     pub fxaa: FxaaMode,
     /// Averages the last frames, each sampled at another place in its pixels, in place of FXAA; see [`Self::temporal_runs`].
@@ -268,44 +286,44 @@ impl ForwardRenderer {
             tonemap_shaders: TonemapShaders::shipped(),
             culling: Culling::new(device),
             deferred: None,
-            wireframe: Wireframe::default(),
-            lines: DebugLines::default(),
+            aids: EditorAids::default(),
             primitives: Vec::new(),
             scene_bounds: None,
             textures: MaterialTextures::default(),
             texture_streaming: TextureStreaming::default(),
             animation: SceneAnimation::default(),
-            bloom_strength: 0.6,
-            tonemapper: Tonemapper::Aces,
-            dither: true,
-            color_table_strength: 1.0,
-            ssao_strength: 0.7,
-            ssao_radius: 0.6,
-            exposure_ev: 0.0,
-            auto_exposure: false,
-            auto_exposure_speed: 3.0,
+            bloom_strength: PictureSettings::default().bloom_strength,
+            tonemapper: PictureSettings::default().tonemapper,
+            dither: PictureSettings::default().dither,
+            color_table_strength: PictureSettings::default().color_table_strength,
+            ssao_strength: PictureSettings::default().ssao_strength,
+            ssao_radius: PictureSettings::default().ssao_radius,
+            exposure_ev: PictureSettings::default().exposure_ev,
+            auto_exposure: PictureSettings::default().auto_exposure,
+            auto_exposure_speed: PictureSettings::default().auto_exposure_speed,
             frame_delta_seconds: 1.0 / 60.0,
             light_dir_ambient: SunSettings::default().light_dir_ambient(),
             light_color_intensity: SunSettings::default().light_color_intensity(),
             sun_angular_size: SunSettings::default().angular_size,
-            lod_enabled: false,
+            lod_enabled: DrawSettings::default().levels_of_detail,
             ibl_intensity: 1.0,
-            sky_visibility: kataglyphis_assets::sky_visibility::ON_BY_DEFAULT,
+            sky_visibility: SkySettings::default().visibility,
             gpu_timing: GpuTiming::unavailable(),
-            occlusion_queries_enabled: false,
-            gpu_culling_enabled: false,
+            occlusion_queries_enabled: DrawSettings::default().occlusion_queries,
+            gpu_culling_enabled: DrawSettings::default().gpu_culling,
             shadows: ShadowSettings::default(),
-            frustum_culling: true,
-            skybox_enabled: true,
+            frustum_culling: DrawSettings::default().frustum_culling,
+            skybox_enabled: SkySettings::default().skybox,
             atmosphere: AtmosphereSettings::default(),
             fog: FogSettings::default(),
             model_transform: ModelTransform::default(),
             playback: Playback::default(),
-            raster_path: RasterPath::Forward,
+            raster_path: DrawSettings::default().raster_path,
             debug_view: DebugView::Off,
             debug_lines: LineSets::NONE,
-            fxaa: FxaaMode::default(),
-            temporal: false,
+            scene_edits: SceneEdits::default(),
+            fxaa: DrawSettings::default().fxaa,
+            temporal: DrawSettings::default().temporal,
             render_scale: RenderScale::default(),
             clouds: CloudSettings::default(),
             cloud_time_seconds: 0.0,

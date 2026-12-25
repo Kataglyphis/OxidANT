@@ -99,7 +99,7 @@ float2 occlusion_uv(float2 uv0, float2 uv1)
 [vk::binding(12, 0)] SamplerState occlusionSampler;
 [vk::binding(13, 0)] StructuredBuffer<float4x4> jointMatrices;
 
-// Which view a shadow pass draws: index.x is the cascade, or 3 for a punctual cube face, whose matrix is `face`.
+// Which view a shadow pass draws: index.x is the cascade, or 3 for `face`'s, a punctual cube face's or the outline's.
 struct ShadowView
 {
     uint4 index;
@@ -255,12 +255,31 @@ VsShadowMaskedOut vs_shadow_masked(VsIn In, uint vertex : SV_VertexID)
     return o;
 }
 
-[shader("fragment")]
-void fs_shadow_masked(VsShadowMaskedOut In)
+bool cut_out(VsShadowMaskedOut In)
 {
     float2 uv = base_color_uv_rows(In.uv);
     float alpha = prim.base_color.a * baseColorTex.Sample(baseColorSampler, uv, 0).a * In.alpha;
-    if (alpha_masked_out(prim_alpha_mode(), alpha, prim.emissive_factor.w)) discard;
+    return alpha_masked_out(prim_alpha_mode(), alpha, prim.emissive_factor.w);
+}
+
+[shader("fragment")]
+void fs_shadow_masked(VsShadowMaskedOut In)
+{
+    if (cut_out(In)) discard;
+}
+
+// The part an editor picked, white from the camera; outline.slang draws the line round it.
+[shader("fragment")]
+float4 fs_silhouette() : SV_Target
+{
+    return float4(1.0);
+}
+
+[shader("fragment")]
+float4 fs_silhouette_masked(VsShadowMaskedOut In) : SV_Target
+{
+    if (cut_out(In)) discard;
+    return float4(1.0);
 }
 
 // The material at a fragment, where fs_main and fs_gbuffer both start.

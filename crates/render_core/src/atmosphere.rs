@@ -11,6 +11,9 @@ mod tests;
 use std::ops::RangeInclusive;
 
 use glam::{Vec3, Vec3A};
+use serde::{Deserialize, Serialize};
+
+use crate::clamp::within;
 
 pub use air::GROUND_ALBEDO;
 use air::{Air, Depths, Level};
@@ -23,7 +26,8 @@ pub const HAZE_RANGE: RangeInclusive<f32> = 0.0..=10.0;
 pub const DISTANCE_RANGE: RangeInclusive<f32> = 0.0..=50.0;
 
 /// The sky the Sun's place and the air give, in place of the photo.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AtmosphereSettings {
     /// Off by default: the photo sky is the scenes' own.
     pub enabled: bool,
@@ -46,10 +50,6 @@ impl AtmosphereSettings {
     /// Every field in its editor range, a non-finite one at its default, as `SunSettings::sanitized`.
     pub fn sanitized(&self) -> Self {
         let defaults = Self::default();
-        let within = |value: f32, fallback: f32, range: &RangeInclusive<f32>| {
-            let finite = if value.is_finite() { value } else { fallback };
-            finite.clamp(*range.start(), *range.end())
-        };
         Self {
             enabled: self.enabled,
             haze: within(self.haze, defaults.haze, &HAZE_RANGE),

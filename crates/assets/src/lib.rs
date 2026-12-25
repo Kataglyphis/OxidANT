@@ -29,6 +29,7 @@ pub mod bvh;
 pub mod clustering;
 pub mod color_lut;
 pub mod coverage;
+pub mod edits;
 mod files;
 pub mod flat;
 mod gltf_images;

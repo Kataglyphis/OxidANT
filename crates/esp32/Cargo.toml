@@ -7,6 +7,10 @@ description = "USB-serial bridge to the ESP32-S3 companion board."
 
 [dependencies]
 kataglyphis_esp32_proto = { path = "../esp32-protocol" }
+serde = { version = "1", features = ["derive"] }
+
+# The browser has its own link (crates/esp32-protocol-web): wasm32 builds the events and the link's numbers alone.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 anyhow = { workspace = true }
 log = { workspace = true }
 serialport = { version = "4.7", default-features = false }

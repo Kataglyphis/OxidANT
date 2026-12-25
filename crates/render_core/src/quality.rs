@@ -2,6 +2,7 @@
 
 use crate::adapter_class::AdapterClass;
 use crate::fxaa_mode::FxaaMode;
+use crate::picture_settings::PictureSettings;
 use crate::raster_path::RasterPath;
 use crate::render_scale::RenderScale;
 use crate::shadow_settings::ShadowSettings;
@@ -50,12 +51,13 @@ impl QualityPreset {
     /// Low and Medium leave MSAA for the deferred path and FXAA, and shadows their soft edges; Low also leaves SSAO and
     /// bloom. Both steer the scale. Ultra adds temporal anti-aliasing to MSAA.
     pub fn knobs(self) -> QualityKnobs {
+        let picture = PictureSettings::default();
         let high = QualityKnobs {
             raster_path: RasterPath::Forward,
             temporal: false,
             fxaa: FxaaMode::Always,
-            ssao_strength: 0.7,
-            bloom_strength: 0.6,
+            ssao_strength: picture.ssao_strength,
+            bloom_strength: picture.bloom_strength,
             shadows_enabled: true,
             shadow_resolution: 2048,
             shadow_cascades: 3,
@@ -192,6 +194,18 @@ mod tests {
             );
             assert_eq!(QualityPreset::matching(&read), Some(preset));
         }
+    }
+
+    #[test]
+    fn the_programs_defaults_are_high() {
+        let picture = PictureSettings::default();
+        let started = QualityKnobs::of(
+            (RasterPath::default(), false, FxaaMode::default()),
+            (picture.ssao_strength, picture.bloom_strength),
+            &ShadowSettings::default(),
+            RenderScale::default(),
+        );
+        assert_eq!(QualityPreset::matching(&started), Some(QualityPreset::High));
     }
 
     #[test]

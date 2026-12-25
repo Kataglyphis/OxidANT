@@ -126,6 +126,10 @@ void temporal_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(uint(nearest.x));
     outputs.put(uint(nearest.y));
     outputs.put(temporal_sample_place(target.x & 3, picture.per_pixel));
+    TemporalPixel pixel = temporal_pixel(picture, nearest, picture.per_pixel, frame.exposure);
+    outputs.put(pixel.shown[0]);
+    outputs.put(pixel.shown[3]);
+    outputs.put(pixel.apart ? 1u : 0u);
     outputs.put(temporal_reading(picture, target, larger, picture.size, nearest, frame));
     outputs.put(temporal_resolve(picture, target, larger, picture.size, frame));
 }

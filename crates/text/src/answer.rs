@@ -247,6 +247,7 @@ mod tests {
             thinking_chars: 0,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         }
     }
 

@@ -44,7 +44,8 @@ pub struct TraceFrameUniforms {
     /// rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground.
     pub sky_ground: [f32; 4],
     /// x: 1 while the clouds shadow the sun, so [`TraceLights::cloud_shadow`] holds this frame's bake; y, z: the path
-    /// tracer's lens radius, 0 for a pinhole, and its focus distance.
+    /// tracer's lens radius, 0 for a pinhole, and its focus distance; w: the share of a pixel the ray tracer reads its
+    /// textures over, less than 1 where temporal anti-aliasing fills a larger picture.
     pub cloud_shadow_gate: [f32; 4],
     /// The clouds as the cloud march packs them, which `cloud_unpack` reads in the shader.
     pub cloud_params: CloudParams,
@@ -85,7 +86,7 @@ pub enum Kernel {
 /// A traced frame's timed scope: the kernel's compute pass, then the resolve's render pass.
 const SCOPE_PASSES: usize = 2;
 
-/// Draws into the resolve's pass after it, against the depth it wrote: the ray-traced mode's sky.
+/// Draws into the resolve's pass after it, against the depth it wrote: the ray-traced mode's sky, and the debug lines.
 pub type AfterResolve<'a> = &'a dyn Fn(&mut wgpu::RenderPass<'_>);
 
 /// What a hit lights with besides the sun: the raster's punctual lights, the cube its sky pass draws and its IBL maps (stand-ins without one).
@@ -126,7 +127,7 @@ pub struct TracedFrame<'a> {
 pub struct TraceResolve<'a> {
     pub hdr_view: &'a wgpu::TextureView,
     pub depth_view: &'a wgpu::TextureView,
-    pub after_resolve: Option<AfterResolve<'a>>,
+    pub after_resolve: AfterResolve<'a>,
 }
 
 /// The WGSL of the traced kernels and their resolve: the generated files, or a shader reload's.
@@ -538,9 +539,7 @@ impl TracedPasses {
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
-        if let Some(draw) = frame.after_resolve {
-            draw(&mut pass);
-        }
+        (frame.after_resolve)(&mut pass);
     }
 }
 

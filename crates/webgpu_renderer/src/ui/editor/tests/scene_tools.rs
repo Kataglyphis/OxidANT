@@ -76,12 +76,12 @@ fn an_orbiting_drag_picks_nothing() {
 }
 
 #[test]
-fn a_picked_part_has_a_box_and_handles_that_move_the_model() {
+fn a_picked_part_has_handles_that_move_the_model_and_no_box() {
     let (mut harness, _) = over_the_scene();
     assert_eq!(strokes(&mut harness, pal::AXIS_X), Vec::<[Pos2; 2]>::new());
     harness.picked = Some(part(harness.camera.target));
     let edges = strokes(&mut harness, pal::with_alpha(pal::ACCENT, 0.8));
-    assert_eq!(edges.len(), 12);
+    assert!(edges.is_empty(), "the outline shows the part, not a box");
     // The shaft of the y arrow is the longest stroke of its colour.
     let shaft = strokes(&mut harness, pal::AXIS_Y)
         .into_iter()

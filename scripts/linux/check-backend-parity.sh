@@ -35,7 +35,6 @@ if detect_on dnnl; then
 else
   grep -q 'ProviderUnavailable: DnnlExecutionProvider' "$work/dnnl.log" \
     || { echo 'DNNL failed without ProviderUnavailable' >&2; exit 1; }
-  # The amd64 image ships the provider and its libdnnl.so.3: unavailable there means a lost library.
-  [[ $(uname -m) != x86_64 ]] || { echo 'DNNL must run on x86_64' >&2; exit 1; }
+  [ "$(uname -m)" != x86_64 ] || { echo 'DNNL is unavailable on x86_64, where the image ships libdnnl.so.3' >&2; exit 1; }
   echo 'DNNL is ProviderUnavailable here'
 fi

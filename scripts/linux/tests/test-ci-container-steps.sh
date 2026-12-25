@@ -78,7 +78,8 @@ case "$1" in
     metadata) printf '{"target_directory": "%s"}\n' "${CI_TARGET_DIR}" ;;
     test)
         printf 'CARGO-TEST scalar=%s genai=%s model=%s %s\n' "${ORT_MLAS_RISCV_FORCE_SCALAR-unset}" \
-            "${KATAGLYPHIS_REQUIRE_GENAI-unset}" "${KATAGLYPHIS_REQUIRE_MODEL-unset}" "$*"
+            "${KATAGLYPHIS_REQUIRE_GENAI-unset}" "${KATAGLYPHIS_REQUIRE_MODEL-unset}" \
+            "${KATAGLYPHIS_PACKAGE_ORT_DEVICE:+package=${KATAGLYPHIS_PACKAGE_ORT_DEVICE} }$*"
         exit "${CI_CARGO_TEST_RC:-0}"
         ;;
     *) exit 94 ;;
@@ -156,6 +157,9 @@ t_assert_grep "${work}/out" '^ORT and tract agree$'
 t_assert_grep "${work}/out" '^ORT CPU and XNNPACK agree$'
 t_case "the probes are tested in a release build too"
 t_assert_grep "${work}/out" '^CARGO-TEST .* test --locked --release -p kataglyphis_probes$'
+t_case "one more build, as a CUDA package, tests that its device reaches every reader; the CLI is built without it"
+t_assert_grep "${work}/out" '^CARGO-TEST .* package=cuda test --locked --workspace --test package_device -- --ignored$'
+t_assert_no_grep "${work}/out" 'package=cuda .*--test integration'
 t_case "all required services default to mandatory"
 t_assert_grep "${work}/out" '^GPU=1$'
 t_assert_grep "${work}/out" '^MODEL=1$'
@@ -199,9 +203,9 @@ t_assert_grep "${work}/out" '^XVFB$'
 t_assert_grep "${work}/out" '^FETCHED$'
 t_assert_grep "${work}/out" '^FETCHED-LLM$'
 t_assert_grep "${work}/out" '^DRIVER$'
-t_assert_grep "${work}/out" '^crates/gui .*100.0 % .*floor +29 % +ok$'
+t_assert_grep "${work}/out" '^crates/gui .*100.0 % .*floor +39 % +ok$'
 t_case "coverage warns about floor slack over 3 points without failing"
-t_assert_grep "${work}/out" '^warning: floor slack over 3 points: src 100\.0 % is 35\.0 points over its 65 % floor; raise the floor$'
+t_assert_grep "${work}/out" '^warning: floor slack over 3 points: src 100\.0 % is 24\.0 points over its 76 % floor; raise the floor$'
 t_case "coverage retains its workspace scope, vendor and generated-code exclusions, timeout and aggregate floor"
 for arg in --workspace --exclude-files 'third_party/*' 'src/frb_generated.rs' --timeout 300 --fail-under 70 --package 'two words' ''; do
     t_assert_grep "${work}/out" "^ARG=${arg//\*/\\*}$"
@@ -222,7 +226,7 @@ t_assert_no_grep "${work}/out" '^crates/gui '
 CI_GUI_HITS=0 run_step coverage 0
 t_case "a successful coverage driver cannot bypass the unchanged GUI floor"
 t_assert_grep "${work}/rc" '^1$'
-t_assert_grep "${work}/out" '^crates/gui .*0.0 % .*floor +29 % +BELOW$'
+t_assert_grep "${work}/out" '^crates/gui .*0.0 % .*floor +39 % +BELOW$'
 t_assert_grep "${work}/out" 'Coverage below its floor: crates/gui'
 
 rm -rf "${work}/logs"
