@@ -10,6 +10,7 @@ import gltf_material;
 import path_integrator;
 import photo_sky;
 import punctual_light;
+import ray_cone;
 import scene_depth;
 import sky_model;
 import sky_view;
@@ -33,7 +34,7 @@ struct TraceFrame
     uint4 lights;            // punctual light count, 1 when an environment is bound, the prefiltered map's top mip, sky.slang's mode
     float4 sky_turn;         // x: the sky's yaw about up; y: the tangent of the sun's angular radius; z: the sky table's edge, or 0
     float4 sky_ground;       // rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground
-    float4 cloud_shadow_gate; // x: 1 while the clouds shadow the sun, so the map holds this frame's bake; y, z: the path tracer's lens radius, 0 for a pinhole, and its focus distance
+    float4 cloud_shadow_gate; // x: 1 while the clouds shadow the sun, so the map holds this frame's bake; y, z: the path tracer's lens radius, 0 for a pinhole, and its focus distance; w: the share of its pixel a ray-traced camera ray reads textures over
     CloudParams cloud_params; // the clouds as the raster's CloudFrame packs them
     FogParams fog;
     SkyVisibilityGrid seen;  // the raster's sky visibility, which only the ray-traced mode's ambient light reads
@@ -82,6 +83,12 @@ uint pixel_index(uint2 pixel)
     return pixel.y * traceFrame.size.x + pixel.x;
 }
 
+// How wide `ray`, the camera's through `pixel`, is over `share` of that pixel.
+RayCone pixel_cone(CameraRay ray, float2 pixel, float share)
+{
+    return camera_cone(ray, camera_ray_through_pixel(traceFrame.inv_view_proj, pixel + float2(0.0, 1.0), float2(traceFrame.size.xy)), share);
+}
+
 // The raster camera's ray through `pixel` (top-left origin, in pixels), from its near plane to its far plane.
 TraceRay pixel_ray(float2 pixel)
 {
@@ -103,16 +110,16 @@ float ndc_depth(TraceRay ray, TraceHit hit)
     return saturate(clip.z / clip.w);
 }
 
-// The hit's material at level 0, read like the forward pass; the kernels trace unit-length rays.
-TracedSurface shade_hit(TraceRay ray, TraceHit hit)
+// The hit's material, read like the forward pass over the cone's footprint; the kernels trace unit-length rays.
+TracedSurface shade_hit(TraceRay ray, TraceHit hit, RayCone cone)
 {
-    TraceSurface s = trace_surface(ray, hit);
+    TraceSurface s = trace_surface(ray, hit, cone);
     TraceMaterial m = load_material(s.material);
-    float4 base = sample_material_slot(s.material, m, SLOT_BASE_COLOR, s.uv0, s.uv1, 0.0);
-    float4 mr = sample_material_slot(s.material, m, SLOT_METALLIC_ROUGHNESS, s.uv0, s.uv1, 0.0);
-    float4 normal = sample_material_slot(s.material, m, SLOT_NORMAL, s.uv0, s.uv1, 0.0);
-    float4 emission = sample_material_slot(s.material, m, SLOT_EMISSIVE, s.uv0, s.uv1, 0.0);
-    float4 occlusion = sample_material_slot(s.material, m, SLOT_OCCLUSION, s.uv0, s.uv1, 0.0);
+    float4 base = sample_material_slot(s.material, m, SLOT_BASE_COLOR, s.uvs, s.footprint);
+    float4 mr = sample_material_slot(s.material, m, SLOT_METALLIC_ROUGHNESS, s.uvs, s.footprint);
+    float4 normal = sample_material_slot(s.material, m, SLOT_NORMAL, s.uvs, s.footprint);
+    float4 emission = sample_material_slot(s.material, m, SLOT_EMISSIVE, s.uvs, s.footprint);
+    float4 occlusion = sample_material_slot(s.material, m, SLOT_OCCLUSION, s.uvs, s.footprint);
     TracedSurface o;
     o.position = s.position;
     o.face_normal = s.front_face ? s.geometric_normal : -s.geometric_normal;
@@ -224,7 +231,7 @@ struct TracerScene : ITracedScene
         TraceRay ray = trace_ray(segment);
         TraceHit hit = trace_closest(ray);
         bool found = hit.instance != TRACE_NO_HIT;
-        s = found ? shade_hit(ray, hit) : no_surface();
+        s = found ? shade_hit(ray, hit, segment.cone) : no_surface();
         return found;
     }
     [ForceInline]

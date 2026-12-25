@@ -95,6 +95,7 @@ RULES = [
     ("common/sun_disk.slang", defines("unit_disk_point|sun_disk_direction|sun_ray_count|sun_ray_point|sun_rays_agree"),
      "a point of the sun's disk"),
     ("common/thin_lens.slang", defines("thin_lens_ray"), "a lens ray"),
+    ("common/ray_cone.slang", defines("camera_cone|bounced_cone|uv_step|cone_footprint"), "a traced ray's width"),
     ("common/sun_disk.slang", declares(r"SUN_(?:RIM_)?RAYS"), "the sun's shadow-ray count"),
     ("common/punctual_shadow.slang", defines(
         "unpack_punctual_shadow|fetch_punctual_shadow|punctual_shadow_depth|punctual_shadow_face"
