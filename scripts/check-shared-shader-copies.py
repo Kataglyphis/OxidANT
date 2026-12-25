@@ -64,6 +64,7 @@ RULES = [
     ("common/scene_depth.slang", declares("(?:NEAR|FAR)_DEPTH"), "the near or the far plane's depth"),
     ("common/scene_depth.slang", r"\b\w*[dD]epth\w*\s*(?:[<>]=?|[!=]=)\s*[01]\.0\b",
      "a comparison with a plane's literal depth"),
+    ("common/sky_visibility.slang", defines("sky_all_seen|sky_mean_height|sky_shares|sky_seen"), "the sky's shares"),
     ("common/ambient.slang", defines("ambient_split_sum|analytic_ambient|sky_ambient|share_below_horizon"),
      "an ambient term"),
     ("common/limits.slang", declares(r"CASCADE_COUNT|CASCADE_FADE_PERCENT|MAX_PCF_RADIUS"), "a cascade or PCF limit"),
@@ -125,6 +126,9 @@ RULES = [
      "a path tracer step"),
     ("common/path_integrator.slang", r"\bstruct\s+(?:TracedSurface|TracedSegment|LightSample|PathFog|PathDepth)\b",
      "the path tracer's surface, segment, light, fog or depth record"),
+    ("common/denoise.slang", declares(r"DENOISE_\w+"), "a denoiser constant"),
+    ("common/denoise.slang", defines(r"denoise_(?!test_main\b)\w+"), "a denoiser rule"),
+    ("common/denoise.slang", r"\bstruct\s+Denoise(?:Surface|Light|Guide)\b", "the denoiser's surface, light or guide"),
     ("common/sun_mask.slang", defines("find_sun|sun_masked"), "the IBL bake's sun search or mask"),
     ("common/sun_mask.slang", r"\bstruct\s+SunMask\b", "the IBL bake's sun mask"),
 ]

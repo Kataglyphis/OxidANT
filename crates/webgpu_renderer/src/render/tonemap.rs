@@ -127,6 +127,8 @@ pub struct TonemapPass {
     /// Whether the shader must gamma-encode itself: WebGPU canvases have no sRGB surface format.
     encode_srgb: bool,
     output_format: wgpu::TextureFormat,
+    /// The brightest an HDR surface shows in paper whites; 0 draws the SDR picture.
+    hdr_peak: f32,
     /// Built the first frame FXAA filters, and kept.
     fxaa: Option<FxaaPass>,
 }
@@ -194,8 +196,14 @@ impl TonemapPass {
             bound_inputs: None,
             encode_srgb: !output_format.is_srgb(),
             output_format,
+            hdr_peak: 0.0,
             fxaa: None,
         }
+    }
+
+    /// Lets the highlights run up to `peak` paper whites from the next frame on; 0 is SDR.
+    pub fn set_hdr_peak(&mut self, peak: f32) {
+        self.hdr_peak = peak;
     }
 
     /// Rebuilds from `shaders` unless built from them already; the bind group and its inputs stay.
@@ -233,6 +241,12 @@ impl TonemapPass {
         self.fxaa
             .get_or_insert_with(|| FxaaPass::new(gpu, format, &self.shaders.fxaa))
             .prepare(gpu, input, width, height);
+    }
+
+    /// Lets the last frame's targets go, while another pass tonemaps.
+    pub fn release_inputs(&mut self) {
+        (self.bind_group, self.bound_inputs) = (None, None);
+        self.release_fxaa();
     }
 
     /// Lets FXAA's intermediate go, on a frame that does not filter.
@@ -275,7 +289,7 @@ impl TonemapPass {
                 display.tonemapper.shader_index(),
                 u32::from(display.dither),
                 display.table.0,
-                0,
+                self.hdr_peak.to_bits(),
             ],
         };
         queue.write_buffer(&self.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));

@@ -36,12 +36,20 @@ fn radical_inverse(mut index: u32, base: u32) -> f32 {
     value
 }
 
-/// The camera of one frame, before the jitter, and the size of the picture it draws.
+/// The level bias of a scene of `scene` pixels whose frames fill a picture of `picture`: its textures keep the detail
+/// that the picture shows, not what one frame samples.
+pub fn mip_bias(scene: (u32, u32), picture: (u32, u32)) -> f32 {
+    let share = scene.0.max(1) as f32 / picture.0.max(1) as f32;
+    share.log2().min(0.0)
+}
+
+/// The camera of one frame, before the jitter, the size of the scene it draws and that of the picture it joins.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Drawn {
     view: Mat4,
     projection: Mat4,
-    size: (u32, u32),
+    scene: (u32, u32),
+    picture: (u32, u32),
 }
 
 /// What the resolve of one frame reads.
@@ -88,15 +96,22 @@ pub struct TemporalView {
 }
 
 impl TemporalView {
-    /// Opens a frame and returns its projection: `projection` moved to the frame's sample of every pixel. Opened once more
-    /// before it is resolved, it keeps its sample, so none is left out.
-    pub fn begin(&mut self, view: Mat4, projection: Mat4, size: (u32, u32)) -> Mat4 {
-        let pixels = Vec2::new(size.0.max(1) as f32, size.1.max(1) as f32);
+    /// Opens a frame and returns its projection: `projection` moved to the frame's sample of every pixel of the `scene`,
+    /// whose frames make up a `picture` of at least its size. Opened once more before it is resolved, it keeps its sample,
+    /// so none is left out.
+    pub fn begin(
+        &mut self,
+        view: Mat4,
+        projection: Mat4,
+        (scene, picture): ((u32, u32), (u32, u32)),
+    ) -> Mat4 {
+        let pixels = Vec2::new(scene.0.max(1) as f32, scene.1.max(1) as f32);
         let shift = 2.0 * jitter(self.resolved) / pixels;
         let drawn = Drawn {
             view,
             projection,
-            size,
+            scene,
+            picture,
         };
         self.open = Some((drawn, shift));
         Mat4::from_translation(shift.extend(0.0)) * projection
@@ -109,7 +124,10 @@ impl TemporalView {
             self.restart();
             return Resolve::default();
         };
-        let last = self.last.replace(now).filter(|last| last.size == now.size);
+        let last = self
+            .last
+            .replace(now)
+            .filter(|last| last.picture == now.picture);
         let still = last == Some(now);
         let same = still && unchanged;
         let held = same && self.unsettled == 0;
@@ -210,7 +228,7 @@ mod tests {
         let (view, projection) = (eye_at(Vec3::ZERO), lens_of(45.0));
         let mut seen = Vec::new();
         for _ in 0..3 {
-            let jittered = temporal.begin(view, projection, SIZE);
+            let jittered = temporal.begin(view, projection, (SIZE, SIZE));
             let expected = 2.0 * jitter(temporal.resolved) / Vec2::new(640.0, 360.0);
             for point in [Vec3::new(0.2, -0.1, -1.0), Vec3::new(-40.0, 25.0, -300.0)] {
                 let moved = jittered.project_point3(point) - projection.project_point3(point);
@@ -231,9 +249,9 @@ mod tests {
             let mut temporal = TemporalView::default();
             let (before, after) = (eye_at(origin), eye_at(origin + Vec3::new(0.3, -0.1, 0.5)));
             let (lens, wider) = (lens_of(45.0), lens_of(47.0));
-            temporal.begin(before, lens, SIZE);
+            temporal.begin(before, lens, (SIZE, SIZE));
             assert_eq!(temporal.resolve(true).frames, 0, "nothing to reproject yet");
-            temporal.begin(after, wider, SIZE);
+            temporal.begin(after, wider, (SIZE, SIZE));
             let resolve = temporal.resolve(true);
             assert!(!resolve.held, "the camera moved");
             let place = |clip: glam::Vec4| clip.truncate() / clip.w;
@@ -270,7 +288,7 @@ mod tests {
         let mut temporal = TemporalView::default();
         let mut frame = |x: Option<f32>, unchanged: bool, size| {
             match x {
-                Some(x) => drop(temporal.begin(eye_at(Vec3::X * x), lens_of(45.0), size)),
+                Some(x) => drop(temporal.begin(eye_at(Vec3::X * x), lens_of(45.0), (size, size))),
                 None => temporal.restart(),
             }
             let resolve = temporal.resolve(unchanged);
@@ -302,21 +320,46 @@ mod tests {
         assert_eq!(frame(None, true, small), (0, false, true));
     }
 
+    /// A scene of another size goes on with the picture's mean, but no longer holds it; its textures are sampled as finely
+    /// as the picture shows them.
+    #[test]
+    fn a_smaller_scene_fills_the_same_picture() {
+        let mut temporal = TemporalView::default();
+        let (view, projection) = (eye_at(Vec3::ZERO), lens_of(45.0));
+        let half = (SIZE.0 / 2, SIZE.1 / 2);
+        let mut frame = |scene| {
+            let jittered = temporal.begin(view, projection, (scene, SIZE));
+            let resolve = temporal.resolve(true);
+            (jittered != projection, resolve.frames, resolve.held)
+        };
+        assert_eq!(frame(SIZE), (true, 0, false));
+        assert_eq!(frame(SIZE), (true, HELD_FRAMES, true));
+        assert_eq!(frame(half), (true, MOVING_FRAMES, false));
+        for _ in 0..SETTLING_FRAMES {
+            assert_eq!(frame(half), (true, MOVING_FRAMES, false));
+        }
+        assert_eq!(frame(half), (true, HELD_FRAMES, true));
+        assert_eq!(mip_bias(half, SIZE), -1.0);
+        assert_eq!(mip_bias(SIZE, SIZE), 0.0);
+        assert_eq!(mip_bias((0, 0), (0, 0)), 0.0);
+        assert_eq!(mip_bias(SIZE, half), 0.0, "never coarser");
+    }
+
     /// A caller that opens a frame twice, or draws one it never opened, leaves no sample out and keeps no wrong history.
     #[test]
     fn a_frame_keeps_its_sample_until_it_is_resolved() {
         let mut temporal = TemporalView::default();
         assert_eq!(temporal.resolve(true), Resolve::default(), "never opened");
         let (view, projection) = (eye_at(Vec3::ZERO), lens_of(45.0));
-        let first = temporal.begin(view, projection, SIZE);
-        assert_eq!(temporal.begin(view, projection, SIZE), first);
+        let first = temporal.begin(view, projection, (SIZE, SIZE));
+        assert_eq!(temporal.begin(view, projection, (SIZE, SIZE)), first);
         let drawn = temporal.resolve(true);
         let again = temporal.resolve(true);
         assert_eq!((again.jitter, again.held), (drawn.jitter, true));
-        assert_ne!(temporal.begin(view, projection, SIZE), first);
+        assert_ne!(temporal.begin(view, projection, (SIZE, SIZE)), first);
         temporal.skip();
         assert_eq!(temporal.resolve(true), Resolve::default(), "left out");
-        temporal.begin(view, projection, SIZE);
+        temporal.begin(view, projection, (SIZE, SIZE));
         assert_eq!(
             temporal.resolve(true).frames,
             0,

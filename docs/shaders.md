@@ -85,8 +85,14 @@ Its `ground` is what lies under a photo sky. A photo's own ground is dark whatev
 `render_core::photo_sun::ground_light` lights one of albedo 0.3 with the scene's Sun. The computed sky's table holds the
 same ground. A surface takes the part of its lobes that looks below the horizon (`share_below_horizon`). For the diffuse
 lobe that is `(1 - n.y) / 2`. For the reflection it is a fit to the prefilter's GGX lobe, within 0.01 of the integral that
-`ambient.json` holds. The rule does not know what stands on the ground, so a wall in its own building's shade takes this
-light too. Between tall walls the shade is therefore lighter than the path tracer's. The clouds and the fog take none.
+`ambient.json` holds. The rule does not know what stands on the ground, so a wall in its own building's shade would take this
+light too. The clouds and the fog take none.
+
+`shaders/common/sky_visibility.slang` knows. `kataglyphis_assets::sky_visibility` traces rays from every cell of a grid
+over the scene, on a thread of its own, and keeps how much sky, sunlit ground and lit surface each cell sees in every
+direction. A lit surface counts by its colour, and light may be sent back up to three times. `sky_ambient`'s overload scales the two lights by it and adds what the surfaces around send back. A surface
+reads the grid a little before itself, so a wall does not darken its own front. The forward, deferred and ray-traced
+modes read it; the path tracer finds the same light by its bounces. Without a grid every cell sees everything.
 
 `forward_lighting.slang`'s `ibl_ambient` and the tracer's
 `traced_ambient` call `sky_ambient` over their own bindings and scale it by the ambient strength and the occlusion;
@@ -136,6 +142,14 @@ picture as sRGB, looks each colour up and mixes the result in by the strength. `
 table that lie nearest (tetrahedral), which keeps greys grey where the table does. A renderer hands it the texels through
 `IColorLut` and fetches them unfiltered. Both post passes call `graded` between the tonemapper and the dither.
 
+`shaders/common/hdr_display.slang` is what an HDR surface needs. `hdr_highlights` keeps the tonemapped picture up to
+`HDR_KNEE` (0.5, linear) and lets its highlights run up to the display's peak, where SDR ends at white. It works on the
+display's colours, so every tonemapper and every colour table keeps its look. `hdr_surface` lays the editor over the
+picture in sRGB codes, as on an SDR surface, and turns the result into what the surface takes. `shaders/hdr_present`
+runs it as the last pass: linear scRGB natively, encoded extended sRGB in a browser. The scene goes into a 16-bit
+picture first, the editor into one of its own. An SDR surface runs none of this. The sizes of paper white and the peak
+are `render_core::hdr_display`'s.
+
 `shaders/fxaa/fxaa.slang`'s `fs_main` is the C++ renderer's FXAA too, behind its own
 `SV_VulkanVertexID` fullscreen vertex, with the same three bindings and
 `FxaaUniforms`; a change to either reaches its `FxaaStage` with the pin. Its manifest
@@ -155,6 +169,13 @@ that pixel's count, the picture's alpha, starts anew: ten frames later a trail i
 leaves without it. Sixteen frames after the last change it reads the last mean texel by texel and clips nothing, so an
 edge reaches each side's exact share. Until then it clips on: beside an edge that has just come to lie there one frame
 alone lets nine tenths of a wrong history through.
+
+Below a render scale of 1 the mean has the output's size, and the scene stays small. The jitter lays the scene's samples
+on every output pixel in turn. `temporal_reading` weighs the nine around a pixel by a Gaussian of their distance
+(`TEMPORAL_FALLOFF`). The sum of these weights is what the pixel's count grows by. A sample that falls beside a pixel
+therefore hardly moves it. The materials are sampled with `mip_bias`, or the mean would hold a smaller picture's texture
+levels. Exposure, bloom and the tonemap then work on the output's pixels.
+
 Frames are averaged in `c / (1 + luma(c))` at the exposure the display last had, or one sample of the sun would outweigh
 its pixel. `temporal_stored` rounds to a half before the target does, which cuts the last bits off on llvmpipe and would
 darken a long mean. `fs_clouds` composites the clouds first; bloom and the tonemap leave them alone then.
@@ -299,6 +320,21 @@ ray tracers. A `PathDepth` probe takes the loop's first pass, so the clouds' dep
 traversal of its own. `shaders/common/drawn_sky.slang` is the sky the sky pass draws, per direction, which
 both path tracers' camera misses read.
 
+`shaders/common/denoise.slang` filters a path tracer's young mean (SVGF, Schied et al. 2017). It works on the light alone:
+`denoise_albedo` divides out what the surface makes of it, so no texture blurs. `denoise_begun` measures how much a
+pixel's mean still varies and joins it with what the last view held of the same surface, found by position and normal.
+`denoise_filtered` then averages 25 pixels in each of five passes, every pass reaching twice as far. A pixel counts as
+far as it lies on the same plane, faces the same way and differs by no more than the noise.
+
+An edge inside a pixel is its own, though, and no neighbour's. `denoise_settled`, the last pass, therefore draws a pixel
+back to its own mean in two cases. In the first, other surfaces share the pixel: the path tracer counts the samples that
+met the surface in its middle (`DenoiseSurface::whole`). In the second, the 3 by 3 pixels around it lie further off the
+filtered light than their noise explains, as at a shadow's edge. So edges stay smooth and the filter fades with more samples.
+
+The last view's share is gone after 512 samples (`DENOISE_FORGOTTEN`). `kataglyphis_render_core::denoise` decides for both
+renderers which view's light may go on: only a moved camera's. Such a view also goes on with the random numbers
+(`DenoiseView::stream`). The same ones in each view would bring the same noise, which no mean over views lowers.
+
 `shaders/common/sky_view.slang` is the computed sky, a clear day's after Hillaire (2020). `kataglyphis_render_core`'s
 `atmosphere` bakes it on the CPU for both renderers: how much light the air lets through and scatters again and again,
 then one table of 64 by 96 texels as an eye half a kilometre up sees that sky. A first bake takes about 55 ms, a moved
@@ -423,7 +459,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `temporal`, `fog`, `color_lut` and `thin_lens` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display` and `thin_lens` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

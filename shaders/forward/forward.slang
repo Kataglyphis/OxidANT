@@ -241,12 +241,13 @@ MaterialSample sample_material(VsOut In, bool isFrontFace)
     float2 normalUv = normal_uv(In.uv, In.uv1);
     float2 emissiveUv = emissive_uv(In.uv, In.uv1);
     float2 occlusionUv = occlusion_uv(In.uv, In.uv1);
+    float bias = frame.ambient_occlusion.w;
 
-    float4 baseSample = baseColorTex.Sample(baseColorSampler, baseUv);
-    float4 mrSample = metalRoughTex.Sample(metalRoughSampler, mrUv);
-    float4 normalSample = normalTex.Sample(normalSampler, normalUv);
-    float4 emissiveSample = emissiveTex.Sample(emissiveSampler, emissiveUv);
-    float4 occlusionSample = occlusionTex.Sample(occlusionSampler, occlusionUv);
+    float4 baseSample = baseColorTex.SampleBias(baseColorSampler, baseUv, bias);
+    float4 mrSample = metalRoughTex.SampleBias(metalRoughSampler, mrUv, bias);
+    float4 normalSample = normalTex.SampleBias(normalSampler, normalUv, bias);
+    float4 emissiveSample = emissiveTex.SampleBias(emissiveSampler, emissiveUv, bias);
+    float4 occlusionSample = occlusionTex.SampleBias(occlusionSampler, occlusionUv, bias);
 
     float4 albedo = prim.base_color * baseSample * In.vertexColor;
     MaterialSample m;
@@ -285,7 +286,8 @@ float4 fs_main(VsOut In, bool isFrontFace : SV_IsFrontFace) : SV_Target
 [shader("fragment")]
 void fs_depth_prepass(VsOut In)
 {
-    float alpha = prim.base_color.a * baseColorTex.Sample(baseColorSampler, base_color_uv(In.uv, In.uv1)).a
+    float alpha = prim.base_color.a * baseColorTex.SampleBias(baseColorSampler, base_color_uv(In.uv, In.uv1),
+                                                                  frame.ambient_occlusion.w).a
                   * In.vertexColor.a;
     if (alpha_masked_out(prim_alpha_mode(), alpha, prim.emissive_factor.w)) discard;
 }

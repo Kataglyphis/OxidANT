@@ -23,13 +23,15 @@ from shader_model import (
     sqrt,
     visit,
 )
-from shader_model_post import exposure_luminance
+from shader_model_post import exp, exposure_luminance
 
 DEVIATIONS = 1.25
 REFUSED = 0.1
 TENSION = 0.6
 UNMOVED = 64.0
 RIM = 0.05
+FALLOFF = 2.29
+LEAST = 0.01
 HDR_MAX = 65000.0
 
 
@@ -129,10 +131,38 @@ def clip(history: Vec, mean: Vec, reach: Vec) -> Vec:
     return history
 
 
-def frames(before: Real, moved: Real, most: Real) -> Real:
+def frames(before: Real, moved: Real, share: Num, most: Real) -> Real:
     kept = saturate(1.0 - moved / REFUSED)
     visit("a refused history" if kept.v == 0.0 else "all its frames" if kept.v == 1.0 else "some of its frames")
-    return rmin(before * kept + 1.0, most)
+    return rmin(before * kept + share, most)
+
+
+def in_scene(texel: Sequence[int], size: Sequence[int], scene: Sequence[int], jitter: Vec) -> tuple[Vec, Vec]:
+    """A pixel's middle in the scene's texels, and how far the jitter moved the scene's samples."""
+    at = Vec(*((float(t) + 0.5) / s * c for t, s, c in zip(texel, size, scene, strict=True)))
+    turned = fullscreen_ndc_to_uv(jitter) - fullscreen_ndc_to_uv(Vec(0.0, 0.0))
+    return at, turned * Vec(*(float(c) for c in scene))
+
+
+def nearest_texel(texel: Sequence[int], size: Sequence[int], scene: Sequence[int], jitter: Vec) -> list[int]:
+    at, moved = in_scene(texel, size, scene, jitter)
+    return [min(max(int(floor(c).v), 0), s - 1) for c, s in zip((at + moved).c, scene, strict=True)]
+
+
+def reading(texels: Texels, texel: Sequence[int], size: Sequence[int], scene: Sequence[int], center: Sequence[int],
+            frame: Frame) -> Vec:
+    at, moved = in_scene(texel, size, scene, frame.jitter)
+    total, everything = Vec(0.0, 0.0, 0.0), real(0.0)
+    for y in range(-1, 2):
+        for x in range(-1, 2):
+            other = [min(max(c + o, 0), s - 1) for c, o, s in zip(center, (x, y), scene, strict=True)]
+            ratio = Vec(*(float(p) / float(s) for p, s in zip(size, scene, strict=True)))
+            off = (Vec(*(float(o) + 0.5 for o in other)) - moved - at) * ratio
+            weight = exp(-FALLOFF * dot(off, off))
+            total = total + shown(texels.color(*other), frame.exposure) * weight
+            everything = everything + weight
+    visit("no sample near the pixel" if everything.v < LEAST else "a sample near the pixel")
+    return Vec(*(total / everything).c, rmax(everything, LEAST))
 
 
 def history(texels: Texels, at: Vec, size: Sequence[int], exposure: Real) -> Vec:
@@ -194,31 +224,38 @@ def neighbourhood(texels: Texels, texel: Sequence[int], size: Sequence[int], exp
     return mean, each(lambda c: sqrt(rmax(c, 0.0)), spread) * DEVIATIONS, nearest
 
 
-def resolve(texels: Texels, texel: Sequence[int], size: Sequence[int], frame: Frame) -> Vec:
-    color = texels.color(*texel)
+def resolve(texels: Texels, texel: Sequence[int], size: Sequence[int], scene: Sequence[int], frame: Frame) -> Vec:
+    center, color, share = texel, texels.color(*texel), real(1.0)
+    now = shown(color, frame.exposure)
+    if list(size) != list(scene):
+        visit("a scene smaller than the picture")
+        center = nearest_texel(texel, size, scene, frame.jitter)
+        found_here = reading(texels, texel, size, scene, center, frame)
+        now, share = found_here.xyz, found_here.w
+        color = radiance(now, frame.exposure)
     if frame.frames.v < 1.0:
         visit("no history")
-        return Vec(*color.c, 1.0)
+        return Vec(*color.c, share)
     if frame.held:
         visit("a held picture")
         last = texels.last(*texel)
-        count = rmin(last.w + 1.0, frame.frames)
+        count = rmin(last.w + share, frame.frames)
         kept = shown(last.xyz, frame.exposure)
     else:
-        mean, reach, nearest = neighbourhood(texels, texel, size, frame.exposure)
+        mean, reach, nearest = neighbourhood(texels, center, scene, frame.exposure)
         pixels = Vec(*(float(s) for s in size))
         ndc = fullscreen_uv_to_ndc(Vec(*(float(t) + 0.5 for t in texel)) / pixels)
-        own = carried(texels, texel, size, nearest) if frame.moves else None
+        own = carried(texels, center, scene, nearest) if frame.moves else None
         found = place(frame, ndc, nearest) if own is None else ndc + own
         if below(1.0, rmax(magnitude(found.x), magnitude(found.y)), "the last picture's edge"):
             visit("off the last picture")
-            return Vec(*color.c, 1.0)
+            return Vec(*color.c, share)
         last = history(texels, fullscreen_ndc_to_uv(found) * pixels, size, frame.exposure)
         before = ycocg(last.xyz)
         within = clip(before, mean, reach)
-        count = frames(last.w, length(within - before), frame.frames)
+        count = frames(last.w, length(within - before), share, frame.frames)
         kept = rgb(within)
-    resolved = lerp(kept, shown(color, frame.exposure), 1.0 / count)
+    resolved = lerp(kept, now, share / count)
     return Vec(*hdr_safe(radiance(resolved, frame.exposure)).c, count)
 
 

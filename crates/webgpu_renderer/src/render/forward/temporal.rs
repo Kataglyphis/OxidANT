@@ -3,11 +3,11 @@
 use glam::{Mat4, Vec4};
 use kataglyphis_render_core::atmosphere::FarAir;
 use kataglyphis_render_core::fog::FogSettings;
-use kataglyphis_render_core::temporal::TemporalView;
+use kataglyphis_render_core::temporal::{mip_bias, TemporalView};
 
 use super::frame::FrameView;
 use super::motion::Pose;
-use super::{ForwardRenderer, RasterPath};
+use super::{ForwardRenderer, RasterPath, SkyVisibilityGrid};
 use crate::context::GpuContext;
 use crate::render::clouds::{CloudParams, CloudSettings};
 use crate::render::gpu_timing::TimedPass;
@@ -35,6 +35,7 @@ struct Drawn {
     clouds: Option<(CloudSettings, CloudParams)>,
     fog: FogSettings,
     far_air: FarAir,
+    seen: SkyVisibilityGrid,
     trace: TraceSettings,
     /// How many draws the last read-back occlusion cull hid: one that it lets back in changes the picture.
     hidden: u32,
@@ -67,19 +68,29 @@ impl ForwardRenderer {
         self.temporal && self.drawn_mode() != RenderMode::PathTraced
     }
 
-    /// The frame's projection, moved to its sample of every pixel where the frame is resolved.
+    /// The frame's projection, moved to its sample of every pixel of the scene where the frame is resolved, for `sizes`,
+    /// the scene's and the output's.
     pub(super) fn begin_temporal(
         &mut self,
         view: Mat4,
         projection: Mat4,
-        size: (u32, u32),
+        sizes: ((u32, u32), (u32, u32)),
     ) -> Mat4 {
         if self.temporal_runs() {
-            return self.temporal_state.view.begin(view, projection, size);
+            return self.temporal_state.view.begin(view, projection, sizes);
         }
         self.temporal_state.view.skip();
         self.temporal_state.poses.clear();
         projection
+    }
+
+    /// The level bias of the scene's textures: a mean of the output's size shows more of them than one frame samples.
+    pub(super) fn mip_bias(&self) -> f32 {
+        if self.temporal_runs() {
+            mip_bias(self.targets.size, self.targets.output_size)
+        } else {
+            0.0
+        }
     }
 
     /// The scene changed in place, so the next frame holds the history to what it shows.
@@ -142,6 +153,7 @@ impl ForwardRenderer {
                 .then(|| (clouds, clouds.params_at(self.cloud_time_seconds))),
             fog: self.fog,
             far_air: self.far_air(),
+            seen: self.sky_visibility_uniforms(),
             trace: self.trace_settings,
             hidden: considered.saturating_sub(drawn),
             scene: (self.temporal_state.scene, self.tracer.generation()),
@@ -165,15 +177,25 @@ impl ForwardRenderer {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
     use glam::Vec3;
 
     use super::*;
     use crate::render::ibl::EquirectImage;
     use crate::scene::camera::OrbitCamera;
+    use crate::scene::CpuScene;
 
     type Edit = (&'static str, fn(&mut ForwardRenderer, &GpuContext));
 
-    const EDITS: [Edit; 21] = [
+    fn moving_parts() -> CpuScene {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../assets/tests/assets/moving_parts.gltf");
+        crate::load_gltf(&path).expect("moving_parts.gltf must load")
+    }
+
+    const EDITS: [Edit; 22] = [
         ("the raster path", |r, _| {
             r.raster_path = RasterPath::Deferred;
         }),
@@ -191,6 +213,10 @@ mod tests {
             r.atmosphere.distance = 9.0;
         }),
         ("the skybox", |r, _| r.skybox_enabled = false),
+        ("what the scene hides of the sky", |r, gpu| {
+            r.set_sky_visibility_source(Arc::new(moving_parts()));
+            assert!(r.finish_sky_visibility(gpu, Duration::from_secs(60)));
+        }),
         ("the shadows", |r, _| r.shadows.strength = 0.5),
         ("SSAO's strength", |r, _| r.ssao_strength = 0.2),
         ("SSAO's radius", |r, _| r.ssao_radius = 1.5),
@@ -214,11 +240,8 @@ mod tests {
         let Some(gpu) = GpuContext::headless_or_skip() else {
             return;
         };
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../assets/tests/assets/moving_parts.gltf");
-        let scene = crate::load_gltf(&path).expect("moving_parts.gltf must load");
         let mut renderer = ForwardRenderer::new(&gpu, 16, 16);
-        renderer.upload_scene(&gpu, &scene);
+        renderer.upload_scene(&gpu, &moving_parts());
         renderer.temporal = true;
         let draw = |renderer: &mut ForwardRenderer| {
             renderer

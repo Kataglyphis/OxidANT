@@ -414,7 +414,11 @@ Some tests pin code by its text. Update them in the change that moves the code:
   error) in `crates/esp32-protocol/tests/framing.rs`; and on `load_flat`, the glTF loader
   BeschleunigerBallett's engine calls, over mutated copies of ten self-contained renderer
   assets (512 per run, `crates/assets/tests/flat.rs`), and in a second property over the five meshopt fixtures
-  below: a mutant is an error or consistent arrays. There is no `cargo-fuzz`/libFuzzer target.
+  below: a mutant is an error or consistent arrays. Another one mutates `instanced_props.gltf`, its meshes shared or copied. There is no `cargo-fuzz`/libFuzzer target.
+- Instancing: `instanced_props.gltf` has `EXT_mesh_gpu_instancing` nodes, still and under a clip, and meshes that two
+  nodes use. `copied_props.gltf` is its twin, whose every copy is a node and a mesh of its own. Both loaders must draw the
+  two alike (`crates/assets/tests/instancing.rs`), and so must every mode of the renderer
+  (`crates/webgpu_renderer/tests/animation.rs`). Change one of the files only together with the other.
 - `EXT_` and `KHR_meshopt_compression`: `crates/assets/tests/meshopt.rs` reads gltfpack 1.3's output, built from
   `meshoptimizer-1.3.tar.gz` (SHA-256 `d50a0b5e1323ba4379cdb32f89436c20652b7393445f8e18c88ae64445b67b77`) with
   `-ffp-contract=off`, next to its original: `gltfpack -i cube.gltf -o cube_meshopt.glb -noq -kv -c`,

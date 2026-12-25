@@ -1,7 +1,9 @@
 import brdf;
 import bvh_traverse;
 import camera_ray;
+import denoise;
 import fog;
+import fullscreen;
 import hdr_safe;
 import noise;
 import path_estimator;
@@ -127,17 +129,38 @@ void cs_path_trace(uint3 id : SV_DispatchThreadID)
     PathDepth probe = no_depth();
     probe.wanted = traceTile.samples.x == 0u;
     probe.ray = camera_segment(float2(pixel) + 0.5);
+    if (!probe.wanted)
+    {
+        float2 ndc = fullscreen_uv_to_ndc((float2(pixel) + 0.5) / float2(traceFrame.size.xy));
+        DenoiseSurface middle = denoise_surface(traceFrame.inv_view_proj, ndc, traceAccumulation[index].a, float3(0.0));
+        probe.hit = middle.hit;
+        probe.position = middle.position;
+    }
     float3 sum = float3(0.0);
+    DenoiseGuide seen = denoise_no_guide();
+    // A moved view that keeps the last one's light draws other numbers: the same ones would bring the same noise.
+    uint stream = max(traceFrame.size.w, 1u) - 1u + traceTile.samples.z;
     for (uint i = 0u; i < traceTile.samples.y; i++)
     {
         // The sample's index in the mean picks its numbers, so tiles and chunks never change what a pixel draws.
-        PathRng rng = path_rng_seed(index, traceTile.samples.z + i);
-        sum += clamp_sample(hdr_safe(trace_pixel_path(pixel, rng, probe)), asfloat(traceTile.samples.w));
+        PathRng rng = path_rng_seed(index, stream + i);
+        float3 path = clamp_sample(hdr_safe(trace_pixel_path(pixel, rng, probe)), asfloat(traceTile.samples.w));
+        sum += path;
+        seen = denoise_added(seen, path, probe.albedo, probe.normal);
         probe.wanted = false;
     }
     float before = float(traceTile.samples.z);
     float4 held = traceAccumulation[index];
     float3 previous = traceTile.samples.z > 0u ? held.rgb : float3(0.0);
     float depth = traceTile.samples.x == 0u ? probe_depth(probe) : held.a;
-    traceAccumulation[index] = float4((previous * before + sum) / (before + float(traceTile.samples.y)), depth);
+    float added = float(traceTile.samples.y);
+    traceAccumulation[index] = float4((previous * before + sum) / (before + added), depth);
+    if (traceFrame.size.w == 0u)
+        return;
+    // The denoiser's two pictures lie behind the mean.
+    uint pixels = traceFrame.size.x * traceFrame.size.y;
+    DenoiseGuide guide = { traceAccumulation[index + pixels], traceAccumulation[index + 2u * pixels] };
+    guide = denoise_averaged(guide, before, seen, added);
+    traceAccumulation[index + pixels] = guide.albedo;
+    traceAccumulation[index + 2u * pixels] = guide.normal;
 }

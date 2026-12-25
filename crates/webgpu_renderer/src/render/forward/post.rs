@@ -250,12 +250,13 @@ impl ForwardRenderer {
         }
     }
 
-    /// The full-resolution histogram build, which only auto exposure reads.
-    pub(super) fn encode_histogram(&self, encoder: &mut wgpu::CommandEncoder, view: &FrameView) {
+    /// The histogram of every pixel of the picture, which only auto exposure reads.
+    pub(super) fn encode_histogram(&self, encoder: &mut wgpu::CommandEncoder) {
+        let picture = self.targets.picture().texture();
         self.post.histogram.encode(
             encoder,
-            view.width,
-            view.height,
+            picture.width(),
+            picture.height(),
             self.gpu_timing.scope(TimedPass::Histogram),
         );
     }

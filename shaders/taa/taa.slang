@@ -83,8 +83,10 @@ float4 last_texel(int2 texel)
 
 float4 resolve<T : ITemporalTexels>(T pictures, float2 position)
 {
-    uint w, h;
+    uint w, h, wide, high;
     sceneTex.GetDimensions(w, h);
+    // The last picture has the size of this one, which may be larger than the scene.
+    lastTex.GetDimensions(wide, high);
     TemporalFrame frame;
     frame.reprojection = temporalUniforms.reprojection;
     frame.jitter = temporalUniforms.view.xy;
@@ -93,7 +95,7 @@ float4 resolve<T : ITemporalTexels>(T pictures, float2 position)
     frame.held = temporalUniforms.mean.y > 0.5;
     frame.moves = temporalUniforms.mean.z > 0.5;
     frame.exposure = exposure_scale(exposureState[0]);
-    float4 mean = temporal_resolve(pictures, int2(position), int2(int(w), int(h)), frame);
+    float4 mean = temporal_resolve(pictures, int2(position), int2(int(wide), int(high)), int2(int(w), int(h)), frame);
     return float4(temporal_stored(mean.rgb), mean.a);
 }
 
