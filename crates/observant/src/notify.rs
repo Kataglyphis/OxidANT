@@ -90,7 +90,6 @@ impl Notifier {
     }
 }
 
-/// The event for a finished clip; `best_score` lets a receiver apply the same threshold as to arrivals.
 /// Posts `event` to `url`, tried again after each of the retry delays until the receiver takes it.
 fn deliver(
     agent: &ureq::Agent,
@@ -130,6 +129,7 @@ fn deliver(
     );
 }
 
+/// The event for a finished clip; `best_score` lets a receiver apply the same threshold as to arrivals.
 fn clip_payload(name: &str, arrival: Arrival, stayed_s: Option<u64>) -> serde_json::Value {
     let mut event = serde_json::json!({
         "event": "clip",

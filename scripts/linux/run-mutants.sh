@@ -9,13 +9,15 @@ usage() {
 group="${1-}"
 out="${2:-logs/mutants}"
 package=kataglyphis_observant
+tests=(--lib)
 src=crates/observant/src
 case "${group}" in
     network) files=(web.rs static_files.rs) ;;
     arrival) files=(motion.rs presence.rs status.rs) ;;
     camera) files=(camera.rs config.rs notify.rs) ;;
     media) files=(clip.rs frame.rs stats.rs output.rs precompress.rs) ;;
-    capture) files=(capture.rs capture/logic.rs) ;;
+    # The recorded scenarios grade `replay` and the visit rules, which the unit tests alone do not.
+    capture) files=(capture.rs capture/logic.rs); tests+=(--test scenarios) ;;
     # Not ObservANT's: the root package's lib holds the slot and its unit tests.
     session) package=oxidant; src=src; files=(session_slot.rs) ;;
     *)
@@ -38,7 +40,7 @@ for file in "${files[@]}"; do file_args+=(--file "${src}/${file}"); done
 rc=0
 # cargo-mutants creates only the last component of --output.
 mkdir -p "${out}"
-cargo mutants -p "${package}" "${file_args[@]}" --jobs 1 --output "${out}/${group}" -- --lib || rc=$?
+cargo mutants -p "${package}" "${file_args[@]}" --jobs 1 --output "${out}/${group}" -- "${tests[@]}" || rc=$?
 # 2 is missed mutants and 3 timed-out ones: the score this job reports, not a broken run.
 case "${rc}" in
     0 | 2 | 3) ;;
