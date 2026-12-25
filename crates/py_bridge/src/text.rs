@@ -35,12 +35,12 @@ impl Generator {
     pub fn load(model_dir: &Path, provider: &str) -> Result<Self, TextError> {
         let name = provider.trim().to_ascii_lowercase();
         let provider: Provider = name.parse()?;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         kataglyphis_text::genai::set_plugin_registrar(kataglyphis_inference::ort_plugin::register);
-        // Only Linux has a registrar; elsewhere GenAI would load and read the model before refusing the name.
-        if cfg!(not(target_os = "linux")) && provider.plugin().is_some() {
+        // Only Linux and Windows have a registrar; elsewhere GenAI would load and read the model before refusing the name.
+        if cfg!(not(any(target_os = "linux", windows))) && provider.plugin().is_some() {
             return Err(TextError::ProviderUnavailable(format!(
-                "{name} needs a plugin module, and only Linux registers one"
+                "{name} needs a plugin module, and only Linux and Windows register one"
             )));
         }
         Ok(Self {

@@ -19,6 +19,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
   `libdnnl.so.3` since 2026-12-23, and a lost library used to pass.
 - Measured on a Ryzen 9 5950X, one picture: CPU 30 ms, XNNPACK 76 ms, oneDNN 788 ms. `cpu` stays the default.
 
+### Fixed (2026-12-25, text runs on CUDA again)
+
+- **Text generation on `cuda` works again.** GenAI asked the CUDA module for `GetProvider`, which the plugin lacks. The host now
+  registers the plugin first, on Linux and Windows, in the app, in ObservANT and in the Python bridge.
+- Checked on an RTX 2080: OmniAccelerANT's NVIDIA package decodes the test model on the card once it carries
+  `libonnxruntime-genai-cuda.so`. Windows is not checked yet.
+
 ### Fixed (2026-12-25, CUDA runs again)
 
 - **`cuda` works with the images of November 2026 and later.** Their CUDA provider is a plugin without the old
