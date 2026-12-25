@@ -23,6 +23,7 @@ const MIKKTSPACE: LoadOptions = LoadOptions {
     mikktspace_tangents: true,
     blocks: NO_BLOCKS,
     share_meshes: false,
+    level_chains: false,
 };
 
 const NO_BLOCKS: BlockSupport = BlockSupport {
@@ -779,6 +780,7 @@ const SHARED: LoadOptions = LoadOptions {
     mikktspace_tangents: false,
     blocks: NO_BLOCKS,
     share_meshes: true,
+    level_chains: false,
 };
 
 /// Vulkan refuses an instance matrix without an inverse, and a flat triangle squashed along its normal still shows.

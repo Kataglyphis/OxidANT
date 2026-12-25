@@ -16,6 +16,7 @@ use crate::gltf_loader::{self, Geometry, Imported, LoadOptions};
 use crate::image_decode;
 use crate::instancing::{can_share, check_copies, read_instances, Frame};
 use crate::levels::{self, BlockSupport, ChainFormat, TextureChain};
+use crate::mesh_levels::{self, FlatLevels};
 use crate::parallel::{self, Budget};
 use crate::rig::{FlatRig, RigBuilder, Unposed};
 use crate::scene::{
@@ -219,6 +220,10 @@ pub struct FlatRange {
     pub first_instance: usize,
     /// How often it is drawn, by transforms that each have an inverse; 0 for once, its vertices in world space.
     pub instance_count: usize,
+    /// Its finest of [`FlatModel::levels`]; the coarser ones follow.
+    pub first_level: usize,
+    /// How many levels it has; 0 without [`LoadOptions::level_chains`] and for what a clip moves.
+    pub level_count: usize,
 }
 
 /// A KHR_lights_punctual light in world space; `kind` is 1 point, 2 spot, 3 directional, as the shaders count.
@@ -249,6 +254,8 @@ pub struct FlatModel {
     pub ranges: Vec<FlatRange>,
     /// Where each shared mesh stands in the world, in node order; empty without [`LoadOptions::share_meshes`].
     pub instances: Vec<Mat4>,
+    /// The ranges' levels of detail; empty without [`LoadOptions::level_chains`].
+    pub levels: FlatLevels,
     /// Every punctual light but the Sun.
     pub lights: Vec<FlatLight>,
     /// The first directional light, which the engine adopts as its Sun: [`crate::CpuScene::take_sun`]'s rule.
@@ -465,6 +472,9 @@ fn flat_geometry(
     if !clips.is_empty() {
         let graph = (&source.nodes[..], &clips[..], &source.skins[..]);
         model.rig = rig.finish(|morphs| Animator::new(graph, morphs.into_iter(), lights));
+    }
+    if options.level_chains {
+        mesh_levels::build(&mut model);
     }
     Ok(model)
 }
@@ -976,8 +986,7 @@ pub(crate) fn append_primitive(
         tri_count,
         double_sided: flat.double_sided,
         alpha_blended: flat.alpha_mode == AlphaMode::Blend,
-        first_instance: 0,
-        instance_count: 0,
+        ..FlatRange::default()
     });
 }
 

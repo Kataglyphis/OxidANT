@@ -318,7 +318,7 @@ impl ForwardRenderer {
         });
         self.bind_frame_groups(pass);
         for (prim, levels) in self.primitives.iter().zip(edges) {
-            let level = prim.level_for(view.eye).map_or(0, |level| level + 1);
+            let level = prim.level_for(view.lod.as_ref());
             let Some(list) = levels.get(level).and_then(Option::as_ref) else {
                 continue;
             };

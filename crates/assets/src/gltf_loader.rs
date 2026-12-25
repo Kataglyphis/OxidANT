@@ -29,6 +29,8 @@ pub struct LoadOptions {
     /// Whether `load_flat` stores a still mesh that is drawn more than once a single time, with its transforms in
     /// `FlatModel::instances`; off, every copy is baked in world space.
     pub share_meshes: bool,
+    /// Whether `load_flat` builds the levels of detail in `FlatModel::levels`; it takes seconds for a million triangles.
+    pub level_chains: bool,
 }
 
 /// [`load_gltf_with`] the default options.

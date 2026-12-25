@@ -51,6 +51,7 @@ pub struct RendererSettings {
     pub auto_exposure_speed: f32,
     pub occlusion_queries_enabled: bool,
     pub gpu_culling_enabled: bool,
+    pub lod_enabled: bool,
     pub shadows: ShadowSettings,
     pub frustum_culling: bool,
     pub skybox_enabled: bool,
@@ -96,6 +97,7 @@ impl Default for RendererSettings {
             auto_exposure_speed: 3.0,
             occlusion_queries_enabled: false,
             gpu_culling_enabled: false,
+            lod_enabled: false,
             shadows: ShadowSettings::default(),
             frustum_culling: true,
             skybox_enabled: true,
@@ -138,6 +140,7 @@ impl RendererSettings {
             auto_exposure_speed: renderer.auto_exposure_speed,
             occlusion_queries_enabled: renderer.occlusion_queries_enabled,
             gpu_culling_enabled: renderer.gpu_culling_enabled,
+            lod_enabled: renderer.lod_enabled,
             shadows: renderer.shadows,
             frustum_culling: renderer.frustum_culling,
             skybox_enabled: renderer.skybox_enabled,
@@ -177,6 +180,7 @@ impl RendererSettings {
         renderer.auto_exposure_speed = self.auto_exposure_speed;
         renderer.occlusion_queries_enabled = self.occlusion_queries_enabled;
         renderer.gpu_culling_enabled = self.gpu_culling_enabled;
+        renderer.lod_enabled = self.lod_enabled;
         renderer.shadows = self.shadows;
         renderer.frustum_culling = self.frustum_culling;
         renderer.skybox_enabled = self.skybox_enabled;
@@ -639,6 +643,7 @@ mod tests {
             auto_exposure_speed: 1.0,
             occlusion_queries_enabled: !defaults.occlusion_queries_enabled,
             gpu_culling_enabled: !defaults.gpu_culling_enabled,
+            lod_enabled: !defaults.lod_enabled,
             shadows: changed_shadows(),
             frustum_culling: !defaults.frustum_culling,
             skybox_enabled: !defaults.skybox_enabled,
@@ -713,6 +718,7 @@ mod tests {
             auto_exposure_speed,
             occlusion_queries_enabled,
             gpu_culling_enabled,
+            lod_enabled,
             shadows,
             frustum_culling,
             skybox_enabled,

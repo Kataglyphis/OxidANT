@@ -5,9 +5,10 @@ use kataglyphis_assets::animator::Animator;
 use kataglyphis_assets::skin::{joint_matrices, Winding};
 
 use super::primitive::is_mirrored;
+use super::upload::pose_scale;
 use super::ForwardRenderer;
 use crate::context::GpuContext;
-use crate::render::bounds::{instanced_bounds, normal_matrix_of};
+use crate::render::bounds::normal_matrix_of;
 use crate::render::lights::pack_punctual_lights;
 use crate::scene::{CpuLight, CpuScene};
 
@@ -184,10 +185,8 @@ impl ForwardRenderer {
                 .posed(prim.model, joints, &prim.morph_weights);
             // The posed box moved, so re-apply the instances on top.
             prim.pre_instance_aabb = bounds;
-            let (min, max) = instanced_bounds(bounds, &prim.placed_instances());
-            prim.aabb_min = min;
-            prim.aabb_max = max;
-            prim.world_center = (min + max) * 0.5;
+            prim.pose_scale = pose_scale(&prim.model, joints);
+            prim.span_instances();
         }
         // An animated negative scale changes the winding the shadow bundles baked in.
         if winding_flipped {

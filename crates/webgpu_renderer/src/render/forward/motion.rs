@@ -121,7 +121,7 @@ impl ForwardRenderer {
             .motion
             .encode(encoder, targets, (scope, 2), |index| {
                 let prim = &self.primitives[index];
-                let (indices, index_count) = prim.indices_for(view.eye);
+                let (indices, index_count) = prim.indices_for(view.lod.as_ref());
                 (!self.frustum_culls(prim, view)).then_some(Geometry {
                     vertices: &prim.streams.base,
                     indices,

@@ -10,10 +10,11 @@ use kataglyphis_webgpu_renderer::render::forward::{RasterPath, ShaderSources};
 use kataglyphis_webgpu_renderer::render::fxaa::FxaaMode;
 use kataglyphis_webgpu_renderer::render::tonemap::Tonemapper;
 use kataglyphis_webgpu_renderer::render::tracer::RenderMode;
+use kataglyphis_webgpu_renderer::scene::qem::{level_chain, Mesh};
 use kataglyphis_webgpu_renderer::scene::{AlphaMode, CpuSampler, CpuTextureRef, Vertex};
 use kataglyphis_webgpu_renderer::{
-    build_lod_chain_with, load_gltf, CpuMaterial, CpuPrimitive, CpuScene, CpuTexture,
-    ForwardRenderer, GpuContext, OrbitCamera, Simplifier,
+    load_gltf, CpuMaterial, CpuPrimitive, CpuScene, CpuTexture, ForwardRenderer, GpuContext,
+    OrbitCamera,
 };
 
 const W: u32 = 160;
@@ -623,23 +624,27 @@ fn the_wireframe_shows_the_level_of_detail_that_is_drawn() {
         return;
     };
     let full = rig.view(DebugView::Wireframe, RasterPath::Deferred);
-    let level = build_lod_chain_with(&grid, &[1.0], Simplifier::Quadric).remove(0);
-    assert!(level.primitive.indices.len() < grid.indices.len());
-    rig.renderer
-        .upload_scene(&rig.gpu, &scene(level.primitive.clone()));
+    // A flat sheet is the same picture at any level, so its coarsest one is drawn wherever the camera stands.
+    let level = level_chain(&Mesh::of(&grid))
+        .expect("the grid is sound")
+        .pop()
+        .expect("levels");
+    assert!(level.indices.len() < grid.indices.len() / 8);
+    let alone = CpuPrimitive {
+        vertices: level.vertices,
+        indices: level.indices,
+        ..grid.clone()
+    };
+    rig.renderer.upload_scene(&rig.gpu, &scene(alone));
     let simplified = rig.view(DebugView::Wireframe, RasterPath::Deferred);
     assert!(simplified != full, "the level has the full mesh's edges");
     rig.renderer.lod_enabled = true;
-    // The camera stands at 4: past the level's distance, or before it.
-    for (distance, expected) in [(1.0, &simplified), (100.0, &full)] {
-        rig.renderer.lod_switch_distances = vec![distance];
-        rig.renderer.upload_scene(&rig.gpu, &scene(grid.clone()));
-        let drawn = rig.view(DebugView::Wireframe, RasterPath::Deferred);
-        assert!(
-            drawn == *expected,
-            "from {distance} on: another mesh's edges"
-        );
-    }
+    rig.renderer.upload_scene(&rig.gpu, &scene(grid));
+    let drawn = rig.view(DebugView::Wireframe, RasterPath::Deferred);
+    assert!(drawn == simplified, "another mesh's edges");
+    rig.renderer.lod_enabled = false;
+    let drawn = rig.view(DebugView::Wireframe, RasterPath::Deferred);
+    assert!(drawn == full, "switched off, a level is still drawn");
 }
 
 /// A floor seen at 8 degrees covers a sixteenth of its distance in one pixel, and still hides none of its own edges.

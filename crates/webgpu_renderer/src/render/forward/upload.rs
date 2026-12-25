@@ -2,6 +2,7 @@
 
 use glam::{Mat4, Vec3};
 use kataglyphis_assets::skin::RestWinding;
+use kataglyphis_render_core::lod::largest_scale;
 use wgpu::util::DeviceExt as _;
 
 use super::primitive::{is_mirrored, GpuPrimitive, LodLevel, PrimMaterial, PrimUniforms};
@@ -17,7 +18,7 @@ use crate::render::lights::pack_punctual_lights;
 use crate::render::model_transform::ModelTransform;
 use crate::render::playback::Playback;
 use crate::render::texture::create_material_texture;
-use crate::scene::lod::Lod;
+use crate::scene::qem::{self, Level};
 use crate::scene::{AlphaMode, CpuMaterial, CpuPrimitive, CpuScene, CpuTexture, InstanceRaw};
 
 /// Copied out once if the wireframe is chosen, as nothing keeps a mesh's indices on the CPU.
@@ -86,7 +87,7 @@ struct PrimitiveBuffers {
 }
 
 impl PrimitiveBuffers {
-    fn new(device: &wgpu::Device, prim: &CpuPrimitive, levels: &[Lod], i: usize) -> Self {
+    fn new(device: &wgpu::Device, prim: &CpuPrimitive, levels: &[Level], i: usize) -> Self {
         Self {
             streams: VertexStreams::new(device, prim, levels, i),
             index: init_buffer(
@@ -120,6 +121,7 @@ struct PrimitiveParts {
     groups: PrimitiveBindGroups,
     slots: MaterialSlots,
     lod: (Vec<LodLevel>, Vec<f32>),
+    pose_scale: f32,
     pose_bounds: PoseBounds,
     rest_winding: RestWinding,
     prim_bounds: (Vec3, Vec3),
@@ -160,12 +162,12 @@ impl ForwardRenderer {
         &self,
         gpu: &GpuContext,
         i: usize,
-        prim: &CpuPrimitive,
+        (prim, levels): (&CpuPrimitive, &[Level]),
         textures: &mut MaterialTextures,
     ) -> GpuPrimitive {
         let device = &gpu.device;
-        let levels = self.simplified_levels(device, prim);
-        let buffers = PrimitiveBuffers::new(device, prim, &levels, i);
+        let levels = &levels[..uploaded_levels(device, prim, levels)];
+        let buffers = PrimitiveBuffers::new(device, prim, levels, i);
         let joints = self.animation.joints_of(prim.skin_index);
         let pose_bounds = PoseBounds::new(&prim.vertices, &prim.morph_targets, joints.is_some());
         let rest_winding = RestWinding::new(&prim.vertices, prim.transform, joints);
@@ -178,7 +180,7 @@ impl ForwardRenderer {
             textures.material_slots(gpu, &self.materials, (prim, i), &self.texture_streaming);
         let skinning = joints.map_or_else(
             || self.unskinned.clone(),
-            |joints| Skinning::new(device, &self.post.motion, (prim, &levels, i), joints.len()),
+            |joints| Skinning::new(device, &self.post.motion, (prim, levels, i), joints.len()),
         );
         let groups = self.create_primitive_bind_groups(
             device,
@@ -194,7 +196,7 @@ impl ForwardRenderer {
             bytemuck::bytes_of(&InstanceRaw::IDENTITY),
             wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         );
-        let lod = upload_lod_indices(device, prim.vertices.len(), &levels, i);
+        let lod = upload_lod_indices(device, prim.vertices.len(), levels, i);
         assemble_primitive(
             prim,
             PrimitiveParts {
@@ -204,6 +206,7 @@ impl ForwardRenderer {
                 groups,
                 slots,
                 lod,
+                pose_scale: pose_scale(&prim.transform, joints.unwrap_or_default()),
                 pose_bounds,
                 rest_winding,
                 prim_bounds,
@@ -345,49 +348,55 @@ impl ForwardRenderer {
         })
     }
 
-    /// The levels `prim` is drawn at from afar, coarsest last; none while LOD is off.
-    fn simplified_levels(&self, device: &wgpu::Device, prim: &CpuPrimitive) -> Vec<Lod> {
-        // Morphed primitives skip LOD: only the full mesh is re-blended, so levels would pop.
-        if !self.lod_enabled || !prim.morph_targets.is_empty() {
-            return Vec::new();
+    /// Every primitive's levels, finest first; none while the switch is off.
+    pub(super) fn simplified_levels(&self, primitives: &[CpuPrimitive]) -> Vec<Vec<Level>> {
+        if !self.lod_enabled {
+            return vec![Vec::new(); primitives.len()];
         }
-        let mut levels = crate::scene::lod::build_lod_chain_with(
-            prim,
-            &self.lod_switch_distances,
-            // QEM's ratio is a triangle budget; clustering is a no-op on non-dense meshes.
-            crate::scene::lod::Simplifier::Quadric,
-        );
-        // A level decimated to nothing ends the chain (wgpu rejects empty buffers).
-        let drawn = levels
+        let meshes: Vec<qem::Mesh> = primitives
             .iter()
-            .map(|level| &level.primitive)
-            .take_while(|level| !level.indices.is_empty() && !level.vertices.is_empty())
-            .map(|level| level.vertices.len());
-        let limit = device.limits().max_buffer_size;
-        let kept = levels_that_fit(prim.vertices.len(), drawn.clone(), limit);
-        if kept < drawn.count() {
-            log::warn!(
-                "a simplified level is left out: a buffer of the device holds {limit} bytes"
-            );
-        }
-        levels.truncate(kept);
-        levels
+            .map(|prim| {
+                // Only the full mesh of a morphed primitive is blended again, so a level would show another pose.
+                if prim.morph_targets.is_empty() {
+                    qem::Mesh::of(prim)
+                } else {
+                    qem::Mesh::default()
+                }
+            })
+            .collect();
+        qem::level_chains(&meshes)
     }
 }
 
-/// Each level's indices, counted from the front of the primitive's `full` vertices, and its switch distance.
+/// How many of `levels` one of the device's buffers holds behind the full mesh.
+fn uploaded_levels(device: &wgpu::Device, prim: &CpuPrimitive, levels: &[Level]) -> usize {
+    let limit = device.limits().max_buffer_size;
+    let vertices = levels.iter().map(|level| level.vertices.len());
+    let kept = levels_that_fit(prim.vertices.len(), vertices, limit);
+    if kept < levels.len() {
+        log::warn!("a simplified level is left out: a buffer of the device holds {limit} bytes");
+    }
+    kept
+}
+
+/// The most a mesh at `model` is enlarged: by its joints where it has a skin.
+pub(super) fn pose_scale(model: &Mat4, joints: &[Mat4]) -> f32 {
+    let joints = joints.iter().map(largest_scale).reduce(f32::max);
+    largest_scale(model) * joints.unwrap_or(1.0)
+}
+
+/// Each level's indices, counted from the front of the primitive's `full` vertices, and its error.
 fn upload_lod_indices(
     device: &wgpu::Device,
     full: usize,
-    levels: &[Lod],
+    levels: &[Level],
     i: usize,
 ) -> (Vec<LodLevel>, Vec<f32>) {
     let mut first = full as u32;
     levels
         .iter()
         .enumerate()
-        .map(|(level, lod)| {
-            let mesh = &lod.primitive;
+        .map(|(level, mesh)| {
             let indices: Vec<u32> = mesh.indices.iter().map(|index| first + index).collect();
             first += mesh.vertices.len() as u32;
             let uploaded = LodLevel {
@@ -399,7 +408,7 @@ fn upload_lod_indices(
                 ),
                 index_count: indices.len() as u32,
             };
-            (uploaded, lod.min_distance)
+            (uploaded, mesh.error)
         })
         .unzip()
 }
@@ -447,7 +456,9 @@ fn assemble_primitive(prim: &CpuPrimitive, parts: PrimitiveParts) -> GpuPrimitiv
         skin_index: prim.skin_index,
         pose_bounds: parts.pose_bounds,
         lod_levels: parts.lod.0,
-        lod_min_distances: parts.lod.1,
+        lod_errors: parts.lod.1,
+        pose_scale: parts.pose_scale,
+        lod_scale: parts.pose_scale,
         // Neutral pose only for morphed primitives; the render path re-blends from it.
         base_vertices: if has_morph {
             prim.vertices.clone()

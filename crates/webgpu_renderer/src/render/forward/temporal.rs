@@ -42,6 +42,8 @@ struct Drawn {
     hidden: u32,
     /// The switch that holds the culling view also changes what is there.
     lines: LineSets,
+    /// Whether levels of detail stand in for far meshes; which ones changes with the view.
+    levels: bool,
     /// Changes in place: [`TemporalState::scene`], and the traced scene's generation.
     scene: (u64, u64),
 }
@@ -160,6 +162,7 @@ impl ForwardRenderer {
             trace: self.trace_settings,
             hidden: considered.saturating_sub(drawn),
             lines: self.debug_lines,
+            levels: self.lod_enabled,
             scene: (self.temporal_state.scene, self.tracer.generation()),
         }
     }
@@ -199,7 +202,7 @@ mod tests {
         crate::load_gltf(&path).expect("moving_parts.gltf must load")
     }
 
-    const EDITS: [Edit; 22] = [
+    const EDITS: [Edit; 23] = [
         ("the raster path", |r, _| {
             r.raster_path = RasterPath::Deferred;
         }),
@@ -222,6 +225,7 @@ mod tests {
             assert!(r.finish_sky_visibility(gpu, Duration::from_secs(60)));
         }),
         ("the shadows", |r, _| r.shadows.strength = 0.5),
+        ("the levels of detail", |r, _| r.lod_enabled = true),
         ("SSAO's strength", |r, _| r.ssao_strength = 0.2),
         ("SSAO's radius", |r, _| r.ssao_radius = 1.5),
         ("the clouds", |r, _| r.clouds.enabled = true),

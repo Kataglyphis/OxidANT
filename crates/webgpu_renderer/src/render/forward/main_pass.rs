@@ -369,7 +369,7 @@ impl ForwardRenderer {
     ) {
         let prim = &self.primitives[index];
         let draw_cull = &self.culling.draw_cull;
-        let (index_buffer, _) = prim.indices_for(view.eye);
+        let (index_buffer, _) = prim.indices_for(view.lod.as_ref());
         pass.set_bind_group(0, &prim.bind_group, &[]);
         pass.set_vertex_buffer(0, prim.streams.base.slice(..));
         pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);

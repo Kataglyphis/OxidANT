@@ -43,6 +43,7 @@ use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 use kataglyphis_render_core::debug_lines::LineSets;
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
+use kataglyphis_render_core::lod::LodView;
 use kataglyphis_render_core::sun::SunSettings;
 
 use crate::context::GpuContext;
@@ -180,8 +181,8 @@ pub struct ForwardRenderer {
     pub light_color_intensity: Vec4,
     /// How wide the sun looks, in degrees: its shadows' edges spread with it, and at 0 they are hard.
     pub sun_angular_size: f32,
-    /// Build and draw per-primitive LOD chains; off by default.
-    /// Read only by `upload_scene`, so set it (and `lod_switch_distances`) before uploading.
+    /// Draw a mesh at the coarsest level that changes less than a pixel ([`kataglyphis_render_core::lod`]); off by default.
+    /// `upload_scene` builds the levels only while it is on, so it does nothing for a scene uploaded before.
     pub lod_enabled: bool,
     /// Multiplier on the environment's radiance, read every frame; `light_dir_ambient.w` is the ambient.
     pub ibl_intensity: f32,
@@ -194,9 +195,6 @@ pub struct ForwardRenderer {
     pub occlusion_queries_enabled: bool,
     /// Use compute-shader culling ([`GpuCulling`]) instead of hardware occlusion queries.
     pub gpu_culling_enabled: bool,
-    /// Camera distances at which successive LOD levels take over, ascending.
-    /// Defaults suit unit-scale assets; a scene in metres wants larger values.
-    pub lod_switch_distances: Vec<f32>,
     /// The Sun's shadows and the punctual lights' switch; read every frame, a new resolution or cascade count reallocates the maps.
     pub shadows: ShadowSettings,
     /// Skip what lies outside the camera frustum, and casters outside every cascade.
@@ -296,7 +294,6 @@ impl ForwardRenderer {
             gpu_timing: GpuTiming::unavailable(),
             occlusion_queries_enabled: false,
             gpu_culling_enabled: false,
-            lod_switch_distances: vec![8.0, 24.0],
             shadows: ShadowSettings::default(),
             frustum_culling: true,
             skybox_enabled: true,
@@ -377,10 +374,16 @@ impl ForwardRenderer {
             .map(|l| l.index_count)
     }
 
-    /// Index count the draw path issues for a primitive from `eye` (the pass's own `indices_for`).
-    pub fn selected_index_count(&self, primitive_index: usize, eye: Vec3) -> Option<u32> {
+    /// How far one pre-uploaded level strays from the full mesh, in the mesh's own units; `None` if it does not exist.
+    pub fn lod_level_error(&self, primitive_index: usize, level: usize) -> Option<f32> {
         let prim = self.primitives.get(primitive_index)?;
-        Some(prim.indices_for(eye).1)
+        prim.lod_errors.get(level).copied()
+    }
+
+    /// Index count the draw path issues for a primitive in `view` (the pass's own `indices_for`).
+    pub fn selected_index_count(&self, primitive_index: usize, view: &LodView) -> Option<u32> {
+        let prim = self.primitives.get(primitive_index)?;
+        Some(prim.indices_for(self.lod_enabled.then_some(view)).1)
     }
 
     /// Starts collecting per-pass GPU timings (off by default: it is not free).
@@ -480,8 +483,9 @@ impl ForwardRenderer {
         // Dropping the old textures before the new ones upload keeps the peak to one scene's.
         self.textures = MaterialTextures::default();
         let mut textures = MaterialTextures::default();
-        for (i, prim) in scene.primitives.iter().enumerate() {
-            let primitive = self.upload_primitive(gpu, i, prim, &mut textures);
+        let levels = self.simplified_levels(&scene.primitives);
+        for (i, (prim, levels)) in scene.primitives.iter().zip(&levels).enumerate() {
+            let primitive = self.upload_primitive(gpu, i, (prim, levels), &mut textures);
             self.primitives.push(primitive);
         }
         self.textures = textures;

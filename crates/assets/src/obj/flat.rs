@@ -17,6 +17,7 @@ use crate::flat::{
 };
 use crate::gltf_images::StoredImage;
 use crate::gltf_loader::{finish_with_generated_tangents, Geometry, LoadOptions};
+use crate::mesh_levels;
 use crate::parallel::{self, Budget};
 use crate::scene::{CpuMaterial, Vertex};
 
@@ -50,6 +51,9 @@ pub fn load_obj_flat(path: impl AsRef<Path>, options: &LoadOptions) -> anyhow::R
         ..FlatModel::default()
     };
     append_groups(&mut model, &mesh, options);
+    if options.level_chains {
+        mesh_levels::build(&mut model);
+    }
     Ok(model)
 }
 
