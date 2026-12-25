@@ -3,7 +3,8 @@
 *Origin and path convention: [the crate README](../README.md).*
 
 The ray-traced and path-traced modes trace a BVH that the CPU builds and a compute kernel
-walks (`shaders/tracer/bvh_traverse.slang`, emitted to WGSL by Slang). It runs wherever
+walks (`shaders/tracer/bvh_traverse.slang`, emitted to WGSL by Slang). The walk itself is
+`shaders/common/bvh_walk.slang`, which the C++ engine shares. It runs wherever
 wgpu runs, natively and in the browser; there is no hardware ray-query backend (owner
 decision, 2026-11-15). This page is the core the modes build on (the build, the GPU data,
 the limits and the kernel API) and then [the modes](#the-modes). Code: `src/render/tracer/`.
@@ -231,7 +232,7 @@ a white metal at roughness 0.3 kept 0.668 of the sky at 60 degrees, now 0.901, t
 absorbs. Metallic is the factor times the texture, so an untextured factor counts (the C++
 kernel once applied it with a texture only). Both renderers walk the path with
 `shaders/common/path_integrator.slang`'s `trace_path`, each over its own `ITracedScene` (here
-`trace_shading.slang`'s `TracerScene` over `bvh_traverse`, in C++ ray queries). A camera ray that
+`trace_shading.slang`'s `TracerScene` over `bvh_traverse`, in C++ `path_tracing.slang`'s). A camera ray that
 misses sees the drawn sky, `shaders/common/drawn_sky.slang` as the sky pass draws it: the cube map,
 the computed sky and its sun, the navy with the skybox off, or the procedural sky and its sun disk. A bounce that misses gets the
 sky's light as the raster's ambient term does: the IBL's prefiltered map at its sharpest level, or

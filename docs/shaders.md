@@ -56,6 +56,10 @@ coefficient, a ray bound), compares a depth with a literal 0 or 1 or has a NaN c
 also may not convert between uv and NDC by hand. `render::tonemap`'s `aces_tonemap` and
 `aces_tonemap_inverse` are the CPU twins, whose unit test reads the coefficients from `aces.slang`.
 
+`shaders/common/bvh_walk.slang` walks the two-level hierarchy `kataglyphis_assets::bvh` builds. Its `IBvhScene` says where
+nodes and corners lie. It also says whether a masked triangle is cut out. The tracer here and the C++ engine's compute
+fallback both use it. So the visiting order, the triangle test and the rule for ties exist once.
+
 `shaders/common/vertex_pose.slang` is how both renderers pose a vertex. `blend_joints` weighs its four joints'
 matrices. `is_weighted` tells a vertex that no joint holds, which its primitive's own matrix moves. `posed_normal`
 and `posed_tangent` bring its frame along, the handedness included. `shows_front` tells the side of a triangle, by its
@@ -541,10 +545,10 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `debug_view`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display`, `layered_brdf`, `layered_bounce`, `sheen`, `anisotropy`, `thin_lens`, `box_cull` and
-`sky_table` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `debug_view`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display`, `layered_brdf`, `layered_bounce`, `sheen`, `anisotropy`, `thin_lens`, `box_cull`,
+`bvh_walk` and `sky_table` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
-end after one bounce, `cloud_shadow`'s a constant noise, `sky_table`'s a formula for each cell, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
+end after one bounce, `cloud_shadow`'s a constant noise, `sky_table`'s a formula for each cell, `bvh_walk`'s two stands of three cards, whose reference tests every triangle, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes
 only what both targets share: the positions, x, each mapping's round trip through its inverse, and its
 distance from `shaders/tests/clip_y.slang`'s own top row per target, so a swapped `__target_switch` branch fails;

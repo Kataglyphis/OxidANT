@@ -52,6 +52,8 @@ pub mod skin;
 pub mod sky_table;
 pub mod sky_visibility;
 pub mod skybox;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod trace_bvh;
 pub mod wireframe;
 
 pub use gltf_loader::{

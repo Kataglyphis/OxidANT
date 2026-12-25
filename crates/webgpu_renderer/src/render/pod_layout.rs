@@ -130,6 +130,14 @@ const NOT_A_WGSL_STRUCT: [(&str, &str); 8] = [
         "GpuInstance",
         "u32 records, INSTANCE_STRIDE in tests/tracer.rs",
     ),
+    (
+        "TraceTriangle",
+        "the C++ engine's SPIR-V alone reads it; trace_bvh.rs's own test pins each offset",
+    ),
+    (
+        "TraceInstance",
+        "holds device addresses, which WGSL has no type for; pinned as TraceTriangle is",
+    ),
 ];
 
 fn rust_sources(dir: &Path, out: &mut Vec<std::path::PathBuf>) {

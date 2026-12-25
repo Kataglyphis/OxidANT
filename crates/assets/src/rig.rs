@@ -343,7 +343,7 @@ fn rig_delta(target: &MorphTarget, v: usize) -> RigDelta {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::flat::{load_flat, FlatModel, FlatVertex};
     use crate::gltf_loader::LoadOptions;
@@ -357,15 +357,19 @@ mod tests {
             .join(name)
     }
 
-    fn flat(name: &str) -> FlatModel {
+    pub(crate) fn flat(name: &str) -> FlatModel {
         load_flat(path(name), &LoadOptions::default()).expect("the fixture loads")
     }
 
     /// Past every clip: the file's own pose.
-    const AT_REST: usize = usize::MAX;
+    pub(crate) const AT_REST: usize = usize::MAX;
 
     /// Part `part` posed as `vertex_pose.slang` poses it: the morphs summed, then the weighted matrices.
-    fn posed(rig: &FlatRig, part: usize, vertex_count: usize) -> Vec<(Vec3, Vec3, Vec3, f32)> {
+    pub(crate) fn posed(
+        rig: &FlatRig,
+        part: usize,
+        vertex_count: usize,
+    ) -> Vec<(Vec3, Vec3, Vec3, f32)> {
         let (part, pose) = (&rig.parts[part], &rig.animator.poses()[part]);
         let weights = &rig.animator.weights()[pose.first_weight..][..pose.weight_count];
         let matrices = &rig.animator.matrices()[part.first_matrix..];

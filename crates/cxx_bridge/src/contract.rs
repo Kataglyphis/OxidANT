@@ -14,7 +14,7 @@ fn crate_dir() -> Option<&'static std::path::Path> {
 }
 
 /// `BeschleunigerBallett` lists each in `corrosion_add_cxxbridge`.
-const BRIDGE_FILES: [&str; 23] = [
+const BRIDGE_FILES: [&str; 24] = [
     "adapters",
     "animation",
     "atmosphere",
@@ -37,20 +37,23 @@ const BRIDGE_FILES: [&str; 23] = [
     "settings",
     "skybox",
     "temporal",
+    "trace_scene",
     "views",
 ];
 
 /// Everything C++ can call, over every file.
-const BRIDGED_FUNCTIONS: [&str; 104] = [
+const BRIDGED_FUNCTIONS: [&str; 111] = [
     "adapter_rows",
     "add_adapter",
     "add_view",
     "advanced",
     "another",
+    "another_mesh",
     "bake_sky_visibility",
     "begin",
     "bin",
     "box_corners",
+    "build_top_level",
     "choose_adapter",
     "cloud_wind_offset",
     "debug_view_named",
@@ -65,10 +68,12 @@ const BRIDGED_FUNCTIONS: [&str; 104] = [
     "end_flight",
     "far_air",
     "find_photo_sun",
+    "first_range",
     "fit_cascades",
     "fly",
     "fog_params",
     "follow",
+    "follow_pose",
     "frame",
     "frame_samples",
     "frame_scene",
@@ -101,6 +106,7 @@ const BRIDGED_FUNCTIONS: [&str; 104] = [
     "new_temporal_view",
     "new_tile_light_binner",
     "new_view_book",
+    "node_bytes",
     "of_cubemap",
     "open_scene",
     "orbit_controls",
@@ -138,6 +144,8 @@ const BRIDGED_FUNCTIONS: [&str; 104] = [
     "take_log_records",
     "texels",
     "toggle_flight",
+    "traced_bounds",
+    "triangle_bytes",
     "update",
     "viewport_remap",
     "weight_capacity",
