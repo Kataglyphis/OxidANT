@@ -62,6 +62,7 @@ pub mod temporal;
 pub mod text_store;
 pub mod tile_grid;
 pub mod trace_settings;
+pub mod traced_occlusion;
 pub mod view_book;
 pub mod viewport;
 pub mod views;

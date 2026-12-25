@@ -16,6 +16,7 @@ use crate::render_scale::RenderScale;
 use crate::shadow_settings::ShadowSettings;
 use crate::sun::SunSettings;
 use crate::trace_settings::TraceSettings;
+use crate::traced_occlusion::TracedOcclusionSettings;
 
 /// The version this build writes. It reads any: what it does not know it leaves out, what is missing is at its default.
 pub const VERSION: u32 = 1;
@@ -93,6 +94,7 @@ pub struct Preferences {
     pub drawing: DrawSettings,
     pub render_scale: RenderScale,
     pub trace: TraceSettings,
+    pub traced_occlusion: TracedOcclusionSettings,
     pub layout: LayoutSettings,
 }
 
@@ -111,6 +113,7 @@ impl Default for Preferences {
             drawing: DrawSettings::default(),
             render_scale: RenderScale::default(),
             trace: TraceSettings::default(),
+            traced_occlusion: TracedOcclusionSettings::default(),
             layout: LayoutSettings::default(),
         }
     }
@@ -139,6 +142,7 @@ impl Preferences {
                 furnace: None,
                 ..self.trace.clamped()
             },
+            traced_occlusion: self.traced_occlusion.sanitized(),
             layout: self.layout.sanitized(),
         }
     }
@@ -226,6 +230,11 @@ pub(crate) mod tests {
                 target_fps: 30.0,
             },
             trace: changed_trace(),
+            traced_occlusion: TracedOcclusionSettings {
+                shadows: true,
+                ambient: true,
+                rays_per_pixel: 4,
+            },
             layout: LayoutSettings {
                 scene_width: 200.0,
                 inspector_width: 400.0,

@@ -88,6 +88,7 @@ impl RendererSettings {
             },
             render_scale,
             trace,
+            traced_occlusion: kept.traced_occlusion,
             layout,
         }
     }
@@ -107,6 +108,8 @@ impl RendererSettings {
             drawing,
             render_scale,
             trace,
+            // The C++ engine's alone so far.
+            traced_occlusion: _,
             layout: _,
         } = *kept;
         self.light_dir_ambient = sun.light_dir_ambient();
@@ -174,6 +177,7 @@ mod tests {
         let started = RendererSettings::default().preferences(&kept, layout);
         assert_eq!(started, kept);
         kept.drawing.msaa = true;
+        kept.traced_occlusion.shadows = true;
         let saved = RendererSettings::default().preferences(&kept, layout);
         assert_eq!(saved, kept, "the C++ engine's alone, and handed on");
     }
