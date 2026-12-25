@@ -186,7 +186,9 @@ it came from; both lanes run it.
 in no import table and the closure cannot find them. `Build-Windows.ps1`'s *Stage
 GStreamer Plugins* step copies `Build.GStreamerPlugins` (`Build-Windows.config.psd1`) from
 the image's `C:\runtime\lib\gstreamer-1.0` into `lib\gstreamer-1.0` beside any exe that
-imports `gstreamer-1.0-0.dll`; a plugin the image lacks fails the step. The plugins seed the
+imports `gstreamer-1.0-0.dll`, with the hub's
+[`Copy-GStreamerPlugin`](../third_party/ANTfrastructure/docs/windows-package-runtime.md#plugins-and-scanner). A plugin
+that the image lacks, or that is built for another machine, fails the step. The plugins seed the
 closure, so what they import lands beside the exe, where Windows looks for a plugin's
 imports. At run time GStreamer finds that directory by itself while its own DLL sits beside
 the exe, and `kataglyphis_media::ensure_gst_initialized`, which the GUI calls instead of a

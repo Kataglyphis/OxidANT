@@ -173,9 +173,9 @@ on that lock, so Windows needs `python` on `PATH`, as both Windows images have
 it. A checked copy waits in `KATAGLYPHIS_MODEL_CACHE`, else `~/.cache/kataglyphis-models`
 (Windows: `%LOCALAPPDATA%\kataglyphis-models`), so only the first run needs the network. A new
 model goes into ModelANT first, and only the lock changes here: the Rust crate compiles the
-`.onnx` row into `MODEL_FILE`, `scripts/linux/lib/models-lock.sh` and
-`scripts/windows/Get-ModelLockFile.ps1` read it for packaging, and
-`scripts/windows/check_gpu_detector_parity.py` goes through the hub's parser.
+`.onnx` row into `MODEL_FILE`, `scripts/linux/lib/models-lock.sh` reads it for packaging, and
+`scripts/windows/Get-ModelLockFile.ps1` and `scripts/windows/check_gpu_detector_parity.py` go through
+[the hub's readers](../third_party/ANTfrastructure/docs/data-repositories.md#names-from-the-lock).
 `test-models-lock.sh` fails a second tracked file that names the model outside tests and docs.
 
 **Scenes are data too.** `resources/scenes/scenes.lock` pins AssetANT's two Colosseum archives,

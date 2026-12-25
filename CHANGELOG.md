@@ -57,6 +57,17 @@ on 2026-09-15, verbatim. Nothing was deleted.
   does not name fails the build.
 - ONNX Runtime also gets the texts of pthreadpool, FXdiv, FP16 and others, which its own notices leave out.
 
+### Changed (2026-12-25, packaging takes more from the hub)
+
+- `package-linux.sh` no longer lists glibc's libraries and no longer rewrites the GPU launcher. The hub's
+  `elf-closure.sh --glibc-system` and `bundle-loader.sh --external-library-path --default-env` do both. A GPU package still
+  asks for its own card, unless `KATAGLYPHIS_ORT_DEVICE` is set.
+- The Windows build and the arm64 test stage take their plugins through the hub's `Copy-GStreamerPlugin`. A plugin built for
+  another machine now stops the build, as a missing one does. `Build.GStreamerPluginDir` is gone; `GSTREAMER_PLUGIN_DIR` still
+  works.
+- `Get-ModelLockFile.ps1` and `Get-Models.ps1` read a lock through the hub's `Get-DataLockFile`. It refuses the rows that the
+  fetcher refuses.
+
 ### Changed (2026-12-25, the web demo is checked every night)
 
 - The nightly run draws the web demo in Chrome and weighs its module. Until now only a request or a release did.

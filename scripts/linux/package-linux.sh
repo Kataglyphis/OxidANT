@@ -125,13 +125,7 @@ stage_ort_runtime "${bundle}/lib" "${ort_dir}" "${ort_variant}"
 cxx_dir() { dirname "$("${CXX:-g++}" -print-file-name="$1")"; }
 closure=(--bundle "${bundle}" --lib-dir "${bundle}/lib" --relocatable --protect 'lib/libonnxruntime*'
     --from "libonnxruntime*=${ort_dir}" --from "libstdc++.so.6=$(cxx_dir libstdc++.so.6)"
-    --from "libgcc_s.so.1=$(cxx_dir libgcc_s.so.1)" --no-default-system)
-# glibc stays the system's; bundle-loader.sh carries a copy for older hosts.
-glibc=(libc.so.6 libm.so.6 libmvec.so.1 libpthread.so.0 libdl.so.2 librt.so.1 libresolv.so.2 libutil.so.1
-    libanl.so.1 libnsl.so.1 'libnss_*.so.2' 'ld-linux*.so*')
-for soname in "${glibc[@]}"; do
-    closure+=(--system "${soname}")
-done
+    --from "libgcc_s.so.1=$(cxx_dir libgcc_s.so.1)" --glibc-system)
 # The package must not copy a driver or silently substitute an image's SDK libraries.
 case "${ort_variant}" in
     nvidia)
@@ -159,11 +153,8 @@ source "$(antfrastructure_path linux/scripts/06-packaging/ort-wheel-licenses.sh)
 stage_ort_wheel_licenses "${bundle}"
 # The plugin is no wheel's: its texts come from the image's plugin tree.
 [ "${ort_variant}" != amd ] || stage_plugin_ep_notices "$(ort_amdgpu_ep_root)" "${bundle}/${ORT_AMDGPU_EP_NOTICES}"
-bash "$(hub bundle-loader.sh)" --beside "${bundle}" "${bundle}/lib" "${binary}"
-if [ "${ort_variant}" != cpu ]; then
-    case "${ort_variant}" in nvidia) default_device=cuda ;; amd) default_device=migraphx ;; esac
-    configure_gpu_launcher "${bundle}/${binary}" "${default_device}"
-fi
+case "${ort_variant}" in cpu) default_device="" ;; nvidia) default_device=cuda ;; amd) default_device=migraphx ;; esac
+stage_launcher "${bundle}" "${binary}" "${default_device}"
 bash "${SCRIPT_DIR}/fetch-models.sh" --dest "${bundle}/resources/models"
 
 # Proof before packing: non-system ELF dependencies resolve inside, ORT is the chain's, and each element loads from the bundle.

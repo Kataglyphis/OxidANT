@@ -46,10 +46,9 @@ provider="$(fake_gpu_provider "${KATAGLYPHIS_ORT_DEVICE}")"
 if [ "${FAKE_CPU_FORMAT:-}" = "${format}" ]; then provider=CPUExecutionProvider; fi
 operator=Conv
 if [ "${FAKE_COPY_FORMAT:-}" = "${format}" ]; then operator=MemcpyFromHost; fi
-: '--library-path "$here/lib/glibc:$here/lib"'
 fake_gpu_node_profile "$3.json" "${provider}" "${operator}"
 LAUNCHER
-        configure_gpu_launcher "${bundle}/oxidant" "${device}"
+        fake_gpu_stage_launcher "${bundle}" "${device}"
     done
     mkdir -p "${work}/tar-root" "${work}/deb-root/DEBIAN" "${work}/deb-root/opt"
     cp -a "${work}/tar bundle" "${work}/tar-root/oxidant"

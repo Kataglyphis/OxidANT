@@ -584,6 +584,38 @@
   "why": "The rustdoc log is uncoloured, so quality-report's warning pattern matches."
  },
  {
+  "id": "consumer.oxidant-gpu-launcher-device",
+  "target": "scripts/linux/lib/ort-runtime-bundle.sh",
+  "find": " --default-env \"KATAGLYPHIS_ORT_DEVICE=$3\"",
+  "replace": "",
+  "test": "bash scripts/linux/tests/test-ort-runtime-bundle.sh",
+  "why": "A GPU package that names no card would silently run on the CPU."
+ },
+ {
+  "id": "consumer.oxidant-gpu-launcher-host-libraries",
+  "target": "scripts/linux/lib/ort-runtime-bundle.sh",
+  "find": "options+=(--external-library-path ",
+  "replace": "options+=(",
+  "test": "bash scripts/linux/tests/test-ort-runtime-bundle.sh",
+  "why": "CUDA and ROCm come from the host, so its library path must reach the program."
+ },
+ {
+  "id": "consumer.oxidant-gpu-launcher-variant",
+  "target": "scripts/linux/package-linux.sh",
+  "find": "amd) default_device=migraphx ;; esac",
+  "replace": "amd) default_device=cuda ;; esac",
+  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
+  "why": "Each GPU variant's launcher must ask for its own vendor's card."
+ },
+ {
+  "id": "consumer.oxidant-glibc-stays-out",
+  "target": "scripts/linux/package-linux.sh",
+  "find": " --glibc-system)",
+  "replace": " --no-default-system)",
+  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
+  "why": "glibc in lib/ beside the program would mix with the host's own."
+ },
+ {
   "id": "consumer.oxidant-models-lock-skips-comments",
   "target": "scripts/linux/lib/models-lock.sh",
   "find": "!/^[[:space:]]*(#|$)/ && NF >= 3 { print $2 }",

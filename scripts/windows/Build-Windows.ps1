@@ -47,7 +47,7 @@ try {
 } catch {
   throw "This build needs ANTfrastructure's WindowsCrossBundle.Common with Get-ProductDllSearchPath (hub commit of 2026-09-25, third_party/ANTfrastructure/docs/windows-cross-builds.md); move third_party/ANTfrastructure to it or later. ($($_.Exception.Message))"
 }
-Import-BuildModule @('WindowsIcon.Common')
+Import-BuildModule @('WindowsMediaRuntime.Common', 'WindowsIcon.Common')
 Import-BuildModule @('WindowsOrtProvenance.Common', 'WindowsOrtLicense.Common')
 # The per-machine setup and the MSVC runtime notice; a hub pin before CON302's module lacks it, named here.
 try { Import-BuildModule @('WindowsNsis.Common', 'WindowsMsvcRuntimeNotice.Common') } catch {
@@ -188,13 +188,8 @@ function Invoke-RuntimeStagingStep {
       Write-BuildLog -Context $context -Message "$binary.exe does not link GStreamer; no plugins staged."
       return
     }
-    $missing = @($gstPlugins | Where-Object { -not (Test-Path -LiteralPath (Join-Path $gstPluginDir "$_.dll") -PathType Leaf) })
-    if ($missing.Count -gt 0) {
-      throw "GStreamer plugins missing from $gstPluginDir`: $($missing -join ', ') (Build.GStreamerPlugins in Build-Windows.config.psd1)."
-    }
-    New-Item -ItemType Directory -Force -Path $pluginTarget | Out-Null
-    foreach ($name in $gstPlugins) { Copy-Item -LiteralPath (Join-Path $gstPluginDir "$name.dll") -Destination $pluginTarget }
-    Write-BuildLog -Context $context -Message "GStreamer plugins staged in $pluginTarget from $gstPluginDir`: $($gstPlugins -join ', ')"
+    $null = Copy-GStreamerPlugin -Name $gstPlugins -Destination $pluginTarget -Arch $layout.Arch
+    Write-BuildLog -Context $context -Message "GStreamer plugins staged in $pluginTarget from $(Get-GStreamerPluginDirectory): $($gstPlugins -join ', ')"
   } | Out-Null
 
   # A clean machine has no C:\runtime or VC++ redist, so the whole import closure ships.
@@ -451,7 +446,6 @@ $workspacePath = Resolve-WorkspacePath -Path $buildSettings.WorkspaceRoot
 $logDir = Get-OrDefault $env:BUILD_LOG_DIR (Get-ConfigValue -Config $config -Path 'Build.LogDir')
 
 $cargoTargetDir = Get-OrDefault $env:CARGO_TARGET_DIR (Get-ConfigValue -Config $config -Path 'Build.CargoTargetDir')
-$gstPluginDir = Get-OrDefault $env:GSTREAMER_PLUGIN_DIR (Get-ConfigValue -Config $config -Path 'Build.GStreamerPluginDir')
 $gstPlugins = @(Get-ConfigValue -Config $config -Path 'Build.GStreamerPlugins')
 
 $binary = Get-OrDefault $env:BINARY (Get-ConfigValue -Config $config -Path 'Msix.Binary')
