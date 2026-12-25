@@ -4,7 +4,7 @@ use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
 
-use crate::lenient::within;
+use crate::clamp::within;
 
 pub const DEFAULT_SCENE_WIDTH: f32 = 248.0;
 pub const DEFAULT_INSPECTOR_WIDTH: f32 = 336.0;

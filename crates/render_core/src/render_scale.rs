@@ -5,7 +5,7 @@ use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
 
-use crate::lenient::within;
+use crate::clamp::within;
 
 /// The scales the editor offers; the tonemap upsamples the scene to the output.
 pub const RENDER_SCALE_RANGE: RangeInclusive<f32> = 0.25..=1.0;

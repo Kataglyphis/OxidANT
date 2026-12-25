@@ -4,7 +4,8 @@ use std::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
 
-use crate::lenient::{known, within};
+use crate::clamp::within;
+use crate::lenient::known;
 
 /// The Exposure slider, in stops.
 pub const EXPOSURE_RANGE: RangeInclusive<f32> = -4.0..=4.0;
