@@ -18,6 +18,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `the_last_views_help_the_next_one` failed the Windows run: the error fell to 0.72 of a fresh start, and the limit was 0.7.
   Mesa measures 0.70, just inside. The limit is 0.8 now; a view without the ones before it is at 1.
 
+### Changed (2026-12-25, the browser's tokenizer is `tokenizers` 1)
+
+- `crates/text_web` moves from 0.23 to 1.0.1, a rewrite with a new API. The module is 2 % smaller.
+- Old and new gave the same ids and the same text for 653342 pieces of code, prose and odd characters, with each of
+  the four models here. The step `text-web` still equals GenAI.
+- It brings `prefetch-index`, which declares MIT and publishes no licence text. By owner decision we ship SPDX's standard
+  MIT text for it, and the file says so at its top.
+- `fxhash` ships no licence text either, but its source names the Rust project's. By owner decision we ship that notice
+  and Rust's original texts. `fxhash` is unmaintained (RUSTSEC-2025-0057), no known
+  hole; by owner decision `osv-scanner.toml` lets that one advisory pass the audit gate.
+- `wgpu` 31 waits for an `egui-wgpu` that takes it; 0.38.1, the newest, wants 30.
+
 ### Fixed (2026-12-25, the nightly's coverage step)
 
 - `cxx_bridge` was at 99.6 % of its 100 % floor since 2026-12-24: the sky bake's answer after a panic had no test. It is

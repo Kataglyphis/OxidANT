@@ -1,0 +1,4 @@
+# Advisories the owner accepted, for the hub's lockfile audit; an entry hides its advisory from the gate and the reports.
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0057"
+reason = "fxhash is unmaintained, no known vulnerability; tokenizers 1 brings it through tk-encode and ptr_hash"
