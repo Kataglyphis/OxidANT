@@ -4,8 +4,7 @@
 use anyhow::Result;
 use serialport::{SerialPortInfo, SerialPortType};
 
-/// Espressif's USB vendor ID.
-pub const ESPRESSIF_VID: u16 = 0x303A;
+use crate::rules::ESPRESSIF_VID;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceInfo {

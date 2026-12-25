@@ -105,6 +105,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `agentRun(...).done` gives the last reply with its token counts, finish reason and times, so a chat page can run the
   loop without tools. `chatGenerate` now returns the reasoning too (`thinking`), which it left out.
 
+### Changed (2026-12-25, one ESP32 event for the app, Python and the browser)
+
+- `kataglyphis_esp32::Event` holds a board message's fields side by side. The app's `Esp32Event` and `py_bridge`'s event
+  are made from it, and neither interface changes. `kataglyphis_esp32::rules` holds the link's numbers.
+- The browser's module gives the same event: `nextFrame()` adds `event` to a frame, `disconnected(reason)` makes the last
+  one, and `linkRules()` gives the baud rate, the hello interval, the silence that ends a link and Espressif's USB vendor.
+  A page needs no copy of them. `esp32-protocol-web.mjs` compares all of it with native.
+
 ### Added (2026-12-24, choose what the model runs on)
 
 - **Each graphics card is a device of its own.** `inference_devices()` lists the plain name for the default card and
