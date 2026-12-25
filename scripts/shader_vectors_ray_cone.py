@@ -3,7 +3,18 @@ import math
 
 import shader_model as sm
 import shader_model_ray_cone as rc
-from shader_vector_format import CHAINED, Draw, Module, Values, flat, merged, one, out, ports, unit
+from shader_vector_format import (
+    CHAINED,
+    Draw,
+    Module,
+    Values,
+    flat,
+    merged,
+    one,
+    out,
+    ports,
+    unit,
+)
 
 
 def evaluate_ray_cone(i: Values) -> dict[str, list[float]]:
