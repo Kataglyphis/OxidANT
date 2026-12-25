@@ -52,7 +52,7 @@ proptest = "1.11"
 log = "0.4"
 env_logger = "0.11.10"
 anyhow = "1"
-jiff = "0.2"
+jiff = "1.0"
 tokio = "1"
 clap = { version = "4", features = ["derive"] }
 # The dispatch patch and Burn family must advance together; Renovate requires review of this pin.
