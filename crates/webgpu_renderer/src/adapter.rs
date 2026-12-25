@@ -7,8 +7,10 @@ pub const ADAPTER_ENV: &str = "KATAGLYPHIS_ADAPTER";
 /// Ends the flags: what follows is positional, an `--adapter` too.
 pub const FLAG_TERMINATOR: &str = "--";
 
-// Moved to kataglyphis_render_core, which the C++ engine links without wgpu.
+// In kataglyphis_render_core, which the C++ engine links without wgpu.
 pub use kataglyphis_render_core::adapter_class::AdapterClass;
+use kataglyphis_render_core::adapter_list::{self, ListedAdapter};
+pub use kataglyphis_render_core::adapter_list::{AdapterRow, Choice};
 
 /// What a browser's `GPUAdapterInfo` says; wgpu keeps only its description, which Chrome leaves empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -162,27 +164,26 @@ pub fn entry_label(info: &wgpu::AdapterInfo) -> String {
     format!("{} ({})", label(info, None), api_name(info.backend))
 }
 
-/// Each row of the adapter list, and what `--adapter` matches: twins get ` #1`, ` #2`, ... in the order listed.
-pub fn entry_labels(adapters: &[wgpu::AdapterInfo]) -> Vec<String> {
-    distinguish_entries(&adapters.iter().map(entry_label).collect::<Vec<_>>())
+/// Each row of the adapter list and what a restart on it passes to `--adapter`, in the order listed.
+pub fn adapter_rows(adapters: &[wgpu::AdapterInfo]) -> Vec<AdapterRow> {
+    adapter_list::rows(&listed(adapters, &[], wgpu::PowerPreference::None))
 }
 
-/// The entries with a ` #n` on each that another one repeats, `n` counting its twins in order.
-pub fn distinguish_entries(entries: &[String]) -> Vec<String> {
-    let mut twins = std::collections::HashMap::<&str, usize>::new();
-    for entry in entries {
-        *twins.entry(entry).or_default() += 1;
-    }
-    let mut nth = std::collections::HashMap::<&str, usize>::new();
-    entries
+/// The adapters as the rule both renderers share reads them; one without a flag in `usable` is not.
+fn listed(
+    adapters: &[wgpu::AdapterInfo],
+    usable: &[bool],
+    power: wgpu::PowerPreference,
+) -> Vec<ListedAdapter> {
+    adapters
         .iter()
-        .map(|entry| {
-            if twins[entry.as_str()] < 2 {
-                return entry.clone();
-            }
-            let n = nth.entry(entry).or_default();
-            *n += 1;
-            format!("{entry} #{n}")
+        .enumerate()
+        .map(|(index, info)| ListedAdapter {
+            label: entry_label(info),
+            id: info.device_pci_bus_id.clone(),
+            usable: usable.get(index).copied().unwrap_or(false),
+            asked_kind: true,
+            rank: rank(classify(info, None), power),
         })
         .collect()
 }
@@ -190,7 +191,7 @@ pub fn distinguish_entries(entries: &[String]) -> Vec<String> {
 /// What the automatic choice and an explicit request read.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdapterRequest {
-    /// A case-insensitive part of an [`entry_labels`] row, or a whole row, which goes first.
+    /// What [`adapter_list::choose`] looks for: a row's entry or saved name, a part of an entry, or a PCI bus id.
     pub name: Option<String>,
     /// `LowPower` puts integrated before discrete.
     pub power: wgpu::PowerPreference,
@@ -247,7 +248,7 @@ impl AdapterRequest {
 }
 
 /// Lower is preferred: discrete, integrated, virtual, unknown, then a CPU rasterizer.
-pub fn rank(class: AdapterClass, power: wgpu::PowerPreference) -> u8 {
+pub fn rank(class: AdapterClass, power: wgpu::PowerPreference) -> u32 {
     let low_power = power == wgpu::PowerPreference::LowPower;
     match class {
         AdapterClass::Discrete if low_power => 1,
@@ -260,48 +261,16 @@ pub fn rank(class: AdapterClass, power: wgpu::PowerPreference) -> u8 {
     }
 }
 
-/// The automatic choice among the usable adapters.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Choice {
-    pub index: usize,
-    /// A name was asked for and no usable adapter matched it.
-    pub unmatched_request: bool,
-}
-
-/// The best usable adapter that `request` names, one whose whole entry it is first, else the best usable one;
-/// the first listed wins a tie.
+/// The best usable adapter `request` names, else the best usable one ([`adapter_list::choose`]).
 pub fn choose(
     adapters: &[wgpu::AdapterInfo],
     usable: &[bool],
     request: &AdapterRequest,
 ) -> Option<Choice> {
-    let entries: Vec<String> = entry_labels(adapters)
-        .iter()
-        .map(|entry| entry.to_lowercase())
-        .collect();
-    let best = |matches: &dyn Fn(&str) -> bool| {
-        adapters
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| usable.get(*index).copied().unwrap_or(false))
-            .filter(|(index, _)| matches(&entries[*index]))
-            .min_by_key(|(_, info)| rank(classify(info, None), request.power))
-            .map(|(index, _)| index)
-    };
-    if let Some(name) = request.name.as_deref() {
-        let wanted = name.trim().to_lowercase();
-        let whole = best(&|entry| entry == wanted);
-        if let Some(index) = whole.or_else(|| best(&|entry| entry.contains(&wanted))) {
-            return Some(Choice {
-                index,
-                unmatched_request: false,
-            });
-        }
-    }
-    best(&|_| true).map(|index| Choice {
-        index,
-        unmatched_request: request.name.is_some(),
-    })
+    adapter_list::choose(
+        &listed(adapters, usable, request.power),
+        request.name.as_deref(),
+    )
 }
 
 /// The command line without its `--adapter` (spaced or with `=`), and that adapter; from a `--` on, all is positional.
@@ -489,7 +458,8 @@ mod tests {
             choice,
             Choice {
                 index: 2,
-                unmatched_request: false
+                unmatched_request: false,
+                stand_in: false
             }
         );
         let low = AdapterRequest {
@@ -534,7 +504,8 @@ mod tests {
             missing,
             Choice {
                 index: 2,
-                unmatched_request: true
+                unmatched_request: true,
+                stand_in: false
             }
         );
         let unusable = [true, true, false, true, false];
@@ -543,7 +514,8 @@ mod tests {
             nvidia,
             Choice {
                 index: 1,
-                unmatched_request: true
+                unmatched_request: true,
+                stand_in: false
             }
         );
     }
@@ -637,49 +609,45 @@ mod tests {
         assert_eq!((none, rest.len()), (None, 2));
     }
 
-    /// Two identical GPUs on one backend: the list and a relaunch tell them apart by their order.
+    /// Two identical GPUs, whose order the driver changes before the restart; Direct3D 12 lists one as another entry.
     #[test]
-    fn twin_adapters_are_numbered_and_a_relaunch_finds_the_one_it_named() {
+    fn a_relaunch_on_a_twin_finds_the_card_wgpu_gives_the_same_pci_bus_id() {
         use wgpu::{Backend as B, DeviceType as T};
-        let twin = "NVIDIA GeForce RTX 4090";
-        let adapters = vec![
-            adapter("Intel(R) UHD Graphics", T::IntegratedGpu, B::Vulkan),
-            adapter(twin, T::DiscreteGpu, B::Vulkan),
-            adapter(twin, T::DiscreteGpu, B::Vulkan),
-            adapter(twin, T::DiscreteGpu, B::Dx12),
+        let card = |backend, id: &str| {
+            let mut info = adapter("NVIDIA GeForce RTX 4090", T::DiscreteGpu, backend);
+            info.device_pci_bus_id = id.to_owned();
+            info
+        };
+        let mut adapters = vec![
+            card(B::Vulkan, "0000:01:00.0"),
+            card(B::Vulkan, "0000:41:00.0"),
+            card(B::Dx12, "0000:01:00.0"),
         ];
-        let entries = entry_labels(&adapters);
+        let rows = adapter_rows(&adapters);
+        let entries: Vec<&str> = rows.iter().map(|row| row.entry.as_str()).collect();
         assert_eq!(
             entries,
             [
-                "Intel(R) UHD Graphics (Vulkan)",
                 "NVIDIA GeForce RTX 4090 (Vulkan) #1",
                 "NVIDIA GeForce RTX 4090 (Vulkan) #2",
                 "NVIDIA GeForce RTX 4090 (Direct3D 12)",
             ]
         );
-        let all = [true; 4];
-        for (row, entry) in entries.iter().enumerate() {
-            let choice = choose(&adapters, &all, &named(entry)).expect("a choice");
-            assert_eq!(choice.index, row, "{entry}");
-        }
+        adapters.swap(0, 1);
+        let args = relaunch_args(&["--adapter=uhd".to_owned()], &rows[1].saved);
         assert_eq!(
-            choose(&adapters, &all, &named("rtx 4090 (vulkan)")).map(|c| c.index),
-            Some(1),
-            "a part of both twins takes the first"
+            args,
+            [
+                "--adapter",
+                "NVIDIA GeForce RTX 4090 (Vulkan) [0000:41:00.0]"
+            ]
         );
-    }
-
-    /// A relaunch names a whole entry, which another adapter's label may contain and the ranking prefer.
-    #[test]
-    fn a_whole_entry_goes_before_a_better_adapter_whose_label_contains_it() {
-        use wgpu::{Backend as B, DeviceType as T};
-        let adapters = vec![
-            adapter("AMD Radeon Graphics", T::DiscreteGpu, B::Vulkan),
-            adapter("Radeon Graphics", T::IntegratedGpu, B::Vulkan),
-        ];
-        let pick = |name: &str| choose(&adapters, &[true; 2], &named(name)).map(|c| c.index);
-        assert_eq!(pick("Radeon Graphics (Vulkan)"), Some(1), "the whole entry");
-        assert_eq!(pick("radeon graphics"), Some(0), "a part of both ranks");
+        let request = AdapterRequest::default().with_name(split_adapter_arg(&args).0);
+        let choice = choose(&adapters, &[true; 3], &request).expect("a choice");
+        assert_eq!(
+            adapters[choice.index].device_pci_bus_id, "0000:41:00.0",
+            "the card the user picked, now listed first"
+        );
+        assert!(!choice.unmatched_request && !choice.stand_in);
     }
 }

@@ -133,7 +133,7 @@ impl ForwardRenderer {
                 ..*light
             })
             .collect();
-        let edited = &self.edited;
+        let edited = &self.aids.edited;
         edited.applied.apply_lights(&edited.editable, &mut placed);
         let (packed, count) = pack_punctual_lights(&placed);
         let moved = packed != self.lights.punctual;
@@ -208,7 +208,7 @@ impl ForwardRenderer {
                 continue;
             };
             // The device's binding limit may have clamped the buffer below the skin's joint count.
-            let capacity = (prim.joint_buffer.size() / JOINT_MATRIX_BYTES) as usize;
+            let capacity = (prim.skinning.matrices.size() / JOINT_MATRIX_BYTES) as usize;
             let matrices: Vec<[[f32; 4]; 4]> = joints
                 .iter()
                 .take(capacity)
@@ -216,12 +216,12 @@ impl ForwardRenderer {
                 .collect();
             if !matrices.is_empty() {
                 gpu.queue
-                    .write_buffer(&prim.joint_buffer, 0, bytemuck::cast_slice(&matrices));
+                    .write_buffer(&prim.skinning.matrices, 0, bytemuck::cast_slice(&matrices));
             }
         }
     }
 
-    /// Re-blends and re-uploads the vertex buffer of every morphed primitive whose weights moved.
+    /// Re-blends and re-uploads the vertices of every morphed primitive whose weights moved.
     pub(super) fn apply_morph_targets(&mut self, gpu: &GpuContext) {
         for prim in &mut self.primitives {
             if !prim.morph_dirty || prim.base_vertices.is_empty() {
@@ -232,8 +232,7 @@ impl ForwardRenderer {
                 &prim.morph_targets,
                 &prim.morph_weights,
             );
-            gpu.queue
-                .write_buffer(&prim.vertex_buffer, 0, bytemuck::cast_slice(&blended));
+            prim.streams.write(&gpu.queue, &blended);
             prim.morph_dirty = false;
         }
     }

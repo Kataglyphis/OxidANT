@@ -17,6 +17,7 @@
 )]
 
 pub mod adapter_class;
+pub mod adapter_list;
 pub mod atmosphere;
 pub mod cascades;
 pub mod clouds;

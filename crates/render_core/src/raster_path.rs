@@ -22,3 +22,16 @@ impl RasterPath {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_paths_carry_the_cpp_editors_names() {
+        assert_eq!(
+            RasterPath::ALL.map(RasterPath::label),
+            ["Forward", "Deferred"]
+        );
+    }
+}

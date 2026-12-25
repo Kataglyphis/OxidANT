@@ -1,21 +1,16 @@
+__exported import bvh_walk;
 import gltf_material;
 import vertex_pose;
 
-// The tracer's scene and its two-level BVH traversal for compute kernels; render::tracer documents the layout.
+// The tracer's scene and bvh_walk's traversal over it for compute kernels; render::tracer documents the layout.
 
-// render::tracer::query::STACK_SIZE: a top-level path (32) and a bottom-level path (64) below it.
-static const uint TRACE_STACK_SIZE = 96;
 static const uint INSTANCE_STRIDE = 7;
 static const uint MATERIAL_STRIDE = 17;
-static const uint TRACE_NO_HIT = 0xFFFFFFFFu;
 static const uint TRACE_NO_LAYER = 0xFFFFu;
 static const uint TRIANGLE_MASKED = 0x80000000u;
 static const uint TRIANGLE_MATERIAL = 0x00FFFFFFu;
 static const uint INSTANCE_MIRRORED = 1u;
 static const uint INSTANCE_WINDING_UNSURE = 2u;
-static const float TRACE_FAR = 3.0e38;
-// PBRT's 1 + 2 gamma(3): rounding must not miss a box a triangle lies flat in.
-static const float TRACE_EXIT_SCALE = 1.00000036;
 
 static const uint SLOT_BASE_COLOR = 0u;
 static const uint SLOT_METALLIC_ROUGHNESS = 1u;
@@ -55,31 +50,6 @@ struct TraceSceneInfo
 [vk::binding(8, 1)] SamplerState tracerNearestSampler;
 [vk::binding(9, 1)] StructuredBuffer<float4> tracerNodeMax;
 [vk::binding(10, 1)] StructuredBuffer<uint4> tracerVertexExtras;
-
-struct TraceRay
-{
-    float3 origin;
-    float tmin;
-    float3 direction;
-    float tmax;
-};
-
-// instance is TRACE_NO_HIT on a miss; barycentrics weigh vertices 1 and 2.
-struct TraceHit
-{
-    float t;
-    uint instance;
-    uint triangle;
-    float2 barycentrics;
-};
-
-struct BvhNode
-{
-    float3 lo;
-    uint first;
-    float3 hi;
-    uint count;
-};
 
 struct TraceInstance
 {
@@ -239,56 +209,6 @@ float3 transform_normal(float4 world_to_object[3], float3 n)
     return world_to_object[0].xyz * n.x + world_to_object[1].xyz * n.y + world_to_object[2].xyz * n.z;
 }
 
-float nudge(float c)
-{
-    return abs(c) > 1e-30 ? c : (c < 0.0 ? -1e-30 : 1e-30);
-}
-
-// A zero component would make the slab test compute 0 * inf.
-float3 safe_inverse(float3 d)
-{
-    return float3(1.0 / nudge(d.x), 1.0 / nudge(d.y), 1.0 / nudge(d.z));
-}
-
-float box_entry(BvhNode node, float3 origin, float3 inv, float tmin, float tmax)
-{
-    float3 t0 = (node.lo - origin) * inv;
-    float3 t1 = (node.hi - origin) * inv;
-    float3 lo = min(t0, t1);
-    float3 hi = max(t0, t1);
-    float enter = max(max(lo.x, lo.y), max(lo.z, tmin));
-    float exit = min(min(hi.x, hi.y), min(hi.z, tmax)) * TRACE_EXIT_SCALE;
-    return enter <= exit ? enter : TRACE_FAR;
-}
-
-// Möller-Trumbore, two-sided: x the distance (negative on a miss), yz the barycentrics of vertices 1 and 2.
-float3 intersect_triangle(float3 o, float3 d, float3 p0, float3 p1, float3 p2)
-{
-    float3 e1 = p1 - p0;
-    float3 e2 = p2 - p0;
-    float3 p = cross(d, e2);
-    float det = dot(e1, p);
-    float3 miss = float3(-1.0, 0.0, 0.0);
-    if (det == 0.0)
-        return miss;
-    float inv = 1.0 / det;
-    float3 s = o - p0;
-    float u = dot(s, p) * inv;
-    if (u < 0.0 || u > 1.0)
-        return miss;
-    float3 q = cross(s, e1);
-    float v = dot(d, q) * inv;
-    if (v < 0.0 || u + v > 1.0)
-        return miss;
-    return float3(dot(e2, q) * inv, u, v);
-}
-
-// Ties go to the lower instance, then triangle, so every visiting order commits the same hit.
-bool trace_closer(float t, uint instance, uint triangle, TraceHit best)
-{
-    return t < best.t || (t == best.t && (instance < best.instance || (instance == best.instance && triangle < best.triangle)));
-}
-
 uint material_layer(TraceMaterial m, uint slot)
 {
     uint word = slot < 2u ? m.layers.x : (slot < 4u ? m.layers.y : m.layers.z);
@@ -351,118 +271,54 @@ bool hit_masked_out(uint4 tri, float2 barycentrics)
     return alpha_masked_out(mode, alpha, m.alpha_cutoff);
 }
 
-TraceHit trace_miss(float tmax)
+// The one node buffer holds every mesh's tree and the top level behind them.
+struct TracerBvh : IBvhScene
 {
-    TraceHit hit;
-    hit.t = tmax;
-    hit.instance = TRACE_NO_HIT;
-    hit.triangle = 0u;
-    hit.barycentrics = float2(0.0, 0.0);
-    return hit;
-}
-
-// Both queries in one loop over one stack: a top-level leaf enters its instance's mesh, and the mesh's floor on the stack leaves it.
-TraceHit trace_scene(TraceRay ray, bool any_hit)
-{
-    TraceHit best = trace_miss(ray.tmax);
-    if (tracerInfo.instance_count == 0u)
-        return best;
-    float3 origin = ray.origin;
-    float3 direction = ray.direction;
-    float3 inv = safe_inverse(direction);
-    uint stack[TRACE_STACK_SIZE];
-    uint sp = 0u;
-    uint blas_floor = TRACE_NO_HIT;
-    uint instance = 0u;
-    BvhNode node = load_node(tracerInfo.tlas_root);
-    bool live = box_entry(node, origin, inv, ray.tmin, best.t) < TRACE_FAR;
-    while (live)
+    uint top_root()
     {
-        if (node.count == 0u)
-        {
-            BvhNode a = load_node(node.first);
-            BvhNode b = load_node(node.first + 1u);
-            float ta = box_entry(a, origin, inv, ray.tmin, best.t);
-            float tb = box_entry(b, origin, inv, ray.tmin, best.t);
-            bool flip = tb < ta;
-            float t_near = flip ? tb : ta;
-            float t_far = flip ? ta : tb;
-            if (t_near < TRACE_FAR)
-            {
-                if (t_far < TRACE_FAR && sp < TRACE_STACK_SIZE)
-                {
-                    stack[sp] = flip ? node.first : node.first + 1u;
-                    sp++;
-                }
-                node = flip ? b : a;
-                continue;
-            }
-        }
-        else if (blas_floor == TRACE_NO_HIT)
-        {
-            instance = node.first;
-            TraceInstance inst = load_instance(instance);
-            origin = transform_point(inst.world_to_object, ray.origin);
-            direction = transform_vector(inst.world_to_object, ray.direction);
-            inv = safe_inverse(direction);
-            blas_floor = sp;
-            node = load_node(inst.blas_root);
-            if (box_entry(node, origin, inv, ray.tmin, best.t) < TRACE_FAR)
-                continue;
-        }
-        else
-        {
-            for (uint i = 0u; i < node.count; i++)
-            {
-                uint triangle = node.first + i;
-                uint4 tri = tracerTriangles[triangle];
-                float3 hit = intersect_triangle(origin, direction, trace_position(tri.x), trace_position(tri.y), trace_position(tri.z));
-                if (hit.x < ray.tmin || !trace_closer(hit.x, instance, triangle, best))
-                    continue;
-                if ((tri.w & TRIANGLE_MASKED) != 0u && hit_masked_out(tri, hit.yz))
-                    continue;
-                best.t = hit.x;
-                best.instance = instance;
-                best.triangle = triangle;
-                best.barycentrics = hit.yz;
-                if (any_hit)
-                    return best;
-            }
-        }
-        live = false;
-        while (true)
-        {
-            if (sp == blas_floor)
-            {
-                blas_floor = TRACE_NO_HIT;
-                origin = ray.origin;
-                direction = ray.direction;
-                inv = safe_inverse(direction);
-            }
-            if (sp == 0u)
-                break;
-            sp--;
-            node = load_node(stack[sp]);
-            if (box_entry(node, origin, inv, ray.tmin, best.t) < TRACE_FAR)
-            {
-                live = true;
-                break;
-            }
-        }
+        return tracerInfo.instance_count == 0u ? TRACE_NO_HIT : tracerInfo.tlas_root;
     }
-    return best;
-}
+    BvhNode node(uint index, bool in_mesh)
+    {
+        return load_node(index);
+    }
+    [mutating] BvhEntry enter(uint instance, TraceRay ray)
+    {
+        TraceInstance inst = load_instance(instance);
+        BvhEntry entry;
+        entry.origin = transform_point(inst.world_to_object, ray.origin);
+        entry.direction = transform_vector(inst.world_to_object, ray.direction);
+        entry.root = inst.blas_root;
+        return entry;
+    }
+    BvhCorners corners(uint triangle)
+    {
+        uint4 tri = tracerTriangles[triangle];
+        BvhCorners c;
+        c.p0 = trace_position(tri.x);
+        c.p1 = trace_position(tri.y);
+        c.p2 = trace_position(tri.z);
+        c.masked = (tri.w & TRIANGLE_MASKED) != 0u;
+        return c;
+    }
+    bool cut_out(uint triangle, float2 barycentrics)
+    {
+        return hit_masked_out(tracerTriangles[triangle], barycentrics);
+    }
+};
 
 // The closest hit in [tmin, tmax], MASK materials alpha-tested.
 TraceHit trace_closest(TraceRay ray)
 {
-    return trace_scene(ray, false);
+    TracerBvh scene;
+    return walk_bvh(scene, ray, false);
 }
 
 // Whether anything blocks [tmin, tmax]: the first accepted hit ends the search.
 bool trace_any(TraceRay ray)
 {
-    return trace_scene(ray, true).instance != TRACE_NO_HIT;
+    TracerBvh scene;
+    return walk_bvh(scene, ray, true).instance != TRACE_NO_HIT;
 }
 
 // The hit's world position, normals, tangent frame, UVs, colour and material; `hit` must not be a miss.

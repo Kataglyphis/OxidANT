@@ -150,6 +150,14 @@ impl FrameConfig {
             && self.clouds.is_some_and(|clouds| !clouds.half)
     }
 
+    /// The mean of a forward frame below the output's size reads each MSAA sample at its own place.
+    pub(super) fn keeps_samples(&self) -> bool {
+        self.temporal
+            && !self.mode.is_traced()
+            && self.path == RasterPath::Forward
+            && self.size != self.output_size
+    }
+
     /// What the exposure, bloom and the tonemap read: the scene's picture, or the mean it joined.
     fn picture(&self) -> Resource {
         if self.temporal {
@@ -377,6 +385,9 @@ fn temporal_row(config: &FrameConfig) -> Row {
     let mut reads = vec![HdrColor, Depth];
     if config.clouds.is_some() {
         reads.push(CloudColor);
+    }
+    if config.keeps_samples() {
+        reads.push(HdrMsaa);
     }
     let mut writes = vec![Smoothed, History];
     if config.motion {

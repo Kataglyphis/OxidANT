@@ -3,6 +3,7 @@ import fullscreen;
 import gbuffer;
 import gltf_material;
 import scene_depth;
+import skin_stream;
 import specular_aa;
 import vertex_pose;
 
@@ -129,34 +130,51 @@ struct DeferredUniforms
 };
 [vk::binding(18, 0)] ConstantBuffer<DeferredUniforms> deferredParams;
 [vk::binding(19, 0)] Texture2D<float4> gbufferDielectric;
+// Beside jointMatrices, past the deferred pass's bindings.
+[vk::binding(20, 0)] StructuredBuffer<SkinVertex> skinVertices;
 
+// Rust's `BaseVertex` in the C++ engine's order, then the instance; an attribute's number is its location in the WGSL.
 struct VsIn
 {
-    float3 position : POSITION;
-    float3 normal : NORMAL;
-    float2 uv : TEXCOORD0;
-    float4 tangent : TANGENT;
-    float4 joints : JOINTS;
-    float4 weights : WEIGHTS;
-    float4 color : COLOR;
-    float2 uv1 : TEXCOORD1;
-    float4 instance0 : INSTANCE0;
-    float4 instance1 : INSTANCE1;
-    float4 instance2 : INSTANCE2;
-    float4 instance3 : INSTANCE3;
+    float3 position : ATTRIBUTE0;
+    float3 normal : ATTRIBUTE1;
+    float4 color : ATTRIBUTE2;
+    float2 uv : ATTRIBUTE3;
+    float4 tangent : ATTRIBUTE4;
+    float2 uv1 : ATTRIBUTE5;
+    float4 instance0 : ATTRIBUTE6;
+    float4 instance1 : ATTRIBUTE7;
+    float4 instance2 : ATTRIBUTE8;
+    float4 instance3 : ATTRIBUTE9;
 };
 
-float4x4 instance_matrix(VsIn In)
+// All that an opaque caster's stream holds, Rust's `PositionVertex`, then the instance.
+struct VsPositionIn
 {
-    // Instance attributes are columns, while the Slang constructor takes rows.
-    return transpose(float4x4(In.instance0, In.instance1, In.instance2, In.instance3));
+    float3 position : ATTRIBUTE0;
+    float4 instance0 : ATTRIBUTE6;
+    float4 instance1 : ATTRIBUTE7;
+    float4 instance2 : ATTRIBUTE8;
+    float4 instance3 : ATTRIBUTE9;
+};
+
+// Instance attributes are columns, while the Slang constructor takes rows.
+float4x4 instance_matrix(float4 column0, float4 column1, float4 column2, float4 column3)
+{
+    return transpose(float4x4(column0, column1, column2, column3));
 }
 
-float4x4 skin_matrix(VsIn In)
+float4x4 skin_matrix(SkinVertex skin)
 {
-    if (!is_weighted(In.weights)) return prim.model;
-    uint4 j = uint4(In.joints);
-    return blend_joints(jointMatrices[j.x], jointMatrices[j.y], jointMatrices[j.z], jointMatrices[j.w], In.weights);
+    if (!is_weighted(skin.weights)) return prim.model;
+    uint4 j = uint4(skin.joints);
+    return blend_joints(jointMatrices[j.x], jointMatrices[j.y], jointMatrices[j.z], jointMatrices[j.w], skin.weights);
+}
+
+// Where the passes that shade nothing need a vertex.
+float4 world_position(float3 position, uint vertex, float4x4 instance)
+{
+    return mul(mul(instance, skin_matrix(skin_of(skinVertices, vertex))), float4(position, 1.0));
 }
 
 struct VsOut
@@ -172,20 +190,22 @@ struct VsOut
 };
 
 [shader("vertex")]
-VsOut vs_main(VsIn In)
+VsOut vs_main(VsIn In, uint vertex : SV_VertexID)
 {
     VsOut o;
-    float4x4 model = mul(instance_matrix(In), skin_matrix(In));
+    SkinVertex skin = skin_of(skinVertices, vertex);
+    float4x4 instance = instance_matrix(In.instance0, In.instance1, In.instance2, In.instance3);
+    float4x4 model = mul(instance, skin_matrix(skin));
     float4 worldPos = mul(model, float4(In.position, 1.0));
     o.svPosition = mul(frame.view_proj, worldPos);
-    if (is_weighted(In.weights))
+    if (is_weighted(skin.weights))
     {
         o.worldNormal = posed_normal((float3x3)model, In.normal);
     }
     else
     {
         float3 nModel = mul(prim.normal_matrix, float4(In.normal, 0.0)).xyz;
-        o.worldNormal = posed_normal((float3x3)instance_matrix(In), nModel);
+        o.worldNormal = posed_normal((float3x3)instance, nModel);
     }
     o.worldTangent = posed_tangent((float3x3)model, In.tangent);
     o.uv = In.uv;
@@ -198,10 +218,10 @@ VsOut vs_main(VsIn In)
 
 // A wireframe's edge, where vs_main puts it; the faces are drawn with a depth bias, so they do not hide it.
 [shader("vertex")]
-float4 vs_wire(VsIn In) : SV_Position
+float4 vs_wire(VsPositionIn In, uint vertex : SV_VertexID) : SV_Position
 {
-    float4 world = mul(mul(instance_matrix(In), skin_matrix(In)), float4(In.position, 1.0));
-    return mul(frame.view_proj, world);
+    float4x4 instance = instance_matrix(In.instance0, In.instance1, In.instance2, In.instance3);
+    return mul(frame.view_proj, world_position(In.position, vertex, instance));
 }
 
 [shader("fragment")]
@@ -211,10 +231,10 @@ float4 fs_wire() : SV_Target
 }
 
 [shader("vertex")]
-float4 vs_shadow(VsIn In) : SV_Position
+float4 vs_shadow(VsPositionIn In, uint vertex : SV_VertexID) : SV_Position
 {
-    float4 world = mul(mul(instance_matrix(In), skin_matrix(In)), float4(In.position, 1.0));
-    return mul(shadow_view_proj(), world);
+    float4x4 instance = instance_matrix(In.instance0, In.instance1, In.instance2, In.instance3);
+    return mul(shadow_view_proj(), world_position(In.position, vertex, instance));
 }
 
 struct VsShadowMaskedOut
@@ -225,11 +245,11 @@ struct VsShadowMaskedOut
 };
 
 [shader("vertex")]
-VsShadowMaskedOut vs_shadow_masked(VsIn In)
+VsShadowMaskedOut vs_shadow_masked(VsIn In, uint vertex : SV_VertexID)
 {
     VsShadowMaskedOut o;
-    float4 world = mul(mul(instance_matrix(In), skin_matrix(In)), float4(In.position, 1.0));
-    o.pos = mul(shadow_view_proj(), world);
+    float4x4 instance = instance_matrix(In.instance0, In.instance1, In.instance2, In.instance3);
+    o.pos = mul(shadow_view_proj(), world_position(In.position, vertex, instance));
     o.uv = base_color_uv_select(In.uv, In.uv1);
     o.alpha = In.color.a;
     return o;

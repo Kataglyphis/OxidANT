@@ -24,23 +24,35 @@ struct TemporalUniforms {
 /// The resolve of the scene alone and of the scene under its clouds, from one WGSL module; a shader reload builds them
 /// inside its error scope.
 pub struct TemporalPipelines {
+    pixels: Pair,
+    /// They read the MSAA samples of a scene below the output's size one by one.
+    samples: Pair,
+}
+
+struct Pair {
     scene: wgpu::RenderPipeline,
     clouds: wgpu::RenderPipeline,
 }
 
 impl TemporalPipelines {
-    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, wgsl: &str) -> Self {
+    fn new(device: &wgpu::Device, layouts: &Layouts, wgsl: &str) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("temporal_shader"),
             source: wgpu::ShaderSource::Wgsl(wgsl.into()),
         });
-        let layout = pipeline_desc::single_layout(device, "temporal_pipeline_layout", layout);
-        let make = |entry: &str, label: &str| {
+        let pixels =
+            pipeline_desc::single_layout(device, "temporal_pipeline_layout", &layouts.frame);
+        let samples = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("temporal_samples_pipeline_layout"),
+            bind_group_layouts: &[Some(&layouts.frame), Some(&layouts.samples)],
+            immediate_size: 0,
+        });
+        let make = |layout: &wgpu::PipelineLayout, entry: &str, label: &str| {
             pipeline_desc::create_fullscreen_pipeline(
                 device,
                 FullscreenPipeline {
                     label,
-                    layout: &layout,
+                    layout,
                     module: &shader,
                     vs_entry: "vs_main",
                     fs_entry: entry,
@@ -50,8 +62,18 @@ impl TemporalPipelines {
             )
         };
         Self {
-            scene: make("fs_main", "temporal_pipeline"),
-            clouds: make("fs_clouds", "temporal_clouds_pipeline"),
+            pixels: Pair {
+                scene: make(&pixels, "fs_main", "temporal_pipeline"),
+                clouds: make(&pixels, "fs_clouds", "temporal_clouds_pipeline"),
+            },
+            samples: Pair {
+                scene: make(&samples, "fs_samples", "temporal_samples_pipeline"),
+                clouds: make(
+                    &samples,
+                    "fs_clouds_samples",
+                    "temporal_clouds_samples_pipeline",
+                ),
+            },
         }
     }
 }
@@ -60,6 +82,8 @@ impl TemporalPipelines {
 #[derive(Clone, Copy)]
 pub struct TemporalTargets<'a> {
     pub scene: &'a wgpu::TextureView,
+    /// The scene's MSAA samples, on a frame whose mean reads them.
+    pub samples: Option<&'a wgpu::TextureView>,
     pub depth: &'a wgpu::TextureView,
     /// The clouds over the scene, or any texture on a frame without them.
     pub clouds: &'a wgpu::TextureView,
@@ -74,11 +98,18 @@ pub struct TemporalTargets<'a> {
 struct Bound {
     resolved: (wgpu::Texture, wgpu::TextureView),
     bind_group: wgpu::BindGroup,
+    samples: Option<wgpu::BindGroup>,
+}
+
+/// Group 0: what every resolve reads; group 1: the MSAA samples.
+struct Layouts {
+    frame: wgpu::BindGroupLayout,
+    samples: wgpu::BindGroupLayout,
 }
 
 pub struct TemporalPass {
     pipelines: TemporalPipelines,
-    bind_group_layout: wgpu::BindGroupLayout,
+    layouts: Layouts,
     uniform_buffer: wgpu::Buffer,
     /// The last resolved picture, and in alpha the frames each pixel's mean spans; kept while the size holds.
     history: Option<wgpu::Texture>,
@@ -89,7 +120,7 @@ impl TemporalPass {
     pub fn new(gpu: &GpuContext) -> Self {
         let device = &gpu.device;
         let fragment = wgpu::ShaderStages::FRAGMENT;
-        let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let frame = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("temporal_bind_group_layout"),
             entries: &[
                 bind_layout::texture_2d(0, fragment, true),
@@ -107,15 +138,26 @@ impl TemporalPass {
                 bind_layout::texture_2d(6, fragment, true),
             ],
         });
+        let samples = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("temporal_samples_bind_group_layout"),
+            entries: &[bind_layout::texture(
+                0,
+                fragment,
+                wgpu::TextureSampleType::Float { filterable: false },
+                wgpu::TextureViewDimension::D2,
+                true,
+            )],
+        });
+        let layouts = Layouts { frame, samples };
         let shipped = include_str!("../shaders/taa.wgsl");
         Self {
-            pipelines: TemporalPipelines::new(device, &bind_group_layout, shipped),
+            pipelines: TemporalPipelines::new(device, &layouts, shipped),
             uniform_buffer: buffer_desc::uniform(
                 device,
                 "temporal_uniforms",
                 std::mem::size_of::<TemporalUniforms>() as wgpu::BufferAddress,
             ),
-            bind_group_layout,
+            layouts,
             history: None,
             bound: None,
         }
@@ -123,7 +165,7 @@ impl TemporalPass {
 
     /// The pipelines `wgsl` builds against this pass's layout, for [`Self::replace_pipelines`].
     pub fn compile(&self, device: &wgpu::Device, wgsl: &str) -> TemporalPipelines {
-        TemporalPipelines::new(device, &self.bind_group_layout, wgsl)
+        TemporalPipelines::new(device, &self.layouts, wgsl)
     }
 
     /// Swaps in a reload's pipelines; the history and the bind group stay.
@@ -164,6 +206,16 @@ impl TemporalPass {
         self.bound = Some(Bound {
             resolved: (texture.clone(), view.clone()),
             bind_group: self.bind_group(device, &targets, &last),
+            samples: targets.samples.map(|view| {
+                device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("temporal_samples_bind_group"),
+                    layout: &self.layouts.samples,
+                    entries: &[wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(view),
+                    }],
+                })
+            }),
         });
         self.history = Some(history);
     }
@@ -189,7 +241,7 @@ impl TemporalPass {
             .collect();
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("temporal_bind_group"),
-            layout: &self.bind_group_layout,
+            layout: &self.layouts.frame,
             entries: &entries,
         })
     }
@@ -237,11 +289,13 @@ impl TemporalPass {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(if clouds {
-            &self.pipelines.clouds
+        let pair = if let Some(samples) = &bound.samples {
+            pass.set_bind_group(1, samples, &[]);
+            &self.pipelines.samples
         } else {
-            &self.pipelines.scene
-        });
+            &self.pipelines.pixels
+        };
+        pass.set_pipeline(if clouds { &pair.clouds } else { &pair.scene });
         pass.set_bind_group(0, &bound.bind_group, &[]);
         pass.draw(0..3, 0..1);
         drop(pass);

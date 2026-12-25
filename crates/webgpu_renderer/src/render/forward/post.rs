@@ -78,6 +78,9 @@ impl ForwardRenderer {
             .zip(targets.get(Resource::Smoothed));
         let temporal = resolved.map(|resolved| TemporalTargets {
             scene: targets.view(Resource::HdrColor),
+            samples: targets
+                .get(Resource::HdrMsaa)
+                .filter(|_| targets.keeps_samples),
             depth: targets.view(Resource::Depth),
             clouds,
             motion: targets.get(Resource::Motion).unwrap_or(&post.no_bloom),

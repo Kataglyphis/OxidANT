@@ -15,6 +15,7 @@ struct MovedEdge : ITemporalTexels
     int2 size;
     float spanned;
     float2 motion_near;
+    int per_pixel;
 
     float3 shade(int2 texel, int at)
     {
@@ -29,6 +30,17 @@ struct MovedEdge : ITemporalTexels
     float depth(int2 texel)
     {
         return texel.x < edge ? depths.x : depths.y;
+    }
+
+    int samples()
+    {
+        return per_pixel;
+    }
+
+    // In the edge's column each sample is a sixteenth brighter than the last, so that one read at another's place shows.
+    float3 sampled(int2 texel, int index)
+    {
+        return shade(texel, edge) * (texel.x == edge ? 1.0 + 0.0625 * float(index) : 1.0);
     }
 
     float2 motion(int2 texel)
@@ -94,6 +106,7 @@ void temporal_test_main(uint3 tid : SV_DispatchThreadID)
     float drawn = inputs.f32();
     int2 larger = pair_input(inputs);
     int2 target = pair_input(inputs);
+    picture.per_pixel = inputs.i32();
 
     VectorOutputs outputs = vector_outputs(tid.x);
     outputs.put(temporal_shown(radiance, frame.exposure));
@@ -112,6 +125,7 @@ void temporal_test_main(uint3 tid : SV_DispatchThreadID)
     int2 nearest = temporal_nearest(target, larger, picture.size, frame.jitter);
     outputs.put(uint(nearest.x));
     outputs.put(uint(nearest.y));
+    outputs.put(temporal_sample_place(target.x & 3, picture.per_pixel));
     outputs.put(temporal_reading(picture, target, larger, picture.size, nearest, frame));
     outputs.put(temporal_resolve(picture, target, larger, picture.size, frame));
 }

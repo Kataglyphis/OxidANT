@@ -5,10 +5,10 @@ use kataglyphis_assets::edits::SceneEdits;
 use kataglyphis_assets::skin::RestWinding;
 use wgpu::util::DeviceExt as _;
 
-use super::animate::JOINT_MATRIX_BYTES;
 use super::edits::EditedScene;
 use super::primitive::{is_mirrored, GpuPrimitive, LodLevel, PrimMaterial, PrimUniforms};
 use super::streaming::MaterialTextures;
+use super::streams::{levels_that_fit, Skinning, VertexStreams};
 use super::{ForwardRenderer, MAX_PUNCTUAL_LIGHTS};
 use crate::context::GpuContext;
 use crate::render::bounds::{
@@ -19,6 +19,7 @@ use crate::render::lights::pack_punctual_lights;
 use crate::render::model_transform::ModelTransform;
 use crate::render::playback::Playback;
 use crate::render::texture::create_material_texture;
+use crate::scene::lod::Lod;
 use crate::scene::{AlphaMode, CpuMaterial, CpuPrimitive, CpuScene, CpuTexture, InstanceRaw};
 
 /// Copied out once if the wireframe is chosen, as nothing keeps a mesh's indices on the CPU.
@@ -79,29 +80,17 @@ impl MaterialSlots {
     }
 }
 
-/// The vertex, index and uniform buffers every primitive owns.
+/// The buffers every primitive owns, whatever its mesh has.
 struct PrimitiveBuffers {
-    vertex: wgpu::Buffer,
+    streams: VertexStreams,
     index: wgpu::Buffer,
     uniform: wgpu::Buffer,
 }
 
 impl PrimitiveBuffers {
-    fn new(device: &wgpu::Device, prim: &CpuPrimitive, i: usize) -> Self {
-        // Morphed vertex buffers are re-uploaded per frame, so they need COPY_DST.
-        let has_morph = !prim.morph_targets.is_empty();
-        let vertex_usage = if has_morph {
-            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST
-        } else {
-            wgpu::BufferUsages::VERTEX
-        };
+    fn new(device: &wgpu::Device, prim: &CpuPrimitive, levels: &[Lod], i: usize) -> Self {
         Self {
-            vertex: init_buffer(
-                device,
-                &format!("vertices_{i}"),
-                &non_empty_contents(&prim.vertices),
-                vertex_usage,
-            ),
+            streams: VertexStreams::new(device, prim, levels, i),
             index: init_buffer(
                 device,
                 &format!("indices_{i}"),
@@ -128,7 +117,7 @@ struct PrimitiveBindGroups {
 /// Everything `upload_primitive` created, for `assemble_primitive` to move into place.
 struct PrimitiveParts {
     buffers: PrimitiveBuffers,
-    joint_buffer: wgpu::Buffer,
+    skinning: Skinning,
     instance_buffer: wgpu::Buffer,
     groups: PrimitiveBindGroups,
     slots: MaterialSlots,
@@ -155,7 +144,7 @@ impl ForwardRenderer {
         self.placed_root = Mat4::IDENTITY;
         self.playback = Playback::default();
         self.scene_edits = SceneEdits::default();
-        self.edited = EditedScene::as_loaded(scene);
+        self.aids.edited = EditedScene::as_loaded(scene);
         let (packed, count) = pack_punctual_lights(&scene.lights);
         self.lights.punctual = packed;
         self.lights.punctual_count = count;
@@ -174,13 +163,13 @@ impl ForwardRenderer {
     pub(super) fn upload_primitive(
         &self,
         gpu: &GpuContext,
-        scene: &CpuScene,
         i: usize,
         prim: &CpuPrimitive,
         textures: &mut MaterialTextures,
     ) -> GpuPrimitive {
         let device = &gpu.device;
-        let buffers = PrimitiveBuffers::new(device, prim, i);
+        let levels = self.simplified_levels(device, prim);
+        let buffers = PrimitiveBuffers::new(device, prim, &levels, i);
         let joints = self.animation.joints_of(prim.skin_index);
         let pose_bounds = PoseBounds::new(&prim.vertices, &prim.morph_targets, joints.is_some());
         let rest_winding = RestWinding::new(&prim.vertices, prim.transform, joints);
@@ -191,13 +180,16 @@ impl ForwardRenderer {
         );
         let slots =
             textures.material_slots(gpu, &self.materials, (prim, i), &self.texture_streaming);
-        let joint_buffer = create_joint_buffer(device, scene, prim, i);
+        let skinning = joints.map_or_else(
+            || self.unskinned.clone(),
+            |joints| Skinning::new(device, &self.post.motion, (prim, &levels, i), joints.len()),
+        );
         let groups = self.create_primitive_bind_groups(
             device,
             i,
             &prim.material,
             &buffers.uniform,
-            &joint_buffer,
+            &skinning,
             &slots,
         );
         let instance_buffer = init_buffer(
@@ -206,12 +198,12 @@ impl ForwardRenderer {
             bytemuck::bytes_of(&InstanceRaw::IDENTITY),
             wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         );
-        let lod = self.upload_lod_chain(device, prim, i);
+        let lod = upload_lod_indices(device, prim.vertices.len(), &levels, i);
         assemble_primitive(
             prim,
             PrimitiveParts {
                 buffers,
-                joint_buffer,
+                skinning,
                 instance_buffer,
                 groups,
                 slots,
@@ -234,7 +226,7 @@ impl ForwardRenderer {
                     device,
                     i,
                     &prim.uniform_buffer,
-                    &prim.joint_buffer,
+                    &prim.skinning,
                     &prim.material_slots,
                 )
             })
@@ -251,10 +243,11 @@ impl ForwardRenderer {
         i: usize,
         material: &CpuMaterial,
         uniform_buffer: &wgpu::Buffer,
-        joint_buffer: &wgpu::Buffer,
+        skinning: &Skinning,
         slots: &MaterialSlots,
     ) -> PrimitiveBindGroups {
-        let main = self.create_material_bind_group(device, i, uniform_buffer, joint_buffer, slots);
+        let main = self.create_material_bind_group(device, i, uniform_buffer, skinning, slots);
+        let [matrices, joints] = skinning.entries();
         let shadow = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(&format!("shadow_bind_group_{i}")),
             layout: &self.shadow.bind_group_layout,
@@ -263,22 +256,14 @@ impl ForwardRenderer {
                     binding: 0,
                     resource: uniform_buffer.as_entire_binding(),
                 },
-                wgpu::BindGroupEntry {
-                    binding: 13,
-                    resource: joint_buffer.as_entire_binding(),
-                },
+                matrices,
+                joints,
             ],
         });
         // Every MASK caster alpha-tests with slot 0's view, white when untextured: vertex alpha cuts too.
         let alpha_masked = matches!(material.alpha_mode, AlphaMode::Mask(_));
         let shadow_masked = if alpha_masked {
-            Some(self.create_masked_shadow_bind_group(
-                device,
-                i,
-                uniform_buffer,
-                joint_buffer,
-                slots,
-            ))
+            Some(self.create_masked_shadow_bind_group(device, i, uniform_buffer, skinning, slots))
         } else {
             None
         };
@@ -290,13 +275,13 @@ impl ForwardRenderer {
         }
     }
 
-    /// Uniforms, the shadow map and its comparison sampler, five material slots and the joints.
+    /// Uniforms, the shadow map and its comparison sampler, five material slots and the skin.
     pub(super) fn create_material_bind_group(
         &self,
         device: &wgpu::Device,
         i: usize,
         uniform_buffer: &wgpu::Buffer,
-        joint_buffer: &wgpu::Buffer,
+        skinning: &Skinning,
         slots: &MaterialSlots,
     ) -> wgpu::BindGroup {
         let mut bind_entries: Vec<wgpu::BindGroupEntry> = vec![
@@ -324,10 +309,7 @@ impl ForwardRenderer {
             });
         }
 
-        bind_entries.push(wgpu::BindGroupEntry {
-            binding: 13,
-            resource: joint_buffer.as_entire_binding(),
-        });
+        bind_entries.extend(skinning.entries());
 
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(&format!("bind_group_{i}")),
@@ -341,9 +323,10 @@ impl ForwardRenderer {
         device: &wgpu::Device,
         i: usize,
         uniform_buffer: &wgpu::Buffer,
-        joint_buffer: &wgpu::Buffer,
+        skinning: &Skinning,
         slots: &MaterialSlots,
     ) -> wgpu::BindGroup {
+        let [matrices, joints] = skinning.entries();
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(&format!("shadow_masked_bind_group_{i}")),
             layout: &self.shadow.masked_bind_group_layout,
@@ -360,57 +343,69 @@ impl ForwardRenderer {
                     binding: 4,
                     resource: wgpu::BindingResource::Sampler(&slots.samplers[0]),
                 },
-                wgpu::BindGroupEntry {
-                    binding: 13,
-                    resource: joint_buffer.as_entire_binding(),
-                },
+                matrices,
+                joints,
             ],
         })
     }
 
-    /// Simplified levels and their switch distances; both empty while LOD is off.
-    fn upload_lod_chain(
-        &self,
-        device: &wgpu::Device,
-        prim: &CpuPrimitive,
-        i: usize,
-    ) -> (Vec<LodLevel>, Vec<f32>) {
-        // Morphed primitives skip LOD: only `vertex_buffer` is re-blended, so levels would pop.
+    /// The levels `prim` is drawn at from afar, coarsest last; none while LOD is off.
+    fn simplified_levels(&self, device: &wgpu::Device, prim: &CpuPrimitive) -> Vec<Lod> {
+        // Morphed primitives skip LOD: only the full mesh is re-blended, so levels would pop.
         if !self.lod_enabled || !prim.morph_targets.is_empty() {
-            return (Vec::new(), Vec::new());
+            return Vec::new();
         }
-        let chain = crate::scene::lod::build_lod_chain_with(
+        let mut levels = crate::scene::lod::build_lod_chain_with(
             prim,
             &self.lod_switch_distances,
             // QEM's ratio is a triangle budget; clustering is a no-op on non-dense meshes.
             crate::scene::lod::Simplifier::Quadric,
         );
-        let mut levels = Vec::with_capacity(chain.len());
-        let mut distances = Vec::with_capacity(chain.len());
-        for (level, lod) in chain.iter().enumerate() {
-            // A level decimated to nothing ends the chain (wgpu rejects empty buffers).
-            if lod.primitive.indices.is_empty() || lod.primitive.vertices.is_empty() {
-                break;
-            }
-            levels.push(LodLevel {
-                vertex_buffer: init_buffer(
-                    device,
-                    &format!("vertices_{i}_lod_{level}"),
-                    bytemuck::cast_slice(&lod.primitive.vertices),
-                    wgpu::BufferUsages::VERTEX,
-                ),
+        // A level decimated to nothing ends the chain (wgpu rejects empty buffers).
+        let drawn = levels
+            .iter()
+            .map(|level| &level.primitive)
+            .take_while(|level| !level.indices.is_empty() && !level.vertices.is_empty())
+            .map(|level| level.vertices.len());
+        let limit = device.limits().max_buffer_size;
+        let kept = levels_that_fit(prim.vertices.len(), drawn.clone(), limit);
+        if kept < drawn.count() {
+            log::warn!(
+                "a simplified level is left out: a buffer of the device holds {limit} bytes"
+            );
+        }
+        levels.truncate(kept);
+        levels
+    }
+}
+
+/// Each level's indices, counted from the front of the primitive's `full` vertices, and its switch distance.
+fn upload_lod_indices(
+    device: &wgpu::Device,
+    full: usize,
+    levels: &[Lod],
+    i: usize,
+) -> (Vec<LodLevel>, Vec<f32>) {
+    let mut first = full as u32;
+    levels
+        .iter()
+        .enumerate()
+        .map(|(level, lod)| {
+            let mesh = &lod.primitive;
+            let indices: Vec<u32> = mesh.indices.iter().map(|index| first + index).collect();
+            first += mesh.vertices.len() as u32;
+            let uploaded = LodLevel {
                 index_buffer: init_buffer(
                     device,
                     &format!("indices_{i}_lod_{level}"),
-                    bytemuck::cast_slice(&lod.primitive.indices),
+                    bytemuck::cast_slice(&indices),
                     INDEX_USAGE,
                 ),
-                index_count: lod.primitive.indices.len() as u32,
-            });
-            distances.push(lod.min_distance);
-        }
-        (levels, distances)
-    }
+                index_count: indices.len() as u32,
+            };
+            (uploaded, lod.min_distance)
+        })
+        .unzip()
 }
 
 /// Moves the uploaded parts into a `GpuPrimitive` and derives its draw state from the material.
@@ -420,7 +415,8 @@ fn assemble_primitive(prim: &CpuPrimitive, parts: PrimitiveParts) -> GpuPrimitiv
     let (min, max) = parts.prim_bounds;
     let factors = PrimMaterial::from_cpu(material);
     GpuPrimitive {
-        vertex_buffer: parts.buffers.vertex,
+        streams: parts.buffers.streams,
+        skinning: parts.skinning,
         index_buffer: parts.buffers.index,
         index_count: prim.indices.len() as u32,
         uniform_buffer: parts.buffers.uniform,
@@ -450,7 +446,6 @@ fn assemble_primitive(prim: &CpuPrimitive, parts: PrimitiveParts) -> GpuPrimitiv
         aabb_max: max,
         node_index: prim.node_index,
         skin_index: prim.skin_index,
-        joint_buffer: parts.joint_buffer,
         pose_bounds: parts.pose_bounds,
         lod_levels: parts.lod.0,
         lod_min_distances: parts.lod.1,
@@ -466,34 +461,6 @@ fn assemble_primitive(prim: &CpuPrimitive, parts: PrimitiveParts) -> GpuPrimitiv
         morph_dirty: has_morph && prim.morph_weights.iter().any(|w| *w != 0.0),
         uniforms_dirty: true,
     }
-}
-
-/// Joint matrices: sized to the skin (identity when unskinned), within the device's binding limit.
-fn create_joint_buffer(
-    device: &wgpu::Device,
-    scene: &CpuScene,
-    prim: &CpuPrimitive,
-    i: usize,
-) -> wgpu::Buffer {
-    let skin_joints = prim
-        .skin_index
-        .and_then(|s| scene.skins.get(s))
-        .map_or(1, |s| s.joints.len());
-    let max_joints =
-        (device.limits().max_storage_buffer_binding_size / JOINT_MATRIX_BYTES) as usize;
-    if skin_joints > max_joints {
-        log::warn!(
-            "primitive {i}: its skin has {skin_joints} joints; the device binds {max_joints}"
-        );
-    }
-    let joint_count = skin_joints.clamp(1, max_joints);
-    let identity = vec![Mat4::IDENTITY.to_cols_array_2d(); joint_count];
-    init_buffer(
-        device,
-        &format!("joints_{i}"),
-        bytemuck::cast_slice(&identity),
-        wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-    )
 }
 
 /// `items` as bytes, or one zeroed item: wgpu panics slicing an empty buffer, and draws use the real count.

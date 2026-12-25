@@ -15,7 +15,7 @@ struct Kernel {
     slang: &'static str,
 }
 
-const KERNELS: [Kernel; 42] = [
+const KERNELS: [Kernel; 45] = [
     Kernel {
         module: "brdf",
         vectors: include_str!("../../../shaders/tests/vectors/brdf.json"),
@@ -267,6 +267,24 @@ const KERNELS: [Kernel; 42] = [
         vectors: include_str!("../../../shaders/tests/vectors/box_cull.json"),
         wgsl: include_str!("shaders/box_cull_test.wgsl"),
         slang: include_str!("../../../shaders/common/box_cull.slang"),
+    },
+    Kernel {
+        module: "sky_table",
+        vectors: include_str!("../../../shaders/tests/vectors/sky_table.json"),
+        wgsl: include_str!("shaders/sky_table_test.wgsl"),
+        slang: include_str!("../../../shaders/common/sky_table.slang"),
+    },
+    Kernel {
+        module: "bvh_walk",
+        vectors: include_str!("../../../shaders/tests/vectors/bvh_walk.json"),
+        wgsl: include_str!("shaders/bvh_walk_test.wgsl"),
+        slang: include_str!("../../../shaders/common/bvh_walk.slang"),
+    },
+    Kernel {
+        module: "traced_occlusion",
+        vectors: include_str!("../../../shaders/tests/vectors/traced_occlusion.json"),
+        wgsl: include_str!("shaders/traced_occlusion_test.wgsl"),
+        slang: include_str!("../../../shaders/common/traced_occlusion.slang"),
     },
 ];
 
@@ -700,6 +718,21 @@ fn anisotropy_kernel_meets_its_vectors() {
 #[test]
 fn box_cull_kernel_meets_its_vectors() {
     check(&KERNELS[41]);
+}
+
+#[test]
+fn sky_table_kernel_meets_its_vectors() {
+    check(&KERNELS[42]);
+}
+
+#[test]
+fn bvh_walk_kernel_meets_its_vectors() {
+    check(&KERNELS[43]);
+}
+
+#[test]
+fn traced_occlusion_kernel_meets_its_vectors() {
+    check(&KERNELS[44]);
 }
 
 /// The names of the functions `slang` defines at file scope, overloads once.

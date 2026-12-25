@@ -16,9 +16,9 @@ use super::upload::init_buffer;
 use super::{ForwardRenderer, DEPTH_FORMAT, MSAA_SAMPLE_COUNT, NEARER_OR_LEVEL};
 use crate::context::GpuContext;
 use crate::render::buffer_desc;
-use crate::scene::{InstanceRaw, Vertex, VertexLayout as _};
+use crate::scene::{BaseVertex, InstanceRaw, VertexLayout as _};
 
-/// One mesh's edges as a line list over its own vertex buffer.
+/// One mesh's edges as a line list over its primitive's vertices.
 struct EdgeList {
     buffer: wgpu::Buffer,
     index_count: u32,
@@ -155,7 +155,7 @@ fn wire_pipeline(
         vertex: wgpu::VertexState {
             module: shader,
             entry_point: Some("vs_wire"),
-            buffers: &[Some(Vertex::LAYOUT), Some(InstanceRaw::LAYOUT)],
+            buffers: &[Some(BaseVertex::LAYOUT), Some(InstanceRaw::LAYOUT)],
             compilation_options: Default::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -326,7 +326,7 @@ impl ForwardRenderer {
                 continue;
             }
             pass.set_bind_group(0, &prim.bind_group, &[]);
-            pass.set_vertex_buffer(0, prim.geometry_for(view.eye).0.slice(..));
+            pass.set_vertex_buffer(0, prim.streams.base.slice(..));
             pass.set_vertex_buffer(1, prim.instance_buffer.slice(..));
             pass.set_index_buffer(list.buffer.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..list.index_count, 0, 0..prim.instance_count);

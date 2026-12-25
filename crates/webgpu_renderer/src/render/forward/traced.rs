@@ -7,6 +7,7 @@ use kataglyphis_render_core::denoise::PICTURES;
 use kataglyphis_render_core::path_target::frame_samples;
 
 use super::frame::FrameView;
+use super::sky_table::SkyTable;
 use super::{sky, ForwardRenderer, RasterPath};
 use crate::context::GpuContext;
 use crate::render::gpu_timing::TimedPass;
@@ -36,6 +37,8 @@ pub(super) struct TracedState {
     timed_as: Option<FrameKind>,
     /// The kernel this frame recorded, whose accumulation the resolve row reads; `None` when it recorded none.
     resolve_pending: Option<Kernel>,
+    /// What the path tracer draws the sky by.
+    pub(super) sky_table: SkyTable,
 }
 
 impl TracedState {
@@ -264,6 +267,7 @@ impl ForwardRenderer {
             ..self.trace_settings.clamped()
         };
         let (kernel, timed, dispatches, added) = self.plan_traced_frame(mode, settings, view);
+        self.follow_sky(gpu, mode, settings);
         let uniforms = self.trace_uniforms(view, settings);
         let denoise = settings.denoise.then(|| DenoiseFrame {
             view: self.traced.accumulation.view(),
@@ -357,7 +361,12 @@ impl ForwardRenderer {
                     .map_or(0, |e| e.max_prefiltered_mip() as u32),
                 self.sky_mode() as u32,
             ],
-            sky_turn: [self.sky_yaw(), self.sun_tan_radius(), 0.0, 0.0],
+            sky_turn: [
+                self.sky_yaw(),
+                self.sun_tan_radius(),
+                self.traced.sky_table.edge() as f32,
+                0.0,
+            ],
             sky_ground: self.sky_ground().extend(0.0).to_array(),
             cloud_shadow_gate: [
                 f32::from(u8::from(self.cloud_shadow_gate())),
@@ -372,7 +381,7 @@ impl ForwardRenderer {
     }
 
     /// The raster's ambient scale for the sky's light, so a path is lit as the raster's ambient term is.
-    fn sky_light(&self) -> f32 {
+    pub(super) fn sky_light(&self) -> f32 {
         let environment = if self.environment_enabled() {
             self.ibl_intensity
         } else {
@@ -434,6 +443,11 @@ impl ForwardRenderer {
             sky_view: self.sky.sky_view(),
             fog_volume: self.fog_pass.view(),
             sky_visibility: &self.sky_visibility_grid.view,
+            sky_table: self
+                .traced
+                .sky_table
+                .view()
+                .unwrap_or(&self.sky.no_sky_view),
         };
         let frame = TracedFrame {
             kernel,

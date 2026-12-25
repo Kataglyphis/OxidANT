@@ -265,9 +265,9 @@ scripts/linux/fetch-models.sh --scenes   # Windows: scripts\windows\Get-Models.p
 cargo run -p kataglyphis_webgpu_renderer --example viewer [scene.gltf|scene.glb|model.obj] [--adapter <name>] [--view <file>#<name>]
 ```
 
-**The adapter.** The viewer logs every adapter at startup (`RUST_LOG=info`) and takes the one whose
-`name (API)` label the name is, case-insensitively, else the best-ranked usable one it is a part of;
-two adapters with the same label are `name (API) #1` and `#2`, in the order listed:
+**The adapter.** The viewer logs every adapter at startup (`RUST_LOG=info`), with its PCI bus id where the driver
+tells one. It takes the one whose `name (API)` label or bus id the name is, case-insensitively, else the best-ranked
+usable one whose label it is a part of. The name comes from:
 
 1. `--adapter <name>` (or `--adapter=<name>`);
 2. `KATAGLYPHIS_ADAPTER`, else wgpu's `WGPU_ADAPTER_NAME`;
@@ -277,7 +277,15 @@ two adapters with the same label are `name (API) #1` and `#2`, in the order list
 
 A name that matches nothing logs a warning and falls back to 3. The Renderer tab's ADAPTER list
 marks the one in use; *Use* on another starts the viewer again with `--adapter <label>` and the
-original arguments, the flag before a `--`, then exits. The browser offers one adapter: Chrome ignores the page's power
+original arguments, the flag before a `--`, then exits.
+
+Identical cards are `name (API) #1` and `#2` in the list, in the driver's order. That order can change, so *Use* passes
+`name (API) [0000:41:00.0]` for one of them, with its bus id. A `#2` typed or saved earlier still means the second one
+listed, and *Use* passes it too where the driver tells no bus id for each card. If the named card is gone, an identical
+one takes its place and the log says so. The rule is `kataglyphis_render_core::adapter_list`, and the C++
+engine follows it too.
+
+The browser offers one adapter: Chrome ignores the page's power
 preference on Windows (crbug.com/369219127) and takes the GPU set under Windows Settings > System >
 Display > Graphics > Chrome. The status bar names it from `GPUAdapterInfo` (`WebGPU · intel
 gen-12lp`) and marks an integrated one with that hint.

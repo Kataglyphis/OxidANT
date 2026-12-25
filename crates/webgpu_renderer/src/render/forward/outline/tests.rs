@@ -13,7 +13,7 @@ use crate::render::fxaa::FxaaMode;
 use crate::render::pod_layout::{assert_matches_wgsl, pod_layout, wgsl};
 use crate::render::texture::create_viewable_2d_texture;
 use crate::render::tracer::RenderMode;
-use crate::scene::{AlphaMode, CpuMaterial, CpuPrimitive, CpuScene};
+use crate::scene::{AlphaMode, CpuMaterial, CpuPrimitive, CpuScene, Vertex};
 
 const W: u32 = 160;
 const H: u32 = 120;
@@ -288,6 +288,38 @@ fn the_picked_instance_alone_has_the_line() {
             (middle - expected).abs() < 1.0,
             "{instance}: {middle}, not {expected}"
         );
+    }
+}
+
+/// A simplified level's vertices lie behind the full mesh's, which the casters' positions do not hold.
+#[test]
+fn a_part_drawn_at_a_simplified_level_has_the_line_round_that_level() {
+    const SIDE: u32 = 24;
+    let mut sheet = card(1.0, Vec3::ZERO, |_| 1.0);
+    let corner = sheet.vertices[0];
+    let place = |k: u32| k as f32 / SIDE as f32 * 2.0 - 1.0;
+    let rows = (0..=SIDE).flat_map(|y| (0..=SIDE).map(move |x| [place(x), place(y), 0.0]));
+    sheet.vertices = rows
+        .map(|position| Vertex { position, ..corner })
+        .collect();
+    let row = SIDE + 1;
+    sheet.indices = (0..SIDE * SIDE)
+        .map(|cell| cell / SIDE * row + cell % SIDE)
+        .flat_map(|k| [k, k + 1, k + row + 1, k, k + row + 1, k + row])
+        .collect();
+    let scene = scene_of(vec![sheet]);
+    let Some(mut rig) = Rig::new(&scene, head_on(4.0)) else {
+        return;
+    };
+    rig.renderer.lod_enabled = true;
+    rig.renderer.lod_switch_distances = vec![0.0];
+    rig.renderer.upload_scene(&rig.gpu, &scene);
+    let level = rig.renderer.lod_level_index_count(0, 0);
+    let full = scene.primitives[0].indices.len() as u32;
+    assert!(level.is_some_and(|count| count < full), "{level:?}");
+    rig.assert_round_the_red(&round(0, 2.0));
+    for wide in widths(&rig.drawn(&round(0, 2.0))) {
+        assert!((wide - 2.0).abs() < ROUNDING, "{wide}");
     }
 }
 

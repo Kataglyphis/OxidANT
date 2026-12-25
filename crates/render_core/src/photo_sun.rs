@@ -9,7 +9,7 @@ use crate::atmosphere::GROUND_ALBEDO;
 use crate::color::{aces_tonemap_inverse, srgb_to_linear};
 
 /// The environment the search reads: the bake's 128-texel cube, as `ENV_SIZE`.
-const ENVIRONMENT_EDGE: usize = 128;
+pub const ENVIRONMENT_EDGE: usize = 128;
 /// The bake's `ENV_MIPS`: the coarse grid reads mip 4, the fine grid and the ring mip 2.
 const ENVIRONMENT_MIPS: usize = 5;
 /// The most sub-texel taps per environment texel, as `fs_skybox_to_cube` takes.
@@ -21,6 +21,8 @@ const COARSE_LONGITUDES: i32 = 36;
 /// tan(1.5 degrees): the fine grid's step.
 const FINE_STEP: f32 = 0.026_185_92;
 const FINE_HALF: i32 = 6;
+/// The disk the bake masks, 10 degrees; its cap fades out between there and the ring.
+const DISK_COS: f32 = 0.984_807_7;
 const RING_COS: f32 = 0.978_147_6;
 const RING_SIN: f32 = 0.207_911_69;
 const RING_TAPS: usize = 16;
@@ -37,6 +39,14 @@ pub trait SkyRadiance {
 pub struct SunMask {
     pub dir: Vec3,
     pub ring: Vec3,
+}
+
+impl SunMask {
+    /// `sun_masked`: the `radiance` a sky keeps towards `dir`, no more than the ring's inside the sun's disk.
+    pub fn masked(&self, radiance: Vec3, dir: Vec3) -> Vec3 {
+        let t = ((dir.dot(self.dir) - RING_COS) / (DISK_COS - RING_COS)).clamp(0.0, 1.0);
+        radiance.lerp(radiance.min(self.ring), t * t * (3.0 - 2.0 * t))
+    }
 }
 
 /// A sun outshines its sky in every channel; a photo's blue glow around it only in green and blue.
@@ -148,6 +158,30 @@ impl PhotoEnvironment {
                 }
             }
         }
+        Some(Self::with_mips(texels))
+    }
+
+    /// The environment a sky of `radiance`, by unit direction, gives with one look a texel.
+    pub fn of(radiance: impl Fn(Vec3) -> Vec3) -> Self {
+        let mut texels = Vec::with_capacity(6 * ENVIRONMENT_EDGE * ENVIRONMENT_EDGE);
+        let centre = |x: usize| (x as f32 + 0.5) / ENVIRONMENT_EDGE as f32;
+        for face in 0..6 {
+            for y in 0..ENVIRONMENT_EDGE {
+                for x in 0..ENVIRONMENT_EDGE {
+                    let dir = cube_direction(face, centre(x), centre(y));
+                    texels.push(radiance(dir.normalize()));
+                }
+            }
+        }
+        Self::with_mips(texels)
+    }
+
+    /// The full-size texels, face by face and row by row.
+    pub fn texels(&self) -> &[Vec3] {
+        &self.mips[0].texels
+    }
+
+    fn with_mips(texels: Vec<Vec3>) -> Self {
         let mut mips = Vec::with_capacity(ENVIRONMENT_MIPS);
         let mut level = CubeLevel {
             edge: ENVIRONMENT_EDGE,
@@ -159,7 +193,7 @@ impl PhotoEnvironment {
             level = next;
         }
         mips.push(level);
-        Some(Self { mips })
+        Self { mips }
     }
 }
 
@@ -206,6 +240,19 @@ impl SkyRadiance for PhotoEnvironment {
     fn radiance(&self, dir: Vec3, lod: f32) -> Vec3 {
         let level = (lod.round().max(0.0) as usize).min(self.mips.len() - 1);
         self.mips[level].sample(dir)
+    }
+}
+
+/// `cube_direction` before it is normalized: where the middle of a cube of half-edge 1 sees `u`, `v` of a face.
+pub fn cube_direction(face: usize, u: f32, v: f32) -> Vec3 {
+    let (a, b) = (2.0 * u - 1.0, 1.0 - 2.0 * v);
+    match face {
+        0 => Vec3::new(1.0, b, -a),
+        1 => Vec3::new(-1.0, b, a),
+        2 => Vec3::new(a, 1.0, -b),
+        3 => Vec3::new(a, -1.0, b),
+        4 => Vec3::new(a, b, 1.0),
+        _ => Vec3::new(-a, b, -1.0),
     }
 }
 
@@ -309,20 +356,6 @@ mod tests {
         }
     }
 
-    /// The direction a texel looks at, as `cube_direction` in `ibl.slang`.
-    fn texel_dir(face: usize, u: f32, v: f32) -> Vec3 {
-        let (a, b) = (2.0 * u - 1.0, 1.0 - 2.0 * v);
-        match face {
-            0 => Vec3::new(1.0, b, -a),
-            1 => Vec3::new(-1.0, b, a),
-            2 => Vec3::new(a, 1.0, -b),
-            3 => Vec3::new(a, -1.0, b),
-            4 => Vec3::new(a, b, 1.0),
-            _ => Vec3::new(-a, b, -1.0),
-        }
-        .normalize()
-    }
-
     /// Six RGBA8 faces: `sun_byte` within `radius` of `sun`, `sky_byte` elsewhere.
     fn photo(edge: usize, sun: Vec3, radius: f32, sky_byte: u8, sun_byte: u8) -> Vec<Vec<u8>> {
         let cos = radius.cos();
@@ -333,7 +366,7 @@ mod tests {
                     for x in 0..edge {
                         let u = (x as f32 + 0.5) / edge as f32;
                         let v = (y as f32 + 0.5) / edge as f32;
-                        let byte = if texel_dir(face, u, v).dot(sun) > cos {
+                        let byte = if cube_direction(face, u, v).normalize().dot(sun) > cos {
                             sun_byte
                         } else {
                             sky_byte
@@ -375,6 +408,46 @@ mod tests {
                 1e-5,
                 1e-4,
             );
+            let radiance = Vec3::from_slice(&floats(&input["radiance"]));
+            let masked = mask.masked(radiance, Vec3::from_slice(&floats(&input["dir"])));
+            assert_within(name, masked, &case["outputs"]["sun_masked"], 1e-4, 1e-3);
+        }
+    }
+
+    #[test]
+    fn a_cube_direction_and_its_place_are_the_shaders() {
+        let doc: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../shaders/tests/vectors/sky_table.json"
+        ))
+        .expect("the vectors parse");
+        let cases = doc["cases"].as_array().expect("a cases list");
+        assert!(cases.len() >= 20, "the vectors lost their cases");
+        for case in cases {
+            let name = case["name"].as_str().expect("a case name");
+            let input = &case["inputs"];
+            let face = floats(&input["face"])[0] as usize;
+            let uv = floats(&input["uv"]);
+            let dir = cube_direction(face, uv[0], uv[1]);
+            let want = &case["outputs"]["cube_direction"];
+            assert_within(name, dir.normalize(), want, 1e-6, 1e-5);
+            let (back, u, v) = face_uv(dir);
+            assert_eq!(back, face, "{name}");
+            assert!(
+                (u - uv[0]).abs() + (v - uv[1]).abs() < 1e-5,
+                "{name}: {u}, {v}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_sky_by_direction_fills_the_cube_it_is_read_from() {
+        let sky = PhotoEnvironment::of(|dir| dir);
+        assert_eq!(sky.texels().len(), 6 * ENVIRONMENT_EDGE * ENVIRONMENT_EDGE);
+        for dir in [Vec3::X, Vec3::NEG_Z, Vec3::new(0.3, -0.8, 0.4).normalize()] {
+            for lod in [0.0, 2.0] {
+                let seen = sky.radiance(dir, lod);
+                assert!((seen - dir).length() < 1e-2, "{seen} towards {dir}");
+            }
         }
     }
 

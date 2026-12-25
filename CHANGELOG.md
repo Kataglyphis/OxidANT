@@ -32,6 +32,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - A material that states an IOR of 1.5 and nothing else has exactly the plain material's reflectance. It was one
   rounding step off.
 
+### Added (2026-12-24, traced shadows and AO for a raster frame)
+
+- `common/traced_occlusion.slang` casts a pixel's rays to the sun's disk and into the sky, joins what they find with the last
+  frame's and packs both shares. `tracer/occlusion_passes.slang` steadies them with the denoiser. The C++ engine's deferred
+  path draws with both; this renderer has no pass for them yet.
+- `gtao_normal`, `gtao_depth_slope` and `cosine_direction` are functions of their modules now, and `denoise_begun` takes how
+  many samples a pixel may keep. No picture changes.
+
 ### Added (2026-12-25, debug lines)
 
 - **Four kinds of lines over the scene**, each with a switch in the Renderer tab's DEBUG section, all off by default: the
@@ -47,6 +55,74 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - **A scene goes by its file's folder and name in both renderers**, in the editor's title and for its views:
   `kataglyphis_render_core::views::scene_name`. A file in `Models/` itself was `plane` and is `Models/plane`. One nested
   deeper was `A/B/c` and is `B/c`. Views saved under such an old name need their file renamed.
+
+### Added (2026-12-24, the tracer's hierarchy for the C++ engine)
+
+- **The C++ engine can trace without ray-tracing hardware, over this renderer's BVH.** `common/bvh_walk.slang` holds the walk
+  that `tracer/bvh_traverse.slang` had, for both renderers. The traced pictures here are unchanged.
+- The bridge's `GltfLoadOptions::trace_bvh` builds a model's hierarchies, `TraceMesh::follow_pose` refits the moving one, and
+  `trace_scene::build_top_level` puts a scene's models under one root. `kataglyphis_assets::trace_bvh` holds the code.
+
+### Changed (2026-12-24, vertex streams by use)
+
+- **A mesh uploads what its passes read.** Every pass took the CPU's 104 bytes a vertex, and a static mesh left 32 of them
+  zero. Now there are three streams (`scene::streams`). The base stream has the C++ engine's 72 bytes. An opaque shadow
+  caster reads 12 bytes of position alone. A skinned mesh has its joints and weights in a storage buffer.
+- A static mesh takes 84 bytes a vertex on the GPU, one with an alpha mask 72. A skinned one takes 116, 12 more than before.
+- The levels of detail lie in the mesh's own buffers, one behind the other. A level that no longer fits the device's largest
+  buffer is left out, which the log says.
+- The pictures are the same to the byte. A vertex stage reads two storage buffers, of the four that WebGPU's downlevel
+  limits allow.
+- Fixed: a mesh with weights, on a node without a skin, now follows its node in the raster paths. glTF asks for that, and the
+  traced modes did it already.
+
+### Added (2026-12-25, occlusion culling for each place of a shared mesh)
+
+- `kataglyphis_render_core::occlusion::plan_draws` gives a mesh with several places one draw a place, over one copy of its
+  geometry, so the C++ engine can skip the places that a wall hides. Mirrored places have a state of their own. A mesh with
+  more places than the caller's limit stays one instanced draw of the CPU. The WebGPU renderer culls by its own
+  `draw_cull.slang` and does not use this plan.
+
+### Fixed (2026-12-25, a restart on one of two identical cards)
+
+- **"Use" in the adapter list starts the viewer on the card you picked, also when the driver has changed its order.** Two
+  identical cards are still `#1` and `#2` in the list. The restart now names the card by its PCI bus id, as in
+  `--adapter "NVIDIA GeForce RTX 4090 (Vulkan) [0000:41:00.0]"`. Old names with `#2` still work, and so does the bus id alone.
+- If the named card is gone, an identical one takes its place, with a warning in the log. Before, the choice was automatic.
+- `kataglyphis_render_core::adapter_list` holds the rule, and the bridge's `adapters` hands it to the C++ engine. In
+  `kataglyphis_webgpu_renderer`, `adapter::adapter_rows` replaces `entry_labels` and `distinguish_entries`, and
+  `GpuContext::adapter_rows` replaces `adapter_entries`.
+
+### Added (2026-12-24, the path tracer samples the sky)
+
+- **A small bright part of the sky no longer speckles the path tracer's picture.** Every surface now asks the sky for
+  light where it outshines three times its mean, from an alias table over a cube map (`kataglyphis_assets::sky_table`,
+  the shared `sky_table.slang`), and shares it with the bounces by the power heuristic. The mean stays the same, and an
+  even sky's picture does to the bit. The Sun is in no table, as it already has its own shadow ray. PATH TRACING has
+  "Sample the sky" (`TraceSettings::sample_sky`), on by default. `ITracedScene` has three new members; an edge of 0 is a
+  scene without a table.
+- A coat, a sheen and a stretched metal take the table's light through every lobe: `layered_towards` gives the light and
+  the density for any direction, and `layered_bounce` uses it too.
+- **Fixed: a rough coat over a normal map was slightly too dark in the path tracer**, by half a percent in the case
+  measured. Its density counted directions that no lobe draws.
+
+### Changed (2026-12-25, sharper edges from a smaller forward scene)
+
+- **Below a render scale of 1 a still picture's edges are as smooth in the forward path as in the deferred one.** Where an
+  edge runs between a pixel's four MSAA samples, the temporal mean reads each at its own place, not their average over a
+  larger pixel. At half size the edges lie 0.06 of a side off the exact ones, not 0.19. Textures stay as sharp.
+- Such a frame keeps its MSAA colour for the resolve instead of discarding it; at half of 1080p that is 16 MiB written
+  and read. At full scale, without temporal anti-aliasing and in the other modes nothing changes.
+
+### Security (2026-12-25, one audit exception less)
+
+- `cargo audit` no longer ignores RUSTSEC-2026-0344. `basisu` 0.1.1 takes the repaired `ruzstd` 0.9.1, so the old one has
+  left `Cargo.lock`.
+
+### Fixed (2026-12-25, a media test that failed now and then)
+
+- The test of the bundled GStreamer's paths copies its program with `cp`. Written by the test itself, the copy was at
+  times still open in another test's child, and the start failed with "Text file busy".
 
 ### Fixed (2026-12-25, the web demo's app icon)
 
@@ -320,6 +396,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the raster paths. The roughness rises
   with the normals a pixel spans, by the shared `specular_aa.slang`. Flat surfaces look as before.
+
+### Changed (2026-12-24, ObservANT's agent looks everything up)
+
+- **The model gets no summary of the last days any more**, only the camera's name, its classes and the dates of today
+  and yesterday. It took the seven days for the whole log and answered "no data" for the others without a look. `facts`
+  in `/ask`'s reply is that one line now.
+- With Qwen3 4B on the K3 the agent answers 26 of 26 questions, 19 before. LFM2.5 8B-A1B gets worse with it.
+- `day_summary` tells the model `first_visit_began` and `last_visit_began`, because it read `last` as the first. An empty
+  day or list names the latest visit before it. `GET /summary` is unchanged.
+- `visits` lists at most 50 visits, not 200. Its count covers all of them, and the K3 read 178 entries for three minutes.
 
 ### Fixed (2026-12-24, ObservANT without a camera)
 

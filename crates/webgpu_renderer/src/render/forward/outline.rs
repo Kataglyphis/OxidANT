@@ -9,7 +9,7 @@ use crate::render::pipeline_desc::{self, FullscreenPipeline};
 use crate::render::texture::create_2d_texture;
 use crate::render::{bind_layout, buffer_desc};
 use crate::scene::camera::OrbitCamera;
-use crate::scene::{InstanceRaw, Vertex, VertexLayout as _};
+use crate::scene::{BaseVertex, InstanceRaw, VertexLayout as _};
 
 /// How much of each pixel the picked part covers.
 const SILHOUETTE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
@@ -158,7 +158,7 @@ fn silhouette_pipeline(
         vertex: wgpu::VertexState {
             module: shader,
             entry_point: Some(vertex),
-            buffers: &[Some(Vertex::LAYOUT), Some(InstanceRaw::LAYOUT)],
+            buffers: &[Some(BaseVertex::LAYOUT), Some(InstanceRaw::LAYOUT)],
             compilation_options: Default::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -367,10 +367,10 @@ impl ForwardRenderer {
         };
         let prim = &self.primitives[part];
         // The tracer holds no simplified level.
-        let (vertices, indices, count) = if self.drawn_mode().is_traced() {
-            (&prim.vertex_buffer, &prim.index_buffer, prim.index_count)
+        let (indices, count) = if self.drawn_mode().is_traced() {
+            (&prim.index_buffer, prim.index_count)
         } else {
-            prim.geometry_for(eye)
+            prim.indices_for(eye)
         };
         let views = (&silhouette.samples, Some(&silhouette.resolved));
         let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
@@ -385,7 +385,8 @@ impl ForwardRenderer {
         pass.set_bind_group(1, &buffers.view_group, &[]);
         pass.set_bind_group(2, &self.frame.bind_group, &[]);
         let stride = std::mem::size_of::<InstanceRaw>() as wgpu::BufferAddress;
-        pass.set_vertex_buffer(0, vertices.slice(..));
+        // The casters' positions end with the full mesh; a simplified level lies in the base stream alone.
+        pass.set_vertex_buffer(0, prim.streams.base.slice(..));
         pass.set_vertex_buffer(1, prim.instance_buffer.slice(u64::from(slot) * stride..));
         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
         pass.draw_indexed(0..count, 0, 0..1);

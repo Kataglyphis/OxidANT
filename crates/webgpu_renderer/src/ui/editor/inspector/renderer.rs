@@ -220,6 +220,7 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             |ui| toggle(ui, &mut settings.trace.denoise),
         );
         lens(ui, settings);
+        sky_sampling(ui, settings);
         let mut furnace = settings.trace.furnace.is_some();
         property_row(
             ui,
@@ -242,6 +243,15 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             settings.reset_accumulation = true;
         }
     });
+}
+
+fn sky_sampling(ui: &mut Ui, settings: &mut RendererSettings) {
+    property_row(
+        ui,
+        "Sample the sky",
+        Some("Light from the bright parts of the sky: the same picture with less noise"),
+        |ui| toggle(ui, &mut settings.trace.sample_sky),
+    );
 }
 
 /// The thin lens of the traced camera: how wide it is and what it is focused on.

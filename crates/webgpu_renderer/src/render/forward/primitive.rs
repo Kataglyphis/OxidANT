@@ -5,6 +5,7 @@ use kataglyphis_assets::edits::MaterialFactors;
 use kataglyphis_assets::skin::{mirrors, RestWinding};
 use wgpu::util::DeviceExt as _;
 
+use super::streams::{Skinning, VertexStreams};
 use super::upload::MaterialSlots;
 use crate::context::GpuContext;
 use crate::render::bounds::{instanced_bounds, PoseBounds};
@@ -46,7 +47,7 @@ pub(super) struct PrimUniforms {
 
 /// One LOD level, uploaded at `upload_scene` so frame cost never depends on camera motion.
 pub(super) struct LodLevel {
-    pub(super) vertex_buffer: wgpu::Buffer,
+    /// Into the level's own vertices, behind the full mesh's in [`VertexStreams::base`].
     pub(super) index_buffer: wgpu::Buffer,
     pub(super) index_count: u32,
 }
@@ -123,7 +124,8 @@ impl PrimMaterial {
 }
 
 pub(super) struct GpuPrimitive {
-    pub(super) vertex_buffer: wgpu::Buffer,
+    pub(super) streams: VertexStreams,
+    pub(super) skinning: Skinning,
     pub(super) index_buffer: wgpu::Buffer,
     pub(super) index_count: u32,
     pub(super) uniform_buffer: wgpu::Buffer,
@@ -164,7 +166,6 @@ pub(super) struct GpuPrimitive {
     pub(super) aabb_max: Vec3,
     pub(super) node_index: Option<usize>,
     pub(super) skin_index: Option<usize>,
-    pub(super) joint_buffer: wgpu::Buffer,
     /// What its bounds at any pose are worked out from.
     pub(super) pose_bounds: PoseBounds,
     /// Simplified levels, coarsest last; empty when LOD is off, so that draw path is unchanged.
@@ -177,7 +178,7 @@ pub(super) struct GpuPrimitive {
     pub(super) morph_targets: Vec<MorphTarget>,
     /// Current per-target weights (animation-driven or the mesh defaults).
     pub(super) morph_weights: Vec<f32>,
-    /// Vertex buffer needs re-blending; starts true so non-zero default weights apply once.
+    /// The vertices need re-blending; starts true so non-zero default weights apply once.
     pub(super) morph_dirty: bool,
     /// `PrimUniforms` need re-upload; instance changes don't count, they have their own buffer.
     pub(super) uniforms_dirty: bool,
@@ -287,14 +288,14 @@ impl GpuPrimitive {
         crate::scene::lod::select_lod_by_distance(&self.lod_min_distances, distance)
     }
 
-    /// Buffers and index count to draw from `eye`, by `world_center` distance like the blend sort.
-    pub(super) fn geometry_for(&self, eye: Vec3) -> (&wgpu::Buffer, &wgpu::Buffer, u32) {
+    /// Index buffer and count to draw from `eye`, by `world_center` distance like the blend sort.
+    pub(super) fn indices_for(&self, eye: Vec3) -> (&wgpu::Buffer, u32) {
         match self.level_for(eye) {
             Some(level) => {
                 let lod = &self.lod_levels[level];
-                (&lod.vertex_buffer, &lod.index_buffer, lod.index_count)
+                (&lod.index_buffer, lod.index_count)
             }
-            None => (&self.vertex_buffer, &self.index_buffer, self.index_count),
+            None => (&self.index_buffer, self.index_count),
         }
     }
 

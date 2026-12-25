@@ -27,19 +27,19 @@ impl EditedScene {
 impl ForwardRenderer {
     /// The uploaded scene's materials and lights as its file has them, for [`Self::scene_edits`].
     pub fn editable_scene(&self) -> &EditableScene {
-        &self.edited.editable
+        &self.aids.edited.editable
     }
 
     /// Brings every material and light to `scene_edits` when that changed since the last frame.
     pub(super) fn apply_scene_edits(&mut self, gpu: &GpuContext) {
-        if self.scene_edits == self.edited.applied {
+        if self.scene_edits == self.aids.edited.applied {
             return;
         }
-        let before = std::mem::replace(&mut self.edited.applied, self.scene_edits.clone());
-        for material in self.edited.applied.changed_materials(&before) {
+        let before = std::mem::replace(&mut self.aids.edited.applied, self.scene_edits.clone());
+        for material in self.aids.edited.applied.changed_materials(&before) {
             self.set_material(gpu, material);
         }
-        if !self.edited.applied.same_lights(&before) {
+        if !self.aids.edited.applied.same_lights(&before) {
             self.repack_lights();
         }
         self.scene_changed();
@@ -47,7 +47,7 @@ impl ForwardRenderer {
 
     /// Gives every part of `material`, and its traced record, the factors the edits hold for it now.
     fn set_material(&mut self, gpu: &GpuContext, material: usize) {
-        let EditedScene { editable, applied } = &self.edited;
+        let EditedScene { editable, applied } = &self.aids.edited;
         let Some(factors) = applied.factors(editable, material) else {
             return;
         };
@@ -92,7 +92,7 @@ mod tests {
         let mut values = renderer.editable_scene().materials[0].file;
         change(&mut values);
         let edits = &mut renderer.scene_edits;
-        edits.set_material(&renderer.edited.editable, 0, &values);
+        edits.set_material(&renderer.aids.edited.editable, 0, &values);
         renderer.apply_scene_edits(gpu);
     }
 
@@ -116,7 +116,7 @@ mod tests {
             ..file
         };
         let edits = &mut renderer.scene_edits;
-        edits.set_light(&renderer.edited.editable, 0, &twice);
+        edits.set_light(&renderer.aids.edited.editable, 0, &twice);
         renderer.apply_scene_edits(&gpu);
         let [r, g, b, range] = shine;
         let doubled = [2.0 * r, 2.0 * g, 2.0 * b, range];

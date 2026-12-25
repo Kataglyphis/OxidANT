@@ -31,7 +31,7 @@ struct TraceFrame
     float4 furnace;          // the white furnace's sky radiance, metallic, roughness; w: 1 when on
     float4x4 view_proj;      // world to clip, the raster's, so a hit's depth is the one raster writes
     uint4 lights;            // punctual light count, 1 when an environment is bound, the prefiltered map's top mip, sky.slang's mode
-    float4 sky_turn;         // x: the photo sky's yaw about up, which turns its cube and its baked light; y: the sun's angular radius as a tangent, 0 for a hard sun
+    float4 sky_turn;         // x: the sky's yaw about up; y: the tangent of the sun's angular radius; z: the sky table's edge, or 0
     float4 sky_ground;       // rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground
     float4 cloud_shadow_gate; // x: 1 while the clouds shadow the sun, so the map holds this frame's bake; y, z: the path tracer's lens radius, 0 for a pinhole, and its focus distance
     CloudParams cloud_params; // the clouds as the raster's CloudFrame packs them
@@ -67,6 +67,8 @@ struct TraceTile
 [vk::binding(8, 2)] Texture3D<float4> tracerFogVolume;
 // The scene's sky visibility, or a texel while traceFrame.seen holds no grid.
 [vk::binding(9, 2)] Texture3D<float4> tracerSkyVisibility;
+// sky_table.slang's cells, face below face; a texture, since the kernels use every storage buffer WebGPU grants.
+[vk::binding(10, 2)] Texture2D<float4> tracerSkyTable;
 
 // The pixel this thread shades, or false past the dispatch's rect.
 bool tile_pixel(uint2 thread, out uint2 pixel)
@@ -263,6 +265,22 @@ struct TracerScene : ITracedScene
                 dir);
         }
         return sky * traceFrame.light_radiance.w;
+    }
+    [ForceInline]
+    uint sky_table_edge()
+    {
+        return uint(traceFrame.sky_turn.z);
+    }
+    [ForceInline]
+    float4 sky_table_cell(uint index)
+    {
+        uint edge = sky_table_edge();
+        return tracerSkyTable.Load(int3(int(index % edge), int(index / edge), 0));
+    }
+    [ForceInline]
+    float sky_table_yaw()
+    {
+        return traceFrame.sky_turn.x;
     }
     [ForceInline]
     float3 sun_direction()

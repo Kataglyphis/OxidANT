@@ -23,16 +23,24 @@ fn half(side: u32) -> u32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MeshDraw {
     pub state: u32,
+    /// The state of the places that mirror the mesh.
+    pub mirrored_state: u32,
     /// False for a mesh the CPU records itself: one a clip moves, whose vertices change every frame.
     pub gpu_driven: bool,
     pub vertices: u32,
     pub indices: u32,
+    /// How often it is drawn, 1 for a mesh that is not shared.
+    pub places: u32,
+    /// How many of them mirror it, the last ones.
+    pub mirrored: u32,
 }
 
-/// A GPU-driven mesh's place in the merged buffers. `run` counts the plan's GPU-driven steps.
+/// One place of a GPU-driven mesh, whose geometry the merged buffers hold once. `run` counts the GPU-driven steps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlannedDraw {
     pub mesh: u32,
+    /// Which of the mesh's places.
+    pub place: u32,
     pub run: u32,
     pub first_index: u32,
     pub vertex_offset: i32,
@@ -47,6 +55,8 @@ pub struct DrawLimits {
     pub indices: u32,
     /// Of one indirect call.
     pub run: u32,
+    /// Of one mesh: a draw each costs more than one instanced draw, which culls none of them.
+    pub places: u32,
 }
 
 /// What the CPU records next: a run of `count` planned draws from `first` on, or the mesh `first` alone.
@@ -67,13 +77,34 @@ pub struct DrawPlan {
     pub indices: u32,
 }
 
-/// Lays `meshes` out without changing their order, because a depth tie goes to the last draw. A mesh past
-/// `limits` or a 32-bit vertex offset is drawn by the CPU, an empty one by nobody.
+impl DrawPlan {
+    /// Adds the next planned draw to the last run while that has its state and room, else to a new one: then true.
+    fn starts_run(&mut self, state: u32, longest: u32) -> bool {
+        match self.steps.last_mut() {
+            Some(step) if step.gpu_driven && step.state == state && step.count < longest => {
+                step.count += 1;
+                false
+            }
+            _ => {
+                self.steps.push(DrawStep {
+                    gpu_driven: true,
+                    state,
+                    first: self.draws.len() as u32,
+                    count: 1,
+                });
+                true
+            }
+        }
+    }
+}
+
+/// Lays `meshes` out without changing their order or their places', because a depth tie goes to the last draw. A mesh
+/// past `limits` or a 32-bit vertex offset is drawn by the CPU, an empty one by nobody.
 pub fn plan_draws(meshes: &[MeshDraw], limits: DrawLimits) -> DrawPlan {
     let mut plan = DrawPlan::default();
     let mut runs = 0;
     for (mesh, draw) in (0..).zip(meshes) {
-        if draw.vertices == 0 || draw.indices == 0 {
+        if draw.vertices == 0 || draw.indices == 0 || draw.places == 0 {
             continue;
         }
         let vertices = plan.vertices.checked_add(draw.vertices);
@@ -87,7 +118,8 @@ pub fn plan_draws(meshes: &[MeshDraw], limits: DrawLimits) -> DrawPlan {
             }
             _ => None,
         };
-        let Some((vertices, indices)) = room.filter(|_| draw.gpu_driven) else {
+        let planned = draw.gpu_driven && draw.places <= limits.places;
+        let Some((vertices, indices)) = room.filter(|_| planned) else {
             plan.steps.push(DrawStep {
                 gpu_driven: false,
                 state: draw.state,
@@ -96,28 +128,21 @@ pub fn plan_draws(meshes: &[MeshDraw], limits: DrawLimits) -> DrawPlan {
             });
             continue;
         };
-        match plan.steps.last_mut() {
-            Some(step)
-                if step.gpu_driven && step.state == draw.state && step.count < limits.run =>
-            {
-                step.count += 1;
-            }
-            _ => {
-                plan.steps.push(DrawStep {
-                    gpu_driven: true,
-                    state: draw.state,
-                    first: plan.draws.len() as u32,
-                    count: 1,
-                });
-                runs += 1;
-            }
+        for place in 0..draw.places {
+            let state = if place < draw.places.saturating_sub(draw.mirrored) {
+                draw.state
+            } else {
+                draw.mirrored_state
+            };
+            runs += u32::from(plan.starts_run(state, limits.run));
+            plan.draws.push(PlannedDraw {
+                mesh,
+                place,
+                run: runs - 1,
+                first_index: plan.indices,
+                vertex_offset: plan.vertices as i32,
+            });
         }
-        plan.draws.push(PlannedDraw {
-            mesh,
-            run: runs - 1,
-            first_index: plan.indices,
-            vertex_offset: plan.vertices as i32,
-        });
         (plan.vertices, plan.indices) = (vertices, indices);
     }
     plan
@@ -131,14 +156,18 @@ mod tests {
         vertices: u32::MAX,
         indices: u32::MAX,
         run: u32::MAX,
+        places: u32::MAX,
     };
 
     fn mesh(state: u32, vertices: u32, indices: u32) -> MeshDraw {
         MeshDraw {
             state,
+            mirrored_state: state + 10,
             gpu_driven: true,
             vertices,
             indices,
+            places: 1,
+            mirrored: 0,
         }
     }
 
@@ -281,5 +310,67 @@ mod tests {
         );
         let runs: Vec<u32> = plan.draws.iter().map(|draw| draw.run).collect();
         assert_eq!(runs, [0, 0, 1, 1, 2]);
+    }
+
+    #[test]
+    fn a_shared_mesh_draws_each_place_from_one_copy_of_its_geometry() {
+        let shared = MeshDraw {
+            places: 3,
+            mirrored: 1,
+            ..mesh(0, 8, 36)
+        };
+        let plan = plan_draws(&[mesh(0, 4, 6), shared, mesh(10, 5, 9)], NO_LIMIT);
+        assert_eq!(
+            plan.steps,
+            [step(true, 0, 0, 3), step(true, 10, 3, 2)],
+            "the mirrored place needs its own state, which the last mesh shares"
+        );
+        let draws: Vec<_> = plan
+            .draws
+            .iter()
+            .map(|draw| {
+                let at = (draw.first_index, draw.vertex_offset);
+                (draw.mesh, draw.place, draw.run, at)
+            })
+            .collect();
+        assert_eq!(
+            draws,
+            [
+                (0, 0, 0, (0, 0)),
+                (1, 0, 0, (6, 4)),
+                (1, 1, 0, (6, 4)),
+                (1, 2, 1, (6, 4)),
+                (2, 0, 1, (42, 12))
+            ]
+        );
+        assert_eq!((plan.vertices, plan.indices), (17, 51));
+    }
+
+    #[test]
+    fn the_cpu_draws_a_mesh_of_more_places_than_the_limit_and_nobody_one_of_none() {
+        let shared = |places| MeshDraw {
+            places,
+            ..mesh(0, 4, 6)
+        };
+        let limits = DrawLimits {
+            places: 4,
+            ..NO_LIMIT
+        };
+        let plan = plan_draws(&[shared(4), shared(5), shared(0)], limits);
+        assert_eq!(plan.steps, [step(true, 0, 0, 4), step(false, 0, 1, 1)]);
+        assert_eq!((plan.vertices, plan.indices), (4, 6));
+    }
+
+    #[test]
+    fn every_place_mirrored_leaves_none_in_the_meshs_own_state() {
+        let mirror = MeshDraw {
+            places: 2,
+            mirrored: 2,
+            ..mesh(0, 4, 6)
+        };
+        assert_eq!(
+            plan_draws(&[mirror], NO_LIMIT).steps,
+            [step(true, 10, 0, 2)]
+        );
     }
 }

@@ -29,9 +29,11 @@ mod shadow;
 mod shadow_casters;
 mod shot;
 mod sky;
+mod sky_table;
 mod sky_visibility;
 mod streamed_texture;
 mod streaming;
+mod streams;
 mod targets;
 mod temporal;
 mod traced;
@@ -90,6 +92,7 @@ use sky::SkyResources;
 use sky_visibility::SkyVisibilityBinding;
 pub use sky_visibility::SkyVisibilityGrid;
 use streaming::MaterialTextures;
+use streams::Skinning;
 use targets::{DepthResolve, RenderTargets};
 use temporal::TemporalState;
 use traced::TracedState;
@@ -115,13 +118,15 @@ const _: () = assert!(
 pub const SHADOW_MAP_SIZE: u32 = 2048;
 pub use kataglyphis_render_core::shadow_settings::CASCADE_COUNT;
 
-/// What an editor draws of a scene beside its light; the first frame that shows one makes its pipelines.
+/// What an editor adds to a scene; the first frame that draws one of the first three makes its pipelines.
 #[derive(Default)]
 struct EditorAids {
     wireframe: Wireframe,
     lines: DebugLines,
     /// Round the picked part.
     outline: Outline,
+    /// What of the uploaded scene can be edited, and the edits it shows.
+    edited: EditedScene,
 }
 
 pub struct ForwardRenderer {
@@ -139,6 +144,8 @@ pub struct ForwardRenderer {
     ibl: IblBinding,
     sky_visibility_grid: SkyVisibilityBinding,
     materials: MaterialDefaults,
+    /// What poses a primitive without a skin.
+    unskinned: Skinning,
     targets: RenderTargets,
     depth_resolve: DepthResolve,
     /// Bloom, SSAO, the temporal mean and exposure, which the tonemap composes.
@@ -154,12 +161,8 @@ pub struct ForwardRenderer {
     /// The deferred path's G-buffer and pipelines, built by its first frame.
     deferred: Option<DeferredResources>,
     aids: EditorAids,
-    /// What of the uploaded scene can be edited, and the edits it shows.
-    edited: EditedScene,
     primitives: Vec<GpuPrimitive>,
     scene_bounds: Option<(Vec3, Vec3)>,
-    /// Those of the last upload, which the fog lies in: no animation moves them.
-    rest_bounds: Option<(Vec3, Vec3)>,
     /// The material textures of the last `upload_scene`, and how far each has streamed.
     textures: MaterialTextures,
     /// Whether material textures upload whole or as a tail that sharpens with the camera.
@@ -262,6 +265,7 @@ impl ForwardRenderer {
         let shadow = ShadowResources::new(device, &shader, &frame.layout);
         let punctual_shadow = PunctualShadowResources::new(device, &shadow.view_layout);
         let lights = LightResources::new(device, &punctual_shadow.view);
+        let post = PostChain::new(gpu);
         Self {
             main: MainPipelines::new(device, shader, &ibl.layout, &frame.layout, &lights.layout),
             sky: SkyResources::new(gpu, fog_pass.view()),
@@ -272,9 +276,10 @@ impl ForwardRenderer {
             ibl,
             sky_visibility_grid,
             materials: MaterialDefaults::new(gpu),
+            unskinned: Skinning::none(device, &post.motion),
             targets: RenderTargets::new(width, height),
             depth_resolve: DepthResolve::new(device),
-            post: PostChain::new(gpu),
+            post,
             temporal_state: TemporalState::default(),
             cloud_pass: CloudPass::new(device),
             fog_pass,
@@ -282,10 +287,8 @@ impl ForwardRenderer {
             culling: Culling::new(device),
             deferred: None,
             aids: EditorAids::default(),
-            edited: EditedScene::default(),
             primitives: Vec::new(),
             scene_bounds: None,
-            rest_bounds: None,
             textures: MaterialTextures::default(),
             texture_streaming: TextureStreaming::default(),
             animation: SceneAnimation::default(),
@@ -390,10 +393,10 @@ impl ForwardRenderer {
             .map(|l| l.index_count)
     }
 
-    /// Index count the draw path issues for a primitive from `eye` (the pass's own `geometry_for`).
+    /// Index count the draw path issues for a primitive from `eye` (the pass's own `indices_for`).
     pub fn selected_index_count(&self, primitive_index: usize, eye: Vec3) -> Option<u32> {
         let prim = self.primitives.get(primitive_index)?;
-        Some(prim.geometry_for(eye).2)
+        Some(prim.indices_for(eye).1)
     }
 
     /// Starts collecting per-pass GPU timings (off by default: it is not free).
@@ -494,12 +497,12 @@ impl ForwardRenderer {
         self.textures = MaterialTextures::default();
         let mut textures = MaterialTextures::default();
         for (i, prim) in scene.primitives.iter().enumerate() {
-            let primitive = self.upload_primitive(gpu, scene, i, prim, &mut textures);
+            let primitive = self.upload_primitive(gpu, i, prim, &mut textures);
             self.primitives.push(primitive);
         }
         self.textures = textures;
         self.recompute_scene_bounds();
-        self.rest_bounds = self.scene_bounds;
+        self.fog_pass.rest_bounds = self.scene_bounds;
     }
 
     /// Renders the scene HDR->tonemap into `output_view`, which must be `width` x `height`; the scene at [`Self::render_scale`].

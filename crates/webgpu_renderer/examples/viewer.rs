@@ -13,7 +13,7 @@ use winit::window::{Window, WindowId};
 use kataglyphis_assets::hdr_export::encode_hdr;
 use kataglyphis_render_core::views::View;
 use kataglyphis_webgpu_renderer::adapter::{
-    first_positional, relaunch_args, split_adapter_arg, split_value_arg, AdapterRequest,
+    first_positional, relaunch_args, split_adapter_arg, split_value_arg, AdapterRequest, AdapterRow,
 };
 use kataglyphis_webgpu_renderer::app::discovery::{native_startup, skybox_dir, COLOR_LUT};
 use kataglyphis_webgpu_renderer::app::library::EMBEDDED_SCENES;
@@ -185,13 +185,13 @@ impl Viewer {
         let Some(app) = self.app.as_mut() else {
             return;
         };
-        let Some(entry) = app.gpu.adapter_entries.get(row).cloned() else {
+        let Some(AdapterRow { entry, saved }) = app.gpu.adapter_rows.get(row).cloned() else {
             return;
         };
         let args: Vec<String> = std::env::args().skip(1).collect();
         let started = std::env::current_exe().and_then(|exe| {
             std::process::Command::new(exe)
-                .args(relaunch_args(&args, &entry))
+                .args(relaunch_args(&args, &saved))
                 .spawn()
         });
         match started {

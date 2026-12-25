@@ -9,6 +9,8 @@ description = "The cxx bridge BeschleunigerBallett's C++ engine links through Co
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
+# The trace meshes' nodes and triangles cross as bytes.
+bytemuck = "1.25"
 cxx = "1.0"
 # The CPU glTF loader without the renderer's wgpu, winit and egui, which the engine would link for nothing.
 kataglyphis_assets = { path = "../assets" }
