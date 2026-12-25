@@ -97,7 +97,7 @@ pub(crate) fn assert_matches_wgsl(rust: &RustLayout, wgsl: &str, wgsl_struct: &s
 }
 
 /// Pod structs no WGSL struct describes, each with the gate that holds its layout instead.
-const NOT_A_WGSL_STRUCT: [(&str, &str); 6] = [
+const NOT_A_WGSL_STRUCT: [(&str, &str); 8] = [
     (
         "InstanceRaw",
         "vertex attributes, read through its VertexBufferLayout",
@@ -121,6 +121,14 @@ const NOT_A_WGSL_STRUCT: [(&str, &str); 6] = [
     (
         "GpuInstance",
         "u32 records, INSTANCE_STRIDE in tests/tracer.rs",
+    ),
+    (
+        "TraceTriangle",
+        "the C++ engine's SPIR-V alone reads it; trace_bvh.rs's own test pins each offset",
+    ),
+    (
+        "TraceInstance",
+        "holds device addresses, which WGSL has no type for; pinned as TraceTriangle is",
     ),
 ];
 

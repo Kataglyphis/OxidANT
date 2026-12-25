@@ -494,15 +494,23 @@ mod tests {
     }
 
     /// `bvh_scene.slang` in the engine reads these; its BuildIntegrity suite holds the Slang half to the same numbers.
+    /// The C++ engine's `buildIntegrityStructLayoutSuite.cpp` holds its compiled shaders to the same numbers.
     #[test]
     fn the_layouts_are_the_ones_the_walk_reads() {
-        use std::mem::offset_of;
+        macro_rules! offsets {
+            ($name:ident: $($field:ident),+) => { [$(std::mem::offset_of!($name, $field)),+] };
+        }
         assert_eq!(size_of::<BvhNode>(), 32);
+        assert_eq!(offsets!(BvhNode: min, first, max, count), [0, 12, 16, 28]);
         assert_eq!(size_of::<TraceTriangle>(), 48);
-        assert_eq!(offset_of!(TraceTriangle, primitive), 12);
-        assert_eq!(offset_of!(TraceTriangle, range), 28);
+        assert_eq!(
+            offsets!(TraceTriangle: p0, primitive, p1, range, p2, unused),
+            [0, 12, 16, 28, 32, 44]
+        );
         assert_eq!(size_of::<TraceInstance>(), 128);
-        assert_eq!(offset_of!(TraceInstance, nodes), 96);
-        assert_eq!(offset_of!(TraceInstance, first_object), 112);
+        assert_eq!(
+            offsets!(TraceInstance: world_to_object, object_to_world, nodes, triangles, first_object, unused),
+            [0, 48, 96, 104, 112, 116]
+        );
     }
 }
