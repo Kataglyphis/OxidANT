@@ -3,7 +3,7 @@
 One Cargo workspace. The root `Cargo.toml` is both the workspace and the root
 package `oxidant`, a `cdylib`/`staticlib`/`rlib` library. Its consumers are other
 repositories, so its `[lib] name` is not free to change.
-The Burn demos use Flex through a [patched `burn-dispatch`](https://github.com/Kataglyphis/OxidANT/blob/develop/third_party/burn-dispatch-0.22.1/PATCHED.md)
+The Burn demos use Flex through a [patched `burn-dispatch`](https://github.com/Kataglyphis/OxidANT/blob/develop/third_party/burn-dispatch/PATCHED.md)
 that excludes the unselected legacy Torch backend from the lockfile.
 
 | Path | Package | What it is |
@@ -35,9 +35,9 @@ that excludes the unselected legacy Torch backend from the lockfile.
 | `crates/py_bridge` | `kataglyphis_py_bridge` | What OrchestrANT's PyO3 module `orchestrant._oxidant` calls, as plain Rust (the bindings are OrchestrANT's `native/`, since no crate here has a feature). `detect.rs` loads `PersonDetector` on a named device, `devices()` listing `auto`, this target's ORT devices and `tract`: a named ORT device runs or fails, and only `auto` falls back to tract with ORT's reason. `text.rs` pulls `GenaiGenerator` piece by piece with a cancel token any thread reaches; `esp32.rs` queues the ESP32-S3-EYE link's events, flattened under the app's `Esp32Event` names, for polling. No unsafe code |
 | `src/` | `oxidant` | The root package: the flutter_rust_bridge surface for OmniAccelerANT (`src/frb_generated.rs`, `src/api/{agent,esp32,onnx,profiling,simple,speech,text,text_models,webcam}.rs`, `src/webcam_engine.rs`, `src/detection_history.rs`, `src/profiling_load.rs`, `src/session_slot.rs`) |
 | `tests/` | | The CLI's integration tests ([testing.md](testing.md#where-the-suites-live)) |
-| `third_party/tract-linalg-0.23.11` | `tract-linalg` | Vendored, with one `build.rs` line changed so the x86_64 MSVC build works with clang-cl as `CC`, routed in the same way. Temporary: its `PATCHED.md` holds the upstream report and how to remove it |
-| `third_party/burn-dispatch-0.22.1` | `burn-dispatch` | Vendored without its optional `burn-tch` dependency, whose `tch`/`torch-sys`/`zip 0.6.6` chain locked Zstd crates with RustSec advisories although nothing enables Torch; selecting `tch` is a compile error. Temporary: its `PATCHED.md` holds the checksum, the lockfile change and how to remove it |
-| `third_party/instant-0.1.13` | `instant` | Not the published crate: a two-line shim that re-exports web-time's `Instant` for llguidance's `wasm` feature, since `instant` is unmaintained (RUSTSEC-2024-0384). Its `PATCHED.md` says when to drop it |
+| `third_party/tract-linalg` | `tract-linalg` | Vendored, with one `build.rs` line changed so the x86_64 MSVC build works with clang-cl as `CC`, routed in the same way. Temporary: its `PATCHED.md` holds the upstream report and how to remove it |
+| `third_party/burn-dispatch` | `burn-dispatch` | Vendored without its optional `burn-tch` dependency, whose `tch`/`torch-sys`/`zip 0.6.6` chain locked Zstd crates with RustSec advisories although nothing enables Torch; selecting `tch` is a compile error. Temporary: its `PATCHED.md` holds the checksum, the lockfile change and how to remove it |
+| `third_party/instant` | `instant` | Not the published crate: a two-line shim that re-exports web-time's `Instant` for llguidance's `wasm` feature, since `instant` is unmaintained (RUSTSEC-2024-0384). Its `PATCHED.md` says when to drop it |
 
 ## No features: the target decides
 
@@ -96,7 +96,8 @@ submodule, so a rename goes into each of them. What each one names, file by file
 - OrchestrANT uses `crates/py_bridge` (`kataglyphis_py_bridge`) for OmniAccelerANT's two tasks and devices
   in Python. Its PyO3 module `orchestrant._oxidant` (OrchestrANT's `native/`) calls it through a path
   dependency on the submodule. `devices()`, `Detector`, `Generator` and `Board` are OrchestrANT's API, and
-  the module's own lock starts from this one.
+  the module's own lock starts from this one. A path dependency brings no patch along. So the module's
+  manifest names the folder `third_party/tract-linalg` in a patch entry of its own.
 - AccelerANTgine imports `crates/accel_bridge` (`kataglyphis_accel_bridge`) through Corrosion for its text
   pilot. The files are `crates/accel_bridge/src/text.rs` and `crates/accel_bridge/src/diagnostics.rs` in the C++ namespace
   `kataglyphis::oxidant::accel::<file stem>`. The crate holds no unsafe code of its own and links

@@ -73,6 +73,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The ModelANT pin moves to 90f3e50 and `clipboard-win` to 5.5.1, with the same licence text. `chrono` stays at 0.4.45 and
   `llguidance` at 1.10.1: the first is under RUSTSEC-2026-0543, the second must match the image's GenAI.
 
+### Changed (2026-12-25, the patched crates' folders carry no version)
+
+- **Breaking for OrchestrANT:** `third_party/tract-linalg-0.23.11` is `third_party/tract-linalg` now. OrchestrANT's
+  `native/Cargo.toml` names the folder, so every tract update broke its build. It changes the path once more, with its
+  next OxidANT pin.
+- `third_party/burn-dispatch` and `third_party/instant` follow. `PATCHED.md` holds the version, and
+  `check-cargo-patches-used.py` fails a folder that is not named for its crate.
+
 ### Added (2026-12-24, choose what the model runs on)
 
 - **Each graphics card is a device of its own.** `inference_devices()` lists the plain name for the default card and

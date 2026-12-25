@@ -11,8 +11,8 @@ resources/scenes/scenes.lock text eol=lf
 *.desktop text eol=lf
 
 # Keep the patched crates' source lines stable across Windows checkouts.
-third_party/tract-linalg-0.23.11/** text=auto eol=lf
-third_party/burn-dispatch-0.22.1/** text=auto eol=lf
+third_party/tract-linalg/** text=auto eol=lf
+third_party/burn-dispatch/** text=auto eol=lf
 
 # Packaged license texts are pinned by SHA-256, so their bytes must not depend on the checkout.
 /LICENSE text eol=lf

@@ -66,8 +66,10 @@ A tract release carries the fix. Then:
    its `.gitattributes` line and its `.github/renovate.json` rule.
 2. Move the tract family to that release.
 3. Run the Windows x64 lane, which builds with `CC=clang-cl`.
+4. Delete the same patch entry in OrchestrANT's `native/Cargo.toml` when its OxidANT pin moves there.
 
 **Moving tract without the fix:** tract's crates pin `tract-linalg` exactly, so a
 lockfile at another version leaves this patch unused (cargo warns `Patch
 tract-linalg v0.23.11 ... was not used`) and the Windows x64 lane fails again.
-Re-vendor that version with the same line changed.
+Re-vendor that version into this folder with the same line changed. The folder keeps its
+name, because OrchestrANT's `native/Cargo.toml` patches the crate by this path.

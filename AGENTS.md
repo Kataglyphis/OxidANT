@@ -65,7 +65,7 @@ A rename, a `[lib] name` change or a bridge file change goes into every consumer
   `crates/webgpu_renderer` through cargo. Its non-Debug builds select `[profile.bridge]`; without it
   `guarded()` catches no panic.
 - AccelerANTgine: `crates/accel_bridge` through Corrosion, under the same rules.
-- OrchestrANT: `crates/py_bridge` through a path dependency.
+- OrchestrANT: `crates/py_bridge` through a path dependency. Its patch entry names `third_party/tract-linalg`.
 
 The C++ bridges link only wgpu-free crates. A renderer module moves to `crates/render_core`, re-exported
 under its old path, in the change that bridges it.

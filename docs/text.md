@@ -302,7 +302,7 @@ agentRun({ gen: endpointGen({ url, model, apiKey }), wasm, messages, tools, opti
   host. It answers with `toolResult`, an act only after `approve`, even before the loop asks. A call unanswered by its
   timeout is `<name> timed out after <ms> ms`.
 - llguidance builds for wasm32 only, at GenAI's version (1.2.0). Its `wasm` feature reads the browser's clock through
-  a web-time shim for `instant` (`third_party/instant-0.1.13`).
+  a web-time shim for `instant` (`third_party/instant`).
 
 ## Downloading a model
 

@@ -22,13 +22,13 @@ regardless of `.gitmodules branch =`. It initializes a missing checkout, rewrite
 `Cargo.toml` values and refreshes `Cargo.lock`; it stages and commits nothing.
 Report and dry-run do not clone, so they need the hub checkout already initialized.
 `.github/renovate.json` skips Cargo scans inside the two documented patched crates under
-`third_party/`: `tract-linalg-0.23.11` and `burn-dispatch-0.22.1`.
+`third_party/`: `tract-linalg` and `burn-dispatch`.
 None is a submodule. Dependabot is off.
 
 The `burn-dispatch` patch keeps the deprecated Torch backend unavailable. Burn demos use Flex;
 the old optional Torch path pulled `zip 0.6.6` and vulnerable `zstd-safe`/`zstd-sys` into
 `Cargo.lock` even though no workspace feature selected them. Cargo audit checks the entire
-lockfile. The [patch record](https://github.com/Kataglyphis/OxidANT/blob/develop/third_party/burn-dispatch-0.22.1/PATCHED.md) gives its source,
+lockfile. The [patch record](https://github.com/Kataglyphis/OxidANT/blob/develop/third_party/burn-dispatch/PATCHED.md) gives its source,
 proof and removal conditions; do not add advisory ignores for that unused branch.
 The root Burn pin is exact because cargo lock maintenance otherwise drops a versioned patch;
 Renovate reports a newer Burn but requires review before applying it. Upgrade Burn and the
@@ -41,6 +41,10 @@ maintenance moves past it: the copy silently stops building. So `tract-onnx` is 
 as Burn is, and `scripts/linux/check-cargo-patches-used.py` fails when any `[patch.crates-io]`
 copy is missing from `Cargo.lock`. The `--apply` wrapper runs it after every write, and the CI
 script suite proves it red on a lockfile that moved past a patched version.
+
+The folder of a patched copy has the crate's name without a version; `PATCHED.md` holds the version.
+To update a copy, replace the folder's content. A path that another repository names then stays right
+([Consumers](crates.md#consumers)). The same script fails a folder with any other name.
 
 Run it from WSL. For a Windows Git checkout, the bootstrap uses native Git so CRLF-only
 `.gitmodules` differences do not block a clean update. Why the CLI is local, what `--apply`
