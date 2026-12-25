@@ -118,6 +118,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `bridge_support`'s `bridge_log_records!` maps the log records onto a bridge's own C++ type and brings the tests. Both
   `diagnostics.rs` files had a copy. The generated C++ is the same, byte for byte.
 
+### Changed (2026-12-25, one cache action for the Linux container jobs)
+
+- `.github/actions/cargo-cache` restores, trims and saves the cargo home and sccache for five jobs, which repeated its
+  steps. It passes `CARGO_HOME` to the container itself. The cache keys are the same, so no cache starts empty.
+
 ### Added (2026-12-24, choose what the model runs on)
 
 - **Each graphics card is a device of its own.** `inference_devices()` lists the plain name for the default card and
