@@ -370,7 +370,7 @@ Both Linux lanes run it after `vision-web`.
 
 `bash scripts/linux/ci-container-steps.sh text-web` in the family image builds `crates/text_web` for wasm32 the
 same way and runs `scripts/linux/text-web-contract.mjs` on it in node. `kataglyphis_text_web` wraps HF
-`tokenizers` (`unstable_wasm`, no onig) and renders the model's own `chat_template.jinja` with minijinja, as GenAI
+`tokenizers` 1 (its readers, without threads) and renders the model's own `chat_template.jinja` with minijinja, as GenAI
 does. Qwen3's template calls Python's string methods; minijinja-contrib's pycompat has them. `tojson` keeps Python's
 spacing and key order. `ToolSpec::to_openai` sorts a tool's keys. On wasm32 serde_json keeps source order
 (llguidance's `preserve_order`). `chatIds` takes OpenAI-style tools as a third argument. The step:

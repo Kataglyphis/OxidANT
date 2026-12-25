@@ -83,6 +83,9 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       (`turso_core` 0.8.3), which this workspace never builds, so `cargo audit` (lockfile) still needs the ignore in
       `.cargo/audit.toml`. Done when a cubecl or turso release drops chrono and that ignore goes.
 
+- [b] **`wgpu` 31 waits for `egui-wgpu`** (S, ★). Its newest release, 0.38.1 (2026-12-25), wants `wgpu` 30. Blocked on
+      that project. Then: drop `allowedVersions` in `.github/renovate.json`. Done when `Cargo.lock` holds `wgpu` 31.
+
 - [ ] **Texture streaming past the mip tail** (L, ★). BeschleunigerBallett's "[P3] Bindless material textures".
       Since 2026-11-16 the renderer streams material mips by screen-space need (roadmap, *Texture streaming*), a
       step copies the resident levels on the GPU (the GL backend keeps the CPU path for compressed textures), and a
