@@ -1,4 +1,4 @@
-//! The cxx bridge AccelerANTgine's C++ engine calls; Corrosion's `corrosion_add_cxxbridge` generates its C++ half.
+//! The cxx bridge for AccelerANTgine's C++ engine; Corrosion's `corrosion_add_cxxbridge` generates its C++ half.
 //!
 //! One bridge file per area, each in the C++ namespace `kataglyphis::oxidant::accel::<file stem>`: [`text`], the chain
 //! GenAI's generation pulled piece by piece, and [`diagnostics`], OxidANT's version and each call's log records. Every

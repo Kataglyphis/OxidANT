@@ -3,6 +3,10 @@
 
 use std::ops::RangeInclusive;
 
+use serde::{Deserialize, Serialize};
+
+use crate::lenient::within;
+
 /// The scales the editor offers; the tonemap upsamples the scene to the output.
 pub const RENDER_SCALE_RANGE: RangeInclusive<f32> = 0.25..=1.0;
 /// Auto moves in steps of this size, so the targets reallocate at a few sizes only.
@@ -13,7 +17,8 @@ pub const TARGET_FPS_RANGE: RangeInclusive<f32> = 20.0..=144.0;
 pub const DEFAULT_TARGET_FPS: f32 = 60.0;
 
 /// How large the scene renders against the output, and whether Auto steers it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct RenderScale {
     /// Scene pixels per output pixel along each side, within [`RENDER_SCALE_RANGE`].
     pub scale: f32,
@@ -41,6 +46,21 @@ impl RenderScale {
         } else {
             1.0
         }
+    }
+
+    /// Both numbers in their ranges, a non-finite one at its default.
+    pub fn sanitized(&self) -> Self {
+        Self {
+            scale: self.clamped(),
+            auto: self.auto,
+            target_fps: within(self.target_fps, DEFAULT_TARGET_FPS, &TARGET_FPS_RANGE),
+        }
+    }
+
+    /// These settings with the scale Auto is at `now`: it moves by itself and is no choice of the user's.
+    pub fn steered_as(&self, now: &Self) -> Self {
+        let scale = if self.auto { now.scale } else { self.scale };
+        Self { scale, ..*self }
     }
 
     /// The scene targets' size for an output of `size`: each side scaled and rounded, at least 1.
@@ -223,6 +243,23 @@ mod tests {
         };
         assert_eq!(broken.extent((640, 360)), (640, 360));
         assert!((RenderScale::default().target_ms() - 16.667).abs() < 0.01);
+    }
+
+    #[test]
+    fn sanitizing_holds_both_numbers_to_their_sliders() {
+        let sane = |scale, target_fps| {
+            let wild = RenderScale {
+                scale,
+                auto: true,
+                target_fps,
+            };
+            let sane = wild.sanitized();
+            assert!(sane.auto);
+            (sane.scale, sane.target_fps)
+        };
+        assert_eq!(sane(0.0, 1.0), (0.25, 20.0));
+        assert_eq!(sane(3.0, 1000.0), (1.0, 144.0));
+        assert_eq!(sane(f32::NAN, f32::INFINITY), (1.0, 60.0));
     }
 
     #[test]

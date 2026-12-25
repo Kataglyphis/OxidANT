@@ -6,7 +6,7 @@ import shader_model as sm
 import shader_model_anisotropy as an
 import shader_model_estimator as se
 import shader_model_sheen as ss
-from shader_model import Real, Surface, Vec, below, dot, normalize, real, reflect, rmax, visit
+from shader_model import Real, Surface, Vec, below, dot, normalize, real, rmax, visit
 
 PLAIN_DIELECTRIC = (0.04, 0.04, 0.04, 1.0)
 LUMA = (0.2126, 0.7152, 0.0722)
@@ -211,11 +211,17 @@ def base_pdf(s: Surface, h: Vec, layers: Layers) -> Real:
 
 def layered_pdf(s: Surface, l: Vec, layers: Layers, chances: Vec) -> Real:
     h = normalize(s.v + l)
-    pdf = chances.y * base_pdf(s, h, layers) + chances.z * rmax(dot(s.n, l), 0.0) / sm.PI
+    pdf = chances.z * rmax(dot(s.n, l), 0.0) / sm.PI
+    if below(0.0, dot(s.n, h), "the half vector against the base"):
+        pdf = pdf + chances.y * base_pdf(s, h, layers)
+    else:
+        visit("a half vector behind the base's normal")
     if below(0.0, dot(s.n, l), "the light against the sheen's hemisphere"):
         pdf = pdf + chances.w / (2.0 * real(sm.PI))
-    if chances.x.v > 0.0:
-        n, alpha = layers.coat_normal, layers.coat_roughness * layers.coat_roughness
+    n, alpha = layers.coat_normal, layers.coat_roughness * layers.coat_roughness
+    if chances.x.v > 0.0 and not below(0.0, dot(n, h), "the half vector against the coat"):
+        visit("a half vector behind the coat's normal")
+    elif chances.x.v > 0.0:
         pdf = pdf + chances.x * se.ggx_visible_normal_pdf(rmax(dot(n, s.v), 1e-4), rmax(dot(n, h), 0.0), alpha)
     return pdf
 
@@ -265,16 +271,24 @@ def drawn_direction(s: Surface, layers: Layers, chances: Vec, u: Vec) -> Vec:
     return scattered_direction(s.n, Vec(sm.saturate((u.x - glossy) / rmax(chances.z, 1e-6)), u.y))
 
 
+def layered_towards(s: Surface, direction: Vec, face_normal: Vec, energy: Vec, layers: Layers) -> tuple[Vec, Vec, Real]:
+    """`s.l` is unused; the unit direction, its weight f n.l / pdf and that density."""
+    if not has_layers(layers):
+        return se.bounce_towards(s, direction, face_normal)
+    l = normalize(direction)
+    if not below(0.0, dot(face_normal, l), "below the face") or not layers_face(layers, s.n, l):
+        visit("the path ends below a surface")
+        return l, Vec(0.0, 0.0, 0.0), Real(0.0)
+    pdf = layered_pdf(s, l, layers, layered_chances(s, energy, layers))
+    return l, layered_sampled(replace(s, l=l), energy, layers) / rmax(pdf, 1e-6), pdf
+
+
 def layered_bounce(s: Surface, face_normal: Vec, energy: Vec, layers: Layers,
-                   rng: se.PathRng) -> tuple[Vec, Vec, se.PathRng]:
-    """`s.l` is unused; the direction, its weight and the numbers left."""
+                   rng: se.PathRng) -> tuple[Vec, Vec, Real, se.PathRng]:
+    """`s.l` is unused; the direction, its weight, its density and the numbers left."""
     if not has_layers(layers):
         visit("no layers")
         return se.sample_bounce(s, face_normal, rng)
     chances = layered_chances(s, energy, layers)
     u, rng = se.rng_next_pair(rng)
-    l = drawn_direction(s, layers, chances, u)
-    if not below(0.0, dot(face_normal, l), "below the face") or not layers_face(layers, s.n, l):
-        visit("the path ends below a surface")
-        return l, Vec(0.0, 0.0, 0.0), rng
-    return l, layered_sampled(replace(s, l=l), energy, layers) / rmax(layered_pdf(s, l, layers, chances), 1e-6), rng
+    return *layered_towards(s, drawn_direction(s, layers, chances, u), face_normal, energy, layers), rng

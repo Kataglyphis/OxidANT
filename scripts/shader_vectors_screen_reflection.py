@@ -1,7 +1,19 @@
 """screen_reflection's cases and evaluation for generate-shader-vectors.py: a wall that faces the camera on a floor."""
 import shader_model as sm
 import shader_model_screen_reflection as sr
-from shader_vector_format import CHAINED, Draw, Module, Values, flat, merged, one, out, ports, unit, word
+from shader_vector_format import (
+    CHAINED,
+    Draw,
+    Module,
+    Values,
+    flat,
+    merged,
+    one,
+    out,
+    ports,
+    unit,
+    word,
+)
 
 # A camera one unit over the floor that looks along -z, a tangent of a half up and down; depth reversed, clip y down.
 NEAR, FAR, HEIGHT = 0.1, 100.0, 1.0

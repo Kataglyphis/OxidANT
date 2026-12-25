@@ -286,6 +286,22 @@ fn a_motion_picture_comes_with_the_mean_alone() {
     assert_eq!(graph.slot(MotionDepth), graph.slot(PrepassDepth));
 }
 
+/// The MSAA colour outlives its pass only for the mean of a forward frame below the output's size.
+#[test]
+fn a_smaller_forward_frames_mean_reads_its_samples() {
+    for mut config in every_config() {
+        for output in [config.size, (1280, 720)] {
+            config.output_size = output;
+            let forward = !config.mode.is_traced() && config.path == RasterPath::Forward;
+            let expected = config.temporal && forward && output != config.size;
+            assert_eq!(config.keeps_samples(), expected, "{config:?}");
+            let reads = rows(&config).iter().any(|row| row.1.contains(&HdrMsaa));
+            assert_eq!(reads, expected, "{config:?}");
+            plan(&config).unwrap_or_else(|error| panic!("{config:?}: {error}"));
+        }
+    }
+}
+
 /// Its target takes over a G-buffer texture, so a deferred frame allocates none for it.
 #[test]
 fn a_deferred_frames_mean_lands_in_a_gbuffer_texture() {

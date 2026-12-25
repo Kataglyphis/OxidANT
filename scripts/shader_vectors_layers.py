@@ -176,12 +176,18 @@ def evaluate_layered_bounce(i: Values) -> dict[str, list[float]]:
         "base_direction": flat(la.base_direction(s, layers, u)),
         "base_pdf": flat(la.base_pdf(s, sm.normalize(s.v + s.l), layers)),
     }
-    direction, weight, rng = la.layered_bounce(
-        s, sm.vec3(i["face_normal"]), energy, layers, se.PathRng(*(int(w) for w in i["rng"])))
+    face_normal = sm.vec3(i["face_normal"])
+    direction, weight, pdf, rng = la.layered_bounce(s, face_normal, energy, layers, se.PathRng(*(int(w) for w in i["rng"])))
+    # Twice as long as a unit vector, as it need not be one; from the case, since the bounce may leave its own in s.l.
+    towards = la.layered_towards(s, sm.vec3(i["l"]) * 2.0, face_normal, energy, layers)
     return given | {
         "layered_bounce.direction": flat(direction),
         "layered_bounce.weight": flat(weight),
+        "layered_bounce.pdf": flat(pdf),
         "layered_bounce.dimension": flat(rng.dimension),
+        "layered_towards.direction": flat(towards[0]),
+        "layered_towards.weight": flat(towards[1]),
+        "layered_towards.pdf": flat(towards[2]),
     }
 
 
@@ -199,6 +205,10 @@ def layered_bounce_cases() -> list[tuple[str, Values]]:
         ("a view along the normal", {"v": [0.0, 1.0, 0.0], "rng": [5, 2, 0]}),
         ("a tilted face ends a path below it", {"face_normal": unit(0.95, 0.1, 0.3), "rng": [12345, 1, 0]}),
         ("an odd dimension skips to the next pair", {"rng": [4242, 6, 3]}),
+        ("a light only the coat faces: the base draws no such half vector", {
+            "n": unit(0.8, 0.5, 0.2), "v": unit(0.1, 0.8, -0.3), "l": unit(-0.9, 0.12, -0.1)}),
+        ("a light only the bent base faces: the coat draws no such half vector", {
+            "n": unit(-0.6, 0.7, 0.0), "v": unit(0.1, 0.15, 0.9), "l": unit(-0.9, -0.3, 0.1), "face_normal": unit(-0.5, 0.85, 0.0)}),
         *drawn_by("a sheen under a coat", {"sheen": [0.9, 0.8, 0.7, 0.4], "v": unit(0.9, 0.3, 0.2)}, range(3, 7)),
         *drawn_by("brushed steel", {
             "metallic": [1.0], "albedo": [0.6, 0.6, 0.6], "roughness": [0.4], "lobes": [0.0, 0.2, 0.8, 0.7]}, range(3, 5)),
@@ -233,10 +243,13 @@ MODULES = [
         out("layered_chances", 4, CHAINED), out("layered_pdf", 1, CHAINED), out("mirrored_direction", 3, CHAINED),
         out("scattered_direction", 3, CHAINED), out("even_direction", 3, CHAINED),
         out("base_direction", 3, CHAINED), out("base_pdf", 1, CHAINED), out("layered_bounce.direction", 3, CHAINED),
-        out("layered_bounce.weight", 3, CHAINED), out("layered_bounce.dimension", 1),
+        out("layered_bounce.weight", 3, CHAINED), out("layered_bounce.pdf", 1, CHAINED), out("layered_bounce.dimension", 1),
+        out("layered_towards.direction", 3, SMOOTH), out("layered_towards.weight", 3, CHAINED),
+        out("layered_towards.pdf", 1, CHAINED),
     ], evaluate_layered_bounce, layered_bounce_cases(), {
         "no layers", "coat lobe", "base lobe", "cosine lobe", "sheen lobe", "a weak lobe's floor", "a lobe that is not there",
-        "the path ends below a surface", "view along the normal", "a pair skips a dimension"}),
+        "the path ends below a surface", "view along the normal", "a pair skips a dimension",
+        "a half vector behind the base's normal", "a half vector behind the coat's normal"}),
 ]
 
 

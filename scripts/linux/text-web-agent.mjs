@@ -16,6 +16,7 @@ wasm.initSync({ module: readFileSync(resolve(pkgDir, 'kataglyphis_text_web_bg.wa
 const gen = await import(pathToFileURL(resolve(generatorPath)).href);
 // The hub keeps its endpoint generate beside the decode loop, which it imports.
 const { endpointGen } = await import(pathToFileURL(resolve(dirname(generatorPath), 'endpoint-generate.mjs')).href);
+const thinkSplit = JSON.parse(readFileSync(resolve(dirname(generatorPath), '../../contracts/think-split.json'), 'utf8'));
 const { loadChat, chatGenerate, agentRun } = await import(pathToFileURL(resolve(here, '../../crates/text_web/js/text-web-agent.mjs')).href);
 const fixture = JSON.parse(readFileSync(resolve(tiny, 'fixture.json'), 'utf8'));
 const spec = gen.decoderSpec(JSON.parse(readFileSync(resolve(tiny, 'genai_config.json'), 'utf8')));
@@ -48,6 +49,23 @@ const run = (tools, options, extra = {}) => {
   const handle = agentRun({ ...loop, wasm, messages: user, tools, options, onEvent: (e) => { events.push(e); if (extra.onEvent) extra.onEvent(e, handle); }, readTool: extra.readTool });
   return { events, handle, kinds: () => events.map((e) => e.kind) };
 };
+// A run on a server that answers each request with the next of `replies`, one line every 50 ms of the run's own clock.
+const served = async (replies, { messages = user, tools = [], options = {} } = {}) => {
+  let clock = 0;
+  const now = () => clock;
+  const [bodies, events] = [[], []];
+  const fetch = async (url, init) => {
+    const { deltas, finish, usage } = replies[bodies.push(JSON.parse(init.body)) - 1];
+    const chunks = [...deltas.map((delta) => ({ choices: [{ delta }] })), { choices: [{ delta: {}, finish_reason: finish }], usage }];
+    const lines = [...chunks.map((c) => JSON.stringify(c)), '[DONE]'].map((data) => new TextEncoder().encode(`data: ${data}\n\n`));
+    // Without a high water mark the stream would send a line, and move the clock, before it is read.
+    const body = new ReadableStream({ pull(c) { clock += 50; c.enqueue(lines.shift()); if (!lines.length) c.close(); } }, { highWaterMark: 0 });
+    return { ok: true, status: 200, body };
+  };
+  const reply = await agentRun({ gen: endpointGen({ url: 'http://server.test', model: 'm' }, { fetch, now }), wasm, messages, tools, options, now,
+    readTool: () => '{"n":7}', onEvent: (e) => events.push(e) }).done;
+  return { bodies, events, reply, shown: events.filter((e) => e.kind === 'piece').map((e) => e.text).join('') };
+};
 const forced = (steps, extra = {}) => ({ max_steps: steps, ...extra, generation: { max_new_tokens: 48, tool_choice: 'required', ...(extra.generation || {}) } });
 
 const cases = {
@@ -68,6 +86,10 @@ const cases = {
     await refused('invalid_options', user, { max_new_tokens: 1, temperature: NaN });
     const cut = await chatGenerate({ ...loop, messages: user, options: { max_new_tokens: 8, stop: ['f'] } });
     assert.deepEqual([cut.text, cut.finish_reason, cut.ids], ['de', 'stop', [100, 101, 102]], 'a stop string ends the answer before it, and the loop there');
+    // The tiny model's tokens are bytes, so a loop that gives these ids has thought aloud.
+    const aloud = { generate: async ({ onToken }) => { Buffer.from('<think>hm</think>ok').forEach((id) => onToken(id)); return { finish_reason: 'stop' }; } };
+    const thought = await chatGenerate({ ...loop, gen: aloud, messages: user, options: { max_new_tokens: 32 } });
+    assert.deepEqual([thought.text, thought.thinking, thought.thinking_chars], ['ok', 'hm', 17], 'the reasoning comes beside the answer');
   },
   async read() {
     const r = run([pick], forced(1), { readTool: (call) => (call.name === 'pick' ? Promise.resolve('{"n":7}') : undefined) });
@@ -106,7 +128,8 @@ const cases = {
   },
   async words() {
     const r = run([pick], { max_steps: 2, generation: { max_new_tokens: 4 } });
-    await r.handle.done;
+    const reply = await r.handle.done;
+    assert.deepEqual([reply.text, reply.finish_reason, reply.prompt_tokens, reply.completion_tokens], [fixture.continuation, 'length', 3, 4]);
     assert.deepEqual(r.kinds(), ['step', 'piece', 'piece', 'piece', 'piece', 'done']);
     assert.equal(r.events.filter((e) => e.kind === 'piece').map((e) => e.text).join(''), fixture.continuation);
     assert.equal(r.events.at(-1).finish, 'length');
@@ -143,9 +166,53 @@ const cases = {
     await agentRun({ gen: refused, wasm, messages: user, tools: [], onEvent: (e) => down.push(e) }).done;
     assert.deepEqual(down.map((e) => [e.kind, e.failure_kind]), [['step', undefined], ['failed', 'endpoint_status']]);
   },
+  async chat() {
+    // A chat page's turn: no tools asked for, the words as they come, then the figures under the answer.
+    const messages = [...user, { role: 'assistant', content: 'Hi.' }, { role: 'user', content: 'And now?' }];
+    const r = await served([{ deltas: [{ reasoning_content: 'hm' }, { content: 'Hello' }, { content: ' there' }], finish: 'length', usage: { prompt_tokens: 12, completion_tokens: 5 } }],
+      { messages, options: { max_steps: 1, generation: { max_new_tokens: 5 } } });
+    assert.deepEqual(r.bodies[0].messages, messages, 'a server gets the messages alone; a strict one refuses a null tool_calls');
+    assert.deepEqual(r.events.map((e) => e.kind), ['step', 'piece', 'piece', 'done']);
+    assert.deepEqual(['tools' in r.bodies[0], 'tool_choice' in r.bodies[0], r.events.at(-1).finish], [false, false, 'length']);
+    assert.deepEqual(r.reply, { text: 'Hello there', tool_calls: [], finish_reason: 'length', thinking: 'hm', thinking_chars: 2,
+      prompt_tokens: 12, completion_tokens: 5, time_to_first_token_ms: 50, decode_tokens_per_s: 20 });
+    // A call that nobody offered is no answer, but words beside it are.
+    const call = { tool_calls: [{ index: 0, id: 'c1', function: { name: 'pick', arguments: '{"n":7}' } }] };
+    const asks = (deltas) => served([{ deltas, finish: 'tool_calls', usage: { prompt_tokens: 9, completion_tokens: 5 } }], { options: { max_steps: 1 } });
+    const called = (await asks([{ reasoning_content: 'hm' }, call])).events.at(-1);
+    assert.deepEqual([called.failure_kind, called.message], ['no_answer', 'the model gave no answer (finish_reason tool_calls): '
+      + 'it only thought (2 characters of thinking, 5 tokens); switch thinking off at the endpoint']);
+    const both = await asks([{ content: 'Seven.' }, call]);
+    assert.deepEqual([both.shown, both.events.at(-1).kind], ['Seven.', 'done']);
+  },
+  async think_split() {
+    // The hub's contract through an endpoint: the page gets `shown`, the reply and the next turn hold `answer`.
+    assert.ok(thinkSplit.cases.length >= 11, `the file shrank: ${thinkSplit.cases.length}`);
+    const call = { tool_calls: [{ index: 0, id: 'c1', function: { name: 'pick', arguments: '{"n":7}' } }] };
+    for (const { name, pieces, expect } of thinkSplit.cases) {
+      const deltas = pieces.map((content) => ({ content }));
+      const alone = await served([{ deltas, finish: 'stop' }]);
+      assert.deepEqual([alone.shown, alone.reply.text, alone.reply.thinking_chars], [expect.shown, expect.answer, expect.thinking], name);
+      const asked = await served([{ deltas: [...deltas, call], finish: 'tool_calls' }, { deltas: [{ content: 'ok' }], finish: 'stop' }], { tools: [pick] });
+      assert.deepEqual([asked.bodies[1].messages[1].content ?? '', asked.shown], [expect.answer, `${expect.shown}ok`], `${name}: the next turn`);
+    }
+  },
+  async only_thought() {
+    // The native client's sentences (GenerationResult::no_answer), whichever way the server sends its thinking.
+    const ends = async (finish, deltas) => {
+      const r = await served([{ deltas, finish, usage: { prompt_tokens: 9, completion_tokens: 5 } }]);
+      assert.deepEqual([r.shown, r.events.at(-1).kind, r.events.at(-1).failure_kind], ['', 'failed', 'no_answer']);
+      return r.events.at(-1).message;
+    };
+    assert.equal(await ends('stop', [{ content: '<think>hm' }, { content: '</think>\n' }]), 'the model gave no answer (finish_reason stop): '
+      + 'it only thought (17 characters of thinking, 5 tokens); switch thinking off at the endpoint');
+    assert.equal(await ends('length', [{ reasoning_content: 'hm' }]), 'the model gave no answer (finish_reason length): '
+      + 'it spent its budget thinking (2 characters of thinking, 5 tokens); set a larger max_new_tokens or switch thinking off at the endpoint');
+    assert.equal(await ends('stop', []), 'the model gave no answer (finish_reason stop)');
+  },
   async failed() {
     const r = run([], { generation: { max_new_tokens: 4, json_schema: '[]' } });
-    await r.handle.done;
+    assert.equal(await r.handle.done, null, 'a refused generation leaves no reply');
     assert.deepEqual(r.kinds(), ['step', 'failed']);
     assert.equal(r.events[1].failure_kind, 'invalid_options');
   },

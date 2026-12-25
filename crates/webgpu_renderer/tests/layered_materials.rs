@@ -462,20 +462,28 @@ fn a_denoised_cloth_keeps_the_stripes_below_its_layers() {
         });
         rig.renderer.reset_accumulation();
         let grown = rig.picture(0.25, 32);
+        // A pixel across two stripes keeps its noise, since how much of each its samples met is no light to filter.
+        let black = grown.iter().map(|light| light.y).fold(f32::MAX, f32::min);
+        let in_one_stripe = |light: &Vec3| (light.y - black).min(1.0 - light.y).abs() < 0.08;
         let mut young = |denoise: bool| {
             rig.renderer.trace_settings.samples_per_pixel = 4;
             rig.renderer.trace_settings.denoise = denoise;
             rig.renderer.reset_accumulation();
             let picture = rig.picture(0.25, 1);
-            let off = picture.iter().zip(&grown);
-            let squares: f32 = off.map(|(a, b)| (*a - *b).length_squared()).sum();
-            (squares / grown.len() as f32).sqrt()
+            let whole = picture.iter().zip(&grown).filter(|(_, b)| in_one_stripe(b));
+            let squares: Vec<f32> = whole.map(|(a, b)| (*a - *b).length_squared()).collect();
+            assert!(
+                squares.len() > 1000,
+                "{} pixels show one stripe",
+                squares.len()
+            );
+            (squares.iter().sum::<f32>() / squares.len() as f32).sqrt()
         };
         let (raw, denoised) = (young(false), young(true));
         rig.renderer.trace_settings.samples_per_pixel = 32;
         rig.renderer.trace_settings.denoise = false;
         eprintln!("striped cloth under a {name}: {raw:.4} raw, {denoised:.4} denoised");
-        assert!(denoised < 0.6 * raw, "{name}: {denoised} against {raw}");
+        assert!(denoised < 0.4 * raw, "{name}: {denoised} against {raw}");
     }
 }
 

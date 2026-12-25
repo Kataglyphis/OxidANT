@@ -1,5 +1,7 @@
-//! Screen-space reflections' settings, and the two pyramids the deferred path's reflections read: the nearest depths,
-//! over which a mirrored ray finds its way, and the lit picture, whose levels blur as a rough surface does.
+//! The two pyramids the deferred path's reflections read, and the settings it draws them by: the nearest depths, over
+//! which a mirrored ray finds its way, and the lit picture, whose levels blur as a rough surface does.
+
+pub use kataglyphis_render_core::picture_settings::ReflectionSettings;
 
 use crate::context::GpuContext;
 use crate::render::bind_layout;
@@ -11,35 +13,16 @@ pub(crate) const NEAREST_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32F
 /// Levels of the lit picture: the last one's texels blur over 64 pixels.
 const LIT_LEVELS: u32 = 7;
 
-/// How the deferred path's surfaces mirror the picture itself.
-#[derive(Copy, Clone, Debug, PartialEq)]
-pub struct ReflectionSettings {
-    pub enabled: bool,
-    /// Surfaces rougher than this mirror the sky alone; their reflection of the picture fades out before it.
-    pub roughness: f32,
-}
-
-impl Default for ReflectionSettings {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            roughness: 0.4,
-        }
-    }
-}
-
-impl ReflectionSettings {
-    /// The settings within what the shader takes; a roughness that is no number mirrors nothing.
-    pub(crate) fn sanitized(self) -> Self {
-        let roughness = if self.roughness.is_nan() {
-            0.0
-        } else {
-            self.roughness.clamp(0.0, 1.0)
-        };
-        Self {
-            enabled: self.enabled && roughness > 0.0,
-            roughness,
-        }
+/// `settings` within what the shader takes; a roughness that is no number mirrors nothing.
+pub(crate) fn drawable(settings: ReflectionSettings) -> ReflectionSettings {
+    let roughness = if settings.roughness.is_nan() {
+        0.0
+    } else {
+        settings.roughness.clamp(0.0, 1.0)
+    };
+    ReflectionSettings {
+        enabled: settings.enabled && roughness > 0.0,
+        roughness,
     }
 }
 
@@ -291,11 +274,10 @@ mod tests {
     #[test]
     fn settings_the_shader_cannot_take_mirror_nothing() {
         let on = |roughness| {
-            ReflectionSettings {
+            drawable(ReflectionSettings {
                 enabled: true,
                 roughness,
-            }
-            .sanitized()
+            })
         };
         assert_eq!(on(0.4).roughness, 0.4);
         assert_eq!(on(7.0).roughness, 1.0);

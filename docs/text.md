@@ -109,9 +109,9 @@ count. Thinking still costs tokens and time. `GenerationOptions::enable_thinking
 template's variable of that name (Qwen3's switch) for a local model and in the browser; unset, the
 template's default holds. GenAI's C API takes no template arguments, so a model whose template reads
 `enable_thinking` gets that template with `{%- set enable_thinking = ... %}` before it. The agent
-loop sets it to `false` unless its host chose. An endpoint ignores it and
-switches thinking off through its backend's `request_extra`, for example `{"chat_template_kwargs":
-{"enable_thinking": false}}` on a Qwen server.
+loop sets it to `false` unless its host chose. An endpoint ignores it: whatever its server does, the
+thinking is split off here. Only a backend's `request_extra` can switch it off, for example
+`{"chat_template_kwargs": {"enable_thinking": false}}` on a Qwen server.
 
 **A `</think>` without its `<think>`** (owner, 2026-11-12): some chat templates, Qwen3's on some
 servers, open the block in the prompt, so the reply holds only its end. Everything before that tag
@@ -248,6 +248,12 @@ them as its trace. Each generation gets the time left as `GenerationOptions.max_
 hub's `ort-web-generate.mjs` end there with `length`. Natively a timer also cancels a generation past it. Either way
 the run ends with `budget`. `Agent::ran_out_of_time` says it was time.
 
+A last reply without words fails the run as `no_answer`, with the sentence of `GenerationResult::no_answer`, when the
+host names its budget setting in `AgentOptions::budget_knob`. The bridge and the browser name `max_new_tokens`. That
+sentence gives a server's own finish reason, such as `content_filter`.
+A call is no answer in the last turn of a run without tools, nor in a chat that offers none (`GenerationResult::no_words`).
+ObservANT's `/ask` names none and words such a reply itself. A `budget` end stays one.
+
 The bridge, `src/api/agent.rs`: `agent_run(source, messages, tools, options, sink)` streams `AgentEventItem`s;
 `agent_approve`, `agent_deny` and `agent_cancel` answer it. Every run offers the read tools of `agent_read_tools()`,
 which Rust answers (`src/agent_tools.rs`): `detection_history`, `webcam_status`, `image_detection_status` and
@@ -273,11 +279,11 @@ await init();
 const chat = await loadChat(wasm, modelBase);          // tokenizer.json, the chat template, genai_config.json
 const loop = { gen: { generate }, ort, session, spec, chat };
 const reply = await chatGenerate({ ...loop, messages, tools, options, onText, signal });
-// reply: the loop's result plus text, tool_calls [{ id, name, arguments }] and finish_reason, or a thrown
+// reply: the loop's result plus text, tool_calls [{ id, name, arguments }], thinking and finish_reason, or a thrown
 // TextGenerationError whose code is the contract's error name
 const run = agentRun({ ...loop, wasm, messages, tools, options, readTool, onEvent });
 run.approve(callId); run.deny(callId, reason); run.cancel(); run.toolResult(callId, ok, contentJson);
-await run.done;
+const last = await run.done;                           // the last reply, with its figures
 // The same loop on an OpenAI-compatible endpoint: the hub's endpoint-generate.mjs, no model in the browser.
 agentRun({ gen: endpointGen({ url, model, apiKey }), wasm, messages, tools, options, readTool, onEvent });
 ```
@@ -294,15 +300,22 @@ agentRun({ gen: endpointGen({ url, model, apiKey }), wasm, messages, tools, opti
   `step_index`, `steps_left`, `tokens_left` and `millis_left`.
 - A `gen` of kind `endpoint` is the hub's `endpointGen`. It gets the turn as messages, not prompt ids.
   `WebAgent.advanceMessages` gives `messages`, `tools`, `tool_choice` and `options`. A call is
-  `{id, name, arguments}`. `piece` streams the words, and `replied` takes the reply. A refusal keeps its name,
-  such as `endpoint_status`. The server switches thinking off, as natively.
+  `{id, name, arguments}`. `piece` takes the words as they come, and `replied` the reply. A refusal keeps its name,
+  such as `endpoint_status`.
+- An endpoint's words go through `ReplyStream` too, so a `<think>` block that its server leaves in them reaches neither
+  the page nor the next turn. `endpointGen`'s `requestExtra` can ask the server not to think.
+- `run.done` gives the last reply: `text`, `tool_calls`, `finish_reason`, `thinking`, `thinking_chars`,
+  `prompt_tokens`, `completion_tokens`, `time_to_first_token_ms` and `decode_tokens_per_s`. It is `null` when the last
+  generation failed.
+- A run without `tools` is a plain chat turn, and its request names no tools. The run's budgets hold there too, so a host
+  that allows a long answer raises `max_tokens` and `max_millis`.
 - `options` holds the budgets `max_steps`, `max_tokens`, `max_millis` and `tool_timeout_millis`. Its `generation`
   holds the contract's options. Tools are OpenAI's with the family's `acts` flag.
 - `readTool(call)` answers the read tools the worker knows, as a promise of JSON text. Every other call goes to the
   host. It answers with `toolResult`, an act only after `approve`, even before the loop asks. A call unanswered by its
   timeout is `<name> timed out after <ms> ms`.
 - llguidance builds for wasm32 only, at GenAI's version (1.2.0). Its `wasm` feature reads the browser's clock through
-  a web-time shim for `instant` (`third_party/instant-0.1.13`).
+  a web-time shim for `instant` (`third_party/instant`).
 
 ## Downloading a model
 

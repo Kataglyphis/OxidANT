@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use glam::Vec3;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::debug_lines::LineSets;
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_webgpu_renderer::render::clouds::CloudSettings;
@@ -170,6 +171,7 @@ fn corner() -> RendererSettings {
             clamp_sample: 0.0,
             lens_radius: 0.0,
             focus_distance: 5.0,
+            sample_sky: true,
             denoise: true,
             furnace: None,
         },
@@ -209,6 +211,7 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
         } else {
             rng.pick(&DebugView::ALL)
         },
+        debug_lines: LineSets(rng.pick(&[0, 1, 2, 4, 8, 15])),
         temporal: rng.pick(&[false, true]),
         fxaa: rng.pick(&[FxaaMode::Off, FxaaMode::Deferred, FxaaMode::Always]),
         bloom_strength: rng.unit(),
@@ -262,6 +265,7 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
             clamp_sample: rng.pick(&[0.0, 0.5, 100.0]),
             lens_radius: rng.pick(&[0.0, 0.05, 1.0]),
             focus_distance: rng.pick(&[0.1, 5.0, 100.0]),
+            sample_sky: rng.pick(&[true, false]),
             denoise: rng.pick(&[false, true]),
             furnace: None,
         },

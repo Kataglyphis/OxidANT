@@ -5,13 +5,13 @@ use winit::window::Window;
 
 use super::{AppSignal, StudioApp};
 use crate::context::{AcquireRetry, GpuContext};
-use crate::render::forward::readback;
+use crate::render::forward::{readback, OutlinedPart};
 use crate::render::gpu_memory::GpuMemory;
 use crate::render::hdr_present::{HdrPresent, HDR_FORMAT};
 use crate::render::render_scale::FrameCost;
 use crate::render::texture::create_viewable_2d_texture;
 use crate::render::tracer::RenderMode;
-use crate::ui::editor::{EditorAction, EditorContext, RendererSettings, SceneStats};
+use crate::ui::editor::{EditorAction, EditorContext, RendererSettings, SceneStats, SceneStatus};
 
 /// Frames whose median frame time Auto reads when nothing is GPU-timed.
 const AUTO_SCALE_WINDOW: usize = 15;
@@ -149,6 +149,9 @@ impl StudioApp {
         ctx.options_mut(|options| options.input_options.max_double_click_delay = delay);
         let esc_armed = self.editor.esc_armed(ctx);
         let mut settings = RendererSettings::of(&self.renderer, &self.gpu);
+        // What the last frame left, so a value the renderer clamps is one step and not two.
+        let held = ctx.input(|input| input.pointer.any_down()) || ctx.egui_wants_keyboard_input();
+        self.tools.history.observe(&settings.lasting(), held);
         self.device.hdr = self.gpu.hdr_surface().is_some();
         let mut stats = SceneStats::of(&self.renderer);
         let device = &self.gpu.device;
@@ -163,7 +166,13 @@ impl StudioApp {
             frames: &self.frames,
             device: &self.device,
             model: self.model.as_ref(),
-            scene: self.scene.status(),
+            scene: SceneStatus {
+                picked: self.tools.part(&self.renderer),
+                editable: self.renderer.editable_scene(),
+                can_undo: self.tools.history.can_undo(),
+                can_redo: self.tools.history.can_redo(),
+                ..self.scene.status(&self.views)
+            },
             caps: self.caps,
             surface_px,
         };
@@ -174,6 +183,9 @@ impl StudioApp {
         settings.apply(&mut self.renderer, &mut self.gpu);
         self.steer_render_scale(now_s);
         self.camera.viewport = editor_output.viewport;
+        if editor_output.holds_pointer {
+            self.controller.forget_pointers();
+        }
         let signals = self.act(editor_output.actions);
         self.advance(now_s);
         (output, signals)
@@ -187,6 +199,15 @@ impl StudioApp {
                 EditorAction::LoadModel(row) => self.open_entry(row),
                 // A frame the user asked for is an interaction: frame_scene ends the idle spin.
                 EditorAction::FrameScene => self.frame_scene(),
+                EditorAction::SaveView => self.save_view(),
+                EditorAction::ShowView(row) => self.show_saved_view(row),
+                EditorAction::RemoveView(row) => self.remove_view(row),
+                EditorAction::ToggleFlight => self.toggle_flight(),
+                EditorAction::Pick(ray) => self.pick(&ray),
+                EditorAction::Undo => self.step_settings(true),
+                EditorAction::Redo => self.step_settings(false),
+                EditorAction::SavePreferences => self.save_preferences(),
+                EditorAction::ForgetPreferences => self.forget_preferences(),
                 EditorAction::Quit => signals.push(AppSignal::Quit),
                 EditorAction::Screenshot => signals.push(AppSignal::Screenshot),
                 EditorAction::SaveHdr => signals.push(AppSignal::SaveHdr),
@@ -222,7 +243,7 @@ impl StudioApp {
     }
 
     /// The frame's time step: the fly camera's held keys, the idle spin, the animation clock and the clouds' wind.
-    fn advance(&mut self, now_s: f64) {
+    pub(super) fn advance(&mut self, now_s: f64) {
         let elapsed_s = now_s - *self.epoch_s.get_or_insert(now_s);
         let step_s = self.clock.tick_at(now_s);
         self.renderer.frame_delta_seconds = step_s;
@@ -230,6 +251,7 @@ impl StudioApp {
         if self.fly.is_engaged() || self.renderer.render_mode == RenderMode::PathTraced {
             self.controller.auto_orbit = false;
         }
+        self.advance_flight(now_s);
         self.fly.advance(&mut self.camera, step_s);
         if self.controller.auto_orbit {
             self.camera.yaw_deg = auto_orbit_yaw(self.home.yaw_deg, elapsed_s);
@@ -244,6 +266,12 @@ impl StudioApp {
             format: Some(self.ui_format),
             ..Default::default()
         })
+    }
+
+    /// The line round the picked part, which belongs to the editor and goes with it.
+    fn outlined(&self, pixels_per_point: f32) -> Option<OutlinedPart> {
+        let outlined = self.tools.outlined(self.ui_format, pixels_per_point);
+        outlined.filter(|_| self.editor.is_visible())
     }
 
     /// The scene into `target`, then the editor over it.
@@ -265,6 +293,14 @@ impl StudioApp {
             &self.camera,
         );
         let mut encoder = overlay_encoder(&self.gpu);
+        let outlined = self.outlined(output.pixels_per_point);
+        self.renderer.encode_outline(
+            &self.gpu,
+            &mut encoder,
+            (&ui_view, self.ui_format, (width, height)),
+            &self.camera,
+            outlined.as_ref(),
+        );
         self.overlay
             .paint(&self.gpu, &mut encoder, &ui_view, [width, height], output);
         self.gpu.queue.submit(Some(encoder.finish()));
@@ -272,6 +308,7 @@ impl StudioApp {
 
     /// The scene and the editor into pictures of their own, then both into `surface`.
     fn draw_hdr(&mut self, surface: &wgpu::TextureView, size: [u32; 2], output: egui::FullOutput) {
+        let outlined = self.outlined(output.pixels_per_point);
         let gpu = &self.gpu;
         let ui_format = self.ui_format;
         let sdr_tonemap = &mut self.tonemap;
@@ -293,6 +330,13 @@ impl StudioApp {
         );
         let mut encoder = overlay_encoder(gpu);
         hdr.clear_editor(&mut encoder);
+        self.renderer.encode_outline(
+            gpu,
+            &mut encoder,
+            (hdr.editor(), ui_format, (size[0], size[1])),
+            &self.camera,
+            outlined.as_ref(),
+        );
         self.overlay
             .paint(gpu, &mut encoder, hdr.editor(), size, output);
         let white = settings.surface_white(gpu.hdr_surface().unwrap_or(HdrSurface::Scrgb));
@@ -404,7 +448,7 @@ pub(in crate::app) mod tests {
         );
     }
 
-    fn frame(now_s: f64, events: Vec<egui::Event>) -> OffscreenFrame {
+    pub(in crate::app) fn frame(now_s: f64, events: Vec<egui::Event>) -> OffscreenFrame {
         OffscreenFrame {
             size_px: [800, 450],
             pixels_per_point: 1.0,

@@ -13,10 +13,6 @@ use super::palette as pal;
 
 /// The `TextStyle::Name` of the profiler's headline figure.
 pub const FIGURE_STYLE: &str = "figure";
-/// Windows, popups and menus, the C++ WindowRounding.
-const WINDOW_RADIUS: u8 = 6;
-/// Frames and buttons, the C++ FrameRounding.
-pub const FRAME_RADIUS: u8 = 5;
 /// The C++ FramePadding.
 pub const FRAME_PADDING: egui::Vec2 = egui::Vec2::new(8.0, 4.0);
 /// The C++ GetFrameHeight: one body line and the frame padding above and below it.
@@ -91,6 +87,11 @@ fn spacing(spacing: &mut Spacing) {
     spacing.menu_margin = Margin::same(6);
     spacing.indent = 14.0;
     spacing.scroll.bar_width = 10.0;
+    // The C++ bar: an opaque handle on a clear track, not egui's see-through text colour.
+    spacing.scroll.foreground_color = false;
+    spacing.scroll.active_handle_opacity = 1.0;
+    spacing.scroll.active_background_opacity = 0.0;
+    spacing.scroll.interact_background_opacity = 0.0;
 }
 
 fn visuals() -> Visuals {
@@ -108,38 +109,41 @@ fn visuals() -> Visuals {
     visuals.code.bg_color = pal::FRAME;
     visuals.warn_fg_color = pal::WARNING;
     visuals.error_fg_color = pal::DANGER;
-    visuals.window_corner_radius = CornerRadius::same(WINDOW_RADIUS);
-    visuals.menu_corner_radius = CornerRadius::same(WINDOW_RADIUS);
+    visuals.window_corner_radius = CornerRadius::ZERO;
+    visuals.menu_corner_radius = CornerRadius::ZERO;
     visuals.window_shadow = Shadow::NONE;
     visuals.popup_shadow = Shadow::NONE;
-    visuals.window_fill = pal::PANEL;
+    // egui fills menus, tooltips and modals with it, the C++ PopupBg.
+    visuals.window_fill = pal::POPUP;
     visuals.panel_fill = pal::PANEL;
     visuals.window_stroke = Stroke::new(1.0, pal::BORDER);
     visuals.text_cursor.stroke = Stroke::new(1.0, pal::TEXT);
+    visuals.ime_composition.active_underline_stroke = Stroke::new(2.0, pal::ACCENT);
+    visuals.ime_composition.inactive_underline_stroke = Stroke::new(2.0, pal::TEXT_MUTED);
     visuals.disabled_alpha = 0.45;
     visuals
 }
 
-/// Borderless frames, as the C++ FrameBorderSize 0; only windows and separators get the hairline.
+/// Square, borderless frames, as the C++ FrameRounding and FrameBorderSize 0; only windows and separators get the hairline.
 fn widgets() -> Widgets {
-    let frame = |fill: Color32| WidgetVisuals {
-        bg_fill: fill,
+    // `bg_fill` paints only the scroll bar's handle and a checkbox's box, which must stand off a menu.
+    let frame = |fill: Color32, mark: Color32| WidgetVisuals {
+        bg_fill: mark,
         weak_bg_fill: fill,
         bg_stroke: Stroke::NONE,
-        corner_radius: CornerRadius::same(FRAME_RADIUS),
+        corner_radius: CornerRadius::ZERO,
         fg_stroke: Stroke::new(1.0, pal::TEXT),
         expansion: 0.0,
     };
     Widgets {
         noninteractive: WidgetVisuals {
             bg_stroke: Stroke::new(1.0, pal::BORDER),
-            corner_radius: CornerRadius::same(WINDOW_RADIUS),
-            ..frame(pal::PANEL)
+            ..frame(pal::PANEL, pal::PANEL)
         },
-        inactive: frame(pal::FRAME),
-        hovered: frame(pal::FRAME_HOVER),
-        active: frame(pal::FRAME_ACTIVE),
-        open: frame(pal::RAISED),
+        inactive: frame(pal::FRAME, pal::SCROLLBAR),
+        hovered: frame(pal::FRAME_HOVER, pal::SCROLLBAR_HOVER),
+        active: frame(pal::FRAME_ACTIVE, pal::SCROLLBAR_ACTIVE),
+        open: frame(pal::RAISED, pal::RAISED),
     }
 }
 
@@ -161,8 +165,38 @@ mod tests {
         assert!(!ctx.options(|o| o.zoom_with_keyboard));
         let style = ctx.style_of(Theme::Dark);
         assert_eq!(style.visuals.panel_fill, pal::PANEL);
+        assert_eq!(style.visuals.window_fill, pal::POPUP);
         assert_eq!(style.visuals.widgets.inactive.weak_bg_fill, pal::FRAME);
         assert_eq!(style.text_styles[&TextStyle::Body], fonts::body_font());
+    }
+
+    #[test]
+    fn a_scroll_bar_is_the_cpp_one_opaque_on_a_clear_track() {
+        let style = studio_style();
+        let scroll = &style.spacing.scroll;
+        assert!(!scroll.foreground_color);
+        assert_eq!(scroll.active_handle_opacity, 1.0);
+        assert_eq!(scroll.interact_handle_opacity, 1.0);
+        assert_eq!(scroll.active_background_opacity, 0.0);
+        assert_eq!(scroll.interact_background_opacity, 0.0);
+        let widgets = &style.visuals.widgets;
+        let handles = [&widgets.inactive, &widgets.hovered, &widgets.active].map(|w| w.bg_fill);
+        assert_eq!(
+            handles,
+            [pal::SCROLLBAR, pal::SCROLLBAR_HOVER, pal::SCROLLBAR_ACTIVE]
+        );
+    }
+
+    #[test]
+    fn no_blue_of_eguis_own_is_left_in_a_text_field() {
+        let visuals = visuals();
+        let ime = &visuals.ime_composition;
+        assert_eq!(
+            visuals.selection.bg_fill,
+            pal::with_alpha(pal::ACCENT, 0.35)
+        );
+        assert_eq!(ime.active_underline_stroke.color, pal::ACCENT);
+        assert_eq!(ime.inactive_underline_stroke.color, pal::TEXT_MUTED);
     }
 
     #[test]

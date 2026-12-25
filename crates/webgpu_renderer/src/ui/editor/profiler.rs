@@ -74,8 +74,7 @@ fn frame(ui: &mut Ui, cx: &EditorContext<'_>) {
 fn graph(ui: &mut Ui, cx: &EditorContext<'_>) {
     let height = ui.available_height().max(frame_height(ui) * 1.5);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-    ui.painter()
-        .rect_filled(rect, theme::FRAME_RADIUS, pal::FRAME);
+    ui.painter().rect_filled(rect, 0.0, pal::FRAME);
     let samples: Vec<f32> = cx.frames.samples_ms().collect();
     if samples.len() < 2 {
         return;

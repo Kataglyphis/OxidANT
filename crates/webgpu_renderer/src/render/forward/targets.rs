@@ -20,6 +20,8 @@ pub(super) struct RenderTargets {
     /// The scene targets' size, the output's at render scale.
     pub(super) size: (u32, u32),
     pub(super) output_size: (u32, u32),
+    /// The temporal mean reads the forward pass's MSAA samples this frame, so that pass stores them.
+    pub(super) keeps_samples: bool,
 }
 
 impl RenderTargets {
@@ -28,6 +30,7 @@ impl RenderTargets {
             pool: TransientPool::default(),
             size: (width.max(1), height.max(1)),
             output_size: (width.max(1), height.max(1)),
+            keeps_samples: false,
         }
     }
 
@@ -127,6 +130,9 @@ impl ForwardRenderer {
         self.targets.size = size;
         self.targets.output_size = output_size;
         let config = self.frame_config(output_format);
+        let keeps_samples = config.keeps_samples();
+        self.post.rebuild_needed |= self.targets.keeps_samples != keeps_samples;
+        self.targets.keeps_samples = keeps_samples;
         let plan = frame_graph::plan(&config)
             .unwrap_or_else(|error| panic!("frame graph of {config:?}: {error}"));
         if self.targets.pool.acquire(&gpu.device, &plan.graph) {

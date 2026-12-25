@@ -1,16 +1,15 @@
 //! The C++ dock geometry and splitters: sizes from preferences, capped by the window, dropped when the scene would starve.
 
 use egui::{pos2, Context, CursorIcon, Id, Order, Rect, Sense, Vec2};
+use kataglyphis_render_core::layout_settings::LayoutSettings;
+// The docks' sizes moved to kataglyphis_render_core, whose file of the user's defaults the C++ engine reads too.
+pub use kataglyphis_render_core::layout_settings::{
+    MIN_INSPECTOR_WIDTH, MIN_PROFILER_HEIGHT, MIN_SCENE_WIDTH,
+};
 
 use crate::scene::viewport::SceneViewport;
 use crate::ui::palette as pal;
 
-pub const DEFAULT_SCENE_WIDTH: f32 = 248.0;
-pub const DEFAULT_INSPECTOR_WIDTH: f32 = 336.0;
-pub const DEFAULT_PROFILER_HEIGHT: f32 = 172.0;
-pub const MIN_SCENE_WIDTH: f32 = 180.0;
-pub const MIN_INSPECTOR_WIDTH: f32 = 260.0;
-pub const MIN_PROFILER_HEIGHT: f32 = 116.0;
 const MAX_SCENE_SHARE: f32 = 0.3;
 const MAX_INSPECTOR_SHARE: f32 = 0.4;
 const MAX_PROFILER_SHARE: f32 = 0.45;
@@ -59,19 +58,55 @@ pub struct DockPrefs {
 
 impl Default for DockPrefs {
     fn default() -> Self {
-        Self {
-            scene_width: DEFAULT_SCENE_WIDTH,
-            inspector_width: DEFAULT_INSPECTOR_WIDTH,
-            profiler_height: DEFAULT_PROFILER_HEIGHT,
-            show_scene: true,
-            show_inspector: true,
-            show_profiler: true,
-            drop_order: DropOrder::SceneFirst,
-        }
+        Self::of(&LayoutSettings::default(), DropOrder::SceneFirst)
     }
 }
 
 impl DockPrefs {
+    /// The docks of `layout`; which one a narrow window gives up first is the program's and never the user's.
+    pub fn of(layout: &LayoutSettings, drop_order: DropOrder) -> Self {
+        let LayoutSettings {
+            scene_width,
+            inspector_width,
+            profiler_height,
+            show_scene,
+            show_inspector,
+            show_profiler,
+            ui_scale: _,
+        } = *layout;
+        Self {
+            scene_width,
+            inspector_width,
+            profiler_height,
+            show_scene,
+            show_inspector,
+            show_profiler,
+            drop_order,
+        }
+    }
+
+    /// What the user may keep of the docks, at `ui_scale`.
+    pub fn kept(&self, ui_scale: f32) -> LayoutSettings {
+        let Self {
+            scene_width,
+            inspector_width,
+            profiler_height,
+            show_scene,
+            show_inspector,
+            show_profiler,
+            drop_order: _,
+        } = *self;
+        LayoutSettings {
+            scene_width,
+            inspector_width,
+            profiler_height,
+            show_scene,
+            show_inspector,
+            show_profiler,
+            ui_scale,
+        }
+    }
+
     /// The browser's: no profiler at first, and the library outlasting the inspector in a narrow canvas.
     pub fn web() -> Self {
         Self {
@@ -107,6 +142,16 @@ fn extent(preferred: f32, minimum: f32, maximum: f32, pixels_per_point: f32) -> 
 }
 
 impl DockPlan {
+    /// What the docks leave of `inner`, whatever egui makes of a dock whose content is wider than it.
+    pub fn scene_in(&self, inner: Rect) -> Rect {
+        let [left, right, bottom] =
+            [self.scene, self.inspector, self.profiler].map(|extent| extent.unwrap_or(0.0));
+        Rect::from_min_max(
+            pos2(inner.left() + left, inner.top()),
+            pos2(inner.right() - right, inner.bottom() - bottom),
+        )
+    }
+
     /// The plan for `inner`, the room between the bars; a narrow window drops the scene dock, then the inspector.
     pub fn new(inner: Vec2, prefs: &DockPrefs, pixels_per_point: f32) -> Self {
         let scene = extent(

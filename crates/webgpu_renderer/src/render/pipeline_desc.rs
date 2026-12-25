@@ -66,9 +66,18 @@ pub fn single_layout(
     label: &str,
     bind_group_layout: &wgpu::BindGroupLayout,
 ) -> wgpu::PipelineLayout {
+    layout_of(device, label, [bind_group_layout])
+}
+
+/// Builds a `PipelineLayout` from its groups' layouts with no immediate data.
+pub fn layout_of<const GROUPS: usize>(
+    device: &wgpu::Device,
+    label: &str,
+    groups: [&wgpu::BindGroupLayout; GROUPS],
+) -> wgpu::PipelineLayout {
     device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
-        bind_group_layouts: &[Some(bind_group_layout)],
+        bind_group_layouts: &groups.map(Some),
         immediate_size: 0,
     })
 }

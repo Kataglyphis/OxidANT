@@ -3,16 +3,6 @@ import fullscreen;
 
 // Both renderers' denoiser, from the path tracer's means to the HDR image: cs_join, cs_filter DENOISE_PASSES times, once more to settle.
 
-// render_core::denoise::DenoiseUniforms.
-struct DenoiseFrame
-{
-    uint4 size;                   // width, height, the samples in the mean, the filter pass's step, 0 to settle
-    float4x4 clip_to_world;
-    float4x4 last_world_to_clip;  // the view the last pictures were drawn from
-    float4x4 last_clip_to_world;
-    uint4 last;                   // x: 1 when the last pictures show the same scene under the same light
-};
-
 [vk::binding(0, 0)] ConstantBuffer<DenoiseFrame> denoiseFrame;
 // The path tracer's three pictures: its mean with the depth, the first hits' albedo and their normals, a moment behind each.
 [vk::binding(1, 0)] StructuredBuffer<float4> denoiseTraced;
@@ -91,16 +81,8 @@ struct LastTexels : IDenoiseTexels
 }
 
 // What the join left: the light before the filter.
-struct JoinedTexels : IDenoiseTexels
+struct JoinedTexels : IDenoiseLights
 {
-    int2 size()
-    {
-        return picture_size();
-    }
-    DenoiseSurface surface(int2 pixel)
-    {
-        return traced_surface(pixel);
-    }
     DenoiseLight light(int2 pixel)
     {
         uint4 words = denoiseNext[texel_index(pixel)];

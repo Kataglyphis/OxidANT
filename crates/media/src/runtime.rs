@@ -10,7 +10,7 @@ static GST_INIT: OnceLock<Result<(), String>> = OnceLock::new();
 /// The only supported entry point: the plugin variables must be set before `gst::init()`.
 pub fn ensure_gst_initialized() -> anyhow::Result<()> {
     let result = GST_INIT.get_or_init(|| {
-        // Runs before any GStreamer thread exists; frb init calls this before others race.
+        // Other threads run by now. glibc's getenv bears a setenv beside it since 2.41, and no package starts on an older one.
         if let Some(dir) = bundled_plugin_dir() {
             if std::env::var_os("GST_PLUGIN_PATH").is_none() {
                 log::info!(
@@ -259,7 +259,12 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("oxidant-gst-{}-{stamp}", std::process::id()));
         std::fs::create_dir_all(dir.join("lib/gstreamer-1.0")).unwrap();
         let executable = dir.join("media-test");
-        std::fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
+        // By a process of its own: a file open for writing here leaks into another test's child, and then cannot run.
+        let copied = std::process::Command::new("cp")
+            .arg(std::env::current_exe().unwrap())
+            .arg(&executable)
+            .status();
+        assert!(copied.unwrap().success());
         for mode in ["default", "explicit", "empty"] {
             let mut child = std::process::Command::new(&executable);
             child

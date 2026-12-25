@@ -405,50 +405,146 @@ fn gtao_side_0( side_1 : FloorSide_0,  normal_8 : vec2<f32>,  reach_3 : f32,  sh
     return gtao_end_0(gtao_walked_0(side_1, normal_8, reach_3, shift_1), normal_8);
 }
 
+struct LinedDepth_0
+{
+     texel_3 : vec2<i32>,
+     before_0 : vec2<f32>,
+     center_0 : f32,
+     after_0 : vec2<f32>,
+};
+
+fn LinedDepth_depth_0( this_4 : LinedDepth_0,  at_4 : vec2<i32>) -> f32
+{
+    var off_0 : vec2<i32> = at_4 - this_4.texel_3;
+    var _S56 : i32 = off_0.x;
+    var shown_0 : f32;
+    if(_S56 == i32(0))
+    {
+        shown_0 = this_4.center_0;
+    }
+    else
+    {
+        if(_S56 == i32(-1))
+        {
+            shown_0 = this_4.before_0.x;
+        }
+        else
+        {
+            if(_S56 == i32(-2))
+            {
+                shown_0 = this_4.before_0.y;
+            }
+            else
+            {
+                if(_S56 == i32(1))
+                {
+                    shown_0 = this_4.after_0.x;
+                }
+                else
+                {
+                    shown_0 = this_4.after_0.y;
+                }
+            }
+        }
+    }
+    return shown_0 + 0.0020000000949949026f * f32(off_0.y);
+}
+
+fn gtao_slope_0( before_1 : vec2<f32>,  center_1 : f32,  after_1 : vec2<f32>,  tolerance_0 : f32) -> f32
+{
+    var _S57 : f32 = before_1.x;
+    var behind_0 : f32 = abs(2.0f * _S57 - before_1.y - center_1);
+    var _S58 : f32 = after_1.x;
+    var ahead_1 : f32 = abs(2.0f * _S58 - after_1.y - center_1);
+    if(((min(behind_0, ahead_1)) > tolerance_0))
+    {
+        return 0.0f;
+    }
+    var _S59 : f32;
+    if((ahead_1 < behind_0))
+    {
+        _S59 = _S58 - center_1;
+    }
+    else
+    {
+        _S59 = center_1 - _S57;
+    }
+    return _S59;
+}
+
+fn gtao_depth_slope_0( texels_4 : LinedDepth_0,  texel_4 : vec2<i32>,  step_0 : vec2<i32>,  depth_0 : f32,  tolerance_1 : f32) -> f32
+{
+    var _S60 : vec2<i32> = vec2<i32>(i32(2)) * step_0;
+    return gtao_slope_0(vec2<f32>(LinedDepth_depth_0(texels_4, texel_4 - step_0), LinedDepth_depth_0(texels_4, texel_4 - _S60)), depth_0, vec2<f32>(LinedDepth_depth_0(texels_4, texel_4 + step_0), LinedDepth_depth_0(texels_4, texel_4 + _S60)), tolerance_1);
+}
+
+fn LinedDepth_position_0( this_5 : LinedDepth_0,  at_5 : vec2<i32>,  depth_1 : f32) -> vec3<f32>
+{
+    return vec3<f32>(0.019999999552965164f * f32(at_5.x), -0.019999999552965164f * f32(at_5.y), -1.0f) / vec3<f32>(depth_1);
+}
+
+fn gtao_normal_0( texels_5 : LinedDepth_0,  texel_5 : vec2<i32>,  depth_2 : f32,  nearness_7 : f32,  p_0 : vec3<f32>,  eye_0 : vec3<f32>) -> vec3<f32>
+{
+    const right_0 : vec2<i32> = vec2<i32>(i32(1), i32(0));
+    const down_0 : vec2<i32> = vec2<i32>(i32(0), i32(1));
+    var tolerance_2 : f32 = 0.0099999997764825821f * nearness_7;
+    var n_0 : vec3<f32> = normalize(cross(LinedDepth_position_0(texels_5, texel_5 + right_0, depth_2 + gtao_depth_slope_0(texels_5, texel_5, right_0, depth_2, tolerance_2)) - p_0, LinedDepth_position_0(texels_5, texel_5 + down_0, depth_2 + gtao_depth_slope_0(texels_5, texel_5, down_0, depth_2, tolerance_2)) - p_0));
+    var _S61 : vec3<f32>;
+    if(((dot(n_0, p_0 - eye_0)) > 0.0f))
+    {
+        _S61 = - n_0;
+    }
+    else
+    {
+        _S61 = n_0;
+    }
+    return _S61;
+}
+
 struct VectorInputs_0
 {
-     at_4 : u32,
+     at_6 : u32,
 };
 
 fn vector_inputs_0( case_index_0 : u32) -> VectorInputs_0
 {
     var inputs_0 : VectorInputs_0;
-    inputs_0.at_4 = u32(2) + case_index_0 * vectorInputs_0[i32(0)];
+    inputs_0.at_6 = u32(2) + case_index_0 * vectorInputs_0[i32(0)];
     return inputs_0;
 }
 
-fn VectorInputs_u32_0( this_4 : ptr<function, VectorInputs_0>) -> u32
+fn VectorInputs_u32_0( this_6 : ptr<function, VectorInputs_0>) -> u32
 {
-    var word_0 : u32 = vectorInputs_0[(*this_4).at_4];
-    (*this_4).at_4 = (*this_4).at_4 + u32(1);
+    var word_0 : u32 = vectorInputs_0[(*this_6).at_6];
+    (*this_6).at_6 = (*this_6).at_6 + u32(1);
     return word_0;
 }
 
-fn VectorInputs_f32_0( this_5 : ptr<function, VectorInputs_0>) -> f32
+fn VectorInputs_f32_0( this_7 : ptr<function, VectorInputs_0>) -> f32
 {
-    var _S56 : u32 = VectorInputs_u32_0(&((*this_5)));
-    return (bitcast<f32>((_S56)));
+    var _S62 : u32 = VectorInputs_u32_0(&((*this_7)));
+    return (bitcast<f32>((_S62)));
 }
 
-fn VectorInputs_f32x3_0( this_6 : ptr<function, VectorInputs_0>) -> vec3<f32>
+fn VectorInputs_f32x3_0( this_8 : ptr<function, VectorInputs_0>) -> vec3<f32>
 {
-    var x_1 : f32 = VectorInputs_f32_0(&((*this_6)));
-    var y_0 : f32 = VectorInputs_f32_0(&((*this_6)));
-    var z_0 : f32 = VectorInputs_f32_0(&((*this_6)));
+    var x_1 : f32 = VectorInputs_f32_0(&((*this_8)));
+    var y_0 : f32 = VectorInputs_f32_0(&((*this_8)));
+    var z_0 : f32 = VectorInputs_f32_0(&((*this_8)));
     return vec3<f32>(x_1, y_0, z_0);
 }
 
-fn VectorInputs_f32x2_0( this_7 : ptr<function, VectorInputs_0>) -> vec2<f32>
+fn VectorInputs_f32x2_0( this_9 : ptr<function, VectorInputs_0>) -> vec2<f32>
 {
-    var x_2 : f32 = VectorInputs_f32_0(&((*this_7)));
-    var y_1 : f32 = VectorInputs_f32_0(&((*this_7)));
+    var x_2 : f32 = VectorInputs_f32_0(&((*this_9)));
+    var y_1 : f32 = VectorInputs_f32_0(&((*this_9)));
     return vec2<f32>(x_2, y_1);
 }
 
-fn VectorInputs_i32_0( this_8 : ptr<function, VectorInputs_0>) -> i32
+fn VectorInputs_i32_0( this_10 : ptr<function, VectorInputs_0>) -> i32
 {
-    var _S57 : u32 = VectorInputs_u32_0(&((*this_8)));
-    return (bitcast<i32>((_S57)));
+    var _S63 : u32 = VectorInputs_u32_0(&((*this_10)));
+    return (bitcast<i32>((_S63)));
 }
 
 fn pair_input_0( inputs_1 : ptr<function, VectorInputs_0>) -> vec2<i32>
@@ -467,81 +563,59 @@ struct GtaoSlice_0
 fn gtao_slice_0( to_eye_0 : vec3<f32>,  normal_10 : vec3<f32>,  direction_0 : vec3<f32>) -> GtaoSlice_0
 {
     var slice_0 : GtaoSlice_0;
-    var _S58 : vec3<f32> = normalize(direction_0 - vec3<f32>(dot(direction_0, to_eye_0)) * to_eye_0);
-    slice_0.tangent_0 = _S58;
-    slice_0.normal_9 = vec2<f32>(dot(normal_10, to_eye_0), dot(normal_10, _S58));
+    var _S64 : vec3<f32> = normalize(direction_0 - vec3<f32>(dot(direction_0, to_eye_0)) * to_eye_0);
+    slice_0.tangent_0 = _S64;
+    slice_0.normal_9 = vec2<f32>(dot(normal_10, to_eye_0), dot(normal_10, _S64));
     return slice_0;
 }
 
-fn gtao_nearness_0( depth_0 : f32,  infinity_0 : f32) -> f32
+fn gtao_nearness_0( depth_3 : f32,  infinity_0 : f32) -> f32
 {
-    return max(depth_0 - infinity_0, 1.00000001168609742e-07f);
+    return max(depth_3 - infinity_0, 1.00000001168609742e-07f);
 }
 
-fn gtao_site_0( texel_3 : vec2<i32>,  last_0 : vec2<i32>) -> vec2<i32>
+fn gtao_site_0( texel_6 : vec2<i32>,  last_0 : vec2<i32>) -> vec2<i32>
 {
-    return min(vec2<i32>(i32(2)) * texel_3 + vec2<i32>(i32(1)), last_0);
+    return min(vec2<i32>(i32(2)) * texel_6 + vec2<i32>(i32(1)), last_0);
 }
 
 struct VectorOutputs_0
 {
-     at_5 : u32,
+     at_7 : u32,
 };
 
 fn vector_outputs_0( case_index_1 : u32) -> VectorOutputs_0
 {
     var outputs_0 : VectorOutputs_0;
-    outputs_0.at_5 = case_index_1 * vectorInputs_0[i32(1)];
+    outputs_0.at_7 = case_index_1 * vectorInputs_0[i32(1)];
     return outputs_0;
 }
 
-fn VectorOutputs_put_0( this_9 : ptr<function, VectorOutputs_0>,  word_1 : u32)
+fn VectorOutputs_put_0( this_11 : ptr<function, VectorOutputs_0>,  word_1 : u32)
 {
-    vectorOutputs_0[(*this_9).at_5] = word_1;
-    (*this_9).at_5 = (*this_9).at_5 + u32(1);
+    vectorOutputs_0[(*this_11).at_7] = word_1;
+    (*this_11).at_7 = (*this_11).at_7 + u32(1);
     return;
 }
 
-fn gtao_slope_0( before_0 : vec2<f32>,  center_0 : f32,  after_0 : vec2<f32>,  tolerance_0 : f32) -> f32
+fn VectorOutputs_put_1( this_12 : ptr<function, VectorOutputs_0>,  value_2 : f32)
 {
-    var _S59 : f32 = before_0.x;
-    var behind_0 : f32 = abs(2.0f * _S59 - before_0.y - center_0);
-    var _S60 : f32 = after_0.x;
-    var ahead_1 : f32 = abs(2.0f * _S60 - after_0.y - center_0);
-    if(((min(behind_0, ahead_1)) > tolerance_0))
-    {
-        return 0.0f;
-    }
-    var _S61 : f32;
-    if((ahead_1 < behind_0))
-    {
-        _S61 = _S60 - center_0;
-    }
-    else
-    {
-        _S61 = center_0 - _S59;
-    }
-    return _S61;
-}
-
-fn VectorOutputs_put_1( this_10 : ptr<function, VectorOutputs_0>,  value_2 : f32)
-{
-    VectorOutputs_put_0(&((*this_10)), (bitcast<u32>((value_2))));
+    VectorOutputs_put_0(&((*this_12)), (bitcast<u32>((value_2))));
     return;
 }
 
-fn VectorOutputs_put_2( this_11 : ptr<function, VectorOutputs_0>,  value_3 : vec3<f32>)
+fn VectorOutputs_put_2( this_13 : ptr<function, VectorOutputs_0>,  value_3 : vec2<f32>)
 {
-    VectorOutputs_put_1(&((*this_11)), value_3.x);
-    VectorOutputs_put_1(&((*this_11)), value_3.y);
-    VectorOutputs_put_1(&((*this_11)), value_3.z);
+    VectorOutputs_put_1(&((*this_13)), value_3.x);
+    VectorOutputs_put_1(&((*this_13)), value_3.y);
     return;
 }
 
-fn VectorOutputs_put_3( this_12 : ptr<function, VectorOutputs_0>,  value_4 : vec2<f32>)
+fn VectorOutputs_put_3( this_14 : ptr<function, VectorOutputs_0>,  value_4 : vec3<f32>)
 {
-    VectorOutputs_put_1(&((*this_12)), value_4.x);
-    VectorOutputs_put_1(&((*this_12)), value_4.y);
+    VectorOutputs_put_1(&((*this_14)), value_4.x);
+    VectorOutputs_put_1(&((*this_14)), value_4.y);
+    VectorOutputs_put_1(&((*this_14)), value_4.z);
     return;
 }
 
@@ -553,16 +627,16 @@ fn gtao_falloff_0( distance_2 : f32,  radius_0 : f32) -> f32
 fn gtao_rise_0( offset_0 : vec3<f32>,  normal_11 : vec3<f32>,  to_eye_1 : vec3<f32>,  radius_1 : f32) -> vec4<f32>
 {
     var distance_3 : f32 = length(offset_0);
-    var _S62 : f32 = dot(offset_0, normal_11);
-    var cosines_0 : vec2<f32> = vec2<f32>(_S62, dot(offset_0, to_eye_1)) / vec2<f32>(max(distance_3, 9.99999997475242708e-07f));
-    var _S63 : f32 = cosines_0.x;
-    return vec4<f32>(_S63, gtao_falloff_0(distance_3, radius_1), mix(-1.0f, cosines_0.y, saturate(_S63 / 0.10000000149011612f)), gtao_falloff_0(_S62, radius_1) * gtao_falloff_0(distance_3, 3.0f * radius_1));
+    var _S65 : f32 = dot(offset_0, normal_11);
+    var cosines_0 : vec2<f32> = vec2<f32>(_S65, dot(offset_0, to_eye_1)) / vec2<f32>(max(distance_3, 9.99999997475242708e-07f));
+    var _S66 : f32 = cosines_0.x;
+    return vec4<f32>(_S66, gtao_falloff_0(distance_3, radius_1), mix(-1.0f, cosines_0.y, saturate(_S66 / 0.10000000149011612f)), gtao_falloff_0(_S65, radius_1) * gtao_falloff_0(distance_3, 3.0f * radius_1));
 }
 
-fn VectorOutputs_put_4( this_13 : ptr<function, VectorOutputs_0>,  value_5 : vec4<f32>)
+fn VectorOutputs_put_4( this_15 : ptr<function, VectorOutputs_0>,  value_5 : vec4<f32>)
 {
-    VectorOutputs_put_2(&((*this_13)), value_5.xyz);
-    VectorOutputs_put_1(&((*this_13)), value_5.w);
+    VectorOutputs_put_3(&((*this_15)), value_5.xyz);
+    VectorOutputs_put_1(&((*this_15)), value_5.w);
     return;
 }
 
@@ -587,18 +661,18 @@ fn gtao_blur_weight_0( offset_1 : vec2<i32>) -> f32
 
 fn gtao_end_way_0( walk_7 : GtaoWalk_0,  normal_12 : vec2<f32>) -> vec2<f32>
 {
-    var _S64 : f32 = walk_7.fronts_0.x;
-    var two_1 : vec2<f32> = gtao_visible_way_0(normal_12, max(walk_7.open_2, min(_S64, walk_7.fronts_0.y)));
-    var _S65 : f32 = walk_7.unders_0.x;
-    return walk_7.way_0 + (gtao_visible_way_0(normal_12, walk_7.open_2) - two_1) * vec2<f32>(max(_S65, walk_7.unders_0.y)) + vec2<f32>(0.5f) * (two_1 - gtao_visible_way_0(normal_12, max(walk_7.open_2, _S64))) * vec2<f32>(_S65);
+    var _S67 : f32 = walk_7.fronts_0.x;
+    var two_1 : vec2<f32> = gtao_visible_way_0(normal_12, max(walk_7.open_2, min(_S67, walk_7.fronts_0.y)));
+    var _S68 : f32 = walk_7.unders_0.x;
+    return walk_7.way_0 + (gtao_visible_way_0(normal_12, walk_7.open_2) - two_1) * vec2<f32>(max(_S68, walk_7.unders_0.y)) + vec2<f32>(0.5f) * (two_1 - gtao_visible_way_0(normal_12, max(walk_7.open_2, _S67))) * vec2<f32>(_S68);
 }
 
 @compute
 @workgroup_size(1, 1, 1)
 fn gtao_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
 {
-    var _S66 : u32 = tid_0.x;
-    var inputs_2 : VectorInputs_0 = vector_inputs_0(_S66);
+    var _S69 : u32 = tid_0.x;
+    var inputs_2 : VectorInputs_0 = vector_inputs_0(_S69);
     var toEye_0 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_2));
     var normal_13 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_2));
     var direction_1 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_2));
@@ -613,105 +687,112 @@ fn gtao_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var body_1 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_2));
     var cosine_0 : f32 = VectorInputs_f32_0(&(inputs_2));
     var pixel_5 : vec2<i32> = pair_input_0(&(inputs_2));
-    var texel_4 : vec2<i32> = pair_input_0(&(inputs_2));
+    var texel_7 : vec2<i32> = pair_input_0(&(inputs_2));
     var size_0 : vec2<i32> = pair_input_0(&(inputs_2));
-    var before_1 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_2));
-    var center_1 : f32 = VectorInputs_f32_0(&(inputs_2));
-    var after_1 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_2));
-    var tolerance_1 : f32 = VectorInputs_f32_0(&(inputs_2));
-    var depth_1 : f32 = VectorInputs_f32_0(&(inputs_2));
+    var before_2 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_2));
+    var center_2 : f32 = VectorInputs_f32_0(&(inputs_2));
+    var after_2 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_2));
+    var tolerance_3 : f32 = VectorInputs_f32_0(&(inputs_2));
+    var depth_4 : f32 = VectorInputs_f32_0(&(inputs_2));
     var infinity_1 : f32 = VectorInputs_f32_0(&(inputs_2));
     var walls_1 : TwoWalls_0;
-    var _S67 : f32 = VectorInputs_f32_0(&(inputs_2));
-    walls_1.nearness_0 = _S67;
-    var _S68 : i32 = VectorInputs_i32_0(&(inputs_2));
-    walls_1.edge_0 = _S68;
-    var floorSide_0 : FloorSide_0;
-    var _S69 : f32 = VectorInputs_f32_0(&(inputs_2));
-    floorSide_0.foot_0 = _S69;
     var _S70 : f32 = VectorInputs_f32_0(&(inputs_2));
-    floorSide_0.fade_0 = _S70;
-    var _S71 : f32 = VectorInputs_f32_0(&(inputs_2));
-    floorSide_0.height_0 = _S71;
-    floorSide_0.body_0 = body_1;
+    walls_1.nearness_0 = _S70;
+    var _S71 : i32 = VectorInputs_i32_0(&(inputs_2));
+    walls_1.edge_0 = _S71;
+    var floorSide_0 : FloorSide_0;
     var _S72 : f32 = VectorInputs_f32_0(&(inputs_2));
-    floorSide_0.girth_0 = _S72;
+    floorSide_0.foot_0 = _S72;
+    var _S73 : f32 = VectorInputs_f32_0(&(inputs_2));
+    floorSide_0.fade_0 = _S73;
+    var _S74 : f32 = VectorInputs_f32_0(&(inputs_2));
+    floorSide_0.height_0 = _S74;
+    floorSide_0.body_0 = body_1;
+    var _S75 : f32 = VectorInputs_f32_0(&(inputs_2));
+    floorSide_0.girth_0 = _S75;
     var reach_4 : f32 = VectorInputs_f32_0(&(inputs_2));
     var shift_2 : f32 = VectorInputs_f32_0(&(inputs_2));
     var slice_1 : GtaoSlice_0 = gtao_slice_0(toEye_0, normal_13, direction_1);
     var other_0 : vec2<f32> = vec2<f32>(slice_1.normal_9.x, - slice_1.normal_9.y);
-    var _S73 : f32 = rises_0.x;
-    var _S74 : f32 = gtao_horizon_0(slice_1.normal_9, _S73);
-    var _S75 : f32 = rises_0.y;
-    var _S76 : f32 = gtao_horizon_0(other_0, _S75);
-    var raised_1 : vec2<f32> = vec2<f32>(_S74, _S76);
-    var nearness_7 : f32 = gtao_nearness_0(depth_1, infinity_1);
-    var _S77 : vec2<i32> = vec2<i32>(i32(2));
-    var _S78 : vec2<i32> = pixel_5 / _S77;
-    var site_0 : vec2<i32> = gtao_site_0(_S78, size_0 - vec2<i32>(i32(1)));
-    var _S79 : GtaoWalk_0 = gtao_walk_0(slice_1.normal_9);
-    var _S80 : GtaoWalk_0 = gtao_walk_0(other_0);
+    var _S76 : f32 = rises_0.x;
+    var _S77 : f32 = gtao_horizon_0(slice_1.normal_9, _S76);
+    var _S78 : f32 = rises_0.y;
+    var _S79 : f32 = gtao_horizon_0(other_0, _S78);
+    var raised_1 : vec2<f32> = vec2<f32>(_S77, _S79);
+    var nearness_8 : f32 = gtao_nearness_0(depth_4, infinity_1);
+    var _S80 : vec2<i32> = vec2<i32>(i32(2));
+    var _S81 : vec2<i32> = pixel_5 / _S80;
+    var site_0 : vec2<i32> = gtao_site_0(_S81, size_0 - vec2<i32>(i32(1)));
+    var _S82 : GtaoWalk_0 = gtao_walk_0(slice_1.normal_9);
+    var _S83 : GtaoWalk_0 = gtao_walk_0(other_0);
     var met_1 : array<GtaoWalk_0, i32(2)>;
-    met_1[i32(0)] = _S79;
-    met_1[i32(1)] = _S80;
+    met_1[i32(0)] = _S82;
+    met_1[i32(1)] = _S83;
     met_1[i32(0)].fronts_0 = fronts_1;
     met_1[i32(1)].fronts_0 = fronts_1;
     met_1[i32(0)].unders_0 = unders_1;
     met_1[i32(1)].unders_0 = unders_1;
-    var _S81 : GtaoWalk_0 = gtao_step_0(met_1[i32(0)], slice_1.normal_9, vec4<f32>(_S73, shares_0.x, body_1));
-    var _S82 : GtaoWalk_0 = gtao_step_0(met_1[i32(1)], other_0, vec4<f32>(_S75, shares_0.y, body_1));
-    var _S83 : vec4<f32> = vec4<f32>(next_1.x, nextShares_0.x, body_1);
-    var _S84 : GtaoWalk_0 = gtao_step_0(_S81, slice_1.normal_9, _S83);
-    var _S85 : vec4<f32> = vec4<f32>(next_1.y, nextShares_0.y, body_1);
-    var _S86 : GtaoWalk_0 = gtao_step_0(_S82, other_0, _S85);
-    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S66);
+    var _S84 : GtaoWalk_0 = gtao_step_0(met_1[i32(0)], slice_1.normal_9, vec4<f32>(_S76, shares_0.x, body_1));
+    var _S85 : GtaoWalk_0 = gtao_step_0(met_1[i32(1)], other_0, vec4<f32>(_S78, shares_0.y, body_1));
+    var _S86 : vec4<f32> = vec4<f32>(next_1.x, nextShares_0.x, body_1);
+    var _S87 : GtaoWalk_0 = gtao_step_0(_S84, slice_1.normal_9, _S86);
+    var _S88 : vec4<f32> = vec4<f32>(next_1.y, nextShares_0.y, body_1);
+    var _S89 : GtaoWalk_0 = gtao_step_0(_S85, other_0, _S88);
+    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S69);
     VectorOutputs_put_0(&(outputs_1), u32(site_0.x));
     VectorOutputs_put_0(&(outputs_1), u32(site_0.y));
-    VectorOutputs_put_1(&(outputs_1), gtao_slope_0(before_1, center_1, after_1, tolerance_1));
-    VectorOutputs_put_2(&(outputs_1), slice_1.tangent_0);
-    VectorOutputs_put_3(&(outputs_1), slice_1.normal_9);
+    VectorOutputs_put_1(&(outputs_1), gtao_slope_0(before_2, center_2, after_2, tolerance_3));
+    var lined_0 : LinedDepth_0;
+    lined_0.texel_3 = pixel_5;
+    lined_0.before_0 = before_2;
+    lined_0.center_0 = center_2;
+    lined_0.after_0 = after_2;
+    VectorOutputs_put_2(&(outputs_1), vec2<f32>(gtao_depth_slope_0(lined_0, pixel_5, vec2<i32>(i32(1), i32(0)), center_2, tolerance_3), gtao_depth_slope_0(lined_0, pixel_5, vec2<i32>(i32(0), i32(1)), center_2, tolerance_3)));
+    VectorOutputs_put_3(&(outputs_1), gtao_normal_0(lined_0, pixel_5, center_2, center_2, LinedDepth_position_0(lined_0, pixel_5, center_2), vec3<f32>(0.0f)));
+    VectorOutputs_put_3(&(outputs_1), slice_1.tangent_0);
+    VectorOutputs_put_2(&(outputs_1), slice_1.normal_9);
     VectorOutputs_put_1(&(outputs_1), gtao_falloff_0(length(offset_2), radius_2));
     VectorOutputs_put_4(&(outputs_1), gtao_rise_0(offset_2, normal_13, toEye_0, radius_2));
-    VectorOutputs_put_3(&(outputs_1), raised_1);
+    VectorOutputs_put_2(&(outputs_1), raised_1);
     VectorOutputs_put_1(&(outputs_1), gtao_arc_0(cosine_0));
-    VectorOutputs_put_3(&(outputs_1), vec2<f32>(gtao_visible_0(slice_1.normal_9, _S74), gtao_visible_0(other_0, _S76)));
-    VectorOutputs_put_3(&(outputs_1), vec2<f32>(_S79.left_0, _S80.left_0));
-    VectorOutputs_put_3(&(outputs_1), vec2<f32>(_S79.hidden_0, _S80.hidden_0));
-    VectorOutputs_put_3(&(outputs_1), _S79.fronts_0);
-    VectorOutputs_put_3(&(outputs_1), _S79.unders_0);
-    var _S87 : f32 = body_1.x;
-    VectorOutputs_put_3(&(outputs_1), vec2<f32>(gtao_left_0(met_1[i32(0)], slice_1.normal_9, _S87), gtao_left_0(met_1[i32(1)], other_0, _S87)));
-    VectorOutputs_put_3(&(outputs_1), vec2<f32>(_S81.left_0, _S82.left_0));
-    VectorOutputs_put_3(&(outputs_1), vec2<f32>(_S81.hidden_0, _S82.hidden_0));
-    VectorOutputs_put_3(&(outputs_1), vec2<f32>(_S84.raised_0, _S86.raised_0));
-    VectorOutputs_put_3(&(outputs_1), vec2<f32>(_S84.share_0, _S86.share_0));
-    VectorOutputs_put_3(&(outputs_1), vec2<f32>(_S84.hidden_0, _S86.hidden_0));
-    VectorOutputs_put_3(&(outputs_1), _S81.fronts_0);
-    VectorOutputs_put_3(&(outputs_1), _S81.unders_0);
-    VectorOutputs_put_3(&(outputs_1), vec2<f32>(gtao_end_0(met_1[i32(0)], slice_1.normal_9), gtao_end_0(_S82, other_0)));
-    VectorOutputs_put_0(&(outputs_1), select(u32(0), u32(1), gtao_jumps_0(_S81, _S83)));
-    VectorOutputs_put_0(&(outputs_1), select(u32(0), u32(1), gtao_jumps_0(_S82, _S85)));
+    VectorOutputs_put_2(&(outputs_1), vec2<f32>(gtao_visible_0(slice_1.normal_9, _S77), gtao_visible_0(other_0, _S79)));
+    VectorOutputs_put_2(&(outputs_1), vec2<f32>(_S82.left_0, _S83.left_0));
+    VectorOutputs_put_2(&(outputs_1), vec2<f32>(_S82.hidden_0, _S83.hidden_0));
+    VectorOutputs_put_2(&(outputs_1), _S82.fronts_0);
+    VectorOutputs_put_2(&(outputs_1), _S82.unders_0);
+    var _S90 : f32 = body_1.x;
+    VectorOutputs_put_2(&(outputs_1), vec2<f32>(gtao_left_0(met_1[i32(0)], slice_1.normal_9, _S90), gtao_left_0(met_1[i32(1)], other_0, _S90)));
+    VectorOutputs_put_2(&(outputs_1), vec2<f32>(_S84.left_0, _S85.left_0));
+    VectorOutputs_put_2(&(outputs_1), vec2<f32>(_S84.hidden_0, _S85.hidden_0));
+    VectorOutputs_put_2(&(outputs_1), vec2<f32>(_S87.raised_0, _S89.raised_0));
+    VectorOutputs_put_2(&(outputs_1), vec2<f32>(_S87.share_0, _S89.share_0));
+    VectorOutputs_put_2(&(outputs_1), vec2<f32>(_S87.hidden_0, _S89.hidden_0));
+    VectorOutputs_put_2(&(outputs_1), _S84.fronts_0);
+    VectorOutputs_put_2(&(outputs_1), _S84.unders_0);
+    VectorOutputs_put_2(&(outputs_1), vec2<f32>(gtao_end_0(met_1[i32(0)], slice_1.normal_9), gtao_end_0(_S85, other_0)));
+    VectorOutputs_put_0(&(outputs_1), select(u32(0), u32(1), gtao_jumps_0(_S84, _S86)));
+    VectorOutputs_put_0(&(outputs_1), select(u32(0), u32(1), gtao_jumps_0(_S85, _S88)));
     VectorOutputs_put_1(&(outputs_1), gtao_side_0(floorSide_0, slice_1.normal_9, reach_4, shift_2));
-    VectorOutputs_put_3(&(outputs_1), gtao_noise_0(vec2<u32>(pixel_5)));
-    VectorOutputs_put_1(&(outputs_1), gtao_blur_weight_0(texel_4));
-    VectorOutputs_put_1(&(outputs_1), nearness_7);
-    VectorOutputs_put_1(&(outputs_1), gtao_same_surface_0(nearness_7, _S67));
-    var _S88 : TwoWalls_0 = walls_1;
-    var _S89 : vec2<i32> = size_0 / _S77;
-    VectorOutputs_put_1(&(outputs_1), gtao_upsample_0(_S88, pixel_5, _S89, nearness_7));
-    VectorOutputs_put_3(&(outputs_1), gtao_visible_way_0(slice_1.normal_9, _S74));
-    VectorOutputs_put_3(&(outputs_1), gtao_visible_way_0(other_0, _S76));
-    VectorOutputs_put_3(&(outputs_1), vec2<f32>(_S84.open_2, _S86.open_2));
-    VectorOutputs_put_3(&(outputs_1), _S84.way_0);
-    VectorOutputs_put_3(&(outputs_1), _S86.way_0);
-    VectorOutputs_put_3(&(outputs_1), gtao_end_way_0(met_1[i32(0)], slice_1.normal_9));
-    VectorOutputs_put_3(&(outputs_1), gtao_end_way_0(_S82, other_0));
-    VectorOutputs_put_3(&(outputs_1), gtao_end_way_0(gtao_walked_0(floorSide_0, slice_1.normal_9, reach_4, shift_2), slice_1.normal_9));
+    VectorOutputs_put_2(&(outputs_1), gtao_noise_0(vec2<u32>(pixel_5)));
+    VectorOutputs_put_1(&(outputs_1), gtao_blur_weight_0(texel_7));
+    VectorOutputs_put_1(&(outputs_1), nearness_8);
+    VectorOutputs_put_1(&(outputs_1), gtao_same_surface_0(nearness_8, _S70));
+    var _S91 : TwoWalls_0 = walls_1;
+    var _S92 : vec2<i32> = size_0 / _S80;
+    VectorOutputs_put_1(&(outputs_1), gtao_upsample_0(_S91, pixel_5, _S92, nearness_8));
+    VectorOutputs_put_2(&(outputs_1), gtao_visible_way_0(slice_1.normal_9, _S77));
+    VectorOutputs_put_2(&(outputs_1), gtao_visible_way_0(other_0, _S79));
+    VectorOutputs_put_2(&(outputs_1), vec2<f32>(_S87.open_2, _S89.open_2));
+    VectorOutputs_put_2(&(outputs_1), _S87.way_0);
+    VectorOutputs_put_2(&(outputs_1), _S89.way_0);
+    VectorOutputs_put_2(&(outputs_1), gtao_end_way_0(met_1[i32(0)], slice_1.normal_9));
+    VectorOutputs_put_2(&(outputs_1), gtao_end_way_0(_S85, other_0));
+    VectorOutputs_put_2(&(outputs_1), gtao_end_way_0(gtao_walked_0(floorSide_0, slice_1.normal_9, reach_4, shift_2), slice_1.normal_9));
     var values_1 : TwoWallsValues_0;
     values_1.walls_0 = walls_1;
-    var _S90 : TwoWallsValues_0 = values_1;
-    var _S91 : vec2<i32> = size_0 / _S77;
-    VectorOutputs_put_2(&(outputs_1), gtao_upsample_values_1(_S90, pixel_5, _S91, nearness_7, vec3<f32>(0.0f, 0.5f, 0.0f)));
+    var _S93 : TwoWallsValues_0 = values_1;
+    var _S94 : vec2<i32> = size_0 / _S80;
+    VectorOutputs_put_3(&(outputs_1), gtao_upsample_values_1(_S93, pixel_5, _S94, nearness_8, vec3<f32>(0.0f, 0.5f, 0.0f)));
     return;
 }
 

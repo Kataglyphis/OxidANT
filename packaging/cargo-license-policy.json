@@ -106,13 +106,13 @@
         }
       ]
     },
-    "clipboard-win@5.5.0": {
+    "clipboard-win@5.5.1": {
       "files": [
         {
           "root": "workspace",
-          "path": "packaging/licenses/cargo/DoumanAsh-clipboard-win-a71229f8eab0/LICENSE",
+          "path": "packaging/licenses/cargo/DoumanAsh-clipboard-win-f5c82a7986ab/LICENSE",
           "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
-          "provenance": "https://github.com/DoumanAsh/clipboard-win/blob/a71229f8eab05000491982a0e6b4b3e66b3e0c6c/LICENSE"
+          "provenance": "https://github.com/DoumanAsh/clipboard-win/blob/f5c82a7986ab40b61fc11969cdc10a243e73c175/LICENSE"
         }
       ]
     },
@@ -751,7 +751,7 @@
           "root": "workspace",
           "path": "LICENSE",
           "sha256": "586ec400195558a35f3895d08f8e089f3de6206ab8512fe58d6e4b47fb342e7b",
-          "provenance": "this repository's own shim for the unmaintained instant crate (third_party/instant-0.1.13/PATCHED.md), under this repository's LICENSE"
+          "provenance": "this repository's own shim for the unmaintained instant crate (third_party/instant/PATCHED.md), under this repository's LICENSE"
         }
       ]
     },

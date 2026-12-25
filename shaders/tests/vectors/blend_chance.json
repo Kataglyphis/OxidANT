@@ -1,0 +1,43 @@
+{
+  "about": "Inputs, f64 references and tolerances for tests/blend_chance_test.slang, which runs every public function of common/blend_chance.slang once per case. OxidANT's crates/webgpu_renderer/tests/shader_vectors.rs and BeschleunigerBallett's C++ runner check it. The kernel reads two u32 header words (input words per case, output words per case), then each case's inputs in `inputs` order, one 32-bit word per component (an f32 as its IEEE bits, a u32 or i32 as the integer), and writes each case's outputs the same way in `outputs` order. An f32 output passes when |gpu - ref| <= abs + rel * |ref| in every component; a u32 or i32 output must be equal. Written by scripts/generate-shader-vectors.py from an f64 model of the module: edit that.",
+  "module": "common/blend_chance.slang",
+  "kernel": "tests/blend_chance_test.slang",
+  "entry": "blend_chance_test_main",
+  "inputs": [
+    {"name": "rng", "type": "u32", "width": 3},
+    {"name": "ray", "type": "u32", "width": 1},
+    {"name": "choice", "type": "u32", "width": 1},
+    {"name": "mesh", "type": "u32", "width": 1},
+    {"name": "primitive", "type": "u32", "width": 1},
+    {"name": "alpha", "type": "f32", "width": 1},
+    {"name": "t", "type": "f32", "width": 1}
+  ],
+  "outputs": [
+    {"name": "blend_choice", "type": "u32", "width": 1},
+    {"name": "passes_blend", "type": "u32", "width": 1},
+    {"name": "passes_blend.chosen", "type": "u32", "width": 1},
+    {"name": "behind_blend", "type": "f32", "width": 1, "abs": 1e-06, "rel": 1e-05}
+  ],
+  "cases": [
+    {"name": "a shadow meets thin glass", "inputs": {"rng": [7, 3, 4], "ray": [0], "choice": [0], "mesh": [2], "primitive": [11], "alpha": [0.25], "t": [4.0]}, "outputs": {"blend_choice": [3832689038], "passes_blend": [0], "passes_blend.chosen": [1], "behind_blend": [4.00004105432]}},
+    {"name": "a shadow meets what covers nothing", "inputs": {"rng": [7, 3, 4], "ray": [0], "choice": [0], "mesh": [2], "primitive": [11], "alpha": [0.0], "t": [4.0]}, "outputs": {"blend_choice": [3832689038], "passes_blend": [0], "passes_blend.chosen": [1], "behind_blend": [4.00004105432]}},
+    {"name": "a pixel's depth passes thin glass", "inputs": {"rng": [7, 3, 4], "ray": [0], "choice": [1], "mesh": [2], "primitive": [11], "alpha": [0.25], "t": [4.0]}, "outputs": {"blend_choice": [3832689038], "passes_blend": [1], "passes_blend.chosen": [1], "behind_blend": [4.00004105432]}},
+    {"name": "half covered is not most", "inputs": {"rng": [7, 3, 4], "ray": [0], "choice": [1], "mesh": [2], "primitive": [11], "alpha": [0.5], "t": [4.0]}, "outputs": {"blend_choice": [3832689038], "passes_blend": [1], "passes_blend.chosen": [1], "behind_blend": [4.00004105432]}},
+    {"name": "a pixel's depth meets thick glass", "inputs": {"rng": [7, 3, 4], "ray": [0], "choice": [1], "mesh": [2], "primitive": [11], "alpha": [0.75], "t": [4.0]}, "outputs": {"blend_choice": [3832689038], "passes_blend": [0], "passes_blend.chosen": [1], "behind_blend": [4.00004105432]}},
+    {"name": "raster draws thin glass", "inputs": {"rng": [7, 3, 4], "ray": [0], "choice": [2], "mesh": [2], "primitive": [11], "alpha": [0.25], "t": [4.0]}, "outputs": {"blend_choice": [3832689038], "passes_blend": [0], "passes_blend.chosen": [1], "behind_blend": [4.00004105432]}},
+    {"name": "nothing to draw", "inputs": {"rng": [7, 3, 4], "ray": [0], "choice": [2], "mesh": [2], "primitive": [11], "alpha": [0.0], "t": [4.0]}, "outputs": {"blend_choice": [3832689038], "passes_blend": [1], "passes_blend.chosen": [1], "behind_blend": [4.00004105432]}},
+    {"name": "a solid surface stops every ray", "inputs": {"rng": [7, 3, 4], "ray": [0], "choice": [2654435769], "mesh": [2], "primitive": [11], "alpha": [1.0], "t": [4.0]}, "outputs": {"blend_choice": [3832689038], "passes_blend": [0], "passes_blend.chosen": [0], "behind_blend": [4.00004105432]}},
+    {"name": "what covers nothing stops none", "inputs": {"rng": [7, 3, 4], "ray": [0], "choice": [2654435769], "mesh": [2], "primitive": [11], "alpha": [0.0], "t": [4.0]}, "outputs": {"blend_choice": [3832689038], "passes_blend": [1], "passes_blend.chosen": [1], "behind_blend": [4.00004105432]}},
+    {"name": "the path's next ray chooses anew", "inputs": {"rng": [7, 3, 4], "ray": [1], "choice": [0], "mesh": [2], "primitive": [11], "alpha": [0.25], "t": [4.0]}, "outputs": {"blend_choice": [1851350796], "passes_blend": [0], "passes_blend.chosen": [1], "behind_blend": [4.00004105432]}},
+    {"name": "the last dimensions wrap", "inputs": {"rng": [4294967295, 4294967295, 4294967295], "ray": [3], "choice": [0], "mesh": [2], "primitive": [11], "alpha": [0.25], "t": [900.0]}, "outputs": {"blend_choice": [3078439103], "passes_blend": [0], "passes_blend.chosen": [1], "behind_blend": [900.009013222]}},
+    {"name": "seeded 0", "inputs": {"rng": [576206294, 446, 61], "ray": [1], "choice": [873713366], "mesh": [4], "primitive": [18385], "alpha": [0.25], "t": [294.71982]}, "outputs": {"blend_choice": [2630867862], "passes_blend": [0], "passes_blend.chosen": [1], "behind_blend": [294.722770316]}},
+    {"name": "seeded 1", "inputs": {"rng": [886866801, 1500, 44], "ray": [1], "choice": [2428783], "mesh": [4], "primitive": [71320], "alpha": [0.5], "t": [131.38196]}, "outputs": {"blend_choice": [1022421516], "passes_blend": [0], "passes_blend.chosen": [0], "behind_blend": [131.383274612]}},
+    {"name": "seeded 2", "inputs": {"rng": [509480150, 568, 20], "ray": [0], "choice": [1034781015], "mesh": [29], "primitive": [81930], "alpha": [0.375], "t": [146.56808]}, "outputs": {"blend_choice": [3340878317], "passes_blend": [1], "passes_blend.chosen": [1], "behind_blend": [146.569553388]}},
+    {"name": "seeded 3", "inputs": {"rng": [1071799204, 3407, 15], "ray": [0], "choice": [812201828], "mesh": [11], "primitive": [75479], "alpha": [0.5], "t": [201.35294]}, "outputs": {"blend_choice": [564355079], "passes_blend": [1], "passes_blend.chosen": [1], "behind_blend": [201.354953055]}},
+    {"name": "seeded 4", "inputs": {"rng": [785948558, 1078, 18], "ray": [1], "choice": [385796678], "mesh": [35], "primitive": [12151], "alpha": [0.375], "t": [55.35531]}, "outputs": {"blend_choice": [366653822], "passes_blend": [1], "passes_blend.chosen": [0], "behind_blend": [55.3558638375]}},
+    {"name": "seeded 5", "inputs": {"rng": [909136001, 3495, 3], "ray": [0], "choice": [9203109], "mesh": [26], "primitive": [85835], "alpha": [0.75], "t": [158.8858]}, "outputs": {"blend_choice": [2471202687], "passes_blend": [0], "passes_blend.chosen": [0], "behind_blend": [158.887395238]}},
+    {"name": "seeded 6", "inputs": {"rng": [980725134, 1095, 21], "ray": [2], "choice": [264788589], "mesh": [23], "primitive": [11426], "alpha": [0.25], "t": [189.20845]}, "outputs": {"blend_choice": [1233581222], "passes_blend": [0], "passes_blend.chosen": [1], "behind_blend": [189.210345971]}},
+    {"name": "seeded 7", "inputs": {"rng": [468306293, 2515, 25], "ray": [2], "choice": [921800423], "mesh": [9], "primitive": [71812], "alpha": [0.25], "t": [223.29683]}, "outputs": {"blend_choice": [1309560141], "passes_blend": [1], "passes_blend.chosen": [1], "behind_blend": [223.299066224]}},
+    {"name": "seeded 8", "inputs": {"rng": [458174771, 1226, 29], "ray": [2], "choice": [972855495], "mesh": [76], "primitive": [20125], "alpha": [0.25], "t": [157.9861]}, "outputs": {"blend_choice": [1847054910], "passes_blend": [1], "passes_blend.chosen": [1], "behind_blend": [157.98768225]}}
+  ]
+}

@@ -1,6 +1,7 @@
 //! The rows the three renderer features share once merged: one Render menu, one Renderer and Sky tab, both eyes.
 
 use egui::{vec2, MouseWheelSource, MouseWheelUnit, TouchPhase};
+use kataglyphis_render_core::debug_lines::{LineSet, LineSets};
 use kataglyphis_render_core::debug_view::DebugView;
 
 use super::settings::switch_of;
@@ -24,7 +25,7 @@ fn text_and_clip(studio: &mut Harness, text: &str) -> Option<(Rect, Rect)> {
 }
 
 #[test]
-fn the_render_menu_holds_the_raster_path_radios_and_the_frustum_culling_switch() {
+fn the_render_menu_holds_the_raster_paths_and_the_frustum_culling_switch() {
     let mut studio = Harness::new((1600.0, 900.0), 1.0);
     studio.frame(Vec::new());
     click_text(&mut studio, "Render");
@@ -46,14 +47,14 @@ fn the_render_menu_holds_the_raster_path_radios_and_the_frustum_culling_switch()
     assert_eq!(studio.settings.raster_path, RasterPath::Deferred);
     assert!(
         !studio.settings.frustum_culling,
-        "the radio left culling alone"
+        "the path left culling alone"
     );
 }
 
 #[test]
 fn the_renderer_tab_switches_the_raster_path_and_frustum_culling_together() {
     // Tall enough for the culling sections below POST.
-    let mut studio = Harness::new((1600.0, 1500.0), 1.0);
+    let mut studio = Harness::new((1600.0, 2000.0), 1.0);
     studio.editor.select(SceneObject::Renderer);
     studio.frame(Vec::new());
     click_text(&mut studio, "Deferred");
@@ -281,7 +282,7 @@ fn a_traced_frame_disables_the_raster_path_rows() {
     for drawn in [RenderMode::Raster, RenderMode::PathTraced] {
         let mut tab = drawing(drawn, SceneObject::Renderer);
         click_text(&mut tab, "Deferred");
-        // The Model tab has no "Deferred" of its own, so the click lands on the menu's radio.
+        // The Model tab has no "Deferred" of its own, so the click lands on the menu's entry.
         let mut menu = drawing(drawn, SceneObject::Model);
         click_text(&mut menu, "Render");
         click_text(&mut menu, "Deferred");
@@ -322,6 +323,38 @@ fn the_renderer_tab_picks_a_debug_view_and_the_chip_names_it() {
     assert!(studio
         .text_rect("Raster  ·  Forward  ·  Shadow cascades")
         .is_some());
+}
+
+/// Each kind of line has its own switch below the debug view, and a traced frame says that no culling changes it.
+#[test]
+fn the_renderer_tab_switches_each_kind_of_debug_line_by_itself() {
+    let mut studio = Harness::new((1600.0, 2400.0), 1.0);
+    studio.editor.select(SceneObject::Renderer);
+    studio.frame(Vec::new());
+    assert_eq!(studio.settings.debug_lines, LineSets::NONE);
+    let mut expected = LineSets::NONE;
+    let press = |studio: &mut Harness, set: LineSet| {
+        let knob = switch_of(studio, set.label());
+        studio.frame(click(knob.x, knob.y));
+    };
+    for set in LineSet::ALL {
+        press(&mut studio, set);
+        expected = expected.with(set, true);
+        assert_eq!(studio.settings.debug_lines, expected, "{set:?}");
+    }
+    let none = "The traced modes cull nothing, so nothing is left out.";
+    studio.frame(Vec::new());
+    assert!(studio.text_rect(none).is_none(), "raster culls");
+    studio.stats.drawn_mode = RenderMode::RayTraced;
+    studio.frame(Vec::new());
+    assert!(studio.text_rect(none).is_some());
+    for set in LineSet::ALL {
+        press(&mut studio, set);
+        expected = expected.with(set, false);
+        assert_eq!(studio.settings.debug_lines, expected, "{set:?}");
+    }
+    studio.frame(Vec::new());
+    assert!(studio.text_rect(none).is_none(), "no view is held");
 }
 
 /// The Memory tab shows the report's bytes, or says that there is none, and the host reads it only while it is open.

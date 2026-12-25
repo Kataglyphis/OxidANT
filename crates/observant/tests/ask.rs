@@ -123,10 +123,7 @@ async fn an_endpoint_receives_the_facts_and_the_question() {
     assert_eq!(json["finish_reason"], "stop");
     assert_eq!(json["prompt_tokens"], 30);
     let request = server.request();
-    assert!(
-        request.contains("No visits in the last 7 days."),
-        "{request}"
-    );
+    assert!(request.contains("watches for cat. Today is "), "{request}");
     assert!(request.contains("How often?"), "{request}");
 }
 
@@ -276,17 +273,11 @@ async fn two_questions_share_all_that_stands_before_the_question() {
         let (reply, _) = ask(addr, question).await;
         assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
         let body = body_of(&server.request());
-        let last = body["messages"][1]["content"].as_str().unwrap().to_owned();
-        assert!(
-            last.starts_with("Now ") && last.ends_with(&format!("\n\n{question}")),
-            "{last}"
-        );
+        assert_eq!(body["messages"][1]["content"], question);
         sent.push(body);
     }
     assert_eq!(sent[0]["messages"][0], sent[1]["messages"][0]);
     assert_eq!(sent[0]["tools"], sent[1]["tools"]);
-    let system = sent[0]["messages"][0]["content"].as_str().unwrap();
-    assert!(!system.contains("In view now"), "{system}");
 }
 
 /// The owner's done-when for TP-W6.8, on a scripted endpoint: a question that needs two tool calls.

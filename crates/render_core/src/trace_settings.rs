@@ -2,7 +2,9 @@
 
 use std::ops::RangeInclusive;
 
-use kataglyphis_render_core::path_target::MAX_TARGET;
+use serde::{Deserialize, Serialize};
+
+use crate::path_target::MAX_TARGET;
 
 /// The C++ editor's "Samples / pixel" range.
 pub const SAMPLES_PER_PIXEL: RangeInclusive<u32> = 1..=64;
@@ -39,7 +41,8 @@ impl Default for FurnaceSettings {
 }
 
 /// What the path-traced mode traces; a change starts its accumulation over.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct TraceSettings {
     /// Paths per pixel and frame.
     pub samples_per_pixel: u32,
@@ -52,9 +55,12 @@ pub struct TraceSettings {
     /// Depth of field: `thin_lens.slang`'s radius, 0 for none.
     pub lens_radius: f32,
     pub focus_distance: f32,
+    /// Surfaces ask the bright parts of the sky for light, not only the bounces that miss: the same mean, less noise.
+    pub sample_sky: bool,
     /// Whether `denoise.slang` filters the mean along the surfaces, less and less as it grows.
     pub denoise: bool,
-    /// The white furnace in place of the scene's materials, sky and sun.
+    /// The white furnace in place of the scene's materials, sky and sun; a test of the moment, which no file keeps.
+    #[serde(skip)]
     pub furnace: Option<FurnaceSettings>,
 }
 
@@ -68,6 +74,7 @@ impl Default for TraceSettings {
             clamp_sample: 0.0,
             lens_radius: 0.0,
             focus_distance: 5.0,
+            sample_sky: true,
             denoise: false,
             furnace: None,
         }
@@ -111,6 +118,7 @@ impl TraceSettings {
                 .clamp(*LENS_RADIUS.start(), *LENS_RADIUS.end()),
             focus_distance: finite(self.focus_distance, 5.0)
                 .clamp(*FOCUS_DISTANCE.start(), *FOCUS_DISTANCE.end()),
+            sample_sky: self.sample_sky,
             denoise: self.denoise,
             furnace,
         }
@@ -154,6 +162,7 @@ mod tests {
             clamp_sample: f32::NAN,
             lens_radius: -1.0,
             focus_distance: 0.0,
+            sample_sky: false,
             denoise: false,
             furnace: Some(FurnaceSettings {
                 radiance: f32::NAN,

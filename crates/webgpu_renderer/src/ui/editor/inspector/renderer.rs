@@ -1,9 +1,14 @@
 //! The Renderer tab: the C++ mode switch, the quality presets and render scale, raster path, VSync and path-tracing
 //! controls, the WebGPU renderer's post and culling settings, the debug views, then the adapter.
 
-use egui::{vec2, Button, ComboBox, Ui};
+use egui::{vec2, Button, ComboBox, Label, Ui};
+use kataglyphis_render_core::debug_lines::LineSet;
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::hdr_display::{HdrSettings, PAPER_WHITE_RANGE, PEAK_RANGE};
+use kataglyphis_render_core::picture_settings::{
+    ADAPTATION_RANGE, BLOOM_RANGE, COLOR_TABLE_RANGE, EXPOSURE_RANGE, REFLECTION_ROUGHNESS_RANGE,
+    SSAO_RADIUS_RANGE, SSAO_STRENGTH_RANGE,
+};
 
 use super::super::menu_bar::RENDER_MODES;
 use super::super::render_mode::{mode_switch, pending_note};
@@ -219,6 +224,7 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             |ui| toggle(ui, &mut settings.trace.denoise),
         );
         lens(ui, settings);
+        sky_sampling(ui, settings);
         let mut furnace = settings.trace.furnace.is_some();
         property_row(
             ui,
@@ -241,6 +247,15 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             settings.reset_accumulation = true;
         }
     });
+}
+
+fn sky_sampling(ui: &mut Ui, settings: &mut RendererSettings) {
+    property_row(
+        ui,
+        "Sample the sky",
+        Some("Light from the bright parts of the sky: the same picture with less noise"),
+        |ui| toggle(ui, &mut settings.trace.sample_sky),
+    );
 }
 
 /// The thin lens of the traced camera: how wide it is and what it is focused on.
@@ -290,7 +305,7 @@ fn reflections(ui: &mut Ui, settings: &mut RendererSettings) {
                 ui,
                 "Mirror roughness",
                 Some("Surfaces rougher than this mirror the sky alone"),
-                |ui| ui.add(FillSlider::new(roughness, 0.05..=1.0).decimals(2)),
+                |ui| ui.add(FillSlider::new(roughness, REFLECTION_ROUGHNESS_RANGE).decimals(2)),
             );
         });
     });
@@ -306,7 +321,7 @@ fn exposure(ui: &mut Ui, settings: &mut RendererSettings, adapted: Option<f32>) 
             Some("In stops; auto exposure overrides it"),
             |ui| {
                 ui.add(
-                    FillSlider::new(&mut settings.exposure_ev, -4.0..=4.0)
+                    FillSlider::new(&mut settings.exposure_ev, EXPOSURE_RANGE)
                         .decimals(1)
                         .suffix(" EV"),
                 )
@@ -321,7 +336,7 @@ fn exposure(ui: &mut Ui, settings: &mut RendererSettings, adapted: Option<f32>) 
     );
     enabled_ui(ui, settings.auto_exposure, |ui| {
         property_row(ui, "Adaptation", Some("Higher settles faster"), |ui| {
-            ui.add(FillSlider::new(&mut settings.auto_exposure_speed, 0.1..=10.0).decimals(1))
+            ui.add(FillSlider::new(&mut settings.auto_exposure_speed, ADAPTATION_RANGE).decimals(1))
         });
         property_row(
             ui,
@@ -341,20 +356,20 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
     section_header(ui, "POST", None);
     let settings = &mut *cx.settings;
     property_row(ui, "Bloom", None, |ui| {
-        ui.add(FillSlider::new(&mut settings.bloom_strength, 0.0..=2.0).decimals(2))
+        ui.add(FillSlider::new(&mut settings.bloom_strength, BLOOM_RANGE).decimals(2))
     });
     property_row(
         ui,
         "SSAO",
         Some("Ambient occlusion strength; 0 turns it off"),
-        |ui| ui.add(FillSlider::new(&mut settings.ssao_strength, 0.0..=1.0).decimals(2)),
+        |ui| ui.add(FillSlider::new(&mut settings.ssao_strength, SSAO_STRENGTH_RANGE).decimals(2)),
     );
     enabled_ui(ui, settings.ssao_strength > 0.0, |ui| {
         property_row(
             ui,
             "SSAO radius",
             Some("How far away an occluder still darkens a surface, in scene units"),
-            |ui| ui.add(FillSlider::new(&mut settings.ssao_radius, 0.1..=5.0).decimals(2)),
+            |ui| ui.add(FillSlider::new(&mut settings.ssao_radius, SSAO_RADIUS_RANGE).decimals(2)),
         );
         property_row(
             ui,
@@ -387,7 +402,7 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             ui,
             "Grade",
             Some("How much of the colour table's grade shows; KATAGLYPHIS_COLOR_LUT names its .cube file"),
-            |ui| ui.add(FillSlider::new(&mut settings.color_table_strength, 0.0..=1.0).decimals(2)),
+            |ui| ui.add(FillSlider::new(&mut settings.color_table_strength, COLOR_TABLE_RANGE).decimals(2)),
         )
     });
     hdr(ui, &mut settings.hdr, cx.device.hdr);
@@ -479,6 +494,20 @@ fn debug_view(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             "Without light, sky, clouds, fog, bloom, exposure, tonemapper and temporal AA or FXAA.",
         );
     }
+    debug_lines(ui, cx);
+}
+
+/// Lines over whatever the scene shows, each kind with its own switch.
+fn debug_lines(ui: &mut Ui, cx: &mut EditorContext<'_>) {
+    let sets = &mut cx.settings.debug_lines;
+    for set in LineSet::ALL {
+        let mut on = sets.has(set);
+        property_row(ui, set.label(), Some(set.hint()), |ui| toggle(ui, &mut on));
+        *sets = sets.with(set, on);
+    }
+    if sets.has(LineSet::CullingFrustum) && cx.stats.drawn_mode.is_traced() {
+        muted_wrapped(ui, "The traced modes cull nothing, so nothing is left out.");
+    }
 }
 
 /// Room for every view without a scroll bar, also at a finger's size.
@@ -505,7 +534,8 @@ fn adapter(ui: &mut Ui, cx: &EditorContext<'_>, actions: &mut Vec<EditorAction>)
                     actions.push(EditorAction::UseAdapter(row));
                 }
             }
-            ui.label(label);
+            // A name longer than the dock would push the dock's edge over the scene.
+            ui.add(Label::new(label).truncate());
         });
     }
 }

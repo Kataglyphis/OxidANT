@@ -15,7 +15,7 @@ struct Kernel {
     slang: &'static str,
 }
 
-const KERNELS: [Kernel; 43] = [
+const KERNELS: [Kernel; 48] = [
     Kernel {
         module: "brdf",
         vectors: include_str!("../../../shaders/tests/vectors/brdf.json"),
@@ -267,6 +267,36 @@ const KERNELS: [Kernel; 43] = [
         vectors: include_str!("../../../shaders/tests/vectors/box_cull.json"),
         wgsl: include_str!("shaders/box_cull_test.wgsl"),
         slang: include_str!("../../../shaders/common/box_cull.slang"),
+    },
+    Kernel {
+        module: "sky_table",
+        vectors: include_str!("../../../shaders/tests/vectors/sky_table.json"),
+        wgsl: include_str!("shaders/sky_table_test.wgsl"),
+        slang: include_str!("../../../shaders/common/sky_table.slang"),
+    },
+    Kernel {
+        module: "bvh_walk",
+        vectors: include_str!("../../../shaders/tests/vectors/bvh_walk.json"),
+        wgsl: include_str!("shaders/bvh_walk_test.wgsl"),
+        slang: include_str!("../../../shaders/common/bvh_walk.slang"),
+    },
+    Kernel {
+        module: "traced_occlusion",
+        vectors: include_str!("../../../shaders/tests/vectors/traced_occlusion.json"),
+        wgsl: include_str!("shaders/traced_occlusion_test.wgsl"),
+        slang: include_str!("../../../shaders/common/traced_occlusion.slang"),
+    },
+    Kernel {
+        module: "ray_cone",
+        vectors: include_str!("../../../shaders/tests/vectors/ray_cone.json"),
+        wgsl: include_str!("shaders/ray_cone_test.wgsl"),
+        slang: include_str!("../../../shaders/common/ray_cone.slang"),
+    },
+    Kernel {
+        module: "blend_chance",
+        vectors: include_str!("../../../shaders/tests/vectors/blend_chance.json"),
+        wgsl: include_str!("shaders/blend_chance_test.wgsl"),
+        slang: include_str!("../../../shaders/common/blend_chance.slang"),
     },
     Kernel {
         module: "screen_reflection",
@@ -709,8 +739,33 @@ fn box_cull_kernel_meets_its_vectors() {
 }
 
 #[test]
-fn screen_reflection_kernel_meets_its_vectors() {
+fn sky_table_kernel_meets_its_vectors() {
     check(&KERNELS[42]);
+}
+
+#[test]
+fn bvh_walk_kernel_meets_its_vectors() {
+    check(&KERNELS[43]);
+}
+
+#[test]
+fn traced_occlusion_kernel_meets_its_vectors() {
+    check(&KERNELS[44]);
+}
+
+#[test]
+fn ray_cone_kernel_meets_its_vectors() {
+    check(&KERNELS[45]);
+}
+
+#[test]
+fn blend_chance_kernel_meets_its_vectors() {
+    check(&KERNELS[46]);
+}
+
+#[test]
+fn screen_reflection_kernel_meets_its_vectors() {
+    check(&KERNELS[47]);
 }
 
 /// The names of the functions `slang` defines at file scope, overloads once.

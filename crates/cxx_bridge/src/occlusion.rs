@@ -14,19 +14,24 @@ pub mod ffi {
         height: u32,
     }
 
-    /// One mesh in the scene's order; `state` is whatever number tells pipeline states apart.
+    /// One mesh in the scene's order; `state` is whatever number tells pipeline states apart. It is drawn at `places`
+    /// places, 1 for one that is not shared, of which the last `mirrored` take `mirrored_state`.
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     struct MeshDraw {
         state: u32,
+        mirrored_state: u32,
         gpu_driven: bool,
         vertices: u32,
         indices: u32,
+        places: u32,
+        mirrored: u32,
     }
 
-    /// A GPU-driven mesh's place in the merged buffers. `run` counts the plan's GPU-driven steps.
+    /// One place of a GPU-driven mesh, whose geometry the merged buffers hold once. `run` counts the GPU-driven steps.
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     struct PlannedDraw {
         mesh: u32,
+        place: u32,
         run: u32,
         first_index: u32,
         vertex_offset: i32,
@@ -53,9 +58,15 @@ pub mod ffi {
     extern "Rust" {
         /// Finest first, down to one texel; none for an empty depth buffer.
         fn hi_z_levels(width: u32, height: u32) -> Vec<HiZLevel>;
-        /// The meshes' order stays. One that `max_indices` leaves no room for is a step of its own, and no run is
-        /// longer than `max_run`.
-        fn plan_draws(meshes: &[MeshDraw], max_indices: u32, max_run: u32) -> DrawPlan;
+        /// The meshes' order stays. One that `max_vertices` or `max_indices` leaves no room for or that has more than
+        /// `max_places` is a step of its own, and no run is longer than `max_run`.
+        fn plan_draws(
+            meshes: &[MeshDraw],
+            max_vertices: u32,
+            max_indices: u32,
+            max_run: u32,
+            max_places: u32,
+        ) -> DrawPlan;
     }
 }
 
@@ -71,12 +82,20 @@ pub fn hi_z_levels(width: u32, height: u32) -> Vec<ffi::HiZLevel> {
     )
 }
 
-pub fn plan_draws(meshes: &[ffi::MeshDraw], max_indices: u32, max_run: u32) -> ffi::DrawPlan {
+pub fn plan_draws(
+    meshes: &[ffi::MeshDraw],
+    max_vertices: u32,
+    max_indices: u32,
+    max_run: u32,
+    max_places: u32,
+) -> ffi::DrawPlan {
     guarded(
         || {
             let limits = core::DrawLimits {
+                vertices: max_vertices,
                 indices: max_indices,
                 run: max_run,
+                places: max_places,
             };
             planned(meshes, limits)
         },
@@ -89,14 +108,18 @@ fn planned(meshes: &[ffi::MeshDraw], limits: core::DrawLimits) -> ffi::DrawPlan 
         .iter()
         .map(|mesh| core::MeshDraw {
             state: mesh.state,
+            mirrored_state: mesh.mirrored_state,
             gpu_driven: mesh.gpu_driven,
             vertices: mesh.vertices,
             indices: mesh.indices,
+            places: mesh.places,
+            mirrored: mesh.mirrored,
         })
         .collect();
     let plan = core::plan_draws(&meshes, limits);
     let draws = plan.draws.iter().map(|draw| ffi::PlannedDraw {
         mesh: draw.mesh,
+        place: draw.place,
         run: draw.run,
         first_index: draw.first_index,
         vertex_offset: draw.vertex_offset,
@@ -133,13 +156,18 @@ mod tests {
     fn the_plan_is_render_cores_field_for_field() {
         let mesh = |state, gpu_driven| ffi::MeshDraw {
             state,
+            mirrored_state: state + 10,
             gpu_driven,
             vertices: 4,
             indices: 6,
+            places: 1,
+            mirrored: 0,
         };
-        let plan = plan_draws(&[mesh(2, true), mesh(3, false), mesh(3, true)], 1000, 10);
+        let meshes = [mesh(2, true), mesh(3, false), mesh(3, true)];
+        let plan = plan_draws(&meshes, 1000, 1000, 10, 1);
         let draw = |mesh, run| ffi::PlannedDraw {
             mesh,
+            place: 0,
             run,
             first_index: run * 6,
             vertex_offset: run as i32 * 4,
@@ -159,5 +187,25 @@ mod tests {
                 indices: 12,
             }
         );
+        // Each limit reaches its own field: the last mesh is the CPU's by the first two, a run of its own by the third.
+        for (vertices, indices) in [(7, 1000), (1000, 11)] {
+            let plan = plan_draws(&meshes, vertices, indices, 10, 1);
+            assert!(!plan.steps[2].gpu_driven, "{vertices} and {indices}");
+        }
+        let alike = [mesh(3, true); 2];
+        assert_eq!(plan_draws(&alike, 1000, 1000, 1, 1).steps.len(), 2);
+        assert_eq!(plan_draws(&alike, 1000, 1000, 2, 1).steps.len(), 1);
+        // A shared mesh's places, the last of them mirrored, up to the limit.
+        let shared = [ffi::MeshDraw {
+            places: 3,
+            mirrored: 1,
+            ..mesh(3, true)
+        }];
+        let plan = plan_draws(&shared, 1000, 1000, 10, 3);
+        let places: Vec<u32> = plan.draws.iter().map(|draw| draw.place).collect();
+        assert_eq!(places, [0, 1, 2]);
+        let states: Vec<_> = plan.steps.iter().map(|s| (s.state, s.count)).collect();
+        assert_eq!(states, [(3, 2), (13, 1)]);
+        assert!(!plan_draws(&shared, 1000, 1000, 10, 2).steps[0].gpu_driven);
     }
 }

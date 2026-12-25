@@ -94,6 +94,16 @@ void orthonormal_basis(float3 n, out float3 t, out float3 b)
     b = float3(c, s + n.y * n.y * a, -n.y);
 }
 
+// Cosine-weighted, not unit: a random unit-sphere point around the normal tip (RTIOW 8.5); landing on -n leaves n.
+float3 cosine_direction(float3 n, float2 u)
+{
+    float theta = 2.0 * PI * u.x;
+    float z = 2.0 * u.y - 1.0;
+    float r = sqrt(max(1.0 - z * z, 0.0));
+    float3 direction = n + float3(r * cos(theta), r * sin(theta), z);
+    return dot(direction, direction) < 1e-8 ? n : direction;
+}
+
 // A GGX microfacet normal visible from v (Heitz 2018), in the frame where n is +z; alpha is distribution_ggx's.
 float3 sample_ggx_visible_normal(float3 v, float alpha, float2 u)
 {
@@ -132,12 +142,40 @@ float specular_lobe_probability(float3 albedo, float metallic, float4 reflectanc
     return clamp(specular / max(specular + diffuse, 1e-6), 0.1, 1.0);
 }
 
-// The next segment's direction and its throughput weight f n.l / pdf; a zero weight ends the path.
+// How much a sample counts that another technique could have drawn too (Veach's power heuristic); 1 if none could.
+float power_heuristic(float pdf, float other)
+{
+    return other > 0.0 ? pdf * pdf / (pdf * pdf + other * other) : 1.0;
+}
+
+// The next segment: its direction, weight f n.l / pdf and density per steradian; a zero weight ends the path.
 struct Bounce
 {
     float3 direction;
     float3 weight;
+    float pdf;
 };
+
+// The bounce that leaves along `direction`, of any length: what sample_bounce returns when it draws it.
+Bounce bounce_towards(float3 direction, float3 n, float3 face_normal, float3 v, float3 albedo, float metallic, float roughness,
+    float4 reflectance, float2 energy)
+{
+    Bounce o;
+    o.direction = normalize(direction);
+    o.weight = float3(0.0);
+    o.pdf = 0.0;
+    float n_dot_l = dot(n, o.direction);
+    // Below either surface ends the path: past the face normal, a tilted map would leak light through it.
+    if (n_dot_l <= 0.0 || dot(face_normal, o.direction) <= 0.0)
+        return o;
+    float n_dot_v = max(dot(n, v), 1e-4);
+    float specular = specular_lobe_probability(albedo, metallic, reflectance, n_dot_v);
+    float n_dot_h = max(dot(n, normalize(v + o.direction)), 0.0);
+    float alpha = roughness * roughness;
+    o.pdf = specular * ggx_visible_normal_pdf(n_dot_v, n_dot_h, alpha) + (1.0 - specular) * n_dot_l / PI;
+    o.weight = brdf_sampled(n, v, o.direction, albedo, metallic, roughness, reflectance, energy) / max(o.pdf, 1e-6);
+    return o;
+}
 
 // One-sample MIS over the GGX and Lambert lobes; the weight takes brdf_sampled's f n.l, NEE and raster brdf_direct's.
 Bounce sample_bounce(float3 n, float3 face_normal, float3 v, float3 albedo, float metallic, float roughness, float4 reflectance,
@@ -161,23 +199,6 @@ Bounce sample_bounce(float3 n, float3 face_normal, float3 v, float3 albedo, floa
         direction = reflect(-v, h.x * t + h.y * b + h.z * n);
     }
     else
-    {
-        // Cosine-weighted: a random unit-sphere point around the normal tip (RTIOW 8.5); landing on -n leaves n.
-        float theta = 2.0 * PI * u.x;
-        float z = 2.0 * u.y - 1.0;
-        float r = sqrt(max(1.0 - z * z, 0.0));
-        direction = n + float3(r * cos(theta), r * sin(theta), z);
-        direction = dot(direction, direction) < 1e-8 ? n : direction;
-    }
-    Bounce o;
-    o.direction = normalize(direction);
-    o.weight = float3(0.0);
-    float n_dot_l = dot(n, o.direction);
-    // Below either surface ends the path: past the face normal, a tilted map would leak light through it.
-    if (n_dot_l <= 0.0 || dot(face_normal, o.direction) <= 0.0)
-        return o;
-    float n_dot_h = max(dot(n, normalize(v + o.direction)), 0.0);
-    float pdf = specular * ggx_visible_normal_pdf(n_dot_v, n_dot_h, alpha) + (1.0 - specular) * n_dot_l / PI;
-    o.weight = brdf_sampled(n, v, o.direction, albedo, metallic, roughness, reflectance, energy) / max(pdf, 1e-6);
-    return o;
+        direction = cosine_direction(n, u);
+    return bounce_towards(direction, n, face_normal, v, albedo, metallic, roughness, reflectance, energy);
 }

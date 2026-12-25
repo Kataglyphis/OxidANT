@@ -94,19 +94,19 @@ const events = [
   { method: 'Runtime.consoleAPICalled', params: { type: 'log', args: [{ type: 'string', value: 'fine' }] } },
   { method: 'Log.entryAdded', params: { entry: { source: 'rendering', level: 'warning', text: 'Invalid ComputePipeline' } } },
   { method: 'Log.entryAdded', params: { entry: { source: 'network', level: 'error', text: '404', url: 'http://127.0.0.1:1/favicon.ico' } } },
-  { method: 'Runtime.consoleAPICalled', params: { type: 'warning', args: [{ type: 'string', value: 'Keeping the procedural sky: kloofendal_43d_clear_puresky/px.png: HTTP 404' }] } },
-  { method: 'Log.entryAdded', params: { entry: { source: 'network', level: 'error', text: '404', url: 'http://127.0.0.1:1/kloofendal_43d_clear_puresky/px.png' } } },
-  { method: 'Runtime.consoleAPICalled', params: { type: 'warning', args: [{ type: 'string', value: 'Keeping the procedural sky: px.png: no PNG' }] } },
+  { method: 'Runtime.consoleAPICalled', params: { type: 'warning', args: [{ type: 'string', value: 'Keeping the procedural sky: kloofendal_43d_clear_puresky/RT.png: HTTP 404' }] } },
+  { method: 'Log.entryAdded', params: { entry: { source: 'network', level: 'error', text: '404', url: 'http://127.0.0.1:1/kloofendal_43d_clear_puresky/RT.png' } } },
   { method: 'Runtime.exceptionThrown', params: { exceptionDetails: { text: 'Uncaught', exception: { description: 'RuntimeError: unreachable' } } } },
 ];
 for (const e of events) console.log('PROBLEM ' + problemOf(e));
 " "${check}"
-t_case 'console errors, WebGPU warnings, exceptions and a broken sky count; a log line, the favicon and an unserved sky do not'
+t_case 'console errors, WebGPU warnings, exceptions and a missing sky count; a log line and the favicon do not'
 t_assert_grep "${work}/out" '^PROBLEM console.error: panicked at render$'
 t_assert_grep "${work}/out" '^PROBLEM rendering warning: Invalid ComputePipeline$'
 t_assert_grep "${work}/out" '^PROBLEM exception: RuntimeError: unreachable$'
-t_assert_grep "${work}/out" '^PROBLEM console.warning: Keeping the procedural sky: px.png: no PNG$'
-t_assert_eq "$(grep -c '^PROBLEM null$' "${work}/out")" 4
+t_assert_grep "${work}/out" '^PROBLEM console.warning: Keeping the procedural sky: kloofendal_43d_clear_puresky/RT.png: HTTP 404$'
+t_assert_grep "${work}/out" '^PROBLEM network error: 404 .http://127.0.0.1:1/kloofendal_43d_clear_puresky/RT.png.$'
+t_assert_eq "$(grep -c '^PROBLEM null$' "${work}/out")" 2
 
 suite_run node -e "
 const { evaluate, CALL_TIMEOUT_MS } = require(process.argv[1]);
@@ -116,6 +116,19 @@ evaluate(browser, '7').then((v) => console.log('VALUE ' + v + (bounds[0] === CAL
 " "${check}"
 t_case "a page call waits out a traced frame: its bound is the driver's, longer than the hub's 30 s"
 t_assert_grep "${work}/out" '^VALUE 7 OWN BOUND$'
+
+suite_run node -e "
+const { loadDemo } = require(process.argv[1]);
+const skies = [false, true];
+const browser = { send: async (method, { expression }) => {
+  if (method !== 'Runtime.evaluate') return {};
+  const value = expression.includes('demo_view()') ? { skybox: skies.shift() } : { ready: true };
+  return { result: { result: { value } } };
+} };
+loadDemo(browser, 'http://127.0.0.1:1/').then(() => console.log('OPEN, ' + skies.length + ' SKIES LEFT'));
+" "${check}"
+t_case 'a page counts as open once the sky beside it is drawn, not while the procedural one fills in'
+t_assert_grep "${work}/out" '^OPEN, 0 SKIES LEFT$'
 
 suite_run node -e "
 const { pwaVerdicts } = require(process.argv[1]);
@@ -230,9 +243,9 @@ t_case 'an offline reload that draws under its worker passes; one that has neith
 t_assert_no_grep "${work}/out" '^GOODOFF '
 t_assert_grep "${work}/out" '^GONE the reloaded page has no service worker$'
 t_assert_grep "${work}/out" '^GONE 1 colours offline, fewer than 256: nothing drawn$'
-t_case "sw.js unreachable is a problem online and the browser's update check offline; the unstaged sky's 504 offline is not"
+t_case "sw.js unreachable is a problem online and the browser's update check offline; a sky the worker did not keep is one"
 t_assert_grep "${work}/out" '^ONLINE network error: net::ERR_CONNECTION_REFUSED .http://127.0.0.1:1/sw.js.$'
 t_assert_grep "${work}/out" '^OFFLINE null$'
-t_assert_grep "${work}/out" '^SKY null$'
+t_assert_grep "${work}/out" '^SKY console.warning: Keeping the procedural sky: kloofendal_43d_clear_puresky/RT.png: HTTP 504$'
 
 t_summary

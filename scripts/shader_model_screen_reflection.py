@@ -3,7 +3,20 @@ import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from shader_model import Model, Num, Real, Vec, below, clamp, dot, real, rmax, rmin, saturate, visit
+from shader_model import (
+    Model,
+    Num,
+    Real,
+    Vec,
+    below,
+    clamp,
+    dot,
+    real,
+    rmax,
+    rmin,
+    saturate,
+    visit,
+)
 
 SSR_THICKNESS = 0.03
 SSR_OWN_SURFACE = 0.002

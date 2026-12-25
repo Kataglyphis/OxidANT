@@ -482,6 +482,7 @@ impl ForwardRenderer {
         }
         self.draw_blended(&mut pass, view, deferred.pipelines.sets());
         self.draw_wireframe(&mut pass, view, 1);
+        self.aids.lines.draw(&mut pass, 1);
     }
 
     fn draw_layered_sets(
@@ -568,8 +569,8 @@ fn reflections_bind_group(
                 resource: uniforms.as_entire_binding(),
             },
             texture_entry(19, &gbuffer.views[3]),
-            texture_entry(20, nearest),
-            texture_entry(21, lit),
+            texture_entry(21, nearest),
+            texture_entry(22, lit),
         ],
     })
 }
@@ -658,8 +659,8 @@ fn create_reflections_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGrou
             bind_layout::texture(17, fragment, depth, flat, false),
             bind_layout::uniform(18, fragment),
             bind_layout::texture_2d(19, fragment, false),
-            bind_layout::texture_2d(20, fragment, false),
-            bind_layout::texture_2d(21, fragment, true),
+            bind_layout::texture_2d(21, fragment, false),
+            bind_layout::texture_2d(22, fragment, true),
         ],
     })
 }

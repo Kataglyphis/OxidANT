@@ -1,6 +1,6 @@
 """The f64 model of gtao.slang: the light between two horizons, and the filters that keep to one surface."""
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from shader_model import (
@@ -10,6 +10,7 @@ from shader_model import (
     bayer_rank,
     below,
     clamp,
+    cross,
     dot,
     floor,
     normalize,
@@ -59,6 +60,25 @@ def slope(before: Vec, center: Real, after: Vec, tolerance: Real) -> Real:
         return next_step
     visit("the side behind")
     return last_step
+
+
+def depth_slope(depth: Callable[[int, int], Real], texel: Sequence[int], step: Sequence[int], center: Real, tolerance: Real) -> Real:
+    (x, y), (dx, dy) = texel, step
+    before, after = (Vec(depth(x + s * dx, y + s * dy), depth(x + 2 * s * dx, y + 2 * s * dy)) for s in (-1, 1))
+    return slope(before, center, after, tolerance)
+
+
+def surface_normal(depth: Callable[[int, int], Real], position: Callable[[int, int, Real], Vec], texel: Sequence[int],
+                   center: Real, near: Real, eye: Vec) -> Vec:
+    """gtao_normal at a texel of depth `center`."""
+    (x, y), tolerance, p = texel, SURFACE_TOLERANCE * near, position(*texel, center)
+    across = position(x + 1, y, center + depth_slope(depth, texel, (1, 0), center, tolerance)) - p
+    along = position(x, y + 1, center + depth_slope(depth, texel, (0, 1), center, tolerance)) - p
+    n = normalize(cross(across, along))
+    if below(0.0, dot(n, p - eye), "the side towards the eye"):
+        visit("turned towards the eye")
+        return -n
+    return n
 
 
 def slice_of(to_eye: Vec, normal: Vec, direction: Vec) -> tuple[Vec, Vec]:

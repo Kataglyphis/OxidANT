@@ -1,6 +1,6 @@
 //! The floating windows: the About modal, egui's style editor and its inspection window.
 
-use egui::{vec2, Button, Color32, Context, Id, Modal, RichText, Theme, Ui, Window};
+use egui::{vec2, Button, Color32, Context, Frame, Id, Modal, RichText, Theme, Ui, Window};
 
 use super::status_bar::BUILD;
 use super::{Editor, EditorContext, BRAND};
@@ -17,11 +17,15 @@ const MODAL_DIM: Color32 = Color32::from_black_alpha(140);
 
 pub(super) fn show(ctx: &Context, editor: &mut Editor, cx: &EditorContext<'_>) {
     let font = line_height_of(ctx);
+    // The C++ WindowBg; without it egui gives a window the menus' fill.
+    let frame = Frame::window(&ctx.style_of(Theme::Dark)).fill(pal::PANEL);
     Window::new("Style editor")
+        .frame(frame)
         .open(&mut editor.windows.style)
         .default_size(vec2(font * 30.0, font * 40.0))
         .show(ctx, |ui| ctx.style_ui(ui, Theme::Dark));
     Window::new("egui inspection")
+        .frame(frame)
         .open(&mut editor.windows.inspection)
         .show(ctx, |ui| ctx.inspection_ui(ui));
     if editor.windows.about {

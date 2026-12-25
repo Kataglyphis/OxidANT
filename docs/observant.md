@@ -77,19 +77,19 @@ page cache, measured 2026-11-15); 0 keeps it loaded, and an endpoint holds nothi
   that does not load) keeps its status and text, as the JSON reply has them; once the stream is open, a failure, a
   timeout or a reply without words is its last line, `error` with the status the JSON reply would have had. A
   client that closes the connection cancels the answer.
-- **The model sees the log, not the picture.** `facts` is one line about the camera and one per day
-  with visits, at most seven, so a month of history cannot outgrow its context. The rest it reads through tools. An answer is
-  the model's reading of those lines and may be wrong; show `facts` beside it. The figures in
-  `GET /summary` are computed, not generated.
-- What changes every minute stands last. The clock and what is in view stand in the user's message, not in the system
-  message. Chat templates put the tools after the system message, so a model server with a prompt cache reuses rules,
-  facts and tools until the next visit. Keep the facts in the system message: beside the question, Qwen3 4B took them
-  for the whole log and called fewer tools.
+- **The model sees the log, not the picture.** It reads the log only through tools, so a month of history cannot
+  outgrow its context. An answer is the model's reading and may be wrong. The figures in `GET /summary` are computed,
+  not generated.
+- **`facts` is one line**: the camera's name, what it watches for, and the dates of today and yesterday. Keep figures
+  of single days out of it: Qwen3 4B took a summary of seven days for the whole log and did not look up the others.
+  Keep the clock out too. Without it nothing changes within a day, and a model server with a prompt cache reads its
+  instructions once.
 - **`/ask` is the family's agent loop** ([text.md](text.md#tool-calls-and-the-agent-loop)), over four read tools
-  (`crates/observant/src/ask_tools.rs`): `camera_status`, `visits` (`days` up to 30, `max` up to 200),
+  (`crates/observant/src/ask_tools.rs`): `camera_status`, `visits` (`days` up to 30, `max` up to 50),
   `day_summary` (`day`) and `detection_history` (the latest 20 arrivals with their class). `visits` counts whole local
-  days, today included, and its `note` says how many visits of the log it leaves out: a model reads a missing day as
-  a day without visits. A question gets 4 turns,
+  days, today included, and its `note` says what the list leaves out: a model reads a missing day as
+  a day without visits. Keep that note to facts: LFM2.5 followed an instruction in it until its turns were over. An
+  empty list or day names the `latest_visit_before` it. A question gets 4 turns,
   4 × `llm_max_new_tokens` tokens and `llm_timeout_s`, the wait for an approval included. Reads run at once; an
   act waits: the reply is `approval_needed`, and `/ask/approve` with `approve: false` hands the model `denied by the
   user` and the reason instead. One run waits at a time; a new question drops it. The one act is
@@ -142,8 +142,8 @@ tightly packed.
 ### The device
 
 `device` is `"auto"` or a name `GET /devices` lists, such as `"cpu"`, `"directml"` or `"cuda:1"`
-([running.md](running.md#which-card-a-number-names)). `auto` follows the app's rule: `KATAGLYPHIS_ORT_DEVICE` when set,
-else DirectML then the CPU on Windows, and the CPU elsewhere.
+([running.md](running.md#which-card-a-number-names)). `auto` follows the app's rule for its
+stream ([running.md](running.md#the-camera-gui-with-onnx-detection-wgpu)).
 
 | The device | When it does not load |
 | --- | --- |
@@ -373,7 +373,7 @@ board runs it as one service unit. How to run and configure it:
   spots marked "not a cat". Test inputs that never move, such as `image:FILE`, still arrive
   once: the pacer's first look stamps every block. With the motion gate off there is no
   `Moving`, and every detection counts.
-- **Per-arrival files** (`status/kept.rs`, `Kept`): clips (`clip-<t>.mp4`) and pictures
+- **Per-arrival files** (`crates/observant/src/status/kept.rs`, `Kept`): clips (`clip-<t>.mp4`) and pictures
   (`arrival-<t>.jpg`) both keep the last five by the visit log's arrival time, so `?t=`
   names the visit's own; set them after `set_cat`, which writes that time.
 - **A webhook hears about every visit** (`notify.rs`). With `notify_url` set, each

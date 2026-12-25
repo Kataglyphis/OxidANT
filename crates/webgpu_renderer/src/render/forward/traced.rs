@@ -7,14 +7,15 @@ use kataglyphis_render_core::denoise::PICTURES;
 use kataglyphis_render_core::path_target::frame_samples;
 
 use super::frame::FrameView;
+use super::sky_table::SkyTable;
 use super::{sky, ForwardRenderer, RasterPath};
 use crate::context::GpuContext;
 use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
 use crate::render::tracer::modes::{
     accumulation_bytes, accumulation_limit, cloud_shadow_shape, plan, Accumulation,
-    AccumulationBuffer, AccumulationKey, AfterResolve, DenoiseFrame, Kernel, TraceDispatch,
-    TraceFrameUniforms, TraceLights, TraceResolve, TracedFrame, TracedPasses,
+    AccumulationBuffer, AccumulationKey, DenoiseFrame, Kernel, TraceDispatch, TraceFrameUniforms,
+    TraceLights, TraceResolve, TracedFrame, TracedPasses,
 };
 use crate::render::tracer::{RenderMode, TraceSettings, TraceStatus, Tracer};
 use crate::scene::CpuScene;
@@ -36,6 +37,8 @@ pub(super) struct TracedState {
     timed_as: Option<FrameKind>,
     /// The kernel this frame recorded, whose accumulation the resolve row reads; `None` when it recorded none.
     resolve_pending: Option<Kernel>,
+    /// What the path tracer draws the sky by.
+    pub(super) sky_table: SkyTable,
 }
 
 impl TracedState {
@@ -269,6 +272,7 @@ impl ForwardRenderer {
             ..self.trace_settings.clamped()
         };
         let (kernel, timed, dispatches, added) = self.plan_traced_frame(mode, settings, view);
+        self.follow_sky(gpu, mode, settings);
         let uniforms = self.trace_uniforms(view, settings);
         let denoise = settings.denoise.then(|| DenoiseFrame {
             view: self.traced.accumulation.view(),
@@ -362,13 +366,18 @@ impl ForwardRenderer {
                     .map_or(0, |e| e.max_prefiltered_mip() as u32),
                 self.sky_mode() as u32,
             ],
-            sky_turn: [self.sky_yaw(), self.sun_tan_radius(), 0.0, 0.0],
+            sky_turn: [
+                self.sky_yaw(),
+                self.sun_tan_radius(),
+                self.traced.sky_table.edge() as f32,
+                0.0,
+            ],
             sky_ground: self.sky_ground().extend(0.0).to_array(),
             cloud_shadow_gate: [
                 f32::from(u8::from(self.cloud_shadow_gate())),
                 settings.lens_radius,
                 settings.focus_distance,
-                0.0,
+                self.mip_bias().exp2(),
             ],
             cloud_params: self.clouds.params_at(self.cloud_time_seconds),
             fog: view.fog,
@@ -377,7 +386,7 @@ impl ForwardRenderer {
     }
 
     /// The raster's ambient scale for the sky's light, so a path is lit as the raster's ambient term is.
-    fn sky_light(&self) -> f32 {
+    pub(super) fn sky_light(&self) -> f32 {
         let environment = if self.environment_enabled() {
             self.ibl_intensity
         } else {
@@ -439,6 +448,11 @@ impl ForwardRenderer {
             sky_view: self.sky.sky_view(),
             fog_volume: self.fog_pass.view(),
             sky_visibility: &self.sky_visibility_grid.view,
+            sky_table: self
+                .traced
+                .sky_table
+                .view()
+                .unwrap_or(&self.sky.no_sky_view),
         };
         let frame = TracedFrame {
             kernel,
@@ -466,20 +480,23 @@ impl ForwardRenderer {
         else {
             return;
         };
-        let sky_res = &self.sky;
+        let (sky_res, lines) = (&self.sky, &self.aids.lines);
         // The C++ ray-traced mode shows the sky pass where its rays miss; the path tracer keeps its own sky, as in C++.
         let sky_pipeline = (kernel == Kernel::Ray).then(|| {
             &*traced.sky.get_or_insert_with(|| {
                 sky::sky_pipeline(&gpu.device, &sky_res.shader, &sky_res.pipeline_layout, 1)
             })
         });
-        let draw_sky = sky_pipeline.map(|pipeline| {
-            move |pass: &mut wgpu::RenderPass<'_>| sky_res.draw_with(pass, pipeline)
-        });
+        let draw_sky_and_lines = |pass: &mut wgpu::RenderPass<'_>| {
+            if let Some(pipeline) = sky_pipeline {
+                sky_res.draw_with(pass, pipeline);
+            }
+            lines.draw(pass, 1);
+        };
         let resolve = TraceResolve {
             hdr_view: self.targets.view(Resource::HdrColor),
             depth_view: self.targets.view(Resource::Depth),
-            after_resolve: draw_sky.as_ref().map(|draw| draw as AfterResolve<'_>),
+            after_resolve: &draw_sky_and_lines,
         };
         let timed = match kernel {
             Kernel::Ray => TimedPass::RayTrace,

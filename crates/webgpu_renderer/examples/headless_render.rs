@@ -6,6 +6,7 @@
 //! - `--eye X,Y,Z --yaw DEG --pitch DEG`: a camera at `eye` looking along yaw and pitch, a fly camera's
 //!   angles (yaw -90 looks along -Z, pitch above the horizon), instead of the orbit around the origin;
 //! - `--fov DEG --near N --far F`: the projection;
+//! - `--view FILE#NAME`: a saved view's camera, sun and mode, the file's first without a name; later options change it;
 //! - `--skybox DIR`: the six cube faces in DIR as the sky and the image-based light, as the app loads them;
 //! - `--lut FILE.cube`: a colour table that grades the picture;
 //! - `--open-sky`: light every place as if nothing in the scene hid the sky from it;
@@ -32,39 +33,16 @@ use kataglyphis_assets::hdr_export::encode_hdr;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
+use kataglyphis_render_core::views::{View, ViewCamera, ViewMode};
+use kataglyphis_webgpu_renderer::app::views::set_mode;
 use kataglyphis_webgpu_renderer::asset::skybox::CubemapFaces;
-use kataglyphis_webgpu_renderer::render::forward::RasterPath;
 use kataglyphis_webgpu_renderer::render::fxaa::FxaaMode;
 use kataglyphis_webgpu_renderer::render::tracer::modes::SAMPLES_PER_PIXEL;
-use kataglyphis_webgpu_renderer::render::tracer::{RenderMode, TraceSettings};
+use kataglyphis_webgpu_renderer::render::tracer::TraceSettings;
 use kataglyphis_webgpu_renderer::scene::CpuScene;
 use kataglyphis_webgpu_renderer::{
     load_gltf, EquirectImage, ForwardRenderer, GpuContext, OrbitCamera,
 };
-
-/// The four ways either renderer draws a scene.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-enum Mode {
-    #[default]
-    Forward,
-    Deferred,
-    RayTraced,
-    PathTraced,
-}
-
-impl Mode {
-    fn parse(name: &str) -> anyhow::Result<Self> {
-        Ok(match name {
-            "forward" => Self::Forward,
-            "deferred" => Self::Deferred,
-            "raytraced" => Self::RayTraced,
-            "pathtraced" => Self::PathTraced,
-            _ => anyhow::bail!(
-                "--mode takes forward, deferred, raytraced or pathtraced, not {name:?}"
-            ),
-        })
-    }
-}
 
 #[derive(Default)]
 struct Options {
@@ -87,7 +65,7 @@ struct Options {
     plain_post: bool,
     bent_normals: bool,
     reflections: bool,
-    mode: Mode,
+    mode: ViewMode,
     samples: Option<u32>,
     bounces: Option<u32>,
     denoise: bool,
@@ -132,6 +110,29 @@ fn debug_view(name: &str) -> anyhow::Result<DebugView> {
     })
 }
 
+/// An unknown name lists the known ones.
+fn mode(name: &str) -> anyhow::Result<ViewMode> {
+    ViewMode::named(name).ok_or_else(|| {
+        let known = ViewMode::ALL.map(ViewMode::name).join(", ");
+        anyhow::anyhow!("--mode takes {known}, not {name:?}")
+    })
+}
+
+/// The view as the options that would say the same.
+fn take_view(options: &mut Options, address: Option<String>) -> anyhow::Result<()> {
+    let address = address.ok_or_else(|| anyhow::anyhow!("--view needs a value"))?;
+    let view = View::load(&address).map_err(|problem| anyhow::anyhow!("--view {problem}"))?;
+    options.eye = Some(view.camera.eye.into());
+    options.yaw_deg = view.camera.yaw_deg;
+    options.pitch_deg = view.camera.pitch_deg;
+    options.fov_y_deg = Some(view.camera.fov_y_deg);
+    options.near = Some(view.camera.near);
+    options.far = Some(view.camera.far);
+    options.sun = view.sun.map_or(options.sun, |sun| Some(sun.toward.into()));
+    options.mode = view.mode.unwrap_or(options.mode);
+    Ok(())
+}
+
 fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Options> {
     let mut options = Options::default();
     while let Some(arg) = args.next() {
@@ -142,6 +143,7 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Optio
             "--fov" => options.fov_y_deg = Some(number("--fov", args.next())?),
             "--near" => options.near = Some(number("--near", args.next())?),
             "--far" => options.far = Some(number("--far", args.next())?),
+            "--view" => take_view(&mut options, args.next())?,
             "--skybox" => {
                 let dir = args.next();
                 options.skybox =
@@ -163,7 +165,7 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Optio
             "--plain-post" => options.plain_post = true,
             "--bent-normals" => options.bent_normals = true,
             "--reflections" => options.reflections = true,
-            "--mode" => options.mode = Mode::parse(&args.next().unwrap_or_default())?,
+            "--mode" => options.mode = mode(&args.next().unwrap_or_default())?,
             "--samples" => options.samples = Some(count("--samples", args.next())?),
             "--bounces" => options.bounces = Some(count("--bounces", args.next())?),
             "--denoise" => options.denoise = true,
@@ -183,21 +185,16 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Optio
 fn camera_of(options: &Options) -> OrbitCamera {
     let mut camera = match options.eye {
         Some(eye) => {
-            let yaw = options.yaw_deg.to_radians();
-            let pitch = options.pitch_deg.to_radians();
-            let front = Vec3::new(
-                yaw.cos() * pitch.cos(),
-                pitch.sin(),
-                yaw.sin() * pitch.cos(),
-            );
-            let radius = eye.length().max(1.0);
-            OrbitCamera {
-                target: eye + radius * front,
-                radius,
-                yaw_deg: options.yaw_deg + 180.0,
-                pitch_deg: -options.pitch_deg,
-                ..OrbitCamera::default()
-            }
+            let defaults = OrbitCamera::default();
+            let camera = ViewCamera {
+                eye: eye.to_array(),
+                yaw_deg: options.yaw_deg,
+                pitch_deg: options.pitch_deg,
+                fov_y_deg: defaults.fov_y_deg,
+                near: defaults.near,
+                far: defaults.far,
+            };
+            camera.orbit(eye.length().max(1.0), &defaults)
         }
         None => OrbitCamera {
             radius: 6.0,
@@ -276,19 +273,14 @@ fn apply_mode(
     if let Some(distance) = options.shadow_distance {
         renderer.shadows.distance = distance;
     }
-    if options.mode != Mode::PathTraced {
+    if options.mode != ViewMode::PathTraced {
         renderer.set_sky_visibility_source(Arc::clone(&scene));
         renderer.finish_sky_visibility(gpu, Duration::from_secs(600));
     }
-    renderer.raster_path = match options.mode {
-        Mode::Deferred => RasterPath::Deferred,
-        _ => RasterPath::Forward,
-    };
-    renderer.render_mode = match options.mode {
-        Mode::Forward | Mode::Deferred => return Ok(1),
-        Mode::RayTraced => RenderMode::RayTraced,
-        Mode::PathTraced => RenderMode::PathTraced,
-    };
+    set_mode(renderer, options.mode);
+    if !renderer.render_mode.is_traced() {
+        return Ok(1);
+    }
     let defaults = TraceSettings::default();
     let (frames, samples_per_pixel) =
         split_samples(options.samples.unwrap_or(defaults.samples_per_pixel));
@@ -303,7 +295,7 @@ fn apply_mode(
         .tracer_mut()
         .finish_build(gpu, Duration::from_secs(600));
     anyhow::ensure!(built, "the traced scene: {:?}", renderer.trace_status());
-    Ok(if options.mode == Mode::PathTraced {
+    Ok(if options.mode == ViewMode::PathTraced {
         frames
     } else {
         1
@@ -360,7 +352,7 @@ fn main() -> anyhow::Result<()> {
     for _ in 1..frames {
         pixels = renderer.render_to_pixels(&gpu, width, height, &camera)?;
     }
-    if options.mode == Mode::PathTraced {
+    if options.mode == ViewMode::PathTraced {
         println!("{} samples per pixel", renderer.accumulated_samples());
     }
     // Scene radiance for an `.hdr`, the displayed picture for the rest.
@@ -376,6 +368,8 @@ fn main() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use kataglyphis_render_core::views::{ViewFile, ViewSun};
+
     use super::*;
 
     fn parse(args: &[&str]) -> anyhow::Result<Options> {
@@ -418,12 +412,12 @@ mod tests {
     fn a_mode_and_its_counts_parse_or_say_why_not() {
         let options =
             parse(&["--mode", "pathtraced", "--samples", "64", "--bounces", "5"]).unwrap();
-        assert_eq!(options.mode, Mode::PathTraced);
+        assert_eq!(options.mode, ViewMode::PathTraced);
         assert_eq!((options.samples, options.bounces), (Some(64), Some(5)));
         assert_eq!(split_samples(1), (1, 1));
         assert_eq!(split_samples(64), (1, 64));
         assert_eq!(split_samples(1000), (16, 64), "rounded up to whole frames");
-        assert_eq!(parse(&[]).unwrap().mode, Mode::Forward);
+        assert_eq!(parse(&[]).unwrap().mode, ViewMode::Forward);
         assert_eq!(parse(&["--temporal", "64"]).unwrap().temporal, Some(64));
         assert!(parse(&["--bent-normals"]).unwrap().bent_normals);
         assert!(parse(&["--reflections"]).unwrap().reflections);
@@ -431,6 +425,49 @@ mod tests {
         for bad in [["--mode", "raster"], ["--samples", "0"], ["--bounces", "x"]] {
             assert!(parse(&bad).is_err(), "{bad:?} parsed");
         }
+    }
+
+    #[test]
+    fn a_view_says_what_its_options_would_and_later_ones_change_it() {
+        let camera = ViewCamera {
+            eye: [0.0, 6.0, 26.0],
+            yaw_deg: -90.0,
+            pitch_deg: -10.0,
+            fov_y_deg: 50.0,
+            near: 0.2,
+            far: 300.0,
+        };
+        let gate = View {
+            name: "gate".to_owned(),
+            camera,
+            sun: Some(ViewSun {
+                toward: [0.0, 1.0, 0.5],
+            }),
+            mode: Some(ViewMode::RayTraced),
+            seconds: View::SECONDS,
+        };
+        let mut plain = gate.clone();
+        plain.name = "plain".to_owned();
+        (plain.sun, plain.mode) = (None, None);
+        let name = format!("kataglyphis-headless-{}.json", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let file = ViewFile::new("", vec![gate, plain]);
+        std::fs::write(&path, file.to_json().unwrap()).unwrap();
+        let path = path.to_str().unwrap();
+        let options = parse(&["--view", path, "--fov", "40"]).unwrap();
+        assert_eq!(options.mode, ViewMode::RayTraced);
+        assert_eq!(options.sun, Some(Vec3::new(0.0, 1.0, 0.5)));
+        let seen = camera_of(&options);
+        assert!(seen.eye().distance(Vec3::new(0.0, 6.0, 26.0)) < 1e-4);
+        assert_eq!((seen.fov_y_deg, seen.near, seen.far), (40.0, 0.2, 300.0));
+        let named = format!("{path}#plain");
+        let options = parse(&["--mode", "deferred", "--view", &named]).unwrap();
+        assert_eq!((options.sun, options.mode), (None, ViewMode::Deferred));
+        let unknown = format!("{path}#none");
+        for bad in [&["--view"][..], &["--view", &unknown]] {
+            assert!(parse(bad).is_err(), "{bad:?} parsed");
+        }
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

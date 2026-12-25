@@ -22,6 +22,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   with a varnished one. Where every surface is steel it falls by 8 % in one view and grows by 4 % in another: the picture
   holds the light a second mirror sends to the eye, not to the first.
 - `common/screen_reflection.slang` holds the walk for both renderers, with vectors. The timer names it `Reflections`.
+- The preferences keep both settings and the bent normals. The bridge's `PictureSettings` has them too, for a C++ engine
+  that draws none of it yet.
 
 ### Added (2026-12-25, bent normals)
 
@@ -31,6 +33,301 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `gtao.slang` returns the light's way (`gtao_visible_way`, `gtao_end_way`) and `ambient.slang`'s `bent_normal` takes it
   off the sky's, with vectors. `layered_ambient` gained an overload that takes the bent normal; callers without one keep
   theirs.
+
+### Fixed (2026-12-25, an instance without a finite inverse)
+
+- A shared mesh no longer stands at a place whose inverse overflows, such as a tiny copy very far away. Vulkan refuses
+  such an instance. The mesh is copied there instead, as at a place without an inverse.
+
+### Fixed (2026-12-25, the nightly's coverage step)
+
+- `cxx_bridge` was at 99.6 % of its 100 % floor since 2026-12-24: the sky bake's answer after a panic had no test. It is
+  the type's default now, with a test.
+- Eleven coverage floors rise to just under what x86_64 and arm64 measure, such as `src` from 65 to 76 % and
+  `crates/media` from 72 to 82 %. They had fallen up to 13 points behind.
+
+### Tests (2026-12-25, what nothing noticed)
+
+- The weekly mutation run listed 84 changes to ObservANT and the session slot that no test noticed. 20 have a test now,
+  and `docs/testing.md` names the reason for each of the other 64.
+- The one that mattered: the privacy filter could have used blocks a quarter as wide, and shown the room, unseen. The
+  filter was right, but nothing held its block size.
+- The `capture` group also runs the recorded scenarios.
+- A packaged ObservANT whose first answer panics replies 502, answers the next question and keeps streaming at 30
+  pictures per second, in the same process. Tried by hand with a build that panics once.
+
+### Added (2026-12-25, the AI cores of a SpacemiT K3)
+
+- `KATAGLYPHIS_ORT_DEVICE=spacemit` runs a model on a K3's AI cores through SpacemiT's plugin, on riscv64 Linux.
+  ObservANT's `device` takes the name too. `auto` never picks it. `GET /devices` lists it as an `npu`.
+- Not run on a K3 yet: the image with the plugin is not published.
+
+### Changed (2026-12-25, the web demo's site has one build)
+
+- **`scripts/linux/webgpu-demo-site.sh` builds the whole site of the web demo**: the locked module, the notices of its
+  fonts and crates, the Colosseum and the sky with their licence texts, and the page last. BeschleunigerBallett's docs
+  build made that site a second time, without `--locked`. With its next pin it publishes this one.
+- The module is published after `wasm-opt -Oz`, so a visitor downloads less. Its 12 MiB limit came here from
+  BeschleunigerBallett and weighs the published file.
+- The browser check opens that same site. A missing sky fails it now, online and offline. It was let pass before.
+- `resources/scenes/scenes.lock` names the sky too, and `fetch-models.sh --scenes` fetches it with the two Colosseums
+  (0.6 MB more).
+
+### Changed (2026-12-25, one settings clamp and one cancelled result)
+
+- `render_core`'s settings share one clamp (`clamp.rs`), and `GenerationResult::cancelled()` is the result of a run that
+  was cancelled before its first word. Each had copies. No setting and no answer changes.
+
+### Changed (2026-12-25, one ring for the renderer's readbacks)
+
+- **A GPU buffer that cannot be read back no longer stops the renderer.** Both occlusion cullings and the GPU timings
+  panicked there. They now keep their last value, as the exposure and the draw counts already did.
+- `render/readback_ring.rs` holds the states of a mapped buffer once, for all five passes. The two cullings and the
+  timings each had a copy.
+
+### Changed (2026-12-25, a package names its own device)
+
+- **`KATAGLYPHIS_PACKAGE_ORT_DEVICE` at build time names the device of a package with one provider, such as `cuda`.** It
+  replaces the default of `KATAGLYPHIS_ORT_DEVICE`, which then takes only this device, a card of it, `cpu` and `auto`.
+- `check_ort_device()` is new for apps: it says at the start why a package refuses the value, and loads no library.
+- A bundled model is also found in `data/resources/models` beside the exe, where a Flutter bundle on Linux keeps it.
+- OmniAccelerANT had the device rule in C++, once for Linux and once for Windows. Without the build-time value the device
+  rules stay as they were.
+
+### Changed (2026-12-25, dependency updates)
+
+- `jiff` 1.1, `minijinja` and `minijinja-contrib` 3.1, `windows` and `windows-sys` 0.101, `wasm-bindgen` 0.2.131.
+  `jiff` renamed `Zoned` to `ZonedDateTime`, and minijinja dropped its `deserialization` feature.
+- The three wasm modules still match native on ModelANT's contracts, and clippy passes for Windows.
+- Left out: `naga` 31, until `wgpu` uses it, `llguidance` 1.11, until GenAI does, and `chrono`, which nothing builds. Renovate now proposes `naga` with `wgpu`, and
+  the two minijinja crates together.
+
+### Changed (2026-12-25, oneDNN is required on x86_64)
+
+- `cpu_accelerators.rs` and `check-backend-parity.sh` fail when `dnnl` is unavailable on Linux x86_64. The image ships
+  `libdnnl.so.3` since 2026-12-23, and a lost library used to pass.
+- Measured on a Ryzen 9 5950X, one picture: CPU 30 ms, XNNPACK 76 ms, oneDNN 788 ms. `cpu` stays the default.
+
+### Fixed (2026-12-25, text runs on CUDA again)
+
+- **Text generation on `cuda` works again.** GenAI asked the CUDA module for `GetProvider`, which the plugin lacks. The host now
+  registers the plugin first, on Linux and Windows, in the app, in ObservANT and in the Python bridge.
+- Checked on an RTX 2080: OmniAccelerANT's NVIDIA package decodes the test model on the card once it carries
+  `libonnxruntime-genai-cuda.so`. Windows is not checked yet.
+
+### Fixed (2026-12-25, CUDA runs again)
+
+- **`cuda` works with the images of November 2026 and later.** Their CUDA provider is a plugin without the old
+  `GetProvider` entry, so every NVIDIA package failed on every card. `ort_plugin.rs` registers it by path, as AMD's.
+- `cuda:N` takes the card CUDA counts as N; the plugin lists the cards in the system's order.
+- Checked on an RTX 2080 with the CUDA libraries of `:latest-nvidia`: every operator ran on the card, with the CPU's boxes.
+- `check-missing-gpu-runtime.sh` demands that the package's own module was refused. Before, a machine without CUDA
+  hid the fault, because both ways fail there for the same missing library.
+
+### Added (2026-12-25, the sky's cells for the C++ engine)
+
+- The bridge hands the C++ path tracer the cells it draws the sky by, from the same `kataglyphis_assets::sky_table`:
+  `SkyBaker::sky_cells` for the computed sky and `PhotoLight::sky_cells` for a photo. `read_photo` reads a photo's faces once
+  and replaces `find_photo_sun`; `PhotoLight::sun` gives the sun.
+
+### Added (2026-12-25, glass in the traced modes)
+
+- **The ray tracer and the path tracer show what lies behind a BLEND surface.** Until now both drew glass solid. The ray
+  tracer lays up to eight surfaces over each other, as raster blends them. A path meets a surface as often as it covers
+  what lies behind (`common/blend_chance.slang`), so its mean is the same picture.
+- The back of glass that has one side covers nothing, as in raster. The sun and the lights still cast the whole shadow of
+  a BLEND surface in every mode (owner, 2026-11-19).
+- `kataglyphis_assets::trace_bvh` marks a BLEND triangle as it marks a MASK one, so the C++ engine's compute tracer asks its
+  alpha too.
+
+### Added (2026-12-25, undo for the C++ editor)
+
+- The bridge's `SettingsHistory` lends the C++ editor `render_core::history`, the steps this editor takes too. C++ says what
+  each frame shows, the shared settings and beside them the scene's and the moment's, and gets back the state to show.
+- `RenderScale::steered_as` is the one rule that Auto's render scale is no step, for both editors.
+- The settings file keeps the C++ engine's four samples on the forward path as `msaa`, and its traced shadows and AO as
+  `traced_occlusion`. Each renderer saves its settings over what the file held (`PreferenceBook::kept`), so neither loses
+  what only the other one has.
+
+### Added (2026-12-25, inspectors and an outline)
+
+- **The Model tab edits the picked part's material**: base colour and alpha, metallic, roughness, the glow, IOR and
+  specular. Occlusion strength, normal scale, clearcoat, sheen and anisotropy have rows where the file has them. An edit
+  reaches every part of that material, and the traced modes too. The alpha mode and the textures are shown only.
+- **Below it are the scene's lights**: colour, intensity, range and a spot's two cone angles. A clip that moves a light
+  goes on moving it.
+- "Reset" brings the file's values back bit for bit. Undo and redo cover the edits, a load drops them, and nothing
+  writes to the model's file.
+- **A line of two points round the picked part takes the place of its box**, at any distance, through what stands before
+  it and in every render mode. Screenshots, `headless_render` and saved views have none.
+- `kataglyphis_assets::edits` holds the rules: what an edit may hold, its limits, which parts share a material, the reset.
+  The C++ engine does not call it yet and still draws the box.
+
+### Changed (2026-12-25, inspectors and an outline)
+
+- A material that states an IOR of 1.5 and nothing else has exactly the plain material's reflectance. It was one
+  rounding step off.
+
+### Changed (2026-12-25, mip levels for the traced modes)
+
+- **Traced pictures no longer sparkle on far textures.** Both traced modes read every texture at its finest level. A ray now
+  carries a cone (`common/ray_cone.slang`), which gives the level and the anisotropy that raster takes from its derivatives.
+  Without ambient occlusion and bloom, the ray tracer's textured floor is raster's.
+- The path tracer reads a quarter of a pixel, and after a rough bounce a part of the lobe. Fine textures seen by a bounce
+  need fewer samples. A mirror still shows what it reflects sharply.
+- The shaders work out the level and up to 16 points along the footprint themselves (`cone_taps`). A sampler's answer to
+  given gradients depends on the driver: llvmpipe ignores them and blurred a wall seen from the front.
+
+### Added (2026-12-24, preferences)
+
+- **Your settings survive a restart when you ask for it.** The View menu has "Save as my defaults" and "Forget my
+  defaults". The next start takes every setting of how a picture is made and shown, the docks and the UI's scale from there.
+  Nothing is saved by itself.
+- A scene's and a moment's settings are left out: the model's place, its clip, the render mode, the debug view, the
+  camera, the shadows' distance and the white furnace. A scene that brings its own sun still sets it.
+- One file serves both renderers: `kataglyphis/preferences.json` in the user's configuration folder, the page's storage in
+  a browser. It reads whatever an older or newer build wrote, as far as it knows it. A file that does not read is reported
+  and replaced only when asked twice.
+- `viewer --no-preferences` starts as shipped. `headless_render` and the tests never read the file.
+- `kataglyphis_render_core` holds the schema (`preferences`), the book that keeps it (`preference_book`) and the store it
+  shares with the saved views (`text_store`, before `view_book::ViewStore`). `Tonemapper` and the tracers' settings moved
+  there too, re-exported under their old paths, and every default has one place now.
+- The bridge's `SceneSettings` is that whole schema: it gained the skybox, the picture, HDR, how a frame is drawn, the
+  render scale, the tracers and the layout. `PreferenceBook` and `user_folder` keep it for the C++ engine.
+
+### Added (2026-12-24, traced shadows and AO for a raster frame)
+
+- `common/traced_occlusion.slang` casts a pixel's rays to the sun's disk and into the sky, joins what they find with the last
+  frame's and packs both shares. `tracer/occlusion_passes.slang` steadies them with the denoiser. The C++ engine's deferred
+  path draws with both; this renderer has no pass for them yet.
+- `gtao_normal`, `gtao_depth_slope` and `cosine_direction` are functions of their modules now, and `denoise_begun` takes how
+  many samples a pixel may keep. No picture changes.
+
+### Added (2026-12-25, debug lines)
+
+- **Four kinds of lines over the scene**, each with a switch in the Renderer tab's DEBUG section, all off by default: the
+  scene's and each part's box, how far the lights reach, what the shadow cascades cover, and the culling frustum.
+- The culling frustum's switch holds the view that culls. The camera moves on, and what that view leaves out is gone.
+- A line keeps its colour before the scene and a fifth of it behind, in every render mode. It has the same brightness at
+  any exposure. Off, not a byte of the picture changes, and the path tracer's mean never holds a line.
+- `kataglyphis_render_core::debug_lines` collects them for both renderers, and the bridge's `debug_lines` hands them to the
+  C++ engine. `shaders/debug_lines` draws them.
+
+### Changed (2026-12-25, one name for a scene)
+
+- **A scene goes by its file's folder and name in both renderers**, in the editor's title and for its views:
+  `kataglyphis_render_core::views::scene_name`. A file in `Models/` itself was `plane` and is `Models/plane`. One nested
+  deeper was `A/B/c` and is `B/c`. Views saved under such an old name need their file renamed.
+
+### Added (2026-12-24, the tracer's hierarchy for the C++ engine)
+
+- **The C++ engine can trace without ray-tracing hardware, over this renderer's BVH.** `common/bvh_walk.slang` holds the walk
+  that `tracer/bvh_traverse.slang` had, for both renderers. The traced pictures here are unchanged.
+- The bridge's `GltfLoadOptions::trace_bvh` builds a model's hierarchies, `TraceMesh::follow_pose` refits the moving one, and
+  `trace_scene::build_top_level` puts a scene's models under one root. `kataglyphis_assets::trace_bvh` holds the code.
+
+### Changed (2026-12-24, vertex streams by use)
+
+- **A mesh uploads what its passes read.** Every pass took the CPU's 104 bytes a vertex, and a static mesh left 32 of them
+  zero. Now there are three streams (`scene::streams`). The base stream has the C++ engine's 72 bytes. An opaque shadow
+  caster reads 12 bytes of position alone. A skinned mesh has its joints and weights in a storage buffer.
+- A static mesh takes 84 bytes a vertex on the GPU, one with an alpha mask 72. A skinned one takes 116, 12 more than before.
+- The levels of detail lie in the mesh's own buffers, one behind the other. A level that no longer fits the device's largest
+  buffer is left out, which the log says.
+- The pictures are the same to the byte. A vertex stage reads two storage buffers, of the four that WebGPU's downlevel
+  limits allow.
+- Fixed: a mesh with weights, on a node without a skin, now follows its node in the raster paths. glTF asks for that, and the
+  traced modes did it already.
+
+### Added (2026-12-25, occlusion culling for each place of a shared mesh)
+
+- `kataglyphis_render_core::occlusion::plan_draws` gives a mesh with several places one draw a place, over one copy of its
+  geometry, so the C++ engine can skip the places that a wall hides. Mirrored places have a state of their own. A mesh with
+  more places than the caller's limit stays one instanced draw of the CPU. The WebGPU renderer culls by its own
+  `draw_cull.slang` and does not use this plan.
+
+### Fixed (2026-12-25, a restart on one of two identical cards)
+
+- **"Use" in the adapter list starts the viewer on the card you picked, also when the driver has changed its order.** Two
+  identical cards are still `#1` and `#2` in the list. The restart now names the card by its PCI bus id, as in
+  `--adapter "NVIDIA GeForce RTX 4090 (Vulkan) [0000:41:00.0]"`. Old names with `#2` still work, and so does the bus id alone.
+- If the named card is gone, an identical one takes its place, with a warning in the log. Before, the choice was automatic.
+- `kataglyphis_render_core::adapter_list` holds the rule, and the bridge's `adapters` hands it to the C++ engine. In
+  `kataglyphis_webgpu_renderer`, `adapter::adapter_rows` replaces `entry_labels` and `distinguish_entries`, and
+  `GpuContext::adapter_rows` replaces `adapter_entries`.
+
+### Added (2026-12-24, the path tracer samples the sky)
+
+- **A small bright part of the sky no longer speckles the path tracer's picture.** Every surface now asks the sky for
+  light where it outshines three times its mean, from an alias table over a cube map (`kataglyphis_assets::sky_table`,
+  the shared `sky_table.slang`), and shares it with the bounces by the power heuristic. The mean stays the same, and an
+  even sky's picture does to the bit. The Sun is in no table, as it already has its own shadow ray. PATH TRACING has
+  "Sample the sky" (`TraceSettings::sample_sky`), on by default. `ITracedScene` has three new members; an edge of 0 is a
+  scene without a table.
+- A coat, a sheen and a stretched metal take the table's light through every lobe: `layered_towards` gives the light and
+  the density for any direction, and `layered_bounce` uses it too.
+- **Fixed: a rough coat over a normal map was slightly too dark in the path tracer**, by half a percent in the case
+  measured. Its density counted directions that no lobe draws.
+
+### Changed (2026-12-25, sharper edges from a smaller forward scene)
+
+- **Below a render scale of 1 a still picture's edges are as smooth in the forward path as in the deferred one.** Where an
+  edge runs between a pixel's four MSAA samples, the temporal mean reads each at its own place, not their average over a
+  larger pixel. At half size the edges lie 0.06 of a side off the exact ones, not 0.19. Textures stay as sharp.
+- Such a frame keeps its MSAA colour for the resolve instead of discarding it; at half of 1080p that is 16 MiB written
+  and read. At full scale, without temporal anti-aliasing and in the other modes nothing changes.
+
+### Security (2026-12-25, one audit exception less)
+
+- `cargo audit` no longer ignores RUSTSEC-2026-0344. `basisu` 0.1.1 takes the repaired `ruzstd` 0.9.1, so the old one has
+  left `Cargo.lock`.
+
+### Fixed (2026-12-25, a media test that failed now and then)
+
+- The test of the bundled GStreamer's paths copies its program with `cp`. Written by the test itself, the copy was at
+  times still open in another test's child, and the start failed with "Text file busy".
+
+### Fixed (2026-12-25, the web demo's app icon)
+
+- An installed demo fills Android's icon shape: `icon-maskable-512.png` has a full tile with the gear inside the safe
+  circle. The 512 px icon is drawn from the SVG now and no longer blown up from 256 px.
+
+### Fixed (2026-12-24, a graphics card with a long name)
+
+- The Renderer tab's adapter list no longer pushes the inspector over the scene. A long name ends in "…" and shows whole
+  under the pointer.
+
+### Added (2026-12-24, scene tools)
+
+- **A click on the picture picks a part of the model.** A box marks it, and three arrows and three rings on it move and
+  turn the whole model. A click beside the model takes them away again.
+- **The settings can be taken back and made again**, up to 200 steps: Edit menu, Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z. All of
+  one drag is one step. The camera, a playing clip and Auto's render scale are no steps, and a load starts anew.
+- Picking works without the GPU, on what the CPU knows of the geometry, in the pose on screen (`kataglyphis_assets::pick`).
+  A hole that a texture cuts counts as its surface.
+- `kataglyphis_render_core` holds the rest: `scene_tools`, `gizmo`, `screen_view`, `ray` and `history`. The bridge hands
+  the C++ engine the same through `scene_tools` and `GltfModel::picker`.
+
+### Fixed (2026-12-24, a GTK test that hung)
+
+- `gtk_window_keeps_bus_watch_until_session_shutdown` could wait for ever and take a CI job's 150 minutes with it. It
+  started GTK while another test of the process started GStreamer, and both took the same GObject type number. It now
+  waits for GStreamer first.
+
+### Fixed (2026-12-24, sky visibility of long scenes)
+
+- **A scene many times as long as it is thick no longer fails once its sky visibility is baked.** Its grid could grow past
+  the 2048 texels that WebGPU promises along one side of a 3D texture. Such a scene now gets larger cells.
+
+### Added (2026-12-24, saved views)
+
+- **The Camera tab saves views of a scene and flies through them.** A view is the camera, the sun and the render mode. A
+  click shows it, "Fly through" moves the camera smoothly from one to the next, and moving the camera ends the flight.
+- They are kept as one JSON file a scene: in `views/` beside the program, in the page's storage in a browser. A file that
+  does not read is reported and never written over.
+- `--view FILE#NAME` starts the viewer at a saved view, and `headless_render` draws one. Later options change it.
+- `kataglyphis_render_core` holds the file (`views`), the flight (`flight`) and the book of them (`view_book`), and the
+  bridge's `views` hands all three to the C++ engine, so both renderers read the same files.
 
 ### Added (2026-12-24, anisotropy)
 
@@ -60,13 +357,22 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The material rows grew by a `float4`, `lobes`: `GltfMaterial` in the bridge, `PrimUniforms`, and the tracer's material,
   which has 16 records now.
 
+### Changed (2026-12-24, cut-out textures in the distance)
+
+- **Leaves, grass and fences no longer thin out or vanish with distance.** The mips of a MASK material's texture are scaled
+  until as much of each passes the cut as of the full image. Both renderers get it: the C++ engine through the bridge, an
+  OBJ's `map_d` too. A texture that an opaque material uses as well is then held twice.
+- Block-compressed levels a file brings along (BC7 from a KTX2) stay as they are stored. The path tracer reads level 0 and
+  does not change.
+
 ### Added (2026-12-24, a depth pyramid for occlusion culling)
 
 - `shaders/common/box_cull.slang` tells whether a box can show: the frustum's test, which `draw_cull.slang` now takes from
   it, and a test against a pyramid of the farthest depths. The pyramid keeps every pixel of an odd side, so nothing that
   shows is ever called hidden. `tests/vectors/box_cull.json` holds its cases.
 - `kataglyphis_render_core::occlusion` has the pyramid's sizes and lays a scene's draws out as runs of one pipeline state
-  without changing their order. The bridge offers both to the C++ engine, the first to bind them.
+  without changing their order. A mesh past the vertex, index or run limit it is given is left to the CPU or starts a new
+  run. The bridge offers both to the C++ engine, the first to bind them.
 - The Occlusion row's tooltip says what both renderers do: "Skips what nearer surfaces hide".
 
 ### Added (2026-12-24, HDR output)
@@ -106,6 +412,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - Skinned meshes, meshes a clip moves and places without an inverse are never shared. A skinned node ignores the extension,
   with a warning.
 - A malformed instance attribute fails the load with its reason. So do more than 67 million copied vertices of one mesh.
+- The bridge finds a model's box from every vertex at every place up to 67 million of them, and from the meshes' boxes past
+  that. A forest of a hundred thousand trees no longer waits for billions of points.
 
 ### Added (2026-12-24, colour tables)
 
@@ -146,11 +454,82 @@ on 2026-09-15, verbatim. Nothing was deleted.
   public paths are the same; the 45 tests moved unchanged.
 - The weekly mutation run's `arrival` group names the new files, and `test-run-mutants.sh` fails for a file that is gone.
 
-### Changed (2026-12-24, DNNL must run on amd64)
+### Changed (2026-12-24, ModelANT and clipboard-win)
 
-- `check-backend-parity.sh` and `cpu_accelerators.rs` fail when DNNL is unavailable on amd64 Linux, whose image ships
-  `libdnnl.so.3` since 2026-12-23. A lost library passed before. Off amd64 DNNL stays `ProviderUnavailable`.
-- `cpu_accelerators.rs` holds XNNPACK's and DNNL's boxes against the CPU provider's, by the script's limits.
+- The ModelANT pin moves to 90f3e50 and `clipboard-win` to 5.5.1, with the same licence text. `chrono` stays at 0.4.45 and
+  `llguidance` at 1.10.1: the first is under RUSTSEC-2026-0543, the second must match the image's GenAI.
+
+### Changed (2026-12-25, the patched crates' folders carry no version)
+
+- **Breaking for OrchestrANT:** `third_party/tract-linalg-0.23.11` is `third_party/tract-linalg` now. OrchestrANT's
+  `native/Cargo.toml` names the folder, so every tract update broke its build. It changes the path once more, with its
+  next OxidANT pin.
+- `third_party/burn-dispatch` and `third_party/instant` follow. `PATCHED.md` holds the version, and
+  `check-cargo-patches-used.py` fails a folder that is not named for its crate.
+
+### Fixed (2026-12-25, a push to develop lets the running pins check finish)
+
+- `submodule-pins.yml` cancelled its running check on `develop` at the next push, so a commit could stay without a
+  verdict. It has the family's concurrency block now, as every other gate here.
+
+### Fixed (2026-12-25, the MSI replaces a build of its own version)
+
+- A second build of one version would install beside the first, with two entries in Add/Remove Programs. The MSI removes
+  the first one now, as OmniAccelerANT's installers do.
+
+### Fixed (2026-12-25, `renovate.json` names who opens the pull requests)
+
+- Its note said that the Renovate App is not installed here. The App opens the pull requests, and the local CLI reads
+  the same file. No setting changed.
+
+### Fixed (2026-12-25, an endpoint's thinking in the browser's agent)
+
+- **The browser's agent no longer shows an endpoint's `<think>` block as the answer**, nor sends it back with the next
+  turn. An endpoint's words go through `ReplyStream` now, as a local model's do.
+- **An agent run whose last reply has no words fails as `no_answer`** and says why, in the app and in the browser, as the
+  chat does. It ended as `done` with nothing to read. ObservANT's `/ask` is as before.
+- `agentRun(...).done` gives the last reply with its token counts, finish reason and times, so a chat page can run the
+  loop without tools. `chatGenerate` now returns the reasoning too (`thinking`), which it left out.
+- The browser's loop sent `"tool_calls": null` with every message that calls nothing, which a strict server refuses. It
+  leaves the key out now, as the native client does.
+- A stream line over 1 MiB ends a run in the browser as `stream_line_too_long`, as natively, no longer as
+  `generation_failed`.
+- A chat that offers no tools fails as `no_answer` when the model only calls one, in the app and in the browser. The app
+  showed an empty answer.
+- An empty answer names the server's own finish reason, such as `content_filter`, instead of `stop`.
+
+### Changed (2026-12-25, one ESP32 event for the app, Python and the browser)
+
+- `kataglyphis_esp32::Event` holds a board message's fields side by side. The app's `Esp32Event` and `py_bridge`'s event
+  are made from it, and neither interface changes. `kataglyphis_esp32::rules` holds the link's numbers.
+- The browser's module gives the same event: `nextFrame()` adds `event` to a frame, `disconnected(reason)` makes the last
+  one, and `linkRules()` gives the baud rate, the hello interval, the silence that ends a link and Espressif's USB vendor.
+  A page needs no copy of them. `esp32-protocol-web.mjs` compares all of it with native.
+
+### Changed (2026-12-25, one shared half for both bridges' diagnostics)
+
+- `bridge_support`'s `bridge_log_records!` maps the log records onto a bridge's own C++ type and brings the tests. Both
+  `diagnostics.rs` files had a copy. The generated C++ is the same, byte for byte.
+
+### Changed (2026-12-25, one cache action for the Linux container jobs)
+
+- `.github/actions/cargo-cache` restores, trims and saves the cargo home and sccache for five jobs, which repeated its
+  steps. It passes `CARGO_HOME` to the container itself. The cache keys are the same, so no cache starts empty.
+
+### Changed (2026-12-25, more from the hub)
+
+- `quality-report.toml`'s `[lint-gates]` table holds the lint gates' flags. The hooks, `lint-gates.yml` and
+  `run-lint-gates.sh` read them there, so they no longer have to match by hand. The refactor preview reads them too, so it
+  now checks AGENTS.md and the SHA pins as well.
+- The Pester job on Linux is the hub's. `windows-gpu-candidates.yml` installs the Python that the hub pins, and the GPU
+  lanes take the images' package name from `ci-image-ref.sh --repository`.
+- The documents no longer say that AccelerANTgine builds this repository already. Its text pilot will.
+- `.github/FUNDING.yml` is gone. GitHub shows the one in the account's public `.github` repository.
+
+### Changed (2026-12-25, the GPU packaging follows the hub)
+
+- Six steps of `linux-nvidia-gpu.yml` and `linux-x64-amd-gpu.yml` called ANTfrastructure's GPU actions at a commit of
+  31 October and missed every later fix. They now call them at `develop`, as all other steps do.
 
 ### Added (2026-12-24, choose what the model runs on)
 
@@ -169,6 +548,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - **ObservANT's `auto` is the app's rule now**: without `KATAGLYPHIS_ORT_DEVICE`, Windows takes DirectML before the CPU.
   It took the CPU until now; `device = "cpu"` keeps that. `KATAGLYPHIS_ONNX_BACKEND=tract` still means tract for `auto`,
   in ObservANT and in the app's stream on Windows.
+
+### Changed (2026-12-24, one look with the family)
+
+- **The editor, the WebGPU demo's page and the camera overlay wear the kataglyphis-theme**: the brand's dark greens and
+  square corners, as on the slides, the websites and in the apps. Only status dots, drawn icons and the colour picker's
+  handle stay round.
+- `ui/palette.rs` names the brand's roles and mixes the steps between them, the same bytes as in BeschleunigerBallett. A
+  test holds the roles to `web/brand.css`, so a new brand colour fails until the editor follows.
+- Menus, tooltips, the About window and the scroll bars take the C++ editor's colours too, and a menu ticks its current
+  option instead of drawing a radio button. Disabled text is brighter.
+- The camera overlay stays dark when the system is in light mode.
+- ANTfrastructure pin f8fa9019, for the brand's square buttons.
 
 ### Changed (2026-12-24, crate updates)
 
@@ -234,6 +625,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the raster paths. The roughness rises
   with the normals a pixel spans, by the shared `specular_aa.slang`. Flat surfaces look as before.
+
+### Changed (2026-12-24, ObservANT's agent looks everything up)
+
+- **The model gets no summary of the last days any more**, only the camera's name, its classes and the dates of today
+  and yesterday. It took the seven days for the whole log and answered "no data" for the others without a look. `facts`
+  in `/ask`'s reply is that one line now.
+- With Qwen3 4B on the K3 the agent answers 26 of 26 questions, 19 before. LFM2.5 8B-A1B gets worse with it.
+- `day_summary` tells the model `first_visit_began` and `last_visit_began`, because it read `last` as the first. An empty
+  day or list names the latest visit before it. `GET /summary` is unchanged.
+- `visits` lists at most 50 visits, not 200. Its count covers all of them, and the K3 read 178 entries for three minutes.
 
 ### Fixed (2026-12-24, ObservANT without a camera)
 

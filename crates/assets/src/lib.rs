@@ -16,6 +16,7 @@
 )]
 
 mod accessor_check;
+pub mod alias_table;
 pub mod animation;
 pub mod animator;
 mod attributes;
@@ -26,6 +27,8 @@ pub mod bc_decode;
 pub mod bounds;
 pub mod bvh;
 pub mod color_lut;
+pub mod coverage;
+pub mod edits;
 mod files;
 pub mod flat;
 mod gltf_images;
@@ -42,12 +45,16 @@ mod meshopt;
 pub mod meshopt_codec;
 pub mod obj;
 mod parallel;
+pub mod pick;
 pub mod rig;
 pub mod scene;
 pub mod scene_meta;
 pub mod skin;
+pub mod sky_table;
 pub mod sky_visibility;
 pub mod skybox;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod trace_bvh;
 pub mod wireframe;
 
 pub use gltf_loader::{

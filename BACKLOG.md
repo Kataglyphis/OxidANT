@@ -19,11 +19,10 @@ its open work is here.
 
 ## P0 — broken or blocking
 
-- [ ] **The NVIDIA packages have not run on a GPU they support** (S, ★★★). The Linux and Windows packages are built and
-      passed on the CPU, and hosted runners have no GPU. Done on an RTX 30xx or newer when
-      `compare_detector_parity.py` passes against the CPU and the profile shows the provider; the hub's
-      `docs/gpu-artifact-receipts.md` has the commands. DirectML on an NVIDIA card is unproven too.
-      The owner runs this on a machine with an NVIDIA GPU. No release until this and the Linux AMD check are done.
+- [ ] **The NVIDIA packages have no receipt yet** (S, ★★★). On 2026-12-25 the detector ran on the owner's RTX 2080 through
+      the CUDA plugin, in the `:latest` container under WSL: every operator on CUDA, `compare_detector_parity.py` passes.
+      Left: the packages of a release run, in every format; the hub's `docs/gpu-artifact-receipts.md` has the commands.
+      No release until this and the Linux AMD check are done.
 
 - [ ] **AMD's MIGraphX plugin has not run on a card** (S, ★★★). Hub CON231 step 2.
       Since 2026-11-12 `migraphx` registers `libmigraphx-ep.so` by path (`crates/inference/src/ort_plugin.rs`) and the
@@ -33,7 +32,8 @@ its open work is here.
       packaged module is found beside the packaged ONNX Runtime and registered, AMD's factory answers `HIP failure 100:
       no ROCm-capable device is detected`, the request by name is refused with that text and `auto` runs on the CPU.
       Since hub bebbfd33 the tarball, the DEB and the AppImage build and pass the package check and the clean-host job
-      (run 45969846071, 2026-11-27). Never run: a session on the module, and anything on a card. Next: under native
+      (run 45969846071, 2026-11-27). Since then the build stops at the run paths of the image's ONNX Runtime and plugin
+      (run 51661537882, 2026-12-24); the hub corrected both on 2026-12-16, and the next `:latest-rocm` brings it. Never run: a session on the module, and anything on a card. Next: under native
       Ubuntu on the RX 9070 XT (under WSL even a plain HIP copy does not return, hub CON202), run
       `scripts/linux/profile-gpu-packages.sh <dir> migraphx crates/inference/tests/fixtures/two_cats.jpg`.
       The hub's `shared/python/verify_ort_profile.py`, which that parity run uses, expects `MIGraphX` since hub
@@ -55,16 +55,6 @@ its open work is here.
 
 ## P2 — medium
 
-- [ ] **Read the next weekly mutation run against its reasons** (S, ★★). Each miss of run 50571168094 (2026-12-20)
-      has a test since 2026-12-24 or a reason in `docs/testing.md`, column "Left, and why", but the tests have not met
-      the mutants. Done when a run after them misses only what the column names, and its counts are in the table.
-
-- [ ] **No packaged ObservANT has answered 502 to a panicking question yet** (S, ★★). Since 2026-11-14 every
-      ObservANT build uses its own profile (`[profile.observant]`, release with `panic = "unwind"`, owner decision of
-      2026-11-13): OxidANT's producer helper (790f8bb) and OmniAccelerANT's three package paths (8108bd6). Left: the
-      proof in the field. Done when a packaged service answers 502 to a question whose answer panics and keeps
-      streaming (`crates/observant/src/ask.rs`, the poisoned-lock recovery and the failed-task reply).
-
 - [ ] **Watch the weekly riscv64 GPU run's 180 minutes** (M, ★★). Four of the last five runs were cut off at the
       old 120. Run 50570110338 (2026-12-20) had only come to `feature_matrix`, the renderer's twelfth test file.
       Done when a scheduled run is green; if one hits the limit again, shards split the suites, as
@@ -81,6 +71,12 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
 
 ## P3 — ideas, chores and blocked work
 
+- [ ] **Screen-space reflections reach further than the deferred path's plain surfaces** (L, ★★). Left out so far: the
+      forward path, whose prepass keeps no normals and no materials, and surfaces with a coat, a sheen or stretched
+      highlights, which mirror the sky alone. A mirror in a mirror strays further from the path tracer than the sky does
+      in one of two views (`tests/sky_visibility.rs`), so the switch stays off by default. Done when both mirror the
+      picture and the path tracer comparison covers them.
+
 - [ ] **A GPU round proves the hub's package checks** (S). `verify-gpu-packages.sh`, `profile-gpu-packages.sh` and the
       detector parity check prove, open and start the packages with ANTfrastructure's `verify-gpu-packages.sh` and
       `gpu_package_*`. Their suites use stand-in packages; on real ones they run only in the
@@ -92,12 +88,6 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       `deny.toml` ignores nothing. `Cargo.lock` still holds it through `cubecl-environment`'s optional `turso`
       (`turso_core` 0.8.3), which this workspace never builds, so `cargo audit` (lockfile) still needs the ignore in
       `.cargo/audit.toml`. Done when a cubecl or turso release drops chrono and that ignore goes.
-
-- [b] **An audit ignore waits for basisu to move to ruzstd 0.9.1** (S, ★). Since 2026-11-16 `.cargo/audit.toml`
-      ignores RUSTSEC-2026-0344 (owner decision): `ruzstd` 0.7.3 has a decompression bomb, fixed in 0.9.1, and
-      `basisu` 0.1.0, the only release, requires `^0.7` (upstream issue marcogomez/basisu#1). The renderer enables
-      `basisu` without its `zstd` feature, so `ruzstd` is locked but not built, and cargo-deny never meets it.
-      Blocked on a basisu release. Then: `cargo update -p basisu` and delete the ignore. Done when the ignore is gone.
 
 - [ ] **Texture streaming past the mip tail** (L, ★). BeschleunigerBallett's "[P3] Bindless material textures".
       Since 2026-11-16 the renderer streams material mips by screen-space need (roadmap, *Texture streaming*), a
@@ -119,27 +109,12 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       per step instead of rebuilding each user's group 0 (`rebind_primitives`); (e) a GPU test that the two paths
       render identical frames. Guard: `tests/texture_streaming.rs`.
 
-- [ ] **Free debug lines** (S, ★). Plan N5's last part: 3D lines over the scene for its bounds, the lights and the shadow
-      cascades. The debug views and the wireframe are done; `render/forward/wireframe.rs` has the line pipeline to start
-      from. Done when each kind has a switch in the Renderer tab's DEBUG section and a rendered golden.
-
 - [ ] **Persist a pipeline cache in the native viewer, if it pays** (S, ★). Plan X16. Measure a cold against a warm
       start on Vulkan first (RX 9070 XT, lavapipe): drivers keep their own shader caches, and naga's parse and SPIR-V
       emission run at every start regardless. If it pays: `wgpu::Features::PIPELINE_CACHE` where offered, one
       `PipelineCache` from `pipeline_cache/<pipeline_cache_key(&adapter_info)>` with `fallback: true` through the 15
       `cache: None` sites, written on a graceful exit; the windowed native viewer only (not `new_headless`, so
       `cargo test` never writes it), and `pipeline_cache/` in `.gitignore`.
-
-- [ ] **Vertex streams by use** (L, ★). Plan X12. Every primitive uploads the 104-byte `Vertex`, 32 bytes of it
-      joints and weights that static meshes leave zero, and the shadow passes read 44 bytes of that stride. Split at
-      upload into a 72-byte base stream (C++'s layout) and a 12-byte position stream for opaque casters; skinned
-      primitives read joints and weights from a per-primitive storage buffer by vertex index, which avoids doubling
-      every pipeline set. The morph re-blend, the tracer's CPU deformation and the LOD levels keep the CPU `Vertex`.
-
-- [ ] **The forward path's edges gain little from temporal upscaling** (M, ★). At half size `tests/temporal.rs` measures
-      0.19 of a side off the exact edge with its 4x MSAA, and 0.08 for the deferred path, which has none. The resolve
-      averages a frame's four samples, as radiance, over a pixel twice as wide. Reading them one by one at their own
-      places, as `temporal_reading` reads pixels, needs the MSAA target stored and bound: measure what that costs first.
 
 - [ ] **An amd64 crash of the GPU tests is unreproduced** (S). On 2026-10-19 the headless tests segfaulted now and
       then in parallel on the Ryzen 9950X dev host. The arm64 crash has its cause, llvmpipe at 256-bit vectors, which
@@ -151,17 +126,6 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       CPU provider. DirectML and MIGraphX may join the whole model into one operator; a stop then waits for its end.
       Done when `stopped_run.rs`'s real-model test has run on `directml` and on an AMD or NVIDIA package, with the
       time from stop to end noted in `docs/observant.md`.
-
-- [b] **CUDA still loads the old way; move it to the plugin row when the hub publishes its new NVIDIA image** (S, ★★).
-      Owner, 2026-11-12: only AMD now. The hub's contract (`docs/consumer-image-contract.md`, *The CUDA plugin EP*)
-      says a Rust consumer of the new `:latest-nvidia` registers `libonnxruntime_providers_cuda.so` by path under the
-      name `CUDAExecutionProvider`: the module there has no `GetProvider` bridge, and `ort`'s `CUDA::default()`
-      appends in the in-tree form (`SessionOptionsAppendExecutionProvider_CUDA_V2`). Not run against that image.
-      Blocked: the hub records its runtime wrappers and receipts as open. Then: one more row in
-      `crates/inference/src/ort_plugin.rs` (the name, the variable that names its root, the module's file name), that
-      row in `providers_for_device` in place of `CUDA::default()`, `cuda_probe` taking the row's provider, and `ort`'s
-      `cuda` feature dropped if nothing else needs it. The module lies beside the GPU ONNX Runtime library, in the
-      image and in the NVIDIA package, which the search's second step finds; the hub names no root variable for it.
 
 - [b] **RVV `MatMulNBits` segfaults on a 4-bit model in the chain's ORT 1.31.0** (M, ★★). Crash:
       `kataglyphis_text --test contract`, `signal: 11, SIGSEGV`, run 41463196239 and locally on
@@ -218,7 +182,7 @@ The OxidANT half of OmniAccelerANT's target-parity plan: same feature IDs on eve
 frontend. The owner's decisions and the app's rows: [OmniAccelerANT's BACKLOG](https://github.com/Kataglyphis/OmniAccelerANT/blob/develop/BACKLOG.md) § Open — target parity; the IDs
 match. Owner decisions that bind here: the agent loop lives in Rust here, shared by the app, ObservANT `/ask` and
 the browser; read tools run freely and every action asks first; Qwen3-0.6B is the baseline model; no MCP; a named
-device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 row *CUDA still loads the old way*.
+device never falls back to the CPU.
 
 - [ ] **GenAI on MIGraphX, for OmniAccelerANT TP-W1.5's AMD Linux decode** (M, ★★). Code landed 2026-12-02
       (`CHANGELOG.md`): `genai::Provider::MigraphX` appends `MIGraphX` with `device_id` 0 after the host registers
@@ -239,9 +203,9 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
 - [ ] **TP-W2.4: local text on Android** (L, ★★). `text_local_available` and the GenAI path are
       `cfg(any(target_os = "linux", windows))` (`src/api/text.rs`); widen them to Android once the image builds
       GenAI for Android (hub LAI-H6). Done when the APK on the emulator decodes the tiny model locally.
-- [b] **TP-W3.7: a `tensorrt` device** (M, ★★). A `tensorrt` row beside `cuda` in the device parse
+- [ ] **TP-W3.7: a `tensorrt` device** (M, ★★). A `tensorrt` row beside `cuda` in the device parse
       (`crates/inference/src/person_detection/ort_backend.rs`) and `crates/inference/src/ort_plugin.rs`, on the hub's
-      TensorRT plugin EP. Blocked on TP-W3.6. Done when a request by name registers it or fails by name, and a
+      TensorRT plugin EP, as `cuda` is since 2026-12-25. Done when a request by name registers it or fails by name, and a
       receipt on the owner's RTX 2080 shows the detector's operators on `TensorrtExecutionProvider`.
 - [b] **TP-W7.2: a Hailo backend through libhailort** (L, ★). libhailort directly, not GStreamer `hailonet`, which
       Windows lacks: a verified library path, `/dev/hailo0`, the HEF, decoding through `vision_core`. A `hailo` device

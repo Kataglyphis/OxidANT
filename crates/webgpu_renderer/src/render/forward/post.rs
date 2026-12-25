@@ -14,7 +14,9 @@ use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
 use crate::render::histogram::{ExposureSettings, HistogramPass};
 use crate::render::motion::MotionPass;
-use crate::render::reflections::{ReflectionLevels, ReflectionSettings, ReflectionTargets};
+use crate::render::reflections::{
+    drawable, ReflectionLevels, ReflectionSettings, ReflectionTargets,
+};
 use crate::render::ssao::{SsaoPass, SsaoTargets};
 use crate::render::temporal::{TemporalPass, TemporalTargets};
 use crate::render::tonemap::{color_table, DisplaySettings, TonemapPass};
@@ -82,6 +84,9 @@ impl ForwardRenderer {
             .zip(targets.get(Resource::Smoothed));
         let temporal = resolved.map(|resolved| TemporalTargets {
             scene: targets.view(Resource::HdrColor),
+            samples: targets
+                .get(Resource::HdrMsaa)
+                .filter(|_| targets.keeps_samples),
             depth: targets.view(Resource::Depth),
             clouds,
             motion: targets.get(Resource::Motion).unwrap_or(&post.no_bloom),
@@ -176,7 +181,7 @@ impl ForwardRenderer {
     pub(super) fn frame_reflections(&self) -> Option<ReflectionSettings> {
         let lit = !self.debug_view.is_on() && !self.drawn_mode().is_traced();
         let deferred = lit && self.raster_path == RasterPath::Deferred;
-        let settings = self.reflections.sanitized();
+        let settings = drawable(self.reflections);
         (deferred && settings.enabled).then_some(settings)
     }
 

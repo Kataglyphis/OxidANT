@@ -171,6 +171,8 @@ pub(super) struct FrameView {
     /// The two factors of `view_proj`, which the light binning bounds spheres in; the projection with the frame's jitter.
     pub(super) view: Mat4,
     pub(super) projection: Mat4,
+    /// `view_proj`, or the view the debug lines hold in its place: what `frustum` and the draw cull are of.
+    pub(super) culling: Mat4,
     pub(super) frustum: Frustum,
     pub(super) eye: Vec3,
     pub(super) fog: FogParams,
@@ -199,6 +201,7 @@ impl ForwardRenderer {
         self.sync_shadow_map(&gpu.device);
         self.update_computed_sky(gpu);
         self.apply_model_transform(gpu);
+        self.apply_scene_edits(gpu);
         self.update_sky_visibility(gpu);
         // Before the plan: whether the noise still has to be filled decides its row.
         self.ensure_cloud_march(gpu);
@@ -232,6 +235,7 @@ impl ForwardRenderer {
         self.prepare_punctual_shadows(gpu);
         self.bin_lights(&view);
         self.write_frame_uniforms(gpu, &view);
+        self.prepare_debug_lines(gpu, &view);
         self.write_light_grid(gpu);
         self.write_dirty_prim_uniforms(gpu);
         self.write_temporal(gpu, &view);
@@ -252,7 +256,8 @@ impl ForwardRenderer {
         let projection =
             self.begin_temporal(view, lens, ((width, height), self.targets.output_size));
         let view_proj = projection * view;
-        let frustum = Frustum::from_view_proj(&view_proj);
+        let culling = self.culling_view(view_proj);
+        let frustum = Frustum::from_view_proj(&culling);
         let sun = view.transform_vector3(self.light_dir_ambient.truncate());
         let sun = sun.normalize_or_zero().extend(self.contact_reach());
         self.post
@@ -265,6 +270,7 @@ impl ForwardRenderer {
             view_proj,
             view,
             projection,
+            culling,
             frustum,
             eye: camera.eye(),
             fog: self.fog_params(camera, lens),
