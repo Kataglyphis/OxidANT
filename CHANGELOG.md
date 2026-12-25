@@ -86,6 +86,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `submodule-pins.yml` cancelled its running check on `develop` at the next push, so a commit could stay without a
   verdict. It has the family's concurrency block now, as every other gate here.
 
+### Fixed (2026-12-25, the MSI replaces a build of its own version)
+
+- A second build of one version would install beside the first, with two entries in Add/Remove Programs. The MSI removes
+  the first one now, as OmniAccelerANT's installers do.
+
 ### Added (2026-12-24, choose what the model runs on)
 
 - **Each graphics card is a device of its own.** `inference_devices()` lists the plain name for the default card and
