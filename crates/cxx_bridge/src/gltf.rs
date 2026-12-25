@@ -9,6 +9,7 @@ use kataglyphis_assets::flat::{
     load_flat, FlatCamera, FlatLight, FlatMaterial, FlatModel, FlatRange, FlatTexture, FlatVertex,
 };
 use kataglyphis_assets::levels::{BlockSupport, ChainFormat};
+use kataglyphis_assets::mesh_levels::FlatLevel;
 use kataglyphis_assets::obj::{is_obj_path, load_obj_flat};
 use kataglyphis_assets::pick::{FlatPicker, Picked};
 use kataglyphis_assets::rig::{self, RigAnimator};
@@ -138,6 +139,23 @@ pub mod ffi {
         first_instance: usize,
         /// How often it is drawn; 0 for once, its vertices in world space.
         instance_count: usize,
+        /// Its finest of `GltfModel::levels`; the coarser ones follow.
+        first_level: usize,
+        /// 0 without `GltfLoadOptions::level_chains` and for what a clip moves.
+        level_count: usize,
+    }
+
+    /// One level of detail of a mesh range: its slices of `GltfModel`'s `level_` arrays.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct GltfMeshLevel {
+        vertex_base: usize,
+        vertex_count: usize,
+        index_start: usize,
+        index_count: usize,
+        tri_start: usize,
+        tri_count: usize,
+        /// How far it strays from the full mesh, in the units of the range's vertices; `lod::pick_level` compares it.
+        error: f32,
     }
 
     /// One place of a shared mesh: the top three rows of its world transform, row by row, as `VkTransformMatrixKHR`
@@ -284,6 +302,13 @@ pub mod ffi {
         mesh_ranges: Vec<GltfMeshRange>,
         /// Empty without `GltfLoadOptions::share_meshes`.
         instances: Vec<GltfInstance>,
+        /// The ranges' levels of detail, and their geometry; empty without `GltfLoadOptions::level_chains`.
+        levels: Vec<GltfMeshLevel>,
+        level_vertices: Vec<GltfVertex>,
+        /// Counted from the level's own first vertex.
+        level_indices: Vec<u32>,
+        /// One per triangle, as `material_index`.
+        level_material_index: Vec<u32>,
         /// Every punctual light but the Sun.
         lights: Vec<GltfLight>,
         /// The first directional light, which the engine adopts as its Sun: direction and colour, not the glTF lux.
@@ -361,6 +386,8 @@ pub mod ffi {
         /// Builds what a compute pass traces on a device without ray tracing. It needs every copy baked, so
         /// `share_meshes` does nothing beside it.
         trace_bvh: bool,
+        /// Builds the levels of detail of every mesh that stands still, which takes seconds for a million triangles.
+        level_chains: bool,
     }
 
     /// `LoadStage`, where a load is.
@@ -563,6 +590,7 @@ fn load_options(options: &ffi::GltfLoadOptions) -> LoadOptions {
             max_side: blocks.max_side,
         },
         share_meshes: options.share_meshes && !options.trace_bvh,
+        level_chains: options.level_chains,
     }
 }
 
@@ -804,6 +832,10 @@ fn to_ffi(
         textures: model.textures.into_iter().map(texture).collect(),
         mesh_ranges: model.ranges.into_iter().map(range).collect(),
         instances: model.instances.iter().map(instance).collect(),
+        levels: model.levels.levels.into_iter().map(level).collect(),
+        level_vertices: model.levels.vertices.into_iter().map(vertex).collect(),
+        level_indices: model.levels.indices,
+        level_material_index: model.levels.material_index,
         lights: model.lights.into_iter().map(light).collect(),
         has_sun: model.sun.is_some(),
         sun: model.sun.map_or_else(no_light, light),
@@ -1111,6 +1143,20 @@ fn range(r: FlatRange) -> ffi::GltfMeshRange {
         alpha_blended: r.alpha_blended,
         first_instance: r.first_instance,
         instance_count: r.instance_count,
+        first_level: r.first_level,
+        level_count: r.level_count,
+    }
+}
+
+fn level(l: FlatLevel) -> ffi::GltfMeshLevel {
+    ffi::GltfMeshLevel {
+        vertex_base: l.vertex_base,
+        vertex_count: l.vertex_count,
+        index_start: l.index_start,
+        index_count: l.index_count,
+        tri_start: l.tri_start,
+        tri_count: l.tri_count,
+        error: l.error,
     }
 }
 
@@ -1670,6 +1716,55 @@ mod tests {
         ];
         assert_eq!(rows, *translated.as_flattened(), "row by row");
         assert_eq!(size_of::<ffi::GltfInstance>(), 48);
+    }
+
+    #[test]
+    fn the_levels_of_detail_cross_beside_the_full_mesh_when_asked_for() {
+        use std::fmt::Write as _;
+        const SIDE: u32 = 6;
+        let mut obj = String::new();
+        for i in 0..(SIDE + 1) * (SIDE + 1) {
+            let (x, y) = (i % (SIDE + 1), i / (SIDE + 1));
+            writeln!(obj, "v {x} {y} {}", (x * y % 3) as f32 * 0.1).unwrap();
+        }
+        for cell in 0..SIDE * SIDE {
+            let i = cell / SIDE * (SIDE + 1) + cell % SIDE + 1;
+            let above = i + SIDE + 1;
+            writeln!(obj, "f {i} {} {}", i + 1, above + 1).unwrap();
+            writeln!(obj, "f {i} {} {above}", above + 1).unwrap();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sheet.obj");
+        std::fs::write(&path, obj).unwrap();
+        let options = ffi::GltfLoadOptions {
+            level_chains: true,
+            ..ffi::GltfLoadOptions::default()
+        };
+        let plain = load_gltf_flat(&bytes(&path));
+        assert!(plain.ok && plain.levels.is_empty(), "{}", plain.error);
+        let model = load_gltf_flat_with(&bytes(&path), &options);
+        assert!(model.ok, "{}", model.error);
+        assert_eq!(model.vertices, plain.vertices);
+        assert_eq!(model.indices, plain.indices);
+        let range = &model.mesh_ranges[0];
+        assert_eq!(
+            (range.first_level, range.level_count),
+            (0, model.levels.len())
+        );
+        let coarsest = model.levels.last().expect("levels");
+        assert!(coarsest.tri_count < range.tri_count / 4 && coarsest.error > 0.0);
+        assert_eq!(
+            coarsest.vertex_base + coarsest.vertex_count,
+            model.level_vertices.len()
+        );
+        assert_eq!(
+            coarsest.index_start + coarsest.index_count,
+            model.level_indices.len()
+        );
+        assert_eq!(
+            coarsest.tri_start + coarsest.tri_count,
+            model.level_material_index.len()
+        );
     }
 
     /// What a compute pass traces crosses only when asked for, every copy baked, and follows the animator's pose.

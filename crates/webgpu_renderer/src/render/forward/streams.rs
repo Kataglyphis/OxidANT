@@ -7,7 +7,7 @@ use super::upload::init_buffer;
 use crate::render::bind_layout;
 use crate::render::buffer_desc;
 use crate::render::motion::MotionPass;
-use crate::scene::lod::Lod;
+use crate::scene::qem::Level;
 use crate::scene::{AlphaMode, BaseVertex, CpuPrimitive, PositionVertex, SkinVertex, Vertex};
 
 /// `forward.slang`'s `jointMatrices` and `skinVertices`, in group 0 of the scene's and the casters' pipelines.
@@ -16,9 +16,9 @@ const SKIN_BINDINGS: [u32; 2] = [13, 20];
 /// The full mesh's vertices and behind them each simplified level's, as the levels' indices count them.
 fn all_vertices<'a>(
     prim: &'a CpuPrimitive,
-    levels: &'a [Lod],
+    levels: &'a [Level],
 ) -> (usize, impl Iterator<Item = &'a Vertex>) {
-    let levels = levels.iter().map(|level| &level.primitive.vertices);
+    let levels = levels.iter().map(|level| &level.vertices);
     let count = levels.clone().map(Vec::len).sum::<usize>() + prim.vertices.len();
     (count, prim.vertices.iter().chain(levels.flatten()))
 }
@@ -51,7 +51,7 @@ impl VertexStreams {
     pub(super) fn new(
         device: &wgpu::Device,
         prim: &CpuPrimitive,
-        levels: &[Lod],
+        levels: &[Level],
         i: usize,
     ) -> Self {
         let mut usage = wgpu::BufferUsages::VERTEX;
@@ -124,7 +124,7 @@ impl Skinning {
     pub(super) fn new(
         device: &wgpu::Device,
         motion: &MotionPass,
-        (prim, levels, i): (&CpuPrimitive, &[Lod], usize),
+        (prim, levels, i): (&CpuPrimitive, &[Level], usize),
         joints: usize,
     ) -> Self {
         let max_joints =
@@ -193,8 +193,8 @@ mod tests {
     use crate::context::GpuContext;
     use crate::render::forward::ForwardRenderer;
     use crate::scene::camera::OrbitCamera;
+    use crate::scene::qem::{level_chain, Mesh};
     use crate::scene::{blend_morph_targets, CpuScene};
-    use crate::{build_lod_chain_with, Simplifier};
 
     const SIZE: u32 = 96;
 
@@ -368,17 +368,23 @@ mod tests {
         };
         let sheet = sheet_on_joints();
         let mut alone = sheet.clone();
-        let chain = build_lod_chain_with(&sheet.primitives[0], &[0.0], Simplifier::Quadric);
-        alone.primitives = chain.into_iter().map(|level| level.primitive).collect();
+        let mut chain = level_chain(&Mesh::of(&sheet.primitives[0])).expect("the sheet is sound");
+        let levels = chain.len();
+        let coarsest = chain.pop().expect("levels");
+        // Its rest pose is flat, so only the skin keeps it from being drawn up close.
+        assert!(coarsest.error > 0.1, "an error of {}", coarsest.error);
+        let prim = &mut alone.primitives[0];
+        (prim.vertices, prim.indices) = (coarsest.vertices, coarsest.indices);
         let vertices = |scene: &CpuScene| scene.primitives[0].vertices.len();
         assert!(vertices(&alone) < vertices(&sheet));
         let bent = |scene: &CpuScene, lod: bool, time: f32| {
             let mut renderer = ForwardRenderer::new(&gpu, SIZE, SIZE);
             renderer.skybox_enabled = false;
             renderer.lod_enabled = lod;
-            renderer.lod_switch_distances = vec![0.0];
             renderer.upload_scene(&gpu, scene);
-            assert_eq!(renderer.lod_level_count(0), usize::from(lod));
+            assert_eq!(renderer.lod_level_count(0), if lod { levels } else { 0 });
+            // Drawn at once, for the pictures to differ.
+            renderer.primitives[0].lod_errors.fill(0.0);
             renderer.set_animation_time(time);
             picture(&gpu, &mut renderer)
         };

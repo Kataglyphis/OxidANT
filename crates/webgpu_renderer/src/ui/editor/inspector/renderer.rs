@@ -5,6 +5,7 @@ use egui::{vec2, Button, ComboBox, Label, Ui};
 use kataglyphis_render_core::debug_lines::LineSet;
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::hdr_display::{HdrSettings, PAPER_WHITE_RANGE, PEAK_RANGE};
+use kataglyphis_render_core::lod;
 use kataglyphis_render_core::picture_settings::{
     ADAPTATION_RANGE, BLOOM_RANGE, COLOR_TABLE_RANGE, EXPOSURE_RANGE, SSAO_RADIUS_RANGE,
     SSAO_STRENGTH_RANGE,
@@ -474,6 +475,8 @@ fn culling(ui: &mut Ui, cx: &mut EditorContext<'_>) {
         "Off: every primitive in the frustum is drawn.".to_owned()
     };
     muted_wrapped(ui, text);
+    section_header(ui, lod::LABEL, Some(&mut settings.lod_enabled));
+    muted_wrapped(ui, lod::HINT);
 }
 
 /// The debug view in place of the lit picture; too many to stand beside each other, so they drop down.

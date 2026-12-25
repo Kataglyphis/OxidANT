@@ -2,7 +2,7 @@
 
 use glam::{Mat4, Vec3};
 use kataglyphis_render_core::debug_view::depth_reach;
-use kataglyphis_render_core::{fog::FogParams, lens, sun};
+use kataglyphis_render_core::{fog::FogParams, lens, lod::LodView, sun};
 
 use super::cloud_pass::placeholder;
 use super::frame_graph::{FramePass, FramePlan};
@@ -174,6 +174,8 @@ pub(super) struct FrameView {
     pub(super) culling: Mat4,
     pub(super) frustum: Frustum,
     pub(super) eye: Vec3,
+    /// What the levels of detail are picked by; `None` draws every mesh in full.
+    pub(super) lod: Option<LodView>,
     pub(super) fog: FogParams,
 }
 
@@ -274,6 +276,10 @@ impl ForwardRenderer {
             culling,
             frustum,
             eye: camera.eye(),
+            // The lens without the frame's jitter, or a level at its limit would flicker with it.
+            lod: self
+                .lod_enabled
+                .then(|| LodView::new(camera.eye(), lens.y_axis.y, height)),
             fog: self.fog_params(camera, lens),
         }
     }

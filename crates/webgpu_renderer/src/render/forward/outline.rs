@@ -1,6 +1,7 @@
 //! The line round the part an editor picked, over the finished picture and before the editor's own.
 
 use glam::{Mat4, Vec3};
+use kataglyphis_render_core::lod::LodView;
 
 use super::shadow::{ShadowViewRaw, PUNCTUAL_FACE_VIEW};
 use super::{ForwardRenderer, MSAA_SAMPLE_COUNT};
@@ -318,7 +319,10 @@ impl ForwardRenderer {
             .write_buffer(&buffers.view, 0, bytemuck::bytes_of(&view));
         gpu.queue
             .write_buffer(&buffers.line, 0, bytemuck::bytes_of(&uniforms));
-        self.draw_silhouette(encoder, (outlined.part, slot), camera.eye(), pixels);
+        // The tracer holds no simplified level.
+        let lod = (self.lod_enabled && !self.drawn_mode().is_traced())
+            .then(|| LodView::new(camera.eye(), lens.y_axis.y, scene_height));
+        self.draw_silhouette(encoder, (outlined.part, slot), lod.as_ref(), pixels);
         let mut pass = begin(encoder, "outline_pass", (target, None), wgpu::LoadOp::Load);
         let [x, y, w, h] = pixels;
         pass.set_scissor_rect(x, y, w, h);
@@ -356,7 +360,7 @@ impl ForwardRenderer {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         (part, slot): (usize, u32),
-        eye: Vec3,
+        lod: Option<&LodView>,
         [x, y, w, h]: [u32; 4],
     ) {
         let outline = &self.aids.outline;
@@ -366,12 +370,7 @@ impl ForwardRenderer {
             return;
         };
         let prim = &self.primitives[part];
-        // The tracer holds no simplified level.
-        let (indices, count) = if self.drawn_mode().is_traced() {
-            (&prim.index_buffer, prim.index_count)
-        } else {
-            prim.indices_for(eye)
-        };
+        let (indices, count) = prim.indices_for(lod);
         let views = (&silhouette.samples, Some(&silhouette.resolved));
         let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
         let mut pass = begin(encoder, "silhouette_pass", views, clear);

@@ -3,8 +3,6 @@
 pub mod camera;
 pub mod controller;
 pub mod fly;
-pub mod lod;
-pub mod qem;
 pub mod streams;
 // The viewport moved to kataglyphis_render_core, which the C++ engine links without wgpu; the docs link it (docs/ci.md).
 #[doc(no_inline)]
@@ -12,6 +10,7 @@ pub use kataglyphis_render_core::viewport;
 
 // The CPU types live in kataglyphis_assets, which the C++ engine links without wgpu.
 pub use kataglyphis_assets::scene::*;
+pub use kataglyphis_assets::{clustering, qem};
 pub use streams::{BaseVertex, PositionVertex, SkinVertex};
 
 /// A type's wgpu vertex-buffer layout.

@@ -28,29 +28,31 @@ impl RendererSettings {
             exposure_ev,
             auto_exposure,
             auto_exposure_speed,
-            occlusion_queries_enabled,
-            gpu_culling_enabled,
+            // `draw_settings` keeps these and the others without a name.
+            occlusion_queries_enabled: _,
+            gpu_culling_enabled: _,
+            lod_enabled: _,
             shadows,
             traced_occlusion,
-            frustum_culling,
+            frustum_culling: _,
             skybox_enabled,
             atmosphere,
             fog,
             model_transform: _, // The scene's, as the next two.
             playback: _,
             scene_edits: _,
-            raster_path,
+            raster_path: _,
             // The moment's, as the mode and the restart below.
             debug_view: _,
             debug_lines: _,
-            temporal,
-            fxaa,
+            temporal: _,
+            fxaa: _,
             render_scale,
             clouds,
             render_mode: _,
             trace,
             reset_accumulation: _,
-            vsync,
+            vsync: _,
             hdr,
         } = *self;
         Preferences {
@@ -77,19 +79,24 @@ impl RendererSettings {
                 ssao_radius,
             },
             hdr,
-            drawing: DrawSettings {
-                raster_path,
-                temporal,
-                fxaa,
-                frustum_culling,
-                occlusion_queries: occlusion_queries_enabled,
-                gpu_culling: gpu_culling_enabled,
-                msaa: kept.drawing.msaa,
-                vsync,
-            },
+            drawing: self.draw_settings(kept.drawing.msaa),
             render_scale,
             trace,
             layout,
+        }
+    }
+
+    fn draw_settings(&self, msaa: bool) -> DrawSettings {
+        DrawSettings {
+            raster_path: self.raster_path,
+            temporal: self.temporal,
+            fxaa: self.fxaa,
+            frustum_culling: self.frustum_culling,
+            occlusion_queries: self.occlusion_queries_enabled,
+            gpu_culling: self.gpu_culling_enabled,
+            levels_of_detail: self.lod_enabled,
+            msaa,
+            vsync: self.vsync,
         }
     }
 
@@ -144,6 +151,7 @@ impl RendererSettings {
             frustum_culling: self.frustum_culling,
             occlusion_queries: self.occlusion_queries_enabled,
             gpu_culling: self.gpu_culling_enabled,
+            levels_of_detail: self.lod_enabled,
             // This renderer always takes four samples.
             msaa: _,
             vsync: self.vsync,

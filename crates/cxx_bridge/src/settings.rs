@@ -142,6 +142,7 @@ pub mod ffi {
         occlusion_queries: bool,
         /// The WebGPU renderer's alone; C++ saves it as it read it.
         gpu_culling: bool,
+        levels_of_detail: bool,
         /// The C++ engine's alone.
         msaa: bool,
         vsync: bool,
@@ -823,6 +824,7 @@ mod tests {
         settings.drawing.raster_path = ffi::RasterPath::Deferred;
         settings.drawing.fxaa = ffi::FxaaMode::Off;
         settings.drawing.gpu_culling = true;
+        settings.drawing.levels_of_detail = true;
         settings.drawing.msaa = true;
         settings.render_scale.auto_scale = true;
         settings.trace.max_bounces = 3;

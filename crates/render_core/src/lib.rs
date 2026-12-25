@@ -39,6 +39,7 @@ pub mod layout_settings;
 mod lenient;
 pub mod lens;
 pub mod load_notice;
+pub mod lod;
 pub mod model_transform;
 pub mod occlusion;
 pub mod orbit_camera;

@@ -283,6 +283,17 @@ fn frustum_culling_is_one_switch_in_the_renderer_tab_and_the_visibility_tab() {
 }
 
 #[test]
+fn the_levels_of_detail_are_one_switch_below_the_culling_rows() {
+    let mut studio = Harness::new((1600.0, 2400.0), 1.0);
+    studio.editor.select(SceneObject::Renderer);
+    studio.frame(Vec::new());
+    assert!(!studio.settings.lod_enabled, "off by default");
+    let knob = switch_of(&mut studio, kataglyphis_render_core::lod::LABEL);
+    studio.frame(click(knob.x, knob.y));
+    assert!(studio.settings.lod_enabled);
+}
+
+#[test]
 fn the_display_section_switches_vsync_natively_and_not_in_a_browser() {
     let mut studio = Harness::new((1600.0, 900.0), 1.0);
     studio.editor.select(SceneObject::Renderer);

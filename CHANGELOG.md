@@ -45,6 +45,21 @@ on 2026-09-15, verbatim. Nothing was deleted.
   whose `emitter_instances` is 0 draws the numbers it did before. `power_heuristic` holds for densities whose squares a
   float cannot.
 
+### Added (2026-12-25, levels of detail by their error on the screen)
+
+- **The Renderer tab's "LEVELS OF DETAIL" switch draws a far mesh with fewer triangles** where that changes less than
+  a pixel. It is off by default, as `lod_enabled` was. A scene gets its levels as it loads, so load it again after
+  switching it on.
+- Each level knows its error: how far its surface strays from the full mesh, and how far a texture, a normal, a
+  colour, a material or a skin's weights shift on it. `kataglyphis_render_core::lod` picks the level by that error,
+  the distance, the lens and the scale. `lod_switch_distances` is gone, whose two distances fitted no scene in
+  particular.
+- `kataglyphis_assets::qem` holds the simplifier now. It keeps each triangle's material. An index past the vertices,
+  or a position that is no number, is an error and no panic. Such a mesh is drawn in full, with a warning in the log.
+- `LoadOptions::level_chains` builds the levels into a flat model (`kataglyphis_assets::mesh_levels`). The bridge
+  hands them and the rule (`lod.rs`) to the C++ engine.
+- The temporal mean starts anew when the switch changes. "Save as my defaults" and undo cover it.
+
 ### Fixed (2026-12-25, an instance without a finite inverse)
 
 - A shared mesh no longer stands at a place whose inverse overflows, such as a tiny copy very far away. Vulkan refuses

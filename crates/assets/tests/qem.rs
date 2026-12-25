@@ -1,9 +1,14 @@
 //! Quadric decimation measured against clustering by point-to-surface distance, not internals.
 
 use glam::{Mat4, Vec3};
-use kataglyphis_webgpu_renderer::scene::lod::simplify_primitive;
-use kataglyphis_webgpu_renderer::scene::qem::simplify_primitive_qem;
-use kataglyphis_webgpu_renderer::scene::{CpuMaterial, CpuPrimitive, Vertex};
+use kataglyphis_assets::clustering::simplify_primitive;
+use kataglyphis_assets::qem::{self, level_chain, level_chains, Level, Mesh, MeshFault};
+use kataglyphis_assets::scene::{CpuMaterial, CpuPrimitive, Vertex};
+
+/// The simplified mesh of a sound one.
+fn simplify_primitive_qem(prim: &CpuPrimitive, target_ratio: f32) -> CpuPrimitive {
+    qem::simplify_primitive_qem(prim, target_ratio).expect("the mesh is sound")
+}
 
 fn vertex(position: [f32; 3], normal: [f32; 3]) -> Vertex {
     Vertex {
@@ -342,48 +347,6 @@ fn degenerate_inputs_do_not_panic() {
     assert_well_formed(&simplify_primitive_qem(&with_slivers, 0.5));
 }
 
-/// The chain builder must route to the chosen simplifier; nothing else would notice if it did not.
-#[test]
-fn the_chain_builder_routes_to_the_requested_simplifier() {
-    use kataglyphis_webgpu_renderer::{build_lod_chain_with, Simplifier};
-
-    let prim = spiked_grid(17, 2.0);
-    let distances = [10.0, 20.0];
-
-    let clustered = build_lod_chain_with(&prim, &distances, Simplifier::VertexClustering);
-    let quadric = build_lod_chain_with(&prim, &distances, Simplifier::Quadric);
-
-    assert_eq!(clustered.len(), 2);
-    assert_eq!(quadric.len(), 2);
-
-    // Same switch distances either way - only the geometry should differ.
-    for (c, q) in clustered.iter().zip(quadric.iter()) {
-        assert_eq!(c.min_distance, q.min_distance);
-    }
-
-    // Every QEM level keeps the spike, through the public chain API.
-    for lod in &quadric {
-        assert!(
-            peak_height(&lod.primitive) > 1.9,
-            "QEM chain level lost the spike: peak {}",
-            peak_height(&lod.primitive)
-        );
-        assert_well_formed(&lod.primitive);
-    }
-
-    // Triangle count proves routing: a 0.02 cell barely simplifies, so both keep the spike.
-    eprintln!(
-        "level0 tris: clustering {} qem {}",
-        triangle_count(&clustered[0].primitive),
-        triangle_count(&quadric[0].primitive)
-    );
-    assert_ne!(
-        triangle_count(&clustered[0].primitive),
-        triangle_count(&quadric[0].primitive),
-        "the two simplifiers produced the same triangle count - is the argument wired up?"
-    );
-}
-
 /// (normal, u axis, v axis) per cube face; u x v = normal, so every face winds outward.
 const CUBE_FACES: [(Vec3, Vec3, Vec3); 6] = [
     (Vec3::X, Vec3::Y, Vec3::Z),
@@ -463,4 +426,198 @@ fn hard_edges_and_uv_seams_keep_each_sides_attributes() {
             );
         }
     }
+}
+
+/// Largest distance from a vertex of either mesh to the other one's surface.
+fn apart(a: &CpuPrimitive, b: &CpuPrimitive) -> f32 {
+    max_deviation(a, b).max(max_deviation(b, a))
+}
+
+fn as_primitive(level: &Level) -> CpuPrimitive {
+    primitive(level.vertices.clone(), level.indices.clone())
+}
+
+fn chain(prim: &CpuPrimitive) -> Vec<Level> {
+    level_chain(&Mesh::of(prim)).expect("the mesh is sound")
+}
+
+#[test]
+fn a_faulty_mesh_is_an_error_and_not_a_panic() {
+    let sound = bumpy_grid(8);
+    let mut wild = sound.clone();
+    wild.indices[5] = 64;
+    let fault = MeshFault::Index {
+        index: 64,
+        vertices: 64,
+    };
+    assert_eq!(level_chain(&Mesh::of(&wild)).unwrap_err(), fault);
+    assert_eq!(qem::simplify_primitive_qem(&wild, 0.5).unwrap_err(), fault);
+    assert_eq!(fault.to_string(), "index 64 is past the mesh's 64 vertices");
+
+    let mut cut = sound.clone();
+    cut.indices.pop();
+    let fault = level_chain(&Mesh::of(&cut)).unwrap_err();
+    assert_eq!(fault, MeshFault::Triangles { indices: 293 });
+
+    let mut hollow = sound.clone();
+    hollow.vertices[7].position[1] = f32::NAN;
+    let fault = level_chain(&Mesh::of(&hollow)).unwrap_err();
+    assert_eq!(fault, MeshFault::Position { vertex: 7 });
+
+    let short = Mesh {
+        materials: &[1, 2],
+        ..Mesh::of(&sound)
+    };
+    let fault = level_chain(&short).unwrap_err();
+    let expected = MeshFault::Materials {
+        ids: 2,
+        triangles: 98,
+    };
+    assert_eq!(fault, expected);
+
+    // One faulty mesh costs the others nothing.
+    let chains = level_chains(&[Mesh::of(&wild), Mesh::of(&sound), Mesh::of(&cut)]);
+    let empty: Vec<bool> = chains.iter().map(Vec::is_empty).collect();
+    assert_eq!(empty, [true, false, true]);
+}
+
+#[test]
+fn each_level_is_the_mesh_simplified_to_its_share_and_strays_no_less_than_the_one_before() {
+    let full = bumpy_grid(24);
+    let levels = chain(&full);
+    assert_eq!(levels.len(), qem::LEVEL_SHARES.len());
+    let mut finer = (triangle_count(&full), 0.0);
+    for (level, share) in levels.iter().zip(qem::LEVEL_SHARES) {
+        let drawn = as_primitive(level);
+        assert_well_formed(&drawn);
+        let alone = simplify_primitive_qem(&full, share);
+        assert_eq!(drawn.indices, alone.indices, "the level at {share}");
+        let positions = |prim: &CpuPrimitive| -> Vec<[f32; 3]> {
+            prim.vertices.iter().map(|v| v.position).collect()
+        };
+        assert_eq!(positions(&drawn), positions(&alone), "the level at {share}");
+        assert!(triangle_count(&drawn) < finer.0 && level.error >= finer.1);
+        finer = (triangle_count(&drawn), level.error);
+    }
+}
+
+/// The error against a search over every triangle: never less, or a level would show too near, and not much more.
+#[test]
+fn a_levels_error_bounds_how_far_the_surfaces_lie_apart() {
+    for full in [bumpy_grid(24), spiked_grid(17, 2.0), faceted_cube(6)] {
+        for level in chain(&full) {
+            let distance = apart(&full, &as_primitive(&level));
+            assert!(
+                level.error >= distance - 1e-5,
+                "an error of {} for surfaces {distance} apart",
+                level.error
+            );
+        }
+    }
+    let full = bumpy_grid(24);
+    for level in chain(&full) {
+        let distance = apart(&full, &as_primitive(&level));
+        assert!(
+            level.error <= 4.0 * distance,
+            "an error of {} for surfaces only {distance} apart",
+            level.error
+        );
+    }
+}
+
+#[test]
+fn a_flat_sheet_simplifies_for_free_only_while_it_shows_the_same() {
+    let plain = plane_grid(17);
+    for level in chain(&plain) {
+        assert!(level.error < 1e-4, "an error of {}", level.error);
+    }
+    let middle = 8 * 17 + 8;
+    // One vertex of another colour, normal or UV: a spot two cells wide.
+    let spots: [fn(&mut Vertex); 3] = [
+        |v| v.color = [0.0, 0.0, 0.0, 1.0],
+        |v| v.normal = [1.0, 0.0, 0.0],
+        |v| v.uv[0] += 0.05,
+    ];
+    for (which, spot) in spots.into_iter().enumerate() {
+        let mut spotted = plain.clone();
+        spot(&mut spotted.vertices[middle]);
+        let error = chain(&spotted).pop().expect("levels").error;
+        assert!(
+            (0.005..0.25).contains(&error),
+            "spot {which}: an error of {error} for a spot 0.125 wide"
+        );
+    }
+}
+
+#[test]
+fn every_level_keeps_its_triangles_materials_and_the_border_between_them() {
+    let full = plane_grid(17);
+    let on_the_left = |tri: &[u32; 3]| {
+        let mut xs = tri.iter().map(|&i| full.vertices[i as usize].position[0]);
+        xs.all(|x| x <= 0.5)
+    };
+    let triangles = full.indices.as_chunks::<3>().0.iter();
+    let materials: Vec<u32> = triangles
+        .map(|tri| if on_the_left(tri) { 3 } else { 7 })
+        .collect();
+    let mesh = Mesh {
+        materials: &materials,
+        ..Mesh::of(&full)
+    };
+    let levels = level_chain(&mesh).expect("the mesh is sound");
+    assert_eq!(levels.len(), qem::LEVEL_SHARES.len());
+    for level in &levels {
+        assert_eq!(level.materials.len() * 3, level.indices.len());
+        let triangles = level.indices.as_chunks::<3>().0.iter();
+        for (tri, material) in triangles.zip(&level.materials) {
+            for &i in tri {
+                let x = level.vertices[i as usize].position[0];
+                let inside = if *material == 3 {
+                    x <= 0.501
+                } else {
+                    x >= 0.499
+                };
+                assert!(inside, "material {material} reaches x = {x}");
+            }
+        }
+        assert!(level.materials.contains(&3) && level.materials.contains(&7));
+        assert!(level.error < 0.002, "an error of {}", level.error);
+    }
+    assert!(chain(&full).iter().all(|level| level.materials.is_empty()));
+}
+
+#[test]
+fn an_island_that_vanishes_counts_with_its_width() {
+    const WIDTH: f32 = 0.01;
+    let mut full = bumpy_grid(17);
+    let base = full.vertices.len() as u32;
+    for [x, y] in [[0.0, 0.0], [WIDTH, 0.0], [WIDTH, WIDTH], [0.0, WIDTH]] {
+        full.vertices.push(vertex([x, y, 5.0], [0.0, 0.0, 1.0]));
+    }
+    full.indices
+        .extend([0, 1, 2, 0, 2, 3].map(|corner| base + corner));
+    let gone = |level: &&Level| level.vertices.iter().all(|v| v.position[2] < 4.0);
+    let levels = chain(&full);
+    let level = levels
+        .iter()
+        .find(gone)
+        .expect("a level without the island");
+    assert!(
+        level.error >= WIDTH,
+        "an error of {} for an island {WIDTH} wide",
+        level.error
+    );
+}
+
+#[test]
+fn a_small_or_degenerate_mesh_gets_no_levels() {
+    // 18 and 32 triangles, on both sides of the limit.
+    assert!(chain(&bumpy_grid(4)).is_empty());
+    assert!(!chain(&bumpy_grid(5)).is_empty());
+    let mut point = bumpy_grid(8);
+    for v in &mut point.vertices {
+        v.position = [1.0, 2.0, 3.0];
+    }
+    assert!(chain(&point).is_empty());
+    assert!(chain(&primitive(Vec::new(), Vec::new())).is_empty());
 }

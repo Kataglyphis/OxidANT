@@ -57,6 +57,8 @@ pub struct DrawSettings {
     pub occlusion_queries: bool,
     /// How the WebGPU renderer finds that out; the C++ engine has one way and hands this on as it read it.
     pub gpu_culling: bool,
+    /// Far meshes with fewer triangles ([`crate::lod`]).
+    pub levels_of_detail: bool,
     /// Four samples on the C++ engine's forward path; the WebGPU renderer always takes them and hands this on.
     pub msaa: bool,
     pub vsync: bool,
@@ -71,6 +73,7 @@ impl Default for DrawSettings {
             frustum_culling: true,
             occlusion_queries: false,
             gpu_culling: false,
+            levels_of_detail: false,
             msaa: false,
             vsync: true,
         }
@@ -221,6 +224,7 @@ pub(crate) mod tests {
                 frustum_culling: false,
                 occlusion_queries: true,
                 gpu_culling: true,
+                levels_of_detail: true,
                 msaa: true,
                 vsync: false,
             },

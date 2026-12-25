@@ -310,7 +310,6 @@ fn a_part_drawn_at_a_simplified_level_has_the_line_round_that_level() {
         return;
     };
     rig.renderer.lod_enabled = true;
-    rig.renderer.lod_switch_distances = vec![0.0];
     rig.renderer.upload_scene(&rig.gpu, &scene);
     let level = rig.renderer.lod_level_index_count(0, 0);
     let full = scene.primitives[0].indices.len() as u32;

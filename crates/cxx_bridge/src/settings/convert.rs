@@ -249,6 +249,7 @@ fn bridged_drawing(drawing: DrawSettings) -> ffi::DrawSettings {
         frustum_culling: drawing.frustum_culling,
         occlusion_queries: drawing.occlusion_queries,
         gpu_culling: drawing.gpu_culling,
+        levels_of_detail: drawing.levels_of_detail,
         msaa: drawing.msaa,
         vsync: drawing.vsync,
     }
@@ -271,6 +272,7 @@ fn core_drawing(drawing: ffi::DrawSettings) -> DrawSettings {
         frustum_culling: drawing.frustum_culling,
         occlusion_queries: drawing.occlusion_queries,
         gpu_culling: drawing.gpu_culling,
+        levels_of_detail: drawing.levels_of_detail,
         msaa: drawing.msaa,
         vsync: drawing.vsync,
     }

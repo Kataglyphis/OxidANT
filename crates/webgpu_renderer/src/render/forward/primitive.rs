@@ -3,6 +3,7 @@
 use glam::{Mat4, Vec3};
 use kataglyphis_assets::edits::MaterialFactors;
 use kataglyphis_assets::skin::{mirrors, RestWinding};
+use kataglyphis_render_core::lod::{largest_scale, pick_level, LodView};
 use wgpu::util::DeviceExt as _;
 
 use super::streams::{Skinning, VertexStreams};
@@ -170,8 +171,11 @@ pub(super) struct GpuPrimitive {
     pub(super) pose_bounds: PoseBounds,
     /// Simplified levels, coarsest last; empty when LOD is off, so that draw path is unchanged.
     pub(super) lod_levels: Vec<LodLevel>,
-    /// Switch distance per `lod_levels` entry, kept contiguous so selection never allocates.
-    pub(super) lod_min_distances: Vec<f32>,
+    /// How far each of `lod_levels` strays from the full mesh, in the mesh's own units.
+    pub(super) lod_errors: Vec<f32>,
+    /// The most its pose lengthens anything; `lod_scale` counts its instances in.
+    pub(super) pose_scale: f32,
+    pub(super) lod_scale: f32,
     /// Neutral pose, kept only for morphed primitives so each frame re-blends, not accumulates.
     pub(super) base_vertices: Vec<Vertex>,
     /// POSITION/NORMAL deltas, one entry per morph target.
@@ -243,12 +247,8 @@ impl GpuPrimitive {
         }
         self.instance_count = raw.len() as u32;
         self.mirrored_instances_from = self.instance_count - mirrored.len() as u32;
-        // Culling bounds must span every instance; no instances collapse them to the posed box.
         self.instance_transforms = transforms.to_vec();
-        let (min, max) = instanced_bounds(self.pre_instance_aabb, &placed);
-        self.aabb_min = min;
-        self.aabb_max = max;
-        self.world_center = (min + max) * 0.5;
+        self.span_instances();
         replaced || before != (self.instance_count, self.mirrored_instances_from)
     }
 
@@ -282,19 +282,30 @@ impl GpuPrimitive {
         placed(self.root, &self.instance_transforms)
     }
 
-    /// The simplified level drawn from `eye`, `None` for the full mesh.
-    pub(super) fn level_for(&self, eye: Vec3) -> Option<usize> {
-        let distance = self.world_center.distance(eye);
-        crate::scene::lod::select_lod_by_distance(&self.lod_min_distances, distance)
+    /// Re-derives the culling bounds from the posed box: they span every instance, and without one are the box itself.
+    pub(super) fn span_instances(&mut self) {
+        let placed = self.placed_instances();
+        let (min, max) = instanced_bounds(self.pre_instance_aabb, &placed);
+        self.aabb_min = min;
+        self.aabb_max = max;
+        self.world_center = (min + max) * 0.5;
+        let largest = placed.iter().map(largest_scale).reduce(f32::max);
+        self.lod_scale = self.pose_scale * largest.unwrap_or(1.0);
     }
 
-    /// Index buffer and count to draw from `eye`, by `world_center` distance like the blend sort.
-    pub(super) fn indices_for(&self, eye: Vec3) -> (&wgpu::Buffer, u32) {
-        match self.level_for(eye) {
-            Some(level) => {
-                let lod = &self.lod_levels[level];
-                (&lod.index_buffer, lod.index_count)
-            }
+    /// The level that every instance is drawn at: 0 for the full mesh, else one more than its place in `lod_levels`.
+    pub(super) fn level_for(&self, lod: Option<&LodView>) -> usize {
+        let bounds = (self.aabb_min, self.aabb_max);
+        lod.map_or(0, |lod| {
+            pick_level(lod, bounds, self.lod_scale, &self.lod_errors)
+        })
+    }
+
+    /// The index buffer and count of [`Self::level_for`]'s level.
+    pub(super) fn indices_for(&self, lod: Option<&LodView>) -> (&wgpu::Buffer, u32) {
+        let level = self.level_for(lod).checked_sub(1);
+        match level.and_then(|level| self.lod_levels.get(level)) {
+            Some(level) => (&level.index_buffer, level.index_count),
             None => (&self.index_buffer, self.index_count),
         }
     }

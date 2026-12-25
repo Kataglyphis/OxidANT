@@ -55,6 +55,7 @@ pub struct RendererSettings {
     pub auto_exposure_speed: f32,
     pub occlusion_queries_enabled: bool,
     pub gpu_culling_enabled: bool,
+    pub lod_enabled: bool,
     pub shadows: ShadowSettings,
     pub traced_occlusion: TracedOcclusionSettings,
     pub frustum_culling: bool,
@@ -105,6 +106,7 @@ impl Default for RendererSettings {
             auto_exposure_speed: picture.auto_exposure_speed,
             occlusion_queries_enabled: drawing.occlusion_queries,
             gpu_culling_enabled: drawing.gpu_culling,
+            lod_enabled: drawing.levels_of_detail,
             shadows: ShadowSettings::default(),
             traced_occlusion: TracedOcclusionSettings::default(),
             frustum_culling: drawing.frustum_culling,
@@ -149,6 +151,7 @@ impl RendererSettings {
             auto_exposure_speed: renderer.auto_exposure_speed,
             occlusion_queries_enabled: renderer.occlusion_queries_enabled,
             gpu_culling_enabled: renderer.gpu_culling_enabled,
+            lod_enabled: renderer.lod_enabled,
             shadows: renderer.shadows,
             traced_occlusion: renderer.traced_occlusion,
             frustum_culling: renderer.frustum_culling,
@@ -190,6 +193,7 @@ impl RendererSettings {
         renderer.auto_exposure_speed = self.auto_exposure_speed;
         renderer.occlusion_queries_enabled = self.occlusion_queries_enabled;
         renderer.gpu_culling_enabled = self.gpu_culling_enabled;
+        renderer.lod_enabled = self.lod_enabled;
         renderer.shadows = self.shadows;
         renderer.traced_occlusion = self.traced_occlusion.sanitized();
         renderer.frustum_culling = self.frustum_culling;
@@ -673,6 +677,7 @@ pub(super) mod tests {
             auto_exposure_speed: 1.0,
             occlusion_queries_enabled: !defaults.occlusion_queries_enabled,
             gpu_culling_enabled: !defaults.gpu_culling_enabled,
+            lod_enabled: !defaults.lod_enabled,
             shadows: changed_shadows(),
             traced_occlusion: TracedOcclusionSettings {
                 shadows: true,
@@ -753,6 +758,7 @@ pub(super) mod tests {
             auto_exposure_speed,
             occlusion_queries_enabled,
             gpu_culling_enabled,
+            lod_enabled,
             shadows,
             traced_occlusion,
             frustum_culling,
