@@ -59,6 +59,10 @@ pub enum Resource {
     HiddenWay,
     /// `HiddenWay` before the blur.
     HiddenWayRaw,
+    /// The nearest depths by level, half the picture's size first, which the deferred path's reflections walk over.
+    NearestDepths,
+    /// The lit picture before its reflections, level by level blurrier, which they look up.
+    LitLevels,
     /// Luminance histogram bins.
     Histogram,
     /// Adapted exposure value reduced from `Histogram`.
@@ -95,6 +99,7 @@ pub struct TextureDesc {
     pub size: (u32, u32),
     pub format: wgpu::TextureFormat,
     pub sample_count: u32,
+    pub mip_levels: u32,
     pub usage: wgpu::TextureUsages,
 }
 
@@ -109,10 +114,13 @@ impl TextureDesc {
                     .block_copy_size(Some(wgpu::TextureAspect::DepthOnly))
             })
             .unwrap_or(0);
-        u64::from(self.size.0)
-            * u64::from(self.size.1)
-            * u64::from(self.sample_count)
-            * u64::from(texel)
+        let texels: u64 = (0..self.mip_levels)
+            .map(|level| {
+                let side = |side: u32| u64::from((side >> level).max(1));
+                side(self.size.0) * side(self.size.1)
+            })
+            .sum();
+        texels * u64::from(self.sample_count) * u64::from(texel)
     }
 }
 

@@ -68,7 +68,7 @@ RULES = [
      "a comparison with a plane's literal depth"),
     ("common/sky_visibility.slang", defines("sky_all_seen|sky_mean_height|sky_shares|sky_seen"), "the sky's shares"),
     ("common/ambient.slang", defines("ambient_split_sum|analytic_ambient|sky_light|sky_ambient|layered_ambient|share_below_horizon|"
-                                     "bent_normal"),
+                                     "bent_normal|surface_sky"),
      "an ambient term"),
     ("common/limits.slang", declares(r"CASCADE_COUNT|CASCADE_FADE_PERCENT|MAX_PCF_RADIUS"), "a cascade or PCF limit"),
     ("common/limits.slang", declares(r"\w*TILE_SIZE|MAX_LIGHTS_PER_TILE|MAX_PUNCTUAL_LIGHTS"), "a light tile or light count limit"),
@@ -144,6 +144,8 @@ RULES = [
     ("common/box_cull.slang", declares(r"PLANE_TOLERANCE|HI_Z_\w+"), "a culling tolerance"),
     ("common/box_cull.slang", defines(r"box_known|box_outside_plane|hi_z_\w+"), "a box's culling test"),
     ("common/box_cull.slang", r"\bstruct\s+HiZFootprint\b", "a box's footprint in the depth pyramid"),
+    ("common/screen_reflection.slang", declares(r"SSR_\w+"), "a reflection's threshold"),
+    ("common/screen_reflection.slang", defines(r"ssr_\w+"), "a reflection's walk over the picture"),
     ("common/sun_mask.slang", defines("find_sun|sun_masked"), "the IBL bake's sun search or mask"),
     ("common/sun_mask.slang", r"\bstruct\s+SunMask\b", "the IBL bake's sun mask"),
 ]

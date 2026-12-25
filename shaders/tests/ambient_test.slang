@@ -90,4 +90,9 @@ void ambient_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(bent);
     outputs.put(layered_ambient(maps, baked, sky_yaw, ground, volume, grid, float3(1.0, 0.5, -2.0), n, v, albedo, metallic,
         roughness, reflectance, toward, layers, bent));
+    SkyLight lit = surface_sky(maps, baked, sky_yaw, ground, volume, grid, float3(1.0, 0.5, -2.0), n, v, roughness, toward,
+        layers, bent);
+    outputs.put(lit.irradiance);
+    outputs.put(lit.reflection);
+    outputs.put(lit.energy);
 }

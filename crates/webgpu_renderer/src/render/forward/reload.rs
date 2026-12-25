@@ -12,6 +12,7 @@ use crate::context::GpuContext;
 use crate::render::bloom::BloomPipelines;
 use crate::render::fxaa::FxaaPass;
 use crate::render::histogram::HistogramPipelines;
+use crate::render::reflections::ReflectionPipelines;
 use crate::render::ssao::SsaoPipelines;
 use crate::render::temporal::TemporalPipelines;
 use crate::render::tonemap::{TonemapPass, TonemapShaders};
@@ -35,6 +36,8 @@ pub struct ShaderSources<'a> {
     pub fxaa: &'a str,
     pub bloom: &'a str,
     pub ssao: &'a str,
+    /// The pyramids under the deferred path's reflections, which `forward` holds.
+    pub reflection_levels: &'a str,
     pub taa: &'a str,
     pub motion: &'a str,
     pub histogram: &'a str,
@@ -43,7 +46,7 @@ pub struct ShaderSources<'a> {
 
 impl ShaderSources<'static> {
     /// The files under `src/shaders/`, in field order, as a hot reload watches them.
-    pub const FILES: [&'static str; 16] = [
+    pub const FILES: [&'static str; 17] = [
         "forward.wgsl",
         "sky.wgsl",
         "cloud_march.wgsl",
@@ -56,6 +59,7 @@ impl ShaderSources<'static> {
         "fxaa.wgsl",
         "bloom.wgsl",
         "ssao.wgsl",
+        "reflection_levels.wgsl",
         "taa.wgsl",
         "motion.wgsl",
         "histogram.wgsl",
@@ -78,6 +82,7 @@ impl ShaderSources<'static> {
             fxaa: include_str!("../../shaders/fxaa.wgsl"),
             bloom: include_str!("../../shaders/bloom.wgsl"),
             ssao: include_str!("../../shaders/ssao.wgsl"),
+            reflection_levels: include_str!("../../shaders/reflection_levels.wgsl"),
             taa: include_str!("../../shaders/taa.wgsl"),
             motion: include_str!("../../shaders/motion.wgsl"),
             histogram: include_str!("../../shaders/histogram.wgsl"),
@@ -88,8 +93,8 @@ impl ShaderSources<'static> {
 
 impl<'a> ShaderSources<'a> {
     /// The sources of [`ShaderSources::FILES`], read in that order.
-    pub fn from_files(files: &'a [String; 16]) -> Self {
-        let [forward, sky, cloud_march, cloud_noise, fog_volume, traced, trace_resolve, denoise_passes, tonemap, fxaa, bloom, ssao, taa, motion, histogram, depth_resolve] =
+    pub fn from_files(files: &'a [String; 17]) -> Self {
+        let [forward, sky, cloud_march, cloud_noise, fog_volume, traced, trace_resolve, denoise_passes, tonemap, fxaa, bloom, ssao, reflection_levels, taa, motion, histogram, depth_resolve] =
             files.each_ref().map(String::as_str);
         Self {
             forward,
@@ -104,6 +109,7 @@ impl<'a> ShaderSources<'a> {
             fxaa,
             bloom,
             ssao,
+            reflection_levels,
             taa,
             motion,
             histogram,
@@ -139,6 +145,7 @@ struct PostReload {
     tonemap: TonemapShaders,
     bloom: BloomPipelines,
     ssao: SsaoPipelines,
+    reflections: ReflectionPipelines,
     temporal: TemporalPipelines,
     motion: wgpu::RenderPipeline,
     histogram: HistogramPipelines,
@@ -195,7 +202,8 @@ impl ForwardRenderer {
         );
         let sky = sky::create_sky_pipeline(device, &sky_shader, &self.sky.pipeline_layout);
         // Even before deferred first runs: its pipelines are built lazily, outside any error scope.
-        let deferred = self.build_deferred(device, &shader, &sky_shader);
+        let mut deferred = self.build_deferred(device, &shader, &sky_shader);
+        self.build_reflections(device, &shader, &mut deferred);
         // Even with clouds off: a cloud shader that cannot build is refused now, not on the first cloud frame.
         let clouds = CloudPipelines::new(device, sources.cloud_march, sources.cloud_noise);
         let fog = FogPipeline::new(device, sources.fog_volume);
@@ -240,6 +248,7 @@ impl ForwardRenderer {
             tonemap,
             bloom: self.post.bloom.compile(device, sources.bloom),
             ssao: self.post.ssao.compile(device, sources.ssao),
+            reflections: (self.post.reflections).compile(device, sources.reflection_levels),
             temporal: self.post.temporal.compile(device, sources.taa),
             motion: self.post.motion.compile(device, sources.motion),
             histogram: self.post.histogram.compile(device, sources.histogram),
@@ -274,6 +283,7 @@ impl ForwardRenderer {
         self.tonemap_shaders = post.tonemap;
         self.post.bloom.replace_pipelines(post.bloom);
         self.post.ssao.replace_pipelines(post.ssao);
+        self.post.reflections.replace_pipelines(post.reflections);
         self.post.temporal.replace_pipelines(post.temporal);
         self.post.motion.replace_pipeline(post.motion);
         self.post.histogram.replace_pipelines(post.histogram);

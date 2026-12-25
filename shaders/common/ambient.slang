@@ -118,10 +118,10 @@ float3 sky_ambient<M : IAmbientMaps>(M maps, bool baked, float sky_yaw, float3 g
         sky_all_seen());
 }
 
-// sky_ambient of a surface and what lies on it, its diffuse light looked up about `bent`.
-float3 layered_ambient<M : IAmbientMaps, V : ISkyVisibility>(M maps, bool baked, float sky_yaw, float3 ground, V volume,
-    SkyVisibilityGrid grid, float3 position, float3 n, float3 v, float3 albedo, float metallic, float roughness,
-    float4 reflectance, float2 energy, SurfaceLayers layers, float3 bent)
+// sky_light on a surface at `position`, as far as the volume lets it through, the diffuse light about `bent`.
+SkyLight surface_sky<M : IAmbientMaps, V : ISkyVisibility>(M maps, bool baked, float sky_yaw, float3 ground, V volume,
+    SkyVisibilityGrid grid, float3 position, float3 n, float3 v, float roughness, float2 energy, SurfaceLayers layers,
+    float3 bent)
 {
     SkySeen seen = sky_seen(volume, grid, position, n, v, roughness);
     float3 mirror = n;
@@ -135,13 +135,22 @@ float3 layered_ambient<M : IAmbientMaps, V : ISkyVisibility>(M maps, bool baked,
     // The baked table knows the round lobe alone.
     if (layers.anisotropy > 0.0)
         sky.energy = energy;
+    return sky;
+}
+
+// sky_ambient of a surface and what lies on it, its diffuse light looked up about `bent`.
+float3 layered_ambient<M : IAmbientMaps, V : ISkyVisibility>(M maps, bool baked, float sky_yaw, float3 ground, V volume,
+    SkyVisibilityGrid grid, float3 position, float3 n, float3 v, float3 albedo, float metallic, float roughness,
+    float4 reflectance, float2 energy, SurfaceLayers layers, float3 bent)
+{
+    SkyLight sky = surface_sky(maps, baked, sky_yaw, ground, volume, grid, position, n, v, roughness, energy, layers, bent);
     float3 below = ambient_split_sum(sky.irradiance, sky.reflection, albedo, metallic, reflectance, sky.energy);
     // The fibres' lobe is wide, so they take the light from all around.
     if (has_sheen(layers))
         below = below * sheen_transmission(layers) + sheen_albedo(layers) * sky.irradiance;
     if (layers.coat <= 0.0)
         return below;
-    seen = sky_seen(volume, grid, position, layers.coat_normal, v, layers.coat_roughness);
+    SkySeen seen = sky_seen(volume, grid, position, layers.coat_normal, v, layers.coat_roughness);
     float3 coat = sky_ambient(maps, baked, sky_yaw, ground, layers.coat_normal, v, float3(0.0), 0.0, layers.coat_roughness,
         PLAIN_DIELECTRIC, layers.coat_energy, seen);
     return below * coat_transmission(layers) + coat * layers.coat;

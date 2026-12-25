@@ -59,17 +59,26 @@ def evaluate_layered_brdf(i: Values) -> dict[str, list[float]]:
     }
 
 
-def ambient_layers(i: Values, s: sm.Surface, bent: sm.Vec | None = None) -> sm.Vec:
-    """layered_ambient over ambient_test.slang's EchoMaps, SlopedVolume and grid."""
-    layers, energy = la.layers_toward(layers_of(i), s.n, s.v, s.roughness)
-
+def echoed_sky(i: Values) -> la.SkyLight:
+    """The sky of ambient_test.slang's EchoMaps, SlopedVolume and grid."""
     def sky(of: sm.Surface, energy: sm.Vec, mirror: sm.Vec, about: sm.Vec) -> tuple[sm.Vec, sm.Vec, sm.Vec]:
         around, aside = (sv.cube_seen(sm.Vec(*i["volume"]), sm.Vec(1.0, 0.5, -2.0), n, of.v, of.roughness) for n in (of.n, mirror))
         seen = (around[0], aside[1])
         return sl.sky_light(of, sm.reflect(-of.v, mirror), word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]),
                             energy, seen, about)
 
-    return la.layered_ambient(s, energy, layers, sky, bent)
+    return sky
+
+
+def ambient_layers(i: Values, s: sm.Surface, bent: sm.Vec | None = None) -> sm.Vec:
+    layers, energy = la.layers_toward(layers_of(i), s.n, s.v, s.roughness)
+    return la.layered_ambient(s, energy, layers, echoed_sky(i), bent)
+
+
+def ambient_light(i: Values, s: sm.Surface, bent: sm.Vec) -> tuple[sm.Vec, sm.Vec, sm.Vec]:
+    """surface_sky's irradiance, reflection and energy over the same sky."""
+    layers, energy = la.layers_toward(layers_of(i), s.n, s.v, s.roughness)
+    return la.surface_sky(s, energy, layers, echoed_sky(i), bent)
 
 
 def ambient_cases(lit: list[float]) -> list[tuple[str, Values]]:
@@ -233,9 +242,13 @@ MODULES = [
 
 def bent_light(i: Values, s: sm.Surface) -> dict[str, list[float]]:
     bent = la.bent_normal(s.n, sm.vec3(i["way"]))
+    irradiance, reflection, kept = ambient_light(i, s, bent)
     return {
         "bent_normal": flat(bent),
         "layered_ambient.bent": flat(ambient_layers(i, s, bent)),
+        "surface_sky.irradiance": flat(irradiance),
+        "surface_sky.reflection": flat(reflection),
+        "surface_sky.energy": flat(kept),
     }
 
 

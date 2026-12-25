@@ -282,3 +282,44 @@ fn bent_normals_bring_the_diffuse_light_closer_to_the_path_tracer() {
     }
     assert!(strayed.is_empty(), "{strayed:#?}");
 }
+
+/// The furnished courtyard's floor in steel and varnish comes closer to the path tracer with the picture in it. A mirror in
+/// a mirror may stray a little: the picture has the light the second one sends to the eye, not to the first.
+#[test]
+fn reflections_bring_a_smooth_floor_closer_to_the_path_tracer() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let mut strayed = Vec::new();
+    for (name, roughness, metallic, everywhere) in [
+        ("a mirror", 0.05, 1.0, false),
+        ("brushed steel", 0.3, 1.0, false),
+        ("varnish", 0.1, 0.0, false),
+        ("steel all around", 0.2, 1.0, true),
+    ] {
+        let mut scene = furnished(roughness, metallic);
+        if !everywhere {
+            for primitive in scene.primitives.iter_mut().skip(1) {
+                primitive.material.roughness_factor = 1.0;
+                primitive.material.metallic_factor = 0.0;
+            }
+        }
+        beside_the_path_tracer(&gpu, &scene, |view, renderer, camera, traced| {
+            let mut off = |reflections| {
+                renderer.reflections.enabled = reflections;
+                let found = radiance(renderer, &gpu, camera);
+                (rms(&found, traced), mean(&found) - mean(traced))
+            };
+            let (without, with) = (off(false), off(true));
+            let case = format!(
+                "{name}, view {view}: off (rms, mean) {without:.5?}, with reflections {with:.5?}"
+            );
+            eprintln!("{case}, traced {:.4}", mean(traced));
+            let most = if everywhere { 1.1 } else { 1.0 };
+            if with.0 >= without.0 * most {
+                strayed.push(case);
+            }
+        });
+    }
+    assert!(strayed.is_empty(), "{strayed:#?}");
+}

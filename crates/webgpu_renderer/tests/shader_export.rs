@@ -14,6 +14,10 @@ const SHADERS: &[(&str, &str)] = &[
     ),
     ("bloom", include_str!("../src/shaders/bloom.wgsl")),
     ("ssao", include_str!("../src/shaders/ssao.wgsl")),
+    (
+        "reflection_levels",
+        include_str!("../src/shaders/reflection_levels.wgsl"),
+    ),
     ("taa", include_str!("../src/shaders/taa.wgsl")),
     ("motion", include_str!("../src/shaders/motion.wgsl")),
     ("ibl", include_str!("../src/shaders/ibl.wgsl")),
@@ -272,6 +276,7 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
         &[
             "vs_main",
             "fs_main",
+            "fs_reflections",
             "vs_shadow_masked",
             "fs_shadow_masked",
             "vs_shadow",
@@ -291,6 +296,16 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
             "fs_blur",
             "fs_ssao_bent",
             "fs_blur_bent",
+        ],
+    ),
+    (
+        "reflection_levels",
+        &[
+            "vs_main",
+            "fs_nearest_first",
+            "fs_nearest",
+            "fs_lit_first",
+            "fs_lit",
         ],
     ),
     ("taa", &["vs_main", "fs_main", "fs_clouds"]),

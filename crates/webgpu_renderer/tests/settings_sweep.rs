@@ -11,6 +11,7 @@ use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_webgpu_renderer::render::clouds::CloudSettings;
 use kataglyphis_webgpu_renderer::render::forward::RasterPath;
 use kataglyphis_webgpu_renderer::render::fxaa::FxaaMode;
+use kataglyphis_webgpu_renderer::render::reflections::ReflectionSettings;
 use kataglyphis_webgpu_renderer::render::shadow_settings::ShadowSettings;
 use kataglyphis_webgpu_renderer::render::tracer::{RenderMode, TraceSettings};
 use kataglyphis_webgpu_renderer::scene::{CpuLight, CpuLightKind};
@@ -157,6 +158,10 @@ fn corner() -> RendererSettings {
         },
         raster_path: RasterPath::Deferred,
         bent_normals: true,
+        reflections: ReflectionSettings {
+            enabled: true,
+            roughness: 1.0,
+        },
         fxaa: FxaaMode::Always,
         trace: TraceSettings {
             samples_per_pixel: 64,
@@ -210,6 +215,10 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
         ssao_strength: rng.unit(),
         ssao_radius: 0.1 + rng.unit() * 4.9,
         bent_normals: rng.pick(&[false, true]),
+        reflections: ReflectionSettings {
+            enabled: rng.pick(&[false, true]),
+            roughness: rng.unit(),
+        },
         sun_angular_size: rng.pick(&[0.0, 0.53, 3.0, 10.0]),
         exposure_ev: rng.unit() * 4.0 - 2.0,
         auto_exposure: rng.pick(&[false, true]),

@@ -13,6 +13,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-25, screen-space reflections)
+
+- **Smooth surfaces can mirror what the picture shows** on the deferred path (`ForwardRenderer::reflections`, the Renderer
+  tab's Reflections and Mirror roughness rows, `headless_render --reflections`). A ray walks over a pyramid of the nearest
+  depths. What it meets takes the place of the sky's reflection, blurred as the roughness spreads it.
+- Off by default. Against the path tracer the error (rms) of a courtyard falls by 9 to 15 % with a steel floor and by 1 %
+  with a varnished one. Where every surface is steel it falls by 8 % in one view and grows by 4 % in another: the picture
+  holds the light a second mirror sends to the eye, not to the first.
+- `common/screen_reflection.slang` holds the walk for both renderers, with vectors. The timer names it `Reflections`.
+
 ### Added (2026-12-25, bent normals)
 
 - **SSAO can also find where the sky is open** (`ForwardRenderer::bent_normals`, the Renderer tab's Bent normals row,

@@ -275,6 +275,27 @@ fn save_hdr(ui: &mut Ui, cx: &EditorContext<'_>) -> bool {
     .clicked()
 }
 
+/// The deferred path's own: the forward path keeps no picture of its surfaces that a mirror could ask.
+fn reflections(ui: &mut Ui, settings: &mut RendererSettings) {
+    enabled_ui(ui, settings.raster_path == RasterPath::Deferred, |ui| {
+        property_row(
+            ui,
+            "Reflections",
+            Some("Smooth surfaces mirror what the picture shows, on the deferred path; the sky fills the rest"),
+            |ui| toggle(ui, &mut settings.reflections.enabled),
+        );
+        enabled_ui(ui, settings.reflections.enabled, |ui| {
+            let roughness = &mut settings.reflections.roughness;
+            property_row(
+                ui,
+                "Mirror roughness",
+                Some("Surfaces rougher than this mirror the sky alone"),
+                |ui| ui.add(FillSlider::new(roughness, 0.05..=1.0).decimals(2)),
+            );
+        });
+    });
+}
+
 /// `adapted` is the EV auto exposure settled on, once a frame came back with it.
 fn exposure(ui: &mut Ui, settings: &mut RendererSettings, adapted: Option<f32>) {
     let auto = settings.auto_exposure;
@@ -342,6 +363,7 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             |ui| toggle(ui, &mut settings.bent_normals),
         );
     });
+    reflections(ui, settings);
     exposure(ui, settings, cx.stats.adapted_ev);
     let mut tonemapper = Tonemapper::ALL
         .iter()

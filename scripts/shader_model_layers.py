@@ -154,19 +154,21 @@ def bent_normal(n: Vec, way: Vec) -> Vec:
     return sm.normalize(left + n * lift)
 
 
-def layered_ambient(s: Surface, energy: Vec, layers: Layers, sky: SkyLight, bent: Vec | None = None) -> Vec:
+def surface_sky(s: Surface, energy: Vec, layers: Layers, sky: SkyLight, bent: Vec) -> tuple[Vec, Vec, Vec]:
     """ambient.slang's, over `sky`: the irradiance about a way, reflection and energy of a surface and its mirror's normal."""
+    if layers.anisotropy.v > 0.0:
+        mirror = an.stretched_mirror_normal(s.n, s.v, layers.stretch, s.roughness, layers.anisotropy)
+        return (*sky(s, energy, mirror, bent)[:2], energy)
+    return sky(s, energy, s.n, bent)
+
+
+def layered_ambient(s: Surface, energy: Vec, layers: Layers, sky: SkyLight, bent: Vec | None = None) -> Vec:
     bent = bent or s.n
 
     def lit(of: Surface, light: tuple[Vec, Vec, Vec]) -> Vec:
         return sm.ambient_split_sum(light[0], light[1], of.albedo, of.metallic, of.reflectance, light[2])
 
-    if layers.anisotropy.v > 0.0:
-        mirror = an.stretched_mirror_normal(s.n, s.v, layers.stretch, s.roughness, layers.anisotropy)
-        light = (*sky(s, energy, mirror, bent)[:2], energy)
-    else:
-        mirror = s.n
-        light = sky(s, energy, s.n, bent)
+    light = surface_sky(s, energy, layers, sky, bent)
     base = lit(s, light)
     if has_sheen(layers):
         base = base * sheen_transmission(layers) + sheen_albedo(layers) * light[0]

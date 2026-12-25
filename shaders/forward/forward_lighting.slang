@@ -1,4 +1,5 @@
 import ambient;
+import brdf;
 import cascade_visibility;
 import cloud_shadow;
 __exported import debug_view;
@@ -228,16 +229,43 @@ float3 frame_bent_normal(float4 fragCoord, float3 n, bool blended)
     return bent_normal(n, way * saturate(frame.ambient_occlusion.x));
 }
 
+// What this frame leaves of the sky's light at a surface.
+float frame_sky_share(SurfacePoint s, float4 fragCoord, bool blended)
+{
+    return frame.light_dir_ambient.w * s.occlusion * frame_occlusion(fragCoord, blended) * frame_cloud_ambient(s.position, s.n);
+}
+
 // The ambient term from the baked environment, or from the analytic sky and the surface's energy without one.
 float3 ibl_ambient(SurfacePoint s, float3 v, float4 reflectance, float2 surfaceEnergy, float4 fragCoord, bool blended)
 {
     ForwardAmbientMaps maps;
     ForwardSkyVisibility volume;
-    float screenOcclusion = frame_occlusion(fragCoord, blended);
     float3 ambient = layered_ambient(maps, iblParams.enabled_maxmip_intensity.x > 0.5, iblParams.enabled_maxmip_intensity.w,
         iblParams.ground.rgb, volume, iblParams.seen, s.position, s.n, v, s.albedo, s.metallic, s.roughness, reflectance,
         surfaceEnergy, s.layers, frame_bent_normal(fragCoord, s.n, blended));
-    return frame.light_dir_ambient.w * s.occlusion * screenOcclusion * frame_cloud_ambient(s.position, s.n) * ambient;
+    return frame_sky_share(s, fragCoord, blended) * ambient;
+}
+
+// What a surface without layers mirrors of the light it stands in: the sky's part of it, and how much of any other.
+struct MirroredSky
+{
+    float3 light;
+    float3 albedo;
+};
+
+// The specular half of ibl_ambient, to the last factor.
+MirroredSky mirrored_sky(SurfacePoint s, float3 v, float4 fragCoord)
+{
+    ForwardAmbientMaps maps;
+    ForwardSkyVisibility volume;
+    SurfaceLayers layers = no_layers();
+    float2 energy = layers_toward(layers, s.n, v, s.roughness);
+    SkyLight light = surface_sky(maps, iblParams.enabled_maxmip_intensity.x > 0.5, iblParams.enabled_maxmip_intensity.w,
+        iblParams.ground.rgb, volume, iblParams.seen, s.position, s.n, v, s.roughness, energy, layers, s.n);
+    MirroredSky mirrored;
+    mirrored.albedo = specular_albedo(light.energy, surface_reflectance(s.albedo, s.metallic, s.dielectric));
+    mirrored.light = frame_sky_share(s, fragCoord, false) * light.reflection * mirrored.albedo;
+    return mirrored;
 }
 
 // The lit HDR colour of `s`; fragCoord picks its light tile and, with its depth, its SSAO, which a BLEND surface ignores.

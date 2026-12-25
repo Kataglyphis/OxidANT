@@ -21,6 +21,7 @@ fn maximal(mode: RenderMode, path: RasterPath) -> FrameConfig {
         bloom: true,
         ssao: true,
         bent: true,
+        reflections: true,
         exposure: true,
         histogram: true,
         occlusion: true,
@@ -55,7 +56,7 @@ fn every_config() -> Vec<FrameConfig> {
     for mode in RenderMode::ALL {
         for path in RasterPath::ALL {
             for &cloud in &clouds {
-                for flags in 0u16..512 {
+                for flags in 0u16..1024 {
                     let bit = |n: u16| flags & (1 << n) != 0;
                     configs.push(FrameConfig {
                         size: (640, 360),
@@ -78,6 +79,7 @@ fn every_config() -> Vec<FrameConfig> {
                         fog: bit(6),
                         motion: bit(7),
                         bent: bit(8),
+                        reflections: bit(9),
                     });
                 }
             }
@@ -173,6 +175,7 @@ fn each_frame_times_the_passes_its_timings_report_and_no_others() {
             mode,
             path,
             temporal: config.temporal,
+            reflections: config.reflections,
             fxaa: true,
             fog: config.fog,
             lit: true,
@@ -208,6 +211,7 @@ fn a_debug_views_frame_draws_the_scene_and_only_encodes_it() {
             histogram: false,
             temporal: false,
             motion: false,
+            reflections: false,
             fxaa: false,
             ..maximal(RenderMode::Raster, path)
         };
@@ -217,15 +221,17 @@ fn a_debug_views_frame_draws_the_scene_and_only_encodes_it() {
             mode: RenderMode::Raster,
             path,
             temporal: false,
+            reflections: false,
             fxaa: false,
             fog: false,
             lit: false,
         };
         let recorded = plan(&config).expect("compiles").passes;
         for timed in TimedPass::ALL {
-            let shadows = timed == TimedPass::PunctualShadows;
+            // Their rows draw them only with a light or a mirror to draw for.
+            let optional = matches!(timed, TimedPass::PunctualShadows | TimedPass::Reflections);
             assert!(
-                shadows || times(&recorded, timed) == records(timed, kind),
+                optional || times(&recorded, timed) == records(timed, kind),
                 "{path:?}: {timed:?}"
             );
         }
@@ -350,6 +356,29 @@ fn the_post_chain_allocates_only_the_targets_of_its_running_rows() {
     }
 }
 
+/// The pyramids belong to the deferred path's reflections, and a level of them is half the one before it.
+#[test]
+fn only_a_deferred_frame_with_reflections_allocates_their_pyramids() {
+    for config in every_config() {
+        let graph = plan(&config).expect("compiles").graph;
+        let deferred = !config.mode.is_traced() && config.path == RasterPath::Deferred;
+        for pyramid in [NearestDepths, LitLevels] {
+            let backed = graph.slot(pyramid).is_some();
+            assert_eq!(backed, deferred && config.reflections, "{config:?}");
+        }
+    }
+    let size = (64, 36);
+    let of = |resource| {
+        let targets = transient_targets((size, size, size), OUTPUT);
+        let found = targets.into_iter().find(|(r, _)| *r == resource);
+        found.expect("declared").1
+    };
+    // 32x18, 16x9, 8x4, 4x2, 2x1 and 1x1 texels of four bytes; the picture's seven levels of eight.
+    let depths = 576 + 144 + 32 + 8 + 2 + 1;
+    assert_eq!(of(NearestDepths).bytes(), 4 * depths);
+    assert_eq!(of(LitLevels).bytes(), 8 * (2304 + depths));
+}
+
 #[test]
 fn bloom_takes_the_half_resolution_cloud_march_when_the_sizes_agree() {
     let mut config = maximal(RenderMode::Raster, RasterPath::Deferred);
@@ -408,7 +437,7 @@ fn a_deferred_frame_with_clouds_and_post_holds_two_fifths_of_the_old_target_memo
         let mut config = maximal(RenderMode::Raster, RasterPath::Deferred);
         config.temporal = false;
         // They came later.
-        config.bent = false;
+        (config.bent, config.reflections) = (false, false);
         config.clouds = Some(CloudShape {
             half,
             noise: false,

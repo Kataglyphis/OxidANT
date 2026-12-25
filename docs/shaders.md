@@ -339,6 +339,22 @@ looked up about, on both raster paths; SSAO's factor scales it as before. The mi
 about the open and the hidden way followed cast rays far better there, but strayed further from the path tracer on polished
 steel, because what stands before a mirror is not black. Without bent normals the second target is not allocated.
 
+`shaders/common/screen_reflection.slang` lets a surface mirror the picture itself, on the deferred path
+(`ForwardRenderer::reflections`, off by default). `reflection_levels.slang` first halves the depths level by level and
+keeps the nearest of each four. That is the other pyramid than `box_cull.slang`'s, which keeps the farthest: a box is
+hidden behind the farthest depth, but a ray may pass only before the nearest. `ssr_ray` projects the mirrored ray, which
+is a straight line in pixels and in depth. `ssr_march` walks it over the largest texels it passes before, and down to the
+pixel whose surface it meets, in 96 steps at most. What the picture shows is taken to be 3 % of its distance thick, as the
+depth holds its front alone. A ray behind more than that goes on. `ssr_rise` keeps a mirror from meeting itself.
+
+What the ray meets is looked up in this frame's lit picture, before the sky, the blended geometry and the layered
+materials are drawn. Its levels blur as the lobe widens with the distance (`ssr_level`). `fs_reflections` then takes the
+sky's reflection out of the pixel, as `mirrored_sky` puts it in, and adds the picture's by the same factors, so no light
+counts twice. The hit's share does both. It falls to nothing over the last tenth of the picture before an edge, where the
+met side turns away from the mirror, and over the last quarter of the roughness limit. Where the share is 0 the pixel stays
+the sky's. A surface under layers mirrors the sky alone, and so does everything on the forward path, whose prepass keeps
+no normals and no materials.
+
 `shaders/common/path_integrator.slang` is both path tracers: `trace_path<S : ITracedScene>` walks a path
 over the renderer's scene (its closest hit, its shadow rays, its drawn sky and bounce sky, its sun,
 punctual lights and furnace), with `next_event`, `sun_sample` and `punctual_sample` shared with the
@@ -524,7 +540,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `debug_view`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display`, `box_cull`, `layered_brdf`, `layered_bounce`, `sheen`, `anisotropy` and `thin_lens` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `debug_view`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display`, `box_cull`, `screen_reflection`, `layered_brdf`, `layered_bounce`, `sheen`, `anisotropy` and `thin_lens` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

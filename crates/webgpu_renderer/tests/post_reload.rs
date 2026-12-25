@@ -37,8 +37,8 @@ fn edited(source: &str, old: &str, new: &str) -> String {
     edited
 }
 
-/// The eight post sources, each with an entry point its pass builds renamed away.
-fn without_entry_points() -> [(&'static str, String); 8] {
+/// The nine post sources, each with an entry point its pass builds renamed away.
+fn without_entry_points() -> [(&'static str, String); 9] {
     let shipped = ShaderSources::shipped();
     [
         (
@@ -51,6 +51,10 @@ fn without_entry_points() -> [(&'static str, String); 8] {
             edited(shipped.bloom, "fn fs_brightpass(", "fn fs_gone("),
         ),
         ("ssao", edited(shipped.ssao, "fn fs_ssao(", "fn fs_gone(")),
+        (
+            "reflection_levels",
+            edited(shipped.reflection_levels, "fn fs_nearest(", "fn fs_gone("),
+        ),
         ("taa", edited(shipped.taa, "fn fs_clouds(", "fn fs_gone(")),
         (
             "motion",
@@ -75,6 +79,7 @@ fn with_source<'a>(name: &str, wgsl: &'a str) -> ShaderSources<'a> {
         "fxaa" => &mut sources.fxaa,
         "bloom" => &mut sources.bloom,
         "ssao" => &mut sources.ssao,
+        "reflection_levels" => &mut sources.reflection_levels,
         "taa" => &mut sources.taa,
         "motion" => &mut sources.motion,
         "histogram" => &mut sources.histogram,

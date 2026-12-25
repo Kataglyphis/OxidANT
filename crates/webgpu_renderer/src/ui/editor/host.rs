@@ -21,6 +21,7 @@ use crate::render::gpu_timing::TimedPass;
 use crate::render::model_transform::ModelTransform;
 use crate::render::playback::Playback;
 use crate::render::quality::{QualityKnobs, QualityPreset};
+use crate::render::reflections::ReflectionSettings;
 use crate::render::render_scale::RenderScale;
 use crate::render::shadow_settings::ShadowSettings;
 use crate::render::tonemap::Tonemapper;
@@ -44,6 +45,7 @@ pub struct RendererSettings {
     pub ssao_strength: f32,
     pub ssao_radius: f32,
     pub bent_normals: bool,
+    pub reflections: ReflectionSettings,
     pub exposure_ev: f32,
     pub auto_exposure: bool,
     pub auto_exposure_speed: f32,
@@ -89,6 +91,7 @@ impl Default for RendererSettings {
             ssao_strength: 0.7,
             ssao_radius: 0.6,
             bent_normals: false,
+            reflections: ReflectionSettings::default(),
             exposure_ev: 0.0,
             auto_exposure: false,
             auto_exposure_speed: 3.0,
@@ -131,6 +134,7 @@ impl RendererSettings {
             ssao_strength: renderer.ssao_strength,
             ssao_radius: renderer.ssao_radius,
             bent_normals: renderer.bent_normals,
+            reflections: renderer.reflections,
             exposure_ev: renderer.exposure_ev,
             auto_exposure: renderer.auto_exposure,
             auto_exposure_speed: renderer.auto_exposure_speed,
@@ -170,6 +174,7 @@ impl RendererSettings {
         renderer.ssao_strength = self.ssao_strength;
         renderer.ssao_radius = self.ssao_radius;
         renderer.bent_normals = self.bent_normals;
+        renderer.reflections = self.reflections;
         renderer.exposure_ev = self.exposure_ev;
         renderer.auto_exposure = self.auto_exposure;
         renderer.auto_exposure_speed = self.auto_exposure_speed;
@@ -608,6 +613,10 @@ mod tests {
             ssao_strength: 0.1,
             ssao_radius: 2.5,
             bent_normals: !defaults.bent_normals,
+            reflections: ReflectionSettings {
+                enabled: true,
+                roughness: 0.9,
+            },
             exposure_ev: 1.5,
             auto_exposure: !defaults.auto_exposure,
             auto_exposure_speed: 1.0,
@@ -682,6 +691,7 @@ mod tests {
             ssao_strength,
             ssao_radius,
             bent_normals,
+            reflections,
             exposure_ev,
             auto_exposure,
             auto_exposure_speed,

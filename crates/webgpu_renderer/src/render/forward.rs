@@ -49,6 +49,7 @@ use crate::render::ibl::{BrdfLut, EquirectImage, IblEnvironment};
 pub use crate::render::lights::MAX_PUNCTUAL_LIGHTS;
 use crate::render::model_transform::ModelTransform;
 use crate::render::playback::Playback;
+use crate::render::reflections::ReflectionSettings;
 use crate::render::render_scale::RenderScale;
 use crate::render::shadow_settings::ShadowSettings;
 use crate::render::texture::create_2d_texture;
@@ -159,6 +160,8 @@ pub struct ForwardRenderer {
     pub ssao_radius: f32,
     /// Light comes from where SSAO finds the sky open, by its mean way and a cone about it, in place of the normal.
     pub bent_normals: bool,
+    /// The deferred path's surfaces mirror what the picture shows in place of the sky.
+    pub reflections: ReflectionSettings,
     /// Exposure in EV stops (0 = neutral).
     pub exposure_ev: f32,
     /// Drive exposure from the scene histogram instead of `exposure_ev`.
@@ -241,8 +244,6 @@ impl ForwardRenderer {
         let punctual_shadow = PunctualShadowResources::new(device, &shadow.view_layout);
         let lights = LightResources::new(device, &punctual_shadow.view);
         let main = MainPipelines::new(device, shader, &ibl.layout, &frame.layout, &lights.layout);
-        let targets = RenderTargets::new(width, height);
-        let depth_resolve = DepthResolve::new(device);
         let post = PostChain::new(gpu);
         Self {
             main,
@@ -254,8 +255,8 @@ impl ForwardRenderer {
             ibl,
             sky_visibility_grid,
             materials: MaterialDefaults::new(gpu),
-            targets,
-            depth_resolve,
+            targets: RenderTargets::new(width, height),
+            depth_resolve: DepthResolve::new(device),
             post,
             temporal_state: TemporalState::default(),
             cloud_pass: CloudPass::new(device),
@@ -277,6 +278,7 @@ impl ForwardRenderer {
             ssao_strength: 0.7,
             ssao_radius: 0.6,
             bent_normals: false,
+            reflections: ReflectionSettings::default(),
             exposure_ev: 0.0,
             auto_exposure: false,
             auto_exposure_speed: 3.0,

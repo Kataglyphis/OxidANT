@@ -121,6 +121,14 @@
     },
     {
       "file": "forward/forward.slang",
+      "entry": "fs_reflections",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "forward/forward.slang",
       "entry": "vs_wire",
       "stage": "vertex",
       "targets": [
@@ -245,6 +253,47 @@
     {
       "file": "ssao/ssao.slang",
       "entry": "fs_blur_bent",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "_comment": "The nearest depths and the blurred lit picture that forward.slang's fs_reflections marches over (WGSL emit).",
+      "file": "reflection_levels/reflection_levels.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "reflection_levels/reflection_levels.slang",
+      "entry": "fs_nearest_first",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "reflection_levels/reflection_levels.slang",
+      "entry": "fs_nearest",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "reflection_levels/reflection_levels.slang",
+      "entry": "fs_lit_first",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "reflection_levels/reflection_levels.slang",
+      "entry": "fs_lit",
       "stage": "fragment",
       "targets": [
         "wgsl"
@@ -756,6 +805,15 @@
       ]
     },
     {
+      "file": "tests/screen_reflection_test.slang",
+      "entry": "screen_reflection_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/sky_visibility_test.slang",
       "entry": "sky_visibility_test_main",
       "stage": "compute",
@@ -1048,6 +1106,11 @@
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {
+      "src": "reflection_levels/reflection_levels.slang",
+      "out": "reflection_levels.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
       "src": "taa/taa.slang",
       "out": "taa.wgsl",
       "dst": "crates/webgpu_renderer/src/shaders"
@@ -1250,6 +1313,11 @@
     {
       "src": "tests/box_cull_test.slang",
       "out": "box_cull_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/screen_reflection_test.slang",
+      "out": "screen_reflection_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

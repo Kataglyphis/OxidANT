@@ -30,6 +30,9 @@ pub enum TimedPass {
     GBuffer,
     /// The deferred path's full-screen lighting, then its sky and blended geometry in the same pass.
     DeferredLighting,
+    /// The deferred path's reflections, only with them on: the two pyramids, the pass that walks them, and the next
+    /// one, which draws the sky and the blended geometry in `DeferredLighting`'s stead.
+    Reflections,
     /// The ray-traced mode's kernel, every tile in one compute pass, then the resolve into the HDR target with the
     /// sky where the rays missed; it replaces the shadow and forward passes.
     RayTrace,
@@ -58,7 +61,7 @@ pub enum TimedPass {
 impl TimedPass {
     /// Every pass in record order, `Main` before the scopes it spans: a raster frame's skip the traced passes, a
     /// traced frame's skip shadows to SSAO. Iteration order is the reporting order.
-    pub const ALL: [TimedPass; 20] = [
+    pub const ALL: [TimedPass; 21] = [
         TimedPass::DrawCull,
         TimedPass::ShadowCascades,
         TimedPass::PunctualShadows,
@@ -69,6 +72,7 @@ impl TimedPass {
         TimedPass::Ssao,
         TimedPass::Forward,
         TimedPass::DeferredLighting,
+        TimedPass::Reflections,
         TimedPass::RayTrace,
         TimedPass::PathTrace,
         TimedPass::OcclusionCull,
@@ -98,6 +102,7 @@ impl TimedPass {
             TimedPass::Tonemap => "Tonemap",
             TimedPass::GBuffer => "GBuffer",
             TimedPass::DeferredLighting => "DeferredLighting",
+            TimedPass::Reflections => "Reflections",
             TimedPass::Clouds => "Clouds",
             TimedPass::Temporal => "Temporal",
             TimedPass::RayTrace => "RayTrace",
@@ -125,6 +130,7 @@ impl TimedPass {
             TimedPass::Tonemap => "Tonemap",
             TimedPass::GBuffer => "  G-buffer",
             TimedPass::DeferredLighting => "  Lighting + sky",
+            TimedPass::Reflections => "  Reflections + sky",
             TimedPass::Clouds => "Clouds",
             TimedPass::Temporal => "Temporal AA",
             TimedPass::RayTrace => "  Ray trace + sky",
@@ -142,6 +148,7 @@ impl TimedPass {
             | TimedPass::Ssao
             | TimedPass::DeferredLighting
             | TimedPass::RayTrace
+            | TimedPass::Reflections
             | TimedPass::PathTrace => Some(TimedPass::Main),
             _ => None,
         }
@@ -174,6 +181,7 @@ impl TimedPass {
             TimedPass::CloudShadow => 17,
             TimedPass::Temporal => 18,
             TimedPass::FogVolume => 19,
+            TimedPass::Reflections => 20,
         }
     }
 }

@@ -15,6 +15,7 @@
 //! - `--fog DENSITY`: height fog that hides this share of what stands a scene's size away;
 //! - `--sun X,Y,Z --sun-size DEG`: the direction towards the Sun and how wide it looks;
 //! - `--plain-post`: bloom, SSAO, dither and FXAA off and a fixed exposure of 0 EV;
+//! - `--reflections`: with `--mode deferred`, smooth surfaces mirror the picture;
 //! - `--bent-normals`: SSAO also turns the sky's light to where it is open;
 //! - `--mode forward|deferred|raytraced|pathtraced`: how the scene is drawn, forward by default;
 //! - `--samples N --bounces N`: a path-traced pixel's paths, over as many frames as they take, and their longest length;
@@ -85,6 +86,7 @@ struct Options {
     sun_size: Option<f32>,
     plain_post: bool,
     bent_normals: bool,
+    reflections: bool,
     mode: Mode,
     samples: Option<u32>,
     bounces: Option<u32>,
@@ -160,6 +162,7 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> anyhow::Result<Optio
             "--sun-size" => options.sun_size = Some(number("--sun-size", args.next())?),
             "--plain-post" => options.plain_post = true,
             "--bent-normals" => options.bent_normals = true,
+            "--reflections" => options.reflections = true,
             "--mode" => options.mode = Mode::parse(&args.next().unwrap_or_default())?,
             "--samples" => options.samples = Some(count("--samples", args.next())?),
             "--bounces" => options.bounces = Some(count("--bounces", args.next())?),
@@ -243,6 +246,7 @@ fn apply_look(
     renderer.temporal = options.temporal.is_some();
     renderer.debug_view = options.debug_view;
     renderer.bent_normals |= options.bent_normals;
+    renderer.reflections.enabled |= options.reflections;
     if options.plain_post {
         renderer.bloom_strength = 0.0;
         renderer.ssao_strength = 0.0;
@@ -422,6 +426,7 @@ mod tests {
         assert_eq!(parse(&[]).unwrap().mode, Mode::Forward);
         assert_eq!(parse(&["--temporal", "64"]).unwrap().temporal, Some(64));
         assert!(parse(&["--bent-normals"]).unwrap().bent_normals);
+        assert!(parse(&["--reflections"]).unwrap().reflections);
         assert!(parse(&["--denoise"]).unwrap().denoise && !parse(&[]).unwrap().denoise);
         for bad in [["--mode", "raster"], ["--samples", "0"], ["--bounces", "x"]] {
             assert!(parse(&bad).is_err(), "{bad:?} parsed");

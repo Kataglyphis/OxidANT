@@ -33,6 +33,7 @@ import shader_vectors_lighting
 import shader_vectors_path
 import shader_vectors_pose
 import shader_vectors_post
+import shader_vectors_screen_reflection
 import shader_vectors_shadow
 import shader_vectors_sheen
 import shader_vectors_sky_view
@@ -754,6 +755,7 @@ MODULES = [
         out("share_below_horizon", 1, (0.01, 0.0)), out("sky_light.irradiance", 3, CHAINED),
         out("sky_light.reflection", 3, CHAINED), out("sky_light.energy", 2, CHAINED), out("layered_ambient", 3, CHAINED),
         out("bent_normal", 3, CHAINED), out("layered_ambient.bent", 3, CHAINED),
+        out("surface_sky.irradiance", 3, CHAINED), out("surface_sky.reflection", 3, CHAINED), out("surface_sky.energy", 2, CHAINED),
     ], evaluate_ambient, ambient_cases(), {"sky side", "ground side", "gain floor", "baked maps", "analytic sky",
                                                 "the maps' own ground", "coated", "sheen", "a stretched base",
                                                 "a way from under the surface"}),
@@ -773,7 +775,8 @@ MODULES = [
     + shader_vectors_temporal.MODULES + shader_vectors_specular_aa.MODULES + shader_vectors_contact.MODULES + shader_vectors_color_lut.MODULES \
     + shader_vectors_sky_visibility.MODULES + shader_vectors_denoise.MODULES + shader_vectors_hdr_display.MODULES \
     + shader_vectors_sheen.MODULES + shader_vectors_anisotropy.MODULES + shader_vectors_layers.MODULES \
-    + shader_vectors_fog.MODULES + shader_vectors_debug_view.MODULES + shader_vectors_box_cull.MODULES + [shader_vectors_lens.module(camera_ray_cases())]
+    + shader_vectors_fog.MODULES + shader_vectors_debug_view.MODULES + shader_vectors_box_cull.MODULES \
+    + shader_vectors_screen_reflection.MODULES + [shader_vectors_lens.module(camera_ray_cases())]
 
 
 def main() -> None:

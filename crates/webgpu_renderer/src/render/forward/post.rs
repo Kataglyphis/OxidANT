@@ -14,6 +14,7 @@ use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
 use crate::render::histogram::{ExposureSettings, HistogramPass};
 use crate::render::motion::MotionPass;
+use crate::render::reflections::{ReflectionLevels, ReflectionSettings, ReflectionTargets};
 use crate::render::ssao::{SsaoPass, SsaoTargets};
 use crate::render::temporal::{TemporalPass, TemporalTargets};
 use crate::render::tonemap::{color_table, DisplaySettings, TonemapPass};
@@ -21,6 +22,8 @@ use crate::render::tonemap::{color_table, DisplaySettings, TonemapPass};
 pub(super) struct PostChain {
     pub(super) bloom: BloomPass,
     pub(super) ssao: SsaoPass,
+    /// The pyramids the deferred path's reflections read.
+    pub(super) reflections: ReflectionLevels,
     pub(super) temporal: TemporalPass,
     /// What moved by itself, for the temporal mean.
     pub(super) motion: MotionPass,
@@ -52,6 +55,7 @@ impl PostChain {
         Self {
             bloom: BloomPass::new(gpu),
             ssao: SsaoPass::new(gpu),
+            reflections: ReflectionLevels::new(gpu),
             temporal: TemporalPass::new(gpu),
             motion: MotionPass::new(gpu),
             histogram: HistogramPass::new(gpu),
@@ -111,6 +115,17 @@ impl ForwardRenderer {
                     .zip(targets.get(Resource::HiddenWay)),
             });
         post.ssao.bind(&gpu.device, ssao);
+        let pyramids = targets
+            .texture(Resource::NearestDepths)
+            .ok()
+            .zip(targets.texture(Resource::LitLevels).ok())
+            .map(|(nearest_depths, lit_levels)| ReflectionTargets {
+                depth: targets.view(Resource::Depth),
+                lit: targets.view(Resource::HdrColor),
+                nearest_depths,
+                lit_levels,
+            });
+        post.reflections.bind(&gpu.device, pyramids);
         let (occlusion, way) = (Resource::Ambient, Resource::HiddenWay);
         self.frame.bind_inputs(
             &gpu.device,
@@ -155,6 +170,14 @@ impl ForwardRenderer {
     /// Whether this frame's sky light comes by SSAO's bent normals.
     pub(super) fn frame_bent_normals(&self) -> bool {
         self.bent_normals && self.frame_ssao_strength() > 0.0
+    }
+
+    /// How this frame's surfaces mirror the picture; `None` on a frame that is not the deferred path's lit picture.
+    pub(super) fn frame_reflections(&self) -> Option<ReflectionSettings> {
+        let lit = !self.debug_view.is_on() && !self.drawn_mode().is_traced();
+        let deferred = lit && self.raster_path == RasterPath::Deferred;
+        let settings = self.reflections.sanitized();
+        (deferred && settings.enabled).then_some(settings)
     }
 
     /// How far off a contact shadow's caster may stand this frame, in scene units; 0 without them and on a traced frame.

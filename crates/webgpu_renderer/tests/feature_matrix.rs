@@ -663,6 +663,8 @@ fn passes_in(
         (RenderMode::Raster, TimedPass::GBuffer | TimedPass::DeferredLighting) => {
             path == RasterPath::Deferred
         }
+        // Off here, as by default.
+        (_, TimedPass::Reflections) => false,
         (RenderMode::Raster, TimedPass::Forward) => path == RasterPath::Forward,
         (RenderMode::Raster, pass) => !pass.is_traced(),
         (_, TimedPass::RayTrace) => mode == RenderMode::RayTraced,
