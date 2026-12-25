@@ -37,7 +37,10 @@ Proof (2026-10-21, `:winamd64`, `CC=clang-cl`): `cargo build -p tract-linalg --t
 x86_64-pc-windows-msvc` exits 101 on the published crate and 0 on this one. That proof is
 for 0.23.8; the 0.23.11 copy changes the same line and awaits a Windows x64 lane run.
 
-## Upstream report (not filed yet; filing is the owner's call)
+## Upstream report
+
+Fixed upstream in [tract#3972](https://github.com/sonos/tract/pull/3972) and not released yet. This folder goes with
+the first release after 0.23.12.
 
 > **tract-linalg: the x86_64 MSVC build fails with clang-cl as `CC`
 > (`invalid instruction mnemonic '_text'`)**
