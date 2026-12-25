@@ -66,6 +66,7 @@ pub(super) struct FrameKind {
     pub(super) mode: RenderMode,
     pub(super) path: RasterPath,
     pub(super) temporal: bool,
+    pub(super) reflections: bool,
     pub(super) fxaa: bool,
     /// The fog's volume is filled.
     pub(super) fog: bool,
@@ -83,6 +84,9 @@ pub(super) fn records(pass: TimedPass, kind: FrameKind) -> bool {
     match (kind.mode, pass) {
         (_, TimedPass::Fxaa) => kind.fxaa,
         (_, TimedPass::Temporal) => kind.temporal,
+        (RenderMode::Raster, TimedPass::Reflections) => {
+            kind.reflections && kind.path == RasterPath::Deferred
+        }
         (_, TimedPass::FogVolume) => kind.fog,
         (_, TimedPass::TracedOcclusion) => kind.traced_shares,
         (RenderMode::Raster, TimedPass::Forward) => kind.path == RasterPath::Forward,
@@ -216,6 +220,7 @@ impl ForwardRenderer {
                 self.raster_path
             },
             temporal: self.temporal_runs(),
+            reflections: self.frame_reflections().is_some(),
             fxaa: self.fxaa_filters(mode.is_traced()),
             fog: self.fog_is_shadowed(),
             lit: !self.debug_view.is_on(),

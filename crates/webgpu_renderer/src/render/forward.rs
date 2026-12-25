@@ -62,6 +62,7 @@ use crate::render::ibl::{BrdfLut, EquirectImage, IblEnvironment};
 pub use crate::render::lights::MAX_PUNCTUAL_LIGHTS;
 use crate::render::model_transform::ModelTransform;
 use crate::render::playback::Playback;
+use crate::render::reflections::ReflectionSettings;
 use crate::render::render_scale::RenderScale;
 use crate::render::shadow_settings::ShadowSettings;
 use crate::render::texture::create_2d_texture;
@@ -186,6 +187,10 @@ pub struct ForwardRenderer {
     pub ssao_strength: f32,
     /// How far away an occluder still darkens a surface, in scene units.
     pub ssao_radius: f32,
+    /// Light comes from where SSAO finds the sky open, by its mean way and a cone about it, in place of the normal.
+    pub bent_normals: bool,
+    /// The deferred path's surfaces mirror what the picture shows in place of the sky.
+    pub reflections: ReflectionSettings,
     /// Exposure in EV stops (0 = neutral).
     pub exposure_ev: f32,
     /// Drive exposure from the scene histogram instead of `exposure_ev`.
@@ -267,6 +272,17 @@ fn fog_and_frame(device: &wgpu::Device) -> (FogPass, FrameBinding) {
     (fog, frame)
 }
 
+fn shadows_and_lights(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    frame: &wgpu::BindGroupLayout,
+) -> (ShadowResources, PunctualShadowResources, LightResources) {
+    let shadow = ShadowResources::new(device, shader, frame);
+    let punctual_shadow = PunctualShadowResources::new(device, &shadow.view_layout);
+    let lights = LightResources::new(device, &punctual_shadow.view);
+    (shadow, punctual_shadow, lights)
+}
+
 impl ForwardRenderer {
     pub fn new(gpu: &GpuContext, width: u32, height: u32) -> Self {
         let device = &gpu.device;
@@ -274,9 +290,7 @@ impl ForwardRenderer {
         let (fog_pass, frame) = fog_and_frame(device);
         let sky_visibility_grid = SkyVisibilityBinding::new(device);
         let ibl = IblBinding::new(device, &sky_visibility_grid.view);
-        let shadow = ShadowResources::new(device, &shader, &frame.layout);
-        let punctual_shadow = PunctualShadowResources::new(device, &shadow.view_layout);
-        let lights = LightResources::new(device, &punctual_shadow.view);
+        let (shadow, punctual_shadow, lights) = shadows_and_lights(device, &shader, &frame.layout);
         let post = PostChain::new(gpu);
         Self {
             main: MainPipelines::new(device, shader, &ibl.layout, &frame.layout, &lights.layout),
@@ -310,6 +324,8 @@ impl ForwardRenderer {
             color_table_strength: PictureSettings::default().color_table_strength,
             ssao_strength: PictureSettings::default().ssao_strength,
             ssao_radius: PictureSettings::default().ssao_radius,
+            bent_normals: PictureSettings::default().bent_normals,
+            reflections: PictureSettings::default().reflections,
             exposure_ev: PictureSettings::default().exposure_ev,
             auto_exposure: PictureSettings::default().auto_exposure,
             auto_exposure_speed: PictureSettings::default().auto_exposure_speed,

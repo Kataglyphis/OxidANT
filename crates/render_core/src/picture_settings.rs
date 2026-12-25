@@ -19,6 +19,8 @@ pub const COLOR_TABLE_RANGE: RangeInclusive<f32> = 0.0..=1.0;
 pub const SSAO_STRENGTH_RANGE: RangeInclusive<f32> = 0.0..=1.0;
 /// The SSAO radius slider, in scene units.
 pub const SSAO_RADIUS_RANGE: RangeInclusive<f32> = 0.1..=5.0;
+/// The Mirror roughness slider.
+pub const REFLECTION_ROUGHNESS_RANGE: RangeInclusive<f32> = 0.05..=1.0;
 
 /// The display transform the tonemap applies, `tonemappers.slang`'s `TONEMAPPER_*` in this order.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +57,24 @@ impl Tonemapper {
     }
 }
 
+/// How the deferred path's surfaces mirror the picture itself.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReflectionSettings {
+    pub enabled: bool,
+    /// Surfaces rougher than this mirror the sky alone; their reflection of the picture fades out before it.
+    pub roughness: f32,
+}
+
+impl Default for ReflectionSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            roughness: 0.4,
+        }
+    }
+}
+
 /// Everything between the lit scene and the display's own settings.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -74,6 +94,9 @@ pub struct PictureSettings {
     pub ssao_strength: f32,
     /// How far away an occluder still darkens a surface, in scene units.
     pub ssao_radius: f32,
+    /// Whether SSAO also turns the sky's diffuse light to where it is open.
+    pub bent_normals: bool,
+    pub reflections: ReflectionSettings,
 }
 
 impl Default for PictureSettings {
@@ -88,6 +111,8 @@ impl Default for PictureSettings {
             color_table_strength: 1.0,
             ssao_strength: 0.7,
             ssao_radius: 0.6,
+            bent_normals: false,
+            reflections: ReflectionSettings::default(),
         }
     }
 }
@@ -118,6 +143,15 @@ impl PictureSettings {
                 &SSAO_STRENGTH_RANGE,
             ),
             ssao_radius: within(self.ssao_radius, defaults.ssao_radius, &SSAO_RADIUS_RANGE),
+            bent_normals: self.bent_normals,
+            reflections: ReflectionSettings {
+                enabled: self.reflections.enabled,
+                roughness: within(
+                    self.reflections.roughness,
+                    defaults.reflections.roughness,
+                    &REFLECTION_ROUGHNESS_RANGE,
+                ),
+            },
         }
     }
 }
@@ -138,6 +172,10 @@ mod tests {
                 color_table_strength: value,
                 ssao_strength: value,
                 ssao_radius: value,
+                reflections: ReflectionSettings {
+                    roughness: value,
+                    ..defaults.reflections
+                },
                 ..defaults
             }
             .sanitized()
@@ -150,10 +188,11 @@ mod tests {
                 picture.color_table_strength,
                 picture.ssao_strength,
                 picture.ssao_radius,
+                picture.reflections.roughness,
             ]
         };
-        assert_eq!(numbers(every(-1e9)), [-4.0, 0.1, 0.0, 0.0, 0.0, 0.1]);
-        assert_eq!(numbers(every(1e9)), [4.0, 10.0, 2.0, 1.0, 1.0, 5.0]);
+        assert_eq!(numbers(every(-1e9)), [-4.0, 0.1, 0.0, 0.0, 0.0, 0.1, 0.05]);
+        assert_eq!(numbers(every(1e9)), [4.0, 10.0, 2.0, 1.0, 1.0, 5.0, 1.0]);
         assert_eq!(every(f32::NAN), defaults);
         assert_eq!(every(f32::INFINITY), defaults);
     }

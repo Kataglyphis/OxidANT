@@ -19,15 +19,17 @@ impl RendererSettings {
             sun_angular_size,
             ibl_intensity: _, // No control sets it.
             sky_visibility,
-            bloom_strength,
-            tonemapper,
-            dither,
-            color_table_strength,
-            ssao_strength,
-            ssao_radius,
-            exposure_ev,
-            auto_exposure,
-            auto_exposure_speed,
+            bloom_strength: _, // `picture` keeps it and the next ten.
+            tonemapper: _,
+            dither: _,
+            color_table_strength: _,
+            ssao_strength: _,
+            ssao_radius: _,
+            bent_normals: _,
+            reflections: _,
+            exposure_ev: _,
+            auto_exposure: _,
+            auto_exposure_speed: _,
             // `draw_settings` keeps these and the others without a name.
             occlusion_queries_enabled: _,
             gpu_culling_enabled: _,
@@ -67,17 +69,7 @@ impl RendererSettings {
             clouds,
             shadows,
             traced_occlusion,
-            picture: PictureSettings {
-                exposure_ev,
-                auto_exposure,
-                auto_exposure_speed,
-                bloom_strength,
-                tonemapper,
-                dither,
-                color_table_strength,
-                ssao_strength,
-                ssao_radius,
-            },
+            picture: self.picture(),
             hdr,
             drawing: self.draw_settings(kept.drawing.msaa),
             render_scale,
@@ -97,6 +89,22 @@ impl RendererSettings {
             levels_of_detail: self.lod_enabled,
             msaa,
             vsync: self.vsync,
+        }
+    }
+
+    fn picture(&self) -> PictureSettings {
+        PictureSettings {
+            exposure_ev: self.exposure_ev,
+            auto_exposure: self.auto_exposure,
+            auto_exposure_speed: self.auto_exposure_speed,
+            bloom_strength: self.bloom_strength,
+            tonemapper: self.tonemapper,
+            dither: self.dither,
+            color_table_strength: self.color_table_strength,
+            ssao_strength: self.ssao_strength,
+            ssao_radius: self.ssao_radius,
+            bent_normals: self.bent_normals,
+            reflections: self.reflections,
         }
     }
 
@@ -169,6 +177,8 @@ impl RendererSettings {
             color_table_strength: self.color_table_strength,
             ssao_strength: self.ssao_strength,
             ssao_radius: self.ssao_radius,
+            bent_normals: self.bent_normals,
+            reflections: self.reflections,
         } = picture;
     }
 }

@@ -1,15 +1,17 @@
 //! The deferred raster path: a single-sample G-buffer pass, then one pass that lights it
-//! full-screen with the forward lighting and draws the sky and blended geometry over it.
+//! full-screen with the forward lighting and draws the sky and blended geometry over it. With reflections the lit
+//! surfaces come first, then what they mirror of each other, then the rest.
 
 use super::frame::FrameView;
 use super::main_pass::{hdr_target, ForwardPipelineSet, PipelineSource, SceneTargets, WindingSets};
 use super::primitive::GpuPrimitive;
-use super::{sky, ForwardRenderer, DEPTH_FORMAT};
+use super::{sky, ForwardRenderer, DEPTH_FORMAT, HDR_FORMAT};
 use crate::context::GpuContext;
 use crate::render::bind_layout;
 use crate::render::buffer_desc;
 use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
+use crate::render::pipeline_desc::{create_fullscreen_pipeline, FullscreenPipeline};
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::lens::FAR_DEPTH;
 
@@ -37,6 +39,8 @@ const GBUFFER: [Resource; 4] = [
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
 struct DeferredUniforms {
     inv_view_proj: [[f32; 4]; 4],
+    /// x: the roughness up to which a surface mirrors the picture.
+    reflections: [f32; 4],
 }
 
 struct DeferredPipelines {
@@ -50,6 +54,8 @@ struct DeferredPipelines {
     lighting: wgpu::RenderPipeline,
     /// The sky at one sample, drawn in the lighting pass.
     sky: wgpu::RenderPipeline,
+    /// `fs_reflections` over the lit picture, built the first frame that mirrors it, and by every reload.
+    reflections: Option<wgpu::RenderPipeline>,
 }
 
 impl DeferredPipelines {
@@ -101,9 +107,18 @@ impl DeferredPipelines {
 pub(super) struct DeferredResources {
     pipelines: DeferredPipelines,
     lighting_layout: wgpu::BindGroupLayout,
+    reflections_layout: wgpu::BindGroupLayout,
     uniform_buffer: wgpu::Buffer,
     /// The lighting group over this frame's G-buffer; `None` while no frame defers.
     targets: Option<GBufferTargets>,
+    /// The reflections' group over it and the two pyramids; `None` while no frame mirrors the picture.
+    mirrored: Option<MirrorTargets>,
+}
+
+/// The pyramids the reflections read, compared by identity, and the pass's group 0 over them and the G-buffer.
+struct MirrorTargets {
+    pyramids: [wgpu::TextureView; 2],
+    bind_group: wgpu::BindGroup,
 }
 
 /// The pool's G-buffer views and the lighting pass's group 0 over them.
@@ -169,6 +184,7 @@ impl ForwardRenderer {
     pub(super) fn drop_gbuffer_bindings(&mut self) {
         if let Some(deferred) = self.deferred.as_mut() {
             deferred.targets = None;
+            deferred.mirrored = None;
         }
     }
 
@@ -224,6 +240,7 @@ impl ForwardRenderer {
             layered_mirrored: None,
             lighting: create_lighting_pipeline(device, shader, &pipeline_layout),
             sky: sky::sky_pipeline(device, sky_shader, &self.sky.pipeline_layout, 1),
+            reflections: None,
         };
         let uniform_buffer = buffer_desc::uniform(
             device,
@@ -233,8 +250,67 @@ impl ForwardRenderer {
         DeferredResources {
             pipelines,
             lighting_layout,
+            reflections_layout: create_reflections_bind_group_layout(device),
             uniform_buffer,
             targets: None,
+            mirrored: None,
+        }
+    }
+
+    /// The reflections' pipeline over `shader` into `deferred`.
+    pub(super) fn build_reflections(
+        &self,
+        device: &wgpu::Device,
+        shader: &wgpu::ShaderModule,
+        deferred: &mut DeferredResources,
+    ) {
+        // Without the lights' group: a mirror reads what they lit.
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("reflections_pipeline_layout"),
+            bind_group_layouts: &[
+                Some(&deferred.reflections_layout),
+                Some(&self.ibl.layout),
+                Some(&self.frame.layout),
+            ],
+            immediate_size: 0,
+        });
+        let pipeline = FullscreenPipeline {
+            label: "reflections_pipeline",
+            layout: &layout,
+            module: shader,
+            vs_entry: "vs_deferred_lighting",
+            fs_entry: "fs_reflections",
+            format: HDR_FORMAT,
+            blend: None,
+        };
+        deferred.pipelines.reflections = Some(create_fullscreen_pipeline(device, pipeline));
+    }
+
+    /// The reflections' pipeline and group on a frame that backs their pyramids; the group goes on one that does not.
+    fn prepare_reflections(&self, device: &wgpu::Device, deferred: &mut DeferredResources) {
+        let pyramid = |resource| self.targets.get(resource).cloned();
+        let pyramids = pyramid(Resource::NearestDepths).zip(pyramid(Resource::LitLevels));
+        let (Some((nearest, lit)), Some(gbuffer)) = (pyramids, deferred.targets.as_ref()) else {
+            deferred.mirrored = None;
+            return;
+        };
+        let pyramids = [nearest, lit];
+        let kept = |m: &MirrorTargets| m.pyramids == pyramids;
+        if !deferred.mirrored.as_ref().is_some_and(kept) {
+            let bind_group = reflections_bind_group(
+                device,
+                &deferred.reflections_layout,
+                gbuffer,
+                &pyramids,
+                &deferred.uniform_buffer,
+            );
+            deferred.mirrored = Some(MirrorTargets {
+                pyramids,
+                bind_group,
+            });
+        }
+        if deferred.pipelines.reflections.is_none() {
+            self.build_reflections(device, &self.main.shader, deferred);
         }
     }
 
@@ -264,12 +340,19 @@ impl ForwardRenderer {
                 uniforms: &deferred.uniform_buffer,
             };
             deferred.targets = Some(GBufferTargets::new(device, &inputs, views));
+            // Its group reads the G-buffer too.
+            deferred.mirrored = None;
         }
+        let limit = self.frame_reflections().map_or(0.0, |r| r.roughness);
+        let mut deferred = self.deferred.take().expect("built above");
+        self.prepare_reflections(device, &mut deferred);
         let uniforms = DeferredUniforms {
             inv_view_proj: view.view_proj.inverse().to_cols_array_2d(),
+            reflections: [limit, 0.0, 0.0, 0.0],
         };
         gpu.queue
             .write_buffer(&deferred.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
+        self.deferred = Some(deferred);
     }
 
     /// The prepared resources and this frame's G-buffer.
@@ -325,39 +408,74 @@ impl ForwardRenderer {
         }
     }
 
-    /// Lights the G-buffer, then draws the layered materials, the sky and blended geometry against its depth.
-    fn encode_deferred_lighting(&self, encoder: &mut wgpu::CommandEncoder, view: &FrameView) {
-        let (deferred, gbuffer) = self.deferred_frame();
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("deferred_lighting_pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: self.targets.view(Resource::HdrColor),
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(self.background()),
-                    store: wgpu::StoreOp::Store,
-                },
-                depth_slice: None,
-            })],
-            // Read-only, so the lighting draw can sample the depth the sky and blended draws test.
+    /// A pass over the lit picture against the G-buffer's depth, which it only tests, so a draw can sample it.
+    fn begin_lit_pass<'e>(
+        &self,
+        encoder: &'e mut wgpu::CommandEncoder,
+        label: &str,
+        load: wgpu::LoadOp<wgpu::Color>,
+        timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
+    ) -> wgpu::RenderPass<'e> {
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some(label),
+            color_attachments: &[Some(self.hdr_attachment(load))],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: self.targets.view(Resource::Depth),
                 depth_ops: None,
                 stencil_ops: None,
             }),
-            timestamp_writes: self
-                .gpu_timing
-                .scope(TimedPass::DeferredLighting)
-                .render_writes(0, 1),
+            timestamp_writes,
             occlusion_query_set: None,
             multiview_mask: None,
-        });
+        })
+    }
+
+    fn hdr_attachment(
+        &self,
+        load: wgpu::LoadOp<wgpu::Color>,
+    ) -> wgpu::RenderPassColorAttachment<'_> {
+        wgpu::RenderPassColorAttachment {
+            view: self.targets.view(Resource::HdrColor),
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load,
+                store: wgpu::StoreOp::Store,
+            },
+            depth_slice: None,
+        }
+    }
+
+    /// Lights the G-buffer, then draws the layered materials, the sky and blended geometry against its depth; with
+    /// reflections the surfaces mirror each other before the sky and the blended geometry, which no mirror shows.
+    fn encode_deferred_lighting(&self, encoder: &mut wgpu::CommandEncoder, view: &FrameView) {
+        let (deferred, gbuffer) = self.deferred_frame();
+        let mut pass = self.begin_lit_pass(
+            encoder,
+            "deferred_lighting_pass",
+            wgpu::LoadOp::Clear(self.background()),
+            self.gpu_timing
+                .scope(TimedPass::DeferredLighting)
+                .render_writes(0, 1),
+        );
         pass.set_pipeline(&deferred.pipelines.lighting);
         pass.set_bind_group(0, &gbuffer.bind_group, &[]);
         self.bind_frame_groups(&mut pass);
         pass.draw(0..3, 0..1);
-        if let Some(sets) = deferred.pipelines.layered_sets() {
-            self.draw_layered(&mut pass, view, sets);
+        self.draw_layered_sets(&mut pass, view, deferred);
+        let mirrored = (deferred.pipelines.reflections.as_ref()).zip(deferred.mirrored.as_ref());
+        if let Some((pipeline, mirrored)) = mirrored {
+            drop(pass);
+            let scope = self.gpu_timing.scope(TimedPass::Reflections);
+            let levels = self.post.reflections.passes();
+            self.post.reflections.encode(encoder, scope, levels + 2);
+            let writes = scope.render_writes(levels, levels + 2);
+            self.encode_reflections(encoder, pipeline, mirrored, writes);
+            let writes = scope.render_writes(levels + 1, levels + 2);
+            let load = wgpu::LoadOp::Load;
+            pass = self.begin_lit_pass(encoder, "deferred_sky_pass", load, writes);
+            self.bind_frame_groups(&mut pass);
+            // The G-buffer, and so the reflections, know nothing of the layers: they are drawn over what those left.
+            self.draw_layered_sets(&mut pass, view, deferred);
         }
         if !self.debug_view.is_on() {
             self.sky.draw_with(&mut pass, &deferred.pipelines.sky);
@@ -365,6 +483,40 @@ impl ForwardRenderer {
         self.draw_blended(&mut pass, view, deferred.pipelines.sets());
         self.draw_wireframe(&mut pass, view, 1);
         self.aids.lines.draw(&mut pass, 1);
+    }
+
+    fn draw_layered_sets(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        view: &FrameView,
+        deferred: &DeferredResources,
+    ) {
+        if let Some(sets) = deferred.pipelines.layered_sets() {
+            self.draw_layered(pass, view, sets);
+        }
+    }
+
+    /// What the lit surfaces mirror of the picture, in place of the sky's reflection there.
+    fn encode_reflections(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        pipeline: &wgpu::RenderPipeline,
+        mirrored: &MirrorTargets,
+        timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("reflections_pass"),
+            color_attachments: &[Some(self.hdr_attachment(wgpu::LoadOp::Load))],
+            depth_stencil_attachment: None,
+            timestamp_writes,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &mirrored.bind_group, &[]);
+        pass.set_bind_group(1, &self.ibl.bind_group, &[]);
+        pass.set_bind_group(2, &self.frame.bind_group, &[]);
+        pass.draw(0..3, 0..1);
     }
 }
 
@@ -392,6 +544,33 @@ fn lighting_bind_group(
                 resource: inputs.uniforms.as_entire_binding(),
             },
             texture_entry(19, &views[3]),
+        ],
+    })
+}
+
+/// The reflections' group 0: the lighting pass's without the shadow map, and the pyramids of depths and of the picture.
+fn reflections_bind_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    gbuffer: &GBufferTargets,
+    [nearest, lit]: &[wgpu::TextureView; 2],
+    uniforms: &wgpu::Buffer,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("reflections_bind_group"),
+        layout,
+        entries: &[
+            texture_entry(14, &gbuffer.views[0]),
+            texture_entry(15, &gbuffer.views[1]),
+            texture_entry(16, &gbuffer.views[2]),
+            texture_entry(17, &gbuffer.depth),
+            wgpu::BindGroupEntry {
+                binding: 18,
+                resource: uniforms.as_entire_binding(),
+            },
+            texture_entry(19, &gbuffer.views[3]),
+            texture_entry(21, nearest),
+            texture_entry(22, lit),
         ],
     })
 }
@@ -460,6 +639,28 @@ fn create_lighting_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLa
             depth(17, wgpu::TextureViewDimension::D2),
             bind_layout::uniform(18, fragment),
             bind_layout::texture_2d(19, fragment, false),
+        ],
+    })
+}
+
+/// [`create_lighting_bind_group_layout`]'s G-buffer, then the pyramids of the nearest depths and of the lit picture.
+fn create_reflections_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let fragment = wgpu::ShaderStages::FRAGMENT;
+    let (depth, flat) = (
+        wgpu::TextureSampleType::Depth,
+        wgpu::TextureViewDimension::D2,
+    );
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("reflections_bind_group_layout"),
+        entries: &[
+            bind_layout::texture_2d(14, fragment, false),
+            bind_layout::texture_2d(15, fragment, false),
+            bind_layout::texture_2d(16, fragment, false),
+            bind_layout::texture(17, fragment, depth, flat, false),
+            bind_layout::uniform(18, fragment),
+            bind_layout::texture_2d(19, fragment, false),
+            bind_layout::texture_2d(21, fragment, false),
+            bind_layout::texture_2d(22, fragment, true),
         ],
     })
 }
@@ -575,7 +776,10 @@ mod wgsl_layout {
     #[test]
     fn deferred_uniforms_matches_its_wgsl() {
         assert_matches_wgsl(
-            &pod_layout!(DeferredUniforms { inv_view_proj }),
+            &pod_layout!(DeferredUniforms {
+                inv_view_proj,
+                reflections
+            }),
             &wgsl("forward.wgsl"),
             "DeferredUniforms_std140_0",
         );

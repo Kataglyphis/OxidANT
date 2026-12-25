@@ -37,8 +37,8 @@ fn edited(source: &str, old: &str, new: &str) -> String {
     edited
 }
 
-/// The eight post sources and the two of the traced shares, each with an entry point its pass builds renamed away.
-fn without_entry_points() -> [(&'static str, String); 10] {
+/// The nine post sources and the two of the traced shares, each with an entry point its pass builds renamed away.
+fn without_entry_points() -> [(&'static str, String); 11] {
     let shipped = ShaderSources::shipped();
     [
         (
@@ -51,6 +51,10 @@ fn without_entry_points() -> [(&'static str, String); 10] {
             edited(shipped.bloom, "fn fs_brightpass(", "fn fs_gone("),
         ),
         ("ssao", edited(shipped.ssao, "fn fs_ssao(", "fn fs_gone(")),
+        (
+            "reflection_levels",
+            edited(shipped.reflection_levels, "fn fs_nearest(", "fn fs_gone("),
+        ),
         ("taa", edited(shipped.taa, "fn fs_clouds(", "fn fs_gone(")),
         (
             "motion",
@@ -87,6 +91,7 @@ fn with_source<'a>(name: &str, wgsl: &'a str) -> ShaderSources<'a> {
         "fxaa" => &mut sources.fxaa,
         "bloom" => &mut sources.bloom,
         "ssao" => &mut sources.ssao,
+        "reflection_levels" => &mut sources.reflection_levels,
         "taa" => &mut sources.taa,
         "motion" => &mut sources.motion,
         "histogram" => &mut sources.histogram,
@@ -277,8 +282,8 @@ fn bloom_and_ssao_reloads_change_what_they_add() {
     // Its occlusion alone: the target's second channel tells the lit pass which surface a texel lies on.
     let full_occlusion = edited(
         shipped.ssao,
-        "pixelOutput_0( vec4<f32>(saturate(1.0f - ",
-        "pixelOutput_0( vec4<f32>(0.0f * saturate(1.0f - ",
+        "occlusion_0[i32(0)] = saturate(1.0f - ",
+        "occlusion_0[i32(0)] = 0.0f * saturate(1.0f - ",
     );
     let mut renderer = renderer(&gpu);
     let before = render(&gpu, &mut renderer);

@@ -46,9 +46,13 @@ struct FrameUniforms {
     debug_view: [f32; 4],
     /// x, y: 1 while rays find the sun's share of the light, and the sky's; z: the picture's width.
     traced_shares: [f32; 4],
+    /// The view's axes in the world; w: 1 with bent normals.
+    view_right: [f32; 4],
+    view_up: [f32; 4],
+    view_back: [f32; 4],
 }
 
-/// Group 2 of the forward and shadow layouts: the per-frame uniforms, SSAO's occlusion, the cloud-shadow map, the fog's
+/// Group 2 of the forward and shadow layouts: the per-frame uniforms, SSAO's targets, the cloud-shadow map, the fog's
 /// volume and the traced shares.
 pub(super) struct FrameBinding {
     /// Read only to build the forward and shadow pipeline layouts.
@@ -79,6 +83,7 @@ impl FrameBinding {
                     false,
                 ),
                 bind_layout::storage_buffer(4, wgpu::ShaderStages::FRAGMENT, true),
+                bind_layout::texture_2d(5, wgpu::ShaderStages::FRAGMENT, true),
             ],
         });
         let uniform_buffer = buffer_desc::uniform(
@@ -97,7 +102,7 @@ impl FrameBinding {
             device,
             &layout,
             [&uniform_buffer, &no_shares],
-            [&no_occlusion, &no_cloud_shadow, fog],
+            [&no_occlusion, &no_cloud_shadow, fog, &no_occlusion],
         );
         Self {
             layout,
@@ -108,12 +113,13 @@ impl FrameBinding {
         }
     }
 
-    /// Binds `occlusion`, the pool's this frame, and the traced `shares`, or the placeholders on a frame without either, the
-    /// cloud-shadow map and the fog's volume.
+    /// Binds SSAO's `occlusion` and hidden `way`, the pool's this frame, and the traced `shares`, or the placeholder for any
+    /// of them, the cloud-shadow map and the fog's volume.
     pub(super) fn bind_inputs(
         &mut self,
         device: &wgpu::Device,
-        (occlusion, shares): (Option<&wgpu::TextureView>, Option<&wgpu::Buffer>),
+        [occlusion, way]: [Option<&wgpu::TextureView>; 2],
+        shares: Option<&wgpu::Buffer>,
         cloud_shadow: &wgpu::TextureView,
         fog: &wgpu::TextureView,
     ) {
@@ -121,7 +127,12 @@ impl FrameBinding {
             device,
             &self.layout,
             [&self.uniform_buffer, shares.unwrap_or(&self.no_shares)],
-            [occlusion.unwrap_or(&self.no_occlusion), cloud_shadow, fog],
+            [
+                occlusion.unwrap_or(&self.no_occlusion),
+                cloud_shadow,
+                fog,
+                way.unwrap_or(&self.no_occlusion),
+            ],
         );
     }
 }
@@ -130,7 +141,7 @@ fn frame_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     [uniform_buffer, shares]: [&wgpu::Buffer; 2],
-    [occlusion, cloud_shadow, fog]: [&wgpu::TextureView; 3],
+    [occlusion, cloud_shadow, fog, way]: [&wgpu::TextureView; 4],
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("frame_bind_group"),
@@ -155,6 +166,10 @@ fn frame_bind_group(
             wgpu::BindGroupEntry {
                 binding: 4,
                 resource: shares.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: wgpu::BindingResource::TextureView(way),
             },
         ],
     })
@@ -302,6 +317,8 @@ impl ForwardRenderer {
         } else {
             0.0
         };
+        let bent = f32::from(u8::from(self.frame_bent_normals()));
+        let axis = |row: usize| view.view.row(row).truncate();
         let frame_uniforms = FrameUniforms {
             view_proj: view.view_proj.to_cols_array_2d(),
             light_space: cascades[0].to_cols_array_2d(),
@@ -340,6 +357,9 @@ impl ForwardRenderer {
                 view.width as f32,
                 0.0,
             ],
+            view_right: axis(0).extend(bent).to_array(),
+            view_up: axis(1).extend(0.0).to_array(),
+            view_back: axis(2).extend(0.0).to_array(),
         };
         gpu.queue.write_buffer(
             &self.frame.uniform_buffer,
@@ -421,7 +441,10 @@ mod wgsl_layout {
                 cloud_params,
                 fog,
                 debug_view,
-                traced_shares
+                traced_shares,
+                view_right,
+                view_up,
+                view_back
             }),
             &wgsl("forward.wgsl"),
             "FrameUniforms_std140_0",

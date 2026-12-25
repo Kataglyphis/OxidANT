@@ -368,6 +368,31 @@ no neighbour in its plane, and one that passes between the half-size texels has 
 the eye, since the slope to the wall behind would tilt it until it hid most of its sky, and the second keeps its light.
 `crates/webgpu_renderer/tests/ambient_occlusion.rs` holds it to cast rays.
 
+For bent normals the same walk also says where the light it finds hidden would have come from. `gtao_visible_way` is
+`gtao_visible` with each part of the light times its direction. `GtaoWalk.way` adds it up as `hidden` adds the light.
+`fs_ssao_bent` and `fs_blur_bent` write it to a second half-size target in view space. `ambient.slang`'s `bent_normal` takes
+it off the whole sky's mean direction. The diffuse light is then looked up about what is left, on both raster paths, and
+SSAO's factor scales it as before. The mirrored light keeps the plain factor. Two cones, about the open and the hidden way,
+followed cast rays far better there. But they strayed further from the path tracer on polished steel, because what stands
+before a mirror is not black. Without bent normals the second target is not allocated, nor while rays find the
+occlusion: their share says how much is hidden and not where.
+
+`shaders/common/screen_reflection.slang` lets a surface mirror the picture itself, on the deferred path
+(`ForwardRenderer::reflections`, off by default). `reflection_levels.slang` first halves the depths level by level and
+keeps the nearest of each four. `box_cull.slang`'s pyramid keeps the farthest instead. A box is hidden behind the farthest
+depth, but a ray may pass only before the nearest. `ssr_ray` projects the mirrored ray, a straight line in pixels and in
+depth. `ssr_march` walks it in 96 steps at most, over the largest texels it passes before. It ends at the pixel whose
+surface it meets. The depth holds only the front of a thing, so each is taken to be 3 % of its distance thick. A ray
+behind more than that goes on. `ssr_rise` keeps a mirror from meeting itself.
+
+What the ray meets is looked up in this frame's lit picture. The sky, the blended geometry and the layered materials are
+not in it yet. Its levels blur as the lobe widens with the distance (`ssr_level`). `fs_reflections` takes the sky's
+reflection out of the pixel, as `mirrored_sky` puts it in. It adds the picture's by the same factors, so no light counts
+twice. The hit's share does both. It falls to nothing over the last tenth of the picture before an edge, and over the last
+quarter of the roughness limit. It also falls where the met side turns away from the mirror. Where the share is 0 the
+pixel stays the sky's. A surface under layers mirrors the sky alone. So does everything on the forward path, whose prepass
+keeps no normals and no materials.
+
 `shaders/common/path_integrator.slang` is both path tracers: `trace_path<S : ITracedScene>` walks a path
 over the renderer's scene (its closest hit, its shadow rays, its drawn sky and bounce sky, its sun,
 punctual lights and furnace), with `next_event`, `sun_sample` and `punctual_sample` shared with the
@@ -592,7 +617,7 @@ once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
 `tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `debug_view`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display`, `layered_brdf`, `layered_bounce`, `sheen`, `anisotropy`, `thin_lens`, `box_cull`,
-`bvh_walk`, `traced_occlusion`, `ray_cone`, `sky_table` and `emitters` today. A generic's interface is a kernel's own struct, a
+`bvh_walk`, `traced_occlusion`, `ray_cone`, `screen_reflection`, `sky_table` and `emitters` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, some under a lamp, `cloud_shadow`'s a constant noise, `sky_table`'s and `emitters`' a formula for each cell, `bvh_walk`'s two stands of three cards, whose reference tests every triangle, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes
 only what both targets share: the positions, x, each mapping's round trip through its inverse, and its

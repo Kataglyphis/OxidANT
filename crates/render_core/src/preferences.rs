@@ -169,7 +169,7 @@ pub(crate) mod tests {
     use serde_json::Value;
 
     use super::*;
-    use crate::picture_settings::Tonemapper;
+    use crate::picture_settings::{ReflectionSettings, Tonemapper};
     use crate::trace_settings::FurnaceSettings;
 
     /// Every kept value away from its default and in its range, as literals, so that a new field must join.
@@ -262,6 +262,11 @@ pub(crate) mod tests {
             color_table_strength: 0.25,
             ssao_strength: 0.1,
             ssao_radius: 2.5,
+            bent_normals: true,
+            reflections: ReflectionSettings {
+                enabled: true,
+                roughness: 0.9,
+            },
         }
     }
 

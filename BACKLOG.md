@@ -71,6 +71,12 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
 
 ## P3 — ideas, chores and blocked work
 
+- [ ] **Screen-space reflections reach further than the deferred path's plain surfaces** (L, ★★). Left out so far: the
+      forward path, whose prepass keeps no normals and no materials, and surfaces with a coat, a sheen or stretched
+      highlights, which mirror the sky alone. A mirror in a mirror strays further from the path tracer than the sky does
+      in one of two views (`tests/sky_visibility.rs`), so the switch stays off by default. Done when both mirror the
+      picture and the path tracer comparison covers them.
+
 - [ ] **A GPU round proves the hub's package checks** (S). `verify-gpu-packages.sh`, `profile-gpu-packages.sh` and the
       detector parity check prove, open and start the packages with ANTfrastructure's `verify-gpu-packages.sh` and
       `gpu_package_*`. Their suites use stand-in packages; on real ones they run only in the
