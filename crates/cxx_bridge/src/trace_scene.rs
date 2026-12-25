@@ -81,7 +81,10 @@ mod tests {
         let built = build_top_level(&[at(5.0, 3), at(-5.0, 8)]);
         // Bytes without an alignment, so both are read out.
         let nodes: Vec<BvhNode> = bytemuck::pod_collect_to_vec(&built.nodes);
-        assert_eq!((nodes[0].min, nodes[0].max), ([-6.0, -1.0, -1.0], [6.0, 1.0, 1.0]));
+        assert_eq!(
+            (nodes[0].min, nodes[0].max),
+            ([-6.0, -1.0, -1.0], [6.0, 1.0, 1.0])
+        );
         assert_eq!(nodes.len(), 3);
         let instances: Vec<TraceInstance> = bytemuck::pod_collect_to_vec(&built.instances);
         assert_eq!(instances.len(), 2);

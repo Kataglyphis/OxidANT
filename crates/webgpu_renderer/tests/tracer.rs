@@ -25,7 +25,9 @@ fn constant(name: &str) -> u64 {
         .lines()
         .chain(WALK.lines())
         .find(|line| line.starts_with("static const") && line.contains(&format!(" {name} = ")))
-        .unwrap_or_else(|| panic!("neither bvh_traverse.slang nor bvh_walk.slang declares `{name}`"));
+        .unwrap_or_else(|| {
+            panic!("neither bvh_traverse.slang nor bvh_walk.slang declares `{name}`")
+        });
     let value = line
         .split('=')
         .nth(1)

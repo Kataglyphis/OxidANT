@@ -580,7 +580,10 @@ fn model(loaded: Result<FlatModel, String>, trace_bvh: bool) -> ffi::GltfModel {
     match loaded {
         Ok(model) => {
             let traced = if trace_bvh {
-                [trace_bvh::TraceMesh::still(&model), trace_bvh::TraceMesh::moving(&model)]
+                [
+                    trace_bvh::TraceMesh::still(&model),
+                    trace_bvh::TraceMesh::moving(&model),
+                ]
             } else {
                 Default::default()
             };
@@ -1682,8 +1685,9 @@ mod tests {
         };
         let mut model = load_gltf_flat_with(&path, &options);
         assert!(model.instances.is_empty(), "every copy is baked");
-        let triangles =
-            |ranges: &[ffi::GltfMeshRange]| ranges.iter().map(|range| range.tri_count).sum::<usize>();
+        let triangles = |ranges: &[ffi::GltfMeshRange]| {
+            ranges.iter().map(|range| range.tri_count).sum::<usize>()
+        };
         let (still, moving) = (&model.still_mesh, &model.moving_mesh);
         assert_eq!((still.first_range(), moving.first_range()), (0, 2));
         assert_eq!(

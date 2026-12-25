@@ -37,7 +37,6 @@ const BRIDGE_FILES: [&str; 23] = [
     "skybox",
     "temporal",
     "trace_scene",
-
     "views",
 ];
 

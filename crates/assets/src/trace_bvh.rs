@@ -126,14 +126,16 @@ impl TraceMesh {
             .map(|id| Aabb::from_points(&corners(id).map(Vec3A::from)))
             .collect();
         let threads = std::thread::available_parallelism().map_or(1, usize::from);
-        let built = bvh::build_parallel(boxes, BvhParams::BLAS, threads.min(8), &AtomicUsize::new(0));
+        let built =
+            bvh::build_parallel(boxes, BvhParams::BLAS, threads.min(8), &AtomicUsize::new(0));
         let triangles = built
             .order
             .iter()
             .map(|&slot| {
                 let id @ (range, primitive) = ids[slot as usize];
                 let [p0, p1, p2] = corners(&id);
-                let masked = is_masked(model, ranges[range as usize].tri_start + primitive as usize);
+                let masked =
+                    is_masked(model, ranges[range as usize].tri_start + primitive as usize);
                 TraceTriangle {
                     p0,
                     primitive,
@@ -359,7 +361,10 @@ mod tests {
         let mut model = flat("cube.gltf");
         let masked = |model: &FlatModel| {
             let mesh = TraceMesh::still(model);
-            let set = mesh.triangles().iter().filter(|t| t.range == TRIANGLE_MASKED);
+            let set = mesh
+                .triangles()
+                .iter()
+                .filter(|t| t.range == TRIANGLE_MASKED);
             (set.count(), mesh.triangles().len())
         };
         for (mode, count) in [
@@ -389,9 +394,12 @@ mod tests {
             let unposed = mesh.clone();
             mesh.pose(&model.rig.animator);
             assert_eq!(mesh, unposed, "{name}: before the first pose");
+            let mut moved = false;
             for time in [0.2, 0.61, 1.4] {
                 model.rig.animator.pose(clip, time);
                 mesh.pose(&model.rig.animator);
+                // Not the boxes, which a cube mirrored about its middle keeps.
+                moved |= mesh.triangles() != unposed.triangles();
                 check_boxes(&mesh);
                 for (slot, part) in model.rig.parts.iter().enumerate() {
                     let range = &model.ranges[part.range];
@@ -408,7 +416,7 @@ mod tests {
                     }
                 }
             }
-            assert_ne!(mesh.nodes(), unposed.nodes(), "{name} never moved");
+            assert!(moved, "{name} never moved");
             model.rig.animator.pose(AT_REST, 0.0);
             mesh.pose(&model.rig.animator);
             for (back, first) in mesh.triangles().iter().zip(unposed.triangles()) {
