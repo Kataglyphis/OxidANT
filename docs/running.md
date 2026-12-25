@@ -67,7 +67,7 @@ KATAGLYPHIS_ORT_DEVICE=cuda cargo run -p kataglyphis_cli -- gui --backend vulkan
 ```
 
 CUDA first runs one kernel on the card. On a card the images' ONNX Runtime has no kernel for
-(an RTX 20xx today), `cuda` fails naming the card and its compute capability, and `auto` moves on,
+(an RTX 20xx today), `cuda` fails and names the card and its compute capability. `auto` moves on,
 to the CPU in the end. An NVIDIA package defaults to `cuda`, so such a card sets `cpu` or `auto`.
 `auto` tries DirectML on Windows, CUDA then MIGraphX on Linux, then the CPU.
 
@@ -123,7 +123,7 @@ Optional environment variables:
   downloads what `resources/models/models.lock` names and checks its SHA-256
 - `KATAGLYPHIS_ONNX_BACKEND` – `tract` or `ort` (default: automatic)
 - `KATAGLYPHIS_ORT_DEVICE` – `cpu` | `auto` | `cuda` | `migraphx` (Linux) | `directml` (Windows) |
-  `xnnpack` | `dnnl`, or a further card as `cuda:1`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
+  `xnnpack` | `dnnl` | `spacemit` (riscv64 Linux), or a further card as `cuda:1`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
   is missing or cannot load, the load fails with `ProviderUnavailable`, never a CPU session.
   The chain ONNX Runtime builds XNNPACK on every arch and DNNL on x86_64 only, so `dnnl` is
   `ProviderUnavailable` on arm64. A host without oneDNN's library (`libdnnl.so.3`, on Windows `dnnl.dll`
@@ -166,6 +166,10 @@ GPU inference notes:
   the paths tried or ONNX Runtime's reason. Before the registration four bytes are copied to the
   GPU in a child process; the load fails with `ProviderUnavailable` if that takes over
   30 seconds, as it does under WSL on an RX 9070 XT. Not run on a card yet: [BACKLOG.md](../BACKLOG.md).
+- `spacemit` runs a model on the AI cores of a SpacemiT K3, through SpacemiT's plugin. The module comes from
+  `$ORT_SPACEMIT_EP_ROOT/lib`, which the hub's riscv64 image has, or lies beside ONNX Runtime. Its folder also needs
+  `libspacemit_core.so.2` and `libspert.so.1`. `auto` never picks it. The plugin brings its own workers. So
+  ONNX Runtime's pool has one thread, and `KATAGLYPHIS_ORT_THREADS` has no effect.
 - These options select an execution provider; they do not install its libraries.
   The current CPU packages do not include the GPU runtime closure.
 - `auto` tries CUDA, then MIGraphX on Linux or DirectML on Windows, and falls back

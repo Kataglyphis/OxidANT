@@ -11,7 +11,7 @@ pub const AUTO: &str = "auto";
 pub enum DeviceKind {
     Cpu,
     Gpu,
-    /// No provider this workspace registers runs on an NPU yet, so no probe returns it.
+    /// The AI cores of a SpacemiT K3 (`spacemit`).
     Npu,
 }
 

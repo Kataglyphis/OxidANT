@@ -47,10 +47,10 @@ docs/packaging.md | avg-sentence | 20.0
 docs/packaging.md | long-share | 12.8
 docs/packaging.md | ids-per-k | 0.8
 docs/packaging.md | bold-per-k | 3.6
-docs/running.md | avg-sentence | 18.0
-docs/running.md | long-share | 11.2
+docs/running.md | avg-sentence | 17.7
+docs/running.md | long-share | 10.8
 docs/running.md | ids-per-k | 1.2
-docs/running.md | bold-per-k | 1.6
+docs/running.md | bold-per-k | 1.5
 docs/shaders.md | avg-sentence | 22.4
 docs/shaders.md | long-share | 21.5
 docs/shaders.md | ids-per-k | 0.7
