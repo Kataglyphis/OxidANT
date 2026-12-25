@@ -43,9 +43,9 @@ docs/observant.md | avg-sentence | 22.4
 docs/observant.md | long-share | 25.0
 docs/observant.md | ids-per-k | 6.0
 docs/observant.md | bold-per-k | 7.0
-docs/packaging.md | avg-sentence | 20.0
-docs/packaging.md | long-share | 12.8
-docs/packaging.md | ids-per-k | 0.8
+docs/packaging.md | avg-sentence | 19.8
+docs/packaging.md | long-share | 12.7
+docs/packaging.md | ids-per-k | 0.5
 docs/packaging.md | bold-per-k | 3.6
 docs/running.md | avg-sentence | 17.7
 docs/running.md | long-share | 10.8

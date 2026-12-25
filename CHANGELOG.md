@@ -151,6 +151,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The ModelANT pin moves to 90f3e50 and `clipboard-win` to 5.5.1, with the same licence text. `chrono` stays at 0.4.45 and
   `llguidance` at 1.10.1: the first is under RUSTSEC-2026-0543, the second must match the image's GenAI.
 
+### Changed (2026-12-25, the MSI comes from the family's one WiX source)
+
+- `wix/` is gone. `Build-Windows.ps1` hands ANTfrastructure's WiX source OxidANT's names, icon and shortcut, and a new MSI
+  still replaces an installed one. `Msi.UpgradeCode` in `Build-Windows.config.psd1` is the code the setup reads too.
+- Both Windows lanes install the MSI of the latest release first, and the new one must replace it.
+
 ### Changed (2026-12-25, the patched crates' folders carry no version)
 
 - **Breaking for OrchestrANT:** `third_party/tract-linalg-0.23.11` is `third_party/tract-linalg` now. OrchestrANT's
