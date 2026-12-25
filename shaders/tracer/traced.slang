@@ -132,7 +132,8 @@ float4 ray_trace_pixel(uint2 pixel)
     {
         TraceRay ray = eye;
         RayCone cone = seen;
-        float2 u = float2((float(i) + 0.5) / float(GLASS_RAYS), frac(float(i) * 0.61803399 + turn));
+        // The pixel moves both numbers: rays at fixed widths of the lobe would never reach its tail.
+        float2 u = float2((float(i) + frac(64.0 * turn * 0.61803399)) / float(GLASS_RAYS), frac(float(i) * 0.61803399 + turn));
         float3 left = float3(1.0);
         float3 medium = float3(0.0);
         // How far along the ray the last blended surface lies, up to which the medium has taken its part.
