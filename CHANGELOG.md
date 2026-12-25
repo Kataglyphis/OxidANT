@@ -13,6 +13,19 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-24, vertex streams by use)
+
+- **A mesh uploads what its passes read.** Every pass took the CPU's 104 bytes a vertex, and a static mesh left 32 of them
+  zero. Now there are three streams (`scene::streams`). The base stream has the C++ engine's 72 bytes. An opaque shadow
+  caster reads 12 bytes of position alone. A skinned mesh has its joints and weights in a storage buffer.
+- A static mesh takes 84 bytes a vertex on the GPU, one with an alpha mask 72. A skinned one takes 116, 12 more than before.
+- The levels of detail lie in the mesh's own buffers, one behind the other. A level that no longer fits the device's largest
+  buffer is left out, which the log says.
+- The pictures are the same to the byte. A vertex stage reads two storage buffers, of the four that WebGPU's downlevel
+  limits allow.
+- Fixed: a mesh with weights, on a node without a skin, now follows its node in the raster paths. glTF asks for that, and the
+  traced modes did it already.
+
 ### Added (2026-12-25, occlusion culling for each place of a shared mesh)
 
 - `kataglyphis_render_core::occlusion::plan_draws` gives a mesh with several places one draw a place, over one copy of its

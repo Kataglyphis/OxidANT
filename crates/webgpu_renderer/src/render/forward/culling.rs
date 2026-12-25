@@ -140,7 +140,7 @@ fn slot_input(
         aabb_max: prim.aabb_max.extend(0.0).to_array(),
         primitive: index as u32,
         flags,
-        camera_index_count: prim.geometry_for(eye).2,
+        camera_index_count: prim.indices_for(eye).1,
         shadow_index_count: prim.index_count,
         instance_count: instances.len() as u32,
         _pad: [0; 3],

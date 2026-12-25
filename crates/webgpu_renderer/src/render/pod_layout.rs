@@ -97,7 +97,7 @@ pub(crate) fn assert_matches_wgsl(rust: &RustLayout, wgsl: &str, wgsl_struct: &s
 }
 
 /// Pod structs no WGSL struct describes, each with the gate that holds its layout instead.
-const NOT_A_WGSL_STRUCT: [(&str, &str); 6] = [
+const NOT_A_WGSL_STRUCT: [(&str, &str); 8] = [
     (
         "InstanceRaw",
         "vertex attributes, read through its VertexBufferLayout",
@@ -108,7 +108,15 @@ const NOT_A_WGSL_STRUCT: [(&str, &str); 6] = [
     ),
     (
         "Vertex",
-        "vertex attributes, read through its VertexBufferLayout (assets and gui)",
+        "the CPU's; `scene::streams` splits it (assets), and the gui's own is vertex attributes",
+    ),
+    (
+        "BaseVertex",
+        "vertex attributes, read through its VertexBufferLayout",
+    ),
+    (
+        "PositionVertex",
+        "vertex attributes, read through its VertexBufferLayout",
     ),
     (
         "DrawStats",

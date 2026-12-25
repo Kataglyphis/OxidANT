@@ -3,13 +3,14 @@
 
 use super::frame::FrameView;
 use super::primitive::GpuPrimitive;
+use super::streams::Skinning;
 use super::{
     ForwardRenderer, DEPTH_FORMAT, HDR_FORMAT, MSAA_SAMPLE_COUNT, NEARER, NEARER_OR_LEVEL,
 };
 use crate::render::bind_layout;
 use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
-use crate::scene::{InstanceRaw, Vertex, VertexLayout as _};
+use crate::scene::{BaseVertex, InstanceRaw, VertexLayout as _};
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::lens::FAR_DEPTH;
 
@@ -367,9 +368,9 @@ impl ForwardRenderer {
     ) {
         let prim = &self.primitives[index];
         let draw_cull = &self.culling.draw_cull;
-        let (vertex_buffer, index_buffer, _) = prim.geometry_for(view.eye);
+        let (index_buffer, _) = prim.indices_for(view.eye);
         pass.set_bind_group(0, &prim.bind_group, &[]);
-        pass.set_vertex_buffer(0, vertex_buffer.slice(..));
+        pass.set_vertex_buffer(0, prim.streams.base.slice(..));
         pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         for (slot_index, slot) in self.culling.slots_of(index) {
             let instances = prim.instance_buffer.slice(slot.instance_offset()..);
@@ -381,7 +382,7 @@ impl ForwardRenderer {
     }
 }
 
-/// Bindings 0-2 sample the shadow map, 3..=12 are the material slot pairs and 13 the joints.
+/// Bindings 0-2 sample the shadow map, 3..=12 are the material slot pairs, 13 and 20 the skin.
 fn create_material_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let mut entries: Vec<wgpu::BindGroupLayoutEntry> = vec![
         bind_layout::uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
@@ -412,11 +413,7 @@ fn create_material_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLa
         ));
     }
 
-    entries.push(bind_layout::storage_buffer(
-        13,
-        wgpu::ShaderStages::VERTEX,
-        true,
-    ));
+    entries.extend(Skinning::layout_entries());
 
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("forward_bind_group_layout"),
@@ -559,7 +556,7 @@ fn scene_pipeline(
         vertex: wgpu::VertexState {
             module: source.shader,
             entry_point: Some("vs_main"),
-            buffers: &[Some(Vertex::LAYOUT), Some(InstanceRaw::LAYOUT)],
+            buffers: &[Some(BaseVertex::LAYOUT), Some(InstanceRaw::LAYOUT)],
             compilation_options: Default::default(),
         },
         fragment: Some(wgpu::FragmentState {

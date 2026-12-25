@@ -125,12 +125,6 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       `cache: None` sites, written on a graceful exit; the windowed native viewer only (not `new_headless`, so
       `cargo test` never writes it), and `pipeline_cache/` in `.gitignore`.
 
-- [ ] **Vertex streams by use** (L, ★). Plan X12. Every primitive uploads the 104-byte `Vertex`, 32 bytes of it
-      joints and weights that static meshes leave zero, and the shadow passes read 44 bytes of that stride. Split at
-      upload into a 72-byte base stream (C++'s layout) and a 12-byte position stream for opaque casters; skinned
-      primitives read joints and weights from a per-primitive storage buffer by vertex index, which avoids doubling
-      every pipeline set. The morph re-blend, the tracer's CPU deformation and the LOD levels keep the CPU `Vertex`.
-
 - [ ] **An amd64 crash of the GPU tests is unreproduced** (S). On 2026-10-19 the headless tests segfaulted now and
       then in parallel on the Ryzen 9950X dev host. The arm64 crash has its cause, llvmpipe at 256-bit vectors, which
       the tests now refuse ([testing.md](docs/testing.md#the-gpu-tests-must-render)); amd64 has none. When one dies,
