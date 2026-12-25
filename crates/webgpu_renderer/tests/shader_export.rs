@@ -133,6 +133,70 @@ fn every_entry_point_translates_to_hlsl_and_msl() {
     }
 }
 
+/// The local vectors `block` writes at a component only known at run time. A local array has an address, so it may.
+fn run_time_writes(
+    module: &naga::Module,
+    function: &naga::Function,
+    block: &naga::Block,
+    found: &mut Vec<String>,
+) {
+    use naga::{Expression, Statement};
+    for statement in block {
+        match statement {
+            Statement::Store { pointer, .. } => {
+                let Expression::Access { base, .. } = function.expressions[*pointer] else {
+                    continue;
+                };
+                let Expression::LocalVariable(local) = function.expressions[base] else {
+                    continue;
+                };
+                let local = &function.local_variables[local];
+                if let naga::TypeInner::Vector { .. } = module.types[local.ty].inner {
+                    found.push(local.name.clone().unwrap_or_default());
+                }
+            }
+            Statement::Block(inner) => run_time_writes(module, function, inner, found),
+            Statement::If { accept, reject, .. } => {
+                run_time_writes(module, function, accept, found);
+                run_time_writes(module, function, reject, found);
+            }
+            Statement::Switch { cases, .. } => {
+                for case in cases {
+                    run_time_writes(module, function, &case.body, found);
+                }
+            }
+            Statement::Loop {
+                body, continuing, ..
+            } => {
+                run_time_writes(module, function, body, found);
+                run_time_writes(module, function, continuing, found);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Direct3D's FXC stops at such a write inside a loop (X3500), and naga's HLSL writer passes it on.
+#[test]
+fn no_shader_writes_a_vector_component_picked_at_run_time() {
+    let writes = |source: &str| {
+        let module = naga::front::wgsl::parse_str(source).expect("the shader parses");
+        let entries = module.entry_points.iter().map(|entry| &entry.function);
+        let mut found = Vec::new();
+        for function in module.functions.iter().map(|(_, f)| f).chain(entries) {
+            run_time_writes(&module, function, &function.body, &mut found);
+        }
+        found
+    };
+    let array = "fn f(n: i32) -> f32 { var v: array<f32, 4>; for (var i = 0; i < n; i++) { v[i] = 1.0; } return v[0]; }";
+    assert_eq!(writes(array), [""; 0], "an array is addressable");
+    let refused = "fn f(n: i32) -> vec3f { var v: vec3f; for (var i = 0; i < n; i++) { v[i] = 1.0; } return v; }";
+    assert_eq!(writes(refused), ["v"], "the check sees the write");
+    for (name, source) in SHADERS {
+        assert_eq!(writes(source), [""; 0], "{name}.wgsl");
+    }
+}
+
 /// A browser grants WebGPU's 4 bind groups whatever the adapter has; checked here so a lane without a GPU catches a 5th.
 #[test]
 fn no_shader_binds_past_webgpus_bind_group_limit() {
