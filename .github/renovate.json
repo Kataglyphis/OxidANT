@@ -35,6 +35,12 @@
       "matchManagers": ["cargo"],
       "matchPackageNames": ["naga", "wgpu"],
       "groupName": "wgpu and naga"
+    },
+    {
+      "description": "egui-wgpu 0.38 takes wgpu 30; BACKLOG.md, 'wgpu 31 waits for egui-wgpu'.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["naga", "wgpu"],
+      "allowedVersions": "<31"
     }
   ]
 }
