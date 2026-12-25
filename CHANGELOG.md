@@ -81,6 +81,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `third_party/burn-dispatch` and `third_party/instant` follow. `PATCHED.md` holds the version, and
   `check-cargo-patches-used.py` fails a folder that is not named for its crate.
 
+### Fixed (2026-12-25, a push to develop lets the running pins check finish)
+
+- `submodule-pins.yml` cancelled its running check on `develop` at the next push, so a commit could stay without a
+  verdict. It has the family's concurrency block now, as every other gate here.
+
 ### Added (2026-12-24, choose what the model runs on)
 
 - **Each graphics card is a device of its own.** `inference_devices()` lists the plain name for the default card and
