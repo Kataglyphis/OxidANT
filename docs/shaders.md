@@ -394,8 +394,10 @@ renderers which view's light may go on: only a moved camera's. Such a view also 
 `shaders/common/traced_occlusion.slang` finds the sun's shadow and the ambient occlusion of a raster frame by rays. A renderer
 gives it the G-buffer's depth (`IGtaoDepth`) and its scene (`IOcclusionScene`): whether a ray is blocked, and how far off
 the nearest surface is. `occlusion_found` casts from a pixel, and a sky ray hides light by the distance as SSAO does.
-`shaders/tracer/occlusion_passes.slang` then joins and filters both shares with `denoise.slang`. It needs no ray query, so it can
-follow rays over this renderer's BVH as well. Only the C++ engine has a rays' kernel today.
+`shaders/tracer/occlusion_rays.slang` is this renderer's kernel for it, over the tracer's BVH; the C++ engine's asks the
+hardware. `shaders/tracer/occlusion_passes.slang` then joins and filters both shares with `denoise.slang`, for either.
+`fs_deferred_lighting` reads them (`tracedShares`) in place of the maps with the contact shadows, and of SSAO. A blended
+surface keeps the maps, as the depth that the rays start from lies behind it.
 
 `shaders/common/sky_view.slang` is the computed sky, a clear day's after Hillaire (2020). `kataglyphis_render_core`'s
 `atmosphere` bakes it on the CPU for both renderers: how much light the air lets through and scatters again and again,

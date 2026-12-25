@@ -318,6 +318,18 @@ fn the_path_tracer_has_one_closest_hit_call_site() {
     );
 }
 
+/// The deferred path's shadow ray and its ray into the sky, from one loop over the rays of a pixel.
+#[test]
+fn the_occlusion_rays_kernel_has_one_call_site_for_each_of_its_two_rays() {
+    let module = naga::front::wgsl::parse_str(include_str!("../src/shaders/occlusion_rays.wgsl"))
+        .expect("parses");
+    let entry = &module.entry_points[0];
+    for callee in ["trace_any_0", "trace_closest_0"] {
+        let calls = inlined_calls(&module, &entry.function.body, callee);
+        assert_eq!(calls, 1, "{callee}");
+    }
+}
+
 /// Rays from `eye` towards a 40 x 40 grid over the far face of the box.
 fn rays_through(eye: glam::Vec3, (min, max): (glam::Vec3, glam::Vec3)) -> Vec<TraceRay> {
     let mut rays = Vec::new();

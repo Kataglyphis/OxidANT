@@ -37,6 +37,7 @@ mod streams;
 mod targets;
 mod temporal;
 mod traced;
+mod traced_occlusion;
 mod upload;
 mod wireframe;
 
@@ -49,6 +50,7 @@ use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::picture_settings::PictureSettings;
 use kataglyphis_render_core::preferences::{DrawSettings, SkySettings};
 use kataglyphis_render_core::sun::SunSettings;
+use kataglyphis_render_core::traced_occlusion::TracedOcclusionSettings;
 
 use crate::context::GpuContext;
 use crate::render::clouds::CloudSettings;
@@ -98,6 +100,8 @@ use streams::Skinning;
 use targets::{DepthResolve, RenderTargets};
 use temporal::TemporalState;
 use traced::TracedState;
+use traced_occlusion::TracedOcclusionState;
+pub use traced_occlusion::TracedShares;
 use upload::MaterialDefaults;
 use wireframe::Wireframe;
 
@@ -215,6 +219,9 @@ pub struct ForwardRenderer {
     pub lod_switch_distances: Vec<f32>,
     /// The Sun's shadows and the punctual lights' switch; read every frame, a new resolution or cascade count reallocates the maps.
     pub shadows: ShadowSettings,
+    /// The deferred path's sun shadows and ambient occlusion by rays, read every frame; the first one that asks for them
+    /// builds the traced scene, and until it is ready the maps and SSAO stay ([`Self::traced_shares`]).
+    pub traced_occlusion: TracedOcclusionSettings,
     /// Skip what lies outside the camera frustum, and casters outside every cascade.
     pub frustum_culling: bool,
     /// The skybox, or with it off the C++ navy; without a cube map the procedural sky stands in.
@@ -254,6 +261,7 @@ pub struct ForwardRenderer {
     /// The path-traced mode's samples, bounces and white furnace.
     pub trace_settings: TraceSettings,
     traced: TracedState,
+    occlusion_rays: TracedOcclusionState,
 }
 
 impl ForwardRenderer {
@@ -315,6 +323,7 @@ impl ForwardRenderer {
             gpu_culling_enabled: DrawSettings::default().gpu_culling,
             lod_switch_distances: vec![8.0, 24.0],
             shadows: ShadowSettings::default(),
+            traced_occlusion: TracedOcclusionSettings::default(),
             frustum_culling: DrawSettings::default().frustum_culling,
             skybox_enabled: SkySettings::default().skybox,
             atmosphere: AtmosphereSettings::default(),
@@ -335,6 +344,7 @@ impl ForwardRenderer {
             tracer: Tracer::default(),
             trace_settings: TraceSettings::default(),
             traced: TracedState::new(&gpu.device.limits()),
+            occlusion_rays: TracedOcclusionState::default(),
         }
     }
 
@@ -517,7 +527,8 @@ impl ForwardRenderer {
         height: u32,
         camera: &OrbitCamera,
     ) {
-        self.tracer.advance(gpu, self.render_mode.is_traced());
+        let traces = self.render_mode.is_traced() || self.wanted_shares().any();
+        self.tracer.advance(gpu, traces);
         let scene = self.render_scale.extent((width, height));
         let (view, plan) = self.prepare_frame(gpu, tonemap, (scene, (width, height)), camera);
         self.forget_timings_of_another_frame();

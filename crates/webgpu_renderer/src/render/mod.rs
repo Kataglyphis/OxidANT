@@ -42,4 +42,5 @@ pub mod texture_stream;
 // Moved to kataglyphis_render_core, which the C++ engine links without wgpu.
 pub use kataglyphis_render_core::tile_grid;
 pub mod tonemap;
+pub mod traced_occlusion;
 pub mod tracer;

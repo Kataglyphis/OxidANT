@@ -17,6 +17,7 @@ use crate::render::histogram::HistogramPipelines;
 use crate::render::ssao::SsaoPipelines;
 use crate::render::temporal::TemporalPipelines;
 use crate::render::tonemap::{TonemapPass, TonemapShaders};
+use crate::render::traced_occlusion::{OcclusionPasses, OcclusionSources};
 use crate::render::tracer::modes::{TracedPasses, TracedSources};
 
 /// The WGSL a shader reload rebuilds every pass of the frame from.
@@ -32,6 +33,9 @@ pub struct ShaderSources<'a> {
     pub trace_resolve: &'a str,
     /// The path tracer's denoiser.
     pub denoise_passes: &'a str,
+    /// The deferred path's traced shadows and ambient occlusion.
+    pub occlusion_rays: &'a str,
+    pub occlusion_passes: &'a str,
     /// The tonemap with the cloud composite.
     pub tonemap: &'a str,
     pub fxaa: &'a str,
@@ -47,7 +51,7 @@ pub struct ShaderSources<'a> {
 
 impl ShaderSources<'static> {
     /// The files under `src/shaders/`, in field order, as a hot reload watches them.
-    pub const FILES: [&'static str; 18] = [
+    pub const FILES: [&'static str; 20] = [
         "forward.wgsl",
         "sky.wgsl",
         "cloud_march.wgsl",
@@ -56,6 +60,8 @@ impl ShaderSources<'static> {
         "traced.wgsl",
         "trace_resolve.wgsl",
         "denoise_passes.wgsl",
+        "occlusion_rays.wgsl",
+        "occlusion_passes.wgsl",
         "tonemap.wgsl",
         "fxaa.wgsl",
         "bloom.wgsl",
@@ -71,6 +77,7 @@ impl ShaderSources<'static> {
     /// The WGSL this crate was built with.
     pub fn shipped() -> Self {
         let traced = TracedSources::shipped();
+        let occlusion = OcclusionSources::shipped();
         Self {
             forward: include_str!("../../shaders/forward.wgsl"),
             sky: include_str!("../../shaders/sky.wgsl"),
@@ -80,6 +87,8 @@ impl ShaderSources<'static> {
             traced: traced.traced,
             trace_resolve: traced.resolve,
             denoise_passes: traced.denoise,
+            occlusion_rays: occlusion.rays,
+            occlusion_passes: occlusion.passes,
             tonemap: include_str!("../../shaders/tonemap.wgsl"),
             fxaa: include_str!("../../shaders/fxaa.wgsl"),
             bloom: include_str!("../../shaders/bloom.wgsl"),
@@ -96,8 +105,8 @@ impl ShaderSources<'static> {
 
 impl<'a> ShaderSources<'a> {
     /// The sources of [`ShaderSources::FILES`], read in that order.
-    pub fn from_files(files: &'a [String; 18]) -> Self {
-        let [forward, sky, cloud_march, cloud_noise, fog_volume, traced, trace_resolve, denoise_passes, tonemap, fxaa, bloom, ssao, taa, motion, histogram, depth_resolve, debug_lines, outline] =
+    pub fn from_files(files: &'a [String; 20]) -> Self {
+        let [forward, sky, cloud_march, cloud_noise, fog_volume, traced, trace_resolve, denoise_passes, occlusion_rays, occlusion_passes, tonemap, fxaa, bloom, ssao, taa, motion, histogram, depth_resolve, debug_lines, outline] =
             files.each_ref().map(String::as_str);
         Self {
             forward,
@@ -108,6 +117,8 @@ impl<'a> ShaderSources<'a> {
             traced,
             trace_resolve,
             denoise_passes,
+            occlusion_rays,
+            occlusion_passes,
             tonemap,
             fxaa,
             bloom,
@@ -143,6 +154,7 @@ struct SceneReload {
     clouds: CloudPipelines,
     fog: FogPipeline,
     traced: TracedPasses,
+    occlusion: OcclusionPasses,
     traced_sky: wgpu::RenderPipeline,
 }
 
@@ -225,6 +237,13 @@ impl ForwardRenderer {
                 denoise: sources.denoise_passes,
             },
         );
+        let occlusion = OcclusionPasses::new(
+            device,
+            OcclusionSources {
+                rays: sources.occlusion_rays,
+                passes: sources.occlusion_passes,
+            },
+        );
         let traced_sky = sky::sky_pipeline(device, &sky_shader, &self.sky.pipeline_layout, 1);
         SceneReload {
             shader,
@@ -240,6 +259,7 @@ impl ForwardRenderer {
             clouds,
             fog,
             traced,
+            occlusion,
             traced_sky,
         }
     }
@@ -287,6 +307,7 @@ impl ForwardRenderer {
         self.cloud_pass.replace_pipelines(device, scene.clouds);
         self.fog_pass.replace_pipeline(scene.fog);
         self.replace_traced_pipelines(scene.traced, scene.traced_sky);
+        self.replace_occlusion_passes(scene.occlusion);
         self.restart_temporal();
     }
 

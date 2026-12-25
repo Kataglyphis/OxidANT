@@ -654,4 +654,5 @@ mod preferences;
 mod quality;
 mod scene_tools;
 mod settings;
+mod traced_occlusion;
 mod views;

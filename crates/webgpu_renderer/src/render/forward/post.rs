@@ -114,7 +114,7 @@ impl ForwardRenderer {
         let occlusion = targets.get(Resource::Ambient);
         self.frame.bind_inputs(
             &gpu.device,
-            occlusion,
+            (occlusion, self.occlusion_rays.shares()),
             self.cloud_pass.shadow_view(),
             self.fog_pass.view(),
         );
@@ -152,10 +152,11 @@ impl ForwardRenderer {
         }
     }
 
-    /// How far off a contact shadow's caster may stand this frame, in scene units; 0 without them and on a traced frame.
+    /// How far off a contact shadow's caster may stand this frame, in scene units; 0 without them, and where rays find them.
     pub(super) fn contact_reach(&self) -> f32 {
         let shadows = self.shadows.sanitized();
-        if shadows.enabled && !self.drawn_mode().is_traced() {
+        let by_rays = self.drawn_mode().is_traced() || self.traced_shares().sun;
+        if shadows.enabled && !by_rays {
             shadows.contact
         } else {
             0.0

@@ -89,7 +89,8 @@ furnace, a denoiser), over a CPU-built, binned-SAH BVH in two levels (repeated a
 instanced) that compute kernels traverse natively and in the browser, alpha-testing MASK
 materials; the scene's materials and textures as one table and two texture arrays. Built the
 first time a traced mode is picked, off the frame (the full 6 M-triangle Colosseum in about
-2 s natively); the frame rasters meanwhile. A ray-traced miss shows the sky pass (the cube
+2 s natively); the frame rasters meanwhile. The deferred path can take its sun shadows and its ambient
+occlusion from the same scene by rays (`ForwardRenderer::traced_occlusion`, off by default). A ray-traced miss shows the sky pass (the cube
 map, or the navy with it off), the clouds march to the traced depth, and the model transform,
 animated nodes and `set_instances` move the traced instances: [`docs/tracer.md`](docs/tracer.md).
 

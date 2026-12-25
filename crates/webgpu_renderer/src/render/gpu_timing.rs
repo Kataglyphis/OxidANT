@@ -28,6 +28,9 @@ pub enum TimedPass {
     Forward,
     /// The deferred path's opaque geometry into the G-buffer, in place of `Forward`.
     GBuffer,
+    /// The rays that find the deferred path's sun shadows and ambient occlusion, then their filter (one compute pass; only
+    /// with one of the two traced).
+    TracedOcclusion,
     /// The deferred path's full-screen lighting, then its sky and blended geometry in the same pass.
     DeferredLighting,
     /// The ray-traced mode's kernel, every tile in one compute pass, then the resolve into the HDR target with the
@@ -58,7 +61,7 @@ pub enum TimedPass {
 impl TimedPass {
     /// Every pass in record order, `Main` before the scopes it spans: a raster frame's skip the traced passes, a
     /// traced frame's skip shadows to SSAO. Iteration order is the reporting order.
-    pub const ALL: [TimedPass; 20] = [
+    pub const ALL: [TimedPass; 21] = [
         TimedPass::DrawCull,
         TimedPass::ShadowCascades,
         TimedPass::PunctualShadows,
@@ -66,6 +69,7 @@ impl TimedPass {
         TimedPass::FogVolume,
         TimedPass::Main,
         TimedPass::GBuffer,
+        TimedPass::TracedOcclusion,
         TimedPass::Ssao,
         TimedPass::Forward,
         TimedPass::DeferredLighting,
@@ -97,6 +101,7 @@ impl TimedPass {
             TimedPass::ExposureReduce => "ExposureReduce",
             TimedPass::Tonemap => "Tonemap",
             TimedPass::GBuffer => "GBuffer",
+            TimedPass::TracedOcclusion => "TracedOcclusion",
             TimedPass::DeferredLighting => "DeferredLighting",
             TimedPass::Clouds => "Clouds",
             TimedPass::Temporal => "Temporal",
@@ -124,6 +129,7 @@ impl TimedPass {
             TimedPass::ExposureReduce => "Exposure",
             TimedPass::Tonemap => "Tonemap",
             TimedPass::GBuffer => "  G-buffer",
+            TimedPass::TracedOcclusion => "  Traced shadows + AO",
             TimedPass::DeferredLighting => "  Lighting + sky",
             TimedPass::Clouds => "Clouds",
             TimedPass::Temporal => "Temporal AA",
@@ -139,6 +145,7 @@ impl TimedPass {
         match self {
             TimedPass::Forward
             | TimedPass::GBuffer
+            | TimedPass::TracedOcclusion
             | TimedPass::Ssao
             | TimedPass::DeferredLighting
             | TimedPass::RayTrace
@@ -174,6 +181,7 @@ impl TimedPass {
             TimedPass::CloudShadow => 17,
             TimedPass::Temporal => 18,
             TimedPass::FogVolume => 19,
+            TimedPass::TracedOcclusion => 20,
         }
     }
 }
@@ -734,12 +742,13 @@ mod tests {
     }
 
     /// The C++ engine's `GPU_TIMED_PASS_EXPORT_NAMES` it shares with this renderer, each with its parent.
-    const CPP_SHARED_SCOPES: [(&str, Option<&str>); 11] = [
+    const CPP_SHARED_SCOPES: [(&str, Option<&str>); 12] = [
         ("Clouds", None),
         ("ShadowCascades", None),
         ("Main", None),
         ("Forward", Some("Main")),
         ("GBuffer", Some("Main")),
+        ("TracedOcclusion", Some("Main")),
         ("DeferredLighting", Some("Main")),
         ("RayTrace", Some("Main")),
         ("PathTrace", Some("Main")),

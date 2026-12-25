@@ -29,6 +29,7 @@ pub(super) enum FramePass {
     Forward,
     DepthResolve,
     GBuffer,
+    TracedOcclusion,
     DeferredLighting,
     OcclusionCull,
     RayTrace,
@@ -56,6 +57,7 @@ impl FramePass {
             FramePass::Forward => "forward+sky",
             FramePass::DepthResolve => "depth_resolve",
             FramePass::GBuffer => "gbuffer",
+            FramePass::TracedOcclusion => "traced_occlusion",
             FramePass::DeferredLighting => "deferred_lighting+sky",
             FramePass::OcclusionCull => "occlusion_cull",
             FramePass::RayTrace => "ray_trace",
@@ -84,6 +86,7 @@ impl FramePass {
             FramePass::FogVolume => &[TimedPass::FogVolume],
             FramePass::Forward => &[TimedPass::Forward],
             FramePass::GBuffer => &[TimedPass::GBuffer],
+            FramePass::TracedOcclusion => &[TimedPass::TracedOcclusion],
             FramePass::DeferredLighting => &[TimedPass::DeferredLighting],
             FramePass::OcclusionCull => &[TimedPass::OcclusionCull],
             FramePass::RayTrace => &[TimedPass::RayTrace],
@@ -130,6 +133,8 @@ pub(super) struct FrameConfig {
     pub(super) fog: bool,
     pub(super) bloom: bool,
     pub(super) ssao: bool,
+    /// Rays find the sun's or the sky's share of the light; only a deferred frame that rasters.
+    pub(super) traced_shares: bool,
     /// The exposure is reduced for bloom and the tonemap; a debug view reads none, and leaves it as it was.
     pub(super) exposure: bool,
     /// Auto exposure builds the histogram; manual exposure only reduces.
@@ -312,10 +317,16 @@ fn raster_rows(config: &FrameConfig) -> Vec<Row> {
             vec![DrawArgs],
             [&gbuffer[..], &[Depth]].concat(),
         ));
+        let mut shares: &[Resource] = &[];
+        if config.traced_shares {
+            shares = &[TracedShares];
+            rows.push((FramePass::TracedOcclusion, vec![Depth], shares.to_vec()));
+        }
         if config.ssao {
             rows.push((FramePass::Ssao, vec![Depth], vec![AmbientRaw, Ambient]));
         }
-        let reads = [&gbuffer[..], &[Depth, ShadowMap, DrawArgs], ambient, &air].concat();
+        let scene = [Depth, ShadowMap, DrawArgs];
+        let reads = [&gbuffer[..], &scene, shares, ambient, &air].concat();
         rows.push((FramePass::DeferredLighting, reads, vec![HdrColor]));
     } else {
         if config.ssao {

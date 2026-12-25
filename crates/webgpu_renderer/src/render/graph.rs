@@ -75,6 +75,8 @@ pub enum Resource {
     CloudHalf,
     /// The traced modes' per-pixel running mean.
     Accumulation,
+    /// What rays leave of the sun's and the sky's light at each pixel, which the deferred lighting reads.
+    TracedShares,
 }
 
 /// A declared pass: its name and the resources it reads and writes.

@@ -9,10 +9,12 @@ use kataglyphis_render_core::picture_settings::{
     ADAPTATION_RANGE, BLOOM_RANGE, COLOR_TABLE_RANGE, EXPOSURE_RANGE, SSAO_RADIUS_RANGE,
     SSAO_STRENGTH_RANGE,
 };
+use kataglyphis_render_core::traced_occlusion::RAYS_PER_PIXEL;
 
 use super::super::menu_bar::RENDER_MODES;
 use super::super::render_mode::{mode_switch, pending_note};
 use super::super::{EditorAction, EditorContext, RendererSettings};
+use super::traced_occlusion;
 use crate::render::forward::RasterPath;
 use crate::render::fxaa::FxaaMode;
 use crate::render::quality::QualityPreset;
@@ -331,12 +333,10 @@ fn exposure(ui: &mut Ui, settings: &mut RendererSettings, adapted: Option<f32>) 
     });
 }
 
-fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
-    section_header(ui, "POST", None);
+/// SSAO's strength and reach, which the rays share, what finds the occlusion, and how many rays the traced picks cast.
+fn ambient_occlusion(ui: &mut Ui, cx: &mut EditorContext<'_>) {
+    let hint = traced_occlusion::hint(cx.settings, cx.stats);
     let settings = &mut *cx.settings;
-    property_row(ui, "Bloom", None, |ui| {
-        ui.add(FillSlider::new(&mut settings.bloom_strength, BLOOM_RANGE).decimals(2))
-    });
     property_row(
         ui,
         "SSAO",
@@ -350,7 +350,39 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             Some("How far away an occluder still darkens a surface, in scene units"),
             |ui| ui.add(FillSlider::new(&mut settings.ssao_radius, SSAO_RADIUS_RANGE).decimals(2)),
         );
+        enabled_ui(ui, hint.is_none(), |ui| {
+            let tooltip = "From the depth buffer, or by rays into the scene";
+            property_row(ui, "AO", Some(hint.as_deref().unwrap_or(tooltip)), |ui| {
+                let traced = &mut settings.traced_occlusion.ambient;
+                traced_occlusion::pick(ui, &OCCLUSION_SOURCES, traced)
+            });
+        });
     });
+    let casts = hint.is_none() && settings.traced_occlusion.is_on();
+    enabled_ui(ui, casts, |ui| {
+        property_row(
+            ui,
+            "Rays",
+            Some("What a pixel casts a frame for traced shadows, and again for traced AO"),
+            |ui| {
+                let rays = &mut settings.traced_occlusion.rays_per_pixel;
+                ui.add(FillSlider::new(rays, RAYS_PER_PIXEL))
+            },
+        );
+    });
+    if let Some(wait) = &cx.stats.traced_shares_wait {
+        muted_wrapped(ui, wait);
+    }
+}
+
+fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
+    section_header(ui, "POST", None);
+    let settings = &mut *cx.settings;
+    property_row(ui, "Bloom", None, |ui| {
+        ui.add(FillSlider::new(&mut settings.bloom_strength, BLOOM_RANGE).decimals(2))
+    });
+    ambient_occlusion(ui, cx);
+    let settings = &mut *cx.settings;
     exposure(ui, settings, cx.stats.adapted_ev);
     let mut tonemapper = Tonemapper::ALL
         .iter()
@@ -482,6 +514,8 @@ fn debug_lines(ui: &mut Ui, cx: &mut EditorContext<'_>) {
     }
 }
 
+/// What finds the ambient occlusion.
+const OCCLUSION_SOURCES: [&str; 2] = ["GTAO", "Traced"];
 /// Room for every view without a scroll bar, also at a finger's size.
 const DEBUG_VIEW_LIST_HEIGHT: f32 = 600.0;
 

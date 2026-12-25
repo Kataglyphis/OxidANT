@@ -301,6 +301,8 @@ picture stands still, 10 while the camera moves. It runs in FXAA's place in the 
 ray-traced modes, off by default. The path tracer has a mean of its own. F12 averages 16 frames under it,
 `headless_render --temporal N` as many as it is told. A path-traced F12 takes as many samples a pixel as the screen's
 mean holds, in at most 64 frames. In both cases the screen's mean goes on after the shot.
+Rays can take the place of the deferred path's shadow maps and SSAO. Pick "Traced" as the Sun tab's "Shadows" or the
+Renderer tab's "AO". "Rays" is how many a pixel casts a frame. Both are off by default.
 A debug view, from the Renderer tab's DEBUG section, shows one value of the surfaces, or their edges, in place of the lit
 picture. The values are as stored, so a pixel can be read off: 128 is a roughness of 0.5. The background is black. A
 traced mode rasters meanwhile. The wireframe draws blended surfaces such as glass without faces, so what lies behind them

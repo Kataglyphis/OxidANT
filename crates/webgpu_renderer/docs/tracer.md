@@ -350,8 +350,22 @@ merged into the world-space mesh has no instances to change, so it keeps its pla
 upload: `Tracer::instances_current()` turns false and the tracer warns once for it. A count whose
 records pass the device's binding limit fails the traced scene (`TraceStatus::Failed`).
 
-**Shader reload.** F5's `ForwardRenderer::reload_shaders` builds both kernels, the resolve and
-the ray tracer's one-sample sky from `ShaderSources::traced`, `trace_resolve` and `sky` inside its
+**Traced shadows and occlusion of a raster frame.** `ForwardRenderer::traced_occlusion` picks them for the deferred path
+(`TracedOcclusionSettings`: `shadows`, `ambient_occlusion`, `rays_per_pixel` from 1 to 8). Both are off by default. The
+"TracedOcclusion" pass runs between the G-buffer and the lighting. `occlusion_rays.slang` sends each pixel's rays from the
+drawn depth to the sun's disk and into the sky. `occlusion_passes.slang` joins them with the last frames' and filters them.
+A still view keeps up to 255 samples a pixel, a moving one 64. After a change of the scene, the sun or the reach it is 8
+for 32 frames, so an old shadow goes. A pick builds the traced scene as a traced mode does. Until it is ready, the maps and
+SSAO draw on, and `traced_shares_wait()` says how far it is. The shadows' strength, SSAO's strength and its radius count for
+the rays too. The sun's size does even without soft edges, which only the maps' filter needs. Glass, fog and lamps keep
+their maps, so the cascades are drawn all the same. The four buffers cost 56 bytes a pixel. The largest has 16, so
+they fit wherever the path tracer's mean does. Many rays over a large picture go tile by tile, as the modes' samples do.
+F12 draws at least 32 frames of its own, and the screen's samples go on after it. Code: `src/render/traced_occlusion.rs`
+and `src/render/forward/traced_occlusion.rs`; tests: `tests/traced_occlusion.rs` and, for a corner's light,
+`tests/ambient_occlusion.rs`.
+
+**Shader reload.** F5's `ForwardRenderer::reload_shaders` builds both kernels, the resolve, the traced shadows' two modules and
+the ray tracer's one-sample sky from `ShaderSources::traced`, `trace_resolve`, `occlusion_rays`, `occlusion_passes` and `sky` inside its
 error scope, though they otherwise compile on their mode's first frame: a module the device
 refuses keeps the old pipelines, an accepted one replaces them and restarts the mean.
 

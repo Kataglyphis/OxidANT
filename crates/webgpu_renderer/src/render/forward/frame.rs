@@ -44,16 +44,20 @@ struct FrameUniforms {
     fog: FogParams,
     /// x: the debug view's value, y: how far the depth view reaches.
     debug_view: [f32; 4],
+    /// x, y: 1 while rays find the sun's share of the light, and the sky's; z: the picture's width.
+    traced_shares: [f32; 4],
 }
 
-/// Group 2 of the forward and shadow layouts: the per-frame uniforms, SSAO's occlusion, the cloud-shadow map and the fog's
-/// volume.
+/// Group 2 of the forward and shadow layouts: the per-frame uniforms, SSAO's occlusion, the cloud-shadow map, the fog's
+/// volume and the traced shares.
 pub(super) struct FrameBinding {
     /// Read only to build the forward and shadow pipeline layouts.
     pub(super) layout: wgpu::BindGroupLayout,
     pub(super) uniform_buffer: wgpu::Buffer,
     /// What a frame without SSAO binds, its strength then zero.
     no_occlusion: wgpu::TextureView,
+    /// What a frame without traced shares binds, and never reads.
+    no_shares: wgpu::Buffer,
     pub(super) bind_group: wgpu::BindGroup,
 }
 
@@ -74,6 +78,7 @@ impl FrameBinding {
                     wgpu::TextureViewDimension::D3,
                     false,
                 ),
+                bind_layout::storage_buffer(4, wgpu::ShaderStages::FRAGMENT, true),
             ],
         });
         let uniform_buffer = buffer_desc::uniform(
@@ -82,6 +87,7 @@ impl FrameBinding {
             std::mem::size_of::<FrameUniforms>() as wgpu::BufferAddress,
         );
         let no_occlusion = placeholder(device, "frame_occlusion_placeholder", AO_FORMAT);
+        let no_shares = buffer_desc::storage_dst(device, "frame_shares_placeholder", 8);
         let no_cloud_shadow = placeholder(
             device,
             "frame_cloud_shadow_placeholder",
@@ -90,30 +96,31 @@ impl FrameBinding {
         let bind_group = frame_bind_group(
             device,
             &layout,
-            &uniform_buffer,
+            [&uniform_buffer, &no_shares],
             [&no_occlusion, &no_cloud_shadow, fog],
         );
         Self {
             layout,
             uniform_buffer,
             no_occlusion,
+            no_shares,
             bind_group,
         }
     }
 
-    /// Binds `occlusion`, the pool's this frame, or the placeholder on a frame without SSAO, the cloud-shadow map and the fog's
-    /// volume.
+    /// Binds `occlusion`, the pool's this frame, and the traced `shares`, or the placeholders on a frame without either, the
+    /// cloud-shadow map and the fog's volume.
     pub(super) fn bind_inputs(
         &mut self,
         device: &wgpu::Device,
-        occlusion: Option<&wgpu::TextureView>,
+        (occlusion, shares): (Option<&wgpu::TextureView>, Option<&wgpu::Buffer>),
         cloud_shadow: &wgpu::TextureView,
         fog: &wgpu::TextureView,
     ) {
         self.bind_group = frame_bind_group(
             device,
             &self.layout,
-            &self.uniform_buffer,
+            [&self.uniform_buffer, shares.unwrap_or(&self.no_shares)],
             [occlusion.unwrap_or(&self.no_occlusion), cloud_shadow, fog],
         );
     }
@@ -122,7 +129,7 @@ impl FrameBinding {
 fn frame_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    uniform_buffer: &wgpu::Buffer,
+    [uniform_buffer, shares]: [&wgpu::Buffer; 2],
     [occlusion, cloud_shadow, fog]: [&wgpu::TextureView; 3],
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -145,6 +152,10 @@ fn frame_bind_group(
                 binding: 3,
                 resource: wgpu::BindingResource::TextureView(fog),
             },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: shares.as_entire_binding(),
+            },
         ],
     })
 }
@@ -157,6 +168,8 @@ pub(super) struct FrameView {
     /// The two factors of `view_proj`, which the light binning bounds spheres in; the projection with the frame's jitter.
     pub(super) view: Mat4,
     pub(super) projection: Mat4,
+    /// `view_proj` without the jitter.
+    pub(super) steady_view_proj: Mat4,
     /// `view_proj`, or the view the debug lines hold in its place: what `frustum` and the draw cull are of.
     pub(super) culling: Mat4,
     pub(super) frustum: Frustum,
@@ -195,6 +208,7 @@ impl ForwardRenderer {
         self.collect_moves();
         let plan = self.plan_frame(gpu, tonemap.output_format(), ((width, height), output));
         self.prepare_traced();
+        self.prepare_traced_shares(gpu, plan.runs(FramePass::TracedOcclusion));
         self.prepare_clouds(gpu);
         self.rebuild_post_inputs(gpu);
         self.bind_tonemap_inputs(gpu, tonemap);
@@ -256,6 +270,7 @@ impl ForwardRenderer {
             view_proj,
             view,
             projection,
+            steady_view_proj: lens * view,
             culling,
             frustum,
             eye: camera.eye(),
@@ -274,6 +289,7 @@ impl ForwardRenderer {
         let eye = view.eye;
         let shadows = self.shadows.sanitized();
         let [bias_0, bias_1, bias_2] = self.shadow.bias_scales;
+        let traced = self.traced_shares();
         // 0 is a sun without a size, whose edges the PCF square alone softens.
         let edge_spread = if shadows.soft_edges {
             self.sun_tan_radius()
@@ -312,6 +328,12 @@ impl ForwardRenderer {
             cloud_params: self.clouds.params_at(self.cloud_time_seconds),
             fog: view.fog,
             debug_view: self.debug_uniforms(view),
+            traced_shares: [
+                f32::from(u8::from(traced.sun)),
+                f32::from(u8::from(traced.sky)),
+                view.width as f32,
+                0.0,
+            ],
         };
         gpu.queue.write_buffer(
             &self.frame.uniform_buffer,
@@ -392,7 +414,8 @@ mod wgsl_layout {
                 cloud_shadow_gate,
                 cloud_params,
                 fog,
-                debug_view
+                debug_view,
+                traced_shares
             }),
             &wgsl("forward.wgsl"),
             "FrameUniforms_std140_0",

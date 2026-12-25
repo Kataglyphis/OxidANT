@@ -5,6 +5,7 @@ use glam::Vec3;
 use kataglyphis_render_core::sun::{ANGULAR_SIZE_RANGE, DIRECTION_RANGE, RADIANCE_RANGE};
 
 use super::super::{EditorContext, RendererSettings};
+use super::traced_occlusion;
 use crate::render::shadow_settings::{
     nearest_resolution, ShadowSettings, CASCADE_COUNT, CONTACT_RANGE, MAX_PCF_RADIUS,
     SHADOW_DISTANCE_RANGE, SHADOW_MAP_RESOLUTIONS, SPLIT_LAMBDA_RANGE, STRENGTH_RANGE,
@@ -17,6 +18,8 @@ use crate::ui::widgets::{
 /// The C++ segment labels: `kShadowMapResolutions`, then the digits of the cascade and radius rows.
 const RESOLUTION_LABELS: [&str; 4] = ["512", "1024", "2048", "4096"];
 const DIGITS: [&str; 6] = ["0", "1", "2", "3", "4", "5"];
+/// What finds the sun's shadows.
+const SOURCES: [&str; 2] = ["Maps", "Traced"];
 
 pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>) {
     let settings = &mut *cx.settings;
@@ -32,56 +35,79 @@ pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>) {
     property_row(ui, "Size", Some(tooltip), |ui| {
         ui.add(FillSlider::new(&mut settings.sun_angular_size, ANGULAR_SIZE_RANGE).decimals(2))
     });
-    shadows(ui, &mut settings.shadows);
-    section_header(ui, "LIGHT SHADOWS", Some(&mut settings.shadows.punctual));
+    shadows(ui, cx);
+    section_header(ui, "LIGHT SHADOWS", Some(&mut cx.settings.shadows.punctual));
     muted_wrapped(
         ui,
         "A 512 px cube for each of the scene's first four point and spot lights, redrawn every frame.",
     );
 }
 
-/// The SHADOWS header's switch, then the grid it disables.
-fn shadows(ui: &mut Ui, shadows: &mut ShadowSettings) {
+/// The SHADOWS header's switch, then the grid it disables, and what keeps the rays from finding the shadows.
+fn shadows(ui: &mut Ui, cx: &mut EditorContext<'_>) {
+    let note = traced_occlusion::note(cx.settings, cx.stats);
+    let rays = traced_occlusion::hint(cx.settings, cx.stats).is_none();
+    let settings = &mut *cx.settings;
+    let (shadows, traced) = (
+        &mut settings.shadows,
+        &mut settings.traced_occlusion.shadows,
+    );
     section_header(ui, "SHADOWS", Some(&mut shadows.enabled));
     enabled_ui(ui, shadows.enabled, |ui| {
-        let tooltip = "Texels per side of each cascade's map";
-        property_row(ui, "Resolution", Some(tooltip), |ui| {
-            // The size the renderer draws; an unlisted value is written over only by a click.
-            let drawn = nearest_resolution(shadows.resolution);
-            let mut index = SHADOW_MAP_RESOLUTIONS
-                .iter()
-                .position(|texels| *texels == drawn)
-                .unwrap_or(2);
-            let response = Segmented::new(&RESOLUTION_LABELS).show(ui, &mut index);
-            if response.changed() {
-                shadows.resolution = SHADOW_MAP_RESOLUTIONS[index];
-            }
-            response
+        enabled_ui(ui, rays, |ui| {
+            let tooltip = "The sun's, from the maps below or by rays to its disk; glass, fog and lamps keep their maps";
+            property_row(ui, "Shadows", Some(tooltip), |ui| {
+                traced_occlusion::pick(ui, &SOURCES, traced)
+            });
         });
-        let tooltip = "Shadow maps along the view; more keep near shadows sharp";
-        property_row(ui, "Cascades", Some(tooltip), |ui| {
-            let mut index = (shadows.cascade_count as usize).clamp(1, CASCADE_COUNT) - 1;
-            let response = Segmented::new(&DIGITS[1..=CASCADE_COUNT]).show(ui, &mut index);
-            shadows.cascade_count = index as u32 + 1;
-            response
-        });
-        let tooltip = "Filter taps on each side: the least an edge is softened; the sun's size softens it further";
-        property_row(ui, "PCF radius", Some(tooltip), |ui| {
-            let mut index = shadows.pcf_radius.min(MAX_PCF_RADIUS) as usize;
-            let labels = &DIGITS[..=MAX_PCF_RADIUS as usize];
-            let response = Segmented::new(labels).show(ui, &mut index);
-            shadows.pcf_radius = index as u32;
-            response
-        });
-        let tooltip = "Widens an edge with the distance to what casts it, by the sun's size; off, the PCF radius alone softens it";
-        property_row(ui, "Soft edges", Some(tooltip), |ui| {
-            toggle(ui, &mut shadows.soft_edges)
-        });
+        maps(ui, shadows);
         filtering(ui, shadows);
+        // Its casters are the ones the rays meet.
+        enabled_ui(ui, !(rays && *traced), |ui| contact(ui, shadows));
+        if let Some(note) = note {
+            muted_wrapped(ui, note);
+        }
     });
 }
 
-/// Strength, the logarithmic distance and the split lambda and the contact shadows, the C++ sliders.
+/// The cascades' size and number, and the filter over them.
+fn maps(ui: &mut Ui, shadows: &mut ShadowSettings) {
+    let tooltip = "Texels per side of each cascade's map";
+    property_row(ui, "Resolution", Some(tooltip), |ui| {
+        // The size the renderer draws; an unlisted value is written over only by a click.
+        let drawn = nearest_resolution(shadows.resolution);
+        let mut index = SHADOW_MAP_RESOLUTIONS
+            .iter()
+            .position(|texels| *texels == drawn)
+            .unwrap_or(2);
+        let response = Segmented::new(&RESOLUTION_LABELS).show(ui, &mut index);
+        if response.changed() {
+            shadows.resolution = SHADOW_MAP_RESOLUTIONS[index];
+        }
+        response
+    });
+    let tooltip = "Shadow maps along the view; more keep near shadows sharp";
+    property_row(ui, "Cascades", Some(tooltip), |ui| {
+        let mut index = (shadows.cascade_count as usize).clamp(1, CASCADE_COUNT) - 1;
+        let response = Segmented::new(&DIGITS[1..=CASCADE_COUNT]).show(ui, &mut index);
+        shadows.cascade_count = index as u32 + 1;
+        response
+    });
+    let tooltip = "Filter taps on each side: the least an edge is softened; the sun's size softens it further";
+    property_row(ui, "PCF radius", Some(tooltip), |ui| {
+        let mut index = shadows.pcf_radius.min(MAX_PCF_RADIUS) as usize;
+        let labels = &DIGITS[..=MAX_PCF_RADIUS as usize];
+        let response = Segmented::new(labels).show(ui, &mut index);
+        shadows.pcf_radius = index as u32;
+        response
+    });
+    let tooltip = "Widens an edge with the distance to what casts it, by the sun's size; off, the PCF radius alone softens it";
+    property_row(ui, "Soft edges", Some(tooltip), |ui| {
+        toggle(ui, &mut shadows.soft_edges)
+    });
+}
+
+/// Strength, the logarithmic distance and the split lambda, the C++ sliders.
 fn filtering(ui: &mut Ui, shadows: &mut ShadowSettings) {
     let tooltip = "How dark shadowed areas get: 0 leaves them lit, 1 makes them black";
     property_row(ui, "Strength", Some(tooltip), |ui| {
@@ -98,6 +124,9 @@ fn filtering(ui: &mut Ui, shadows: &mut ShadowSettings) {
     property_row(ui, "Split lambda", Some(tooltip), |ui| {
         ui.add(FillSlider::new(&mut shadows.split_lambda, SPLIT_LAMBDA_RANGE).decimals(2))
     });
+}
+
+fn contact(ui: &mut Ui, shadows: &mut ShadowSettings) {
     let tooltip = "Shadows where things touch, from the depth: how far off a caster may stand, in scene units; 0 draws none";
     property_row(ui, "Contact", Some(tooltip), |ui| {
         ui.add(FillSlider::new(&mut shadows.contact, CONTACT_RANGE).decimals(2))

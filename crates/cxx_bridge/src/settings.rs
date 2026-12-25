@@ -169,7 +169,7 @@ pub mod ffi {
         denoise: bool,
     }
 
-    /// The deferred path's shadows and AO by rays, the C++ engine's alone so far.
+    /// The deferred path's shadows and AO by rays.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     struct TracedOcclusionSettings {
         shadows: bool,

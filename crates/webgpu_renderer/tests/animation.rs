@@ -252,12 +252,13 @@ fn moving_parts_stored_posed() -> CpuScene {
     load_gltf_slice(gltf.to_string().as_bytes()).expect("the posed twin loads")
 }
 
-/// Every frame the renderer draws, as `feature_matrix.rs` lists them.
-const MODES: [(RasterPath, RenderMode); 4] = [
-    (RasterPath::Forward, RenderMode::Raster),
-    (RasterPath::Deferred, RenderMode::Raster),
-    (RasterPath::Forward, RenderMode::RayTraced),
-    (RasterPath::Forward, RenderMode::PathTraced),
+/// Every frame the renderer draws, as `feature_matrix.rs` lists them, and whether rays find the raster's sun shadows.
+const MODES: [(RasterPath, RenderMode, bool); 5] = [
+    (RasterPath::Forward, RenderMode::Raster, false),
+    (RasterPath::Deferred, RenderMode::Raster, false),
+    (RasterPath::Deferred, RenderMode::Raster, true),
+    (RasterPath::Forward, RenderMode::RayTraced, false),
+    (RasterPath::Forward, RenderMode::PathTraced, false),
 ];
 
 /// A renderer over `scene` with its traced copy built, without the passes that spread one pixel over others.
@@ -277,11 +278,11 @@ fn drawn_plainly(gpu: &GpuContext, scene: &CpuScene) -> ForwardRenderer {
 }
 
 /// The radiance of one frame in `mode`, summed over the channels; a path-traced one starts its mean over, so equal
-/// scenes trace equal samples.
+/// scenes trace equal samples. So do the traced shadows, after a frame without them.
 fn radiance(
     gpu: &GpuContext,
     renderer: &mut ForwardRenderer,
-    (path, mode): (RasterPath, RenderMode),
+    (path, mode, traced_shadows): (RasterPath, RenderMode, bool),
 ) -> Vec<f32> {
     renderer.raster_path = path;
     renderer.render_mode = mode;
@@ -294,10 +295,19 @@ fn radiance(
         target: Vec3::new(0.0, 0.3, 0.0),
         ..OrbitCamera::default()
     };
-    renderer
-        .render_to_pixels(gpu, 160, 120, &camera)
-        .expect("renders");
+    let picks = if traced_shadows {
+        &[false, true][..]
+    } else {
+        &[false]
+    };
+    for &pick in picks {
+        renderer.traced_occlusion.shadows = pick;
+        renderer
+            .render_to_pixels(gpu, 160, 120, &camera)
+            .expect("renders");
+    }
     assert_eq!(renderer.drawn_mode(), mode, "the frame drew another mode");
+    assert_eq!(renderer.traced_shares().sun, traced_shadows);
     let hdr = renderer.read_hdr_target(gpu).expect("reads back");
     hdr.as_chunks::<4>()
         .0

@@ -24,6 +24,7 @@ struct FrameUniforms
     FogParams fog;
     // x: debug_view.slang's DEBUG_VIEW_*, y: how far the depth view reaches.
     float4 debug_view;
+    float4 traced_shares; // x: 1 while rays find the sun's shadow, y: 1 while they find the ambient occlusion, z: the picture's width
 };
 
 // Group 0 of each pass, beside the bindings of its own there.

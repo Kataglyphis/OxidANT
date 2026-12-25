@@ -9,6 +9,7 @@ mod model;
 mod renderer;
 mod sky;
 mod sun;
+mod traced_occlusion;
 
 use egui::{vec2, Align, Layout, RichText, ScrollArea, Sense, TextStyle, Ui};
 

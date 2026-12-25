@@ -13,13 +13,25 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-25, traced shadows and occlusion on the deferred path)
+
+- **Rays can find the deferred path's sun shadows and ambient occlusion**, as in the C++ engine. The Sun tab's "Shadows" row
+  picks "Maps" or "Traced", the Renderer tab's "AO" row "GTAO" or "Traced". "Rays" casts 1 to 8 a pixel. Both picks are off
+  by default, and no picture changes without them.
+- They walk the BVH of the traced modes (`tracer/occlusion_rays.slang`), so they need no ray query and are meant for the
+  browser too. A pick builds that scene. Until it is ready, the maps and SSAO stay, and the editor says how far it is.
+- A shadow's edge is as soft as the sun's size makes it. Its noise settles over the frames of a still view. Glass, fog and
+  lamps keep their maps.
+- `ForwardRenderer::traced_occlusion` is the setting, the profiler's "Traced shadows + AO" the time. The settings file
+  holds it as `traced_occlusion`, which the C++ engine reads too.
+
 ### Added (2026-12-25, undo for the C++ editor)
 
 - The bridge's `SettingsHistory` lends the C++ editor `render_core::history`, the steps this editor takes too. C++ says what
   each frame shows, the shared settings and beside them the scene's and the moment's, and gets back the state to show.
 - `RenderScale::steered_as` is the one rule that Auto's render scale is no step, for both editors.
-- The settings file keeps the C++ engine's four samples on the forward path as `msaa`, and its traced shadows and AO as
-  `traced_occlusion`. Each renderer saves its settings over what the file held (`PreferenceBook::kept`), so neither loses
+- The settings file keeps the C++ engine's four samples on the forward path as `msaa`, and both renderers' traced shadows
+  and AO as `traced_occlusion`. Each renderer saves its settings over what the file held (`PreferenceBook::kept`), so neither loses
   what only the other one has.
 
 ### Added (2026-12-25, inspectors and an outline)

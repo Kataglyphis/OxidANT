@@ -147,6 +147,8 @@ impl ForwardRenderer {
         let traced = mode.is_traced();
         let culls = self.gpu_culling_enabled || self.occlusion_queries_enabled;
         let lit = !self.debug_view.is_on();
+        let shares = self.traced_shares();
+        let darkens = self.ssao_strength > 0.0 && !shares.sky;
         FrameConfig {
             size: self.targets.size,
             output_size: self.targets.output_size,
@@ -160,7 +162,8 @@ impl ForwardRenderer {
             }),
             fog: self.fog_is_shadowed(),
             bloom: lit && self.bloom_strength > 0.0,
-            ssao: lit && (self.ssao_strength > 0.0 || self.contact_reach() > 0.0),
+            ssao: lit && (darkens || self.contact_reach() > 0.0),
+            traced_shares: shares.any(),
             exposure: lit,
             histogram: lit && self.auto_exposure,
             occlusion: !traced && culls && !self.primitives.is_empty(),
