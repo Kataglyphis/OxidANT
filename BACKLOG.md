@@ -32,7 +32,8 @@ its open work is here.
       packaged module is found beside the packaged ONNX Runtime and registered, AMD's factory answers `HIP failure 100:
       no ROCm-capable device is detected`, the request by name is refused with that text and `auto` runs on the CPU.
       Since hub bebbfd33 the tarball, the DEB and the AppImage build and pass the package check and the clean-host job
-      (run 45969846071, 2026-11-27). Never run: a session on the module, and anything on a card. Next: under native
+      (run 45969846071, 2026-11-27). Since then the build stops at the run paths of the image's ONNX Runtime and plugin
+      (run 51661537882, 2026-12-24); the hub corrected both on 2026-12-16, and the next `:latest-rocm` brings it. Never run: a session on the module, and anything on a card. Next: under native
       Ubuntu on the RX 9070 XT (under WSL even a plain HIP copy does not return, hub CON202), run
       `scripts/linux/profile-gpu-packages.sh <dir> migraphx crates/inference/tests/fixtures/two_cats.jpg`.
       The hub's `shared/python/verify_ort_profile.py`, which that parity run uses, expects `MIGraphX` since hub
