@@ -16,7 +16,6 @@ from typing import NamedTuple
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = ROOT / ".github/workflows/linux-nvidia-gpu.yml"
 BUILD = ROOT / ".github/workflows/linux-nvidia-gpu-build.yml"
-HUB_SHA = "da0bdf709f491b900a9ed02c821d7cbc3a13c8be"
 SELECTED_BUILDS = (
     "needs.select.result == 'success' && "
     "(needs.select.outputs.architecture == 'arm64' || needs.build-x64.result == 'success') && "
@@ -274,8 +273,7 @@ def clean_host_valid(jobs: Jobs) -> bool:
         (
             clean.count(consumer_name) == 3 and jobs.gpu.count(consumer_name) == 1,
             "if: ${{ !inputs.promote-verified }}" in clean,
-            "actions/clean-host-package-check@develop" in clean,
-            f"actions/clean-host-package-check@{HUB_SHA}" in clean,
+            clean.count("actions/clean-host-package-check@develop") == 2,
             clean.count(
                 'bash "$GITHUB_WORKSPACE/scripts/linux/check-gpu-clean-host.sh" nvidia'
             )
@@ -303,7 +301,7 @@ def gpu_profile_valid(jobs: Jobs) -> bool:
             "needs: [select, build-x64, build-arm64, clean-host]" in gpu,
             f"if: ${{{{ !cancelled() && inputs.verify-gpu && {SELECTED_BUILDS} && needs.clean-host.result == 'success' }}}}"
             in gpu,
-            f"actions/gpu-package-check@{HUB_SHA}" in gpu,
+            "actions/gpu-package-check@develop" in gpu,
             re.search(
                 r"(?m)^      - uses: actions/checkout@[^\n]+\n        with:\n          submodules: true$",
                 gpu,
@@ -326,7 +324,7 @@ def stage_valid(jobs: Jobs) -> bool:
             "needs: [select, build-x64, build-arm64, clean-host, gpu-profile]" in stage,
             f"if: ${{{{ !cancelled() && inputs.promote-verified && inputs.verify-gpu && {SELECTED_BUILDS} && needs.clean-host.result == 'success' && needs.gpu-profile.result == 'success' }}}}"
             in stage,
-            f"actions/stage-gpu-artifact@{HUB_SHA}" in stage,
+            "actions/stage-gpu-artifact@develop" in stage,
             "skip-decompress: true" in stage
             and stage.count("digest-mismatch: error") == 3,
             clean_receipt in clean and clean_receipt in stage,
@@ -335,7 +333,7 @@ def stage_valid(jobs: Jobs) -> bool:
             all("gpu-vendor: nvidia" in j for j in (clean, gpu, stage)),
             "verified-oxidant-linux-${{ matrix.arch }}-nvidia-" in stage,
             0
-            <= stage.find(f"actions/stage-gpu-artifact@{HUB_SHA}")
+            <= stage.find("actions/stage-gpu-artifact@develop")
             < stage.find("Upload the checked NVIDIA packages"),
             "release" not in stage.lower(),
         )
@@ -385,10 +383,7 @@ WORKFLOW_MUTATIONS = (
         "needs: [select, build-x64, build-arm64, clean-host]",
     ),
     ("GHCR_PAT: ${{ secrets.GHCR_PAT }}", "GHCR_PAT: ''"),
-    (
-        f"actions/stage-gpu-artifact@{HUB_SHA}",
-        "actions/stage-gpu-artifact@develop",
-    ),
+    ("actions/stage-gpu-artifact@develop", "actions/stage-gpu-artifact@main"),
 )
 # Edits of linux-nvidia-gpu-build.yml, every occurrence replaced, that `valid` must reject.
 BUILD_MUTATIONS = (

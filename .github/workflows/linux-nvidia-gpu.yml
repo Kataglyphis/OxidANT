@@ -142,7 +142,7 @@ jobs:
 
       - name: Check immutable packages with isolated CPU inference
         if: ${{ inputs.promote-verified }}
-        uses: Kataglyphis/ANTfrastructure/.github/actions/clean-host-package-check@da0bdf709f491b900a9ed02c821d7cbc3a13c8be
+        uses: Kataglyphis/ANTfrastructure/.github/actions/clean-host-package-check@develop
         with:
           artifact: oxidant-linux-${{ matrix.arch }}-nvidia-host-runtime-candidate-${{ github.run_id }}-attempt-${{ github.run_attempt }}${{ needs.select.outputs.suffix }}
           scan-elves: 'false'
@@ -214,7 +214,7 @@ jobs:
 
       - name: Profile immutable NVIDIA packages and record their bytes
         if: ${{ inputs.promote-verified }}
-        uses: Kataglyphis/ANTfrastructure/.github/actions/gpu-package-check@da0bdf709f491b900a9ed02c821d7cbc3a13c8be
+        uses: Kataglyphis/ANTfrastructure/.github/actions/gpu-package-check@develop
         with:
           artifact-id: ${{ needs[matrix.producer].outputs.artifact_id }}
           artifact-digest: ${{ needs[matrix.producer].outputs.artifact_digest }}
@@ -275,7 +275,7 @@ jobs:
           path: ${{ runner.temp }}/oxidant-nvidia-gpu-receipt
           digest-mismatch: error
       - name: Stage the exact checked packages
-        uses: Kataglyphis/ANTfrastructure/.github/actions/stage-gpu-artifact@da0bdf709f491b900a9ed02c821d7cbc3a13c8be
+        uses: Kataglyphis/ANTfrastructure/.github/actions/stage-gpu-artifact@develop
         with:
           archive: ${{ steps.archive.outputs.path }}
           clean-receipt: ${{ runner.temp }}/oxidant-nvidia-clean-receipt/oxidant-nvidia-clean-receipt.json

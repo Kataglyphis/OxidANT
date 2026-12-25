@@ -80,6 +80,14 @@
   "why": "the registry crate at the patched version is not the patched copy."
  },
  {
+  "id": "consumer.oxidant-cargo-patch-folder-name",
+  "target": "scripts/linux/check-cargo-patches-used.py",
+  "find": "misnamed = [p for p in patches if Path(p[2]).name != p[0]]",
+  "replace": "misnamed = []",
+  "test": "bash scripts/linux/tests/test-cargo-patches-used.sh",
+  "why": "OrchestrANT names the folder by path, so a version in its name breaks that build at every update."
+ },
+ {
   "id": "consumer.oxidant-frb-diff",
   "target": "scripts/linux/frb-codegen.sh",
   "find": "git -C \"${REPO_ROOT}\" diff --exit-code -- src/frb_generated.rs",
@@ -466,8 +474,8 @@
  {
   "id": "consumer.oxidant-ci-max-slack",
   "target": "scripts/linux/ci-container-steps.sh",
-  "find": " --floor src=65 --max-slack 3'",
-  "replace": " --floor src=65'",
+  "find": " --floor src=76 --max-slack 3'",
+  "replace": " --floor src=76'",
   "test": "bash scripts/linux/tests/test-ci-container-steps.sh",
   "why": "The CI coverage step passes --max-slack 3."
  },
@@ -502,6 +510,14 @@
   "replace": "exit 0; : \"${SCRIPT_DIR}/check-backend-parity.sh\"",
   "test": "bash scripts/linux/tests/test-ci-container-steps.sh",
   "why": "The test step runs the backend parity check after the tests."
+ },
+ {
+  "id": "consumer.oxidant-package-device-tested",
+  "target": "scripts/linux/ci-container-steps.sh",
+  "find": "KATAGLYPHIS_PACKAGE_ORT_DEVICE=cuda cargo test",
+  "replace": "cargo test",
+  "test": "bash scripts/linux/tests/test-ci-container-steps.sh",
+  "why": "Only a build with a package's device tests the lines that carry it to the detector."
  },
  {
   "id": "consumer.oxidant-backend-parity-tract",

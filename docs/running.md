@@ -67,7 +67,7 @@ KATAGLYPHIS_ORT_DEVICE=cuda cargo run -p kataglyphis_cli -- gui --backend vulkan
 ```
 
 CUDA first runs one kernel on the card. On a card the images' ONNX Runtime has no kernel for
-(an RTX 20xx today), `cuda` fails naming the card and its compute capability, and `auto` moves on,
+(an RTX 20xx today), `cuda` fails and names the card and its compute capability. `auto` moves on,
 to the CPU in the end. An NVIDIA package defaults to `cuda`, so such a card sets `cpu` or `auto`.
 `auto` tries DirectML on Windows, CUDA then MIGraphX on Linux, then the CPU.
 
@@ -100,8 +100,8 @@ A host with several graphics cards has an entry for each: the plain name is the 
 another one. Every place that takes a device name takes these ([§ Which card a number names](#which-card-a-number-names)).
 With a GPU stack that takes seconds, so a settings page calls it, never a stream's start.
 `WebcamStreamConfig.device` takes such a name or `auto`, the Dart default.
-`auto` is the package's `KATAGLYPHIS_ORT_DEVICE` when set.
-Unset, it is DirectML then the CPU on Windows, and the CPU elsewhere.
+`auto` is `KATAGLYPHIS_ORT_DEVICE` when set, else the package's own device.
+Without either, it is DirectML then the CPU on Windows, and the CPU elsewhere.
 A named device that cannot load fails the start with `ProviderUnavailable`.
 
 Desktop Flutter consumers can call `profile_person_detection` through the Rust
@@ -116,17 +116,21 @@ Optional environment variables:
 
 - `KATAGLYPHIS_ONNX_MODEL` – path to the ONNX model. Unset, the app takes
   `resources\models\deim_dfine_n_coco.onnx` beside its exe, where the portable bundle,
-  the MSIX and the MSI all put it, and otherwise the checkout's
+  the MSIX and the MSI all put it. Next comes the same path in `data` beside the exe, as in a
+  Flutter bundle on Linux. Last comes the checkout's
   `resources/models/deim_dfine_n_coco.onnx`, a path fixed at compile time. Models are
   not tracked: `scripts/linux/fetch-models.sh` (Windows: `scripts/windows/Get-Models.ps1`)
   downloads what `resources/models/models.lock` names and checks its SHA-256
 - `KATAGLYPHIS_ONNX_BACKEND` – `tract` or `ort` (default: automatic)
 - `KATAGLYPHIS_ORT_DEVICE` – `cpu` | `auto` | `cuda` | `migraphx` (Linux) | `directml` (Windows) |
-  `xnnpack` | `dnnl`, or a further card as `cuda:1`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
+  `xnnpack` | `dnnl` | `spacemit` (riscv64 Linux), or a further card as `cuda:1`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
   is missing or cannot load, the load fails with `ProviderUnavailable`, never a CPU session.
   The chain ONNX Runtime builds XNNPACK on every arch and DNNL on x86_64 only, so `dnnl` is
   `ProviderUnavailable` on arm64. A host without oneDNN's library (`libdnnl.so.3`, on Windows `dnnl.dll`
   beside ONNX Runtime) gets the same answer on x86_64.
+- `KATAGLYPHIS_PACKAGE_ORT_DEVICE` – read at build time only: the device of a package with one provider, such as `cuda`.
+  It is the default of `KATAGLYPHIS_ORT_DEVICE`, which then takes only this device, a card of it, `cpu` and `auto`.
+  An app asks `check_ort_device()` at its start. The answer is the refusal as text; no library is loaded
 - `KATAGLYPHIS_DIRECTML_DEVICE_ID` – optional non-negative Windows DXGI adapter index for DirectML; unset uses ONNX Runtime's default GPU selection
 - `KATAGLYPHIS_ORT_THREADS` – ONNX Runtime's intra-op threads (default: the usable CPUs but one, 1 to 8, the
   family's rule since 2026-11-15; `0` keeps ORT's own one per core). A usable CPU is in the affinity mask and
@@ -162,6 +166,10 @@ GPU inference notes:
   the paths tried or ONNX Runtime's reason. Before the registration four bytes are copied to the
   GPU in a child process; the load fails with `ProviderUnavailable` if that takes over
   30 seconds, as it does under WSL on an RX 9070 XT. Not run on a card yet: [BACKLOG.md](../BACKLOG.md).
+- `spacemit` runs a model on the AI cores of a SpacemiT K3, through SpacemiT's plugin. The module comes from
+  `$ORT_SPACEMIT_EP_ROOT/lib`, which the hub's riscv64 image has, or lies beside ONNX Runtime. Its folder also needs
+  `libspacemit_core.so.2` and `libspert.so.1`. `auto` never picks it. The plugin brings its own workers. So
+  ONNX Runtime's pool has one thread, and `KATAGLYPHIS_ORT_THREADS` has no effect.
 - These options select an execution provider; they do not install its libraries.
   The current CPU packages do not include the GPU runtime closure.
 - `auto` tries CUDA, then MIGraphX on Linux or DirectML on Windows, and falls back
@@ -258,7 +266,8 @@ cargo run -p kataglyphis_burn_demos -- onnx-detector --runs 1 --print-topk 3
 The native viewer opens AssetANT's Colosseum by default (CC BY 4.0, Sulo456). Scenes are data,
 never tracked: `resources/scenes/scenes.lock` pins each archive by SHA-256, and the fetch unpacks
 it into `resources/scenes/<name>/` through the hub's `KATAGLYPHIS_ASSET_CACHE`, the cache
-BeschleunigerBallett's scene fetch uses too. No package and no CI step fetches them.
+BeschleunigerBallett's scene fetch uses too. No package holds them. The lock also names the web demo's sky, which
+[`webgpu-demo-site.sh`](testing.md#the-web-demo-in-a-browser) puts beside the page with the lighter Colosseum.
 
 ```bash
 scripts/linux/fetch-models.sh --scenes   # Windows: scripts\windows\Get-Models.ps1 -Scenes
@@ -362,8 +371,10 @@ reverse of the C++ order, so a canvas of about 800 px keeps the library. Under 5
 wide, or 480 high under a finger, the editor turns compact: one Menu in the bar, which opens the Scene,
 Inspector or Profiler as a sheet over the scene. A finger (`(pointer: coarse)`) gets 44-point rows, one finger
 orbits, two pinch to zoom and pan when dragged together, and a phone's canvas starts with Auto render scale.
-Staged by `scripts/linux/webgpu-demo-stage.sh`, the page is installable (`manifest.json`) and its service worker
-(`sw.js`) keeps the build, and each scene once loaded, for offline use; a new build or a new scene beside it is a new content hash.
+`scripts/linux/webgpu-demo-site.sh` builds the page's whole site
+([testing.md](testing.md#the-web-demo-in-a-browser)). There the page is installable (`manifest.json`) and its service
+worker (`sw.js`) keeps the build, and each scene once loaded, for offline use; a new build or a new scene beside it is a
+new content hash.
 
 ## Checking the wasm32 and Android builds
 

@@ -23,11 +23,15 @@ pub(super) enum Device {
     Directml(Option<i32>),
     Xnnpack,
     Dnnl,
+    /// The AI cores of a SpacemiT K3.
+    Spacemit,
 }
 
 /// Every name [`Device::parse`] takes on this target but `auto`, `cpu` first.
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_arch = "riscv64")))]
 pub(super) const NAMED: &[&str] = &["cpu", "cuda", "migraphx", "xnnpack", "dnnl"];
+#[cfg(all(target_os = "linux", target_arch = "riscv64"))]
+pub(super) const NAMED: &[&str] = &["cpu", "spacemit", "cuda", "migraphx", "xnnpack", "dnnl"];
 #[cfg(windows)]
 pub(super) const NAMED: &[&str] = &["cpu", "cuda", "directml", "xnnpack", "dnnl"];
 /// The image's Android ORT carries XNNPACK alone beside the CPU (hub `build-android.sh`).
@@ -64,15 +68,55 @@ impl Device {
             ("directml", card) if cfg!(windows) => Ok(Self::Directml(card)),
             ("xnnpack", None) => Ok(Self::Xnnpack),
             ("dnnl", None) if !cfg!(target_os = "android") => Ok(Self::Dnnl),
+            ("spacemit", None) if cfg!(all(target_os = "linux", target_arch = "riscv64")) => {
+                Ok(Self::Spacemit)
+            }
             _ => Err(unsupported()),
         }
     }
 
-    /// Exhaustive on purpose: a new provider, an NPU's first, must say what it runs on.
+    /// What a load without a named device takes: `KATAGLYPHIS_ORT_DEVICE`, or its default here.
+    pub(super) fn requested() -> Result<Self> {
+        Self::in_package(config::ort_device(), config::package_ort_device())
+    }
+
+    /// A package takes its own device, a card of it, `cpu` and `auto`: it carries no other provider's libraries.
+    fn in_package(value: &str, package: Option<&str>) -> Result<Self> {
+        let Some(package) = package else {
+            return Self::parse(value);
+        };
+        let own = Self::parse(package).map_err(|_| {
+            anyhow!("this package was built for '{package}', which is no device on this platform")
+        })?;
+        match Self::parse(value) {
+            Ok(device)
+                if matches!(device, Self::Cpu | Self::Auto)
+                    || std::mem::discriminant(&device) == std::mem::discriminant(&own) =>
+            {
+                Ok(device)
+            }
+            _ => Err(anyhow!(
+                "KATAGLYPHIS_ORT_DEVICE='{value}' is not in this package; it takes {}cpu and auto",
+                if own == Self::Cpu {
+                    String::new()
+                } else {
+                    format!("{package}, ")
+                }
+            )),
+        }
+    }
+
+    /// What an app asks at its start. A package without a device of its own starts with any value; its load names a wrong one.
+    pub(super) fn check_at_start(value: &str, package: Option<&str>) -> Result<()> {
+        package.map_or(Ok(()), |_| Self::in_package(value, package).map(drop))
+    }
+
+    /// Exhaustive on purpose: a new provider must say what it runs on.
     fn kind(self) -> DeviceKind {
         match self {
             Self::Cpu | Self::Auto | Self::Xnnpack | Self::Dnnl => DeviceKind::Cpu,
             Self::Cuda(_) | Self::Migraphx | Self::Directml(_) => DeviceKind::Gpu,
+            Self::Spacemit => DeviceKind::Npu,
         }
     }
 
@@ -105,6 +149,7 @@ pub(super) fn provider_label(provider: Option<&str>) -> &'static str {
         Some("DmlExecutionProvider") => "directml",
         Some("XnnpackExecutionProvider") => "xnnpack",
         Some("DnnlExecutionProvider") => "dnnl",
+        Some("SpacemiTExecutionProvider") => "spacemit",
         Some(_) => "other",
     }
 }
@@ -205,6 +250,9 @@ fn providers_for_device(device: Device) -> Result<Vec<Box<dyn crate::ort_ext::Pr
     if device == Device::Migraphx && !cfg!(target_os = "linux") {
         return Err(anyhow!("MIGraphX is available only on Linux"));
     }
+    if device == Device::Spacemit && !cfg!(target_os = "linux") {
+        return Err(anyhow!("SpacemiT's AI cores are available only on Linux"));
+    }
     // The chain ONNX Runtime builds oneDNN on x86_64 only.
     if device == Device::Dnnl && !cfg!(target_arch = "x86_64") {
         return Err(ProviderUnavailable {
@@ -232,6 +280,12 @@ fn providers_for_device(device: Device) -> Result<Vec<Box<dyn crate::ort_ext::Pr
     if device == Device::Migraphx {
         providers.push(Box::new(crate::ort_plugin::PluginEp::first(
             &crate::ort_plugin::MIGRAPHX,
+        )));
+    }
+    #[cfg(target_os = "linux")]
+    if device == Device::Spacemit {
+        providers.push(Box::new(crate::ort_plugin::PluginEp::first(
+            &crate::ort_plugin::SPACEMIT,
         )));
     }
     if device == Device::Xnnpack {
@@ -327,6 +381,15 @@ fn one_kernel_verdict(ran: Result<f32, String>) -> Result<()> {
     }
 }
 
+/// Spinning suits back-to-back inference runs. SpacemiT's plugin brings its own workers on the AI cores, so ORT's pool
+/// would only keep ordinary cores busy: one thread, without spinning, as measured on a K3.
+fn intra_op_pool(provider: Option<&str>, spin: bool, threads: usize) -> (bool, usize) {
+    match provider {
+        Some("SpacemiTExecutionProvider") => (false, 1),
+        _ => (spin, threads),
+    }
+}
+
 fn create_session(
     path: &std::path::Path,
     provider: Option<&dyn crate::ort_ext::Provider>,
@@ -344,11 +407,14 @@ fn create_session(
     if let Some(provider) = provider {
         builder = with_provider(builder, provider, card)?;
     }
-    // Spinning suits back-to-back inference runs.
+    let (spin, threads) = intra_op_pool(
+        provider.map(|provider| provider.name()),
+        config::ort_spin_enabled(),
+        config::ort_intra_threads(),
+    );
     builder = builder
-        .with_intra_op_spinning(config::ort_spin_enabled())
+        .with_intra_op_spinning(spin)
         .with_ort_context("Failed to set ORT intra-op spinning")?;
-    let threads = config::ort_intra_threads();
     if threads > 0 {
         builder = builder
             .with_intra_threads(threads)
@@ -432,9 +498,9 @@ mod dims_tests {
 #[cfg(test)]
 mod device_tests {
     use super::{
-        auto_devices, one_kernel_verdict, parse_directml_device_id, probe, probe_entries,
-        provider_label, providers_for_device, require_provider_available, try_device, Device,
-        NAMED,
+        auto_devices, intra_op_pool, one_kernel_verdict, parse_directml_device_id, probe,
+        probe_entries, provider_label, providers_for_device, require_provider_available,
+        try_device, Device, NAMED,
     };
     use crate::person_detection::DeviceKind;
     use crate::provider::ProviderUnavailable;
@@ -584,6 +650,70 @@ mod device_tests {
     }
 
     #[test]
+    fn a_package_takes_its_own_device_the_cpu_and_auto() {
+        for free in ["cpu", "auto", "cuda", "cuda:1", "dnnl"] {
+            assert!(Device::in_package(free, None).is_ok(), "{free}");
+        }
+        for (taken, device) in [
+            ("cuda", Device::Cuda(None)),
+            (" CUDA:1 ", Device::Cuda(Some(1))),
+            ("cpu", Device::Cpu),
+            ("auto", Device::Auto),
+        ] {
+            assert_eq!(Device::in_package(taken, Some("cuda")).unwrap(), device);
+        }
+        #[cfg(windows)]
+        assert_eq!(
+            Device::in_package("DirectML:0", Some("directml")).unwrap(),
+            Device::Directml(Some(0))
+        );
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            Device::in_package("MiGraphX", Some("migraphx")).unwrap(),
+            Device::Migraphx
+        );
+        // OmniAccelerANT's Windows build may fix the CPU too.
+        assert_eq!(
+            Device::in_package("auto", Some("cpu")).unwrap(),
+            Device::Auto
+        );
+        for (foreign, package, takes) in [
+            ("xnnpack", "cuda", "cuda, cpu and auto"),
+            ("dnnl", "cuda", "cuda, cpu and auto"),
+            ("cuda:1", "cpu", "cpu and auto"),
+            // No device at all, a card's wrong form and an empty value get the same help.
+            ("gpu", "cuda", "cuda, cpu and auto"),
+            ("cuda:01", "cuda", "cuda, cpu and auto"),
+            ("", "cuda", "cuda, cpu and auto"),
+        ] {
+            let error = Device::in_package(foreign, Some(package)).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "KATAGLYPHIS_ORT_DEVICE='{foreign}' is not in this package; it takes {takes}"
+                )
+            );
+        }
+        for (value, package, starts) in [
+            ("hailo", None, true),
+            ("hailo", Some("cuda"), false),
+            ("dnnl", Some("cuda"), false),
+            ("cuda", Some("cuda"), true),
+        ] {
+            let checked = Device::check_at_start(value, package);
+            assert_eq!(checked.is_ok(), starts, "{value} in {package:?}");
+        }
+        // A build with a wrong package value must not run on another device without a word, nor blame the user's setting.
+        for value in ["cpu", "cdua"] {
+            let wrong = Device::in_package(value, Some("cdua")).unwrap_err();
+            assert_eq!(
+                wrong.to_string(),
+                "this package was built for 'cdua', which is no device on this platform"
+            );
+        }
+    }
+
+    #[test]
     fn unavailable_provider_or_availability_error_is_rejected() {
         assert!(require_provider_available("test", Ok(true)).is_ok());
         let absent = require_provider_available("test", Ok(false)).unwrap_err();
@@ -632,6 +762,38 @@ mod device_tests {
         assert!(Device::parse("unknown").is_err());
         assert_eq!(Device::parse("migraphx").is_ok(), cfg!(target_os = "linux"));
         assert_eq!(Device::parse("directml").is_ok(), cfg!(windows));
+    }
+
+    #[test]
+    fn spacemit_is_an_npu_a_person_must_name() {
+        let on_riscv64_linux = cfg!(all(target_os = "linux", target_arch = "riscv64"));
+        assert_eq!(Device::parse("spacemit").is_ok(), on_riscv64_linux);
+        assert_eq!(NAMED.contains(&"spacemit"), on_riscv64_linux);
+        assert!(Device::parse("spacemit:1").is_err());
+        assert_eq!(Device::Spacemit.kind(), DeviceKind::Npu);
+        assert!(Device::Spacemit.is_explicit());
+        for windows in [false, true] {
+            assert!(!auto_devices(windows).contains(&Device::Spacemit));
+        }
+        let provider = providers_for_device(Device::Spacemit).map(|providers| providers[0].name());
+        assert_eq!(provider.is_ok(), cfg!(target_os = "linux"));
+        assert_eq!(
+            provider.unwrap_or("SpacemiTExecutionProvider"),
+            "SpacemiTExecutionProvider"
+        );
+    }
+
+    #[test]
+    fn spacemits_workers_replace_ort_s_own_pool() {
+        assert_eq!(
+            intra_op_pool(Some("SpacemiTExecutionProvider"), true, 7),
+            (false, 1)
+        );
+        assert_eq!(
+            intra_op_pool(Some("CUDAExecutionProvider"), true, 7),
+            (true, 7)
+        );
+        assert_eq!(intra_op_pool(None, false, 3), (false, 3));
     }
 
     #[test]
@@ -708,6 +870,10 @@ mod device_tests {
         assert_eq!(provider_label(Some("MIGraphX")), "migraphx");
         assert_eq!(provider_label(Some("MIGraphXExecutionProvider")), "other");
         assert_eq!(provider_label(Some("DmlExecutionProvider")), "directml");
+        assert_eq!(
+            provider_label(Some("SpacemiTExecutionProvider")),
+            "spacemit"
+        );
         assert_eq!(provider_label(Some("TensorrtExecutionProvider")), "other");
     }
 

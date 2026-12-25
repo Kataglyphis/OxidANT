@@ -60,3 +60,11 @@ Describe 'MSI project license source' {
     [IO.File]::ReadAllText($output).Contains('Updated license holder 2030') | Should -Be $true
   }
 }
+
+Describe 'MSI upgrade' {
+  It 'replaces another build of its own version, since each build gets its own product code' {
+    $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
+    (Get-RepoXmlElement $repoRoot 'wix\main.wxs' 'Package').HasAttribute('ProductCode') | Should -Be $false
+    (Get-RepoXmlElement $repoRoot 'wix\main.wxs' 'MajorUpgrade').GetAttribute('AllowSameVersionUpgrades') | Should -Be 'yes'
+  }
+}

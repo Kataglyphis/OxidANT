@@ -32,7 +32,8 @@ its open work is here.
       packaged module is found beside the packaged ONNX Runtime and registered, AMD's factory answers `HIP failure 100:
       no ROCm-capable device is detected`, the request by name is refused with that text and `auto` runs on the CPU.
       Since hub bebbfd33 the tarball, the DEB and the AppImage build and pass the package check and the clean-host job
-      (run 45969846071, 2026-11-27). Never run: a session on the module, and anything on a card. Next: under native
+      (run 45969846071, 2026-11-27). Since then the build stops at the run paths of the image's ONNX Runtime and plugin
+      (run 51661537882, 2026-12-24); the hub corrected both on 2026-12-16, and the next `:latest-rocm` brings it. Never run: a session on the module, and anything on a card. Next: under native
       Ubuntu on the RX 9070 XT (under WSL even a plain HIP copy does not return, hub CON202), run
       `scripts/linux/profile-gpu-packages.sh <dir> migraphx crates/inference/tests/fixtures/two_cats.jpg`.
       The hub's `shared/python/verify_ort_profile.py`, which that parity run uses, expects `MIGraphX` since hub
@@ -53,17 +54,6 @@ its open work is here.
       ORT and tract, so a new model passes it before it reaches a camera.
 
 ## P2 — medium
-
-- [ ] **Read the next weekly mutation run against its reasons** (S, ★★). Each miss of run 50571168094 (2026-12-20)
-      has a test since 2026-12-24 or a reason in `docs/testing.md`, column "Left, and why". Planted by hand, the closed
-      ones are caught; `cargo mutants` itself has not run since. Done when a weekly run misses only what the column
-      names, and its counts are in the table.
-
-- [ ] **No packaged ObservANT has answered 502 to a panicking question yet** (S, ★★). Since 2026-11-14 every
-      ObservANT build uses its own profile (`[profile.observant]`, release with `panic = "unwind"`, owner decision of
-      2026-11-13): OxidANT's producer helper (790f8bb) and OmniAccelerANT's three package paths (8108bd6). Left: the
-      proof in the field. Done when a packaged service answers 502 to a question whose answer panics and keeps
-      streaming (`crates/observant/src/ask.rs`, the poisoned-lock recovery and the failed-task reply).
 
 - [ ] **Watch the weekly riscv64 GPU run's 180 minutes** (M, ★★). Four of the last five runs were cut off at the
       old 120. Run 50570110338 (2026-12-20) had only come to `feature_matrix`, the renderer's twelfth test file.

@@ -269,6 +269,7 @@ mod tests {
         ]));
         assert_eq!(status.run_age(), None);
         status.run_starts();
+        assert!(status.run_in_flight(), "the run's start is kept");
         assert_eq!(
             health(&status)["ok"],
             true,

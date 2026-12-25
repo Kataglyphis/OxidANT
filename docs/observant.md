@@ -142,8 +142,8 @@ tightly packed.
 ### The device
 
 `device` is `"auto"` or a name `GET /devices` lists, such as `"cpu"`, `"directml"` or `"cuda:1"`
-([running.md](running.md#which-card-a-number-names)). `auto` follows the app's rule: `KATAGLYPHIS_ORT_DEVICE` when set,
-else DirectML then the CPU on Windows, and the CPU elsewhere.
+([running.md](running.md#which-card-a-number-names)). `auto` follows the app's rule for its
+stream ([running.md](running.md#the-camera-gui-with-onnx-detection-wgpu)).
 
 | The device | When it does not load |
 | --- | --- |

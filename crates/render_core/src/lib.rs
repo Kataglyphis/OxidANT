@@ -19,6 +19,7 @@
 pub mod adapter_class;
 pub mod atmosphere;
 pub mod cascades;
+mod clamp;
 pub mod clouds;
 pub mod color;
 pub mod debug_view;

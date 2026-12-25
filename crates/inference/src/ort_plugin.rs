@@ -16,7 +16,7 @@ use ort::AsPointer;
 use crate::provider::ProviderUnavailable;
 
 /// Every plugin a session may ask for by its registration name.
-const PLUGINS: &[&PluginLibrary] = &[&CUDA, &MIGRAPHX];
+const PLUGINS: &[&PluginLibrary] = &[&CUDA, &MIGRAPHX, &SPACEMIT];
 
 /// ONNX Runtime's CUDA provider, a plugin under its old name and file name since the hub's images of November 2026.
 /// It lies beside ONNX Runtime in the image and in a package; the hub names no variable for another root.
@@ -29,6 +29,14 @@ pub const CUDA: PluginLibrary = PluginLibrary {
         "libonnxruntime_providers_cuda.so"
     },
     root_subdirectory: "",
+};
+
+/// SpacemiT's plugin for the AI cores of a K3; the hub's riscv64 image holds it.
+pub const SPACEMIT: PluginLibrary = PluginLibrary {
+    name: "SpacemiTExecutionProvider",
+    root_variable: "ORT_SPACEMIT_EP_ROOT",
+    filename: "libonnxruntime_ep_spacemit.so",
+    root_subdirectory: "lib",
 };
 
 /// The plugin registered under `name`, if `name` is a plugin's.
@@ -135,7 +143,7 @@ impl Provider for PluginEp {
         let bundled = bundled_directory().map_err(|err| ort::Error::new(format!("{err:#}")))?;
         let root = advertised_root(self.plugin);
         let device = self.device.to_string();
-        // Another library of the process may have registered the name first: AccelerANTgine beside this crate in one app.
+        // Another library of the process may have registered the name first.
         registry()
             .map_err(|err| ort::Error::new(format!("{err:#}")))?
             .append_provider_reusing_external(
@@ -287,6 +295,10 @@ mod tests {
             CUDA.filename
         );
         assert_eq!(PluginEp::first(&MIGRAPHX).name(), "MIGraphX");
+        assert_eq!(
+            named("SpacemiTExecutionProvider").unwrap().root_variable,
+            "ORT_SPACEMIT_EP_ROOT"
+        );
         assert_eq!(
             format!("{:?}", PluginEp::on(&CUDA, 1)),
             "PluginEp { plugin: \"CUDAExecutionProvider\", device: 1 }"
