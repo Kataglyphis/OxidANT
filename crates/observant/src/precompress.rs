@@ -107,6 +107,7 @@ mod tests {
         assert_eq!(gunzip(&js), script.as_bytes());
         let nested = std::fs::read(web.path().join("canvaskit/skwasm.wasm.gz")).unwrap();
         assert_eq!(gunzip(&nested), wasm);
+        assert_eq!(done.gz_bytes, (js.len() + nested.len()) as u64);
         // Under 1 KiB, and an image: the server sends both as they are.
         assert!(!web.path().join("index.html.gz").exists());
         assert!(!web.path().join("cat.png.gz").exists());

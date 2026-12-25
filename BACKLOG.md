@@ -54,17 +54,6 @@ its open work is here.
 
 ## P2 — medium
 
-- [ ] **Close the mutation gaps the first weekly run found** (M, ★★). Run 46508210070 (2026-11-30, `:latest` with
-      cargo-mutants 27.1.0) scored all six groups and `docs/testing.md` holds its counts. Missed against the
-      2026-10-15 table: camera 20 (was 11), media 22 (was 12), capture 29, arrival 6 (was 4), network 4 (was 3),
-      session 0. Done when each new miss has a test or a reason in the table's "Left, and why" column.
-
-- [ ] **No packaged ObservANT has answered 502 to a panicking question yet** (S, ★★). Since 2026-11-14 every
-      ObservANT build uses its own profile (`[profile.observant]`, release with `panic = "unwind"`, owner decision of
-      2026-11-13): OxidANT's producer helper (790f8bb) and OmniAccelerANT's three package paths (8108bd6). Left: the
-      proof in the field. Done when a packaged service answers 502 to a question whose answer panics and keeps
-      streaming (`crates/observant/src/ask.rs`, the poisoned-lock recovery and the failed-task reply).
-
 - [ ] **Watch the weekly riscv64 GPU run's 180 minutes** (M, ★★). Four of the last five runs were cut off at the
       old 120. Run 50570110338 (2026-12-20) had only come to `feature_matrix`, the renderer's twelfth test file.
       Done when a scheduled run is green; if one hits the limit again, shards split the suites, as
