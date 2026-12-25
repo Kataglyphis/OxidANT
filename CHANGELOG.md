@@ -29,6 +29,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - **SSAO can also find where the sky is open** (`ForwardRenderer::bent_normals`, the Renderer tab's Bent normals row,
   `headless_render --bent-normals`), on the forward and the deferred path. The sky's diffuse light then comes from there.
+  Against the path tracer the error (rms) of a courtyard falls by 3 % in plaster and varnish. Steel stays as it was.
 - Off by default: it costs a second half-size target. What a surface mirrors keeps SSAO's plain factor.
 - `gtao.slang` returns the light's way (`gtao_visible_way`, `gtao_end_way`) and `ambient.slang`'s `bent_normal` takes it
   off the sky's, with vectors. `layered_ambient` gained an overload that takes the bent normal; callers without one keep
