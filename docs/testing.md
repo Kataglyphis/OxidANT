@@ -42,6 +42,8 @@ Before it fetches anything, the `test` step runs `scripts/linux/check-genai-sign
 types GenAI's C functions by hand, so the declarations of every symbol it binds are taken from the image's
 `ort_genai_c.h` and compared with `crates/text/genai-signatures.txt`; a GenAI bump that changes one fails the step and
 prints the changed lines. After checking `genai.rs` against the header, `--write` in the image renews the snapshot.
+At its end the step builds `crates/inference/tests/package_device.rs` with `KATAGLYPHIS_PACKAGE_ORT_DEVICE=cuda`. A
+package's device is a build value, so no other test sees it.
 
 The CLI suite's `gui_finishes_its_first_frame` starts `kataglyphis_cli gui` under the same display with no
 model and waits for its `First GUI frame finished` line. That first frame uploads the font atlas, so a

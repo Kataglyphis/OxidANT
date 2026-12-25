@@ -13,6 +13,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-25, a package names its own device)
+
+- **`KATAGLYPHIS_PACKAGE_ORT_DEVICE` at build time names the device of a package with one provider, such as `cuda`.** It
+  replaces the default of `KATAGLYPHIS_ORT_DEVICE`, which then takes only this device, a card of it, `cpu` and `auto`.
+- `check_ort_device()` is new for apps: it says at the start why a package refuses the value, and loads no library.
+- A bundled model is also found in `data/resources/models` beside the exe, where a Flutter bundle on Linux keeps it.
+- OmniAccelerANT had the device rule in C++, once for Linux and once for Windows. Without the build-time value the device
+  rules stay as they were.
+
 ### Changed (2026-12-25, oneDNN is required on x86_64)
 
 - `cpu_accelerators.rs` and `check-backend-parity.sh` fail when `dnnl` is unavailable on Linux x86_64. The image ships
