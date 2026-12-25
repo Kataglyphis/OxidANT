@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-25, one ring for the renderer's readbacks)
+
+- **A GPU buffer that cannot be read back no longer stops the renderer.** Both occlusion cullings and the GPU timings
+  panicked there. They now keep their last value, as the exposure and the draw counts already did.
+- `render/readback_ring.rs` holds the states of a mapped buffer once, for all five passes. The two cullings and the
+  timings each had a copy.
+
 ### Changed (2026-12-25, a package names its own device)
 
 - **`KATAGLYPHIS_PACKAGE_ORT_DEVICE` at build time names the device of a package with one provider, such as `cuda`.** It
