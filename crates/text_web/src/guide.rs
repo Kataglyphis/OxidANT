@@ -28,8 +28,8 @@ impl TokenizerEnv for ModelTokens {
 
     fn tokenize_bytes(&self, s: &[u8]) -> Vec<TokenId> {
         // GenAI hands llguidance its own encoder; bytes that are no UTF-8 take the trie's greedy split.
-        match std::str::from_utf8(s).map(|text| self.tokenizer.encode(text, false)) {
-            Ok(Ok(encoding)) => encoding.get_ids().to_vec(),
+        match std::str::from_utf8(s).map(|text| crate::ids_of(&self.tokenizer, text)) {
+            Ok(Ok(ids)) => ids,
             _ => self.trie.greedy_tokenize(s),
         }
     }
@@ -66,7 +66,7 @@ impl Guidance {
             tokens.resize(vocab, Vec::new());
         }
         let size = u32::try_from(tokens.len()).map_err(|e| grammar(&e))?;
-        let tokenizer = Tokenizer::from_bytes(tokenizer_json)
+        let tokenizer = tokenizers::from_bytes(tokenizer_json)
             .map_err(|e| TextWebError::Tokenizer(e.to_string()))?;
         let env: TokEnv = Arc::new(ModelTokens {
             trie: TokTrie::from(&TokRxInfo::new(size, eos), &tokens),
