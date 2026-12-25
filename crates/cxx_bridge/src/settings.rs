@@ -4,6 +4,7 @@
 
 use std::path::PathBuf;
 
+use kataglyphis_render_core::history::History;
 use kataglyphis_render_core::preferences::Preferences;
 use kataglyphis_render_core::{
     atmosphere, clouds, fog, layout_settings, picture_settings, preference_book, shadow_settings,
@@ -14,7 +15,7 @@ use crate::{guarded, nothing};
 
 mod convert;
 
-use convert::{bridged, preferences};
+use convert::{bridged, lasting, preferences, step};
 
 #[cxx::bridge(namespace = "kataglyphis::oxidant::settings")]
 pub mod ffi {
@@ -138,9 +139,11 @@ pub mod ffi {
         temporal: bool,
         fxaa: FxaaMode,
         frustum_culling: bool,
-        /// The WebGPU renderer's alone, as `gpu_culling`; C++ saves both as it read them.
         occlusion_queries: bool,
+        /// The WebGPU renderer's alone; C++ saves it as it read it.
         gpu_culling: bool,
+        /// The C++ engine's alone.
+        msaa: bool,
         vsync: bool,
     }
 
@@ -161,6 +164,8 @@ pub mod ffi {
         clamp_sample: f32,
         lens_radius: f32,
         focus_distance: f32,
+        /// The WebGPU renderer's alone; C++ saves it as it read it.
+        sample_sky: bool,
         denoise: bool,
     }
 
@@ -177,7 +182,7 @@ pub mod ffi {
     }
 
     /// Every shared setting, all a user may keep. A C++ value starts zeroed, not at the defaults: begin from
-    /// `default_scene_settings()`, or from what `PreferenceBook` read, so that no field C++ has no use for is lost.
+    /// `default_scene_settings()`, or from `PreferenceBook`'s `kept_defaults`, so that no field C++ has no use for is lost.
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     struct SceneSettings {
         clouds: CloudSettings,
@@ -209,6 +214,29 @@ pub mod ffi {
     struct BookAnswer {
         done: bool,
         text: String,
+    }
+
+    /// What the editor can take back: the shared settings, and beside them the scene's and the moment's. The numbers of the
+    /// clip, the mode and the debug picture are the caller's own.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct EditorState {
+        settings: SceneSettings,
+        model_position: [f32; 3],
+        model_rotation: [f32; 3],
+        clip: u32,
+        playing: bool,
+        speed: f32,
+        render_mode: u32,
+        debug_view: u32,
+        debug_lines: u32,
+        furnace: bool,
+    }
+
+    /// The state to put on screen, unless there is no step that way.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct HistoryStep {
+        found: bool,
+        state: EditorState,
     }
 
     /// Both ends included.
@@ -344,10 +372,28 @@ pub mod ffi {
         fn new_preference_book(folder: &[u8]) -> Box<PreferenceBook>;
         /// Reads the file, which another program may have written since.
         fn read_defaults(self: &mut PreferenceBook) -> KeptSettings;
+        /// What the file held when it was last read or written, else the defaults: what C++ saves its own settings over.
+        fn kept_defaults(self: &PreferenceBook) -> SceneSettings;
         /// Keeps `settings` as the user's defaults. Over a file that did not read it goes only when asked twice.
         fn save_defaults(self: &mut PreferenceBook, settings: SceneSettings) -> BookAnswer;
         /// Removes the user's defaults, under the same rule.
         fn forget_defaults(self: &mut PreferenceBook) -> BookAnswer;
+
+        type SettingsHistory;
+
+        /// The editor's steps back and forth, none at first.
+        fn new_settings_history() -> Box<SettingsHistory>;
+        /// Takes note of what a frame shows, before its editor changes anything. A step waits while a drag or a text field
+        /// has the change `held`, and Auto's render scale is none.
+        fn observe_settings(self: &mut SettingsHistory, now: EditorState, held: bool);
+        /// The state a step back; Auto's render scale stays as `now` has it.
+        fn undo_settings(self: &mut SettingsHistory, now: EditorState) -> HistoryStep;
+        /// The state `undo_settings` left, until something else changes.
+        fn redo_settings(self: &mut SettingsHistory, now: EditorState) -> HistoryStep;
+        fn can_undo_settings(self: &SettingsHistory) -> bool;
+        fn can_redo_settings(self: &SettingsHistory) -> bool;
+        /// Forgets every step, as another scene is on screen.
+        fn forget_steps(self: &mut SettingsHistory);
     }
 }
 
@@ -407,12 +453,50 @@ impl PreferenceBook {
         guarded(|| kept(self.0.open()), |reason| kept(Err(reason)))
     }
 
+    pub fn kept_defaults(&self) -> ffi::SceneSettings {
+        guarded(|| bridged(self.0.kept()), nothing)
+    }
+
     pub fn save_defaults(&mut self, settings: ffi::SceneSettings) -> ffi::BookAnswer {
         guarded(|| answer(self.0.save(&preferences(settings))), refused)
     }
 
     pub fn forget_defaults(&mut self) -> ffi::BookAnswer {
         guarded(|| answer(self.0.forget()), refused)
+    }
+}
+
+/// `render_core`'s steps over the C++ editor's state.
+#[derive(Default)]
+pub struct SettingsHistory(History<ffi::EditorState>);
+
+pub fn new_settings_history() -> Box<SettingsHistory> {
+    guarded(Box::default, nothing)
+}
+
+impl SettingsHistory {
+    pub fn observe_settings(&mut self, now: ffi::EditorState, held: bool) {
+        guarded(|| self.0.observe(&lasting(now), held), nothing);
+    }
+
+    pub fn undo_settings(&mut self, now: ffi::EditorState) -> ffi::HistoryStep {
+        guarded(|| step(self.0.undo(), &now), nothing)
+    }
+
+    pub fn redo_settings(&mut self, now: ffi::EditorState) -> ffi::HistoryStep {
+        guarded(|| step(self.0.redo(), &now), nothing)
+    }
+
+    pub fn can_undo_settings(&self) -> bool {
+        guarded(|| self.0.can_undo(), nothing)
+    }
+
+    pub fn can_redo_settings(&self) -> bool {
+        guarded(|| self.0.can_redo(), nothing)
+    }
+
+    pub fn forget_steps(&mut self) {
+        guarded(|| self.0 = History::default(), nothing);
     }
 }
 
@@ -725,8 +809,10 @@ mod tests {
         settings.drawing.raster_path = ffi::RasterPath::Deferred;
         settings.drawing.fxaa = ffi::FxaaMode::Off;
         settings.drawing.gpu_culling = true;
+        settings.drawing.msaa = true;
         settings.render_scale.auto_scale = true;
         settings.trace.max_bounces = 3;
+        settings.trace.sample_sky = false;
         settings.layout.show_profiler = false;
         settings
     }
@@ -751,8 +837,59 @@ mod tests {
         let kept = book_in(dir.path()).read_defaults();
         assert!(kept.saved);
         assert_eq!(kept.settings, changed());
+        assert_eq!(book.kept_defaults(), changed());
         assert!(book.forget_defaults().done);
+        assert_eq!(book.kept_defaults(), default_scene_settings());
         assert_eq!(book.read_defaults(), nothing_saved);
+    }
+
+    fn shown() -> ffi::EditorState {
+        ffi::EditorState {
+            settings: default_scene_settings(),
+            playing: true,
+            speed: 1.0,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_change_is_taken_back_and_made_again() {
+        let mut history = new_settings_history();
+        let before = shown();
+        history.observe_settings(before, false);
+        assert!(!history.can_undo_settings() && !history.can_redo_settings());
+        assert_eq!(history.undo_settings(before), ffi::HistoryStep::default());
+        let mut after = before;
+        after.settings.picture.bloom_strength = 1.25;
+        after.model_position = [3.0, 0.0, 0.0];
+        history.observe_settings(after, true);
+        assert!(!history.can_undo_settings(), "the drag goes on");
+        history.observe_settings(after, false);
+        let step = history.undo_settings(after);
+        assert!(step.found);
+        assert_eq!(step.state, before);
+        history.observe_settings(before, false);
+        assert!(history.can_redo_settings(), "no change by the user");
+        assert_eq!(history.redo_settings(before).state, after);
+        history.forget_steps();
+        assert!(!history.can_undo_settings() && !history.can_redo_settings());
+    }
+
+    #[test]
+    fn autos_scale_is_no_step_and_goes_on_through_one() {
+        let mut history = new_settings_history();
+        let mut now = shown();
+        now.settings.render_scale.auto_scale = true;
+        history.observe_settings(now, false);
+        now.settings.render_scale.scale = 0.5;
+        history.observe_settings(now, false);
+        assert!(!history.can_undo_settings(), "Auto moved it");
+        now.furnace = true;
+        history.observe_settings(now, false);
+        now.settings.render_scale.scale = 0.75;
+        let back = history.undo_settings(now).state;
+        assert!(!back.furnace);
+        assert_eq!(back.settings.render_scale.scale, 0.75);
     }
 
     #[test]

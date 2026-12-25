@@ -10,8 +10,9 @@ use crate::render::shadow_settings::ShadowSettings;
 use crate::render::tracer::TraceSettings;
 
 impl RendererSettings {
-    /// These settings as the user's own defaults, with the editor's `layout`.
-    pub fn preferences(&self, layout: LayoutSettings) -> Preferences {
+    /// These settings as the user's own defaults, with the editor's `layout`. What this renderer has no use for stays as
+    /// `kept` has it.
+    pub fn preferences(&self, kept: &Preferences, layout: LayoutSettings) -> Preferences {
         let Self {
             light_dir_ambient,
             light_color_intensity,
@@ -41,6 +42,7 @@ impl RendererSettings {
             raster_path,
             // The moment's, as the mode and the restart below.
             debug_view: _,
+            debug_lines: _,
             temporal,
             fxaa,
             render_scale,
@@ -81,6 +83,7 @@ impl RendererSettings {
                 frustum_culling,
                 occlusion_queries: occlusion_queries_enabled,
                 gpu_culling: gpu_culling_enabled,
+                msaa: kept.drawing.msaa,
                 vsync,
             },
             render_scale,
@@ -138,6 +141,8 @@ impl RendererSettings {
             frustum_culling: self.frustum_culling,
             occlusion_queries: self.occlusion_queries_enabled,
             gpu_culling: self.gpu_culling_enabled,
+            // This renderer always takes four samples.
+            msaa: _,
             vsync: self.vsync,
         } = drawing;
     }
@@ -165,14 +170,18 @@ mod tests {
     #[test]
     fn a_renderers_defaults_are_the_preferences_defaults() {
         let layout = LayoutSettings::default();
-        let started = RendererSettings::default().preferences(layout);
-        assert_eq!(started, Preferences::default());
+        let mut kept = Preferences::default();
+        let started = RendererSettings::default().preferences(&kept, layout);
+        assert_eq!(started, kept);
+        kept.drawing.msaa = true;
+        let saved = RendererSettings::default().preferences(&kept, layout);
+        assert_eq!(saved, kept, "the C++ engine's alone, and handed on");
     }
 
     #[test]
     fn every_setting_but_the_scenes_and_the_moments_comes_back() {
         let changed = changed_settings();
-        let kept = changed.preferences(LayoutSettings::default());
+        let kept = changed.preferences(&Preferences::default(), LayoutSettings::default());
         let defaults = RendererSettings::default();
         let mut taken = defaults.clone();
         taken.take_preferences(&kept);
@@ -181,6 +190,7 @@ mod tests {
             model_transform: defaults.model_transform,
             playback: defaults.playback,
             debug_view: defaults.debug_view,
+            debug_lines: defaults.debug_lines,
             render_mode: defaults.render_mode,
             reset_accumulation: defaults.reset_accumulation,
             shadows: ShadowSettings {

@@ -37,6 +37,7 @@ pub struct PreferenceBook {
     store: Option<Box<dyn TextStore>>,
     /// The file is there but does not read, so nothing replaces it before the user has asked twice.
     unreadable: bool,
+    kept: Preferences,
 }
 
 impl PreferenceBook {
@@ -48,15 +49,24 @@ impl PreferenceBook {
     /// The user's defaults, `None` before they saved any; an error says why their file does not read.
     pub fn open(&mut self) -> Result<Option<Preferences>, String> {
         self.unreadable = false;
+        self.kept = Preferences::default();
         let Some(store) = &self.store else {
             return Ok(None);
         };
         let text = store.read(STEM);
         let read = text.and_then(|text| text.map(|text| Preferences::parse(&text)).transpose());
-        read.map_err(|problem| {
+        let found = read.map_err(|problem| {
             self.unreadable = true;
             format!("{}: {problem}", store.place(STEM))
-        })
+        })?;
+        self.kept = found.unwrap_or_default();
+        Ok(found)
+    }
+
+    /// What the file held when it was last read or written, else the program's own. A renderer saves its settings over
+    /// these, so what only the other one has is not lost.
+    pub fn kept(&self) -> &Preferences {
+        &self.kept
     }
 
     /// Keeps `preferences` as the user's defaults.
@@ -66,8 +76,9 @@ impl PreferenceBook {
         preferences
             .to_json()
             .and_then(|text| store.write(STEM, &text))
-            .map(|()| format!("Saved as your defaults in {place}"))
-            .map_err(|problem| format!("Your defaults are not saved in {place}: {problem}"))
+            .map_err(|problem| format!("Your defaults are not saved in {place}: {problem}"))?;
+        self.kept = *preferences;
+        Ok(format!("Saved as your defaults in {place}"))
     }
 
     /// Removes the user's defaults; the settings on screen stay as they are.
@@ -75,10 +86,9 @@ impl PreferenceBook {
         let store = self.replaceable()?;
         store
             .remove(STEM)
-            .map(|()| {
-                "Your defaults are forgotten; the next start takes the program's own".to_owned()
-            })
-            .map_err(|problem| format!("{} is not removed: {problem}", store.place(STEM)))
+            .map_err(|problem| format!("{} is not removed: {problem}", store.place(STEM)))?;
+        self.kept = Preferences::default();
+        Ok("Your defaults are forgotten; the next start takes the program's own".to_owned())
     }
 
     /// The store, unless its file holds something unread: that is said once, and the next request goes through.
@@ -113,13 +123,17 @@ mod tests {
         let mut book = kept_in(&folder);
         assert_eq!(book.open(), Ok(None));
         assert!(!folder.0.exists(), "reading makes nothing");
+        assert_eq!(*book.kept(), Preferences::default());
         let said = book.save(&changed()).unwrap();
         assert!(said.contains("preferences.json"), "{said}");
+        assert_eq!(*book.kept(), changed());
         let mut next = kept_in(&folder);
         assert_eq!(next.open(), Ok(Some(changed())));
+        assert_eq!(*next.kept(), changed(), "what only one renderer has");
         next.save(&Preferences::default()).unwrap();
         assert_eq!(book.open(), Ok(Some(Preferences::default())));
-        assert!(book.forget().is_ok());
+        assert!(next.save(&changed()).is_ok() && next.forget().is_ok());
+        assert_eq!(*next.kept(), Preferences::default(), "forgotten");
         assert_eq!(next.open(), Ok(None));
         assert!(next.forget().is_ok(), "there may be none");
     }

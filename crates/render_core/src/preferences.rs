@@ -52,9 +52,12 @@ pub struct DrawSettings {
     #[serde(deserialize_with = "known")]
     pub fxaa: FxaaMode,
     pub frustum_culling: bool,
-    /// The WebGPU renderer's alone, as `gpu_culling`; the C++ engine hands both on as it read them.
+    /// Draws only what no nearer surface hides.
     pub occlusion_queries: bool,
+    /// How the WebGPU renderer finds that out; the C++ engine has one way and hands this on as it read it.
     pub gpu_culling: bool,
+    /// Four samples on the C++ engine's forward path; the WebGPU renderer always takes them and hands this on.
+    pub msaa: bool,
     pub vsync: bool,
 }
 
@@ -67,6 +70,7 @@ impl Default for DrawSettings {
             frustum_culling: true,
             occlusion_queries: false,
             gpu_culling: false,
+            msaa: false,
             vsync: true,
         }
     }
@@ -213,6 +217,7 @@ pub(crate) mod tests {
                 frustum_culling: false,
                 occlusion_queries: true,
                 gpu_culling: true,
+                msaa: true,
                 vsync: false,
             },
             render_scale: RenderScale {
@@ -255,6 +260,7 @@ pub(crate) mod tests {
             clamp_sample: 10.0,
             lens_radius: 0.1,
             focus_distance: 3.0,
+            sample_sky: false,
             denoise: true,
             furnace: None,
         }

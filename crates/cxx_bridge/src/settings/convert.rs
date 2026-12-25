@@ -246,6 +246,7 @@ fn bridged_drawing(drawing: DrawSettings) -> ffi::DrawSettings {
         frustum_culling: drawing.frustum_culling,
         occlusion_queries: drawing.occlusion_queries,
         gpu_culling: drawing.gpu_culling,
+        msaa: drawing.msaa,
         vsync: drawing.vsync,
     }
 }
@@ -267,6 +268,7 @@ fn core_drawing(drawing: ffi::DrawSettings) -> DrawSettings {
         frustum_culling: drawing.frustum_culling,
         occlusion_queries: drawing.occlusion_queries,
         gpu_culling: drawing.gpu_culling,
+        msaa: drawing.msaa,
         vsync: drawing.vsync,
     }
 }
@@ -287,6 +289,26 @@ fn core_render_scale(render_scale: ffi::ScaleSettings) -> RenderScale {
     }
 }
 
+/// `state` without what moves by itself, so a frame that only goes on is no change to undo.
+pub(super) fn lasting(state: ffi::EditorState) -> ffi::EditorState {
+    steered_as(state, RenderScale::default())
+}
+
+/// What the caller puts on screen after `now`.
+pub(super) fn step(found: Option<ffi::EditorState>, now: &ffi::EditorState) -> ffi::HistoryStep {
+    let scale = core_render_scale(now.settings.render_scale);
+    found.map_or_else(ffi::HistoryStep::default, |state| ffi::HistoryStep {
+        found: true,
+        state: steered_as(state, scale),
+    })
+}
+
+fn steered_as(mut state: ffi::EditorState, now: RenderScale) -> ffi::EditorState {
+    let kept = core_render_scale(state.settings.render_scale);
+    state.settings.render_scale = bridged_render_scale(kept.steered_as(&now));
+    state
+}
+
 fn bridged_trace(trace: TraceSettings) -> ffi::TraceSettings {
     ffi::TraceSettings {
         samples_per_pixel: trace.samples_per_pixel,
@@ -295,6 +317,7 @@ fn bridged_trace(trace: TraceSettings) -> ffi::TraceSettings {
         clamp_sample: trace.clamp_sample,
         lens_radius: trace.lens_radius,
         focus_distance: trace.focus_distance,
+        sample_sky: trace.sample_sky,
         denoise: trace.denoise,
     }
 }
@@ -307,6 +330,7 @@ fn core_trace(trace: ffi::TraceSettings) -> TraceSettings {
         clamp_sample: trace.clamp_sample,
         lens_radius: trace.lens_radius,
         focus_distance: trace.focus_distance,
+        sample_sky: trace.sample_sky,
         denoise: trace.denoise,
         furnace: None,
     }
