@@ -13,6 +13,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-25, a restart on one of two identical cards)
+
+- **"Use" in the adapter list starts the viewer on the card you picked, also when the driver has changed its order.** Two
+  identical cards are still `#1` and `#2` in the list. The restart now names the card by its PCI bus id, as in
+  `--adapter "NVIDIA GeForce RTX 4090 (Vulkan) [0000:41:00.0]"`. Old names with `#2` still work, and so does the bus id alone.
+- If the named card is gone, an identical one takes its place, with a warning in the log. Before, the choice was automatic.
+- `kataglyphis_render_core::adapter_list` holds the rule, and the bridge's `adapters` hands it to the C++ engine. In
+  `kataglyphis_webgpu_renderer`, `adapter::adapter_rows` replaces `entry_labels` and `distinguish_entries`, and
+  `GpuContext::adapter_rows` replaces `adapter_entries`.
+
 ### Added (2026-12-24, the path tracer samples the sky)
 
 - **A small bright part of the sky no longer speckles the path tracer's picture.** Every surface now asks the sky for
