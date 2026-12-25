@@ -630,6 +630,7 @@ mod adapter;
 mod combined;
 mod compact;
 mod look;
+mod preferences;
 mod quality;
 mod scene_tools;
 mod settings;

@@ -2,6 +2,8 @@
 
 use std::ops::RangeInclusive;
 
+use serde::{Deserialize, Serialize};
+
 /// The Paper white slider, in nits.
 pub const PAPER_WHITE_RANGE: RangeInclusive<f32> = 80.0..=500.0;
 /// The Peak slider, in nits.
@@ -21,7 +23,8 @@ pub enum HdrSurface {
 }
 
 /// The editors' HDR rows; a surface without HDR ignores them.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct HdrSettings {
     pub enabled: bool,
     /// How bright the SDR picture's white shows, in nits.

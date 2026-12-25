@@ -11,6 +11,7 @@ mod tests;
 use std::ops::RangeInclusive;
 
 use glam::{Vec3, Vec3A};
+use serde::{Deserialize, Serialize};
 
 pub use air::GROUND_ALBEDO;
 use air::{Air, Depths, Level};
@@ -23,7 +24,8 @@ pub const HAZE_RANGE: RangeInclusive<f32> = 0.0..=10.0;
 pub const DISTANCE_RANGE: RangeInclusive<f32> = 0.0..=50.0;
 
 /// The sky the Sun's place and the air give, in place of the photo.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AtmosphereSettings {
     /// Off by default: the photo sky is the scenes' own.
     pub enabled: bool,
