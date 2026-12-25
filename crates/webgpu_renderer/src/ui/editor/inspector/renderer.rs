@@ -477,8 +477,8 @@ fn debug_lines(ui: &mut Ui, cx: &mut EditorContext<'_>) {
         property_row(ui, set.label(), Some(set.hint()), |ui| toggle(ui, &mut on));
         *sets = sets.with(set, on);
     }
-    if sets.any() && cx.stats.drawn_mode.is_traced() {
-        muted_wrapped(ui, "The traced modes show no lines.");
+    if sets.has(LineSet::CullingFrustum) && cx.stats.drawn_mode.is_traced() {
+        muted_wrapped(ui, "The traced modes cull nothing, so nothing is left out.");
     }
 }
 

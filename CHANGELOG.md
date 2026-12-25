@@ -91,8 +91,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - **Four kinds of lines over the scene**, each with a switch in the Renderer tab's DEBUG section, all off by default: the
   scene's and each part's box, how far the lights reach, what the shadow cascades cover, and the culling frustum.
 - The culling frustum's switch holds the view that culls. The camera moves on, and what that view leaves out is gone.
-- A line keeps its colour before the scene and a fifth of it behind. It has the same brightness at any exposure. The
-  traced modes show none. Off, not a byte of the picture changes.
+- A line keeps its colour before the scene and a fifth of it behind, in every render mode. It has the same brightness at
+  any exposure. Off, not a byte of the picture changes, and the path tracer's mean never holds a line.
 - `kataglyphis_render_core::debug_lines` collects them for both renderers, and the bridge's `debug_lines` hands them to the
   C++ engine. `shaders/debug_lines` draws them.
 

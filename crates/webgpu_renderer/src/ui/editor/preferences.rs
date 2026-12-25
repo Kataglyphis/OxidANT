@@ -39,6 +39,7 @@ impl RendererSettings {
             // The scene's.
             model_transform: _,
             playback: _,
+            scene_edits: _,
             raster_path,
             // The moment's, as the mode and the restart below.
             debug_view: _,
@@ -193,6 +194,7 @@ mod tests {
             ibl_intensity: defaults.ibl_intensity,
             model_transform: defaults.model_transform,
             playback: defaults.playback,
+            scene_edits: defaults.scene_edits,
             debug_view: defaults.debug_view,
             debug_lines: defaults.debug_lines,
             render_mode: defaults.render_mode,
