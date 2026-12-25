@@ -21,8 +21,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - It brings `prefetch-index`, which declares MIT and publishes no licence text. By owner decision we ship SPDX's standard
   MIT text for it, and the file says so at its top.
 - `fxhash` ships no licence text either, but its source names the Rust project's. By owner decision we ship that notice
-  and Rust's original texts. `cargo audit` warns that `fxhash` is unmaintained.
+  and Rust's original texts. `fxhash` is unmaintained (RUSTSEC-2025-0057), no known
+  hole; by owner decision `osv-scanner.toml` lets that one advisory pass the audit gate.
 - `wgpu` 31 waits for an `egui-wgpu` that takes it; 0.38.1, the newest, wants 30.
+
+### Fixed (2026-12-25, the nightly's coverage step)
+
+- `cxx_bridge` was at 99.6 % of its 100 % floor since 2026-12-24: the sky bake's answer after a panic had no test. It is
+  the type's default now, with a test.
+- Eleven coverage floors rise to just under what x86_64 and arm64 measure, such as `src` from 65 to 76 % and
+  `crates/media` from 72 to 82 %. They had fallen up to 13 points behind.
 
 ### Tests (2026-12-25, what nothing noticed)
 
