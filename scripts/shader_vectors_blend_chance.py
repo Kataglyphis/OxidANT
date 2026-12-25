@@ -1,4 +1,5 @@
 """blend_chance's cases and evaluation for generate-shader-vectors.py."""
+
 import shader_model_blend_chance as bc
 from shader_model_estimator import PathRng
 from shader_vector_format import SMOOTH, Draw, Module, Values, flat, merged, one, out, ports, word

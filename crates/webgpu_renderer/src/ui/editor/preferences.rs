@@ -17,8 +17,7 @@ impl RendererSettings {
             light_dir_ambient,
             light_color_intensity,
             sun_angular_size,
-            // No control sets it.
-            ibl_intensity: _,
+            ibl_intensity: _, // No control sets it.
             sky_visibility,
             bloom_strength,
             tonemapper,
@@ -36,8 +35,7 @@ impl RendererSettings {
             skybox_enabled,
             atmosphere,
             fog,
-            // The scene's.
-            model_transform: _,
+            model_transform: _, // The scene's, as the next two.
             playback: _,
             scene_edits: _,
             raster_path,
