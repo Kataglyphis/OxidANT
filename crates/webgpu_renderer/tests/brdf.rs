@@ -171,8 +171,8 @@ fn the_ggx_lobe_integrates_to_one_at_every_roughness() {
 fn the_energy_fit_runs_once_per_shading_point() {
     assert_eq!(
         callers(FORWARD_WGSL, "layers_toward_0"),
-        [("shade_surface_0", 1)],
-        "forward.wgsl: once per fragment"
+        [("shade_surface_0", 1), ("mirrored_sky_0", 1)],
+        "forward.wgsl: once per lit fragment, and once per fragment of the reflections' own pass"
     );
     for wgsl in [FORWARD_WGSL, TRACED_WGSL] {
         let fits = callers(wgsl, "ggx_energy_0");
@@ -184,7 +184,7 @@ fn the_energy_fit_runs_once_per_shading_point() {
     }
     assert_eq!(
         callers(TRACED_WGSL, "layers_toward_0"),
-        [("trace_path_0", 1), ("ray_trace_pixel_0", 1)],
+        [("trace_path_0", 1), ("ray_traced_light_0", 1)],
         "traced.wgsl: once per ray-traced hit, which its sun, lights and ambient share, and once per path vertex"
     );
 }
