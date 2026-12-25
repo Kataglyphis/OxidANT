@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-25, ObservANT's agent reads less)
+
+- The `visits` tool answers with one line per day instead of one object per visit. Qwen3 reads 50 visits as 890 tokens
+  instead of 1430.
+- It lists 20 visits unless the model asks for more, up to 50. The count still covers all of them.
+
 ### Changed (2026-12-25, dependency updates)
 
 - `jiff` 1.1, `minijinja` and `minijinja-contrib` 3.1, `windows` and `windows-sys` 0.101, `wasm-bindgen` 0.2.131.
