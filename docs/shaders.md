@@ -392,7 +392,8 @@ table is empty.
 instance and one a triangle, and a triangle's corners in the world. `draw_emitter` returns the point, its normal and its
 density per area, and `emitter_pdf` turns that into one per steradian as a surface sees it. `emitter_density` finds the
 density for a triangle that a ray met: it halves the mesh's cells, which stand in the triangles' order.
-`kataglyphis_assets::emitter_table` builds both kinds on `alias_table`.
+`kataglyphis_assets::emitter_table` builds both kinds on `alias_table`, by the light that `kataglyphis_assets::glowing`
+estimates for both renderers.
 
 `shaders/common/denoise.slang` filters a path tracer's young mean (SVGF, Schied et al. 2017). It works on the light alone:
 `denoise_albedo` divides out what the surface makes of it, so no texture blurs. `denoise_begun` measures how much a

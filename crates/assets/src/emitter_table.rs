@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use glam::{Mat3, Mat4};
 
 use crate::alias_table::alias_table;
+use crate::bvh::into_object;
 
 /// `emitters.slang`'s `EmitterCell`; the default is the cell of an instance that does not glow.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -74,26 +75,80 @@ impl TriangleEmitters {
         all
     }
 
-    /// A cell for each of `instances`, given by its mesh and its transform; empty when none of them glows. Those that lie
-    /// on each other are left to the bounces, since a draw could not tell which of them it sees.
+    /// [`instance_cells`] of instances given by their mesh.
     pub fn instances(&self, instances: &[(u32, Mat4)]) -> Vec<EmitterCell> {
         let mesh_of = |mesh: u32| self.meshes.get(mesh as usize).copied().unwrap_or_default();
-        let place = |(mesh, world): (u32, Mat4)| (mesh, world.to_cols_array().map(f32::to_bits));
-        let mut lying: HashMap<_, u32> = HashMap::new();
-        for &instance in instances {
-            if mesh_of(instance.0).light > 0.0 {
-                *lying.entry(place(instance)).or_default() += 1;
-            }
-        }
-        let lights: Vec<f32> = instances
+        let instances = instances
             .iter()
-            .map(|&instance| match lying.get(&place(instance)) {
-                Some(1) => mesh_of(instance.0).light * area_scale(instance.1),
-                _ => 0.0,
-            })
-            .collect();
-        table(&lights, |index| mesh_of(instances[index].0).head)
+            .map(|&(mesh, world)| (mesh_of(mesh), world));
+        instance_cells(&instances.collect::<Vec<_>>())
     }
+}
+
+/// A cell for each of `instances`, given by its mesh and its transform; empty when none of them glows. Those that lie on
+/// each other are left to the bounces, since a draw could not tell which of them it sees.
+pub fn instance_cells(instances: &[(MeshEmitters, Mat4)]) -> Vec<EmitterCell> {
+    let place =
+        |(mesh, world): (MeshEmitters, Mat4)| (mesh.head, world.to_cols_array().map(f32::to_bits));
+    let mut lying: HashMap<_, u32> = HashMap::new();
+    for &instance in instances {
+        if instance.0.light > 0.0 {
+            *lying.entry(place(instance)).or_default() += 1;
+        }
+    }
+    let lights: Vec<f32> = instances
+        .iter()
+        .map(|&instance| match lying.get(&place(instance)) {
+            Some(1) => instance.0.light * area_scale(instance.1),
+            _ => 0.0,
+        })
+        .collect();
+    table(&lights, |index| instances[index].0.head)
+}
+
+/// A glowing mesh where it stands in the native engine's scene.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlacedMesh {
+    pub mesh: MeshEmitters,
+    pub world: Mat4,
+    /// The mesh among the whole scene's.
+    pub object: u32,
+    /// The instance that a ray meets it as.
+    pub place: u32,
+}
+
+/// `scene_emitters.slang`'s `EmitterPlace`: an instance's cell and all that a draw reads of the instance.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct EmitterPlace {
+    /// [`EmitterCell::words`].
+    pub cell: [u32; 4],
+    /// Rows, as the inverse's are.
+    pub object_to_world: [[f32; 4]; 3],
+    pub world_to_object: [[f32; 4]; 3],
+    pub object: u32,
+    pub place: u32,
+    pub unused: [u32; 2],
+}
+
+/// [`instance_cells`] with their instances, in the order of `places`; empty when none of them glows.
+pub fn emitter_places(places: &[PlacedMesh]) -> Vec<EmitterPlace> {
+    let instances: Vec<_> = places
+        .iter()
+        .map(|placed| (placed.mesh, placed.world))
+        .collect();
+    let rows = |m: Mat4| [0, 1, 2].map(|row| m.row(row).to_array());
+    let cells = instance_cells(&instances).into_iter().zip(places);
+    cells
+        .map(|(cell, placed)| EmitterPlace {
+            cell: cell.words(),
+            object_to_world: rows(placed.world),
+            world_to_object: rows(into_object(placed.world)),
+            object: placed.object,
+            place: placed.place,
+            unused: [0; 2],
+        })
+        .collect()
 }
 
 fn table(lights: &[f32], item: impl Fn(usize) -> u32) -> Vec<EmitterCell> {
@@ -217,6 +272,30 @@ mod tests {
         assert!((area_scale(flat) - 3.0_f32.sqrt()).abs() < 1e-6);
         let mirrored = Mat4::from_scale(Vec3::new(-2.0, 2.0, 2.0));
         assert!((area_scale(mirrored) - 4.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_place_holds_its_instances_cell_both_transforms_and_what_a_ray_meets_it_as() {
+        let lamps = lamps();
+        let placed = |mesh: usize, world: Mat4, object: u32| PlacedMesh {
+            mesh: lamps.meshes[mesh],
+            world,
+            object,
+            place: object + 10,
+        };
+        let aside =
+            Mat4::from_translation(Vec3::new(3.0, 0.0, 0.0)) * Mat4::from_scale(Vec3::splat(2.0));
+        let places = emitter_places(&[placed(2, aside, 5), placed(0, Mat4::IDENTITY, 6)]);
+        let cells = lamps.instances(&[(2, aside), (0, Mat4::IDENTITY)]);
+        assert_eq!(places.len(), 2);
+        for (place, cell) in places.iter().zip(&cells) {
+            assert_eq!(place.cell, cell.words());
+        }
+        assert_eq!(places[0].object_to_world[0], [2.0, 0.0, 0.0, 3.0]);
+        assert_eq!(places[0].world_to_object[0], [0.5, 0.0, 0.0, -1.5]);
+        assert_eq!((places[1].object, places[1].place), (6, 16));
+        assert_eq!(size_of::<EmitterPlace>(), 128);
+        assert!(emitter_places(&[placed(1, aside, 5)]).is_empty());
     }
 
     #[test]

@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-25, the C++ engine gets the glowing surfaces)
+
+- **The C++ bridge brings what its path tracer needs to sample glowing surfaces.** Each parse has the cells of its glowing
+  triangles (`GltfModel::emitter_cells`, `range_emitters`), and `emitters::place_emitters` makes the ones of their places.
+- Both renderers now estimate a triangle's light by the same rules, in `kataglyphis_assets::glowing`. No picture of the
+  WebGPU renderer changes.
+
 ### Fixed (2026-12-25, relief that was upside down)
 
 - **A normal map on a model without tangents of its own no longer has its relief upside down.** The loader's tangents took
