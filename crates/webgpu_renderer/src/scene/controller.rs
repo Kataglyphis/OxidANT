@@ -136,7 +136,7 @@ impl OrbitController {
     }
 
     /// A drag and every finger end with the window's focus; a finger lifted elsewhere would stay down forever.
-    fn forget_pointers(&mut self) {
+    pub(crate) fn forget_pointers(&mut self) {
         self.dragging = false;
         self.last_cursor = None;
         self.touches.clear();

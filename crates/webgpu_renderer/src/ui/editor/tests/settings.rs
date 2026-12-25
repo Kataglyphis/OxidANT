@@ -9,7 +9,7 @@ use kataglyphis_render_core::fog::FogSettings;
 use super::*;
 use crate::render::model_transform::ModelTransform;
 
-/// The knob of the pill switch at the right end of `caption`'s line.
+/// The knob of the switch at the right end of `caption`'s line.
 pub(super) fn switch_of(studio: &mut Harness, caption: &str) -> Pos2 {
     let line = studio
         .text_rect(caption)
@@ -17,7 +17,7 @@ pub(super) fn switch_of(studio: &mut Harness, caption: &str) -> Pos2 {
     let (_, full) = studio.painted_frame(Vec::new());
     let mut knobs = Vec::new();
     for clipped in &full.shapes {
-        collect_circles(&clipped.shape, &mut knobs);
+        collect_squares(&clipped.shape, &mut knobs);
     }
     full.drop_without_applying_deltas();
     knobs
@@ -26,12 +26,14 @@ pub(super) fn switch_of(studio: &mut Harness, caption: &str) -> Pos2 {
         .unwrap_or_else(|| panic!("no switch on the {caption} line"))
 }
 
-fn collect_circles(shape: &egui::Shape, knobs: &mut Vec<Pos2>) {
+fn collect_squares(shape: &egui::Shape, knobs: &mut Vec<Pos2>) {
     match shape {
-        egui::Shape::Circle(circle) => knobs.push(circle.center),
+        egui::Shape::Rect(knob) if (knob.rect.width() - knob.rect.height()).abs() < 0.01 => {
+            knobs.push(knob.rect.center());
+        }
         egui::Shape::Vec(shapes) => shapes
             .iter()
-            .for_each(|shape| collect_circles(shape, knobs)),
+            .for_each(|shape| collect_squares(shape, knobs)),
         _ => {}
     }
 }
@@ -260,7 +262,7 @@ fn the_model_tab_steers_the_scenes_clips_and_hides_for_a_still_one() {
 #[test]
 fn frustum_culling_is_one_switch_in_the_renderer_tab_and_the_visibility_tab() {
     // Tall enough for the culling sections below POST.
-    let mut studio = Harness::new((1600.0, 1500.0), 1.0);
+    let mut studio = Harness::new((1600.0, 1800.0), 1.0);
     studio.stats.primitives = (3, 7);
     studio.editor.select(SceneObject::Renderer);
     studio.frame(Vec::new());

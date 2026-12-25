@@ -26,6 +26,58 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - Fixed: a mesh with weights, on a node without a skin, now follows its node in the raster paths. glTF asks for that, and the
   traced modes did it already.
 
+### Security (2026-12-25, one audit exception less)
+
+- `cargo audit` no longer ignores RUSTSEC-2026-0344. `basisu` 0.1.1 takes the repaired `ruzstd` 0.9.1, so the old one has
+  left `Cargo.lock`.
+
+### Fixed (2026-12-25, a media test that failed now and then)
+
+- The test of the bundled GStreamer's paths copies its program with `cp`. Written by the test itself, the copy was at
+  times still open in another test's child, and the start failed with "Text file busy".
+
+### Fixed (2026-12-25, the web demo's app icon)
+
+- An installed demo fills Android's icon shape: `icon-maskable-512.png` has a full tile with the gear inside the safe
+  circle. The 512 px icon is drawn from the SVG now and no longer blown up from 256 px.
+
+### Fixed (2026-12-24, a graphics card with a long name)
+
+- The Renderer tab's adapter list no longer pushes the inspector over the scene. A long name ends in "…" and shows whole
+  under the pointer.
+
+### Added (2026-12-24, scene tools)
+
+- **A click on the picture picks a part of the model.** A box marks it, and three arrows and three rings on it move and
+  turn the whole model. A click beside the model takes them away again.
+- **The settings can be taken back and made again**, up to 200 steps: Edit menu, Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z. All of
+  one drag is one step. The camera, a playing clip and Auto's render scale are no steps, and a load starts anew.
+- Picking works without the GPU, on what the CPU knows of the geometry, in the pose on screen (`kataglyphis_assets::pick`).
+  A hole that a texture cuts counts as its surface.
+- `kataglyphis_render_core` holds the rest: `scene_tools`, `gizmo`, `screen_view`, `ray` and `history`. The bridge hands
+  the C++ engine the same through `scene_tools` and `GltfModel::picker`.
+
+### Fixed (2026-12-24, a GTK test that hung)
+
+- `gtk_window_keeps_bus_watch_until_session_shutdown` could wait for ever and take a CI job's 150 minutes with it. It
+  started GTK while another test of the process started GStreamer, and both took the same GObject type number. It now
+  waits for GStreamer first.
+
+### Fixed (2026-12-24, sky visibility of long scenes)
+
+- **A scene many times as long as it is thick no longer fails once its sky visibility is baked.** Its grid could grow past
+  the 2048 texels that WebGPU promises along one side of a 3D texture. Such a scene now gets larger cells.
+
+### Added (2026-12-24, saved views)
+
+- **The Camera tab saves views of a scene and flies through them.** A view is the camera, the sun and the render mode. A
+  click shows it, "Fly through" moves the camera smoothly from one to the next, and moving the camera ends the flight.
+- They are kept as one JSON file a scene: in `views/` beside the program, in the page's storage in a browser. A file that
+  does not read is reported and never written over.
+- `--view FILE#NAME` starts the viewer at a saved view, and `headless_render` draws one. Later options change it.
+- `kataglyphis_render_core` holds the file (`views`), the flight (`flight`) and the book of them (`view_book`), and the
+  bridge's `views` hands all three to the C++ engine, so both renderers read the same files.
+
 ### Added (2026-12-24, anisotropy)
 
 - **A glTF material's `KHR_materials_anisotropy` is drawn** in every render mode: brushed metal, whose highlights stretch
@@ -53,6 +105,24 @@ on 2026-09-15, verbatim. Nothing was deleted.
   `TracedSurface` gained `layers`, which a caller without any fills with `no_layers()`.
 - The material rows grew by a `float4`, `lobes`: `GltfMaterial` in the bridge, `PrimUniforms`, and the tracer's material,
   which has 16 records now.
+
+### Changed (2026-12-24, cut-out textures in the distance)
+
+- **Leaves, grass and fences no longer thin out or vanish with distance.** The mips of a MASK material's texture are scaled
+  until as much of each passes the cut as of the full image. Both renderers get it: the C++ engine through the bridge, an
+  OBJ's `map_d` too. A texture that an opaque material uses as well is then held twice.
+- Block-compressed levels a file brings along (BC7 from a KTX2) stay as they are stored. The path tracer reads level 0 and
+  does not change.
+
+### Added (2026-12-24, a depth pyramid for occlusion culling)
+
+- `shaders/common/box_cull.slang` tells whether a box can show: the frustum's test, which `draw_cull.slang` now takes from
+  it, and a test against a pyramid of the farthest depths. The pyramid keeps every pixel of an odd side, so nothing that
+  shows is ever called hidden. `tests/vectors/box_cull.json` holds its cases.
+- `kataglyphis_render_core::occlusion` has the pyramid's sizes and lays a scene's draws out as runs of one pipeline state
+  without changing their order. A mesh past the vertex, index or run limit it is given is left to the CPU or starts a new
+  run. The bridge offers both to the C++ engine, the first to bind them.
+- The Occlusion row's tooltip says what both renderers do: "Skips what nearer surfaces hide".
 
 ### Added (2026-12-24, HDR output)
 
@@ -91,6 +161,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - Skinned meshes, meshes a clip moves and places without an inverse are never shared. A skinned node ignores the extension,
   with a warning.
 - A malformed instance attribute fails the load with its reason. So do more than 67 million copied vertices of one mesh.
+- The bridge finds a model's box from every vertex at every place up to 67 million of them, and from the meshes' boxes past
+  that. A forest of a hundred thousand trees no longer waits for billions of points.
 
 ### Added (2026-12-24, colour tables)
 
@@ -137,6 +209,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
   `libdnnl.so.3` since 2026-12-23. A lost library passed before. Off amd64 DNNL stays `ProviderUnavailable`.
 - `cpu_accelerators.rs` holds XNNPACK's and DNNL's boxes against the CPU provider's, by the script's limits.
 
+### Changed (2026-12-24, ModelANT and clipboard-win)
+
+- The ModelANT pin moves to 90f3e50 and `clipboard-win` to 5.5.1, with the same licence text. `chrono` stays at 0.4.45 and
+  `llguidance` at 1.10.1: the first is under RUSTSEC-2026-0543, the second must match the image's GenAI.
+
 ### Added (2026-12-24, choose what the model runs on)
 
 - **Each graphics card is a device of its own.** `inference_devices()` lists the plain name for the default card and
@@ -154,6 +231,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - **ObservANT's `auto` is the app's rule now**: without `KATAGLYPHIS_ORT_DEVICE`, Windows takes DirectML before the CPU.
   It took the CPU until now; `device = "cpu"` keeps that. `KATAGLYPHIS_ONNX_BACKEND=tract` still means tract for `auto`,
   in ObservANT and in the app's stream on Windows.
+
+### Changed (2026-12-24, one look with the family)
+
+- **The editor, the WebGPU demo's page and the camera overlay wear the kataglyphis-theme**: the brand's dark greens and
+  square corners, as on the slides, the websites and in the apps. Only status dots, drawn icons and the colour picker's
+  handle stay round.
+- `ui/palette.rs` names the brand's roles and mixes the steps between them, the same bytes as in BeschleunigerBallett. A
+  test holds the roles to `web/brand.css`, so a new brand colour fails until the editor follows.
+- Menus, tooltips, the About window and the scroll bars take the C++ editor's colours too, and a menu ticks its current
+  option instead of drawing a radio button. Disabled text is brighter.
+- The camera overlay stays dark when the system is in light mode.
+- ANTfrastructure pin f8fa9019, for the brand's square buttons.
 
 ### Changed (2026-12-24, crate updates)
 
@@ -219,6 +308,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the raster paths. The roughness rises
   with the normals a pixel spans, by the shared `specular_aa.slang`. Flat surfaces look as before.
+
+### Changed (2026-12-24, ObservANT's agent looks everything up)
+
+- **The model gets no summary of the last days any more**, only the camera's name, its classes and the dates of today
+  and yesterday. It took the seven days for the whole log and answered "no data" for the others without a look. `facts`
+  in `/ask`'s reply is that one line now.
+- With Qwen3 4B on the K3 the agent answers 26 of 26 questions, 19 before. LFM2.5 8B-A1B gets worse with it.
+- `day_summary` tells the model `first_visit_began` and `last_visit_began`, because it read `last` as the first. An empty
+  day or list names the latest visit before it. `GET /summary` is unchanged.
+- `visits` lists at most 50 visits, not 200. Its count covers all of them, and the K3 read 178 entries for three minutes.
 
 ### Fixed (2026-12-24, ObservANT without a camera)
 

@@ -3,11 +3,13 @@
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
+use kataglyphis_assets::bounds::instanced_bounds;
 use kataglyphis_assets::flat::{
     load_flat, FlatCamera, FlatLight, FlatMaterial, FlatModel, FlatRange, FlatTexture, FlatVertex,
 };
 use kataglyphis_assets::levels::{BlockSupport, ChainFormat};
 use kataglyphis_assets::obj::{is_obj_path, load_obj_flat};
+use kataglyphis_assets::pick::{FlatPicker, Picked};
 use kataglyphis_assets::rig::{self, RigAnimator};
 use kataglyphis_assets::scene::{AlphaMode, AstcBlock, CompressedFormat, CpuSampler, CpuWrap};
 use kataglyphis_assets::scene_meta::file_credit;
@@ -17,6 +19,8 @@ use kataglyphis_assets::sky_visibility::{
 use kataglyphis_assets::LoadOptions;
 use kataglyphis_render_core::framing::{frame_for_cpp, CppPose, FramingSource, SceneCamera};
 use kataglyphis_render_core::load_notice::{self, LoadStage};
+use kataglyphis_render_core::ray::Ray;
+use kataglyphis_render_core::scene_tools::PickedPart;
 use kataglyphis_render_core::shader_limits::{ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE};
 
 use crate::{guarded, nothing};
@@ -300,6 +304,20 @@ pub mod ffi {
         animator: Box<SceneAnimator>,
         /// What hides the sky from places in the scene.
         occluders: Box<SkyOccluders>,
+        /// What a click on the picture meets.
+        picker: Box<ScenePicker>,
+    }
+
+    /// What a ray met first, if it `hit` anything.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct Pick {
+        hit: bool,
+        /// An index into `GltfModel::mesh_ranges`.
+        part: u32,
+        /// Which of the range's instances, 0 without any.
+        instance: u32,
+        /// Where the handles that move the model sit, in its own space.
+        pivot: [f32; 3],
     }
 
     /// What a bake of the sky visibility has come to.
@@ -376,6 +394,24 @@ pub mod ffi {
         /// `sky_visibility.slang`'s `SkyVisibilityGrid`, row by row, for the model that the column-major `root` places;
         /// all zero before the grid is baked.
         fn grid_rows(self: &SkyVisibilityBake, root: &[f32; 16]) -> [f32; 16];
+
+        type ScenePicker;
+
+        /// The nearest surface a ray meets in the model that the column-major `root` places and `animator` posed.
+        fn pick(
+            self: &ScenePicker,
+            origin: &[f32; 3],
+            toward: &[f32; 3],
+            root: &[f32; 16],
+            animator: &SceneAnimator,
+        ) -> Pick;
+        /// The eight corners in the world of the box around what `pick` met, x turning fastest; empty without a hit.
+        fn box_corners(
+            self: &ScenePicker,
+            pick: &Pick,
+            root: &[f32; 16],
+            animator: &SceneAnimator,
+        ) -> Vec<f32>;
 
         /// Parses the .gltf, .glb or .obj at the UTF-8 `path` with OxidANT's loaders, flattened for the engine.
         fn load_gltf_flat(path: &[u8]) -> GltfModel;
@@ -532,6 +568,68 @@ fn failed(error: String) -> ffi::GltfModel {
     to_ffi(FlatModel::default(), false, error)
 }
 
+/// A parsed model's triangles for clicks, which every upload of it shares.
+#[derive(Debug, PartialEq)]
+pub struct ScenePicker(FlatPicker);
+
+impl ScenePicker {
+    pub fn pick(
+        &self,
+        origin: &[f32; 3],
+        toward: &[f32; 3],
+        root: &[f32; 16],
+        animator: &SceneAnimator,
+    ) -> ffi::Pick {
+        guarded(
+            || {
+                let ray = Ray {
+                    origin: (*origin).into(),
+                    toward: (*toward).into(),
+                };
+                let root = Mat4::from_cols_array(root);
+                let picked = self.0.nearest(&ray, root, &animator.0);
+                let pick = picked.and_then(|picked| {
+                    let corners = self.0.corners(picked, root, &animator.0)?;
+                    Some(ffi::Pick {
+                        hit: true,
+                        part: picked.part as u32,
+                        instance: picked.instance as u32,
+                        pivot: PickedPart::pivot_of(&corners, root).into(),
+                    })
+                });
+                pick.unwrap_or_default()
+            },
+            nothing,
+        )
+    }
+
+    pub fn box_corners(
+        &self,
+        pick: &ffi::Pick,
+        root: &[f32; 16],
+        animator: &SceneAnimator,
+    ) -> Vec<f32> {
+        guarded(
+            || {
+                let picked = Picked {
+                    part: pick.part as usize,
+                    instance: pick.instance as usize,
+                    distance: 0.0,
+                };
+                let root = Mat4::from_cols_array(root);
+                let corners = pick
+                    .hit
+                    .then(|| self.0.corners(picked, root, &animator.0))
+                    .flatten();
+                corners.map_or_else(Vec::new, |corners| {
+                    corners.iter().flat_map(Vec3::to_array).collect()
+                })
+            },
+            nothing,
+        )
+    }
+}
+
 /// What hides the sky in a parsed model, which every upload of it may bake.
 #[derive(Debug, PartialEq)]
 pub struct SkyOccluders(Arc<sky_visibility::SkyOccluders>);
@@ -617,6 +715,7 @@ impl SkyVisibilityBake {
 fn to_ffi(model: FlatModel, ok: bool, error: String) -> ffi::GltfModel {
     let bounds = bounds(&model);
     let occluders = sky_visibility::SkyOccluders::of_flat(&model);
+    let picker = FlatPicker::new(&model);
     ffi::GltfModel {
         ok,
         error,
@@ -643,6 +742,7 @@ fn to_ffi(model: FlatModel, ok: bool, error: String) -> ffi::GltfModel {
         rig_deltas: model.rig.deltas.into_iter().map(rig_delta).collect(),
         animator: Box::new(SceneAnimator(model.rig.animator)),
         occluders: Box::new(SkyOccluders(Arc::new(occluders))),
+        picker: Box::new(ScenePicker(picker)),
     }
 }
 
@@ -665,18 +765,30 @@ fn camera(c: FlatCamera) -> ffi::GltfCamera {
     }
 }
 
+/// The most vertices a load moves to their places to find a model's box; the ranges past it place their own box.
+const MAX_PLACED_VERTICES: usize = 1 << 26;
+
 /// The box of every vertex wherever it is drawn, so a shared mesh frames the camera as its copies do.
 fn bounds(model: &FlatModel) -> ffi::GltfBounds {
-    let (mut min, mut max) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
-    let mut add = |p: Vec3| (min, max) = (min.min(p), max.max(p));
+    const NOWHERE: (Vec3, Vec3) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+    let holding = |(min, max): (Vec3, Vec3), p: Vec3| (min.min(p), max.max(p));
+    let mut left = MAX_PLACED_VERTICES;
+    let (mut min, mut max) = NOWHERE;
     for range in &model.ranges {
         let places = &model.instances[range.first_instance..][..range.instance_count];
-        for v in &model.vertices[range.vertex_base..][..range.vertex_count] {
-            let p = Vec3::from(v.position);
-            if places.is_empty() {
-                add(p);
-            }
-            places.iter().for_each(|at| add(at.transform_point3(p)));
+        let vertices = &model.vertices[range.vertex_base..][..range.vertex_count];
+        let points = vertices.iter().map(|v| Vec3::from(v.position));
+        let placed = vertices.len().saturating_mul(places.len());
+        if places.is_empty() {
+            (min, max) = points.fold((min, max), holding);
+        } else if placed <= left {
+            left -= placed;
+            (min, max) = points
+                .flat_map(|p| places.iter().map(move |at| at.transform_point3(p)))
+                .fold((min, max), holding);
+        } else if !vertices.is_empty() {
+            let (low, high) = instanced_bounds(points.fold(NOWHERE, holding), places);
+            (min, max) = (min.min(low), max.max(high));
         }
     }
     ffi::GltfBounds {
@@ -1474,6 +1586,36 @@ mod tests {
         assert_eq!(size_of::<ffi::GltfInstance>(), 48);
     }
 
+    /// Its corners moved one by one would take a forest's load seconds, so past the limit only its box is.
+    #[test]
+    fn a_mesh_with_very_many_places_is_bounded_by_its_box_at_each() {
+        // A diamond: turned by 45 degrees it is a square of half the diagonal, and its box a wider diamond.
+        let corners = [Vec3::X, Vec3::Y, Vec3::NEG_X, Vec3::NEG_Y];
+        let vertex = |i: usize| FlatVertex {
+            position: corners[i % 4].to_array(),
+            ..FlatVertex::default()
+        };
+        let turned = Mat4::from_rotation_z(std::f32::consts::FRAC_PI_4);
+        let of = |vertices: usize, places: usize| {
+            bounds(&FlatModel {
+                vertices: (0..vertices).map(vertex).collect(),
+                instances: vec![turned; places],
+                ranges: vec![FlatRange {
+                    vertex_count: vertices,
+                    instance_count: places,
+                    ..FlatRange::default()
+                }],
+                ..FlatModel::default()
+            })
+        };
+        let few = of(4, 16);
+        assert!((few.max[0] - 0.5_f32.sqrt()).abs() < 1e-6, "{few:?}");
+        let many = of(1 << 14, MAX_PLACED_VERTICES / (1 << 14) + 1);
+        assert!(many.valid);
+        assert!((many.max[0] - 2.0_f32.sqrt()).abs() < 1e-6, "{many:?}");
+        assert!((many.min[1] + 2.0_f32.sqrt()).abs() < 1e-6, "{many:?}");
+    }
+
     #[test]
     fn a_missing_file_is_an_error_not_a_panic() {
         let model = load_gltf_flat(b"/no/such/model.glb");
@@ -1670,5 +1812,38 @@ mod tests {
         let nothing = load_gltf_flat(b"missing.gltf");
         let nothing = nothing.occluders.bake_sky_visibility().poll();
         assert!(nothing.texels.is_empty());
+    }
+
+    #[test]
+    fn a_click_on_a_parsed_model_names_its_range_and_box() {
+        let model = load_gltf_flat(&asset("cube_on_plane.gltf"));
+        let mut root = Mat4::from_translation(Vec3::new(0.0, 5.0, 0.0)).to_cols_array();
+        let (above, down) = ([0.0, 50.0, 0.0], [0.0, -1.0, 0.0]);
+        let pick = model.picker.pick(&above, &down, &root, &model.animator);
+        assert!(pick.hit);
+        assert!((pick.part as usize) < model.mesh_ranges.len());
+        let corners = model.picker.box_corners(&pick, &root, &model.animator);
+        assert_eq!(corners.len(), 24);
+        assert!(
+            corners[0] <= 0.0 && corners[21] >= 0.0,
+            "it is under the ray"
+        );
+        let middle = 0.5 * (corners[1] + corners[22]) - 5.0;
+        assert!(
+            (pick.pivot[1] - middle).abs() < 1e-4,
+            "in the model's space"
+        );
+        let missed = model
+            .picker
+            .pick(&above, &[0.0, 1.0, 0.0], &root, &model.animator);
+        assert_eq!(missed, ffi::Pick::default());
+        let none = model.picker.box_corners(&missed, &root, &model.animator);
+        assert!(none.is_empty());
+        root[0] = f32::NAN;
+        let pick = model.picker.pick(&above, &down, &root, &model.animator);
+        assert!(
+            !pick.hit,
+            "a model that is nowhere is not under the pointer"
+        );
     }
 }

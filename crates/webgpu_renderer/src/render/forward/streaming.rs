@@ -4,13 +4,15 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use kataglyphis_assets::coverage::AlphaCut;
+
 use super::frame::FrameView;
 use super::primitive::GpuPrimitive;
-use super::streamed_texture::{StepCounters, StreamUser, StreamedTexture, TextureSource};
+use super::streamed_texture::{StepCounters, StreamUser, StreamedTexture};
 use super::upload::{MaterialDefaults, MaterialSlots};
 use super::ForwardRenderer;
 use crate::context::GpuContext;
-use crate::render::texture::{create_sampler, material_chain, material_view};
+use crate::render::texture::{create_sampler, material_chain, material_view, TextureSource};
 use crate::render::texture_stream::{
     chains_over_budget, coarser_base, distance_to_aabb, evict_now, max_axis_scale, next_base,
     plan_steps, uv_density, uv_transform_scale, wanted_level, StreamRequest, TextureResidency,
@@ -18,11 +20,11 @@ use crate::render::texture_stream::{
 };
 use crate::scene::{CpuPrimitive, CpuSampler, CpuTextureRef};
 
-/// The scene's material textures: one upload per (image, colour space), not per referencing slot.
+/// The scene's material textures: one upload per (image, colour space, cut), not per referencing slot.
 #[derive(Default)]
 pub(super) struct MaterialTextures {
     /// Index into `entries`; `None` for a payload that does not decode, whose slots keep their defaults.
-    keys: HashMap<(usize, bool), Option<usize>>,
+    keys: HashMap<(usize, bool, Option<AlphaCut>), Option<usize>>,
     entries: Vec<StreamedTexture>,
     samplers: HashMap<CpuSampler, wgpu::Sampler>,
     /// Frames streamed since the upload, the CPU budget's clock.
@@ -99,6 +101,7 @@ impl MaterialTextures {
                 material.occlusion_uv_transform,
             ),
         ];
+        let cut = AlphaCut::of(material.alpha_mode, material.base_color[3]);
         let mut densities = [None; 2];
         let mut out = MaterialSlots::with_capacity(slots.len());
         for (slot, (texture_ref, fallback, uv_transform)) in slots.into_iter().enumerate() {
@@ -110,20 +113,23 @@ impl MaterialTextures {
                 continue;
             };
             let label = format!("material_{i}_slot_{slot}");
-            let view = self.entry_for(gpu, tex_ref, label, streaming).map(|id| {
-                let uv1 = material.uv_set_mask & (1 << slot) != 0;
-                let density = *densities[usize::from(uv1)]
-                    .get_or_insert_with(|| uv_density(&prim.vertices, &prim.indices, uv1));
-                let entry = &mut self.entries[id];
-                entry.users.push(StreamUser {
-                    primitive: i,
-                    slot,
-                    sampler: tex_ref.sampler,
-                    uv_per_unit: density * uv_transform_scale(&uv_transform),
+            let cut = cut.filter(|_| slot == 0);
+            let view = self
+                .entry_for(gpu, (tex_ref, cut), label, streaming)
+                .map(|id| {
+                    let uv1 = material.uv_set_mask & (1 << slot) != 0;
+                    let density = *densities[usize::from(uv1)]
+                        .get_or_insert_with(|| uv_density(&prim.vertices, &prim.indices, uv1));
+                    let entry = &mut self.entries[id];
+                    entry.users.push(StreamUser {
+                        primitive: i,
+                        slot,
+                        sampler: tex_ref.sampler,
+                        uv_per_unit: density * uv_transform_scale(&uv_transform),
+                    });
+                    // The view, not the texture, follows the sampler: one upload serves both filter kinds.
+                    material_view(&entry.texture, &tex_ref.sampler)
                 });
-                // The view, not the texture, follows the sampler: one upload serves both filter kinds.
-                material_view(&entry.texture, &tex_ref.sampler)
-            });
             out.push(
                 view.unwrap_or_else(|| (*fallback).clone()),
                 self.sampler(&gpu.device, tex_ref.sampler),
@@ -135,19 +141,20 @@ impl MaterialTextures {
     fn entry_for(
         &mut self,
         gpu: &GpuContext,
-        tex_ref: &CpuTextureRef,
+        (tex_ref, cut): (&CpuTextureRef, Option<AlphaCut>),
         label: String,
         streaming: &TextureStreaming,
     ) -> Option<usize> {
-        let key = (Arc::as_ptr(&tex_ref.texture) as usize, tex_ref.srgb);
+        let key = (Arc::as_ptr(&tex_ref.texture) as usize, tex_ref.srgb, cut);
         if let Some(&id) = self.keys.get(&key) {
             return id;
         }
         let source = TextureSource {
             image: Arc::clone(&tex_ref.texture),
             srgb: tex_ref.srgb,
+            cut,
         };
-        let id = material_chain(gpu, &tex_ref.texture, tex_ref.srgb, Some(&label))
+        let id = material_chain(gpu, &source, Some(&label))
             .and_then(|chain| StreamedTexture::upload(gpu, chain, source, label, streaming))
             .map(|entry| {
                 self.entries.push(entry);

@@ -5,6 +5,7 @@ mod common;
 #[path = "common/endless.rs"]
 mod endless;
 
+use std::io::Write as _;
 use std::time::{Duration, Instant};
 
 use kataglyphis_core::detection::Detection;
@@ -50,9 +51,9 @@ fn a_run_in_flight_is_ended_and_the_next_one_on_the_same_detector_works() {
             stop_the_run(&stopper);
             let deadline = Instant::now() + PATIENCE;
             while !bright.is_finished() {
-                // The process ends here, since the scope would wait for the run for good.
+                // The process ends here, since the scope would wait for the run for good; eprintln would be captured.
                 if Instant::now() > deadline {
-                    eprintln!("the run went on after its stop");
+                    let _ = writeln!(std::io::stderr(), "the run went on after its stop");
                     std::process::exit(1);
                 }
                 std::thread::sleep(Duration::from_millis(5));

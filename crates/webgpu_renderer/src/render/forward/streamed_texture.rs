@@ -1,12 +1,12 @@
 //! One streamed material texture: the levels its GPU texture holds, the CPU chain it steps from, and a step
 //! in either direction. Which steps run is `streaming.rs`; the policy is `render/texture_stream.rs`.
 
-use std::sync::Arc;
-
 use crate::context::GpuContext;
-use crate::render::texture::{chain_texture, copy_level, material_chain, write_chain, write_level};
+use crate::render::texture::{
+    chain_texture, copy_level, material_chain, write_chain, write_level, TextureSource,
+};
 use crate::render::texture_stream::{gpu_copy_allowed, initial_base, LevelChain, TextureStreaming};
-use crate::scene::{CpuSampler, CpuTexture};
+use crate::scene::CpuSampler;
 
 /// One material slot that samples a streamed texture.
 pub(super) struct StreamUser {
@@ -26,16 +26,11 @@ pub(super) struct StepCounters {
     pub(super) regenerated: u64,
 }
 
-/// The scene image a texture came from, and the colour space it uploads in, to rebuild a dropped chain.
-pub(super) struct TextureSource {
-    pub(super) image: Arc<CpuTexture>,
-    pub(super) srgb: bool,
-}
-
 /// One GPU material texture and the slots that sample it.
 pub(super) struct StreamedTexture {
     pub(super) texture: wgpu::Texture,
     label: String,
+    /// What rebuilds a dropped chain.
     source: TextureSource,
     format: wgpu::TextureFormat,
     /// Every chain level's size and byte count, kept when the chain itself is dropped.
@@ -156,9 +151,8 @@ impl StreamedTexture {
         counters: &mut StepCounters,
     ) -> Option<&LevelChain> {
         if self.chain.is_none() {
-            let rebuilt =
-                material_chain(gpu, &self.source.image, self.source.srgb, Some(&self.label))
-                    .filter(|chain| chain.format == self.format && chain.sizes() == self.sizes);
+            let rebuilt = material_chain(gpu, &self.source, Some(&self.label))
+                .filter(|chain| chain.format == self.format && chain.sizes() == self.sizes);
             if rebuilt.is_none() {
                 log::warn!(
                     "{}: its chain does not rebuild as uploaded; it keeps its levels",

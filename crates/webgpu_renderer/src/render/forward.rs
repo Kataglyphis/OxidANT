@@ -13,6 +13,7 @@ mod frame_graph;
 mod light_grid;
 mod main_pass;
 mod motion;
+mod pick;
 mod placement;
 mod post;
 mod primitive;
@@ -243,8 +244,6 @@ impl ForwardRenderer {
         let punctual_shadow = PunctualShadowResources::new(device, &shadow.view_layout);
         let lights = LightResources::new(device, &punctual_shadow.view);
         let main = MainPipelines::new(device, shader, &ibl.layout, &frame.layout, &lights.layout);
-        let targets = RenderTargets::new(width, height);
-        let depth_resolve = DepthResolve::new(device);
         let post = PostChain::new(gpu);
         Self {
             main,
@@ -257,8 +256,8 @@ impl ForwardRenderer {
             sky_visibility_grid,
             materials: MaterialDefaults::new(gpu),
             unskinned: Skinning::none(device, &post.motion),
-            targets,
-            depth_resolve,
+            targets: RenderTargets::new(width, height),
+            depth_resolve: DepthResolve::new(device),
             post,
             temporal_state: TemporalState::default(),
             cloud_pass: CloudPass::new(device),

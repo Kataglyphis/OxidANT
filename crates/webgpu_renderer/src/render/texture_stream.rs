@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
+use kataglyphis_assets::coverage::{keep_coverage, AlphaCut};
 
 use crate::scene::{CpuTexture, Vertex};
 
@@ -141,6 +142,22 @@ impl LevelChain {
             .filter(|l| matches!(l.data, LevelBytes::Owned(_)))
             .map(|l| l.data.len() as u64)
             .sum()
+    }
+
+    /// Gives an RGBA8 chain's own levels the coverage of its first; blocks stay as the file stores them.
+    pub(crate) fn keep_coverage(&mut self, cut: AlphaCut) {
+        let rgba8 = wgpu::TextureFormat::Rgba8Unorm;
+        if self.format.remove_srgb_suffix() != rgba8 {
+            return;
+        }
+        let Some((base, below)) = self.levels.split_first_mut() else {
+            return;
+        };
+        let below = below.iter_mut().filter_map(|level| match &mut level.data {
+            LevelBytes::Owned(texels) => Some((level.width, level.height, texels.as_mut_slice())),
+            LevelBytes::Base(_) | LevelBytes::Stored(..) => None,
+        });
+        keep_coverage(cut, (base.width, base.height, &base.data), below);
     }
 
     /// Levels that can be a texture's level 0 on a device with `max_side`, finest first.

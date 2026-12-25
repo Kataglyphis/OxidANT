@@ -1,4 +1,4 @@
-//! The viewport chip: a pill at the scene's top right naming what is drawn at what size, or the load in flight.
+//! The viewport chip: a label at the scene's top right naming what is drawn at what size, or the load in flight.
 
 use egui::{pos2, Painter, Rect, Stroke, TextStyle, Ui};
 
@@ -38,11 +38,10 @@ pub(super) fn paint(ui: &Ui, scene: Rect, cx: &EditorContext<'_>) {
         return;
     }
     let painter = ui.painter();
-    let radius = height * 0.5;
-    painter.rect_filled(chip, radius, pal::with_alpha(pal::PANEL, 0.86));
+    painter.rect_filled(chip, 0.0, pal::with_alpha(pal::PANEL, 0.86));
     painter.rect_stroke(
         chip,
-        radius,
+        0.0,
         Stroke::new(theme::hairline(ui), pal::BORDER),
         egui::StrokeKind::Inside,
     );
@@ -56,12 +55,7 @@ pub(super) fn paint(ui: &Ui, scene: Rect, cx: &EditorContext<'_>) {
     painter.galley(pos2(x, text_top), size, pal::TEXT_MUTED);
     if let Some(progress) = loading {
         let now = ui.input(|input| input.time);
-        progress_bar(
-            painter,
-            chip.shrink2(egui::vec2(radius, 0.0)),
-            progress.fraction,
-            now,
-        );
+        progress_bar(painter, chip, progress.fraction, now);
     }
 }
 

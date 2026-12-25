@@ -730,6 +730,15 @@
       ]
     },
     {
+      "file": "tests/box_cull_test.slang",
+      "entry": "box_cull_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/sky_visibility_test.slang",
       "entry": "sky_visibility_test_main",
       "stage": "compute",
@@ -1219,6 +1228,11 @@
     {
       "src": "tests/hdr_display_test.slang",
       "out": "hdr_display_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/box_cull_test.slang",
+      "out": "box_cull_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {
