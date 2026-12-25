@@ -18,8 +18,9 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The bridge's `SettingsHistory` lends the C++ editor `render_core::history`, the steps this editor takes too. C++ says what
   each frame shows, the shared settings and beside them the scene's and the moment's, and gets back the state to show.
 - `RenderScale::steered_as` is the one rule that Auto's render scale is no step, for both editors.
-- The settings file keeps the C++ engine's four samples on the forward path as `msaa`. Each renderer saves its settings over
-  what the file held (`PreferenceBook::kept`), so neither loses what only the other one has.
+- The settings file keeps the C++ engine's four samples on the forward path as `msaa`, and its traced shadows and AO as
+  `traced_occlusion`. Each renderer saves its settings over what the file held (`PreferenceBook::kept`), so neither loses
+  what only the other one has.
 
 ### Added (2026-12-25, inspectors and an outline)
 
