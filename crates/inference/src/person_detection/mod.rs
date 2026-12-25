@@ -10,8 +10,8 @@ pub use kataglyphis_vision_core::{postprocess, preprocess};
 mod tract_backend;
 
 pub use devices::{
-    engine_device, known_device, ort_devices, probe_devices, probed_devices, DeviceKind,
-    DeviceProbe, AUTO,
+    check_requested_device, engine_device, known_device, ort_devices, probe_devices,
+    probed_devices, DeviceKind, DeviceProbe, AUTO,
 };
 
 #[cfg(any(target_os = "linux", target_os = "android", windows))]
@@ -80,11 +80,16 @@ pub fn model_file_name(path: &str) -> String {
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
 
-/// `<exe dir>/resources/models/<MODEL_FILE>`, when that file exists.
-/// Every Windows package puts `resources\` beside the exe, so a packaged app needs nothing set.
+/// The model beside the running exe, so a packaged app needs nothing set.
 fn bundled_model_path() -> Option<String> {
     let exe = std::env::current_exe().ok()?;
-    existing_model_under(exe.parent()?)
+    bundled_model_in(exe.parent()?)
+}
+
+/// `resources/models/<MODEL_FILE>` in `directory`, as in every Windows package, or in its `data`, where a Flutter
+/// bundle on Linux keeps the app's files.
+fn bundled_model_in(directory: &std::path::Path) -> Option<String> {
+    existing_model_under(directory).or_else(|| existing_model_under(&directory.join("data")))
 }
 
 /// [`model_under`] `root`, when it is a file.
@@ -204,7 +209,8 @@ impl PersonDetector {
         profile_prefix: &std::path::Path,
         device: Option<&str>,
     ) -> Result<Self> {
-        let device = ort_backend::Device::parse(device.unwrap_or(config::ort_device()))?;
+        let device =
+            device.map_or_else(ort_backend::Device::requested, ort_backend::Device::parse)?;
         model_says::ModelSays::read(model_path).check(config::preprocess_mode())?;
         let load = Self::load_ort_on(model_path, Some(profile_prefix), device)?;
         Ok(Self::from_parts(
@@ -284,11 +290,7 @@ impl PersonDetector {
 
     #[cfg(any(target_os = "linux", target_os = "android", windows))]
     fn load_ort(model_path: &str) -> Result<BackendLoad> {
-        Self::load_ort_on(
-            model_path,
-            None,
-            ort_backend::Device::parse(config::ort_device())?,
-        )
+        Self::load_ort_on(model_path, None, ort_backend::Device::requested()?)
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
@@ -339,7 +341,7 @@ impl PersonDetector {
             Some("ort") | Some("onnxruntime") => Self::load_ort(model_path),
             Some("tract") => {
                 #[cfg(any(target_os = "linux", target_os = "android", windows))]
-                if ort_backend::Device::parse(config::ort_device())?.is_explicit() {
+                if ort_backend::Device::requested()?.is_explicit() {
                     bail!("KATAGLYPHIS_ONNX_BACKEND=tract conflicts with the requested ORT device");
                 }
                 Self::load_tract(model_path)
@@ -348,10 +350,7 @@ impl PersonDetector {
                 bail!("Unsupported KATAGLYPHIS_ONNX_BACKEND='{other}'. Use 'tract' or 'ort'.")
             }
             #[cfg(any(target_os = "linux", target_os = "android", windows))]
-            None => Self::load_on(
-                model_path,
-                ort_backend::Device::parse(config::ort_device())?,
-            ),
+            None => Self::load_on(model_path, ort_backend::Device::requested()?),
             // No chain ORT exists here, so tract is the backend, not a fallback.
             #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
             None => Self::load_tract(model_path),
@@ -511,13 +510,21 @@ mod tests {
     #[test]
     fn the_model_beside_an_exe_counts_only_when_it_exists() {
         let root = std::env::temp_dir().join(format!("oxidant-model-{}", std::process::id()));
-        assert_eq!(existing_model_under(&root), None);
-        let model = model_under(&root);
-        std::fs::create_dir_all(model.parent().expect("models dir")).expect("create models dir");
-        std::fs::write(&model, b"onnx").expect("write model");
-        let found = existing_model_under(&root);
+        assert_eq!(bundled_model_in(&root), None);
+        let mut found = Vec::new();
+        // The Linux bundle's folder first: the one beside the exe wins once it is there too.
+        for model in [model_under(&root.join("data")), model_under(&root)] {
+            std::fs::create_dir_all(model.parent().expect("models dir")).expect("create it");
+            std::fs::write(&model, b"onnx").expect("write model");
+            found.push((
+                bundled_model_in(&root),
+                model.to_string_lossy().into_owned(),
+            ));
+        }
         std::fs::remove_dir_all(&root).expect("remove temp root");
-        assert_eq!(found, Some(model.to_string_lossy().into_owned()));
+        for (path, model) in found {
+            assert_eq!(path, Some(model));
+        }
     }
 
     #[test]

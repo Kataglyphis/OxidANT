@@ -100,8 +100,8 @@ A host with several graphics cards has an entry for each: the plain name is the 
 another one. Every place that takes a device name takes these ([§ Which card a number names](#which-card-a-number-names)).
 With a GPU stack that takes seconds, so a settings page calls it, never a stream's start.
 `WebcamStreamConfig.device` takes such a name or `auto`, the Dart default.
-`auto` is the package's `KATAGLYPHIS_ORT_DEVICE` when set.
-Unset, it is DirectML then the CPU on Windows, and the CPU elsewhere.
+`auto` is `KATAGLYPHIS_ORT_DEVICE` when set, else the package's own device.
+Without either, it is DirectML then the CPU on Windows, and the CPU elsewhere.
 A named device that cannot load fails the start with `ProviderUnavailable`.
 
 Desktop Flutter consumers can call `profile_person_detection` through the Rust
@@ -116,7 +116,8 @@ Optional environment variables:
 
 - `KATAGLYPHIS_ONNX_MODEL` – path to the ONNX model. Unset, the app takes
   `resources\models\deim_dfine_n_coco.onnx` beside its exe, where the portable bundle,
-  the MSIX and the MSI all put it, and otherwise the checkout's
+  the MSIX and the MSI all put it. Next comes the same path in `data` beside the exe, as in a
+  Flutter bundle on Linux. Last comes the checkout's
   `resources/models/deim_dfine_n_coco.onnx`, a path fixed at compile time. Models are
   not tracked: `scripts/linux/fetch-models.sh` (Windows: `scripts/windows/Get-Models.ps1`)
   downloads what `resources/models/models.lock` names and checks its SHA-256
@@ -127,6 +128,9 @@ Optional environment variables:
   The chain ONNX Runtime builds XNNPACK on every arch and DNNL on x86_64 only, so `dnnl` is
   `ProviderUnavailable` on arm64. A host without oneDNN's library (`libdnnl.so.3`, on Windows `dnnl.dll`
   beside ONNX Runtime) gets the same answer on x86_64.
+- `KATAGLYPHIS_PACKAGE_ORT_DEVICE` – read at build time only: the device of a package with one provider, such as `cuda`.
+  It is the default of `KATAGLYPHIS_ORT_DEVICE`, which then takes only this device, a card of it, `cpu` and `auto`.
+  An app asks `check_ort_device()` at its start. The answer is the refusal as text; no library is loaded
 - `KATAGLYPHIS_DIRECTML_DEVICE_ID` – optional non-negative Windows DXGI adapter index for DirectML; unset uses ONNX Runtime's default GPU selection
 - `KATAGLYPHIS_ORT_THREADS` – ONNX Runtime's intra-op threads (default: the usable CPUs but one, 1 to 8, the
   family's rule since 2026-11-15; `0` keeps ORT's own one per core). A usable CPU is in the affinity mask and

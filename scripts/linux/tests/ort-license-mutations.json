@@ -512,6 +512,14 @@
   "why": "The test step runs the backend parity check after the tests."
  },
  {
+  "id": "consumer.oxidant-package-device-tested",
+  "target": "scripts/linux/ci-container-steps.sh",
+  "find": "KATAGLYPHIS_PACKAGE_ORT_DEVICE=cuda cargo test",
+  "replace": "cargo test",
+  "test": "bash scripts/linux/tests/test-ci-container-steps.sh",
+  "why": "Only a build with a package's device tests the lines that carry it to the detector."
+ },
+ {
   "id": "consumer.oxidant-backend-parity-tract",
   "target": "scripts/linux/check-backend-parity.sh",
   "find": "python3 -I \"$comparator\" \"$work/cpu.json\" \"$work/tract.json\"",
