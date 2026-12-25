@@ -508,6 +508,31 @@
       ]
     },
     {
+      "_comment": "The picture behind transmissive surfaces, level by level (WGSL emit).",
+      "file": "scene_behind/scene_behind.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "scene_behind/scene_behind.slang",
+      "entry": "fs_copy",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "scene_behind/scene_behind.slang",
+      "entry": "fs_half",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
       "_comment": "Rust/WebGPU depth resolve (WGSL emit).",
       "file": "depth_resolve/depth_resolve.slang",
       "entry": "vs_main",
@@ -841,6 +866,15 @@
       "entry": "cs_layered_furnace",
       "stage": "compute",
       "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/transmission_test.slang",
+      "entry": "transmission_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
         "wgsl"
       ]
     },
@@ -1226,6 +1260,11 @@
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {
+      "src": "scene_behind/scene_behind.slang",
+      "out": "scene_behind.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
       "src": "depth_resolve/depth_resolve.slang",
       "out": "depth_resolve.wgsl",
       "dst": "crates/webgpu_renderer/src/shaders"
@@ -1398,6 +1437,11 @@
     {
       "src": "tests/layered_furnace.slang",
       "out": "layered_furnace.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/transmission_test.slang",
+      "out": "transmission_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

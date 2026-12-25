@@ -5,6 +5,7 @@ import path_estimator;
 import path_integrator;
 import punctual_light;
 import surface_lighting;
+import transmission;
 
 // Every public path_integrator.slang function, one thread per case of vectors/path_integrator.json; both renderers' runners check it.
 
@@ -160,6 +161,9 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     float4 sheen = inputs.f32x4();
     float3 vertex_normal = inputs.f32x3();
     scene.floor.layers = material_layers(lobes, sheen, vertex_normal, inputs.f32x4(), true);
+    float4 glass = inputs.f32x4();
+    float4 absorption = inputs.f32x4();
+    lay_glass(scene.floor.layers, glass, absorption, scene.floor.roughness, true);
     s.layers = scene.floor.layers;
     scene.air.air = inputs.f32x4();
     scene.air.sky = inputs.f32x4();
@@ -186,6 +190,7 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(float4(none.position.x + none.normal.y + none.face_normal.z, none.albedo.x + none.emissive.y, none.roughness + none.metallic + none.occlusion, float(none.unlit)));
     LightSample unlit = unlit_sample();
     outputs.put(hit_reflectance(s));
+    outputs.put(ray_start(s, camera.direction));
     outputs.put(float4(unlit.radiance, unlit.distance));
     outputs.put(unlit.l);
     LightSample sun = sun_sample(s, v, energy, scene.sun_l, scene.sun_rad);

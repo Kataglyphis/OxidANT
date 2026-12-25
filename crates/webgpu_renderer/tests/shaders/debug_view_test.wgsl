@@ -125,6 +125,12 @@ struct SurfaceLayers_0
      anisotropy_0 : f32,
      stretch_0 : vec3<f32>,
      stretch_alpha_0 : vec2<f32>,
+     transmission_0 : f32,
+     through_alpha_0 : f32,
+     thickness_0 : f32,
+     bend_0 : f32,
+     absorption_0 : vec3<f32>,
+     through_0 : vec3<f32>,
 };
 
 struct SurfacePoint_0

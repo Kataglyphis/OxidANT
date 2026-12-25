@@ -59,8 +59,8 @@ impl ForwardRenderer {
             for (index, (prim, last)) in self.primitives.iter().zip(last).enumerate() {
                 let joints = self.animation.joints_of(prim.skin_index);
                 let joints = joints.unwrap_or_default();
-                // A blended surface leaves no depth, so nothing says where it was drawn.
-                if prim.alpha_blend || last.holds(prim, joints) {
+                // Neither a blended surface nor glass leaves a depth, so nothing says where it was drawn.
+                if prim.alpha_blend || prim.is_glass() || last.holds(prim, joints) {
                     continue;
                 }
                 let instances = drawn_instances(prim.root, &prim.instance_transforms);

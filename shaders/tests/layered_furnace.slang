@@ -4,6 +4,7 @@ import layered_brdf;
 import path_estimator;
 import sky_table;
 import surface_lighting;
+import transmission;
 
 // A layered surface in a uniform sky of radiance 1, lit by its bounces alone and with a sky table, for layered_furnace.rs.
 
@@ -18,6 +19,7 @@ struct FurnaceSurface
     float4 view;          // towards the eye; w: the albedo
     float4 lobes;         // material_layers' two rows
     float4 sheen;
+    float4 glass;         // lay_glass's first row; w: seen from outside
 };
 
 [vk::binding(0, 0)] StructuredBuffer<FurnaceSurface> furnaceSurfaces;
@@ -66,9 +68,10 @@ void cs_layered_furnace(uint3 id : SV_DispatchThreadID)
     float3 albedo = float3(given.view.w);
     float metallic = given.normal.w;
     float roughness = given.vertex_normal.w;
-    float4 reflectance = surface_reflectance(albedo, metallic, PLAIN_DIELECTRIC);
     SurfaceLayers layers = material_layers(given.lobes, given.sheen, face_normal, float4(1.0, 0.0, 0.0, 1.0), true);
+    lay_glass(layers, given.glass, float4(0.0), roughness, given.glass.w > 0.5);
     float2 energy = layers_toward(layers, n, v, roughness);
+    float4 reflectance = surface_reflectance(albedo, metallic, dielectric_seen(PLAIN_DIELECTRIC, layers, n));
     float4 sum = float4(0.0);
     for (uint i = 0u; i < FURNACE_SAMPLES; i++)
     {

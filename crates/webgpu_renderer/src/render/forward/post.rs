@@ -111,10 +111,10 @@ impl ForwardRenderer {
                 blurred,
             });
         post.ssao.bind(&gpu.device, ssao);
-        let occlusion = targets.get(Resource::Ambient);
+        let picked = [Resource::Ambient, Resource::SceneBehind].map(|input| targets.get(input));
         self.frame.bind_inputs(
             &gpu.device,
-            occlusion,
+            picked,
             self.cloud_pass.shadow_view(),
             self.fog_pass.view(),
         );

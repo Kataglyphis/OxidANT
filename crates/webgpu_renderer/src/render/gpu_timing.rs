@@ -24,11 +24,11 @@ pub enum TimedPass {
     /// The scene draw: the one of `Forward`, `GBuffer` + `DeferredLighting`, `RayTrace` or `PathTrace` that ran.
     /// No stamps of its own: it spans its nested scopes, from the first one's begin to the last one's end.
     Main,
-    /// Opaque geometry, sky, and blended geometry in one render pass.
+    /// Opaque geometry, sky, and blended geometry in one render pass; with glass in two, and the copy it shows between them.
     Forward,
     /// The deferred path's opaque geometry into the G-buffer, in place of `Forward`.
     GBuffer,
-    /// The deferred path's full-screen lighting, then its sky and blended geometry in the same pass.
+    /// The deferred path's full-screen lighting, then its sky and blended geometry in the same pass; with glass as `Forward`.
     DeferredLighting,
     /// The ray-traced mode's kernel, every tile in one compute pass, then the resolve into the HDR target with the
     /// sky where the rays missed; it replaces the shadow and forward passes.

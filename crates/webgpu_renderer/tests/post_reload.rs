@@ -37,8 +37,8 @@ fn edited(source: &str, old: &str, new: &str) -> String {
     edited
 }
 
-/// The eight post sources, each with an entry point its pass builds renamed away.
-fn without_entry_points() -> [(&'static str, String); 8] {
+/// The nine post sources, each with an entry point its pass builds renamed away.
+fn without_entry_points() -> [(&'static str, String); 9] {
     let shipped = ShaderSources::shipped();
     [
         (
@@ -64,6 +64,10 @@ fn without_entry_points() -> [(&'static str, String); 8] {
             "depth_resolve",
             edited(shipped.depth_resolve, "fn fs_main(", "fn fs_gone("),
         ),
+        (
+            "scene_behind",
+            edited(shipped.scene_behind, "fn fs_half(", "fn fs_gone("),
+        ),
     ]
 }
 
@@ -79,6 +83,7 @@ fn with_source<'a>(name: &str, wgsl: &'a str) -> ShaderSources<'a> {
         "motion" => &mut sources.motion,
         "histogram" => &mut sources.histogram,
         "depth_resolve" => &mut sources.depth_resolve,
+        "scene_behind" => &mut sources.scene_behind,
         other => panic!("no post source {other}"),
     };
     *slot = wgsl;

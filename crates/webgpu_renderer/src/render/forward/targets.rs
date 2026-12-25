@@ -2,6 +2,7 @@
 //! MSAA depth to single-sample: the nearest sample as the depth, and the farthest with its share for the cloud march.
 
 use super::frame_graph::{self, CloudShape, FrameConfig, FramePass, FramePlan};
+use super::primitive::GpuPrimitive;
 use super::readback::{read_rgba16f, read_texture, TextureRegion};
 use super::{ForwardRenderer, DEPTH_FORMAT};
 use crate::context::GpuContext;
@@ -164,6 +165,7 @@ impl ForwardRenderer {
             exposure: lit,
             histogram: lit && self.auto_exposure,
             occlusion: !traced && culls && !self.primitives.is_empty(),
+            glass: !traced && lit && self.primitives.iter().any(GpuPrimitive::is_glass),
             temporal: self.temporal_runs(),
             motion: self.post.motion.runs(),
             fxaa: self.fxaa_filters(traced),
@@ -174,6 +176,7 @@ impl ForwardRenderer {
     fn rebind_targets(&mut self, gpu: &GpuContext, plan: &FramePlan) {
         let msaa = self.targets.get(Resource::DepthMsaa);
         self.depth_resolve.bind(&gpu.device, msaa);
+        self.scene_behind.bind(&gpu.device, &self.targets);
         let picture = self.targets.picture();
         self.post.histogram.set_input(gpu, picture);
         self.post.rebuild_needed = true;

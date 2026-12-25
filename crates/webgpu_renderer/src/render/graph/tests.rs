@@ -5,6 +5,7 @@ const COLOR: TextureDesc = TextureDesc {
     size: (64, 32),
     format: wgpu::TextureFormat::Rgba16Float,
     sample_count: 1,
+    mip_count: 1,
     usage: wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::TEXTURE_BINDING),
 };
 

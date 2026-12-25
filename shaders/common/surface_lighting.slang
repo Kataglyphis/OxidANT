@@ -22,6 +22,15 @@ struct SurfaceLayers
     float anisotropy;
     float3 stretch;
     float2 stretch_alpha;
+    // KHR_materials_transmission's share of the light, 0 for none, and transmission.slang's alpha of its lobe, 0 for clear glass.
+    float transmission;
+    float through_alpha;
+    // KHR_materials_volume's thickness, 0 for a thin wall, the index behind the surface over the viewer's side's, 1 for that.
+    float thickness;
+    float bend;
+    // How much of each colour a unit behind the surface absorbs, and glass_toward's way.
+    float3 absorption;
+    float3 through;
 };
 
 // What lighting needs of a surface point, whether a forward pass sampled it or a deferred pass read it back.
@@ -61,6 +70,12 @@ SurfaceLayers no_layers()
     layers.anisotropy = 0.0;
     layers.stretch = float3(0.0);
     layers.stretch_alpha = float2(0.0);
+    layers.transmission = 0.0;
+    layers.through_alpha = 0.0;
+    layers.thickness = 0.0;
+    layers.bend = 1.0;
+    layers.absorption = float3(0.0);
+    layers.through = float3(0.0);
     return layers;
 }
 
@@ -72,7 +87,7 @@ bool has_sheen(SurfaceLayers layers)
 // Whether anything lies on the surface; without it every path shades as it did before there were layers.
 bool has_layers(SurfaceLayers layers)
 {
-    return layers.coat > 0.0 || has_sheen(layers) || layers.anisotropy > 0.0;
+    return layers.coat > 0.0 || has_sheen(layers) || layers.anisotropy > 0.0 || layers.transmission > 0.0;
 }
 
 // The layers of a material's rows (kataglyphis_assets' MaterialLayers) on a vertex frame as apply_normal_map takes it.

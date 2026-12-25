@@ -4,6 +4,7 @@ import anisotropy;
 import brdf;
 import sheen;
 import surface_lighting;
+import transmission;
 
 // The share of the light towards the viewer the coat keeps from what lies below: its own directional albedo.
 float coat_albedo(SurfaceLayers layers)
@@ -54,6 +55,8 @@ float2 layers_toward(inout SurfaceLayers layers, float3 n, float3 v, float rough
     }
     if (has_sheen(layers))
         layers.sheen_seen = sheen_energy(dot(n, v), layers.sheen_roughness);
+    if (layers.transmission > 0.0)
+        glass_toward(layers, n, v);
     if (layers.anisotropy > 0.0)
     {
         float3 stretch = layers.stretch - n * dot(n, layers.stretch);
@@ -70,10 +73,10 @@ float2 layers_toward(inout SurfaceLayers layers, float3 n, float3 v, float rough
     return ggx_energy(dot(n, v), roughness);
 }
 
-// Whether light from `l` falls on the surface or on its coat, whose normals differ under a normal map.
+// Whether light from `l` falls on the surface, on its coat, whose normals differ under a normal map, or through it.
 bool layers_face(SurfaceLayers layers, float3 n, float3 l)
 {
-    return dot(n, l) > 0.0 || (layers.coat > 0.0 && dot(layers.coat_normal, l) > 0.0);
+    return dot(n, l) > 0.0 || goes_through(layers, n, l) || (layers.coat > 0.0 && dot(layers.coat_normal, l) > 0.0);
 }
 
 // brdf_smith_k of the surface below the layers, whose lobe KHR_materials_anisotropy stretches.
@@ -91,7 +94,12 @@ float3 base_brdf(float3 n, float3 v, float3 l, float3 albedo, float metallic, fl
 float3 layered_brdf(float3 n, float3 v, float3 l, float3 albedo, float metallic, float roughness, float4 reflectance,
     float3 radiance, float2 energy, SurfaceLayers layers, bool sampled)
 {
-    float3 below = base_brdf(n, v, l, albedo, metallic, roughness, reflectance, radiance, energy, layers, sampled);
+    float3 below;
+    if (goes_through(layers, n, l))
+        below = through_share(albedo, metallic, reflectance, energy, layers) * radiance * through_density(layers, n, l);
+    else
+        below = base_brdf(n, v, l, albedo * (1.0 - layers.transmission), metallic, roughness, reflectance, radiance, energy, layers,
+            sampled);
     if (has_sheen(layers))
     {
         float3 fibres = layers.sheen * radiance * (sheen_lobe(n, v, l, layers.sheen_roughness) / max(layers.sheen_seen, 1.0));
@@ -99,11 +107,23 @@ float3 layered_brdf(float3 n, float3 v, float3 l, float3 albedo, float metallic,
     }
     if (layers.coat <= 0.0)
         return below;
+    // Straight through there is no half vector, and light from behind meets no coat.
+    if (dot(layers.coat_normal, l) <= 0.0)
+        return below * coat_transmission(layers);
     float coat_k = sampled ? smith_k_sampled(layers.coat_roughness) : smith_k_analytic(layers.coat_roughness);
     // A black dielectric: the coat reflects and has no colour of its own.
     float3 coat = brdf_smith_k(layers.coat_normal, v, l, float3(0.0), 0.0, layers.coat_roughness, PLAIN_DIELECTRIC,
         radiance, coat_k, layers.coat_energy);
     return below * coat_transmission(layers) + coat * layers.coat;
+}
+
+// What a raster mode shows of the picture behind a transmissive surface; a body's far side takes its share once more.
+float3 layered_view_through(float3 albedo, float metallic, float4 reflectance, float2 energy, SurfaceLayers layers)
+{
+    if (dot(layers.through, layers.through) <= 0.0)
+        return float3(0.0);
+    float3 left = through_share(albedo, metallic, reflectance, energy, layers) * layers_transmission(layers);
+    return layers.thickness > 0.0 ? left * left * body_left(layers.absorption, layers.thickness) : left;
 }
 
 // brdf_direct over all layers.

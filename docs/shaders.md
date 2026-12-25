@@ -486,10 +486,29 @@ for a fitted energy, so `stretched_energy` takes 32 samples of the lobe at each 
 1 % on average and 3.5 % at worst. The sky's reflection is looked up once, about the bent normal the extension proposes. So
 in the ambient term a stretched highlight is a shifted one, not a band. The path tracer draws the band.
 
-A path-traced bounce picks one lobe by its share of the light: the coat's, the base's GGX, the cosine lobe or the
-sheen's, at least one in ten each. The sheen's samples spread evenly over the hemisphere, because its light sits at the
+Transmission (`KHR_materials_transmission`) and volume (`KHR_materials_volume`) let light through; `transmission.slang` has
+their rules. The share `transmission` of the light that a diffuse surface would scatter goes through instead, tinted by the
+base colour at each crossing. A metal lets nothing through. Without a volume the surface is a thin wall: it bends nothing,
+and its lobe is the mirrored one folded to the far side. With a thickness it is the skin of a body. Light bends there by the
+index, and the body absorbs it by its way inside (Beer and Lambert). From inside, the angle outside decides what is mirrored,
+and past the critical angle all is. A body's lobe is narrower than a wall's, by how much less a microfacet turns light it bends
+than light it mirrors. At the least roughness the glass is clear: a bounce goes straight on, and no light source finds that way.
+The path tracer follows all of this. Radiance is not scaled by the index inside a body, which cancels out on the way back out.
+
+The ray tracer sends a ray on through up to eight glass surfaces, and eight rays through a frosted one. It mirrors the sky on
+glass, as it does on all else, and the scene only past total reflection inside a body. Raster draws glass after everything
+opaque and the sky. It takes that picture with its depth, halves it level by level (`scene_behind.slang`), and draws the glass
+over it. A pixel of glass reads the picture where its bent ray leaves the body, at the level as wide as its lobe is at the
+distance of what lies there. So raster shows only the opaque scene of the same picture behind glass: neither other glass nor
+blended surfaces, nothing from beyond the picture's edge and nothing the glass's far side would mirror. The body's far side is taken for
+one more surface like the near one, at the thickness from the material. Glass leaves no depth in any mode, so the clouds, the
+ambient occlusion, the culling and the temporal mean see what lies behind it. The Sun and the lights cast its whole shadow,
+as they do a blended surface's. A frame without glass takes no copy, and a debug view shows glass as the surface it is on.
+
+A path-traced bounce picks one lobe by its share of the light: the coat's, the base's GGX, the cosine lobe, the
+sheen's or the transmitted one, at least one in ten each. The sheen's samples spread evenly over the hemisphere, because its light sits at the
 rim, where a cosine lobe has few. `layered_towards` gives the light and the density for any direction, and the density
-counts all four lobes. So the sky table's directions and the bounces' share the sky off a layered surface as they do off
+counts all five lobes. So the sky table's directions and the bounces' share the sky off a layered surface as they do off
 a plain one. A lobe never draws a half vector behind its own normal. Under a normal map the coat's normal is not the
 base's, so the density leaves those out for each. The denoiser filters the light alone, so it divides the
 picture by what a surface returns: `layered_albedo`, the layers' own share included.
@@ -569,7 +588,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `debug_view`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display`, `layered_brdf`, `layered_bounce`, `sheen`, `anisotropy`, `thin_lens`, `box_cull`,
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `debug_view`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display`, `layered_brdf`, `layered_bounce`, `sheen`, `anisotropy`, `transmission`, `thin_lens`, `box_cull`,
 `bvh_walk`, `traced_occlusion`, `ray_cone` and `sky_table` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, `sky_table`'s a formula for each cell, `bvh_walk`'s two stands of three cards, whose reference tests every triangle, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and

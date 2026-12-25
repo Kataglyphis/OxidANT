@@ -23,6 +23,7 @@ fn maximal(mode: RenderMode, path: RasterPath) -> FrameConfig {
         exposure: true,
         histogram: true,
         occlusion: true,
+        glass: false,
         temporal: mode != RenderMode::PathTraced,
         motion: mode != RenderMode::PathTraced,
         fxaa: true,
@@ -54,8 +55,8 @@ fn every_config() -> Vec<FrameConfig> {
     for mode in RenderMode::ALL {
         for path in RasterPath::ALL {
             for &cloud in &clouds {
-                for flags in 0u8..=255 {
-                    let bit = |n: u8| flags & (1 << n) != 0;
+                for flags in 0u16..512 {
+                    let bit = |n: u16| flags & (1 << n) != 0;
                     configs.push(FrameConfig {
                         size: (640, 360),
                         output_size: (640, 360),
@@ -76,6 +77,7 @@ fn every_config() -> Vec<FrameConfig> {
                         temporal: bit(5),
                         fog: bit(6),
                         motion: bit(7),
+                        glass: bit(8),
                     });
                 }
             }
@@ -118,6 +120,54 @@ fn the_maximal_frames_record_their_passes_in_the_hand_written_order() {
     // The path tracer keeps a mean of its own, and asks its rays how much of the Sun reaches the fog.
     let traced = ["path_trace", "trace_resolve", "clouds"];
     assert_eq!(p, [&bake[..], &traced, &post, &tail].concat());
+}
+
+/// The pass that draws the glass resolves the depth it reads itself, and everything after it reads that depth without glass.
+#[test]
+fn a_frame_with_glass_keeps_what_lies_behind_it_apart() {
+    for config in every_config() {
+        let rows = rows(&config);
+        let raster = !config.mode.is_traced();
+        let graph = plan(&config).expect("compiles").graph;
+        let has = |resource| graph.slot(resource).is_some();
+        let glass = raster && config.glass;
+        assert_eq!(has(SceneBehind), glass, "{config:?}");
+        let deferred = config.path == RasterPath::Deferred;
+        assert_eq!(has(GlassDepth), glass && deferred, "{config:?}");
+        let resolves = rows.iter().any(|row| row.0 == FramePass::DepthResolve);
+        assert_eq!(resolves, raster && !deferred && !glass, "{config:?}");
+        if !glass {
+            continue;
+        }
+        let shows = rows.iter().position(|row| row.2.contains(&SceneBehind));
+        let lit = rows.iter().position(|row| row.2.contains(&HdrColor));
+        assert_eq!(shows, lit, "{config:?}");
+    }
+    let forward = maximal(RenderMode::Raster, RasterPath::Forward);
+    let glass = FrameConfig {
+        glass: true,
+        ..forward
+    };
+    let without: Vec<&str> = names(&forward)
+        .into_iter()
+        .filter(|name| *name != "depth_resolve")
+        .collect();
+    assert_eq!(names(&glass), without);
+}
+
+#[test]
+fn the_picture_behind_glass_goes_down_to_one_texel() {
+    let size = (1920, 1080);
+    let targets = transient_targets((size, size, size), OUTPUT);
+    let behind = targets.iter().find(|(r, _)| *r == SceneBehind);
+    let (_, desc) = behind.expect("declared");
+    assert_eq!(desc.mip_count, 11);
+    // 1920x1080 and its halves, rounded down: a third more than the finest level.
+    let texels = [1080, 540, 270, 135, 67, 33, 16, 8, 4, 2, 1]
+        .into_iter()
+        .enumerate()
+        .map(|(mip, height)| (1920u64 >> mip) * height);
+    assert_eq!(desc.bytes(), 8 * texels.sum::<u64>());
 }
 
 /// Whether one of `passes` opens `timed`'s scope, or for `Main` one of the scopes it spans.

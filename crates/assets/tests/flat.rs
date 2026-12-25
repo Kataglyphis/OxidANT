@@ -1820,6 +1820,32 @@ fn a_materials_layers_reach_the_flat_material() {
     assert_eq!(sheen[..2], [[0.0; 4], [0.25, 0.5, 1.0, 0.375]]);
 }
 
+/// KHR_materials_transmission and KHR_materials_volume, with the index light bends by, in the rows the shaders read.
+#[test]
+fn a_materials_glass_reaches_the_flat_material() {
+    let model = flat_with(
+        r#","extensionsUsed":["KHR_materials_ior","KHR_materials_transmission","KHR_materials_volume"],"materials":[{},
+        {"extensions":{"KHR_materials_ior":{"ior":1.25},"KHR_materials_transmission":{"transmissionFactor":0.75},
+        "KHR_materials_volume":{"thicknessFactor":0.5,"attenuationDistance":2,"attenuationColor":[1,0.5,0.25]}}}]"#,
+    );
+    let [plain, bottle] = &model.materials[..2] else {
+        panic!("two materials");
+    };
+    assert_eq!(
+        (plain.glass, plain.absorption),
+        ([0.0, 1.5, 0.0, 0.0], [0.0; 4])
+    );
+    assert_eq!(bottle.glass, [0.75, 1.25, 0.5, 0.0]);
+    let halves = std::f32::consts::LN_2 / 2.0;
+    let expected = [0.0, halves, 2.0 * halves];
+    for (channel, (got, want)) in bottle.absorption.iter().zip(expected).enumerate() {
+        assert!(
+            (got - want).abs() < 1e-6,
+            "channel {channel}: {got}, not {want}"
+        );
+    }
+}
+
 #[test]
 fn material_factors_reach_the_flat_material() {
     let extra = format!(

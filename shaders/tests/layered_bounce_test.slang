@@ -3,6 +3,7 @@ import layered_bounce;
 import layered_brdf;
 import path_estimator;
 import surface_lighting;
+import transmission;
 
 // Every public layered_bounce.slang function, one thread per case of vectors/layered_bounce.json, on both renderers.
 
@@ -23,13 +24,17 @@ void layered_bounce_test_main(uint3 tid : SV_DispatchThreadID)
     float4 sheen = inputs.f32x4();
     float3 vertex_normal = inputs.f32x3();
     float4 tangent = inputs.f32x4();
+    float4 glass = inputs.f32x4();
+    float4 absorption = inputs.f32x4();
+    bool front = inputs.u32() != 0u;
     float2 u = inputs.f32x2();
     uint seed = inputs.u32();
     uint index = inputs.u32();
     PathRng rng = { seed, index, inputs.u32() };
-    float4 reflectance = surface_reflectance(albedo, metallic, dielectric);
     SurfaceLayers layers = material_layers(lobes, sheen, vertex_normal, tangent, true);
+    lay_glass(layers, glass, absorption, roughness, front);
     float2 energy = layers_toward(layers, n, v, roughness);
+    float4 reflectance = surface_reflectance(albedo, metallic, dielectric_seen(dielectric, layers, n));
 
     VectorOutputs outputs = vector_outputs(tid.x);
     float4 chances = layered_chances(albedo, metallic, reflectance, energy, layers);
@@ -40,6 +45,8 @@ void layered_bounce_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(even_direction(n, u));
     outputs.put(base_direction(n, v, roughness, layers, u));
     outputs.put(base_pdf(n, v, normalize(v + l), roughness, layers));
+    outputs.put(through_chance(chances, layers));
+    outputs.put(through_direction(n, layers, u));
     Bounce next = layered_bounce(n, face_normal, v, albedo, metallic, roughness, reflectance, energy, layers, rng);
     outputs.put(next.direction);
     outputs.put(next.weight);

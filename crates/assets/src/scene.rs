@@ -257,7 +257,17 @@ pub struct MaterialLayers {
     /// KHR_materials_anisotropy: how far highlights stretch, and which way: radians counter-clockwise from the tangent.
     pub anisotropy: f32,
     pub anisotropy_rotation: f32,
+    /// KHR_materials_transmission: the share of the light a diffuse surface would scatter that goes through instead.
+    pub transmission: f32,
+    /// KHR_materials_volume: how thick the body below the surface is, in its mesh's units; 0 for a thin wall.
+    pub thickness: f32,
+    /// What is left of white light after `attenuation_distance` inside, in the scene's units; 0 stands for an infinite one.
+    pub attenuation_color: [f32; 3],
+    pub attenuation_distance: f32,
 }
+
+/// The darkest attenuation colour a volume is worked out for: a black one would absorb without end.
+const LEAST_ATTENUATION: f32 = 1e-6;
 
 impl MaterialLayers {
     /// No extension: the material draws as it always did.
@@ -268,6 +278,10 @@ impl MaterialLayers {
         sheen_roughness: 0.0,
         anisotropy: 0.0,
         anisotropy_rotation: 0.0,
+        transmission: 0.0,
+        thickness: 0.0,
+        attenuation_color: [1.0; 3],
+        attenuation_distance: 0.0,
     };
 
     /// The first row `surface_lighting.slang`'s `material_layers` reads in every renderer.
@@ -288,11 +302,32 @@ impl MaterialLayers {
         [r, g, b, self.sheen_roughness]
     }
 
+    /// `transmission.slang`'s `lay_glass` first row: transmission, the index it bends light by and the thickness.
+    #[must_use]
+    pub fn glass(&self, ior: f32) -> [f32; 4] {
+        // An infinite index mirrors all light, so nothing is left to bend.
+        [self.transmission, ior.max(1.0), self.thickness, 0.0]
+    }
+
+    /// The second row: how much of each colour a unit of the volume absorbs (Beer and Lambert).
+    #[must_use]
+    pub fn absorption(&self) -> [f32; 4] {
+        if self.thickness <= 0.0 || self.attenuation_distance <= 0.0 {
+            return [0.0; 4];
+        }
+        let [r, g, b] = self.attenuation_color.map(|left| {
+            // Not minus zero, which would tell two like materials apart.
+            (-left.clamp(LEAST_ATTENUATION, 1.0).ln() / self.attenuation_distance).max(0.0)
+        });
+        [r, g, b, 0.0]
+    }
+
     /// Whether anything lies on the material: `surface_lighting.slang`'s `has_layers`.
     #[must_use]
     pub fn any(&self) -> bool {
         self.clearcoat > 0.0
             || self.anisotropy > 0.0
+            || self.transmission > 0.0
             || self.sheen_color.iter().any(|&channel| channel > 0.0)
     }
 }
@@ -318,7 +353,7 @@ pub struct CpuMaterial {
     pub normal_scale: f32,
     /// What a dielectric reflects: rgb head on, a at grazing angles ([`dielectric_reflectance`]).
     pub dielectric: [f32; 4],
-    /// What `dielectric` was worked out from, which an editor shows; nothing draws with it.
+    /// What `dielectric` was worked out from, which an editor shows; of it only glass draws with the index, which bends light.
     pub specular: SpecularFactors,
     pub layers: MaterialLayers,
     pub double_sided: bool,

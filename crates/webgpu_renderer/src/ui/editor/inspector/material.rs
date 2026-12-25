@@ -33,6 +33,7 @@ pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>) {
         if !material.unlit {
             lit(ui, material, &mut values);
             layers(ui, material, &mut values);
+            glass(ui, material, &mut values);
         }
         read_only(ui, material);
     });
@@ -142,6 +143,32 @@ fn layers(ui: &mut Ui, material: &EditableMaterial, values: &mut MaterialValues)
         if row.changed() {
             layers.anisotropy_rotation = degrees.to_radians();
         }
+    }
+}
+
+/// The rows of a material that light goes through.
+fn glass(ui: &mut Ui, material: &EditableMaterial, values: &mut MaterialValues) {
+    let layers = &mut values.layers;
+    if material.has_transmission() {
+        let tooltip = "How much of the light that would scatter goes through instead";
+        factor(ui, "Transmission", Some(tooltip), &mut layers.transmission);
+    }
+    if material.has_volume() {
+        let tooltip =
+            "How thick the raster modes take the body for; at 0 it is a thin wall in every mode";
+        property_row(ui, "Thickness", Some(tooltip), |ui| {
+            let range = material.file.thickness_range();
+            ui.add(FillSlider::new(&mut layers.thickness, range).decimals(2))
+        });
+        let tooltip = "What is left of white light after the distance below";
+        property_row(ui, "Attenuation", Some(tooltip), |ui| {
+            colour_field(ui, &mut layers.attenuation_color)
+        });
+        let tooltip = "How far into the body that is; at 0 nothing is lost";
+        property_row(ui, "Att. distance", Some(tooltip), |ui| {
+            let range = material.file.attenuation_distance_range();
+            ui.add(FillSlider::new(&mut layers.attenuation_distance, range).decimals(2))
+        });
     }
 }
 

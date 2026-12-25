@@ -13,6 +13,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-25, glass)
+
+- **`KHR_materials_transmission` and `KHR_materials_volume` are drawn in every render mode.** Clear and frosted panes show
+  what lies behind them in their own colour. Bodies bend light by their index and absorb it by its way inside.
+- The path tracer follows light through glass whole. A white ball in an evenly lit room vanishes, so no light is lost.
+- The ray tracer sends its rays on through up to eight glass surfaces, and eight rays through a frosted one.
+- Raster draws glass over a copy of the lit picture, with a smaller copy for each step of roughness. Behind glass it shows
+  opaque surfaces and the sky. Other glass, blended surfaces and what lies beyond the picture's edge are missing there.
+- The Model tab has the rows Transmission, Thickness, Attenuation and Att. distance where the file has them.
+- The extensions' textures are not read. The log names the files that have some.
+- A scene without glass has the same passes and the same picture as before.
+
 ### Added (2026-12-25, undo for the C++ editor)
 
 - The bridge's `SettingsHistory` lends the C++ editor `render_core::history`, the steps this editor takes too. C++ says what

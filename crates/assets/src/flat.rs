@@ -57,6 +57,10 @@ pub struct FlatMaterial {
     pub lobes: [f32; 4],
     /// `MaterialLayers::sheen`.
     pub sheen: [f32; 4],
+    /// `MaterialLayers::glass`.
+    pub glass: [f32; 4],
+    /// `MaterialLayers::absorption`.
+    pub absorption: [f32; 4],
     /// MASK's cutoff, -1 for OPAQUE and BLEND.
     pub alpha_cutoff: f32,
     pub normal_scale: f32,
@@ -701,6 +705,8 @@ pub(crate) fn flat_material(material: &CpuMaterial, ids: [i32; 5]) -> FlatMateri
         dielectric: material.dielectric,
         lobes: material.layers.lobes(),
         sheen: material.layers.sheen(),
+        glass: material.layers.glass(material.specular.ior),
+        absorption: material.layers.absorption(),
         alpha_cutoff: match material.alpha_mode {
             AlphaMode::Mask(cutoff) => cutoff,
             AlphaMode::Opaque | AlphaMode::Blend => -1.0,

@@ -6,7 +6,7 @@ use kataglyphis_render_core::{fog::FogParams, lens, sun};
 
 use super::cloud_pass::placeholder;
 use super::frame_graph::{FramePass, FramePlan};
-use super::ForwardRenderer;
+use super::{ForwardRenderer, HDR_FORMAT};
 use crate::context::GpuContext;
 use crate::render::bind_layout;
 use crate::render::bounds::Frustum;
@@ -46,14 +46,16 @@ struct FrameUniforms {
     debug_view: [f32; 4],
 }
 
-/// Group 2 of the forward and shadow layouts: the per-frame uniforms, SSAO's occlusion, the cloud-shadow map and the fog's
-/// volume.
+/// Group 2 of the forward and shadow layouts: the per-frame uniforms, SSAO's occlusion, the cloud-shadow map, the fog's
+/// volume and the picture behind the glass.
 pub(super) struct FrameBinding {
     /// Read only to build the forward and shadow pipeline layouts.
     pub(super) layout: wgpu::BindGroupLayout,
     pub(super) uniform_buffer: wgpu::Buffer,
     /// What a frame without SSAO binds, its strength then zero.
     no_occlusion: wgpu::TextureView,
+    /// What a frame without glass binds, which nothing reads then.
+    nothing_behind: wgpu::TextureView,
     pub(super) bind_group: wgpu::BindGroup,
 }
 
@@ -74,6 +76,7 @@ impl FrameBinding {
                     wgpu::TextureViewDimension::D3,
                     false,
                 ),
+                bind_layout::texture_2d(4, wgpu::ShaderStages::FRAGMENT, true),
             ],
         });
         let uniform_buffer = buffer_desc::uniform(
@@ -87,26 +90,28 @@ impl FrameBinding {
             "frame_cloud_shadow_placeholder",
             CLOUD_SHADOW_FORMAT,
         );
+        let nothing_behind = placeholder(device, "frame_scene_behind_placeholder", HDR_FORMAT);
         let bind_group = frame_bind_group(
             device,
             &layout,
             &uniform_buffer,
-            [&no_occlusion, &no_cloud_shadow, fog],
+            [&no_occlusion, &no_cloud_shadow, fog, &nothing_behind],
         );
         Self {
             layout,
             uniform_buffer,
             no_occlusion,
+            nothing_behind,
             bind_group,
         }
     }
 
-    /// Binds `occlusion`, the pool's this frame, or the placeholder on a frame without SSAO, the cloud-shadow map and the fog's
-    /// volume.
+    /// Binds SSAO's `occlusion` and the picture `behind` the glass, the pool's this frame or their stand-ins, the cloud-shadow
+    /// map and the fog's volume.
     pub(super) fn bind_inputs(
         &mut self,
         device: &wgpu::Device,
-        occlusion: Option<&wgpu::TextureView>,
+        [occlusion, behind]: [Option<&wgpu::TextureView>; 2],
         cloud_shadow: &wgpu::TextureView,
         fog: &wgpu::TextureView,
     ) {
@@ -114,7 +119,12 @@ impl FrameBinding {
             device,
             &self.layout,
             &self.uniform_buffer,
-            [occlusion.unwrap_or(&self.no_occlusion), cloud_shadow, fog],
+            [
+                occlusion.unwrap_or(&self.no_occlusion),
+                cloud_shadow,
+                fog,
+                behind.unwrap_or(&self.nothing_behind),
+            ],
         );
     }
 }
@@ -123,7 +133,7 @@ fn frame_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     uniform_buffer: &wgpu::Buffer,
-    [occlusion, cloud_shadow, fog]: [&wgpu::TextureView; 3],
+    [occlusion, cloud_shadow, fog, behind]: [&wgpu::TextureView; 4],
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("frame_bind_group"),
@@ -144,6 +154,10 @@ fn frame_bind_group(
             wgpu::BindGroupEntry {
                 binding: 3,
                 resource: wgpu::BindingResource::TextureView(fog),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(behind),
             },
         ],
     })

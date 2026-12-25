@@ -54,6 +54,12 @@ struct SurfaceLayers_0
      anisotropy_0 : f32,
      stretch_0 : vec3<f32>,
      stretch_alpha_0 : vec2<f32>,
+     transmission_0 : f32,
+     through_alpha_0 : f32,
+     thickness_0 : f32,
+     bend_0 : f32,
+     absorption_0 : vec3<f32>,
+     through_0 : vec3<f32>,
 };
 
 fn no_layers_0() -> SurfaceLayers_0
@@ -71,6 +77,12 @@ fn no_layers_0() -> SurfaceLayers_0
     layers_0.anisotropy_0 = 0.0f;
     layers_0.stretch_0 = _S2;
     layers_0.stretch_alpha_0 = _S3;
+    layers_0.transmission_0 = 0.0f;
+    layers_0.through_alpha_0 = 0.0f;
+    layers_0.thickness_0 = 0.0f;
+    layers_0.bend_0 = 1.0f;
+    layers_0.absorption_0 = _S2;
+    layers_0.through_0 = _S2;
     return layers_0;
 }
 
@@ -212,6 +224,14 @@ fn has_layers_0( layers_3 : SurfaceLayers_0) -> bool
     else
     {
         _S7 = ((layers_3.anisotropy_0) > 0.0f);
+    }
+    if(_S7)
+    {
+        _S7 = true;
+    }
+    else
+    {
+        _S7 = ((layers_3.transmission_0) > 0.0f);
     }
     return _S7;
 }

@@ -9,6 +9,7 @@ import shader_model_fog as sf
 import shader_model_layers as la
 import shader_model_shadow as ss
 import shader_model_sky_table as st
+import shader_model_transmission as tr
 from shader_model import (
     Real,
     Surface,
@@ -145,6 +146,11 @@ class FloorScene:
 
 def hit_reflectance(s: TracedSurface) -> Vec:
     return surface_reflectance(s.albedo, s.metallic, s.dielectric)
+
+
+def ray_start(s: TracedSurface, l: Vec) -> Vec:
+    side = -1.0 if tr.goes_through(s.layers.glass, s.normal, l) else 1.0
+    return s.position + s.face_normal * (TRACE_SURFACE_OFFSET * side)
 
 
 def brdf_at(s: TracedSurface, v: Vec, l: Vec, radiance: Vec) -> Vec:
@@ -344,12 +350,17 @@ def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.Pat
     depth_hit, depth_position = False, Vec(*ZERO)
     reflected: list[Vec] = []
     throughput, radiance, bounce, pdf = Vec(1.0, 1.0, 1.0), Vec(*ZERO), 0, Real(0.0)
+    looking, medium = True, Vec(*ZERO)
     while probing or bounce < max_bounces:
         if not probing:
             alive, throughput, rng = se.russian_roulette_survives(bounce, throughput, rng)
             if not alive:
                 break
         hit, s = scene.closest(ray)
+        if probing and hit and s.layers.glass.transmission.v > 0.0:
+            visit("the depth behind glass")
+            ray = replace(ray, tmin=sm.sqrt(dot(s.position - ray.origin, s.position - ray.origin)) * 1.00001 + 1e-6)
+            continue
         if probing:
             visit("depth probed")
             depth_hit, depth_position, probing, ray = hit, s.position, False, camera
@@ -357,11 +368,14 @@ def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.Pat
         fog, rng = crossed_fog(scene, ray, s.position if hit else None, bounce, rng)
         radiance = radiance + fog.sky
         throughput = throughput * fog.left
+        if hit:
+            way = s.position - ray.origin
+            throughput = throughput * tr.body_left(medium, sm.sqrt(dot(way, way)))
         v = -ray.direction
         if not hit or (s.unlit and not scene.furnace_on()):
             if hit:
                 visit("unlit surface")
-            own = s.albedo if hit else path_miss(scene, ray.origin, ray.direction, bounce, pdf)
+            own = s.albedo if hit else path_miss(scene, ray.origin, ray.direction, 0 if looking else bounce, pdf)
             lit, rng = next_event(scene, None, v, throughput, fog, rng)
             radiance = radiance + throughput * own + lit
             break
@@ -372,6 +386,7 @@ def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.Pat
             s = replace(s, normal=s.face_normal)
         lit, rng = next_event(scene, s, v, throughput, fog, rng, bounce + 1 < max_bounces)
         layers, energy = la.layers_toward(s.layers, s.normal, v, s.roughness)
+        s = replace(s, dielectric=tr.dielectric_seen(s.dielectric, layers.glass, s.normal))
         mirrored = la.layered_albedo(hit_reflectance(s).xyz, layers)
         reflected.append(sd.albedo(s.albedo * la.layers_transmission(layers), s.metallic, mirrored, fog.left))
         radiance = radiance + throughput * (s.emissive * la.coat_transmission(layers)) + lit
@@ -379,7 +394,13 @@ def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.Pat
         if all(c.v == 0.0 for c in weight.c):
             break
         throughput = throughput * weight
-        ray = Segment(s.position + s.face_normal * TRACE_SURFACE_OFFSET, Real(TRACE_TMIN), direction, Real(TRACE_TMAX))
+        through = tr.goes_through(layers.glass, s.normal, direction)
+        if through and layers.glass.thickness.v > 0.0:
+            medium = layers.glass.absorption
+        looking = looking and through and pdf.v >= sm.val(tr.CLEAR_DENSITY)
+        if looking:
+            visit("looking through clear glass")
+        ray = Segment(ray_start(s, direction), Real(TRACE_TMIN), direction, Real(TRACE_TMAX))
         bounce += 1
     # A path that ends at once met light of its own.
     return radiance, rng, depth_hit, depth_position, [*reflected, Vec(1.0, 1.0, 1.0)][0]

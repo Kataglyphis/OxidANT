@@ -24,6 +24,10 @@ pub enum Resource {
     Depth,
     /// The forward path's farthest MSAA sample per pixel and its share, which the full-resolution cloud march reads.
     DepthSpread,
+    /// The lit picture without the transmissive surfaces and its depth, in smaller and smaller levels, which they show.
+    SceneBehind,
+    /// The deferred path's `Depth` once more, which its transmissive surfaces write: `Depth` holds none of them.
+    GlassDepth,
     /// The deferred path's normal and metallic target.
     GBufferNormal,
     /// The deferred path's albedo and occlusion target.
@@ -91,6 +95,7 @@ pub struct TextureDesc {
     pub size: (u32, u32),
     pub format: wgpu::TextureFormat,
     pub sample_count: u32,
+    pub mip_count: u32,
     pub usage: wgpu::TextureUsages,
 }
 
@@ -105,8 +110,11 @@ impl TextureDesc {
                     .block_copy_size(Some(wgpu::TextureAspect::DepthOnly))
             })
             .unwrap_or(0);
-        u64::from(self.size.0)
-            * u64::from(self.size.1)
+        let texels = |mip: u32| {
+            let side = |whole: u32| u64::from((whole >> mip).max(1));
+            side(self.size.0) * side(self.size.1)
+        };
+        (0..self.mip_count).map(texels).sum::<u64>()
             * u64::from(self.sample_count)
             * u64::from(texel)
     }

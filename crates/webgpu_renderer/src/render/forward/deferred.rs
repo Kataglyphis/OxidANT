@@ -47,6 +47,9 @@ struct DeferredPipelines {
     /// `fs_main` over the lit picture for materials with layers, and its clockwise twin: built once a scene has one.
     layered: Option<ForwardPipelineSet>,
     layered_mirrored: Option<ForwardPipelineSet>,
+    /// `fs_main` with a depth of its own for transmissive materials, and its clockwise twin: built once a scene has one.
+    glass: Option<ForwardPipelineSet>,
+    glass_mirrored: Option<ForwardPipelineSet>,
     lighting: wgpu::RenderPipeline,
     /// The sky at one sample, drawn in the lighting pass.
     sky: wgpu::RenderPipeline,
@@ -70,15 +73,21 @@ impl DeferredPipelines {
                 Default::default(),
             ));
         }
-        if !primitives.iter().any(GpuPrimitive::has_layers) {
-            return;
+        let upright = wgpu::FrontFace::Ccw;
+        if primitives.iter().any(GpuPrimitive::has_layers) {
+            let build = |front| create_layered_pipeline_set(device, source, front);
+            self.layered.get_or_insert_with(|| build(upright));
+            if mirrored {
+                self.layered_mirrored
+                    .get_or_insert_with(|| build(clockwise));
+            }
         }
-        if self.layered.is_none() {
-            let upright = create_layered_pipeline_set(device, source, wgpu::FrontFace::Ccw);
-            self.layered = Some(upright);
-        }
-        if mirrored && self.layered_mirrored.is_none() {
-            self.layered_mirrored = Some(create_layered_pipeline_set(device, source, clockwise));
+        if primitives.iter().any(GpuPrimitive::is_glass) {
+            let build = |front| create_glass_pipeline_set(device, source, front);
+            self.glass.get_or_insert_with(|| build(upright));
+            if mirrored {
+                self.glass_mirrored.get_or_insert_with(|| build(clockwise));
+            }
         }
     }
 
@@ -86,6 +95,13 @@ impl DeferredPipelines {
         Some(WindingSets {
             upright: self.layered.as_ref()?,
             mirrored: self.layered_mirrored.as_ref(),
+        })
+    }
+
+    fn glass_sets(&self) -> Option<WindingSets<'_>> {
+        Some(WindingSets {
+            upright: self.glass.as_ref()?,
+            mirrored: self.glass_mirrored.as_ref(),
         })
     }
 
@@ -222,6 +238,8 @@ impl ForwardRenderer {
             mirrored: None,
             layered: None,
             layered_mirrored: None,
+            glass: None,
+            glass_mirrored: None,
             lighting: create_lighting_pipeline(device, shader, &pipeline_layout),
             sky: sky::sky_pipeline(device, sky_shader, &self.sky.pipeline_layout, 1),
         };
@@ -319,15 +337,18 @@ impl ForwardRenderer {
             return;
         }
         for (i, prim) in self.primitives.iter().enumerate() {
-            if prim.has_layers() && !prim.alpha_blend && !self.frustum_culls(prim, view) {
+            if prim.has_layers() && !self.comes_late(prim) && !self.frustum_culls(prim, view) {
                 self.draw_primitive(pass, sets, i, view);
             }
         }
     }
 
-    /// Lights the G-buffer, then draws the layered materials, the sky and blended geometry against its depth.
+    /// Lights the G-buffer, then draws the layered materials, the sky and blended geometry against its depth; a frame with glass
+    /// draws that and what is blended in a second pass.
     fn encode_deferred_lighting(&self, encoder: &mut wgpu::CommandEncoder, view: &FrameView) {
         let (deferred, gbuffer) = self.deferred_frame();
+        let glass = self.targets.get(Resource::GlassDepth);
+        let count = if glass.is_some() { 2 } else { 1 };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("deferred_lighting_pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -348,7 +369,7 @@ impl ForwardRenderer {
             timestamp_writes: self
                 .gpu_timing
                 .scope(TimedPass::DeferredLighting)
-                .render_writes(0, 1),
+                .render_writes(0, count),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -362,9 +383,62 @@ impl ForwardRenderer {
         if !self.debug_view.is_on() {
             self.sky.draw_with(&mut pass, &deferred.pipelines.sky);
         }
+        if let Some((depth, sets)) = glass.zip(deferred.pipelines.glass_sets()) {
+            drop(pass);
+            self.copy_depth_for_glass(encoder);
+            self.encode_scene_behind(encoder);
+            pass = self.begin_glass_pass(encoder, depth);
+            self.bind_frame_groups(&mut pass);
+            self.draw_glass(&mut pass, view, sets);
+        }
         self.draw_blended(&mut pass, view, deferred.pipelines.sets());
         self.draw_wireframe(&mut pass, view, 1);
         self.draw_debug_lines(&mut pass, 1);
+    }
+
+    /// The scene's depth for the glass to test and write: what reads `Depth` later is to find what lies behind.
+    fn copy_depth_for_glass(&self, encoder: &mut wgpu::CommandEncoder) {
+        let texture = |resource| self.targets.texture(resource).expect("a frame with glass");
+        let depth = texture(Resource::Depth);
+        encoder.copy_texture_to_texture(
+            depth.as_image_copy(),
+            texture(Resource::GlassDepth).as_image_copy(),
+            depth.size(),
+        );
+    }
+
+    /// The lighting pass's second half, over its picture and `depth`.
+    fn begin_glass_pass<'e>(
+        &self,
+        encoder: &'e mut wgpu::CommandEncoder,
+        depth: &wgpu::TextureView,
+    ) -> wgpu::RenderPass<'e> {
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("deferred_glass_pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: self.targets.view(Resource::HdrColor),
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+                depth_slice: None,
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: self
+                .gpu_timing
+                .scope(TimedPass::DeferredLighting)
+                .render_writes(1, 2),
+            occlusion_query_set: None,
+            multiview_mask: None,
+        })
     }
 }
 
@@ -440,6 +514,17 @@ fn create_layered_pipeline_set(
     let targets = [Some(hdr_target(false))];
     let again = SceneTargets::again("fs_main", &targets, 1);
     ForwardPipelineSet::build_unblended(device, source, front_face, &again, "deferred_layered")
+}
+
+/// The forward shader at one sample for the materials that show the picture behind them.
+fn create_glass_pipeline_set(
+    device: &wgpu::Device,
+    source: &PipelineSource<'_>,
+    front_face: wgpu::FrontFace,
+) -> ForwardPipelineSet {
+    let targets = [Some(hdr_target(false))];
+    let glass = SceneTargets::opaque("fs_main", &targets, 1, Default::default());
+    ForwardPipelineSet::build_unblended(device, source, front_face, &glass, "deferred_glass")
 }
 
 /// Bindings 1-2 are the shadow map as the forward group 0 has them, 14-17 and 19 the G-buffer and its depth.
