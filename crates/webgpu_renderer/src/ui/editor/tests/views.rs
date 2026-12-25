@@ -33,29 +33,17 @@ fn the_camera_tab_saves_shows_and_removes_views() {
     harness.views = vec![view("the gate", Some(ViewMode::Deferred))];
     harness.frame(Vec::new());
     assert_eq!(asked(&mut harness, "Fly through"), [], "one is no way");
-    assert_eq!(
-        asked(&mut harness, "the gate"),
-        [EditorAction::ShowView(0)]
-    );
+    assert_eq!(asked(&mut harness, "the gate"), [EditorAction::ShowView(0)]);
     assert!(harness.text_rect("Deferred").is_some(), "its mode");
-    assert_eq!(
-        asked(&mut harness, "Remove"),
-        [EditorAction::RemoveView(0)]
-    );
+    assert_eq!(asked(&mut harness, "Remove"), [EditorAction::RemoveView(0)]);
     harness.views.push(view("above", None));
     harness.frame(Vec::new());
-    assert_eq!(
-        asked(&mut harness, "above"),
-        [EditorAction::ShowView(1)]
-    );
+    assert_eq!(asked(&mut harness, "above"), [EditorAction::ShowView(1)]);
     assert_eq!(
         asked(&mut harness, "Fly through"),
         [EditorAction::ToggleFlight]
     );
     harness.flying = true;
     harness.frame(Vec::new());
-    assert_eq!(
-        asked(&mut harness, "Stop"),
-        [EditorAction::ToggleFlight]
-    );
+    assert_eq!(asked(&mut harness, "Stop"), [EditorAction::ToggleFlight]);
 }
