@@ -98,6 +98,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `check-missing-gpu-runtime.sh` demands that the package's own module was refused. Before, a machine without CUDA
   hid the fault, because both ways fail there for the same missing library.
 
+### Fixed (2026-12-24, the forward shader compiles for Direct3D 12 again)
+
+- The clouds' loss of ambient light wrote a direction by a component picked at run time. Direct3D's FXC refuses that in a
+  loop, so on Windows no scene drew with Direct3D 12. The direction is picked whole now, with the same values.
+- `shader_export.rs` refuses such a write in every shader, on any system.
+
 ### Added (2026-12-24, HDR output)
 
 - **The studio shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with

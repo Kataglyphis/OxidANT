@@ -3047,9 +3047,21 @@ fn cloud_ambient_transmittance_0( cloud_6 : Clouds_0,  toLight_5 : vec3<f32>,  p
             }
             var slope_1 : vec2<f32> = tan(mix(_S215, _S216, (vec2<f32>(f32(i_5 % i32(3)), f32(i_5 / i32(3))) + vec2<f32>(0.5f)) / vec2<f32>(3.0f)));
             var towards_0 : vec3<f32>;
-            towards_0[axis_2] = side_0;
-            towards_0[across_3] = slope_1.x;
-            towards_0[along_2] = slope_1.y;
+            if(axis_2 == i32(0))
+            {
+                towards_0 = vec3<f32>(side_0, slope_1.x, slope_1.y);
+            }
+            else
+            {
+                if(axis_2 == i32(1))
+                {
+                    towards_0 = vec3<f32>(slope_1.y, side_0, slope_1.x);
+                }
+                else
+                {
+                    towards_0 = vec3<f32>(slope_1.x, slope_1.y, side_0);
+                }
+            }
             var stretch_1 : vec2<f32> = vec2<f32>(1.0f) + slope_1 * slope_1;
             var reach_3 : f32 = dot(towards_0, towards_0);
             var weight_2 : f32 = stretch_1.x * stretch_1.y / (reach_3 * reach_3);
