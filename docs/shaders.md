@@ -375,6 +375,12 @@ The last view's share is gone after 512 samples (`DENOISE_FORGOTTEN`). `kataglyp
 renderers which view's light may go on: only a moved camera's. Such a view also goes on with the random numbers
 (`DenoiseView::stream`). The same ones in each view would bring the same noise, which no mean over views lowers.
 
+`shaders/common/traced_occlusion.slang` finds the sun's shadow and the ambient occlusion of a raster frame by rays. A renderer
+gives it the G-buffer's depth (`IGtaoDepth`) and its scene (`IOcclusionScene`): whether a ray is blocked, and how far off
+the nearest surface is. `occlusion_found` casts from a pixel, and a sky ray hides light by the distance as SSAO does.
+`shaders/tracer/occlusion_passes.slang` then joins and filters both shares with `denoise.slang`. It needs no ray query, so it can
+follow rays over this renderer's BVH as well. Only the C++ engine has a rays' kernel today.
+
 `shaders/common/sky_view.slang` is the computed sky, a clear day's after Hillaire (2020). `kataglyphis_render_core`'s
 `atmosphere` bakes it on the CPU for both renderers: how much light the air lets through and scatters again and again,
 then one table of 64 by 96 texels as an eye half a kilometre up sees that sky. A first bake takes about 55 ms, a moved
@@ -550,7 +556,7 @@ once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
 `tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `debug_view`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display`, `layered_brdf`, `layered_bounce`, `sheen`, `anisotropy`, `thin_lens`, `box_cull`,
-`bvh_walk` and `sky_table` today. A generic's interface is a kernel's own struct, a
+`bvh_walk`, `traced_occlusion` and `sky_table` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, `sky_table`'s a formula for each cell, `bvh_walk`'s two stands of three cards, whose reference tests every triangle, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

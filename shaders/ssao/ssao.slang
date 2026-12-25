@@ -42,13 +42,6 @@ float depth_or_none(int2 texel, int2 size)
     return outside(texel, size) ? GTAO_NO_TEXEL : load_depth(texel);
 }
 
-float depth_slope(int2 texel, int2 step, int2 size, float depth, float tolerance)
-{
-    float2 before = float2(depth_or_none(texel - step, size), depth_or_none(texel - 2 * step, size));
-    float2 after = float2(depth_or_none(texel + step, size), depth_or_none(texel + 2 * step, size));
-    return gtao_slope(before, depth, after, tolerance);
-}
-
 // The view-space position at a texel's centre.
 float3 view_pos_at(int2 texel, int2 size, float depth)
 {
@@ -57,17 +50,19 @@ float3 view_pos_at(int2 texel, int2 size, float depth)
     return v.xyz / v.w;
 }
 
-float3 surface_normal(int2 texel, int2 size, float depth, float nearness, float3 p)
+struct ViewDepth : IGtaoDepth
 {
-    int2 right = int2(1, 0);
-    int2 down = int2(0, 1);
-    float tolerance = GTAO_SURFACE_TOLERANCE * nearness;
-    float3 across = view_pos_at(texel + right, size, depth + depth_slope(texel, right, size, depth, tolerance)) - p;
-    float3 along = view_pos_at(texel + down, size, depth + depth_slope(texel, down, size, depth, tolerance)) - p;
-    float3 n = normalize(cross(across, along));
-    // Towards the eye, whichever way the target's rows run.
-    return dot(n, p) > 0.0 ? -n : n;
-}
+    int2 size;
+
+    float depth(int2 texel)
+    {
+        return depth_or_none(texel, size);
+    }
+    float3 position(int2 texel, float depth)
+    {
+        return view_pos_at(texel, size, depth);
+    }
+};
 
 // What the depth shows from `p`, the surface at `texel` with the normal `n`, in the direction `along`, one pixel long.
 struct DepthSide : IGtaoSide
@@ -154,7 +149,9 @@ float4 fs_ssao(FullscreenVsOut In) : SV_Target
     if (reach < 1.0) return open;
     float shown = min(1.0, MAX_REACH * float(size.y) / reach);
 
-    float3 n = surface_normal(texel, size, depth, nearness, p);
+    ViewDepth around;
+    around.size = size;
+    float3 n = gtao_normal(around, texel, depth, nearness, p, float3(0.0));
     float2 noise = gtao_noise(uint2(In.svPosition.xy));
     float turn = noise.x * PI;
     // Parallel to the image, so equal steps along the slice are equal steps on screen, under a shifted lens too.

@@ -43,6 +43,7 @@ import shader_vectors_specular_aa
 import shader_vectors_sun
 import shader_vectors_temporal
 import shader_vectors_tiles
+import shader_vectors_traced_occlusion
 from shader_vector_format import (
     CHAINED,
     SMOOTH,
@@ -675,7 +676,7 @@ MODULES = [
     + shader_vectors_sky_visibility.MODULES + shader_vectors_denoise.MODULES + shader_vectors_hdr_display.MODULES \
     + shader_vectors_sheen.MODULES + shader_vectors_anisotropy.MODULES + shader_vectors_layers.MODULES \
     + shader_vectors_fog.MODULES + shader_vectors_debug_view.MODULES + shader_vectors_box_cull.MODULES + [shader_vectors_lens.module(camera_ray_cases())] \
-    + shader_vectors_bvh.MODULES
+    + shader_vectors_bvh.MODULES + shader_vectors_traced_occlusion.MODULES
 
 
 def main() -> None:

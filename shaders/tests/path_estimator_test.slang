@@ -59,6 +59,7 @@ void path_estimator_test_main(uint3 tid : SV_DispatchThreadID)
     orthonormal_basis(n, t, b);
     outputs.put(t);
     outputs.put(b);
+    outputs.put(cosine_direction(n, u));
     outputs.put(sample_ggx_visible_normal(local_v, alpha, u));
     outputs.put(ggx_visible_normal_pdf(n_dot_v, n_dot_h, alpha));
     outputs.put(specular_lobe_probability(albedo, metallic, float4(f0, dielectric.a), n_dot_v));

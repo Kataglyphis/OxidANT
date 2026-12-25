@@ -104,6 +104,14 @@ def orthonormal_basis(n: Vec) -> tuple[Vec, Vec]:
     return Vec(1.0 + s * n.x * n.x * a, s * c, -s * n.x), Vec(c, s + n.y * n.y * a, -n.y)
 
 
+def cosine_direction(n: Vec, u: Vec) -> Vec:
+    theta = 2.0 * real(PI) * u.x
+    z = 2.0 * u.y - 1.0
+    r = sqrt(rmax(1.0 - z * z, 0.0))
+    direction = n + Vec(r * cos(theta), r * sin(theta), z)
+    return n if below(dot(direction, direction), 1e-8, "lobe tip") else direction
+
+
 def sample_ggx_visible_normal(v: Vec, alpha: Real, u: Vec) -> Vec:
     vh = normalize(Vec(alpha * v.x, alpha * v.y, v.z))
     length_squared = vh.x * vh.x + vh.y * vh.y
@@ -149,12 +157,7 @@ def bounce_direction(s: Surface, specular: Real, rng: PathRng) -> tuple[Vec, Pat
         h = sample_ggx_visible_normal(local, s.roughness * s.roughness, u)
         return reflect(-s.v, t * h.x + b * h.y + s.n * h.z), rng
     visit("diffuse lobe")
-    u = Vec((u.x - specular) / (1.0 - specular), u.y)
-    theta = 2.0 * real(PI) * u.x
-    z = 2.0 * u.y - 1.0
-    r = sqrt(rmax(1.0 - z * z, 0.0))
-    direction = s.n + Vec(r * cos(theta), r * sin(theta), z)
-    return (s.n if below(dot(direction, direction), 1e-8, "lobe tip") else direction), rng
+    return cosine_direction(s.n, Vec((u.x - specular) / (1.0 - specular), u.y)), rng
 
 
 def power_heuristic(pdf: Real, other: Real) -> Real:

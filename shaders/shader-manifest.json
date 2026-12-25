@@ -857,6 +857,15 @@
       ]
     },
     {
+      "file": "tests/traced_occlusion_test.slang",
+      "entry": "traced_occlusion_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/contact_shadow_test.slang",
       "entry": "contact_shadow_test_main",
       "stage": "compute",
@@ -1074,6 +1083,22 @@
       "targets": [
         "spirv",
         "wgsl"
+      ]
+    },
+    {
+      "file": "tracer/occlusion_passes.slang",
+      "entry": "cs_join",
+      "stage": "compute",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "tracer/occlusion_passes.slang",
+      "entry": "cs_filter",
+      "stage": "compute",
+      "targets": [
+        "spirv"
       ]
     }
   ],
@@ -1351,6 +1376,11 @@
     {
       "src": "tests/debug_view_test.slang",
       "out": "debug_view_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/traced_occlusion_test.slang",
+      "out": "traced_occlusion_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {
