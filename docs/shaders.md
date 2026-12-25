@@ -512,8 +512,8 @@ file's alpha wins over its transmission on a BLEND material, which draws as it a
 glass, as it does on all else, and the scene only past total reflection inside a body. Raster draws glass after everything
 opaque and the sky. It takes that picture with its depth, halves it level by level (`scene_behind.slang`), and draws the glass
 over it. A pixel of glass reads the picture where its bent ray leaves the body, at the level as wide as its lobe is at the
-distance of what lies there. A level has no long tails as the lobe has, so behind strongly frosted glass an edge is up to 0.04 off in
-the mean of the picture's row, against the path tracer. The ray tracer's eight rays dither over 8 x 8 pixels instead. So raster shows only the opaque scene of the same picture behind glass: neither other glass nor
+distance of what lies there. The lobe has long tails, and a level has none. An edge behind strongly frosted
+glass is 0.04 off the path tracer's in the mean of its row. The ray tracer's eight rays dither over 8 x 8 pixels instead. So raster shows only the opaque scene of the same picture behind glass: neither other glass nor
 blended surfaces, nothing from beyond the picture's edge and nothing the glass's far side would mirror. The body's far side is taken for
 one more surface like the near one, at the thickness from the material. Glass leaves no depth in any mode, so the clouds, the
 ambient occlusion, the culling and the temporal mean see what lies behind it. The Sun and the lights cast its whole shadow,
