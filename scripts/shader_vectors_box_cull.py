@@ -1,7 +1,18 @@
 """box_cull's cases and evaluation for generate-shader-vectors.py."""
 import shader_model as sm
 import shader_model_box_cull as bc
-from shader_vector_format import SMOOTH, Draw, Module, Values, flat, merged, out, ports, unit, word
+from shader_vector_format import (
+    SMOOTH,
+    Draw,
+    Module,
+    Values,
+    flat,
+    merged,
+    out,
+    ports,
+    unit,
+    word,
+)
 
 # A camera at the origin looking down -z, two by one, near 0.1 and far 100, with the depth reversed and clip y down.
 NEAR, FAR = 0.1, 100.0
