@@ -115,7 +115,9 @@ fn traced_shadows_are_the_maps_away_from_the_edge() {
             renderer.traced_occlusion.shadows = traced;
         }
         let lit = after(&gpu, &mut open, 2, &camera);
-        shares(&after(&gpu, &mut under, FRAMES, &camera), &lit)
+        let shadowed = after(&gpu, &mut under, FRAMES, &camera);
+        assert_eq!(under.traced_shares().sun, traced);
+        shares(&shadowed, &lit)
     };
     let (mapped, traced) = (seen(false), seen(true));
     let in_view = disk_in_view(&camera, HEIGHT, 1.5 * SIZE);

@@ -382,7 +382,7 @@ fn an_instanced_scene_draws_as_its_copies_in_every_mode() {
         let [mut instanced, mut ignored, mut copied] = instanced_ignored_and_copied(&gpu, solid);
         let modes = MODES
             .iter()
-            .filter(|(_, mode)| (*mode == RenderMode::PathTraced) == solid);
+            .filter(|(_, mode, _)| (*mode == RenderMode::PathTraced) == solid);
         for (&mode, time) in modes.flat_map(|mode| [(mode, 0.0), (mode, 1.0)]) {
             let at = |renderer: &mut ForwardRenderer| {
                 renderer.set_animation_time(time);
