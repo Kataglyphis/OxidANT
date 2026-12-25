@@ -1,8 +1,18 @@
 """blend_chance's cases and evaluation for generate-shader-vectors.py."""
-
 import shader_model_blend_chance as bc
 from shader_model_estimator import PathRng
-from shader_vector_format import SMOOTH, Draw, Module, Values, flat, merged, one, out, ports, word
+from shader_vector_format import (
+    SMOOTH,
+    Draw,
+    Module,
+    Values,
+    flat,
+    merged,
+    one,
+    out,
+    ports,
+    word,
+)
 
 # Past the exact borders of the fixed choices, a rounded alpha never decides.
 EIGHTHS = [k / 8.0 for k in range(9)]
