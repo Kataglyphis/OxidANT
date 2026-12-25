@@ -274,6 +274,12 @@ faces take one: a wireframe draws them one pixel's depth further back (`FACES_BA
 collects them on the CPU and hands over their ends in clip space, so the shader binds nothing. Each renderer draws the
 buffer twice, last in the scene's pass: whole where the line lies before the depth buffer, a fifth where it lies behind.
 
+`shaders/outline/outline.slang` draws the line round the picked part. `ForwardRenderer::encode_outline` first draws the
+part alone, white, into a mask of the picture's size with four samples and no depth, by `forward.slang`'s `vs_shadow` and
+`fs_silhouette`, so skins, morphs and cut-outs are in it. The shader then takes the greatest coverage within reach of each
+pixel outside. Across a straight edge the line's shares add up to its width. Only the app calls it, over the finished
+picture, so no other output has it. The unit tests in `render/forward/outline` hold its width at two distances.
+
 `shaders/common/contact_shadow.slang` finds the shadows the maps' texels are too coarse for, where things touch. From each
 surface `ssao.slang` walks `ShadowSettings::contact` scene units towards the sun over the depth (`contact_visibility`). A
 sample behind the visible surface hides the sun, unless it lies so far behind that light passes. The blur and the upsample
@@ -295,7 +301,9 @@ It goes on behind each surface and lays up to `BLEND_LAYERS` over each other.
 
 `shaders/common/ray_cone.slang` tells a ray which mip level to read, as raster's derivatives tell a pixel. A `RayCone` has
 a width where its ray starts and grows by `spread` a metre. `camera_cone` takes both from the neighbour pixel's ray.
-`cone_footprint` lays the cone on the hit triangle, and the sampler reads the texture over that ellipse. The ray tracer's
+`cone_footprint` lays the cone on the hit triangle as an ellipse. `cone_taps` works out what a 16x anisotropic sampler reads
+over it: the level of its short axis, and up to 16 points along the long one. The shader reads them itself, because a
+sampler's answer to given gradients depends on the driver. llvmpipe takes them from the pixels beside instead. The ray tracer's
 cone is a pixel wide, or less where temporal anti-aliasing fills a larger picture. The path tracer's is a quarter of a
 pixel (`PATH_PIXEL_SHARE`), since its samples blur the pixel themselves. `bounced_cone` widens it by an eighth of the disk
 that the bounce's density stands for (`PATH_LOBE_SHARE`): a mirror's reflection stays sharp, a rough wall reads small

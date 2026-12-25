@@ -30,7 +30,8 @@ impl StudioApp {
     pub(super) fn save_preferences(&mut self) {
         let layout = self.editor.layout(self.overlay.context());
         let settings = RendererSettings::of(&self.renderer, &self.gpu);
-        let saved = self.preferences.save(&settings.preferences(layout));
+        let wanted = settings.preferences(self.preferences.kept(), layout);
+        let saved = self.preferences.save(&wanted);
         self.tell(saved);
     }
 
@@ -87,7 +88,7 @@ mod tests {
 
     fn now(app: &StudioApp) -> Preferences {
         let layout = app.editor.layout(app.overlay.context());
-        RendererSettings::of(&app.renderer, &app.gpu).preferences(layout)
+        RendererSettings::of(&app.renderer, &app.gpu).preferences(app.preferences.kept(), layout)
     }
 
     /// egui takes a new UI scale up with a later pass.

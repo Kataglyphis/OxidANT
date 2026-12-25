@@ -42,6 +42,13 @@ fn VectorInputs_f32x4_0( this_3 : ptr<function, VectorInputs_0>) -> vec4<f32>
     return vec4<f32>(xyz_0, w_0);
 }
 
+fn VectorInputs_f32x2_0( this_4 : ptr<function, VectorInputs_0>) -> vec2<f32>
+{
+    var x_1 : f32 = VectorInputs_f32_0(&((*this_4)));
+    var y_1 : f32 = VectorInputs_f32_0(&((*this_4)));
+    return vec2<f32>(x_1, y_1);
+}
+
 struct VectorOutputs_0
 {
      at_1 : u32,
@@ -77,16 +84,16 @@ fn camera_cone_0( ray_0 : CameraRay_0,  beside_0 : CameraRay_0,  share_0 : f32) 
     return cone_0;
 }
 
-fn VectorOutputs_put_0( this_4 : ptr<function, VectorOutputs_0>,  word_1 : u32)
+fn VectorOutputs_put_0( this_5 : ptr<function, VectorOutputs_0>,  word_1 : u32)
 {
-    vectorOutputs_0[(*this_4).at_1] = word_1;
-    (*this_4).at_1 = (*this_4).at_1 + u32(1);
+    vectorOutputs_0[(*this_5).at_1] = word_1;
+    (*this_5).at_1 = (*this_5).at_1 + u32(1);
     return;
 }
 
-fn VectorOutputs_put_1( this_5 : ptr<function, VectorOutputs_0>,  value_0 : f32)
+fn VectorOutputs_put_1( this_6 : ptr<function, VectorOutputs_0>,  value_0 : f32)
 {
-    VectorOutputs_put_0(&((*this_5)), (bitcast<u32>((value_0))));
+    VectorOutputs_put_0(&((*this_6)), (bitcast<u32>((value_0))));
     return;
 }
 
@@ -109,18 +116,18 @@ fn uv_step_0( step_0 : vec3<f32>,  edge1_0 : vec3<f32>,  edge2_0 : vec3<f32>,  u
     return uv_edge1_0 * vec4<f32>((dot(normal_0, cross(step_0, edge2_0)) / area_0)) + uv_edge2_0 * vec4<f32>((dot(normal_0, cross(edge1_0, step_0)) / area_0));
 }
 
-fn VectorOutputs_put_2( this_6 : ptr<function, VectorOutputs_0>,  value_1 : vec3<f32>)
+fn VectorOutputs_put_2( this_7 : ptr<function, VectorOutputs_0>,  value_1 : vec3<f32>)
 {
-    VectorOutputs_put_1(&((*this_6)), value_1.x);
-    VectorOutputs_put_1(&((*this_6)), value_1.y);
-    VectorOutputs_put_1(&((*this_6)), value_1.z);
+    VectorOutputs_put_1(&((*this_7)), value_1.x);
+    VectorOutputs_put_1(&((*this_7)), value_1.y);
+    VectorOutputs_put_1(&((*this_7)), value_1.z);
     return;
 }
 
-fn VectorOutputs_put_3( this_7 : ptr<function, VectorOutputs_0>,  value_2 : vec4<f32>)
+fn VectorOutputs_put_3( this_8 : ptr<function, VectorOutputs_0>,  value_2 : vec4<f32>)
 {
-    VectorOutputs_put_2(&((*this_7)), value_2.xyz);
-    VectorOutputs_put_1(&((*this_7)), value_2.w);
+    VectorOutputs_put_2(&((*this_8)), value_2.xyz);
+    VectorOutputs_put_1(&((*this_8)), value_2.w);
     return;
 }
 
@@ -153,32 +160,75 @@ fn cone_footprint_0( cone_2 : RayCone_0,  t_1 : f32,  direction_1 : vec3<f32>,  
     return o_0;
 }
 
+struct ConeTaps_0
+{
+     first_0 : vec2<f32>,
+     step_1 : vec2<f32>,
+     level_0 : f32,
+     count_0 : u32,
+};
+
+fn cone_taps_0( across_4 : vec2<f32>,  along_2 : vec2<f32>,  texels_0 : vec2<f32>) -> ConeTaps_0
+{
+    var _S2 : f32 = length(across_4 * texels_0);
+    var _S3 : f32 = length(along_2 * texels_0);
+    var _S4 : f32 = max(_S2, _S3);
+    var _S5 : f32 = max(max(min(_S2, _S3), _S4 / 16.0f), 1.0f);
+    var taps_0 : ConeTaps_0;
+    taps_0.level_0 = log2(_S5);
+    var _S6 : u32 = max(u32(_S4 / _S5 + 0.5f), u32(1));
+    taps_0.count_0 = _S6;
+    taps_0.step_1 = vec2<f32>(0.0f);
+    if((_S6 > u32(1)))
+    {
+        var _S7 : vec2<f32>;
+        if((_S2 > _S3))
+        {
+            _S7 = across_4;
+        }
+        else
+        {
+            _S7 = along_2;
+        }
+        taps_0.step_1 = _S7 / vec2<f32>(f32(taps_0.count_0));
+    }
+    taps_0.first_0 = taps_0.step_1 * vec2<f32>((0.5f - 0.5f * f32(taps_0.count_0)));
+    return taps_0;
+}
+
+fn VectorOutputs_put_4( this_9 : ptr<function, VectorOutputs_0>,  value_3 : vec2<f32>)
+{
+    VectorOutputs_put_1(&((*this_9)), value_3.x);
+    VectorOutputs_put_1(&((*this_9)), value_3.y);
+    return;
+}
+
 @compute
 @workgroup_size(1, 1, 1)
 fn ray_cone_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
 {
-    var _S2 : u32 = tid_0.x;
-    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S2);
+    var _S8 : u32 = tid_0.x;
+    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S8);
     var ray_1 : CameraRay_0;
-    var _S3 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    ray_1.origin_0 = _S3;
-    var _S4 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    ray_1.direction_0 = _S4;
-    var _S5 : f32 = VectorInputs_f32_0(&(inputs_1));
-    ray_1.length_0 = _S5;
+    var _S9 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    ray_1.origin_0 = _S9;
+    var _S10 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    ray_1.direction_0 = _S10;
+    var _S11 : f32 = VectorInputs_f32_0(&(inputs_1));
+    ray_1.length_0 = _S11;
     var beside_1 : CameraRay_0;
-    var _S6 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    beside_1.origin_0 = _S6;
-    var _S7 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    beside_1.direction_0 = _S7;
-    var _S8 : f32 = VectorInputs_f32_0(&(inputs_1));
-    beside_1.length_0 = _S8;
+    var _S12 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    beside_1.origin_0 = _S12;
+    var _S13 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    beside_1.direction_0 = _S13;
+    var _S14 : f32 = VectorInputs_f32_0(&(inputs_1));
+    beside_1.length_0 = _S14;
     var share_1 : f32 = VectorInputs_f32_0(&(inputs_1));
     var cone_3 : RayCone_0;
-    var _S9 : f32 = VectorInputs_f32_0(&(inputs_1));
-    cone_3.width_0 = _S9;
-    var _S10 : f32 = VectorInputs_f32_0(&(inputs_1));
-    cone_3.spread_0 = _S10;
+    var _S15 : f32 = VectorInputs_f32_0(&(inputs_1));
+    cone_3.width_0 = _S15;
+    var _S16 : f32 = VectorInputs_f32_0(&(inputs_1));
+    cone_3.spread_0 = _S16;
     var t_2 : f32 = VectorInputs_f32_0(&(inputs_1));
     var pdf_1 : f32 = VectorInputs_f32_0(&(inputs_1));
     var direction_2 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
@@ -186,18 +236,26 @@ fn ray_cone_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var edge2_2 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var uv_edge1_2 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_1));
     var uv_edge2_2 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_1));
-    var step_1 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S2);
+    var step_2 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    var axis1_0 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_1));
+    var axis2_0 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_1));
+    var texels_1 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_1));
+    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S8);
     var camera_0 : RayCone_0 = camera_cone_0(ray_1, beside_1, share_1);
     VectorOutputs_put_1(&(outputs_1), camera_0.width_0);
     VectorOutputs_put_1(&(outputs_1), camera_0.spread_0);
     var bounced_0 : RayCone_0 = bounced_cone_0(cone_3, t_2, pdf_1);
     VectorOutputs_put_1(&(outputs_1), bounced_0.width_0);
     VectorOutputs_put_1(&(outputs_1), bounced_0.spread_0);
-    VectorOutputs_put_3(&(outputs_1), uv_step_0(step_1, edge1_2, edge2_2, uv_edge1_2, uv_edge2_2));
+    VectorOutputs_put_3(&(outputs_1), uv_step_0(step_2, edge1_2, edge2_2, uv_edge1_2, uv_edge2_2));
     var footprint_0 : UvFootprint_0 = cone_footprint_0(cone_3, t_2, direction_2, edge1_2, edge2_2, uv_edge1_2, uv_edge2_2);
     VectorOutputs_put_3(&(outputs_1), footprint_0.across_0);
     VectorOutputs_put_3(&(outputs_1), footprint_0.along_0);
+    var taps_1 : ConeTaps_0 = cone_taps_0(axis1_0, axis2_0, texels_1);
+    VectorOutputs_put_4(&(outputs_1), taps_1.first_0);
+    VectorOutputs_put_4(&(outputs_1), taps_1.step_1);
+    VectorOutputs_put_1(&(outputs_1), taps_1.level_0);
+    VectorOutputs_put_0(&(outputs_1), taps_1.count_0);
     return;
 }
 

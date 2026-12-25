@@ -21,6 +21,33 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The back of glass that has one side covers nothing, as in raster. The sun and the lights still cast the whole shadow of
   a BLEND surface in every mode (owner, 2026-11-19).
 
+### Added (2026-12-25, undo for the C++ editor)
+
+- The bridge's `SettingsHistory` lends the C++ editor `render_core::history`, the steps this editor takes too. C++ says what
+  each frame shows, the shared settings and beside them the scene's and the moment's, and gets back the state to show.
+- `RenderScale::steered_as` is the one rule that Auto's render scale is no step, for both editors.
+- The settings file keeps the C++ engine's four samples on the forward path as `msaa`. Each renderer saves its settings over
+  what the file held (`PreferenceBook::kept`), so neither loses what only the other one has.
+
+### Added (2026-12-25, inspectors and an outline)
+
+- **The Model tab edits the picked part's material**: base colour and alpha, metallic, roughness, the glow, IOR and
+  specular. Occlusion strength, normal scale, clearcoat, sheen and anisotropy have rows where the file has them. An edit
+  reaches every part of that material, and the traced modes too. The alpha mode and the textures are shown only.
+- **Below it are the scene's lights**: colour, intensity, range and a spot's two cone angles. A clip that moves a light
+  goes on moving it.
+- "Reset" brings the file's values back bit for bit. Undo and redo cover the edits, a load drops them, and nothing
+  writes to the model's file.
+- **A line of two points round the picked part takes the place of its box**, at any distance, through what stands before
+  it and in every render mode. Screenshots, `headless_render` and saved views have none.
+- `kataglyphis_assets::edits` holds the rules: what an edit may hold, its limits, which parts share a material, the reset.
+  The C++ engine does not call it yet and still draws the box.
+
+### Changed (2026-12-25, inspectors and an outline)
+
+- A material that states an IOR of 1.5 and nothing else has exactly the plain material's reflectance. It was one
+  rounding step off.
+
 ### Changed (2026-12-25, mip levels for the traced modes)
 
 - **Traced pictures no longer sparkle on far textures.** Both traced modes read every texture at its finest level. A ray now
@@ -28,6 +55,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   Without ambient occlusion and bloom, the ray tracer's textured floor is raster's.
 - The path tracer reads a quarter of a pixel, and after a rough bounce a part of the lobe. Fine textures seen by a bounce
   need fewer samples. A mirror still shows what it reflects sharply.
+- The shaders work out the level and up to 16 points along the footprint themselves (`cone_taps`). A sampler's answer to
+  given gradients depends on the driver: llvmpipe ignores them and blurred a wall seen from the front.
 
 ### Added (2026-12-24, preferences)
 

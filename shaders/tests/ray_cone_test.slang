@@ -29,6 +29,9 @@ void ray_cone_test_main(uint3 tid : SV_DispatchThreadID)
     float4 uv_edge1 = inputs.f32x4();
     float4 uv_edge2 = inputs.f32x4();
     float3 step = inputs.f32x3();
+    float2 axis1 = inputs.f32x2();
+    float2 axis2 = inputs.f32x2();
+    float2 texels = inputs.f32x2();
 
     VectorOutputs outputs = vector_outputs(tid.x);
     RayCone camera = camera_cone(ray, beside, share);
@@ -41,4 +44,9 @@ void ray_cone_test_main(uint3 tid : SV_DispatchThreadID)
     UvFootprint footprint = cone_footprint(cone, t, direction, edge1, edge2, uv_edge1, uv_edge2);
     outputs.put(footprint.across);
     outputs.put(footprint.along);
+    ConeTaps taps = cone_taps(axis1, axis2, texels);
+    outputs.put(taps.first);
+    outputs.put(taps.step);
+    outputs.put(taps.level);
+    outputs.put(taps.count);
 }

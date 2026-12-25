@@ -126,7 +126,8 @@ fn shades(
             .expect("renders");
     }
     let bits = renderer.read_hdr_target(&gpu).expect("reads back");
-    Some(bits.chunks_exact(4).map(|p| half_to_f32(p[1])).collect())
+    let texels = bits.as_chunks::<4>().0.iter();
+    Some(texels.map(|p| half_to_f32(p[1])).collect())
 }
 
 /// Mean and standard deviation over the middle half of these rows.
