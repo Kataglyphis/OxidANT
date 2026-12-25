@@ -139,8 +139,8 @@ For a CI-image row, prefix the command with `bash scripts/linux/run-in-container
   `web-browser.yml`, `release.yml`, `retry-disk-refusal.yml`, `docs.yml`, `lint-gates.yml`,
   `powershell-quality.yml`, `python-static.yml`, `python-refactor.yml`, `code-quality-report.yml`,
   `security-audit.yml`, `ort-license-mutations.yml`, `rust-mutants.yml`, `settings-sweep.yml`,
-  `renovate-entrypoint.yml`, `submodule-pins.yml`, `linux-x64-amd-gpu.yml`, `linux-nvidia-gpu.yml`,
-  `linux-nvidia-gpu-build.yml`, `windows-gpu-candidates.yml`. Also `nightly.yml` and `codeql.yml`.
+  `renovate-entrypoint.yml`, `submodule-pins.yml`, `linux-gpu-candidates.yml`, `windows-gpu-candidates.yml`,
+  `gpu-receipt.yml`. Also `nightly.yml` and `codeql.yml`.
 
 ## 6. Docs owned by this repo
 

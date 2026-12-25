@@ -768,20 +768,36 @@
   "why": "A package check must load the package's own plugin module, not the one a host variable names."
  },
  {
-  "id": "consumer.oxidant-clean-host-clears-plugin-root",
-  "target": "scripts/linux/check-gpu-clean-host.sh",
-  "find": " -u ORT_LIB_LOCATION -u ORT_AMDGPU_EP_ROOT",
-  "replace": " -u ORT_LIB_LOCATION",
-  "test": "bash scripts/linux/tests/test-gpu-clean-host-env.sh",
-  "why": "The clean-host check keeps its own list, which must also clear the plugin's path."
+  "id": "consumer.oxidant-gpu-image-unchecked",
+  "target": "scripts/linux/ci-gpu-candidate.sh",
+  "find": "    bash \"${hub}/linux/scripts/06-packaging/check-gpu-image-runtime.sh\" \"${provider}\"\n",
+  "replace": "",
+  "test": "bash scripts/linux/tests/test-ci-gpu-candidate.sh",
+  "why": "An image without the vendor's ONNX Runtime must fail in a minute, not after the whole build."
  },
  {
-  "id": "consumer.oxidant-missing-runtime-clears-plugin-root",
-  "target": "scripts/linux/check-missing-gpu-runtime.sh",
-  "find": " -u ORT_DYLIB_PATH -u ORT_AMDGPU_EP_ROOT RUST_LOG=info",
-  "replace": " -u ORT_DYLIB_PATH RUST_LOG=info",
-  "test": "bash scripts/linux/tests/test-check-missing-gpu-runtime.sh",
-  "why": "The clean-host check runs the package's own plugin module."
+  "id": "consumer.oxidant-gpu-cpu-profile-accepted",
+  "target": "scripts/linux/ci-gpu-candidate.sh",
+  "find": "if python3 -I \"${verifier}\" \"${profile}\" --device \"${provider}\"; then",
+  "replace": "if false; then",
+  "test": "bash scripts/linux/tests/test-ci-gpu-candidate.sh",
+  "why": "A verifier that takes a CPU profile for GPU execution would prove nothing on the owner's machine either."
+ },
+ {
+  "id": "consumer.oxidant-gpu-refusal-of-any-module",
+  "target": "scripts/linux/ci-gpu-candidate.sh",
+  "find": "failed to register: ${launcher%/*}/lib/libmigraphx-ep.so\"",
+  "replace": "failed to register: \"",
+  "test": "bash scripts/linux/tests/test-ci-gpu-candidate.sh",
+  "why": "The refusal must come from the package's own plugin module, not from another one on the machine."
+ },
+ {
+  "id": "consumer.oxidant-gpu-evidence-lost",
+  "target": "scripts/linux/profile-gpu-packages.sh",
+  "find": "evidence=\"${GPU_EVIDENCE_DIR:-${work}}\"",
+  "replace": "evidence=\"${work}\"",
+  "test": "bash scripts/linux/tests/test-profile-gpu-packages.sh",
+  "why": "A hand run without files in its evidence folder gets no receipt."
  },
  {
   "id": "consumer.oxidant-rust-size-growth-allowed",

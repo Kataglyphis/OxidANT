@@ -13,6 +13,23 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-25, a GPU package ships only after a run on a GPU)
+
+- A release took every GPU package that started on a runner without a GPU. It now ships one only with two receipts for
+  its exact bytes: the clean runner's, and one from the owner's machine, where ANTfrastructure's `gpu_hand_run.py` runs
+  the check. `release.yml` waits for the owner's approval and fails without them. The Linux arm64 packages for NVIDIA no
+  longer ship, because nobody has a machine to check them on, and a release no longer builds them.
+- `linux-gpu-candidates.yml` replaces `linux-nvidia-gpu.yml`, `linux-nvidia-gpu-build.yml` and `linux-x64-amd-gpu.yml`.
+  `.github/gpu-packages.json` names the packages and their checks once, and `gpu-receipt.yml` files a receipt. The jobs
+  for self-hosted runners are gone, with the inputs `verify-gpu`, `promote-verified`, `architecture` and
+  `amd-device-index`.
+- `ci-gpu-candidate.sh` builds and checks a vendor's Linux packages in the container, and `Test-GpuPackage.ps1` checks
+  the Windows ZIP for both receipts. Those steps stood in the workflows. A Linux clean host starts each package with
+  ANTfrastructure's `check-packaged-ort.sh`, which also proves that it loads its own ONNX Runtime.
+- The detector's parity check is part of the run on a GPU, so the promotion is no longer switched off for want of it.
+- The first job now runs the clean host's commands with stand-ins, and fails when one checks nothing. It also asks whether
+  the pinned ANTfrastructure has what we call; the list in `.github/gpu-packages.json` replaces our own checks.
+
 ### Tests (2026-12-25, AMD's message changes from call to call)
 
 - `device_request` failed in the rocm image on a host without an AMD card. AMD's plugin prints an uninitialised `GPU=`
