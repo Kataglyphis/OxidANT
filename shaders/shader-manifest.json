@@ -65,6 +65,14 @@
       ]
     },
     {
+      "file": "debug_lines/debug_lines.slang",
+      "entry": "fs_traced",
+      "stage": "fragment",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
       "_comment": "The line round a picked part (WGSL emit).",
       "file": "outline/outline.slang",
       "entry": "vs_main",

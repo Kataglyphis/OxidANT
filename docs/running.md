@@ -309,7 +309,7 @@ Four switches below it draw lines over the scene. "Boxes" is the scene's box in 
 ranges" is a ball for a point light and a cone for a spot, in amber. A light without a range gets a small star. "Cascade
 boxes" is what each shadow map covers: red, green, blue, the finest first. "Culling frustum" holds the view that culls
 where the camera stands and shows it in magenta. Move on, and what it leaves out is gone. Switch it off to let go. A line
-behind something is faint. Every render mode shows them; the traced ones cull nothing, so there nothing is left out.
+behind something is faint. The traced modes show the lines too. They cull nothing, so there nothing is left out.
 The profiler's Memory tab shows what this renderer holds on the GPU, as wgpu's allocator reports it on Vulkan
 and Direct3D 12, and the largest labels. "Pass targets" are the textures that a frame's passes share. wgpu tells neither
 the card's size nor what other programs hold. A browser and Metal report nothing, so there only the pass targets show.

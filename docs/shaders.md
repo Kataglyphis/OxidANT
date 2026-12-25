@@ -274,7 +274,8 @@ faces take one: a wireframe draws them one pixel's depth further back (`FACES_BA
 collects them on the CPU and hands over their ends in clip space, so the shader binds nothing. Each renderer draws the
 buffer twice, last in the scene's pass: whole where the line lies before the depth buffer, a fifth where it lies behind.
 A traced frame draws them after `trace_resolve.slang` has copied the mean and its first hits' depth into the scene's
-targets, so no line enters the mean. The C++ engine's traced modes draw none yet.
+targets, so no line enters the mean. The C++ engine keeps that depth in a storage image, so its `fs_traced` compares by
+itself.
 
 `shaders/outline/outline.slang` draws the line round the picked part. `ForwardRenderer::encode_outline` first draws the
 part alone, white, into a mask of the picture's size with four samples and no depth, by `forward.slang`'s `vs_shadow` and
