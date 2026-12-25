@@ -5130,7 +5130,7 @@ fn ray_trace_pixel_0( pixel_6 : vec2<u32>) -> vec4<f32>
         }
         var ray_17 : TraceRay_0 = eye_2;
         var _S393 : f32 = f32(i_8);
-        var _S394 : vec2<f32> = vec2<f32>((_S393 + 0.5f) / 8.0f, fract(_S393 * 0.6180340051651001f + _S391));
+        var _S394 : vec2<f32> = vec2<f32>((_S393 + fract(64.0f * _S391 * 0.6180340051651001f)) / 8.0f, fract(_S393 * 0.6180340051651001f + _S391));
         var left_5 : vec3<f32> = vec3<f32>(1.0f);
         var medium_2 : vec3<f32> = _S392;
         var air_1 : vec3<f32> = _S392;
