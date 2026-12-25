@@ -69,8 +69,18 @@ fn unlit(color: Vec4) -> CpuMaterial {
 /// The near pane over the picture's left half, the far one over its lower half.
 fn panes() -> Vec<CpuPrimitive> {
     vec![
-        pane(Vec3::new(-20.0, 0.0, 0.5), [20.0; 2], unlit(NEAR_PANE), false),
-        pane(Vec3::new(0.0, -20.0, -0.5), [20.0; 2], unlit(FAR_PANE), false),
+        pane(
+            Vec3::new(-20.0, 0.0, 0.5),
+            [20.0; 2],
+            unlit(NEAR_PANE),
+            false,
+        ),
+        pane(
+            Vec3::new(0.0, -20.0, -0.5),
+            [20.0; 2],
+            unlit(FAR_PANE),
+            false,
+        ),
     ]
 }
 
@@ -165,7 +175,7 @@ fn panes_show_what_lies_behind_them_in_every_mode() {
     for (mode, frames, room) in [
         (FORWARD, 1, 0.003),
         (RAY_TRACED, 1, 0.003),
-        (PATH_TRACED, 16, 0.015),
+        (PATH_TRACED, 64, 0.006),
     ] {
         let seen = quarters(&stage.frames(mode, frames));
         println!("{mode:?}: {seen:.3?}\n  for {expected:.3?}");
@@ -197,7 +207,7 @@ fn panes_before_the_sky_show_the_drawn_sky() {
             !raster[0].abs_diff_eq(raster[1], 0.05),
             "the pane does not show: {raster:?}"
         );
-        for (mode, frames, room) in [(RAY_TRACED, 1, 0.005), (PATH_TRACED, 16, 0.02)] {
+        for (mode, frames, room) in [(RAY_TRACED, 1, 0.005), (PATH_TRACED, 64, 0.006)] {
             let seen = quarters(&stage.frames(mode, frames));
             println!("{mode:?} in fog {density}: {seen:.3?}\n  for {raster:.3?}");
             for (seen, raster) in seen.iter().zip(raster) {
@@ -235,7 +245,7 @@ fn the_back_of_one_sided_glass_covers_nothing() {
         for (mode, frames, room) in [
             (FORWARD, 1, 0.003),
             (RAY_TRACED, 1, 0.003),
-            (PATH_TRACED, 16, 0.015),
+            (PATH_TRACED, 64, 0.006),
         ] {
             let seen = quarters(&stage.frames(mode, frames))[0];
             println!("{mode:?}, two sides {double_sided}: {seen} for {expected}");
@@ -275,7 +285,10 @@ fn glass_that_covers_nothing_changes_no_light_but_the_suns() {
         return;
     };
     for (bare, glazed) in bare.iter().zip(&behind_glass) {
-        let brightest = bare.iter().map(|shade| shade.max_element()).fold(0.0, f32::max);
+        let brightest = bare
+            .iter()
+            .map(|shade| shade.max_element())
+            .fold(0.0, f32::max);
         assert!(brightest > 0.1, "nothing is lit: {brightest}");
         let off = bare
             .iter()
