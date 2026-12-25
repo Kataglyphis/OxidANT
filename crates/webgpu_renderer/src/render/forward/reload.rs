@@ -270,7 +270,7 @@ impl ForwardRenderer {
             motion: self.post.motion.compile(device, sources.motion),
             histogram: self.post.histogram.compile(device, sources.histogram),
             depth_resolve: self.depth_resolve.compile(device, sources.depth_resolve),
-            scene_behind: self.scene_behind.compile(device, sources.scene_behind),
+            scene_behind: self.post.scene_behind.compile(device, sources.scene_behind),
         }
     }
 
@@ -307,6 +307,6 @@ impl ForwardRenderer {
         self.post.motion.replace_pipeline(post.motion);
         self.post.histogram.replace_pipelines(post.histogram);
         self.depth_resolve.replace_pipeline(post.depth_resolve);
-        self.scene_behind.replace_pipelines(post.scene_behind);
+        self.post.scene_behind.replace_pipelines(post.scene_behind);
     }
 }

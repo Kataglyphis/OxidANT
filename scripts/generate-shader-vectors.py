@@ -45,8 +45,8 @@ import shader_vectors_specular_aa
 import shader_vectors_sun
 import shader_vectors_temporal
 import shader_vectors_tiles
-import shader_vectors_traced_occlusion
 import shader_vectors_thin_film
+import shader_vectors_traced_occlusion
 import shader_vectors_transmission
 from shader_vector_format import (
     CHAINED,

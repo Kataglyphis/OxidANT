@@ -89,7 +89,6 @@ use punctual_shadow::PunctualShadowResources;
 use record::FrameRecord;
 #[cfg(not(target_arch = "wasm32"))]
 pub use reload::ShaderSources;
-use scene_behind::SceneBehind;
 use shadow::ShadowResources;
 pub use sky::SkyMode;
 use sky::SkyResources;
@@ -152,9 +151,7 @@ pub struct ForwardRenderer {
     unskinned: Skinning,
     targets: RenderTargets,
     depth_resolve: DepthResolve,
-    /// The picture without the transmissive surfaces, which they show.
-    scene_behind: SceneBehind,
-    /// Bloom, SSAO, the temporal mean and exposure, which the tonemap composes.
+    /// The picture behind glass, and bloom, SSAO, the temporal mean and exposure, which the tonemap composes.
     post: PostChain,
     temporal_state: TemporalState,
     /// The cloud noise, march and target, which the tonemap composites.
@@ -285,7 +282,6 @@ impl ForwardRenderer {
             unskinned: Skinning::none(device, &post.motion),
             targets: RenderTargets::new(width, height),
             depth_resolve: DepthResolve::new(device),
-            scene_behind: SceneBehind::new(device),
             post,
             temporal_state: TemporalState::default(),
             cloud_pass: CloudPass::new(device),

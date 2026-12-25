@@ -36,7 +36,7 @@ def film_mirrors(base: Vec, ior: Real, thickness: Real, cosine: Real) -> Vec:
     front = schlick(cosine, face * face)
     way = 2.0 * index * thickness * inside
 
-    def waves(facing: Real) -> tuple[Real, Real, Real]:
+    def waves(facing: Real) -> tuple[Real, Real, Real, Real]:
         """The two waves' mean, how far their first order swings about it, and their turn against each other."""
         root = sm.sqrt(clamp(facing, 0.0, BRIGHTEST_BASE))
         below_it = (1.0 + root) / (1.0 - root)

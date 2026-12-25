@@ -20,8 +20,7 @@ void lay_film(inout SurfaceLayers layers, float4 film)
     layers.film_thickness = film.z;
 }
 
-// The colour of white light's waves that meet `way` nanometres and a turn of `shift` apart: the cosine of that over the CIE curves,
-// which count as Gaussians (Belcour and Barla 2017, whose numbers these are).
+// The colour of white waves that meet `way` nanometres and `shift` apart, by Belcour and Barla's (2017) Gaussians for the CIE curves.
 float3 film_colour(float way, float3 shift)
 {
     float turn = 2.0 * PI * 1e-9 * way;

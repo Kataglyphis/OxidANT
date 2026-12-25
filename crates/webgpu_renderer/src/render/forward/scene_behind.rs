@@ -108,7 +108,7 @@ impl SceneBehind {
 impl ForwardRenderer {
     /// Takes the picture and the depth as they are now, then halves them level by level.
     pub(super) fn encode_scene_behind(&self, encoder: &mut wgpu::CommandEncoder) {
-        let behind = &self.scene_behind;
+        let behind = &self.post.scene_behind;
         for (level, (target, group)) in behind.levels.iter().enumerate() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("scene_behind"),

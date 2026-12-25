@@ -344,28 +344,51 @@ def path_miss(scene: FloorScene, origin: Vec, d: Vec, bounce: int, pdf: Real) ->
     return scene.bounce_sky(origin, d) * se.power_heuristic(pdf, st.sky_table_pdf(scene.table, d))
 
 
+def probed_depth(scene: FloorScene, ray: Segment) -> tuple[bool, Vec]:
+    """The first surface along `ray` that is no glass, or the miss behind it."""
+    hit, s = scene.closest(ray)
+    while hit and s.layers.glass.transmission.v > 0.0:
+        visit("the depth behind glass")
+        way = s.position - ray.origin
+        ray = replace(ray, tmin=sm.sqrt(dot(way, way)) * 1.00001 + 1e-6)
+        hit, s = scene.closest(ray)
+    visit("depth probed")
+    return hit, s.position
+
+
+def shaded_surface(scene: FloorScene, s: TracedSurface, v: Vec) -> TracedSurface:
+    """The surface as the lobes take it: the furnace's own, and turned to the viewer."""
+    if scene.furnace_on():
+        s = furnace_surface(scene, s)
+    if below(dot(s.normal, v), 1e-4, "the shading normal against the viewer"):
+        visit("the face normal shades")
+        s = replace(s, normal=s.face_normal)
+    return s
+
+
+def path_end(scene: FloorScene, ray: Segment, s: TracedSurface | None, bounce: int, pdf: Real) -> Vec | None:
+    """The light a path ends at, an unlit surface's or for None the sky's; None where it goes on."""
+    if s is None:
+        return path_miss(scene, ray.origin, ray.direction, bounce, pdf)
+    if s.unlit and not scene.furnace_on():
+        visit("unlit surface")
+        return s.albedo
+    return None
+
+
 def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.PathRng,
                probe: bool) -> tuple[Vec, se.PathRng, bool, Vec, Vec]:
     """The radiance, the rng after it, the depth probe's hit and position, and what the first surface reflects."""
-    probing, ray = probe, camera
-    depth_hit, depth_position = False, Vec(*ZERO)
+    ray = camera
+    depth_hit, depth_position = probed_depth(scene, camera) if probe else (False, Vec(*ZERO))
     reflected: list[Vec] = []
     throughput, radiance, bounce, pdf = Vec(1.0, 1.0, 1.0), Vec(*ZERO), 0, Real(0.0)
     looking, medium = True, Vec(*ZERO)
-    while probing or bounce < max_bounces:
-        if not probing:
-            alive, throughput, rng = se.russian_roulette_survives(bounce, throughput, rng)
-            if not alive:
-                break
+    while bounce < max_bounces:
+        alive, throughput, rng = se.russian_roulette_survives(bounce, throughput, rng)
+        if not alive:
+            break
         hit, s = scene.closest(ray)
-        if probing and hit and s.layers.glass.transmission.v > 0.0:
-            visit("the depth behind glass")
-            ray = replace(ray, tmin=sm.sqrt(dot(s.position - ray.origin, s.position - ray.origin)) * 1.00001 + 1e-6)
-            continue
-        if probing:
-            visit("depth probed")
-            depth_hit, depth_position, probing, ray = hit, s.position, False, camera
-            continue
         fog, rng = crossed_fog(scene, ray, s.position if hit else None, bounce, rng)
         radiance = radiance + fog.sky
         throughput = throughput * fog.left
@@ -373,18 +396,12 @@ def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.Pat
             way = s.position - ray.origin
             throughput = throughput * tr.body_left(medium, sm.sqrt(dot(way, way)))
         v = -ray.direction
-        if not hit or (s.unlit and not scene.furnace_on()):
-            if hit:
-                visit("unlit surface")
-            own = s.albedo if hit else path_miss(scene, ray.origin, ray.direction, 0 if looking else bounce, pdf)
+        own = path_end(scene, ray, s if hit else None, 0 if looking else bounce, pdf)
+        if own is not None:
             lit, rng = next_event(scene, None, v, throughput, fog, rng)
             radiance = radiance + throughput * own + lit
             break
-        if scene.furnace_on():
-            s = furnace_surface(scene, s)
-        if below(dot(s.normal, v), 1e-4, "the shading normal against the viewer"):
-            visit("the face normal shades")
-            s = replace(s, normal=s.face_normal)
+        s = shaded_surface(scene, s, v)
         lit, rng = next_event(scene, s, v, throughput, fog, rng, bounce + 1 < max_bounces)
         layers, energy = la.layers_toward(s.layers, s.normal, v, s.roughness)
         s = replace(s, dielectric=tr.dielectric_seen(s.dielectric, layers.glass, s.normal))

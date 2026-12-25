@@ -176,7 +176,7 @@ impl ForwardRenderer {
     fn rebind_targets(&mut self, gpu: &GpuContext, plan: &FramePlan) {
         let msaa = self.targets.get(Resource::DepthMsaa);
         self.depth_resolve.bind(&gpu.device, msaa);
-        self.scene_behind.bind(&gpu.device, &self.targets);
+        self.post.scene_behind.bind(&gpu.device, &self.targets);
         let picture = self.targets.picture();
         self.post.histogram.set_input(gpu, picture);
         self.post.rebuild_needed = true;
