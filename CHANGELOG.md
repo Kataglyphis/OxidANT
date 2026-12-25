@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-25, the benchmark's load comes from the hub)
+
+- `quality-report.sh --perf-host` takes the prompt, the reply's length, the follow-up questions and the run counts from
+  ANTfrastructure's `perf-host.json`, as the other repositories do. The values are the same, so the baselines stay.
+
 ### Tests (2026-12-25, what nothing noticed)
 
 - The weekly mutation run listed 84 changes to ObservANT and the session slot that no test noticed. 20 have a test now,
