@@ -246,10 +246,8 @@ impl ForwardRenderer {
         let shadow = ShadowResources::new(device, &shader, &frame.layout);
         let punctual_shadow = PunctualShadowResources::new(device, &shadow.view_layout);
         let lights = LightResources::new(device, &punctual_shadow.view);
-        let main = MainPipelines::new(device, shader, &ibl.layout, &frame.layout, &lights.layout);
-        let post = PostChain::new(gpu);
         Self {
-            main,
+            main: MainPipelines::new(device, shader, &ibl.layout, &frame.layout, &lights.layout),
             sky: SkyResources::new(gpu, fog_pass.view()),
             shadow,
             punctual_shadow,
@@ -260,7 +258,7 @@ impl ForwardRenderer {
             materials: MaterialDefaults::new(gpu),
             targets: RenderTargets::new(width, height),
             depth_resolve: DepthResolve::new(device),
-            post,
+            post: PostChain::new(gpu),
             temporal_state: TemporalState::default(),
             cloud_pass: CloudPass::new(device),
             fog_pass,
