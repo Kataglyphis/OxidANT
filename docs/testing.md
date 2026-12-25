@@ -286,7 +286,7 @@ reports that mode drawn and reads the second frame back. It fails when:
   0.75 of forward's (the cascades keep 35 % of the sun at strength 0.65, the shadow ray none), covers
   under 0.05 % of the viewport, or the ambient term leaves it black (mean brightest channel under 48);
 - in that shadow the path-traced frame is not lit by the sky (mean brightest channel under 80) or not
-  tinted by the cube's red bounce and the blue sky (mean (r + b) / 2 − g under 10, forward's is about 2);
+  tinted by the cube's red bounce and the blue sky (mean (r + b) / 2 − g under 10, forward's is about −5);
 - the page logged any console error or warning, a browser log error or warning (WebGPU's
   validation messages arrive there) or an uncaught exception; Chrome's favicon 404 alone is let pass.
 

@@ -32,10 +32,10 @@ const MIN_COLOURS = 256;
 const MAX_DOMINANT = 0.9;
 // The cascades keep 35 % of the sun at strength 0.65, the shadow ray none: the ray tracer's sun shadow is this much darker than forward.
 const RAY_SHADOW_RATIO = 0.75;
-// That shadow's share of the viewport and its mean brightest channel, lit by the ambient term: 0.32 % and 105 on SwiftShader.
+// That shadow's share of the viewport and its mean brightest channel, lit by the ambient term: 0.38 % and 98 on SwiftShader.
 const MIN_RAY_SHADOW = 0.0005;
 const MIN_RAY_SHADOW_LIGHT = 48;
-// In that shadow the path tracer gathers the site's sky and the cube's red bounce: 160 bright, (r + b) / 2 - g 17, forward 1.8.
+// In that shadow the path tracer gathers the site's sky and the cube's red bounce: 122 bright, (r + b) / 2 - g 16, forward -5.
 const MIN_PATH_SHADOW_LIGHT = 80;
 const MIN_PATH_SHADOW_TINT = 10;
 // The Colosseum row, after the five embedded scenes; its parse and upload on SwiftShader take minutes.
