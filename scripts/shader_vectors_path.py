@@ -42,6 +42,23 @@ def scene_of(i: Values) -> sp.FloorScene:
                          st.stepped_table(word(i, "sky_edge"), one(i, "sky_yaw")), sm.vec3(i["lamp"]))
 
 
+def evaluate_emitters(i: Values, scene: sp.FloorScene, s: sp.TracedSurface, arrived: sp.Segment,
+                      rng: se.PathRng) -> dict[str, list[float]]:
+    """What the surface asks the lamp for, and what a ray straight up from it finds."""
+    lamp, lamp_rng = sp.emitter_light_sample(scene, s, arrived, rng)
+    up = sp.Segment(s.position, sm.Real(0.0), sm.Vec(0.0, 1.0, 0.0), sm.Real(sp.TRACE_TMAX), arrived.cone)
+    _, above = scene.closest(up)
+    return {
+        "emitter_light_sample.radiance": flat(lamp.radiance),
+        "emitter_light_sample.l": flat(lamp.l),
+        "emitter_light_sample.distance": flat(lamp.distance),
+        "emitter_light_sample.dimension": [lamp_rng.dimension],
+        "emission_share.density": flat(above.emitter_density),
+        "emission_share": flat(sp.emission_share(above, up, 0, one(i, "bounce_pdf"))),
+        "emission_share.bounce": flat(sp.emission_share(above, up, 1, one(i, "bounce_pdf"))),
+    }
+
+
 def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
     scene = scene_of(i)
     s = replace(scene.floor, position=sm.vec3(i["position"]))
@@ -62,9 +79,6 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
     fog_only, fog_only_rng = sp.next_event(scene, None, arrived, ones, misty, rng)
     sky, sky_rng = sp.sky_light_sample(scene, s, v, rng)
     last, last_rng = sp.next_event(scene, s, arrived, ones, clear, rng, bounces=False)
-    lamp, lamp_rng = sp.emitter_light_sample(scene, s, arrived, rng)
-    up = sp.Segment(s.position, sm.Real(0.0), sm.Vec(0.0, 1.0, 0.0), sm.Real(sp.TRACE_TMAX), camera.cone)
-    _, above = scene.closest(up)
     white = sp.furnace_surface(scene, s)
     radiance, path_rng, depth_hit, depth_position, reflects = sp.trace_path(
         scene, camera, word(i, "max_bounces"), rng, word(i, "probe") != 0)
@@ -109,13 +123,7 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
         "sky_light_sample.dimension": [sky_rng.dimension],
         "facing_normal": flat(sp.facing_normal(s, v)),
         "emission_towards": flat(sp.emission_towards(scene.floor, v)),
-        "emitter_light_sample.radiance": flat(lamp.radiance),
-        "emitter_light_sample.l": flat(lamp.l),
-        "emitter_light_sample.distance": flat(lamp.distance),
-        "emitter_light_sample.dimension": [lamp_rng.dimension],
-        "emission_share.density": flat(above.emitter_density),
-        "emission_share": flat(sp.emission_share(above, up, 0, one(i, "bounce_pdf"))),
-        "emission_share.bounce": flat(sp.emission_share(above, up, 1, one(i, "bounce_pdf"))),
+        **evaluate_emitters(i, scene, s, arrived, rng),
         "furnace_surface": flat(white.albedo.x, white.emissive.x, white.metallic, white.roughness),
         "furnace_surface.unlit": [float(white.unlit)],
         "furnace_surface.layers": flat(la.has_layers(white.layers)),

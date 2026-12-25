@@ -23,8 +23,8 @@ import shader_vectors_clouds
 import shader_vectors_color_lut
 import shader_vectors_contact
 import shader_vectors_debug_view
-import shader_vectors_emitters
 import shader_vectors_denoise
+import shader_vectors_emitters
 import shader_vectors_estimator
 import shader_vectors_fog
 import shader_vectors_gtao

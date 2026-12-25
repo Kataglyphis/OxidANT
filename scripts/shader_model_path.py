@@ -1,5 +1,4 @@
 """The f64 model of punctual_light.slang and path_integrator.slang over path_integrator_test.slang's FloorScene."""
-import math
 from dataclasses import dataclass, replace
 
 import shader_model as sm
