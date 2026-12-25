@@ -97,7 +97,7 @@ pub(crate) fn assert_matches_wgsl(rust: &RustLayout, wgsl: &str, wgsl_struct: &s
 }
 
 /// Pod structs no WGSL struct describes, each with the gate that holds its layout instead.
-const NOT_A_WGSL_STRUCT: [(&str, &str); 8] = [
+const NOT_A_WGSL_STRUCT: [(&str, &str); 10] = [
     (
         "InstanceRaw",
         "vertex attributes, read through its VertexBufferLayout",
