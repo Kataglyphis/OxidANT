@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Tests (2026-12-25, AMD's message changes from call to call)
+
+- `device_request` failed in the rocm image on a host without an AMD card. AMD's plugin prints an uninitialised `GPU=`
+  number, so two calls never gave the same text. The test compares the text before that number.
+
 ### Tests (2026-12-25, the denoiser on Direct3D 12)
 
 - `the_last_views_help_the_next_one` failed the Windows run: the error fell to 0.72 of a fresh start, and the limit was 0.7.
