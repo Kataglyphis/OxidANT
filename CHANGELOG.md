@@ -113,6 +113,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
   one, and `linkRules()` gives the baud rate, the hello interval, the silence that ends a link and Espressif's USB vendor.
   A page needs no copy of them. `esp32-protocol-web.mjs` compares all of it with native.
 
+### Changed (2026-12-25, one shared half for both bridges' diagnostics)
+
+- `bridge_support`'s `bridge_log_records!` maps the log records onto a bridge's own C++ type and brings the tests. Both
+  `diagnostics.rs` files had a copy. The generated C++ is the same, byte for byte.
+
 ### Added (2026-12-24, choose what the model runs on)
 
 - **Each graphics card is a device of its own.** `inference_devices()` lists the plain name for the default card and
