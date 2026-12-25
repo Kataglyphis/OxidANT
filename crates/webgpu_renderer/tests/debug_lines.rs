@@ -425,12 +425,11 @@ fn a_line_is_as_bright_at_any_exposure_and_leaves_nothing_behind() {
     }
 }
 
-/// Half the size, an averaged history and four samples keep the lines; a traced frame has none and is as it was.
+/// Half the size, an averaged history and four samples keep the lines.
 #[test]
-fn every_raster_frame_shows_the_lines_and_a_traced_one_none() {
+fn every_raster_frame_shows_the_lines() {
     let slanted = card(0.5, Mat4::from_rotation_y(45f32.to_radians()));
-    let cards = scene(vec![slanted]);
-    let Some(mut rig) = Rig::new(&cards, head_on(4.0)) else {
+    let Some(mut rig) = Rig::new(&scene(vec![slanted]), head_on(4.0)) else {
         return;
     };
     rig.renderer.debug_view = DebugView::Off;
@@ -456,18 +455,66 @@ fn every_raster_frame_shows_the_lines_and_a_traced_one_none() {
             );
         }
     }
-    rig.renderer.render_scale = scale;
-    rig.renderer.temporal = false;
-    rig.renderer.set_trace_source(Arc::new(cards));
-    let built = rig
-        .renderer
+}
+
+/// The lines lie over the traced picture by the depth its rays found, and the path tracer's mean never holds one.
+#[test]
+fn a_traced_frame_shows_the_lines_whole_before_its_surfaces_and_faint_behind() {
+    let slanted = card(0.5, Mat4::from_rotation_y(45f32.to_radians()));
+    let wall = card(0.5, Mat4::from_translation(Vec3::new(-0.5, 0.0, 1.0)));
+    let cards = scene(vec![slanted, wall]);
+    let Some(mut rig) = Rig::new(&cards, head_on(4.0)) else {
+        return;
+    };
+    let (min, max) = rig.renderer.primitive_world_aabb(0).expect("the card");
+    let renderer = &mut rig.renderer;
+    renderer.debug_view = DebugView::Off;
+    renderer.bloom_strength = 0.0;
+    renderer.dither = false;
+    renderer.fxaa = FxaaMode::Off;
+    renderer.trace_settings.samples_per_pixel = 2;
+    // A mean that stands still, so that two frames differ by their lines alone.
+    renderer.trace_settings.target_samples = 4;
+    renderer.set_trace_source(Arc::new(cards));
+    let built = renderer
         .tracer_mut()
         .finish_build(&rig.gpu, Duration::from_secs(120));
     assert!(built, "{:?}", rig.renderer.trace_status());
-    rig.renderer.render_mode = RenderMode::RayTraced;
-    let traced = rig.lines(&[], RasterPath::Forward);
-    assert_eq!(rig.renderer.drawn_mode(), RenderMode::RayTraced);
-    let with = rig.lines(&LineSet::ALL, RasterPath::Forward);
-    assert_eq!(rig.renderer.debug_line_count(), 0);
-    assert!(with == traced, "a traced frame changed");
+    let edge = |x: f32, z: f32| {
+        let ends = along(Vec3::new(x, -0.4, z), Vec3::new(x, 0.4, z));
+        let pixels = ends.map(|point| rig.pixel_of(point).expect("in the picture"));
+        pixels.collect::<Vec<_>>()
+    };
+    let (free, on_card, hidden) = (edge(max.x, max.z), edge(max.x, min.z), edge(min.x, max.z));
+    let shown_as = |light: [f32; 3]| code(light.map(aces_tonemap));
+    for mode in [RenderMode::RayTraced, RenderMode::PathTraced] {
+        rig.renderer.render_mode = mode;
+        for _ in 0..3 {
+            rig.lines(&[], RasterPath::Forward);
+        }
+        assert_eq!(rig.renderer.drawn_mode(), mode);
+        let plain = rig.lines(&[], RasterPath::Forward);
+        let with = rig.lines(&[LineSet::Boxes], RasterPath::Forward);
+        let closest = |pixel: (u32, u32), light: [f32; 3]| {
+            let shown = near(&with, pixel).into_iter();
+            shown.map(|shown| apart(shown, shown_as(light))).min()
+        };
+        for (pixels, light) in [(&free, MESH), (&on_card, WHITE)] {
+            for &pixel in pixels {
+                let off = closest(pixel, light);
+                assert!(off <= Some(2 * ROUNDING), "{mode:?} at {pixel:?}: {off:?}");
+            }
+        }
+        for &pixel in &hidden {
+            assert!(
+                closest(pixel, MESH) > Some(40),
+                "{mode:?} at {pixel:?}: whole"
+            );
+            let change = near(&with, pixel).into_iter().zip(near(&plain, pixel));
+            let change = change.map(|(with, without)| apart(with, without)).max();
+            assert!(change > Some(4), "{mode:?} at {pixel:?}: {change:?}");
+        }
+        let after = rig.lines(&[], RasterPath::Forward);
+        assert!(after == plain, "{mode:?}: a line is left in the picture");
+    }
 }

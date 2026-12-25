@@ -15,7 +15,7 @@ const BUILD = [
   `./pkg/kataglyphis_webgpu_renderer.js?v=${VERSION}`,
   `./pkg/kataglyphis_webgpu_renderer_bg.wasm?v=${VERSION}`,
 ];
-// The C++ engine's sky, which only BeschleunigerBallett's docs build stages beside the page: kept when it is there.
+// The C++ engine's sky, apart from the build: a site without it must still install.
 const SKY = ['RT', 'LF', 'UP', 'DN', 'FT', 'BK'].map((face) => `./kloofendal_43d_clear_puresky/${face}.png`);
 // Scenes, 25 MB for the Colosseum: cached on their first load, never ahead of it.
 const ON_LOAD = /\.glb$/;

@@ -192,6 +192,14 @@ mod tests {
         assert!(first.starts_with("/app"), "{first:?}");
     }
 
+    #[cfg(not(windows))]
+    #[test]
+    fn a_bundle_s_lib_folder_wins_over_the_chain_prefix() {
+        let s = search(None, Some("/app"), &["/chain"]);
+        let found = s.resolve(|p| !p.starts_with("/app") || p.starts_with("/app/lib"));
+        assert_eq!(found.unwrap(), Path::new("/app/lib").join(DYLIB_NAMES[0]));
+    }
+
     #[test]
     fn never_offers_a_bare_name() {
         let s = search(None, Some("/app"), &["/chain"]);

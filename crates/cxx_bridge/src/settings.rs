@@ -8,7 +8,7 @@ use kataglyphis_render_core::history::History;
 use kataglyphis_render_core::preferences::Preferences;
 use kataglyphis_render_core::{
     atmosphere, clouds, fog, layout_settings, picture_settings, preference_book, shadow_settings,
-    sun, trace_settings,
+    sun, trace_settings, traced_occlusion,
 };
 
 use crate::{guarded, nothing};
@@ -170,6 +170,14 @@ pub mod ffi {
         denoise: bool,
     }
 
+    /// The deferred path's shadows and AO by rays, the C++ engine's alone so far.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    struct TracedOcclusionSettings {
+        shadows: bool,
+        ambient: bool,
+        rays_per_pixel: u32,
+    }
+
     /// The editor's docks in points at a UI scale of 1, `LayoutSettings` field for field.
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     struct LayoutSettings {
@@ -199,6 +207,7 @@ pub mod ffi {
         drawing: DrawSettings,
         render_scale: ScaleSettings,
         trace: TraceSettings,
+        traced_occlusion: TracedOcclusionSettings,
         layout: LayoutSettings,
     }
 
@@ -354,6 +363,8 @@ pub mod ffi {
         fog: FogRanges,
         picture: PictureRanges,
         trace: TraceRanges,
+        /// The rays a pixel casts for each traced share of a frame's light.
+        traced_rays: UintRange,
         layout: LayoutRanges,
     }
 
@@ -580,6 +591,7 @@ fn ranges() -> ffi::SettingRanges {
     ffi::SettingRanges {
         picture: picture_ranges(),
         trace: trace_ranges(),
+        traced_rays: uints(traced_occlusion::RAYS_PER_PIXEL),
         layout: layout_ranges(),
         clouds: ffi::CloudRanges {
             march_steps: ints(clouds::MARCH_STEPS),
@@ -725,6 +737,7 @@ mod tests {
             focus_distance: range(0.1, 100.0),
         };
         assert_eq!(ranges.trace, trace);
+        assert_eq!(ranges.traced_rays, count(1, 8));
         let layout = ffi::LayoutRanges {
             min_scene_width: 180.0,
             min_inspector_width: 260.0,
@@ -815,6 +828,8 @@ mod tests {
         settings.trace.max_bounces = 3;
         settings.trace.sample_sky = false;
         settings.trace.sample_emitters = false;
+        settings.traced_occlusion.ambient = true;
+        settings.traced_occlusion.rays_per_pixel = 4;
         settings.layout.show_profiler = false;
         settings
     }

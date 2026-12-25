@@ -270,6 +270,59 @@ fn a_lamp_with_a_doubled_back_is_as_bright_as_a_bounce_finds_it() {
     assert_one_mean("a doubled lamp beside a single one", &frames, 0.03);
 }
 
+/// `material` as glass that covers `alpha` of what lies behind it.
+fn glass(material: CpuMaterial, alpha: f32) -> CpuMaterial {
+    CpuMaterial {
+        base_color: [1.0, 1.0, 1.0, alpha],
+        alpha_mode: AlphaMode::Blend,
+        ..material
+    }
+}
+
+/// A shadow ray must pass glass as often as a bounce does, or one half of the estimate is missing behind it.
+#[test]
+fn a_lamp_behind_glass_sends_what_a_bounce_finds() {
+    let pane = [(-3.0, -3.0), (3.0, -3.0), (3.0, 3.0), (-3.0, 3.0)];
+    let material = CpuMaterial {
+        double_sided: true,
+        ..glass(white(0.5), 0.5)
+    };
+    let pane = quad(pane.map(|(x, y)| Vec3::new(x, y, 0.5)), material);
+    let lamp = placed(lamp(1.2, GLOW), Mat4::from_translation(ASIDE));
+    let Some(mut rig) = lit_card(white(0.5), vec![pane, lamp]) else {
+        return;
+    };
+    let frames = with_and_without_draws(&mut rig, 32);
+    assert_one_mean("a lamp behind glass", &frames, 0.03);
+}
+
+/// A bounce meets a lamp of glass by its alpha, a mirrored one too, and never the back of one with one side.
+#[test]
+fn a_lamp_of_glass_sends_what_a_bounce_finds() {
+    let of_glass = |glow: f32, transform: Mat4| {
+        let mut lamp = placed(lamp(0.9, GLOW.map(|c| c * glow)), transform);
+        lamp.material = glass(lamp.material, 0.4);
+        lamp
+    };
+    let at = |x: f32, y: f32| Mat4::from_translation(Vec3::new(x, y, 1.0));
+    let lamps = vec![
+        of_glass(1.0, at(1.3, 0.1)),
+        of_glass(
+            1.0,
+            at(-1.3, 0.1) * Mat4::from_scale(Vec3::new(-1.0, 1.0, 1.0)),
+        ),
+        of_glass(
+            2.0,
+            at(0.0, 1.4) * Mat4::from_rotation_y(std::f32::consts::PI),
+        ),
+    ];
+    let Some(mut rig) = lit_card(white(0.5), lamps) else {
+        return;
+    };
+    let frames = with_and_without_draws(&mut rig, 32);
+    assert_one_mean("lamps of glass", &frames, 0.03);
+}
+
 /// The draws keep the shares of the file's light, so an edited lamp must not hang on them, nor one that did not glow.
 #[test]
 fn lamps_changed_in_the_editor_send_what_a_bounce_finds() {

@@ -10,7 +10,7 @@ static GST_INIT: OnceLock<Result<(), String>> = OnceLock::new();
 /// The only supported entry point: the plugin variables must be set before `gst::init()`.
 pub fn ensure_gst_initialized() -> anyhow::Result<()> {
     let result = GST_INIT.get_or_init(|| {
-        // Runs before any GStreamer thread exists; frb init calls this before others race.
+        // Other threads run by now. glibc's getenv bears a setenv beside it since 2.41, and no package starts on an older one.
         if let Some(dir) = bundled_plugin_dir() {
             if std::env::var_os("GST_PLUGIN_PATH").is_none() {
                 log::info!(

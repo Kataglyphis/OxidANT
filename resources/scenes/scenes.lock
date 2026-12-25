@@ -1,5 +1,6 @@
-# The scenes the WebGPU viewer opens, never tracked: scripts/linux/fetch-models.sh --scenes (Windows: scripts/windows/Get-Models.ps1 -Scenes)
+# The scenes the WebGPU viewer opens and the web demo's sky, never tracked: scripts/linux/fetch-models.sh --scenes (Windows: scripts/windows/Get-Models.ps1 -Scenes)
 # unpacks each into resources/scenes/<name>/ and checks its SHA-256. Built and released by https://github.com/Kataglyphis/AssetANT.
 # sha256                                                            file                   url
 172fed54c2865711c59b5abe2622aa6db9dc2429ae03b58e71ff7ca1ca33c6fa  Colosseum-gltf.tar.xz  https://github.com/Kataglyphis/AssetANT/releases/download/Colosseum-gltf-v1/Colosseum-gltf.tar.xz
 75f12d4437e3a94e1293766cc96e5285422476892f146abf2b62c99104515b55  Colosseum-web.tar.xz   https://github.com/Kataglyphis/AssetANT/releases/download/Colosseum-web-v2/Colosseum-web.tar.xz
+e2e67e18b0f2e25d298c4edd1b10d75a145d65747853c3bdbd4fc3eee85f844e  kloofendal_43d_clear_puresky.tar.xz  https://github.com/Kataglyphis/AssetANT/releases/download/kloofendal_43d_clear_puresky-v1/kloofendal_43d_clear_puresky.tar.xz

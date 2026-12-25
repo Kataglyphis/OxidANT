@@ -1,5 +1,6 @@
 // Both renderers' path tracer: a scene gives its rays, its sky and its lights, and trace_path walks one path over them.
 
+import blend_chance;
 import constants;
 import denoise;
 import emitters;
@@ -28,6 +29,8 @@ struct TracedSurface
     float4 dielectric;
     float roughness;
     float occlusion;
+    // How much of what lies behind it a BLEND surface covers, 1 for the others. A path meets it that often and never reads it.
+    float coverage;
     bool unlit;
     SurfaceLayers layers;
     // emitter_density of the triangle it lies on: 0 for a surface that does not glow, or that only bounces find.
@@ -42,6 +45,7 @@ struct TracedSegment
     float3 direction;
     float tmax;
     RayCone cone;
+    uint blends; // which blended surfaces it meets, blend_chance.slang's choice
 };
 
 // A light's unshadowed term at a surface, and the shadow ray that decides it.
@@ -50,6 +54,8 @@ struct LightSample
     float3 radiance;
     float3 l;
     float distance;
+    // The blended surfaces that shadow it: all, but for light that bounces find too, which reaches both the same way.
+    uint blends;
 };
 
 // What a renderer gives its path tracer: the C++ engine's over ray queries, OxidANT's over bvh_traverse.
@@ -57,9 +63,9 @@ interface ITracedScene : ISkyTable, IEmitters
 {
     // The closest surface along the segment, its textures as wide as the cone; false when the segment hits nothing.
     bool closest(TracedSegment ray, out TracedSurface s);
-    // Whether nothing lies within `distance` along `l` from the surface, MASK cut-outs alpha-tested.
-    bool visible(TracedSurface s, float3 l, float distance);
-    // A drawn point of a glowing triangle as closest would shade it for `ray`; black where a MASK cuts it out.
+    // Whether nothing that `blends` meets lies within `distance` along `l` from the surface, MASK cut-outs alpha-tested.
+    bool visible(TracedSurface s, float3 l, float distance, uint blends);
+    // A drawn point of a glowing triangle as closest would shade it for `ray`; black where its alpha lets the ray through.
     TracedSurface emitter_surface(TracedSegment ray, EmitterPoint drawn);
     // What a camera ray that hits nothing sees: the drawn sky.
     float3 camera_sky(float3 dir);
@@ -103,6 +109,7 @@ LightSample unlit_sample()
     o.radiance = float3(0.0);
     o.l = float3(0.0, 1.0, 0.0);
     o.distance = 0.0;
+    o.blends = MEETS_EVERY_BLEND;
     return o;
 }
 
@@ -152,7 +159,7 @@ LightSample punctual_sample(TracedSurface s, float3 v, float2 energy, PunctualLi
 // Its term, or nothing when the shadow ray is blocked; a zero term traces no ray.
 float3 shadowed<S : ITracedScene>(S scene, TracedSurface s, LightSample light)
 {
-    return any(light.radiance > 0.0) && scene.visible(s, light.l, light.distance) ? light.radiance : float3(0.0);
+    return any(light.radiance > 0.0) && scene.visible(s, light.l, light.distance, light.blends) ? light.radiance : float3(0.0);
 }
 
 // The lights one pick weighs at most; past it, one drawn light stands for each of this many stretches of the list.
@@ -209,6 +216,7 @@ LightSample sky_light_sample<S : ITracedScene>(S scene, TracedSurface s, float3 
         hit_reflectance(s), energy, s.layers);
     o.l = bounce.direction;
     o.distance = TRACE_TMAX;
+    o.blends = blend_choice(rng, 1u);
     if (bounce.pdf <= 0.0 || sky.pdf <= 0.0)
         return o;
     // f n.l over the table's density: the bounce's weight has its own density in it.
@@ -254,6 +262,9 @@ LightSample emitter_light_sample<S : ITracedScene>(S scene, TracedSurface s, Tra
     ray.direction = bounce.direction;
     // As wide as the bounce that this draw stands in for, so both read one lamp.
     ray.cone = bounced_cone(arrived.cone, distance(arrived.origin, s.position), bounce.pdf);
+    // Glass before the lamp and a lamp of glass let it through as often as they do a bounce.
+    ray.blends = blend_choice(rng, 2u);
+    o.blends = ray.blends;
     o.l = bounce.direction;
     o.distance = ray.tmax * TRACE_LIGHT_SPAN;
     float pdf = emitter_pdf(drawn.density, drawn.normal, o.l, ray.tmax);
@@ -403,6 +414,7 @@ PathDepth no_depth()
     d.ray.tmax = 0.0;
     d.ray.cone.width = 0.0;
     d.ray.cone.spread = 0.0;
+    d.ray.blends = MEETS_MOST_BLENDS;
     d.hit = false;
     d.position = float3(0.0);
     d.albedo = float3(1.0);
@@ -424,6 +436,8 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
     {
         if (!probing && !russian_roulette_survives(bounce, throughput, rng))
             break;
+        if (!probing)
+            ray.blends = blend_choice(rng, 0u);
         TracedSurface s;
         bool hit = scene.closest(ray, s);
         if (probing)

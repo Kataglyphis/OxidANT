@@ -87,7 +87,7 @@ struct FloorScene : ITracedScene
         s.position = found ? ray.origin + ray.direction * t : float3(0.0);
         return found;
     }
-    bool visible(TracedSurface s, float3 l, float distance)
+    bool visible(TracedSurface s, float3 l, float distance, uint blends)
     {
         return l.x < 0.5;
     }
@@ -199,6 +199,7 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     TracedSegment camera;
     camera.cone.width = 0.25;
     camera.cone.spread = 0.125;
+    camera.blends = 0u;
     camera.origin = inputs.f32x3();
     camera.tmin = 0.0;
     camera.direction = inputs.f32x3();
@@ -303,7 +304,7 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(lamp.l);
     outputs.put(lamp.distance);
     outputs.put(lamp_rng.dimension);
-    TracedSegment up = { s.position, 0.0, float3(0.0, 1.0, 0.0), TRACE_TMAX, camera.cone };
+    TracedSegment up = { s.position, 0.0, float3(0.0, 1.0, 0.0), TRACE_TMAX, camera.cone, camera.blends };
     TracedSurface above;
     bool lit_above = scene.closest(up, above);
     outputs.put(lit_above ? above.emitter_density : 0.0);

@@ -1,3 +1,4 @@
+import blend_chance;
 import bvh_traverse;
 import ray_cone;
 
@@ -28,6 +29,7 @@ TraceRay debug_ray(uint index)
     ray.tmin = a.w;
     ray.direction = b.xyz;
     ray.tmax = b.w;
+    ray.blends = MEETS_EVERY_BLEND;
     return ray;
 }
 

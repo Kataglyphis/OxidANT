@@ -1,6 +1,7 @@
 // What the ray- and path-traced kernels share: their bindings, the camera's rays, a hit's material as the forward pass reads it, and the sky.
 
 import ambient;
+import blend_chance;
 import bvh_traverse;
 import camera_ray;
 import cloud_shadow;
@@ -99,6 +100,7 @@ TraceRay pixel_ray(float2 pixel)
     ray.tmin = 0.0;
     ray.direction = camera.direction;
     ray.tmax = camera.length;
+    ray.blends = MEETS_EVERY_BLEND;
     return ray;
 }
 
@@ -131,6 +133,7 @@ TracedSurface shade_hit(TraceRay ray, TraceHit hit, RayCone cone)
     o.dielectric = m.dielectric;
     o.roughness = material_roughness(m.roughness, mr.g);
     o.occlusion = material_occlusion(m.occlusion_strength, occlusion.r);
+    o.coverage = int(m.flags & ALPHA_MODE_MASK) == ALPHA_BLEND ? saturate(m.base_color.a * base.a * s.color.a) : 1.0;
     o.unlit = (m.flags & MATERIAL_UNLIT) != 0u;
     o.layers = material_layers(m.lobes, m.sheen, s.normal, s.tangent, s.front_face);
     o.emitter_density = 0.0;
@@ -221,6 +224,7 @@ TraceRay trace_ray(TracedSegment segment)
     ray.tmin = segment.tmin;
     ray.direction = segment.direction;
     ray.tmax = segment.tmax;
+    ray.blends = segment.blends;
     return ray;
 }
 
@@ -239,13 +243,14 @@ struct TracerScene : ITracedScene
         return found;
     }
     [ForceInline]
-    bool visible(TracedSurface s, float3 l, float distance)
+    bool visible(TracedSurface s, float3 l, float distance, uint blends)
     {
         TraceRay ray;
         ray.origin = s.position + s.face_normal * TRACE_SURFACE_OFFSET;
         ray.tmin = TRACE_TMIN;
         ray.direction = l;
         ray.tmax = min(distance, TRACE_TMAX);
+        ray.blends = blends;
         return !trace_any(ray);
     }
     TracedSurface emitter_surface(TracedSegment segment, EmitterPoint drawn)
@@ -256,7 +261,10 @@ struct TracerScene : ITracedScene
         hit.triangle = drawn.triangle;
         hit.barycentrics = drawn.barycentrics;
         TracedSurface s = shade_hit(trace_ray(segment), hit, segment.cone);
-        if (hit_masked_out(tracerTriangles[drawn.triangle], drawn.barycentrics))
+        // A mirrored instance turns the world's winding, not its mesh's.
+        bool mirrored = (load_instance(drawn.instance).flags & INSTANCE_MIRRORED) != 0u;
+        BvhCandidate at = { drawn.instance, drawn.triangle, drawn.barycentrics, (dot(drawn.normal, segment.direction) < 0.0) != mirrored };
+        if (alpha_lets_through(at, segment.blends))
             s.emissive = float3(0.0);
         return s;
     }

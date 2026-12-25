@@ -17,8 +17,7 @@ impl RendererSettings {
             light_dir_ambient,
             light_color_intensity,
             sun_angular_size,
-            // No control sets it.
-            ibl_intensity: _,
+            ibl_intensity: _, // No control sets it.
             sky_visibility,
             bloom_strength,
             tonemapper,
@@ -36,9 +35,9 @@ impl RendererSettings {
             skybox_enabled,
             atmosphere,
             fog,
-            // The scene's.
-            model_transform: _,
+            model_transform: _, // The scene's, as the next two.
             playback: _,
+            scene_edits: _,
             raster_path,
             // The moment's, as the mode and the restart below.
             debug_view: _,
@@ -88,6 +87,7 @@ impl RendererSettings {
             },
             render_scale,
             trace,
+            traced_occlusion: kept.traced_occlusion,
             layout,
         }
     }
@@ -107,6 +107,8 @@ impl RendererSettings {
             drawing,
             render_scale,
             trace,
+            // The C++ engine's alone so far.
+            traced_occlusion: _,
             layout: _,
         } = *kept;
         self.light_dir_ambient = sun.light_dir_ambient();
@@ -174,6 +176,7 @@ mod tests {
         let started = RendererSettings::default().preferences(&kept, layout);
         assert_eq!(started, kept);
         kept.drawing.msaa = true;
+        kept.traced_occlusion.shadows = true;
         let saved = RendererSettings::default().preferences(&kept, layout);
         assert_eq!(saved, kept, "the C++ engine's alone, and handed on");
     }
@@ -189,6 +192,7 @@ mod tests {
             ibl_intensity: defaults.ibl_intensity,
             model_transform: defaults.model_transform,
             playback: defaults.playback,
+            scene_edits: defaults.scene_edits,
             debug_view: defaults.debug_view,
             debug_lines: defaults.debug_lines,
             render_mode: defaults.render_mode,

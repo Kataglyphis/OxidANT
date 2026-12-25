@@ -157,6 +157,13 @@ def sample_place(index: int, samples: int) -> Vec:
     return Vec(*(SAMPLES[index & 3] if samples == 4 else (0.0, 0.0)))
 
 
+def pixel_samples(texels: Texels, texel: Sequence[int], exposure: Real) -> tuple[list[Vec], bool]:
+    """What a pixel's samples show, black for those it has not, and whether any differs from the first."""
+    found = [shown(texels.sampled(*texel, index), exposure) for index in range(texels.samples)]
+    apart = any(f.v != g.v for one in found for f, g in zip(one.c, found[0].c, strict=True))
+    return found + [Vec(0.0, 0.0, 0.0)] * (4 - len(found)), apart
+
+
 def reading(texels: Texels, texel: Sequence[int], size: Sequence[int], scene: Sequence[int], center: Sequence[int],
             frame: Frame) -> Vec:
     at, moved = in_scene(texel, size, scene, frame.jitter)
@@ -165,14 +172,13 @@ def reading(texels: Texels, texel: Sequence[int], size: Sequence[int], scene: Se
         for x in range(-1, 2):
             other = [min(max(c + o, 0), s - 1) for c, o, s in zip(center, (x, y), scene, strict=True)]
             ratio = Vec(*(float(p) / float(s) for p, s in zip(size, scene, strict=True)))
-            found = [texels.sampled(*other, index) for index in range(texels.samples)]
-            apart = any(f.v != g.v for one in found for f, g in zip(one.c, found[0].c, strict=True))
+            found, apart = pixel_samples(texels, other, frame.exposure)
             places = texels.samples if apart else 1
             for index in range(places):
                 at_sample = Vec(*(float(o) + 0.5 for o in other)) + sample_place(index, places)
                 off = (at_sample - moved - at) * ratio
                 weight = exp(-FALLOFF * dot(off, off)) / float(places)
-                total = total + shown(found[index], frame.exposure) * weight
+                total = total + found[index] * weight
                 everything = everything + weight
     visit("no sample near the pixel" if everything.v < LEAST else "a sample near the pixel")
     return Vec(*(total / everything).c, rmax(everything, LEAST))

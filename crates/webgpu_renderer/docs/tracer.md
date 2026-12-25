@@ -277,7 +277,8 @@ small lamp lights every sample a little, where a bounce would find it in few. `s
 instance by its light, then a triangle of its mesh, then a point evenly over it. A draw and a bounce count by the power
 heuristic of both densities, as with the sky, and the mean stays what it was. `TracerScene::emitter_surface` shades the
 drawn point as `closest` shades a hit: its texture, its coat, and black where a MASK cuts it out. The drawn ray gets the
-cone of the bounce it stands in for, so both read the texture at one level.
+cone of the bounce it stands in for, so both read the texture at one level. It passes glass by chance as a bounce does,
+the glass of the lamp itself included.
 
 - The tables: `emitters.rs` weighs each triangle once a build, by its emissive factor, the mean of its emissive texels
   and its area. `kataglyphis_assets::emitter_table` makes the cells. Moved instances only get new cells for themselves,

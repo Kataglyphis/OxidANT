@@ -17,6 +17,7 @@ sys.dont_write_bytecode = True
 import shader_model as sm
 import shader_model_lighting as sl
 import shader_vectors_anisotropy
+import shader_vectors_blend_chance
 import shader_vectors_box_cull
 import shader_vectors_bvh
 import shader_vectors_clouds
@@ -680,7 +681,7 @@ MODULES = [
     + shader_vectors_sheen.MODULES + shader_vectors_anisotropy.MODULES + shader_vectors_layers.MODULES \
     + shader_vectors_fog.MODULES + shader_vectors_debug_view.MODULES + shader_vectors_box_cull.MODULES + [shader_vectors_lens.module(camera_ray_cases())] \
     + shader_vectors_bvh.MODULES + shader_vectors_traced_occlusion.MODULES \
-    + shader_vectors_ray_cone.MODULES
+    + shader_vectors_ray_cone.MODULES + shader_vectors_blend_chance.MODULES
 
 
 def main() -> None:

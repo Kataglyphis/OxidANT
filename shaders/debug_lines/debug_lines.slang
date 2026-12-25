@@ -38,3 +38,13 @@ float4 fs_behind(LineVsOut In) : SV_Target
 {
     return float4(In.light, LINE_BEHIND);
 }
+
+// The C++ engine's traced modes keep the depth in a storage image, which no depth test reads.
+[vk::binding(0, 0)] Texture2D<float> tracedDepth;
+
+[shader("fragment")]
+float4 fs_traced(LineVsOut In) : SV_Target
+{
+    bool before = In.position.z >= tracedDepth.Load(int3(int2(In.position.xy), 0));
+    return float4(In.light, before ? 1.0 : LINE_BEHIND);
+}
