@@ -376,92 +376,117 @@ struct Bounce_0
 {
      direction_0 : vec3<f32>,
      weight_0 : vec3<f32>,
+     pdf_0 : f32,
 };
 
-fn sample_bounce_0( n_3 : vec3<f32>,  face_normal_0 : vec3<f32>,  v_3 : vec3<f32>,  albedo_5 : vec3<f32>,  metallic_4 : f32,  roughness_7 : f32,  reflectance_7 : vec4<f32>,  energy_4 : vec2<f32>,  rng_3 : ptr<function, PathRng_0>) -> Bounce_0
+fn bounce_towards_0( direction_1 : vec3<f32>,  n_3 : vec3<f32>,  face_normal_0 : vec3<f32>,  v_3 : vec3<f32>,  albedo_5 : vec3<f32>,  metallic_4 : f32,  roughness_7 : f32,  reflectance_7 : vec4<f32>,  energy_4 : vec2<f32>) -> Bounce_0
 {
-    var _S26 : f32 = max(dot(n_3, v_3), 9.9999997473787516e-05f);
-    var specular_1 : f32 = specular_lobe_probability_0(albedo_5, metallic_4, reflectance_7, _S26);
-    var alpha_2 : f32 = roughness_7 * roughness_7;
-    var t_2 : vec3<f32>;
-    var b_1 : vec3<f32>;
-    orthonormal_basis_0(n_3, &(t_2), &(b_1));
-    var _S27 : vec2<f32> = rng_next_pair_0(&((*rng_3)));
-    var u_1 : vec2<f32> = _S27;
-    var glossy_0 : bool = ((_S27.x) < specular_1);
-    var _S28 : f32;
-    if(glossy_0)
+    var o_0 : Bounce_0;
+    var _S26 : vec3<f32> = normalize(direction_1);
+    o_0.direction_0 = _S26;
+    o_0.weight_0 = vec3<f32>(0.0f);
+    o_0.pdf_0 = 0.0f;
+    var n_dot_l_2 : f32 = dot(n_3, _S26);
+    var _S27 : bool;
+    if((n_dot_l_2 <= 0.0f))
     {
-        _S28 = u_1.x / specular_1;
+        _S27 = true;
     }
     else
     {
-        _S28 = (u_1.x - specular_1) / (1.0f - specular_1);
+        _S27 = ((dot(face_normal_0, o_0.direction_0)) <= 0.0f);
     }
-    u_1[i32(0)] = _S28;
-    var direction_1 : vec3<f32>;
+    if(_S27)
+    {
+        return o_0;
+    }
+    var _S28 : f32 = max(dot(n_3, v_3), 9.9999997473787516e-05f);
+    var specular_1 : f32 = specular_lobe_probability_0(albedo_5, metallic_4, reflectance_7, _S28);
+    var _S29 : f32 = specular_1 * ggx_visible_normal_pdf_0(_S28, max(dot(n_3, normalize(v_3 + o_0.direction_0)), 0.0f), roughness_7 * roughness_7) + (1.0f - specular_1) * n_dot_l_2 / 3.1415927410125732f;
+    o_0.pdf_0 = _S29;
+    o_0.weight_0 = brdf_sampled_0(n_3, v_3, o_0.direction_0, albedo_5, metallic_4, roughness_7, reflectance_7, energy_4) / vec3<f32>(max(_S29, 9.99999997475242708e-07f));
+    return o_0;
+}
+
+fn sample_bounce_0( n_4 : vec3<f32>,  face_normal_1 : vec3<f32>,  v_4 : vec3<f32>,  albedo_6 : vec3<f32>,  metallic_5 : f32,  roughness_8 : f32,  reflectance_8 : vec4<f32>,  energy_5 : vec2<f32>,  rng_3 : ptr<function, PathRng_0>) -> Bounce_0
+{
+    var specular_2 : f32 = specular_lobe_probability_0(albedo_6, metallic_5, reflectance_8, max(dot(n_4, v_4), 9.9999997473787516e-05f));
+    var alpha_2 : f32 = roughness_8 * roughness_8;
+    var t_2 : vec3<f32>;
+    var b_1 : vec3<f32>;
+    orthonormal_basis_0(n_4, &(t_2), &(b_1));
+    var _S30 : vec2<f32> = rng_next_pair_0(&((*rng_3)));
+    var u_1 : vec2<f32> = _S30;
+    var glossy_0 : bool = ((_S30.x) < specular_2);
+    var _S31 : f32;
     if(glossy_0)
     {
-        var h_1 : vec3<f32> = sample_ggx_visible_normal_0(vec3<f32>(dot(v_3, t_2), dot(v_3, b_1), dot(v_3, n_3)), alpha_2, u_1);
-        direction_1 = reflect(- v_3, vec3<f32>(h_1.x) * t_2 + vec3<f32>(h_1.y) * b_1 + vec3<f32>(h_1.z) * n_3);
+        _S31 = u_1.x / specular_2;
+    }
+    else
+    {
+        _S31 = (u_1.x - specular_2) / (1.0f - specular_2);
+    }
+    u_1[i32(0)] = _S31;
+    var direction_2 : vec3<f32>;
+    if(glossy_0)
+    {
+        var h_1 : vec3<f32> = sample_ggx_visible_normal_0(vec3<f32>(dot(v_4, t_2), dot(v_4, b_1), dot(v_4, n_4)), alpha_2, u_1);
+        direction_2 = reflect(- v_4, vec3<f32>(h_1.x) * t_2 + vec3<f32>(h_1.y) * b_1 + vec3<f32>(h_1.z) * n_4);
     }
     else
     {
         var theta_0 : f32 = 6.2831854820251465f * u_1.x;
         var z_1 : f32 = 2.0f * u_1.y - 1.0f;
         var r_1 : f32 = sqrt(max(1.0f - z_1 * z_1, 0.0f));
-        var direction_2 : vec3<f32> = n_3 + vec3<f32>(r_1 * cos(theta_0), r_1 * sin(theta_0), z_1);
-        if(((dot(direction_2, direction_2)) < 9.99999993922529029e-09f))
+        var direction_3 : vec3<f32> = n_4 + vec3<f32>(r_1 * cos(theta_0), r_1 * sin(theta_0), z_1);
+        if(((dot(direction_3, direction_3)) < 9.99999993922529029e-09f))
         {
-            direction_1 = n_3;
+            direction_2 = n_4;
         }
         else
         {
-            direction_1 = direction_2;
+            direction_2 = direction_3;
         }
     }
-    var o_0 : Bounce_0;
-    var _S29 : vec3<f32> = normalize(direction_1);
-    o_0.direction_0 = _S29;
-    o_0.weight_0 = vec3<f32>(0.0f);
-    var n_dot_l_2 : f32 = dot(n_3, _S29);
-    var _S30 : bool;
-    if((n_dot_l_2 <= 0.0f))
+    return bounce_towards_0(direction_2, n_4, face_normal_1, v_4, albedo_6, metallic_5, roughness_8, reflectance_8, energy_5);
+}
+
+fn power_heuristic_0( pdf_1 : f32,  other_0 : f32) -> f32
+{
+    var _S32 : f32;
+    if((other_0 > 0.0f))
     {
-        _S30 = true;
+        var _S33 : f32 = pdf_1 * pdf_1;
+        _S32 = _S33 / (_S33 + other_0 * other_0);
     }
     else
     {
-        _S30 = ((dot(face_normal_0, o_0.direction_0)) <= 0.0f);
+        _S32 = 1.0f;
     }
-    if(_S30)
-    {
-        return o_0;
-    }
-    o_0.weight_0 = brdf_sampled_0(n_3, v_3, o_0.direction_0, albedo_5, metallic_4, roughness_7, reflectance_7, energy_4) / vec3<f32>(max(specular_1 * ggx_visible_normal_pdf_0(_S26, max(dot(n_3, normalize(v_3 + o_0.direction_0)), 0.0f), alpha_2) + (1.0f - specular_1) * n_dot_l_2 / 3.1415927410125732f, 9.99999997475242708e-07f));
-    return o_0;
+    return _S32;
 }
 
 @compute
 @workgroup_size(1, 1, 1)
 fn path_estimator_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
 {
-    var _S31 : u32 = tid_0.x;
-    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S31);
+    var _S34 : u32 = tid_0.x;
+    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S34);
     var pixel_index_1 : u32 = VectorInputs_u32_0(&(inputs_1));
     var stream_1 : u32 = VectorInputs_u32_0(&(inputs_1));
     var seed_3 : u32 = VectorInputs_u32_0(&(inputs_1));
     var index_4 : u32 = VectorInputs_u32_0(&(inputs_1));
-    var _S32 : u32 = VectorInputs_u32_0(&(inputs_1));
-    var rng_4 : PathRng_0 = PathRng_x24init_0(seed_3, index_4, _S32);
+    var _S35 : u32 = VectorInputs_u32_0(&(inputs_1));
+    var rng_4 : PathRng_0 = PathRng_x24init_0(seed_3, index_4, _S35);
     var bounce_1 : u32 = VectorInputs_u32_0(&(inputs_1));
     var throughput_1 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    var n_4 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    var face_normal_1 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    var v_4 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    var albedo_6 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
-    var metallic_5 : f32 = VectorInputs_f32_0(&(inputs_1));
-    var roughness_8 : f32 = VectorInputs_f32_0(&(inputs_1));
+    var n_5 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    var face_normal_2 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    var v_5 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    var albedo_7 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    var metallic_6 : f32 = VectorInputs_f32_0(&(inputs_1));
+    var roughness_9 : f32 = VectorInputs_f32_0(&(inputs_1));
     var f0_0 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var dielectric_1 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_1));
     var local_v_0 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
@@ -469,7 +494,9 @@ fn path_estimator_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var u_2 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_1));
     var n_dot_v_6 : f32 = VectorInputs_f32_0(&(inputs_1));
     var n_dot_h_3 : f32 = VectorInputs_f32_0(&(inputs_1));
-    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S31);
+    var pdfs_0 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_1));
+    var towards_0 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S34);
     VectorOutputs_put_0(&(outputs_1), mix_bits_0(pixel_index_1));
     VectorOutputs_put_0(&(outputs_1), owen_scramble_0(index_4, seed_3));
     VectorOutputs_put_0(&(outputs_1), sobol_second_0(index_4));
@@ -482,37 +509,45 @@ fn path_estimator_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     VectorOutputs_put_1(&(outputs_1), drawn_0);
     VectorOutputs_put_0(&(outputs_1), drawn_rng_0.dimension_0);
     var pair_rng_0 : PathRng_0 = rng_4;
-    var _S33 : vec2<f32> = rng_next_pair_0(&(pair_rng_0));
-    VectorOutputs_put_2(&(outputs_1), _S33);
+    var _S36 : vec2<f32> = rng_next_pair_0(&(pair_rng_0));
+    VectorOutputs_put_2(&(outputs_1), _S36);
     VectorOutputs_put_0(&(outputs_1), pair_rng_0.dimension_0);
     var roulette_rng_0 : PathRng_0 = rng_4;
     var kept_0 : vec3<f32> = throughput_1;
     var alive_0 : bool = russian_roulette_survives_0(bounce_1, &(kept_0), &(roulette_rng_0));
-    var _S34 : u32;
+    var _S37 : u32;
     if(alive_0)
     {
-        _S34 = u32(1);
+        _S37 = u32(1);
     }
     else
     {
-        _S34 = u32(0);
+        _S37 = u32(0);
     }
-    VectorOutputs_put_0(&(outputs_1), _S34);
+    VectorOutputs_put_0(&(outputs_1), _S37);
     VectorOutputs_put_3(&(outputs_1), kept_0);
     VectorOutputs_put_0(&(outputs_1), roulette_rng_0.dimension_0);
     var t_3 : vec3<f32>;
     var b_2 : vec3<f32>;
-    orthonormal_basis_0(n_4, &(t_3), &(b_2));
+    orthonormal_basis_0(n_5, &(t_3), &(b_2));
     VectorOutputs_put_3(&(outputs_1), t_3);
     VectorOutputs_put_3(&(outputs_1), b_2);
     VectorOutputs_put_3(&(outputs_1), sample_ggx_visible_normal_0(local_v_0, alpha_3, u_2));
     VectorOutputs_put_1(&(outputs_1), ggx_visible_normal_pdf_0(n_dot_v_6, n_dot_h_3, alpha_3));
-    VectorOutputs_put_1(&(outputs_1), specular_lobe_probability_0(albedo_6, metallic_5, vec4<f32>(f0_0, dielectric_1.w), n_dot_v_6));
+    VectorOutputs_put_1(&(outputs_1), specular_lobe_probability_0(albedo_7, metallic_6, vec4<f32>(f0_0, dielectric_1.w), n_dot_v_6));
     var bounce_rng_0 : PathRng_0 = rng_4;
-    var next_0 : Bounce_0 = sample_bounce_0(n_4, face_normal_1, v_4, albedo_6, metallic_5, roughness_8, surface_reflectance_0(albedo_6, metallic_5, dielectric_1), ggx_energy_0(dot(n_4, v_4), roughness_8), &(bounce_rng_0));
+    var reflectance_9 : vec4<f32> = surface_reflectance_0(albedo_7, metallic_6, dielectric_1);
+    var energy_6 : vec2<f32> = ggx_energy_0(dot(n_5, v_5), roughness_9);
+    var next_0 : Bounce_0 = sample_bounce_0(n_5, face_normal_2, v_5, albedo_7, metallic_6, roughness_9, reflectance_9, energy_6, &(bounce_rng_0));
     VectorOutputs_put_3(&(outputs_1), next_0.direction_0);
     VectorOutputs_put_3(&(outputs_1), next_0.weight_0);
+    VectorOutputs_put_1(&(outputs_1), next_0.pdf_0);
     VectorOutputs_put_0(&(outputs_1), bounce_rng_0.dimension_0);
+    VectorOutputs_put_1(&(outputs_1), power_heuristic_0(pdfs_0.x, pdfs_0.y));
+    var given_0 : Bounce_0 = bounce_towards_0(towards_0, n_5, face_normal_2, v_5, albedo_7, metallic_6, roughness_9, reflectance_9, energy_6);
+    VectorOutputs_put_3(&(outputs_1), given_0.direction_0);
+    VectorOutputs_put_3(&(outputs_1), given_0.weight_0);
+    VectorOutputs_put_1(&(outputs_1), given_0.pdf_0);
     return;
 }
 

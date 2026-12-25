@@ -35,12 +35,14 @@ float base_pdf(float3 n, float3 v, float3 h, float roughness, SurfaceLayers laye
 float layered_pdf(float3 n, float3 v, float3 l, float roughness, SurfaceLayers layers, float4 chances)
 {
     float3 h = normalize(v + l);
-    float pdf = chances.y * base_pdf(n, v, h, roughness, layers) + chances.z * max(dot(n, l), 0.0) / PI;
+    // No lobe draws a half vector behind its own normal, and the coat's normal is not the base's.
+    float mirrored = dot(n, h) > 0.0 ? chances.y * base_pdf(n, v, h, roughness, layers) : 0.0;
+    float pdf = mirrored + chances.z * max(dot(n, l), 0.0) / PI;
     if (dot(n, l) > 0.0)
         pdf += chances.w / (2.0 * PI);
-    if (chances.x > 0.0)
+    float3 coat_n = layers.coat_normal;
+    if (chances.x > 0.0 && dot(coat_n, h) > 0.0)
     {
-        float3 coat_n = layers.coat_normal;
         pdf += chances.x * ggx_visible_normal_pdf(max(dot(coat_n, v), 1e-4), max(dot(coat_n, h), 0.0),
             layers.coat_roughness * layers.coat_roughness);
     }
@@ -87,6 +89,25 @@ float3 even_direction(float3 n, float2 u)
     return normalize(across * cos(phi) * t + across * sin(phi) * b + u.y * n);
 }
 
+// bounce_towards over the layers: any lobe could have drawn the direction, so the density is that of all.
+Bounce layered_towards(float3 direction, float3 n, float3 face_normal, float3 v, float3 albedo, float metallic, float roughness,
+    float4 reflectance, float2 energy, SurfaceLayers layers)
+{
+    if (!has_layers(layers))
+        return bounce_towards(direction, n, face_normal, v, albedo, metallic, roughness, reflectance, energy);
+    Bounce o;
+    o.direction = normalize(direction);
+    o.weight = float3(0.0);
+    o.pdf = 0.0;
+    // Past the face normal light would leak through the surface; past both shading normals there is no lobe.
+    if (dot(face_normal, o.direction) <= 0.0 || !layers_face(layers, n, o.direction))
+        return o;
+    float4 chances = layered_chances(albedo, metallic, reflectance, energy, layers);
+    o.pdf = layered_pdf(n, v, o.direction, roughness, layers, chances);
+    o.weight = layered_sampled(n, v, o.direction, albedo, metallic, roughness, reflectance, energy, layers) / max(o.pdf, 1e-6);
+    return o;
+}
+
 // sample_bounce over the layers: one lobe picked, the direction weighed by the density of all.
 Bounce layered_bounce(float3 n, float3 face_normal, float3 v, float3 albedo, float metallic, float roughness,
     float4 reflectance, float2 energy, SurfaceLayers layers, inout PathRng rng)
@@ -96,21 +117,15 @@ Bounce layered_bounce(float3 n, float3 face_normal, float3 v, float3 albedo, flo
     float4 chances = layered_chances(albedo, metallic, reflectance, energy, layers);
     float2 u = rng_next_pair(rng);
     float glossy = chances.x + chances.y;
-    Bounce o;
-    o.weight = float3(0.0);
+    float3 direction;
     if (u.x < chances.x)
-        o.direction = mirrored_direction(layers.coat_normal, v, layers.coat_roughness * layers.coat_roughness,
+        direction = mirrored_direction(layers.coat_normal, v, layers.coat_roughness * layers.coat_roughness,
             float2(u.x / chances.x, u.y));
     else if (u.x < glossy)
-        o.direction = base_direction(n, v, roughness, layers, float2((u.x - chances.x) / chances.y, u.y));
+        direction = base_direction(n, v, roughness, layers, float2((u.x - chances.x) / chances.y, u.y));
     else if (u.x < glossy + chances.z || chances.w <= 0.0)
-        o.direction = scattered_direction(n, float2(saturate((u.x - glossy) / max(chances.z, 1e-6)), u.y));
+        direction = scattered_direction(n, float2(saturate((u.x - glossy) / max(chances.z, 1e-6)), u.y));
     else
-        o.direction = even_direction(n, float2(saturate((u.x - glossy - chances.z) / chances.w), u.y));
-    // Past the face normal light would leak through the surface; past both shading normals there is no lobe.
-    if (dot(face_normal, o.direction) <= 0.0 || !layers_face(layers, n, o.direction))
-        return o;
-    float pdf = layered_pdf(n, v, o.direction, roughness, layers, chances);
-    o.weight = layered_sampled(n, v, o.direction, albedo, metallic, roughness, reflectance, energy, layers) / max(pdf, 1e-6);
-    return o;
+        direction = even_direction(n, float2(saturate((u.x - glossy - chances.z) / chances.w), u.y));
+    return layered_towards(direction, n, face_normal, v, albedo, metallic, roughness, reflectance, energy, layers);
 }

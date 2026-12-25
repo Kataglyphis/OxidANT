@@ -8,6 +8,7 @@ import shader_model_estimator as se
 import shader_model_fog as sf
 import shader_model_layers as la
 import shader_model_shadow as ss
+import shader_model_sky_table as st
 from shader_model import (
     Real,
     Surface,
@@ -114,6 +115,7 @@ class FloorScene:
     sun_t: Real
     sun_tan: Real
     fog: sf.Fog
+    table: st.SkyTable
 
     def closest(self, ray: Segment) -> tuple[bool, TracedSurface]:
         found = False
@@ -133,6 +135,9 @@ class FloorScene:
         """Each light a step further along z and dimmer than the last, so which one a pick takes shows."""
         moved = self.light.position + Vec(0.0, 0.0, 0.5) * float(index)
         return replace(self.light, position=moved, radiance=self.light.radiance / (1.0 + float(index)))
+
+    def bounce_sky(self, origin: Vec, d: Vec) -> Vec:
+        return (d * 0.5 + 0.5) * (0.25 + 0.01 * origin.x)
 
     def furnace_on(self) -> bool:
         return below(0.5, self.furnace.w, "the furnace switch")
@@ -276,8 +281,30 @@ def crossed_fog(scene: FloorScene, ray: Segment, position: Vec | None, bounce: i
     return path_fog(scene, ray.direction, position, rng)
 
 
+def scattering(s: TracedSurface, v: Vec) -> Surface:
+    return Surface(s.normal, v, Vec(*ZERO), s.albedo, s.metallic, s.roughness, hit_reflectance(s))
+
+
+def sky_light_sample(scene: FloorScene, s: TracedSurface, v: Vec, rng: se.PathRng) -> tuple[LightSample, se.PathRng]:
+    o = LightSample(Vec(*ZERO), Vec(0.0, 1.0, 0.0), Real(0.0))
+    if scene.table.edge == 0:
+        return o, rng
+    pick, rng = se.rng_next_pair(rng)
+    within, rng = se.rng_next_pair(rng)
+    drawn, density = st.draw_sky(scene.table, pick, within)
+    layers, energy = la.layers_toward(s.layers, s.normal, v, s.roughness)
+    o.l, weight, pdf = la.layered_towards(scattering(s, v), drawn, s.face_normal, energy, layers)
+    o.distance = Real(TRACE_TMAX)
+    if not pdf.v > 0.0:
+        visit("the drawn sky lies below the surface")
+        return o, rng
+    visit("the drawn sky lights the surface")
+    o.radiance = weight * (pdf / density * se.power_heuristic(density, pdf)) * scene.bounce_sky(s.position, o.l)
+    return o, rng
+
+
 def next_event(scene: FloorScene, s: TracedSurface | None, v: Vec, throughput: Vec, fog: PathFog,
-               rng: se.PathRng) -> tuple[Vec, se.PathRng]:
+               rng: se.PathRng, bounces: bool = True) -> tuple[Vec, se.PathRng]:
     """The lights on `s`, or for None a surface that takes none, and the sun in the fog before it."""
     if scene.furnace_on():
         visit("the furnace has no lights")
@@ -288,6 +315,9 @@ def next_event(scene: FloorScene, s: TracedSurface | None, v: Vec, throughput: V
         sun = sun_light_sample(scene, s, v, to_sun)
         picked, rng = picked_punctual_sample(scene, s, v, rng)
         lit = lit + throughput * shadowed(scene, sun) + throughput * shadowed(scene, picked)
+        if bounces:
+            sky, rng = sky_light_sample(scene, s, v, rng)
+            lit = lit + throughput * shadowed(scene, sky)
     return lit + shadowed(scene, fog.sun), rng
 
 
@@ -296,7 +326,7 @@ def furnace_surface(scene: FloorScene, s: TracedSurface) -> TracedSurface:
                    layers=la.no_layers(), roughness=clamp(scene.furnace.z, sm.MIN_ROUGHNESS, 1.0))
 
 
-def path_miss(scene: FloorScene, origin: Vec, d: Vec, bounce: int) -> Vec:
+def path_miss(scene: FloorScene, origin: Vec, d: Vec, bounce: int, pdf: Real) -> Vec:
     if scene.furnace_on():
         visit("furnace sky")
         return Vec(scene.furnace.x, scene.furnace.x, scene.furnace.x)
@@ -304,7 +334,7 @@ def path_miss(scene: FloorScene, origin: Vec, d: Vec, bounce: int) -> Vec:
         visit("camera sky")
         return d * 0.5 + 0.5
     visit("bounce sky")
-    return (d * 0.5 + 0.5) * (0.25 + 0.01 * origin.x)
+    return scene.bounce_sky(origin, d) * se.power_heuristic(pdf, st.sky_table_pdf(scene.table, d))
 
 
 def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.PathRng,
@@ -313,7 +343,7 @@ def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.Pat
     probing, ray = probe, camera
     depth_hit, depth_position = False, Vec(*ZERO)
     reflected: list[Vec] = []
-    throughput, radiance, bounce = Vec(1.0, 1.0, 1.0), Vec(*ZERO), 0
+    throughput, radiance, bounce, pdf = Vec(1.0, 1.0, 1.0), Vec(*ZERO), 0, Real(0.0)
     while probing or bounce < max_bounces:
         if not probing:
             alive, throughput, rng = se.russian_roulette_survives(bounce, throughput, rng)
@@ -331,7 +361,7 @@ def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.Pat
         if not hit or (s.unlit and not scene.furnace_on()):
             if hit:
                 visit("unlit surface")
-            own = s.albedo if hit else path_miss(scene, ray.origin, ray.direction, bounce)
+            own = s.albedo if hit else path_miss(scene, ray.origin, ray.direction, bounce, pdf)
             lit, rng = next_event(scene, None, v, throughput, fog, rng)
             radiance = radiance + throughput * own + lit
             break
@@ -340,14 +370,12 @@ def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.Pat
         if below(dot(s.normal, v), 1e-4, "the shading normal against the viewer"):
             visit("the face normal shades")
             s = replace(s, normal=s.face_normal)
-        lit, rng = next_event(scene, s, v, throughput, fog, rng)
+        lit, rng = next_event(scene, s, v, throughput, fog, rng, bounce + 1 < max_bounces)
         layers, energy = la.layers_toward(s.layers, s.normal, v, s.roughness)
         mirrored = la.layered_albedo(hit_reflectance(s).xyz, layers)
         reflected.append(sd.albedo(s.albedo * la.layers_transmission(layers), s.metallic, mirrored, fog.left))
         radiance = radiance + throughput * (s.emissive * la.coat_transmission(layers)) + lit
-        direction, weight, rng = la.layered_bounce(
-            Surface(s.normal, v, Vec(*ZERO), s.albedo, s.metallic, s.roughness, hit_reflectance(s)), s.face_normal,
-            energy, layers, rng)
+        direction, weight, pdf, rng = la.layered_bounce(scattering(s, v), s.face_normal, energy, layers, rng)
         if all(c.v == 0.0 for c in weight.c):
             break
         throughput = throughput * weight

@@ -48,6 +48,11 @@ def word(values: Values, name: str) -> int:
     return int(values[name][0])
 
 
+def surface(i: Values, l: str = "l") -> sm.Surface:
+    return sm.Surface(sm.vec3(i["n"]), sm.vec3(i["v"]), sm.vec3(i.get(l, [0.0, 0.0, 1.0])), sm.vec3(i["albedo"]),
+                   one(i, "metallic"), one(i, "roughness"), sm.Vec(*i["f0"], *i.get("f90", [1.0])))
+
+
 def unit(*c: float) -> list[float]:
     length = math.sqrt(sum(x * x for x in c))
     return [x / length for x in c]

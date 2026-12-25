@@ -775,6 +775,15 @@
       ]
     },
     {
+      "_comment": "The layered bounce and the sky table together in a uniform sky, for tests/layered_furnace.rs.",
+      "file": "tests/layered_furnace.slang",
+      "entry": "cs_layered_furnace",
+      "stage": "compute",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/layered_bounce_test.slang",
       "entry": "layered_bounce_test_main",
       "stage": "compute",
@@ -831,6 +840,15 @@
     {
       "file": "tests/thin_lens_test.slang",
       "entry": "thin_lens_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/sky_table_test.slang",
+      "entry": "sky_table_test_main",
       "stage": "compute",
       "targets": [
         "spirv",
@@ -1264,6 +1282,11 @@
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {
+      "src": "tests/layered_furnace.slang",
+      "out": "layered_furnace.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
       "src": "tests/layered_bounce_test.slang",
       "out": "layered_bounce_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
@@ -1296,6 +1319,11 @@
     {
       "src": "tests/thin_lens_test.slang",
       "out": "thin_lens_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/sky_table_test.slang",
+      "out": "sky_table_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

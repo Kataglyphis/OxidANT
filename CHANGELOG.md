@@ -13,6 +13,19 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, the path tracer samples the sky)
+
+- **A small bright part of the sky no longer speckles the path tracer's picture.** Every surface now asks the sky for
+  light where it outshines three times its mean, from an alias table over a cube map (`kataglyphis_assets::sky_table`,
+  the shared `sky_table.slang`), and shares it with the bounces by the power heuristic. The mean stays the same, and an
+  even sky's picture does to the bit. The Sun is in no table, as it already has its own shadow ray. PATH TRACING has
+  "Sample the sky" (`TraceSettings::sample_sky`), on by default. `ITracedScene` has three new members; an edge of 0 is a
+  scene without a table.
+- A coat, a sheen and a stretched metal take the table's light through every lobe: `layered_towards` gives the light and
+  the density for any direction, and `layered_bounce` uses it too.
+- **Fixed: a rough coat over a normal map was slightly too dark in the path tracer**, by half a percent in the case
+  measured. Its density counted directions that no lobe draws.
+
 ### Changed (2026-12-25, sharper edges from a smaller forward scene)
 
 - **Below a render scale of 1 a still picture's edges are as smooth in the forward path as in the deferred one.** Where an

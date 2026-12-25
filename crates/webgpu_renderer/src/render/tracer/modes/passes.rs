@@ -39,7 +39,7 @@ pub struct TraceFrameUniforms {
     /// The punctual light count, 1 when an environment is bound, the prefiltered map's top mip, `sky.slang`'s mode.
     pub lights: [u32; 4],
     /// x: the photo sky's yaw about up, which turns its cube and its baked light, as in the raster passes; y: the tangent
-    /// of the sun's angular radius, 0 for a hard sun.
+    /// of the sun's angular radius, 0 for a hard sun; z: [`TraceLights::sky_table`]'s cells a side, 0 for none.
     pub sky_turn: [f32; 4],
     /// rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground.
     pub sky_ground: [f32; 4],
@@ -107,6 +107,8 @@ pub struct TraceLights<'a> {
     pub fog_volume: &'a wgpu::TextureView,
     /// How much sky each place sees, or a texel the uniforms' empty grid keeps unread.
     pub sky_visibility: &'a wgpu::TextureView,
+    /// The cells the path tracer draws the sky by, or a 1x1 stand-in while there are none.
+    pub sky_table: &'a wgpu::TextureView,
 }
 
 /// One traced frame's kernel: what it traces and how.
@@ -450,6 +452,7 @@ impl TracedPasses {
                 buffer_entry(7, wgpu::BindingResource::TextureView(lights.sky_view)),
                 buffer_entry(8, wgpu::BindingResource::TextureView(lights.fog_volume)),
                 buffer_entry(9, wgpu::BindingResource::TextureView(lights.sky_visibility)),
+                buffer_entry(10, wgpu::BindingResource::TextureView(lights.sky_table)),
             ],
         })
     }
@@ -598,7 +601,7 @@ fn buffer_entry(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::Bind
 }
 
 /// The punctual lights (read-only storage), the sky pass's cube, the IBL maps with their clamping sampler, which reads that
-/// cube too, and the cloud-shadow map, unfilterable as r32float is.
+/// cube too, and the 32-bit float tables, unfilterable: the cloud shadow, the computed sky and the sky's cells.
 fn create_lights_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let compute = wgpu::ShaderStages::COMPUTE;
     let texture = |binding: u32, dimension: wgpu::TextureViewDimension| {
@@ -623,6 +626,7 @@ fn create_lights_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             bind_layout::texture_2d(7, compute, false),
             texture(8, wgpu::TextureViewDimension::D3),
             texture(9, wgpu::TextureViewDimension::D3),
+            bind_layout::texture_2d(10, compute, false),
         ],
     })
 }

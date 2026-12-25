@@ -43,5 +43,10 @@ void layered_bounce_test_main(uint3 tid : SV_DispatchThreadID)
     Bounce next = layered_bounce(n, face_normal, v, albedo, metallic, roughness, reflectance, energy, layers, rng);
     outputs.put(next.direction);
     outputs.put(next.weight);
+    outputs.put(next.pdf);
     outputs.put(rng.dimension);
+    Bounce given = layered_towards(l * 2.0, n, face_normal, v, albedo, metallic, roughness, reflectance, energy, layers);
+    outputs.put(given.direction);
+    outputs.put(given.weight);
+    outputs.put(given.pdf);
 }
