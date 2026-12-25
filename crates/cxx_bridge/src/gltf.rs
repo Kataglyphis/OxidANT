@@ -546,17 +546,13 @@ impl SkyOccluders {
                     place: None,
                 })
             },
-            |_| {
-                Box::new(SkyVisibilityBake {
-                    job: None,
-                    place: None,
-                })
-            },
+            nothing,
         )
     }
 }
 
-/// A bake the engine polls, then where its grid lies.
+/// A bake the engine polls, then where its grid lies; the default is one that ended without a grid.
+#[derive(Default)]
 pub struct SkyVisibilityBake {
     job: Option<SkyVisibilityJob>,
     place: Option<SkyVisibilityPlace>,
@@ -1000,6 +996,12 @@ mod tests {
 
     use super::*;
     use crate::diagnostics::{ffi::LogLevel, take_log_records};
+
+    #[test]
+    fn a_bake_that_could_not_start_is_done_and_has_no_grid() {
+        let baked = nothing::<Box<SkyVisibilityBake>>(String::new()).poll();
+        assert!(baked.done && baked.texels.is_empty());
+    }
 
     #[test]
     fn the_load_lines_are_render_cores() {
