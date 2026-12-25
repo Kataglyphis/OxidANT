@@ -1345,6 +1345,10 @@ mod tests {
         ]));
         assert_eq!(status.run_age(), None);
         status.run_starts();
+        assert!(
+            status.run_started.lock().unwrap().is_some(),
+            "the run's start is kept"
+        );
         assert_eq!(
             health(&status)["ok"],
             true,
@@ -1510,12 +1514,19 @@ mod tests {
         let file = serde_json::json!({
             "last_seen": now - 100,
             "visits": 2,
-            "recent": [{"arrived": now - 200, "stayed_s": 60}, {"arrived": old, "stayed_s": 5}],
+            "recent": [
+                {"arrived": now - 200, "stayed_s": 60},
+                {"arrived": now - 29 * 86_400, "stayed_s": 7},
+                {"arrived": old, "stayed_s": 5},
+            ],
         });
         std::fs::write(dir.path().join(VISITS_FILE), file.to_string()).unwrap();
         let status = Status::new("Cam", true, 4, 4).remember_in(dir.path().to_path_buf());
         let json: serde_json::Value = serde_json::from_str(&status.visits_json()).unwrap();
-        assert_eq!(json["visits"], serde_json::json!([[now - 200, 60]]));
+        assert_eq!(
+            json["visits"],
+            serde_json::json!([[now - 200, 60], [now - 29 * 86_400, 7]])
+        );
     }
 
     #[test]
