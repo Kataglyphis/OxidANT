@@ -373,7 +373,9 @@ over the renderer's scene (its closest hit, its shadow rays, its drawn sky and b
 punctual lights and furnace), with `next_event`, `sun_sample` and `punctual_sample` shared with the
 ray tracers. An `ITracedScene` is an `ISkyTable` too. `sky_light_sample` draws a direction from it, and `path_miss`
 weighs what a bounce finds in the sky by what the table could have drawn. A renderer without a table returns 0 from
-`sky_table_edge`. Its paths then draw the numbers and find the light they did before there was one. A `PathDepth` probe takes the loop's first pass, so the clouds' depth ray needs no
+`sky_table_edge`. Its paths then draw the numbers and find the light they did before there was one. It is an `IEmitters` as well:
+`emitter_light_sample` draws a point of a glowing triangle, and `emission_share` weighs what a bounce finds on one. A
+renderer without a table returns 0 from `emitter_instances`. A `PathDepth` probe takes the loop's first pass, so the clouds' depth ray needs no
 traversal of its own. `shaders/common/drawn_sky.slang` is the sky the sky pass draws, per direction, which
 both path tracers' camera misses read.
 
@@ -385,6 +387,12 @@ there. `sky_table_pdf` gives that density for a direction that came from elsewhe
 `kataglyphis_assets::sky_table` builds the cells from what outshines three times the sky's mean, so an even sky has none.
 `alias_table` under it is Vose's method: a NaN, infinite or negative weight counts as zero, and without a weight the
 table is empty.
+
+`shaders/common/emitters.slang` draws a point of a glowing triangle. An `IEmitters` hands out two kinds of cells, one an
+instance and one a triangle, and a triangle's corners in the world. `draw_emitter` returns the point, its normal and its
+density per area, and `emitter_pdf` turns that into one per steradian as a surface sees it. `emitter_density` finds the
+density for a triangle that a ray met: it halves the mesh's cells, which stand in the triangles' order.
+`kataglyphis_assets::emitter_table` builds both kinds on `alias_table`.
 
 `shaders/common/denoise.slang` filters a path tracer's young mean (SVGF, Schied et al. 2017). It works on the light alone:
 `denoise_albedo` divides out what the surface makes of it, so no texture blurs. `denoise_begun` measures how much a
@@ -584,9 +592,8 @@ once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
 `tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `debug_view`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display`, `layered_brdf`, `layered_bounce`, `sheen`, `anisotropy`, `thin_lens`, `box_cull`,
-`bvh_walk`, `traced_occlusion`, `ray_cone` and `sky_table` today. A generic's interface is a kernel's own struct, a
-texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
-end after one bounce, `cloud_shadow`'s a constant noise, `sky_table`'s a formula for each cell, `bvh_walk`'s two stands of three cards, whose reference tests every triangle, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
+`bvh_walk`, `traced_occlusion`, `ray_cone`, `sky_table` and `emitters` today. A generic's interface is a kernel's own struct, a
+texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, some under a lamp, `cloud_shadow`'s a constant noise, `sky_table`'s and `emitters`' a formula for each cell, `bvh_walk`'s two stands of three cards, whose reference tests every triangle, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes
 only what both targets share: the positions, x, each mapping's round trip through its inverse, and its
 distance from `shaders/tests/clip_y.slang`'s own top row per target, so a swapped `__target_switch` branch fails;

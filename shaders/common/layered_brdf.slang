@@ -42,16 +42,21 @@ float3 layered_albedo(float3 below, SurfaceLayers layers)
     return below * layers_transmission(layers) + sheen_albedo(layers) * coat_transmission(layers) + coat_albedo(layers);
 }
 
+// The coat's part of layers_toward, all that coat_transmission needs.
+void coat_toward(inout SurfaceLayers layers, float3 n, float3 v)
+{
+    if (layers.coat <= 0.0)
+        return;
+    // A smooth normal that turns away from the viewer has no lobe to shade, so the shading normal stands in.
+    if (dot(layers.coat_normal, v) < 1e-4)
+        layers.coat_normal = n;
+    layers.coat_energy = ggx_energy(dot(layers.coat_normal, v), layers.coat_roughness);
+}
+
 // Fills in what depends on the viewer, once per shading point; returns the base's energy for the functions below.
 float2 layers_toward(inout SurfaceLayers layers, float3 n, float3 v, float roughness)
 {
-    if (layers.coat > 0.0)
-    {
-        // A smooth normal that turns away from the viewer has no lobe to shade, so the shading normal stands in.
-        if (dot(layers.coat_normal, v) < 1e-4)
-            layers.coat_normal = n;
-        layers.coat_energy = ggx_energy(dot(layers.coat_normal, v), layers.coat_roughness);
-    }
+    coat_toward(layers, n, v);
     if (has_sheen(layers))
         layers.sheen_seen = sheen_energy(dot(n, v), layers.sheen_roughness);
     if (layers.anisotropy > 0.0)

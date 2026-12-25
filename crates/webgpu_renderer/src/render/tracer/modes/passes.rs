@@ -39,7 +39,8 @@ pub struct TraceFrameUniforms {
     /// The punctual light count, 1 when an environment is bound, the prefiltered map's top mip, `sky.slang`'s mode.
     pub lights: [u32; 4],
     /// x: the photo sky's yaw about up, which turns its cube and its baked light, as in the raster passes; y: the tangent
-    /// of the sun's angular radius, 0 for a hard sun; z: [`TraceLights::sky_table`]'s cells a side, 0 for none.
+    /// of the sun's angular radius, 0 for a hard sun; z: [`TraceLights::sky_table`]'s cells a side, 0 for none; w: 1 while
+    /// the path tracer draws the glowing triangles.
     pub sky_turn: [f32; 4],
     /// rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground.
     pub sky_ground: [f32; 4],

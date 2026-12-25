@@ -25,6 +25,7 @@ import shader_vectors_color_lut
 import shader_vectors_contact
 import shader_vectors_debug_view
 import shader_vectors_denoise
+import shader_vectors_emitters
 import shader_vectors_estimator
 import shader_vectors_fog
 import shader_vectors_gtao
@@ -673,6 +674,7 @@ MODULES = [
 ] + shader_vectors_estimator.MODULES + shader_vectors_lighting.MODULES + shader_vectors_path.MODULES + shader_vectors_sun.MODULES + shader_vectors_post.MODULES \
     + shader_vectors_clouds.MODULES + shader_vectors_tiles.MODULES + shader_vectors_pose.MODULES \
     + shader_vectors_gtao.MODULES + shader_vectors_shadow.MODULES + shader_vectors_sky_table.MODULES \
+    + shader_vectors_emitters.MODULES \
     + shader_vectors_sky_view.MODULES \
     + shader_vectors_temporal.MODULES + shader_vectors_specular_aa.MODULES + shader_vectors_contact.MODULES + shader_vectors_color_lut.MODULES \
     + shader_vectors_sky_visibility.MODULES + shader_vectors_denoise.MODULES + shader_vectors_hdr_display.MODULES \

@@ -164,8 +164,9 @@ pub mod ffi {
         clamp_sample: f32,
         lens_radius: f32,
         focus_distance: f32,
-        /// The WebGPU renderer's alone; C++ saves it as it read it.
+        /// The WebGPU renderer's alone, as is the next one; C++ saves both as it read them.
         sample_sky: bool,
+        sample_emitters: bool,
         denoise: bool,
     }
 
@@ -826,6 +827,7 @@ mod tests {
         settings.render_scale.auto_scale = true;
         settings.trace.max_bounces = 3;
         settings.trace.sample_sky = false;
+        settings.trace.sample_emitters = false;
         settings.traced_occlusion.ambient = true;
         settings.traced_occlusion.rays_per_pixel = 4;
         settings.layout.show_profiler = false;

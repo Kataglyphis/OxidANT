@@ -226,7 +226,7 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             |ui| toggle(ui, &mut settings.trace.denoise),
         );
         lens(ui, settings);
-        sky_sampling(ui, settings);
+        light_sampling(ui, settings);
         let mut furnace = settings.trace.furnace.is_some();
         property_row(
             ui,
@@ -251,12 +251,18 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
     });
 }
 
-fn sky_sampling(ui: &mut Ui, settings: &mut RendererSettings) {
+fn light_sampling(ui: &mut Ui, settings: &mut RendererSettings) {
     property_row(
         ui,
         "Sample the sky",
         Some("Light from the bright parts of the sky: the same picture with less noise"),
         |ui| toggle(ui, &mut settings.trace.sample_sky),
+    );
+    property_row(
+        ui,
+        "Sample glowing surfaces",
+        Some("Light from lamps and other glowing surfaces: the same picture with less noise"),
+        |ui| toggle(ui, &mut settings.trace.sample_emitters),
     );
 }
 

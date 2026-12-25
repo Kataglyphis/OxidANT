@@ -58,6 +58,7 @@ def evaluate_path_estimator(i: Values) -> dict[str, list[float]]:
         "bounce_towards.direction": flat(given[0]),
         "bounce_towards.weight": flat(given[1]),
         "bounce_towards.pdf": flat(given[2]),
+        "drawn_index": [se.drawn_index(one(i, "pick"), word(i, "count"))],
     }
 
 
@@ -67,7 +68,7 @@ def path_estimator_cases() -> list[tuple[str, Values]]:
         "n": unit(0.2, 1.0, -0.1), "face_normal": [0.0, 1.0, 0.0], "v": unit(0.0, 1.0, 1.0),
         "albedo": [0.8, 0.2, 0.1], "metallic": [0.5], "roughness": [0.4], "f0": [0.42, 0.12, 0.07],
         "dielectric": [0.04, 0.04, 0.04, 1.0], "local_v": [0.0, 0.6, 0.8], "alpha": [0.16], "u": [0.3, 0.6], "n_dot_v": [0.8], "n_dot_h": [0.95],
-        "pdfs": [0.3, 1.2], "towards": [0.4, 1.5, 0.3],
+        "pdfs": [0.3, 1.2], "towards": [0.4, 1.5, 0.3], "count": [7], "pick": [0.3],
     }
     white = [0.9, 0.9, 0.9]
     rows: list[tuple[str, Values]] = [
@@ -93,6 +94,12 @@ def path_estimator_cases() -> list[tuple[str, Values]]:
                                                          "albedo": white, "rng": [4, 3, 0]}),
         ("a sample no other technique could draw counts whole", {"pdfs": [0.3, 0.0]}),
         ("a sample another technique draws far more densely hardly counts", {"pdfs": [0.02, 90.0]}),
+        ("a tiny light's density, whose square no float holds", {"pdfs": [4.0, 3.0e30]}),
+        ("two densities whose squares no float holds", {"pdfs": [2.0e25, 3.0e25]}),
+        ("two densities whose squares vanish", {"pdfs": [2.0e-25, 3.0e-25]}),
+        ("a uniform number that rounded up to 1 draws the last of the things", {"pick": [1.0]}),
+        ("one thing is always drawn", {"count": [1]}),
+        ("one of many things", {"count": [4096], "pick": [0.70005]}),
         ("a given direction below the surface", {"towards": [0.1, -1.0, 0.2]}),
         ("a given direction in a metal's highlight", {"metallic": [1.0], "rng": [62, 3, 0], "towards": [0.24, 0.5, -0.83]}),
     ]
@@ -113,7 +120,7 @@ def path_estimator_cases() -> list[tuple[str, Values]]:
 MODULES = [
     Module("path_estimator", ports(
         "pixel_index/u32 stream/u32 rng:3/u32 bounce/u32 throughput:3 n:3 face_normal:3 v:3 albedo:3 metallic roughness "
-        "f0:3 dielectric:4 local_v:3 alpha u:2 n_dot_v n_dot_h pdfs:2 towards:3"), [
+        "f0:3 dielectric:4 local_v:3 alpha u:2 n_dot_v n_dot_h pdfs:2 towards:3 count/u32 pick"), [
         out("mix_bits", 1), out("owen_scramble", 1), out("sobol_second", 1), out("path_rng_seed", 3),
         out("rng_next", 1, (1e-7, 1e-6)), out("rng_next.dimension", 1), out("rng_next_pair", 2, (1e-7, 1e-6)),
         out("rng_next_pair.dimension", 1),
@@ -124,7 +131,7 @@ MODULES = [
         out("ggx_visible_normal_pdf", 1, SMOOTH), out("specular_lobe_probability", 1, SMOOTH),
         out("sample_bounce.direction", 3, CHAINED), out("sample_bounce.weight", 3, CHAINED), out("sample_bounce.pdf", 1, CHAINED),
         out("sample_bounce.dimension", 1), out("power_heuristic", 1, SMOOTH), out("bounce_towards.direction", 3, SMOOTH),
-        out("bounce_towards.weight", 3, CHAINED), out("bounce_towards.pdf", 1, CHAINED),
+        out("bounce_towards.weight", 3, CHAINED), out("bounce_towards.pdf", 1, CHAINED), out("drawn_index", 1),
     ], evaluate_path_estimator, path_estimator_cases(), {
         "roulette not yet", "roulette ends the path", "roulette keeps the path", "view along the normal",
         "specular lobe", "diffuse lobe", "the path ends below a surface", "a pair skips a dimension", "no other technique"}),

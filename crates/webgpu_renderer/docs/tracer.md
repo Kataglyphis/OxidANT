@@ -41,7 +41,7 @@ Renderer tab) reports `Building { stage, fraction }` (the stage `Uploading` mean
 `Ready(TraceStats)` or `Failed(why)`; a new source cancels a running build at its next stage
 boundary, and `set_instances` during the build or the upload starts it over. Tests and snapshots
 block with `tracer_mut().finish_build(gpu, timeout)`, which uploads in one go. After the upload
-the tracer keeps the nodes, instances and materials, which a new root or instance count rebuilds
+the tracer keeps the nodes, instances, materials and emitter cells, which a new root or instance count rebuilds
 the top level from, and drops the triangles, positions, packed vertices and texels
 (`TraceScene::release_geometry`): for the full Colosseum about 175 MiB of nodes stay of the about
 480 MiB of arrays. A scene with a deformed mesh keeps them, since a pose re-skins and refits from
@@ -88,11 +88,11 @@ Group 1 (`TRACE_SCENE_GROUP`), compute-visible; a kernel keeps group 0 for itsel
 
 | Binding | WGSL | Content |
 | --- | --- | --- |
-| 0 `tracerRecords` | `array<vec4<f32>>` | Each node's first half (mesh nodes, then top-level ones), instances, materials |
+| 0 `tracerRecords` | `array<vec4<f32>>` | Each node's first half (mesh nodes, then top-level ones), instances, materials, the glowing triangles' cells |
 | 1 `tracerTriangles` | `array<vec4<u32>>` | Three global vertex indices; material in bits 0-23, MASK in bit 31; in leaf order |
 | 2 `tracerPositions` | `array<vec4<f32>>` | Vertex position, xyz |
 | 3 `tracerVertices` | `array<vec4<u32>>` | Oct normal (snorm16 x2), oct tangent (snorm16 x2, bitangent sign in bit 16), UV0 (f32 x2) |
-| 4 `tracerInfo` | uniform | `tlas_root`, `instance_base`, `material_base`, counts, both layer sides |
+| 4 `tracerInfo` | uniform | `tlas_root`, `instance_base`, `material_base`, `emitter_base`, counts, both layer sides |
 | 5, 6 | `texture_2d_array<f32>` | sRGB layers (base colour, emissive) and linear layers (metallic-roughness, normal, occlusion); square, power of two, full mips |
 | 7, 8 | `sampler` | Repeat, linear and nearest |
 | 9 `tracerNodeMax` | `array<vec4<f32>>` | Each node's second half, by node index |
@@ -102,10 +102,12 @@ A node and a packed vertex are 32 bytes, each split into two 16-byte halves in t
 so no binding outgrows 128 MiB before the triangles do ([Limits](#limits)). Records, in float4
 units: a node's first half is 1 (`min.xyz, first`; its `max.xyz, count` sits at the same index of
 `tracerNodeMax`; a leaf has `count > 0` and indexes triangles or one instance, an inner node's
-children are `first` and `first + 1`), so `instance_base` is the node count. An instance is 7: three rows of world-to-object, three of object-to-world,
-then `blas_root, flags (bit 0 mirrored), primitive, mesh`. A material is 14: base colour;
+children are `first` and `first + 1`), so `instance_base` is the node count. An instance is 8: three rows of world-to-object, three of object-to-world,
+then `blas_root, flags (bit 0 mirrored), primitive, mesh` and its emitter cell. An emitter cell is 1
+(`emitters.slang`'s `EmitterCell`). A material is 17: base colour;
 emissive rgb and MASK cutoff (-1 when not MASK); metallic, roughness, occlusion strength,
-normal scale; flags and layers; two `KHR_texture_transform` rows per slot. Material flags:
+normal scale; flags and layers; two `KHR_texture_transform` rows per slot; the dielectric's
+reflectance; two of the layers. Material flags:
 bits 0-1 alpha mode (0 opaque, 1 MASK, 2 BLEND), bit 2 double-sided, bit 3 unlit, bits 4-8
 the slots on TEXCOORD_1, from bit 9 four bits per slot for the U and V wrap (0 repeat,
 1 mirror, 2 clamp). Layers: base | metallic-roughness << 16, normal | emissive << 16,
@@ -265,10 +267,43 @@ The error at 32 samples a pixel, of the card's mean, with that table and without
 | The computed sky, a high Sun | 0.009 | 0.009 |
 
 The last segment of a path has no bounce, so it takes no light from the table either. The sun's, the punctual light's,
-the sky's and the fog's shadow rays leave from the one loop of `next_event`. `forward/sky_table.rs` builds the table for
+the sky's, the glowing triangle's and the fog's shadow rays leave from the one loop of `next_event`. `forward/sky_table.rs` builds the table for
 the first path-traced frame under another sky and rewrites it when the ground's light changes. It is an `Rgba32Float`
 texture at binding 10 of `TRACE_LIGHTS_GROUP`, and `TraceFrame::sky_turn.z` holds its cells a side. 0 means no table:
 with `TraceSettings::sample_sky` off, in the furnace, without ambient light and under an even sky.
+
+**Glowing triangles.** Each of those surfaces also asks one glowing triangle for light, through a fourth shadow ray. So a
+small lamp lights every sample a little, where a bounce would find it in few. `shaders/common/emitters.slang` draws the
+instance by its light, then a triangle of its mesh, then a point evenly over it. A draw and a bounce count by the power
+heuristic of both densities, as with the sky, and the mean stays what it was. `TracerScene::emitter_surface` shades the
+drawn point as `closest` shades a hit: its texture, its coat, and black where a MASK cuts it out. The drawn ray gets the
+cone of the bounce it stands in for, so both read the texture at one level. It passes glass by chance as a bounce does,
+the glass of the lamp itself included.
+
+- The tables: `emitters.rs` weighs each triangle once a build, by its emissive factor, the mean of its emissive texels
+  and its area. `kataglyphis_assets::emitter_table` makes the cells. Moved instances only get new cells for themselves,
+  by their size. A pose does not weigh its triangles again.
+- A cell steers the draws only. The density takes the triangle's area as it lies in the world, and the picture stays
+  right when a weight is out of date.
+- The weights are the file's, whatever the inspector changes. A part that glows by an edit alone has no cell, so only
+  the bounces find it: the right light, with more noise.
+- Without a cell, found by the bounces alone: what lies past the 262144 strongest triangles (4 MiB), a triangle whose
+  texels were all black where they were read, and one that another triangle of its mesh or a second instance lies on
+  corner by corner, as a lamp's doubled back does. A ray meets one of such two and a draw would count both.
+- Two glowing surfaces that overlap without sharing their corners look a little too bright.
+- An unlit material sends no light, as before. `TraceFrame::sky_turn.w` is 0 without a glowing triangle, in the furnace
+  and with `TraceSettings::sample_emitters` ("Sample glowing surfaces") off. The paths then draw the numbers they always
+  did, and the picture is the same to the bit.
+
+How far a pixel strays at 64 samples, on a card a unit away from a lamp a tenth as wide:
+
+| Card | With | Without |
+| --- | --- | --- |
+| A white dielectric | 0.007 | 0.845 |
+| A metal of roughness 0.4 | 0.064 | 0.729 |
+| Under a coat | 0.008 | 0.319 |
+| A cloth | 0.002 | 0.112 |
+| A brushed metal | 0.011 | 0.883 |
 
 **Punctual lights.** Each path-traced segment picks one of the raster's `KHR_lights_punctual` lights
 uniformly, evaluates it as the raster does (`shaders/common/punctual_light.slang`, shared with

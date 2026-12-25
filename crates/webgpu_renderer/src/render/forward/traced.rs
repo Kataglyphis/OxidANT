@@ -18,7 +18,7 @@ use crate::render::tracer::modes::{
     AccumulationBuffer, AccumulationKey, DenoiseFrame, Kernel, TraceDispatch, TraceFrameUniforms,
     TraceLights, TraceResolve, TracedFrame, TracedPasses,
 };
-use crate::render::tracer::{RenderMode, TraceSettings, TraceStatus, Tracer};
+use crate::render::tracer::{RenderMode, TraceScene, TraceSettings, TraceStatus, Tracer};
 use crate::scene::CpuScene;
 
 /// The traced modes' GPU half, built on first use, and the path tracer's running mean.
@@ -372,7 +372,7 @@ impl ForwardRenderer {
                 self.sky_yaw(),
                 self.sun_tan_radius(),
                 self.traced.sky_table.edge() as f32,
-                0.0,
+                f32::from(u8::from(self.draws_emitters(settings))),
             ],
             sky_ground: self.sky_ground().extend(0.0).to_array(),
             cloud_shadow_gate: [
@@ -385,6 +385,13 @@ impl ForwardRenderer {
             fog: view.fog,
             seen: self.sky_visibility_uniforms(),
         }
+    }
+
+    /// Whether this frame's paths draw the scene's glowing triangles; a furnace's surfaces do not glow.
+    fn draws_emitters(&self, settings: TraceSettings) -> bool {
+        settings.sample_emitters
+            && settings.furnace.is_none()
+            && self.tracer.cpu_scene().is_some_and(TraceScene::glows)
     }
 
     /// The raster's ambient scale for the sky's light, so a path is lit as the raster's ambient term is.

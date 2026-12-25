@@ -321,6 +321,7 @@ fn bridged_trace(trace: TraceSettings) -> ffi::TraceSettings {
         lens_radius: trace.lens_radius,
         focus_distance: trace.focus_distance,
         sample_sky: trace.sample_sky,
+        sample_emitters: trace.sample_emitters,
         denoise: trace.denoise,
     }
 }
@@ -334,6 +335,7 @@ fn core_trace(trace: ffi::TraceSettings) -> TraceSettings {
         lens_radius: trace.lens_radius,
         focus_distance: trace.focus_distance,
         sample_sky: trace.sample_sky,
+        sample_emitters: trace.sample_emitters,
         denoise: trace.denoise,
         furnace: None,
     }

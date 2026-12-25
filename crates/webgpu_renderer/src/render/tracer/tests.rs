@@ -1,6 +1,7 @@
 //! The tracer against brute force and against the GPU, over generated scenes and the glTF test assets.
 
 mod cpu;
+mod emitters;
 mod gpu;
 mod scenes;
 

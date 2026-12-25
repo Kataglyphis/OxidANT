@@ -1,3 +1,4 @@
+import path_estimator;
 import photo_sky;
 
 // The sky's light as a table both path tracers draw directions from: an alias table over a cube map's texels.
@@ -93,8 +94,7 @@ float sky_table_pdf<T : ISkyTable>(T table, float3 dir)
 SkyDraw draw_sky<T : ISkyTable>(T table, float2 pick, float2 within)
 {
     uint edge = table.sky_table_edge();
-    uint cells = 6u * edge * edge;
-    uint index = min(uint(pick.x * float(cells)), cells - 1u);
+    uint index = drawn_index(pick.x, 6u * edge * edge);
     float4 cell = table.sky_table_cell(index);
     // Its own number, not what is left of the first: that has too few bits for a cell's small chance.
     bool kept = pick.y < cell.x;

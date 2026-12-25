@@ -75,15 +75,20 @@ def layered_albedo(base: Vec, layers: Layers) -> Vec:
     return base * layers_transmission(layers) + sheen_albedo(layers) * coat_transmission(layers) + coat_albedo(layers)
 
 
+def coat_toward(layers: Layers, n: Vec, v: Vec) -> Layers:
+    if not layers.coat.v > 0.0:
+        return layers
+    visit("coated")
+    if below(dot(layers.coat_normal, v), 1e-4, "the coat's normal against the viewer"):
+        visit("the shading normal carries the coat")
+        layers = replace(layers, coat_normal=n)
+    facing = dot(layers.coat_normal, v)
+    return replace(layers, coat_energy=sm.ggx_energy(facing, layers.coat_roughness))
+
+
 def layers_toward(layers: Layers, n: Vec, v: Vec, roughness: Real) -> tuple[Layers, Vec]:
     """The layers with their view-dependent terms, and the base's energy."""
-    if layers.coat.v > 0.0:
-        visit("coated")
-        if below(dot(layers.coat_normal, v), 1e-4, "the coat's normal against the viewer"):
-            visit("the shading normal carries the coat")
-            layers = replace(layers, coat_normal=n)
-        facing = dot(layers.coat_normal, v)
-        layers = replace(layers, coat_energy=sm.ggx_energy(facing, layers.coat_roughness))
+    layers = coat_toward(layers, n, v)
     if has_sheen(layers):
         visit("sheen")
         layers = replace(layers, sheen_seen=ss.sheen_energy(dot(n, v), layers.sheen_roughness))

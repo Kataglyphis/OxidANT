@@ -634,6 +634,7 @@ pub(super) mod tests {
             lens_radius: 0.1,
             focus_distance: 3.0,
             sample_sky: false,
+            sample_emitters: false,
             denoise: true,
             furnace: Some(FurnaceSettings::default()),
         }

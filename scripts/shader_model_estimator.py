@@ -1,4 +1,5 @@
 """The f64 model of path_estimator.slang: the sampler, Russian roulette and the bounce."""
+import math
 from dataclasses import dataclass, replace
 
 from shader_model import (
@@ -160,11 +161,24 @@ def bounce_direction(s: Surface, specular: Real, rng: PathRng) -> tuple[Vec, Pat
     return cosine_direction(s.n, Vec((u.x - specular) / (1.0 - specular), u.y)), rng
 
 
+def drawn_index(u: Real, count: int) -> int:
+    """One of `count` things by a uniform number, kept off the steps between them."""
+    scaled = u * float(count)
+    index = min(math.floor(scaled.v), count - 1)
+    if index > 0:
+        below(float(index), scaled, "the draw against its thing's near side")
+    if index + 1 < count:
+        below(scaled, float(index + 1), "the draw against its thing's far side")
+    return index
+
+
 def power_heuristic(pdf: Real, other: Real) -> Real:
     if not other.v > 0.0:
         visit("no other technique")
         return Real(1.0)
-    return pdf * pdf / (pdf * pdf + other * other)
+    largest = rmax(pdf, other)
+    a, b = pdf / largest, other / largest
+    return a * a / (a * a + b * b)
 
 
 def bounce_towards(s: Surface, direction: Vec, face_normal: Vec) -> tuple[Vec, Vec, Real]:
