@@ -13,6 +13,29 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-25, the web demo's site has one build)
+
+- **`scripts/linux/webgpu-demo-site.sh` builds the whole site of the web demo**: the locked module, the notices of its
+  fonts and crates, the Colosseum and the sky with their licence texts, and the page last. BeschleunigerBallett's docs
+  build made that site a second time, without `--locked`. With its next pin it publishes this one.
+- The module is published after `wasm-opt -Oz`, so a visitor downloads less. Its 12 MiB limit came here from
+  BeschleunigerBallett and weighs the published file.
+- The browser check opens that same site. A missing sky fails it now, online and offline. It was let pass before.
+- `resources/scenes/scenes.lock` names the sky too, and `fetch-models.sh --scenes` fetches it with the two Colosseums
+  (0.6 MB more).
+
+### Changed (2026-12-25, one settings clamp and one cancelled result)
+
+- `render_core`'s settings share one clamp (`clamp.rs`), and `GenerationResult::cancelled()` is the result of a run that
+  was cancelled before its first word. Each had copies. No setting and no answer changes.
+
+### Changed (2026-12-25, one ring for the renderer's readbacks)
+
+- **A GPU buffer that cannot be read back no longer stops the renderer.** Both occlusion cullings and the GPU timings
+  panicked there. They now keep their last value, as the exposure and the draw counts already did.
+- `render/readback_ring.rs` holds the states of a mapped buffer once, for all five passes. The two cullings and the
+  timings each had a copy.
+
 ### Changed (2026-12-25, a package names its own device)
 
 - **`KATAGLYPHIS_PACKAGE_ORT_DEVICE` at build time names the device of a package with one provider, such as `cuda`.** It

@@ -262,7 +262,8 @@ cargo run -p kataglyphis_burn_demos -- onnx-detector --runs 1 --print-topk 3
 The native viewer opens AssetANT's Colosseum by default (CC BY 4.0, Sulo456). Scenes are data,
 never tracked: `resources/scenes/scenes.lock` pins each archive by SHA-256, and the fetch unpacks
 it into `resources/scenes/<name>/` through the hub's `KATAGLYPHIS_ASSET_CACHE`, the cache
-BeschleunigerBallett's scene fetch uses too. No package and no CI step fetches them.
+BeschleunigerBallett's scene fetch uses too. No package holds them. The lock also names the web demo's sky, which
+[`webgpu-demo-site.sh`](testing.md#the-web-demo-in-a-browser) puts beside the page with the lighter Colosseum.
 
 ```bash
 scripts/linux/fetch-models.sh --scenes   # Windows: scripts\windows\Get-Models.ps1 -Scenes
@@ -346,8 +347,10 @@ reverse of the C++ order, so a canvas of about 800 px keeps the library. Under 5
 wide, or 480 high under a finger, the editor turns compact: one Menu in the bar, which opens the Scene,
 Inspector or Profiler as a sheet over the scene. A finger (`(pointer: coarse)`) gets 44-point rows, one finger
 orbits, two pinch to zoom and pan when dragged together, and a phone's canvas starts with Auto render scale.
-Staged by `scripts/linux/webgpu-demo-stage.sh`, the page is installable (`manifest.json`) and its service worker
-(`sw.js`) keeps the build, and each scene once loaded, for offline use; a new build or a new scene beside it is a new content hash.
+`scripts/linux/webgpu-demo-site.sh` builds the page's whole site
+([testing.md](testing.md#the-web-demo-in-a-browser)). There the page is installable (`manifest.json`) and its service
+worker (`sw.js`) keeps the build, and each scene once loaded, for offline use; a new build or a new scene beside it is a
+new content hash.
 
 ## Checking the wasm32 and Android builds
 

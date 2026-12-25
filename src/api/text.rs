@@ -516,19 +516,7 @@ mod enabled {
         // A cancel from before this turn ended the turn before, or nothing.
         cancel.reset();
         let answered = kataglyphis_text::after_load(cancel, load, generate)?;
-        Ok(answered.unwrap_or(GenerationResult {
-            text: String::new(),
-            tokens: Vec::new(),
-            finish_reason: FinishReason::Cancelled,
-            prompt_tokens: 0,
-            completion_tokens: 0,
-            time_to_first_token_ms: 0.0,
-            decode_tokens_per_second: 0.0,
-            thinking_chars: 0,
-            thinking: String::new(),
-            tool_calls: Vec::new(),
-            server_reason: None,
-        }))
+        Ok(answered.unwrap_or_else(GenerationResult::cancelled))
     }
 
     #[cfg(any(target_os = "linux", target_os = "android", windows))]

@@ -184,6 +184,23 @@ pub struct GenerationResult {
 }
 
 impl GenerationResult {
+    /// The result of a run its caller cancelled before the model wrote anything.
+    pub fn cancelled() -> Self {
+        Self {
+            text: String::new(),
+            tokens: Vec::new(),
+            finish_reason: FinishReason::Cancelled,
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            time_to_first_token_ms: 0.0,
+            decode_tokens_per_second: 0.0,
+            thinking_chars: 0,
+            thinking: String::new(),
+            tool_calls: Vec::new(),
+            server_reason: None,
+        }
+    }
+
     /// Why a reply has no words, naming `budget_knob` when a larger budget would help; `None` for words, or a run its
     /// caller cancelled, which owes no answer (owner D5 and the oxidation roadmap step 2).
     pub fn no_answer(&self, budget_knob: &str) -> Option<String> {
@@ -596,6 +613,14 @@ mod tests {
         ] {
             assert_eq!(unit_length(none.clone()), None, "{none:?}");
         }
+    }
+
+    #[test]
+    fn a_run_cancelled_before_the_first_word_is_empty_and_owes_no_answer() {
+        let left = GenerationResult::cancelled();
+        assert_eq!(left.finish_reason, FinishReason::Cancelled);
+        assert_eq!((left.text.as_str(), left.completion_tokens), ("", 0));
+        assert_eq!(left.no_answer("knob"), None);
     }
 
     fn wordless(finish_reason: FinishReason, thinking_chars: usize) -> GenerationResult {
