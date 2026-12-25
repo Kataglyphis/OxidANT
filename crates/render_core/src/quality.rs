@@ -179,6 +179,22 @@ mod tests {
     }
 
     #[test]
+    fn a_renderer_with_a_presets_settings_reads_as_that_preset() {
+        for preset in QualityPreset::ALL {
+            let knobs = preset.knobs();
+            let mut shadows = ShadowSettings::default();
+            knobs.apply_shadows(&mut shadows);
+            let read = QualityKnobs::of(
+                (knobs.raster_path, knobs.temporal, knobs.fxaa),
+                (knobs.ssao_strength, knobs.bloom_strength),
+                &shadows,
+                knobs.render_scale,
+            );
+            assert_eq!(QualityPreset::matching(&read), Some(preset));
+        }
+    }
+
+    #[test]
     fn low_leaves_msaa_ssao_and_bloom_and_steers_the_scale() {
         let low = QualityPreset::Low.knobs();
         assert_eq!(

@@ -32,3 +32,20 @@ impl FxaaMode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_mode_has_its_name_and_its_frames() {
+        let rows =
+            FxaaMode::ALL.map(|mode| (mode.label(), mode.filters(false), mode.filters(true)));
+        let expected = [
+            ("Off", false, false),
+            ("Deferred only", false, true),
+            ("Always", true, true),
+        ];
+        assert_eq!(rows, expected);
+    }
+}
