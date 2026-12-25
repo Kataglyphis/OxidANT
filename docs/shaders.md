@@ -497,6 +497,13 @@ renders in the same GPU time (new against old within -2.3 % and +1.6 %). Pipelin
 2 % faster and the render-heavy test binaries ran 4 % faster (166.2 s against 173.3 s,
 interleaved); the explicit hoist keeps the cost off compilers that do not move it (2026-11-22).
 
+A mesh uploads three vertex streams (`scene::streams`). `BaseVertex` is `VsIn`, in the C++ engine's order. `PositionVertex`
+is all that an opaque shadow caster reads. `SkinVertex` holds joints and weights in a storage buffer, which `skin_of` reads by
+vertex index, so a skinned mesh needs no pipelines of its own. A mesh without a skin binds an empty one, and `is_weighted`
+says no. An attribute's number in Slang (`ATTRIBUTE6`) is its location in the WGSL. A struct inside a vertex input loses its
+numbers from the second entry point on, so `VsIn` and `VsPositionIn` are flat.
+`shader_export::a_vertex_stage_reads_two_storage_buffers_at_most` keeps the vertex stages within WebGPU's downlevel limits.
+
 Instance vertex attributes contain matrix columns. `instance_matrix` transposes
 the Slang row constructor so instances and equivalent node transforms agree.
 `skinned_bounds::a_non_uniform_instance_scale_shades_like_the_same_node_scale`

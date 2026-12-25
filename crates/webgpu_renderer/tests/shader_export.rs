@@ -157,6 +157,33 @@ fn no_shader_binds_past_webgpus_bind_group_limit() {
     );
 }
 
+/// Joints and their matrices are the only arrays a vertex stage reads, and wgpu's downlevel devices bind four a stage.
+#[test]
+fn a_vertex_stage_reads_two_storage_buffers_at_most() {
+    let mut most = 0;
+    for (name, source) in SHADERS {
+        let module = naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|e| panic!("{name}.wgsl must parse: {e:?}"));
+        let info = Validator::new(ValidationFlags::all(), Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{name}.wgsl must validate: {e:?}"));
+        for (index, entry) in module.entry_points.iter().enumerate() {
+            if entry.stage != naga::ShaderStage::Vertex {
+                continue;
+            }
+            let uses = info.get_entry_point(index);
+            let read = module.global_variables.iter().filter(|(handle, var)| {
+                matches!(var.space, naga::AddressSpace::Storage { .. }) && !uses[*handle].is_empty()
+            });
+            let read = read.count() as u32;
+            assert!(read <= 2, "{name}.wgsl: {} reads {read}", entry.name);
+            most = most.max(read);
+        }
+    }
+    let downlevel = wgpu::Limits::downlevel_defaults().max_storage_buffers_per_shader_stage;
+    assert!((2..=downlevel).contains(&most), "{most} of {downlevel}");
+}
+
 /// A module that skips a group needs a pipeline layout that leaves one out, which Safari refuses and wgpu takes.
 #[test]
 fn no_shader_skips_a_bind_group() {

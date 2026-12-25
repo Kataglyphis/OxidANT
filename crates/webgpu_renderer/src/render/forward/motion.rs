@@ -8,7 +8,7 @@ use super::ForwardRenderer;
 use crate::context::GpuContext;
 use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
-use crate::render::motion::{Moves, Placement};
+use crate::render::motion::{Geometry, Moves, Placement};
 use crate::scene::blend_morph_targets;
 use kataglyphis_render_core::temporal::Resolve;
 
@@ -121,7 +121,13 @@ impl ForwardRenderer {
             .motion
             .encode(encoder, targets, (scope, 2), |index| {
                 let prim = &self.primitives[index];
-                (!self.frustum_culls(prim, view)).then(|| prim.geometry_for(view.eye))
+                let (indices, index_count) = prim.indices_for(view.eye);
+                (!self.frustum_culls(prim, view)).then_some(Geometry {
+                    vertices: &prim.streams.base,
+                    indices,
+                    index_count,
+                    skin: &prim.skinning.motion,
+                })
             });
     }
 }

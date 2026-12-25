@@ -130,12 +130,6 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       `cache: None` sites, written on a graceful exit; the windowed native viewer only (not `new_headless`, so
       `cargo test` never writes it), and `pipeline_cache/` in `.gitignore`.
 
-- [ ] **Vertex streams by use** (L, ★). Plan X12. Every primitive uploads the 104-byte `Vertex`, 32 bytes of it
-      joints and weights that static meshes leave zero, and the shadow passes read 44 bytes of that stride. Split at
-      upload into a 72-byte base stream (C++'s layout) and a 12-byte position stream for opaque casters; skinned
-      primitives read joints and weights from a per-primitive storage buffer by vertex index, which avoids doubling
-      every pipeline set. The morph re-blend, the tracer's CPU deformation and the LOD levels keep the CPU `Vertex`.
-
 - [ ] **The forward path's edges gain little from temporal upscaling** (M, ★). At half size `tests/temporal.rs` measures
       0.19 of a side off the exact edge with its 4x MSAA, and 0.08 for the deferred path, which has none. The resolve
       averages a frame's four samples, as radiance, over a pixel twice as wide. Reading them one by one at their own

@@ -278,15 +278,12 @@ impl ForwardRenderer {
     fn rebind_primitives(&mut self, device: &wgpu::Device, indices: &[usize]) {
         for &i in indices {
             let prim = &self.primitives[i];
-            let (uniforms, joints, slots) = (
-                &prim.uniform_buffer,
-                &prim.joint_buffer,
-                &prim.material_slots,
-            );
-            let main = self.create_material_bind_group(device, i, uniforms, joints, slots);
-            let masked = prim
-                .alpha_masked
-                .then(|| self.create_masked_shadow_bind_group(device, i, uniforms, joints, slots));
+            let (uniforms, skinning, slots) =
+                (&prim.uniform_buffer, &prim.skinning, &prim.material_slots);
+            let main = self.create_material_bind_group(device, i, uniforms, skinning, slots);
+            let masked = prim.alpha_masked.then(|| {
+                self.create_masked_shadow_bind_group(device, i, uniforms, skinning, slots)
+            });
             let prim = &mut self.primitives[i];
             prim.bind_group = main;
             if masked.is_some() {

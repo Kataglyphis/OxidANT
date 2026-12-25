@@ -82,6 +82,10 @@ const SOURCES: &[(&str, &str)] = &[
         include_str!("../src/render/forward/sky.rs"),
     ),
     (
+        "render/forward/streams.rs",
+        include_str!("../src/render/forward/streams.rs"),
+    ),
+    (
         "render/forward/targets.rs",
         include_str!("../src/render/forward/targets.rs"),
     ),
@@ -153,9 +157,9 @@ fn buffer_descriptor_literals_are_the_single_definition_or_the_two_named_outlier
         .map(|line| code_of(line).matches(NEEDLE).count())
         .sum();
     assert_eq!(
-        definition_count, 8,
-        "expected exactly 8 wgpu::BufferDescriptor literals in render/buffer_desc.rs (uniform, storage_dst, \
-         storage_src, readback, query_resolve, indirect_args, storage_counters, query_resolve_storage); \
+        definition_count, 9,
+        "expected exactly 9 wgpu::BufferDescriptor literals in render/buffer_desc.rs (uniform, storage_dst, \
+         storage_src, filled, readback, query_resolve, indirect_args, storage_counters, query_resolve_storage); \
          found {definition_count}"
     );
 

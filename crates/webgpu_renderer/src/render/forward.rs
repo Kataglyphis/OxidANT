@@ -28,6 +28,7 @@ mod sky;
 mod sky_visibility;
 mod streamed_texture;
 mod streaming;
+mod streams;
 mod targets;
 mod temporal;
 mod traced;
@@ -80,6 +81,7 @@ use sky::SkyResources;
 use sky_visibility::SkyVisibilityBinding;
 pub use sky_visibility::SkyVisibilityGrid;
 use streaming::MaterialTextures;
+use streams::Skinning;
 use targets::{DepthResolve, RenderTargets};
 use temporal::TemporalState;
 use traced::TracedState;
@@ -120,6 +122,8 @@ pub struct ForwardRenderer {
     ibl: IblBinding,
     sky_visibility_grid: SkyVisibilityBinding,
     materials: MaterialDefaults,
+    /// What poses a primitive without a skin.
+    unskinned: Skinning,
     targets: RenderTargets,
     depth_resolve: DepthResolve,
     /// Bloom, SSAO, the temporal mean and exposure, which the tonemap composes.
@@ -252,6 +256,7 @@ impl ForwardRenderer {
             ibl,
             sky_visibility_grid,
             materials: MaterialDefaults::new(gpu),
+            unskinned: Skinning::none(device, &post.motion),
             targets,
             depth_resolve,
             post,
@@ -367,10 +372,10 @@ impl ForwardRenderer {
             .map(|l| l.index_count)
     }
 
-    /// Index count the draw path issues for a primitive from `eye` (the pass's own `geometry_for`).
+    /// Index count the draw path issues for a primitive from `eye` (the pass's own `indices_for`).
     pub fn selected_index_count(&self, primitive_index: usize, eye: Vec3) -> Option<u32> {
         let prim = self.primitives.get(primitive_index)?;
-        Some(prim.geometry_for(eye).2)
+        Some(prim.indices_for(eye).1)
     }
 
     /// Starts collecting per-pass GPU timings (off by default: it is not free).
@@ -471,7 +476,7 @@ impl ForwardRenderer {
         self.textures = MaterialTextures::default();
         let mut textures = MaterialTextures::default();
         for (i, prim) in scene.primitives.iter().enumerate() {
-            let primitive = self.upload_primitive(gpu, scene, i, prim, &mut textures);
+            let primitive = self.upload_primitive(gpu, i, prim, &mut textures);
             self.primitives.push(primitive);
         }
         self.textures = textures;
