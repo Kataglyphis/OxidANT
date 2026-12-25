@@ -410,10 +410,17 @@ fn a_slab_shifts_what_lies_behind_it() {
     }
 }
 
-/// How far a picture is off another along the middle row, in the mean and at the worst pixel.
+/// The mean of the middle eight rows, over which the ray tracer dithers the few rays it sends through frosted glass.
+fn middle_rows(picture: &[Vec3]) -> Vec<Vec3> {
+    let rows = SIZE / 2 - 4..SIZE / 2 + 4;
+    let column = |x| rows.clone().map(|y| picture[(y * SIZE + x) as usize]);
+    (0..SIZE).map(|x| column(x).sum::<Vec3>() / 8.0).collect()
+}
+
+/// How far a picture is off another along its middle rows, in the mean and at the worst column.
 fn apart(a: &[Vec3], b: &[Vec3]) -> (f32, f32) {
-    let row = (SIZE / 2 * SIZE) as usize;
-    let gaps = (row..row + SIZE as usize).map(|i| (a[i] - b[i]).abs().max_element());
+    let (a, b) = (middle_rows(a), middle_rows(b));
+    let gaps = a.iter().zip(&b).map(|(a, b)| (a - b).abs().max_element());
     let gaps: Vec<f32> = gaps.collect();
     let worst = gaps.iter().copied().fold(0.0, f32::max);
     (gaps.iter().sum::<f32>() / gaps.len() as f32, worst)
@@ -431,17 +438,16 @@ fn frosted_glass_blurs_by_roughness_and_distance() {
         let fields = two_fields(0.0, -behind);
         rig.show([pane].into_iter().chain(fields));
         let truth = rig.settled(PATH_TRACED, &view(1.0));
-        let row = (SIZE / 2 * SIZE) as usize;
-        // The pixels on which both fields show by a tenth at least.
-        let mixed = truth[row..row + SIZE as usize]
-            .iter()
+        // The columns in which both fields show by a tenth at least.
+        let mixed = middle_rows(&truth)
+            .into_iter()
             .filter(|c| c.x.min(c.y) > 0.1 * c.x.max(c.y));
         widths.push(mixed.count());
         for mode in &MODES[..3] {
             let shown = rig.settled(*mode, &view(1.0));
             let (mean, worst) = apart(&shown, &truth);
             eprintln!(
-                "roughness {roughness}, {behind} behind, {mode:?}: {mean:.4} off, {worst:.4} at worst, over {} pixels",
+                "roughness {roughness}, {behind} behind, {mode:?}: {mean:.4} off, {worst:.4} at worst, over {} columns",
                 widths.last().unwrap()
             );
             assert!(mean < 0.03 && worst < 0.15, "{mode:?}: {mean}, {worst}");

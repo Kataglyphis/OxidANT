@@ -401,8 +401,8 @@ mod tests {
     }
 
     #[test]
-    fn a_material_is_seventeen_float4_records() {
-        assert_eq!(GpuMaterial::RECORDS, 17);
+    fn a_material_is_twenty_float4_records() {
+        assert_eq!(GpuMaterial::RECORDS, 20);
         assert_eq!(std::mem::size_of::<GpuMaterial>() % 16, 0);
     }
     /// An edit is one record's, and what it leaves alone is as if the file had said it.
