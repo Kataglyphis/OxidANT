@@ -176,6 +176,14 @@ const cases = {
     assert.deepEqual(['tools' in r.bodies[0], 'tool_choice' in r.bodies[0], r.events.at(-1).finish], [false, false, 'length']);
     assert.deepEqual(r.reply, { text: 'Hello there', tool_calls: [], finish_reason: 'length', thinking: 'hm', thinking_chars: 2,
       prompt_tokens: 12, completion_tokens: 5, time_to_first_token_ms: 50, decode_tokens_per_s: 20 });
+    // A call that nobody offered is no answer, but words beside it are.
+    const call = { tool_calls: [{ index: 0, id: 'c1', function: { name: 'pick', arguments: '{"n":7}' } }] };
+    const asks = (deltas) => served([{ deltas, finish: 'tool_calls', usage: { prompt_tokens: 9, completion_tokens: 5 } }], { options: { max_steps: 1 } });
+    const called = (await asks([{ reasoning_content: 'hm' }, call])).events.at(-1);
+    assert.deepEqual([called.failure_kind, called.message], ['no_answer', 'the model gave no answer (finish_reason tool_calls): '
+      + 'it only thought (2 characters of thinking, 5 tokens); switch thinking off at the endpoint']);
+    const both = await asks([{ content: 'Seven.' }, call]);
+    assert.deepEqual([both.shown, both.events.at(-1).kind], ['Seven.', 'done']);
   },
   async think_split() {
     // The hub's contract through an endpoint: the page gets `shown`, the reply and the next turn hold `answer`.

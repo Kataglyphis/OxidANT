@@ -130,6 +130,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   leaves the key out now, as the native client does.
 - A stream line over 1 MiB ends a run in the browser as `stream_line_too_long`, as natively, no longer as
   `generation_failed`.
+- A chat that offers no tools fails as `no_answer` when the model only calls one, in the app and in the browser. The app
+  showed an empty answer.
 
 ### Changed (2026-12-25, one ESP32 event for the app, Python and the browser)
 

@@ -567,6 +567,13 @@ impl Agent {
             return self.end(out, finish);
         }
         let knob = self.options.budget_knob;
+        // Without tools nothing runs a call, and after the last turn nothing can tell the model so.
+        if !result.tool_calls.is_empty() && specs.is_empty() && self.steps >= self.options.max_steps
+        {
+            if let Some(why) = knob.and_then(|knob| result.no_words(knob)) {
+                return self.fail(out, "no_answer", why);
+            }
+        }
         let no_answer = knob.and_then(|knob| result.no_answer(knob));
         self.messages.push(ChatMessage::assistant_calls(
             result.text.clone(),

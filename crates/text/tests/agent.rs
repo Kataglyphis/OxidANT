@@ -115,6 +115,7 @@ impl TextBackend for FakeModel {
 
 /// `look` reads, `move` acts; each call costs `tool_millis` on the clock.
 struct FakeTools {
+    offered: &'static [&'static str],
     ran: Rc<RefCell<Vec<String>>>,
     clock: FakeClock,
     tool_millis: u64,
@@ -122,7 +123,7 @@ struct FakeTools {
 
 impl ToolRegistry for FakeTools {
     fn tools(&self) -> Vec<ToolSpec> {
-        ["look", "move"]
+        self.offered
             .iter()
             .map(|name| ToolSpec {
                 name: (*name).into(),
@@ -174,6 +175,7 @@ fn run(turns: Vec<Vec<&'static str>>, options: AgentOptions) -> Run {
             honors_time: false,
         },
         tools: FakeTools {
+            offered: &["look", "move"],
             ran: Rc::default(),
             clock: clock.clone(),
             tool_millis: 1,
@@ -508,6 +510,48 @@ fn a_reply_that_only_thought_fails_the_run_of_a_host_that_names_its_budget() {
     );
     // The first turn leaves 2 of the run's 6 tokens, so the run's own limit cuts the second.
     assert_eq!(ends(Some("max_new_tokens"), 6), done(AgentFinish::Budget));
+}
+
+/// A chat is one turn without tools: a call that nothing can run or answer leaves its reader with nothing.
+#[test]
+fn a_call_is_no_answer_in_the_last_turn_of_a_run_without_tools() {
+    let offers = |offered, turns, max_steps, budget_knob| {
+        let mut r = run(
+            turns,
+            AgentOptions {
+                max_steps,
+                budget_knob,
+                ..AgentOptions::default()
+            },
+        );
+        r.tools.offered = offered;
+        assert_eq!(r.go(), Progress::Finished);
+        r.events
+    };
+    let ends = |turns, max_steps, budget_knob| offers(&[], turns, max_steps, budget_knob);
+    let knob = Some("max_new_tokens");
+    let chat = ends(vec![vec!["thought", "look"]], 1, knob);
+    assert_eq!(chat.len(), 2, "no call is reported: {chat:?}");
+    assert_eq!(
+        chat[1],
+        AgentEvent::Failed {
+            failure_kind: "no_answer".into(),
+            message: "the model gave no answer (finish_reason tool_calls): it only thought (7 characters of \
+                      thinking, 4 tokens); switch thinking off at the endpoint"
+                .into(),
+        }
+    );
+    let last = |events: Vec<AgentEvent>| events.last().cloned();
+    let done = |finish| Some(AgentEvent::Done { finish });
+    let words = vec![vec!["words", "look"]];
+    assert_eq!(last(ends(words, 1, knob)), done(AgentFinish::Budget));
+    // With a turn left the model reads that there is no such tool, and answers.
+    let told = vec![vec!["look"], vec!["words"]];
+    assert_eq!(last(ends(told, 2, knob)), done(AgentFinish::Stop));
+    let unnamed = ends(vec![vec!["look"]], 1, None);
+    assert_eq!(last(unnamed), done(AgentFinish::Budget));
+    let offered = offers(&["look"], vec![vec!["look"]], 1, knob);
+    assert_eq!(last(offered), done(AgentFinish::Budget), "its tool ran");
 }
 
 /// Natively the loop waits on its control: a cancel from another thread ends the wait for an approval.

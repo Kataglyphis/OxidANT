@@ -365,9 +365,15 @@ mod enabled {
         }
     }
 
-    /// The last event: `done`, or the kind `no_answer` for a reply without words, which the app words (owner D13).
-    pub(super) fn last(result: &GenerationResult) -> TextEvent {
-        match result.no_answer("max_new_tokens") {
+    /// The last event: `done`, or the kind `no_answer` for a reply without words, which the app words (owner D13). A call
+    /// is an answer only where tools were `offered`.
+    pub(super) fn last(result: &GenerationResult, offered: bool) -> TextEvent {
+        let why = if offered {
+            result.no_answer("max_new_tokens")
+        } else {
+            result.no_words("max_new_tokens")
+        };
+        match why {
             Some(message) => failed(TextFailure {
                 kind: TextFailureKind::NoAnswer,
                 message,
@@ -496,7 +502,7 @@ mod enabled {
         };
         local::touch(&mut cached);
         let result = result.map_err(|err| failure(&err))?;
-        let _ = sink.add(last(&result));
+        let _ = sink.add(last(&result, !options.tools.is_empty()));
         Ok(())
     }
 
@@ -846,7 +852,7 @@ mod tests {
             thinking: String::new(),
             tool_calls: Vec::new(),
         };
-        let event = enabled::last(&result);
+        let event = enabled::last(&result, false);
         assert_eq!(event.kind, TextEventKind::Done);
         assert_eq!(event.finish_reason, Some(TextFinishReason::Cancelled));
         assert_eq!(
@@ -858,7 +864,7 @@ mod tests {
 
     #[test]
     fn a_reply_without_words_ends_as_the_kind_no_answer() {
-        let result = GenerationResult {
+        let mut result = GenerationResult {
             text: " ".into(),
             tokens: vec![1],
             finish_reason: FinishReason::Length,
@@ -870,7 +876,7 @@ mod tests {
             thinking: String::new(),
             tool_calls: Vec::new(),
         };
-        let event = enabled::last(&result);
+        let event = enabled::last(&result, true);
         assert_eq!(event.kind, TextEventKind::Failed);
         let failure = event.failure.unwrap();
         assert_eq!(
@@ -879,6 +885,13 @@ mod tests {
                 TextFailureKind::NoAnswer,
                 result.no_answer("max_new_tokens").unwrap()
             )
+        );
+        result.tool_calls = vec![kataglyphis_text::ToolCall::default()];
+        assert_eq!(enabled::last(&result, true).kind, TextEventKind::Done);
+        assert_eq!(
+            enabled::last(&result, false).kind,
+            TextEventKind::Failed,
+            "nobody runs the call of a chat without tools"
         );
     }
 

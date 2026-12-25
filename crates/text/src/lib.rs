@@ -181,10 +181,16 @@ impl GenerationResult {
     /// caller cancelled, which owes no answer (owner D5 and the oxidation roadmap step 2).
     pub fn no_answer(&self, budget_knob: &str) -> Option<String> {
         // A call is an answer: the agent loop runs it.
-        if self.finish_reason == FinishReason::Cancelled
-            || !self.text.trim().is_empty()
-            || !self.tool_calls.is_empty()
-        {
+        if self.tool_calls.is_empty() {
+            self.no_words(budget_knob)
+        } else {
+            None
+        }
+    }
+
+    /// [`Self::no_answer`] where nothing runs a call, as in a chat without tools: only words are an answer.
+    pub fn no_words(&self, budget_knob: &str) -> Option<String> {
+        if self.finish_reason == FinishReason::Cancelled || !self.text.trim().is_empty() {
             return None;
         }
         let reason = self.finish_reason.as_str();
@@ -620,6 +626,13 @@ mod tests {
         let mut called = wordless(FinishReason::ToolCalls, 0);
         called.tool_calls = vec![ToolCall::default()];
         assert_eq!(called.no_answer("knob"), None, "a call is an answer");
+        assert_eq!(
+            called.no_words("knob").as_deref(),
+            Some("the model gave no answer (finish_reason tool_calls)"),
+            "not where nothing runs it"
+        );
+        called.text = "Twice.".into();
+        assert_eq!(called.no_words("knob"), None);
     }
 
     #[test]
