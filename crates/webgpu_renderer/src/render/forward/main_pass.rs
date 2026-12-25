@@ -266,7 +266,11 @@ impl ForwardRenderer {
                 resolve_target: Some(self.targets.view(Resource::HdrColor)),
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(self.background()),
-                    store: wgpu::StoreOp::Discard,
+                    store: if self.targets.keeps_samples {
+                        wgpu::StoreOp::Store
+                    } else {
+                        wgpu::StoreOp::Discard
+                    },
                 },
                 depth_slice: None,
             })],

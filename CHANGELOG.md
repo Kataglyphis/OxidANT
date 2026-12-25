@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-25, sharper edges from a smaller forward scene)
+
+- **Below a render scale of 1 a still picture's edges are as smooth in the forward path as in the deferred one.** Where an
+  edge runs between a pixel's four MSAA samples, the temporal mean reads each at its own place, not their average over a
+  larger pixel. At half size the edges lie 0.06 of a side off the exact ones, not 0.19. Textures stay as sharp.
+- Such a frame keeps its MSAA colour for the resolve instead of discarding it; at half of 1080p that is 16 MiB written
+  and read. At full scale, without temporal anti-aliasing and in the other modes nothing changes.
+
 ### Security (2026-12-25, one audit exception less)
 
 - `cargo audit` no longer ignores RUSTSEC-2026-0344. `basisu` 0.1.1 takes the repaired `ruzstd` 0.9.1, so the old one has

@@ -24,40 +24,84 @@ struct TemporalUniforms
 // motion.slang's, or any texture on a frame where nothing moved by itself.
 [vk::binding(6, 0)] Texture2D<float2> motionTex;
 
-struct ScenePictures : ITemporalTexels
+// One sample a pixel, or the forward path's four before their mean, which only the pipelines of a smaller scene bind.
+[vk::binding(0, 1)] Texture2DMS<float4> samplesTex;
+
+interface ISceneSamples
 {
-    float3 color(int2 texel)
+    static int count();
+    static float3 radiance(int2 texel, int index);
+};
+
+struct OneSample : ISceneSamples
+{
+    static int count()
+    {
+        return 1;
+    }
+
+    static float3 radiance(int2 texel, int index)
     {
         return sceneTex.Load(int3(texel, 0)).rgb;
     }
+};
 
-    float depth(int2 texel)
+struct FourSamples : ISceneSamples
+{
+    static int count()
     {
-        return scene_depth_at(texel);
+        return 4;
     }
 
-    float2 motion(int2 texel)
+    static float3 radiance(int2 texel, int index)
     {
-        return motionTex.Load(int3(texel, 0));
-    }
-
-    float4 last(int2 texel)
-    {
-        return last_texel(texel);
+        return samplesTex.Load(texel, index).rgb;
     }
 };
 
-struct CloudedPictures : ITemporalTexels
+// What lies over the scene at a pixel.
+interface ICover
+{
+    static float3 over(float3 radiance, int2 texel);
+};
+
+struct Uncovered : ICover
+{
+    static float3 over(float3 radiance, int2 texel)
+    {
+        return radiance;
+    }
+};
+
+struct Clouded : ICover
+{
+    static float3 over(float3 radiance, int2 texel)
+    {
+        float4 cloud = cloudTex.Load(int3(texel, 0));
+        return cloud.rgb + radiance * (1.0 - cloud.a);
+    }
+};
+
+struct Pictures<Samples : ISceneSamples, Cover : ICover> : ITemporalTexels
 {
     float3 color(int2 texel)
     {
-        float4 cloud = cloudTex.Load(int3(texel, 0));
-        return cloud.rgb + sceneTex.Load(int3(texel, 0)).rgb * (1.0 - cloud.a);
+        return Cover.over(sceneTex.Load(int3(texel, 0)).rgb, texel);
     }
 
     float depth(int2 texel)
     {
         return scene_depth_at(texel);
+    }
+
+    int samples()
+    {
+        return Samples.count();
+    }
+
+    float3 sampled(int2 texel, int index)
+    {
+        return Cover.over(Samples.radiance(texel, index), texel);
     }
 
     float2 motion(int2 texel)
@@ -108,13 +152,27 @@ FullscreenVsOut vs_main(uint vid : SV_VertexID)
 [shader("fragment")]
 float4 fs_main(FullscreenVsOut In) : SV_Target
 {
-    ScenePictures pictures;
+    Pictures<OneSample, Uncovered> pictures;
     return resolve(pictures, In.svPosition.xy);
 }
 
 [shader("fragment")]
 float4 fs_clouds(FullscreenVsOut In) : SV_Target
 {
-    CloudedPictures pictures;
+    Pictures<OneSample, Clouded> pictures;
+    return resolve(pictures, In.svPosition.xy);
+}
+
+[shader("fragment")]
+float4 fs_samples(FullscreenVsOut In) : SV_Target
+{
+    Pictures<FourSamples, Uncovered> pictures;
+    return resolve(pictures, In.svPosition.xy);
+}
+
+[shader("fragment")]
+float4 fs_clouds_samples(FullscreenVsOut In) : SV_Target
+{
+    Pictures<FourSamples, Clouded> pictures;
     return resolve(pictures, In.svPosition.xy);
 }

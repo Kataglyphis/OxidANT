@@ -234,7 +234,7 @@
       ]
     },
     {
-      "_comment": "Temporal anti-aliasing in both renderers; the SPIR-V is BeschleunigerBallett's. fs_clouds composites the clouds first.",
+      "_comment": "Temporal anti-aliasing in both renderers; the SPIR-V is BeschleunigerBallett's. fs_clouds composites the clouds first; the _samples entries read a smaller scene's MSAA samples one by one.",
       "file": "taa/taa.slang",
       "entry": "vs_main",
       "stage": "vertex",
@@ -254,6 +254,24 @@
     {
       "file": "taa/taa.slang",
       "entry": "fs_clouds",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "taa/taa.slang",
+      "entry": "fs_samples",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "taa/taa.slang",
+      "entry": "fs_clouds_samples",
       "stage": "fragment",
       "targets": [
         "wgsl",
