@@ -38,12 +38,12 @@ repository = "https://github.com/Kataglyphis/OxidANT"
 rust-version = "1.96.0"
 
 [patch.crates-io]
-# tract-linalg 0.23.8 to 0.23.11 hand clang-cl MASM for its AVX-512 VNNI kernels; see third_party/tract-linalg-0.23.11/PATCHED.md.
-tract-linalg = { path = "third_party/tract-linalg-0.23.11" }
-# The unused Torch backend keeps vulnerable ZIP/Zstd crates in Cargo.lock; see third_party/burn-dispatch-0.22.1/PATCHED.md.
-burn-dispatch = { path = "third_party/burn-dispatch-0.22.1" }
-# llguidance's browser clock: instant is unmaintained (RUSTSEC-2024-0384); the shim re-exports web-time's; see third_party/instant-0.1.13/PATCHED.md.
-instant = { path = "third_party/instant-0.1.13" }
+# tract-linalg 0.23.8 to 0.23.11 hand clang-cl MASM for its AVX-512 VNNI kernels; see third_party/tract-linalg/PATCHED.md.
+tract-linalg = { path = "third_party/tract-linalg" }
+# The unused Torch backend keeps vulnerable ZIP/Zstd crates in Cargo.lock; see third_party/burn-dispatch/PATCHED.md.
+burn-dispatch = { path = "third_party/burn-dispatch" }
+# llguidance's browser clock: instant is unmaintained (RUSTSEC-2024-0384); the shim re-exports web-time's; see third_party/instant/PATCHED.md.
+instant = { path = "third_party/instant" }
 
 [workspace.dependencies]
 # Benches only; without plotters and rayon, which no report here needs.
@@ -156,7 +156,7 @@ panic = "abort"
 inherits = "release"
 panic = "unwind"
 
-# The C++ engines' non-Debug bridge builds (BeschleunigerBallett's, AccelerANTgine's): guarded() turns a panic into an error value (owner decision).
+# The C++ engines' non-Debug bridge builds (BeschleunigerBallett's, later AccelerANTgine's): guarded() turns a panic into an error value (owner decision).
 [profile.bridge]
 inherits = "release"
 panic = "unwind"

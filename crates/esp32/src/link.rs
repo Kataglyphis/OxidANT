@@ -9,26 +9,13 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use kataglyphis_esp32_proto::{
-    encode, Decoder, DeviceInfo, Message, Telemetry, MAX_FRAME, PROTOCOL_VERSION,
-};
+use kataglyphis_esp32_proto::{encode, Decoder, Message, MAX_FRAME, PROTOCOL_VERSION};
+
+use crate::event::LinkEvent;
+use crate::rules::{idle_reason, BAUD, CONNECTION_IDLE, HELLO_RETRY};
 
 const READ_TIMEOUT: Duration = Duration::from_millis(200);
 const WRITE_TIMEOUT: Duration = Duration::from_millis(200);
-const HELLO_RETRY: Duration = Duration::from_millis(500);
-const CONNECTION_IDLE: Duration = Duration::from_secs(6);
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum LinkEvent {
-    Hello(DeviceInfo),
-    Telemetry(Telemetry),
-    Pong { id: u32 },
-    Ack { command: u8 },
-    Button { pressed: bool, count: u32 },
-    Error { code: u8 },
-    CameraDetection { count: u16, score_permille: u16 },
-    Disconnected(String),
-}
 
 /// An open ESP32-S3 USB-serial link. Dropping it stops both threads.
 pub struct Link {
@@ -48,7 +35,7 @@ impl Link {
     where
         F: Fn(LinkEvent) + Send + 'static,
     {
-        let port = serialport::new(path, 115_200)
+        let port = serialport::new(path, BAUD)
             .timeout(READ_TIMEOUT)
             .open()
             .with_context(|| format!("failed to open ESP32 port {path}"))?;
@@ -206,31 +193,6 @@ fn write_loop(
     }
 }
 
-/// What a board-sent message tells the app; none for a host-bound one.
-fn device_event(message: Message) -> Option<LinkEvent> {
-    Some(match message {
-        Message::Hello(info) => LinkEvent::Hello(info),
-        Message::Telemetry(telemetry) => LinkEvent::Telemetry(telemetry),
-        Message::Pong { id } => LinkEvent::Pong { id },
-        Message::Ack { command } => LinkEvent::Ack { command },
-        Message::Button { pressed, count } => LinkEvent::Button { pressed, count },
-        Message::Error { code } => LinkEvent::Error { code },
-        Message::CameraDetection {
-            count,
-            score_permille,
-        } => LinkEvent::CameraDetection {
-            count,
-            score_permille,
-        },
-        // Host-bound messages echoed by a confused device are ignored.
-        Message::HostHello { .. }
-        | Message::Ping { .. }
-        | Message::SetLed { .. }
-        | Message::Detection { .. }
-        | Message::SetTelemetryPeriod { .. } => return None,
-    })
-}
-
 fn read_loop<F>(
     port: &mut impl Read,
     tx: &mpsc::Sender<Message>,
@@ -256,7 +218,7 @@ fn read_loop<F>(
                 }
                 while let Some(frame) = decoder.next_frame() {
                     last_frame = Instant::now();
-                    let Some(event) = device_event(frame.message) else {
+                    let Some(event) = LinkEvent::from_message(frame.message) else {
                         continue;
                     };
                     if matches!(event, LinkEvent::Hello(_)) {
@@ -292,9 +254,7 @@ fn read_loop<F>(
 
         if connected.load(Ordering::Acquire) && last_frame.elapsed() >= CONNECTION_IDLE {
             connected.store(false, Ordering::Release);
-            emit.emit(LinkEvent::Disconnected(
-                "no frames for 6 s; is the board still running?".into(),
-            ));
+            emit.emit(LinkEvent::Disconnected(idle_reason()));
             return;
         }
     }
@@ -361,7 +321,7 @@ impl DetectionThrottle {
 mod tests {
     use std::io;
 
-    use kataglyphis_esp32_proto::{Chip, Frame, COMMAND_SET_LED};
+    use kataglyphis_esp32_proto::{Chip, DeviceInfo, Frame, Telemetry, COMMAND_SET_LED};
 
     use super::*;
 

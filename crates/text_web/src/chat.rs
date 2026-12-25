@@ -1,12 +1,13 @@
 //! One chat turn over the browser's own decode loop (hub `ort-web-generate.mjs`): the request in family terms, the
 //! prompt ids through the model's template with the tools, the schema the guide holds the answer to, and the reply's
-//! visible text and calls as GenAI's turn makes them ([`kataglyphis_text::reply::ReplyStream`]).
+//! visible text and calls as GenAI's turn makes them ([`kataglyphis_text::reply::ReplyStream`]). An endpoint's reply
+//! goes through the same stream.
 
 use kataglyphis_text::reply::ReplyStream;
 use kataglyphis_text::tools::{forced_call_schema, forces_call, template_tools};
 use kataglyphis_text::{
     check_request, messages_json, ChatMessage, FinishReason, GenerationOptions, GenerationResult,
-    TextError, ToolCall, ToolChoice, ToolSpec,
+    TextError, ToolCall, ToolChoice, ToolSpec, STREAM_LINE_LIMIT,
 };
 use serde_json::{json, Value};
 
@@ -245,6 +246,7 @@ impl Turn {
             thinking_chars: 0,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         };
         if let Some(reply) = self.reply.take() {
             reply.finish(&mut result, finish == "stop", on_text);
@@ -264,6 +266,16 @@ pub fn reply_json(result: &GenerationResult) -> Value {
            "thinking_chars": result.thinking_chars, "thinking": result.thinking})
 }
 
+/// [`reply_json`] with the figures, named as `ort-web-generate.mjs` and `endpoint-generate.mjs` name them.
+pub fn reply_figures_json(result: &GenerationResult) -> Value {
+    let mut out = reply_json(result);
+    out["prompt_tokens"] = result.prompt_tokens.into();
+    out["completion_tokens"] = result.completion_tokens.into();
+    out["time_to_first_token_ms"] = result.time_to_first_token_ms.into();
+    out["decode_tokens_per_s"] = result.decode_tokens_per_second.into();
+    out
+}
+
 /// One endpoint turn: the conversation with its calls as `{id, name, arguments}`, the OpenAI tools and the options.
 pub fn endpoint_move(messages: &[ChatMessage], options: &GenerationOptions) -> Value {
     let mut messages = messages_json(messages);
@@ -271,7 +283,8 @@ pub fn endpoint_move(messages: &[ChatMessage], options: &GenerationOptions) -> V
         .as_array_mut()
         .into_iter()
         .flatten()
-        .filter_map(|m| m["tool_calls"].as_array_mut())
+        // An index would write a null into every message without calls, which a strict server refuses.
+        .filter_map(|m| m.get_mut("tool_calls")?.as_array_mut())
         .flatten()
     {
         let function = &call["function"];
@@ -287,23 +300,84 @@ pub fn endpoint_move(messages: &[ChatMessage], options: &GenerationOptions) -> V
            "tool_choice": options.tool_choice.to_openai(), "options": out})
 }
 
-/// An endpoint's reply as the loop's result; an unknown finish reason or a nameless call is a failure.
-pub fn endpoint_result(r: &Value) -> Result<GenerationResult, TextError> {
-    if let Some(error) = r.get("error").filter(|e| !e.is_null()) {
-        return Err(loop_error(error));
-    }
-    let finish_reason = match r["finish_reason"].as_str() {
-        Some("stop") => FinishReason::Stop,
-        Some("length") => FinishReason::Length,
-        Some("cancelled") => FinishReason::Cancelled,
-        Some("tool_calls") => FinishReason::ToolCalls,
-        other => {
-            return Err(TextError::GenerationFailed(format!(
-                "the endpoint's reply has no known finish_reason: {other:?}"
-            )))
+/// An endpoint's reply as its words arrive. Its server ends it at a stop string and sends the calls apart, so the
+/// stream only splits the thinking off, as the native client does.
+pub struct EndpointReply {
+    words: ReplyStream,
+    streamed: bool,
+}
+
+impl Default for EndpointReply {
+    fn default() -> Self {
+        Self {
+            words: ReplyStream::new(&GenerationOptions::default()),
+            streamed: false,
         }
-    };
-    let tool_calls = r["tool_calls"]
+    }
+}
+
+impl EndpointReply {
+    /// Takes the next words and passes on the answer text they settle.
+    pub fn push(&mut self, piece: &str, on_text: &mut dyn FnMut(&str)) {
+        self.streamed = true;
+        self.words.push(piece, on_text);
+    }
+
+    /// The loop's result from `r`, the reply `endpoint-generate.mjs` gives; an unknown finish reason or a nameless
+    /// call is a failure.
+    pub fn finish(
+        mut self,
+        r: &Value,
+        on_text: &mut dyn FnMut(&str),
+    ) -> Result<GenerationResult, TextError> {
+        if let Some(error) = r.get("error").filter(|e| !e.is_null()) {
+            return Err(loop_error(error));
+        }
+        let finish_reason = endpoint_finish(r)?;
+        let count = |key: &str| usize::try_from(r[key].as_u64().unwrap_or(0)).unwrap_or(usize::MAX);
+        let mut result = GenerationResult {
+            text: String::new(),
+            tokens: Vec::new(),
+            finish_reason,
+            prompt_tokens: count("prompt_tokens"),
+            completion_tokens: count("completion_tokens"),
+            time_to_first_token_ms: r["time_to_first_token_ms"].as_f64().unwrap_or(0.0),
+            decode_tokens_per_second: r["decode_tokens_per_s"].as_f64().unwrap_or(0.0),
+            thinking_chars: 0,
+            thinking: String::new(),
+            tool_calls: endpoint_calls(r)?,
+            server_reason: r["raw_finish_reason"]
+                .as_str()
+                .and_then(|raw| finish_reason.own_word(raw)),
+        };
+        // A host that streamed nothing hands the whole text over here.
+        if !self.streamed {
+            self.push(r["text"].as_str().unwrap_or_default(), on_text);
+        }
+        self.words.finish(&mut result, true, on_text);
+        // The stream knows neither the server's `length` nor that it sent calls.
+        result.finish_reason = finish_reason;
+        let apart = r["thinking"].as_str().unwrap_or_default();
+        result.thinking_chars += apart.chars().count();
+        result.thinking.insert_str(0, apart);
+        Ok(result)
+    }
+}
+
+fn endpoint_finish(r: &Value) -> Result<FinishReason, TextError> {
+    match r["finish_reason"].as_str() {
+        Some("stop") => Ok(FinishReason::Stop),
+        Some("length") => Ok(FinishReason::Length),
+        Some("cancelled") => Ok(FinishReason::Cancelled),
+        Some("tool_calls") => Ok(FinishReason::ToolCalls),
+        other => Err(TextError::GenerationFailed(format!(
+            "the endpoint's reply has no known finish_reason: {other:?}"
+        ))),
+    }
+}
+
+fn endpoint_calls(r: &Value) -> Result<Vec<ToolCall>, TextError> {
+    r["tool_calls"]
         .as_array()
         .into_iter()
         .flatten()
@@ -317,20 +391,7 @@ pub fn endpoint_result(r: &Value) -> Result<GenerationResult, TextError> {
                 "the endpoint's call has no name: {c}"
             ))),
         })
-        .collect::<Result<_, _>>()?;
-    let count = |key: &str| usize::try_from(r[key].as_u64().unwrap_or(0)).unwrap_or(usize::MAX);
-    Ok(GenerationResult {
-        text: r["text"].as_str().unwrap_or_default().to_owned(),
-        tokens: Vec::new(),
-        finish_reason,
-        prompt_tokens: count("prompt_tokens"),
-        completion_tokens: count("completion_tokens"),
-        time_to_first_token_ms: r["time_to_first_token_ms"].as_f64().unwrap_or(0.0),
-        decode_tokens_per_second: r["decode_tokens_per_s"].as_f64().unwrap_or(0.0),
-        thinking_chars: r["thinking"].as_str().map_or(0, |t| t.chars().count()),
-        thinking: String::new(),
-        tool_calls,
-    })
+        .collect()
 }
 
 /// A refusal of `ort-web-generate.mjs` or `endpoint-generate.mjs` by its contract name.
@@ -343,6 +404,7 @@ pub fn loop_error(error: &Value) -> TextError {
         "invalid_model" => TextError::ModelLoadFailed(message),
         "endpoint_unreachable" => TextError::EndpointUnreachable(message),
         "endpoint_timed_out" => TextError::EndpointTimedOut(message),
+        "stream_line_too_long" => TextError::StreamLineTooLong(STREAM_LINE_LIMIT),
         "endpoint_status" => match error["status"].as_u64().and_then(|s| u16::try_from(s).ok()) {
             Some(status) => TextError::EndpointStatus(status, message),
             None => TextError::GenerationFailed(message),
@@ -551,6 +613,11 @@ mod tests {
             json!({"id": "c1", "name": "act", "arguments": "{}"}),
             "calls in the family's flat shape, as endpoint-generate.mjs reads them"
         );
+        assert_eq!(
+            out["messages"][0],
+            json!({"role": "user", "content": "hello"}),
+            "a message without calls has no tool_calls key"
+        );
         assert_eq!(out["messages"][2]["tool_call_id"], "c1");
         assert_eq!(out["tools"][0]["function"]["name"], "act");
         assert!(
@@ -564,13 +631,53 @@ mod tests {
         );
     }
 
+    /// What the page saw of `pieces` and the loop's result once the endpoint gave `reply`.
+    fn endpoint_result(
+        pieces: &[&str],
+        reply: Value,
+    ) -> (String, Result<GenerationResult, TextError>) {
+        let mut shown = String::new();
+        let mut words = EndpointReply::default();
+        for piece in pieces {
+            words.push(piece, &mut |t| shown.push_str(t));
+        }
+        let result = words.finish(&reply, &mut |t| shown.push_str(t));
+        (shown, result)
+    }
+
+    #[test]
+    fn an_endpoints_thinking_reaches_neither_the_page_nor_the_answer() {
+        let pieces = ["<think>plan</th", "ink>\n\nHi <"];
+        let raw = pieces.concat();
+        let reply =
+            json!({"text": raw, "thinking": "hm", "finish_reason": "length", "prompt_tokens": 9});
+        let (shown, result) = endpoint_result(&pieces, reply.clone());
+        let result = result.unwrap();
+        assert_eq!((shown.as_str(), result.text.as_str()), ("Hi <", "Hi <"));
+        assert_eq!(
+            (result.finish_reason, result.prompt_tokens),
+            (FinishReason::Length, 9),
+            "the server's own reason and count"
+        );
+        assert_eq!(
+            (result.thinking.as_str(), result.thinking_chars),
+            ("hmplan", 2 + "<think>plan</think>".len()),
+            "what the server sent apart, then the block"
+        );
+        // A host that streamed nothing leaves the split to the end.
+        assert_eq!(endpoint_result(&[], reply), ("Hi <".into(), Ok(result)));
+    }
+
     #[test]
     fn an_endpoint_reply_is_the_loops_result() {
-        let r = endpoint_result(&json!({"text": "hi", "thinking": "hmm", "finish_reason": "tool_calls",
+        let (_, r) = endpoint_result(
+            &["hi"],
+            json!({"text": "hi", "thinking": "hmm", "finish_reason": "tool_calls",
             "tool_calls": [{"id": "c1", "name": "act", "arguments": "{\"a\":1}"}], "prompt_tokens": 5,
             "completion_tokens": 3, "time_to_first_token_ms": 12.5, "decode_tokens_per_s": null,
-            "answered_by": "endpoint"}))
-        .unwrap();
+            "answered_by": "endpoint"}),
+        );
+        let r = r.unwrap();
         assert_eq!(
             (
                 r.text.as_str(),
@@ -590,7 +697,17 @@ mod tests {
                 arguments: "{\"a\":1}".into()
             }]
         );
-        let refused = |reply: Value| endpoint_result(&reply).unwrap_err();
+        let figures = reply_figures_json(&r);
+        assert_eq!(
+            (
+                &figures["prompt_tokens"],
+                &figures["completion_tokens"],
+                &figures["time_to_first_token_ms"],
+                &figures["decode_tokens_per_s"]
+            ),
+            (&json!(5), &json!(3), &json!(12.5), &json!(0.0))
+        );
+        let refused = |reply: Value| endpoint_result(&[], reply).1.unwrap_err();
         assert_eq!(
             refused(
                 json!({"error": {"code": "endpoint_status", "status": 503, "message": "down"}})
@@ -608,6 +725,17 @@ mod tests {
         assert_eq!(
             refused(json!({"text": "", "finish_reason": "content_filter"})).kind(),
             "generation_failed"
+        );
+        let filtered =
+            json!({"text": "", "finish_reason": "stop", "raw_finish_reason": "content_filter"});
+        assert_eq!(
+            endpoint_result(&[], filtered)
+                .1
+                .unwrap()
+                .no_words("knob")
+                .as_deref(),
+            Some("the model gave no answer (finish_reason content_filter)"),
+            "the server's own word"
         );
         assert_eq!(
             refused(json!({"finish_reason": "tool_calls", "tool_calls": [{"id": "c1", "arguments": "{}"}]}))
@@ -693,5 +821,9 @@ mod tests {
             error(json!({"code": "endpoint_status", "message": "no status"})),
             TextError::GenerationFailed(_)
         ));
+        assert_eq!(
+            error(json!({"code": "stream_line_too_long", "message": "over 1 MiB"})),
+            TextError::StreamLineTooLong(STREAM_LINE_LIMIT)
+        );
     }
 }

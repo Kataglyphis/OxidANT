@@ -1,5 +1,5 @@
-//! A local model's reply as it streams, for GenAI and the browser alike: thinking split off, stop strings and call
-//! markup held back, and at its end the answer, its calls and its finish reason.
+//! A reply as it streams, a local model's for GenAI and the browser alike and an endpoint's in the browser: thinking
+//! split off, stop strings and call markup held back, and at its end the answer, its calls and its finish reason.
 
 use crate::answer::Answer;
 use crate::tools::CallHold;

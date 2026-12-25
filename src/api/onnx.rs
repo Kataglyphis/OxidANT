@@ -64,6 +64,16 @@ pub fn use_app_model(path: String) -> Result<(), String> {
     }
 }
 
+/// Fails when this package refuses the `KATAGLYPHIS_ORT_DEVICE` it was started with, and says what it takes. The app
+/// asks at its start, before any detection; it loads no library.
+#[flutter_rust_bridge::frb(sync)]
+pub fn check_ort_device() -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    kataglyphis_inference::person_detection::check_requested_device()
+        .map_err(|e| format!("{e:#}"))?;
+    Ok(())
+}
+
 /// The detector's class names, at their class ids.
 #[flutter_rust_bridge::frb(sync)]
 pub fn detector_labels() -> Vec<String> {

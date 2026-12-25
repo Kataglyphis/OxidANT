@@ -78,7 +78,8 @@ case "$1" in
     metadata) printf '{"target_directory": "%s"}\n' "${CI_TARGET_DIR}" ;;
     test)
         printf 'CARGO-TEST scalar=%s genai=%s model=%s %s\n' "${ORT_MLAS_RISCV_FORCE_SCALAR-unset}" \
-            "${KATAGLYPHIS_REQUIRE_GENAI-unset}" "${KATAGLYPHIS_REQUIRE_MODEL-unset}" "$*"
+            "${KATAGLYPHIS_REQUIRE_GENAI-unset}" "${KATAGLYPHIS_REQUIRE_MODEL-unset}" \
+            "${KATAGLYPHIS_PACKAGE_ORT_DEVICE:+package=${KATAGLYPHIS_PACKAGE_ORT_DEVICE} }$*"
         exit "${CI_CARGO_TEST_RC:-0}"
         ;;
     *) exit 94 ;;
@@ -156,6 +157,9 @@ t_assert_grep "${work}/out" '^ORT and tract agree$'
 t_assert_grep "${work}/out" '^ORT CPU and XNNPACK agree$'
 t_case "the probes are tested in a release build too"
 t_assert_grep "${work}/out" '^CARGO-TEST .* test --locked --release -p kataglyphis_probes$'
+t_case "one more build, as a CUDA package, tests that its device reaches every reader; the CLI is built without it"
+t_assert_grep "${work}/out" '^CARGO-TEST .* package=cuda test --locked --workspace --test package_device -- --ignored$'
+t_assert_no_grep "${work}/out" 'package=cuda .*--test integration'
 t_case "all required services default to mandatory"
 t_assert_grep "${work}/out" '^GPU=1$'
 t_assert_grep "${work}/out" '^MODEL=1$'

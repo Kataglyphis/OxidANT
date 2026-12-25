@@ -5619,6 +5619,7 @@ dependencies = [
  "anyhow",
  "kataglyphis_esp32_proto",
  "log",
+ "serde",
  "serialport",
  "tempfile",
 ]
@@ -5637,6 +5638,7 @@ name = "kataglyphis_esp32_proto_web"
 version = "3.0.0"
 dependencies = [
  "js-sys",
+ "kataglyphis_esp32",
  "kataglyphis_esp32_proto",
  "serde_json",
  "wasm-bindgen",

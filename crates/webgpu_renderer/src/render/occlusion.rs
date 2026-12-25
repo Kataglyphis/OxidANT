@@ -2,18 +2,13 @@
 //! Queries, not Hi-Z, because WebGPU core has them; the next frame's draw cull reads the resolved counts,
 //! and a non-blocking ring reads them back for stats and tests.
 
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::Arc;
-
 use glam::{Mat4, Vec3};
 
 use crate::render::bind_layout;
 use crate::render::buffer_desc;
 use crate::render::forward::{DEPTH_FORMAT, NEARER_OR_LEVEL};
 use crate::render::pipeline_desc;
-
-/// Frames in flight: two for `desired_maximum_frame_latency: 2`, plus a spare for an empty poll.
-const SLOT_COUNT: usize = 3;
+use crate::render::readback_ring::NewestReadback;
 
 /// Bytes per occlusion query result (a `u64` sample count).
 const QUERY_BYTES: u64 = 8;
@@ -26,11 +21,6 @@ pub(crate) fn aabb_contains(min: Vec3, max: Vec3, p: Vec3, margin: f32) -> bool 
     let expand = (max - min) * 0.5 * margin + Vec3::splat(0.01);
     p.cmpge(min - expand).all() && p.cmple(max + expand).all()
 }
-
-/// Map state of one readback slot, shared with the `map_async` callback.
-const MAP_PENDING: u8 = 0;
-const MAP_READY: u8 = 1;
-const MAP_FAILED: u8 = 2;
 
 /// One primitive's world AABB, an instance-step vertex; primitive `i` draws instances `i..i+1`.
 #[repr(C)]
@@ -48,20 +38,6 @@ impl BboxInstance {
     };
 }
 
-struct Slot {
-    readback: wgpu::Buffer,
-    /// `Some` while a map is outstanding; the callback sets READY/FAILED, `end_frame` drains it.
-    map_state: Option<Arc<AtomicU8>>,
-    /// Queries actually recorded into this slot (this frame's primitive count).
-    count: u32,
-    /// Scene generation at record time; a stale one is drained without touching visibility.
-    generation: u64,
-    /// When the slot was recorded, so a late drain never applies an older frame over a newer one.
-    sequence: u64,
-    /// "Eye inside this AABB" flags from this slot's own eye, since the readback lands late.
-    forced_visible: Vec<bool>,
-}
-
 /// Per-primitive occlusion detection over the forward depth buffer.
 pub struct OcclusionQueries {
     pipeline: wgpu::RenderPipeline,
@@ -74,30 +50,12 @@ pub struct OcclusionQueries {
     resolved: wgpu::Buffer,
     /// Query-set count and the element capacity of every buffer above.
     capacity: u32,
-    slots: Vec<Slot>,
-    /// Slot the current frame records into.
-    current: usize,
-    /// True when this frame claimed a free slot and recorded a pass.
-    recording: bool,
+    /// Each frame's counts with its own "eye inside this AABB" flags, since they land when the eye has moved on.
+    readback: NewestReadback<Vec<bool>>,
     /// Latest sample count per primitive, index-aligned to `ForwardRenderer::primitives`.
     samples: Vec<u64>,
     /// `samples[i] > 0`, cached so callers get a `&[bool]` without recomputing.
     visibility: Vec<bool>,
-    /// Bumped by [`Self::reset`] so readbacks from a replaced scene are discarded.
-    generation: u64,
-    /// Sequence of the last recorded slot, and of the newest readback applied to `visibility`.
-    sequence: u64,
-    applied_sequence: u64,
-}
-
-/// Whether a drained readback recorded at `sequence` is newer than the last applied one; if so
-/// it becomes that one. Slots drain in index order, which after a wrap is not age order.
-pub(crate) fn newer_readback(sequence: u64, applied: &mut u64) -> bool {
-    let newer = sequence > *applied;
-    if newer {
-        *applied = sequence;
-    }
-    newer
 }
 
 impl OcclusionQueries {
@@ -173,19 +131,14 @@ impl OcclusionQueries {
             query_set: create_query_set(device, capacity),
             resolved: create_resolved(device, capacity),
             capacity,
-            slots: create_slots(device, capacity),
-            current: 0,
-            recording: false,
+            readback: create_readback(device, capacity),
             samples: Vec::new(),
             visibility: Vec::new(),
-            generation: 0,
-            sequence: 0,
-            applied_sequence: 0,
         }
     }
 
     /// Records and resolves the pass in the forward encoder and returns the boxes queried; call [`Self::end_frame`] after submit.
-    /// A box containing `eye` reads 0 samples, so it is forced visible, with the mask kept per slot.
+    /// A box containing `eye` reads 0 samples, so it is forced visible, with the mask kept per frame.
     /// Only the first `QUERY_SET_MAX_QUERIES` boxes are queried; the rest stay visible.
     // Eight distinct inputs; a wrapper struct would be artificial.
     #[allow(clippy::too_many_arguments)]
@@ -200,7 +153,6 @@ impl OcclusionQueries {
         eye: Vec3,
         timing: crate::render::gpu_timing::PassScope<'_>,
     ) -> u32 {
-        self.recording = false;
         // One query set holds at most QUERY_SET_MAX_QUERIES; a larger one is a validation error.
         let aabbs = &aabbs[..aabbs.len().min(wgpu::QUERY_SET_MAX_QUERIES as usize)];
         let count = aabbs.len() as u32;
@@ -229,17 +181,9 @@ impl OcclusionQueries {
         queue.write_buffer(&self.instance_buffer, 0, bytemuck::cast_slice(&instances));
         self.encode_queries(encoder, depth_view, count, timing);
         encoder.resolve_query_set(&self.query_set, 0..count, &self.resolved, 0);
-
-        // Every slot still mapping: skip this frame's readback rather than stall.
-        if let Some(slot_index) = self.free_slot() {
-            self.current = slot_index;
-            let slot = &mut self.slots[slot_index];
-            slot.count = count;
-            slot.forced_visible = forced_visible;
-            let bytes = u64::from(count) * QUERY_BYTES;
-            encoder.copy_buffer_to_buffer(&self.resolved, 0, &slot.readback, 0, bytes);
-            self.recording = true;
-        }
+        let bytes = u64::from(count) * QUERY_BYTES;
+        self.readback
+            .record(encoder, &self.resolved, bytes, forced_visible);
         count
     }
 
@@ -284,62 +228,11 @@ impl OcclusionQueries {
 
     /// Starts this frame's readback and consumes completed slots; never blocks, call after submit.
     pub fn end_frame(&mut self, device: &wgpu::Device) {
-        if self.recording {
-            let state = Arc::new(AtomicU8::new(MAP_PENDING));
-            let callback_state = Arc::clone(&state);
-            let bytes = u64::from(self.slots[self.current].count) * QUERY_BYTES;
-            self.slots[self.current].readback.slice(..bytes).map_async(
-                wgpu::MapMode::Read,
-                move |result| {
-                    let code = if result.is_ok() {
-                        MAP_READY
-                    } else {
-                        MAP_FAILED
-                    };
-                    callback_state.store(code, Ordering::Release);
-                },
-            );
-            self.sequence += 1;
-            let slot = &mut self.slots[self.current];
-            slot.map_state = Some(state);
-            slot.generation = self.generation;
-            slot.sequence = self.sequence;
-            self.current = (self.current + 1) % SLOT_COUNT;
-            self.recording = false;
-        }
-
-        // Non-blocking: a waiting poll would bring back the stall the ring avoids.
-        let _ = device.poll(wgpu::PollType::Poll);
-
-        for index in 0..self.slots.len() {
-            let Some(state) = self.slots[index].map_state.as_ref() else {
-                continue;
-            };
-            match state.load(Ordering::Acquire) {
-                MAP_READY => {
-                    let count = self.slots[index].count as usize;
-                    let samples = read_samples(&self.slots[index].readback, count);
-                    self.slots[index].readback.unmap();
-                    self.slots[index].map_state = None;
-                    // A stale generation is drained but must not cull the new scene.
-                    if self.slots[index].generation == self.generation
-                        && newer_readback(self.slots[index].sequence, &mut self.applied_sequence)
-                    {
-                        let forced = &self.slots[index].forced_visible;
-                        self.visibility = samples
-                            .iter()
-                            .enumerate()
-                            .map(|(i, &s)| s > 0 || forced.get(i).copied().unwrap_or(false))
-                            .collect();
-                        self.samples = samples;
-                    }
-                }
-                MAP_FAILED => {
-                    self.slots[index].map_state = None;
-                }
-                _ => {}
-            }
-        }
+        self.readback.end_frame(device, |forced_visible, bytes| {
+            self.samples = bytemuck::pod_collect_to_vec(bytes);
+            let counted = self.samples.iter().zip(forced_visible);
+            self.visibility = counted.map(|(&s, forced)| s > 0 || forced).collect();
+        });
     }
 
     /// Latest per-primitive visibility (samples > 0 or eye inside); empty until a readback lands.
@@ -354,20 +247,9 @@ impl OcclusionQueries {
 
     /// Forgets all readback state on a scene change, since visibility is per index of the old list.
     pub fn reset(&mut self) {
-        self.generation = self.generation.wrapping_add(1);
+        self.readback.forget();
         self.visibility.clear();
         self.samples.clear();
-        // The generation already blocks stale masks; clearing means no slot even holds one.
-        for slot in &mut self.slots {
-            slot.forced_visible.clear();
-        }
-    }
-
-    /// A slot with no outstanding map, preferring `current` so the ring advances in order.
-    fn free_slot(&self) -> Option<usize> {
-        (0..SLOT_COUNT)
-            .map(|offset| (self.current + offset) % SLOT_COUNT)
-            .find(|&candidate| self.slots[candidate].map_state.is_none())
     }
 
     /// Recreates the query set and buffers for `count` queries, dropping in-flight readbacks.
@@ -379,10 +261,8 @@ impl OcclusionQueries {
         self.instance_buffer = create_instance_buffer(device, capacity);
         self.query_set = create_query_set(device, capacity);
         self.resolved = create_resolved(device, capacity);
-        self.slots = create_slots(device, capacity);
+        self.readback = create_readback(device, capacity);
         self.capacity = capacity;
-        self.current = 0;
-        self.recording = false;
     }
 }
 
@@ -415,61 +295,14 @@ fn create_resolved(device: &wgpu::Device, capacity: u32) -> wgpu::Buffer {
     buffer_desc::query_resolve_storage(device, "occlusion_resolved", bytes)
 }
 
-fn create_slots(device: &wgpu::Device, capacity: u32) -> Vec<Slot> {
+fn create_readback(device: &wgpu::Device, capacity: u32) -> NewestReadback<Vec<bool>> {
     let bytes = u64::from(capacity) * QUERY_BYTES;
-    (0..SLOT_COUNT)
-        .map(|i| Slot {
-            readback: buffer_desc::readback(device, &format!("occlusion_readback_{i}"), bytes),
-            map_state: None,
-            count: 0,
-            generation: 0,
-            sequence: 0,
-            forced_visible: Vec::new(),
-        })
-        .collect()
-}
-
-/// Reads `count` `u64` sample counts out of a mapped readback buffer.
-fn read_samples(buffer: &wgpu::Buffer, count: usize) -> Vec<u64> {
-    let bytes = count as u64 * QUERY_BYTES;
-    let view = buffer
-        .slice(..bytes)
-        .get_mapped_range()
-        .expect("caller maps the buffer before calling this");
-    let samples = view
-        .as_chunks::<8>()
-        .0
-        .iter()
-        .map(|b| u64::from_le_bytes(*b))
-        .collect();
-    drop(view);
-    samples
+    NewestReadback::new(device, "occlusion_readback", bytes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_late_older_readback_never_overwrites_a_newer_one() {
-        // After a wrap, slot 0 holds frame 4 and slot 2 frame 3; index order drains 4 first.
-        let mut applied = 2;
-        let drained_in_index_order = [4, 3];
-        let applied_frames: Vec<u64> = drained_in_index_order
-            .into_iter()
-            .filter(|&sequence| newer_readback(sequence, &mut applied))
-            .collect();
-        assert_eq!(
-            applied_frames,
-            [4],
-            "frame 3 must be skipped once frame 4 applied"
-        );
-        assert_eq!(applied, 4);
-        assert!(
-            !newer_readback(4, &mut applied),
-            "the same frame never applies twice"
-        );
-    }
 
     #[test]
     fn query_capacity_never_grows_past_the_query_set_limit() {

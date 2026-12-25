@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1569251047;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1275150937;
 
 // Section: executor
 
@@ -346,6 +346,35 @@ fn wire__crate__api__simple__async_heavy_work_impl(
                     .await,
                 )
             }
+        },
+    )
+}
+fn wire__crate__api__onnx__check_ort_device_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "check_ort_device",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, String>((move || {
+                let output_ok = crate::api::onnx::check_ort_device()?;
+                std::result::Result::Ok(output_ok)
+            })())
         },
     )
 }
@@ -3251,33 +3280,33 @@ fn pde_ffi_dispatcher_primary_impl(
     match func_id {
         7 => wire__crate__api__agent__agent_run_impl(port, ptr, rust_vec_len, data_len),
         9 => wire__crate__api__simple__async_heavy_work_impl(port, ptr, rust_vec_len, data_len),
-        12 => wire__crate__api__onnx__detect_frame_impl(port, ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__webcam__detection_history_impl(port, ptr, rust_vec_len, data_len),
-        20 => wire__crate__api__esp32__esp32_connect_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__esp32__esp32_disconnect_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__esp32__esp32_list_devices_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__onnx__inference_devices_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__webcam__list_cameras_impl(port, ptr, rust_vec_len, data_len),
-        39 => {
+        13 => wire__crate__api__onnx__detect_frame_impl(port, ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__webcam__detection_history_impl(port, ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__esp32__esp32_connect_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__esp32__esp32_disconnect_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__esp32__esp32_list_devices_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__onnx__inference_devices_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__webcam__list_cameras_impl(port, ptr, rust_vec_len, data_len),
+        40 => {
             wire__crate__api__profiling__profiling_operators_impl(port, ptr, rust_vec_len, data_len)
         }
-        42 => {
+        43 => {
             wire__crate__api__webcam__start_webcam_inference_impl(port, ptr, rust_vec_len, data_len)
         }
-        46 => wire__crate__api__text__text_embed_impl(port, ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__text__text_generate_impl(port, ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__text_models__text_model_download_impl(
+        47 => wire__crate__api__text__text_embed_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__text__text_generate_impl(port, ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__text_models__text_model_download_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        53 => {
+        54 => {
             wire__crate__api__text_models__text_model_size_impl(port, ptr, rust_vec_len, data_len)
         }
-        54 => wire__crate__api__text__text_providers_impl(port, ptr, rust_vec_len, data_len),
-        55 => wire__crate__api__speech__transcribe_wav_impl(port, ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__text__text_providers_impl(port, ptr, rust_vec_len, data_len),
+        56 => wire__crate__api__speech__transcribe_wav_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3301,43 +3330,44 @@ fn pde_ffi_dispatcher_sync_impl(
         5 => wire__crate__api__agent__agent_deny_impl(ptr, rust_vec_len, data_len),
         6 => wire__crate__api__agent__agent_read_tools_impl(ptr, rust_vec_len, data_len),
         8 => wire__crate__api__agent__agent_tool_result_impl(ptr, rust_vec_len, data_len),
-        10 => wire__crate__api__webcam__clear_detection_history_impl(ptr, rust_vec_len, data_len),
-        11 => wire__crate__api__webcam__default_score_threshold_impl(ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__onnx__detect_persons_rgba_impl(ptr, rust_vec_len, data_len),
-        14 => wire__crate__api__onnx__detect_rgba_impl(ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__onnx__detect_rgba_on_impl(ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__onnx__detector_labels_impl(ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__onnx__detector_latency_json_impl(ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__esp32__esp32_available_impl(ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__esp32__esp32_connected_impl(ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__esp32__esp32_notify_detection_impl(ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__esp32__esp32_ping_impl(ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__esp32__esp32_set_led_impl(ptr, rust_vec_len, data_len),
-        27 => wire__crate__api__esp32__esp32_set_telemetry_period_impl(ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__simple__heavy_computation_impl(ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__onnx__profile_detector_image_impl(ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__onnx__profile_person_detection_impl(ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__profiling__profiling_clock_us_impl(ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__profiling__profiling_drain_impl(ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__profiling__profiling_drain_load_impl(ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__profiling__profiling_marker_impl(ptr, rust_vec_len, data_len),
-        40 => {
+        10 => wire__crate__api__onnx__check_ort_device_impl(ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__webcam__clear_detection_history_impl(ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__webcam__default_score_threshold_impl(ptr, rust_vec_len, data_len),
+        14 => wire__crate__api__onnx__detect_persons_rgba_impl(ptr, rust_vec_len, data_len),
+        15 => wire__crate__api__onnx__detect_rgba_impl(ptr, rust_vec_len, data_len),
+        16 => wire__crate__api__onnx__detect_rgba_on_impl(ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__onnx__detector_labels_impl(ptr, rust_vec_len, data_len),
+        19 => wire__crate__api__onnx__detector_latency_json_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__esp32__esp32_available_impl(ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__esp32__esp32_connected_impl(ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__esp32__esp32_notify_detection_impl(ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__esp32__esp32_ping_impl(ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__esp32__esp32_set_led_impl(ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__esp32__esp32_set_telemetry_period_impl(ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__simple__heavy_computation_impl(ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__onnx__profile_detector_image_impl(ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__onnx__profile_person_detection_impl(ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__profiling__profiling_clock_us_impl(ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__profiling__profiling_drain_impl(ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__profiling__profiling_drain_load_impl(ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__profiling__profiling_marker_impl(ptr, rust_vec_len, data_len),
+        41 => {
             wire__crate__api__profiling__profiling_set_recording_impl(ptr, rust_vec_len, data_len)
         }
-        41 => wire__crate__api__profiling__profiling_threads_impl(ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__webcam__stop_webcam_inference_impl(ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__text__text_cancel_impl(ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__text__text_default_options_impl(ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__text__text_local_available_impl(ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__text_models__text_model_cancel_impl(ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__text_models__text_model_catalog_impl(ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__text_models__text_model_installed_impl(ptr, rust_vec_len, data_len),
-        56 => wire__crate__api__onnx__use_app_model_impl(ptr, rust_vec_len, data_len),
-        57 => {
+        42 => wire__crate__api__profiling__profiling_threads_impl(ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__webcam__stop_webcam_inference_impl(ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__text__text_cancel_impl(ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__text__text_default_options_impl(ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__text__text_local_available_impl(ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__text_models__text_model_cancel_impl(ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__text_models__text_model_catalog_impl(ptr, rust_vec_len, data_len),
+        53 => wire__crate__api__text_models__text_model_installed_impl(ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__onnx__use_app_model_impl(ptr, rust_vec_len, data_len),
+        58 => {
             wire__crate__api__webcam__webcam_inference_available_impl(ptr, rust_vec_len, data_len)
         }
-        58 => wire__crate__api__webcam__webcam_status_impl(ptr, rust_vec_len, data_len),
+        59 => wire__crate__api__webcam__webcam_status_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }

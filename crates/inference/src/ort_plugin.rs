@@ -143,7 +143,7 @@ impl Provider for PluginEp {
         let bundled = bundled_directory().map_err(|err| ort::Error::new(format!("{err:#}")))?;
         let root = advertised_root(self.plugin);
         let device = self.device.to_string();
-        // Another library of the process may have registered the name first: AccelerANTgine beside this crate in one app.
+        // Another library of the process may have registered the name first.
         registry()
             .map_err(|err| ort::Error::new(format!("{err:#}")))?
             .append_provider_reusing_external(

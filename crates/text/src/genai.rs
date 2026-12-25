@@ -1163,6 +1163,7 @@ impl GenaiGenerator {
                 thinking_chars: 0,
                 thinking: String::new(),
                 tool_calls: Vec::new(),
+                server_reason: None,
             },
             start,
             first: start,
@@ -1600,6 +1601,7 @@ mod tests {
             thinking_chars: 0,
             thinking: String::new(),
             tool_calls: Vec::new(),
+            server_reason: None,
         };
         hold.finish(&mut |t| shown.push_str(t), &mut result);
         assert_eq!(shown, "Reading.\n");

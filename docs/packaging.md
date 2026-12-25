@@ -301,6 +301,9 @@ It installs the portable bundle's tree: the exe with every DLL of its closure be
 licence and the shortcut; the rest is a component group the build generates, one
 component per file.
 
+It replaces an installed older version and any other build of its own version, and a newer
+version stops it.
+
 The shared icon helper wraps `images/logo.png` as an ICO for the Start-menu shortcut
 and Add/Remove Programs. The ICO is generated for each build from the project source.
 The CLI's Windows executable also embeds `images/logo.ico` through the hub's Rust build
