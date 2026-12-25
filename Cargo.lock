@@ -5717,7 +5717,7 @@ dependencies = [
  "serde",
  "sysinfo 0.40.5",
  "tempfile",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "wmi",
 ]
 
