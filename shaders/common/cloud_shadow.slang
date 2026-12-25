@@ -160,10 +160,9 @@ float cloud_ambient_transmittance(ICloudShadowTexels texels, Clouds cloud, float
         {
             float2 cell = (float2(float(i % CLOUD_SKY_RAYS), float(i / CLOUD_SKY_RAYS)) + 0.5) / float(CLOUD_SKY_RAYS);
             float2 slope = tan(lerp(first, last, cell));
-            float3 towards;
-            towards[axis] = side;
-            towards[across] = slope.x;
-            towards[along] = slope.y;
+            // Whole vectors: Direct3D's FXC refuses a write to a component picked at run time.
+            float3 towards = axis == 0 ? float3(side, slope.x, slope.y)
+                : axis == 1 ? float3(slope.y, side, slope.x) : float3(slope.x, slope.y, side);
             // The face's area in this step, as a surface looking straight at it sees it.
             float2 stretch = 1.0 + slope * slope;
             float reach = dot(towards, towards);
