@@ -96,6 +96,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - Its note said that the Renovate App is not installed here. The App opens the pull requests, and the local CLI reads
   the same file. No setting changed.
 
+### Fixed (2026-12-25, an endpoint's thinking in the browser's agent)
+
+- **The browser's agent no longer shows an endpoint's `<think>` block as the answer**, nor sends it back with the next
+  turn. An endpoint's words go through `ReplyStream` now, as a local model's do.
+- **An agent run whose last reply has no words fails as `no_answer`** and says why, in the app and in the browser, as the
+  chat does. It ended as `done` with nothing to read. ObservANT's `/ask` is as before.
+- `agentRun(...).done` gives the last reply with its token counts, finish reason and times, so a chat page can run the
+  loop without tools. `chatGenerate` now returns the reasoning too (`thinking`), which it left out.
+
 ### Added (2026-12-24, choose what the model runs on)
 
 - **Each graphics card is a device of its own.** `inference_devices()` lists the plain name for the default card and

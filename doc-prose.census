@@ -59,10 +59,10 @@ docs/testing.md | avg-sentence | 22.6
 docs/testing.md | long-share | 20.4
 docs/testing.md | ids-per-k | 0.3
 docs/testing.md | bold-per-k | 2.4
-docs/text.md | avg-sentence | 18.2
-docs/text.md | long-share | 12.4
+docs/text.md | avg-sentence | 18.0
+docs/text.md | long-share | 11.8
 docs/text.md | ids-per-k | 0.3
-docs/text.md | bold-per-k | 2.0
+docs/text.md | bold-per-k | 1.9
 docs/updates.md | avg-sentence | 14.3
 docs/updates.md | long-share | 0.0
 docs/updates.md | ids-per-k | 0.0

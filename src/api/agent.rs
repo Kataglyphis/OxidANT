@@ -365,6 +365,7 @@ mod run {
             max_millis: options.max_millis,
             tool_timeout_millis: options.tool_timeout_millis,
             generation,
+            budget_knob: Some("max_new_tokens"),
         };
         let mut agent = Agent::new(messages, options, fresh);
         let mut tools = AgentTools {
