@@ -9,6 +9,8 @@ static const float PATH_PIXEL_SHARE = 0.25;
 static const float PATH_LOBE_SHARE = 0.125;
 // Closer to edge-on than this a cone's ellipse grows no longer; a sampler's 16 taps end sooner.
 static const float CONE_MIN_COSINE = 0.01;
+// The most points that one lookup reads along its ellipse: a 16x anisotropic sampler's.
+static const uint CONE_MAX_TAPS = 16u;
 
 struct RayCone
 {
@@ -21,6 +23,15 @@ struct UvFootprint
 {
     float4 across;
     float4 along;
+};
+
+// Where a lookup over an ellipse reads its texture: `count` points in UV from `first` on, `step` apart, at `level`.
+struct ConeTaps
+{
+    float2 first;
+    float2 step;
+    float level;
+    uint count;
 };
 
 // The cone of a camera ray over `share` of the way to `beside`, the ray through the next pixel.
@@ -54,7 +65,7 @@ float4 uv_step(float3 step, float3 edge1, float3 edge2, float4 uv_edge1, float4 
     return uv_edge1 * (dot(normal, cross(step, edge2)) / area) + uv_edge2 * (dot(normal, cross(edge1, step)) / area);
 }
 
-// The ellipse the cone cuts from a triangle `t` along `direction`, in UV: what a sampler takes as its derivatives.
+// The ellipse the cone cuts from a triangle `t` along `direction`, as steps in UV.
 UvFootprint cone_footprint(RayCone cone, float t, float3 direction, float3 edge1, float3 edge2, float4 uv_edge1, float4 uv_edge2)
 {
     float width = cone.width + cone.spread * t;
@@ -70,4 +81,21 @@ UvFootprint cone_footprint(RayCone cone, float t, float3 direction, float3 edge1
     o.across = uv_step(across, edge1, edge2, uv_edge1, uv_edge2);
     o.along = uv_step(along, edge1, edge2, uv_edge1, uv_edge2);
     return o;
+}
+
+// What an anisotropic sampler reads over such an ellipse. No sampler does it: llvmpipe's asks the pixels beside, not its gradients.
+ConeTaps cone_taps(float2 across, float2 along, float2 texels)
+{
+    float2 widths = float2(length(across * texels), length(along * texels));
+    float longest = max(widths.x, widths.y);
+    // As wide as the short axis, but no finer than a texel, and no finer than the most points can cover.
+    float width = max(max(min(widths.x, widths.y), longest / float(CONE_MAX_TAPS)), 1.0);
+    ConeTaps taps;
+    taps.level = log2(width);
+    taps.count = max(uint(longest / width + 0.5), 1u);
+    taps.step = float2(0.0);
+    if (taps.count > 1u)
+        taps.step = (widths.x > widths.y ? across : along) / float(taps.count);
+    taps.first = taps.step * (0.5 - 0.5 * float(taps.count));
+    return taps;
 }

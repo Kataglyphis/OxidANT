@@ -234,44 +234,41 @@ float wrap_coordinate(float c, uint mode, float half_texel)
     return c;
 }
 
-// Where a material slot reads its layer, `texel` of its coordinate wide; TRACE_NO_LAYER for one without a texture.
-struct SlotTexel
-{
-    uint layer;
-    bool srgb;
-    bool nearest;
-    float3 coord;
-};
-
-SlotTexel slot_texel(uint material, TraceMaterial m, uint slot, float4 uvs, float texel)
-{
-    SlotTexel o;
-    o.layer = material_layer(m, slot);
-    o.srgb = slot == SLOT_BASE_COLOR || slot == SLOT_EMISSIVE;
-    o.nearest = ((m.layers.z >> (16u + slot)) & 1u) != 0u;
-    float size = float(o.srgb ? tracerInfo.srgb_layer_size : tracerInfo.linear_layer_size);
-    float half_texel = 0.5 * clamp(texel, 1.0 / size, 1.0);
-    uint wrap = m.flags >> (MATERIAL_WRAP_SHIFT + 4u * slot);
-    float2 uv = material_slot_uv(material, m, slot, uvs);
-    o.coord = float3(wrap_coordinate(uv.x, wrap & 3u, half_texel), wrap_coordinate(uv.y, (wrap >> 2u) & 3u, half_texel), float(o.layer));
-    return o;
-}
-
 // The forward pass's fallback for a slot without a texture: white, or the flat normal.
 float4 slot_fallback(uint slot)
 {
     return slot == SLOT_NORMAL ? float4(0.5, 0.5, 1.0, 1.0) : float4(1.0, 1.0, 1.0, 1.0);
 }
 
+bool slot_is_srgb(uint slot)
+{
+    return slot == SLOT_BASE_COLOR || slot == SLOT_EMISSIVE;
+}
+
+float slot_layer_size(uint slot)
+{
+    return float(slot_is_srgb(slot) ? tracerInfo.srgb_layer_size : tracerInfo.linear_layer_size);
+}
+
+// A slot's layer at `uv`, wrapped as its texture asks for. The slot must have one.
+float4 read_slot_layer(TraceMaterial m, uint slot, float2 uv, float level)
+{
+    // Between two levels the sampler reads the coarser one too, whose texels are the wider ones.
+    float half_texel = 0.5 * min(exp2(ceil(level)) / slot_layer_size(slot), 1.0);
+    uint wrap = m.flags >> (MATERIAL_WRAP_SHIFT + 4u * slot);
+    float3 at = float3(wrap_coordinate(uv.x, wrap & 3u, half_texel), wrap_coordinate(uv.y, (wrap >> 2u) & 3u, half_texel), float(material_layer(m, slot)));
+    bool nearest = ((m.layers.z >> (16u + slot)) & 1u) != 0u;
+    if (slot_is_srgb(slot))
+        return nearest ? tracerSrgbLayers.SampleLevel(tracerNearestSampler, at, level) : tracerSrgbLayers.SampleLevel(tracerLinearSampler, at, level);
+    return nearest ? tracerLinearLayers.SampleLevel(tracerNearestSampler, at, level) : tracerLinearLayers.SampleLevel(tracerLinearSampler, at, level);
+}
+
 // A material slot's texture at its finest level.
 float4 sample_material_finest(uint material, TraceMaterial m, uint slot, float4 uvs)
 {
-    SlotTexel at = slot_texel(material, m, slot, uvs, 0.0);
-    if (at.layer == TRACE_NO_LAYER)
+    if (material_layer(m, slot) == TRACE_NO_LAYER)
         return slot_fallback(slot);
-    if (at.srgb)
-        return at.nearest ? tracerSrgbLayers.SampleLevel(tracerNearestSampler, at.coord, 0.0) : tracerSrgbLayers.SampleLevel(tracerLinearSampler, at.coord, 0.0);
-    return at.nearest ? tracerLinearLayers.SampleLevel(tracerNearestSampler, at.coord, 0.0) : tracerLinearLayers.SampleLevel(tracerLinearSampler, at.coord, 0.0);
+    return read_slot_layer(m, slot, material_slot_uv(material, m, slot, uvs), 0.0);
 }
 
 // A material slot's texture over the footprint of the ray that hit it, as raster reads it over a pixel's.
@@ -281,14 +278,13 @@ float4 sample_material_slot(uint material, TraceMaterial m, uint slot, float4 uv
         return slot_fallback(slot);
     // The transform is affine: without its offset it moves a step as it moves the coordinate.
     float2 offset = material_slot_uv(material, m, slot, float4(0.0));
-    float2 across = material_slot_uv(material, m, slot, footprint.across) - offset;
-    float2 along = material_slot_uv(material, m, slot, footprint.along) - offset;
-    float2 steps = float2(length(across), length(along));
-    // The sampler's level: as wide as the ellipse's short axis, or a 16th of the long one.
-    SlotTexel at = slot_texel(material, m, slot, uvs, max(min(steps.x, steps.y), max(steps.x, steps.y) / 16.0));
-    if (at.srgb)
-        return at.nearest ? tracerSrgbLayers.SampleGrad(tracerNearestSampler, at.coord, across, along) : tracerSrgbLayers.SampleGrad(tracerLinearSampler, at.coord, across, along);
-    return at.nearest ? tracerLinearLayers.SampleGrad(tracerNearestSampler, at.coord, across, along) : tracerLinearLayers.SampleGrad(tracerLinearSampler, at.coord, across, along);
+    ConeTaps taps = cone_taps(material_slot_uv(material, m, slot, footprint.across) - offset,
+        material_slot_uv(material, m, slot, footprint.along) - offset, float2(slot_layer_size(slot)));
+    float2 uv = material_slot_uv(material, m, slot, uvs) + taps.first;
+    float4 sum = float4(0.0);
+    for (uint i = 0u; i < taps.count; i++)
+        sum += read_slot_layer(m, slot, uv + taps.step * float(i), taps.level);
+    return sum / float(taps.count);
 }
 
 // The forward pass's MASK test at level 0: base colour alpha, texture alpha and vertex alpha against the cutoff.
@@ -360,8 +356,7 @@ bool trace_any(TraceRay ray)
     return walk_bvh(scene, ray, true).instance != TRACE_NO_HIT;
 }
 
-// The hit's world position, normals, tangent frame, UVs, colour, material and how much of its textures `cone` covers;
-// `hit` must not be a miss.
+// The hit's position, normals, tangent frame, UVs with `cone`'s footprint, colour and material; `hit` must not be a miss.
 TraceSurface trace_surface(TraceRay ray, TraceHit hit, RayCone cone)
 {
     uint4 tri = tracerTriangles[hit.triangle];
