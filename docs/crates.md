@@ -90,9 +90,9 @@ submodule, so a rename goes into each of them. What each one names, file by file
   `crates/cxx_bridge/src/camera.rs`, `crates/cxx_bridge/src/frame_math.rs` and `crates/cxx_bridge/src/diagnostics.rs`, each in the C++ namespace `kataglyphis::oxidant::<file stem>`.
   The package name, the staticlib and those file names are part of that build. Its non-Debug builds
   select `[profile.bridge]`. The bridge is its own crate because the root package links GStreamer and the
-  ORT loader, which the engine would otherwise link and ship for one function. It also builds
-  `crates/webgpu_renderer` through plain cargo: the wasm32 demo for its docs site, the test suite and the
-  wasm size budget (`scripts/linux/{docs-build-web,run-cargo-tests,wasm-size-budget}.sh` there).
+  ORT loader, which the engine would otherwise link and ship for one function. It also runs
+  `crates/webgpu_renderer`'s test suite with its own `run-cargo-tests.sh`. Its docs site publishes the web demo that
+  `scripts/linux/webgpu-demo-site.sh` builds here.
 - OrchestrANT uses `crates/py_bridge` (`kataglyphis_py_bridge`) for OmniAccelerANT's two tasks and devices
   in Python. Its PyO3 module `orchestrant._oxidant` (OrchestrANT's `native/`) calls it through a path
   dependency on the submodule. `devices()`, `Detector`, `Generator` and `Board` are OrchestrANT's API, and
@@ -177,7 +177,7 @@ model goes into ModelANT first, and only the lock changes here: the Rust crate c
 `test-models-lock.sh` fails a second tracked file that names the model outside tests and docs.
 
 **Scenes are data too.** `resources/scenes/scenes.lock` pins AssetANT's two Colosseum archives,
-the glTF the native viewer opens and the lighter GLB the browser demo fetches;
+the glTF the native viewer opens and the lighter GLB the browser demo fetches. It pins that demo's sky too.
 `fetch-models.sh --scenes` (Windows: `Get-Models.ps1 -Scenes`) unpacks each beside the lock, and
 nothing packages them. The viewer's lookup order: [`running.md`](running.md#the-webgpu-viewer-and-its-scenes).
 

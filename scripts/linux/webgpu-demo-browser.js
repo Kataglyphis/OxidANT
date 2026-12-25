@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// webgpu-demo-browser.js <site dir> [--frames DIR] [--size WxH] [--mobile-only]: the staged web demo's modes, Colosseum, PWA, phones and offline reload in headless Chrome. See docs/testing.md#the-web-demo-in-a-browser
+// webgpu-demo-browser.js <site dir> [--frames DIR] [--size WxH] [--mobile-only]: the staged web demo's sky, modes, Colosseum, PWA, phones and offline reload in headless Chrome. See docs/testing.md#the-web-demo-in-a-browser
 'use strict';
 
 const fs = require('node:fs');
@@ -35,11 +35,9 @@ const RAY_SHADOW_RATIO = 0.75;
 // That shadow's share of the viewport and its mean brightest channel, lit by the ambient term: 0.32 % and 105 on SwiftShader.
 const MIN_RAY_SHADOW = 0.0005;
 const MIN_RAY_SHADOW_LIGHT = 48;
-// In that shadow the path tracer gathers sky and the cube's red bounce: 165 bright, (r + b) / 2 - g 28 over the old black mask, forward 0.8.
+// In that shadow the path tracer gathers the site's sky and the cube's red bounce: 160 bright, (r + b) / 2 - g 17, forward 1.8.
 const MIN_PATH_SHADOW_LIGHT = 80;
 const MIN_PATH_SHADOW_TINT = 10;
-// The demo's one warning when the sky folder is not served: a face that answered 404, or the service worker's 504 offline.
-const SKYBOX_MISSING = /Keeping the procedural sky: \S*kloofendal_43d_clear_puresky\/\S+: HTTP (404|504)$/;
 // The Colosseum row, after the five embedded scenes; its parse and upload on SwiftShader take minutes.
 const COLOSSEUM_ROW = 5;
 const COLOSSEUM_TIMEOUT_MS = 10 * 60 * 1000;
@@ -81,7 +79,7 @@ function parseArgs(argv) {
   const size = /^(\d+)x(\d+)$/.exec(opts.size);
   if (rest.length !== 1 || !size) fail('usage: webgpu-demo-browser.js <site dir> [--frames DIR] [--size WxH] [--mobile-only]');
   if (!fs.existsSync(path.join(rest[0], 'index.html')) || !fs.existsSync(path.join(rest[0], 'pkg'))) {
-    fail(`${rest[0]} holds no index.html and pkg/: stage the demo first (scripts/linux/webgpu-demo-stage.sh)`);
+    fail(`${rest[0]} holds no index.html and pkg/: build the site first (scripts/linux/webgpu-demo-site.sh)`);
   }
   return { dir: path.resolve(rest[0]), frames: opts.frames, width: Number(size[1]), height: Number(size[2]), mobileOnly: opts.mobileOnly };
 }
@@ -90,14 +88,11 @@ function parseArgs(argv) {
 function problemOf(m, { offline = false } = {}) {
   const p = m.params || {};
   if (offline && m.method === 'Log.entryAdded' && p.entry.source === 'network' && /\/sw\.js(\?|$)/.test(p.entry.url || '')) return null;
-  // The cube sky comes from BeschleunigerBallett, which only its docs build stages beside the page; the procedural sky stays.
-  if (m.method === 'Runtime.consoleAPICalled' && p.type === 'warning' && SKYBOX_MISSING.test(p.args.map((a) => a.value ?? '').join(' '))) return null;
   if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning', 'assert'].includes(p.type)) {
     return `console.${p.type}: ${p.args.map((a) => a.value ?? a.description ?? a.type).join(' ')}`;
   }
   // Chrome asks every page for a favicon the demo does not ship.
   if (m.method === 'Log.entryAdded' && /\/favicon\.ico$/.test(p.entry.url || '')) return null;
-  if (m.method === 'Log.entryAdded' && /\/kloofendal_43d_clear_puresky\//.test(p.entry.url || '')) return null;
   if (m.method === 'Log.entryAdded' && ['error', 'warning'].includes(p.entry.level)) return `${p.entry.source} ${p.entry.level}: ${p.entry.text}${p.entry.url ? ` (${p.entry.url})` : ''}`;
   if (m.method === 'Runtime.exceptionThrown') return `exception: ${p.exceptionDetails.exception?.description ?? p.exceptionDetails.text}`;
   return null;
@@ -270,7 +265,7 @@ async function prepare(browser) {
   await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: `(${install})()` });
 }
 
-// Loads (or reloads) the page and waits until its start screen uncovers the demo; `window.__demo` is the page's own module, so its exports reach the running demo.
+// Loads (or reloads) the page and waits until its start screen uncovers the demo and the sky beside it is drawn; `window.__demo` is the page's own module, so its exports reach the running demo.
 async function loadDemo(browser, url) {
   await browser.send('Page.navigate', { url });
   await waitFor('the demo ready', READY_TIMEOUT_MS, async () => {
@@ -280,6 +275,11 @@ async function loadDemo(browser, url) {
   });
   // The page imports the versioned URL its meta names; the same URL is the same module instance.
   await evaluate(browser, "(() => { const v = document.querySelector('meta[name=\"demo-version\"]')?.content || ''; const q = v && !v.startsWith('__') ? `?v=${v}` : ''; return import(`./pkg/kataglyphis_webgpu_renderer.js${q}`).then((m) => { window.__demo = m; return true; }); })()");
+  // The six faces come after the first frames, which the procedural sky fills.
+  await waitFor('the sky beside the page', READY_TIMEOUT_MS, async () => {
+    const { skybox } = await demoState(browser);
+    return { done: skybox, skybox };
+  });
 }
 
 async function openDemo(browser, url, opts) {
@@ -482,7 +482,7 @@ function phoneReport({ phone, frame, state, m, page, moves }) {
   return `${phone.name}: ${state.layout} editor, touch ${state.touch}, menu ${state.menu_height} pt, scale ${state.scale ?? '?'}${state.auto_scale ? ' (auto)' : ''}, canvas ${page.canvas[2]}x${page.canvas[3]} CSS, backing ${frame.width}x${frame.height}, coarse pointer ${page.coarse}, ${m.colours} colours, viewport ${state.viewport.map((v) => v.toFixed(2)).join(',')}; start ${cam(moves.start)}; swipe ${cam(moves.swipe)}; pan ${cam(moves.pan)}; pinch ${cam(moves.pinch)}`;
 }
 
-// Offline: the server gone, the page reloads from the service worker's cache and draws.
+// Offline: the server gone, the page reloads from the service worker's cache and draws, its sky too.
 async function offlineStep(browser, server, url, opts) {
   await browser.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   await browser.send('Emulation.setDeviceMetricsOverride', { width: opts.width, height: opts.height, deviceScaleFactor: 1, mobile: false });
@@ -563,8 +563,8 @@ async function main() {
   const failures = await run(parseArgs(process.argv.slice(2)));
   for (const f of failures) process.stderr.write(`webgpu-demo-browser: FAIL ${f}\n`);
   if (failures.length) process.exit(1);
-  process.stdout.write('webgpu-demo-browser: every mode, the Colosseum, both phones and the offline reload drew, no WebGPU error\n');
+  process.stdout.write('webgpu-demo-browser: every mode, the sky, the Colosseum, both phones and the offline reload drew, no WebGPU error\n');
 }
 
 if (require.main === module) main().catch((e) => fail(e.stack || String(e)));
-else module.exports = { STEPS, problemOf, verdicts, shadowSignature, evaluate, CALL_TIMEOUT_MS, colosseumVerdicts, pwaVerdicts, phoneVerdicts, ownFileVerdicts, offlineVerdicts };
+else module.exports = { STEPS, problemOf, verdicts, shadowSignature, evaluate, loadDemo, CALL_TIMEOUT_MS, colosseumVerdicts, pwaVerdicts, phoneVerdicts, ownFileVerdicts, offlineVerdicts };
