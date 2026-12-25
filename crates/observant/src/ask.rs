@@ -14,7 +14,7 @@ use hyper::header::{self, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 use jiff::civil::{Date, DateTime};
 use jiff::tz::{Offset, TimeZone};
-use jiff::{Timestamp, ToSpan, Zoned};
+use jiff::{Timestamp, ToSpan, ZonedDateTime};
 use kataglyphis_text::agent::{
     Agent, AgentControl, AgentEvent, AgentFinish, AgentOptions, Progress, SystemClock,
 };
@@ -872,9 +872,9 @@ pub(crate) struct DayFacts {
     total_s: u64,
 }
 
-pub(crate) fn local(arrived: u64, offset: Offset) -> Option<Zoned> {
+pub(crate) fn local(arrived: u64, offset: Offset) -> Option<ZonedDateTime> {
     let at = Timestamp::from_second(i64::try_from(arrived).ok()?).ok()?;
-    Some(at.to_zoned(TimeZone::fixed(offset)))
+    Some(at.to_zoned_datetime(TimeZone::fixed(offset)))
 }
 
 /// `stays` is newest first, as the log keeps it.
@@ -933,7 +933,7 @@ impl DayFacts {
 }
 
 /// What `/ask` tells the model before it looks anything up. A summary of some days here is taken for the whole log.
-pub(crate) fn facts_text(camera: &str, watching: &str, now: &Zoned) -> String {
+pub(crate) fn facts_text(camera: &str, watching: &str, now: &ZonedDateTime) -> String {
     format!(
         "Camera {camera:?} watches for {watching}. Today is {}, yesterday was {}.",
         now.date(),
@@ -959,14 +959,14 @@ fn language_line(language: Option<&str>) -> anyhow::Result<&'static str> {
 }
 
 /// The local date now, or `day` when one is given.
-pub(crate) fn chosen_day(day: Option<&str>, now: &Zoned) -> anyhow::Result<Date> {
+pub(crate) fn chosen_day(day: Option<&str>, now: &ZonedDateTime) -> anyhow::Result<Date> {
     day.map_or(Ok(now.date()), |text| {
         Date::strptime("%Y-%m-%d", text).context("day must be YYYY-MM-DD")
     })
 }
 
-fn now_at(offset: Offset) -> Zoned {
-    Timestamp::now().to_zoned(TimeZone::fixed(offset))
+fn now_at(offset: Offset) -> ZonedDateTime {
+    Timestamp::now().to_zoned_datetime(TimeZone::fixed(offset))
 }
 
 #[derive(Deserialize)]
