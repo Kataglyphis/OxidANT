@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-25, mip levels for the traced modes)
+
+- **Traced pictures no longer sparkle on far textures.** Both traced modes read every texture at its finest level. A ray now
+  carries a cone (`common/ray_cone.slang`), which gives the level and the anisotropy that raster takes from its derivatives.
+  Without ambient occlusion and bloom, the ray tracer's textured floor is raster's.
+- The path tracer reads a quarter of a pixel, and after a rough bounce a part of the lobe. Fine textures seen by a bounce
+  need fewer samples. A mirror still shows what it reflects sharply.
+
 ### Added (2026-12-24, the tracer's hierarchy for the C++ engine)
 
 - **The C++ engine can trace without ray-tracing hardware, over this renderer's BVH.** `common/bvh_walk.slang` holds the walk

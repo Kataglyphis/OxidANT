@@ -141,6 +141,9 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     scene.lights = inputs.u32();
     scene.furnace = inputs.f32x4();
     TracedSegment camera;
+    // The floor has no textures.
+    camera.cone.width = 0.0;
+    camera.cone.spread = 0.0;
     camera.origin = inputs.f32x3();
     camera.tmin = 0.0;
     camera.direction = inputs.f32x3();

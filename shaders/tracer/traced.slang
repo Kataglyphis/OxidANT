@@ -8,6 +8,7 @@ import layered_brdf;
 import noise;
 import path_estimator;
 import path_integrator;
+import ray_cone;
 import scene_depth;
 import sun_disk;
 import surface_lighting;
@@ -58,7 +59,8 @@ float4 ray_trace_pixel(uint2 pixel)
     // At the far plane's depth the sky pass draws over a miss, against the traced depth.
     if (hit.instance == TRACE_NO_HIT)
         return float4(0.0, 0.0, 0.0, FAR_DEPTH);
-    TracedSurface s = shade_hit(ray, hit);
+    CameraRay middle = { ray.origin, ray.direction, ray.tmax };
+    TracedSurface s = shade_hit(ray, hit, pixel_cone(middle, float2(pixel) + 0.5, traceFrame.cloud_shadow_gate.w));
     float3 color = s.albedo;
     if (!s.unlit)
     {
@@ -90,7 +92,7 @@ void cs_ray_trace(uint3 id : SV_DispatchThreadID)
 TracedSegment camera_segment(float2 pixel)
 {
     CameraRay ray = camera_ray_through_pixel(traceFrame.inv_view_proj, pixel, float2(traceFrame.size.xy));
-    TracedSegment segment = { ray.origin, 0.0, ray.direction, ray.length };
+    TracedSegment segment = { ray.origin, 0.0, ray.direction, ray.length, pixel_cone(ray, pixel, PATH_PIXEL_SHARE) };
     return segment;
 }
 

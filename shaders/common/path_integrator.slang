@@ -7,6 +7,7 @@ import layered_bounce;
 import layered_brdf;
 import path_estimator;
 import punctual_light;
+import ray_cone;
 import sky_table;
 import sun_disk;
 import surface_lighting;
@@ -37,6 +38,7 @@ struct TracedSegment
     float tmin;
     float3 direction;
     float tmax;
+    RayCone cone;
 };
 
 // A light's unshadowed term at a surface, and the shadow ray that decides it.
@@ -50,7 +52,7 @@ struct LightSample
 // What a renderer gives its path tracer: the C++ engine's over ray queries, OxidANT's over bvh_traverse.
 interface ITracedScene : ISkyTable
 {
-    // The closest surface along the segment, shaded at level 0; false when the segment hits nothing.
+    // The closest surface along the segment, its textures as wide as the cone; false when the segment hits nothing.
     bool closest(TracedSegment ray, out TracedSurface s);
     // Whether nothing lies within `distance` along `l` from the surface, MASK cut-outs alpha-tested.
     bool visible(TracedSurface s, float3 l, float distance);
@@ -333,6 +335,8 @@ PathDepth no_depth()
     d.ray.tmin = 0.0;
     d.ray.direction = float3(0.0, 0.0, 1.0);
     d.ray.tmax = 0.0;
+    d.ray.cone.width = 0.0;
+    d.ray.cone.spread = 0.0;
     d.hit = false;
     d.position = float3(0.0);
     d.albedo = float3(1.0);
@@ -404,6 +408,7 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
         if (all(next.weight == float3(0.0)))
             break;
         throughput *= next.weight;
+        ray.cone = bounced_cone(ray.cone, distance(ray.origin, s.position), next.pdf);
         ray.origin = s.position + s.face_normal * TRACE_SURFACE_OFFSET;
         ray.tmin = TRACE_TMIN;
         // The bounce normalizes it, which tmin and tmax assume.
