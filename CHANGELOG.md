@@ -13,6 +13,25 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-25, inspectors and an outline)
+
+- **The Model tab edits the picked part's material**: base colour and alpha, metallic, roughness, the glow, IOR and
+  specular. Occlusion strength, normal scale, clearcoat, sheen and anisotropy have rows where the file has them. An edit
+  reaches every part of that material, and the traced modes too. The alpha mode and the textures are shown only.
+- **Below it are the scene's lights**: colour, intensity, range and a spot's two cone angles. A clip that moves a light
+  goes on moving it.
+- "Reset" brings the file's values back bit for bit. Undo and redo cover the edits, a load drops them, and nothing
+  writes to the model's file.
+- **A line of two points round the picked part takes the place of its box**, at any distance, through what stands before
+  it and in every render mode. Screenshots, `headless_render` and saved views have none.
+- `kataglyphis_assets::edits` holds the rules: what an edit may hold, its limits, which parts share a material, the reset.
+  The C++ engine does not call it yet and still draws the box.
+
+### Changed (2026-12-25, inspectors and an outline)
+
+- A material that states an IOR of 1.5 and nothing else has exactly the plain material's reflectance. It was one
+  rounding step off.
+
 ### Changed (2026-12-25, mip levels for the traced modes)
 
 - **Traced pictures no longer sparkle on far textures.** Both traced modes read every texture at its finest level. A ray now

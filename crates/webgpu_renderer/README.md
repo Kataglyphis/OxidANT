@@ -123,7 +123,8 @@ keeps the library. The inspector's C++ rows are live: the Sun's SHADOWS section,
 Model tab's transform, the skybox switch and the Sky tab's CLOUDS section (each also an
 eye in the outliner), frustum culling (also in the Render menu and the profiler's
 Visibility tab, with the C++ counts) and the raster path (also the Render menu's radios,
-named by the viewport chip while the frame rasters); a scene's start view sets the shadow
+named by the viewport chip while the frame rasters). The Model tab also edits the picked part's material and the scene's
+lights, in every mode. A scene's start view sets the shadow
 distance to twice its distance to the target, never under the C++ 60 m. The menu bar's
 switch, the Render menu and the Renderer tab pick raster, ray or path tracing, and the
 Renderer tab's PATH TRACING rows set its samples, bounces and white furnace. "Sample the sky" is on. "Stop at" ends a reference picture. The firefly

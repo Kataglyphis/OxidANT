@@ -5,7 +5,7 @@ use winit::window::Window;
 
 use super::{AppSignal, StudioApp};
 use crate::context::{AcquireRetry, GpuContext};
-use crate::render::forward::readback;
+use crate::render::forward::{readback, OutlinedPart};
 use crate::render::gpu_memory::GpuMemory;
 use crate::render::hdr_present::{HdrPresent, HDR_FORMAT};
 use crate::render::render_scale::FrameCost;
@@ -168,6 +168,7 @@ impl StudioApp {
             model: self.model.as_ref(),
             scene: SceneStatus {
                 picked: self.tools.part(&self.renderer),
+                editable: self.renderer.editable_scene(),
                 can_undo: self.tools.history.can_undo(),
                 can_redo: self.tools.history.can_redo(),
                 ..self.scene.status(&self.views)
@@ -267,6 +268,12 @@ impl StudioApp {
         })
     }
 
+    /// The line round the picked part, which belongs to the editor and goes with it.
+    fn outlined(&self, pixels_per_point: f32) -> Option<OutlinedPart> {
+        let outlined = self.tools.outlined(self.ui_format, pixels_per_point);
+        outlined.filter(|_| self.editor.is_visible())
+    }
+
     /// The scene into `target`, then the editor over it.
     fn draw(&mut self, target: &wgpu::Texture, output: egui::FullOutput) {
         let view = target.create_view(&wgpu::TextureViewDescriptor::default());
@@ -286,6 +293,14 @@ impl StudioApp {
             &self.camera,
         );
         let mut encoder = overlay_encoder(&self.gpu);
+        let outlined = self.outlined(output.pixels_per_point);
+        self.renderer.encode_outline(
+            &self.gpu,
+            &mut encoder,
+            (&ui_view, self.ui_format, (width, height)),
+            &self.camera,
+            outlined.as_ref(),
+        );
         self.overlay
             .paint(&self.gpu, &mut encoder, &ui_view, [width, height], output);
         self.gpu.queue.submit(Some(encoder.finish()));
@@ -293,6 +308,7 @@ impl StudioApp {
 
     /// The scene and the editor into pictures of their own, then both into `surface`.
     fn draw_hdr(&mut self, surface: &wgpu::TextureView, size: [u32; 2], output: egui::FullOutput) {
+        let outlined = self.outlined(output.pixels_per_point);
         let gpu = &self.gpu;
         let ui_format = self.ui_format;
         let sdr_tonemap = &mut self.tonemap;
@@ -314,6 +330,13 @@ impl StudioApp {
         );
         let mut encoder = overlay_encoder(gpu);
         hdr.clear_editor(&mut encoder);
+        self.renderer.encode_outline(
+            gpu,
+            &mut encoder,
+            (hdr.editor(), ui_format, (size[0], size[1])),
+            &self.camera,
+            outlined.as_ref(),
+        );
         self.overlay
             .paint(gpu, &mut encoder, hdr.editor(), size, output);
         let white = settings.surface_white(gpu.hdr_surface().unwrap_or(HdrSurface::Scrgb));

@@ -115,10 +115,10 @@ impl ForwardRenderer {
         }
     }
 
-    /// Packs the scene's lights where the Model tab's root places them; whether that moved one.
+    /// Packs the scene's lights with their edited values where the Model tab's root places them; whether that changed one.
     pub(super) fn repack_lights(&mut self) -> bool {
         let root = self.placed_root;
-        let placed: Vec<CpuLight> = self
+        let mut placed: Vec<CpuLight> = self
             .animation
             .animator
             .lights()
@@ -133,6 +133,8 @@ impl ForwardRenderer {
                 ..*light
             })
             .collect();
+        let edited = &self.aids.edited;
+        edited.applied.apply_lights(&edited.editable, &mut placed);
         let (packed, count) = pack_punctual_lights(&placed);
         let moved = packed != self.lights.punctual;
         self.lights.punctual = packed;

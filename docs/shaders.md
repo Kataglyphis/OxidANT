@@ -274,6 +274,12 @@ faces take one: a wireframe draws them one pixel's depth further back (`FACES_BA
 collects them on the CPU and hands over their ends in clip space, so the shader binds nothing. Each renderer draws the
 buffer twice, last in the scene's pass: whole where the line lies before the depth buffer, a fifth where it lies behind.
 
+`shaders/outline/outline.slang` draws the line round the picked part. `ForwardRenderer::encode_outline` first draws the
+part alone, white, into a mask of the picture's size with four samples and no depth, by `forward.slang`'s `vs_shadow` and
+`fs_silhouette`, so skins, morphs and cut-outs are in it. The shader then takes the greatest coverage within reach of each
+pixel outside. Across a straight edge the line's shares add up to its width. Only the app calls it, over the finished
+picture, so no other output has it. The unit tests in `render/forward/outline` hold its width at two distances.
+
 `shaders/common/contact_shadow.slang` finds the shadows the maps' texels are too coarse for, where things touch. From each
 surface `ssao.slang` walks `ShadowSettings::contact` scene units towards the sun over the depth (`contact_visibility`). A
 sample behind the visible surface hides the sun, unless it lies so far behind that light passes. The blur and the upsample

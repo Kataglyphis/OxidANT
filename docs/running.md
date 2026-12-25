@@ -313,9 +313,13 @@ behind something is faint. The traced modes show none.
 The profiler's Memory tab shows what this renderer holds on the GPU, as wgpu's allocator reports it on Vulkan
 and Direct3D 12, and the largest labels. "Pass targets" are the textures that a frame's passes share. wgpu tells neither
 the card's size nor what other programs hold. A browser and Metal report nothing, so there only the pass targets show.
-A click on the scene picks a part of the model. A box marks it, with three arrows and three rings in the middle. They move
-and turn the whole model along the world's axes. A drag beside them still turns the camera. A click beside the model
-hides them. The Edit menu takes changes of the settings back and makes them again, with Ctrl+Z and Ctrl+Y. The camera
+A click on the scene picks a part of the model. A line runs round it, also where something stands before it, with three
+arrows and three rings in the middle. They move and turn the whole model along the world's axes. A drag beside them still
+turns the camera. A click beside the model hides them. Screenshots never show the line.
+The Model tab's MATERIAL section edits the picked part's material, on every part that shares it. LIGHTS lists the scene's
+own lights. Click one to edit it. "Reset" brings the file's values back. An edit lasts until a load, and nothing writes to
+the model's file. A clip goes on moving a light that you edited. The baked sky visibility keeps the file's base colour.
+The Edit menu takes changes of the settings back and makes them again, with Ctrl+Z and Ctrl+Y. The camera
 is no such change, and loading a scene starts the list anew.
 
 "Save this view" in the Camera tab keeps the camera, the sun and the render mode. The file is `views/<scene>.json` below

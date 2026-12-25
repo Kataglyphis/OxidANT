@@ -227,6 +227,8 @@ pub struct Editor {
     /// The compact bar's Menu button as the last pass laid it out, in points; 0 when docked.
     menu_height: f32,
     tools: SceneTools,
+    /// The row of the scene's lights whose values the Model tab shows.
+    light: usize,
 }
 
 impl Default for Editor {
@@ -246,6 +248,7 @@ impl Default for Editor {
             touch_sized: false,
             menu_height: 0.0,
             tools: SceneTools::default(),
+            light: 0,
         }
     }
 }

@@ -1,6 +1,7 @@
 //! The traced scene on the GPU: six storage buffers, a uniform, two texture arrays and two samplers in one bind group.
 
 use super::limits::{self, TraceBufferSizes, TraceLimitError};
+use super::material::GpuMaterial;
 use super::scene::{RecordLayout, TraceScene, TraceStats};
 use super::upload::TraceUpload;
 use crate::context::GpuContext;
@@ -241,6 +242,17 @@ impl TraceGpuScene {
             &self.records,
             instances,
             bytemuck::cast_slice(&scene.instances),
+        );
+    }
+
+    /// Rewrites one material's record after [`TraceScene::set_material`].
+    pub(super) fn write_material(&self, gpu: &GpuContext, scene: &TraceScene, material: usize) {
+        let first = u64::from(self.layout.material_base) * 16;
+        let size = std::mem::size_of::<GpuMaterial>() as u64;
+        gpu.queue.write_buffer(
+            &self.records,
+            first + material as u64 * size,
+            bytemuck::bytes_of(&scene.materials[material]),
         );
     }
 
