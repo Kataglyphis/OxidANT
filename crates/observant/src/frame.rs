@@ -174,6 +174,21 @@ mod tests {
     }
 
     #[test]
+    fn the_privacy_blocks_are_a_twentieth_of_the_width_and_never_finer_than_8() {
+        for (width, height, block) in [(640, 64, 32), (1280, 128, 64), (80, 16, 8)] {
+            // A ramp, so two blocks side by side never share their mean.
+            let mut picture = vec![0u8; size(width, height)];
+            for (at, value) in picture[..(width * height) as usize].iter_mut().enumerate() {
+                *value = (at as u32 % width * 255 / width) as u8;
+            }
+            pixelate_outside(&mut picture, width, height, &[]);
+            let row = &picture[..width as usize];
+            let first = row.iter().position(|&v| v != row[0]);
+            assert_eq!(first, Some(block), "{width} pixels wide");
+        }
+    }
+
+    #[test]
     fn a_frame_is_a_luma_plane_and_two_quarter_chroma_planes() {
         assert_eq!(size(640, 480), 640 * 480 * 3 / 2);
     }

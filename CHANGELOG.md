@@ -13,6 +13,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Tests (2026-12-25, what nothing noticed)
+
+- The weekly mutation run listed 84 changes to ObservANT and the session slot that no test noticed. 20 have a test now,
+  and `docs/testing.md` names the reason for each of the other 64.
+- The one that mattered: the privacy filter could have used blocks a quarter as wide, and shown the room, unseen. The
+  filter was right, but nothing held its block size.
+- The `capture` group also runs the recorded scenarios.
+- A packaged ObservANT whose first answer panics replies 502, answers the next question and keeps streaming at 30
+  pictures per second, in the same process. Tried by hand with a build that panics once.
+
 ### Added (2026-12-25, the AI cores of a SpacemiT K3)
 
 - `KATAGLYPHIS_ORT_DEVICE=spacemit` runs a model on a K3's AI cores through SpacemiT's plugin, on riscv64 Linux.
