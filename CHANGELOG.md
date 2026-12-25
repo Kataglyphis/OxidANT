@@ -20,6 +20,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   what lies behind (`common/blend_chance.slang`), so its mean is the same picture.
 - The back of glass that has one side covers nothing, as in raster. The sun and the lights still cast the whole shadow of
   a BLEND surface in every mode (owner, 2026-11-19).
+- `kataglyphis_assets::trace_bvh` marks a BLEND triangle as it marks a MASK one, so the C++ engine's compute tracer asks its
+  alpha too.
 
 ### Changed (2026-12-25, mip levels for the traced modes)
 

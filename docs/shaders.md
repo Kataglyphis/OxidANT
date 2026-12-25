@@ -57,8 +57,8 @@ also may not convert between uv and NDC by hand. `render::tonemap`'s `aces_tonem
 `aces_tonemap_inverse` are the CPU twins, whose unit test reads the coefficients from `aces.slang`.
 
 `shaders/common/bvh_walk.slang` walks the two-level hierarchy `kataglyphis_assets::bvh` builds. Its `IBvhScene` says where
-nodes and corners lie. It also says whether a masked triangle is cut out. The tracer here and the C++ engine's compute
-fallback both use it. So the visiting order, the triangle test and the rule for ties exist once.
+nodes and corners lie. It also says whether a triangle's alpha lets the ray through. The tracer here and the C++ engine's
+compute fallback both use it. So the visiting order, the triangle test and the rule for ties exist once.
 
 `shaders/common/vertex_pose.slang` is how both renderers pose a vertex. `blend_joints` weighs its four joints'
 matrices. `is_weighted` tells a vertex that no joint holds, which its primitive's own matrix moves. `posed_normal`
