@@ -590,7 +590,7 @@ mod enabled {
             let key = (dir.to_string(), provider(provider_name)?);
             if cached.as_ref().is_none_or(|c| c.key != key) {
                 *cached = None;
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 kataglyphis_text::genai::set_plugin_registrar(
                     kataglyphis_inference::ort_plugin::register,
                 );
