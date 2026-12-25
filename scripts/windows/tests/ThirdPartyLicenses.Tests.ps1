@@ -92,6 +92,7 @@ Describe 'Third-party licenses in Windows payloads' {
       $component.Count | Should -Be 1 -Because $library
       $component[0].license | Should -Match "^$([regex]::Escape($libraries[$library]))"
       foreach ($text in $component[0].texts) { Join-Path $payload $text | Should -Exist }
+      if ($component[0].license -match 'GPL-|MPL-') { $component[0].source | Should -Match "^https://.*$([regex]::Escape($component[0].version))" -Because $library }
     }
     Add-FakeBinary $payload 'unlisted-1.dll'
     { Add-ThirdPartyLicenses -Directory $payload -CargoLicenses $script:cargo } | Should -Throw '*unlisted-1.dll*'

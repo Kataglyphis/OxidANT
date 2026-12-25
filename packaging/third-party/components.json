@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "project_binaries": ["kataglyphis_cli.exe"],
+  "project_binaries": ["kataglyphis_cli.exe", "oxidant.bin"],
   "components": [
     {
       "id": "onnxruntime",
       "version_var": "ONNXRUNTIME_VERSION",
-      "binaries": ["onnxruntime.dll", "onnxruntime_providers_*.dll"],
+      "binaries": ["onnxruntime.dll", "onnxruntime_providers_*.dll", "libonnxruntime.so*", "libonnxruntime_providers_*.so*"],
       "notice": "Built by ANTfrastructure's ONNX Runtime chain.",
       "texts": [
         { "root": "install", "path": "licenses/onnxruntime/LICENSE" },
@@ -22,14 +22,35 @@
         { "root": "catalogue", "path": "onnxruntime/inlined_containers_fwd.h.txt" }
       ]
     },
+    {
+      "id": "onnxruntime-ep-amdgpu",
+      "version_var": "ORT_AMDGPU_EP_COMMIT",
+      "binaries": ["libmigraphx-ep.so"],
+      "notice": "The folder of this text also has the texts of what the module links."
+    },
     { "id": "directml", "binaries": ["DirectML.dll"] },
+    { "id": "gcc-runtime", "version_var": "GCC_VERSION", "binaries": ["libstdc++.so*", "libgcc_s.so*", "libgomp.so*", "libatomic.so*"] },
+    {
+      "id": "gst-plugin-gtk4",
+      "name": "GStreamer's GTK 4 plugin",
+      "version_var": "GSTREAMER_VERSION",
+      "spdx": "MPL-2.0",
+      "url": "https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs",
+      "source": "https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/tree/gstreamer-1.29.2/video/gtk4",
+      "source_version": "1.29.2",
+      "notice": "It links the Rust crates of its Cargo.lock statically.",
+      "binaries": ["libgstgtk4.so"],
+      "texts": [{ "root": "catalogue", "path": "standard/MPL-2.0.txt" }]
+    },
+    { "id": "orc", "binaries": ["liborc-0.4.so*"] },
+    { "id": "ffmpeg", "version_var": "FFMPEG_VERSION", "binaries": ["libavcodec.so*", "libavfilter.so*", "libavformat.so*", "libavutil.so*", "libswresample.so*", "libswscale.so*"] },
     {
       "id": "msvc-runtime",
       "version": "the Visual Studio toolset that built this package",
       "binaries": ["msvcp140.dll", "msvcp140_*.dll", "vcruntime140.dll", "vcruntime140_*.dll", "concrt140.dll", "vccorlib140.dll"]
     },
     { "id": "zlib", "binaries": ["z-*.dll"] },
-    { "id": "gstreamer", "version_var": "GSTREAMER_VERSION", "binaries": ["gst*.dll"] },
+    { "id": "gstreamer", "version_var": "GSTREAMER_VERSION", "binaries": ["gst*.dll", "libgst*.so*"] },
     { "id": "glib", "binaries": ["glib-2.0-*.dll", "gobject-2.0-*.dll", "gmodule-2.0-*.dll", "gio-2.0-*.dll", "gthread-2.0-*.dll"] },
     { "id": "proxy-libintl", "binaries": ["intl-*.dll"] },
     { "id": "libffi", "binaries": ["ffi-*.dll"] }

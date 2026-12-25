@@ -64,6 +64,30 @@
   "why": "Every Linux bundle stages the CLI's reviewed crate texts."
  },
  {
+  "id": "consumer.oxidant-native-list",
+  "target": "scripts/linux/package-linux.sh",
+  "find": "list_native_libraries \"${bundle}\" \"$(cxx_dir",
+  "replace": ": \"${bundle}\" \"$(cxx_dir",
+  "test": "bash scripts/linux/tests/test-native-notices.sh",
+  "why": "Every Linux package lists GStreamer, GTK, glibc and what else it bundles."
+ },
+ {
+  "id": "consumer.oxidant-native-list-dpkg",
+  "target": "scripts/linux/package-linux.sh",
+  "find": "        --dpkg dpkg \"${search[@]}\"\n",
+  "replace": "        \"${search[@]}\"\n",
+  "test": "bash scripts/linux/tests/test-native-notices.sh",
+  "why": "Ubuntu's libraries take their license and source from their Debian package."
+ },
+ {
+  "id": "consumer.oxidant-native-source",
+  "target": "packaging/third-party/components.json",
+  "find": "      \"source\": \"https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/tree/gstreamer-1.29.2/video/gtk4\",\n",
+  "replace": "      \"source\": \"https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs\",\n",
+  "test": "bash scripts/linux/tests/test-native-notices.sh",
+  "why": "A recipient of the MPL plugin must reach the source of the shipped version."
+ },
+ {
   "id": "consumer.oxidant-cargo-patch-lock-graph",
   "target": "scripts/linux/check-cargo-patches-used.py",
   "find": "unused = [p for p in patches if (p[0], p[1]) not in locked]",

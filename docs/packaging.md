@@ -125,7 +125,7 @@ The existing bundled-element check requires that sink to load from the package i
 
 Each format includes the exact project `LICENSE`; the shared staging helpers reject a
 missing or empty source. This check does not prove coverage of every native dependency's
-license or corresponding-source obligations.
+license.
 The Linux tar, DEB, AppImage and Flatpak, the Windows bundle, MSIX, MSI and setup are read back by the shared
 license verifier. Reading an MSI or a setup needs 7-Zip. The MSI's texts are found by their installed path. AppImage verification unpacks the image once on a matching native host;
 cross-architecture verification fails rather than skipping the check.
@@ -159,12 +159,12 @@ Linux also checks the model's `NOTICE`. A Windows payload that ships the
 chain `onnxruntime.dll` also carries the matching wheel's `LICENSE` and
 `ThirdPartyNotices.txt` (`Copy-OrtWheelLicenses`).
 
-Every Windows format lists its native libraries in `THIRD-PARTY-NOTICES.txt` below `licenses/`, with their
+Every Linux and Windows format lists its native libraries in `THIRD-PARTY-NOTICES.txt` below `licenses/`, with their
 texts beside it. `packaging/third-party/components.json` names each library by its `id` in the hub's
 [license catalogue](../third_party/ANTfrastructure/docs/native-license-catalogue.md), which has the licenses.
-A DLL that no row covers fails the build: add its file name to the row of its library, or a new row.
-The native libraries of the Linux packages (GStreamer, GLib, GTK, FFmpeg, the C and C++ runtimes) are
-not inventoried yet.
+On Linux the libraries of Ubuntu, GTK, GLib and glibc among them, are listed by their Debian package instead.
+For a library under a GNU or Mozilla license the list names the source of exactly the shipped version.
+A library without a row, a package or that address fails the build: add its file name to the row of its library, or a new row.
 
 The MSIX uses only `images/logo.png`. The shared MSIX stager rejects a missing,
 malformed or fully transparent image instead of replacing it with another logo.
