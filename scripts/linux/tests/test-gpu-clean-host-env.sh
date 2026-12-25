@@ -11,7 +11,7 @@ fake_gpu_write_launcher "$work/oxidant fixture" <<'STUB'
 fake_gpu_assert_unset KATAGLYPHIS_ONNX_MODEL KATAGLYPHIS_ONNX_BACKEND ORT_DYLIB_PATH ORT_LIB_LOCATION ORT_AMDGPU_EP_ROOT LD_LIBRARY_PATH LD_PRELOAD LD_AUDIT
 case "${KATAGLYPHIS_ORT_DEVICE:-}" in
   cpu) [[ "${FAIL_CPU:-0}" != 1 ]] ;;
-  '') echo 'ORT device request: Migraphx'; echo 'libmigraphx_c.so: cannot open'; exit 1 ;;
+  '') echo 'ORT device request: Migraphx'; echo 'ProviderUnavailable: MIGraphX failed to register: /opt/oxidant/lib/libmigraphx-ep.so: libmigraphx_c.so.3: cannot open shared object file'; exit 1 ;;
   *) echo 'Unexpected inherited device' >&2; exit 1 ;;
 esac
 STUB

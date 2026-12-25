@@ -13,6 +13,21 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-25, oneDNN is required on x86_64)
+
+- `cpu_accelerators.rs` and `check-backend-parity.sh` fail when `dnnl` is unavailable on Linux x86_64. The image ships
+  `libdnnl.so.3` since 2026-12-23, and a lost library used to pass.
+- Measured on a Ryzen 9 5950X, one picture: CPU 30 ms, XNNPACK 76 ms, oneDNN 788 ms. `cpu` stays the default.
+
+### Fixed (2026-12-25, CUDA runs again)
+
+- **`cuda` works with the images of November 2026 and later.** Their CUDA provider is a plugin without the old
+  `GetProvider` entry, so every NVIDIA package failed on every card. `ort_plugin.rs` registers it by path, as AMD's.
+- `cuda:N` takes the card CUDA counts as N; the plugin lists the cards in the system's order.
+- Checked on an RTX 2080 with the CUDA libraries of `:latest-nvidia`: every operator ran on the card, with the CPU's boxes.
+- `check-missing-gpu-runtime.sh` demands that the package's own module was refused. Before, a machine without CUDA
+  hid the fault, because both ways fail there for the same missing library.
+
 ### Added (2026-12-24, HDR output)
 
 - **The studio shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with

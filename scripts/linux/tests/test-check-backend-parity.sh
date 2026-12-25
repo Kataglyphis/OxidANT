@@ -7,10 +7,13 @@ printf fixture > "$work/photo.jpg"
 cp "${tests_dir}/fake-detector-cli.sh" "$work/cli"
 chmod +x "$work/cli"
 export FAKE_SEEN="$work/seen" RUNNER_TEMP="$work"
+mkdir "$work/bin"
+printf '#!/usr/bin/env bash\necho "${FAKE_ARCH:-x86_64}"\n' > "$work/bin/uname"
+chmod +x "$work/bin/uname"
 
 check() {
   : > "$FAKE_SEEN"
-  suite_run env "$@" bash "${tests_dir}/../check-backend-parity.sh" "$work/cli" "$work/photo.jpg"
+  suite_run env PATH="$work/bin:$PATH" "$@" bash "${tests_dir}/../check-backend-parity.sh" "$work/cli" "$work/photo.jpg"
 }
 
 check FAKE_DNNL=run
@@ -21,7 +24,12 @@ t_assert_grep "$work/out" '^ORT CPU and DNNL agree$'
 for device in cpu tract xnnpack dnnl; do t_assert_grep "$FAKE_SEEN" "^LAUNCHER ${device}$"; done
 
 check FAKE_DNNL=unavailable
-t_case "DNNL reported as ProviderUnavailable passes"
+t_case "DNNL unavailable on x86_64 fails: the image ships its library"
+t_assert_grep "$work/rc" '^1$'
+t_assert_grep "$work/out" 'DNNL is unavailable on x86_64'
+
+check FAKE_DNNL=unavailable FAKE_ARCH=aarch64
+t_case "DNNL reported as ProviderUnavailable passes on arm64"
 t_assert_grep "$work/rc" '^0$'
 t_assert_grep "$work/out" '^DNNL is ProviderUnavailable here$'
 
