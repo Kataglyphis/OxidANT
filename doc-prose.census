@@ -51,8 +51,8 @@ docs/running.md | avg-sentence | 16.3
 docs/running.md | long-share | 7.7
 docs/running.md | ids-per-k | 1.0
 docs/running.md | bold-per-k | 1.2
-docs/shaders.md | avg-sentence | 20.3
-docs/shaders.md | long-share | 15.1
+docs/shaders.md | avg-sentence | 20.2
+docs/shaders.md | long-share | 15.0
 docs/shaders.md | ids-per-k | 0.5
 docs/shaders.md | bold-per-k | 0.0
 docs/testing.md | avg-sentence | 21.8
