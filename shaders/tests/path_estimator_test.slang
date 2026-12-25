@@ -32,6 +32,8 @@ void path_estimator_test_main(uint3 tid : SV_DispatchThreadID)
     float n_dot_h = inputs.f32();
     float2 pdfs = inputs.f32x2();
     float3 towards = inputs.f32x3();
+    uint count = inputs.u32();
+    float pick = inputs.f32();
 
     VectorOutputs outputs = vector_outputs(tid.x);
     outputs.put(mix_bits(pixel_index));
@@ -76,4 +78,5 @@ void path_estimator_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(given.direction);
     outputs.put(given.weight);
     outputs.put(given.pdf);
+    outputs.put(drawn_index(pick, count));
 }

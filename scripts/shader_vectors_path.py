@@ -28,7 +28,7 @@ def scene_of(i: Values) -> sp.FloorScene:
     floor = sp.TracedSurface(sm.Vec(0.0, 0.0, 0.0), sm.Vec(0.0, 1.0, 0.0), sm.vec3(i["normal"]), sm.vec3(i["albedo"]),
                              sm.vec3(i["emissive"]), one(i, "metallic"), one(i, "roughness"), sm.Vec(*i["dielectric"]),
                              word(i, "unlit") != 0, la.material_layers(
-                                 sm.Vec(*i["lobes"]), sm.Vec(*i["sheen"]), sm.vec3(i["vertex_normal"]), sm.Vec(*i["tangent"])))
+                                 sm.Vec(*i["lobes"]), sm.Vec(*i["sheen"]), sm.vec3(i["vertex_normal"]), sm.Vec(*i["tangent"])), sm.Real(0.0))
     light = sp.unpack_punctual_light(*(sm.Vec(*i[f"light_{row}"]) for row in "abcd"))
     air, sky = sm.Vec(*i["fog_air"]), sm.Vec(*i["fog_sky"])
     # The path tracer reads no volume, so nothing of the picture's corners.
@@ -38,7 +38,7 @@ def scene_of(i: Values) -> sp.FloorScene:
                  *(sm.vec3(i[f"far_{part}"]) for part in sf.FAR_AIR))
     return sp.FloorScene(floor, sm.vec3(i["sun_l"]), sm.vec3(i["sun_rad"]), light, word(i, "lights"),
                          sm.Vec(*i["furnace"]), one(i, "sun_t"), one(i, "sun_tan"), fog,
-                         st.stepped_table(word(i, "sky_edge"), one(i, "sky_yaw")))
+                         st.stepped_table(word(i, "sky_edge"), one(i, "sky_yaw")), sm.vec3(i["lamp"]))
 
 
 def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
@@ -59,6 +59,9 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
     fog_only, fog_only_rng = sp.next_event(scene, None, v, ones, misty, rng)
     sky, sky_rng = sp.sky_light_sample(scene, s, v, rng)
     last, last_rng = sp.next_event(scene, s, v, ones, clear, rng, bounces=False)
+    lamp, lamp_rng = sp.emitter_light_sample(scene, s, v, rng)
+    up = sp.Segment(s.position, sm.Real(0.0), sm.Vec(0.0, 1.0, 0.0), sm.Real(sp.TRACE_TMAX))
+    _, above = scene.closest(up)
     white = sp.furnace_surface(scene, s)
     radiance, path_rng, depth_hit, depth_position, reflects = sp.trace_path(
         scene, camera, word(i, "max_bounces"), rng, word(i, "probe") != 0)
@@ -101,6 +104,15 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
         "sky_light_sample.l": flat(sky.l),
         "sky_light_sample.distance": flat(sky.distance),
         "sky_light_sample.dimension": [sky_rng.dimension],
+        "facing_normal": flat(sp.facing_normal(s, v)),
+        "emission_towards": flat(sp.emission_towards(scene.floor, v)),
+        "emitter_light_sample.radiance": flat(lamp.radiance),
+        "emitter_light_sample.l": flat(lamp.l),
+        "emitter_light_sample.distance": flat(lamp.distance),
+        "emitter_light_sample.dimension": [lamp_rng.dimension],
+        "emission_share.density": flat(above.emitter_density),
+        "emission_share": flat(sp.emission_share(above, up, 0, one(i, "bounce_pdf"))),
+        "emission_share.bounce": flat(sp.emission_share(above, up, 1, one(i, "bounce_pdf"))),
         "furnace_surface": flat(white.albedo.x, white.emissive.x, white.metallic, white.roughness),
         "furnace_surface.unlit": [float(white.unlit)],
         "furnace_surface.layers": flat(la.has_layers(white.layers)),
@@ -139,6 +151,26 @@ def sky_table_rows() -> list[tuple[str, Values]]:
     return rows
 
 
+def lamp_rows() -> list[tuple[str, Values]]:
+    lamp: Values = {"lamp": [6.0, 4.0, 2.0]}
+    rows: list[tuple[str, Values]] = [
+        ("a lamp over the floor: it asks the lamp for light, and the bounce that meets it shares it", lamp),
+        ("a lamp and one segment: no bounce, so none of its light", {**lamp, "max_bounces": [1]}),
+        ("a lamp and two segments", {**lamp, "max_bounces": [2]}),
+        ("a camera ray sees the lamp whole", {**lamp, "origin": [0.4, 0.5, 0.1], "direction": unit(0.1, 0.9, -0.2)}),
+        ("a lamp over a smooth metal", {**lamp, "metallic": [1.0], "roughness": [0.2], "rng": [12345, 6, 0]}),
+        ("a lamp, a sky table and three lights", {**lamp, "sky_edge": [8], "lights": [3], "sun_tan": [0.05], "rng": [12345, 7, 0]}),
+        ("a furnace asks no lamp", {**lamp, "furnace": [1.0, 0.0, 0.5, 1.0]}),
+        ("a lamp under a coat keeps some of its light", {**lamp, **COAT}),
+        ("a lamp behind the shaded floor", {**lamp, "position": [0.2, 4.0, -0.4]}),
+        ("a lamp seen by a floor whose normal turns away", {**lamp, "normal": unit(0.0, 0.1, -1.0)}),
+    ]
+    for name, layers in (("a coated", COAT), ("a woven", WOVEN), ("a brushed", BRUSHED)):
+        rows += [(f"a lamp over {name} floor, {index}", {**lamp, **layers, "rng": [977, index, 0]}) for index in range(3)]
+    rows += [(f"another point of the lamp, {index}", {**lamp, "rng": [4242, index, 0]}) for index in range(6)]
+    return rows
+
+
 def path_integrator_cases() -> list[tuple[str, Values]]:
     base: Values = {
         "normal": [0.0, 1.0, 0.0], "albedo": [0.8, 0.6, 0.4], "emissive": [0.1, 0.0, 0.0], "metallic": [0.2], "roughness": [0.5],
@@ -151,6 +183,7 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
         "sun_tan": [0.0], "lobes": [0.0, 0.0, 0.0, 0.0], "sheen": [0.0, 0.0, 0.0, 0.5],
         "vertex_normal": [0.0, 1.0, 0.0], "tangent": [1.0, 0.0, 0.0, 1.0], "fog_air": [0.0, 0.0, 1.0, 0.0], "fog_sky": [0.0, 0.0, 0.0, 0.0],
         "sky_edge": [0], "sky_yaw": [0.0], "bounce_pdf": [0.3],
+        "lamp": [0.0, 0.0, 0.0],
         **{f"far_{part}": [0.0, 0.0, 0.0] for part in sf.FAR_AIR},
     }
     far: Values = {"far_takes": [0.05, 0.1, 0.2], "far_molecules": [2.0, 3.0, 4.0], "far_haze": [1.5, 1.0, 0.4],
@@ -208,7 +241,7 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
         ("fog before the far air", {**FOG, **far}),
         ("a furnace has no far air", {**far, "furnace": [1.0, 0.0, 0.5, 1.0]}),
     ]
-    rows += sky_table_rows()
+    rows += sky_table_rows() + lamp_rows()
     draw = Draw(15)
     for index in range(3):
         rows.append((f"seeded stream {index}", {"rng": [int(draw.num(1.0, 4.0e9)), index, 0], "lights": [index + 1], "v": unit(*draw.nums(0.2, 1.0))}))
@@ -221,7 +254,7 @@ MODULES = [
         "sun_rad:3 light_a:4 light_b:4 light_c:4 light_d:4 "
         "lights/u32 furnace:4 origin:3 direction:3 tmax max_bounces/u32 rng:3/u32 probe/u32 position:3 v:3 sun_t "
         "sun_tan lobes:4 sheen:4 vertex_normal:3 tangent:4 fog_air:4 fog_sky:4 far_takes:3 far_molecules:3 far_haze:3 far_glow:3 "
-        "sky_edge/u32 sky_yaw bounce_pdf"), [
+        "sky_edge/u32 sky_yaw bounce_pdf lamp:3"), [
         out("no_surface", 4, CHAINED), out("hit_reflectance", 4, SMOOTH),
         out("unlit_sample", 4, CHAINED), out("unlit_sample.l", 3, CHAINED),
         out("sun_sample.radiance", 3, CHAINED), out("sun_sample.l", 3, CHAINED), out("sun_sample.distance", 1, CHAINED),
@@ -239,7 +272,10 @@ MODULES = [
         out("next_event.last", 3, CHAINED), out("next_event.last_dimension", 1),
         out("sky_light_sample.radiance", 3, CHAINED), out("sky_light_sample.l", 3, CHAINED),
         out("sky_light_sample.distance", 1, CHAINED), out("sky_light_sample.dimension", 1),
-        out("furnace_surface", 4, CHAINED),
+        out("facing_normal", 3, SMOOTH), out("emission_towards", 3, CHAINED), out("emitter_light_sample.radiance", 3, CHAINED),
+        out("emitter_light_sample.l", 3, CHAINED), out("emitter_light_sample.distance", 1, CHAINED),
+        out("emitter_light_sample.dimension", 1), out("emission_share.density", 1, CHAINED),
+        out("emission_share", 1, CHAINED), out("emission_share.bounce", 1, CHAINED), out("furnace_surface", 4, CHAINED),
         out("furnace_surface.unlit", 1, CHAINED), out("furnace_surface.layers", 1), out("path_miss", 3, CHAINED), out("path_miss.bounce", 3, CHAINED),
         out("no_depth", 1), out("trace_path", 3, CHAINED), out("trace_path.dimension", 1), out("trace_path.depth_hit", 1),
         out("trace_path.depth_position", 3, CHAINED), out("trace_path.reflects", 3, CHAINED),
@@ -250,6 +286,7 @@ MODULES = [
         "the furnace has no lights", "furnace sky", "camera sky", "bounce sky", "depth probed", "unlit surface",
         "the face normal shades", "a hard sun draws no number", "a point of the sun's disk", "fog before the sky",
         "fog before a surface", "far air before a surface", "no sky table", "the drawn sky lies below the surface",
-        "the drawn sky lights the surface", "the cell keeps the draw", "another cell gets the draw",
+        "the drawn sky lights the surface", "lamp hit", "the drawn emitter lies below the surface",
+        "the drawn emitter lights the surface", "the emitter keeps the draw", "another emitter gets the draw", "the cell keeps the draw", "another cell gets the draw",
         "coat lobe", "base lobe", "cosine lobe", "sheen lobe", "a stretched base", "only the coat faces the light"}),
 ]

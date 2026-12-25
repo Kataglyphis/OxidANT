@@ -1,9 +1,11 @@
 //! The traced scene on the CPU: every mesh's BVH and the top level over instances, flattened as the GPU binds them.
 
 use glam::{Mat3, Mat4, Vec3, Vec3A};
+use kataglyphis_assets::emitter_table::TriangleEmitters;
 
 use super::bvh::{self, Aabb, Bvh, BvhNode, BvhParams};
 use super::deform::DeformedSource;
+use super::emitters;
 use super::geometry::{Gathered, InstanceSource};
 use super::layers::LayerArray;
 use super::limits::TraceBufferSizes;
@@ -15,7 +17,7 @@ pub const INSTANCE_MIRRORED: u32 = 1;
 /// Set in [`GpuInstance::flags`] when a skin's joints mirror otherwise than its triangles are wound for.
 pub const INSTANCE_WINDING_UNSURE: u32 = 2;
 
-/// One top-level instance: 7 float4 records.
+/// One top-level instance: 8 float4 records.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct GpuInstance {
@@ -28,6 +30,8 @@ pub struct GpuInstance {
     /// The scene primitive, or `u32::MAX` for a world-space mesh: the merged one or a skin.
     pub primitive: u32,
     pub mesh: u32,
+    /// Its `EmitterCell`, all zero while it does not glow; the shader reads it as the last record.
+    pub emitter: [u32; 4],
 }
 
 impl GpuInstance {
@@ -54,6 +58,7 @@ impl GpuInstance {
                 }),
             primitive: source.primitive,
             mesh: source.mesh,
+            emitter: [0; 4],
         }
     }
 
@@ -96,12 +101,13 @@ pub struct MeshInfo {
     pub winding_unsure: bool,
 }
 
-/// Float4 offsets of the sections in the records buffer: each node's min half first, then instances, then materials.
+/// Float4 offsets of the records buffer's sections: each node's min half, instances, materials, glowing triangles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RecordLayout {
     pub tlas_root: u32,
     pub instance_base: u32,
     pub material_base: u32,
+    pub emitter_base: u32,
     pub records: u32,
 }
 
@@ -117,6 +123,8 @@ pub struct TraceStats {
     pub instances: u32,
     pub nodes: u32,
     pub materials: u32,
+    /// Cells of the glowing triangles, a head for each mesh included.
+    pub emitter_cells: u64,
     /// Layers in the sRGB and the linear array, and their sides.
     pub layers: [u32; 2],
     pub layer_sizes: [u32; 2],
@@ -142,6 +150,8 @@ pub struct TraceScene {
     /// In top-level leaf order: a leaf's `first` is its instance.
     pub instances: Vec<GpuInstance>,
     pub materials: Vec<GpuMaterial>,
+    /// The glowing triangles of every mesh, which the path tracer draws as lights.
+    pub emitters: TriangleEmitters,
     pub srgb: LayerArray,
     pub linear: LayerArray,
     pub meshes: Vec<MeshInfo>,
@@ -208,6 +218,7 @@ impl TraceScene {
             take_or_append(&mut scene.vertices, mesh.vertices);
         }
         scene.blas_node_count = scene.nodes.len() as u32;
+        scene.emitters = emitters::gather(&scene);
         scene.rebuild_tlas();
         scene
     }
@@ -320,9 +331,24 @@ impl TraceScene {
                 )
             })
             .collect();
+        let meshes = self.instances.iter().map(|instance| instance.mesh);
+        let placed: Vec<(u32, Mat4)> = meshes
+            .zip(tlas.order.iter().map(|&i| worlds[i as usize]))
+            .collect();
+        let cells = self.emitters.instances(&placed);
+        for (instance, cell) in self.instances.iter_mut().zip(cells) {
+            instance.emitter = cell.words();
+        }
         let base = self.blas_node_count;
         self.nodes
             .extend(tlas.nodes.iter().map(|node| relocate(*node, base, 0)));
+    }
+
+    /// Whether an instance glows, so that paths have emitters to draw.
+    pub fn glows(&self) -> bool {
+        self.instances
+            .iter()
+            .any(|instance| instance.emitter != [0; 4])
     }
 
     pub fn tlas_root(&self) -> u32 {
@@ -332,11 +358,13 @@ impl TraceScene {
     pub fn layout(&self) -> RecordLayout {
         let instance_base = self.nodes.len() as u32;
         let material_base = instance_base + (self.instances.len() * GpuInstance::RECORDS) as u32;
+        let emitter_base = material_base + (self.materials.len() * GpuMaterial::RECORDS) as u32;
         RecordLayout {
             tlas_root: self.tlas_root(),
             instance_base,
             material_base,
-            records: material_base + (self.materials.len() * GpuMaterial::RECORDS) as u32,
+            emitter_base,
+            records: emitter_base + self.emitters.cells.len() as u32,
         }
     }
 
@@ -358,7 +386,7 @@ impl TraceScene {
     }
 
     /// Drops what only the upload and CPU queries read; a deformed mesh is re-posed from them, so they stay then.
-    /// The nodes, instances and materials stay: a new root or instance count rebuilds the top level from them.
+    /// The nodes, instances, materials and emitters stay: a new root or instance count rebuilds the top level from them.
     pub fn release_geometry(&mut self) {
         if !self.deformed.is_empty() || self.released.is_some() {
             return;
@@ -388,6 +416,7 @@ impl TraceScene {
             instances: self.instances.len() as u32,
             nodes: self.nodes.len() as u32,
             materials: self.materials.len() as u32,
+            emitter_cells: self.emitters.cells.len() as u64,
             layers: [
                 self.srgb.layers.len() as u32,
                 self.linear.layers.len() as u32,

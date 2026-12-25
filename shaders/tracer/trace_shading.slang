@@ -5,6 +5,7 @@ import bvh_traverse;
 import camera_ray;
 import cloud_shadow;
 import drawn_sky;
+import emitters;
 import fog;
 import gltf_material;
 import path_integrator;
@@ -31,7 +32,7 @@ struct TraceFrame
     float4 furnace;          // the white furnace's sky radiance, metallic, roughness; w: 1 when on
     float4x4 view_proj;      // world to clip, the raster's, so a hit's depth is the one raster writes
     uint4 lights;            // punctual light count, 1 when an environment is bound, the prefiltered map's top mip, sky.slang's mode
-    float4 sky_turn;         // x: the sky's yaw about up; y: the tangent of the sun's angular radius; z: the sky table's edge, or 0
+    float4 sky_turn;         // x: the sky's yaw about up; y: the tangent of the sun's angular radius; z: the sky table's edge, or 0; w: 1 when paths draw the emitters
     float4 sky_ground;       // rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground
     float4 cloud_shadow_gate; // x: 1 while the clouds shadow the sun, so the map holds this frame's bake; y, z: the path tracer's lens radius, 0 for a pinhole, and its focus distance
     CloudParams cloud_params; // the clouds as the raster's CloudFrame packs them
@@ -125,6 +126,7 @@ TracedSurface shade_hit(TraceRay ray, TraceHit hit)
     o.occlusion = material_occlusion(m.occlusion_strength, occlusion.r);
     o.unlit = (m.flags & MATERIAL_UNLIT) != 0u;
     o.layers = material_layers(m.lobes, m.sheen, s.normal, s.tangent, s.front_face);
+    o.emitter_density = 0.0;
     return o;
 }
 
@@ -225,6 +227,8 @@ struct TracerScene : ITracedScene
         TraceHit hit = trace_closest(ray);
         bool found = hit.instance != TRACE_NO_HIT;
         s = found ? shade_hit(ray, hit) : no_surface();
+        if (any(s.emissive > 0.0))
+            s.emitter_density = emitter_density(this, hit.instance, hit.triangle);
         return found;
     }
     [ForceInline]
@@ -236,6 +240,34 @@ struct TracerScene : ITracedScene
         ray.direction = l;
         ray.tmax = min(distance, TRACE_TMAX);
         return !trace_any(ray);
+    }
+    TracedSurface emitter_surface(TracedSegment segment, EmitterPoint drawn)
+    {
+        TraceHit hit;
+        hit.t = segment.tmax;
+        hit.instance = drawn.instance;
+        hit.triangle = drawn.triangle;
+        hit.barycentrics = drawn.barycentrics;
+        TracedSurface s = shade_hit(trace_ray(segment), hit);
+        if (hit_masked_out(tracerTriangles[drawn.triangle], drawn.barycentrics))
+            s.emissive = float3(0.0);
+        return s;
+    }
+    uint emitter_instances()
+    {
+        return traceFrame.sky_turn.w > 0.5 ? tracerInfo.instance_count : 0u;
+    }
+    EmitterCell emitter_instance(uint index)
+    {
+        return load_instance_emitter(index);
+    }
+    EmitterCell emitter_triangle(uint index)
+    {
+        return load_triangle_emitter(index);
+    }
+    EmitterCorners emitter_corners(uint instance, uint triangle)
+    {
+        return world_corners(instance, triangle);
     }
     [ForceInline]
     float3 camera_sky(float3 dir)

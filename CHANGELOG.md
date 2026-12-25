@@ -13,6 +13,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-25, the path tracer samples glowing surfaces)
+
+- **A small lamp no longer speckles the path tracer's picture.** Every surface now asks one glowing triangle for light,
+  drawn by how much it sends, and shares it with the bounces by the power heuristic (the shared `emitters.slang`,
+  `kataglyphis_assets::emitter_table`). The mean stays the same, and a scene without a glowing surface looks the same to
+  the bit. PATH TRACING has "Sample glowing surfaces" (`TraceSettings::sample_emitters`), on by default.
+- The 262144 strongest triangles take part. The bounces alone find the rest, and lamps whose front and back are two
+  triangles in one place.
+- `ITracedScene` is an `IEmitters` too and has `emitter_surface`, and `TracedSurface` holds an `emitter_density`. A scene
+  whose `emitter_instances` is 0 draws the numbers it did before. `power_heuristic` holds for densities whose squares a
+  float cannot.
+
 ### Added (2026-12-24, traced shadows and AO for a raster frame)
 
 - `common/traced_occlusion.slang` casts a pixel's rays to the sun's disk and into the sky, joins what they find with the last

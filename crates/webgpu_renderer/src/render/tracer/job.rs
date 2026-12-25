@@ -467,6 +467,7 @@ fn buffer_bytes(stats: &TraceStats) -> u64 {
         nodes: u64::from(stats.nodes),
         instances: u64::from(stats.instances),
         materials: u64::from(stats.materials),
+        emitters: stats.emitter_cells,
         triangles: stats.unique_triangles,
         vertices: stats.vertices,
     })

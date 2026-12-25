@@ -1,10 +1,11 @@
 __exported import bvh_walk;
+import emitters;
 import gltf_material;
 import vertex_pose;
 
 // The tracer's scene and bvh_walk's traversal over it for compute kernels; render::tracer documents the layout.
 
-static const uint INSTANCE_STRIDE = 7;
+static const uint INSTANCE_STRIDE = 8;
 static const uint MATERIAL_STRIDE = 17;
 static const uint TRACE_NO_LAYER = 0xFFFFu;
 static const uint TRIANGLE_MASKED = 0x80000000u;
@@ -35,7 +36,7 @@ struct TraceSceneInfo
     uint material_count;
     uint srgb_layer_size;
     uint linear_layer_size;
-    uint flags;
+    uint emitter_base;
 };
 
 // A node's max half and a vertex's UV1 and colour bind apart, so no binding passes WebGPU's 128 MiB on a large scene.
@@ -129,6 +130,24 @@ TraceInstance load_instance(uint index)
     inst.primitive = tail.z;
     inst.mesh = tail.w;
     return inst;
+}
+
+// emitters.slang's cells: an instance's lies behind its other records, the triangles' behind the materials.
+EmitterCell load_emitter(uint record)
+{
+    float4 cell = tracerRecords[record];
+    EmitterCell o = { cell.x, asuint(cell.y), cell.z, asuint(cell.w) };
+    return o;
+}
+
+EmitterCell load_instance_emitter(uint index)
+{
+    return load_emitter(tracerInfo.instance_base + index * INSTANCE_STRIDE + INSTANCE_STRIDE - 1u);
+}
+
+EmitterCell load_triangle_emitter(uint index)
+{
+    return load_emitter(tracerInfo.emitter_base + index);
 }
 
 TraceMaterial load_material(uint index)
@@ -306,6 +325,17 @@ struct TracerBvh : IBvhScene
         return hit_masked_out(tracerTriangles[triangle], barycentrics);
     }
 };
+
+EmitterCorners world_corners(uint instance, uint triangle)
+{
+    TraceInstance inst = load_instance(instance);
+    uint4 tri = tracerTriangles[triangle];
+    EmitterCorners o;
+    o.a = transform_point(inst.object_to_world, trace_position(tri.x));
+    o.b = transform_point(inst.object_to_world, trace_position(tri.y));
+    o.c = transform_point(inst.object_to_world, trace_position(tri.z));
+    return o;
+}
 
 // The closest hit in [tmin, tmax], MASK materials alpha-tested.
 TraceHit trace_closest(TraceRay ray)

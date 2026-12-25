@@ -461,17 +461,20 @@ fn sample_bounce_0( n_5 : vec3<f32>,  face_normal_1 : vec3<f32>,  v_4 : vec3<f32
 
 fn power_heuristic_0( pdf_1 : f32,  other_0 : f32) -> f32
 {
-    var _S33 : f32;
-    if((other_0 > 0.0f))
+    if((other_0 <= 0.0f))
     {
-        var _S34 : f32 = pdf_1 * pdf_1;
-        _S33 = _S34 / (_S34 + other_0 * other_0);
+        return 1.0f;
     }
-    else
-    {
-        _S33 = 1.0f;
-    }
-    return _S33;
+    var _S33 : f32 = max(pdf_1, other_0);
+    var a_2 : f32 = pdf_1 / _S33;
+    var b_2 : f32 = other_0 / _S33;
+    var _S34 : f32 = a_2 * a_2;
+    return _S34 / (_S34 + b_2 * b_2);
+}
+
+fn drawn_index_0( u_3 : f32,  count_0 : u32) -> u32
+{
+    return min(u32(u_3 * f32(count_0)), count_0 - u32(1));
 }
 
 @compute
@@ -498,11 +501,13 @@ fn path_estimator_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var dielectric_1 : vec4<f32> = VectorInputs_f32x4_0(&(inputs_1));
     var local_v_0 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var alpha_3 : f32 = VectorInputs_f32_0(&(inputs_1));
-    var u_3 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_1));
+    var u_4 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_1));
     var n_dot_v_6 : f32 = VectorInputs_f32_0(&(inputs_1));
     var n_dot_h_3 : f32 = VectorInputs_f32_0(&(inputs_1));
     var pdfs_0 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_1));
     var towards_0 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    var count_1 : u32 = VectorInputs_u32_0(&(inputs_1));
+    var pick_0 : f32 = VectorInputs_f32_0(&(inputs_1));
     var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S35);
     VectorOutputs_put_0(&(outputs_1), mix_bits_0(pixel_index_1));
     VectorOutputs_put_0(&(outputs_1), owen_scramble_0(index_4, seed_3));
@@ -535,12 +540,12 @@ fn path_estimator_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     VectorOutputs_put_3(&(outputs_1), kept_0);
     VectorOutputs_put_0(&(outputs_1), roulette_rng_0.dimension_0);
     var t_3 : vec3<f32>;
-    var b_2 : vec3<f32>;
-    orthonormal_basis_0(n_6, &(t_3), &(b_2));
+    var b_3 : vec3<f32>;
+    orthonormal_basis_0(n_6, &(t_3), &(b_3));
     VectorOutputs_put_3(&(outputs_1), t_3);
-    VectorOutputs_put_3(&(outputs_1), b_2);
-    VectorOutputs_put_3(&(outputs_1), cosine_direction_0(n_6, u_3));
-    VectorOutputs_put_3(&(outputs_1), sample_ggx_visible_normal_0(local_v_0, alpha_3, u_3));
+    VectorOutputs_put_3(&(outputs_1), b_3);
+    VectorOutputs_put_3(&(outputs_1), cosine_direction_0(n_6, u_4));
+    VectorOutputs_put_3(&(outputs_1), sample_ggx_visible_normal_0(local_v_0, alpha_3, u_4));
     VectorOutputs_put_1(&(outputs_1), ggx_visible_normal_pdf_0(n_dot_v_6, n_dot_h_3, alpha_3));
     VectorOutputs_put_1(&(outputs_1), specular_lobe_probability_0(albedo_7, metallic_6, vec4<f32>(f0_0, dielectric_1.w), n_dot_v_6));
     var bounce_rng_0 : PathRng_0 = rng_4;
@@ -556,6 +561,7 @@ fn path_estimator_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     VectorOutputs_put_3(&(outputs_1), given_0.direction_1);
     VectorOutputs_put_3(&(outputs_1), given_0.weight_0);
     VectorOutputs_put_1(&(outputs_1), given_0.pdf_0);
+    VectorOutputs_put_0(&(outputs_1), drawn_index_0(pick_0, count_1));
     return;
 }
 

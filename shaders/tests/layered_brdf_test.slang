@@ -23,6 +23,8 @@ void layered_brdf_test_main(uint3 tid : SV_DispatchThreadID)
     float4 tangent = inputs.f32x4();
     float4 reflectance = surface_reflectance(albedo, metallic, dielectric);
     SurfaceLayers layers = material_layers(lobes, sheen, vertex_normal, tangent, true);
+    SurfaceLayers coat_only = layers;
+    coat_toward(coat_only, n, v);
     float2 energy = layers_toward(layers, n, v, roughness);
 
     VectorOutputs outputs = vector_outputs(tid.x);
@@ -43,4 +45,6 @@ void layered_brdf_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(layered_brdf(n, v, l, albedo, metallic, roughness, reflectance, radiance, energy, layers, true));
     outputs.put(layered_direct(n, v, l, albedo, metallic, roughness, reflectance, radiance, energy, layers));
     outputs.put(layered_sampled(n, v, l, albedo, metallic, roughness, reflectance, energy, layers));
+    outputs.put(coat_only.coat_normal);
+    outputs.put(coat_only.coat_energy);
 }

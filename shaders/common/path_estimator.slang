@@ -72,6 +72,12 @@ float2 rng_next_pair(inout PathRng rng)
     return float2(x, rng_next(rng));
 }
 
+// One of `count` things alike by a uniform number, which may be 1.
+uint drawn_index(float u, uint count)
+{
+    return min(uint(u * float(count)), count - 1u);
+}
+
 // Russian roulette from the fourth segment, survival in [0.05, 0.95]; the 1/survival reweight keeps it unbiased.
 bool russian_roulette_survives(uint bounce, inout float3 throughput, inout PathRng rng)
 {
@@ -145,7 +151,13 @@ float specular_lobe_probability(float3 albedo, float metallic, float4 reflectanc
 // How much a sample counts that another technique could have drawn too (Veach's power heuristic); 1 if none could.
 float power_heuristic(float pdf, float other)
 {
-    return other > 0.0 ? pdf * pdf / (pdf * pdf + other * other) : 1.0;
+    if (other <= 0.0)
+        return 1.0;
+    // By the larger one, or the square of a small light's density overflows.
+    float largest = max(pdf, other);
+    float a = pdf / largest;
+    float b = other / largest;
+    return a * a / (a * a + b * b);
 }
 
 // The next segment: its direction, weight f n.l / pdf and density per steradian; a zero weight ends the path.

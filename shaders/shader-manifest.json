@@ -893,6 +893,15 @@
       ]
     },
     {
+      "file": "tests/emitters_test.slang",
+      "entry": "emitters_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/bvh_walk_test.slang",
       "entry": "bvh_walk_test_main",
       "stage": "compute",
@@ -1396,6 +1405,11 @@
     {
       "src": "tests/sky_table_test.slang",
       "out": "sky_table_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/emitters_test.slang",
+      "out": "emitters_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

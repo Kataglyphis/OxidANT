@@ -2,6 +2,7 @@
 
 import constants;
 import denoise;
+import emitters;
 import fog;
 import layered_bounce;
 import layered_brdf;
@@ -28,6 +29,8 @@ struct TracedSurface
     float occlusion;
     bool unlit;
     SurfaceLayers layers;
+    // emitter_density of the triangle it lies on: 0 for a surface that does not glow, or that only bounces find.
+    float emitter_density;
 };
 
 // A ray over [tmin, tmax] along a unit direction.
@@ -48,12 +51,14 @@ struct LightSample
 };
 
 // What a renderer gives its path tracer: the C++ engine's over ray queries, OxidANT's over bvh_traverse.
-interface ITracedScene : ISkyTable
+interface ITracedScene : ISkyTable, IEmitters
 {
     // The closest surface along the segment, shaded at level 0; false when the segment hits nothing.
     bool closest(TracedSegment ray, out TracedSurface s);
     // Whether nothing lies within `distance` along `l` from the surface, MASK cut-outs alpha-tested.
     bool visible(TracedSurface s, float3 l, float distance);
+    // A drawn point of a glowing triangle as closest would shade it for `ray`; black where a MASK cuts it out.
+    TracedSurface emitter_surface(TracedSegment ray, EmitterPoint drawn);
     // What a camera ray that hits nothing sees: the drawn sky.
     float3 camera_sky(float3 dir);
     // What a bounce from `origin` that misses gets, the sky table's light: the raster's ambient sky through the clouds.
@@ -168,7 +173,7 @@ LightSample picked_punctual_sample<S : ITracedScene>(S scene, TracedSurface s, f
     {
         uint first = i * count / candidates;
         uint stretch = (i + 1u) * count / candidates - first;
-        LightSample light = punctual_sample(s, v, energy, scene.punctual(first + min(uint(u.y * float(stretch)), stretch - 1u)));
+        LightSample light = punctual_sample(s, v, energy, scene.punctual(first + drawn_index(u.y, stretch)));
         light.radiance *= float(stretch);
         float weight = dot(light.radiance, LUMA);
         if (weight <= 0.0)
@@ -208,6 +213,60 @@ LightSample sky_light_sample<S : ITracedScene>(S scene, TracedSurface s, float3 
     o.radiance = bounce.weight * (bounce.pdf / sky.pdf * power_heuristic(sky.pdf, bounce.pdf))
                  * scene.bounce_sky(s.position, o.l);
     return o;
+}
+
+// A normal tilted away from the viewer leaves no lobe to shade, so the face normal shades; raster has no such rule.
+float3 facing_normal(TracedSurface s, float3 v)
+{
+    return dot(s.normal, v) < 1e-4 ? s.face_normal : s.normal;
+}
+
+// A surface's own light towards the unit `v`, as trace_path adds it: its coat keeps some.
+float3 emission_towards(TracedSurface s, float3 v)
+{
+    SurfaceLayers layers = s.layers;
+    coat_toward(layers, facing_normal(s, v), v);
+    return s.emissive * coat_transmission(layers);
+}
+
+// A glowing triangle's light from a point drawn by it, for the share of it that bounces do not bring.
+LightSample emitter_light_sample<S : ITracedScene>(S scene, TracedSurface s, float3 v, float2 energy, inout PathRng rng)
+{
+    LightSample o = unlit_sample();
+    // No draw without a table.
+    if (scene.emitter_instances() == 0u)
+        return o;
+    float2 which = rng_next_pair(rng);
+    float2 part = rng_next_pair(rng);
+    EmitterPoint drawn = draw_emitter(scene, which, part, rng_next_pair(rng));
+    // From where the shadow ray and the next bounce leave.
+    TracedSegment ray;
+    ray.origin = s.position + s.face_normal * TRACE_SURFACE_OFFSET;
+    ray.tmin = TRACE_TMIN;
+    ray.tmax = distance(drawn.position, ray.origin);
+    // Where no bounce looks.
+    if (ray.tmax <= ray.tmin || ray.tmax >= TRACE_TMAX)
+        return o;
+    Bounce bounce = layered_towards(drawn.position - ray.origin, s.normal, s.face_normal, v, s.albedo, s.metallic, s.roughness,
+        hit_reflectance(s), energy, s.layers);
+    ray.direction = bounce.direction;
+    o.l = bounce.direction;
+    o.distance = ray.tmax * TRACE_LIGHT_SPAN;
+    float pdf = emitter_pdf(drawn.density, drawn.normal, o.l, ray.tmax);
+    if (bounce.pdf <= 0.0 || pdf <= 0.0)
+        return o;
+    // f n.l over the draw's density, as in sky_light_sample.
+    o.radiance = bounce.weight * (bounce.pdf / pdf * power_heuristic(pdf, bounce.pdf))
+                 * emission_towards(scene.emitter_surface(ray, drawn), -o.l);
+    return o;
+}
+
+// How much of a hit's own light the ray that found it brings: a draw brings the rest of what a bounce of density `pdf` finds.
+float emission_share(TracedSurface s, TracedSegment ray, uint bounce, float pdf)
+{
+    if (bounce == 0u)
+        return 1.0;
+    return power_heuristic(pdf, emitter_pdf(s.emitter_density, s.face_normal, ray.direction, distance(s.position, ray.origin)));
 }
 
 // What the fog before a camera ray's end does to the picture.
@@ -256,31 +315,35 @@ PathFog path_fog<S : ITracedScene>(S scene, float3 dir, bool hit, float3 positio
     return o;
 }
 
-// The sun, one punctual light and the sky on a surface and the sun in the fog before it, a shadow ray each.
+// The sun, one punctual light, the sky and one emitter on a surface and the sun in the fog before it, a shadow ray each.
 float3 next_event<S : ITracedScene>(S scene, TracedSurface s, bool takes_light, bool bounces, float3 v, float2 energy,
     float3 throughput, PathFog fog, inout PathRng rng)
 {
     if (scene.furnace_on())
         return float3(0.0);
-    LightSample lights[4] = { unlit_sample(), unlit_sample(), unlit_sample(), fog.sun };
+    LightSample lights[5] = { unlit_sample(), unlit_sample(), unlit_sample(), unlit_sample(), fog.sun };
     if (takes_light)
     {
         float3 to_sun = drawn_sun_direction(scene, rng);
         lights[0] = sun_light_sample(scene, s, v, energy, to_sun);
         lights[1] = picked_punctual_sample(scene, s, v, energy, rng);
-        // Only where a bounce would look for the sky too: the last surface of a path takes none of it.
+        // Only where a bounce would look for them too: the last surface of a path takes none of their light.
         if (bounces)
+        {
             lights[2] = sky_light_sample(scene, s, v, energy, rng);
+            lights[3] = emitter_light_sample(scene, s, v, energy, rng);
+        }
         lights[0].radiance *= throughput;
         lights[1].radiance *= throughput;
         lights[2].radiance *= throughput;
+        lights[3].radiance *= throughput;
     }
     float3 lit = float3(0.0);
     // One shadow-ray call site in a loop: SwiftShader inlines a whole traversal per call site, and compiles for minutes.
-    for (uint i = 0u; i < 4u; i++)
+    for (uint i = 0u; i < 5u; i++)
     {
         TracedSurface from = s;
-        if (i == 3u)
+        if (i == 4u)
             from = fog.point;
         lit += shadowed(scene, from, lights[i]);
     }
@@ -375,14 +438,12 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
         // KHR_materials_unlit ends the path at its albedo, a miss at the sky; emission joins before this surface absorbs.
         bool ends = !hit || s.unlit;
         float3 v = -ray.direction;
-        // A normal tilted away from the viewer leaves no lobe to shade, so the face normal shades; raster has no such rule.
-        if (dot(s.normal, v) < 1e-4)
-            s.normal = s.face_normal;
+        s.normal = facing_normal(s, v);
         // The fit once per hit: both lights and the bounce share it.
         SurfaceLayers layers = s.layers;
         float2 energy = layers_toward(layers, s.normal, v, s.roughness);
         s.layers = layers;
-        float3 own = s.unlit ? s.albedo : s.emissive * coat_transmission(layers);
+        float3 own = s.unlit ? s.albedo : s.emissive * (coat_transmission(layers) * emission_share(s, ray, bounce, bounce_pdf));
         if (!hit)
             own = path_miss(scene, ray.origin, ray.direction, bounce, bounce_pdf);
         if (bounce == 0u)

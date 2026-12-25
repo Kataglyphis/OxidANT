@@ -1,78 +1,26 @@
 //! The traced modes' punctual lights, the ray tracer's ambient and the path tracer's environment on a real adapter: lit where raster
 //! lights, the analytic radiance, traced shadows.
 
-use std::sync::Arc;
-use std::time::Duration;
-
-use glam::{DVec3, Mat4, Vec2, Vec3, Vec4};
+use glam::{DVec3, Vec2, Vec3, Vec4};
 use kataglyphis_render_core::photo_sun::{cube_direction, turn_about_up};
 use kataglyphis_webgpu_renderer::asset::skybox::CubemapFaces;
-use kataglyphis_webgpu_renderer::render::ibl::half_to_f32;
-use kataglyphis_webgpu_renderer::render::tracer::{FurnaceSettings, RenderMode, TraceSettings};
+use kataglyphis_webgpu_renderer::render::tracer::{FurnaceSettings, RenderMode};
 use kataglyphis_webgpu_renderer::scene::{
-    CpuLight, CpuLightKind, CpuMaterial, CpuPrimitive, CpuScene, MaterialLayers, Vertex,
+    CpuLight, CpuLightKind, CpuMaterial, CpuPrimitive, CpuScene,
 };
-use kataglyphis_webgpu_renderer::{EquirectImage, ForwardRenderer, GpuContext, OrbitCamera};
+use kataglyphis_webgpu_renderer::{EquirectImage, OrbitCamera};
 
 mod common;
 #[path = "common/direct.rs"]
 mod direct;
+#[path = "common/traced.rs"]
+mod traced;
 
-const SIZE: u32 = 64;
-
-/// A renderer with its traced scene built, lit by the scene's punctual lights alone: no sun, no sky light, no bloom or SSAO.
-struct Rig {
-    gpu: GpuContext,
-    renderer: ForwardRenderer,
-    camera: OrbitCamera,
-}
+use traced::{
+    assert_one_mean, card, head_on, layered_cards, mean, noise, quad, scene, white, Rig, SIZE,
+};
 
 impl Rig {
-    fn new(scene: &CpuScene, camera: OrbitCamera) -> Option<Self> {
-        let gpu = GpuContext::headless_or_skip()?;
-        let mut renderer = ForwardRenderer::new(&gpu, SIZE, SIZE);
-        renderer.upload_scene(&gpu, scene);
-        renderer.set_trace_source(Arc::new(scene.clone()));
-        renderer.bloom_strength = 0.0;
-        renderer.ssao_strength = 0.0;
-        renderer.light_color_intensity.w = 0.0;
-        renderer.light_dir_ambient.w = 0.0;
-        renderer.trace_settings = TraceSettings {
-            samples_per_pixel: 16,
-            max_bounces: 2,
-            furnace: None,
-            ..TraceSettings::default()
-        };
-        let built = renderer
-            .tracer_mut()
-            .finish_build(&gpu, Duration::from_secs(120));
-        assert!(built, "{:?}", renderer.trace_status());
-        Some(Self {
-            gpu,
-            renderer,
-            camera,
-        })
-    }
-
-    /// The HDR radiance after `frames` frames in `mode`.
-    fn radiance(&mut self, mode: RenderMode, frames: u32) -> Vec<Vec3> {
-        self.renderer.render_mode = mode;
-        for _ in 0..frames {
-            self.renderer
-                .render_to_pixels(&self.gpu, SIZE, SIZE, &self.camera)
-                .expect("renders");
-        }
-        let bits = self
-            .renderer
-            .read_hdr_target(&self.gpu)
-            .expect("reads back");
-        bits.as_chunks::<4>()
-            .0
-            .iter()
-            .map(|p| Vec3::new(half_to_f32(p[0]), half_to_f32(p[1]), half_to_f32(p[2])))
-            .collect()
-    }
-
     /// Where each pixel centre's camera ray meets the ground (x, z), as `trace_shading.slang`'s `camera_ray` casts it.
     fn ground(&self) -> Vec<Vec2> {
         let inverse = self.camera.view_projection(1.0).inverse();
@@ -86,45 +34,6 @@ impl Rig {
                 Vec2::new(hit.x, hit.z)
             })
             .collect()
-    }
-}
-
-fn vertex(position: Vec3, normal: Vec3) -> Vertex {
-    Vertex {
-        position: position.to_array(),
-        normal: normal.to_array(),
-        uv: [0.0, 0.0],
-        tangent: [1.0, 0.0, 0.0, 1.0],
-        joints: [0.0; 4],
-        weights: [0.0; 4],
-        color: [1.0; 4],
-        uv1: [0.0, 0.0],
-    }
-}
-
-/// A white dielectric of `roughness`.
-fn white(roughness: f32) -> CpuMaterial {
-    CpuMaterial {
-        metallic_factor: 0.0,
-        roughness_factor: roughness,
-        ..CpuMaterial::default()
-    }
-}
-
-/// A quad from four counter-clockwise corners, its normal theirs.
-fn quad(corners: [Vec3; 4], material: CpuMaterial) -> CpuPrimitive {
-    let normal = (corners[1] - corners[0])
-        .cross(corners[2] - corners[0])
-        .normalize();
-    CpuPrimitive {
-        vertices: corners.iter().map(|&c| vertex(c, normal)).collect(),
-        indices: vec![0, 1, 2, 0, 2, 3],
-        transform: Mat4::IDENTITY,
-        node_index: None,
-        skin_index: None,
-        material,
-        morph_targets: Vec::new(),
-        morph_weights: Vec::new(),
     }
 }
 
@@ -153,14 +62,6 @@ fn point_light(position: Vec3, intensity: f32, range: f32) -> CpuLight {
     }
 }
 
-fn scene(primitives: Vec<CpuPrimitive>, lights: Vec<CpuLight>) -> CpuScene {
-    CpuScene {
-        primitives,
-        lights,
-        ..CpuScene::default()
-    }
-}
-
 /// Straight down on the ground, 10 units up: the frame shows (x, z) within about 4 of the origin.
 fn from_above() -> OrbitCamera {
     OrbitCamera {
@@ -169,12 +70,6 @@ fn from_above() -> OrbitCamera {
         yaw_deg: 90.0,
         ..OrbitCamera::default()
     }
-}
-
-fn mean(values: impl Iterator<Item = f32>) -> f32 {
-    let (sum, count) = values.fold((0.0, 0u32), |(s, c), v| (s + v, c + 1));
-    assert!(count > 0, "an empty patch");
-    sum / count as f32
 }
 
 /// Pixels brighter than a tenth of the frame's brightest, each frame's own.
@@ -470,26 +365,9 @@ fn card_head_on() -> Option<Rig> {
     card_of(white(0.5), Vec::new())
 }
 
-/// A card facing +Z that fills the view, lit by the sky and `lights`.
+/// A card that fills the view, lit by the sky and `lights`.
 fn card_of(material: CpuMaterial, lights: Vec<CpuLight>) -> Option<Rig> {
-    let card = quad(
-        [
-            Vec3::new(-1.0, -1.0, 0.0),
-            Vec3::new(1.0, -1.0, 0.0),
-            Vec3::new(1.0, 1.0, 0.0),
-            Vec3::new(-1.0, 1.0, 0.0),
-        ],
-        material,
-    );
-    let head_on = OrbitCamera {
-        radius: 2.0,
-        yaw_deg: 90.0,
-        pitch_deg: 0.0,
-        ..OrbitCamera::default()
-    };
-    let mut rig = Rig::new(&scene(vec![card], lights), head_on)?;
-    rig.renderer.light_dir_ambient = Vec4::new(0.0, 1.0, 0.0, 1.0);
-    Some(rig)
+    head_on(vec![card(material)], lights)
 }
 
 /// The mean radiance of the 16 x 16 pixels at the frame's centre.
@@ -594,39 +472,6 @@ fn with_and_without_the_table(rig: &mut Rig, frames: u32) -> [Vec<Vec3>; 2] {
     })
 }
 
-/// Both pictures have one mean, to four standard errors by their pixels' own differences and a thousandth for the half
-/// floats; those errors stay below `most` of the picture, or the comparison says nothing.
-fn assert_one_mean(name: &str, [with, without]: &[Vec<Vec3>; 2], most: f32) {
-    assert!(with != without, "{name}: no table took part");
-    for channel in 0..3 {
-        let level = mean(without.iter().map(|p| p[channel]));
-        let apart: Vec<f32> = with
-            .iter()
-            .zip(without)
-            .map(|(a, b)| a[channel] - b[channel])
-            .collect();
-        let offset = mean(apart.iter().copied());
-        let spread = mean(apart.iter().map(|d| (d - offset).powi(2))).sqrt();
-        let tolerance = 4.0 * spread / (apart.len() as f32).sqrt() + 1e-3 * level;
-        eprintln!("{name}, channel {channel}: {level} without the table, {offset} more with it, to {tolerance}");
-        assert!(
-            tolerance < most * level,
-            "{name}: noise of {tolerance} hides a wrong mean of {level}"
-        );
-        assert!(
-            offset.abs() < tolerance,
-            "{name}: the table moves the mean {level} by {offset}, past {tolerance}"
-        );
-    }
-}
-
-/// A pixel's standard deviation from what its neighbour shows, which is all noise on a card under a distant sky.
-fn noise(frame: &[Vec3]) -> f32 {
-    let row = SIZE as usize;
-    let beside = (0..frame.len()).filter(|i| i % row + 1 < row);
-    (mean(beside.map(|i| (frame[i].x - frame[i + 1].x).powi(2))) / 2.0).sqrt()
-}
-
 /// A patch of the sky as wide as a dozen Suns lights a card: the table finds it in every sample, a bounce in few.
 #[test]
 fn the_sky_table_quiets_a_small_bright_patch_and_keeps_the_mean() {
@@ -655,39 +500,6 @@ fn the_sky_table_quiets_a_small_bright_patch_and_keeps_the_mean() {
         rig.renderer.set_environment(&rig.gpu, &wide);
         assert_one_mean(name, &with_and_without_the_table(&mut rig, 12), 0.03);
     }
-}
-
-/// A coated plastic, a cloth and a brushed metal, whose bounces pick from more lobes than a plain surface's.
-fn layered_cards() -> [(&'static str, CpuMaterial); 3] {
-    let coat = MaterialLayers {
-        clearcoat: 1.0,
-        clearcoat_roughness: 0.3,
-        ..MaterialLayers::NONE
-    };
-    let sheen = MaterialLayers {
-        sheen_color: [1.0, 0.8, 0.6],
-        sheen_roughness: 0.4,
-        ..MaterialLayers::NONE
-    };
-    let stretched = MaterialLayers {
-        anisotropy: 0.8,
-        anisotropy_rotation: 0.6,
-        ..MaterialLayers::NONE
-    };
-    let card = |base_color, metallic_factor, layers| CpuMaterial {
-        base_color,
-        metallic_factor,
-        layers,
-        ..white(0.5)
-    };
-    [
-        ("a coat", card([0.3, 0.1, 0.1, 1.0], 0.0, coat)),
-        ("a cloth", card([0.1, 0.1, 0.1, 1.0], 0.0, sheen)),
-        (
-            "a brushed metal",
-            card([0.9, 0.8, 0.7, 1.0], 1.0, stretched),
-        ),
-    ]
 }
 
 /// The table's light takes every lobe of a layered surface, and its bounces make room for it by the density of them all.

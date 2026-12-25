@@ -2,6 +2,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import shader_model_estimator as se
 from shader_model import (
     Real,
     Vec,
@@ -81,7 +82,7 @@ def sky_table_pdf(table: SkyTable, d: Vec) -> Real:
 
 def draw_sky(table: SkyTable, pick: Vec, within: Vec) -> tuple[Vec, Real]:
     """The direction and its density per steradian."""
-    index = cell_of(pick.x, 6 * table.edge * table.edge)
+    index = se.drawn_index(pick.x, 6 * table.edge * table.edge)
     keep, other, share, others_share = table.cell(index)
     # A chance of exactly 0 or 1 leaves nothing to rounding: no number lies past it.
     kept = keep.v == 1.0 or (keep.v > 0.0 and below(pick.y, keep, "the draw against the cell's chance"))

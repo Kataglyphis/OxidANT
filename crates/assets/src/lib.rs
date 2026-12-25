@@ -28,6 +28,7 @@ pub mod bounds;
 pub mod bvh;
 pub mod color_lut;
 pub mod coverage;
+pub mod emitter_table;
 mod files;
 pub mod flat;
 mod gltf_images;

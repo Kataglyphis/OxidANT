@@ -38,6 +38,7 @@ def surface_of(i: Values) -> sm.Surface:
 def evaluate_layered_brdf(i: Values) -> dict[str, list[float]]:
     s, radiance = surface_of(i), sm.vec3(i["radiance"])
     layers, energy = la.layers_toward(layers_of(i), s.n, s.v, s.roughness)
+    coat_only = la.coat_toward(layers_of(i), s.n, s.v)
     return {
         "layers_toward": flat(energy),
         "layers_toward.coat_normal": flat(layers.coat_normal),
@@ -56,6 +57,8 @@ def evaluate_layered_brdf(i: Values) -> dict[str, list[float]]:
         "layered_brdf": flat(la.layered_brdf(s, radiance, energy, layers, sampled=True)),
         "layered_direct": flat(la.layered_direct(s, radiance, energy, layers)),
         "layered_sampled": flat(la.layered_sampled(s, energy, layers)),
+        "coat_toward.coat_normal": flat(coat_only.coat_normal),
+        "coat_toward.coat_energy": flat(coat_only.coat_energy),
     }
 
 
@@ -226,7 +229,8 @@ MODULES = [
         out("layers_transmission", 1, CHAINED), out("layered_albedo", 3, CHAINED),
         out("layers_toward.stretch", 4, CHAINED), out("layers_toward.stretch_alpha", 2, CHAINED), out("base_brdf", 3, CHAINED),
         out("layers_face", 1), out("layered_brdf", 3, CHAINED), out("layered_direct", 3, CHAINED),
-        out("layered_sampled", 3, CHAINED),
+        out("layered_sampled", 3, CHAINED), out("coat_toward.coat_normal", 3, SMOOTH),
+        out("coat_toward.coat_energy", 2, CHAINED),
     ], evaluate_layered_brdf, layered_brdf_cases(), {
         "coated", "no coat", "sheen", "a stretched base", "no direction to stretch along",
         "the shading normal carries the coat", "only the coat faces the light", "light below the horizon"}),
