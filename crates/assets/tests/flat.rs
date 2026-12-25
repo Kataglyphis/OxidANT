@@ -2295,8 +2295,8 @@ fn authored_tangents_are_kept_instead_of_generated() {
     let mut bytes = f32_bytes(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
     bytes.extend(f32_bytes(&[0.0f32, 0.0, 1.0].repeat(3)));
     bytes.extend(f32_bytes(&[0.0, 0.0, 1.0, 0.0, 0.0, 1.0]));
-    // Lengyel's tangent from these UVs is (1, 0, 0, 1); the authored one differs in axis and handedness.
-    bytes.extend(f32_bytes(&[0.0f32, 1.0, 0.0, -1.0].repeat(3)));
+    // The generated tangent for these UVs is (1, 0, 0, -1); the authored one differs in axis and handedness.
+    bytes.extend(f32_bytes(&[0.0f32, 1.0, 0.0, 1.0].repeat(3)));
     let (position, view) = position_parts(3);
     let accessors = format!(
         r#"{position},{{"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"}},
@@ -2315,7 +2315,7 @@ fn authored_tangents_are_kept_instead_of_generated() {
     assert!(model
         .vertices
         .iter()
-        .all(|v| v.tangent == [0.0, 1.0, 0.0, -1.0]));
+        .all(|v| v.tangent == [0.0, 1.0, 0.0, 1.0]));
 }
 
 #[test]

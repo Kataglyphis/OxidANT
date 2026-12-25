@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-25, relief that was upside down)
+
+- **A normal map on a model without tangents of its own no longer has its relief upside down.** The loader's tangents took
+  the bitangent down the picture, where glTF has a map's green point up it: in Khronos' NormalTangentMirrorTest every
+  triangle's own tangent has the other sign. Both ways of making them are right now, for glTF and OBJ, and so is a
+  stretched highlight's turn. The C++ engine takes the same tangents over the bridge.
+
 ### Fixed (2026-12-25, an instance without a finite inverse)
 
 - A shared mesh no longer stands at a place whose inverse overflows, such as a tiny copy very far away. Vulkan refuses

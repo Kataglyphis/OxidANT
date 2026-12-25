@@ -1290,8 +1290,8 @@ pub(crate) fn compute_tangents(vertices: &mut [Vertex], indices: &[u32], uv_set:
         let t = (tangent - n * n.dot(tangent))
             .try_normalize()
             .unwrap_or_else(|| any_perpendicular(n));
-        // Degenerate accumulation gets +1, since 0 would zero the shader's bitangent.
-        let w = if n.cross(t).dot(bitangent) < 0.0 {
+        // glTF's bitangent is a normal map's green, up the picture, where v runs down it. Degenerate ones get +1.
+        let w = if n.cross(t).dot(bitangent) > 0.0 {
             -1.0
         } else {
             1.0
@@ -1339,7 +1339,9 @@ impl bevy_mikktspace::Geometry for MikkMesh<'_> {
     ) {
         // A `None` space (degenerate corner) keeps the initialized default.
         if let Some(ts) = tangent_space {
-            self.tangents[face * 3 + vert] = ts.tangent_encoded();
+            let [x, y, z, along_v] = ts.tangent_encoded();
+            // MikkTSpace's bitangent runs along v, down the picture; glTF's is up it.
+            self.tangents[face * 3 + vert] = [x, y, z, -along_v];
         }
     }
 }
@@ -1500,8 +1502,8 @@ mod tests {
                 "tangent should be +X, got {:?}",
                 vertex.tangent
             );
-            // Right-handed UVs: handedness must be +1.
-            assert_eq!(vertex.tangent[3], 1.0, "expected +1 handedness");
+            // v runs up the quad here, so a picture's up is -Y.
+            assert_eq!(vertex.tangent[3], -1.0, "the bitangent is -Y");
         }
     }
 
@@ -1530,23 +1532,18 @@ mod tests {
     }
 
     #[test]
-    fn mirrored_uvs_flip_handedness() {
-        // Mirroring V keeps the +X tangent but makes the chart left-handed, so w must flip to -1.
-        let (mut normal, idx) = quad_with_uvs([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]);
-        compute_tangents(&mut normal, &idx, 0);
-
-        let (mut mirrored, idx) = quad_with_uvs([[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]);
-        compute_tangents(&mut mirrored, &idx, 0);
-
-        for v in &normal {
-            assert_eq!(v.tangent[3], 1.0, "unmirrored chart is right-handed");
-        }
-        for v in &mirrored {
-            assert_eq!(
-                v.tangent[3], -1.0,
-                "mirrored chart must be left-handed, got {:?}",
-                v.tangent
-            );
+    fn a_generated_bitangent_points_up_the_picture() {
+        // A picture seen upright and unmirrored, whose v runs down the quad, has +1, as in Khronos' sample files.
+        let upright = [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]];
+        let upside_down = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        for (uvs, w) in [(upright, 1.0), (upside_down, -1.0)] {
+            let (mut vertices, indices) = quad_with_uvs(uvs);
+            let (mikktspace, _, _) = generate_tangents_mikktspace(&vertices, &indices, 0)
+                .expect("mikktspace should succeed");
+            compute_tangents(&mut vertices, &indices, 0);
+            for v in vertices.iter().chain(&mikktspace) {
+                assert_eq!(v.tangent[3], w, "{uvs:?}: {:?}", v.tangent);
+            }
         }
     }
 
@@ -1573,22 +1570,6 @@ mod tests {
                 (t[0].abs() - 1.0).abs() < 1e-3 && t[1].abs() < 1e-3 && t[2].abs() < 1e-3,
                 "tangent should lie along X, got {:?}",
                 t
-            );
-            assert_eq!(t[3], 1.0, "right-handed chart -> +1 handedness");
-        }
-    }
-
-    #[test]
-    fn mikktspace_mirrored_uvs_flip_handedness() {
-        // V mirrored: handedness must flip to -1, as on the Lengyel path.
-        let (vertices, indices) = quad_with_uvs([[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]]);
-        let (out_v, _, _) = generate_tangents_mikktspace(&vertices, &indices, 0)
-            .expect("mikktspace should succeed");
-        for v in &out_v {
-            assert_eq!(
-                v.tangent[3], -1.0,
-                "mirrored chart must be left-handed, got {:?}",
-                v.tangent
             );
         }
     }
