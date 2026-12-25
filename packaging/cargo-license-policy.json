@@ -770,6 +770,108 @@
           "provenance": "https://github.com/uuid-rs/uuid/blob/168eb39ed1e20b7d5c45c2e1ee4570015d6e11ca/LICENSE-MIT"
         }
       ]
+    },
+    "bitcannon@0.1.1": {
+      "files": [
+        {
+          "root": "workspace",
+          "path": "packaging/licenses/cargo/huggingface-tokenizers-45b5067c3485/LICENSE",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "provenance": "https://github.com/huggingface/tokenizers/blob/45b5067c34858d4e1f1fdf89cd2ee67dd6cea48a/LICENSE"
+        }
+      ]
+    },
+    "mem_dbg-derive@0.3.4": {
+      "files": [
+        {
+          "root": "workspace",
+          "path": "packaging/licenses/cargo/zommiommy-mem_dbg-rs-2fc4d91e391c/LICENSE-MIT",
+          "sha256": "ac35f6021362d05b3f1b8a24cca017eabf4b957fd710e41bbc02ffdccfc12e0a",
+          "provenance": "https://github.com/zommiommy/mem_dbg-rs/blob/2fc4d91e391ccd58c5e20d401f07709197042307/LICENSE-MIT"
+        }
+      ]
+    },
+    "mem_dbg@0.4.4": {
+      "files": [
+        {
+          "root": "workspace",
+          "path": "packaging/licenses/cargo/zommiommy-mem_dbg-rs-2fc4d91e391c/LICENSE-MIT",
+          "sha256": "ac35f6021362d05b3f1b8a24cca017eabf4b957fd710e41bbc02ffdccfc12e0a",
+          "provenance": "https://github.com/zommiommy/mem_dbg-rs/blob/2fc4d91e391ccd58c5e20d401f07709197042307/LICENSE-MIT"
+        }
+      ]
+    },
+    "ptr_hash@2.1.5": {
+      "files": [
+        {
+          "root": "workspace",
+          "path": "packaging/licenses/cargo/RagnarGrootKoerkamp-ptrhash-cc5d92317cad/LICENSE",
+          "sha256": "3d3c7af53722a7a2255659f2f20632bfa8de40819de9229ebb5fdee2c3fb73a4",
+          "provenance": "https://github.com/RagnarGrootKoerkamp/ptrhash/blob/cc5d92317cad545053e9e8bf426611db451fa1fe/LICENSE"
+        }
+      ]
+    },
+    "tk-convert@0.1.1": {
+      "files": [
+        {
+          "root": "workspace",
+          "path": "packaging/licenses/cargo/huggingface-tokenizers-45b5067c3485/LICENSE",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "provenance": "https://github.com/huggingface/tokenizers/blob/45b5067c34858d4e1f1fdf89cd2ee67dd6cea48a/LICENSE"
+        }
+      ]
+    },
+    "tk-encode@0.1.1": {
+      "files": [
+        {
+          "root": "workspace",
+          "path": "packaging/licenses/cargo/huggingface-tokenizers-45b5067c3485/LICENSE",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "provenance": "https://github.com/huggingface/tokenizers/blob/45b5067c34858d4e1f1fdf89cd2ee67dd6cea48a/LICENSE"
+        }
+      ]
+    },
+    "tk-serialize@0.1.1": {
+      "files": [
+        {
+          "root": "workspace",
+          "path": "packaging/licenses/cargo/huggingface-tokenizers-45b5067c3485/LICENSE",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "provenance": "https://github.com/huggingface/tokenizers/blob/45b5067c34858d4e1f1fdf89cd2ee67dd6cea48a/LICENSE"
+        }
+      ]
+    },
+    "prefetch-index@0.2.1": {
+      "files": [
+        {
+          "root": "workspace",
+          "path": "packaging/licenses/cargo/RagnarGrootKoerkamp-prefetch-index-68eeda2f8a79/LICENSE",
+          "sha256": "b1c41f65c5dda694e5ab31c30cdf6edbb023d1bea7ae9573574516789c974c27",
+          "provenance": "https://github.com/RagnarGrootKoerkamp/prefetch-index/blob/68eeda2f8a79bac35c4c4a8bd75771c843b99607/Cargo.toml declares MIT and has no text; SPDX's standard text, by owner decision"
+        }
+      ]
+    },
+    "fxhash@0.2.1": {
+      "files": [
+        {
+          "root": "package",
+          "path": "lib.rs",
+          "sha256": "885b72a1c977dc1c3ff4e0652719e62b6d8c3e713403e571afd581283f72df7b",
+          "provenance": "crates.io archive fxhash@0.2.1: the notice at the top of lib.rs, 'Copyright 2015 The Rust Project Developers', Apache-2.0 or MIT; the crate ships neither text"
+        },
+        {
+          "root": "workspace",
+          "path": "packaging/licenses/cargo/rust-lang-rust-a59de37e9906/LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "provenance": "https://github.com/rust-lang/rust/blob/a59de37e99060162a2674e3ff45409ac73595c0e/LICENSE-APACHE: the text fxhash's notice names, from the Rust project's 1.0.0, by owner decision"
+        },
+        {
+          "root": "workspace",
+          "path": "packaging/licenses/cargo/rust-lang-rust-a59de37e9906/LICENSE-MIT",
+          "sha256": "7b63ecd5f1902af1b63729947373683c32745c16a10e8e6292e2e2dcd7e90ae0",
+          "provenance": "https://github.com/rust-lang/rust/blob/a59de37e99060162a2674e3ff45409ac73595c0e/LICENSE-MIT: the text fxhash's notice names, from the Rust project's 1.0.0, by owner decision"
+        }
+      ]
     }
   }
 }

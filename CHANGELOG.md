@@ -13,6 +13,17 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-25, the browser's tokenizer is `tokenizers` 1)
+
+- `crates/text_web` moves from 0.23 to 1.0.1, a rewrite with a new API. The module is 2 % smaller.
+- Old and new gave the same ids and the same text for 653342 pieces of code, prose and odd characters, with each of
+  the four models here. The step `text-web` still equals GenAI.
+- It brings `prefetch-index`, which declares MIT and publishes no licence text. By owner decision we ship SPDX's standard
+  MIT text for it, and the file says so at its top.
+- `fxhash` ships no licence text either, but its source names the Rust project's. By owner decision we ship that notice
+  and Rust's original texts. `cargo audit` warns that `fxhash` is unmaintained.
+- `wgpu` 31 waits for an `egui-wgpu` that takes it; 0.38.1, the newest, wants 30.
+
 ### Tests (2026-12-25, what nothing noticed)
 
 - The weekly mutation run listed 84 changes to ObservANT and the session slot that no test noticed. 20 have a test now,

@@ -10,8 +10,8 @@ description = "The browser's tokenizer, chat template, llguidance mask and agent
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-# unstable_wasm: the onig-free, single-threaded build that compiles for wasm32.
-tokenizers = { version = "0.23", default-features = false, features = ["unstable_wasm"] }
+# Every reader part of the defaults without threads (parallelism) and writing (serialize); regex: a Split pattern the crate has no scanner for.
+tokenizers = { version = "1", default-features = false, features = ["bpe", "convert", "normalizers", "regex", "unicode-scripts", "unigram", "wordlevel", "wordpiece"] }
 # The model's own chat template is Jinja, as GenAI renders it; tools keep their key order, which a template prints.
 minijinja = { version = "3", default-features = false, features = ["builtins", "serde", "preserve_order"] }
 # Python's string methods (startswith, split, strip), which Qwen3's template calls.

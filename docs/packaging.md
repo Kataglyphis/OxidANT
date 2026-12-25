@@ -144,7 +144,8 @@ sources and SHA-256s. A crate whose archive ships no license file, and every com
 expression, is resolved in `packaging/cargo-license-policy.json`: each entry names an
 original text vendored under `packaging/licenses/cargo/<owner>-<repo>-<commit>/` (fetched
 from the commit in the crate's `.cargo_vcs_info.json`) or a file inside the crate, with its
-SHA-256 and source URL. A crate without a reviewed text fails the package step, so a
+SHA-256 and source URL. Two crates publish no text, and the owner allowed a stand-in for each: `prefetch-index` gets
+SPDX's MIT text, `fxhash` the Rust project's originals. A crate without a reviewed text fails the package step, so a
 dependency bump that adds one needs a policy entry first; `scripts/linux/tests/test-cargo-license-policy.sh`
 stages all four packaged targets and fails on a missing, changed or unreferenced text.
 The same policy covers `kataglyphis_cxx_bridge`, whose graph BeschleunigerBallett links and
