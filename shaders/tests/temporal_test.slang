@@ -92,6 +92,8 @@ void temporal_test_main(uint3 tid : SV_DispatchThreadID)
     float4 before = inputs.f32x4() * mirrored;
     float slope = inputs.f32();
     float drawn = inputs.f32();
+    int2 larger = pair_input(inputs);
+    int2 target = pair_input(inputs);
 
     VectorOutputs outputs = vector_outputs(tid.x);
     outputs.put(temporal_shown(radiance, frame.exposure));
@@ -101,9 +103,15 @@ void temporal_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(temporal_rgb(history));
     outputs.put(temporal_place(frame, float2(ndc.x, ndc.y * up), depth) * float2(1.0, up));
     outputs.put(temporal_clip(history, mean, reach));
-    outputs.put(temporal_frames(picture.spanned, moved, max(frame.frames, 1.0)));
+    outputs.put(temporal_frames(picture.spanned, moved, 1.0, max(frame.frames, 1.0)));
     outputs.put(temporal_history(picture, at, picture.size, frame.exposure));
-    outputs.put(temporal_resolve(picture, texel, picture.size, frame));
+    outputs.put(temporal_resolve(picture, texel, picture.size, picture.size, frame));
     outputs.put(temporal_motion(now, before, frame.jitter) * float2(1.0, up));
     outputs.put(temporal_drawn(depth, slope, drawn) ? 1u : 0u);
+    // The scene in a larger picture, which holds the edge's last shades at its own columns.
+    int2 nearest = temporal_nearest(target, larger, picture.size, frame.jitter);
+    outputs.put(uint(nearest.x));
+    outputs.put(uint(nearest.y));
+    outputs.put(temporal_reading(picture, target, larger, picture.size, nearest, frame));
+    outputs.put(temporal_resolve(picture, target, larger, picture.size, frame));
 }

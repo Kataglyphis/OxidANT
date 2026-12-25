@@ -1,5 +1,6 @@
 import ambient;
 import kernel_vectors;
+import sky_visibility;
 
 // Every public ambient.slang function, one thread per case of vectors/ambient.json; both renderers' runners check it.
 
@@ -38,11 +39,16 @@ void ambient_test_main(uint3 tid : SV_DispatchThreadID)
     bool baked = inputs.u32() != 0u;
     float sky_yaw = inputs.f32();
     float3 ground = inputs.f32x3();
+    SkySeen seen;
+    seen.diffuse = inputs.f32x3();
+    seen.mirror = inputs.f32x3();
     EchoMaps maps;
 
     VectorOutputs outputs = vector_outputs(tid.x);
     outputs.put(ambient_split_sum(irradiance, reflection, albedo, metallic, reflectance, energy));
     outputs.put(analytic_ambient(n, v, albedo, metallic, roughness, reflectance, energy));
     outputs.put(sky_ambient(maps, baked, sky_yaw, ground, n, v, albedo, metallic, roughness, reflectance, energy));
+    outputs.put(sky_ambient(maps, baked, sky_yaw, ground, n, v, albedo, metallic, roughness, reflectance, energy,
+        seen));
     outputs.put(share_below_horizon(n.y, roughness));
 }

@@ -39,20 +39,15 @@ pub fn recovery(
     }
 }
 
-/// A new surface from `window` in `slot`, configured as the lost one was; the old one goes first.
+/// A new surface from `window` in `slot`, for the caller to configure; the old one goes first.
 pub fn recreate_surface(
     slot: &mut Option<wgpu::Surface<'static>>,
     instance: &wgpu::Instance,
     window: &Arc<winit::window::Window>,
-    device: &wgpu::Device,
-    config: &wgpu::SurfaceConfiguration,
 ) {
     *slot = None;
     match instance.create_surface(Arc::clone(window)) {
-        Ok(surface) => {
-            surface.configure(device, config);
-            *slot = Some(surface);
-        }
+        Ok(surface) => *slot = Some(surface),
         Err(err) => log::error!("Recreating the lost surface failed: {err}"),
     }
 }

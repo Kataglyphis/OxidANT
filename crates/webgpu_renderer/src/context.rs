@@ -9,8 +9,10 @@ use anyhow::Context as _;
 use winit::window::Window;
 
 use crate::adapter::{AdapterIdentity, AdapterRequest};
+use crate::hdr_output::HdrOutput;
 pub use crate::surface_recovery::AcquireRetry;
 use crate::surface_recovery::{recovery, Repair};
+use kataglyphis_render_core::hdr_display::{HdrSettings, HdrSurface};
 
 /// The backends this renderer can run; GL is not one: naga cannot translate the depth resolve's and SSAO's
 /// depth `textureLoad` to GLSL, and a GL adapter could outrank lavapipe in adapter selection.
@@ -46,11 +48,15 @@ pub struct GpuContext {
     present_modes: Vec<wgpu::PresentMode>,
     /// VSync as last asked for, which a surface without an uncapped mode presents as Fifo all the same.
     vsync: bool,
+    /// How the surface takes HDR colours; `None` without one.
+    hdr_output: Option<HdrOutput>,
+    /// HDR as last asked for, which a surface without it ignores.
+    hdr: HdrSettings,
     /// The instance and window the surface came from, to make it again when the platform loses it.
     origin: Option<(wgpu::Instance, Arc<Window>)>,
     /// The size last asked of the surface, before the device's texture limit scaled it down.
     requested_size: Option<(u32, u32)>,
-    /// Reconfigure once the frame in flight is presented: its acquire was suboptimal, or VSync changed.
+    /// Reconfigure once the frame in flight is presented: its acquire was suboptimal, or VSync or HDR changed.
     reconfigure_after_present: bool,
     /// Failed acquires in a row, so a surface that stays unusable logs once, not every frame.
     failed_acquires: u32,
@@ -96,10 +102,12 @@ impl GpuContext {
             wgpu::DownlevelFlags::VIEW_FORMATS | wgpu::DownlevelFlags::SURFACE_VIEW_FORMATS,
         );
         let caps = surface.get_capabilities(adapter);
-        let surface_config = surface_config(&caps, &device, size, srgb_twin_views)?;
+        let mut surface_config = surface_config(&caps, &device, size, srgb_twin_views)?;
         surface.configure(&device, &surface_config);
 
         let lost = watch_device(&device);
+        let mut hdr_output = HdrOutput::new(picked.adapter, &surface_config);
+        hdr_output.fit(&surface, &mut surface_config, false);
         Ok(Self {
             device,
             queue,
@@ -109,6 +117,8 @@ impl GpuContext {
             supports_timestamps: features.contains(wgpu::Features::TIMESTAMP_QUERY),
             adapter_info,
             identity,
+            hdr_output: Some(hdr_output),
+            hdr: HdrSettings::default(),
             adapters: picked.listed,
             adapter_index: picked.index,
             adapter_entries: picked.entries,
@@ -164,6 +174,8 @@ impl GpuContext {
             srgb_twin_views,
             surface: None,
             surface_config: None,
+            hdr_output: None,
+            hdr: HdrSettings::default(),
             present_modes: Vec::new(),
             vsync: true,
             origin: None,
@@ -248,6 +260,9 @@ impl GpuContext {
             self.requested_size = Some((width, height));
             config.width = fit_width;
             config.height = fit_height;
+            if let Some(output) = self.hdr_output.as_mut() {
+                output.fit(surface, config, self.hdr.enabled);
+            }
             surface.configure(&self.device, config);
         }
     }
@@ -289,8 +304,48 @@ impl GpuContext {
         self.reconfigure_after_present = true;
     }
 
+    /// How the surface takes HDR colours; `None` where the display, the driver or the browser offers none.
+    pub fn hdr_surface(&self) -> Option<HdrSurface> {
+        self.hdr_output.as_ref().and_then(HdrOutput::offered)
+    }
+
+    /// HDR as last asked for.
+    pub fn hdr(&self) -> HdrSettings {
+        self.hdr
+    }
+
+    /// Takes new nits at once; a switch of the surface waits, as VSync's does, until the frame in flight is presented.
+    pub fn set_hdr(&mut self, hdr: HdrSettings) {
+        let switched = hdr.enabled != self.hdr.enabled;
+        self.hdr = hdr;
+        if switched {
+            self.check_display();
+        }
+    }
+
+    /// Asks the window's display again how it takes HDR; a change waits until the frame in flight is presented.
+    pub fn check_display(&mut self) {
+        let changed = self.fit_hdr();
+        self.reconfigure_after_present |= changed;
+    }
+
+    /// [`HdrOutput::fit`] for this surface.
+    fn fit_hdr(&mut self) -> bool {
+        match (
+            self.hdr_output.as_mut(),
+            self.surface.as_ref(),
+            self.surface_config.as_mut(),
+        ) {
+            (Some(output), Some(surface), Some(config)) => {
+                output.fit(surface, config, self.hdr.enabled)
+            }
+            _ => false,
+        }
+    }
+
     /// Reconfigures the surface with its current size (Outdated recovery).
-    pub fn reconfigure(&self) {
+    pub fn reconfigure(&mut self) {
+        self.fit_hdr();
         if let (Some(surface), Some(config)) = (self.surface.as_ref(), self.surface_config.as_ref())
         {
             surface.configure(&self.device, config);
@@ -320,7 +375,7 @@ impl GpuContext {
         Ok(frame)
     }
 
-    /// Presents a frame from [`Self::acquire`], then reconfigures if that acquire was suboptimal or VSync changed.
+    /// Presents a frame from [`Self::acquire`], then reconfigures if that acquire was suboptimal or a setting asks for it.
     pub fn present(&mut self, frame: wgpu::SurfaceTexture) {
         self.queue.present(frame);
         if std::mem::take(&mut self.reconfigure_after_present) {
@@ -344,18 +399,10 @@ impl GpuContext {
 
     /// A new surface from the same window, configured as the lost one was.
     fn recreate_surface(&mut self) {
-        let (Some((instance, window)), Some(config)) =
-            (self.origin.as_ref(), self.surface_config.as_ref())
-        else {
-            return self.reconfigure();
-        };
-        crate::surface_recovery::recreate_surface(
-            &mut self.surface,
-            instance,
-            window,
-            &self.device,
-            config,
-        );
+        if let Some((instance, window)) = self.origin.as_ref() {
+            crate::surface_recovery::recreate_surface(&mut self.surface, instance, window);
+        }
+        self.reconfigure();
     }
 }
 
@@ -714,6 +761,13 @@ mod tests {
         gpu.set_vsync(false);
         assert!(!gpu.vsync());
         assert!(!gpu.reconfigure_after_present, "no surface to reconfigure");
+        let hdr = HdrSettings {
+            enabled: true,
+            ..HdrSettings::default()
+        };
+        gpu.set_hdr(hdr);
+        assert_eq!(gpu.hdr(), hdr);
+        assert!(!gpu.reconfigure_after_present, "nor to make HDR");
     }
 
     #[test]

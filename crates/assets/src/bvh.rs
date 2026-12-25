@@ -506,7 +506,7 @@ pub fn build(boxes: Vec<Aabb>, params: BvhParams) -> Bvh {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use parallel::build_parallel;
+pub use parallel::{build_parallel, finish_parallel};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod parallel {
@@ -528,7 +528,12 @@ mod parallel {
         threads: usize,
         progress: &AtomicUsize,
     ) -> Bvh {
-        let mut builder = BvhBuilder::new(boxes, params);
+        finish_parallel(BvhBuilder::new(boxes, params), threads, progress)
+    }
+
+    /// [`build_parallel`] from a builder as [`BvhBuilder::new`] or [`BvhBuilder::step`] left it.
+    pub fn finish_parallel(mut builder: BvhBuilder, threads: usize, progress: &AtomicUsize) -> Bvh {
+        let params = builder.params;
         let total = builder.primitive_count();
         if threads <= 1 || total < PARALLEL_MIN {
             let bvh = builder.finish();
@@ -672,7 +677,22 @@ mod parallel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::tracer::tests::Rng;
+
+    /// A seeded xorshift, so failures reproduce.
+    struct Rng(u64);
+
+    impl Rng {
+        fn new(seed: u64) -> Self {
+            Self(seed.max(1))
+        }
+
+        fn next_f32(&mut self) -> f32 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 >> 40) as f32 / (1u64 << 24) as f32
+        }
+    }
 
     fn random_boxes(count: usize, seed: u64) -> Vec<Aabb> {
         let mut rng = Rng::new(seed);
@@ -801,50 +821,5 @@ mod tests {
         assert_eq!(levels_needed(5, 4), 1);
         assert_eq!(levels_needed(1 << 20, 1), 20);
         assert_eq!(levels_needed((1 << 20) + 1, 1), 21);
-    }
-}
-
-#[cfg(test)]
-mod wgsl_layout {
-    use super::*;
-    use crate::render::pod_layout::pod_layout;
-
-    /// The upload writes words 0..4 to `tracerRecords` and 4..8 to `tracerNodeMax`, which `load_node` reads as
-    /// (lo, first) and (hi, count); naga has no buffer struct to compare, so both halves are pinned here.
-    #[test]
-    fn bvh_node_halves_are_the_ones_load_node_reads() {
-        let layout = pod_layout!(BvhNode {
-            min,
-            first,
-            max,
-            count
-        });
-        let offsets: Vec<(usize, usize)> = layout.fields.iter().map(|f| (f.1, f.2)).collect();
-        assert_eq!(offsets, [(0, 12), (12, 4), (16, 12), (28, 4)]);
-        assert_eq!(layout.size, 32);
-        // Embedded, as a staged test binary runs where the Slang sources are not.
-        let source = include_str!("../../../../../shaders/tracer/bvh_traverse.slang");
-        let body = &source[source
-            .find("BvhNode load_node(uint index)")
-            .expect("load_node")..];
-        let body = &body[..body.find("return node;").expect("load_node returns")];
-        for line in [
-            "float4 a = tracerRecords[index];",
-            "float4 b = tracerNodeMax[index];",
-            "node.lo = a.xyz;",
-            "node.first = asuint(a.w);",
-            "node.hi = b.xyz;",
-            "node.count = asuint(b.w);",
-        ] {
-            assert!(
-                body.lines().any(|l| l.trim() == line),
-                "load_node lacks `{line}`"
-            );
-        }
-        let upload = include_str!("upload.rs");
-        assert!(
-            upload.contains("halves(half, &b.records, &b.node_max)"),
-            "half 0 must go to tracerRecords"
-        );
     }
 }

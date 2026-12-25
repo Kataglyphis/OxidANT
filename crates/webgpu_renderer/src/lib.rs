@@ -7,6 +7,7 @@ pub mod adapter;
 pub mod app;
 pub mod asset;
 pub mod context;
+mod hdr_output;
 pub mod render;
 pub mod scene;
 mod surface_recovery;

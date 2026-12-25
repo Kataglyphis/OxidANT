@@ -22,6 +22,7 @@ fn mirrored_uv_quad() -> PathBuf {
 const MIKKTSPACE: LoadOptions = LoadOptions {
     mikktspace_tangents: true,
     blocks: NO_BLOCKS,
+    share_meshes: false,
 };
 
 const NO_BLOCKS: BlockSupport = BlockSupport {
@@ -105,7 +106,24 @@ fn assert_consistent(model: &FlatModel) {
             model.material_index.len()
         )
     );
+    assert_instances_consistent(model);
     assert_rig_consistent(model);
+}
+
+/// Ranges drawn once, then shared ones, then the clip's; each shared one names places the model has, with inverses.
+fn assert_instances_consistent(model: &FlatModel) {
+    let still = &model.ranges[..model.ranges.len() - model.rig.parts.len()];
+    let once = still.partition_point(|range| range.instance_count == 0);
+    assert!(still[once..].iter().all(|range| range.instance_count > 1));
+    for range in &still[once..] {
+        let places = &model.instances[range.first_instance..][..range.instance_count];
+        assert!(places
+            .iter()
+            .all(|at| at.is_finite() && at.inverse().is_finite()));
+    }
+    for part in &model.rig.parts {
+        assert_eq!(model.ranges[part.range].instance_count, 0, "a clip's part");
+    }
 }
 
 /// The rig's parts pose the model's last ranges in order, from vertices, deltas, matrices and weights it has.
@@ -757,6 +775,72 @@ fn a_gltfpack_quantized_skin_arrives_dequantized() {
     );
 }
 
+const SHARED: LoadOptions = LoadOptions {
+    mikktspace_tangents: false,
+    blocks: NO_BLOCKS,
+    share_meshes: true,
+};
+
+/// Vulkan refuses an instance matrix without an inverse, and a flat triangle squashed along its normal still shows.
+#[test]
+fn a_place_without_an_inverse_is_baked_beside_the_shared_mesh() {
+    let dir = tempfile::tempdir().unwrap();
+    let nodes = r#"{"children":[1,2,3]},{"mesh":0},{"mesh":0,"translation":[2,0,0]},
+        {"mesh":0,"translation":[4,0,0],"scale":[1,1,0]}"#;
+    let path = triangle_gltf(dir.path(), "squashed.gltf", nodes, "");
+    let model = load_flat(&path, &SHARED).unwrap();
+    assert_consistent(&model);
+    let counts: Vec<usize> = model.ranges.iter().map(|r| r.instance_count).collect();
+    assert_eq!(counts, [0, 2], "the squashed one, then the shared mesh");
+    assert_eq!(model.vertices[1].position, [5.0, 0.0, 0.0]);
+
+    let nodes = r#"{"children":[1,2]},{"mesh":0},{"mesh":0,"scale":[1,1,0]}"#;
+    let path = triangle_gltf(dir.path(), "one_left.gltf", nodes, "");
+    let one_left = load_flat(&path, &SHARED).unwrap();
+    assert!(one_left.instances.is_empty(), "one place is no run");
+    assert_eq!(
+        one_left,
+        load_flat(&path, &LoadOptions::default()).unwrap(),
+        "so it is baked as well"
+    );
+}
+
+/// Two nodes share a morphed mesh only in one pose: the node's weights replace the mesh's.
+#[test]
+fn a_morphed_mesh_is_shared_by_the_nodes_with_its_weights() {
+    let bytes = std::fs::read(fixture("cube_morph.gltf")).unwrap();
+    let mut gltf: gltf::json::Value = gltf::json::deserialize::from_slice(&bytes).unwrap();
+    gltf.as_object_mut().unwrap().remove("animations");
+    gltf["meshes"][0]["weights"] = vec![0.5].into();
+    let nodes = br#"[{"mesh":0},{"mesh":0,"weights":[0.5]},{"mesh":0,"weights":[1]}]"#;
+    gltf["nodes"] = gltf::json::deserialize::from_slice(nodes).unwrap();
+    gltf["scenes"][0]["nodes"] = vec![0, 1, 2].into();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("poses.gltf");
+    std::fs::write(&path, gltf.to_string()).unwrap();
+    let model = load_flat(&path, &SHARED).unwrap();
+    assert_consistent(&model);
+    let counts: Vec<usize> = model.ranges.iter().map(|r| r.instance_count).collect();
+    assert_eq!(counts, [0, 2], "weight 1 alone, then the two at 0.5");
+}
+
+/// A skin's joints place its mesh, so neither a second node nor the extension gives it a transform to share.
+#[test]
+fn a_skinned_mesh_is_never_shared_and_its_instances_draw_once() {
+    let dir = tempfile::tempdir().unwrap();
+    // The attribute is a valid one of three places, in case the loader reads it.
+    let nodes = r#"{"mesh":0,"skin":0,"extensions":{"EXT_mesh_gpu_instancing":{"attributes":{"TRANSLATION":0}}}},
+        {"children":[2]},{"mesh":0,"skin":0}"#;
+    let path = skinned_triangle(dir.path(), nodes, IDENTITY);
+    for options in [SHARED, LoadOptions::default()] {
+        let model = load_flat(&path, &options).unwrap();
+        assert_consistent(&model);
+        assert_eq!((model.ranges.len(), model.instances.len()), (2, 0));
+    }
+    let scene = kataglyphis_assets::load_gltf(&path).unwrap();
+    assert_eq!(scene.primitives.len(), 2);
+}
+
 /// Per triangle: whether its corners in index order wind counter-clockwise about their summed normals.
 fn fronts_out(positions: &[glam::Vec3], normals: &[glam::Vec3], indices: &[u32]) -> Vec<bool> {
     indices
@@ -1158,22 +1242,25 @@ fn mutate(mut bytes: Vec<u8>, mutations: &[Mutation]) -> Vec<u8> {
     bytes
 }
 
+fn fuzz_options(mikktspace_tangents: bool, bc: bool) -> LoadOptions {
+    LoadOptions {
+        mikktspace_tangents,
+        blocks: BlockSupport { bc, ..NO_BLOCKS },
+        ..LoadOptions::default()
+    }
+}
+
 /// The fuzz targets' oracle: `name` mutated is an error, or flattens into consistent arrays and texture slots.
 fn check_mutant(
     name: &str,
     mutations: &[Mutation],
-    mikktspace_tangents: bool,
-    bc: bool,
+    options: &LoadOptions,
 ) -> Result<(), proptest::test_runner::TestCaseError> {
     let bytes = mutate(std::fs::read(fixture(name)).unwrap(), mutations);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(name);
     std::fs::write(&path, bytes).unwrap();
-    let options = LoadOptions {
-        mikktspace_tangents,
-        blocks: BlockSupport { bc, ..NO_BLOCKS },
-    };
-    if let Ok(model) = load_flat(&path, &options) {
+    if let Ok(model) = load_flat(&path, options) {
         assert_consistent(&model);
         let materials = model.materials.len();
         for material in &model.materials {
@@ -1202,7 +1289,7 @@ proptest::proptest! {
         mikktspace_tangents in proptest::bool::ANY,
         bc in proptest::bool::ANY,
     ) {
-        check_mutant(FUZZ_SEEDS[seed], &mutations, mikktspace_tangents, bc)?;
+        check_mutant(FUZZ_SEEDS[seed], &mutations, &fuzz_options(mikktspace_tangents, bc))?;
     }
 
     /// The same target over gltfpack's compressed views: a mutated stream, count or offset is an error or draws.
@@ -1213,7 +1300,7 @@ proptest::proptest! {
         mikktspace_tangents in proptest::bool::ANY,
         bc in proptest::bool::ANY,
     ) {
-        check_mutant(MESHOPT_FUZZ_SEEDS[seed], &mutations, mikktspace_tangents, bc)?;
+        check_mutant(MESHOPT_FUZZ_SEEDS[seed], &mutations, &fuzz_options(mikktspace_tangents, bc))?;
     }
 
     /// The same target over clips: a mutated sampler loses its channel or plays.
@@ -1222,7 +1309,17 @@ proptest::proptest! {
         seed in 0..ANIMATED_FUZZ_SEEDS.len(),
         mutations in proptest::collection::vec(mutation(), 1..8),
     ) {
-        check_mutant(ANIMATED_FUZZ_SEEDS[seed], &mutations, false, false)?;
+        check_mutant(ANIMATED_FUZZ_SEEDS[seed], &mutations, &LoadOptions::default())?;
+    }
+
+    /// The same target over instances and a mesh several nodes use, stored once or copied.
+    #[test]
+    fn a_mutated_instanced_file_is_rejected_or_flattens_consistently(
+        mutations in proptest::collection::vec(mutation(), 1..8),
+        share_meshes in proptest::bool::ANY,
+    ) {
+        let options = LoadOptions { share_meshes, ..LoadOptions::default() };
+        check_mutant("instanced_props.gltf", &mutations, &options)?;
     }
 }
 

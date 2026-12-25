@@ -24,6 +24,7 @@ pub mod basis;
 #[doc(hidden)]
 pub mod bc_decode;
 pub mod bounds;
+pub mod bvh;
 pub mod color_lut;
 mod files;
 pub mod flat;
@@ -31,6 +32,7 @@ mod gltf_images;
 pub mod gltf_loader;
 pub mod hdr_export;
 pub mod image_decode;
+mod instancing;
 pub mod ktx2_loader;
 mod ktx2_zstd;
 pub mod levels;
@@ -43,6 +45,7 @@ pub mod rig;
 pub mod scene;
 pub mod scene_meta;
 pub mod skin;
+pub mod sky_visibility;
 pub mod skybox;
 
 pub use gltf_loader::{

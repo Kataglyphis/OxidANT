@@ -13,6 +13,44 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-24, HDR output)
+
+- **The studio shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with
+  "Paper white" and "Peak" in nits. It is greyed where the surface offers no HDR. Up to half of white the picture is the SDR
+  one, whatever the tonemapper or colour table; above that it runs up to the display's peak.
+- Natively the surface is linear scRGB, in a browser extended sRGB. Screenshots stay SDR. Nobody has seen it on an HDR
+  display yet: the tests check the numbers in a sixteen-bit target.
+- `hdr_display.slang`, `hdr_present.slang` and the bridge's `hdr_display` are there for the C++ engine too.
+
+### Added (2026-12-24, path-tracing denoiser)
+
+- **"Denoise" in the PATH TRACING section filters a young path-traced picture along its surfaces** (SVGF), and a moving
+  camera keeps the light it has already found. A grown mean passes nearly unchanged. Off by default; `--denoise` for
+  `headless_render`.
+- `common/denoise.slang` holds the filter for both renderers, `kataglyphis_render_core::denoise` which view's light goes on.
+  `ShaderSources` gains `denoise_passes` (16 files).
+
+### Added (2026-12-24, temporal upscaling)
+
+- **A render scale below 1 with temporal anti-aliasing now fills the output's own pixels over the frames.** Before, the
+  mean was as small as the scene and the tonemap stretched it. Auto scale profits as well, and changing the scale keeps
+  the mean.
+- `temporal_resolve` takes the scene's size beside the picture's. `mip_bias` keeps the textures as fine as the output
+  shows them. `TemporalCamera` in the bridge grew by the picture's size.
+
+### Added (2026-12-24, glTF instancing)
+
+- **`EXT_mesh_gpu_instancing` loads**, also as a required extension, in the WebGPU renderer and over the bridge. A file
+  that required it was refused. A file that only used it drew each mesh once.
+- The WebGPU renderer's scene holds one primitive per instance, so its raster paths still store a copy each. The tracer
+  shares equal ones as before. Under a node that a clip moves, a copy's place is baked into its vertices.
+- **`LoadOptions::share_meshes`**, off by default, lets `load_flat` store a still mesh once however often it is drawn.
+  `FlatModel::instances` then has its places, and `FlatRange` names its run. The bridge carries both to the C++ engine as
+  `GltfInstance` rows. Off, every array is what it was.
+- Skinned meshes, meshes a clip moves and places without an inverse are never shared. A skinned node ignores the extension,
+  with a warning.
+- A malformed instance attribute fails the load with its reason. So do more than 67 million copied vertices of one mesh.
+
 ### Added (2026-12-24, colour tables)
 
 - **A `.cube` file grades the picture.** `KATAGLYPHIS_COLOR_LUT` names it for the viewer, `--lut` for `headless_render`.
@@ -98,6 +136,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
   Android too (`cpu`, `xnnpack`). OmniAccelerANT regenerates its bindings and passes the device.
 - The accelerator tests run on Windows x86_64 too, where no test had opened an XNNPACK session. The docs no longer say
   that the image lacks oneDNN.
+
+### Added (2026-12-24, sky visibility)
+
+- **Courtyards, arcades and rooms no longer glow in the raster modes.** The sky and the sunlit ground lit every surface
+  as if nothing stood around it. A grid over the scene now says how much of the sky, of the ground and of lit surfaces
+  each place sees, and the ambient light is scaled by it. The Sky panel's "Occluded" turns it off, `--open-sky` does in
+  `headless_render`.
+- The bake is Rust on the CPU, `kataglyphis_assets::sky_visibility`: rays against a hierarchy over the scene's still
+  triangles. It runs on a thread beside the frames, in the browser a little each frame. The scene is drawn as before
+  until it ends. A surface sends back as much light as its colour leaves, over up to three bounces; a block-compressed
+  texture counts as 0.4. Every place of a shared mesh hides the sky; a scene of more than eight million triangles bakes
+  nothing. `common/sky_visibility.slang` reads the grid. The tracer's BVH builder moved to `kataglyphis_assets::bvh`.
 
 ### Added (2026-12-24, specular anti-aliasing)
 

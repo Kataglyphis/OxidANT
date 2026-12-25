@@ -9,7 +9,9 @@ use kataglyphis_webgpu_renderer::render::forward::RasterPath;
 use kataglyphis_webgpu_renderer::render::fxaa::FxaaMode;
 use kataglyphis_webgpu_renderer::render::ibl::half_to_f32;
 use kataglyphis_webgpu_renderer::render::tracer::RenderMode;
-use kataglyphis_webgpu_renderer::scene::{CpuMaterial, CpuPrimitive, CpuScene, Vertex};
+use kataglyphis_webgpu_renderer::scene::{
+    CpuMaterial, CpuPrimitive, CpuSampler, CpuScene, CpuTexture, CpuTextureRef, Vertex,
+};
 use kataglyphis_webgpu_renderer::{ForwardRenderer, GpuContext, OrbitCamera};
 
 const W: u32 = 160;
@@ -508,5 +510,149 @@ fn the_clouds_are_composited_once() {
         println!("bloom {bloom}: {off:.3} levels off, the clouds are {clouded:.1}");
         assert!(clouded > 10.0, "the view shows clouds: {clouded}");
         assert!(off < 0.5, "bloom {bloom}: {off} levels off");
+    }
+}
+
+/// A smaller picture read between its pixels, as the tonemap reads it: what the output shows of it without a mean.
+fn stretched(small: &[[f32; 4]], (width, height): (u32, u32)) -> Vec<[f32; 4]> {
+    let texel = |x: i32, y: i32| {
+        let (x, y) = (x.clamp(0, width as i32 - 1), y.clamp(0, height as i32 - 1));
+        glam::Vec4::from_array(small[(y * width as i32 + x) as usize])
+    };
+    let ratio = Vec2::new(width as f32 / W as f32, height as f32 / H as f32);
+    (0..W * H)
+        .map(|i| {
+            let at = (Vec2::new((i % W) as f32, (i / W) as f32) + 0.5) * ratio - 0.5;
+            let (first, part) = (at.floor(), at - at.floor());
+            let (x, y) = (first.x as i32, first.y as i32);
+            let above = texel(x, y).lerp(texel(x + 1, y), part.x);
+            let below = texel(x, y + 1).lerp(texel(x + 1, y + 1), part.x);
+            above.lerp(below, part.y).to_array()
+        })
+        .collect()
+}
+
+/// Half as wide a scene fills the output's pixels over the frames: the edges lie far closer to what each pixel covers
+/// than a stretched frame's do, standing still and under a panning camera. The forward path gains less: its resolve has
+/// spread each frame's four samples over the scene's larger pixel before the mean sees them.
+#[test]
+fn a_smaller_scenes_mean_has_the_outputs_edges() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    for (mode, scale) in MODES
+        .into_iter()
+        .flat_map(|mode| [(mode, 0.5), (mode, 0.7)])
+    {
+        let (most_still, most_moving) = if mode == MODES[0] {
+            (0.9, 0.9)
+        } else {
+            (0.5, 0.75)
+        };
+        let of_scale = |temporal: bool| {
+            let mut renderer = renderer_of(&gpu, two_cards(STARK), mode);
+            renderer.temporal = temporal;
+            renderer.fxaa = FxaaMode::Off;
+            renderer.render_scale.scale = scale;
+            renderer
+        };
+        let (mut renderer, mut plain) = (of_scale(true), of_scale(false));
+        let small = plain.render_scale.extent((W, H));
+        let mut compare = |renderer: &ForwardRenderer, camera: &OrbitCamera| {
+            let exact = coverage(MODES[1], camera, 0.0);
+            let off = |picture: &[[f32; 4]]| errors(picture, &exact, STARK, (W, 4));
+            frames(&gpu, &mut plain, camera, 1);
+            let single = picture(&gpu, &plain);
+            assert_eq!(single.len(), (small.0 * small.1) as usize, "the scene");
+            let mean = picture(&gpu, renderer);
+            assert_eq!(mean.len(), (W * H) as usize, "the mean");
+            (off(&stretched(&single, small)), off(&mean))
+        };
+        let camera = head_on(Vec2::ZERO);
+        frames(&gpu, &mut renderer, &camera, 1);
+        let (_, first) = compare(&renderer, &camera);
+        frames(&gpu, &mut renderer, &camera, 250);
+        let (single, still) = compare(&renderer, &camera);
+        println!(
+            "{mode:?} at {scale}: stretched {single:.4?}, first {first:.4?}, still {still:.4?}"
+        );
+        assert!(
+            still.0 < most_still * single.0,
+            "{mode:?} at {scale}: {still:?}"
+        );
+        assert!(still.2 < 0.01, "{mode:?} at {scale}: {still:?}");
+        let (mut stretched, mut moving, mut flat) = (0.0, 0.0, 0.0f32);
+        const STEPS: u32 = 8;
+        for step in 0..60 + STEPS {
+            let camera = head_on(step as f32 * Vec2::new(0.37, 0.23));
+            frames(&gpu, &mut renderer, &camera, 1);
+            if step >= 60 {
+                let (single, mean) = compare(&renderer, &camera);
+                stretched += single.0 / STEPS as f32;
+                moving += mean.0 / STEPS as f32;
+                flat = flat.max(mean.2);
+            }
+        }
+        println!("{mode:?} at {scale}: panned, stretched {stretched:.4}, the mean {moving:.4}, flat {flat:.4}");
+        assert!(
+            moving < most_moving * stretched,
+            "{mode:?} at {scale}: {moving} of {stretched}"
+        );
+        assert!(
+            flat < 0.02,
+            "{mode:?} at {scale}: the edge smears by {flat}"
+        );
+    }
+}
+
+/// Stripes that a frame of half the size is too coarse for: its textures are read a level finer, so the mean has them.
+#[test]
+fn a_smaller_scenes_mean_keeps_the_textures_detail() {
+    const TEXELS: u32 = 64;
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let camera = head_on(Vec2::ZERO);
+    let pixel = head_on(Vec2::X).target.x - camera.target.x;
+    let mut scene = two_cards(SHADES);
+    scene.primitives.remove(0);
+    let stripes = (0..TEXELS * TEXELS).flat_map(|i| [[0, 0, 0, 255], [255; 4]][(i % 2) as usize]);
+    let wall = &mut scene.primitives[0];
+    for vertex in &mut wall.vertices {
+        vertex.position[2] = 0.0;
+        // Three texels on four pixels.
+        vertex.uv = [0, 1].map(|axis| vertex.position[axis] / pixel * 0.75 / TEXELS as f32);
+    }
+    wall.material.base_color = [0.8, 0.8, 0.8, 1.0];
+    wall.material.base_color_texture = Some(CpuTextureRef {
+        texture: Arc::new(CpuTexture {
+            width: TEXELS,
+            height: TEXELS,
+            rgba8: stripes.collect(),
+            compressed: None,
+        }),
+        sampler: CpuSampler::default(),
+        srgb: false,
+    });
+    for mode in [MODES[0], MODES[1]] {
+        let contrast = |scale: f32| {
+            let mut renderer = renderer_of(&gpu, scene.clone(), mode);
+            renderer.render_scale.scale = scale;
+            frames(&gpu, &mut renderer, &camera, 250);
+            let shades: Vec<f32> = picture(&gpu, &renderer)
+                .iter()
+                .map(|texel| texel[1])
+                .collect();
+            let mean = shades.iter().sum::<f32>() / shades.len() as f32;
+            let spread = shades
+                .iter()
+                .map(|shade| (shade - mean).powi(2))
+                .sum::<f32>();
+            (spread / shades.len() as f32).sqrt()
+        };
+        let (full, half) = (contrast(1.0), contrast(0.5));
+        println!("{mode:?}: the stripes' contrast {full:.4}, from half the size {half:.4}");
+        assert!(full > 0.1, "{mode:?}: no stripes: {full}");
+        assert!(half > 0.5 * full, "{mode:?}: {half} of {full}");
     }
 }

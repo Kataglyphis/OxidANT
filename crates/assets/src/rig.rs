@@ -421,6 +421,7 @@ mod tests {
             "moving_parts.gltf",
             "skinned_bar.gltf",
             "skinned_bar_quantized.gltf",
+            "instanced_props.gltf",
         ] {
             let mut model = flat(name);
             assert!(!model.rig.parts.is_empty(), "{name}");
@@ -454,6 +455,8 @@ mod tests {
             ("skinned_bar.gltf", 0, &[0]),
             ("moving_parts.gltf", 0, &[1, 2, 3]),
             ("moving_parts.gltf", 1, &[1, 2, 3]),
+            // A prop's two primitives, then each of a tree's at its two instances.
+            ("instanced_props.gltf", 0, &[15, 16, 17, 18, 19, 20]),
         ] {
             let scene: CpuScene = load_gltf(path(name)).expect("the fixture loads");
             let mut animator = Animator::for_scene(&scene);

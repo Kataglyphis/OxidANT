@@ -15,7 +15,7 @@ struct Kernel {
     slang: &'static str,
 }
 
-const KERNELS: [Kernel; 33] = [
+const KERNELS: [Kernel; 36] = [
     Kernel {
         module: "brdf",
         vectors: include_str!("../../../shaders/tests/vectors/brdf.json"),
@@ -213,6 +213,24 @@ const KERNELS: [Kernel; 33] = [
         vectors: include_str!("../../../shaders/tests/vectors/color_lut.json"),
         wgsl: include_str!("shaders/color_lut_test.wgsl"),
         slang: include_str!("../../../shaders/common/color_lut.slang"),
+    },
+    Kernel {
+        module: "sky_visibility",
+        vectors: include_str!("../../../shaders/tests/vectors/sky_visibility.json"),
+        wgsl: include_str!("shaders/sky_visibility_test.wgsl"),
+        slang: include_str!("../../../shaders/common/sky_visibility.slang"),
+    },
+    Kernel {
+        module: "denoise",
+        vectors: include_str!("../../../shaders/tests/vectors/denoise.json"),
+        wgsl: include_str!("shaders/denoise_test.wgsl"),
+        slang: include_str!("../../../shaders/common/denoise.slang"),
+    },
+    Kernel {
+        module: "hdr_display",
+        vectors: include_str!("../../../shaders/tests/vectors/hdr_display.json"),
+        wgsl: include_str!("shaders/hdr_display_test.wgsl"),
+        slang: include_str!("../../../shaders/common/hdr_display.slang"),
     },
 ];
 
@@ -601,6 +619,21 @@ fn thin_lens_kernel_meets_its_vectors() {
 #[test]
 fn color_lut_kernel_meets_its_vectors() {
     check(&KERNELS[32]);
+}
+
+#[test]
+fn sky_visibility_kernel_meets_its_vectors() {
+    check(&KERNELS[33]);
+}
+
+#[test]
+fn denoise_kernel_meets_its_vectors() {
+    check(&KERNELS[34]);
+}
+
+#[test]
+fn hdr_display_kernel_meets_its_vectors() {
+    check(&KERNELS[35]);
 }
 
 /// The names of the functions `slang` defines at file scope, overloads once.
