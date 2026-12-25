@@ -13,12 +13,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
-### Fixed (2026-12-25, relief that was upside down)
+### Tests (2026-12-25, AMD's message changes from call to call)
 
-- **A normal map on a model without tangents of its own no longer has its relief upside down.** The loader's tangents took
-  the bitangent down the picture, where glTF has a map's green point up it: in Khronos' NormalTangentMirrorTest every
-  triangle's own tangent has the other sign. Both ways of making them are right now, for glTF and OBJ, and so is a
-  stretched highlight's turn. The C++ engine takes the same tangents over the bridge.
+- `device_request` failed in the rocm image on a host without an AMD card. AMD's plugin prints an uninitialised `GPU=`
+  number, so two calls never gave the same text. The test compares the text before that number.
+
+### Tests (2026-12-25, the denoiser on Direct3D 12)
+
+- `the_last_views_help_the_next_one` failed the Windows run: the error fell to 0.72 of a fresh start, and the limit was 0.7.
+  Mesa measures 0.70, just inside. The limit is 0.8 now; a view without the ones before it is at 1.
 
 ### Added (2026-12-25, traced shadows and occlusion on the deferred path)
 
@@ -60,112 +63,17 @@ on 2026-09-15, verbatim. Nothing was deleted.
   hands them and the rule (`lod.rs`) to the C++ engine.
 - The temporal mean starts anew when the switch changes. "Save as my defaults" and undo cover it.
 
+### Fixed (2026-12-25, relief that was upside down)
+
+- **A normal map on a model without tangents of its own no longer has its relief upside down.** The loader's tangents took
+  the bitangent down the picture, where glTF has a map's green point up it: in Khronos' NormalTangentMirrorTest every
+  triangle's own tangent has the other sign. Both ways of making them are right now, for glTF and OBJ, and so is a
+  stretched highlight's turn. The C++ engine takes the same tangents over the bridge.
+
 ### Fixed (2026-12-25, an instance without a finite inverse)
 
 - A shared mesh no longer stands at a place whose inverse overflows, such as a tiny copy very far away. Vulkan refuses
   such an instance. The mesh is copied there instead, as at a place without an inverse.
-
-### Tests (2026-12-25, the denoiser on Direct3D 12)
-
-- `the_last_views_help_the_next_one` failed the Windows run: the error fell to 0.72 of a fresh start, and the limit was 0.7.
-  Mesa measures 0.70, just inside. The limit is 0.8 now; a view without the ones before it is at 1.
-
-### Changed (2026-12-25, the browser's tokenizer is `tokenizers` 1)
-
-- `crates/text_web` moves from 0.23 to 1.0.1, a rewrite with a new API. The module is 2 % smaller.
-- Old and new gave the same ids and the same text for 653342 pieces of code, prose and odd characters, with each of
-  the four models here. The step `text-web` still equals GenAI.
-- It brings `prefetch-index`, which declares MIT and publishes no licence text. By owner decision we ship SPDX's standard
-  MIT text for it, and the file says so at its top.
-- `fxhash` ships no licence text either, but its source names the Rust project's. By owner decision we ship that notice
-  and Rust's original texts. `fxhash` is unmaintained (RUSTSEC-2025-0057), no known
-  hole; by owner decision `osv-scanner.toml` lets that one advisory pass the audit gate.
-- `wgpu` 31 waits for an `egui-wgpu` that takes it; 0.38.1, the newest, wants 30.
-
-### Fixed (2026-12-25, the nightly's coverage step)
-
-- `cxx_bridge` was at 99.6 % of its 100 % floor since 2026-12-24: the sky bake's answer after a panic had no test. It is
-  the type's default now, with a test.
-- Eleven coverage floors rise to just under what x86_64 and arm64 measure, such as `src` from 65 to 76 % and
-  `crates/media` from 72 to 82 %. They had fallen up to 13 points behind.
-
-### Tests (2026-12-25, what nothing noticed)
-
-- The weekly mutation run listed 84 changes to ObservANT and the session slot that no test noticed. 20 have a test now,
-  and `docs/testing.md` names the reason for each of the other 64.
-- The one that mattered: the privacy filter could have used blocks a quarter as wide, and shown the room, unseen. The
-  filter was right, but nothing held its block size.
-- The `capture` group also runs the recorded scenarios.
-- A packaged ObservANT whose first answer panics replies 502, answers the next question and keeps streaming at 30
-  pictures per second, in the same process. Tried by hand with a build that panics once.
-
-### Added (2026-12-25, the AI cores of a SpacemiT K3)
-
-- `KATAGLYPHIS_ORT_DEVICE=spacemit` runs a model on a K3's AI cores through SpacemiT's plugin, on riscv64 Linux.
-  ObservANT's `device` takes the name too. `auto` never picks it. `GET /devices` lists it as an `npu`.
-- Not run on a K3 yet: the image with the plugin is not published.
-
-### Changed (2026-12-25, the web demo's site has one build)
-
-- **`scripts/linux/webgpu-demo-site.sh` builds the whole site of the web demo**: the locked module, the notices of its
-  fonts and crates, the Colosseum and the sky with their licence texts, and the page last. BeschleunigerBallett's docs
-  build made that site a second time, without `--locked`. With its next pin it publishes this one.
-- The module is published after `wasm-opt -Oz`, so a visitor downloads less. Its 12 MiB limit came here from
-  BeschleunigerBallett and weighs the published file.
-- The browser check opens that same site. A missing sky fails it now, online and offline. It was let pass before.
-- `resources/scenes/scenes.lock` names the sky too, and `fetch-models.sh --scenes` fetches it with the two Colosseums
-  (0.6 MB more).
-
-### Changed (2026-12-25, one settings clamp and one cancelled result)
-
-- `render_core`'s settings share one clamp (`clamp.rs`), and `GenerationResult::cancelled()` is the result of a run that
-  was cancelled before its first word. Each had copies. No setting and no answer changes.
-
-### Changed (2026-12-25, one ring for the renderer's readbacks)
-
-- **A GPU buffer that cannot be read back no longer stops the renderer.** Both occlusion cullings and the GPU timings
-  panicked there. They now keep their last value, as the exposure and the draw counts already did.
-- `render/readback_ring.rs` holds the states of a mapped buffer once, for all five passes. The two cullings and the
-  timings each had a copy.
-
-### Changed (2026-12-25, a package names its own device)
-
-- **`KATAGLYPHIS_PACKAGE_ORT_DEVICE` at build time names the device of a package with one provider, such as `cuda`.** It
-  replaces the default of `KATAGLYPHIS_ORT_DEVICE`, which then takes only this device, a card of it, `cpu` and `auto`.
-- `check_ort_device()` is new for apps: it says at the start why a package refuses the value, and loads no library.
-- A bundled model is also found in `data/resources/models` beside the exe, where a Flutter bundle on Linux keeps it.
-- OmniAccelerANT had the device rule in C++, once for Linux and once for Windows. Without the build-time value the device
-  rules stay as they were.
-
-### Changed (2026-12-25, dependency updates)
-
-- `jiff` 1.1, `minijinja` and `minijinja-contrib` 3.1, `windows` and `windows-sys` 0.101, `wasm-bindgen` 0.2.131.
-  `jiff` renamed `Zoned` to `ZonedDateTime`, and minijinja dropped its `deserialization` feature.
-- The three wasm modules still match native on ModelANT's contracts, and clippy passes for Windows.
-- Left out: `naga` 31, until `wgpu` uses it, `llguidance` 1.11, until GenAI does, and `chrono`, which nothing builds. Renovate now proposes `naga` with `wgpu`, and
-  the two minijinja crates together.
-
-### Changed (2026-12-25, oneDNN is required on x86_64)
-
-- `cpu_accelerators.rs` and `check-backend-parity.sh` fail when `dnnl` is unavailable on Linux x86_64. The image ships
-  `libdnnl.so.3` since 2026-12-23, and a lost library used to pass.
-- Measured on a Ryzen 9 5950X, one picture: CPU 30 ms, XNNPACK 76 ms, oneDNN 788 ms. `cpu` stays the default.
-
-### Fixed (2026-12-25, text runs on CUDA again)
-
-- **Text generation on `cuda` works again.** GenAI asked the CUDA module for `GetProvider`, which the plugin lacks. The host now
-  registers the plugin first, on Linux and Windows, in the app, in ObservANT and in the Python bridge.
-- Checked on an RTX 2080: OmniAccelerANT's NVIDIA package decodes the test model on the card once it carries
-  `libonnxruntime-genai-cuda.so`. Windows is not checked yet.
-
-### Fixed (2026-12-25, CUDA runs again)
-
-- **`cuda` works with the images of November 2026 and later.** Their CUDA provider is a plugin without the old
-  `GetProvider` entry, so every NVIDIA package failed on every card. `ort_plugin.rs` registers it by path, as AMD's.
-- `cuda:N` takes the card CUDA counts as N; the plugin lists the cards in the system's order.
-- Checked on an RTX 2080 with the CUDA libraries of `:latest-nvidia`: every operator ran on the card, with the CPU's boxes.
-- `check-missing-gpu-runtime.sh` demands that the package's own module was refused. Before, a machine without CUDA
-  hid the fault, because both ways fail there for the same missing library.
 
 ### Added (2026-12-25, the sky's cells for the C++ engine)
 
@@ -188,8 +96,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The bridge's `SettingsHistory` lends the C++ editor `render_core::history`, the steps this editor takes too. C++ says what
   each frame shows, the shared settings and beside them the scene's and the moment's, and gets back the state to show.
 - `RenderScale::steered_as` is the one rule that Auto's render scale is no step, for both editors.
-- The settings file keeps the C++ engine's four samples on the forward path as `msaa`, and both renderers' traced shadows
-  and AO as `traced_occlusion`. Each renderer saves its settings over what the file held (`PreferenceBook::kept`), so neither loses
+- The settings file keeps the C++ engine's four samples on the forward path as `msaa`, and its traced shadows and AO as
+  `traced_occlusion`. Each renderer saves its settings over what the file held (`PreferenceBook::kept`), so neither loses
   what only the other one has.
 
 ### Added (2026-12-25, inspectors and an outline)
@@ -418,6 +326,154 @@ on 2026-09-15, verbatim. Nothing was deleted.
   run. The bridge offers both to the C++ engine, the first to bind them.
 - The Occlusion row's tooltip says what both renderers do: "Skips what nearer surfaces hide".
 
+### Added (2026-12-24, glTF instancing)
+
+- **`EXT_mesh_gpu_instancing` loads**, also as a required extension, in the WebGPU renderer and over the bridge. A file
+  that required it was refused. A file that only used it drew each mesh once.
+- The WebGPU renderer's scene holds one primitive per instance, so its raster paths still store a copy each. The tracer
+  shares equal ones as before. Under a node that a clip moves, a copy's place is baked into its vertices.
+- **`LoadOptions::share_meshes`**, off by default, lets `load_flat` store a still mesh once however often it is drawn.
+  `FlatModel::instances` then has its places, and `FlatRange` names its run. The bridge carries both to the C++ engine as
+  `GltfInstance` rows. Off, every array is what it was.
+- Skinned meshes, meshes a clip moves and places without an inverse are never shared. A skinned node ignores the extension,
+  with a warning.
+- A malformed instance attribute fails the load with its reason. So do more than 67 million copied vertices of one mesh.
+- The bridge finds a model's box from every vertex at every place up to 67 million of them, and from the meshes' boxes past
+  that. A forest of a hundred thousand trees no longer waits for billions of points.
+
+### Added (2026-12-24, tests for the mutation gaps)
+
+- Each miss of the weekly mutation run of 2026-12-20 has a test now, or a reason in `docs/testing.md`. New are
+  a replay, a recording, the score, the kinds of webcam a source is built for, the viewers' ICE ports, a failed clip
+  encode, the privacy block's size, a slow or stuck camera probe and a look at the app's session slot.
+
+### Added (2026-12-24, a model run can be ended)
+
+- `RunStopper` ends the ONNX Runtime run in flight of the detector it was given to
+  (`PersonDetector::stopped_by`), through `RunOptions::terminate`. The run fails with `RunStopped`; the next one works.
+- **ObservANT**: a device picked on the page ends the run on the old one, so a run that hangs no longer keeps the new
+  device from loading. A stop of the service ends the run instead of waiting for it.
+- **The app's webcam session**: a stop ends the run in flight, so the camera is free sooner. The result is lost.
+- A run stuck inside one operator still cannot be ended, nor can one on tract.
+
+### Changed (2026-12-24, ObservANT's status in parts)
+
+- `status.rs` held 35 fields in one struct. The page's settings, the model, the visits, the files kept per arrival and
+  the picture now have a file each under `crates/observant/src/status/`, and `Status` holds 18 fields. `/healthz` and the
+  public paths are the same; the 45 tests moved unchanged.
+- The weekly mutation run's `arrival` group names the new files, and `test-run-mutants.sh` fails for a file that is gone.
+
+### Added (2026-12-24, debug views, wireframe and GPU memory)
+
+- **Debug views** in both raster paths, off by default. The Renderer tab's DEBUG section shows one value of the surfaces
+  in place of the lit picture: base colour, normal, roughness, metallic, emissive, occlusion, dielectric reflectance,
+  depth or shadow cascade. A pixel holds the value itself: no light, sky, clouds, fog, bloom, exposure, tonemapper or
+  anti-aliasing after the tonemap touches it. A traced mode rasters meanwhile, and the editor says so.
+- **Wireframe** draws every triangle edge once over dark faces, as lines, so it needs no optional GPU feature. The edge
+  lists are made the first time it is chosen. Blended surfaces have edges and no faces, so what lies behind them shows.
+- `DebugView` is `kataglyphis_render_core`'s and crosses the bridge (`debug_view.rs`), as do the edge lists. The colours
+  are `shaders/common/debug_view.slang`'s. The C++ engine does not draw them yet.
+- `headless_render --debug-view NAME` writes one to a file.
+- **The profiler's Memory tab** shows what wgpu's allocator holds, on Vulkan and Direct3D 12, and its largest labels. It
+  does not know the card's size or what other programs hold. A browser and Metal report nothing.
+
+### Changed (2026-12-25, the browser's tokenizer is `tokenizers` 1)
+
+- `crates/text_web` moves from 0.23 to 1.0.1, a rewrite with a new API. The module is 2 % smaller.
+- Old and new gave the same ids and the same text for 653342 pieces of code, prose and odd characters, with each of
+  the four models here. The step `text-web` still equals GenAI.
+- It brings `prefetch-index`, which declares MIT and publishes no licence text. By owner decision we ship SPDX's standard
+  MIT text for it, and the file says so at its top.
+- `fxhash` ships no licence text either, but its source names the Rust project's. By owner decision we ship that notice
+  and Rust's original texts. `fxhash` is unmaintained (RUSTSEC-2025-0057), no known
+  hole; by owner decision `osv-scanner.toml` lets that one advisory pass the audit gate.
+- `wgpu` 31 waits for an `egui-wgpu` that takes it; 0.38.1, the newest, wants 30.
+
+### Fixed (2026-12-25, the nightly's coverage step)
+
+- `cxx_bridge` was at 99.6 % of its 100 % floor since 2026-12-24: the sky bake's answer after a panic had no test. It is
+  the type's default now, with a test.
+- Eleven coverage floors rise to just under what x86_64 and arm64 measure, such as `src` from 65 to 76 % and
+  `crates/media` from 72 to 82 %. They had fallen up to 13 points behind.
+
+### Tests (2026-12-25, what nothing noticed)
+
+- The weekly mutation run listed 84 changes to ObservANT and the session slot that no test noticed. 20 have a test now,
+  and `docs/testing.md` names the reason for each of the other 64.
+- The one that mattered: the privacy filter could have used blocks a quarter as wide, and shown the room, unseen. The
+  filter was right, but nothing held its block size.
+- The `capture` group also runs the recorded scenarios.
+- A packaged ObservANT whose first answer panics replies 502, answers the next question and keeps streaming at 30
+  pictures per second, in the same process. Tried by hand with a build that panics once.
+
+### Added (2026-12-25, the AI cores of a SpacemiT K3)
+
+- `KATAGLYPHIS_ORT_DEVICE=spacemit` runs a model on a K3's AI cores through SpacemiT's plugin, on riscv64 Linux.
+  ObservANT's `device` takes the name too. `auto` never picks it. `GET /devices` lists it as an `npu`.
+- Not run on a K3 yet: the image with the plugin is not published.
+
+### Changed (2026-12-25, the web demo's site has one build)
+
+- **`scripts/linux/webgpu-demo-site.sh` builds the whole site of the web demo**: the locked module, the notices of its
+  fonts and crates, the Colosseum and the sky with their licence texts, and the page last. BeschleunigerBallett's docs
+  build made that site a second time, without `--locked`. With its next pin it publishes this one.
+- The module is published after `wasm-opt -Oz`, so a visitor downloads less. Its 12 MiB limit came here from
+  BeschleunigerBallett and weighs the published file.
+- The browser check opens that same site. A missing sky fails it now, online and offline. It was let pass before.
+- `resources/scenes/scenes.lock` names the sky too, and `fetch-models.sh --scenes` fetches it with the two Colosseums
+  (0.6 MB more).
+
+### Changed (2026-12-25, one settings clamp and one cancelled result)
+
+- `render_core`'s settings share one clamp (`clamp.rs`), and `GenerationResult::cancelled()` is the result of a run that
+  was cancelled before its first word. Each had copies. No setting and no answer changes.
+
+### Changed (2026-12-25, one ring for the renderer's readbacks)
+
+- **A GPU buffer that cannot be read back no longer stops the renderer.** Both occlusion cullings and the GPU timings
+  panicked there. They now keep their last value, as the exposure and the draw counts already did.
+- `render/readback_ring.rs` holds the states of a mapped buffer once, for all five passes. The two cullings and the
+  timings each had a copy.
+
+### Changed (2026-12-25, a package names its own device)
+
+- **`KATAGLYPHIS_PACKAGE_ORT_DEVICE` at build time names the device of a package with one provider, such as `cuda`.** It
+  replaces the default of `KATAGLYPHIS_ORT_DEVICE`, which then takes only this device, a card of it, `cpu` and `auto`.
+- `check_ort_device()` is new for apps: it says at the start why a package refuses the value, and loads no library.
+- A bundled model is also found in `data/resources/models` beside the exe, where a Flutter bundle on Linux keeps it.
+- OmniAccelerANT had the device rule in C++, once for Linux and once for Windows. Without the build-time value the device
+  rules stay as they were.
+
+### Changed (2026-12-25, dependency updates)
+
+- `jiff` 1.1, `minijinja` and `minijinja-contrib` 3.1, `windows` and `windows-sys` 0.101, `wasm-bindgen` 0.2.131.
+  `jiff` renamed `Zoned` to `ZonedDateTime`, and minijinja dropped its `deserialization` feature.
+- The three wasm modules still match native on ModelANT's contracts, and clippy passes for Windows.
+- Left out: `naga` 31, until `wgpu` uses it, `llguidance` 1.11, until GenAI does, and `chrono`, which nothing builds. Renovate now proposes `naga` with `wgpu`, and
+  the two minijinja crates together.
+
+### Changed (2026-12-25, oneDNN is required on x86_64)
+
+- `cpu_accelerators.rs` and `check-backend-parity.sh` fail when `dnnl` is unavailable on Linux x86_64. The image ships
+  `libdnnl.so.3` since 2026-12-23, and a lost library used to pass.
+- Measured on a Ryzen 9 5950X, one picture: CPU 30 ms, XNNPACK 76 ms, oneDNN 788 ms. `cpu` stays the default.
+
+### Fixed (2026-12-25, text runs on CUDA again)
+
+- **Text generation on `cuda` works again.** GenAI asked the CUDA module for `GetProvider`, which the plugin lacks. The host now
+  registers the plugin first, on Linux and Windows, in the app, in ObservANT and in the Python bridge.
+- Checked on an RTX 2080: OmniAccelerANT's NVIDIA package decodes the test model on the card once it carries
+  `libonnxruntime-genai-cuda.so`. Windows is not checked yet.
+
+### Fixed (2026-12-25, CUDA runs again)
+
+- **`cuda` works with the images of November 2026 and later.** Their CUDA provider is a plugin without the old
+  `GetProvider` entry, so every NVIDIA package failed on every card. `ort_plugin.rs` registers it by path, as AMD's.
+- `cuda:N` takes the card CUDA counts as N; the plugin lists the cards in the system's order.
+- Checked on an RTX 2080 with the CUDA libraries of `:latest-nvidia`: every operator ran on the card, with the CPU's boxes.
+- `check-missing-gpu-runtime.sh` demands that the package's own module was refused. Before, a machine without CUDA
+  hid the fault, because both ways fail there for the same missing library.
+
 ### Fixed (2026-12-24, the forward shader compiles for Direct3D 12 again)
 
 - The clouds' loss of ambient light wrote a direction by a component picked at run time. Direct3D's FXC refuses that in a
@@ -449,21 +505,6 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `temporal_resolve` takes the scene's size beside the picture's. `mip_bias` keeps the textures as fine as the output
   shows them. `TemporalCamera` in the bridge grew by the picture's size.
 
-### Added (2026-12-24, glTF instancing)
-
-- **`EXT_mesh_gpu_instancing` loads**, also as a required extension, in the WebGPU renderer and over the bridge. A file
-  that required it was refused. A file that only used it drew each mesh once.
-- The WebGPU renderer's scene holds one primitive per instance, so its raster paths still store a copy each. The tracer
-  shares equal ones as before. Under a node that a clip moves, a copy's place is baked into its vertices.
-- **`LoadOptions::share_meshes`**, off by default, lets `load_flat` store a still mesh once however often it is drawn.
-  `FlatModel::instances` then has its places, and `FlatRange` names its run. The bridge carries both to the C++ engine as
-  `GltfInstance` rows. Off, every array is what it was.
-- Skinned meshes, meshes a clip moves and places without an inverse are never shared. A skinned node ignores the extension,
-  with a warning.
-- A malformed instance attribute fails the load with its reason. So do more than 67 million copied vertices of one mesh.
-- The bridge finds a model's box from every vertex at every place up to 67 million of them, and from the meshes' boxes past
-  that. A forest of a hundred thousand trees no longer waits for billions of points.
-
 ### Added (2026-12-24, colour tables)
 
 - **A `.cube` file grades the picture.** `KATAGLYPHIS_COLOR_LUT` names it for the viewer, `--lut` for `headless_render`.
@@ -480,28 +521,6 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `Atmosphere::far_air` gives the air at the sky's own eye. `fog.slang`'s `seen_at` draws it, before the height fog.
 - `FogParams` grew by four rows. The bridge's `SkyBaker::far_air` and `AtmosphereSettings::distance` carry it to C++.
 - `headless_render` takes `--distance KM`.
-
-### Added (2026-12-24, tests for the mutation gaps)
-
-- Each miss of the weekly mutation run of 2026-12-20 has a test now, or a reason in `docs/testing.md`. New are
-  a replay, a recording, the score, the kinds of webcam a source is built for, the viewers' ICE ports, a failed clip
-  encode, the privacy block's size, a slow or stuck camera probe and a look at the app's session slot.
-
-### Added (2026-12-24, a model run can be ended)
-
-- `RunStopper` ends the ONNX Runtime run in flight of the detector it was given to
-  (`PersonDetector::stopped_by`), through `RunOptions::terminate`. The run fails with `RunStopped`; the next one works.
-- **ObservANT**: a device picked on the page ends the run on the old one, so a run that hangs no longer keeps the new
-  device from loading. A stop of the service ends the run instead of waiting for it.
-- **The app's webcam session**: a stop ends the run in flight, so the camera is free sooner. The result is lost.
-- A run stuck inside one operator still cannot be ended, nor can one on tract.
-
-### Changed (2026-12-24, ObservANT's status in parts)
-
-- `status.rs` held 35 fields in one struct. The page's settings, the model, the visits, the files kept per arrival and
-  the picture now have a file each under `crates/observant/src/status/`, and `Status` holds 18 fields. `/healthz` and the
-  public paths are the same; the 45 tests moved unchanged.
-- The weekly mutation run's `arrival` group names the new files, and `test-run-mutants.sh` fails for a file that is gone.
 
 ### Changed (2026-12-24, ModelANT and clipboard-win)
 
@@ -655,20 +674,6 @@ on 2026-09-15, verbatim. Nothing was deleted.
   until it ends. A surface sends back as much light as its colour leaves, over up to three bounces; a block-compressed
   texture counts as 0.4. Every place of a shared mesh hides the sky; a scene of more than eight million triangles bakes
   nothing. `common/sky_visibility.slang` reads the grid. The tracer's BVH builder moved to `kataglyphis_assets::bvh`.
-
-### Added (2026-12-24, debug views, wireframe and GPU memory)
-
-- **Debug views** in both raster paths, off by default. The Renderer tab's DEBUG section shows one value of the surfaces
-  in place of the lit picture: base colour, normal, roughness, metallic, emissive, occlusion, dielectric reflectance,
-  depth or shadow cascade. A pixel holds the value itself: no light, sky, clouds, fog, bloom, exposure, tonemapper or
-  anti-aliasing after the tonemap touches it. A traced mode rasters meanwhile, and the editor says so.
-- **Wireframe** draws every triangle edge once over dark faces, as lines, so it needs no optional GPU feature. The edge
-  lists are made the first time it is chosen. Blended surfaces have edges and no faces, so what lies behind them shows.
-- `DebugView` is `kataglyphis_render_core`'s and crosses the bridge (`debug_view.rs`), as do the edge lists. The colours
-  are `shaders/common/debug_view.slang`'s. The C++ engine does not draw them yet.
-- `headless_render --debug-view NAME` writes one to a file.
-- **The profiler's Memory tab** shows what wgpu's allocator holds, on Vulkan and Direct3D 12, and its largest labels. It
-  does not know the card's size or what other programs hold. A browser and Metal report nothing.
 
 ### Added (2026-12-24, specular anti-aliasing)
 
