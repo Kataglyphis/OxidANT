@@ -13,11 +13,228 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-25, the AI cores of a SpacemiT K3)
+
+- `KATAGLYPHIS_ORT_DEVICE=spacemit` runs a model on a K3's AI cores through SpacemiT's plugin, on riscv64 Linux.
+  ObservANT's `device` takes the name too. `auto` never picks it. `GET /devices` lists it as an `npu`.
+- Not run on a K3 yet: the image with the plugin is not published.
+
+### Changed (2026-12-25, dependency updates)
+
+- `jiff` 1.1, `minijinja` and `minijinja-contrib` 3.1, `windows` and `windows-sys` 0.101, `wasm-bindgen` 0.2.131.
+  `jiff` renamed `Zoned` to `ZonedDateTime`, and minijinja dropped its `deserialization` feature.
+- The three wasm modules still match native on ModelANT's contracts, and clippy passes for Windows.
+- Left out: `naga` 31, until `wgpu` uses it, `llguidance` 1.11, until GenAI does, and `chrono`, which nothing builds. Renovate now proposes `naga` with `wgpu`, and
+  the two minijinja crates together.
+
+### Changed (2026-12-25, oneDNN is required on x86_64)
+
+- `cpu_accelerators.rs` and `check-backend-parity.sh` fail when `dnnl` is unavailable on Linux x86_64. The image ships
+  `libdnnl.so.3` since 2026-12-23, and a lost library used to pass.
+- Measured on a Ryzen 9 5950X, one picture: CPU 30 ms, XNNPACK 76 ms, oneDNN 788 ms. `cpu` stays the default.
+
+### Fixed (2026-12-25, text runs on CUDA again)
+
+- **Text generation on `cuda` works again.** GenAI asked the CUDA module for `GetProvider`, which the plugin lacks. The host now
+  registers the plugin first, on Linux and Windows, in the app, in ObservANT and in the Python bridge.
+- Checked on an RTX 2080: OmniAccelerANT's NVIDIA package decodes the test model on the card once it carries
+  `libonnxruntime-genai-cuda.so`. Windows is not checked yet.
+
+### Fixed (2026-12-25, CUDA runs again)
+
+- **`cuda` works with the images of November 2026 and later.** Their CUDA provider is a plugin without the old
+  `GetProvider` entry, so every NVIDIA package failed on every card. `ort_plugin.rs` registers it by path, as AMD's.
+- `cuda:N` takes the card CUDA counts as N; the plugin lists the cards in the system's order.
+- Checked on an RTX 2080 with the CUDA libraries of `:latest-nvidia`: every operator ran on the card, with the CPU's boxes.
+- `check-missing-gpu-runtime.sh` demands that the package's own module was refused. Before, a machine without CUDA
+  hid the fault, because both ways fail there for the same missing library.
+
 ### Fixed (2026-12-24, the forward shader compiles for Direct3D 12 again)
 
 - The clouds' loss of ambient light wrote a direction by a component picked at run time. Direct3D's FXC refuses that in a
   loop, so on Windows no scene drew with Direct3D 12. The direction is picked whole now, with the same values.
 - `shader_export.rs` refuses such a write in every shader, on any system.
+
+### Added (2026-12-24, HDR output)
+
+- **The studio shows highlights brighter than white on an HDR display.** POST has a new "HDR" switch, off by default, with
+  "Paper white" and "Peak" in nits. It is greyed where the surface offers no HDR. Up to half of white the picture is the SDR
+  one, whatever the tonemapper or colour table; above that it runs up to the display's peak.
+- Natively the surface is linear scRGB, in a browser extended sRGB. Screenshots stay SDR. Nobody has seen it on an HDR
+  display yet: the tests check the numbers in a sixteen-bit target.
+- `hdr_display.slang`, `hdr_present.slang` and the bridge's `hdr_display` are there for the C++ engine too.
+
+### Added (2026-12-24, path-tracing denoiser)
+
+- **"Denoise" in the PATH TRACING section filters a young path-traced picture along its surfaces** (SVGF), and a moving
+  camera keeps the light it has already found. A grown mean passes nearly unchanged. Off by default; `--denoise` for
+  `headless_render`.
+- `common/denoise.slang` holds the filter for both renderers, `kataglyphis_render_core::denoise` which view's light goes on.
+  `ShaderSources` gains `denoise_passes` (16 files).
+
+### Added (2026-12-24, temporal upscaling)
+
+- **A render scale below 1 with temporal anti-aliasing now fills the output's own pixels over the frames.** Before, the
+  mean was as small as the scene and the tonemap stretched it. Auto scale profits as well, and changing the scale keeps
+  the mean.
+- `temporal_resolve` takes the scene's size beside the picture's. `mip_bias` keeps the textures as fine as the output
+  shows them. `TemporalCamera` in the bridge grew by the picture's size.
+
+### Added (2026-12-24, glTF instancing)
+
+- **`EXT_mesh_gpu_instancing` loads**, also as a required extension, in the WebGPU renderer and over the bridge. A file
+  that required it was refused. A file that only used it drew each mesh once.
+- The WebGPU renderer's scene holds one primitive per instance, so its raster paths still store a copy each. The tracer
+  shares equal ones as before. Under a node that a clip moves, a copy's place is baked into its vertices.
+- **`LoadOptions::share_meshes`**, off by default, lets `load_flat` store a still mesh once however often it is drawn.
+  `FlatModel::instances` then has its places, and `FlatRange` names its run. The bridge carries both to the C++ engine as
+  `GltfInstance` rows. Off, every array is what it was.
+- Skinned meshes, meshes a clip moves and places without an inverse are never shared. A skinned node ignores the extension,
+  with a warning.
+- A malformed instance attribute fails the load with its reason. So do more than 67 million copied vertices of one mesh.
+
+### Added (2026-12-24, colour tables)
+
+- **A `.cube` file grades the picture.** `KATAGLYPHIS_COLOR_LUT` names it for the viewer, `--lut` for `headless_render`.
+  The POST panel's new "Grade" slider mixes it in. It works on the tonemapped, display-encoded picture, before the dither.
+- `common/color_lut.slang` blends a colour's nearest four neighbours in the table, on both renderers. The file reader is
+  `kataglyphis_assets::color_lut`, bridged to C++ as `color_lut::load_color_table`. It takes 3D tables over 0 to 1.
+- Moving the Sky tab's "Distance" no longer leaves the old picture fading out under temporal anti-aliasing.
+
+### Added (2026-12-24, the air before a distant scene)
+
+- **What stands far away fades into the computed sky**, in every render mode. The Sky tab's new "Distance" says how many
+  kilometres of air the scene's size stands for. 0, the default, leaves every picture as it was. The far ground pales,
+  turns blue, glows towards the Sun and reddens as the Sun sinks.
+- `Atmosphere::far_air` gives the air at the sky's own eye. `fog.slang`'s `seen_at` draws it, before the height fog.
+- `FogParams` grew by four rows. The bridge's `SkyBaker::far_air` and `AtmosphereSettings::distance` carry it to C++.
+- `headless_render` takes `--distance KM`.
+
+### Changed (2026-12-24, ModelANT and clipboard-win)
+
+- The ModelANT pin moves to 90f3e50 and `clipboard-win` to 5.5.1, with the same licence text. `chrono` stays at 0.4.45 and
+  `llguidance` at 1.10.1: the first is under RUSTSEC-2026-0543, the second must match the image's GenAI.
+
+### Added (2026-12-24, choose what the model runs on)
+
+- **Each graphics card is a device of its own.** `inference_devices()` lists the plain name for the default card and
+  `cuda:1` or `directml:0` for another one, and every place that takes a device name takes these.
+- **A device says what it is**: `InferenceDevice` has a `kind` (`cpu` or `gpu`; `npu` waits for a provider that runs on
+  one) and the card's name in `adapter`. The Dart bindings need regenerating.
+- **ObservANT runs on the device you choose**: `device` in its config, `--device`, or the settings page, where it switches
+  while the camera streams. A device that does not load leaves the old one at work, with the reason in `device_error`.
+- ObservANT's `GET /devices` lists the choices. `GET /settings` adds `device`, `device_switching` and `device_error`.
+
+### Changed (2026-12-24, ObservANT takes the GPU on Windows)
+
+- A picture's `auto` in the app is the stream's too (`detect_rgba_on`): DirectML before the CPU on Windows, where an
+  empty name took the CPU.
+- **ObservANT's `auto` is the app's rule now**: without `KATAGLYPHIS_ORT_DEVICE`, Windows takes DirectML before the CPU.
+  It took the CPU until now; `device = "cpu"` keeps that. `KATAGLYPHIS_ONNX_BACKEND=tract` still means tract for `auto`,
+  in ObservANT and in the app's stream on Windows.
+
+### Changed (2026-12-24, one look with the family)
+
+- **The editor, the WebGPU demo's page and the camera overlay wear the kataglyphis-theme**: the brand's dark greens and
+  square corners, as on the slides, the websites and in the apps. Only status dots, drawn icons and the colour picker's
+  handle stay round.
+- `ui/palette.rs` names the brand's roles and mixes the steps between them, the same bytes as in BeschleunigerBallett. A
+  test holds the roles to `web/brand.css`, so a new brand colour fails until the editor follows.
+- Menus, tooltips, the About window and the scroll bars take the C++ editor's colours too, and a menu ticks its current
+  option instead of drawing a radio button. Disabled text is brighter.
+- The camera overlay stays dark when the system is in light mode.
+- ANTfrastructure pin f8fa9019, for the brand's square buttons.
+
+### Changed (2026-12-24, crate updates)
+
+- `sysinfo` 0.40, `sha2` 0.11, `tokenizers` 0.23 for the browser's text, and the lock's compatible updates. Where
+  sysinfo cannot read the system, the overlay shows no CPU and memory use, the resource monitor stops with a warning,
+  and `inference = "auto"` tries the model. `llguidance` and `toktrie` stay at 1.10.1, which GenAI's build uses.
+
+### Fixed (2026-12-24, ObservANT's start on a Windows PC with an NVIDIA card)
+
+- ObservANT could crash in its first seconds, in NVIDIA's video encoder. It now prefers another H.264 encoder and keeps
+  NVIDIA's as the last resort (`docs/observant.md` § *Windows encoders*).
+
+### Fixed (2026-12-24, ObservANT keeps its visits on Windows)
+
+- The Windows service cut its state folder at the drive's colon and wrote visits, zones and pictures to a folder `C`
+  under the directory it was started in, or lost them where that is not writable. It uses the whole path now. Nothing
+  is moved: the files in such a `C` folder can be copied to `%LOCALAPPDATA%\omni-observant` by hand.
+
+### Changed (2026-12-24, ObservANT asks one camera provider after the other)
+
+- The probe stops at the first provider that lists the camera to use. On Windows, kernel streaming no longer opens a
+  webcam that Media Foundation already listed. The camera chosen is the same on every platform.
+
+### Added (2026-12-24, ObservANT's exe names itself on Windows)
+
+- `kataglyphis_observant.exe` carries an icon and a version: product ObservANT, company Kataglyphis, version
+  `OBSERVANT_VERSION`. `OBSERVANT_ICON` names a packager's own ICO.
+
+### Changed (2026-12-24, a camera frame's detection takes a device)
+
+- **Breaking for the bridge:** `detect_frame` takes `device` first, as `detect_rgba_on` does, and a named device loads on
+  Android too (`cpu`, `xnnpack`). OmniAccelerANT regenerates its bindings and passes the device.
+- The accelerator tests run on Windows x86_64 too, where no test had opened an XNNPACK session. The docs no longer say
+  that the image lacks oneDNN.
+
+### Added (2026-12-24, sky visibility)
+
+- **Courtyards, arcades and rooms no longer glow in the raster modes.** The sky and the sunlit ground lit every surface
+  as if nothing stood around it. A grid over the scene now says how much of the sky, of the ground and of lit surfaces
+  each place sees, and the ambient light is scaled by it. The Sky panel's "Occluded" turns it off, `--open-sky` does in
+  `headless_render`.
+- The bake is Rust on the CPU, `kataglyphis_assets::sky_visibility`: rays against a hierarchy over the scene's still
+  triangles. It runs on a thread beside the frames, in the browser a little each frame. The scene is drawn as before
+  until it ends. A surface sends back as much light as its colour leaves, over up to three bounces; a block-compressed
+  texture counts as 0.4. Every place of a shared mesh hides the sky; a scene of more than eight million triangles bakes
+  nothing. `common/sky_visibility.slang` reads the grid. The tracer's BVH builder moved to `kataglyphis_assets::bvh`.
+
+### Added (2026-12-24, specular anti-aliasing)
+
+- **Highlights no longer sparkle on small or distant round and bumpy surfaces** in the raster paths. The roughness rises
+  with the normals a pixel spans, by the shared `specular_aa.slang`. Flat surfaces look as before.
+
+### Changed (2026-12-24, ObservANT's agent looks everything up)
+
+- **The model gets no summary of the last days any more**, only the camera's name, its classes and the dates of today
+  and yesterday. It took the seven days for the whole log and answered "no data" for the others without a look. `facts`
+  in `/ask`'s reply is that one line now.
+- With Qwen3 4B on the K3 the agent answers 26 of 26 questions, 19 before. LFM2.5 8B-A1B gets worse with it.
+- `day_summary` tells the model `first_visit_began` and `last_visit_began`, because it read `last` as the first. An empty
+  day or list names the latest visit before it. `GET /summary` is unchanged.
+- `visits` lists at most 50 visits, not 200. Its count covers all of them, and the K3 read 178 entries for three minutes.
+
+### Fixed (2026-12-24, ObservANT without a camera)
+
+- **The model rests while no camera is found.** The moving test pattern passed the motion gate, so a board without its
+  webcam spent two cores on it all night. A visit that was open when the camera went away still ends.
+
+### Added (2026-12-24, contact shadows)
+
+- **Contact shadows**, off by default: SHADOWS has "Contact", how far off a caster may stand. A short walk over the depth
+  towards the sun darkens what the shadow maps' texels are too coarse for, in both raster paths. It runs in the SSAO pass
+  and shares its blur. `ShadowSettings::contact` reaches the C++ engine over the bridge.
+
+### Added (2026-12-24, glTF's index of refraction and specular factors)
+
+- **`KHR_materials_ior` and `KHR_materials_specular` shade** in every mode of the WebGPU renderer. A dielectric used to
+  reflect 4 % whatever its file said. `scene::dielectric_reflectance` folds both into four numbers a material.
+- `brdf.slang` takes that reflectance (rgb head on, a at grazing angles) where it took f0. `surface_reflectance` replaces
+  `surface_f0`. The G-buffer has a fourth target for it, `Rgba8Unorm`: 32 bytes a sample, WebGPU's limit.
+- The extension's two textures are not read; the loader warns about them.
+- `FlatMaterial` and the bridge's `GltfMaterial` carry `dielectric` for the C++ engine.
+
+### Fixed (2026-12-24, joints that mirror)
+
+- **A joint that a clip mirrors no longer turns its part of the skin inside out**, in every render mode. While only some
+  of a skin's joints mirror, both sides of its triangles are drawn and the normals say which one shows.
+
+### Added (2026-12-24, depth of field in the path tracer)
+
+- **The path tracer has a lens.** PATH TRACING's "Lens radius" and "Focus distance" blur what lies off the focus. 0, the
+  default, is the pinhole of before, sample for sample (`common/thin_lens.slang`, `TraceSettings::lens_radius`).
 
 ### Added (2026-12-24, the adapted exposure)
 
@@ -28,6 +245,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - Without an NVIDIA card the app asked WMI for a class that does not exist, so it never showed the card's memory. It asks
   for `…_GPUAdapterMemory` and takes the adapter that holds the most. A failed query warns once.
+
+### Changed (2026-12-24, the camera's agent reads its rules once and learns what a list leaves out)
+
+- `POST /ask` tells the model the current minute with the question, no longer in the system message. So a model server
+  reuses the rules, the facts and the tools from its prompt cache instead of reading them at every question.
+- The agent's `visits` tool counts whole local days, today included, as its description says; it counted back 24 hours
+  per day before. Its answer names the first day and how many visits of the log it leaves out.
 
 ### Added (2026-12-24, reference pictures from the path tracer)
 

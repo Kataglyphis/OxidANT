@@ -1,13 +1,16 @@
 import brdf;
 import bvh_traverse;
 import camera_ray;
+import denoise;
 import fog;
+import fullscreen;
 import hdr_safe;
 import noise;
 import path_estimator;
 import path_integrator;
 import scene_depth;
 import sun_disk;
+import thin_lens;
 import trace_shading;
 
 // The ray- and path-traced modes' kernels: each dispatch shades one tile into the accumulation, which trace_resolve.slang copies into the HDR target.
@@ -65,7 +68,7 @@ float4 ray_trace_pixel(uint2 pixel)
         color = direct_light(s, v, energy, turn) + traced_ambient(s, v, energy) + s.emissive;
     }
     TracerFogVolume volume;
-    return float4(fogged(volume, fog_unpack(traceFrame.fog), color, s.position), ndc_depth(ray, hit));
+    return float4(seen_at(volume, fog_unpack(traceFrame.fog), color, s.position), ndc_depth(ray, hit));
 }
 
 [shader("compute")]
@@ -92,7 +95,18 @@ float3 trace_pixel_path(uint2 pixel, inout PathRng rng, inout PathDepth depth)
 {
     float2 jitter = rng_next_pair(rng);
     TracerScene scene;
-    return trace_path(scene, camera_segment(float2(pixel) + jitter), traceFrame.size.z, rng, depth);
+    TracedSegment camera = camera_segment(float2(pixel) + jitter);
+    float2 lens = traceFrame.cloud_shadow_gate.yz;
+    // A pinhole draws no numbers for its lens, so its picture is the one without this branch.
+    if (lens.x > 0.0)
+    {
+        CameraRay ray = { camera.origin, camera.direction, camera.tmax };
+        ray = thin_lens_ray(traceFrame.inv_view_proj, ray, lens.x, lens.y, rng_next_pair(rng));
+        camera.origin = ray.origin;
+        camera.direction = ray.direction;
+        camera.tmax = ray.length;
+    }
+    return trace_path(scene, camera, traceFrame.size.z, rng, depth);
 }
 
 // The NDC depth raster writes for the probe's surface, FAR_DEPTH for nothing hit, as a cleared depth buffer holds.
@@ -115,17 +129,38 @@ void cs_path_trace(uint3 id : SV_DispatchThreadID)
     PathDepth probe = no_depth();
     probe.wanted = traceTile.samples.x == 0u;
     probe.ray = camera_segment(float2(pixel) + 0.5);
+    if (!probe.wanted)
+    {
+        float2 ndc = fullscreen_uv_to_ndc((float2(pixel) + 0.5) / float2(traceFrame.size.xy));
+        DenoiseSurface middle = denoise_surface(traceFrame.inv_view_proj, ndc, traceAccumulation[index].a, float3(0.0));
+        probe.hit = middle.hit;
+        probe.position = middle.position;
+    }
     float3 sum = float3(0.0);
+    DenoiseGuide seen = denoise_no_guide();
+    // A moved view that keeps the last one's light draws other numbers: the same ones would bring the same noise.
+    uint stream = max(traceFrame.size.w, 1u) - 1u + traceTile.samples.z;
     for (uint i = 0u; i < traceTile.samples.y; i++)
     {
         // The sample's index in the mean picks its numbers, so tiles and chunks never change what a pixel draws.
-        PathRng rng = path_rng_seed(index, traceTile.samples.z + i);
-        sum += clamp_sample(hdr_safe(trace_pixel_path(pixel, rng, probe)), asfloat(traceTile.samples.w));
+        PathRng rng = path_rng_seed(index, stream + i);
+        float3 path = clamp_sample(hdr_safe(trace_pixel_path(pixel, rng, probe)), asfloat(traceTile.samples.w));
+        sum += path;
+        seen = denoise_added(seen, path, probe.albedo, probe.normal);
         probe.wanted = false;
     }
     float before = float(traceTile.samples.z);
     float4 held = traceAccumulation[index];
     float3 previous = traceTile.samples.z > 0u ? held.rgb : float3(0.0);
     float depth = traceTile.samples.x == 0u ? probe_depth(probe) : held.a;
-    traceAccumulation[index] = float4((previous * before + sum) / (before + float(traceTile.samples.y)), depth);
+    float added = float(traceTile.samples.y);
+    traceAccumulation[index] = float4((previous * before + sum) / (before + added), depth);
+    if (traceFrame.size.w == 0u)
+        return;
+    // The denoiser's two pictures lie behind the mean.
+    uint pixels = traceFrame.size.x * traceFrame.size.y;
+    DenoiseGuide guide = { traceAccumulation[index + pixels], traceAccumulation[index + 2u * pixels] };
+    guide = denoise_averaged(guide, before, seen, added);
+    traceAccumulation[index + pixels] = guide.albedo;
+    traceAccumulation[index + 2u * pixels] = guide.normal;
 }

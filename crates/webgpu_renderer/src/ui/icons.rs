@@ -220,7 +220,7 @@ fn keyboard(grid: &Grid) -> Vec<Shape> {
     let body = Rect::from_min_max(grid.at(2.0, 6.0), grid.at(22.0, 18.0));
     let mut shapes = vec![Shape::rect_stroke(
         body,
-        2.0 * grid.unit,
+        0.0,
         grid.stroke,
         StrokeKind::Middle,
     )];
@@ -280,7 +280,7 @@ pub fn icon_button_at(
         } else {
             pal::FRAME_HOVER
         };
-        painter.rect_filled(rect, crate::ui::theme::FRAME_RADIUS, fill);
+        painter.rect_filled(rect, 0.0, fill);
     }
     let size = super::widgets::line_height(ui);
     let inset = ((rect.width() - size) * 0.5).round();

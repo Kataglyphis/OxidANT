@@ -58,7 +58,8 @@ also may not convert between uv and NDC by hand. `render::tonemap`'s `aces_tonem
 
 `shaders/common/vertex_pose.slang` is how both renderers pose a vertex. `blend_joints` weighs its four joints'
 matrices. `is_weighted` tells a vertex that no joint holds, which its primitive's own matrix moves. `posed_normal`
-and `posed_tangent` bring its frame along, the handedness included. `forward.slang` skins in its vertex stage.
+and `posed_tangent` bring its frame along, the handedness included. `shows_front` tells the side of a triangle, by its
+normal where only some of a skin's joints mirror and no winding holds. `forward.slang` skins in its vertex stage.
 BeschleunigerBallett writes the posed vertices once per frame, for raster and its acceleration structures alike.
 
 `shaders/common/camera_ray.slang` is the camera's ray in both renderers: `camera_ray(clip_to_world, ndc)` unprojects
@@ -84,8 +85,14 @@ Its `ground` is what lies under a photo sky. A photo's own ground is dark whatev
 `render_core::photo_sun::ground_light` lights one of albedo 0.3 with the scene's Sun. The computed sky's table holds the
 same ground. A surface takes the part of its lobes that looks below the horizon (`share_below_horizon`). For the diffuse
 lobe that is `(1 - n.y) / 2`. For the reflection it is a fit to the prefilter's GGX lobe, within 0.01 of the integral that
-`ambient.json` holds. The rule does not know what stands on the ground, so a wall in its own building's shade takes this
-light too. Between tall walls the shade is therefore lighter than the path tracer's. The clouds and the fog take none.
+`ambient.json` holds. The rule does not know what stands on the ground, so a wall in its own building's shade would take this
+light too. The clouds and the fog take none.
+
+`shaders/common/sky_visibility.slang` knows. `kataglyphis_assets::sky_visibility` traces rays from every cell of a grid
+over the scene, on a thread of its own, and keeps how much sky, sunlit ground and lit surface each cell sees in every
+direction. A lit surface counts by its colour, and light may be sent back up to three times. `sky_ambient`'s overload scales the two lights by it and adds what the surfaces around send back. A surface
+reads the grid a little before itself, so a wall does not darken its own front. The forward, deferred and ray-traced
+modes read it; the path tracer finds the same light by its bounces. Without a grid every cell sees everything.
 
 `forward_lighting.slang`'s `ibl_ambient` and the tracer's
 `traced_ambient` call `sky_ambient` over their own bindings and scale it by the ambient strength and the occlusion;
@@ -129,6 +136,20 @@ low. `srgb_to_linear` undoes the encode for a target whose format encodes again.
 display transform. `tonemap.slang` reads the pick and the dither from `TonemapUniforms.display`, the C++ post pass from
 its push constants; `render::tonemap::Tonemapper` is the Rust pick, whose unit test reads the indices from the module.
 
+`shaders/common/color_lut.slang` lays a colour table over the tonemapped picture. `kataglyphis_assets::color_lut` reads it
+from a `.cube` file: a 3D table of 2 to 128 colours a side over 0 to 1, for display-encoded colours. `graded` encodes the
+picture as sRGB, looks each colour up and mixes the result in by the strength. `lut_color` blends the four colours of the
+table that lie nearest (tetrahedral), which keeps greys grey where the table does. A renderer hands it the texels through
+`IColorLut` and fetches them unfiltered. Both post passes call `graded` between the tonemapper and the dither.
+
+`shaders/common/hdr_display.slang` is what an HDR surface needs. `hdr_highlights` keeps the tonemapped picture up to
+`HDR_KNEE` (0.5, linear) and lets its highlights run up to the display's peak, where SDR ends at white. It works on the
+display's colours, so every tonemapper and every colour table keeps its look. `hdr_surface` lays the editor over the
+picture in sRGB codes, as on an SDR surface, and turns the result into what the surface takes. `shaders/hdr_present`
+runs it as the last pass: linear scRGB natively, encoded extended sRGB in a browser. The scene goes into a 16-bit
+picture first, the editor into one of its own. An SDR surface runs none of this. The sizes of paper white and the peak
+are `render_core::hdr_display`'s.
+
 `shaders/fxaa/fxaa.slang`'s `fs_main` is the C++ renderer's FXAA too, behind its own
 `SV_VulkanVertexID` fullscreen vertex, with the same three bindings and
 `FxaaUniforms`; a change to either reaches its `FxaaStage` with the pin. Its manifest
@@ -148,6 +169,13 @@ that pixel's count, the picture's alpha, starts anew: ten frames later a trail i
 leaves without it. Sixteen frames after the last change it reads the last mean texel by texel and clips nothing, so an
 edge reaches each side's exact share. Until then it clips on: beside an edge that has just come to lie there one frame
 alone lets nine tenths of a wrong history through.
+
+Below a render scale of 1 the mean has the output's size, and the scene stays small. The jitter lays the scene's samples
+on every output pixel in turn. `temporal_reading` weighs the nine around a pixel by a Gaussian of their distance
+(`TEMPORAL_FALLOFF`). The sum of these weights is what the pixel's count grows by. A sample that falls beside a pixel
+therefore hardly moves it. The materials are sampled with `mip_bias`, or the mean would hold a smaller picture's texture
+levels. Exposure, bloom and the tonemap then work on the output's pixels.
+
 Frames are averaged in `c / (1 + luma(c))` at the exposure the display last had, or one sample of the sun would outweigh
 its pixel. `temporal_stored` rounds to a half before the target does, which cuts the last bits off on llvmpipe and would
 darken a long mean. `fs_clouds` composites the clouds first; bloom and the tonemap leave them alone then.
@@ -220,8 +248,22 @@ sample the same ground. `cascade_cone_reach` turns the sun's size into map units
 `shaders/common/sun_disk.slang` is the same sun for the shadow rays. `sun_disk_direction` points at a place on its disk.
 The path tracer draws the place (`drawn_sun_direction`). The ray tracers send four rays near the rim and one inside, for
 what looks smaller than the sun, and eleven more where those disagree (`sun_ray_point`, `sun_rays_agree`).
+
+`shaders/common/specular_aa.slang` keeps a highlight from sparkling where it is narrower than a pixel's spread of normals.
+Both raster paths raise the roughness by what the shading normal turns from pixel to pixel (`roughness_over_pixel`). The
+traced modes need none, as their samples spread over the pixel.
+
+`shaders/common/contact_shadow.slang` finds the shadows the maps' texels are too coarse for, where things touch. From each
+surface `ssao.slang` walks `ShadowSettings::contact` scene units towards the sun over the depth (`contact_visibility`). A
+sample behind the visible surface hides the sun, unless it lies so far behind that light passes. The blur and the upsample
+are SSAO's, in the same target. The blur skips surfaces that face away from the sun: a wall's unshadowed back would light
+the floor at its foot. The lit passes take the darker of the maps' shadow and this one. The traced modes need
+none. 0, the default, turns it off.
 `crates/webgpu_renderer/tests/sun_size.rs` holds every mode's penumbra to the closed form for a straight edge, and the
 shadow rays to a leaf smaller than the sun.
+
+`shaders/common/thin_lens.slang` gives the path tracer depth of field. `thin_lens_ray` starts a camera ray on a disk
+in the near plane. It aims at the pinhole ray's point on the focus plane. Only what lies there stays sharp.
 
 `shaders/common/light_tiles.slang` is the lookup of the tile-light grid. `tile_lights` picks a fragment's tile, clamped to
 the grid's edge, and returns its list. It returns every light when the grid has no tiles or the tile overflows.
@@ -237,11 +279,12 @@ passes call `cascaded_visibility` over an `ICascadeMap`. Across the last `CASCAD
 blends into the next cascade. `render_core::cascades` widens that cascade's box to hold the band. `shaders/common/punctual_shadow.slang`'s `punctual_shadow_visibility` is both renderers'
 five-tap cube shadow behind an `IPunctualShadowTaps`: this renderer's 2D face array through
 `punctual_shadow_face_coord`, the C++ engine's cube array. `shaders/common/surface_lighting.slang` holds the
-`SurfacePoint`, its f0, how its terms combine (the sun shadowed by strength, then punctual, ambient and
+`SurfacePoint`, `surface_reflectance`, how its terms combine (the sun shadowed by strength, then punctual, ambient and
 emissive) and `screen_space_occlusion`, SSAO's factor on the ambient and IBL term alone (`lerp(1, texel, strength)`,
 1 for a BLEND surface, whose texel lies behind it), which both renderers' forward and deferred lighting multiply
 into their ambient only, and `shaders/common/gbuffer.slang` both deferred paths' G-buffer: rgba16f normal and metallic, whose sign -1
-marks unlit; rgba8 sRGB albedo and occlusion; rgba16f roughness and emissive. `shaders/common/cloud_upsample.slang` is
+marks unlit; rgba8 sRGB albedo and occlusion; rgba16f roughness and emissive; rgba8 the
+dielectric's reflectance by its square root. `shaders/common/cloud_upsample.slang` is
 both cloud upsamples, behind an `ICloudUpsampleTexels`.
 
 `shaders/common/gtao.slang` is both renderers' SSAO, ground-truth ambient occlusion after Jimenez et al. (2016), which
@@ -277,6 +320,21 @@ ray tracers. A `PathDepth` probe takes the loop's first pass, so the clouds' dep
 traversal of its own. `shaders/common/drawn_sky.slang` is the sky the sky pass draws, per direction, which
 both path tracers' camera misses read.
 
+`shaders/common/denoise.slang` filters a path tracer's young mean (SVGF, Schied et al. 2017). It works on the light alone:
+`denoise_albedo` divides out what the surface makes of it, so no texture blurs. `denoise_begun` measures how much a
+pixel's mean still varies and joins it with what the last view held of the same surface, found by position and normal.
+`denoise_filtered` then averages 25 pixels in each of five passes, every pass reaching twice as far. A pixel counts as
+far as it lies on the same plane, faces the same way and differs by no more than the noise.
+
+An edge inside a pixel is its own, though, and no neighbour's. `denoise_settled`, the last pass, therefore draws a pixel
+back to its own mean in two cases. In the first, other surfaces share the pixel: the path tracer counts the samples that
+met the surface in its middle (`DenoiseSurface::whole`). In the second, the 3 by 3 pixels around it lie further off the
+filtered light than their noise explains, as at a shadow's edge. So edges stay smooth and the filter fades with more samples.
+
+The last view's share is gone after 512 samples (`DENOISE_FORGOTTEN`). `kataglyphis_render_core::denoise` decides for both
+renderers which view's light may go on: only a moved camera's. Such a view also goes on with the random numbers
+(`DenoiseView::stream`). The same ones in each view would bring the same noise, which no mean over views lowers.
+
 `shaders/common/sky_view.slang` is the computed sky, a clear day's after Hillaire (2020). `kataglyphis_render_core`'s
 `atmosphere` bakes it on the CPU for both renderers: how much light the air lets through and scatters again and again,
 then one table of 64 by 96 texels as an eye half a kilometre up sees that sky. A first bake takes about 55 ms, a moved
@@ -290,17 +348,24 @@ once with the sun towards +X, and lookups turn as the photo's do (`photo_sky.sla
 
 `shaders/common/fog.slang` is both renderers' height fog, which lies over the scene's bottom and thins with height by e.
 `kataglyphis_render_core::fog` packs the settings, the scene's box, the view, the sky's light and the Sun into
-`FogParams`, the last member of every pass's uniforms. `fogged` is all a pass calls: the forward and deferred lighting,
-unlit surfaces, glass, the sky and both tracers. The air along a ray has a closed form (`fog_optical_depth`), so nothing
-marches there. What it hides it replaces with the sky's light and the Sun's, scattered once (`fog_glow`). Only how much
-of the way the Sun reaches needs shadows: `fog_column` walks one column of a volume of 160 by 96 by 64 texels away from
-the eye and stores the mean of that share, weighed by the light each slice sends to the eye. Its slices grow with the
-distance (`fog_slice_depth`), and four samples a slice at different places in the texel hide their steps.
-`shaders/forward/fog_volume.slang` fills the volume from the cascades and the clouds' shadow when either is there. It
-shares the frame's uniforms and shadows with the lit passes through `frame_sun.slang`. Past the volume's reach the Sun
-counts as reaching all of the fog. The path tracers have no volume: `path_fog` draws one point on the way from the eye
-(`fog_drawn_distance`) and asks one shadow ray there. `crates/webgpu_renderer/tests/fog.rs` holds every mode to the
-closed form and the volume's shafts to the path tracer's.
+`FogParams`, the last member of every pass's uniforms. Two functions are all a pass calls. `seen_at` is for surfaces:
+the forward and deferred lighting, unlit surfaces, glass and the ray tracer. `fogged` is for the sky. The air along a
+ray has a closed form (`fog_optical_depth`), so nothing marches there. What it hides it replaces with the sky's light
+and the Sun's, scattered once (`fog_glow`). Only how much of the way the Sun reaches needs shadows: `fog_column` walks
+one column of a volume of 160 by 96 by 64 texels away from the eye and stores the mean of that share, weighed by the
+light each slice sends to the eye. Its slices grow with the distance (`fog_slice_depth`), and four samples a slice at
+different places in the texel hide their steps. `shaders/forward/fog_volume.slang` fills the volume from the cascades
+and the clouds' shadow when either is there. It shares the frame's uniforms and shadows with the lit passes through
+`frame_sun.slang`. Past the volume's reach the Sun counts as reaching all of the fog. The path tracers have no volume:
+`path_fog` draws one point on the way from the eye (`fog_drawn_distance`) and asks one shadow ray there.
+`crates/webgpu_renderer/tests/fog.rs` holds every mode to the closed form and the volume's shafts to the path tracer's.
+
+`seen_at` first draws the far air of the computed sky, then the fog. A scene's units say nothing of its real size, so
+`AtmosphereSettings::distance` says how many kilometres its size stands for; 0 leaves this air out. The air is that at
+the sky's eye, half a kilometre up, and alike all the way. So `through_far_air` is one exponential a channel. What it
+hides turns into `far_air_light`: the Sun's light off the molecules and the haze, and the glow of light scattered more
+than once. An endless way looks much like the horizon behind it. The sky and the clouds do not pass through it, no
+shadow falls into it, and it does not thin with height. `computed_sky.rs` holds every mode to the closed form.
 
 `shaders/common/sun_mask.slang` leaves a sky's sun out of both renderers' IBL bake, so the directional Sun alone lights
 with it (BeschleunigerBallett's owner, 2026-11-25). `ibl.slang` draws the environment cube twice: `fs_find_sun`
@@ -327,6 +392,9 @@ the lobe probability and `sample_bounce`, which picks a lobe, draws the next
 direction and weights it by `brdf_sampled` over the mixture's density. It names
 no binding, so `shaders/tracer/traced.slang` and the C++ kernel each trace their own
 rays around it.
+
+A reflectance is four numbers: rgb head on, a at grazing angles. `KHR_materials_ior` and `KHR_materials_specular`
+set a dielectric's (`scene::dielectric_reflectance`), which is 4 % and 1 without them.
 
 `shaders/common/brdf.slang` compensates the GGX lobe's lost multiple scattering (Turquin 2019):
 the specular term is scaled by `1 + f0 (1 / E_ss - 1)`, and the diffuse term takes
@@ -391,7 +459,7 @@ checks this on the GPU and stays enabled.
 once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator`, `hdr_safe`,
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
-`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `sky_view`, `temporal` and `fog` today. A generic's interface is a kernel's own struct, a
+`tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display` and `thin_lens` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, whose paths
 end after one bounce, `cloud_shadow`'s a constant noise, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes

@@ -665,7 +665,7 @@ fn the_accumulation_starts_over_whenever_a_premise_changes() {
         return;
     };
     rig.renderer.trace_settings.max_bounces = 2;
-    let changes: [Premise; 17] = [
+    let changes: [Premise; 18] = [
         ("the camera", |r| r.camera.yaw_deg += 1.0),
         ("the viewport", |r| r.camera.viewport.x0 = 0.2),
         ("the sun's direction", |r| {
@@ -692,6 +692,9 @@ fn the_accumulation_starts_over_whenever_a_premise_changes() {
         }),
         ("the computed sky", |r| r.renderer.atmosphere.enabled = true),
         ("its haze", |r| r.renderer.atmosphere.haze += 1.0),
+        ("the air before the scene", |r| {
+            r.renderer.atmosphere.distance = 9.0
+        }),
         ("the fog", |r| r.renderer.fog.enabled = true),
         ("an explicit reset", |r| r.renderer.reset_accumulation()),
         ("a raster frame", |r| drop(r.frames(RenderMode::Raster, 1))),
@@ -769,6 +772,62 @@ fn the_firefly_clamp_caps_every_pixel_and_restarts_the_mean() {
     eprintln!("brightest pixel {free:.3}, under a clamp of 0.2 {clamped:.3}");
     assert!(free > 0.4, "nothing to clamp: {free}");
     assert!((0.1..=0.2001).contains(&clamped), "{clamped}");
+}
+
+/// The card's edges stay as sharp as a pinhole's in the focus plane and blur by the closed form off it.
+#[test]
+fn a_lens_blurs_a_card_off_its_focus_and_keeps_one_on_it() {
+    // Far brighter than the sky, whose own changes along the row then count as none.
+    let bright = CpuMaterial {
+        unlit: true,
+        base_color: [8.0, 8.0, 8.0, 1.0],
+        ..CpuMaterial::default()
+    };
+    let camera = OrbitCamera {
+        target: Vec3::ZERO,
+        radius: 3.0,
+        yaw_deg: 90.0,
+        pitch_deg: 0.0,
+        ..OrbitCamera::default()
+    };
+    let near = camera.near;
+    let half_view = (camera.fov_y_deg.to_radians() * 0.5).tan() * camera.radius;
+    let Some(mut rig) = Rig::new(&scene_of(vec![card(bright)]), 64, camera) else {
+        return;
+    };
+    // Pixels of the middle row that are neither the card nor the sky, both edges together.
+    let mut soft_pixels = |lens_radius: f32, focus_distance: f32| {
+        rig.renderer.trace_settings = TraceSettings {
+            samples_per_pixel: 16,
+            max_bounces: 1,
+            lens_radius,
+            focus_distance,
+            ..TraceSettings::default()
+        };
+        rig.frames(RenderMode::PathTraced, 16);
+        let hdr = rig.hdr();
+        let row = &hdr[32 * 64..33 * 64];
+        let (sky, card) = (row[0][0], row[32][0]);
+        assert!(card - sky > 5.0, "the card {card} on the sky {sky}");
+        row.iter()
+            .map(|p| (p[0] - sky) / (card - sky))
+            .filter(|share| (0.02..0.98).contains(share))
+            .count() as f32
+    };
+    let pinhole = soft_pixels(0.0, 5.0);
+    let focused = soft_pixels(0.3, 3.0 - near);
+    let blurred = soft_pixels(0.3, 2.0 * (3.0 - near));
+    // Halfway to the focus the lens's image is half its size: 0.3 across, at each of two edges.
+    let expected = 2.0 * 0.3 / (2.0 * half_view) * 64.0;
+    eprintln!(
+        "soft pixels: pinhole {pinhole}, in focus {focused}, off it {blurred} (expected {expected:.1})"
+    );
+    assert!(pinhole <= 2.0, "{pinhole}");
+    assert!(focused <= 4.0, "{focused}");
+    assert!(
+        (blurred - expected).abs() <= 4.0,
+        "{blurred} for {expected}"
+    );
 }
 
 /// C++ `CloudShadowWindKeepsThePathTracedMeanAndADensityChangeRestartsIt`: the owner's rule, at the renderer's call
@@ -989,6 +1048,45 @@ fn sphere_disk(rig: &Rig) -> Vec<Vec3> {
         .filter(|i| ((i % 96) as f32 - 47.5).hypot((i / 96) as f32 - 47.5) < 26.0)
         .map(|i| Vec3::new(hdr[i][0], hdr[i][1], hdr[i][2]))
         .collect()
+}
+
+/// KHR_materials_ior in both traced modes: a black sphere shows its reflection alone, more of it at a higher index.
+#[test]
+fn a_higher_index_of_refraction_reflects_more_in_both_traced_modes() {
+    let camera = OrbitCamera {
+        target: Vec3::ZERO,
+        radius: 4.0,
+        yaw_deg: 90.0,
+        pitch_deg: 20.0,
+        ..OrbitCamera::default()
+    };
+    for mode in [RenderMode::RayTraced, RenderMode::PathTraced] {
+        let mut means = Vec::new();
+        for dielectric in [[0.0; 4], [0.04, 0.04, 0.04, 1.0], [0.17, 0.17, 0.17, 1.0]] {
+            let black = CpuMaterial {
+                base_color: [0.0, 0.0, 0.0, 1.0],
+                metallic_factor: 0.0,
+                roughness_factor: 0.4,
+                dielectric,
+                ..CpuMaterial::default()
+            };
+            let scene = scene_of(vec![sphere(black)]);
+            let Some(mut rig) = Rig::new(&scene, 96, camera.clone()) else {
+                return;
+            };
+            rig.frames(mode, 6);
+            let disk = sphere_disk(&rig);
+            means.push(disk.iter().map(|p| p.element_sum() / 3.0).sum::<f32>() / disk.len() as f32);
+        }
+        eprintln!(
+            "{mode:?}: a black sphere's radiance without specular, at 1.5 and at 2.4: {means:?}"
+        );
+        assert!(means[0] < 1e-3, "{mode:?}: no specular, yet it reflects");
+        assert!(
+            means[1] > 0.005 && means[2] > 1.5 * means[1],
+            "{mode:?}: the index changes nothing: {means:?}"
+        );
+    }
 }
 
 /// C++ `PathTracingHonorsTheUntexturedMetallicFactor`: the factor alone, without a texture, turns a sphere to metal.

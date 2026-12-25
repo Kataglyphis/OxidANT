@@ -25,6 +25,7 @@ mod shadow;
 mod shadow_casters;
 mod shot;
 mod sky;
+mod sky_visibility;
 mod streamed_texture;
 mod streaming;
 mod targets;
@@ -74,6 +75,8 @@ pub use reload::ShaderSources;
 use shadow::ShadowResources;
 pub use sky::SkyMode;
 use sky::SkyResources;
+use sky_visibility::SkyVisibilityBinding;
+pub use sky_visibility::SkyVisibilityGrid;
 use streaming::MaterialTextures;
 use targets::{DepthResolve, RenderTargets};
 use temporal::TemporalState;
@@ -112,6 +115,7 @@ pub struct ForwardRenderer {
     lights: LightResources,
     /// Group 1: the IBL maps, baked or fallback.
     ibl: IblBinding,
+    sky_visibility_grid: SkyVisibilityBinding,
     materials: MaterialDefaults,
     targets: RenderTargets,
     depth_resolve: DepthResolve,
@@ -142,6 +146,8 @@ pub struct ForwardRenderer {
     pub tonemapper: Tonemapper,
     /// Whether the tonemap pass dithers its encoded output, so an 8-bit target shows no bands.
     pub dither: bool,
+    /// How much of the loaded colour table's grade shows, 0 to 1 ([`Self::set_color_table`]).
+    pub color_table_strength: f32,
     /// How far SSAO darkens the ambient light (0 = off).
     pub ssao_strength: f32,
     /// How far away an occluder still darkens a surface, in scene units.
@@ -165,6 +171,8 @@ pub struct ForwardRenderer {
     pub lod_enabled: bool,
     /// Multiplier on the environment's radiance, read every frame; `light_dir_ambient.w` is the ambient.
     pub ibl_intensity: f32,
+    /// Whether the scene hides the sky's light, once the bake of [`Self::set_sky_visibility_source`] is in.
+    pub sky_visibility: bool,
     /// Per-pass GPU timestamps. Inert until [`Self::enable_gpu_timing`].
     gpu_timing: GpuTiming,
     /// Record occlusion detection after the forward pass; off by default since it adds a pass.
@@ -217,7 +225,8 @@ impl ForwardRenderer {
         let shader = main_pass::create_forward_shader(device);
         let fog_pass = FogPass::new(device);
         let frame = FrameBinding::new(device, fog_pass.view());
-        let ibl = IblBinding::new(device);
+        let sky_visibility_grid = SkyVisibilityBinding::new(device);
+        let ibl = IblBinding::new(device, &sky_visibility_grid.view);
         let shadow = ShadowResources::new(device, &shader, &frame.layout);
         let punctual_shadow = PunctualShadowResources::new(device, &shadow.view_layout);
         let lights = LightResources::new(device, &punctual_shadow.view);
@@ -233,6 +242,7 @@ impl ForwardRenderer {
             frame,
             lights,
             ibl,
+            sky_visibility_grid,
             materials: MaterialDefaults::new(gpu),
             targets,
             depth_resolve,
@@ -252,6 +262,7 @@ impl ForwardRenderer {
             bloom_strength: 0.6,
             tonemapper: Tonemapper::Aces,
             dither: true,
+            color_table_strength: 1.0,
             ssao_strength: 0.7,
             ssao_radius: 0.6,
             exposure_ev: 0.0,
@@ -263,6 +274,7 @@ impl ForwardRenderer {
             sun_angular_size: SunSettings::default().angular_size,
             lod_enabled: false,
             ibl_intensity: 1.0,
+            sky_visibility: kataglyphis_assets::sky_visibility::ON_BY_DEFAULT,
             gpu_timing: GpuTiming::unavailable(),
             occlusion_queries_enabled: false,
             gpu_culling_enabled: false,
@@ -442,6 +454,7 @@ impl ForwardRenderer {
         self.reset_scene_state(scene);
         // The traced scene is of the old scene until `set_trace_source` hands over this one.
         self.tracer.reset();
+        self.reset_sky_visibility();
         // A new scene must not inherit the last one's adapted exposure.
         self.reset_exposure(gpu);
         // Dropping the old textures before the new ones upload keeps the peak to one scene's.

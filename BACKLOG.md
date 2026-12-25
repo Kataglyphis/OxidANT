@@ -19,11 +19,10 @@ its open work is here.
 
 ## P0 — broken or blocking
 
-- [ ] **The NVIDIA packages have not run on a GPU they support** (S, ★★★). The Linux and Windows packages are built and
-      passed on the CPU, and hosted runners have no GPU. Done on an RTX 30xx or newer when
-      `compare_detector_parity.py` passes against the CPU and the profile shows the provider; the hub's
-      `docs/gpu-artifact-receipts.md` has the commands. DirectML on an NVIDIA card is unproven too.
-      The owner runs this on a machine with an NVIDIA GPU. No release until this and the Linux AMD check are done.
+- [ ] **The NVIDIA packages have no receipt yet** (S, ★★★). On 2026-12-25 the detector ran on the owner's RTX 2080 through
+      the CUDA plugin, in the `:latest` container under WSL: every operator on CUDA, `compare_detector_parity.py` passes.
+      Left: the packages of a release run, in every format; the hub's `docs/gpu-artifact-receipts.md` has the commands.
+      No release until this and the Linux AMD check are done.
 
 - [ ] **AMD's MIGraphX plugin has not run on a card** (S, ★★★). Hub CON231 step 2.
       Since 2026-11-12 `migraphx` registers `libmigraphx-ep.so` by path (`crates/inference/src/ort_plugin.rs`) and the
@@ -133,6 +132,11 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       primitives read joints and weights from a per-primitive storage buffer by vertex index, which avoids doubling
       every pipeline set. The morph re-blend, the tracer's CPU deformation and the LOD levels keep the CPU `Vertex`.
 
+- [ ] **The forward path's edges gain little from temporal upscaling** (M, ★). At half size `tests/temporal.rs` measures
+      0.19 of a side off the exact edge with its 4x MSAA, and 0.08 for the deferred path, which has none. The resolve
+      averages a frame's four samples, as radiance, over a pixel twice as wide. Reading them one by one at their own
+      places, as `temporal_reading` reads pixels, needs the MSAA target stored and bound: measure what that costs first.
+
 - [ ] **An amd64 crash of the GPU tests is unreproduced** (S). On 2026-10-19 the headless tests segfaulted now and
       then in parallel on the Ryzen 9950X dev host. The arm64 crash has its cause, llvmpipe at 256-bit vectors, which
       the tests now refuse ([testing.md](docs/testing.md#the-gpu-tests-must-render)); amd64 has none. When one dies,
@@ -148,17 +152,6 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       tests move unchanged, and the file names in the `cargo mutants` commands of `docs/testing.md` change in the same
       commit.
 
-- [b] **CUDA still loads the old way; move it to the plugin row when the hub publishes its new NVIDIA image** (S, ★★).
-      Owner, 2026-11-12: only AMD now. The hub's contract (`docs/consumer-image-contract.md`, *The CUDA plugin EP*)
-      says a Rust consumer of the new `:latest-nvidia` registers `libonnxruntime_providers_cuda.so` by path under the
-      name `CUDAExecutionProvider`: the module there has no `GetProvider` bridge, and `ort`'s `CUDA::default()`
-      appends in the in-tree form (`SessionOptionsAppendExecutionProvider_CUDA_V2`). Not run against that image.
-      Blocked: the hub records its runtime wrappers and receipts as open. Then: one more row in
-      `crates/inference/src/ort_plugin.rs` (the name, the variable that names its root, the module's file name), that
-      row in `providers_for_device` in place of `CUDA::default()`, `cuda_probe` taking the row's provider, and `ort`'s
-      `cuda` feature dropped if nothing else needs it. The module lies beside the GPU ONNX Runtime library, in the
-      image and in the NVIDIA package, which the search's second step finds; the hub names no root variable for it.
-
 - [b] **RVV `MatMulNBits` segfaults on a 4-bit model in the chain's ORT 1.31.0** (M, ★★). Crash:
       `kataglyphis_text --test contract`, `signal: 11, SIGSEGV`, run 41463196239 and locally on
       image `7d4d4129`. Under QEMU, intra-op workers fault in `libonnxruntime.so.1.31.0` at vaddr
@@ -173,12 +166,6 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       riscv64 process that loads a 4-bit `accuracy_level=4` model on RVV crashes: the override covers
       this test, not a shipped riscv64 binary. Real silicon is untested, and the guard theory has no
       patched-build proof yet.
-
-- [b] **Accept DNNL on amd64 once `:latest` ships oneDNN** (S). The chain ORT's
-      `libonnxruntime_providers_dnnl.so` needs `libdnnl.so.3`, which the image lacks, so
-      `KATAGLYPHIS_ORT_DEVICE=dnnl` is `ProviderUnavailable` on amd64 too. Blocked on hub
-      BACKLOG CON191 (an image chain). Then `cpu_accelerators.rs` and `check-backend-parity.sh`
-      require DNNL to run and match the CPU provider on amd64; nothing here changes.
 
 - [b] **A push type-checks Rust for the host target only** (L, ★★). Audit 2026-11-12: the
       `fmt-clippy` step lints the host target, and no workflow or step calls
@@ -220,7 +207,7 @@ The OxidANT half of OmniAccelerANT's target-parity plan: same feature IDs on eve
 frontend. The owner's decisions and the app's rows: [OmniAccelerANT's BACKLOG](https://github.com/Kataglyphis/OmniAccelerANT/blob/develop/BACKLOG.md) § Open — target parity; the IDs
 match. Owner decisions that bind here: the agent loop lives in Rust here, shared by the app, ObservANT `/ask` and
 the browser; read tools run freely and every action asks first; Qwen3-0.6B is the baseline model; no MCP; a named
-device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 row *CUDA still loads the old way*.
+device never falls back to the CPU.
 
 - [ ] **GenAI on MIGraphX, for OmniAccelerANT TP-W1.5's AMD Linux decode** (M, ★★). Code landed 2026-12-02
       (`CHANGELOG.md`): `genai::Provider::MigraphX` appends `MIGraphX` with `device_id` 0 after the host registers
@@ -241,9 +228,9 @@ device never falls back to the CPU. TP-W3.6 (CUDA as the plugin EP) is the P3 ro
 - [ ] **TP-W2.4: local text on Android** (L, ★★). `text_local_available` and the GenAI path are
       `cfg(any(target_os = "linux", windows))` (`src/api/text.rs`); widen them to Android once the image builds
       GenAI for Android (hub LAI-H6). Done when the APK on the emulator decodes the tiny model locally.
-- [b] **TP-W3.7: a `tensorrt` device** (M, ★★). A `tensorrt` row beside `cuda` in the device parse
+- [ ] **TP-W3.7: a `tensorrt` device** (M, ★★). A `tensorrt` row beside `cuda` in the device parse
       (`crates/inference/src/person_detection/ort_backend.rs`) and `crates/inference/src/ort_plugin.rs`, on the hub's
-      TensorRT plugin EP. Blocked on TP-W3.6. Done when a request by name registers it or fails by name, and a
+      TensorRT plugin EP, as `cuda` is since 2026-12-25. Done when a request by name registers it or fails by name, and a
       receipt on the owner's RTX 2080 shows the detector's operators on `TensorrtExecutionProvider`.
 - [b] **TP-W7.2: a Hailo backend through libhailort** (L, ★). libhailort directly, not GStreamer `hailonet`, which
       Windows lacks: a verified library path, `/dev/hailo0`, the HEF, decoding through `vision_core`. A `hailo` device

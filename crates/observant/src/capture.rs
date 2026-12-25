@@ -6,13 +6,13 @@ mod logic;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context as _};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
-use kataglyphis_inference::person_detection::PersonDetector;
+use kataglyphis_inference::person_detection::{resolve_model_path, PersonDetector};
 use kataglyphis_media::libcamera::LIBCAMERA_SOURCE;
 
 #[cfg(unix)]
@@ -25,14 +25,18 @@ pub use self::logic::{replay, Timing, Visit};
 use crate::camera::{self, Choice, Found, Plan};
 use crate::clip::Clip;
 use crate::config::{Config, Privacy};
+use crate::device;
 use crate::frame;
 use crate::motion::{still_period, Moving, Pacer};
 use crate::notify::Notifier;
 use crate::scenario;
-use crate::status::Status;
+use crate::status::{Running as Engine, Status};
 
 /// One pull's wait, which bounds how fast shutdown, errors and stalls are noticed.
 const PULL_TIMEOUT: gst::ClockTime = gst::ClockTime::from_mseconds(500);
+
+/// How soon the inference thread follows a device picked on the page while no frame comes.
+const DEVICE_POLL: Duration = Duration::from_millis(500);
 
 /// A frame for the model, and where something moved lately; `None` with the motion gate off.
 type Look = (Vec<u8>, Option<Moving>);
@@ -125,6 +129,11 @@ impl Worker {
             .then(|| started + self.timing.reprobe_every)
     }
 
+    /// A stand-in shows nothing to find; the model only runs on it until a visit the lost camera left open has ended.
+    fn model_runs_on(&self, plan: &Plan) -> bool {
+        !plan.is_stand_in() || self.status.anything_seen()
+    }
+
     fn capture(
         &self,
         plan: &Plan,
@@ -196,7 +205,8 @@ impl Worker {
                 flip.set_property_from_str("method", flip_method(wanted)?);
                 turned = wanted;
             }
-            if !self.push(&sample, boxes, inference, &mut pacer)? {
+            let model = inference.filter(|_| self.model_runs_on(plan));
+            if !self.push(&sample, boxes, model, &mut pacer)? {
                 return Ok(Ended::Done);
             }
         }
@@ -467,6 +477,15 @@ impl Drop for Running {
     }
 }
 
+/// What `detector` runs on, as `/healthz` names it.
+fn engine(detector: &PersonDetector) -> Engine {
+    Engine {
+        backend: detector.backend_name(),
+        provider: detector.execution_provider(),
+        fallback: detector.fallback_reason().map(str::to_owned),
+    }
+}
+
 /// The inference thread: takes the newest frame, boxes a cat once [`Presence`] confirms it, logs visits.
 /// It ends once its sender is dropped.
 fn spawn_inference(
@@ -481,10 +500,22 @@ fn spawn_inference(
     let (width, height) = (config.width, config.height);
     let mut visits = Visits::new(config, boxes, status.clone(), notifier, clip);
     let mut recorder = start_recorder(config, &status);
+    let model = resolve_model_path(config.model.as_deref());
     let spawned = thread::Builder::new()
         .name("observant-infer".into())
         .spawn(move || {
-            while let Ok((i420, moving)) = rx.recv() {
+            loop {
+                device::follow(&mut detector, &status, |name| {
+                    device::open(&model, name).map(|detector| {
+                        let engine = engine(&detector);
+                        (detector, engine)
+                    })
+                });
+                let (i420, moving) = match rx.recv_timeout(DEVICE_POLL) {
+                    Ok(look) => look,
+                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                };
                 let rgba = frame::to_rgba(&i420, width, height);
                 // The settings page may have moved them since the last run.
                 let score = status.score();
@@ -569,8 +600,6 @@ fn videoflip(rotate: u32) -> anyhow::Result<gst::Element> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::logic::tests::{health, middle_cat};
     use super::*;
     use crate::presence::zone_of;
@@ -607,7 +636,8 @@ mod tests {
             .unwrap();
         appsrc.link(&sink).unwrap();
         output.set_state(gst::State::Playing).unwrap();
-        let status = Arc::new(Status::new("test", false, config.width, config.height));
+        let (inference, w, h) = (detector.is_some(), config.width, config.height);
+        let status = Arc::new(Status::new("test", inference, w, h));
         let choice = Choice::parse(&config.camera).unwrap();
         let worker = Worker {
             config: Arc::new(config),
@@ -741,6 +771,41 @@ mod tests {
         assert!(health["model_runs"].as_u64() >= Some(1), "{health}");
     }
 
+    /// The page's device while no frame comes: the thread switches, and a device that does not load changes nothing.
+    #[test]
+    fn a_device_picked_on_the_page_loads_without_a_frame_and_a_failed_one_keeps_the_old() {
+        let Some(model) = real_model() else { return };
+        let status = Arc::new(Status::new("test", true, 64, 48).running_on(Some(("tract", "cpu"))));
+        let detector = PersonDetector::with_backend(&model, Some("tract")).unwrap();
+        let config = Config::default();
+        let boxes = Arc::new(Mutex::new(Vec::new()));
+        let (tx, thread) =
+            spawn_inference(detector, &config, boxes, status.clone(), None, None).unwrap();
+        let pick = |device: &str| {
+            let update = crate::status::Settings {
+                device: Some(device.into()),
+                ..Default::default()
+            };
+            status.apply(update).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(300);
+            while status.device_to_load().is_some() {
+                assert!(Instant::now() < deadline, "{device} never settled");
+                thread::sleep(Duration::from_millis(20));
+            }
+            let json = |text: String| serde_json::from_str::<serde_json::Value>(&text).unwrap();
+            (json(status.settings_json()), json(status.to_json()))
+        };
+        let (settings, health) = pick("cpu");
+        assert_eq!(settings["device_error"], serde_json::Value::Null);
+        assert_eq!(health["backend"], "ort", "{health}");
+        // No machine has a thousandth card, so this fails with or without a GPU.
+        let (settings, health) = pick("cuda:999");
+        assert!(settings["device_error"].is_string(), "{settings}");
+        assert_eq!(health["execution_provider"], "cpu", "{health}");
+        drop(tx);
+        thread.join().unwrap();
+    }
+
     /// A camera slower than `stall_after` counts as gone: the capture ends with the stall, and the worker restarts it.
     #[test]
     fn a_camera_that_stops_sending_is_a_stall_after_its_time() {
@@ -798,6 +863,49 @@ mod tests {
         output.set_state(gst::State::Null).unwrap();
         assert!(matches!(ended, Ok(Ended::Done)), "{ended:?}");
         assert!(at.elapsed() < Duration::from_secs(5), "{:?}", at.elapsed());
+    }
+
+    /// Whether `plan` sends the model a frame within its first ten, after a run that saw a cat or did not.
+    fn model_gets_a_frame(plan: &Plan, cat_seen: bool) -> bool {
+        let config = Config {
+            camera: "test".into(),
+            width: 64,
+            height: 48,
+            ..Config::default()
+        };
+        let (worker, _sink, output) = unstarted(config, None, Timing::default());
+        let status = worker.status.clone();
+        status.set_detection(cat_seen, cat_seen.then_some(0.9), None);
+        let (tx, rx) = mpsc::sync_channel::<Look>(1);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let got = thread::scope(|scope| {
+            let shutdown = worker.shutdown.clone();
+            let watch = scope.spawn(move || {
+                let mut got = false;
+                while !got && status.counters().0 < 10 && Instant::now() < deadline {
+                    got = rx.recv_timeout(Duration::from_millis(20)).is_ok();
+                }
+                shutdown.store(true, Ordering::Relaxed);
+                (got, status.counters().0)
+            });
+            let found = camera::probe(&Choice::Test);
+            let ended = worker.capture(plan, &found, &Boxes::default(), Some(&tx), Some(deadline));
+            assert!(matches!(ended, Ok(Ended::Done)), "{ended:?}");
+            let (got, frames) = watch.join().unwrap();
+            assert!(got || frames >= 10, "only {frames} frames came");
+            got
+        });
+        output.set_state(gst::State::Null).unwrap();
+        got
+    }
+
+    /// Without a camera the moving pattern once kept the model busy at the full rate for a whole night.
+    #[test]
+    fn the_model_rests_on_a_stand_in_but_ends_an_open_visit_and_runs_on_a_chosen_pattern() {
+        let stand_in = Plan::Test(Some("no USB webcam found".into()));
+        assert!(!model_gets_a_frame(&stand_in, false), "nothing to find");
+        assert!(model_gets_a_frame(&stand_in, true), "the visit has to end");
+        assert!(model_gets_a_frame(&Plan::Test(None), false), "asked for");
     }
 
     /// A camera path that is missing at start is tried again after the backoff, and its frames come once it exists.

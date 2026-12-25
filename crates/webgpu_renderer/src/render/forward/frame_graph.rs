@@ -117,7 +117,7 @@ pub(super) struct CloudShape {
 pub(super) struct FrameConfig {
     /// The scene targets' size: the output's at render scale.
     pub(super) size: (u32, u32),
-    /// The output's size, which the tonemap upsamples to and FXAA filters at.
+    /// The output's size, which the temporal mean has, the tonemap upsamples to and FXAA filters at.
     pub(super) output_size: (u32, u32),
     /// The tonemap's target format, which FXAA's input shares.
     pub(super) output_format: wgpu::TextureFormat,
@@ -154,6 +154,15 @@ impl FrameConfig {
             Smoothed
         } else {
             HdrColor
+        }
+    }
+
+    /// [`Self::picture`]'s size.
+    fn picture_size(&self) -> (u32, u32) {
+        if self.temporal {
+            self.output_size
+        } else {
+            self.size
         }
     }
 
@@ -280,7 +289,12 @@ fn raster_rows(config: &FrameConfig) -> Vec<Row> {
     // SSAO scales the ambient light only, so its occlusion exists before the pass that lights the scene.
     let ambient: &[Resource] = if config.ssao { &[Ambient] } else { &[] };
     if config.path == RasterPath::Deferred {
-        let gbuffer = [GBufferNormal, GBufferAlbedo, GBufferMaterial];
+        let gbuffer = [
+            GBufferNormal,
+            GBufferAlbedo,
+            GBufferMaterial,
+            GBufferDielectric,
+        ];
         rows.push((
             FramePass::GBuffer,
             vec![DrawArgs],
@@ -404,19 +418,19 @@ fn declare_resources(graph: &mut FrameGraph<'_>, config: &FrameConfig) {
     ] {
         graph.export(kept);
     }
-    let targets = transient_targets(config.size, config.output_size, config.output_format);
+    let sizes = (config.size, config.picture_size(), config.output_size);
+    let targets = transient_targets(sizes, config.output_format);
     for (resource, desc) in targets {
         graph.transient(resource, desc);
     }
 }
 
 /// Every target the pool may back, by resource; a frame allocates only those its running passes use.
-/// The scene's at `size`, FXAA's input at the output's.
+/// The scene's at `size`, what is made of the picture at `picture_size`, FXAA's input at the output's.
 pub(super) fn transient_targets(
-    size: (u32, u32),
-    output_size: (u32, u32),
+    (size, picture_size, output_size): ((u32, u32), (u32, u32), (u32, u32)),
     output: wgpu::TextureFormat,
-) -> [(Resource, TextureDesc); 19] {
+) -> [(Resource, TextureDesc); 20] {
     use wgpu::TextureUsages as U;
     let sampled = U::RENDER_ATTACHMENT | U::TEXTURE_BINDING;
     // One usage for every single-sample colour target, so a G-buffer target and the clouds can share a texture.
@@ -432,26 +446,33 @@ pub(super) fn transient_targets(
         ..target(CLOUD_FORMAT, 1, read_back)
     };
     // Bloom and SSAO round down, so an even output's bloom chain can take the cloud march's half target.
-    let post_half = |format, usage| TextureDesc {
-        size: ((size.0 / 2).max(1), (size.1 / 2).max(1)),
+    let half_of = |whole: (u32, u32), format, usage| TextureDesc {
+        size: ((whole.0 / 2).max(1), (whole.1 / 2).max(1)),
         ..target(format, 1, usage)
     };
     [
         (HdrMsaa, target(HDR_FORMAT, MSAA_SAMPLE_COUNT, sampled)),
         (DepthMsaa, target(DEPTH_FORMAT, MSAA_SAMPLE_COUNT, sampled)),
         (HdrColor, target(HDR_FORMAT, 1, read_back)),
-        (Smoothed, target(HDR_FORMAT, 1, read_back)),
+        (
+            Smoothed,
+            TextureDesc {
+                size: picture_size,
+                ..target(HDR_FORMAT, 1, read_back)
+            },
+        ),
         (Depth, target(DEPTH_FORMAT, 1, read_back)),
         (DepthSpread, target(DEPTH_SPREAD_FORMAT, 1, sampled)),
         (GBufferNormal, target(GBUFFER_FORMATS[0], 1, read_back)),
         (GBufferAlbedo, target(GBUFFER_FORMATS[1], 1, read_back)),
         (GBufferMaterial, target(GBUFFER_FORMATS[2], 1, read_back)),
+        (GBufferDielectric, target(GBUFFER_FORMATS[3], 1, read_back)),
         (CloudColor, target(CLOUD_FORMAT, 1, read_back)),
         (CloudHalf, half),
-        (Bloom, post_half(HDR_FORMAT, read_back)),
-        (BloomScratch, post_half(HDR_FORMAT, read_back)),
-        (AmbientRaw, post_half(AO_FORMAT, sampled)),
-        (Ambient, post_half(AO_FORMAT, sampled)),
+        (Bloom, half_of(picture_size, HDR_FORMAT, read_back)),
+        (BloomScratch, half_of(picture_size, HDR_FORMAT, read_back)),
+        (AmbientRaw, half_of(size, AO_FORMAT, sampled)),
+        (Ambient, half_of(size, AO_FORMAT, sampled)),
         (PrepassDepth, target(DEPTH_FORMAT, 1, sampled)),
         (Motion, target(MOTION_FORMAT, 1, sampled)),
         (MotionDepth, target(DEPTH_FORMAT, 1, sampled)),

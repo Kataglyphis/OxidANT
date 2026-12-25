@@ -2,7 +2,7 @@
 
 use glam::{Mat4, Vec3};
 use kataglyphis_assets::animator::Animator;
-use kataglyphis_assets::skin::joint_matrices;
+use kataglyphis_assets::skin::{joint_matrices, Winding};
 
 use super::primitive::is_mirrored;
 use super::ForwardRenderer;
@@ -166,13 +166,18 @@ impl ForwardRenderer {
                 prim.morph_weights.extend_from_slice(weights);
                 prim.morph_dirty = true;
             }
-            if joints.is_none() {
+            let (mirrored, unsure) = if let Some(joints) = joints {
+                let winding = prim.rest_winding.at(prim.model, joints);
+                (winding == Winding::Reversed, winding == Winding::Unsure)
+            } else {
                 prim.model = *world;
                 prim.normal_matrix = normal_matrix_of(*world);
-                winding_flipped |= prim.mirrored != is_mirrored(world);
-                prim.mirrored = is_mirrored(world);
                 prim.uniforms_dirty = true;
-            }
+                (is_mirrored(world), false)
+            };
+            winding_flipped |= (mirrored, unsure) != (prim.mirrored, prim.winding_unsure);
+            prim.uniforms_dirty |= unsure != prim.winding_unsure;
+            (prim.mirrored, prim.winding_unsure) = (mirrored, unsure);
             let joints = joints.unwrap_or_default();
             let bounds = prim
                 .pose_bounds
@@ -184,7 +189,7 @@ impl ForwardRenderer {
             prim.aabb_max = max;
             prim.world_center = (min + max) * 0.5;
         }
-        // An animated negative scale reverses the winding the shadow bundles baked in.
+        // An animated negative scale changes the winding the shadow bundles baked in.
         if winding_flipped {
             self.shadow.caster_bundles = None;
         }

@@ -7,11 +7,14 @@ use anyhow::Context as _;
 use glam::{Mat4, Vec2, Vec3};
 
 use crate::accessor_check::check_channel;
+use crate::animator::Motion;
 use crate::attributes::read_f32;
+use crate::instancing::{instance_primitive, read_instances};
 use crate::scene::{
-    AlphaMode, ChannelValues, CpuAnimation, CpuAnimationChannel, CpuCamera, CpuCameraProjection,
-    CpuLight, CpuLightKind, CpuMaterial, CpuNode, CpuPrimitive, CpuSampler, CpuScene, CpuSkin,
-    CpuTexture, CpuTextureRef, CpuWrap, Interpolation, MorphTarget, Vertex,
+    dielectric_reflectance, AlphaMode, ChannelValues, CpuAnimation, CpuAnimationChannel, CpuCamera,
+    CpuCameraProjection, CpuLight, CpuLightKind, CpuMaterial, CpuNode, CpuPrimitive, CpuSampler,
+    CpuScene, CpuSkin, CpuTexture, CpuTextureRef, CpuWrap, Interpolation, MorphTarget, Vertex,
+    PLAIN_DIELECTRIC,
 };
 use crate::{files, gltf_images, skin};
 
@@ -22,6 +25,9 @@ pub struct LoadOptions {
     pub mikktspace_tangents: bool,
     /// The block formats `load_flat` may hand a KTX2 over in; the WebGPU renderer reads none and retargets at upload.
     pub blocks: crate::levels::BlockSupport,
+    /// Whether `load_flat` stores a still mesh that is drawn more than once a single time, with its transforms in
+    /// `FlatModel::instances`; off, every copy is baked in world space.
+    pub share_meshes: bool,
 }
 
 /// [`load_gltf_with`] the default options.
@@ -120,17 +126,24 @@ fn build_scene(
     textures: Vec<Arc<CpuTexture>>,
     options: &LoadOptions,
 ) -> anyhow::Result<CpuScene> {
+    let nodes = read_nodes(&document);
+    let animations = read_animations(&document, &buffers);
+    let source = SceneSource {
+        document: &document,
+        buffers: &buffers,
+        textures: &textures,
+        options,
+        motion: Motion::new(&nodes, &animations),
+    };
     let mut scene = CpuScene {
-        nodes: read_nodes(&document),
-        animations: read_animations(&document, &buffers),
         skins: read_skins(&document, &buffers),
         cameras: read_cameras(&document),
         ..CpuScene::default()
     };
-
     walk_nodes(&document, |node, world| {
-        visit_node(node, world, &buffers, &textures, options, &mut scene)
+        source.visit(node, world, &mut scene)
     })?;
+    (scene.nodes, scene.animations) = (nodes, animations);
     rewind_mirrored_skins(&mut scene);
 
     anyhow::ensure!(
@@ -500,9 +513,9 @@ fn texture_ref(
 }
 
 /// Every node a load draws, with its world transform: the default scene's, else the first scene's, else all.
-pub(crate) fn walk_nodes(
-    document: &gltf::Document,
-    mut visit: impl FnMut(&gltf::Node, Mat4) -> anyhow::Result<()>,
+pub(crate) fn walk_nodes<'a>(
+    document: &'a gltf::Document,
+    mut visit: impl FnMut(&gltf::Node<'a>, Mat4) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     if let Some(gltf_scene) = document
         .default_scene()
@@ -521,10 +534,10 @@ pub(crate) fn walk_nodes(
 
 /// Depth-first over the scene's node trees with an explicit stack, each node visited once with its world transform.
 /// A cycle or a second parent is invalid glTF; recursion overflowed the stack on it, and on deep chains.
-fn walk_scene(
-    gltf_scene: &gltf::Scene,
+fn walk_scene<'a>(
+    gltf_scene: &gltf::Scene<'a>,
     node_count: usize,
-    mut visit: impl FnMut(&gltf::Node, Mat4) -> anyhow::Result<()>,
+    mut visit: impl FnMut(&gltf::Node<'a>, Mat4) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     let mut visited = vec![false; node_count];
     let mut stack: Vec<(gltf::Node, Mat4)> = gltf_scene
@@ -578,42 +591,61 @@ pub(crate) fn read_light(node: &gltf::Node, world: Mat4) -> Option<CpuLight> {
     Some(cpu)
 }
 
-/// One node's light and mesh primitives, posed by its `world` transform.
-fn visit_node(
-    node: &gltf::Node,
-    world: Mat4,
-    buffers: &[gltf::buffer::Data],
-    textures: &[Arc<CpuTexture>],
-    options: &LoadOptions,
-    scene: &mut CpuScene,
-) -> anyhow::Result<()> {
-    if let Some(light) = read_light(node, world) {
-        scene.lights.push(light);
-    }
+/// What the node walk of [`build_scene`] reads.
+struct SceneSource<'a> {
+    document: &'a gltf::Document,
+    buffers: &'a [gltf::buffer::Data],
+    /// Index-aligned with the document's textures.
+    textures: &'a [Arc<CpuTexture>],
+    options: &'a LoadOptions,
+    motion: Motion<'a>,
+}
 
-    if let Some(mesh) = node.mesh() {
+impl SceneSource<'_> {
+    /// One node's light and mesh primitives, posed by its `world` transform, a primitive per instance.
+    fn visit(&self, node: &gltf::Node, world: Mat4, scene: &mut CpuScene) -> anyhow::Result<()> {
+        if let Some(light) = read_light(node, world) {
+            scene.lights.push(light);
+        }
+        let Some(mesh) = node.mesh() else {
+            return Ok(());
+        };
         // glTF ignores a skinned mesh's node transform: its joints place it.
         let transform = if node.skin().is_some() {
             Mat4::IDENTITY
         } else {
             world
         };
+        let instances = read_instances(node, self.document, self.buffers)?;
+        let index = Some(node.index());
+        let moves = self.motion.moves_node(index) || self.motion.drives_weights(index);
         for primitive in mesh.primitives().filter(draws_triangles) {
-            if let Some(mut cpu) =
-                load_primitive(&primitive, transform, buffers, textures, options)?
-            {
-                cpu.node_index = Some(node.index());
-                cpu.skin_index = node.skin().map(|s| s.index());
-                let joint_count = node.skin().map(|skin| skin.joints().count());
-                bind_influences(&mut cpu.vertices, joint_count, primitive.index());
-                if let Some(weights) = default_morph_weights(node, cpu.morph_targets.len()) {
-                    cpu.morph_weights = weights.to_vec();
-                }
-                scene.primitives.push(cpu);
+            let Some(mut cpu) = load_primitive(
+                &primitive,
+                transform,
+                self.buffers,
+                self.textures,
+                self.options,
+            )?
+            else {
+                continue;
+            };
+            cpu.node_index = index;
+            cpu.skin_index = node.skin().map(|s| s.index());
+            let joint_count = node.skin().map(|skin| skin.joints().count());
+            bind_influences(&mut cpu.vertices, joint_count, primitive.index());
+            if let Some(weights) = default_morph_weights(node, cpu.morph_targets.len()) {
+                cpu.morph_weights = weights.to_vec();
+            }
+            match &instances {
+                Some(instances) => scene
+                    .primitives
+                    .extend(instance_primitive(&cpu, instances, moves)?),
+                None => scene.primitives.push(cpu),
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 /// The node's default morph weights, else its mesh's (glTF spec); `None` unless there is one per target.
@@ -760,6 +792,7 @@ fn compacted(geometry: Geometry) -> Geometry {
 }
 
 /// A primitive's vertices, triangle list and morph targets, kept together while vertices are rebuilt.
+#[derive(Clone)]
 pub(crate) struct Geometry {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
@@ -1013,6 +1046,7 @@ pub(crate) fn load_material(
             .occlusion_texture()
             .map_or(1.0, |occ| occ.strength()),
         normal_scale: material.normal_texture().map_or(1.0, |nrm| nrm.scale()),
+        dielectric: dielectric(material),
         double_sided: material.double_sided(),
         unlit: material.unlit(),
         base_color_texture: pbr
@@ -1033,6 +1067,28 @@ pub(crate) fn load_material(
             .and_then(|info| texture_ref(&info.texture(), textures, false)),
         uv_set_mask: uv_set_mask(material),
     }
+}
+
+/// KHR_materials_ior and KHR_materials_specular by their factors; the latter's two textures are not read.
+fn dielectric(material: &gltf::Material) -> [f32; 4] {
+    if material.ior().is_none() && material.specular().is_none() {
+        return PLAIN_DIELECTRIC;
+    }
+    let ior = material.ior().unwrap_or(1.5);
+    let Some(specular) = material.specular() else {
+        return dielectric_reflectance(ior, 1.0, [1.0; 3]);
+    };
+    if specular.specular_texture().is_some() || specular.specular_color_texture().is_some() {
+        log::warn!(
+            "material {:?}: the KHR_materials_specular textures are not read, only the factors",
+            material.name().unwrap_or("unnamed")
+        );
+    }
+    dielectric_reflectance(
+        ior,
+        specular.specular_factor(),
+        specular.specular_color_factor(),
+    )
 }
 
 /// KHR_texture_transform per slot (base, MR, normal, emissive, occlusion): glTF scopes it to `textureInfo`.

@@ -25,6 +25,7 @@ async fn start(config: &Config) -> std::net::SocketAddr {
         peers: Vec::new(),
         read_origins: Vec::new(),
         assistant: Assistant::from_config(config).map(Arc::new),
+        devices: || &[],
     };
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -122,10 +123,7 @@ async fn an_endpoint_receives_the_facts_and_the_question() {
     assert_eq!(json["finish_reason"], "stop");
     assert_eq!(json["prompt_tokens"], 30);
     let request = server.request();
-    assert!(
-        request.contains("No visits in the last 7 days."),
-        "{request}"
-    );
+    assert!(request.contains("watches for cat. Today is "), "{request}");
     assert!(request.contains("How often?"), "{request}");
 }
 
@@ -254,6 +252,34 @@ fn sse(body: String) -> (u16, String, String) {
     (200, "text/event-stream".into(), body)
 }
 
+/// The JSON a request carried.
+fn body_of(request: &str) -> serde_json::Value {
+    serde_json::from_str(&request[request.find("\r\n\r\n").unwrap() + 4..]).unwrap()
+}
+
+/// A model server reuses what it read up to the first change: the tools and the system text stay the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_questions_share_all_that_stands_before_the_question() {
+    let answer = || sse(common::chat_stream(&["Once."], "stop", 30));
+    let server = common::FakeServer::script(vec![answer(), answer()]);
+    let addr = start(&Config {
+        llm_base_url: Some(server.base_url.clone()),
+        llm_model: Some("m".into()),
+        ..Config::default()
+    })
+    .await;
+    let mut sent = Vec::new();
+    for question in ["How often?", "And today?"] {
+        let (reply, _) = ask(addr, question).await;
+        assert!(reply.starts_with("HTTP/1.1 200"), "{reply}");
+        let body = body_of(&server.request());
+        assert_eq!(body["messages"][1]["content"], question);
+        sent.push(body);
+    }
+    assert_eq!(sent[0]["messages"][0], sent[1]["messages"][0]);
+    assert_eq!(sent[0]["tools"], sent[1]["tools"]);
+}
+
 /// The owner's done-when for TP-W6.8, on a scripted endpoint: a question that needs two tool calls.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_endpoint_answers_after_two_read_tools_and_the_reply_names_it() {
@@ -305,9 +331,7 @@ async fn an_endpoint_answers_after_two_read_tools_and_the_reply_names_it() {
         );
     }
     // The second turn carries both answers, the visits' own window among them.
-    let second = server.request();
-    let body: serde_json::Value =
-        serde_json::from_str(&second[second.find("\r\n\r\n").unwrap() + 4..]).unwrap();
+    let body = body_of(&server.request());
     let answers: Vec<&serde_json::Value> = body["messages"]
         .as_array()
         .unwrap()

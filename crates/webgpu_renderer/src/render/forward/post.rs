@@ -3,6 +3,8 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use kataglyphis_assets::color_lut::ColorLut;
+
 use super::cloud_pass::placeholder;
 use super::frame::FrameView;
 use super::{ForwardRenderer, RasterPath, HDR_FORMAT};
@@ -14,7 +16,7 @@ use crate::render::histogram::{ExposureSettings, HistogramPass};
 use crate::render::motion::MotionPass;
 use crate::render::ssao::{SsaoPass, SsaoTargets};
 use crate::render::temporal::{TemporalPass, TemporalTargets};
-use crate::render::tonemap::{DisplaySettings, TonemapPass};
+use crate::render::tonemap::{color_table, DisplaySettings, TonemapPass};
 
 pub(super) struct PostChain {
     pub(super) bloom: BloomPass,
@@ -26,6 +28,8 @@ pub(super) struct PostChain {
     /// What the tonemap samples for bloom on a frame without it, whose bloom strength is zero, and the temporal mean for the
     /// motion of one where nothing moved.
     no_bloom: wgpu::TextureView,
+    /// The loaded colour table and its size, 0 for the single texel no frame reads.
+    table: (wgpu::TextureView, u32),
     /// The passes must rebind to the current targets before the next frame.
     pub(super) rebuild_needed: bool,
     /// Names the current HDR, bloom, AO and exposure set; unique across renderers.
@@ -38,6 +42,10 @@ fn next_inputs_id() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
+fn table_view(table: &wgpu::Texture) -> wgpu::TextureView {
+    table.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
 impl PostChain {
     /// The histogram binds the HDR target the first frame's graph allocates.
     pub(super) fn new(gpu: &GpuContext) -> Self {
@@ -48,6 +56,7 @@ impl PostChain {
             motion: MotionPass::new(gpu),
             histogram: HistogramPass::new(gpu),
             no_bloom: placeholder(&gpu.device, "bloom_placeholder", HDR_FORMAT),
+            table: (table_view(&color_table(&gpu.device, 1)), 0),
             rebuild_needed: true,
             inputs_id: 0,
         }
@@ -126,6 +135,7 @@ impl ForwardRenderer {
             self.targets.get(Resource::Bloom).unwrap_or(&post.no_bloom),
             post.histogram.exposure_buffer(),
             self.cloud_view(),
+            &post.table.0,
         );
         tonemap.bound_inputs = Some(post.inputs_id);
     }
@@ -139,11 +149,22 @@ impl ForwardRenderer {
         }
     }
 
+    /// How far off a contact shadow's caster may stand this frame, in scene units; 0 without them and on a traced frame.
+    pub(super) fn contact_reach(&self) -> f32 {
+        let shadows = self.shadows.sanitized();
+        if shadows.enabled && !self.drawn_mode().is_traced() {
+            shadows.contact
+        } else {
+            0.0
+        }
+    }
+
     /// This frame's bloom mix, display transform and the exposure mode the reduce pass applies.
     pub(super) fn write_post_settings(&self, gpu: &GpuContext, tonemap: &TonemapPass) {
         let display = DisplaySettings {
             tonemapper: self.tonemapper,
             dither: self.dither,
+            table: (self.post.table.1, self.color_table_strength),
         };
         // A temporal mean holds the clouds already.
         let clouds = self.clouds.enabled && !self.temporal_runs();
@@ -158,6 +179,32 @@ impl ForwardRenderer {
                 manual_ev: self.exposure_ev,
             },
         );
+    }
+
+    /// Grades every picture with `table` from the next frame on, or with none.
+    pub fn set_color_table(&mut self, gpu: &GpuContext, table: Option<&ColorLut>) {
+        let size = table.map_or(0, |table| table.size);
+        let texture = color_table(&gpu.device, size.max(1));
+        if let Some(table) = table {
+            gpu.queue.write_texture(
+                texture.as_image_copy(),
+                bytemuck::cast_slice(&table.texels),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(size * 16),
+                    rows_per_image: Some(size),
+                },
+                texture.size(),
+            );
+        }
+        self.post.table = (table_view(&texture), size);
+        // Every tonemap pass binds the new table before its next draw.
+        self.post.inputs_id = next_inputs_id();
+    }
+
+    /// Whether a colour table is loaded.
+    pub fn color_table_loaded(&self) -> bool {
+        self.post.table.1 > 0
     }
 
     /// Drops the adapted exposure back to `exposure_ev`; `upload_scene` does it on every scene change.
@@ -192,7 +239,7 @@ impl ForwardRenderer {
             .encode(encoder, self.gpu_timing.scope(TimedPass::Bloom));
     }
 
-    /// The frame graph adds the row only above zero strength on a raster frame; the forward path draws its depth first.
+    /// The frame graph adds the row only on a raster frame with SSAO or contact shadows; the forward path draws its depth first.
     pub(super) fn encode_ssao(&self, encoder: &mut wgpu::CommandEncoder, view: &FrameView) {
         let scope = self.gpu_timing.scope(TimedPass::Ssao);
         if self.targets.get(Resource::PrepassDepth).is_some() {
@@ -203,12 +250,13 @@ impl ForwardRenderer {
         }
     }
 
-    /// The full-resolution histogram build, which only auto exposure reads.
-    pub(super) fn encode_histogram(&self, encoder: &mut wgpu::CommandEncoder, view: &FrameView) {
+    /// The histogram of every pixel of the picture, which only auto exposure reads.
+    pub(super) fn encode_histogram(&self, encoder: &mut wgpu::CommandEncoder) {
+        let picture = self.targets.picture().texture();
         self.post.histogram.encode(
             encoder,
-            view.width,
-            view.height,
+            picture.width(),
+            picture.height(),
             self.gpu_timing.scope(TimedPass::Histogram),
         );
     }

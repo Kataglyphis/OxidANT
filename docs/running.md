@@ -67,7 +67,7 @@ KATAGLYPHIS_ORT_DEVICE=cuda cargo run -p kataglyphis_cli -- gui --backend vulkan
 ```
 
 CUDA first runs one kernel on the card. On a card the images' ONNX Runtime has no kernel for
-(an RTX 20xx today), `cuda` fails naming the card and its compute capability, and `auto` moves on,
+(an RTX 20xx today), `cuda` fails and names the card and its compute capability. `auto` moves on,
 to the CPU in the end. An NVIDIA package defaults to `cuda`, so such a card sets `cpu` or `auto`.
 `auto` tries DirectML on Windows, CUDA then MIGraphX on Linux, then the CPU.
 
@@ -93,8 +93,11 @@ It lives in memory for one app run, up to 1 h. It spans webcam sessions. A resta
 The inference worker writes it, never the texture path.
 `clear_detection_history()` forgets it.
 `webcam_status()` says whether the stream runs, its engine, its rate and its latest frame.
-`inference_devices()` lists this target's ORT devices with `loads` and a `reason`.
-It runs one `Relu` per device, no model, once per process.
+`inference_devices()` lists this target's ORT devices: `name`, `kind` (`cpu` or `gpu`), the card's name in `adapter`,
+`loads` and a `reason`. It runs one `Relu` per device, no model, once per process.
+`npu` is a kind too, for later: no provider here runs on an NPU yet, so no entry has it.
+A host with several graphics cards has an entry for each: the plain name is the default card, `cuda:1` or `directml:0`
+another one. Every place that takes a device name takes these ([§ Which card a number names](#which-card-a-number-names)).
 With a GPU stack that takes seconds, so a settings page calls it, never a stream's start.
 `WebcamStreamConfig.device` takes such a name or `auto`, the Dart default.
 `auto` is the package's `KATAGLYPHIS_ORT_DEVICE` when set.
@@ -119,11 +122,11 @@ Optional environment variables:
   downloads what `resources/models/models.lock` names and checks its SHA-256
 - `KATAGLYPHIS_ONNX_BACKEND` – `tract` or `ort` (default: automatic)
 - `KATAGLYPHIS_ORT_DEVICE` – `cpu` | `auto` | `cuda` | `migraphx` (Linux) | `directml` (Windows) |
-  `xnnpack` | `dnnl`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
+  `xnnpack` | `dnnl` | `spacemit` (riscv64 Linux), or a further card as `cuda:1`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
   is missing or cannot load, the load fails with `ProviderUnavailable`, never a CPU session.
   The chain ONNX Runtime builds XNNPACK on every arch and DNNL on x86_64 only, so `dnnl` is
-  `ProviderUnavailable` on arm64; the current `:latest` also lacks oneDNN's `libdnnl.so.3`, so
-  `dnnl` is `ProviderUnavailable` on amd64 too (BACKLOG.md).
+  `ProviderUnavailable` on arm64. A host without oneDNN's library (`libdnnl.so.3`, on Windows `dnnl.dll`
+  beside ONNX Runtime) gets the same answer on x86_64.
 - `KATAGLYPHIS_DIRECTML_DEVICE_ID` – optional non-negative Windows DXGI adapter index for DirectML; unset uses ONNX Runtime's default GPU selection
 - `KATAGLYPHIS_ORT_THREADS` – ONNX Runtime's intra-op threads (default: the usable CPUs but one, 1 to 8, the
   family's rule since 2026-11-15; `0` keeps ORT's own one per core). A usable CPU is in the affinity mask and
@@ -144,8 +147,8 @@ GPU inference notes:
   devices its source supports. Consumers can check it before enabling a device; the
   marker does not prove that the installed ONNX Runtime or hardware supports it.
 - `cuda` requires NVIDIA drivers, compatible CUDA/cuDNN runtime libraries and a
-  chain-built ONNX Runtime with the CUDA provider. `directml` uses the DirectML provider on
-  Windows and supports compatible GPUs from multiple vendors.
+  chain-built ONNX Runtime with the CUDA provider. That provider is a plugin beside the runtime.
+  `directml` uses the DirectML provider on Windows. It supports GPUs from multiple vendors.
 - `migraphx` (Linux) runs on AMD's plugin module `libmigraphx-ep.so`; the chain ONNX Runtime has
   no MIGraphX provider of its own. It needs an AMD GPU and the ROCm/MIGraphX runtime on the host.
   The module is taken from `$ORT_AMDGPU_EP_ROOT/lib` when that variable is not empty (the
@@ -159,6 +162,10 @@ GPU inference notes:
   the paths tried or ONNX Runtime's reason. Before the registration four bytes are copied to the
   GPU in a child process; the load fails with `ProviderUnavailable` if that takes over
   30 seconds, as it does under WSL on an RX 9070 XT. Not run on a card yet: [BACKLOG.md](../BACKLOG.md).
+- `spacemit` runs a model on the AI cores of a SpacemiT K3, through SpacemiT's plugin. The module comes from
+  `$ORT_SPACEMIT_EP_ROOT/lib`, which the hub's riscv64 image has, or lies beside ONNX Runtime. Its folder also needs
+  `libspacemit_core.so.2` and `libspert.so.1`. `auto` never picks it. The plugin brings its own workers. So
+  ONNX Runtime's pool has one thread, and `KATAGLYPHIS_ORT_THREADS` has no effect.
 - These options select an execution provider; they do not install its libraries.
   The current CPU packages do not include the GPU runtime closure.
 - `auto` tries CUDA, then MIGraphX on Linux or DirectML on Windows, and falls back
@@ -171,6 +178,18 @@ GPU inference notes:
 
 The overlay shows FPS, inference latency, CPU/RSS and a CPU history, and inference
 can be toggled from it.
+
+### Which card a number names
+
+| Provider | The number after the colon | The plain name |
+| --- | --- | --- |
+| `cuda:N` | CUDA's own number for the card, `CUDA_VISIBLE_DEVICES` applied | Card 0 |
+| `directml:N` | The card's place in DXGI's list (`EnumAdapters1`), as in `KATAGLYPHIS_DIRECTML_DEVICE_ID` | That variable's card when set, else the one ONNX Runtime picks: the fastest that can draw |
+
+Software adapters keep their place in DXGI's list and get no entry, since ONNX Runtime refuses them. So a number may be
+missing. When the default DirectML card of several cannot be told, only the plain `directml` is listed.
+MIGraphX has one entry: which card its plugin gives a number to was never checked on a machine with two.
+`text_providers()` stays per provider, because GenAI's provider names carry no card.
 
 ## The GUI's backends
 
@@ -281,8 +300,11 @@ mean holds, in at most 64 frames. In both cases the screen's mean goes on after 
 **VSync** is on (Fifo), as in the C++ engine; the Renderer tab's DISPLAY switch or the Render menu
 turns it off, which presents Mailbox where the surface offers it, else Immediate, else Fifo. The
 browser always presents in step with the display, so its switch stays on.
-**Render scale** renders the scene at 0.25 to 1 of the viewport's size and upsamples in the
-tonemap; the chip shows the internal size. **Auto** steers it toward a target frame rate (60 FPS by
+HDR output shows highlights brighter than white. POST's switch is off by default. It is greyed where the display, its
+driver or the browser offers none. Turn the system's own HDR mode on first. Paper white is how bright white and
+the editor show, Peak the display's brightest, both in nits. Screenshots stay SDR.
+**Render scale** renders the scene at 0.25 to 1 of the viewport's size. Temporal anti-aliasing fills
+the viewport's pixels up over the frames; without it the tonemap upsamples. The chip shows the internal size. **Auto** steers it toward a target frame rate (60 FPS by
 default) on raster frames: down by the root of the over-run when a frame takes 15 % over the
 target, up a 0.05 step after two seconds of headroom, at most once a second and 40 frames. It
 reads the GPU's pass times where timestamps exist (Chrome included), else the median frame time,
@@ -297,6 +319,9 @@ The startup scene is the first that exists of:
 3. `resources/scenes/Colosseum-gltf/`, then BeschleunigerBallett's `Resources/Models/Colosseum-gltf/`
    when run from that checkout;
 4. the embedded cube, with the fetch command in the status bar.
+
+`KATAGLYPHIS_COLOR_LUT` names a `.cube` file whose colours grade the picture, and the POST panel's Grade mixes them in
+([shaders.md](shaders.md)). One that does not load leaves the picture as it is, and the log says why.
 
 A missing or broken file never stops the viewer: the status bar says why, and the scene on screen
 stays. The library lists `.gltf`, `.glb` and `.obj` (converted in memory) under BeschleunigerBallett's
@@ -313,8 +338,8 @@ The browser demo starts on its embedded cube. The library's `Colosseum` row fetc
 `Colosseum-web.glb` beside the page, or from `?scene-base=<folder URL>`: GitHub release downloads
 send no CORS header, so the site that serves the demo must serve the file. The page opens on the library
 scene its link names, for example `?scene=Colosseum`, and keeps its start screen until that scene is there. A
-visitor's own file comes from the page's button or a drop. The bar wears the editor's palette and typeface; the rest of
-its look is DocumANTation's `brand.css` and `sky-compass.js`, taken through the hub's shared assets.
+visitor's own file comes from the page's button or a drop. The page's look is DocumANTation's `brand.css` and
+`sky-compass.js`, taken through the hub's shared assets; the editor wears the same dark colours.
 
 In the browser the profiler starts hidden, and a narrow canvas gives up the inspector before the scene dock, the
 reverse of the C++ order, so a canvas of about 800 px keeps the library. Under 520 points

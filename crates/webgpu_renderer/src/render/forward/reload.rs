@@ -27,6 +27,8 @@ pub struct ShaderSources<'a> {
     /// Both traced modes' kernels.
     pub traced: &'a str,
     pub trace_resolve: &'a str,
+    /// The path tracer's denoiser.
+    pub denoise_passes: &'a str,
     /// The tonemap with the cloud composite.
     pub tonemap: &'a str,
     pub fxaa: &'a str,
@@ -40,7 +42,7 @@ pub struct ShaderSources<'a> {
 
 impl ShaderSources<'static> {
     /// The files under `src/shaders/`, in field order, as a hot reload watches them.
-    pub const FILES: [&'static str; 15] = [
+    pub const FILES: [&'static str; 16] = [
         "forward.wgsl",
         "sky.wgsl",
         "cloud_march.wgsl",
@@ -48,6 +50,7 @@ impl ShaderSources<'static> {
         "fog_volume.wgsl",
         "traced.wgsl",
         "trace_resolve.wgsl",
+        "denoise_passes.wgsl",
         "tonemap.wgsl",
         "fxaa.wgsl",
         "bloom.wgsl",
@@ -69,6 +72,7 @@ impl ShaderSources<'static> {
             fog_volume: include_str!("../../shaders/fog_volume.wgsl"),
             traced: traced.traced,
             trace_resolve: traced.resolve,
+            denoise_passes: traced.denoise,
             tonemap: include_str!("../../shaders/tonemap.wgsl"),
             fxaa: include_str!("../../shaders/fxaa.wgsl"),
             bloom: include_str!("../../shaders/bloom.wgsl"),
@@ -83,8 +87,8 @@ impl ShaderSources<'static> {
 
 impl<'a> ShaderSources<'a> {
     /// The sources of [`ShaderSources::FILES`], read in that order.
-    pub fn from_files(files: &'a [String; 15]) -> Self {
-        let [forward, sky, cloud_march, cloud_noise, fog_volume, traced, trace_resolve, tonemap, fxaa, bloom, ssao, taa, motion, histogram, depth_resolve] =
+    pub fn from_files(files: &'a [String; 16]) -> Self {
+        let [forward, sky, cloud_march, cloud_noise, fog_volume, traced, trace_resolve, denoise_passes, tonemap, fxaa, bloom, ssao, taa, motion, histogram, depth_resolve] =
             files.each_ref().map(String::as_str);
         Self {
             forward,
@@ -94,6 +98,7 @@ impl<'a> ShaderSources<'a> {
             fog_volume,
             traced,
             trace_resolve,
+            denoise_passes,
             tonemap,
             fxaa,
             bloom,
@@ -195,6 +200,7 @@ impl ForwardRenderer {
             TracedSources {
                 traced: sources.traced,
                 resolve: sources.trace_resolve,
+                denoise: sources.denoise_passes,
             },
         );
         let traced_sky = sky::sky_pipeline(device, &sky_shader, &self.sky.pipeline_layout, 1);

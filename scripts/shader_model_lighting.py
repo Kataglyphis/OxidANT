@@ -9,7 +9,6 @@ from shader_model import (
     Vec,
     aces_tonemap_inverse,
     ambient_split_sum,
-    analytic_ambient,
     below,
     clamp,
     cos,
@@ -18,6 +17,7 @@ from shader_model import (
     each,
     f32,
     fullscreen_ndc_to_uv,
+    hemisphere_irradiance,
     lerp,
     mul_mat_vec,
     normalize,
@@ -250,8 +250,8 @@ def punctual_shadow_visibility(near: Real, far: Real, light: Vec, world: Vec, n:
 HDR_MAX = 65000.0
 
 
-def surface_f0(albedo: Vec, metallic: Real) -> Vec:
-    return lerp(Vec(0.04, 0.04, 0.04), albedo, metallic)
+def surface_reflectance(albedo: Vec, metallic: Real, dielectric: Vec) -> Vec:
+    return lerp(dielectric, Vec(albedo.x, albedo.y, albedo.z, 1.0), metallic)
 
 
 def screen_space_occlusion(occlusion: Real, strength: Real, blended: bool) -> Real:
@@ -280,6 +280,15 @@ def gbuffer_unlit(normal_metallic: Vec) -> bool:
     unlit = below(normal_metallic.w, -0.5, "metallic against the unlit sign")
     visit("unlit" if unlit else "lit")
     return unlit
+
+
+def pack_dielectric(dielectric: Vec) -> Vec:
+    r = each(lambda c: sqrt(saturate(c)), dielectric.xyz)
+    return Vec(r.x, r.y, r.z, dielectric.w)
+
+
+def unpack_dielectric(texel: Vec) -> Vec:
+    return Vec(texel.x * texel.x, texel.y * texel.y, texel.z * texel.z, texel.w)
 
 
 # ---- common/cloud_upsample.slang ----
@@ -358,18 +367,35 @@ def lobe_below_horizon(height: float, roughness: float, steps: int = 4000) -> fl
     return below / whole
 
 
-def sky_ambient(s: Surface, baked: bool, sky_yaw: Real, ground: Vec, energy: Vec) -> Vec:
+def sky_ambient(s: Surface, baked: bool, sky_yaw: Real, ground: Vec, energy: Vec,
+                seen: tuple[Vec, Vec] = (Vec(1.0, 1.0, 0.0), Vec(1.0, 1.0, 0.0))) -> Vec:
+    """`seen` is the shares of the sky, the ground and lit surfaces, about the normal and the mirror direction."""
+    r = reflect(-s.v, s.n)
+    down, aside = share_below_horizon(s.n.y, real(1.0)), share_below_horizon(r.y, s.roughness)
+
+    def open_share(shares: Vec, below_horizon: Real) -> Real:
+        return shares.x + (shares.y - shares.x) * below_horizon
+
     if not baked:
         visit("analytic sky")
-        return analytic_ambient(s, energy)
-    visit("baked maps")
-    n_dot_v = rmax(dot(s.n, s.v), 0.0)
-    r = reflect(-s.v, s.n)
-    irradiance = turn_about_up(s.n, sky_yaw) * 0.5 + 0.5 + ground * share_below_horizon(s.n.y, real(1.0))
-    reflection = (turn_about_up(r, sky_yaw) * 0.5 + 0.5) * (1.0 - 0.5 * s.roughness)
-    reflection = reflection + ground * share_below_horizon(r.y, s.roughness)
-    looked_up = Vec(0.5 * n_dot_v + 0.25, 0.1 * s.roughness)
-    return ambient_split_sum(irradiance, reflection, s.albedo, s.metallic, s.f0, looked_up)
+        irradiance = hemisphere_irradiance(s.n) * open_share(seen[0], down)
+        reflection = lerp(sky_gradient(r) * open_share(seen[1], aside), irradiance, s.roughness * s.roughness)
+        lit = hemisphere_irradiance(Vec(0.0, -1.0, 0.0))
+    else:
+        visit("baked maps")
+        energy = Vec(0.5 * rmax(dot(s.n, s.v), 0.0) + 0.25, 0.1 * s.roughness)
+        irradiance = turn_about_up(s.n, sky_yaw) * 0.5 + 0.5
+        reflection = (turn_about_up(r, sky_yaw) * 0.5 + 0.5) * (1.0 - 0.5 * s.roughness)
+        if all(c.v <= 0.0 for c in ground.c):
+            visit("the maps' own ground")
+            irradiance, reflection = irradiance * open_share(seen[0], down), reflection * open_share(seen[1], aside)
+            lit = Vec(0.5, 0.0, 0.5)
+        else:
+            irradiance = irradiance * seen[0].x + ground * (down * seen[0].y)
+            reflection = reflection * seen[1].x + ground * (aside * seen[1].y)
+            lit = ground
+    irradiance, reflection = irradiance + lit * seen[0].z, reflection + lit * seen[1].z
+    return ambient_split_sum(irradiance, reflection, s.albedo, s.metallic, s.reflectance, energy)
 
 
 # ---- common/sky_model.slang's sun_disk ----

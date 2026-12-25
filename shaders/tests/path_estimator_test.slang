@@ -1,6 +1,7 @@
 import brdf;
 import path_estimator;
 import kernel_vectors;
+import surface_lighting;
 
 // Every public path_estimator.slang function, one thread per case of vectors/path_estimator.json; both renderers' runners check it.
 
@@ -23,6 +24,7 @@ void path_estimator_test_main(uint3 tid : SV_DispatchThreadID)
     float metallic = inputs.f32();
     float roughness = inputs.f32();
     float3 f0 = inputs.f32x3();
+    float4 dielectric = inputs.f32x4();
     float3 local_v = inputs.f32x3();
     float alpha = inputs.f32();
     float2 u = inputs.f32x2();
@@ -57,9 +59,11 @@ void path_estimator_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(b);
     outputs.put(sample_ggx_visible_normal(local_v, alpha, u));
     outputs.put(ggx_visible_normal_pdf(n_dot_v, n_dot_h, alpha));
-    outputs.put(specular_lobe_probability(albedo, metallic, f0, n_dot_v));
+    outputs.put(specular_lobe_probability(albedo, metallic, float4(f0, dielectric.a), n_dot_v));
     PathRng bounce_rng = rng;
-    Bounce next = sample_bounce(n, face_normal, v, albedo, metallic, roughness, ggx_energy(dot(n, v), roughness), bounce_rng);
+    float4 reflectance = surface_reflectance(albedo, metallic, dielectric);
+    float2 energy = ggx_energy(dot(n, v), roughness);
+    Bounce next = sample_bounce(n, face_normal, v, albedo, metallic, roughness, reflectance, energy, bounce_rng);
     outputs.put(next.direction);
     outputs.put(next.weight);
     outputs.put(bounce_rng.dimension);

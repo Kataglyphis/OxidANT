@@ -23,7 +23,7 @@ fn text_and_clip(studio: &mut Harness, text: &str) -> Option<(Rect, Rect)> {
 }
 
 #[test]
-fn the_render_menu_holds_the_raster_path_radios_and_the_frustum_culling_switch() {
+fn the_render_menu_holds_the_raster_paths_and_the_frustum_culling_switch() {
     let mut studio = Harness::new((1600.0, 900.0), 1.0);
     studio.frame(Vec::new());
     click_text(&mut studio, "Render");
@@ -45,14 +45,14 @@ fn the_render_menu_holds_the_raster_path_radios_and_the_frustum_culling_switch()
     assert_eq!(studio.settings.raster_path, RasterPath::Deferred);
     assert!(
         !studio.settings.frustum_culling,
-        "the radio left culling alone"
+        "the path left culling alone"
     );
 }
 
 #[test]
 fn the_renderer_tab_switches_the_raster_path_and_frustum_culling_together() {
     // Tall enough for the culling sections below POST.
-    let mut studio = Harness::new((1600.0, 1300.0), 1.0);
+    let mut studio = Harness::new((1600.0, 1500.0), 1.0);
     studio.editor.select(SceneObject::Renderer);
     studio.frame(Vec::new());
     click_text(&mut studio, "Deferred");
@@ -133,9 +133,48 @@ fn the_renderer_tab_picks_the_tonemapper_and_switches_the_dither() {
     assert!(!studio.settings.dither, "the switch turns it off");
 }
 
+/// The HDR rows wait for a surface that offers it.
+#[test]
+fn the_renderer_tab_switches_hdr_where_the_surface_has_it() {
+    let mut studio = Harness::new((1600.0, 2600.0), 1.0);
+    studio.editor.select(SceneObject::Renderer);
+    for offered in [false, true] {
+        studio.device.hdr = offered;
+        studio.frame(Vec::new());
+        let knob = super::settings::switch_of(&mut studio, "HDR");
+        studio.frame(click(knob.x, knob.y));
+        assert_eq!(studio.settings.hdr.enabled, offered);
+    }
+    // Digits no other row shows.
+    studio.settings.hdr.paper_white = 137.0;
+    studio.frame(Vec::new());
+    let middle = studio.text_rect("137").expect("the row stands").center();
+    studio.frame(click(middle.x, middle.y));
+    let white = studio.settings.hdr.paper_white;
+    assert!((white - 290.0).abs() < 15.0, "{white}");
+}
+
+/// The Grade slider waits for a table; a click on its middle then takes half of the grade.
+#[test]
+fn the_renderer_tab_sets_how_much_a_loaded_table_grades() {
+    let mut studio = Harness::new((1600.0, 2400.0), 1.0);
+    studio.editor.select(SceneObject::Renderer);
+    // Digits no other row shows.
+    studio.settings.color_table_strength = 0.37;
+    for (loaded, expected) in [(false, 0.37), (true, 0.5)] {
+        studio.stats.color_table = loaded;
+        studio.frame(Vec::new());
+        let middle = studio.text_rect("0.37").expect("the row stands").center();
+        studio.frame(click(middle.x, middle.y));
+        let strength = studio.settings.color_table_strength;
+        assert!((strength - expected).abs() < 0.03, "{loaded}: {strength}");
+    }
+}
+
 #[test]
 fn the_sky_tab_switches_the_skybox_and_the_clouds_apart() {
-    let mut studio = Harness::new((1600.0, 900.0), 1.0);
+    // Tall enough for the clouds' rows: a scroll bar that comes in moves the switches.
+    let mut studio = Harness::new((1600.0, 1400.0), 1.0);
     studio.editor.select(SceneObject::Skybox);
     studio.frame(Vec::new());
     for section in ["SKYBOX", "ENVIRONMENT", "CLOUDS"] {
@@ -241,7 +280,7 @@ fn a_traced_frame_disables_the_raster_path_rows() {
     for drawn in [RenderMode::Raster, RenderMode::PathTraced] {
         let mut tab = drawing(drawn, SceneObject::Renderer);
         click_text(&mut tab, "Deferred");
-        // The Model tab has no "Deferred" of its own, so the click lands on the menu's radio.
+        // The Model tab has no "Deferred" of its own, so the click lands on the menu's entry.
         let mut menu = drawing(drawn, SceneObject::Model);
         click_text(&mut menu, "Render");
         click_text(&mut menu, "Deferred");

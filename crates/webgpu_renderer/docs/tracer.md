@@ -49,14 +49,15 @@ the CPU alpha test reads) for CPU queries of the uploaded scene (`cpu_scene()`).
 
 **Two levels.** Primitives with equal vertices, indices and material share one
 object-space mesh, instanced once per copy (the Colosseum's 1112 repeated primitives, its
-trees among them, become 15 meshes). So do primitives on an animated node, or with explicit instances
+trees among them, become 15 meshes). `EXT_mesh_gpu_instancing`'s copies share it that way too. So do primitives on an animated node, or with explicit instances
 (`TraceSceneBuilder::new`'s `explicit`, as `set_instances`). A skin whose joints an animation
 moves, or a morphed primitive whose weights or node one does, gets a mesh of its own (`deform`), a
 skin in world space under an identity instance, a morph in object space under its node's.
 Everything else merges into one world-space mesh, skins and morph targets no animation moves
 baked at their first pose; a mirroring transform flips that mesh's winding and bitangent sign
 there. A skin's triangles come wound for its joints at rest from the loader (reversed where most of a
-triangle's corners mirror), so no skinned mesh flips its winding here. A triangle without an area is dropped, unless a later
+triangle's corners mirror). A pose that mirrors other joints than those marks the mesh `winding_unsure`, and its normals
+tell a hit's side. A triangle without an area is dropped, unless a later
 pose of its mesh may open it. An instance that a zero scale hides stays, and every ray misses it until a clip gives it a
 size. `set_root_transform` (the model transform) and `set_primitive_transforms` (animated
 nodes' world matrices, by scene primitive) rebuild only the top level, and
@@ -262,6 +263,14 @@ after a shader reload, and after any frame that is not path traced. A material c
 a new scene, which rebuilds the traced one. `render_shot` sets the buffer and its key aside (`TracedMean`), and F12's
 picture accumulates in one of its own size. It takes as many samples a pixel as the screen holds, in at most 64 frames. The RNG stream of a dispatch is its pixel index plus
 the samples accumulated before it times 2654435769, the C++ seed with samples for frames.
+
+The denoiser: `TraceSettings::denoise` ("Denoise" in the PATH TRACING section, `headless_render --denoise`), off by
+default. The path kernel then writes two more pictures behind the mean: what the samples' first hits reflect and their
+normals, with the first two moments of the light in the alphas. `denoise_passes.slang` turns the mean into light, joins
+it with the last view's and filters it (`cs_join`, then `cs_filter` five times), and `trace_resolve.slang`'s
+`fs_denoised` puts the surfaces back on ([shaders.md](../../../docs/shaders.md)). The mean itself stays raw, so it converges
+as before. A picture costs 96 bytes a pixel instead of 16; where the device cannot bind that, `denoises()` is false and
+the raw mean is drawn. `tests/denoise.rs` measures it.
 
 **Depth and clouds.** Both kernels write the primary hit's NDC depth, through the raster's
 view-projection, into the accumulation's alpha, `FAR_DEPTH` where nothing is hit: the ray tracer its one

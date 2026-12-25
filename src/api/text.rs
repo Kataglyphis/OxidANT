@@ -184,6 +184,7 @@ pub fn text_providers() -> Vec<String> {
 }
 
 /// GenAI's name for each device that loads: `cpu`, `cuda`, `migraphx`, and `dml` for `directml`; GenAI runs no other.
+/// Its names carry no card, so a `cuda:1` offers nothing: GenAI would run on the default card.
 fn text_providers_of(devices: &[crate::api::onnx::InferenceDevice]) -> Vec<String> {
     devices
         .iter()
@@ -589,7 +590,7 @@ mod enabled {
             let key = (dir.to_string(), provider(provider_name)?);
             if cached.as_ref().is_none_or(|c| c.key != key) {
                 *cached = None;
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 kataglyphis_text::genai::set_plugin_registrar(
                     kataglyphis_inference::ort_plugin::register,
                 );
@@ -730,6 +731,8 @@ mod tests {
     fn text_providers_are_genai_s_names_for_the_devices_that_load() {
         let device = |name: &str, loads: bool| crate::api::onnx::InferenceDevice {
             name: name.into(),
+            kind: "gpu".into(),
+            adapter: None,
             loads,
             reason: (!loads).then(|| "absent".into()),
         };
@@ -745,6 +748,10 @@ mod tests {
             text_providers_of(&[device("cuda", true)]),
             ["cuda"],
             "a loading CUDA is offered"
+        );
+        assert!(
+            text_providers_of(&[device("cuda", false), device("cuda:1", true)]).is_empty(),
+            "GenAI cannot be told to take the second card"
         );
         #[cfg(any(target_os = "linux", target_os = "android", windows))]
         for name in text_providers() {

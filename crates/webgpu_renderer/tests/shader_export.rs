@@ -8,6 +8,10 @@ const SHADERS: &[(&str, &str)] = &[
     ("sky", include_str!("../src/shaders/sky.wgsl")),
     ("tonemap", include_str!("../src/shaders/tonemap.wgsl")),
     ("fxaa", include_str!("../src/shaders/fxaa.wgsl")),
+    (
+        "hdr_present",
+        include_str!("../src/shaders/hdr_present.wgsl"),
+    ),
     ("bloom", include_str!("../src/shaders/bloom.wgsl")),
     ("ssao", include_str!("../src/shaders/ssao.wgsl")),
     ("taa", include_str!("../src/shaders/taa.wgsl")),
@@ -45,6 +49,10 @@ const SHADERS: &[(&str, &str)] = &[
     (
         "trace_resolve",
         include_str!("../src/shaders/trace_resolve.wgsl"),
+    ),
+    (
+        "denoise_passes",
+        include_str!("../src/shaders/denoise_passes.wgsl"),
     ),
 ];
 
@@ -368,7 +376,8 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
     ),
     ("trace_debug", &["cs_trace_closest", "cs_trace_any"]),
     ("traced", &["cs_ray_trace", "cs_path_trace"]),
-    ("trace_resolve", &["vs_main", "fs_main"]),
+    ("trace_resolve", &["vs_main", "fs_main", "fs_denoised"]),
+    ("denoise_passes", &["cs_join", "cs_filter"]),
 ];
 
 #[test]

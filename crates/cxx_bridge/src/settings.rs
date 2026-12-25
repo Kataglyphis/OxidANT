@@ -1,6 +1,7 @@
 //! The settings both renderers share, in the C++ namespace `kataglyphis::oxidant::settings`: their defaults, the
-//! editor's ranges and the clamps the renderers apply, all `kataglyphis_render_core`'s.
+//! editor's ranges and the clamps the renderers apply, all `kataglyphis_render_core`'s but the sky visibility's switch.
 
+use kataglyphis_assets::sky_visibility;
 use kataglyphis_render_core::atmosphere::{self, AtmosphereSettings};
 use kataglyphis_render_core::clouds::{self, CloudSettings};
 use kataglyphis_render_core::fog::{self, FogSettings};
@@ -42,6 +43,7 @@ pub mod ffi {
         strength: f32,
         distance: f32,
         split_lambda: f32,
+        contact: f32,
         punctual: bool,
     }
 
@@ -62,6 +64,7 @@ pub mod ffi {
     struct AtmosphereSettings {
         enabled: bool,
         haze: f32,
+        distance: f32,
     }
 
     /// The FOG section, `kataglyphis_render_core::fog::FogSettings` field for field.
@@ -81,6 +84,8 @@ pub mod ffi {
         sun: SunSettings,
         atmosphere: AtmosphereSettings,
         fog: FogSettings,
+        /// The Sky tab's "Occluded".
+        sky_visibility: bool,
     }
 
     /// Both ends included.
@@ -128,6 +133,7 @@ pub mod ffi {
         strength: FloatRange,
         distance: FloatRange,
         split_lambda: FloatRange,
+        contact: FloatRange,
     }
 
     /// The Sun's controls' ranges; the direction's holds for each axis of the way the light travels.
@@ -144,6 +150,7 @@ pub mod ffi {
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     struct AtmosphereRanges {
         haze: FloatRange,
+        distance: FloatRange,
     }
 
     /// The FOG controls' ranges.
@@ -186,6 +193,7 @@ pub fn default_scene_settings() -> ffi::SceneSettings {
                     AtmosphereSettings::default(),
                     FogSettings::default(),
                 ),
+                sky_visibility::ON_BY_DEFAULT,
             )
         },
         nothing,
@@ -207,6 +215,7 @@ pub fn sanitize(settings: ffi::SceneSettings) -> ffi::SceneSettings {
                     core_atmosphere(settings.atmosphere).sanitized(),
                     core_fog(settings.fog).sanitized(),
                 ),
+                settings.sky_visibility,
             )
         },
         nothing,
@@ -217,8 +226,10 @@ fn scene(
     clouds: CloudSettings,
     shadows: ShadowSettings,
     (sun, atmosphere, fog): (SunSettings, AtmosphereSettings, FogSettings),
+    sky_visibility: bool,
 ) -> ffi::SceneSettings {
     ffi::SceneSettings {
+        sky_visibility,
         clouds: ffi::CloudSettings {
             enabled: clouds.enabled,
             march_steps: clouds.march_steps,
@@ -243,6 +254,7 @@ fn scene(
             strength: shadows.strength,
             distance: shadows.distance,
             split_lambda: shadows.split_lambda,
+            contact: shadows.contact,
             punctual: shadows.punctual,
         },
         sun: ffi::SunSettings {
@@ -255,6 +267,7 @@ fn scene(
         atmosphere: ffi::AtmosphereSettings {
             enabled: atmosphere.enabled,
             haze: atmosphere.haze,
+            distance: atmosphere.distance,
         },
         fog: ffi::FogSettings {
             enabled: fog.enabled,
@@ -293,6 +306,7 @@ fn core_shadows(s: ffi::ShadowSettings) -> ShadowSettings {
         strength: s.strength,
         distance: s.distance,
         split_lambda: s.split_lambda,
+        contact: s.contact,
         punctual: s.punctual,
     }
 }
@@ -311,6 +325,7 @@ fn core_atmosphere(s: ffi::AtmosphereSettings) -> AtmosphereSettings {
     AtmosphereSettings {
         enabled: s.enabled,
         haze: s.haze,
+        distance: s.distance,
     }
 }
 
@@ -363,6 +378,7 @@ fn ranges() -> ffi::SettingRanges {
             strength: floats(shadow_settings::STRENGTH_RANGE),
             distance: floats(shadow_settings::SHADOW_DISTANCE_RANGE),
             split_lambda: floats(shadow_settings::SPLIT_LAMBDA_RANGE),
+            contact: floats(shadow_settings::CONTACT_RANGE),
         },
         sun: ffi::SunRanges {
             direction: floats(sun::DIRECTION_RANGE),
@@ -373,6 +389,7 @@ fn ranges() -> ffi::SettingRanges {
         },
         atmosphere: ffi::AtmosphereRanges {
             haze: floats(atmosphere::HAZE_RANGE),
+            distance: floats(atmosphere::DISTANCE_RANGE),
         },
         fog: ffi::FogRanges {
             density: floats(fog::DENSITY_RANGE),
@@ -415,7 +432,13 @@ mod tests {
         assert!(!atmosphere.enabled, "the photo sky is the default");
         assert_eq!(core_fog(settings.fog), FogSettings::default());
         assert!(!settings.fog.enabled, "a scene starts in clear air");
+        assert!(settings.sky_visibility, "a courtyard does not glow");
         assert_eq!(sanitize(settings), settings, "the defaults are sane");
+        let off = ffi::SceneSettings {
+            sky_visibility: false,
+            ..settings
+        };
+        assert_eq!(sanitize(off), off, "a switch stays where it is set");
     }
 
     #[test]
@@ -443,7 +466,10 @@ mod tests {
         assert_eq!(shadows.resolutions, [512, 1024, 2048, 4096]);
         assert_eq!(shadows.cascade_count, ffi::UintRange { min: 1, max: 3 });
         assert_eq!(shadows.pcf_radius, ffi::UintRange { min: 0, max: 5 });
-        assert_eq!([shadows.strength, shadows.split_lambda], [unit; 2]);
+        assert_eq!(
+            [shadows.strength, shadows.split_lambda, shadows.contact],
+            [unit; 3]
+        );
         assert_eq!(shadows.distance, range(5.0, 500.0));
         let sun = ranges.sun;
         assert_eq!(sun.direction, range(-1.0, 1.0));
@@ -452,6 +478,7 @@ mod tests {
         assert_eq!(sun.angular_size, range(0.0, 10.0));
         assert_eq!(sun.ambient, range(0.0, 2.0));
         assert_eq!(ranges.atmosphere.haze, range(0.0, 10.0));
+        assert_eq!(ranges.atmosphere.distance, range(0.0, 50.0));
         let fog = ranges.fog;
         assert_eq!(fog.density, range(0.0, 0.95));
         assert_eq!(fog.height, range(0.02, 2.0));
@@ -479,7 +506,9 @@ mod tests {
         wild.shadows.strength = f32::NAN;
         wild.shadows.distance = 0.5;
         wild.shadows.split_lambda = 7.0;
+        wild.shadows.contact = 7.0;
         wild.atmosphere.haze = 40.0;
+        wild.atmosphere.distance = 90.0;
         wild.fog.density = 3.0;
         wild.fog.height = f32::NAN;
         wild.fog.glow = -1.0;
@@ -509,10 +538,14 @@ mod tests {
             strength: 0.65,
             distance: 5.0,
             split_lambda: 1.0,
+            contact: 1.0,
             ..wild.shadows
         };
         assert_eq!(sane.shadows, expected);
-        assert_eq!(sane.atmosphere.haze, 10.0);
+        assert_eq!(
+            (sane.atmosphere.haze, sane.atmosphere.distance),
+            (10.0, 50.0)
+        );
         let fog = sane.fog;
         assert_eq!((fog.density, fog.height, fog.glow), (0.95, 0.2, 0.0));
     }

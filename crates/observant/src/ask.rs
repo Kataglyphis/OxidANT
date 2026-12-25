@@ -14,7 +14,7 @@ use hyper::header::{self, HeaderValue};
 use hyper::{Method, Request, Response, StatusCode};
 use jiff::civil::{Date, DateTime};
 use jiff::tz::{Offset, TimeZone};
-use jiff::{Timestamp, ToSpan, Zoned};
+use jiff::{Timestamp, ToSpan, ZonedDateTime};
 use kataglyphis_text::agent::{
     Agent, AgentControl, AgentEvent, AgentFinish, AgentOptions, Progress, SystemClock,
 };
@@ -44,8 +44,6 @@ const NDJSON: &str = "application/x-ndjson";
 /// Lines waiting for a slow client before the model waits for it.
 const STREAM_BUFFER: usize = 64;
 const QUESTION_LIMIT: usize = 1000;
-/// Days of figures `/ask` hands the model, today included.
-const ASK_DAYS: u64 = 7;
 /// Model turns of one question: tool reads, then the answer.
 const ASK_STEPS: u32 = 4;
 const LONGEST_OFFSET_MIN: i32 = 14 * 60;
@@ -53,7 +51,7 @@ const LONGEST_OFFSET_MIN: i32 = 14 * 60;
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(300);
 
 const SYSTEM: &str = "You answer questions about a camera's visit log. Use only these facts, and say so when they do not answer the question.";
-const ASK_SYSTEM: &str = "You answer questions about a camera's visit log. The facts below are only a summary: for anything they do not state, call a tool. Never guess; say so when neither the facts nor the tools answer the question. To change the camera's rotation, score, name or classes, call set_observant_settings; the user approves it first.";
+const ASK_SYSTEM: &str = "You look after a camera. Asked to change its rotation, score, name or classes, call set_observant_settings at once; the user approves it first. Asked about its visits, look the answer up with a tool, day_summary for a day, because you know nothing about them yourself. Answer as soon as a tool has returned it, and state the figures you looked up before your conclusion. Never guess; say so when no tool answers the question.";
 const SUMMARISE: &str = "Summarise this day's visits in at most two sentences.";
 
 type Opener = Box<dyn Fn() -> Result<Box<dyn TextBackend + Send>, TextError> + Send + Sync>;
@@ -414,7 +412,6 @@ fn local_backend(
     use kataglyphis_text::genai::{GenaiGenerator, Provider};
     let provider: Provider = provider.parse()?;
     let threads = (threads > 0).then_some(threads);
-    #[cfg(target_os = "linux")]
     kataglyphis_text::genai::set_plugin_registrar(kataglyphis_inference::ort_plugin::register);
     Ok(Box::new(GenaiGenerator::load_with(dir, provider, threads)?))
 }
@@ -868,16 +865,16 @@ pub async fn unload_when_idle(assistant: Weak<Assistant>) {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct DayFacts {
     day: Date,
-    visits: usize,
+    pub(crate) visits: usize,
     first: Option<String>,
     last: Option<String>,
     longest_s: u64,
     total_s: u64,
 }
 
-pub(crate) fn local(arrived: u64, offset: Offset) -> Option<Zoned> {
+pub(crate) fn local(arrived: u64, offset: Offset) -> Option<ZonedDateTime> {
     let at = Timestamp::from_second(i64::try_from(arrived).ok()?).ok()?;
-    Some(at.to_zoned(TimeZone::fixed(offset)))
+    Some(at.to_zoned_datetime(TimeZone::fixed(offset)))
 }
 
 /// `stays` is newest first, as the log keeps it.
@@ -921,32 +918,26 @@ impl DayFacts {
             "total_stay_s": self.total_s,
         })
     }
+
+    /// The figures for the model, which reads a bare `last` as the first one.
+    pub(crate) fn for_model(&self) -> serde_json::Value {
+        serde_json::json!({
+            "day": self.day.to_string(),
+            "visits": self.visits,
+            "first_visit_began": self.first,
+            "last_visit_began": self.last,
+            "longest_stay_s": self.longest_s,
+            "all_stays_together_s": self.total_s,
+        })
+    }
 }
 
-/// What `/ask` tells the model: bounded by [`ASK_DAYS`] lines, whatever the history holds.
-pub(crate) fn facts_text(
-    camera: &str,
-    watching: &str,
-    in_view: bool,
-    stays: &[Stay],
-    now: &Zoned,
-) -> String {
-    let today = now.date();
-    let days: Vec<String> = (0..ASK_DAYS)
-        .filter_map(|back| today.checked_sub(i64::try_from(back).ok()?.days()).ok())
-        .map(|day| day_facts(stays, day, now.offset()))
-        .filter(|facts| facts.visits > 0)
-        .map(|facts| facts.line())
-        .collect();
-    let log = if days.is_empty() {
-        format!("No visits in the last {ASK_DAYS} days.")
-    } else {
-        days.join("\n")
-    };
+/// What `/ask` tells the model before it looks anything up. A summary of some days here is taken for the whole log.
+pub(crate) fn facts_text(camera: &str, watching: &str, now: &ZonedDateTime) -> String {
     format!(
-        "Camera {camera:?} watches for {watching}. Now {}. In view now: {}.\n{log}",
-        now.strftime("%Y-%m-%d %H:%M %:z"),
-        if in_view { "yes" } else { "no" },
+        "Camera {camera:?} watches for {watching}. Today is {}, yesterday was {}.",
+        now.date(),
+        now.date().saturating_sub(1.day())
     )
 }
 
@@ -968,14 +959,14 @@ fn language_line(language: Option<&str>) -> anyhow::Result<&'static str> {
 }
 
 /// The local date now, or `day` when one is given.
-pub(crate) fn chosen_day(day: Option<&str>, now: &Zoned) -> anyhow::Result<Date> {
+pub(crate) fn chosen_day(day: Option<&str>, now: &ZonedDateTime) -> anyhow::Result<Date> {
     day.map_or(Ok(now.date()), |text| {
         Date::strptime("%Y-%m-%d", text).context("day must be YYYY-MM-DD")
     })
 }
 
-fn now_at(offset: Offset) -> Zoned {
-    Timestamp::now().to_zoned(TimeZone::fixed(offset))
+fn now_at(offset: Offset) -> ZonedDateTime {
+    Timestamp::now().to_zoned_datetime(TimeZone::fixed(offset))
 }
 
 #[derive(Deserialize)]
@@ -1136,19 +1127,14 @@ pub(crate) async fn ask(
         .and_then(|()| offset_of(body.tz_offset_min))
         .and_then(|offset| {
             let language = language_line(body.language.as_deref())?;
-            let facts = facts_text(
-                &status.name(),
-                &status.watching_text(),
-                status.anything_seen(),
-                &status.stays(),
-                &now_at(offset),
-            );
+            let facts = facts_text(&status.name(), &status.watching_text(), &now_at(offset));
             Ok((facts, language, offset))
         });
     let (facts, language, offset) = match prompt {
         Ok(prompt) => prompt,
         Err(err) => return bad_request(&err),
     };
+    // Nothing here changes within a day, so a model server reuses it all from its prompt cache.
     let messages = vec![
         ChatMessage::new("system", format!("{ASK_SYSTEM}\n{facts}{language}")),
         ChatMessage::user(body.question),
@@ -1721,43 +1707,13 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_facts_name_the_camera_today_and_only_days_with_visits() {
-        let now = local(NIGHT, utc_plus_one()).unwrap();
-        let older = NIGHT - 2 * 86_400;
-        let past_the_window = NIGHT - (ASK_DAYS + 1) * 86_400;
-        let text = facts_text(
-            "Garden",
-            "cat",
-            true,
-            &[
-                (NIGHT, Some(60)),
-                (older, Some(5)),
-                (past_the_window, Some(9)),
-            ],
-            &now,
+    fn the_facts_name_the_camera_and_the_day_and_stay_the_same_until_midnight() {
+        let at = |s| facts_text("Garden", "cat", &local(NIGHT + s, utc_plus_one()).unwrap());
+        assert_eq!(
+            at(0),
+            "Camera \"Garden\" watches for cat. Today is 2026-11-04, yesterday was 2026-11-03."
         );
-        assert!(text.contains("\"Garden\" watches for cat"), "{text}");
-        assert!(text.contains("Now 2026-11-04 01:30 +01:00"), "{text}");
-        assert!(text.contains("In view now: yes"), "{text}");
-        assert!(
-            text.contains("2026-11-04: 1 visits, first 01:30, last 01:30, longest stay 60 s, total stay 60 s."),
-            "{text}"
-        );
-        assert!(text.contains("2026-11-02: 1 visits"), "{text}");
-        assert!(!text.contains("total stay 9 s"), "{text}");
-        assert_eq!(text.lines().count(), 3, "{text}");
-        let none = facts_text("Garden", "cat", false, &[], &now);
-        assert!(none.contains("No visits in the last 7 days."), "{none}");
-        assert!(none.contains("In view now: no"), "{none}");
-    }
-
-    #[test]
-    fn a_full_history_keeps_the_facts_bounded() {
-        let now = local(NIGHT, utc_plus_one()).unwrap();
-        let stays: Vec<Stay> = (0..10_000).map(|i| (NIGHT - i * 300, Some(5))).collect();
-        let text = facts_text("Garden", "cat", false, &stays, &now);
-        assert_eq!(text.lines().count(), 1 + ASK_DAYS as usize, "{text}");
-        assert!(text.len() < 1000, "{}", text.len());
+        assert_eq!(at(0), at(3600), "a clock would empty a prompt cache");
     }
 
     #[test]

@@ -408,14 +408,59 @@ fn the_horizon_dips_as_the_shader_has_it() {
 
 #[test]
 fn settings_stay_in_the_editors_range() {
-    let settings = |haze: f32| AtmosphereSettings {
+    let settings = |haze: f32, distance: f32| AtmosphereSettings {
         enabled: true,
         haze,
+        distance,
     };
-    assert_eq!(settings(-1.0).sanitized(), settings(0.0));
-    assert_eq!(settings(99.0).sanitized(), settings(10.0));
-    assert_eq!(settings(f32::NAN).sanitized(), settings(1.0));
+    assert_eq!(settings(-1.0, -1.0).sanitized(), settings(0.0, 0.0));
+    assert_eq!(settings(99.0, 99.0).sanitized(), settings(10.0, 50.0));
+    let unknown = settings(f32::NAN, f32::NAN).sanitized();
+    assert_eq!(unknown, settings(1.0, 0.0));
     let standard = AtmosphereSettings::default();
     assert_eq!(standard.sanitized(), standard);
     assert!(!standard.enabled, "the photo sky stays the default");
+    assert_eq!(standard.distance, 0.0, "no air before a room");
+}
+
+/// Half a kilometre up: Hillaire's numbers, thinned by the molecules' 8 km and the haze's 1.2.
+#[test]
+fn far_air_takes_what_the_eyes_height_does() {
+    let sky = Atmosphere::new(&under(NOON, 2.0));
+    let air = sky.far_air(10.0);
+    let (molecules, haze) = ((-0.5f32 / 8.0).exp(), 2.0 * (-0.5f32 / 1.2).exp());
+    let expected = Vec3::new(5.802, 13.558, 33.1) * molecules + Vec3::splat(8.396) * haze;
+    assert!((air.takes / (expected * 1e-2) - 1.0).abs().max_element() < 1e-4);
+    // What the molecules and the haze scatter of what the way takes; the haze keeps the rest.
+    let scattered = (air.molecules + air.haze) / sky.sunlight();
+    let kept = 1.0 - Vec3::splat(4.4 * haze) / expected;
+    assert!((scattered / kept - 1.0).abs().max_element() < 1e-4);
+    for none in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+        assert_eq!(sky.far_air(none), FarAir::default(), "{none}");
+    }
+}
+
+/// What stands far enough away fades into the sky behind it: the ground's horizon is the end of the same air.
+#[test]
+fn far_air_without_an_end_looks_like_the_horizon() {
+    for height in [NOON, 20.0] {
+        let sky = Atmosphere::new(&under(height, 1.0));
+        let air = sky.far_air(1.0);
+        for round in [30.0, 90.0, 180.0] {
+            let dir = look(0.0, round);
+            let cosine = dir.dot(sun_at(height));
+            let phases = EveryBounce::haze_phases(f64::from(cosine)).0 as f32;
+            let molecules = EveryBounce::molecule_phase(f64::from(cosine)) as f32;
+            let end = air.molecules * molecules + air.haze * phases + air.glow;
+            let ratio = luminance(end) / luminance(sky.radiance(dir, sun_at(height)));
+            assert!((0.7..1.3).contains(&ratio), "{height}, {round}: {ratio}");
+        }
+    }
+}
+
+#[test]
+fn a_set_sun_leaves_the_far_air_dark() {
+    let night = Atmosphere::new(&under(-30.0, 1.0)).far_air(10.0);
+    assert_eq!((night.molecules, night.haze), (Vec3::ZERO, Vec3::ZERO));
+    assert!(night.takes.min_element() > 0.0 && night.glow.max_element() < 1e-3);
 }

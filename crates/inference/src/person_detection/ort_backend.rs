@@ -3,6 +3,8 @@ use log::info;
 use ort::session::builder::SessionBuilder;
 use ort::session::Session;
 
+use super::adapters::{entries_of, Entry};
+use super::devices::{DeviceKind, DeviceProbe};
 use super::model_utils::validate_model_path;
 use crate::ort_ext::OrtResultExt;
 use crate::provider::ProviderUnavailable;
@@ -14,16 +16,22 @@ const DEFAULT_INPUT_DIMS: (u32, u32) = (640, 640);
 pub(super) enum Device {
     Cpu,
     Auto,
-    Cuda,
+    /// CUDA's number for the card; `None` is ORT's default, card 0.
+    Cuda(Option<i32>),
     Migraphx,
-    Directml,
+    /// The card's place in DXGI's list; `None` is `KATAGLYPHIS_DIRECTML_DEVICE_ID`'s, else ORT's own choice.
+    Directml(Option<i32>),
     Xnnpack,
     Dnnl,
+    /// The AI cores of a SpacemiT K3.
+    Spacemit,
 }
 
 /// Every name [`Device::parse`] takes on this target but `auto`, `cpu` first.
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_arch = "riscv64")))]
 pub(super) const NAMED: &[&str] = &["cpu", "cuda", "migraphx", "xnnpack", "dnnl"];
+#[cfg(all(target_os = "linux", target_arch = "riscv64"))]
+pub(super) const NAMED: &[&str] = &["cpu", "spacemit", "cuda", "migraphx", "xnnpack", "dnnl"];
 #[cfg(windows)]
 pub(super) const NAMED: &[&str] = &["cpu", "cuda", "directml", "xnnpack", "dnnl"];
 /// The image's Android ORT carries XNNPACK alone beside the CPU (hub `build-android.sh`).
@@ -36,25 +44,51 @@ fn auto_devices(windows: bool) -> &'static [Device] {
     if cfg!(target_os = "android") {
         &[Device::Xnnpack]
     } else if windows {
-        &[Device::Directml]
+        &[Device::Directml(None)]
     } else {
-        &[Device::Cuda, Device::Migraphx]
+        &[Device::Cuda(None), Device::Migraphx]
     }
 }
 
 impl Device {
+    /// A device's name, with `:N` after it for a card of CUDA's or DirectML's own.
     pub(super) fn parse(value: &str) -> Result<Self> {
-        match value {
-            "cpu" => Ok(Self::Cpu),
-            "auto" => Ok(Self::Auto),
-            "cuda" if !cfg!(target_os = "android") => Ok(Self::Cuda),
-            "migraphx" if cfg!(target_os = "linux") => Ok(Self::Migraphx),
-            "directml" if cfg!(windows) => Ok(Self::Directml),
-            "xnnpack" => Ok(Self::Xnnpack),
-            "dnnl" if !cfg!(target_os = "android") => Ok(Self::Dnnl),
-            _ => Err(anyhow!(
-                "Unsupported KATAGLYPHIS_ORT_DEVICE='{value}' on this platform"
-            )),
+        let unsupported =
+            || anyhow!("Unsupported KATAGLYPHIS_ORT_DEVICE='{value}' on this platform");
+        let name = value.trim().to_ascii_lowercase();
+        let (name, card) = match name.split_once(':') {
+            Some((name, card)) => (name, Some(card_number(card).ok_or_else(unsupported)?)),
+            None => (name.as_str(), None),
+        };
+        match (name, card) {
+            ("cpu", None) => Ok(Self::Cpu),
+            ("auto", None) => Ok(Self::Auto),
+            ("cuda", card) if !cfg!(target_os = "android") => Ok(Self::Cuda(card)),
+            ("migraphx", None) if cfg!(target_os = "linux") => Ok(Self::Migraphx),
+            ("directml", card) if cfg!(windows) => Ok(Self::Directml(card)),
+            ("xnnpack", None) => Ok(Self::Xnnpack),
+            ("dnnl", None) if !cfg!(target_os = "android") => Ok(Self::Dnnl),
+            ("spacemit", None) if cfg!(all(target_os = "linux", target_arch = "riscv64")) => {
+                Ok(Self::Spacemit)
+            }
+            _ => Err(unsupported()),
+        }
+    }
+
+    /// Exhaustive on purpose: a new provider must say what it runs on.
+    fn kind(self) -> DeviceKind {
+        match self {
+            Self::Cpu | Self::Auto | Self::Xnnpack | Self::Dnnl => DeviceKind::Cpu,
+            Self::Cuda(_) | Self::Migraphx | Self::Directml(_) => DeviceKind::Gpu,
+            Self::Spacemit => DeviceKind::Npu,
+        }
+    }
+
+    /// The card it names, for the CUDA kernel check; plain `cuda` and `auto` name none.
+    fn card(self) -> Option<i32> {
+        match self {
+            Self::Cuda(card) | Self::Directml(card) => card,
+            _ => None,
         }
     }
 
@@ -62,6 +96,12 @@ impl Device {
     pub(super) fn is_explicit(self) -> bool {
         !matches!(self, Self::Cpu | Self::Auto)
     }
+}
+
+/// Digits without a sign or a leading zero, so one card has one name.
+fn card_number(text: &str) -> Option<i32> {
+    let number: i32 = text.parse().ok()?;
+    (number >= 0 && number.to_string() == text).then_some(number)
 }
 
 /// The short label a session reports: `cpu` without a registered provider.
@@ -73,6 +113,7 @@ pub(super) fn provider_label(provider: Option<&str>) -> &'static str {
         Some("DmlExecutionProvider") => "directml",
         Some("XnnpackExecutionProvider") => "xnnpack",
         Some("DnnlExecutionProvider") => "dnnl",
+        Some("SpacemiTExecutionProvider") => "spacemit",
         Some(_) => "other",
     }
 }
@@ -80,10 +121,11 @@ pub(super) fn provider_label(provider: Option<&str>) -> &'static str {
 fn register_provider(
     builder: &mut SessionBuilder,
     provider: &dyn crate::ort_ext::Provider,
+    card: Option<i32>,
 ) -> Result<()> {
     require_available(provider)?;
     if provider.name() == "CUDAExecutionProvider" {
-        super::cuda_probe::require_kernel(provider.name())?;
+        super::cuda_probe::require_kernel(provider, card.unwrap_or(0))?;
     }
     // Registering AMD's module already asks HIP for its devices, so the probe goes first.
     #[cfg(target_os = "linux")]
@@ -102,16 +144,20 @@ fn register_provider(
 }
 
 /// A plugin registered as a detector session gets it, on a builder no session uses: GenAI then appends it by name.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 pub(crate) fn register_plugin(plugin: &'static crate::ort_plugin::PluginLibrary) -> Result<()> {
     let mut unused = Session::builder(crate::ort_runtime::environment()?)
         .with_ort_context("Failed to create ORT SessionBuilder")?;
-    register_provider(&mut unused, &crate::ort_plugin::PluginEp(plugin))
+    register_provider(
+        &mut unused,
+        &crate::ort_plugin::PluginEp::first(plugin),
+        None,
+    )
 }
 
 fn require_available(provider: &dyn crate::ort_ext::Provider) -> Result<()> {
     // GetAvailableProviders never lists a plugin: its module on disk makes it available.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     if let Some(plugin) = crate::ort_plugin::named(provider.name()) {
         return crate::ort_plugin::module(plugin).map(drop);
     }
@@ -147,15 +193,29 @@ fn parse_directml_device_id(value: Option<&str>) -> Result<Option<i32>> {
     Ok(Some(id))
 }
 
+/// `KATAGLYPHIS_DIRECTML_DEVICE_ID`, the card plain `directml` takes.
+#[cfg(windows)]
+pub(super) fn directml_device_id() -> Result<Option<i32>> {
+    match std::env::var("KATAGLYPHIS_DIRECTML_DEVICE_ID") {
+        Ok(value) => parse_directml_device_id(Some(&value)),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(std::env::VarError::NotUnicode(_)) => {
+            Err(anyhow!("KATAGLYPHIS_DIRECTML_DEVICE_ID must be Unicode"))
+        }
+    }
+}
+
 fn providers_for_device(device: Device) -> Result<Vec<Box<dyn crate::ort_ext::Provider>>> {
     use crate::ort_ext::Builtin;
-    use ort::ep::CUDA;
 
-    if device == Device::Directml && !cfg!(windows) {
+    if matches!(device, Device::Directml(_)) && !cfg!(windows) {
         return Err(anyhow!("DirectML is available only on Windows"));
     }
     if device == Device::Migraphx && !cfg!(target_os = "linux") {
         return Err(anyhow!("MIGraphX is available only on Linux"));
+    }
+    if device == Device::Spacemit && !cfg!(target_os = "linux") {
+        return Err(anyhow!("SpacemiT's AI cores are available only on Linux"));
     }
     // The chain ONNX Runtime builds oneDNN on x86_64 only.
     if device == Device::Dnnl && !cfg!(target_arch = "x86_64") {
@@ -172,13 +232,24 @@ fn providers_for_device(device: Device) -> Result<Vec<Box<dyn crate::ort_ext::Pr
         }
         return Ok(providers);
     }
-    if device == Device::Cuda {
-        providers.push(Box::new(Builtin(CUDA::default())));
+    #[cfg(any(target_os = "linux", windows))]
+    if let Device::Cuda(card) = device {
+        let card = usize::try_from(card.unwrap_or(0))?;
+        providers.push(Box::new(crate::ort_plugin::PluginEp::on(
+            &crate::ort_plugin::CUDA,
+            card,
+        )));
     }
     #[cfg(target_os = "linux")]
     if device == Device::Migraphx {
-        providers.push(Box::new(crate::ort_plugin::PluginEp(
+        providers.push(Box::new(crate::ort_plugin::PluginEp::first(
             &crate::ort_plugin::MIGRAPHX,
+        )));
+    }
+    #[cfg(target_os = "linux")]
+    if device == Device::Spacemit {
+        providers.push(Box::new(crate::ort_plugin::PluginEp::first(
+            &crate::ort_plugin::SPACEMIT,
         )));
     }
     if device == Device::Xnnpack {
@@ -188,16 +259,13 @@ fn providers_for_device(device: Device) -> Result<Vec<Box<dyn crate::ort_ext::Pr
         providers.push(Box::new(Builtin(ort::ep::OneDNN::default())));
     }
     #[cfg(windows)]
-    if device == Device::Directml {
-        let value = match std::env::var("KATAGLYPHIS_DIRECTML_DEVICE_ID") {
-            Ok(value) => Some(value),
-            Err(std::env::VarError::NotPresent) => None,
-            Err(std::env::VarError::NotUnicode(_)) => {
-                return Err(anyhow!("KATAGLYPHIS_DIRECTML_DEVICE_ID must be Unicode"));
-            }
+    if let Device::Directml(card) = device {
+        let card = match card {
+            Some(card) => Some(card),
+            None => directml_device_id()?,
         };
         let mut provider = ort::ep::DirectML::default();
-        if let Some(id) = parse_directml_device_id(value.as_deref())? {
+        if let Some(id) = card {
             provider = provider.with_device_id(id);
         }
         providers.push(Box::new(Builtin(provider)));
@@ -223,26 +291,47 @@ fn try_device<T>(
 fn with_provider(
     mut builder: SessionBuilder,
     provider: &dyn crate::ort_ext::Provider,
+    card: Option<i32>,
 ) -> Result<SessionBuilder> {
     if provider.name() == "DmlExecutionProvider" {
         builder = builder
             .with_memory_pattern(false)
             .with_ort_context("Failed to disable ORT memory patterns for DirectML")?;
     }
-    register_provider(&mut builder, provider)?;
+    register_provider(&mut builder, provider, card)?;
     Ok(builder)
 }
 
-/// Each of [`NAMED`] on a one-kernel session, no model: `Ok` when it registers and computes `Relu(-1)`.
-pub(super) fn probe() -> Vec<(&'static str, Result<()>)> {
-    NAMED.iter().map(|&name| (name, probe_one(name))).collect()
+/// Each device of this host on a one-kernel session, no model: it loads when it registers and computes `Relu(-1)`.
+pub(super) fn probe() -> Vec<DeviceProbe> {
+    probe_entries(NAMED.iter().flat_map(|name| entries_of(name)), probe_one)
 }
 
-fn probe_one(name: &str) -> Result<()> {
+fn probe_entries(
+    entries: impl IntoIterator<Item = Entry>,
+    loads: impl Fn(Device) -> Result<()>,
+) -> Vec<DeviceProbe> {
+    entries
+        .into_iter()
+        .filter_map(|(name, adapter)| {
+            let device = Device::parse(&name).ok()?;
+            Some(DeviceProbe {
+                name,
+                kind: device.kind(),
+                adapter,
+                error: loads(device).err().map(|e| format!("{e:#}")),
+            })
+        })
+        .collect()
+}
+
+fn probe_one(device: Device) -> Result<()> {
     crate::ort_runtime::ensure_ort_loaded()?;
-    let providers = providers_for_device(Device::parse(name)?)?;
+    let providers = providers_for_device(device)?;
     let ran = super::cuda_probe::run_one_kernel(|builder| match providers.first() {
-        Some(provider) => with_provider(builder, provider.as_ref()).map_err(|e| format!("{e:#}")),
+        Some(provider) => {
+            with_provider(builder, provider.as_ref(), device.card()).map_err(|e| format!("{e:#}"))
+        }
         None => Ok(builder),
     });
     one_kernel_verdict(ran)
@@ -256,9 +345,19 @@ fn one_kernel_verdict(ran: Result<f32, String>) -> Result<()> {
     }
 }
 
+/// Spinning suits back-to-back inference runs. SpacemiT's plugin brings its own workers on the AI cores, so ORT's pool
+/// would only keep ordinary cores busy: one thread, without spinning, as measured on a K3.
+fn intra_op_pool(provider: Option<&str>, spin: bool, threads: usize) -> (bool, usize) {
+    match provider {
+        Some("SpacemiTExecutionProvider") => (false, 1),
+        _ => (spin, threads),
+    }
+}
+
 fn create_session(
     path: &std::path::Path,
     provider: Option<&dyn crate::ort_ext::Provider>,
+    card: Option<i32>,
     profile: Option<&std::path::Path>,
 ) -> Result<Session> {
     // A new builder for each provider: a failed append leaves its options behind, and AMD's plugin refuses another provider's.
@@ -270,13 +369,16 @@ fn create_session(
             .with_ort_context("Failed to enable ORT profiling")?;
     }
     if let Some(provider) = provider {
-        builder = with_provider(builder, provider)?;
+        builder = with_provider(builder, provider, card)?;
     }
-    // Spinning suits back-to-back inference runs.
+    let (spin, threads) = intra_op_pool(
+        provider.map(|provider| provider.name()),
+        config::ort_spin_enabled(),
+        config::ort_intra_threads(),
+    );
     builder = builder
-        .with_intra_op_spinning(config::ort_spin_enabled())
+        .with_intra_op_spinning(spin)
         .with_ort_context("Failed to set ORT intra-op spinning")?;
-    let threads = config::ort_intra_threads();
     if threads > 0 {
         builder = builder
             .with_intra_threads(threads)
@@ -304,7 +406,7 @@ pub(super) fn load_ort_session(
 
     info!("ORT device request: {device:?}");
     let (session, provider) = try_device(device, |provider| {
-        let session = create_session(&canonical_path, provider, profile)?;
+        let session = create_session(&canonical_path, provider, device.card(), profile)?;
         Ok((session, provider_label(provider.map(|p| p.name()))))
     })?;
     info!(
@@ -360,18 +462,20 @@ mod dims_tests {
 #[cfg(test)]
 mod device_tests {
     use super::{
-        auto_devices, one_kernel_verdict, parse_directml_device_id, probe, provider_label,
-        providers_for_device, require_provider_available, try_device, Device, NAMED,
+        auto_devices, intra_op_pool, one_kernel_verdict, parse_directml_device_id, probe,
+        probe_entries, provider_label, providers_for_device, require_provider_available,
+        try_device, Device, NAMED,
     };
+    use crate::person_detection::DeviceKind;
     use crate::provider::ProviderUnavailable;
 
     #[test]
     fn auto_is_directml_alone_on_windows_and_cuda_then_migraphx_elsewhere() {
-        assert_eq!(auto_devices(true), [Device::Directml]);
+        assert_eq!(auto_devices(true), [Device::Directml(None)]);
         if cfg!(target_os = "android") {
             assert_eq!(auto_devices(false), [Device::Xnnpack]);
         } else {
-            assert_eq!(auto_devices(false), [Device::Cuda, Device::Migraphx]);
+            assert_eq!(auto_devices(false), [Device::Cuda(None), Device::Migraphx]);
         }
         let names: Vec<_> = providers_for_device(Device::Auto)
             .unwrap()
@@ -398,34 +502,114 @@ mod device_tests {
     #[test]
     fn the_probe_tries_every_named_device_and_the_cpu_loads() {
         let probes = probe();
-        let names: Vec<_> = probes.iter().map(|(name, _)| *name).collect();
-        assert_eq!(names, NAMED);
+        // A host with a second card has more entries; the plain names are always there, in their order.
+        let plain = probes.iter().map(|p| p.name.as_str());
+        let plain: Vec<_> = plain.filter(|name| !name.contains(':')).collect();
+        assert_eq!(plain, NAMED);
         assert_eq!(NAMED[0], "cpu");
         for name in NAMED.iter().filter(|&&n| n != "cpu") {
             assert!(Device::parse(name).unwrap().is_explicit(), "{name}");
         }
         match crate::ort_runtime::ensure_ort_loaded() {
-            Ok(_) => assert!(probes[0].1.is_ok(), "{:?}", probes[0].1),
+            Ok(_) => assert_eq!(probes[0].error, None),
             // Without the chain ORT nothing loads, the CPU neither.
-            Err(_) => assert!(probes.iter().all(|(_, result)| result.is_err())),
+            Err(_) => assert!(probes.iter().all(|p| p.error.is_some())),
         }
     }
 
     #[test]
     fn the_probe_refuses_a_device_this_onnx_runtime_cannot_register() {
         let probes = probe();
-        for (name, result) in &probes {
-            let refused_before_a_session = providers_for_device(Device::parse(name).unwrap())
-                .map(|providers| {
-                    providers
-                        .first()
-                        .is_some_and(|p| super::require_available(p.as_ref()).is_err())
-                })
-                .unwrap_or(true);
+        for probe in &probes {
+            let refused_before_a_session =
+                providers_for_device(Device::parse(&probe.name).unwrap())
+                    .map(|providers| {
+                        providers
+                            .first()
+                            .is_some_and(|p| super::require_available(p.as_ref()).is_err())
+                    })
+                    .unwrap_or(true);
             if refused_before_a_session {
-                let error = result.as_ref().unwrap_err().to_string();
-                assert!(!error.is_empty(), "{name}");
+                assert!(
+                    probe.error.as_ref().is_some_and(|e| !e.is_empty()),
+                    "{probe:?}"
+                );
             }
+        }
+    }
+
+    #[test]
+    fn a_probe_names_the_kind_the_card_and_each_device_s_own_reason() {
+        let entries = [
+            ("cpu".to_owned(), None),
+            ("cuda".to_owned(), Some("RTX 2080".to_owned())),
+            ("cuda:1".to_owned(), Some("RTX 5090".to_owned())),
+        ];
+        let probes = probe_entries(entries, |device| match device {
+            Device::Cuda(None) => Err(anyhow::anyhow!("no kernel for this card")),
+            _ => Ok(()),
+        });
+        let said: Vec<_> = probes
+            .iter()
+            .map(|p| {
+                (
+                    p.name.as_str(),
+                    p.kind,
+                    p.adapter.as_deref(),
+                    p.error.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("cpu", DeviceKind::Cpu, None, None),
+                (
+                    "cuda",
+                    DeviceKind::Gpu,
+                    Some("RTX 2080"),
+                    Some("no kernel for this card")
+                ),
+                ("cuda:1", DeviceKind::Gpu, Some("RTX 5090"), None),
+            ]
+        );
+        for name in NAMED {
+            let cpu = ["cpu", "xnnpack", "dnnl"].contains(name);
+            let expected = if cpu {
+                DeviceKind::Cpu
+            } else {
+                DeviceKind::Gpu
+            };
+            assert_eq!(Device::parse(name).unwrap().kind(), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_number_names_a_card_of_cuda_and_directml_only() {
+        assert_eq!(Device::parse("cuda").unwrap(), Device::Cuda(None));
+        assert_eq!(Device::parse(" CUDA:1 ").unwrap(), Device::Cuda(Some(1)));
+        assert_eq!(Device::parse("directml:1").is_ok(), cfg!(windows));
+        assert!(Device::parse("cuda:0").unwrap().is_explicit());
+        let named = providers_for_device(Device::Cuda(Some(1))).unwrap();
+        assert_eq!(named[0].name(), "CUDAExecutionProvider");
+        for bad in [
+            "cuda:",
+            "cuda:x",
+            "cuda:-1",
+            "cuda:+1",
+            "cuda:01",
+            "cuda:1:2",
+            "cpu:0",
+            "auto:1",
+            "migraphx:1",
+            "xnnpack:0",
+            "dnnl:0",
+        ] {
+            let error = Device::parse(bad).unwrap_err().to_string();
+            assert!(
+                error.contains("Unsupported") && error.contains(bad),
+                "{error}"
+            );
         }
     }
 
@@ -456,7 +640,7 @@ mod device_tests {
         assert!(!Device::Cpu.is_explicit());
         assert!(providers_for_device(Device::Cpu).unwrap().is_empty());
         assert_eq!(
-            providers_for_device(Device::Cuda).unwrap()[0].name(),
+            providers_for_device(Device::Cuda(None)).unwrap()[0].name(),
             "CUDAExecutionProvider"
         );
         if cfg!(target_os = "linux") {
@@ -467,17 +651,49 @@ mod device_tests {
         }
         if cfg!(windows) {
             assert_eq!(
-                providers_for_device(Device::Directml).unwrap()[0].name(),
+                providers_for_device(Device::Directml(None)).unwrap()[0].name(),
                 "DmlExecutionProvider"
             );
         } else {
-            assert!(providers_for_device(Device::Directml).is_err());
+            assert!(providers_for_device(Device::Directml(None)).is_err());
         }
         assert!(!Device::Auto.is_explicit());
         assert!(Device::parse("cuda").unwrap().is_explicit());
         assert!(Device::parse("unknown").is_err());
         assert_eq!(Device::parse("migraphx").is_ok(), cfg!(target_os = "linux"));
         assert_eq!(Device::parse("directml").is_ok(), cfg!(windows));
+    }
+
+    #[test]
+    fn spacemit_is_an_npu_a_person_must_name() {
+        let on_riscv64_linux = cfg!(all(target_os = "linux", target_arch = "riscv64"));
+        assert_eq!(Device::parse("spacemit").is_ok(), on_riscv64_linux);
+        assert_eq!(NAMED.contains(&"spacemit"), on_riscv64_linux);
+        assert!(Device::parse("spacemit:1").is_err());
+        assert_eq!(Device::Spacemit.kind(), DeviceKind::Npu);
+        assert!(Device::Spacemit.is_explicit());
+        for windows in [false, true] {
+            assert!(!auto_devices(windows).contains(&Device::Spacemit));
+        }
+        let provider = providers_for_device(Device::Spacemit).map(|providers| providers[0].name());
+        assert_eq!(provider.is_ok(), cfg!(target_os = "linux"));
+        assert_eq!(
+            provider.unwrap_or("SpacemiTExecutionProvider"),
+            "SpacemiTExecutionProvider"
+        );
+    }
+
+    #[test]
+    fn spacemits_workers_replace_ort_s_own_pool() {
+        assert_eq!(
+            intra_op_pool(Some("SpacemiTExecutionProvider"), true, 7),
+            (false, 1)
+        );
+        assert_eq!(
+            intra_op_pool(Some("CUDAExecutionProvider"), true, 7),
+            (true, 7)
+        );
+        assert_eq!(intra_op_pool(None, false, 3), (false, 3));
     }
 
     #[test]
@@ -496,7 +712,9 @@ mod device_tests {
             }
         };
         let mut attempts = Vec::new();
-        let named = try_device(Device::Cuda, |p| attempt_without_a_gpu(&mut attempts, p));
+        let named = try_device(Device::Cuda(None), |p| {
+            attempt_without_a_gpu(&mut attempts, p)
+        });
         assert!(named.unwrap_err().to_string().contains("has no kernel"));
         assert_eq!(attempts, [Some("CUDAExecutionProvider")]);
         let mut attempts = Vec::new();
@@ -540,7 +758,7 @@ mod device_tests {
                 }
             }
         }
-        assert!(Device::Cuda.is_explicit() && !Device::Auto.is_explicit());
+        assert!(Device::Cuda(None).is_explicit() && !Device::Auto.is_explicit());
     }
 
     #[test]
@@ -552,6 +770,10 @@ mod device_tests {
         assert_eq!(provider_label(Some("MIGraphX")), "migraphx");
         assert_eq!(provider_label(Some("MIGraphXExecutionProvider")), "other");
         assert_eq!(provider_label(Some("DmlExecutionProvider")), "directml");
+        assert_eq!(
+            provider_label(Some("SpacemiTExecutionProvider")),
+            "spacemit"
+        );
         assert_eq!(provider_label(Some("TensorrtExecutionProvider")), "other");
     }
 
@@ -621,7 +843,7 @@ mod device_tests {
         assert_eq!(attempts.last(), Some(&None));
         assert!(attempts.len() > 1);
 
-        for device in [Device::Cuda, Device::Migraphx] {
+        for device in [Device::Cuda(None), Device::Migraphx] {
             if device == Device::Migraphx && !cfg!(target_os = "linux") {
                 continue;
             }

@@ -10,6 +10,7 @@ void surface_lighting_test_main(uint3 tid : SV_DispatchThreadID)
     VectorInputs inputs = vector_inputs(tid.x);
     float3 albedo = inputs.f32x3();
     float metallic = inputs.f32();
+    float4 dielectric = inputs.f32x4();
     float3 sun = inputs.f32x3();
     float visibility = inputs.f32();
     float strength = inputs.f32();
@@ -21,7 +22,7 @@ void surface_lighting_test_main(uint3 tid : SV_DispatchThreadID)
     uint blended = inputs.u32();
 
     VectorOutputs outputs = vector_outputs(tid.x);
-    outputs.put(surface_f0(albedo, metallic));
+    outputs.put(surface_reflectance(albedo, metallic, dielectric));
     outputs.put(surface_lighting(sun, visibility, strength, punctual, ambient, emissive));
     outputs.put(screen_space_occlusion(occlusion, occlusionStrength, blended != 0u));
 }

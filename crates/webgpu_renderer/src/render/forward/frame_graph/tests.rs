@@ -308,6 +308,7 @@ fn bloom_takes_the_half_resolution_cloud_march_when_the_sizes_agree() {
     assert_ne!(graph.slot(BloomScratch), graph.slot(Bloom));
     // An odd output's march rounds up and bloom rounds down, so they cannot share a texture.
     config.size = (1919, 1079);
+    config.output_size = config.size;
     let graph = plan(&config).expect("compiles").graph;
     assert_ne!(graph.slot(Bloom), graph.slot(CloudHalf));
 }
@@ -315,7 +316,7 @@ fn bloom_takes_the_half_resolution_cloud_march_when_the_sizes_agree() {
 /// What the targets took before the graph: the forward targets always, the G-buffer after the first deferred
 /// frame, the cloud target after the first cloud frame, bloom's pair, SSAO's pair and FXAA's input, each its own texture.
 fn before_the_graph(size: (u32, u32), half_clouds: bool) -> u64 {
-    let targets = transient_targets(size, size, OUTPUT);
+    let targets = transient_targets((size, size, size), OUTPUT);
     let bytes = |resource| {
         let (_, desc) = targets
             .iter()
@@ -374,6 +375,7 @@ fn a_deferred_frame_with_clouds_and_post_holds_two_fifths_of_the_old_target_memo
                     GBufferNormal,
                     GBufferAlbedo,
                     GBufferMaterial,
+                    GBufferDielectric,
                     CloudColor,
                 ][..],
             ),
@@ -385,23 +387,24 @@ fn a_deferred_frame_with_clouds_and_post_holds_two_fifths_of_the_old_target_memo
             eprintln!("  {name}: {:.1} MiB", mib(slot_bytes(&graph, resources)));
         }
         let half_march = if half { 8 * quarter } else { 0 };
-        // Bytes a pixel: HDR 8, depth 4, G-buffer 20, FXAA 4; a half pixel: bloom 16, SSAO 8; clouds alias.
-        assert_eq!(after, 36 * pixels + 24 * quarter);
+        // Bytes a pixel: HDR 8, depth 4, G-buffer 24, FXAA 4; a half pixel: bloom 16, SSAO 16; clouds alias.
+        assert_eq!(after, 40 * pixels + 32 * quarter);
         assert_eq!(unaliased - after, 8 * pixels + half_march);
-        assert_eq!(before, 100 * pixels + 24 * quarter + half_march);
+        assert_eq!(before, 100 * pixels + 32 * quarter + half_march);
     }
 }
 
 #[test]
 fn a_scaled_frame_renders_the_scene_small_and_filters_at_the_output_size() {
-    let targets = transient_targets((964, 604), (1928, 1207), OUTPUT);
-    let size = |resource| {
-        targets
-            .iter()
+    let (small, output) = ((964, 604), (1928, 1207));
+    let size_in = |picture, resource| {
+        transient_targets((small, picture, output), OUTPUT)
+            .into_iter()
             .find(|(r, _)| *r == resource)
             .map(|(_, desc)| desc.size)
             .expect("declared")
     };
+    let size = |resource| size_in(small, resource);
     assert_eq!(
         size(Tonemapped),
         (1928, 1207),
@@ -415,9 +418,14 @@ fn a_scaled_frame_renders_the_scene_small_and_filters_at_the_output_size() {
         GBufferAlbedo,
         CloudColor,
     ] {
-        assert_eq!(size(scene), (964, 604), "{scene:?}");
+        assert_eq!(size(scene), small, "{scene:?}");
+        assert_eq!(size_in(output, scene), small, "{scene:?} under a mean");
     }
     assert_eq!(size(Bloom), (482, 302));
+    // A mean has the output's pixels, and so has what is made of it.
+    assert_eq!(size_in(output, Smoothed), output);
+    assert_eq!(size_in(output, Bloom), (964, 603));
+    assert_eq!(size_in(output, Ambient), (482, 302));
 }
 
 #[test]

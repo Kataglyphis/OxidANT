@@ -169,6 +169,21 @@ impl StudioApp {
         }
     }
 
+    /// Grades the picture with the `.cube` file at `path`; one that does not load grades nothing, and the log says why.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn load_color_table(&mut self, path: &std::path::Path) -> bool {
+        match kataglyphis_assets::color_lut::ColorLut::load(path) {
+            Ok(table) => {
+                self.renderer.set_color_table(&self.gpu, Some(&table));
+                true
+            }
+            Err(error) => {
+                log::warn!("Showing the picture ungraded: {error:#}");
+                false
+            }
+        }
+    }
+
     /// Shows `faces` as the skybox from the next frame on; the browser's fetch lands here, the native folder too.
     /// Also lights the scene with the cube: reflections, diffuse ambient and the path tracer's misses, as C++ does.
     pub fn set_skybox_faces(&mut self, faces: &crate::asset::skybox::CubemapFaces) {
@@ -233,7 +248,13 @@ impl StudioApp {
         }
         self.upload(&scene, meta);
         self.scene.credit = credit;
-        self.renderer.set_trace_source(Arc::new(scene));
+        self.trace_from(Arc::new(scene));
+    }
+
+    /// The scene the renderer keeps for what it builds from it later: the tracer's hierarchies, the sky visibility.
+    pub(super) fn trace_from(&mut self, scene: Arc<CpuScene>) {
+        self.renderer.set_sky_visibility_source(Arc::clone(&scene));
+        self.renderer.set_trace_source(scene);
     }
 
     /// The renderer takes `scene`; the camera starts at its framing, the idle spin and the wind over.

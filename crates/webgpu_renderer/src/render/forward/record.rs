@@ -31,7 +31,7 @@ impl ForwardRenderer {
             FramePass::OcclusionCull => self.encode_occlusion(gpu, encoder, view),
             FramePass::RayTrace | FramePass::PathTrace => self.encode_traced(gpu, encoder, view),
             FramePass::TraceResolve => self.encode_trace_resolve(gpu, encoder),
-            FramePass::Histogram => self.encode_histogram(encoder, view),
+            FramePass::Histogram => self.encode_histogram(encoder),
             FramePass::ExposureReduce => self.encode_exposure_reduce(encoder),
             FramePass::CloudNoise => self.encode_cloud_noise(encoder),
             FramePass::Clouds => self.encode_clouds(gpu, encoder, view),

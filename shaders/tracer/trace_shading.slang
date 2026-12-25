@@ -13,7 +13,7 @@ import punctual_light;
 import scene_depth;
 import sky_model;
 import sky_view;
-import surface_lighting;
+import sky_visibility;
 import trace_constants;
 import volumetric_clouds;
 
@@ -23,7 +23,7 @@ static const uint TRACE_GROUP_SIZE = 8;
 // render::tracer::modes::TraceFrameUniforms; `size` stays first, as trace_resolve.slang reads only it.
 struct TraceFrame
 {
-    uint4 size;              // width, height, the path tracer's bounce cap, unused
+    uint4 size;              // width, height, the path tracer's bounce cap, 1 + the samples of the views before when a denoiser follows, else 0
     float4x4 inv_view_proj;  // clip to world: the raster camera's, the viewport's lens shift included
     float4 light_dir;        // towards the sun, unit; w: the sky's sun-disk intensity
     float4 light_radiance;   // colour times intensity; w: the sky's light, the raster's ambient strength times its environment's
@@ -32,9 +32,10 @@ struct TraceFrame
     uint4 lights;            // punctual light count, 1 when an environment is bound, the prefiltered map's top mip, sky.slang's mode
     float4 sky_turn;         // x: the photo sky's yaw about up, which turns its cube and its baked light; y: the sun's angular radius as a tangent, 0 for a hard sun
     float4 sky_ground;       // rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground
-    float4 cloud_shadow_gate; // x: 1 while the clouds shadow the sun, so the map holds this frame's bake
+    float4 cloud_shadow_gate; // x: 1 while the clouds shadow the sun, so the map holds this frame's bake; y, z: the path tracer's lens radius, 0 for a pinhole, and its focus distance
     CloudParams cloud_params; // the clouds as the raster's CloudFrame packs them
     FogParams fog;
+    SkyVisibilityGrid seen;  // the raster's sky visibility, which only the ray-traced mode's ambient light reads
 };
 
 // One dispatch's pixels and samples, bound at a dynamic offset: render::tracer::modes::TraceDispatch.
@@ -63,6 +64,8 @@ struct TraceTile
 [vk::binding(7, 2)] Texture2D<float4> tracerSkyView;
 // The share of the sun's light that reaches the fog, as the raster's passes read it; the path tracer traces it instead.
 [vk::binding(8, 2)] Texture3D<float4> tracerFogVolume;
+// The scene's sky visibility, or a texel while traceFrame.seen holds no grid.
+[vk::binding(9, 2)] Texture3D<float4> tracerSkyVisibility;
 
 // The pixel this thread shades, or false past the dispatch's rect.
 bool tile_pixel(uint2 thread, out uint2 pixel)
@@ -114,6 +117,7 @@ TracedSurface shade_hit(TraceRay ray, TraceHit hit)
     o.albedo = m.base_color.rgb * base.rgb * s.color.rgb;
     o.emissive = m.emissive * emission.rgb;
     o.metallic = material_metallic(m.metallic, mr.b);
+    o.dielectric = m.dielectric;
     o.roughness = material_roughness(m.roughness, mr.g);
     o.occlusion = material_occlusion(m.occlusion_strength, occlusion.r);
     o.unlit = (m.flags & MATERIAL_UNLIT) != 0u;
@@ -170,12 +174,22 @@ struct TracerFogVolume : IFogVolume
     }
 };
 
+struct TracerSkyVisibility : ISkyVisibility
+{
+    float4 texel(float3 place)
+    {
+        return tracerSkyVisibility.SampleLevel(tracerIblSampler, place, 0.0);
+    }
+};
+
 // The raster's ambient term, which only the clouds dim, as in every C++ mode: the baked IBL with an environment, else the analytic sky.
 float3 traced_ambient(TracedSurface s, float3 v, float2 energy)
 {
     TracerAmbientMaps maps;
+    TracerSkyVisibility volume;
+    SkySeen seen = sky_seen(volume, traceFrame.seen, s.position, s.normal, v, s.roughness);
     float3 ambient = sky_ambient(maps, traceFrame.lights.y != 0u, traceFrame.sky_turn.x, traceFrame.sky_ground.rgb, s.normal, v,
-        s.albedo, s.metallic, s.roughness, surface_f0(s.albedo, s.metallic), energy);
+        s.albedo, s.metallic, s.roughness, hit_reflectance(s), energy, seen);
     float clouds = 1.0;
     if (traceFrame.cloud_shadow_gate.x >= 0.5)
     {

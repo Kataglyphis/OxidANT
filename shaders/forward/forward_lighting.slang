@@ -9,6 +9,7 @@ import light_tiles;
 import limits;
 import punctual_light;
 import punctual_shadow;
+import sky_visibility;
 __exported import surface_lighting;
 import volumetric_clouds;
 
@@ -18,6 +19,7 @@ struct IblParams
 {
     float4 enabled_maxmip_intensity; // x: 1 with a baked environment, y: its top prefiltered mip, z: intensity, w: its yaw about up
     float4 ground; // rgb: the sunlit ground's radiance under a photo sky, times the intensity, 0 where the bake holds a ground
+    SkyVisibilityGrid seen;
 };
 
 [vk::binding(0, 1)] ConstantBuffer<IblParams> iblParams;
@@ -25,8 +27,10 @@ struct IblParams
 [vk::binding(2, 1)] TextureCube<float4> prefilteredMap;
 [vk::binding(3, 1)] Texture2D<float4> brdfLut;
 [vk::binding(4, 1)] SamplerState iblSampler;
+// The scene's sky visibility, or a texel while iblParams.seen holds no grid.
+[vk::binding(5, 1)] Texture3D<float4> skyVisibility;
 
-// SSAO's half-size occlusion of this frame's depth and its surfaces' nearness, which only the ambient and IBL light take.
+// ssao.slang's half-size target: the occlusion only the ambient and IBL light take, its nearness, the sun past contact shadows.
 [vk::binding(1, 2)] Texture2D<float4> ambientOcclusionTex;
 // The share of the sun's light that reaches the fog, as fog_volume.slang fills it; a 1x1x1 stand-in while its reach is 0.
 [vk::binding(3, 2)] Texture3D<float4> fogVolume;
@@ -85,7 +89,7 @@ struct ForwardTileGrid : ITileLightGrid
 };
 
 float3 punctual_lighting(float3 worldPos, float3 n, float3 v, float3 albedo,
-    float metallic, float roughness, float3 f0, float2 energy, float4 fragCoord)
+    float metallic, float roughness, float4 reflectance, float2 energy, float4 fragCoord)
 {
     float3 total = float3(0.0);
     uint shadowCubes = uint(frame.shadow_params.w);
@@ -109,7 +113,7 @@ float3 punctual_lighting(float3 worldPos, float3 n, float3 v, float3 albedo,
             FaceTaps taps = { shadow.slot };
             visibility = punctual_shadow_visibility(taps, shadow, light.position, worldPos, n, incidence.l, float(width));
         }
-        total += brdf_direct(n, v, incidence.l, albedo, metallic, roughness, f0,
+        total += brdf_direct(n, v, incidence.l, albedo, metallic, roughness, reflectance,
             light.radiance * incidence.attenuation * visibility, energy);
     }
     return total;
@@ -134,6 +138,14 @@ struct ForwardAmbientMaps : IAmbientMaps
 }
 
 // This pass's occlusion target behind gtao.slang's upsample.
+struct ForwardSkyVisibility : ISkyVisibility
+{
+    float4 texel(float3 place)
+    {
+        return skyVisibility.SampleLevel(iblSampler, place, 0.0);
+    }
+};
+
 struct ForwardOcclusionTexels : IGtaoTexels
 {
     float2 occlusion(int2 texel)
@@ -141,6 +153,25 @@ struct ForwardOcclusionTexels : IGtaoTexels
         return ambientOcclusionTex.Load(int3(texel, 0)).xy;
     }
 };
+
+struct ForwardContactTexels : IGtaoTexels
+{
+    float2 occlusion(int2 texel)
+    {
+        return ambientOcclusionTex.Load(int3(texel, 0)).zy;
+    }
+};
+
+// The sun's share contact shadows let through at the fragment, as frame_occlusion brings it up; 1 without them.
+float frame_contact(float4 fragCoord, bool blended)
+{
+    if (blended || frame.ambient_occlusion.z <= 0.0) return 1.0;
+    uint w, h;
+    ambientOcclusionTex.GetDimensions(w, h);
+    ForwardContactTexels texels;
+    float nearness = gtao_nearness(fragCoord.z, frame.ambient_occlusion.y);
+    return gtao_upsample(texels, int2(fragCoord.xy), int2(int(w), int(h)), nearness);
+}
 
 // SSAO at the fragment, brought up from half size on its own surface; 1 while SSAO is off or for a BLEND surface.
 float frame_occlusion(float4 fragCoord, bool blended)
@@ -155,11 +186,14 @@ float frame_occlusion(float4 fragCoord, bool blended)
 }
 
 // The ambient term from the baked environment, or from the analytic sky and the surface's energy without one.
-float3 ibl_ambient(SurfacePoint s, float3 v, float3 f0, float2 surfaceEnergy, float screenOcclusion)
+float3 ibl_ambient(SurfacePoint s, float3 v, float4 reflectance, float2 surfaceEnergy, float screenOcclusion)
 {
     ForwardAmbientMaps maps;
+    ForwardSkyVisibility volume;
+    SkySeen seen = sky_seen(volume, iblParams.seen, s.position, s.n, v, s.roughness);
     float3 ambient = sky_ambient(maps, iblParams.enabled_maxmip_intensity.x > 0.5, iblParams.enabled_maxmip_intensity.w,
-        iblParams.ground.rgb, s.n, v, s.albedo, s.metallic, s.roughness, f0, surfaceEnergy);
+        iblParams.ground.rgb, s.n, v, s.albedo, s.metallic, s.roughness, reflectance, surfaceEnergy,
+        seen);
     return frame.light_dir_ambient.w * s.occlusion * screenOcclusion * frame_cloud_ambient(s.position, s.n) * ambient;
 }
 
@@ -169,18 +203,22 @@ float3 shade_surface(SurfacePoint s, float4 fragCoord, bool blended)
     float3 v = normalize(frame.camera_position.xyz - s.position);
     float3 l = normalize(frame.light_dir_ambient.xyz);
 
-    float3 f0 = surface_f0(s.albedo, s.metallic);
+    float4 reflectance = surface_reflectance(s.albedo, s.metallic, s.dielectric);
     float3 radiance = frame.light_color_intensity.rgb * frame.light_color_intensity.w;
     float nDotL = max(dot(s.n, l), 0.0);
     // The fit once per fragment, not once per light: the sun, every punctual light and the analytic ambient share it.
     float2 energy = ggx_energy(dot(s.n, v), s.roughness);
 
-    float3 directLight = brdf_direct(s.n, v, l, s.albedo, s.metallic, s.roughness, f0, radiance, energy);
+    float3 directLight = brdf_direct(s.n, v, l, s.albedo, s.metallic, s.roughness, reflectance, radiance, energy);
     // Per fragment: a per-vertex depth interpolates too far inside big triangles, picking coarse cascades.
-    float visibility = shadow_visibility(s.position, s.n, nDotL) * frame_cloud_transmittance(s.position, l);
+    float mapped = shadow_visibility(s.position, s.n, nDotL);
+    // The maps and the depth find the same casters, so the darker one counts.
+    float shadowed = min(mapped, frame_contact(fragCoord, blended));
+    float visibility = shadowed * frame_cloud_transmittance(s.position, l);
 
-    float3 punctual = punctual_lighting(s.position, s.n, v, s.albedo, s.metallic, s.roughness, f0, energy, fragCoord);
-    float3 ambient = ibl_ambient(s, v, f0, energy, frame_occlusion(fragCoord, blended));
+    float3 punctual =
+        punctual_lighting(s.position, s.n, v, s.albedo, s.metallic, s.roughness, reflectance, energy, fragCoord);
+    float3 ambient = ibl_ambient(s, v, reflectance, energy, frame_occlusion(fragCoord, blended));
     return surface_lighting(directLight, visibility, frame.shadow_params.z, punctual, ambient, s.emissive);
 }
 
@@ -196,5 +234,5 @@ struct FrameFogVolume : IFogVolume
 float3 through_fog(float3 color, float3 worldPos)
 {
     FrameFogVolume volume;
-    return fogged(volume, fog_unpack(frame.fog), color, worldPos);
+    return seen_at(volume, fog_unpack(frame.fog), color, worldPos);
 }

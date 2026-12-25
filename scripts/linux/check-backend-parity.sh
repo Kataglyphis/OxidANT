@@ -35,5 +35,6 @@ if detect_on dnnl; then
 else
   grep -q 'ProviderUnavailable: DnnlExecutionProvider' "$work/dnnl.log" \
     || { echo 'DNNL failed without ProviderUnavailable' >&2; exit 1; }
+  [ "$(uname -m)" != x86_64 ] || { echo 'DNNL is unavailable on x86_64, where the image ships libdnnl.so.3' >&2; exit 1; }
   echo 'DNNL is ProviderUnavailable here'
 fi

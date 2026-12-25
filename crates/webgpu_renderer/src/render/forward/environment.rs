@@ -4,6 +4,7 @@ use glam::Vec3;
 use wgpu::util::DeviceExt as _;
 
 use super::computed_sky::ComputedSky;
+use super::sky_visibility::SkyVisibilityGrid;
 use super::ForwardRenderer;
 use crate::context::GpuContext;
 use crate::render::bind_layout;
@@ -17,6 +18,7 @@ pub(super) struct IblUniforms {
     enabled_maxmip_intensity: [f32; 4],
     // rgb: `ForwardRenderer::sky_ground` times the intensity
     ground: [f32; 4],
+    seen: SkyVisibilityGrid,
 }
 
 impl IblUniforms {
@@ -24,6 +26,7 @@ impl IblUniforms {
         Self {
             enabled_maxmip_intensity: [0.0, 0.0, 1.0, 0.0],
             ground: [0.0; 4],
+            seen: SkyVisibilityGrid::default(),
         }
     }
 
@@ -31,6 +34,7 @@ impl IblUniforms {
         Self {
             enabled_maxmip_intensity: [1.0, max_mip, intensity, sky_yaw],
             ground: (ground * intensity).extend(0.0).to_array(),
+            seen: SkyVisibilityGrid::default(),
         }
     }
 }
@@ -53,7 +57,7 @@ pub(super) struct IblBinding {
 }
 
 impl IblBinding {
-    pub(super) fn new(device: &wgpu::Device) -> Self {
+    pub(super) fn new(device: &wgpu::Device, sky_visibility: &wgpu::TextureView) -> Self {
         let layout = create_ibl_bind_group_layout(device);
         let fallback = IblFallback::new(device);
         let uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -69,6 +73,7 @@ impl IblBinding {
                 &fallback.irradiance,
                 &fallback.prefiltered,
                 &fallback.brdf_lut,
+                sky_visibility,
             ),
             &fallback.sampler,
         );
@@ -114,7 +119,12 @@ impl ForwardRenderer {
             &gpu.device,
             &ibl.layout,
             &ibl.uniform_buffer,
-            (irradiance, prefiltered, brdf_lut),
+            (
+                irradiance,
+                prefiltered,
+                brdf_lut,
+                &self.sky_visibility_grid.view,
+            ),
             &ibl.fallback.sampler,
         );
         self.ibl.bind_group = bind_group;
@@ -124,7 +134,7 @@ impl ForwardRenderer {
 
     /// The IBL uniforms for the bound environment; per frame, since `ibl_intensity` and the Sun's azimuth are live knobs.
     pub(super) fn write_ibl_uniforms(&self, gpu: &GpuContext) {
-        let uniforms = match self.environment() {
+        let mut uniforms = match self.environment() {
             Some(environment) => IblUniforms::enabled(
                 environment.max_prefiltered_mip(),
                 self.ibl_intensity,
@@ -133,6 +143,7 @@ impl ForwardRenderer {
             ),
             None => IblUniforms::disabled(),
         };
+        uniforms.seen = self.sky_visibility_uniforms();
         gpu.queue
             .write_buffer(&self.ibl.uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
     }
@@ -160,6 +171,7 @@ fn create_ibl_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout 
                 wgpu::ShaderStages::FRAGMENT,
                 wgpu::SamplerBindingType::Filtering,
             ),
+            texture(5, wgpu::TextureViewDimension::D3),
         ],
     })
 }
@@ -168,7 +180,8 @@ fn create_ibl_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     uniforms: &wgpu::Buffer,
-    (irradiance, prefiltered, brdf_lut): (
+    (irradiance, prefiltered, brdf_lut, sky_visibility): (
+        &wgpu::TextureView,
         &wgpu::TextureView,
         &wgpu::TextureView,
         &wgpu::TextureView,
@@ -199,6 +212,10 @@ fn create_ibl_bind_group(
                 binding: 4,
                 resource: wgpu::BindingResource::Sampler(sampler),
             },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: wgpu::BindingResource::TextureView(sky_visibility),
+            },
         ],
     })
 }
@@ -213,7 +230,8 @@ mod wgsl_layout {
         assert_matches_wgsl(
             &pod_layout!(IblUniforms {
                 enabled_maxmip_intensity,
-                ground
+                ground,
+                seen
             }),
             &wgsl("forward.wgsl"),
             "IblParams_std140_0",

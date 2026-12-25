@@ -15,7 +15,7 @@ struct Kernel {
     slang: &'static str,
 }
 
-const KERNELS: [Kernel; 29] = [
+const KERNELS: [Kernel; 36] = [
     Kernel {
         module: "brdf",
         vectors: include_str!("../../../shaders/tests/vectors/brdf.json"),
@@ -189,6 +189,48 @@ const KERNELS: [Kernel; 29] = [
         vectors: include_str!("../../../shaders/tests/vectors/fog.json"),
         wgsl: include_str!("shaders/fog_test.wgsl"),
         slang: include_str!("../../../shaders/common/fog.slang"),
+    },
+    Kernel {
+        module: "specular_aa",
+        vectors: include_str!("../../../shaders/tests/vectors/specular_aa.json"),
+        wgsl: include_str!("shaders/specular_aa_test.wgsl"),
+        slang: include_str!("../../../shaders/common/specular_aa.slang"),
+    },
+    Kernel {
+        module: "contact_shadow",
+        vectors: include_str!("../../../shaders/tests/vectors/contact_shadow.json"),
+        wgsl: include_str!("shaders/contact_shadow_test.wgsl"),
+        slang: include_str!("../../../shaders/common/contact_shadow.slang"),
+    },
+    Kernel {
+        module: "thin_lens",
+        vectors: include_str!("../../../shaders/tests/vectors/thin_lens.json"),
+        wgsl: include_str!("shaders/thin_lens_test.wgsl"),
+        slang: include_str!("../../../shaders/common/thin_lens.slang"),
+    },
+    Kernel {
+        module: "color_lut",
+        vectors: include_str!("../../../shaders/tests/vectors/color_lut.json"),
+        wgsl: include_str!("shaders/color_lut_test.wgsl"),
+        slang: include_str!("../../../shaders/common/color_lut.slang"),
+    },
+    Kernel {
+        module: "sky_visibility",
+        vectors: include_str!("../../../shaders/tests/vectors/sky_visibility.json"),
+        wgsl: include_str!("shaders/sky_visibility_test.wgsl"),
+        slang: include_str!("../../../shaders/common/sky_visibility.slang"),
+    },
+    Kernel {
+        module: "denoise",
+        vectors: include_str!("../../../shaders/tests/vectors/denoise.json"),
+        wgsl: include_str!("shaders/denoise_test.wgsl"),
+        slang: include_str!("../../../shaders/common/denoise.slang"),
+    },
+    Kernel {
+        module: "hdr_display",
+        vectors: include_str!("../../../shaders/tests/vectors/hdr_display.json"),
+        wgsl: include_str!("shaders/hdr_display_test.wgsl"),
+        slang: include_str!("../../../shaders/common/hdr_display.slang"),
     },
 ];
 
@@ -559,6 +601,41 @@ fn fog_kernel_meets_its_vectors() {
     check(&KERNELS[28]);
 }
 
+#[test]
+fn specular_aa_kernel_meets_its_vectors() {
+    check(&KERNELS[29]);
+}
+
+#[test]
+fn contact_shadow_kernel_meets_its_vectors() {
+    check(&KERNELS[30]);
+}
+
+#[test]
+fn thin_lens_kernel_meets_its_vectors() {
+    check(&KERNELS[31]);
+}
+
+#[test]
+fn color_lut_kernel_meets_its_vectors() {
+    check(&KERNELS[32]);
+}
+
+#[test]
+fn sky_visibility_kernel_meets_its_vectors() {
+    check(&KERNELS[33]);
+}
+
+#[test]
+fn denoise_kernel_meets_its_vectors() {
+    check(&KERNELS[34]);
+}
+
+#[test]
+fn hdr_display_kernel_meets_its_vectors() {
+    check(&KERNELS[35]);
+}
+
 /// The names of the functions `slang` defines at file scope, overloads once.
 fn defined_functions(slang: &str) -> BTreeSet<String> {
     slang
@@ -600,4 +677,16 @@ fn every_public_function_has_vectors() {
             kernel.module
         );
     }
+}
+
+/// The loader fills a material without the extensions with the value the shaders name.
+#[test]
+fn a_plain_dielectric_is_the_shaders() {
+    let [r, g, b, a] = kataglyphis_assets::scene::PLAIN_DIELECTRIC;
+    let line = format!("static const float4 PLAIN_DIELECTRIC = float4({r}, {g}, {b}, {a:.1});");
+    let slang = include_str!("../../../shaders/common/surface_lighting.slang");
+    assert!(
+        slang.contains(&line),
+        "surface_lighting.slang has no `{line}`"
+    );
 }

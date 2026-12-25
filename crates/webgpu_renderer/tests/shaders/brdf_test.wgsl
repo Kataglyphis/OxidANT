@@ -108,24 +108,25 @@ fn geometry_smith_k_0( n_dot_v_0 : f32,  n_dot_l_0 : f32,  k_0 : f32) -> f32
     return n_dot_v_0 / max(n_dot_v_0 * _S4 + k_0, 9.99999997475242708e-07f) * (n_dot_l_0 / max(n_dot_l_0 * _S4 + k_0, 9.99999997475242708e-07f));
 }
 
-fn fresnel_schlick_0( cos_theta_0 : f32,  f0_0 : vec3<f32>) -> vec3<f32>
+fn fresnel_schlick_0( cos_theta_0 : f32,  reflectance_0 : vec4<f32>) -> vec3<f32>
 {
-    return f0_0 + (vec3<f32>(1.0f) - f0_0) * vec3<f32>(pow(clamp(1.0f - cos_theta_0, 0.0f, 1.0f), 5.0f));
+    var _S5 : vec3<f32> = reflectance_0.xyz;
+    return _S5 + (vec3<f32>(reflectance_0.w) - _S5) * vec3<f32>(pow(clamp(1.0f - cos_theta_0, 0.0f, 1.0f), 5.0f));
 }
 
-fn ggx_single_scatter_0( n_dot_v_1 : f32,  n_dot_l_1 : f32,  n_dot_h_1 : f32,  h_dot_v_0 : f32,  roughness_3 : f32,  f0_1 : vec3<f32>,  k_1 : f32) -> vec3<f32>
+fn ggx_single_scatter_0( n_dot_v_1 : f32,  n_dot_l_1 : f32,  n_dot_h_1 : f32,  h_dot_v_0 : f32,  roughness_3 : f32,  reflectance_1 : vec4<f32>,  k_1 : f32) -> vec3<f32>
 {
-    return vec3<f32>((distribution_ggx_0(n_dot_h_1, roughness_3) * geometry_smith_k_0(n_dot_v_1, n_dot_l_1, k_1))) * fresnel_schlick_0(h_dot_v_0, f0_1) / vec3<f32>(max(4.0f * n_dot_v_1 * n_dot_l_1, 9.99999997475242708e-07f));
+    return vec3<f32>((distribution_ggx_0(n_dot_h_1, roughness_3) * geometry_smith_k_0(n_dot_v_1, n_dot_l_1, k_1))) * fresnel_schlick_0(h_dot_v_0, reflectance_1) / vec3<f32>(max(4.0f * n_dot_v_1 * n_dot_l_1, 9.99999997475242708e-07f));
 }
 
 fn ggx_energy_node_0( t_0 : vec2<f32>) -> vec2<f32>
 {
     var low_0 : vec2<f32> = vec2<f32>(pow(9.9999997473787516e-05f, 0.3333333432674408f), sqrt(0.045000001788139343f));
-    var _S5 : vec2<f32> = vec2<f32>(1.0f);
-    var c_0 : vec2<f32> = low_0 + clamp(t_0, vec2<f32>(0.0f), _S5) * (_S5 - low_0);
-    var _S6 : f32 = c_0.x;
-    var _S7 : f32 = c_0.y;
-    return vec2<f32>(_S6 * _S6 * _S6, _S7 * _S7);
+    var _S6 : vec2<f32> = vec2<f32>(1.0f);
+    var c_0 : vec2<f32> = low_0 + clamp(t_0, vec2<f32>(0.0f), _S6) * (_S6 - low_0);
+    var _S7 : f32 = c_0.x;
+    var _S8 : f32 = c_0.y;
+    return vec2<f32>(_S7 * _S7 * _S7, _S8 * _S8);
 }
 
 fn VectorOutputs_put_3( this_7 : ptr<function, VectorOutputs_0>,  value_2 : vec2<f32>)
@@ -151,14 +152,14 @@ fn ggx_energy_fit_0( t_1 : vec2<f32>) -> vec2<f32>
 {
     var x_2 : vec2<f32> = t_1 * vec2<f32>(11.0f) + vec2<f32>(1.0f);
     var cell_0 : vec2<f32> = clamp(floor(x_2), vec2<f32>(1.0f), vec2<f32>(11.0f));
-    var _S8 : f32 = cell_0.x;
-    var _S9 : vec4<f32> = ggx_energy_weights_0(x_2.x - _S8);
-    var _S10 : f32 = cell_0.y;
-    var _S11 : vec4<f32> = ggx_energy_weights_0(x_2.y - _S10);
-    var _S12 : i32 = i32(_S8 - 1.0f) * i32(14) + i32(_S10 - 1.0f);
-    var _S13 : vec2<f32> = vec2<f32>(0.0f);
+    var _S9 : f32 = cell_0.x;
+    var _S10 : vec4<f32> = ggx_energy_weights_0(x_2.x - _S9);
+    var _S11 : f32 = cell_0.y;
+    var _S12 : vec4<f32> = ggx_energy_weights_0(x_2.y - _S11);
+    var _S13 : i32 = i32(_S9 - 1.0f) * i32(14) + i32(_S11 - 1.0f);
+    var _S14 : vec2<f32> = vec2<f32>(0.0f);
     var i_0 : i32 = i32(0);
-    var e_0 : vec2<f32> = _S13;
+    var e_0 : vec2<f32> = _S14;
     loop
     {
         if((i_0 < i32(4)))
@@ -169,7 +170,7 @@ fn ggx_energy_fit_0( t_1 : vec2<f32>) -> vec2<f32>
             break;
         }
         var j_0 : i32 = i32(0);
-        var row_0 : vec2<f32> = _S13;
+        var row_0 : vec2<f32> = _S14;
         loop
         {
             if((j_0 < i32(4)))
@@ -179,11 +180,11 @@ fn ggx_energy_fit_0( t_1 : vec2<f32>) -> vec2<f32>
             {
                 break;
             }
-            var row_1 : vec2<f32> = row_0 + GGX_ENERGY_COEFFICIENTS_0[_S12 + i_0 * i32(14) + j_0] * vec2<f32>(_S11[j_0]);
+            var row_1 : vec2<f32> = row_0 + GGX_ENERGY_COEFFICIENTS_0[_S13 + i_0 * i32(14) + j_0] * vec2<f32>(_S12[j_0]);
             j_0 = j_0 + i32(1);
             row_0 = row_1;
         }
-        var e_1 : vec2<f32> = e_0 + row_0 * vec2<f32>(_S9[i_0]);
+        var e_1 : vec2<f32> = e_0 + row_0 * vec2<f32>(_S10[i_0]);
         i_0 = i_0 + i32(1);
         e_0 = e_1;
     }
@@ -195,46 +196,48 @@ fn ggx_energy_0( n_dot_v_3 : f32,  roughness_5 : f32) -> vec2<f32>
     return ggx_energy_fit_0(ggx_energy_coordinates_0(n_dot_v_3, roughness_5));
 }
 
-fn multiscatter_gain_0( energy_0 : vec2<f32>,  f0_2 : vec3<f32>) -> vec3<f32>
+fn multiscatter_gain_0( energy_0 : vec2<f32>,  reflectance_2 : vec4<f32>) -> vec3<f32>
 {
-    return vec3<f32>(1.0f) + f0_2 * vec3<f32>((1.0f / max(energy_0.x + energy_0.y, 0.0010000000474974513f) - 1.0f));
+    return vec3<f32>(1.0f) + reflectance_2.xyz * vec3<f32>((1.0f / max(energy_0.x + energy_0.y, 0.0010000000474974513f) - 1.0f));
 }
 
-fn specular_albedo_0( energy_1 : vec2<f32>,  f0_3 : vec3<f32>) -> vec3<f32>
+fn specular_albedo_0( energy_1 : vec2<f32>,  reflectance_3 : vec4<f32>) -> vec3<f32>
 {
-    return multiscatter_gain_0(energy_1, f0_3) * (f0_3 * vec3<f32>(energy_1.x) + vec3<f32>(energy_1.y));
+    return multiscatter_gain_0(energy_1, reflectance_3) * (reflectance_3.xyz * vec3<f32>(energy_1.x) + vec3<f32>((reflectance_3.w * energy_1.y)));
 }
 
-fn brdf_smith_k_0( n_0 : vec3<f32>,  v_0 : vec3<f32>,  l_0 : vec3<f32>,  albedo_1 : vec3<f32>,  metallic_0 : f32,  roughness_6 : f32,  f0_4 : vec3<f32>,  radiance_0 : vec3<f32>,  k_2 : f32,  energy_2 : vec2<f32>) -> vec3<f32>
+fn brdf_smith_k_0( n_0 : vec3<f32>,  v_0 : vec3<f32>,  l_0 : vec3<f32>,  albedo_1 : vec3<f32>,  metallic_0 : f32,  roughness_6 : f32,  reflectance_4 : vec4<f32>,  radiance_0 : vec3<f32>,  k_2 : f32,  energy_2 : vec2<f32>) -> vec3<f32>
 {
     var h_0 : vec3<f32> = normalize(l_0 + v_0);
-    var _S14 : f32 = max(dot(n_0, l_0), 0.0f);
-    return (saturate(vec3<f32>(1.0f) - specular_albedo_0(energy_2, f0_4)) * vec3<f32>((1.0f - metallic_0)) * lambert_diffuse_0(albedo_1) + multiscatter_gain_0(energy_2, f0_4) * ggx_single_scatter_0(max(dot(n_0, v_0), 9.9999997473787516e-05f), _S14, max(dot(n_0, h_0), 0.0f), max(dot(h_0, v_0), 0.0f), max(roughness_6, 0.045000001788139343f), f0_4, k_2)) * radiance_0 * vec3<f32>(_S14);
+    var _S15 : f32 = max(dot(n_0, l_0), 0.0f);
+    return (saturate(vec3<f32>(1.0f) - specular_albedo_0(energy_2, reflectance_4)) * vec3<f32>((1.0f - metallic_0)) * lambert_diffuse_0(albedo_1) + multiscatter_gain_0(energy_2, reflectance_4) * ggx_single_scatter_0(max(dot(n_0, v_0), 9.9999997473787516e-05f), _S15, max(dot(n_0, h_0), 0.0f), max(dot(h_0, v_0), 0.0f), max(roughness_6, 0.045000001788139343f), reflectance_4, k_2)) * radiance_0 * vec3<f32>(_S15);
 }
 
-fn brdf_direct_0( n_1 : vec3<f32>,  v_1 : vec3<f32>,  l_1 : vec3<f32>,  albedo_2 : vec3<f32>,  metallic_1 : f32,  roughness_7 : f32,  f0_5 : vec3<f32>,  radiance_1 : vec3<f32>,  energy_3 : vec2<f32>) -> vec3<f32>
+fn brdf_direct_0( n_1 : vec3<f32>,  v_1 : vec3<f32>,  l_1 : vec3<f32>,  albedo_2 : vec3<f32>,  metallic_1 : f32,  roughness_7 : f32,  reflectance_5 : vec4<f32>,  radiance_1 : vec3<f32>,  energy_3 : vec2<f32>) -> vec3<f32>
 {
-    return brdf_smith_k_0(n_1, v_1, l_1, albedo_2, metallic_1, roughness_7, f0_5, radiance_1, smith_k_analytic_0(roughness_7), energy_3);
+    return brdf_smith_k_0(n_1, v_1, l_1, albedo_2, metallic_1, roughness_7, reflectance_5, radiance_1, smith_k_analytic_0(roughness_7), energy_3);
 }
 
-fn brdf_sampled_0( n_2 : vec3<f32>,  v_2 : vec3<f32>,  l_2 : vec3<f32>,  albedo_3 : vec3<f32>,  metallic_2 : f32,  roughness_8 : f32,  f0_6 : vec3<f32>,  energy_4 : vec2<f32>) -> vec3<f32>
+fn brdf_sampled_0( n_2 : vec3<f32>,  v_2 : vec3<f32>,  l_2 : vec3<f32>,  albedo_3 : vec3<f32>,  metallic_2 : f32,  roughness_8 : f32,  reflectance_6 : vec4<f32>,  energy_4 : vec2<f32>) -> vec3<f32>
 {
-    return brdf_smith_k_0(n_2, v_2, l_2, albedo_3, metallic_2, roughness_8, f0_6, vec3<f32>(1.0f), smith_k_sampled_0(roughness_8), energy_4);
+    return brdf_smith_k_0(n_2, v_2, l_2, albedo_3, metallic_2, roughness_8, reflectance_6, vec3<f32>(1.0f), smith_k_sampled_0(roughness_8), energy_4);
 }
 
 @compute
 @workgroup_size(1, 1, 1)
 fn brdf_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
 {
-    var _S15 : u32 = tid_0.x;
-    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S15);
+    var _S16 : u32 = tid_0.x;
+    var inputs_1 : VectorInputs_0 = vector_inputs_0(_S16);
     var n_3 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var v_3 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var l_3 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var albedo_4 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var metallic_3 : f32 = VectorInputs_f32_0(&(inputs_1));
     var roughness_9 : f32 = VectorInputs_f32_0(&(inputs_1));
-    var f0_7 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    var f0_0 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
+    var _S17 : f32 = VectorInputs_f32_0(&(inputs_1));
+    var reflectance_7 : vec4<f32> = vec4<f32>(f0_0, _S17);
     var radiance_2 : vec3<f32> = VectorInputs_f32x3_0(&(inputs_1));
     var k_3 : f32 = VectorInputs_f32_0(&(inputs_1));
     var n_dot_h_2 : f32 = VectorInputs_f32_0(&(inputs_1));
@@ -243,23 +246,23 @@ fn brdf_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var cos_theta_1 : f32 = VectorInputs_f32_0(&(inputs_1));
     var t_2 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_1));
     var energy_5 : vec2<f32> = VectorInputs_f32x2_0(&(inputs_1));
-    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S15);
+    var outputs_1 : VectorOutputs_0 = vector_outputs_0(_S16);
     VectorOutputs_put_2(&(outputs_1), lambert_diffuse_0(albedo_4));
     VectorOutputs_put_1(&(outputs_1), distribution_ggx_0(n_dot_h_2, roughness_9));
     VectorOutputs_put_1(&(outputs_1), smith_k_analytic_0(roughness_9));
     VectorOutputs_put_1(&(outputs_1), smith_k_sampled_0(roughness_9));
     VectorOutputs_put_1(&(outputs_1), geometry_smith_k_0(n_dot_v_4, n_dot_l_2, k_3));
-    VectorOutputs_put_2(&(outputs_1), fresnel_schlick_0(cos_theta_1, f0_7));
-    VectorOutputs_put_2(&(outputs_1), ggx_single_scatter_0(n_dot_v_4, n_dot_l_2, n_dot_h_2, cos_theta_1, roughness_9, f0_7, k_3));
+    VectorOutputs_put_2(&(outputs_1), fresnel_schlick_0(cos_theta_1, reflectance_7));
+    VectorOutputs_put_2(&(outputs_1), ggx_single_scatter_0(n_dot_v_4, n_dot_l_2, n_dot_h_2, cos_theta_1, roughness_9, reflectance_7, k_3));
     VectorOutputs_put_3(&(outputs_1), ggx_energy_node_0(t_2));
     VectorOutputs_put_3(&(outputs_1), ggx_energy_coordinates_0(n_dot_v_4, roughness_9));
     VectorOutputs_put_3(&(outputs_1), ggx_energy_0(n_dot_v_4, roughness_9));
-    VectorOutputs_put_2(&(outputs_1), multiscatter_gain_0(energy_5, f0_7));
-    VectorOutputs_put_2(&(outputs_1), specular_albedo_0(energy_5, f0_7));
+    VectorOutputs_put_2(&(outputs_1), multiscatter_gain_0(energy_5, reflectance_7));
+    VectorOutputs_put_2(&(outputs_1), specular_albedo_0(energy_5, reflectance_7));
     var surface_0 : vec2<f32> = ggx_energy_0(dot(n_3, v_3), roughness_9);
-    VectorOutputs_put_2(&(outputs_1), brdf_smith_k_0(n_3, v_3, l_3, albedo_4, metallic_3, roughness_9, f0_7, radiance_2, k_3, surface_0));
-    VectorOutputs_put_2(&(outputs_1), brdf_direct_0(n_3, v_3, l_3, albedo_4, metallic_3, roughness_9, f0_7, radiance_2, surface_0));
-    VectorOutputs_put_2(&(outputs_1), brdf_sampled_0(n_3, v_3, l_3, albedo_4, metallic_3, roughness_9, f0_7, surface_0));
+    VectorOutputs_put_2(&(outputs_1), brdf_smith_k_0(n_3, v_3, l_3, albedo_4, metallic_3, roughness_9, reflectance_7, radiance_2, k_3, surface_0));
+    VectorOutputs_put_2(&(outputs_1), brdf_direct_0(n_3, v_3, l_3, albedo_4, metallic_3, roughness_9, reflectance_7, radiance_2, surface_0));
+    VectorOutputs_put_2(&(outputs_1), brdf_sampled_0(n_3, v_3, l_3, albedo_4, metallic_3, roughness_9, reflectance_7, surface_0));
     return;
 }
 

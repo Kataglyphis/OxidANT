@@ -52,7 +52,7 @@ proptest = "1.11"
 log = "0.4"
 env_logger = "0.11.10"
 anyhow = "1"
-jiff = "0.2"
+jiff = "1"
 tokio = "1"
 clap = { version = "4", features = ["derive"] }
 # The dispatch patch and Burn family must advance together; Renovate requires review of this pin.
@@ -67,7 +67,7 @@ gstreamer = "0.25"
 gstreamer-app = "0.25"
 gstreamer-video = "0.25"
 libloading = "0.9"
-sysinfo = "0.39"
+sysinfo = "0.40"
 flutter_rust_bridge = "=2.13.0"
 # Without chrono (RUSTSEC-2026-0543): the GPU sampler reads no WMI datetime.
 wmi = { version = "0.18", default-features = false }

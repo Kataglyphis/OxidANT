@@ -1,5 +1,8 @@
+import aces;
+import color_lut;
 import exposure;
 import fullscreen;
+import hdr_display;
 import tonemappers;
 
 // Rust/WebGPU tonemap: tonemap.wgsl is generated from this file; bindings match forward.rs's TonemapPass.
@@ -10,11 +13,22 @@ import tonemappers;
 // Premultiplied cloud colour and 1 - transmittance from cloud_march.slang; read only while params.z is set.
 [vk::binding(6, 0)] Texture2D<float4> cloudTex;
 
+// The loaded colour table, or a texel that nothing reads.
+[vk::binding(7, 0)] Texture3D<float4> colorLut;
+
+struct ToneTable : IColorLut
+{
+    float3 texel(int3 at)
+    {
+        return colorLut.Load(int4(at, 0)).rgb;
+    }
+};
+
 struct TonemapUniforms
 {
-    // x: bloom strength, y: unused (SSAO scales the lit ambient), z: 1 composites clouds, w: 1 encodes sRGB (web).
+    // x: bloom strength, y: how much the colour table grades, z: 1 composites clouds, w: 1 encodes sRGB (web).
     float4 params;
-    // x: the tonemapper, tonemappers.slang's TONEMAPPER_*; y: 1 dithers the encoded display.
+    // x: TONEMAPPER_*; y: 1 dithers; z: the table's colours a side, 0 without one; w: an HDR display's peak in paper whites as float bits, 0 for SDR.
     uint4 display;
 };
 [vk::binding(3, 0)] ConstantBuffer<TonemapUniforms> tonemapUniforms;
@@ -44,6 +58,12 @@ float4 fs_main(FullscreenVsOut In) : SV_Target
     float3 scene = min((cloud.rgb + hdr * transmittance) * exposure
                        + bloom * tonemapUniforms.params.x, float3(1e4));
     float3 mapped = apply_tonemapper(tonemapUniforms.display.x, scene);
+    ToneTable table;
+    mapped = graded(table, int(tonemapUniforms.display.z), tonemapUniforms.params.y, mapped);
+    float peak = asfloat(tonemapUniforms.display.w);
+    // Sixteen bits a channel show no bands, so nothing is dithered.
+    if (peak > 0.0)
+        return float4(linear_to_srgb(hdr_highlights(mapped, peak)), 1.0);
     uint2 pixel = uint2(In.svPosition.xy);
     bool dither = tonemapUniforms.display.y != 0u;
 

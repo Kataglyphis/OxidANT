@@ -231,6 +231,15 @@ impl SunAngles {
     }
 }
 
+/// Air that is alike everywhere: what a kilometre of it takes, and what an endless way through it sends back, by what
+/// scattered it.
+pub(super) struct Even {
+    pub takes: Vec3A,
+    pub molecules: Vec3A,
+    pub haze: Vec3A,
+    pub glow: Vec3A,
+}
+
 /// Rays from one height in every direction, and what each sends back of a light that comes evenly from all around.
 struct Around {
     rays: Vec<(f32, Path)>,
@@ -366,6 +375,21 @@ impl Air {
 
     fn skylight(&self, cosine: f32) -> Vec3A {
         Between::new(glow_column(cosine), GLOW_SIZE).of(&self.skylight)
+    }
+
+    /// The air at `level` under a Sun at `cosine` from the zenith there.
+    pub fn even(&self, level: &Level, cosine: f32) -> Even {
+        let amount = densities((level.radius - GROUND) as f32);
+        let takes = extinction(amount, self.haze);
+        let molecules = MOLECULES * amount.x / takes;
+        let haze = Vec3A::splat(HAZE_SCATTERS * self.haze * amount.y) / takes;
+        let sunlight = self.sunlight(level, cosine);
+        Even {
+            takes,
+            molecules: sunlight * molecules,
+            haze: sunlight * haze,
+            glow: self.glow(level, cosine) * (molecules + haze),
+        }
     }
 
     /// `ray` in `count` steps, the k-th up to (k / `count`)^`spacing` of its way: 1 is even, 2 is finest at the start.

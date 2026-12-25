@@ -617,6 +617,40 @@ fn a_double_sided_mask_card_shows_its_back_in_deferred() {
     );
 }
 
+/// A tinted, half-strength dielectric crosses the G-buffer: both paths shade it alike, and unlike the plain one.
+#[test]
+fn deferred_matches_forward_on_a_tinted_dielectric() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let mut scene = scene("cube.gltf");
+    let mut shade = |dielectric: [f32; 4]| {
+        for primitive in &mut scene.primitives {
+            primitive.material.metallic_factor = 0.0;
+            primitive.material.roughness_factor = 0.3;
+            primitive.material.dielectric = dielectric;
+        }
+        let p = measure(&gpu, &scene, &OrbitCamera::default(), |_, _| {});
+        assert_parity("a dielectric cube", &p);
+        let mut renderer = ForwardRenderer::new(&gpu, W, H);
+        renderer.upload_scene(&gpu, &scene);
+        frame(
+            &gpu,
+            &mut renderer,
+            RasterPath::Deferred,
+            &OrbitCamera::default(),
+        )
+    };
+    let plain = shade([0.04, 0.04, 0.04, 1.0]);
+    let tinted = shade([0.5, 0.1, 0.0, 0.5]);
+    let changed = pixels(&plain)
+        .iter()
+        .zip(pixels(&tinted))
+        .filter(|(a, b)| max_channel_diff(a, b) > 8)
+        .count();
+    assert!(changed > 500, "the tint changed only {changed} pixels");
+}
+
 /// An unlit material is exactly its base colour on the deferred path too, whatever the light does.
 #[test]
 fn an_unlit_material_ignores_the_light_in_deferred() {
@@ -888,11 +922,11 @@ fn each_path_holds_only_its_own_targets_and_deferred_clouds_alias_the_gbuffer() 
     };
     let forward = bytes_of(RasterPath::Forward);
     let deferred = bytes_of(RasterPath::Deferred);
-    // Bloom's pair 16 and SSAO's pair 8 bytes a half-size pixel, on either path.
-    let post = 24 * (w / 2) * (h / 2);
+    // Bloom's pair 16 and SSAO's pair 16 bytes a half-size pixel, on either path.
+    let post = 32 * (w / 2) * (h / 2);
     // MSAA HDR 32 and depth 16, HDR 8, depth 4, SSAO's prepass depth 4, spread 8, clouds 8 and FXAA's input 4.
     assert_eq!(forward, 84 * w * h + post);
-    // HDR 8, depth 4, the G-buffer 20 and FXAA's input 4; the clouds' 8 reuse the G-buffer normal's texture.
-    assert_eq!(deferred, 36 * w * h + post);
+    // HDR 8, depth 4, the G-buffer 24 and FXAA's input 4; the clouds' 8 reuse the G-buffer normal's texture.
+    assert_eq!(deferred, 40 * w * h + post);
     assert_eq!(bytes_of(RasterPath::Forward), forward);
 }

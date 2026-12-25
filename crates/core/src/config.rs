@@ -88,7 +88,8 @@ env_cached!(
 
 env_cached!(
     /// `KATAGLYPHIS_ORT_DEVICE`: `"cpu"` (default; `"auto"` on Android, so XNNPACK, then the CPU, then tract) |
-    /// `"auto"` | `"cuda"` | `"migraphx"` (Linux) | `"directml"` (Windows) | `"xnnpack"`.
+    /// `"auto"` | `"cuda"` | `"migraphx"` (Linux) | `"directml"` (Windows) | `"xnnpack"` | `"spacemit"` (riscv64);
+    /// `"cuda:1"` and `"directml:1"` name a further card.
     ref fn ort_device -> String, || {
         std::env::var("KATAGLYPHIS_ORT_DEVICE")
             .unwrap_or_else(|_| if cfg!(target_os = "android") { "auto" } else { "cpu" }.to_string())

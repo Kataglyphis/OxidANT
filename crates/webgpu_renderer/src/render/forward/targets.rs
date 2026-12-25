@@ -2,7 +2,7 @@
 //! MSAA depth to single-sample: the nearest sample as the depth, and the farthest with its share for the cloud march.
 
 use super::frame_graph::{self, CloudShape, FrameConfig, FramePass, FramePlan};
-use super::readback::{read_texture, TextureRegion};
+use super::readback::{read_rgba16f, read_texture, TextureRegion};
 use super::{ForwardRenderer, DEPTH_FORMAT};
 use crate::context::GpuContext;
 use crate::render::bind_layout;
@@ -47,6 +47,12 @@ impl RenderTargets {
     pub(super) fn picture(&self) -> &wgpu::TextureView {
         self.get(Resource::Smoothed)
             .unwrap_or_else(|| self.view(Resource::HdrColor))
+    }
+
+    /// [`Self::picture`]'s texture; an error before the first frame.
+    pub(super) fn picture_texture(&self) -> anyhow::Result<&wgpu::Texture> {
+        self.texture(Resource::Smoothed)
+            .or_else(|_| self.texture(Resource::HdrColor))
     }
 
     /// The last frame's `resource` texture, for the readbacks.
@@ -147,7 +153,7 @@ impl ForwardRenderer {
             }),
             fog: self.fog_is_shadowed(),
             bloom: self.bloom_strength > 0.0,
-            ssao: self.ssao_strength > 0.0,
+            ssao: self.ssao_strength > 0.0 || self.contact_reach() > 0.0,
             histogram: self.auto_exposure,
             occlusion: !traced && culls && !self.primitives.is_empty(),
             temporal: self.temporal_runs(),
@@ -182,21 +188,7 @@ impl ForwardRenderer {
     /// Stalls on a readback, so tests and diagnostics only.
     #[doc(hidden)]
     pub fn read_hdr_target(&self, gpu: &GpuContext) -> anyhow::Result<Vec<u16>> {
-        let (width, height) = self.targets.size;
-        let bytes = read_texture(
-            gpu,
-            self.targets
-                .texture(Resource::Smoothed)
-                .or_else(|_| self.targets.texture(Resource::HdrColor))?,
-            &TextureRegion {
-                aspect: wgpu::TextureAspect::All,
-                width,
-                height,
-                layers: 1,
-                texel_bytes: 8,
-            },
-        )?;
-        Ok(bytemuck::pod_collect_to_vec(&bytes))
+        read_rgba16f(gpu, self.targets.picture_texture()?)
     }
 
     /// The last frame's picture before exposure and tonemap, its size and three floats a pixel, for an `.hdr` file.
@@ -209,7 +201,8 @@ impl ForwardRenderer {
             .iter()
             .flat_map(|&[r, g, b, _]| [r, g, b].map(half_to_f32))
             .collect();
-        Ok((self.targets.size, rgb))
+        let picture = self.targets.picture_texture()?;
+        Ok(((picture.width(), picture.height()), rgb))
     }
 
     /// The last frame's single-sample depth, row-major: what SSAO, the cullers and the clouds read.

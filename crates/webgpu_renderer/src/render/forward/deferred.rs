@@ -17,18 +17,20 @@ use kataglyphis_render_core::lens::FAR_DEPTH;
 // Moved to kataglyphis_render_core, which the C++ engine links without wgpu.
 pub use kataglyphis_render_core::raster_path::RasterPath;
 
-/// `fs_gbuffer`'s targets in order: normal and metallic, albedo and occlusion, roughness and emissive.
-pub(super) const GBUFFER_FORMATS: [wgpu::TextureFormat; 3] = [
+/// `fs_gbuffer`'s targets in order: normal and metallic, albedo and occlusion, roughness and emissive, dielectric.
+pub(super) const GBUFFER_FORMATS: [wgpu::TextureFormat; 4] = [
     wgpu::TextureFormat::Rgba16Float,
     wgpu::TextureFormat::Rgba8UnormSrgb,
     wgpu::TextureFormat::Rgba16Float,
+    wgpu::TextureFormat::Rgba8Unorm,
 ];
 
 /// The G-buffer targets in `GBUFFER_FORMATS` order.
-const GBUFFER: [Resource; 3] = [
+const GBUFFER: [Resource; 4] = [
     Resource::GBufferNormal,
     Resource::GBufferAlbedo,
     Resource::GBufferMaterial,
+    Resource::GBufferDielectric,
 ];
 
 /// Group 0 binding 18 of the lighting pass, mirroring `DeferredUniforms` in forward.slang.
@@ -69,7 +71,7 @@ pub(super) struct DeferredResources {
 /// The pool's G-buffer views and the lighting pass's group 0 over them.
 struct GBufferTargets {
     /// Compared by identity with the pool's, so a moved target rebuilds the group.
-    views: [wgpu::TextureView; 3],
+    views: [wgpu::TextureView; 4],
     /// The depth target `bind_group` reads, compared by identity so a resize rebuilds both.
     depth: wgpu::TextureView,
     bind_group: wgpu::BindGroup,
@@ -88,7 +90,7 @@ impl GBufferTargets {
     fn new(
         device: &wgpu::Device,
         inputs: &LightingInputs<'_>,
-        views: [wgpu::TextureView; 3],
+        views: [wgpu::TextureView; 4],
     ) -> Self {
         let bind_group = lighting_bind_group(device, inputs, &views);
         Self {
@@ -99,7 +101,7 @@ impl GBufferTargets {
     }
 
     /// Cleared, then stored for the lighting pass; uncovered texels stay cleared and are never read.
-    fn color_attachments(&self) -> [Option<wgpu::RenderPassColorAttachment<'_>>; 3] {
+    fn color_attachments(&self) -> [Option<wgpu::RenderPassColorAttachment<'_>>; 4] {
         self.views.each_ref().map(|view| {
             Some(wgpu::RenderPassColorAttachment {
                 view,
@@ -303,7 +305,7 @@ impl ForwardRenderer {
 fn lighting_bind_group(
     device: &wgpu::Device,
     inputs: &LightingInputs<'_>,
-    views: &[wgpu::TextureView; 3],
+    views: &[wgpu::TextureView; 4],
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("deferred_lighting_bind_group"),
@@ -322,6 +324,7 @@ fn lighting_bind_group(
                 binding: 18,
                 resource: inputs.uniforms.as_entire_binding(),
             },
+            texture_entry(19, &views[3]),
         ],
     })
 }
@@ -359,7 +362,7 @@ fn create_deferred_pipeline_set(
     )
 }
 
-/// Bindings 1-2 are the shadow map as the forward group 0 has them, 14-17 the G-buffer and its depth.
+/// Bindings 1-2 are the shadow map as the forward group 0 has them, 14-17 and 19 the G-buffer and its depth.
 fn create_lighting_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let fragment = wgpu::ShaderStages::FRAGMENT;
     let depth = |binding: u32, dimension: wgpu::TextureViewDimension| {
@@ -376,6 +379,7 @@ fn create_lighting_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLa
             bind_layout::texture_2d(16, fragment, false),
             depth(17, wgpu::TextureViewDimension::D2),
             bind_layout::uniform(18, fragment),
+            bind_layout::texture_2d(19, fragment, false),
         ],
     })
 }
@@ -433,7 +437,7 @@ mod tests {
     #[test]
     fn the_gbuffer_fits_webgpus_colour_bytes_per_sample() {
         let limit = wgpu::Limits::downlevel_webgl2_defaults().max_color_attachment_bytes_per_sample;
-        assert_eq!(bytes_per_sample(&GBUFFER_FORMATS), 24);
+        assert_eq!(bytes_per_sample(&GBUFFER_FORMATS), 32);
         assert!(bytes_per_sample(&GBUFFER_FORMATS) <= limit, "limit {limit}");
         // Storing positions instead of rebuilding them from depth would not fit.
         let positions = [

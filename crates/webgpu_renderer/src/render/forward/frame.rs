@@ -33,7 +33,8 @@ struct FrameUniforms {
     shadow_view_dir: [f32; 4],
     /// xyz: per cascade; w: the tangent of the sun's angular radius, 0 for a hard sun.
     shadow_bias_scale: [f32; 4],
-    /// x: SSAO strength, 0 on a frame without it; y: the depth of a point infinitely far away.
+    /// x: SSAO strength, 0 on a frame without it; y: the depth of a point infinitely far away; z: 1 with
+    /// contact shadows; w: the textures' level bias.
     ambient_occlusion: [f32; 4],
     /// x: 1 while the clouds shadow the sun, so binding 2 holds this frame's bake.
     cloud_shadow_gate: [f32; 4],
@@ -181,6 +182,7 @@ impl ForwardRenderer {
         self.sync_shadow_map(&gpu.device);
         self.update_computed_sky(gpu);
         self.apply_model_transform(gpu);
+        self.update_sky_visibility(gpu);
         // Before the plan: whether the noise still has to be filled decides its row.
         self.ensure_cloud_march(gpu);
         self.ensure_fog_volume(gpu);
@@ -229,12 +231,15 @@ impl ForwardRenderer {
         let aspect = width as f32 / height as f32;
         let view = camera.view();
         let lens = camera.projection(aspect);
-        let projection = self.begin_temporal(view, lens, (width, height));
+        let projection =
+            self.begin_temporal(view, lens, ((width, height), self.targets.output_size));
         let view_proj = projection * view;
         let frustum = Frustum::from_view_proj(&view_proj);
+        let sun = view.transform_vector3(self.light_dir_ambient.truncate());
+        let sun = sun.normalize_or_zero().extend(self.contact_reach());
         self.post
             .ssao
-            .write_uniforms(&gpu.queue, projection, self.ssao_radius);
+            .write_uniforms(&gpu.queue, projection, self.ssao_radius, sun);
         self.update_cascades(camera, aspect);
         FrameView {
             width,
@@ -290,8 +295,8 @@ impl ForwardRenderer {
             ambient_occlusion: [
                 self.frame_ssao_strength(),
                 lens::depth_at_infinity(&view.projection),
-                0.0,
-                0.0,
+                f32::from(u8::from(self.contact_reach() > 0.0)),
+                self.mip_bias(),
             ],
             cloud_shadow_gate: [f32::from(u8::from(self.cloud_shadow_gate())), 0.0, 0.0, 0.0],
             cloud_params: self.clouds.params_at(self.cloud_time_seconds),

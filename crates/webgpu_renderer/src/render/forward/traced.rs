@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
+use kataglyphis_render_core::denoise::PICTURES;
 use kataglyphis_render_core::path_target::frame_samples;
 
 use super::frame::FrameView;
@@ -12,8 +13,8 @@ use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
 use crate::render::tracer::modes::{
     accumulation_bytes, accumulation_limit, cloud_shadow_shape, plan, Accumulation,
-    AccumulationBuffer, AccumulationKey, AfterResolve, Kernel, TraceDispatch, TraceFrameUniforms,
-    TraceLights, TraceResolve, TracedFrame, TracedPasses,
+    AccumulationBuffer, AccumulationKey, AfterResolve, DenoiseFrame, Kernel, TraceDispatch,
+    TraceFrameUniforms, TraceLights, TraceResolve, TracedFrame, TracedPasses,
 };
 use crate::render::tracer::{RenderMode, TraceSettings, TraceStatus, Tracer};
 use crate::scene::CpuScene;
@@ -123,7 +124,14 @@ impl ForwardRenderer {
         if !self.render_mode.is_traced() || self.tracer.gpu_scene().is_none() {
             return None;
         }
-        accumulation_bytes(self.targets.size, self.traced.accumulation_limit).err()
+        accumulation_bytes(self.targets.size, 1, self.traced.accumulation_limit).err()
+    }
+
+    /// Whether a path-traced frame's mean goes through the denoiser, whose pictures the device must hold as well.
+    pub fn denoises(&self) -> bool {
+        let limit = self.traced.accumulation_limit;
+        self.trace_settings.denoise
+            && accumulation_bytes(self.targets.size, PICTURES, limit).is_ok()
     }
 
     /// Lowers the accumulation limit below the device's, so a test can refuse an output without a huge one.
@@ -224,11 +232,18 @@ impl ForwardRenderer {
     ) {
         let mode = self.drawn_mode();
         self.sync_animated_instances(gpu);
-        let settings = self.trace_settings.clamped();
+        let settings = TraceSettings {
+            denoise: mode == RenderMode::PathTraced && self.denoises(),
+            ..self.trace_settings.clamped()
+        };
         let (kernel, timed, dispatches, added) = self.plan_traced_frame(mode, settings, view);
         let uniforms = self.trace_uniforms(view, settings);
-        let encoded =
-            self.encode_traced_kernel(gpu, encoder, (kernel, timed), uniforms, &dispatches);
+        let denoise = settings.denoise.then(|| DenoiseFrame {
+            view: self.traced.accumulation.view(),
+            samples: self.traced.accumulation.samples() + u64::from(added),
+        });
+        let work = (dispatches.as_slice(), denoise);
+        let encoded = self.encode_traced_kernel(gpu, encoder, (kernel, timed), uniforms, work);
         self.traced.resolve_pending = encoded.then_some(kernel);
         if !encoded {
             return;
@@ -289,7 +304,16 @@ impl ForwardRenderer {
         let light = self.light_dir_ambient.truncate().normalize_or(Vec3::Y);
         let colour = self.sun_light();
         TraceFrameUniforms {
-            size: [view.width, view.height, settings.max_bounces, 0],
+            size: [
+                view.width,
+                view.height,
+                settings.max_bounces,
+                if settings.denoise {
+                    self.traced.accumulation.view().stream()
+                } else {
+                    0
+                },
+            ],
             inv_view_proj: view.view_proj.inverse().to_cols_array_2d(),
             light_dir: [light.x, light.y, light.z, self.light_color_intensity.w],
             light_radiance: (colour.truncate() * colour.w)
@@ -308,9 +332,15 @@ impl ForwardRenderer {
             ],
             sky_turn: [self.sky_yaw(), self.sun_tan_radius(), 0.0, 0.0],
             sky_ground: self.sky_ground().extend(0.0).to_array(),
-            cloud_shadow_gate: [f32::from(u8::from(self.cloud_shadow_gate())), 0.0, 0.0, 0.0],
+            cloud_shadow_gate: [
+                f32::from(u8::from(self.cloud_shadow_gate())),
+                settings.lens_radius,
+                settings.focus_distance,
+                0.0,
+            ],
             cloud_params: self.clouds.params_at(self.cloud_time_seconds),
             fog: view.fog,
+            seen: self.sky_visibility_uniforms(),
         }
     }
 
@@ -331,7 +361,7 @@ impl ForwardRenderer {
         encoder: &mut wgpu::CommandEncoder,
         (kernel, timed): (Kernel, TimedPass),
         uniforms: TraceFrameUniforms,
-        dispatches: &[TraceDispatch],
+        work: (&[TraceDispatch], Option<DenoiseFrame>),
     ) -> bool {
         // Taken out while it records, as it borrows the rest of the renderer.
         let mut passes = self
@@ -339,14 +369,8 @@ impl ForwardRenderer {
             .passes
             .take()
             .unwrap_or_else(|| TracedPasses::new(&gpu.device));
-        let recorded = self.record_traced_kernel(
-            gpu,
-            encoder,
-            &mut passes,
-            (kernel, timed),
-            uniforms,
-            dispatches,
-        );
+        let recorded =
+            self.record_traced_kernel(gpu, encoder, &mut passes, (kernel, timed), uniforms, work);
         self.traced.passes = Some(passes);
         recorded
     }
@@ -358,7 +382,7 @@ impl ForwardRenderer {
         passes: &mut TracedPasses,
         (kernel, timed): (Kernel, TimedPass),
         uniforms: TraceFrameUniforms,
-        dispatches: &[TraceDispatch],
+        work: (&[TraceDispatch], Option<DenoiseFrame>),
     ) -> bool {
         let Some(scene) = self.tracer.gpu_scene() else {
             return false;
@@ -382,13 +406,15 @@ impl ForwardRenderer {
             cloud_shadow: self.cloud_pass.shadow_view(),
             sky_view: self.sky.sky_view(),
             fog_volume: self.fog_pass.view(),
+            sky_visibility: &self.sky_visibility_grid.view,
         };
         let frame = TracedFrame {
             kernel,
             scene,
             lights,
             uniforms,
-            dispatches,
+            dispatches: work.0,
+            denoise: work.1,
         };
         if let Err(why) = passes.encode(gpu, encoder, &frame, self.gpu_timing.scope(timed)) {
             log::error!("tracer: {why}, although the drawn mode said it fits");

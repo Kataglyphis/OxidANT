@@ -19,7 +19,7 @@ tract-onnx = "=0.23.11"
 
 # The chain ORT exists for Linux, Windows and Android (arm64-v8a, XNNPACK); load-dynamic comes from the workspace.
 [target.'cfg(any(target_os = "linux", target_os = "android", target_os = "windows"))'.dependencies]
-ort = { workspace = true, features = ["std", "ndarray", "cuda", "xnnpack", "onednn"] }
+ort = { workspace = true, features = ["std", "ndarray", "xnnpack", "onednn"] }
 # The GPU probes name the card through the driver, and reach the HIP runtime.
 libloading = { workspace = true }
 
@@ -30,6 +30,8 @@ libc = "0.2"
 # DirectML is a Windows-only execution provider; the loaded chain dylib must carry it.
 [target.'cfg(windows)'.dependencies]
 ort = { workspace = true, features = ["directml"] }
+# The graphics cards by name and in DirectML's order; the version wmi already brings.
+windows = { version = "0.101", default-features = false, features = ["std", "Win32_Graphics_DXCore", "Win32_Graphics_Dxgi"] }
 
 [lints]
 workspace = true

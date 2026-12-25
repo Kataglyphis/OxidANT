@@ -45,3 +45,10 @@ def posed_normal(m: Sequence[Vec], normal: Vec) -> Vec:
 def posed_tangent(m: Sequence[Vec], tangent: Vec) -> Vec:
     t = normalize_or(apply(m, tangent.xyz), Vec(0.0, 0.0, 0.0))
     return Vec(t.x, t.y, t.z, tangent.w * mirror_sign(m))
+
+
+def shows_front(wound_front: bool, unsure: bool, normal: Vec, to_viewer: Vec) -> bool:
+    if not unsure:
+        return wound_front
+    visit("told by its normal")
+    return not below(dot(normal, to_viewer), 0.0, "the side a normal shows")

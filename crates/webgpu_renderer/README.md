@@ -25,7 +25,8 @@ hierarchy, samplers + wrap modes, `KHR_texture_transform`, tangents (loaded,
 Lengyel-generated, or MikkTSpace via an opt-in), `COLOR_0` vertex colours, a
 second UV set, skins, morph targets, animations, punctual lights, cameras,
 `KHR_mesh_quantization` (gltfpack's integer attributes), `EXT_meshopt_compression`
-(gltfpack's `-c` and `-cc`) and `KHR_meshopt_compression` (`-cz`). KTX2
+(gltfpack's `-c` and `-cc`) and `KHR_meshopt_compression` (`-cz`). `EXT_mesh_gpu_instancing` loads as
+one primitive per instance: the raster paths store a copy each, and the tracer shares them. KTX2
 textures with BC1/3/5/7 passthrough, and Basis ETC1S/UASTC KTX2 (also through
 `KHR_texture_basisu`) transcoded to BC7, ETC2 or ASTC by adapter; WebP, also through `EXT_texture_webp`.
 Stored ETC2 RGBA8 and ASTC 4x4 KTX2 pass through too. The CPU decodes them where the adapter lacks them.
@@ -82,7 +83,7 @@ tonemapping.
 light each through a traced shadow ray, emission) and path-traced mode (NEE to the sun and
 one punctual light, GGX and Lambert lobes, Russian
 roulette, a jittered, accumulated running mean, 1-64 samples and 1-16 bounces, a white
-furnace), over a CPU-built, binned-SAH BVH in two levels (repeated and moving meshes
+furnace, a denoiser), over a CPU-built, binned-SAH BVH in two levels (repeated and moving meshes
 instanced) that compute kernels traverse natively and in the browser, alpha-testing MASK
 materials; the scene's materials and textures as one table and two texture arrays. Built the
 first time a traced mode is picked, off the frame (the full 6 M-triangle Colosseum in about
@@ -100,9 +101,10 @@ and screenshot capture.
 **Editor** — BeschleunigerBallett's docked C++ editor ("Studio Pro") in egui
 (`ui::Editor`): menu bar, status bar, a scene dock (outliner and model library),
 an inspector with the Model, Sun, Camera, Sky and Renderer tabs, a profiler, the
-viewport chip and an About modal, in the C++ palette, metrics and fonts (Roboto
+viewport chip and an About modal, in the C++ metrics and fonts (Roboto
 Medium and Cousine, plus two small subsets of egui's emoji faces for egui's own debug
-windows, embedded from `assets/fonts/` with their licences). The docks
+windows, embedded from `assets/fonts/` with their licences). It wears the Kataglyphis
+brand's dark colours and square corners. A test holds `src/ui/palette.rs` to `web/brand.css`. The docks
 take the C++ sizes, caps and drop order, and custom splitters inside the scene's
 edge resize them. The native viewer and the browser demo run one host,
 `app::StudioApp`; its camera centres on the rect the docks leave free

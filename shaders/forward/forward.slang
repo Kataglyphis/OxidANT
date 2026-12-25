@@ -3,6 +3,7 @@ import fullscreen;
 import gbuffer;
 import gltf_material;
 import scene_depth;
+import specular_aa;
 import vertex_pose;
 
 // Rust/WebGPU forward PBR pass and its deferred twin: the checked-in forward.wgsl is generated from this file.
@@ -24,7 +25,8 @@ struct PrimUniforms
     float4 emissive_uv_row1;
     float4 occlusion_uv_row0;
     float4 occlusion_uv_row1;
-    float4 material_flags;    // x: unlit, y: uv mask bits, z: alpha_mode.slang's mode
+    float4 material_flags;    // x: unlit, y: uv mask bits, z: alpha_mode.slang's mode, w: 1 while the winding tells no side
+    float4 dielectric; // surface_reflectance's third input
 };
 
 // The primitive's glTF alphaMode.
@@ -124,6 +126,7 @@ struct DeferredUniforms
     float4x4 inv_view_proj;
 };
 [vk::binding(18, 0)] ConstantBuffer<DeferredUniforms> deferredParams;
+[vk::binding(19, 0)] Texture2D<float4> gbufferDielectric;
 
 struct VsIn
 {
@@ -238,12 +241,13 @@ MaterialSample sample_material(VsOut In, bool isFrontFace)
     float2 normalUv = normal_uv(In.uv, In.uv1);
     float2 emissiveUv = emissive_uv(In.uv, In.uv1);
     float2 occlusionUv = occlusion_uv(In.uv, In.uv1);
+    float bias = frame.ambient_occlusion.w;
 
-    float4 baseSample = baseColorTex.Sample(baseColorSampler, baseUv);
-    float4 mrSample = metalRoughTex.Sample(metalRoughSampler, mrUv);
-    float4 normalSample = normalTex.Sample(normalSampler, normalUv);
-    float4 emissiveSample = emissiveTex.Sample(emissiveSampler, emissiveUv);
-    float4 occlusionSample = occlusionTex.Sample(occlusionSampler, occlusionUv);
+    float4 baseSample = baseColorTex.SampleBias(baseColorSampler, baseUv, bias);
+    float4 mrSample = metalRoughTex.SampleBias(metalRoughSampler, mrUv, bias);
+    float4 normalSample = normalTex.SampleBias(normalSampler, normalUv, bias);
+    float4 emissiveSample = emissiveTex.SampleBias(emissiveSampler, emissiveUv, bias);
+    float4 occlusionSample = occlusionTex.SampleBias(occlusionSampler, occlusionUv, bias);
 
     float4 albedo = prim.base_color * baseSample * In.vertexColor;
     MaterialSample m;
@@ -251,6 +255,7 @@ MaterialSample sample_material(VsOut In, bool isFrontFace)
     m.surface.position = In.worldPosition;
     m.surface.albedo = albedo.rgb;
     m.surface.metallic = material_metallic(prim.material_factors.x, mrSample.b);
+    m.surface.dielectric = prim.dielectric;
     m.surface.roughness = material_roughness(prim.material_factors.y, mrSample.g);
     m.surface.occlusion = material_occlusion(prim.material_factors.z, occlusionSample.r);
     m.surface.emissive = prim.emissive_factor.rgb * emissiveSample.rgb;
@@ -259,8 +264,10 @@ MaterialSample sample_material(VsOut In, bool isFrontFace)
     // A fragment whose vertices all collapsed faces the camera; a zero tangent leaves the mapped normal at nGeom.
     float3 nGeom = normalize_or(In.worldNormal, v);
     float3 nTs = tangent_space_normal(normalSample.xyz, prim.material_factors.w);
-    float3 n = apply_normal_map(nGeom, In.worldTangent, nTs, isFrontFace);
+    bool front = shows_front(isFrontFace, prim.material_flags.w > 0.5, nGeom, v);
+    float3 n = apply_normal_map(nGeom, In.worldTangent, nTs, front);
     m.surface.n = n;
+    m.surface.roughness = roughness_over_pixel(m.surface.roughness, ddx(n), ddy(n));
     return m;
 }
 
@@ -279,7 +286,8 @@ float4 fs_main(VsOut In, bool isFrontFace : SV_IsFrontFace) : SV_Target
 [shader("fragment")]
 void fs_depth_prepass(VsOut In)
 {
-    float alpha = prim.base_color.a * baseColorTex.Sample(baseColorSampler, base_color_uv(In.uv, In.uv1)).a
+    float alpha = prim.base_color.a * baseColorTex.SampleBias(baseColorSampler, base_color_uv(In.uv, In.uv1),
+                                                                  frame.ambient_occlusion.w).a
                   * In.vertexColor.a;
     if (alpha_masked_out(prim_alpha_mode(), alpha, prim.emissive_factor.w)) discard;
 }
@@ -290,6 +298,7 @@ struct GBufferOut
     float4 normalMetallic : SV_Target0;
     float4 albedoOcclusion : SV_Target1;
     float4 roughnessEmissive : SV_Target2;
+    float4 dielectric : SV_Target3;
 };
 
 [shader("fragment")]
@@ -302,6 +311,7 @@ GBufferOut fs_gbuffer(VsOut In, bool isFrontFace : SV_IsFrontFace)
     g.normalMetallic = t.normalMetallic;
     g.albedoOcclusion = t.albedoOcclusion;
     g.roughnessEmissive = t.roughnessEmissive;
+    g.dielectric = t.dielectric;
     return g;
 }
 
@@ -328,6 +338,7 @@ float4 fs_deferred_lighting(FullscreenVsOut In) : SV_Target
     if (!gbuffer_unlit(t.normalMetallic))
     {
         t.roughnessEmissive = gbufferMaterial.Load(texel);
+        t.dielectric = gbufferDielectric.Load(texel);
         color = shade_surface(gbuffer_unpack(t, position), float4(In.svPosition.xy, depth, 1.0), false);
     }
     return float4(through_fog(color, position), 1.0);
