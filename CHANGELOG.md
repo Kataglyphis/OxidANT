@@ -104,6 +104,10 @@ on 2026-09-15, verbatim. Nothing was deleted.
   chat does. It ended as `done` with nothing to read. ObservANT's `/ask` is as before.
 - `agentRun(...).done` gives the last reply with its token counts, finish reason and times, so a chat page can run the
   loop without tools. `chatGenerate` now returns the reasoning too (`thinking`), which it left out.
+- The browser's loop sent `"tool_calls": null` with every message that calls nothing, which a strict server refuses. It
+  leaves the key out now, as the native client does.
+- A stream line over 1 MiB ends a run in the browser as `stream_line_too_long`, as natively, no longer as
+  `generation_failed`.
 
 ### Changed (2026-12-25, one ESP32 event for the app, Python and the browser)
 

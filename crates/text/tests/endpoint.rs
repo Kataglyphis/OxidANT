@@ -3,9 +3,10 @@
 mod common;
 
 use common::{chat_stream, FakeServer};
-use kataglyphis_text::endpoint::{Endpoint, STREAM_LINE_LIMIT};
+use kataglyphis_text::endpoint::Endpoint;
 use kataglyphis_text::{
     CancelToken, ChatMessage, FinishReason, GenerationOptions, TextBackend, TextError,
+    STREAM_LINE_LIMIT,
 };
 
 fn endpoint(server: &FakeServer) -> Endpoint {

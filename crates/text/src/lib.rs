@@ -24,6 +24,9 @@ pub mod tools;
 
 pub use tools::{ToolCall, ToolChoice, ToolSpec};
 
+/// One streamed line may hold this many bytes before its terminator, so a server cannot grow the buffer without bound.
+pub const STREAM_LINE_LIMIT: usize = 1 << 20;
+
 /// One turn of a chat; `role` is `system`, `user`, `assistant` or `tool`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ChatMessage {

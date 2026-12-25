@@ -50,7 +50,7 @@ const run = (tools, options, extra = {}) => {
   return { events, handle, kinds: () => events.map((e) => e.kind) };
 };
 // A run on a server that answers each request with the next of `replies`, one line every 50 ms of the run's own clock.
-const served = async (replies, { tools = [], options = {} } = {}) => {
+const served = async (replies, { messages = user, tools = [], options = {} } = {}) => {
   let clock = 0;
   const now = () => clock;
   const [bodies, events] = [[], []];
@@ -62,7 +62,7 @@ const served = async (replies, { tools = [], options = {} } = {}) => {
     const body = new ReadableStream({ pull(c) { clock += 50; c.enqueue(lines.shift()); if (!lines.length) c.close(); } }, { highWaterMark: 0 });
     return { ok: true, status: 200, body };
   };
-  const reply = await agentRun({ gen: endpointGen({ url: 'http://server.test', model: 'm' }, { fetch, now }), wasm, messages: user, tools, options, now,
+  const reply = await agentRun({ gen: endpointGen({ url: 'http://server.test', model: 'm' }, { fetch, now }), wasm, messages, tools, options, now,
     readTool: () => '{"n":7}', onEvent: (e) => events.push(e) }).done;
   return { bodies, events, reply, shown: events.filter((e) => e.kind === 'piece').map((e) => e.text).join('') };
 };
@@ -168,8 +168,10 @@ const cases = {
   },
   async chat() {
     // A chat page's turn: no tools asked for, the words as they come, then the figures under the answer.
+    const messages = [...user, { role: 'assistant', content: 'Hi.' }, { role: 'user', content: 'And now?' }];
     const r = await served([{ deltas: [{ reasoning_content: 'hm' }, { content: 'Hello' }, { content: ' there' }], finish: 'length', usage: { prompt_tokens: 12, completion_tokens: 5 } }],
-      { options: { max_steps: 1, generation: { max_new_tokens: 5 } } });
+      { messages, options: { max_steps: 1, generation: { max_new_tokens: 5 } } });
+    assert.deepEqual(r.bodies[0].messages, messages, 'a server gets the messages alone; a strict one refuses a null tool_calls');
     assert.deepEqual(r.events.map((e) => e.kind), ['step', 'piece', 'piece', 'done']);
     assert.deepEqual(['tools' in r.bodies[0], 'tool_choice' in r.bodies[0], r.events.at(-1).finish], [false, false, 'length']);
     assert.deepEqual(r.reply, { text: 'Hello there', tool_calls: [], finish_reason: 'length', thinking: 'hm', thinking_chars: 2,

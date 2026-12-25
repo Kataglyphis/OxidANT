@@ -7,7 +7,7 @@ use kataglyphis_text::reply::ReplyStream;
 use kataglyphis_text::tools::{forced_call_schema, forces_call, template_tools};
 use kataglyphis_text::{
     check_request, messages_json, ChatMessage, FinishReason, GenerationOptions, GenerationResult,
-    TextError, ToolCall, ToolChoice, ToolSpec,
+    TextError, ToolCall, ToolChoice, ToolSpec, STREAM_LINE_LIMIT,
 };
 use serde_json::{json, Value};
 
@@ -282,7 +282,8 @@ pub fn endpoint_move(messages: &[ChatMessage], options: &GenerationOptions) -> V
         .as_array_mut()
         .into_iter()
         .flatten()
-        .filter_map(|m| m["tool_calls"].as_array_mut())
+        // An index would write a null into every message without calls, which a strict server refuses.
+        .filter_map(|m| m.get_mut("tool_calls")?.as_array_mut())
         .flatten()
     {
         let function = &call["function"];
@@ -399,6 +400,7 @@ pub fn loop_error(error: &Value) -> TextError {
         "invalid_model" => TextError::ModelLoadFailed(message),
         "endpoint_unreachable" => TextError::EndpointUnreachable(message),
         "endpoint_timed_out" => TextError::EndpointTimedOut(message),
+        "stream_line_too_long" => TextError::StreamLineTooLong(STREAM_LINE_LIMIT),
         "endpoint_status" => match error["status"].as_u64().and_then(|s| u16::try_from(s).ok()) {
             Some(status) => TextError::EndpointStatus(status, message),
             None => TextError::GenerationFailed(message),
@@ -607,6 +609,11 @@ mod tests {
             json!({"id": "c1", "name": "act", "arguments": "{}"}),
             "calls in the family's flat shape, as endpoint-generate.mjs reads them"
         );
+        assert_eq!(
+            out["messages"][0],
+            json!({"role": "user", "content": "hello"}),
+            "a message without calls has no tool_calls key"
+        );
         assert_eq!(out["messages"][2]["tool_call_id"], "c1");
         assert_eq!(out["tools"][0]["function"]["name"], "act");
         assert!(
@@ -799,5 +806,9 @@ mod tests {
             error(json!({"code": "endpoint_status", "message": "no status"})),
             TextError::GenerationFailed(_)
         ));
+        assert_eq!(
+            error(json!({"code": "stream_line_too_long", "message": "over 1 MiB"})),
+            TextError::StreamLineTooLong(STREAM_LINE_LIMIT)
+        );
     }
 }
