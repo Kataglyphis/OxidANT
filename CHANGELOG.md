@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-25, glass in the traced modes)
+
+- **The ray tracer and the path tracer show what lies behind a BLEND surface.** Until now both drew glass solid. The ray
+  tracer lays up to eight surfaces over each other, as raster blends them. A path meets a surface as often as it covers
+  what lies behind (`common/blend_chance.slang`), so its mean is the same picture.
+- The back of glass that has one side covers nothing, as in raster. The sun and the lights still cast the whole shadow of
+  a BLEND surface in every mode (owner, 2026-11-19).
+
 ### Changed (2026-12-25, mip levels for the traced modes)
 
 - **Traced pictures no longer sparkle on far textures.** Both traced modes read every texture at its finest level. A ray now

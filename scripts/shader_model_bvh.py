@@ -80,21 +80,22 @@ def trace_miss(tmax: Real) -> Hit:
     return Hit(tmax, NO_HIT, 0, Vec(0.0, 0.0))
 
 
-# An instance's ray in its own space, and a mesh's triangle: its corners, and whether its cut-out lets a hit through.
+# An instance's ray in its own space, and a mesh's triangle: its corners, and whether it lets a hit on that side through.
 Enter = Callable[[Ray], tuple[Vec, Vec]]
-Triangle = tuple[Sequence[Vec], Callable[[Vec], bool]]
+Triangle = tuple[Sequence[Vec], Callable[[Vec, bool], bool]]
 
 
 def walk_bvh(instances: Sequence[Enter], mesh: Sequence[Triangle], ray: Ray) -> Hit:
     best = trace_miss(ray.tmax)
     for instance, enter in enumerate(instances):
         origin, direction = enter(ray)
-        for triangle, (corners, cut_out) in enumerate(mesh):
+        for triangle, (corners, lets_through) in enumerate(mesh):
             hit = intersect_triangle(origin, direction, corners)
             if below(hit.x, ray.tmin, "tmin") or not trace_closer(hit.x, instance, triangle, best):
                 continue
-            if cut_out(hit.yz):
-                sm.visit("cut out")
+            normal = cross(corners[1] - corners[0], corners[2] - corners[0])
+            if lets_through(hit.yz, dot(normal, direction).v < 0.0):
+                sm.visit("let through")
                 continue
             best = Hit(hit.x, instance, triangle, hit.yz)
     return best

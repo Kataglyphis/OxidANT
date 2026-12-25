@@ -286,6 +286,13 @@ shadow rays to a leaf smaller than the sun.
 `shaders/common/thin_lens.slang` gives the path tracer depth of field. `thin_lens_ray` starts a camera ray on a disk
 in the near plane. It aims at the pinhole ray's point on the focus plane. Only what lies there stays sharp.
 
+`shaders/common/blend_chance.slang` decides which BLEND surfaces a ray meets. Each ray carries a choice (`blends`). A
+shadow ray meets every one. A pixel's depth takes those that cover more than half. A path's own ray meets each with the
+chance of its alpha. That chance is a hash of the ray's choice and the triangle. So a hardware traversal and `bvh_walk`
+agree, in whatever order they find the triangles. A scene without glass draws the numbers it drew before. The sky's light
+passes glass by the same chance, or the two halves of its estimate would not add up. The ray tracer has one ray a pixel.
+It goes on behind each surface and lays up to `BLEND_LAYERS` over each other.
+
 `shaders/common/ray_cone.slang` tells a ray which mip level to read, as raster's derivatives tell a pixel. A `RayCone` has
 a width where its ray starts and grows by `spread` a metre. `camera_cone` takes both from the neighbour pixel's ray.
 `cone_footprint` lays the cone on the hit triangle, and the sampler reads the texture over that ellipse. The ray tracer's

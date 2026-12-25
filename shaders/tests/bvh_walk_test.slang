@@ -3,7 +3,7 @@ import kernel_vectors;
 
 // Every public bvh_walk.slang function, one thread per case of vectors/bvh_walk.json; both renderers' runners check it.
 
-// Two instances of one mesh: a card at z = 0 with a twin, behind a card at z = 1 whose far half is cut out.
+// Two instances of one mesh: a card at z = 0 with a twin, behind a card at z = 1 whose far half is cut out; a ray with a choice passes that one's back too.
 struct TwoStands : IBvhScene
 {
     bool empty;
@@ -52,9 +52,9 @@ struct TwoStands : IBvhScene
         return c;
     }
 
-    bool cut_out(uint triangle, float2 barycentrics)
+    bool lets_through(BvhCandidate candidate, TraceRay ray)
     {
-        return barycentrics.x > 0.5;
+        return candidate.barycentrics.x > 0.5 || (ray.blends != 0u && !candidate.front);
     }
 };
 
@@ -70,6 +70,7 @@ void bvh_walk_test_main(uint3 tid : SV_DispatchThreadID)
     ray.tmax = inputs.f32();
     TwoStands scene;
     scene.empty = inputs.u32() != 0u;
+    ray.blends = inputs.u32();
     BvhNode box;
     box.lo = inputs.f32x3();
     box.hi = inputs.f32x3();

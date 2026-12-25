@@ -15,7 +15,7 @@ struct Kernel {
     slang: &'static str,
 }
 
-const KERNELS: [Kernel; 46] = [
+const KERNELS: [Kernel; 47] = [
     Kernel {
         module: "brdf",
         vectors: include_str!("../../../shaders/tests/vectors/brdf.json"),
@@ -291,6 +291,12 @@ const KERNELS: [Kernel; 46] = [
         vectors: include_str!("../../../shaders/tests/vectors/ray_cone.json"),
         wgsl: include_str!("shaders/ray_cone_test.wgsl"),
         slang: include_str!("../../../shaders/common/ray_cone.slang"),
+    },
+    Kernel {
+        module: "blend_chance",
+        vectors: include_str!("../../../shaders/tests/vectors/blend_chance.json"),
+        wgsl: include_str!("shaders/blend_chance_test.wgsl"),
+        slang: include_str!("../../../shaders/common/blend_chance.slang"),
     },
 ];
 
@@ -744,6 +750,11 @@ fn traced_occlusion_kernel_meets_its_vectors() {
 #[test]
 fn ray_cone_kernel_meets_its_vectors() {
     check(&KERNELS[45]);
+}
+
+#[test]
+fn blend_chance_kernel_meets_its_vectors() {
+    check(&KERNELS[46]);
 }
 
 /// The names of the functions `slang` defines at file scope, overloads once.

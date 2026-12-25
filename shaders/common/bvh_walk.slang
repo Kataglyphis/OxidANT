@@ -13,6 +13,7 @@ struct TraceRay
     float tmin;
     float3 direction;
     float tmax;
+    uint blends; // which blended surfaces it meets, blend_chance.slang's choice
 };
 
 // instance is TRACE_NO_HIT on a miss; barycentrics weigh vertices 1 and 2.
@@ -46,8 +47,18 @@ struct BvhCorners
     float3 p0;
     float3 p1;
     float3 p2;
-    // Whether cut_out has a say.
+    // Whether lets_through has a say.
     bool masked;
+};
+
+// A triangle of the mesh entered last whose alpha decides whether the ray meets it.
+struct BvhCandidate
+{
+    uint instance;
+    uint triangle;
+    float2 barycentrics;
+    // Whether the ray meets the side that its winding calls the front.
+    bool front;
 };
 
 // What a renderer gives the walk: OxidANT's over its one node buffer, the C++ engine's over a buffer per mesh.
@@ -57,11 +68,11 @@ interface IBvhScene
     uint top_root();
     // A node of the top level, or of the mesh entered last.
     BvhNode node(uint index, bool in_mesh);
-    // Turns to an instance's mesh, which node, corners and cut_out then read.
+    // Turns to an instance's mesh, which node, corners and lets_through then read.
     [mutating] BvhEntry enter(uint instance, TraceRay ray);
     BvhCorners corners(uint triangle);
-    // Whether the MASK alpha test lets the ray through a masked triangle.
-    bool cut_out(uint triangle, float2 barycentrics);
+    // Whether a masked triangle's alpha lets the ray through.
+    bool lets_through(BvhCandidate candidate, TraceRay ray);
 }
 
 float nudge(float c)
@@ -185,8 +196,12 @@ TraceHit walk_bvh<S : IBvhScene>(inout S scene, TraceRay ray, bool any_hit)
                 float3 hit = intersect_triangle(origin, direction, c.p0, c.p1, c.p2);
                 if (hit.x < ray.tmin || !trace_closer(hit.x, instance, triangle, best))
                     continue;
-                if (c.masked && scene.cut_out(triangle, hit.yz))
-                    continue;
+                if (c.masked)
+                {
+                    BvhCandidate candidate = { instance, triangle, hit.yz, dot(cross(c.p1 - c.p0, c.p2 - c.p0), direction) < 0.0 };
+                    if (scene.lets_through(candidate, ray))
+                        continue;
+                }
                 best.t = hit.x;
                 best.instance = instance;
                 best.triangle = triangle;

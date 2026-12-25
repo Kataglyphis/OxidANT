@@ -902,6 +902,15 @@
       ]
     },
     {
+      "file": "tests/blend_chance_test.slang",
+      "entry": "blend_chance_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/bvh_walk_test.slang",
       "entry": "bvh_walk_test_main",
       "stage": "compute",
@@ -1410,6 +1419,11 @@
     {
       "src": "tests/ray_cone_test.slang",
       "out": "ray_cone_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/blend_chance_test.slang",
+      "out": "blend_chance_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {
