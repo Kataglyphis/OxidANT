@@ -1,5 +1,6 @@
 //! The picks of what finds the sun's shadows and the ambient occlusion, their rays, and why they are greyed.
 
+use super::settings::switch_of;
 use super::*;
 use crate::render::forward::RasterPath;
 use crate::render::tracer::{RenderMode, TraceStatus};

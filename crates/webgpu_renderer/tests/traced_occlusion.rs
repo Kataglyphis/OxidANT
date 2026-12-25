@@ -291,7 +291,7 @@ const PICKS: [TracedOcclusionSettings; 2] = [
     },
 ];
 
-/// The picture of the next frame, whose means and samples start over.
+/// The next frame's picture. The path tracer's mean starts over, the samples of picks that stay on do not.
 fn picture(
     gpu: &GpuContext,
     renderer: &mut ForwardRenderer,
@@ -392,6 +392,8 @@ fn bent_normals_wait_while_rays_find_the_occlusion() {
     let mut pair = |picks| {
         [false, true].map(|bent| {
             renderer.bent_normals = bent;
+            // Without a pick the rays' samples are dropped, so both pictures of a pair start at the first one.
+            picture(&gpu, &mut renderer, TracedOcclusionSettings::default());
             picture(&gpu, &mut renderer, picks)
         })
     };
@@ -461,7 +463,7 @@ fn a_mirror_shows_the_traced_shadow_where_it_shows_the_maps() {
     assert!(off < 0.01, "{off} of the picture differs");
 }
 
-/// A mirror that shows a black wall is black: the reflections take out the sky by the occlusion the lighting put it in with.
+/// A mirror shows a black wall black: the reflections take out the sky by the occlusion the lighting used.
 #[test]
 fn a_mirror_loses_the_whole_sky_under_traced_occlusion() {
     let Some(gpu) = GpuContext::headless_or_skip() else {
