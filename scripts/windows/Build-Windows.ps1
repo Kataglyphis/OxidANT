@@ -54,7 +54,7 @@ try { Import-BuildModule @('WindowsNsis.Common', 'WindowsMsvcRuntimeNotice.Commo
   throw "This build needs ANTfrastructure's WindowsNsis.Common (CON302, third_party/ANTfrastructure/docs/adopting-in-a-new-project.md § NSIS setups); move third_party/ANTfrastructure to it or later. ($($_.Exception.Message))"
 }
 
-# Every payload gets the target's crate texts, and the wheel texts that match its ORT DLL when it ships one; returns its licenses folder.
+# Every payload gets the target's crate texts, the wheel texts that match its ORT DLL and the list of its native libraries; returns its licenses folder.
 function Add-ThirdPartyLicenses {
   param([Parameter(Mandatory)][string]$Directory, [Parameter(Mandatory)][string]$CargoLicenses)
   $licenses = Join-Path $Directory 'licenses'
@@ -62,6 +62,12 @@ function Add-ThirdPartyLicenses {
   Copy-Item -LiteralPath $CargoLicenses -Destination (Join-Path $licenses 'cargo') -Recurse
   $ortDll = Join-Path $Directory 'onnxruntime.dll'
   if (Test-Path -LiteralPath $ortDll -PathType Leaf) { $null = Copy-OrtWheelLicenses -OrtDll $ortDll -WheelDir (Get-OrtChainWheelStore) -Destination $Directory }
+  # The hub's reader takes each library's license from its catalogue and fails on a DLL that components.json does not name.
+  $hubScripts = Join-Path $workspacePath 'third_party\ANTfrastructure\linux\scripts'
+  Invoke-BuildExternal -Context $context -File 'python' -Parameters @('-I', (Join-Path $hubScripts '06-packaging\third_party_notices_tree.py'),
+    '--manifest', (Join-Path $workspacePath 'packaging\third-party\components.json'), '--root', $Directory, '--dest', $licenses,
+    '--platform', 'windows', '--repo', $workspacePath, '--project', 'OxidANT', '--project-license', 'LICENSE',
+    '--versions-env', (Join-Path $hubScripts '01-core\versions.env')) | Out-Null
   return $licenses
 }
 

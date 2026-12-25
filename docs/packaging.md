@@ -157,9 +157,14 @@ modules on their targets. A new crate without a text fails here and not in OmniA
 Every Linux and Windows format reads back all files below `licenses/` and the model's `LICENSE`.
 Linux also checks the model's `NOTICE`. A Windows payload that ships the
 chain `onnxruntime.dll` also carries the matching wheel's `LICENSE` and
-`ThirdPartyNotices.txt` (`Copy-OrtWheelLicenses`). The bundled
-native libraries (GStreamer, GLib, GTK, FFmpeg, the C and C++ runtimes) are not inventoried
-yet.
+`ThirdPartyNotices.txt` (`Copy-OrtWheelLicenses`).
+
+Every Windows format lists its native libraries in `THIRD-PARTY-NOTICES.txt` below `licenses/`, with their
+texts beside it. `packaging/third-party/components.json` names each library by its `id` in the hub's
+[license catalogue](../third_party/ANTfrastructure/docs/native-license-catalogue.md), which has the licenses.
+A DLL that no row covers fails the build: add its file name to the row of its library, or a new row.
+The native libraries of the Linux packages (GStreamer, GLib, GTK, FFmpeg, the C and C++ runtimes) are
+not inventoried yet.
 
 The MSIX uses only `images/logo.png`. The shared MSIX stager rejects a missing,
 malformed or fully transparent image instead of replacing it with another logo.

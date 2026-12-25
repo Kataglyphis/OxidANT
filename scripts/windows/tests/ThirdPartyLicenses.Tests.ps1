@@ -1,5 +1,5 @@
 #requires -Version 7.0
-# Runs the payload license helpers on synthetic trees with the real verifier; it does not build a package or inventory native DLLs.
+# Runs the payload license helpers on synthetic trees with the real verifier and the real native inventory; it does not build a package.
 
 BeforeAll {
     $script:repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
@@ -17,14 +17,21 @@ BeforeAll {
     function Copy-OrtWheelLicenses { param($OrtDll, $WheelDir, $Destination)
       $script:ortCall = "$OrtDll|$WheelDir"
       $folder = New-Item -ItemType Directory -Force -Path (Join-Path $Destination 'licenses\onnxruntime')
-      [IO.File]::WriteAllText((Join-Path $folder 'LICENSE'), "ONNX Runtime terms`n")
+      foreach ($name in 'LICENSE', 'ThirdPartyNotices.txt') { [IO.File]::WriteAllText((Join-Path $folder $name), "ONNX Runtime terms`n") }
       return $folder.FullName
+    }
+    # The build's own runner writes to its log; here a failure has to carry the tool's words.
+    function Invoke-BuildExternal { param($Context, $File, $Parameters)
+      $words = & $File @Parameters 2>&1 | Out-String
+      if ($LASTEXITCODE -ne 0) { throw "$File failed: $words" }
     }
 }
 
 Describe 'Third-party licenses in Windows payloads' {
   BeforeAll {
-      # The two settings of Build-Windows.ps1 that the check reads.
+      # The settings of Build-Windows.ps1 that the two functions read.
+      $workspacePath = $script:repoRoot
+      $context = $null
       $projectLicense = Join-Path $script:repoRoot 'LICENSE'
       $modelLicense = Join-Path $TestDrive 'model.LICENSE'
       [IO.File]::WriteAllText($modelLicense, "model terms`n")
@@ -40,7 +47,11 @@ Describe 'Third-party licenses in Windows payloads' {
         New-Item -ItemType Directory -Force -Path (Join-Path $payload 'licenses\cargo\stale'), (Join-Path $payload 'resources\models') | Out-Null
         Copy-Item -LiteralPath $projectLicense -Destination $payload
         Copy-Item -LiteralPath $modelLicense -Destination (Join-Path $payload 'resources\models')
+        Add-FakeBinary $payload 'kataglyphis_cli.exe'
         return $payload
+      }
+      function Add-FakeBinary([string]$Directory, [string[]]$Name) {
+        foreach ($file in $Name) { [IO.File]::WriteAllText((Join-Path $Directory $file), 'MZ') }
       }
   }
   # An expected verifier failure must not become the runner step's exit code.
@@ -58,21 +69,48 @@ Describe 'Third-party licenses in Windows payloads' {
 
   It 'stages the matching wheel texts only when the payload ships the ORT DLL' {
     $payload = New-Payload 'with-ort'
-    [IO.File]::WriteAllText((Join-Path $payload 'onnxruntime.dll'), 'MZ')
+    Add-FakeBinary $payload 'onnxruntime.dll'
     $licenses = Add-ThirdPartyLicenses -Directory $payload -CargoLicenses $script:cargo
     $licenses | Should -Be (Join-Path $payload 'licenses')
     $script:ortCall | Should -Be "$(Join-Path $payload 'onnxruntime.dll')|C:\no-wheels"
+    # The wheel's own notices leave out what the hub's catalogue adds.
+    Join-Path $licenses 'third-party\onnxruntime\pthreadpool\LICENSE' | Should -Exist
+  }
+
+  It 'lists each bundled library with its license, and refuses one that components.json does not name' {
+    $payload = New-Payload 'native'
+    $libraries = [ordered]@{
+      'DirectML.dll' = 'LicenseRef-Microsoft-DirectML'; 'ffi-7.dll' = 'MIT'; 'glib-2.0-0.dll' = 'LGPL-2.1-or-later'
+      'gstreamer-1.0-0.dll' = 'LGPL-2.0-or-later'; 'intl-8.dll' = 'LGPL-2.0-or-later'; 'vcruntime140.dll' = 'LicenseRef-Microsoft-VC-Redistributable'
+      'z-1.dll' = 'Zlib'
+    }
+    Add-FakeBinary $payload @($libraries.Keys)
+    $licenses = Add-ThirdPartyLicenses -Directory $payload -CargoLicenses $script:cargo
+    $listed = (Get-Content -LiteralPath (Join-Path $licenses 'third-party-inventory.json') -Raw | ConvertFrom-Json).components
+    foreach ($library in $libraries.Keys) {
+      $component = @($listed | Where-Object { $_.files -contains $library })
+      $component.Count | Should -Be 1 -Because $library
+      $component[0].license | Should -Match "^$([regex]::Escape($libraries[$library]))"
+      foreach ($text in $component[0].texts) { Join-Path $payload $text | Should -Exist }
+    }
+    Add-FakeBinary $payload 'unlisted-1.dll'
+    { Add-ThirdPartyLicenses -Directory $payload -CargoLicenses $script:cargo } | Should -Throw '*unlisted-1.dll*'
+  }
+
+  It "keeps no answer of the hub's license catalogue in components.json" {
+    $check = Join-Path $script:repoRoot 'third_party\ANTfrastructure\linux\scripts\verify_native_licenses.py'
+    & python $check (Join-Path $script:repoRoot 'packaging\third-party\components.json') | Should -Match '^OK: '
   }
 
   It 'accepts a complete <Name> and refuses one without any of the texts' -ForEach @(@{ Name = 'app.zip' }, @{ Name = 'app.msix' }) {
     $payload = New-Payload "packed-$Name"
-    [IO.File]::WriteAllText((Join-Path $payload 'onnxruntime.dll'), 'MZ')
+    Add-FakeBinary $payload 'onnxruntime.dll', 'glib-2.0-0.dll'
     $licenses = Add-ThirdPartyLicenses -Directory $payload -CargoLicenses $script:cargo
     $package = Join-Path $TestDrive $Name
     # The archive stands in for the MSIX, whose part names percent-encode the '@' of a crate directory.
     $null = New-TestPackageArchive -Root $payload -Path $package
     Assert-PayloadTexts -Path $package -Licenses $licenses | Should -Match '^PASS'
-    $texts = 'LICENSE', 'resources/models/model.LICENSE', 'licenses/onnxruntime/LICENSE', 'licenses/cargo/manifest.json',
+    $texts = 'LICENSE', 'resources/models/model.LICENSE', 'licenses/onnxruntime/LICENSE', 'licenses/cargo/manifest.json', 'licenses/THIRD-PARTY-NOTICES.txt', 'licenses/third-party/glib/LGPL-2.1.txt',
       'licenses/cargo/kataglyphis_cli@3.0.0/workspace/LICENSE', 'licenses/cargo/dpi@0.1.2/package/LICENSE'
     foreach ($text in $texts) {
       $null = New-TestPackageArchive -Root $payload -Path $package -Drop $text

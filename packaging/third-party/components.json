@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "project_binaries": ["kataglyphis_cli.exe"],
+  "components": [
+    {
+      "id": "onnxruntime",
+      "version_var": "ONNXRUNTIME_VERSION",
+      "binaries": ["onnxruntime.dll", "onnxruntime_providers_*.dll"],
+      "notice": "Built by ANTfrastructure's ONNX Runtime chain.",
+      "texts": [
+        { "root": "install", "path": "licenses/onnxruntime/LICENSE" },
+        { "root": "install", "path": "licenses/onnxruntime/ThirdPartyNotices.txt" },
+        { "root": "catalogue", "path": "onnxruntime/pthreadpool/LICENSE" },
+        { "root": "catalogue", "path": "onnxruntime/FXdiv/LICENSE" },
+        { "root": "catalogue", "path": "onnxruntime/FP16/LICENSE" },
+        { "root": "catalogue", "path": "onnxruntime/utf8_range/LICENSE" },
+        { "root": "catalogue", "path": "onnxruntime/onnx/NOTICE" },
+        { "root": "catalogue", "path": "onnxruntime/cudnn-frontend/LICENSE.txt" },
+        { "root": "catalogue", "path": "onnxruntime/cudnn-frontend/LICENSE-MIT.txt" },
+        { "root": "catalogue", "path": "onnxruntime/gmma.cuh.txt" },
+        { "root": "catalogue", "path": "onnxruntime/onnxruntime_float16.h.txt" },
+        { "root": "catalogue", "path": "onnxruntime/inlined_containers_fwd.h.txt" }
+      ]
+    },
+    { "id": "directml", "binaries": ["DirectML.dll"] },
+    {
+      "id": "msvc-runtime",
+      "version": "the Visual Studio toolset that built this package",
+      "binaries": ["msvcp140.dll", "msvcp140_*.dll", "vcruntime140.dll", "vcruntime140_*.dll", "concrt140.dll", "vccorlib140.dll"]
+    },
+    { "id": "zlib", "binaries": ["z-*.dll"] },
+    { "id": "gstreamer", "version_var": "GSTREAMER_VERSION", "binaries": ["gst*.dll"] },
+    { "id": "glib", "binaries": ["glib-2.0-*.dll", "gobject-2.0-*.dll", "gmodule-2.0-*.dll", "gio-2.0-*.dll", "gthread-2.0-*.dll"] },
+    { "id": "proxy-libintl", "binaries": ["intl-*.dll"] },
+    { "id": "libffi", "binaries": ["ffi-*.dll"] }
+  ]
+}

@@ -42,6 +42,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - Eleven coverage floors rise to just under what x86_64 and arm64 measure, such as `src` from 65 to 76 % and
   `crates/media` from 72 to 82 %. They had fallen up to 13 points behind.
 
+### Added (2026-12-25, licenses of the native libraries on Windows)
+
+- Every Windows package lists its native libraries in `licenses/THIRD-PARTY-NOTICES.txt` and carries their license texts.
+  GStreamer, GLib, proxy-libintl, libffi, zlib and DirectML shipped without one before.
+- The licenses come from the hub's catalogue; `packaging/third-party/components.json` only names the files. A DLL that it
+  does not name fails the build. The Linux packages still lack this list.
+- ONNX Runtime also gets the texts of pthreadpool, FXdiv, FP16 and others, which its own notices leave out.
+
 ### Changed (2026-12-25, the web demo is checked every night)
 
 - The nightly run draws the web demo in Chrome and weighs its module. Until now only a request or a release did.
