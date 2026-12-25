@@ -17,6 +17,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - `cxx_bridge` was at 99.6 % of its 100 % floor since 2026-12-24: the sky bake's answer after a panic had no test. It is
   the type's default now, with a test.
+- Eleven coverage floors rise to just under what x86_64 and arm64 measure, such as `src` from 65 to 76 % and
+  `crates/media` from 72 to 82 %. They had fallen up to 13 points behind.
 
 ### Added (2026-12-25, the AI cores of a SpacemiT K3)
 
