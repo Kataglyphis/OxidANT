@@ -14,6 +14,7 @@ use kataglyphis_render_core::render_scale::RenderScale;
 use kataglyphis_render_core::shadow_settings::ShadowSettings;
 use kataglyphis_render_core::sun::SunSettings;
 use kataglyphis_render_core::trace_settings::TraceSettings;
+use kataglyphis_render_core::traced_occlusion::TracedOcclusionSettings;
 
 use super::ffi;
 
@@ -32,6 +33,7 @@ pub(super) fn bridged(kept: &Preferences) -> ffi::SceneSettings {
         drawing: bridged_drawing(kept.drawing),
         render_scale: bridged_render_scale(kept.render_scale),
         trace: bridged_trace(kept.trace),
+        traced_occlusion: bridged_traced_occlusion(kept.traced_occlusion),
         layout: bridged_layout(kept.layout),
     }
 }
@@ -54,6 +56,7 @@ pub(super) fn preferences(settings: ffi::SceneSettings) -> Preferences {
         drawing: core_drawing(settings.drawing),
         render_scale: core_render_scale(settings.render_scale),
         trace: core_trace(settings.trace),
+        traced_occlusion: core_traced_occlusion(settings.traced_occlusion),
         layout: core_layout(settings.layout),
     }
 }
@@ -333,6 +336,22 @@ fn core_trace(trace: ffi::TraceSettings) -> TraceSettings {
         sample_sky: trace.sample_sky,
         denoise: trace.denoise,
         furnace: None,
+    }
+}
+
+fn bridged_traced_occlusion(traced: TracedOcclusionSettings) -> ffi::TracedOcclusionSettings {
+    ffi::TracedOcclusionSettings {
+        shadows: traced.shadows,
+        ambient: traced.ambient,
+        rays_per_pixel: traced.rays_per_pixel,
+    }
+}
+
+fn core_traced_occlusion(traced: ffi::TracedOcclusionSettings) -> TracedOcclusionSettings {
+    TracedOcclusionSettings {
+        shadows: traced.shadows,
+        ambient: traced.ambient,
+        rays_per_pixel: traced.rays_per_pixel,
     }
 }
 
