@@ -93,6 +93,12 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       (`turso_core` 0.8.3), which this workspace never builds, so `cargo audit` (lockfile) still needs the ignore in
       `.cargo/audit.toml`. Done when a cubecl or turso release drops chrono and that ignore goes.
 
+- [b] **Two major updates wait for others** (S, ★). `tokenizers` 1.0.1 works in `crates/text_web`: on 2026-12-25 it gave
+      the ids and text of 0.23 for 653342 pieces with four models, and the `text-web` step equals GenAI. But it brings
+      `prefetch-index` 0.2.1, which calls itself MIT and has no licence text or copyright line anywhere, so nobody here
+      may ship it. `wgpu` 31 waits for an `egui-wgpu` that takes it; 0.38.1 wants 30. Blocked on both projects. Then:
+      drop the two `allowedVersions` in `.github/renovate.json`. Done when both are in `Cargo.lock`.
+
 - [b] **An audit ignore waits for basisu to move to ruzstd 0.9.1** (S, ★). Since 2026-11-16 `.cargo/audit.toml`
       ignores RUSTSEC-2026-0344 (owner decision): `ruzstd` 0.7.3 has a decompression bomb, fixed in 0.9.1, and
       `basisu` 0.1.0, the only release, requires `^0.7` (upstream issue marcogomez/basisu#1). The renderer enables

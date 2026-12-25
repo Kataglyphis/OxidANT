@@ -35,6 +35,18 @@
       "matchManagers": ["cargo"],
       "matchPackageNames": ["naga", "wgpu"],
       "groupName": "wgpu and naga"
+    },
+    {
+      "description": "egui-wgpu 0.38 takes wgpu 30; BACKLOG.md, 'Two major updates wait for others'.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["naga", "wgpu"],
+      "allowedVersions": "<31"
+    },
+    {
+      "description": "tokenizers 1 needs a crate without a licence text; BACKLOG.md, 'Two major updates wait for others'.",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["tokenizers"],
+      "allowedVersions": "<1"
     }
   ]
 }
