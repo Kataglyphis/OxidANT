@@ -398,6 +398,13 @@ TraceHit trace_closest(TraceRay ray)
     return walk_bvh(scene, ray, false);
 }
 
+// What a shadow ray meets in [tmin, tmax]: with `any_hit` whatever comes first to hand, else the closest.
+TraceHit trace_shadow(TraceRay ray, bool any_hit)
+{
+    TracerBvh scene;
+    return walk_bvh(scene, ray, any_hit);
+}
+
 // Whether anything blocks [tmin, tmax]: the first accepted hit ends the search.
 bool trace_any(TraceRay ray)
 {

@@ -4192,7 +4192,7 @@ fn fs_main( _S307 : pixelInput_2, @builtin(front_facing) isFrontFace_1 : bool, @
     {
         color_6 = color_7;
     }
-    var _S318 : pixelOutput_3 = pixelOutput_3( vec4<f32>(color_6, m_4.alpha_6) );
+    var _S318 : pixelOutput_3 = pixelOutput_3( vec4<f32>(hdr_safe_0(color_6), m_4.alpha_6) );
     return _S318;
 }
 
@@ -4330,7 +4330,7 @@ fn fs_deferred_lighting( _S322 : pixelInput_5, @builtin(position) svPosition_5 :
     {
         color_8 = _S325;
     }
-    var _S327 : pixelOutput_4 = pixelOutput_4( vec4<f32>(through_fog_0(color_8, position_22), 1.0f) );
+    var _S327 : pixelOutput_4 = pixelOutput_4( vec4<f32>(hdr_safe_0(through_fog_0(color_8, position_22)), 1.0f) );
     return _S327;
 }
 
@@ -4508,7 +4508,7 @@ fn fs_reflections( _S341 : pixelInput_6, @builtin(position) svPosition_6 : vec4<
     var position_24 : vec3<f32> = world_at_0(_S347, _S349, _S345);
     var seen_8 : vec4<f32> = (textureSampleLevel((litLevels_0), (iblSampler_0), (_S347 / _S345), (ssr_level_0(s_12.roughness_8, distance(position_24, s_12.position_4), distance(world_at_0(_S347 + vec2<f32>(0.0f, 1.0f), _S349, _S345), position_24)))));
     var sky_4 : MirroredSky_0 = mirrored_sky_0(s_12, v_27, vec4<f32>(_S342, depth_7, 1.0f));
-    var _S350 : pixelOutput_5 = pixelOutput_5( vec4<f32>(max((textureLoad((litLevels_0), ((texel_15)).xy, ((texel_15)).z)).xyz + through_fog_0(vec3<f32>((share_7 * s_12.occlusion_0)) * seen_8.xyz * sky_4.albedo_16, s_12.position_4) - through_fog_0(vec3<f32>((share_7 * seen_8.w)) * sky_4.light_5, s_12.position_4), vec3<f32>(0.0f)), 1.0f) );
+    var _S350 : pixelOutput_5 = pixelOutput_5( vec4<f32>(hdr_safe_0((textureLoad((litLevels_0), ((texel_15)).xy, ((texel_15)).z)).xyz + through_fog_0(vec3<f32>((share_7 * s_12.occlusion_0)) * seen_8.xyz * sky_4.albedo_16, s_12.position_4) - through_fog_0(vec3<f32>((share_7 * seen_8.w)) * sky_4.light_5, s_12.position_4)), 1.0f) );
     return _S350;
 }
 

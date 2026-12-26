@@ -115,9 +115,8 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
 - [ ] **Glass: what the extensions ask and no mode draws yet** (M, ★). `KHR_materials_transmission`, `_volume` and
       `_iridescence` are drawn since 2026-12-25 ([shaders.md](docs/shaders.md)). Open: (1) their textures, with the other
       layers' (more bindings than the material has). (2) In raster, other glass and blended surfaces behind glass: one
-      more copy of the picture for each layer. (3) Coloured shadows: glass casts a whole one in every mode, as BLEND does
-      by the owner's choice, so this one is the owner's too. (4) A body inside a body: the path takes the last skin it
-      crossed for the medium it is in.
+      more copy of the picture for each layer. (3) A body inside a body: the path takes the last skin it crossed for the
+      medium it is in. (4) Coloured shadows in raster, and in the traced shadows of the deferred path: both cast a whole one.
 
 - [ ] **Persist a pipeline cache in the native viewer, if it pays** (S, ★). Plan X16. Measure a cold against a warm
       start on Vulkan first (RX 9070 XT, lavapipe): drivers keep their own shader caches, and naga's parse and SPIR-V

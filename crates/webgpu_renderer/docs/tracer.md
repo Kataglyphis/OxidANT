@@ -280,8 +280,8 @@ small lamp lights every sample a little, where a bounce would find it in few. `s
 instance by its light, then a triangle of its mesh, then a point evenly over it. A draw and a bounce count by the power
 heuristic of both densities, as with the sky, and the mean stays what it was. `TracerScene::emitter_surface` shades the
 drawn point as `closest` shades a hit: its texture, its coat, and black where a MASK cuts it out. The drawn ray gets the
-cone of the bounce it stands in for, so both read the texture at one level. It passes glass by chance as a bounce does,
-the glass of the lamp itself included.
+cone of the bounce it stands in for, so both read the texture at one level. It passes blended surfaces by chance as a bounce
+does, the lamp's own included, and clear panes as [`shaders.md`](../../../docs/shaders.md) says.
 
 - The tables: `emitters.rs` weighs each triangle once a build, by its emissive factor, the mean of its emissive texels
   and its area. `kataglyphis_assets::emitter_table` makes the cells. Moved instances only get new cells for themselves,
@@ -363,9 +363,9 @@ browser's GPU watchdog. Each dispatch binds its tile and samples at a dynamic un
 Each kernel compiles the first time its mode draws: SwiftShader, which backs WebGPU in a
 GPU-less Chrome, takes about two minutes for the path-tracing kernel and three seconds for the
 ray-tracing one; lavapipe takes about a second. SwiftShader inlines a whole traversal at every call site, so
-each kernel keeps one any-hit call: `next_event` traces the sun's, the punctual light's, the sky's and
+each kernel keeps one shadow-ray call: `next_event` traces the sun's, the punctual light's, the sky's and
 the fog's shadow rays from one loop, `direct_light` the sun's and every punctual light's (`tests/tracer.rs` counts
-each kernel's call paths to `trace_any`, and the path tracer's to `trace_closest`). With a call each, the web demo's path-traced frame did not arrive within
+each kernel's call paths to `trace_shadow`, and the path tracer's to `trace_closest`). With a call each, the web demo's path-traced frame did not arrive within
 the browser test's 300 s; with the loop it took 117 s, against 124 before the punctual lights.
 
 **Animation and placement.** The renderer moves the traced instances of rigid animated nodes to

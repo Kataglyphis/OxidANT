@@ -294,9 +294,9 @@ fn each_traced_kernel_has_one_shadow_ray_call_site() {
             .find(|entry| entry.name == kernel)
             .unwrap_or_else(|| panic!("traced.wgsl has no {kernel}"));
         assert_eq!(
-            inlined_calls(&module, &entry.function.body, "trace_any_0"),
+            inlined_calls(&module, &entry.function.body, "trace_shadow_0"),
             1,
-            "{kernel} must reach trace_any from exactly one call site, a loop over its lights"
+            "{kernel} must reach trace_shadow from exactly one call site, a loop over its lights"
         );
     }
 }
