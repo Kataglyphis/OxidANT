@@ -47,14 +47,14 @@ try {
 } catch {
   throw "This build needs ANTfrastructure's WindowsCrossBundle.Common with Get-ProductDllSearchPath (hub commit of 2026-09-25, third_party/ANTfrastructure/docs/windows-cross-builds.md); move third_party/ANTfrastructure to it or later. ($($_.Exception.Message))"
 }
-Import-BuildModule @('WindowsIcon.Common')
+Import-BuildModule @('WindowsMediaRuntime.Common', 'WindowsIcon.Common')
 Import-BuildModule @('WindowsOrtProvenance.Common', 'WindowsOrtLicense.Common')
 # The per-machine setup and the MSVC runtime notice; a hub pin before CON302's module lacks it, named here.
 try { Import-BuildModule @('WindowsNsis.Common', 'WindowsMsvcRuntimeNotice.Common') } catch {
   throw "This build needs ANTfrastructure's WindowsNsis.Common (CON302, third_party/ANTfrastructure/docs/adopting-in-a-new-project.md § NSIS setups); move third_party/ANTfrastructure to it or later. ($($_.Exception.Message))"
 }
 
-# Every payload gets the target's crate texts, and the wheel texts that match its ORT DLL when it ships one; returns its licenses folder.
+# Every payload gets the target's crate texts, the wheel texts that match its ORT DLL and the list of its native libraries; returns its licenses folder.
 function Add-ThirdPartyLicenses {
   param([Parameter(Mandatory)][string]$Directory, [Parameter(Mandatory)][string]$CargoLicenses)
   $licenses = Join-Path $Directory 'licenses'
@@ -62,6 +62,12 @@ function Add-ThirdPartyLicenses {
   Copy-Item -LiteralPath $CargoLicenses -Destination (Join-Path $licenses 'cargo') -Recurse
   $ortDll = Join-Path $Directory 'onnxruntime.dll'
   if (Test-Path -LiteralPath $ortDll -PathType Leaf) { $null = Copy-OrtWheelLicenses -OrtDll $ortDll -WheelDir (Get-OrtChainWheelStore) -Destination $Directory }
+  # The hub's reader takes each library's license from its catalogue and fails on a DLL that components.json does not name.
+  $hubScripts = Join-Path $workspacePath 'third_party\ANTfrastructure\linux\scripts'
+  Invoke-BuildExternal -Context $context -File 'python' -Parameters @('-I', (Join-Path $hubScripts '06-packaging\third_party_notices_tree.py'),
+    '--manifest', (Join-Path $workspacePath 'packaging\third-party\components.json'), '--root', $Directory, '--dest', $licenses,
+    '--platform', 'windows', '--repo', $workspacePath, '--project', 'OxidANT', '--project-license', 'LICENSE',
+    '--versions-env', (Join-Path $hubScripts '01-core\versions.env')) | Out-Null
   return $licenses
 }
 
@@ -182,13 +188,8 @@ function Invoke-RuntimeStagingStep {
       Write-BuildLog -Context $context -Message "$binary.exe does not link GStreamer; no plugins staged."
       return
     }
-    $missing = @($gstPlugins | Where-Object { -not (Test-Path -LiteralPath (Join-Path $gstPluginDir "$_.dll") -PathType Leaf) })
-    if ($missing.Count -gt 0) {
-      throw "GStreamer plugins missing from $gstPluginDir`: $($missing -join ', ') (Build.GStreamerPlugins in Build-Windows.config.psd1)."
-    }
-    New-Item -ItemType Directory -Force -Path $pluginTarget | Out-Null
-    foreach ($name in $gstPlugins) { Copy-Item -LiteralPath (Join-Path $gstPluginDir "$name.dll") -Destination $pluginTarget }
-    Write-BuildLog -Context $context -Message "GStreamer plugins staged in $pluginTarget from $gstPluginDir`: $($gstPlugins -join ', ')"
+    $null = Copy-GStreamerPlugin -Name $gstPlugins -Destination $pluginTarget -Arch $layout.Arch
+    Write-BuildLog -Context $context -Message "GStreamer plugins staged in $pluginTarget from $(Get-GStreamerPluginDirectory): $($gstPlugins -join ', ')"
   } | Out-Null
 
   # A clean machine has no C:\runtime or VC++ redist, so the whole import closure ships.
@@ -445,7 +446,6 @@ $workspacePath = Resolve-WorkspacePath -Path $buildSettings.WorkspaceRoot
 $logDir = Get-OrDefault $env:BUILD_LOG_DIR (Get-ConfigValue -Config $config -Path 'Build.LogDir')
 
 $cargoTargetDir = Get-OrDefault $env:CARGO_TARGET_DIR (Get-ConfigValue -Config $config -Path 'Build.CargoTargetDir')
-$gstPluginDir = Get-OrDefault $env:GSTREAMER_PLUGIN_DIR (Get-ConfigValue -Config $config -Path 'Build.GStreamerPluginDir')
 $gstPlugins = @(Get-ConfigValue -Config $config -Path 'Build.GStreamerPlugins')
 
 $binary = Get-OrDefault $env:BINARY (Get-ConfigValue -Config $config -Path 'Msix.Binary')

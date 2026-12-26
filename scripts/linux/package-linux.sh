@@ -80,6 +80,18 @@ out_dir="$(realpath "${out_dir}")"
 
 hub() { antfrastructure_path "linux/scripts/06-packaging/$1"; }
 
+# list_native_libraries BUNDLE LIB_DIR...: the hub's reader writes licenses/THIRD-PARTY-NOTICES.txt; it fails on a library without a row, a Debian package or a source address.
+list_native_libraries() {
+    local bundle="$1" dir
+    local -a search=()
+    shift
+    for dir in "$@"; do search+=(--search "${dir}"); done
+    python3 -I "$(hub third_party_notices_tree.py)" --manifest "${REPO_ROOT}/packaging/third-party/components.json" \
+        --root "${bundle}" --dest "${bundle}/licenses" --platform linux --repo "${REPO_ROOT}" --project OxidANT \
+        --project-license LICENSE --versions-env "$(antfrastructure_path linux/scripts/01-core/versions.env)" \
+        --dpkg dpkg "${search[@]}"
+}
+
 # Container-native: the bind mount refuses the chmod and utime the packers need.
 work="${KATAGLYPHIS_PACKAGING_WORKDIR:-/tmp/packaging-work}"
 bundle="${work}/${binary}"
@@ -113,13 +125,7 @@ stage_ort_runtime "${bundle}/lib" "${ort_dir}" "${ort_variant}"
 cxx_dir() { dirname "$("${CXX:-g++}" -print-file-name="$1")"; }
 closure=(--bundle "${bundle}" --lib-dir "${bundle}/lib" --relocatable --protect 'lib/libonnxruntime*'
     --from "libonnxruntime*=${ort_dir}" --from "libstdc++.so.6=$(cxx_dir libstdc++.so.6)"
-    --from "libgcc_s.so.1=$(cxx_dir libgcc_s.so.1)" --no-default-system)
-# glibc stays the system's; bundle-loader.sh carries a copy for older hosts.
-glibc=(libc.so.6 libm.so.6 libmvec.so.1 libpthread.so.0 libdl.so.2 librt.so.1 libresolv.so.2 libutil.so.1
-    libanl.so.1 libnsl.so.1 'libnss_*.so.2' 'ld-linux*.so*')
-for soname in "${glibc[@]}"; do
-    closure+=(--system "${soname}")
-done
+    --from "libgcc_s.so.1=$(cxx_dir libgcc_s.so.1)" --glibc-system)
 # The package must not copy a driver or silently substitute an image's SDK libraries.
 case "${ort_variant}" in
     nvidia)
@@ -136,7 +142,8 @@ case "${ort_variant}" in
         ;;
 esac
 # The image reaches these only through ld.so.conf, which no target has.
-for dir in "$(pkg-config --variable=libdir gstreamer-1.0)" "$(pkg-config --variable=libdir gtk4)" /opt/gstreamer/lib /opt/ffmpeg/lib /opt/libcamera/lib; do
+library_dirs=("$(pkg-config --variable=libdir gstreamer-1.0)" "$(pkg-config --variable=libdir gtk4)" /opt/gstreamer/lib /opt/ffmpeg/lib /opt/libcamera/lib)
+for dir in "${library_dirs[@]}"; do
     closure+=(--search "${dir}")
 done
 bash "$(hub elf-closure.sh)" "${closure[@]}" --ldconfig
@@ -146,11 +153,8 @@ source "$(antfrastructure_path linux/scripts/06-packaging/ort-wheel-licenses.sh)
 stage_ort_wheel_licenses "${bundle}"
 # The plugin is no wheel's: its texts come from the image's plugin tree.
 [ "${ort_variant}" != amd ] || stage_plugin_ep_notices "$(ort_amdgpu_ep_root)" "${bundle}/${ORT_AMDGPU_EP_NOTICES}"
-bash "$(hub bundle-loader.sh)" --beside "${bundle}" "${bundle}/lib" "${binary}"
-if [ "${ort_variant}" != cpu ]; then
-    case "${ort_variant}" in nvidia) default_device=cuda ;; amd) default_device=migraphx ;; esac
-    configure_gpu_launcher "${bundle}/${binary}" "${default_device}"
-fi
+case "${ort_variant}" in cpu) default_device="" ;; nvidia) default_device=cuda ;; amd) default_device=migraphx ;; esac
+stage_launcher "${bundle}" "${binary}" "${default_device}"
 bash "${SCRIPT_DIR}/fetch-models.sh" --dest "${bundle}/resources/models"
 
 # Proof before packing: non-system ELF dependencies resolve inside, ORT is the chain's, and each element loads from the bundle.
@@ -179,6 +183,8 @@ export KATAGLYPHIS_FLATPAK_FINISH_ARGS="${KATAGLYPHIS_FLATPAK_FINISH_ARGS---devi
 # shellcheck source=/dev/null
 source "$(antfrastructure_path linux/scripts/lib/app-packaging.sh)"
 app_packaging_stage_project_license "${REPO_ROOT}/LICENSE" "${bundle}"
+# The list names the license above. The compiler's own runtime comes first, as in the closure; the last folder has Ubuntu's libraries.
+list_native_libraries "${bundle}" "$(cxx_dir libstdc++.so.6)" "${library_dirs[@]}" "/usr/lib/$(uname -m)-linux-gnu"
 case "${arch}" in x64) rust_target=x86_64-unknown-linux-gnu ;; arm64) rust_target=aarch64-unknown-linux-gnu ;; esac
 # The packaging container may not have extracted every crate the shipped CLI's target graph names.
 cargo fetch --locked --manifest-path "${REPO_ROOT}/Cargo.toml" --target "${rust_target}"
