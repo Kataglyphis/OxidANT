@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-26, `auto` measures)
+
+- **`auto` takes the fastest device instead of the first that loads.** Each one runs the model on an empty picture once,
+  and the answer is kept until the cards, the model, ONNX Runtime or the version changes. A slow graphics card no longer
+  beats a fast CPU, and a card that loads but cannot run is left out. A named device behaves as before.
+
 ### Changed (2026-12-25, ObservANT's agent reads less)
 
 - The `visits` tool answers with one line per day instead of one object per visit. Qwen3 reads 50 visits as 890 tokens

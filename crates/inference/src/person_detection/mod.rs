@@ -18,6 +18,8 @@ pub use stopper::{RunStopped, RunStopper};
 
 #[cfg(any(target_os = "linux", target_os = "android", windows))]
 mod cuda_probe;
+#[cfg(any(target_os = "linux", target_os = "android", windows))]
+mod fastest;
 #[cfg(target_os = "linux")]
 mod hip_probe;
 #[cfg(any(target_os = "linux", target_os = "android", windows))]
@@ -47,6 +49,13 @@ static APP_MODEL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 /// Names the app's own model file for every later load; a second call may repeat the path, never change it.
 pub fn set_app_model_path(path: &str) -> Result<()> {
     set_once(&APP_MODEL, path)
+}
+
+/// The folder of [`set_app_model_path`]'s model.
+#[cfg(any(target_os = "linux", target_os = "android", windows))]
+fn app_model_dir() -> Option<std::path::PathBuf> {
+    let model = std::path::Path::new(APP_MODEL.get()?);
+    model.parent().map(std::path::Path::to_path_buf)
 }
 
 fn set_once(cell: &std::sync::OnceLock<String>, path: &str) -> Result<()> {

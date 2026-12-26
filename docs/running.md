@@ -69,7 +69,9 @@ KATAGLYPHIS_ORT_DEVICE=cuda cargo run -p kataglyphis_cli -- gui --backend vulkan
 CUDA first runs one kernel on the card. On a card the images' ONNX Runtime has no kernel for
 (an RTX 20xx today), `cuda` fails and names the card and its compute capability. `auto` moves on,
 to the CPU in the end. An NVIDIA package defaults to `cuda`, so such a card sets `cpu` or `auto`.
-`auto` tries DirectML on Windows, CUDA then MIGraphX on Linux, then the CPU.
+`auto` times DirectML on Windows, or CUDA and MIGraphX on Linux, against the CPU on an empty picture and takes the
+fastest. It keeps the answer in `kataglyphis/auto-device` in the user's cache directory and times again when the cards,
+the model, ONNX Runtime or the version changes. Delete the file to time again.
 
 To check the selected ONNX Runtime and device without a camera, run `oxidant onnx-check`.
 It loads the configured model and runs one synthetic frame. Set
@@ -101,7 +103,7 @@ another one. Every place that takes a device name takes these ([§ Which card a 
 With a GPU stack that takes seconds, so a settings page calls it, never a stream's start.
 `WebcamStreamConfig.device` takes such a name or `auto`, the Dart default.
 `auto` is `KATAGLYPHIS_ORT_DEVICE` when set, else the package's own device.
-Without either, it is DirectML then the CPU on Windows, and the CPU elsewhere.
+Without either, it is the faster of DirectML and the CPU on Windows, and the CPU elsewhere.
 A named device that cannot load fails the start with `ProviderUnavailable`.
 
 Desktop Flutter consumers can call `profile_person_detection` through the Rust
@@ -172,8 +174,8 @@ GPU inference notes:
   ONNX Runtime's pool has one thread, and `KATAGLYPHIS_ORT_THREADS` has no effect.
 - These options select an execution provider; they do not install its libraries.
   The current CPU packages do not include the GPU runtime closure.
-- `auto` tries CUDA, then MIGraphX on Linux or DirectML on Windows, and falls back
-  to CPU when registration or session creation fails. An explicit GPU request fails instead
+- `auto` takes the fastest device and leaves out one whose registration, session creation
+  or run fails. An explicit GPU request fails instead
   of silently switching to tract if the provider cannot be registered. ORT may
   still execute unsupported model operators on its CPU provider. An explicit GPU
   request cannot be combined with `KATAGLYPHIS_ONNX_BACKEND=tract`.

@@ -119,6 +119,17 @@ fn named_package(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|name| !name.is_empty())
 }
 
+/// The user's cache directory: `%LOCALAPPDATA%`, else `$XDG_CACHE_HOME`, else `~/.cache`.
+pub fn user_cache_dir() -> Option<std::path::PathBuf> {
+    let non_empty = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+    if cfg!(windows) {
+        return non_empty("LOCALAPPDATA").map(std::path::PathBuf::from);
+    }
+    non_empty("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| non_empty("HOME").map(|home| std::path::PathBuf::from(home).join(".cache")))
+}
+
 /// Whether someone chose the device: the environment, or the package.
 pub fn ort_device_is_chosen() -> bool {
     std::env::var_os("KATAGLYPHIS_ORT_DEVICE").is_some() || package_ort_device().is_some()
