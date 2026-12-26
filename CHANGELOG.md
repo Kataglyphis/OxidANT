@@ -18,6 +18,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - **On Android `auto` takes XNNPACK without timing it.** The runs that compare devices took over two minutes in the
   emulator, and no frame came. A very slow device elsewhere now runs twice instead of four times.
 
+### Added (2026-12-26, the detector is measured on labelled photos)
+
+- `crates/inference/tests/detection_frames.rs` runs the real model on 50 free photos, 29 with cats and 21 without. It counts
+  the cats found and the false cat boxes at score 0.25, for ORT and tract. A new model must stay within the budget.
+- DEIM-D-FINE-N finds 30 of the 47 cats and draws 16 false boxes, the same on both backends.
+- `crates/inference/tests/frames/frames.lock` names AssetANT's `detection-frames-v1` by SHA-256, and `fetch-models.sh --frames`
+  (Windows: `Get-Models.ps1 -Frames`) fetches it. Under `KATAGLYPHIS_REQUIRE_MODEL=1` a missing set fails the test.
+
 ### Changed (2026-12-26, AMD's compiled model is kept)
 
 - **MIGraphX keeps the compiled detector** in `kataglyphis/migraphx` in the user's cache directory, one folder per model

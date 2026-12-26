@@ -15,6 +15,9 @@ assert sys.argv[1] == "--lock"
 if sys.argv[2].endswith("resources/models/llm.lock"):
     assert sys.argv[3] == "--extract"
     print("FETCHED-LLM", flush=True)
+elif sys.argv[2].endswith("crates/inference/tests/frames/frames.lock"):
+    assert sys.argv[3] == "--extract"
+    print("FETCHED-FRAMES", flush=True)
 else:
     assert sys.argv[2].endswith("resources/models/models.lock")
     print("FETCHED", flush=True)
@@ -144,6 +147,8 @@ t_case "genai.rs's GenAI signatures are checked against the header before the te
 t_assert_grep "${work}/out" '^check-genai-signatures: OK, [0-9]+ bound GenAI signatures match'
 t_case "the text contract's language model is fetched and unpacked before the tests"
 t_assert_grep "${work}/out" '^FETCHED-LLM$'
+t_case "the detector's labelled photos are fetched too"
+t_assert_grep "${work}/out" '^FETCHED-FRAMES$'
 t_case "arguments, including spaces and an empty value, reach the driver"
 t_assert_grep "${work}/out" '^ARG=--package$'
 t_assert_grep "${work}/out" '^ARG=two words$'
@@ -202,6 +207,7 @@ t_assert_grep "${work}/rc" '^0$'
 t_assert_grep "${work}/out" '^XVFB$'
 t_assert_grep "${work}/out" '^FETCHED$'
 t_assert_grep "${work}/out" '^FETCHED-LLM$'
+t_assert_grep "${work}/out" '^FETCHED-FRAMES$'
 t_assert_grep "${work}/out" '^DRIVER$'
 t_assert_grep "${work}/out" '^crates/gui .*100.0 % .*floor +39 % +ok$'
 t_case "coverage warns about floor slack over 3 points without failing"

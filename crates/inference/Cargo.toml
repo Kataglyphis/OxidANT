@@ -39,6 +39,8 @@ workspace = true
 [dev-dependencies]
 libloading = { workspace = true }
 criterion = { workspace = true }
+# The labelled frame set's manifest.
+serde_json = "1"
 # png: the golden tests read ModelANT's lossless two_cats.png, so every detector gets the same pixels.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 

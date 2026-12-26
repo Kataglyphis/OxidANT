@@ -1,0 +1,4 @@
+# The labelled photos the detector is measured on; fetch-models.sh --frames (Windows: Get-Models.ps1 -Frames) unpacks them here, never tracked.
+# manifest.json inside holds sources, authors, licences and boxes. Packed and released by https://github.com/Kataglyphis/AssetANT.
+# sha256                                                            file                     url
+cc56c70a57cd517634652292a34a2d9ab2bc873e5d1e32c6e3436a20d19f59d1  detection-frames.tar.xz  https://github.com/Kataglyphis/AssetANT/releases/download/detection-frames-v1/detection-frames.tar.xz
