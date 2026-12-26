@@ -578,10 +578,30 @@ glass is 0.04 off the path tracer's in the mean of its row. The ray tracer's eig
 blended surfaces, nothing from beyond the picture's edge and nothing the glass's far side would mirror. Screen-space reflections come before the glass,
 so it is in none and has none. Traced occlusion takes glass for solid, as it takes a blended surface. The body's far side is taken for
 one more surface like the near one, at the thickness from the material. Glass leaves no depth in any mode, so the clouds, the
-ambient occlusion, the culling and the temporal mean see what lies behind it. The Sun and the lights cast its whole shadow,
-as they do a blended surface's. A frame without glass takes no copy, and a debug view shows glass as the surface it is on.
+ambient occlusion, the culling and the temporal mean see what lies behind it. Raster casts its whole shadow,
+as it does a blended surface's. A frame without glass takes no copy, and a debug view shows glass as the surface it is on.
 Both renderers share the reading of the picture (`glass_view.slang`) and the ray tracer's way through a surface
 (`glass_rays.slang`).
+
+In the traced modes glass casts a coloured shadow. A shadow ray goes straight on through up to eight glass surfaces, and
+`light_left` in `path_integrator.slang` keeps what each lets through: its transmission, its base colour, and what the film,
+the layers and Fresnel leave. Inside a body the way absorbs. The ray does not bend, so there are no caustics: no bright spot
+under a glass ball and no light that a prism turns aside. Both skins of a body take the angle outside, so the straight ray
+knows no total reflection. A ninth surface, a blended one, an unlit one and a metal keep all light. Only a ray that meets
+glass searches for the closest surface, once for each. All others end at the first hit, as before.
+
+The path tracer must not find one light twice, so each light has one rule (`PASSES_*`):
+
+- The Sun, the lamps and the fog's Sun have no surface that a bounce could meet. Their shadow ray passes clear glass, bodies
+  too. It stops at frosted glass, because a bounce finds their light there, at the pane, spread by its lobe.
+- The sky and the glowing triangles are found by draws and by bounces. A draw passes clear glass that does not bend: there a
+  bounce goes the same straight way. The bounce keeps its density through such a pane, so the power heuristic still shares
+  the light. A draw passes only as many panes as the path has bounces left for. Bent light and frosted glass stay the
+  bounces' own.
+
+The ray tracer has no bounces, so its shadow rays pass frosted glass too, and that shadow has no blur. It is a little brighter
+than the path tracer's, whose lobe loses what a microfacet hides: 18 % under a wide pane of roughness 0.6. The deferred path's
+traced shadows and its ambient occlusion keep the whole shadow, as raster does.
 
 Iridescence (`KHR_materials_iridescence`) is a film as thin as light is long, on the base and below the coat. `thin_film.slang`
 adds the waves its two faces mirror, for the colour of a white light (Belcour and Barla 2017). The result is a reflectance
@@ -677,7 +697,7 @@ once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
 `tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `debug_view`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display`, `layered_brdf`, `layered_bounce`, `sheen`, `anisotropy`, `thin_lens`, `box_cull`,
 `bvh_walk`, `traced_occlusion`, `ray_cone`, `screen_reflection`, `sky_table` and `emitters` today. A generic's interface is a kernel's own struct, a
-texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, some under a lamp, `cloud_shadow`'s a constant noise, `sky_table`'s and `emitters`' a formula for each cell, `bvh_walk`'s two stands of three cards, whose reference tests every triangle, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
+texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, some under a lamp or panes of glass, `cloud_shadow`'s a constant noise, `sky_table`'s and `emitters`' a formula for each cell, `bvh_walk`'s two stands of three cards, whose reference tests every triangle, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes
 only what both targets share: the positions, x, each mapping's round trip through its inverse, and its
 distance from `shaders/tests/clip_y.slang`'s own top row per target, so a swapped `__target_switch` branch fails;

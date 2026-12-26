@@ -94,6 +94,46 @@ impl PluginEp {
     pub const fn on(plugin: &'static PluginLibrary, device: usize) -> Self {
         Self { plugin, device }
     }
+
+    fn append(&self, builder: &mut SessionBuilder, options: &[(&str, &str)]) -> ort::Result<()> {
+        let module = module(self.plugin).map_err(|err| ort::Error::new(format!("{err:#}")))?;
+        let bundled = bundled_directory().map_err(|err| ort::Error::new(format!("{err:#}")))?;
+        let root = advertised_root(self.plugin);
+        let device = self.device.to_string();
+        let mut values = vec![("device_id", device.as_str())];
+        values.extend_from_slice(options);
+        // Another library of the process may have registered the name first.
+        registry()
+            .map_err(|err| ort::Error::new(format!("{err:#}")))?
+            .append_provider_reusing_external(
+                builder,
+                self.plugin,
+                self.device,
+                &bundled,
+                root.as_deref(),
+                &values,
+            )
+            .map_err(|err| ort::Error::new(format!("{}: {err}", module.display())))
+    }
+}
+
+/// Where MIGraphX keeps the compiled `model`: below `cache`, in a folder named by the model's content.
+/// Its own file names cover the card, its version and the graph, but no weights: a retrained model would run the old ones.
+fn compiled_model_dir(cache: &Path, model: &Path) -> std::io::Result<PathBuf> {
+    let content = kataglyphis_core::config::fnv1a(&std::fs::read(model)?);
+    let directory = cache
+        .join("kataglyphis")
+        .join("migraphx")
+        .join(format!("{content:016x}"));
+    std::fs::create_dir_all(&directory)?;
+    Ok(directory)
+}
+
+/// Whether MIGraphX kept a compiled model in `directory`.
+fn holds_compiled_model(directory: &Path) -> bool {
+    std::fs::read_dir(directory).is_ok_and(|mut files| {
+        files.any(|file| file.is_ok_and(|file| file.path().extension() == Some("mxr".as_ref())))
+    })
 }
 
 /// By name: the hub's exact `PluginLibrary` carries no `Debug`.
@@ -118,22 +158,27 @@ impl Provider for PluginEp {
     }
 
     fn register(&self, builder: &mut SessionBuilder) -> ort::Result<()> {
-        let module = module(self.plugin).map_err(|err| ort::Error::new(format!("{err:#}")))?;
-        let bundled = bundled_directory().map_err(|err| ort::Error::new(format!("{err:#}")))?;
-        let root = advertised_root(self.plugin);
-        let device = self.device.to_string();
-        // Another library of the process may have registered the name first.
-        registry()
-            .map_err(|err| ort::Error::new(format!("{err:#}")))?
-            .append_provider_reusing_external(
-                builder,
-                self.plugin,
-                self.device,
-                &bundled,
-                root.as_deref(),
-                &[("device_id", device.as_str())],
-            )
-            .map_err(|err| ort::Error::new(format!("{}: {err}", module.display())))
+        self.append(builder, &[])
+    }
+
+    fn register_for(&self, builder: &mut SessionBuilder, model: &Path) -> ort::Result<()> {
+        if self.plugin.name != MIGRAPHX.name {
+            return self.register(builder);
+        }
+        let Some(cache) = kataglyphis_core::config::user_cache_dir() else {
+            return self.register(builder);
+        };
+        let directory = match compiled_model_dir(&cache, model) {
+            Ok(directory) => directory,
+            Err(err) => {
+                log::warn!("MIGraphX will not keep the compiled model: {err}");
+                return self.register(builder);
+            }
+        };
+        if !holds_compiled_model(&directory) {
+            log::info!("MIGraphX compiles the model for this card once; it can take ten minutes");
+        }
+        self.append(builder, &[("cache_dir", &directory.to_string_lossy())])
     }
 }
 
@@ -325,6 +370,25 @@ mod tests {
             .map(|d| d.device)
             .collect();
         assert_eq!(order, ["cpu", "first", "second"]);
+    }
+
+    #[test]
+    fn a_compiled_model_belongs_to_the_model_s_content_not_its_name() {
+        let cache = std::env::temp_dir().join(format!("kataglyphis-mxr-{}", std::process::id()));
+        std::fs::create_dir_all(&cache).unwrap();
+        let model = cache.join("model.onnx");
+        std::fs::write(&model, "first").unwrap();
+        let first = compiled_model_dir(&cache, &model).unwrap();
+        assert!(!holds_compiled_model(&first));
+        std::fs::write(first.join("a.mxr"), "").unwrap();
+        assert!(holds_compiled_model(
+            &compiled_model_dir(&cache, &model).unwrap()
+        ));
+        std::fs::write(&model, "other").unwrap();
+        assert!(!holds_compiled_model(
+            &compiled_model_dir(&cache, &model).unwrap()
+        ));
+        std::fs::remove_dir_all(cache).unwrap();
     }
 
     /// The CPU provider's device stands in: a plugin lists a device only on its own hardware.

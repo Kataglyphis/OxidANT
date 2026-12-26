@@ -58,15 +58,35 @@ struct LightSample
     float distance;
     // The blended surfaces that shadow it: all, but for light that bounces find too, which reaches both the same way.
     uint blends;
+    // Which glass it passes on its straight way, one of PASSES_*, and through how many surfaces at most.
+    uint glass;
+    uint panes;
+};
+
+// A light that bounces find too passes glass which turns neither of them: then both take one way, and share it by density.
+static const uint PASSES_CLEAR_PANES = 0u;
+// The path tracer's sun and lamps, which no bounce meets behind clear glass. Behind frosted glass one does, at its surface.
+static const uint PASSES_CLEAR_GLASS = 1u;
+// The ray tracer's, which has no bounces.
+static const uint PASSES_ALL_GLASS = 2u;
+
+// What a shadow ray meets: nothing, a surface that keeps all light, or glass.
+static const uint BLOCKED_BY_NOTHING = 0u;
+static const uint BLOCKED_BY_SOLID = 1u;
+static const uint BLOCKED_BY_GLASS = 2u;
+
+// What the way to a light leads through, which is all that a ray tracer without bounces asks.
+interface IShadowScene
+{
+    // What the shadow ray meets, BLOCKED_BY_*: with `any_hit` whatever comes first to hand, else the closest, whose glass fills `s`.
+    uint blocker(TracedSegment ray, bool any_hit, out TracedSurface s);
 };
 
 // What a renderer gives its path tracer: the C++ engine's over ray queries, OxidANT's over bvh_traverse.
-interface ITracedScene : ISkyTable, IEmitters
+interface ITracedScene : ISkyTable, IEmitters, IShadowScene
 {
     // The closest surface along the segment, its textures as wide as the cone; false when the segment hits nothing.
     bool closest(TracedSegment ray, out TracedSurface s);
-    // Whether nothing that `blends` meets lies within `distance` along `l` from the surface, MASK cut-outs alpha-tested.
-    bool visible(TracedSurface s, float3 l, float distance, uint blends);
     // A drawn point of a glowing triangle as closest would shade it for `ray`; black where its alpha lets the ray through.
     TracedSurface emitter_surface(TracedSegment ray, EmitterPoint drawn);
     // What a camera ray that hits nothing sees: the drawn sky.
@@ -119,6 +139,8 @@ LightSample unlit_sample()
     o.l = float3(0.0, 1.0, 0.0);
     o.distance = 0.0;
     o.blends = MEETS_EVERY_BLEND;
+    o.glass = PASSES_CLEAR_GLASS;
+    o.panes = BLEND_LAYERS;
     return o;
 }
 
@@ -165,10 +187,78 @@ LightSample punctual_sample(TracedSurface s, float3 v, float2 energy, PunctualLi
     return o;
 }
 
-// Its term, or nothing when the shadow ray is blocked; a zero term traces no ray.
-float3 shadowed<S : ITracedScene>(S scene, TracedSurface s, LightSample light)
+// A normal tilted away from the viewer leaves no lobe to shade, so the face normal shades; raster has no such rule.
+float3 facing_normal(TracedSurface s, float3 v)
 {
-    return any(light.radiance > 0.0) && scene.visible(s, light.l, light.distance, light.blends) ? light.radiance : float3(0.0);
+    return dot(s.normal, v) < 1e-4 ? s.face_normal : s.normal;
+}
+
+// Whether a light of that choice goes on through the glass.
+bool passes_glass(SurfaceLayers layers, uint glass)
+{
+    return glass == PASSES_ALL_GLASS || (layers.through_alpha <= 0.0 && (glass == PASSES_CLEAR_GLASS || layers.bend == 1.0));
+}
+
+// The share of the light from along `l` that glass lets straight on: a clear pane's is what a bounce through it keeps.
+float3 straight_share(TracedSurface s, float3 l)
+{
+    s.normal = facing_normal(s, -l);
+    SurfaceLayers layers = s.layers;
+    // An unbent ray leaves a body as it came in, so both skins see it from the air, where nothing is mirrored whole.
+    layers.bend = max(layers.bend, 1.0 / layers.bend);
+    float2 energy = layers_toward(layers, s.normal, -l, s.roughness);
+    film_toward(layers, surface_reflectance(s.albedo, s.metallic, s.dielectric), s.normal, -l);
+    s.layers = layers;
+    return through_share(s.albedo, s.metallic, hit_reflectance(s), energy, layers) * layers_transmission(layers);
+}
+
+// What is left of a light on its straight way to the surface, where `medium` absorbs: 1 in the open, 0 behind a solid surface.
+float3 light_left<S : IShadowScene>(S scene, TracedSurface s, LightSample light, float3 medium)
+{
+    TracedSegment ray;
+    ray.origin = ray_start(s, light.l);
+    ray.tmin = TRACE_TMIN;
+    ray.direction = light.l;
+    ray.tmax = min(light.distance, TRACE_TMAX);
+    ray.cone.width = 0.0;
+    ray.cone.spread = 0.0;
+    ray.blends = light.blends;
+    medium = medium_along(s.layers, s.normal, light.l, medium);
+    float3 left = float3(1.0);
+    float walked = 0.0;
+    uint crossed = 0u;
+    // Any hit settles a ray that meets no glass. One that does starts again, from the closest surface to the next.
+    bool any_hit = true;
+    while (true)
+    {
+        TracedSurface glass;
+        uint met = scene.blocker(ray, any_hit, glass);
+        if (met == BLOCKED_BY_NOTHING)
+            break;
+        if (met == BLOCKED_BY_SOLID || light.panes == 0u)
+            return float3(0.0);
+        if (any_hit)
+        {
+            any_hit = false;
+            continue;
+        }
+        if (crossed == light.panes || !passes_glass(glass.layers, light.glass))
+            return float3(0.0);
+        float t = distance(ray.origin, glass.position);
+        left *= straight_share(glass, light.l) * body_left(medium, t - walked);
+        medium = medium_along(glass.layers, glass.face_normal, light.l, medium);
+        walked = t;
+        ray.tmin = behind_blend(t);
+        crossed++;
+    }
+    // The sun and the sky lie past every body.
+    return light.distance < TRACE_TMAX ? left * body_left(medium, light.distance - walked) : left;
+}
+
+// Its term with its shadow; a zero term traces no ray.
+float3 shadowed<S : ITracedScene>(S scene, TracedSurface s, LightSample light, float3 medium)
+{
+    return any(light.radiance > 0.0) ? light.radiance * light_left(scene, s, light, medium) : float3(0.0);
 }
 
 // The lights one pick weighs at most; past it, one drawn light stands for each of this many stretches of the list.
@@ -226,18 +316,13 @@ LightSample sky_light_sample<S : ITracedScene>(S scene, TracedSurface s, float3 
     o.l = bounce.direction;
     o.distance = TRACE_TMAX;
     o.blends = blend_choice(rng, 1u);
+    o.glass = PASSES_CLEAR_PANES;
     if (bounce.pdf <= 0.0 || sky.pdf <= 0.0)
         return o;
     // f n.l over the table's density: the bounce's weight has its own density in it.
     o.radiance = bounce.weight * (bounce.pdf / sky.pdf * power_heuristic(sky.pdf, bounce.pdf))
                  * scene.bounce_sky(s.position, o.l);
     return o;
-}
-
-// A normal tilted away from the viewer leaves no lobe to shade, so the face normal shades; raster has no such rule.
-float3 facing_normal(TracedSurface s, float3 v)
-{
-    return dot(s.normal, v) < 1e-4 ? s.face_normal : s.normal;
 }
 
 // A surface's own light towards the unit `v`, as trace_path adds it: its coat keeps some.
@@ -274,6 +359,7 @@ LightSample emitter_light_sample<S : ITracedScene>(S scene, TracedSurface s, Tra
     // Glass before the lamp and a lamp of glass let it through as often as they do a bounce.
     ray.blends = blend_choice(rng, 2u);
     o.blends = ray.blends;
+    o.glass = PASSES_CLEAR_PANES;
     o.l = bounce.direction;
     o.distance = ray.tmax * TRACE_LIGHT_SPAN;
     float pdf = emitter_pdf(drawn.density, drawn.normal, o.l, ray.tmax);
@@ -285,12 +371,12 @@ LightSample emitter_light_sample<S : ITracedScene>(S scene, TracedSurface s, Tra
     return o;
 }
 
-// How much of a hit's own light the ray that found it brings: a draw brings the rest of what a bounce of density `pdf` finds.
-float emission_share(TracedSurface s, TracedSegment ray, uint bounce, float pdf)
+// How much of a hit's own light a ray from `from` along `dir` brings: a draw brings the rest of what a bounce of `pdf` finds.
+float emission_share(TracedSurface s, float3 from, float3 dir, uint bounce, float pdf)
 {
     if (bounce == 0u)
         return 1.0;
-    return power_heuristic(pdf, emitter_pdf(s.emitter_density, s.face_normal, ray.direction, distance(s.position, ray.origin)));
+    return power_heuristic(pdf, emitter_pdf(s.emitter_density, s.face_normal, dir, distance(s.position, from)));
 }
 
 // What the fog before a camera ray's end does to the picture.
@@ -339,14 +425,8 @@ PathFog path_fog<S : ITracedScene>(S scene, float3 dir, bool hit, float3 positio
     return o;
 }
 
-// What a body leaves of a light on its way to the surface; the sky and the sun lie past every body, as a bounce to them has it.
-float3 body_left_of(LightSample light, TracedSurface s, float3 medium)
-{
-    return light.distance < TRACE_TMAX ? body_left(medium_along(s.layers, s.normal, light.l, medium), light.distance) : float3(1.0);
-}
-
-// The sun, one punctual light, the sky and one emitter on a surface and the sun in the fog before it, a shadow ray each.
-float3 next_event<S : ITracedScene>(S scene, TracedSurface s, bool takes_light, bool bounces, TracedSegment arrived, float2 energy,
+// The sun, one punctual light, the sky and one emitter on a surface that `bounces` more can follow, and the sun in the fog before it.
+float3 next_event<S : ITracedScene>(S scene, TracedSurface s, bool takes_light, uint bounces, TracedSegment arrived, float2 energy,
     float3 throughput, float3 medium, PathFog fog, inout PathRng rng)
 {
     float3 v = -arrived.direction;
@@ -359,15 +439,18 @@ float3 next_event<S : ITracedScene>(S scene, TracedSurface s, bool takes_light, 
         lights[0] = sun_light_sample(scene, s, v, energy, to_sun);
         lights[1] = picked_punctual_sample(scene, s, v, energy, rng);
         // Only where a bounce would look for them too: the last surface of a path takes none of their light.
-        if (bounces)
+        if (bounces > 0u)
         {
             lights[2] = sky_light_sample(scene, s, v, energy, rng);
             lights[3] = emitter_light_sample(scene, s, arrived, energy, rng);
+            // A path spends a bounce on each pane, so a draw passes no more of them than it still can.
+            lights[2].panes = min(bounces - 1u, BLEND_LAYERS);
+            lights[3].panes = lights[2].panes;
         }
         lights[0].radiance *= throughput;
-        lights[1].radiance *= throughput * body_left_of(lights[1], s, medium);
+        lights[1].radiance *= throughput;
         lights[2].radiance *= throughput;
-        lights[3].radiance *= throughput * body_left_of(lights[3], s, medium);
+        lights[3].radiance *= throughput;
     }
     float3 lit = float3(0.0);
     // One shadow-ray call site in a loop: SwiftShader inlines a whole traversal per call site, and compiles for minutes.
@@ -376,7 +459,8 @@ float3 next_event<S : ITracedScene>(S scene, TracedSurface s, bool takes_light, 
         TracedSurface from = s;
         if (i == 4u)
             from = fog.point;
-        lit += shadowed(scene, from, lights[i]);
+        // The eye's fog lies in no body.
+        lit += shadowed(scene, from, lights[i], i == 4u ? float3(0.0) : medium);
     }
     return lit;
 }
@@ -446,7 +530,10 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
     float3 throughput = float3(1.0);
     float3 radiance = float3(0.0);
     uint bounce = 0u;
-    float bounce_pdf = 0.0;
+    // The density of the bounce that no pane has turned since, where it left and the panes it went through.
+    float bounce_pdf = CLEAR_DENSITY;
+    float3 bounced_from = ray.origin;
+    uint panes = 0u;
     // Whether the path has met nothing but clear glass, which shows the sky the camera would see, and what its body absorbs.
     bool looking = true;
     float3 medium = float3(0.0);
@@ -491,10 +578,11 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
         float2 energy = layers_toward(layers, s.normal, v, s.roughness);
         film_toward(layers, surface_reflectance(s.albedo, s.metallic, s.dielectric), s.normal, v);
         s.layers = layers;
-        float3 own = s.unlit ? s.albedo : s.emissive * (coat_transmission(layers) * emission_share(s, ray, bounce, bounce_pdf));
+        float share = emission_share(s, bounced_from, ray.direction, bounce, bounce_pdf);
+        float3 own = s.unlit ? s.albedo : s.emissive * (coat_transmission(layers) * share);
         s.dielectric = dielectric_seen(s.dielectric, layers, s.normal);
         if (!hit)
-            own = path_miss(scene, ray.origin, ray.direction, looking ? 0u : bounce, bounce_pdf);
+            own = path_miss(scene, bounced_from, ray.direction, looking ? 0u : bounce, bounce_pdf);
         if (bounce == 0u)
         {
             bool shared = hit && depth.hit
@@ -505,7 +593,7 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
             float3 scattered = s.albedo * layers_transmission(layers);
             depth.albedo = ends ? float3(1.0) : denoise_albedo(scattered, s.metallic, mirrored, fog.left);
         }
-        radiance += throughput * own + next_event(scene, s, !ends, bounce + 1u < max_bounces, ray, energy, throughput,
+        radiance += throughput * own + next_event(scene, s, !ends, max_bounces - bounce - 1u, ray, energy, throughput,
             medium, fog, rng);
         if (ends)
             break;
@@ -523,7 +611,11 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
         // The bounce normalizes it, which tmin and tmax assume.
         ray.direction = next.direction;
         ray.tmax = TRACE_TMAX;
-        bounce_pdf = next.pdf;
+        // Straight through clear glass it stays the bounce it was, for a draw passes too; past the last such pane it alone brings light.
+        bool straight = through && next.pdf >= CLEAR_DENSITY && layers.bend == 1.0 && panes < BLEND_LAYERS;
+        panes = straight ? panes + 1u : 0u;
+        bounce_pdf = straight ? bounce_pdf : next.pdf;
+        bounced_from = straight ? bounced_from : ray.origin;
         bounce++;
     }
     return radiance;

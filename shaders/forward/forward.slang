@@ -2,6 +2,7 @@ import forward_lighting;
 import fullscreen;
 import gbuffer;
 import gltf_material;
+import hdr_safe;
 import scene_depth;
 import screen_reflection;
 import skin_stream;
@@ -367,7 +368,7 @@ float4 fs_main(VsOut In, bool isFrontFace : SV_IsFrontFace) : SV_Target
     color = through_fog(color, m.surface.position);
     if (transmissive)
         color += light_through(m.surface, energy, In.svPosition);
-    return float4(color, m.alpha);
+    return float4(hdr_safe(color), m.alpha);
 }
 
 // SSAO's depth on the forward path, drawn before the forward pass shades: the opaque and MASK fragments fs_main keeps.
@@ -437,7 +438,7 @@ float4 fs_deferred_lighting(FullscreenVsOut In) : SV_Target
         float2 energy;
         color = shade_surface(surface, float4(In.svPosition.xy, depth, 1.0), false, energy);
     }
-    return float4(through_fog(color, position), 1.0);
+    return float4(hdr_safe(through_fog(color, position)), 1.0);
 }
 
 struct PictureDepths : ISsrDepths
@@ -497,5 +498,5 @@ float4 fs_reflections(FullscreenVsOut In) : SV_Target
     float3 lost = share * seen.a * sky.light;
     float3 lit = litLevels.Load(texel).rgb;
     // Both through the same fog, whose own light the difference drops.
-    return float4(max(lit + through_fog(gained, s.position) - through_fog(lost, s.position), float3(0.0)), 1.0);
+    return float4(hdr_safe(lit + through_fog(gained, s.position) - through_fog(lost, s.position)), 1.0);
 }

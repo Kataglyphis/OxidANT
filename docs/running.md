@@ -73,6 +73,9 @@ to the CPU in the end. An NVIDIA package defaults to `cuda`, so such a card sets
 fastest. It keeps the answer in `kataglyphis/auto-device` in the user's cache directory and times again when the cards,
 the model, ONNX Runtime or the version changes. Delete the file to time again.
 
+On an AMD card under Linux the first start compiles the model, which can take ten minutes. The result stays in
+`kataglyphis/migraphx` beside that file, and later starts load it.
+
 To check the selected ONNX Runtime and device without a camera, run `oxidant onnx-check`.
 It loads the configured model and runs one synthetic frame. Set
 `KATAGLYPHIS_ORT_DEVICE=cpu` to check CPU inference in a GPU package.
