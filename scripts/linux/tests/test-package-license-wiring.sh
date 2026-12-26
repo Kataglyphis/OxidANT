@@ -63,6 +63,13 @@ assert_steps 'app_packaging_stage_project_license "${REPO_ROOT}/LICENSE" "${bund
     'stage_ort_wheel_licenses "${bundle}"' \
     'python3 "$(hub stage-cargo-licenses.py)" --workspace "${REPO_ROOT}" --root-package kataglyphis_cli' \
     '--policy "${REPO_ROOT}/packaging/cargo-license-policy.json" --output-dir "${bundle}/licenses/cargo"'
+t_case 'the list of native libraries comes after the project license that it names'
+order="$(grep -oE '^(app_packaging_stage_project_license|list_native_libraries) ' "${package_script}")"
+t_assert_eq $'app_packaging_stage_project_license \nlist_native_libraries ' "${order}"
+t_case "glibc stays out of lib/, and each GPU variant's launcher asks for its own card"
+assert_steps ' --glibc-system)' \
+    'case "${ort_variant}" in cpu) default_device="" ;; nvidia) default_device=cuda ;; amd) default_device=migraphx ;; esac' \
+    'stage_launcher "${bundle}" "${binary}" "${default_device}"'
 t_case "the AMD variant takes the CPU ONNX Runtime, leaves the plugin's bytes alone and stages its texts"
 assert_steps 'cpu|amd) ort_dir="${ORT_LIB_LOCATION:-/usr/local/lib/onnxruntime-cpu/lib}" ;;' \
     'closure+=(--protect "lib/${ORT_AMDGPU_EP_MODULE}")' \

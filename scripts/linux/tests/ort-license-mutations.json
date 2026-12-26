@@ -64,6 +64,30 @@
   "why": "Every Linux bundle stages the CLI's reviewed crate texts."
  },
  {
+  "id": "consumer.oxidant-native-list",
+  "target": "scripts/linux/package-linux.sh",
+  "find": "list_native_libraries \"${bundle}\" \"$(cxx_dir",
+  "replace": ": \"${bundle}\" \"$(cxx_dir",
+  "test": "bash scripts/linux/tests/test-native-notices.sh",
+  "why": "Every Linux package lists GStreamer, GTK, glibc and what else it bundles."
+ },
+ {
+  "id": "consumer.oxidant-native-list-dpkg",
+  "target": "scripts/linux/package-linux.sh",
+  "find": "        --dpkg dpkg \"${search[@]}\"\n",
+  "replace": "        \"${search[@]}\"\n",
+  "test": "bash scripts/linux/tests/test-native-notices.sh",
+  "why": "Ubuntu's libraries take their license and source from their Debian package."
+ },
+ {
+  "id": "consumer.oxidant-native-source",
+  "target": "packaging/third-party/components.json",
+  "find": "      \"source\": \"https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs/-/tree/gstreamer-1.29.2/video/gtk4\",\n",
+  "replace": "      \"source\": \"https://gitlab.freedesktop.org/gstreamer/gst-plugins-rs\",\n",
+  "test": "bash scripts/linux/tests/test-native-notices.sh",
+  "why": "A recipient of the MPL plugin must reach the source of the shipped version."
+ },
+ {
   "id": "consumer.oxidant-cargo-patch-lock-graph",
   "target": "scripts/linux/check-cargo-patches-used.py",
   "find": "unused = [p for p in patches if (p[0], p[1]) not in locked]",
@@ -568,6 +592,38 @@
   "why": "The rustdoc log is uncoloured, so quality-report's warning pattern matches."
  },
  {
+  "id": "consumer.oxidant-gpu-launcher-device",
+  "target": "scripts/linux/lib/ort-runtime-bundle.sh",
+  "find": " --default-env \"KATAGLYPHIS_ORT_DEVICE=$3\"",
+  "replace": "",
+  "test": "bash scripts/linux/tests/test-ort-runtime-bundle.sh",
+  "why": "A GPU package that names no card would silently run on the CPU."
+ },
+ {
+  "id": "consumer.oxidant-gpu-launcher-host-libraries",
+  "target": "scripts/linux/lib/ort-runtime-bundle.sh",
+  "find": "options+=(--external-library-path ",
+  "replace": "options+=(",
+  "test": "bash scripts/linux/tests/test-ort-runtime-bundle.sh",
+  "why": "CUDA and ROCm come from the host, so its library path must reach the program."
+ },
+ {
+  "id": "consumer.oxidant-gpu-launcher-variant",
+  "target": "scripts/linux/package-linux.sh",
+  "find": "amd) default_device=migraphx ;; esac",
+  "replace": "amd) default_device=cuda ;; esac",
+  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
+  "why": "Each GPU variant's launcher must ask for its own vendor's card."
+ },
+ {
+  "id": "consumer.oxidant-glibc-stays-out",
+  "target": "scripts/linux/package-linux.sh",
+  "find": " --glibc-system)",
+  "replace": " --no-default-system)",
+  "test": "bash scripts/linux/tests/test-package-license-wiring.sh",
+  "why": "glibc in lib/ beside the program would mix with the host's own."
+ },
+ {
   "id": "consumer.oxidant-models-lock-skips-comments",
   "target": "scripts/linux/lib/models-lock.sh",
   "find": "!/^[[:space:]]*(#|$)/ && NF >= 3 { print $2 }",
@@ -720,20 +776,36 @@
   "why": "A package check must load the package's own plugin module, not the one a host variable names."
  },
  {
-  "id": "consumer.oxidant-clean-host-clears-plugin-root",
-  "target": "scripts/linux/check-gpu-clean-host.sh",
-  "find": " -u ORT_LIB_LOCATION -u ORT_AMDGPU_EP_ROOT",
-  "replace": " -u ORT_LIB_LOCATION",
-  "test": "bash scripts/linux/tests/test-gpu-clean-host-env.sh",
-  "why": "The clean-host check keeps its own list, which must also clear the plugin's path."
+  "id": "consumer.oxidant-gpu-image-unchecked",
+  "target": "scripts/linux/ci-gpu-candidate.sh",
+  "find": "    bash \"${hub}/linux/scripts/06-packaging/check-gpu-image-runtime.sh\" \"${provider}\"\n",
+  "replace": "",
+  "test": "bash scripts/linux/tests/test-ci-gpu-candidate.sh",
+  "why": "An image without the vendor's ONNX Runtime must fail in a minute, not after the whole build."
  },
  {
-  "id": "consumer.oxidant-missing-runtime-clears-plugin-root",
-  "target": "scripts/linux/check-missing-gpu-runtime.sh",
-  "find": " -u ORT_DYLIB_PATH -u ORT_AMDGPU_EP_ROOT RUST_LOG=info",
-  "replace": " -u ORT_DYLIB_PATH RUST_LOG=info",
-  "test": "bash scripts/linux/tests/test-check-missing-gpu-runtime.sh",
-  "why": "The clean-host check runs the package's own plugin module."
+  "id": "consumer.oxidant-gpu-cpu-profile-accepted",
+  "target": "scripts/linux/ci-gpu-candidate.sh",
+  "find": "if python3 -I \"${verifier}\" \"${profile}\" --device \"${provider}\"; then",
+  "replace": "if false; then",
+  "test": "bash scripts/linux/tests/test-ci-gpu-candidate.sh",
+  "why": "A verifier that takes a CPU profile for GPU execution would prove nothing on the owner's machine either."
+ },
+ {
+  "id": "consumer.oxidant-gpu-refusal-of-any-module",
+  "target": "scripts/linux/ci-gpu-candidate.sh",
+  "find": "failed to register: ${launcher%/*}/lib/libmigraphx-ep.so\"",
+  "replace": "failed to register: \"",
+  "test": "bash scripts/linux/tests/test-ci-gpu-candidate.sh",
+  "why": "The refusal must come from the package's own plugin module, not from another one on the machine."
+ },
+ {
+  "id": "consumer.oxidant-gpu-evidence-lost",
+  "target": "scripts/linux/profile-gpu-packages.sh",
+  "find": "evidence=\"${GPU_EVIDENCE_DIR:-${work}}\"",
+  "replace": "evidence=\"${work}\"",
+  "test": "bash scripts/linux/tests/test-profile-gpu-packages.sh",
+  "why": "A hand run without files in its evidence folder gets no receipt."
  },
  {
   "id": "consumer.oxidant-rust-size-growth-allowed",

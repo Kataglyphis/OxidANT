@@ -4,6 +4,7 @@ use std::ffi::{c_char, c_int, c_uint, CStr};
 
 use super::adapters::Adapter;
 use crate::ort_ext::Provider;
+use crate::ort_plugin_eps::lacks_cuda_kernel;
 use anyhow::Result;
 use ort::logging::LogLevel;
 use ort::session::builder::SessionBuilder;
@@ -19,7 +20,6 @@ const ONE_KERNEL: &[u8] = &[
     0x12, 0x04, 0x0a, 0x02, 0x08, 0x01, 0x62, 0x0f, 0x0a, 0x01, 0x79, 0x12, 0x0a, 0x0a, 0x08, 0x08,
     0x01, 0x12, 0x04, 0x0a, 0x02, 0x08, 0x01, 0x42, 0x02, 0x10, 0x0d,
 ];
-const NO_KERNEL: &str = "cudaErrorNoKernelImageForDevice";
 #[cfg(windows)]
 const CUDA_DRIVER: &str = "nvcuda.dll";
 #[cfg(not(windows))]
@@ -43,7 +43,7 @@ fn verdict(
     card: impl FnOnce() -> Option<Card>,
 ) -> Result<()> {
     match run {
-        Err(error) if error.contains(NO_KERNEL) => Err(no_kernel(provider, card()).into()),
+        Err(error) if lacks_cuda_kernel(&error) => Err(no_kernel(provider, card()).into()),
         _ => Ok(()),
     }
 }
@@ -179,7 +179,7 @@ mod tests {
         }
     }
 
-    const ON_THE_CARD: &str = "Non-zero status code returned while running Relu node. Status Message: CUDA error cudaErrorNoKernelImageForDevice:no kernel image is available";
+    const ON_THE_CARD: &str = "Non-zero status code returned while running Relu node. Status Message: CUDA error: no kernel image is available for execution on the device";
 
     #[test]
     fn no_kernel_names_the_card_and_the_way_out() {
@@ -197,8 +197,10 @@ mod tests {
 
     #[test]
     fn a_card_the_driver_does_not_name_still_fails() {
-        let error = verdict("CUDAExecutionProvider", Err(ON_THE_CARD.into()), || None).unwrap_err();
-        assert!(error.to_string().contains("this NVIDIA GPU"), "{error}");
+        for text in [ON_THE_CARD, "CUDA error cudaErrorNoKernelImageForDevice"] {
+            let error = verdict("CUDAExecutionProvider", Err(text.into()), || None).unwrap_err();
+            assert!(error.to_string().contains("this NVIDIA GPU"), "{error}");
+        }
     }
 
     #[test]

@@ -1,0 +1,143 @@
+name: Linux GPU package candidates
+
+on:
+  workflow_dispatch:
+    inputs:
+      gpu-tuple:
+        description: Build all supported GPUs or select one vendor and architecture
+        type: choice
+        options: [all, nvidia-x64, nvidia-arm64, amd-x64]
+        default: all
+      invocation-scope:
+        description: Unique lowercase scope for overlapping calls in the same run
+        type: string
+        default: default
+  workflow_call:
+    inputs:
+      gpu-tuple:
+        type: string
+        default: all
+      invocation-scope:
+        type: string
+        default: default
+    secrets:
+      GHCR_PAT:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  select:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      suffix: ${{ steps.scope.outputs.suffix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+      - name: Validate the invocation scope
+        id: scope
+        env:
+          GPU_INVOCATION_SCOPE: ${{ inputs.invocation-scope }}
+        run: python3 -I third_party/ANTfrastructure/shared/python/gpu_invocation_scope.py
+      - name: Select the GPU variants of .github/gpu-packages.json
+        id: matrix
+        env:
+          GPU_TUPLE: ${{ inputs.gpu-tuple }}
+        run: python3 -I third_party/ANTfrastructure/shared/python/gpu_packages.py matrix "$GPU_TUPLE" --platform linux
+      - name: Test the package checks before a long build
+        shell: bash
+        run: |
+          set -euo pipefail
+          for suite in ci-gpu-candidate verify-gpu-packages profile-gpu-bundle profile-gpu-packages profile-parity-mutations check-gpu-detector-parity; do
+            bash "scripts/linux/tests/test-$suite.sh"
+          done
+          python3 third_party/ANTfrastructure/linux/scripts/verify_clean_host_commands.py
+
+  build:
+    name: GPU candidate (${{ matrix.vendor }}, ${{ matrix.arch }})
+    needs: select
+    runs-on: ${{ matrix.runner }}
+    concurrency:
+      group: oxidant-linux-gpu-build-${{ github.workflow }}-${{ github.ref }}-${{ matrix.variant }}${{ needs.select.outputs.suffix }}
+      cancel-in-progress: ${{ github.ref != format('refs/heads/{0}', github.event.repository.default_branch) }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
+    timeout-minutes: 240
+    env:
+      REF_NAME: ${{ github.ref_name }}
+      RUN_NUMBER: ${{ github.run_number }}
+    steps:
+      - name: Check out the pinned sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+      - name: Select the vendor's image
+        id: image
+        shell: bash
+        env:
+          IMAGE_TAG: ${{ matrix.image-tag }}
+        run: |
+          repository="$(bash third_party/ANTfrastructure/linux/scripts/ci-image-ref.sh --repository)"
+          printf 'ref=%s:%s\n' "$repository" "$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+      - name: Prepare disk and pull the GPU image
+        uses: Kataglyphis/ANTfrastructure/.github/actions/prepare-linux-ci-host@develop
+        with:
+          image: ${{ steps.image.outputs.ref }}
+          checkout: 'false'
+          free-disk-space: 'true'
+          pull-first: 'false'
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GHCR_PAT }}
+      - name: Compute version
+        run: bash scripts/linux/compute-version.sh
+      - name: Build, test and package
+        shell: bash
+        env:
+          IMAGE: ${{ steps.image.outputs.ref }}
+          PLATFORM: ${{ matrix.container-platform }}
+          GPU_VENDOR: ${{ matrix.vendor }}
+          GPU_ARCH: ${{ matrix.arch }}
+        run: |
+          docker run --rm --user root --platform "$PLATFORM" \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+            -e VERSION -e GPU_VENDOR -e GPU_ARCH -e CARGO_HOME=/tmp/cargo-home -e CARGO_TERM_COLOR=always \
+            "$IMAGE" bash scripts/linux/ci-gpu-candidate.sh
+      - name: Upload the unverified candidate
+        uses: Kataglyphis/ANTfrastructure/.github/actions/upload-gpu-candidate@develop
+        with:
+          name: ${{ matrix.candidate }}-attempt-${{ github.run_attempt }}${{ needs.select.outputs.suffix }}
+          packages: |
+            dist/*.deb
+            dist/*.tar.gz
+            dist/*.AppImage
+          gpu-platform: linux
+          gpu-vendor: ${{ matrix.vendor }}
+          gpu-arch: ${{ matrix.arch }}
+
+  # Its receipt and the one from the owner's machine let a release take the packages.
+  clean-host:
+    name: CPU inference and missing GPU runtime on clean Ubuntu (${{ matrix.vendor }}, ${{ matrix.arch }})
+    needs: [select, build]
+    # One variant's failed build does not stop the others.
+    if: ${{ !cancelled() && needs.select.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'failure') }}
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select.outputs.matrix) }}
+    uses: Kataglyphis/ANTfrastructure/.github/workflows/clean-host.yml@develop
+    with:
+      artifact: ${{ matrix.candidate }}-attempt-${{ github.run_attempt }}${{ needs.select.outputs.suffix }}
+      runner: ${{ matrix.runner }}
+      gpu-vendor: ${{ matrix.vendor }}
+      gpu-arch: ${{ matrix.arch }}
+      scan-elves: false
+      deb-command: bash "$ANTFRASTRUCTURE_DIR/linux/scripts/06-packaging/check-packaged-ort.sh" --gpu ${{ matrix.provider }} --gpu-by-default --lib /opt/oxidant/lib -- oxidant onnx-check && oxidant media-check
+      tarball-command: bash "$ANTFRASTRUCTURE_DIR/linux/scripts/06-packaging/check-packaged-ort.sh" --gpu ${{ matrix.provider }} --gpu-by-default --lib lib -- ./oxidant onnx-check && ./oxidant media-check
+      appimage-command: bash "$ANTFRASTRUCTURE_DIR/linux/scripts/06-packaging/check-packaged-ort.sh" --gpu ${{ matrix.provider }} --gpu-by-default --appimage "$APPIMAGE" --lib usr/lib/oxidant/lib -- "$APPIMAGE" onnx-check && "$APPIMAGE" media-check
