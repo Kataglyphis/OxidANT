@@ -6,8 +6,6 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib-fake-gpu.sh"
 fake_gpu_skip_unless "dpkg-deb, which builds the .deb fixture" command -v dpkg-deb
 # shellcheck source=/dev/null
 source "${fake_gpu_tests_dir}/../lib/ort-runtime-bundle.sh"
-repo="${fake_gpu_repo}"
-source_hub="$(fake_gpu_hub_dir)"
 fake_gpu_workspace
 mkdir -p "${work}/packages" "${work}/runner"
 export RUNNER_TEMP="${work}/runner" FAKE_SEEN="${work}/seen"
@@ -46,10 +44,9 @@ provider="$(fake_gpu_provider "${KATAGLYPHIS_ORT_DEVICE}")"
 if [ "${FAKE_CPU_FORMAT:-}" = "${format}" ]; then provider=CPUExecutionProvider; fi
 operator=Conv
 if [ "${FAKE_COPY_FORMAT:-}" = "${format}" ]; then operator=MemcpyFromHost; fi
-: '--library-path "$here/lib/glibc:$here/lib"'
 fake_gpu_node_profile "$3.json" "${provider}" "${operator}"
 LAUNCHER
-        configure_gpu_launcher "${bundle}/oxidant" "${device}"
+        fake_gpu_stage_launcher "${bundle}" "${device}"
     done
     mkdir -p "${work}/tar-root" "${work}/deb-root/DEBIAN" "${work}/deb-root/opt"
     cp -a "${work}/tar bundle" "${work}/tar-root/oxidant"
@@ -85,38 +82,19 @@ APPIMAGE
     cmp "${work}/expected" "${FAKE_SEEN}"
     printf fixture > "${work}/two cats.jpg"
     bash "${fake_gpu_tests_dir}/../profile-gpu-packages.sh" "${work}/packages" "${device}" "${work}/two cats.jpg" >/dev/null
-    trusted="${work}/trusted workspace"
-    poison="${work}/poison hub"
-    mkdir -p "${trusted}/third_party/ANTfrastructure/shared/python" \
-        "${trusted}/third_party/ANTfrastructure/linux/scripts/lib" \
-        "${trusted}/crates/inference/tests/fixtures" "${poison}/shared/python" "${poison}/linux/scripts/lib"
-    cp "${source_hub}/linux/scripts/lib/"{gpu-profile-env,log-bootstrap}.sh "${trusted}/third_party/ANTfrastructure/linux/scripts/lib/"
-    cp "${source_hub}/linux/scripts/lib/"{gpu-profile-env,log-bootstrap}.sh "${poison}/linux/scripts/lib/"
-    cp "${source_hub}/shared/python/compare_detector_parity.py" "${trusted}/third_party/ANTfrastructure/shared/python/"
-    cp "${source_hub}/shared/python/verify_ort_profile.py" "${trusted}/third_party/ANTfrastructure/shared/python/"
-    cp "${source_hub}/shared/python/verify_ort_profile.py" "${poison}/shared/python/"
-    cp "${work}/two cats.jpg" "${trusted}/crates/inference/tests/fixtures/two_cats.jpg"
-    printf 'raise SystemExit("poisoned comparator reached")\n' > "${poison}/shared/python/compare_detector_parity.py"
-    case "${device}" in
-        cuda) workflow="${repo}/.github/workflows/linux-nvidia-gpu.yml" ;;
-        migraphx) workflow="${repo}/.github/workflows/linux-x64-amd-gpu.yml" ;;
-    esac
-    command="$(sed -n '/^          command: env ANTFRASTRUCTURE_DIR=/s/^          command: //p' "${workflow}")"
-    [ -n "${command}" ] || { echo 'Pinned promotion command missing' >&2; exit 1; }
-    env GITHUB_WORKSPACE="${trusted}" GPU_PACKAGE_DIR="${work}/packages" ANTFRASTRUCTURE_DIR="${poison}" \
-        bash -c "${command}" >/dev/null
-    # shellcheck disable=SC2016
-    unsafe_command="$(printf '%s\n' "${command}" | sed 's|ANTFRASTRUCTURE_DIR="$GITHUB_WORKSPACE/third_party/ANTfrastructure" ||')"
-    [ "${unsafe_command}" != "${command}" ] || { echo 'Pinned hub override mutant was not created' >&2; exit 1; }
-    fake_gpu_refuses 'Unpinned comparator override was accepted' "${work}/poison.log" \
-        env GITHUB_WORKSPACE="${trusted}" GPU_PACKAGE_DIR="${work}/packages" ANTFRASTRUCTURE_DIR="${poison}" \
-        bash -c "${unsafe_command}"
-    grep -q 'poisoned comparator reached' "${work}/poison.log"
     for format in tar deb appimage; do
         fake_gpu_refuses "${format} detector mismatch was accepted for ${device}" /dev/null env FAKE_PARITY_FORMAT="${format}" bash "${fake_gpu_tests_dir}/../profile-gpu-packages.sh" "${work}/packages" "${device}" "${work}/two cats.jpg"
         fake_gpu_refuses "${format} CPU profile was accepted for ${device}" /dev/null env FAKE_CPU_FORMAT="${format}" bash "${fake_gpu_tests_dir}/../profile-gpu-packages.sh" "${work}/packages" "${device}"
         fake_gpu_refuses "${format} GPU transfer was accepted as model execution" /dev/null env FAKE_COPY_FORMAT="${format}" bash "${fake_gpu_tests_dir}/../profile-gpu-packages.sh" "${work}/packages" "${device}"
     done
+    mkdir "${work}/evidence"
+    GPU_EVIDENCE_DIR="${work}/evidence" bash "${fake_gpu_tests_dir}/../profile-gpu-packages.sh" "${work}/packages" "${device}" "${work}/two cats.jpg" >/dev/null
+    for format in tar deb appimage; do
+        [[ -s ${work}/evidence/${format}-profile.json && -s ${work}/evidence/${format}-parity/${device}.json ]] || {
+            echo "The check for a receipt kept no results of the ${format}" >&2; exit 1;
+        }
+    done
+    rm -rf -- "${work}/evidence"
     mv "${work}/packages/test.deb" "${work}/missing.deb"
     fake_gpu_refuses 'missing DEB was accepted' /dev/null bash "${fake_gpu_tests_dir}/../profile-gpu-packages.sh" "${work}/packages" "${device}"
     mv "${work}/missing.deb" "${work}/packages/test.deb"

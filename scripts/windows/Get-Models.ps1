@@ -18,20 +18,17 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
+. (Join-Path $PSScriptRoot 'Resolve-BuildModule.ps1')
+Import-Module (Resolve-BuildModule -Name 'WindowsDataLock.Common')
+
 # The fetcher's --only arguments that leave out the lock's -dml rows; none when it has none, '' when it has nothing else.
 function Get-OnlyNonDirectML {
   param([string]$LockPath, [switch]$Archives)
-  $kept = [System.Collections.Generic.List[string]]::new()
-  $dropped = 0
-  foreach ($line in Get-Content -LiteralPath $LockPath) {
-    if ($line -notmatch '^\s*[0-9a-fA-F]{64}\s+(\S+)') { continue }
-    $file = $Matches[1]
-    if ($file -match '-dml\.') { $dropped++; continue }
-    $kept.Add($(if ($Archives) { $file -replace '\.(tar\.xz|tar\.gz|tgz)$', '' } else { $file }))
-  }
-  if (-not $dropped) { return }
+  $names = @(Get-DataLockFile -Lock $LockPath)
+  $kept = @($names -notmatch '-dml\.')
+  if ($kept.Count -eq $names.Count) { return }
   if (-not $kept.Count) { return '' }
-  foreach ($name in $kept) { '--only'; $name }
+  foreach ($name in $kept) { '--only'; $(if ($Archives) { $name -replace '\.(tar\.xz|tar\.gz|tgz)$', '' } else { $name }) }
 }
 
 $fetcher = Join-Path $PSScriptRoot '..\..\third_party\ANTfrastructure\linux\scripts\lib\fetch-data-lock.py'

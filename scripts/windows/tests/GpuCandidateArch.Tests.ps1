@@ -36,7 +36,7 @@ Describe 'Windows GPU candidate architecture' {
       "$('0' * 64) deim_dfine_n_coco.LICENSE https://example.invalid/l",
       "$('0' * 64) deim_dfine_n_coco.NOTICE https://example.invalid/n")
     $hub = if ($env:ANTFRASTRUCTURE_DIR) { $env:ANTFRASTRUCTURE_DIR } else { Join-Path $PSScriptRoot '..\..\..\third_party\ANTfrastructure' }
-    Copy-Item (Join-Path $hub 'windows\scripts\modules\WindowsTargetArch.Common.psm1') $modules
+    Copy-Item (Join-Path $hub 'windows\scripts\modules\*') $modules -Include 'WindowsTargetArch.Common.psm1', 'WindowsDataLock.Common.psm1'
     Set-Content -LiteralPath (Join-Path $modules 'WindowsOrtPayload.Common.psm1') -Value @'
 function Test-PayloadLoadsOrt { param($ExePath, $IncludeDirectory) throw 'PE_ARCH_ACCEPTED' }
 Export-ModuleMember -Function Test-PayloadLoadsOrt

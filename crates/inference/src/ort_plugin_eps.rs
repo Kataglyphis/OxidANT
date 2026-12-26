@@ -9,6 +9,7 @@ use std::sync::Mutex;
 
 pub struct PluginLibrary {
     pub name: &'static str,
+    /// Empty for a plugin that lies only beside ONNX Runtime.
     pub root_variable: &'static str,
     pub filename: &'static str,
     pub root_subdirectory: &'static str,
@@ -25,6 +26,40 @@ pub const MIGRAPHX: PluginLibrary = PluginLibrary {
     root_subdirectory: if cfg!(windows) { "" } else { "lib" },
 };
 
+pub const CUDA: PluginLibrary = PluginLibrary {
+    name: "CUDAExecutionProvider",
+    root_variable: "",
+    filename: if cfg!(windows) {
+        "onnxruntime_providers_cuda.dll"
+    } else {
+        "libonnxruntime_providers_cuda.so"
+    },
+    root_subdirectory: "",
+};
+
+/// What ONNX Runtime writes when another library took the name; other errors hold the last two words too.
+pub const ALREADY_REGISTERED_ERROR: &str = "EP library is already registered";
+
+/// What ONNX Runtime writes when the card has no CUDA kernel; the plugin leaves out the error's name.
+pub const CUDA_NO_KERNEL_ERRORS: [&str; 2] = [
+    "no kernel image is available",
+    "cudaErrorNoKernelImageForDevice",
+];
+
+pub fn lacks_cuda_kernel(run_error: &str) -> bool {
+    CUDA_NO_KERNEL_ERRORS
+        .iter()
+        .any(|text| run_error.contains(text))
+}
+
+/// Linux on riscv64 only, so its module is absent everywhere else.
+pub const SPACEMIT: PluginLibrary = PluginLibrary {
+    name: "SpacemiTExecutionProvider",
+    root_variable: "ORT_SPACEMIT_EP_ROOT",
+    filename: "libonnxruntime_ep_spacemit.so",
+    root_subdirectory: "lib",
+};
+
 #[derive(Clone)]
 pub struct PluginDevice<D> {
     pub provider: String,
@@ -37,6 +72,7 @@ pub trait RuntimeBinding {
     type Device;
 
     fn register_library(&self, name: &str, path: &Path) -> Result<(), String>;
+    /// CUDA's cards sorted by their `cuda_device_id`: the plugin lists them in the system's order.
     fn devices(&self) -> Result<Vec<PluginDevice<Self::Device>>, String>;
     fn append_provider(
         &self,
@@ -75,6 +111,8 @@ pub fn plugin_library_path(
     bundled: &Path,
     advertised: Option<&OsStr>,
 ) -> Result<Option<PathBuf>, String> {
+    // A plugin without a root variable lies beside ONNX Runtime only.
+    let advertised = advertised.filter(|_| !plugin.root_variable.is_empty());
     if let Some(root) = advertised.filter(|root| !root.is_empty()) {
         let root = Path::new(root);
         if !root.is_absolute() {
@@ -161,7 +199,13 @@ impl<B: RuntimeBinding> PluginRegistry<B> {
         {
             return Ok(());
         }
-        self.binding.register_library(plugin.name, &path)?;
+        match self.binding.register_library(plugin.name, &path) {
+            // Registered by another library that lists no device: the caller's selection then says so.
+            Err(error) if reuse_existing && error.contains(ALREADY_REGISTERED_ERROR) => {
+                return Ok(())
+            }
+            outcome => outcome?,
+        }
         registered.insert(plugin.name, path);
         Ok(())
     }

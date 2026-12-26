@@ -67,6 +67,33 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - Both renderers now estimate a triangle's light by the same rules, in `kataglyphis_assets::glowing`. No picture of the
   WebGPU renderer changes.
 
+### Fixed (2026-12-25, a card without a CUDA kernel is named again)
+
+- CUDA's plugin leaves the name `cudaErrorNoKernelImageForDevice` out of its error, and the check looked for nothing
+  else. So `auto` stayed on such a card instead of moving on. The texts now come from the hub's `lacks_cuda_kernel`.
+
+### Changed (2026-12-25, the plugins' names come from ANTfrastructure)
+
+- The hub's `ort_plugin_eps.rs` names CUDA's and SpacemiT's plugins beside AMD's, so `ort_plugin.rs` keeps no row of its
+  own. The names, files and variables are the same, and so is what `cuda`, `migraphx` and `spacemit` do.
+
+### Changed (2026-12-25, a GPU package ships only after a run on a GPU)
+
+- A release took every GPU package that started on a runner without a GPU. It now ships one only with two receipts for
+  its exact bytes: the clean runner's, and one from the owner's machine, where ANTfrastructure's `gpu_hand_run.py` runs
+  the check. `release.yml` waits for the owner's approval and fails without them. The Linux arm64 packages for NVIDIA no
+  longer ship, because nobody has a machine to check them on, and a release no longer builds them.
+- `linux-gpu-candidates.yml` replaces `linux-nvidia-gpu.yml`, `linux-nvidia-gpu-build.yml` and `linux-x64-amd-gpu.yml`.
+  `.github/gpu-packages.json` names the packages and their checks once, and `gpu-receipt.yml` files a receipt. The jobs
+  for self-hosted runners are gone, with the inputs `verify-gpu`, `promote-verified`, `architecture` and
+  `amd-device-index`.
+- `ci-gpu-candidate.sh` builds and checks a vendor's Linux packages in the container, and `Test-GpuPackage.ps1` checks
+  the Windows ZIP for both receipts. Those steps stood in the workflows. A Linux clean host starts each package with
+  ANTfrastructure's `check-packaged-ort.sh`, which also proves that it loads its own ONNX Runtime.
+- The detector's parity check is part of the run on a GPU, so the promotion is no longer switched off for want of it.
+- The first job now runs the clean host's commands with stand-ins, and fails when one checks nothing. It also asks whether
+  the pinned ANTfrastructure has what we call; the list in `.github/gpu-packages.json` replaces our own checks.
+
 ### Tests (2026-12-25, AMD's message changes from call to call)
 
 - `device_request` failed in the rocm image on a host without an AMD card. AMD's plugin prints an uninitialised `GPU=`
@@ -506,6 +533,32 @@ on 2026-09-15, verbatim. Nothing was deleted.
   the type's default now, with a test.
 - Eleven coverage floors rise to just under what x86_64 and arm64 measure, such as `src` from 65 to 76 % and
   `crates/media` from 72 to 82 %. They had fallen up to 13 points behind.
+
+### Added (2026-12-25, the native libraries of the Linux packages)
+
+- Every Linux package lists its native libraries in `licenses/THIRD-PARTY-NOTICES.txt` and carries their license texts:
+  GStreamer and its GTK 4 plugin, GTK, GLib, FFmpeg, glibc and the GCC runtime among them. None had a list before.
+- For a library under a GNU or Mozilla license the list names the source of exactly the shipped version, on Windows too.
+  A library without a license or that address stops the package.
+
+### Added (2026-12-25, licenses of the native libraries on Windows)
+
+- Every Windows package lists its native libraries in `licenses/THIRD-PARTY-NOTICES.txt` and carries their license texts.
+  GStreamer, GLib, proxy-libintl, libffi, zlib and DirectML shipped without one before.
+- The licenses come from the hub's catalogue; `packaging/third-party/components.json` only names the files. A DLL that it
+  does not name fails the build.
+- ONNX Runtime also gets the texts of pthreadpool, FXdiv, FP16 and others, which its own notices leave out.
+
+### Changed (2026-12-25, packaging takes more from the hub)
+
+- `package-linux.sh` no longer lists glibc's libraries and no longer rewrites the GPU launcher. The hub's
+  `elf-closure.sh --glibc-system` and `bundle-loader.sh --external-library-path --default-env` do both. A GPU package still
+  asks for its own card, unless `KATAGLYPHIS_ORT_DEVICE` is set.
+- The Windows build and the arm64 test stage take their plugins through the hub's `Copy-GStreamerPlugin`. A plugin built for
+  another machine now stops the build, as a missing one does. `Build.GStreamerPluginDir` is gone; `GSTREAMER_PLUGIN_DIR` still
+  works.
+- `Get-ModelLockFile.ps1` and `Get-Models.ps1` read a lock through the hub's `Get-DataLockFile`. It refuses the rows that the
+  fetcher refuses.
 
 ### Changed (2026-12-25, the web demo is checked every night)
 
