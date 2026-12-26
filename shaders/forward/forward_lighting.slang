@@ -5,7 +5,7 @@ import cloud_shadow;
 __exported import debug_view;
 import fog;
 __exported import frame_sun;
-import fullscreen;
+import glass_view;
 import gtao;
 import layered_brdf;
 import light_tiles;
@@ -343,45 +343,25 @@ float3 through_fog(float3 color, float3 worldPos)
     return seen_at(volume, fog_unpack(frame.fog), color, worldPos);
 }
 
-// The picture behind at `uv`: one texel at level 0, and four taps from there on, which hide a level's squares.
-float4 behind_at(float2 uv, float level)
+// This renderer's picture behind the glass.
+struct FramePictureBehind : IPictureBehind
 {
-    uint width, height, levels;
-    sceneBehind.GetDimensions(0, width, height, levels);
-    float2 aside = 0.5 * min(level, 1.0) * exp2(level) / float2(float(width), float(height));
-    float4 taps = sceneBehind.SampleLevel(iblSampler, uv + aside, level) + sceneBehind.SampleLevel(iblSampler, uv - aside, level)
-                  + sceneBehind.SampleLevel(iblSampler, uv + float2(aside.x, -aside.y), level)
-                  + sceneBehind.SampleLevel(iblSampler, uv + float2(-aside.x, aside.y), level);
-    return 0.25 * taps;
-}
+    uint3 size()
+    {
+        uint width, height, levels;
+        sceneBehind.GetDimensions(0, width, height, levels);
+        return uint3(width, height, levels);
+    }
+    float4 texel(float2 uv, float level)
+    {
+        return sceneBehind.SampleLevel(iblSampler, uv, level);
+    }
+};
 
-// How near the picture behind lies there, as gtao_nearness counts.
-float behind_nearness(float2 uv, float level)
-{
-    return gtao_nearness(behind_at(uv, level).a, frame.ambient_occlusion.y);
-}
-
-// What a surface that shade_surface has shaded shows of the picture behind it: bent, blurred by its lobe, and absorbed.
+// What a surface that shade_surface has shaded shows of the picture behind it.
 float3 light_through(SurfacePoint s, float2 energy, float4 fragCoord)
 {
-    float3 v = normalize(frame.camera_position.xyz - s.position);
-    SurfaceLayers layers = s.layers;
-    float4 reflectance = reflectance_toward(layers, s.albedo, s.metallic, s.dielectric, s.n, v);
-    uint width, height, levels;
-    sceneBehind.GetDimensions(0, width, height, levels);
-    // Where the light comes into the body on its far side: all that lies behind is taken for as far as that.
-    float4 clip = mul(frame.view_proj, float4(s.position - layers.through * layers.thickness, 1.0));
-    float near = gtao_nearness(clip.z / max(clip.w, 1e-6), frame.ambient_occlusion.y);
-    float2 uv = fullscreen_ndc_to_uv(clip.xy / max(clip.w, 1e-6));
-    // Bent to a surface before the glass, the way straight on stands in: the depth test says that is behind.
-    if (clip.w <= 0.0 || behind_nearness(uv, 0.0) > gtao_nearness(fragCoord.z, frame.ambient_occlusion.y))
-        uv = fragCoord.xy / float2(float(width), float(height));
-    // Pixels a unit turn covers: the projection's scale is the length of its row, as the view only turns and moves.
-    float focal = 0.5 * float(height) * length(frame.view_proj[1].xyz);
-    float widest = behind_level(layers, focal, 1.0);
-    float level = behind_level(layers, focal, 1.0 - behind_nearness(uv, 0.5 * widest) / near);
-    float3 behind = behind_at(uv, min(level, float(levels) - 1.0)).rgb;
-    // The picture has the air's light before the glass in it already, which the glass keeps nothing of.
-    return layered_view_through(s.albedo, s.metallic, reflectance, energy, layers)
-           * max(behind - through_fog(float3(0.0), s.position), float3(0.0));
+    FramePictureBehind picture;
+    GlassView view = { frame.view_proj, frame.ambient_occlusion.y, fragCoord, through_fog(float3(0.0), s.position) };
+    return seen_through_glass(picture, view, s, normalize(frame.camera_position.xyz - s.position), energy);
 }

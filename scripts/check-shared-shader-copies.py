@@ -111,6 +111,9 @@ RULES = [
         "stretched_(?:alpha|frame|distribution|roughness|masking|normal|pdf|energy|brdf|mirror_normal)"), "a stretched highlight"),
     ("common/transmission.slang", defines("lay_glass|glass_toward|goes_through|medium_along|dielectric_seen|narrow_mirror_density|body_left|behind_level"
                                           "|through_(?:share|density)"), "light through a surface"),
+    ("common/glass_view.slang", defines("behind_at|seen_through_glass"), "the picture behind glass"),
+    ("common/glass_rays.slang", defines("looks_through|glass_draw|toward_eye|behind_glass"), "a traced ray's way through glass"),
+    ("common/glass_rays.slang", declares("GLASS_RAYS"), "the rays of frosted glass"),
     ("common/thin_film.slang", defines("lay_film|film_(?:colour|mirrors|toward)|filmed|reflectance_toward"), "a thin film's function"),
     ("common/thin_film.slang", declares("FILM_(?:RED|GREEN|BLUE|BRIGHTEST_BASE)"), "a thin film's constant"),
     ("common/transmission.slang", declares(r"CLEAR_(?:DENSITY|ALPHA)"), "a clear glass constant"),

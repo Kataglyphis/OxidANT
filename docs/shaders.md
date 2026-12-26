@@ -556,6 +556,8 @@ so it is in none and has none. Traced occlusion takes glass for solid, as it tak
 one more surface like the near one, at the thickness from the material. Glass leaves no depth in any mode, so the clouds, the
 ambient occlusion, the culling and the temporal mean see what lies behind it. The Sun and the lights cast its whole shadow,
 as they do a blended surface's. A frame without glass takes no copy, and a debug view shows glass as the surface it is on.
+Both renderers share the reading of the picture (`glass_view.slang`) and the ray tracer's way through a surface
+(`glass_rays.slang`).
 
 Iridescence (`KHR_materials_iridescence`) is a film as thin as light is long, on the base and below the coat. `thin_film.slang`
 adds the waves its two faces mirror, for the colour of a white light (Belcour and Barla 2017). The result is a reflectance
