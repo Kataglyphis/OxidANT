@@ -43,6 +43,10 @@ its open work is here.
 
 ## P1 — high value
 
+- [ ] **The larger detector is not timed where it would run** (S, ★★). DEIM-D-FINE-M is measured on one thread of an
+      arm64 CPU (`docs/running.md`), not with 2, 4 or 6 threads, nor on a Raspberry Pi 5 or a graphics card, and 50 photos are few. Next: time it on the Pi and
+      on the RX 9070 XT, and look at a day of its visits beside N's. Done when `docs/running.md` says where M keeps
+      ObservANT's 500 ms a picture.
 - [ ] **The visit scenarios are synthesised** (S, ★★). `crates/observant/tests/scenarios` replays five,
       written from the hand observations in `docs/observant.md`. The owner replaces each with a
       `--record-scenario` run from the Pi.
@@ -206,10 +210,11 @@ device never falls back to the CPU.
 - [ ] **TP-W2.4: local text on Android** (L, ★★). `text_local_available` and the GenAI path are
       `cfg(any(target_os = "linux", windows))` (`src/api/text.rs`); widen them to Android once the image builds
       GenAI for Android (hub LAI-H6). Done when the APK on the emulator decodes the tiny model locally.
-- [ ] **TP-W3.7: a `tensorrt` device** (M, ★★). A `tensorrt` row beside `cuda` in the device parse
-      (`crates/inference/src/person_detection/ort_backend.rs`) and `crates/inference/src/ort_plugin.rs`, on the hub's
-      TensorRT plugin EP, as `cuda` is since 2026-12-25. Done when a request by name registers it or fails by name, and a
-      receipt on the owner's RTX 2080 shows the detector's operators on `TensorrtExecutionProvider`.
+- [ ] **TP-W3.7: `tensorrt` on a card** (S, ★★). The device exists since 2026-12-26 and never ran on a card. Done when
+      a receipt on the owner's RTX 2080 shows the detector's operators on `TensorRTPluginExecutionProvider`, with the
+      CPU's cats on `two_cats.jpg`. It needs the hub's `:latest-nvidia` image, whose `ORT_TENSORRT_EP_ROOT` names the
+      plugin, and an NVIDIA package built after 2026-12-26, started in it with that variable. The hub's
+      `verify_ort_profile.py` has no name for the provider yet.
 - [b] **TP-W7.2: a Hailo backend through libhailort** (L, ★). libhailort directly, not GStreamer `hailonet`, which
       Windows lacks: a verified library path, `/dev/hailo0`, the HEF, decoding through `vision_core`. A `hailo` device
       is opt-in, labelled "Hailo (experimental, unverified)" on x64, offered only when a device is found, never chosen

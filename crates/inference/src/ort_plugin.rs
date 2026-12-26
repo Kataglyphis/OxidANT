@@ -16,7 +16,19 @@ use ort::AsPointer;
 use crate::provider::ProviderUnavailable;
 
 /// Every plugin a session may ask for by its registration name.
-const PLUGINS: &[&PluginLibrary] = &[&CUDA, &MIGRAPHX, &SPACEMIT];
+const PLUGINS: &[&PluginLibrary] = &[&CUDA, &TENSORRT, &MIGRAPHX, &SPACEMIT];
+
+/// NVIDIA's TensorRT plugin; it takes the name it is registered under, the hub's, not the in-tree provider's old one.
+pub const TENSORRT: PluginLibrary = PluginLibrary {
+    name: "TensorRTPluginExecutionProvider",
+    root_variable: "ORT_TENSORRT_EP_ROOT",
+    filename: if cfg!(windows) {
+        "onnxruntime_ep_tensorrt.dll"
+    } else {
+        "libonnxruntime_ep_tensorrt.so"
+    },
+    root_subdirectory: if cfg!(windows) { "" } else { "lib" },
+};
 
 /// The plugin registered under `name`, if `name` is a plugin's.
 pub fn named(name: &str) -> Option<&'static PluginLibrary> {
@@ -284,7 +296,7 @@ impl RuntimeBinding for OrtBinding {
     }
 }
 
-/// The number CUDA gives the card, as its plugin records it; `None` for every other provider's device.
+/// The number CUDA gives the card, as its plugin and TensorRT's record it; `None` for every other provider's device.
 ///
 /// # Safety
 /// `device` must be a live entry of the environment's device list.
@@ -300,7 +312,7 @@ unsafe fn cuda_number(device: *const ort::sys::OrtEpDevice) -> Option<u32> {
     CStr::from_ptr(value).to_str().ok()?.parse().ok()
 }
 
-/// CUDA's plugin lists its cards in the system's order, and `cuda:1` means CUDA's; it numbers every card, without a gap.
+/// NVIDIA's plugins list their cards in the system's order, and `cuda:1` means CUDA's; it numbers every card, without a gap.
 fn in_cuda_order<D>(mut listed: Vec<(Option<u32>, PluginDevice<D>)>) -> Vec<PluginDevice<D>> {
     listed.sort_by_key(|(number, _)| *number);
     listed.into_iter().map(|(_, device)| device).collect()
@@ -319,6 +331,10 @@ mod tests {
             CUDA.filename
         );
         assert_eq!(PluginEp::first(&MIGRAPHX).name(), "MIGraphX");
+        assert_eq!(
+            named("TensorRTPluginExecutionProvider").unwrap().filename,
+            TENSORRT.filename
+        );
         assert_eq!(
             named("SpacemiTExecutionProvider").unwrap().root_variable,
             "ORT_SPACEMIT_EP_ROOT"
@@ -356,6 +372,12 @@ mod tests {
             "{cuda}"
         );
         assert_eq!(advertised_root(&CUDA), None);
+        let tensorrt = missing_module(&TENSORRT, dir);
+        assert!(
+            tensorrt.contains("$ORT_TENSORRT_EP_ROOT is empty or unset and ")
+                && tensorrt.contains(TENSORRT.filename),
+            "{tensorrt}"
+        );
     }
 
     #[test]

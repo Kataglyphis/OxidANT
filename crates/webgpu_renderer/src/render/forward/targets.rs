@@ -173,6 +173,7 @@ impl ForwardRenderer {
             glass: !traced && lit && self.primitives.iter().any(GpuPrimitive::is_glass),
             temporal: self.temporal_runs(),
             motion: self.post.motion.runs(),
+            particles: self.shows_particles(),
             fxaa: self.fxaa_filters(traced),
         }
     }

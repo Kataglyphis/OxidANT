@@ -6,7 +6,7 @@ license.workspace = true
 
 [package.metadata.kataglyphis]
 # Consumers can check this marker before selecting a GPU device.
-ort-devices = ["cuda", "migraphx", "directml"]
+ort-devices = ["cuda", "tensorrt", "migraphx", "directml"]
 
 [dependencies]
 anyhow = { workspace = true }

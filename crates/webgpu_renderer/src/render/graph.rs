@@ -67,6 +67,8 @@ pub enum Resource {
     NearestDepths,
     /// The lit picture before its reflections, level by level blurrier, which they look up.
     LitLevels,
+    /// The particles over the picture: no texture of their own, but whatever reads the picture after them waits for this.
+    Particles,
     /// Luminance histogram bins.
     Histogram,
     /// Adapted exposure value reduced from `Histogram`.
