@@ -311,12 +311,13 @@
       ]
     },
     {
-      "_comment": "SSAO with bent normals, for Rust/WebGPU alone so far.",
+      "_comment": "SSAO with bent normals in both renderers; the SPIR-V is BeschleunigerBallett's.",
       "file": "ssao/ssao.slang",
       "entry": "fs_ssao_bent",
       "stage": "fragment",
       "targets": [
-        "wgsl"
+        "wgsl",
+        "spirv"
       ]
     },
     {
@@ -324,11 +325,12 @@
       "entry": "fs_blur_bent",
       "stage": "fragment",
       "targets": [
-        "wgsl"
+        "wgsl",
+        "spirv"
       ]
     },
     {
-      "_comment": "The nearest depths and the blurred lit picture that forward.slang's fs_reflections marches over (WGSL emit).",
+      "_comment": "The nearest depths and the blurred lit picture that both renderers' reflections march over; the SPIR-V is BeschleunigerBallett's.",
       "file": "reflection_levels/reflection_levels.slang",
       "entry": "vs_main",
       "stage": "vertex",
@@ -341,7 +343,8 @@
       "entry": "fs_nearest_first",
       "stage": "fragment",
       "targets": [
-        "wgsl"
+        "wgsl",
+        "spirv"
       ]
     },
     {
@@ -349,7 +352,8 @@
       "entry": "fs_nearest",
       "stage": "fragment",
       "targets": [
-        "wgsl"
+        "wgsl",
+        "spirv"
       ]
     },
     {
@@ -357,7 +361,8 @@
       "entry": "fs_lit_first",
       "stage": "fragment",
       "targets": [
-        "wgsl"
+        "wgsl",
+        "spirv"
       ]
     },
     {
@@ -365,7 +370,8 @@
       "entry": "fs_lit",
       "stage": "fragment",
       "targets": [
-        "wgsl"
+        "wgsl",
+        "spirv"
       ]
     },
     {
