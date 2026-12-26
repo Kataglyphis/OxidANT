@@ -34,7 +34,7 @@ case "${1-}" in
         ;;
     --frames)
         shift
-        lock="${root}/resources/frames/frames.lock"
+        lock="${root}/crates/inference/tests/frames/frames.lock"
         extract=(--extract)
         ;;
 esac

@@ -500,9 +500,10 @@ too. DEIM-D-FINE-N finds 30 cats with 16 false boxes on ORT and on tract, so the
 false or fewer. It misses the eight small cats of one photo, and takes foxes, a squirrel and a raccoon for
 cats. For a cat behind a pillar the label spans the pillar, as in COCO, and the model boxes only the visible part.
 
-`manifest.json` in the set holds each photo's source, author, licence, SHA-256 and boxes. `resources/frames/frames.lock`
+`manifest.json` in the set holds each photo's source, author, licence, SHA-256 and boxes. `crates/inference/tests/frames/frames.lock`
 pins the archive, and `fetch-models.sh --frames` (Windows: `Get-Models.ps1 -Frames`) unpacks it beside the
-lock. While the lock has no row the test skips; with one, a missing set fails under `KATAGLYPHIS_REQUIRE_MODEL=1`,
+lock. The photos stay outside `resources/`, which the Windows
+bundle, MSIX and MSI copy whole. While the lock has no row the test skips; with one, a missing set fails under `KATAGLYPHIS_REQUIRE_MODEL=1`,
 except on riscv64, whose emulated lane does not fetch it. `cargo test -p kataglyphis_inference --test detection_frames --
 --nocapture` prints one line per photo. A better model tightens the budget in the same change.
 

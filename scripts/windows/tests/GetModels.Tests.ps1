@@ -35,9 +35,9 @@ Describe 'Get-Models.ps1 leaves -dml rows to -IncludeDirectML' {
     Should -Invoke python -Times 1 -Exactly -ParameterFilter { $args -contains '--lock' -and $args -notcontains '--only' }
   }
   It 'takes the photos from frames.lock and unpacks them with -Frames' {
-    $framesLock = Join-Path $root 'resources/frames/frames.lock'
+    $framesLock = Join-Path $root 'crates/inference/tests/frames/frames.lock'
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $framesLock) | Out-Null
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../../resources/frames/frames.lock') -Destination $framesLock
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../../crates/inference/tests/frames/frames.lock') -Destination $framesLock
     & $getModels -Frames
     Should -Invoke python -Times 1 -Exactly -ParameterFilter {
       $args -contains '--extract' -and $args -notcontains '--only' -and ($args -join ' ') -match 'frames[\\/]frames\.lock'

@@ -15,7 +15,7 @@ assert sys.argv[1] == "--lock"
 if sys.argv[2].endswith("resources/models/llm.lock"):
     assert sys.argv[3] == "--extract"
     print("FETCHED-LLM", flush=True)
-elif sys.argv[2].endswith("resources/frames/frames.lock"):
+elif sys.argv[2].endswith("crates/inference/tests/frames/frames.lock"):
     assert sys.argv[3] == "--extract"
     print("FETCHED-FRAMES", flush=True)
 else:

@@ -1,4 +1,0 @@
-# The labelled photos the detector is measured on, never tracked: scripts/linux/fetch-models.sh --frames (Windows: scripts/windows/Get-Models.ps1 -Frames)
-# unpacks them into resources/frames/detection-frames/ and checks the SHA-256. manifest.json inside holds sources, authors, licences and boxes.
-# No row yet: the set is not published, so crates/inference/tests/detection_frames.rs skips. The first row makes it required.
-# sha256                                                            file                     url

@@ -18,7 +18,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `crates/inference/tests/detection_frames.rs` runs the real model on 50 free photos, 29 with cats and 21 without. It counts
   the cats found and the false cat boxes at score 0.25, for ORT and tract. A new model must stay within the budget.
 - DEIM-D-FINE-N finds 30 of the 47 cats and draws 16 false boxes, the same on both backends.
-- `resources/frames/frames.lock` will name the photos by SHA-256, and `fetch-models.sh --frames` (Windows:
+- `crates/inference/tests/frames/frames.lock` will name the photos by SHA-256, and `fetch-models.sh --frames` (Windows:
   `Get-Models.ps1 -Frames`) fetches them. The lock has no row until the set is published, and until then the test skips.
 
 ### Changed (2026-12-25, ObservANT's agent reads less)

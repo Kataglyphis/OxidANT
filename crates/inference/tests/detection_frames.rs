@@ -1,4 +1,4 @@
-//! The detector on the labelled photos of resources/frames: how many cats it finds, and how many it sees where none is.
+//! The detector on the labelled photos of tests/frames: how many cats it finds, and how many it sees where none is.
 
 mod common;
 
@@ -14,7 +14,7 @@ const SCORE: f32 = 0.25;
 const OVERLAP: f32 = 0.5;
 /// DEIM-D-FINE-N found 30 of the 47 cats on both backends (2026-12-26); one less is another CPU's rounding of a 0.29 score.
 const LEAST_FOUND: usize = 29;
-/// It drew 16 false cat boxes there, 9 of them on foxes, a dog, a squirrel and a raccoon; one more is rounding too.
+/// It drew 16 false cat boxes there, 8 of them on foxes, a dog, a squirrel and a raccoon; one more is rounding too.
 const MOST_FALSE: usize = 17;
 
 type Box4 = [f32; 4];
@@ -32,7 +32,7 @@ struct Tally {
 }
 
 fn frames_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/frames")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/frames")
 }
 
 /// Whether the lock names an archive; until the set is published it names none.
