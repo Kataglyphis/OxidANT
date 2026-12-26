@@ -188,6 +188,17 @@ def lamp_rows() -> list[tuple[str, Values]]:
     return rows
 
 
+def glass_rows() -> list[tuple[str, Values]]:
+    return [
+        *drawn_by("a frosted pane of a floor", PANE, range(3, 6)),
+        *drawn_by("a clear pane shows the sky the camera sees", {**PANE, "roughness": [0.0]}, range(2)),
+        ("a depth probe looks through a pane", {**PANE, "probe": [1]}),
+        ("a light under a frosted pane", {**PANE, "light_a": [0.3, -2.0, -0.8, 1.0]}),
+        *drawn_by("a lamp over a frosted pane", {**PANE, "lamp": [3.0, 2.0, 1.0]}, range(3, 6)),
+        ("a light inside a body", {**PANE, "glass": [1.0, 1.5, 0.5, 0.0], "absorption": [0.2, 0.5, 1.5, 0.0], "light_a": [0.3, -2.0, -0.8, 1.0]}),
+    ]
+
+
 def path_integrator_cases() -> list[tuple[str, Values]]:
     base: Values = {
         "normal": [0.0, 1.0, 0.0], "albedo": [0.8, 0.6, 0.4], "emissive": [0.1, 0.0, 0.0], "metallic": [0.2], "roughness": [0.5],
@@ -241,12 +252,7 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
         ("a coated metal floor", {**COAT, "metallic": [1.0], "roughness": [0.4]}),
         *drawn_by("a woven floor", WOVEN, range(3, 7)),
         *drawn_by("a brushed floor", BRUSHED, range(3, 5)),
-        *drawn_by("a frosted pane of a floor", PANE, range(3, 6)),
-        *drawn_by("a clear pane shows the sky the camera sees", {**PANE, "roughness": [0.0]}, range(2)),
-        ("a depth probe looks through a pane", {**PANE, "probe": [1]}),
-        ("a light under a frosted pane", {**PANE, "light_a": [0.3, -2.0, -0.8, 1.0]}),
-        *drawn_by("a lamp over a frosted pane", {**PANE, "lamp": [3.0, 2.0, 1.0]}, range(3, 6)),
-        ("a light inside a body", {**PANE, "glass": [1.0, 1.5, 0.5, 0.0], "absorption": [0.2, 0.5, 1.5, 0.0], "light_a": [0.3, -2.0, -0.8, 1.0]}),
+        *glass_rows(),
         ("a coated floor that glows", {**COAT, "emissive": [2.0, 1.0, 0.5]}),
         ("a sun only the coat faces", {**COAT, "normal": unit(0.1, 0.8, 0.7), "sun_l": unit(-0.2, 0.3, -0.9)}),
         ("the furnace's surface has no coat", {**COAT, "furnace": [1.0, 0.0, 0.5, 1.0]}),
