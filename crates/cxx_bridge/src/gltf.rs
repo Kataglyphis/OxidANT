@@ -5,6 +5,7 @@ use std::sync::Arc;
 use glam::{Mat4, Vec3, Vec3A};
 use kataglyphis_assets::bounds::instanced_bounds;
 use kataglyphis_assets::bvh::Aabb;
+use kataglyphis_assets::emitter_table::MeshEmitters;
 use kataglyphis_assets::flat::{
     load_flat, FlatCamera, FlatLight, FlatMaterial, FlatModel, FlatRange, FlatTexture, FlatVertex,
 };
@@ -18,7 +19,7 @@ use kataglyphis_assets::scene_meta::file_credit;
 use kataglyphis_assets::sky_visibility::{
     self, SkyVisibilityJob, SkyVisibilityPlace, SkyVisibilityQuality, PARTS,
 };
-use kataglyphis_assets::{trace_bvh, LoadOptions};
+use kataglyphis_assets::{glowing, trace_bvh, LoadOptions};
 use kataglyphis_render_core::framing::{frame_for_cpp, CppPose, FramingSource, SceneCamera};
 use kataglyphis_render_core::load_notice::{self, LoadStage};
 use kataglyphis_render_core::ray::Ray;
@@ -336,6 +337,19 @@ pub mod ffi {
         moving_mesh: Box<TraceMesh>,
         /// What a click on the picture meets.
         picker: Box<ScenePicker>,
+        /// `emitters.slang`'s cells of the glowing triangles, four words each: a head for each range that glows, then
+        /// its triangles, counted from the range's first.
+        emitter_cells: Vec<u32>,
+        /// One per range.
+        range_emitters: Vec<RangeEmitters>,
+    }
+
+    /// What a mesh range sends out in its own space, and where its head lies in `GltfModel::emitter_cells`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct RangeEmitters {
+        head: u32,
+        /// 0 for a range without cells.
+        light: f32,
     }
 
     /// What a ray met first, if it `hit` anything.
@@ -822,6 +836,7 @@ fn to_ffi(
     let bounds = bounds(&model);
     let occluders = sky_visibility::SkyOccluders::of_flat(&model);
     let picker = FlatPicker::new(&model);
+    let emitters = glowing::of_flat(&model);
     ffi::GltfModel {
         ok,
         error,
@@ -855,6 +870,15 @@ fn to_ffi(
         still_mesh: Box::new(TraceMesh(still)),
         moving_mesh: Box::new(TraceMesh(moving)),
         picker: Box::new(ScenePicker(picker)),
+        emitter_cells: emitters.cells.iter().flat_map(|c| c.words()).collect(),
+        range_emitters: emitters.meshes.into_iter().map(range_emitters).collect(),
+    }
+}
+
+fn range_emitters(mesh: MeshEmitters) -> ffi::RangeEmitters {
+    ffi::RangeEmitters {
+        head: mesh.head,
+        light: mesh.light,
     }
 }
 
@@ -1765,6 +1789,26 @@ mod tests {
             coarsest.tri_start + coarsest.tri_count,
             model.level_material_index.len()
         );
+    }
+
+    /// The strength extension's cube sends light from all of its triangles, the plain one from none.
+    #[test]
+    fn a_glowing_range_brings_the_cells_its_triangles_are_drawn_by() {
+        let model = load_gltf_flat(&asset("cube_emissive_strength.gltf"));
+        assert!(model.ok, "{}", model.error);
+        let [range] = model.range_emitters[..] else {
+            panic!("{:?}", model.range_emitters)
+        };
+        assert!(range.head == 0 && range.light > 0.0, "{range:?}");
+        let cells: Vec<&[u32]> = model.emitter_cells.chunks(4).collect();
+        let count = model.mesh_ranges[0].tri_count;
+        assert_eq!((cells.len(), cells[0][3] as usize), (count + 1, count));
+        let items: Vec<u32> = cells[1..].iter().map(|cell| cell[3]).collect();
+        assert_eq!(items, (0..count as u32).collect::<Vec<_>>());
+
+        let dark = load_gltf_flat(&asset("cube.gltf"));
+        assert!(dark.emitter_cells.is_empty());
+        assert_eq!(dark.range_emitters, [ffi::RangeEmitters::default()]);
     }
 
     /// What a compute pass traces crosses only when asked for, every copy baked, and follows the animator's pose.

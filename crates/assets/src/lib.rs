@@ -33,6 +33,7 @@ pub mod edits;
 pub mod emitter_table;
 mod files;
 pub mod flat;
+pub mod glowing;
 mod gltf_images;
 pub mod gltf_loader;
 pub mod hdr_export;

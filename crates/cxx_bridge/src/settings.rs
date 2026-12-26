@@ -174,7 +174,6 @@ pub mod ffi {
         clamp_sample: f32,
         lens_radius: f32,
         focus_distance: f32,
-        /// The WebGPU renderer's alone, as is the next one; C++ saves both as it read them.
         sample_sky: bool,
         sample_emitters: bool,
         denoise: bool,
