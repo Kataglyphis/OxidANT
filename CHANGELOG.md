@@ -29,7 +29,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   found them there. The mean stays what bounces alone find.
 - Blended surfaces keep their whole shadow in every mode. Raster keeps the whole shadow of glass too, also where the
   deferred path traces its shadows.
-- For a renderer over `path_integrator.slang`: `ITracedScene::blocker` takes the place of `visible`.
+- For a renderer over `path_integrator.slang`: `blocker` takes the place of `visible`. It is an interface of its own,
+  `IShadowScene`, so a ray tracer that walks no paths can use `light_left` too.
 
 ### Fixed (2026-12-26, every write to the HDR target is clamped)
 
