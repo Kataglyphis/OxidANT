@@ -529,10 +529,7 @@ pub(super) fn transient_targets(
         ),
         (Depth, target(DEPTH_FORMAT, 1, read_back)),
         (DepthSpread, target(DEPTH_SPREAD_FORMAT, 1, sampled)),
-        (
-            SceneBehind,
-            pyramid(size.0.max(size.1).max(1).ilog2() + 1),
-        ),
+        (SceneBehind, pyramid(size.0.max(size.1).max(1).ilog2() + 1)),
         (
             GlassDepth,
             target(DEPTH_FORMAT, 1, U::RENDER_ATTACHMENT | U::COPY_DST),
