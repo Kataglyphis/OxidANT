@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-26, `auto` on Android)
+
+- **On Android `auto` takes XNNPACK without timing it.** The runs that compare devices took over two minutes in the
+  emulator, and no frame came. A very slow device elsewhere now runs twice instead of four times.
+
 ### Added (2026-12-26, the detector is measured on labelled photos)
 
 - `crates/inference/tests/detection_frames.rs` runs the real model on 50 free photos, 29 with cats and 21 without. It counts

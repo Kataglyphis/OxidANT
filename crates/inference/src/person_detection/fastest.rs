@@ -85,14 +85,38 @@ pub(super) fn fastest<T>(
     Ok((loaded, index))
 }
 
+/// The first of `names` that loads, the CPU last among them: for a system where timing costs more than it can win.
+pub(super) fn first_that_loads<T>(
+    names: &[&str],
+    mut load: impl FnMut(usize) -> Result<T>,
+) -> Result<(T, usize)> {
+    let cpu = names.len() - 1;
+    for (index, name) in names[..cpu].iter().enumerate() {
+        match load(index) {
+            Ok(loaded) => return Ok((loaded, index)),
+            Err(err) => log::warn!("ORT {name} failed: {err:#}"),
+        }
+    }
+    Ok((load(cpu)?, cpu))
+}
+
 /// The median of a few runs after the warm-up.
-pub(super) fn median_run(mut run: impl FnMut() -> Result<()>) -> Result<Duration> {
+pub(super) fn median_run(run: impl FnMut() -> Result<()>) -> Result<Duration> {
+    median_run_within(LONG_ENOUGH, run)
+}
+
+/// Past `limit` one warm-up and one timed run are enough.
+fn median_run_within(limit: Duration, mut run: impl FnMut() -> Result<()>) -> Result<Duration> {
     let start = Instant::now();
-    for _ in 0..WARM_UP_RUNS {
+    run()?;
+    for _ in 1..WARM_UP_RUNS {
+        if start.elapsed() >= limit {
+            break;
+        }
         run()?;
     }
     let mut took = Vec::with_capacity(TIMED_RUNS);
-    while took.is_empty() || (took.len() < TIMED_RUNS && start.elapsed() < LONG_ENOUGH) {
+    while took.is_empty() || (took.len() < TIMED_RUNS && start.elapsed() < limit) {
         let begun = Instant::now();
         run()?;
         took.push(begun.elapsed());
@@ -188,5 +212,29 @@ mod tests {
         .unwrap();
         assert_eq!(runs, WARM_UP_RUNS + TIMED_RUNS);
         assert!(median_run(|| anyhow::bail!("no kernel")).is_err());
+    }
+
+    #[test]
+    fn a_very_slow_device_runs_twice_only() {
+        let mut runs = 0;
+        median_run_within(Duration::ZERO, || {
+            runs += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(runs, 2);
+    }
+
+    #[test]
+    fn the_first_that_loads_is_taken_untimed() {
+        let load = |fine: [bool; 2]| {
+            first_that_loads(&["xnnpack", "cpu"], move |index| {
+                anyhow::ensure!(fine[index], "does not load");
+                Ok(())
+            })
+        };
+        assert_eq!(load([true, true]).unwrap().1, 0);
+        assert_eq!(load([false, true]).unwrap().1, 1);
+        assert!(load([false, false]).is_err());
     }
 }
