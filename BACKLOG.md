@@ -43,8 +43,8 @@ its open work is here.
 
 ## P1 — high value
 
-- [ ] **The larger detector is not timed where it would run** (S, ★★). DEIM-D-FINE-M is measured on one arm64 CPU
-      (`docs/running.md`), not on a Raspberry Pi 5 or a graphics card, and 50 photos are few. Next: time it on the Pi and
+- [ ] **The larger detector is not timed where it would run** (S, ★★). DEIM-D-FINE-M is measured on one thread of an
+      arm64 CPU (`docs/running.md`), not with 2, 4 or 6 threads, nor on a Raspberry Pi 5 or a graphics card, and 50 photos are few. Next: time it on the Pi and
       on the RX 9070 XT, and look at a day of its visits beside N's. Done when `docs/running.md` says where M keeps
       ObservANT's 500 ms a picture.
 - [ ] **The visit scenarios are synthesised** (S, ★★). `crates/observant/tests/scenarios` replays five,
