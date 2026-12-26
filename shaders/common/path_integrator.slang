@@ -75,13 +75,18 @@ static const uint BLOCKED_BY_NOTHING = 0u;
 static const uint BLOCKED_BY_SOLID = 1u;
 static const uint BLOCKED_BY_GLASS = 2u;
 
+// What the way to a light leads through, which is all that a ray tracer without bounces asks.
+interface IShadowScene
+{
+    // What the shadow ray meets, BLOCKED_BY_*: with `any_hit` whatever comes first to hand, else the closest, whose glass fills `s`.
+    uint blocker(TracedSegment ray, bool any_hit, out TracedSurface s);
+};
+
 // What a renderer gives its path tracer: the C++ engine's over ray queries, OxidANT's over bvh_traverse.
-interface ITracedScene : ISkyTable, IEmitters
+interface ITracedScene : ISkyTable, IEmitters, IShadowScene
 {
     // The closest surface along the segment, its textures as wide as the cone; false when the segment hits nothing.
     bool closest(TracedSegment ray, out TracedSurface s);
-    // What the shadow ray meets, BLOCKED_BY_*: with `any_hit` whatever comes first to hand, else the closest, whose glass fills `s`.
-    uint blocker(TracedSegment ray, bool any_hit, out TracedSurface s);
     // A drawn point of a glowing triangle as closest would shade it for `ray`; black where its alpha lets the ray through.
     TracedSurface emitter_surface(TracedSegment ray, EmitterPoint drawn);
     // What a camera ray that hits nothing sees: the drawn sky.
@@ -208,7 +213,7 @@ float3 straight_share(TracedSurface s, float3 l)
 }
 
 // What is left of a light on its straight way to the surface, where `medium` absorbs: 1 in the open, 0 behind a solid surface.
-float3 light_left<S : ITracedScene>(S scene, TracedSurface s, LightSample light, float3 medium)
+float3 light_left<S : IShadowScene>(S scene, TracedSurface s, LightSample light, float3 medium)
 {
     TracedSegment ray;
     ray.origin = ray_start(s, light.l);
