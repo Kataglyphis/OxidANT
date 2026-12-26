@@ -18,6 +18,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The `visits` tool answers with one line per day instead of one object per visit. Qwen3 reads 50 visits as 890 tokens
   instead of 1430.
 - It lists 20 visits unless the model asks for more, up to 50. The count still covers all of them.
+- On a K3 the question about the last 30 days takes Qwen3 4B 15 s instead of 33 s. Each model answered 26 questions twice, with
+  at least as many right as before: 52 and 52, 41 and 43, 20 and 27 of 52. Most questions read no long list and take as long.
 
 ### Added (2026-12-25, the C++ engine gets the glowing surfaces)
 
