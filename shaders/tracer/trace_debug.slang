@@ -33,6 +33,37 @@ TraceRay debug_ray(uint index)
     return ray;
 }
 
+// The tracer's scene with every triangle let through, so a walk meets all that the ray does.
+static uint surfacesMet = 0u;
+
+struct CountingBvh : IBvhScene
+{
+    TracerBvh scene;
+    uint top_root()
+    {
+        return scene.top_root();
+    }
+    BvhNode node(uint index, bool in_mesh)
+    {
+        return scene.node(index, in_mesh);
+    }
+    [mutating] BvhEntry enter(uint instance, TraceRay ray)
+    {
+        return scene.enter(instance, ray);
+    }
+    BvhCorners corners(uint triangle)
+    {
+        BvhCorners c = scene.corners(triangle);
+        c.masked = true;
+        return c;
+    }
+    bool lets_through(BvhCandidate candidate, TraceRay ray)
+    {
+        surfacesMet++;
+        return true;
+    }
+};
+
 [shader("compute")]
 [numthreads(64, 1, 1)]
 void cs_trace_closest(uint3 id : SV_DispatchThreadID)
@@ -68,4 +99,15 @@ void cs_trace_any(uint3 id : SV_DispatchThreadID)
     bool blocked = trace_any(debug_ray(id.x));
     uint out_index = id.x * DEBUG_HIT_STRIDE;
     debugHits[out_index] = float4(blocked ? 1.0 : 0.0, 0.0, 0.0, 0.0);
+}
+
+[shader("compute")]
+[numthreads(64, 1, 1)]
+void cs_count_surfaces(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= debugParams.ray_count)
+        return;
+    CountingBvh scene;
+    walk_bvh(scene, debug_ray(id.x), false);
+    debugHits[id.x * DEBUG_HIT_STRIDE] = float4(float(surfacesMet), 0.0, 0.0, 0.0);
 }
