@@ -40,8 +40,9 @@ impl RendererSettings {
             skybox_enabled,
             atmosphere,
             fog,
-            model_transform: _, // The scene's, as the next two.
+            model_transform: _, // The scene's, as the next three.
             playback: _,
+            particles: _,
             scene_edits: _,
             raster_path: _,
             // The moment's, as the mode and the restart below.
@@ -210,6 +211,7 @@ mod tests {
             ibl_intensity: defaults.ibl_intensity,
             model_transform: defaults.model_transform,
             playback: defaults.playback,
+            particles: defaults.particles,
             scene_edits: defaults.scene_edits,
             debug_view: defaults.debug_view,
             debug_lines: defaults.debug_lines,

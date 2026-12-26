@@ -200,6 +200,8 @@ pub(super) struct FrameView {
     /// The two factors of `view_proj`, which the light binning bounds spheres in; the projection with the frame's jitter.
     pub(super) view: Mat4,
     pub(super) projection: Mat4,
+    /// `projection` without the jitter.
+    pub(super) lens: Mat4,
     /// `view_proj` without the jitter.
     pub(super) steady_view_proj: Mat4,
     /// `view_proj`, or the view the debug lines hold in its place: what `frustum` and the draw cull are of.
@@ -273,6 +275,7 @@ impl ForwardRenderer {
         self.write_light_grid(gpu);
         self.write_dirty_prim_uniforms(gpu);
         self.write_temporal(gpu, &view);
+        self.prepare_particles(gpu, &view);
         (view, plan)
     }
 
@@ -304,6 +307,7 @@ impl ForwardRenderer {
             view_proj,
             view,
             projection,
+            lens,
             steady_view_proj: lens * view,
             culling,
             frustum,
