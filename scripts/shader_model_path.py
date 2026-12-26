@@ -108,6 +108,15 @@ class LightSample:
     panes: int = BLEND_LAYERS
 
 
+@dataclass
+class Segment:
+    origin: Vec
+    tmin: Real
+    direction: Vec
+    tmax: Real
+    cone: rc.Cone
+
+
 @dataclass(frozen=True)
 class Panes:
     """Glass over the whole floor, pane over pane; with a thickness every two are the skins of a body."""
@@ -132,15 +141,6 @@ class Panes:
         glass = tr.lay_glass(self.glass, self.absorption, self.surface.roughness, front_face=(index % 2 == 0) == rises)
         return replace(self.surface, position=ray.origin + ray.direction * t, face_normal=n, normal=n,
                        layers=replace(self.surface.layers, glass=glass))
-
-
-@dataclass
-class Segment:
-    origin: Vec
-    tmin: Real
-    direction: Vec
-    tmax: Real
-    cone: rc.Cone
 
 
 @dataclass
