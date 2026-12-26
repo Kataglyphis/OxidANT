@@ -5687,6 +5687,7 @@ dependencies = [
  "libloading 0.9.1",
  "log",
  "ort",
+ "serde_json",
  "tract-onnx",
  "windows 0.101.0",
 ]

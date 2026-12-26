@@ -1,5 +1,5 @@
 #requires -Version 7.0
-# Puts every file resources\models\models.lock (-Scenes: resources\scenes\scenes.lock) names into -Destination, checked by SHA-256, through a cache: the hub's fetcher.
+# Puts every file resources\models\models.lock (-Scenes: resources\scenes\scenes.lock, -Frames: crates\inference\tests\frames\frames.lock) names into -Destination, checked by SHA-256, through a cache: the hub's fetcher.
 [CmdletBinding()]
 param(
   # Default: the lock's own directory, where the app and the packaging steps look.
@@ -9,6 +9,8 @@ param(
   [switch]$Extract,
   # The WebGPU viewer's scenes, unpacked beside scenes.lock; never part of a package.
   [switch]$Scenes,
+  # The labelled photos the detector is measured on, unpacked beside frames.lock, outside resources\, which Build-Windows.ps1 bundles.
+  [switch]$Frames,
   # Also the -dml rows: Qwen3's ~310 MB DirectML archive is for the per-accelerator run and GPU receipts only.
   [switch]$IncludeDirectML
 )
@@ -38,6 +40,10 @@ if (-not (Test-Path -LiteralPath $fetcher -PathType Leaf)) {
 }
 if ($Scenes) {
   $Lock = Join-Path $PSScriptRoot '..\..\resources\scenes\scenes.lock'
+  $Extract = $true
+}
+if ($Frames) {
+  $Lock = Join-Path $PSScriptRoot '..\..\crates\inference\tests\frames\frames.lock'
   $Extract = $true
 }
 $fetchArgs = @('-I', $fetcher, '--lock', $Lock)
