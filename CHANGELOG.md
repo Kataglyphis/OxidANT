@@ -25,6 +25,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
   deferred path traces its shadows.
 - For a renderer over `path_integrator.slang`: `ITracedScene::blocker` takes the place of `visible`.
 
+### Fixed (2026-12-26, every write to the HDR target is clamped)
+
+- **A mirrored light past the half float's reach, or a broken one, no longer spreads as Inf or NaN.** `fs_reflections`, the light
+  seen through glass and the denoised picture now go through `hdr_safe`, as the other writes did. Finite pictures do not change.
+  A test in `shader_export.rs` reads the shaders for a write without it.
+
 ### Changed (2026-12-25, ObservANT's agent reads less)
 
 - The `visits` tool answers with one line per day instead of one object per visit. Qwen3 reads 50 visits as 890 tokens
