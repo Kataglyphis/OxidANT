@@ -44,12 +44,8 @@ t_assert_contains "${rows}" 'Colosseum-web-v2/Colosseum-web.tar.xz' 'the browser
 t_assert_contains "${rows}" 'kloofendal_43d_clear_puresky-v1/kloofendal_43d_clear_puresky.tar.xz' "the web demo's sky"
 t_assert_eq 3 "$(grep -cE '^[0-9a-f]{64}  [^ ]+\.tar\.xz +https://' <<< "${rows}")" 'three well-formed rows'
 
-t_case 'the frame lock is empty until the photos are published, and the fetcher takes it as nothing to do'
-rows="$(grep -v '^#' "${repo}/crates/inference/tests/frames/frames.lock" || true)"
-[ -z "${rows}" ] || t_assert_eq 1 "$(grep -cE '^[0-9a-f]{64}  detection-frames\.tar\.xz +https://' <<< "${rows}")" \
-    'one well-formed row, unpacking to detection-frames/'
-grep '^#' "${repo}/crates/inference/tests/frames/frames.lock" > "${work}/frames.lock"
-t_assert_ok python3 -I "$(antfrastructure_path linux/scripts/lib/fetch-data-lock.py)" \
-    --lock "${work}/frames.lock" --dest "${work}/frames" --cache "${work}/cache" --extract
+t_case 'the frame lock pins the labelled photos by SHA-256, unpacking to the folder the test reads'
+rows="$(grep -v '^#' "${repo}/crates/inference/tests/frames/frames.lock")"
+t_assert_eq 1 "$(grep -cE '^[0-9a-f]{64}  detection-frames\.tar\.xz +https://' <<< "${rows}")" 'one well-formed row'
 
 t_summary

@@ -31,29 +31,17 @@ struct Tally {
     false_boxes: usize,
 }
 
-fn frames_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/frames")
-}
-
-/// Whether the lock names an archive; until the set is published it names none.
-fn is_published(lock: &str) -> bool {
-    lock.lines()
-        .any(|line| !line.trim().is_empty() && !line.trim_start().starts_with('#'))
-}
-
-/// The unpacked set; `None` skips, unless it is published and CI demands it.
+/// The unpacked set; `None` skips, unless CI demands it.
 fn frame_set() -> Option<PathBuf> {
-    let set = frames_dir().join("detection-frames");
+    let set = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/frames/detection-frames");
     if set.join("manifest.json").is_file() {
         return Some(set);
     }
-    let published = std::fs::read_to_string(frames_dir().join("frames.lock"))
-        .is_ok_and(|lock| is_published(&lock));
     // The riscv64 lane emulates its CPU, where 50 photos on tract would take many minutes; it does not fetch them.
     let required = cfg!(not(target_arch = "riscv64"))
         && std::env::var("KATAGLYPHIS_REQUIRE_MODEL").as_deref() == Ok("1");
     assert!(
-        !(published && required),
+        !required,
         "no photos in {}: scripts/linux/fetch-models.sh --frames fetches them",
         set.display()
     );
@@ -222,12 +210,4 @@ fn a_cat_counts_once_and_every_other_box_is_false() {
     let mut dog = cat(cats[0], 0.9);
     dog.class_id = common::DOG;
     assert_eq!(count(&cats, &[dog, cat(cats[1], 0.24)]), expected(0, 0));
-}
-
-#[test]
-fn a_lock_of_comments_alone_is_an_unpublished_set() {
-    assert!(!is_published("# header\n\n  # more\n"));
-    assert!(is_published(
-        "# header\nabc  detection-frames.tar.xz  https://example.invalid\n"
-    ));
 }

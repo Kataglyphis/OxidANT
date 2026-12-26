@@ -43,11 +43,6 @@ its open work is here.
 
 ## P1 — high value
 
-- [ ] **The labelled frame set is not published** (S, ★★★). 50 free photos with 47 cats drawn by eye
-      are built and measured (`docs/testing.md`), but `crates/inference/tests/frames/frames.lock` names no archive
-      yet, so `crates/inference/tests/detection_frames.rs` skips in every lane. Next: the owner
-      agrees to the photos and their licences, `detection-frames.tar.xz` becomes a release, and the
-      lock gets its row. Guard: that row makes the set required under `KATAGLYPHIS_REQUIRE_MODEL`.
 - [ ] **The visit scenarios are synthesised** (S, ★★). `crates/observant/tests/scenarios` replays five,
       written from the hand observations in `docs/observant.md`. The owner replaces each with a
       `--record-scenario` run from the Pi.

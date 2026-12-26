@@ -119,6 +119,24 @@ fn named_package(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|name| !name.is_empty())
 }
 
+/// FNV-1a: stable across runs and builds, unlike `DefaultHasher`, so it may name a file.
+pub fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// The user's cache directory: `%LOCALAPPDATA%`, else `$XDG_CACHE_HOME`, else `~/.cache`.
+pub fn user_cache_dir() -> Option<std::path::PathBuf> {
+    let non_empty = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+    if cfg!(windows) {
+        return non_empty("LOCALAPPDATA").map(std::path::PathBuf::from);
+    }
+    non_empty("XDG_CACHE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| non_empty("HOME").map(|home| std::path::PathBuf::from(home).join(".cache")))
+}
+
 /// Whether someone chose the device: the environment, or the package.
 pub fn ort_device_is_chosen() -> bool {
     std::env::var_os("KATAGLYPHIS_ORT_DEVICE").is_some() || package_ort_device().is_some()
@@ -272,6 +290,12 @@ mod tests {
         assert_eq!(threads_from(Some("many"), 4), 3);
         assert_eq!(threads_from(Some(" 2 "), 4), 2);
         assert_eq!(threads_from(Some("0"), 4), 0, "0 keeps ORT's own default");
+    }
+
+    #[test]
+    fn the_file_name_hash_is_fnv1a() {
+        assert_eq!(fnv1a(b""), 0xcbf2_9ce4_8422_2325);
+        assert_eq!(fnv1a(b"a"), 0xaf63_dc4c_8601_ec8c);
     }
 
     #[test]

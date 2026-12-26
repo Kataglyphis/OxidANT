@@ -18,8 +18,20 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `crates/inference/tests/detection_frames.rs` runs the real model on 50 free photos, 29 with cats and 21 without. It counts
   the cats found and the false cat boxes at score 0.25, for ORT and tract. A new model must stay within the budget.
 - DEIM-D-FINE-N finds 30 of the 47 cats and draws 16 false boxes, the same on both backends.
-- `crates/inference/tests/frames/frames.lock` will name the photos by SHA-256, and `fetch-models.sh --frames` (Windows:
-  `Get-Models.ps1 -Frames`) fetches them. The lock has no row until the set is published, and until then the test skips.
+- `crates/inference/tests/frames/frames.lock` names AssetANT's `detection-frames-v1` by SHA-256, and `fetch-models.sh --frames`
+  (Windows: `Get-Models.ps1 -Frames`) fetches it. Under `KATAGLYPHIS_REQUIRE_MODEL=1` a missing set fails the test.
+
+### Changed (2026-12-26, AMD's compiled model is kept)
+
+- **MIGraphX keeps the compiled detector** in `kataglyphis/migraphx` in the user's cache directory, one folder per model
+  content, so only the first start on an AMD card compiles it. On an RX 9070 XT that
+  start took 473 s and the next one 2.6 s. `ORT_MIGRAPHX_CACHE_DIR` still names another place.
+
+### Changed (2026-12-26, `auto` measures)
+
+- **`auto` takes the fastest device instead of the first that loads.** Each one runs the model on an empty picture once,
+  and the answer is kept until the cards, the model, ONNX Runtime or the version changes. A slow graphics card no longer
+  beats a fast CPU, and a card that loads but cannot run is left out. A named device behaves as before.
 
 ### Changed (2026-12-25, ObservANT's agent reads less)
 

@@ -38,7 +38,7 @@ pub(super) const NAMED: &[&str] = &["cpu", "cuda", "directml", "xnnpack", "dnnl"
 #[cfg(target_os = "android")]
 pub(super) const NAMED: &[&str] = &["cpu", "xnnpack"];
 
-/// What `auto` tries before the CPU: XNNPACK on Android (TP-W5.3), DirectML alone on Windows (owner, M2), else CUDA
+/// What `auto` times against the CPU: XNNPACK on Android (TP-W5.3), DirectML alone on Windows (owner, M2), else CUDA
 /// then MIGraphX.
 fn auto_devices(windows: bool) -> &'static [Device] {
     if cfg!(target_os = "android") {
@@ -158,6 +158,7 @@ fn register_provider(
     builder: &mut SessionBuilder,
     provider: &dyn crate::ort_ext::Provider,
     card: Option<i32>,
+    model: Option<&std::path::Path>,
 ) -> Result<()> {
     require_available(provider)?;
     if provider.name() == "CUDAExecutionProvider" {
@@ -169,12 +170,14 @@ fn register_provider(
         super::hip_probe::require_answer(provider.name())?;
     }
     // A listed provider whose library cannot load (the image's DNNL without libdnnl.so.3) is unavailable too.
-    provider
-        .register(builder)
-        .map_err(|err| ProviderUnavailable {
-            provider: provider.name(),
-            reason: format!("failed to register: {err}"),
-        })?;
+    let registered = match model {
+        Some(model) => provider.register_for(builder, model),
+        None => provider.register(builder),
+    };
+    registered.map_err(|err| ProviderUnavailable {
+        provider: provider.name(),
+        reason: format!("failed to register: {err}"),
+    })?;
     info!("ORT {} registered", provider.name());
     Ok(())
 }
@@ -187,6 +190,7 @@ pub(crate) fn register_plugin(plugin: &'static crate::ort_plugin::PluginLibrary)
     register_provider(
         &mut unused,
         &crate::ort_plugin::PluginEp::first(plugin),
+        None,
         None,
     )
 }
@@ -314,27 +318,87 @@ fn try_device<T>(
     device: Device,
     mut attempt: impl FnMut(Option<&dyn crate::ort_ext::Provider>) -> Result<T>,
 ) -> Result<T> {
-    for provider in providers_for_device(device)? {
-        match attempt(Some(provider.as_ref())) {
-            Ok(value) => return Ok(value),
-            Err(err) if device.is_explicit() => return Err(err),
-            Err(err) => log::warn!("ORT {} failed: {err:#}", provider.name()),
-        }
+    match providers_for_device(device)?.first() {
+        Some(provider) => attempt(Some(provider.as_ref())),
+        None => attempt(None),
     }
-    attempt(None)
+}
+
+/// The session of `auto`: the fastest device here, timed once and then kept.
+fn load_fastest(path: &std::path::Path) -> Result<(Session, &'static str)> {
+    static MEASURING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // Two loads at once would slow each other's runs.
+    let _alone = MEASURING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let providers = providers_for_device(Device::Auto)?;
+    let names: Vec<_> = providers
+        .iter()
+        .map(|provider| provider_label(Some(provider.name())))
+        .chain([provider_label(None)])
+        .collect();
+    let kept = super::fastest::Kept {
+        file: auto_device_file(),
+        key: auto_key(path, &names),
+    };
+    let (session, index) = super::fastest::fastest(
+        &names,
+        &kept,
+        |index| create_session(path, providers.get(index).map(|p| p.as_ref()), None, None),
+        time_session,
+    )?;
+    Ok((session, names[index]))
+}
+
+/// In the user's cache directory; an Android app has none and keeps it beside its model.
+fn auto_device_file() -> Option<std::path::PathBuf> {
+    let directory = config::user_cache_dir()
+        .map(|cache| cache.join("kataglyphis"))
+        .or_else(super::app_model_dir)?;
+    Some(directory.join("auto-device"))
+}
+
+/// What the timed answer depends on, in one line.
+fn auto_key(path: &std::path::Path, names: &[&str]) -> String {
+    let size = std::fs::metadata(path).map_or(0, |file| file.len());
+    let cards: Vec<_> = names.iter().flat_map(|name| entries_of(name)).collect();
+    format!(
+        "{} {} {size} {cards:?} {} threads {}",
+        env!("CARGO_PKG_VERSION"),
+        // Not its folder: an AppImage mounts itself under a new name at every start.
+        super::model_file_name(&path.to_string_lossy()),
+        config::ort_intra_threads(),
+        ort::info(),
+    )
+    .replace(['\n', '\r'], " ")
+}
+
+fn time_session(session: &mut Session) -> Result<std::time::Duration> {
+    let (width, height) = extract_ort_input_dims(session).unwrap_or(DEFAULT_INPUT_DIMS);
+    let (width, height) = (width as usize, height as usize);
+    let empty = vec![0.0_f32; 3 * width * height];
+    super::fastest::median_run(|| {
+        let input = ort::value::TensorRef::from_array_view(([1, 3, height, width], &*empty))
+            .with_ort_context("Failed to create ORT input tensor")?;
+        session
+            .run(ort::inputs![input])
+            .map(drop)
+            .with_ort_context("Failed to run ONNX model (ort)")
+    })
 }
 
 fn with_provider(
     mut builder: SessionBuilder,
     provider: &dyn crate::ort_ext::Provider,
     card: Option<i32>,
+    model: Option<&std::path::Path>,
 ) -> Result<SessionBuilder> {
     if provider.name() == "DmlExecutionProvider" {
         builder = builder
             .with_memory_pattern(false)
             .with_ort_context("Failed to disable ORT memory patterns for DirectML")?;
     }
-    register_provider(&mut builder, provider, card)?;
+    register_provider(&mut builder, provider, card, model)?;
     Ok(builder)
 }
 
@@ -365,9 +429,8 @@ fn probe_one(device: Device) -> Result<()> {
     crate::ort_runtime::ensure_ort_loaded()?;
     let providers = providers_for_device(device)?;
     let ran = super::cuda_probe::run_one_kernel(|builder| match providers.first() {
-        Some(provider) => {
-            with_provider(builder, provider.as_ref(), device.card()).map_err(|e| format!("{e:#}"))
-        }
+        Some(provider) => with_provider(builder, provider.as_ref(), device.card(), None)
+            .map_err(|e| format!("{e:#}")),
         None => Ok(builder),
     });
     one_kernel_verdict(ran)
@@ -405,7 +468,7 @@ fn create_session(
             .with_ort_context("Failed to enable ORT profiling")?;
     }
     if let Some(provider) = provider {
-        builder = with_provider(builder, provider, card)?;
+        builder = with_provider(builder, provider, card, Some(path))?;
     }
     let (spin, threads) = intra_op_pool(
         provider.map(|provider| provider.name()),
@@ -441,10 +504,22 @@ pub(super) fn load_ort_session(
     crate::ort_runtime::ensure_ort_loaded()?;
 
     info!("ORT device request: {device:?}");
-    let (session, provider) = try_device(device, |provider| {
-        let session = create_session(&canonical_path, provider, device.card(), profile)?;
-        Ok((session, provider_label(provider.map(|p| p.name()))))
-    })?;
+    let on = |device: Device| {
+        try_device(device, |provider| {
+            let session = create_session(&canonical_path, provider, device.card(), profile)?;
+            Ok((session, provider_label(provider.map(|p| p.name()))))
+        })
+    };
+    let (session, provider) = match (device, profile) {
+        (Device::Auto, None) => load_fastest(&canonical_path)?,
+        // A profile covers the session's whole life, so the timed one cannot be the profiled one.
+        (Device::Auto, Some(_)) => {
+            let (timed, name) = load_fastest(&canonical_path)?;
+            drop(timed);
+            on(Device::parse(name)?)?
+        }
+        _ => on(device)?,
+    };
     info!(
         "ORT session created on {provider} from model file: {}",
         canonical_path.display()
@@ -797,7 +872,7 @@ mod device_tests {
     }
 
     #[test]
-    fn a_card_without_a_kernel_stops_a_named_cuda_and_leaves_auto_the_cpu() {
+    fn a_card_without_a_kernel_stops_a_named_cuda() {
         let attempt_without_a_gpu = |attempts: &mut Vec<Option<&'static str>>,
                                      p: Option<&dyn crate::ort_ext::Provider>|
          -> anyhow::Result<()> {
@@ -817,11 +892,6 @@ mod device_tests {
         });
         assert!(named.unwrap_err().to_string().contains("has no kernel"));
         assert_eq!(attempts, [Some("CUDAExecutionProvider")]);
-        let mut attempts = Vec::new();
-        try_device(Device::Auto, |p| attempt_without_a_gpu(&mut attempts, p)).unwrap();
-        let first = providers_for_device(Device::Auto).unwrap()[0].name();
-        assert_eq!(attempts.first(), Some(&Some(first)));
-        assert_eq!(attempts.last(), Some(&None));
     }
 
     #[test]
@@ -929,20 +999,7 @@ mod device_tests {
     }
 
     #[test]
-    fn auto_retries_after_session_creation_fails_but_explicit_gpu_does_not() {
-        let mut attempts = Vec::new();
-        let result = try_device(Device::Auto, |provider| {
-            attempts.push(provider.map(|p| p.name()));
-            if provider.is_some() {
-                Err(anyhow::anyhow!("session initialization failed"))
-            } else {
-                Ok(())
-            }
-        });
-        assert!(result.is_ok());
-        assert_eq!(attempts.last(), Some(&None));
-        assert!(attempts.len() > 1);
-
+    fn a_named_gpu_is_tried_once_and_never_becomes_the_cpu() {
         for device in [Device::Cuda(None), Device::Migraphx] {
             if device == Device::Migraphx && !cfg!(target_os = "linux") {
                 continue;
