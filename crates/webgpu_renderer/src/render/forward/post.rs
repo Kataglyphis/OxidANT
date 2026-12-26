@@ -7,6 +7,7 @@ use kataglyphis_assets::color_lut::ColorLut;
 
 use super::cloud_pass::placeholder;
 use super::frame::FrameView;
+use super::scene_behind::SceneBehind;
 use super::{ForwardRenderer, RasterPath, HDR_FORMAT};
 use crate::context::GpuContext;
 use crate::render::bloom::{BloomInputs, BloomPass, BloomTargets};
@@ -14,13 +15,20 @@ use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
 use crate::render::histogram::{ExposureSettings, HistogramPass};
 use crate::render::motion::MotionPass;
+use crate::render::reflections::{
+    drawable, ReflectionLevels, ReflectionSettings, ReflectionTargets,
+};
 use crate::render::ssao::{SsaoPass, SsaoTargets};
 use crate::render::temporal::{TemporalPass, TemporalTargets};
 use crate::render::tonemap::{color_table, DisplaySettings, TonemapPass};
 
 pub(super) struct PostChain {
+    /// The lit picture that glass is drawn over.
+    pub(super) scene_behind: SceneBehind,
     pub(super) bloom: BloomPass,
     pub(super) ssao: SsaoPass,
+    /// The pyramids the deferred path's reflections read.
+    pub(super) reflections: ReflectionLevels,
     pub(super) temporal: TemporalPass,
     /// What moved by itself, for the temporal mean.
     pub(super) motion: MotionPass,
@@ -50,8 +58,10 @@ impl PostChain {
     /// The histogram binds the HDR target the first frame's graph allocates.
     pub(super) fn new(gpu: &GpuContext) -> Self {
         Self {
+            scene_behind: SceneBehind::new(&gpu.device),
             bloom: BloomPass::new(gpu),
             ssao: SsaoPass::new(gpu),
+            reflections: ReflectionLevels::new(gpu),
             temporal: TemporalPass::new(gpu),
             motion: MotionPass::new(gpu),
             histogram: HistogramPass::new(gpu),
@@ -109,12 +119,31 @@ impl ForwardRenderer {
                 depth,
                 raw,
                 blurred,
+                way: targets
+                    .get(Resource::HiddenWayRaw)
+                    .zip(targets.get(Resource::HiddenWay)),
             });
         post.ssao.bind(&gpu.device, ssao);
-        let occlusion = targets.get(Resource::Ambient);
+        let pyramids = targets
+            .texture(Resource::NearestDepths)
+            .ok()
+            .zip(targets.texture(Resource::LitLevels).ok())
+            .map(|(nearest_depths, lit_levels)| ReflectionTargets {
+                depth: targets.view(Resource::Depth),
+                lit: targets.view(Resource::HdrColor),
+                nearest_depths,
+                lit_levels,
+            });
+        post.reflections.bind(&gpu.device, pyramids);
+        let inputs = [
+            Resource::Ambient,
+            Resource::HiddenWay,
+            Resource::SceneBehind,
+        ];
         self.frame.bind_inputs(
             &gpu.device,
-            (occlusion, self.traced.occlusion.shares()),
+            inputs.map(|input| targets.get(input)),
+            self.traced.occlusion.shares(),
             self.cloud_pass.shadow_view(),
             self.fog_pass.view(),
         );
@@ -150,6 +179,19 @@ impl ForwardRenderer {
         } else {
             self.ssao_strength.max(0.0)
         }
+    }
+
+    /// Whether this frame's sky light comes by SSAO's bent normals; rays that find the occlusion tell no way.
+    pub(super) fn frame_bent_normals(&self) -> bool {
+        self.bent_normals && self.frame_ssao_strength() > 0.0 && !self.traced_shares().sky
+    }
+
+    /// How this frame's surfaces mirror the picture; `None` on a frame that is not the deferred path's lit picture.
+    pub(super) fn frame_reflections(&self) -> Option<ReflectionSettings> {
+        let lit = !self.debug_view.is_on() && !self.drawn_mode().is_traced();
+        let deferred = lit && self.raster_path == RasterPath::Deferred;
+        let settings = drawable(self.reflections);
+        (deferred && settings.enabled).then_some(settings)
     }
 
     /// How far off a contact shadow's caster may stand this frame, in scene units; 0 without them, and where rays find them.

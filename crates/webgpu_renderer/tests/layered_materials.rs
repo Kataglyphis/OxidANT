@@ -1,4 +1,4 @@
-//! `KHR_materials_clearcoat`, `_sheen` and `_anisotropy` in every mode, against what `docs/shaders.md` says of each.
+//! `KHR_materials_clearcoat`, `_sheen`, `_anisotropy` and `_iridescence` in every mode, against what `docs/shaders.md` says of each.
 
 use std::f64::consts::PI;
 use std::sync::Arc;
@@ -17,6 +17,8 @@ use kataglyphis_webgpu_renderer::{EquirectImage, ForwardRenderer, GpuContext, Or
 mod common;
 #[path = "common/direct.rs"]
 mod direct;
+#[path = "common/film.rs"]
+mod film;
 
 const SIZE: u32 = 64;
 /// The square at the frame's centre each test reads, inside the card at every angle.
@@ -57,6 +59,16 @@ fn sheen(sheen_color: [f32; 3], sheen_roughness: f32) -> MaterialLayers {
     MaterialLayers {
         sheen_color,
         sheen_roughness,
+        ..MaterialLayers::NONE
+    }
+}
+
+/// A film over the whole highlight, of an index and so many nanometres.
+fn filmed((iridescence_ior, iridescence_thickness): (f32, f32)) -> MaterialLayers {
+    MaterialLayers {
+        iridescence: 1.0,
+        iridescence_ior,
+        iridescence_thickness,
         ..MaterialLayers::NONE
     }
 }
@@ -282,6 +294,8 @@ fn a_layered_white_card_returns_a_uniform_sky_whole() {
             },
         ),
         (1.0, 0.4, stretched(0.8, 0.6)),
+        (0.0, 0.3, filmed((1.8, 250.0))),
+        (1.0, 0.6, filmed((1.3, 400.0))),
     ] {
         let white = CpuMaterial {
             metallic_factor: metallic,
@@ -353,6 +367,83 @@ fn a_sheen_on_black_reflects_its_colour_by_its_albedo() {
     }
     assert!(off.is_empty(), "sheens off their albedo: {off:#?}");
     assert!(sheen_albedo(0.25, 0.3) > 5.0 * sheen_albedo(1.0, 0.3));
+}
+
+/// A smooth mirror in a white sky shows its film's colours, which turn with the view: those of its waves, summed one by one.
+#[test]
+fn a_film_colours_what_the_surface_mirrors() {
+    let Some(mut rig) = Rig::new() else {
+        return;
+    };
+    let brass = [0.9f32, 0.5, 0.2];
+    let mut off = Vec::new();
+    // The shaders' fit to the eye's curves is up to 0.01 off over a dielectric and 0.026 over brass here.
+    for (metallic, film, tolerance) in [
+        (0.0, (1.8, 250.0), 0.015),
+        (0.0, (1.3, 400.0), 0.015),
+        (1.0, (1.8, 250.0), 0.035),
+        (1.0, (1.33, 300.0), 0.035),
+    ] {
+        let [r, g, b] = brass.map(|channel| channel * metallic);
+        let material = CpuMaterial {
+            base_color: [r, g, b, 1.0],
+            metallic_factor: metallic,
+            roughness_factor: 0.0,
+            layers: filmed(film),
+            ..CpuMaterial::default()
+        };
+        let base = if metallic > 0.0 { brass } else { [0.04; 3] };
+        let (base, film) = (base.map(f64::from), (f64::from(film.0), f64::from(film.1)));
+        let name = format!("a film {film:?}, metallic {metallic}");
+        off.extend(rig.off(&name, material, tolerance, |v| {
+            // The renderers' least roughness.
+            let energy = common::ggx_energy(v.z, 0.045);
+            let facing = film::facing(base, film, v.z);
+            DVec3::from(facing.map(|f0| common::specular_albedo(energy, f0)))
+        }));
+    }
+    assert!(off.is_empty(), "films off their colours: {off:#?}");
+}
+
+/// The Sun's highlight takes the film's colours, and a share of the film a share of them.
+#[test]
+fn a_film_colours_the_suns_highlight() {
+    let Some(mut rig) = Rig::new() else {
+        return;
+    };
+    rig.renderer.light_dir_ambient = Vec4::new(0.0, 0.0, 1.0, 0.0);
+    rig.renderer.light_color_intensity = Vec4::new(1.0, 1.0, 1.0, 3.0);
+    let whole = filmed((1.8, 250.0));
+    let half = MaterialLayers {
+        iridescence: 0.5,
+        ..whole
+    };
+    let mut highlight = |layers| {
+        rig.show(CpuMaterial {
+            base_color: [0.0, 0.0, 0.0, 1.0],
+            metallic_factor: 0.0,
+            roughness_factor: 0.4,
+            layers,
+            ..CpuMaterial::default()
+        });
+        MODES.map(|mode| rig.centre(mode, 1.0))
+    };
+    let bare = highlight(MaterialLayers::NONE);
+    let facing = DVec3::from(film::facing([0.04; 3], (1.8, 250.0), 1.0));
+    let energy = common::ggx_energy(1.0, 0.4);
+    let lit = |f0: DVec3| f0 * f0.map(|f0| common::multiscatter_gain(energy, f0));
+    for (share, layers) in [(1.0, whole), (0.5, half)] {
+        let f0 = DVec3::splat(0.04).lerp(facing, share);
+        let expected = lit(f0) / lit(DVec3::splat(0.04));
+        for ((mode, shown), bare) in MODES.iter().zip(highlight(layers)).zip(bare) {
+            let ratio = shown / bare;
+            eprintln!(
+                "{share} of a film, {mode:?}: {ratio:.3} times the highlight, not {expected:.3}"
+            );
+            let off = (ratio - expected).abs().max_element();
+            assert!(off < 0.12, "{mode:?}: {ratio}, not {expected}");
+        }
+    }
 }
 
 /// The coat lies over what its base emits: the card's glow loses what the coat reflects.

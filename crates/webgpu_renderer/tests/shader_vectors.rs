@@ -15,7 +15,7 @@ struct Kernel {
     slang: &'static str,
 }
 
-const KERNELS: [Kernel; 48] = [
+const KERNELS: [Kernel; 51] = [
     Kernel {
         module: "brdf",
         vectors: include_str!("../../../shaders/tests/vectors/brdf.json"),
@@ -293,6 +293,18 @@ const KERNELS: [Kernel; 48] = [
         slang: include_str!("../../../shaders/common/ray_cone.slang"),
     },
     Kernel {
+        module: "transmission",
+        vectors: include_str!("../../../shaders/tests/vectors/transmission.json"),
+        wgsl: include_str!("shaders/transmission_test.wgsl"),
+        slang: include_str!("../../../shaders/common/transmission.slang"),
+    },
+    Kernel {
+        module: "thin_film",
+        vectors: include_str!("../../../shaders/tests/vectors/thin_film.json"),
+        wgsl: include_str!("shaders/thin_film_test.wgsl"),
+        slang: include_str!("../../../shaders/common/thin_film.slang"),
+    },
+    Kernel {
         module: "blend_chance",
         vectors: include_str!("../../../shaders/tests/vectors/blend_chance.json"),
         wgsl: include_str!("shaders/blend_chance_test.wgsl"),
@@ -303,6 +315,12 @@ const KERNELS: [Kernel; 48] = [
         vectors: include_str!("../../../shaders/tests/vectors/emitters.json"),
         wgsl: include_str!("shaders/emitters_test.wgsl"),
         slang: include_str!("../../../shaders/common/emitters.slang"),
+    },
+    Kernel {
+        module: "screen_reflection",
+        vectors: include_str!("../../../shaders/tests/vectors/screen_reflection.json"),
+        wgsl: include_str!("shaders/screen_reflection_test.wgsl"),
+        slang: include_str!("../../../shaders/common/screen_reflection.slang"),
     },
 ];
 
@@ -759,13 +777,28 @@ fn ray_cone_kernel_meets_its_vectors() {
 }
 
 #[test]
-fn blend_chance_kernel_meets_its_vectors() {
+fn transmission_kernel_meets_its_vectors() {
     check(&KERNELS[46]);
 }
 
 #[test]
-fn emitters_kernel_meets_its_vectors() {
+fn thin_film_kernel_meets_its_vectors() {
     check(&KERNELS[47]);
+}
+
+#[test]
+fn blend_chance_kernel_meets_its_vectors() {
+    check(&KERNELS[48]);
+}
+
+#[test]
+fn emitters_kernel_meets_its_vectors() {
+    check(&KERNELS[49]);
+}
+
+#[test]
+fn screen_reflection_kernel_meets_its_vectors() {
+    check(&KERNELS[50]);
 }
 
 /// The names of the functions `slang` defines at file scope, overloads once.

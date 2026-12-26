@@ -25,10 +25,67 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `device_request` failed in the rocm image on a host without an AMD card. AMD's plugin prints an uninitialised `GPU=`
   number, so two calls never gave the same text. The test compares the text before that number.
 
+### Added (2026-12-25, iridescence)
+
+- **`KHR_materials_iridescence` is drawn in every render mode.** A thin film on a metal, a dielectric or glass gives the
+  highlight and the mirrored sky the colours of soap and oil, which turn with the view.
+- The Model tab has the rows Iridescence, Film IOR and Film where the file has them.
+- The textures are not read. A film is as thick as the file's maximum says everywhere, as the extension asks without one.
+
+### Added (2026-12-25, glass)
+
+- **`KHR_materials_transmission` and `KHR_materials_volume` are drawn in every render mode.** Clear and frosted panes show
+  what lies behind them in their own colour. Bodies bend light by their index and absorb it by its way inside.
+- The path tracer follows light through glass whole. A white ball in an evenly lit room vanishes, so no light is lost.
+- The ray tracer sends its rays on through up to eight glass or blended surfaces, and eight rays through a frosted one.
+- A BLEND material keeps to its alpha, and its transmission is not drawn. The log says so.
+- Raster draws glass over a copy of the lit picture, with a smaller copy for each step of roughness. Behind glass it shows
+  opaque surfaces and the sky. Other glass, blended surfaces and what lies beyond the picture's edge are missing there.
+- The Model tab has the rows Transmission, Thickness, Attenuation and Att. distance where the file has them.
+- The path tracer finds lamps and lights inside a body, dimmed by the body's way to them. No light counts twice.
+- Screen-space reflections show no glass, and glass has none of its own. Behind glass their picture is whole.
+- The extensions' textures are not read. The log names the files that have some.
+- A scene without glass has the same passes and the same picture as before.
+
 ### Tests (2026-12-25, the denoiser on Direct3D 12)
 
 - `the_last_views_help_the_next_one` failed the Windows run: the error fell to 0.72 of a fresh start, and the limit was 0.7.
   Mesa measures 0.70, just inside. The limit is 0.8 now; a view without the ones before it is at 1.
+
+### Added (2026-12-25, screen-space reflections)
+
+- **Smooth surfaces can mirror what the picture shows** on the deferred path (`ForwardRenderer::reflections`, the Renderer
+  tab's Reflections and Mirror roughness rows, `headless_render --reflections`). A ray walks over a pyramid of the nearest
+  depths. What it meets takes the place of the sky's reflection, blurred as the roughness spreads it.
+- Off by default. Against the path tracer the error (rms) of a courtyard falls by 9 to 15 % with a steel floor and by 1 %
+  with a varnished one. Where every surface is steel it falls by 8 % in one view and grows by 4 % in another: the picture
+  holds the light a second mirror sends to the eye, not to the first.
+- `common/screen_reflection.slang` holds the walk for both renderers, with vectors. The timer names it `Reflections`.
+- The preferences keep both settings and the bent normals. The bridge's `PictureSettings` has them too, for a C++ engine
+  that draws none of it yet.
+
+### Added (2026-12-25, bent normals)
+
+- **SSAO can also find where the sky is open** (`ForwardRenderer::bent_normals`, the Renderer tab's Bent normals row,
+  `headless_render --bent-normals`), on the forward and the deferred path. The sky's diffuse light then comes from there.
+  Against the path tracer the error (rms) of a courtyard falls by 3 % in plaster and varnish. Steel stays as it was.
+- Off by default: it costs a second half-size target. What a surface mirrors keeps SSAO's plain factor.
+- While rays find the occlusion they change nothing, and the row is greyed. A ray's share says how much of the sky is
+  hidden, not where.
+- `gtao.slang` returns the light's way (`gtao_visible_way`, `gtao_end_way`) and `ambient.slang`'s `bent_normal` takes it
+  off the sky's, with vectors. `layered_ambient` gained an overload that takes the bent normal; callers without one keep
+  theirs.
+
+### Fixed (2026-12-26, rays between two triangles)
+
+- **No ray slips through the seam of two triangles any more** in the traced modes, the traced shadows and the C++ engine's
+  compute tracer, which all share `common/bvh_walk.slang`. Aimed at the seams of a turned quad, 3610 of 60000 rays
+  went through it, and 16325 met both of its triangles. A pixel inside a card could so show what stands behind it.
+- The triangle test is Woop, Benthin and Wald's now. Both triangles compute a shared edge from the same end, so that they
+  never disagree on the ray's side. A ray right on an edge or a corner meets one triangle, not two or none.
+- The box test's margin covers the new test's rounding too (`TRACE_EXIT_SCALE`). The walk takes as long as before.
+- The traced pictures differ where a ray passes an edge within rounding. Distances and barycentrics move by rounding too.
+- `TraceDebugPass::count_surfaces` counts what a ray meets, for the tests.
 
 ### Added (2026-12-25, traced shadows and occlusion on the deferred path)
 

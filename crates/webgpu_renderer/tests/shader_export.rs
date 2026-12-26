@@ -19,6 +19,10 @@ const SHADERS: &[(&str, &str)] = &[
     ),
     ("bloom", include_str!("../src/shaders/bloom.wgsl")),
     ("ssao", include_str!("../src/shaders/ssao.wgsl")),
+    (
+        "reflection_levels",
+        include_str!("../src/shaders/reflection_levels.wgsl"),
+    ),
     ("taa", include_str!("../src/shaders/taa.wgsl")),
     ("motion", include_str!("../src/shaders/motion.wgsl")),
     ("ibl", include_str!("../src/shaders/ibl.wgsl")),
@@ -29,6 +33,10 @@ const SHADERS: &[(&str, &str)] = &[
     (
         "depth_resolve",
         include_str!("../src/shaders/depth_resolve.wgsl"),
+    ),
+    (
+        "scene_behind",
+        include_str!("../src/shaders/scene_behind.wgsl"),
     ),
     ("draw_cull", include_str!("../src/shaders/draw_cull.wgsl")),
     ("gpu_cull", include_str!("../src/shaders/gpu_cull.wgsl")),
@@ -376,6 +384,7 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
         &[
             "vs_main",
             "fs_main",
+            "fs_reflections",
             "vs_shadow_masked",
             "fs_shadow_masked",
             "vs_shadow",
@@ -387,7 +396,26 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
         "bloom",
         &["vs_main", "fs_brightpass", "fs_blur_h", "fs_blur_v"],
     ),
-    ("ssao", &["vs_main", "fs_ssao", "fs_blur"]),
+    (
+        "ssao",
+        &[
+            "vs_main",
+            "fs_ssao",
+            "fs_blur",
+            "fs_ssao_bent",
+            "fs_blur_bent",
+        ],
+    ),
+    (
+        "reflection_levels",
+        &[
+            "vs_main",
+            "fs_nearest_first",
+            "fs_nearest",
+            "fs_lit_first",
+            "fs_lit",
+        ],
+    ),
     ("taa", &["vs_main", "fs_main", "fs_clouds"]),
     ("motion", &["vs_main", "fs_main"]),
     (
@@ -404,6 +432,7 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
     ),
     ("occlusion_bbox", &["vs_main", "fs_main"]),
     ("depth_resolve", &["vs_main", "fs_main"]),
+    ("scene_behind", &["vs_main", "fs_copy", "fs_half"]),
     ("draw_cull", &["cs_main"]),
     ("gpu_cull", &["cs_main"]),
     (

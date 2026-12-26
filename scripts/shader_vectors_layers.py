@@ -1,9 +1,12 @@
 """The cases and evaluations of layered_brdf and layered_bounce for generate-shader-vectors.py."""
+from dataclasses import replace
+
 import shader_model as sm
 import shader_model_estimator as se
 import shader_model_layers as la
 import shader_model_lighting as sl
 import shader_model_sky_visibility as sv
+import shader_model_transmission as tr
 from shader_vector_format import (
     CHAINED,
     SMOOTH,
@@ -21,18 +24,25 @@ from shader_vector_format import (
 )
 
 SURFACE = "albedo:3 metallic roughness dielectric:4"
-LAYERS = "lobes:4 sheen:4 vertex_normal:3 tangent:4"
+LAYERS = "lobes:4 sheen:4 vertex_normal:3 tangent:4 glass:4 absorption:4 front/u32"
 BARE = [0.0, 0.2, 0.0, 0.0]
 
 
 def layers_of(i: Values) -> la.Layers:
-    return la.material_layers(sm.Vec(*i["lobes"]), sm.Vec(*i["sheen"]), sm.vec3(i["vertex_normal"]), sm.Vec(*i["tangent"]))
+    layers = la.material_layers(sm.Vec(*i["lobes"]), sm.Vec(*i["sheen"]), sm.vec3(i["vertex_normal"]), sm.Vec(*i["tangent"]))
+    if "glass" not in i:
+        return layers
+    glass = tr.lay_glass(sm.Vec(*i["glass"]), sm.Vec(*i["absorption"]), one(i, "roughness"), word(i, "front") != 0)
+    return replace(layers, glass=glass)
 
 
 def surface_of(i: Values) -> sm.Surface:
-    albedo, metallic = sm.vec3(i["albedo"]), one(i, "metallic")
-    return sm.Surface(sm.vec3(i["n"]), sm.vec3(i["v"]), sm.vec3(i["l"]), albedo, metallic, one(i, "roughness"),
-                      sl.surface_reflectance(albedo, metallic, sm.Vec(*i["dielectric"])))
+    """The case's surface; one seen from inside a body reflects by the angle outside."""
+    albedo, metallic, dielectric = sm.vec3(i["albedo"]), one(i, "metallic"), sm.Vec(*i["dielectric"])
+    n, v = sm.vec3(i["n"]), sm.vec3(i["v"])
+    dielectric = tr.dielectric_seen(dielectric, tr.glass_toward(layers_of(i).glass, n, v), n)
+    return sm.Surface(n, v, sm.vec3(i["l"]), albedo, metallic, one(i, "roughness"),
+                      sl.surface_reflectance(albedo, metallic, dielectric))
 
 
 def evaluate_layered_brdf(i: Values) -> dict[str, list[float]]:
@@ -59,20 +69,30 @@ def evaluate_layered_brdf(i: Values) -> dict[str, list[float]]:
         "layered_sampled": flat(la.layered_sampled(s, energy, layers)),
         "coat_toward.coat_normal": flat(coat_only.coat_normal),
         "coat_toward.coat_energy": flat(coat_only.coat_energy),
+        "layered_view_through": flat(la.layered_view_through(s, energy, layers)),
     }
 
 
-def ambient_layers(i: Values, s: sm.Surface) -> sm.Vec:
-    """layered_ambient over ambient_test.slang's EchoMaps, SlopedVolume and grid."""
-    layers, energy = la.layers_toward(layers_of(i), s.n, s.v, s.roughness)
-
-    def sky(of: sm.Surface, energy: sm.Vec, mirror: sm.Vec) -> tuple[sm.Vec, sm.Vec, sm.Vec]:
+def echoed_sky(i: Values) -> la.SkyLight:
+    """The sky of ambient_test.slang's EchoMaps, SlopedVolume and grid."""
+    def sky(of: sm.Surface, energy: sm.Vec, mirror: sm.Vec, about: sm.Vec) -> tuple[sm.Vec, sm.Vec, sm.Vec]:
         around, aside = (sv.cube_seen(sm.Vec(*i["volume"]), sm.Vec(1.0, 0.5, -2.0), n, of.v, of.roughness) for n in (of.n, mirror))
         seen = (around[0], aside[1])
         return sl.sky_light(of, sm.reflect(-of.v, mirror), word(i, "baked") != 0, one(i, "sky_yaw"), sm.vec3(i["ground"]),
-                            energy, seen)
+                            energy, seen, about)
 
-    return la.layered_ambient(s, energy, layers, sky)
+    return sky
+
+
+def ambient_layers(i: Values, s: sm.Surface, bent: sm.Vec | None = None) -> sm.Vec:
+    layers, energy = la.layers_toward(layers_of(i), s.n, s.v, s.roughness)
+    return la.layered_ambient(s, energy, layers, echoed_sky(i), bent)
+
+
+def ambient_light(i: Values, s: sm.Surface, bent: sm.Vec) -> tuple[sm.Vec, sm.Vec, sm.Vec]:
+    """surface_sky's irradiance, reflection and energy over the same sky."""
+    layers, energy = la.layers_toward(layers_of(i), s.n, s.v, s.roughness)
+    return la.surface_sky(s, energy, layers, echoed_sky(i), bent)
 
 
 def ambient_cases(lit: list[float]) -> list[tuple[str, Values]]:
@@ -95,8 +115,11 @@ BASE: Values = {
     "n": [0.0, 1.0, 0.0], "v": unit(0.3, 0.8, 0.5), "l": unit(-0.4, 0.8, -0.2), "albedo": [0.8, 0.2, 0.1], "metallic": [0.0],
     "roughness": [0.6], "dielectric": [0.04, 0.04, 0.04, 1.0], "lobes": [1.0, 0.2, 0.0, 0.0],
     "sheen": [0.0, 0.0, 0.0, 0.5], "vertex_normal": [0.0, 1.0, 0.0], "tangent": [1.0, 0.0, 0.0, 1.0],
+    "glass": [0.0, 1.5, 0.0, 0.0], "absorption": [0.0, 0.0, 0.0, 0.0], "front": [1],
 }
 GOLD: Values = {"albedo": [1.0, 0.766, 0.336], "metallic": [1.0]}
+PANE: Values = {"lobes": BARE, "glass": [1.0, 1.5, 0.0, 0.0], "albedo": [0.9, 0.8, 0.7], "l": unit(-0.4, -0.8, -0.6)}
+BODY: Values = {**PANE, "glass": [0.8, 1.5, 0.5, 0.0], "absorption": [0.2, 0.7, 1.5, 0.0]}
 
 
 def seeded(draw: Draw) -> Values:
@@ -154,6 +177,17 @@ def layered_brdf_cases() -> list[tuple[str, Values]]:
     ]
     draw = Draw(47)
     rows += [(f"seeded stretch {index}", brushed(draw)) for index in range(4)]
+    rows += [
+        ("a frosted pane lit from behind", PANE),
+        ("a frosted pane lit from before", {**PANE, "l": BASE["l"]}),
+        ("half a pane that still scatters", {**PANE, "glass": [0.5, 1.5, 0.0, 0.0], "l": BASE["l"]}),
+        ("a clear pane shows no light but what lies straight behind it", {**PANE, "roughness": [0.045]}),
+        ("a frosted body lit from behind", BODY),
+        ("a frosted body from inside", {**BODY, "front": [0], "l": unit(-0.6, -0.7, -0.7)}),
+        ("a body from inside past total reflection", {**BODY, "front": [0], "v": unit(0.9, 0.3, 0.2)}),
+        ("a coated and woven pane", {**PANE, "lobes": [0.8, 0.3, 0.0, 0.0], "sheen": [0.3, 0.2, 0.1, 0.5]}),
+        ("a gilded pane lets nothing through", {**PANE, "metallic": [1.0]}),
+    ]
     return merged(base, rows)
 
 
@@ -169,6 +203,8 @@ def evaluate_layered_bounce(i: Values) -> dict[str, list[float]]:
         "even_direction": flat(la.even_direction(s.n, u)),
         "base_direction": flat(la.base_direction(s, layers, u)),
         "base_pdf": flat(la.base_pdf(s, sm.normalize(s.v + s.l), layers)),
+        "through_chance": flat(la.through_chance(chances, layers)),
+        "through_direction": flat(la.through_direction(s.n, layers, u)),
     }
     face_normal = sm.vec3(i["face_normal"])
     direction, weight, pdf, rng = la.layered_bounce(s, face_normal, energy, layers, se.PathRng(*(int(w) for w in i["rng"])))
@@ -207,6 +243,12 @@ def layered_bounce_cases() -> list[tuple[str, Values]]:
         *drawn_by("brushed steel", {
             "metallic": [1.0], "albedo": [0.6, 0.6, 0.6], "roughness": [0.4], "lobes": [0.0, 0.2, 0.8, 0.7]}, range(3, 5)),
         ("a sheen over metal: no cosine lobe", {**GOLD, "lobes": BARE, "sheen": [0.5, 0.5, 0.5, 0.8], "roughness": [0.4]}),
+        *drawn_by("a frosted pane", {**PANE, "roughness": [0.9]}, range(6)),
+        *drawn_by("a clear pane", {**PANE, "roughness": [0.045]}, range(2, 5)),
+        *drawn_by("a frosted body", BODY, range(3)),
+        *drawn_by("a clear body from inside", {**BODY, "front": [0], "roughness": [0.045]}, range(2, 5)),
+        *drawn_by("a frosted body from inside, past total reflection", {**BODY, "front": [0], "v": unit(0.9, 0.3, 0.2)}, range(2)),
+        ("a pane whose face is turned to the light behind it", {**PANE, "face_normal": unit(0.3, -0.8, 0.5)}),
     ]
     draw = Draw(42)
     for index in range(8):
@@ -230,19 +272,52 @@ MODULES = [
         out("layers_toward.stretch", 4, CHAINED), out("layers_toward.stretch_alpha", 2, CHAINED), out("base_brdf", 3, CHAINED),
         out("layers_face", 1), out("layered_brdf", 3, CHAINED), out("layered_direct", 3, CHAINED),
         out("layered_sampled", 3, CHAINED), out("coat_toward.coat_normal", 3, SMOOTH),
-        out("coat_toward.coat_energy", 2, CHAINED),
+        out("coat_toward.coat_energy", 2, CHAINED), out("layered_view_through", 3, CHAINED),
     ], evaluate_layered_brdf, layered_brdf_cases(), {
         "coated", "no coat", "sheen", "a stretched base", "no direction to stretch along",
-        "the shading normal carries the coat", "only the coat faces the light", "light below the horizon"}),
+        "the shading normal carries the coat", "only the coat faces the light", "light below the horizon",
+        "a transmissive base", "light from behind", "through a body", "seen from inside", "total reflection"}),
     Module("layered_bounce", ports(f"n:3 face_normal:3 v:3 l:3 {SURFACE} {LAYERS} u:2 rng:3/u32"), [
         out("layered_chances", 4, CHAINED), out("layered_pdf", 1, CHAINED), out("mirrored_direction", 3, CHAINED),
         out("scattered_direction", 3, CHAINED), out("even_direction", 3, CHAINED),
-        out("base_direction", 3, CHAINED), out("base_pdf", 1, CHAINED), out("layered_bounce.direction", 3, CHAINED),
+        out("base_direction", 3, CHAINED), out("base_pdf", 1, CHAINED), out("through_chance", 1, CHAINED),
+        out("through_direction", 3, CHAINED), out("layered_bounce.direction", 3, CHAINED),
         out("layered_bounce.weight", 3, CHAINED), out("layered_bounce.pdf", 1, CHAINED), out("layered_bounce.dimension", 1),
         out("layered_towards.direction", 3, SMOOTH), out("layered_towards.weight", 3, CHAINED),
         out("layered_towards.pdf", 1, CHAINED),
     ], evaluate_layered_bounce, layered_bounce_cases(), {
         "no layers", "coat lobe", "base lobe", "cosine lobe", "sheen lobe", "a weak lobe's floor", "a lobe that is not there",
         "the path ends below a surface", "view along the normal", "a pair skips a dimension",
-        "a half vector behind the base's normal", "a half vector behind the coat's normal"}),
+        "a half vector behind the base's normal", "a half vector behind the coat's normal", "transmitted lobe",
+        "straight through clear glass", "total reflection"}),
 ]
+
+
+def bent_light(i: Values, s: sm.Surface) -> dict[str, list[float]]:
+    bent = la.bent_normal(s.n, sm.vec3(i["way"]))
+    irradiance, reflection, kept = ambient_light(i, s, bent)
+    return {
+        "bent_normal": flat(bent),
+        "layered_ambient.bent": flat(ambient_layers(i, s, bent)),
+        "surface_sky.irradiance": flat(irradiance),
+        "surface_sky.reflection": flat(reflection),
+        "surface_sky.energy": flat(kept),
+    }
+
+
+def bent_cases() -> list[tuple[str, Values]]:
+    # Half the sky, behind a wall towards +X over a floor: 1/3 along the normal and 2/(3 pi) along the wall's side.
+    wall = {"way": [0.21220659, 0.33333334, 0.0]}
+    return [
+        ("nothing hidden: the normal itself", {"way": [0.0, 0.0, 0.0]}),
+        ("a wall bends the way off it", {**wall, "v": [0.0, 1.0, 0.0]}),
+        ("everything hidden still leaves a way", {"way": [0.0, 0.6666667, 0.0]}),
+        ("noise bends the way under the surface", {"way": [0.5, 0.9, 0.0]}),
+        ("a tilted wall between a floor and a ceiling", {
+            "n": unit(0.9, 0.1, -0.4), "v": unit(0.6, -0.2, 0.2), "way": [0.2, 0.15, -0.1]}),
+        ("baked maps are read along the bent way", {**wall, "baked": [1], "v": unit(0.2, 0.5, 0.8)}),
+        ("a coat keeps its own normal", {
+            **wall, "baked": [1], "n": unit(0.4, 0.8, 0.0), "lobes": [1.0, 0.2, 0.0, 0.0]}),
+        ("a sheen and brushed metal in a corner", {
+            **wall, "metallic": [1.0], "roughness": [0.3], "lobes": [0.0, 0.0, 0.9, 0.4], "sheen": [0.3, 0.5, 0.9, 0.9]}),
+    ]

@@ -41,6 +41,16 @@ float share_below_horizon(float height, float roughness)
     return 0.5 - 0.5 * sharpness * height / sqrt(1.0 + (sharpness * sharpness - 1.0) * height * height);
 }
 
+// Where the sky's diffuse light on a surface comes from: about `n`, less gtao.slang's gtao_visible_way of what is hidden.
+float3 bent_normal(float3 n, float3 way)
+{
+    // The whole sky's light comes in by 2/3 of the normal.
+    float3 left = n * (2.0 / 3.0) - way;
+    // Light comes from over the surface, whatever the image's noise says.
+    left += n * max(0.05 - dot(left, n), 0.0);
+    return normalize(left);
+}
+
 // The sky's light on a surface before its material: from all around, from where it mirrors, and what its lobe keeps.
 struct SkyLight
 {
@@ -108,10 +118,10 @@ float3 sky_ambient<M : IAmbientMaps>(M maps, bool baked, float sky_yaw, float3 g
         sky_all_seen());
 }
 
-// sky_ambient of a surface and what lies on it, each layer under the share of the sky its own normal sees.
-float3 layered_ambient<M : IAmbientMaps, V : ISkyVisibility>(M maps, bool baked, float sky_yaw, float3 ground, V volume,
-    SkyVisibilityGrid grid, float3 position, float3 n, float3 v, float3 albedo, float metallic, float roughness,
-    float4 reflectance, float2 energy, SurfaceLayers layers)
+// sky_light on a surface at `position`, as far as the volume lets it through, the diffuse light about `bent`.
+SkyLight surface_sky<M : IAmbientMaps, V : ISkyVisibility>(M maps, bool baked, float sky_yaw, float3 ground, V volume,
+    SkyVisibilityGrid grid, float3 position, float3 n, float3 v, float roughness, float2 energy, SurfaceLayers layers,
+    float3 bent)
 {
     SkySeen seen = sky_seen(volume, grid, position, n, v, roughness);
     float3 mirror = n;
@@ -120,18 +130,39 @@ float3 layered_ambient<M : IAmbientMaps, V : ISkyVisibility>(M maps, bool baked,
         mirror = stretched_mirror_normal(n, v, layers.stretch, roughness, layers.anisotropy);
         seen.mirror = sky_seen(volume, grid, position, mirror, v, roughness).mirror;
     }
-    SkyLight sky = sky_light(maps, baked, sky_yaw, ground, n, reflect(-v, mirror), dot(n, v), roughness, energy, seen);
+    float3 r = reflect(-v, mirror);
+    SkyLight sky = sky_light(maps, baked, sky_yaw, ground, bent, r, dot(n, v), roughness, energy, seen);
     // The baked table knows the round lobe alone.
     if (layers.anisotropy > 0.0)
         sky.energy = energy;
-    float3 below = ambient_split_sum(sky.irradiance, sky.reflection, albedo, metallic, reflectance, sky.energy);
+    return sky;
+}
+
+// sky_ambient of a surface and what lies on it, its diffuse light looked up about `bent`.
+float3 layered_ambient<M : IAmbientMaps, V : ISkyVisibility>(M maps, bool baked, float sky_yaw, float3 ground, V volume,
+    SkyVisibilityGrid grid, float3 position, float3 n, float3 v, float3 albedo, float metallic, float roughness,
+    float4 reflectance, float2 energy, SurfaceLayers layers, float3 bent)
+{
+    SkyLight sky = surface_sky(maps, baked, sky_yaw, ground, volume, grid, position, n, v, roughness, energy, layers, bent);
+    // What goes through scatters none of it; the modes add what lies behind.
+    float3 below = ambient_split_sum(sky.irradiance, sky.reflection, albedo * (1.0 - layers.transmission), metallic, reflectance,
+        sky.energy);
     // The fibres' lobe is wide, so they take the light from all around.
     if (has_sheen(layers))
         below = below * sheen_transmission(layers) + sheen_albedo(layers) * sky.irradiance;
     if (layers.coat <= 0.0)
         return below;
-    seen = sky_seen(volume, grid, position, layers.coat_normal, v, layers.coat_roughness);
+    SkySeen seen = sky_seen(volume, grid, position, layers.coat_normal, v, layers.coat_roughness);
     float3 coat = sky_ambient(maps, baked, sky_yaw, ground, layers.coat_normal, v, float3(0.0), 0.0, layers.coat_roughness,
         PLAIN_DIELECTRIC, layers.coat_energy, seen);
     return below * coat_transmission(layers) + coat * layers.coat;
+}
+
+// The same about the normal itself.
+float3 layered_ambient<M : IAmbientMaps, V : ISkyVisibility>(M maps, bool baked, float sky_yaw, float3 ground, V volume,
+    SkyVisibilityGrid grid, float3 position, float3 n, float3 v, float3 albedo, float metallic, float roughness,
+    float4 reflectance, float2 energy, SurfaceLayers layers)
+{
+    return layered_ambient(maps, baked, sky_yaw, ground, volume, grid, position, n, v, albedo, metallic, roughness,
+        reflectance, energy, layers, n);
 }

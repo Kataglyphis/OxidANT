@@ -18,7 +18,9 @@ import sky_model;
 import sky_view;
 import sky_visibility;
 import surface_lighting;
+import thin_film;
 import trace_constants;
+import transmission;
 import volumetric_clouds;
 
 // render::tracer::modes::KERNEL_GROUP_SIZE: each kernel's workgroup is this square of pixels.
@@ -136,6 +138,8 @@ TracedSurface shade_hit(TraceRay ray, TraceHit hit, RayCone cone)
     o.coverage = int(m.flags & ALPHA_MODE_MASK) == ALPHA_BLEND ? saturate(m.base_color.a * base.a * s.color.a) : 1.0;
     o.unlit = (m.flags & MATERIAL_UNLIT) != 0u;
     o.layers = material_layers(m.lobes, m.sheen, s.normal, s.tangent, s.front_face);
+    lay_glass(o.layers, m.glass, m.absorption, o.roughness, s.front_face);
+    lay_film(o.layers, m.film);
     o.emitter_density = 0.0;
     return o;
 }
@@ -246,7 +250,7 @@ struct TracerScene : ITracedScene
     bool visible(TracedSurface s, float3 l, float distance, uint blends)
     {
         TraceRay ray;
-        ray.origin = s.position + s.face_normal * TRACE_SURFACE_OFFSET;
+        ray.origin = ray_start(s, l);
         ray.tmin = TRACE_TMIN;
         ray.direction = l;
         ray.tmax = min(distance, TRACE_TMAX);

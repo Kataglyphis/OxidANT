@@ -91,7 +91,13 @@ void bvh_walk_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(nudge(ray.direction.x));
     outputs.put(inv);
     outputs.put(box_entry(box, ray.origin, inv, ray.tmin, ray.tmax));
-    outputs.put(intersect_triangle(ray.origin, ray.direction, p0, p1, p2));
+    LevelRay level = level_ray(ray.origin, ray.direction);
+    outputs.put(longest_axis(ray.direction));
+    outputs.put(axis_last(ray.direction, level.axis));
+    outputs.put(level.slant);
+    outputs.put(seen_corner(level, p0));
+    outputs.put(edge_side(p1.xy, p2.xy));
+    outputs.put(intersect_triangle(level, p0, p1, p2));
     outputs.put(trace_closer(t, instance, triangle, best) ? 1u : 0u);
     TraceHit miss = trace_miss(ray.tmax);
     outputs.put(miss.t);

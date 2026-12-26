@@ -71,6 +71,12 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
 
 ## P3 — ideas, chores and blocked work
 
+- [ ] **Screen-space reflections reach further than the deferred path's plain surfaces** (L, ★★). Left out so far: the
+      forward path, whose prepass keeps no normals and no materials, and surfaces with a coat, a sheen or stretched
+      highlights, which mirror the sky alone. A mirror in a mirror strays further from the path tracer than the sky does
+      in one of two views (`tests/sky_visibility.rs`), so the switch stays off by default. Done when both mirror the
+      picture and the path tracer comparison covers them.
+
 - [ ] **A GPU round proves the hub's package checks** (S). `verify-gpu-packages.sh`, `profile-gpu-packages.sh` and the
       detector parity check prove, open and start the packages with ANTfrastructure's `verify-gpu-packages.sh` and
       `gpu_package_*`. Their suites use stand-in packages; on real ones they run only in the
@@ -105,6 +111,13 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       main, G-buffer, masked-shadow and mirrored pipelines in both layouts; (d) streaming swapping one array slot
       per step instead of rebuilding each user's group 0 (`rebind_primitives`); (e) a GPU test that the two paths
       render identical frames. Guard: `tests/texture_streaming.rs`.
+
+- [ ] **Glass: what the extensions ask and no mode draws yet** (M, ★). `KHR_materials_transmission`, `_volume` and
+      `_iridescence` are drawn since 2026-12-25 ([shaders.md](docs/shaders.md)). Open: (1) their textures, with the other
+      layers' (more bindings than the material has). (2) In raster, other glass and blended surfaces behind glass: one
+      more copy of the picture for each layer. (3) Coloured shadows: glass casts a whole one in every mode, as BLEND does
+      by the owner's choice, so this one is the owner's too. (4) A body inside a body: the path takes the last skin it
+      crossed for the medium it is in.
 
 - [ ] **Persist a pipeline cache in the native viewer, if it pays** (S, ★). Plan X16. Measure a cold against a warm
       start on Vulkan first (RX 9070 XT, lavapipe): drivers keep their own shader caches, and naga's parse and SPIR-V

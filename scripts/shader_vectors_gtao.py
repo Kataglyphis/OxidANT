@@ -1,5 +1,6 @@
 """gtao's cases and evaluation for generate-shader-vectors.py."""
 import math
+from collections.abc import Callable
 from dataclasses import replace
 
 import shader_model as sm
@@ -25,7 +26,11 @@ REBUILT = (1e-4, 1e-4)
 
 def two_walls(near: sm.Real, edge: int, x: int, y: int) -> tuple[sm.Real, sm.Real]:
     """gtao_test.slang's TwoWalls: a wall at `near`, and from column `edge` on one twice as far away."""
-    return sm.real(float((3 * x + 5 * y) & 7) / 8.0), near if x < edge else near * 0.5
+    return shade(x, y), near if x < edge else near * 0.5
+
+
+def shade(x: int, y: int) -> sm.Real:
+    return sm.real(float((3 * x + 5 * y) & 7) / 8.0)
 
 
 def floor_side(i: Values, distance: sm.Real) -> sm.Vec:
@@ -54,6 +59,14 @@ def evaluate_gtao(i: Values) -> dict[str, list[float]]:
     second = [sg.step(*walked) for walked in zip(first, sides, nexts, strict=True)]
     texel, pixel, size = ([int(c) for c in i[name]] for name in ("texel", "pixel", "size"))
     near = sg.nearness(one(i, "depth"), one(i, "infinity"))
+    side = sg.walk_side(lambda d: floor_side(i, d), normal, one(i, "reach"), one(i, "shift"))
+
+    def upsample(values: Callable[[sm.Real], sm.Vec], open_value: sm.Vec) -> sm.Vec:
+        def held(x: int, y: int) -> tuple[sm.Vec, sm.Real]:
+            value, surface = two_walls(one(i, "expected"), word(i, "edge"), x, y)
+            return values(value), surface
+
+        return sg.upsample(held, pixel, [c // 2 for c in size], near, open_value)
     center = one(i, "center")
 
     def lined(x: int, y: int) -> sm.Real:
@@ -88,13 +101,18 @@ def evaluate_gtao(i: Values) -> dict[str, list[float]]:
         "gtao_step.first_unders": flat(first[0].unders),
         "gtao_end": flat(sg.end(met[0], sides[0]), sg.end(first[1], sides[1])),
         "gtao_jumps": [int(sg.jumps(w, n)) for w, n in zip(first, nexts, strict=True)],
-        "gtao_side": flat(sg.side(lambda d: floor_side(i, d), normal, one(i, "reach"), one(i, "shift"))),
+        "gtao_side": flat(sg.end(side, normal)),
         "gtao_noise": flat(sg.noise(*pixel)),
         "gtao_blur_weight": flat(sg.blur_weight(*texel)),
         "gtao_nearness": flat(near),
         "gtao_same_surface": flat(sg.same_surface(near, one(i, "expected"))),
-        "gtao_upsample": flat(sg.upsample(
-            lambda x, y: two_walls(one(i, "expected"), word(i, "edge"), x, y), pixel, [c // 2 for c in size], near)),
+        "gtao_upsample": flat(upsample(sm.Vec, sm.Vec(1.0))),
+        "gtao_visible_way": flat(*(sg.visible_way(n, h) for n, h in zip(sides, raised, strict=True))),
+        "gtao_step.second_open": flat(*(w.open for w in second)),
+        "gtao_step.second_way": flat(*(w.way for w in second)),
+        "gtao_end_way": flat(sg.end_way(met[0], sides[0]), sg.end_way(first[1], sides[1])),
+        "gtao_walked.way": flat(sg.end_way(side, normal)),
+        "gtao_upsample_values": flat(upsample(lambda s: sm.Vec(s, -s, s * s), sm.Vec(0.0, 0.5, 0.0))),
     }
 
 
@@ -240,6 +258,9 @@ MODULES = [
         out("gtao_side", 1, CHAINED),
         out("gtao_noise", 2, SMOOTH), out("gtao_blur_weight", 1, SMOOTH), out("gtao_nearness", 1, (1e-7, 1e-5)),
         out("gtao_same_surface", 1, (1e-3, 1e-3)), out("gtao_upsample", 1, (1e-3, 1e-3)),
+        out("gtao_visible_way", 4, CHAINED), out("gtao_step.second_open", 2, CHAINED), out("gtao_step.second_way", 4, CHAINED),
+        out("gtao_end_way", 4, CHAINED), out("gtao_walked.way", 2, CHAINED),
+        out("gtao_upsample_values", 3, (1e-3, 1e-3)),
     ], evaluate_gtao, gtao_cases(), {
         "full", "fading", "out of reach", "under the surface", "raised", "straight up", "the mean of two shares",
         "a share of its own", "the same surface", "another surface", "no neighbour in the surface's plane", "a plane",

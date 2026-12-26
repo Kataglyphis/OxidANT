@@ -37,6 +37,7 @@ import shader_vectors_path
 import shader_vectors_pose
 import shader_vectors_post
 import shader_vectors_ray_cone
+import shader_vectors_screen_reflection
 import shader_vectors_shadow
 import shader_vectors_sheen
 import shader_vectors_sky_table
@@ -45,8 +46,10 @@ import shader_vectors_sky_visibility
 import shader_vectors_specular_aa
 import shader_vectors_sun
 import shader_vectors_temporal
+import shader_vectors_thin_film
 import shader_vectors_tiles
 import shader_vectors_traced_occlusion
+import shader_vectors_transmission
 from shader_vector_format import (
     CHAINED,
     SMOOTH,
@@ -280,6 +283,7 @@ def evaluate_ambient(i: Values) -> dict[str, list[float]]:
             (sm.vec3(i["seen_diffuse"]), sm.vec3(i["seen_mirror"])))),
         "share_below_horizon": [sl.lobe_below_horizon(i["n"][1], i["roughness"][0])],
         "layered_ambient": flat(shader_vectors_layers.ambient_layers(i, s)),
+        **shader_vectors_layers.bent_light(i, s),
     }
 
 
@@ -517,6 +521,7 @@ def ambient_cases() -> list[tuple[str, Values]]:
         "reflection": [0.5, 0.6, 0.7], "baked": [0], "sky_yaw": [0.0], "ground": [0.0, 0.0, 0.0],
         "seen_diffuse": [0.6, 0.1, 0.25], "seen_mirror": [0.3, 0.05, 0.4], "volume": [0.5, 0.1, -0.2, 0.15],
         "lobes": [0.0, 0.0, 0.0, 0.0], "sheen": [0.0, 0.0, 0.0, 0.5], "vertex_normal": [0.0, 1.0, 0.0], "tangent": [1.0, 0.0, 0.0, 1.0],
+        "way": [0.1, 0.25, -0.05],
     }
     gold, lit = [1.0, 0.766, 0.336], [0.4, 0.35, 0.3]
     rows: list[tuple[str, Values]] = [
@@ -553,6 +558,7 @@ def ambient_cases() -> list[tuple[str, Values]]:
             "baked": [1], "n": unit(0.8, 0.45, 0.4), "v": unit(0.6, 0.5, 0.5), "albedo": gold, "metallic": [1.0],
             "f0": gold, "roughness": [0.5], "ground": lit}),
         *shader_vectors_layers.ambient_cases(lit),
+        *shader_vectors_layers.bent_cases(),
         ("a lobe a little below the horizon, where the fit is worst", {
             "baked": [1], "n": unit(0.8, -0.6, 0.0), "v": unit(0.9, -0.3, 0.3), "roughness": [0.45], "ground": lit}),
     ]
@@ -653,14 +659,18 @@ MODULES = [
     ], evaluate_camera_ray, camera_ray_cases()),
     Module("ambient", ports(
         "n:3 v:3 albedo:3 metallic roughness f0:3 f90 energy:2 irradiance:3 reflection:3 baked/u32 sky_yaw "
-        "ground:3 seen_diffuse:3 seen_mirror:3 volume:4 lobes:4 sheen:4 vertex_normal:3 tangent:4"), [
+        "ground:3 seen_diffuse:3 seen_mirror:3 volume:4 lobes:4 sheen:4 vertex_normal:3 tangent:4 "
+        "way:3"), [
         out("ambient_split_sum", 3, SMOOTH), out("analytic_ambient", 3, CHAINED), out("sky_ambient", 3, CHAINED),
         out("sky_ambient.partly_seen", 3, CHAINED),
         # Against the integral, which the shader's fit meets to a hundredth.
         out("share_below_horizon", 1, (0.01, 0.0)), out("sky_light.irradiance", 3, CHAINED),
         out("sky_light.reflection", 3, CHAINED), out("sky_light.energy", 2, CHAINED), out("layered_ambient", 3, CHAINED),
+        out("bent_normal", 3, CHAINED), out("layered_ambient.bent", 3, CHAINED),
+        out("surface_sky.irradiance", 3, CHAINED), out("surface_sky.reflection", 3, CHAINED), out("surface_sky.energy", 2, CHAINED),
     ], evaluate_ambient, ambient_cases(), {"sky side", "ground side", "gain floor", "baked maps", "analytic sky",
-                                                "the maps' own ground", "coated", "sheen", "a stretched base"}),
+                                                "the maps' own ground", "coated", "sheen", "a stretched base",
+                                                "a way from under the surface"}),
     Module("gltf_material", ports(
         "uv:2 row0:3 row1:3 v:3 fallback:3 texel:3 scale normal:3 tangent:4 tangent_normal:3 front_face/u32 "
         "m0:3 m1:3 m2:3 factor sampled alpha_mode/i32 alpha cutoff"), [
@@ -678,10 +688,11 @@ MODULES = [
     + shader_vectors_sky_view.MODULES \
     + shader_vectors_temporal.MODULES + shader_vectors_specular_aa.MODULES + shader_vectors_contact.MODULES + shader_vectors_color_lut.MODULES \
     + shader_vectors_sky_visibility.MODULES + shader_vectors_denoise.MODULES + shader_vectors_hdr_display.MODULES \
-    + shader_vectors_sheen.MODULES + shader_vectors_anisotropy.MODULES + shader_vectors_layers.MODULES \
+    + shader_vectors_sheen.MODULES + shader_vectors_transmission.MODULES + shader_vectors_thin_film.MODULES + shader_vectors_anisotropy.MODULES + shader_vectors_layers.MODULES \
     + shader_vectors_fog.MODULES + shader_vectors_debug_view.MODULES + shader_vectors_box_cull.MODULES + [shader_vectors_lens.module(camera_ray_cases())] \
     + shader_vectors_bvh.MODULES + shader_vectors_traced_occlusion.MODULES \
-    + shader_vectors_ray_cone.MODULES + shader_vectors_blend_chance.MODULES
+    + shader_vectors_ray_cone.MODULES + shader_vectors_blend_chance.MODULES \
+    + shader_vectors_screen_reflection.MODULES
 
 
 def main() -> None:

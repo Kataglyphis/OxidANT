@@ -1,6 +1,7 @@
 import kernel_vectors;
 import layered_brdf;
 import surface_lighting;
+import transmission;
 
 // Every public layered_brdf.slang function, one thread per case of vectors/layered_brdf.json, on both renderers.
 
@@ -21,11 +22,15 @@ void layered_brdf_test_main(uint3 tid : SV_DispatchThreadID)
     float4 sheen = inputs.f32x4();
     float3 vertex_normal = inputs.f32x3();
     float4 tangent = inputs.f32x4();
-    float4 reflectance = surface_reflectance(albedo, metallic, dielectric);
+    float4 glass = inputs.f32x4();
+    float4 absorption = inputs.f32x4();
+    bool front = inputs.u32() != 0u;
     SurfaceLayers layers = material_layers(lobes, sheen, vertex_normal, tangent, true);
     SurfaceLayers coat_only = layers;
     coat_toward(coat_only, n, v);
+    lay_glass(layers, glass, absorption, roughness, front);
     float2 energy = layers_toward(layers, n, v, roughness);
+    float4 reflectance = surface_reflectance(albedo, metallic, dielectric_seen(dielectric, layers, n));
 
     VectorOutputs outputs = vector_outputs(tid.x);
     outputs.put(energy);
@@ -47,4 +52,5 @@ void layered_brdf_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(layered_sampled(n, v, l, albedo, metallic, roughness, reflectance, energy, layers));
     outputs.put(coat_only.coat_normal);
     outputs.put(coat_only.coat_energy);
+    outputs.put(layered_view_through(albedo, metallic, reflectance, energy, layers));
 }

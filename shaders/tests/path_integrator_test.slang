@@ -6,7 +6,9 @@ import path_estimator;
 import path_integrator;
 import punctual_light;
 import surface_lighting;
+import thin_film;
 import trace_constants;
+import transmission;
 
 // Every public path_integrator.slang function, one thread per case of vectors/path_integrator.json; both renderers' runners check it.
 
@@ -216,6 +218,10 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     float4 sheen = inputs.f32x4();
     float3 vertex_normal = inputs.f32x3();
     scene.floor.layers = material_layers(lobes, sheen, vertex_normal, inputs.f32x4(), true);
+    float4 glass = inputs.f32x4();
+    float4 absorption = inputs.f32x4();
+    lay_glass(scene.floor.layers, glass, absorption, scene.floor.roughness, true);
+    lay_film(scene.floor.layers, inputs.f32x4());
     s.layers = scene.floor.layers;
     scene.air.air = inputs.f32x4();
     scene.air.sky = inputs.f32x4();
@@ -236,6 +242,7 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     scene.lamp = inputs.f32x3();
     SurfaceLayers layers = s.layers;
     float2 energy = layers_toward(layers, s.normal, v, s.roughness);
+    film_toward(layers, surface_reflectance(s.albedo, s.metallic, s.dielectric), s.normal, v);
     s.layers = layers;
 
     VectorOutputs outputs = vector_outputs(tid.x);
@@ -243,6 +250,7 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(float4(none.position.x + none.normal.y + none.face_normal.z, none.albedo.x + none.emissive.y, none.roughness + none.metallic + none.occlusion, float(none.unlit)));
     LightSample unlit = unlit_sample();
     outputs.put(hit_reflectance(s));
+    outputs.put(ray_start(s, camera.direction));
     outputs.put(float4(unlit.radiance, unlit.distance));
     outputs.put(unlit.l);
     LightSample sun = sun_sample(s, v, energy, scene.sun_l, scene.sun_rad);
@@ -257,6 +265,8 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(punctual.radiance);
     outputs.put(punctual.l);
     outputs.put(punctual.distance);
+    outputs.put(body_left_of(punctual, s, absorption.rgb));
+    outputs.put(body_left_of(sun, s, absorption.rgb));
     outputs.put(shadowed(scene, s, sun));
     outputs.put(shadowed(scene, s, punctual));
     PathRng picked_rng = rng;
@@ -280,15 +290,15 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     TracedSegment arrived = camera;
     arrived.direction = -v;
     PathRng event_rng = rng;
-    outputs.put(next_event(scene, s, true, true, arrived, energy, float3(1.0), clear, event_rng));
+    outputs.put(next_event(scene, s, true, true, arrived, energy, float3(1.0), absorption.rgb, clear, event_rng));
     outputs.put(event_rng.dimension);
     PathRng both_rng = rng;
-    outputs.put(next_event(scene, s, true, true, arrived, energy, float3(0.5, 0.25, 0.125), misty, both_rng));
+    outputs.put(next_event(scene, s, true, true, arrived, energy, float3(0.5, 0.25, 0.125), absorption.rgb, misty, both_rng));
     PathRng fog_only_rng = rng;
-    outputs.put(next_event(scene, s, false, true, arrived, energy, float3(1.0), misty, fog_only_rng));
+    outputs.put(next_event(scene, s, false, true, arrived, energy, float3(1.0), absorption.rgb, misty, fog_only_rng));
     outputs.put(fog_only_rng.dimension);
     PathRng last_rng = rng;
-    outputs.put(next_event(scene, s, true, false, arrived, energy, float3(1.0), clear, last_rng));
+    outputs.put(next_event(scene, s, true, false, arrived, energy, float3(1.0), absorption.rgb, clear, last_rng));
     outputs.put(last_rng.dimension);
     PathRng table_rng = rng;
     LightSample sky = sky_light_sample(scene, s, v, energy, table_rng);

@@ -67,7 +67,8 @@ RULES = [
     ("common/scene_depth.slang", r"\b\w*[dD]epth\w*\s*(?:[<>]=?|[!=]=)\s*[01]\.0\b",
      "a comparison with a plane's literal depth"),
     ("common/sky_visibility.slang", defines("sky_all_seen|sky_mean_height|sky_shares|sky_seen"), "the sky's shares"),
-    ("common/ambient.slang", defines("ambient_split_sum|analytic_ambient|sky_light|sky_ambient|layered_ambient|share_below_horizon"),
+    ("common/ambient.slang", defines("ambient_split_sum|analytic_ambient|sky_light|sky_ambient|layered_ambient|share_below_horizon|"
+                                     "bent_normal|surface_sky"),
      "an ambient term"),
     ("common/limits.slang", declares(r"CASCADE_COUNT|CASCADE_FADE_PERCENT|MAX_PCF_RADIUS"), "a cascade or PCF limit"),
     ("common/limits.slang", declares(r"\w*TILE_SIZE|MAX_LIGHTS_PER_TILE|MAX_PUNCTUAL_LIGHTS"), "a light tile or light count limit"),
@@ -108,9 +109,17 @@ RULES = [
     ("common/sheen.slang", defines("sheen_(?:distribution|hiding|lobe|energy)"), "a cloth's sheen"),
     ("common/anisotropy.slang", defines(
         "stretched_(?:alpha|frame|distribution|roughness|masking|normal|pdf|energy|brdf|mirror_normal)"), "a stretched highlight"),
-    ("common/layered_brdf.slang", defines(r"base_brdf|layered_(?:brdf|direct|sampled)|layers_(?:toward|face)|coat_toward|(?:coat|sheen)_(?:albedo|transmission)"),
+    ("common/transmission.slang", defines("lay_glass|glass_toward|goes_through|medium_along|dielectric_seen|narrow_mirror_density|body_left|behind_level"
+                                          "|through_(?:share|density)"), "light through a surface"),
+    ("common/glass_view.slang", defines("behind_at|seen_through_glass"), "the picture behind glass"),
+    ("common/glass_rays.slang", defines("looks_through|glass_draw|toward_eye|behind_glass"), "a traced ray's way through glass"),
+    ("common/glass_rays.slang", declares("GLASS_RAYS"), "the rays of frosted glass"),
+    ("common/thin_film.slang", defines("lay_film|film_(?:colour|mirrors|toward)|filmed|reflectance_toward"), "a thin film's function"),
+    ("common/thin_film.slang", declares("FILM_(?:RED|GREEN|BLUE|BRIGHTEST_BASE)"), "a thin film's constant"),
+    ("common/transmission.slang", declares(r"CLEAR_(?:DENSITY|ALPHA)"), "a clear glass constant"),
+    ("common/layered_brdf.slang", defines(r"base_brdf|layered_(?:brdf|direct|sampled|view_through)|layers_(?:toward|face)|coat_toward|(?:coat|sheen)_(?:albedo|transmission)"),
      "a layered surface's BRDF"),
-    ("common/layered_bounce.slang", defines("layered_(?:bounce|towards|pdf|chances)|base_pdf|(?:base|mirrored|scattered|even)_direction"),
+    ("common/layered_bounce.slang", defines("layered_(?:bounce|towards|pdf|chances)|base_pdf|through_chance|(?:base|mirrored|scattered|even|through)_direction"),
      "a layered surface's bounce"),
     ("common/surface_lighting.slang", r"\bstruct\s+SurfacePoint\b", "the surface point"),
     ("common/surface_lighting.slang", r"\bfloat[34]\(\s*0\.04\b", "a dielectric f0"),
@@ -140,7 +149,7 @@ RULES = [
     ("common/path_integrator.slang", defines(
         "trace_path|next_event|path_miss|(?:no_)?path_fog|furnace_surface|sun_sample|sun_light_sample"
         "|drawn_sun_direction|punctual_sample"
-        "|picked_punctual_sample|sky_light_sample|shadowed"),
+        "|picked_punctual_sample|sky_light_sample|shadowed|ray_start"),
      "a path tracer step"),
     ("common/path_integrator.slang", r"\bstruct\s+(?:TracedSurface|TracedSegment|LightSample|PathFog|PathDepth)\b",
      "the path tracer's surface, segment, light, fog or depth record"),
@@ -150,6 +159,8 @@ RULES = [
     ("common/box_cull.slang", declares(r"PLANE_TOLERANCE|HI_Z_\w+"), "a culling tolerance"),
     ("common/box_cull.slang", defines(r"box_known|box_outside_plane|hi_z_\w+"), "a box's culling test"),
     ("common/box_cull.slang", r"\bstruct\s+HiZFootprint\b", "a box's footprint in the depth pyramid"),
+    ("common/screen_reflection.slang", declares(r"SSR_\w+"), "a reflection's threshold"),
+    ("common/screen_reflection.slang", defines(r"ssr_\w+"), "a reflection's walk over the picture"),
     ("common/traced_occlusion.slang", declares(r"OCCLUSION_\w+"), "a traced occlusion constant"),
     ("common/traced_occlusion.slang", defines(r"occlusion_(?:noisy|sample|(?:un)?pack(?:_share)?|found|kept|joined)"), "a rule of the traced occlusion"),
     ("common/traced_occlusion.slang", r"\bstruct\s+OcclusionFrame\b", "the traced occlusion's frame"),

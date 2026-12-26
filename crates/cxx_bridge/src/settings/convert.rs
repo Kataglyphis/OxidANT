@@ -7,7 +7,7 @@ use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::fxaa_mode::FxaaMode;
 use kataglyphis_render_core::hdr_display::HdrSettings;
 use kataglyphis_render_core::layout_settings::LayoutSettings;
-use kataglyphis_render_core::picture_settings::{PictureSettings, Tonemapper};
+use kataglyphis_render_core::picture_settings::{PictureSettings, ReflectionSettings, Tonemapper};
 use kataglyphis_render_core::preferences::{DrawSettings, Preferences, SkySettings, VERSION};
 use kataglyphis_render_core::raster_path::RasterPath;
 use kataglyphis_render_core::render_scale::RenderScale;
@@ -196,6 +196,11 @@ fn bridged_picture(picture: PictureSettings) -> ffi::PictureSettings {
         color_table_strength: picture.color_table_strength,
         ssao_strength: picture.ssao_strength,
         ssao_radius: picture.ssao_radius,
+        bent_normals: picture.bent_normals,
+        reflections: ffi::ReflectionSettings {
+            enabled: picture.reflections.enabled,
+            roughness: picture.reflections.roughness,
+        },
     }
 }
 
@@ -215,6 +220,11 @@ fn core_picture(picture: ffi::PictureSettings) -> PictureSettings {
         color_table_strength: picture.color_table_strength,
         ssao_strength: picture.ssao_strength,
         ssao_radius: picture.ssao_radius,
+        bent_normals: picture.bent_normals,
+        reflections: ReflectionSettings {
+            enabled: picture.reflections.enabled,
+            roughness: picture.reflections.roughness,
+        },
     }
 }
 

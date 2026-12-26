@@ -61,6 +61,7 @@ void ambient_test_main(uint3 tid : SV_DispatchThreadID)
     float4 sheen = inputs.f32x4();
     float3 vertex_normal = inputs.f32x3();
     float4 tangent = inputs.f32x4();
+    float3 way = inputs.f32x3();
     EchoMaps maps;
     // A cube of ten units about the origin, in cells of half a unit.
     SkyVisibilityGrid grid;
@@ -85,4 +86,13 @@ void ambient_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(light.energy);
     outputs.put(layered_ambient(maps, baked, sky_yaw, ground, volume, grid, float3(1.0, 0.5, -2.0), n, v, albedo, metallic,
         roughness, reflectance, toward, layers));
+    float3 bent = bent_normal(n, way);
+    outputs.put(bent);
+    outputs.put(layered_ambient(maps, baked, sky_yaw, ground, volume, grid, float3(1.0, 0.5, -2.0), n, v, albedo, metallic,
+        roughness, reflectance, toward, layers, bent));
+    SkyLight lit = surface_sky(maps, baked, sky_yaw, ground, volume, grid, float3(1.0, 0.5, -2.0), n, v, roughness, toward,
+        layers, bent);
+    outputs.put(lit.irradiance);
+    outputs.put(lit.reflection);
+    outputs.put(lit.energy);
 }

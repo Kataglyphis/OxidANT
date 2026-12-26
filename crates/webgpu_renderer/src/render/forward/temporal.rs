@@ -12,6 +12,7 @@ use super::{ForwardRenderer, RasterPath, SkyVisibilityGrid, TracedShares};
 use crate::context::GpuContext;
 use crate::render::clouds::{CloudParams, CloudSettings};
 use crate::render::gpu_timing::TimedPass;
+use crate::render::reflections::ReflectionSettings;
 use crate::render::shadow_settings::ShadowSettings;
 use crate::render::tracer::{RenderMode, TraceSettings};
 
@@ -30,8 +31,9 @@ struct Drawn {
     /// A fingerprint of the punctual lights.
     lights: u64,
     shadows: ShadowSettings,
-    /// SSAO's strength and radius.
-    occlusion: (f32, f32),
+    reflections: Option<ReflectionSettings>,
+    /// SSAO's strength and radius, and whether it bends normals.
+    occlusion: (f32, f32, bool),
     traced_shares: TracedShares,
     /// `None` without clouds; the parameters move with the wind.
     clouds: Option<(CloudSettings, CloudParams)>,
@@ -154,7 +156,8 @@ impl ForwardRenderer {
             sky: (self.sky.generation(), self.sky_mode() as u32),
             lights: self.lights.fingerprint(),
             shadows: self.shadows,
-            occlusion: (self.ssao_strength, self.ssao_radius),
+            reflections: self.frame_reflections(),
+            occlusion: (self.ssao_strength, self.ssao_radius, self.bent_normals),
             traced_shares: self.traced_shares(),
             clouds: clouds
                 .enabled
@@ -205,7 +208,7 @@ mod tests {
         crate::load_gltf(&path).expect("moving_parts.gltf must load")
     }
 
-    const EDITS: [Edit; 24] = [
+    const EDITS: [Edit; 27] = [
         ("the raster path", |r, _| {
             r.raster_path = RasterPath::Deferred;
         }),
@@ -231,6 +234,11 @@ mod tests {
         ("the levels of detail", |r, _| r.lod_enabled = true),
         ("SSAO's strength", |r, _| r.ssao_strength = 0.2),
         ("SSAO's radius", |r, _| r.ssao_radius = 1.5),
+        ("the bent normals", |r, _| r.bent_normals = !r.bent_normals),
+        ("the reflections", |r, _| r.reflections.enabled = true),
+        ("how rough a mirror is", |r, _| {
+            r.reflections.roughness = 0.7
+        }),
         ("the clouds", |r, _| r.clouds.enabled = true),
         ("the wind", |r, _| r.cloud_time_seconds = 90.0),
         ("the clouds' march", |r, _| r.clouds.march_steps = 7),

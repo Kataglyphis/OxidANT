@@ -213,18 +213,29 @@ impl ForwardRenderer {
         );
     }
 
-    /// Opaque geometry, the sky and blended geometry in one render pass, resolved into `hdr_view`.
+    /// Opaque geometry, the sky and blended geometry in one render pass, resolved into `hdr_view`; a frame with glass ends it
+    /// after the sky, takes the picture so far, and draws the glass and the blended geometry over it in a second one.
     pub(super) fn encode_forward_pass(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         view: &FrameView,
     ) {
-        let mut pass = self.begin_forward_pass(encoder);
+        let glass = self.targets.get(Resource::SceneBehind).is_some();
+        let count = if glass { 2 } else { 1 };
+        let mut pass = self.begin_forward_pass(encoder, 0, count);
         // Per-frame groups 1-3; rebound after the sky, whose own layout invalidates them.
         self.bind_frame_groups(&mut pass);
         self.draw_opaque(&mut pass, view, self.wire_faces(self.main.sets()));
         if !self.debug_view.is_on() {
             self.sky.draw(&mut pass);
+        }
+        if glass {
+            drop(pass);
+            self.encode_depth_resolve(encoder);
+            self.encode_scene_behind(encoder);
+            pass = self.begin_forward_pass(encoder, 1, count);
+            self.bind_frame_groups(&mut pass);
+            self.draw_glass(&mut pass, view, self.main.sets());
         }
         self.draw_blended(&mut pass, view, self.main.sets());
         self.draw_wireframe(&mut pass, view, MSAA_SAMPLE_COUNT);
@@ -257,18 +268,30 @@ impl ForwardRenderer {
         self.draw_opaque(&mut pass, view, self.main.prepass_sets());
     }
 
+    /// Render pass `sub` of the forward pass's `count`; the later one goes on where the first one stopped.
     fn begin_forward_pass<'e>(
         &self,
         encoder: &'e mut wgpu::CommandEncoder,
+        sub: usize,
+        count: usize,
     ) -> wgpu::RenderPass<'e> {
+        let last = sub + 1 == count;
+        let (color, depth) = if sub == 0 {
+            (
+                wgpu::LoadOp::Clear(self.background()),
+                wgpu::LoadOp::Clear(FAR_DEPTH),
+            )
+        } else {
+            (wgpu::LoadOp::Load, wgpu::LoadOp::Load)
+        };
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("forward_pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: self.targets.view(Resource::HdrMsaa),
                 resolve_target: Some(self.targets.view(Resource::HdrColor)),
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(self.background()),
-                    store: if self.targets.keeps_samples {
+                    load: color,
+                    store: if self.targets.keeps_samples || !last {
                         wgpu::StoreOp::Store
                     } else {
                         wgpu::StoreOp::Discard
@@ -279,7 +302,7 @@ impl ForwardRenderer {
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                 view: self.targets.view(Resource::DepthMsaa),
                 depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(FAR_DEPTH),
+                    load: depth,
                     // Not Discard: the depth resolve is a later, separate pass that reads this.
                     store: wgpu::StoreOp::Store,
                 }),
@@ -288,7 +311,7 @@ impl ForwardRenderer {
             timestamp_writes: self
                 .gpu_timing
                 .scope(TimedPass::Forward)
-                .render_writes(0, 1),
+                .render_writes(sub, count),
             occlusion_query_set: None,
             multiview_mask: None,
         })
@@ -314,6 +337,12 @@ impl ForwardRenderer {
         self.frustum_culling && !view.frustum.intersects_aabb(prim.aabb_min, prim.aabb_max)
     }
 
+    /// Whether `prim` is drawn after the opaque ones, so that no depth, G-buffer or occlusion holds it; a debug view shows glass
+    /// as the opaque surface it is on.
+    pub(super) fn comes_late(&self, prim: &GpuPrimitive) -> bool {
+        prim.alpha_blend || (prim.is_glass() && !self.debug_view.is_on())
+    }
+
     /// Opaque primitives in upload order; the draw cull zeroed the instances of those occlusion culled.
     pub(super) fn draw_opaque(
         &self,
@@ -322,7 +351,21 @@ impl ForwardRenderer {
         sets: WindingSets<'_>,
     ) {
         for (i, prim) in self.primitives.iter().enumerate() {
-            if !prim.alpha_blend && !self.frustum_culls(prim, view) {
+            if !self.comes_late(prim) && !self.frustum_culls(prim, view) {
+                self.draw_primitive(pass, sets, i, view);
+            }
+        }
+    }
+
+    /// The transmissive primitives over the picture behind them; they write depth, so of two the nearer one shows.
+    pub(super) fn draw_glass(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        view: &FrameView,
+        sets: WindingSets<'_>,
+    ) {
+        for (i, prim) in self.primitives.iter().enumerate() {
+            if prim.is_glass() && !self.frustum_culls(prim, view) {
                 self.draw_primitive(pass, sets, i, view);
             }
         }

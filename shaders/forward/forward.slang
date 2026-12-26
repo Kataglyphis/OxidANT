@@ -3,8 +3,11 @@ import fullscreen;
 import gbuffer;
 import gltf_material;
 import scene_depth;
+import screen_reflection;
 import skin_stream;
 import specular_aa;
+import thin_film;
+import transmission;
 import vertex_pose;
 
 // Rust/WebGPU forward PBR pass and its deferred twin: the checked-in forward.wgsl is generated from this file.
@@ -30,6 +33,9 @@ struct PrimUniforms
     float4 dielectric; // surface_reflectance's third input
     float4 lobes; // material_layers' first row, and its second
     float4 sheen;
+    float4 glass; // transmission.slang's lay_glass's first row, and its second
+    float4 absorption;
+    float4 film; // thin_film.slang's lay_film's row
 };
 
 // The primitive's glTF alphaMode.
@@ -127,9 +133,13 @@ float4x4 shadow_view_proj()
 struct DeferredUniforms
 {
     float4x4 inv_view_proj;
+    float4 reflections; // x: the roughness up to which a surface mirrors the picture
 };
 [vk::binding(18, 0)] ConstantBuffer<DeferredUniforms> deferredParams;
 [vk::binding(19, 0)] Texture2D<float4> gbufferDielectric;
+// fs_reflections has no shadow map, but reflection_levels.slang's nearest depths, from level 1 on, and the lit picture.
+[vk::binding(21, 0)] Texture2D<float> nearestDepths;
+[vk::binding(22, 0)] Texture2D<float4> litLevels;
 // Beside jointMatrices, past the deferred pass's bindings.
 [vk::binding(20, 0)] StructuredBuffer<SkinVertex> skinVertices;
 
@@ -185,6 +195,8 @@ struct VsOut
     float4 lightSpacePos : TEXCOORD2;
     float4 worldTangent : TEXCOORD3;
     float3 worldPosition : TEXCOORD4;
+    // KHR_materials_volume's, in the world's units.
+    float thickness : TEXCOORD5;
     float4 vertexColor : TEXCOORD6;
     float2 uv1 : TEXCOORD7;
 };
@@ -211,6 +223,7 @@ VsOut vs_main(VsIn In, uint vertex : SV_VertexID)
     o.uv = In.uv;
     o.lightSpacePos = mul(frame.light_space, worldPos);
     o.worldPosition = worldPos.xyz;
+    o.thickness = prim.glass.z * pow(abs(determinant((float3x3)model)), 1.0 / 3.0);
     o.vertexColor = In.color;
     o.uv1 = In.uv1;
     return o;
@@ -322,8 +335,12 @@ MaterialSample sample_material(VsOut In, bool isFrontFace)
     bool front = shows_front(isFrontFace, prim.material_flags.w > 0.5, nGeom, v);
     float3 n = apply_normal_map(nGeom, In.worldTangent, nTs, front);
     m.surface.n = n;
+    float roughness = m.surface.roughness;
     m.surface.roughness = roughness_over_pixel(m.surface.roughness, ddx(n), ddy(n));
     m.surface.layers = material_layers(prim.lobes, prim.sheen, nGeom, In.worldTangent, front);
+    // The file's roughness: light that goes through a wall is not turned with its normals over the pixel.
+    lay_glass(m.surface.layers, float4(prim.glass.xy, In.thickness, 0.0), prim.absorption, roughness, front);
+    lay_film(m.surface.layers, prim.film);
     float3 coatNormal = m.surface.layers.coat_normal;
     m.surface.layers.coat_roughness =
         roughness_over_pixel(m.surface.layers.coat_roughness, ddx(coatNormal), ddy(coatNormal));
@@ -343,9 +360,14 @@ float4 fs_main(VsOut In, bool isFrontFace : SV_IsFrontFace) : SV_Target
         return float4(frame_debug_color(s), m.alpha > 0.0 ? 1.0 : 0.0);
     }
     float3 color = m.surface.albedo;
+    bool transmissive = !unlit && m.surface.layers.transmission > 0.0;
+    float2 energy = float2(0.0);
     if (!unlit)
-        color = shade_surface(m.surface, In.svPosition, prim_alpha_mode() == ALPHA_BLEND);
-    return float4(through_fog(color, m.surface.position), m.alpha);
+        color = shade_surface(m.surface, In.svPosition, transmissive || prim_alpha_mode() == ALPHA_BLEND, energy);
+    color = through_fog(color, m.surface.position);
+    if (transmissive)
+        color += light_through(m.surface, energy, In.svPosition);
+    return float4(color, m.alpha);
 }
 
 // SSAO's depth on the forward path, drawn before the forward pass shades: the opaque and MASK fragments fs_main keeps.
@@ -411,7 +433,69 @@ float4 fs_deferred_lighting(FullscreenVsOut In) : SV_Target
     {
         t.roughnessEmissive = gbufferMaterial.Load(texel);
         t.dielectric = gbufferDielectric.Load(texel);
-        color = shade_surface(gbuffer_unpack(t, position), float4(In.svPosition.xy, depth, 1.0), false);
+        SurfacePoint surface = gbuffer_unpack(t, position);
+        float2 energy;
+        color = shade_surface(surface, float4(In.svPosition.xy, depth, 1.0), false, energy);
     }
     return float4(through_fog(color, position), 1.0);
+}
+
+struct PictureDepths : ISsrDepths
+{
+    float nearest(int2 texel, int level)
+    {
+        if (level == 0) return gbufferDepth.Load(int3(texel, 0));
+        return nearestDepths.Load(int3(texel, level - 1));
+    }
+};
+
+float3 world_at(float2 pixel, float depth, float2 size)
+{
+    float4 world = mul(deferredParams.inv_view_proj, float4(fullscreen_uv_to_ndc(pixel / size), depth, 1.0));
+    return world.xyz / world.w;
+}
+
+// The lit picture where a surface mirrors it: what the ray meets there takes the place of the sky's reflection.
+[shader("fragment")]
+float4 fs_reflections(FullscreenVsOut In) : SV_Target
+{
+    int3 texel = int3(int2(In.svPosition.xy), 0);
+    float depth = gbufferDepth.Load(texel);
+    GBufferTexels t;
+    t.normalMetallic = gbufferNormal.Load(texel);
+    t.roughnessEmissive = gbufferMaterial.Load(texel);
+    float share = ssr_roughness_share(t.roughnessEmissive.r, deferredParams.reflections.x);
+    if (depth <= FAR_DEPTH || gbuffer_unlit(t.normalMetallic) || share <= 0.0) discard;
+    t.albedoOcclusion = gbufferAlbedo.Load(texel);
+    t.dielectric = gbufferDielectric.Load(texel);
+    uint width, height, levels;
+    gbufferDepth.GetDimensions(width, height);
+    int2 pixels = int2(int(width), int(height));
+    float2 size = float2(pixels);
+    SurfacePoint s = gbuffer_unpack(t, world_at(In.svPosition.xy, depth, size));
+    float3 v = normalize(frame.camera_position.xyz - s.position);
+    float3 r = reflect(-v, s.n);
+
+    nearestDepths.GetDimensions(0u, width, height, levels);
+    PictureDepths depths;
+    SsrRay ray = ssr_ray(mul(frame.view_proj, float4(s.position, 1.0)), mul(frame.view_proj, float4(r, 0.0)), pixels);
+    float4 plane = ssr_plane(deferredParams.inv_view_proj, s.position, s.n);
+    SsrHit hit = ssr_march(depths, pixels, int(levels) + 1, ray, plane, frame.ambient_occlusion.y, SSR_STEPS);
+    if (hit.share <= 0.0) discard;
+    int2 met = clamp(int2(floor(hit.place.xy)), int2(0, 0), pixels - 1);
+    float3 facing = gbufferNormal.Load(int3(met, 0)).xyz;
+    share *= hit.share * ssr_hit_share(hit.place.xy / size, dot(facing, -r));
+    if (share <= 0.0) discard;
+
+    float3 position = world_at(hit.place.xy, hit.place.z, size);
+    float pixel = distance(world_at(hit.place.xy + float2(0.0, 1.0), hit.place.z, size), position);
+    float level = ssr_level(s.roughness, distance(position, s.position), pixel);
+    // Its alpha is the share of the lobe's width that the picture shows a surface in; the sky keeps the rest.
+    float4 seen = litLevels.SampleLevel(iblSampler, hit.place.xy / size, level);
+    MirroredSky sky = mirrored_sky(s, v, float4(In.svPosition.xy, depth, 1.0));
+    float3 gained = share * s.occlusion * seen.rgb * sky.albedo;
+    float3 lost = share * seen.a * sky.light;
+    float3 lit = litLevels.Load(texel).rgb;
+    // Both through the same fog, whose own light the difference drops.
+    return float4(max(lit + through_fog(gained, s.position) - through_fog(lost, s.position), float3(0.0)), 1.0);
 }

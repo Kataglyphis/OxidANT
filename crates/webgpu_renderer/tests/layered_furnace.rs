@@ -1,4 +1,4 @@
-//! A coat, a sheen and a stretched metal in a uniform sky (`shaders/tests/layered_furnace.slang`): the bounces and a sky
+//! A coat, a sheen, a stretched metal and glass in a uniform sky (`shaders/tests/layered_furnace.slang`): the bounces and a sky
 //! table together bring what the bounces alone do, because `layered_towards` knows how densely `layered_bounce` draws.
 
 use glam::{Vec3, Vec4};
@@ -19,6 +19,7 @@ struct Surface {
     view: Vec4,
     lobes: Vec4,
     sheen: Vec4,
+    glass: Vec4,
 }
 
 /// A white surface with `lobes` and `sheen` whose normal map bends its normal to `normal`, seen from `view`.
@@ -29,6 +30,17 @@ fn white(metallic: f32, roughness: f32, lobes: [f32; 4], sheen: [f32; 4]) -> Sur
         view: Vec3::new(0.5, 0.7, 0.2).normalize().extend(1.0),
         lobes: lobes.into(),
         sheen: sheen.into(),
+        glass: Vec4::new(0.0, 1.5, 0.0, 1.0),
+    }
+}
+
+/// `surface` letting the share `transmission` of its light through: as a wall, or as a body seen from outside or inside.
+fn glass(transmission: f32, body: Option<bool>, surface: Surface) -> Surface {
+    let thickness = f32::from(u8::from(body.is_some()));
+    let outside = f32::from(u8::from(body != Some(false)));
+    Surface {
+        glass: Vec4::new(transmission, 1.5, thickness, outside),
+        ..surface
     }
 }
 
@@ -169,12 +181,41 @@ fn surfaces() -> Vec<(&'static str, bool, Surface)> {
     ]
 }
 
+/// Frosted glass of every kind; of what goes through, as of what comes back, nothing is lost.
+fn frosted() -> Vec<(&'static str, bool, Surface)> {
+    let bare = |roughness| white(0.0, roughness, [0.0, 0.2, 0.0, 0.0], [0.0, 0.0, 0.0, 0.5]);
+    let layered = white(0.0, 0.5, [0.7, 0.4, 0.0, 0.0], [0.5, 0.5, 0.5, 0.6]);
+    let aside = Vec3::new(0.9, 0.35, 0.1);
+    let steep = Vec3::new(0.2, 0.9, 0.1);
+    vec![
+        ("a pane", true, glass(1.0, None, bare(0.5))),
+        ("half a pane", true, glass(0.5, None, bare(0.8))),
+        (
+            "a pane from the side",
+            true,
+            seen_from(aside, glass(1.0, None, bare(0.5))),
+        ),
+        ("a layered pane", true, glass(1.0, None, layered)),
+        ("a body", true, glass(1.0, Some(true), bare(0.7))),
+        (
+            "a body from inside",
+            true,
+            seen_from(steep, glass(1.0, Some(false), bare(0.7))),
+        ),
+        (
+            "a body from inside, past total reflection",
+            true,
+            glass(1.0, Some(false), bare(0.7)),
+        ),
+    ]
+}
+
 #[test]
 fn the_sky_table_and_the_bounces_share_a_furnace_whatever_lies_on_the_surface() {
     let Some(gpu) = GpuContext::headless_or_skip() else {
         return;
     };
-    let named = surfaces();
+    let named = [surfaces(), frosted()].concat();
     let rows: Vec<Surface> = named.iter().map(|(_, _, surface)| *surface).collect();
     let mut off = Vec::new();
     // Where the lobes mirror the views, and low over the surface, where a sheen shines.
@@ -193,6 +234,42 @@ fn the_sky_table_and_the_bounces_share_a_furnace_whatever_lies_on_the_surface() 
             if (both - bounces).abs() > 0.003 || (density - leave).abs() > 0.003 || lost {
                 off.push(line);
             }
+        }
+    }
+    assert!(off.is_empty(), "{off:#?}");
+}
+
+/// No table's sample finds clear glass's one way through, so its bounces bring that light whole, and count for no density.
+#[test]
+fn clear_glass_returns_the_furnace_whole() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let clear = |lobes| white(0.0, 0.045, lobes, [0.0, 0.0, 0.0, 0.5]);
+    let bare = clear([0.0, 0.2, 0.0, 0.0]);
+    let named = [
+        ("a pane", glass(1.0, None, bare)),
+        ("half a pane", glass(0.5, None, bare)),
+        (
+            "a coated pane",
+            glass(1.0, None, clear([1.0, 0.4, 0.0, 0.0])),
+        ),
+        ("a body", glass(1.0, Some(true), bare)),
+        ("a body from inside", {
+            let inside = glass(1.0, Some(false), bare);
+            seen_from(Vec3::new(0.2, 0.9, 0.1), inside)
+        }),
+        ("past total reflection", glass(1.0, Some(false), bare)),
+    ];
+    let rows: Vec<Surface> = named.iter().map(|(_, surface)| *surface).collect();
+    let cells = table_towards(Vec3::new(-0.6, 0.6, -0.2));
+    let mut off = Vec::new();
+    for ((name, _), means) in named.iter().zip(furnace(&gpu, &rows, &cells)) {
+        let [bounces, both, ..] = means;
+        let line = format!("clear, {name}: {bounces:.4} by bounces, {both:.4} with the table");
+        eprintln!("{line}");
+        if (both - 1.0).abs() > 0.01 || (both - bounces).abs() > 0.003 {
+            off.push(line);
         }
     }
     assert!(off.is_empty(), "{off:#?}");

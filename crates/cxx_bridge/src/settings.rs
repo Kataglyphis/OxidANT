@@ -93,6 +93,13 @@ pub mod ffi {
         Agx,
     }
 
+    /// How smooth surfaces mirror the picture, `kataglyphis_render_core::picture_settings::ReflectionSettings`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct ReflectionSettings {
+        enabled: bool,
+        roughness: f32,
+    }
+
     /// The POST section, `kataglyphis_render_core::picture_settings::PictureSettings` field for field.
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     struct PictureSettings {
@@ -105,6 +112,8 @@ pub mod ffi {
         color_table_strength: f32,
         ssao_strength: f32,
         ssao_radius: f32,
+        bent_normals: bool,
+        reflections: ReflectionSettings,
     }
 
     /// The HDR rows, in nits; `hdr_display` has their ranges and what a display shows of them.
@@ -331,6 +340,7 @@ pub mod ffi {
         color_table_strength: FloatRange,
         ssao_strength: FloatRange,
         ssao_radius: FloatRange,
+        reflection_roughness: FloatRange,
     }
 
     /// The PATH TRACING controls' ranges.
@@ -564,6 +574,7 @@ fn picture_ranges() -> ffi::PictureRanges {
         color_table_strength: floats(picture_settings::COLOR_TABLE_RANGE),
         ssao_strength: floats(picture_settings::SSAO_STRENGTH_RANGE),
         ssao_radius: floats(picture_settings::SSAO_RADIUS_RANGE),
+        reflection_roughness: floats(picture_settings::REFLECTION_ROUGHNESS_RANGE),
     }
 }
 
@@ -726,6 +737,7 @@ mod tests {
             color_table_strength: range(0.0, 1.0),
             ssao_strength: range(0.0, 1.0),
             ssao_radius: range(0.1, 5.0),
+            reflection_roughness: range(0.05, 1.0),
         };
         assert_eq!(ranges.picture, picture);
         let trace = ffi::TraceRanges {
@@ -819,6 +831,11 @@ mod tests {
         settings.skybox = false;
         settings.sky_visibility = false;
         settings.picture.tonemapper = ffi::Tonemapper::Agx;
+        settings.picture.bent_normals = true;
+        settings.picture.reflections = ffi::ReflectionSettings {
+            enabled: true,
+            roughness: 0.75,
+        };
         settings.hdr.peak = 800.0;
         settings.drawing.raster_path = ffi::RasterPath::Deferred;
         settings.drawing.fxaa = ffi::FxaaMode::Off;

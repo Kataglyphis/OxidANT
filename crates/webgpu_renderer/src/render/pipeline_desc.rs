@@ -16,6 +16,27 @@ pub fn create_fullscreen_pipeline(
     device: &wgpu::Device,
     desc: FullscreenPipeline<'_>,
 ) -> wgpu::RenderPipeline {
+    fullscreen_pipeline(device, desc, 1)
+}
+
+/// The same for a fragment entry that writes two targets, both of `desc`'s format and blend.
+pub fn create_two_target_pipeline(
+    device: &wgpu::Device,
+    desc: FullscreenPipeline<'_>,
+) -> wgpu::RenderPipeline {
+    fullscreen_pipeline(device, desc, 2)
+}
+
+fn fullscreen_pipeline(
+    device: &wgpu::Device,
+    desc: FullscreenPipeline<'_>,
+    targets: usize,
+) -> wgpu::RenderPipeline {
+    let target = wgpu::ColorTargetState {
+        format: desc.format,
+        blend: desc.blend,
+        write_mask: wgpu::ColorWrites::ALL,
+    };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(desc.label),
         layout: Some(desc.layout),
@@ -28,11 +49,7 @@ pub fn create_fullscreen_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: desc.module,
             entry_point: Some(desc.fs_entry),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: desc.format,
-                blend: desc.blend,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &vec![Some(target); targets],
             compilation_options: Default::default(),
         }),
         primitive: wgpu::PrimitiveState::default(),

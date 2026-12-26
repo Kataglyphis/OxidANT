@@ -665,6 +665,8 @@ fn passes_in(
         }
         // The matrix with every feature on is the one that picks the traced shadows.
         (RenderMode::Raster, TimedPass::TracedOcclusion) => deferred_raster && temporal_and_fog,
+        // Off here, as by default.
+        (_, TimedPass::Reflections) => false,
         (RenderMode::Raster, TimedPass::Forward) => path == RasterPath::Forward,
         (RenderMode::Raster, pass) => !pass.is_traced(),
         (_, TimedPass::RayTrace) => mode == RenderMode::RayTraced,

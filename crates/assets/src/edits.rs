@@ -64,6 +64,8 @@ pub struct MaterialFactors {
     pub emissive: [f32; 3],
     /// [`CpuMaterial::dielectric`].
     pub dielectric: [f32; 4],
+    /// The index light that goes through bends by.
+    pub ior: f32,
     pub layers: MaterialLayers,
 }
 
@@ -187,6 +189,21 @@ impl MaterialValues {
         up_from(self.normal_scale, 2.0)
     }
 
+    /// The thicknesses an editor offers for a material whose file has these values.
+    pub fn thickness_range(&self) -> RangeInclusive<f32> {
+        up_from(self.layers.thickness, 1.0)
+    }
+
+    /// The attenuation distances an editor offers for a material whose file has these values.
+    pub fn attenuation_distance_range(&self) -> RangeInclusive<f32> {
+        up_from(self.layers.attenuation_distance, 1.0)
+    }
+
+    /// A film's nanometres an editor offers for a material whose file has these values.
+    pub fn iridescence_thickness_range(&self) -> RangeInclusive<f32> {
+        up_from(self.layers.iridescence_thickness, 1000.0)
+    }
+
     /// The values within their limits, for a material whose file has `file`.
     fn held(&self, file: &Self) -> Self {
         let unit = |value, file| held(value, file, &UNIT_RANGE);
@@ -220,6 +237,25 @@ impl MaterialValues {
                     of_file.anisotropy_rotation,
                     &ROTATION_RANGE,
                 ),
+                transmission: unit(layers.transmission, of_file.transmission),
+                thickness: held(layers.thickness, of_file.thickness, &file.thickness_range()),
+                attenuation_color: held_all(
+                    layers.attenuation_color,
+                    of_file.attenuation_color,
+                    &UNIT_RANGE,
+                ),
+                attenuation_distance: held(
+                    layers.attenuation_distance,
+                    of_file.attenuation_distance,
+                    &file.attenuation_distance_range(),
+                ),
+                iridescence: unit(layers.iridescence, of_file.iridescence),
+                iridescence_ior: held(layers.iridescence_ior, of_file.iridescence_ior, &IOR_RANGE),
+                iridescence_thickness: held(
+                    layers.iridescence_thickness,
+                    of_file.iridescence_thickness,
+                    &file.iridescence_thickness_range(),
+                ),
             },
         }
     }
@@ -236,6 +272,7 @@ impl MaterialFactors {
             normal_scale: material.normal_scale,
             emissive: material.emissive_factor,
             dielectric: material.dielectric,
+            ior: material.specular.ior,
             layers: material.layers,
         }
     }
@@ -282,6 +319,19 @@ impl EditableMaterial {
         self.file.layers.anisotropy > 0.0
     }
 
+    pub fn has_transmission(&self) -> bool {
+        self.file.layers.transmission > 0.0
+    }
+
+    /// Only light that goes through a body has a way in it to lose some on.
+    pub fn has_volume(&self) -> bool {
+        self.has_transmission() && self.file.layers.thickness > 0.0
+    }
+
+    pub fn has_iridescence(&self) -> bool {
+        self.file.layers.iridescence > 0.0
+    }
+
     /// What a renderer draws `values` with; what the file worked out itself stays bit for bit where nothing changed it.
     pub fn factors(&self, values: &MaterialValues) -> MaterialFactors {
         let (file, known) = (&self.file, &self.factors);
@@ -304,6 +354,7 @@ impl EditableMaterial {
             } else {
                 dielectric_reflectance(values.ior, values.specular, self.specular_color)
             },
+            ior: values.ior,
             layers: values.layers,
         }
     }
@@ -456,7 +507,11 @@ fn identity(material: &CpuMaterial) -> Vec<usize> {
         .chain(transforms.into_iter().flatten().flatten())
         .copied()
         .chain(layers.lobes())
-        .chain(layers.sheen());
+        .chain(layers.sheen())
+        .chain([layers.transmission, layers.thickness])
+        .chain(layers.attenuation_color)
+        .chain([layers.attenuation_distance])
+        .chain(layers.film());
     let mut identity: Vec<usize> = floats.map(|value| value.to_bits() as usize).collect();
     identity.extend([
         mode,

@@ -60,6 +60,30 @@ also may not convert between uv and NDC by hand. `render::tonemap`'s `aces_tonem
 nodes and corners lie. It also says whether a triangle's alpha lets the ray through. The tracer here and the C++ engine's
 compute fallback both use it. So the visiting order, the triangle test and the rule for ties exist once.
 
+The triangle test is watertight (Woop, Benthin and Wald, 2013). It moves the corners to where the ray runs along z through
+the origin, then asks on which side of each edge the ray passes. A corner gets the same bits in every triangle that has
+it. `edge_side` always starts from the lower of an edge's two ends, so two neighbours do the same arithmetic and get
+opposite signs. That holds whether or not a compiler fuses `a * b - c * d`, as long as it treats the inlined copies alike.
+A ray right on an edge counts to one side, as if it stood a hair beside it. So a closed surface is met once: never by
+none of its triangles, and not by two, which glass would show as a line.
+
+Other tests measured on llvmpipe, with 200000 rays at the seams of a fine sheet:
+
+| Test | Through the seam | Both triangles | Furthest hit past the outline |
+| --- | --- | --- | --- |
+| Möller-Trumbore, before | 23050 | 70313 | 6.7e-7 |
+| with a tolerance of 1e-5 | 244 | 174586 | 8.2e-7 |
+| with one scaled by the triangle | 0 | 200000 | 1.2e-5 |
+| Woop's, each triangle in its own order | 0 | 14302 | 3.6e-7 |
+| the same, fused | 1254 | 13022 | 3.6e-7 |
+| `intersect_triangle` | 0 | 0 | 3.6e-7 |
+| the same, fused | 0 | 0 | 3.6e-7 |
+
+A whole walk costs what it did: 85 to 91 ms for 300000 rays with each test. The walk works out the ray's part of the test
+once a level (`level_ray`). A box's margin, `TRACE_EXIT_SCALE`, must cover the rounding of the triangle test too, or the walk skips the box of the one
+triangle that catches the ray. Without a margin 24536 of 200000 rays slip through a flat sheet, whose boxes meet in the
+seams. The bound is 9 half ulps, so the margin went from 6 to 16. No ray was found that needed more than 6.
+
 `shaders/common/vertex_pose.slang` is how both renderers pose a vertex. `blend_joints` weighs its four joints'
 matrices. `is_weighted` tells a vertex that no joint holds, which its primitive's own matrix moves. `posed_normal`
 and `posed_tangent` bring its frame along, the handedness included. `shows_front` tells the side of a triangle, by its
@@ -368,6 +392,31 @@ no neighbour in its plane, and one that passes between the half-size texels has 
 the eye, since the slope to the wall behind would tilt it until it hid most of its sky, and the second keeps its light.
 `crates/webgpu_renderer/tests/ambient_occlusion.rs` holds it to cast rays.
 
+For bent normals the same walk also says where the light it finds hidden would have come from. `gtao_visible_way` is
+`gtao_visible` with each part of the light times its direction. `GtaoWalk.way` adds it up as `hidden` adds the light.
+`fs_ssao_bent` and `fs_blur_bent` write it to a second half-size target in view space. `ambient.slang`'s `bent_normal` takes
+it off the whole sky's mean direction. The diffuse light is then looked up about what is left, on both raster paths, and
+SSAO's factor scales it as before. The mirrored light keeps the plain factor. Two cones, about the open and the hidden way,
+followed cast rays far better there. But they strayed further from the path tracer on polished steel, because what stands
+before a mirror is not black. Without bent normals the second target is not allocated, nor while rays find the
+occlusion: their share says how much is hidden and not where.
+
+`shaders/common/screen_reflection.slang` lets a surface mirror the picture itself, on the deferred path
+(`ForwardRenderer::reflections`, off by default). `reflection_levels.slang` first halves the depths level by level and
+keeps the nearest of each four. `box_cull.slang`'s pyramid keeps the farthest instead. A box is hidden behind the farthest
+depth, but a ray may pass only before the nearest. `ssr_ray` projects the mirrored ray, a straight line in pixels and in
+depth. `ssr_march` walks it in 96 steps at most, over the largest texels it passes before. It ends at the pixel whose
+surface it meets. The depth holds only the front of a thing, so each is taken to be 3 % of its distance thick. A ray
+behind more than that goes on. `ssr_rise` keeps a mirror from meeting itself.
+
+What the ray meets is looked up in this frame's lit picture. The sky, the blended geometry and the layered materials are
+not in it yet. Its levels blur as the lobe widens with the distance (`ssr_level`). `fs_reflections` takes the sky's
+reflection out of the pixel, as `mirrored_sky` puts it in. It adds the picture's by the same factors, so no light counts
+twice. The hit's share does both. It falls to nothing over the last tenth of the picture before an edge, and over the last
+quarter of the roughness limit. It also falls where the met side turns away from the mirror. Where the share is 0 the
+pixel stays the sky's. A surface under layers mirrors the sky alone. So does everything on the forward path, whose prepass
+keeps no normals and no materials.
+
 `shaders/common/path_integrator.slang` is both path tracers: `trace_path<S : ITracedScene>` walks a path
 over the renderer's scene (its closest hit, its shadow rays, its drawn sky and bounce sky, its sun,
 punctual lights and furnace), with `next_event`, `sun_sample` and `punctual_sample` shared with the
@@ -509,10 +558,44 @@ for a fitted energy, so `stretched_energy` takes 32 samples of the lobe at each 
 1 % on average and 3.5 % at worst. The sky's reflection is looked up once, about the bent normal the extension proposes. So
 in the ambient term a stretched highlight is a shifted one, not a band. The path tracer draws the band.
 
-A path-traced bounce picks one lobe by its share of the light: the coat's, the base's GGX, the cosine lobe or the
-sheen's, at least one in ten each. The sheen's samples spread evenly over the hemisphere, because its light sits at the
+Transmission (`KHR_materials_transmission`) and volume (`KHR_materials_volume`) let light through; `transmission.slang` has
+their rules. The share `transmission` of the light that a diffuse surface would scatter goes through instead, tinted by the
+base colour at each crossing. A metal lets nothing through. Without a volume the surface is a thin wall: it bends nothing,
+and its lobe is the mirrored one folded to the far side. With a thickness it is the skin of a body. Light bends there by the
+index, and the body absorbs it by its way inside (Beer and Lambert). From inside, the angle outside decides what is mirrored,
+and past the critical angle all is. A body's lobe is narrower than a wall's, by how much less a microfacet turns light it bends
+than light it mirrors. At the least roughness the glass is clear: a bounce goes straight on, and no light source finds that way.
+The path tracer follows all of this. A light or a lamp inside the body is drawn from its skin and loses what the body absorbs on
+the way, as a bounce to it does. Radiance is not scaled by the index inside a body, which cancels out on the way back out.
+
+The ray tracer sends a ray on through up to eight glass or blended surfaces, and eight rays through a frosted one. The
+file's alpha wins over its transmission on a BLEND material, which draws as it always did. It mirrors the sky on
+glass, as it does on all else, and the scene only past total reflection inside a body. Raster draws glass after everything
+opaque and the sky. It takes that picture with its depth, halves it level by level (`scene_behind.slang`), and draws the glass
+over it. A pixel of glass reads the picture where its bent ray leaves the body, at the level as wide as its lobe is at the
+distance of what lies there. The lobe has long tails, and a level has none. An edge behind strongly frosted
+glass is 0.04 off the path tracer's in the mean of its row. The ray tracer's eight rays dither over 8 x 8 pixels instead. So raster shows only the opaque scene of the same picture behind glass: neither other glass nor
+blended surfaces, nothing from beyond the picture's edge and nothing the glass's far side would mirror. Screen-space reflections come before the glass,
+so it is in none and has none. Traced occlusion takes glass for solid, as it takes a blended surface. The body's far side is taken for
+one more surface like the near one, at the thickness from the material. Glass leaves no depth in any mode, so the clouds, the
+ambient occlusion, the culling and the temporal mean see what lies behind it. The Sun and the lights cast its whole shadow,
+as they do a blended surface's. A frame without glass takes no copy, and a debug view shows glass as the surface it is on.
+Both renderers share the reading of the picture (`glass_view.slang`) and the ray tracer's way through a surface
+(`glass_rays.slang`).
+
+Iridescence (`KHR_materials_iridescence`) is a film as thin as light is long, on the base and below the coat. `thin_film.slang`
+adds the waves its two faces mirror, for the colour of a white light (Belcour and Barla 2017). The result is a reflectance
+like any other: the one head on whose Schlick curve goes through the film's value at the view's angle. So every lobe, the
+sky's split sum and the light left for the base take the film without a rule of their own. Inside a glass body the angle outside
+decides, as for the glass itself. Two things differ from the extension's sample code. White light stays white where the waves
+do not differ, which the sample tints red. And a film of the air's index changes nothing. Against a sum over the
+wavelengths, 900 films over dielectrics are 0.004 off in the median and 0.04 at worst. Over metals it is 0.01 and 0.18, the
+latter near the rim.
+
+A path-traced bounce picks one lobe by its share of the light: the coat's, the base's GGX, the cosine lobe, the
+sheen's or the transmitted one, at least one in ten each. The sheen's samples spread evenly over the hemisphere, because its light sits at the
 rim, where a cosine lobe has few. `layered_towards` gives the light and the density for any direction, and the density
-counts all four lobes. So the sky table's directions and the bounces' share the sky off a layered surface as they do off
+counts all five lobes. So the sky table's directions and the bounces' share the sky off a layered surface as they do off
 a plain one. A lobe never draws a half vector behind its own normal. Under a normal map the coat's normal is not the
 base's, so the density leaves those out for each. The denoiser filters the light alone, so it divides the
 picture by what a surface returns: `layered_albedo`, the layers' own share included.
@@ -593,7 +676,7 @@ once per case of `tests/vectors/<module>.json`: `brdf`, `noise`, `path_estimator
 `aces`, `fullscreen`, `camera_ray`, `ambient`, `gltf_material`, `cascade_visibility`, `punctual_shadow`,
 `surface_lighting`, `gbuffer`, `cloud_upsample`, `drawn_sky`, `path_integrator`, `sun_mask`, `exposure`, `bloom_filter`,
 `tonemappers`, `cloud_shadow`, `light_tiles`, `vertex_pose`, `gtao`, `soft_shadow`, `sun_disk`, `specular_aa`, `debug_view`, `contact_shadow`, `sky_view`, `sky_visibility`, `temporal`, `fog`, `color_lut`, `denoise`, `hdr_display`, `layered_brdf`, `layered_bounce`, `sheen`, `anisotropy`, `thin_lens`, `box_cull`,
-`bvh_walk`, `traced_occlusion`, `ray_cone`, `sky_table` and `emitters` today. A generic's interface is a kernel's own struct, a
+`bvh_walk`, `traced_occlusion`, `ray_cone`, `screen_reflection`, `sky_table` and `emitters` today. A generic's interface is a kernel's own struct, a
 texture-free stand-in whose result both targets share: `path_integrator`'s is a floor under a sky, some under a lamp, `cloud_shadow`'s a constant noise, `sky_table`'s and `emitters`' a formula for each cell, `bvh_walk`'s two stands of three cards, whose reference tests every triangle, and `sun_mask`'s a sky with one disk, alike at every mip. `light_tiles`'s offsets name the tile read. `hdr_safe` takes its radiance as bits, so a case can hand it NaN and
 the infinities, which JSON cannot spell; `fullscreen`'s uv differs per target, so its kernel writes
 only what both targets share: the positions, x, each mapping's round trip through its inverse, and its

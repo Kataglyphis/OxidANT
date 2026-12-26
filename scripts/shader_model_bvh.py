@@ -7,7 +7,7 @@ from shader_model import Real, Vec, below, cross, dot, real
 
 NO_HIT = 0xFFFFFFFF
 FAR = 3.0e38
-EXIT_SCALE = 1.00000036
+EXIT_SCALE = 1.000001
 
 
 @dataclass
@@ -47,26 +47,51 @@ def box_entry(lo: Vec, hi: Vec, origin: Vec, inv: Vec, tmin: Real, tmax: Real) -
     return enter
 
 
+def longest_axis(d: Vec) -> int:
+    x, y, z = (abs(c.v) for c in d.c)
+    if z >= x and z >= y:
+        return 2
+    return 0 if x >= y else 1
+
+
+def axis_last(v: Vec, axis: int) -> Vec:
+    return (v.yzx, v.zxy, v)[axis]
+
+
+def ray_slant(d: Vec, axis: int) -> Vec:
+    along = axis_last(d, axis)
+    steep = 1.0 / nudge(along.z)
+    return Vec(along.x * steep, along.y * steep, steep)
+
+
+def seen_corner(p: Vec, o: Vec, slant: Vec, axis: int) -> Vec:
+    c = axis_last(p - o, axis)
+    return Vec(c.x - slant.x * c.z, c.y - slant.y * c.z, c.z * slant.z)
+
+
+def edge_side(a: Vec, b: Vec) -> Real:
+    turned = (b.x.v, b.y.v) < (a.x.v, a.y.v)
+    first, last = (b, a) if turned else (a, b)
+    area = first.x * last.y - first.y * last.x
+    if area.v == 0.0:
+        sm.visit("on an edge")
+        area = real(1e-30)
+    else:
+        below(area, 0.0, "an edge")
+    return -area if turned else area
+
+
 def intersect_triangle(o: Vec, d: Vec, corners: Sequence[Vec]) -> Vec:
-    miss = Vec(-1.0, 0.0, 0.0)
-    e1, e2 = corners[1] - corners[0], corners[2] - corners[0]
-    p = cross(d, e2)
-    det = dot(e1, p)
-    if det.v == 0.0:
-        sm.visit("parallel ray")
-        return miss
-    inv = 1.0 / det
-    s = o - corners[0]
-    u = dot(s, p) * inv
-    if below(u, 0.0, "u's low edge") or below(1.0, u, "u's high edge"):
-        sm.visit("missed along u")
-        return miss
-    q = cross(s, e1)
-    v = dot(d, q) * inv
-    if below(v, 0.0, "v's low edge") or below(1.0, u + v, "the third edge"):
-        sm.visit("missed along v")
-        return miss
-    return Vec(dot(e2, q) * inv, u, v)
+    axis = longest_axis(d)
+    sm.visit(f"axis {axis}")
+    slant = ray_slant(d, axis)
+    a, b, c = (seen_corner(p, o, slant, axis) for p in corners)
+    w = Vec(edge_side(b, c), edge_side(c, a), edge_side(a, b))
+    if not (min(x.v for x in w.c) > 0.0 or max(x.v for x in w.c) < 0.0):
+        sm.visit("missed")
+        return Vec(-1.0, 0.0, 0.0)
+    inv = 1.0 / (w.x + w.y + w.z)
+    return Vec(dot(w, Vec(a.z, b.z, c.z)) * inv, w.y * inv, w.z * inv)
 
 
 def trace_closer(t: Real, instance: int, triangle: int, best: Hit) -> bool:

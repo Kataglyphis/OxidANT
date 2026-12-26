@@ -330,6 +330,60 @@ fn a_lamp_of_glass_sends_what_a_bounce_finds() {
     assert_one_mean("lamps of glass", &frames, 0.03);
 }
 
+/// A path that goes on through glass finds a lamp there by its next bounce, and a draw must find the same: dimmed by the
+/// body around it, once from the skin before it, and never past a skin that lies between.
+#[test]
+fn a_lamp_in_or_behind_a_glass_body_sends_what_a_bounce_finds() {
+    let glass = |roughness: f32, thickness: f32| CpuMaterial {
+        layers: MaterialLayers {
+            transmission: 1.0,
+            thickness,
+            attenuation_color: [0.9, 0.5, 0.2],
+            attenuation_distance: 0.5,
+            ..MaterialLayers::NONE
+        },
+        ..white(roughness)
+    };
+    let towards_eye = Mat4::from_rotation_y(std::f32::consts::PI);
+    let far_side = |material: CpuMaterial| {
+        let corners = [(-2.0, -2.0), (-2.0, 2.0), (2.0, 2.0), (2.0, -2.0)];
+        quad(corners.map(|(x, y)| Vec3::new(x, y, -0.6)), material)
+    };
+    let cases = [
+        ("behind a frosted pane", glass(0.6, 0.0), false, true),
+        ("behind a clear pane", glass(0.0, 0.0), false, false),
+        ("inside a frosted body", glass(0.7, 0.6), false, false),
+        ("behind a frosted body", glass(0.7, 0.6), true, false),
+    ];
+    for (name, material, closed, quieter) in cases {
+        let z = if closed { -1.0 } else { -0.4 };
+        let place = Mat4::from_translation(Vec3::new(0.2, 0.1, z)) * towards_eye;
+        let frames = |width: f32, glow: [f32; 3], count: u32| {
+            let mut others = vec![placed(lamp(width, glow), place)];
+            others.extend(closed.then(|| far_side(material.clone())));
+            let mut rig = lit_card(material.clone(), others)?;
+            // Clear glass would show the drawn sky beside the lamp.
+            rig.renderer.skybox_enabled = false;
+            rig.renderer.trace_settings.max_bounces = 5;
+            Some(with_and_without_draws(&mut rig, count))
+        };
+        let Some(wide) = frames(0.3, GLOW, 32) else {
+            return;
+        };
+        assert_one_mean(name, &wide, 0.03);
+        if !quieter {
+            continue;
+        }
+        // Wide lamps need no draws, and a body's narrow lobe shows a small one as a spot, whose edge passes for noise.
+        let Some(small) = frames(0.05, GLOW.map(|c| 36.0 * c), 4) else {
+            return;
+        };
+        let [quiet, loud] = [noise(&small[0]), noise(&small[1])];
+        eprintln!("a small lamp {name}: a pixel strays {quiet} with the draws, {loud} without");
+        assert!(quiet * 5.0 < loud, "{name}: {quiet}, {loud}");
+    }
+}
+
 /// The draws keep the shares of the file's light, so an edited lamp must not hang on them, nor one that did not glow.
 #[test]
 fn lamps_changed_in_the_editor_send_what_a_bounce_finds() {

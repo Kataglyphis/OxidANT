@@ -190,6 +190,14 @@
     },
     {
       "file": "forward/forward.slang",
+      "entry": "fs_reflections",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "forward/forward.slang",
       "entry": "vs_wire",
       "stage": "vertex",
       "targets": [
@@ -296,6 +304,70 @@
     {
       "file": "ssao/ssao.slang",
       "entry": "fs_blur",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "SSAO with bent normals in both renderers; the SPIR-V is BeschleunigerBallett's.",
+      "file": "ssao/ssao.slang",
+      "entry": "fs_ssao_bent",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "ssao/ssao.slang",
+      "entry": "fs_blur_bent",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "_comment": "The nearest depths and the blurred lit picture that both renderers' reflections march over; the SPIR-V is BeschleunigerBallett's.",
+      "file": "reflection_levels/reflection_levels.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "reflection_levels/reflection_levels.slang",
+      "entry": "fs_nearest_first",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "reflection_levels/reflection_levels.slang",
+      "entry": "fs_nearest",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "reflection_levels/reflection_levels.slang",
+      "entry": "fs_lit_first",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "reflection_levels/reflection_levels.slang",
+      "entry": "fs_lit",
       "stage": "fragment",
       "targets": [
         "wgsl",
@@ -510,6 +582,31 @@
     {
       "file": "occlusion_bbox/occlusion_bbox.slang",
       "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "_comment": "The picture behind transmissive surfaces, level by level (WGSL emit).",
+      "file": "scene_behind/scene_behind.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "scene_behind/scene_behind.slang",
+      "entry": "fs_copy",
+      "stage": "fragment",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "scene_behind/scene_behind.slang",
+      "entry": "fs_half",
       "stage": "fragment",
       "targets": [
         "wgsl"
@@ -826,6 +923,15 @@
       ]
     },
     {
+      "file": "tests/screen_reflection_test.slang",
+      "entry": "screen_reflection_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
       "file": "tests/sky_visibility_test.slang",
       "entry": "sky_visibility_test_main",
       "stage": "compute",
@@ -849,6 +955,24 @@
       "entry": "cs_layered_furnace",
       "stage": "compute",
       "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/transmission_test.slang",
+      "entry": "transmission_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tests/thin_film_test.slang",
+      "entry": "thin_film_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
         "wgsl"
       ]
     },
@@ -1095,6 +1219,14 @@
       ]
     },
     {
+      "file": "tracer/trace_debug.slang",
+      "entry": "cs_count_surfaces",
+      "stage": "compute",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
       "_comment": "Rust/WebGPU ray-traced and path-traced modes: the kernels over the tracer's scene, then the resolve into the HDR target (WGSL emit).",
       "file": "tracer/traced.slang",
       "entry": "cs_ray_trace",
@@ -1208,6 +1340,11 @@
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {
+      "src": "reflection_levels/reflection_levels.slang",
+      "out": "reflection_levels.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
       "src": "taa/taa.slang",
       "out": "taa.wgsl",
       "dst": "crates/webgpu_renderer/src/shaders"
@@ -1260,6 +1397,11 @@
     {
       "src": "fxaa/fxaa.slang",
       "out": "fxaa.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "scene_behind/scene_behind.slang",
+      "out": "scene_behind.wgsl",
       "dst": "crates/webgpu_renderer/src/shaders"
     },
     {
@@ -1433,6 +1575,11 @@
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {
+      "src": "tests/screen_reflection_test.slang",
+      "out": "screen_reflection_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
       "src": "tests/sky_visibility_test.slang",
       "out": "sky_visibility_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
@@ -1445,6 +1592,16 @@
     {
       "src": "tests/layered_furnace.slang",
       "out": "layered_furnace.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/transmission_test.slang",
+      "out": "transmission_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "tests/thin_film_test.slang",
+      "out": "thin_film_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     },
     {

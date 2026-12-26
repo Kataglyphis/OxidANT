@@ -58,11 +58,19 @@ def evaluate_bvh_walk(i: Values) -> dict[str, list[float]]:
     inv = sb.safe_inverse(ray.direction)
     best = sb.Hit(one(i, "best_t"), word(i, "best_instance"), word(i, "best_triangle"), sm.Vec(0.0, 0.0))
     hit = sb.walk_bvh(() if word(i, "empty") else TWO_STANDS, mesh(word(i, "blends")), ray)
+    axis = sb.longest_axis(ray.direction)
+    slant = sb.ray_slant(ray.direction, axis)
+    corners = [sm.vec3(i[f"p{k}"]) for k in range(3)]
     return {
         "nudge": flat(sb.nudge(ray.direction.x)),
         "safe_inverse": flat(inv),
         "box_entry": flat(sb.box_entry(sm.vec3(i["lo"]), sm.vec3(i["hi"]), ray.origin, inv, ray.tmin, ray.tmax)),
-        "intersect_triangle": flat(sb.intersect_triangle(ray.origin, ray.direction, [sm.vec3(i[f"p{k}"]) for k in range(3)])),
+        "longest_axis": [axis],
+        "axis_last": flat(sb.axis_last(ray.direction, axis)),
+        "level_ray.slant": flat(slant),
+        "seen_corner": flat(sb.seen_corner(corners[0], ray.origin, slant, axis)),
+        "edge_side": flat(sb.edge_side(corners[1].xy, corners[2].xy)),
+        "intersect_triangle": flat(sb.intersect_triangle(ray.origin, ray.direction, corners)),
         "trace_closer": [int(sb.trace_closer(one(i, "t"), word(i, "instance"), word(i, "triangle"), best))],
         "trace_miss.t": flat(ray.tmax),
         "trace_miss.instance": [sb.NO_HIT],
@@ -106,6 +114,18 @@ def bvh_walk_cases() -> list[tuple[str, Values]]:
         ("a tie in one instance goes to the lower triangle", {"best_t": [2.0], "triangle": [1]}),
         ("a box entered from inside", {"origin": [-0.4, -0.3, 0.5], "direction": [0.2, 0.1, -1.0]}),
         ("a box behind the ray", {"origin": [-0.4, -0.3, -3.0], "direction": [0.1, 0.1, -1.0]}),
+        ("a ray on two triangles' shared edge meets the one", {"origin": [0.0, 0.0, 5.0]}),
+        ("and not the other",
+         {"origin": [0.0, 0.0, 5.0], "p0": [1.0, 1.0, 0.5], "p1": [-1.0, 1.0, 0.5], "p2": [1.0, -1.0, 0.5]}),
+        ("a ray through a fan's hub meets one triangle",
+         {"p0": [-0.4, -0.3, 0.5], "p1": [0.6, -0.3, 0.5], "p2": [-0.4, 0.7, 0.5]}),
+        ("the fan's second is not it", {"p0": [-0.4, -0.3, 0.5], "p1": [-0.4, 0.7, 0.5], "p2": [-1.4, -0.3, 0.5]}),
+        ("nor its third", {"p0": [-0.4, -0.3, 0.5], "p1": [-1.4, -0.3, 0.5], "p2": [-0.4, -1.3, 0.5]}),
+        ("nor its fourth", {"p0": [-0.4, -0.3, 0.5], "p1": [-0.4, -1.3, 0.5], "p2": [0.6, -0.3, 0.5]}),
+        ("a ray along y", {"origin": [0.1, 4.0, 0.2], "direction": [0.1, -2.0, 0.05],
+                           "p0": [-1.0, 0.0, -1.0], "p1": [2.0, 0.3, -1.0], "p2": [0.0, -0.4, 2.0]}),
+        ("a ray along -x", {"origin": [6.0, 0.1, 0.2], "direction": [-3.0, 0.2, 0.1],
+                            "p0": [0.0, -1.0, -1.0], "p1": [0.5, 2.0, -1.0], "p2": [-0.5, 0.0, 2.0]}),
     ]
     draw = Draw(24)
     for k in range(8):
@@ -122,9 +142,12 @@ MODULES = [
         "origin:3 direction:3 tmin tmax empty/u32 blends/u32 lo:3 hi:3 p0:3 p1:3 p2:3 t instance/u32 triangle/u32 best_t "
         "best_instance/u32 best_triangle/u32"), [
         out("nudge", 1, EXACT), out("safe_inverse", 3, EXACT), out("box_entry", 1, SMOOTH),
-        out("intersect_triangle", 3, CHAINED), out("trace_closer", 1), out("trace_miss.t", 1, EXACT),
+        out("longest_axis", 1), out("axis_last", 3, EXACT), out("level_ray.slant", 3, SMOOTH),
+        out("seen_corner", 3, CHAINED), out("edge_side", 1, SMOOTH), out("intersect_triangle", 3, CHAINED),
+        out("trace_closer", 1), out("trace_miss.t", 1, EXACT),
         out("trace_miss.instance", 1), out("walk_bvh.t", 1, CHAINED), out("walk_bvh.instance", 1),
         out("walk_bvh.triangle", 1), out("walk_bvh.barycentrics", 2, CHAINED), out("walk_bvh.any", 1),
     ], evaluate_bvh_walk, bvh_walk_cases(), {
-        "zero component", "box missed", "parallel ray", "missed along u", "missed along v", "tie", "let through", "a back"}),
+        "zero component", "box missed", "axis 0", "axis 1", "axis 2", "on an edge", "missed", "tie", "let through",
+        "a back"}),
 ]
