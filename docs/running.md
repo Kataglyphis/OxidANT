@@ -71,7 +71,7 @@ CUDA first runs one kernel on the card. On a card the images' ONNX Runtime has n
 to the CPU in the end. An NVIDIA package defaults to `cuda`, so such a card sets `cpu` or `auto`.
 `auto` times DirectML on Windows, or CUDA and MIGraphX on Linux, against the CPU on an empty picture and takes the
 fastest. It keeps the answer in `kataglyphis/auto-device` in the user's cache directory and times again when the cards,
-the model, ONNX Runtime or the version changes. Delete the file to time again.
+the model, ONNX Runtime or the version changes. Delete the file to time again. On Android `auto` stays XNNPACK, untimed.
 
 On an AMD card under Linux the first start compiles the model, which can take ten minutes. The result stays in
 `kataglyphis/migraphx` beside that file, and later starts load it.
@@ -189,6 +189,33 @@ GPU inference notes:
 
 The overlay shows FPS, inference latency, CPU/RSS and a CPU history, and inference
 can be toggled from it.
+
+### The larger detector
+
+The packages carry DEIM-D-FINE-N, and it stays the default. DEIM-D-FINE-M finds more cats and takes fewer other
+animals for one, but needs about six times the computing time. Fetch it and name it:
+
+```bash
+scripts/linux/fetch-models.sh --detector-m   # Windows: scripts\windows\Get-Models.ps1 -DetectorM
+export KATAGLYPHIS_ONNX_MODEL="$PWD/crates/inference/models/deim_dfine_m_coco.onnx" KATAGLYPHIS_SCORE_THRESHOLD=0.5
+```
+
+The CLI and the camera GUI read `KATAGLYPHIS_ONNX_MODEL`. ObservANT also takes `model` and `score` in its settings, or
+`--model` and `--score`. Without a checkout, download `deim_dfine_m_coco.onnx` from
+[ModelANT's releases](https://github.com/Kataglyphis/ModelANT/releases). Use score 0.5 with M.
+
+Measured on the 50 labelled photos ([testing.md](testing.md)), 29 with 47 cats and 21 without:
+
+| Model | Score | Cats found | False boxes | Cat photos noticed | Photos without a cat, but an alarm |
+| --- | --- | --- | --- | --- | --- |
+| N | 0.25 | 30 | 16 | 25 | 6 |
+| N | 0.5 | 25 | 9 | 22 | 4 |
+| M | 0.25 | 38 | 12 | 29 | 1 |
+| M | 0.5 | 35 | 5 | 29 | 1 |
+
+On one thread of a Qualcomm Oryon CPU a picture takes N 144 ms and M 847 ms on ONNX Runtime, and 861 ms and 2819 ms on tract.
+ObservANT allows a picture 500 ms (`inference_fps` 2), so give M more `inference_threads` or a lower `inference_fps`.
+Fifty photos are few, and neither a Raspberry Pi nor a graphics card is measured.
 
 ### Which card a number names
 

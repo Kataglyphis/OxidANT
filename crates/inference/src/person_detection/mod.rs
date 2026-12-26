@@ -51,13 +51,6 @@ pub fn set_app_model_path(path: &str) -> Result<()> {
     set_once(&APP_MODEL, path)
 }
 
-/// The folder of [`set_app_model_path`]'s model.
-#[cfg(any(target_os = "linux", target_os = "android", windows))]
-fn app_model_dir() -> Option<std::path::PathBuf> {
-    let model = std::path::Path::new(APP_MODEL.get()?);
-    model.parent().map(std::path::Path::to_path_buf)
-}
-
 fn set_once(cell: &std::sync::OnceLock<String>, path: &str) -> Result<()> {
     if !std::path::Path::new(path).is_file() {
         bail!("the app model {path} is no file");

@@ -44,6 +44,8 @@ pub enum TimedPass {
     OcclusionCull,
     /// The frame's picture into the mean of the last ones (one render pass; only with temporal anti-aliasing on).
     Temporal,
+    /// The particles' step and sort, then their sprites (a compute and a render pass; only with an emitter).
+    Particles,
     /// Histogram clear plus build (two compute passes).
     Histogram,
     /// Histogram -> adapted exposure reduction (one compute pass).
@@ -63,7 +65,7 @@ pub enum TimedPass {
 impl TimedPass {
     /// Every pass in record order, `Main` before the scopes it spans: a raster frame's skip the traced passes, a
     /// traced frame's skip shadows to SSAO. Iteration order is the reporting order.
-    pub const ALL: [TimedPass; 22] = [
+    pub const ALL: [TimedPass; 23] = [
         TimedPass::DrawCull,
         TimedPass::ShadowCascades,
         TimedPass::PunctualShadows,
@@ -81,6 +83,7 @@ impl TimedPass {
         TimedPass::OcclusionCull,
         TimedPass::Clouds,
         TimedPass::Temporal,
+        TimedPass::Particles,
         TimedPass::Histogram,
         TimedPass::ExposureReduce,
         TimedPass::Bloom,
@@ -109,6 +112,7 @@ impl TimedPass {
             TimedPass::Reflections => "Reflections",
             TimedPass::Clouds => "Clouds",
             TimedPass::Temporal => "Temporal",
+            TimedPass::Particles => "Particles",
             TimedPass::RayTrace => "RayTrace",
             TimedPass::PathTrace => "PathTrace",
             TimedPass::Fxaa => "Fxaa",
@@ -138,6 +142,7 @@ impl TimedPass {
             TimedPass::Reflections => "  Reflections + sky",
             TimedPass::Clouds => "Clouds",
             TimedPass::Temporal => "Temporal AA",
+            TimedPass::Particles => "Particles",
             TimedPass::RayTrace => "  Ray trace + sky",
             TimedPass::PathTrace => "  Path trace",
             TimedPass::Fxaa => "FXAA",
@@ -189,6 +194,7 @@ impl TimedPass {
             TimedPass::FogVolume => 19,
             TimedPass::TracedOcclusion => 20,
             TimedPass::Reflections => 21,
+            TimedPass::Particles => 22,
         }
     }
 }

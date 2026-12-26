@@ -500,6 +500,9 @@ too. DEIM-D-FINE-N finds 30 cats with 16 false boxes on ORT and on tract, so the
 false or fewer. It misses the eight small cats of one photo, and takes foxes, a squirrel and a raccoon for
 cats. For a cat behind a pillar the label spans the pillar, as in COCO, and the model boxes only the visible part.
 
+DEIM-D-FINE-M has a budget of its own at score 0.5: 34 found or more, 6 false or fewer (measured: 35 and 5). Its two tests run
+only after `fetch-models.sh --detector-m`, never in CI ([running.md](running.md#the-larger-detector)).
+
 `manifest.json` in the set holds each photo's source, author, licence, SHA-256 and boxes. `crates/inference/tests/frames/frames.lock`
 pins AssetANT's archive `detection-frames-v1`, and `fetch-models.sh --frames` (Windows: `Get-Models.ps1 -Frames`) unpacks it
 beside the lock. The photos stay outside `resources/`, which the Windows bundle, MSIX and MSI copy whole. Without them the

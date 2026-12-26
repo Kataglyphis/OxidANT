@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use kataglyphis_render_core::lens::FAR_DEPTH;
+use kataglyphis_render_core::particles::Emitter;
 use kataglyphis_webgpu_renderer::asset::skybox::CubemapFaces;
 use kataglyphis_webgpu_renderer::render::clouds::CloudSettings;
 use kataglyphis_webgpu_renderer::render::forward::{RasterPath, SkyMode};
@@ -659,6 +660,8 @@ fn passes_in(
     let runs = |pass: &TimedPass| match (mode, pass) {
         (_, TimedPass::Temporal | TimedPass::FogVolume)
         | (RenderMode::RayTraced, TimedPass::DrawCull | TimedPass::ShadowCascades) => resolves,
+        // The run with every feature on has an emitter.
+        (_, TimedPass::Particles) => temporal_and_fog,
         (_, TimedPass::Fxaa) => !resolves && fxaa.filters(deferred_raster),
         (RenderMode::Raster, TimedPass::GBuffer | TimedPass::DeferredLighting) => {
             path == RasterPath::Deferred
@@ -729,6 +732,10 @@ fn each_path_and_mode_reports_exactly_the_passes_it_runs_with_every_feature_on()
         renderer.clouds.enabled = true;
         renderer.temporal = true;
         renderer.fog.enabled = true;
+        renderer
+            .particles
+            .emitters
+            .push(Emitter::sparks(Vec3::ZERO, 1.0));
         renderer.fxaa = FxaaMode::Always;
         renderer.shadows.cascade_count = 2;
         renderer.set_skybox(&gpu, &CubemapFaces::solid(FACES));

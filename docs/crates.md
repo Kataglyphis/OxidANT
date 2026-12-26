@@ -139,6 +139,7 @@ and live in BeschleunigerBallett.
 | `webgpu-renderer-roadmap.md` | **here**, `crates/webgpu_renderer/docs/` |
 | `webgpu-gltf-rust-plan.md` | **here**, `crates/webgpu_renderer/docs/` |
 | `tracer.md` | **here**, `crates/webgpu_renderer/docs/` |
+| `particles.md` | **here**, `crates/webgpu_renderer/docs/` |
 | `gpu-golden-testing.md` | stays in BeschleunigerBallett |
 | `model-loading.md` | stays in BeschleunigerBallett |
 | `shader-sharing.md` | stays in BeschleunigerBallett |
@@ -176,6 +177,7 @@ model goes into ModelANT first, and only the lock changes here: the Rust crate c
 `.onnx` row into `MODEL_FILE`, `scripts/linux/lib/models-lock.sh` reads it for packaging, and
 `scripts/windows/Get-ModelLockFile.ps1` and `scripts/windows/check_gpu_detector_parity.py` go through
 [the hub's readers](../third_party/ANTfrastructure/docs/data-repositories.md#names-from-the-lock).
+The larger detector has its own `crates/inference/models/detector-m.lock`, because every row of `models.lock` is packaged.
 `test-models-lock.sh` fails a second tracked file that names the model outside tests and docs.
 
 **Scenes are data too.** `resources/scenes/scenes.lock` pins AssetANT's two Colosseum archives,

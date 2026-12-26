@@ -25,6 +25,14 @@ const SHADERS: &[(&str, &str)] = &[
     ),
     ("taa", include_str!("../src/shaders/taa.wgsl")),
     ("motion", include_str!("../src/shaders/motion.wgsl")),
+    (
+        "particles_simulate",
+        include_str!("../src/shaders/particles_simulate.wgsl"),
+    ),
+    (
+        "particles_sprites",
+        include_str!("../src/shaders/particles_sprites.wgsl"),
+    ),
     ("ibl", include_str!("../src/shaders/ibl.wgsl")),
     (
         "occlusion_bbox",
@@ -418,6 +426,11 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
     ),
     ("taa", &["vs_main", "fs_main", "fs_clouds"]),
     ("motion", &["vs_main", "fs_main"]),
+    (
+        "particles_simulate",
+        &["cs_simulate", "cs_sort", "cs_sort_local"],
+    ),
+    ("particles_sprites", &["vs_main", "fs_main"]),
     (
         "ibl",
         &[

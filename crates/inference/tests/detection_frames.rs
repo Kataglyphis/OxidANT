@@ -8,14 +8,26 @@ use common::{model, CAT};
 use kataglyphis_core::detection::Detection;
 use kataglyphis_inference::person_detection::PersonDetector;
 
-/// The service's lowest useful score; both budgets are counted at it.
-const SCORE: f32 = 0.25;
 /// COCO's usual overlap for "the same object".
 const OVERLAP: f32 = 0.5;
-/// DEIM-D-FINE-N found 30 of the 47 cats on both backends (2026-12-26); one less is another CPU's rounding of a 0.29 score.
-const LEAST_FOUND: usize = 29;
-/// It drew 16 false cat boxes there, 8 of them on foxes, a dog, a squirrel and a raccoon; one more is rounding too.
-const MOST_FALSE: usize = 17;
+/// DEIM-D-FINE-N found 30 of 47 cats with 16 false boxes on both backends (2026-12-26); the slack is CPU rounding.
+const DEFAULT: Budget = Budget {
+    score: 0.25,
+    least_found: 29,
+    most_false: 17,
+};
+/// DEIM-D-FINE-M at its recommended score found 35 with 5 false boxes (2026-12-26), with the same slack.
+const LARGER: Budget = Budget {
+    score: 0.5,
+    least_found: 34,
+    most_false: 6,
+};
+
+struct Budget {
+    score: f32,
+    least_found: usize,
+    most_false: usize,
+}
 
 type Box4 = [f32; 4];
 
@@ -82,10 +94,10 @@ fn overlap(a: Box4, b: Box4) -> f32 {
 }
 
 /// Each cat box, best score first, takes the labelled cat it covers best; one that covers none is false.
-fn count(cats: &[Box4], found: &[Detection]) -> Tally {
+fn count(cats: &[Box4], found: &[Detection], score: f32) -> Tally {
     let mut boxes: Vec<_> = found
         .iter()
-        .filter(|d| d.class_id == CAT && d.score >= SCORE)
+        .filter(|d| d.class_id == CAT && d.score >= score)
         .collect();
     boxes.sort_by(|a, b| b.score.total_cmp(&a.score));
     let mut free = cats.to_vec();
@@ -110,18 +122,18 @@ fn count(cats: &[Box4], found: &[Detection]) -> Tally {
 }
 
 /// Runs one backend over the set and prints each photo's row, so a missed budget shows where.
-fn measure(backend: &str) -> Option<Tally> {
-    let (path, set) = (model()?, frame_set()?);
-    let mut detector = PersonDetector::with_backend(&path, Some(backend)).unwrap();
+fn measure(model: &str, backend: &str, score: f32) -> Option<Tally> {
+    let set = frame_set()?;
+    let mut detector = PersonDetector::with_backend(model, Some(backend)).unwrap();
     assert_eq!(detector.backend_name(), backend);
     let mut sum = Tally::default();
     for frame in frames(&set) {
         let photo = image::open(set.join(&frame.file)).unwrap().to_rgba8();
         let (w, h) = photo.dimensions();
         let found = detector
-            .infer_rgba(photo.as_raw(), w, h, SCORE, None)
+            .infer_rgba(photo.as_raw(), w, h, score, None)
             .unwrap();
-        let one = count(&frame.cats, &found);
+        let one = count(&frame.cats, &found, score);
         let scores: Vec<_> = found
             .iter()
             .filter(|d| d.class_id == CAT)
@@ -139,34 +151,60 @@ fn measure(backend: &str) -> Option<Tally> {
     Some(sum)
 }
 
+fn check(model: Option<String>, backend: &str, budget: &Budget) {
+    if let Some(sum) = model.and_then(|model| measure(&model, backend, budget.score)) {
+        budget.assert_holds(&sum);
+    }
+}
+
+/// The larger model, fetched on request alone, so its absence is never an error.
+fn larger_model() -> Option<String> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("models/deim_dfine_m_coco.onnx");
+    if !path.is_file() {
+        eprintln!("SKIP: no larger model (scripts/linux/fetch-models.sh --detector-m fetches it)");
+        return None;
+    }
+    Some(path.to_string_lossy().into_owned())
+}
+
 #[test]
 #[cfg(any(target_os = "linux", windows))]
 fn ort_stays_within_the_budget_on_the_labelled_photos() {
-    if let Some(sum) = measure("ort") {
-        assert_budget(&sum);
-    }
+    check(model(), "ort", &DEFAULT);
 }
 
 #[test]
 fn tract_stays_within_the_budget_on_the_labelled_photos() {
-    if let Some(sum) = measure("tract") {
-        assert_budget(&sum);
-    }
+    check(model(), "tract", &DEFAULT);
 }
 
-fn assert_budget(sum: &Tally) {
-    assert!(
-        sum.found >= LEAST_FOUND && sum.false_boxes <= MOST_FALSE,
-        "{sum:?}: the budget is {LEAST_FOUND} cats found or more, {MOST_FALSE} false boxes or fewer"
-    );
+#[test]
+#[cfg(any(target_os = "linux", windows))]
+fn the_larger_model_stays_within_its_budget_on_ort() {
+    check(larger_model(), "ort", &LARGER);
+}
+
+#[test]
+fn the_larger_model_stays_within_its_budget_on_tract() {
+    check(larger_model(), "tract", &LARGER);
+}
+
+impl Budget {
+    fn assert_holds(&self, sum: &Tally) {
+        let (least, most) = (self.least_found, self.most_false);
+        assert!(
+            sum.found >= least && sum.false_boxes <= most,
+            "{sum:?}: the budget is {least} cats found or more, {most} false boxes or fewer"
+        );
+    }
 }
 
 #[test]
 #[should_panic(expected = "the budget is")]
 fn a_model_that_finds_two_cats_less_is_over_the_budget() {
-    assert_budget(&Tally {
+    DEFAULT.assert_holds(&Tally {
         labelled: 47,
-        found: LEAST_FOUND - 1,
+        found: DEFAULT.least_found - 1,
         false_boxes: 0,
     });
 }
@@ -174,10 +212,10 @@ fn a_model_that_finds_two_cats_less_is_over_the_budget() {
 #[test]
 #[should_panic(expected = "the budget is")]
 fn a_model_that_sees_cats_everywhere_is_over_the_budget() {
-    assert_budget(&Tally {
+    DEFAULT.assert_holds(&Tally {
         labelled: 47,
         found: 47,
-        false_boxes: MOST_FALSE + 1,
+        false_boxes: DEFAULT.most_false + 1,
     });
 }
 
@@ -201,13 +239,16 @@ fn a_cat_counts_once_and_every_other_box_is_false() {
         found,
         false_boxes,
     };
-    assert_eq!(count(&cats, &twice), expected(1, 1));
+    assert_eq!(count(&cats, &twice, 0.25), expected(1, 1));
     // A third of the cat is not the cat.
     assert_eq!(
-        count(&cats, &[cat([200.0, 0.0, 233.0, 100.0], 0.9)]),
+        count(&cats, &[cat([200.0, 0.0, 233.0, 100.0], 0.9)], 0.25),
         expected(0, 1)
     );
     let mut dog = cat(cats[0], 0.9);
     dog.class_id = common::DOG;
-    assert_eq!(count(&cats, &[dog, cat(cats[1], 0.24)]), expected(0, 0));
+    assert_eq!(
+        count(&cats, &[dog, cat(cats[1], 0.24)], 0.25),
+        expected(0, 0)
+    );
 }

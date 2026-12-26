@@ -11,7 +11,9 @@ use crate::render::hdr_present::{HdrPresent, HDR_FORMAT};
 use crate::render::render_scale::FrameCost;
 use crate::render::texture::create_viewable_2d_texture;
 use crate::render::tracer::RenderMode;
-use crate::ui::editor::{EditorAction, EditorContext, RendererSettings, SceneStats, SceneStatus};
+use crate::ui::editor::{
+    EditorAction, EditorContext, RendererSettings, SceneStats, SceneStatus, PARTICLE_STEP_S,
+};
 
 /// Frames whose median frame time Auto reads when nothing is GPU-timed.
 const AUTO_SCALE_WINDOW: usize = 15;
@@ -206,6 +208,8 @@ impl StudioApp {
                 EditorAction::Pick(ray) => self.pick(&ray),
                 EditorAction::Undo => self.step_settings(true),
                 EditorAction::Redo => self.step_settings(false),
+                EditorAction::RestartParticles => self.renderer.restart_particles(),
+                EditorAction::StepParticles => self.renderer.step_particles(PARTICLE_STEP_S),
                 EditorAction::SavePreferences => self.save_preferences(),
                 EditorAction::ForgetPreferences => self.forget_preferences(),
                 EditorAction::Quit => signals.push(AppSignal::Quit),
@@ -242,7 +246,7 @@ impl StudioApp {
         }
     }
 
-    /// The frame's time step: the fly camera's held keys, the idle spin, the animation clock and the clouds' wind.
+    /// The frame's time step: the fly camera's held keys, the idle spin, the animation and particle clocks and the clouds' wind.
     pub(super) fn advance(&mut self, now_s: f64) {
         let elapsed_s = now_s - *self.epoch_s.get_or_insert(now_s);
         let step_s = self.clock.tick_at(now_s);
@@ -257,6 +261,7 @@ impl StudioApp {
             self.camera.yaw_deg = auto_orbit_yaw(self.home.yaw_deg, elapsed_s);
         }
         self.renderer.advance_animation(step_s);
+        self.renderer.advance_particles(step_s);
         self.renderer.cloud_time_seconds = elapsed_s;
     }
 
@@ -360,6 +365,8 @@ fn auto_orbit_yaw(home_yaw_deg: f32, elapsed_s: f64) -> f32 {
 
 #[cfg(test)]
 pub(in crate::app) mod tests {
+    use kataglyphis_render_core::particles;
+
     use super::*;
     use crate::app::HostCaps;
 
@@ -794,6 +801,43 @@ pub(in crate::app) mod tests {
             .join("../assets/tests/assets/cube_animated.gltf");
         app.upload(&load_gltf(path).expect("loads"), SceneMeta::default());
         assert_eq!(app.renderer.playback, Playback::default());
+    }
+
+    #[test]
+    fn the_particle_clock_runs_pauses_and_steps_and_a_load_drops_the_emitters() {
+        let Some(mut app) = studio() else {
+            return;
+        };
+        let sparks = particles::Emitter {
+            rate: 100.0,
+            ..particles::Emitter::sparks(glam::Vec3::ZERO, 1.0)
+        };
+        app.renderer.particles.emitters.push(sparks);
+        let mut now = 0.0;
+        let mut alive = |app: &mut StudioApp, step_s: f64| {
+            now += step_s;
+            app.render_offscreen(&frame(now, Vec::new()))
+                .expect("renders");
+            let (slots, drawn) = app.renderer.read_particles(&app.gpu).expect("reads back");
+            assert_eq!(
+                slots.iter().filter(|p| p.is_alive()).count(),
+                drawn as usize
+            );
+            drawn
+        };
+        alive(&mut app, 0.0);
+        let first = alive(&mut app, 0.1);
+        assert!((9..=11).contains(&first), "{first} born in 0.1 s");
+        app.renderer.particles.playing = false;
+        assert_eq!(alive(&mut app, 0.1), first, "paused");
+        app.act(vec![EditorAction::StepParticles]);
+        let stepped = alive(&mut app, 0.1);
+        assert!((1..=2).contains(&(stepped - first)), "a step of a 60th");
+        app.act(vec![EditorAction::RestartParticles]);
+        assert_eq!(alive(&mut app, 0.1), 0);
+        app.renderer
+            .upload_scene(&app.gpu, &crate::scene::CpuScene::default());
+        assert!(app.renderer.particles.emitters.is_empty());
     }
 
     #[test]

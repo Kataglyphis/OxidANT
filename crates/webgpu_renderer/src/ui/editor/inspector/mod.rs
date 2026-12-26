@@ -6,6 +6,7 @@ mod fog;
 mod lights;
 mod material;
 mod model;
+mod particles;
 mod renderer;
 mod sky;
 mod sun;
@@ -37,7 +38,10 @@ pub(super) fn show(ui: &mut Ui, editor: &mut Editor, cx: &mut EditorContext<'_>)
         .auto_shrink(false)
         .id_salt("inspector_body")
         .show(ui, |ui| match object.tab() {
-            InspectorTab::Model => model::show(ui, cx, &mut editor.light),
+            InspectorTab::Model => {
+                let rows = (&mut editor.light, &mut editor.emitter);
+                model::show(ui, cx, rows, &mut editor.actions);
+            }
             InspectorTab::Sun => sun::show(ui, cx),
             InspectorTab::Camera => camera::show(ui, cx, &mut editor.actions),
             InspectorTab::Sky => sky::show(ui, cx),

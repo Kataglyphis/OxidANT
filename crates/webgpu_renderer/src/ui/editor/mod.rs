@@ -39,6 +39,9 @@ use crate::ui::icons::StudioIcon;
 /// The brand the C++ editor writes in its menu bar and About.
 pub const BRAND: &str = "BeschleunigerBallett";
 
+/// One press of the particles' Step: a frame at 60 Hz.
+pub const PARTICLE_STEP_S: f32 = 1.0 / 60.0;
+
 /// The outliner's objects; each opens one inspector tab.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SceneObject {
@@ -159,6 +162,10 @@ pub enum EditorAction {
     Undo,
     /// Take the step again that [`Self::Undo`] took back.
     Redo,
+    /// Begin every emitter's births over, with nobody alive.
+    RestartParticles,
+    /// Move the particles on by [`PARTICLE_STEP_S`], paused or not.
+    StepParticles,
     /// Keep every setting that is no scene's, and the layout, for the next start.
     SavePreferences,
     /// Remove what [`Self::SavePreferences`] kept.
@@ -229,6 +236,8 @@ pub struct Editor {
     tools: SceneTools,
     /// The row of the scene's lights whose values the Model tab shows.
     light: usize,
+    /// The emitter whose values the Model tab shows.
+    emitter: usize,
 }
 
 impl Default for Editor {
@@ -249,6 +258,7 @@ impl Default for Editor {
             menu_height: 0.0,
             tools: SceneTools::default(),
             light: 0,
+            emitter: 0,
         }
     }
 }

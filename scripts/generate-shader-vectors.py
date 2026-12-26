@@ -33,6 +33,7 @@ import shader_vectors_hdr_display
 import shader_vectors_layers
 import shader_vectors_lens
 import shader_vectors_lighting
+import shader_vectors_particles
 import shader_vectors_path
 import shader_vectors_pose
 import shader_vectors_post
@@ -692,7 +693,7 @@ MODULES = [
     + shader_vectors_fog.MODULES + shader_vectors_debug_view.MODULES + shader_vectors_box_cull.MODULES + [shader_vectors_lens.module(camera_ray_cases())] \
     + shader_vectors_bvh.MODULES + shader_vectors_traced_occlusion.MODULES \
     + shader_vectors_ray_cone.MODULES + shader_vectors_blend_chance.MODULES \
-    + shader_vectors_screen_reflection.MODULES
+    + shader_vectors_screen_reflection.MODULES + shader_vectors_particles.MODULES
 
 
 def main() -> None:

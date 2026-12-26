@@ -131,6 +131,9 @@ flake.lock
 # The labelled detection photos: crates/inference/tests/frames/frames.lock names their archive, fetch-models.sh --frames unpacks it beside it.
 /crates/inference/tests/frames/*
 !/crates/inference/tests/frames/frames.lock
+# The larger detector, fetched on request: detector-m.lock names it, fetch-models.sh --detector-m puts it beside the lock.
+/crates/inference/models/*
+!/crates/inference/models/detector-m.lock
 *.gif
 *.webp
 !images/Rust.webp
