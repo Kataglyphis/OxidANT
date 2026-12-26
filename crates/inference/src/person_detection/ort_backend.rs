@@ -38,7 +38,7 @@ pub(super) const NAMED: &[&str] = &["cpu", "cuda", "directml", "xnnpack", "dnnl"
 #[cfg(target_os = "android")]
 pub(super) const NAMED: &[&str] = &["cpu", "xnnpack"];
 
-/// What `auto` times against the CPU: XNNPACK on Android (TP-W5.3), DirectML alone on Windows (owner, M2), else CUDA
+/// What `auto` times against the CPU: XNNPACK on Android, untimed (TP-W5.3), DirectML alone on Windows (owner, M2), else CUDA
 /// then MIGraphX.
 fn auto_devices(windows: bool) -> &'static [Device] {
     if cfg!(target_os = "android") {
@@ -324,7 +324,7 @@ fn try_device<T>(
     }
 }
 
-/// The session of `auto`: the fastest device here, timed once and then kept.
+/// The session of `auto`: the fastest device here, timed once and then kept; on Android the first that loads.
 fn load_fastest(path: &std::path::Path) -> Result<(Session, &'static str)> {
     static MEASURING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     // Two loads at once would slow each other's runs.
@@ -337,25 +337,24 @@ fn load_fastest(path: &std::path::Path) -> Result<(Session, &'static str)> {
         .map(|provider| provider_label(Some(provider.name())))
         .chain([provider_label(None)])
         .collect();
-    let kept = super::fastest::Kept {
-        file: auto_device_file(),
-        key: auto_key(path, &names),
+    let load =
+        |index: usize| create_session(path, providers.get(index).map(|p| p.as_ref()), None, None);
+    // Android has no graphics card to choose, and an emulator needs minutes for the runs.
+    let (session, index) = if cfg!(target_os = "android") {
+        super::fastest::first_that_loads(&names, load)?
+    } else {
+        let kept = super::fastest::Kept {
+            file: auto_device_file(),
+            key: auto_key(path, &names),
+        };
+        super::fastest::fastest(&names, &kept, load, time_session)?
     };
-    let (session, index) = super::fastest::fastest(
-        &names,
-        &kept,
-        |index| create_session(path, providers.get(index).map(|p| p.as_ref()), None, None),
-        time_session,
-    )?;
     Ok((session, names[index]))
 }
 
-/// In the user's cache directory; an Android app has none and keeps it beside its model.
+/// In the user's cache directory.
 fn auto_device_file() -> Option<std::path::PathBuf> {
-    let directory = config::user_cache_dir()
-        .map(|cache| cache.join("kataglyphis"))
-        .or_else(super::app_model_dir)?;
-    Some(directory.join("auto-device"))
+    config::user_cache_dir().map(|cache| cache.join("kataglyphis").join("auto-device"))
 }
 
 /// What the timed answer depends on, in one line.

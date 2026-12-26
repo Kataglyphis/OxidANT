@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-26, `auto` on Android)
+
+- **On Android `auto` takes XNNPACK without timing it.** The runs that compare devices took over two minutes in the
+  emulator, and no frame came. A very slow device elsewhere now runs twice instead of four times.
+
 ### Changed (2026-12-26, AMD's compiled model is kept)
 
 - **MIGraphX keeps the compiled detector** in `kataglyphis/migraphx` in the user's cache directory, one folder per model
