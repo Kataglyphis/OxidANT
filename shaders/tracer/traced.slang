@@ -23,8 +23,8 @@ import transmission;
 // The depth of thin glass before the sky, so that the sky pass leaves it and the clouds lie before it.
 static const float NEXT_TO_FAR = 1e-9;
 
-// The sun over its disk and every punctual light, each shadow ray as raytrace.rchit.slang traces it; `turn` is the pixel's.
-float3 direct_light(TracedSurface s, float3 v, float2 energy, float turn)
+// The sun over its disk and every punctual light, each shadow ray as raytrace.rchit.slang traces it; `turn` is the pixel's and `medium` what absorbs there.
+float3 direct_light(TracedSurface s, float3 v, float2 energy, float turn, float3 medium)
 {
     TracerScene scene;
     float tan_radius = scene.sun_tan_radius();
@@ -33,6 +33,8 @@ float3 direct_light(TracedSurface s, float3 v, float2 energy, float turn)
     uint sun_rays = any(sun.radiance > 0.0) ? sun_ray_count(tan_radius) : 0u;
     uint traced = 0u;
     uint sunlit = 0u;
+    float3 sunshine = float3(0.0);
+    bool tinted = false;
     float3 lit = float3(0.0);
     // One shadow-ray call site, as in next_event: SwiftShader inlines a whole traversal per call site.
     for (uint i = 0u; i < sun_rays + scene.punctual_count(); i++)
@@ -42,28 +44,31 @@ float3 direct_light(TracedSurface s, float3 v, float2 energy, float turn)
             light = punctual_sample(s, v, energy, scene.punctual(i - sun_rays));
         else if (tan_radius > 0.0)
             light.l = sun_disk_direction(sun.l, tan_radius, sun_ray_point(i, turn));
-        float3 arrived = shadowed(scene, s, light);
+        light.glass = PASSES_ALL_GLASS;
+        float3 left = any(light.radiance > 0.0) ? light_left(scene, s, light, medium) : float3(0.0);
         if (i >= sun_rays)
         {
-            lit += arrived;
+            lit += light.radiance * left;
             continue;
         }
         traced++;
-        sunlit += any(arrived > 0.0) ? 1u : 0u;
-        // On to the punctual lights once the rim has settled the disk.
-        if (sun_rays_agree(traced, sunlit))
+        sunshine += left;
+        sunlit += any(left > 0.0) ? 1u : 0u;
+        tinted = tinted || (any(left > 0.0) && any(left < 1.0));
+        // On to the punctual lights once the rim has settled the disk, which it cannot do for glass of many colours.
+        if (!tinted && sun_rays_agree(traced, sunlit))
             i = sun_rays - 1u;
     }
-    return lit + sun.radiance * (float(sunlit) / float(max(traced, 1u)));
+    return lit + sun.radiance * (sunshine / float(max(traced, 1u)));
 }
 
-// A hit's light towards the eye, before the fog; the sun's shadow rays turn with the pixel.
-float3 ray_traced_light(TracedSurface s, float3 v, float2 energy, uint2 pixel)
+// A hit's light towards the eye through `medium`, before the fog; the sun's shadow rays turn with the pixel.
+float3 ray_traced_light(TracedSurface s, float3 v, float2 energy, uint2 pixel, float3 medium)
 {
     if (s.unlit)
         return s.albedo;
     float turn = (float(bayer_rank(pixel)) + 0.5) / 64.0;
-    return direct_light(s, v, energy, turn) + traced_ambient(s, v, energy) + s.emissive * coat_transmission(s.layers);
+    return direct_light(s, v, energy, turn, medium) + traced_ambient(s, v, energy) + s.emissive * coat_transmission(s.layers);
 }
 
 // What the sky pass draws along `dir`, for glass before it.
@@ -118,7 +123,7 @@ float4 ray_trace_pixel(uint2 pixel)
             // From inside a body it mirrors the body, not the sky.
             if (s.layers.bend >= 1.0 && (i == 0u || !shared))
                 color += left * covered
-                         * max(seen_at(volume, fog, ray_traced_light(s, -ray.direction, energy, pixel), s.position) - air, float3(0.0));
+                         * max(seen_at(volume, fog, ray_traced_light(s, -ray.direction, energy, pixel, medium), s.position) - air, float3(0.0));
             if (i == 0u)
                 depth = max(depth, !glass && covered > 0.5 && depth <= NEXT_TO_FAR ? ndc_depth(ray, hit) : NEXT_TO_FAR);
             if (!glass)

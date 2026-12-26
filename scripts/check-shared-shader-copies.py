@@ -149,8 +149,9 @@ RULES = [
     ("common/path_integrator.slang", defines(
         "trace_path|next_event|path_miss|(?:no_)?path_fog|furnace_surface|sun_sample|sun_light_sample"
         "|drawn_sun_direction|punctual_sample"
-        "|picked_punctual_sample|sky_light_sample|shadowed|ray_start"),
+        "|picked_punctual_sample|sky_light_sample|shadowed|ray_start|passes_glass|straight_share|light_left"),
      "a path tracer step"),
+    ("common/path_integrator.slang", declares(r"PASSES_\w+|BLOCKED_BY_\w+"), "a shadow ray's choice of glass or what it meets"),
     ("common/path_integrator.slang", r"\bstruct\s+(?:TracedSurface|TracedSegment|LightSample|PathFog|PathDepth)\b",
      "the path tracer's surface, segment, light, fog or depth record"),
     ("common/denoise.slang", declares(r"DENOISE_\w+"), "a denoiser constant"),

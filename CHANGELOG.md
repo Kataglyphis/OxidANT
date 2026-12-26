@@ -13,6 +13,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-26, glass casts coloured shadows in the traced modes)
+
+- **Light goes through glass to what lies behind it, in the ray tracer and the path tracer.** A shadow ray that meets a
+  `KHR_materials_transmission` surface goes straight on. It keeps what the glass lets through: transmission, base colour,
+  film, Fresnel, and what a volume absorbs on the way inside. Up to eight surfaces pass, and there are no caustics.
+- That holds for the Sun, point and spot lights, and in the path tracer for the sky, glowing triangles and the Sun in the fog.
+- **The path tracer finds small lamps and bright patches of sky through clear panes in every sample.** Before, only a bounce
+  found them there. The mean stays what bounces alone find.
+- Blended surfaces keep their whole shadow in every mode. Raster keeps the whole shadow of glass too, also where the
+  deferred path traces its shadows.
+- For a renderer over `path_integrator.slang`: `ITracedScene::blocker` takes the place of `visible`.
+
 ### Changed (2026-12-25, ObservANT's agent reads less)
 
 - The `visits` tool answers with one line per day instead of one object per visit. Qwen3 reads 50 visits as 890 tokens
