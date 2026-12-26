@@ -352,7 +352,7 @@ fn a_lamp_in_or_behind_a_glass_body_sends_what_a_bounce_finds() {
     let cases = [
         ("behind a frosted pane", glass(0.6, 0.0), false, true),
         ("behind a clear pane", glass(0.0, 0.0), false, false),
-        ("inside a frosted body", glass(0.7, 0.6), false, true),
+        ("inside a frosted body", glass(0.7, 0.6), false, false),
         ("behind a frosted body", glass(0.7, 0.6), true, false),
     ];
     for (name, material, closed, quieter) in cases {
@@ -371,13 +371,16 @@ fn a_lamp_in_or_behind_a_glass_body_sends_what_a_bounce_finds() {
             return;
         };
         assert_one_mean(name, &wide, 0.03);
-        // A lobe finds the wide lamp often enough by itself, so only a small one shows what the draws are for.
+        if !quieter {
+            continue;
+        }
+        // Wide lamps need no draws, and a body's narrow lobe shows a small one as a spot, whose edge passes for noise.
         let Some(small) = frames(0.05, GLOW.map(|c| 36.0 * c), 4) else {
             return;
         };
         let [quiet, loud] = [noise(&small[0]), noise(&small[1])];
         eprintln!("a small lamp {name}: a pixel strays {quiet} with the draws, {loud} without");
-        assert!(!quieter || quiet * 3.0 < loud, "{name}: {quiet}, {loud}");
+        assert!(quiet * 5.0 < loud, "{name}: {quiet}, {loud}");
     }
 }
 

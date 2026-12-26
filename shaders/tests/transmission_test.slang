@@ -33,6 +33,7 @@ void transmission_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(layers.absorption);
     outputs.put(layers.through);
     outputs.put(goes_through(layers, n, l) ? 1u : 0u);
+    outputs.put(medium_along(layers, n, l, float3(alpha)));
     outputs.put(dielectric_seen(dielectric, layers, n));
     outputs.put(through_share(albedo, metallic, dielectric, energy, layers));
     outputs.put(narrow_mirror_density(n, v, l, alpha));

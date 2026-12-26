@@ -27,6 +27,7 @@ def evaluate_transmission(i: Values) -> dict[str, list[float]]:
         "lay_glass.absorption": flat(glass.absorption),
         "glass_toward": flat(glass.through),
         "goes_through": [int(tr.goes_through(glass, n, l))],
+        "medium_along": flat(tr.medium_along(glass, n, l, sm.Vec(*[one(i, "alpha")] * 3))),
         "dielectric_seen": flat(tr.dielectric_seen(dielectric, glass, n)),
         "through_share": flat(tr.through_share(sm.vec3(i["albedo"]), one(i, "metallic"), dielectric, sm.Vec(*i["energy"]), glass)),
         "narrow_mirror_density": flat(tr.narrow_mirror_density(n, v, l, one(i, "alpha"))),
@@ -51,6 +52,7 @@ def transmission_cases() -> list[tuple[str, Values]]:
         ("a clear pane", {"roughness": [0.045]}),
         ("a surface that lets nothing through", {"glass": [0.0, 1.5, 0.0, 0.0]}),
         ("a volume behind a surface that lets nothing through, seen from its back", {**inside, "glass": [0.0, 1.5, 0.5, 0.0]}),
+        ("light mirrored by a body stays in what it came through", {**body, "l": unit(-0.4, 0.8, -0.6)}),
         ("half metal, half pane", {"metallic": [0.5]}),
         ("a frosted body seen from outside", body),
         ("a clear body", {**body, "roughness": [0.0]}),
@@ -79,7 +81,7 @@ MODULES = [
     Module("transmission", ports(
         "n:3 v:3 l:3 glass:4 absorption:4 roughness front/u32 dielectric:4 albedo:3 metallic energy:2 alpha way focal beyond"), [
         out("lay_glass", 4, SMOOTH), out("lay_glass.absorption", 3, SMOOTH), out("glass_toward", 3, CHAINED),
-        out("goes_through", 1), out("dielectric_seen", 4, CHAINED), out("through_share", 3, CHAINED),
+        out("goes_through", 1), out("medium_along", 3, SMOOTH), out("dielectric_seen", 4, CHAINED), out("through_share", 3, CHAINED),
         out("narrow_mirror_density", 1, CHAINED), out("through_density", 1, CHAINED), out("body_left", 3, SMOOTH),
         out("behind_level", 1, CHAINED),
     ], evaluate_transmission, transmission_cases(), {
