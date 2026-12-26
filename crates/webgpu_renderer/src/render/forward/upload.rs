@@ -4,6 +4,7 @@ use glam::{Mat4, Vec3};
 use kataglyphis_assets::edits::SceneEdits;
 use kataglyphis_assets::skin::RestWinding;
 use kataglyphis_render_core::lod::largest_scale;
+use kataglyphis_render_core::particles::ParticleSettings;
 use wgpu::util::DeviceExt as _;
 
 use super::edits::EditedScene;
@@ -146,6 +147,8 @@ impl ForwardRenderer {
         self.placed_root = Mat4::IDENTITY;
         self.playback = Playback::default();
         self.scene_edits = SceneEdits::default();
+        self.particles = ParticleSettings::default();
+        self.restart_particles();
         self.aids.edited = EditedScene::as_loaded(scene);
         let (packed, count) = pack_punctual_lights(&scene.lights);
         self.lights.punctual = packed;

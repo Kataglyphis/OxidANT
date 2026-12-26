@@ -7,6 +7,7 @@ use kataglyphis_render_core::debug_lines::LineSets;
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::hdr_display::HdrSettings;
+use kataglyphis_render_core::particles::ParticleSettings;
 use kataglyphis_render_core::picture_settings::PictureSettings;
 use kataglyphis_render_core::preferences::{DrawSettings, SkySettings};
 use kataglyphis_render_core::scene_tools::PickedPart;
@@ -69,6 +70,7 @@ pub struct RendererSettings {
     /// The values in place of the file's, for [`SceneStatus::editable`]'s materials and lights.
     pub scene_edits: SceneEdits,
     pub playback: Playback,
+    pub particles: ParticleSettings,
     pub raster_path: RasterPath,
     pub debug_view: DebugView,
     pub debug_lines: LineSets,
@@ -121,6 +123,7 @@ impl Default for RendererSettings {
             model_transform: ModelTransform::default(),
             scene_edits: SceneEdits::default(),
             playback: Playback::default(),
+            particles: ParticleSettings::default(),
             raster_path: drawing.raster_path,
             debug_view: DebugView::Off,
             debug_lines: LineSets::NONE,
@@ -168,6 +171,7 @@ impl RendererSettings {
             model_transform: renderer.model_transform,
             scene_edits: renderer.scene_edits.clone(),
             playback: renderer.playback,
+            particles: renderer.particles.clone(),
             raster_path: renderer.raster_path,
             debug_view: renderer.debug_view,
             debug_lines: renderer.debug_lines,
@@ -212,6 +216,7 @@ impl RendererSettings {
         renderer.model_transform = self.model_transform;
         renderer.scene_edits.clone_from(&self.scene_edits);
         renderer.playback = self.playback;
+        renderer.particles.clone_from(&self.particles);
         renderer.raster_path = self.raster_path;
         renderer.debug_view = self.debug_view;
         renderer.debug_lines = self.debug_lines;
@@ -547,6 +552,8 @@ impl ModelSource {
 
 #[cfg(test)]
 pub(super) mod tests {
+    use kataglyphis_render_core::particles::Emitter;
+
     use super::*;
     use crate::render::tracer::FurnaceSettings;
 
@@ -726,6 +733,11 @@ pub(super) mod tests {
                 speed: 0.5,
                 time_s: 1.0,
             },
+            particles: ParticleSettings {
+                emitters: vec![Emitter::smoke(glam::Vec3::X, 1.0)],
+                playing: false,
+                speed: 0.5,
+            },
             raster_path: RasterPath::Deferred,
             debug_view: DebugView::Normal,
             debug_lines: LineSets(5),
@@ -788,6 +800,7 @@ pub(super) mod tests {
             model_transform,
             scene_edits,
             playback,
+            particles,
             raster_path,
             debug_view,
             debug_lines,
@@ -834,6 +847,7 @@ pub(super) mod tests {
         assert_eq!(renderer.model_transform, settings.model_transform);
         assert_eq!(renderer.scene_edits, settings.scene_edits);
         assert_eq!(renderer.playback, settings.playback);
+        assert_eq!(renderer.particles, settings.particles);
         assert_eq!(renderer.clouds, settings.clouds);
         assert_eq!(renderer.render_mode, settings.render_mode);
         assert_eq!(renderer.debug_view, settings.debug_view);

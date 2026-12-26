@@ -132,6 +132,10 @@ RULES = [
     ("common/temporal.slang", declares(r"TEMPORAL_\w+"), "a temporal anti-aliasing constant"),
     ("common/temporal.slang", defines(r"temporal_(?!test_main\b)\w+"), "a temporal anti-aliasing rule"),
     ("common/temporal.slang", r"\bstruct\s+TemporalFrame\b", "the temporal resolve's frame"),
+    ("common/particles.slang", declares(r"PARTICLE_(?:SERIES_DRAG|FADE_\w+|DEAD_KEY)"), "a particle constant"),
+    ("common/particles.slang", defines(
+        "particle_(?:random|cone_direction|birth|step|birth_offset|envelope|disk|surface_depth|fade|scattered|sort_key|sorts_before|sort_pair)"),
+     "a rule of the particles"),
     ("common/fog.slang", declares(r"FOG_(?:SLICE_\w+|SKY_HEIGHTS)"), "a fog constant"),
     ("common/fog.slang", defines(r"fog_(?!test_main\b)\w+|fogged"), "a rule of the fog"),
     ("common/fog.slang", r"\bstruct\s+Fog(?:Params)?\b", "the fog's record"),

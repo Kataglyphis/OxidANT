@@ -15,6 +15,7 @@ use crate::context::GpuContext;
 use crate::render::bloom::BloomPipelines;
 use crate::render::fxaa::FxaaPass;
 use crate::render::histogram::HistogramPipelines;
+use crate::render::particles::{ParticlePipelines, ParticleSources};
 use crate::render::reflections::ReflectionPipelines;
 use crate::render::ssao::SsaoPipelines;
 use crate::render::temporal::TemporalPipelines;
@@ -47,6 +48,9 @@ pub struct ShaderSources<'a> {
     pub reflection_levels: &'a str,
     pub taa: &'a str,
     pub motion: &'a str,
+    /// The particles' step and sort, and their sprites.
+    pub particles_simulate: &'a str,
+    pub particles_sprites: &'a str,
     pub histogram: &'a str,
     pub depth_resolve: &'a str,
     /// The picture transmissive surfaces show.
@@ -57,7 +61,7 @@ pub struct ShaderSources<'a> {
 
 impl ShaderSources<'static> {
     /// The files under `src/shaders/`, in field order, as a hot reload watches them.
-    pub const FILES: [&'static str; 22] = [
+    pub const FILES: [&'static str; 24] = [
         "forward.wgsl",
         "sky.wgsl",
         "cloud_march.wgsl",
@@ -75,6 +79,8 @@ impl ShaderSources<'static> {
         "reflection_levels.wgsl",
         "taa.wgsl",
         "motion.wgsl",
+        "particles_simulate.wgsl",
+        "particles_sprites.wgsl",
         "histogram.wgsl",
         "depth_resolve.wgsl",
         "scene_behind.wgsl",
@@ -86,6 +92,7 @@ impl ShaderSources<'static> {
     pub fn shipped() -> Self {
         let traced = TracedSources::shipped();
         let occlusion = OcclusionSources::shipped();
+        let particles = ParticleSources::shipped();
         Self {
             forward: include_str!("../../shaders/forward.wgsl"),
             sky: include_str!("../../shaders/sky.wgsl"),
@@ -104,6 +111,8 @@ impl ShaderSources<'static> {
             reflection_levels: include_str!("../../shaders/reflection_levels.wgsl"),
             taa: include_str!("../../shaders/taa.wgsl"),
             motion: include_str!("../../shaders/motion.wgsl"),
+            particles_simulate: particles.simulate,
+            particles_sprites: particles.sprites,
             histogram: include_str!("../../shaders/histogram.wgsl"),
             depth_resolve: include_str!("../../shaders/depth_resolve.wgsl"),
             scene_behind: include_str!("../../shaders/scene_behind.wgsl"),
@@ -115,8 +124,8 @@ impl ShaderSources<'static> {
 
 impl<'a> ShaderSources<'a> {
     /// The sources of [`ShaderSources::FILES`], read in that order.
-    pub fn from_files(files: &'a [String; 22]) -> Self {
-        let [forward, sky, cloud_march, cloud_noise, fog_volume, traced, trace_resolve, denoise_passes, occlusion_rays, occlusion_passes, tonemap, fxaa, bloom, ssao, reflection_levels, taa, motion, histogram, depth_resolve, scene_behind, debug_lines, outline] =
+    pub fn from_files(files: &'a [String; 24]) -> Self {
+        let [forward, sky, cloud_march, cloud_noise, fog_volume, traced, trace_resolve, denoise_passes, occlusion_rays, occlusion_passes, tonemap, fxaa, bloom, ssao, reflection_levels, taa, motion, particles_simulate, particles_sprites, histogram, depth_resolve, scene_behind, debug_lines, outline] =
             files.each_ref().map(String::as_str);
         Self {
             forward,
@@ -136,6 +145,8 @@ impl<'a> ShaderSources<'a> {
             reflection_levels,
             taa,
             motion,
+            particles_simulate,
+            particles_sprites,
             histogram,
             depth_resolve,
             scene_behind,
@@ -178,6 +189,7 @@ struct PostReload {
     reflections: ReflectionPipelines,
     temporal: TemporalPipelines,
     motion: wgpu::RenderPipeline,
+    particles: ParticlePipelines,
     histogram: HistogramPipelines,
     depth_resolve: wgpu::RenderPipeline,
     scene_behind: BehindPipelines,
@@ -297,6 +309,14 @@ impl ForwardRenderer {
             reflections: (self.post.reflections).compile(device, sources.reflection_levels),
             temporal: self.post.temporal.compile(device, sources.taa),
             motion: self.post.motion.compile(device, sources.motion),
+            // Even without an emitter: a shader that cannot build is refused now.
+            particles: ParticlePipelines::new(
+                device,
+                ParticleSources {
+                    simulate: sources.particles_simulate,
+                    sprites: sources.particles_sprites,
+                },
+            ),
             histogram: self.post.histogram.compile(device, sources.histogram),
             depth_resolve: self.depth_resolve.compile(device, sources.depth_resolve),
             scene_behind: self.post.scene_behind.compile(device, sources.scene_behind),
@@ -336,6 +356,7 @@ impl ForwardRenderer {
         self.post.reflections.replace_pipelines(post.reflections);
         self.post.temporal.replace_pipelines(post.temporal);
         self.post.motion.replace_pipeline(post.motion);
+        self.particle_pass.replace_pipelines(post.particles);
         self.post.histogram.replace_pipelines(post.histogram);
         self.depth_resolve.replace_pipeline(post.depth_resolve);
         self.post.scene_behind.replace_pipelines(post.scene_behind);

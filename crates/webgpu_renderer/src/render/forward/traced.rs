@@ -66,6 +66,8 @@ pub(super) struct FrameKind {
     pub(super) mode: RenderMode,
     pub(super) path: RasterPath,
     pub(super) temporal: bool,
+    /// The scene has a particle emitter.
+    pub(super) particles: bool,
     pub(super) reflections: bool,
     pub(super) fxaa: bool,
     /// The fog's volume is filled.
@@ -84,6 +86,7 @@ pub(super) fn records(pass: TimedPass, kind: FrameKind) -> bool {
     match (kind.mode, pass) {
         (_, TimedPass::Fxaa) => kind.fxaa,
         (_, TimedPass::Temporal) => kind.temporal,
+        (_, TimedPass::Particles) => kind.particles,
         (RenderMode::Raster, TimedPass::Reflections) => {
             kind.reflections && kind.path == RasterPath::Deferred
         }
@@ -220,6 +223,7 @@ impl ForwardRenderer {
                 self.raster_path
             },
             temporal: self.temporal_runs(),
+            particles: self.shows_particles(),
             reflections: self.frame_reflections().is_some(),
             fxaa: self.fxaa_filters(mode.is_traced()),
             fog: self.fog_is_shadowed(),

@@ -37,6 +37,7 @@ impl ForwardRenderer {
             FramePass::CloudNoise => self.encode_cloud_noise(encoder),
             FramePass::Clouds => self.encode_clouds(gpu, encoder, view),
             FramePass::Temporal => self.encode_temporal(encoder, view),
+            FramePass::Particles => self.encode_particles(gpu, encoder),
             FramePass::Bloom => self.encode_bloom(encoder),
             FramePass::Ssao => self.encode_ssao(encoder, view),
             FramePass::Tonemap => self.encode_tonemap(encoder, frame.tonemap, frame.output),

@@ -16,6 +16,7 @@ mod light_grid;
 mod main_pass;
 mod motion;
 mod outline;
+mod particles;
 mod pick;
 mod placement;
 mod post;
@@ -49,6 +50,7 @@ use kataglyphis_render_core::debug_lines::LineSets;
 use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::lod::LodView;
+use kataglyphis_render_core::particles::ParticleSettings;
 use kataglyphis_render_core::picture_settings::PictureSettings;
 use kataglyphis_render_core::preferences::{DrawSettings, SkySettings};
 use kataglyphis_render_core::sun::SunSettings;
@@ -87,6 +89,7 @@ use light_grid::LightResources;
 use main_pass::MainPipelines;
 use outline::Outline;
 pub use outline::OutlinedPart;
+use particles::ParticlePass;
 use post::PostChain;
 use primitive::GpuPrimitive;
 use punctual_shadow::PunctualShadowResources;
@@ -163,6 +166,8 @@ pub struct ForwardRenderer {
     cloud_pass: CloudPass,
     /// The fog's volume, which every pass that draws into the picture reads.
     fog_pass: FogPass,
+    /// The particles' pipelines, buffers and clock.
+    particle_pass: ParticlePass,
     /// The tonemap and FXAA WGSL every tonemap pass this renderer draws with is built from: shipped, or the last reload's.
     tonemap_shaders: TonemapShaders,
     culling: Culling,
@@ -254,6 +259,8 @@ pub struct ForwardRenderer {
     pub render_scale: RenderScale,
     /// The volumetric clouds, off by default as in the C++ engine; the noise is made the first frame they are on.
     pub clouds: CloudSettings,
+    /// The scene's particle emitters, none by default; an upload drops them. [`Self::advance_particles`] is their clock.
+    pub particles: ParticleSettings,
     /// Seconds the clouds' wind has blown; the app advances it, and at 0, a test's, the wind has moved nothing.
     pub cloud_time_seconds: f64,
     /// The root matrix the instances and lights carry now.
@@ -310,6 +317,7 @@ impl ForwardRenderer {
             temporal_state: TemporalState::default(),
             cloud_pass: CloudPass::new(device),
             fog_pass,
+            particle_pass: ParticlePass::default(),
             tonemap_shaders: TonemapShaders::shipped(),
             culling: Culling::new(device),
             deferred: None,
@@ -356,6 +364,7 @@ impl ForwardRenderer {
             temporal: DrawSettings::default().temporal,
             render_scale: RenderScale::default(),
             clouds: CloudSettings::default(),
+            particles: ParticleSettings::default(),
             cloud_time_seconds: 0.0,
             placed_root: Mat4::IDENTITY,
             render_mode: RenderMode::Raster,
