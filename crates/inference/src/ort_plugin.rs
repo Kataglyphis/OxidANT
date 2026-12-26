@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use crate::ort_ext::Provider;
 use crate::ort_plugin_eps::{plugin_library_path, PluginDevice, PluginRegistry, RuntimeBinding};
-pub use crate::ort_plugin_eps::{PluginLibrary, MIGRAPHX};
+pub use crate::ort_plugin_eps::{PluginLibrary, CUDA, MIGRAPHX, SPACEMIT};
 use ort::environment::Environment;
 use ort::session::builder::SessionBuilder;
 use ort::AsPointer;
@@ -17,19 +17,6 @@ use crate::provider::ProviderUnavailable;
 
 /// Every plugin a session may ask for by its registration name.
 const PLUGINS: &[&PluginLibrary] = &[&CUDA, &TENSORRT, &MIGRAPHX, &SPACEMIT];
-
-/// ONNX Runtime's CUDA provider, a plugin under its old name and file name since the hub's images of November 2026.
-/// It lies beside ONNX Runtime in the image and in a package; the hub names no variable for another root.
-pub const CUDA: PluginLibrary = PluginLibrary {
-    name: "CUDAExecutionProvider",
-    root_variable: "",
-    filename: if cfg!(windows) {
-        "onnxruntime_providers_cuda.dll"
-    } else {
-        "libonnxruntime_providers_cuda.so"
-    },
-    root_subdirectory: "",
-};
 
 /// NVIDIA's TensorRT plugin; it takes the name it is registered under, the hub's, not the in-tree provider's old one.
 pub const TENSORRT: PluginLibrary = PluginLibrary {
@@ -41,14 +28,6 @@ pub const TENSORRT: PluginLibrary = PluginLibrary {
         "libonnxruntime_ep_tensorrt.so"
     },
     root_subdirectory: if cfg!(windows) { "" } else { "lib" },
-};
-
-/// SpacemiT's plugin for the AI cores of a K3; the hub's riscv64 image holds it.
-pub const SPACEMIT: PluginLibrary = PluginLibrary {
-    name: "SpacemiTExecutionProvider",
-    root_variable: "ORT_SPACEMIT_EP_ROOT",
-    filename: "libonnxruntime_ep_spacemit.so",
-    root_subdirectory: "lib",
 };
 
 /// The plugin registered under `name`, if `name` is a plugin's.

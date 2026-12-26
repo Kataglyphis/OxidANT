@@ -28,9 +28,8 @@ tokens are the hub's [branch-and-release-strategy.md](../third_party/ANTfrastruc
 | `settings-sweep.yml` | Sundays and by hand: the renderer's all-maximum settings sweep on lavapipe |
 | `renovate-entrypoint.yml` | Checks the Renovate wrapper and config; runs no upgrade |
 | `submodule-pins.yml` | The hub's pin suite when a gitlink moves |
-| `linux-x64-amd-gpu.yml` | Dispatch only: an unverified AMD GPU package candidate |
-| `linux-nvidia-gpu.yml`, `linux-nvidia-gpu-build.yml` | Dispatch only: unverified NVIDIA candidates and their reusable build |
-| `windows-gpu-candidates.yml` | Dispatch only: unverified Windows GPU candidates |
+| `linux-gpu-candidates.yml`, `windows-gpu-candidates.yml` | By hand, on `[ci gpu]` and for a release: the GPU packages, unverified ([packaging.md](packaging.md#gpu-package-candidates)) |
+| `gpu-receipt.yml` | Files the receipt of a check on the owner's GPU ([packaging.md](packaging.md#from-a-candidate-to-a-release)) |
 
 ## Tiers
 
@@ -57,15 +56,11 @@ Runner slots are what is scarce, so a PR gets the cheap signal and the heavy wor
 
 **Python static analysis is strict.** `.github/workflows/python-static.yml` calls the hub's reusable `python-static.yml` with `strict: true` on push, PR and dispatch: one Ruff finding or ty diagnostic in a tracked `.py` file fails the lane. Locally: `bash third_party/ANTfrastructure/linux/scripts/python-static.sh --root "$PWD" --strict`. Fix a finding in the code; never add a suppression, and give a script with a shebang the executable mode.
 
-The GPU candidate workflows accept dispatch and reusable calls; keep GPU profiling default-off and their uploads unverified until separately promoted.
-The opt-in Linux AMD checked artifact requires current-attempt immutable bytes and both clean-host and GPU receipts; it does not publish a release.
-Linux GPU candidate verification checks the DEB's embedded package identity, target architecture and GPU vendor version before upload.
-Linux GPU candidate uploads are immutable and scoped to the run attempt; clean-host and GPU checks must select the current attempt, not a previous one.
-Windows GPU candidate uploads are immutable and attempt-scoped; the hardware profile must select the current attempt's ZIP.
+A GPU package stays unverified until a release promotes it. Its upload belongs to one attempt of one run and is never overwritten. The promotion wants two receipts for exactly these bytes, from a clean host and from the owner's GPU ([packaging.md](packaging.md#from-a-candidate-to-a-release)).
 
 The five build lanes, one file per platform + arch, run inside ANTfrastructure images rather than on
-the runner. The gate lanes pull no image. **Three of the four gate jobs are ANTfrastructure's reusable
-workflows**; the fourth runs its suite for tracked artifacts and this repo's own Pester suites.
+the runner. The gate lanes pull no image. Three of the four gate jobs are ANTfrastructure's reusable
+workflows; the fourth runs its suite for tracked artifacts and this repo's own Pester suites.
 
 | Lane (display name) | Workflow | Runs when | Image and runner |
 | --- | --- | --- | --- |
@@ -95,9 +90,9 @@ are dead tokens. A requested lane's README badge shows its last run started by h
 under *On request*.
 
 **Every push to `main` is a release** (`release.yml`): every lane once more, the web demo included, then
-`v<version>` with the Linux packages for both arches (each flatpak named for its arch), the
-Windows MSI, MSIX and portable zip for x64 and arm64, a `SHA256SUMS` and the version's
-`## [<version>]` CHANGELOG section. The version check and the release job are the hub's
+`v<version>`. It has the Linux packages for both arches (each flatpak named for its arch), the Windows MSI, MSIX
+and portable zip for x64 and arm64, and the promoted GPU packages. A `SHA256SUMS` and the version's
+`## [<version>]` CHANGELOG section go with them. The version check and the release job are the hub's
 [`release-publish.yml`](../third_party/ANTfrastructure/docs/branch-and-release-strategy.md#the-reusable-release-workflow),
 whose collector picks the files by the `collect:` options in `release.yml`. The version lives in `Cargo.toml`'s `[workspace.package]` alone. `gh workflow run release.yml --ref develop -f
 dry-run=true` is the full round a merge needs, and publishes nothing.
@@ -186,7 +181,9 @@ it came from; both lanes run it.
 in no import table and the closure cannot find them. `Build-Windows.ps1`'s *Stage
 GStreamer Plugins* step copies `Build.GStreamerPlugins` (`Build-Windows.config.psd1`) from
 the image's `C:\runtime\lib\gstreamer-1.0` into `lib\gstreamer-1.0` beside any exe that
-imports `gstreamer-1.0-0.dll`; a plugin the image lacks fails the step. The plugins seed the
+imports `gstreamer-1.0-0.dll`, with the hub's
+[`Copy-GStreamerPlugin`](../third_party/ANTfrastructure/docs/windows-package-runtime.md#plugins-and-scanner). A plugin
+that the image lacks, or that is built for another machine, fails the step. The plugins seed the
 closure, so what they import lands beside the exe, where Windows looks for a plugin's
 imports. At run time GStreamer finds that directory by itself while its own DLL sits beside
 the exe, and `kataglyphis_media::ensure_gst_initialized`, which the GUI calls instead of a

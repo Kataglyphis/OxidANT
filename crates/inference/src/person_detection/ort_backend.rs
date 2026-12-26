@@ -773,7 +773,7 @@ mod device_tests {
         for (foreign, package, takes) in [
             ("xnnpack", "cuda", "cuda, cpu and auto"),
             ("dnnl", "cuda", "cuda, cpu and auto"),
-            // An NVIDIA package carries CUDA's plugin alone.
+            // One card, but another provider: a build fixed to CUDA carries no TensorRT.
             ("tensorrt", "cuda", "cuda, cpu and auto"),
             ("cuda:1", "cpu", "cpu and auto"),
             // No device at all, a card's wrong form and an empty value get the same help.

@@ -67,7 +67,7 @@ KATAGLYPHIS_ORT_DEVICE=cuda cargo run -p kataglyphis_cli -- gui --backend vulkan
 ```
 
 CUDA first runs one kernel on the card. On a card the images' ONNX Runtime has no kernel for
-(an RTX 20xx today), `cuda` fails and names the card and its compute capability. `auto` moves on,
+(older than an RTX 20xx, or an A100), `cuda` fails and names the card and its compute capability. `auto` moves on,
 to the CPU in the end. An NVIDIA package defaults to `cuda`, so such a card sets `cpu` or `auto`.
 `auto` times DirectML on Windows, or CUDA and MIGraphX on Linux, against the CPU on an empty picture and takes the
 fastest. It keeps the answer in `kataglyphis/auto-device` in the user's cache directory and times again when the cards,
@@ -160,7 +160,7 @@ GPU inference notes:
 - `tensorrt` runs the model on NVIDIA's TensorRT, through the plugin `libonnxruntime_ep_tensorrt.so`
   (on Windows `onnxruntime_ep_tensorrt.dll`). It comes from `$ORT_TENSORRT_EP_ROOT/lib`, on Windows from the root
   itself, or lies beside ONNX Runtime. The hub's `:latest-nvidia` and `:winamd64-nvidia` images set the variable. The host also needs an NVIDIA driver, CUDA and
-  TensorRT 11. No package carries the plugin, and an NVIDIA package refuses the name. Without the plugin the load
+  TensorRT 11. No package carries the plugin, so it comes from such an image. Without the plugin the load
   fails with `ProviderUnavailable: TensorRTPluginExecutionProvider`, which names the file and the variable. TensorRT
   builds an engine for the model at every load, so a start takes longer than with `cuda`, and `auto` never picks it.
   Not run on a card yet: [BACKLOG.md](../BACKLOG.md).
@@ -177,7 +177,9 @@ GPU inference notes:
   registration and a module that lists no device are each `ProviderUnavailable: MIGraphX` with
   the paths tried or ONNX Runtime's reason. Before the registration four bytes are copied to the
   GPU in a child process; the load fails with `ProviderUnavailable` if that takes over
-  30 seconds, as it does under WSL on an RX 9070 XT. Not run on a card yet: [BACKLOG.md](../BACKLOG.md).
+  30 seconds, as it does under WSL on an RX 9070 XT beside processor graphics with ROCm 10.2's own `librocdxg`.
+  ANTfrastructure's [linux-amd-wsl.md](../third_party/ANTfrastructure/docs/linux-amd-wsl.md)
+  has the fix. Not run on a card yet: [BACKLOG.md](../BACKLOG.md).
 - `spacemit` runs a model on the AI cores of a SpacemiT K3, through SpacemiT's plugin. The module comes from
   `$ORT_SPACEMIT_EP_ROOT/lib`, which the hub's riscv64 image has, or lies beside ONNX Runtime. Its folder also needs
   `libspacemit_core.so.2` and `libspert.so.1`. `auto` never picks it. The plugin brings its own workers. So
