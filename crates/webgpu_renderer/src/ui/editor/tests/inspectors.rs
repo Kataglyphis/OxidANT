@@ -3,6 +3,7 @@
 use glam::Vec3;
 use kataglyphis_assets::edits::{LightValues, MaterialValues};
 
+use super::settings::switch_of;
 use super::*;
 use crate::scene::{AlphaMode, CpuLight, CpuLightKind, CpuScene, MaterialLayers};
 
@@ -140,6 +141,7 @@ fn a_material_shows_the_rows_that_mean_something_for_it() {
     };
     let mut studio = studio_with(coated);
     let rows = [
+        "Cutoff",
         "Clearcoat",
         "Sheen",
         "Anisotropy",
@@ -164,14 +166,17 @@ fn a_material_shows_the_rows_that_mean_something_for_it() {
     for row in rows {
         assert!(studio.text_rect(row).is_some(), "{row}");
     }
-    assert!(studio.text_rect("Cut out below an alpha of 0.25").is_some());
+    assert!(studio.text_rect("Cut out by its alpha").is_some());
     for digits in [
-        "0.61", "0.62", "0.63", "0.64", "57°", "0.65", "0.66", "0.67", "0.68", "1.69", "700 nm",
+        "0.25", "0.61", "0.62", "0.63", "0.64", "57°", "0.65", "0.66", "0.67", "0.68", "1.69",
+        "700 nm",
     ] {
         halve(&mut studio, digits);
     }
-    let edited = material(&studio, 1).expect("it is edited").layers;
+    let edited = material(&studio, 1).expect("it is edited");
+    let (cutoff, edited) = (edited.alpha_cutoff, edited.layers);
     let halves = [
+        cutoff,
         edited.clearcoat,
         edited.clearcoat_roughness,
         edited.sheen_roughness,
@@ -228,6 +233,38 @@ fn a_light_is_chosen_from_the_list_edited_and_reset() {
     click_text(&mut studio, "Reset light");
     assert!(studio.settings.scene_edits.is_empty());
     assert!(studio.text_rect("17.0").is_some());
+}
+
+/// The eye is not the row: the open light stays open.
+#[test]
+fn a_lights_eye_turns_it_off_and_on_and_keeps_its_values() {
+    let mut studio = studio_with(painted("tin"));
+    let row = studio.text_rect("stage").expect("the spot has a row");
+    let on = studio.text_rect("Spot").expect("and says what it is");
+    // The section's reset button spans the dock, so its middle gives the dock's right end.
+    let reset = studio.text_rect("Reset light").expect("the button stands");
+    let right = 2.0 * reset.center().x - row.left();
+    let eye = (right - 6.0, on.center().y);
+    studio.frame(click(eye.0, eye.1));
+    let off = lit_by(&studio, 1).expect("the spot is edited");
+    assert_eq!((off.on, off.intensity), (false, 17.0));
+    assert_eq!(studio.text_rect("Outer cone"), None, "the bulb is open");
+    studio.frame(click(eye.0, eye.1));
+    assert!(studio.settings.scene_edits.is_empty());
+}
+
+#[test]
+fn the_suns_switch_turns_it_off_and_leaves_its_values() {
+    let mut studio = Harness::new((1600.0, 900.0), 1.0);
+    studio.editor.select(SceneObject::Sun);
+    studio.frame(Vec::new());
+    let before = studio.settings.light_color_intensity;
+    let knob = switch_of(&mut studio, "Shines");
+    studio.frame(click(knob.x, knob.y));
+    assert!(!studio.settings.scene_edits.sun_on());
+    assert_eq!(studio.settings.light_color_intensity, before);
+    studio.frame(click(knob.x, knob.y));
+    assert!(studio.settings.scene_edits.sun_on());
 }
 
 /// A scene with fewer lights than the open row's place shows its last one.

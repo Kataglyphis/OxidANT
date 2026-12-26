@@ -99,6 +99,9 @@ impl GpuMaterial {
     pub fn set_factors(&mut self, factors: &MaterialFactors) {
         self.base_color = factors.base_color;
         self.emissive_cutoff[..3].copy_from_slice(&factors.emissive);
+        if self.alpha_mode() == flags::ALPHA_MASK {
+            self.emissive_cutoff[3] = factors.alpha_cutoff;
+        }
         self.factors = [
             factors.metallic,
             factors.roughness,
@@ -250,13 +253,9 @@ fn gpu_material(material: &CpuMaterial, assigner: &mut LayerAssigner) -> GpuMate
         uv_rows[2 * slot] = row(transforms[slot][0]);
         uv_rows[2 * slot + 1] = row(transforms[slot][1]);
     }
-    let cutoff = match material.alpha_mode {
-        AlphaMode::Mask(cutoff) => cutoff,
-        AlphaMode::Opaque | AlphaMode::Blend => -1.0,
-    };
     let mut record = GpuMaterial {
         base_color: [0.0; 4],
-        emissive_cutoff: [0.0, 0.0, 0.0, cutoff],
+        emissive_cutoff: [0.0, 0.0, 0.0, -1.0],
         factors: [0.0; 4],
         flags,
         layers: [

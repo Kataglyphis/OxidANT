@@ -11,7 +11,7 @@ use super::upload::MaterialSlots;
 use crate::context::GpuContext;
 use crate::render::bounds::{instanced_bounds, PoseBounds};
 use crate::render::tracer::material::{alpha_mode_code, flags::ALPHA_MASK};
-use crate::scene::{AlphaMode, CpuMaterial, InstanceRaw, MaterialLayers, MorphTarget, Vertex};
+use crate::scene::{CpuMaterial, InstanceRaw, MaterialLayers, MorphTarget, Vertex};
 
 /// True when `m` mirrors space (negative determinant), which reverses its triangles' winding.
 pub(super) fn is_mirrored(m: &Mat4) -> bool {
@@ -84,11 +84,7 @@ impl PrimMaterial {
         let mut prim = Self {
             base_color: [0.0; 4],
             material_factors: [0.0; 4],
-            // w carries the MASK alpha cutoff; material_flags.z says whether it applies.
-            emissive_factor: match material.alpha_mode {
-                AlphaMode::Mask(cutoff) => [0.0, 0.0, 0.0, cutoff],
-                AlphaMode::Opaque | AlphaMode::Blend => [0.0; 4],
-            },
+            emissive_factor: [0.0; 4],
             base_uv_transform: material.base_uv_transform,
             mr_uv_transform: material.mr_uv_transform,
             normal_uv_transform: material.normal_uv_transform,
@@ -120,7 +116,9 @@ impl PrimMaterial {
                 0.0
             },
         ];
-        self.emissive_factor[..3].copy_from_slice(&factors.emissive);
+        let [r, g, b] = factors.emissive;
+        // w carries the MASK alpha cutoff; material_flags.z says whether it applies.
+        self.emissive_factor = [r, g, b, factors.alpha_cutoff];
         self.dielectric = factors.dielectric;
         self.ior = factors.ior;
         self.layers = factors.layers;

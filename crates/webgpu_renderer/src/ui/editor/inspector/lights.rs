@@ -1,9 +1,7 @@
 //! The scene's own lights: a list, and the chosen one's values to edit.
 
 use egui::Ui;
-use kataglyphis_assets::edits::{
-    inner_cone_range, EditableLight, EditableScene, LightValues, OUTER_CONE_RANGE,
-};
+use kataglyphis_assets::edits::{inner_cone_range, EditableLight, LightValues, OUTER_CONE_RANGE};
 
 use super::super::EditorContext;
 use super::material::reset;
@@ -11,6 +9,7 @@ use crate::render::forward::MAX_PUNCTUAL_LIGHTS;
 use crate::scene::CpuLightKind;
 use crate::ui::widgets::{
     colour_field, list_row, muted_wrapped, property_row, section_header, FillSlider, RowSpec,
+    RowTrailing,
 };
 
 /// The section with row `chosen` open, or nothing for a scene without a light.
@@ -22,7 +21,7 @@ pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>, chosen: &mut usize) 
     section_header(ui, "LIGHTS", None);
     // Another scene may have fewer.
     *chosen = (*chosen).min(scene.lights.len() - 1);
-    list(ui, scene, chosen);
+    list(ui, cx, chosen);
     if scene.lights.len() > MAX_PUNCTUAL_LIGHTS {
         let note = format!("Only the first {MAX_PUNCTUAL_LIGHTS} shine.");
         muted_wrapped(ui, note);
@@ -40,18 +39,30 @@ pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>, chosen: &mut usize) 
     }
 }
 
-fn list(ui: &mut Ui, scene: &EditableScene, chosen: &mut usize) {
+/// A row for each light, whose eye turns it off and on.
+fn list(ui: &mut Ui, cx: &mut EditorContext<'_>, chosen: &mut usize) {
+    let scene = cx.scene.editable;
+    let edits = &mut cx.settings.scene_edits;
     for (index, light) in scene.lights.iter().enumerate() {
         let marked = index == *chosen;
+        let mut values = *edits.light(index).unwrap_or(&light.file);
         let spec = RowSpec {
             name: &name(light, index),
             detail: kind(light),
             highlighted: marked,
             marked,
+            trailing: RowTrailing::Eye {
+                visible: values.on,
+                tooltip: "Turn the light off or on",
+                enabled: true,
+            },
             ..RowSpec::default()
         };
         let row = ui.push_id(("light", index), |ui| list_row(ui, &spec)).inner;
-        if row.clicked {
+        if row.trailing_clicked {
+            values.on = !values.on;
+            edits.set_light(scene, index, &values);
+        } else if row.clicked {
             *chosen = index;
         }
     }

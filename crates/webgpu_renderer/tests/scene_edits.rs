@@ -4,12 +4,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, Vec4};
 use kataglyphis_assets::edits::{LightValues, MaterialValues, SceneEdits};
+use kataglyphis_webgpu_renderer::asset::skybox::CubemapFaces;
 use kataglyphis_webgpu_renderer::render::forward::RasterPath;
 use kataglyphis_webgpu_renderer::render::ibl::half_to_f32;
 use kataglyphis_webgpu_renderer::render::tracer::{RenderMode, TraceSettings};
-use kataglyphis_webgpu_renderer::scene::{CpuLight, CpuLightKind, Vertex};
+use kataglyphis_webgpu_renderer::scene::{AlphaMode, CpuLight, CpuLightKind, Vertex};
 use kataglyphis_webgpu_renderer::{
     CpuMaterial, CpuPrimitive, CpuScene, ForwardRenderer, GpuContext, OrbitCamera,
 };
@@ -401,5 +402,92 @@ fn a_spots_wider_cone_lights_what_was_beside_it_in_every_mode() {
         );
         let other: f32 = beside.iter().map(|&i| picture[i].y + picture[i].z).sum();
         assert_eq!(other, 0.0, "{mode:?}: the light is red now");
+    }
+}
+
+#[test]
+fn a_light_turned_off_leaves_its_card_dark_in_every_mode_and_comes_back() {
+    let Some(mut rig) = Rig::head_on(&cards(), SceneEdits::default()) else {
+        return;
+    };
+    let cards = rig.on_cards();
+    let first = rig.pictures();
+    rig.edit_light(0, |values| values.on = false);
+    let off = rig.pictures();
+    for (index, mode) in MODES.iter().enumerate() {
+        assert!(mean(&first[index], &cards[0]) > 0.05, "{mode:?}: it is lit");
+        assert_eq!(mean(&off[index], &cards[0]), 0.0, "{mode:?}");
+        for &pixel in cards[1].iter().chain(&cards[2]) {
+            let same = first[index][pixel] == off[index][pixel];
+            assert!(same, "{mode:?}: another's light");
+        }
+    }
+    rig.edit_light(0, |values| values.on = true);
+    let on = rig.pictures();
+    for (index, mode) in MODES.iter().enumerate() {
+        assert!(on[index] == first[index], "{mode:?} is not as it was");
+    }
+}
+
+/// Off is a radiance of 0 under every sky: the photo's ground and the computed sky take their light from the Sun too.
+#[test]
+fn a_sun_turned_off_is_one_without_radiance_under_every_sky_and_in_every_mode() {
+    let Some(mut rig) = Rig::head_on(&cards(), SceneEdits::default()) else {
+        return;
+    };
+    rig.renderer.light_dir_ambient = Vec4::new(0.2, 0.4, 0.9, 1.0);
+    let photo = CubemapFaces {
+        size: 8,
+        rgba8: vec![90; 6 * 8 * 8 * 4],
+    };
+    for sky in ["procedural", "photo", "atmosphere"] {
+        if sky == "photo" {
+            rig.renderer.set_skybox(&rig.gpu, &photo);
+        }
+        rig.renderer.atmosphere.enabled = sky == "atmosphere";
+        let mut pictures = |radiance: f32, on: bool| {
+            rig.renderer.light_color_intensity.w = radiance;
+            rig.renderer.scene_edits.set_sun_on(on);
+            rig.pictures()
+        };
+        let (shining, off, none) = (
+            pictures(3.0, true),
+            pictures(3.0, false),
+            pictures(0.0, true),
+        );
+        for (index, mode) in MODES.iter().enumerate() {
+            assert!(shining[index] != off[index], "{sky}, {mode:?}: no sun");
+            assert!(off[index] == none[index], "{sky}, {mode:?}: light is left");
+        }
+        rig.renderer.light_color_intensity.w = 3.0;
+        assert_eq!(rig.renderer.sky_ground().x > 0.0, sky == "photo");
+        rig.renderer.scene_edits.set_sun_on(false);
+        assert_eq!(rig.renderer.sky_ground(), Vec3::ZERO, "{sky}");
+    }
+}
+
+/// Raising the cutoff past the alpha and lowering the alpha below the cutoff cut the same card out.
+#[test]
+fn an_edited_cutoff_cuts_the_card_out_in_every_mode() {
+    let mut scene = cards();
+    for part in [0, 2] {
+        let paint = &mut scene.primitives[part].material;
+        paint.alpha_mode = AlphaMode::Mask(0.5);
+        paint.base_color[3] = 0.6;
+    }
+    let Some(mut rig) = Rig::head_on(&scene, SceneEdits::default()) else {
+        return;
+    };
+    let first = rig.pictures();
+    rig.edit_material(|values| values.alpha_cutoff = 0.7);
+    let cut = rig.pictures();
+    rig.edit_material(|values| values.base_color[3] = 0.4);
+    let faded = rig.pictures();
+    rig.edit_material(|values| values.alpha_cutoff = 0.55);
+    let kept = rig.pictures();
+    for (index, mode) in MODES.iter().enumerate() {
+        assert!(cut[index] != first[index], "{mode:?}: the card is there");
+        assert!(cut[index] == faded[index], "{mode:?}: not as far as gone");
+        assert!(kept[index] == first[index], "{mode:?}: it is cut too early");
     }
 }

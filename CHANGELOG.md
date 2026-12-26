@@ -13,6 +13,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-26, switches for the lights and the cutoff)
+
+- **Each of the scene's lights and the Sun can be turned off and on.** A light's eye stands in the Model tab's LIGHTS list,
+  the Sun's switch "Shines" on the Sun tab. Their other values stay. Every render mode follows, and so do the computed
+  sky and the sunlit ground under a photo. Undo covers both, a load turns everything on again.
+- A cut-out material has a "Cutoff" row. A texture's smaller levels keep the coverage that the file's cutoff gives.
+- `kataglyphis_assets::edits` holds all three: `LightValues::on`, `SceneEdits::sun_on` and `MaterialValues::alpha_cutoff`.
+  The preferences keep none of them.
+
 ### Added (2026-12-26, GPU particles)
 
 - **Sparks and smoke, simulated and sorted on the GPU.** The Model tab's PARTICLES section adds up to 4 emitters with up

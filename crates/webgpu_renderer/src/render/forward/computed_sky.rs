@@ -95,7 +95,7 @@ impl ForwardRenderer {
     /// the clouds' ambient and the maps of the ambient light all come from it.
     pub(super) fn update_computed_sky(&mut self, gpu: &GpuContext) {
         if self.sky_mode() == SkyMode::Atmosphere {
-            let sun = self.light_color_intensity;
+            let sun = self.sun_as_set();
             let inputs = SkyInputs {
                 haze: self.atmosphere.haze,
                 towards_sun: self.light_dir_ambient.truncate(),
@@ -126,9 +126,16 @@ impl ForwardRenderer {
     /// sky's air, which dims and reddens a low Sun and hides a set one.
     pub(super) fn sun_light(&self) -> Vec4 {
         self.computed_sky()
-            .map_or(self.light_color_intensity, |sky| {
-                sky.air.sunlight().extend(1.0)
-            })
+            .map_or(self.sun_as_set(), |sky| sky.air.sunlight().extend(1.0))
+    }
+
+    /// The Sun's colour and in w its intensity, none while the editor has it off.
+    pub(super) fn sun_as_set(&self) -> Vec4 {
+        let mut sun = self.light_color_intensity;
+        if !self.scene_edits.sun_on() {
+            sun.w = 0.0;
+        }
+        sun
     }
 }
 

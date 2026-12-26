@@ -362,7 +362,7 @@ impl ForwardRenderer {
                 },
             ],
             inv_view_proj: view.view_proj.inverse().to_cols_array_2d(),
-            light_dir: [light.x, light.y, light.z, self.light_color_intensity.w],
+            light_dir: [light.x, light.y, light.z, self.sun_as_set().w],
             light_radiance: (colour.truncate() * colour.w)
                 .extend(self.sky_light())
                 .to_array(),

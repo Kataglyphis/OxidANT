@@ -87,6 +87,10 @@ fn surface(ui: &mut Ui, material: &EditableMaterial, values: &mut MaterialValues
         let tooltip = "An opaque material ignores it";
         factor(ui, "Alpha", Some(tooltip), alpha);
     });
+    if material.is_cut_out() {
+        let tooltip = "What has less alpha than this is cut out";
+        factor(ui, "Cutoff", Some(tooltip), &mut values.alpha_cutoff);
+    }
 }
 
 fn lit(ui: &mut Ui, material: &EditableMaterial, values: &mut MaterialValues) {
@@ -190,7 +194,7 @@ fn glass(ui: &mut Ui, material: &EditableMaterial, values: &mut MaterialValues) 
 fn read_only(ui: &mut Ui, material: &EditableMaterial) {
     let mut kind = match material.alpha_mode {
         AlphaMode::Opaque => "Opaque".to_owned(),
-        AlphaMode::Mask(cutoff) => format!("Cut out below an alpha of {cutoff:.2}"),
+        AlphaMode::Mask(_) => "Cut out by its alpha".to_owned(),
         AlphaMode::Blend => "Blended by its alpha".to_owned(),
     };
     if material.double_sided {
