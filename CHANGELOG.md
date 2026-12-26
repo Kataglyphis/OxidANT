@@ -13,6 +13,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-25, a card without a CUDA kernel is named again)
+
+- CUDA's plugin leaves the name `cudaErrorNoKernelImageForDevice` out of its error, and the check looked for nothing
+  else. So `auto` stayed on such a card instead of moving on. The texts now come from the hub's `lacks_cuda_kernel`.
+
+### Changed (2026-12-25, the plugins' names come from ANTfrastructure)
+
+- The hub's `ort_plugin_eps.rs` names CUDA's and SpacemiT's plugins beside AMD's, so `ort_plugin.rs` keeps no row of its
+  own. The names, files and variables are the same, and so is what `cuda`, `migraphx` and `spacemit` do.
+
 ### Changed (2026-12-25, a GPU package ships only after a run on a GPU)
 
 - A release took every GPU package that started on a runner without a GPU. It now ships one only with two receipts for
