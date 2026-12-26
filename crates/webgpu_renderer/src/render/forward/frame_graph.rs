@@ -41,6 +41,7 @@ pub(super) enum FramePass {
     CloudNoise,
     Clouds,
     Temporal,
+    Particles,
     Bloom,
     Ssao,
     Tonemap,
@@ -69,6 +70,7 @@ impl FramePass {
             FramePass::CloudNoise => "cloud_noise",
             FramePass::Clouds => "clouds",
             FramePass::Temporal => "temporal",
+            FramePass::Particles => "particles",
             FramePass::Bloom => "bloom",
             FramePass::Ssao => "ssao",
             FramePass::Tonemap => "tonemap",
@@ -96,6 +98,7 @@ impl FramePass {
             FramePass::ExposureReduce => &[TimedPass::ExposureReduce],
             FramePass::Clouds => &[TimedPass::Clouds],
             FramePass::Temporal => &[TimedPass::Temporal],
+            FramePass::Particles => &[TimedPass::Particles],
             FramePass::Bloom => &[TimedPass::Bloom],
             FramePass::Ssao => &[TimedPass::Ssao],
             FramePass::Tonemap => &[TimedPass::Tonemap],
@@ -151,6 +154,8 @@ pub(super) struct FrameConfig {
     pub(super) temporal: bool,
     /// Something moved by itself since the last mean, so the temporal pass draws the motion picture first.
     pub(super) motion: bool,
+    /// The scene has a particle emitter.
+    pub(super) particles: bool,
     pub(super) fxaa: bool,
 }
 
@@ -177,6 +182,15 @@ impl FrameConfig {
         } else {
             HdrColor
         }
+    }
+
+    /// [`Self::picture`] with everything that is drawn over it, which its readers wait for.
+    fn finished_picture(&self) -> Vec<Resource> {
+        let mut picture = vec![self.picture()];
+        if self.particles {
+            picture.push(Particles);
+        }
+        picture
     }
 
     /// [`Self::picture`]'s size.
@@ -241,10 +255,13 @@ fn rows(config: &FrameConfig) -> Vec<Row> {
     if config.temporal {
         rows.push(temporal_row(config));
     }
+    if config.particles {
+        rows.push(particle_row(config));
+    }
     if config.histogram {
         rows.push((
             FramePass::Histogram,
-            vec![config.picture()],
+            config.finished_picture(),
             vec![Histogram],
         ));
     }
@@ -438,10 +455,19 @@ fn temporal_row(config: &FrameConfig) -> Row {
     (FramePass::Temporal, reads, writes)
 }
 
+/// The particles into the picture that is there, behind the mean, so that none enters the history.
+fn particle_row(config: &FrameConfig) -> Row {
+    let mut reads = vec![config.picture(), Depth];
+    if config.fog {
+        reads.push(FogVolume);
+    }
+    (FramePass::Particles, reads, vec![Particles])
+}
+
 /// Bloom and the tonemap of everything before it, through FXAA when the frame filters.
 fn post_rows(config: &FrameConfig) -> Vec<Row> {
     let mut rows = Vec::new();
-    let mut tonemap_reads = vec![config.picture()];
+    let mut tonemap_reads = config.finished_picture();
     if config.exposure {
         tonemap_reads.push(Exposure);
     }

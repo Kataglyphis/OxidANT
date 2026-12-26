@@ -13,6 +13,17 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-26, GPU particles)
+
+- **Sparks and smoke, simulated and sorted on the GPU.** The Model tab's PARTICLES section adds up to 4 emitters with up
+  to 16384 particles each: rate, life, speed, spread, gravity, drag, size and color over life, additive or blended.
+- They fade where they meet a surface, are sorted together from the back, and take fog, exposure and bloom.
+- The same seed and the same steps give the same picture. The clock pauses, steps and restarts.
+- They are drawn over the temporal mean, so they leave no trails. Ray and path tracing draw them over their picture. No
+  mirror and no shadow shows them.
+- A scene without an emitter has no particle pass, no buffer and the same picture as before. See
+  [`particles.md`](crates/webgpu_renderer/docs/particles.md).
+
 ### Added (2026-12-26, the detector is measured on labelled photos)
 
 - `crates/inference/tests/detection_frames.rs` runs the real model on 50 free photos, 29 with cats and 21 without. It counts

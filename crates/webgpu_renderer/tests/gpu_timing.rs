@@ -1,5 +1,6 @@
 //! Per-pass GPU timestamp queries against a real adapter; the arithmetic is unit-tested in-crate.
 
+use kataglyphis_render_core::particles::Emitter;
 use kataglyphis_webgpu_renderer::render::forward::RasterPath;
 use kataglyphis_webgpu_renderer::render::gpu_timing::{GpuTiming, TimedPass};
 use kataglyphis_webgpu_renderer::scene::{CpuLight, CpuLightKind, CpuScene};
@@ -74,7 +75,7 @@ fn ms(timings: &[(&str, f32)], name: &str) -> Option<f32> {
     timings.iter().find(|(n, _)| *n == name).map(|(_, ms)| *ms)
 }
 
-/// The passes `path` records with occlusion culling, the histogram, the clouds and the fog on: all but the other path's and the traced modes'.
+/// The passes `path` records with occlusion culling, the histogram, the clouds, the fog and particles on: all but the other path's and the traced modes'.
 /// The deferred run has temporal anti-aliasing on, which takes FXAA's place; the forward one FXAA at its default, Always.
 fn passes_of(path: RasterPath) -> Vec<TimedPass> {
     let other: &[TimedPass] = match path {
@@ -105,11 +106,13 @@ fn measured_timings(gpu: &GpuContext, path: RasterPath) -> (Vec<(&'static str, f
         "the adapter reports TIMESTAMP_QUERY, so enabling must succeed"
     );
     renderer.upload_scene(gpu, &lit_cube());
-    // Occlusion cull, the histogram, the clouds and the fog only record when enabled, and every pass must report.
+    // Occlusion cull, the histogram, the clouds, the fog and the particles only record when enabled, and every pass must report.
     renderer.occlusion_queries_enabled = true;
     renderer.auto_exposure = true;
     renderer.clouds.enabled = true;
     renderer.fog.enabled = true;
+    let sparks = Emitter::sparks(glam::Vec3::ZERO, 1.0);
+    renderer.particles.emitters.push(sparks);
     // The deferred run times the half-resolution march and its upsample as one Clouds span, forward the full march.
     renderer.clouds.half_resolution = path == RasterPath::Deferred;
     renderer.raster_path = path;
