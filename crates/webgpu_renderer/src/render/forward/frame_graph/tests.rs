@@ -29,6 +29,7 @@ fn maximal(mode: RenderMode, path: RasterPath) -> FrameConfig {
         glass: false,
         temporal: mode != RenderMode::PathTraced,
         motion: mode != RenderMode::PathTraced,
+        particles: true,
         fxaa: true,
     }
 }
@@ -58,7 +59,7 @@ fn every_config() -> Vec<FrameConfig> {
     for mode in RenderMode::ALL {
         for path in RasterPath::ALL {
             for &cloud in &clouds {
-                for flags in 0u16..4096 {
+                for flags in 0u16..8192 {
                     let bit = |n: u16| flags & (1 << n) != 0;
                     configs.push(FrameConfig {
                         size: (640, 360),
@@ -84,6 +85,7 @@ fn every_config() -> Vec<FrameConfig> {
                         bent: bit(9),
                         reflections: bit(10),
                         glass: bit(11),
+                        particles: bit(12),
                     });
                 }
             }
@@ -107,7 +109,7 @@ fn every_frame_compiles_and_culls_nothing_it_records() {
 
 #[test]
 fn the_maximal_frames_record_their_passes_in_the_hand_written_order() {
-    let post = ["histogram", "exposure_reduce", "bloom"];
+    let post = ["particles", "histogram", "exposure_reduce", "bloom"];
     let smoothed = ["clouds", "temporal"];
     // The noise and the bake before the first pass that lights the scene, or the fog, which read the map.
     let bake = ["cloud_noise", "cloud_shadow"];
@@ -233,6 +235,7 @@ fn each_frame_times_the_passes_its_timings_report_and_no_others() {
             mode,
             path,
             temporal: config.temporal,
+            particles: config.particles,
             reflections: config.reflections,
             fxaa: true,
             fog: config.fog,
@@ -271,6 +274,7 @@ fn a_debug_views_frame_draws_the_scene_and_only_encodes_it() {
             histogram: false,
             temporal: false,
             motion: false,
+            particles: false,
             reflections: false,
             fxaa: false,
             ..maximal(RenderMode::Raster, path)
@@ -281,6 +285,7 @@ fn a_debug_views_frame_draws_the_scene_and_only_encodes_it() {
             mode: RenderMode::Raster,
             path,
             temporal: false,
+            particles: false,
             reflections: false,
             fxaa: false,
             fog: false,
@@ -297,6 +302,40 @@ fn a_debug_views_frame_draws_the_scene_and_only_encodes_it() {
             );
         }
     }
+}
+
+/// Behind the mean, which would smear them, and before all that reads the picture; without an emitter no row at all.
+#[test]
+fn the_particles_go_between_the_mean_and_whatever_reads_the_picture() {
+    let mut frames = 0;
+    for config in every_config() {
+        let names = names(&config);
+        let at = |name: &str| names.iter().position(|n| *n == name);
+        let Some(particles) = at("particles") else {
+            assert!(!config.particles);
+            continue;
+        };
+        assert!(config.particles);
+        frames += 1;
+        for before in [
+            "trace_resolve",
+            "deferred_lighting+sky",
+            "depth_resolve",
+            "temporal",
+        ] {
+            assert!(
+                at(before).is_none_or(|at| at < particles),
+                "{before}: {names:?}"
+            );
+        }
+        for after in ["histogram", "bloom", "tonemap"] {
+            assert!(
+                at(after).is_none_or(|at| at > particles),
+                "{after}: {names:?}"
+            );
+        }
+    }
+    assert!(frames > 0);
 }
 
 #[test]

@@ -1311,6 +1311,68 @@
         "spirv",
         "wgsl"
       ]
+    },
+    {
+      "_comment": "GPU particles: WGSL for Rust/WebGPU; the SPIR-V is for BeschleunigerBallett, which does not draw them yet, guarded here.",
+      "file": "particles/simulate.slang",
+      "entry": "cs_simulate",
+      "stage": "compute",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "particles/simulate.slang",
+      "entry": "cs_sort",
+      "stage": "compute",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "particles/simulate.slang",
+      "entry": "cs_sort_local",
+      "stage": "compute",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "particles/sprites.slang",
+      "entry": "vs_main",
+      "stage": "vertex",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "particles/sprites.slang",
+      "entry": "vs_vulkan_main",
+      "stage": "vertex",
+      "targets": [
+        "spirv"
+      ]
+    },
+    {
+      "file": "particles/sprites.slang",
+      "entry": "fs_main",
+      "stage": "fragment",
+      "targets": [
+        "wgsl",
+        "spirv"
+      ]
+    },
+    {
+      "file": "tests/particles_test.slang",
+      "entry": "particles_test_main",
+      "stage": "compute",
+      "targets": [
+        "spirv",
+        "wgsl"
+      ]
     }
   ],
   "wgslMap": [
@@ -1722,6 +1784,21 @@
     {
       "src": "tests/tonemappers_test.slang",
       "out": "tonemappers_test.wgsl",
+      "dst": "crates/webgpu_renderer/tests/shaders"
+    },
+    {
+      "src": "particles/simulate.slang",
+      "out": "particles_simulate.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "particles/sprites.slang",
+      "out": "particles_sprites.wgsl",
+      "dst": "crates/webgpu_renderer/src/shaders"
+    },
+    {
+      "src": "tests/particles_test.slang",
+      "out": "particles_test.wgsl",
       "dst": "crates/webgpu_renderer/tests/shaders"
     }
   ],

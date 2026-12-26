@@ -139,6 +139,7 @@ and live in BeschleunigerBallett.
 | `webgpu-renderer-roadmap.md` | **here**, `crates/webgpu_renderer/docs/` |
 | `webgpu-gltf-rust-plan.md` | **here**, `crates/webgpu_renderer/docs/` |
 | `tracer.md` | **here**, `crates/webgpu_renderer/docs/` |
+| `particles.md` | **here**, `crates/webgpu_renderer/docs/` |
 | `gpu-golden-testing.md` | stays in BeschleunigerBallett |
 | `model-loading.md` | stays in BeschleunigerBallett |
 | `shader-sharing.md` | stays in BeschleunigerBallett |
