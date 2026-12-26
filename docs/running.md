@@ -71,7 +71,7 @@ CUDA first runs one kernel on the card. On a card the images' ONNX Runtime has n
 to the CPU in the end. An NVIDIA package defaults to `cuda`, so such a card sets `cpu` or `auto`.
 `auto` times DirectML on Windows, or CUDA and MIGraphX on Linux, against the CPU on an empty picture and takes the
 fastest. It keeps the answer in `kataglyphis/auto-device` in the user's cache directory and times again when the cards,
-the model, ONNX Runtime or the version changes. Delete the file to time again.
+the model, ONNX Runtime or the version changes. Delete the file to time again. On Android `auto` stays XNNPACK, untimed.
 
 On an AMD card under Linux the first start compiles the model, which can take ten minutes. The result stays in
 `kataglyphis/migraphx` beside that file, and later starts load it.
