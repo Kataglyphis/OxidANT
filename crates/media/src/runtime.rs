@@ -18,9 +18,11 @@ pub fn ensure_gst_initialized() -> anyhow::Result<()> {
                     dir.display()
                 );
             }
-            for (name, value) in missing_bundle_env(&dir, cache_root().as_deref(), |name| {
-                std::env::var_os(name).is_some()
-            }) {
+            for (name, value) in missing_bundle_env(
+                &dir,
+                kataglyphis_core::config::user_cache_dir().as_deref(),
+                |name| std::env::var_os(name).is_some(),
+            ) {
                 std::env::set_var(name, value);
             }
         } else if std::env::var_os("GST_PLUGIN_PATH").is_none() {
@@ -91,17 +93,6 @@ fn missing_bundle_env(
         .into_iter()
         .filter(|(name, _)| !is_set(name) && !(scanner && *name == "GST_REGISTRY_FORK"))
         .collect()
-}
-
-/// The user's cache directory: `%LOCALAPPDATA%`, else `$XDG_CACHE_HOME`, else `~/.cache`.
-fn cache_root() -> Option<PathBuf> {
-    let non_empty = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
-    if cfg!(windows) {
-        return non_empty("LOCALAPPDATA").map(PathBuf::from);
-    }
-    non_empty("XDG_CACHE_HOME")
-        .map(PathBuf::from)
-        .or_else(|| non_empty("HOME").map(|home| PathBuf::from(home).join(".cache")))
 }
 
 /// FNV-1a over the path's bytes: stable across runs and builds, unlike `DefaultHasher`.
