@@ -3,10 +3,13 @@
 mod camera;
 mod clouds;
 mod fog;
+mod lights;
+mod material;
 mod model;
 mod renderer;
 mod sky;
 mod sun;
+mod traced_occlusion;
 
 use egui::{vec2, Align, Layout, RichText, ScrollArea, Sense, TextStyle, Ui};
 
@@ -34,7 +37,7 @@ pub(super) fn show(ui: &mut Ui, editor: &mut Editor, cx: &mut EditorContext<'_>)
         .auto_shrink(false)
         .id_salt("inspector_body")
         .show(ui, |ui| match object.tab() {
-            InspectorTab::Model => model::show(ui, cx),
+            InspectorTab::Model => model::show(ui, cx, &mut editor.light),
             InspectorTab::Sun => sun::show(ui, cx),
             InspectorTab::Camera => camera::show(ui, cx, &mut editor.actions),
             InspectorTab::Sky => sky::show(ui, cx),

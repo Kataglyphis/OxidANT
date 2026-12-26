@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use kataglyphis_assets::edits::{EditableScene, MaterialFactors};
+
 use crate::scene::{
     AlphaMode, CpuMaterial, CpuSampler, CpuScene, CpuTexture, CpuTextureRef, CpuWrap,
 };
@@ -29,7 +31,7 @@ pub mod flags {
     pub const WRAP_CLAMP: u32 = 2;
 }
 
-/// One material as the traversal and the shading kernels read it: 15 float4 records.
+/// One material as the traversal and the shading kernels read it: 20 float4 records.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct GpuMaterial {
@@ -43,8 +45,18 @@ pub struct GpuMaterial {
     pub layers: [u32; 3],
     /// Two KHR_texture_transform rows (xyz) per slot.
     pub uv_rows: [[f32; 4]; 2 * SLOT_COUNT],
-    /// `CpuMaterial::dielectric`; the shader reads it as the last record.
+    /// `CpuMaterial::dielectric`.
     pub dielectric: [f32; 4],
+    /// `MaterialLayers::lobes`.
+    pub lobes: [f32; 4],
+    /// `MaterialLayers::sheen`.
+    pub sheen: [f32; 4],
+    /// `MaterialLayers::glass`.
+    pub glass: [f32; 4],
+    /// `MaterialLayers::absorption`.
+    pub absorption: [f32; 4],
+    /// `MaterialLayers::film`; the shader reads it as the last record.
+    pub film: [f32; 4],
 }
 
 impl GpuMaterial {
@@ -83,6 +95,24 @@ impl GpuMaterial {
         ]
     }
 
+    /// Takes `factors`; the flags, the layers and the texture transforms stay the file's.
+    pub fn set_factors(&mut self, factors: &MaterialFactors) {
+        self.base_color = factors.base_color;
+        self.emissive_cutoff[..3].copy_from_slice(&factors.emissive);
+        self.factors = [
+            factors.metallic,
+            factors.roughness,
+            factors.occlusion_strength,
+            factors.normal_scale,
+        ];
+        self.dielectric = factors.dielectric;
+        self.lobes = factors.layers.lobes();
+        self.sheen = factors.layers.sheen();
+        self.glass = factors.layers.glass(factors.ior);
+        self.absorption = factors.layers.absorption();
+        self.film = factors.layers.film();
+    }
+
     /// Slot `slot`'s wrap codes for U and V.
     pub fn wrap(&self, slot: usize) -> [u32; 2] {
         let shift = flags::WRAP_SHIFT + 4 * slot as u32;
@@ -90,7 +120,7 @@ impl GpuMaterial {
     }
 }
 
-/// Every distinct material of a scene, the layer each texture takes and the record each primitive uses.
+/// Every material of a scene as an editor tells them apart ([`EditableScene::materials`]), the layer each texture takes and the record each primitive uses.
 #[derive(Clone, Debug, Default)]
 pub struct MaterialTable {
     pub records: Vec<GpuMaterial>,
@@ -141,18 +171,16 @@ impl MaterialTable {
             index: HashMap::new(),
             dropped: 0,
         };
-        let mut records = Vec::new();
-        let mut known: HashMap<Vec<u8>, u32> = HashMap::new();
+        // One record a material, in the editor's order, so an edit is one record's.
+        let materials = EditableScene::of(scene);
+        let mut records = Vec::with_capacity(materials.materials.len());
         let mut primitive_material = Vec::with_capacity(scene.primitives.len());
-        for prim in &scene.primitives {
-            let record = gpu_material(&prim.material, &mut assigner);
-            let index = *known
-                .entry(bytemuck::bytes_of(&record).to_vec())
-                .or_insert_with(|| {
-                    records.push(record);
-                    records.len() as u32 - 1
-                });
-            primitive_material.push(index);
+        for (part, prim) in scene.primitives.iter().enumerate() {
+            let material = materials.material_of(part).unwrap_or(records.len());
+            if material == records.len() {
+                records.push(gpu_material(&prim.material, &mut assigner));
+            }
+            primitive_material.push(material as u32);
         }
         if assigner.dropped > 0 {
             log::warn!(
@@ -171,9 +199,9 @@ impl MaterialTable {
         }
     }
 
-    /// True when record `material` alpha-tests (MASK).
-    pub fn masked(&self, material: u32) -> bool {
-        self.records[material as usize].alpha_mode() == flags::ALPHA_MASK
+    /// True when a ray may pass record `material`: MASK by its cutoff, BLEND by chance.
+    pub fn lets_rays_through(&self, material: u32) -> bool {
+        self.records[material as usize].alpha_mode() != flags::ALPHA_OPAQUE
     }
 }
 
@@ -226,16 +254,10 @@ fn gpu_material(material: &CpuMaterial, assigner: &mut LayerAssigner) -> GpuMate
         AlphaMode::Mask(cutoff) => cutoff,
         AlphaMode::Opaque | AlphaMode::Blend => -1.0,
     };
-    let [er, eg, eb] = material.emissive_factor;
-    GpuMaterial {
-        base_color: material.base_color,
-        emissive_cutoff: [er, eg, eb, cutoff],
-        factors: [
-            material.metallic_factor,
-            material.roughness_factor,
-            material.occlusion_strength,
-            material.normal_scale,
-        ],
+    let mut record = GpuMaterial {
+        base_color: [0.0; 4],
+        emissive_cutoff: [0.0, 0.0, 0.0, cutoff],
+        factors: [0.0; 4],
         flags,
         layers: [
             layer[0] | layer[1] << 16,
@@ -243,8 +265,15 @@ fn gpu_material(material: &CpuMaterial, assigner: &mut LayerAssigner) -> GpuMate
             layer[4] | nearest << 16,
         ],
         uv_rows,
-        dielectric: material.dielectric,
-    }
+        dielectric: [0.0; 4],
+        lobes: [0.0; 4],
+        sheen: [0.0; 4],
+        glass: [0.0; 4],
+        absorption: [0.0; 4],
+        film: [0.0; 4],
+    };
+    record.set_factors(&MaterialFactors::of(material));
+    record
 }
 
 /// `shaders/common/alpha_mode.slang`'s code for `mode`, which both passes hand `alpha_masked_out`.
@@ -337,7 +366,7 @@ mod tests {
             (0..SLOT_COUNT).map(|s| record.layer(s)).collect::<Vec<_>>(),
             [0, 0, NO_LAYER, 0, 0]
         );
-        assert!(table.masked(0) && !table.masked(1));
+        assert!(table.lets_rays_through(0) && !table.lets_rays_through(1));
         assert_eq!(record.emissive_cutoff[3], 0.4);
         assert_eq!(
             record.factors[0], 0.75,
@@ -372,8 +401,52 @@ mod tests {
     }
 
     #[test]
-    fn a_material_is_fifteen_float4_records() {
-        assert_eq!(GpuMaterial::RECORDS, 15);
+    fn a_material_is_twenty_float4_records() {
+        assert_eq!(GpuMaterial::RECORDS, 20);
         assert_eq!(std::mem::size_of::<GpuMaterial>() % 16, 0);
+    }
+    /// An edit is one record's, and what it leaves alone is as if the file had said it.
+    #[test]
+    fn a_record_takes_new_factors_and_keeps_its_textures_and_flags() {
+        let file = CpuMaterial {
+            name: "paint".into(),
+            base_color_texture: reference(&texture(4), true),
+            alpha_mode: AlphaMode::Mask(0.25),
+            double_sided: true,
+            ..CpuMaterial::default()
+        };
+        let edited = CpuMaterial {
+            base_color: [0.1, 0.2, 0.3, 0.4],
+            metallic_factor: 0.5,
+            roughness_factor: 0.6,
+            emissive_factor: [0.7, 0.8, 0.9],
+            dielectric: [0.01, 0.02, 0.03, 0.5],
+            ..file.clone()
+        };
+        let table = |material: &CpuMaterial| {
+            let other = CpuMaterial {
+                name: "other".into(),
+                ..material.clone()
+            };
+            let primitives = [material.clone(), other, material.clone()];
+            let scene = CpuScene {
+                primitives: primitives.map(primitive).to_vec(),
+                ..CpuScene::default()
+            };
+            MaterialTable::build(&scene, 256)
+        };
+        let mut table_of_file = table(&file);
+        assert_eq!(table_of_file.primitive_material, [0, 1, 0]);
+        table_of_file.records[0].set_factors(&MaterialFactors::of(&edited));
+        let bytes = |record: &GpuMaterial| bytemuck::bytes_of(record).to_vec();
+        let expected = table(&edited);
+        assert_eq!(
+            bytes(&table_of_file.records[0]),
+            bytes(&expected.records[0])
+        );
+        assert_ne!(
+            bytes(&table_of_file.records[1]),
+            bytes(&expected.records[1])
+        );
     }
 }

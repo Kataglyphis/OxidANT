@@ -367,24 +367,28 @@ def lobe_below_horizon(height: float, roughness: float, steps: int = 4000) -> fl
     return below / whole
 
 
-def sky_ambient(s: Surface, baked: bool, sky_yaw: Real, ground: Vec, energy: Vec,
-                seen: tuple[Vec, Vec] = (Vec(1.0, 1.0, 0.0), Vec(1.0, 1.0, 0.0))) -> Vec:
-    """`seen` is the shares of the sky, the ground and lit surfaces, about the normal and the mirror direction."""
-    r = reflect(-s.v, s.n)
-    down, aside = share_below_horizon(s.n.y, real(1.0)), share_below_horizon(r.y, s.roughness)
+ALL_SEEN = (Vec(1.0, 1.0, 0.0), Vec(1.0, 1.0, 0.0))
+
+
+def sky_light(s: Surface, r: Vec, baked: bool, sky_yaw: Real, ground: Vec, energy: Vec,
+              seen: tuple[Vec, Vec], around: Vec | None = None) -> tuple[Vec, Vec, Vec]:
+    """`seen` is the shares of the sky, the ground and lit surfaces, about the normal and about `r`; the diffuse light comes
+    from about `around`, the normal without one."""
+    around = s.n if around is None else around
+    down, aside = share_below_horizon(around.y, real(1.0)), share_below_horizon(r.y, s.roughness)
 
     def open_share(shares: Vec, below_horizon: Real) -> Real:
         return shares.x + (shares.y - shares.x) * below_horizon
 
     if not baked:
         visit("analytic sky")
-        irradiance = hemisphere_irradiance(s.n) * open_share(seen[0], down)
+        irradiance = hemisphere_irradiance(around) * open_share(seen[0], down)
         reflection = lerp(sky_gradient(r) * open_share(seen[1], aside), irradiance, s.roughness * s.roughness)
         lit = hemisphere_irradiance(Vec(0.0, -1.0, 0.0))
     else:
         visit("baked maps")
         energy = Vec(0.5 * rmax(dot(s.n, s.v), 0.0) + 0.25, 0.1 * s.roughness)
-        irradiance = turn_about_up(s.n, sky_yaw) * 0.5 + 0.5
+        irradiance = turn_about_up(around, sky_yaw) * 0.5 + 0.5
         reflection = (turn_about_up(r, sky_yaw) * 0.5 + 0.5) * (1.0 - 0.5 * s.roughness)
         if all(c.v <= 0.0 for c in ground.c):
             visit("the maps' own ground")
@@ -394,7 +398,12 @@ def sky_ambient(s: Surface, baked: bool, sky_yaw: Real, ground: Vec, energy: Vec
             irradiance = irradiance * seen[0].x + ground * (down * seen[0].y)
             reflection = reflection * seen[1].x + ground * (aside * seen[1].y)
             lit = ground
-    irradiance, reflection = irradiance + lit * seen[0].z, reflection + lit * seen[1].z
+    return irradiance + lit * seen[0].z, reflection + lit * seen[1].z, energy
+
+
+def sky_ambient(s: Surface, baked: bool, sky_yaw: Real, ground: Vec, energy: Vec,
+                seen: tuple[Vec, Vec] = ALL_SEEN) -> Vec:
+    irradiance, reflection, energy = sky_light(s, reflect(-s.v, s.n), baked, sky_yaw, ground, energy, seen)
     return ambient_split_sum(irradiance, reflection, s.albedo, s.metallic, s.reflectance, energy)
 
 

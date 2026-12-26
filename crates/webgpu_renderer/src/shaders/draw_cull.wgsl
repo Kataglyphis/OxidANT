@@ -37,12 +37,12 @@ struct DrawInput_std430_0
 
 @binding(3) @group(0) var<storage, read_write> args_0 : array<u32>;
 
-fn known_0( lo_0 : vec3<f32>,  hi_0 : vec3<f32>) -> bool
+fn box_known_0( lo_0 : vec3<f32>,  hi_0 : vec3<f32>) -> bool
 {
     return (all(((lo_0 <= hi_0))));
 }
 
-fn outside_plane_0( plane_0 : vec4<f32>,  lo_1 : vec3<f32>,  hi_1 : vec3<f32>) -> bool
+fn box_outside_plane_0( plane_0 : vec4<f32>,  lo_1 : vec3<f32>,  hi_1 : vec3<f32>) -> bool
 {
     var _S1 : vec3<f32> = plane_0.xyz;
     if(((dot(_S1, _S1)) < 1.00000001686238353e-16f))
@@ -81,7 +81,7 @@ fn outside_plane_0( plane_0 : vec4<f32>,  lo_1 : vec3<f32>,  hi_1 : vec3<f32>) -
 
 fn in_camera_0( lo_2 : vec3<f32>,  hi_2 : vec3<f32>) -> bool
 {
-    if(!known_0(lo_2, hi_2))
+    if(!box_known_0(lo_2, hi_2))
     {
         return true;
     }
@@ -95,7 +95,7 @@ fn in_camera_0( lo_2 : vec3<f32>,  hi_2 : vec3<f32>) -> bool
         {
             break;
         }
-        if(outside_plane_0(views_0.camera_planes_0[i_0], lo_2, hi_2))
+        if(box_outside_plane_0(views_0.camera_planes_0[i_0], lo_2, hi_2))
         {
             return false;
         }
@@ -253,7 +253,7 @@ fn cull_camera_0( idx_0 : u32,  draw_1 : ptr<function, DrawInput_std430_0>,  cou
 
 fn in_cascade_0( cascade_0 : u32,  lo_5 : vec3<f32>,  hi_5 : vec3<f32>) -> bool
 {
-    if(!known_0(lo_5, hi_5))
+    if(!box_known_0(lo_5, hi_5))
     {
         return true;
     }
@@ -272,7 +272,7 @@ fn in_cascade_0( cascade_0 : u32,  lo_5 : vec3<f32>,  hi_5 : vec3<f32>) -> bool
             i_1 = i_1 + u32(1);
             continue;
         }
-        if(outside_plane_0(views_0.cascade_planes_0[cascade_0 * u32(6) + i_1], lo_5, hi_5))
+        if(box_outside_plane_0(views_0.cascade_planes_0[cascade_0 * u32(6) + i_1], lo_5, hi_5))
         {
             return false;
         }

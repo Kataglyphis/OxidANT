@@ -1,21 +1,19 @@
+__exported import bvh_walk;
+import blend_chance;
+import emitters;
 import gltf_material;
+import ray_cone;
 import vertex_pose;
 
-// The tracer's scene and its two-level BVH traversal for compute kernels; render::tracer documents the layout.
+// The tracer's scene and bvh_walk's traversal over it for compute kernels; render::tracer documents the layout.
 
-// render::tracer::query::STACK_SIZE: a top-level path (32) and a bottom-level path (64) below it.
-static const uint TRACE_STACK_SIZE = 96;
-static const uint INSTANCE_STRIDE = 7;
-static const uint MATERIAL_STRIDE = 15;
-static const uint TRACE_NO_HIT = 0xFFFFFFFFu;
+static const uint INSTANCE_STRIDE = 8;
+static const uint MATERIAL_STRIDE = 20;
 static const uint TRACE_NO_LAYER = 0xFFFFu;
 static const uint TRIANGLE_MASKED = 0x80000000u;
 static const uint TRIANGLE_MATERIAL = 0x00FFFFFFu;
 static const uint INSTANCE_MIRRORED = 1u;
 static const uint INSTANCE_WINDING_UNSURE = 2u;
-static const float TRACE_FAR = 3.0e38;
-// PBRT's 1 + 2 gamma(3): rounding must not miss a box a triangle lies flat in.
-static const float TRACE_EXIT_SCALE = 1.00000036;
 
 static const uint SLOT_BASE_COLOR = 0u;
 static const uint SLOT_METALLIC_ROUGHNESS = 1u;
@@ -40,7 +38,7 @@ struct TraceSceneInfo
     uint material_count;
     uint srgb_layer_size;
     uint linear_layer_size;
-    uint flags;
+    uint emitter_base;
 };
 
 // A node's max half and a vertex's UV1 and colour bind apart, so no binding passes WebGPU's 128 MiB on a large scene.
@@ -55,31 +53,6 @@ struct TraceSceneInfo
 [vk::binding(8, 1)] SamplerState tracerNearestSampler;
 [vk::binding(9, 1)] StructuredBuffer<float4> tracerNodeMax;
 [vk::binding(10, 1)] StructuredBuffer<uint4> tracerVertexExtras;
-
-struct TraceRay
-{
-    float3 origin;
-    float tmin;
-    float3 direction;
-    float tmax;
-};
-
-// instance is TRACE_NO_HIT on a miss; barycentrics weigh vertices 1 and 2.
-struct TraceHit
-{
-    float t;
-    uint instance;
-    uint triangle;
-    float2 barycentrics;
-};
-
-struct BvhNode
-{
-    float3 lo;
-    uint first;
-    float3 hi;
-    uint count;
-};
 
 struct TraceInstance
 {
@@ -103,6 +76,11 @@ struct TraceMaterial
     uint flags;
     uint3 layers;
     float4 dielectric; // surface_reflectance's third input
+    float4 lobes; // material_layers' first row, and its second
+    float4 sheen;
+    float4 glass; // transmission.slang's lay_glass's first row, and its second
+    float4 absorption;
+    float4 film; // thin_film.slang's lay_film's row
 };
 
 struct TraceVertex
@@ -121,8 +99,8 @@ struct TraceSurface
     float3 geometric_normal;
     float3 normal;
     float4 tangent;
-    float2 uv0;
-    float2 uv1;
+    float4 uvs; // both sets, as the footprint has them
+    UvFootprint footprint;
     float4 color;
     uint material;
     bool front_face;
@@ -159,6 +137,24 @@ TraceInstance load_instance(uint index)
     return inst;
 }
 
+// emitters.slang's cells: an instance's lies behind its other records, the triangles' behind the materials.
+EmitterCell load_emitter(uint record)
+{
+    float4 cell = tracerRecords[record];
+    EmitterCell o = { cell.x, asuint(cell.y), cell.z, asuint(cell.w) };
+    return o;
+}
+
+EmitterCell load_instance_emitter(uint index)
+{
+    return load_emitter(tracerInfo.instance_base + index * INSTANCE_STRIDE + INSTANCE_STRIDE - 1u);
+}
+
+EmitterCell load_triangle_emitter(uint index)
+{
+    return load_emitter(tracerInfo.emitter_base + index);
+}
+
 TraceMaterial load_material(uint index)
 {
     uint base = tracerInfo.material_base + index * MATERIAL_STRIDE;
@@ -175,7 +171,12 @@ TraceMaterial load_material(uint index)
     m.normal_scale = factors.w;
     m.flags = words.x;
     m.layers = words.yzw;
-    m.dielectric = tracerRecords[base + MATERIAL_STRIDE - 1u];
+    m.dielectric = tracerRecords[base + MATERIAL_STRIDE - 6u];
+    m.lobes = tracerRecords[base + MATERIAL_STRIDE - 5u];
+    m.sheen = tracerRecords[base + MATERIAL_STRIDE - 4u];
+    m.glass = tracerRecords[base + MATERIAL_STRIDE - 3u];
+    m.absorption = tracerRecords[base + MATERIAL_STRIDE - 2u];
+    m.film = tracerRecords[base + MATERIAL_STRIDE - 1u];
     return m;
 }
 
@@ -235,66 +236,16 @@ float3 transform_normal(float4 world_to_object[3], float3 n)
     return world_to_object[0].xyz * n.x + world_to_object[1].xyz * n.y + world_to_object[2].xyz * n.z;
 }
 
-float nudge(float c)
-{
-    return abs(c) > 1e-30 ? c : (c < 0.0 ? -1e-30 : 1e-30);
-}
-
-// A zero component would make the slab test compute 0 * inf.
-float3 safe_inverse(float3 d)
-{
-    return float3(1.0 / nudge(d.x), 1.0 / nudge(d.y), 1.0 / nudge(d.z));
-}
-
-float box_entry(BvhNode node, float3 origin, float3 inv, float tmin, float tmax)
-{
-    float3 t0 = (node.lo - origin) * inv;
-    float3 t1 = (node.hi - origin) * inv;
-    float3 lo = min(t0, t1);
-    float3 hi = max(t0, t1);
-    float enter = max(max(lo.x, lo.y), max(lo.z, tmin));
-    float exit = min(min(hi.x, hi.y), min(hi.z, tmax)) * TRACE_EXIT_SCALE;
-    return enter <= exit ? enter : TRACE_FAR;
-}
-
-// Möller-Trumbore, two-sided: x the distance (negative on a miss), yz the barycentrics of vertices 1 and 2.
-float3 intersect_triangle(float3 o, float3 d, float3 p0, float3 p1, float3 p2)
-{
-    float3 e1 = p1 - p0;
-    float3 e2 = p2 - p0;
-    float3 p = cross(d, e2);
-    float det = dot(e1, p);
-    float3 miss = float3(-1.0, 0.0, 0.0);
-    if (det == 0.0)
-        return miss;
-    float inv = 1.0 / det;
-    float3 s = o - p0;
-    float u = dot(s, p) * inv;
-    if (u < 0.0 || u > 1.0)
-        return miss;
-    float3 q = cross(s, e1);
-    float v = dot(d, q) * inv;
-    if (v < 0.0 || u + v > 1.0)
-        return miss;
-    return float3(dot(e2, q) * inv, u, v);
-}
-
-// Ties go to the lower instance, then triangle, so every visiting order commits the same hit.
-bool trace_closer(float t, uint instance, uint triangle, TraceHit best)
-{
-    return t < best.t || (t == best.t && (instance < best.instance || (instance == best.instance && triangle < best.triangle)));
-}
-
 uint material_layer(TraceMaterial m, uint slot)
 {
     uint word = slot < 2u ? m.layers.x : (slot < 4u ? m.layers.y : m.layers.z);
     return (slot & 1u) == 0u ? (word & 0xFFFFu) : (word >> 16u);
 }
 
-// The slot's UV set and KHR_texture_transform rows.
-float2 material_slot_uv(uint material, TraceMaterial m, uint slot, float2 uv0, float2 uv1)
+// The slot's UV set through its KHR_texture_transform rows; `uvs` holds both sets.
+float2 material_slot_uv(uint material, TraceMaterial m, uint slot, float4 uvs)
 {
-    float2 uv = ((m.flags >> (MATERIAL_UV1_SHIFT + slot)) & 1u) != 0u ? uv1 : uv0;
+    float2 uv = ((m.flags >> (MATERIAL_UV1_SHIFT + slot)) & 1u) != 0u ? uvs.zw : uvs.xy;
     uint base = tracerInfo.material_base + material * MATERIAL_STRIDE + 4u + 2u * slot;
     return transform_uv(uv, tracerRecords[base].xyz, tracerRecords[base + 1u].xyz);
 }
@@ -309,160 +260,153 @@ float wrap_coordinate(float c, uint mode, float half_texel)
     return c;
 }
 
-// A material slot's texel at `lod`, or the forward pass's fallback (white, or the flat normal) without a layer.
-float4 sample_material_slot(uint material, TraceMaterial m, uint slot, float2 uv0, float2 uv1, float lod)
+// The forward pass's fallback for a slot without a texture: white, or the flat normal.
+float4 slot_fallback(uint slot)
 {
-    uint layer = material_layer(m, slot);
-    if (layer == TRACE_NO_LAYER)
-        return slot == SLOT_NORMAL ? float4(0.5, 0.5, 1.0, 1.0) : float4(1.0, 1.0, 1.0, 1.0);
-    bool srgb = slot == SLOT_BASE_COLOR || slot == SLOT_EMISSIVE;
-    float size = float(srgb ? tracerInfo.srgb_layer_size : tracerInfo.linear_layer_size);
-    float half_texel = 0.5 * exp2(max(lod, 0.0)) / size;
-    uint wrap = m.flags >> (MATERIAL_WRAP_SHIFT + 4u * slot);
-    float2 uv = material_slot_uv(material, m, slot, uv0, uv1);
-    float3 coord = float3(wrap_coordinate(uv.x, wrap & 3u, half_texel), wrap_coordinate(uv.y, (wrap >> 2u) & 3u, half_texel), float(layer));
-    bool nearest = ((m.layers.z >> (16u + slot)) & 1u) != 0u;
-    if (srgb)
-        return nearest ? tracerSrgbLayers.SampleLevel(tracerNearestSampler, coord, lod) : tracerSrgbLayers.SampleLevel(tracerLinearSampler, coord, lod);
-    return nearest ? tracerLinearLayers.SampleLevel(tracerNearestSampler, coord, lod) : tracerLinearLayers.SampleLevel(tracerLinearSampler, coord, lod);
+    return slot == SLOT_NORMAL ? float4(0.5, 0.5, 1.0, 1.0) : float4(1.0, 1.0, 1.0, 1.0);
 }
 
-// The forward pass's MASK test at level 0: base colour alpha, texture alpha and vertex alpha against the cutoff.
-bool hit_masked_out(uint4 tri, float2 barycentrics)
+bool slot_is_srgb(uint slot)
 {
+    return slot == SLOT_BASE_COLOR || slot == SLOT_EMISSIVE;
+}
+
+float slot_layer_size(uint slot)
+{
+    return float(slot_is_srgb(slot) ? tracerInfo.srgb_layer_size : tracerInfo.linear_layer_size);
+}
+
+// A slot's layer at `uv`, wrapped as its texture asks for. The slot must have one.
+float4 read_slot_layer(TraceMaterial m, uint slot, float2 uv, float level)
+{
+    // Between two levels the sampler reads the coarser one too, whose texels are the wider ones.
+    float half_texel = 0.5 * min(exp2(ceil(level)) / slot_layer_size(slot), 1.0);
+    uint wrap = m.flags >> (MATERIAL_WRAP_SHIFT + 4u * slot);
+    float3 at = float3(wrap_coordinate(uv.x, wrap & 3u, half_texel), wrap_coordinate(uv.y, (wrap >> 2u) & 3u, half_texel), float(material_layer(m, slot)));
+    bool nearest = ((m.layers.z >> (16u + slot)) & 1u) != 0u;
+    if (slot_is_srgb(slot))
+        return nearest ? tracerSrgbLayers.SampleLevel(tracerNearestSampler, at, level) : tracerSrgbLayers.SampleLevel(tracerLinearSampler, at, level);
+    return nearest ? tracerLinearLayers.SampleLevel(tracerNearestSampler, at, level) : tracerLinearLayers.SampleLevel(tracerLinearSampler, at, level);
+}
+
+// A material slot's texture at its finest level.
+float4 sample_material_finest(uint material, TraceMaterial m, uint slot, float4 uvs)
+{
+    if (material_layer(m, slot) == TRACE_NO_LAYER)
+        return slot_fallback(slot);
+    return read_slot_layer(m, slot, material_slot_uv(material, m, slot, uvs), 0.0);
+}
+
+// A material slot's texture over the footprint of the ray that hit it, as raster reads it over a pixel's.
+float4 sample_material_slot(uint material, TraceMaterial m, uint slot, float4 uvs, UvFootprint footprint)
+{
+    if (material_layer(m, slot) == TRACE_NO_LAYER)
+        return slot_fallback(slot);
+    // The transform is affine: without its offset it moves a step as it moves the coordinate.
+    float2 offset = material_slot_uv(material, m, slot, float4(0.0));
+    ConeTaps taps = cone_taps(material_slot_uv(material, m, slot, footprint.across) - offset,
+        material_slot_uv(material, m, slot, footprint.along) - offset, float2(slot_layer_size(slot)));
+    float2 uv = material_slot_uv(material, m, slot, uvs) + taps.first;
+    float4 sum = float4(0.0);
+    for (uint i = 0u; i < taps.count; i++)
+        sum += read_slot_layer(m, slot, uv + taps.step * float(i), taps.level);
+    return sum / float(taps.count);
+}
+
+// Whether raster culls the blended triangle, which shows the ray a back that its material does not have.
+bool blend_faces_away(BvhCandidate at, uint material_flags)
+{
+    return (material_flags & MATERIAL_DOUBLE_SIDED) == 0u && !at.front && (load_instance(at.instance).flags & INSTANCE_WINDING_UNSURE) == 0u;
+}
+
+// The forward pass's MASK test at level 0, base colour alpha, texture alpha and vertex alpha against the cutoff, and BLEND by chance.
+bool alpha_lets_through(BvhCandidate at, uint blends)
+{
+    uint4 tri = tracerTriangles[at.triangle];
+    float2 barycentrics = at.barycentrics;
     uint material = tri.w & TRIANGLE_MATERIAL;
     TraceMaterial m = load_material(material);
     int mode = int(m.flags & ALPHA_MODE_MASK);
-    // Only a MASK material pays for the texel; alpha_masked_out decides.
-    if (mode != ALPHA_MASK)
+    // Only a triangle whose alpha has a say pays for the texel.
+    bool blended = mode == ALPHA_BLEND && blends != MEETS_EVERY_BLEND;
+    if (mode != ALPHA_MASK && !blended)
         return false;
+    // Raster culls the back of glass that has one side, and a closed one would cover twice.
+    if (blended && blend_faces_away(at, m.flags))
+        return true;
     float3 w = float3(1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
     TraceVertex a = load_vertex(tri.x);
     TraceVertex b = load_vertex(tri.y);
     TraceVertex c = load_vertex(tri.z);
-    float2 uv0 = a.uv0 * w.x + b.uv0 * w.y + c.uv0 * w.z;
-    float2 uv1 = a.uv1 * w.x + b.uv1 * w.y + c.uv1 * w.z;
+    float4 uvs = float4(a.uv0, a.uv1) * w.x + float4(b.uv0, b.uv1) * w.y + float4(c.uv0, c.uv1) * w.z;
     float alpha = m.base_color.a * (a.color.a * w.x + b.color.a * w.y + c.color.a * w.z);
-    alpha *= sample_material_slot(material, m, SLOT_BASE_COLOR, uv0, uv1, 0.0).a;
-    return alpha_masked_out(mode, alpha, m.alpha_cutoff);
+    alpha *= sample_material_finest(material, m, SLOT_BASE_COLOR, uvs).a;
+    return blended ? passes_blend(blends, at.instance, at.triangle, alpha) : alpha_masked_out(mode, alpha, m.alpha_cutoff);
 }
 
-TraceHit trace_miss(float tmax)
+// The one node buffer holds every mesh's tree and the top level behind them.
+struct TracerBvh : IBvhScene
 {
-    TraceHit hit;
-    hit.t = tmax;
-    hit.instance = TRACE_NO_HIT;
-    hit.triangle = 0u;
-    hit.barycentrics = float2(0.0, 0.0);
-    return hit;
-}
-
-// Both queries in one loop over one stack: a top-level leaf enters its instance's mesh, and the mesh's floor on the stack leaves it.
-TraceHit trace_scene(TraceRay ray, bool any_hit)
-{
-    TraceHit best = trace_miss(ray.tmax);
-    if (tracerInfo.instance_count == 0u)
-        return best;
-    float3 origin = ray.origin;
-    float3 direction = ray.direction;
-    float3 inv = safe_inverse(direction);
-    uint stack[TRACE_STACK_SIZE];
-    uint sp = 0u;
-    uint blas_floor = TRACE_NO_HIT;
-    uint instance = 0u;
-    BvhNode node = load_node(tracerInfo.tlas_root);
-    bool live = box_entry(node, origin, inv, ray.tmin, best.t) < TRACE_FAR;
-    while (live)
+    uint top_root()
     {
-        if (node.count == 0u)
-        {
-            BvhNode a = load_node(node.first);
-            BvhNode b = load_node(node.first + 1u);
-            float ta = box_entry(a, origin, inv, ray.tmin, best.t);
-            float tb = box_entry(b, origin, inv, ray.tmin, best.t);
-            bool flip = tb < ta;
-            float t_near = flip ? tb : ta;
-            float t_far = flip ? ta : tb;
-            if (t_near < TRACE_FAR)
-            {
-                if (t_far < TRACE_FAR && sp < TRACE_STACK_SIZE)
-                {
-                    stack[sp] = flip ? node.first : node.first + 1u;
-                    sp++;
-                }
-                node = flip ? b : a;
-                continue;
-            }
-        }
-        else if (blas_floor == TRACE_NO_HIT)
-        {
-            instance = node.first;
-            TraceInstance inst = load_instance(instance);
-            origin = transform_point(inst.world_to_object, ray.origin);
-            direction = transform_vector(inst.world_to_object, ray.direction);
-            inv = safe_inverse(direction);
-            blas_floor = sp;
-            node = load_node(inst.blas_root);
-            if (box_entry(node, origin, inv, ray.tmin, best.t) < TRACE_FAR)
-                continue;
-        }
-        else
-        {
-            for (uint i = 0u; i < node.count; i++)
-            {
-                uint triangle = node.first + i;
-                uint4 tri = tracerTriangles[triangle];
-                float3 hit = intersect_triangle(origin, direction, trace_position(tri.x), trace_position(tri.y), trace_position(tri.z));
-                if (hit.x < ray.tmin || !trace_closer(hit.x, instance, triangle, best))
-                    continue;
-                if ((tri.w & TRIANGLE_MASKED) != 0u && hit_masked_out(tri, hit.yz))
-                    continue;
-                best.t = hit.x;
-                best.instance = instance;
-                best.triangle = triangle;
-                best.barycentrics = hit.yz;
-                if (any_hit)
-                    return best;
-            }
-        }
-        live = false;
-        while (true)
-        {
-            if (sp == blas_floor)
-            {
-                blas_floor = TRACE_NO_HIT;
-                origin = ray.origin;
-                direction = ray.direction;
-                inv = safe_inverse(direction);
-            }
-            if (sp == 0u)
-                break;
-            sp--;
-            node = load_node(stack[sp]);
-            if (box_entry(node, origin, inv, ray.tmin, best.t) < TRACE_FAR)
-            {
-                live = true;
-                break;
-            }
-        }
+        return tracerInfo.instance_count == 0u ? TRACE_NO_HIT : tracerInfo.tlas_root;
     }
-    return best;
+    BvhNode node(uint index, bool in_mesh)
+    {
+        return load_node(index);
+    }
+    [mutating] BvhEntry enter(uint instance, TraceRay ray)
+    {
+        TraceInstance inst = load_instance(instance);
+        BvhEntry entry;
+        entry.origin = transform_point(inst.world_to_object, ray.origin);
+        entry.direction = transform_vector(inst.world_to_object, ray.direction);
+        entry.root = inst.blas_root;
+        return entry;
+    }
+    BvhCorners corners(uint triangle)
+    {
+        uint4 tri = tracerTriangles[triangle];
+        BvhCorners c;
+        c.p0 = trace_position(tri.x);
+        c.p1 = trace_position(tri.y);
+        c.p2 = trace_position(tri.z);
+        c.masked = (tri.w & TRIANGLE_MASKED) != 0u;
+        return c;
+    }
+    bool lets_through(BvhCandidate candidate, TraceRay ray)
+    {
+        return alpha_lets_through(candidate, ray.blends);
+    }
+};
+
+EmitterCorners world_corners(uint instance, uint triangle)
+{
+    TraceInstance inst = load_instance(instance);
+    uint4 tri = tracerTriangles[triangle];
+    EmitterCorners o;
+    o.a = transform_point(inst.object_to_world, trace_position(tri.x));
+    o.b = transform_point(inst.object_to_world, trace_position(tri.y));
+    o.c = transform_point(inst.object_to_world, trace_position(tri.z));
+    return o;
 }
 
-// The closest hit in [tmin, tmax], MASK materials alpha-tested.
+// The closest hit in [tmin, tmax], MASK materials alpha-tested, of the blended ones those that `ray.blends` meets.
 TraceHit trace_closest(TraceRay ray)
 {
-    return trace_scene(ray, false);
+    TracerBvh scene;
+    return walk_bvh(scene, ray, false);
 }
 
 // Whether anything blocks [tmin, tmax]: the first accepted hit ends the search.
 bool trace_any(TraceRay ray)
 {
-    return trace_scene(ray, true).instance != TRACE_NO_HIT;
+    TracerBvh scene;
+    return walk_bvh(scene, ray, true).instance != TRACE_NO_HIT;
 }
 
-// The hit's world position, normals, tangent frame, UVs, colour and material; `hit` must not be a miss.
-TraceSurface trace_surface(TraceRay ray, TraceHit hit)
+// The hit's position, normals, tangent frame, UVs with `cone`'s footprint, colour and material; `hit` must not be a miss.
+TraceSurface trace_surface(TraceRay ray, TraceHit hit, RayCone cone)
 {
     uint4 tri = tracerTriangles[hit.triangle];
     TraceInstance inst = load_instance(hit.instance);
@@ -482,8 +426,12 @@ TraceSurface trace_surface(TraceRay ray, TraceHit hit)
     float3 tw = transform_vector(inst.object_to_world, t.xyz);
     float mirror = (inst.flags & INSTANCE_MIRRORED) != 0u ? -1.0 : 1.0;
     s.tangent = float4(dot(tw, tw) > 1e-30 ? normalize(tw) : float3(0.0, 0.0, 0.0), (t.w < 0.0 ? -1.0 : 1.0) * mirror);
-    s.uv0 = a.uv0 * w.x + b.uv0 * w.y + c.uv0 * w.z;
-    s.uv1 = a.uv1 * w.x + b.uv1 * w.y + c.uv1 * w.z;
+    float4 uvs = float4(a.uv0, a.uv1);
+    float4 uv_edge1 = float4(b.uv0, b.uv1) - uvs;
+    float4 uv_edge2 = float4(c.uv0, c.uv1) - uvs;
+    s.uvs = uvs + uv_edge1 * w.y + uv_edge2 * w.z;
+    s.footprint = cone_footprint(cone, hit.t, ray.direction, transform_vector(inst.object_to_world, p1 - p0),
+        transform_vector(inst.object_to_world, p2 - p0), uv_edge1, uv_edge2);
     s.color = a.color * w.x + b.color * w.y + c.color * w.z;
     s.material = tri.w & TRIANGLE_MATERIAL;
     bool wound_front = dot(s.geometric_normal, ray.direction) < 0.0;

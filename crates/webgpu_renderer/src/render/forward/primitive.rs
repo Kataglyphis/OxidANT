@@ -1,14 +1,17 @@
 //! One uploaded primitive: its buffers, bind groups, bounds, material, LOD chain and morph state.
 
 use glam::{Mat4, Vec3};
+use kataglyphis_assets::edits::MaterialFactors;
 use kataglyphis_assets::skin::{mirrors, RestWinding};
+use kataglyphis_render_core::lod::{largest_scale, pick_level, LodView};
 use wgpu::util::DeviceExt as _;
 
+use super::streams::{Skinning, VertexStreams};
 use super::upload::MaterialSlots;
 use crate::context::GpuContext;
 use crate::render::bounds::{instanced_bounds, PoseBounds};
-use crate::render::tracer::material::alpha_mode_code;
-use crate::scene::{AlphaMode, CpuMaterial, InstanceRaw, MorphTarget, Vertex};
+use crate::render::tracer::material::{alpha_mode_code, flags::ALPHA_MASK};
+use crate::scene::{AlphaMode, CpuMaterial, InstanceRaw, MaterialLayers, MorphTarget, Vertex};
 
 /// True when `m` mirrors space (negative determinant), which reverses its triangles' winding.
 pub(super) fn is_mirrored(m: &Mat4) -> bool {
@@ -38,16 +41,24 @@ pub(super) struct PrimUniforms {
     /// w: 1.0 while the winding tells no side.
     material_flags: [f32; 4],
     dielectric: [f32; 4],
+    /// `MaterialLayers::lobes` and `MaterialLayers::sheen`.
+    lobes: [f32; 4],
+    sheen: [f32; 4],
+    /// `MaterialLayers::glass` and `MaterialLayers::absorption`.
+    glass: [f32; 4],
+    absorption: [f32; 4],
+    /// `MaterialLayers::film`.
+    film: [f32; 4],
 }
 
 /// One LOD level, uploaded at `upload_scene` so frame cost never depends on camera motion.
 pub(super) struct LodLevel {
-    pub(super) vertex_buffer: wgpu::Buffer,
+    /// Into the level's own vertices, behind the full mesh's in [`VertexStreams::base`].
     pub(super) index_buffer: wgpu::Buffer,
     pub(super) index_count: u32,
 }
 
-/// The material parameters `PrimUniforms` carries, fixed at upload.
+/// The material parameters `PrimUniforms` carries: the file's, or what an editor put in their place.
 pub(super) struct PrimMaterial {
     base_color: [f32; 4],
     material_factors: [f32; 4],
@@ -64,33 +75,20 @@ pub(super) struct PrimMaterial {
     /// `alpha_mode_code` of the material's alphaMode, packed into `material_flags.z`.
     alpha_mode: u32,
     dielectric: [f32; 4],
+    ior: f32,
+    layers: MaterialLayers,
 }
 
 impl PrimMaterial {
     pub(super) fn from_cpu(material: &CpuMaterial) -> Self {
-        Self {
-            base_color: material.base_color,
-            material_factors: [
-                material.metallic_factor,
-                material.roughness_factor,
-                material.occlusion_strength,
-                // The flat fallback decodes 128 to about 0.004, a 0.32 degree tilt; scale 0 keeps the geometric normal, as C++ does.
-                if material.normal_texture.is_some() {
-                    material.normal_scale
-                } else {
-                    0.0
-                },
-            ],
-            emissive_factor: [
-                material.emissive_factor[0],
-                material.emissive_factor[1],
-                material.emissive_factor[2],
-                // w carries the MASK alpha cutoff; material_flags.z says whether it applies.
-                match material.alpha_mode {
-                    AlphaMode::Mask(cutoff) => cutoff,
-                    _ => 0.0,
-                },
-            ],
+        let mut prim = Self {
+            base_color: [0.0; 4],
+            material_factors: [0.0; 4],
+            // w carries the MASK alpha cutoff; material_flags.z says whether it applies.
+            emissive_factor: match material.alpha_mode {
+                AlphaMode::Mask(cutoff) => [0.0, 0.0, 0.0, cutoff],
+                AlphaMode::Opaque | AlphaMode::Blend => [0.0; 4],
+            },
             base_uv_transform: material.base_uv_transform,
             mr_uv_transform: material.mr_uv_transform,
             normal_uv_transform: material.normal_uv_transform,
@@ -99,13 +97,44 @@ impl PrimMaterial {
             uv_set_mask: material.uv_set_mask,
             unlit: material.unlit,
             alpha_mode: alpha_mode_code(material.alpha_mode),
-            dielectric: material.dielectric,
-        }
+            dielectric: [0.0; 4],
+            ior: 0.0,
+            layers: MaterialLayers::NONE,
+        };
+        let normal_mapped = material.normal_texture.is_some();
+        prim.set_factors(&MaterialFactors::of(material), normal_mapped);
+        prim
+    }
+
+    /// Takes `factors`; the textures, their transforms and the alpha mode stay the file's.
+    pub(super) fn set_factors(&mut self, factors: &MaterialFactors, normal_mapped: bool) {
+        self.base_color = factors.base_color;
+        self.material_factors = [
+            factors.metallic,
+            factors.roughness,
+            factors.occlusion_strength,
+            // The flat fallback decodes 128 to about 0.004, a 0.32 degree tilt; scale 0 keeps the geometric normal, as C++ does.
+            if normal_mapped {
+                factors.normal_scale
+            } else {
+                0.0
+            },
+        ];
+        self.emissive_factor[..3].copy_from_slice(&factors.emissive);
+        self.dielectric = factors.dielectric;
+        self.ior = factors.ior;
+        self.layers = factors.layers;
+    }
+
+    /// BLEND casts an opaque shadow, as the tracers do (owner 2026-11-19); a MASK below its cutoff is invisible.
+    pub(super) fn casts_shadow(&self) -> bool {
+        self.alpha_mode != ALPHA_MASK || self.base_color[3] >= self.emissive_factor[3]
     }
 }
 
 pub(super) struct GpuPrimitive {
-    pub(super) vertex_buffer: wgpu::Buffer,
+    pub(super) streams: VertexStreams,
+    pub(super) skinning: Skinning,
     pub(super) index_buffer: wgpu::Buffer,
     pub(super) index_count: u32,
     pub(super) uniform_buffer: wgpu::Buffer,
@@ -146,20 +175,22 @@ pub(super) struct GpuPrimitive {
     pub(super) aabb_max: Vec3,
     pub(super) node_index: Option<usize>,
     pub(super) skin_index: Option<usize>,
-    pub(super) joint_buffer: wgpu::Buffer,
     /// What its bounds at any pose are worked out from.
     pub(super) pose_bounds: PoseBounds,
     /// Simplified levels, coarsest last; empty when LOD is off, so that draw path is unchanged.
     pub(super) lod_levels: Vec<LodLevel>,
-    /// Switch distance per `lod_levels` entry, kept contiguous so selection never allocates.
-    pub(super) lod_min_distances: Vec<f32>,
+    /// How far each of `lod_levels` strays from the full mesh, in the mesh's own units.
+    pub(super) lod_errors: Vec<f32>,
+    /// The most its pose lengthens anything; `lod_scale` counts its instances in.
+    pub(super) pose_scale: f32,
+    pub(super) lod_scale: f32,
     /// Neutral pose, kept only for morphed primitives so each frame re-blends, not accumulates.
     pub(super) base_vertices: Vec<Vertex>,
     /// POSITION/NORMAL deltas, one entry per morph target.
     pub(super) morph_targets: Vec<MorphTarget>,
     /// Current per-target weights (animation-driven or the mesh defaults).
     pub(super) morph_weights: Vec<f32>,
-    /// Vertex buffer needs re-blending; starts true so non-zero default weights apply once.
+    /// The vertices need re-blending; starts true so non-zero default weights apply once.
     pub(super) morph_dirty: bool,
     /// `PrimUniforms` need re-upload; instance changes don't count, they have their own buffer.
     pub(super) uniforms_dirty: bool,
@@ -175,6 +206,16 @@ impl GpuPrimitive {
         ]
         .into_iter()
         .filter(|(range, _)| !range.is_empty())
+    }
+
+    /// Whether a KHR_materials extension lies on its material.
+    pub(super) fn has_layers(&self) -> bool {
+        self.material.layers.any()
+    }
+
+    /// Whether light goes through it, so that it is drawn over a copy of the picture behind it; BLEND keeps to its own way.
+    pub(super) fn is_glass(&self) -> bool {
+        self.material.layers.transmission > 0.0 && !self.alpha_blend
     }
 
     /// Whether back faces are drawn too.
@@ -219,13 +260,34 @@ impl GpuPrimitive {
         }
         self.instance_count = raw.len() as u32;
         self.mirrored_instances_from = self.instance_count - mirrored.len() as u32;
-        // Culling bounds must span every instance; no instances collapse them to the posed box.
         self.instance_transforms = transforms.to_vec();
-        let (min, max) = instanced_bounds(self.pre_instance_aabb, &placed);
-        self.aabb_min = min;
-        self.aabb_max = max;
-        self.world_center = (min + max) * 0.5;
+        self.span_instances();
         replaced || before != (self.instance_count, self.mirrored_instances_from)
+    }
+
+    /// The alpha-testing group of a part that its texture's alpha cuts out, `None` for one that is drawn whole.
+    pub(super) fn cut_out_group(&self) -> Option<&wgpu::BindGroup> {
+        self.shadow_masked_bind_group
+            .as_ref()
+            .filter(|_| self.alpha_masked)
+    }
+
+    /// Where the instance buffer holds instance `index` of [`Self::placed_instances`]: the mirrored ones stand behind the rest.
+    pub(super) fn instance_slot(&self, index: usize) -> Option<u32> {
+        let placed = self.placed_instances();
+        if placed.is_empty() {
+            return (index == 0).then_some(0);
+        }
+        let mirrored = is_mirrored(placed.get(index)?);
+        let alike = placed[..index]
+            .iter()
+            .filter(|m| is_mirrored(m) == mirrored);
+        let first = if mirrored {
+            self.mirrored_instances_from
+        } else {
+            0
+        };
+        Some(first + alike.count() as u32)
     }
 
     /// The instances as drawn: the user's transforms, each placed by the Model tab's root.
@@ -233,15 +295,31 @@ impl GpuPrimitive {
         placed(self.root, &self.instance_transforms)
     }
 
-    /// Buffers and index count to draw from `eye`, by `world_center` distance like the blend sort.
-    pub(super) fn geometry_for(&self, eye: Vec3) -> (&wgpu::Buffer, &wgpu::Buffer, u32) {
-        let distance = self.world_center.distance(eye);
-        match crate::scene::lod::select_lod_by_distance(&self.lod_min_distances, distance) {
-            Some(level) => {
-                let lod = &self.lod_levels[level];
-                (&lod.vertex_buffer, &lod.index_buffer, lod.index_count)
-            }
-            None => (&self.vertex_buffer, &self.index_buffer, self.index_count),
+    /// Re-derives the culling bounds from the posed box: they span every instance, and without one are the box itself.
+    pub(super) fn span_instances(&mut self) {
+        let placed = self.placed_instances();
+        let (min, max) = instanced_bounds(self.pre_instance_aabb, &placed);
+        self.aabb_min = min;
+        self.aabb_max = max;
+        self.world_center = (min + max) * 0.5;
+        let largest = placed.iter().map(largest_scale).reduce(f32::max);
+        self.lod_scale = self.pose_scale * largest.unwrap_or(1.0);
+    }
+
+    /// The level that every instance is drawn at: 0 for the full mesh, else one more than its place in `lod_levels`.
+    pub(super) fn level_for(&self, lod: Option<&LodView>) -> usize {
+        let bounds = (self.aabb_min, self.aabb_max);
+        lod.map_or(0, |lod| {
+            pick_level(lod, bounds, self.lod_scale, &self.lod_errors)
+        })
+    }
+
+    /// The index buffer and count of [`Self::level_for`]'s level.
+    pub(super) fn indices_for(&self, lod: Option<&LodView>) -> (&wgpu::Buffer, u32) {
+        let level = self.level_for(lod).checked_sub(1);
+        match level.and_then(|level| self.lod_levels.get(level)) {
+            Some(level) => (&level.index_buffer, level.index_count),
+            None => (&self.index_buffer, self.index_count),
         }
     }
 
@@ -276,6 +354,11 @@ impl GpuPrimitive {
                 if self.winding_unsure { 1.0 } else { 0.0 },
             ],
             dielectric: material.dielectric,
+            lobes: material.layers.lobes(),
+            sheen: material.layers.sheen(),
+            glass: material.layers.glass(material.ior),
+            absorption: material.layers.absorption(),
+            film: material.layers.film(),
         }
     }
 }
@@ -324,7 +407,12 @@ mod wgsl_layout {
                 occlusion_uv_row0,
                 occlusion_uv_row1,
                 material_flags,
-                dielectric
+                dielectric,
+                lobes,
+                sheen,
+                glass,
+                absorption,
+                film
             }),
             &wgsl("forward.wgsl"),
             "PrimUniforms_std140_0",

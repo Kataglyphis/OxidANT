@@ -23,12 +23,18 @@ pub enum TimedPass {
     /// The scene draw: the one of `Forward`, `GBuffer` + `DeferredLighting`, `RayTrace` or `PathTrace` that ran.
     /// No stamps of its own: it spans its nested scopes, from the first one's begin to the last one's end.
     Main,
-    /// Opaque geometry, sky, and blended geometry in one render pass.
+    /// Opaque geometry, sky, and blended geometry in one render pass; with glass in two, and the copy it shows between them.
     Forward,
     /// The deferred path's opaque geometry into the G-buffer, in place of `Forward`.
     GBuffer,
-    /// The deferred path's full-screen lighting, then its sky and blended geometry in the same pass.
+    /// The rays that find the deferred path's sun shadows and ambient occlusion, then their filter (one compute pass; only
+    /// with one of the two traced).
+    TracedOcclusion,
+    /// The deferred path's full-screen lighting, then its sky and blended geometry in the same pass; with glass as `Forward`.
     DeferredLighting,
+    /// The deferred path's reflections, only with them on: the two pyramids, the pass that walks them, and the next
+    /// one, which draws the sky and the blended geometry in `DeferredLighting`'s stead.
+    Reflections,
     /// The ray-traced mode's kernel, every tile in one compute pass, then the resolve into the HDR target with the
     /// sky where the rays missed; it replaces the shadow and forward passes.
     RayTrace,
@@ -57,7 +63,7 @@ pub enum TimedPass {
 impl TimedPass {
     /// Every pass in record order, `Main` before the scopes it spans: a raster frame's skip the traced passes, a
     /// traced frame's skip shadows to SSAO. Iteration order is the reporting order.
-    pub const ALL: [TimedPass; 20] = [
+    pub const ALL: [TimedPass; 22] = [
         TimedPass::DrawCull,
         TimedPass::ShadowCascades,
         TimedPass::PunctualShadows,
@@ -65,9 +71,11 @@ impl TimedPass {
         TimedPass::FogVolume,
         TimedPass::Main,
         TimedPass::GBuffer,
+        TimedPass::TracedOcclusion,
         TimedPass::Ssao,
         TimedPass::Forward,
         TimedPass::DeferredLighting,
+        TimedPass::Reflections,
         TimedPass::RayTrace,
         TimedPass::PathTrace,
         TimedPass::OcclusionCull,
@@ -96,7 +104,9 @@ impl TimedPass {
             TimedPass::ExposureReduce => "ExposureReduce",
             TimedPass::Tonemap => "Tonemap",
             TimedPass::GBuffer => "GBuffer",
+            TimedPass::TracedOcclusion => "TracedOcclusion",
             TimedPass::DeferredLighting => "DeferredLighting",
+            TimedPass::Reflections => "Reflections",
             TimedPass::Clouds => "Clouds",
             TimedPass::Temporal => "Temporal",
             TimedPass::RayTrace => "RayTrace",
@@ -123,7 +133,9 @@ impl TimedPass {
             TimedPass::ExposureReduce => "Exposure",
             TimedPass::Tonemap => "Tonemap",
             TimedPass::GBuffer => "  G-buffer",
+            TimedPass::TracedOcclusion => "  Traced shadows + AO",
             TimedPass::DeferredLighting => "  Lighting + sky",
+            TimedPass::Reflections => "  Reflections + sky",
             TimedPass::Clouds => "Clouds",
             TimedPass::Temporal => "Temporal AA",
             TimedPass::RayTrace => "  Ray trace + sky",
@@ -138,9 +150,11 @@ impl TimedPass {
         match self {
             TimedPass::Forward
             | TimedPass::GBuffer
+            | TimedPass::TracedOcclusion
             | TimedPass::Ssao
             | TimedPass::DeferredLighting
             | TimedPass::RayTrace
+            | TimedPass::Reflections
             | TimedPass::PathTrace => Some(TimedPass::Main),
             _ => None,
         }
@@ -173,6 +187,8 @@ impl TimedPass {
             TimedPass::CloudShadow => 17,
             TimedPass::Temporal => 18,
             TimedPass::FogVolume => 19,
+            TimedPass::TracedOcclusion => 20,
+            TimedPass::Reflections => 21,
         }
     }
 }
@@ -646,12 +662,13 @@ mod tests {
     }
 
     /// The C++ engine's `GPU_TIMED_PASS_EXPORT_NAMES` it shares with this renderer, each with its parent.
-    const CPP_SHARED_SCOPES: [(&str, Option<&str>); 11] = [
+    const CPP_SHARED_SCOPES: [(&str, Option<&str>); 12] = [
         ("Clouds", None),
         ("ShadowCascades", None),
         ("Main", None),
         ("Forward", Some("Main")),
         ("GBuffer", Some("Main")),
+        ("TracedOcclusion", Some("Main")),
         ("DeferredLighting", Some("Main")),
         ("RayTrace", Some("Main")),
         ("PathTrace", Some("Main")),

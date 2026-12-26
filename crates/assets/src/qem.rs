@@ -1,12 +1,27 @@
-//! Garland-Heckbert quadric error metric decimation: keeps creases that clustering flattens.
-//! The O(n log n) quality path; O(n) clustering stays the right trade for distant LODs.
+//! Garland-Heckbert quadric error metric decimation and the levels of detail both renderers draw: each level with its
+//! own vertices, triangles and material ids, and how far it strays from the full mesh ([`deviation`]).
 
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
+use std::fmt;
 
 use glam::{DMat3, DVec3, Vec3};
 
+use crate::parallel::{self, Budget};
 use crate::scene::{CpuPrimitive, Vertex};
+
+mod deviation;
+
+use deviation::FullMesh;
+
+/// The share of the mesh's triangles each level keeps, finest first.
+pub const LEVEL_SHARES: [f32; 4] = [0.5, 0.25, 0.125, 0.0625];
+
+/// A mesh of fewer triangles gets no levels: a draw costs more than they do.
+pub const MIN_TRIANGLES: usize = 32;
+
+/// A level must drop at least this share of the triangles of the one before it, or the chain ends.
+const MIN_SAVING: f32 = 0.2;
 
 /// Weight of the virtual planes along open boundaries, which stop an open mesh eroding from its rim.
 const BOUNDARY_WEIGHT: f64 = 100.0;
@@ -130,25 +145,178 @@ fn cost_key(cost: f64) -> u64 {
     cost.max(0.0).to_bits()
 }
 
-/// QEM decimation keeping `target_ratio` of the triangles; stops early when no collapse is legal.
-pub fn simplify_primitive_qem(prim: &CpuPrimitive, target_ratio: f32) -> CpuPrimitive {
-    let face_count = prim.indices.len() / 3;
-    if face_count == 0 || prim.vertices.is_empty() || target_ratio >= 1.0 {
-        return prim.clone();
+/// A triangle list to simplify.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Mesh<'a> {
+    pub vertices: &'a [Vertex],
+    pub indices: &'a [u32],
+    /// One id per triangle, or none for a mesh of one material.
+    pub materials: &'a [u32],
+}
+
+/// A simplified mesh. Its indices count from its own first vertex.
+#[derive(Clone, Debug, Default)]
+pub struct Level {
+    pub vertices: Vec<Vertex>,
+    pub indices: Vec<u32>,
+    /// One id per triangle, or none where the mesh had none.
+    pub materials: Vec<u32>,
+    /// How far the level strays from the full mesh, in the mesh's own units; never less than the finer level's.
+    pub error: f32,
+}
+
+/// Why a mesh cannot be simplified.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MeshFault {
+    /// An index past the last vertex.
+    Index { index: u32, vertices: usize },
+    /// Indices that do not make whole triangles.
+    Triangles { indices: usize },
+    /// Neither no material id nor one per triangle.
+    Materials { ids: usize, triangles: usize },
+    /// A vertex whose position is not finite.
+    Position { vertex: usize },
+}
+
+impl fmt::Display for MeshFault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Index { index, vertices } => {
+                write!(f, "index {index} is past the mesh's {vertices} vertices")
+            }
+            Self::Triangles { indices } => {
+                write!(f, "{indices} indices do not make whole triangles")
+            }
+            Self::Materials { ids, triangles } => {
+                write!(f, "{ids} material ids for {triangles} triangles")
+            }
+            Self::Position { vertex } => write!(f, "the position of vertex {vertex} is not finite"),
+        }
+    }
+}
+
+impl std::error::Error for MeshFault {}
+
+impl<'a> Mesh<'a> {
+    /// `prim`'s triangles, all of its one material.
+    pub fn of(prim: &'a CpuPrimitive) -> Self {
+        Self {
+            vertices: &prim.vertices,
+            indices: &prim.indices,
+            materials: &[],
+        }
     }
 
-    let Some(mesh) = WeldedMesh::build(prim) else {
-        return prim.clone();
-    };
-    let mut mesh = mesh;
+    fn check(&self) -> Result<(), MeshFault> {
+        let triangles = self.indices.len() / 3;
+        if !self.indices.len().is_multiple_of(3) {
+            return Err(MeshFault::Triangles {
+                indices: self.indices.len(),
+            });
+        }
+        if !self.materials.is_empty() && self.materials.len() != triangles {
+            return Err(MeshFault::Materials {
+                ids: self.materials.len(),
+                triangles,
+            });
+        }
+        let vertices = self.vertices.len();
+        if let Some(&index) = self.indices.iter().find(|&&i| i as usize >= vertices) {
+            return Err(MeshFault::Index { index, vertices });
+        }
+        let finite = |v: &Vertex| v.position.iter().all(|c| c.is_finite());
+        match self.vertices.iter().position(|v| !finite(v)) {
+            Some(vertex) => Err(MeshFault::Position { vertex }),
+            None => Ok(()),
+        }
+    }
+}
 
-    let target_faces = if target_ratio <= 0.0 {
-        0
-    } else {
-        (face_count as f64 * target_ratio as f64).round() as usize
+/// QEM decimation keeping `target_ratio` of the triangles; stops early when no collapse is legal.
+pub fn simplify_primitive_qem(
+    prim: &CpuPrimitive,
+    target_ratio: f32,
+) -> Result<CpuPrimitive, MeshFault> {
+    let mesh = Mesh::of(prim);
+    mesh.check()?;
+    if target_ratio >= 1.0 {
+        return Ok(prim.clone());
+    }
+    let Some(mut welded) = WeldedMesh::build(&mesh) else {
+        return Ok(prim.clone());
     };
-    mesh.decimate(target_faces);
-    mesh.into_primitive(prim)
+    welded.decimate(kept_faces(prim.indices.len() / 3, target_ratio));
+    let level = welded.level();
+    Ok(CpuPrimitive {
+        vertices: level.vertices,
+        indices: level.indices,
+        transform: prim.transform,
+        node_index: prim.node_index,
+        skin_index: prim.skin_index,
+        material: prim.material.clone(),
+        // Morph deltas cannot survive a new vertex count; morphed primitives never get a level.
+        morph_targets: Vec::new(),
+        morph_weights: Vec::new(),
+    })
+}
+
+/// `mesh`'s levels at [`LEVEL_SHARES`], finest first; fewer, or none, where it is small or no collapse is legal.
+pub fn level_chain(mesh: &Mesh) -> Result<Vec<Level>, MeshFault> {
+    mesh.check()?;
+    let triangles = mesh.indices.len() / 3;
+    let mut levels: Vec<Level> = Vec::new();
+    if triangles < MIN_TRIANGLES {
+        return Ok(levels);
+    }
+    let Some(mut welded) = WeldedMesh::build(mesh) else {
+        return Ok(levels);
+    };
+    let full = FullMesh::of(&welded);
+    let mut last = (triangles, 0.0);
+    for share in LEVEL_SHARES {
+        // One run, stopped at each level: the next one goes on from there.
+        welded.decimate(kept_faces(triangles, share));
+        let mut level = welded.level();
+        let drawn = level.indices.len() / 3;
+        if drawn == 0 || drawn as f32 > last.0 as f32 * (1.0 - MIN_SAVING) {
+            break;
+        }
+        level.error = full.deviation(&welded).max(last.1);
+        last = (drawn, level.error);
+        levels.push(level);
+    }
+    Ok(levels)
+}
+
+/// [`level_chain`] of each mesh, on several cores; a faulty one gets a warning and no levels.
+pub fn level_chains(meshes: &[Mesh]) -> Vec<Vec<Level>> {
+    let budget = Budget::new(MEMORY_BUDGET);
+    let numbered: Vec<(usize, &Mesh)> = meshes.iter().enumerate().collect();
+    parallel::map(&numbered, |(index, mesh)| {
+        let _lease = budget.lease(memory(mesh.indices.len() / 3));
+        chain_or_none(*index, mesh)
+    })
+}
+
+/// What the meshes that are simplified at the same time may take, in bytes.
+pub(crate) const MEMORY_BUDGET: u64 = 2 << 30;
+
+/// About what simplifying a mesh of `triangles` takes, in bytes: half of it for the queue of collapses.
+pub(crate) fn memory(triangles: usize) -> u64 {
+    triangles as u64 * 400
+}
+
+/// [`level_chain`] of the mesh with this index, or none, with a warning, for a faulty one.
+pub(crate) fn chain_or_none(index: usize, mesh: &Mesh) -> Vec<Level> {
+    level_chain(mesh).unwrap_or_else(|fault| {
+        log::warn!("mesh {index} keeps full detail: {fault}");
+        Vec::new()
+    })
+}
+
+/// The triangles left of `faces` at `share`; none for a share that is no number.
+fn kept_faces(faces: usize, share: f32) -> usize {
+    (faces as f64 * f64::from(share)).round() as usize
 }
 
 /// Per undirected edge, each face on it with the attribute sets at the edge's two ends.
@@ -162,6 +330,10 @@ struct WeldedMesh {
     attributes: Vec<Vertex>,
     /// Each face's corners as indices into `attributes`, parallel to `faces`.
     corners: Vec<[u32; 3]>,
+    /// Each face's material id, parallel to `faces`; empty for a mesh of one material.
+    materials: Vec<u32>,
+    /// The vertex each one was merged into; itself while it is alive.
+    merged_into: Vec<u32>,
     quadrics: Vec<Quadric>,
     alive: Vec<bool>,
     versions: Vec<u32>,
@@ -170,20 +342,25 @@ struct WeldedMesh {
     faces: Vec<[u32; 3]>,
     face_alive: Vec<bool>,
     live_faces: usize,
+    /// Every edge's collapse, cheapest first, stale ones included.
+    queue: BinaryHeap<Candidate>,
 }
 
 impl WeldedMesh {
-    fn build(prim: &CpuPrimitive) -> Option<Self> {
-        let (positions, remap) = weld_positions(&prim.vertices)?;
-        let wedge = distinct_wedges(&prim.vertices, &remap);
+    /// `None` when no triangle has an area; `mesh` passed [`Mesh::check`].
+    fn build(mesh: &Mesh) -> Option<Self> {
+        let (positions, remap) = weld_positions(mesh.vertices)?;
+        let wedge = distinct_wedges(mesh.vertices, &remap);
 
-        let mut faces: Vec<[u32; 3]> = Vec::with_capacity(prim.indices.len() / 3);
-        let mut corners: Vec<[u32; 3]> = Vec::with_capacity(prim.indices.len() / 3);
-        for tri in prim.indices.as_chunks::<3>().0 {
+        let mut faces: Vec<[u32; 3]> = Vec::with_capacity(mesh.indices.len() / 3);
+        let mut corners: Vec<[u32; 3]> = Vec::with_capacity(mesh.indices.len() / 3);
+        let mut materials: Vec<u32> = Vec::with_capacity(mesh.materials.len());
+        for (index, tri) in mesh.indices.as_chunks::<3>().0.iter().enumerate() {
             let face = tri.map(|i| remap[i as usize]);
-            if face[0] != face[1] && face[1] != face[2] && face[0] != face[2] {
+            if !has_two_alike(face) {
                 faces.push(face);
                 corners.push(tri.map(|i| wedge[i as usize]));
+                materials.extend(mesh.materials.get(index));
             }
         }
         if faces.is_empty() {
@@ -198,10 +375,12 @@ impl WeldedMesh {
             }
         }
 
-        let mut mesh = Self {
+        let mut welded = Self {
             positions,
-            attributes: prim.vertices.clone(),
+            attributes: mesh.vertices.to_vec(),
             corners,
+            materials,
+            merged_into: (0..vertex_count as u32).collect(),
             quadrics: vec![Quadric::default(); vertex_count],
             alive: vec![true; vertex_count],
             versions: vec![0; vertex_count],
@@ -209,9 +388,13 @@ impl WeldedMesh {
             live_faces: faces.len(),
             face_alive: vec![true; faces.len()],
             faces,
+            queue: BinaryHeap::new(),
         };
-        mesh.accumulate_quadrics();
-        Some(mesh)
+        welded.accumulate_quadrics();
+        for (a, b) in welded.unique_edges() {
+            welded.enqueue(a, b);
+        }
+        Some(welded)
     }
 
     /// Area-weighted face quadrics, so slivers cannot outvote a large face, plus constraint quadrics.
@@ -248,8 +431,12 @@ impl WeldedMesh {
         }
     }
 
-    /// Open-rim edges and attribute seams, each with a face beside it, sorted for determinism.
-    /// Planes along them stop an open mesh eroding from its rim and keep seams where they are.
+    fn material(&self, face: u32) -> u32 {
+        self.materials.get(face as usize).copied().unwrap_or(0)
+    }
+
+    /// Open-rim edges, attribute seams and borders between materials, each with a face beside it, sorted for determinism.
+    /// Planes along them stop an open mesh eroding from its rim and keep seams and borders where they are.
     fn constrained_edges(&self) -> Vec<((u32, u32), u32)> {
         let mut sides: EdgeSides = HashMap::new();
         for (face_index, (face, corners)) in self.faces.iter().zip(&self.corners).enumerate() {
@@ -265,7 +452,10 @@ impl WeldedMesh {
         }
         let mut edges: Vec<((u32, u32), u32)> = Vec::new();
         for (key, faces) in &sides {
-            let seam = faces.len() == 2 && faces[0].1 != faces[1].1;
+            let parts = |a: &(u32, [u32; 2]), b: &(u32, [u32; 2])| {
+                a.1 != b.1 || self.material(a.0) != self.material(b.0)
+            };
+            let seam = faces.len() == 2 && parts(&faces[0], &faces[1]);
             if faces.len() == 1 || seam {
                 edges.extend(faces.iter().map(|&(face_index, _)| (*key, face_index)));
             }
@@ -347,13 +537,13 @@ impl WeldedMesh {
         )
     }
 
-    fn push(&self, heap: &mut BinaryHeap<Candidate>, v0: u32, v1: u32) {
+    fn enqueue(&mut self, v0: u32, v1: u32) {
         let (a, b) = edge_key(v0, v1);
         if a == b || !self.alive[a as usize] || !self.alive[b as usize] {
             return;
         }
         let (target, cost) = self.evaluate(a, b);
-        heap.push(Candidate {
+        self.queue.push(Candidate {
             key: cost_key(cost),
             v0: a,
             v1: b,
@@ -363,14 +553,12 @@ impl WeldedMesh {
         });
     }
 
+    /// Collapses the cheapest edges until `target_faces` are left; a second call goes on from where the first stopped.
     fn decimate(&mut self, target_faces: usize) {
-        let mut heap = BinaryHeap::new();
-        for (a, b) in self.unique_edges() {
-            self.push(&mut heap, a, b);
-        }
-
         while self.live_faces > target_faces {
-            let Some(candidate) = heap.pop() else { break };
+            let Some(candidate) = self.queue.pop() else {
+                break;
+            };
             let (v0, v1) = (candidate.v0 as usize, candidate.v1 as usize);
             if !self.alive[v0]
                 || !self.alive[v1]
@@ -382,9 +570,8 @@ impl WeldedMesh {
             if !self.collapse(candidate.v0, candidate.v1, candidate.target) {
                 continue;
             }
-            let neighbours = self.neighbours(candidate.v0);
-            for n in neighbours {
-                self.push(&mut heap, candidate.v0, n);
+            for n in self.neighbours(candidate.v0) {
+                self.enqueue(candidate.v0, n);
             }
         }
     }
@@ -448,6 +635,7 @@ impl WeldedMesh {
         self.live_faces -= removed;
 
         self.alive[v1 as usize] = false;
+        self.merged_into[v1 as usize] = v0;
         let q1 = self.quadrics[v1 as usize];
         self.quadrics[v0 as usize].add(&q1);
         self.versions[v0 as usize] += 1;
@@ -541,42 +729,53 @@ impl WeldedMesh {
         }
     }
 
-    fn into_primitive(self, source: &CpuPrimitive) -> CpuPrimitive {
-        // One output vertex per (position, attribute set): a seam keeps both of its sides.
+    /// The mesh as it stands: one vertex per (position, attribute set), so a seam keeps both of its sides.
+    fn level(&self) -> Level {
         let mut remap: HashMap<(u32, u32), u32> = HashMap::new();
-        let mut vertices = Vec::new();
-        let mut indices = Vec::with_capacity(self.live_faces * 3);
-
-        for (face_index, face) in self.faces.iter().enumerate() {
-            if !self.face_alive[face_index] {
-                continue;
-            }
-            if face[0] == face[1] || face[1] == face[2] || face[0] == face[2] {
-                continue;
-            }
-            for (&v, &wedge) in face.iter().zip(&self.corners[face_index]) {
+        let mut level = Level::default();
+        level.indices.reserve(self.live_faces * 3);
+        for (face_index, face) in self.live() {
+            for (&v, &wedge) in face.iter().zip(&self.corners[face_index as usize]) {
                 let index = *remap.entry((v, wedge)).or_insert_with(|| {
                     let mut vertex = self.attributes[wedge as usize];
                     vertex.position = self.positions[v as usize].as_vec3().to_array();
-                    vertices.push(vertex);
-                    (vertices.len() - 1) as u32
+                    level.vertices.push(vertex);
+                    (level.vertices.len() - 1) as u32
                 });
-                indices.push(index);
+                level.indices.push(index);
             }
+            level
+                .materials
+                .extend(self.materials.get(face_index as usize));
         }
-
-        CpuPrimitive {
-            vertices,
-            indices,
-            transform: source.transform,
-            node_index: source.node_index,
-            skin_index: source.skin_index,
-            material: source.material.clone(),
-            // Morph deltas cannot survive a new vertex count; morphed primitives never get a LOD.
-            morph_targets: Vec::new(),
-            morph_weights: Vec::new(),
-        }
+        level
     }
+
+    /// The vertex that each one ended up in, itself for one that is alive.
+    fn merged(&self) -> Vec<u32> {
+        let mut merged = self.merged_into.clone();
+        for v in 0..merged.len() {
+            let mut end = v;
+            while merged[end] as usize != end {
+                merged[end] = merged[merged[end] as usize];
+                end = merged[end] as usize;
+            }
+            merged[v] = end as u32;
+        }
+        merged
+    }
+
+    /// The faces left, each with its index; a collapse can leave one of them without an area.
+    fn live(&self) -> impl Iterator<Item = (u32, [u32; 3])> + Clone + '_ {
+        let faces = self.faces.iter().zip(&self.face_alive).enumerate();
+        faces
+            .filter(|(_, (face, alive))| **alive && !has_two_alike(**face))
+            .map(|(index, (face, _))| (index as u32, *face))
+    }
+}
+
+fn has_two_alike(face: [u32; 3]) -> bool {
+    face[0] == face[1] || face[1] == face[2] || face[0] == face[2]
 }
 
 /// Welds positions within a millionth of the bounding diagonal; `None` for a degenerate mesh.
@@ -742,6 +941,10 @@ mod tests {
         primitive(vertices, indices)
     }
 
+    fn simplified(prim: &CpuPrimitive, ratio: f32) -> CpuPrimitive {
+        simplify_primitive_qem(prim, ratio).expect("the mesh is sound")
+    }
+
     #[test]
     fn quadric_of_a_plane_is_zero_on_the_plane() {
         let q = Quadric::from_plane(DVec3::Z, -2.0, 1.0);
@@ -781,14 +984,14 @@ mod tests {
             vertex([1.0, 1.0, 0.0]),
         ];
         let prim = primitive(vertices, vec![0, 1, 2, 3, 5, 4]);
-        let mesh = WeldedMesh::build(&prim).expect("weldable");
+        let mesh = WeldedMesh::build(&Mesh::of(&prim)).expect("weldable");
         assert_eq!(mesh.positions.len(), 4);
     }
 
     #[test]
     fn empty_and_tiny_meshes_do_not_panic() {
         let empty = primitive(Vec::new(), Vec::new());
-        assert!(simplify_primitive_qem(&empty, 0.5).indices.is_empty());
+        assert!(simplified(&empty, 0.5).indices.is_empty());
 
         let single = primitive(
             vec![
@@ -799,7 +1002,7 @@ mod tests {
             vec![0, 1, 2],
         );
         for ratio in [0.0, 0.5, 1.0, 2.0, -1.0, f32::NAN] {
-            let out = simplify_primitive_qem(&single, ratio);
+            let out = simplified(&single, ratio);
             assert_eq!(out.indices.len() % 3, 0);
         }
 
@@ -807,21 +1010,21 @@ mod tests {
         for v in &mut degenerate.vertices {
             v.position = [1.0, 1.0, 1.0];
         }
-        let out = simplify_primitive_qem(&degenerate, 0.5);
+        let out = simplified(&degenerate, 0.5);
         assert_eq!(out.vertices.len(), degenerate.vertices.len());
     }
 
     #[test]
     fn ratio_at_or_above_one_is_a_passthrough() {
         let full = grid(8);
-        let out = simplify_primitive_qem(&full, 1.0);
+        let out = simplified(&full, 1.0);
         assert_eq!(out.indices, full.indices);
     }
 
     #[test]
     fn collapse_that_folds_a_face_is_rejected() {
         // Dragging a vertex across its fan inverts the faces on the far side.
-        let mut mesh = WeldedMesh::build(&grid(5)).expect("weldable");
+        let mut mesh = WeldedMesh::build(&Mesh::of(&grid(5))).expect("weldable");
         let far = DVec3::new(-50.0, -50.0, 0.0);
         assert!(
             !mesh.collapse(12, 13, far),

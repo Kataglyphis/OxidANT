@@ -22,6 +22,7 @@ const SHARED: LoadOptions = LoadOptions {
         max_side: 0,
     },
     share_meshes: true,
+    level_chains: false,
 };
 
 fn fixture(name: &str) -> PathBuf {

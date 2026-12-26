@@ -1,10 +1,18 @@
 //! What the host hands the editor each frame, all plain data, so the editor runs and tests without a GPU.
 
 use glam::Vec4;
+use kataglyphis_assets::edits::{EditableScene, SceneEdits};
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::debug_lines::LineSets;
+use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::hdr_display::HdrSettings;
+use kataglyphis_render_core::picture_settings::PictureSettings;
+use kataglyphis_render_core::preferences::{DrawSettings, SkySettings};
+use kataglyphis_render_core::scene_tools::PickedPart;
 use kataglyphis_render_core::sun::SunSettings;
+use kataglyphis_render_core::traced_occlusion::TracedOcclusionSettings;
+use kataglyphis_render_core::views::View;
 
 use crate::adapter::{self, AdapterClass, AdapterHint, AdapterIdentity};
 use crate::context::GpuContext;
@@ -15,10 +23,12 @@ use crate::app::Notice;
 use crate::render::clouds::CloudSettings;
 use crate::render::forward::{ForwardRenderer, RasterPath};
 use crate::render::fxaa::FxaaMode;
+use crate::render::gpu_memory::GpuMemory;
 use crate::render::gpu_timing::TimedPass;
 use crate::render::model_transform::ModelTransform;
 use crate::render::playback::Playback;
 use crate::render::quality::{QualityKnobs, QualityPreset};
+use crate::render::reflections::ReflectionSettings;
 use crate::render::render_scale::RenderScale;
 use crate::render::shadow_settings::ShadowSettings;
 use crate::render::tonemap::Tonemapper;
@@ -41,19 +51,27 @@ pub struct RendererSettings {
     pub color_table_strength: f32,
     pub ssao_strength: f32,
     pub ssao_radius: f32,
+    pub bent_normals: bool,
+    pub reflections: ReflectionSettings,
     pub exposure_ev: f32,
     pub auto_exposure: bool,
     pub auto_exposure_speed: f32,
     pub occlusion_queries_enabled: bool,
     pub gpu_culling_enabled: bool,
+    pub lod_enabled: bool,
     pub shadows: ShadowSettings,
+    pub traced_occlusion: TracedOcclusionSettings,
     pub frustum_culling: bool,
     pub skybox_enabled: bool,
     pub atmosphere: AtmosphereSettings,
     pub fog: FogSettings,
     pub model_transform: ModelTransform,
+    /// The values in place of the file's, for [`SceneStatus::editable`]'s materials and lights.
+    pub scene_edits: SceneEdits,
     pub playback: Playback,
     pub raster_path: RasterPath,
+    pub debug_view: DebugView,
+    pub debug_lines: LineSets,
     pub temporal: bool,
     pub fxaa: FxaaMode,
     pub render_scale: RenderScale,
@@ -72,39 +90,48 @@ pub struct RendererSettings {
 impl Default for RendererSettings {
     /// `ForwardRenderer::new`'s values and a new context's VSync; a GPU test keeps them equal.
     fn default() -> Self {
+        let picture = PictureSettings::default();
+        let (sky, drawing) = (SkySettings::default(), DrawSettings::default());
         Self {
             light_dir_ambient: SunSettings::default().light_dir_ambient(),
             light_color_intensity: SunSettings::default().light_color_intensity(),
             sun_angular_size: SunSettings::default().angular_size,
             ibl_intensity: 1.0,
-            sky_visibility: kataglyphis_assets::sky_visibility::ON_BY_DEFAULT,
-            bloom_strength: 0.6,
-            tonemapper: Tonemapper::Aces,
-            dither: true,
-            color_table_strength: 1.0,
-            ssao_strength: 0.7,
-            ssao_radius: 0.6,
-            exposure_ev: 0.0,
-            auto_exposure: false,
-            auto_exposure_speed: 3.0,
-            occlusion_queries_enabled: false,
-            gpu_culling_enabled: false,
+            sky_visibility: sky.visibility,
+            bloom_strength: picture.bloom_strength,
+            tonemapper: picture.tonemapper,
+            dither: picture.dither,
+            color_table_strength: picture.color_table_strength,
+            ssao_strength: picture.ssao_strength,
+            ssao_radius: picture.ssao_radius,
+            bent_normals: picture.bent_normals,
+            reflections: picture.reflections,
+            exposure_ev: picture.exposure_ev,
+            auto_exposure: picture.auto_exposure,
+            auto_exposure_speed: picture.auto_exposure_speed,
+            occlusion_queries_enabled: drawing.occlusion_queries,
+            gpu_culling_enabled: drawing.gpu_culling,
+            lod_enabled: drawing.levels_of_detail,
             shadows: ShadowSettings::default(),
-            frustum_culling: true,
-            skybox_enabled: true,
+            traced_occlusion: TracedOcclusionSettings::default(),
+            frustum_culling: drawing.frustum_culling,
+            skybox_enabled: sky.skybox,
             atmosphere: AtmosphereSettings::default(),
             fog: FogSettings::default(),
             model_transform: ModelTransform::default(),
+            scene_edits: SceneEdits::default(),
             playback: Playback::default(),
-            raster_path: RasterPath::Forward,
-            temporal: false,
-            fxaa: FxaaMode::Always,
+            raster_path: drawing.raster_path,
+            debug_view: DebugView::Off,
+            debug_lines: LineSets::NONE,
+            temporal: drawing.temporal,
+            fxaa: drawing.fxaa,
             render_scale: RenderScale::default(),
             clouds: CloudSettings::default(),
             render_mode: RenderMode::Raster,
             trace: TraceSettings::default(),
             reset_accumulation: false,
-            vsync: true,
+            vsync: drawing.vsync,
             hdr: HdrSettings::default(),
         }
     }
@@ -124,19 +151,26 @@ impl RendererSettings {
             color_table_strength: renderer.color_table_strength,
             ssao_strength: renderer.ssao_strength,
             ssao_radius: renderer.ssao_radius,
+            bent_normals: renderer.bent_normals,
+            reflections: renderer.reflections,
             exposure_ev: renderer.exposure_ev,
             auto_exposure: renderer.auto_exposure,
             auto_exposure_speed: renderer.auto_exposure_speed,
             occlusion_queries_enabled: renderer.occlusion_queries_enabled,
             gpu_culling_enabled: renderer.gpu_culling_enabled,
+            lod_enabled: renderer.lod_enabled,
             shadows: renderer.shadows,
+            traced_occlusion: renderer.traced_occlusion,
             frustum_culling: renderer.frustum_culling,
             skybox_enabled: renderer.skybox_enabled,
             atmosphere: renderer.atmosphere,
             fog: renderer.fog,
             model_transform: renderer.model_transform,
+            scene_edits: renderer.scene_edits.clone(),
             playback: renderer.playback,
             raster_path: renderer.raster_path,
+            debug_view: renderer.debug_view,
+            debug_lines: renderer.debug_lines,
             temporal: renderer.temporal,
             fxaa: renderer.fxaa,
             render_scale: renderer.render_scale,
@@ -161,19 +195,26 @@ impl RendererSettings {
         renderer.color_table_strength = self.color_table_strength;
         renderer.ssao_strength = self.ssao_strength;
         renderer.ssao_radius = self.ssao_radius;
+        renderer.bent_normals = self.bent_normals;
+        renderer.reflections = self.reflections;
         renderer.exposure_ev = self.exposure_ev;
         renderer.auto_exposure = self.auto_exposure;
         renderer.auto_exposure_speed = self.auto_exposure_speed;
         renderer.occlusion_queries_enabled = self.occlusion_queries_enabled;
         renderer.gpu_culling_enabled = self.gpu_culling_enabled;
+        renderer.lod_enabled = self.lod_enabled;
         renderer.shadows = self.shadows;
+        renderer.traced_occlusion = self.traced_occlusion.sanitized();
         renderer.frustum_culling = self.frustum_culling;
         renderer.skybox_enabled = self.skybox_enabled;
         renderer.atmosphere = self.atmosphere;
         renderer.fog = self.fog;
         renderer.model_transform = self.model_transform;
+        renderer.scene_edits.clone_from(&self.scene_edits);
         renderer.playback = self.playback;
         renderer.raster_path = self.raster_path;
+        renderer.debug_view = self.debug_view;
+        renderer.debug_lines = self.debug_lines;
         renderer.temporal = self.temporal;
         renderer.fxaa = self.fxaa;
         renderer.render_scale = self.render_scale;
@@ -189,6 +230,22 @@ impl RendererSettings {
 }
 
 impl RendererSettings {
+    /// The settings without what moves by itself, so a frame that only goes on is no change to undo.
+    pub fn lasting(&self) -> Self {
+        let mut lasting = self.at_the_moment_of(&Self::default());
+        lasting.playback.time_s = 0.0;
+        lasting
+    }
+
+    /// The settings with the clip's clock and Auto's render scale as `now` has them.
+    pub fn at_the_moment_of(&self, now: &Self) -> Self {
+        let mut settings = self.clone();
+        settings.playback.time_s = now.playback.time_s;
+        settings.reset_accumulation = false;
+        settings.render_scale = self.render_scale.steered_as(&now.render_scale);
+        settings
+    }
+
     /// The knobs the quality presets set.
     pub fn quality_knobs(&self) -> QualityKnobs {
         QualityKnobs::of(
@@ -238,16 +295,22 @@ pub struct SceneStats {
     pub color_table: bool,
     /// Where the traced modes' scene is.
     pub trace: TraceStatus,
-    /// What the frame draws: raster while a traced pick waits for its scene, or while its accumulation does not fit.
+    /// What the frame draws: raster while a traced pick waits for its scene or cannot draw.
     pub drawn_mode: RenderMode,
     /// Why a traced pick with its scene ready rasters, see [`ForwardRenderer::traced_fallback`].
     pub trace_fallback: Option<String>,
+    /// What the deferred path's traced shadows and AO wait for, see [`ForwardRenderer::traced_shares_wait`].
+    pub traced_shares_wait: Option<String>,
     /// Samples per pixel in the path tracer's running mean.
     pub accumulated_samples: u64,
     /// The EV auto exposure settled on, a few frames late.
     pub adapted_ev: Option<f32>,
     /// Each of the scene's clips by name, with its length in seconds.
     pub clips: Vec<(String, f32)>,
+    /// The host's while the profiler's Memory tab is open; `None` also where wgpu reports nothing.
+    pub memory: Option<GpuMemory>,
+    /// Bytes of the textures that the frame's passes draw into and share.
+    pub pass_targets: u64,
 }
 
 impl SceneStats {
@@ -263,12 +326,15 @@ impl SceneStats {
             trace: renderer.trace_status(),
             drawn_mode: renderer.drawn_mode(),
             trace_fallback: renderer.traced_fallback(),
+            traced_shares_wait: renderer.traced_shares_wait(),
             accumulated_samples: renderer.accumulated_samples(),
             adapted_ev: renderer.adapted_ev(),
             clips: renderer
                 .animation_clips()
                 .map(|(name, duration)| (name.to_owned(), duration))
                 .collect(),
+            memory: None,
+            pass_targets: renderer.transient_texture_bytes(),
         }
     }
 }
@@ -294,18 +360,35 @@ pub struct SceneStatus<'a> {
     pub notice: Option<&'a Notice>,
     /// The loaded scene's credit, `asset.copyright` else its `ATTRIBUTION.txt`, which CC BY asks to show.
     pub credit: Option<&'a str>,
+    /// The scene's saved views, in the order a flight visits them.
+    pub views: &'a [View],
+    /// The camera flies through them.
+    pub flying: bool,
+    pub picked: Option<PickedPart>,
+    /// The materials and lights the inspector edits, as the file has them.
+    pub editable: &'a EditableScene,
+    /// There is a step of the settings to take back, and one to take again.
+    pub can_undo: bool,
+    pub can_redo: bool,
 }
 
 impl SceneStatus<'static> {
     /// No library, nothing loaded or loading.
     pub fn empty() -> Self {
         static EMPTY: ModelLibrary = ModelLibrary::empty();
+        static NOTHING: EditableScene = EditableScene::empty();
         Self {
             library: &EMPTY,
             loaded: None,
             loading: None,
             notice: None,
             credit: None,
+            views: &[],
+            flying: false,
+            picked: None,
+            editable: &NOTHING,
+            can_undo: false,
+            can_redo: false,
         }
     }
 }
@@ -396,7 +479,7 @@ pub struct DeviceInfo {
     pub class: AdapterClass,
     /// The status bar's word on an integrated adapter, with its tooltip.
     pub hint: Option<AdapterHint>,
-    /// Natively, the adapters a relaunch can pick, by [`crate::adapter::entry_labels`]; empty in a browser.
+    /// Natively, the entries of the adapters a relaunch can pick ([`crate::adapter::adapter_rows`]); empty in a browser.
     pub adapters: Vec<String>,
     /// Which of `adapters` the renderer runs on.
     pub current: Option<usize>,
@@ -419,7 +502,8 @@ impl DeviceInfo {
             .iter()
             .any(|info| info.device_type == wgpu::DeviceType::DiscreteGpu);
         device.hint = adapter::hint(device.class, browser, discrete);
-        device.adapters = gpu.adapter_entries.clone();
+        let entries = gpu.adapter_rows.iter().map(|row| row.entry.clone());
+        device.adapters = entries.collect();
         device.current = gpu.adapter_index;
         device.hdr = gpu.hdr_surface().is_some();
         device
@@ -451,27 +535,18 @@ pub struct ModelSource {
 }
 
 impl ModelSource {
-    /// Named by its folder and file stem, the C++ display name.
+    /// Named by its folder and file stem, as in the C++ editor.
     pub fn from_path(path: &std::path::Path) -> Self {
-        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned());
-        let folder = path
-            .parent()
-            .and_then(|p| p.file_name())
-            .map(|s| s.to_string_lossy().into_owned());
-        let name = match (folder, stem) {
-            (Some(folder), Some(stem)) => format!("{folder}/{stem}"),
-            (None, Some(stem)) => stem,
-            _ => path.display().to_string(),
-        };
+        let path = path.display().to_string();
         Self {
-            name,
-            path: path.display().to_string(),
+            name: kataglyphis_render_core::views::scene_name(&path),
+            path,
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::render::tracer::FurnaceSettings;
 
@@ -571,13 +646,37 @@ mod tests {
             clamp_sample: 10.0,
             lens_radius: 0.1,
             focus_distance: 3.0,
+            sample_sky: false,
+            sample_emitters: false,
             denoise: true,
             furnace: Some(FurnaceSettings::default()),
         }
     }
 
+    /// A scene of one material, made rough.
+    fn changed_scene() -> SceneEdits {
+        let scene = EditableScene::of(&crate::scene::CpuScene {
+            primitives: vec![crate::ui::editor::tests::part_of(Default::default())],
+            ..Default::default()
+        });
+        let mut edits = SceneEdits::default();
+        let mut values = scene.materials[0].file;
+        values.roughness = 0.25;
+        edits.set_material(&scene, 0, &values);
+        edits
+    }
+
+    fn changed_fog() -> FogSettings {
+        FogSettings {
+            enabled: true,
+            density: 0.7,
+            height: 0.5,
+            glow: 0.1,
+        }
+    }
+
     /// Every field away from its default, written as a literal so a new field must join it.
-    fn changed_settings() -> RendererSettings {
+    pub(in crate::ui::editor) fn changed_settings() -> RendererSettings {
         let defaults = RendererSettings::default();
         RendererSettings {
             light_dir_ambient: Vec4::new(0.0, 1.0, 0.0, 0.5),
@@ -591,12 +690,23 @@ mod tests {
             color_table_strength: 0.25,
             ssao_strength: 0.1,
             ssao_radius: 2.5,
+            bent_normals: !defaults.bent_normals,
+            reflections: ReflectionSettings {
+                enabled: true,
+                roughness: 0.9,
+            },
             exposure_ev: 1.5,
             auto_exposure: !defaults.auto_exposure,
             auto_exposure_speed: 1.0,
             occlusion_queries_enabled: !defaults.occlusion_queries_enabled,
             gpu_culling_enabled: !defaults.gpu_culling_enabled,
+            lod_enabled: !defaults.lod_enabled,
             shadows: changed_shadows(),
+            traced_occlusion: TracedOcclusionSettings {
+                shadows: true,
+                ambient: true,
+                rays_per_pixel: 4,
+            },
             frustum_culling: !defaults.frustum_culling,
             skybox_enabled: !defaults.skybox_enabled,
             atmosphere: AtmosphereSettings {
@@ -604,16 +714,12 @@ mod tests {
                 haze: 3.0,
                 distance: 20.0,
             },
-            fog: FogSettings {
-                enabled: true,
-                density: 0.7,
-                height: 0.5,
-                glow: 0.1,
-            },
+            fog: changed_fog(),
             model_transform: ModelTransform {
                 position: glam::Vec3::X,
                 rotation_deg: glam::Vec3::new(0.0, 90.0, 0.0),
             },
+            scene_edits: changed_scene(),
             playback: Playback {
                 clip: 1,
                 playing: false,
@@ -621,6 +727,8 @@ mod tests {
                 time_s: 1.0,
             },
             raster_path: RasterPath::Deferred,
+            debug_view: DebugView::Normal,
+            debug_lines: LineSets(5),
             temporal: !defaults.temporal,
             fxaa: FxaaMode::Deferred,
             render_scale: RenderScale {
@@ -663,19 +771,26 @@ mod tests {
             color_table_strength,
             ssao_strength,
             ssao_radius,
+            bent_normals,
+            reflections,
             exposure_ev,
             auto_exposure,
             auto_exposure_speed,
             occlusion_queries_enabled,
             gpu_culling_enabled,
+            lod_enabled,
             shadows,
+            traced_occlusion,
             frustum_culling,
             skybox_enabled,
             atmosphere,
             fog,
             model_transform,
+            scene_edits,
             playback,
             raster_path,
+            debug_view,
+            debug_lines,
             temporal,
             fxaa,
             render_scale,
@@ -715,10 +830,14 @@ mod tests {
         let settings = changed_settings();
         settings.apply(&mut renderer, &mut gpu);
         assert_eq!(renderer.shadows, settings.shadows);
+        assert_eq!(renderer.traced_occlusion, settings.traced_occlusion);
         assert_eq!(renderer.model_transform, settings.model_transform);
+        assert_eq!(renderer.scene_edits, settings.scene_edits);
         assert_eq!(renderer.playback, settings.playback);
         assert_eq!(renderer.clouds, settings.clouds);
         assert_eq!(renderer.render_mode, settings.render_mode);
+        assert_eq!(renderer.debug_view, settings.debug_view);
+        assert_eq!(renderer.debug_lines, settings.debug_lines);
         assert_eq!(renderer.trace_settings, settings.trace);
         assert_eq!(gpu.vsync(), settings.vsync);
         assert_eq!(gpu.hdr(), settings.hdr);

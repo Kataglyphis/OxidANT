@@ -1,11 +1,17 @@
 """The f64 model of punctual_light.slang and path_integrator.slang over path_integrator_test.slang's FloorScene."""
-import math
 from dataclasses import dataclass, replace
 
 import shader_model as sm
+import shader_model_denoise as sd
+import shader_model_emitters as em
 import shader_model_estimator as se
 import shader_model_fog as sf
+import shader_model_layers as la
+import shader_model_ray_cone as rc
 import shader_model_shadow as ss
+import shader_model_sky_table as st
+import shader_model_thin_film as tf
+import shader_model_transmission as tr
 from shader_model import (
     Real,
     Surface,
@@ -15,6 +21,7 @@ from shader_model import (
     dot,
     normalize,
     pow_,
+    real,
     rmax,
     smoothstep,
     visit,
@@ -27,6 +34,8 @@ TRACE_TMAX = 10000.0
 TRACE_SURFACE_OFFSET = 0.0001
 TRACE_LIGHT_SPAN = 1.0 - 1e-4
 PUNCTUAL_AT_INFINITY = 3.0e38
+LAMP_HEIGHT = 3.0
+LAMP_REACH = 1.5
 ZERO = (0.0, 0.0, 0.0)
 
 # ---- common/punctual_light.slang ----
@@ -81,6 +90,8 @@ class TracedSurface:
     roughness: Real
     dielectric: Vec
     unlit: bool
+    layers: la.Layers
+    emitter_density: Real
 
 
 @dataclass
@@ -96,6 +107,7 @@ class Segment:
     tmin: Real
     direction: Vec
     tmax: Real
+    cone: rc.Cone
 
 
 @dataclass
@@ -111,8 +123,39 @@ class FloorScene:
     sun_t: Real
     sun_tan: Real
     fog: sf.Fog
+    table: st.SkyTable
+    lamp: Vec
+
+    @property
+    def emitters(self) -> em.Emitters:
+        """Two triangles over the floor; the first of two instances hands every draw to the second."""
+        near, far, up = real(-LAMP_REACH), real(LAMP_REACH), real(LAMP_HEIGHT)
+        one, two = (Vec(near, up, near), Vec(far, up, near), Vec(far, up, far)), (Vec(near, up, near), Vec(far, up, far), Vec(near, up, far))
+        cells = [(Real(0.0), 0, Real(0.0), 2), (Real(0.5), 1, Real(0.25), 0), (Real(1.0), 1, Real(0.75), 1)]
+        return em.Emitters(2 if any(c.v > 0.0 for c in self.lamp.c) else 0, lambda index: (real(index), 1, real(index), 0),
+                           lambda index: cells[index], lambda _, triangle: (one, two)[triangle])
+
+    def lamp_surface(self, ray: Segment, t: Real) -> TracedSurface:
+        """It dims with the width of the ray that sees it, as a fine texture would change."""
+        return replace(self.floor, position=ray.origin + ray.direction * t, face_normal=Vec(0.0, -1.0, 0.0),
+                       normal=-self.floor.normal, emissive=self.lamp / (1.0 + ray.cone.width + ray.cone.spread * t))
+
+    def lamp_hit(self, ray: Segment) -> TracedSurface | None:
+        if self.emitters.instances == 0 or not below(0.0, ray.direction.y, "the ray against the lamp's plane"):
+            return None
+        up = (LAMP_HEIGHT - ray.origin.y) / ray.direction.y
+        at = ray.origin + ray.direction * up
+        inside = [below(abs(c.v), LAMP_REACH, "the ray against the lamp's edge") for c in (at.x, at.z)]
+        if not all(inside) or below(ray.tmax, up, "the lamp against tmax"):
+            return None
+        visit("lamp hit")
+        triangle = 0 if below(at.z, at.x, "the ray against the lamp's diagonal") else 1
+        return replace(self.lamp_surface(ray, up), emitter_density=em.emitter_density(self.emitters, 1, triangle))
 
     def closest(self, ray: Segment) -> tuple[bool, TracedSurface]:
+        lamp = self.lamp_hit(ray)
+        if lamp is not None:
+            return True, lamp
         found = False
         if below(ray.direction.y, 0.0, "the ray against the floor's plane"):
             t = -ray.origin.y / ray.direction.y
@@ -131,22 +174,37 @@ class FloorScene:
         moved = self.light.position + Vec(0.0, 0.0, 0.5) * float(index)
         return replace(self.light, position=moved, radiance=self.light.radiance / (1.0 + float(index)))
 
+    def bounce_sky(self, origin: Vec, d: Vec) -> Vec:
+        return (d * 0.5 + 0.5) * (0.25 + 0.01 * origin.x)
+
     def furnace_on(self) -> bool:
         return below(0.5, self.furnace.w, "the furnace switch")
 
 
-def hit_reflectance(s: TracedSurface) -> Vec:
-    return surface_reflectance(s.albedo, s.metallic, s.dielectric)
+def hit_reflectance(s: TracedSurface, v: Vec) -> Vec:
+    return tf.filmed_toward(surface_reflectance(s.albedo, s.metallic, s.dielectric), s.layers.film, s.normal, v)
+
+
+def ray_start(s: TracedSurface, l: Vec) -> Vec:
+    side = -1.0 if tr.goes_through(s.layers.glass, s.normal, l) else 1.0
+    return s.position + s.face_normal * (TRACE_SURFACE_OFFSET * side)
 
 
 def brdf_at(s: TracedSurface, v: Vec, l: Vec, radiance: Vec) -> Vec:
-    return sm.brdf_direct(Surface(s.normal, v, l, s.albedo, s.metallic, s.roughness, hit_reflectance(s)),
-                          radiance)
+    layers, energy = la.layers_toward(s.layers, s.normal, v, s.roughness)
+    return la.layered_direct(Surface(s.normal, v, l, s.albedo, s.metallic, s.roughness, hit_reflectance(s, v)), radiance,
+                             energy, layers)
+
+
+def faces(s: TracedSurface, v: Vec, l: Vec) -> bool:
+    """Whether light from `l` falls on the surface or on a layer of it."""
+    layers, _ = la.layers_toward(s.layers, s.normal, v, s.roughness)
+    return la.layers_face(layers, s.normal, l)
 
 
 def sun_sample(s: TracedSurface, v: Vec, l: Vec, radiance: Vec) -> LightSample:
     o = LightSample(Vec(*ZERO), l, Real(TRACE_TMAX))
-    if not below(0.0, dot(s.normal, l), "the sun against the surface"):
+    if not faces(s, v, l):
         visit("sun below the surface")
         return o
     o.radiance = brdf_at(s, v, l, radiance)
@@ -170,7 +228,7 @@ def punctual_sample(s: TracedSurface, v: Vec, light: PunctualLight) -> LightSamp
     l, distance, attenuation = punctual_incidence(light, s.position)
     o = LightSample(Vec(*ZERO), l, distance * TRACE_LIGHT_SPAN)
     # A clamp or the cone's smoothstep pins a zero attenuation, and the light is continuous across either edge.
-    if not attenuation.v > 0.0 or not below(0.0, dot(s.normal, l), "the light against the surface"):
+    if not attenuation.v > 0.0 or not faces(s, v, l):
         visit("light unlit")
         return o
     o.radiance = brdf_at(s, v, l, light.radiance * attenuation)
@@ -202,10 +260,7 @@ def picked_punctual_sample(scene: FloorScene, s: TracedSurface, v: Vec,
     for i in range(candidates):
         first = i * count // candidates
         stretch = (i + 1) * count // candidates - first
-        within = u.y * float(stretch)
-        if stretch > 1:
-            below(math.floor(within.v), within, "the light within its stretch")
-        light = punctual_sample(s, v, scene.punctual(first + min(int(within.v), stretch - 1)))
+        light = punctual_sample(s, v, scene.punctual(first + se.drawn_index(u.y, stretch)))
         light.radiance = light.radiance * float(stretch)
         weight = dot(light.radiance, Vec(0.2126, 0.7152, 0.0722))
         if not weight.v > 0.0:
@@ -266,27 +321,108 @@ def crossed_fog(scene: FloorScene, ray: Segment, position: Vec | None, bounce: i
     return path_fog(scene, ray.direction, position, rng)
 
 
-def next_event(scene: FloorScene, s: TracedSurface | None, v: Vec, throughput: Vec, fog: PathFog,
-               rng: se.PathRng) -> tuple[Vec, se.PathRng]:
+def scattering(s: TracedSurface, v: Vec) -> Surface:
+    return Surface(s.normal, v, Vec(*ZERO), s.albedo, s.metallic, s.roughness, hit_reflectance(s, v))
+
+
+def sky_light_sample(scene: FloorScene, s: TracedSurface, v: Vec, rng: se.PathRng) -> tuple[LightSample, se.PathRng]:
+    o = LightSample(Vec(*ZERO), Vec(0.0, 1.0, 0.0), Real(0.0))
+    if scene.table.edge == 0:
+        return o, rng
+    pick, rng = se.rng_next_pair(rng)
+    within, rng = se.rng_next_pair(rng)
+    drawn, density = st.draw_sky(scene.table, pick, within)
+    layers, energy = la.layers_toward(s.layers, s.normal, v, s.roughness)
+    o.l, weight, pdf = la.layered_towards(scattering(s, v), drawn, s.face_normal, energy, layers)
+    o.distance = Real(TRACE_TMAX)
+    if not pdf.v > 0.0:
+        visit("the drawn sky lies below the surface")
+        return o, rng
+    visit("the drawn sky lights the surface")
+    o.radiance = weight * (pdf / density * se.power_heuristic(density, pdf)) * scene.bounce_sky(s.position, o.l)
+    return o, rng
+
+
+def facing_normal(s: TracedSurface, v: Vec) -> Vec:
+    if below(dot(s.normal, v), 1e-4, "the shading normal against the viewer"):
+        visit("the face normal shades")
+        return s.face_normal
+    return s.normal
+
+
+def emission_towards(s: TracedSurface, v: Vec) -> Vec:
+    return s.emissive * la.coat_transmission(la.coat_toward(s.layers, facing_normal(s, v), v))
+
+
+def emitter_light_sample(scene: FloorScene, s: TracedSurface, arrived: Segment,
+                         rng: se.PathRng) -> tuple[LightSample, se.PathRng]:
+    o = LightSample(Vec(*ZERO), Vec(0.0, 1.0, 0.0), Real(0.0))
+    if scene.emitters.instances == 0:
+        return o, rng
+    which, rng = se.rng_next_pair(rng)
+    part, rng = se.rng_next_pair(rng)
+    place, rng = se.rng_next_pair(rng)
+    drawn = em.draw_emitter(scene.emitters, which, part, place)
+    origin, v = ray_start(s, drawn.position - s.position), -arrived.direction
+    towards = drawn.position - origin
+    away = length(towards)
+    layers, energy = la.layers_toward(s.layers, s.normal, v, s.roughness)
+    o.l, weight, density = la.layered_towards(scattering(s, v), towards, s.face_normal, energy, layers)
+    o.distance = away * TRACE_LIGHT_SPAN
+    if not density.v > 0.0:
+        visit("the drawn emitter lies below the surface")
+        return o, rng
+    visit("the drawn emitter lights the surface")
+    pdf = em.emitter_pdf(drawn.density, drawn.normal, o.l, away)
+    ray = Segment(origin, Real(TRACE_TMIN), o.l, away, bounced(arrived, s, density))
+    o.radiance = weight * (density / pdf * se.power_heuristic(pdf, density)) * emission_towards(
+        scene.lamp_surface(ray, away), -o.l)
+    return o, rng
+
+
+def bounced(arrived: Segment, s: TracedSurface, pdf: Real) -> rc.Cone:
+    return rc.bounced_cone(arrived.cone, length(s.position - arrived.origin), pdf)
+
+
+def emission_share(s: TracedSurface, ray: Segment, bounce: int, pdf: Real) -> Real:
+    if bounce == 0:
+        return Real(1.0)
+    return se.power_heuristic(pdf, em.emitter_pdf(s.emitter_density, s.face_normal, ray.direction,
+                                                  length(s.position - ray.origin)))
+
+
+def body_left_of(light: LightSample, s: TracedSurface, medium: Vec) -> Vec:
+    if light.distance.v >= TRACE_TMAX:
+        return Vec(1.0, 1.0, 1.0)
+    return tr.body_left(tr.medium_along(s.layers.glass, s.normal, light.l, medium), light.distance)
+
+
+def next_event(scene: FloorScene, s: TracedSurface | None, arrived: Segment, throughput: Vec, medium: Vec, fog: PathFog,
+               rng: se.PathRng, bounces: bool = True) -> tuple[Vec, se.PathRng]:
     """The lights on `s`, or for None a surface that takes none, and the sun in the fog before it."""
     if scene.furnace_on():
         visit("the furnace has no lights")
         return Vec(*ZERO), rng
     lit = Vec(*ZERO)
     if s is not None:
+        v = -arrived.direction
         to_sun, rng = drawn_sun_direction(scene, rng)
         sun = sun_light_sample(scene, s, v, to_sun)
         picked, rng = picked_punctual_sample(scene, s, v, rng)
-        lit = lit + throughput * shadowed(scene, sun) + throughput * shadowed(scene, picked)
+        lit = lit + throughput * shadowed(scene, sun) + throughput * body_left_of(picked, s, medium) * shadowed(scene, picked)
+        if bounces:
+            sky, rng = sky_light_sample(scene, s, v, rng)
+            glow, rng = emitter_light_sample(scene, s, arrived, rng)
+            lit = lit + throughput * shadowed(scene, sky) + throughput * body_left_of(glow, s, medium) * shadowed(scene, glow)
     return lit + shadowed(scene, fog.sun), rng
 
 
 def furnace_surface(scene: FloorScene, s: TracedSurface) -> TracedSurface:
     return replace(s, albedo=Vec(1.0, 1.0, 1.0), emissive=Vec(*ZERO), unlit=False, metallic=scene.furnace.y,
-                   roughness=clamp(scene.furnace.z, sm.MIN_ROUGHNESS, 1.0))
+                   layers=la.no_layers(), roughness=clamp(scene.furnace.z, sm.MIN_ROUGHNESS, 1.0))
 
 
-def path_miss(scene: FloorScene, origin: Vec, d: Vec, bounce: int) -> Vec:
+def path_miss(scene: FloorScene, origin: Vec, d: Vec, bounce: int, pdf: Real) -> Vec:
     if scene.furnace_on():
         visit("furnace sky")
         return Vec(scene.furnace.x, scene.furnace.x, scene.furnace.x)
@@ -294,48 +430,81 @@ def path_miss(scene: FloorScene, origin: Vec, d: Vec, bounce: int) -> Vec:
         visit("camera sky")
         return d * 0.5 + 0.5
     visit("bounce sky")
-    return (d * 0.5 + 0.5) * (0.25 + 0.01 * origin.x)
+    return scene.bounce_sky(origin, d) * se.power_heuristic(pdf, st.sky_table_pdf(scene.table, d))
+
+
+def probed_depth(scene: FloorScene, ray: Segment) -> tuple[bool, Vec]:
+    """The first surface along `ray` that is no glass, or the miss behind it."""
+    hit, s = scene.closest(ray)
+    while hit and s.layers.glass.transmission.v > 0.0:
+        visit("the depth behind glass")
+        way = s.position - ray.origin
+        ray = replace(ray, tmin=sm.sqrt(dot(way, way)) * 1.00001 + 1e-6)
+        hit, s = scene.closest(ray)
+    visit("depth probed")
+    return hit, s.position
+
+
+def shaded_surface(scene: FloorScene, s: TracedSurface, v: Vec) -> TracedSurface:
+    """The surface as the lobes take it: the furnace's own, and turned to the viewer."""
+    if scene.furnace_on():
+        s = furnace_surface(scene, s)
+    return replace(s, normal=facing_normal(s, v))
+
+
+def path_end(scene: FloorScene, ray: Segment, s: TracedSurface | None, bounce: int, pdf: Real) -> Vec | None:
+    """The light a path ends at, an unlit surface's or for None the sky's; None where it goes on."""
+    if s is None:
+        return path_miss(scene, ray.origin, ray.direction, bounce, pdf)
+    if s.unlit and not scene.furnace_on():
+        visit("unlit surface")
+        return s.albedo
+    return None
 
 
 def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.PathRng,
-               probe: bool) -> tuple[Vec, se.PathRng, bool, Vec]:
-    """The radiance, the rng after it and the depth probe's hit and position."""
-    probing, ray = probe, camera
-    depth_hit, depth_position = False, Vec(*ZERO)
-    throughput, radiance, bounce = Vec(1.0, 1.0, 1.0), Vec(*ZERO), 0
-    while probing or bounce < max_bounces:
-        if not probing:
-            alive, throughput, rng = se.russian_roulette_survives(bounce, throughput, rng)
-            if not alive:
-                break
+               probe: bool) -> tuple[Vec, se.PathRng, bool, Vec, Vec]:
+    """The radiance, the rng after it, the depth probe's hit and position, and what the first surface reflects."""
+    ray = camera
+    depth_hit, depth_position = probed_depth(scene, camera) if probe else (False, Vec(*ZERO))
+    reflected: list[Vec] = []
+    throughput, radiance, bounce, pdf = Vec(1.0, 1.0, 1.0), Vec(*ZERO), 0, Real(0.0)
+    looking, medium = True, Vec(*ZERO)
+    while bounce < max_bounces:
+        alive, throughput, rng = se.russian_roulette_survives(bounce, throughput, rng)
+        if not alive:
+            break
         hit, s = scene.closest(ray)
-        if probing:
-            visit("depth probed")
-            depth_hit, depth_position, probing, ray = hit, s.position, False, camera
-            continue
         fog, rng = crossed_fog(scene, ray, s.position if hit else None, bounce, rng)
         radiance = radiance + fog.sky
         throughput = throughput * fog.left
+        if hit:
+            way = s.position - ray.origin
+            throughput = throughput * tr.body_left(medium, sm.sqrt(dot(way, way)))
         v = -ray.direction
-        if not hit or (s.unlit and not scene.furnace_on()):
-            if hit:
-                visit("unlit surface")
-            own = s.albedo if hit else path_miss(scene, ray.origin, ray.direction, bounce)
-            lit, rng = next_event(scene, None, v, throughput, fog, rng)
+        own = path_end(scene, ray, s if hit else None, 0 if looking else bounce, pdf)
+        if own is not None:
+            lit, rng = next_event(scene, None, ray, throughput, medium, fog, rng)
             radiance = radiance + throughput * own + lit
             break
-        if scene.furnace_on():
-            s = furnace_surface(scene, s)
-        if below(dot(s.normal, v), 1e-4, "the shading normal against the viewer"):
-            visit("the face normal shades")
-            s = replace(s, normal=s.face_normal)
-        lit, rng = next_event(scene, s, v, throughput, fog, rng)
-        radiance = radiance + throughput * s.emissive + lit
-        direction, weight, rng = se.sample_bounce(
-            Surface(s.normal, v, Vec(*ZERO), s.albedo, s.metallic, s.roughness, hit_reflectance(s)), s.face_normal, rng)
+        s = shaded_surface(scene, s, v)
+        lit, rng = next_event(scene, s, ray, throughput, medium, fog, rng, bounce + 1 < max_bounces)
+        layers, energy = la.layers_toward(s.layers, s.normal, v, s.roughness)
+        s = replace(s, dielectric=tr.dielectric_seen(s.dielectric, layers.glass, s.normal))
+        mirrored = la.layered_albedo(hit_reflectance(s, v).xyz, layers)
+        reflected.append(sd.albedo(s.albedo * la.layers_transmission(layers), s.metallic, mirrored, fog.left))
+        own = la.coat_transmission(layers) * emission_share(s, ray, bounce, pdf)
+        radiance = radiance + throughput * (s.emissive * own) + lit
+        direction, weight, pdf, rng = la.layered_bounce(scattering(s, v), s.face_normal, energy, layers, rng)
         if all(c.v == 0.0 for c in weight.c):
             break
         throughput = throughput * weight
-        ray = Segment(s.position + s.face_normal * TRACE_SURFACE_OFFSET, Real(TRACE_TMIN), direction, Real(TRACE_TMAX))
+        through = tr.goes_through(layers.glass, s.normal, direction)
+        medium = tr.medium_along(layers.glass, s.normal, direction, medium)
+        looking = looking and through and pdf.v >= sm.val(tr.CLEAR_DENSITY)
+        if looking:
+            visit("looking through clear glass")
+        ray = Segment(ray_start(s, direction), Real(TRACE_TMIN), direction, Real(TRACE_TMAX), bounced(ray, s, pdf))
         bounce += 1
-    return radiance, rng, depth_hit, depth_position
+    # A path that ends at once met light of its own.
+    return radiance, rng, depth_hit, depth_position, [*reflected, Vec(1.0, 1.0, 1.0)][0]

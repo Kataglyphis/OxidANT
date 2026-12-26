@@ -1,5 +1,6 @@
 """gtao's cases and evaluation for generate-shader-vectors.py."""
 import math
+from collections.abc import Callable
 from dataclasses import replace
 
 import shader_model as sm
@@ -19,10 +20,17 @@ from shader_vector_format import (
     word,
 )
 
+# The differences of neighbouring depths, which magnify a rounding.
+REBUILT = (1e-4, 1e-4)
+
 
 def two_walls(near: sm.Real, edge: int, x: int, y: int) -> tuple[sm.Real, sm.Real]:
     """gtao_test.slang's TwoWalls: a wall at `near`, and from column `edge` on one twice as far away."""
-    return sm.real(float((3 * x + 5 * y) & 7) / 8.0), near if x < edge else near * 0.5
+    return shade(x, y), near if x < edge else near * 0.5
+
+
+def shade(x: int, y: int) -> sm.Real:
+    return sm.real(float((3 * x + 5 * y) & 7) / 8.0)
 
 
 def floor_side(i: Values, distance: sm.Real) -> sm.Vec:
@@ -31,6 +39,10 @@ def floor_side(i: Values, distance: sm.Real) -> sm.Vec:
     inside = past.v > 0.0 and one(i, "girth").v > 0.0 and sm.below(past, one(i, "girth"), "the body's far side")
     return sm.Vec(one(i, "height") * past / (past + 0.25 * fade), sm.saturate(1.0 - past / fade),
                   *(i["body"] if inside else (-1.0, 0.0)))
+
+
+def lined_position(x: int, y: int, depth: sm.Real) -> sm.Vec:
+    return sm.Vec(0.02 * sm.Real(float(x)), -0.02 * sm.Real(float(y)), -1.0) / depth
 
 
 def evaluate_gtao(i: Values) -> dict[str, list[float]]:
@@ -47,10 +59,27 @@ def evaluate_gtao(i: Values) -> dict[str, list[float]]:
     second = [sg.step(*walked) for walked in zip(first, sides, nexts, strict=True)]
     texel, pixel, size = ([int(c) for c in i[name]] for name in ("texel", "pixel", "size"))
     near = sg.nearness(one(i, "depth"), one(i, "infinity"))
+    side = sg.walk_side(lambda d: floor_side(i, d), normal, one(i, "reach"), one(i, "shift"))
+
+    def upsample(values: Callable[[sm.Real], sm.Vec], open_value: sm.Vec) -> sm.Vec:
+        def held(x: int, y: int) -> tuple[sm.Vec, sm.Real]:
+            value, surface = two_walls(one(i, "expected"), word(i, "edge"), x, y)
+            return values(value), surface
+
+        return sg.upsample(held, pixel, [c // 2 for c in size], near, open_value)
+    center = one(i, "center")
+
+    def lined(x: int, y: int) -> sm.Real:
+        """gtao_test.slang's LinedDepth."""
+        row = [*reversed(i["before"]), i["center"][0], *i["after"]]
+        return sm.Real(row[x - pixel[0] + 2]) + 0.002 * sm.Real(float(y - pixel[1]))
+
     return {
         "gtao_site": [float(c) for c in sg.site([c // 2 for c in pixel], [c - 1 for c in size])],
         "gtao_slope": flat(sg.slope(
             sm.Vec(*i["before"]), one(i, "center"), sm.Vec(*i["after"]), one(i, "tolerance"))),
+        "gtao_depth_slope": flat(*(sg.depth_slope(lined, pixel, step, center, one(i, "tolerance")) for step in ((1, 0), (0, 1)))),
+        "gtao_normal": flat(sg.surface_normal(lined, lined_position, pixel, center, center, sm.Vec(0.0, 0.0, 0.0))),
         "gtao_slice.tangent": flat(tangent),
         "gtao_slice.normal": flat(normal),
         "gtao_falloff": flat(sg.falloff(sg.length(offset), radius)),
@@ -72,13 +101,18 @@ def evaluate_gtao(i: Values) -> dict[str, list[float]]:
         "gtao_step.first_unders": flat(first[0].unders),
         "gtao_end": flat(sg.end(met[0], sides[0]), sg.end(first[1], sides[1])),
         "gtao_jumps": [int(sg.jumps(w, n)) for w, n in zip(first, nexts, strict=True)],
-        "gtao_side": flat(sg.side(lambda d: floor_side(i, d), normal, one(i, "reach"), one(i, "shift"))),
+        "gtao_side": flat(sg.end(side, normal)),
         "gtao_noise": flat(sg.noise(*pixel)),
         "gtao_blur_weight": flat(sg.blur_weight(*texel)),
         "gtao_nearness": flat(near),
         "gtao_same_surface": flat(sg.same_surface(near, one(i, "expected"))),
-        "gtao_upsample": flat(sg.upsample(
-            lambda x, y: two_walls(one(i, "expected"), word(i, "edge"), x, y), pixel, [c // 2 for c in size], near)),
+        "gtao_upsample": flat(upsample(sm.Vec, sm.Vec(1.0))),
+        "gtao_visible_way": flat(*(sg.visible_way(n, h) for n, h in zip(sides, raised, strict=True))),
+        "gtao_step.second_open": flat(*(w.open for w in second)),
+        "gtao_step.second_way": flat(*(w.way for w in second)),
+        "gtao_end_way": flat(sg.end_way(met[0], sides[0]), sg.end_way(first[1], sides[1])),
+        "gtao_walked.way": flat(sg.end_way(side, normal)),
+        "gtao_upsample_values": flat(upsample(lambda s: sm.Vec(s, -s, s * s), sm.Vec(0.0, 0.5, 0.0))),
     }
 
 
@@ -210,7 +244,8 @@ MODULES = [
     Module("gtao", ports("to_eye:3 normal:3 direction:3 offset:3 radius rises:2 shares:2 next:2 next_shares:2 "
                          "fronts:2 unders:2 body:2 cosine pixel:2/u32 texel:2/i32 size:2/i32 before:2 center after:2 "
                          "tolerance depth infinity expected edge/i32 foot fade height girth reach shift"), [
-        out("gtao_site", 2), out("gtao_slope", 1, SMOOTH), out("gtao_slice.tangent", 3, SMOOTH),
+        out("gtao_site", 2), out("gtao_slope", 1, SMOOTH), out("gtao_depth_slope", 2, SMOOTH), out("gtao_normal", 3, REBUILT),
+        out("gtao_slice.tangent", 3, SMOOTH),
         out("gtao_slice.normal", 2, SMOOTH), out("gtao_falloff", 1, SMOOTH), out("gtao_rise", 4, SMOOTH),
         out("gtao_horizon", 2, CHAINED), out("gtao_arc", 1, SMOOTH), out("gtao_visible", 2, CHAINED),
         out("gtao_walk.left", 2, CHAINED), out("gtao_walk.hidden", 2, SMOOTH), out("gtao_walk.fronts", 2, SMOOTH),
@@ -223,6 +258,9 @@ MODULES = [
         out("gtao_side", 1, CHAINED),
         out("gtao_noise", 2, SMOOTH), out("gtao_blur_weight", 1, SMOOTH), out("gtao_nearness", 1, (1e-7, 1e-5)),
         out("gtao_same_surface", 1, (1e-3, 1e-3)), out("gtao_upsample", 1, (1e-3, 1e-3)),
+        out("gtao_visible_way", 4, CHAINED), out("gtao_step.second_open", 2, CHAINED), out("gtao_step.second_way", 4, CHAINED),
+        out("gtao_end_way", 4, CHAINED), out("gtao_walked.way", 2, CHAINED),
+        out("gtao_upsample_values", 3, (1e-3, 1e-3)),
     ], evaluate_gtao, gtao_cases(), {
         "full", "fading", "out of reach", "under the surface", "raised", "straight up", "the mean of two shares",
         "a share of its own", "the same surface", "another surface", "no neighbour in the surface's plane", "a plane",

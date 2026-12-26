@@ -8,7 +8,7 @@ use std::sync::Arc;
 use anyhow::Context as _;
 use winit::window::Window;
 
-use crate::adapter::{AdapterIdentity, AdapterRequest};
+use crate::adapter::{AdapterIdentity, AdapterRequest, AdapterRow};
 use crate::hdr_output::HdrOutput;
 pub use crate::surface_recovery::AcquireRetry;
 use crate::surface_recovery::{recovery, Repair};
@@ -37,8 +37,8 @@ pub struct GpuContext {
     pub adapters: Vec<wgpu::AdapterInfo>,
     /// Which of [`Self::adapters`] the device runs on.
     pub adapter_index: Option<usize>,
-    /// Each of [`Self::adapters`]' rows as a relaunch names it ([`crate::adapter::entry_labels`] over every adapter listed).
-    pub adapter_entries: Vec<String>,
+    /// Each of [`Self::adapters`]' rows, numbered over every adapter listed ([`crate::adapter::adapter_rows`]).
+    pub adapter_rows: Vec<AdapterRow>,
     /// An sRGB texture, and on a windowed context the surface, can be viewed as its linear twin.
     pub srgb_twin_views: bool,
     /// Present target; `None` for headless (render-to-texture) contexts.
@@ -121,7 +121,7 @@ impl GpuContext {
             hdr: HdrSettings::default(),
             adapters: picked.listed,
             adapter_index: picked.index,
-            adapter_entries: picked.entries,
+            adapter_rows: picked.rows,
             srgb_twin_views,
             surface: Some(surface),
             surface_config: Some(surface_config),
@@ -170,7 +170,7 @@ impl GpuContext {
             adapter_info,
             adapters: picked.listed,
             adapter_index: picked.index,
-            adapter_entries: picked.entries,
+            adapter_rows: picked.rows,
             srgb_twin_views,
             surface: None,
             surface_config: None,
@@ -547,7 +547,7 @@ struct PickedAdapter {
     adapter: wgpu::Adapter,
     listed: Vec<wgpu::AdapterInfo>,
     index: Option<usize>,
-    entries: Vec<String>,
+    rows: Vec<AdapterRow>,
 }
 
 /// Every adapter logged, then `request`'s or the best usable one ([`crate::adapter::choose`]).
@@ -566,25 +566,29 @@ async fn pick_adapter(
             check_adapter(info).is_ok() && surface.is_none_or(|s| adapter.is_surface_supported(s))
         })
         .collect();
-    let entries = crate::adapter::entry_labels(&infos);
-    for (index, ((info, usable), entry)) in infos.iter().zip(&usable).zip(&entries).enumerate() {
+    let rows = crate::adapter::adapter_rows(&infos);
+    for (index, ((info, usable), row)) in infos.iter().zip(&usable).zip(&rows).enumerate() {
+        let id = Some(&info.device_pci_bus_id).filter(|id| !id.is_empty());
+        let id = id.map_or_else(String::new, |id| format!(", PCI {id}"));
         let note = if *usable { "" } else { ", unusable" };
-        log::info!("Adapter {index}: {entry} [{:?}]{note}", info.device_type);
+        let (entry, class) = (&row.entry, info.device_type);
+        log::info!("Adapter {index}: {entry} [{class:?}]{id}{note}");
     }
     let choice = crate::adapter::choose(&infos, &usable, request)
         .context("No suitable GPU adapter found")?;
+    let asked = request.name.as_deref().unwrap_or_default();
     if choice.unmatched_request {
-        log::warn!(
-            "No usable adapter matches '{}'; choosing automatically",
-            request.name.as_deref().unwrap_or_default()
-        );
+        log::warn!("No usable adapter matches '{asked}'; choosing automatically");
+    } else if choice.stand_in {
+        log::warn!("The card '{asked}' names is gone or unusable; taking an identical one");
     }
-    log::info!("Using adapter {}: {}", choice.index, entries[choice.index]);
+    let entry = &rows[choice.index].entry;
+    log::info!("Using adapter {}: {entry}", choice.index);
     let listed = (0..infos.len()).filter(|i| usable[*i]).collect::<Vec<_>>();
     let index = listed.iter().position(|i| *i == choice.index);
     Ok(PickedAdapter {
         adapter: adapters.swap_remove(choice.index),
-        entries: listed.iter().map(|i| entries[*i].clone()).collect(),
+        rows: listed.iter().map(|i| rows[*i].clone()).collect(),
         listed: listed.into_iter().map(|i| infos[i].clone()).collect(),
         index,
     })
@@ -611,7 +615,7 @@ async fn pick_adapter(
         adapter,
         listed: Vec::new(),
         index: None,
-        entries: Vec::new(),
+        rows: Vec::new(),
     })
 }
 

@@ -5,7 +5,9 @@ mod animate;
 mod cloud_pass;
 mod computed_sky;
 mod culling;
+mod debug_lines;
 mod deferred;
+mod edits;
 mod environment;
 mod fog;
 mod frame;
@@ -13,6 +15,8 @@ mod frame_graph;
 mod light_grid;
 mod main_pass;
 mod motion;
+mod outline;
+mod pick;
 mod placement;
 mod post;
 mod primitive;
@@ -21,22 +25,34 @@ pub(crate) mod readback;
 mod record;
 #[cfg(not(target_arch = "wasm32"))]
 mod reload;
+mod scene_behind;
 mod shadow;
 mod shadow_casters;
 mod shot;
 mod sky;
+mod sky_table;
 mod sky_visibility;
 mod streamed_texture;
 mod streaming;
+mod streams;
 mod targets;
 mod temporal;
 mod traced;
+mod traced_occlusion;
 mod upload;
+mod wireframe;
 
 use glam::{Mat4, Vec3, Vec4};
+use kataglyphis_assets::edits::SceneEdits;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::debug_lines::LineSets;
+use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
+use kataglyphis_render_core::lod::LodView;
+use kataglyphis_render_core::picture_settings::PictureSettings;
+use kataglyphis_render_core::preferences::{DrawSettings, SkySettings};
 use kataglyphis_render_core::sun::SunSettings;
+use kataglyphis_render_core::traced_occlusion::TracedOcclusionSettings;
 
 use crate::context::GpuContext;
 use crate::render::clouds::CloudSettings;
@@ -47,6 +63,7 @@ use crate::render::ibl::{BrdfLut, EquirectImage, IblEnvironment};
 pub use crate::render::lights::MAX_PUNCTUAL_LIGHTS;
 use crate::render::model_transform::ModelTransform;
 use crate::render::playback::Playback;
+use crate::render::reflections::ReflectionSettings;
 use crate::render::render_scale::RenderScale;
 use crate::render::shadow_settings::ShadowSettings;
 use crate::render::texture::create_2d_texture;
@@ -59,13 +76,17 @@ use crate::scene::CpuScene;
 use animate::SceneAnimation;
 use cloud_pass::CloudPass;
 use culling::Culling;
+use debug_lines::DebugLines;
 use deferred::DeferredResources;
 pub use deferred::RasterPath;
+use edits::EditedScene;
 use environment::IblBinding;
 use fog::FogPass;
 use frame::FrameBinding;
 use light_grid::LightResources;
 use main_pass::MainPipelines;
+use outline::Outline;
+pub use outline::OutlinedPart;
 use post::PostChain;
 use primitive::GpuPrimitive;
 use punctual_shadow::PunctualShadowResources;
@@ -78,10 +99,13 @@ use sky::SkyResources;
 use sky_visibility::SkyVisibilityBinding;
 pub use sky_visibility::SkyVisibilityGrid;
 use streaming::MaterialTextures;
+use streams::Skinning;
 use targets::{DepthResolve, RenderTargets};
 use temporal::TemporalState;
 use traced::TracedState;
+pub use traced_occlusion::TracedShares;
 use upload::MaterialDefaults;
+use wireframe::Wireframe;
 
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// The camera's depth is reversed (`render_core::lens`): the nearer surface has the larger one, and a tie goes to the
@@ -102,6 +126,17 @@ const _: () = assert!(
 pub const SHADOW_MAP_SIZE: u32 = 2048;
 pub use kataglyphis_render_core::shadow_settings::CASCADE_COUNT;
 
+/// What an editor adds to a scene; the first frame that draws one of the first three makes its pipelines.
+#[derive(Default)]
+struct EditorAids {
+    wireframe: Wireframe,
+    lines: DebugLines,
+    /// Round the picked part.
+    outline: Outline,
+    /// What of the uploaded scene can be edited, and the edits it shows.
+    edited: EditedScene,
+}
+
 pub struct ForwardRenderer {
     /// The forward pass's four pipelines and its group 0 layout.
     main: MainPipelines,
@@ -117,9 +152,11 @@ pub struct ForwardRenderer {
     ibl: IblBinding,
     sky_visibility_grid: SkyVisibilityBinding,
     materials: MaterialDefaults,
+    /// What poses a primitive without a skin.
+    unskinned: Skinning,
     targets: RenderTargets,
     depth_resolve: DepthResolve,
-    /// Bloom, SSAO, the temporal mean and exposure, which the tonemap composes.
+    /// The picture behind glass, and bloom, SSAO, the temporal mean and exposure, which the tonemap composes.
     post: PostChain,
     temporal_state: TemporalState,
     /// The cloud noise, march and target, which the tonemap composites.
@@ -131,10 +168,9 @@ pub struct ForwardRenderer {
     culling: Culling,
     /// The deferred path's G-buffer and pipelines, built by its first frame.
     deferred: Option<DeferredResources>,
+    aids: EditorAids,
     primitives: Vec<GpuPrimitive>,
     scene_bounds: Option<(Vec3, Vec3)>,
-    /// Those of the last upload, which the fog lies in: no animation moves them.
-    rest_bounds: Option<(Vec3, Vec3)>,
     /// The material textures of the last `upload_scene`, and how far each has streamed.
     textures: MaterialTextures,
     /// Whether material textures upload whole or as a tail that sharpens with the camera.
@@ -152,6 +188,10 @@ pub struct ForwardRenderer {
     pub ssao_strength: f32,
     /// How far away an occluder still darkens a surface, in scene units.
     pub ssao_radius: f32,
+    /// Light comes from where SSAO finds the sky open, by its mean way and a cone about it, in place of the normal.
+    pub bent_normals: bool,
+    /// The deferred path's surfaces mirror what the picture shows in place of the sky.
+    pub reflections: ReflectionSettings,
     /// Exposure in EV stops (0 = neutral).
     pub exposure_ev: f32,
     /// Drive exposure from the scene histogram instead of `exposure_ev`.
@@ -166,8 +206,8 @@ pub struct ForwardRenderer {
     pub light_color_intensity: Vec4,
     /// How wide the sun looks, in degrees: its shadows' edges spread with it, and at 0 they are hard.
     pub sun_angular_size: f32,
-    /// Build and draw per-primitive LOD chains; off by default.
-    /// Read only by `upload_scene`, so set it (and `lod_switch_distances`) before uploading.
+    /// Draw a mesh at the coarsest level that changes less than a pixel ([`kataglyphis_render_core::lod`]); off by default.
+    /// `upload_scene` builds the levels only while it is on, so it does nothing for a scene uploaded before.
     pub lod_enabled: bool,
     /// Multiplier on the environment's radiance, read every frame; `light_dir_ambient.w` is the ambient.
     pub ibl_intensity: f32,
@@ -180,11 +220,11 @@ pub struct ForwardRenderer {
     pub occlusion_queries_enabled: bool,
     /// Use compute-shader culling ([`GpuCulling`]) instead of hardware occlusion queries.
     pub gpu_culling_enabled: bool,
-    /// Camera distances at which successive LOD levels take over, ascending.
-    /// Defaults suit unit-scale assets; a scene in metres wants larger values.
-    pub lod_switch_distances: Vec<f32>,
     /// The Sun's shadows and the punctual lights' switch; read every frame, a new resolution or cascade count reallocates the maps.
     pub shadows: ShadowSettings,
+    /// The deferred path's sun shadows and ambient occlusion by rays, read every frame; the first one that asks for them
+    /// builds the traced scene, and until it is ready the maps and SSAO stay ([`Self::traced_shares`]).
+    pub traced_occlusion: TracedOcclusionSettings,
     /// Skip what lies outside the camera frustum, and casters outside every cascade.
     pub frustum_culling: bool,
     /// The skybox, or with it off the C++ navy; without a cube map the procedural sky stands in.
@@ -199,6 +239,13 @@ pub struct ForwardRenderer {
     pub playback: Playback,
     /// Forward or deferred shading, read every frame.
     pub raster_path: RasterPath,
+    /// Shows one value of the surfaces, or their edges, in place of the lit picture; read every frame. The frame then
+    /// rasters without the sky, clouds, fog, bloom, exposure, tonemapper and anti-aliasing after the tonemap.
+    pub debug_view: DebugView,
+    /// Draws lines in the scene over its picture, read every frame; a traced frame has none.
+    pub debug_lines: LineSets,
+    /// The editor's values for the uploaded scene's materials and lights; an upload drops them.
+    pub scene_edits: SceneEdits,
     /// Which frames FXAA smooths after the tonemap, read every frame.
     pub fxaa: FxaaMode,
     /// Averages the last frames, each sampled at another place in its pixels, in place of FXAA; see [`Self::temporal_runs`].
@@ -219,23 +266,35 @@ pub struct ForwardRenderer {
     traced: TracedState,
 }
 
+/// The fog's pass, and the frame's group that binds its volume.
+fn fog_and_frame(device: &wgpu::Device) -> (FogPass, FrameBinding) {
+    let fog = FogPass::new(device);
+    let frame = FrameBinding::new(device, fog.view());
+    (fog, frame)
+}
+
+fn shadows_and_lights(
+    device: &wgpu::Device,
+    shader: &wgpu::ShaderModule,
+    frame: &wgpu::BindGroupLayout,
+) -> (ShadowResources, PunctualShadowResources, LightResources) {
+    let shadow = ShadowResources::new(device, shader, frame);
+    let punctual_shadow = PunctualShadowResources::new(device, &shadow.view_layout);
+    let lights = LightResources::new(device, &punctual_shadow.view);
+    (shadow, punctual_shadow, lights)
+}
+
 impl ForwardRenderer {
     pub fn new(gpu: &GpuContext, width: u32, height: u32) -> Self {
         let device = &gpu.device;
         let shader = main_pass::create_forward_shader(device);
-        let fog_pass = FogPass::new(device);
-        let frame = FrameBinding::new(device, fog_pass.view());
+        let (fog_pass, frame) = fog_and_frame(device);
         let sky_visibility_grid = SkyVisibilityBinding::new(device);
         let ibl = IblBinding::new(device, &sky_visibility_grid.view);
-        let shadow = ShadowResources::new(device, &shader, &frame.layout);
-        let punctual_shadow = PunctualShadowResources::new(device, &shadow.view_layout);
-        let lights = LightResources::new(device, &punctual_shadow.view);
-        let main = MainPipelines::new(device, shader, &ibl.layout, &frame.layout, &lights.layout);
-        let targets = RenderTargets::new(width, height);
-        let depth_resolve = DepthResolve::new(device);
+        let (shadow, punctual_shadow, lights) = shadows_and_lights(device, &shader, &frame.layout);
         let post = PostChain::new(gpu);
         Self {
-            main,
+            main: MainPipelines::new(device, shader, &ibl.layout, &frame.layout, &lights.layout),
             sky: SkyResources::new(gpu, fog_pass.view()),
             shadow,
             punctual_shadow,
@@ -244,8 +303,9 @@ impl ForwardRenderer {
             ibl,
             sky_visibility_grid,
             materials: MaterialDefaults::new(gpu),
-            targets,
-            depth_resolve,
+            unskinned: Skinning::none(device, &post.motion),
+            targets: RenderTargets::new(width, height),
+            depth_resolve: DepthResolve::new(device),
             post,
             temporal_state: TemporalState::default(),
             cloud_pass: CloudPass::new(device),
@@ -253,42 +313,47 @@ impl ForwardRenderer {
             tonemap_shaders: TonemapShaders::shipped(),
             culling: Culling::new(device),
             deferred: None,
+            aids: EditorAids::default(),
             primitives: Vec::new(),
             scene_bounds: None,
-            rest_bounds: None,
             textures: MaterialTextures::default(),
             texture_streaming: TextureStreaming::default(),
             animation: SceneAnimation::default(),
-            bloom_strength: 0.6,
-            tonemapper: Tonemapper::Aces,
-            dither: true,
-            color_table_strength: 1.0,
-            ssao_strength: 0.7,
-            ssao_radius: 0.6,
-            exposure_ev: 0.0,
-            auto_exposure: false,
-            auto_exposure_speed: 3.0,
+            bloom_strength: PictureSettings::default().bloom_strength,
+            tonemapper: PictureSettings::default().tonemapper,
+            dither: PictureSettings::default().dither,
+            color_table_strength: PictureSettings::default().color_table_strength,
+            ssao_strength: PictureSettings::default().ssao_strength,
+            ssao_radius: PictureSettings::default().ssao_radius,
+            bent_normals: PictureSettings::default().bent_normals,
+            reflections: PictureSettings::default().reflections,
+            exposure_ev: PictureSettings::default().exposure_ev,
+            auto_exposure: PictureSettings::default().auto_exposure,
+            auto_exposure_speed: PictureSettings::default().auto_exposure_speed,
             frame_delta_seconds: 1.0 / 60.0,
             light_dir_ambient: SunSettings::default().light_dir_ambient(),
             light_color_intensity: SunSettings::default().light_color_intensity(),
             sun_angular_size: SunSettings::default().angular_size,
-            lod_enabled: false,
+            lod_enabled: DrawSettings::default().levels_of_detail,
             ibl_intensity: 1.0,
-            sky_visibility: kataglyphis_assets::sky_visibility::ON_BY_DEFAULT,
+            sky_visibility: SkySettings::default().visibility,
             gpu_timing: GpuTiming::unavailable(),
-            occlusion_queries_enabled: false,
-            gpu_culling_enabled: false,
-            lod_switch_distances: vec![8.0, 24.0],
+            occlusion_queries_enabled: DrawSettings::default().occlusion_queries,
+            gpu_culling_enabled: DrawSettings::default().gpu_culling,
             shadows: ShadowSettings::default(),
-            frustum_culling: true,
-            skybox_enabled: true,
+            traced_occlusion: TracedOcclusionSettings::default(),
+            frustum_culling: DrawSettings::default().frustum_culling,
+            skybox_enabled: SkySettings::default().skybox,
             atmosphere: AtmosphereSettings::default(),
             fog: FogSettings::default(),
             model_transform: ModelTransform::default(),
             playback: Playback::default(),
-            raster_path: RasterPath::Forward,
-            fxaa: FxaaMode::default(),
-            temporal: false,
+            raster_path: DrawSettings::default().raster_path,
+            debug_view: DebugView::Off,
+            debug_lines: LineSets::NONE,
+            scene_edits: SceneEdits::default(),
+            fxaa: DrawSettings::default().fxaa,
+            temporal: DrawSettings::default().temporal,
             render_scale: RenderScale::default(),
             clouds: CloudSettings::default(),
             cloud_time_seconds: 0.0,
@@ -357,10 +422,16 @@ impl ForwardRenderer {
             .map(|l| l.index_count)
     }
 
-    /// Index count the draw path issues for a primitive from `eye` (the pass's own `geometry_for`).
-    pub fn selected_index_count(&self, primitive_index: usize, eye: Vec3) -> Option<u32> {
+    /// How far one pre-uploaded level strays from the full mesh, in the mesh's own units; `None` if it does not exist.
+    pub fn lod_level_error(&self, primitive_index: usize, level: usize) -> Option<f32> {
         let prim = self.primitives.get(primitive_index)?;
-        Some(prim.geometry_for(eye).2)
+        prim.lod_errors.get(level).copied()
+    }
+
+    /// Index count the draw path issues for a primitive in `view` (the pass's own `indices_for`).
+    pub fn selected_index_count(&self, primitive_index: usize, view: &LodView) -> Option<u32> {
+        let prim = self.primitives.get(primitive_index)?;
+        Some(prim.indices_for(self.lod_enabled.then_some(view)).1)
     }
 
     /// Starts collecting per-pass GPU timings (off by default: it is not free).
@@ -460,13 +531,14 @@ impl ForwardRenderer {
         // Dropping the old textures before the new ones upload keeps the peak to one scene's.
         self.textures = MaterialTextures::default();
         let mut textures = MaterialTextures::default();
-        for (i, prim) in scene.primitives.iter().enumerate() {
-            let primitive = self.upload_primitive(gpu, scene, i, prim, &mut textures);
+        let levels = self.simplified_levels(&scene.primitives);
+        for (i, (prim, levels)) in scene.primitives.iter().zip(&levels).enumerate() {
+            let primitive = self.upload_primitive(gpu, i, (prim, levels), &mut textures);
             self.primitives.push(primitive);
         }
         self.textures = textures;
         self.recompute_scene_bounds();
-        self.rest_bounds = self.scene_bounds;
+        self.fog_pass.rest_bounds = self.scene_bounds;
     }
 
     /// Renders the scene HDR->tonemap into `output_view`, which must be `width` x `height`; the scene at [`Self::render_scale`].
@@ -479,7 +551,8 @@ impl ForwardRenderer {
         height: u32,
         camera: &OrbitCamera,
     ) {
-        self.tracer.advance(gpu, self.render_mode.is_traced());
+        let traces = self.render_mode.is_traced() || self.wanted_shares().any();
+        self.tracer.advance(gpu, traces);
         let scene = self.render_scale.extent((width, height));
         let (view, plan) = self.prepare_frame(gpu, tonemap, (scene, (width, height)), camera);
         self.forget_timings_of_another_frame();

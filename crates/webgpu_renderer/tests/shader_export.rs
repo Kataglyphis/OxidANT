@@ -9,11 +9,20 @@ const SHADERS: &[(&str, &str)] = &[
     ("tonemap", include_str!("../src/shaders/tonemap.wgsl")),
     ("fxaa", include_str!("../src/shaders/fxaa.wgsl")),
     (
+        "debug_lines",
+        include_str!("../src/shaders/debug_lines.wgsl"),
+    ),
+    ("outline", include_str!("../src/shaders/outline.wgsl")),
+    (
         "hdr_present",
         include_str!("../src/shaders/hdr_present.wgsl"),
     ),
     ("bloom", include_str!("../src/shaders/bloom.wgsl")),
     ("ssao", include_str!("../src/shaders/ssao.wgsl")),
+    (
+        "reflection_levels",
+        include_str!("../src/shaders/reflection_levels.wgsl"),
+    ),
     ("taa", include_str!("../src/shaders/taa.wgsl")),
     ("motion", include_str!("../src/shaders/motion.wgsl")),
     ("ibl", include_str!("../src/shaders/ibl.wgsl")),
@@ -24,6 +33,10 @@ const SHADERS: &[(&str, &str)] = &[
     (
         "depth_resolve",
         include_str!("../src/shaders/depth_resolve.wgsl"),
+    ),
+    (
+        "scene_behind",
+        include_str!("../src/shaders/scene_behind.wgsl"),
     ),
     ("draw_cull", include_str!("../src/shaders/draw_cull.wgsl")),
     ("gpu_cull", include_str!("../src/shaders/gpu_cull.wgsl")),
@@ -53,6 +66,14 @@ const SHADERS: &[(&str, &str)] = &[
     (
         "denoise_passes",
         include_str!("../src/shaders/denoise_passes.wgsl"),
+    ),
+    (
+        "occlusion_rays",
+        include_str!("../src/shaders/occlusion_rays.wgsl"),
+    ),
+    (
+        "occlusion_passes",
+        include_str!("../src/shaders/occlusion_passes.wgsl"),
     ),
 ];
 
@@ -221,6 +242,33 @@ fn no_shader_binds_past_webgpus_bind_group_limit() {
     );
 }
 
+/// Joints and their matrices are the only arrays a vertex stage reads, and wgpu's downlevel devices bind four a stage.
+#[test]
+fn a_vertex_stage_reads_two_storage_buffers_at_most() {
+    let mut most = 0;
+    for (name, source) in SHADERS {
+        let module = naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|e| panic!("{name}.wgsl must parse: {e:?}"));
+        let info = Validator::new(ValidationFlags::all(), Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{name}.wgsl must validate: {e:?}"));
+        for (index, entry) in module.entry_points.iter().enumerate() {
+            if entry.stage != naga::ShaderStage::Vertex {
+                continue;
+            }
+            let uses = info.get_entry_point(index);
+            let read = module.global_variables.iter().filter(|(handle, var)| {
+                matches!(var.space, naga::AddressSpace::Storage { .. }) && !uses[*handle].is_empty()
+            });
+            let read = read.count() as u32;
+            assert!(read <= 2, "{name}.wgsl: {} reads {read}", entry.name);
+            most = most.max(read);
+        }
+    }
+    let downlevel = wgpu::Limits::downlevel_defaults().max_storage_buffers_per_shader_stage;
+    assert!((2..=downlevel).contains(&most), "{most} of {downlevel}");
+}
+
 /// A module that skips a group needs a pipeline layout that leaves one out, which Safari refuses and wgpu takes.
 #[test]
 fn no_shader_skips_a_bind_group() {
@@ -336,6 +384,7 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
         &[
             "vs_main",
             "fs_main",
+            "fs_reflections",
             "vs_shadow_masked",
             "fs_shadow_masked",
             "vs_shadow",
@@ -347,7 +396,26 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
         "bloom",
         &["vs_main", "fs_brightpass", "fs_blur_h", "fs_blur_v"],
     ),
-    ("ssao", &["vs_main", "fs_ssao", "fs_blur"]),
+    (
+        "ssao",
+        &[
+            "vs_main",
+            "fs_ssao",
+            "fs_blur",
+            "fs_ssao_bent",
+            "fs_blur_bent",
+        ],
+    ),
+    (
+        "reflection_levels",
+        &[
+            "vs_main",
+            "fs_nearest_first",
+            "fs_nearest",
+            "fs_lit_first",
+            "fs_lit",
+        ],
+    ),
     ("taa", &["vs_main", "fs_main", "fs_clouds"]),
     ("motion", &["vs_main", "fs_main"]),
     (
@@ -364,6 +432,7 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
     ),
     ("occlusion_bbox", &["vs_main", "fs_main"]),
     ("depth_resolve", &["vs_main", "fs_main"]),
+    ("scene_behind", &["vs_main", "fs_copy", "fs_half"]),
     ("draw_cull", &["cs_main"]),
     ("gpu_cull", &["cs_main"]),
     (
@@ -378,6 +447,8 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
     ("traced", &["cs_ray_trace", "cs_path_trace"]),
     ("trace_resolve", &["vs_main", "fs_main", "fs_denoised"]),
     ("denoise_passes", &["cs_join", "cs_filter"]),
+    ("occlusion_rays", &["cs_occlusion_rays"]),
+    ("occlusion_passes", &["cs_join", "cs_filter"]),
 ];
 
 #[test]
@@ -522,7 +593,11 @@ fn shadow_masked_uses_the_forward_pass_uv_set() {
     let if_idx = fs_body.find("if(").unwrap_or_else(|| {
         panic!("fs_shadow_masked must contain the discard test; body:\n{fs_body}")
     });
-    let condition = extract_balanced(fs_body, if_idx + 2, '(', ')');
+    let mut condition = extract_balanced(fs_body, if_idx + 2, '(', ')');
+    // The outline's silhouette asks the same helper.
+    if condition.contains("cut_out_0(") {
+        condition = fn_body(source, "cut_out_0");
+    }
     assert!(
         condition.contains("base_color"),
         "fs_shadow_masked's discard test must include the base-colour alpha factor; condition:\n{condition}"

@@ -20,8 +20,13 @@ fn maximal(mode: RenderMode, path: RasterPath) -> FrameConfig {
         fog: mode != RenderMode::PathTraced,
         bloom: true,
         ssao: true,
+        traced_shares: mode == RenderMode::Raster && path == RasterPath::Deferred,
+        bent: true,
+        reflections: true,
+        exposure: true,
         histogram: true,
         occlusion: true,
+        glass: false,
         temporal: mode != RenderMode::PathTraced,
         motion: mode != RenderMode::PathTraced,
         fxaa: true,
@@ -53,8 +58,8 @@ fn every_config() -> Vec<FrameConfig> {
     for mode in RenderMode::ALL {
         for path in RasterPath::ALL {
             for &cloud in &clouds {
-                for flags in 0u8..=255 {
-                    let bit = |n: u8| flags & (1 << n) != 0;
+                for flags in 0u16..4096 {
+                    let bit = |n: u16| flags & (1 << n) != 0;
                     configs.push(FrameConfig {
                         size: (640, 360),
                         output_size: (640, 360),
@@ -68,12 +73,17 @@ fn every_config() -> Vec<FrameConfig> {
                         }),
                         bloom: bit(0),
                         ssao: bit(1),
+                        exposure: true,
                         histogram: bit(2),
                         occlusion: bit(3),
                         fxaa: bit(4),
                         temporal: bit(5),
                         fog: bit(6),
                         motion: bit(7),
+                        traced_shares: bit(8) && !mode.is_traced() && path == RasterPath::Deferred,
+                        bent: bit(9),
+                        reflections: bit(10),
+                        glass: bit(11),
                     });
                 }
             }
@@ -105,7 +115,13 @@ fn the_maximal_frames_record_their_passes_in_the_hand_written_order() {
     let tail = ["tonemap", "fxaa"];
     // SSAO before the pass that lights the scene, whose ambient it scales.
     let forward = ["ssao", "forward+sky", "depth_resolve", "occlusion_cull"];
-    let deferred = ["gbuffer", "ssao", "deferred_lighting+sky", "occlusion_cull"];
+    let deferred = [
+        "gbuffer",
+        "traced_occlusion",
+        "ssao",
+        "deferred_lighting+sky",
+        "occlusion_cull",
+    ];
     let [f, d, r, p] = every_maximal_frame().map(|config| names(&config));
     let after = [&smoothed[..], &post, &tail].concat();
     assert_eq!(f, [&shadowed[..], &forward, &after].concat());
@@ -116,6 +132,54 @@ fn the_maximal_frames_record_their_passes_in_the_hand_written_order() {
     // The path tracer keeps a mean of its own, and asks its rays how much of the Sun reaches the fog.
     let traced = ["path_trace", "trace_resolve", "clouds"];
     assert_eq!(p, [&bake[..], &traced, &post, &tail].concat());
+}
+
+/// The pass that draws the glass resolves the depth it reads itself, and everything after it reads that depth without glass.
+#[test]
+fn a_frame_with_glass_keeps_what_lies_behind_it_apart() {
+    for config in every_config() {
+        let rows = rows(&config);
+        let raster = !config.mode.is_traced();
+        let graph = plan(&config).expect("compiles").graph;
+        let has = |resource| graph.slot(resource).is_some();
+        let glass = raster && config.glass;
+        assert_eq!(has(SceneBehind), glass, "{config:?}");
+        let deferred = config.path == RasterPath::Deferred;
+        assert_eq!(has(GlassDepth), glass && deferred, "{config:?}");
+        let resolves = rows.iter().any(|row| row.0 == FramePass::DepthResolve);
+        assert_eq!(resolves, raster && !deferred && !glass, "{config:?}");
+        if !glass {
+            continue;
+        }
+        let shows = rows.iter().position(|row| row.2.contains(&SceneBehind));
+        let lit = rows.iter().position(|row| row.2.contains(&HdrColor));
+        assert_eq!(shows, lit, "{config:?}");
+    }
+    let forward = maximal(RenderMode::Raster, RasterPath::Forward);
+    let glass = FrameConfig {
+        glass: true,
+        ..forward
+    };
+    let without: Vec<&str> = names(&forward)
+        .into_iter()
+        .filter(|name| *name != "depth_resolve")
+        .collect();
+    assert_eq!(names(&glass), without);
+}
+
+#[test]
+fn the_picture_behind_glass_goes_down_to_one_texel() {
+    let size = (1920, 1080);
+    let targets = transient_targets((size, size, size), OUTPUT);
+    let behind = targets.iter().find(|(r, _)| *r == SceneBehind);
+    let (_, desc) = behind.expect("declared");
+    assert_eq!(desc.mip_levels, 11);
+    // 1920x1080 and its halves, rounded down: a third more than the finest level.
+    let texels = [1080, 540, 270, 135, 67, 33, 16, 8, 4, 2, 1]
+        .into_iter()
+        .enumerate()
+        .map(|(mip, height)| (1920u64 >> mip) * height);
+    assert_eq!(desc.bytes(), 8 * texels.sum::<u64>());
 }
 
 /// Whether one of `passes` opens `timed`'s scope, or for `Main` one of the scopes it spans.
@@ -169,14 +233,69 @@ fn each_frame_times_the_passes_its_timings_report_and_no_others() {
             mode,
             path,
             temporal: config.temporal,
+            reflections: config.reflections,
             fxaa: true,
             fog: config.fog,
+            lit: true,
+            traced_shares: config.traced_shares,
         };
         let expected: Vec<TimedPass> = TimedPass::ALL
             .into_iter()
             .filter(|&pass| records(pass, kind))
             .collect();
         assert_eq!(timed, expected, "{kind:?}");
+    }
+}
+
+/// A debug view's frame: the scene passes, and the tonemap that encodes them. Every pass that belongs to light is gone.
+#[test]
+fn a_debug_views_frame_draws_the_scene_and_only_encodes_it() {
+    let scene = [
+        (
+            RasterPath::Forward,
+            &["draw_cull", "shadow", "forward+sky", "depth_resolve"][..],
+        ),
+        (
+            RasterPath::Deferred,
+            &["draw_cull", "shadow", "gbuffer", "deferred_lighting+sky"][..],
+        ),
+    ];
+    for (path, passes) in scene {
+        let config = FrameConfig {
+            clouds: None,
+            fog: false,
+            bloom: false,
+            ssao: false,
+            traced_shares: false,
+            exposure: false,
+            histogram: false,
+            temporal: false,
+            motion: false,
+            reflections: false,
+            fxaa: false,
+            ..maximal(RenderMode::Raster, path)
+        };
+        let expected = [passes, &["occlusion_cull", "tonemap"]].concat();
+        assert_eq!(names(&config), expected, "{path:?}");
+        let kind = FrameKind {
+            mode: RenderMode::Raster,
+            path,
+            temporal: false,
+            reflections: false,
+            fxaa: false,
+            fog: false,
+            lit: false,
+            traced_shares: false,
+        };
+        let recorded = plan(&config).expect("compiles").passes;
+        for timed in TimedPass::ALL {
+            // Their rows draw them only with a light or a mirror to draw for.
+            let optional = matches!(timed, TimedPass::PunctualShadows | TimedPass::Reflections);
+            assert!(
+                optional || times(&recorded, timed) == records(timed, kind),
+                "{path:?}: {timed:?}"
+            );
+        }
     }
 }
 
@@ -226,6 +345,22 @@ fn a_motion_picture_comes_with_the_mean_alone() {
     let forward = maximal(RenderMode::Raster, RasterPath::Forward);
     let graph = plan(&forward).expect("compiles").graph;
     assert_eq!(graph.slot(MotionDepth), graph.slot(PrepassDepth));
+}
+
+/// The MSAA colour outlives its pass only for the mean of a forward frame below the output's size.
+#[test]
+fn a_smaller_forward_frames_mean_reads_its_samples() {
+    for mut config in every_config() {
+        for output in [config.size, (1280, 720)] {
+            config.output_size = output;
+            let forward = !config.mode.is_traced() && config.path == RasterPath::Forward;
+            let expected = config.temporal && forward && output != config.size;
+            assert_eq!(config.keeps_samples(), expected, "{config:?}");
+            let reads = rows(&config).iter().any(|row| row.1.contains(&HdrMsaa));
+            assert_eq!(reads, expected, "{config:?}");
+            plan(&config).unwrap_or_else(|error| panic!("{config:?}: {error}"));
+        }
+    }
 }
 
 /// Its target takes over a G-buffer texture, so a deferred frame allocates none for it.
@@ -288,11 +423,37 @@ fn the_post_chain_allocates_only_the_targets_of_its_running_rows() {
         assert_eq!(has(Bloom) || has(BloomScratch), config.bloom, "{config:?}");
         assert_eq!(has(AmbientRaw) && has(Ambient), ssao, "{config:?}");
         assert_eq!(has(AmbientRaw) || has(Ambient), ssao, "{config:?}");
+        let bent = ssao && config.bent;
+        assert_eq!(has(HiddenWayRaw) && has(HiddenWay), bent, "{config:?}");
+        assert_eq!(has(HiddenWayRaw) || has(HiddenWay), bent, "{config:?}");
         // Only the forward path draws a depth for SSAO; the deferred one has the G-buffer's.
         let prepass = ssao && config.path == RasterPath::Forward;
         assert_eq!(has(PrepassDepth), prepass, "{config:?}");
         assert_eq!(has(Tonemapped), config.fxaa, "{config:?}");
     }
+}
+
+/// The pyramids belong to the deferred path's reflections, and a level of them is half the one before it.
+#[test]
+fn only_a_deferred_frame_with_reflections_allocates_their_pyramids() {
+    for config in every_config() {
+        let graph = plan(&config).expect("compiles").graph;
+        let deferred = !config.mode.is_traced() && config.path == RasterPath::Deferred;
+        for pyramid in [NearestDepths, LitLevels] {
+            let backed = graph.slot(pyramid).is_some();
+            assert_eq!(backed, deferred && config.reflections, "{config:?}");
+        }
+    }
+    let size = (64, 36);
+    let of = |resource| {
+        let targets = transient_targets((size, size, size), OUTPUT);
+        let found = targets.into_iter().find(|(r, _)| *r == resource);
+        found.expect("declared").1
+    };
+    // 32x18, 16x9, 8x4, 4x2, 2x1 and 1x1 texels of four bytes; the picture's seven levels of eight.
+    let depths = 576 + 144 + 32 + 8 + 2 + 1;
+    assert_eq!(of(NearestDepths).bytes(), 4 * depths);
+    assert_eq!(of(LitLevels).bytes(), 8 * (2304 + depths));
 }
 
 #[test]
@@ -337,6 +498,24 @@ fn before_the_graph(size: (u32, u32), half_clouds: bool) -> u64 {
         + half
 }
 
+/// The rays start from the G-buffer's depth, and the lighting waits for what they find.
+#[test]
+fn the_rays_shares_come_between_the_gbuffer_and_the_lighting() {
+    for config in every_config() {
+        let rows = rows(&config);
+        let at = |pass| rows.iter().position(|row| row.0 == pass);
+        let rays = at(FramePass::TracedOcclusion);
+        assert_eq!(rays.is_some(), config.traced_shares, "{config:?}");
+        let Some(rays) = rays else {
+            continue;
+        };
+        assert_eq!(rows[rays].1, [Depth]);
+        assert!(at(FramePass::GBuffer).is_some_and(|gbuffer| gbuffer < rays));
+        let lighting = at(FramePass::DeferredLighting).expect("the frame lights a G-buffer");
+        assert!(rays < lighting && rows[lighting].1.contains(&TracedShares));
+    }
+}
+
 /// Bytes of the transients `resources` name, as the graph backs them, each counted once per slot.
 fn slot_bytes(graph: &CompiledGraph, resources: &[Resource]) -> u64 {
     let mut slots: Vec<usize> = resources.iter().filter_map(|&r| graph.slot(r)).collect();
@@ -352,6 +531,8 @@ fn a_deferred_frame_with_clouds_and_post_holds_two_fifths_of_the_old_target_memo
     for half in [false, true] {
         let mut config = maximal(RenderMode::Raster, RasterPath::Deferred);
         config.temporal = false;
+        // They came later.
+        (config.bent, config.reflections) = (false, false);
         config.clouds = Some(CloudShape {
             half,
             noise: false,

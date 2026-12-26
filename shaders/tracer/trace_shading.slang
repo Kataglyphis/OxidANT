@@ -1,20 +1,26 @@
 // What the ray- and path-traced kernels share: their bindings, the camera's rays, a hit's material as the forward pass reads it, and the sky.
 
 import ambient;
+import blend_chance;
 import bvh_traverse;
 import camera_ray;
 import cloud_shadow;
 import drawn_sky;
+import emitters;
 import fog;
 import gltf_material;
 import path_integrator;
 import photo_sky;
 import punctual_light;
+import ray_cone;
 import scene_depth;
 import sky_model;
 import sky_view;
 import sky_visibility;
+import surface_lighting;
+import thin_film;
 import trace_constants;
+import transmission;
 import volumetric_clouds;
 
 // render::tracer::modes::KERNEL_GROUP_SIZE: each kernel's workgroup is this square of pixels.
@@ -30,9 +36,9 @@ struct TraceFrame
     float4 furnace;          // the white furnace's sky radiance, metallic, roughness; w: 1 when on
     float4x4 view_proj;      // world to clip, the raster's, so a hit's depth is the one raster writes
     uint4 lights;            // punctual light count, 1 when an environment is bound, the prefiltered map's top mip, sky.slang's mode
-    float4 sky_turn;         // x: the photo sky's yaw about up, which turns its cube and its baked light; y: the sun's angular radius as a tangent, 0 for a hard sun
+    float4 sky_turn;         // x: the sky's yaw about up; y: the tangent of the sun's angular radius; z: the sky table's edge, or 0; w: 1 when paths draw the emitters
     float4 sky_ground;       // rgb: the sunlit ground's radiance under a photo sky, 0 where the bake holds a ground
-    float4 cloud_shadow_gate; // x: 1 while the clouds shadow the sun, so the map holds this frame's bake; y, z: the path tracer's lens radius, 0 for a pinhole, and its focus distance
+    float4 cloud_shadow_gate; // x: 1 while the clouds shadow the sun, so the map holds this frame's bake; y, z: the path tracer's lens radius, 0 for a pinhole, and its focus distance; w: the share of its pixel a ray-traced camera ray reads textures over
     CloudParams cloud_params; // the clouds as the raster's CloudFrame packs them
     FogParams fog;
     SkyVisibilityGrid seen;  // the raster's sky visibility, which only the ray-traced mode's ambient light reads
@@ -66,6 +72,8 @@ struct TraceTile
 [vk::binding(8, 2)] Texture3D<float4> tracerFogVolume;
 // The scene's sky visibility, or a texel while traceFrame.seen holds no grid.
 [vk::binding(9, 2)] Texture3D<float4> tracerSkyVisibility;
+// sky_table.slang's cells, face below face; a texture, since the kernels use every storage buffer WebGPU grants.
+[vk::binding(10, 2)] Texture2D<float4> tracerSkyTable;
 
 // The pixel this thread shades, or false past the dispatch's rect.
 bool tile_pixel(uint2 thread, out uint2 pixel)
@@ -79,6 +87,12 @@ uint pixel_index(uint2 pixel)
     return pixel.y * traceFrame.size.x + pixel.x;
 }
 
+// How wide `ray`, the camera's through `pixel`, is over `share` of that pixel.
+RayCone pixel_cone(CameraRay ray, float2 pixel, float share)
+{
+    return camera_cone(ray, camera_ray_through_pixel(traceFrame.inv_view_proj, pixel + float2(0.0, 1.0), float2(traceFrame.size.xy)), share);
+}
+
 // The raster camera's ray through `pixel` (top-left origin, in pixels), from its near plane to its far plane.
 TraceRay pixel_ray(float2 pixel)
 {
@@ -88,6 +102,7 @@ TraceRay pixel_ray(float2 pixel)
     ray.tmin = 0.0;
     ray.direction = camera.direction;
     ray.tmax = camera.length;
+    ray.blends = MEETS_EVERY_BLEND;
     return ray;
 }
 
@@ -100,16 +115,16 @@ float ndc_depth(TraceRay ray, TraceHit hit)
     return saturate(clip.z / clip.w);
 }
 
-// The hit's material at level 0, read like the forward pass; the kernels trace unit-length rays.
-TracedSurface shade_hit(TraceRay ray, TraceHit hit)
+// The hit's material, read like the forward pass over the cone's footprint; the kernels trace unit-length rays.
+TracedSurface shade_hit(TraceRay ray, TraceHit hit, RayCone cone)
 {
-    TraceSurface s = trace_surface(ray, hit);
+    TraceSurface s = trace_surface(ray, hit, cone);
     TraceMaterial m = load_material(s.material);
-    float4 base = sample_material_slot(s.material, m, SLOT_BASE_COLOR, s.uv0, s.uv1, 0.0);
-    float4 mr = sample_material_slot(s.material, m, SLOT_METALLIC_ROUGHNESS, s.uv0, s.uv1, 0.0);
-    float4 normal = sample_material_slot(s.material, m, SLOT_NORMAL, s.uv0, s.uv1, 0.0);
-    float4 emission = sample_material_slot(s.material, m, SLOT_EMISSIVE, s.uv0, s.uv1, 0.0);
-    float4 occlusion = sample_material_slot(s.material, m, SLOT_OCCLUSION, s.uv0, s.uv1, 0.0);
+    float4 base = sample_material_slot(s.material, m, SLOT_BASE_COLOR, s.uvs, s.footprint);
+    float4 mr = sample_material_slot(s.material, m, SLOT_METALLIC_ROUGHNESS, s.uvs, s.footprint);
+    float4 normal = sample_material_slot(s.material, m, SLOT_NORMAL, s.uvs, s.footprint);
+    float4 emission = sample_material_slot(s.material, m, SLOT_EMISSIVE, s.uvs, s.footprint);
+    float4 occlusion = sample_material_slot(s.material, m, SLOT_OCCLUSION, s.uvs, s.footprint);
     TracedSurface o;
     o.position = s.position;
     o.face_normal = s.front_face ? s.geometric_normal : -s.geometric_normal;
@@ -120,7 +135,12 @@ TracedSurface shade_hit(TraceRay ray, TraceHit hit)
     o.dielectric = m.dielectric;
     o.roughness = material_roughness(m.roughness, mr.g);
     o.occlusion = material_occlusion(m.occlusion_strength, occlusion.r);
+    o.coverage = int(m.flags & ALPHA_MODE_MASK) == ALPHA_BLEND ? saturate(m.base_color.a * base.a * s.color.a) : 1.0;
     o.unlit = (m.flags & MATERIAL_UNLIT) != 0u;
+    o.layers = material_layers(m.lobes, m.sheen, s.normal, s.tangent, s.front_face);
+    lay_glass(o.layers, m.glass, m.absorption, o.roughness, s.front_face);
+    lay_film(o.layers, m.film);
+    o.emitter_density = 0.0;
     return o;
 }
 
@@ -187,9 +207,8 @@ float3 traced_ambient(TracedSurface s, float3 v, float2 energy)
 {
     TracerAmbientMaps maps;
     TracerSkyVisibility volume;
-    SkySeen seen = sky_seen(volume, traceFrame.seen, s.position, s.normal, v, s.roughness);
-    float3 ambient = sky_ambient(maps, traceFrame.lights.y != 0u, traceFrame.sky_turn.x, traceFrame.sky_ground.rgb, s.normal, v,
-        s.albedo, s.metallic, s.roughness, hit_reflectance(s), energy, seen);
+    float3 ambient = layered_ambient(maps, traceFrame.lights.y != 0u, traceFrame.sky_turn.x, traceFrame.sky_ground.rgb, volume,
+        traceFrame.seen, s.position, s.normal, v, s.albedo, s.metallic, s.roughness, hit_reflectance(s), energy, s.layers);
     float clouds = 1.0;
     if (traceFrame.cloud_shadow_gate.x >= 0.5)
     {
@@ -209,6 +228,7 @@ TraceRay trace_ray(TracedSegment segment)
     ray.tmin = segment.tmin;
     ray.direction = segment.direction;
     ray.tmax = segment.tmax;
+    ray.blends = segment.blends;
     return ray;
 }
 
@@ -221,18 +241,52 @@ struct TracerScene : ITracedScene
         TraceRay ray = trace_ray(segment);
         TraceHit hit = trace_closest(ray);
         bool found = hit.instance != TRACE_NO_HIT;
-        s = found ? shade_hit(ray, hit) : no_surface();
+        s = found ? shade_hit(ray, hit, segment.cone) : no_surface();
+        if (any(s.emissive > 0.0))
+            s.emitter_density = emitter_density(this, hit.instance, hit.triangle);
         return found;
     }
     [ForceInline]
-    bool visible(TracedSurface s, float3 l, float distance)
+    bool visible(TracedSurface s, float3 l, float distance, uint blends)
     {
         TraceRay ray;
-        ray.origin = s.position + s.face_normal * TRACE_SURFACE_OFFSET;
+        ray.origin = ray_start(s, l);
         ray.tmin = TRACE_TMIN;
         ray.direction = l;
         ray.tmax = min(distance, TRACE_TMAX);
+        ray.blends = blends;
         return !trace_any(ray);
+    }
+    TracedSurface emitter_surface(TracedSegment segment, EmitterPoint drawn)
+    {
+        TraceHit hit;
+        hit.t = segment.tmax;
+        hit.instance = drawn.instance;
+        hit.triangle = drawn.triangle;
+        hit.barycentrics = drawn.barycentrics;
+        TracedSurface s = shade_hit(trace_ray(segment), hit, segment.cone);
+        // A mirrored instance turns the world's winding, not its mesh's.
+        bool mirrored = (load_instance(drawn.instance).flags & INSTANCE_MIRRORED) != 0u;
+        BvhCandidate at = { drawn.instance, drawn.triangle, drawn.barycentrics, (dot(drawn.normal, segment.direction) < 0.0) != mirrored };
+        if (alpha_lets_through(at, segment.blends))
+            s.emissive = float3(0.0);
+        return s;
+    }
+    uint emitter_instances()
+    {
+        return traceFrame.sky_turn.w > 0.5 ? tracerInfo.instance_count : 0u;
+    }
+    EmitterCell emitter_instance(uint index)
+    {
+        return load_instance_emitter(index);
+    }
+    EmitterCell emitter_triangle(uint index)
+    {
+        return load_triangle_emitter(index);
+    }
+    EmitterCorners emitter_corners(uint instance, uint triangle)
+    {
+        return world_corners(instance, triangle);
     }
     [ForceInline]
     float3 camera_sky(float3 dir)
@@ -262,6 +316,22 @@ struct TracerScene : ITracedScene
                 dir);
         }
         return sky * traceFrame.light_radiance.w;
+    }
+    [ForceInline]
+    uint sky_table_edge()
+    {
+        return uint(traceFrame.sky_turn.z);
+    }
+    [ForceInline]
+    float4 sky_table_cell(uint index)
+    {
+        uint edge = sky_table_edge();
+        return tracerSkyTable.Load(int3(int(index % edge), int(index / edge), 0));
+    }
+    [ForceInline]
+    float sky_table_yaw()
+    {
+        return traceFrame.sky_turn.x;
     }
     [ForceInline]
     float3 sun_direction()

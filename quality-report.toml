@@ -131,7 +131,7 @@ include = ["Cargo.toml", "*/Cargo.toml"]
 exclude = ["third_party/*"]
 max = 0
 
-# quality-report.sh --perf-host, inside :latest; DNNL answers not_collected while the image lacks libdnnl.so.3.
+# quality-report.sh --perf-host, inside :latest; DNNL answers not_collected off x86_64.
 [perf]
 setup = "bash scripts/linux/perf-host.sh setup"
 

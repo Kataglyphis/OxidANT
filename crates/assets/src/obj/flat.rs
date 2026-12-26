@@ -10,14 +10,16 @@ use glam::Mat4;
 use super::material::{self, finite_or};
 use super::parse::{read_obj, ObjMaterial, ObjMesh};
 use super::paths::texture_source;
+use crate::coverage::AlphaCut;
 use crate::flat::{
     append_primitive, flat_material, renumber_slots, FlatMaterial, FlatModel, FlatTexture,
-    DECODE_BUDGET,
+    SlotRead, DECODE_BUDGET,
 };
 use crate::gltf_images::StoredImage;
 use crate::gltf_loader::{finish_with_generated_tangents, Geometry, LoadOptions};
+use crate::mesh_levels;
 use crate::parallel::{self, Budget};
-use crate::scene::{CpuMaterial, CpuSampler, Vertex};
+use crate::scene::{CpuMaterial, Vertex};
 
 /// Loads the OBJ at `path` with its materials and textures into the engine's arrays; an error when nothing draws.
 pub fn load_obj_flat(path: impl AsRef<Path>, options: &LoadOptions) -> anyhow::Result<FlatModel> {
@@ -37,14 +39,8 @@ pub fn load_obj_flat(path: impl AsRef<Path>, options: &LoadOptions) -> anyhow::R
     // The neutral fallback every FlatModel ends with; no OBJ range uses it.
     materials.push(flat_material(&CpuMaterial::default(), [-1; 5]));
     let budget = Budget::new(DECODE_BUDGET);
-    let decoded = parallel::map(&slots.pending, |(file, stored, srgb)| {
-        FlatTexture::from_stored(
-            stored,
-            (CpuSampler::default(), *srgb),
-            &file.display(),
-            &budget,
-            &options.blocks,
-        )
+    let decoded = parallel::map(&slots.pending, |(file, stored, read)| {
+        FlatTexture::from_stored(stored, *read, &file.display(), &budget, &options.blocks)
     });
     let textures = renumber_slots(&mut materials, decoded);
     let mut model = FlatModel {
@@ -55,6 +51,9 @@ pub fn load_obj_flat(path: impl AsRef<Path>, options: &LoadOptions) -> anyhow::R
         ..FlatModel::default()
     };
     append_groups(&mut model, &mesh, options);
+    if options.level_chains {
+        mesh_levels::build(&mut model);
+    }
     Ok(model)
 }
 
@@ -109,35 +108,41 @@ fn obj_flat_material(material: &ObjMaterial, slots: &mut Slots) -> FlatMaterial 
         ..CpuMaterial::default()
     };
     let ids = [
-        slots.slot(material.base_color_texture.as_deref(), true),
+        slots.slot(material.base_color_texture.as_deref(), true, None),
         -1,
-        slots.slot(material.normal_texture.as_deref(), false),
-        slots.slot(material.emissive_texture.as_deref(), true),
+        slots.slot(material.normal_texture.as_deref(), false, None),
+        slots.slot(material.emissive_texture.as_deref(), true, None),
         -1,
     ];
+    let cut = AlphaCut::of(rules.alpha_mode, rules.base_color[3]).map(AlphaCut::in_red);
     FlatMaterial {
-        alpha_texture: slots.slot(material.alpha_texture.as_deref(), false),
+        alpha_texture: slots.slot(material.alpha_texture.as_deref(), false, cut),
         ..flat_material(&rules, ids)
     }
 }
 
-/// Dedups slots on (file, colour space): two spellings of one file share a slot, one file in sRGB and linear does not.
+/// Dedups slots on the file and how it is read: two spellings of one file share a slot, sRGB and linear do not.
 struct Slots<'a> {
     obj_path: &'a Path,
-    keys: HashMap<(PathBuf, bool), i32>,
-    /// Each slot's file, its bytes and its colour space, decoded once every material has its slots.
-    pending: Vec<(PathBuf, StoredImage, bool)>,
+    keys: HashMap<(PathBuf, SlotRead), i32>,
+    /// Each slot's file, its bytes and how it is read, decoded once every material has its slots.
+    pending: Vec<(PathBuf, StoredImage, SlotRead)>,
 }
 
 impl Slots<'_> {
     /// -1, with one warning, for a file that cannot be read, so the material draws untextured.
-    fn slot(&mut self, uri: Option<&str>, srgb: bool) -> i32 {
+    fn slot(&mut self, uri: Option<&str>, srgb: bool, cut: Option<AlphaCut>) -> i32 {
         let Some(uri) = uri else {
             return -1;
         };
+        let read = SlotRead {
+            srgb,
+            cut,
+            ..SlotRead::default()
+        };
         // A file that cannot be found is keyed by its name, so it warns once.
         let file = texture_source(uri, self.obj_path).unwrap_or_else(|| PathBuf::from(uri));
-        if let Some(&slot) = self.keys.get(&(file.clone(), srgb)) {
+        if let Some(&slot) = self.keys.get(&(file.clone(), read)) {
             return slot;
         }
         let encoded = match crate::files::read_regular_file(&file) {
@@ -149,18 +154,18 @@ impl Slots<'_> {
                         file.display()
                     );
                 }
-                self.keys.insert((file, srgb), -1);
+                self.keys.insert((file, read), -1);
                 return -1;
             }
         };
         let slot = self.pending.len() as i32;
-        self.keys.insert((file.clone(), srgb), slot);
+        self.keys.insert((file.clone(), read), slot);
         let stored = StoredImage {
             bytes: encoded,
             mime_type: None,
             uri: Some(file.to_string_lossy().into_owned()),
         };
-        self.pending.push((file, stored, srgb));
+        self.pending.push((file, stored, read));
         slot
     }
 }

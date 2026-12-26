@@ -4,6 +4,7 @@
 use std::ops::RangeInclusive;
 
 use glam::Vec3;
+use serde::{Deserialize, Serialize};
 
 use crate::clamp::{axes_within, within};
 use crate::color::{aces_tonemap_inverse, srgb_to_linear};
@@ -32,7 +33,8 @@ pub const NOISE_PERIOD: f64 = 256.0;
 pub const WIND_RANGE: RangeInclusive<f32> = -100.0..=100.0;
 
 /// The C++ editor's CLOUDS section: the switch and its twelve controls.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct CloudSettings {
     pub enabled: bool,
     /// Samples along each view ray through the cloud box.

@@ -1,4 +1,4 @@
-//! Vertex-clustering mesh simplification (O(n), order-independent) and runtime LOD selection.
+//! Vertex-clustering mesh simplification (O(n), order-independent), which the tests measure [`crate::qem`] against.
 //! A merged vertex averages position and normal; other attributes come whole from the medoid.
 
 use std::collections::HashMap;
@@ -6,14 +6,6 @@ use std::collections::HashMap;
 use glam::{DVec3, Vec3};
 
 use crate::scene::{CpuPrimitive, Vertex};
-
-/// One level of detail: a simplified primitive and the distance beyond which it is used.
-#[derive(Clone, Debug)]
-pub struct Lod {
-    pub primitive: CpuPrimitive,
-    /// Switch to this level when the camera is farther than this (world units).
-    pub min_distance: f32,
-}
 
 /// Clusters vertices onto a grid whose cell is `cell_ratio` of the bbox diagonal.
 pub fn simplify_primitive(prim: &CpuPrimitive, cell_ratio: f32) -> CpuPrimitive {
@@ -162,70 +154,6 @@ fn collapse_indices(source: &[u32], remap: &[u32]) -> Vec<u32> {
     indices
 }
 
-/// Builds a clustering LOD chain, one level per switch distance, each twice as aggressive.
-pub fn build_lod_chain(prim: &CpuPrimitive, switch_distances: &[f32]) -> Vec<Lod> {
-    build_lod_chain_with(prim, switch_distances, Simplifier::VertexClustering)
-}
-
-/// Which simplifier a chain uses; their ratios run opposite (cell size vs triangle budget).
-/// Attributes differ too: clustering copies from the medoid, QEM blends `uv`/`color` along the edge.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Simplifier {
-    /// Grid quantization: O(n), but loses any feature smaller than its cell.
-    VertexClustering,
-    /// Quadric error metrics: keeps silhouettes and creases at the same triangle budget.
-    Quadric,
-}
-
-/// Builds an LOD chain with an explicit simplifier, each level twice as aggressive as the last.
-pub fn build_lod_chain_with(
-    prim: &CpuPrimitive,
-    switch_distances: &[f32],
-    simplifier: Simplifier,
-) -> Vec<Lod> {
-    let mut chain = Vec::with_capacity(switch_distances.len());
-    // Clustering grows its cell; QEM shrinks its budget.
-    let mut cluster_ratio = 0.02;
-    let mut keep_fraction = 0.5;
-    for &distance in switch_distances {
-        let primitive = match simplifier {
-            Simplifier::VertexClustering => simplify_primitive(prim, cluster_ratio),
-            Simplifier::Quadric => crate::scene::qem::simplify_primitive_qem(prim, keep_fraction),
-        };
-        chain.push(Lod {
-            primitive,
-            min_distance: distance,
-        });
-        cluster_ratio *= 2.0;
-        keep_fraction *= 0.5;
-    }
-    chain
-}
-
-/// LOD index for a camera distance: the last level passed, or `None` for full detail.
-pub fn select_lod(chain: &[Lod], distance: f32) -> Option<usize> {
-    select_lod_by_distance_iter(chain.iter().map(|lod| lod.min_distance), distance)
-}
-
-/// `select_lod` over bare switch distances, for the renderer, which drops the CPU chain.
-pub fn select_lod_by_distance(min_distances: &[f32], distance: f32) -> Option<usize> {
-    select_lod_by_distance_iter(min_distances.iter().copied(), distance)
-}
-
-/// Last level whose switch distance was passed; a full scan so unsorted input picks the last match.
-fn select_lod_by_distance_iter(
-    min_distances: impl Iterator<Item = f32>,
-    distance: f32,
-) -> Option<usize> {
-    let mut chosen = None;
-    for (i, min_distance) in min_distances.enumerate() {
-        if distance >= min_distance {
-            chosen = Some(i);
-        }
-    }
-    chosen
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,18 +227,6 @@ mod tests {
         let light = simplify_primitive(&full, 0.04);
         let heavy = simplify_primitive(&full, 0.16);
         assert!(heavy.vertices.len() < light.vertices.len());
-    }
-
-    #[test]
-    fn lod_selection_follows_distance() {
-        let full = grid_primitive(16);
-        let chain = build_lod_chain(&full, &[10.0, 50.0]);
-        assert_eq!(chain.len(), 2);
-        assert!(chain[1].primitive.vertices.len() <= chain[0].primitive.vertices.len());
-
-        assert_eq!(select_lod(&chain, 1.0), None); // near: full detail
-        assert_eq!(select_lod(&chain, 20.0), Some(0));
-        assert_eq!(select_lod(&chain, 100.0), Some(1));
     }
 
     #[test]

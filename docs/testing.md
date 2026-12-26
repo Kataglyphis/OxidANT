@@ -87,6 +87,12 @@ the chain ORT is the backend on Linux and Windows and that tract finds both cats
 ORT's reason and falls back to tract; `model_errors.rs` checks each backend's error, and that
 a model neither loads names both reasons.
 
+`stopped_run.rs` ends runs in flight with `RunStopper`. The next run on the same detector must work.
+Its model is written out by hand in `crates/inference/tests/common/endless.rs`.
+It loops for centuries on a bright frame and answers a dark one at once.
+So no test has to catch a real run in the middle.
+ObservANT and the webcam engine use the same model to test a device change and a stop.
+
 **After the tests, the test step compares the backends on ModelANT's photo.**
 `scripts/linux/check-backend-parity.sh LAUNCHER FIXTURE` runs `kataglyphis_cli onnx-detect`
 on `third_party/ModelANT/contracts/fixtures/two_cats.jpg` with ORT on the CPU provider, with
@@ -521,7 +527,7 @@ The lane's build and run sequence is in [ci.md](ci.md#lanes).
   | Files | At first | After tests for each gap | The gaps | Left, and why | Weekly, run 46508210070 (caught / missed / timeout / unviable), and what is left since the tests of 2026-12-25 |
   | --- | --- | --- | --- | --- | --- |
   | `web.rs`, `static_files.rs` (163 mutants) | about 84 % | 142 of 145 | content types, the gzip cache, route resolution, peer CORS, the signalling proxy's leftover bytes, split and endless response heads, re-framing a refusal | 3 change nothing a client can see (HEAD and 304 bodies hyper drops anyway, a log line's throttle, `>` against `>=` at a 16 KiB limit) | 156 / 4 / 1 / 41, 3 left |
-  | `motion.rs`, `presence.rs`, `status.rs`, the arrival logic (393 mutants) | about 92 % of the 379 that compile | 375 | exact box margins, the change and motion thresholds, an IoU of exactly 0.5, the visits file's fallback, the settings' limits, a stale frame at 21 s, the failure count | 3 only change a log line, and one walks past the grid, where no block is | 402 / 6 / 6 / 18, 4 left |
+  | `motion.rs`, `presence.rs`, `status.rs` and its parts in `status/`, the arrival logic (393 mutants) | about 92 % of the 379 that compile | 375 | exact box margins, the change and motion thresholds, an IoU of exactly 0.5, the visits file's fallback, the settings' limits, a stale frame at 21 s, the failure count | 3 only change a log line, and one walks past the grid, where no block is | 402 / 6 / 6 / 18, 4 left |
   | `camera.rs`, `config.rs`, `notify.rs` | about 90 % of 145 | 134 | a webcam by driver or bus, a format it can decode, rpicam-vid without a sensor, a configured `/dev/video` path, each config limit taken itself, a short webhook host | 5 read real camera devices, which no CI host has, and 8 change a log line or an exact moment | 157 / 20 / 0 / 9, 13 left |
   | `clip.rs`, `frame.rs`, `stats.rs`, `output.rs`, `precompress.rs` | 376 of 412 | 400 | the privacy filter's margin, block mean and chroma planes, the box outline's exact pixels, the clip's frame counts, a pixel's own luma and chroma, and the stats sampler | 11 only change the privacy filter's whole-block shortcut, whose per-pixel path gives the same picture; 6 need a live stream; 2 change a log line or an encoder error no test can raise | 374 / 22 / 18 / 8, 19 left |
   | `capture.rs`, the capture loop around a real camera, and `crates/observant/src/capture/logic.rs`, its part that needs none (the weakest) | 87 of 124 | 98 | the arrival photo's privacy filter (decoded, so a swapped filter fails too), the bus's error and end of stream, the restart pause and a zero width | 18 need a Pi camera, a V4L2 device or a loaded model; 4 change a log line or an exact moment; 3 are the scenarios' own size and rate, which are the defaults | 100 / 29 / 4 / 38, 25 left |

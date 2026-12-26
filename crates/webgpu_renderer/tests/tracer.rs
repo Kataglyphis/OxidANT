@@ -16,14 +16,18 @@ use kataglyphis_webgpu_renderer::render::tracer::{
 use kataglyphis_webgpu_renderer::{load_gltf, ForwardRenderer, GpuContext, OrbitCamera};
 
 const TRAVERSE: &str = include_str!("../../../shaders/tracer/bvh_traverse.slang");
+const WALK: &str = include_str!("../../../shaders/common/bvh_walk.slang");
 const DEBUG_WGSL: &str = include_str!("../src/shaders/trace_debug.wgsl");
 
-/// The value of `static const <type> <name> = <value>;` in `bvh_traverse.slang`.
+/// The value of `static const <type> <name> = <value>;` in `bvh_traverse.slang` or the walk it imports.
 fn constant(name: &str) -> u64 {
     let line = TRAVERSE
         .lines()
+        .chain(WALK.lines())
         .find(|line| line.starts_with("static const") && line.contains(&format!(" {name} = ")))
-        .unwrap_or_else(|| panic!("bvh_traverse.slang declares no `{name}`"));
+        .unwrap_or_else(|| {
+            panic!("neither bvh_traverse.slang nor bvh_walk.slang declares `{name}`")
+        });
     let value = line
         .split('=')
         .nth(1)
@@ -226,6 +230,7 @@ fn the_traced_kernels_read_the_rust_uniforms_and_workgroups() {
         (0, "tracerLights"),
         (1, "tracerSkybox"),
         (6, "tracerCloudShadow"),
+        (10, "tracerSkyTable"),
     ];
     for (binding, name) in lights {
         let declared = format!("@binding({binding}) @group({TRACE_LIGHTS_GROUP}) var");
@@ -311,6 +316,18 @@ fn the_path_tracer_has_one_closest_hit_call_site() {
         1,
         "cs_path_trace must reach trace_closest from exactly one call site, the path loop's"
     );
+}
+
+/// The deferred path's shadow ray and its ray into the sky, from one loop over the rays of a pixel.
+#[test]
+fn the_occlusion_rays_kernel_has_one_call_site_for_each_of_its_two_rays() {
+    let module = naga::front::wgsl::parse_str(include_str!("../src/shaders/occlusion_rays.wgsl"))
+        .expect("parses");
+    let entry = &module.entry_points[0];
+    for callee in ["trace_any_0", "trace_closest_0"] {
+        let calls = inlined_calls(&module, &entry.function.body, callee);
+        assert_eq!(calls, 1, "{callee}");
+    }
 }
 
 /// Rays from `eye` towards a 40 x 40 grid over the far face of the box.

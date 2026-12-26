@@ -240,9 +240,9 @@ fn denoise_before_0( last_0 : MottledWall_0,  place_0 : vec2<f32>,  now_0 : Deno
     return o_3;
 }
 
-fn denoise_joined_0( now_1 : DenoiseLight_0,  before_0 : DenoiseLight_0) -> DenoiseLight_0
+fn denoise_joined_0( now_1 : DenoiseLight_0,  before_0 : DenoiseLight_0,  most_0 : f32) -> DenoiseLight_0
 {
-    var _S22 : f32 = now_1.samples_0 + min(before_0.samples_0, 64.0f) * saturate(1.0f - now_1.samples_0 / 512.0f);
+    var _S22 : f32 = now_1.samples_0 + min(before_0.samples_0, most_0) * saturate(1.0f - now_1.samples_0 / 512.0f);
     var share_0 : f32 = now_1.samples_0 / max(_S22, 1.0f);
     var o_4 : DenoiseLight_0;
     o_4.light_0 = mix(before_0.light_0, now_1.light_0, vec3<f32>(share_0));
@@ -252,7 +252,7 @@ fn denoise_joined_0( now_1 : DenoiseLight_0,  before_0 : DenoiseLight_0) -> Deno
     return o_4;
 }
 
-fn denoise_begun_0( now_2 : MottledWall_0,  pixel_4 : vec2<i32>,  moments_3 : vec2<f32>,  last_1 : MottledWall_0,  place_1 : vec2<f32>,  has_last_0 : bool) -> DenoiseLight_0
+fn denoise_begun_0( now_2 : MottledWall_0,  pixel_4 : vec2<i32>,  moments_3 : vec2<f32>,  last_1 : MottledWall_0,  place_1 : vec2<f32>,  has_last_0 : bool,  most_1 : f32) -> DenoiseLight_0
 {
     var o_5 : DenoiseLight_0 = MottledWall_light_0(now_2, pixel_4);
     var surface_0 : DenoiseSurface_0 = MottledWall_surface_0(now_2, pixel_4);
@@ -269,7 +269,7 @@ fn denoise_begun_0( now_2 : MottledWall_0,  pixel_4 : vec2<i32>,  moments_3 : ve
     {
         return o_5;
     }
-    return denoise_joined_0(o_5, denoise_before_0(last_1, place_1, surface_0));
+    return denoise_joined_0(o_5, denoise_before_0(last_1, place_1, surface_0), most_1);
 }
 
 fn denoise_settled_0( filtered_0 : MottledWall_0,  own_0 : MottledWall_0,  pixel_5 : vec2<i32>) -> DenoiseLight_0
@@ -918,13 +918,13 @@ fn denoise_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     VectorOutputs_put_0(&(outputs_2), _S79);
     VectorOutputs_put_1(&(outputs_2), denoise_whole_0(now_3.normal_near_0 * vec3<f32>(now_3.wholes_0.x)));
     VectorOutputs_put_1(&(outputs_2), denoise_same_light_0(now_3.tone_0.light_0.x, last_2.tone_0.light_0.x, now_3.tone_0.variance_0));
-    put_light_0(&(outputs_2), denoise_joined_0(now_3.tone_0, last_2.tone_0));
+    put_light_0(&(outputs_2), denoise_joined_0(now_3.tone_0, last_2.tone_0, 64.0f));
     put_light_0(&(outputs_2), denoise_before_0(last_2, place_2, here_0));
     VectorOutputs_put_1(&(outputs_2), denoise_spread_0(now_3, pixel_8));
     VectorOutputs_put_1(&(outputs_2), denoise_steadied_0(now_3, pixel_8));
     put_light_0(&(outputs_2), denoise_filtered_0(now_3, pixel_8, apart_1));
     put_light_0(&(outputs_2), denoise_settled_0(now_3, last_2, pixel_8));
-    put_light_0(&(outputs_2), denoise_begun_0(now_3, pixel_8, moments_4, last_2, place_2, has_last_1));
+    put_light_0(&(outputs_2), denoise_begun_0(now_3, pixel_8, moments_4, last_2, place_2, has_last_1, 64.0f));
     return;
 }
 

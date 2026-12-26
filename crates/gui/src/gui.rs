@@ -234,8 +234,9 @@ mod tests {
             eprintln!("GTK test needs DISPLAY; CI runs it under Xvfb");
             return;
         }
-        gtk::init().unwrap();
+        // GStreamer first: another test may start it on its own thread, and both libraries take the next free GObject type number.
         kataglyphis_media::ensure_gst_initialized().unwrap();
+        gtk::init().unwrap();
         let app = Application::builder()
             .application_id("org.kataglyphis.oxidant.gtk.test")
             .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)

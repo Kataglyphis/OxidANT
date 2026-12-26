@@ -215,8 +215,143 @@ pub fn dielectric_reflectance(ior: f32, specular: f32, color: [f32; 3]) -> [f32;
     [r, g, b, specular]
 }
 
+/// KHR_materials_ior and KHR_materials_specular as the file states them; the defaults are a material without either.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpecularFactors {
+    /// 0 stands for an infinite one, as the extension says.
+    pub ior: f32,
+    pub factor: f32,
+    pub color: [f32; 3],
+}
+
+impl Default for SpecularFactors {
+    fn default() -> Self {
+        Self {
+            ior: 1.5,
+            factor: 1.0,
+            color: [1.0; 3],
+        }
+    }
+}
+
+impl SpecularFactors {
+    /// [`CpuMaterial::dielectric`] of these factors.
+    #[must_use]
+    pub fn reflectance(&self) -> [f32; 4] {
+        if *self == Self::default() {
+            return PLAIN_DIELECTRIC;
+        }
+        dielectric_reflectance(self.ior, self.factor, self.color)
+    }
+}
+
+/// What the KHR_materials extensions lay on a material or do to its highlight: factors in 0 to 1, and an angle.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MaterialLayers {
+    /// KHR_materials_clearcoat: how much of the surface the coat covers, and the coat's own roughness.
+    pub clearcoat: f32,
+    pub clearcoat_roughness: f32,
+    /// KHR_materials_sheen: the linear colour of a cloth's fibres, black without them, and their roughness.
+    pub sheen_color: [f32; 3],
+    pub sheen_roughness: f32,
+    /// KHR_materials_anisotropy: how far highlights stretch, and which way: radians counter-clockwise from the tangent.
+    pub anisotropy: f32,
+    pub anisotropy_rotation: f32,
+    /// KHR_materials_transmission: the share of the light a diffuse surface would scatter that goes through instead.
+    pub transmission: f32,
+    /// KHR_materials_volume: how thick the body below the surface is, in its mesh's units; 0 for a thin wall.
+    pub thickness: f32,
+    /// What is left of white light after `attenuation_distance` inside, in the scene's units; 0 stands for an infinite one.
+    pub attenuation_color: [f32; 3],
+    pub attenuation_distance: f32,
+    /// KHR_materials_iridescence: how much of the highlight a thin film on the base gives its colours.
+    pub iridescence: f32,
+    /// The film's index of refraction, and how many nanometres thick it is.
+    pub iridescence_ior: f32,
+    pub iridescence_thickness: f32,
+}
+
+/// The darkest attenuation colour a volume is worked out for: a black one would absorb without end.
+const LEAST_ATTENUATION: f32 = 1e-6;
+
+impl MaterialLayers {
+    /// No extension: the material draws as it always did.
+    pub const NONE: Self = Self {
+        clearcoat: 0.0,
+        clearcoat_roughness: 0.0,
+        sheen_color: [0.0; 3],
+        sheen_roughness: 0.0,
+        anisotropy: 0.0,
+        anisotropy_rotation: 0.0,
+        transmission: 0.0,
+        thickness: 0.0,
+        attenuation_color: [1.0; 3],
+        attenuation_distance: 0.0,
+        iridescence: 0.0,
+        iridescence_ior: 1.3,
+        iridescence_thickness: 400.0,
+    };
+
+    /// The first row `surface_lighting.slang`'s `material_layers` reads in every renderer.
+    #[must_use]
+    pub fn lobes(&self) -> [f32; 4] {
+        [
+            self.clearcoat,
+            self.clearcoat_roughness,
+            self.anisotropy,
+            self.anisotropy_rotation,
+        ]
+    }
+
+    /// The second row: the sheen's colour and its roughness.
+    #[must_use]
+    pub fn sheen(&self) -> [f32; 4] {
+        let [r, g, b] = self.sheen_color;
+        [r, g, b, self.sheen_roughness]
+    }
+
+    /// `transmission.slang`'s `lay_glass` first row: transmission, the index it bends light by and the thickness.
+    #[must_use]
+    pub fn glass(&self, ior: f32) -> [f32; 4] {
+        // An infinite index mirrors all light, so nothing is left to bend.
+        [self.transmission, ior.max(1.0), self.thickness, 0.0]
+    }
+
+    /// The second row: how much of each colour a unit of the volume absorbs (Beer and Lambert).
+    #[must_use]
+    pub fn absorption(&self) -> [f32; 4] {
+        if self.thickness <= 0.0 || self.attenuation_distance <= 0.0 {
+            return [0.0; 4];
+        }
+        let [r, g, b] = self.attenuation_color.map(|left| {
+            // Not minus zero, which would tell two like materials apart.
+            (-left.clamp(LEAST_ATTENUATION, 1.0).ln() / self.attenuation_distance).max(0.0)
+        });
+        [r, g, b, 0.0]
+    }
+
+    /// `thin_film.slang`'s `lay_film` row: how much of the film shows, its index and its nanometres.
+    #[must_use]
+    pub fn film(&self) -> [f32; 4] {
+        let index = self.iridescence_ior.max(1.0);
+        [self.iridescence, index, self.iridescence_thickness, 0.0]
+    }
+
+    /// Whether anything lies on the material: `surface_lighting.slang`'s `has_layers`.
+    #[must_use]
+    pub fn any(&self) -> bool {
+        self.clearcoat > 0.0
+            || self.anisotropy > 0.0
+            || self.transmission > 0.0
+            || self.iridescence > 0.0
+            || self.sheen_color.iter().any(|&channel| channel > 0.0)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct CpuMaterial {
+    /// The file's, empty for one without.
+    pub name: Arc<str>,
     pub base_color: [f32; 4],
     /// KHR_texture_transform as two affine rows, per slot because glTF scopes it to `textureInfo`.
     pub base_uv_transform: [[f32; 3]; 2],
@@ -234,6 +369,9 @@ pub struct CpuMaterial {
     pub normal_scale: f32,
     /// What a dielectric reflects: rgb head on, a at grazing angles ([`dielectric_reflectance`]).
     pub dielectric: [f32; 4],
+    /// What `dielectric` was worked out from, which an editor shows; of it only glass draws with the index, which bends light.
+    pub specular: SpecularFactors,
+    pub layers: MaterialLayers,
     pub double_sided: bool,
     /// KHR_materials_unlit: flat base color, ignoring lights, IBL and shadows.
     pub unlit: bool,
@@ -247,6 +385,7 @@ pub struct CpuMaterial {
 impl Default for CpuMaterial {
     fn default() -> Self {
         Self {
+            name: Arc::default(),
             base_color: [1.0, 1.0, 1.0, 1.0],
             base_uv_transform: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
             mr_uv_transform: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
@@ -261,6 +400,8 @@ impl Default for CpuMaterial {
             occlusion_strength: 1.0,
             normal_scale: 1.0,
             dielectric: PLAIN_DIELECTRIC,
+            specular: SpecularFactors::default(),
+            layers: MaterialLayers::NONE,
             double_sided: false,
             unlit: false,
             base_color_texture: None,
@@ -498,6 +639,8 @@ pub fn blend_morph_targets(
 pub struct CpuScene {
     pub primitives: Vec<CpuPrimitive>,
     pub lights: Vec<CpuLight>,
+    /// Each light's name in the file, or its node's; shorter than `lights` where nobody named them.
+    pub light_names: Vec<Arc<str>>,
     pub nodes: Vec<CpuNode>,
     pub animations: Vec<CpuAnimation>,
     pub skins: Vec<CpuSkin>,
@@ -547,12 +690,14 @@ impl CpuScene {
 
 /// [`CpuScene::take_sun`] over a light list of its own, as the flat loader collects one.
 pub(crate) fn take_sun(lights: &mut Vec<CpuLight>) -> Option<CpuLight> {
-    let index = lights
-        .iter()
-        .position(|light| matches!(light.kind, CpuLightKind::Directional))?;
-    let mut sun = lights.remove(index);
+    let mut sun = lights.remove(sun_index(lights)?);
     sun.direction = Vec3::from_array(sun.direction).try_normalize()?.to_array();
     Some(sun)
+}
+
+fn sun_index(lights: &[CpuLight]) -> Option<usize> {
+    let mut lights = lights.iter();
+    lights.position(|light| matches!(light.kind, CpuLightKind::Directional))
 }
 
 /// A node's local matrix; non-finite inputs would NaN every descendant through the product.
@@ -580,6 +725,10 @@ impl CpuScene {
     /// Takes the first directional light out of `lights`: both renderers draw it as their Sun, which casts the shadows.
     /// It comes with a unit direction, or not at all when its node leaves it none, which no renderer may adopt.
     pub fn take_sun(&mut self) -> Option<CpuLight> {
+        // The names stay beside the lights that are left.
+        if let Some(index) = sun_index(&self.lights).filter(|&sun| sun < self.light_names.len()) {
+            self.light_names.remove(index);
+        }
         take_sun(&mut self.lights)
     }
 
@@ -878,6 +1027,7 @@ mod tests {
                 light(CpuLightKind::Directional, [0.0, -2.0, 0.0]),
                 light(CpuLightKind::Directional, [1.0, 0.0, 0.0]),
             ],
+            light_names: ["lamp", "sun", "moon"].map(Arc::from).to_vec(),
             ..CpuScene::default()
         };
         let sun = scene.take_sun().expect("a directional light");
@@ -889,6 +1039,7 @@ mod tests {
         assert_eq!(scene.lights.len(), 2);
         assert!(matches!(scene.lights[0].kind, CpuLightKind::Point));
         assert!(matches!(scene.lights[1].kind, CpuLightKind::Directional));
+        assert_eq!(scene.light_names, ["lamp", "moon"].map(Arc::from));
         assert!(take_sun(&mut vec![light(CpuLightKind::Point, [0.0; 3])]).is_none());
     }
 

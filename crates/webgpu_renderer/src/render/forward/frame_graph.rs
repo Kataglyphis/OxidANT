@@ -15,6 +15,7 @@ use crate::render::graph::{
     CompiledGraph, FrameGraph, GraphError, PassDesc, Resource, TextureDesc,
 };
 use crate::render::motion::MOTION_FORMAT;
+use crate::render::reflections::{lit_levels, nearest_levels, NEAREST_FORMAT};
 use crate::render::ssao::AO_FORMAT;
 use crate::render::tracer::RenderMode;
 use Resource::*;
@@ -29,6 +30,7 @@ pub(super) enum FramePass {
     Forward,
     DepthResolve,
     GBuffer,
+    TracedOcclusion,
     DeferredLighting,
     OcclusionCull,
     RayTrace,
@@ -56,6 +58,7 @@ impl FramePass {
             FramePass::Forward => "forward+sky",
             FramePass::DepthResolve => "depth_resolve",
             FramePass::GBuffer => "gbuffer",
+            FramePass::TracedOcclusion => "traced_occlusion",
             FramePass::DeferredLighting => "deferred_lighting+sky",
             FramePass::OcclusionCull => "occlusion_cull",
             FramePass::RayTrace => "ray_trace",
@@ -84,7 +87,8 @@ impl FramePass {
             FramePass::FogVolume => &[TimedPass::FogVolume],
             FramePass::Forward => &[TimedPass::Forward],
             FramePass::GBuffer => &[TimedPass::GBuffer],
-            FramePass::DeferredLighting => &[TimedPass::DeferredLighting],
+            FramePass::TracedOcclusion => &[TimedPass::TracedOcclusion],
+            FramePass::DeferredLighting => &[TimedPass::DeferredLighting, TimedPass::Reflections],
             FramePass::OcclusionCull => &[TimedPass::OcclusionCull],
             FramePass::RayTrace => &[TimedPass::RayTrace],
             FramePass::PathTrace => &[TimedPass::PathTrace],
@@ -130,9 +134,19 @@ pub(super) struct FrameConfig {
     pub(super) fog: bool,
     pub(super) bloom: bool,
     pub(super) ssao: bool,
+    /// Rays find the sun's or the sky's share of the light; only a deferred frame that rasters.
+    pub(super) traced_shares: bool,
+    /// SSAO also finds where the hidden light came from; read only with `ssao`.
+    pub(super) bent: bool,
+    /// The deferred path's surfaces mirror the picture; no other frame reads it.
+    pub(super) reflections: bool,
+    /// The exposure is reduced for bloom and the tonemap; a debug view reads none, and leaves it as it was.
+    pub(super) exposure: bool,
     /// Auto exposure builds the histogram; manual exposure only reduces.
     pub(super) histogram: bool,
     pub(super) occlusion: bool,
+    /// Raster draws transmissive surfaces, after a copy of the lit picture they show what lies behind them from.
+    pub(super) glass: bool,
     /// The picture joins the mean of the last frames' before the post chain reads it.
     pub(super) temporal: bool,
     /// Something moved by itself since the last mean, so the temporal pass draws the motion picture first.
@@ -146,6 +160,14 @@ impl FrameConfig {
         !self.mode.is_traced()
             && self.path == RasterPath::Forward
             && self.clouds.is_some_and(|clouds| !clouds.half)
+    }
+
+    /// The mean of a forward frame below the output's size reads each MSAA sample at its own place.
+    pub(super) fn keeps_samples(&self) -> bool {
+        self.temporal
+            && !self.mode.is_traced()
+            && self.path == RasterPath::Forward
+            && self.size != self.output_size
     }
 
     /// What the exposure, bloom and the tonemap read: the scene's picture, or the mean it joined.
@@ -231,7 +253,9 @@ fn rows(config: &FrameConfig) -> Vec<Row> {
     } else {
         vec![]
     };
-    rows.push((FramePass::ExposureReduce, bins, vec![Exposure]));
+    if config.exposure {
+        rows.push((FramePass::ExposureReduce, bins, vec![Exposure]));
+    }
     rows.extend(post_rows(config));
     rows
 }
@@ -287,7 +311,11 @@ fn raster_rows(config: &FrameConfig) -> Vec<Row> {
     rows.extend(fog_row(config));
     let air = air_reads(config);
     // SSAO scales the ambient light only, so its occlusion exists before the pass that lights the scene.
-    let ambient: &[Resource] = if config.ssao { &[Ambient] } else { &[] };
+    let (ambient, raw): (&[Resource], &[Resource]) = match (config.ssao, config.bent) {
+        (false, _) => (&[], &[]),
+        (true, false) => (&[Ambient], &[AmbientRaw]),
+        (true, true) => (&[Ambient, HiddenWay], &[AmbientRaw, HiddenWayRaw]),
+    };
     if config.path == RasterPath::Deferred {
         let gbuffer = [
             GBufferNormal,
@@ -300,22 +328,48 @@ fn raster_rows(config: &FrameConfig) -> Vec<Row> {
             vec![DrawArgs],
             [&gbuffer[..], &[Depth]].concat(),
         ));
-        if config.ssao {
-            rows.push((FramePass::Ssao, vec![Depth], vec![AmbientRaw, Ambient]));
+        let mut shares: &[Resource] = &[];
+        if config.traced_shares {
+            shares = &[TracedShares];
+            rows.push((FramePass::TracedOcclusion, vec![Depth], shares.to_vec()));
         }
-        let reads = [&gbuffer[..], &[Depth, ShadowMap, DrawArgs], ambient, &air].concat();
-        rows.push((FramePass::DeferredLighting, reads, vec![HdrColor]));
+        if config.ssao {
+            rows.push((FramePass::Ssao, vec![Depth], [raw, ambient].concat()));
+        }
+        let scene = [Depth, ShadowMap, DrawArgs];
+        let reads = [&gbuffer[..], &scene, shares, ambient, &air].concat();
+        // One row, as the picture has one writer: the pyramids are filled from it, and it is finished from them.
+        let pyramids: &[Resource] = if config.reflections {
+            &[NearestDepths, LitLevels]
+        } else {
+            &[]
+        };
+        let behind: &[Resource] = if config.glass {
+            &[SceneBehind, GlassDepth]
+        } else {
+            &[]
+        };
+        let writes = [&[HdrColor][..], pyramids, behind].concat();
+        rows.push((FramePass::DeferredLighting, reads, writes));
     } else {
         if config.ssao {
             // Its own depth prepass: the forward pass shades as it draws, before any depth of its own exists.
-            let writes = vec![PrepassDepth, AmbientRaw, Ambient];
+            let writes = [&[PrepassDepth][..], raw, ambient].concat();
             rows.push((FramePass::Ssao, vec![DrawArgs], writes));
         }
-        let writes = vec![HdrMsaa, HdrColor, DepthMsaa];
+        let mut writes = vec![HdrMsaa, HdrColor, DepthMsaa];
         let reads = [&[ShadowMap, DrawArgs][..], ambient, &air].concat();
-        rows.push((FramePass::Forward, reads, writes));
-        let writes = vec![Depth, DepthSpread];
-        rows.push((FramePass::DepthResolve, vec![DepthMsaa], writes));
+        let resolved = [Depth, DepthSpread];
+        if config.glass {
+            // Resolved between the opaque draws and the glass, whose depth is nobody else's.
+            writes.extend(resolved);
+            writes.push(SceneBehind);
+            rows.push((FramePass::Forward, reads, writes));
+        } else {
+            rows.push((FramePass::Forward, reads, writes));
+            let writes = Vec::from(resolved);
+            rows.push((FramePass::DepthResolve, vec![DepthMsaa], writes));
+        }
     }
     if config.occlusion {
         rows.push((FramePass::OcclusionCull, vec![Depth], vec![Visibility]));
@@ -374,6 +428,9 @@ fn temporal_row(config: &FrameConfig) -> Row {
     if config.clouds.is_some() {
         reads.push(CloudColor);
     }
+    if config.keeps_samples() {
+        reads.push(HdrMsaa);
+    }
     let mut writes = vec![Smoothed, History];
     if config.motion {
         writes.extend([Motion, MotionDepth]);
@@ -384,7 +441,10 @@ fn temporal_row(config: &FrameConfig) -> Row {
 /// Bloom and the tonemap of everything before it, through FXAA when the frame filters.
 fn post_rows(config: &FrameConfig) -> Vec<Row> {
     let mut rows = Vec::new();
-    let mut tonemap_reads = vec![config.picture(), Exposure];
+    let mut tonemap_reads = vec![config.picture()];
+    if config.exposure {
+        tonemap_reads.push(Exposure);
+    }
     tonemap_reads.extend(config.composited());
     if config.bloom {
         let reads = tonemap_reads.clone();
@@ -430,7 +490,7 @@ fn declare_resources(graph: &mut FrameGraph<'_>, config: &FrameConfig) {
 pub(super) fn transient_targets(
     (size, picture_size, output_size): ((u32, u32), (u32, u32), (u32, u32)),
     output: wgpu::TextureFormat,
-) -> [(Resource, TextureDesc); 20] {
+) -> [(Resource, TextureDesc); 26] {
     use wgpu::TextureUsages as U;
     let sampled = U::RENDER_ATTACHMENT | U::TEXTURE_BINDING;
     // One usage for every single-sample colour target, so a G-buffer target and the clouds can share a texture.
@@ -439,8 +499,14 @@ pub(super) fn transient_targets(
         size,
         format,
         sample_count,
+        mip_levels: 1,
         usage,
     };
+    let pyramid = |mip_levels| TextureDesc {
+        mip_levels,
+        ..target(HDR_FORMAT, 1, sampled)
+    };
+    let (nearest_size, nearest_count) = nearest_levels(size);
     let half = TextureDesc {
         size: (size.0.div_ceil(2), size.1.div_ceil(2)),
         ..target(CLOUD_FORMAT, 1, read_back)
@@ -463,6 +529,11 @@ pub(super) fn transient_targets(
         ),
         (Depth, target(DEPTH_FORMAT, 1, read_back)),
         (DepthSpread, target(DEPTH_SPREAD_FORMAT, 1, sampled)),
+        (SceneBehind, pyramid(size.0.max(size.1).max(1).ilog2() + 1)),
+        (
+            GlassDepth,
+            target(DEPTH_FORMAT, 1, U::RENDER_ATTACHMENT | U::COPY_DST),
+        ),
         (GBufferNormal, target(GBUFFER_FORMATS[0], 1, read_back)),
         (GBufferAlbedo, target(GBUFFER_FORMATS[1], 1, read_back)),
         (GBufferMaterial, target(GBUFFER_FORMATS[2], 1, read_back)),
@@ -473,6 +544,17 @@ pub(super) fn transient_targets(
         (BloomScratch, half_of(picture_size, HDR_FORMAT, read_back)),
         (AmbientRaw, half_of(size, AO_FORMAT, sampled)),
         (Ambient, half_of(size, AO_FORMAT, sampled)),
+        (HiddenWayRaw, half_of(size, AO_FORMAT, sampled)),
+        (HiddenWay, half_of(size, AO_FORMAT, sampled)),
+        (
+            NearestDepths,
+            TextureDesc {
+                size: nearest_size,
+                mip_levels: nearest_count,
+                ..target(NEAREST_FORMAT, 1, sampled)
+            },
+        ),
+        (LitLevels, pyramid(lit_levels(size))),
         (PrepassDepth, target(DEPTH_FORMAT, 1, sampled)),
         (Motion, target(MOTION_FORMAT, 1, sampled)),
         (MotionDepth, target(DEPTH_FORMAT, 1, sampled)),

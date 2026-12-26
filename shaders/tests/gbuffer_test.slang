@@ -17,6 +17,7 @@ void gbuffer_test_main(uint3 tid : SV_DispatchThreadID)
     s.occlusion = inputs.f32();
     s.emissive = inputs.f32x3();
     s.dielectric = inputs.f32x4();
+    s.layers = no_layers();
     bool unlit = inputs.u32() != 0u;
     float4 stored = inputs.f32x4();
 
@@ -37,4 +38,5 @@ void gbuffer_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(float3(back.metallic, back.roughness, back.occlusion));
     outputs.put(back.emissive);
     outputs.put(back.dielectric);
+    outputs.put(has_layers(back.layers) ? 1u : 0u);
 }

@@ -4351,6 +4351,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b93da4f759d49f7398a60c73c09a2a417115ca8056950037a3a7a8fa236ae73c"
 dependencies = [
  "bytemuck",
+ "serde_core",
 ]
 
 [[package]]
@@ -5603,6 +5604,7 @@ dependencies = [
 name = "kataglyphis_cxx_bridge"
 version = "3.0.0"
 dependencies = [
+ "bytemuck",
  "cxx",
  "glam",
  "kataglyphis_assets",
@@ -5762,6 +5764,7 @@ version = "3.0.0"
 dependencies = [
  "bytemuck",
  "glam",
+ "serde",
  "serde_json",
 ]
 

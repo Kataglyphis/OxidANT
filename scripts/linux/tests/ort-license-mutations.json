@@ -576,6 +576,14 @@
   "why": "Only a named ProviderUnavailable excuses a DNNL failure."
  },
  {
+  "id": "consumer.oxidant-backend-parity-dnnl-amd64",
+  "target": "scripts/linux/check-backend-parity.sh",
+  "find": "[ \"$(uname -m)\" != x86_64 ]",
+  "replace": "true",
+  "test": "bash scripts/linux/tests/test-check-backend-parity.sh",
+  "why": "The amd64 image ships DNNL, so an unavailable one there is a lost library."
+ },
+ {
   "id": "consumer.oxidant-rustdoc-log-color",
   "target": "scripts/linux/ci-container-steps.sh",
   "find": "        CARGO_TERM_COLOR=never bash \"$(antfrastructure_path \"${RUST_DRIVERS}/cargo_build_doc.sh\")\"",

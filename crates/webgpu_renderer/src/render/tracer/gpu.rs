@@ -1,6 +1,7 @@
 //! The traced scene on the GPU: six storage buffers, a uniform, two texture arrays and two samplers in one bind group.
 
 use super::limits::{self, TraceBufferSizes, TraceLimitError};
+use super::material::GpuMaterial;
 use super::scene::{RecordLayout, TraceScene, TraceStats};
 use super::upload::TraceUpload;
 use crate::context::GpuContext;
@@ -22,7 +23,7 @@ pub struct TraceSceneInfo {
     pub material_count: u32,
     pub srgb_layer_size: u32,
     pub linear_layer_size: u32,
-    pub flags: u32,
+    pub emitter_base: u32,
 }
 
 impl TraceSceneInfo {
@@ -36,7 +37,7 @@ impl TraceSceneInfo {
             material_count: scene.materials.len() as u32,
             srgb_layer_size: scene.srgb.size,
             linear_layer_size: scene.linear.size,
-            flags: 0,
+            emitter_base: layout.emitter_base,
         }
     }
 }
@@ -244,6 +245,17 @@ impl TraceGpuScene {
         );
     }
 
+    /// Rewrites one material's record after [`TraceScene::set_material`].
+    pub(super) fn write_material(&self, gpu: &GpuContext, scene: &TraceScene, material: usize) {
+        let first = u64::from(self.layout.material_base) * 16;
+        let size = std::mem::size_of::<GpuMaterial>() as u64;
+        gpu.queue.write_buffer(
+            &self.records,
+            first + material as u64 * size,
+            bytemuck::bytes_of(&scene.materials[material]),
+        );
+    }
+
     /// Rewrites `meshes`' vertices and nodes after [`TraceScene::pose_deformed`], and the top level over them.
     pub fn write_meshes(&self, gpu: &GpuContext, scene: &TraceScene, meshes: &[u32]) {
         for mesh in meshes.iter().map(|&m| &scene.meshes[m as usize]) {
@@ -282,7 +294,7 @@ impl TraceGpuScene {
     }
 }
 
-/// The records and node-maxima buffers at `scene`'s layout, with the mesh nodes and the materials; the top level follows.
+/// The records and node-maxima buffers at `scene`'s layout, with the mesh nodes, materials and emitters; the top level follows.
 fn record_buffers(gpu: &GpuContext, scene: &TraceScene) -> [wgpu::Buffer; 2] {
     let layout = scene.layout();
     let meshes: &[[u32; 8]] = bytemuck::cast_slice(&scene.nodes[..scene.blas_node_count as usize]);
@@ -295,6 +307,7 @@ fn record_buffers(gpu: &GpuContext, scene: &TraceScene) -> [wgpu::Buffer; 2] {
     let materials = u64::from(layout.material_base) * 16;
     gpu.queue
         .write_buffer(&records, materials, bytemuck::cast_slice(&scene.materials));
+    write_emitters(&gpu.queue, &records, scene);
     let node_max = buffer_desc::storage_dst(
         &gpu.device,
         "tracer_node_max",
@@ -302,6 +315,13 @@ fn record_buffers(gpu: &GpuContext, scene: &TraceScene) -> [wgpu::Buffer; 2] {
     );
     write_half(&gpu.queue, &node_max, 0, meshes, 1);
     [records, node_max]
+}
+
+/// Writes the glowing triangles' cells behind the materials.
+pub(super) fn write_emitters(queue: &wgpu::Queue, records: &wgpu::Buffer, scene: &TraceScene) {
+    let cells: Vec<[u32; 4]> = scene.emitters.cells.iter().map(|c| c.words()).collect();
+    let offset = u64::from(scene.layout().emitter_base) * 16;
+    queue.write_buffer(records, offset, bytemuck::cast_slice(&cells));
 }
 
 /// Float4 slots [`write_half`] deinterleaves per call: 1 MiB.
@@ -375,7 +395,7 @@ mod wgsl_layout {
                 material_count,
                 srgb_layer_size,
                 linear_layer_size,
-                flags
+                emitter_base
             }),
             &wgsl("traced.wgsl"),
             "TraceSceneInfo_std140_0",

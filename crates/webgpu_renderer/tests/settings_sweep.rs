@@ -6,10 +6,14 @@ use std::time::Duration;
 
 use glam::Vec3;
 use kataglyphis_render_core::atmosphere::AtmosphereSettings;
+use kataglyphis_render_core::debug_lines::LineSets;
+use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::fog::FogSettings;
+use kataglyphis_render_core::traced_occlusion::TracedOcclusionSettings;
 use kataglyphis_webgpu_renderer::render::clouds::CloudSettings;
 use kataglyphis_webgpu_renderer::render::forward::RasterPath;
 use kataglyphis_webgpu_renderer::render::fxaa::FxaaMode;
+use kataglyphis_webgpu_renderer::render::reflections::ReflectionSettings;
 use kataglyphis_webgpu_renderer::render::shadow_settings::ShadowSettings;
 use kataglyphis_webgpu_renderer::render::tracer::{RenderMode, TraceSettings};
 use kataglyphis_webgpu_renderer::scene::{CpuLight, CpuLightKind};
@@ -51,6 +55,15 @@ fn scene() -> CpuScene {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../assets/tests/assets/cube_on_plane.gltf");
     let mut scene = load_gltf(path).expect("the test scene loads");
+    // A debug view of a value that nothing here has would rightly be one colour, which `check` refuses.
+    for cube in scene
+        .primitives
+        .iter_mut()
+        .filter(|p| p.vertices.len() != 4)
+    {
+        cube.material.emissive_factor = [0.2, 0.1, 0.05];
+        cube.material.metallic_factor = 0.5;
+    }
     let spot = CpuLightKind::Spot {
         cos_inner: 0.95,
         cos_outer: 0.85,
@@ -126,6 +139,11 @@ fn corner() -> RendererSettings {
             punctual: true,
             ..defaults.shadows
         },
+        traced_occlusion: TracedOcclusionSettings {
+            shadows: true,
+            ambient: true,
+            rays_per_pixel: 8,
+        },
         clouds: CloudSettings {
             enabled: true,
             march_steps: 128,
@@ -146,6 +164,11 @@ fn corner() -> RendererSettings {
             glow: 0.9,
         },
         raster_path: RasterPath::Deferred,
+        bent_normals: true,
+        reflections: ReflectionSettings {
+            enabled: true,
+            roughness: 1.0,
+        },
         fxaa: FxaaMode::Always,
         trace: TraceSettings {
             samples_per_pixel: 64,
@@ -154,6 +177,8 @@ fn corner() -> RendererSettings {
             clamp_sample: 0.0,
             lens_radius: 0.0,
             focus_distance: 5.0,
+            sample_sky: true,
+            sample_emitters: true,
             denoise: true,
             furnace: None,
         },
@@ -187,11 +212,23 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
     RendererSettings {
         render_mode: MODES[(index % 3) as usize],
         raster_path: PATHS[(index / 3 % 2) as usize],
+        // Every other case lit, as every debug view turns most of the other settings off.
+        debug_view: if index.is_multiple_of(2) {
+            DebugView::Off
+        } else {
+            rng.pick(&DebugView::ALL)
+        },
+        debug_lines: LineSets(rng.pick(&[0, 1, 2, 4, 8, 15])),
         temporal: rng.pick(&[false, true]),
         fxaa: rng.pick(&[FxaaMode::Off, FxaaMode::Deferred, FxaaMode::Always]),
         bloom_strength: rng.unit(),
         ssao_strength: rng.unit(),
         ssao_radius: 0.1 + rng.unit() * 4.9,
+        bent_normals: rng.pick(&[false, true]),
+        reflections: ReflectionSettings {
+            enabled: rng.pick(&[false, true]),
+            roughness: rng.unit(),
+        },
         sun_angular_size: rng.pick(&[0.0, 0.53, 3.0, 10.0]),
         exposure_ev: rng.unit() * 4.0 - 2.0,
         auto_exposure: rng.pick(&[false, true]),
@@ -220,6 +257,11 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
             punctual: rng.pick(&[false, true]),
             ..defaults.shadows
         },
+        traced_occlusion: TracedOcclusionSettings {
+            shadows: rng.pick(&[false, true]),
+            ambient: rng.pick(&[false, true]),
+            rays_per_pixel: rng.pick(&[0, 1, 4]),
+        },
         clouds: CloudSettings {
             enabled: rng.pick(&[false, true]),
             march_steps: rng.pick(&[4, 32, 128]),
@@ -235,6 +277,8 @@ fn random_settings(index: u64, rng: &mut Seeded) -> RendererSettings {
             clamp_sample: rng.pick(&[0.0, 0.5, 100.0]),
             lens_radius: rng.pick(&[0.0, 0.05, 1.0]),
             focus_distance: rng.pick(&[0.1, 5.0, 100.0]),
+            sample_sky: rng.pick(&[true, false]),
+            sample_emitters: rng.pick(&[true, false]),
             denoise: rng.pick(&[false, true]),
             furnace: None,
         },

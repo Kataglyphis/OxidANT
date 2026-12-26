@@ -24,6 +24,10 @@ pub enum Resource {
     Depth,
     /// The forward path's farthest MSAA sample per pixel and its share, which the full-resolution cloud march reads.
     DepthSpread,
+    /// The lit picture without the transmissive surfaces and its depth, in smaller and smaller levels, which they show.
+    SceneBehind,
+    /// The deferred path's `Depth` once more, which its transmissive surfaces write: `Depth` holds none of them.
+    GlassDepth,
     /// The deferred path's normal and metallic target.
     GBufferNormal,
     /// The deferred path's albedo and occlusion target.
@@ -55,6 +59,14 @@ pub enum Resource {
     PrepassDepth,
     /// SSAO's occlusion before its blur into `Ambient`.
     AmbientRaw,
+    /// With bent normals, the way the light that `Ambient` lacks came from, which the scene passes read beside it.
+    HiddenWay,
+    /// `HiddenWay` before the blur.
+    HiddenWayRaw,
+    /// The nearest depths by level, half the picture's size first, which the deferred path's reflections walk over.
+    NearestDepths,
+    /// The lit picture before its reflections, level by level blurrier, which they look up.
+    LitLevels,
     /// Luminance histogram bins.
     Histogram,
     /// Adapted exposure value reduced from `Histogram`.
@@ -75,6 +87,8 @@ pub enum Resource {
     CloudHalf,
     /// The traced modes' per-pixel running mean.
     Accumulation,
+    /// What rays leave of the sun's and the sky's light at each pixel, which the deferred lighting reads.
+    TracedShares,
 }
 
 /// A declared pass: its name and the resources it reads and writes.
@@ -91,6 +105,7 @@ pub struct TextureDesc {
     pub size: (u32, u32),
     pub format: wgpu::TextureFormat,
     pub sample_count: u32,
+    pub mip_levels: u32,
     pub usage: wgpu::TextureUsages,
 }
 
@@ -105,10 +120,13 @@ impl TextureDesc {
                     .block_copy_size(Some(wgpu::TextureAspect::DepthOnly))
             })
             .unwrap_or(0);
-        u64::from(self.size.0)
-            * u64::from(self.size.1)
-            * u64::from(self.sample_count)
-            * u64::from(texel)
+        let texels: u64 = (0..self.mip_levels)
+            .map(|level| {
+                let side = |side: u32| u64::from((side >> level).max(1));
+                side(self.size.0) * side(self.size.1)
+            })
+            .sum();
+        texels * u64::from(self.sample_count) * u64::from(texel)
     }
 }
 

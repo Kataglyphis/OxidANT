@@ -1,10 +1,11 @@
 //! The traced scene, built the first time a traced mode wants it: on a worker thread natively, a budget per frame in the browser.
 //! The finished scene then uploads a byte budget per frame, and drops the CPU arrays only the upload read.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use glam::Mat4;
+use kataglyphis_assets::edits::MaterialFactors;
 
 use super::build::{
     BuildProgress, TraceBuildOptions, TraceProgress, TraceSceneBuilder, TraceStage,
@@ -181,6 +182,8 @@ pub struct Tracer {
     root: Mat4,
     /// `set_instances`' transforms by scene primitive, which the next build instances.
     explicit: Vec<Vec<Mat4>>,
+    /// The materials that [`Self::set_material`] changed, kept across builds: the source has the file's.
+    materials: BTreeMap<usize, MaterialFactors>,
     /// Primitives whose `set_instances` the built scene could not follow, each warned once.
     stale_instances: BTreeSet<usize>,
 }
@@ -194,6 +197,7 @@ impl Default for Tracer {
             generation: 0,
             root: Mat4::IDENTITY,
             explicit: Vec::new(),
+            materials: BTreeMap::new(),
             stale_instances: BTreeSet::new(),
         }
     }
@@ -212,6 +216,7 @@ impl Tracer {
         self.state = State::Idle;
         self.root = Mat4::IDENTITY;
         self.explicit.clear();
+        self.materials.clear();
         self.stale_instances.clear();
     }
 
@@ -271,6 +276,11 @@ impl Tracer {
             scene.set_root_transform(self.root);
         }
         let uploaded = upload.finish(gpu, &scene);
+        for (&material, factors) in &self.materials {
+            if scene.set_material(material, factors) {
+                uploaded.write_material(gpu, &scene, material);
+            }
+        }
         self.state = State::Ready(Box::new(self.settle(scene, uploaded)));
     }
 
@@ -353,6 +363,18 @@ impl Tracer {
         }
         self.root = root;
         self.move_instances(gpu, |scene| scene.set_root_transform(root));
+    }
+
+    /// Traces a material, as [`kataglyphis_assets::edits::EditableScene`] numbers them, with `factors` from now on.
+    pub fn set_material(&mut self, gpu: &GpuContext, material: usize, factors: MaterialFactors) {
+        self.materials.insert(material, factors);
+        if let State::Ready(ready) = &mut self.state {
+            let (scene, uploaded) = &mut **ready;
+            if scene.set_material(material, &factors) {
+                uploaded.write_material(gpu, scene, material);
+                self.generation += 1;
+            }
+        }
     }
 
     /// The transform every instance sits under now.
@@ -467,6 +489,7 @@ fn buffer_bytes(stats: &TraceStats) -> u64 {
         nodes: u64::from(stats.nodes),
         instances: u64::from(stats.instances),
         materials: u64::from(stats.materials),
+        emitters: stats.emitter_cells,
         triangles: stats.unique_triangles,
         vertices: stats.vertices,
     })

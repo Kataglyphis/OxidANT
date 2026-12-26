@@ -1,4 +1,5 @@
-//! The profiler dock, for now the C++ layout: Performance (frame figure, frame-time graph, GPU passes) and Visibility.
+//! The profiler dock: the C++ layout's Performance (frame figure, frame-time graph, GPU passes) and Visibility, and the
+//! WebGPU renderer's Memory.
 
 use egui::{pos2, vec2, Align, Layout, Rect, RichText, ScrollArea, Sense, Shape, Stroke, Ui};
 
@@ -9,12 +10,14 @@ use crate::ui::widgets::{
 };
 use crate::ui::{fonts, theme};
 
-const TABS: [&str; 2] = ["Performance", "Visibility"];
+const TABS: [&str; 3] = ["Performance", "Visibility", "Memory"];
+pub(super) const MEMORY_TAB: usize = 2;
 
 pub(super) fn show(ui: &mut Ui, editor: &mut Editor, cx: &mut EditorContext<'_>) {
     tab_bar(ui, &mut editor.profiler_tab, &TABS);
     match editor.profiler_tab {
         0 => performance(ui, cx),
+        MEMORY_TAB => memory(ui, cx),
         _ => visibility(ui, cx),
     }
 }
@@ -164,6 +167,57 @@ fn visibility(ui: &mut Ui, cx: &mut EditorContext<'_>) {
              {casters} shadow casters ({caster_share:.1} %)"
         ),
     );
+}
+
+/// What wgpu reports of this renderer's memory and what it does not, then the largest kinds of allocation.
+fn memory(ui: &mut Ui, cx: &EditorContext<'_>) {
+    ui.spacing_mut().item_spacing.y = 2.0;
+    ScrollArea::vertical()
+        .auto_shrink(false)
+        .id_salt("gpu_memory")
+        .show(ui, |ui| {
+            let Some(memory) = &cx.stats.memory else {
+                muted(ui, format!("wgpu reports no memory on {}", cx.device.api));
+                let targets = [("Pass targets".to_owned(), cx.stats.pass_targets)];
+                memory_rows(ui, &targets, cx.stats.pass_targets);
+                return;
+            };
+            let totals = [
+                ("In use".to_owned(), memory.allocated),
+                ("Reserved from the driver".to_owned(), memory.reserved),
+                ("Pass targets".to_owned(), cx.stats.pass_targets),
+            ];
+            memory_rows(ui, &totals, memory.reserved);
+            muted(
+                ui,
+                format!(
+                    "{} allocations in {} blocks. This renderer's alone: wgpu tells neither the card's size nor what \
+                     other programs hold.",
+                    memory.allocations, memory.blocks
+                ),
+            );
+            caption(ui, "LARGEST BY LABEL", 0.0);
+            memory_rows(ui, &memory.largest, memory.allocated);
+        });
+}
+
+/// One bar a name, in MiB and as a share of `whole`.
+fn memory_rows(ui: &mut Ui, rows: &[(String, u64)], whole: u64) {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let name_width = rows
+        .iter()
+        .map(|(name, _)| galley(ui, name, font.clone(), pal::TEXT).size().x)
+        .fold(0.0, f32::max);
+    let value_width = galley(ui, "00000.0 MiB", font, pal::TEXT).size().x;
+    for (name, bytes) in rows {
+        let row = MetricRow {
+            name,
+            fraction: *bytes as f32 / whole.max(1) as f32,
+            value: &format!("{:.1} MiB", *bytes as f64 / f64::from(1 << 20)),
+            active: *bytes > 0,
+        };
+        metric_row(ui, (name_width, value_width), &row);
+    }
 }
 
 /// How many of `total` were not drawn, and their share in percent.

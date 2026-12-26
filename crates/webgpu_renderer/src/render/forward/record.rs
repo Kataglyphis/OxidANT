@@ -27,6 +27,7 @@ impl ForwardRenderer {
             FramePass::Forward => self.encode_forward_pass(encoder, view),
             FramePass::DepthResolve => self.encode_depth_resolve(encoder),
             FramePass::GBuffer => self.encode_gbuffer(encoder, view),
+            FramePass::TracedOcclusion => self.encode_traced_occlusion(gpu, encoder, view),
             FramePass::DeferredLighting => self.encode_lighting(encoder, view),
             FramePass::OcclusionCull => self.encode_occlusion(gpu, encoder, view),
             FramePass::RayTrace | FramePass::PathTrace => self.encode_traced(gpu, encoder, view),
