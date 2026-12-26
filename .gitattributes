@@ -7,6 +7,7 @@
 resources/models/models.lock text eol=lf
 resources/scenes/scenes.lock text eol=lf
 crates/inference/tests/frames/frames.lock text eol=lf
+crates/inference/models/detector-m.lock text eol=lf
 
 # appimagetool refuses a desktop entry with CR line ends, which a Windows checkout would give it.
 *.desktop text eol=lf
