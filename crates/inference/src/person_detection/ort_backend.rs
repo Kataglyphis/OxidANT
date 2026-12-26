@@ -158,6 +158,7 @@ fn register_provider(
     builder: &mut SessionBuilder,
     provider: &dyn crate::ort_ext::Provider,
     card: Option<i32>,
+    model: Option<&std::path::Path>,
 ) -> Result<()> {
     require_available(provider)?;
     if provider.name() == "CUDAExecutionProvider" {
@@ -169,12 +170,14 @@ fn register_provider(
         super::hip_probe::require_answer(provider.name())?;
     }
     // A listed provider whose library cannot load (the image's DNNL without libdnnl.so.3) is unavailable too.
-    provider
-        .register(builder)
-        .map_err(|err| ProviderUnavailable {
-            provider: provider.name(),
-            reason: format!("failed to register: {err}"),
-        })?;
+    let registered = match model {
+        Some(model) => provider.register_for(builder, model),
+        None => provider.register(builder),
+    };
+    registered.map_err(|err| ProviderUnavailable {
+        provider: provider.name(),
+        reason: format!("failed to register: {err}"),
+    })?;
     info!("ORT {} registered", provider.name());
     Ok(())
 }
@@ -187,6 +190,7 @@ pub(crate) fn register_plugin(plugin: &'static crate::ort_plugin::PluginLibrary)
     register_provider(
         &mut unused,
         &crate::ort_plugin::PluginEp::first(plugin),
+        None,
         None,
     )
 }
@@ -387,13 +391,14 @@ fn with_provider(
     mut builder: SessionBuilder,
     provider: &dyn crate::ort_ext::Provider,
     card: Option<i32>,
+    model: Option<&std::path::Path>,
 ) -> Result<SessionBuilder> {
     if provider.name() == "DmlExecutionProvider" {
         builder = builder
             .with_memory_pattern(false)
             .with_ort_context("Failed to disable ORT memory patterns for DirectML")?;
     }
-    register_provider(&mut builder, provider, card)?;
+    register_provider(&mut builder, provider, card, model)?;
     Ok(builder)
 }
 
@@ -424,9 +429,8 @@ fn probe_one(device: Device) -> Result<()> {
     crate::ort_runtime::ensure_ort_loaded()?;
     let providers = providers_for_device(device)?;
     let ran = super::cuda_probe::run_one_kernel(|builder| match providers.first() {
-        Some(provider) => {
-            with_provider(builder, provider.as_ref(), device.card()).map_err(|e| format!("{e:#}"))
-        }
+        Some(provider) => with_provider(builder, provider.as_ref(), device.card(), None)
+            .map_err(|e| format!("{e:#}")),
         None => Ok(builder),
     });
     one_kernel_verdict(ran)
@@ -464,7 +468,7 @@ fn create_session(
             .with_ort_context("Failed to enable ORT profiling")?;
     }
     if let Some(provider) = provider {
-        builder = with_provider(builder, provider, card)?;
+        builder = with_provider(builder, provider, card, Some(path))?;
     }
     let (spin, threads) = intra_op_pool(
         provider.map(|provider| provider.name()),

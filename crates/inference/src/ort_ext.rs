@@ -44,6 +44,14 @@ pub trait Provider: Send + Sync {
     fn is_available(&self) -> ort::Result<bool>;
     /// Appends it to `builder`'s session options.
     fn register(&self, builder: &mut ort::session::builder::SessionBuilder) -> ort::Result<()>;
+    /// [`Self::register`] for a session of `model`; a provider that compiles it may keep the result.
+    fn register_for(
+        &self,
+        builder: &mut ort::session::builder::SessionBuilder,
+        _model: &std::path::Path,
+    ) -> ort::Result<()> {
+        self.register(builder)
+    }
 }
 
 /// One of `ort`'s built-in providers as a [`Provider`].
