@@ -563,9 +563,9 @@ def trace_path(scene: FloorScene, camera: Segment, max_bounces: int, rng: se.Pat
             radiance = radiance + throughput * own + lit
             break
         s = shaded_surface(scene, s, v)
-        lit, rng = next_event(scene, s, ray, throughput, medium, fog, rng, max_bounces - bounce - 1)
         layers, energy = la.layers_toward(s.layers, s.normal, v, s.roughness)
         s = replace(s, dielectric=tr.dielectric_seen(s.dielectric, layers.glass, s.normal))
+        lit, rng = next_event(scene, s, ray, throughput, medium, fog, rng, max_bounces - bounce - 1)
         mirrored = la.layered_albedo(hit_reflectance(s, v).xyz, layers)
         reflected.append(sd.albedo(s.albedo * la.layers_transmission(layers), s.metallic, mirrored, fog.left))
         own = la.coat_transmission(layers) * emission_share(s, start, ray.direction, bounce, pdf)

@@ -246,8 +246,7 @@ def pane_rows() -> list[tuple[str, Values]]:
         ("a body absorbs over the way inside, and no draw passes it", body),
         ("a flat sun passes a body, where the bent light would too", {**body, "sun_l": unit(0.4, 0.3, 0.85)}),
         ("a light inside a body: up to it alone", {**body, **inside}),
-        # One segment: past it total reflection draws the smoothest mirror, whose lobe an f32 keeps to three digits.
-        ("the floor inside a body whose skin lies over it", {**body, "panes": [1], "absorption": [0.2, 0.5, 1.5, 0.0], "max_bounces": [1]}),
+        ("the floor inside a body whose skin lies over it", {**body, "panes": [1], "absorption": [0.2, 0.5, 1.5, 0.0]}),
         ("fog over a pane", {**one_pane, **FOG}),
         ("a depth probe looks through the panes", {**body, "probe": [1]}),
         *drawn_by("a sky table over a pane", {**one_pane, "sky_edge": [8]}, range(3, 7)),
