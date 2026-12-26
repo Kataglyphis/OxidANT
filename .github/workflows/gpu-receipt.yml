@@ -1,0 +1,40 @@
+# Files the receipt of a GPU check on the owner's machine, which gpu_hand_run.py sends (https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/gpu-hand-receipts.md#file-the-receipt).
+name: GPU receipt from the owner's machine
+
+on:
+  workflow_dispatch:
+    inputs:
+      run-id:
+        description: The run that built the checked packages
+        type: string
+        required: true
+      variant:
+        description: The checked variant, such as linux-nvidia-x64
+        type: string
+        required: true
+      receipt:
+        description: The receipt that gpu_hand_run.py wrote
+        type: string
+        required: true
+      results:
+        description: The results of the check, where the repository keeps some
+        type: string
+        default: ''
+
+permissions: {}
+
+# Two receipts never wait for each other.
+concurrency:
+  group: gpu-receipt-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  file:
+    permissions:
+      contents: read
+    uses: Kataglyphis/ANTfrastructure/.github/workflows/gpu-receipt.yml@develop
+    with:
+      run-id: ${{ inputs.run-id }}
+      variant: ${{ inputs.variant }}
+      receipt: ${{ inputs.receipt }}
+      results: ${{ inputs.results }}

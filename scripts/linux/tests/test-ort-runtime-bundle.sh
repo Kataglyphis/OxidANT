@@ -2,8 +2,9 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${here}/../lib/ort-runtime-bundle.sh"
-work="$(mktemp -d)"
-trap 'rm -rf "${work}"' EXIT
+# shellcheck source=scripts/linux/tests/lib-fake-gpu.sh
+source "${here}/lib-fake-gpu.sh"
+fake_gpu_workspace
 mkdir -p "${work}/ort" "${work}/ep/lib"
 # The hub stages AMD's plugin module from its own prefix; the chain ORT has no in-tree MIGraphX provider.
 export ORT_AMDGPU_EP_ROOT="${work}/ep"
@@ -36,23 +37,22 @@ if KATAGLYPHIS_IN_CONTAINER=1 bash "${here}/../package-linux.sh" --binary-path /
 fi
 grep -Fq 'Linux arm64 ROCm GPU packages are not supported' "${work}/error"
 [ ! -e "${work}/unsupported" ]
-cat > "${work}/launcher" <<'LAUNCHER'
-#!/bin/bash
-here=/fake
-printf 'device=%s\n' "$KATAGLYPHIS_ORT_DEVICE"
-printf 'search=%s\n' "$LD_LIBRARY_PATH"
-printf '%s\n' '--library-path "$here/lib/glibc:$here/lib"'
-LAUNCHER
-if configure_gpu_launcher "${work}/launcher" tract 2>/dev/null; then
+# launcher_says BUNDLE [VAR=value...]: what the program behind the launcher sees.
+launcher_says() { local bundle="$1"; shift; env -u KATAGLYPHIS_ORT_DEVICE -u LD_LIBRARY_PATH "$@" "${bundle}/oxidant"; }
+for device in cpu cuda migraphx; do
+    mkdir -p "${work}/${device} bundle"
+    printf '#!/bin/bash\necho "device=${KATAGLYPHIS_ORT_DEVICE-unset} search=${LD_LIBRARY_PATH-unset}"\n' > "${work}/${device} bundle/oxidant"
+    chmod +x "${work}/${device} bundle/oxidant"
+done
+if stage_launcher "${work}/cuda bundle" oxidant tract 2>/dev/null; then
     echo 'An unknown GPU device was accepted' >&2; exit 1
 fi
-configure_gpu_launcher "${work}/launcher" cuda
-env -u KATAGLYPHIS_ORT_DEVICE bash "${work}/launcher" > "${work}/out"
-grep -q '^device=cuda$' "${work}/out"
-KATAGLYPHIS_ORT_DEVICE=cpu bash "${work}/launcher" > "${work}/out"
-grep -q '^device=cpu$' "${work}/out"
-LD_LIBRARY_PATH='::/sdk::/driver:' bash "${work}/launcher" > "${work}/out"
-grep -q '^search=/fake/lib:/sdk:/driver$' "${work}/out"
-# shellcheck disable=SC2016
-grep -Fq -- 'lib${gpu_library_path}' "${work}/launcher"
+for device in cuda migraphx; do
+    bundle="${work}/${device} bundle"
+    fake_gpu_stage_launcher "${bundle}" "${device}"
+    [ "$(launcher_says "${bundle}")" = "device=${device} search=${bundle}/lib" ]
+    [ "$(launcher_says "${bundle}" KATAGLYPHIS_ORT_DEVICE=cpu LD_LIBRARY_PATH='::/sdk::/driver:')" = "device=cpu search=${bundle}/lib:/sdk:/driver" ]
+done
+fake_gpu_stage_launcher "${work}/cpu bundle"
+[ "$(launcher_says "${work}/cpu bundle" LD_LIBRARY_PATH=/sdk)" = 'device=unset search=/sdk' ]
 printf 'ORT provider staging tests passed\n'

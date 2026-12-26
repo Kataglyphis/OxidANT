@@ -21,8 +21,9 @@ its open work is here.
 
 - [ ] **The NVIDIA packages have no receipt yet** (S, ★★★). On 2026-12-25 the detector ran on the owner's RTX 2080 through
       the CUDA plugin, in the `:latest` container under WSL: every operator on CUDA, `compare_detector_parity.py` passes.
-      Left: the packages of a release run, in every format; the hub's `docs/gpu-artifact-receipts.md` has the commands.
-      No release until this and the Linux AMD check are done.
+      Left: the packages of a release run, in every format. Done when the hub's `gpu_hand_run.py` files the receipts of
+      `linux-nvidia-x64` and `windows-nvidia-x64` ([how](docs/packaging.md#from-a-candidate-to-a-release)). A release
+      waits for these receipts and the two AMD ones.
 
 - [ ] **AMD's MIGraphX plugin has not run on a card** (S, ★★★). Hub CON231 step 2.
       Since 2026-11-12 `migraphx` registers `libmigraphx-ep.so` by path (`crates/inference/src/ort_plugin.rs`) and the
@@ -33,13 +34,12 @@ its open work is here.
       no ROCm-capable device is detected`, the request by name is refused with that text and `auto` runs on the CPU.
       Since hub bebbfd33 the tarball, the DEB and the AppImage build and pass the package check and the clean-host job
       (run 45969846071, 2026-11-27). Since then the build stops at the run paths of the image's ONNX Runtime and plugin
-      (run 51661537882, 2026-12-24); the hub corrected both on 2026-12-16, and the next `:latest-rocm` brings it. Never run: a session on the module, and anything on a card. Next: under native
-      Ubuntu on the RX 9070 XT (under WSL even a plain HIP copy does not return, hub CON202), run
-      `scripts/linux/profile-gpu-packages.sh <dir> migraphx crates/inference/tests/fixtures/two_cats.jpg`.
-      The hub's `shared/python/verify_ort_profile.py`, which that parity run uses, expects `MIGraphX` since hub
-      366b8259; the pin here is past it. Done when `compare_detector_parity.py` passes against the
-      CPU for the tar, the deb and the AppImage and each run's profile has model operators on the provider `MIGraphX`;
-      the hub's `docs/gpu-artifact-receipts.md` has the commands.
+      (run 51661537882, 2026-12-24); the hub corrected both on 2026-12-16, and the next `:latest-rocm` brings it.
+      Never run: a session on the module, and anything on a card. Next: under native
+      Ubuntu on the RX 9070 XT (the hub's command takes no AMD card under WSL so far), run the
+      hub's `gpu_hand_run.py RUN_ID linux-amd-x64` on the packages of a new run. Done when it files the receipt:
+      `compare_detector_parity.py` passes against the CPU for the tar, the deb and the AppImage, and each run's profile
+      has model operators on the provider `MIGraphX`.
 
 ## P1 — high value
 
@@ -77,9 +77,9 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
 
 - [ ] **A GPU round proves the hub's package checks** (S). `verify-gpu-packages.sh`, `profile-gpu-packages.sh` and the
       detector parity check prove, open and start the packages with ANTfrastructure's `verify-gpu-packages.sh` and
-      `gpu_package_*`. Their suites use stand-in packages; on real ones they run only in the
-      dispatch-only GPU lanes on the self-hosted `gpu-amd-rocm` and `gpu-nvidia-cuda` runners. Done when an AMD and
-      an NVIDIA round pass and `inference_devices()` names each card as loading, which no run has shown yet.
+      `gpu_package_*`. Their suites use stand-in packages; on real ones they run without a
+      card in the GPU workflows, and with one only in a hand run on the owner's machine. Done when an AMD and an NVIDIA
+      round pass and `inference_devices()` names each card as loading, which no run has shown yet.
 
 - [ ] **chrono is lockfile-only: drop the last RUSTSEC-2026-0543 ignore** (S). Since 2026-11-18 `kataglyphis_core`
       and `observant` use `jiff` and `wmi` runs without its chrono default, so nothing built needs chrono and

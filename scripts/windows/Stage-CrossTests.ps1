@@ -21,7 +21,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 . (Join-Path $PSScriptRoot 'Resolve-BuildModule.ps1')
-Import-BuildModule @('WindowsTargetArch.Common', 'WindowsCrossBundle.Common', 'WindowsCargoTarget.Common', 'WindowsOrtPayload.Common')
+Import-BuildModule @('WindowsTargetArch.Common', 'WindowsCrossBundle.Common', 'WindowsMediaRuntime.Common', 'WindowsCargoTarget.Common', 'WindowsOrtPayload.Common')
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $repoRoot
@@ -56,12 +56,9 @@ function Assert-RendererTestCount {
 
 # The capture tests load their elements by name, so the product's plugins and the tests' own go where bundled_plugin_dir() looks.
 function Get-CrossTestPlugin {
-  $config = Import-PowerShellDataFile -Path (Join-Path $PSScriptRoot 'Build-Windows.config.psd1')
-  $gstPluginDir = if ($env:GSTREAMER_PLUGIN_DIR) { $env:GSTREAMER_PLUGIN_DIR } else { $config.Build.GStreamerPluginDir }
-  $plugins = @(@($config.Build.GStreamerPlugins) + @($config.Build.TestGStreamerPlugins) | ForEach-Object { Join-Path $gstPluginDir "$_.dll" })
-  $missing = @($plugins | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) })
-  if ($missing.Count -gt 0) { throw "GStreamer plugins missing from $gstPluginDir`: $($missing -join ', ')" }
-  return $plugins
+  param([Parameter(Mandatory)][string]$Arch)
+  $build = (Import-PowerShellDataFile -Path (Join-Path $PSScriptRoot 'Build-Windows.config.psd1')).Build
+  return Get-GStreamerPluginFile -Name (@($build.GStreamerPlugins) + @($build.TestGStreamerPlugins)) -Arch $Arch
 }
 
 $cargoTests = Get-CrossTestArtifact -Layout $layout
@@ -91,7 +88,7 @@ foreach ($exe in $binaries) {
   Copy-Item -LiteralPath $exe -Destination $target
 }
 
-$plugins = @(Get-CrossTestPlugin)
+$plugins = @(Get-CrossTestPlugin -Arch $layout.Arch)
 
 # Each directory gets its own closure: the loader looks beside the exe, not beside its siblings.
 $search = @(Get-ProductDllSearchPath -Arch $layout.Arch)
