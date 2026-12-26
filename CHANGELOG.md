@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-25, the C++ engine gets the glowing surfaces)
+
+- **The C++ bridge brings what its path tracer needs to sample glowing surfaces.** Each parse has the cells of its glowing
+  triangles (`GltfModel::emitter_cells`, `range_emitters`), and `emitters::place_emitters` makes the ones of their places.
+- Both renderers now estimate a triangle's light by the same rules, in `kataglyphis_assets::glowing`. No picture of the
+  WebGPU renderer changes.
+
 ### Tests (2026-12-25, AMD's message changes from call to call)
 
 - `device_request` failed in the rocm image on a host without an AMD card. AMD's plugin prints an uninitialised `GPU=`
@@ -22,6 +29,360 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - `the_last_views_help_the_next_one` failed the Windows run: the error fell to 0.72 of a fresh start, and the limit was 0.7.
   Mesa measures 0.70, just inside. The limit is 0.8 now; a view without the ones before it is at 1.
+
+### Added (2026-12-25, traced shadows and occlusion on the deferred path)
+
+- **Rays can find the deferred path's sun shadows and ambient occlusion**, as in the C++ engine. The Sun tab's "Shadows" row
+  picks "Maps" or "Traced", the Renderer tab's "AO" row "GTAO" or "Traced". "Rays" casts 1 to 8 a pixel. Both picks are off
+  by default, and no picture changes without them.
+- They walk the BVH of the traced modes (`tracer/occlusion_rays.slang`), so they need no ray query and are meant for the
+  browser too. A pick builds that scene. Until it is ready, the maps and SSAO stay, and the editor says how far it is.
+- A shadow's edge is as soft as the sun's size makes it. Its noise settles over the frames of a still view. Glass, fog and
+  lamps keep their maps.
+- `ForwardRenderer::traced_occlusion` is the setting, the profiler's "Traced shadows + AO" the time. The settings file
+  holds it as `traced_occlusion`, which the C++ engine reads too.
+
+### Added (2026-12-25, the path tracer samples glowing surfaces)
+
+- **A small lamp no longer speckles the path tracer's picture.** Every surface now asks one glowing triangle for light,
+  drawn by how much it sends, and shares it with the bounces by the power heuristic (the shared `emitters.slang`,
+  `kataglyphis_assets::emitter_table`). The mean stays the same, and a scene without a glowing surface looks the same to
+  the bit. PATH TRACING has "Sample glowing surfaces" (`TraceSettings::sample_emitters`), on by default.
+- The 262144 strongest triangles take part. The bounces alone find the rest, and lamps whose front and back are two
+  triangles in one place. So they do a part that glows by an inspector's edit alone.
+- The preferences and the bridge's `TraceSettings` hold `sample_emitters` too.
+- `ITracedScene` is an `IEmitters` too and has `emitter_surface`, and `TracedSurface` holds an `emitter_density`. A scene
+  whose `emitter_instances` is 0 draws the numbers it did before. `power_heuristic` holds for densities whose squares a
+  float cannot.
+
+### Added (2026-12-25, levels of detail by their error on the screen)
+
+- **The Renderer tab's "LEVELS OF DETAIL" switch draws a far mesh with fewer triangles** where that changes less than
+  a pixel. It is off by default, as `lod_enabled` was. A scene gets its levels as it loads, so load it again after
+  switching it on.
+- Each level knows its error: how far its surface strays from the full mesh, and how far a texture, a normal, a
+  colour, a material or a skin's weights shift on it. `kataglyphis_render_core::lod` picks the level by that error,
+  the distance, the lens and the scale. `lod_switch_distances` is gone, whose two distances fitted no scene in
+  particular.
+- `kataglyphis_assets::qem` holds the simplifier now. It keeps each triangle's material. An index past the vertices,
+  or a position that is no number, is an error and no panic. Such a mesh is drawn in full, with a warning in the log.
+- `LoadOptions::level_chains` builds the levels into a flat model (`kataglyphis_assets::mesh_levels`). The bridge
+  hands them and the rule (`lod.rs`) to the C++ engine.
+- The temporal mean starts anew when the switch changes. "Save as my defaults" and undo cover it.
+
+### Fixed (2026-12-25, relief that was upside down)
+
+- **A normal map on a model without tangents of its own no longer has its relief upside down.** The loader's tangents took
+  the bitangent down the picture, where glTF has a map's green point up it: in Khronos' NormalTangentMirrorTest every
+  triangle's own tangent has the other sign. Both ways of making them are right now, for glTF and OBJ, and so is a
+  stretched highlight's turn. The C++ engine takes the same tangents over the bridge.
+
+### Fixed (2026-12-25, an instance without a finite inverse)
+
+- A shared mesh no longer stands at a place whose inverse overflows, such as a tiny copy very far away. Vulkan refuses
+  such an instance. The mesh is copied there instead, as at a place without an inverse.
+
+### Added (2026-12-25, the sky's cells for the C++ engine)
+
+- The bridge hands the C++ path tracer the cells it draws the sky by, from the same `kataglyphis_assets::sky_table`:
+  `SkyBaker::sky_cells` for the computed sky and `PhotoLight::sky_cells` for a photo. `read_photo` reads a photo's faces once
+  and replaces `find_photo_sun`; `PhotoLight::sun` gives the sun.
+
+### Added (2026-12-25, glass in the traced modes)
+
+- **The ray tracer and the path tracer show what lies behind a BLEND surface.** Until now both drew glass solid. The ray
+  tracer lays up to eight surfaces over each other, as raster blends them. A path meets a surface as often as it covers
+  what lies behind (`common/blend_chance.slang`), so its mean is the same picture.
+- The back of glass that has one side covers nothing, as in raster. The sun and the lights still cast the whole shadow of
+  a BLEND surface in every mode (owner, 2026-11-19).
+- `kataglyphis_assets::trace_bvh` marks a BLEND triangle as it marks a MASK one, so the C++ engine's compute tracer asks its
+  alpha too.
+
+### Added (2026-12-25, undo for the C++ editor)
+
+- The bridge's `SettingsHistory` lends the C++ editor `render_core::history`, the steps this editor takes too. C++ says what
+  each frame shows, the shared settings and beside them the scene's and the moment's, and gets back the state to show.
+- `RenderScale::steered_as` is the one rule that Auto's render scale is no step, for both editors.
+- The settings file keeps the C++ engine's four samples on the forward path as `msaa`, and its traced shadows and AO as
+  `traced_occlusion`. Each renderer saves its settings over what the file held (`PreferenceBook::kept`), so neither loses
+  what only the other one has.
+
+### Added (2026-12-25, inspectors and an outline)
+
+- **The Model tab edits the picked part's material**: base colour and alpha, metallic, roughness, the glow, IOR and
+  specular. Occlusion strength, normal scale, clearcoat, sheen and anisotropy have rows where the file has them. An edit
+  reaches every part of that material, and the traced modes too. The alpha mode and the textures are shown only.
+- **Below it are the scene's lights**: colour, intensity, range and a spot's two cone angles. A clip that moves a light
+  goes on moving it.
+- "Reset" brings the file's values back bit for bit. Undo and redo cover the edits, a load drops them, and nothing
+  writes to the model's file.
+- **A line of two points round the picked part takes the place of its box**, at any distance, through what stands before
+  it and in every render mode. Screenshots, `headless_render` and saved views have none.
+- `kataglyphis_assets::edits` holds the rules: what an edit may hold, its limits, which parts share a material, the reset.
+  The C++ engine does not call it yet and still draws the box.
+
+### Changed (2026-12-25, inspectors and an outline)
+
+- A material that states an IOR of 1.5 and nothing else has exactly the plain material's reflectance. It was one
+  rounding step off.
+
+### Changed (2026-12-25, mip levels for the traced modes)
+
+- **Traced pictures no longer sparkle on far textures.** Both traced modes read every texture at its finest level. A ray now
+  carries a cone (`common/ray_cone.slang`), which gives the level and the anisotropy that raster takes from its derivatives.
+  Without ambient occlusion and bloom, the ray tracer's textured floor is raster's.
+- The path tracer reads a quarter of a pixel, and after a rough bounce a part of the lobe. Fine textures seen by a bounce
+  need fewer samples. A mirror still shows what it reflects sharply.
+- The shaders work out the level and up to 16 points along the footprint themselves (`cone_taps`). A sampler's answer to
+  given gradients depends on the driver: llvmpipe ignores them and blurred a wall seen from the front.
+
+### Added (2026-12-24, preferences)
+
+- **Your settings survive a restart when you ask for it.** The View menu has "Save as my defaults" and "Forget my
+  defaults". The next start takes every setting of how a picture is made and shown, the docks and the UI's scale from there.
+  Nothing is saved by itself.
+- A scene's and a moment's settings are left out: the model's place, its clip, the render mode, the debug view, the
+  camera, the shadows' distance and the white furnace. A scene that brings its own sun still sets it.
+- One file serves both renderers: `kataglyphis/preferences.json` in the user's configuration folder, the page's storage in
+  a browser. It reads whatever an older or newer build wrote, as far as it knows it. A file that does not read is reported
+  and replaced only when asked twice.
+- `viewer --no-preferences` starts as shipped. `headless_render` and the tests never read the file.
+- `kataglyphis_render_core` holds the schema (`preferences`), the book that keeps it (`preference_book`) and the store it
+  shares with the saved views (`text_store`, before `view_book::ViewStore`). `Tonemapper` and the tracers' settings moved
+  there too, re-exported under their old paths, and every default has one place now.
+- The bridge's `SceneSettings` is that whole schema: it gained the skybox, the picture, HDR, how a frame is drawn, the
+  render scale, the tracers and the layout. `PreferenceBook` and `user_folder` keep it for the C++ engine.
+
+### Added (2026-12-24, traced shadows and AO for a raster frame)
+
+- `common/traced_occlusion.slang` casts a pixel's rays to the sun's disk and into the sky, joins what they find with the last
+  frame's and packs both shares. `tracer/occlusion_passes.slang` steadies them with the denoiser. The C++ engine's deferred
+  path draws with both; this renderer has no pass for them yet.
+- `gtao_normal`, `gtao_depth_slope` and `cosine_direction` are functions of their modules now, and `denoise_begun` takes how
+  many samples a pixel may keep. No picture changes.
+
+### Added (2026-12-25, debug lines)
+
+- **Four kinds of lines over the scene**, each with a switch in the Renderer tab's DEBUG section, all off by default: the
+  scene's and each part's box, how far the lights reach, what the shadow cascades cover, and the culling frustum.
+- The culling frustum's switch holds the view that culls. The camera moves on, and what that view leaves out is gone.
+- A line keeps its colour before the scene and a fifth of it behind, in every render mode. It has the same brightness at
+  any exposure. Off, not a byte of the picture changes, and the path tracer's mean never holds a line.
+- `kataglyphis_render_core::debug_lines` collects them for both renderers, and the bridge's `debug_lines` hands them to the
+  C++ engine. `shaders/debug_lines` draws them.
+
+### Changed (2026-12-25, one name for a scene)
+
+- **A scene goes by its file's folder and name in both renderers**, in the editor's title and for its views:
+  `kataglyphis_render_core::views::scene_name`. A file in `Models/` itself was `plane` and is `Models/plane`. One nested
+  deeper was `A/B/c` and is `B/c`. Views saved under such an old name need their file renamed.
+
+### Added (2026-12-24, the tracer's hierarchy for the C++ engine)
+
+- **The C++ engine can trace without ray-tracing hardware, over this renderer's BVH.** `common/bvh_walk.slang` holds the walk
+  that `tracer/bvh_traverse.slang` had, for both renderers. The traced pictures here are unchanged.
+- The bridge's `GltfLoadOptions::trace_bvh` builds a model's hierarchies, `TraceMesh::follow_pose` refits the moving one, and
+  `trace_scene::build_top_level` puts a scene's models under one root. `kataglyphis_assets::trace_bvh` holds the code.
+
+### Changed (2026-12-24, vertex streams by use)
+
+- **A mesh uploads what its passes read.** Every pass took the CPU's 104 bytes a vertex, and a static mesh left 32 of them
+  zero. Now there are three streams (`scene::streams`). The base stream has the C++ engine's 72 bytes. An opaque shadow
+  caster reads 12 bytes of position alone. A skinned mesh has its joints and weights in a storage buffer.
+- A static mesh takes 84 bytes a vertex on the GPU, one with an alpha mask 72. A skinned one takes 116, 12 more than before.
+- The levels of detail lie in the mesh's own buffers, one behind the other. A level that no longer fits the device's largest
+  buffer is left out, which the log says.
+- The pictures are the same to the byte. A vertex stage reads two storage buffers, of the four that WebGPU's downlevel
+  limits allow.
+- Fixed: a mesh with weights, on a node without a skin, now follows its node in the raster paths. glTF asks for that, and the
+  traced modes did it already.
+
+### Added (2026-12-25, occlusion culling for each place of a shared mesh)
+
+- `kataglyphis_render_core::occlusion::plan_draws` gives a mesh with several places one draw a place, over one copy of its
+  geometry, so the C++ engine can skip the places that a wall hides. Mirrored places have a state of their own. A mesh with
+  more places than the caller's limit stays one instanced draw of the CPU. The WebGPU renderer culls by its own
+  `draw_cull.slang` and does not use this plan.
+
+### Fixed (2026-12-25, a restart on one of two identical cards)
+
+- **"Use" in the adapter list starts the viewer on the card you picked, also when the driver has changed its order.** Two
+  identical cards are still `#1` and `#2` in the list. The restart now names the card by its PCI bus id, as in
+  `--adapter "NVIDIA GeForce RTX 4090 (Vulkan) [0000:41:00.0]"`. Old names with `#2` still work, and so does the bus id alone.
+- If the named card is gone, an identical one takes its place, with a warning in the log. Before, the choice was automatic.
+- `kataglyphis_render_core::adapter_list` holds the rule, and the bridge's `adapters` hands it to the C++ engine. In
+  `kataglyphis_webgpu_renderer`, `adapter::adapter_rows` replaces `entry_labels` and `distinguish_entries`, and
+  `GpuContext::adapter_rows` replaces `adapter_entries`.
+
+### Added (2026-12-24, the path tracer samples the sky)
+
+- **A small bright part of the sky no longer speckles the path tracer's picture.** Every surface now asks the sky for
+  light where it outshines three times its mean, from an alias table over a cube map (`kataglyphis_assets::sky_table`,
+  the shared `sky_table.slang`), and shares it with the bounces by the power heuristic. The mean stays the same, and an
+  even sky's picture does to the bit. The Sun is in no table, as it already has its own shadow ray. PATH TRACING has
+  "Sample the sky" (`TraceSettings::sample_sky`), on by default. `ITracedScene` has three new members; an edge of 0 is a
+  scene without a table.
+- A coat, a sheen and a stretched metal take the table's light through every lobe: `layered_towards` gives the light and
+  the density for any direction, and `layered_bounce` uses it too.
+- **Fixed: a rough coat over a normal map was slightly too dark in the path tracer**, by half a percent in the case
+  measured. Its density counted directions that no lobe draws.
+
+### Changed (2026-12-25, sharper edges from a smaller forward scene)
+
+- **Below a render scale of 1 a still picture's edges are as smooth in the forward path as in the deferred one.** Where an
+  edge runs between a pixel's four MSAA samples, the temporal mean reads each at its own place, not their average over a
+  larger pixel. At half size the edges lie 0.06 of a side off the exact ones, not 0.19. Textures stay as sharp.
+- Such a frame keeps its MSAA colour for the resolve instead of discarding it; at half of 1080p that is 16 MiB written
+  and read. At full scale, without temporal anti-aliasing and in the other modes nothing changes.
+
+### Security (2026-12-25, one audit exception less)
+
+- `cargo audit` no longer ignores RUSTSEC-2026-0344. `basisu` 0.1.1 takes the repaired `ruzstd` 0.9.1, so the old one has
+  left `Cargo.lock`.
+
+### Fixed (2026-12-25, a media test that failed now and then)
+
+- The test of the bundled GStreamer's paths copies its program with `cp`. Written by the test itself, the copy was at
+  times still open in another test's child, and the start failed with "Text file busy".
+
+### Fixed (2026-12-25, the web demo's app icon)
+
+- An installed demo fills Android's icon shape: `icon-maskable-512.png` has a full tile with the gear inside the safe
+  circle. The 512 px icon is drawn from the SVG now and no longer blown up from 256 px.
+
+### Fixed (2026-12-24, a graphics card with a long name)
+
+- The Renderer tab's adapter list no longer pushes the inspector over the scene. A long name ends in "…" and shows whole
+  under the pointer.
+
+### Added (2026-12-24, scene tools)
+
+- **A click on the picture picks a part of the model.** A box marks it, and three arrows and three rings on it move and
+  turn the whole model. A click beside the model takes them away again.
+- **The settings can be taken back and made again**, up to 200 steps: Edit menu, Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z. All of
+  one drag is one step. The camera, a playing clip and Auto's render scale are no steps, and a load starts anew.
+- Picking works without the GPU, on what the CPU knows of the geometry, in the pose on screen (`kataglyphis_assets::pick`).
+  A hole that a texture cuts counts as its surface.
+- `kataglyphis_render_core` holds the rest: `scene_tools`, `gizmo`, `screen_view`, `ray` and `history`. The bridge hands
+  the C++ engine the same through `scene_tools` and `GltfModel::picker`.
+
+### Fixed (2026-12-24, a GTK test that hung)
+
+- `gtk_window_keeps_bus_watch_until_session_shutdown` could wait for ever and take a CI job's 150 minutes with it. It
+  started GTK while another test of the process started GStreamer, and both took the same GObject type number. It now
+  waits for GStreamer first.
+
+### Fixed (2026-12-24, sky visibility of long scenes)
+
+- **A scene many times as long as it is thick no longer fails once its sky visibility is baked.** Its grid could grow past
+  the 2048 texels that WebGPU promises along one side of a 3D texture. Such a scene now gets larger cells.
+
+### Added (2026-12-24, saved views)
+
+- **The Camera tab saves views of a scene and flies through them.** A view is the camera, the sun and the render mode. A
+  click shows it, "Fly through" moves the camera smoothly from one to the next, and moving the camera ends the flight.
+- They are kept as one JSON file a scene: in `views/` beside the program, in the page's storage in a browser. A file that
+  does not read is reported and never written over.
+- `--view FILE#NAME` starts the viewer at a saved view, and `headless_render` draws one. Later options change it.
+- `kataglyphis_render_core` holds the file (`views`), the flight (`flight`) and the book of them (`view_book`), and the
+  bridge's `views` hands all three to the C++ engine, so both renderers read the same files.
+
+### Added (2026-12-24, anisotropy)
+
+- **A glTF material's `KHR_materials_anisotropy` is drawn** in every render mode: brushed metal, whose highlights stretch
+  along the mesh's tangent, turned by the material's rotation. Its texture is not read yet, which the log says.
+- `common/anisotropy.slang` holds the lobe, its energy and its sampling. `ambient.slang`'s `sky_light` gives the sky's light
+  before the material, so a stretched lobe can mirror another direction.
+- `lobes` carries the strength and the rotation in its last two numbers. `material_layers` takes the vertex tangent.
+
+### Added (2026-12-24, sheen)
+
+- **A glTF material's `KHR_materials_sheen` is drawn** in every render mode: the soft rim of velvet and other cloth, by
+  its colour and roughness. The surface below loses what the fibres return. Its textures are not read yet, which the log
+  says.
+- `common/sheen.slang` holds the lobe and a fit to its energy. The path tracers sample it evenly over the hemisphere.
+- `material_layers` takes a second row, `sheen`. The same `float4` joins `GltfMaterial`, `PrimUniforms` and the tracer's
+  material, which has 17 records now.
+
+### Added (2026-12-24, clearcoat)
+
+- **A glTF material's `KHR_materials_clearcoat` is drawn**, in both raster paths and both traced modes: a smooth layer
+  of lacquer with its own roughness over any surface. What it reflects it takes from the surface below and from its glow.
+  It ignores the material's normal map. Its textures are not read yet, which the log says.
+- The path tracer's denoiser counts what the layers return, so a texture below them stays sharp.
+- `common/layered_brdf.slang` and `common/layered_bounce.slang` hold it for both renderers. `SurfacePoint` and
+  `TracedSurface` gained `layers`, which a caller without any fills with `no_layers()`.
+- The material rows grew by a `float4`, `lobes`: `GltfMaterial` in the bridge, `PrimUniforms`, and the tracer's material,
+  which has 16 records now.
+
+### Changed (2026-12-24, cut-out textures in the distance)
+
+- **Leaves, grass and fences no longer thin out or vanish with distance.** The mips of a MASK material's texture are scaled
+  until as much of each passes the cut as of the full image. Both renderers get it: the C++ engine through the bridge, an
+  OBJ's `map_d` too. A texture that an opaque material uses as well is then held twice.
+- Block-compressed levels a file brings along (BC7 from a KTX2) stay as they are stored. The path tracer reads level 0 and
+  does not change.
+
+### Added (2026-12-24, a depth pyramid for occlusion culling)
+
+- `shaders/common/box_cull.slang` tells whether a box can show: the frustum's test, which `draw_cull.slang` now takes from
+  it, and a test against a pyramid of the farthest depths. The pyramid keeps every pixel of an odd side, so nothing that
+  shows is ever called hidden. `tests/vectors/box_cull.json` holds its cases.
+- `kataglyphis_render_core::occlusion` has the pyramid's sizes and lays a scene's draws out as runs of one pipeline state
+  without changing their order. A mesh past the vertex, index or run limit it is given is left to the CPU or starts a new
+  run. The bridge offers both to the C++ engine, the first to bind them.
+- The Occlusion row's tooltip says what both renderers do: "Skips what nearer surfaces hide".
+
+### Added (2026-12-24, glTF instancing)
+
+- **`EXT_mesh_gpu_instancing` loads**, also as a required extension, in the WebGPU renderer and over the bridge. A file
+  that required it was refused. A file that only used it drew each mesh once.
+- The WebGPU renderer's scene holds one primitive per instance, so its raster paths still store a copy each. The tracer
+  shares equal ones as before. Under a node that a clip moves, a copy's place is baked into its vertices.
+- **`LoadOptions::share_meshes`**, off by default, lets `load_flat` store a still mesh once however often it is drawn.
+  `FlatModel::instances` then has its places, and `FlatRange` names its run. The bridge carries both to the C++ engine as
+  `GltfInstance` rows. Off, every array is what it was.
+- Skinned meshes, meshes a clip moves and places without an inverse are never shared. A skinned node ignores the extension,
+  with a warning.
+- A malformed instance attribute fails the load with its reason. So do more than 67 million copied vertices of one mesh.
+- The bridge finds a model's box from every vertex at every place up to 67 million of them, and from the meshes' boxes past
+  that. A forest of a hundred thousand trees no longer waits for billions of points.
+
+### Added (2026-12-24, tests for the mutation gaps)
+
+- Each miss of the weekly mutation run of 2026-12-20 has a test now, or a reason in `docs/testing.md`. New are
+  a replay, a recording, the score, the kinds of webcam a source is built for, the viewers' ICE ports, a failed clip
+  encode, the privacy block's size, a slow or stuck camera probe and a look at the app's session slot.
+
+### Added (2026-12-24, a model run can be ended)
+
+- `RunStopper` ends the ONNX Runtime run in flight of the detector it was given to
+  (`PersonDetector::stopped_by`), through `RunOptions::terminate`. The run fails with `RunStopped`; the next one works.
+- **ObservANT**: a device picked on the page ends the run on the old one, so a run that hangs no longer keeps the new
+  device from loading. A stop of the service ends the run instead of waiting for it.
+- **The app's webcam session**: a stop ends the run in flight, so the camera is free sooner. The result is lost.
+- A run stuck inside one operator still cannot be ended, nor can one on tract.
+
+### Changed (2026-12-24, ObservANT's status in parts)
+
+- `status.rs` held 35 fields in one struct. The page's settings, the model, the visits, the files kept per arrival and
+  the picture now have a file each under `crates/observant/src/status/`, and `Status` holds 18 fields. `/healthz` and the
+  public paths are the same; the 45 tests moved unchanged.
+- The weekly mutation run's `arrival` group names the new files, and `test-run-mutants.sh` fails for a file that is gone.
+
+### Added (2026-12-24, debug views, wireframe and GPU memory)
+
+- **Debug views** in both raster paths, off by default. The Renderer tab's DEBUG section shows one value of the surfaces
+  in place of the lit picture: base colour, normal, roughness, metallic, emissive, occlusion, dielectric reflectance,
+  depth or shadow cascade. A pixel holds the value itself: no light, sky, clouds, fog, bloom, exposure, tonemapper or
+  anti-aliasing after the tonemap touches it. A traced mode rasters meanwhile, and the editor says so.
+- **Wireframe** draws every triangle edge once over dark faces, as lines, so it needs no optional GPU feature. The edge
+  lists are made the first time it is chosen. Blended surfaces have edges and no faces, so what lies behind them shows.
+- `DebugView` is `kataglyphis_render_core`'s and crosses the bridge (`debug_view.rs`), as do the edge lists. The colours
+  are `shaders/common/debug_view.slang`'s. The C++ engine does not draw them yet.
+- `headless_render --debug-view NAME` writes one to a file.
+- **The profiler's Memory tab** shows what wgpu's allocator holds, on Vulkan and Direct3D 12, and its largest labels. It
+  does not know the card's size or what other programs hold. A browser and Metal report nothing.
 
 ### Changed (2026-12-25, the browser's tokenizer is `tokenizers` 1)
 
@@ -159,19 +520,6 @@ on 2026-09-15, verbatim. Nothing was deleted.
   the mean.
 - `temporal_resolve` takes the scene's size beside the picture's. `mip_bias` keeps the textures as fine as the output
   shows them. `TemporalCamera` in the bridge grew by the picture's size.
-
-### Added (2026-12-24, glTF instancing)
-
-- **`EXT_mesh_gpu_instancing` loads**, also as a required extension, in the WebGPU renderer and over the bridge. A file
-  that required it was refused. A file that only used it drew each mesh once.
-- The WebGPU renderer's scene holds one primitive per instance, so its raster paths still store a copy each. The tracer
-  shares equal ones as before. Under a node that a clip moves, a copy's place is baked into its vertices.
-- **`LoadOptions::share_meshes`**, off by default, lets `load_flat` store a still mesh once however often it is drawn.
-  `FlatModel::instances` then has its places, and `FlatRange` names its run. The bridge carries both to the C++ engine as
-  `GltfInstance` rows. Off, every array is what it was.
-- Skinned meshes, meshes a clip moves and places without an inverse are never shared. A skinned node ignores the extension,
-  with a warning.
-- A malformed instance attribute fails the load with its reason. So do more than 67 million copied vertices of one mesh.
 
 ### Added (2026-12-24, colour tables)
 

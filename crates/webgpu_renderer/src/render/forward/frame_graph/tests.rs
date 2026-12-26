@@ -20,6 +20,8 @@ fn maximal(mode: RenderMode, path: RasterPath) -> FrameConfig {
         fog: mode != RenderMode::PathTraced,
         bloom: true,
         ssao: true,
+        traced_shares: mode == RenderMode::Raster && path == RasterPath::Deferred,
+        exposure: true,
         histogram: true,
         occlusion: true,
         temporal: mode != RenderMode::PathTraced,
@@ -53,8 +55,8 @@ fn every_config() -> Vec<FrameConfig> {
     for mode in RenderMode::ALL {
         for path in RasterPath::ALL {
             for &cloud in &clouds {
-                for flags in 0u8..=255 {
-                    let bit = |n: u8| flags & (1 << n) != 0;
+                for flags in 0u16..512 {
+                    let bit = |n: u16| flags & (1 << n) != 0;
                     configs.push(FrameConfig {
                         size: (640, 360),
                         output_size: (640, 360),
@@ -68,12 +70,14 @@ fn every_config() -> Vec<FrameConfig> {
                         }),
                         bloom: bit(0),
                         ssao: bit(1),
+                        exposure: true,
                         histogram: bit(2),
                         occlusion: bit(3),
                         fxaa: bit(4),
                         temporal: bit(5),
                         fog: bit(6),
                         motion: bit(7),
+                        traced_shares: bit(8) && !mode.is_traced() && path == RasterPath::Deferred,
                     });
                 }
             }
@@ -105,7 +109,13 @@ fn the_maximal_frames_record_their_passes_in_the_hand_written_order() {
     let tail = ["tonemap", "fxaa"];
     // SSAO before the pass that lights the scene, whose ambient it scales.
     let forward = ["ssao", "forward+sky", "depth_resolve", "occlusion_cull"];
-    let deferred = ["gbuffer", "ssao", "deferred_lighting+sky", "occlusion_cull"];
+    let deferred = [
+        "gbuffer",
+        "traced_occlusion",
+        "ssao",
+        "deferred_lighting+sky",
+        "occlusion_cull",
+    ];
     let [f, d, r, p] = every_maximal_frame().map(|config| names(&config));
     let after = [&smoothed[..], &post, &tail].concat();
     assert_eq!(f, [&shadowed[..], &forward, &after].concat());
@@ -171,12 +181,63 @@ fn each_frame_times_the_passes_its_timings_report_and_no_others() {
             temporal: config.temporal,
             fxaa: true,
             fog: config.fog,
+            lit: true,
+            traced_shares: config.traced_shares,
         };
         let expected: Vec<TimedPass> = TimedPass::ALL
             .into_iter()
             .filter(|&pass| records(pass, kind))
             .collect();
         assert_eq!(timed, expected, "{kind:?}");
+    }
+}
+
+/// A debug view's frame: the scene passes, and the tonemap that encodes them. Every pass that belongs to light is gone.
+#[test]
+fn a_debug_views_frame_draws_the_scene_and_only_encodes_it() {
+    let scene = [
+        (
+            RasterPath::Forward,
+            &["draw_cull", "shadow", "forward+sky", "depth_resolve"][..],
+        ),
+        (
+            RasterPath::Deferred,
+            &["draw_cull", "shadow", "gbuffer", "deferred_lighting+sky"][..],
+        ),
+    ];
+    for (path, passes) in scene {
+        let config = FrameConfig {
+            clouds: None,
+            fog: false,
+            bloom: false,
+            ssao: false,
+            traced_shares: false,
+            exposure: false,
+            histogram: false,
+            temporal: false,
+            motion: false,
+            fxaa: false,
+            ..maximal(RenderMode::Raster, path)
+        };
+        let expected = [passes, &["occlusion_cull", "tonemap"]].concat();
+        assert_eq!(names(&config), expected, "{path:?}");
+        let kind = FrameKind {
+            mode: RenderMode::Raster,
+            path,
+            temporal: false,
+            fxaa: false,
+            fog: false,
+            lit: false,
+            traced_shares: false,
+        };
+        let recorded = plan(&config).expect("compiles").passes;
+        for timed in TimedPass::ALL {
+            let shadows = timed == TimedPass::PunctualShadows;
+            assert!(
+                shadows || times(&recorded, timed) == records(timed, kind),
+                "{path:?}: {timed:?}"
+            );
+        }
     }
 }
 
@@ -226,6 +287,22 @@ fn a_motion_picture_comes_with_the_mean_alone() {
     let forward = maximal(RenderMode::Raster, RasterPath::Forward);
     let graph = plan(&forward).expect("compiles").graph;
     assert_eq!(graph.slot(MotionDepth), graph.slot(PrepassDepth));
+}
+
+/// The MSAA colour outlives its pass only for the mean of a forward frame below the output's size.
+#[test]
+fn a_smaller_forward_frames_mean_reads_its_samples() {
+    for mut config in every_config() {
+        for output in [config.size, (1280, 720)] {
+            config.output_size = output;
+            let forward = !config.mode.is_traced() && config.path == RasterPath::Forward;
+            let expected = config.temporal && forward && output != config.size;
+            assert_eq!(config.keeps_samples(), expected, "{config:?}");
+            let reads = rows(&config).iter().any(|row| row.1.contains(&HdrMsaa));
+            assert_eq!(reads, expected, "{config:?}");
+            plan(&config).unwrap_or_else(|error| panic!("{config:?}: {error}"));
+        }
+    }
 }
 
 /// Its target takes over a G-buffer texture, so a deferred frame allocates none for it.
@@ -335,6 +412,24 @@ fn before_the_graph(size: (u32, u32), half_clouds: bool) -> u64 {
         .map(bytes)
         .sum::<u64>()
         + half
+}
+
+/// The rays start from the G-buffer's depth, and the lighting waits for what they find.
+#[test]
+fn the_rays_shares_come_between_the_gbuffer_and_the_lighting() {
+    for config in every_config() {
+        let rows = rows(&config);
+        let at = |pass| rows.iter().position(|row| row.0 == pass);
+        let rays = at(FramePass::TracedOcclusion);
+        assert_eq!(rays.is_some(), config.traced_shares, "{config:?}");
+        let Some(rays) = rays else {
+            continue;
+        };
+        assert_eq!(rows[rays].1, [Depth]);
+        assert!(at(FramePass::GBuffer).is_some_and(|gbuffer| gbuffer < rays));
+        let lighting = at(FramePass::DeferredLighting).expect("the frame lights a G-buffer");
+        assert!(rays < lighting && rows[lighting].1.contains(&TracedShares));
+    }
 }
 
 /// Bytes of the transients `resources` name, as the graph backs them, each counted once per slot.

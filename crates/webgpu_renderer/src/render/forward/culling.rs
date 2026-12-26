@@ -4,6 +4,7 @@
 use std::ops::Range;
 
 use glam::Vec3;
+use kataglyphis_render_core::lod::LodView;
 
 use super::frame::FrameView;
 use super::primitive::GpuPrimitive;
@@ -99,8 +100,8 @@ impl Culling {
         range.clone().zip(self.slots[range].iter().copied())
     }
 
-    /// Rebuilds the slots and their inputs; the camera's index count follows the LOD `eye` selects.
-    fn build_slots(&mut self, primitives: &[GpuPrimitive], eye: Vec3) {
+    /// Rebuilds the slots and their inputs; the camera's index count follows the level that `lod` picks.
+    fn build_slots(&mut self, primitives: &[GpuPrimitive], lod: Option<&LodView>) {
         self.slots.clear();
         self.primitive_slots.clear();
         self.inputs.clear();
@@ -113,7 +114,7 @@ impl Culling {
                 });
                 let counted = if run == 0 { DRAW_COUNTED } else { 0 };
                 self.inputs
-                    .push(slot_input(prim, index, instances, counted, eye));
+                    .push(slot_input(prim, index, instances, counted, lod));
             }
             self.primitive_slots.push(start..self.slots.len());
         }
@@ -126,7 +127,7 @@ fn slot_input(
     index: usize,
     instances: Range<u32>,
     counted: u32,
-    eye: Vec3,
+    lod: Option<&LodView>,
 ) -> DrawInput {
     let mut flags = counted;
     if prim.alpha_blend {
@@ -140,7 +141,7 @@ fn slot_input(
         aabb_max: prim.aabb_max.extend(0.0).to_array(),
         primitive: index as u32,
         flags,
-        camera_index_count: prim.geometry_for(eye).2,
+        camera_index_count: prim.indices_for(lod).1,
         shadow_index_count: prim.index_count,
         instance_count: instances.len() as u32,
         _pad: [0; 3],
@@ -193,7 +194,8 @@ impl ForwardRenderer {
 
     /// This frame's slots, uploaded before the encoder exists.
     pub(super) fn prepare_draw_cull(&mut self, gpu: &GpuContext, view: &FrameView) {
-        self.culling.build_slots(&self.primitives, view.eye);
+        self.culling
+            .build_slots(&self.primitives, view.lod.as_ref());
         let culling = &mut self.culling;
         culling.draw_cull.upload(gpu, &culling.inputs);
     }
@@ -223,7 +225,7 @@ impl ForwardRenderer {
             None => OcclusionSource::None,
         };
         let frame = CullFrame {
-            camera: view.view_proj,
+            camera: view.culling,
             cascades: &self.shadow.cascade_matrices[..cascades],
             eye: view.eye,
             occlusion_eye: measured.map_or(view.eye, |m| m.eye),

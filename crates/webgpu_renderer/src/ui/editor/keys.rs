@@ -1,6 +1,6 @@
 //! The editor's keys: one table feeds both the shortcut handlers and the Camera tab's CONTROLS list.
 
-use egui::{Context, InputState, Key};
+use egui::{Context, InputState, Key, KeyboardShortcut, Modifiers};
 
 use super::EditorAction;
 use crate::app::HostCaps;
@@ -44,8 +44,23 @@ pub const KEY_BINDINGS: &[KeyBinding] = &[
         shortcut: None,
     },
     KeyBinding {
+        keys: &["Left click"],
+        action: "Pick a part of the model; its handles move and turn the model",
+        shortcut: None,
+    },
+    KeyBinding {
         keys: &["Wheel"],
         action: "Zoom in and out",
+        shortcut: None,
+    },
+    KeyBinding {
+        keys: &["Ctrl", "Z"],
+        action: "Take the last change back",
+        shortcut: None,
+    },
+    KeyBinding {
+        keys: &["Ctrl", "Y"],
+        action: "Make that change again",
         shortcut: None,
     },
     KeyBinding {
@@ -100,7 +115,7 @@ pub(super) fn shortcuts(
             .map(|(_, shortcut)| shortcut)
             .collect()
     });
-    let mut actions = Vec::new();
+    let mut actions = steps(ctx);
     for shortcut in pressed {
         match shortcut {
             Shortcut::ToggleEditor => *visible = !*visible,
@@ -111,6 +126,24 @@ pub(super) fn shortcuts(
         }
     }
     actions
+}
+
+/// Undo and redo, with the platform's own modifier; Ctrl+Shift+Z is the redo of others.
+fn steps(ctx: &Context) -> Vec<EditorAction> {
+    let shifted = Modifiers::COMMAND | Modifiers::SHIFT;
+    let keys = [
+        (shifted, Key::Z, EditorAction::Redo),
+        (Modifiers::COMMAND, Key::Y, EditorAction::Redo),
+        (Modifiers::COMMAND, Key::Z, EditorAction::Undo),
+    ];
+    ctx.input_mut(|input| {
+        let mut pressed = |(modifiers, key, action)| {
+            input
+                .consume_shortcut(&KeyboardShortcut::new(modifiers, key))
+                .then_some(action)
+        };
+        keys.into_iter().filter_map(&mut pressed).collect()
+    })
 }
 
 /// A first press of `key` without modifiers; key repeats do not count.
@@ -177,7 +210,7 @@ mod tests {
             .iter()
             .filter_map(|b| b.action_on(browser))
             .collect();
-        assert_eq!(rows.len(), 7);
+        assert_eq!(rows.len(), 10);
         assert!(rows.contains(&"Leave the focused field or menu"));
         assert!(!rows
             .iter()

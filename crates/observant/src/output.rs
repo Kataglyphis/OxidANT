@@ -225,6 +225,9 @@ mod tests {
     fn run_reports_a_pipeline_error_with_its_debug_text() {
         gst::init().unwrap();
         let pipeline = gst::Pipeline::new();
+        // An element's own application message is no shutdown request.
+        let other = gst::message::Application::new(gst::Structure::new_empty("something-else"));
+        pipeline.bus().unwrap().post(other).unwrap();
         let message = gst::message::Error::builder(gst::CoreError::Failed, "the sink fell over")
             .debug("a debug line")
             .build();
@@ -272,6 +275,35 @@ mod tests {
             // Elsewhere the element's own order stands: VP8 streams to every browser.
             assert_ne!(first.as_deref(), Some("video/x-h264"), "{offered}");
         }
+    }
+
+    #[test]
+    fn each_viewers_ice_agent_gathers_from_the_configured_ports_only() {
+        if !crate::gst_has(&["webrtcsink", "webrtcbin"]) {
+            return;
+        }
+        let ports_of = |viewer: &gst::Element| {
+            let agent = viewer.property::<glib::Object>("ice-agent");
+            let port = |name| agent.property::<u32>(name);
+            (port("min-rtp-port"), port("max-rtp-port"))
+        };
+        let viewer_of = |ice_port_min, ice_port_max| {
+            let config = Config {
+                ice_port_min,
+                ice_port_max,
+                ..Config::default()
+            };
+            let (pipeline, _) = build(&config).unwrap();
+            let viewer = gst::ElementFactory::make("webrtcbin").build().unwrap();
+            let any = ports_of(&viewer);
+            let sender = pipeline.by_name("ws").unwrap();
+            sender.emit_by_name::<()>("consumer-added", &[&"a viewer", &viewer]);
+            (any, ports_of(&viewer))
+        };
+        let (_, pinned) = viewer_of(50000, 50010);
+        assert_eq!(pinned, (50000, 50010));
+        let (any, unpinned) = viewer_of(0, 0);
+        assert_eq!(unpinned, any);
     }
 
     #[test]

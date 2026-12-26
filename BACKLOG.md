@@ -86,12 +86,6 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
 - [b] **`wgpu` 31 waits for `egui-wgpu`** (S, ★). Its newest release, 0.38.1 (2026-12-25), wants `wgpu` 30. Blocked on
       that project. Then: drop `allowedVersions` in `.github/renovate.json`. Done when `Cargo.lock` holds `wgpu` 31.
 
-- [b] **An audit ignore waits for basisu to move to ruzstd 0.9.1** (S, ★). Since 2026-11-16 `.cargo/audit.toml`
-      ignores RUSTSEC-2026-0344 (owner decision): `ruzstd` 0.7.3 has a decompression bomb, fixed in 0.9.1, and
-      `basisu` 0.1.0, the only release, requires `^0.7` (upstream issue marcogomez/basisu#1). The renderer enables
-      `basisu` without its `zstd` feature, so `ruzstd` is locked but not built, and cargo-deny never meets it.
-      Blocked on a basisu release. Then: `cargo update -p basisu` and delete the ignore. Done when the ignore is gone.
-
 - [ ] **Texture streaming past the mip tail** (L, ★). BeschleunigerBallett's "[P3] Bindless material textures".
       Since 2026-11-16 the renderer streams material mips by screen-space need (roadmap, *Texture streaming*), a
       step copies the resident levels on the GPU (the GL backend keeps the CPU path for compressed textures), and a
@@ -119,31 +113,16 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       `cache: None` sites, written on a graceful exit; the windowed native viewer only (not `new_headless`, so
       `cargo test` never writes it), and `pipeline_cache/` in `.gitignore`.
 
-- [ ] **Vertex streams by use** (L, ★). Plan X12. Every primitive uploads the 104-byte `Vertex`, 32 bytes of it
-      joints and weights that static meshes leave zero, and the shadow passes read 44 bytes of that stride. Split at
-      upload into a 72-byte base stream (C++'s layout) and a 12-byte position stream for opaque casters; skinned
-      primitives read joints and weights from a per-primitive storage buffer by vertex index, which avoids doubling
-      every pipeline set. The morph re-blend, the tracer's CPU deformation and the LOD levels keep the CPU `Vertex`.
-
-- [ ] **The forward path's edges gain little from temporal upscaling** (M, ★). At half size `tests/temporal.rs` measures
-      0.19 of a side off the exact edge with its 4x MSAA, and 0.08 for the deferred path, which has none. The resolve
-      averages a frame's four samples, as radiance, over a pixel twice as wide. Reading them one by one at their own
-      places, as `temporal_reading` reads pixels, needs the MSAA target stored and bound: measure what that costs first.
-
 - [ ] **An amd64 crash of the GPU tests is unreproduced** (S). On 2026-10-19 the headless tests segfaulted now and
       then in parallel on the Ryzen 9950X dev host. The arm64 crash has its cause, llvmpipe at 256-bit vectors, which
       the tests now refuse ([testing.md](docs/testing.md#the-gpu-tests-must-render)); amd64 has none. When one dies,
       the JUnit record names the binary and its `ADAPTER:` line the width: loop that binary at `--test-threads 4`
       under `gdb -batch -ex run -ex "thread apply all bt"` and record the stack here.
 
-- [ ] **A model run that hangs cannot be ended** (S, ★). A run in flight for over 20 s shows in `/healthz`, its
-      boxes are dropped and a start in the app gives up after 10 s, but the run itself goes on: nothing calls
-      `RunOptions::terminate`. Leave it until a GPU provider ships; on the CPU no hung run is on record.
-
-- [ ] **`status.rs` holds 34 fields** (S, ★). Audit 2026-11-12; `capture.rs` is split since 2026-11-16 (the camera
-      half and `capture/logic.rs`). Split `crates/observant/src/status.rs` when the next feature adds a field. Guard: the
-      tests move unchanged, and the file names in the `cargo mutants` commands of `docs/testing.md` change in the same
-      commit.
+- [ ] **Ending a run is not proven on a GPU** (S, ★). `RunStopper` ends a run between two operators, proven on the
+      CPU provider. DirectML and MIGraphX may join the whole model into one operator; a stop then waits for its end.
+      Done when `stopped_run.rs`'s real-model test has run on `directml` and on an AMD or NVIDIA package, with the
+      time from stop to end noted in `docs/observant.md`.
 
 - [b] **RVV `MatMulNBits` segfaults on a 4-bit model in the chain's ORT 1.31.0** (M, ★★). Crash:
       `kataglyphis_text --test contract`, `signal: 11, SIGSEGV`, run 41463196239 and locally on

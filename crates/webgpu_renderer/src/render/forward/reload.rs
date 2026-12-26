@@ -3,9 +3,12 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::cloud_pass::CloudPipelines;
+use super::debug_lines::LinePipelines;
 use super::deferred::DeferredResources;
 use super::fog::FogPipeline;
 use super::main_pass::{self, ForwardPipelineSet};
+use super::outline::OutlinePipelines;
+use super::wireframe::WirePipelines;
 use super::{shadow, sky, ForwardRenderer};
 use crate::context::GpuContext;
 use crate::render::bloom::BloomPipelines;
@@ -14,6 +17,7 @@ use crate::render::histogram::HistogramPipelines;
 use crate::render::ssao::SsaoPipelines;
 use crate::render::temporal::TemporalPipelines;
 use crate::render::tonemap::{TonemapPass, TonemapShaders};
+use crate::render::traced_occlusion::{OcclusionPasses, OcclusionSources};
 use crate::render::tracer::modes::{TracedPasses, TracedSources};
 
 /// The WGSL a shader reload rebuilds every pass of the frame from.
@@ -29,6 +33,9 @@ pub struct ShaderSources<'a> {
     pub trace_resolve: &'a str,
     /// The path tracer's denoiser.
     pub denoise_passes: &'a str,
+    /// The deferred path's traced shadows and ambient occlusion.
+    pub occlusion_rays: &'a str,
+    pub occlusion_passes: &'a str,
     /// The tonemap with the cloud composite.
     pub tonemap: &'a str,
     pub fxaa: &'a str,
@@ -38,11 +45,13 @@ pub struct ShaderSources<'a> {
     pub motion: &'a str,
     pub histogram: &'a str,
     pub depth_resolve: &'a str,
+    pub debug_lines: &'a str,
+    pub outline: &'a str,
 }
 
 impl ShaderSources<'static> {
     /// The files under `src/shaders/`, in field order, as a hot reload watches them.
-    pub const FILES: [&'static str; 16] = [
+    pub const FILES: [&'static str; 20] = [
         "forward.wgsl",
         "sky.wgsl",
         "cloud_march.wgsl",
@@ -51,6 +60,8 @@ impl ShaderSources<'static> {
         "traced.wgsl",
         "trace_resolve.wgsl",
         "denoise_passes.wgsl",
+        "occlusion_rays.wgsl",
+        "occlusion_passes.wgsl",
         "tonemap.wgsl",
         "fxaa.wgsl",
         "bloom.wgsl",
@@ -59,11 +70,14 @@ impl ShaderSources<'static> {
         "motion.wgsl",
         "histogram.wgsl",
         "depth_resolve.wgsl",
+        "debug_lines.wgsl",
+        "outline.wgsl",
     ];
 
     /// The WGSL this crate was built with.
     pub fn shipped() -> Self {
         let traced = TracedSources::shipped();
+        let occlusion = OcclusionSources::shipped();
         Self {
             forward: include_str!("../../shaders/forward.wgsl"),
             sky: include_str!("../../shaders/sky.wgsl"),
@@ -73,6 +87,8 @@ impl ShaderSources<'static> {
             traced: traced.traced,
             trace_resolve: traced.resolve,
             denoise_passes: traced.denoise,
+            occlusion_rays: occlusion.rays,
+            occlusion_passes: occlusion.passes,
             tonemap: include_str!("../../shaders/tonemap.wgsl"),
             fxaa: include_str!("../../shaders/fxaa.wgsl"),
             bloom: include_str!("../../shaders/bloom.wgsl"),
@@ -81,14 +97,16 @@ impl ShaderSources<'static> {
             motion: include_str!("../../shaders/motion.wgsl"),
             histogram: include_str!("../../shaders/histogram.wgsl"),
             depth_resolve: include_str!("../../shaders/depth_resolve.wgsl"),
+            debug_lines: include_str!("../../shaders/debug_lines.wgsl"),
+            outline: include_str!("../../shaders/outline.wgsl"),
         }
     }
 }
 
 impl<'a> ShaderSources<'a> {
     /// The sources of [`ShaderSources::FILES`], read in that order.
-    pub fn from_files(files: &'a [String; 16]) -> Self {
-        let [forward, sky, cloud_march, cloud_noise, fog_volume, traced, trace_resolve, denoise_passes, tonemap, fxaa, bloom, ssao, taa, motion, histogram, depth_resolve] =
+    pub fn from_files(files: &'a [String; 20]) -> Self {
+        let [forward, sky, cloud_march, cloud_noise, fog_volume, traced, trace_resolve, denoise_passes, occlusion_rays, occlusion_passes, tonemap, fxaa, bloom, ssao, taa, motion, histogram, depth_resolve, debug_lines, outline] =
             files.each_ref().map(String::as_str);
         Self {
             forward,
@@ -99,6 +117,8 @@ impl<'a> ShaderSources<'a> {
             traced,
             trace_resolve,
             denoise_passes,
+            occlusion_rays,
+            occlusion_passes,
             tonemap,
             fxaa,
             bloom,
@@ -107,6 +127,8 @@ impl<'a> ShaderSources<'a> {
             motion,
             histogram,
             depth_resolve,
+            debug_lines,
+            outline,
         }
     }
 }
@@ -123,12 +145,16 @@ struct SceneReload {
     sky_shader: wgpu::ShaderModule,
     upright: ForwardPipelineSet,
     prepass: ForwardPipelineSet,
+    wires: WirePipelines,
+    lines: LinePipelines,
+    outline: OutlinePipelines,
     shadow: shadow::ShadowPipelines,
     sky: wgpu::RenderPipeline,
     deferred: DeferredResources,
     clouds: CloudPipelines,
     fog: FogPipeline,
     traced: TracedPasses,
+    occlusion: OcclusionPasses,
     traced_sky: wgpu::RenderPipeline,
 }
 
@@ -175,6 +201,7 @@ impl ForwardRenderer {
             &shader,
             &self.main.layout,
             wgpu::FrontFace::Ccw,
+            Default::default(),
         );
         let prepass = main_pass::create_prepass_pipeline_set(
             device,
@@ -182,6 +209,13 @@ impl ForwardRenderer {
             &self.main.layout,
             wgpu::FrontFace::Ccw,
         );
+        // Even before a wireframe was drawn: its pipelines are built lazily, outside any error scope.
+        let wires = WirePipelines::new(device, &shader, &self.main.layout);
+        let lines = LinePipelines::new(device, sources.debug_lines);
+        // Its first picture may have another format, for which the line alone is built again.
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let layouts = self.shadow.caster_layouts();
+        let outline = OutlinePipelines::new(device, &shader, layouts, sources.outline, format);
         let shadow = shadow::ShadowPipelines::new(
             device,
             &shader,
@@ -203,18 +237,29 @@ impl ForwardRenderer {
                 denoise: sources.denoise_passes,
             },
         );
+        let occlusion = OcclusionPasses::new(
+            device,
+            OcclusionSources {
+                rays: sources.occlusion_rays,
+                passes: sources.occlusion_passes,
+            },
+        );
         let traced_sky = sky::sky_pipeline(device, &sky_shader, &self.sky.pipeline_layout, 1);
         SceneReload {
             shader,
             sky_shader,
             upright,
             prepass,
+            wires,
+            lines,
+            outline,
             shadow,
             sky,
             deferred,
             clouds,
             fog,
             traced,
+            occlusion,
             traced_sky,
         }
     }
@@ -247,6 +292,9 @@ impl ForwardRenderer {
         // The mirrored sets are rebuilt from the new module the next frame one is drawn.
         self.main.mirrored = None;
         self.main.prepass_mirrored = None;
+        self.aids.wireframe.replace_pipelines(scene.wires);
+        self.aids.lines.replace_pipelines(scene.lines);
+        self.aids.outline.replace_pipelines(scene.outline);
         self.main.shader = scene.shader;
         self.shadow.pipelines = scene.shadow;
         // The cached bundles still hold the old shadow pipelines.
@@ -259,6 +307,7 @@ impl ForwardRenderer {
         self.cloud_pass.replace_pipelines(device, scene.clouds);
         self.fog_pass.replace_pipeline(scene.fog);
         self.replace_traced_pipelines(scene.traced, scene.traced_sky);
+        self.replace_occlusion_passes(scene.occlusion);
         self.restart_temporal();
     }
 

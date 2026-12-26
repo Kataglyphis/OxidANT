@@ -5,9 +5,10 @@ use kataglyphis_assets::animator::Animator;
 use kataglyphis_assets::skin::{joint_matrices, Winding};
 
 use super::primitive::is_mirrored;
+use super::upload::pose_scale;
 use super::ForwardRenderer;
 use crate::context::GpuContext;
-use crate::render::bounds::{instanced_bounds, normal_matrix_of};
+use crate::render::bounds::normal_matrix_of;
 use crate::render::lights::pack_punctual_lights;
 use crate::scene::{CpuLight, CpuScene};
 
@@ -115,10 +116,10 @@ impl ForwardRenderer {
         }
     }
 
-    /// Packs the scene's lights where the Model tab's root places them; whether that moved one.
+    /// Packs the scene's lights with their edited values where the Model tab's root places them; whether that changed one.
     pub(super) fn repack_lights(&mut self) -> bool {
         let root = self.placed_root;
-        let placed: Vec<CpuLight> = self
+        let mut placed: Vec<CpuLight> = self
             .animation
             .animator
             .lights()
@@ -133,6 +134,8 @@ impl ForwardRenderer {
                 ..*light
             })
             .collect();
+        let edited = &self.aids.edited;
+        edited.applied.apply_lights(&edited.editable, &mut placed);
         let (packed, count) = pack_punctual_lights(&placed);
         let moved = packed != self.lights.punctual;
         self.lights.punctual = packed;
@@ -184,10 +187,8 @@ impl ForwardRenderer {
                 .posed(prim.model, joints, &prim.morph_weights);
             // The posed box moved, so re-apply the instances on top.
             prim.pre_instance_aabb = bounds;
-            let (min, max) = instanced_bounds(bounds, &prim.placed_instances());
-            prim.aabb_min = min;
-            prim.aabb_max = max;
-            prim.world_center = (min + max) * 0.5;
+            prim.pose_scale = pose_scale(&prim.model, joints);
+            prim.span_instances();
         }
         // An animated negative scale changes the winding the shadow bundles baked in.
         if winding_flipped {
@@ -206,7 +207,7 @@ impl ForwardRenderer {
                 continue;
             };
             // The device's binding limit may have clamped the buffer below the skin's joint count.
-            let capacity = (prim.joint_buffer.size() / JOINT_MATRIX_BYTES) as usize;
+            let capacity = (prim.skinning.matrices.size() / JOINT_MATRIX_BYTES) as usize;
             let matrices: Vec<[[f32; 4]; 4]> = joints
                 .iter()
                 .take(capacity)
@@ -214,12 +215,12 @@ impl ForwardRenderer {
                 .collect();
             if !matrices.is_empty() {
                 gpu.queue
-                    .write_buffer(&prim.joint_buffer, 0, bytemuck::cast_slice(&matrices));
+                    .write_buffer(&prim.skinning.matrices, 0, bytemuck::cast_slice(&matrices));
             }
         }
     }
 
-    /// Re-blends and re-uploads the vertex buffer of every morphed primitive whose weights moved.
+    /// Re-blends and re-uploads the vertices of every morphed primitive whose weights moved.
     pub(super) fn apply_morph_targets(&mut self, gpu: &GpuContext) {
         for prim in &mut self.primitives {
             if !prim.morph_dirty || prim.base_vertices.is_empty() {
@@ -230,8 +231,7 @@ impl ForwardRenderer {
                 &prim.morph_targets,
                 &prim.morph_weights,
             );
-            gpu.queue
-                .write_buffer(&prim.vertex_buffer, 0, bytemuck::cast_slice(&blended));
+            prim.streams.write(&gpu.queue, &blended);
             prim.morph_dirty = false;
         }
     }

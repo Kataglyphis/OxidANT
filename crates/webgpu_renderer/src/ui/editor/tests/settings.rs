@@ -262,7 +262,7 @@ fn the_model_tab_steers_the_scenes_clips_and_hides_for_a_still_one() {
 #[test]
 fn frustum_culling_is_one_switch_in_the_renderer_tab_and_the_visibility_tab() {
     // Tall enough for the culling sections below POST.
-    let mut studio = Harness::new((1600.0, 1500.0), 1.0);
+    let mut studio = Harness::new((1600.0, 2800.0), 1.0);
     studio.stats.primitives = (3, 7);
     studio.editor.select(SceneObject::Renderer);
     studio.frame(Vec::new());
@@ -280,6 +280,17 @@ fn frustum_culling_is_one_switch_in_the_renderer_tab_and_the_visibility_tab() {
     let knob = switch_of(&mut studio, "Frustum culling");
     studio.frame(click(knob.x, knob.y));
     assert!(studio.settings.frustum_culling);
+}
+
+#[test]
+fn the_levels_of_detail_are_one_switch_below_the_culling_rows() {
+    let mut studio = Harness::new((1600.0, 2800.0), 1.0);
+    studio.editor.select(SceneObject::Renderer);
+    studio.frame(Vec::new());
+    assert!(!studio.settings.lod_enabled, "off by default");
+    let knob = switch_of(&mut studio, kataglyphis_render_core::lod::LABEL);
+    studio.frame(click(knob.x, knob.y));
+    assert!(studio.settings.lod_enabled);
 }
 
 #[test]

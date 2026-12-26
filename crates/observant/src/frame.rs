@@ -227,6 +227,26 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_privacy_block_is_a_twentieth_of_the_width_and_8_pixels_at_least() {
+        for (width, block) in [(64u32, 8usize), (320, 16), (640, 32), (1280, 64)] {
+            let w = width as usize;
+            let mut f = gray(width, 2 * block as u32, 0);
+            // The first block is half white, the second one white: each takes its own mean.
+            for y in 0..block {
+                f[y * w..y * w + block / 2].fill(200);
+                f[y * w + block..y * w + 2 * block].fill(200);
+            }
+            pixelate_outside(&mut f, width, 2 * block as u32, &[]);
+            for y in 0..block {
+                let row = &f[y * w..];
+                assert!(row[..block].iter().all(|&p| p == 100), "{width} wide");
+                assert!(row[block..2 * block].iter().all(|&p| p == 200));
+                assert_eq!(row[2 * block], 0);
+            }
+        }
+    }
+
     /// Which pixels of a `w`-wide plane an outline of `rect` (inclusive) and `t` pixels marks.
     fn outline_mask(w: usize, h: usize, [x1, y1, x2, y2]: [usize; 4], t: usize) -> Vec<bool> {
         (0..w * h)

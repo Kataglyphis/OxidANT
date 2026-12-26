@@ -18,6 +18,18 @@ fn use_asks_the_host_to_restart_on_that_adapter_and_the_one_in_use_has_no_button
 }
 
 #[test]
+fn a_long_adapter_name_leaves_the_docks_edge_where_it_was() {
+    let mut studio = Harness::new((1600.0, 3000.0), 1.0);
+    studio.editor.select(SceneObject::Renderer);
+    studio.device.adapters[1] = "A card".into();
+    let header = studio.text_rect("ADAPTER").expect("the section shows");
+    let viewport = studio.frame(Vec::new()).viewport;
+    studio.device.adapters[1] = "A card with a very long name ".repeat(4);
+    assert_eq!(studio.text_rect("ADAPTER"), Some(header));
+    assert_eq!(studio.frame(Vec::new()).viewport, viewport);
+}
+
+#[test]
 fn the_status_bar_hints_at_an_integrated_browser_gpu() {
     let mut studio = Harness::new((1600.0, 900.0), 1.0);
     assert!(studio.text_rect("Integrated GPU").is_none());

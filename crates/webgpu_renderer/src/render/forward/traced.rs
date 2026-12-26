@@ -7,16 +7,18 @@ use kataglyphis_render_core::denoise::PICTURES;
 use kataglyphis_render_core::path_target::frame_samples;
 
 use super::frame::FrameView;
+use super::sky_table::SkyTable;
+use super::traced_occlusion::TracedOcclusionState;
 use super::{sky, ForwardRenderer, RasterPath};
 use crate::context::GpuContext;
 use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
 use crate::render::tracer::modes::{
     accumulation_bytes, accumulation_limit, cloud_shadow_shape, plan, Accumulation,
-    AccumulationBuffer, AccumulationKey, AfterResolve, DenoiseFrame, Kernel, TraceDispatch,
-    TraceFrameUniforms, TraceLights, TraceResolve, TracedFrame, TracedPasses,
+    AccumulationBuffer, AccumulationKey, DenoiseFrame, Kernel, TraceDispatch, TraceFrameUniforms,
+    TraceLights, TraceResolve, TracedFrame, TracedPasses,
 };
-use crate::render::tracer::{RenderMode, TraceSettings, TraceStatus, Tracer};
+use crate::render::tracer::{RenderMode, TraceScene, TraceSettings, TraceStatus, Tracer};
 use crate::scene::CpuScene;
 
 /// The traced modes' GPU half, built on first use, and the path tracer's running mean.
@@ -31,11 +33,15 @@ pub(super) struct TracedState {
     /// The output an accumulation was refused for, so the refusal is logged once.
     refused: Option<(u32, u32)>,
     /// The largest accumulation the device binds, in bytes; an output past it rasters.
-    accumulation_limit: u64,
+    pub(super) accumulation_limit: u64,
     /// The kind of frame the timings last measured.
     timed_as: Option<FrameKind>,
     /// The kernel this frame recorded, whose accumulation the resolve row reads; `None` when it recorded none.
     resolve_pending: Option<Kernel>,
+    /// What the path tracer draws the sky by.
+    pub(super) sky_table: SkyTable,
+    /// The rays that find a deferred frame's sun shadows and ambient occlusion.
+    pub(super) occlusion: TracedOcclusionState,
 }
 
 impl TracedState {
@@ -63,14 +69,22 @@ pub(super) struct FrameKind {
     pub(super) fxaa: bool,
     /// The fog's volume is filled.
     pub(super) fog: bool,
+    /// The frame shows the lit picture and no debug view.
+    pub(super) lit: bool,
+    /// Rays find a share of its light.
+    pub(super) traced_shares: bool,
 }
 
 /// Whether a frame of `kind` records `pass`, with its other optional passes on.
 pub(super) fn records(pass: TimedPass, kind: FrameKind) -> bool {
+    if !kind.lit && belongs_to_light(pass) {
+        return false;
+    }
     match (kind.mode, pass) {
         (_, TimedPass::Fxaa) => kind.fxaa,
         (_, TimedPass::Temporal) => kind.temporal,
         (_, TimedPass::FogVolume) => kind.fog,
+        (_, TimedPass::TracedOcclusion) => kind.traced_shares,
         (RenderMode::Raster, TimedPass::Forward) => kind.path == RasterPath::Forward,
         (RenderMode::Raster, TimedPass::GBuffer | TimedPass::DeferredLighting) => {
             kind.path == RasterPath::Deferred
@@ -92,6 +106,22 @@ pub(super) fn records(pass: TimedPass, kind: FrameKind) -> bool {
     }
 }
 
+/// Whether only a lit picture needs `pass`.
+fn belongs_to_light(pass: TimedPass) -> bool {
+    matches!(
+        pass,
+        TimedPass::Histogram
+            | TimedPass::ExposureReduce
+            | TimedPass::Bloom
+            | TimedPass::Ssao
+            | TimedPass::CloudShadow
+            | TimedPass::Clouds
+    )
+}
+
+/// Why a traced pick rasters while a debug view is on.
+const DEBUG_VIEW_RASTERS: &str = "a debug view is drawn by the rasteriser";
+
 impl ForwardRenderer {
     /// The scene the traced modes build from, the one [`Self::upload_scene`] took; kept until the next upload.
     pub fn set_trace_source(&mut self, scene: Arc<CpuScene>) {
@@ -110,7 +140,8 @@ impl ForwardRenderer {
         &mut self.tracer
     }
 
-    /// What a frame draws: the picked traced mode once its scene is on the GPU and its accumulation fits, raster otherwise.
+    /// What a frame draws: the picked traced mode once its scene is on the GPU and its accumulation fits, raster otherwise
+    /// and under a debug view.
     pub fn drawn_mode(&self) -> RenderMode {
         if self.tracer.gpu_scene().is_some() && self.traced_fallback().is_none() {
             self.render_mode
@@ -119,10 +150,14 @@ impl ForwardRenderer {
         }
     }
 
-    /// Why a traced pick whose scene is ready rasters anyway: this output's accumulation does not fit the device.
+    /// Why a traced pick whose scene is ready rasters anyway: a debug view is on, or this output's accumulation does not
+    /// fit the device.
     pub fn traced_fallback(&self) -> Option<String> {
         if !self.render_mode.is_traced() || self.tracer.gpu_scene().is_none() {
             return None;
+        }
+        if self.debug_view.is_on() {
+            return Some(DEBUG_VIEW_RASTERS.to_owned());
         }
         accumulation_bytes(self.targets.size, 1, self.traced.accumulation_limit).err()
     }
@@ -183,6 +218,8 @@ impl ForwardRenderer {
             temporal: self.temporal_runs(),
             fxaa: self.fxaa_filters(mode.is_traced()),
             fog: self.fog_is_shadowed(),
+            lit: !self.debug_view.is_on(),
+            traced_shares: self.traced_shares().any(),
         };
         if self.traced.timed_as.replace(kind) == Some(kind) {
             return;
@@ -237,6 +274,7 @@ impl ForwardRenderer {
             ..self.trace_settings.clamped()
         };
         let (kernel, timed, dispatches, added) = self.plan_traced_frame(mode, settings, view);
+        self.follow_sky(gpu, mode, settings);
         let uniforms = self.trace_uniforms(view, settings);
         let denoise = settings.denoise.then(|| DenoiseFrame {
             view: self.traced.accumulation.view(),
@@ -330,13 +368,18 @@ impl ForwardRenderer {
                     .map_or(0, |e| e.max_prefiltered_mip() as u32),
                 self.sky_mode() as u32,
             ],
-            sky_turn: [self.sky_yaw(), self.sun_tan_radius(), 0.0, 0.0],
+            sky_turn: [
+                self.sky_yaw(),
+                self.sun_tan_radius(),
+                self.traced.sky_table.edge() as f32,
+                f32::from(u8::from(self.draws_emitters(settings))),
+            ],
             sky_ground: self.sky_ground().extend(0.0).to_array(),
             cloud_shadow_gate: [
                 f32::from(u8::from(self.cloud_shadow_gate())),
                 settings.lens_radius,
                 settings.focus_distance,
-                0.0,
+                self.mip_bias().exp2(),
             ],
             cloud_params: self.clouds.params_at(self.cloud_time_seconds),
             fog: view.fog,
@@ -344,8 +387,15 @@ impl ForwardRenderer {
         }
     }
 
+    /// Whether this frame's paths draw the scene's glowing triangles; a furnace's surfaces do not glow.
+    fn draws_emitters(&self, settings: TraceSettings) -> bool {
+        settings.sample_emitters
+            && settings.furnace.is_none()
+            && self.tracer.cpu_scene().is_some_and(TraceScene::glows)
+    }
+
     /// The raster's ambient scale for the sky's light, so a path is lit as the raster's ambient term is.
-    fn sky_light(&self) -> f32 {
+    pub(super) fn sky_light(&self) -> f32 {
         let environment = if self.environment_enabled() {
             self.ibl_intensity
         } else {
@@ -407,6 +457,11 @@ impl ForwardRenderer {
             sky_view: self.sky.sky_view(),
             fog_volume: self.fog_pass.view(),
             sky_visibility: &self.sky_visibility_grid.view,
+            sky_table: self
+                .traced
+                .sky_table
+                .view()
+                .unwrap_or(&self.sky.no_sky_view),
         };
         let frame = TracedFrame {
             kernel,
@@ -434,20 +489,23 @@ impl ForwardRenderer {
         else {
             return;
         };
-        let sky_res = &self.sky;
+        let (sky_res, lines) = (&self.sky, &self.aids.lines);
         // The C++ ray-traced mode shows the sky pass where its rays miss; the path tracer keeps its own sky, as in C++.
         let sky_pipeline = (kernel == Kernel::Ray).then(|| {
             &*traced.sky.get_or_insert_with(|| {
                 sky::sky_pipeline(&gpu.device, &sky_res.shader, &sky_res.pipeline_layout, 1)
             })
         });
-        let draw_sky = sky_pipeline.map(|pipeline| {
-            move |pass: &mut wgpu::RenderPass<'_>| sky_res.draw_with(pass, pipeline)
-        });
+        let draw_sky_and_lines = |pass: &mut wgpu::RenderPass<'_>| {
+            if let Some(pipeline) = sky_pipeline {
+                sky_res.draw_with(pass, pipeline);
+            }
+            lines.draw(pass, 1);
+        };
         let resolve = TraceResolve {
             hdr_view: self.targets.view(Resource::HdrColor),
             depth_view: self.targets.view(Resource::Depth),
-            after_resolve: draw_sky.as_ref().map(|draw| draw as AfterResolve<'_>),
+            after_resolve: &draw_sky_and_lines,
         };
         let timed = match kernel {
             Kernel::Ray => TimedPass::RayTrace,
@@ -458,6 +516,10 @@ impl ForwardRenderer {
 
     /// Logs once per output size that a traced pick rasters because its accumulation does not fit.
     fn log_traced_fallback(&mut self) {
+        // A debug view is the user's own pick, which the editor explains.
+        if self.debug_view.is_on() {
+            return;
+        }
         let Some(why) = self.traced_fallback() else {
             return;
         };
@@ -468,7 +530,7 @@ impl ForwardRenderer {
     }
 
     /// Moves the traced scene's animated instances to the poses the raster draws and re-poses its skins and morphs.
-    fn sync_animated_instances(&mut self, gpu: &GpuContext) {
+    pub(super) fn sync_animated_instances(&mut self, gpu: &GpuContext) {
         if !self.has_animations() {
             return;
         }

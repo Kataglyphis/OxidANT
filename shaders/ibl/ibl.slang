@@ -1,6 +1,7 @@
 import aces;
 import constants;
 import fullscreen;
+import sky_table;
 import sky_view;
 import sun_mask;
 
@@ -38,23 +39,6 @@ FullscreenVsOut vs_fullscreen(uint vid : SV_VertexID)
 FullscreenVsOut vs_vulkan_fullscreen(uint vid : SV_VulkanVertexID)
 {
     return fullscreen_vs(vid);
-}
-
-float3 cube_direction(uint face, float2 uv)
-{
-    float a = 2.0 * uv.x - 1.0;
-    float b = 1.0 - 2.0 * uv.y;
-    float3 dir;
-    switch (face)
-    {
-        case 0u: dir = float3(1.0, b, -a); break;
-        case 1u: dir = float3(-1.0, b, a); break;
-        case 2u: dir = float3(a, 1.0, -b); break;
-        case 3u: dir = float3(a, -1.0, b); break;
-        case 4u: dir = float3(a, b, 1.0); break;
-        default: dir = float3(-a, b, -1.0); break;
-    }
-    return normalize(dir);
 }
 
 float2 equirect_uv(float3 dir)

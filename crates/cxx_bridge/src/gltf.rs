@@ -2,21 +2,28 @@
 
 use std::sync::Arc;
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec3, Vec3A};
+use kataglyphis_assets::bounds::instanced_bounds;
+use kataglyphis_assets::bvh::Aabb;
+use kataglyphis_assets::emitter_table::MeshEmitters;
 use kataglyphis_assets::flat::{
     load_flat, FlatCamera, FlatLight, FlatMaterial, FlatModel, FlatRange, FlatTexture, FlatVertex,
 };
 use kataglyphis_assets::levels::{BlockSupport, ChainFormat};
+use kataglyphis_assets::mesh_levels::FlatLevel;
 use kataglyphis_assets::obj::{is_obj_path, load_obj_flat};
+use kataglyphis_assets::pick::{FlatPicker, Picked};
 use kataglyphis_assets::rig::{self, RigAnimator};
 use kataglyphis_assets::scene::{AlphaMode, AstcBlock, CompressedFormat, CpuSampler, CpuWrap};
 use kataglyphis_assets::scene_meta::file_credit;
 use kataglyphis_assets::sky_visibility::{
     self, SkyVisibilityJob, SkyVisibilityPlace, SkyVisibilityQuality, PARTS,
 };
-use kataglyphis_assets::LoadOptions;
+use kataglyphis_assets::{glowing, trace_bvh, LoadOptions};
 use kataglyphis_render_core::framing::{frame_for_cpp, CppPose, FramingSource, SceneCamera};
 use kataglyphis_render_core::load_notice::{self, LoadStage};
+use kataglyphis_render_core::ray::Ray;
+use kataglyphis_render_core::scene_tools::PickedPart;
 use kataglyphis_render_core::shader_limits::{ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE};
 
 use crate::{guarded, nothing};
@@ -44,6 +51,10 @@ pub mod ffi {
         roughness: f32,
         /// What a dielectric reflects: rgb head on, a at grazing angles.
         dielectric: [f32; 4],
+        /// surface_lighting.slang's `material_layers` rows: clearcoat, its roughness, anisotropy, its rotation.
+        lobes: [f32; 4],
+        /// Then the sheen's linear colour and its roughness.
+        sheen: [f32; 4],
         alpha_cutoff: f32,
         normal_scale: f32,
         base_uv_row0: [f32; 3],
@@ -129,6 +140,23 @@ pub mod ffi {
         first_instance: usize,
         /// How often it is drawn; 0 for once, its vertices in world space.
         instance_count: usize,
+        /// Its finest of `GltfModel::levels`; the coarser ones follow.
+        first_level: usize,
+        /// 0 without `GltfLoadOptions::level_chains` and for what a clip moves.
+        level_count: usize,
+    }
+
+    /// One level of detail of a mesh range: its slices of `GltfModel`'s `level_` arrays.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct GltfMeshLevel {
+        vertex_base: usize,
+        vertex_count: usize,
+        index_start: usize,
+        index_count: usize,
+        tri_start: usize,
+        tri_count: usize,
+        /// How far it strays from the full mesh, in the units of the range's vertices; `lod::pick_level` compares it.
+        error: f32,
     }
 
     /// One place of a shared mesh: the top three rows of its world transform, row by row, as `VkTransformMatrixKHR`
@@ -163,7 +191,7 @@ pub mod ffi {
     }
 
     /// The vertices' world-space box; `valid` false for a model without vertices.
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
     struct GltfBounds {
         valid: bool,
         min: [f32; 3],
@@ -275,6 +303,13 @@ pub mod ffi {
         mesh_ranges: Vec<GltfMeshRange>,
         /// Empty without `GltfLoadOptions::share_meshes`.
         instances: Vec<GltfInstance>,
+        /// The ranges' levels of detail, and their geometry; empty without `GltfLoadOptions::level_chains`.
+        levels: Vec<GltfMeshLevel>,
+        level_vertices: Vec<GltfVertex>,
+        /// Counted from the level's own first vertex.
+        level_indices: Vec<u32>,
+        /// One per triangle, as `material_index`.
+        level_material_index: Vec<u32>,
         /// Every punctual light but the Sun.
         lights: Vec<GltfLight>,
         /// The first directional light, which the engine adopts as its Sun: direction and colour, not the glTF lux.
@@ -296,6 +331,37 @@ pub mod ffi {
         animator: Box<SceneAnimator>,
         /// What hides the sky from places in the scene.
         occluders: Box<SkyOccluders>,
+        /// Hierarchies over the ranges that stand still and over those a clip moves, the latter at the file's pose; both
+        /// empty without `GltfLoadOptions::trace_bvh`.
+        still_mesh: Box<TraceMesh>,
+        moving_mesh: Box<TraceMesh>,
+        /// What a click on the picture meets.
+        picker: Box<ScenePicker>,
+        /// `emitters.slang`'s cells of the glowing triangles, four words each: a head for each range that glows, then
+        /// its triangles, counted from the range's first.
+        emitter_cells: Vec<u32>,
+        /// One per range.
+        range_emitters: Vec<RangeEmitters>,
+    }
+
+    /// What a mesh range sends out in its own space, and where its head lies in `GltfModel::emitter_cells`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct RangeEmitters {
+        head: u32,
+        /// 0 for a range without cells.
+        light: f32,
+    }
+
+    /// What a ray met first, if it `hit` anything.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    struct Pick {
+        hit: bool,
+        /// An index into `GltfModel::mesh_ranges`.
+        part: u32,
+        /// Which of the range's instances, 0 without any.
+        instance: u32,
+        /// Where the handles that move the model sit, in its own space.
+        pivot: [f32; 3],
     }
 
     /// What a bake of the sky visibility has come to.
@@ -331,6 +397,11 @@ pub mod ffi {
         /// Stores a still mesh that several nodes or `EXT_mesh_gpu_instancing` place once, with its places in
         /// `GltfModel::instances`; false bakes every copy into the vertices.
         share_meshes: bool,
+        /// Builds what a compute pass traces on a device without ray tracing. It needs every copy baked, so
+        /// `share_meshes` does nothing beside it.
+        trace_bvh: bool,
+        /// Builds the levels of detail of every mesh that stands still, which takes seconds for a million triangles.
+        level_chains: bool,
     }
 
     /// `LoadStage`, where a load is.
@@ -373,6 +444,39 @@ pub mod ffi {
         /// all zero before the grid is baked.
         fn grid_rows(self: &SkyVisibilityBake, root: &[f32; 16]) -> [f32; 16];
 
+        type TraceMesh;
+
+        /// `bvh_walk.slang`'s nodes, 32 bytes each and the root first; empty for a mesh without triangles.
+        fn node_bytes(self: &TraceMesh) -> &[u8];
+        /// The triangles in leaf order, `kataglyphis_assets::trace_bvh::TraceTriangle`'s 48 bytes each.
+        fn triangle_bytes(self: &TraceMesh) -> &[u8];
+        /// The model's mesh range that the triangles' range 0 is.
+        fn first_range(self: &TraceMesh) -> usize;
+        /// The box of every triangle where they are now; `valid` false without one.
+        fn traced_bounds(self: &TraceMesh) -> GltfBounds;
+        /// A copy to move on its own.
+        fn another_mesh(self: &TraceMesh) -> Box<TraceMesh>;
+        /// Moves the triangles to `animator`'s pose and refits the nodes; without a pose yet, nothing.
+        fn follow_pose(self: &mut TraceMesh, animator: &SceneAnimator);
+
+        type ScenePicker;
+
+        /// The nearest surface a ray meets in the model that the column-major `root` places and `animator` posed.
+        fn pick(
+            self: &ScenePicker,
+            origin: &[f32; 3],
+            toward: &[f32; 3],
+            root: &[f32; 16],
+            animator: &SceneAnimator,
+        ) -> Pick;
+        /// The eight corners in the world of the box around what `pick` met, x turning fastest; empty without a hit.
+        fn box_corners(
+            self: &ScenePicker,
+            pick: &Pick,
+            root: &[f32; 16],
+            animator: &SceneAnimator,
+        ) -> Vec<f32>;
+
         /// Parses the .gltf, .glb or .obj at the UTF-8 `path` with OxidANT's loaders, flattened for the engine.
         fn load_gltf_flat(path: &[u8]) -> GltfModel;
         /// `load_gltf_flat` with `options`, which the engine reads once at its start; the loader reads no environment.
@@ -398,14 +502,14 @@ pub mod ffi {
 /// Never unwinds into C++: an error or a panic becomes `ok == false` with the reason.
 pub fn load_gltf_flat(path: &[u8]) -> ffi::GltfModel {
     guarded(
-        || model(load(path, &LoadOptions::default())),
+        || model(load(path, &LoadOptions::default()), false),
         loader_panicked,
     )
 }
 
 pub fn load_gltf_flat_with(path: &[u8], options: &ffi::GltfLoadOptions) -> ffi::GltfModel {
     guarded(
-        || model(load(path, &load_options(options))),
+        || model(load(path, &load_options(options)), options.trace_bvh),
         loader_panicked,
     )
 }
@@ -499,7 +603,8 @@ fn load_options(options: &ffi::GltfLoadOptions) -> LoadOptions {
             astc: blocks.astc,
             max_side: blocks.max_side,
         },
-        share_meshes: options.share_meshes,
+        share_meshes: options.share_meshes && !options.trace_bvh,
+        level_chains: options.level_chains,
     }
 }
 
@@ -513,9 +618,19 @@ fn load(path: &[u8], options: &LoadOptions) -> Result<FlatModel, String> {
     loaded.map_err(|err| format!("{err:#}"))
 }
 
-fn model(loaded: Result<FlatModel, String>) -> ffi::GltfModel {
+fn model(loaded: Result<FlatModel, String>, trace_bvh: bool) -> ffi::GltfModel {
     match loaded {
-        Ok(model) => to_ffi(model, true, String::new()),
+        Ok(model) => {
+            let traced = if trace_bvh {
+                [
+                    trace_bvh::TraceMesh::still(&model),
+                    trace_bvh::TraceMesh::moving(&model),
+                ]
+            } else {
+                Default::default()
+            };
+            to_ffi(model, traced, true, String::new())
+        }
         Err(error) => failed(error),
     }
 }
@@ -525,7 +640,69 @@ fn loader_panicked(reason: String) -> ffi::GltfModel {
 }
 
 fn failed(error: String) -> ffi::GltfModel {
-    to_ffi(FlatModel::default(), false, error)
+    to_ffi(FlatModel::default(), Default::default(), false, error)
+}
+
+/// A parsed model's triangles for clicks, which every upload of it shares.
+#[derive(Debug, PartialEq)]
+pub struct ScenePicker(FlatPicker);
+
+impl ScenePicker {
+    pub fn pick(
+        &self,
+        origin: &[f32; 3],
+        toward: &[f32; 3],
+        root: &[f32; 16],
+        animator: &SceneAnimator,
+    ) -> ffi::Pick {
+        guarded(
+            || {
+                let ray = Ray {
+                    origin: (*origin).into(),
+                    toward: (*toward).into(),
+                };
+                let root = Mat4::from_cols_array(root);
+                let picked = self.0.nearest(&ray, root, &animator.0);
+                let pick = picked.and_then(|picked| {
+                    let corners = self.0.corners(picked, root, &animator.0)?;
+                    Some(ffi::Pick {
+                        hit: true,
+                        part: picked.part as u32,
+                        instance: picked.instance as u32,
+                        pivot: PickedPart::pivot_of(&corners, root).into(),
+                    })
+                });
+                pick.unwrap_or_default()
+            },
+            nothing,
+        )
+    }
+
+    pub fn box_corners(
+        &self,
+        pick: &ffi::Pick,
+        root: &[f32; 16],
+        animator: &SceneAnimator,
+    ) -> Vec<f32> {
+        guarded(
+            || {
+                let picked = Picked {
+                    part: pick.part as usize,
+                    instance: pick.instance as usize,
+                    distance: 0.0,
+                };
+                let root = Mat4::from_cols_array(root);
+                let corners = pick
+                    .hit
+                    .then(|| self.0.corners(picked, root, &animator.0))
+                    .flatten();
+                corners.map_or_else(Vec::new, |corners| {
+                    corners.iter().flat_map(Vec3::to_array).collect()
+                })
+            },
+            nothing,
+        )
+    }
 }
 
 /// What hides the sky in a parsed model, which every upload of it may bake.
@@ -605,10 +782,61 @@ impl SkyVisibilityBake {
     }
 }
 
+/// Some of a model's triangles as a compute pass traces them, held by the C++ model where a clip moves them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TraceMesh(trace_bvh::TraceMesh);
+
+impl TraceMesh {
+    pub fn node_bytes(&self) -> &[u8] {
+        guarded(|| bytemuck::cast_slice(self.0.nodes()), nothing)
+    }
+
+    pub fn triangle_bytes(&self) -> &[u8] {
+        guarded(|| bytemuck::cast_slice(self.0.triangles()), nothing)
+    }
+
+    pub fn first_range(&self) -> usize {
+        guarded(|| self.0.first_range(), nothing)
+    }
+
+    pub fn traced_bounds(&self) -> ffi::GltfBounds {
+        guarded(
+            || {
+                let found = self.0.bounds();
+                let bounds = found.unwrap_or(Aabb {
+                    min: Vec3A::ZERO,
+                    max: Vec3A::ZERO,
+                });
+                ffi::GltfBounds {
+                    valid: found.is_some(),
+                    min: bounds.min.to_array(),
+                    max: bounds.max.to_array(),
+                }
+            },
+            nothing,
+        )
+    }
+
+    pub fn another_mesh(&self) -> Box<TraceMesh> {
+        guarded(|| Box::new(self.clone()), nothing)
+    }
+
+    pub fn follow_pose(&mut self, animator: &SceneAnimator) {
+        guarded(|| self.0.pose(&animator.0), nothing);
+    }
+}
+
 // Each map keeps its element's size, so collect reuses the allocation instead of copying the arrays again.
-fn to_ffi(model: FlatModel, ok: bool, error: String) -> ffi::GltfModel {
+fn to_ffi(
+    model: FlatModel,
+    [still, moving]: [trace_bvh::TraceMesh; 2],
+    ok: bool,
+    error: String,
+) -> ffi::GltfModel {
     let bounds = bounds(&model);
     let occluders = sky_visibility::SkyOccluders::of_flat(&model);
+    let picker = FlatPicker::new(&model);
+    let emitters = glowing::of_flat(&model);
     ffi::GltfModel {
         ok,
         error,
@@ -619,6 +847,10 @@ fn to_ffi(model: FlatModel, ok: bool, error: String) -> ffi::GltfModel {
         textures: model.textures.into_iter().map(texture).collect(),
         mesh_ranges: model.ranges.into_iter().map(range).collect(),
         instances: model.instances.iter().map(instance).collect(),
+        levels: model.levels.levels.into_iter().map(level).collect(),
+        level_vertices: model.levels.vertices.into_iter().map(vertex).collect(),
+        level_indices: model.levels.indices,
+        level_material_index: model.levels.material_index,
         lights: model.lights.into_iter().map(light).collect(),
         has_sun: model.sun.is_some(),
         sun: model.sun.map_or_else(no_light, light),
@@ -635,6 +867,18 @@ fn to_ffi(model: FlatModel, ok: bool, error: String) -> ffi::GltfModel {
         rig_deltas: model.rig.deltas.into_iter().map(rig_delta).collect(),
         animator: Box::new(SceneAnimator(model.rig.animator)),
         occluders: Box::new(SkyOccluders(Arc::new(occluders))),
+        still_mesh: Box::new(TraceMesh(still)),
+        moving_mesh: Box::new(TraceMesh(moving)),
+        picker: Box::new(ScenePicker(picker)),
+        emitter_cells: emitters.cells.iter().flat_map(|c| c.words()).collect(),
+        range_emitters: emitters.meshes.into_iter().map(range_emitters).collect(),
+    }
+}
+
+fn range_emitters(mesh: MeshEmitters) -> ffi::RangeEmitters {
+    ffi::RangeEmitters {
+        head: mesh.head,
+        light: mesh.light,
     }
 }
 
@@ -657,18 +901,30 @@ fn camera(c: FlatCamera) -> ffi::GltfCamera {
     }
 }
 
+/// The most vertices a load moves to their places to find a model's box; the ranges past it place their own box.
+const MAX_PLACED_VERTICES: usize = 1 << 26;
+
 /// The box of every vertex wherever it is drawn, so a shared mesh frames the camera as its copies do.
 fn bounds(model: &FlatModel) -> ffi::GltfBounds {
-    let (mut min, mut max) = (Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY));
-    let mut add = |p: Vec3| (min, max) = (min.min(p), max.max(p));
+    const NOWHERE: (Vec3, Vec3) = (Vec3::INFINITY, Vec3::NEG_INFINITY);
+    let holding = |(min, max): (Vec3, Vec3), p: Vec3| (min.min(p), max.max(p));
+    let mut left = MAX_PLACED_VERTICES;
+    let (mut min, mut max) = NOWHERE;
     for range in &model.ranges {
         let places = &model.instances[range.first_instance..][..range.instance_count];
-        for v in &model.vertices[range.vertex_base..][..range.vertex_count] {
-            let p = Vec3::from(v.position);
-            if places.is_empty() {
-                add(p);
-            }
-            places.iter().for_each(|at| add(at.transform_point3(p)));
+        let vertices = &model.vertices[range.vertex_base..][..range.vertex_count];
+        let points = vertices.iter().map(|v| Vec3::from(v.position));
+        let placed = vertices.len().saturating_mul(places.len());
+        if places.is_empty() {
+            (min, max) = points.fold((min, max), holding);
+        } else if placed <= left {
+            left -= placed;
+            (min, max) = points
+                .flat_map(|p| places.iter().map(move |at| at.transform_point3(p)))
+                .fold((min, max), holding);
+        } else if !vertices.is_empty() {
+            let (low, high) = instanced_bounds(points.fold(NOWHERE, holding), places);
+            (min, max) = (min.min(low), max.max(high));
         }
     }
     ffi::GltfBounds {
@@ -811,6 +1067,8 @@ fn material(m: FlatMaterial) -> ffi::GltfMaterial {
         metallic: m.metallic,
         roughness: m.roughness,
         dielectric: m.dielectric,
+        lobes: m.lobes,
+        sheen: m.sheen,
         alpha_cutoff: m.alpha_cutoff,
         normal_scale: m.normal_scale,
         base_uv_row0: m.base_uv[0],
@@ -909,6 +1167,20 @@ fn range(r: FlatRange) -> ffi::GltfMeshRange {
         alpha_blended: r.alpha_blended,
         first_instance: r.first_instance,
         instance_count: r.instance_count,
+        first_level: r.first_level,
+        level_count: r.level_count,
+    }
+}
+
+fn level(l: FlatLevel) -> ffi::GltfMeshLevel {
+    ffi::GltfMeshLevel {
+        vertex_base: l.vertex_base,
+        vertex_count: l.vertex_count,
+        index_start: l.index_start,
+        index_count: l.index_count,
+        tri_start: l.tri_start,
+        tri_count: l.tri_count,
+        error: l.error,
     }
 }
 
@@ -1136,6 +1408,22 @@ mod tests {
         );
         assert_eq!(material.uv1_slot_mask, 0b1_0000, "occlusion is bit 4");
         assert_eq!(model.materials.last().unwrap().occlusion_texture, -1);
+    }
+
+    #[test]
+    fn a_materials_layers_cross_in_the_shaders_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let extra = r#","extensionsUsed":["KHR_materials_clearcoat","KHR_materials_sheen","KHR_materials_anisotropy"],"materials":[{"extensions":{
+            "KHR_materials_clearcoat":{"clearcoatFactor":0.75,"clearcoatRoughnessFactor":0.25},
+            "KHR_materials_sheen":{"sheenColorFactor":[0.25,0.5,1],"sheenRoughnessFactor":0.375},
+            "KHR_materials_anisotropy":{"anisotropyStrength":0.5,"anisotropyRotation":1.5}}}]"#;
+        let model = load_gltf_flat(&triangle(dir.path(), "", "", extra));
+        assert!(model.ok, "{}", model.error);
+        assert_eq!(model.materials[0].lobes, [0.75, 0.25, 0.5, 1.5]);
+        assert_eq!(model.materials[0].sheen, [0.25, 0.5, 1.0, 0.375]);
+        let plain = load_gltf_flat(&asset("cube_basisu.gltf"));
+        let rows = [plain.materials[0].lobes, plain.materials[0].sheen];
+        assert_eq!(rows, [[0.0; 4]; 2], "no extension, no layers");
     }
 
     #[test]
@@ -1455,6 +1743,145 @@ mod tests {
     }
 
     #[test]
+    fn the_levels_of_detail_cross_beside_the_full_mesh_when_asked_for() {
+        use std::fmt::Write as _;
+        const SIDE: u32 = 6;
+        let mut obj = String::new();
+        for i in 0..(SIDE + 1) * (SIDE + 1) {
+            let (x, y) = (i % (SIDE + 1), i / (SIDE + 1));
+            writeln!(obj, "v {x} {y} {}", (x * y % 3) as f32 * 0.1).unwrap();
+        }
+        for cell in 0..SIDE * SIDE {
+            let i = cell / SIDE * (SIDE + 1) + cell % SIDE + 1;
+            let above = i + SIDE + 1;
+            writeln!(obj, "f {i} {} {}", i + 1, above + 1).unwrap();
+            writeln!(obj, "f {i} {} {above}", above + 1).unwrap();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sheet.obj");
+        std::fs::write(&path, obj).unwrap();
+        let options = ffi::GltfLoadOptions {
+            level_chains: true,
+            ..ffi::GltfLoadOptions::default()
+        };
+        let plain = load_gltf_flat(&bytes(&path));
+        assert!(plain.ok && plain.levels.is_empty(), "{}", plain.error);
+        let model = load_gltf_flat_with(&bytes(&path), &options);
+        assert!(model.ok, "{}", model.error);
+        assert_eq!(model.vertices, plain.vertices);
+        assert_eq!(model.indices, plain.indices);
+        let range = &model.mesh_ranges[0];
+        assert_eq!(
+            (range.first_level, range.level_count),
+            (0, model.levels.len())
+        );
+        let coarsest = model.levels.last().expect("levels");
+        assert!(coarsest.tri_count < range.tri_count / 4 && coarsest.error > 0.0);
+        assert_eq!(
+            coarsest.vertex_base + coarsest.vertex_count,
+            model.level_vertices.len()
+        );
+        assert_eq!(
+            coarsest.index_start + coarsest.index_count,
+            model.level_indices.len()
+        );
+        assert_eq!(
+            coarsest.tri_start + coarsest.tri_count,
+            model.level_material_index.len()
+        );
+    }
+
+    /// The strength extension's cube sends light from all of its triangles, the plain one from none.
+    #[test]
+    fn a_glowing_range_brings_the_cells_its_triangles_are_drawn_by() {
+        let model = load_gltf_flat(&asset("cube_emissive_strength.gltf"));
+        assert!(model.ok, "{}", model.error);
+        let [range] = model.range_emitters[..] else {
+            panic!("{:?}", model.range_emitters)
+        };
+        assert!(range.head == 0 && range.light > 0.0, "{range:?}");
+        let cells: Vec<&[u32]> = model.emitter_cells.chunks(4).collect();
+        let count = model.mesh_ranges[0].tri_count;
+        assert_eq!((cells.len(), cells[0][3] as usize), (count + 1, count));
+        let items: Vec<u32> = cells[1..].iter().map(|cell| cell[3]).collect();
+        assert_eq!(items, (0..count as u32).collect::<Vec<_>>());
+
+        let dark = load_gltf_flat(&asset("cube.gltf"));
+        assert!(dark.emitter_cells.is_empty());
+        assert_eq!(dark.range_emitters, [ffi::RangeEmitters::default()]);
+    }
+
+    /// What a compute pass traces crosses only when asked for, every copy baked, and follows the animator's pose.
+    #[test]
+    fn a_parse_for_a_compute_pass_brings_its_trace_meshes() {
+        let path = asset("moving_parts.gltf");
+        let plain = load_gltf_flat(&path);
+        assert!(plain.still_mesh.node_bytes().is_empty());
+        assert!(!plain.moving_mesh.traced_bounds().valid);
+
+        let options = ffi::GltfLoadOptions {
+            trace_bvh: true,
+            share_meshes: true,
+            ..ffi::GltfLoadOptions::default()
+        };
+        let mut model = load_gltf_flat_with(&path, &options);
+        assert!(model.instances.is_empty(), "every copy is baked");
+        let triangles = |ranges: &[ffi::GltfMeshRange]| {
+            ranges.iter().map(|range| range.tri_count).sum::<usize>()
+        };
+        let (still, moving) = (&model.still_mesh, &model.moving_mesh);
+        assert_eq!((still.first_range(), moving.first_range()), (0, 2));
+        assert_eq!(
+            still.triangle_bytes().len(),
+            48 * triangles(&model.mesh_ranges[..2])
+        );
+        assert_eq!(
+            moving.triangle_bytes().len(),
+            48 * triangles(&model.mesh_ranges[2..])
+        );
+        assert_eq!(moving.node_bytes().len() % 32, 0);
+
+        let mut mesh = model.moving_mesh.another_mesh();
+        mesh.follow_pose(&model.animator);
+        assert_eq!(mesh, model.moving_mesh, "not posed yet");
+        assert!(model.animator.pose(0, 1.0).parts);
+        mesh.follow_pose(&model.animator);
+        let (moved, first) = (mesh.traced_bounds(), model.moving_mesh.traced_bounds());
+        assert!(moved.valid && first.valid);
+        assert_ne!((moved.min, moved.max), (first.min, first.max));
+    }
+
+    /// Its corners moved one by one would take a forest's load seconds, so past the limit only its box is.
+    #[test]
+    fn a_mesh_with_very_many_places_is_bounded_by_its_box_at_each() {
+        // A diamond: turned by 45 degrees it is a square of half the diagonal, and its box a wider diamond.
+        let corners = [Vec3::X, Vec3::Y, Vec3::NEG_X, Vec3::NEG_Y];
+        let vertex = |i: usize| FlatVertex {
+            position: corners[i % 4].to_array(),
+            ..FlatVertex::default()
+        };
+        let turned = Mat4::from_rotation_z(std::f32::consts::FRAC_PI_4);
+        let of = |vertices: usize, places: usize| {
+            bounds(&FlatModel {
+                vertices: (0..vertices).map(vertex).collect(),
+                instances: vec![turned; places],
+                ranges: vec![FlatRange {
+                    vertex_count: vertices,
+                    instance_count: places,
+                    ..FlatRange::default()
+                }],
+                ..FlatModel::default()
+            })
+        };
+        let few = of(4, 16);
+        assert!((few.max[0] - 0.5_f32.sqrt()).abs() < 1e-6, "{few:?}");
+        let many = of(1 << 14, MAX_PLACED_VERTICES / (1 << 14) + 1);
+        assert!(many.valid);
+        assert!((many.max[0] - 2.0_f32.sqrt()).abs() < 1e-6, "{many:?}");
+        assert!((many.min[1] + 2.0_f32.sqrt()).abs() < 1e-6, "{many:?}");
+    }
+
+    #[test]
     fn a_missing_file_is_an_error_not_a_panic() {
         let model = load_gltf_flat(b"/no/such/model.glb");
         assert!(!model.ok);
@@ -1650,5 +2077,38 @@ mod tests {
         let nothing = load_gltf_flat(b"missing.gltf");
         let nothing = nothing.occluders.bake_sky_visibility().poll();
         assert!(nothing.texels.is_empty());
+    }
+
+    #[test]
+    fn a_click_on_a_parsed_model_names_its_range_and_box() {
+        let model = load_gltf_flat(&asset("cube_on_plane.gltf"));
+        let mut root = Mat4::from_translation(Vec3::new(0.0, 5.0, 0.0)).to_cols_array();
+        let (above, down) = ([0.0, 50.0, 0.0], [0.0, -1.0, 0.0]);
+        let pick = model.picker.pick(&above, &down, &root, &model.animator);
+        assert!(pick.hit);
+        assert!((pick.part as usize) < model.mesh_ranges.len());
+        let corners = model.picker.box_corners(&pick, &root, &model.animator);
+        assert_eq!(corners.len(), 24);
+        assert!(
+            corners[0] <= 0.0 && corners[21] >= 0.0,
+            "it is under the ray"
+        );
+        let middle = 0.5 * (corners[1] + corners[22]) - 5.0;
+        assert!(
+            (pick.pivot[1] - middle).abs() < 1e-4,
+            "in the model's space"
+        );
+        let missed = model
+            .picker
+            .pick(&above, &[0.0, 1.0, 0.0], &root, &model.animator);
+        assert_eq!(missed, ffi::Pick::default());
+        let none = model.picker.box_corners(&missed, &root, &model.animator);
+        assert!(none.is_empty());
+        root[0] = f32::NAN;
+        let pick = model.picker.pick(&above, &down, &root, &model.animator);
+        assert!(
+            !pick.hit,
+            "a model that is nowhere is not under the pointer"
+        );
     }
 }

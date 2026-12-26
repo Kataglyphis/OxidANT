@@ -312,13 +312,10 @@ impl TraceScene {
             .truncate()
             .truncate();
         let alpha = mix(&|k| corners[k].color).w * material.base_color[3];
-        let texel = sample_nearest(
-            &self.srgb,
-            material,
-            0,
-            material.slot_uv(0, uv0.to_array(), uv1.to_array()),
-        );
-        alpha * texel.w < material.emissive_cutoff[3]
+        let uv = material.slot_uv(0, uv0.to_array(), uv1.to_array());
+        let texel_alpha = nearest_texel(&self.srgb, material, (0, 0), uv)
+            .map_or(1.0, |texel| f32::from(texel[3]) / 255.0);
+        alpha * texel_alpha < material.emissive_cutoff[3]
     }
 
     /// Every triangle of every instance, tested in the same frames as the traversal: the reference it must match.
@@ -344,18 +341,19 @@ impl TraceScene {
     }
 }
 
-/// A slot's texel at level 0, nearest, with its wrap modes; white without a layer.
-pub fn sample_nearest(
+/// A slot's texel at a mip level, nearest, with its wrap modes; none without a layer.
+pub fn nearest_texel(
     array: &LayerArray,
     material: &GpuMaterial,
-    slot: usize,
+    (slot, level): (usize, u32),
     uv: [f32; 2],
-) -> Vec4 {
+) -> Option<[u8; 4]> {
     let layer = material.layer(slot);
     if layer == NO_LAYER {
-        return Vec4::ONE;
+        return None;
     }
-    let size = array.size as f32;
+    let side = array.size >> level;
+    let size = side as f32;
     let wrap = material.wrap(slot);
     let coord = |c: f32, mode: u32| {
         let c = match mode {
@@ -363,10 +361,11 @@ pub fn sample_nearest(
             flags::WRAP_MIRROR => 1.0 - ((c * 0.5).fract().abs() * 2.0 - 1.0).abs(),
             _ => c - c.floor(),
         };
-        ((c * size) as u32).min(array.size - 1)
+        ((c * size) as u32).min(side - 1)
     };
     let (x, y) = (coord(uv[0], wrap[0]), coord(uv[1], wrap[1]));
-    let at = ((y * array.size + x) * 4) as usize;
-    let level = &array.layers[layer as usize][0];
-    Vec4::from_array([0, 1, 2, 3].map(|c| f32::from(level[at + c]) / 255.0))
+    let texels = array.layers[layer as usize][level as usize]
+        .as_chunks::<4>()
+        .0;
+    Some(texels[(y * side + x) as usize])
 }

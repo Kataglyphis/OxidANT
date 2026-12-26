@@ -435,6 +435,40 @@ pub(super) mod tests {
         }
     }
 
+    /// A replay of cats at `(second, x, score)`, a run every 50 s at most, with the spot at x = 0 marked "not a cat".
+    fn replayed(cats: &[(f64, f32, f32)]) -> Vec<(f64, Option<f64>)> {
+        let header = serde_json::json!({
+            "observant_scenario": 1, "provenance": "made up", "width": 320, "height": 240,
+            "inference_fps": 0.02, "floor": 0.1, "ignore": [[0.0, 0.0, 0.25, 0.5]],
+        });
+        let runs = cats.iter().map(|&(t, x, score)| {
+            let cat = serde_json::json!({
+                "x1": x, "y1": 0, "x2": x + 80.0, "y2": 120, "score": score, "class": 15,
+            });
+            serde_json::json!({ "t": t, "boxes": [cat], "moving": null })
+        });
+        let lines: Vec<String> = std::iter::once(header)
+            .chain(runs)
+            .map(|line| line.to_string())
+            .collect();
+        let visits = replay(&Scenario::parse(&lines.join("\n")).unwrap()).unwrap();
+        visits.iter().map(|v| (v.arrived, v.stayed)).collect()
+    }
+
+    #[test]
+    fn a_replay_takes_the_score_from_this_build_and_the_camera_from_its_header() {
+        let cat = [(0.0, 160.0, 0.9), (4.0, 160.0, 0.9)];
+        assert_eq!(replayed(&cat), [(4.0, None)]);
+        assert!(replayed(&cat[..1]).is_empty(), "one hit is noise");
+        assert!(replayed(&cat.map(|(t, x, _)| (t, x, 0.2))).is_empty());
+        assert!(replayed(&cat.map(|(t, _, score)| (t, 0.0, score))).is_empty());
+        // At the header's rate a visit ends 250 s after its last sighting, at the default one after 60 s.
+        let mut visit = vec![cat[0], cat[1], (12.0, 160.0, 0.9), (112.0, 160.0, 0.1)];
+        assert_eq!(replayed(&visit), [(4.0, None)]);
+        visit.push((300.0, 160.0, 0.1));
+        assert_eq!(replayed(&visit), [(4.0, Some(8.0))]);
+    }
+
     #[test]
     fn failures_back_off_from_1_s_doubling_to_32() {
         let mut backoff = Backoff::default();

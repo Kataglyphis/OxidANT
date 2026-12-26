@@ -1,19 +1,25 @@
-import brdf;
+import blend_chance;
 import bvh_traverse;
 import camera_ray;
 import denoise;
 import fog;
 import fullscreen;
 import hdr_safe;
+import layered_brdf;
 import noise;
 import path_estimator;
 import path_integrator;
+import ray_cone;
 import scene_depth;
 import sun_disk;
+import surface_lighting;
 import thin_lens;
 import trace_shading;
 
 // The ray- and path-traced modes' kernels: each dispatch shades one tile into the accumulation, which trace_resolve.slang copies into the HDR target.
+
+// The depth of thin glass before the sky, so that the sky pass leaves it and the clouds lie before it.
+static const float NEXT_TO_FAR = 1e-9;
 
 // The sun over its disk and every punctual light, each shadow ray as raytrace.rchit.slang traces it; `turn` is the pixel's.
 float3 direct_light(TracedSurface s, float3 v, float2 energy, float turn)
@@ -49,26 +55,59 @@ float3 direct_light(TracedSurface s, float3 v, float2 energy, float turn)
     return lit + sun.radiance * (float(sunlit) / float(max(traced, 1u)));
 }
 
+// A hit's light towards the eye, before the fog; the sun's shadow rays turn with the pixel.
+float3 ray_traced_light(TracedSurface s, float3 v, uint2 pixel)
+{
+    if (s.unlit)
+        return s.albedo;
+    // The fit once per hit: every light and the ambient share it.
+    SurfaceLayers layers = s.layers;
+    float2 energy = layers_toward(layers, s.normal, v, s.roughness);
+    s.layers = layers;
+    float turn = (float(bayer_rank(pixel)) + 0.5) / 64.0;
+    return direct_light(s, v, energy, turn) + traced_ambient(s, v, energy) + s.emissive * coat_transmission(layers);
+}
+
+// What the sky pass draws along `dir`, for glass before it.
+float3 sky_behind_glass(Fog fog, float3 dir)
+{
+    TracerScene scene;
+    TracerFogVolume volume;
+    return fogged(volume, fog, scene.camera_sky(dir), fog.eye + dir * fog_sky_distance(fog));
+}
+
 // The C++ ray-traced mode; alpha is the hit's NDC depth for the clouds, as raytrace.rgen.slang writes it.
 float4 ray_trace_pixel(uint2 pixel)
 {
     TraceRay ray = pixel_ray(float2(pixel) + 0.5);
-    TraceHit hit = trace_closest(ray);
-    // At the far plane's depth the sky pass draws over a miss, against the traced depth.
-    if (hit.instance == TRACE_NO_HIT)
-        return float4(0.0, 0.0, 0.0, FAR_DEPTH);
-    TracedSurface s = shade_hit(ray, hit);
-    float3 color = s.albedo;
-    if (!s.unlit)
-    {
-        float3 v = -ray.direction;
-        // The fit once per hit: every light and the ambient share it.
-        float2 energy = ggx_energy(dot(s.normal, v), s.roughness);
-        float turn = (float(bayer_rank(pixel)) + 0.5) / 64.0;
-        color = direct_light(s, v, energy, turn) + traced_ambient(s, v, energy) + s.emissive;
-    }
+    ray.blends = MEETS_SEEN_BLENDS;
+    CameraRay middle = { ray.origin, ray.direction, ray.tmax };
+    RayCone cone = pixel_cone(middle, float2(pixel) + 0.5, traceFrame.cloud_shadow_gate.w);
+    Fog fog = fog_unpack(traceFrame.fog);
     TracerFogVolume volume;
-    return float4(seen_at(volume, fog_unpack(traceFrame.fog), color, s.position), ndc_depth(ray, hit));
+    float3 color = float3(0.0);
+    float left = 1.0;
+    float depth = FAR_DEPTH;
+    // Front to back through the blended surfaces, as raster lays them over each other back to front.
+    for (uint layer = 0u; layer < BLEND_LAYERS && left > 0.0; layer++)
+    {
+        TraceHit hit = trace_closest(ray);
+        if (hit.instance == TRACE_NO_HIT)
+            break;
+        TracedSurface s = shade_hit(ray, hit, cone);
+        float covered = layer + 1u < BLEND_LAYERS ? s.coverage : 1.0;
+        color += left * covered * seen_at(volume, fog, ray_traced_light(s, -ray.direction, pixel), s.position);
+        if (depth == FAR_DEPTH && covered > 0.5)
+            depth = ndc_depth(ray, hit);
+        left *= 1.0 - covered;
+        ray.tmin = behind_blend(hit.t);
+    }
+    // At the far plane's depth the sky pass draws over a miss, against the traced depth.
+    if (left == 1.0)
+        return float4(0.0, 0.0, 0.0, FAR_DEPTH);
+    if (left > 0.0)
+        color += left * sky_behind_glass(fog, ray.direction);
+    return float4(color, max(depth, NEXT_TO_FAR));
 }
 
 [shader("compute")]
@@ -86,7 +125,7 @@ void cs_ray_trace(uint3 id : SV_DispatchThreadID)
 TracedSegment camera_segment(float2 pixel)
 {
     CameraRay ray = camera_ray_through_pixel(traceFrame.inv_view_proj, pixel, float2(traceFrame.size.xy));
-    TracedSegment segment = { ray.origin, 0.0, ray.direction, ray.length };
+    TracedSegment segment = { ray.origin, 0.0, ray.direction, ray.length, pixel_cone(ray, pixel, PATH_PIXEL_SHARE), MEETS_MOST_BLENDS };
     return segment;
 }
 

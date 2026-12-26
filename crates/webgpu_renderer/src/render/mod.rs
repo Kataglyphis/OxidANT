@@ -9,6 +9,7 @@ pub mod draw_cull;
 pub mod forward;
 pub mod frame_clock;
 pub mod fxaa;
+pub mod gpu_memory;
 pub mod gpu_occlusion;
 pub mod gpu_timing;
 pub mod graph;
@@ -41,4 +42,5 @@ pub mod texture_stream;
 // Moved to kataglyphis_render_core, which the C++ engine links without wgpu.
 pub use kataglyphis_render_core::tile_grid;
 pub mod tonemap;
+pub mod traced_occlusion;
 pub mod tracer;

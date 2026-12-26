@@ -38,12 +38,14 @@ the C++ engine's OBJ reader too (`asset::obj_to_gltf`, the `obj2gltf` example).
 multiple-scattering energy compensation from a fitted spline, so a white surface
 returns all of a uniform sky at any roughness) with base color / metallic-roughness / normal / emissive / occlusion maps,
 `KHR_materials_unlit`, alpha OPAQUE/MASK/BLEND, double-sided materials,
-CPU-generated mip chains. Two raster paths, switched at run time like the C++
+CPU-generated mip chains. `KHR_materials_emissive_strength`, `_ior` and `_specular` are read. `_clearcoat`, `_sheen` and
+`_anisotropy` lie on top. These give their factors. Their textures are not read. Two raster paths, switched at run time like the C++
 engine's (`ForwardRenderer::raster_path`): forward, and deferred, whose
 single-sample G-buffer (normal + metallic, albedo + occlusion, roughness +
-emissive: 24 of WebGPU's 32 colour bytes per sample) one full-screen pass lights
+emissive, dielectric: all of WebGPU's 32 colour bytes per sample) one full-screen pass lights
 with the forward pass's own lighting module (`shaders/forward/forward_lighting.slang`);
-the sky and blended materials draw forward after it.
+the sky and blended materials draw forward after it. One with a clearcoat, sheen or
+anisotropy is drawn forward as well.
 
 **Lighting** — directional sun with the C++ engine's cascaded shadow maps
 (`render::shadow_settings`: 1 to 3 cascades fitted to slices of the view frustum by
@@ -87,14 +89,15 @@ furnace, a denoiser), over a CPU-built, binned-SAH BVH in two levels (repeated a
 instanced) that compute kernels traverse natively and in the browser, alpha-testing MASK
 materials; the scene's materials and textures as one table and two texture arrays. Built the
 first time a traced mode is picked, off the frame (the full 6 M-triangle Colosseum in about
-2 s natively); the frame rasters meanwhile. A ray-traced miss shows the sky pass (the cube
+2 s natively); the frame rasters meanwhile. The deferred path can take its sun shadows and its ambient
+occlusion from the same scene by rays (`ForwardRenderer::traced_occlusion`, off by default). A ray-traced miss shows the sky pass (the cube
 map, or the navy with it off), the clouds march to the traced depth, and the model transform,
 animated nodes and `set_instances` move the traced instances: [`docs/tracer.md`](docs/tracer.md).
 
 **Runtime** — GPU skinning, morph-target and TRS animation playback, GPU
 instancing, a model transform over the whole scene (the C++ Model tab's), frustum
 culling that can be switched off plus occlusion culling (hardware queries, or an
-opt-in compute pass), LOD simplification, a render graph that orders the passes and aliases their
+opt-in compute pass), levels of detail, a render graph that orders the passes and aliases their
 transient targets, hot shader reload
 and screenshot capture.
 
@@ -121,11 +124,14 @@ keeps the library. The inspector's C++ rows are live: the Sun's SHADOWS section,
 Model tab's transform, the skybox switch and the Sky tab's CLOUDS section (each also an
 eye in the outliner), frustum culling (also in the Render menu and the profiler's
 Visibility tab, with the C++ counts) and the raster path (also the Render menu's radios,
-named by the viewport chip while the frame rasters); a scene's start view sets the shadow
+named by the viewport chip while the frame rasters). The Model tab also edits the picked part's material and the scene's
+lights, in every mode. A scene's start view sets the shadow
 distance to twice its distance to the target, never under the C++ 60 m. The menu bar's
 switch, the Render menu and the Renderer tab pick raster, ray or path tracing, and the
-Renderer tab's PATH TRACING rows set its samples, bounces and white furnace. "Stop at" ends a reference picture. The firefly
+Renderer tab's PATH TRACING rows set its samples, bounces and white furnace. "Sample the sky" is on. "Stop at" ends a reference picture. The firefly
 clamp is off for one. "Save as .hdr" writes the view before exposure and tonemap.
+The DEBUG row shows one value of the surfaces, or a wireframe, and its switches draw boxes, light ranges, cascades and the
+culling frustum over the scene. The profiler's Memory tab shows what wgpu holds.
 
 **Performance and adapters** — the Renderer tab's QUALITY presets (Low, Medium, High,
 Ultra; Custom after an edit) set the raster path, FXAA, SSAO, bloom, the shadow maps and

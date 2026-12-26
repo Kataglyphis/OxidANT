@@ -1,11 +1,18 @@
-import brdf;
+import emitters;
 import fog;
 import kernel_vectors;
+import layered_brdf;
 import path_estimator;
 import path_integrator;
 import punctual_light;
+import surface_lighting;
+import trace_constants;
 
 // Every public path_integrator.slang function, one thread per case of vectors/path_integrator.json; both renderers' runners check it.
+
+// The lamp's height over the floor and half its side.
+static const float LAMP_HEIGHT = 3.0;
+static const float LAMP_REACH = 1.5;
 
 // A floor at y = 0 seen from above, under a sky: every hit is the case's surface, and a wall blocks lights beyond l.x 0.5.
 struct FloorScene : ITracedScene
@@ -19,16 +26,68 @@ struct FloorScene : ITracedScene
     float sun_t;
     float sun_tan;
     FogParams air;
+    uint table_edge;
+    float table_yaw;
+    // What a square lamp of two triangles over the floor sends; black for no lamp.
+    float3 lamp;
 
+    // It dims with the width of the ray that sees it, as a fine texture would change.
+    TracedSurface lamp_surface(TracedSegment ray, float t)
+    {
+        TracedSurface s = floor;
+        s.position = ray.origin + ray.direction * t;
+        s.face_normal = float3(0.0, -1.0, 0.0);
+        s.normal = -floor.normal;
+        s.emissive = lamp / (1.0 + ray.cone.width + ray.cone.spread * t);
+        return s;
+    }
+    TracedSurface emitter_surface(TracedSegment ray, EmitterPoint drawn)
+    {
+        return lamp_surface(ray, ray.tmax);
+    }
+    uint emitter_instances()
+    {
+        return any(lamp > 0.0) ? 2u : 0u;
+    }
+    // The first instance does not glow and hands every draw to the second.
+    EmitterCell emitter_instance(uint index)
+    {
+        EmitterCell o = { float(index), 1u, float(index), 0u };
+        return o;
+    }
+    EmitterCell emitter_triangle(uint index)
+    {
+        // The second triangle sends three times the first one's light.
+        EmitterCell head = { 0.0, 0u, 0.0, 2u };
+        EmitterCell first = { 0.5, 1u, 0.25, 0u };
+        EmitterCell second = { 1.0, 1u, 0.75, 1u };
+        return index == 0u ? head : (index == 1u ? first : second);
+    }
+    EmitterCorners emitter_corners(uint instance, uint triangle)
+    {
+        EmitterCorners o;
+        o.a = float3(-LAMP_REACH, LAMP_HEIGHT, -LAMP_REACH);
+        o.b = triangle == 0u ? float3(LAMP_REACH, LAMP_HEIGHT, -LAMP_REACH) : float3(LAMP_REACH, LAMP_HEIGHT, LAMP_REACH);
+        o.c = triangle == 0u ? float3(LAMP_REACH, LAMP_HEIGHT, LAMP_REACH) : float3(-LAMP_REACH, LAMP_HEIGHT, LAMP_REACH);
+        return o;
+    }
     bool closest(TracedSegment ray, out TracedSurface s)
     {
+        float up = (LAMP_HEIGHT - ray.origin.y) / ray.direction.y;
+        float3 at = ray.origin + ray.direction * up;
+        if (any(lamp > 0.0) && ray.direction.y > 0.0 && abs(at.x) < LAMP_REACH && abs(at.z) < LAMP_REACH && up <= ray.tmax)
+        {
+            s = lamp_surface(ray, up);
+            s.emitter_density = emitter_density(this, 1u, at.x > at.z ? 0u : 1u);
+            return true;
+        }
         float t = -ray.origin.y / ray.direction.y;
         bool found = ray.direction.y < 0.0 && t >= ray.tmin && t <= ray.tmax;
         s = floor;
         s.position = found ? ray.origin + ray.direction * t : float3(0.0);
         return found;
     }
-    bool visible(TracedSurface s, float3 l, float distance)
+    bool visible(TracedSurface s, float3 l, float distance, uint blends)
     {
         return l.x < 0.5;
     }
@@ -39,6 +98,24 @@ struct FloorScene : ITracedScene
     float3 bounce_sky(float3 origin, float3 dir)
     {
         return (dir * 0.5 + 0.5) * (0.25 + 0.01 * origin.x);
+    }
+    uint sky_table_edge()
+    {
+        return table_edge;
+    }
+    // sky_table_test.slang's SteppedTable.
+    float table_share(uint index)
+    {
+        return 0.25 + 0.5 * float(index % 5u);
+    }
+    float4 sky_table_cell(uint index)
+    {
+        uint other = (index + 7u) % (6u * table_edge * table_edge);
+        return float4(0.25 * float(index % 5u), float(other), table_share(index), table_share(other));
+    }
+    float sky_table_yaw()
+    {
+        return table_yaw;
     }
     float3 sun_direction()
     {
@@ -120,6 +197,9 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     scene.lights = inputs.u32();
     scene.furnace = inputs.f32x4();
     TracedSegment camera;
+    camera.cone.width = 0.25;
+    camera.cone.spread = 0.125;
+    camera.blends = 0u;
     camera.origin = inputs.f32x3();
     camera.tmin = 0.0;
     camera.direction = inputs.f32x3();
@@ -132,6 +212,11 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     float3 v = inputs.f32x3();
     scene.sun_t = inputs.f32();
     scene.sun_tan = inputs.f32();
+    float4 lobes = inputs.f32x4();
+    float4 sheen = inputs.f32x4();
+    float3 vertex_normal = inputs.f32x3();
+    scene.floor.layers = material_layers(lobes, sheen, vertex_normal, inputs.f32x4(), true);
+    s.layers = scene.floor.layers;
     scene.air.air = inputs.f32x4();
     scene.air.sky = inputs.f32x4();
     scene.air.eye = float4(camera.origin, 1.0);
@@ -145,7 +230,13 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     scene.air.far_molecules = float4(inputs.f32x3(), 0.0);
     scene.air.far_haze = float4(inputs.f32x3(), 0.0);
     scene.air.far_glow = float4(inputs.f32x3(), 0.0);
-    float2 energy = ggx_energy(dot(s.normal, v), s.roughness);
+    scene.table_edge = inputs.u32();
+    scene.table_yaw = inputs.f32();
+    float bounce_pdf = inputs.f32();
+    scene.lamp = inputs.f32x3();
+    SurfaceLayers layers = s.layers;
+    float2 energy = layers_toward(layers, s.normal, v, s.roughness);
+    s.layers = layers;
 
     VectorOutputs outputs = vector_outputs(tid.x);
     TracedSurface none = no_surface();
@@ -186,19 +277,45 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     PathFog before_sky = path_fog(scene, camera.direction, false, s.position, sky_rng);
     outputs.put(before_sky.left);
     outputs.put(before_sky.sky);
+    TracedSegment arrived = camera;
+    arrived.direction = -v;
     PathRng event_rng = rng;
-    outputs.put(next_event(scene, s, true, v, energy, float3(1.0), clear, event_rng));
+    outputs.put(next_event(scene, s, true, true, arrived, energy, float3(1.0), clear, event_rng));
     outputs.put(event_rng.dimension);
     PathRng both_rng = rng;
-    outputs.put(next_event(scene, s, true, v, energy, float3(0.5, 0.25, 0.125), misty, both_rng));
+    outputs.put(next_event(scene, s, true, true, arrived, energy, float3(0.5, 0.25, 0.125), misty, both_rng));
     PathRng fog_only_rng = rng;
-    outputs.put(next_event(scene, s, false, v, energy, float3(1.0), misty, fog_only_rng));
+    outputs.put(next_event(scene, s, false, true, arrived, energy, float3(1.0), misty, fog_only_rng));
     outputs.put(fog_only_rng.dimension);
+    PathRng last_rng = rng;
+    outputs.put(next_event(scene, s, true, false, arrived, energy, float3(1.0), clear, last_rng));
+    outputs.put(last_rng.dimension);
+    PathRng table_rng = rng;
+    LightSample sky = sky_light_sample(scene, s, v, energy, table_rng);
+    outputs.put(sky.radiance);
+    outputs.put(sky.l);
+    outputs.put(sky.distance);
+    outputs.put(table_rng.dimension);
+    outputs.put(facing_normal(s, v));
+    outputs.put(emission_towards(scene.floor, v));
+    PathRng lamp_rng = rng;
+    LightSample lamp = emitter_light_sample(scene, s, arrived, energy, lamp_rng);
+    outputs.put(lamp.radiance);
+    outputs.put(lamp.l);
+    outputs.put(lamp.distance);
+    outputs.put(lamp_rng.dimension);
+    TracedSegment up = { s.position, 0.0, float3(0.0, 1.0, 0.0), TRACE_TMAX, camera.cone, camera.blends };
+    TracedSurface above;
+    bool lit_above = scene.closest(up, above);
+    outputs.put(lit_above ? above.emitter_density : 0.0);
+    outputs.put(emission_share(above, up, 0u, bounce_pdf));
+    outputs.put(emission_share(above, up, 1u, bounce_pdf));
     TracedSurface white = furnace_surface(scene, s);
     outputs.put(float4(white.albedo.x, white.emissive.x, white.metallic, white.roughness));
     outputs.put(float(white.unlit));
-    outputs.put(path_miss(scene, camera.origin, camera.direction, 0u));
-    outputs.put(path_miss(scene, camera.origin, camera.direction, 1u));
+    outputs.put(has_layers(white.layers) ? 1u : 0u);
+    outputs.put(path_miss(scene, camera.origin, camera.direction, 0u, bounce_pdf));
+    outputs.put(path_miss(scene, camera.origin, camera.direction, 1u, bounce_pdf));
     PathDepth depth = no_depth();
     outputs.put(uint(depth.wanted) + 2u * uint(depth.hit));
     depth.wanted = probe;
@@ -208,4 +325,5 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(path_rng.dimension);
     outputs.put(uint(depth.hit));
     outputs.put(depth.position);
+    outputs.put(depth.albedo);
 }

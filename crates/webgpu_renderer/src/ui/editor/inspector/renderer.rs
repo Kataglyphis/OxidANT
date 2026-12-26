@@ -1,12 +1,21 @@
 //! The Renderer tab: the C++ mode switch, the quality presets and render scale, raster path, VSync and path-tracing
-//! controls, the WebGPU renderer's post and culling settings, then the adapter.
+//! controls, the WebGPU renderer's post and culling settings, the debug views, then the adapter.
 
-use egui::{vec2, Button, Ui};
+use egui::{vec2, Button, ComboBox, Label, Ui};
+use kataglyphis_render_core::debug_lines::LineSet;
+use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::hdr_display::{HdrSettings, PAPER_WHITE_RANGE, PEAK_RANGE};
+use kataglyphis_render_core::lod;
+use kataglyphis_render_core::picture_settings::{
+    ADAPTATION_RANGE, BLOOM_RANGE, COLOR_TABLE_RANGE, EXPOSURE_RANGE, SSAO_RADIUS_RANGE,
+    SSAO_STRENGTH_RANGE,
+};
+use kataglyphis_render_core::traced_occlusion::RAYS_PER_PIXEL;
 
 use super::super::menu_bar::RENDER_MODES;
 use super::super::render_mode::{mode_switch, pending_note};
 use super::super::{EditorAction, EditorContext, RendererSettings};
+use super::traced_occlusion;
 use crate::render::forward::RasterPath;
 use crate::render::fxaa::FxaaMode;
 use crate::render::quality::QualityPreset;
@@ -36,6 +45,7 @@ pub(super) fn show(ui: &mut Ui, cx: &mut EditorContext<'_>, actions: &mut Vec<Ed
     }
     post(ui, cx);
     culling(ui, cx);
+    debug_view(ui, cx);
     adapter(ui, cx, actions);
     if shaders(ui, cx) {
         actions.push(EditorAction::ReloadShaders);
@@ -217,6 +227,7 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             |ui| toggle(ui, &mut settings.trace.denoise),
         );
         lens(ui, settings);
+        light_sampling(ui, settings);
         let mut furnace = settings.trace.furnace.is_some();
         property_row(
             ui,
@@ -239,6 +250,21 @@ fn path_tracing(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             settings.reset_accumulation = true;
         }
     });
+}
+
+fn light_sampling(ui: &mut Ui, settings: &mut RendererSettings) {
+    property_row(
+        ui,
+        "Sample the sky",
+        Some("Light from the bright parts of the sky: the same picture with less noise"),
+        |ui| toggle(ui, &mut settings.trace.sample_sky),
+    );
+    property_row(
+        ui,
+        "Sample glowing surfaces",
+        Some("Light from lamps and other glowing surfaces: the same picture with less noise"),
+        |ui| toggle(ui, &mut settings.trace.sample_emitters),
+    );
 }
 
 /// The thin lens of the traced camera: how wide it is and what it is focused on.
@@ -283,7 +309,7 @@ fn exposure(ui: &mut Ui, settings: &mut RendererSettings, adapted: Option<f32>) 
             Some("In stops; auto exposure overrides it"),
             |ui| {
                 ui.add(
-                    FillSlider::new(&mut settings.exposure_ev, -4.0..=4.0)
+                    FillSlider::new(&mut settings.exposure_ev, EXPOSURE_RANGE)
                         .decimals(1)
                         .suffix(" EV"),
                 )
@@ -298,7 +324,7 @@ fn exposure(ui: &mut Ui, settings: &mut RendererSettings, adapted: Option<f32>) 
     );
     enabled_ui(ui, settings.auto_exposure, |ui| {
         property_row(ui, "Adaptation", Some("Higher settles faster"), |ui| {
-            ui.add(FillSlider::new(&mut settings.auto_exposure_speed, 0.1..=10.0).decimals(1))
+            ui.add(FillSlider::new(&mut settings.auto_exposure_speed, ADAPTATION_RANGE).decimals(1))
         });
         property_row(
             ui,
@@ -314,26 +340,56 @@ fn exposure(ui: &mut Ui, settings: &mut RendererSettings, adapted: Option<f32>) 
     });
 }
 
-fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
-    section_header(ui, "POST", None);
+/// SSAO's strength and reach, which the rays share, what finds the occlusion, and how many rays the traced picks cast.
+fn ambient_occlusion(ui: &mut Ui, cx: &mut EditorContext<'_>) {
+    let hint = traced_occlusion::hint(cx.settings, cx.stats);
     let settings = &mut *cx.settings;
-    property_row(ui, "Bloom", None, |ui| {
-        ui.add(FillSlider::new(&mut settings.bloom_strength, 0.0..=2.0).decimals(2))
-    });
     property_row(
         ui,
         "SSAO",
         Some("Ambient occlusion strength; 0 turns it off"),
-        |ui| ui.add(FillSlider::new(&mut settings.ssao_strength, 0.0..=1.0).decimals(2)),
+        |ui| ui.add(FillSlider::new(&mut settings.ssao_strength, SSAO_STRENGTH_RANGE).decimals(2)),
     );
     enabled_ui(ui, settings.ssao_strength > 0.0, |ui| {
         property_row(
             ui,
             "SSAO radius",
             Some("How far away an occluder still darkens a surface, in scene units"),
-            |ui| ui.add(FillSlider::new(&mut settings.ssao_radius, 0.1..=5.0).decimals(2)),
+            |ui| ui.add(FillSlider::new(&mut settings.ssao_radius, SSAO_RADIUS_RANGE).decimals(2)),
+        );
+        enabled_ui(ui, hint.is_none(), |ui| {
+            let tooltip = "From the depth buffer, or by rays into the scene";
+            property_row(ui, "AO", Some(hint.as_deref().unwrap_or(tooltip)), |ui| {
+                let traced = &mut settings.traced_occlusion.ambient;
+                traced_occlusion::pick(ui, &OCCLUSION_SOURCES, traced)
+            });
+        });
+    });
+    let casts = hint.is_none() && settings.traced_occlusion.is_on();
+    enabled_ui(ui, casts, |ui| {
+        property_row(
+            ui,
+            "Rays",
+            Some("What a pixel casts a frame for traced shadows, and again for traced AO"),
+            |ui| {
+                let rays = &mut settings.traced_occlusion.rays_per_pixel;
+                ui.add(FillSlider::new(rays, RAYS_PER_PIXEL))
+            },
         );
     });
+    if let Some(wait) = &cx.stats.traced_shares_wait {
+        muted_wrapped(ui, wait);
+    }
+}
+
+fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
+    section_header(ui, "POST", None);
+    let settings = &mut *cx.settings;
+    property_row(ui, "Bloom", None, |ui| {
+        ui.add(FillSlider::new(&mut settings.bloom_strength, BLOOM_RANGE).decimals(2))
+    });
+    ambient_occlusion(ui, cx);
+    let settings = &mut *cx.settings;
     exposure(ui, settings, cx.stats.adapted_ev);
     let mut tonemapper = Tonemapper::ALL
         .iter()
@@ -357,7 +413,7 @@ fn post(ui: &mut Ui, cx: &mut EditorContext<'_>) {
             ui,
             "Grade",
             Some("How much of the colour table's grade shows; KATAGLYPHIS_COLOR_LUT names its .cube file"),
-            |ui| ui.add(FillSlider::new(&mut settings.color_table_strength, 0.0..=1.0).decimals(2)),
+            |ui| ui.add(FillSlider::new(&mut settings.color_table_strength, COLOR_TABLE_RANGE).decimals(2)),
         )
     });
     hdr(ui, &mut settings.hdr, cx.device.hdr);
@@ -400,7 +456,7 @@ fn culling(ui: &mut Ui, cx: &mut EditorContext<'_>) {
     property_row(
         ui,
         "Occlusion",
-        Some("Skips what the depth of the last frame hides"),
+        Some("Skips what nearer surfaces hide"),
         |ui| toggle(ui, &mut settings.occlusion_queries_enabled),
     );
     enabled_ui(ui, settings.occlusion_queries_enabled, |ui| {
@@ -419,7 +475,58 @@ fn culling(ui: &mut Ui, cx: &mut EditorContext<'_>) {
         "Off: every primitive in the frustum is drawn.".to_owned()
     };
     muted_wrapped(ui, text);
+    section_header(ui, lod::LABEL, Some(&mut settings.lod_enabled));
+    muted_wrapped(ui, lod::HINT);
 }
+
+/// The debug view in place of the lit picture; too many to stand beside each other, so they drop down.
+fn debug_view(ui: &mut Ui, cx: &mut EditorContext<'_>) {
+    section_header(ui, "DEBUG", None);
+    let picked = &mut cx.settings.debug_view;
+    property_row(
+        ui,
+        "Debug view",
+        Some("One value of the surfaces, as stored, in place of the lit picture; the traced modes raster meanwhile"),
+        |ui| {
+            ComboBox::from_id_salt("debug_view")
+                .width(ui.available_width())
+                .height(DEBUG_VIEW_LIST_HEIGHT)
+                .selected_text(picked.label())
+                .show_ui(ui, |ui| {
+                    for view in DebugView::ALL {
+                        ui.selectable_value(picked, view, view.label())
+                            .on_hover_text(view.hint());
+                    }
+                });
+        },
+    );
+    if picked.is_on() {
+        muted_wrapped(ui, format!("{}.", picked.hint()));
+        muted_wrapped(
+            ui,
+            "Without light, sky, clouds, fog, bloom, exposure, tonemapper and temporal AA or FXAA.",
+        );
+    }
+    debug_lines(ui, cx);
+}
+
+/// Lines over whatever the scene shows, each kind with its own switch.
+fn debug_lines(ui: &mut Ui, cx: &mut EditorContext<'_>) {
+    let sets = &mut cx.settings.debug_lines;
+    for set in LineSet::ALL {
+        let mut on = sets.has(set);
+        property_row(ui, set.label(), Some(set.hint()), |ui| toggle(ui, &mut on));
+        *sets = sets.with(set, on);
+    }
+    if sets.has(LineSet::CullingFrustum) && cx.stats.drawn_mode.is_traced() {
+        muted_wrapped(ui, "The traced modes cull nothing, so nothing is left out.");
+    }
+}
+
+/// What finds the ambient occlusion.
+const OCCLUSION_SOURCES: [&str; 2] = ["GTAO", "Traced"];
+/// Room for every view without a scroll bar, also at a finger's size.
+const DEBUG_VIEW_LIST_HEIGHT: f32 = 600.0;
 
 /// The adapter and its hint; natively every adapter the viewer can restart on, the one in use marked.
 fn adapter(ui: &mut Ui, cx: &EditorContext<'_>, actions: &mut Vec<EditorAction>) {
@@ -442,7 +549,8 @@ fn adapter(ui: &mut Ui, cx: &EditorContext<'_>, actions: &mut Vec<EditorAction>)
                     actions.push(EditorAction::UseAdapter(row));
                 }
             }
-            ui.label(label);
+            // A name longer than the dock would push the dock's edge over the scene.
+            ui.add(Label::new(label).truncate());
         });
     }
 }

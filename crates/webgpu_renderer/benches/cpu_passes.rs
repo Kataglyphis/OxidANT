@@ -61,7 +61,7 @@ fn height_field(side: u32) -> CpuPrimitive {
 
 fn qem(c: &mut Criterion) {
     let field = height_field(QEM_SIDE);
-    let quarter = simplify_primitive_qem(&field, 0.25);
+    let quarter = simplify_primitive_qem(&field, 0.25).expect("the field's indices are its own");
     // A simplifier that gave up would time nothing.
     assert!(quarter.indices.len() < field.indices.len() / 2);
     let mut group = c.benchmark_group("qem");

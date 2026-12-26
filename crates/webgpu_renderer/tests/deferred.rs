@@ -9,7 +9,9 @@ use glam::Vec4;
 use kataglyphis_render_core::framing::NEAR_FAR_RATIO;
 use kataglyphis_webgpu_renderer::render::forward::{RasterPath, ShaderSources};
 use kataglyphis_webgpu_renderer::render::fxaa::FxaaMode;
-use kataglyphis_webgpu_renderer::scene::{AlphaMode, CpuSampler, CpuTextureRef, Vertex};
+use kataglyphis_webgpu_renderer::scene::{
+    AlphaMode, CpuSampler, CpuTextureRef, MaterialLayers, Vertex,
+};
 use kataglyphis_webgpu_renderer::{
     load_gltf, CpuMaterial, CpuPrimitive, CpuScene, CpuTexture, EquirectImage, ForwardRenderer,
     GpuContext, OrbitCamera,
@@ -649,6 +651,68 @@ fn deferred_matches_forward_on_a_tinted_dielectric() {
         .filter(|(a, b)| max_channel_diff(a, b) > 8)
         .count();
     assert!(changed > 500, "the tint changed only {changed} pixels");
+}
+
+/// The G-buffer has no room for layers, so deferred draws layered surfaces again over their own depth: as forward does,
+/// behind what hides them and cut out where their mask says so.
+#[test]
+fn deferred_matches_forward_on_layered_surfaces() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let mut on_plane = scene("cube_on_plane.gltf");
+    let count = on_plane.primitives.len();
+    assert!(count > 1, "the scene needs one surface before another");
+    let coated = |material: &mut CpuMaterial, clearcoat: f32| {
+        material.metallic_factor = 0.0;
+        material.roughness_factor = 0.8;
+        material.layers = MaterialLayers {
+            clearcoat,
+            clearcoat_roughness: 0.25,
+            ..MaterialLayers::NONE
+        };
+    };
+    let draw = |scene: &CpuScene, name: &str| {
+        let camera = OrbitCamera::default();
+        assert_parity(name, &measure(&gpu, scene, &camera, |_, _| {}));
+        let mut renderer = ForwardRenderer::new(&gpu, W, H);
+        renderer.upload_scene(&gpu, scene);
+        frame(&gpu, &mut renderer, RasterPath::Deferred, &camera)
+    };
+    let mut bare = on_plane.clone();
+    for primitive in &mut bare.primitives {
+        coated(&mut primitive.material, 0.0);
+    }
+    let bare = draw(&bare, "bare surfaces");
+    for only in 0..count {
+        for (i, primitive) in on_plane.primitives.iter_mut().enumerate() {
+            coated(&mut primitive.material, if i == only { 1.0 } else { 0.0 });
+        }
+        let frame = draw(&on_plane, &format!("coat on surface {only} alone"));
+        let changed = pixels(&bare)
+            .iter()
+            .zip(pixels(&frame))
+            .filter(|(a, b)| max_channel_diff(a, b) > 4)
+            .count();
+        assert!(changed > 500, "coat {only} changed {changed} pixels");
+    }
+    let mut brushed = scene("cube.gltf");
+    for primitive in &mut brushed.primitives {
+        primitive.material.metallic_factor = 1.0;
+        primitive.material.roughness_factor = 0.4;
+        primitive.material.layers.anisotropy = 0.8;
+        primitive.material.layers.anisotropy_rotation = 0.6;
+    }
+    draw(&brushed, "a brushed cube");
+    let mut cut = back_facing_card(true);
+    coated(&mut cut.material, 0.0);
+    cut.material.layers.sheen_color = [0.2, 0.4, 0.9];
+    cut.material.layers.sheen_roughness = 0.6;
+    let cut = CpuScene {
+        primitives: vec![cut],
+        ..CpuScene::default()
+    };
+    draw(&cut, "a cutout with a sheen");
 }
 
 /// An unlit material is exactly its base colour on the deferred path too, whatever the light does.
