@@ -74,7 +74,7 @@ pub struct Config {
     /// Producer name shown to viewers; this machine's host name unless set.
     pub name: String,
     pub inference: Inference,
-    /// `auto`, or a device `GET /devices` lists, such as `cpu`, `directml` or `cuda:1`; one the page saved wins.
+    /// `auto`, or a device `GET /devices` lists, such as `cpu`, `directml`, `tensorrt` or `cuda:1`; one the page saved wins.
     pub device: String,
     /// ONNX model; unset means `KATAGLYPHIS_ONNX_MODEL`, then the one beside the binary.
     pub model: Option<String>,
@@ -382,6 +382,11 @@ mod tests {
             let config = Config::parse(&format!("device = {device:?}")).unwrap();
             assert_eq!(config.validate().map_err(|e| e.to_string()), Ok(()));
         }
+        #[cfg(not(target_arch = "riscv64"))]
+        assert!(Config::parse("device = \"tensorrt:1\"")
+            .unwrap()
+            .validate()
+            .is_ok());
         let error = Config::parse("device = \"hailo\"").unwrap().validate();
         let error = format!("{:#}", error.unwrap_err());
         assert!(error.contains("device: no device \"hailo\""), "{error}");

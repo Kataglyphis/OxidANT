@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-26, the `tensorrt` device)
+
+- **`KATAGLYPHIS_ORT_DEVICE=tensorrt` runs the detector on NVIDIA's TensorRT**, through the plugin in the hub's NVIDIA
+  images. `tensorrt:1` names a further card by CUDA's number. The app's device list and ObservANT's settings have it too.
+- Without the plugin the request fails with `ProviderUnavailable`, naming the missing file, and never runs on the CPU.
+  `auto` does not pick it, and the NVIDIA packages do not carry it. It has not run on a card yet.
+
 ### Added (2026-12-26, the detector is measured on labelled photos)
 
 - `crates/inference/tests/detection_frames.rs` runs the real model on 50 free photos, 29 with cats and 21 without. It counts

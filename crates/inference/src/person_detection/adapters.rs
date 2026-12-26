@@ -30,8 +30,8 @@ pub(super) fn entries(provider: &str, adapters: &[Adapter], default: Option<i32>
 /// The entries of one of `ort_backend::NAMED`; a provider whose numbering nobody checked, as MIGraphX's, has one.
 pub(super) fn entries_of(provider: &str) -> Vec<Entry> {
     match provider {
-        // CUDA's runtime, which ORT gives the number to, and its driver count the cards alike; ORT's default is card 0.
-        "cuda" => entries(provider, &super::cuda_probe::cards(), Some(0)),
+        // CUDA's runtime, which both plugins give the number to, and its driver count the cards alike; ORT's default is card 0.
+        "cuda" | "tensorrt" => entries(provider, &super::cuda_probe::cards(), Some(0)),
         #[cfg(windows)]
         "directml" => entries(provider, &directml::cards(), directml::default_id()),
         _ => entries(provider, &[], None),

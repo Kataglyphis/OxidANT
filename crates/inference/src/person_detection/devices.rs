@@ -28,7 +28,7 @@ impl DeviceKind {
 /// A device [`probe_devices`] tried; `error` is `None` when it loaded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceProbe {
-    /// A `KATAGLYPHIS_ORT_DEVICE` name: one of [`ort_devices`], or `directml:1` and `cuda:1` for a further card.
+    /// A `KATAGLYPHIS_ORT_DEVICE` name: one of [`ort_devices`], or `directml:1`, `cuda:1` and `tensorrt:1` for a further card.
     pub name: String,
     pub kind: DeviceKind,
     /// The graphics card's own name; `None` for a CPU and where the driver names none.
@@ -60,7 +60,7 @@ pub fn known_device(name: &str) -> Result<String> {
         let mut takes = format!("{AUTO}, {}", ort_devices().join(", "));
         for cards in ort_devices()
             .iter()
-            .filter(|d| ["cuda", "directml"].contains(d))
+            .filter(|d| ["cuda", "tensorrt", "directml"].contains(d))
         {
             takes += &format!(", {cards}:N for its card N");
         }
@@ -151,6 +151,12 @@ mod tests {
     fn a_known_device_is_written_as_the_lists_write_it_and_an_unknown_one_names_the_choice() {
         assert_eq!(known_device(" Auto ").unwrap(), "auto");
         assert_eq!(known_device("CUDA:1").unwrap(), "cuda:1");
+        #[cfg(not(target_arch = "riscv64"))]
+        {
+            assert_eq!(known_device("TensorRT:1").unwrap(), "tensorrt:1");
+            let help = known_device("gpu").unwrap_err().to_string();
+            assert!(help.contains("tensorrt:N for its card N"), "{help}");
+        }
         for name in ort_devices() {
             assert_eq!(known_device(name).unwrap(), *name);
         }

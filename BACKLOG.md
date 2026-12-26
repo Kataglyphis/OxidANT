@@ -206,10 +206,10 @@ device never falls back to the CPU.
 - [ ] **TP-W2.4: local text on Android** (L, ★★). `text_local_available` and the GenAI path are
       `cfg(any(target_os = "linux", windows))` (`src/api/text.rs`); widen them to Android once the image builds
       GenAI for Android (hub LAI-H6). Done when the APK on the emulator decodes the tiny model locally.
-- [ ] **TP-W3.7: a `tensorrt` device** (M, ★★). A `tensorrt` row beside `cuda` in the device parse
-      (`crates/inference/src/person_detection/ort_backend.rs`) and `crates/inference/src/ort_plugin.rs`, on the hub's
-      TensorRT plugin EP, as `cuda` is since 2026-12-25. Done when a request by name registers it or fails by name, and a
-      receipt on the owner's RTX 2080 shows the detector's operators on `TensorrtExecutionProvider`.
+- [ ] **TP-W3.7: `tensorrt` on a card** (S, ★★). The device exists since 2026-12-26 and never ran on a card. Done when
+      a receipt on the owner's RTX 2080 shows the detector's operators on `TensorRTPluginExecutionProvider`, with the
+      CPU's cats on `two_cats.jpg`. It needs the hub's `:latest-nvidia` image, whose `ORT_TENSORRT_EP_ROOT` names the
+      plugin, and a build without a package device: the NVIDIA packages refuse the name.
 - [b] **TP-W7.2: a Hailo backend through libhailort** (L, ★). libhailort directly, not GStreamer `hailonet`, which
       Windows lacks: a verified library path, `/dev/hailo0`, the HEF, decoding through `vision_core`. A `hailo` device
       is opt-in, labelled "Hailo (experimental, unverified)" on x64, offered only when a device is found, never chosen

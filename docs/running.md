@@ -101,7 +101,7 @@ The inference worker writes it, never the texture path.
 `inference_devices()` lists this target's ORT devices: `name`, `kind` (`cpu` or `gpu`), the card's name in `adapter`,
 `loads` and a `reason`. It runs one `Relu` per device, no model, once per process.
 `npu` is a kind too, for later: no provider here runs on an NPU yet, so no entry has it.
-A host with several graphics cards has an entry for each: the plain name is the default card, `cuda:1` or `directml:0`
+A host with several graphics cards has an entry for each: the plain name is the default card, `cuda:1`, `tensorrt:1` or `directml:0`
 another one. Every place that takes a device name takes these ([§ Which card a number names](#which-card-a-number-names)).
 With a GPU stack that takes seconds, so a settings page calls it, never a stream's start.
 `WebcamStreamConfig.device` takes such a name or `auto`, the Dart default.
@@ -127,7 +127,7 @@ Optional environment variables:
   not tracked: `scripts/linux/fetch-models.sh` (Windows: `scripts/windows/Get-Models.ps1`)
   downloads what `resources/models/models.lock` names and checks its SHA-256
 - `KATAGLYPHIS_ONNX_BACKEND` – `tract` or `ort` (default: automatic)
-- `KATAGLYPHIS_ORT_DEVICE` – `cpu` | `auto` | `cuda` | `migraphx` (Linux) | `directml` (Windows) |
+- `KATAGLYPHIS_ORT_DEVICE` – `cpu` | `auto` | `cuda` | `tensorrt` | `migraphx` (Linux) | `directml` (Windows) |
   `xnnpack` | `dnnl` | `spacemit` (riscv64 Linux), or a further card as `cuda:1`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
   is missing or cannot load, the load fails with `ProviderUnavailable`, never a CPU session.
   The chain ONNX Runtime builds XNNPACK on every arch and DNNL on x86_64 only, so `dnnl` is
@@ -157,7 +157,14 @@ GPU inference notes:
   marker does not prove that the installed ONNX Runtime or hardware supports it.
 - `cuda` requires NVIDIA drivers, compatible CUDA/cuDNN runtime libraries and a
   chain-built ONNX Runtime with the CUDA provider. That provider is a plugin beside the runtime.
-  `directml` uses the DirectML provider on Windows. It supports GPUs from multiple vendors.
+- `tensorrt` runs the model on NVIDIA's TensorRT, through the plugin `libonnxruntime_ep_tensorrt.so`
+  (on Windows `onnxruntime_ep_tensorrt.dll`). It comes from `$ORT_TENSORRT_EP_ROOT/lib`, on Windows from the root
+  itself, or lies beside ONNX Runtime. The hub's `:latest-nvidia` and `:winamd64-nvidia` images set the variable. The host also needs an NVIDIA driver, CUDA and
+  TensorRT 11. No package carries the plugin, and an NVIDIA package refuses the name. Without the plugin the load
+  fails with `ProviderUnavailable: TensorRTPluginExecutionProvider`, which names the file and the variable. TensorRT
+  builds an engine for the model at every load, so a start takes longer than with `cuda`, and `auto` never picks it.
+  Not run on a card yet: [BACKLOG.md](../BACKLOG.md).
+- `directml` uses the DirectML provider on Windows. It supports GPUs from multiple vendors.
 - `migraphx` (Linux) runs on AMD's plugin module `libmigraphx-ep.so`; the chain ONNX Runtime has
   no MIGraphX provider of its own. It needs an AMD GPU and the ROCm/MIGraphX runtime on the host.
   The module is taken from `$ORT_AMDGPU_EP_ROOT/lib` when that variable is not empty (the
@@ -193,6 +200,7 @@ can be toggled from it.
 | Provider | The number after the colon | The plain name |
 | --- | --- | --- |
 | `cuda:N` | CUDA's own number for the card, `CUDA_VISIBLE_DEVICES` applied | Card 0 |
+| `tensorrt:N` | The same number as `cuda:N` | Card 0 |
 | `directml:N` | The card's place in DXGI's list (`EnumAdapters1`), as in `KATAGLYPHIS_DIRECTML_DEVICE_ID` | That variable's card when set, else the one ONNX Runtime picks: the fastest that can draw |
 
 Software adapters keep their place in DXGI's list and get no entry, since ONNX Runtime refuses them. So a number may be
