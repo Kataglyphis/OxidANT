@@ -109,12 +109,31 @@ pub fn indirect_args(
     label: &str,
     size: wgpu::BufferAddress,
 ) -> wgpu::Buffer {
+    indirect(device, label, size, wgpu::BufferUsages::empty())
+}
+
+/// [`indirect_args`] that the host resets each frame: `COPY_DST` as well.
+pub fn indirect_args_dst(
+    device: &wgpu::Device,
+    label: &str,
+    size: wgpu::BufferAddress,
+) -> wgpu::Buffer {
+    indirect(device, label, size, wgpu::BufferUsages::COPY_DST)
+}
+
+fn indirect(
+    device: &wgpu::Device,
+    label: &str,
+    size: wgpu::BufferAddress,
+    more: wgpu::BufferUsages,
+) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
         size,
         usage: wgpu::BufferUsages::STORAGE
             | wgpu::BufferUsages::INDIRECT
-            | wgpu::BufferUsages::COPY_SRC,
+            | wgpu::BufferUsages::COPY_SRC
+            | more,
         mapped_at_creation: false,
     })
 }

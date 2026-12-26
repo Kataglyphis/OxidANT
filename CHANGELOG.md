@@ -13,6 +13,30 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-26, `auto` on Android)
+
+- **On Android `auto` takes XNNPACK without timing it.** The runs that compare devices took over two minutes in the
+  emulator, and no frame came. A very slow device elsewhere now runs twice instead of four times.
+
+### Added (2026-12-26, a larger detector on request)
+
+- **DEIM-D-FINE-M can take the place of the packaged DEIM-D-FINE-N.** `fetch-models.sh --detector-m` (Windows: `Get-Models.ps1
+  -DetectorM`) fetches it, and `KATAGLYPHIS_ONNX_MODEL` or ObservANT's `model` names it. N stays the default, and no package grows.
+- At score 0.5 it notices the cat in all 29 cat photos of the labelled set and raises one false alarm in 21 others; N notices 22
+  and raises 4. It needs about six times the computing time ([docs/running.md](docs/running.md#the-larger-detector)).
+- `detection_frames.rs` holds M to a budget of its own when the model is there.
+
+### Added (2026-12-26, GPU particles)
+
+- **Sparks and smoke, simulated and sorted on the GPU.** The Model tab's PARTICLES section adds up to 4 emitters with up
+  to 16384 particles each: rate, life, speed, spread, gravity, drag, size and color over life, additive or blended.
+- They fade where they meet a surface, are sorted together from the back, and take fog, exposure and bloom.
+- The same seed and the same steps give the same picture. The clock pauses, steps and restarts.
+- They are drawn over the temporal mean, so they leave no trails. Ray and path tracing draw them over their picture. No
+  mirror and no shadow shows them.
+- A scene without an emitter has no particle pass, no buffer and the same picture as before. See
+  [`particles.md`](crates/webgpu_renderer/docs/particles.md).
+
 ### Added (2026-12-26, the detector is measured on labelled photos)
 
 - `crates/inference/tests/detection_frames.rs` runs the real model on 50 free photos, 29 with cats and 21 without. It counts

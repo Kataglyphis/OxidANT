@@ -21,6 +21,7 @@ t_assert_eq "--lock ${seen}/resources/models/llm.lock --extract --only x" "$(fet
 t_assert_eq "--lock ${seen}/resources/scenes/scenes.lock --extract --only Colosseum-web" \
     "$(fetch --scenes --only Colosseum-web)" 'the scenes, the rest of the line passed on'
 t_assert_eq "--lock ${seen}/crates/inference/tests/frames/frames.lock --extract" "$(fetch --frames)" 'the labelled photos'
+t_assert_eq "--lock ${seen}/crates/inference/models/detector-m.lock" "$(fetch --detector-m)" 'the larger detector, as files'
 
 t_case 'off Windows --llm names every archive but the DirectML ones, which only Windows runs'
 expected="--lock ${seen}/resources/models/llm.lock --extract"
@@ -47,5 +48,14 @@ t_assert_eq 3 "$(grep -cE '^[0-9a-f]{64}  [^ ]+\.tar\.xz +https://' <<< "${rows}
 t_case 'the frame lock pins the labelled photos by SHA-256, unpacking to the folder the test reads'
 rows="$(grep -v '^#' "${repo}/crates/inference/tests/frames/frames.lock")"
 t_assert_eq 1 "$(grep -cE '^[0-9a-f]{64}  detection-frames\.tar\.xz +https://' <<< "${rows}")" 'one well-formed row'
+
+t_case 'the larger detector has a lock of its own, so nothing that packages models.lock takes it'
+rows="$(grep -v '^#' "${repo}/crates/inference/models/detector-m.lock")"
+for suffix in onnx LICENSE NOTICE; do
+    t_assert_eq 1 "$(grep -cE "^[0-9a-f]{64}  deim_dfine_m_coco\.${suffix} +https://" <<< "${rows}")" "one ${suffix} row"
+done
+t_assert_no_grep "${repo}/resources/models/models.lock" 'deim_dfine_m'
+packaging="$(cd "${repo}" && grep -rlE -e '--detector-m|-DetectorM' scripts .github --include='*.sh' --include='*.ps1' --include='*.yml' --exclude-dir=tests || true)"
+t_assert_eq $'scripts/linux/fetch-models.sh\nscripts/windows/Get-Models.ps1' "$(sort <<< "${packaging}")" 'no build, package or CI step fetches it'
 
 t_summary

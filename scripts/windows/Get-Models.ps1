@@ -1,5 +1,5 @@
 #requires -Version 7.0
-# Puts every file resources\models\models.lock (-Scenes: resources\scenes\scenes.lock, -Frames: crates\inference\tests\frames\frames.lock) names into -Destination, checked by SHA-256, through a cache: the hub's fetcher.
+# Puts every file resources\models\models.lock (-Scenes: resources\scenes\scenes.lock, -Frames: crates\inference\tests\frames\frames.lock, -DetectorM: crates\inference\models\detector-m.lock) names into -Destination, checked by SHA-256, through a cache: the hub's fetcher.
 [CmdletBinding()]
 param(
   # Default: the lock's own directory, where the app and the packaging steps look.
@@ -11,6 +11,8 @@ param(
   [switch]$Scenes,
   # The labelled photos the detector is measured on, unpacked beside frames.lock, outside resources\, which Build-Windows.ps1 bundles.
   [switch]$Frames,
+  # The larger detector, put beside detector-m.lock, outside resources\ too: packages keep the default model alone.
+  [switch]$DetectorM,
   # Also the -dml rows: Qwen3's ~310 MB DirectML archive is for the per-accelerator run and GPU receipts only.
   [switch]$IncludeDirectML
 )
@@ -43,6 +45,7 @@ if ($Frames) {
   $Lock = Join-Path $PSScriptRoot '..\..\crates\inference\tests\frames\frames.lock'
   $Extract = $true
 }
+if ($DetectorM) { $Lock = Join-Path $PSScriptRoot '..\..\crates\inference\models\detector-m.lock' }
 $fetchArgs = @('-I', $fetcher, '--lock', $Lock)
 if ($Destination) { $fetchArgs += @('--dest', $Destination) }
 if ($Extract) { $fetchArgs += '--extract' }

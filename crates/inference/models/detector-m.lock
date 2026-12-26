@@ -1,0 +1,6 @@
+# DEIM-D-FINE-M, the larger detector, for whoever asks for it: scripts/linux/fetch-models.sh --detector-m (Windows: scripts/windows/Get-Models.ps1 -DetectorM).
+# Not in resources/models/models.lock, whose every row is packaged. Built and released by https://github.com/Kataglyphis/ModelANT.
+# sha256                                                            file                        url
+af247a29addb4023ac287c31d5951f3b03bef71af8cfb2b81d2280001466b7ff  deim_dfine_m_coco.onnx      https://github.com/Kataglyphis/ModelANT/releases/download/deim_dfine_m_coco-v1/deim_dfine_m_coco.onnx
+f25a3c7b894c50f203813bc72183a22124c89c27b15d420b92e4621ca4b0f9cf  deim_dfine_m_coco.LICENSE   https://github.com/Kataglyphis/ModelANT/releases/download/deim_dfine_m_coco-v1/deim_dfine_m_coco.LICENSE
+00dc7d5793379dac22785a21b997ea3a181c7284fce95862de960f7bf12128a8  deim_dfine_m_coco.NOTICE    https://github.com/Kataglyphis/ModelANT/releases/download/deim_dfine_m_coco-v1/deim_dfine_m_coco.NOTICE

@@ -44,6 +44,7 @@ pub mod model_transform;
 pub mod occlusion;
 pub mod orbit_camera;
 pub mod orbit_controls;
+pub mod particles;
 pub mod path_target;
 pub mod photo_sun;
 pub mod picture_settings;
