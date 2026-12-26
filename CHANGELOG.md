@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-26, the Colosseum's faces no longer lie on each other)
+
+- `resources/scenes/scenes.lock` pins AssetANT's `Colosseum-gltf-v2` and `Colosseum-web-v3`. Faces that shared a plane,
+  such as the steps of the two boxes of honour, are a few millimetres apart, so the draw order no longer decides which
+  of them shows. `Colosseum-web.glb` grows from 25.1 to 26.9 MB: gltfpack's `-cc` rounded faces back onto one plane,
+  so v3 uses `-c`.
+
 ### Added (2026-12-26, the detector is measured on labelled photos)
 
 - `crates/inference/tests/detection_frames.rs` runs the real model on 50 free photos, 29 with cats and 21 without. It counts

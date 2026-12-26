@@ -39,8 +39,8 @@ t_assert_eq 1 "$(grep -c 'qwen3_0_6b-dml.tar.xz  *https://' "${repo}/resources/m
 
 t_case 'the scene lock pins both Colosseums and the sky by SHA-256, in the format the fetcher reads'
 rows="$(grep -v '^#' "${repo}/resources/scenes/scenes.lock")"
-t_assert_contains "${rows}" 'Colosseum-gltf-v1/Colosseum-gltf.tar.xz' 'the native scene'
-t_assert_contains "${rows}" 'Colosseum-web-v2/Colosseum-web.tar.xz' 'the browser scene'
+t_assert_contains "${rows}" 'Colosseum-gltf-v2/Colosseum-gltf.tar.xz' 'the native scene'
+t_assert_contains "${rows}" 'Colosseum-web-v3/Colosseum-web.tar.xz' 'the browser scene'
 t_assert_contains "${rows}" 'kloofendal_43d_clear_puresky-v1/kloofendal_43d_clear_puresky.tar.xz' "the web demo's sky"
 t_assert_eq 3 "$(grep -cE '^[0-9a-f]{64}  [^ ]+\.tar\.xz +https://' <<< "${rows}")" 'three well-formed rows'
 
