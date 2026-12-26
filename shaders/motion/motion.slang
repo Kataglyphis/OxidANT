@@ -1,4 +1,5 @@
 import motion_picture;
+import skin_stream;
 import temporal;
 import vertex_pose;
 
@@ -17,33 +18,33 @@ struct MotionDraw
 [vk::binding(1, 0)] ConstantBuffer<MotionDraw> draw;
 [vk::binding(2, 0)] StructuredBuffer<float4x4> matrices;
 [vk::binding(3, 0)] DepthTexture2D depthTex;
+[vk::binding(0, 1)] StructuredBuffer<SkinVertex> skinVertices;
 
 struct VsIn
 {
-    float3 position : POSITION;
-    float4 joints : JOINTS;
-    float4 weights : WEIGHTS;
-    float3 lastPosition : LASTPOSITION;
+    float3 position : ATTRIBUTE0;
+    float3 lastPosition : ATTRIBUTE1;
 };
 
-float4 placed(uint pose, uint instance, VsIn In, float3 position)
+float4 placed(uint pose, uint instance, SkinVertex skin, float3 position)
 {
     float4x4 model = matrices[pose];
-    if (is_weighted(In.weights))
+    if (is_weighted(skin.weights))
     {
-        uint4 j = uint4(In.joints) + pose + 1u;
-        model = blend_joints(matrices[j.x], matrices[j.y], matrices[j.z], matrices[j.w], In.weights);
+        uint4 j = uint4(skin.joints) + pose + 1u;
+        model = blend_joints(matrices[j.x], matrices[j.y], matrices[j.z], matrices[j.w], skin.weights);
     }
     return mul(matrices[instance], mul(model, float4(position, 1.0)));
 }
 
 [shader("vertex")]
-MotionVarying vs_main(VsIn In, uint instance : SV_InstanceID)
+MotionVarying vs_main(VsIn In, uint vertex : SV_VertexID, uint instance : SV_InstanceID)
 {
     MotionVarying o;
-    o.svPosition = mul(frame.view_proj, placed(draw.pose, draw.instances + instance, In, In.position));
+    SkinVertex skin = skin_of(skinVertices, vertex);
+    o.svPosition = mul(frame.view_proj, placed(draw.pose, draw.instances + instance, skin, In.position));
     o.now = o.svPosition;
-    o.last = mul(frame.last_view_proj, placed(draw.last_pose, draw.last_instances + instance, In, In.lastPosition));
+    o.last = mul(frame.last_view_proj, placed(draw.last_pose, draw.last_instances + instance, skin, In.lastPosition));
     return o;
 }
 

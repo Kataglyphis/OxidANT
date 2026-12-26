@@ -29,6 +29,7 @@ pub(super) enum FramePass {
     Forward,
     DepthResolve,
     GBuffer,
+    TracedOcclusion,
     DeferredLighting,
     OcclusionCull,
     RayTrace,
@@ -56,6 +57,7 @@ impl FramePass {
             FramePass::Forward => "forward+sky",
             FramePass::DepthResolve => "depth_resolve",
             FramePass::GBuffer => "gbuffer",
+            FramePass::TracedOcclusion => "traced_occlusion",
             FramePass::DeferredLighting => "deferred_lighting+sky",
             FramePass::OcclusionCull => "occlusion_cull",
             FramePass::RayTrace => "ray_trace",
@@ -84,6 +86,7 @@ impl FramePass {
             FramePass::FogVolume => &[TimedPass::FogVolume],
             FramePass::Forward => &[TimedPass::Forward],
             FramePass::GBuffer => &[TimedPass::GBuffer],
+            FramePass::TracedOcclusion => &[TimedPass::TracedOcclusion],
             FramePass::DeferredLighting => &[TimedPass::DeferredLighting],
             FramePass::OcclusionCull => &[TimedPass::OcclusionCull],
             FramePass::RayTrace => &[TimedPass::RayTrace],
@@ -130,6 +133,10 @@ pub(super) struct FrameConfig {
     pub(super) fog: bool,
     pub(super) bloom: bool,
     pub(super) ssao: bool,
+    /// Rays find the sun's or the sky's share of the light; only a deferred frame that rasters.
+    pub(super) traced_shares: bool,
+    /// The exposure is reduced for bloom and the tonemap; a debug view reads none, and leaves it as it was.
+    pub(super) exposure: bool,
     /// Auto exposure builds the histogram; manual exposure only reduces.
     pub(super) histogram: bool,
     pub(super) occlusion: bool,
@@ -146,6 +153,14 @@ impl FrameConfig {
         !self.mode.is_traced()
             && self.path == RasterPath::Forward
             && self.clouds.is_some_and(|clouds| !clouds.half)
+    }
+
+    /// The mean of a forward frame below the output's size reads each MSAA sample at its own place.
+    pub(super) fn keeps_samples(&self) -> bool {
+        self.temporal
+            && !self.mode.is_traced()
+            && self.path == RasterPath::Forward
+            && self.size != self.output_size
     }
 
     /// What the exposure, bloom and the tonemap read: the scene's picture, or the mean it joined.
@@ -231,7 +246,9 @@ fn rows(config: &FrameConfig) -> Vec<Row> {
     } else {
         vec![]
     };
-    rows.push((FramePass::ExposureReduce, bins, vec![Exposure]));
+    if config.exposure {
+        rows.push((FramePass::ExposureReduce, bins, vec![Exposure]));
+    }
     rows.extend(post_rows(config));
     rows
 }
@@ -300,10 +317,16 @@ fn raster_rows(config: &FrameConfig) -> Vec<Row> {
             vec![DrawArgs],
             [&gbuffer[..], &[Depth]].concat(),
         ));
+        let mut shares: &[Resource] = &[];
+        if config.traced_shares {
+            shares = &[TracedShares];
+            rows.push((FramePass::TracedOcclusion, vec![Depth], shares.to_vec()));
+        }
         if config.ssao {
             rows.push((FramePass::Ssao, vec![Depth], vec![AmbientRaw, Ambient]));
         }
-        let reads = [&gbuffer[..], &[Depth, ShadowMap, DrawArgs], ambient, &air].concat();
+        let scene = [Depth, ShadowMap, DrawArgs];
+        let reads = [&gbuffer[..], &scene, shares, ambient, &air].concat();
         rows.push((FramePass::DeferredLighting, reads, vec![HdrColor]));
     } else {
         if config.ssao {
@@ -374,6 +397,9 @@ fn temporal_row(config: &FrameConfig) -> Row {
     if config.clouds.is_some() {
         reads.push(CloudColor);
     }
+    if config.keeps_samples() {
+        reads.push(HdrMsaa);
+    }
     let mut writes = vec![Smoothed, History];
     if config.motion {
         writes.extend([Motion, MotionDepth]);
@@ -384,7 +410,10 @@ fn temporal_row(config: &FrameConfig) -> Row {
 /// Bloom and the tonemap of everything before it, through FXAA when the frame filters.
 fn post_rows(config: &FrameConfig) -> Vec<Row> {
     let mut rows = Vec::new();
-    let mut tonemap_reads = vec![config.picture(), Exposure];
+    let mut tonemap_reads = vec![config.picture()];
+    if config.exposure {
+        tonemap_reads.push(Exposure);
+    }
     tonemap_reads.extend(config.composited());
     if config.bloom {
         let reads = tonemap_reads.clone();

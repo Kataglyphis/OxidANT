@@ -1,11 +1,15 @@
 //! The editor driven headless: dock geometry, F1, the two-stage Esc, the splitters and every glyph it writes.
 
 use egui::{pos2, Event, Key, Modifiers, PointerButton, Pos2, Rect};
+use kataglyphis_assets::edits::EditableScene;
+use kataglyphis_render_core::scene_tools::PickedPart;
+use kataglyphis_render_core::views::View;
 
 use super::*;
 use crate::app::library::{LibraryEntry, ModelLibrary, SceneSource};
 use crate::app::loader::{LoadProgress, LoadStage};
 use crate::app::Notice;
+use crate::scene::{CpuMaterial, CpuPrimitive};
 use crate::ui::widgets::test_support::{button, click, input, moved};
 
 const NATIVE: HostCaps = HostCaps {
@@ -33,6 +37,12 @@ struct Harness {
     progress: Option<LoadProgress>,
     notice: Option<Notice>,
     credit: Option<String>,
+    views: Vec<View>,
+    flying: bool,
+    picked: Option<PickedPart>,
+    editable: EditableScene,
+    can_undo: bool,
+    can_redo: bool,
     caps: HostCaps,
     /// The window in points, and its pixels per point.
     size: (f32, f32),
@@ -79,6 +89,12 @@ impl Harness {
             progress: None,
             notice: None,
             credit: None,
+            views: Vec::new(),
+            flying: false,
+            picked: None,
+            editable: EditableScene::empty(),
+            can_undo: false,
+            can_redo: false,
             caps: NATIVE,
             size,
             ppp,
@@ -129,6 +145,12 @@ impl Harness {
                     loading: self.progress.as_ref(),
                     notice: self.notice.as_ref(),
                     credit: self.credit.as_deref(),
+                    views: &self.views,
+                    flying: self.flying,
+                    picked: self.picked,
+                    editable: &self.editable,
+                    can_undo: self.can_undo,
+                    can_redo: self.can_redo,
                 },
                 caps: self.caps,
                 surface_px,
@@ -144,6 +166,20 @@ impl Harness {
             pos2(viewport.x0 * w, viewport.y0 * h),
             pos2(viewport.x1 * w, viewport.y1 * h),
         )
+    }
+}
+
+/// A part of `material` without a shape.
+pub(super) fn part_of(material: CpuMaterial) -> CpuPrimitive {
+    CpuPrimitive {
+        vertices: Vec::new(),
+        indices: Vec::new(),
+        transform: glam::Mat4::IDENTITY,
+        node_index: None,
+        skin_index: None,
+        material,
+        morph_targets: Vec::new(),
+        morph_weights: Vec::new(),
     }
 }
 
@@ -365,7 +401,7 @@ fn every_character_the_editor_writes_has_a_glyph() {
     studio.editor.show_about();
     studio.settings.occlusion_queries_enabled = true;
     for object in SceneObject::ALL {
-        for profiler_tab in [0, 1] {
+        for profiler_tab in [0, 1, 2] {
             studio.editor.select(object);
             studio.editor.profiler_tab = profiler_tab;
             // Two passes: a new window lays its contents out in an invisible sizing pass first.
@@ -612,6 +648,11 @@ fn the_outliner_eye_switches_the_clouds_and_their_row_opens_the_clouds_section()
 mod adapter;
 mod combined;
 mod compact;
+mod inspectors;
 mod look;
+mod preferences;
 mod quality;
+mod scene_tools;
 mod settings;
+mod traced_occlusion;
+mod views;

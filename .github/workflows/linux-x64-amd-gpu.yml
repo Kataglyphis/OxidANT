@@ -120,8 +120,8 @@ jobs:
         id: image
         shell: bash
         run: |
-          cpu_image="$(bash third_party/ANTfrastructure/linux/scripts/ci-image-ref.sh --linux)"
-          printf 'ref=%s:latest-rocm\n' "${cpu_image%:*}" >> "$GITHUB_OUTPUT"
+          repository="$(bash third_party/ANTfrastructure/linux/scripts/ci-image-ref.sh --repository)"
+          printf 'ref=%s:latest-rocm\n' "$repository" >> "$GITHUB_OUTPUT"
       - name: Prepare disk and pull the GPU image
         uses: Kataglyphis/ANTfrastructure/.github/actions/prepare-linux-ci-host@develop
         with:
@@ -263,7 +263,7 @@ jobs:
           appimage-command: env -u KATAGLYPHIS_ONNX_MODEL KATAGLYPHIS_ORT_DEVICE=cpu "$APPIMAGE" onnx-check && "$APPIMAGE" media-check && bash "$GITHUB_WORKSPACE/scripts/linux/check-missing-gpu-runtime.sh" amd "$APPIMAGE"
       - name: Check immutable packages with isolated CPU inference
         if: ${{ inputs.promote-verified }}
-        uses: Kataglyphis/ANTfrastructure/.github/actions/clean-host-package-check@da0bdf709f491b900a9ed02c821d7cbc3a13c8be
+        uses: Kataglyphis/ANTfrastructure/.github/actions/clean-host-package-check@develop
         with:
           artifact: ${{ format('{0}-attempt-{1}{2}', needs.build.outputs.artifact_prefix, github.run_attempt, needs.scope.outputs.suffix) }}
           scan-elves: 'false'
@@ -331,7 +331,7 @@ jobs:
           bash scripts/linux/profile-gpu-packages.sh "$CANDIDATE_DIR" migraphx
       - name: Profile immutable AMD packages and record their bytes
         if: ${{ inputs.promote-verified }}
-        uses: Kataglyphis/ANTfrastructure/.github/actions/gpu-package-check@da0bdf709f491b900a9ed02c821d7cbc3a13c8be
+        uses: Kataglyphis/ANTfrastructure/.github/actions/gpu-package-check@develop
         with:
           artifact-id: ${{ needs.build.outputs.artifact_id }}
           artifact-digest: ${{ needs.build.outputs.artifact_digest }}
@@ -389,7 +389,7 @@ jobs:
           path: ${{ runner.temp }}/oxidant-amd-gpu-receipt
           digest-mismatch: error
       - name: Stage the exact checked packages
-        uses: Kataglyphis/ANTfrastructure/.github/actions/stage-gpu-artifact@da0bdf709f491b900a9ed02c821d7cbc3a13c8be
+        uses: Kataglyphis/ANTfrastructure/.github/actions/stage-gpu-artifact@develop
         with:
           archive: ${{ steps.archive.outputs.path }}
           clean-receipt: ${{ runner.temp }}/oxidant-amd-clean-receipt/oxidant-amd-clean-receipt.json

@@ -2,6 +2,8 @@
 //! returns 1, so a pixel's radiance is its occlusion alone.
 
 use std::f32::consts::TAU;
+use std::sync::Arc;
+use std::time::Duration;
 
 use glam::{Mat4, Vec3};
 use kataglyphis_webgpu_renderer::render::forward::RasterPath;
@@ -317,6 +319,61 @@ fn a_corner_darkens_as_rays_find_it_and_nothing_before_it_does() {
                     radius,
                 );
             }
+        }
+    }
+}
+
+/// The rays that take SSAO's place count an occluder by its distance as SSAO does, so 64 of them come to what
+/// [`light_left`] finds. C++ `TracedAoLeavesACornerTheLightThatRaysFind`.
+#[test]
+fn traced_occlusion_leaves_a_corner_the_light_that_rays_find() {
+    let Some(gpu) = GpuContext::headless_or_skip() else {
+        return;
+    };
+    let quads = [FLOOR, WALL, CARDS[0], CARDS[1]];
+    let mut renderer = renderer_over(&gpu, &quads);
+    renderer.set_trace_source(Arc::new(CpuScene {
+        primitives: quads.iter().map(|quad| quad.primitive()).collect(),
+        ..CpuScene::default()
+    }));
+    let built = renderer
+        .tracer_mut()
+        .finish_build(&gpu, Duration::from_secs(120));
+    assert!(built, "{:?}", renderer.trace_status());
+    renderer.raster_path = RasterPath::Deferred;
+    renderer.traced_occlusion.ambient = true;
+    let centred = OrbitCamera {
+        target: Vec3::new(0.0, 0.4, -1.0),
+        radius: 4.5,
+        yaw_deg: 90.0,
+        pitch_deg: 25.0,
+        ..OrbitCamera::default()
+    };
+    let docked = OrbitCamera {
+        viewport: SceneViewport {
+            x0: 0.15,
+            y0: 0.05,
+            x1: 0.8,
+            y1: 0.8,
+        },
+        ..centred
+    };
+    for (name, camera) in [("centred", &centred), ("docked", &docked)] {
+        for radius in [0.6_f32, 0.3] {
+            renderer.ssao_radius = radius;
+            for _ in 0..63 {
+                renderer
+                    .render_to_pixels(&gpu, W, H, camera)
+                    .expect("renders");
+            }
+            let pixels = frame(&gpu, &mut renderer, camera, &quads);
+            assert!(renderer.traced_shares().sky);
+            check(
+                &format!("traced, {name}, radius {radius}"),
+                &pixels,
+                &quads,
+                radius,
+            );
         }
     }
 }

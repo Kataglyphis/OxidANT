@@ -1,6 +1,12 @@
 # Lane outputs and repo metrics for the hub's quality-report.sh, which holds no repo specifics.
 schema_version = 1
 
+# The flags of run-lint-gates.sh, for the hooks, lint-gates.yml and a call by hand. Every third-party action is pinned by SHA.
+[lint-gates]
+ratchets = true
+agents-drift = true
+workflow-conventions = ["sha-pin"]
+
 # The site is the hub's markdown builder: the README is its index and links every docs/ page.
 [docs]
 build_list = "README.md"
@@ -125,23 +131,23 @@ include = ["Cargo.toml", "*/Cargo.toml"]
 exclude = ["third_party/*"]
 max = 0
 
-# quality-report.sh --perf-host, inside :latest; DNNL answers not_collected while the image lacks libdnnl.so.3.
+# quality-report.sh --perf-host, inside :latest; DNNL answers not_collected off x86_64.
 [perf]
 setup = "bash scripts/linux/perf-host.sh setup"
 
 [[perf.command]]
 name = "detector_cpu"
-run = "KATAGLYPHIS_ORT_DEVICE=cpu target/release/kataglyphis_cli detect-latency --image third_party/ModelANT/contracts/fixtures/two_cats.jpg --runs 30"
+run = "KATAGLYPHIS_ORT_DEVICE=cpu target/release/kataglyphis_cli detect-latency --image third_party/ModelANT/contracts/fixtures/two_cats.jpg --runs $QUALITY_PERF_DETECTOR_RUNS"
 metrics = [{ key = "p50_ms", unit = "ms", better = "lower" }, { key = "p95_ms", unit = "ms", better = "lower" }]
 
 [[perf.command]]
 name = "detector_xnnpack"
-run = "KATAGLYPHIS_ORT_DEVICE=xnnpack target/release/kataglyphis_cli detect-latency --image third_party/ModelANT/contracts/fixtures/two_cats.jpg --runs 30"
+run = "KATAGLYPHIS_ORT_DEVICE=xnnpack target/release/kataglyphis_cli detect-latency --image third_party/ModelANT/contracts/fixtures/two_cats.jpg --runs $QUALITY_PERF_DETECTOR_RUNS"
 metrics = [{ key = "p50_ms", unit = "ms", better = "lower" }, { key = "p95_ms", unit = "ms", better = "lower" }]
 
 [[perf.command]]
 name = "detector_dnnl"
-run = "KATAGLYPHIS_ORT_DEVICE=dnnl target/release/kataglyphis_cli detect-latency --image third_party/ModelANT/contracts/fixtures/two_cats.jpg --runs 30"
+run = "KATAGLYPHIS_ORT_DEVICE=dnnl target/release/kataglyphis_cli detect-latency --image third_party/ModelANT/contracts/fixtures/two_cats.jpg --runs $QUALITY_PERF_DETECTOR_RUNS"
 metrics = [{ key = "p50_ms", unit = "ms", better = "lower" }, { key = "p95_ms", unit = "ms", better = "lower" }]
 
 [[perf.command]]

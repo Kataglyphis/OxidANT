@@ -3,7 +3,8 @@
 *Origin and path convention: [the crate README](../README.md).*
 
 The ray-traced and path-traced modes trace a BVH that the CPU builds and a compute kernel
-walks (`shaders/tracer/bvh_traverse.slang`, emitted to WGSL by Slang). It runs wherever
+walks (`shaders/tracer/bvh_traverse.slang`, emitted to WGSL by Slang). The walk itself is
+`shaders/common/bvh_walk.slang`, which the C++ engine shares. It runs wherever
 wgpu runs, natively and in the browser; there is no hardware ray-query backend (owner
 decision, 2026-11-15). This page is the core the modes build on (the build, the GPU data,
 the limits and the kernel API) and then [the modes](#the-modes). Code: `src/render/tracer/`.
@@ -40,7 +41,7 @@ Renderer tab) reports `Building { stage, fraction }` (the stage `Uploading` mean
 `Ready(TraceStats)` or `Failed(why)`; a new source cancels a running build at its next stage
 boundary, and `set_instances` during the build or the upload starts it over. Tests and snapshots
 block with `tracer_mut().finish_build(gpu, timeout)`, which uploads in one go. After the upload
-the tracer keeps the nodes, instances and materials, which a new root or instance count rebuilds
+the tracer keeps the nodes, instances, materials and emitter cells, which a new root or instance count rebuilds
 the top level from, and drops the triangles, positions, packed vertices and texels
 (`TraceScene::release_geometry`): for the full Colosseum about 175 MiB of nodes stay of the about
 480 MiB of arrays. A scene with a deformed mesh keeps them, since a pose re-skins and refits from
@@ -87,11 +88,11 @@ Group 1 (`TRACE_SCENE_GROUP`), compute-visible; a kernel keeps group 0 for itsel
 
 | Binding | WGSL | Content |
 | --- | --- | --- |
-| 0 `tracerRecords` | `array<vec4<f32>>` | Each node's first half (mesh nodes, then top-level ones), instances, materials |
+| 0 `tracerRecords` | `array<vec4<f32>>` | Each node's first half (mesh nodes, then top-level ones), instances, materials, the glowing triangles' cells |
 | 1 `tracerTriangles` | `array<vec4<u32>>` | Three global vertex indices; material in bits 0-23, MASK in bit 31; in leaf order |
 | 2 `tracerPositions` | `array<vec4<f32>>` | Vertex position, xyz |
 | 3 `tracerVertices` | `array<vec4<u32>>` | Oct normal (snorm16 x2), oct tangent (snorm16 x2, bitangent sign in bit 16), UV0 (f32 x2) |
-| 4 `tracerInfo` | uniform | `tlas_root`, `instance_base`, `material_base`, counts, both layer sides |
+| 4 `tracerInfo` | uniform | `tlas_root`, `instance_base`, `material_base`, `emitter_base`, counts, both layer sides |
 | 5, 6 | `texture_2d_array<f32>` | sRGB layers (base colour, emissive) and linear layers (metallic-roughness, normal, occlusion); square, power of two, full mips |
 | 7, 8 | `sampler` | Repeat, linear and nearest |
 | 9 `tracerNodeMax` | `array<vec4<f32>>` | Each node's second half, by node index |
@@ -101,10 +102,12 @@ A node and a packed vertex are 32 bytes, each split into two 16-byte halves in t
 so no binding outgrows 128 MiB before the triangles do ([Limits](#limits)). Records, in float4
 units: a node's first half is 1 (`min.xyz, first`; its `max.xyz, count` sits at the same index of
 `tracerNodeMax`; a leaf has `count > 0` and indexes triangles or one instance, an inner node's
-children are `first` and `first + 1`), so `instance_base` is the node count. An instance is 7: three rows of world-to-object, three of object-to-world,
-then `blas_root, flags (bit 0 mirrored), primitive, mesh`. A material is 14: base colour;
+children are `first` and `first + 1`), so `instance_base` is the node count. An instance is 8: three rows of world-to-object, three of object-to-world,
+then `blas_root, flags (bit 0 mirrored), primitive, mesh` and its emitter cell. An emitter cell is 1
+(`emitters.slang`'s `EmitterCell`). A material is 17: base colour;
 emissive rgb and MASK cutoff (-1 when not MASK); metallic, roughness, occlusion strength,
-normal scale; flags and layers; two `KHR_texture_transform` rows per slot. Material flags:
+normal scale; flags and layers; two `KHR_texture_transform` rows per slot; the dielectric's
+reflectance; two of the layers. Material flags:
 bits 0-1 alpha mode (0 opaque, 1 MASK, 2 BLEND), bit 2 double-sided, bit 3 unlit, bits 4-8
 the slots on TEXCOORD_1, from bit 9 four bits per slot for the U and V wrap (0 repeat,
 1 mirror, 2 clamp). Layers: base | metallic-roughness << 16, normal | emissive << 16,
@@ -120,8 +123,9 @@ array render with their factor alone.
 
 The scene binds 6 storage buffers, so a kernel keeps 2 of WebGPU's default 8 per stage,
 plus 2 sampled textures and 2 samplers. The modes' kernels use all 8: the scene's 6, the
-accumulation and the punctual lights; 3 sampled textures (the sky pass's cube is the third) and
-the scene's 2 samplers. A further kernel buffer has to share one of those. Every binding holds
+accumulation and the punctual lights; 11 of the 16 sampled textures (the scene's 2 and the 9 of
+`TraceLights`) and 3 samplers. A further kernel buffer has to share one of those or be a texture, as
+the sky table is. Every binding holds
 16 bytes an entry, so in the browser, at WebGPU's 128 MiB per storage binding, a scene holds
 about 8.4 M stored triangles, vertices and nodes, and 1.1 M instances. Natively `GpuContext`
 requests the adapter's `max_storage_buffer_binding_size` and `max_buffer_size` and every other
@@ -189,7 +193,7 @@ merges.
 a frame draws: the pick once the traced scene is on the GPU, raster until then, on whichever
 `raster_path` is set. An output whose 16-byte-per-pixel accumulation passes the device's storage
 binding or buffer limit rasters too, and `traced_fallback()` says why (the chip reads
-`accumulation too large, rastering`), so SSAO, the profiler and the outliner follow the frame drawn.
+`accumulation too large, rastering`). A debug view rasters too. So SSAO, the profiler and the outliner follow the frame drawn.
 A traced frame runs its kernel (`shaders/tracer/traced.slang`) over
 256 x 256 tiles into a per-pixel accumulation buffer, then `trace_resolve.slang` copies that into
 the HDR target, so exposure, bloom, the clouds and the tonemap run as after raster. The shadow
@@ -230,16 +234,76 @@ a white metal at roughness 0.3 kept 0.668 of the sky at 60 degrees, now 0.901, t
 absorbs. Metallic is the factor times the texture, so an untextured factor counts (the C++
 kernel once applied it with a texture only). Both renderers walk the path with
 `shaders/common/path_integrator.slang`'s `trace_path`, each over its own `ITracedScene` (here
-`trace_shading.slang`'s `TracerScene` over `bvh_traverse`, in C++ ray queries). A camera ray that
+`trace_shading.slang`'s `TracerScene` over `bvh_traverse`, in C++ `path_tracing.slang`'s). A camera ray that
 misses sees the drawn sky, `shaders/common/drawn_sky.slang` as the sky pass draws it: the cube map,
 the computed sky and its sun, the navy with the skybox off, or the procedural sky and its sun disk. A bounce that misses gets the
 sky's light as the raster's ambient term does: the IBL's prefiltered map at its sharpest level, or
 the gradient without one, times the ambient strength (`light_dir_ambient.w`) and the environment's
 intensity, without the disk, which NEE brings: the bake leaves a photo's or an `.hdr`'s own sun out
 (`shaders/common/sun_mask.slang`). Under a photo it finds the sunlit ground too.
-So the path tracer lights a scene as raster does, plus the bounces and the sky's occlusion. The
-environment is sampled only where a bounce happens to miss, with no importance sampling, so a small
-bright sun in an `.hdr` converges slowly.
+So the path tracer lights a scene as raster does, plus the bounces and the sky's occlusion.
+
+The sky table: every surface a path bounces off also asks the sky for light along a direction drawn where the sky
+stands out. So a small bright patch, a window in an interior panorama say, lights each sample a little instead of a
+few samples a lot. `shaders/common/sky_table.slang` draws the direction from an alias table over a cube map of 64 x 64
+cells a face, which `kataglyphis_assets::sky_table` builds on the CPU in about a millisecond. It is built from what a
+bounce miss gets, `bounce_sky`: the environment's panorama without the sun the bake masks, the computed sky without
+its disk, or the gradient, and the sunlit ground under a photo. So the Sun is in no table, and `sun_sample` alone
+brings it. A direction can come from the table or from a bounce, so each counts by the power heuristic
+(`power_heuristic`) of both densities, and the mean stays what it was. On a layered surface both densities and the light
+are those of all its lobes (`layered_towards`). The table steers the draws only: `bounce_sky`
+still gives the light, so the clouds before it need no place in the table.
+
+A cell counts as far as its luminance outshines three times the sky's mean, times its solid angle. The bounces find an
+even sky with less noise than a second way to draw it adds: with every cell in the table, a white card under a constant
+sky strayed 2.3 times as far. So the gradient and an even photo have no table, and their picture is the same to the bit.
+The error at 32 samples a pixel, of the card's mean, with that table and without:
+
+| Sky | With | Without |
+| --- | --- | --- |
+| A patch of 6 degrees, 400 times as bright | 0.060 | 1.551 |
+| A glow of 20 degrees, 10 times as bright | 0.032 | 0.194 |
+| The computed sky, a low Sun | 0.006 | 0.019 |
+| The computed sky, a high Sun | 0.009 | 0.009 |
+
+The last segment of a path has no bounce, so it takes no light from the table either. The sun's, the punctual light's,
+the sky's, the glowing triangle's and the fog's shadow rays leave from the one loop of `next_event`. `forward/sky_table.rs` builds the table for
+the first path-traced frame under another sky and rewrites it when the ground's light changes. It is an `Rgba32Float`
+texture at binding 10 of `TRACE_LIGHTS_GROUP`, and `TraceFrame::sky_turn.z` holds its cells a side. 0 means no table:
+with `TraceSettings::sample_sky` off, in the furnace, without ambient light and under an even sky.
+
+Glowing triangles: each of those surfaces also asks one glowing triangle for light, through a fourth shadow ray. So a
+small lamp lights every sample a little, where a bounce would find it in few. `shaders/common/emitters.slang` draws the
+instance by its light, then a triangle of its mesh, then a point evenly over it. A draw and a bounce count by the power
+heuristic of both densities, as with the sky, and the mean stays what it was. `TracerScene::emitter_surface` shades the
+drawn point as `closest` shades a hit: its texture, its coat, and black where a MASK cuts it out. The drawn ray gets the
+cone of the bounce it stands in for, so both read the texture at one level. It passes glass by chance as a bounce does,
+the glass of the lamp itself included.
+
+- The tables: `emitters.rs` weighs each triangle once a build, by its emissive factor, the mean of its emissive texels
+  and its area. `kataglyphis_assets::emitter_table` makes the cells. Moved instances only get new cells for themselves,
+  by their size. A pose does not weigh its triangles again.
+- A cell steers the draws only. The density takes the triangle's area as it lies in the world, and the picture stays
+  right when a weight is out of date.
+- The weights are the file's, whatever the inspector changes. A part that glows by an edit alone has no cell, so only
+  the bounces find it: the right light, with more noise.
+- Without a cell, found by the bounces alone: what lies past the 262144 strongest triangles (4 MiB), a triangle whose
+  texels were all black where they were read, and one that another triangle of its mesh or a second instance lies on
+  corner by corner, as a lamp's doubled back does. A ray meets one of such two and a draw would count both.
+- Two glowing surfaces that overlap without sharing their corners look a little too bright.
+- An unlit material sends no light, as before. `TraceFrame::sky_turn.w` is 0 without a glowing triangle, in the furnace
+  and with `TraceSettings::sample_emitters` ("Sample glowing surfaces") off. The paths then draw the numbers they always
+  did, and the picture is the same to the bit.
+
+How far a pixel strays at 64 samples, on a card a unit away from a lamp a tenth as wide:
+
+| Card | With | Without |
+| --- | --- | --- |
+| A white dielectric | 0.007 | 0.845 |
+| A metal of roughness 0.4 | 0.064 | 0.729 |
+| Under a coat | 0.008 | 0.319 |
+| A cloth | 0.002 | 0.112 |
+| A brushed metal | 0.011 | 0.883 |
 
 **Punctual lights.** Each path-traced segment picks one of the raster's `KHR_lights_punctual` lights
 uniformly, evaluates it as the raster does (`shaders/common/punctual_light.slang`, shared with
@@ -296,8 +360,8 @@ browser's GPU watchdog. Each dispatch binds its tile and samples at a dynamic un
 Each kernel compiles the first time its mode draws: SwiftShader, which backs WebGPU in a
 GPU-less Chrome, takes about two minutes for the path-tracing kernel and three seconds for the
 ray-tracing one; lavapipe takes about a second. SwiftShader inlines a whole traversal at every call site, so
-each kernel keeps one any-hit call: `next_event` traces the sun's and the punctual light's shadow
-rays from one loop, `direct_light` the sun's and every punctual light's (`tests/tracer.rs` counts
+each kernel keeps one any-hit call: `next_event` traces the sun's, the punctual light's, the sky's and
+the fog's shadow rays from one loop, `direct_light` the sun's and every punctual light's (`tests/tracer.rs` counts
 each kernel's call paths to `trace_any`, and the path tracer's to `trace_closest`). With a call each, the web demo's path-traced frame did not arrive within
 the browser test's 300 s; with the loop it took 117 s, against 124 before the punctual lights.
 
@@ -321,8 +385,22 @@ merged into the world-space mesh has no instances to change, so it keeps its pla
 upload: `Tracer::instances_current()` turns false and the tracer warns once for it. A count whose
 records pass the device's binding limit fails the traced scene (`TraceStatus::Failed`).
 
-**Shader reload.** F5's `ForwardRenderer::reload_shaders` builds both kernels, the resolve and
-the ray tracer's one-sample sky from `ShaderSources::traced`, `trace_resolve` and `sky` inside its
+**Traced shadows and occlusion of a raster frame.** `ForwardRenderer::traced_occlusion` picks them for the deferred path
+(`TracedOcclusionSettings`: `shadows`, `ambient_occlusion`, `rays_per_pixel` from 1 to 8). Both are off by default. The
+"TracedOcclusion" pass runs between the G-buffer and the lighting. `occlusion_rays.slang` sends each pixel's rays from the
+drawn depth to the sun's disk and into the sky. `occlusion_passes.slang` joins them with the last frames' and filters them.
+A still view keeps up to 255 samples a pixel, a moving one 64. After a change of the scene, the sun or the reach it is 8
+for 32 frames, so an old shadow goes. A pick builds the traced scene as a traced mode does. Until it is ready, the maps and
+SSAO draw on, and `traced_shares_wait()` says how far it is. The shadows' strength, SSAO's strength and its radius count for
+the rays too. The sun's size does even without soft edges, which only the maps' filter needs. Glass, fog and lamps keep
+their maps, so the cascades are drawn all the same. The four buffers cost 56 bytes a pixel. The largest has 16, so
+they fit wherever the path tracer's mean does. Many rays over a large picture go tile by tile, as the modes' samples do.
+F12 draws at least 32 frames of its own, and the screen's samples go on after it. Code: `src/render/traced_occlusion.rs`
+and `src/render/forward/traced_occlusion.rs`; tests: `tests/traced_occlusion.rs` and, for a corner's light,
+`tests/ambient_occlusion.rs`.
+
+**Shader reload.** F5's `ForwardRenderer::reload_shaders` builds both kernels, the resolve, the traced shadows' two modules and
+the ray tracer's one-sample sky from `ShaderSources::traced`, `trace_resolve`, `occlusion_rays`, `occlusion_passes` and `sky` inside its
 error scope, though they otherwise compile on their mode's first frame: a module the device
 refuses keeps the old pipelines, an accepted one replaces them and restarts the mean.
 
@@ -371,6 +449,11 @@ shadow ray lights the wall's shadow (0.096 against 0.097 raster), and the gradie
 environment turns the card blue (0.36, 0.80, 1.99 of the environment): each fails its test. So
 do the ray tracer without the punctual lights (IoU 0) and without their shadow ray (0.0960 behind
 the wall).
+The sky table's tests stand there too. A patch of the sky 6 degrees across lights a card: at 192 samples a pixel strays
+0.017 with the table and 0.739 without on a white dielectric, 0.019 and 0.642 on a rough metal. The test asks for a
+tenth and a quarter. Under a sky turned by 90 degrees it is 0.027 and 0.766 around one mean; a table turned the wrong
+way loses that light. The mean stays within four standard errors under these patches, the computed sky with a low Sun and
+a turned window over a sunlit ground. A frame of one segment, of the furnace or under an even sky is the same to the bit.
 `tests/feature_matrix.rs` runs the traced modes over the deferred path beside both raster paths:
 the clouds stop at a wall in front (0 wall pixels change in either mode while 10743 and 10748 of
 13332 sky pixels do), the traced depth against the raster one, the cube map, navy and procedural

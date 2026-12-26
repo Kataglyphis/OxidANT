@@ -1397,6 +1397,9 @@ mod tests {
         let addr = start(None, 9).await;
         let post = post(addr, "/healthz", "application/json", "{}").await;
         assert!(post.starts_with("HTTP/1.1 405"), "{post}");
+        // A foreign page's POST that would change nothing is refused for its method, as anyone's is.
+        let foreign = post_with(addr, "/healthz", "origin: http://evil.example\r\n", "{}").await;
+        assert!(foreign.starts_with("HTTP/1.1 405"), "{foreign}");
         let clip = get(addr, "/arrival.mp4", "").await;
         assert!(
             clip.starts_with("HTTP/1.1 404") && clip.ends_with("no arrival clip yet"),
@@ -1425,6 +1428,19 @@ mod tests {
             map.insert(*name, HeaderValue::from_str(value).unwrap());
         }
         map
+    }
+
+    #[test]
+    fn only_a_post_that_acts_is_kept_to_the_page_itself() {
+        for path in [
+            SETTINGS_PATH,
+            ask::ASK_PATH,
+            ask::ASK_APPROVE_PATH,
+            ask::SUMMARY_PATH,
+        ] {
+            assert!(acting_post(path), "{path}");
+        }
+        assert!(!acting_post(HEALTHZ_PATH) && !acting_post("/"));
     }
 
     #[test]

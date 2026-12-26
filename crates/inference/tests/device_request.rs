@@ -34,7 +34,9 @@ fn a_device_that_cannot_load_fails_by_name_and_the_cpu_falls_back() {
             probe.name
         );
         if refused.starts_with("ProviderUnavailable") {
-            assert!(error.contains(refused.as_str()), "{}: {error}", probe.name);
+            // AMD's plugin prints an uninitialised `GPU=` number, so each call's text ends differently.
+            let reason = refused.split("; GPU=").next().unwrap_or(refused);
+            assert!(error.contains(reason), "{}: {error}", probe.name);
         }
     }
     assert!(load_error(model, "gpu").contains("Unsupported"));

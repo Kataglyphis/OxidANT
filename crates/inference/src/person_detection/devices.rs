@@ -11,7 +11,7 @@ pub const AUTO: &str = "auto";
 pub enum DeviceKind {
     Cpu,
     Gpu,
-    /// No provider this workspace registers runs on an NPU yet, so no probe returns it.
+    /// The AI cores of a SpacemiT K3 (`spacemit`).
     Npu,
 }
 
@@ -69,6 +69,13 @@ pub fn known_device(name: &str) -> Result<String> {
     Ok(name)
 }
 
+/// Why this package refuses the `KATAGLYPHIS_ORT_DEVICE` it was started with, if it does; it loads no library.
+pub fn check_requested_device() -> Result<()> {
+    #[cfg(any(target_os = "linux", target_os = "android", windows))]
+    super::ort_backend::Device::check_at_start(config::ort_device(), config::package_ort_device())?;
+    Ok(())
+}
+
 /// Runs one kernel on each device of this host, loading no model; seconds with a GPU stack, so never on a start path.
 pub fn probe_devices() -> Vec<DeviceProbe> {
     #[cfg(any(target_os = "linux", target_os = "android", windows))]
@@ -88,18 +95,18 @@ pub fn probed_devices() -> &'static [DeviceProbe] {
 }
 
 /// What a setting's `device` loads: a name for `PersonDetector::on_device`, or `None` for [`super::PersonDetector::new`],
-/// which takes the environment's device, unset the CPU. The app and ObservANT share this rule.
+/// which takes the environment's device, else the package's, else the CPU. The app and ObservANT share this rule.
 pub fn engine_device(device: &str) -> Option<String> {
-    let environment_decides = std::env::var_os("KATAGLYPHIS_ORT_DEVICE").is_some()
-        || config::onnx_backend().as_deref() == Some("tract");
-    device_or_default(device, environment_decides, cfg!(windows))
+    let chosen =
+        config::ort_device_is_chosen() || config::onnx_backend().as_deref() == Some("tract");
+    device_or_default(device, chosen, cfg!(windows))
 }
 
-/// `auto` is DirectML then the CPU on Windows, and the CPU elsewhere, unless the environment decides.
-fn device_or_default(device: &str, environment_decides: bool, windows: bool) -> Option<String> {
+/// `auto` is DirectML then the CPU on Windows, and the CPU elsewhere, unless the environment or the package chose.
+fn device_or_default(device: &str, chosen: bool, windows: bool) -> Option<String> {
     let device = device.trim().to_ascii_lowercase();
     match device.as_str() {
-        "" | AUTO if environment_decides || !windows => None,
+        "" | AUTO if chosen || !windows => None,
         "" | AUTO => Some(AUTO.into()),
         _ => Some(device),
     }

@@ -9,6 +9,11 @@ const SHADERS: &[(&str, &str)] = &[
     ("tonemap", include_str!("../src/shaders/tonemap.wgsl")),
     ("fxaa", include_str!("../src/shaders/fxaa.wgsl")),
     (
+        "debug_lines",
+        include_str!("../src/shaders/debug_lines.wgsl"),
+    ),
+    ("outline", include_str!("../src/shaders/outline.wgsl")),
+    (
         "hdr_present",
         include_str!("../src/shaders/hdr_present.wgsl"),
     ),
@@ -53,6 +58,14 @@ const SHADERS: &[(&str, &str)] = &[
     (
         "denoise_passes",
         include_str!("../src/shaders/denoise_passes.wgsl"),
+    ),
+    (
+        "occlusion_rays",
+        include_str!("../src/shaders/occlusion_rays.wgsl"),
+    ),
+    (
+        "occlusion_passes",
+        include_str!("../src/shaders/occlusion_passes.wgsl"),
     ),
 ];
 
@@ -128,6 +141,70 @@ fn every_entry_point_translates_to_hlsl_and_msl() {
     }
 }
 
+/// The local vectors `block` writes at a component only known at run time. A local array has an address, so it may.
+fn run_time_writes(
+    module: &naga::Module,
+    function: &naga::Function,
+    block: &naga::Block,
+    found: &mut Vec<String>,
+) {
+    use naga::{Expression, Statement};
+    for statement in block {
+        match statement {
+            Statement::Store { pointer, .. } => {
+                let Expression::Access { base, .. } = function.expressions[*pointer] else {
+                    continue;
+                };
+                let Expression::LocalVariable(local) = function.expressions[base] else {
+                    continue;
+                };
+                let local = &function.local_variables[local];
+                if let naga::TypeInner::Vector { .. } = module.types[local.ty].inner {
+                    found.push(local.name.clone().unwrap_or_default());
+                }
+            }
+            Statement::Block(inner) => run_time_writes(module, function, inner, found),
+            Statement::If { accept, reject, .. } => {
+                run_time_writes(module, function, accept, found);
+                run_time_writes(module, function, reject, found);
+            }
+            Statement::Switch { cases, .. } => {
+                for case in cases {
+                    run_time_writes(module, function, &case.body, found);
+                }
+            }
+            Statement::Loop {
+                body, continuing, ..
+            } => {
+                run_time_writes(module, function, body, found);
+                run_time_writes(module, function, continuing, found);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Direct3D's FXC stops at such a write inside a loop (X3500), and naga's HLSL writer passes it on.
+#[test]
+fn no_shader_writes_a_vector_component_picked_at_run_time() {
+    let writes = |source: &str| {
+        let module = naga::front::wgsl::parse_str(source).expect("the shader parses");
+        let entries = module.entry_points.iter().map(|entry| &entry.function);
+        let mut found = Vec::new();
+        for function in module.functions.iter().map(|(_, f)| f).chain(entries) {
+            run_time_writes(&module, function, &function.body, &mut found);
+        }
+        found
+    };
+    let array = "fn f(n: i32) -> f32 { var v: array<f32, 4>; for (var i = 0; i < n; i++) { v[i] = 1.0; } return v[0]; }";
+    assert_eq!(writes(array), [""; 0], "an array is addressable");
+    let refused = "fn f(n: i32) -> vec3f { var v: vec3f; for (var i = 0; i < n; i++) { v[i] = 1.0; } return v; }";
+    assert_eq!(writes(refused), ["v"], "the check sees the write");
+    for (name, source) in SHADERS {
+        assert_eq!(writes(source), [""; 0], "{name}.wgsl");
+    }
+}
+
 /// A browser grants WebGPU's 4 bind groups whatever the adapter has; checked here so a lane without a GPU catches a 5th.
 #[test]
 fn no_shader_binds_past_webgpus_bind_group_limit() {
@@ -155,6 +232,33 @@ fn no_shader_binds_past_webgpus_bind_group_limit() {
         "WebGPU allows @group(0) to @group({}); fold these into a lower group: {past:#?}",
         max_bind_groups - 1
     );
+}
+
+/// Joints and their matrices are the only arrays a vertex stage reads, and wgpu's downlevel devices bind four a stage.
+#[test]
+fn a_vertex_stage_reads_two_storage_buffers_at_most() {
+    let mut most = 0;
+    for (name, source) in SHADERS {
+        let module = naga::front::wgsl::parse_str(source)
+            .unwrap_or_else(|e| panic!("{name}.wgsl must parse: {e:?}"));
+        let info = Validator::new(ValidationFlags::all(), Capabilities::all())
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("{name}.wgsl must validate: {e:?}"));
+        for (index, entry) in module.entry_points.iter().enumerate() {
+            if entry.stage != naga::ShaderStage::Vertex {
+                continue;
+            }
+            let uses = info.get_entry_point(index);
+            let read = module.global_variables.iter().filter(|(handle, var)| {
+                matches!(var.space, naga::AddressSpace::Storage { .. }) && !uses[*handle].is_empty()
+            });
+            let read = read.count() as u32;
+            assert!(read <= 2, "{name}.wgsl: {} reads {read}", entry.name);
+            most = most.max(read);
+        }
+    }
+    let downlevel = wgpu::Limits::downlevel_defaults().max_storage_buffers_per_shader_stage;
+    assert!((2..=downlevel).contains(&most), "{most} of {downlevel}");
 }
 
 /// A module that skips a group needs a pipeline layout that leaves one out, which Safari refuses and wgpu takes.
@@ -314,6 +418,8 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
     ("traced", &["cs_ray_trace", "cs_path_trace"]),
     ("trace_resolve", &["vs_main", "fs_main", "fs_denoised"]),
     ("denoise_passes", &["cs_join", "cs_filter"]),
+    ("occlusion_rays", &["cs_occlusion_rays"]),
+    ("occlusion_passes", &["cs_join", "cs_filter"]),
 ];
 
 #[test]
@@ -458,7 +564,11 @@ fn shadow_masked_uses_the_forward_pass_uv_set() {
     let if_idx = fs_body.find("if(").unwrap_or_else(|| {
         panic!("fs_shadow_masked must contain the discard test; body:\n{fs_body}")
     });
-    let condition = extract_balanced(fs_body, if_idx + 2, '(', ')');
+    let mut condition = extract_balanced(fs_body, if_idx + 2, '(', ')');
+    // The outline's silhouette asks the same helper.
+    if condition.contains("cut_out_0(") {
+        condition = fn_body(source, "cut_out_0");
+    }
     assert!(
         condition.contains("base_color"),
         "fs_shadow_masked's discard test must include the base-colour alpha factor; condition:\n{condition}"

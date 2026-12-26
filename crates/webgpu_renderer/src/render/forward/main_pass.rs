@@ -3,17 +3,19 @@
 
 use super::frame::FrameView;
 use super::primitive::GpuPrimitive;
+use super::streams::Skinning;
 use super::{
     ForwardRenderer, DEPTH_FORMAT, HDR_FORMAT, MSAA_SAMPLE_COUNT, NEARER, NEARER_OR_LEVEL,
 };
 use crate::render::bind_layout;
 use crate::render::gpu_timing::TimedPass;
 use crate::render::graph::Resource;
-use crate::scene::{InstanceRaw, Vertex, VertexLayout as _};
+use crate::scene::{BaseVertex, InstanceRaw, VertexLayout as _};
+use kataglyphis_render_core::debug_view::DebugView;
 use kataglyphis_render_core::lens::FAR_DEPTH;
 
-/// Where the sky's background starts before anything draws, in both raster paths.
-pub(super) const HDR_CLEAR: wgpu::Color = wgpu::Color {
+/// Where a lit picture's background starts before anything draws, in both raster paths.
+const HDR_CLEAR: wgpu::Color = wgpu::Color {
     r: 0.05,
     g: 0.05,
     b: 0.08,
@@ -47,6 +49,26 @@ impl ForwardPipelineSet {
             double_sided: make(opaque, None, "_double_sided"),
             blend: make(blend, back, "_blend"),
             blend_double_sided: make(blend, None, "_blend_double_sided"),
+        }
+    }
+
+    /// Builds a set that never draws a blended primitive; its blended slots repeat the opaque pipelines.
+    pub(super) fn build_unblended(
+        device: &wgpu::Device,
+        source: &PipelineSource<'_>,
+        front_face: wgpu::FrontFace,
+        targets: &SceneTargets<'_>,
+        label: &str,
+    ) -> Self {
+        let back = (front_face, Some(wgpu::Face::Back));
+        let opaque = scene_pipeline(device, source, targets, back, label);
+        let both = format!("{label}_double_sided");
+        let double_sided = scene_pipeline(device, source, targets, (front_face, None), &both);
+        Self {
+            blend: opaque.clone(),
+            blend_double_sided: double_sided.clone(),
+            opaque,
+            double_sided,
         }
     }
 
@@ -97,7 +119,13 @@ impl MainPipelines {
             ],
             immediate_size: 0,
         });
-        let upright = create_forward_pipeline_set(device, &shader, &layout, wgpu::FrontFace::Ccw);
+        let upright = create_forward_pipeline_set(
+            device,
+            &shader,
+            &layout,
+            wgpu::FrontFace::Ccw,
+            Default::default(),
+        );
         let prepass = create_prepass_pipeline_set(device, &shader, &layout, wgpu::FrontFace::Ccw);
         Self {
             upright,
@@ -167,6 +195,7 @@ impl ForwardRenderer {
                 &self.main.shader,
                 &self.main.layout,
                 wgpu::FrontFace::Cw,
+                Default::default(),
             ));
         }
         if self.main.prepass_mirrored.is_none() {
@@ -193,9 +222,13 @@ impl ForwardRenderer {
         let mut pass = self.begin_forward_pass(encoder);
         // Per-frame groups 1-3; rebound after the sky, whose own layout invalidates them.
         self.bind_frame_groups(&mut pass);
-        self.draw_opaque(&mut pass, view, self.main.sets());
-        self.sky.draw(&mut pass);
+        self.draw_opaque(&mut pass, view, self.wire_faces(self.main.sets()));
+        if !self.debug_view.is_on() {
+            self.sky.draw(&mut pass);
+        }
         self.draw_blended(&mut pass, view, self.main.sets());
+        self.draw_wireframe(&mut pass, view, MSAA_SAMPLE_COUNT);
+        self.aids.lines.draw(&mut pass, MSAA_SAMPLE_COUNT);
     }
 
     /// SSAO's single-sample depth of the opaque and MASK primitives, before the forward pass shades them.
@@ -234,8 +267,12 @@ impl ForwardRenderer {
                 view: self.targets.view(Resource::HdrMsaa),
                 resolve_target: Some(self.targets.view(Resource::HdrColor)),
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(HDR_CLEAR),
-                    store: wgpu::StoreOp::Discard,
+                    load: wgpu::LoadOp::Clear(self.background()),
+                    store: if self.targets.keeps_samples {
+                        wgpu::StoreOp::Store
+                    } else {
+                        wgpu::StoreOp::Discard
+                    },
                 },
                 depth_slice: None,
             })],
@@ -255,6 +292,15 @@ impl ForwardRenderer {
             occlusion_query_set: None,
             multiview_mask: None,
         })
+    }
+
+    /// What the scene's target is cleared to: black under a debug view, whose empty pixels then hold no value.
+    pub(super) fn background(&self) -> wgpu::Color {
+        if self.debug_view.is_on() {
+            wgpu::Color::BLACK
+        } else {
+            HDR_CLEAR
+        }
     }
 
     pub(super) fn bind_frame_groups(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -282,13 +328,16 @@ impl ForwardRenderer {
         }
     }
 
-    /// Transparents last, farthest first, no depth writes.
+    /// Transparents last, farthest first, no depth writes; none under a wireframe, as [`Self::draw_wireframe`] says.
     pub(super) fn draw_blended(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         view: &FrameView,
         sets: WindingSets<'_>,
     ) {
+        if self.debug_view == DebugView::Wireframe {
+            return;
+        }
         let eye = view.eye;
         let mut blended: Vec<usize> = (0..self.primitives.len())
             .filter(|&i| {
@@ -311,7 +360,7 @@ impl ForwardRenderer {
     }
 
     /// Binds primitive `index`'s group 0 and LOD-selected geometry, then draws each slot from its camera arguments.
-    fn draw_primitive(
+    pub(super) fn draw_primitive(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         sets: WindingSets<'_>,
@@ -320,9 +369,9 @@ impl ForwardRenderer {
     ) {
         let prim = &self.primitives[index];
         let draw_cull = &self.culling.draw_cull;
-        let (vertex_buffer, index_buffer, _) = prim.geometry_for(view.eye);
+        let (index_buffer, _) = prim.indices_for(view.lod.as_ref());
         pass.set_bind_group(0, &prim.bind_group, &[]);
-        pass.set_vertex_buffer(0, vertex_buffer.slice(..));
+        pass.set_vertex_buffer(0, prim.streams.base.slice(..));
         pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         for (slot_index, slot) in self.culling.slots_of(index) {
             let instances = prim.instance_buffer.slice(slot.instance_offset()..);
@@ -334,7 +383,7 @@ impl ForwardRenderer {
     }
 }
 
-/// Bindings 0-2 sample the shadow map, 3..=12 are the material slot pairs and 13 the joints.
+/// Bindings 0-2 sample the shadow map, 3..=12 are the material slot pairs, 13 and 20 the skin.
 fn create_material_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let mut entries: Vec<wgpu::BindGroupLayoutEntry> = vec![
         bind_layout::uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
@@ -365,11 +414,7 @@ fn create_material_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLa
         ));
     }
 
-    entries.push(bind_layout::storage_buffer(
-        13,
-        wgpu::ShaderStages::VERTEX,
-        true,
-    ));
+    entries.extend(Skinning::layout_entries());
 
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("forward_bind_group_layout"),
@@ -377,11 +422,13 @@ fn create_material_bind_group_layout(device: &wgpu::Device) -> wgpu::BindGroupLa
     })
 }
 
+/// The forward pass's set; `bias` moves the opaque faces' depth, by nothing outside a wireframe.
 pub(super) fn create_forward_pipeline_set(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,
     pipeline_layout: &wgpu::PipelineLayout,
     front_face: wgpu::FrontFace,
+    bias: wgpu::DepthBiasState,
 ) -> ForwardPipelineSet {
     let source = PipelineSource {
         shader,
@@ -394,7 +441,7 @@ pub(super) fn create_forward_pipeline_set(
         &source,
         front_face,
         [
-            &SceneTargets::opaque("fs_main", &opaque, MSAA_SAMPLE_COUNT),
+            &SceneTargets::opaque("fs_main", &opaque, MSAA_SAMPLE_COUNT, bias),
             &SceneTargets::blended("fs_main", &blend, MSAA_SAMPLE_COUNT),
         ],
         "forward_pipeline",
@@ -412,27 +459,8 @@ pub(super) fn create_prepass_pipeline_set(
         shader,
         layout: pipeline_layout,
     };
-    let targets = SceneTargets::opaque("fs_depth_prepass", &[], 1);
-    let opaque = scene_pipeline(
-        device,
-        &source,
-        &targets,
-        (front_face, Some(wgpu::Face::Back)),
-        "depth_prepass",
-    );
-    let double_sided = scene_pipeline(
-        device,
-        &source,
-        &targets,
-        (front_face, None),
-        "depth_prepass_double_sided",
-    );
-    ForwardPipelineSet {
-        blend: opaque.clone(),
-        blend_double_sided: double_sided.clone(),
-        opaque,
-        double_sided,
-    }
+    let targets = SceneTargets::opaque("fs_depth_prepass", &[], 1, Default::default());
+    ForwardPipelineSet::build_unblended(device, &source, front_face, &targets, "depth_prepass")
 }
 
 /// The HDR colour target, alpha-blended for BLEND materials.
@@ -460,22 +488,41 @@ pub(super) struct SceneTargets<'a> {
     targets: &'a [Option<wgpu::ColorTargetState>],
     depth_write: bool,
     depth_compare: wgpu::CompareFunction,
+    bias: wgpu::DepthBiasState,
     samples: u32,
 }
 
 impl<'a> SceneTargets<'a> {
-    /// Writes depth; a depth tie goes to the last draw, as in the C++ renderer.
+    /// Writes depth, moved by `bias`; a depth tie goes to the last draw, as in the C++ renderer.
     pub(super) fn opaque(
         fragment: &'a str,
         targets: &'a [Option<wgpu::ColorTargetState>],
         samples: u32,
+        bias: wgpu::DepthBiasState,
     ) -> Self {
         Self {
             fragment,
             targets,
             depth_write: true,
             depth_compare: NEARER_OR_LEVEL,
+            bias,
             samples,
+        }
+    }
+
+    /// Over the depth the same primitives left: nothing promises two pipelines a vertex's place to the last bit.
+    pub(super) fn again(
+        fragment: &'a str,
+        targets: &'a [Option<wgpu::ColorTargetState>],
+        samples: u32,
+    ) -> Self {
+        let nearer = wgpu::DepthBiasState {
+            constant: 4,
+            ..Default::default()
+        };
+        Self {
+            depth_write: false,
+            ..Self::opaque(fragment, targets, samples, nearer)
         }
     }
 
@@ -490,6 +537,7 @@ impl<'a> SceneTargets<'a> {
             targets,
             depth_write: false,
             depth_compare: NEARER,
+            bias: wgpu::DepthBiasState::default(),
             samples,
         }
     }
@@ -509,7 +557,7 @@ fn scene_pipeline(
         vertex: wgpu::VertexState {
             module: source.shader,
             entry_point: Some("vs_main"),
-            buffers: &[Some(Vertex::LAYOUT), Some(InstanceRaw::LAYOUT)],
+            buffers: &[Some(BaseVertex::LAYOUT), Some(InstanceRaw::LAYOUT)],
             compilation_options: Default::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -528,7 +576,7 @@ fn scene_pipeline(
             depth_write_enabled: Some(spec.depth_write),
             depth_compare: Some(spec.depth_compare),
             stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
+            bias: spec.bias,
         }),
         multisample: wgpu::MultisampleState {
             count: spec.samples,

@@ -67,7 +67,7 @@ KATAGLYPHIS_ORT_DEVICE=cuda cargo run -p kataglyphis_cli -- gui --backend vulkan
 ```
 
 CUDA first runs one kernel on the card. On a card the images' ONNX Runtime has no kernel for
-(an RTX 20xx today), `cuda` fails naming the card and its compute capability, and `auto` moves on,
+(an RTX 20xx today), `cuda` fails and names the card and its compute capability. `auto` moves on,
 to the CPU in the end. An NVIDIA package defaults to `cuda`, so such a card sets `cpu` or `auto`.
 `auto` tries DirectML on Windows, CUDA then MIGraphX on Linux, then the CPU.
 
@@ -100,8 +100,8 @@ A host with several graphics cards has an entry for each: the plain name is the 
 another one. Every place that takes a device name takes these ([§ Which card a number names](#which-card-a-number-names)).
 With a GPU stack that takes seconds, so a settings page calls it, never a stream's start.
 `WebcamStreamConfig.device` takes such a name or `auto`, the Dart default.
-`auto` is the package's `KATAGLYPHIS_ORT_DEVICE` when set.
-Unset, it is DirectML then the CPU on Windows, and the CPU elsewhere.
+`auto` is `KATAGLYPHIS_ORT_DEVICE` when set, else the package's own device.
+Without either, it is DirectML then the CPU on Windows, and the CPU elsewhere.
 A named device that cannot load fails the start with `ProviderUnavailable`.
 
 Desktop Flutter consumers can call `profile_person_detection` through the Rust
@@ -116,17 +116,21 @@ Optional environment variables:
 
 - `KATAGLYPHIS_ONNX_MODEL` – path to the ONNX model. Unset, the app takes
   `resources\models\deim_dfine_n_coco.onnx` beside its exe, where the portable bundle,
-  the MSIX and the MSI all put it, and otherwise the checkout's
+  the MSIX and the MSI all put it. Next comes the same path in `data` beside the exe, as in a
+  Flutter bundle on Linux. Last comes the checkout's
   `resources/models/deim_dfine_n_coco.onnx`, a path fixed at compile time. Models are
   not tracked: `scripts/linux/fetch-models.sh` (Windows: `scripts/windows/Get-Models.ps1`)
   downloads what `resources/models/models.lock` names and checks its SHA-256
 - `KATAGLYPHIS_ONNX_BACKEND` – `tract` or `ort` (default: automatic)
 - `KATAGLYPHIS_ORT_DEVICE` – `cpu` | `auto` | `cuda` | `migraphx` (Linux) | `directml` (Windows) |
-  `xnnpack` | `dnnl`, or a further card as `cuda:1`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
+  `xnnpack` | `dnnl` | `spacemit` (riscv64 Linux), or a further card as `cuda:1`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
   is missing or cannot load, the load fails with `ProviderUnavailable`, never a CPU session.
   The chain ONNX Runtime builds XNNPACK on every arch and DNNL on x86_64 only, so `dnnl` is
   `ProviderUnavailable` on arm64. A host without oneDNN's library (`libdnnl.so.3`, on Windows `dnnl.dll`
   beside ONNX Runtime) gets the same answer on x86_64.
+- `KATAGLYPHIS_PACKAGE_ORT_DEVICE` – read at build time only: the device of a package with one provider, such as `cuda`.
+  It is the default of `KATAGLYPHIS_ORT_DEVICE`, which then takes only this device, a card of it, `cpu` and `auto`.
+  An app asks `check_ort_device()` at its start. The answer is the refusal as text; no library is loaded
 - `KATAGLYPHIS_DIRECTML_DEVICE_ID` – optional non-negative Windows DXGI adapter index for DirectML; unset uses ONNX Runtime's default GPU selection
 - `KATAGLYPHIS_ORT_THREADS` – ONNX Runtime's intra-op threads (default: the usable CPUs but one, 1 to 8, the
   family's rule since 2026-11-15; `0` keeps ORT's own one per core). A usable CPU is in the affinity mask and
@@ -162,6 +166,10 @@ GPU inference notes:
   the paths tried or ONNX Runtime's reason. Before the registration four bytes are copied to the
   GPU in a child process; the load fails with `ProviderUnavailable` if that takes over
   30 seconds, as it does under WSL on an RX 9070 XT. Not run on a card yet: [BACKLOG.md](../BACKLOG.md).
+- `spacemit` runs a model on the AI cores of a SpacemiT K3, through SpacemiT's plugin. The module comes from
+  `$ORT_SPACEMIT_EP_ROOT/lib`, which the hub's riscv64 image has, or lies beside ONNX Runtime. Its folder also needs
+  `libspacemit_core.so.2` and `libspert.so.1`. `auto` never picks it. The plugin brings its own workers. So
+  ONNX Runtime's pool has one thread, and `KATAGLYPHIS_ORT_THREADS` has no effect.
 - These options select an execution provider; they do not install its libraries.
   The current CPU packages do not include the GPU runtime closure.
 - `auto` tries CUDA, then MIGraphX on Linux or DirectML on Windows, and falls back
@@ -258,16 +266,17 @@ cargo run -p kataglyphis_burn_demos -- onnx-detector --runs 1 --print-topk 3
 The native viewer opens AssetANT's Colosseum by default (CC BY 4.0, Sulo456). Scenes are data,
 never tracked: `resources/scenes/scenes.lock` pins each archive by SHA-256, and the fetch unpacks
 it into `resources/scenes/<name>/` through the hub's `KATAGLYPHIS_ASSET_CACHE`, the cache
-BeschleunigerBallett's scene fetch uses too. No package and no CI step fetches them.
+BeschleunigerBallett's scene fetch uses too. No package holds them. The lock also names the web demo's sky, which
+[`webgpu-demo-site.sh`](testing.md#the-web-demo-in-a-browser) puts beside the page with the lighter Colosseum.
 
 ```bash
 scripts/linux/fetch-models.sh --scenes   # Windows: scripts\windows\Get-Models.ps1 -Scenes
-cargo run -p kataglyphis_webgpu_renderer --example viewer [scene.gltf|scene.glb|model.obj] [--adapter <name>]
+cargo run -p kataglyphis_webgpu_renderer --example viewer [scene.gltf|scene.glb|model.obj] [--adapter <name>] [--view <file>#<name>] [--no-preferences]
 ```
 
-**The adapter.** The viewer logs every adapter at startup (`RUST_LOG=info`) and takes the one whose
-`name (API)` label the name is, case-insensitively, else the best-ranked usable one it is a part of;
-two adapters with the same label are `name (API) #1` and `#2`, in the order listed:
+**The adapter.** The viewer logs every adapter at startup (`RUST_LOG=info`), with its PCI bus id where the driver
+tells one. It takes the one whose `name (API)` label or bus id the name is, case-insensitively, else the best-ranked
+usable one whose label it is a part of. The name comes from:
 
 1. `--adapter <name>` (or `--adapter=<name>`);
 2. `KATAGLYPHIS_ADAPTER`, else wgpu's `WGPU_ADAPTER_NAME`;
@@ -277,7 +286,15 @@ two adapters with the same label are `name (API) #1` and `#2`, in the order list
 
 A name that matches nothing logs a warning and falls back to 3. The Renderer tab's ADAPTER list
 marks the one in use; *Use* on another starts the viewer again with `--adapter <label>` and the
-original arguments, the flag before a `--`, then exits. The browser offers one adapter: Chrome ignores the page's power
+original arguments, the flag before a `--`, then exits.
+
+Identical cards are `name (API) #1` and `#2` in the list, in the driver's order. That order can change, so *Use* passes
+`name (API) [0000:41:00.0]` for one of them, with its bus id. A `#2` typed or saved earlier still means the second one
+listed, and *Use* passes it too where the driver tells no bus id for each card. If the named card is gone, an identical
+one takes its place and the log says so. The rule is `kataglyphis_render_core::adapter_list`, and the C++
+engine follows it too.
+
+The browser offers one adapter: Chrome ignores the page's power
 preference on Windows (crbug.com/369219127) and takes the GPU set under Windows Settings > System >
 Display > Graphics > Chrome. The status bar names it from `GPUAdapterInfo` (`WebGPU · intel
 gen-12lp`) and marks an integrated one with that hint.
@@ -287,12 +304,52 @@ bloom, one 1024 cascade, Auto scale from 0.75), Medium (deferred and FXAA, SSAO 
 cascades, Auto scale from 1), High (the defaults: forward at 4x MSAA, FXAA on every frame, three 2048
 cascades whose edges soften by the sun's size, scale 1) and Ultra (High with temporal anti-aliasing, 4096 cascades and PCF radius 3). Editing a setting a
 preset owns shows Custom. The browser starts at Medium on an integrated, virtual or unknown GPU,
-Low on a CPU one and High on a discrete one; the viewer starts at High. Nothing is persisted.
+Low on a CPU one and High on a discrete one; the viewer starts at High. Your own defaults go over either.
 Temporal AA averages the last frames, each sampled at another place in its pixels: up to 64 while the
 picture stands still, 10 while the camera moves. It runs in FXAA's place in the forward, deferred and
 ray-traced modes, off by default. The path tracer has a mean of its own. F12 averages 16 frames under it,
 `headless_render --temporal N` as many as it is told. A path-traced F12 takes as many samples a pixel as the screen's
 mean holds, in at most 64 frames. In both cases the screen's mean goes on after the shot.
+Rays can take the place of the deferred path's shadow maps and SSAO. Pick "Traced" as the Sun tab's "Shadows" or the
+Renderer tab's "AO". "Rays" is how many a pixel casts a frame. Both are off by default.
+A debug view, from the Renderer tab's DEBUG section, shows one value of the surfaces, or their edges, in place of the lit
+picture. The values are as stored, so a pixel can be read off: 128 is a roughness of 0.5. The background is black. A
+traced mode rasters meanwhile. The wireframe draws blended surfaces such as glass without faces, so what lies behind them
+shows. `headless_render --debug-view NAME` writes the same picture to a file.
+Four switches below it draw lines over the scene. "Boxes" is the scene's box in white and each part's in blue. "Light
+ranges" is a ball for a point light and a cone for a spot, in amber. A light without a range gets a small star. "Cascade
+boxes" is what each shadow map covers: red, green, blue, the finest first. "Culling frustum" holds the view that culls
+where the camera stands and shows it in magenta. Move on, and what it leaves out is gone. Switch it off to let go. A line
+behind something is faint. The traced modes show the lines too. They cull nothing, so there nothing is left out.
+The profiler's Memory tab shows what this renderer holds on the GPU, as wgpu's allocator reports it on Vulkan
+and Direct3D 12, and the largest labels. "Pass targets" are the textures that a frame's passes share. wgpu tells neither
+the card's size nor what other programs hold. A browser and Metal report nothing, so there only the pass targets show.
+A click on the scene picks a part of the model. A line runs round it, also where something stands before it, with three
+arrows and three rings in the middle. They move and turn the whole model along the world's axes. A drag beside them still
+turns the camera. A click beside the model hides them. Screenshots never show the line.
+The Model tab's MATERIAL section edits the picked part's material, on every part that shares it. LIGHTS lists the scene's
+own lights. Click one to edit it. "Reset" brings the file's values back. An edit lasts until a load, and nothing writes to
+the model's file. A clip goes on moving a light that you edited. The baked sky visibility keeps the file's base colour.
+The Edit menu takes changes of the settings back and makes them again, with Ctrl+Z and Ctrl+Y. The camera
+is no such change, and loading a scene starts the list anew.
+
+"Save this view" in the Camera tab keeps the camera, the sun and the render mode. The file is `views/<scene>.json` below
+the working directory. A scene goes by its file's folder and name, such as `Sponza/Sponza`. In a browser it is the
+page's storage. A row shows its view again. "Fly through" moves the camera
+from view to view, and moving it yourself ends the flight. You may edit the file: rename a view, or leave out its sun or
+its mode. `seconds` is how long the flight takes to reach a view.
+
+`--view <file>#<name>` starts the viewer there, and `headless_render --view` draws it. Without a name both take the
+file's first view. The C++ engine reads the same files.
+
+"Save as my defaults" in the View menu keeps every setting that belongs to no scene, the docks and the UI's scale. The
+next start takes them up, and "Forget my defaults" removes them. Nothing is saved by itself. Left out are the model's
+place, its clip, its edited materials and lights, the render mode, the debug view, the camera, the shadows' distance and
+the white furnace. A scene that brings its own sun still sets it. The file is `preferences.json` in the folder
+`kataglyphis`, below `%APPDATA%` on Windows and below `$XDG_CONFIG_HOME` or `~/.config` elsewhere; a browser keeps it in
+the page's storage. `--no-preferences` starts the viewer without it. A file that does not read is reported, and replaced
+only when you ask twice. "Reset layout" returns to the program's own docks.
+
 **VSync** is on (Fifo), as in the C++ engine; the Renderer tab's DISPLAY switch or the Render menu
 turns it off, which presents Mailbox where the surface offers it, else Immediate, else Fifo. The
 browser always presents in step with the display, so its switch stays on.
@@ -342,8 +399,10 @@ reverse of the C++ order, so a canvas of about 800 px keeps the library. Under 5
 wide, or 480 high under a finger, the editor turns compact: one Menu in the bar, which opens the Scene,
 Inspector or Profiler as a sheet over the scene. A finger (`(pointer: coarse)`) gets 44-point rows, one finger
 orbits, two pinch to zoom and pan when dragged together, and a phone's canvas starts with Auto render scale.
-Staged by `scripts/linux/webgpu-demo-stage.sh`, the page is installable (`manifest.json`) and its service worker
-(`sw.js`) keeps the build, and each scene once loaded, for offline use; a new build or a new scene beside it is a new content hash.
+`scripts/linux/webgpu-demo-site.sh` builds the page's whole site
+([testing.md](testing.md#the-web-demo-in-a-browser)). There the page is installable (`manifest.json`) and its service
+worker (`sw.js`) keeps the build, and each scene once loaded, for offline use; a new build or a new scene beside it is a
+new content hash.
 
 ## Checking the wasm32 and Android builds
 

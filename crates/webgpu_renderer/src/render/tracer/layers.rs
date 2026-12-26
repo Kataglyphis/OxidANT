@@ -272,7 +272,7 @@ struct Codec {
 }
 
 /// sRGB byte to linear, computed once.
-fn srgb_table() -> &'static [f32; 256] {
+pub(super) fn srgb_table() -> &'static [f32; 256] {
     static TABLE: OnceLock<[f32; 256]> = OnceLock::new();
     TABLE.get_or_init(|| std::array::from_fn(|b| crate::render::texture::srgb_to_linear(b as u8)))
 }

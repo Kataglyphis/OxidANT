@@ -559,6 +559,19 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_or_odd_picture_size_is_refused() {
+        for (width, height) in [(0, 480), (640, 0), (640, 481)] {
+            let config = Config {
+                width,
+                height,
+                ..Config::default()
+            };
+            let why = config.validate().unwrap_err().to_string();
+            assert!(why.contains(&format!("(got {width}x{height})")), "{why}");
+        }
+    }
+
+    #[test]
     fn validation_rejects_what_the_pipeline_cannot_take() {
         assert!(Config::default().validate().is_ok());
         let bad = [
@@ -638,6 +651,19 @@ mod tests {
             ..Config::default()
         };
         assert!(unrestricted.validate().is_ok());
+    }
+
+    #[test]
+    fn an_odd_or_zero_side_is_refused_whichever_it_is() {
+        for (width, height) in [(640, 479), (640, 0), (641, 480), (0, 480)] {
+            let config = Config {
+                width,
+                height,
+                ..Config::default()
+            };
+            let err = config.validate().unwrap_err().to_string();
+            assert!(err.contains("must be even and non-zero"), "{err}");
+        }
     }
 
     #[test]

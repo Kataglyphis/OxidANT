@@ -2,12 +2,13 @@
 
 use glam::{Mat4, Vec4};
 use kataglyphis_render_core::atmosphere::FarAir;
+use kataglyphis_render_core::debug_lines::LineSets;
 use kataglyphis_render_core::fog::FogSettings;
 use kataglyphis_render_core::temporal::{mip_bias, TemporalView};
 
 use super::frame::FrameView;
 use super::motion::Pose;
-use super::{ForwardRenderer, RasterPath, SkyVisibilityGrid};
+use super::{ForwardRenderer, RasterPath, SkyVisibilityGrid, TracedShares};
 use crate::context::GpuContext;
 use crate::render::clouds::{CloudParams, CloudSettings};
 use crate::render::gpu_timing::TimedPass;
@@ -31,6 +32,7 @@ struct Drawn {
     shadows: ShadowSettings,
     /// SSAO's strength and radius.
     occlusion: (f32, f32),
+    traced_shares: TracedShares,
     /// `None` without clouds; the parameters move with the wind.
     clouds: Option<(CloudSettings, CloudParams)>,
     fog: FogSettings,
@@ -39,6 +41,10 @@ struct Drawn {
     trace: TraceSettings,
     /// How many draws the last read-back occlusion cull hid: one that it lets back in changes the picture.
     hidden: u32,
+    /// The switch that holds the culling view also changes what is there.
+    lines: LineSets,
+    /// Whether levels of detail stand in for far meshes; which ones changes with the view.
+    levels: bool,
     /// Changes in place: [`TemporalState::scene`], and the traced scene's generation.
     scene: (u64, u64),
 }
@@ -65,7 +71,7 @@ pub(super) struct TemporalState {
 impl ForwardRenderer {
     /// Whether the frame [`Self::drawn_mode`] draws joins the mean of the last ones; a path-traced one keeps its own.
     pub fn temporal_runs(&self) -> bool {
-        self.temporal && self.drawn_mode() != RenderMode::PathTraced
+        self.temporal && !self.debug_view.is_on() && self.drawn_mode() != RenderMode::PathTraced
     }
 
     /// The frame's projection, moved to its sample of every pixel of the scene where the frame is resolved, for `sizes`,
@@ -102,6 +108,7 @@ impl ForwardRenderer {
     pub(super) fn restart_temporal(&mut self) {
         self.temporal_state.view.restart();
         self.temporal_state.poses.clear();
+        self.restart_traced_shares();
         self.scene_changed();
     }
 
@@ -148,6 +155,7 @@ impl ForwardRenderer {
             lights: self.lights.fingerprint(),
             shadows: self.shadows,
             occlusion: (self.ssao_strength, self.ssao_radius),
+            traced_shares: self.traced_shares(),
             clouds: clouds
                 .enabled
                 .then(|| (clouds, clouds.params_at(self.cloud_time_seconds))),
@@ -156,6 +164,8 @@ impl ForwardRenderer {
             seen: self.sky_visibility_uniforms(),
             trace: self.trace_settings,
             hidden: considered.saturating_sub(drawn),
+            lines: self.debug_lines,
+            levels: self.lod_enabled,
             scene: (self.temporal_state.scene, self.tracer.generation()),
         }
     }
@@ -195,7 +205,7 @@ mod tests {
         crate::load_gltf(&path).expect("moving_parts.gltf must load")
     }
 
-    const EDITS: [Edit; 22] = [
+    const EDITS: [Edit; 24] = [
         ("the raster path", |r, _| {
             r.raster_path = RasterPath::Deferred;
         }),
@@ -218,6 +228,7 @@ mod tests {
             assert!(r.finish_sky_visibility(gpu, Duration::from_secs(60)));
         }),
         ("the shadows", |r, _| r.shadows.strength = 0.5),
+        ("the levels of detail", |r, _| r.lod_enabled = true),
         ("SSAO's strength", |r, _| r.ssao_strength = 0.2),
         ("SSAO's radius", |r, _| r.ssao_radius = 1.5),
         ("the clouds", |r, _| r.clouds.enabled = true),
@@ -232,6 +243,11 @@ mod tests {
             r.model_transform.position = Vec3::X;
         }),
         ("the pose", |r, _| r.set_animation_time(0.4_f32)),
+        ("what finds the shadows", |r, gpu| {
+            r.set_trace_source(Arc::new(moving_parts()));
+            assert!(r.tracer_mut().finish_build(gpu, Duration::from_secs(60)));
+            r.traced_occlusion.shadows = true;
+        }),
     ];
 
     /// The frame after an edit holds the history to what it shows; the one behind it, in which nothing changed, does not.

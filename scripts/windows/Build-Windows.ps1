@@ -294,19 +294,14 @@ function Invoke-MsixPackagingStep {
 function Get-MsiIdentity {
   $outputName = Get-OrDefault $env:MSI_OUTPUT_NAME (Get-ConfigValue -Config $config -Path 'Msi.OutputName')
   if ([string]::IsNullOrWhiteSpace($outputName)) { $outputName = $binary }
-  $wxsRel = Get-OrDefault (Get-ConfigValue -Config $config -Path 'Msi.WxsFile') 'wix/main.wxs'
-  $wxsPath = if ([System.IO.Path]::IsPathRooted($wxsRel)) { $wxsRel } else { Join-Path $workspacePath $wxsRel }
-  # The config owns these strings; the WXS takes them as preprocessor variables.
   $productName = Get-OrDefault (Get-ConfigValue -Config $config -Path 'Msi.ProductName') $msixDisplayName
   $manufacturer = Get-OrDefault (Get-ConfigValue -Config $config -Path 'Msi.Manufacturer') $msixPublisherDisplayName
-  if ([string]::IsNullOrWhiteSpace($productName)) { throw "Msi.ProductName is empty and Msix.DisplayName gave no fallback; $wxsPath requires it." }
-  if ([string]::IsNullOrWhiteSpace($manufacturer)) { throw "Msi.Manufacturer is empty and Msix.PublisherDisplayName gave no fallback; $wxsPath requires it." }
-  $package = ([xml](Get-Content -LiteralPath $wxsPath -Raw)).SelectSingleNode("//*[local-name()='Package']")
-  $code = if ($package) { $package.GetAttribute('UpgradeCode') } else { '' }
-  if ($code -cnotmatch '^\{?([0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})\}?$') { throw "$wxsPath names no Package UpgradeCode" }
+  if ([string]::IsNullOrWhiteSpace($productName)) { throw 'Msi.ProductName is empty and Msix.DisplayName gave no fallback; the MSI requires it.' }
+  if ([string]::IsNullOrWhiteSpace($manufacturer)) { throw 'Msi.Manufacturer is empty and Msix.PublisherDisplayName gave no fallback; the MSI requires it.' }
+  $code = [string](Get-ConfigValue -Config $config -Path 'Msi.UpgradeCode')
+  if ($code -cnotmatch '^\{?([0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})\}?$') { throw "Msi.UpgradeCode is no upgrade code: '$code'" }
   return [pscustomobject]@{
-    OutputName = $outputName; WxsPath = $wxsPath; ProductName = $productName; Manufacturer = $manufacturer
-    UpgradeCode = "{$($Matches[1].ToUpperInvariant())}"
+    OutputName = $outputName; ProductName = $productName; Manufacturer = $manufacturer; UpgradeCode = "{$($Matches[1].ToUpperInvariant())}"
   }
 }
 
@@ -325,8 +320,6 @@ function Invoke-MsiPackagingStep {
 
     Write-BuildLog -Context $context -Message "Creating MSI package: $msiFile"
 
-    $wxsPath = $identity.WxsPath
-
     $msiExePath = Join-Path $layout.ReleaseDir "$binary.exe"
     if (-not (Test-Path $msiExePath)) {
       throw "Expected executable not found: $msiExePath"
@@ -335,14 +328,7 @@ function Invoke-MsiPackagingStep {
     $msiPayload = New-OrtProvenPayload -ExePath $msiExePath -Destination (Join-Path $layout.ArchTargetDir 'ort-payload\msi') -IncludeDirectory 'lib'
     $projectIcon = ConvertTo-PythonAppIcon -PngPath (Join-Path $workspacePath 'images\logo.png') -Destination (Join-Path $msiPayload.Directory 'project.ico')
 
-    $licenseGenerator = Join-Path $workspacePath 'wix/GenerateLicenseRtf.cmake'
-    $licenseRtf = Join-Path $layout.ArchTargetDir 'project-license.rtf'
-    Invoke-BuildExternal -Context $context -File 'cmake' -Parameters @("-DLICENSE_INPUT=$projectLicense", "-DLICENSE_OUTPUT=$licenseRtf", '-P', $licenseGenerator) | Out-Null
-
-    $msiProductName = $identity.ProductName
-    $msiManufacturer = $identity.Manufacturer
-
-    # One generated component per payload file for main.wxs's PayloadFiles, laid out like the bundle.
+    # One generated component per payload file, laid out like the bundle.
     $payloadFiles = [System.Collections.Generic.List[object]]::new()
     $payloadLicense = Copy-PackageLicense -Path $projectLicense -Destination $msiPayload.Directory
     $payloadFiles.Add([pscustomobject]@{ Source = $payloadLicense; Subdirectory = '' })
@@ -359,11 +345,17 @@ function Invoke-MsiPackagingStep {
       }
     }
     Write-BuildLog -Context $context -Message "MSI payload: $($payloadFiles.Count) files with $binary.exe, $(@($payloadFiles | Where-Object Subdirectory).Count) of them in subdirectories"
-    Invoke-MsiPackage -Context $context -WxsFile $wxsPath -LicenseFile $licenseRtf -ProductName $msiProductName `
-      -Manufacturer $msiManufacturer -ExeSource $msiPayload.Exe -Version $resolvedVersion -OutFile $msiFile `
+    # The ids, the registry value and the schedule stay those of the first release (third_party/ANTfrastructure/docs/msi-packages.md).
+    Invoke-MsiPackage -Context $context -LicenseFile $projectLicense -ProductName $identity.ProductName `
+      -Manufacturer $identity.Manufacturer -ExeSource $msiPayload.Exe -Version $resolvedVersion -OutFile $msiFile `
       -Arch $layout.PackageArch -PayloadFiles $payloadFiles.ToArray() `
-      -WixVariables @{ IconSource = $projectIcon } `
-      -FragmentPath (Join-Path $layout.ArchTargetDir 'msi-payload-files.wxs') | Out-Null
+      -FragmentPath (Join-Path $layout.ArchTargetDir 'msi-payload-files.wxs') -WixVariables @{
+        UpgradeCode = $identity.UpgradeCode; UpgradeSchedule = 'afterInstallInitialize'
+        FeatureId = 'Binaries'; MenuFeatureId = 'StartMenu'; ExeComponent = 'binary0'; MenuComponent = 'ApplicationShortcut'
+        ShortcutId = 'ApplicationStartMenuShortcut'; KeyRoot = 'HKCU'; KeyValue = 'installed'
+        ShortcutArguments = 'gui'; ShortcutDescription = $msixDescription; Description = $msixDescription
+        IconFile = $projectIcon; HelpLink = 'https://github.com/Kataglyphis/OxidANT'
+      } | Out-Null
 
     Assert-PayloadTexts -Path $msiFile -Licenses $msiLicenses
     Assert-PackageMsvcRuntimeNotice -Path $msiFile -RedistText ([string]$script:bundleMsvcRedist)

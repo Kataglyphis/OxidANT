@@ -2,10 +2,9 @@
 //! Stamps at pass boundaries: `write_timestamp` needs a feature WebGPU never exposes.
 
 use std::cell::Cell;
-use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::Arc;
 
 use crate::render::buffer_desc;
+use crate::render::readback_ring::{ReadbackSlots, SLOTS};
 
 /// The passes we time, in the order they are recorded in a frame, scoped as the C++ engine's `GpuTimedPass`.
 /// Opaque and blended share one: splitting that render pass to time it would change its cost.
@@ -28,6 +27,9 @@ pub enum TimedPass {
     Forward,
     /// The deferred path's opaque geometry into the G-buffer, in place of `Forward`.
     GBuffer,
+    /// The rays that find the deferred path's sun shadows and ambient occlusion, then their filter (one compute pass; only
+    /// with one of the two traced).
+    TracedOcclusion,
     /// The deferred path's full-screen lighting, then its sky and blended geometry in the same pass.
     DeferredLighting,
     /// The ray-traced mode's kernel, every tile in one compute pass, then the resolve into the HDR target with the
@@ -58,7 +60,7 @@ pub enum TimedPass {
 impl TimedPass {
     /// Every pass in record order, `Main` before the scopes it spans: a raster frame's skip the traced passes, a
     /// traced frame's skip shadows to SSAO. Iteration order is the reporting order.
-    pub const ALL: [TimedPass; 20] = [
+    pub const ALL: [TimedPass; 21] = [
         TimedPass::DrawCull,
         TimedPass::ShadowCascades,
         TimedPass::PunctualShadows,
@@ -66,6 +68,7 @@ impl TimedPass {
         TimedPass::FogVolume,
         TimedPass::Main,
         TimedPass::GBuffer,
+        TimedPass::TracedOcclusion,
         TimedPass::Ssao,
         TimedPass::Forward,
         TimedPass::DeferredLighting,
@@ -97,6 +100,7 @@ impl TimedPass {
             TimedPass::ExposureReduce => "ExposureReduce",
             TimedPass::Tonemap => "Tonemap",
             TimedPass::GBuffer => "GBuffer",
+            TimedPass::TracedOcclusion => "TracedOcclusion",
             TimedPass::DeferredLighting => "DeferredLighting",
             TimedPass::Clouds => "Clouds",
             TimedPass::Temporal => "Temporal",
@@ -124,6 +128,7 @@ impl TimedPass {
             TimedPass::ExposureReduce => "Exposure",
             TimedPass::Tonemap => "Tonemap",
             TimedPass::GBuffer => "  G-buffer",
+            TimedPass::TracedOcclusion => "  Traced shadows + AO",
             TimedPass::DeferredLighting => "  Lighting + sky",
             TimedPass::Clouds => "Clouds",
             TimedPass::Temporal => "Temporal AA",
@@ -139,6 +144,7 @@ impl TimedPass {
         match self {
             TimedPass::Forward
             | TimedPass::GBuffer
+            | TimedPass::TracedOcclusion
             | TimedPass::Ssao
             | TimedPass::DeferredLighting
             | TimedPass::RayTrace
@@ -174,6 +180,7 @@ impl TimedPass {
             TimedPass::CloudShadow => 17,
             TimedPass::Temporal => 18,
             TimedPass::FogVolume => 19,
+            TimedPass::TracedOcclusion => 20,
         }
     }
 }
@@ -186,8 +193,8 @@ const _: () = assert!(
 );
 /// Two queries (begin, end) per pass.
 const QUERIES_PER_SLOT: u32 = PASS_COUNT as u32 * 2;
-/// Frames in flight: latency 2 plus a spare, since a slot frees only once a poll maps it.
-const SLOT_COUNT: usize = 3;
+/// A `u64` tick per query.
+const SLOT_BYTES: wgpu::BufferAddress = QUERIES_PER_SLOT as wgpu::BufferAddress * 8;
 /// Samples averaged per reported value: about half a second at 60 Hz, readable yet responsive.
 const AVERAGE_WINDOW: usize = 32;
 
@@ -346,25 +353,12 @@ fn sub_pass_write_indices(
     Some((beginning, last))
 }
 
-/// Map state of one readback slot, shared with the `map_async` callback.
-const MAP_PENDING: u8 = 0;
-const MAP_READY: u8 = 1;
-const MAP_FAILED: u8 = 2;
-
-struct Slot {
-    resolve: wgpu::Buffer,
-    readback: wgpu::Buffer,
-    /// `Some` while a map is outstanding; the callback sets READY/FAILED for `end_frame` to drain.
-    map_state: Option<Arc<AtomicU8>>,
-    /// Which stamps this slot's frame wrote, two bits per pass; an unwritten query resolves stale.
-    written: u64,
-}
-
 struct Resources {
     query_set: wgpu::QuerySet,
-    slots: Vec<Slot>,
-    /// Slot the current frame writes into.
-    current: usize,
+    /// Each slot's queries on their way into its readback.
+    resolved: [wgpu::Buffer; SLOTS],
+    /// In flight with the stamps the frame wrote, two bits per pass; an unwritten query resolves stale.
+    readback: ReadbackSlots<u64>,
     period_ns: f32,
 }
 
@@ -372,8 +366,8 @@ struct Resources {
 pub struct GpuTiming {
     /// `None` when `TIMESTAMP_QUERY` is absent or timing was never enabled.
     resources: Option<Resources>,
-    /// Set by `begin_frame` when this frame found a free slot to record into.
-    recording: bool,
+    /// The slot this frame records into, if `begin_frame` found a free one.
+    recording: Option<usize>,
     averages: Vec<RollingAverage>,
     /// The stamps this frame's passes were handed, two bits per pass (begin, end).
     written: Cell<u64>,
@@ -386,7 +380,7 @@ impl GpuTiming {
     pub fn unavailable() -> Self {
         Self {
             resources: None,
-            recording: false,
+            recording: None,
             averages: vec![RollingAverage::default(); PASS_COUNT],
             written: Cell::new(0),
             frames_without: [0; PASS_COUNT],
@@ -403,30 +397,20 @@ impl GpuTiming {
         let query_set = device.create_query_set(&wgpu::QuerySetDescriptor {
             label: Some("gpu_timing_queries"),
             ty: wgpu::QueryType::Timestamp,
-            count: QUERIES_PER_SLOT * SLOT_COUNT as u32,
+            count: QUERIES_PER_SLOT * SLOTS as u32,
         });
-        let bytes = u64::from(QUERIES_PER_SLOT) * 8;
-        let slots = (0..SLOT_COUNT)
-            .map(|i| Slot {
-                resolve: buffer_desc::query_resolve(
-                    device,
-                    &format!("gpu_timing_resolve_{i}"),
-                    bytes,
-                ),
-                readback: buffer_desc::readback(device, &format!("gpu_timing_readback_{i}"), bytes),
-                map_state: None,
-                written: 0,
-            })
-            .collect();
 
         Self {
             resources: Some(Resources {
                 query_set,
-                slots,
-                current: 0,
+                resolved: std::array::from_fn(|i| {
+                    let label = format!("gpu_timing_resolve_{i}");
+                    buffer_desc::query_resolve(device, &label, SLOT_BYTES)
+                }),
+                readback: ReadbackSlots::new(device, "gpu_timing_readback", SLOT_BYTES),
                 period_ns: queue.get_timestamp_period(),
             }),
-            recording: false,
+            recording: None,
             averages: vec![RollingAverage::default(); PASS_COUNT],
             written: Cell::new(0),
             frames_without: [0; PASS_COUNT],
@@ -478,8 +462,8 @@ impl GpuTiming {
                 self.averages[parent.index()].clear();
             }
             if let Some(resources) = self.resources.as_mut() {
-                for slot in &mut resources.slots {
-                    slot.written &= !(0b11 << (i * 2));
+                for written in resources.readback.frames() {
+                    *written &= !(0b11 << (i * 2));
                 }
             }
         }
@@ -488,30 +472,19 @@ impl GpuTiming {
     /// Opens the frame: claims a slot if one is free.
     /// With every slot still mapping the frame goes untimed: dropping a sample beats stalling.
     pub fn begin_frame(&mut self) {
-        self.recording = false;
         self.written.set(0);
-        let Some(resources) = self.resources.as_mut() else {
-            return;
-        };
-        for offset in 0..SLOT_COUNT {
-            let candidate = (resources.current + offset) % SLOT_COUNT;
-            if resources.slots[candidate].map_state.is_none() {
-                resources.current = candidate;
-                self.recording = true;
-                return;
-            }
-        }
+        self.recording = self.resources.as_ref().and_then(|r| r.readback.free());
     }
 
     /// The scope `pass` should stamp into this frame; `Main`'s writes nothing, it is measured from its nested scopes.
     pub fn scope(&self, pass: TimedPass) -> PassScope<'_> {
-        if !self.recording || pass == TimedPass::Main {
-            return PassScope::disabled();
-        }
-        let Some(resources) = self.resources.as_ref() else {
+        let (Some(resources), Some(slot)) = (self.resources.as_ref(), self.recording) else {
             return PassScope::disabled();
         };
-        let base = resources.current as u32 * QUERIES_PER_SLOT + pass.index() as u32 * 2;
+        if pass == TimedPass::Main {
+            return PassScope::disabled();
+        }
+        let base = slot as u32 * QUERIES_PER_SLOT + pass.index() as u32 * 2;
         PassScope {
             query_set: Some(&resources.query_set),
             begin: base,
@@ -522,21 +495,15 @@ impl GpuTiming {
 
     /// Resolves this frame's queries; record into the passes' encoder before submit.
     pub fn resolve(&mut self, encoder: &mut wgpu::CommandEncoder) {
-        if !self.recording {
-            return;
-        }
-        let Some(resources) = self.resources.as_mut() else {
+        let (Some(resources), Some(slot)) = (self.resources.as_ref(), self.recording) else {
             return;
         };
-        let slot = &resources.slots[resources.current];
-        let first = resources.current as u32 * QUERIES_PER_SLOT;
-        encoder.resolve_query_set(
-            &resources.query_set,
-            first..first + QUERIES_PER_SLOT,
-            &slot.resolve,
-            0,
-        );
-        encoder.copy_buffer_to_buffer(&slot.resolve, 0, &slot.readback, 0, slot.resolve.size());
+        let resolved = &resources.resolved[slot];
+        let first = slot as u32 * QUERIES_PER_SLOT;
+        let queries = first..first + QUERIES_PER_SLOT;
+        encoder.resolve_query_set(&resources.query_set, queries, resolved, 0);
+        let readback = resources.readback.buffer(slot);
+        encoder.copy_buffer_to_buffer(resolved, 0, readback, 0, SLOT_BYTES);
     }
 
     /// Closes the frame: maps this slot and consumes any finished readbacks, without blocking.
@@ -544,50 +511,19 @@ impl GpuTiming {
         let Some(resources) = self.resources.as_mut() else {
             return;
         };
-        if self.recording {
-            let state = Arc::new(AtomicU8::new(MAP_PENDING));
-            let callback_state = Arc::clone(&state);
-            resources.slots[resources.current]
-                .readback
-                .slice(..)
-                .map_async(wgpu::MapMode::Read, move |result| {
-                    let code = if result.is_ok() {
-                        MAP_READY
-                    } else {
-                        MAP_FAILED
-                    };
-                    callback_state.store(code, Ordering::Release);
-                });
-            resources.slots[resources.current].map_state = Some(state);
-            resources.slots[resources.current].written = self.written.get();
-            resources.current = (resources.current + 1) % SLOT_COUNT;
-            self.recording = false;
+        if let Some(slot) = self.recording.take() {
+            let written = self.written.get();
+            resources.readback.map(slot, SLOT_BYTES, written);
         }
-
-        // Poll, never wait: a blocking poll would bring back the stall the ring exists to avoid.
-        let _ = device.poll(wgpu::PollType::Poll);
-
-        for index in 0..resources.slots.len() {
-            let Some(state) = resources.slots[index].map_state.as_ref() else {
-                continue;
-            };
-            match state.load(Ordering::Acquire) {
-                MAP_READY => {
-                    let ticks = read_ticks(&resources.slots[index].readback);
-                    resources.slots[index].readback.unmap();
-                    resources.slots[index].map_state = None;
-                    let mut history = PassHistory {
-                        averages: &mut self.averages,
-                        frames_without: &mut self.frames_without,
-                    };
-                    history.record(&ticks, resources.slots[index].written, resources.period_ns);
-                }
-                MAP_FAILED => {
-                    resources.slots[index].map_state = None;
-                }
-                _ => {}
-            }
-        }
+        let period_ns = resources.period_ns;
+        let mut history = PassHistory {
+            averages: &mut self.averages,
+            frames_without: &mut self.frames_without,
+        };
+        resources.readback.poll(device, |written, bytes| {
+            let ticks: Vec<u64> = bytemuck::pod_collect_to_vec(bytes);
+            history.record(&ticks, written, period_ns);
+        });
     }
 }
 
@@ -635,22 +571,6 @@ fn stamped_span(pass: TimedPass, ticks: &[u64], written: u64) -> Option<(u64, u6
     let (begin, end) = (ticks[i * 2], ticks[i * 2 + 1]);
     let stamped = (written >> (i * 2)) & 0b11 == 0b11;
     (stamped && begin != 0 && end >= begin).then_some((begin, end))
-}
-
-/// Reads `QUERIES_PER_SLOT` u64 ticks out of a mapped readback buffer.
-fn read_ticks(buffer: &wgpu::Buffer) -> Vec<u64> {
-    let view = buffer
-        .slice(..)
-        .get_mapped_range()
-        .expect("caller maps the buffer before calling this");
-    let ticks = view
-        .as_chunks::<8>()
-        .0
-        .iter()
-        .map(|b| u64::from_le_bytes(*b))
-        .collect();
-    drop(view);
-    ticks
 }
 
 #[cfg(test)]
@@ -734,12 +654,13 @@ mod tests {
     }
 
     /// The C++ engine's `GPU_TIMED_PASS_EXPORT_NAMES` it shares with this renderer, each with its parent.
-    const CPP_SHARED_SCOPES: [(&str, Option<&str>); 11] = [
+    const CPP_SHARED_SCOPES: [(&str, Option<&str>); 12] = [
         ("Clouds", None),
         ("ShadowCascades", None),
         ("Main", None),
         ("Forward", Some("Main")),
         ("GBuffer", Some("Main")),
+        ("TracedOcclusion", Some("Main")),
         ("DeferredLighting", Some("Main")),
         ("RayTrace", Some("Main")),
         ("PathTrace", Some("Main")),

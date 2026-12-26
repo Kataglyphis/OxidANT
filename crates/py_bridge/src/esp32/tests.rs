@@ -1,7 +1,9 @@
 use std::io::{self, Read, Write};
 use std::sync::{Arc, Mutex};
 
-use kataglyphis_esp32::kataglyphis_esp32_proto::Telemetry;
+use kataglyphis_esp32::kataglyphis_esp32_proto::{
+    Chip, DeviceInfo, Telemetry, TELEMETRY_BUTTON_DOWN,
+};
 
 use super::*;
 

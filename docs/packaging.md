@@ -144,7 +144,8 @@ sources and SHA-256s. A crate whose archive ships no license file, and every com
 expression, is resolved in `packaging/cargo-license-policy.json`: each entry names an
 original text vendored under `packaging/licenses/cargo/<owner>-<repo>-<commit>/` (fetched
 from the commit in the crate's `.cargo_vcs_info.json`) or a file inside the crate, with its
-SHA-256 and source URL. A crate without a reviewed text fails the package step, so a
+SHA-256 and source URL. Two crates publish no text, and the owner allowed a stand-in for each: `prefetch-index` gets
+SPDX's MIT text, `fxhash` the Rust project's originals. A crate without a reviewed text fails the package step, so a
 dependency bump that adds one needs a policy entry first; `scripts/linux/tests/test-cargo-license-policy.sh`
 stages all four packaged targets and fails on a missing, changed or unreferenced text.
 The same policy covers `kataglyphis_cxx_bridge`, whose graph BeschleunigerBallett links and
@@ -296,9 +297,13 @@ Output: `dist\windows-<x64|arm64>\packages\kataglyphis_cli-<VERSION>-<x64|arm64>
 
 It installs the portable bundle's tree: the exe with every DLL of its closure beside it
 (the chain ONNX Runtime and the VC++ runtime included), the GStreamer plugins in
-`lib\gstreamer-1.0` and `resources\` with the model. `wix/main.wxs` holds the exe, the
-licence and the shortcut; the rest is a component group the build generates, one
-component per file.
+`lib\gstreamer-1.0` and `resources\` with the model. Each file is a component of its own.
+The WiX source is the family's
+([its page](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/msi-packages.md)).
+`Build-Windows.ps1` hands it OxidANT's names, icon and shortcut.
+
+It replaces an installed older version and any other build of its own version, and a newer
+version stops it. Both Windows lanes install the released MSI first and check that.
 
 The shared icon helper wraps `images/logo.png` as an ICO for the Start-menu shortcut
 and Add/Remove Programs. The ICO is generated for each build from the project source.
@@ -307,10 +312,7 @@ helper; the icon test checks that this checked-in ICO matches `images/logo.png`.
 
 Built with the **WiX Toolset's `wix.exe build`**, not `cargo-wix`: cargo-wix drives WiX
 v3's `candle.exe`/`light.exe` even in its newest release (0.3.9), while the image ships
-WiX as a single `wix.exe` (`WIX_VERSION` in ANTfrastructure's `versions.env`, 7.0.0 on
-2026-10-19). So `wix/main.wxs` is in the v4 schema, which WiX 7 still reads, and takes
-version, binary path and licence path as preprocessor variables. The
-`WixUI_FeatureTree` dialog set comes from `WixToolset.UI.wixext`, installed in the image.
+WiX as a single `wix.exe` (`WIX_VERSION` in ANTfrastructure's `versions.env`).
 
 ## NSIS setup
 
@@ -326,7 +328,7 @@ hub's `Invoke-NsisPackage` builds it from its `setup.nsi`, with zlib and the mak
 
 - One setup per architecture, both on NSIS's x86 stub. The x64 setup stops on ARM64 and names
   the arm64 one; a silent refusal exits 2.
-- An installed MSI of OxidANT stops it too: the setup reads `wix/main.wxs`'s `UpgradeCode`.
+- An installed MSI of OxidANT stops it too: both take their `UpgradeCode` from `Build-Windows.config.psd1`.
 - An upgrade runs the old uninstaller in place, found under the stable key `Kataglyphis.OxidANT`.
 - The licence page is `LICENSE` plus the VC++ runtime's end-user notice, since the bundle carries
   that runtime. The bundle, the MSI and the MSIX ship both texts in `licenses\msvc-runtime\`, and
@@ -364,7 +366,7 @@ The `clean-host` job then installs, unpacks and starts them on a bare Ubuntu 26.
 
 **The pdb collision is fixed; do not bring it back by renaming the bin.** Cargo warned that the root **lib** and the CLI **bin**, both then named `kataglyphis_rustprojecttemplate`, wrote the same `kataglyphis_rustprojecttemplate.pdb` (from the lib's `cdylib` crate type, not the rlib), and that this *"may become a hard error in the future"* ([rust-lang/cargo#6313](https://github.com/rust-lang/cargo/issues/6313)). A bin named `oxidant` today would collide on `oxidant.pdb`.
 
-The **bin** was renamed, not the lib, on purpose: the consumers name the lib (then the C++ Vulkan engine through Corrosion, today OmniAccelerANT's Cargokit and frb loader), so `[lib] name` decides DLL/LIB filenames another repository depends on. What moved with the bin: `Msix.Binary` and `Msi.OutputName` in `scripts/windows/Build-Windows.config.psd1`, `File Name=` in `wix/main.wxs`, `BINARY_FILE` in the Linux lane (`reusable-linux.yml` today) and `BINARY` in the Windows one (then `rust_windows2025.yml`), the `-Binary` default in `Invoke-AppProfiles.ps1`, and `--bin` in `scripts/linux/run-person-detection.sh`. The Windows lanes set no `BINARY`; the exe name sits in their `artifact-name`, `host-command` and `run-command` (`windows-x64.yml`, `windows-arm64-cross.yml`).
+The **bin** was renamed, not the lib, on purpose: the consumers name the lib (then the C++ Vulkan engine through Corrosion, today OmniAccelerANT's Cargokit and frb loader), so `[lib] name` decides DLL/LIB filenames another repository depends on. What moved with the bin: `Msix.Binary` and `Msi.OutputName` in `scripts/windows/Build-Windows.config.psd1`, `File Name=` in the MSI's own WiX source of that time, `BINARY_FILE` in the Linux lane (`reusable-linux.yml` today) and `BINARY` in the Windows one (then `rust_windows2025.yml`), the `-Binary` default in `Invoke-AppProfiles.ps1`, and `--bin` in `scripts/linux/run-person-detection.sh`. The Windows lanes set no `BINARY`; the exe name sits in their `artifact-name`, `host-command` and `run-command` (`windows-x64.yml`, `windows-arm64-cross.yml`).
 
 **`[lib] name` changed once**, when the repository became OxidANT: `[package] name` and `[lib] name` are both `oxidant`, so the artefacts are `oxidant.dll` / `liboxidant.so` / `liboxidant.a`. That is the outside-this-repo break the paragraph above warns about, and it was safe only because every consumer moved in the same commit: OmniAccelerANT's Cargokit wiring, podspecs, `Get-WindowsBuildConfig.ps1` and the committed `frb_generated.dart` loader stem, plus BeschleunigerBallett's Corrosion import. Another rename means finding them again: [Consumers](crates.md#consumers).
 

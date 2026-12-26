@@ -78,6 +78,9 @@ impl ForwardRenderer {
             .zip(targets.get(Resource::Smoothed));
         let temporal = resolved.map(|resolved| TemporalTargets {
             scene: targets.view(Resource::HdrColor),
+            samples: targets
+                .get(Resource::HdrMsaa)
+                .filter(|_| targets.keeps_samples),
             depth: targets.view(Resource::Depth),
             clouds,
             motion: targets.get(Resource::Motion).unwrap_or(&post.no_bloom),
@@ -111,7 +114,7 @@ impl ForwardRenderer {
         let occlusion = targets.get(Resource::Ambient);
         self.frame.bind_inputs(
             &gpu.device,
-            occlusion,
+            (occlusion, self.traced.occlusion.shares()),
             self.cloud_pass.shadow_view(),
             self.fog_pass.view(),
         );
@@ -149,10 +152,11 @@ impl ForwardRenderer {
         }
     }
 
-    /// How far off a contact shadow's caster may stand this frame, in scene units; 0 without them and on a traced frame.
+    /// How far off a contact shadow's caster may stand this frame, in scene units; 0 without them, and where rays find them.
     pub(super) fn contact_reach(&self) -> f32 {
         let shadows = self.shadows.sanitized();
-        if shadows.enabled && !self.drawn_mode().is_traced() {
+        let by_rays = self.drawn_mode().is_traced() || self.traced_shares().sun;
+        if shadows.enabled && !by_rays {
             shadows.contact
         } else {
             0.0
@@ -165,9 +169,10 @@ impl ForwardRenderer {
             tonemapper: self.tonemapper,
             dither: self.dither,
             table: (self.post.table.1, self.color_table_strength),
+            plain: self.debug_view.is_on(),
         };
         // A temporal mean holds the clouds already.
-        let clouds = self.clouds.enabled && !self.temporal_runs();
+        let clouds = self.clouds_show() && !self.temporal_runs();
         tonemap.set_params(&gpu.queue, self.bloom_strength, clouds, display);
         self.post.bloom.set_clouds(&gpu.queue, clouds);
         self.post.histogram.set_exposure_settings(
@@ -309,9 +314,9 @@ impl ForwardRenderer {
     }
 
     /// Whether this frame runs FXAA; `traced` when it was traced rather than rastered. A temporal mean's edges are smooth
-    /// already, and FXAA would only blur its texture.
+    /// already, and FXAA would only blur its texture; a debug view's pixels keep their codes.
     pub(super) fn fxaa_filters(&self, traced: bool) -> bool {
         let deferred = !traced && self.raster_path == RasterPath::Deferred;
-        !self.temporal_runs() && self.fxaa.filters(deferred)
+        !self.debug_view.is_on() && !self.temporal_runs() && self.fxaa.filters(deferred)
     }
 }

@@ -264,6 +264,7 @@ fn a_finished_pull_carries_the_figures_and_every_token() {
         thinking_chars: 4,
         thinking: String::new(),
         tool_calls: Vec::new(),
+        server_reason: None,
     };
     let last = piece(Ok(Pulled {
         text: "e".into(),

@@ -7,12 +7,14 @@ mod model_utils;
 // Moved to the crate without ORT, tract or environment reads; these paths stay for every caller of the old ones.
 pub use kataglyphis_vision_core::{postprocess, preprocess};
 
+mod stopper;
 mod tract_backend;
 
 pub use devices::{
-    engine_device, known_device, ort_devices, probe_devices, probed_devices, DeviceKind,
-    DeviceProbe, AUTO,
+    check_requested_device, engine_device, known_device, ort_devices, probe_devices,
+    probed_devices, DeviceKind, DeviceProbe, AUTO,
 };
+pub use stopper::{RunStopped, RunStopper};
 
 #[cfg(any(target_os = "linux", target_os = "android", windows))]
 mod cuda_probe;
@@ -80,11 +82,16 @@ pub fn model_file_name(path: &str) -> String {
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
 
-/// `<exe dir>/resources/models/<MODEL_FILE>`, when that file exists.
-/// Every Windows package puts `resources\` beside the exe, so a packaged app needs nothing set.
+/// The model beside the running exe, so a packaged app needs nothing set.
 fn bundled_model_path() -> Option<String> {
     let exe = std::env::current_exe().ok()?;
-    existing_model_under(exe.parent()?)
+    bundled_model_in(exe.parent()?)
+}
+
+/// `resources/models/<MODEL_FILE>` in `directory`, as in every Windows package, or in its `data`, where a Flutter
+/// bundle on Linux keeps the app's files.
+fn bundled_model_in(directory: &std::path::Path) -> Option<String> {
+    existing_model_under(directory).or_else(|| existing_model_under(&directory.join("data")))
 }
 
 /// [`model_under`] `root`, when it is a file.
@@ -138,6 +145,7 @@ pub struct PersonDetector {
     preprocess: PreprocessMode,
     swap_xy: bool,
     preprocess_buf: Vec<f32>,
+    stopper: RunStopper,
 }
 
 impl PersonDetector {
@@ -158,7 +166,14 @@ impl PersonDetector {
             preprocess,
             swap_xy,
             preprocess_buf: vec![0.0; buf_len],
+            stopper: RunStopper::default(),
         }
+    }
+
+    /// Lets `stopper` end this detector's runs; one stopper may serve several detectors that run one after the other.
+    pub fn stopped_by(mut self, stopper: &RunStopper) -> Self {
+        self.stopper = stopper.clone();
+        self
     }
 
     /// [`Self::with_backend`] with `KATAGLYPHIS_ONNX_BACKEND`.
@@ -204,7 +219,8 @@ impl PersonDetector {
         profile_prefix: &std::path::Path,
         device: Option<&str>,
     ) -> Result<Self> {
-        let device = ort_backend::Device::parse(device.unwrap_or(config::ort_device()))?;
+        let device =
+            device.map_or_else(ort_backend::Device::requested, ort_backend::Device::parse)?;
         model_says::ModelSays::read(model_path).check(config::preprocess_mode())?;
         let load = Self::load_ort_on(model_path, Some(profile_prefix), device)?;
         Ok(Self::from_parts(
@@ -284,11 +300,7 @@ impl PersonDetector {
 
     #[cfg(any(target_os = "linux", target_os = "android", windows))]
     fn load_ort(model_path: &str) -> Result<BackendLoad> {
-        Self::load_ort_on(
-            model_path,
-            None,
-            ort_backend::Device::parse(config::ort_device())?,
-        )
+        Self::load_ort_on(model_path, None, ort_backend::Device::requested()?)
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
@@ -339,7 +351,7 @@ impl PersonDetector {
             Some("ort") | Some("onnxruntime") => Self::load_ort(model_path),
             Some("tract") => {
                 #[cfg(any(target_os = "linux", target_os = "android", windows))]
-                if ort_backend::Device::parse(config::ort_device())?.is_explicit() {
+                if ort_backend::Device::requested()?.is_explicit() {
                     bail!("KATAGLYPHIS_ONNX_BACKEND=tract conflicts with the requested ORT device");
                 }
                 Self::load_tract(model_path)
@@ -348,10 +360,7 @@ impl PersonDetector {
                 bail!("Unsupported KATAGLYPHIS_ONNX_BACKEND='{other}'. Use 'tract' or 'ort'.")
             }
             #[cfg(any(target_os = "linux", target_os = "android", windows))]
-            None => Self::load_on(
-                model_path,
-                ort_backend::Device::parse(config::ort_device())?,
-            ),
+            None => Self::load_on(model_path, ort_backend::Device::requested()?),
             // No chain ORT exists here, so tract is the backend, not a fallback.
             #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
             None => Self::load_tract(model_path),
@@ -369,7 +378,7 @@ impl PersonDetector {
         self.infer_rgba(rgba, width, height, score_threshold, Some(&[0]))
     }
 
-    /// Run detection and keep only the given COCO class ids.
+    /// Run detection and keep only the given COCO class ids; a run that was ended is the error [`RunStopped`].
     /// `None` keeps every class the model emits (e.g. 15 = cat, 16 = dog).
     pub fn infer_rgba(
         &mut self,
@@ -406,6 +415,7 @@ impl PersonDetector {
             &self.preprocess_buf,
             self.input_h,
             self.input_w,
+            &self.stopper,
         )
         .context("Failed to run ONNX model")?;
         drop(running);
@@ -431,10 +441,14 @@ impl PersonDetector {
         input: &[f32],
         input_h: u32,
         input_w: u32,
+        stopper: &RunStopper,
     ) -> Result<(Vec<usize>, Vec<f32>)> {
         match backend {
             Backend::Tract { model } => {
                 use tract_onnx::prelude::*;
+
+                // tract takes no request to end a run.
+                let _ = stopper;
 
                 let shape = [1usize, 3usize, input_h as usize, input_w as usize];
                 let tensor = Tensor::from_shape(&shape, input)?;
@@ -465,12 +479,12 @@ impl PersonDetector {
                 ))
                 .context("Failed to create ORT input tensor")?;
 
-                let outputs = session
-                    .run(ort::inputs![input_tensor])
-                    .context("Failed to run ONNX model (ort)")?;
-
-                let (shape, data) = extract_first_f32_output(&outputs)?;
-                Ok((shape, data))
+                stopper.during(|options| {
+                    let outputs = session
+                        .run_with_options(ort::inputs![input_tensor], options)
+                        .context("Failed to run ONNX model (ort)")?;
+                    extract_first_f32_output(&outputs)
+                })
             }
         }
     }
@@ -511,13 +525,21 @@ mod tests {
     #[test]
     fn the_model_beside_an_exe_counts_only_when_it_exists() {
         let root = std::env::temp_dir().join(format!("oxidant-model-{}", std::process::id()));
-        assert_eq!(existing_model_under(&root), None);
-        let model = model_under(&root);
-        std::fs::create_dir_all(model.parent().expect("models dir")).expect("create models dir");
-        std::fs::write(&model, b"onnx").expect("write model");
-        let found = existing_model_under(&root);
+        assert_eq!(bundled_model_in(&root), None);
+        let mut found = Vec::new();
+        // The Linux bundle's folder first: the one beside the exe wins once it is there too.
+        for model in [model_under(&root.join("data")), model_under(&root)] {
+            std::fs::create_dir_all(model.parent().expect("models dir")).expect("create it");
+            std::fs::write(&model, b"onnx").expect("write model");
+            found.push((
+                bundled_model_in(&root),
+                model.to_string_lossy().into_owned(),
+            ));
+        }
         std::fs::remove_dir_all(&root).expect("remove temp root");
-        assert_eq!(found, Some(model.to_string_lossy().into_owned()));
+        for (path, model) in found {
+            assert_eq!(path, Some(model));
+        }
     }
 
     #[test]

@@ -20,6 +20,8 @@ pub(super) struct RenderTargets {
     /// The scene targets' size, the output's at render scale.
     pub(super) size: (u32, u32),
     pub(super) output_size: (u32, u32),
+    /// The temporal mean reads the forward pass's MSAA samples this frame, so that pass stores them.
+    pub(super) keeps_samples: bool,
 }
 
 impl RenderTargets {
@@ -28,6 +30,7 @@ impl RenderTargets {
             pool: TransientPool::default(),
             size: (width.max(1), height.max(1)),
             output_size: (width.max(1), height.max(1)),
+            keeps_samples: false,
         }
     }
 
@@ -127,6 +130,9 @@ impl ForwardRenderer {
         self.targets.size = size;
         self.targets.output_size = output_size;
         let config = self.frame_config(output_format);
+        let keeps_samples = config.keeps_samples();
+        self.post.rebuild_needed |= self.targets.keeps_samples != keeps_samples;
+        self.targets.keeps_samples = keeps_samples;
         let plan = frame_graph::plan(&config)
             .unwrap_or_else(|error| panic!("frame graph of {config:?}: {error}"));
         if self.targets.pool.acquire(&gpu.device, &plan.graph) {
@@ -140,21 +146,26 @@ impl ForwardRenderer {
         let mode = self.drawn_mode();
         let traced = mode.is_traced();
         let culls = self.gpu_culling_enabled || self.occlusion_queries_enabled;
+        let lit = !self.debug_view.is_on();
+        let shares = self.traced_shares();
+        let darkens = self.ssao_strength > 0.0 && !shares.sky;
         FrameConfig {
             size: self.targets.size,
             output_size: self.targets.output_size,
             output_format,
             mode,
             path: self.raster_path,
-            clouds: self.clouds.enabled.then(|| CloudShape {
+            clouds: self.clouds_show().then(|| CloudShape {
                 half: self.clouds.half_resolution,
                 noise: self.cloud_pass.noise_pending(),
                 shadow: self.cloud_pass.shadow_pending(self.cloud_shadow_key()),
             }),
             fog: self.fog_is_shadowed(),
-            bloom: self.bloom_strength > 0.0,
-            ssao: self.ssao_strength > 0.0 || self.contact_reach() > 0.0,
-            histogram: self.auto_exposure,
+            bloom: lit && self.bloom_strength > 0.0,
+            ssao: lit && (darkens || self.contact_reach() > 0.0),
+            traced_shares: shares.any(),
+            exposure: lit,
+            histogram: lit && self.auto_exposure,
             occlusion: !traced && culls && !self.primitives.is_empty(),
             temporal: self.temporal_runs(),
             motion: self.post.motion.runs(),

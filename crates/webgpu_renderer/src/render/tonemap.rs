@@ -11,40 +11,7 @@ use crate::render::pipeline_desc::{self, FullscreenPipeline};
 
 // The ACES pair lives in render_core, which the C++ engine's bridge links; these paths keep their names.
 pub use kataglyphis_render_core::color::{aces_tonemap, aces_tonemap_inverse, ACES_COEFFICIENTS};
-
-/// The display transform the tonemap applies, `tonemappers.slang`'s `TONEMAPPER_*` in this order.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Tonemapper {
-    /// Narkowicz's ACES fit; the photo skybox enters as its inverse whatever the pick.
-    #[default]
-    Aces,
-    /// Khronos PBR Neutral: a base colour under unit white light shows unchanged below its compression.
-    PbrNeutral,
-    /// Troy Sobotka's AgX with its default look: highlights desaturate towards white.
-    Agx,
-}
-
-impl Tonemapper {
-    /// The editor's order.
-    pub const ALL: [Self; 3] = [Self::Aces, Self::PbrNeutral, Self::Agx];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Aces => "ACES",
-            Self::PbrNeutral => "PBR Neutral",
-            Self::Agx => "AgX",
-        }
-    }
-
-    /// The value `TonemapUniforms.display.x` carries.
-    pub fn shader_index(self) -> u32 {
-        match self {
-            Self::Aces => 0,
-            Self::PbrNeutral => 1,
-            Self::Agx => 2,
-        }
-    }
-}
+pub use kataglyphis_render_core::picture_settings::Tonemapper;
 
 /// What the tonemap shows and how it encodes it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -54,6 +21,8 @@ pub struct DisplaySettings {
     pub dither: bool,
     /// Colours along an edge of the bound colour table, 0 without one, and how much of its grade shows.
     pub table: (u32, f32),
+    /// Encodes the picture as it is, a debug view's: no exposure, bloom, tonemapper or dither.
+    pub plain: bool,
 }
 
 impl Default for DisplaySettings {
@@ -62,9 +31,13 @@ impl Default for DisplaySettings {
             tonemapper: Tonemapper::Aces,
             dither: true,
             table: (0, 0.0),
+            plain: false,
         }
     }
 }
+
+/// `tonemap.slang`'s `DISPLAY_PLAIN`.
+const DISPLAY_PLAIN: u32 = 2;
 
 /// `tonemap.slang`'s `TonemapUniforms`.
 #[repr(C)]
@@ -287,7 +260,10 @@ impl TonemapPass {
             ],
             display: [
                 display.tonemapper.shader_index(),
-                u32::from(display.dither),
+                match (display.plain, display.dither) {
+                    (true, _) => DISPLAY_PLAIN,
+                    (false, dither) => u32::from(dither),
+                },
                 display.table.0,
                 self.hdr_peak.to_bits(),
             ],

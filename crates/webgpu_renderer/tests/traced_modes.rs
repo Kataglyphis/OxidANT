@@ -963,18 +963,26 @@ fn shadowed(baseline: &[u8], with_card: &[u8], keep: f32) -> usize {
         .count()
 }
 
-/// C++ `MaskCardDiscardsCutoutTexelsInRaytracing` and `PathTracedMaskCardShowsItsCutout`, at the shadow: the cut half lets the sun through.
+/// C++ `MaskCardDiscardsCutoutTexelsInRaytracing`, `PathTracedMaskCardShowsItsCutout` and `MaskCardCastsItsCutoutIntoTracedShadows`,
+/// at the shadow: the cut half lets the sun through.
 #[test]
-fn a_mask_cutout_lets_the_sun_through_in_both_traced_modes() {
+fn a_mask_cutout_lets_the_sun_through_wherever_rays_find_the_shadow() {
     let [plane, opaque] = card_over_plane(AlphaMode::Opaque);
     let [_, masked] = card_over_plane(AlphaMode::Mask(0.5));
     let render = |scene: &CpuScene, mode: RenderMode| -> Option<Vec<u8>> {
         let mut rig = Rig::new(scene, 96, above_the_plane())?;
         rig.renderer.light_dir_ambient = LOW_SUN;
+        rig.renderer.raster_path = RasterPath::Deferred;
+        rig.renderer.traced_occlusion.shadows = true;
+        rig.renderer.shadows.strength = 1.0;
         Some(rig.frames(mode, 4))
     };
     // The path tracer's sky fills a shadow in, so there the sun's loss alone marks it.
-    for (mode, keep) in [(RenderMode::RayTraced, 0.5), (RenderMode::PathTraced, 0.85)] {
+    for (mode, keep) in [
+        (RenderMode::Raster, 0.5),
+        (RenderMode::RayTraced, 0.5),
+        (RenderMode::PathTraced, 0.85),
+    ] {
         let Some(baseline) = render(&plane, mode) else {
             return;
         };
@@ -993,6 +1001,9 @@ fn a_mask_cutout_lets_the_sun_through_in_both_traced_modes() {
     }
 }
 
+/// The deferred path with the shadows that rays find.
+const BY_RAYS: &str = "deferred, by rays";
+
 /// BLEND casts the opaque card's whole shadow in every mode (owner 2026-11-19); the C++ golden is
 /// `BlendSlabCastsAnOpaqueShadowInEveryMode`. The bound's 10 % below is room for traced noise; lavapipe matched exactly.
 #[test]
@@ -1002,6 +1013,7 @@ fn a_blend_card_casts_the_opaque_shadow_in_every_mode() {
     let modes = [
         ("forward", RenderMode::Raster, RasterPath::Forward, 0.5),
         ("deferred", RenderMode::Raster, RasterPath::Deferred, 0.5),
+        (BY_RAYS, RenderMode::Raster, RasterPath::Deferred, 0.5),
         (
             "ray traced",
             RenderMode::RayTraced,
@@ -1022,6 +1034,7 @@ fn a_blend_card_casts_the_opaque_shadow_in_every_mode() {
             // The whole sun leaves a raster shadow, as a traced shadow ray takes it.
             rig.renderer.shadows.strength = 1.0;
             rig.renderer.raster_path = path;
+            rig.renderer.traced_occlusion.shadows = name == BY_RAYS;
             Some(rig.frames(mode, 4))
         };
         let Some(baseline) = render(&plane) else {
@@ -1221,6 +1234,7 @@ fn traced_frames_skip_the_raster_passes_and_time_their_own() {
             "GBuffer",
             "DeferredLighting",
             "Ssao",
+            "TracedOcclusion",
             "OcclusionCull",
         ] {
             assert!(

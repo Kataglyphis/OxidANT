@@ -12,7 +12,8 @@ use crate::scene::camera::OrbitCamera;
 
 impl ForwardRenderer {
     /// A picture off the screen, as [`Self::render_to_pixels`] returns it. It takes no time, so the exposure stays. With
-    /// temporal anti-aliasing it averages frames of its own, and path-traced it takes as many samples as the screen has.
+    /// temporal anti-aliasing or traced shadows it averages frames of its own, and path-traced it takes as many samples as
+    /// the screen has.
     pub fn render_shot(
         &mut self,
         gpu: &GpuContext,
@@ -27,14 +28,16 @@ impl ForwardRenderer {
         let picked = std::mem::replace(&mut self.render_mode, drawn);
         // The automatic render scale goes by the screen's timings, not by a picture of another size.
         let timing = std::mem::replace(&mut self.gpu_timing, GpuTiming::unavailable());
+        let (shares, least) = self.set_aside_traced_shares();
         let culling = self.exchange_culling(Culling::new(&gpu.device));
         let temporal = self.exchange_temporal_mean(TemporalMean::default());
         let traced = self.exchange_traced_mean(&gpu.device, TracedMean::default());
         let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-        let pixels = self.render_frames_to_pixels(gpu, size, camera, format, frames);
+        let pixels = self.render_frames_to_pixels(gpu, size, camera, format, frames.max(least));
         self.exchange_traced_mean(&gpu.device, traced);
         self.exchange_temporal_mean(temporal);
         self.exchange_culling(culling);
+        self.take_back_traced_shares(shares);
         self.gpu_timing = timing;
         self.render_mode = picked;
         self.frame_delta_seconds = step;

@@ -32,7 +32,8 @@ its open work is here.
       packaged module is found beside the packaged ONNX Runtime and registered, AMD's factory answers `HIP failure 100:
       no ROCm-capable device is detected`, the request by name is refused with that text and `auto` runs on the CPU.
       Since hub bebbfd33 the tarball, the DEB and the AppImage build and pass the package check and the clean-host job
-      (run 45969846071, 2026-11-27). Never run: a session on the module, and anything on a card. Next: under native
+      (run 45969846071, 2026-11-27). Since then the build stops at the run paths of the image's ONNX Runtime and plugin
+      (run 51661537882, 2026-12-24); the hub corrected both on 2026-12-16, and the next `:latest-rocm` brings it. Never run: a session on the module, and anything on a card. Next: under native
       Ubuntu on the RX 9070 XT (under WSL even a plain HIP copy does not return, hub CON202), run
       `scripts/linux/profile-gpu-packages.sh <dir> migraphx crates/inference/tests/fixtures/two_cats.jpg`.
       The hub's `shared/python/verify_ort_profile.py`, which that parity run uses, expects `MIGraphX` since hub
@@ -53,17 +54,6 @@ its open work is here.
       ORT and tract, so a new model passes it before it reaches a camera.
 
 ## P2 — medium
-
-- [ ] **Close the mutation gaps the first weekly run found** (M, ★★). Run 46508210070 (2026-11-30, `:latest` with
-      cargo-mutants 27.1.0) scored all six groups and `docs/testing.md` holds its counts. Missed against the
-      2026-10-15 table: camera 20 (was 11), media 22 (was 12), capture 29, arrival 6 (was 4), network 4 (was 3),
-      session 0. Done when each new miss has a test or a reason in the table's "Left, and why" column.
-
-- [ ] **No packaged ObservANT has answered 502 to a panicking question yet** (S, ★★). Since 2026-11-14 every
-      ObservANT build uses its own profile (`[profile.observant]`, release with `panic = "unwind"`, owner decision of
-      2026-11-13): OxidANT's producer helper (790f8bb) and OmniAccelerANT's three package paths (8108bd6). Left: the
-      proof in the field. Done when a packaged service answers 502 to a question whose answer panics and keeps
-      streaming (`crates/observant/src/ask.rs`, the poisoned-lock recovery and the failed-task reply).
 
 - [ ] **Watch the weekly riscv64 GPU run's 180 minutes** (M, ★★). Four of the last five runs were cut off at the
       old 120. Run 50570110338 (2026-12-20) had only come to `feature_matrix`, the renderer's twelfth test file.
@@ -93,11 +83,8 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       (`turso_core` 0.8.3), which this workspace never builds, so `cargo audit` (lockfile) still needs the ignore in
       `.cargo/audit.toml`. Done when a cubecl or turso release drops chrono and that ignore goes.
 
-- [b] **An audit ignore waits for basisu to move to ruzstd 0.9.1** (S, ★). Since 2026-11-16 `.cargo/audit.toml`
-      ignores RUSTSEC-2026-0344 (owner decision): `ruzstd` 0.7.3 has a decompression bomb, fixed in 0.9.1, and
-      `basisu` 0.1.0, the only release, requires `^0.7` (upstream issue marcogomez/basisu#1). The renderer enables
-      `basisu` without its `zstd` feature, so `ruzstd` is locked but not built, and cargo-deny never meets it.
-      Blocked on a basisu release. Then: `cargo update -p basisu` and delete the ignore. Done when the ignore is gone.
+- [b] **`wgpu` 31 waits for `egui-wgpu`** (S, ★). Its newest release, 0.38.1 (2026-12-25), wants `wgpu` 30. Blocked on
+      that project. Then: drop `allowedVersions` in `.github/renovate.json`. Done when `Cargo.lock` holds `wgpu` 31.
 
 - [ ] **Texture streaming past the mip tail** (L, ★). BeschleunigerBallett's "[P3] Bindless material textures".
       Since 2026-11-16 the renderer streams material mips by screen-space need (roadmap, *Texture streaming*), a
@@ -126,31 +113,16 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
       `cache: None` sites, written on a graceful exit; the windowed native viewer only (not `new_headless`, so
       `cargo test` never writes it), and `pipeline_cache/` in `.gitignore`.
 
-- [ ] **Vertex streams by use** (L, ★). Plan X12. Every primitive uploads the 104-byte `Vertex`, 32 bytes of it
-      joints and weights that static meshes leave zero, and the shadow passes read 44 bytes of that stride. Split at
-      upload into a 72-byte base stream (C++'s layout) and a 12-byte position stream for opaque casters; skinned
-      primitives read joints and weights from a per-primitive storage buffer by vertex index, which avoids doubling
-      every pipeline set. The morph re-blend, the tracer's CPU deformation and the LOD levels keep the CPU `Vertex`.
-
-- [ ] **The forward path's edges gain little from temporal upscaling** (M, ★). At half size `tests/temporal.rs` measures
-      0.19 of a side off the exact edge with its 4x MSAA, and 0.08 for the deferred path, which has none. The resolve
-      averages a frame's four samples, as radiance, over a pixel twice as wide. Reading them one by one at their own
-      places, as `temporal_reading` reads pixels, needs the MSAA target stored and bound: measure what that costs first.
-
 - [ ] **An amd64 crash of the GPU tests is unreproduced** (S). On 2026-10-19 the headless tests segfaulted now and
       then in parallel on the Ryzen 9950X dev host. The arm64 crash has its cause, llvmpipe at 256-bit vectors, which
       the tests now refuse ([testing.md](docs/testing.md#the-gpu-tests-must-render)); amd64 has none. When one dies,
       the JUnit record names the binary and its `ADAPTER:` line the width: loop that binary at `--test-threads 4`
       under `gdb -batch -ex run -ex "thread apply all bt"` and record the stack here.
 
-- [ ] **A model run that hangs cannot be ended** (S, ★). A run in flight for over 20 s shows in `/healthz`, its
-      boxes are dropped and a start in the app gives up after 10 s, but the run itself goes on: nothing calls
-      `RunOptions::terminate`. Leave it until a GPU provider ships; on the CPU no hung run is on record.
-
-- [ ] **`status.rs` holds 34 fields** (S, ★). Audit 2026-11-12; `capture.rs` is split since 2026-11-16 (the camera
-      half and `capture/logic.rs`). Split `crates/observant/src/status.rs` when the next feature adds a field. Guard: the
-      tests move unchanged, and the file names in the `cargo mutants` commands of `docs/testing.md` change in the same
-      commit.
+- [ ] **Ending a run is not proven on a GPU** (S, ★). `RunStopper` ends a run between two operators, proven on the
+      CPU provider. DirectML and MIGraphX may join the whole model into one operator; a stop then waits for its end.
+      Done when `stopped_run.rs`'s real-model test has run on `directml` and on an AMD or NVIDIA package, with the
+      time from stop to end noted in `docs/observant.md`.
 
 - [b] **RVV `MatMulNBits` segfaults on a 4-bit model in the chain's ORT 1.31.0** (M, ★★). Crash:
       `kataglyphis_text --test contract`, `signal: 11, SIGSEGV`, run 41463196239 and locally on

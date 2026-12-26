@@ -40,10 +40,9 @@ permissions:
 # No image ref here: omitting the actions' `image:` input takes the family image from versions.env.
 env:
   CARGO_TERM_COLOR: always
-  # CARGO_HOME is on the cache mount and outlives each step's container; full debug info and incremental caches filled the disk (run 51123040261).
+  # Full debug info and incremental caches filled the disk (run 51123040261).
   CONTAINER_ENV: >-
-    -e CARGO_HOME=/tmp/cargo-home -e CARGO_TERM_COLOR=always
-    -e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_DEV_DEBUG=line-tables-only
+    -e CARGO_TERM_COLOR=always -e CARGO_INCREMENTAL=0 -e CARGO_PROFILE_DEV_DEBUG=line-tables-only
 
 jobs:
   build:
@@ -81,14 +80,11 @@ jobs:
         shell: bash
         run: bash scripts/linux/compute-version.sh
 
-      # CARGO_HOME and sccache outlive the per-step containers; the launcher compiles directly if sccache fails.
       - name: Restore the cargo and compiler cache
         id: cc
-        uses: Kataglyphis/ANTfrastructure/.github/actions/compiler-cache-restore@develop
+        uses: ./.github/actions/cargo-cache
         with:
           key: ${{ inputs.arch }}-cargo
-          mounts: 'cargo-home:/tmp/cargo-home sccache:/var/cache/sccache'
-          env: 'SCCACHE_CACHE_SIZE=1500M RUSTC_WRAPPER=/workspace/third_party/ANTfrastructure/linux/scripts/01-core/sccache-launcher.sh'
 
       # Each container step below reproduces by hand as `bash scripts/linux/ci-container-steps.sh <step>` in the family image.
 
@@ -242,18 +238,12 @@ jobs:
             logs/code-quality/rustdoc.txt
             logs/test-results/cargo-test.xml
 
-      # registry/src and git checkouts re-extract from registry/cache in seconds, so they stay out of the archive.
-      - name: Trim the cargo home
-        if: always() && steps.cc.outputs.path != ''
-        env:
-          CACHE_PATH: ${{ steps.cc.outputs.path }}
-        run: rm -rf "${CACHE_PATH}/cargo-home/registry/src" "${CACHE_PATH}/cargo-home/git/checkouts"
-
       - name: Save the cargo and compiler cache
         if: always() && steps.cc.outputs.path != ''
-        uses: Kataglyphis/ANTfrastructure/.github/actions/compiler-cache-save@develop
+        uses: ./.github/actions/cargo-cache
         with:
           key: ${{ inputs.arch }}-cargo
+          save: ${{ steps.cc.outputs.path }}
 
   # Its own runner and sccache: the bench profile builds dependencies with panic=unwind, which the build job's 1.5 GB cache always evicted.
   bench:
@@ -276,11 +266,9 @@ jobs:
 
       - name: Restore the cargo and compiler cache
         id: cc
-        uses: Kataglyphis/ANTfrastructure/.github/actions/compiler-cache-restore@develop
+        uses: ./.github/actions/cargo-cache
         with:
           key: ${{ inputs.arch }}-bench
-          mounts: 'cargo-home:/tmp/cargo-home sccache:/var/cache/sccache'
-          env: 'SCCACHE_CACHE_SIZE=1500M RUSTC_WRAPPER=/workspace/third_party/ANTfrastructure/linux/scripts/01-core/sccache-launcher.sh'
 
       - name: Run benchmarks
         id: bench
@@ -309,17 +297,12 @@ jobs:
             "bvh/*": {"direction": "lower", "gate": true},
             "*": {"direction": "lower"}}
 
-      - name: Trim the cargo home
-        if: always() && steps.cc.outputs.path != ''
-        env:
-          CACHE_PATH: ${{ steps.cc.outputs.path }}
-        run: rm -rf "${CACHE_PATH}/cargo-home/registry/src" "${CACHE_PATH}/cargo-home/git/checkouts"
-
       - name: Save the cargo and compiler cache
         if: always() && steps.cc.outputs.path != ''
-        uses: Kataglyphis/ANTfrastructure/.github/actions/compiler-cache-save@develop
+        uses: ./.github/actions/cargo-cache
         with:
           key: ${{ inputs.arch }}-bench
+          save: ${{ steps.cc.outputs.path }}
 
   # Inside the image every library is present; only a bare host shows one the packages lack (hub linux-build-basics.md).
   clean-host:

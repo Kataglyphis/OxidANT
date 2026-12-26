@@ -1,6 +1,7 @@
 //! The draw cull's indirect arguments against a real adapter: culled draws carry no instances, drawn ones exact args.
 
 use glam::{Mat4, Vec3};
+use kataglyphis_render_core::lod::LodView;
 use kataglyphis_webgpu_renderer::scene::AlphaMode;
 use kataglyphis_webgpu_renderer::{
     load_gltf, CpuPrimitive, CpuScene, ForwardRenderer, GpuContext, OrbitCamera,
@@ -98,7 +99,7 @@ fn a_culled_draw_carries_no_instances_and_a_drawn_one_its_exact_arguments() {
     let camera = looking_at(Vec3::ZERO);
     render(&mut renderer, &gpu, &camera);
     let indices = renderer
-        .selected_index_count(0, camera.eye())
+        .selected_index_count(0, &LodView::new(camera.eye(), 1.0, SIZE))
         .expect("primitive 0 exists");
 
     assert_args_eq(
@@ -142,7 +143,7 @@ fn a_mirrored_run_is_its_own_draw_and_both_carry_their_instance_counts() {
     };
     render(&mut renderer, &gpu, &camera);
     let indices = renderer
-        .selected_index_count(0, camera.eye())
+        .selected_index_count(0, &LodView::new(camera.eye(), 1.0, SIZE))
         .expect("exists");
 
     assert_args_eq(

@@ -89,7 +89,9 @@ fn passes_of(path: RasterPath) -> Vec<TimedPass> {
         .into_iter()
         // The cloud shadow bakes once for a still sun, so 64 frames later its window has emptied.
         .filter(|pass| {
-            !other.contains(pass) && !pass.is_traced() && *pass != TimedPass::CloudShadow
+            !other.contains(pass)
+                && !pass.is_traced()
+                && !matches!(pass, TimedPass::CloudShadow | TimedPass::TracedOcclusion)
         })
         .collect()
 }

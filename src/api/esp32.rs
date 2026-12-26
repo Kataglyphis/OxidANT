@@ -4,11 +4,7 @@
 use crate::frb_generated::StreamSink;
 
 #[cfg(desktop)]
-use kataglyphis_esp32::kataglyphis_esp32_proto::{
-    Chip, DeviceInfo, Telemetry, TELEMETRY_BUTTON_DOWN,
-};
-#[cfg(desktop)]
-use kataglyphis_esp32::{Link, LinkEvent};
+use kataglyphis_esp32::{Event, Link, LinkEvent};
 
 pub struct Esp32Device {
     pub path: String,
@@ -42,105 +38,24 @@ pub struct Esp32Event {
 }
 
 #[cfg(desktop)]
-impl Esp32Event {
-    fn empty(kind: &str) -> Self {
-        Self {
-            kind: kind.into(),
-            text: None,
-            value: None,
-            flag: None,
-            score_permille: None,
-            firmware: None,
-            protocol: None,
-            mac: None,
-            uptime_ms: None,
-            free_heap: None,
-            temperature_centi_c: None,
-            detection_count: None,
-        }
-    }
-}
-
-#[cfg(desktop)]
 impl From<LinkEvent> for Esp32Event {
     fn from(event: LinkEvent) -> Self {
-        match event {
-            LinkEvent::Hello(info) => hello(info),
-            LinkEvent::Telemetry(telemetry) => telemetry_event(telemetry),
-            LinkEvent::Pong { id } => {
-                let mut event = Esp32Event::empty("pong");
-                event.value = Some(id);
-                event
-            }
-            LinkEvent::Ack { command } => {
-                let mut event = Esp32Event::empty("ack");
-                event.value = Some(command as u32);
-                event
-            }
-            LinkEvent::Button { pressed, count } => {
-                let mut event = Esp32Event::empty("button");
-                event.flag = Some(pressed);
-                event.value = Some(count);
-                event
-            }
-            LinkEvent::Error { code } => {
-                let mut event = Esp32Event::empty("error");
-                event.value = Some(code as u32);
-                event
-            }
-            LinkEvent::CameraDetection {
-                count,
-                score_permille,
-            } => {
-                let mut event = Esp32Event::empty("camera");
-                event.value = Some(count as u32);
-                event.score_permille = Some(score_permille as u32);
-                event
-            }
-            LinkEvent::Disconnected(reason) => {
-                let mut event = Esp32Event::empty("disconnected");
-                event.text = Some(reason);
-                event
-            }
+        let event = Event::from(event);
+        Self {
+            kind: event.kind.into(),
+            text: event.text,
+            value: event.value,
+            flag: event.flag,
+            score_permille: event.score_permille,
+            firmware: event.firmware,
+            protocol: event.protocol,
+            mac: event.mac,
+            uptime_ms: event.uptime_ms,
+            free_heap: event.free_heap,
+            temperature_centi_c: event.temperature_centi_c,
+            detection_count: event.detection_count,
         }
     }
-}
-
-#[cfg(desktop)]
-fn hello(info: DeviceInfo) -> Esp32Event {
-    let mut event = Esp32Event::empty("hello");
-    event.text = Some(
-        match info.chip {
-            Chip::Esp32S3 => "ESP32-S3",
-            Chip::Other => "ESP32",
-        }
-        .into(),
-    );
-    event.firmware = Some(format!(
-        "{}.{}.{}",
-        info.firmware_major, info.firmware_minor, info.firmware_patch
-    ));
-    event.protocol = Some(info.protocol as u32);
-    event.mac = Some(
-        info.mac
-            .iter()
-            .map(|byte| format!("{byte:02X}"))
-            .collect::<Vec<_>>()
-            .join(":"),
-    );
-    event.uptime_ms = Some(info.uptime_ms);
-    event
-}
-
-#[cfg(desktop)]
-fn telemetry_event(telemetry: Telemetry) -> Esp32Event {
-    let mut event = Esp32Event::empty("telemetry");
-    event.uptime_ms = Some(telemetry.uptime_ms);
-    event.free_heap = Some(telemetry.free_heap);
-    event.temperature_centi_c = Some(telemetry.temperature_centi_c as i32);
-    event.flag = Some(telemetry.flags & TELEMETRY_BUTTON_DOWN != 0);
-    event.detection_count = Some(telemetry.detection_count as u32);
-    event
 }
 
 /// Whether this build can talk to the board: false on web and Android.
@@ -393,7 +308,9 @@ mod tests {
     use std::sync::{Mutex, MutexGuard};
     use std::time::{Duration, Instant};
 
-    use kataglyphis_esp32::kataglyphis_esp32_proto::{encode, Decoder, Message, MAX_FRAME};
+    use kataglyphis_esp32::kataglyphis_esp32_proto::{
+        encode, Chip, Decoder, DeviceInfo, Message, Telemetry, MAX_FRAME, TELEMETRY_BUTTON_DOWN,
+    };
 
     use super::*;
 
