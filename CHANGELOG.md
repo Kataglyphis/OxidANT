@@ -20,6 +20,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - Without the plugin the request fails with `ProviderUnavailable`, naming the missing file, and never runs on the CPU.
   `auto` does not pick it, and the NVIDIA packages do not carry it. It has not run on a card yet.
 
+### Added (2026-12-26, a larger detector on request)
+
+- **DEIM-D-FINE-M can take the place of the packaged DEIM-D-FINE-N.** `fetch-models.sh --detector-m` (Windows: `Get-Models.ps1
+  -DetectorM`) fetches it, and `KATAGLYPHIS_ONNX_MODEL` or ObservANT's `model` names it. N stays the default, and no package grows.
+- At score 0.5 it notices the cat in all 29 cat photos of the labelled set and raises one false alarm in 21 others; N notices 22
+  and raises 4. It needs about six times the computing time ([docs/running.md](docs/running.md#the-larger-detector)).
+- `detection_frames.rs` holds M to a budget of its own when the model is there.
+
 ### Added (2026-12-26, the detector is measured on labelled photos)
 
 - `crates/inference/tests/detection_frames.rs` runs the real model on 50 free photos, 29 with cats and 21 without. It counts
