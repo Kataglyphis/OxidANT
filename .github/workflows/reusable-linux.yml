@@ -25,7 +25,7 @@ on:
       full:
         description: >-
           Also the rustdoc log, coverage, the release build, the packages, the benchmarks and the
-          clean-host check. false is the pull request and develop-push check: build, lint and tests.
+          clean-host check. false is the pull request and develop-push check: build, lint and the quick tests (scripts/nightly-tests.txt).
         type: boolean
         default: true
     # Optional for fork PRs: the image is public. The docs site is docs.yml's.
@@ -127,7 +127,7 @@ jobs:
       - name: Run unit, integration, and doc tests
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }} -e TEST_TIER=${{ inputs.full && 'full' || 'quick' }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh test'
 
       # Gating: vision_core as the browser's wasm module, ModelANT's contract in node equal to native bit for bit.
