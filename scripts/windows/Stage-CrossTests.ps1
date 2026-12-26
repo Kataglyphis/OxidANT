@@ -111,6 +111,7 @@ $closure = foreach ($dir in @($binaries | ForEach-Object { Split-Path -Parent $_
 }
 # The real-model tests read the model through CARGO_MANIFEST_DIR, which the run job's C:\ws junction maps here.
 & (Join-Path $PSScriptRoot 'Get-Models.ps1') -Destination (Join-Path $Destination 'resources\models')
+& (Join-Path $PSScriptRoot 'Get-Models.ps1') -Frames -Destination (Join-Path $Destination 'resources\frames')
 # The renderer, the loader and the bridge read these sources and fixtures through their embedded CARGO_MANIFEST_DIR.
 foreach ($rel in 'crates\webgpu_renderer\src', 'crates\assets\tests\assets', 'shaders\forward') {
   Copy-Item -LiteralPath (Join-Path $repoRoot $rel) -Destination (Join-Path $Destination $rel) -Recurse -Force

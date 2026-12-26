@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fetch-models.sh hands its lock to the hub's fetcher: the default fetches files, --llm and --scenes unpack archives.
+# fetch-models.sh hands its lock to the hub's fetcher: the default fetches files, --llm, --scenes and --frames unpack archives.
 set -u
 tests_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "${tests_dir}/../../.." && pwd)"
@@ -20,6 +20,7 @@ t_assert_eq "--lock ${seen}/resources/models/llm.lock --extract --only x" "$(fet
     'the language models, a named one alone'
 t_assert_eq "--lock ${seen}/resources/scenes/scenes.lock --extract --only Colosseum-web" \
     "$(fetch --scenes --only Colosseum-web)" 'the scenes, the rest of the line passed on'
+t_assert_eq "--lock ${seen}/resources/frames/frames.lock --extract" "$(fetch --frames)" 'the labelled photos'
 
 t_case 'off Windows --llm names every archive but the DirectML ones, which only Windows runs'
 expected="--lock ${seen}/resources/models/llm.lock --extract"
@@ -42,5 +43,13 @@ t_assert_contains "${rows}" 'Colosseum-gltf-v1/Colosseum-gltf.tar.xz' 'the nativ
 t_assert_contains "${rows}" 'Colosseum-web-v2/Colosseum-web.tar.xz' 'the browser scene'
 t_assert_contains "${rows}" 'kloofendal_43d_clear_puresky-v1/kloofendal_43d_clear_puresky.tar.xz' "the web demo's sky"
 t_assert_eq 3 "$(grep -cE '^[0-9a-f]{64}  [^ ]+\.tar\.xz +https://' <<< "${rows}")" 'three well-formed rows'
+
+t_case 'the frame lock is empty until the photos are published, and the fetcher takes it as nothing to do'
+rows="$(grep -v '^#' "${repo}/resources/frames/frames.lock" || true)"
+[ -z "${rows}" ] || t_assert_eq 1 "$(grep -cE '^[0-9a-f]{64}  detection-frames\.tar\.xz +https://' <<< "${rows}")" \
+    'one well-formed row, unpacking to detection-frames/'
+grep '^#' "${repo}/resources/frames/frames.lock" > "${work}/frames.lock"
+t_assert_ok python3 -I "$(antfrastructure_path linux/scripts/lib/fetch-data-lock.py)" \
+    --lock "${work}/frames.lock" --dest "${work}/frames" --cache "${work}/cache" --extract
 
 t_summary

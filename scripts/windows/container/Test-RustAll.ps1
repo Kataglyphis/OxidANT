@@ -39,6 +39,8 @@ if (-not $env:KATAGLYPHIS_REQUIRE_MODEL) { $env:KATAGLYPHIS_REQUIRE_MODEL = '1' 
 if (-not $env:KATAGLYPHIS_REQUIRE_GENAI) { $env:KATAGLYPHIS_REQUIRE_GENAI = '1' }
 & (Join-Path $Workspace 'scripts\windows\Get-Models.ps1')
 if (-not $?) { Write-ContainerLog 'FATAL: Get-Models.ps1 failed'; exit 1 }
+& (Join-Path $Workspace 'scripts\windows\Get-Models.ps1') -Frames
+if (-not $?) { Write-ContainerLog 'FATAL: Get-Models.ps1 -Frames failed'; exit 1 }
 
 # Server Core lacks the opengl32.dll that wgpu's `gles` backend imports at load; see docs/testing.md#on-windows-the-renderers-tests-run-outside-the-container
 Write-ContainerLog 'SKIPPING kataglyphis_webgpu_renderer: Server Core has no opengl32.dll (see comment in this script). Run it on a desktop Windows host.'

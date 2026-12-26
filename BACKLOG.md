@@ -43,15 +43,14 @@ its open work is here.
 
 ## P1 — high value
 
-- [ ] **Detection quality has no labelled frame set** (M, ★★★). Audit 2026-11-12
-      (not double-checked): `crates/inference/tests/fixtures` holds one photo, checked loosely
-      (two cats, one at 0.8 or more). Since 2026-11-16 the visit rules replay five scenarios in
-      the `test` step (`crates/observant/tests/scenarios`), synthesised from the hand
-      observations in `docs/observant.md`; the owner replaces each with a `--record-scenario`
-      run from the Pi. Next: a labelled set of 20 to 50 frames as a checksum-locked fetched file
-      like `models.lock`, never tracked; the owner supplies own or free pictures. Guard: the frame
-      set under `KATAGLYPHIS_REQUIRE_MODEL` with a budget (cats found, false boxes at 0.25) for
-      ORT and tract, so a new model passes it before it reaches a camera.
+- [ ] **The labelled frame set is not published** (S, ★★★). 50 free photos with 47 cats drawn by eye
+      are built and measured (`docs/testing.md`), but `resources/frames/frames.lock` names no archive
+      yet, so `crates/inference/tests/detection_frames.rs` skips in every lane. Next: the owner
+      agrees to the photos and their licences, `detection-frames.tar.xz` becomes a release, and the
+      lock gets its row. Guard: that row makes the set required under `KATAGLYPHIS_REQUIRE_MODEL`.
+- [ ] **The visit scenarios are synthesised** (S, ★★). `crates/observant/tests/scenarios` replays five,
+      written from the hand observations in `docs/observant.md`. The owner replaces each with a
+      `--record-scenario` run from the Pi.
 
 ## P2 — medium
 

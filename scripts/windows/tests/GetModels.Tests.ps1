@@ -3,7 +3,7 @@
 # Get-Models.ps1 in a copied tree with a stub fetcher, python mocked: which rows reach the fetcher.
 Describe 'Get-Models.ps1 leaves -dml rows to -IncludeDirectML' {
   BeforeAll {
-    $root = Join-Path $TestDrive 'repo'
+    $script:root = Join-Path $TestDrive 'repo'
     $scripts = New-Item -ItemType Directory -Force -Path (Join-Path $root 'scripts/windows')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../Get-Models.ps1') -Destination $scripts
     $hubLib = New-Item -ItemType Directory -Force -Path (Join-Path $root 'third_party/ANTfrastructure/linux/scripts/lib')
@@ -33,6 +33,15 @@ Describe 'Get-Models.ps1 leaves -dml rows to -IncludeDirectML' {
   It 'passes no --only for a lock without -dml rows' {
     & $getModels -Lock $plain -Destination (Join-Path $TestDrive 'out')
     Should -Invoke python -Times 1 -Exactly -ParameterFilter { $args -contains '--lock' -and $args -notcontains '--only' }
+  }
+  It 'takes the photos from frames.lock and unpacks them with -Frames' {
+    $framesLock = Join-Path $root 'resources/frames/frames.lock'
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $framesLock) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../../resources/frames/frames.lock') -Destination $framesLock
+    & $getModels -Frames
+    Should -Invoke python -Times 1 -Exactly -ParameterFilter {
+      $args -contains '--extract' -and $args -notcontains '--only' -and ($args -join ' ') -match 'frames[\\/]frames\.lock'
+    }
   }
   It 'fetches nothing from a lock of only -dml rows' {
     & $getModels -Lock $dmlOnly -Destination (Join-Path $TestDrive 'out') -Extract

@@ -495,6 +495,7 @@ try {
   # Models are not tracked; the real-model tests, the bundle, the MSIX and the MSI take them from resources\models.
   Invoke-BuildStep -Context $context -StepName 'Fetch Models' -Critical -Script {
     & (Join-Path $workspacePath 'scripts\windows\Get-Models.ps1')
+    & (Join-Path $workspacePath 'scripts\windows\Get-Models.ps1') -Frames
   } | Out-Null
 
   if (-not $SkipBuild) {
