@@ -188,13 +188,17 @@ fn the_energy_fit_runs_once_per_shading_point() {
     );
     assert_eq!(
         callers(TRACED_WGSL, "coat_toward_0"),
-        [("emission_towards_0", 1), ("layers_toward_0", 1)],
+        [("layers_toward_0", 1), ("emission_towards_0", 1)],
         "traced.wgsl: and once on the lamp that a surface asks for light"
     );
     assert_eq!(
         callers(TRACED_WGSL, "layers_toward_0"),
-        [("trace_path_0", 1), ("toward_eye_0", 1)],
-        "traced.wgsl: once per ray-traced hit and once per path vertex"
+        [
+            ("straight_share_0", 1),
+            ("trace_path_0", 1),
+            ("toward_eye_0", 1)
+        ],
+        "traced.wgsl: once per ray-traced hit, once per path vertex and once per glass that a shadow ray passes"
     );
     assert_eq!(
         callers(TRACED_WGSL, "toward_eye_0"),

@@ -84,19 +84,25 @@ fn denoise_shown_0( traced_1 : vec4<f32>,  albedo_0 : vec3<f32>,  light_1 : vec3
     return _S3;
 }
 
+fn hdr_safe_0( radiance_0 : vec3<f32>) -> vec3<f32>
+{
+    var _S4 : vec3<f32> = vec3<f32>(0.0f);
+    return clamp(select(radiance_0, _S4, ((((bitcast<vec3<u32>>((radiance_0))) & (vec3<u32>(u32(2147483647))))) > vec3<u32>(u32(2139095040)))), _S4, vec3<f32>(65000.0f));
+}
+
 struct pixelInput_1
 {
     @location(0) uv_2 : vec2<f32>,
 };
 
 @fragment
-fn fs_denoised( _S4 : pixelInput_1, @builtin(position) svPosition_2 : vec4<f32>) -> ResolveOut_0
+fn fs_denoised( _S5 : pixelInput_1, @builtin(position) svPosition_2 : vec4<f32>) -> ResolveOut_0
 {
-    var _S5 : vec2<u32> = vec2<u32>(svPosition_2.xy);
-    var index_0 : u32 = _S5.y * resolveParams_0.size_0.x + _S5.x;
+    var _S6 : vec2<u32> = vec2<u32>(svPosition_2.xy);
+    var index_0 : u32 = _S6.y * resolveParams_0.size_0.x + _S6.x;
     var traced_2 : vec4<f32> = resolveAccumulation_0[index_0];
     var o_3 : ResolveOut_0;
-    o_3.colour_0 = vec4<f32>(denoise_shown_0(traced_2, resolveAccumulation_0[index_0 + resolveParams_0.size_0.x * resolveParams_0.size_0.y].xyz, denoise_unpack_light_0(resolveLight_0[index_0]).light_0), 1.0f);
+    o_3.colour_0 = vec4<f32>(hdr_safe_0(denoise_shown_0(traced_2, resolveAccumulation_0[index_0 + resolveParams_0.size_0.x * resolveParams_0.size_0.y].xyz, denoise_unpack_light_0(resolveLight_0[index_0]).light_0)), 1.0f);
     o_3.depth_0 = traced_2.w;
     return o_3;
 }
