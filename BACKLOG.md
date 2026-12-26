@@ -36,7 +36,7 @@ its open work is here.
       (run 45969846071, 2026-11-27). Since then the build stops at the run paths of the image's ONNX Runtime and plugin
       (run 51661537882, 2026-12-24); the hub corrected both on 2026-12-16, and the next `:latest-rocm` brings it.
       Never run: a session on the module, and anything on a card. Next: under native
-      Ubuntu on the RX 9070 XT (under WSL even a plain HIP copy does not return, hub CON202), run the
+      Ubuntu on the RX 9070 XT (the hub's command takes no AMD card under WSL so far), run the
       hub's `gpu_hand_run.py RUN_ID linux-amd-x64` on the packages of a new run. Done when it files the receipt:
       `compare_detector_parity.py` passes against the CPU for the tar, the deb and the AppImage, and each run's profile
       has model operators on the provider `MIGraphX`.

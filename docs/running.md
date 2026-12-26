@@ -165,7 +165,9 @@ GPU inference notes:
   registration and a module that lists no device are each `ProviderUnavailable: MIGraphX` with
   the paths tried or ONNX Runtime's reason. Before the registration four bytes are copied to the
   GPU in a child process; the load fails with `ProviderUnavailable` if that takes over
-  30 seconds, as it does under WSL on an RX 9070 XT. Not run on a card yet: [BACKLOG.md](../BACKLOG.md).
+  30 seconds, as it does under WSL on an RX 9070 XT beside processor graphics with ROCm 10.2's own `librocdxg`.
+  ANTfrastructure's [linux-amd-wsl.md](../third_party/ANTfrastructure/docs/linux-amd-wsl.md)
+  has the fix. Not run on a card yet: [BACKLOG.md](../BACKLOG.md).
 - `spacemit` runs a model on the AI cores of a SpacemiT K3, through SpacemiT's plugin. The module comes from
   `$ORT_SPACEMIT_EP_ROOT/lib`, which the hub's riscv64 image has, or lies beside ONNX Runtime. Its folder also needs
   `libspacemit_core.so.2` and `libspert.so.1`. `auto` never picks it. The plugin brings its own workers. So
