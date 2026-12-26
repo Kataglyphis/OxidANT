@@ -389,6 +389,8 @@ fn bent_normals_wait_while_rays_find_the_occlusion() {
         return;
     };
     let mut renderer = cube(&gpu, RasterPath::Deferred, true);
+    // They keep SSAO's passes under traced occlusion; without them no way is drawn that could leak.
+    renderer.shadows.contact = 0.5;
     let mut pair = |picks| {
         [false, true].map(|bent| {
             renderer.bent_normals = bent;
