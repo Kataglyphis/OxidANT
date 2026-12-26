@@ -6,7 +6,6 @@ BeforeAll {
     $hub = Join-Path $script:repoRoot 'third_party\ANTfrastructure\windows\scripts'
     Import-Module (Join-Path $hub 'tests\TestHarness.psm1') -Function ConvertTo-TestScriptAst, Get-TestAstFunction -ErrorAction Stop
     Import-Module (Join-Path $hub 'tests\WindowsPackageArchive.Fixture.psm1') -ErrorAction Stop
-    Import-Module (Join-Path $PSScriptRoot 'PackageWiring.Fixture.psm1') -ErrorAction Stop
     foreach ($name in 'WindowsScripts.Shared', 'WindowsMsiLicense.Common') { Import-Module (Join-Path $hub "modules\$name.psm1") -ErrorAction Stop }
     $buildScript = ConvertTo-TestScriptAst -Text (Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Build-Windows.ps1') -Raw)
     foreach ($name in 'Add-ThirdPartyLicenses', 'Assert-PayloadTexts') {
@@ -81,10 +80,9 @@ Describe 'Third-party licenses in Windows payloads' {
     }
   }
 
-  It 'looks an MSI up below the program folder of wix/main.wxs' {
+  It 'looks an MSI up below the folder the hub''s frame installs into' {
     Mock Assert-PackageLicenses { }
     Assert-PayloadTexts -Path 'app.msi' -Licenses $script:cargo
     Should -Invoke Assert-PackageLicenses -Exactly 1 -ParameterFilter { $Path -eq 'app.msi' -and $MsiRoot -ceq 'APPLICATIONFOLDER' }
-    (Get-RepoXmlElement $script:repoRoot 'wix\main.wxs' 'Directory' 'APPLICATIONFOLDER').ParentNode.GetAttribute('Id') | Should -Be 'ProgramFiles64Folder'
   }
 }

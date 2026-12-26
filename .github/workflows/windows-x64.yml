@@ -43,6 +43,8 @@ jobs:
       # In the installed MSI and setup, on this host without the image.
       installed-run-command: |
         foreach ($check in 'onnx-runtime', 'media-check') { Assert-InstalledProgram . kataglyphis_cli.exe $check }
+      # The latest release's MSI goes in first, and the new one must replace it.
+      upgrade-released-msi: true
       artifact-name: kataglyphis_cli-windows-x64
       artifact-dir: dist/windows-x64
       # Green runs take two to three hours; four still stops a hung step long before the six-hour default.
