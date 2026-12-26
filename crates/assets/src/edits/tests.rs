@@ -66,6 +66,13 @@ fn layered() -> CpuMaterial {
             sheen_roughness: 0.6,
             anisotropy: 0.8,
             anisotropy_rotation: 1.2,
+            transmission: 0.4,
+            thickness: 0.3,
+            attenuation_color: [0.9, 0.7, 0.5],
+            attenuation_distance: 1.5,
+            iridescence: 0.45,
+            iridescence_ior: 1.6,
+            iridescence_thickness: 320.0,
         },
         ..named("brass")
     }
@@ -229,6 +236,13 @@ fn values_stay_within_their_limits_unless_the_file_is_past_them() {
         occlusion_strength: 7.0,
         layers: MaterialLayers {
             anisotropy_rotation: 100.0,
+            transmission: 3.0,
+            thickness: 50.0,
+            attenuation_color: [2.0, 0.5, -1.0],
+            attenuation_distance: -4.0,
+            iridescence: -1.0,
+            iridescence_ior: 9.0,
+            iridescence_thickness: 1e6,
             ..file.layers
         },
         ..file
@@ -241,6 +255,13 @@ fn values_stay_within_their_limits_unless_the_file_is_past_them() {
     assert_eq!(held.occlusion_strength, 1.0);
     assert_eq!(held.ior, 0.0, "only the file can say infinite");
     assert_eq!(held.layers.anisotropy_rotation, std::f32::consts::TAU);
+    assert_eq!(
+        (held.layers.transmission, held.layers.thickness),
+        (1.0, 1.0)
+    );
+    assert_eq!(held.layers.attenuation_color, [1.0, 0.5, 0.0]);
+    assert_eq!(held.layers.attenuation_distance, 0.0);
+    assert_eq!(held.layers.film(), [0.0, 3.0, 1600.0, 0.0]);
     let glass = MaterialValues { ior: 0.5, ..file };
     edits.set_material(&scene, 0, &glass);
     assert_eq!(edits.material(0).map(|held| held.ior), Some(1.0));
@@ -384,6 +405,7 @@ fn a_material_says_which_of_its_rows_mean_something() {
     let plain = &plain.materials[0];
     assert!(!plain.has_normal_map() && !plain.has_occlusion_map());
     assert!(!plain.has_clearcoat() && !plain.has_sheen() && !plain.has_anisotropy());
+    assert!(!plain.has_transmission() && !plain.has_volume() && !plain.has_iridescence());
     let map = texture((2, 2));
     let mapped = CpuMaterial {
         normal_texture: slot(&map),
@@ -394,4 +416,5 @@ fn a_material_says_which_of_its_rows_mean_something() {
     let full = &full.materials[0];
     assert!(full.has_normal_map() && full.has_occlusion_map());
     assert!(full.has_clearcoat() && full.has_sheen() && full.has_anisotropy());
+    assert!(full.has_transmission() && full.has_volume() && full.has_iridescence());
 }

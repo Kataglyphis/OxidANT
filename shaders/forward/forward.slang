@@ -6,6 +6,8 @@ import scene_depth;
 import screen_reflection;
 import skin_stream;
 import specular_aa;
+import thin_film;
+import transmission;
 import vertex_pose;
 
 // Rust/WebGPU forward PBR pass and its deferred twin: the checked-in forward.wgsl is generated from this file.
@@ -31,6 +33,9 @@ struct PrimUniforms
     float4 dielectric; // surface_reflectance's third input
     float4 lobes; // material_layers' first row, and its second
     float4 sheen;
+    float4 glass; // transmission.slang's lay_glass's first row, and its second
+    float4 absorption;
+    float4 film; // thin_film.slang's lay_film's row
 };
 
 // The primitive's glTF alphaMode.
@@ -190,6 +195,8 @@ struct VsOut
     float4 lightSpacePos : TEXCOORD2;
     float4 worldTangent : TEXCOORD3;
     float3 worldPosition : TEXCOORD4;
+    // KHR_materials_volume's, in the world's units.
+    float thickness : TEXCOORD5;
     float4 vertexColor : TEXCOORD6;
     float2 uv1 : TEXCOORD7;
 };
@@ -216,6 +223,7 @@ VsOut vs_main(VsIn In, uint vertex : SV_VertexID)
     o.uv = In.uv;
     o.lightSpacePos = mul(frame.light_space, worldPos);
     o.worldPosition = worldPos.xyz;
+    o.thickness = prim.glass.z * pow(abs(determinant((float3x3)model)), 1.0 / 3.0);
     o.vertexColor = In.color;
     o.uv1 = In.uv1;
     return o;
@@ -327,8 +335,12 @@ MaterialSample sample_material(VsOut In, bool isFrontFace)
     bool front = shows_front(isFrontFace, prim.material_flags.w > 0.5, nGeom, v);
     float3 n = apply_normal_map(nGeom, In.worldTangent, nTs, front);
     m.surface.n = n;
+    float roughness = m.surface.roughness;
     m.surface.roughness = roughness_over_pixel(m.surface.roughness, ddx(n), ddy(n));
     m.surface.layers = material_layers(prim.lobes, prim.sheen, nGeom, In.worldTangent, front);
+    // The file's roughness: light that goes through a wall is not turned with its normals over the pixel.
+    lay_glass(m.surface.layers, float4(prim.glass.xy, In.thickness, 0.0), prim.absorption, roughness, front);
+    lay_film(m.surface.layers, prim.film);
     float3 coatNormal = m.surface.layers.coat_normal;
     m.surface.layers.coat_roughness =
         roughness_over_pixel(m.surface.layers.coat_roughness, ddx(coatNormal), ddy(coatNormal));
@@ -348,9 +360,14 @@ float4 fs_main(VsOut In, bool isFrontFace : SV_IsFrontFace) : SV_Target
         return float4(frame_debug_color(s), m.alpha > 0.0 ? 1.0 : 0.0);
     }
     float3 color = m.surface.albedo;
+    bool transmissive = !unlit && m.surface.layers.transmission > 0.0;
+    float2 energy = float2(0.0);
     if (!unlit)
-        color = shade_surface(m.surface, In.svPosition, prim_alpha_mode() == ALPHA_BLEND);
-    return float4(through_fog(color, m.surface.position), m.alpha);
+        color = shade_surface(m.surface, In.svPosition, transmissive || prim_alpha_mode() == ALPHA_BLEND, energy);
+    color = through_fog(color, m.surface.position);
+    if (transmissive)
+        color += light_through(m.surface, energy, In.svPosition);
+    return float4(color, m.alpha);
 }
 
 // SSAO's depth on the forward path, drawn before the forward pass shades: the opaque and MASK fragments fs_main keeps.
@@ -416,7 +433,9 @@ float4 fs_deferred_lighting(FullscreenVsOut In) : SV_Target
     {
         t.roughnessEmissive = gbufferMaterial.Load(texel);
         t.dielectric = gbufferDielectric.Load(texel);
-        color = shade_surface(gbuffer_unpack(t, position), float4(In.svPosition.xy, depth, 1.0), false);
+        SurfacePoint surface = gbuffer_unpack(t, position);
+        float2 energy;
+        color = shade_surface(surface, float4(In.svPosition.xy, depth, 1.0), false, energy);
     }
     return float4(through_fog(color, position), 1.0);
 }

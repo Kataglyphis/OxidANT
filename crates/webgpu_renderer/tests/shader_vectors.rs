@@ -15,7 +15,7 @@ struct Kernel {
     slang: &'static str,
 }
 
-const KERNELS: [Kernel; 49] = [
+const KERNELS: [Kernel; 51] = [
     Kernel {
         module: "brdf",
         vectors: include_str!("../../../shaders/tests/vectors/brdf.json"),
@@ -291,6 +291,18 @@ const KERNELS: [Kernel; 49] = [
         vectors: include_str!("../../../shaders/tests/vectors/ray_cone.json"),
         wgsl: include_str!("shaders/ray_cone_test.wgsl"),
         slang: include_str!("../../../shaders/common/ray_cone.slang"),
+    },
+    Kernel {
+        module: "transmission",
+        vectors: include_str!("../../../shaders/tests/vectors/transmission.json"),
+        wgsl: include_str!("shaders/transmission_test.wgsl"),
+        slang: include_str!("../../../shaders/common/transmission.slang"),
+    },
+    Kernel {
+        module: "thin_film",
+        vectors: include_str!("../../../shaders/tests/vectors/thin_film.json"),
+        wgsl: include_str!("shaders/thin_film_test.wgsl"),
+        slang: include_str!("../../../shaders/common/thin_film.slang"),
     },
     Kernel {
         module: "blend_chance",
@@ -765,18 +777,28 @@ fn ray_cone_kernel_meets_its_vectors() {
 }
 
 #[test]
-fn blend_chance_kernel_meets_its_vectors() {
+fn transmission_kernel_meets_its_vectors() {
     check(&KERNELS[46]);
 }
 
 #[test]
-fn emitters_kernel_meets_its_vectors() {
+fn thin_film_kernel_meets_its_vectors() {
     check(&KERNELS[47]);
 }
 
 #[test]
-fn screen_reflection_kernel_meets_its_vectors() {
+fn blend_chance_kernel_meets_its_vectors() {
     check(&KERNELS[48]);
+}
+
+#[test]
+fn emitters_kernel_meets_its_vectors() {
+    check(&KERNELS[49]);
+}
+
+#[test]
+fn screen_reflection_kernel_meets_its_vectors() {
+    check(&KERNELS[50]);
 }
 
 /// The names of the functions `slang` defines at file scope, overloads once.

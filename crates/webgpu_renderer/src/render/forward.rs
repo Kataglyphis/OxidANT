@@ -25,6 +25,7 @@ pub(crate) mod readback;
 mod record;
 #[cfg(not(target_arch = "wasm32"))]
 mod reload;
+mod scene_behind;
 mod shadow;
 mod shadow_casters;
 mod shot;
@@ -155,7 +156,7 @@ pub struct ForwardRenderer {
     unskinned: Skinning,
     targets: RenderTargets,
     depth_resolve: DepthResolve,
-    /// Bloom, SSAO, the temporal mean and exposure, which the tonemap composes.
+    /// The picture behind glass, and bloom, SSAO, the temporal mean and exposure, which the tonemap composes.
     post: PostChain,
     temporal_state: TemporalState,
     /// The cloud noise, march and target, which the tonemap composites.

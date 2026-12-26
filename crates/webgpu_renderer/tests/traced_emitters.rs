@@ -330,6 +330,50 @@ fn a_lamp_of_glass_sends_what_a_bounce_finds() {
     assert_one_mean("lamps of glass", &frames, 0.03);
 }
 
+/// A path that goes on through glass finds a lamp there by its next bounce, and a draw must find the same: dimmed by the
+/// body around it, once from the skin before it, and never past a skin that lies between.
+#[test]
+fn a_lamp_in_or_behind_a_glass_body_sends_what_a_bounce_finds() {
+    let glass = |roughness: f32, thickness: f32| CpuMaterial {
+        layers: MaterialLayers {
+            transmission: 1.0,
+            thickness,
+            attenuation_color: [0.9, 0.5, 0.2],
+            attenuation_distance: 0.5,
+            ..MaterialLayers::NONE
+        },
+        ..white(roughness)
+    };
+    let towards_eye = Mat4::from_rotation_y(std::f32::consts::PI);
+    let far_side = |material: CpuMaterial| {
+        let corners = [(-2.0, -2.0), (-2.0, 2.0), (2.0, 2.0), (2.0, -2.0)];
+        quad(corners.map(|(x, y)| Vec3::new(x, y, -0.6)), material)
+    };
+    let cases = [
+        ("behind a frosted pane", glass(0.6, 0.0), false, true),
+        ("behind a clear pane", glass(0.0, 0.0), false, false),
+        ("inside a frosted body", glass(0.7, 0.6), false, true),
+        ("behind a frosted body", glass(0.7, 0.6), true, false),
+    ];
+    for (name, material, closed, quieter) in cases {
+        let z = if closed { -1.0 } else { -0.4 };
+        let place = Mat4::from_translation(Vec3::new(0.2, 0.1, z)) * towards_eye;
+        let mut others = vec![placed(lamp(0.3, GLOW), place)];
+        others.extend(closed.then(|| far_side(material.clone())));
+        let Some(mut rig) = lit_card(material, others) else {
+            return;
+        };
+        // Clear glass would show the drawn sky beside the lamp.
+        rig.renderer.skybox_enabled = false;
+        rig.renderer.trace_settings.max_bounces = 5;
+        let frames = with_and_without_draws(&mut rig, 32);
+        assert_one_mean(name, &frames, 0.03);
+        let [quiet, loud] = [noise(&frames[0]), noise(&frames[1])];
+        eprintln!("a lamp {name}: a pixel strays {quiet} with the draws, {loud} without");
+        assert!(!quieter || quiet * 1.5 < loud, "{name}: {quiet}, {loud}");
+    }
+}
+
 /// The draws keep the shares of the file's light, so an edited lamp must not hang on them, nor one that did not glow.
 #[test]
 fn lamps_changed_in_the_editor_send_what_a_bounce_finds() {

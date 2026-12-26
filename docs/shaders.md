@@ -534,10 +534,42 @@ for a fitted energy, so `stretched_energy` takes 32 samples of the lobe at each 
 1 % on average and 3.5 % at worst. The sky's reflection is looked up once, about the bent normal the extension proposes. So
 in the ambient term a stretched highlight is a shifted one, not a band. The path tracer draws the band.
 
-A path-traced bounce picks one lobe by its share of the light: the coat's, the base's GGX, the cosine lobe or the
-sheen's, at least one in ten each. The sheen's samples spread evenly over the hemisphere, because its light sits at the
+Transmission (`KHR_materials_transmission`) and volume (`KHR_materials_volume`) let light through; `transmission.slang` has
+their rules. The share `transmission` of the light that a diffuse surface would scatter goes through instead, tinted by the
+base colour at each crossing. A metal lets nothing through. Without a volume the surface is a thin wall: it bends nothing,
+and its lobe is the mirrored one folded to the far side. With a thickness it is the skin of a body. Light bends there by the
+index, and the body absorbs it by its way inside (Beer and Lambert). From inside, the angle outside decides what is mirrored,
+and past the critical angle all is. A body's lobe is narrower than a wall's, by how much less a microfacet turns light it bends
+than light it mirrors. At the least roughness the glass is clear: a bounce goes straight on, and no light source finds that way.
+The path tracer follows all of this. A light or a lamp inside the body is drawn from its skin and loses what the body absorbs on
+the way, as a bounce to it does. Radiance is not scaled by the index inside a body, which cancels out on the way back out.
+
+The ray tracer sends a ray on through up to eight glass or blended surfaces, and eight rays through a frosted one. The
+file's alpha wins over its transmission on a BLEND material, which draws as it always did. It mirrors the sky on
+glass, as it does on all else, and the scene only past total reflection inside a body. Raster draws glass after everything
+opaque and the sky. It takes that picture with its depth, halves it level by level (`scene_behind.slang`), and draws the glass
+over it. A pixel of glass reads the picture where its bent ray leaves the body, at the level as wide as its lobe is at the
+distance of what lies there. The lobe has long tails, and a level has none. An edge behind strongly frosted
+glass is 0.04 off the path tracer's in the mean of its row. The ray tracer's eight rays dither over 8 x 8 pixels instead. So raster shows only the opaque scene of the same picture behind glass: neither other glass nor
+blended surfaces, nothing from beyond the picture's edge and nothing the glass's far side would mirror. Screen-space reflections come before the glass,
+so it is in none and has none. Traced occlusion takes glass for solid, as it takes a blended surface. The body's far side is taken for
+one more surface like the near one, at the thickness from the material. Glass leaves no depth in any mode, so the clouds, the
+ambient occlusion, the culling and the temporal mean see what lies behind it. The Sun and the lights cast its whole shadow,
+as they do a blended surface's. A frame without glass takes no copy, and a debug view shows glass as the surface it is on.
+
+Iridescence (`KHR_materials_iridescence`) is a film as thin as light is long, on the base and below the coat. `thin_film.slang`
+adds the waves its two faces mirror, for the colour of a white light (Belcour and Barla 2017). The result is a reflectance
+like any other: the one head on whose Schlick curve goes through the film's value at the view's angle. So every lobe, the
+sky's split sum and the light left for the base take the film without a rule of their own. Inside a glass body the angle outside
+decides, as for the glass itself. Two things differ from the extension's sample code. White light stays white where the waves
+do not differ, which the sample tints red. And a film of the air's index changes nothing. Against a sum over the
+wavelengths, 900 films over dielectrics are 0.004 off in the median and 0.04 at worst. Over metals it is 0.01 and 0.18, the
+latter near the rim.
+
+A path-traced bounce picks one lobe by its share of the light: the coat's, the base's GGX, the cosine lobe, the
+sheen's or the transmitted one, at least one in ten each. The sheen's samples spread evenly over the hemisphere, because its light sits at the
 rim, where a cosine lobe has few. `layered_towards` gives the light and the density for any direction, and the density
-counts all four lobes. So the sky table's directions and the bounces' share the sky off a layered surface as they do off
+counts all five lobes. So the sky table's directions and the bounces' share the sky off a layered surface as they do off
 a plain one. A lobe never draws a half vector behind its own normal. Under a normal map the coat's normal is not the
 base's, so the density leaves those out for each. The denoiser filters the light alone, so it divides the
 picture by what a surface returns: `layered_albedo`, the layers' own share included.

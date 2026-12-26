@@ -130,7 +130,8 @@ fn slot_input(
     lod: Option<&LodView>,
 ) -> DrawInput {
     let mut flags = counted;
-    if prim.alpha_blend {
+    // The depth holds no glass either, so nothing says that a later frame's hides it.
+    if prim.alpha_blend || prim.is_glass() {
         flags |= DRAW_BLENDED;
     }
     if prim.casts_shadow {

@@ -37,8 +37,8 @@ fn edited(source: &str, old: &str, new: &str) -> String {
     edited
 }
 
-/// The nine post sources and the two of the traced shares, each with an entry point its pass builds renamed away.
-fn without_entry_points() -> [(&'static str, String); 11] {
+/// The ten post sources and the two of the traced shares, each with an entry point its pass builds renamed away.
+fn without_entry_points() -> [(&'static str, String); 12] {
     let shipped = ShaderSources::shipped();
     [
         (
@@ -80,6 +80,10 @@ fn without_entry_points() -> [(&'static str, String); 11] {
             "occlusion_passes",
             edited(shipped.occlusion_passes, "fn cs_join(", "fn cs_gone("),
         ),
+        (
+            "scene_behind",
+            edited(shipped.scene_behind, "fn fs_half(", "fn fs_gone("),
+        ),
     ]
 }
 
@@ -98,6 +102,7 @@ fn with_source<'a>(name: &str, wgsl: &'a str) -> ShaderSources<'a> {
         "depth_resolve" => &mut sources.depth_resolve,
         "occlusion_rays" => &mut sources.occlusion_rays,
         "occlusion_passes" => &mut sources.occlusion_passes,
+        "scene_behind" => &mut sources.scene_behind,
         other => panic!("no post source {other}"),
     };
     *slot = wgsl;

@@ -104,10 +104,10 @@ units: a node's first half is 1 (`min.xyz, first`; its `max.xyz, count` sits at 
 `tracerNodeMax`; a leaf has `count > 0` and indexes triangles or one instance, an inner node's
 children are `first` and `first + 1`), so `instance_base` is the node count. An instance is 8: three rows of world-to-object, three of object-to-world,
 then `blas_root, flags (bit 0 mirrored), primitive, mesh` and its emitter cell. An emitter cell is 1
-(`emitters.slang`'s `EmitterCell`). A material is 17: base colour;
+(`emitters.slang`'s `EmitterCell`). A material is 20. They are base colour;
 emissive rgb and MASK cutoff (-1 when not MASK); metallic, roughness, occlusion strength,
-normal scale; flags and layers; two `KHR_texture_transform` rows per slot; the dielectric's
-reflectance; two of the layers. Material flags:
+normal scale; flags and layers; two `KHR_texture_transform` rows per slot. The dielectric's reflectance follows.
+`MaterialLayers`' five rows are the last: lobes, sheen, glass, absorption and film. Material flags:
 bits 0-1 alpha mode (0 opaque, 1 MASK, 2 BLEND), bit 2 double-sided, bit 3 unlit, bits 4-8
 the slots on TEXCOORD_1, from bit 9 four bits per slot for the U and V wrap (0 repeat,
 1 mirror, 2 clamp). Layers: base | metallic-roughness << 16, normal | emissive << 16,

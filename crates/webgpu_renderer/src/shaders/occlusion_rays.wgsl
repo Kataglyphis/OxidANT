@@ -443,11 +443,14 @@ struct TraceMaterial_0
      dielectric_0 : vec4<f32>,
      lobes_0 : vec4<f32>,
      sheen_0 : vec4<f32>,
+     glass_0 : vec4<f32>,
+     absorption_0 : vec4<f32>,
+     film_0 : vec4<f32>,
 };
 
 fn load_material_0( index_3 : u32) -> TraceMaterial_0
 {
-    var base_1 : u32 = tracerInfo_0.material_base_0 + index_3 * u32(17);
+    var base_1 : u32 = tracerInfo_0.material_base_0 + index_3 * u32(20);
     var emissive_1 : vec4<f32> = tracerRecords_0[base_1 + u32(1)];
     var factors_0 : vec4<f32> = tracerRecords_0[base_1 + u32(2)];
     var words_0 : vec4<u32> = (bitcast<vec4<u32>>((tracerRecords_0[base_1 + u32(3)])));
@@ -461,10 +464,13 @@ fn load_material_0( index_3 : u32) -> TraceMaterial_0
     m_0.normal_scale_0 = factors_0.w;
     m_0.flags_1 = words_0.x;
     m_0.layers_0 = words_0.yzw;
-    var _S16 : u32 = base_1 + u32(17);
-    m_0.dielectric_0 = tracerRecords_0[_S16 - u32(3)];
-    m_0.lobes_0 = tracerRecords_0[_S16 - u32(2)];
-    m_0.sheen_0 = tracerRecords_0[_S16 - u32(1)];
+    var _S16 : u32 = base_1 + u32(20);
+    m_0.dielectric_0 = tracerRecords_0[_S16 - u32(6)];
+    m_0.lobes_0 = tracerRecords_0[_S16 - u32(5)];
+    m_0.sheen_0 = tracerRecords_0[_S16 - u32(4)];
+    m_0.glass_0 = tracerRecords_0[_S16 - u32(3)];
+    m_0.absorption_0 = tracerRecords_0[_S16 - u32(2)];
+    m_0.film_0 = tracerRecords_0[_S16 - u32(1)];
     return m_0;
 }
 
@@ -621,7 +627,7 @@ fn material_slot_uv_0( material_0 : u32,  m_2 : TraceMaterial_0,  slot_2 : u32, 
     {
         uv_2 = uvs_0.xy;
     }
-    var base_2 : u32 = tracerInfo_0.material_base_0 + material_0 * u32(17) + u32(4) + u32(2) * slot_2;
+    var base_2 : u32 = tracerInfo_0.material_base_0 + material_0 * u32(20) + u32(4) + u32(2) * slot_2;
     return transform_uv_0(uv_2, tracerRecords_0[base_2].xyz, tracerRecords_0[base_2 + u32(1)].xyz);
 }
 

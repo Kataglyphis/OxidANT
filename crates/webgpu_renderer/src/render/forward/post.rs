@@ -7,6 +7,7 @@ use kataglyphis_assets::color_lut::ColorLut;
 
 use super::cloud_pass::placeholder;
 use super::frame::FrameView;
+use super::scene_behind::SceneBehind;
 use super::{ForwardRenderer, RasterPath, HDR_FORMAT};
 use crate::context::GpuContext;
 use crate::render::bloom::{BloomInputs, BloomPass, BloomTargets};
@@ -22,6 +23,8 @@ use crate::render::temporal::{TemporalPass, TemporalTargets};
 use crate::render::tonemap::{color_table, DisplaySettings, TonemapPass};
 
 pub(super) struct PostChain {
+    /// The lit picture that glass is drawn over.
+    pub(super) scene_behind: SceneBehind,
     pub(super) bloom: BloomPass,
     pub(super) ssao: SsaoPass,
     /// The pyramids the deferred path's reflections read.
@@ -55,6 +58,7 @@ impl PostChain {
     /// The histogram binds the HDR target the first frame's graph allocates.
     pub(super) fn new(gpu: &GpuContext) -> Self {
         Self {
+            scene_behind: SceneBehind::new(&gpu.device),
             bloom: BloomPass::new(gpu),
             ssao: SsaoPass::new(gpu),
             reflections: ReflectionLevels::new(gpu),
@@ -131,10 +135,14 @@ impl ForwardRenderer {
                 lit_levels,
             });
         post.reflections.bind(&gpu.device, pyramids);
-        let (occlusion, way) = (Resource::Ambient, Resource::HiddenWay);
+        let inputs = [
+            Resource::Ambient,
+            Resource::HiddenWay,
+            Resource::SceneBehind,
+        ];
         self.frame.bind_inputs(
             &gpu.device,
-            [targets.get(occlusion), targets.get(way)],
+            inputs.map(|input| targets.get(input)),
             self.traced.occlusion.shares(),
             self.cloud_pass.shadow_view(),
             self.fog_pass.view(),

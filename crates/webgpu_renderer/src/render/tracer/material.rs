@@ -31,7 +31,7 @@ pub mod flags {
     pub const WRAP_CLAMP: u32 = 2;
 }
 
-/// One material as the traversal and the shading kernels read it: 17 float4 records.
+/// One material as the traversal and the shading kernels read it: 20 float4 records.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct GpuMaterial {
@@ -49,8 +49,14 @@ pub struct GpuMaterial {
     pub dielectric: [f32; 4],
     /// `MaterialLayers::lobes`.
     pub lobes: [f32; 4],
-    /// `MaterialLayers::sheen`; the shader reads it as the last record.
+    /// `MaterialLayers::sheen`.
     pub sheen: [f32; 4],
+    /// `MaterialLayers::glass`.
+    pub glass: [f32; 4],
+    /// `MaterialLayers::absorption`.
+    pub absorption: [f32; 4],
+    /// `MaterialLayers::film`; the shader reads it as the last record.
+    pub film: [f32; 4],
 }
 
 impl GpuMaterial {
@@ -102,6 +108,9 @@ impl GpuMaterial {
         self.dielectric = factors.dielectric;
         self.lobes = factors.layers.lobes();
         self.sheen = factors.layers.sheen();
+        self.glass = factors.layers.glass(factors.ior);
+        self.absorption = factors.layers.absorption();
+        self.film = factors.layers.film();
     }
 
     /// Slot `slot`'s wrap codes for U and V.
@@ -259,6 +268,9 @@ fn gpu_material(material: &CpuMaterial, assigner: &mut LayerAssigner) -> GpuMate
         dielectric: [0.0; 4],
         lobes: [0.0; 4],
         sheen: [0.0; 4],
+        glass: [0.0; 4],
+        absorption: [0.0; 4],
+        film: [0.0; 4],
     };
     record.set_factors(&MaterialFactors::of(material));
     record
@@ -389,8 +401,8 @@ mod tests {
     }
 
     #[test]
-    fn a_material_is_seventeen_float4_records() {
-        assert_eq!(GpuMaterial::RECORDS, 17);
+    fn a_material_is_twenty_float4_records() {
+        assert_eq!(GpuMaterial::RECORDS, 20);
         assert_eq!(std::mem::size_of::<GpuMaterial>() % 16, 0);
     }
     /// An edit is one record's, and what it leaves alone is as if the file had said it.

@@ -46,8 +46,10 @@ import shader_vectors_sky_visibility
 import shader_vectors_specular_aa
 import shader_vectors_sun
 import shader_vectors_temporal
+import shader_vectors_thin_film
 import shader_vectors_tiles
 import shader_vectors_traced_occlusion
+import shader_vectors_transmission
 from shader_vector_format import (
     CHAINED,
     SMOOTH,
@@ -686,7 +688,7 @@ MODULES = [
     + shader_vectors_sky_view.MODULES \
     + shader_vectors_temporal.MODULES + shader_vectors_specular_aa.MODULES + shader_vectors_contact.MODULES + shader_vectors_color_lut.MODULES \
     + shader_vectors_sky_visibility.MODULES + shader_vectors_denoise.MODULES + shader_vectors_hdr_display.MODULES \
-    + shader_vectors_sheen.MODULES + shader_vectors_anisotropy.MODULES + shader_vectors_layers.MODULES \
+    + shader_vectors_sheen.MODULES + shader_vectors_transmission.MODULES + shader_vectors_thin_film.MODULES + shader_vectors_anisotropy.MODULES + shader_vectors_layers.MODULES \
     + shader_vectors_fog.MODULES + shader_vectors_debug_view.MODULES + shader_vectors_box_cull.MODULES + [shader_vectors_lens.module(camera_ray_cases())] \
     + shader_vectors_bvh.MODULES + shader_vectors_traced_occlusion.MODULES \
     + shader_vectors_ray_cone.MODULES + shader_vectors_blend_chance.MODULES \

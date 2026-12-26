@@ -44,6 +44,11 @@ pub(super) struct PrimUniforms {
     /// `MaterialLayers::lobes` and `MaterialLayers::sheen`.
     lobes: [f32; 4],
     sheen: [f32; 4],
+    /// `MaterialLayers::glass` and `MaterialLayers::absorption`.
+    glass: [f32; 4],
+    absorption: [f32; 4],
+    /// `MaterialLayers::film`.
+    film: [f32; 4],
 }
 
 /// One LOD level, uploaded at `upload_scene` so frame cost never depends on camera motion.
@@ -70,6 +75,7 @@ pub(super) struct PrimMaterial {
     /// `alpha_mode_code` of the material's alphaMode, packed into `material_flags.z`.
     alpha_mode: u32,
     dielectric: [f32; 4],
+    ior: f32,
     layers: MaterialLayers,
 }
 
@@ -92,6 +98,7 @@ impl PrimMaterial {
             unlit: material.unlit,
             alpha_mode: alpha_mode_code(material.alpha_mode),
             dielectric: [0.0; 4],
+            ior: 0.0,
             layers: MaterialLayers::NONE,
         };
         let normal_mapped = material.normal_texture.is_some();
@@ -115,6 +122,7 @@ impl PrimMaterial {
         ];
         self.emissive_factor[..3].copy_from_slice(&factors.emissive);
         self.dielectric = factors.dielectric;
+        self.ior = factors.ior;
         self.layers = factors.layers;
     }
 
@@ -203,6 +211,11 @@ impl GpuPrimitive {
     /// Whether a KHR_materials extension lies on its material.
     pub(super) fn has_layers(&self) -> bool {
         self.material.layers.any()
+    }
+
+    /// Whether light goes through it, so that it is drawn over a copy of the picture behind it; BLEND keeps to its own way.
+    pub(super) fn is_glass(&self) -> bool {
+        self.material.layers.transmission > 0.0 && !self.alpha_blend
     }
 
     /// Whether back faces are drawn too.
@@ -343,6 +356,9 @@ impl GpuPrimitive {
             dielectric: material.dielectric,
             lobes: material.layers.lobes(),
             sheen: material.layers.sheen(),
+            glass: material.layers.glass(material.ior),
+            absorption: material.layers.absorption(),
+            film: material.layers.film(),
         }
     }
 }
@@ -393,7 +409,10 @@ mod wgsl_layout {
                 material_flags,
                 dielectric,
                 lobes,
-                sheen
+                sheen,
+                glass,
+                absorption,
+                film
             }),
             &wgsl("forward.wgsl"),
             "PrimUniforms_std140_0",

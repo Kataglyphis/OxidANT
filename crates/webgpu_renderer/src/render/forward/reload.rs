@@ -8,6 +8,7 @@ use super::deferred::DeferredResources;
 use super::fog::FogPipeline;
 use super::main_pass::{self, ForwardPipelineSet};
 use super::outline::OutlinePipelines;
+use super::scene_behind::BehindPipelines;
 use super::wireframe::WirePipelines;
 use super::{shadow, sky, ForwardRenderer};
 use crate::context::GpuContext;
@@ -48,13 +49,15 @@ pub struct ShaderSources<'a> {
     pub motion: &'a str,
     pub histogram: &'a str,
     pub depth_resolve: &'a str,
+    /// The picture transmissive surfaces show.
+    pub scene_behind: &'a str,
     pub debug_lines: &'a str,
     pub outline: &'a str,
 }
 
 impl ShaderSources<'static> {
     /// The files under `src/shaders/`, in field order, as a hot reload watches them.
-    pub const FILES: [&'static str; 21] = [
+    pub const FILES: [&'static str; 22] = [
         "forward.wgsl",
         "sky.wgsl",
         "cloud_march.wgsl",
@@ -74,6 +77,7 @@ impl ShaderSources<'static> {
         "motion.wgsl",
         "histogram.wgsl",
         "depth_resolve.wgsl",
+        "scene_behind.wgsl",
         "debug_lines.wgsl",
         "outline.wgsl",
     ];
@@ -102,6 +106,7 @@ impl ShaderSources<'static> {
             motion: include_str!("../../shaders/motion.wgsl"),
             histogram: include_str!("../../shaders/histogram.wgsl"),
             depth_resolve: include_str!("../../shaders/depth_resolve.wgsl"),
+            scene_behind: include_str!("../../shaders/scene_behind.wgsl"),
             debug_lines: include_str!("../../shaders/debug_lines.wgsl"),
             outline: include_str!("../../shaders/outline.wgsl"),
         }
@@ -110,8 +115,8 @@ impl ShaderSources<'static> {
 
 impl<'a> ShaderSources<'a> {
     /// The sources of [`ShaderSources::FILES`], read in that order.
-    pub fn from_files(files: &'a [String; 21]) -> Self {
-        let [forward, sky, cloud_march, cloud_noise, fog_volume, traced, trace_resolve, denoise_passes, occlusion_rays, occlusion_passes, tonemap, fxaa, bloom, ssao, reflection_levels, taa, motion, histogram, depth_resolve, debug_lines, outline] =
+    pub fn from_files(files: &'a [String; 22]) -> Self {
+        let [forward, sky, cloud_march, cloud_noise, fog_volume, traced, trace_resolve, denoise_passes, occlusion_rays, occlusion_passes, tonemap, fxaa, bloom, ssao, reflection_levels, taa, motion, histogram, depth_resolve, scene_behind, debug_lines, outline] =
             files.each_ref().map(String::as_str);
         Self {
             forward,
@@ -133,6 +138,7 @@ impl<'a> ShaderSources<'a> {
             motion,
             histogram,
             depth_resolve,
+            scene_behind,
             debug_lines,
             outline,
         }
@@ -174,6 +180,7 @@ struct PostReload {
     motion: wgpu::RenderPipeline,
     histogram: HistogramPipelines,
     depth_resolve: wgpu::RenderPipeline,
+    scene_behind: BehindPipelines,
 }
 
 impl ForwardRenderer {
@@ -292,6 +299,7 @@ impl ForwardRenderer {
             motion: self.post.motion.compile(device, sources.motion),
             histogram: self.post.histogram.compile(device, sources.histogram),
             depth_resolve: self.depth_resolve.compile(device, sources.depth_resolve),
+            scene_behind: self.post.scene_behind.compile(device, sources.scene_behind),
         }
     }
 
@@ -330,5 +338,6 @@ impl ForwardRenderer {
         self.post.motion.replace_pipeline(post.motion);
         self.post.histogram.replace_pipelines(post.histogram);
         self.depth_resolve.replace_pipeline(post.depth_resolve);
+        self.post.scene_behind.replace_pipelines(post.scene_behind);
     }
 }

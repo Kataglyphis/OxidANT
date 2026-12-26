@@ -14,6 +14,8 @@ import sky_table;
 import sun_disk;
 import surface_lighting;
 import trace_constants;
+import thin_film;
+import transmission;
 
 // A hit as both renderers shade it.
 struct TracedSurface
@@ -99,7 +101,14 @@ TracedSurface no_surface()
 
 float4 hit_reflectance(TracedSurface s)
 {
-    return surface_reflectance(s.albedo, s.metallic, s.dielectric);
+    return filmed(surface_reflectance(s.albedo, s.metallic, s.dielectric), s.layers);
+}
+
+// Where a ray along `l` leaves the surface: off the side it goes to.
+float3 ray_start(TracedSurface s, float3 l)
+{
+    float side = goes_through(s.layers, s.normal, l) ? -1.0 : 1.0;
+    return s.position + s.face_normal * (TRACE_SURFACE_OFFSET * side);
 }
 
 [ForceInline]
@@ -251,7 +260,7 @@ LightSample emitter_light_sample<S : ITracedScene>(S scene, TracedSurface s, Tra
     EmitterPoint drawn = draw_emitter(scene, which, part, rng_next_pair(rng));
     // From where the shadow ray and the next bounce leave.
     TracedSegment ray;
-    ray.origin = s.position + s.face_normal * TRACE_SURFACE_OFFSET;
+    ray.origin = ray_start(s, drawn.position - s.position);
     ray.tmin = TRACE_TMIN;
     ray.tmax = distance(drawn.position, ray.origin);
     // Where no bounce looks.
@@ -330,9 +339,15 @@ PathFog path_fog<S : ITracedScene>(S scene, float3 dir, bool hit, float3 positio
     return o;
 }
 
+// What a body leaves of a light on its way to the surface; the sky and the sun lie past every body, as a bounce to them has it.
+float3 body_left_of(LightSample light, TracedSurface s, float3 medium)
+{
+    return light.distance < TRACE_TMAX ? body_left(medium_along(s.layers, s.normal, light.l, medium), light.distance) : float3(1.0);
+}
+
 // The sun, one punctual light, the sky and one emitter on a surface and the sun in the fog before it, a shadow ray each.
 float3 next_event<S : ITracedScene>(S scene, TracedSurface s, bool takes_light, bool bounces, TracedSegment arrived, float2 energy,
-    float3 throughput, PathFog fog, inout PathRng rng)
+    float3 throughput, float3 medium, PathFog fog, inout PathRng rng)
 {
     float3 v = -arrived.direction;
     if (scene.furnace_on())
@@ -350,9 +365,9 @@ float3 next_event<S : ITracedScene>(S scene, TracedSurface s, bool takes_light, 
             lights[3] = emitter_light_sample(scene, s, arrived, energy, rng);
         }
         lights[0].radiance *= throughput;
-        lights[1].radiance *= throughput;
+        lights[1].radiance *= throughput * body_left_of(lights[1], s, medium);
         lights[2].radiance *= throughput;
-        lights[3].radiance *= throughput;
+        lights[3].radiance *= throughput * body_left_of(lights[3], s, medium);
     }
     float3 lit = float3(0.0);
     // One shadow-ray call site in a loop: SwiftShader inlines a whole traversal per call site, and compiles for minutes.
@@ -432,6 +447,9 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
     float3 radiance = float3(0.0);
     uint bounce = 0u;
     float bounce_pdf = 0.0;
+    // Whether the path has met nothing but clear glass, which shows the sky the camera would see, and what its body absorbs.
+    bool looking = true;
+    float3 medium = float3(0.0);
     while (probing || bounce < max_bounces)
     {
         if (!probing && !russian_roulette_survives(bounce, throughput, rng))
@@ -440,6 +458,12 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
             ray.blends = blend_choice(rng, 0u);
         TracedSurface s;
         bool hit = scene.closest(ray, s);
+        // The depth behind glass, as raster has it: a clear one leaves none of its own.
+        if (probing && hit && s.layers.transmission > 0.0)
+        {
+            ray.tmin = behind_blend(distance(ray.origin, s.position));
+            continue;
+        }
         if (probing)
         {
             depth.hit = hit;
@@ -456,6 +480,8 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
             fog = path_fog(scene, ray.direction, hit, s.position, rng);
         radiance += fog.sky;
         throughput *= fog.left;
+        if (hit)
+            throughput *= body_left(medium, distance(ray.origin, s.position));
         // KHR_materials_unlit ends the path at its albedo, a miss at the sky; emission joins before this surface absorbs.
         bool ends = !hit || s.unlit;
         float3 v = -ray.direction;
@@ -463,10 +489,12 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
         // The fit once per hit: both lights and the bounce share it.
         SurfaceLayers layers = s.layers;
         float2 energy = layers_toward(layers, s.normal, v, s.roughness);
+        film_toward(layers, surface_reflectance(s.albedo, s.metallic, s.dielectric), s.normal, v);
         s.layers = layers;
         float3 own = s.unlit ? s.albedo : s.emissive * (coat_transmission(layers) * emission_share(s, ray, bounce, bounce_pdf));
+        s.dielectric = dielectric_seen(s.dielectric, layers, s.normal);
         if (!hit)
-            own = path_miss(scene, ray.origin, ray.direction, bounce, bounce_pdf);
+            own = path_miss(scene, ray.origin, ray.direction, looking ? 0u : bounce, bounce_pdf);
         if (bounce == 0u)
         {
             bool shared = hit && depth.hit
@@ -478,7 +506,7 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
             depth.albedo = ends ? float3(1.0) : denoise_albedo(scattered, s.metallic, mirrored, fog.left);
         }
         radiance += throughput * own + next_event(scene, s, !ends, bounce + 1u < max_bounces, ray, energy, throughput,
-            fog, rng);
+            medium, fog, rng);
         if (ends)
             break;
         Bounce next = layered_bounce(s.normal, s.face_normal, v, s.albedo, s.metallic, s.roughness,
@@ -486,8 +514,11 @@ float3 trace_path<S : ITracedScene>(S scene, TracedSegment camera, uint max_boun
         if (all(next.weight == float3(0.0)))
             break;
         throughput *= next.weight;
+        bool through = goes_through(layers, s.normal, next.direction);
+        medium = medium_along(layers, s.normal, next.direction, medium);
+        looking = looking && through && next.pdf >= CLEAR_DENSITY;
         ray.cone = bounced_cone(ray.cone, distance(ray.origin, s.position), next.pdf);
-        ray.origin = s.position + s.face_normal * TRACE_SURFACE_OFFSET;
+        ray.origin = ray_start(s, next.direction);
         ray.tmin = TRACE_TMIN;
         // The bounce normalizes it, which tmin and tmax assume.
         ray.direction = next.direction;

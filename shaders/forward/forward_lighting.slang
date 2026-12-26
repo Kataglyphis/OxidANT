@@ -5,6 +5,7 @@ import cloud_shadow;
 __exported import debug_view;
 import fog;
 __exported import frame_sun;
+import fullscreen;
 import gtao;
 import layered_brdf;
 import light_tiles;
@@ -13,7 +14,9 @@ import punctual_light;
 import punctual_shadow;
 import sky_visibility;
 __exported import surface_lighting;
+import thin_film;
 import traced_occlusion;
+import transmission;
 import volumetric_clouds;
 
 // The lighting forward.slang's forward and deferred lighting passes share, so the two paths cannot drift apart.
@@ -42,6 +45,9 @@ struct IblParams
 
 // ssao.slang's second half-size target with bent normals: the way its hidden light came from in view space, nearness.
 [vk::binding(5, 2)] Texture2D<float4> hiddenWayTex;
+
+// scene_behind.slang's picture and depth behind the transmissive surfaces, level by level; a texel where there are none.
+[vk::binding(6, 2)] Texture2D<float4> sceneBehind;
 
 // One group for the lights and their tile grid: WebGPU allows 4 bind groups (maxBindGroups), so no group 4.
 [vk::binding(0, 3)] StructuredBuffer<float4> punctualLights;
@@ -135,7 +141,8 @@ float3 punctual_lighting(float3 worldPos, float3 n, float3 v, float3 albedo,
             uint width, height, faces;
             punctualShadowMap.GetDimensions(width, height, faces);
             FaceTaps taps = { shadow.slot };
-            visibility = punctual_shadow_visibility(taps, shadow, light.position, worldPos, n, incidence.l, float(width));
+            float3 lit = goes_through(layers, n, incidence.l) ? -n : n;
+            visibility = punctual_shadow_visibility(taps, shadow, light.position, worldPos, lit, incidence.l, float(width));
         }
         total += layered_direct(n, v, incidence.l, albedo, metallic, roughness, reflectance,
             light.radiance * incidence.attenuation * visibility, energy, layers);
@@ -285,37 +292,38 @@ MirroredSky mirrored_sky(SurfacePoint s, float3 v, float4 fragCoord)
     return mirrored;
 }
 
-// The lit HDR colour of `s`; fragCoord picks its light tile and, with its depth, its SSAO, which a BLEND surface ignores.
-float3 shade_surface(SurfacePoint s, float4 fragCoord, bool blended)
+// The lit HDR colour of `s`; fragCoord picks its light tile and its SSAO, which a surface that leaves no depth ignores.
+float3 shade_surface(inout SurfacePoint s, float4 fragCoord, bool seenThrough, out float2 energy)
 {
     float3 v = normalize(frame.camera_position.xyz - s.position);
     float3 l = normalize(frame.light_dir_ambient.xyz);
 
-    float4 reflectance = surface_reflectance(s.albedo, s.metallic, s.dielectric);
     float3 radiance = frame.light_color_intensity.rgb * frame.light_color_intensity.w;
-    float nDotL = max(dot(s.n, l), 0.0);
     // The fit once per fragment, not once per light: the sun, every punctual light and the analytic ambient share it.
     SurfaceLayers layers = s.layers;
-    float2 energy = layers_toward(layers, s.n, v, s.roughness);
+    energy = layers_toward(layers, s.n, v, s.roughness);
+    float4 reflectance = reflectance_toward(layers, s.albedo, s.metallic, s.dielectric, s.n, v);
     s.layers = layers;
+    // The side the sun lights: the far one of a surface its light goes through.
+    float3 lit = goes_through(layers, s.n, l) ? -s.n : s.n;
 
     float3 directLight =
         layered_direct(s.n, v, l, s.albedo, s.metallic, s.roughness, reflectance, radiance, energy, layers);
     float shadowed;
-    if (share_is_traced(OCCLUSION_SUN, blended))
+    if (share_is_traced(OCCLUSION_SUN, seenThrough))
         shadowed = traced_share(fragCoord, OCCLUSION_SUN);
     else
     {
         // Per fragment: a per-vertex depth interpolates too far inside big triangles, picking coarse cascades.
-        float mapped = shadow_visibility(s.position, s.n, nDotL);
+        float mapped = shadow_visibility(s.position, lit, max(dot(lit, l), 0.0));
         // The maps and the depth find the same casters, so the darker one counts.
-        shadowed = min(mapped, frame_contact(fragCoord, blended));
+        shadowed = min(mapped, frame_contact(fragCoord, seenThrough));
     }
     float visibility = shadowed * frame_cloud_transmittance(s.position, l);
 
     float3 punctual =
         punctual_lighting(s.position, s.n, v, s.albedo, s.metallic, s.roughness, reflectance, energy, layers, fragCoord);
-    float3 ambient = ibl_ambient(s, v, reflectance, energy, fragCoord, blended);
+    float3 ambient = ibl_ambient(s, v, reflectance, energy, fragCoord, seenThrough);
     return surface_lighting(directLight, visibility, frame.shadow_params.z, punctual, ambient,
         s.emissive * coat_transmission(layers));
 }
@@ -333,4 +341,47 @@ float3 through_fog(float3 color, float3 worldPos)
 {
     FrameFogVolume volume;
     return seen_at(volume, fog_unpack(frame.fog), color, worldPos);
+}
+
+// The picture behind at `uv`: one texel at level 0, and four taps from there on, which hide a level's squares.
+float4 behind_at(float2 uv, float level)
+{
+    uint width, height, levels;
+    sceneBehind.GetDimensions(0, width, height, levels);
+    float2 aside = 0.5 * min(level, 1.0) * exp2(level) / float2(float(width), float(height));
+    float4 taps = sceneBehind.SampleLevel(iblSampler, uv + aside, level) + sceneBehind.SampleLevel(iblSampler, uv - aside, level)
+                  + sceneBehind.SampleLevel(iblSampler, uv + float2(aside.x, -aside.y), level)
+                  + sceneBehind.SampleLevel(iblSampler, uv + float2(-aside.x, aside.y), level);
+    return 0.25 * taps;
+}
+
+// How near the picture behind lies there, as gtao_nearness counts.
+float behind_nearness(float2 uv, float level)
+{
+    return gtao_nearness(behind_at(uv, level).a, frame.ambient_occlusion.y);
+}
+
+// What a surface that shade_surface has shaded shows of the picture behind it: bent, blurred by its lobe, and absorbed.
+float3 light_through(SurfacePoint s, float2 energy, float4 fragCoord)
+{
+    float3 v = normalize(frame.camera_position.xyz - s.position);
+    SurfaceLayers layers = s.layers;
+    float4 reflectance = reflectance_toward(layers, s.albedo, s.metallic, s.dielectric, s.n, v);
+    uint width, height, levels;
+    sceneBehind.GetDimensions(0, width, height, levels);
+    // Where the light comes into the body on its far side: all that lies behind is taken for as far as that.
+    float4 clip = mul(frame.view_proj, float4(s.position - layers.through * layers.thickness, 1.0));
+    float near = gtao_nearness(clip.z / max(clip.w, 1e-6), frame.ambient_occlusion.y);
+    float2 uv = fullscreen_ndc_to_uv(clip.xy / max(clip.w, 1e-6));
+    // Bent to a surface before the glass, the way straight on stands in: the depth test says that is behind.
+    if (clip.w <= 0.0 || behind_nearness(uv, 0.0) > gtao_nearness(fragCoord.z, frame.ambient_occlusion.y))
+        uv = fragCoord.xy / float2(float(width), float(height));
+    // Pixels a unit turn covers: the projection's scale is the length of its row, as the view only turns and moves.
+    float focal = 0.5 * float(height) * length(frame.view_proj[1].xyz);
+    float widest = behind_level(layers, focal, 1.0);
+    float level = behind_level(layers, focal, 1.0 - behind_nearness(uv, 0.5 * widest) / near);
+    float3 behind = behind_at(uv, min(level, float(levels) - 1.0)).rgb;
+    // The picture has the air's light before the glass in it already, which the glass keeps nothing of.
+    return layered_view_through(s.albedo, s.metallic, reflectance, energy, layers)
+           * max(behind - through_fog(float3(0.0), s.position), float3(0.0));
 }

@@ -144,7 +144,9 @@ float3 layered_ambient<M : IAmbientMaps, V : ISkyVisibility>(M maps, bool baked,
     float4 reflectance, float2 energy, SurfaceLayers layers, float3 bent)
 {
     SkyLight sky = surface_sky(maps, baked, sky_yaw, ground, volume, grid, position, n, v, roughness, energy, layers, bent);
-    float3 below = ambient_split_sum(sky.irradiance, sky.reflection, albedo, metallic, reflectance, sky.energy);
+    // What goes through scatters none of it; the modes add what lies behind.
+    float3 below = ambient_split_sum(sky.irradiance, sky.reflection, albedo * (1.0 - layers.transmission), metallic, reflectance,
+        sky.energy);
     // The fibres' lobe is wide, so they take the light from all around.
     if (has_sheen(layers))
         below = below * sheen_transmission(layers) + sheen_albedo(layers) * sky.irradiance;

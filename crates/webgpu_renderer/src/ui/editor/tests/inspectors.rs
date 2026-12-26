@@ -125,6 +125,13 @@ fn a_material_shows_the_rows_that_mean_something_for_it() {
         sheen_roughness: 0.63,
         anisotropy: 0.64,
         anisotropy_rotation: 1.0,
+        transmission: 0.65,
+        thickness: 0.66,
+        attenuation_color: [0.5; 3],
+        attenuation_distance: 0.67,
+        iridescence: 0.68,
+        iridescence_ior: 1.69,
+        iridescence_thickness: 700.0,
     };
     let coated = CpuMaterial {
         layers,
@@ -132,7 +139,19 @@ fn a_material_shows_the_rows_that_mean_something_for_it() {
         ..painted("coated")
     };
     let mut studio = studio_with(coated);
-    let rows = ["Clearcoat", "Sheen", "Anisotropy", "Brushing"];
+    let rows = [
+        "Clearcoat",
+        "Sheen",
+        "Anisotropy",
+        "Brushing",
+        "Transmission",
+        "Thickness",
+        "Attenuation",
+        "Att. distance",
+        "Iridescence",
+        "Film IOR",
+        "Film",
+    ];
     pick(&mut studio, 0);
     for row in rows {
         assert_eq!(studio.text_rect(row), None, "{row} on plain gold");
@@ -146,7 +165,9 @@ fn a_material_shows_the_rows_that_mean_something_for_it() {
         assert!(studio.text_rect(row).is_some(), "{row}");
     }
     assert!(studio.text_rect("Cut out below an alpha of 0.25").is_some());
-    for digits in ["0.61", "0.62", "0.63", "0.64", "57°"] {
+    for digits in [
+        "0.61", "0.62", "0.63", "0.64", "57°", "0.65", "0.66", "0.67", "0.68", "1.69", "700 nm",
+    ] {
         halve(&mut studio, digits);
     }
     let edited = material(&studio, 1).expect("it is edited").layers;
@@ -156,6 +177,13 @@ fn a_material_shows_the_rows_that_mean_something_for_it() {
         edited.sheen_roughness,
         edited.anisotropy,
         edited.anisotropy_rotation / std::f32::consts::TAU,
+        edited.transmission,
+        // Their rows go to four times what the file has.
+        edited.thickness / (4.0 * layers.thickness),
+        edited.attenuation_distance / (4.0 * layers.attenuation_distance),
+        edited.iridescence,
+        (edited.iridescence_ior - 1.0) / 2.0,
+        edited.iridescence_thickness / (4.0 * layers.iridescence_thickness),
     ];
     assert!(halves.iter().all(|v| (v - 0.5).abs() < 0.03), "{edited:?}");
 }

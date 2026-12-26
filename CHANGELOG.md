@@ -25,6 +25,28 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `device_request` failed in the rocm image on a host without an AMD card. AMD's plugin prints an uninitialised `GPU=`
   number, so two calls never gave the same text. The test compares the text before that number.
 
+### Added (2026-12-25, iridescence)
+
+- **`KHR_materials_iridescence` is drawn in every render mode.** A thin film on a metal, a dielectric or glass gives the
+  highlight and the mirrored sky the colours of soap and oil, which turn with the view.
+- The Model tab has the rows Iridescence, Film IOR and Film where the file has them.
+- The textures are not read. A film is as thick as the file's maximum says everywhere, as the extension asks without one.
+
+### Added (2026-12-25, glass)
+
+- **`KHR_materials_transmission` and `KHR_materials_volume` are drawn in every render mode.** Clear and frosted panes show
+  what lies behind them in their own colour. Bodies bend light by their index and absorb it by its way inside.
+- The path tracer follows light through glass whole. A white ball in an evenly lit room vanishes, so no light is lost.
+- The ray tracer sends its rays on through up to eight glass or blended surfaces, and eight rays through a frosted one.
+- A BLEND material keeps to its alpha, and its transmission is not drawn. The log says so.
+- Raster draws glass over a copy of the lit picture, with a smaller copy for each step of roughness. Behind glass it shows
+  opaque surfaces and the sky. Other glass, blended surfaces and what lies beyond the picture's edge are missing there.
+- The Model tab has the rows Transmission, Thickness, Attenuation and Att. distance where the file has them.
+- The path tracer finds lamps and lights inside a body, dimmed by the body's way to them. No light counts twice.
+- Screen-space reflections show no glass, and glass has none of its own. Behind glass their picture is whole.
+- The extensions' textures are not read. The log names the files that have some.
+- A scene without glass has the same passes and the same picture as before.
+
 ### Tests (2026-12-25, the denoiser on Direct3D 12)
 
 - `the_last_views_help_the_next_one` failed the Windows run: the error fell to 0.72 of a fresh start, and the limit was 0.7.

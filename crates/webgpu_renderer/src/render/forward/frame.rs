@@ -6,7 +6,7 @@ use kataglyphis_render_core::{fog::FogParams, lens, lod::LodView, sun};
 
 use super::cloud_pass::placeholder;
 use super::frame_graph::{FramePass, FramePlan};
-use super::ForwardRenderer;
+use super::{ForwardRenderer, HDR_FORMAT};
 use crate::context::GpuContext;
 use crate::render::bind_layout;
 use crate::render::bounds::Frustum;
@@ -53,7 +53,8 @@ struct FrameUniforms {
 }
 
 /// Group 2 of the forward and shadow layouts: the per-frame uniforms, SSAO's targets, the cloud-shadow map, the fog's
-/// volume and the traced shares.
+/// volume, the traced shares and the picture behind the glass.
+/// With it the forward, the lighting and the reflections pipelines have all 16 textures that WebGPU grants a stage.
 pub(super) struct FrameBinding {
     /// Read only to build the forward and shadow pipeline layouts.
     pub(super) layout: wgpu::BindGroupLayout,
@@ -62,6 +63,8 @@ pub(super) struct FrameBinding {
     no_occlusion: wgpu::TextureView,
     /// What a frame without traced shares binds, and never reads.
     no_shares: wgpu::Buffer,
+    /// What a frame without glass binds, which nothing reads then.
+    nothing_behind: wgpu::TextureView,
     pub(super) bind_group: wgpu::BindGroup,
 }
 
@@ -84,6 +87,7 @@ impl FrameBinding {
                 ),
                 bind_layout::storage_buffer(4, wgpu::ShaderStages::FRAGMENT, true),
                 bind_layout::texture_2d(5, wgpu::ShaderStages::FRAGMENT, true),
+                bind_layout::texture_2d(6, wgpu::ShaderStages::FRAGMENT, true),
             ],
         });
         let uniform_buffer = buffer_desc::uniform(
@@ -98,27 +102,35 @@ impl FrameBinding {
             "frame_cloud_shadow_placeholder",
             CLOUD_SHADOW_FORMAT,
         );
+        let nothing_behind = placeholder(device, "frame_scene_behind_placeholder", HDR_FORMAT);
         let bind_group = frame_bind_group(
             device,
             &layout,
             [&uniform_buffer, &no_shares],
-            [&no_occlusion, &no_cloud_shadow, fog, &no_occlusion],
+            [
+                &no_occlusion,
+                &no_cloud_shadow,
+                fog,
+                &no_occlusion,
+                &nothing_behind,
+            ],
         );
         Self {
             layout,
             uniform_buffer,
             no_occlusion,
             no_shares,
+            nothing_behind,
             bind_group,
         }
     }
 
-    /// Binds SSAO's `occlusion` and hidden `way`, the pool's this frame, and the traced `shares`, or the placeholder for any
-    /// of them, the cloud-shadow map and the fog's volume.
+    /// Binds SSAO's `occlusion` and hidden `way` and the picture `behind` the glass, the pool's this frame, and the traced
+    /// `shares`, or the placeholder for any of them, the cloud-shadow map and the fog's volume.
     pub(super) fn bind_inputs(
         &mut self,
         device: &wgpu::Device,
-        [occlusion, way]: [Option<&wgpu::TextureView>; 2],
+        [occlusion, way, behind]: [Option<&wgpu::TextureView>; 3],
         shares: Option<&wgpu::Buffer>,
         cloud_shadow: &wgpu::TextureView,
         fog: &wgpu::TextureView,
@@ -132,6 +144,7 @@ impl FrameBinding {
                 cloud_shadow,
                 fog,
                 way.unwrap_or(&self.no_occlusion),
+                behind.unwrap_or(&self.nothing_behind),
             ],
         );
     }
@@ -141,7 +154,7 @@ fn frame_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     [uniform_buffer, shares]: [&wgpu::Buffer; 2],
-    [occlusion, cloud_shadow, fog, way]: [&wgpu::TextureView; 4],
+    [occlusion, cloud_shadow, fog, way, behind]: [&wgpu::TextureView; 5],
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("frame_bind_group"),
@@ -170,6 +183,10 @@ fn frame_bind_group(
             wgpu::BindGroupEntry {
                 binding: 5,
                 resource: wgpu::BindingResource::TextureView(way),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: wgpu::BindingResource::TextureView(behind),
             },
         ],
     })

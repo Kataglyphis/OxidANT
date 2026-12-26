@@ -24,6 +24,10 @@ pub enum Resource {
     Depth,
     /// The forward path's farthest MSAA sample per pixel and its share, which the full-resolution cloud march reads.
     DepthSpread,
+    /// The lit picture without the transmissive surfaces and its depth, in smaller and smaller levels, which they show.
+    SceneBehind,
+    /// The deferred path's `Depth` once more, which its transmissive surfaces write: `Depth` holds none of them.
+    GlassDepth,
     /// The deferred path's normal and metallic target.
     GBufferNormal,
     /// The deferred path's albedo and occlusion target.

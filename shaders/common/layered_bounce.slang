@@ -6,13 +6,14 @@ import constants;
 import layered_brdf;
 import path_estimator;
 import surface_lighting;
+import transmission;
 
-// The chance to sample each lobe by its share of the light: the coat's, the base's GGX, the cosine one, the sheen's.
+// The chance to sample each lobe by its share of the light: coat, base GGX, cosine, sheen; the transmitted one has the rest.
 float4 layered_chances(float3 albedo, float metallic, float4 reflectance, float2 energy, SurfaceLayers layers)
 {
     const float3 LUMA = float3(0.2126, 0.7152, 0.0722);
     float3 mirrored = specular_albedo(energy, reflectance);
-    float3 scattered = saturate(float3(1.0) - mirrored) * (1.0 - metallic) * albedo;
+    float3 scattered = saturate(float3(1.0) - mirrored) * (1.0 - metallic) * albedo * (1.0 - layers.transmission);
     float under_coat = coat_transmission(layers);
     float under_all = layers_transmission(layers);
     float4 share = float4(coat_albedo(layers), under_all * dot(mirrored, LUMA), under_all * dot(scattered, LUMA),
@@ -20,7 +21,16 @@ float4 layered_chances(float3 albedo, float metallic, float4 reflectance, float2
     // One in ten at least for a lobe that is there: left to the others' samples a narrow one sparkles.
     float4 chances = float4(share.x > 0.0 ? max(share.x, 0.1) : 0.0, share.y > 0.0 ? max(share.y, 0.1) : 0.0,
         share.z > 0.0 ? max(share.z, 0.1) : 0.0, share.w > 0.0 ? max(share.w, 0.1) : 0.0);
-    return chances / (chances.x + chances.y + chances.z + chances.w);
+    float through = under_all * dot(through_share(albedo, metallic, reflectance, energy, layers), LUMA);
+    return chances / (chances.x + chances.y + chances.z + chances.w + (through > 0.0 ? max(through, 0.1) : 0.0));
+}
+
+// The chance layered_chances leaves the light that goes through; exactly 0 where none does, for there is no direction then.
+float through_chance(float4 chances, SurfaceLayers layers)
+{
+    if (layers.transmission <= 0.0 || dot(layers.through, layers.through) <= 0.0)
+        return 0.0;
+    return saturate(1.0 - (chances.x + chances.y + chances.z + chances.w));
 }
 
 // The density base_direction draws the direction that mirrors v at h with.
@@ -46,7 +56,7 @@ float layered_pdf(float3 n, float3 v, float3 l, float roughness, SurfaceLayers l
         pdf += chances.x * ggx_visible_normal_pdf(max(dot(coat_n, v), 1e-4), max(dot(coat_n, h), 0.0),
             layers.coat_roughness * layers.coat_roughness);
     }
-    return pdf;
+    return pdf + through_chance(chances, layers) * through_density(layers, n, l);
 }
 
 // v mirrored at a GGX microfacet of a surface along n; alpha is distribution_ggx's.
@@ -78,6 +88,15 @@ float3 scattered_direction(float3 n, float2 u)
     return normalize(dot(direction, direction) < 1e-8 ? n : direction);
 }
 
+// Where light that goes through the surface leads: straight on through clear glass, else about that; 0 past total reflection.
+float3 through_direction(float3 n, SurfaceLayers layers, float2 u)
+{
+    if (layers.through_alpha <= 0.0 || dot(layers.through, layers.through) <= 0.0)
+        return -layers.through;
+    float3 mirrored = mirrored_direction(n, layers.through, layers.through_alpha, u);
+    return mirrored - n * (2.0 * max(dot(n, mirrored), 0.0));
+}
+
 // Any direction over the surface alike: the sheen's rim lies where a cosine lobe has few samples.
 float3 even_direction(float3 n, float2 u)
 {
@@ -99,8 +118,9 @@ Bounce layered_towards(float3 direction, float3 n, float3 face_normal, float3 v,
     o.direction = normalize(direction);
     o.weight = float3(0.0);
     o.pdf = 0.0;
+    float side = goes_through(layers, n, o.direction) ? -1.0 : 1.0;
     // Past the face normal light would leak through the surface; past both shading normals there is no lobe.
-    if (dot(face_normal, o.direction) <= 0.0 || !layers_face(layers, n, o.direction))
+    if (dot(face_normal, o.direction) * side <= 0.0 || !layers_face(layers, n, o.direction))
         return o;
     float4 chances = layered_chances(albedo, metallic, reflectance, energy, layers);
     o.pdf = layered_pdf(n, v, o.direction, roughness, layers, chances);
@@ -117,8 +137,23 @@ Bounce layered_bounce(float3 n, float3 face_normal, float3 v, float3 albedo, flo
     float4 chances = layered_chances(albedo, metallic, reflectance, energy, layers);
     float2 u = rng_next_pair(rng);
     float glossy = chances.x + chances.y;
+    float through = through_chance(chances, layers);
     float3 direction;
-    if (u.x < chances.x)
+    if (through > 0.0 && u.x >= 1.0 - through)
+    {
+        direction = through_direction(n, layers, float2(saturate((u.x - 1.0 + through) / through), u.y));
+        // No other lobe finds clear glass's one way, so its share over its chance is all there is to weigh.
+        if (layers.through_alpha <= 0.0)
+        {
+            Bounce clear;
+            clear.direction = direction;
+            clear.pdf = CLEAR_DENSITY;
+            clear.weight = through_share(albedo, metallic, reflectance, energy, layers) * (layers_transmission(layers) / through)
+                           * (dot(face_normal, direction) < 0.0 ? 1.0 : 0.0);
+            return clear;
+        }
+    }
+    else if (u.x < chances.x)
         direction = mirrored_direction(layers.coat_normal, v, layers.coat_roughness * layers.coat_roughness,
             float2(u.x / chances.x, u.y));
     else if (u.x < glossy)

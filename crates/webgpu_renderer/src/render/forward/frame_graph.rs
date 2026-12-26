@@ -145,6 +145,8 @@ pub(super) struct FrameConfig {
     /// Auto exposure builds the histogram; manual exposure only reduces.
     pub(super) histogram: bool,
     pub(super) occlusion: bool,
+    /// Raster draws transmissive surfaces, after a copy of the lit picture they show what lies behind them from.
+    pub(super) glass: bool,
     /// The picture joins the mean of the last frames' before the post chain reads it.
     pub(super) temporal: bool,
     /// Something moved by itself since the last mean, so the temporal pass draws the motion picture first.
@@ -342,7 +344,12 @@ fn raster_rows(config: &FrameConfig) -> Vec<Row> {
         } else {
             &[]
         };
-        let writes = [&[HdrColor][..], pyramids].concat();
+        let behind: &[Resource] = if config.glass {
+            &[SceneBehind, GlassDepth]
+        } else {
+            &[]
+        };
+        let writes = [&[HdrColor][..], pyramids, behind].concat();
         rows.push((FramePass::DeferredLighting, reads, writes));
     } else {
         if config.ssao {
@@ -350,11 +357,19 @@ fn raster_rows(config: &FrameConfig) -> Vec<Row> {
             let writes = [&[PrepassDepth][..], raw, ambient].concat();
             rows.push((FramePass::Ssao, vec![DrawArgs], writes));
         }
-        let writes = vec![HdrMsaa, HdrColor, DepthMsaa];
+        let mut writes = vec![HdrMsaa, HdrColor, DepthMsaa];
         let reads = [&[ShadowMap, DrawArgs][..], ambient, &air].concat();
-        rows.push((FramePass::Forward, reads, writes));
-        let writes = vec![Depth, DepthSpread];
-        rows.push((FramePass::DepthResolve, vec![DepthMsaa], writes));
+        let resolved = [Depth, DepthSpread];
+        if config.glass {
+            // Resolved between the opaque draws and the glass, whose depth is nobody else's.
+            writes.extend(resolved);
+            writes.push(SceneBehind);
+            rows.push((FramePass::Forward, reads, writes));
+        } else {
+            rows.push((FramePass::Forward, reads, writes));
+            let writes = Vec::from(resolved);
+            rows.push((FramePass::DepthResolve, vec![DepthMsaa], writes));
+        }
     }
     if config.occlusion {
         rows.push((FramePass::OcclusionCull, vec![Depth], vec![Visibility]));
@@ -475,7 +490,7 @@ fn declare_resources(graph: &mut FrameGraph<'_>, config: &FrameConfig) {
 pub(super) fn transient_targets(
     (size, picture_size, output_size): ((u32, u32), (u32, u32), (u32, u32)),
     output: wgpu::TextureFormat,
-) -> [(Resource, TextureDesc); 24] {
+) -> [(Resource, TextureDesc); 26] {
     use wgpu::TextureUsages as U;
     let sampled = U::RENDER_ATTACHMENT | U::TEXTURE_BINDING;
     // One usage for every single-sample colour target, so a G-buffer target and the clouds can share a texture.
@@ -510,6 +525,17 @@ pub(super) fn transient_targets(
         ),
         (Depth, target(DEPTH_FORMAT, 1, read_back)),
         (DepthSpread, target(DEPTH_SPREAD_FORMAT, 1, sampled)),
+        (
+            SceneBehind,
+            TextureDesc {
+                mip_levels: size.0.max(size.1).max(1).ilog2() + 1,
+                ..target(HDR_FORMAT, 1, sampled)
+            },
+        ),
+        (
+            GlassDepth,
+            target(DEPTH_FORMAT, 1, U::RENDER_ATTACHMENT | U::COPY_DST),
+        ),
         (GBufferNormal, target(GBUFFER_FORMATS[0], 1, read_back)),
         (GBufferAlbedo, target(GBUFFER_FORMATS[1], 1, read_back)),
         (GBufferMaterial, target(GBUFFER_FORMATS[2], 1, read_back)),

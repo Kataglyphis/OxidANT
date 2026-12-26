@@ -8,6 +8,7 @@ import shader_model_layers as la
 import shader_model_path as sp
 import shader_model_ray_cone as rc
 import shader_model_sky_table as st
+import shader_model_transmission as tr
 from shader_vector_format import (
     CHAINED,
     SMOOTH,
@@ -26,10 +27,11 @@ from shader_vector_format import (
 
 
 def scene_of(i: Values) -> sp.FloorScene:
+    layers = la.material_layers(sm.Vec(*i["lobes"]), sm.Vec(*i["sheen"]), sm.vec3(i["vertex_normal"]), sm.Vec(*i["tangent"]))
+    glass = tr.lay_glass(sm.Vec(*i["glass"]), sm.Vec(*i["absorption"]), one(i, "roughness"), front_face=True)
     floor = sp.TracedSurface(sm.Vec(0.0, 0.0, 0.0), sm.Vec(0.0, 1.0, 0.0), sm.vec3(i["normal"]), sm.vec3(i["albedo"]),
                              sm.vec3(i["emissive"]), one(i, "metallic"), one(i, "roughness"), sm.Vec(*i["dielectric"]),
-                             word(i, "unlit") != 0, la.material_layers(
-                                 sm.Vec(*i["lobes"]), sm.Vec(*i["sheen"]), sm.vec3(i["vertex_normal"]), sm.Vec(*i["tangent"])), sm.Real(0.0))
+                             word(i, "unlit") != 0, replace(layers, glass=glass, film=sm.Vec(*i["film"][:3])), sm.Real(0.0))
     light = sp.unpack_punctual_light(*(sm.Vec(*i[f"light_{row}"]) for row in "abcd"))
     air, sky = sm.Vec(*i["fog_air"]), sm.Vec(*i["fog_sky"])
     # The path tracer reads no volume, so nothing of the picture's corners.
@@ -74,17 +76,19 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
     clear, ones = sp.no_path_fog(), sm.Vec(1.0, 1.0, 1.0)
     misty, fog_rng = sp.path_fog(scene, sm.normalize(s.position - camera.origin), s.position, rng)
     before_sky, _ = sp.path_fog(scene, camera.direction, None, rng)
-    lit, event_rng = sp.next_event(scene, s, arrived, ones, clear, rng)
-    both, _ = sp.next_event(scene, s, arrived, sm.Vec(0.5, 0.25, 0.125), misty, rng)
-    fog_only, fog_only_rng = sp.next_event(scene, None, arrived, ones, misty, rng)
+    medium = sm.vec3(i["absorption"][:3])
+    lit, event_rng = sp.next_event(scene, s, arrived, ones, medium, clear, rng)
+    both, _ = sp.next_event(scene, s, arrived, sm.Vec(0.5, 0.25, 0.125), medium, misty, rng)
+    fog_only, fog_only_rng = sp.next_event(scene, None, arrived, ones, medium, misty, rng)
     sky, sky_rng = sp.sky_light_sample(scene, s, v, rng)
-    last, last_rng = sp.next_event(scene, s, arrived, ones, clear, rng, bounces=False)
+    last, last_rng = sp.next_event(scene, s, arrived, ones, medium, clear, rng, bounces=False)
     white = sp.furnace_surface(scene, s)
     radiance, path_rng, depth_hit, depth_position, reflects = sp.trace_path(
         scene, camera, word(i, "max_bounces"), rng, word(i, "probe") != 0)
     return {
         "no_surface": [0.0, 0.0, 0.0, 0.0],
-        "hit_reflectance": flat(sp.hit_reflectance(s)),
+        "hit_reflectance": flat(sp.hit_reflectance(s, v)),
+        "ray_start": flat(sp.ray_start(s, camera.direction)),
         "unlit_sample": [0.0, 0.0, 0.0, 0.0],
         "unlit_sample.l": [0.0, 1.0, 0.0],
         "sun_sample.radiance": flat(sun.radiance),
@@ -141,6 +145,8 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
 FOG: Values = {"fog_air": [0.2, 0.75, 0.5, 0.0], "fog_sky": [0.4, 0.5, 0.7, 0.6]}
 COAT: Values = {"lobes": [1.0, 0.4, 0.0, 0.0]}
 WOVEN: Values = {"sheen": [0.9, 0.7, 0.5, 0.5]}
+PANE: Values = {"metallic": [0.0], "glass": [1.0, 1.5, 0.0, 0.0]}
+BUBBLE: Values = {"metallic": [0.3], "film": [0.75, 1.6, 420.0, 0.0]}
 BRUSHED: Values = {"metallic": [1.0], "lobes": [0.0, 0.4, 0.8, 0.6]}
 
 
@@ -156,7 +162,7 @@ def sky_table_rows() -> list[tuple[str, Values]]:
         ("a furnace asks no sky table", {**table, "furnace": [1.0, 0.0, 0.5, 1.0]}),
         ("a sky table under fog", {**table, **FOG, "rng": [99, 4, 0]}),
     ]
-    for name, layers in (("a coated", COAT), ("a woven", WOVEN), ("a brushed", BRUSHED)):
+    for name, layers in (("a coated", COAT), ("a woven", WOVEN), ("a brushed", BRUSHED), ("a filmed", BUBBLE)):
         rows += [(f"a sky table over {name} floor, {index}", {**table, **layers, "rng": [977, index, 0]}) for index in range(3)]
     rows += [(f"another direction from the sky table, {index}", {**table, "rng": [4242, index, 0]}) for index in range(4)]
     return rows
@@ -192,7 +198,8 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
         "origin": [0.0, 1.5, 3.0], "direction": unit(0.1, -0.5, -0.8), "tmax": [100.0], "max_bounces": [4],
         "rng": [12345, 3, 0], "probe": [0], "position": [0.2, 0.0, -0.4], "v": unit(0.1, 0.7, 0.6), "sun_t": [1.0],
         "sun_tan": [0.0], "lobes": [0.0, 0.0, 0.0, 0.0], "sheen": [0.0, 0.0, 0.0, 0.5],
-        "vertex_normal": [0.0, 1.0, 0.0], "tangent": [1.0, 0.0, 0.0, 1.0], "fog_air": [0.0, 0.0, 1.0, 0.0], "fog_sky": [0.0, 0.0, 0.0, 0.0],
+        "vertex_normal": [0.0, 1.0, 0.0], "tangent": [1.0, 0.0, 0.0, 1.0], "glass": [0.0, 1.5, 0.0, 0.0],
+        "absorption": [0.0, 0.0, 0.0, 0.0], "film": [0.0, 1.3, 400.0, 0.0], "fog_air": [0.0, 0.0, 1.0, 0.0], "fog_sky": [0.0, 0.0, 0.0, 0.0],
         "sky_edge": [0], "sky_yaw": [0.0], "bounce_pdf": [0.3],
         "lamp": [0.0, 0.0, 0.0],
         **{f"far_{part}": [0.0, 0.0, 0.0] for part in sf.FAR_AIR},
@@ -234,6 +241,12 @@ def path_integrator_cases() -> list[tuple[str, Values]]:
         ("a coated metal floor", {**COAT, "metallic": [1.0], "roughness": [0.4]}),
         *drawn_by("a woven floor", WOVEN, range(3, 7)),
         *drawn_by("a brushed floor", BRUSHED, range(3, 5)),
+        *drawn_by("a frosted pane of a floor", PANE, range(3, 6)),
+        *drawn_by("a clear pane shows the sky the camera sees", {**PANE, "roughness": [0.0]}, range(2)),
+        ("a depth probe looks through a pane", {**PANE, "probe": [1]}),
+        ("a light under a frosted pane", {**PANE, "light_a": [0.3, -2.0, -0.8, 1.0]}),
+        *drawn_by("a lamp over a frosted pane", {**PANE, "lamp": [3.0, 2.0, 1.0]}, range(3, 6)),
+        ("a light inside a body", {**PANE, "glass": [1.0, 1.5, 0.5, 0.0], "absorption": [0.2, 0.5, 1.5, 0.0], "light_a": [0.3, -2.0, -0.8, 1.0]}),
         ("a coated floor that glows", {**COAT, "emissive": [2.0, 1.0, 0.5]}),
         ("a sun only the coat faces", {**COAT, "normal": unit(0.1, 0.8, 0.7), "sun_l": unit(-0.2, 0.3, -0.9)}),
         ("the furnace's surface has no coat", {**COAT, "furnace": [1.0, 0.0, 0.5, 1.0]}),
@@ -264,9 +277,9 @@ MODULES = [
         "normal:3 albedo:3 emissive:3 metallic roughness dielectric:4 unlit/u32 sun_l:3 "
         "sun_rad:3 light_a:4 light_b:4 light_c:4 light_d:4 "
         "lights/u32 furnace:4 origin:3 direction:3 tmax max_bounces/u32 rng:3/u32 probe/u32 position:3 v:3 sun_t "
-        "sun_tan lobes:4 sheen:4 vertex_normal:3 tangent:4 fog_air:4 fog_sky:4 far_takes:3 far_molecules:3 far_haze:3 far_glow:3 "
+        "sun_tan lobes:4 sheen:4 vertex_normal:3 tangent:4 glass:4 absorption:4 film:4 fog_air:4 fog_sky:4 far_takes:3 far_molecules:3 far_haze:3 far_glow:3 "
         "sky_edge/u32 sky_yaw bounce_pdf lamp:3"), [
-        out("no_surface", 4, CHAINED), out("hit_reflectance", 4, SMOOTH),
+        out("no_surface", 4, CHAINED), out("hit_reflectance", 4, SMOOTH), out("ray_start", 3, SMOOTH),
         out("unlit_sample", 4, CHAINED), out("unlit_sample.l", 3, CHAINED),
         out("sun_sample.radiance", 3, CHAINED), out("sun_sample.l", 3, CHAINED), out("sun_sample.distance", 1, CHAINED),
         out("sun_light_sample.radiance", 3, CHAINED), out("drawn_sun_direction", 3, CHAINED),
@@ -299,5 +312,7 @@ MODULES = [
         "fog before a surface", "far air before a surface", "no sky table", "the drawn sky lies below the surface",
         "the drawn sky lights the surface", "lamp hit", "the drawn emitter lies below the surface",
         "the drawn emitter lights the surface", "the emitter keeps the draw", "another emitter gets the draw", "the cell keeps the draw", "another cell gets the draw",
-        "coat lobe", "base lobe", "cosine lobe", "sheen lobe", "a stretched base", "only the coat faces the light"}),
+        "coat lobe", "base lobe", "cosine lobe", "sheen lobe", "a stretched base", "only the coat faces the light",
+        "transmitted lobe", "looking through clear glass", "the depth behind glass", "into a body",
+        "a film", "over a denser base"}),
 ]
