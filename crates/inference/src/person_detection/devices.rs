@@ -102,7 +102,7 @@ pub fn engine_device(device: &str) -> Option<String> {
     device_or_default(device, chosen, cfg!(windows))
 }
 
-/// `auto` is DirectML then the CPU on Windows, and the CPU elsewhere, unless the environment or the package chose.
+/// `auto` is the faster of DirectML and the CPU on Windows, and the CPU elsewhere, unless the environment or the package chose.
 fn device_or_default(device: &str, chosen: bool, windows: bool) -> Option<String> {
     let device = device.trim().to_ascii_lowercase();
     match device.as_str() {

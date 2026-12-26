@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-26, `auto` measures)
+
+- **`auto` takes the fastest device instead of the first that loads.** Each one runs the model on an empty picture once,
+  and the answer is kept until the cards, the model, ONNX Runtime or the version changes. A slow graphics card no longer
+  beats a fast CPU, and a card that loads but cannot run is left out. A named device behaves as before.
+
 ### Added (2026-12-26, glass casts coloured shadows in the traced modes)
 
 - **Light goes through glass to what lies behind it, in the ray tracer and the path tracer.** A shadow ray that meets a
