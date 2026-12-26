@@ -26,6 +26,8 @@ Describe 'GStreamer plugins from the image' {
     $binary = 'kataglyphis_cli'
     $layout = [pscustomobject]@{ ReleaseDir = (Join-Path $TestDrive 'release'); Arch = 'arm64' }
     $gstPlugins = $config.GStreamerPlugins
+    # The function above reads them.
+    $null = $binary, $gstPlugins
     Invoke-WithEnv $fakeImage { Invoke-RuntimeStagingStep }
 
     $staged = @(Get-ChildItem -LiteralPath (Join-Path $layout.ReleaseDir 'lib\gstreamer-1.0') -File | ForEach-Object BaseName | Sort-Object)

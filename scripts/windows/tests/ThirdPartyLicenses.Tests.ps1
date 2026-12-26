@@ -32,6 +32,7 @@ Describe 'Third-party licenses in Windows payloads' {
       # The settings of Build-Windows.ps1 that the two functions read.
       $workspacePath = $script:repoRoot
       $context = $null
+      $null = $workspacePath, $context
       $projectLicense = Join-Path $script:repoRoot 'LICENSE'
       $modelLicense = Join-Path $TestDrive 'model.LICENSE'
       [IO.File]::WriteAllText($modelLicense, "model terms`n")
