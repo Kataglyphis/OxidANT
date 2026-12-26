@@ -299,6 +299,20 @@ mod tests {
     }
 
     #[test]
+    fn a_places_fields_lie_where_the_engines_shader_reads_them() {
+        use std::mem::offset_of;
+        let offsets = [
+            offset_of!(EmitterPlace, cell),
+            offset_of!(EmitterPlace, object_to_world),
+            offset_of!(EmitterPlace, world_to_object),
+            offset_of!(EmitterPlace, object),
+            offset_of!(EmitterPlace, place),
+            offset_of!(EmitterPlace, unused),
+        ];
+        assert_eq!(offsets, [0, 16, 64, 112, 116, 120]);
+    }
+
+    #[test]
     fn a_cells_words_are_the_records_the_shader_reads() {
         let cell = EmitterCell {
             keep: 0.5,
