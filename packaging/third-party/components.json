@@ -29,6 +29,7 @@
       "notice": "The folder of this text also has the texts of what the module links."
     },
     { "id": "directml", "binaries": ["DirectML.dll"] },
+    { "id": "onednn", "binaries": ["dnnl.dll"] },
     { "id": "gcc-runtime", "version_var": "GCC_VERSION", "binaries": ["libstdc++.so*", "libgcc_s.so*", "libgomp.so*", "libatomic.so*"] },
     {
       "id": "gst-plugin-gtk4",
@@ -64,7 +65,7 @@
     {
       "id": "msvc-runtime",
       "version": "the Visual Studio toolset that built this package",
-      "binaries": ["msvcp140.dll", "msvcp140_*.dll", "vcruntime140.dll", "vcruntime140_*.dll", "concrt140.dll", "vccorlib140.dll"]
+      "binaries": ["msvcp140.dll", "msvcp140_*.dll", "vcruntime140.dll", "vcruntime140_*.dll", "concrt140.dll", "vccorlib140.dll", "vcomp140.dll"]
     },
     { "id": "zlib", "binaries": ["z-*.dll"] },
     { "id": "gstreamer", "version_var": "GSTREAMER_VERSION", "binaries": ["gst*.dll", "libgst*.so*"] },
