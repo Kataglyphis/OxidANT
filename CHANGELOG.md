@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-26, AMD's compiled model is kept)
+
+- **MIGraphX keeps the compiled detector** in `kataglyphis/migraphx` in the user's cache directory, one folder per model
+  content, so only the first start on an AMD card compiles it. `ORT_MIGRAPHX_CACHE_DIR` still names another place.
+
 ### Changed (2026-12-26, `auto` measures)
 
 - **`auto` takes the fastest device instead of the first that loads.** Each one runs the model on an empty picture once,
