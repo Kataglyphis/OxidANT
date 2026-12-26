@@ -522,6 +522,62 @@ fn depth_resolve_fragment_writes_frag_depth() {
     );
 }
 
+/// The shaders that draw into the HDR target, and the colours each of them writes there.
+const HDR_WRITERS: &[(&str, &str, usize)] = &[
+    (
+        "forward.slang",
+        include_str!("../../../shaders/forward/forward.slang"),
+        8,
+    ),
+    (
+        "sky.slang",
+        include_str!("../../../shaders/sky/sky.slang"),
+        1,
+    ),
+    (
+        "trace_resolve.slang",
+        include_str!("../../../shaders/tracer/trace_resolve.slang"),
+        2,
+    ),
+];
+
+/// What may stand in such a write in place of `hdr_safe`: constants, a debug view's codes, and what is clamped where it is made.
+const CLAMPED: [&str; 5] = [
+    "hdr_safe(",
+    "return float4(1.0);",
+    "debug_co",
+    // fog.slang's, over drawn_sky's: both end in hdr_safe.
+    "float4(fogged(volume, fog, color,",
+    // traced.slang clamps each sample that it adds.
+    "float4(traced.rgb, 1.0)",
+];
+
+/// Radiance past fp16's reach stores as infinity, which ACES turns into NaN, and one such texel blooms over the picture.
+#[test]
+fn every_hdr_target_write_goes_through_hdr_safe() {
+    for (file, source, colours) in HDR_WRITERS {
+        let writes: Vec<&str> = source
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or_default().trim())
+            .filter(|line| line.starts_with("return float4(") || line.contains(".colour ="))
+            .collect();
+        assert_eq!(
+            writes.len(),
+            *colours,
+            "{file} writes other colours: {writes:#?}"
+        );
+        let open: Vec<_> = writes
+            .iter()
+            .filter(|line| !CLAMPED.iter().any(|clamped| line.contains(clamped)))
+            .collect();
+        assert!(open.is_empty(), "{file} writes without hdr_safe: {open:#?}");
+    }
+    let traced = include_str!("../../../shaders/tracer/traced.slang");
+    for clamped in ["= float4(hdr_safe(traced.rgb)", "clamp_sample(hdr_safe("] {
+        assert!(traced.contains(clamped), "traced.slang lost {clamped}");
+    }
+}
+
 /// Text from `start_idx`'s first `open` to its match; naga's AST loses the identifier names.
 fn extract_balanced(source: &str, start_idx: usize, open: char, close: char) -> &str {
     let mut depth = 0i32;

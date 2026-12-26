@@ -19,7 +19,6 @@ import sky_view;
 import sky_visibility;
 import surface_lighting;
 import thin_film;
-import trace_constants;
 import transmission;
 import volumetric_clouds;
 
@@ -247,15 +246,20 @@ struct TracerScene : ITracedScene
         return found;
     }
     [ForceInline]
-    bool visible(TracedSurface s, float3 l, float distance, uint blends)
+    uint blocker(TracedSegment segment, bool any_hit, out TracedSurface s)
     {
-        TraceRay ray;
-        ray.origin = ray_start(s, l);
-        ray.tmin = TRACE_TMIN;
-        ray.direction = l;
-        ray.tmax = min(distance, TRACE_TMAX);
-        ray.blends = blends;
-        return !trace_any(ray);
+        TraceRay ray = trace_ray(segment);
+        TraceHit hit = trace_shadow(ray, any_hit);
+        s = no_surface();
+        if (hit.instance == TRACE_NO_HIT)
+            return BLOCKED_BY_NOTHING;
+        TraceMaterial m = load_material(tracerTriangles[hit.triangle].w & TRIANGLE_MATERIAL);
+        // A blended surface keeps its whole shadow, whatever else it is, and an unlit one shows its colour alone.
+        if (m.glass.x <= 0.0 || int(m.flags & ALPHA_MODE_MASK) == ALPHA_BLEND || (m.flags & MATERIAL_UNLIT) != 0u)
+            return BLOCKED_BY_SOLID;
+        if (!any_hit)
+            s = shade_hit(ray, hit, segment.cone);
+        return BLOCKED_BY_GLASS;
     }
     TracedSurface emitter_surface(TracedSegment segment, EmitterPoint drawn)
     {
