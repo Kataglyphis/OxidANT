@@ -502,6 +502,10 @@ pub(super) fn transient_targets(
         mip_levels: 1,
         usage,
     };
+    let pyramid = |mip_levels| TextureDesc {
+        mip_levels,
+        ..target(HDR_FORMAT, 1, sampled)
+    };
     let (nearest_size, nearest_count) = nearest_levels(size);
     let half = TextureDesc {
         size: (size.0.div_ceil(2), size.1.div_ceil(2)),
@@ -527,10 +531,7 @@ pub(super) fn transient_targets(
         (DepthSpread, target(DEPTH_SPREAD_FORMAT, 1, sampled)),
         (
             SceneBehind,
-            TextureDesc {
-                mip_levels: size.0.max(size.1).max(1).ilog2() + 1,
-                ..target(HDR_FORMAT, 1, sampled)
-            },
+            pyramid(size.0.max(size.1).max(1).ilog2() + 1),
         ),
         (
             GlassDepth,
@@ -556,13 +557,7 @@ pub(super) fn transient_targets(
                 ..target(NEAREST_FORMAT, 1, sampled)
             },
         ),
-        (
-            LitLevels,
-            TextureDesc {
-                mip_levels: lit_levels(size),
-                ..target(HDR_FORMAT, 1, sampled)
-            },
-        ),
+        (LitLevels, pyramid(lit_levels(size))),
         (PrepassDepth, target(DEPTH_FORMAT, 1, sampled)),
         (Motion, target(MOTION_FORMAT, 1, sampled)),
         (MotionDepth, target(DEPTH_FORMAT, 1, sampled)),
