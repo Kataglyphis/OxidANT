@@ -24,7 +24,7 @@ $runtime = @(Assert-ChainOrtGpuRuntime -Provider $Provider -OnnxRoot $env:ONNX_R
 Assert-PackageOrtFamily -Path $bundleRoot -Name $runtime
 $members = @('kataglyphis_cli.exe', 'LICENSE', "oxidant-$Provider.cmd", "$($Provider.ToUpperInvariant())-README.txt") +
   @(& (Join-Path $PSScriptRoot 'Get-ModelLockFile.ps1') | ForEach-Object { "resources/models/$_" }) + $runtime
-if ('onnxruntime_providers_dnnl.dll' -in $runtime) { $members += 'dnnl.dll', 'licenses/onednn/LICENSE', 'licenses/onednn/THIRD-PARTY-PROGRAMS' }
+if ('onnxruntime_providers_dnnl.dll' -in $runtime) { $members += 'dnnl.dll', 'licenses/third-party/onednn/LICENSE', 'licenses/third-party/onednn/THIRD-PARTY-PROGRAMS' }
 $payload = @{}
 foreach ($member in $members) { $payload[$member] = Join-Path $bundleRoot $member }
 Assert-PackagePayload -Path $Archive -File $payload
