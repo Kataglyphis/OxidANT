@@ -62,8 +62,6 @@ fn paint(ui: &Ui, scene: Rect, lines: &[Line]) {
     let place = |at: Vec2| scene.min + egui::vec2(at.x, at.y);
     for line in lines {
         let (width, colour) = match line.kind {
-            // The C++ editor's box; here the outline shows the part.
-            LineKind::Edge => continue,
             LineKind::Axis(axis) => (2.0, [pal::AXIS_X, pal::AXIS_Y, pal::AXIS_Z][axis]),
             LineKind::Hot => (3.5, pal::TEXT),
         };

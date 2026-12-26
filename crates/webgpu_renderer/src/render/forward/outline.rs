@@ -1,7 +1,7 @@
 //! The line round the part an editor picked, over the finished picture and before the editor's own.
 
-use glam::{Mat4, Vec3};
 use kataglyphis_render_core::lod::LodView;
+use kataglyphis_render_core::outline::{corners_of, pixels_of, MAX_WIDTH};
 
 use super::shadow::{ShadowViewRaw, PUNCTUAL_FACE_VIEW};
 use super::{ForwardRenderer, MSAA_SAMPLE_COUNT};
@@ -14,8 +14,6 @@ use crate::scene::{BaseVertex, InstanceRaw, VertexLayout as _};
 
 /// How much of each pixel the picked part covers.
 const SILHOUETTE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
-/// The widest line, in pixels: the shader looks this far round every pixel.
-const MAX_WIDTH: f32 = 8.0;
 
 /// A part to draw a line round.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -241,36 +239,6 @@ impl Silhouette {
     }
 }
 
-/// The pixels a line of `width` round the box may touch as x, y, width and height; `None` for a box out of sight.
-fn pixels_of(
-    (low, high): (Vec3, Vec3),
-    view_proj: &Mat4,
-    size: (u32, u32),
-    width: f32,
-) -> Option<[u32; 4]> {
-    let whole = Some([0, 0, size.0, size.1]);
-    if !low.cmple(high).all() {
-        return whole;
-    }
-    let (mut least, mut most) = (glam::Vec2::INFINITY, glam::Vec2::NEG_INFINITY);
-    for corner in 0..8 {
-        let side = |bit: usize| (corner >> bit & 1) as f32;
-        let at = low + (high - low) * Vec3::new(side(0), side(1), side(2));
-        let clip = *view_proj * at.extend(1.0);
-        // A box that reaches past the eye has no such rectangle.
-        if clip.w <= 1e-6 {
-            return whole;
-        }
-        let shown = glam::Vec2::new(clip.x, -clip.y) / clip.w * 0.5 + 0.5;
-        (least, most) = (least.min(shown), most.max(shown));
-    }
-    let full = glam::Vec2::new(size.0 as f32, size.1 as f32);
-    let from = (least * full - width - 1.0).clamp(glam::Vec2::ZERO, full);
-    let to = (most * full + width + 1.0).clamp(glam::Vec2::ZERO, full);
-    let (from, to) = (from.floor().as_uvec2(), to.ceil().as_uvec2());
-    (to.x > from.x && to.y > from.y).then(|| [from.x, from.y, to.x - from.x, to.y - from.y])
-}
-
 impl ForwardRenderer {
     /// The line round `outlined`, or none, into `target` as the last frame posed the part; `target` is a picture of
     /// `format` and `size` that shows that frame.
@@ -296,8 +264,8 @@ impl ForwardRenderer {
         let lens = camera.projection(scene_width as f32 / scene_height.max(1) as f32);
         let view_proj = lens * camera.view();
         let prim = &self.primitives[outlined.part];
-        let bounds = (prim.aabb_min, prim.aabb_max);
-        let Some(pixels) = pixels_of(bounds, &view_proj, size, width) else {
+        let corners = corners_of((prim.aabb_min, prim.aabb_max));
+        let Some(pixels) = pixels_of(corners.as_ref(), &view_proj, size, width) else {
             return;
         };
         self.prepare_outline(gpu, format, size);

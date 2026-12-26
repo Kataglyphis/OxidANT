@@ -26,6 +26,7 @@ use kataglyphis_render_core::ray::Ray;
 use kataglyphis_render_core::scene_tools::PickedPart;
 use kataglyphis_render_core::shader_limits::{ALPHA_BLEND, ALPHA_MASK, ALPHA_OPAQUE};
 
+use crate::edits::EditableScene;
 use crate::{guarded, nothing};
 
 #[cxx::bridge(namespace = "kataglyphis::oxidant::gltf")]
@@ -348,6 +349,8 @@ pub mod ffi {
         emitter_cells: Vec<u32>,
         /// One per range.
         range_emitters: Vec<RangeEmitters>,
+        /// What an editor may change of the materials and the lights.
+        editable: Box<EditableScene>,
     }
 
     /// What a mesh range sends out in its own space, and where its head lies in `GltfModel::emitter_cells`.
@@ -419,6 +422,12 @@ pub mod ffi {
         Uploading = 2,
     }
 
+    extern "C++" {
+        include!("oxidant_bridge/edits.h");
+        #[namespace = "kataglyphis::oxidant::edits"]
+        type EditableScene = crate::edits::EditableScene;
+    }
+
     extern "Rust" {
         type SceneAnimator;
 
@@ -482,6 +491,8 @@ pub mod ffi {
             root: &[f32; 16],
             animator: &SceneAnimator,
         ) -> Vec<f32>;
+        /// Which of its places in the model the mesh `pick` met is drawn at; the identity for a range drawn once.
+        fn place_of(self: &ScenePicker, pick: &Pick) -> GltfInstance;
 
         /// Parses the .gltf, .glb or .obj at the UTF-8 `path` with OxidANT's loaders, flattened for the engine.
         fn load_gltf_flat(path: &[u8]) -> GltfModel;
@@ -709,6 +720,13 @@ impl ScenePicker {
             nothing,
         )
     }
+
+    pub fn place_of(&self, pick: &ffi::Pick) -> ffi::GltfInstance {
+        guarded(
+            || instance(&self.0.place(pick.part as usize, pick.instance as usize)),
+            |_| instance(&Mat4::IDENTITY),
+        )
+    }
 }
 
 /// What hides the sky in a parsed model, which every upload of it may bake.
@@ -878,6 +896,7 @@ fn to_ffi(
         picker: Box::new(ScenePicker(picker)),
         emitter_cells: emitters.cells.iter().flat_map(|c| c.words()).collect(),
         range_emitters: emitters.meshes.into_iter().map(range_emitters).collect(),
+        editable: Box::new(EditableScene(model.editable)),
     }
 }
 
@@ -1760,6 +1779,18 @@ mod tests {
         ];
         assert_eq!(rows, *translated.as_flattened(), "row by row");
         assert_eq!(size_of::<ffi::GltfInstance>(), 48);
+        let place = |part, instance| {
+            shared.picker.place_of(&ffi::Pick {
+                hit: true,
+                part,
+                instance,
+                pivot: [0.0; 3],
+            })
+        };
+        assert_eq!(place(1, 1), shared.instances[1]);
+        let once = &shared.mesh_ranges[0];
+        assert_eq!(once.instance_count, 0);
+        assert_eq!(place(0, 0), instance(&Mat4::IDENTITY));
     }
 
     #[test]

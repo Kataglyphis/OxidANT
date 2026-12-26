@@ -1,8 +1,9 @@
 //! Picking and the handles over the scene, in the C++ namespace `kataglyphis::oxidant::scene_tools`: all
 //! `kataglyphis_render_core::scene_tools`', which `gltf`'s `ScenePicker` tells what a click met.
 
-use glam::{Vec2, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use kataglyphis_render_core::model_transform::ModelTransform;
+use kataglyphis_render_core::outline;
 use kataglyphis_render_core::scene_tools as core;
 use kataglyphis_render_core::screen_view::ScreenView;
 
@@ -33,12 +34,11 @@ pub mod ffi {
         clicked: bool,
     }
 
-    /// The part a click picked, unless there is none: `gltf`'s `Pick` and `box_corners`.
-    #[derive(Clone, Debug, Default, PartialEq)]
+    /// The part a click picked, unless there is none: `gltf`'s `Pick`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
     struct ToolPart {
         picked: bool,
         part: u32,
-        corners: [f32; 24],
         pivot: [f32; 3],
     }
 
@@ -51,9 +51,7 @@ pub mod ffi {
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     enum ToolLineKind {
-        /// An edge of the picked part's box.
         #[default]
-        Edge,
         AxisX,
         AxisY,
         AxisZ,
@@ -82,6 +80,15 @@ pub mod ffi {
         lines: Vec<ToolLine>,
     }
 
+    /// The pixels an outline may touch, from the picture's upper left corner; none where the part is out of sight.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    struct OutlinePixels {
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+    }
+
     extern "Rust" {
         type SceneTools;
 
@@ -96,6 +103,18 @@ pub mod ffi {
         ) -> ToolOutcome;
         /// Ends a drag, as when the editor is hidden under it.
         fn let_go(self: &mut SceneTools);
+
+        /// How many pixels wide the line round the picked part is on a picture with that many of them to a point.
+        fn outline_width(pixels_per_point: f32) -> f32;
+        /// Where a line of `line_width` pixels round the part in the box `corners`, `gltf`'s `box_corners`, can lie in a
+        /// picture of `extent`; the whole of it for a box that is none. `view_proj` is column-major in WebGPU's clip
+        /// space, so the engine passes its own with row 1 negated.
+        fn outline_pixels(
+            corners: &[f32],
+            view_proj: &[f32; 16],
+            extent: [u32; 2],
+            line_width: f32,
+        ) -> OutlinePixels;
     }
 }
 
@@ -149,11 +168,40 @@ impl SceneTools {
     }
 }
 
+pub fn outline_width(pixels_per_point: f32) -> f32 {
+    guarded(|| outline::width(pixels_per_point), nothing)
+}
+
+pub fn outline_pixels(
+    corners: &[f32],
+    view_proj: &[f32; 16],
+    extent: [u32; 2],
+    line_width: f32,
+) -> ffi::OutlinePixels {
+    guarded(
+        || {
+            let places: Vec<Vec3> = corners.chunks_exact(3).map(Vec3::from_slice).collect();
+            let found = outline::pixels_of(
+                places.as_array(),
+                &Mat4::from_cols_array(view_proj),
+                extent.into(),
+                line_width,
+            );
+            let [x, y, width, height] = found.unwrap_or_default();
+            ffi::OutlinePixels {
+                x,
+                y,
+                width,
+                height,
+            }
+        },
+        nothing,
+    )
+}
+
 fn picked(part: &ffi::ToolPart) -> core::PickedPart {
-    let corner = |i: usize| Vec3::from_slice(&part.corners[3 * i..3 * i + 3]);
     core::PickedPart {
         index: part.part as usize,
-        corners: std::array::from_fn(corner),
         pivot: part.pivot.into(),
     }
 }
@@ -180,7 +228,6 @@ fn line(line: &core::Line) -> ffi::ToolLine {
         from: line.from.into(),
         to: line.to.into(),
         kind: match line.kind {
-            core::LineKind::Edge => ffi::ToolLineKind::Edge,
             core::LineKind::Axis(0) => ffi::ToolLineKind::AxisX,
             core::LineKind::Axis(1) => ffi::ToolLineKind::AxisY,
             core::LineKind::Axis(_) => ffi::ToolLineKind::AxisZ,
@@ -212,11 +259,9 @@ mod tests {
     }
 
     fn cube() -> ffi::ToolPart {
-        let side = |i: usize| ((i / 3) >> (i % 3) & 1) as f32 - 0.5;
         ffi::ToolPart {
             picked: true,
             part: 1,
-            corners: std::array::from_fn(side),
             pivot: [0.0; 3],
         }
     }
@@ -268,8 +313,6 @@ mod tests {
         ] {
             assert!(shown.lines.iter().any(|line| line.kind == kind), "{kind:?}");
         }
-        let edge = |line: &&ffi::ToolLine| line.kind == ffi::ToolLineKind::Edge;
-        assert_eq!(shown.lines.iter().filter(edge).count(), 12);
         let held = tools.frame(&VIEW, &press([400.0, 240.0]), &cube(), &still);
         assert!(held.holds_pointer);
         let hot = |line: &ffi::ToolLine| line.kind == ffi::ToolLineKind::Hot;
@@ -283,5 +326,40 @@ mod tests {
         assert_eq!(moved.transform.rotation_deg, still.rotation_deg);
         tools.let_go();
         assert!(!tools.frame(&VIEW, &going, &cube(), &still).holds_pointer);
+    }
+    #[test]
+    fn an_outline_lies_round_its_box_and_anywhere_without_one() {
+        assert_eq!([1.0, 1.5].map(outline_width), [2.0, 3.0]);
+        let lens = glam::camera::rh::proj::directx::perspective(
+            std::f32::consts::FRAC_PI_2,
+            2.0,
+            0.1,
+            100.0,
+        );
+        let lens = lens.to_cols_array();
+        let side = |i: usize| ((i / 3) >> (i % 3) & 1) as f32 - 0.5;
+        let cube: [f32; 24] =
+            std::array::from_fn(|i| side(i) + if i % 3 == 2 { -10.5 } else { 0.0 });
+        let round = ffi::OutlinePixels {
+            x: 94,
+            y: 44,
+            width: 12,
+            height: 12,
+        };
+        assert_eq!(outline_pixels(&cube, &lens, [200, 100], 2.0), round);
+        let aside = cube.map(|c| c + 500.0);
+        let behind = outline_pixels(&aside, &lens, [200, 100], 2.0);
+        let whole = ffi::OutlinePixels {
+            x: 0,
+            y: 0,
+            width: 200,
+            height: 100,
+        };
+        assert_eq!(behind, whole, "it reaches past the eye");
+        assert_eq!(outline_pixels(&[], &lens, [200, 100], 2.0), whole);
+        let mut far = cube;
+        far.iter_mut().step_by(3).for_each(|x| *x += 500.0);
+        let nothing = ffi::OutlinePixels::default();
+        assert_eq!(outline_pixels(&far, &lens, [200, 100], 2.0), nothing);
     }
 }

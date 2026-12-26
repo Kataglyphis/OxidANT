@@ -11,6 +11,7 @@ use kataglyphis_render_core::{
     sun, trace_settings, traced_occlusion,
 };
 
+use crate::edits::SceneEdits;
 use crate::{guarded, nothing};
 
 mod convert;
@@ -252,10 +253,11 @@ pub mod ffi {
     }
 
     /// The state to put on screen, unless there is no step that way.
-    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    #[derive(Debug, Default, PartialEq)]
     struct HistoryStep {
         found: bool,
         state: EditorState,
+        edits: Box<SceneEdits>,
     }
 
     /// Both ends included.
@@ -378,6 +380,12 @@ pub mod ffi {
         layout: LayoutRanges,
     }
 
+    extern "C++" {
+        include!("oxidant_bridge/edits.h");
+        #[namespace = "kataglyphis::oxidant::edits"]
+        type SceneEdits = crate::edits::SceneEdits;
+    }
+
     extern "Rust" {
         /// The defaults both renderers start from.
         fn default_scene_settings() -> SceneSettings;
@@ -405,9 +413,14 @@ pub mod ffi {
 
         /// The editor's steps back and forth, none at first.
         fn new_settings_history() -> Box<SettingsHistory>;
-        /// Takes note of what a frame shows, before its editor changes anything. A step waits while a drag or a text field
-        /// has the change `held`, and Auto's render scale is none.
-        fn observe_settings(self: &mut SettingsHistory, now: EditorState, held: bool);
+        /// Takes note of what a frame shows, the scene's edits among it, before its editor changes anything. A step waits
+        /// while a drag or a text field has the change `held`, and Auto's render scale is none.
+        fn observe_settings(
+            self: &mut SettingsHistory,
+            now: EditorState,
+            edits: &SceneEdits,
+            held: bool,
+        );
         /// The state a step back; Auto's render scale stays as `now` has it.
         fn undo_settings(self: &mut SettingsHistory, now: EditorState) -> HistoryStep;
         /// The state `undo_settings` left, until something else changes.
@@ -490,15 +503,18 @@ impl PreferenceBook {
 
 /// `render_core`'s steps over the C++ editor's state.
 #[derive(Default)]
-pub struct SettingsHistory(History<ffi::EditorState>);
+pub struct SettingsHistory(History<(ffi::EditorState, SceneEdits)>);
 
 pub fn new_settings_history() -> Box<SettingsHistory> {
     guarded(Box::default, nothing)
 }
 
 impl SettingsHistory {
-    pub fn observe_settings(&mut self, now: ffi::EditorState, held: bool) {
-        guarded(|| self.0.observe(&lasting(now), held), nothing);
+    pub fn observe_settings(&mut self, now: ffi::EditorState, edits: &SceneEdits, held: bool) {
+        guarded(
+            || self.0.observe(&(lasting(now), edits.clone()), held),
+            nothing,
+        );
     }
 
     pub fn undo_settings(&mut self, now: ffi::EditorState) -> ffi::HistoryStep {
@@ -646,6 +662,7 @@ fn ranges() -> ffi::SettingRanges {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::edits::{new_scene_edits, EditableScene};
 
     #[test]
     fn the_defaults_cross_the_bridge_field_for_field() {
@@ -889,21 +906,21 @@ mod tests {
 
     #[test]
     fn a_change_is_taken_back_and_made_again() {
-        let mut history = new_settings_history();
+        let (mut history, file) = (new_settings_history(), new_scene_edits());
         let before = shown();
-        history.observe_settings(before, false);
+        history.observe_settings(before, &file, false);
         assert!(!history.can_undo_settings() && !history.can_redo_settings());
         assert_eq!(history.undo_settings(before), ffi::HistoryStep::default());
         let mut after = before;
         after.settings.picture.bloom_strength = 1.25;
         after.model_position = [3.0, 0.0, 0.0];
-        history.observe_settings(after, true);
+        history.observe_settings(after, &file, true);
         assert!(!history.can_undo_settings(), "the drag goes on");
-        history.observe_settings(after, false);
+        history.observe_settings(after, &file, false);
         let step = history.undo_settings(after);
         assert!(step.found);
         assert_eq!(step.state, before);
-        history.observe_settings(before, false);
+        history.observe_settings(before, &file, false);
         assert!(history.can_redo_settings(), "no change by the user");
         assert_eq!(history.redo_settings(before).state, after);
         history.forget_steps();
@@ -912,19 +929,54 @@ mod tests {
 
     #[test]
     fn autos_scale_is_no_step_and_goes_on_through_one() {
-        let mut history = new_settings_history();
+        let (mut history, file) = (new_settings_history(), new_scene_edits());
         let mut now = shown();
         now.settings.render_scale.auto_scale = true;
-        history.observe_settings(now, false);
+        history.observe_settings(now, &file, false);
         now.settings.render_scale.scale = 0.5;
-        history.observe_settings(now, false);
+        history.observe_settings(now, &file, false);
         assert!(!history.can_undo_settings(), "Auto moved it");
         now.furnace = true;
-        history.observe_settings(now, false);
+        history.observe_settings(now, &file, false);
         now.settings.render_scale.scale = 0.75;
         let back = history.undo_settings(now).state;
         assert!(!back.furnace);
         assert_eq!(back.settings.render_scale.scale, 0.75);
+    }
+
+    /// Each switch and the cutoff is a step of its own, and a drag of a row is one.
+    #[test]
+    fn an_edit_of_the_scene_is_taken_back_and_made_again() {
+        let model = crate::edits::tests::loaded();
+        let scene = &*model.editable;
+        let changes: [fn(&mut SceneEdits, &EditableScene); 4] = [
+            |edits, scene| edits.set_material_row(scene, 0, 2, &[0.75, 0.0, 0.0]),
+            |edits, scene| edits.switch_light(scene, 0, false),
+            |edits, _| edits.switch_sun(false),
+            |edits, scene| edits.set_light_row(scene, 0, 1, &[7.0, 0.0, 0.0]),
+        ];
+        let mut history = new_settings_history();
+        let mut seen = vec![new_scene_edits()];
+        history.observe_settings(shown(), &seen[0], false);
+        for change in changes {
+            let mut edits = seen[seen.len() - 1].another_edits();
+            change(&mut edits, scene);
+            assert!(!edits.same_edits(&seen[seen.len() - 1]), "it changes them");
+            history.observe_settings(shown(), &edits, true);
+            history.observe_settings(shown(), &edits, false);
+            seen.push(edits);
+        }
+        for expected in seen.iter().rev().skip(1) {
+            let step = history.undo_settings(shown());
+            assert!(step.found && step.edits.same_edits(expected));
+            assert_eq!(step.state, shown(), "nothing else moves");
+        }
+        assert!(!history.can_undo_settings());
+        for expected in &seen[1..] {
+            let step = history.redo_settings(shown());
+            assert!(step.found && step.edits.same_edits(expected));
+        }
+        assert!(!history.can_redo_settings());
     }
 
     #[test]

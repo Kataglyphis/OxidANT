@@ -54,7 +54,6 @@ fn studio_with(other: CpuMaterial) -> Harness {
 fn pick(studio: &mut Harness, index: usize) {
     studio.picked = Some(PickedPart {
         index,
-        corners: [Vec3::ZERO; 8],
         pivot: Vec3::ZERO,
     });
     studio.frame(Vec::new());

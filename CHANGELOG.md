@@ -13,6 +13,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-26, the bridge for the C++ engine's inspectors)
+
+- The bridge file `edits.rs` hands the C++ engine what of a scene can be edited, the edits, and the numbers it draws with.
+  Both editors build their rows from one table, `kataglyphis_assets::edits`.
+- `GltfModel` has the field `editable`. `ScenePicker::place_of` tells where a picked instance stands.
+- The bridge's undo keeps the edits beside the settings: `observe_settings` takes them and a step gives them back.
+- `kataglyphis_render_core::outline` holds the width of the line round a picked part and the pixels it may touch.
+- The scene tools no longer take or draw the picked part's box; the outline replaced it.
+
 ### Added (2026-12-26, switches for the lights and the cutoff)
 
 - **Each of the scene's lights and the Sun can be turned off and on.** A light's eye stands in the Model tab's LIGHTS list,

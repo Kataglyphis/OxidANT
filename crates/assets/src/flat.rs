@@ -11,6 +11,7 @@ use glam::{Mat4, Vec3};
 
 use crate::animator::{Animator, Motion};
 use crate::coverage::AlphaCut;
+use crate::edits::{EditableLight, EditableScene, MaterialFactors};
 use crate::gltf_images::{self, ImageExtension, LocatedImage, StoredImage, TextureSource};
 use crate::gltf_loader::{self, Geometry, Imported, LoadOptions};
 use crate::image_decode;
@@ -274,6 +275,8 @@ pub struct FlatModel {
     pub credit: Option<String>,
     /// The file's clips and the ranges they move; the vertices above hold the file's own pose.
     pub rig: FlatRig,
+    /// What an editor may change; its materials are numbered as `materials`, its parts as `ranges`.
+    pub editable: EditableScene,
 }
 
 /// A camera at its node's world pose.
@@ -293,8 +296,8 @@ pub fn load_flat(path: impl AsRef<Path>, options: &LoadOptions) -> anyhow::Resul
     let path = path.as_ref();
     let imported = gltf_loader::import_document(path)
         .with_context(|| format!("Failed to import glTF file: {}", path.display()))?;
-    let (materials, pending) = read_materials(&imported);
-    let mut model = flat_geometry(&imported, options, materials)?;
+    let (materials, flat, pending) = read_materials(&imported);
+    let mut model = flat_geometry(&imported, options, flat)?;
     let meta = read_meta(path);
     (model.cameras, model.active_camera) = flat_cameras(&imported.document, &meta);
     model.credit = scene_meta_credit(path, meta.copyright);
@@ -318,6 +321,8 @@ pub fn load_flat(path: impl AsRef<Path>, options: &LoadOptions) -> anyhow::Resul
     let decoded = parallel::map(&located, |slot| slot.decode(&budget, &options.blocks));
     let textures = share_decodes(decoded, &jobs, &pending);
     model.textures = renumber_slots(&mut model.materials, textures);
+    let lights = std::mem::take(&mut model.editable.lights);
+    model.editable = EditableScene::of_flat(&model, &materials, lights);
     Ok(model)
 }
 
@@ -442,9 +447,12 @@ fn flat_geometry(
 ) -> anyhow::Result<FlatModel> {
     let clips = gltf_loader::read_animations(&imported.document, &imported.buffers);
     let source = Source::new(imported, options, &clips);
-    let (mut lights, mut uses) = (Vec::new(), Vec::new());
+    let (mut lights, mut names, mut uses) = (Vec::new(), Vec::new(), Vec::new());
     gltf_loader::walk_nodes(&imported.document, |node, world| {
-        lights.extend(gltf_loader::read_light(node, world));
+        if let Some(light) = gltf_loader::read_light(node, world) {
+            lights.push(light);
+            names.push(gltf_loader::light_name(node));
+        }
         uses.extend(source.mesh_use(node, world)?);
         Ok(())
     })?;
@@ -473,8 +481,12 @@ fn flat_geometry(
         !model.vertices.is_empty(),
         "glTF file contains no triangle primitives"
     );
-    model.sun = scene::take_sun(&mut lights).map(|sun| flat_light(&sun));
+    model.sun = scene::take_sun(&mut lights, &mut names).map(|sun| flat_light(&sun));
     model.lights = lights.iter().map(flat_light).collect();
+    let named = lights.iter().zip(&names);
+    model.editable.lights = named
+        .map(|(light, name)| EditableLight::of(light, name))
+        .collect();
     if !clips.is_empty() {
         let graph = (&source.nodes[..], &clips[..], &source.skins[..]);
         model.rig = rig.finish(|morphs| Animator::new(graph, morphs.into_iter(), lights));
@@ -485,23 +497,24 @@ fn flat_geometry(
     Ok(model)
 }
 
-/// Every material in document order, then the neutral fallback, and the texture slots they name, still to decode.
-fn read_materials(imported: &Imported) -> (Vec<FlatMaterial>, Vec<PendingSlot>) {
+/// Every material in document order, then the neutral fallback, each as the file states it and as the engine reads it,
+/// and the texture slots they name, still to decode.
+fn read_materials(imported: &Imported) -> (Vec<CpuMaterial>, Vec<FlatMaterial>, Vec<PendingSlot>) {
     let mut slots = Slots {
         imported,
         keys: HashMap::new(),
         pending: Vec::new(),
     };
-    let mut materials: Vec<FlatMaterial> = imported
-        .document
-        .materials()
-        .map(|material| {
-            let ids = slots.material_slots(&material);
-            flat_material(&gltf_loader::load_material(&material, &[]), ids)
-        })
-        .collect();
-    materials.push(flat_material(&CpuMaterial::default(), [-1; 5]));
-    (materials, slots.pending)
+    let (mut materials, mut flat) = (Vec::new(), Vec::new());
+    for material in imported.document.materials() {
+        let ids = slots.material_slots(&material);
+        let material = gltf_loader::load_material(&material, &[]);
+        flat.push(flat_material(&material, ids));
+        materials.push(material);
+    }
+    materials.push(CpuMaterial::default());
+    flat.push(flat_material(&CpuMaterial::default(), [-1; 5]));
+    (materials, flat, slots.pending)
 }
 
 /// Each slot's texture with its own sampler, cloned from its decode while another slot still needs it, moved after.
@@ -705,27 +718,36 @@ impl LocatedSlot {
     }
 }
 
-/// The C++ `ObjMaterial` fields of a loaded material; factors clamp to [0, 1] as the C++ loader's do.
+/// The C++ `ObjMaterial` fields of a loaded material.
 pub(crate) fn flat_material(material: &CpuMaterial, ids: [i32; 5]) -> FlatMaterial {
-    let [r, g, b, a] = material.base_color;
+    material_with(&MaterialFactors::of(material), material, ids)
+}
+
+/// `material` with `factors` for its own; metallic and roughness clamp to [0, 1] as the C++ loader's do.
+pub(crate) fn material_with(
+    factors: &MaterialFactors,
+    material: &CpuMaterial,
+    ids: [i32; 5],
+) -> FlatMaterial {
+    let [r, g, b, a] = factors.base_color;
     FlatMaterial {
         diffuse: [r, g, b],
         dissolve: a,
-        emission: material.emissive_factor,
-        metallic: material.metallic_factor.clamp(0.0, 1.0),
-        roughness: material.roughness_factor.clamp(0.0, 1.0),
-        dielectric: material.dielectric,
-        lobes: material.layers.lobes(),
-        sheen: material.layers.sheen(),
-        glass: material.layers.glass(material.specular.ior),
-        absorption: material.layers.absorption(),
-        film: material.layers.film(),
+        emission: factors.emissive,
+        metallic: factors.metallic.clamp(0.0, 1.0),
+        roughness: factors.roughness.clamp(0.0, 1.0),
+        dielectric: factors.dielectric,
+        lobes: factors.layers.lobes(),
+        sheen: factors.layers.sheen(),
+        glass: factors.layers.glass(factors.ior),
+        absorption: factors.layers.absorption(),
+        film: factors.layers.film(),
         alpha_cutoff: match material.alpha_mode {
-            AlphaMode::Mask(cutoff) => cutoff,
+            AlphaMode::Mask(_) => factors.alpha_cutoff,
             AlphaMode::Opaque | AlphaMode::Blend => -1.0,
         },
-        normal_scale: material.normal_scale,
-        occlusion_strength: material.occlusion_strength,
+        normal_scale: factors.normal_scale,
+        occlusion_strength: factors.occlusion_strength,
         base_uv: material.base_uv_transform,
         metallic_roughness_uv: material.mr_uv_transform,
         normal_uv: material.normal_uv_transform,

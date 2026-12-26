@@ -11,8 +11,13 @@ use crate::scene::{
     CpuTextureRef, MaterialLayers,
 };
 
+mod flat;
+mod rows;
 #[cfg(test)]
 mod tests;
+
+pub use flat::LightFactors;
+pub use rows::{Control, EditRow};
 
 /// Colour channels, opacity and every factor glTF bounds.
 pub const UNIT_RANGE: RangeInclusive<f32> = 0.0..=1.0;
@@ -437,7 +442,7 @@ impl LightValues {
 }
 
 impl EditableLight {
-    fn of(light: &CpuLight, name: &str) -> Self {
+    pub(crate) fn of(light: &CpuLight, name: &str) -> Self {
         Self {
             name: name.to_owned(),
             kind: light.kind,
@@ -445,15 +450,13 @@ impl EditableLight {
         }
     }
 
-    /// Gives `light` these values and leaves its place, its direction and its node.
-    fn apply(&self, values: &LightValues, light: &mut CpuLight) {
-        light.color = values.color;
-        light.intensity = if values.on { values.intensity } else { 0.0 };
-        light.range = values.range;
+    /// What a renderer draws the light with; one that is off sends nothing.
+    fn factors(&self, values: &LightValues) -> LightFactors {
+        let mut kind = self.kind;
         if let CpuLightKind::Spot {
             cos_inner,
             cos_outer,
-        } = &mut light.kind
+        } = &mut kind
         {
             // A cone as the file has it keeps the file's cosine, which its degrees would miss by a bit.
             if values.inner_deg != self.file.inner_deg {
@@ -463,6 +466,21 @@ impl EditableLight {
                 *cos_outer = values.outer_deg.to_radians().cos();
             }
         }
+        LightFactors {
+            kind,
+            color: values.color,
+            intensity: if values.on { values.intensity } else { 0.0 },
+            range: values.range,
+        }
+    }
+
+    /// Gives `light` these values and leaves its place, its direction and its node.
+    fn apply(&self, values: &LightValues, light: &mut CpuLight) {
+        let factors = self.factors(values);
+        light.kind = factors.kind;
+        light.color = factors.color;
+        light.intensity = factors.intensity;
+        light.range = factors.range;
     }
 }
 
@@ -592,7 +610,8 @@ impl EditableScene {
 
     /// Which of `materials` part `part` carries.
     pub fn material_of(&self, part: usize) -> Option<usize> {
-        self.material_of.get(part).copied()
+        let material = self.material_of.get(part).copied();
+        material.filter(|&material| material < self.materials.len())
     }
 
     /// The parts that carry material `material`.

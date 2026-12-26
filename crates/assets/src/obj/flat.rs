@@ -11,6 +11,7 @@ use super::material::{self, finite_or};
 use super::parse::{read_obj, ObjMaterial, ObjMesh};
 use super::paths::texture_source;
 use crate::coverage::AlphaCut;
+use crate::edits::EditableScene;
 use crate::flat::{
     append_primitive, flat_material, renumber_slots, FlatMaterial, FlatModel, FlatTexture,
     SlotRead, DECODE_BUDGET,
@@ -31,13 +32,14 @@ pub fn load_obj_flat(path: impl AsRef<Path>, options: &LoadOptions) -> anyhow::R
         keys: HashMap::new(),
         pending: Vec::new(),
     };
-    let mut materials: Vec<FlatMaterial> = mesh
-        .materials
-        .iter()
-        .map(|material| obj_flat_material(material, &mut slots))
+    let mut stated: Vec<CpuMaterial> = mesh.materials.iter().map(cpu_material).collect();
+    let pairs = mesh.materials.iter().zip(&stated);
+    let mut materials: Vec<FlatMaterial> = pairs
+        .map(|(material, rules)| obj_flat_material(material, rules, &mut slots))
         .collect();
     // The neutral fallback every FlatModel ends with; no OBJ range uses it.
     materials.push(flat_material(&CpuMaterial::default(), [-1; 5]));
+    stated.push(CpuMaterial::default());
     let budget = Budget::new(DECODE_BUDGET);
     let decoded = parallel::map(&slots.pending, |(file, stored, read)| {
         FlatTexture::from_stored(stored, *read, &file.display(), &budget, &options.blocks)
@@ -54,6 +56,7 @@ pub fn load_obj_flat(path: impl AsRef<Path>, options: &LoadOptions) -> anyhow::R
     if options.level_chains {
         mesh_levels::build(&mut model);
     }
+    model.editable = EditableScene::of_flat(&model, &stated, Vec::new());
     Ok(model)
 }
 
@@ -96,9 +99,10 @@ fn append_groups(model: &mut FlatModel, mesh: &ObjMesh, options: &LoadOptions) {
     }
 }
 
-/// The engine's material for one OBJ material, by the rules the WebGPU renderer's glTF gets too.
-fn obj_flat_material(material: &ObjMaterial, slots: &mut Slots) -> FlatMaterial {
-    let rules = CpuMaterial {
+/// One OBJ material by the rules the WebGPU renderer's glTF gets too, without its textures.
+fn cpu_material(material: &ObjMaterial) -> CpuMaterial {
+    CpuMaterial {
+        name: material.name.as_str().into(),
         base_color: material::base_color(material),
         alpha_mode: material::alpha_mode(material),
         metallic_factor: material::metallic(material),
@@ -106,7 +110,15 @@ fn obj_flat_material(material: &ObjMaterial, slots: &mut Slots) -> FlatMaterial 
         emissive_factor: material::emissive(material),
         normal_scale: finite_or(material.normal_scale, 1.0),
         ..CpuMaterial::default()
-    };
+    }
+}
+
+/// The engine's material for one OBJ material, whose factors are `rules`'.
+fn obj_flat_material(
+    material: &ObjMaterial,
+    rules: &CpuMaterial,
+    slots: &mut Slots,
+) -> FlatMaterial {
     let ids = [
         slots.slot(material.base_color_texture.as_deref(), true, None),
         -1,
@@ -117,7 +129,7 @@ fn obj_flat_material(material: &ObjMaterial, slots: &mut Slots) -> FlatMaterial 
     let cut = AlphaCut::of(rules.alpha_mode, rules.base_color[3]).map(AlphaCut::in_red);
     FlatMaterial {
         alpha_texture: slots.slot(material.alpha_texture.as_deref(), false, cut),
-        ..flat_material(&rules, ids)
+        ..flat_material(rules, ids)
     }
 }
 

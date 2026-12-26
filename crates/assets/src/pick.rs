@@ -278,6 +278,12 @@ impl FlatPicker {
         self.model.corners(picked.part, picked.instance, &pose)
     }
 
+    /// Where that instance of `range` stands in the model; the identity for a range that is drawn once.
+    pub fn place(&self, range: usize, instance: usize) -> Mat4 {
+        let places = self.instances.get(range);
+        places.and_then(|places| places.get(instance)).copied().unwrap_or(Mat4::IDENTITY)
+    }
+
     fn pose(&self, range: usize, root: Mat4, animator: &RigAnimator) -> PickPose {
         let shared = self.instances.get(range).map_or(&[][..], Vec::as_slice);
         let instances = match shared {

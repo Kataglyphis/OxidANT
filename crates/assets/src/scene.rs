@@ -689,8 +689,13 @@ impl CpuScene {
 }
 
 /// [`CpuScene::take_sun`] over a light list of its own, as the flat loader collects one.
-pub(crate) fn take_sun(lights: &mut Vec<CpuLight>) -> Option<CpuLight> {
-    let mut sun = lights.remove(sun_index(lights)?);
+pub(crate) fn take_sun(lights: &mut Vec<CpuLight>, names: &mut Vec<Arc<str>>) -> Option<CpuLight> {
+    let index = sun_index(lights)?;
+    // The names stay beside the lights that are left.
+    if index < names.len() {
+        names.remove(index);
+    }
+    let mut sun = lights.remove(index);
     sun.direction = Vec3::from_array(sun.direction).try_normalize()?.to_array();
     Some(sun)
 }
@@ -725,11 +730,7 @@ impl CpuScene {
     /// Takes the first directional light out of `lights`: both renderers draw it as their Sun, which casts the shadows.
     /// It comes with a unit direction, or not at all when its node leaves it none, which no renderer may adopt.
     pub fn take_sun(&mut self) -> Option<CpuLight> {
-        // The names stay beside the lights that are left.
-        if let Some(index) = sun_index(&self.lights).filter(|&sun| sun < self.light_names.len()) {
-            self.light_names.remove(index);
-        }
-        take_sun(&mut self.lights)
+        take_sun(&mut self.lights, &mut self.light_names)
     }
 
     pub fn vertex_count(&self) -> usize {
@@ -1040,7 +1041,11 @@ mod tests {
         assert!(matches!(scene.lights[0].kind, CpuLightKind::Point));
         assert!(matches!(scene.lights[1].kind, CpuLightKind::Directional));
         assert_eq!(scene.light_names, ["lamp", "moon"].map(Arc::from));
-        assert!(take_sun(&mut vec![light(CpuLightKind::Point, [0.0; 3])]).is_none());
+        assert!(take_sun(
+            &mut vec![light(CpuLightKind::Point, [0.0; 3])],
+            &mut Vec::new()
+        )
+        .is_none());
     }
 
     #[test]
@@ -1050,14 +1055,14 @@ mod tests {
             light(CpuLightKind::Directional, [0.0; 3]),
             light(CpuLightKind::Directional, [0.0, -1.0, 0.0]),
         ];
-        assert!(take_sun(&mut lights).is_none());
+        assert!(take_sun(&mut lights, &mut Vec::new()).is_none());
         assert_eq!(
             lights.len(),
             1,
             "taken out all the same; the next one stays a light"
         );
         let mut nan = vec![light(CpuLightKind::Directional, [f32::NAN, 0.0, 0.0])];
-        assert!(take_sun(&mut nan).is_none());
+        assert!(take_sun(&mut nan, &mut Vec::new()).is_none());
     }
 
     #[test]

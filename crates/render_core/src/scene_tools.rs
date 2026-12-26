@@ -27,14 +27,12 @@ pub struct Pointer {
 pub struct PickedPart {
     /// Its place among the scene's parts.
     pub index: usize,
-    /// Its box in the world, x turning fastest.
-    pub corners: [Vec3; 8],
     /// Where the handles sit, in the model's own space.
     pub pivot: Vec3,
 }
 
 impl PickedPart {
-    /// Where the handles of a part with these `corners` sit while `root` places the model.
+    /// Where the handles of a part with these `corners`, x turning fastest, sit while `root` places the model.
     pub fn pivot_of(corners: &[Vec3; 8], root: Mat4) -> Vec3 {
         let middle = 0.5 * (corners[0] + corners[7]);
         root.inverse().transform_point3(middle)
@@ -44,8 +42,6 @@ impl PickedPart {
 /// What a line shows, from which an editor takes its colour and width.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineKind {
-    /// An edge of the picked part's box.
-    Edge,
     /// A handle along or about the world axis with that number.
     Axis(usize),
     /// The handle held or under the pointer.
@@ -108,16 +104,8 @@ impl SceneTools {
             if !pointer.down {
                 self.let_go();
             }
-            let edges = view.box_lines(&part.corners).into_iter();
-            outcome.lines = edges
-                .map(|[from, to]| Line {
-                    from,
-                    to,
-                    kind: LineKind::Edge,
-                })
-                .collect();
             let handles = self.gizmo.strokes(view, &placed, free).into_iter();
-            outcome.lines.extend(handles.map(|stroke| {
+            let lines = handles.map(|stroke| {
                 let (Handle::Move(axis) | Handle::Turn(axis)) = stroke.handle;
                 Line {
                     from: stroke.from,
@@ -128,7 +116,8 @@ impl SceneTools {
                         LineKind::Axis(axis)
                     },
                 }
-            }));
+            });
+            outcome.lines = lines.collect();
         } else {
             self.let_go();
         }
@@ -152,10 +141,8 @@ mod tests {
     const MIDDLE: Vec2 = Vec2::new(0.5 * SIZE.x, 0.5 * SIZE.y);
 
     fn part() -> PickedPart {
-        let side = |corner: usize, bit: usize| (corner >> bit & 1) as f32 - 0.5;
         PickedPart {
             index: 2,
-            corners: std::array::from_fn(|i| Vec3::new(side(i, 0), side(i, 1), side(i, 2))),
             pivot: Vec3::ZERO,
         }
     }
@@ -205,8 +192,6 @@ mod tests {
         let (view, part) = (front(), part());
         let still = ModelTransform::default();
         let shown = tools.frame(Some(&view), Pointer::default(), Some(&part), still);
-        let edges = shown.lines.iter().filter(|l| l.kind == LineKind::Edge);
-        assert_eq!(edges.count(), 12);
         assert!(shown.lines.iter().any(|l| l.kind == LineKind::Axis(1)));
         assert!(shown.lines.iter().all(|l| l.kind != LineKind::Hot));
         // Up the screen from the middle runs the y arrow.
@@ -225,7 +210,9 @@ mod tests {
     fn the_handles_sit_in_the_middle_of_the_box_wherever_the_model_stands() {
         let root = Mat4::from_rotation_y(0.7) * Mat4::from_translation(Vec3::new(1.0, 2.0, 3.0));
         let middle = Vec3::new(-2.0, 0.5, 4.0);
-        let corners = part().corners.map(|c| root.transform_point3(c + middle));
+        let side = |corner: usize, bit: usize| (corner >> bit & 1) as f32 - 0.5;
+        let corner = |i| Vec3::new(side(i, 0), side(i, 1), side(i, 2));
+        let corners = std::array::from_fn(|i| root.transform_point3(corner(i) + middle));
         let pivot = PickedPart::pivot_of(&corners, root);
         assert!(pivot.abs_diff_eq(middle, 1e-5), "{pivot}");
     }

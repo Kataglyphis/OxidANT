@@ -17,6 +17,7 @@ use kataglyphis_render_core::trace_settings::TraceSettings;
 use kataglyphis_render_core::traced_occlusion::TracedOcclusionSettings;
 
 use super::ffi;
+use crate::edits::SceneEdits;
 
 /// `kept` for C++, without its version, which is the file's.
 pub(super) fn bridged(kept: &Preferences) -> ffi::SceneSettings {
@@ -310,11 +311,17 @@ pub(super) fn lasting(state: ffi::EditorState) -> ffi::EditorState {
 }
 
 /// What the caller puts on screen after `now`.
-pub(super) fn step(found: Option<ffi::EditorState>, now: &ffi::EditorState) -> ffi::HistoryStep {
+pub(super) fn step(
+    found: Option<(ffi::EditorState, SceneEdits)>,
+    now: &ffi::EditorState,
+) -> ffi::HistoryStep {
     let scale = core_render_scale(now.settings.render_scale);
-    found.map_or_else(ffi::HistoryStep::default, |state| ffi::HistoryStep {
-        found: true,
-        state: steered_as(state, scale),
+    found.map_or_else(ffi::HistoryStep::default, |(state, edits)| {
+        ffi::HistoryStep {
+            found: true,
+            state: steered_as(state, scale),
+            edits: Box::new(edits),
+        }
     })
 }
 

@@ -93,13 +93,6 @@ impl ScreenView {
         let to_cut = cut(to, from, depths[1], depths[0]);
         Some([self.project(from_cut)?, self.project(to_cut)?])
     }
-
-    /// The edges of a box given by its corners, x turning fastest, then y.
-    pub fn box_lines(&self, corners: &[Vec3; 8]) -> Vec<[Vec2; 2]> {
-        box_edges()
-            .filter_map(|(from, to)| self.line(corners[from], corners[to]))
-            .collect()
-    }
 }
 
 #[cfg(test)]
@@ -154,15 +147,6 @@ pub(crate) mod tests {
         assert_eq!(view.project(Vec3::X), Some(from));
         assert!(to.x > SIZE.x, "it leaves the picture: {to}");
         assert_eq!(view.line(behind, Vec3::X), Some([to, from]));
-    }
-
-    #[test]
-    fn a_box_has_twelve_edges_and_loses_those_behind_the_eye() {
-        let corner = |i: usize| Vec3::new((i & 1) as f32, (i >> 1 & 1) as f32, (i >> 2) as f32);
-        let whole = std::array::from_fn(corner);
-        assert_eq!(front().box_lines(&whole).len(), 12);
-        let through = whole.map(|c| c * Vec3::new(1.0, 1.0, 30.0));
-        assert_eq!(front().box_lines(&through).len(), 8);
     }
 
     #[test]
