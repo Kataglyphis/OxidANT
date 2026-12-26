@@ -164,8 +164,6 @@ census=()
 [ "${ort_variant}" != amd ] || census+=(--library-path lib/glibc:lib)
 bash "$(hub check-ort-provenance.sh)" "${census[@]}" "${bundle}"
 bash "$(hub gstreamer-bundle.sh)" check --plugins "${bundle}/lib/gstreamer-1.0" --lib-dir "${bundle}/lib" "${elements[@]}"
-# The compiler's own runtime comes first, as in the closure; the last folder has Ubuntu's libraries.
-list_native_libraries "${bundle}" "$(cxx_dir libstdc++.so.6)" "${library_dirs[@]}" "/usr/lib/$(uname -m)-linux-gnu"
 # A scrubbed environment, so nothing of the image's GStreamer or ORT setup reaches the run.
 for command in --help onnx-runtime media-check; do
     env -i HOME="${work}/home" PATH=/usr/bin:/bin "${bundle}/${binary}" "${command}" >/dev/null
@@ -185,6 +183,8 @@ export KATAGLYPHIS_FLATPAK_FINISH_ARGS="${KATAGLYPHIS_FLATPAK_FINISH_ARGS---devi
 # shellcheck source=/dev/null
 source "$(antfrastructure_path linux/scripts/lib/app-packaging.sh)"
 app_packaging_stage_project_license "${REPO_ROOT}/LICENSE" "${bundle}"
+# The list names the license above. The compiler's own runtime comes first, as in the closure; the last folder has Ubuntu's libraries.
+list_native_libraries "${bundle}" "$(cxx_dir libstdc++.so.6)" "${library_dirs[@]}" "/usr/lib/$(uname -m)-linux-gnu"
 case "${arch}" in x64) rust_target=x86_64-unknown-linux-gnu ;; arm64) rust_target=aarch64-unknown-linux-gnu ;; esac
 # The packaging container may not have extracted every crate the shipped CLI's target graph names.
 cargo fetch --locked --manifest-path "${REPO_ROOT}/Cargo.toml" --target "${rust_target}"

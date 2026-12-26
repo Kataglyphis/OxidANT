@@ -42,6 +42,23 @@
       "binaries": ["libgstgtk4.so"],
       "texts": [{ "root": "catalogue", "path": "standard/MPL-2.0.txt" }]
     },
+    {
+      "id": "gtk4",
+      "name": "GTK 4",
+      "version": "4.14.5",
+      "spdx": "LGPL-2.1-or-later AND LGPL-2.0-or-later AND Apache-2.0 AND MIT AND MIT-open-group AND HPND-sell-variant AND (MIT OR Unlicense)",
+      "url": "https://www.gtk.org/",
+      "source": "https://download.gnome.org/sources/gtk/4.14/gtk-4.14.5.tar.xz",
+      "source_version": "4.14.5",
+      "notice": "GStreamer 1.29.2 builds this release for its GTK 4 plugin.",
+      "binaries": ["libgtk-4.so*"],
+      "texts": [
+        { "root": "catalogue", "path": "standard/LGPL-2.1.txt" },
+        { "root": "catalogue", "path": "standard/LGPL-2.0.txt" },
+        { "root": "catalogue", "path": "standard/Apache-2.0.txt" },
+        { "root": "repo", "path": "packaging/third-party/texts/gtk-embedded.txt" }
+      ]
+    },
     { "id": "orc", "binaries": ["liborc-0.4.so*"] },
     { "id": "ffmpeg", "version_var": "FFMPEG_VERSION", "binaries": ["libavcodec.so*", "libavfilter.so*", "libavformat.so*", "libavutil.so*", "libswresample.so*", "libswscale.so*"] },
     {
