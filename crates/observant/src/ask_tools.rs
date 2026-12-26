@@ -27,6 +27,8 @@ const MAX_DAYS: u64 = 30;
 const DEFAULT_DAYS: u64 = 7;
 /// The count covers every visit, and a list of 178 took a small board three minutes to read.
 const MAX_VISITS: u64 = 50;
+/// Of a month the count is asked for, not the list: Qwen3 reads 50 visits as 890 tokens, 20 as about 360.
+const DEFAULT_VISITS: u64 = 20;
 /// The status keeps the last 20 arrivals with their class.
 const MAX_RECENT: u64 = 20;
 const DEFAULT_RECENT: u64 = 10;
@@ -78,7 +80,7 @@ pub(crate) fn read_tools() -> Vec<ToolSpec> {
         "days": {"type": "integer", "minimum": 1, "maximum": MAX_DAYS,
                  "description": "How many local days, today included: 1 is today only, 2 adds yesterday; default 7."},
         "max": {"type": "integer", "minimum": 0, "maximum": MAX_VISITS,
-                "description": "How many visits to list, newest first; default 50."}},
+                "description": "How many visits to list, newest first; default 20. The count covers all of them."}},
         "additionalProperties": false});
     let day = json!({"type": "object", "properties": {
         "day": {"type": "string", "description": "The local day as YYYY-MM-DD; default today."}},
@@ -96,7 +98,7 @@ pub(crate) fn read_tools() -> Vec<ToolSpec> {
         ),
         ToolSpec::new(
             VISITS,
-            "Each visit of the last days, newest first: its local arrival time and its stay in seconds (null while it lasts). For one day, day_summary is shorter.",
+            "Each visit of the last days, newest first, one line per local day: its arrival time and its stay in seconds. For one day, day_summary is shorter.",
             &visits,
             false,
         ),
@@ -132,6 +134,28 @@ fn clock(unix_s: u64, offset: Offset) -> Value {
 fn first_day(now: &ZonedDateTime, days: u64) -> Date {
     let back = i64::try_from(days.saturating_sub(1)).unwrap_or(0);
     now.date().saturating_sub(back.days())
+}
+
+/// One line per local day, in the order given: as one object per visit, Qwen3 read 50 visits as 1430 tokens instead of 890.
+fn day_lines<'a>(stays: impl Iterator<Item = &'a Stay>, offset: Offset) -> Vec<String> {
+    let mut days: Vec<(Date, Vec<String>)> = Vec::new();
+    for (arrived, stayed) in stays {
+        let Some(at) = local(*arrived, offset) else {
+            continue;
+        };
+        let time = at.strftime("%H:%M");
+        let visit = stayed.map_or_else(
+            || format!("{time} and still here"),
+            |stayed| format!("{time} for {stayed} s"),
+        );
+        match days.last_mut() {
+            Some((day, visits)) if *day == at.date() => visits.push(visit),
+            _ => days.push((at.date(), vec![visit])),
+        }
+    }
+    days.into_iter()
+        .map(|(day, visits)| format!("{day}: {}", visits.join(", ")))
+        .collect()
 }
 
 /// What a list leaves out, as facts only: a model followed "call day_summary for each missing day" until its turns were over.
@@ -173,12 +197,8 @@ impl AskTools {
                 local(*arrived, self.offset).is_some_and(|at| at.date() >= since)
             })
             .collect();
-        let listed: Vec<Value> = stays
-            .iter()
-            .take(usize::try_from(max).unwrap_or(usize::MAX))
-            .map(|(arrived, stayed)| json!({"arrived": clock(*arrived, self.offset), "stayed_s": stayed}))
-            .collect();
-        let listed_count = listed.len();
+        let listed_count = usize::try_from(max).unwrap_or(usize::MAX).min(stays.len());
+        let listed = day_lines(stays[..listed_count].iter().copied(), self.offset);
         let mut answer = json!({"days": days, "since": since.to_string(), "count": stays.len(), "visits": listed});
         if stays.is_empty() {
             answer["latest_visit_before"] = self.latest_before(&log, since);
@@ -232,7 +252,7 @@ impl AskTools {
             CAMERA_STATUS => Ok(self.camera_status()),
             VISITS => call_arguments(call).and_then(|args| {
                 let days = whole_number(&args, "days", DEFAULT_DAYS, MAX_DAYS)?.max(1);
-                let max = whole_number(&args, "max", MAX_VISITS, MAX_VISITS)?;
+                let max = whole_number(&args, "max", DEFAULT_VISITS, MAX_VISITS)?;
                 Ok(self.visits(days, max))
             }),
             DAY_SUMMARY => call_arguments(call).and_then(|args| {
@@ -412,6 +432,19 @@ mod tests {
     }
 
     #[test]
+    fn a_list_has_one_line_per_local_day() {
+        let hour = |h: u64| 1_793_750_400 + h * 3600;
+        let stays = [(hour(26), None), (hour(1), Some(900)), (hour(0), Some(60))];
+        assert_eq!(
+            day_lines(stays.iter(), Offset::UTC),
+            [
+                "2026-11-05: 02:00 and still here",
+                "2026-11-04: 01:00 for 900 s, 00:00 for 60 s"
+            ]
+        );
+    }
+
+    #[test]
     fn a_list_says_what_it_leaves_out_and_orders_nothing() {
         let since = jiff::civil::date(2026, 11, 4);
         assert_eq!(left_out_note(3, 3, 3, since), None);
@@ -453,9 +486,15 @@ mod tests {
         for _ in 0..MAX_VISITS {
             tools.status.set_detection(true, Some(0.9), Some(&arrived));
         }
-        let long = call(&mut tools, VISITS, "{}").unwrap();
-        assert_eq!(long["count"], 51, "the count covers what the list drops");
-        assert_eq!(long["visits"].as_array().map(Vec::len), Some(50));
+        for (arguments, listed) in [("{}", 20), (r#"{"max":50}"#, 50)] {
+            let long = call(&mut tools, VISITS, arguments).unwrap();
+            assert_eq!(long["count"], 51, "the count covers what the list drops");
+            let days = long["visits"].as_array().unwrap();
+            let visits = days
+                .iter()
+                .map(|day| day.as_str().unwrap().split(", ").count());
+            assert_eq!(visits.sum::<usize>(), listed);
+        }
         assert!(call(&mut tools, VISITS, r#"{"max":51}"#).is_err());
     }
 
@@ -479,7 +518,7 @@ mod tests {
             (Some(1), Some(0))
         );
         let visits = call(&mut tools, VISITS, "{}").unwrap();
-        let first = visits["visits"][0]["arrived"].as_str().unwrap();
+        let first = visits["visits"][0].as_str().unwrap();
         let expect = local(now, tools.offset)
             .unwrap()
             .strftime("%Y-%m-%d")
