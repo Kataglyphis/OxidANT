@@ -682,6 +682,14 @@ pub(super) mod tests {
         }
     }
 
+    fn changed_particles() -> ParticleSettings {
+        ParticleSettings {
+            emitters: vec![Emitter::smoke(glam::Vec3::X, 1.0)],
+            playing: false,
+            speed: 0.5,
+        }
+    }
+
     /// Every field away from its default, written as a literal so a new field must join it.
     pub(in crate::ui::editor) fn changed_settings() -> RendererSettings {
         let defaults = RendererSettings::default();
@@ -733,11 +741,7 @@ pub(super) mod tests {
                 speed: 0.5,
                 time_s: 1.0,
             },
-            particles: ParticleSettings {
-                emitters: vec![Emitter::smoke(glam::Vec3::X, 1.0)],
-                playing: false,
-                speed: 0.5,
-            },
+            particles: changed_particles(),
             raster_path: RasterPath::Deferred,
             debug_view: DebugView::Normal,
             debug_lines: LineSets(5),

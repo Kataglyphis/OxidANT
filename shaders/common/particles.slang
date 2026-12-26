@@ -137,8 +137,7 @@ bool particle_sorts_before(uint2 a, uint2 b)
     return a.x < b.x || (a.x == b.x && a.y < b.y);
 }
 
-// The two places comparison `index` of a bitonic step looks at, the first to hold the earlier one. Blocks of twice
-// `half_block` places: a flip pairs them from both ends inwards, every other step pairs each with the one half on.
+// The places comparison `index` of a bitonic step looks at: a flip pairs a double block's ends inwards, else half apart.
 uint2 particle_sort_pair(uint index, uint half_block, bool flip)
 {
     uint start = index / half_block * half_block * 2u;

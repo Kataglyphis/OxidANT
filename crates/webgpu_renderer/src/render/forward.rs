@@ -273,6 +273,13 @@ pub struct ForwardRenderer {
     traced: TracedState,
 }
 
+/// The sky's light, whose group holds the grid of how much of it each place sees.
+fn sky_light(device: &wgpu::Device) -> (SkyVisibilityBinding, IblBinding) {
+    let grid = SkyVisibilityBinding::new(device);
+    let ibl = IblBinding::new(device, &grid.view);
+    (grid, ibl)
+}
+
 /// The fog's pass, and the frame's group that binds its volume.
 fn fog_and_frame(device: &wgpu::Device) -> (FogPass, FrameBinding) {
     let fog = FogPass::new(device);
@@ -296,8 +303,7 @@ impl ForwardRenderer {
         let device = &gpu.device;
         let shader = main_pass::create_forward_shader(device);
         let (fog_pass, frame) = fog_and_frame(device);
-        let sky_visibility_grid = SkyVisibilityBinding::new(device);
-        let ibl = IblBinding::new(device, &sky_visibility_grid.view);
+        let (sky_visibility_grid, ibl) = sky_light(device);
         let (shadow, punctual_shadow, lights) = shadows_and_lights(device, &shader, &frame.layout);
         let post = PostChain::new(gpu);
         Self {
