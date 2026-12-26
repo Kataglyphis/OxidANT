@@ -43,6 +43,15 @@ Describe 'Get-Models.ps1 leaves -dml rows to -IncludeDirectML' {
       $args -contains '--extract' -and $args -notcontains '--only' -and ($args -join ' ') -match 'frames[\\/]frames\.lock'
     }
   }
+  It 'takes the larger detector from detector-m.lock as plain files with -DetectorM' {
+    $detectorLock = Join-Path $root 'crates/inference/models/detector-m.lock'
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $detectorLock) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../../../crates/inference/models/detector-m.lock') -Destination $detectorLock
+    & $getModels -DetectorM
+    Should -Invoke python -Times 1 -Exactly -ParameterFilter {
+      $args -notcontains '--extract' -and $args -notcontains '--only' -and ($args -join ' ') -match 'models[\\/]detector-m\.lock'
+    }
+  }
   It 'fetches nothing from a lock of only -dml rows' {
     & $getModels -Lock $dmlOnly -Destination (Join-Path $TestDrive 'out') -Extract
     Should -Invoke python -Times 0 -Exactly

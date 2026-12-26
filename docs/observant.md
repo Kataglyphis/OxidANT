@@ -139,6 +139,9 @@ model runs on ([§ The device](#the-device)). `width` must be a multiple of 8 an
 `height` even: GStreamer pads the rows of any other I420 width, and the service reads them
 tightly packed.
 
+`model` and `score` choose another detector, such as the larger DEIM-D-FINE-M at 0.5. What it finds and how long
+it takes: [running.md](running.md#the-larger-detector).
+
 ### The device
 
 `device` is `"auto"` or a name `GET /devices` lists, such as `"cpu"`, `"directml"` or `"cuda:1"`
