@@ -21,6 +21,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The same seed and the same steps give the same picture. The clock pauses, steps and restarts.
 - They are drawn over the temporal mean, so they leave no trails. Ray and path tracing draw them over their picture. No
   mirror and no shadow shows them.
+- The cxx bridge hands the emitters, their clock and the sort to the C++ engine, which draws them alike.
 - A scene without an emitter has no particle pass, no buffer and the same picture as before. See
   [`particles.md`](crates/webgpu_renderer/docs/particles.md).
 

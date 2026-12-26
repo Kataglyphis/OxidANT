@@ -14,7 +14,7 @@ fn crate_dir() -> Option<&'static std::path::Path> {
 }
 
 /// `BeschleunigerBallett` lists each in `corrosion_add_cxxbridge`.
-const BRIDGE_FILES: [&str; 27] = [
+const BRIDGE_FILES: [&str; 28] = [
     "adapters",
     "animation",
     "atmosphere",
@@ -33,6 +33,7 @@ const BRIDGE_FILES: [&str; 27] = [
     "light_tiles",
     "lod",
     "occlusion",
+    "particles",
     "quality",
     "reference",
     "render_scale",
@@ -45,7 +46,7 @@ const BRIDGE_FILES: [&str; 27] = [
 ];
 
 /// Everything C++ can call, over every file.
-const BRIDGED_FUNCTIONS: [&str; 138] = [
+const BRIDGED_FUNCTIONS: [&str; 150] = [
     "adapter_rows",
     "add_adapter",
     "add_view",
@@ -90,6 +91,7 @@ const BRIDGED_FUNCTIONS: [&str; 138] = [
     "hdr_shown",
     "hi_z_levels",
     "is_flying",
+    "keep_particle_step",
     "kept_defaults",
     "lens_projection",
     "let_go",
@@ -115,6 +117,7 @@ const BRIDGED_FUNCTIONS: [&str; 138] = [
     "new_auto_scaler",
     "new_culling_view",
     "new_denoise_view",
+    "new_particle_clock",
     "new_preference_book",
     "new_scene_tools",
     "new_settings_history",
@@ -130,6 +133,14 @@ const BRIDGED_FUNCTIONS: [&str; 138] = [
     "orbit_reach",
     "oxidant_version",
     "part_poses",
+    "particle_clock_step",
+    "particle_drawn_rate",
+    "particle_frame",
+    "particle_frame_bytes",
+    "particle_ranges",
+    "particle_smoke",
+    "particle_sort",
+    "particle_sparks",
     "pass_frame",
     "photo_sky_ground",
     "photo_sky_yaw",
@@ -150,6 +161,7 @@ const BRIDGED_FUNCTIONS: [&str; 138] = [
     "render_scale_ranges",
     "resolve",
     "restart",
+    "restart_particles",
     "same_air",
     "sanitize",
     "save_defaults",
@@ -170,6 +182,7 @@ const BRIDGED_FUNCTIONS: [&str; 138] = [
     "sun",
     "sun_tan_radius",
     "take_log_records",
+    "take_particle_step",
     "texels",
     "toggle_flight",
     "traced_bounds",
