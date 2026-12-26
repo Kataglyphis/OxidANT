@@ -265,6 +265,8 @@ void path_integrator_test_main(uint3 tid : SV_DispatchThreadID)
     outputs.put(punctual.radiance);
     outputs.put(punctual.l);
     outputs.put(punctual.distance);
+    outputs.put(body_left_of(punctual, s, absorption.rgb));
+    outputs.put(body_left_of(sun, s, absorption.rgb));
     outputs.put(shadowed(scene, s, sun));
     outputs.put(shadowed(scene, s, punctual));
     PathRng picked_rng = rng;

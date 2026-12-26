@@ -391,11 +391,10 @@ def emission_share(s: TracedSurface, ray: Segment, bounce: int, pdf: Real) -> Re
                                                   length(s.position - ray.origin)))
 
 
-def in_body(s: TracedSurface, medium: Vec, light: LightSample) -> LightSample:
+def body_left_of(light: LightSample, s: TracedSurface, medium: Vec) -> Vec:
     if light.distance.v >= TRACE_TMAX:
-        return light
-    left = tr.body_left(tr.medium_along(s.layers.glass, s.normal, light.l, medium), light.distance)
-    return replace(light, radiance=light.radiance * left)
+        return Vec(1.0, 1.0, 1.0)
+    return tr.body_left(tr.medium_along(s.layers.glass, s.normal, light.l, medium), light.distance)
 
 
 def next_event(scene: FloorScene, s: TracedSurface | None, arrived: Segment, throughput: Vec, medium: Vec, fog: PathFog,
@@ -410,11 +409,11 @@ def next_event(scene: FloorScene, s: TracedSurface | None, arrived: Segment, thr
         to_sun, rng = drawn_sun_direction(scene, rng)
         sun = sun_light_sample(scene, s, v, to_sun)
         picked, rng = picked_punctual_sample(scene, s, v, rng)
-        lit = lit + throughput * shadowed(scene, sun) + throughput * shadowed(scene, in_body(s, medium, picked))
+        lit = lit + throughput * shadowed(scene, sun) + throughput * body_left_of(picked, s, medium) * shadowed(scene, picked)
         if bounces:
             sky, rng = sky_light_sample(scene, s, v, rng)
             glow, rng = emitter_light_sample(scene, s, arrived, rng)
-            lit = lit + throughput * shadowed(scene, sky) + throughput * shadowed(scene, in_body(s, medium, glow))
+            lit = lit + throughput * shadowed(scene, sky) + throughput * body_left_of(glow, s, medium) * shadowed(scene, glow)
     return lit + shadowed(scene, fog.sun), rng
 
 

@@ -187,6 +187,9 @@ native limits, the Colosseum's counts among them. A bent skin and an animated mo
 refitted (every node bounds its children) and trace as brute force does; a skin no animation moves
 merges.
 
+`tests/seams.rs` aims rays at the seams and corners of ten sheets. Each ray meets its sheet once, on the CPU and on the
+GPU. A ray just past an outline meets nothing.
+
 ## The modes
 
 `ForwardRenderer::render_mode` picks Raster, RayTraced or PathTraced; `drawn_mode()` says what

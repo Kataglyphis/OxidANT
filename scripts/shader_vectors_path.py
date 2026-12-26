@@ -61,6 +61,13 @@ def evaluate_emitters(i: Values, scene: sp.FloorScene, s: sp.TracedSurface, arri
     }
 
 
+def evaluate_body(s: sp.TracedSurface, medium: sm.Vec, near: sp.LightSample, sun: sp.LightSample) -> dict[str, list[float]]:
+    return {
+        "body_left_of": flat(sp.body_left_of(near, s, medium)),
+        "body_left_of.sun": flat(sp.body_left_of(sun, s, medium)),
+    }
+
+
 def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
     scene = scene_of(i)
     s = replace(scene.floor, position=sm.vec3(i["position"]))
@@ -128,6 +135,7 @@ def evaluate_path_integrator(i: Values) -> dict[str, list[float]]:
         "facing_normal": flat(sp.facing_normal(s, v)),
         "emission_towards": flat(sp.emission_towards(scene.floor, v)),
         **evaluate_emitters(i, scene, s, arrived, rng),
+        **evaluate_body(s, medium, punctual, sun),
         "furnace_surface": flat(white.albedo.x, white.emissive.x, white.metallic, white.roughness),
         "furnace_surface.unlit": [float(white.unlit)],
         "furnace_surface.layers": flat(la.has_layers(white.layers)),
@@ -291,7 +299,7 @@ MODULES = [
         out("sun_light_sample.radiance", 3, CHAINED), out("drawn_sun_direction", 3, CHAINED),
         out("drawn_sun_direction.dimension", 1), out("punctual_sample.radiance", 3, CHAINED),
         out("punctual_sample.l", 3, CHAINED),
-        out("punctual_sample.distance", 1, CHAINED), out("shadowed", 3, CHAINED), out("shadowed.punctual", 3, CHAINED),
+        out("punctual_sample.distance", 1, CHAINED), out("body_left_of", 3, CHAINED), out("body_left_of.sun", 3, CHAINED), out("shadowed", 3, CHAINED), out("shadowed.punctual", 3, CHAINED),
         out("picked_punctual_sample.radiance", 3, CHAINED), out("picked_punctual_sample.dimension", 1),
         out("no_path_fog.left", 3, CHAINED), out("no_path_fog", 3, CHAINED), out("path_fog.left", 3, CHAINED),
         out("path_fog", 3, CHAINED), out("path_fog.position", 3, (1e-4, 1e-3)),

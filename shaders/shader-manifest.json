@@ -1213,6 +1213,14 @@
       ]
     },
     {
+      "file": "tracer/trace_debug.slang",
+      "entry": "cs_count_surfaces",
+      "stage": "compute",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
       "_comment": "Rust/WebGPU ray-traced and path-traced modes: the kernels over the tracer's scene, then the resolve into the HDR target (WGSL emit).",
       "file": "tracer/traced.slang",
       "entry": "cs_ray_trace",

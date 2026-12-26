@@ -76,6 +76,17 @@ on 2026-09-15, verbatim. Nothing was deleted.
   off the sky's, with vectors. `layered_ambient` gained an overload that takes the bent normal; callers without one keep
   theirs.
 
+### Fixed (2026-12-26, rays between two triangles)
+
+- **No ray slips through the seam of two triangles any more** in the traced modes, the traced shadows and the C++ engine's
+  compute tracer, which all share `common/bvh_walk.slang`. Aimed at the seams of a turned quad, 3610 of 60000 rays
+  went through it, and 16325 met both of its triangles. A pixel inside a card could so show what stands behind it.
+- The triangle test is Woop, Benthin and Wald's now. Both triangles compute a shared edge from the same end, so that they
+  never disagree on the ray's side. A ray right on an edge or a corner meets one triangle, not two or none.
+- The box test's margin covers the new test's rounding too (`TRACE_EXIT_SCALE`). The walk takes as long as before.
+- The traced pictures differ where a ray passes an edge within rounding. Distances and barycentrics move by rounding too.
+- `TraceDebugPass::count_surfaces` counts what a ray meets, for the tests.
+
 ### Added (2026-12-25, traced shadows and occlusion on the deferred path)
 
 - **Rays can find the deferred path's sun shadows and ambient occlusion**, as in the C++ engine. The Sun tab's "Shadows" row

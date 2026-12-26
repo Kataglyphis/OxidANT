@@ -358,19 +358,26 @@ fn a_lamp_in_or_behind_a_glass_body_sends_what_a_bounce_finds() {
     for (name, material, closed, quieter) in cases {
         let z = if closed { -1.0 } else { -0.4 };
         let place = Mat4::from_translation(Vec3::new(0.2, 0.1, z)) * towards_eye;
-        let mut others = vec![placed(lamp(0.3, GLOW), place)];
-        others.extend(closed.then(|| far_side(material.clone())));
-        let Some(mut rig) = lit_card(material, others) else {
+        let frames = |width: f32, glow: [f32; 3], count: u32| {
+            let mut others = vec![placed(lamp(width, glow), place)];
+            others.extend(closed.then(|| far_side(material.clone())));
+            let mut rig = lit_card(material.clone(), others)?;
+            // Clear glass would show the drawn sky beside the lamp.
+            rig.renderer.skybox_enabled = false;
+            rig.renderer.trace_settings.max_bounces = 5;
+            Some(with_and_without_draws(&mut rig, count))
+        };
+        let Some(wide) = frames(0.3, GLOW, 32) else {
             return;
         };
-        // Clear glass would show the drawn sky beside the lamp.
-        rig.renderer.skybox_enabled = false;
-        rig.renderer.trace_settings.max_bounces = 5;
-        let frames = with_and_without_draws(&mut rig, 32);
-        assert_one_mean(name, &frames, 0.03);
-        let [quiet, loud] = [noise(&frames[0]), noise(&frames[1])];
-        eprintln!("a lamp {name}: a pixel strays {quiet} with the draws, {loud} without");
-        assert!(!quieter || quiet * 1.5 < loud, "{name}: {quiet}, {loud}");
+        assert_one_mean(name, &wide, 0.03);
+        // A lobe finds the wide lamp often enough by itself, so only a small one shows what the draws are for.
+        let Some(small) = frames(0.05, GLOW.map(|c| 36.0 * c), 4) else {
+            return;
+        };
+        let [quiet, loud] = [noise(&small[0]), noise(&small[1])];
+        eprintln!("a small lamp {name}: a pixel strays {quiet} with the draws, {loud} without");
+        assert!(!quieter || quiet * 3.0 < loud, "{name}: {quiet}, {loud}");
     }
 }
 

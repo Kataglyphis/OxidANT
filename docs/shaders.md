@@ -60,6 +60,30 @@ also may not convert between uv and NDC by hand. `render::tonemap`'s `aces_tonem
 nodes and corners lie. It also says whether a triangle's alpha lets the ray through. The tracer here and the C++ engine's
 compute fallback both use it. So the visiting order, the triangle test and the rule for ties exist once.
 
+The triangle test is watertight (Woop, Benthin and Wald, 2013). It moves the corners to where the ray runs along z through
+the origin, then asks on which side of each edge the ray passes. A corner gets the same bits in every triangle that has
+it. `edge_side` always starts from the lower of an edge's two ends, so two neighbours do the same arithmetic and get
+opposite signs. That holds whether or not a compiler fuses `a * b - c * d`, as long as it treats the inlined copies alike.
+A ray right on an edge counts to one side, as if it stood a hair beside it. So a closed surface is met once: never by
+none of its triangles, and not by two, which glass would show as a line.
+
+Other tests measured on llvmpipe, with 200000 rays at the seams of a fine sheet:
+
+| Test | Through the seam | Both triangles | Furthest hit past the outline |
+| --- | --- | --- | --- |
+| Möller-Trumbore, before | 23050 | 70313 | 6.7e-7 |
+| with a tolerance of 1e-5 | 244 | 174586 | 8.2e-7 |
+| with one scaled by the triangle | 0 | 200000 | 1.2e-5 |
+| Woop's, each triangle in its own order | 0 | 14302 | 3.6e-7 |
+| the same, fused | 1254 | 13022 | 3.6e-7 |
+| `intersect_triangle` | 0 | 0 | 3.6e-7 |
+| the same, fused | 0 | 0 | 3.6e-7 |
+
+A whole walk costs what it did: 85 to 91 ms for 300000 rays with each test. The walk works out the ray's part of the test
+once a level (`level_ray`). A box's margin, `TRACE_EXIT_SCALE`, must cover the rounding of the triangle test too, or the walk skips the box of the one
+triangle that catches the ray. Without a margin 24536 of 200000 rays slip through a flat sheet, whose boxes meet in the
+seams. The bound is 9 half ulps, so the margin went from 6 to 16. No ray was found that needed more than 6.
+
 `shaders/common/vertex_pose.slang` is how both renderers pose a vertex. `blend_joints` weighs its four joints'
 matrices. `is_weighted` tells a vertex that no joint holds, which its primitive's own matrix moves. `posed_normal`
 and `posed_tangent` bring its frame along, the handedness included. `shows_front` tells the side of a triangle, by its
