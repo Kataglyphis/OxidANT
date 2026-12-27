@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### 2026-12-27 — Qwen3 loads on DirectML
+
+- `llm.lock` takes release 2 of `qwen3_0_6b-dml`. Release 1 loaded on no graphics card: DirectML has no kernel for its
+  `GatherBlockQuantized` node, so GenAI refused graph capture. Release 2 has none, loads and decodes on an RTX 2080 and an RX 9070 XT,
+  and grows from 310 to 526 MB. The ModelANT pin moves with it, since its contract holds the new expected ids.
+
 ### 2026-12-27 — The same badges as every repository
 
 - The badges follow the hub's one set: the same names in the same order in every repository, and the rest behind
