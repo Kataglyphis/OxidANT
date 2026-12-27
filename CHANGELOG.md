@@ -13,6 +13,10 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### 2026-12-27 — A release page says which file you need
+
+- The page of a release opens with a table of the downloads, as OmniAccelerANT's does.
+
 ### Changed (2026-12-26, quick tests on a pull request, all tests every night)
 
 - A pull request and a push to `develop` leave out the slow tests that `scripts/nightly-tests.txt` names. The nightly run
