@@ -154,6 +154,7 @@ in the same change as the behaviour it describes.
 | [getting-started.md](docs/getting-started.md) | Prerequisites, build, API docs, local containers |
 | [crates.md](docs/crates.md) | Every crate, what each target builds, the consumers, large files |
 | [testing.md](docs/testing.md) | The suites, lints, GPU tests, coverage and mutants |
+| [support-matrix.md](docs/support-matrix.md) | Build-target and capability evidence, rendered from [parity.toml](docs/parity.toml) |
 | [running.md](docs/running.md) | The CLI, the GUIs, the demos and their variables |
 | [observant.md](docs/observant.md) | The ObservANT cat cam service |
 | [text.md](docs/text.md) | Language models and the text contract |
@@ -165,6 +166,8 @@ in the same change as the behaviour it describes.
 
 - A new guide gets a row in the README's *Documentation* table. The row is its card and its place
   in the docs site's sidebar.
+- Regenerate the support matrix with `python3 third_party/ANTfrastructure/linux/scripts/parity_manifest.py --root . --write`;
+  never hand-edit its block. Every cell names a test, an open backlog row or an approved n/a.
 - The README is also the `oxidant` crate's rustdoc front page (`src/lib.rs`): link with absolute GitHub
   URLs and give every code block a language. The guides keep relative links.
 - `agents-drift` holds this file to the tree: § 1 names every crate and `src` module,
