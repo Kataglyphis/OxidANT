@@ -13,7 +13,7 @@ param(
   [switch]$Frames,
   # The larger detector, put beside detector-m.lock, outside resources\ too: packages keep the default model alone.
   [switch]$DetectorM,
-  # Also the -dml rows: Qwen3's ~310 MB DirectML archive is for the per-accelerator run and GPU receipts only.
+  # Also the -dml rows: Qwen3's ~526 MB DirectML archive is for the per-accelerator run and GPU receipts only.
   [switch]$IncludeDirectML
 )
 
