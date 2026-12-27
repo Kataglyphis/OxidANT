@@ -184,6 +184,12 @@ t_assert_grep "${work}/out" '^MODEL=caller-model$'
 t_assert_grep "${work}/out" '^GST=caller-gst$'
 t_assert_grep "${work}/out" '^GTK=1$'
 
+TEST_TIER=quick run_step test 0
+t_case "a pull request's quick run makes no package, so it leaves the package build out and runs the rest"
+t_assert_no_grep "${work}/out" 'package=cuda'
+t_assert_grep "${work}/out" '^CARGO-TEST .* test --locked --workspace --test integration --no-run$'
+t_assert_grep "${work}/out" '^ORT and tract agree$'
+
 CI_CARGO_TEST_RC=41 run_step test 0
 t_case "a probe that records in a release build fails the test step"
 t_assert_grep "${work}/rc" '^41$'
