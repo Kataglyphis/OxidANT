@@ -360,13 +360,17 @@ roughness 0.7 and passed 1 for a dielectric at grazing angles. Neither renderer'
 **Dispatch budget.** A frame's samples are split into chunks so a dispatch traces at most
 `DISPATCH_SEGMENTS` (4 M) path segments over one tile: milliseconds on a desktop GPU, far inside a
 browser's GPU watchdog. Each dispatch binds its tile and samples at a dynamic uniform offset.
-Each kernel compiles the first time its mode draws: SwiftShader, which backs WebGPU in a
-GPU-less Chrome, takes about two minutes for the path-tracing kernel and three seconds for the
-ray-tracing one; lavapipe takes about a second. SwiftShader inlines a whole traversal at every call site, so
+Each kernel compiles the first time its mode draws, in one of two forms, by the scene's materials
+(`KernelNeeds`, asked again after an edit). The full ones draw everything. `cs_ray_trace_solid` leaves
+out what lies behind glass and blended surfaces, `cs_path_trace_plain` also textures and material
+layers; both draw a scene without them to the bit as the full ones (`tests/traced_modes.rs`).
+SwiftShader, which backs WebGPU in a GPU-less Chrome, takes 2 s for the small ray tracer and 13 s for
+the small path tracer. It never finishes the full path tracer, which passes 19 GB on the way: it carries what a hit's
+material reads through the whole path loop. Without a GPU the browser therefore path-traces plain scenes only. lavapipe takes about
+a second for each. SwiftShader inlines a whole traversal at every call site, so
 each kernel keeps one shadow-ray call: `next_event` traces the sun's, the punctual light's, the sky's and
 the fog's shadow rays from one loop, `direct_light` the sun's and every punctual light's (`tests/tracer.rs` counts
-each kernel's call paths to `trace_shadow`, and the path tracer's to `trace_closest`). With a call each, the web demo's path-traced frame did not arrive within
-the browser test's 300 s; with the loop it took 117 s, against 124 before the punctual lights.
+each kernel's call paths to `trace_shadow`, and the path tracer's to `trace_closest`). With a call each, the web demo's path-traced frame did not arrive within the browser test's 300 s.
 
 **Animation and placement.** The renderer moves the traced instances of rigid animated nodes to
 the raster's poses each frame (`set_primitive_transforms`), which restarts the mean. Its deformed

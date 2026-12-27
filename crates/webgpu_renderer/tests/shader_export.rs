@@ -457,7 +457,15 @@ const REQUIRED_ENTRY_POINTS: &[(&str, &[&str])] = &[
         ],
     ),
     ("trace_debug", &["cs_trace_closest", "cs_trace_any"]),
-    ("traced", &["cs_ray_trace", "cs_path_trace"]),
+    (
+        "traced",
+        &[
+            "cs_ray_trace",
+            "cs_ray_trace_solid",
+            "cs_path_trace",
+            "cs_path_trace_plain",
+        ],
+    ),
     ("trace_resolve", &["vs_main", "fs_main", "fs_denoised"]),
     ("denoise_passes", &["cs_join", "cs_filter"]),
     ("occlusion_rays", &["cs_occlusion_rays"]),

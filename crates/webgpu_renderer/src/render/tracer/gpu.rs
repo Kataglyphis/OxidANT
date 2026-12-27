@@ -87,7 +87,26 @@ pub struct TraceGpuScene {
     samplers: [wgpu::Sampler; 2],
     layout: RecordLayout,
     bind_group: wgpu::BindGroup,
+    needs: KernelNeeds,
     pub stats: TraceStats,
+}
+
+/// What the scene's materials ask of the kernels; the smaller ones draw a scene without it.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct KernelNeeds {
+    /// A material shows what lies behind it.
+    pub glass: bool,
+    /// A material has a texture or a layer.
+    pub dressed: bool,
+}
+
+impl KernelNeeds {
+    fn of(scene: &TraceScene) -> Self {
+        Self {
+            glass: scene.materials.iter().any(GpuMaterial::shows_behind),
+            dressed: scene.materials.iter().any(GpuMaterial::is_dressed),
+        }
+    }
 }
 
 impl TraceGpuScene {
@@ -176,6 +195,7 @@ impl TraceGpuScene {
             samplers,
             layout: scene.layout(),
             bind_group,
+            needs: KernelNeeds::of(scene),
             stats: scene.stats.clone(),
         };
         uploaded.write_top_level(gpu, scene);
@@ -225,6 +245,10 @@ impl TraceGpuScene {
         &self.bind_group
     }
 
+    pub(super) fn needs(&self) -> KernelNeeds {
+        self.needs
+    }
+
     /// Rewrites the top level and the instances after [`TraceScene::set_root_transform`]; the layout cannot change.
     pub fn write_instances(&self, gpu: &GpuContext, scene: &TraceScene) {
         debug_assert_eq!(
@@ -246,7 +270,8 @@ impl TraceGpuScene {
     }
 
     /// Rewrites one material's record after [`TraceScene::set_material`].
-    pub(super) fn write_material(&self, gpu: &GpuContext, scene: &TraceScene, material: usize) {
+    pub(super) fn write_material(&mut self, gpu: &GpuContext, scene: &TraceScene, material: usize) {
+        self.needs = KernelNeeds::of(scene);
         let first = u64::from(self.layout.material_base) * 16;
         let size = std::mem::size_of::<GpuMaterial>() as u64;
         gpu.queue.write_buffer(

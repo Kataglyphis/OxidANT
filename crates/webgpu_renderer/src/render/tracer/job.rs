@@ -275,7 +275,7 @@ impl Tracer {
         if self.root != Mat4::IDENTITY {
             scene.set_root_transform(self.root);
         }
-        let uploaded = upload.finish(gpu, &scene);
+        let mut uploaded = upload.finish(gpu, &scene);
         for (&material, factors) in &self.materials {
             if scene.set_material(material, factors) {
                 uploaded.write_material(gpu, &scene, material);
