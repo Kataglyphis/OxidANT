@@ -245,11 +245,7 @@ fn the_traced_kernels_read_the_rust_uniforms_and_workgroups() {
     let resolve = include_str!("../src/shaders/trace_resolve.wgsl");
     assert_eq!(wgsl_layout(resolve, "resolveParams_0"), (vec![0], 16));
     let group = format!("@workgroup_size({KERNEL_GROUP_SIZE}, {KERNEL_GROUP_SIZE}, 1)");
-    assert_eq!(
-        traced.matches(&group).count(),
-        2,
-        "both kernels are {group}"
-    );
+    assert_eq!(traced.matches(&group).count(), 4, "each kernel is {group}");
 }
 
 /// The calls to `callee` that inlining every call in `block` copies, as SwiftShader compiles a kernel.
@@ -287,7 +283,12 @@ fn inlined_calls(module: &naga::Module, block: &naga::Block, callee: &str) -> us
 fn each_traced_kernel_has_one_shadow_ray_call_site() {
     let module =
         naga::front::wgsl::parse_str(include_str!("../src/shaders/traced.wgsl")).expect("parses");
-    for kernel in ["cs_ray_trace", "cs_path_trace"] {
+    for kernel in [
+        "cs_ray_trace",
+        "cs_ray_trace_solid",
+        "cs_path_trace",
+        "cs_path_trace_plain",
+    ] {
         let entry = module
             .entry_points
             .iter()

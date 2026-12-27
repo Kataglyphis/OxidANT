@@ -246,6 +246,20 @@ fn an_edited_roughness_changes_every_part_of_its_material_and_no_other_in_every_
     }
 }
 
+/// Glass made in the editor needs the kernels that look behind it, which an opaque scene does without.
+#[test]
+fn an_edit_to_glass_picks_the_kernels_for_it() {
+    let Some(mut rig) = Rig::head_on(&cards(), SceneEdits::default()) else {
+        return;
+    };
+    let traced = MODES[2];
+    rig.radiance(traced);
+    assert_eq!(rig.renderer.traced_kernel_compiled(traced.0), [true, false]);
+    rig.edit_material(|values| values.layers.transmission = 1.0);
+    rig.radiance(traced);
+    assert_eq!(rig.renderer.traced_kernel_compiled(traced.0), [true; 2]);
+}
+
 /// An edit that stands when the traced scene is built is in it, as one made after it.
 #[test]
 fn a_traced_scene_built_after_an_edit_holds_it() {

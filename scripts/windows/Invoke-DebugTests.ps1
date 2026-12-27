@@ -52,6 +52,8 @@ $entries = foreach ($exe in $executables) {
     kind = 'cargo'
     args = @('--nocapture')
     skip_pattern = '^SKIP: no GPU adapter'
+    # WARP and its shader converter fault now and then; a second crash is this repository's to explain (docs/ci.md).
+    rerun_on_fault = @('d3d10warp.dll', 'dxilconv.dll')
   }
 }
 ConvertTo-Json -InputObject @($entries) -Depth 4 | Set-Content -LiteralPath (Join-Path $hostTestsDir 'tests.json') -Encoding utf8NoBOM

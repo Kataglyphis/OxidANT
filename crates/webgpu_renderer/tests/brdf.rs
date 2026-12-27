@@ -196,13 +196,14 @@ fn the_energy_fit_runs_once_per_shading_point() {
         [
             ("straight_share_0", 1),
             ("trace_path_0", 1),
+            ("trace_path_1", 1),
             ("toward_eye_0", 1)
         ],
         "traced.wgsl: once per ray-traced hit, once per path vertex and once per glass that a shadow ray passes"
     );
     assert_eq!(
         callers(TRACED_WGSL, "toward_eye_0"),
-        [("ray_trace_pixel_0", 1)],
+        [("ray_trace_pixel_0", 1), ("ray_trace_solid_pixel_0", 1)],
         "a hit's sun, lights, ambient and what lies behind its glass share it"
     );
 }
