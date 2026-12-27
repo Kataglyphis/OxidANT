@@ -25,24 +25,41 @@ pub(super) enum Device {
     Dnnl,
     /// The AI cores of a SpacemiT K3.
     Spacemit,
+    /// The NPU of a Snapdragon.
+    Qnn,
 }
 
+/// Qualcomm's plugin exists for these targets only.
+const HAS_QNN: bool = cfg!(all(
+    target_arch = "aarch64",
+    any(target_os = "linux", windows)
+));
+
 /// Every name [`Device::parse`] takes on this target but `auto`, `cpu` first.
-#[cfg(all(target_os = "linux", not(target_arch = "riscv64")))]
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+pub(super) const NAMED: &[&str] = &["cpu", "qnn", "cuda", "migraphx", "xnnpack", "dnnl"];
+#[cfg(all(
+    target_os = "linux",
+    not(any(target_arch = "riscv64", target_arch = "aarch64"))
+))]
 pub(super) const NAMED: &[&str] = &["cpu", "cuda", "migraphx", "xnnpack", "dnnl"];
 #[cfg(all(target_os = "linux", target_arch = "riscv64"))]
 pub(super) const NAMED: &[&str] = &["cpu", "spacemit", "cuda", "migraphx", "xnnpack", "dnnl"];
-#[cfg(windows)]
+#[cfg(all(windows, target_arch = "aarch64"))]
+pub(super) const NAMED: &[&str] = &["cpu", "qnn", "directml", "cuda", "xnnpack", "dnnl"];
+#[cfg(all(windows, not(target_arch = "aarch64")))]
 pub(super) const NAMED: &[&str] = &["cpu", "cuda", "directml", "xnnpack", "dnnl"];
 /// The image's Android ORT carries XNNPACK alone beside the CPU (hub `build-android.sh`).
 #[cfg(target_os = "android")]
 pub(super) const NAMED: &[&str] = &["cpu", "xnnpack"];
 
-/// What `auto` times against the CPU: XNNPACK on Android, untimed (TP-W5.3), DirectML alone on Windows (owner, M2), else CUDA
-/// then MIGraphX.
+/// What `auto` times against the CPU: XNNPACK on Android, untimed (TP-W5.3), DirectML on Windows (owner, M2) with a Snapdragon's
+/// NPU before it, else CUDA then MIGraphX.
 fn auto_devices(windows: bool) -> &'static [Device] {
     if cfg!(target_os = "android") {
         &[Device::Xnnpack]
+    } else if windows && HAS_QNN {
+        &[Device::Qnn, Device::Directml(None)]
     } else if windows {
         &[Device::Directml(None)]
     } else {
@@ -71,6 +88,7 @@ impl Device {
             ("spacemit", None) if cfg!(all(target_os = "linux", target_arch = "riscv64")) => {
                 Ok(Self::Spacemit)
             }
+            ("qnn", None) if HAS_QNN => Ok(Self::Qnn),
             _ => Err(unsupported()),
         }
     }
@@ -116,7 +134,7 @@ impl Device {
         match self {
             Self::Cpu | Self::Auto | Self::Xnnpack | Self::Dnnl => DeviceKind::Cpu,
             Self::Cuda(_) | Self::Migraphx | Self::Directml(_) => DeviceKind::Gpu,
-            Self::Spacemit => DeviceKind::Npu,
+            Self::Spacemit | Self::Qnn => DeviceKind::Npu,
         }
     }
 
@@ -150,6 +168,7 @@ pub(super) fn provider_label(provider: Option<&str>) -> &'static str {
         Some("XnnpackExecutionProvider") => "xnnpack",
         Some("DnnlExecutionProvider") => "dnnl",
         Some("SpacemiTExecutionProvider") => "spacemit",
+        Some("QNNExecutionProvider") => "qnn",
         Some(_) => "other",
     }
 }
@@ -257,6 +276,9 @@ fn providers_for_device(device: Device) -> Result<Vec<Box<dyn crate::ort_ext::Pr
     if device == Device::Spacemit && !cfg!(target_os = "linux") {
         return Err(anyhow!("SpacemiT's AI cores are available only on Linux"));
     }
+    if device == Device::Qnn && !HAS_QNN {
+        return Err(anyhow!("a Snapdragon's NPU is available only on arm64"));
+    }
     // The chain ONNX Runtime builds oneDNN on x86_64 only.
     if device == Device::Dnnl && !cfg!(target_arch = "x86_64") {
         return Err(ProviderUnavailable {
@@ -290,6 +312,12 @@ fn providers_for_device(device: Device) -> Result<Vec<Box<dyn crate::ort_ext::Pr
     if device == Device::Spacemit {
         providers.push(Box::new(crate::ort_plugin::PluginEp::first(
             &crate::ort_plugin::SPACEMIT,
+        )));
+    }
+    #[cfg(any(target_os = "linux", windows))]
+    if device == Device::Qnn {
+        providers.push(Box::new(crate::ort_plugin::PluginEp::first(
+            &crate::ort_plugin::QNN,
         )));
     }
     if device == Device::Xnnpack {
@@ -452,8 +480,59 @@ fn intra_op_pool(provider: Option<&str>, spin: bool, threads: usize) -> (bool, u
     }
 }
 
+/// Which file a session reads, for a provider that keeps a compiled model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Source<'a> {
+    /// The model itself.
+    Model,
+    /// The model, and what the provider makes of it goes to this file.
+    ModelInto(&'a std::path::Path),
+    /// What an earlier load wrote.
+    Compiled(&'a std::path::Path),
+}
+
+/// Loads the compiled model in `kept`, or compiles it anew when there is none or it does not load.
+fn kept_or_compiled<T>(
+    kept: &std::path::Path,
+    mut load: impl FnMut(Source) -> Result<T>,
+) -> Result<T> {
+    if kept.is_file() {
+        match load(Source::Compiled(kept)) {
+            Ok(loaded) => return Ok(loaded),
+            Err(err) => log::warn!("{} is compiled anew: {err:#}", kept.display()),
+        }
+    }
+    info!("the model is compiled for this device once; it takes some seconds");
+    // Renamed when it is whole: a program that ends in between leaves no half model under the name.
+    let part = kept.with_extension(format!("{}.part", std::process::id()));
+    let loaded = load(Source::ModelInto(&part));
+    let moved = loaded.is_ok().then(|| std::fs::rename(&part, kept));
+    if let Some(Err(err)) = moved {
+        log::warn!(
+            "the compiled model is not kept in {}: {err}",
+            kept.display()
+        );
+    }
+    let _ = std::fs::remove_file(&part);
+    loaded
+}
+
 fn create_session(
     path: &std::path::Path,
+    provider: Option<&dyn crate::ort_ext::Provider>,
+    card: Option<i32>,
+    profile: Option<&std::path::Path>,
+) -> Result<Session> {
+    let open = |source: Source| open_session(path, source, provider, card, profile);
+    match provider.and_then(|provider| provider.compiled_model(path)) {
+        Some(kept) => kept_or_compiled(&kept, open),
+        None => open(Source::Model),
+    }
+}
+
+fn open_session(
+    path: &std::path::Path,
+    source: Source,
     provider: Option<&dyn crate::ort_ext::Provider>,
     card: Option<i32>,
     profile: Option<&std::path::Path>,
@@ -482,8 +561,22 @@ fn create_session(
             .with_intra_threads(threads)
             .with_ort_context("Failed to set ORT intra-op threads")?;
     }
+    if let Source::ModelInto(file) = source {
+        for (key, value) in [
+            ("ep.context_enable", "1"),
+            ("ep.context_embed_mode", "1"),
+            ("ep.context_file_path", &file.to_string_lossy()),
+        ] {
+            builder = builder
+                .with_config_entry(key, value)
+                .with_ort_context("Failed to ask ONNX Runtime for the compiled model")?;
+        }
+    }
     builder
-        .commit_from_file(path)
+        .commit_from_file(match source {
+            Source::Compiled(file) => file,
+            Source::Model | Source::ModelInto(_) => path,
+        })
         .with_ort_context("Failed to load ONNX model (ort)")
 }
 
@@ -572,16 +665,20 @@ mod dims_tests {
 #[cfg(test)]
 mod device_tests {
     use super::{
-        auto_devices, intra_op_pool, one_kernel_verdict, parse_directml_device_id, probe,
-        probe_entries, provider_label, providers_for_device, require_provider_available,
-        try_device, Device, NAMED,
+        auto_devices, intra_op_pool, kept_or_compiled, one_kernel_verdict,
+        parse_directml_device_id, probe, probe_entries, provider_label, providers_for_device,
+        require_provider_available, try_device, Device, Source, HAS_QNN, NAMED,
     };
     use crate::person_detection::DeviceKind;
     use crate::provider::ProviderUnavailable;
 
     #[test]
-    fn auto_is_directml_alone_on_windows_and_cuda_then_migraphx_elsewhere() {
-        assert_eq!(auto_devices(true), [Device::Directml(None)]);
+    fn auto_is_directml_on_windows_after_an_npu_and_cuda_then_migraphx_elsewhere() {
+        if HAS_QNN {
+            assert_eq!(auto_devices(true), [Device::Qnn, Device::Directml(None)]);
+        } else if !cfg!(target_os = "android") {
+            assert_eq!(auto_devices(true), [Device::Directml(None)]);
+        }
         if cfg!(target_os = "android") {
             assert_eq!(auto_devices(false), [Device::Xnnpack]);
         } else {
@@ -592,7 +689,9 @@ mod device_tests {
             .iter()
             .map(|p| p.name())
             .collect();
-        let expected: &[&str] = if cfg!(windows) {
+        let expected: &[&str] = if cfg!(windows) && HAS_QNN {
+            &["QNNExecutionProvider", "DmlExecutionProvider"]
+        } else if cfg!(windows) {
             &["DmlExecutionProvider"]
         } else {
             &["CUDAExecutionProvider", "MIGraphX"]
@@ -687,6 +786,8 @@ mod device_tests {
             let cpu = ["cpu", "xnnpack", "dnnl"].contains(name);
             let expected = if cpu {
                 DeviceKind::Cpu
+            } else if ["qnn", "spacemit"].contains(name) {
+                DeviceKind::Npu
             } else {
                 DeviceKind::Gpu
             };
@@ -855,6 +956,59 @@ mod device_tests {
             provider.unwrap_or("SpacemiTExecutionProvider"),
             "SpacemiTExecutionProvider"
         );
+    }
+
+    #[test]
+    fn qnn_is_an_npu_of_arm64_alone_and_never_the_cpu() {
+        assert_eq!(Device::parse("qnn").is_ok(), HAS_QNN);
+        assert_eq!(NAMED.contains(&"qnn"), HAS_QNN);
+        assert!(Device::parse("qnn:1").is_err());
+        assert_eq!(Device::Qnn.kind(), DeviceKind::Npu);
+        assert!(Device::Qnn.is_explicit());
+        assert!(!auto_devices(false).contains(&Device::Qnn));
+        assert_eq!(provider_label(Some("QNNExecutionProvider")), "qnn");
+        let provider = providers_for_device(Device::Qnn).map(|providers| providers[0].name());
+        assert_eq!(provider.is_ok(), HAS_QNN);
+        assert_eq!(
+            provider.unwrap_or("QNNExecutionProvider"),
+            "QNNExecutionProvider"
+        );
+    }
+
+    #[test]
+    fn a_compiled_model_is_kept_whole_and_made_anew_when_it_does_not_load() {
+        let folder = std::env::temp_dir().join(format!("kataglyphis-kept-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let kept = folder.join("model.onnx");
+        let files = || std::fs::read_dir(&folder).unwrap().count();
+        // Reads what it finds, and says "compiled" when it had to write it.
+        let load = |source: Source| match source {
+            Source::Compiled(file) => match std::fs::read_to_string(file)?.as_str() {
+                "good" => Ok("kept"),
+                other => anyhow::bail!("{other} does not load"),
+            },
+            Source::ModelInto(file) => {
+                assert_ne!(file, kept, "half a file must not have the name");
+                std::fs::write(file, "good")?;
+                Ok("compiled")
+            }
+            Source::Model => unreachable!(),
+        };
+        assert_eq!(kept_or_compiled(&kept, load).unwrap(), "compiled");
+        assert_eq!(kept_or_compiled(&kept, load).unwrap(), "kept");
+        std::fs::write(&kept, "damaged").unwrap();
+        assert_eq!(kept_or_compiled(&kept, load).unwrap(), "compiled");
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), "good");
+        std::fs::remove_file(&kept).unwrap();
+        let failed: anyhow::Result<()> = kept_or_compiled(&kept, |source| {
+            if let Source::ModelInto(file) = source {
+                std::fs::write(file, "half")?;
+            }
+            anyhow::bail!("no NPU")
+        });
+        assert_eq!(failed.unwrap_err().to_string(), "no NPU");
+        assert_eq!(files(), 0, "a failed load leaves nothing behind");
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

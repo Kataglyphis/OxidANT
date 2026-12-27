@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 use crate::ort_ext::Provider;
 use crate::ort_plugin_eps::{plugin_library_path, PluginDevice, PluginRegistry, RuntimeBinding};
-pub use crate::ort_plugin_eps::{PluginLibrary, CUDA, MIGRAPHX, SPACEMIT};
+pub use crate::ort_plugin_eps::{PluginLibrary, CUDA, MIGRAPHX, QNN, SPACEMIT};
 use ort::environment::Environment;
 use ort::session::builder::SessionBuilder;
 use ort::AsPointer;
@@ -16,7 +16,7 @@ use ort::AsPointer;
 use crate::provider::ProviderUnavailable;
 
 /// Every plugin a session may ask for by its registration name.
-const PLUGINS: &[&PluginLibrary] = &[&CUDA, &MIGRAPHX, &SPACEMIT];
+const PLUGINS: &[&PluginLibrary] = &[&CUDA, &MIGRAPHX, &SPACEMIT, &QNN];
 
 /// The plugin registered under `name`, if `name` is a plugin's.
 pub fn named(name: &str) -> Option<&'static PluginLibrary> {
@@ -129,6 +129,18 @@ fn compiled_model_dir(cache: &Path, model: &Path) -> std::io::Result<PathBuf> {
     Ok(directory)
 }
 
+/// Full speed at 1 % of a CPU core, measured on a Snapdragon X: "burst" polls with half a core, the default takes 3 times as long.
+const QNN_OPTIONS: &[(&str, &str)] = &[("htp_performance_mode", "sustained_high_performance")];
+
+/// The file below `cache` for `model` as the NPU's `compiler` left it, named by the content of both: another QAIRT compiles anew.
+fn compiled_npu_model(cache: &Path, model: &Path, compiler: &Path) -> std::io::Result<PathBuf> {
+    let content = |file: &Path| std::fs::read(file).map(|b| kataglyphis_core::config::fnv1a(&b));
+    let name = format!("{:016x}-{:016x}.onnx", content(model)?, content(compiler)?);
+    let directory = cache.join("kataglyphis").join("qnn");
+    std::fs::create_dir_all(&directory)?;
+    Ok(directory.join(name))
+}
+
 /// Whether MIGraphX kept a compiled model in `directory`.
 fn holds_compiled_model(directory: &Path) -> bool {
     std::fs::read_dir(directory).is_ok_and(|mut files| {
@@ -158,7 +170,27 @@ impl Provider for PluginEp {
     }
 
     fn register(&self, builder: &mut SessionBuilder) -> ort::Result<()> {
-        self.append(builder, &[])
+        let options = if self.plugin.name == QNN.name {
+            QNN_OPTIONS
+        } else {
+            &[]
+        };
+        self.append(builder, options)
+    }
+
+    fn compiled_model(&self, model: &Path) -> Option<PathBuf> {
+        if self.plugin.name != QNN.name {
+            return None;
+        }
+        let cache = kataglyphis_core::config::user_cache_dir()?;
+        let compiler = module(self.plugin).ok()?.with_file_name(if cfg!(windows) {
+            "QnnHtp.dll"
+        } else {
+            "libQnnHtp.so"
+        });
+        compiled_npu_model(&cache, model, &compiler)
+            .inspect_err(|err| log::warn!("the NPU will not keep the compiled model: {err}"))
+            .ok()
     }
 
     fn register_for(&self, builder: &mut SessionBuilder, model: &Path) -> ort::Result<()> {
@@ -243,11 +275,15 @@ impl RuntimeBinding for OrtBinding {
                     .to_str()
                     .map_err(|err| err.to_string())?
                     .to_owned();
-                // SAFETY: the entry belongs to this environment, which owns its metadata.
-                let number = unsafe { cuda_number(device) };
-                Ok((number, PluginDevice { provider, device }))
+                // SAFETY: the entry belongs to this environment, which owns its metadata and its hardware device.
+                let (number, npu) = unsafe { (cuda_number(device), is_npu(device)) };
+                Ok((number, npu, PluginDevice { provider, device }))
             })
-            .collect::<Result<Vec<_>, String>>()?;
+            .collect::<Result<Vec<_>, String>>()?
+            .into_iter()
+            .filter(|(_, npu, listed)| usable(&listed.provider, *npu))
+            .map(|(number, _, listed)| (number, listed))
+            .collect();
         Ok(in_cuda_order(listed))
     }
 
@@ -298,6 +334,20 @@ unsafe fn cuda_number(device: *const ort::sys::OrtEpDevice) -> Option<u32> {
         return None;
     }
     CStr::from_ptr(value).to_str().ok()?.parse().ok()
+}
+
+/// # Safety
+/// `device` must be a live entry of the environment's device list.
+unsafe fn is_npu(device: *const ort::sys::OrtEpDevice) -> bool {
+    let hardware = (ort::api().EpDevice_Device)(device);
+    !hardware.is_null()
+        && (ort::api().HardwareDevice_Type)(hardware)
+            == ort::sys::OrtHardwareDeviceType::OrtHardwareDeviceType_NPU
+}
+
+/// Qualcomm's plugin lists the graphics unit too, which would then stand for a missing NPU.
+fn usable(provider: &str, npu: bool) -> bool {
+    npu || provider != QNN.name
 }
 
 /// CUDA's plugin lists its cards in the system's order, and `cuda:1` means CUDA's; it numbers every card, without a gap.
@@ -370,6 +420,39 @@ mod tests {
             .map(|d| d.device)
             .collect();
         assert_eq!(order, ["cpu", "first", "second"]);
+    }
+
+    #[test]
+    fn qualcomms_plugin_offers_its_npu_only() {
+        assert!(usable("QNNExecutionProvider", true));
+        assert!(!usable("QNNExecutionProvider", false));
+        assert!(usable("CUDAExecutionProvider", false));
+        assert_eq!(
+            named("QNNExecutionProvider").unwrap().filename,
+            QNN.filename
+        );
+        assert_eq!(PluginEp::first(&CUDA).compiled_model(Path::new("m")), None);
+    }
+
+    #[test]
+    fn a_model_for_the_npu_belongs_to_its_content_and_its_compiler() {
+        let cache = std::env::temp_dir().join(format!("kataglyphis-qnn-{}", std::process::id()));
+        std::fs::create_dir_all(&cache).unwrap();
+        let (model, compiler) = (cache.join("model.onnx"), cache.join("QnnHtp.dll"));
+        std::fs::write(&model, "first").unwrap();
+        std::fs::write(&compiler, "2.52").unwrap();
+        let file = || compiled_npu_model(&cache, &model, &compiler).unwrap();
+        let first = file();
+        assert_eq!(file(), first);
+        assert!(first.parent().unwrap().is_dir());
+        std::fs::write(&compiler, "2.53").unwrap();
+        let newer = file();
+        assert_ne!(newer, first);
+        std::fs::write(&model, "other").unwrap();
+        assert_ne!(file(), newer);
+        std::fs::remove_file(&compiler).unwrap();
+        assert!(compiled_npu_model(&cache, &model, &compiler).is_err());
+        std::fs::remove_dir_all(cache).unwrap();
     }
 
     #[test]

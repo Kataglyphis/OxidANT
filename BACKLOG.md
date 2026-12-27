@@ -219,9 +219,8 @@ device never falls back to the CPU.
       is opt-in, labelled "Hailo (experimental, unverified)" on x64, offered only when a device is found, never chosen
       by `auto`, and a failing device errors instead of falling back. Blocked on the HEF (hub CON315). Done when the
       Pi 5 AI HAT+ 2 (Hailo-10H) matches the CPU's cats on `two_cats.jpg`.
-- [ ] **TP-W11.1: a `qnn` device** (M, ★). Snapdragon X on Windows arm64; the hub's Linux arm64 `:latest` ships the
-      QNN plugin EP too, so one row serves both. Needs a QDQ model (ModelANT). Done when a Snapdragon receipt shows
-      the detector on QNN.
+- [ ] **TP-W11.1: a `qnn` device** (S, ★). In source since 2026-12-27 and measured on a Snapdragon X under Windows. Left:
+      OxidANT's own arm64 packages carry no plugin yet (`Copy-ChainQnnBeside`), and Linux never ran on a Snapdragon.
 - [ ] **TP-W11.3: a `migraphx` device on Windows** (M, ★). `migraphx` parses on Linux only today; register the
       `:winamd64-rocm` plugin module (hub CON314) on Windows for win-x64-amd parity. Done when a receipt on the
       RX 9070 XT under Windows shows the detector on MIGraphX.

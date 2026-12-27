@@ -11,7 +11,7 @@ pub const AUTO: &str = "auto";
 pub enum DeviceKind {
     Cpu,
     Gpu,
-    /// The AI cores of a SpacemiT K3 (`spacemit`).
+    /// The AI cores of a SpacemiT K3 (`spacemit`) or the NPU of a Snapdragon (`qnn`).
     Npu,
 }
 
@@ -102,7 +102,7 @@ pub fn engine_device(device: &str) -> Option<String> {
     device_or_default(device, chosen, cfg!(windows))
 }
 
-/// `auto` is the faster of DirectML and the CPU on Windows, and the CPU elsewhere, unless the environment or the package chose.
+/// `auto` is the fastest of DirectML, a Snapdragon's NPU and the CPU on Windows, and the CPU elsewhere, unless the environment or the package chose.
 fn device_or_default(device: &str, chosen: bool, windows: bool) -> Option<String> {
     let device = device.trim().to_ascii_lowercase();
     match device.as_str() {

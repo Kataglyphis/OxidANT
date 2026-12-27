@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### 2026-12-27 — A `qnn` device: the NPU of a Snapdragon
+
+- `KATAGLYPHIS_ORT_DEVICE=qnn` runs a model on a Snapdragon's NPU, on arm64 Windows and Linux. `auto` times it on Windows. The
+  first load compiles the model and keeps the result in the user's cache folder.
+- Measured on a Snapdragon X with the float32 detector: 22 ms a picture against 165 ms on the CPU and 54 ms on DirectML.
+
 ### 2026-12-27 — The agent answers in its last turn
 
 - A model that kept calling tools used up its turns and gave no answer. The last turn after a tool's answer now offers no
