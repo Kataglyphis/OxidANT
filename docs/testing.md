@@ -32,7 +32,7 @@ The Linux test and coverage steps require GTK under Xvfb. The GTK lifecycle test
 message and checks that the retained bus watch stops the pipeline, then verifies
 session shutdown. `gui-gtk --help` is covered by the CLI integration suite.
 A missing display fails coverage rather than silently leaving the GTK lifecycle out of the
-measurement; the floors: [§ Coverage and mutation testing](#coverage-and-mutation-testing). The coverage job uploads `cobertura.xml`, the build job the `rustdoc-log` step's
+measurement; the floors: [§ Coverage and mutation testing](#coverage-and-mutation-testing). The coverage job uploads `cobertura.xml`. The build job uploads the `rustdoc-log` step's
 `logs/code-quality/rustdoc.txt`, written without colours so its `warning:` lines count, and the
 `test` step's `logs/test-results/cargo-test.xml` as `lane-reports-<suffix>`, which quality-report reads.
 The hub's `cargo_test.sh` (its `cargo-test-junit.py`) writes that JUnit from the step's log, also after a failed run:

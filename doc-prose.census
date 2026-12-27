@@ -15,8 +15,8 @@ crates/webgpu_renderer/docs/renderer-bounds-invariant.md | avg-sentence | 17.1
 crates/webgpu_renderer/docs/renderer-bounds-invariant.md | long-share | 9.2
 crates/webgpu_renderer/docs/renderer-bounds-invariant.md | ids-per-k | 0.0
 crates/webgpu_renderer/docs/renderer-bounds-invariant.md | bold-per-k | 16.2
-crates/webgpu_renderer/docs/tracer.md | avg-sentence | 27.7
-crates/webgpu_renderer/docs/tracer.md | long-share | 27.7
+crates/webgpu_renderer/docs/tracer.md | avg-sentence | 27.4
+crates/webgpu_renderer/docs/tracer.md | long-share | 26.5
 crates/webgpu_renderer/docs/tracer.md | ids-per-k | 0.4
 crates/webgpu_renderer/docs/tracer.md | bold-per-k | 2.4
 crates/webgpu_renderer/docs/webgpu-gltf-rust-plan.md | avg-sentence | 22.6
@@ -27,8 +27,8 @@ crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md | avg-sentence | 18.7
 crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md | long-share | 20.0
 crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md | ids-per-k | 1.0
 crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md | bold-per-k | 7.0
-docs/ci.md | avg-sentence | 20.4
-docs/ci.md | long-share | 15.8
+docs/ci.md | avg-sentence | 20.2
+docs/ci.md | long-share | 15.6
 docs/ci.md | ids-per-k | 0.0
 docs/ci.md | bold-per-k | 8.0
 docs/crates.md | avg-sentence | 16.1
@@ -56,11 +56,11 @@ docs/shaders.md | long-share | 13.1
 docs/shaders.md | ids-per-k | 0.5
 docs/shaders.md | bold-per-k | 0.0
 docs/testing.md | avg-sentence | 21.4
-docs/testing.md | long-share | 17.7
+docs/testing.md | long-share | 17.6
 docs/testing.md | ids-per-k | 0.3
 docs/testing.md | bold-per-k | 2.2
-docs/text.md | avg-sentence | 18.0
-docs/text.md | long-share | 11.7
+docs/text.md | avg-sentence | 17.9
+docs/text.md | long-share | 11.6
 docs/text.md | ids-per-k | 0.3
 docs/text.md | bold-per-k | 1.9
 docs/updates.md | avg-sentence | 14.3

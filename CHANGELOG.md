@@ -22,6 +22,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
   them in 2 s and 13 s, and the full ones not within 5 minutes. The pictures are the same to the bit.
 - A renderer test that crashes inside Microsoft's software renderer runs once more on Windows. A second crash is an error.
 
+### 2026-12-27 — The agent answers in its last turn
+
+- A model that kept calling tools used up its turns and gave no answer. The last turn after a tool's answer now offers no
+  tools. Tried with LFM2.5 8B on a K3 and 26 questions, a stand-in before the model server leaving them out: 7
+  questions without an answer became none, and 15 instead of 11 were right. In 2 of the 7 the model still wrote its call, as text.
+
+### 2026-12-27 — Qwen3 loads on DirectML
+
+- `llm.lock` takes release 2 of `qwen3_0_6b-dml`. Release 1 loaded on no graphics card: DirectML has no kernel for its
+  `GatherBlockQuantized` node, so GenAI refused graph capture. Release 2 has none, loads and decodes on an RTX 2080 and an RX 9070 XT,
+  and grows from 310 to 526 MB. The ModelANT pin moves with it, since its contract holds the new expected ids.
+
 ### 2026-12-27 — The same badges as every repository
 
 - The badges follow the hub's one set: the same names in the same order in every repository, and the rest behind

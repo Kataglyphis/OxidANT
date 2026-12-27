@@ -242,7 +242,8 @@ A reply that calls ends with `FinishReason::ToolCalls`, its calls in `Generation
 machine with a model, a `ToolRegistry` and a `Clock`; natively `run_blocking` does it, and an async host takes
 `Agent::next` and answers it ([The browser](#the-browser)). Read tools run at once, a tool
 that acts waits for `AgentControl::approve` or `deny`, and `cancel` works from any thread. Budgets: steps, completion
-tokens over the run, wall time; a tool past its timeout is a failure the model reads. Events: `piece`, `tool_call`,
+tokens over the run, wall time. The last turn after a tool's answer offers no tools, so a model that keeps calling
+has to answer; a forced `tool_choice` keeps them. A tool past its timeout is a failure the model reads. Events: `piece`, `tool_call`,
 `approval_needed`, `tool_result`, `step`, `done` (`stop`, `length`, `budget`, `cancelled`) and `failed`; the run keeps
 them as its trace. Each generation gets the time left as `GenerationOptions.max_millis`. GenAI, the endpoint and the
 hub's `ort-web-generate.mjs` end there with `length`. Natively a timer also cancels a generation past it. Either way
@@ -336,7 +337,7 @@ hub's `fetch-data-lock.py`, so either fetcher reuses a directory the other unpac
 events per MiB and ends with `done` (the directory) or `failed` (`TextModelFailureKind`), and
 `text_model_cancel()`. One download runs at a time. Other targets list no model and fail as `unsupported`.
 A `-dml` model needs DirectML, so only Windows lists it. `scripts/linux/fetch-models.sh --llm` skips it too.
-On Windows `Get-Models.ps1 -IncludeDirectML` fetches the 310 MB `-dml` archive. The Windows lane fetches it too, since
+On Windows `Get-Models.ps1 -IncludeDirectML` fetches the 526 MB `-dml` archive. The Windows lane fetches it too, since
 the text contract replays that export on the CPU.
 
 ## Tests

@@ -44,7 +44,7 @@ Runner slots are what is scarce, so a PR gets the cheap signal and the heavy wor
   The `docs.yml` PR run builds the guides without rustdoc. `reusable-linux.yml` takes `full: false` for this.
 - Tier 2, `nightly.yml`. It runs only when `develop` moved. It calls the full Linux x64 lane,
   the license mutations, Windows x64, the docs site and its publish, and then `code-quality-report.yml`.
-  The full lane runs every test and adds the rustdoc log, coverage in a job of its own, the release build, the packages, the clean-host check,
+  Coverage is a job of its own. The full lane runs every test and adds the rustdoc log, the release build, the packages, the clean-host check,
   the benchmarks and the Linux Pester run. `Nightly verdict` grades the round.
 - Tier 3, a push to `main`. `release.yml` runs every lane, then tags. `codeql.yml` runs then too,
   and on Sundays.
