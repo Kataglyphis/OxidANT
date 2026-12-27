@@ -44,7 +44,7 @@ Runner slots are what is scarce, so a PR gets the cheap signal and the heavy wor
   The `docs.yml` PR run builds the guides without rustdoc. `reusable-linux.yml` takes `full: false` for this.
 - Tier 2, `nightly.yml`. It runs only when `develop` moved. It calls the full Linux x64 lane,
   the license mutations, Windows x64, the docs site and its publish, and then `code-quality-report.yml`.
-  The full lane runs every test and adds the rustdoc log, coverage, the release build, the packages, the clean-host check,
+  Coverage is a job of its own. The full lane runs every test and adds the rustdoc log, the release build, the packages, the clean-host check,
   the benchmarks and the Linux Pester run. `Nightly verdict` grades the round.
 - Tier 3, a push to `main`. `release.yml` runs every lane, then tags. `codeql.yml` runs then too,
   and on Sundays.
@@ -126,8 +126,8 @@ reproduce a lane, run it by hand in a local container of the image; no local dri
   and `media-check` (`dist/windows-x64/bundle/kataglyphis_cli.exe`). `Invoke-DebugTests.ps1`
   fetches the model first and sets `KATAGLYPHIS_REQUIRE_MODEL=1`, so the real-model tests cannot pass by skipping. They find the chain ORT through
   `$env:ONNX_ROOT\bin`, before any staging.
-  WARP can fault in `dxilconv.dll` with `0xC0000005 STATUS_ACCESS_VIOLATION`. Rerun such a fault once; a
-  second on the same commit is this repo's to explain.
+  Microsoft's software renderer WARP can crash in `d3d10warp.dll` or `dxilconv.dll`. The runner then starts that
+  binary once more, with a warning. A second crash fails the lane, and is this repo's to explain.
 - **arm64** (`windows-arm64-cross.yml`): `Build-Windows.ps1`, in the family image's arm64
   bundle, then `Stage-CrossTests.ps1`, which builds the whole workspace's tests for arm64,
   renderer included, and stages them with their DLL closure, the chain ORT beside the

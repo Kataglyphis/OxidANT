@@ -21,6 +21,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - A session without a named device stays on the CPU. The `ort` crate moves it to an NPU as soon as a plugin for one is
   registered, so `cpu` ran on the NPU after `auto` had looked at it.
 
+### Fixed (2026-12-27, the nightly runs)
+
+- Coverage has a job of its own beside the Linux build. It runs every test a second time, and the two together took
+  longer than the job's 150 minutes.
+- The web demo draws its traced modes again in a browser without a GPU. Scenes without glass have a ray-tracing kernel of
+  their own, and scenes without textures and material layers a path-tracing one: Chrome's software renderer compiles
+  them in 2 s and 13 s, and the full ones not within 5 minutes. The pictures are the same to the bit.
+- A renderer test that crashes inside Microsoft's software renderer runs once more on Windows. A second crash is an error.
+
 ### 2026-12-27 — The agent answers in its last turn
 
 - A model that kept calling tools used up its turns and gave no answer. The last turn after a tool's answer now offers no
