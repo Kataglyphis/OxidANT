@@ -13,12 +13,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### 2026-12-27 — The same badges as every repository
+
+- The badges follow the hub's one set: the same names in the same order in every repository, and the rest behind
+  `All workflows`. A badge turns red only for a run on the default branch.
+
 ### 2026-12-27 — A release page says which file you need
 
 - The page of a release opens with a table of the downloads, as OmniAccelerANT's does.
 
 ### Changed (2026-12-26, quick tests on a pull request, all tests every night)
 
+- The check of a package's built-in device runs with the full tests only, because a pull request makes no package.
 - A pull request and a push to `develop` leave out the slow tests that `scripts/nightly-tests.txt` names. The nightly run
   and a release run every test.
 - A push to `develop` skips its Linux x64 build when the merged pull request was green with exactly the same files.
