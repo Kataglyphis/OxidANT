@@ -8,7 +8,6 @@ use crate::ort_plugin_eps::lacks_cuda_kernel;
 use anyhow::Result;
 use ort::logging::LogLevel;
 use ort::session::builder::SessionBuilder;
-use ort::session::Session;
 use ort::value::Tensor;
 
 use crate::provider::ProviderUnavailable;
@@ -67,11 +66,10 @@ pub(super) fn run_one_kernel(
 ) -> Result<f32, String> {
     let text = |error: ort::Error| error.to_string();
     // The verdict below says it better than ONNX Runtime's red line about a failed node.
-    let builder =
-        Session::builder(crate::ort_runtime::environment().map_err(|e| format!("{e:#}"))?)
-            .map_err(text)?
-            .with_log_level(LogLevel::Fatal)
-            .map_err(|error| error.to_string())?;
+    let builder = crate::ort_runtime::session_builder()
+        .map_err(|e| format!("{e:#}"))?
+        .with_log_level(LogLevel::Fatal)
+        .map_err(|error| error.to_string())?;
     let mut session = prepare(builder)?
         .commit_from_memory(ONE_KERNEL)
         .map_err(text)?;

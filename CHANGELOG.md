@@ -18,6 +18,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `KATAGLYPHIS_ORT_DEVICE=qnn` runs a model on a Snapdragon's NPU, on arm64 Windows and Linux. `auto` times it on Windows. The
   first load compiles the model and keeps the result in the user's cache folder.
 - Measured on a Snapdragon X with the float32 detector: 22 ms a picture against 165 ms on the CPU and 54 ms on DirectML.
+- A session without a named device stays on the CPU. The `ort` crate moves it to an NPU as soon as a plugin for one is
+  registered, so `cpu` ran on the NPU after `auto` had looked at it.
 
 ### 2026-12-27 — The agent answers in its last turn
 

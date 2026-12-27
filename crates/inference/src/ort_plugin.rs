@@ -488,7 +488,7 @@ mod tests {
             .iter()
             .find(|device| device.provider == "CPUExecutionProvider")
             .expect("ONNX Runtime always lists its CPU device");
-        let mut builder = ort::session::Session::builder(binding.environment).unwrap();
+        let mut builder = crate::ort_runtime::session_builder().unwrap();
         binding
             .append_provider(&mut builder, &cpu.device, &[])
             .unwrap();

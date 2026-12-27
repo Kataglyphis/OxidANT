@@ -204,8 +204,7 @@ fn register_provider(
 /// A plugin registered as a detector session gets it, on a builder no session uses: GenAI then appends it by name.
 #[cfg(any(target_os = "linux", windows))]
 pub(crate) fn register_plugin(plugin: &'static crate::ort_plugin::PluginLibrary) -> Result<()> {
-    let mut unused = Session::builder(crate::ort_runtime::environment()?)
-        .with_ort_context("Failed to create ORT SessionBuilder")?;
+    let mut unused = crate::ort_runtime::session_builder()?;
     register_provider(
         &mut unused,
         &crate::ort_plugin::PluginEp::first(plugin),
@@ -538,8 +537,7 @@ fn open_session(
     profile: Option<&std::path::Path>,
 ) -> Result<Session> {
     // A new builder for each provider: a failed append leaves its options behind, and AMD's plugin refuses another provider's.
-    let mut builder = Session::builder(crate::ort_runtime::environment()?)
-        .with_ort_context("Failed to create ORT SessionBuilder")?;
+    let mut builder = crate::ort_runtime::session_builder()?;
     if let Some(prefix) = profile {
         builder = builder
             .with_profiling(prefix)
