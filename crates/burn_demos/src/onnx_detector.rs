@@ -53,10 +53,8 @@ pub fn onnx_detector_demo(
 
 /// The model in a chain-ORT session (DirectML on Windows), with its input and output names printed.
 fn load_session(model_path: &Path) -> anyhow::Result<Session> {
-    let environment = kataglyphis_inference::ort_runtime::environment()?;
     // `commit_from_file` takes `&mut self`; reassign rather than shadow, or DirectML hits `unused_mut`.
-    let mut builder =
-        Session::builder(environment).with_ort_context("Failed to create ORT SessionBuilder")?;
+    let mut builder = kataglyphis_inference::ort_runtime::session_builder()?;
 
     #[cfg(windows)]
     {

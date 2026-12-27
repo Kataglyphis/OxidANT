@@ -52,6 +52,10 @@ pub trait Provider: Send + Sync {
     ) -> ort::Result<()> {
         self.register(builder)
     }
+    /// The file for `model` as this provider compiled it, written there or not; `None` when it keeps none as an ONNX model.
+    fn compiled_model(&self, _model: &std::path::Path) -> Option<std::path::PathBuf> {
+        None
+    }
 }
 
 /// One of `ort`'s built-in providers as a [`Provider`].

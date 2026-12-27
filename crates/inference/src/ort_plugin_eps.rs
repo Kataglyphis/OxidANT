@@ -60,6 +60,18 @@ pub const SPACEMIT: PluginLibrary = PluginLibrary {
     root_subdirectory: "lib",
 };
 
+/// Qualcomm's, on arm64 only. It lists the NPU, the graphics unit and the CPU as devices of one name.
+pub const QNN: PluginLibrary = PluginLibrary {
+    name: "QNNExecutionProvider",
+    root_variable: "ORT_QNN_EP_ROOT",
+    filename: if cfg!(windows) {
+        "onnxruntime_providers_qnn.dll"
+    } else {
+        "libonnxruntime_providers_qnn.so"
+    },
+    root_subdirectory: if cfg!(windows) { "" } else { "lib" },
+};
+
 #[derive(Clone)]
 pub struct PluginDevice<D> {
     pub provider: String,

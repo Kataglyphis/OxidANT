@@ -128,7 +128,7 @@ Optional environment variables:
   downloads what `resources/models/models.lock` names and checks its SHA-256
 - `KATAGLYPHIS_ONNX_BACKEND` – `tract` or `ort` (default: automatic)
 - `KATAGLYPHIS_ORT_DEVICE` – `cpu` | `auto` | `cuda` | `migraphx` (Linux) | `directml` (Windows) |
-  `xnnpack` | `dnnl` | `spacemit` (riscv64 Linux), or a further card as `cuda:1`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
+  `xnnpack` | `dnnl` | `spacemit` (riscv64 Linux) | `qnn` (arm64 Windows and Linux), or a further card as `cuda:1`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
   is missing or cannot load, the load fails with `ProviderUnavailable`, never a CPU session.
   The chain ONNX Runtime builds XNNPACK on every arch and DNNL on x86_64 only, so `dnnl` is
   `ProviderUnavailable` on arm64. A host without oneDNN's library (`libdnnl.so.3`, on Windows `dnnl.dll`
@@ -177,6 +177,10 @@ GPU inference notes:
   `$ORT_SPACEMIT_EP_ROOT/lib`, which the hub's riscv64 image has, or lies beside ONNX Runtime. Its folder also needs
   `libspacemit_core.so.2` and `libspert.so.1`. `auto` never picks it. The plugin brings its own workers. So
   ONNX Runtime's pool has one thread, and `KATAGLYPHIS_ORT_THREADS` has no effect.
+- `qnn` runs a model on the NPU of a Snapdragon, through Qualcomm's plugin. The plugin comes from `$ORT_QNN_EP_ROOT` or lies
+  beside ONNX Runtime. A float32 model needs no change. The first load compiles it. That takes 9 s for the detector on a
+  Snapdragon X. The result stays in the user's cache folder, in `kataglyphis/qnn`. Later loads take 0.25 s. `auto` times the NPU
+  on Windows. On Linux nobody ran it yet.
 - These options select an execution provider; they do not install its libraries.
   The current CPU packages do not include the GPU runtime closure.
 - `auto` takes the fastest device and leaves out one whose registration, session creation

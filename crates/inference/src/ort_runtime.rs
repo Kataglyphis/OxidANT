@@ -5,6 +5,8 @@ use std::sync::OnceLock;
 
 use anyhow::{anyhow, Result};
 
+use crate::ort_ext::OrtResultExt;
+
 pub use kataglyphis_core::ort_dylib::DylibSearch;
 pub use kataglyphis_core::provenance::embeds_marker;
 
@@ -42,9 +44,39 @@ pub fn environment() -> Result<&'static ort::environment::Environment> {
     loaded().map(|(_, environment)| environment)
 }
 
+/// A session builder that stays on the CPU until a provider is appended: the `ort` crate's own takes any NPU whose plugin is registered.
+pub fn session_builder() -> Result<ort::session::builder::SessionBuilder> {
+    use ort::session::builder::AutoDevicePolicy;
+    ort::session::Session::builder(environment()?)
+        .with_ort_context("Failed to create ORT SessionBuilder")?
+        .with_auto_device(AutoDevicePolicy::PreferCPU)
+        .with_ort_context("Failed to keep the ORT session on the CPU")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_session_starts_from_the_builder_that_stays_on_the_cpu() {
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let (mut folders, mut own) = (vec![crates.to_owned()], Vec::new());
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.extension().is_some_and(|kind| kind == "rs")
+                    && std::fs::read_to_string(&path)
+                        .unwrap()
+                        .contains(concat!("Session::", "builder("))
+                {
+                    own.push(path.strip_prefix(crates).unwrap().to_owned());
+                }
+            }
+        }
+        assert_eq!(own, [Path::new("inference/src/ort_runtime.rs")]);
+    }
 
     fn scratch_file(name: &str, bytes: &[u8]) -> PathBuf {
         let path =
