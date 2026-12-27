@@ -8,7 +8,7 @@ use kataglyphis_text::agent::{
 };
 use kataglyphis_text::{
     CancelToken, ChatMessage, FinishReason, GenerationOptions, GenerationResult, TextBackend,
-    TextError, ToolCall, ToolSpec,
+    TextError, ToolCall, ToolChoice, ToolSpec,
 };
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test as test;
@@ -38,6 +38,8 @@ struct FakeModel {
     tokens: usize,
     /// Each turn's `max_millis`, as the loop passed it.
     budgets: Rc<RefCell<Vec<Option<u64>>>>,
+    /// How many tools each turn offered.
+    offered: Rc<RefCell<Vec<usize>>>,
     /// Each turn's `enable_thinking`.
     thinking: Rc<RefCell<Vec<Option<bool>>>>,
     /// Ends a turn at its `max_millis` with `length`, as GenAI and the endpoint do.
@@ -55,6 +57,7 @@ impl TextBackend for FakeModel {
         let turn = self.seen.borrow().len().min(self.turns.len() - 1);
         self.seen.borrow_mut().push(messages.to_vec());
         self.budgets.borrow_mut().push(options.max_millis);
+        self.offered.borrow_mut().push(options.tools.len());
         self.thinking.borrow_mut().push(options.enable_thinking);
         let allowed = options.max_millis.unwrap_or(u64::MAX);
         if self.honors_time && allowed < self.model_millis {
@@ -173,6 +176,7 @@ fn run(turns: Vec<Vec<&'static str>>, options: AgentOptions) -> Run {
             model_millis: 10,
             tokens: 4,
             budgets: Rc::default(),
+            offered: Rc::default(),
             thinking: Rc::default(),
             honors_time: false,
         },
@@ -328,6 +332,33 @@ fn the_step_budget_ends_a_model_that_keeps_calling() {
     assert!(!r.agent.ran_out_of_time(), "steps, not time, ended it");
     r.clock.pass(AgentOptions::default().max_millis);
     assert!(!r.agent.ran_out_of_time(), "judged at the end, not now");
+}
+
+/// LFM2.5 spent all its turns on calls and never answered (2026-12-25); without tools the last turn has only words left.
+#[test]
+fn the_last_turn_offers_no_tools_unless_the_host_forces_a_call() {
+    let offered = |max_steps, tool_choice| {
+        let mut r = run(
+            vec![vec!["look"], vec!["look"], vec!["words"]],
+            AgentOptions {
+                max_steps,
+                generation: GenerationOptions {
+                    tool_choice,
+                    ..GenerationOptions::default()
+                },
+                ..AgentOptions::default()
+            },
+        );
+        assert_eq!(r.go(), Progress::Finished);
+        let turns = r.model.offered.borrow().clone();
+        (turns, r.finish())
+    };
+    let (stop, budget) = (Some(AgentFinish::Stop), Some(AgentFinish::Budget));
+    assert_eq!(offered(3, ToolChoice::Auto), (vec![2, 2, 0], stop));
+    assert_eq!(offered(4, ToolChoice::Auto), (vec![2, 2, 2], stop));
+    // The only turn of a run has no tool's answer yet, so its call still runs.
+    assert_eq!(offered(1, ToolChoice::Auto), (vec![2], budget));
+    assert_eq!(offered(2, ToolChoice::Required), (vec![2, 2], budget));
 }
 
 #[test]

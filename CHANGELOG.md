@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### 2026-12-27 — The agent answers in its last turn
+
+- A model that kept calling tools used up its turns and gave no answer. The last turn after a tool's answer now offers no
+  tools. Tried with LFM2.5 8B on a K3 and 26 questions, a stand-in before the model server leaving them out: 7
+  questions without an answer became none, and 15 instead of 11 were right. In 2 of the 7 the model still wrote its call, as text.
+
 ### 2026-12-27 — Qwen3 loads on DirectML
 
 - `llm.lock` takes release 2 of `qwen3_0_6b-dml`. Release 1 loaded on no graphics card: DirectML has no kernel for its
