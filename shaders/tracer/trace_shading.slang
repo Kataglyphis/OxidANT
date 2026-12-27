@@ -122,8 +122,7 @@ float4 hit_texel<let DRESSED : bool>(TraceSurface s, TraceMaterial m, uint slot)
     return sample_material_slot(s.material, m, slot, s.uvs, s.footprint);
 }
 
-// The hit's material, read like the forward pass over the cone's footprint; the kernels trace unit-length rays.
-// Without DRESSED no material of the scene has a texture or a layer.
+// The hit's material as the forward pass reads it, over the cone's footprint; without DRESSED no material has a texture or a layer.
 TracedSurface shade_hit<let DRESSED : bool>(TraceRay ray, TraceHit hit, RayCone cone)
 {
     TraceSurface s = trace_surface(ray, hit, cone);
@@ -244,8 +243,7 @@ TraceRay trace_ray(TracedSegment segment)
     return ray;
 }
 
-// The tracer's scene for path_integrator.slang: bvh_traverse's rays, the raster's sky, lights and IBL.
-// Without GLASS no material lets a ray on, so the kernels leave out what follows one through it.
+// The tracer's scene for path_integrator.slang: bvh_traverse's rays, the raster's sky, lights and IBL; without GLASS no material lets a ray on.
 struct TracerScene<let GLASS : bool, let DRESSED : bool> : ITracedScene
 {
     [ForceInline]
