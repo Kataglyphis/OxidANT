@@ -38,12 +38,13 @@ CI runs in the family's three tiers
 Runner slots are what is scarce, so a PR gets the cheap signal and the heavy work runs once a night.
 
 - Tier 1, every PR and every push to `develop`. The gates, and one Linux x64 build: the ORT check,
-  the debug build, cargo audit and deny, fmt and clippy, the tests and the three wasm parity checks.
+  the debug build, cargo audit and deny, fmt and clippy, the [quick tests](../third_party/ANTfrastructure/docs/quick-and-full-tests.md) and the three wasm parity checks.
+  `scripts/nightly-tests.txt` names the slow tests that wait for the night.
   It builds with line tables only and no incremental caches, since full debug info filled the runner's disk.
   The `docs.yml` PR run builds the guides without rustdoc. `reusable-linux.yml` takes `full: false` for this.
 - Tier 2, `nightly.yml`. It runs only when `develop` moved. It calls the full Linux x64 lane,
   the license mutations, Windows x64, the docs site and its publish, and then `code-quality-report.yml`.
-  The full lane adds the rustdoc log, coverage, the release build, the packages, the clean-host check,
+  The full lane runs every test and adds the rustdoc log, coverage, the release build, the packages, the clean-host check,
   the benchmarks and the Linux Pester run. `Nightly verdict` grades the round.
 - Tier 3, a push to `main`. `release.yml` runs every lane, then tags. `codeql.yml` runs then too,
   and on Sundays.

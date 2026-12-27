@@ -13,6 +13,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### 2026-12-27 — A release page says which file you need
+
+- The page of a release opens with a table of the downloads, as OmniAccelerANT's does.
+
+### Changed (2026-12-26, quick tests on a pull request, all tests every night)
+
+- A pull request and a push to `develop` leave out the slow tests that `scripts/nightly-tests.txt` names. The nightly run
+  and a release run every test.
+- A push to `develop` skips its Linux x64 build when the merged pull request was green with exactly the same files.
+
 ### Fixed (2026-12-26, `auto` on Android)
 
 - **On Android `auto` takes XNNPACK without timing it.** The runs that compare devices took over two minutes in the

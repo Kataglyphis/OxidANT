@@ -1,0 +1,71 @@
+# The slow tests: over 20 s on the pull request's runner (debug build, llvmpipe, run of 2026-12-26). Without keep, a test
+# waits for the nightly run. third_party/ANTfrastructure/docs/quick-and-full-tests.md
+
+# Slow, but they catch the worst faults, so every pull request runs them.
+keep tract_stays_within_the_budget_on_the_labelled_photos  # 87 s: the detector finds what the photos show
+keep reflections_bring_a_smooth_floor_closer_to_the_path_tracer  # 73 s: the ray tracer and the path tracer agree
+keep a_blend_card_casts_the_opaque_shadow_in_every_mode  # 66 s: one shadow through every mode
+keep deferred_matches_forward_on_layered_surfaces  # 52 s: both raster paths draw the same picture
+keep each_path_and_mode_reports_exactly_the_passes_it_runs_with_every_feature_on  # 32 s: every pass runs, with every feature on
+
+# Only the nightly run, a release and a run by hand.
+a_draw_through_glass_brings_no_light_that_a_bounce_brings  # 125 s
+a_smaller_scenes_mean_has_the_outputs_edges  # 91 s
+culling_counts_the_same_on_both_paths_with_frustum_culling_on_and_off  # 74 s
+a_post_shader_without_its_entry_point_is_refused_and_the_frame_kept  # 67 s
+a_smaller_scenes_mean_keeps_the_textures_detail  # 67 s
+bent_normals_bring_the_diffuse_light_closer_to_the_path_tracer  # 61 s
+app::frame::tests::a_mode_switch_keeps_the_scene_rect_so_the_path_tracers_mean_keeps_growing  # 60 s
+a_traced_shadows_edge_spreads_over_the_suns_disk  # 60 s
+a_grown_mean_passes_nearly_unchanged  # 59 s
+a_lamp_in_or_behind_a_glass_body_sends_what_a_bounce_finds  # 58 s
+a_moved_casters_traced_shadow_leaves_its_place  # 56 s
+drawing_a_small_lamp_quiets_every_surface_and_keeps_its_mean  # 51 s
+a_still_pictures_edges_reach_their_exact_coverage_in_every_mode  # 50 s
+the_sky_table_keeps_the_mean_of_layered_surfaces  # 45 s
+a_layered_white_card_returns_a_uniform_sky_whole  # 45 s
+a_growing_picture_is_never_worse_for_the_filter  # 44 s
+a_young_picture_comes_closer_to_its_grown_mean  # 42 s
+a_mask_cutout_lets_the_sun_through_wherever_rays_find_the_shadow  # 42 s
+a_sloped_receiver_stays_lit_at_every_pcf_radius_and_shadows_still_darken  # 41 s
+an_instanced_scene_draws_as_its_copies_in_every_mode  # 40 s
+the_last_views_help_the_next_one  # 40 s
+a_still_views_traced_shadow_settles  # 39 s
+a_coat_on_black_reflects_its_albedo_along_the_vertex_normal  # 37 s
+tiled_lights_match_the_all_lights_loop  # 37 s
+a_shots_traced_shadow_is_steady_and_keeps_the_screens_samples  # 36 s
+a_shader_reload_rebuilds_the_traced_kernels_or_keeps_them  # 36 s
+forward_and_deferred_show_the_same_picture_for_every_view  # 35 s
+a_lamp_of_any_material_sends_what_a_bounce_finds_on_it  # 35 s
+clear_glass_tints_the_shadow_it_casts  # 34 s
+traced_occlusion_leaves_a_corner_the_light_that_rays_find  # 33 s
+a_moving_cameras_edges_stay_smoother_than_one_frames  # 32 s
+a_shot_is_smooth_and_leaves_the_screens_mean  # 31 s
+a_sliding_cards_edges_stay_smoother_than_one_frames  # 31 s
+a_shader_reload_rebuilds_the_cloud_pipelines_or_keeps_them  # 31 s
+a_film_colours_what_the_surface_mirrors  # 30 s
+a_layered_card_finds_a_lamp_behind_a_pane_once  # 29 s
+the_clouds_are_composited_once  # 29 s
+a_moved_card_leaves_no_trail  # 28 s
+a_higher_index_of_refraction_reflects_more_in_both_traced_modes  # 27 s
+app::preferences::tests::what_the_user_saves_is_the_next_runs_start_until_they_forget_it  # 27 s
+a_shadows_edge_spreads_over_the_suns_disk_in_every_mode  # 26 s
+a_sheen_on_black_reflects_its_colour_by_its_albedo  # 26 s
+the_sunlit_ground_lights_every_finish_as_one_in_the_photo_would  # 26 s
+a_reload_checks_the_wireframes_entry_points  # 26 s
+a_coat_and_a_sheen_add_their_own_lobes_under_the_sun  # 25 s
+a_stretched_highlight_follows_its_rotation  # 25 s
+a_pane_shows_what_lies_behind_it_in_its_colour  # 24 s
+a_low_body_shades_the_floor_behind_its_front_and_a_bar_hardly_does  # 23 s
+a_slanted_face_does_not_hide_its_own_edges  # 23 s
+deferred_matches_forward_on_a_tinted_dielectric  # 23 s
+an_unlit_a_blended_and_a_clear_surface_show_one_surfaces_value  # 22 s
+a_shadow_is_the_full_meshs_whatever_level_the_mesh_is_drawn_at  # 22 s
+a_shader_reload_rebuilds_the_deferred_pipelines_or_keeps_them  # 22 s
+a_coat_dims_the_glow_below_it  # 22 s
+a_mirrored_cube_renders_like_the_original  # 21 s
+the_cloud_shadow_darkens_every_mode_and_an_empty_box_casts_none  # 21 s
+the_sky_table_quiets_a_small_bright_patch_and_keeps_the_mean  # 20 s
+every_pass_reports_a_finite_non_negative_duration  # 20 s
+a_sun_without_a_size_casts_a_hard_edge_in_every_mode  # 20 s
+deferred_shadows_follow_a_new_resolution_and_cascade_count  # 20 s
