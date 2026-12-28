@@ -95,11 +95,13 @@ fn patient() -> Pace {
     }
 }
 
-/// For the tests that wait until a file is given up.
+const GIVEN_UP_AFTER: Duration = Duration::from_secs(3);
+const LONGER: Duration = Duration::from_secs(4);
+
+/// For the tests that wait until a file is given up. Only its parsing: a busy disk may hold up any file.
 fn quick() -> Pace {
     Pace {
-        page_limit: Duration::from_secs(1),
-        network_limit: Duration::from_secs(1),
+        page_limit: GIVEN_UP_AFTER,
         ..patient()
     }
 }
@@ -318,11 +320,11 @@ fn a_slow_file_gets_a_second_try_alone() {
     let lab = Lab::new(quick()).parsed_by(move |name, bytes, done| {
         match name {
             "langsam.txt" if count.fetch_add(1, Ordering::SeqCst) == 0 => {
-                std::thread::sleep(Duration::from_millis(1_400));
+                std::thread::sleep(LONGER);
             }
             // Long, but every page shows that it moves; meanwhile the first try comes to its end.
-            "lang.txt" => (0..12).for_each(|_| {
-                std::thread::sleep(Duration::from_millis(150));
+            "lang.txt" => (0..15).for_each(|_| {
+                std::thread::sleep(GIVEN_UP_AFTER / 10);
                 done();
             }),
             _ => {}
@@ -480,7 +482,10 @@ fn a_share_that_vanishes_leaves_the_rest_waiting_and_the_other_source_goes_on() 
 
 #[test]
 fn bytes_that_stop_coming_leave_the_file_waiting() {
-    let lab = Lab::new(quick());
+    let lab = Lab::new(Pace {
+        network_limit: GIVEN_UP_AFTER,
+        ..patient()
+    });
     lab.write_all(&["a/stockt.txt", "a/gut.txt"]);
     lab.add("a");
     *lab.share.stalls.lock().unwrap() = Some("stockt");
@@ -560,7 +565,7 @@ fn reading_waits_while_an_answer_runs_and_does_not_count_as_hanging() {
     let answer = lab.knowledge.answers.begin();
     std::thread::scope(|scope| {
         let reading = scope.spawn(|| lab.knowledge.read(&control).unwrap());
-        std::thread::sleep(Duration::from_millis(1_500));
+        std::thread::sleep(LONGER);
         assert!(lab.share.opened.lock().unwrap().is_empty());
         drop(answer);
         let report = reading.join().unwrap();
@@ -589,7 +594,7 @@ fn an_answer_in_the_middle_of_a_file_is_no_hanging_either() {
         wait_for(&begun);
         let answer = lab.knowledge.answers.begin();
         asked.store(true, Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(1_800));
+        std::thread::sleep(LONGER);
         drop(answer);
         let report = reading.join().unwrap();
         assert_eq!((report.files, report.errors), (1, 0));

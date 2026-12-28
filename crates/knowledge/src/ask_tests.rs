@@ -226,6 +226,22 @@ fn a_document_fills_two_places_at_most_and_a_copied_page_one() {
 }
 
 #[test]
+fn a_document_found_by_its_name_shows_the_page_that_answers() {
+    let terms = "Allgemeine Bedingungen für das Netz. ".repeat(200);
+    let lab = read(&[(
+        "Stromvertrag.txt",
+        &(terms + "\nDie Laufzeit endet am 31.12.2027."),
+    )]);
+    let found = lab
+        .knowledge
+        .find("Wann endet die Laufzeit vom Stromvertrag?", None)
+        .unwrap();
+    let texts: Vec<_> = found.places.iter().map(|place| &place.text).collect();
+    assert_eq!(texts.len(), 1, "{texts:?}");
+    assert!(texts[0].contains("31.12.2027"), "{texts:?}");
+}
+
+#[test]
 fn a_photo_and_a_scan_are_found_by_their_name() {
     let lab = read(&[("Fotos/Hund am See.jpg", "x"), ("Hund.txt", "Impfpass")]);
     let found = lab

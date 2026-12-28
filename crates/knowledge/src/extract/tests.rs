@@ -109,6 +109,7 @@ fn a_word_table_keeps_its_rows_and_a_tab_stop_is_no_tab() {
         .map(|l| l.split_whitespace().collect())
         .collect();
     assert_eq!(rows, [["Miete", "800"], ["Strom", "90"], ["Summe", "9"]]);
+    assert!(read.ends_with("\nSumme\t9"), "{read:?}");
 }
 
 #[test]
