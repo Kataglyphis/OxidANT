@@ -63,7 +63,7 @@ its open work is here.
 ## P2 — medium
 
 - [ ] **Your own files: what is not read yet** (L, ★★). Scanned pages (`page_todo` lists them), photos, sound and film; files over
-      256 MB; `msg`, `doc`, `ppt`, `odt`, `rtf`, `epub`. A file a cloud drive keeps only as a placeholder is downloaded when it is read: ask first.
+      256 MB; archives, `pst` among them. A file a cloud drive keeps only as a placeholder is downloaded when it is read: ask first.
       Search by meaning would find "der Vertrag endet" for "Vertragsende". Each kind is done when a test file of it answers a question.
 - [ ] **Watch the weekly riscv64 GPU run's 180 minutes** (M, ★★). Four of the last five runs were cut off at the
       old 120. Run 50570110338 (2026-12-20) had only come to `feature_matrix`, the renderer's twelfth test file.

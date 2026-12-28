@@ -1,10 +1,18 @@
 //! Text out of files, page by page. Everything read here is untrusted: a reader may fail, hang or panic, and
 //! [`crate::Knowledge::read`] is built for all three.
 
+mod doc;
+mod epub;
+mod letters;
 mod mail;
+mod odf;
 mod office;
+mod ole;
+mod outlook;
 mod pdf;
 mod plain;
+mod ppt;
+mod rtf;
 mod sheet;
 
 use crate::kinds::{extension, State};
@@ -34,9 +42,18 @@ struct Found {
     pages: Vec<Page>,
     page_count: usize,
     todo: Vec<(u32, String)>,
+    /// The text that came through [`Found::add`].
+    bytes: usize,
 }
 
 impl Found {
+    /// Takes one more page; false once the file has given all the text one file may, so its reader stops there.
+    fn add(&mut self, number: Option<u32>, text: String) -> bool {
+        self.bytes += text.len();
+        self.pages.push(Page { number, text });
+        self.bytes <= MAX_TEXT_BYTES
+    }
+
     fn whole(text: String) -> Self {
         Self {
             pages: vec![Page { number: None, text }],
@@ -47,13 +64,22 @@ impl Found {
 
 /// Reads the file called `name`. `page_done` is called after every page, so a watcher sees that it still moves.
 pub fn extract(name: &str, bytes: Vec<u8>, page_done: &dyn Fn()) -> Reading {
-    let result = match extension(name).as_str() {
+    let result = match format_of(&extension(name), &bytes) {
         "pdf" => pdf::read(bytes, page_done),
         "docx" | "docm" | "dotx" => office::word(&bytes),
         "pptx" | "pptm" | "ppsx" => office::slides(&bytes),
         "xlsx" | "xlsm" => sheet::xlsx(bytes, page_done),
+        "xlsb" => sheet::xlsb(bytes, page_done),
         "xls" | "ods" => sheet::other(bytes, page_done),
+        "odt" => odf::text(&bytes),
+        "odp" => odf::slides(&bytes),
+        "doc" | "dot" => doc::read(bytes),
+        "ppt" | "pps" => ppt::read(bytes, page_done),
+        "rtf" => rtf::read(&bytes),
+        "epub" => epub::read(&bytes, page_done),
         "eml" => mail::read(&bytes),
+        "mbox" => mail::read_all(&bytes, page_done),
+        "msg" => outlook::read(bytes),
         "html" | "htm" => plain::decode(&bytes).map(|text| Found::whole(mail::text_of_html(&text))),
         _ => plain::decode(&bytes).map(Found::whole),
     };
@@ -61,6 +87,18 @@ pub fn extract(name: &str, bytes: Vec<u8>, page_done: &dyn Fn()) -> Reading {
         Ok(found) => reading_of(found),
         Err(Refusal::Locked) => without_text(State::Locked, String::new()),
         Err(Refusal::Broken(why)) => without_text(State::Error, why),
+    }
+}
+
+/// The extension to read a file by: the old names often stand on another format, and Office opens those files too.
+fn format_of<'a>(extension: &'a str, bytes: &[u8]) -> &'a str {
+    let is_zip = bytes.starts_with(b"PK");
+    match extension {
+        "doc" | "dot" if bytes.starts_with(rtf::MARK) => "rtf",
+        "doc" | "dot" if is_zip => "docx",
+        "ppt" | "pps" if is_zip => "pptx",
+        "rtf" if office::is_locked(bytes) => "doc",
+        _ => extension,
     }
 }
 
@@ -104,7 +142,10 @@ fn reading_of(found: Found) -> Reading {
     };
     Reading {
         state,
-        detail: if cut { "cut".into() } else { String::new() },
+        detail: match cut || found.bytes > MAX_TEXT_BYTES {
+            true => "cut".into(),
+            false => String::new(),
+        },
         pages,
         page_count: found.page_count,
         todo: found.todo,
@@ -152,5 +193,9 @@ fn clean(text: &str) -> String {
     out
 }
 
+#[cfg(test)]
+mod ole_tests;
+#[cfg(test)]
+mod open_tests;
 #[cfg(test)]
 mod tests;

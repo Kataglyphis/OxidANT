@@ -6,10 +6,13 @@ license.workspace = true
 
 [dependencies]
 calamine = "0.41"
+cfb = "0.17"
+codepage = "0.1"
 encoding_rs = "0.8"
 mail-parser = "1.1"
 # legacy-crypto: letters that only forbid copying are encrypted too, up to PDF 1.7 with MD5 keys.
 pdf_oxide = { version = "0.3.82", default-features = false, features = ["legacy-crypto"] }
+percent-encoding = "2"
 quick-xml = "0.42"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # The stop token, so an app stops a walk, a reading and an answer the same way.

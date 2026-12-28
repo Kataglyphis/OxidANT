@@ -21,6 +21,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
   endpoint's refusal of a prompt past its context is now `ContextLengthExceeded` instead of `EndpointStatus(400)`.
 - The workspace needs Rust 1.98, because `mail-parser` does.
 
+### 2026-12-28 — More kinds of your own files are read
+
+- `knowledge` reads `doc`, `dot`, `ppt`, `pps`, `rtf`, `odt`, `odp`, `xlsb`, `msg`, `mbox` and `epub`. An index that holds such
+  files as `unsupported` takes them in at the next `look` and `read`. Checked against 924 public files of other programs
+  beside Apache Tika's text.
+- `may_open` refuses every format that can carry macros under its usual name; `doc`, `xls` and `ods` passed before.
+- A workbook in which a million cells share one long text no longer fills the memory, and the text of an `eml` names who
+  got a copy.
+
 ### Fixed (2026-12-28)
 
 - A stream of GenAI or of the browser's engine no longer shows the thinking as answer text where the chat template opens

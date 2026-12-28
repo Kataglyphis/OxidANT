@@ -38,6 +38,7 @@ named! {
         Office = "office",
         Text = "text",
         Mail = "mail",
+        Book = "book",
         /// Tables and logs as plain text: read, but never among the papers.
         Data = "data",
         Photo = "photo",
@@ -75,7 +76,7 @@ impl Kind {
     pub fn is_document(self) -> bool {
         matches!(
             self,
-            Self::Pdf | Self::Office | Self::Text | Self::Mail | Self::Data
+            Self::Pdf | Self::Office | Self::Text | Self::Mail | Self::Book | Self::Data
         )
     }
 }
@@ -92,14 +93,13 @@ pub fn extension(name: &str) -> String {
 pub fn kind_of(name: &str) -> (Kind, bool) {
     match extension(name).as_str() {
         "pdf" => (Kind::Pdf, true),
-        "docx" | "docm" | "dotx" | "xlsx" | "xlsm" | "xls" | "ods" | "pptx" | "pptm" | "ppsx" => {
-            (Kind::Office, true)
-        }
-        "doc" | "dot" | "ppt" | "pps" | "xlsb" | "odt" | "odp" | "rtf" => (Kind::Office, false),
+        "docx" | "docm" | "dotx" | "xlsx" | "xlsm" | "xls" | "ods" | "pptx" | "pptm" | "ppsx"
+        | "doc" | "dot" | "ppt" | "pps" | "xlsb" | "odt" | "odp" | "rtf" => (Kind::Office, true),
+        "epub" => (Kind::Book, true),
         "txt" | "md" | "rst" | "tex" | "html" | "htm" => (Kind::Text, true),
         "csv" | "tsv" | "log" | "json" | "xml" => (Kind::Data, true),
-        "eml" => (Kind::Mail, true),
-        "msg" | "mbox" | "pst" => (Kind::Mail, false),
+        "eml" | "msg" | "mbox" => (Kind::Mail, true),
+        "pst" => (Kind::Mail, false),
         "jpg" | "jpeg" | "png" | "heic" | "heif" | "tif" | "tiff" | "gif" | "bmp" | "webp"
         | "dng" | "cr2" | "cr3" | "nef" | "arw" | "orf" | "rw2" | "raf" => (Kind::Photo, false),
         "mp3" | "m4a" | "wav" | "flac" | "ogg" | "opus" | "aac" | "wma" | "aif" | "aiff" => {
@@ -122,14 +122,20 @@ pub fn state_before_reading(name: &str, size: u64, max_file_bytes: u64) -> State
     }
 }
 
-/// Whether the app may hand the file to its program: nothing that runs code, no web page and no macros.
+/// Formats that can carry macros or scripts, in every file of that name: only the newer ones of Microsoft have a name of
+/// their own for them. Word runs those of an old document called `.rtf` too.
+const CAN_CARRY_CODE: [&str; 19] = [
+    "html", "htm", "xml", "docm", "xlsm", "xlsb", "pptm", "doc", "dot", "xls", "ppt", "pps", "rtf",
+    "odt", "ods", "odp", "epub", "msg", "pst",
+];
+
+/// Whether the app may hand the file to its program: nothing that runs code, and nothing that can carry some.
 pub fn may_open(name: &str) -> bool {
-    let (kind, _) = kind_of(name);
-    kind != Kind::Other
-        && !matches!(
-            extension(name).as_str(),
-            "html" | "htm" | "xml" | "docm" | "xlsm" | "xlsb" | "pptm" | "pst" | "mbox"
-        )
+    let extension = extension(name);
+    // A box of mails has no program of its own.
+    kind_of(name).0 != Kind::Other
+        && extension != "mbox"
+        && !CAN_CARRY_CODE.contains(&extension.as_str())
 }
 
 /// Recycle bins, snapshots and thumbnails repeat or resurrect files; the rest is a system's or a tool's own.
@@ -176,7 +182,9 @@ mod tests {
         for (name, kind, state) in [
             ("Vertrag.PDF", Kind::Pdf, State::Waiting),
             ("a.b.docx", Kind::Office, State::Waiting),
-            ("alt.doc", Kind::Office, State::Unsupported),
+            ("alt.doc", Kind::Office, State::Waiting),
+            ("buch.epub", Kind::Book, State::Waiting),
+            ("post.pst", Kind::Mail, State::Unsupported),
             ("umsatz.csv", Kind::Data, State::Waiting),
             ("post.eml", Kind::Mail, State::Waiting),
             ("bild.HEIC", Kind::Photo, State::Later),
@@ -224,6 +232,13 @@ mod tests {
     #[test]
     fn nothing_that_runs_code_may_be_opened() {
         for name in ["a.exe", "a.lnk", "a.html", "a.docm", "a.bat", "a.svg", "a"] {
+            assert!(!may_open(name), "{name}");
+        }
+        // Old and free formats have no name of their own for a file with macros.
+        for name in [
+            "a.doc", "a.DOT", "a.xls", "a.ppt", "a.pps", "a.xlsb", "a.rtf", "a.odt", "a.ods",
+            "a.odp", "a.epub", "a.msg", "a.mbox",
+        ] {
             assert!(!may_open(name), "{name}");
         }
         for name in ["a.pdf", "a.docx", "a.jpg", "a.mp4", "a.txt"] {

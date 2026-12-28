@@ -5910,10 +5910,13 @@ name = "kataglyphis_knowledge"
 version = "3.0.0"
 dependencies = [
  "calamine",
+ "cfb",
+ "codepage",
  "encoding_rs",
  "kataglyphis_text",
  "mail-parser",
  "pdf_oxide",
+ "percent-encoding",
  "quick-xml 0.42.0",
  "regex",
  "rusqlite",

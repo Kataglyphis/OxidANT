@@ -10,6 +10,8 @@ use zip::ZipArchive;
 use super::{plain, Found, Refusal, MAX_PART_BYTES};
 use crate::store::Page;
 
+/// All parts of one archive together: parts may lie over each other, so a small file can hold thousands of large ones.
+const MAX_UNPACKED_BYTES: u64 = 1 << 30;
 /// The old container; an office file with a password is wrapped in one.
 const OLE_MARK: [u8; 8] = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 
@@ -17,34 +19,56 @@ pub fn is_locked(bytes: &[u8]) -> bool {
     bytes.starts_with(&OLE_MARK)
 }
 
-type Parts<'a> = ZipArchive<Cursor<&'a [u8]>>;
+pub struct Parts<'a> {
+    archive: ZipArchive<Cursor<&'a [u8]>>,
+    /// What may still be unpacked.
+    pub left: u64,
+}
 
-fn open(bytes: &[u8]) -> Result<Parts<'_>, Refusal> {
+impl Parts<'_> {
+    pub fn names(&self) -> Result<Vec<String>, Refusal> {
+        let names = self.archive.file_names();
+        names
+            .map(|name| name.map(String::from).map_err(Refusal::broken))
+            .collect()
+    }
+}
+
+pub fn open(bytes: &[u8]) -> Result<Parts<'_>, Refusal> {
     if is_locked(bytes) {
         return Err(Refusal::Locked);
     }
-    ZipArchive::new(Cursor::new(bytes)).map_err(Refusal::broken)
+    Ok(Parts {
+        archive: ZipArchive::new(Cursor::new(bytes)).map_err(Refusal::broken)?,
+        left: MAX_UNPACKED_BYTES,
+    })
 }
 
 /// One part as text, `None` when the archive has none of that name.
-fn part(parts: &mut Parts<'_>, name: &str) -> Result<Option<String>, Refusal> {
-    let Some(index) = parts.index_for_name(name) else {
+pub fn part(parts: &mut Parts<'_>, name: &str) -> Result<Option<String>, Refusal> {
+    raw(parts, name)?.map(|raw| plain::decode(&raw)).transpose()
+}
+
+pub fn raw(parts: &mut Parts<'_>, name: &str) -> Result<Option<Vec<u8>>, Refusal> {
+    let Some(index) = parts.archive.index_for_name(name) else {
         return Ok(None);
     };
-    let mut raw = Vec::new();
+    let (mut raw, limit) = (Vec::new(), MAX_PART_BYTES.min(parts.left));
     // The size an archive states can lie, so the reading itself is bounded.
     parts
+        .archive
         .by_index(index)
         .map_err(Refusal::broken)?
-        .take(MAX_PART_BYTES + 1)
+        .take(limit + 1)
         .read_to_end(&mut raw)
         .map_err(Refusal::broken)?;
-    if raw.len() as u64 > MAX_PART_BYTES {
+    if raw.len() as u64 > limit {
         return Err(Refusal::broken(format!(
-            "{name} unpacks to more than {MAX_PART_BYTES} bytes"
+            "{name} unpacks to more than {limit} bytes"
         )));
     }
-    plain::decode(&raw).map(Some)
+    parts.left -= raw.len() as u64;
+    Ok(Some(raw))
 }
 
 /// The text of one part: runs joined, a paragraph or a table row per line, cells apart by a tab.
@@ -53,9 +77,10 @@ fn text_of(xml: &str) -> Result<String, Refusal> {
     let mut out = String::new();
     let (mut in_text, mut runs, mut cells, mut skipped) = (false, 0_u32, 0_u32, 0_u32);
     loop {
-        match reader.read_event().map_err(Refusal::broken)? {
+        let event = reader.read_event().map_err(Refusal::broken)?;
+        match &event {
             Event::Eof => return Ok(out),
-            Event::Start(e) if skipped > 0 || is_repeat(&e) => skipped += 1,
+            Event::Start(e) if skipped > 0 || is_repeat(e) => skipped += 1,
             Event::End(_) if skipped > 0 => skipped -= 1,
             _ if skipped > 0 => {}
             Event::Start(e) => match e.local_name().as_ref() {
@@ -83,20 +108,28 @@ fn text_of(xml: &str) -> Result<String, Refusal> {
                 "tr" => out.push('\n'),
                 _ => {}
             },
-            Event::Text(e) if in_text => out.push_str(&e.xml_content(XmlVersion::Implicit1_0)),
-            Event::CData(e) if in_text => out.push_str(&e.xml_content(XmlVersion::Implicit1_0)),
-            // The reader hands `&amp;` and `&#228;` over by themselves; dropping them would cut words.
-            Event::GeneralRef(e) if in_text => match e.resolve_char_ref() {
-                Ok(Some(c)) => out.push(c),
-                _ => out.push_str(
-                    quick_xml::escape::resolve_predefined_entity(
-                        &e.xml_content(XmlVersion::Implicit1_0),
-                    )
-                    .unwrap_or(""),
-                ),
-            },
+            event if in_text => add_letters(&mut out, event),
             _ => {}
         }
+    }
+}
+
+/// Adds the letters an event stands for, if it stands for any.
+pub fn add_letters(out: &mut String, event: &Event<'_>) {
+    match event {
+        Event::Text(e) => out.push_str(&e.xml_content(XmlVersion::Implicit1_0)),
+        Event::CData(e) => out.push_str(&e.xml_content(XmlVersion::Implicit1_0)),
+        // The reader hands `&amp;` and `&#228;` over by themselves; dropping them would cut words.
+        Event::GeneralRef(e) => match e.resolve_char_ref() {
+            Ok(Some(c)) => out.push(c),
+            _ => out.push_str(
+                quick_xml::escape::resolve_predefined_entity(
+                    &e.xml_content(XmlVersion::Implicit1_0),
+                )
+                .unwrap_or(""),
+            ),
+        },
+        _ => {}
     }
 }
 
@@ -122,6 +155,7 @@ pub fn word(bytes: &[u8]) -> Result<Found, Refusal> {
         .ok_or_else(|| Refusal::broken("no word/document.xml"))?;
     let mut texts = vec![text_of(&body)?];
     let mut others: Vec<String> = parts
+        .archive
         .file_names()
         .filter_map(|name| Some(name.ok()?.into_owned()))
         .filter(|name| is_side_text(name))
@@ -150,8 +184,8 @@ fn relations(parts: &mut Parts<'_>, of: &str) -> Result<HashMap<String, String>,
     Ok(found)
 }
 
-fn resolve(folder: &str, target: &str) -> String {
-    let mut path: Vec<&str> = match target.starts_with('/') {
+pub fn resolve(folder: &str, target: &str) -> String {
+    let mut path: Vec<&str> = match target.starts_with('/') || folder.is_empty() {
         true => Vec::new(),
         false => folder.split('/').collect(),
     };
@@ -168,7 +202,11 @@ fn resolve(folder: &str, target: &str) -> String {
     path.join("/")
 }
 
-fn for_each(xml: &str, name: &str, mut seen: impl FnMut(&BytesStart<'_>)) -> Result<(), Refusal> {
+pub fn for_each(
+    xml: &str,
+    name: &str,
+    mut seen: impl FnMut(&BytesStart<'_>),
+) -> Result<(), Refusal> {
     let mut reader = Reader::from_str(xml);
     loop {
         match reader.read_event().map_err(Refusal::broken)? {
@@ -180,7 +218,7 @@ fn for_each(xml: &str, name: &str, mut seen: impl FnMut(&BytesStart<'_>)) -> Res
 }
 
 /// An attribute by its full name.
-fn value(e: &BytesStart<'_>, name: &str) -> Option<String> {
+pub fn value(e: &BytesStart<'_>, name: &str) -> Option<String> {
     e.attributes()
         .flatten()
         .find(|a| a.key.as_ref() == name)
