@@ -14,7 +14,6 @@ quick-xml = "0.42"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 # The stop token, so an app stops a walk, a reading and an answer the same way.
 kataglyphis_text = { path = "../text" }
-log = { workspace = true }
 regex = "1"
 # SQLite is compiled in: a system library may lack FTS5 or its secure-delete.
 rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }

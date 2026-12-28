@@ -47,12 +47,24 @@ its open work is here.
       arm64 CPU (`docs/running.md`), not with 2, 4 or 6 threads, nor on a Raspberry Pi 5 or a graphics card, and 50 photos are few. Next: time it on the Pi and
       on the RX 9070 XT, and look at a day of its visits beside N's. Done when `docs/running.md` says where M keeps
       ObservANT's 500 ms a picture.
+- [ ] **Your own files: read a real NAS and answer 20 real questions** (M, ★★★). `crates/knowledge` passes its tests on
+      made-up files; no large real folder was read yet, and the reading speed on a Snapdragon is not measured. Next: `knowledge
+      read` there, then the owner's 20 questions with a known file. Done when 16 of the first 18 have the right file among the
+      five places; the constants in `src/query.rs` and `src/store.rs` move until then.
+- [ ] **Your own files in the app** (L, ★★★). After the row above: `src/api/knowledge.rs`, a folder picker in ANThology and a
+      page in OmniAccelerANT that adds a folder, shows the progress and answers with sources. Done when the installed app reads
+      a folder and answers on Windows arm64, Windows x64 and Linux.
+- [ ] **Your own files for the family** (L, ★★★). A server over the same index with one login, for the home network and the VPN
+      ([docs/knowledge.md](docs/knowledge.md)). Done when a browser on another computer gets an answer after a login, and none without.
 - [ ] **The visit scenarios are synthesised** (S, ★★). `crates/observant/tests/scenarios` replays five,
       written from the hand observations in `docs/observant.md`. The owner replaces each with a
       `--record-scenario` run from the Pi.
 
 ## P2 — medium
 
+- [ ] **Your own files: what is not read yet** (L, ★★). Scanned pages (`page_todo` lists them), photos, sound and film; files over
+      256 MB; `msg`, `doc`, `ppt`, `odt`, `rtf`, `epub`. A file a cloud drive keeps only as a placeholder is downloaded when it is read: ask first.
+      Search by meaning would find "der Vertrag endet" for "Vertragsende". Each kind is done when a test file of it answers a question.
 - [ ] **Watch the weekly riscv64 GPU run's 180 minutes** (M, ★★). Four of the last five runs were cut off at the
       old 120. Run 50570110338 (2026-12-20) had only come to `feature_matrix`, the renderer's twelfth test file.
       Done when a scheduled run is green; if one hits the limit again, shards split the suites, as

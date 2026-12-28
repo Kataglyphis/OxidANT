@@ -68,7 +68,7 @@ fn pdf(pages: &[&str]) -> Vec<u8> {
     let start = out.len();
     write!(out, "xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).unwrap();
     for place in places {
-        write!(out, "{place:010} 00000 n \n").unwrap();
+        writeln!(out, "{place:010} 00000 n ").unwrap();
     }
     let size = objects.len() + 1;
     write!(
@@ -339,6 +339,8 @@ fn a_soft_hyphen_and_a_ligature_do_not_cut_a_word() {
         clean("Vertrags\u{ad}ende o\u{fb03}ziell"),
         "Vertragsende offiziell"
     );
+    let ligatures = "\u{fb00} \u{fb01} \u{fb02} \u{fb03} \u{fb04} \u{fb05} \u{fb06}";
+    assert_eq!(clean(ligatures), "ff fi fl ffi ffl st st");
     assert_eq!(
         clean("  a     b \r\n\r\n\r\n\r\n c\t\td\u{1}e  "),
         "a  b\n\n c\t\td e"

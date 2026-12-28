@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### 2026-12-28 — Questions about your own files
+
+- `crates/knowledge` reads the folders a user names into an index on this computer, and a model on this computer answers
+  from the passages that fit, with their numbers ([docs/knowledge.md](docs/knowledge.md)). The program is `knowledge`.
+- `Endpoint` has `local_only` (no proxy, no redirect) and `passes_on_to` (names the host of an Ollama cloud model). An
+  endpoint's refusal of a prompt past its context is now `ContextLengthExceeded` instead of `EndpointStatus(400)`.
+- The workspace needs Rust 1.98, because `mail-parser` does.
+
 ### 2026-12-27 — A `qnn` device: the NPU of a Snapdragon
 
 - `KATAGLYPHIS_ORT_DEVICE=qnn` runs a model on a Snapdragon's NPU, on arm64 Windows and Linux. `auto` times it on Windows. The

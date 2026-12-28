@@ -5912,7 +5912,6 @@ dependencies = [
  "calamine",
  "encoding_rs",
  "kataglyphis_text",
- "log",
  "mail-parser",
  "pdf_oxide",
  "quick-xml 0.42.0",
@@ -5923,6 +5922,25 @@ dependencies = [
  "tempfile",
  "unicode-normalization",
  "zip",
+]
+
+[[package]]
+name = "kataglyphis_knowledge_cli"
+version = "3.0.0"
+dependencies = [
+ "anyhow",
+ "assert_cmd",
+ "clap",
+ "env_logger",
+ "kataglyphis_knowledge",
+ "kataglyphis_text",
+ "log",
+ "predicates",
+ "serde_json",
+ "sysinfo 0.40.5",
+ "tempfile",
+ "tokio",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

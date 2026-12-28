@@ -315,6 +315,12 @@ mod tests {
     }
 
     #[test]
+    fn a_table_of_numbers_takes_more_tokens_than_prose_of_its_length() {
+        assert_eq!(estimate_tokens("Vertragsende"), 5);
+        assert_eq!(estimate_tokens("31.12.2027 7"), 12);
+    }
+
+    #[test]
     fn a_day_is_written_as_the_calendar_has_it() {
         for (seconds, date) in [
             (0, "1970-01-01"),

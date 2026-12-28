@@ -84,14 +84,23 @@ struct Lab {
     dir: TempDir,
 }
 
-/// Limits short enough for a test and long enough for a busy build machine.
-fn quick() -> Pace {
+/// Limits no busy build machine reaches, for the tests in which nothing hangs.
+fn patient() -> Pace {
     Pace {
         workers: 1,
-        page_limit: Duration::from_millis(400),
-        network_limit: Duration::from_millis(400),
+        page_limit: Duration::from_secs(60),
+        network_limit: Duration::from_secs(60),
         stuck_limit: 3,
         settle_time: Duration::ZERO,
+    }
+}
+
+/// For the tests that wait until a file is given up.
+fn quick() -> Pace {
+    Pace {
+        page_limit: Duration::from_secs(1),
+        network_limit: Duration::from_secs(1),
+        ..patient()
     }
 }
 
@@ -190,7 +199,7 @@ impl Drop for Lab {
 
 #[test]
 fn nothing_is_read_before_it_is_approved() {
-    let lab = Lab::new(quick());
+    let lab = Lab::new(patient());
     lab.write_all(&["a/x.txt"]);
     let id = lab.add_as(NewSource {
         root: lab.dir.path().join("a").to_str().unwrap().into(),
@@ -210,7 +219,7 @@ fn nothing_is_read_before_it_is_approved() {
 
 #[test]
 fn papers_of_every_source_come_before_books_and_mass_folders() {
-    let lab = Lab::new(quick());
+    let lab = Lab::new(patient());
     lab.write_all(&["a/massen/m1.txt", "a/alt.txt", "b/neu.txt", "b/uralt.txt"]);
     lab.write("a/bild.jpg", "kein Text");
     lab.write("b/buch.txt", &"x ".repeat(3 << 20));
@@ -238,7 +247,7 @@ fn papers_of_every_source_come_before_books_and_mass_folders() {
 fn one_content_is_parsed_once() {
     let parsed = Arc::new(AtomicUsize::new(0));
     let count = parsed.clone();
-    let lab = Lab::new(quick()).parsed_by(move |name, bytes, done| {
+    let lab = Lab::new(patient()).parsed_by(move |name, bytes, done| {
         count.fetch_add(1, Ordering::SeqCst);
         extract(name, bytes, done)
     });
@@ -254,7 +263,7 @@ fn one_content_is_parsed_once() {
 
 #[test]
 fn a_panicking_reader_becomes_an_error_and_the_next_file_is_read() {
-    let lab = Lab::new(quick()).parsed_by(|name, bytes, done| {
+    let lab = Lab::new(patient()).parsed_by(|name, bytes, done| {
         assert!(!name.contains("boese"), "a parser fell over");
         extract(name, bytes, done)
     });
@@ -309,11 +318,11 @@ fn a_slow_file_gets_a_second_try_alone() {
     let lab = Lab::new(quick()).parsed_by(move |name, bytes, done| {
         match name {
             "langsam.txt" if count.fetch_add(1, Ordering::SeqCst) == 0 => {
-                std::thread::sleep(Duration::from_millis(700));
+                std::thread::sleep(Duration::from_millis(1_400));
             }
             // Long, but every page shows that it moves; meanwhile the first try comes to its end.
             "lang.txt" => (0..12).for_each(|_| {
-                std::thread::sleep(Duration::from_millis(100));
+                std::thread::sleep(Duration::from_millis(150));
                 done();
             }),
             _ => {}
@@ -359,7 +368,7 @@ fn a_file_being_read_is_named_until_its_text_is_safe() {
     let note = seen.clone();
     let path = Arc::new(Mutex::new(PathBuf::new()));
     let marks = path.clone();
-    let lab = Lab::new(quick()).parsed_by(move |name, bytes, done| {
+    let lab = Lab::new(patient()).parsed_by(move |name, bytes, done| {
         *note.lock().unwrap() = fs::read_to_string(&*marks.lock().unwrap()).unwrap();
         extract(name, bytes, done)
     });
@@ -373,7 +382,7 @@ fn a_file_being_read_is_named_until_its_text_is_safe() {
 
 #[test]
 fn a_file_that_kills_the_program_is_given_up_and_its_neighbours_are_not() {
-    let lab = Lab::new(quick());
+    let lab = Lab::new(patient());
     lab.write_all(&["a/killer.txt", "a/nachbar.txt"]);
     let id = lab.add("a");
     let crash = |names: &[&str]| {
@@ -408,7 +417,7 @@ fn a_file_that_kills_the_program_is_given_up_and_its_neighbours_are_not() {
 fn stopping_keeps_what_was_read_and_marks_nothing() {
     let control = Arc::new(Control::default());
     let stop = control.clone();
-    let lab = Lab::new(quick()).parsed_by(move |name, bytes, done| {
+    let lab = Lab::new(patient()).parsed_by(move |name, bytes, done| {
         if name == "b.txt" {
             stop.stop();
             std::thread::sleep(Duration::from_millis(200));
@@ -428,7 +437,7 @@ fn stopping_keeps_what_was_read_and_marks_nothing() {
 
 #[test]
 fn a_share_that_vanishes_leaves_the_rest_waiting_and_the_other_source_goes_on() {
-    let lab = Lab::new(quick());
+    let lab = Lab::new(patient());
     let names: Vec<String> = (0..12).map(|i| format!("a/{i}.txt")).collect();
     lab.write_all(&names.iter().map(String::as_str).collect::<Vec<_>>());
     lab.write("b/bleibt.txt", "Brief");
@@ -466,7 +475,7 @@ fn bytes_that_stop_coming_leave_the_file_waiting() {
 
 #[test]
 fn a_denied_file_is_tried_again_the_next_time() {
-    let lab = Lab::new(quick());
+    let lab = Lab::new(patient());
     lab.write_all(&["a/x.txt"]);
     let id = lab.add("a");
     lab.share.denied.store(true, Ordering::SeqCst);
@@ -484,7 +493,7 @@ fn a_denied_file_is_tried_again_the_next_time() {
 fn a_file_still_being_written_waits() {
     let lab = Lab::new(Pace {
         settle_time: Duration::from_secs(500),
-        ..quick()
+        ..patient()
     });
     lab.write_all(&["a/fertig.txt"]);
     lab.write("a/laedt.txt", "halb");
@@ -507,7 +516,7 @@ fn a_file_still_being_written_waits() {
 
 #[test]
 fn a_file_that_grew_since_the_walk_waits_for_the_next_one() {
-    let lab = Lab::new(quick());
+    let lab = Lab::new(patient());
     lab.write_all(&["a/x.txt"]);
     let id = lab.add("a");
     lab.write("a/x.txt", "ein ganz anderer, viel laengerer Text");
@@ -531,7 +540,7 @@ fn reading_waits_while_an_answer_runs_and_does_not_count_as_hanging() {
     let answer = lab.knowledge.answers.begin();
     std::thread::scope(|scope| {
         let reading = scope.spawn(|| lab.knowledge.read(&control).unwrap());
-        std::thread::sleep(Duration::from_millis(900));
+        std::thread::sleep(Duration::from_millis(1_500));
         assert!(lab.share.opened.lock().unwrap().is_empty());
         drop(answer);
         let report = reading.join().unwrap();
@@ -560,7 +569,7 @@ fn an_answer_in_the_middle_of_a_file_is_no_hanging_either() {
         wait_for(&begun);
         let answer = lab.knowledge.answers.begin();
         asked.store(true, Ordering::SeqCst);
-        std::thread::sleep(Duration::from_millis(1_200));
+        std::thread::sleep(Duration::from_millis(1_800));
         drop(answer);
         let report = reading.join().unwrap();
         assert_eq!((report.files, report.errors), (1, 0));
@@ -574,11 +583,7 @@ fn a_source_changed_while_it_is_read_takes_nothing_more_in() {
         Arc::new(AtomicBool::new(false)),
     );
     let (say, wait) = (begun.clone(), changed.clone());
-    let lab = Lab::new(Pace {
-        page_limit: Duration::from_secs(20),
-        ..quick()
-    })
-    .parsed_by(move |name, bytes, done| {
+    let lab = Lab::new(patient()).parsed_by(move |name, bytes, done| {
         say.store(true, Ordering::SeqCst);
         wait_for(&wait);
         extract(name, bytes, done)

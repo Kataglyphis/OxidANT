@@ -6,6 +6,7 @@ members = [
     "crates/inference",
     "crates/text",
     "crates/knowledge",
+    "crates/knowledge_cli",
     "crates/media",
     "crates/gui",
     "crates/cli",
@@ -159,6 +160,11 @@ panic = "unwind"
 
 # The C++ engines' non-Debug bridge builds (BeschleunigerBallett's, later AccelerANTgine's): guarded() turns a panic into an error value (owner decision).
 [profile.bridge]
+inherits = "release"
+panic = "unwind"
+
+# The `knowledge` program: a file that makes its reader panic becomes an error in the index, not the end of the program.
+[profile.knowledge]
 inherits = "release"
 panic = "unwind"
 
