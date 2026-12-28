@@ -55,7 +55,7 @@ static const int CLOUD_MAX_STEP_FACTOR = 4;
 static const int CLOUD_SCATTER_OCTAVES = 3;
 
 // A shader must not trust a uniform: both step counts are clamped again, to the hosts' bounds.
-Clouds cloud_unpack(CloudParams scene)
+Clouds clouds_from(CloudParams scene)
 {
     Clouds cloud;
     cloud.num_march_steps = int(clamp(scene.cloudParameters.w, 4.0, 128.0));
@@ -70,6 +70,18 @@ Clouds cloud_unpack(CloudParams scene)
     cloud.offset = scene.cloudMeshOffset.xyz;
     cloud.wind_offset = scene.cloudLightMarch.yzw;
     return cloud;
+}
+
+// Copies the uniform first: naga refuses a pointer into a uniform as an argument.
+[ForceInline]
+Clouds cloud_unpack(CloudParams uniform_params)
+{
+    CloudParams scene;
+    scene.cloudMeshScale = uniform_params.cloudMeshScale;
+    scene.cloudMeshOffset = uniform_params.cloudMeshOffset;
+    scene.cloudParameters = uniform_params.cloudParameters;
+    scene.cloudLightMarch = uniform_params.cloudLightMarch;
+    return clouds_from(scene);
 }
 
 // Worley cell jitter.

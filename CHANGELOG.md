@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-28, the shaders are ready for slangc 2026.24.2)
+
+- `sky_grid` and `cloud_unpack` copy a uniform before a function takes it. slangc 2026.24.2 passed a pointer into the
+  uniform, and naga refused it in `forward`, `fog_volume`, `cloud_march` and `traced`. Now naga 30 and 31 take all 85
+  WGSL files from both 2026.23.1 and 2026.24.2.
+- The vertex positions carry `[vk::invariant]`, which 2026.24.2 honours in SPIR-V and 2026.23.1 ignores with a warning.
+
 ### 2026-12-28 — Questions about your own files
 
 - `crates/knowledge` reads the folders a user names into an index on this computer, and a model on this computer answers
