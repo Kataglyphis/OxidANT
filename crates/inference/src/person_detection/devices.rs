@@ -156,7 +156,8 @@ mod tests {
         }
         for bad in ["", "gpu", "hailo", "cpu:1", "cuda:", "cuda:-1"] {
             let error = known_device(bad).unwrap_err().to_string();
-            assert!(error.contains("it takes auto, cpu, cuda"), "{error}");
+            let takes = format!("it takes auto, {}", ort_devices().join(", "));
+            assert!(error.contains(&takes), "{error}");
         }
     }
 

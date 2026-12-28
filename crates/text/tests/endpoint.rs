@@ -630,3 +630,55 @@ fn a_connection_that_never_opens_is_too_slow_not_refused() {
     assert!(took < std::time::Duration::from_secs(3), "{took:?}");
     drop(listener);
 }
+
+#[test]
+fn a_prompt_past_the_context_is_told_apart_from_other_refusals() {
+    let too_long = [
+        r#"{"error":{"code":"context_length_exceeded","message":"Input prompt too long"}}"#,
+        r#"{"error":{"code":400,"message":"the request exceeds it","type":"exceed_context_size_error"}}"#,
+    ];
+    let refusal = |status: u16, body: &str| {
+        let server = FakeServer::answer(status, "application/json", body);
+        endpoint(&server)
+            .generate(
+                &[ChatMessage::user("x")],
+                &GenerationOptions::default(),
+                &CancelToken::default(),
+                &mut |_| {},
+            )
+            .unwrap_err()
+    };
+    for body in too_long {
+        assert_eq!(
+            refusal(400, body),
+            TextError::ContextLengthExceeded(body.into())
+        );
+    }
+    let other = TextError::EndpointStatus(400, "no such model".into());
+    assert_eq!(refusal(400, "no such model"), other);
+}
+
+#[test]
+fn an_ollama_server_says_where_it_passes_a_model_on_to() {
+    let asked = |status: u16, body: &str| {
+        let server = FakeServer::answer(status, "application/json", body);
+        let answer = endpoint(&server).passes_on_to();
+        assert!(server.request().contains(r#"{"model":"tiny"}"#));
+        answer
+    };
+    let cloud = r#"{"remote_model":"big:480b","remote_host":"https://cloud.example"}"#;
+    assert_eq!(asked(200, cloud), Ok(Some("https://cloud.example".into())));
+    assert_eq!(
+        asked(200, r#"{"remote_model":"big:480b"}"#),
+        Ok(Some("big:480b".into()))
+    );
+    assert_eq!(asked(200, r#"{"details":{}}"#), Ok(None));
+    assert_eq!(asked(404, "no such page"), Ok(None));
+    assert_eq!(
+        asked(500, "x"),
+        Err(TextError::EndpointStatus(500, "x".into()))
+    );
+    let mut by_name = Endpoint::new("http://127.0.0.1:9");
+    by_name.model = Some("big:480b-cloud".into());
+    assert!(by_name.passes_on_to().unwrap().is_some());
+}

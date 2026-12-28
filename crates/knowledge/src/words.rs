@@ -1,0 +1,531 @@
+//! From a question to search words: what to leave out, how else a word, an amount or a date may be spelled.
+
+use std::ops::Range;
+
+use unicode_normalization::char::{decompose_canonical, is_combining_mark};
+
+/// Shorter words match only themselves: "Rad" is not to find "Radio".
+const PREFIX_CHARS: usize = 4;
+/// What an ending may leave over, so that "Kosten" does not turn into "Kost".
+const STEM_CHARS: usize = 5;
+const ENDINGS: [&str; 8] = ["ern", "en", "er", "es", "em", "e", "n", "s"];
+
+/// Words that say nothing about a document, without umlauts as [`fold`] writes them.
+const FILLER_DE: &str = "aber alle allem allen aller alles als also am an auch auf aus bei beim bin bis bist bitte da \
+    damit dann das dass dein deine dem den denn der des dich die dies diese diesem diesen dieser dieses dir doch dort \
+    du durch ein eine einem einen einer eines er es etwas euch euer fur gab gebe geben gib gibt habe haben hat hatte \
+    hatten hier ich ihm ihn ihnen ihr ihre ihrem ihren ihrer im in ins ist ja jede jedem jeden jeder jedes kann kannst \
+    kein keine konnen konnte konntest mal man mein meine meinem meinen meiner meines mich mir mit muss mussen nach \
+    nicht noch nun nur ob oder ohne sag sage sagen schon sehr sein seine seinem seinen seiner sich sie sind so soll \
+    sollen sollte steht stehen such suche suchen finde finden findest um und uns unser unsere unserem unseren unserer \
+    unter vom von vor war waren warum was welche welchem welchen welcher welches wem wen wenn wer werde werden wessen \
+    weshalb wie wieso will wir wird wo wofur woher wohin womit worum wurde wurden wann zeig zeige zeigen zu zum zur \
+    uber datei dateien dokument dokumente unterlagen";
+const FILLER_EN: &str = "a about all am an and any are as at be been but by can could did do does for from had has \
+    have he her his how i if in into is it its me my no not of on or our please she should show so some tell than \
+    that the their them then there these they this those to was we were what when where which who whom whose why will \
+    with would you your find search give file files document documents";
+
+/// `c` as the index sees it: small and without its accent.
+fn folded(c: char, out: &mut String) {
+    if c.is_ascii() {
+        out.push(c.to_ascii_lowercase());
+        return;
+    }
+    for small in c.to_lowercase() {
+        decompose_canonical(small, |part| {
+            if !is_combining_mark(part) {
+                out.push(part);
+            }
+        });
+    }
+}
+
+pub fn fold(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    text.chars().for_each(|c| folded(c, &mut out));
+    out
+}
+
+/// The words of a text as the index cuts them, each with its place in `text`.
+pub fn tokens(text: &str) -> Vec<(Range<usize>, String)> {
+    let mut found: Vec<(Range<usize>, String)> = Vec::new();
+    let mut open = false;
+    for (at, c) in text.char_indices() {
+        if !(c.is_alphanumeric() || (open && is_combining_mark(c))) {
+            open = false;
+            continue;
+        }
+        if !open {
+            found.push((at..at, String::new()));
+            open = true;
+        }
+        if let Some((range, word)) = found.last_mut() {
+            range.end = at + c.len_utf8();
+            folded(c, word);
+        }
+    }
+    found
+}
+
+/// One thing a question asks for, in every spelling a document may use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Term {
+    /// Each a run of words as [`tokens`] cuts them; the first is the question's own.
+    pub spellings: Vec<Vec<String>>,
+    /// Longer words count too: "Vertrag" finds "Vertragsende".
+    pub prefix: bool,
+}
+
+impl Term {
+    fn new(prefix: bool, spellings: impl IntoIterator<Item = String>) -> Self {
+        let mut unique: Vec<Vec<String>> = Vec::new();
+        for spelling in spellings {
+            let words: Vec<String> = spelling.split(' ').map(str::to_string).collect();
+            if !unique.contains(&words) {
+                unique.push(words);
+            }
+        }
+        Self {
+            spellings: unique,
+            prefix,
+        }
+    }
+
+    /// The term in FTS5's language. Only letters and digits get here, so a question cannot speak that language itself.
+    pub fn query(&self) -> String {
+        let star = if self.prefix { "*" } else { "" };
+        let spellings: Vec<String> = self
+            .spellings
+            .iter()
+            .map(|words| format!("\"{}\"{star}", words.join(" ")))
+            .collect();
+        spellings.join(" OR ")
+    }
+
+    /// Whether the term stands at the start of `words`.
+    pub fn matches(&self, words: &[(Range<usize>, String)]) -> bool {
+        self.spellings.iter().any(|spelling| {
+            let last = spelling.len() - 1;
+            words.len() > last
+                && spelling
+                    .iter()
+                    .zip(words)
+                    .enumerate()
+                    .all(|(i, (term, (_, word)))| {
+                        word == term
+                            || (self.prefix && i == last && word.starts_with(term.as_str()))
+                    })
+        })
+    }
+
+    pub fn length(&self) -> usize {
+        self.spellings[0]
+            .iter()
+            .map(|word| word.chars().count())
+            .sum()
+    }
+}
+
+/// What a question asks for. Without a content word of its own, as in "Und wann endet er?", it goes on about `before`.
+pub fn terms(question: &str, before: Option<&str>) -> Vec<Term> {
+    let mut terms = content_terms(question);
+    if let (0..=1, Some(before)) = (terms.len(), before) {
+        for term in content_terms(before) {
+            if !terms.contains(&term) {
+                terms.push(term);
+            }
+        }
+    }
+    if terms.is_empty() {
+        let words = tokens(question)
+            .into_iter()
+            .map(|(_, word)| word_term(&word));
+        terms = words.collect();
+    }
+    terms
+}
+
+fn is_filler(word: &str) -> bool {
+    FILLER_DE
+        .split(' ')
+        .chain(FILLER_EN.split(' '))
+        .any(|filler| filler == word)
+}
+
+fn content_terms(question: &str) -> Vec<Term> {
+    let chunks: Vec<&str> = question
+        .split_whitespace()
+        .map(|chunk| chunk.trim_matches(|c: char| !c.is_alphanumeric()))
+        .filter(|chunk| !chunk.is_empty())
+        .collect();
+    let mut terms: Vec<Term> = Vec::new();
+    let mut add = |term: Term| {
+        if !terms.contains(&term) {
+            terms.push(term);
+        }
+    };
+    let mut at = 0;
+    while at < chunks.len() {
+        if let Some(date) = written_date(&chunks[at..]) {
+            add(date);
+            at += 3;
+            continue;
+        }
+        let chunk = chunks[at];
+        at += 1;
+        if let Some(number) = numeric_date(chunk).or_else(|| amount(chunk)) {
+            add(number);
+            continue;
+        }
+        for (range, word) in tokens(chunk) {
+            let is_number = word.chars().all(|c| c.is_ascii_digit());
+            if is_filler(&word) || (word.chars().count() < 2 && !is_number) {
+                continue;
+            }
+            // The umlaut is gone from the folded word, and some documents write it out.
+            let written_out = written_out(&chunk[range]);
+            let mut term = word_term(&word);
+            if let Some(other) = written_out.filter(|other| *other != word) {
+                term.spellings.push(vec![other]);
+            }
+            add(term);
+        }
+    }
+    terms
+}
+
+/// "Verträge" as "vertraege", for documents from machines without umlauts.
+fn written_out(word: &str) -> Option<String> {
+    let small = word.to_lowercase();
+    let out = small
+        .replace('ä', "ae")
+        .replace('ö', "oe")
+        .replace('ü', "ue");
+    (out != small).then(|| fold(&out))
+}
+
+fn word_term(word: &str) -> Term {
+    if word.chars().any(|c| c.is_ascii_digit()) || word.chars().count() < PREFIX_CHARS {
+        return Term::new(false, [word.to_string()]);
+    }
+    let mut spellings = vec![word.to_string()];
+    if let Some(stem) = stem(word) {
+        spellings.push(stem.to_string());
+    }
+    // "Hauptstr." and both long forms begin alike.
+    if let Some(street) = word.strip_suffix("strasse").or(word.strip_suffix("straße")) {
+        spellings.push(format!("{street}str"));
+    }
+    if word.contains("ss") {
+        spellings.push(word.replace("ss", "ß"));
+    }
+    if word.contains('ß') {
+        spellings.push(word.replace('ß', "ss"));
+    }
+    if let Some(short) = with_umlauts(word) {
+        spellings.push(short);
+    }
+    Term::new(true, spellings)
+}
+
+/// The word without a common ending, so that "Rechnungen" finds "Rechnung".
+fn stem(word: &str) -> Option<&str> {
+    ENDINGS
+        .iter()
+        .filter_map(|ending| word.strip_suffix(ending))
+        .find(|stem| stem.chars().count() >= STEM_CHARS)
+}
+
+/// "vertraege" as the index writes "Verträge". After a vowel or a q the pair is no umlaut: "neue", "Quelle".
+fn with_umlauts(word: &str) -> Option<String> {
+    let mut out = String::with_capacity(word.len());
+    let mut previous = ' ';
+    for c in word.chars() {
+        let umlaut = c == 'e' && matches!(previous, 'a' | 'o' | 'u');
+        let before = out.chars().rev().nth(1).unwrap_or(' ');
+        if !(umlaut && !matches!(before, 'a' | 'e' | 'i' | 'o' | 'u' | 'q')) {
+            out.push(c);
+        }
+        previous = c;
+    }
+    (out != word).then_some(out)
+}
+
+const MONTHS: [[&str; 2]; 12] = [
+    ["januar", "january"],
+    ["februar", "february"],
+    ["marz", "march"],
+    ["april", "april"],
+    ["mai", "may"],
+    ["juni", "june"],
+    ["juli", "july"],
+    ["august", "august"],
+    ["september", "september"],
+    ["oktober", "october"],
+    ["november", "november"],
+    ["dezember", "december"],
+];
+
+/// "3. Mai 2024" and "May 3, 2024".
+fn written_date(chunks: &[&str]) -> Option<Term> {
+    let [first, second, year, ..] = chunks else {
+        return None;
+    };
+    let month = |word: &str| {
+        let word = fold(word);
+        MONTHS
+            .iter()
+            .position(|names| names.contains(&word.as_str()))
+    };
+    let (day, month) = match (month(second), month(first)) {
+        (Some(month), _) => (first, month),
+        (None, Some(month)) => (second, month),
+        (None, None) => return None,
+    };
+    let year: u32 = year.parse().ok()?;
+    date(day.parse().ok()?, month as u32 + 1, year)
+}
+
+/// "3.5.2024", "03/05/24" and "2024-05-03".
+fn numeric_date(chunk: &str) -> Option<Term> {
+    let parts: Vec<&str> = chunk.split(['.', '-', '/']).collect();
+    let [a, b, c] = parts[..] else { return None };
+    let number = |part: &str| part.parse::<u32>().ok().filter(|_| part.len() <= 4);
+    let (first, month, last) = (number(a)?, number(b)?, number(c)?);
+    if a.len() == 4 {
+        date(last, month, first)
+    } else {
+        date(first, month, if c.len() == 2 { 2000 + last } else { last })
+    }
+}
+
+/// A day in the ways letters, tables and file names write it.
+fn date(day: u32, month: u32, year: u32) -> Option<Term> {
+    if !(1..=31).contains(&day) || !(1..=12).contains(&month) || !(1900..=2100).contains(&year) {
+        return None;
+    }
+    let [german, english] = MONTHS[month as usize - 1];
+    let short = year % 100;
+    Some(Term::new(
+        false,
+        [
+            format!("{day:02} {month:02} {year}"),
+            format!("{day} {month} {year}"),
+            format!("{year} {month:02} {day:02}"),
+            format!("{year}{month:02}{day:02}"),
+            format!("{day} {german} {year}"),
+            format!("{day:02} {german} {year}"),
+            format!("{day} {english} {year}"),
+            format!("{english} {day} {year}"),
+            format!("{day:02} {month:02} {short:02}"),
+            format!("{day} {month} {short:02}"),
+        ],
+    ))
+}
+
+/// "1.234,50", "1234,5" and "1,234.50" are one amount, which a letter groups and a table does not.
+fn amount(chunk: &str) -> Option<Term> {
+    if !chunk
+        .chars()
+        .all(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '\''))
+    {
+        return None;
+    }
+    let mut parts: Vec<&str> = chunk.split(['.', ',', '\'']).collect();
+    // Three digits after a dot are thousands, everything else after the last sign is the fraction.
+    let fraction = match parts.last() {
+        Some(last) if parts.len() > 1 && last.len() != 3 => parts.pop().unwrap_or_default(),
+        _ => "",
+    };
+    if parts.iter().skip(1).any(|group| group.len() != 3) || parts[0].is_empty() {
+        return None;
+    }
+    let whole = parts.concat();
+    let grouped = grouped(&whole);
+    let short = fraction.trim_end_matches('0');
+    let mut spellings = Vec::new();
+    for fraction in [
+        fraction.to_string(),
+        format!("{short:0<2}"),
+        short.to_string(),
+    ] {
+        for whole in [&whole, &grouped] {
+            let is_whole = fraction.chars().all(|c| c == '0');
+            spellings.push(if is_whole {
+                whole.clone()
+            } else {
+                format!("{whole} {fraction}")
+            });
+        }
+    }
+    Some(Term::new(false, spellings))
+}
+
+fn grouped(whole: &str) -> String {
+    let first = whole.len() % 3;
+    let mut groups = vec![&whole[..first]];
+    groups.extend((first..whole.len()).step_by(3).map(|at| &whole[at..at + 3]));
+    groups.retain(|group| !group.is_empty());
+    groups.join(" ")
+}
+
+/// How many words of `text` only German uses, and how many only English does.
+pub fn languages(text: &str) -> (usize, usize) {
+    let count = |filler: &str, other: &str, words: &[(Range<usize>, String)]| {
+        let only = |word: &str| {
+            filler.split(' ').any(|f| f == word) && !other.split(' ').any(|f| f == word)
+        };
+        words.iter().filter(|(_, word)| only(word)).count()
+    };
+    let words = tokens(text);
+    let umlauts = text.chars().filter(|c| "äöüßÄÖÜ".contains(*c)).count();
+    (
+        count(FILLER_DE, FILLER_EN, &words) + umlauts,
+        count(FILLER_EN, FILLER_DE, &words),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn own(question: &str) -> Vec<String> {
+        let terms = terms(question, None);
+        terms
+            .iter()
+            .map(|term| term.spellings[0].join(" "))
+            .collect()
+    }
+
+    fn finds(question: &str, text: &str) -> bool {
+        let words = tokens(text);
+        let terms = terms(question, None);
+        (0..words.len()).any(|at| terms.iter().any(|term| term.matches(&words[at..])))
+    }
+
+    #[test]
+    fn filler_words_leave_the_question() {
+        assert_eq!(
+            own("Wann läuft unser Stromvertrag aus?"),
+            ["lauft", "stromvertrag"]
+        );
+        assert_eq!(
+            own("Where is the invoice for my bike?"),
+            ["invoice", "bike"]
+        );
+        assert_eq!(
+            own("Können Sie mir bitte die KFZ-Versicherung zeigen"),
+            ["kfz", "versicherung"]
+        );
+    }
+
+    #[test]
+    fn a_question_of_filler_words_only_still_asks_for_something() {
+        assert_eq!(own("Wer ist das?"), ["wer", "ist", "das"]);
+        assert!(own("?!").is_empty());
+    }
+
+    #[test]
+    fn a_follow_up_goes_on_about_the_question_before() {
+        let terms = terms("Und wann endet er?", Some("Was kostet der Stromvertrag?"));
+        let own: Vec<_> = terms
+            .iter()
+            .map(|term| term.spellings[0].join(" "))
+            .collect();
+        assert_eq!(own, ["endet", "kostet", "stromvertrag"]);
+        assert_eq!(
+            super::terms("Kündigung Mietvertrag", Some("Strom")).len(),
+            2
+        );
+    }
+
+    #[test]
+    fn a_word_is_found_in_its_other_forms() {
+        for (question, text) in [
+            ("Verträge", "der Vertrag"),
+            ("Vertrag", "die Verträge"),
+            ("Vertraege", "alle Verträge"),
+            ("Verträge", "ALLE VERTRAEGE"),
+            ("Vertrag", "das Vertragsende"),
+            ("Rechnungen", "Rechnung Nr. 5"),
+            ("Hauptstrasse", "Hauptstraße 5"),
+            ("Hauptstraße", "HAUPTSTRASSE 5"),
+            ("Hauptstraße", "Hauptstr. 5"),
+            ("Ärztin", "a\u{308}rztin"),
+        ] {
+            assert!(finds(question, text), "{question} in {text}");
+        }
+        assert!(!finds("Rad", "das Radio"));
+        assert!(!finds("Kosten", "die Kostüme"));
+        assert!(!finds("neue Quelle", "nue Qulle"));
+    }
+
+    #[test]
+    fn an_amount_is_found_however_it_is_grouped() {
+        for amount in ["1234,50", "1.234,50", "1234.5", "1,234.50"] {
+            for text in [
+                "1.234,50 €",
+                "1234,50",
+                "1234.5",
+                "1 234,50",
+                "EUR 1,234.50",
+            ] {
+                assert!(finds(amount, text), "{amount} in {text}");
+            }
+            assert!(!finds(amount, "1.234,75"), "{amount}");
+        }
+        assert!(finds("1.234", "1234,00 €"));
+        assert!(finds("1234,00", "1.234 Euro"));
+        assert!(!finds("12,34", "1234"));
+        assert!(finds("2024", "im Jahr 2024"));
+    }
+
+    #[test]
+    fn a_day_is_found_however_it_is_written() {
+        for date in [
+            "3.5.2024",
+            "03.05.2024",
+            "3. Mai 2024",
+            "2024-05-03",
+            "May 3, 2024",
+            "03.05.24",
+        ] {
+            for text in [
+                "am 03.05.2024",
+                "3. Mai 2024",
+                "2024-05-03",
+                "IMG_20240503_1",
+                "3.5.24",
+            ] {
+                assert!(finds(date, text), "{date} in {text}");
+            }
+            assert!(!finds(date, "04.05.2024"), "{date}");
+        }
+        // No day, but still a year to look for.
+        assert_eq!(own("am 99.99.2024"), ["99", "2024"]);
+    }
+
+    #[test]
+    fn a_question_cannot_speak_the_search_language() {
+        let terms = terms("\"Strom\" OR NEAR(a b) {text}: -Gas* ^x", None);
+        for term in terms {
+            let query = term.query();
+            let inside = query.replace("\" OR \"", "").replace("\"* OR \"", "");
+            let inside = inside.trim_end_matches('*').trim_matches('"');
+            assert!(
+                inside.chars().all(|c| c.is_alphanumeric() || c == ' '),
+                "{query}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_language_shows_in_its_small_words() {
+        let (de, en) = languages("Wann läuft der Vertrag aus?");
+        assert!(de > en);
+        let (de, en) = languages("When does the contract end?");
+        assert!(en > de);
+        assert_eq!(languages("Stromvertrag 2024"), (0, 0));
+    }
+}

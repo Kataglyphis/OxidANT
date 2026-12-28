@@ -13,10 +13,24 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
-### 2026-12-28 — Capability-driven quality reports prepared locally
+### 2026-12-28 — Capability-driven quality reports
 
 - The ANTfrastructure pin moves to `7e87d09b3` and the report caller selects `quality-report-mode: auto` for declared
-  remote artifacts. Hosted CI needs the compatible hub workflow on `develop` first; this commit is local preparation.
+  remote artifacts. Hosted CI needs the compatible hub workflow on `develop` first.
+
+### 2026-12-28 — Questions about your own files
+
+- `crates/knowledge` reads the folders a user names into an index on this computer, and a model on this computer answers
+  from the passages that fit, with their numbers ([docs/knowledge.md](docs/knowledge.md)). The program is `knowledge`.
+- `Endpoint` has `local_only` (no proxy, no redirect) and `passes_on_to` (names the host of an Ollama cloud model). An
+  endpoint's refusal of a prompt past its context is now `ContextLengthExceeded` instead of `EndpointStatus(400)`.
+- The workspace needs Rust 1.98, because `mail-parser` does.
+
+### Fixed (2026-12-28)
+
+- A profile's share of the processor never exceeds 100 percent. On a full machine it came out at 100.6, since the
+  program's time and the clock are read a moment apart.
+- Two tests failed only on Windows arm64: that share, and the list of devices, which names `qnn` there.
 
 ### 2026-12-27 — A `qnn` device: the NPU of a Snapdragon
 

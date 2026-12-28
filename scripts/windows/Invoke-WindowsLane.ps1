@@ -14,7 +14,9 @@ param(
   # Cross only: after the build, stage the x64 lane's tests for the target (Stage-CrossTests.ps1, hub CON43).
   [switch]$StageTests,
   # No NSIS setup (Build-Windows.ps1 -SkipNsis), for a lane that ships none.
-  [switch]$SkipNsis
+  [switch]$SkipNsis,
+  # The program `knowledge` too (Build-Windows.ps1 -KnowledgeProgram).
+  [switch]$KnowledgeProgram
 )
 
 $ErrorActionPreference = 'Stop'
@@ -51,6 +53,7 @@ try {
   }
   $buildArgs = @('-SkipTests', '-TargetArch', $arch)
   if ($SkipNsis) { $buildArgs += '-SkipNsis' }
+  if ($KnowledgeProgram) { $buildArgs += '-KnowledgeProgram' }
   Invoke-LaneStep -Script 'Build-Windows.ps1' -Arguments $buildArgs
   if ($StageTests) { Invoke-LaneStep -Script 'Stage-CrossTests.ps1' -Arguments @('-TargetArch', $arch) }
 } finally {

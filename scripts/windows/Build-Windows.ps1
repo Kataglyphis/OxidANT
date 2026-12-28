@@ -15,6 +15,8 @@ param(
   [switch]$SkipBuild,
   [switch]$SkipTests,
   [switch]$Clean,
+  # Also builds `knowledge` into dist\windows-<arch>\knowledge, to try on a device; no package or release takes it.
+  [switch]$KnowledgeProgram,
   # amd64 (alias x64) or arm64; empty means the image's WINDOWS_TARGET_ARCH, else amd64.
   [string]$TargetArch = ''
 )
@@ -161,6 +163,30 @@ function Invoke-CargoBuildStep {
   Invoke-BuildStep -Context $context -StepName 'Release Build' -Critical -Script {
     $buildParams = @('build', '--release', '--package', 'kataglyphis_cli', '--bin', $binary) + $layout.CargoArgs
     Invoke-BuildExternal -Context $context -File 'cargo' -Parameters $buildParams | Out-Null
+  } | Out-Null
+}
+
+function Copy-CargoLicenseText {
+  # Original crate texts for one program's graph on this target; the hub stager fails on a missing or unreviewed source.
+  param([Parameter(Mandatory)][string]$RootPackage, [Parameter(Mandatory)][string]$Destination)
+  $triple = Get-RustTargetTriple -Arch $layout.Arch
+  Invoke-BuildExternal -Context $context -File 'cargo' -Parameters @('fetch', '--locked', '--target', $triple) | Out-Null
+  Invoke-BuildExternal -Context $context -File 'python' -Parameters @($cargoLicenseStager, '--workspace', $workspacePath,
+    '--root-package', $RootPackage, '--target', $triple, '--policy', $cargoLicensePolicy, '--output-dir', $Destination) | Out-Null
+}
+
+function Invoke-KnowledgeProgramStep {
+  Invoke-BuildStep -Context $context -StepName 'Knowledge Program' -Critical -Script {
+    $buildParams = @('build', '--locked', '--profile', 'knowledge', '--package', 'kataglyphis_knowledge_cli') + $layout.CargoArgs
+    Invoke-BuildExternal -Context $context -File 'cargo' -Parameters $buildParams | Out-Null
+    $programDir = Join-Path $layout.DistDir 'knowledge'
+    Initialize-BuildDirectory -Path $programDir -Empty
+    $exePath = Join-Path $programDir 'knowledge.exe'
+    Copy-Item -LiteralPath (Join-Path $layout.ArchTargetDir 'knowledge\knowledge.exe') -Destination $exePath
+    $null = Copy-PeImportClosure -Path @($exePath) -SearchDirectory @(Get-ProductDllSearchPath -Arch $layout.Arch) -Destination $programDir -Arch $layout.Arch
+    Copy-PackageLicense -Path $projectLicense -Destination $programDir | Out-Null
+    Copy-CargoLicenseText -RootPackage 'kataglyphis_knowledge_cli' -Destination (Join-Path $programDir 'licenses\cargo')
+    $null = Copy-MsvcRuntimeNotice -Root $programDir
   } | Out-Null
 }
 
@@ -504,18 +530,15 @@ try {
     Invoke-RuntimeStagingStep
   }
 
-  # Original crate texts for the CLI's graph on this target; the hub stager fails on a missing or unreviewed source.
   $cargoLicenseRoot = Join-Path $layout.ArchTargetDir 'cargo-licenses'
   $cargoLicenses = Join-Path $cargoLicenseRoot 'cargo'
   Invoke-BuildStep -Context $context -StepName 'Stage Cargo Licenses' -Critical -Script {
     Initialize-BuildDirectory -Path $cargoLicenseRoot -Empty
-    $triple = Get-RustTargetTriple -Arch $layout.Arch
-    Invoke-BuildExternal -Context $context -File 'cargo' -Parameters @('fetch', '--locked', '--target', $triple) | Out-Null
-    Invoke-BuildExternal -Context $context -File 'python' -Parameters @($cargoLicenseStager, '--workspace', $workspacePath,
-      '--root-package', 'kataglyphis_cli', '--target', $triple, '--policy', $cargoLicensePolicy, '--output-dir', $cargoLicenses) | Out-Null
+    Copy-CargoLicenseText -RootPackage 'kataglyphis_cli' -Destination $cargoLicenses
   } | Out-Null
 
   Invoke-PortableBundleStep
+  if ($KnowledgeProgram) { Invoke-KnowledgeProgramStep }
 
   # Invoke-BuildStep, not Invoke-BuildOptional, which hides failures from the summary.
   if (-not $SkipMsix) {

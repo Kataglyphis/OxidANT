@@ -1,0 +1,183 @@
+//! An index over folders the user names: *look* lists names, *read* takes in the text, a question finds the passages.
+//! The folders are only ever read; the index is one SQLite file on this computer's own disk. See `docs/knowledge.md`.
+
+// The owner's hard gate on function size; clippy.toml holds the limit.
+#![warn(clippy::too_many_lines)]
+
+mod answer;
+#[cfg(test)]
+mod ask_tests;
+mod error;
+pub mod extract;
+pub mod files;
+pub mod kinds;
+mod local;
+mod place;
+mod prompt;
+mod query;
+mod read;
+#[cfg(test)]
+mod read_tests;
+mod sources;
+mod store;
+#[cfg(test)]
+mod tests;
+mod walk;
+mod words;
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use kataglyphis_text::CancelToken;
+use rusqlite::Connection;
+
+pub use answer::{Answered, Ask, AskEvent, Turn};
+pub use error::KnowledgeError;
+pub use kinds::{Kind, State};
+pub use local::LocalModel;
+pub use place::default_dir;
+pub use prompt::Language;
+pub use query::{Found, Place};
+pub use read::{Ended, Pace, ReadReport};
+pub use sources::{FileRef, NewSource, Source, SourceStatus, StateCount};
+pub use store::{Page, Reading, SettleReport};
+pub use walk::{Held, LookReport, Missing};
+
+/// The numbers a walk and a reading keep to; an app uses the defaults.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Limits {
+    /// A larger file is counted, not read.
+    pub max_file_bytes: u64,
+    /// A folder with more documents than this, subfolders included, is proposed to stand apart.
+    pub crowded_folder: usize,
+    /// This many missing files are believed without asking, even in a small source.
+    pub missing_unasked: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_file_bytes: 256 << 20,
+            crowded_folder: 10_000,
+            missing_unasked: 100,
+        }
+    }
+}
+
+/// One running job, as the thread beside it sees it: how far it is, and the way to stop it.
+#[derive(Debug, Default)]
+pub struct Control {
+    cancel: CancelToken,
+    seen: AtomicU64,
+}
+
+impl Control {
+    pub fn stop(&self) {
+        self.cancel.cancel();
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.cancel.is_cancelled()
+    }
+
+    /// The files this job has handled so far.
+    pub fn seen(&self) -> u64 {
+        self.seen.load(Ordering::Relaxed)
+    }
+
+    fn add_seen(&self, files: usize) {
+        self.seen.fetch_add(files as u64, Ordering::Relaxed);
+    }
+}
+
+/// Turns one file's name and bytes into text; it calls the last argument after every page.
+type Parse = dyn Fn(&str, Vec<u8>, &dyn Fn()) -> Reading + Send + Sync;
+
+/// How many answers are in the making. A reading stands aside meanwhile: beside it the model runs at half its speed.
+#[derive(Clone, Default)]
+pub(crate) struct Answers(Arc<AtomicUsize>);
+
+/// One answer in the making, until it is dropped.
+pub(crate) struct Answering(Answers);
+
+impl Answers {
+    pub(crate) fn begin(&self) -> Answering {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Answering(self.clone())
+    }
+
+    pub(crate) fn any(&self) -> bool {
+        self.0.load(Ordering::SeqCst) > 0
+    }
+}
+
+impl Drop for Answering {
+    fn drop(&mut self) {
+        self.0 .0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// The index and the folders it knows.
+pub struct Knowledge {
+    dir: PathBuf,
+    /// The one connection that writes; a job holds it per batch, so the app's own changes get in between.
+    writer: Mutex<Connection>,
+    files: Arc<dyn files::Files>,
+    limits: Limits,
+    pace: Pace,
+    /// [`extract::extract`]; the tests put parsers that hang and panic here.
+    parse: Arc<Parse>,
+    answers: Answers,
+}
+
+impl Knowledge {
+    /// Opens or creates the index in `dir`, which must lie on this computer's own disk.
+    pub fn open(dir: &Path) -> Result<Self, KnowledgeError> {
+        Self::open_with(
+            dir,
+            Arc::new(files::Disk),
+            Limits::default(),
+            Pace::default(),
+        )
+    }
+
+    /// [`Knowledge::open`] with another way to reach files, other limits and another pace.
+    pub fn open_with(
+        dir: &Path,
+        files: Arc<dyn files::Files>,
+        limits: Limits,
+        pace: Pace,
+    ) -> Result<Self, KnowledgeError> {
+        std::fs::create_dir_all(dir).map_err(|e| {
+            KnowledgeError::IndexUnusable(format!("{} cannot be created: {e}", dir.display()))
+        })?;
+        if place::is_on_network(dir) {
+            return Err(KnowledgeError::IndexOnNetwork);
+        }
+        Ok(Self {
+            writer: Mutex::new(store::open(&dir.join(store::INDEX_FILE))?),
+            dir: dir.to_path_buf(),
+            files,
+            limits,
+            pace,
+            parse: Arc::new(extract::extract),
+            answers: Answers::default(),
+        })
+    }
+
+    /// Where the index lies.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// A connection for reading beside the writer.
+    fn reader(&self) -> Result<Connection, KnowledgeError> {
+        store::open_reader(&self.dir.join(store::INDEX_FILE))
+    }
+
+    // A panic in one job leaves a transaction that rolled back, not a broken connection.
+    fn writer(&self) -> MutexGuard<'_, Connection> {
+        self.writer.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}

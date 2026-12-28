@@ -66,6 +66,7 @@ Prerequisites, the API docs and Linux containers locally:
 | The crates, what each target builds, and the consumers | [docs/crates.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/crates.md) |
 | What runs where, and the test behind it | [docs/support-matrix.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/support-matrix.md) |
 | Language models: the chain GenAI or an endpoint, the CLI, the Flutter bridge | [text.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/text.md) |
+| Questions about your own files, answered on this computer | [knowledge.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/knowledge.md) |
 | Tests, lints and the GPU tests | [docs/testing.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/testing.md) |
 | Running the CLI, the GUI and the demos | [docs/running.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/running.md) |
 | The camera service that spots cats | [docs/observant.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/observant.md) |

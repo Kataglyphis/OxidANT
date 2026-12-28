@@ -33,3 +33,6 @@ crates/assets/tests/assets/*.gltf text eol=lf
 # Tests and the C++ side compare shader sources as text, line ends included.
 *.slang text eol=lf
 *.wgsl text eol=lf
+
+# Test documents are read byte by byte; PDFs without a zero byte look like text to Git.
+crates/knowledge/tests/files/** -text

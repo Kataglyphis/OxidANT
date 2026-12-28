@@ -26,10 +26,10 @@ the workspace and the root package `oxidant`, a `cdylib`/`staticlib`/`rlib` libr
 
 Crates from A to E: `crates/accel_bridge`, `crates/assets`, `crates/bridge_support`, `crates/burn_demos`,
 `crates/cli`, `crates/core`, `crates/cxx_bridge`, `crates/esp32`, `crates/esp32-protocol`,
-`crates/esp32-protocol-web`, `crates/etc2_decode`. From G to P: `crates/gui`, `crates/inference`, `crates/media`,
-`crates/observant`, `crates/probes`, `crates/py_bridge`. From R to W: `crates/render_core`, `crates/speech`,
-`crates/telemetry`, `crates/text`, `crates/text_web`, `crates/vision_core`, `crates/vision_core_web`,
-`crates/webgpu_renderer`.
+`crates/esp32-protocol-web`, `crates/etc2_decode`. From G to K: `crates/gui`, `crates/inference`,
+`crates/knowledge`, `crates/knowledge_cli`. From M to P: `crates/media`, `crates/observant`, `crates/probes`,
+`crates/py_bridge`. From R to W: `crates/render_core`, `crates/speech`, `crates/telemetry`, `crates/text`,
+`crates/text_web`, `crates/vision_core`, `crates/vision_core_web`, `crates/webgpu_renderer`.
 
 ## 2. What ANTfrastructure owns — links only
 
@@ -104,6 +104,8 @@ under its old path, in the change that bridges it.
   `scripts/linux/lib/renovate-git-mode.sh` from the hub; never edit them. `sync-shared-config.sh --check` guards them.
 - Keep `*.sh` LF; a CRLF checkout fails at `set: pipefail\r`
   ([getting-started.md](docs/getting-started.md#on-a-windows-checkout)).
+- Never let `crates/knowledge` write to a user's folder. Hand it a model only as `LocalModel`
+  ([knowledge.md](docs/knowledge.md#rules)).
 - Track no build output and no model file; models are rows in `resources/models/models.lock`
   ([crates.md](docs/crates.md#large-tracked-files)).
 
@@ -118,6 +120,7 @@ For a CI-image row, prefix the command with `bash scripts/linux/run-in-container
 | --- | --- | --- |
 | Build | `cargo build --workspace --locked` | CI image or host |
 | Build the camera service | `cargo build --locked --profile observant -p kataglyphis_observant` | CI image or host |
+| Build the program for your own files | `cargo build --locked --profile knowledge -p kataglyphis_knowledge_cli` | CI image or host |
 | Build a C++ bridge | `cargo build --locked --profile bridge -p kataglyphis_cxx_bridge` (or `-p kataglyphis_accel_bridge`) | CI image or host |
 | Test | `cargo test --workspace --locked` | CI image |
 | Test one crate | `cargo test -p kataglyphis_observant --locked` | CI image or host |
@@ -134,8 +137,8 @@ For a CI-image row, prefix the command with `bash scripts/linux/run-in-container
   `git config core.hooksPath "$(git rev-parse --show-toplevel)/third_party/ANTfrastructure/shared/linux/templates/git-hooks"`. A push runs
   `run-lint-gates.sh` and `scripts/linux/pre-push-checks.sh`. Stage files by name, never `git add -A`.
 - Fix a regressed quality verdict on `develop`, or record it in `BACKLOG.md`, before new feature work.
-- Binaries: `kataglyphis_cli`, `kataglyphis_observant`, `burn_demos`
-  ([running.md](docs/running.md), [observant.md](docs/observant.md)).
+- Binaries: `kataglyphis_cli`, `kataglyphis_observant`, `burn_demos`, `knowledge`
+  ([running.md](docs/running.md), [observant.md](docs/observant.md), [knowledge.md](docs/knowledge.md)).
 - Workflows, each described in [docs/ci.md](docs/ci.md#workflows): `linux-x64.yml`, `linux-arm64.yml`,
   `linux-riscv64.yml`, `reusable-linux.yml`, `windows-x64.yml`, `windows-arm64-cross.yml`, `on-request.yml`,
   `web-browser.yml`, `release.yml`, `retry-disk-refusal.yml`, `docs.yml`, `lint-gates.yml`,
@@ -158,6 +161,7 @@ in the same change as the behaviour it describes.
 | [running.md](docs/running.md) | The CLI, the GUIs, the demos and their variables |
 | [observant.md](docs/observant.md) | The ObservANT cat cam service |
 | [text.md](docs/text.md) | Language models and the text contract |
+| [knowledge.md](docs/knowledge.md) | Questions about your own files: the index, the program, the rules |
 | [shaders.md](docs/shaders.md) | Shader ownership and regeneration |
 | [windows.md](docs/windows.md) | The Stevedore Windows container build |
 | [packaging.md](docs/packaging.md) | Packages and GPU candidates |

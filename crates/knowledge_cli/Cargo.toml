@@ -1,0 +1,36 @@
+[package]
+name = "kataglyphis_knowledge_cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Not part of kataglyphis_cli, whose release build aborts on a panic; build this one with `--profile knowledge`.
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+env_logger = { workspace = true }
+kataglyphis_knowledge = { path = "../knowledge" }
+kataglyphis_text = { path = "../text" }
+log = { workspace = true }
+# Ctrl+C, so a reading stops between two files.
+tokio = { workspace = true, features = ["rt", "signal"] }
+
+[target.'cfg(windows)'.dependencies]
+# Keeps the computer awake while it reads; already in the lockfile.
+windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
+
+[dev-dependencies]
+assert_cmd = "2"
+predicates = "3"
+serde_json = "1"
+# Finds and kills the reader, as a broken file would.
+sysinfo = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "knowledge"
+path = "src/main.rs"
