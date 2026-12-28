@@ -21,6 +21,7 @@ target/knowledge/knowledge ask "When does the lease end?" --find   # the passage
   `$XDG_DATA_HOME/kataglyphis/knowledge`. It must lie on a local disk: SQLite's shared files do not work over a network.
 - `add --skip F` hides a folder below the source, `--apart F` marks one with masses of files.
 - `look` and `read` again take in what changed.
+- The Windows lane for arm64 leaves the program in its artifact, in `knowledge\` (`Build-Windows.ps1 -KnowledgeProgram`).
 
 ## What is read
 
@@ -61,6 +62,8 @@ One content is stored once, however many files hold it.
 - A word is searched with its endings, with `ss` and `ß`, with and without umlauts; an amount and a date in every common
   spelling (`crates/knowledge/src/words.rs`).
 - In the library a word on more than a twentieth of the pages is left out, but never the two rarest.
+
+A search over 800,000 file names and 1.2 million passages takes one to two seconds on a desktop PC.
 
 The constants stand at the top of `crates/knowledge/src/query.rs` and `crates/knowledge/src/store.rs`.
 

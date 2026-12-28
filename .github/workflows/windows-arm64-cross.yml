@@ -31,6 +31,7 @@ jobs:
         -TargetArch
         arm64
         -StageTests
+        -KnowledgeProgram
       # MSIX metadata and the GStreamer plugins come from Build-Windows.config.psd1, as for x64.
       container-env: |
         CARGO_TERM_COLOR=always
@@ -45,6 +46,7 @@ jobs:
         ./bundle/kataglyphis_cli.exe stats --path ./bundle/resources/web/redirect/index.html
         ./bundle/kataglyphis_cli.exe onnx-runtime
         ./bundle/kataglyphis_cli.exe media-check
+        ./knowledge/knowledge.exe --help
       # In the installed MSI and setup, on the device.
       installed-run-command: |
         foreach ($check in 'onnx-runtime', 'media-check') { Assert-InstalledProgram . kataglyphis_cli.exe $check }

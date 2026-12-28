@@ -193,10 +193,10 @@ fn kill_reader_of(parent: u32) {
     let mut system = sysinfo::System::new().unwrap();
     system.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
     let parent = Some(sysinfo::Pid::from_u32(parent));
-    let readers = system.processes().values().filter(|p| p.parent() == parent);
-    let killed = readers.filter(|reader| reader.kill()).count();
-    // Linux lists a program's threads beside it.
-    assert!(killed >= 1, "no reader to kill");
+    // Linux lists the parent's own threads as its children too.
+    let readers = system.processes().values();
+    let readers = readers.filter(|p| p.parent() == parent && p.thread_kind().is_none());
+    assert_eq!(readers.filter(|reader| reader.kill()).count(), 1);
 }
 
 #[test]
@@ -221,8 +221,9 @@ fn ctrl_c_ends_the_reading_between_two_files_and_blames_none() {
     let reading = reading(dir.path());
     // A terminal sends it to the whole group.
     let group = format!("-{}", reading.id());
-    let kill = std::process::Command::new("kill").args(["-INT", "--", &group]);
-    assert!({ kill }.status().unwrap().success());
+    let mut kill = std::process::Command::new("kill");
+    kill.args(["-INT", "--", &group]);
+    assert!(kill.status().unwrap().success());
     let output = reading.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(12), "{output:?}");
     let open = fs::read_to_string(dir.path().join("index/in_progress")).unwrap();
