@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### 2026-12-28 — The nightly coverage run gets the time it needs
+
+- tarpaulin's limit counts for a whole test program, not for one test. `sky_visibility` renders on the CPU with the path
+  tracer and passed its 300 s, so the limit is 900 s.
+
 ### 2026-12-28 — Capability-driven quality reports
 
 - The ANTfrastructure pin moves to `7e87d09b3` and the report caller selects `quality-report-mode: auto` for declared
