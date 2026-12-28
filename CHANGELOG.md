@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### 2026-12-28 — Capability-driven quality reports
+
+- The ANTfrastructure pin moves to `7e87d09b3` and the report caller selects `quality-report-mode: auto` for declared
+  remote artifacts. Hosted CI needs the compatible hub workflow on `develop` first.
+
 ### 2026-12-28 — Questions about your own files
 
 - `crates/knowledge` reads the folders a user names into an index on this computer, and a model on this computer answers

@@ -1,5 +1,5 @@
 # <page> | <metric> | <value>: a value may only fall. verify_doc_prose.py --write lowers the rows.
-AGENTS.md | avg-sentence | 13.6
+AGENTS.md | avg-sentence | 13.5
 AGENTS.md | long-share | 2.9
 AGENTS.md | ids-per-k | 0.0
 AGENTS.md | bold-per-k | 0.0
@@ -28,9 +28,9 @@ crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md | long-share | 20.0
 crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md | ids-per-k | 1.0
 crates/webgpu_renderer/docs/webgpu-renderer-roadmap.md | bold-per-k | 7.0
 docs/ci.md | avg-sentence | 20.2
-docs/ci.md | long-share | 15.6
+docs/ci.md | long-share | 15.5
 docs/ci.md | ids-per-k | 0.0
-docs/ci.md | bold-per-k | 8.0
+docs/ci.md | bold-per-k | 7.9
 docs/crates.md | avg-sentence | 16.1
 docs/crates.md | long-share | 4.3
 docs/crates.md | ids-per-k | 0.0
@@ -55,6 +55,10 @@ docs/shaders.md | avg-sentence | 19.5
 docs/shaders.md | long-share | 13.1
 docs/shaders.md | ids-per-k | 0.5
 docs/shaders.md | bold-per-k | 0.0
+docs/support-matrix.md | avg-sentence | 12.0
+docs/support-matrix.md | long-share | 0.0
+docs/support-matrix.md | ids-per-k | 11.0
+docs/support-matrix.md | bold-per-k | 16.0
 docs/testing.md | avg-sentence | 21.4
 docs/testing.md | long-share | 17.6
 docs/testing.md | ids-per-k | 0.3
