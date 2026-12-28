@@ -119,6 +119,21 @@ fn a_question_is_answered_from_the_folder() {
 }
 
 #[test]
+fn folders_marked_as_apart_add_up() {
+    let dir = looked_at();
+    for folder in ["Bücher", "Protokolle", "Bücher"] {
+        knowledge(dir.path())
+            .args(["approve", "1", "--apart-proposed", "--apart", folder])
+            .assert()
+            .success();
+    }
+    knowledge(dir.path())
+        .arg("status")
+        .assert()
+        .stdout(contains("  2 folders apart\n"));
+}
+
+#[test]
 fn a_model_elsewhere_is_refused() {
     let dir = looked_at();
     knowledge(dir.path())

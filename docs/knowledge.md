@@ -19,7 +19,8 @@ target/knowledge/knowledge ask "When does the lease end?" --find   # the passage
 - `--profile knowledge` is `release` with `panic = "unwind"`. `read` refuses a build that aborts on a panic.
 - `--index DIR` names the index. The default is `%LOCALAPPDATA%\Kataglyphis\knowledge`, on Linux
   `$XDG_DATA_HOME/kataglyphis/knowledge`. It must lie on a local disk: SQLite's shared files do not work over a network.
-- `add --skip F` hides a folder below the source, `--apart F` marks one with masses of files.
+- `add --skip F` hides a folder below the source, `--apart F` marks one with masses of files. `look` proposes such
+  folders from 10,000 documents on, and `approve 1 --apart-proposed` accepts them.
 - `look` and `read` again take in what changed.
 - The Windows lane for arm64 leaves the program in its artifact, in `knowledge\` (`Build-Windows.ps1 -KnowledgeProgram`).
 

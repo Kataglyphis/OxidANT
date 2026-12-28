@@ -42,7 +42,15 @@ enum Command {
         accept_missing: bool,
     },
     /// Allows the files of a source to be read.
-    Approve { source: u32 },
+    Approve {
+        source: u32,
+        /// Marks one more folder as `add --apart` does; repeatable.
+        #[arg(long)]
+        apart: Vec<String>,
+        /// Marks the mass folders the last `look` proposed.
+        #[arg(long)]
+        apart_proposed: bool,
+    },
     /// Reads every waiting file. Starts itself again after a file that crashes it; Ctrl+C stops it cleanly.
     Read {
         #[arg(long, hide = true)]
@@ -120,7 +128,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
             sources,
             accept_missing,
         } => look(&knowledge, &sources, accept_missing)?,
-        Command::Approve { source } => approve(&knowledge, source)?,
+        Command::Approve {
+            source,
+            apart,
+            apart_proposed,
+        } => approve(&knowledge, source, apart, apart_proposed)?,
         Command::Read { .. } => return read::in_process(&knowledge),
         Command::Status => status(&knowledge)?,
         Command::Ask(args) => ask::ask(&knowledge, args)?,
@@ -159,24 +171,36 @@ fn look(knowledge: &Knowledge, only: &[u32], accept_missing: bool) -> Result<()>
             Some(Held::Stopped) | None => {}
         }
         for folder in &report.crowded {
-            println!("  a mass folder, better added with --apart: {folder}");
+            let folder = if folder.is_empty() {
+                "the whole source"
+            } else {
+                folder
+            };
+            println!("  a mass folder, better approved with --apart-proposed: {folder}");
         }
     }
     Ok(())
 }
 
-fn approve(knowledge: &Knowledge, id: u32) -> Result<()> {
+fn approve(knowledge: &Knowledge, id: u32, more: Vec<String>, proposed: bool) -> Result<()> {
     let known = knowledge.sources()?;
     let Source {
         name,
         root,
         skip,
-        apart,
+        mut apart,
+        crowded,
         ..
     } = known
         .into_iter()
         .find(|source| source.id == id)
         .with_context(|| format!("there is no source {id}"))?;
+    apart.extend(more);
+    if proposed {
+        apart.extend(crowded);
+    }
+    apart.sort();
+    apart.dedup();
     knowledge.put_source(&NewSource {
         id: Some(id),
         name,
@@ -197,6 +221,9 @@ fn status(knowledge: &Knowledge) -> Result<()> {
             " (not approved)"
         };
         println!("{} {}{approved}: {}", source.id, source.name, source.root);
+        if !source.apart.is_empty() {
+            println!("  {} folders apart", source.apart.len());
+        }
         for count in &status.counts {
             println!(
                 "  {:?} {:?}: {} files, {} MB",
