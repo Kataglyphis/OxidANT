@@ -1845,7 +1845,7 @@ pub(crate) mod tests {
             "spent its budget thinking",
             "412 characters of thinking, 128 tokens",
             "llm_max_new_tokens",
-            "thinking off at the endpoint",
+            "or switch thinking off",
         ] {
             assert!(hint.contains(part), "{part}: {hint}");
         }
@@ -1856,7 +1856,7 @@ pub(crate) mod tests {
             hint.contains("it only thought (412 characters of thinking, 128 tokens)"),
             "{hint}"
         );
-        assert!(hint.contains("thinking off at the endpoint"), "{hint}");
+        assert!(hint.ends_with("; switch thinking off"), "{hint}");
         assert!(!hint.contains("llm_max_new_tokens"), "{hint}");
     }
 

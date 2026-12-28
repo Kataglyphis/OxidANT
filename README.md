@@ -64,6 +64,7 @@ Prerequisites, the API docs and Linux containers locally:
 | --- | --- |
 | Prerequisites, build profiles, the API docs | [docs/getting-started.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/getting-started.md) |
 | The crates, what each target builds, and the consumers | [docs/crates.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/crates.md) |
+| What runs where, and the test behind it | [docs/support-matrix.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/support-matrix.md) |
 | Language models: the chain GenAI or an endpoint, the CLI, the Flutter bridge | [text.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/text.md) |
 | Questions about your own files, answered on this computer | [knowledge.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/knowledge.md) |
 | Tests, lints and the GPU tests | [docs/testing.md](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/testing.md) |

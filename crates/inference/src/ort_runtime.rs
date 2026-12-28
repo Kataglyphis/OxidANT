@@ -60,6 +60,11 @@ mod tests {
     #[test]
     fn every_session_starts_from_the_builder_that_stays_on_the_cpu() {
         let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        // The arm64 run job gets the test program without the sources; the lane that built it reads them.
+        if !crates.join("inference/src/ort_runtime.rs").is_file() {
+            eprintln!("no sources at {}: nothing to read", crates.display());
+            return;
+        }
         let (mut folders, mut own) = (vec![crates.to_owned()], Vec::new());
         while let Some(folder) = folders.pop() {
             for entry in std::fs::read_dir(folder).unwrap() {

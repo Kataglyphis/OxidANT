@@ -2,9 +2,10 @@
 
 use std::io::Cursor;
 
-use calamine::{DataRef, DataType, ExcelDateTime, Reader, Xlsx};
+use calamine::{Cell, DataRef, DataType, ExcelDateTime, Reader, Xlsb, Xlsx};
 
-use super::{office, Found, Refusal};
+use super::ole::u32_at;
+use super::{office, plain, Found, Refusal, MAX_TEXT_BYTES};
 use crate::store::{Page, PART_CHARS};
 
 /// The pieces of one sheet, cut between rows.
@@ -90,7 +91,42 @@ fn text_of(cell: &impl DataType) -> String {
     }
 }
 
-/// Cell by cell: one cell in the last row of a sheet must not reserve the million rows above it.
+/// Cell by cell: one cell in the last row of a sheet must not reserve the million rows above it. Returns whether the
+/// file may give more text.
+fn read_cells<'a, E: std::fmt::Display>(
+    found: &mut Found,
+    sheet: &str,
+    mut next: impl FnMut() -> Result<Option<Cell<DataRef<'a>>>, E>,
+    page_done: &dyn Fn(),
+) -> Result<bool, Refusal> {
+    let (mut pieces, mut row, mut at) = (Pieces::new(sheet), Vec::new(), None);
+    // A million cells may share one long text.
+    let mut left = MAX_TEXT_BYTES;
+    while let Some(cell) = next().map_err(Refusal::broken)? {
+        if matches!(cell.get_value(), DataRef::Empty) {
+            continue;
+        }
+        if at != Some(cell.get_position().0) {
+            pieces.row(&row);
+            row.clear();
+            at = Some(cell.get_position().0);
+            page_done();
+        }
+        let text = text_of(cell.get_value());
+        let used = text.len();
+        row.push(text);
+        match left.checked_sub(used) {
+            Some(rest) => left = rest,
+            None => break,
+        }
+    }
+    pieces.row(&row);
+    Ok(pieces
+        .done()
+        .into_iter()
+        .all(|page| found.add(None, page.text)))
+}
+
 pub fn xlsx(bytes: Vec<u8>, page_done: &dyn Fn()) -> Result<Found, Refusal> {
     if office::is_locked(&bytes) {
         return Err(Refusal::Locked);
@@ -102,21 +138,160 @@ pub fn xlsx(bytes: Vec<u8>, page_done: &dyn Fn()) -> Result<Found, Refusal> {
         let Ok(mut cells) = book.worksheet_cells_reader(&sheet) else {
             continue;
         };
-        let (mut pieces, mut row, mut at) = (Pieces::new(&sheet), Vec::new(), None);
-        while let Some(cell) = cells.next_cell().map_err(Refusal::broken)? {
-            if matches!(cell.get_value(), DataRef::Empty) {
-                continue;
-            }
-            if at != Some(cell.get_position().0) {
-                pieces.row(&row);
-                row.clear();
-                at = Some(cell.get_position().0);
-                page_done();
-            }
-            row.push(text_of(cell.get_value()));
+        if !read_cells(&mut found, &sheet, || cells.next_cell(), page_done)? {
+            break;
         }
-        pieces.row(&row);
-        found.pages.extend(pieces.done());
+    }
+    Ok(found)
+}
+
+/// Where the library finds the parts it reads as records, in small letters: it does not mind the case of a name.
+const KEPT: [&str; 4] = [
+    "xl/workbook.bin",
+    "xl/sharedstrings.bin",
+    "xl/styles.bin",
+    "xl/externallinks/",
+];
+/// Read cell by cell; nothing of these is kept.
+const SHEETS: [&str; 4] = [
+    "xl/worksheets/",
+    "xl/chartsheets/",
+    "xl/dialogsheets/",
+    "xl/macrosheets/",
+];
+
+const LINKS: &str = "xl/_rels/workbook.bin.rels";
+/// The names of sheets and formulas the library may make of a workbook; real ones take a few megabytes.
+const MAX_KEPT_BYTES: usize = 512 << 20;
+/// About what a name takes beside its letters.
+const NAME_BYTES: usize = 64;
+
+/// What the library keeps of the parts that are no sheets. Entries of a few bytes each copy the name of a sheet, so
+/// one long name in a small file fills the memory.
+#[derive(Default)]
+struct Kept {
+    records: usize,
+    copies: usize,
+    longest: usize,
+    /// The most sheets that one other workbook names, and how many links lead to other workbooks.
+    tabs: usize,
+    links: usize,
+}
+
+impl Kept {
+    /// Notes the name at `at` and gives the place behind it.
+    fn name(&mut self, record: &[u8], at: usize) -> Option<usize> {
+        let units = u32_at(record, at)? as usize;
+        let end = Some(at + 4 + units * 2).filter(|end| *end <= record.len())?;
+        // One unit is at most three bytes of UTF-8.
+        self.longest = self.longest.max(units * 3);
+        Some(end)
+    }
+
+    fn record(&mut self, kind: u16, record: &[u8]) {
+        self.records += 1;
+        match kind {
+            // A sheet: its number, the name of its link, its own name.
+            0x9c => {
+                let link = u32_at(record, 8).unwrap_or(0) as usize;
+                self.name(record, 12 + link * 2);
+            }
+            // The sheets that formulas refer to.
+            0x16a => self.copies += record.len() / 12,
+            // A named formula; a mark in it that stands for a name takes five bytes.
+            0x27 => {
+                let formula = self.name(record, 9).unwrap_or(0);
+                self.copies += (record.len() - formula) / 5;
+            }
+            // The sheets of another workbook.
+            0x167 => {
+                let (mut at, mut tabs) = (4, 0);
+                while let Some(next) = self.name(record, at) {
+                    (at, tabs) = (next, tabs + 1);
+                }
+                self.tabs = self.tabs.max(tabs);
+            }
+            _ => {}
+        }
+    }
+
+    fn bytes(&self) -> usize {
+        let names = self
+            .copies
+            .saturating_add(self.tabs.saturating_mul(self.links));
+        names
+            .saturating_mul(self.longest + NAME_BYTES)
+            .saturating_add(self.records.saturating_mul(NAME_BYTES))
+    }
+}
+
+/// The kind of the first of these records, its bytes and what follows it; `None` where it claims more than there is.
+fn next_record(bytes: &[u8]) -> Option<(u16, &[u8], &[u8])> {
+    // Kind and length take seven bits of each byte; the eighth says that one more follows.
+    let (first, mut rest) = bytes.split_first()?;
+    let mut kind = u16::from(first & 0x7f);
+    if first & 0x80 != 0 {
+        let (second, after) = rest.split_first()?;
+        kind |= u16::from(second & 0x7f) << 7;
+        rest = after;
+    }
+    let mut length = 0;
+    for shift in [0, 7, 14, 21] {
+        let (byte, after) = rest.split_first()?;
+        length |= usize::from(byte & 0x7f) << shift;
+        rest = after;
+        if byte & 0x80 == 0 {
+            break;
+        }
+    }
+    let (record, rest) = rest.split_at_checked(length)?;
+    Some((kind, record, rest))
+}
+
+/// The library reserves what a record claims and keeps every name and shared text, so both are measured before.
+fn check_records(bytes: &[u8]) -> Result<(), Refusal> {
+    let (mut parts, mut kept) = (office::open(bytes)?, Kept::default());
+    for name in parts.names()? {
+        let raw = office::raw(&mut parts, &name)?.unwrap_or_default();
+        let place = name.replace('\\', "/").to_lowercase();
+        if place == LINKS {
+            office::for_each(&plain::decode(&raw)?, "Relationship", |link| {
+                let target = office::value(link, "Target").unwrap_or_default();
+                kept.links += usize::from(target.starts_with("externalLinks/"));
+            })?;
+        }
+        let is_in = |places: [&str; 4]| places.iter().any(|start| place.starts_with(start));
+        let is_kept = is_in(KEPT);
+        if place.ends_with(".rels") || !(is_kept || is_in(SHEETS)) {
+            continue;
+        }
+        let mut rest = raw.as_slice();
+        while !rest.is_empty() {
+            let (kind, record, after) = next_record(rest)
+                .ok_or_else(|| Refusal::broken(format!("{name} claims more than it holds")))?;
+            if is_kept {
+                kept.record(kind, record);
+            }
+            rest = after;
+        }
+    }
+    match kept.bytes() > MAX_KEPT_BYTES {
+        true => Err(Refusal::broken("its names would fill the memory")),
+        false => Ok(()),
+    }
+}
+
+pub fn xlsb(bytes: Vec<u8>, page_done: &dyn Fn()) -> Result<Found, Refusal> {
+    check_records(&bytes)?;
+    let mut book = Xlsb::new(Cursor::new(bytes)).map_err(Refusal::broken)?;
+    let mut found = Found::default();
+    for sheet in book.sheet_names() {
+        let Ok(mut cells) = book.worksheet_cells_reader(&sheet) else {
+            continue;
+        };
+        if !read_cells(&mut found, &sheet, || cells.next_cell(), page_done)? {
+            break;
+        }
     }
     Ok(found)
 }

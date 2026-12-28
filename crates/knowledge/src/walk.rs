@@ -306,6 +306,8 @@ impl Recorder<'_> {
         let (folder, name) = seen.path.rsplit_once('/').unwrap_or(("", &seen.path));
         let limit = self.knowledge.limits.max_file_bytes;
         let first = kinds::state_before_reading(name, seen.size, limit);
+        // Written anew at every walk: an older version may not have known what this file is.
+        let kind = kinds::kind_of(name).0;
         let Some(known) = self.known(tx, &seen.path)? else {
             self.report.new += 1;
             return self.insert(tx, seen, (folder, name), first);
@@ -318,8 +320,8 @@ impl Recorder<'_> {
                 State::Later | State::Unsupported | State::TooLarge => first,
                 state => state,
             };
-            tx.prepare_cached("UPDATE file SET round = ?2, state = ?3 WHERE id = ?1")?
-                .execute(params![known.id, self.round, state])?;
+            tx.prepare_cached("UPDATE file SET round = ?2, state = ?3, kind = ?4 WHERE id = ?1")?
+                .execute(params![known.id, self.round, state, kind])?;
             return Ok(());
         }
         self.report.changed += 1;
@@ -327,9 +329,9 @@ impl Recorder<'_> {
             .execute([known.content])?;
         tx.prepare_cached(
             "UPDATE file SET size = ?2, mtime_ns = ?3, state = ?4, detail = '', attempts = 0, content_id = NULL,
-                round = ?5 WHERE id = ?1",
+                round = ?5, kind = ?6 WHERE id = ?1",
         )?
-        .execute(params![known.id, seen.size, seen.mtime_ns, first, self.round])?;
+        .execute(params![known.id, seen.size, seen.mtime_ns, first, self.round, kind])?;
         Ok(())
     }
 

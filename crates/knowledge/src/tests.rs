@@ -735,6 +735,29 @@ fn a_file_over_the_limit_waits_once_the_limit_allows_it() {
 }
 
 #[test]
+fn a_file_an_older_version_could_not_read_is_read_although_it_never_changed() {
+    let lab = Lab::new();
+    lab.write("brief.rtf", r"{\rtf1 Stromvertrag f\'fcr das Haus}");
+    lab.write("post.pst", "bleibt liegen");
+    let id = lab.add();
+    lab.look(id);
+    // As a version left them that knew neither of the two formats.
+    let older = "UPDATE file SET state = 'unsupported', kind = 'other'";
+    lab.knowledge.writer().execute_batch(older).unwrap();
+    assert_eq!(lab.read(), 0);
+    let report = lab.look(id);
+    assert_eq!((report.new, report.changed), (0, 0));
+    assert_eq!(lab.read(), 1);
+    assert_eq!(lab.find("Stromvertrag"), [("brief.rtf".into(), "paper")]);
+    let kinds = "SELECT count(*) FROM file WHERE (path, kind) IN (VALUES ('brief.rtf', 'office'), ('post.pst', 'mail'))";
+    assert_eq!(lab.count(kinds), 2);
+    assert_eq!(
+        lab.states(),
+        BTreeMap::from([(State::Read, 1), (State::Unsupported, 1)])
+    );
+}
+
+#[test]
 fn only_our_own_database_is_opened() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join(store::INDEX_FILE);

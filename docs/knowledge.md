@@ -28,12 +28,19 @@ target/knowledge/knowledge ask "When does the lease end?" --find   # the passage
 
 | Kind | Files | State after reading |
 | --- | --- | --- |
-| Text | PDF, `docx`, `pptx`, `xlsx`, `xls`, `ods`, `eml`, HTML, plain text and code | `read` |
+| Text | PDF, HTML, plain text and code | `read` |
+| Office | `docx`, `doc`, `dot`, `odt`, `rtf`; `xlsx`, `xlsb`, `xls`, `ods`; `pptx`, `ppt`, `pps`, `odp` | `read` |
+| Mail, books | `eml`, `msg`, `mbox`; `epub` | `read` |
 | Scan | A PDF page with a picture and fewer than 50 letters | the page is noted; a PDF of such pages is a `scan` |
 | Later | Photos, sound, film | found by name, never opened |
-| Refused | Password-protected files, files over 256 MB | `locked`, `too_large` |
+| Refused | Files with a password or copy protection, files over 256 MB | `locked`, `too_large` |
+| Not read | Archives and everything else | `unsupported` |
 
-One content is stored once, however many files hold it.
+- One content is stored once, however many files hold it.
+- Once a version can read a format, `look` takes in what the index held as `unsupported`; the files need no change.
+- Word is read from version 6 on, PowerPoint from 97 on. Older files are an `error`.
+- A small file that would fill the memory is an `error` too: an `xlsb` that repeats a name millions of times, 100,000 slides.
+- An attachment is found by its name. Its text is read only where it is saved as a file of its own.
 
 ## Rules
 
@@ -47,6 +54,8 @@ One content is stored once, however many files hold it.
 - **A number in an answer was offered to the model.** Others are removed. That the passage supports the sentence is not
   checked, so show the source beside the answer.
 - **Nothing of a file goes into a log**: not its name, not its text.
+- **Nothing that can carry code is opened in its program.** `may_open` says no to web pages and to every format that takes
+  macros under its usual name, such as `doc`, `xls`, `odt` and `rtf`. Their text is shown all the same.
 
 ## How a file that breaks its reader is contained
 

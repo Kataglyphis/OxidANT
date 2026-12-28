@@ -28,6 +28,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
   above 0, and every lobe with a share gets at least one sample in ten. `lobe_chance` takes a share up to 1e-6 as none.
 - Both tests failed on a Radeon RX 9070 XT and pass there now. A new reference case holds the second one on every GPU.
 
+### 2026-12-28 — Capability-driven quality reports
+
+- The ANTfrastructure pin moves to `7e87d09b3` and the report caller selects `quality-report-mode: auto` for declared
+  remote artifacts. Hosted CI needs the compatible hub workflow on `develop` first.
+
 ### 2026-12-28 — Questions about your own files
 
 - `crates/knowledge` reads the folders a user names into an index on this computer, and a model on this computer answers
@@ -36,8 +41,24 @@ on 2026-09-15, verbatim. Nothing was deleted.
   endpoint's refusal of a prompt past its context is now `ContextLengthExceeded` instead of `EndpointStatus(400)`.
 - The workspace needs Rust 1.98, because `mail-parser` does.
 
+### 2026-12-28 — More kinds of your own files are read
+
+- `knowledge` reads `doc`, `dot`, `ppt`, `pps`, `rtf`, `odt`, `odp`, `xlsb`, `msg`, `mbox` and `epub`. An index that holds such
+  files as `unsupported` takes them in at the next `look` and `read`. Checked against 924 public files of other programs
+  beside Apache Tika's text.
+- `may_open` refuses every format that can carry macros under its usual name; `doc`, `xls` and `ods` passed before.
+- A workbook in which a million cells share one long text no longer fills the memory, and the text of an `eml` names who
+  got a copy.
+
 ### Fixed (2026-12-28)
 
+- A stream of GenAI or of the browser's engine no longer shows the thinking as answer text where the chat template opens
+  the `<think>` block in the prompt, as QwQ's does. Such a reply starts inside the block
+  (`ReplyStream::to_prompt`). One that never closes it has no answer and says that it only thought. Before, its thinking
+  was the answer. An endpoint does not show its prompt, so there the thinking is still taken back when `</think>` comes
+  ([docs/text.md](docs/text.md#generating)).
+- `kataglyphis_cli chat` says on stderr why a reply has no words, such as a budget spent on thinking. It printed a blank line.
+- The advice for a reply that only thought says `switch thinking off`, no longer `at the endpoint`: a local model has none.
 - A profile's share of the processor never exceeds 100 percent. On a full machine it came out at 100.6, since the
   program's time and the clock are read a moment apart.
 - Two tests failed only on Windows arm64: that share, and the list of devices, which names `qnn` there.

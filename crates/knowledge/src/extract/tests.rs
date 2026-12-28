@@ -7,18 +7,18 @@ use zip::write::SimpleFileOptions;
 
 use super::*;
 
-fn read(name: &str, bytes: impl Into<Vec<u8>>) -> Reading {
+pub(super) fn read(name: &str, bytes: impl Into<Vec<u8>>) -> Reading {
     extract(name, bytes.into(), &|| {})
 }
 
-fn text(name: &str, bytes: impl Into<Vec<u8>>) -> String {
+pub(super) fn text(name: &str, bytes: impl Into<Vec<u8>>) -> String {
     let reading = read(name, bytes);
     assert_eq!(reading.state, State::Read, "{}", reading.detail);
     let texts: Vec<String> = reading.pages.into_iter().map(|page| page.text).collect();
     texts.join("\n--\n")
 }
 
-fn archive(parts: &[(&str, &str)]) -> Vec<u8> {
+pub(super) fn archive(parts: &[(&str, &str)]) -> Vec<u8> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     for (name, text) in parts {
         zip.start_file(*name, SimpleFileOptions::default()).unwrap();
@@ -396,12 +396,21 @@ fn a_letter_that_forbids_copying_is_read_and_a_locked_one_is_named() {
 
 #[test]
 fn a_file_of_the_wrong_kind_is_an_error_with_a_reason() {
-    for name in ["a.pdf", "a.docx", "a.xlsx", "a.pptx", "a.xls", "a.ods"] {
+    for name in [
+        "a.pdf", "a.docx", "a.xlsx", "a.pptx", "a.xls", "a.ods", "a.xlsb", "a.odt", "a.odp",
+        "a.epub", "a.doc", "a.dot", "a.ppt", "a.pps", "a.rtf", "a.msg", "a.mbox",
+    ] {
         let reading = read(name, "kein echtes Dokument");
         assert_eq!(reading.state, State::Error, "{name}");
         assert!(!reading.detail.is_empty(), "{name}");
     }
-    assert_eq!(read("a.docx", archive(&[("x", "y")])).state, State::Error);
+    for name in ["a.docx", "a.odt", "a.odp", "a.epub", "a.xlsb"] {
+        assert_eq!(
+            read(name, archive(&[("x", "y")])).state,
+            State::Error,
+            "{name}"
+        );
+    }
 }
 
 #[test]

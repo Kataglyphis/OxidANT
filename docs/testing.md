@@ -392,8 +392,8 @@ Then the step runs the browser's turn and agent loop ([text.md](text.md#the-brow
 
 1. `cargo test --lib` on wasm32 runs llguidance's mask suite in node: a one-value enum, compact JSON, a refused `$ref`.
 2. `scripts/linux/text-web-agent.mjs` drives the wasm module over the hub's loop and a fake decoder of the tiny model:
-   the schema case, the tool cases, the refusals and a stop string, then the agent with a read tool, an approved and a
-   denied act, a cancel, a host past its timeout, plain words and a failed turn.
+   the schema case, the tool cases, the refusals, a stop string and a template that opens the thinking, then the agent
+   with a read tool, an approved and a denied act, a cancel, a host past its timeout, plain words and a failed turn.
 3. `scripts/linux/text-web-chrome.sh` stages the image's ORT Web and replays the tiny model's fixture and tool cases
    in Chrome, through the hub's `ort-web-loader-check.js --chat scripts/linux/text-web-chat.mjs`. Every case must
    answer as the fixture says (`ort-web-fixture-verdict.js`).
