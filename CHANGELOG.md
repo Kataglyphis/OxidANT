@@ -20,6 +20,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
   WGSL files from both 2026.23.1 and 2026.24.2.
 - The vertex positions carry `[vk::invariant]`, which 2026.24.2 honours in SPIR-V and 2026.23.1 ignores with a warning.
 
+### Fixed (2026-12-28, two rounding errors on an AMD card)
+
+- The clouds had a seam at every wrap of the noise volume: `wrap_cell` took `floor(3 / 3)` as 0 where the GPU divides to
+  just below 1. It now divides `cell + 0.5`, which gives the same cells and never lands on the edge.
+- A path that is reflected in full inside glass sent about 8 % of its samples through the surface. Rounding left a share
+  above 0, and every lobe with a share gets at least one sample in ten. `lobe_chance` takes a share up to 1e-6 as none.
+- Both tests failed on a Radeon RX 9070 XT and pass there now. A new reference case holds the second one on every GPU.
+
 ### 2026-12-28 — Questions about your own files
 
 - `crates/knowledge` reads the folders a user names into an index on this computer, and a model on this computer answers

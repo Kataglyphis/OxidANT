@@ -8,6 +8,15 @@ import path_estimator;
 import surface_lighting;
 import transmission;
 
+// A smaller share of the light is what rounding leaves of none.
+static const float LEAST_SHARE = 1e-6;
+
+// The chance of a lobe with this share; one in ten at least, for left to the others' samples a narrow one sparkles.
+float lobe_chance(float share)
+{
+    return share > LEAST_SHARE ? max(share, 0.1) : 0.0;
+}
+
 // The chance to sample each lobe by its share of the light: coat, base GGX, cosine, sheen; the transmitted one has the rest.
 float4 layered_chances(float3 albedo, float metallic, float4 reflectance, float2 energy, SurfaceLayers layers)
 {
@@ -18,11 +27,9 @@ float4 layered_chances(float3 albedo, float metallic, float4 reflectance, float2
     float under_all = layers_transmission(layers);
     float4 share = float4(coat_albedo(layers), under_all * dot(mirrored, LUMA), under_all * dot(scattered, LUMA),
         under_coat * dot(sheen_albedo(layers), LUMA));
-    // One in ten at least for a lobe that is there: left to the others' samples a narrow one sparkles.
-    float4 chances = float4(share.x > 0.0 ? max(share.x, 0.1) : 0.0, share.y > 0.0 ? max(share.y, 0.1) : 0.0,
-        share.z > 0.0 ? max(share.z, 0.1) : 0.0, share.w > 0.0 ? max(share.w, 0.1) : 0.0);
+    float4 chances = float4(lobe_chance(share.x), lobe_chance(share.y), lobe_chance(share.z), lobe_chance(share.w));
     float through = under_all * dot(through_share(albedo, metallic, reflectance, energy, layers), LUMA);
-    return chances / (chances.x + chances.y + chances.z + chances.w + (through > 0.0 ? max(through, 0.1) : 0.0));
+    return chances / (chances.x + chances.y + chances.z + chances.w + lobe_chance(through));
 }
 
 // The chance layered_chances leaves the light that goes through; exactly 0 where none does, for there is no direction then.

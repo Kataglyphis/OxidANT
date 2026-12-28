@@ -92,10 +92,10 @@ float3 hash33(float3 p3)
     return frac((p3.xxy + p3.yxx) * p3.zyx);
 }
 
-// A lattice cell in [0, period): fmod keeps the dividend's sign, which would make cell -1 differ from period - 1.
+// A whole cell in [0, period), for negative ones too; the half keeps a GPU whose 3 / 3 is just below 1 off the edge.
 float3 wrap_cell(float3 cell, float period)
 {
-    return cell - period * floor(cell / period);
+    return cell - period * floor((cell + 0.5) / period);
 }
 
 // Worley noise in [0, 1]: minDist starts at 1.0 and only decreases.
