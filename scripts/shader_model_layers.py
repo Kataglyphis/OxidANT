@@ -217,6 +217,15 @@ def layered_ambient(s: Surface, energy: Vec, layers: Layers, sky: SkyLight, bent
 # ---- common/layered_bounce.slang ----
 
 
+def lobe_chance(share: Real) -> Real:
+    if share.v > 1e-6:
+        if share.v < 0.1:
+            visit("a weak lobe's floor")
+        return rmax(share, 0.1)
+    visit("what rounding leaves of none" if share.v > 0.0 else "a lobe that is not there")
+    return Real(0.0)
+
+
 def layered_chances(s: Surface, energy: Vec, layers: Layers) -> Vec:
     luma = Vec(*LUMA)
     mirrored = sm.specular_albedo(energy, s.reflectance)
@@ -226,17 +235,8 @@ def layered_chances(s: Surface, energy: Vec, layers: Layers) -> Vec:
     under_all = layers_transmission(layers)
     shares = (coat_albedo(layers), under_all * dot(mirrored, luma), under_all * dot(scattered, luma),
               under_coat * dot(sheen_albedo(layers), luma))
-    chances = []
-    for share in shares:
-        if share.v > 0.0:
-            if share.v < 0.1:
-                visit("a weak lobe's floor")
-            chances.append(rmax(share, 0.1))
-        else:
-            visit("a lobe that is not there")
-            chances.append(Real(0.0))
-    through = under_all * dot(passed * layers.glass.transmission, luma)
-    kept = rmax(through, 0.1) if through.v > 0.0 else Real(0.0)
+    chances = [lobe_chance(share) for share in shares]
+    kept = lobe_chance(under_all * dot(passed * layers.glass.transmission, luma))
     return Vec(*chances) / (chances[0] + chances[1] + chances[2] + chances[3] + kept)
 
 

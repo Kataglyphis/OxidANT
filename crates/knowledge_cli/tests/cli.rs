@@ -119,6 +119,54 @@ fn a_question_is_answered_from_the_folder() {
 }
 
 #[test]
+fn a_measurement_prints_numbers_and_shows_the_files_only_when_asked() {
+    let dir = looked_at();
+    let path = dir.path().join("Haus/Zimtlaterne.txt");
+    let thanks = "Wir danken und grüßen aus der Ferne. ".repeat(10);
+    fs::write(
+        &path,
+        format!("Der Quarzvogel wohnt in Musterstadt. {thanks}"),
+    )
+    .unwrap();
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(std::time::SystemTime::now() - Duration::from_secs(3_600))
+        .unwrap();
+    for args in [&["look"][..], &["approve", "1"], &["read"]] {
+        knowledge(dir.path()).args(args).assert().success();
+    }
+    let measure = |more: &[&str]| {
+        let mut script = vec![(404, "text/plain".into(), String::new())];
+        script.extend(["Wo wohnt der Quarzvogel?", "JA"].map(|reply| {
+            let body = chat_stream(&[reply], "stop", 9);
+            (200, "text/event-stream".into(), body)
+        }));
+        let server = FakeServer::script(script);
+        let output = knowledge(dir.path())
+            .env("RUST_LOG", "trace")
+            .args(["measure", "--model", "m", "--base-url", &server.base_url])
+            .args(more)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let said = String::from_utf8(output.stdout).unwrap();
+        (said, String::from_utf8_lossy(&output.stderr).into_owned())
+    };
+    let (said, logged) = measure(&[]);
+    assert_eq!(
+        said,
+        "1: place 1\n\
+         1 questions: right file among the places 1, in the first place 1\n\
+         0 missed: another passage answers 0, listed by name 0\n\
+         not asked: 0 passages the model declined, 1 files without a passage\n"
+    );
+    for word in ["Zimtlaterne", "Quarzvogel", "Musterstadt"] {
+        assert!(!logged.contains(word), "{word} in {logged}");
+    }
+    let (said, _) = measure(&["--show"]);
+    assert!(said.contains("Wo wohnt der Quarzvogel?") && said.contains("Zimtlaterne.txt"));
+}
+
+#[test]
 fn folders_marked_as_apart_add_up() {
     let dir = looked_at();
     for folder in ["Bücher", "Protokolle", "Bücher"] {

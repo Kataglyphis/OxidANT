@@ -47,10 +47,14 @@ its open work is here.
       arm64 CPU (`docs/running.md`), not with 2, 4 or 6 threads, nor on a Raspberry Pi 5 or a graphics card, and 50 photos are few. Next: time it on the Pi and
       on the RX 9070 XT, and look at a day of its visits beside N's. Done when `docs/running.md` says where M keeps
       ObservANT's 500 ms a picture.
-- [ ] **Your own files: read a real NAS and answer 20 real questions** (M, ★★★). `crates/knowledge` passes its tests on
-      made-up files; no large real folder was read yet, and the reading speed on a Snapdragon is not measured. Next: `knowledge
-      read` there, then the owner's 20 questions with a known file. Done when 16 of the first 18 have the right file among the
-      five places; the constants in `crates/knowledge/src/query.rs` and `crates/knowledge/src/store.rs` move until then.
+- [ ] **Your own files: read a real NAS and answer 20 real questions** (M, ★★★). Small real shares were read on a
+      Snapdragon, and 15 of 20 questions a model wrote found their file
+      ([docs/knowledge.md](docs/knowledge.md#measuring-the-search)); no large share was read yet. Next: search by meaning (below),
+      then `knowledge measure` again. Done when 16 of the first 18 have the right file among the five places; the constants in `crates/knowledge/src/query.rs` and `crates/knowledge/src/store.rs` move until then.
+- [ ] **Your own files: search by meaning** (L, ★★★). The search knows words only: "der Vertrag endet" does not find "Vertragsende",
+      and some questions share hardly a word with their page. Next: an embedding of each passage from a model on this computer,
+      stored in the index, as a third list beside *papers* and *library*. Done when `knowledge measure` finds more files than
+      without it, with one seed and model, and a search stays under two seconds.
 - [ ] **Your own files in the app** (L, ★★★). After the row above: `src/api/knowledge.rs`, a folder picker in ANThology and a
       page in OmniAccelerANT that adds a folder, shows the progress and answers with sources. Done when the installed app reads
       a folder and answers on Windows arm64, Windows x64 and Linux.
@@ -64,7 +68,11 @@ its open work is here.
 
 - [ ] **Your own files: what is not read yet** (L, ★★). Scanned pages (`page_todo` lists them), photos, sound and film; files over
       256 MB; archives, `pst` among them. A file a cloud drive keeps only as a placeholder is downloaded when it is read: ask first.
-      Search by meaning would find "der Vertrag endet" for "Vertragsende". Each kind is done when a test file of it answers a question.
+      Each kind is done when a test file of it answers a question.
+- [ ] **Your own files: PDFs with a broken cross-reference table** (S, ★★). 15 of about 900 real PDFs end as `error` with "Invalid
+      cross-reference table", though other readers may open them. Next: make such a file for the tests, then let
+      `crates/knowledge/src/extract/pdf.rs` rebuild the table from the objects, or report it to `pdf_oxide`. Done when the test
+      file's text is found.
 - [ ] **Watch the weekly riscv64 GPU run's 180 minutes** (M, ★★). Four of the last five runs were cut off at the
       old 120. Run 50570110338 (2026-12-20) had only come to `feature_matrix`, the renderer's twelfth test file.
       Done when a scheduled run is green; if one hits the limit again, shards split the suites, as

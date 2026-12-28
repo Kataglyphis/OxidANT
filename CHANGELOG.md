@@ -13,6 +13,21 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-28, the shaders are ready for slangc 2026.24.2)
+
+- `sky_grid` and `cloud_unpack` copy a uniform before a function takes it. slangc 2026.24.2 passed a pointer into the
+  uniform, and naga refused it in `forward`, `fog_volume`, `cloud_march` and `traced`. Now naga 30 and 31 take all 85
+  WGSL files from both 2026.23.1 and 2026.24.2.
+- The vertex positions carry `[vk::invariant]`, which 2026.24.2 honours in SPIR-V and 2026.23.1 ignores with a warning.
+
+### Fixed (2026-12-28, two rounding errors on an AMD card)
+
+- The clouds had a seam at every wrap of the noise volume: `wrap_cell` took `floor(3 / 3)` as 0 where the GPU divides to
+  just below 1. It now divides `cell + 0.5`, which gives the same cells and never lands on the edge.
+- A path that is reflected in full inside glass sent about 8 % of its samples through the surface. Rounding left a share
+  above 0, and every lobe with a share gets at least one sample in ten. `lobe_chance` takes a share up to 1e-6 as none.
+- Both tests failed on a Radeon RX 9070 XT and pass there now. A new reference case holds the second one on every GPU.
+
 ### 2026-12-28 — The nightly coverage run gets the time it needs
 
 - tarpaulin's limit counts for a whole test program, not for one test. `sky_visibility` renders on the CPU with the path
@@ -30,6 +45,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `Endpoint` has `local_only` (no proxy, no redirect) and `passes_on_to` (names the host of an Ollama cloud model). An
   endpoint's refusal of a prompt past its context is now `ContextLengthExceeded` instead of `EndpointStatus(400)`.
 - The workspace needs Rust 1.98, because `mail-parser` does.
+- `knowledge measure` tells in numbers how often a question finds its file. A model on this computer writes the questions from
+  files of the index ([docs/knowledge.md](docs/knowledge.md#measuring-the-search)).
 
 ### 2026-12-28 — More kinds of your own files are read
 

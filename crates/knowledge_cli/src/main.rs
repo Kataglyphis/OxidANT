@@ -4,6 +4,8 @@
 #![warn(clippy::too_many_lines)]
 
 mod ask;
+mod measure;
+mod model;
 mod read;
 
 use std::path::PathBuf;
@@ -60,6 +62,8 @@ enum Command {
     Status,
     /// Answers a question from the files, or only lists the passages that fit.
     Ask(ask::AskArgs),
+    /// Measures the search: a model on this computer writes questions from read files. Prints numbers only.
+    Measure(measure::MeasureArgs),
     /// Forgets a source and erases its text from the index. The files themselves are never touched.
     Remove { source: u32 },
 }
@@ -81,9 +85,9 @@ struct AddArgs {
 fn main() -> ExitCode {
     let env = env_logger::Env::default().default_filter_or("warn");
     let mut log = env_logger::Builder::from_env(env);
-    // These write parts of documents into their log, so RUST_LOG alone does not wake them.
-    for reader in ["pdf_oxide", "mail_parser"] {
-        log.filter_module(reader, log::LevelFilter::Off);
+    // These write parts of documents into their log, ureq the prompt's bytes, so RUST_LOG alone does not wake them.
+    for talker in ["pdf_oxide", "mail_parser", "ureq", "ureq_proto"] {
+        log.filter_module(talker, log::LevelFilter::Off);
     }
     log.init();
     let cli = Cli::parse();
@@ -136,6 +140,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Read { .. } => return read::in_process(&knowledge),
         Command::Status => status(&knowledge)?,
         Command::Ask(args) => ask::ask(&knowledge, args)?,
+        Command::Measure(args) => measure::measure(&knowledge, args)?,
         Command::Remove { source } => {
             knowledge.remove_source(source)?;
             let report = knowledge.settle(&Control::default())?;

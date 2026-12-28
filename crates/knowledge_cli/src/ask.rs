@@ -1,14 +1,13 @@
 //! `knowledge ask`: the passages first, then the answer as it is written.
 
 use std::io::Write;
-use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::{Args, ValueEnum};
-use kataglyphis_knowledge::{Ask, AskEvent, FileRef, Found, Knowledge, Language, LocalModel};
-use kataglyphis_text::endpoint::EndpointChoice;
-use kataglyphis_text::genai::{GenaiGenerator, Provider};
+use kataglyphis_knowledge::{Ask, AskEvent, FileRef, Found, Knowledge, Language};
 use kataglyphis_text::CancelToken;
+
+use crate::model::ModelArgs;
 
 #[derive(Args)]
 pub struct AskArgs {
@@ -16,17 +15,8 @@ pub struct AskArgs {
     /// Only list the passages and files that fit; asks no model.
     #[arg(long)]
     find: bool,
-    /// The model server on this computer; LLM_BASE_URL, OLLAMA_BASE_URL or backends.json when absent.
-    #[arg(long, conflicts_with = "model_dir")]
-    base_url: Option<String>,
-    /// A backend named in backends.json.
-    #[arg(long, conflicts_with = "model_dir")]
-    backend: Option<String>,
-    #[arg(long)]
-    model: Option<String>,
-    /// A GenAI model directory, run in this process.
-    #[arg(long)]
-    model_dir: Option<PathBuf>,
+    #[command(flatten)]
+    model: ModelArgs,
     #[arg(long, value_enum, default_value_t = AnswerLanguage::Auto)]
     language: AnswerLanguage,
     /// What the model can hold, the answer included.
@@ -80,22 +70,8 @@ pub fn ask(knowledge: &Knowledge, args: AskArgs) -> Result<()> {
         show(&mut stdout, &knowledge.find(&args.question, None)?, true)?;
         return Ok(());
     }
-    let mut in_process = match &args.model_dir {
-        Some(dir) => Some(GenaiGenerator::load(dir, Provider::Cpu)?),
-        None => None,
-    };
-    let mut model = match &mut in_process {
-        Some(model) => LocalModel::in_process(model),
-        None => LocalModel::server(
-            EndpointChoice {
-                base_url: args.base_url,
-                backend: args.backend,
-                registry: None,
-                model: args.model,
-            }
-            .resolve()?,
-        )?,
-    };
+    let mut in_process = args.model.load()?;
+    let mut model = args.model.local(&mut in_process)?;
     let ask = Ask {
         question: args.question,
         before: None,
