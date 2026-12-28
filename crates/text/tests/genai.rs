@@ -627,3 +627,132 @@ fn every_fixture_tool_case_calls_as_the_hub_says() {
         assert_eq!(shown, result.text, "{name}: a reader sees no call markup");
     }
 }
+
+/// Qwen3.5's template in small: the block is open in the prompt, or closed and empty with `enable_thinking` false.
+const OPENING: &str = "{% for m in messages %}<|{{ m.role }}|>{{ m.content }}{% endfor %}\
+    {% if add_generation_prompt %}<|assistant|>{% if enable_thinking is defined and enable_thinking is false %}\
+    <think></think>{% else %}<think>{% endif %}{% endif %}";
+
+/// The tiny model with `template` as its chat template, in a directory that lives as long as the test.
+fn templated(template: &str) -> Option<(GenaiGenerator, tempfile::TempDir)> {
+    generator()?;
+    let dir = tempfile::tempdir().unwrap();
+    for file in std::fs::read_dir(tiny_model_dir()).unwrap() {
+        let file = file.unwrap();
+        std::fs::copy(file.path(), dir.path().join(file.file_name())).unwrap();
+    }
+    // GenAI reads this one first; it takes a chat_template.jinja only without it.
+    let path = dir.path().join("tokenizer_config.json");
+    let mut config: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    config["chat_template"] = template.into();
+    std::fs::write(&path, config.to_string()).unwrap();
+    let generator = GenaiGenerator::load(dir.path(), Provider::Cpu).unwrap();
+    Some((generator, dir))
+}
+
+/// What a reader saw of the reply to `messages`, and its result.
+fn answered(
+    generator: &mut GenaiGenerator,
+    messages: &[ChatMessage],
+    options: &GenerationOptions,
+) -> (String, kataglyphis_text::GenerationResult) {
+    let mut shown = String::new();
+    let result = generator
+        .generate(messages, options, &CancelToken::default(), &mut |t| {
+            shown.push_str(t)
+        })
+        .unwrap();
+    (shown, result)
+}
+
+/// Both prompts end in `>`, whose successors are the reply `?@AB`: only the template says whether it is thinking.
+#[test]
+fn a_reply_starts_inside_the_block_its_template_opened() {
+    let Some((mut generator, _dir)) = templated(OPENING) else {
+        return;
+    };
+    // The second conversation continues the first one's generator, as an agent's next turn does.
+    let first = [ChatMessage::user("abc")];
+    let next = [
+        ChatMessage::user("abc"),
+        ChatMessage::new("assistant", "d"),
+        ChatMessage::user("Why <think>"),
+    ];
+    for messages in [&first[..], &next[..]] {
+        let (shown, result) = answered(&mut generator, messages, &budget(4));
+        assert_eq!((shown.as_str(), result.text.as_str()), ("", ""));
+        assert_eq!(
+            (result.thinking.as_str(), result.thinking_chars),
+            ("?@AB", 4)
+        );
+        let why = result.no_answer("the budget").unwrap();
+        assert!(
+            why.contains("it spent its budget thinking (4 characters of thinking, 4 tokens)"),
+            "{why}"
+        );
+        let off = GenerationOptions {
+            enable_thinking: Some(false),
+            ..budget(4)
+        };
+        let (shown, result) = answered(&mut generator, messages, &off);
+        assert_eq!((shown.as_str(), result.text.as_str()), ("?@AB", "?@AB"));
+        assert_eq!(result.thinking_chars, 0, "a closed block leaves none open");
+    }
+}
+
+#[test]
+fn a_pull_gives_no_text_of_a_block_the_template_opened() {
+    let Some((mut generator, _dir)) = templated(OPENING) else {
+        return;
+    };
+    generator
+        .start(
+            &[ChatMessage::user("abc")],
+            &budget(4),
+            &CancelToken::default(),
+        )
+        .unwrap();
+    let only = generator.pull().unwrap();
+    assert_eq!(only.text, "");
+    assert_eq!(only.done.unwrap().thinking, "?@AB");
+}
+
+/// The tiny model's own template adds nothing after the messages, so the tag at the prompt's end is the user's.
+#[test]
+fn a_message_that_ends_in_the_tag_does_not_start_the_reply_inside() {
+    let Some(mut generator) = generator() else {
+        return;
+    };
+    let (shown, result) = answered(
+        &mut generator,
+        &[ChatMessage::user("What is <think>")],
+        &budget(4),
+    );
+    assert_eq!((shown.as_str(), result.text.as_str()), ("?@AB", "?@AB"));
+    assert_eq!(result.thinking_chars, 0);
+}
+
+#[test]
+fn guidance_gives_the_answer_although_the_template_opened_the_block() {
+    let Some((mut generator, _dir)) = templated(OPENING) else {
+        return;
+    };
+    let ask = [ChatMessage::user("abc")];
+    let schema = GenerationOptions {
+        json_schema: Some(r#"{"enum":[7]}"#.into()),
+        ..budget(8)
+    };
+    let (shown, result) = answered(&mut generator, &ask, &schema);
+    assert_eq!((shown.as_str(), result.text.as_str()), ("7", "7"));
+    let pick = serde_json::json!({"type": "object", "properties": {"n": {"enum": [7]}},
+        "required": ["n"], "additionalProperties": false});
+    let forced = GenerationOptions {
+        tools: vec![ToolSpec::new("pick", "Pick a number.", &pick, false)],
+        tool_choice: ToolChoice::Required,
+        ..budget(48)
+    };
+    let (_, result) = answered(&mut generator, &ask, &forced);
+    assert_eq!(result.finish_reason, FinishReason::ToolCalls);
+    assert_eq!(result.tool_calls[0].arguments, r#"{"n":7}"#);
+}

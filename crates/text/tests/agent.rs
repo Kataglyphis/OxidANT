@@ -537,7 +537,7 @@ fn a_reply_that_only_thought_fails_the_run_of_a_host_that_names_its_budget() {
             failure_kind: "no_answer".into(),
             message:
                 "the model gave no answer (finish_reason stop): it only thought (7 characters of \
-                      thinking, 4 tokens); switch thinking off at the endpoint"
+                      thinking, 4 tokens); switch thinking off"
                     .into(),
         })
     );
@@ -570,7 +570,7 @@ fn a_call_is_no_answer_in_the_last_turn_of_a_run_without_tools() {
         AgentEvent::Failed {
             failure_kind: "no_answer".into(),
             message: "the model gave no answer (finish_reason tool_calls): it only thought (7 characters of \
-                      thinking, 4 tokens); switch thinking off at the endpoint"
+                      thinking, 4 tokens); switch thinking off"
                 .into(),
         }
     );

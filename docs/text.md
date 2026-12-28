@@ -98,7 +98,7 @@ or a GenAI without those symbols starts a fresh one.
 
 `on_text` and `result.text` hold the answer only, and the white space a model writes directly
 after `</think>` is dropped, so the answer starts with its first word. `result.thinking_chars`
-counts the characters that were thinking, the two tags included; 0 means the reply had none. A
+counts the characters that were thinking, the tags the model wrote included; 0 means the reply had none. A
 block that never closes
 is thinking to its end, so a reply cut inside it has an empty `text` and a count above 0: the
 caller can say that the budget went into thinking instead of showing nothing. Text that may begin
@@ -113,9 +113,22 @@ loop sets it to `false` unless its host chose. An endpoint ignores it: whatever 
 thinking is split off here. Only a backend's `request_extra` can switch it off, for example
 `{"chat_template_kwargs": {"enable_thinking": false}}` on a Qwen server.
 
-**A `</think>` without its `<think>`** (owner, 2026-11-12): some chat templates, Qwen3's on some
-servers, open the block in the prompt, so the reply holds only its end. Everything before that tag
-is thinking, as OrchestrANT's `answers.py` reads it: `result.text` is the text after it. `on_text`
+Some chat templates, such as QwQ's, open the block in the prompt. The reply then holds only its end.
+GenAI and the browser's engine render the prompt themselves (`ReplyStream::to_prompt`). There such a reply starts inside
+the block, and `on_text` gets nothing before `</think>`:
+
+- Only the template's own tag counts. White space may follow it. Where a message holds a `<` or `>`, the prompt is
+  rendered once more without them. No message can then supply the tag.
+- Qwen3's template closes the block again with `enable_thinking` false. Such a reply is an answer.
+- A reply held to a schema or to a forced call is an answer too: guidance allows only the JSON.
+- A call written before `</think>` is thinking. It does not run.
+- `thinking_chars` leaves out the opening tag, because the model did not write it. A tag that the model repeats
+  at the start counts. `result.thinking` leaves it out.
+
+**A `</think>` without its `<think>`** (owner, 2026-11-12) still comes from an endpoint, which does not show its prompt.
+A local model writes one where its template adds no opening tag. DeepSeek-R1's adds none after a tool's answer.
+Everything before that tag
+is thinking, as OrchestrANT's `answers.py` reads it. `result.text` is the text after it. `on_text`
 has shown the earlier text by then, since nothing could tell it was thinking, and a stop string in
 it ends the reply; a caller that must not show thinking reads `result.text`.
 
@@ -192,8 +205,8 @@ kataglyphis_cli embed --model-dir <genai-model-dir> "first" "second"
 ```
 
 `chat` streams the answer to stdout, without a thinking model's reasoning, and prints the token
-count, the time to the first token, the decode rate and the finish reason to stderr; that line
-does not name the thinking count yet. `--seed N`, `--json-schema '<schema JSON>'` and a
+count, the time to the first token, the decode rate and the finish reason to stderr. A second line
+there says why a reply has no words. `--seed N`, `--json-schema '<schema JSON>'` and a
 repeatable `--stop TEXT` set the three options above, and a repeatable `--then TEXT` asks each text
 as one more turn of the same conversation, which `perf-host.sh text-turns` times. `--provider cuda` or `dml` selects GenAI's execution
 provider, on `embed --model-dir` too. `embed` prints one L2-normalised vector per text, one JSON array per line.
@@ -294,7 +307,8 @@ agentRun({ gen: endpointGen({ url, model, apiKey }), wasm, messages, tools, opti
   hub's `guide`, and a schema it cannot compile is `generation_failed`. The browser has no `json_schema_unsupported`.
 - A turn checks the request as every backend does (`check_request`). The template gets the tools, and a forced choice
   is held to one call's JSON (`forced_call_schema`). The reply streams through `ReplyStream`, as GenAI's does:
-  thinking split off, stop strings, then the calls. Stop strings stay in Rust, so the loop gets none.
+  thinking split off, also where the template opened the block, stop strings, then the calls. Stop strings stay in
+  Rust, so the loop gets none.
 - `agentRun` runs `kataglyphis_text::agent` through `Agent::next`, `generated` and `tool_done`. The loop and the
   tool round trips are async here. `onEvent` gets the native `AgentEventItem` fields, `kind` in snake case. The
   kinds: `piece`, `tool_call`, `approval_needed`, `tool_result`, `step`, `done` and `failed`. A `step` holds
@@ -367,8 +381,8 @@ local server that plays back one recorded answer and ends within 30 s on its own
 
 | Suite | What it covers |
 | --- | --- |
-| `crates/text/src/*.rs` | Option checks, the request body, stream lines and their 1 MiB bound, thinking deltas under both names, `<think>` blocks (whole, split over pieces, unclosed, beside a stop string), the redacted key, embeddings, endpoint resolution, the loader's search and its chain check |
-| `crates/text/tests/genai.rs` | The tiny model: the oracle's tokens and text, the end token, a cancel from another thread, invalid requests, a repeated seed's identical ids, at least two different 24-token answers across seeds 1 to 4 at temperature 1, a schema answer that parses and validates on Linux and `JsonSchemaUnsupported` on Windows, a stop string ending with `Stop`, the oracle's embedding, several texts in order, generation after embedding, a model without the output, texts that cannot be embedded, `migraphx` with no module registered refused by GenAI |
+| `crates/text/src/*.rs` | Option checks, the request body, stream lines and their 1 MiB bound, thinking deltas under both names, `<think>` blocks (whole, split over pieces, unclosed, beside a stop string, opened by the template), the redacted key, embeddings, endpoint resolution, the loader's search and its chain check |
+| `crates/text/tests/genai.rs` | The tiny model: the oracle's tokens and text, the end token, a cancel from another thread, invalid requests, a repeated seed's identical ids, at least two different 24-token answers across seeds 1 to 4 at temperature 1, a schema answer that parses and validates on Linux and `JsonSchemaUnsupported` on Windows, a stop string ending with `Stop`, the oracle's embedding, several texts in order, generation after embedding, a model without the output, texts that cannot be embedded, templates that open a `<think>` block, `migraphx` with no module registered refused by GenAI |
 | `crates/text/tests/contract.rs` | ModelANT's text-generation-v1 on SmolLM2-135M: exact ids and `must_contain`; Qwen3-0.6B answers with `enable_thinking` false and thinks without it |
 | `crates/accel_bridge/tests/text.rs` | The tiny model through AccelerANTgine's bridge: pulls that give the oracle, a cancel between pulls after one token, every fixture case with the C ABI's status, a NUL byte in a stop string as OxidANT's own refusal, and a missing model directory with GenAI's words, their log record and the model loaded before kept |
 | `crates/text/tests/endpoint.rs` | Streaming, cancel, both finish reasons, the three thinking dialects giving one answer, a reply cut inside its thinking, HTTP errors, an over-long stream line, an unreachable port, a connection that never opens, a server silent before its head, after it and after a piece, a stream that ends only at the cap, embeddings, `seed`, `stop` and `response_format` in the request body |

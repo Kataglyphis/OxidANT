@@ -170,14 +170,17 @@ impl ChatTokenizer {
     ) -> Result<Turn, TextError> {
         check_request(messages, options)?;
         let tools = template_tools(options);
-        let text = self
-            .render(
+        let render = |messages: &[ChatMessage]| {
+            self.render(
                 &messages_json(messages).to_string(),
                 true,
                 tools.as_deref(),
                 options.enable_thinking,
             )
-            .map_err(template_error)?;
+            .map_err(template_error)
+        };
+        let text = render(messages)?;
+        let reply = ReplyStream::to_prompt(options, messages, &text, render)?;
         let prompt_ids = self.encode(&text).map_err(template_error)?;
         // llguidance holds a forced reply to one call's JSON; check_request refused a schema beside it.
         let json_schema = if forces_call(options) {
@@ -188,7 +191,7 @@ impl ChatTokenizer {
         Ok(Turn {
             prompt_ids,
             json_schema,
-            reply: Some(ReplyStream::new(options)),
+            reply: Some(reply),
             ids: Vec::new(),
             decoded: String::new(),
             stopped: false,
@@ -421,7 +424,7 @@ mod tests {
     const TOKENIZER: &str = r###"{"version":"1.0","truncation":null,"padding":null,
       "added_tokens":[{"id":0,"content":"<s>","single_word":false,"lstrip":false,"rstrip":false,"normalized":false,"special":true}],
       "normalizer":null,"pre_tokenizer":{"type":"Whitespace"},"post_processor":null,"decoder":{"type":"WordPiece","prefix":"##","cleanup":false},
-      "model":{"type":"WordLevel","vocab":{"<s>":0,"hello":1,"world":2,"pick":3,"<think>":4,"</think>":5,"7":6,"[unk]":7},"unk_token":"[unk]"}}"###;
+      "model":{"type":"WordLevel","vocab":{"<s>":0,"hello":1,"world":2,"pick":3,"<think>":4,"</think>":5,"7":6,"[unk]":7,"</th":8,"##ink>":9},"unk_token":"[unk]"}}"###;
     const TEMPLATE: &str =
         "{% if tools %}{% for t in tools %}{{ t.function.name }} {% endfor %}{% endif %}\
         {% for m in messages %}{{ m.content }} {% endfor %}";
@@ -564,6 +567,59 @@ mod tests {
             cut.finish("cancelled", &mut |_| {}).finish_reason,
             FinishReason::Cancelled
         );
+    }
+
+    /// Qwen3.5's template in small: the block is open in the prompt, or closed and empty with `enable_thinking` false.
+    const OPENING: &str = "{% for m in messages %}{{ m.content }}\n{% endfor %}{% if add_generation_prompt %}<think>\n\
+        {% if enable_thinking is defined and enable_thinking is false %}\n</think>\n\n{% endif %}{% endif %}";
+
+    /// What a page saw of `ids` as the reply to the user's `content` under `template`, and the reply.
+    fn replied(
+        template: &str,
+        content: &str,
+        options: &GenerationOptions,
+        ids: &[u32],
+    ) -> (String, GenerationResult) {
+        let tok = ChatTokenizer::new(TOKENIZER.as_bytes(), template).unwrap();
+        let mut turn = tok.turn(&[ChatMessage::user(content)], options).unwrap();
+        let mut shown = String::new();
+        for id in ids {
+            turn.token(&tok, *id, &mut |t| shown.push_str(t)).unwrap();
+        }
+        let result = turn.finish("stop", &mut |t| shown.push_str(t));
+        (shown, result)
+    }
+
+    #[test]
+    fn a_reply_starts_inside_the_block_its_template_opened() {
+        let plain = options(json!({}), Value::Null);
+        // "world", then the closing tag in two tokens, then "hello".
+        let (shown, result) = replied(OPENING, "hello", &plain, &[2, 8, 9, 1]);
+        assert_eq!((shown.as_str(), result.text.as_str()), ("hello", "hello"));
+        assert_eq!(result.thinking.trim(), "world");
+        assert_eq!(
+            result.thinking_chars,
+            "world </think>".len(),
+            "the prompt's own tag is not the model's"
+        );
+        let (shown, result) = replied(OPENING, "hello <think>", &plain, &[2, 1]);
+        assert_eq!((shown.as_str(), result.text.as_str()), ("", ""));
+        let why = result.no_answer("max_new_tokens").unwrap();
+        assert!(why.contains("it only thought (11 characters"), "{why}");
+        let off = options(json!({"enable_thinking": false}), Value::Null);
+        let (shown, result) = replied(OPENING, "hello", &off, &[2, 1]);
+        assert_eq!((shown.as_str(), result.thinking_chars), ("world hello", 0));
+    }
+
+    #[test]
+    fn a_users_tag_or_a_schema_does_not_start_the_reply_inside() {
+        let plain = options(json!({}), Value::Null);
+        let (shown, _) = replied(TEMPLATE, "hello <think>", &plain, &[2, 1]);
+        assert_eq!(shown, "world hello");
+        let guided = options(json!({"json_schema": "{\"enum\":[7]}"}), Value::Null);
+        assert_eq!(replied(OPENING, "hello", &guided, &[6]).0, "7");
+        let forced = options(json!({"tool_choice": "required"}), pick());
+        assert_eq!(replied(OPENING, "hello", &forced, &[6]).1.thinking_chars, 0);
     }
 
     #[test]

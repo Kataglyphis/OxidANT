@@ -112,7 +112,7 @@ page cache, measured 2026-11-15); 0 keeps it loaded, and an endpoint holds nothi
   as thinking, and what is not recognised: [text.md](text.md#generating). When the reply was
   thinking only, the 502 says so: `the model gave no answer (finish_reason length): it spent its
   budget thinking (412 characters of thinking, 128 tokens); set a larger llm_max_new_tokens or
-  switch thinking off at the endpoint`, or `it only thought (...)` without the budget advice when
+  switch thinking off`, or `it only thought (...)` without the budget advice when
   the model ended by itself. `/ask` switches thinking off for a model in `llm_model_dir` whose template reads
   `enable_thinking` (Qwen3's). `/summary` leaves it on. An endpoint switches it off at the server, or with
   `llm_backend` through that backend's `request_extra` (`{"chat_template_kwargs": {"enable_thinking": false}}` on a

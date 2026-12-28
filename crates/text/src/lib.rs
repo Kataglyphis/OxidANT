@@ -173,7 +173,8 @@ pub struct GenerationResult {
     pub completion_tokens: usize,
     pub time_to_first_token_ms: f64,
     pub decode_tokens_per_second: f64,
-    /// Characters of the reply that were thinking: a server's reasoning deltas, and `<think>` blocks with their tags.
+    /// Characters of the reply that were thinking: a server's reasoning deltas, and `<think>` blocks with the tags the
+    /// model wrote. An opening tag that the chat template wrote into the prompt does not count.
     pub thinking_chars: usize,
     /// The thinking itself, without its tags: a server's reasoning deltas and what a `<think>` block holds.
     pub thinking: String,
@@ -231,12 +232,11 @@ impl GenerationResult {
         let (what, way_out) = match self.finish_reason {
             FinishReason::Length => (
                 "it spent its budget thinking",
-                format!("set a larger {budget_knob} or switch thinking off at the endpoint"),
+                format!("set a larger {budget_knob} or switch thinking off"),
             ),
-            FinishReason::Stop | FinishReason::Cancelled | FinishReason::ToolCalls => (
-                "it only thought",
-                "switch thinking off at the endpoint".to_owned(),
-            ),
+            FinishReason::Stop | FinishReason::Cancelled | FinishReason::ToolCalls => {
+                ("it only thought", "switch thinking off".to_owned())
+            }
         };
         format!(
             ": {what} ({} characters of thinking, {} tokens); {way_out}",
@@ -688,7 +688,7 @@ mod tests {
         assert_eq!(
             cut,
             "the model gave no answer (finish_reason length): it spent its budget thinking (412 characters of \
-             thinking, 128 tokens); set a larger llm_max_new_tokens or switch thinking off at the endpoint"
+             thinking, 128 tokens); set a larger llm_max_new_tokens or switch thinking off"
         );
         let stopped = wordless(FinishReason::Stop, 412)
             .no_answer("llm_max_new_tokens")

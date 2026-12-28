@@ -23,6 +23,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ### Fixed (2026-12-28)
 
+- A stream of GenAI or of the browser's engine no longer shows the thinking as answer text where the chat template opens
+  the `<think>` block in the prompt, as QwQ's does. Such a reply starts inside the block
+  (`ReplyStream::to_prompt`). One that never closes it has no answer and says that it only thought. Before, its thinking
+  was the answer. An endpoint does not show its prompt, so there the thinking is still taken back when `</think>` comes
+  ([docs/text.md](docs/text.md#generating)).
+- `kataglyphis_cli chat` says on stderr why a reply has no words, such as a budget spent on thinking. It printed a blank line.
+- The advice for a reply that only thought says `switch thinking off`, no longer `at the endpoint`: a local model has none.
 - A profile's share of the processor never exceeds 100 percent. On a full machine it came out at 100.6, since the
   program's time and the clock are read a moment apart.
 - Two tests failed only on Windows arm64: that share, and the list of devices, which names `qnn` there.
