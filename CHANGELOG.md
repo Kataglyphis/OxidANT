@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### 2026-12-28 — Capability-driven quality reports prepared locally
+
+- The ANTfrastructure pin moves to `7e87d09b3` and the report caller selects `quality-report-mode: auto` for declared
+  remote artifacts. Hosted CI needs the compatible hub workflow on `develop` first; this commit is local preparation.
+
 ### 2026-12-27 — A `qnn` device: the NPU of a Snapdragon
 
 - `KATAGLYPHIS_ORT_DEVICE=qnn` runs a model on a Snapdragon's NPU, on arm64 Windows and Linux. `auto` times it on Windows. The

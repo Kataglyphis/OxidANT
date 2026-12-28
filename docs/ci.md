@@ -310,7 +310,9 @@ Keep Burn's exact root version, the vendored dispatch version and Renovate's rev
 the local Renovate wrapper rechecks the graph after `--apply`.
 
 `code-quality-report.yml` runs `bash scripts/linux/quality-report.sh` in the nightly run, after its lanes. It uploads
-`code-quality-measurements`. `quality-report.toml` declares the lane outputs and metrics it reads: coverage,
+`code-quality-measurements` with `quality-report-mode: auto`, grading declared remote artifact rows. The caller follows
+the hub workflow at `@develop`. Hosted use needs a hub `develop` with the mode and capability probe. The
+`quality-report.toml` declares the lane outputs and metrics it reads: coverage,
 rustdoc warnings, and the tests passed and skipped from the `cargo-test` JUnit, all from the x64 lane's
 `lane-reports-ubuntu-26.04-x64` artifact. Those rows name `nightly.yml`, since a called lane's artifacts belong to the
 caller's run. `--compare <file>` or `--compare previous-develop` grades a run:
