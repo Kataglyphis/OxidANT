@@ -1,8 +1,8 @@
 //! *Read*: opens every waiting file once, takes its text in, and survives files that hang, crash or vanish.
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::fs;
-use std::io::{self, Read};
+use std::fs::File;
+use std::io::{self, Read, Seek, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -144,28 +144,55 @@ fn report(pulse: &Mutex<Pulse>, phase: Phase) {
 
 /// The files being read, on disk, so that a crash names its culprits and a normal end names nobody.
 pub(crate) struct Marks {
-    path: PathBuf,
+    /// Stays open and keeps its length: writing it anew took 7 ms a file on Windows, longer than reading a letter.
+    file: File,
+    length: usize,
     ids: Vec<i64>,
 }
 
 impl Marks {
-    fn left_behind(path: &Path) -> Vec<i64> {
-        let text = fs::read_to_string(path).unwrap_or_default();
-        text.lines().filter_map(|line| line.parse().ok()).collect()
+    /// The list for a new reading, and what the last one left behind.
+    fn open(path: &Path) -> io::Result<(Self, Vec<i64>)> {
+        let mut options = File::options();
+        let mut file = options
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)?;
+        let mut text = Vec::new();
+        file.read_to_end(&mut text)?;
+        let left = String::from_utf8_lossy(&text);
+        let left = left.lines().filter_map(|line| line.parse().ok()).collect();
+        let marks = Self {
+            file,
+            length: text.len(),
+            ids: Vec::new(),
+        };
+        Ok((marks, left))
     }
 
-    fn write(&self) -> Result<(), KnowledgeError> {
-        let lines: String = self.ids.iter().map(|id| format!("{id}\n")).collect();
-        fs::write(&self.path, lines)
-            .map_err(|e| KnowledgeError::Storage(format!("{IN_PROGRESS_FILE}: {e}")))
+    fn write(&mut self) -> Result<(), KnowledgeError> {
+        let mut lines: String = self.ids.iter().map(|id| format!("{id}\n")).collect();
+        let written = if lines.is_empty() {
+            self.length = 0;
+            self.file.set_len(0)
+        } else {
+            // Blank lines cover what stood there before.
+            self.length = self.length.max(lines.len());
+            lines.extend(std::iter::repeat_n('\n', self.length - lines.len()));
+            let start = self.file.seek(io::SeekFrom::Start(0));
+            start.and_then(|_| self.file.write_all(lines.as_bytes()))
+        };
+        written.map_err(marks_failed)
     }
 
-    fn add(&mut self, id: i64) -> Result<(), KnowledgeError> {
+    pub(crate) fn add(&mut self, id: i64) -> Result<(), KnowledgeError> {
         self.ids.push(id);
         self.write()
     }
 
-    fn remove(&mut self, ids: &[i64]) -> Result<(), KnowledgeError> {
+    pub(crate) fn remove(&mut self, ids: &[i64]) -> Result<(), KnowledgeError> {
         self.ids.retain(|id| !ids.contains(id));
         self.write()
     }
@@ -174,6 +201,10 @@ impl Marks {
         self.ids.clear();
         self.write()
     }
+}
+
+fn marks_failed(e: io::Error) -> KnowledgeError {
+    KnowledgeError::Storage(format!("{IN_PROGRESS_FILE}: {e}"))
 }
 
 /// Whether the index holds a text with this hash.
@@ -654,13 +685,11 @@ impl Knowledge {
 
     /// Counts a crash against every file the last run left open, and starts with an empty list.
     pub(crate) fn count_crashes(&self) -> Result<Marks, KnowledgeError> {
-        let mut marks = Marks {
-            path: self.dir.join(IN_PROGRESS_FILE),
-            ids: Vec::new(),
-        };
+        let (mut marks, left) =
+            Marks::open(&self.dir.join(IN_PROGRESS_FILE)).map_err(marks_failed)?;
         let mut db = self.writer();
         let tx = db.transaction()?;
-        for id in Marks::left_behind(&marks.path) {
+        for id in left {
             tx.execute(
                 "UPDATE file SET attempts = attempts + 1 WHERE id = ?1 AND state = 'waiting'",
                 [id],

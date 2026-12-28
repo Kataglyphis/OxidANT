@@ -26,10 +26,10 @@ the workspace and the root package `oxidant`, a `cdylib`/`staticlib`/`rlib` libr
 
 Crates from A to E: `crates/accel_bridge`, `crates/assets`, `crates/bridge_support`, `crates/burn_demos`,
 `crates/cli`, `crates/core`, `crates/cxx_bridge`, `crates/esp32`, `crates/esp32-protocol`,
-`crates/esp32-protocol-web`, `crates/etc2_decode`. From G to P: `crates/gui`, `crates/inference`,
-`crates/knowledge`, `crates/knowledge_cli`, `crates/media`, `crates/observant`, `crates/probes`, `crates/py_bridge`. From R to W: `crates/render_core`, `crates/speech`,
-`crates/telemetry`, `crates/text`, `crates/text_web`, `crates/vision_core`, `crates/vision_core_web`,
-`crates/webgpu_renderer`.
+`crates/esp32-protocol-web`, `crates/etc2_decode`. From G to K: `crates/gui`, `crates/inference`,
+`crates/knowledge`, `crates/knowledge_cli`. From M to P: `crates/media`, `crates/observant`, `crates/probes`,
+`crates/py_bridge`. From R to W: `crates/render_core`, `crates/speech`, `crates/telemetry`, `crates/text`,
+`crates/text_web`, `crates/vision_core`, `crates/vision_core_web`, `crates/webgpu_renderer`.
 
 ## 2. What ANTfrastructure owns — links only
 
@@ -104,7 +104,7 @@ under its old path, in the change that bridges it.
   `scripts/linux/lib/renovate-git-mode.sh` from the hub; never edit them. `sync-shared-config.sh --check` guards them.
 - Keep `*.sh` LF; a CRLF checkout fails at `set: pipefail\r`
   ([getting-started.md](docs/getting-started.md#on-a-windows-checkout)).
-- Keep `crates/knowledge` unable to write to a user's folder, and let questions reach a model only as `LocalModel`
+- Never let `crates/knowledge` write to a user's folder. Hand it a model only as `LocalModel`
   ([knowledge.md](docs/knowledge.md#rules)).
 - Track no build output and no model file; models are rows in `resources/models/models.lock`
   ([crates.md](docs/crates.md#large-tracked-files)).

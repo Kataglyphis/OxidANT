@@ -59,10 +59,10 @@ One content is stored once, however many files hold it.
   contract drowns in manuals that say "contract" on every page.
 - Names of files and folders are a third list, merged into both.
 - A word is searched with its endings, with `ss` and `ß`, with and without umlauts; an amount and a date in every common
-  spelling (`src/words.rs`).
+  spelling (`crates/knowledge/src/words.rs`).
 - In the library a word on more than a twentieth of the pages is left out, but never the two rarest.
 
-The constants stand at the top of `src/query.rs` and `src/store.rs`.
+The constants stand at the top of `crates/knowledge/src/query.rs` and `crates/knowledge/src/store.rs`.
 
 ## Tests
 

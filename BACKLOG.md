@@ -50,7 +50,7 @@ its open work is here.
 - [ ] **Your own files: read a real NAS and answer 20 real questions** (M, ★★★). `crates/knowledge` passes its tests on
       made-up files; no large real folder was read yet, and the reading speed on a Snapdragon is not measured. Next: `knowledge
       read` there, then the owner's 20 questions with a known file. Done when 16 of the first 18 have the right file among the
-      five places; the constants in `src/query.rs` and `src/store.rs` move until then.
+      five places; the constants in `crates/knowledge/src/query.rs` and `crates/knowledge/src/store.rs` move until then.
 - [ ] **Your own files in the app** (L, ★★★). After the row above: `src/api/knowledge.rs`, a folder picker in ANThology and a
       page in OmniAccelerANT that adds a folder, shows the progress and answers with sources. Done when the installed app reads
       a folder and answers on Windows arm64, Windows x64 and Linux.

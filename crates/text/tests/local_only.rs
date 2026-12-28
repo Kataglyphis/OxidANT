@@ -31,8 +31,7 @@ fn a_proxy_in_the_environment_is_ignored() {
     let model = answers("from the model");
     assert_eq!(ask(&model.base_url, true), Ok("from the model".into()));
     assert!(model.request().contains("geheim"));
-    // The same request without the switch, else this test would pass where no proxy is ever read. The proxy is asked
-    // for a tunnel, which this one cannot build.
+    // Without the switch the proxy is asked for a tunnel, else this test would pass where no proxy is ever read.
     let other = answers("from the model");
     assert!(ask(&other.base_url, false).is_err());
     assert!(proxy.request().starts_with("CONNECT 127.0.0.1:"));

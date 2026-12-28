@@ -161,10 +161,10 @@ impl Endpoint {
         let url = format!("{}{path}", self.base_url);
         let mut config = ureq::post(&url)
             .config()
-            .http_status_as_error(false)
             .timeout_global(Some(self.timeout))
             .timeout_connect(Some(self.connect_timeout))
-            .timeout_per_read(Some(self.read_timeout));
+            .timeout_per_read(Some(self.read_timeout))
+            .http_status_as_error(false);
         if self.local_only {
             config = config
                 .proxy(None)

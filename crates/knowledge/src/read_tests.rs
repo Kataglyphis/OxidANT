@@ -381,6 +381,26 @@ fn a_file_being_read_is_named_until_its_text_is_safe() {
 }
 
 #[test]
+fn a_shorter_list_of_open_files_names_none_of_the_longer_one() {
+    let lab = Lab::new(patient());
+    let left = || -> Vec<i64> {
+        let text = fs::read_to_string(lab.dir.path().join("index/in_progress")).unwrap();
+        text.lines().filter_map(|line| line.parse().ok()).collect()
+    };
+    let mut marks = lab.knowledge.count_crashes().unwrap();
+    for id in [123_456, 7, 98_765] {
+        marks.add(id).unwrap();
+    }
+    assert_eq!(left(), [123_456, 7, 98_765]);
+    marks.remove(&[123_456, 98_765]).unwrap();
+    assert_eq!(left(), [7]);
+    marks.add(12).unwrap();
+    assert_eq!(left(), [7, 12]);
+    marks.remove(&[7, 12]).unwrap();
+    assert_eq!(lab.in_progress(), "");
+}
+
+#[test]
 fn a_file_that_kills_the_program_is_given_up_and_its_neighbours_are_not() {
     let lab = Lab::new(patient());
     lab.write_all(&["a/killer.txt", "a/nachbar.txt"]);

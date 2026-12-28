@@ -4,8 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-# `knowledge`: the index over the user's own files, on the command line. Not part of kataglyphis_cli, whose release
-# build aborts on a panic. Build it with `--profile knowledge`.
+# Not part of kataglyphis_cli, whose release build aborts on a panic; build this one with `--profile knowledge`.
 
 [dependencies]
 anyhow = { workspace = true }
