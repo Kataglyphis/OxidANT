@@ -21,6 +21,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
   endpoint's refusal of a prompt past its context is now `ContextLengthExceeded` instead of `EndpointStatus(400)`.
 - The workspace needs Rust 1.98, because `mail-parser` does.
 
+### Fixed (2026-12-28)
+
+- A profile's share of the processor never exceeds 100 percent. On a full machine it came out at 100.6, since the
+  program's time and the clock are read a moment apart.
+- Two tests failed only on Windows arm64: that share, and the list of devices, which names `qnn` there.
+
 ### 2026-12-27 — A `qnn` device: the NPU of a Snapdragon
 
 - `KATAGLYPHIS_ORT_DEVICE=qnn` runs a model on a Snapdragon's NPU, on arm64 Windows and Linux. `auto` times it on Windows. The
