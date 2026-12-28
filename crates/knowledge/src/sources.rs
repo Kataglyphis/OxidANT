@@ -1,0 +1,345 @@
+//! The folders the user named, what is known about each, and one file by its number.
+
+use std::path::{Path, PathBuf};
+
+use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
+
+use crate::kinds::{may_open, Kind, State};
+use crate::{place, Knowledge, KnowledgeError};
+
+/// A folder to take in, or with an `id` the new settings of one.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NewSource {
+    pub id: Option<u32>,
+    /// Shown under an answer; empty takes the folder's own name.
+    pub name: String,
+    pub root: String,
+    /// Folders below the root nobody shall find anything from; they count at once, without a walk.
+    pub skip: Vec<String>,
+    /// Folders below the root whose files are searched with the library, not with the papers.
+    pub apart: Vec<String>,
+    /// The user saw the count and wants it read.
+    pub approved: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Source {
+    pub id: u32,
+    pub name: String,
+    pub root: String,
+    pub skip: Vec<String>,
+    pub apart: Vec<String>,
+    pub approved: bool,
+    /// Seconds since 1970 of the last whole walk.
+    pub looked_at: Option<i64>,
+    /// Folders the last walk proposes to set apart, each with more documents than an answer could tell apart.
+    pub crowded: Vec<String>,
+    /// Why the last walk kept files it did not see, empty when it had no doubt.
+    pub note: String,
+    pub(crate) revision: i64,
+}
+
+/// How many files of one kind are in one state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StateCount {
+    pub kind: Kind,
+    pub state: State,
+    pub files: u64,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceStatus {
+    pub source: Source,
+    pub counts: Vec<StateCount>,
+}
+
+/// One file behind an answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileRef {
+    pub id: u32,
+    pub source: String,
+    /// Relative to the source, with forward slashes.
+    pub path: String,
+    pub full_path: PathBuf,
+    pub kind: Kind,
+    pub state: State,
+    pub size: u64,
+    pub mtime_ns: i64,
+    /// False for programs, web pages and macro files: the app shows their folder instead.
+    pub may_open: bool,
+}
+
+/// Whether `path` lies in `folder` or is it; the empty folder is the whole source.
+pub(crate) fn lies_in(path: &str, folder: &str) -> bool {
+    let (path, folder) = (same_case(path), same_case(folder));
+    folder.is_empty()
+        || path
+            .strip_prefix(folder.as_str())
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+pub(crate) fn in_any(path: &str, folders: &[String]) -> bool {
+    folders.iter().any(|folder| lies_in(path, folder))
+}
+
+// Windows does not tell Privat from privat, and a skipped folder must not leak over its spelling.
+fn same_case(path: &str) -> String {
+    if cfg!(windows) {
+        path.to_lowercase()
+    } else {
+        path.to_string()
+    }
+}
+
+fn tidy(folders: &[String]) -> Vec<String> {
+    let mut tidy: Vec<String> = folders
+        .iter()
+        .map(|folder| folder.replace('\\', "/").trim_matches('/').to_string())
+        .collect();
+    tidy.sort();
+    tidy.dedup();
+    tidy
+}
+
+fn list_of(json: &str) -> Vec<String> {
+    serde_json::from_str(json).unwrap_or_default()
+}
+
+pub(crate) fn json_of(list: &[String]) -> String {
+    serde_json::Value::from(list.to_vec()).to_string()
+}
+
+const SOURCE_COLUMNS: &str =
+    "id, name, root, skip, apart, approved, looked_at, crowded, note, revision";
+
+fn source_from(row: &Row<'_>) -> rusqlite::Result<Source> {
+    Ok(Source {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        root: row.get(2)?,
+        skip: list_of(&row.get::<_, String>(3)?),
+        apart: list_of(&row.get::<_, String>(4)?),
+        approved: row.get(5)?,
+        looked_at: row.get(6)?,
+        crowded: list_of(&row.get::<_, String>(7)?),
+        note: row.get(8)?,
+        revision: row.get(9)?,
+    })
+}
+
+pub(crate) fn all(db: &Connection) -> Result<Vec<Source>, KnowledgeError> {
+    let mut rows = db.prepare_cached(&format!(
+        "SELECT {SOURCE_COLUMNS} FROM source WHERE removed = 0 ORDER BY id"
+    ))?;
+    let sources = rows.query_map([], source_from)?;
+    Ok(sources.collect::<Result<_, _>>()?)
+}
+
+pub(crate) fn one(db: &Connection, id: u32) -> Result<Source, KnowledgeError> {
+    db.prepare_cached(&format!(
+        "SELECT {SOURCE_COLUMNS} FROM source WHERE id = ?1 AND removed = 0"
+    ))?
+    .query_row([id], source_from)
+    .optional()?
+    .ok_or(KnowledgeError::NoSuchSource(id))
+}
+
+/// Applies changed `skip` and `apart` lists to the files already known; no walk, so it counts while the share is off.
+fn apply_lists(tx: &Transaction<'_>, source: &Source) -> Result<(), KnowledgeError> {
+    let files: Vec<(i64, String, bool)> = {
+        let mut rows = tx
+            .prepare("SELECT id, path, apart FROM file WHERE source_id = ?1 AND state <> 'gone'")?;
+        let found = rows.query_map([source.id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?;
+        found.collect::<Result<_, _>>()?
+    };
+    for (id, path, was_apart) in files {
+        if in_any(&path, &source.skip) {
+            tx.prepare_cached("UPDATE file SET state = 'gone' WHERE id = ?1")?
+                .execute([id])?;
+            continue;
+        }
+        let apart = in_any(&path, &source.apart);
+        if apart != was_apart {
+            tx.prepare_cached("UPDATE file SET apart = ?2 WHERE id = ?1")?
+                .execute(params![id, apart])?;
+            tx.prepare_cached(
+                "UPDATE content SET due = 1 WHERE id = (SELECT content_id FROM file WHERE id = ?1)",
+            )?
+            .execute([id])?;
+        }
+    }
+    Ok(())
+}
+
+impl Knowledge {
+    pub fn sources(&self) -> Result<Vec<Source>, KnowledgeError> {
+        all(&self.writer())
+    }
+
+    /// Adds a folder or changes one; returns its number. After a change of `skip` or `apart` call [`Self::settle`].
+    pub fn put_source(&self, new: &NewSource) -> Result<u32, KnowledgeError> {
+        let root = std::path::absolute(&new.root)
+            .map_err(|_| KnowledgeError::SourceMissing(new.root.clone()))?;
+        let known = self.sources()?;
+        let old = match new.id {
+            Some(id) => Some(one(&self.writer(), id)?),
+            None => None,
+        };
+        if old.as_ref().is_none_or(|old| Path::new(&old.root) != root) {
+            self.check_root(&root, new.id, &known)?;
+        }
+        let name = match new.name.trim() {
+            "" => root.file_name().map_or_else(
+                || root.display().to_string(),
+                |name| name.to_string_lossy().into_owned(),
+            ),
+            name => name.to_string(),
+        };
+        if known.iter().any(|s| s.name == name && Some(s.id) != new.id) {
+            return Err(KnowledgeError::NameTaken(name));
+        }
+        let (skip, apart) = (tidy(&new.skip), tidy(&new.apart));
+        // A path that is no Unicode cannot be stored, and would name another folder after the way through the app.
+        let root = root
+            .to_str()
+            .ok_or_else(|| KnowledgeError::SourceMissing(root.display().to_string()))?;
+        let mut db = self.writer();
+        let tx = db.transaction()?;
+        let id = if let Some(old) = old {
+            tx.execute(
+                "UPDATE source SET name = ?2, root = ?3, skip = ?4, apart = ?5, approved = ?6,
+                    revision = revision + 1 WHERE id = ?1",
+                params![
+                    old.id,
+                    name,
+                    root,
+                    json_of(&skip),
+                    json_of(&apart),
+                    new.approved
+                ],
+            )?;
+            if (&old.skip, &old.apart) != (&skip, &apart) {
+                apply_lists(&tx, &one(&tx, old.id)?)?;
+            }
+            old.id
+        } else {
+            tx.execute(
+                "INSERT INTO source(name, kind, root, skip, apart, approved) VALUES (?1, 'folder', ?2, ?3, ?4, ?5)",
+                params![name, root, json_of(&skip), json_of(&apart), new.approved],
+            )?;
+            u32::try_from(tx.last_insert_rowid())
+                .map_err(|_| KnowledgeError::Storage("no source number is left".into()))?
+        };
+        tx.commit()?;
+        Ok(id)
+    }
+
+    fn check_root(
+        &self,
+        root: &Path,
+        id: Option<u32>,
+        known: &[Source],
+    ) -> Result<(), KnowledgeError> {
+        self.files
+            .list(root)
+            .map_err(|e| KnowledgeError::SourceMissing(format!("{} ({e})", root.display())))?;
+        if place::overlap(&self.dir, root) {
+            return Err(KnowledgeError::IndexInsideSource);
+        }
+        let other = known
+            .iter()
+            .find(|s| Some(s.id) != id && place::overlap(Path::new(&s.root), root));
+        other.map_or(Ok(()), |s| {
+            Err(KnowledgeError::SourceOverlaps(s.name.clone()))
+        })
+    }
+
+    /// Takes a source out: nothing of it is found from now on. [`Self::settle`] then erases it.
+    pub fn remove_source(&self, id: u32) -> Result<(), KnowledgeError> {
+        let mut db = self.writer();
+        let tx = db.transaction()?;
+        one(&tx, id)?;
+        tx.execute("UPDATE file SET state = 'gone' WHERE source_id = ?1", [id])?;
+        tx.execute(
+            "UPDATE source SET removed = 1, revision = revision + 1 WHERE id = ?1",
+            [id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Every source with its files by kind and state.
+    pub fn status(&self) -> Result<Vec<SourceStatus>, KnowledgeError> {
+        let db = self.writer();
+        let mut rows = db.prepare_cached(
+            "SELECT kind, state, count(*), sum(size) FROM file
+             WHERE source_id = ?1 AND state NOT IN ('missing', 'gone') GROUP BY state, kind",
+        )?;
+        all(&db)?
+            .into_iter()
+            .map(|source| {
+                let counts = rows.query_map([source.id], |row| {
+                    Ok(StateCount {
+                        kind: row.get(0)?,
+                        state: row.get(1)?,
+                        files: row.get(2)?,
+                        bytes: row.get(3)?,
+                    })
+                })?;
+                let counts = counts.collect::<Result<_, _>>()?;
+                Ok(SourceStatus { source, counts })
+            })
+            .collect()
+    }
+
+    /// The file an answer named, as long as it may still be found.
+    pub fn file(&self, id: u32) -> Result<FileRef, KnowledgeError> {
+        let db = self.writer();
+        db.query_row(
+            "SELECT f.id, s.name, f.path, s.root, f.kind, f.state, f.size, f.mtime_ns
+             FROM file f JOIN source s ON s.id = f.source_id
+             WHERE f.id = ?1 AND s.removed = 0 AND f.state NOT IN ('missing', 'gone')",
+            [id],
+            |row| {
+                let path: String = row.get(2)?;
+                let mut full_path = PathBuf::from(row.get::<_, String>(3)?);
+                full_path.extend(path.split('/'));
+                Ok(FileRef {
+                    id: row.get(0)?,
+                    source: row.get(1)?,
+                    may_open: may_open(path.rsplit('/').next().unwrap_or(&path)),
+                    path,
+                    full_path,
+                    kind: row.get(4)?,
+                    state: row.get(5)?,
+                    size: row.get(6)?,
+                    mtime_ns: row.get(7)?,
+                })
+            },
+        )
+        .optional()?
+        .ok_or(KnowledgeError::NoSuchFile(id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_holds_only_whole_names() {
+        assert!(lies_in("a/b/c.pdf", "a/b") && lies_in("a/b", "a/b") && lies_in("a", ""));
+        assert!(!lies_in("a/bc/c.pdf", "a/b") && !lies_in("a", "a/b"));
+        assert_eq!(lies_in("Privat/x.pdf", "privat"), cfg!(windows));
+    }
+
+    #[test]
+    fn folder_lists_are_tidied() {
+        let given = ["\\b\\c\\", "a/", "a"].map(String::from);
+        assert_eq!(tidy(&given), ["a", "b/c"]);
+        assert_eq!(list_of(&json_of(&tidy(&given))), ["a", "b/c"]);
+    }
+}
