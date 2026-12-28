@@ -265,7 +265,7 @@ float3 ibl_ambient(SurfacePoint s, float3 v, float4 reflectance, float2 surfaceE
     ForwardAmbientMaps maps;
     ForwardSkyVisibility volume;
     float3 ambient = layered_ambient(maps, iblParams.enabled_maxmip_intensity.x > 0.5, iblParams.enabled_maxmip_intensity.w,
-        iblParams.ground.rgb, volume, iblParams.seen, s.position, s.n, v, s.albedo, s.metallic, s.roughness, reflectance,
+        iblParams.ground.rgb, volume, sky_grid(iblParams.seen), s.position, s.n, v, s.albedo, s.metallic, s.roughness, reflectance,
         surfaceEnergy, s.layers, frame_bent_normal(fragCoord, s.n, blended));
     return frame_sky_share(s, fragCoord, blended) * ambient;
 }
@@ -285,7 +285,7 @@ MirroredSky mirrored_sky(SurfacePoint s, float3 v, float4 fragCoord)
     SurfaceLayers layers = no_layers();
     float2 energy = layers_toward(layers, s.n, v, s.roughness);
     SkyLight light = surface_sky(maps, iblParams.enabled_maxmip_intensity.x > 0.5, iblParams.enabled_maxmip_intensity.w,
-        iblParams.ground.rgb, volume, iblParams.seen, s.position, s.n, v, s.roughness, energy, layers, s.n);
+        iblParams.ground.rgb, volume, sky_grid(iblParams.seen), s.position, s.n, v, s.roughness, energy, layers, s.n);
     MirroredSky mirrored;
     mirrored.albedo = specular_albedo(light.energy, surface_reflectance(s.albedo, s.metallic, s.dielectric));
     mirrored.light = frame_sky_share(s, fragCoord, false) * light.reflection * mirrored.albedo;

@@ -219,7 +219,7 @@ float3 traced_ambient(TracedSurface s, float3 v, float2 energy)
     TracerAmbientMaps maps;
     TracerSkyVisibility volume;
     float3 ambient = layered_ambient(maps, traceFrame.lights.y != 0u, traceFrame.sky_turn.x, traceFrame.sky_ground.rgb, volume,
-        traceFrame.seen, s.position, s.normal, v, s.albedo, s.metallic, s.roughness, hit_reflectance(s), energy, s.layers);
+        sky_grid(traceFrame.seen), s.position, s.normal, v, s.albedo, s.metallic, s.roughness, hit_reflectance(s), energy, s.layers);
     float clouds = 1.0;
     if (traceFrame.cloud_shadow_gate.x >= 0.5)
     {

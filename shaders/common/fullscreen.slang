@@ -2,7 +2,7 @@
 
 struct FullscreenVsOut
 {
-    float4 svPosition : SV_Position;
+    [vk::invariant] float4 svPosition : SV_Position;
     float2 uv : TEXCOORD0;
 };
 

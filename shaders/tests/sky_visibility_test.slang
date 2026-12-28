@@ -41,4 +41,9 @@ void sky_visibility_test_main(uint3 tid : SV_DispatchThreadID)
     SkySeen seen = sky_seen(volume, grid, position, n, v, roughness);
     outputs.put(seen.diffuse);
     outputs.put(seen.mirror);
+    SkyVisibilityGrid copied = sky_grid(grid);
+    outputs.put(copied.across);
+    outputs.put(copied.up);
+    outputs.put(copied.along);
+    outputs.put(copied.extent_cell);
 }

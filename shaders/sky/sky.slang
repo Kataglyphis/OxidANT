@@ -41,7 +41,7 @@ struct SkyFogVolume : IFogVolume
 
 struct SkyVsOut
 {
-    float4 svPosition : SV_Position;
+    [vk::invariant] float4 svPosition : SV_Position;
     float2 ndc : TEXCOORD0;
 };
 
