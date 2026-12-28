@@ -147,6 +147,13 @@ fn VectorOutputs_put_2( this_7 : ptr<function, VectorOutputs_0>,  value_1 : vec3
     return;
 }
 
+fn VectorOutputs_put_3( this_8 : ptr<function, VectorOutputs_0>,  value_2 : vec4<f32>)
+{
+    VectorOutputs_put_2(&((*this_8)), value_2.xyz);
+    VectorOutputs_put_1(&((*this_8)), value_2.w);
+    return;
+}
+
 @compute
 @workgroup_size(1, 1, 1)
 fn sky_visibility_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
@@ -179,6 +186,15 @@ fn sky_visibility_test_main(@builtin(global_invocation_id) tid_0 : vec3<u32>)
     var seen_2 : SkySeen_0 = sky_seen_0(volume_1, grid_1, position_1, n_1, v_1, roughness_1);
     VectorOutputs_put_2(&(outputs_1), seen_2.diffuse_0);
     VectorOutputs_put_2(&(outputs_1), seen_2.mirror_0);
+    var grid_2 : SkyVisibilityGrid_0;
+    grid_2.across_0 = grid_1.across_0;
+    grid_2.up_0 = grid_1.up_0;
+    grid_2.along_0 = grid_1.along_0;
+    grid_2.extent_cell_0 = grid_1.extent_cell_0;
+    VectorOutputs_put_3(&(outputs_1), grid_2.across_0);
+    VectorOutputs_put_3(&(outputs_1), grid_2.up_0);
+    VectorOutputs_put_3(&(outputs_1), grid_2.along_0);
+    VectorOutputs_put_3(&(outputs_1), grid_2.extent_cell_0);
     return;
 }
 
