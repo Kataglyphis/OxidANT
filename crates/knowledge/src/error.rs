@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use kataglyphis_text::TextError;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KnowledgeError {
     /// Another program looks or reads right now.
@@ -24,6 +26,11 @@ pub enum KnowledgeError {
     SourceChanged,
     DiskFull,
     Storage(String),
+    /// Questions about files go only to a model on this computer; this address is none, or it passes them on.
+    NotThisComputer(String),
+    /// Not one source fits beside the question into the model's context.
+    NothingFits,
+    Model(TextError),
 }
 
 impl fmt::Display for KnowledgeError {
@@ -41,11 +48,20 @@ impl fmt::Display for KnowledgeError {
             Self::SourceChanged => write!(f, "the source was changed meanwhile"),
             Self::DiskFull => write!(f, "the disk is full"),
             Self::Storage(m) => write!(f, "the index failed: {m}"),
+            Self::NotThisComputer(m) => write!(f, "the model does not run on this computer: {m}"),
+            Self::NothingFits => write!(f, "the question leaves no room for a source"),
+            Self::Model(e) => write!(f, "{e}"),
         }
     }
 }
 
 impl std::error::Error for KnowledgeError {}
+
+impl From<TextError> for KnowledgeError {
+    fn from(e: TextError) -> Self {
+        Self::Model(e)
+    }
+}
 
 impl From<rusqlite::Error> for KnowledgeError {
     fn from(e: rusqlite::Error) -> Self {

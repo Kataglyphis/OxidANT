@@ -4,11 +4,17 @@
 // The owner's hard gate on function size; clippy.toml holds the limit.
 #![warn(clippy::too_many_lines)]
 
+mod answer;
+#[cfg(test)]
+mod ask_tests;
 mod error;
 pub mod extract;
 pub mod files;
 pub mod kinds;
+mod local;
 mod place;
+mod prompt;
+mod query;
 mod read;
 #[cfg(test)]
 mod read_tests;
@@ -17,6 +23,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 mod walk;
+mod words;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -25,9 +32,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use kataglyphis_text::CancelToken;
 use rusqlite::Connection;
 
+pub use answer::{Answered, Ask, AskEvent, Turn};
 pub use error::KnowledgeError;
 pub use kinds::{Kind, State};
+pub use local::LocalModel;
 pub use place::default_dir;
+pub use prompt::Language;
+pub use query::{Found, Place};
 pub use read::{Ended, Pace, ReadReport};
 pub use sources::{FileRef, NewSource, Source, SourceStatus, StateCount};
 pub use store::{Page, Reading, SettleReport};
@@ -59,16 +70,6 @@ impl Default for Limits {
 pub struct Control {
     cancel: CancelToken,
     seen: AtomicU64,
-    answers: AtomicUsize,
-}
-
-/// An answer in the making; a reading stands aside until it is dropped.
-pub struct Answering<'a>(&'a AtomicUsize);
-
-impl Drop for Answering<'_> {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
-    }
 }
 
 impl Control {
@@ -85,16 +86,6 @@ impl Control {
         self.seen.load(Ordering::Relaxed)
     }
 
-    /// Asks a running reading to leave the processor to an answer: reading beside it halves the model's speed.
-    pub fn answering(&self) -> Answering<'_> {
-        self.answers.fetch_add(1, Ordering::SeqCst);
-        Answering(&self.answers)
-    }
-
-    pub(crate) fn is_answering(&self) -> bool {
-        self.answers.load(Ordering::SeqCst) > 0
-    }
-
     fn add_seen(&self, files: usize) {
         self.seen.fetch_add(files as u64, Ordering::Relaxed);
     }
@@ -102,6 +93,30 @@ impl Control {
 
 /// Turns one file's name and bytes into text; it calls the last argument after every page.
 type Parse = dyn Fn(&str, Vec<u8>, &dyn Fn()) -> Reading + Send + Sync;
+
+/// How many answers are in the making. A reading stands aside meanwhile: beside it the model runs at half its speed.
+#[derive(Clone, Default)]
+pub(crate) struct Answers(Arc<AtomicUsize>);
+
+/// One answer in the making, until it is dropped.
+pub(crate) struct Answering(Answers);
+
+impl Answers {
+    pub(crate) fn begin(&self) -> Answering {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Answering(self.clone())
+    }
+
+    pub(crate) fn any(&self) -> bool {
+        self.0.load(Ordering::SeqCst) > 0
+    }
+}
+
+impl Drop for Answering {
+    fn drop(&mut self) {
+        self.0 .0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 /// The index and the folders it knows.
 pub struct Knowledge {
@@ -113,6 +128,7 @@ pub struct Knowledge {
     pace: Pace,
     /// [`extract::extract`]; the tests put parsers that hang and panic here.
     parse: Arc<Parse>,
+    answers: Answers,
 }
 
 impl Knowledge {
@@ -146,6 +162,7 @@ impl Knowledge {
             limits,
             pace,
             parse: Arc::new(extract::extract),
+            answers: Answers::default(),
         })
     }
 

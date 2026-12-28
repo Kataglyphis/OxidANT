@@ -174,6 +174,29 @@ fn apply_lists(tx: &Transaction<'_>, source: &Source) -> Result<(), KnowledgeErr
     Ok(())
 }
 
+/// What [`file_from`] reads, with `f` for the file and `s` for its source.
+pub(crate) const FILE_COLUMNS: &str =
+    "f.id, s.name, f.path, s.root, f.kind, f.state, f.size, f.mtime_ns";
+/// Whether a question may still find file `f` of source `s`.
+pub(crate) const FINDABLE: &str = "s.removed = 0 AND f.state NOT IN ('missing', 'gone')";
+
+pub(crate) fn file_from(row: &Row<'_>) -> rusqlite::Result<FileRef> {
+    let path: String = row.get(2)?;
+    let mut full_path = PathBuf::from(row.get::<_, String>(3)?);
+    full_path.extend(path.split('/'));
+    Ok(FileRef {
+        id: row.get(0)?,
+        source: row.get(1)?,
+        may_open: may_open(path.rsplit('/').next().unwrap_or(&path)),
+        path,
+        full_path,
+        kind: row.get(4)?,
+        state: row.get(5)?,
+        size: row.get(6)?,
+        mtime_ns: row.get(7)?,
+    })
+}
+
 impl Knowledge {
     pub fn sources(&self) -> Result<Vec<Source>, KnowledgeError> {
         all(&self.writer())
@@ -297,31 +320,14 @@ impl Knowledge {
 
     /// The file an answer named, as long as it may still be found.
     pub fn file(&self, id: u32) -> Result<FileRef, KnowledgeError> {
-        let db = self.writer();
-        db.query_row(
-            "SELECT f.id, s.name, f.path, s.root, f.kind, f.state, f.size, f.mtime_ns
-             FROM file f JOIN source s ON s.id = f.source_id
-             WHERE f.id = ?1 AND s.removed = 0 AND f.state NOT IN ('missing', 'gone')",
-            [id],
-            |row| {
-                let path: String = row.get(2)?;
-                let mut full_path = PathBuf::from(row.get::<_, String>(3)?);
-                full_path.extend(path.split('/'));
-                Ok(FileRef {
-                    id: row.get(0)?,
-                    source: row.get(1)?,
-                    may_open: may_open(path.rsplit('/').next().unwrap_or(&path)),
-                    path,
-                    full_path,
-                    kind: row.get(4)?,
-                    state: row.get(5)?,
-                    size: row.get(6)?,
-                    mtime_ns: row.get(7)?,
-                })
-            },
-        )
-        .optional()?
-        .ok_or(KnowledgeError::NoSuchFile(id))
+        let sql = format!(
+            "SELECT {FILE_COLUMNS} FROM file f JOIN source s ON s.id = f.source_id
+             WHERE f.id = ?1 AND {FINDABLE}"
+        );
+        self.writer()
+            .query_row(&sql, [id], file_from)
+            .optional()?
+            .ok_or(KnowledgeError::NoSuchFile(id))
     }
 }
 

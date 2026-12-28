@@ -5916,10 +5916,12 @@ dependencies = [
  "mail-parser",
  "pdf_oxide",
  "quick-xml 0.42.0",
+ "regex",
  "rusqlite",
  "serde_json",
  "sha2",
  "tempfile",
+ "unicode-normalization",
  "zip",
 ]
 

@@ -17,7 +17,7 @@ use crate::files::{nanoseconds, Files};
 use crate::kinds::State;
 use crate::sources;
 use crate::store::{self, Reading, Taken};
-use crate::{Control, Knowledge, KnowledgeError, Parse};
+use crate::{Answers, Control, Knowledge, KnowledgeError, Parse};
 
 /// Beside the index: the files being read right now. What stands there after a start killed the program.
 const IN_PROGRESS_FILE: &str = "in_progress";
@@ -176,12 +176,16 @@ impl Marks {
     }
 }
 
+/// Whether the index holds a text with this hash.
+type Knows = dyn Fn(&[u8; 32]) -> bool + Send + Sync;
+
 /// Everything a worker needs; it owns it, because a hanging one outlives the reading.
 #[derive(Clone)]
 struct Desk {
     files: Arc<dyn Files>,
-    known: Arc<dyn Fn(&[u8; 32]) -> bool + Send + Sync>,
+    known: Arc<Knows>,
     control: Arc<Control>,
+    answers: Answers,
     parse: Arc<Parse>,
     max_file_bytes: u64,
 }
@@ -216,7 +220,7 @@ impl Desk {
         report(pulse, Phase::Parsing);
         let page_done = || {
             // The answer's model needs the processor; standing aside for it is no hanging.
-            while self.control.is_answering() && !self.control.is_stopped() {
+            while self.answers.any() && !self.control.is_stopped() {
                 report(pulse, Phase::Parsing);
                 std::thread::sleep(TICK);
             }
@@ -372,7 +376,7 @@ impl Shift<'_> {
             if control.is_stopped() {
                 return Ok(Ended::Stopped);
             }
-            while self.crew.working.len() < workers && !control.is_answering() {
+            while self.crew.working.len() < workers && !self.crew.desk.answers.any() {
                 let Some(task) = tasks.pop_front() else { break };
                 self.begin(task)?;
             }
@@ -589,6 +593,7 @@ impl Knowledge {
             files: self.files.clone(),
             known: self.known_hashes()?,
             control: control.clone(),
+            answers: self.answers.clone(),
             parse: self.parse.clone(),
             max_file_bytes: self.limits.max_file_bytes,
         };
@@ -672,7 +677,7 @@ impl Knowledge {
     }
 
     /// A look-up for the workers with a connection of its own, so they do not wait for the writer.
-    fn known_hashes(&self) -> Result<Arc<dyn Fn(&[u8; 32]) -> bool + Send + Sync>, KnowledgeError> {
+    fn known_hashes(&self) -> Result<Arc<Knows>, KnowledgeError> {
         let db = Mutex::new(self.reader()?);
         Ok(Arc::new(move |hash| {
             lock(&db)

@@ -528,7 +528,7 @@ fn reading_waits_while_an_answer_runs_and_does_not_count_as_hanging() {
     let lab = Lab::new(quick());
     lab.write_all(&["a/x.txt"]);
     lab.add("a");
-    let answer = control.answering();
+    let answer = lab.knowledge.answers.begin();
     std::thread::scope(|scope| {
         let reading = scope.spawn(|| lab.knowledge.read(&control).unwrap());
         std::thread::sleep(Duration::from_millis(900));
@@ -558,7 +558,7 @@ fn an_answer_in_the_middle_of_a_file_is_no_hanging_either() {
     std::thread::scope(|scope| {
         let reading = scope.spawn(|| lab.knowledge.read(&control).unwrap());
         wait_for(&begun);
-        let answer = control.answering();
+        let answer = lab.knowledge.answers.begin();
         asked.store(true, Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(1_200));
         drop(answer);

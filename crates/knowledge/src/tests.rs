@@ -53,14 +53,14 @@ impl Files for Shared {
     }
 }
 
-struct Lab {
-    knowledge: Arc<Knowledge>,
+pub(crate) struct Lab {
+    pub(crate) knowledge: Arc<Knowledge>,
     watched: Arc<Watched>,
     dir: TempDir,
 }
 
 impl Lab {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::with(Limits::default())
     }
 
@@ -83,17 +83,17 @@ impl Lab {
         }
     }
 
-    fn tree(&self) -> PathBuf {
+    pub(crate) fn tree(&self) -> PathBuf {
         self.dir.path().join("tree")
     }
 
-    fn write(&self, path: &str, text: &str) {
+    pub(crate) fn write(&self, path: &str, text: &str) {
         let path = self.tree().join(path);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
 
-    fn source(&self) -> NewSource {
+    pub(crate) fn source(&self) -> NewSource {
         NewSource {
             name: "Haus".into(),
             root: self.tree().to_str().unwrap().into(),
@@ -102,18 +102,18 @@ impl Lab {
         }
     }
 
-    fn add(&self) -> u32 {
+    pub(crate) fn add(&self) -> u32 {
         self.knowledge.put_source(&self.source()).unwrap()
     }
 
-    fn look(&self, id: u32) -> LookReport {
+    pub(crate) fn look(&self, id: u32) -> LookReport {
         self.knowledge
             .look(id, Missing::Ask, &Control::default())
             .unwrap()
     }
 
     /// Reads what waits; returns how many texts were new.
-    fn read(&self) -> u64 {
+    pub(crate) fn read(&self) -> u64 {
         let report = self.knowledge.read(&Arc::default()).unwrap();
         assert_eq!(
             (report.ended, report.errors, report.left_waiting),
