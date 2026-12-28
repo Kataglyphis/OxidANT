@@ -12,6 +12,9 @@ pub mod extract;
 pub mod files;
 pub mod kinds;
 mod local;
+mod measure;
+#[cfg(test)]
+mod measure_tests;
 mod place;
 mod prompt;
 mod query;
@@ -36,6 +39,7 @@ pub use answer::{Answered, Ask, AskEvent, Turn};
 pub use error::KnowledgeError;
 pub use kinds::{Kind, State};
 pub use local::LocalModel;
+pub use measure::{Measure, Measured, Probe};
 pub use place::default_dir;
 pub use prompt::Language;
 pub use query::{Found, Place};

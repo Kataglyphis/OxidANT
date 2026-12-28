@@ -14,6 +14,7 @@ target/knowledge/knowledge approve 1
 target/knowledge/knowledge read                                # hours for a large folder; Ctrl+C stops it cleanly
 target/knowledge/knowledge ask "When does the lease end?" --base-url http://127.0.0.1:11434 --model qwen3:4b
 target/knowledge/knowledge ask "When does the lease end?" --find   # the passages only, no model
+target/knowledge/knowledge measure --base-url http://127.0.0.1:11434 --model qwen3:4b   # how often a question finds its file
 ```
 
 - `--profile knowledge` is `release` with `panic = "unwind"`. `read` refuses a build that aborts on a panic.
@@ -23,6 +24,44 @@ target/knowledge/knowledge ask "When does the lease end?" --find   # the passage
   folders from 10,000 documents on, and `approve 1 --apart-proposed` accepts them.
 - `look` and `read` again take in what changed.
 - The Windows lane for arm64 leaves the program in its artifact, in `knowledge\` (`Build-Windows.ps1 -KnowledgeProgram`).
+
+## A folder or a network drive on a Windows PC
+
+1. Put `knowledge.exe` into a folder on the PC's own disk. The index goes to `%LOCALAPPDATA%`, also for files on a network drive.
+2. Name the folder: `.\knowledge.exe add D:\Papers --name Papers`, or `.\knowledge.exe add \\SERVER\Share --name Share`.
+   Prefer the `\\SERVER\Share` form: a drive letter exists only in the session that connected it.
+3. `.\knowledge.exe look` counts the files and opens none. Read the counts and the proposed mass folders.
+4. `.\knowledge.exe approve 1 --apart-proposed`, then `.\knowledge.exe read`. The PC stays awake meanwhile. Ctrl+C stops it,
+   and the next `read` goes on.
+5. `.\knowledge.exe status` shows what was read, what waits and why files failed.
+
+An SSH session does not see the network drives of the person who is signed in. Start the program in that person's session,
+for example with a scheduled task that runs only while they are signed in. Its default ends a task after three days.
+
+## Measuring the search
+
+`knowledge measure` tells how often a question finds its file:
+
+1. It draws files that were read, one of each folder before the second of any.
+2. A model on this computer writes one question from a passage of each. The model then judges whether the question names what
+   it is about. This comes before the search, so a result cannot choose the questions.
+3. The search runs. A copy of the file counts as the file.
+4. After a miss the model judges whether another passage answers the question.
+
+- It prints numbers only. `--show` adds the questions and the files' paths, which quote your files.
+- `--questions 20` and `--seed 1` are the defaults. On an unchanged index a seed draws the same files, so two versions can be
+  compared. Use the same model for both.
+- A small model writes vague questions. Compare numbers of one model only, and look at some questions with `--show`.
+- It writes nothing, and a `read` beside it waits until it ends.
+
+Measured on 2026-12-28 with a 9B model on a Snapdragon X, on an index of about 1,000 texts, by the script this command
+replaces:
+
+| Questions | Right file among five | First place | Misses another passage answers | Declined | Time |
+| --- | --- | --- | --- | --- | --- |
+| 20 | 15 | 13 | 4 of 5, as the model judges it | 34 | 40 min |
+
+A run before it with a 4B model and vaguer questions had 12 of 20. Three of its misses shared hardly a word with their page.
 
 ## What is read
 
@@ -81,4 +120,5 @@ The constants stand at the top of `crates/knowledge/src/query.rs` and `crates/kn
 
 `cargo test -p kataglyphis_knowledge -p kataglyphis_knowledge_cli`. The names say what breaks:
 `the_contract_stands_among_five_thousand_manual_pages`, `a_file_that_kills_the_program_is_given_up_and_its_neighbours_are_not`,
-`a_forgotten_word_is_in_no_byte_of_the_files`.
+`a_forgotten_word_is_in_no_byte_of_the_files`,
+`a_measurement_prints_numbers_and_shows_the_files_only_when_asked`.

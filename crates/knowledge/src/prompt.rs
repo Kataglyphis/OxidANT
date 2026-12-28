@@ -81,7 +81,7 @@ fn rewrite_citations(text: &str) -> String {
 }
 
 /// `text` between markers it cannot contain: they carry its own hash, so the same question gives the same prompt.
-fn fence(text: &str) -> String {
+pub fn fence(text: &str) -> String {
     let clean = neutralize(text);
     let hash = Sha256::digest(clean.as_bytes());
     let mark = hash.iter().take(6).fold(String::new(), |mut mark, byte| {

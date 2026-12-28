@@ -25,6 +25,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `Endpoint` has `local_only` (no proxy, no redirect) and `passes_on_to` (names the host of an Ollama cloud model). An
   endpoint's refusal of a prompt past its context is now `ContextLengthExceeded` instead of `EndpointStatus(400)`.
 - The workspace needs Rust 1.98, because `mail-parser` does.
+- `knowledge measure` tells in numbers how often a question finds its file. A model on this computer writes the questions from
+  files of the index ([docs/knowledge.md](docs/knowledge.md#measuring-the-search)).
 
 ### 2026-12-28 — More kinds of your own files are read
 
