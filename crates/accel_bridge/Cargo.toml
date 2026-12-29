@@ -23,6 +23,8 @@ kataglyphis_core = { path = "../core" }
 log = { workspace = true }
 
 [dev-dependencies]
+# The reasons ONNX Runtime's crate refuses a load with.
+anyhow = { workspace = true }
 # Reads the tiny model's fixture.json, whose cases every text binding replays.
 serde_json = "1"
 tempfile = { workspace = true }

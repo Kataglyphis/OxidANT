@@ -149,7 +149,7 @@ pub struct Outputs(Result<ort_session::Outputs, (ffi::Status, String)>);
 /// The first library named stays, as ONNX Runtime can load once only.
 pub fn host_links(library: &[u8]) -> bool {
     guarded(
-        || path(library).is_some_and(|library| ort_dylib::host_links(&library)),
+        || path(library, "library").is_ok_and(|library| ort_dylib::host_links(&library)),
         nothing,
     )
 }
@@ -204,10 +204,7 @@ impl Session {
     }
 
     pub fn run(&self, inputs: &[ffi::Input]) -> Box<Outputs> {
-        guarded(
-            || Box::new(Outputs(self.outputs(inputs))),
-            |reason| Box::new(Outputs(Err((ffi::Status::Failed, reason)))),
-        )
+        guarded(|| Box::new(Outputs(self.outputs(inputs))), lost)
     }
 
     pub fn input_names(&self) -> Vec<String> {
@@ -227,17 +224,11 @@ impl Session {
     }
 
     pub fn custom_metadata(&self, key: &[u8]) -> ffi::Text {
-        guarded(
-            || text(self.metadata(key)),
-            |reason| text(Err((ffi::Status::Failed, reason))),
-        )
+        guarded(|| text(self.metadata(key)), unread)
     }
 
     pub fn end_profiling(&mut self) -> ffi::Text {
-        guarded(
-            || text(self.profile()),
-            |reason| text(Err((ffi::Status::Failed, reason))),
-        )
+        guarded(|| text(self.profile()), unread)
     }
 
     fn outputs(
@@ -255,18 +246,7 @@ impl Session {
                 shape: input.shape,
             });
         }
-        session.run(&named).map_err(|refused| match refused {
-            RunError::InputShape => (
-                ffi::Status::InputShape,
-                "an input's values are not as many as its shape says".to_owned(),
-            ),
-            RunError::Input(why) => (ffi::Status::Input, why),
-            RunError::Run(why) => (ffi::Status::Run, why),
-            RunError::OutputType => (
-                ffi::Status::OutputType,
-                "an output is no dense float tensor".to_owned(),
-            ),
-        })
+        session.run(&named).map_err(not_run)
     }
 
     fn names(&self, of: impl Fn(&ModelSession) -> Vec<String>) -> Vec<String> {
@@ -366,16 +346,16 @@ impl Outputs {
 
 /// A path from C++: any bytes where the system takes any, else UTF-8.
 #[cfg(unix)]
-fn path(bytes: &[u8]) -> Option<PathBuf> {
+fn path(bytes: &[u8], _what: &str) -> Result<PathBuf, String> {
     use std::os::unix::ffi::OsStrExt;
-    Some(Path::new(std::ffi::OsStr::from_bytes(bytes)).to_path_buf())
+    Ok(Path::new(std::ffi::OsStr::from_bytes(bytes)).to_path_buf())
 }
 
 #[cfg(not(unix))]
-fn path(bytes: &[u8]) -> Option<PathBuf> {
+fn path(bytes: &[u8], what: &str) -> Result<PathBuf, String> {
     std::str::from_utf8(bytes)
-        .ok()
         .map(|text| Path::new(text).to_path_buf())
+        .map_err(|_| format!("the {what}'s path is not UTF-8"))
 }
 
 /// The device a provider runs on; an NPU has no second one to number.
@@ -411,20 +391,10 @@ fn load(settings: &ffi::Settings) -> Result<ModelSession, (ffi::Status, String)>
         .map_err(|why| (ffi::Status::ProviderUnavailable, why))?;
     let count =
         |threads: i32| usize::try_from(threads).map_err(|_| refused("a thread count is negative"));
-    let model = path(settings.model).ok_or_else(|| {
-        (
-            ffi::Status::Model,
-            "the model's path is not UTF-8".to_owned(),
-        )
-    })?;
+    let model = path(settings.model, "model").map_err(|why| (ffi::Status::Model, why))?;
     let profile = match settings.profile_prefix {
         [] => None,
-        prefix => Some(path(prefix).ok_or_else(|| {
-            (
-                ffi::Status::Profiling,
-                "the profile's path is not UTF-8".to_owned(),
-            )
-        })?),
+        prefix => Some(path(prefix, "profile").map_err(|why| (ffi::Status::Profiling, why))?),
     };
     let settings = ort_session::Settings {
         intra_threads: count(settings.intra_threads)?,
@@ -434,17 +404,34 @@ fn load(settings: &ffi::Settings) -> Result<ModelSession, (ffi::Status, String)>
         memory_pattern: settings.memory_pattern,
         profile: profile.as_deref(),
     };
-    ModelSession::load(&model, device, &settings).map_err(|failed| {
-        let reason = failed.to_string();
-        let status = match failed {
-            LoadError::Settings(_) => ffi::Status::Settings,
-            LoadError::Profile(_) => ffi::Status::Profiling,
-            LoadError::Provider(why) if !why.is::<ProviderUnavailable>() => ffi::Status::Settings,
-            LoadError::Provider(_) => ffi::Status::ProviderUnavailable,
-            LoadError::Model(_) => ffi::Status::Model,
-        };
-        (status, reason)
-    })
+    ModelSession::load(&model, device, &settings).map_err(|failed| not_loaded(&failed))
+}
+
+/// The step that refused the load, and why.
+fn not_loaded(failed: &LoadError) -> (ffi::Status, String) {
+    let status = match failed {
+        LoadError::Settings(_) => ffi::Status::Settings,
+        LoadError::Profile(_) => ffi::Status::Profiling,
+        LoadError::Provider(why) if !why.is::<ProviderUnavailable>() => ffi::Status::Settings,
+        LoadError::Provider(_) => ffi::Status::ProviderUnavailable,
+        LoadError::Model(_) => ffi::Status::Model,
+    };
+    (status, failed.to_string())
+}
+
+fn not_run(refused: RunError) -> (ffi::Status, String) {
+    match refused {
+        RunError::InputShape => (
+            ffi::Status::InputShape,
+            "an input's values are not as many as its shape says".to_owned(),
+        ),
+        RunError::Input(why) => (ffi::Status::Input, why),
+        RunError::Run(why) => (ffi::Status::Run, why),
+        RunError::OutputType => (
+            ffi::Status::OutputType,
+            "an output is no dense float tensor".to_owned(),
+        ),
+    }
 }
 
 fn available(provider: ffi::Provider) -> Result<(), String> {
@@ -479,6 +466,16 @@ fn ended(result: Result<(), (ffi::Status, String)>) -> ffi::Failure {
 
 fn panicked(reason: String) -> ffi::Failure {
     ended(Err((ffi::Status::Failed, reason)))
+}
+
+/// [`panicked`] for a run.
+fn lost(reason: String) -> Box<Outputs> {
+    Box::new(Outputs(Err((ffi::Status::Failed, reason))))
+}
+
+/// [`panicked`] for a text.
+fn unread(reason: String) -> ffi::Text {
+    text(Err((ffi::Status::Failed, reason)))
 }
 
 fn text(result: Result<String, (ffi::Status, String)>) -> ffi::Text {

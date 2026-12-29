@@ -5733,6 +5733,7 @@ dependencies = [
 name = "kataglyphis_accel_bridge"
 version = "3.0.0"
 dependencies = [
+ "anyhow",
  "cxx",
  "kataglyphis_bridge_support",
  "kataglyphis_core",

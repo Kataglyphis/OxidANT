@@ -75,6 +75,7 @@ fn inputs_go_by_name_and_every_output_comes_back_in_the_model_s_order() {
     let folder = folder("names");
     let session = ModelSession::load(&pairs(&folder), Device::Cpu, &SETTINGS).unwrap();
     assert_eq!(session.device(), "cpu");
+    assert!(format!("{session:?}").contains("device: Cpu, profiling: false"));
     assert_eq!(session.intra_threads(), 1);
     assert_eq!(session.input_names(), ["left", "right"]);
     assert_eq!(session.output_names(), ["difference", "product"]);
@@ -91,7 +92,7 @@ fn inputs_go_by_name_and_every_output_comes_back_in_the_model_s_order() {
             input("left", &[5.0, 5.0, 5.0, 5.0], &[2, 2]),
         ])
         .unwrap();
-    assert_eq!(outputs.len(), 2);
+    assert_eq!((outputs.len(), outputs.is_empty()), (2, false));
     let (shape, values) = outputs.get(0).unwrap();
     assert_eq!((shape, values), (&[2, 2][..], &[4.0, 3.0, 2.0, 1.0][..]));
     assert_eq!(outputs.get(1).unwrap().1, [5.0, 10.0, 15.0, 20.0]);

@@ -238,3 +238,93 @@ fn a_provider_is_available_where_it_can_run_and_only_a_plugin_is_registered() {
 fn the_shipped_thread_count_is_the_family_s() {
     assert!((1..=8).contains(&shipped_threads()));
 }
+
+#[test]
+fn a_provider_keeps_the_number_of_its_card() {
+    for (provider, id, wanted) in [
+        (Provider::Cpu, 0, Device::Cpu),
+        (Provider::Cuda, 1, Device::Cuda(Some(1))),
+        (Provider::MigraphX, 2, Device::Migraphx(Some(2))),
+        (Provider::DirectMl, 1, Device::Directml(Some(1))),
+        (Provider::Xnnpack, 0, Device::Xnnpack),
+        (Provider::Dnnl, 0, Device::Dnnl),
+        (Provider::Qnn, 0, Device::Qnn),
+        (Provider::Spacemit, 0, Device::Spacemit),
+    ] {
+        assert_eq!(device(provider, id), Ok(wanted));
+    }
+}
+
+#[test]
+fn a_provider_is_available_exactly_where_a_model_opens_on_it() {
+    let folder = folder("available");
+    let model = model(&folder, false);
+    let mut session = new_session();
+    for provider in [Provider::Xnnpack, Provider::Dnnl, Provider::Cuda] {
+        let opened = session.open(&Settings {
+            provider,
+            ..on_the_cpu(&model)
+        });
+        assert_eq!(
+            opened.status == Status::Ok,
+            provider_available(provider),
+            "{provider:?}: {opened:?}"
+        );
+    }
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_plugin_without_its_module_is_not_registered_and_says_so() {
+    let registered = register_plugin(Provider::Cuda);
+    if provider_available(Provider::Cuda) {
+        assert_eq!(registered.status, Status::Ok, "{registered:?}");
+    } else {
+        assert_eq!(registered.status, Status::ProviderUnavailable);
+        assert!(!registered.reason.is_empty());
+    }
+}
+
+#[test]
+fn a_host_names_its_onnx_runtime_once() {
+    // The one the search finds, so the tests beside this one load what they would have loaded.
+    let library = ort_dylib::chain_ort_path().unwrap();
+    let library = library.as_os_str().as_encoded_bytes();
+    assert!(host_links(library));
+    assert!(!host_links(b"/elsewhere/libonnxruntime.so"));
+    assert!(host_links(library));
+}
+
+#[test]
+fn every_step_of_a_load_and_a_run_has_a_status_of_its_own() {
+    let why = || anyhow::anyhow!("the reason");
+    let unavailable = anyhow::Error::new(ProviderUnavailable {
+        provider: "MIGraphX",
+        reason: "has no card".to_owned(),
+    });
+    for (failed, status) in [
+        (LoadError::Settings(why()), Status::Settings),
+        (LoadError::Profile(why()), Status::Profiling),
+        (LoadError::Provider(why()), Status::Settings),
+        (
+            LoadError::Provider(unavailable),
+            Status::ProviderUnavailable,
+        ),
+        (LoadError::Model(why()), Status::Model),
+    ] {
+        assert_eq!(not_loaded(&failed), (status, failed.to_string()));
+    }
+    let why = || "the reason".to_owned();
+    assert_eq!(not_run(RunError::Input(why())), (Status::Input, why()));
+    assert_eq!(not_run(RunError::Run(why())), (Status::Run, why()));
+}
+
+#[test]
+fn a_panic_becomes_a_failure_with_its_reason() {
+    let why = || "index out of bounds".to_owned();
+    let outputs = lost(why());
+    assert_eq!(outputs.count(), 0);
+    for failure in [panicked(why()), outputs.failure(), unread(why()).failure] {
+        assert_eq!((failure.status, failure.reason), (Status::Failed, why()));
+    }
+}
