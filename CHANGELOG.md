@@ -46,6 +46,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
 ### Fixed (2026-12-29, your own files)
 
 - An answer of Ollama that breaks off no longer makes a model count as one of this computer.
+- Two programs that start on a new index at the same time no longer find half of its tables.
 
 ### 2026-12-29 — Your own files: two searches compared fairly
 

@@ -136,9 +136,13 @@ pub struct SettleReport {
 pub fn open(path: &Path) -> Result<Connection, KnowledgeError> {
     let mut db = Connection::open(path)?;
     db.busy_timeout(BUSY_WAIT)?;
-    let id: i32 = db.pragma_query_value(None, "application_id", |row| row.get(0))?;
-    let version: i32 = db.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    let tables: i64 = db.query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))?;
+    // One statement sees one state, whatever another program does meanwhile.
+    let (id, version, tables): (i32, i32, i64) = db.query_row(
+        "SELECT (SELECT application_id FROM pragma_application_id), (SELECT user_version FROM pragma_user_version),
+            (SELECT count(*) FROM sqlite_schema)",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
     let is_new = tables == 0 && id == 0;
     if !is_new && id != APPLICATION_ID {
         return Err(KnowledgeError::IndexUnusable(
@@ -155,17 +159,15 @@ pub fn open(path: &Path) -> Result<Connection, KnowledgeError> {
     db.pragma_update(None, "foreign_keys", true)?;
     db.pragma_update(None, "secure_delete", true)?;
     db.pragma_update(None, "temp_store", "MEMORY")?;
-    if is_new {
-        let tx = db.transaction()?;
-        tx.execute_batch(SCHEMA)?;
-        tx.pragma_update(None, "application_id", APPLICATION_ID)?;
-        tx.commit()?;
-    }
     if version != SCHEMA_VERSION {
         // Layout 2 changes no table there was: what was read stays read.
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         // Another program may have done it since the version was read.
         let now: i32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if now == 0 {
+            tx.execute_batch(SCHEMA)?;
+            tx.pragma_update(None, "application_id", APPLICATION_ID)?;
+        }
         if now != SCHEMA_VERSION {
             tx.execute_batch(FILES_OF_A_TEXT)?;
             tx.execute_batch(meaning::SCHEMA)?;
@@ -461,6 +463,27 @@ mod tests {
         assert!(parts.len() > 5);
         assert!(parts.iter().all(|part| part.chars().count() <= PART_CHARS));
         assert_eq!(parts.join(" "), text.trim());
+    }
+
+    #[test]
+    fn programs_that_make_the_index_at_the_same_time_see_no_half_of_it() {
+        for _ in 0..40 {
+            let dir = tempfile::tempdir().unwrap();
+            let (path, start) = (dir.path().join("x"), std::sync::Barrier::new(4));
+            std::thread::scope(|scope| {
+                let program = || {
+                    start.wait();
+                    open(&path).map(drop)
+                };
+                let programs = [(); 4].map(|()| scope.spawn(program));
+                for program in programs {
+                    let opened = program.join().unwrap();
+                    let is_fine = matches!(opened, Ok(()) | Err(KnowledgeError::IndexBusy));
+                    assert!(is_fine, "{opened:?}");
+                }
+            });
+            assert_eq!(open(&path).map(drop), Ok(()));
+        }
     }
 
     #[test]
