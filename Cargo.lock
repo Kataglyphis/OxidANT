@@ -5735,7 +5735,9 @@ version = "3.0.0"
 dependencies = [
  "cxx",
  "kataglyphis_bridge_support",
+ "kataglyphis_core",
  "kataglyphis_text",
+ "kataglyphis_vision_core",
  "log",
  "serde_json",
  "tempfile",

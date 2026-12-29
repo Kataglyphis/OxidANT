@@ -16,14 +16,17 @@
     )
 )]
 
+pub mod decode;
 pub mod detection;
 pub mod overlap;
 pub mod postprocess;
 pub mod preprocess;
 
+pub use decode::{decode, decode_objects, DecodeOptions, OutputLayout};
 pub use detection::Detection;
 pub use overlap::without_extra_boxes;
 pub use postprocess::{parse_yolo_like_detections, DecodeError};
 pub use preprocess::{
-    preprocess_frame_into, Frame, ImageMapping, PixelFormat, PreprocessError, ResizeMode,
+    preprocess_frame_into, preprocess_frame_to_slice, tensor_len, Frame, ImageMapping, PixelFormat,
+    PreprocessError, ResizeMode,
 };

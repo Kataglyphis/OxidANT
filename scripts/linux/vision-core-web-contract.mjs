@@ -13,7 +13,7 @@ if (!nativePath) {
 
 const wasm = await import(pathToFileURL(resolve(pkgDir, 'kataglyphis_vision_core_web.js')).href);
 wasm.initSync({ module: readFileSync(resolve(pkgDir, 'kataglyphis_vision_core_web_bg.wasm')) });
-const { Preprocessor, Mapping, decode, decodeRows, classNames } = wasm;
+const { Preprocessor, Mapping, decode, decodeRows, decodeLayout, classNames } = wasm;
 
 const contract = JSON.parse(readFileSync(contractPath, 'utf8'));
 const report = {};
@@ -107,32 +107,45 @@ const number = (value) => (typeof value === 'string' ? Number(value) : value);
 const [firstClass, lastClass] = contract.output.class_range;
 const classCount = lastClass - firstClass + 1;
 
-for (const item of contract.decode.cases) {
-  const name = `decode/${item.name}`;
-  const data = Float32Array.from(item.rows.flat().map(number));
+// One decode case: its rows through `run`, the hash for the native comparison, each detection against the contract.
+function checkDecoded(name, item, section, rows, run) {
+  const data = Float32Array.from(rows.flat().map(number));
   const m = item.mapping;
   const mapping = new Mapping(item.width, item.height, m.scale_x, m.scale_y, m.pad_x, m.pad_y);
-  const found = decodeRows([1, item.rows.length, 6], data, item.score_threshold, mapping, false, classCount);
+  const found = run(data, mapping);
   mapping.free();
   report[name] = { rows: sha256(found), count: found.length / 6 };
   if (found.length / 6 !== item.expected.length) fail(`${name}: ${found.length / 6} detections, contract ${item.expected.length}`);
   item.expected.forEach((want, i) => {
     const row = found.subarray(6 * i, 6 * i + 6);
     if (row[5] !== want.class) fail(`${name}: detection ${i} class ${row[5]}, contract ${want.class}`);
-    if (Math.abs(row[4] - want.score) > contract.decode.score_tolerance) fail(`${name}: detection ${i} score ${row[4]}`);
+    if (Math.abs(row[4] - want.score) > section.score_tolerance) fail(`${name}: detection ${i} score ${row[4]}`);
     want.box.forEach((corner, k) => {
-      if (Math.abs(row[k] - corner) > contract.decode.coordinate_tolerance) fail(`${name}: detection ${i} corner ${k} ${row[k]}, contract ${corner}`);
+      if (Math.abs(row[k] - corner) > section.coordinate_tolerance) fail(`${name}: detection ${i} corner ${k} ${row[k]}, contract ${corner}`);
     });
   });
 }
 
+for (const item of contract.decode.cases) {
+  checkDecoded(`decode/${item.name}`, item, contract.decode, item.rows, (data, mapping) => decodeRows(
+    [1, item.rows.length, 6], data, item.score_threshold, mapping, false, classCount));
+}
+// The raw heads: the class count is what each layout's shape leaves for scores.
+for (const item of contract.raw_decode.cases) {
+  const shape = [1, item.output.length, item.output[0].length];
+  const classes = item.layout === 'cxcywh_scores_by_anchor' ? shape[1] - 4 : shape[2] - 5;
+  checkDecoded(`raw-decode/${item.name}`, item, contract.raw_decode, item.output, (data, mapping) => decodeLayout(
+    shape, data, item.layout, item.score_threshold, contract.raw_decode.iou_threshold, mapping, classes));
+}
 // Two cats and a second box on one of them, as examples/contract_report.rs gives them: decode, which a page draws, shows two.
 {
   const rows = Float32Array.of(0, 495, 822, 959, 0.93, 15, 376, 502, 819, 958, 0.33, 15, 64, 75, 547, 761, 0.52, 15);
   const mapping = new Mapping(900, 967, 1, 1, 0, 0);
   const found = decode([1, 3, 6], rows, 0.25, mapping, false, 80);
+  const byLayout = decodeLayout([1, 3, 6], rows, 'xyxy_score_class', 0.25, 0.45, mapping, 80);
   mapping.free();
   report['extra-box'] = { rows: sha256(found), count: found.length / 6 };
+  if (sha256(byLayout) !== sha256(found)) fail(`extra-box: decodeLayout gave ${Array.from(byLayout)}`);
   if (found.length !== 12 || found[6] !== 64) fail(`extra-box: decode gave ${Array.from(found)}, not the two cats`);
 }
 
@@ -164,6 +177,9 @@ const refusals = {
   'batch-not-one': () => decode([2, 1, 6], new Float32Array(12), 0.5, unit, false, 80),
   'unsupported-rank': () => decode([6], new Float32Array(6), 0.5, unit, false, 80),
   'shorter-than-shape': () => decode([2, 6], new Float32Array(6), 0.5, unit, false, 80),
+  'unknown-output-layout': () => decodeLayout([1, 6], new Float32Array(6), 'auto', 0.5, 0.45, unit, 2),
+  'class-count': () => decodeLayout([7, 1], new Float32Array(7), 'cxcywh_scores_by_anchor', 0.5, 0.45, unit, 2),
+  'longer-than-shape': () => decodeLayout([1, 6], new Float32Array(7), 'xyxy_score_class', 0.5, 0.45, unit, 2),
 };
 for (const [name, call] of Object.entries(refusals)) {
   report[`refusal/${name}`] = refused(call);
@@ -193,4 +209,4 @@ if (failures.length) {
 }
 const count = (prefix) => Object.keys(report).filter((key) => key.startsWith(prefix)).length;
 console.log(`vision_core_web on wasm32: ModelANT's contract holds, and ${Object.keys(report).length} results equal native bit for bit `
-  + `(${count('tensor/')} tensor, ${count('digest/')} digest, ${count('decode/')} decode, ${count('refusal/')} refusal, the extra box, the class names)`);
+  + `(${count('tensor/')} tensor, ${count('digest/')} digest, ${count('decode/')} decode, ${count('raw-decode/')} raw decode, ${count('refusal/')} refusal, the extra box, the class names)`);

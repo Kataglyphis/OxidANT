@@ -13,6 +13,22 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-29, one detector for AccelerANTgine and the browser)
+
+- `kataglyphis_vision_core::decode` reads all three output layouts ModelANT names, not only end-to-end rows, and suppresses
+  a raw head's overlaps. `crates/vision_core/tests/contract.rs` replays the contract's `raw_decode` cases.
+- `preprocess_frame_to_slice` and `tensor_len` preprocess into a buffer the caller owns.
+- `kataglyphis_accel_bridge` has a `vision` area, so AccelerANTgine drops its own C++ preprocessing, decoding and COCO list.
+- `kataglyphis_vision_core_web` exports `decodeLayout`, `decode` for a model of any layout.
+- `kataglyphis_vision_core::decode_objects` is `decode` with one box per object; the bridge offers both.
+
+### Changed (2026-12-29)
+
+- A `tool` message without a `tool_call_id` is accepted where no message names a call, as in the chats AccelerANTgine's C ABI
+  gives. The endpoint backend still refuses it, since a server needs the id.
+- A box that a mapping without a scale turns into no number becomes the frame's near edge, never NaN.
+- `DecodeError::TooFewColumns` says how many columns its layout needs. New: `ClassCount`, `LongerThanShape`, `NoFrame`.
+
 ### Fixed (2026-12-29, one box per animal)
 
 - **The detector drew several boxes round one animal.** A box now goes when it overlaps a better box of its class by more

@@ -21,7 +21,7 @@ fn every_bridge_file_keeps_the_contract() {
     let stems: Vec<&str> = files.iter().map(|(stem, _)| stem.as_str()).collect();
     assert_eq!(
         stems,
-        ["diagnostics", "text"],
+        ["diagnostics", "text", "vision"],
         "AccelerANTgine lists each in corrosion_add_cxxbridge"
     );
     let mut all = Vec::new();
@@ -39,14 +39,19 @@ fn every_bridge_file_keeps_the_contract() {
         [
             "cancel",
             "cancel_handle",
+            "coco_class_name",
+            "decode",
             "genai_available",
             "initialize",
             "is_initialized",
+            "layout_from_metadata",
             "new_text_generator",
             "next_piece",
             "oxidant_version",
+            "preprocess",
             "start",
             "take_log_records",
+            "tensor_len",
             "text_intra_op_threads"
         ]
     );
@@ -96,7 +101,7 @@ fn the_bridge_profile_unwinds_so_guarded_catches() {
 fn the_support_crate_keeps_its_policy_and_the_text_crate_may_hold_ffi() {
     let Some(dir) = crate_dir() else { return };
     let crates = linked_workspace_crates(&std::fs::read_to_string(dir.join("Cargo.toml")).unwrap());
-    assert_eq!(crates, ["bridge_support", "text"]);
+    assert_eq!(crates, ["bridge_support", "text", "vision_core", "core"]);
     let support = std::fs::read_to_string(dir.join("../bridge_support/src/lib.rs")).unwrap();
     assert_eq!(
         lint_policy_violations("bridge_support", &support, "#![forbid(unsafe_code)]"),

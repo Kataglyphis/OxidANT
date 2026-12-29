@@ -67,7 +67,8 @@ pinned `third_party/ModelANT/contracts/inference-v1.json`, a submodule: each ten
 offset included, go through `preprocess_frame_into` as the camera hands them over; the four full-size frames match
 their SHA-256 bit for bit, and so do their RGB frames read as BGR with red and blue swapped; the decode cases go in
 as raw rows with the contract's class count and come out as detections in row order, under the five rules for
-end-to-end rows. The C++ and Python implementations use those same cases. `crates/vision_core/tests/preprocess_proptest.rs` is
+end-to-end rows. The raw-head cases go through `decode` and come out by score.
+AccelerANTgine runs this crate too. The Python implementation uses the same cases. `crates/vision_core/tests/preprocess_proptest.rs` is
 AccelerANTgine's [`preprocess_fuzz.cpp`](https://github.com/Kataglyphis/AccelerANTgine/blob/develop/Test/fuzz/preprocess_fuzz.cpp) as a proptest: 2048 frames of any claimed geometry, none read
 outside its buffer, and what the entry point accepts equals the slow nearest-floor sampler bit for bit. The text
 contract is compiled in from the same pin ([text.md](text.md#tests)).
@@ -345,8 +346,9 @@ wasm32 (release, `wasm-bindgen --target web` pinned to `Cargo.lock`) and runs
 `scripts/linux/vision-core-web-contract.mjs` on the module in node. The script:
 
 1. Replays ModelANT's `inference-v1.json` through the module's exports: the tensor cases within 1e-6, the
-   full-size frames by their samples and SHA-256 (the RGB ones also as BGR), the decode cases through `decodeRows`
-   within the contract's tolerances. `decode`, which a page draws, must drop the second box on one of two cats.
+   full-size frames by their samples and SHA-256 (the RGB ones also as BGR). The decode cases run through `decodeRows`,
+   the raw-head cases through `decodeLayout`, both within the contract's tolerances. A page draws what `decode` gives, so
+   that must drop the second box on one of two cats. `decodeLayout` must too.
 2. Provokes a refusal of each kind and checks that each throws an `Error` named by its kind.
 3. Compares every result with the native report of `crates/vision_core_web/examples/contract_report.rs`, which
    runs the same cases through the same exports on the host. Tensors, mappings and detections compare by their

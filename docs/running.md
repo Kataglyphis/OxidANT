@@ -197,8 +197,9 @@ can be toggled from it.
 ### One box per object
 
 The model often boxes one animal twice. A box goes when it overlaps a better box of its class by more than half (IoU above
-0.5, `kataglyphis_vision_core::overlap`). The app, the browser's `decode`, ObservANT, the CLI, the GUI and the Python bridge
-all do it. The decode before it keeps every row, as ModelANT's contract asks.
+0.5, `kataglyphis_vision_core::overlap`). The app, the browser's `decode`
+and `decodeLayout`, ObservANT, the CLI, the GUI, the Python bridge and AccelerANTgine all do it. A raw head's boxes are
+suppressed in its decode instead, by the caller's own limit. The decode before it keeps every row, as ModelANT's contract asks.
 
 A program with box rules of its own applies them first. ObservANT takes every box (`infer_every_box`). It drops those over
 `max_box_area` and on spots marked "not a cat", then the extra ones. In the other order, a false box over the whole picture

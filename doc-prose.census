@@ -59,8 +59,8 @@ docs/support-matrix.md | avg-sentence | 12.0
 docs/support-matrix.md | long-share | 0.0
 docs/support-matrix.md | ids-per-k | 11.0
 docs/support-matrix.md | bold-per-k | 16.0
-docs/testing.md | avg-sentence | 21.4
-docs/testing.md | long-share | 17.6
+docs/testing.md | avg-sentence | 21.2
+docs/testing.md | long-share | 17.0
 docs/testing.md | ids-per-k | 0.3
 docs/testing.md | bold-per-k | 2.2
 docs/text.md | avg-sentence | 17.1

@@ -396,8 +396,8 @@
  {
   "id": "consumer.oxidant-inference-corners-unclamped",
   "target": "crates/vision_core/src/postprocess.rs",
-  "find": "            x1: x1.clamp(0.0, mapping.src_w as f32),\n            y1: y1.clamp(0.0, mapping.src_h as f32),\n            x2: x2.clamp(0.0, mapping.src_w as f32),\n            y2: y2.clamp(0.0, mapping.src_h as f32),\n",
-  "replace": "            x1,\n            y1,\n            x2,\n            y2,\n",
+  "find": "        false => value.clamp(0.0, far as f32),\n",
+  "replace": "        false => value + 0.0 * far as f32,\n",
   "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
   "timeout": 900,
   "why": "A box is held inside the frame it was found in; a corner past the edge breaks the privacy filter and the drawing."
@@ -436,7 +436,7 @@
   "replace": "",
   "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
   "timeout": 900,
-  "why": "A frame whose last row ends past its buffer is refused, as yolo_math.cpp refuses it, not read out of bounds."
+  "why": "A frame whose last row ends past its buffer is refused, not read out of bounds."
  },
  {
   "id": "consumer.oxidant-vision-stride-under-a-row",
@@ -445,7 +445,7 @@
   "replace": "    if stride < row_bytes && stride == usize::MAX {\n",
   "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
   "timeout": 900,
-  "why": "Rows closer than a row of pixels overlap; the C++ detector refuses that geometry, so this one does too."
+  "why": "Rows closer than a row of pixels overlap, so that geometry is refused."
  },
  {
   "id": "consumer.oxidant-vision-class-count-ignored",
@@ -455,6 +455,150 @@
   "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
   "timeout": 900,
   "why": "The class count comes per call: a model of fewer classes must not report a class it does not have."
+ },
+ {
+  "id": "consumer.oxidant-vision-raw-overlaps-kept",
+  "target": "crates/vision_core/src/overlap.rs",
+  "find": "        if !extra {\n",
+  "replace": "        if !extra || extra {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "A raw head answers one object many times: without the suppression a cat has ten boxes."
+ },
+ {
+  "id": "consumer.oxidant-vision-raw-suppressed-across-classes",
+  "target": "crates/vision_core/src/overlap.rs",
+  "find": "            better.class_id == d.class_id && iou(&corners(better), &corners(&d)) > limit\n",
+  "replace": "            iou(&corners(better), &corners(&d)) > limit\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "A person on a bicycle is two objects: only boxes of one class suppress each other."
+ },
+ {
+  "id": "consumer.oxidant-vision-raw-order-unsorted",
+  "target": "crates/vision_core/src/overlap.rs",
+  "find": "    ranked.sort_by(|(_, a), (_, b)| b.score.total_cmp(&a.score));\n",
+  "replace": "",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "The strongest box of an overlap stays, and the list is by descending score, as raw_decode rule 4 says."
+ },
+ {
+  "id": "consumer.oxidant-vision-raw-cut-before-suppression",
+  "target": "crates/vision_core/src/decode.rs",
+  "find": "    let mut kept = suppress(candidates, options.iou_threshold);\n    for detection in &mut kept {\n        *detection = to_frame(*detection, mapping);\n    }\n    Ok(kept)\n",
+  "replace": "    let mut cut = candidates;\n    for detection in &mut cut {\n        *detection = to_frame(*detection, mapping);\n    }\n    Ok(suppress(cut, options.iou_threshold))\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "Boxes are suppressed as the model gave them: cut first, two slivers at an edge would become one."
+ },
+ {
+  "id": "consumer.oxidant-vision-raw-objectness-dropped",
+  "target": "crates/vision_core/src/decode.rs",
+  "find": "                objectness * best\n",
+  "replace": "                best\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "YOLOv5's score is the objectness times the class: background rows have strong classes too."
+ },
+ {
+  "id": "consumer.oxidant-vision-objects-boxed-twice",
+  "target": "crates/vision_core/src/decode.rs",
+  "find": "        OutputLayout::XyxyScoreClass => without_extra_boxes(found),\n",
+  "replace": "        OutputLayout::XyxyScoreClass => found,\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "AccelerANTgine and the browser demo would draw and count a second box on one cat."
+ },
+ {
+  "id": "consumer.oxidant-vision-raw-limit-overruled",
+  "target": "crates/vision_core/src/decode.rs",
+  "find": "OutputLayout::CxcywhObjectnessScores | OutputLayout::CxcywhScoresByAnchor => found,\n",
+  "replace": "OutputLayout::CxcywhObjectnessScores | OutputLayout::CxcywhScoresByAnchor => without_extra_boxes(found),\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "A raw head's overlap limit is the caller's; a second, fixed one would drop boxes it wants."
+ },
+ {
+  "id": "consumer.oxidant-accel-bridge-extra-box-kept",
+  "target": "crates/accel_bridge/src/vision.rs",
+  "find": "            let read = if options.one_per_object {\n",
+  "replace": "            let read = if options.one_per_object && options.class_count == 0 {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-accel-bridge-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_accel_bridge",
+  "timeout": 900,
+  "why": "The engine asks for one box per object and must get it."
+ },
+ {
+  "id": "consumer.oxidant-vision-web-layout-extra-box-drawn",
+  "target": "crates/vision_core_web/src/lib.rs",
+  "find": "    decode_objects(&shape, data, &options, (*mapping).into())\n",
+  "replace": "    kataglyphis_vision_core::decode(&shape, data, &options, (*mapping).into())\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-web-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core_web",
+  "timeout": 900,
+  "why": "AccelerANTgine's demo page would show other boxes than its engine."
+ },
+ {
+  "id": "consumer.oxidant-vision-raw-class-count-unchecked",
+  "target": "crates/vision_core/src/decode.rs",
+  "find": "            if options.class_count.checked_add(4) != Some(rows) {\n",
+  "replace": "            if options.class_count == usize::MAX {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "An anchor head for another number of classes is refused, not decoded with some classes missing."
+ },
+ {
+  "id": "consumer.oxidant-vision-raw-negative-side-kept",
+  "target": "crates/vision_core/src/decode.rs",
+  "find": " && w >= 0.0 && h >= 0.0;\n",
+  "replace": ";\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "A box of a negative side has its corners in the wrong order and is no box, as in the end-to-end rows."
+ },
+ {
+  "id": "consumer.oxidant-vision-frame-not-required",
+  "target": "crates/vision_core/src/decode.rs",
+  "find": "        return Err(DecodeError::NoFrame);\n",
+  "replace": "        let _ = DecodeError::NoFrame;\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "Without a frame there is no edge to cut at: an error, not boxes that are all zero."
+ },
+ {
+  "id": "consumer.oxidant-vision-longer-output-accepted",
+  "target": "crates/vision_core/src/decode.rs",
+  "find": "    if got > needed {\n",
+  "replace": "    if got > needed && needed == usize::MAX {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "More values than the shape names means one of the two is wrong."
+ },
+ {
+  "id": "consumer.oxidant-vision-tensor-length-unchecked",
+  "target": "crates/vision_core/src/preprocess.rs",
+  "find": "    if tensor.len() != expected {\n",
+  "replace": "    if tensor.len() < expected {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "A caller's buffer of another size is not this input's tensor; the values past it would be the last frame's."
+ },
+ {
+  "id": "consumer.oxidant-accel-bridge-letterbox-ignored",
+  "target": "crates/accel_bridge/src/vision.rs",
+  "find": "            let mode = if input.letterbox {\n",
+  "replace": "            let mode = if input.letterbox && input.width == 0 {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-accel-bridge-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_accel_bridge",
+  "timeout": 900,
+  "why": "AccelerANTgine's letterboxed models would get a stretched picture, and every box a wrong place."
+ },
+ {
+  "id": "consumer.oxidant-text-plain-tool-turn-refused",
+  "target": "crates/text/src/tools.rs",
+  "find": "            None => asked.is_empty(),\n",
+  "replace": "            None => false,\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-text-tool-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_text --lib",
+  "timeout": 900,
+  "why": "AccelerANTgine's C ABI gives a message a role and a text, so its tool turns name no call."
  },
  {
   "id": "consumer.oxidant-crate-floor-unfloored",

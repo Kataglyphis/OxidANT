@@ -29,21 +29,28 @@ pub fn iou(a: &[f32; 4], b: &[f32; 4]) -> f32 {
 
 /// `detections` in their order, each object once: a box goes when it lies on a better one of its class that stays.
 pub fn without_extra_boxes(detections: Vec<Detection>) -> Vec<Detection> {
+    let mut kept = best_first(detections, SAME_OBJECT_IOU);
+    kept.sort_unstable_by_key(|&(row, _)| row);
+    kept.into_iter().map(|(_, d)| d).collect()
+}
+
+/// Each box with its row, by descending score, without those that share more than `limit` with a better one of their class
+/// that stays.
+pub(crate) fn best_first(detections: Vec<Detection>, limit: f32) -> Vec<(usize, Detection)> {
     let corners = |d: &Detection| [d.x1, d.y1, d.x2, d.y2];
-    let mut best_first: Vec<(usize, Detection)> = detections.into_iter().enumerate().collect();
+    let mut ranked: Vec<(usize, Detection)> = detections.into_iter().enumerate().collect();
     // Stable, so of two equal scores the earlier row stays, as in ModelANT's raw heads.
-    best_first.sort_by(|(_, a), (_, b)| b.score.total_cmp(&a.score));
-    let mut kept: Vec<(usize, Detection)> = Vec::with_capacity(best_first.len());
-    for (row, d) in best_first {
+    ranked.sort_by(|(_, a), (_, b)| b.score.total_cmp(&a.score));
+    let mut kept: Vec<(usize, Detection)> = Vec::with_capacity(ranked.len().min(64));
+    for (row, d) in ranked {
         let extra = kept.iter().any(|(_, better)| {
-            better.class_id == d.class_id && iou(&corners(better), &corners(&d)) > SAME_OBJECT_IOU
+            better.class_id == d.class_id && iou(&corners(better), &corners(&d)) > limit
         });
         if !extra {
             kept.push((row, d));
         }
     }
-    kept.sort_unstable_by_key(|&(row, _)| row);
-    kept.into_iter().map(|(_, d)| d).collect()
+    kept
 }
 
 #[cfg(test)]
