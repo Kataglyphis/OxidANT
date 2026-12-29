@@ -1,6 +1,16 @@
 use super::*;
 
 #[test]
+fn only_the_providers_that_need_it_run_one_by_one() {
+    for device in [Device::Directml(None), Device::Migraphx(Some(0))] {
+        assert!(runs_one_by_one(device), "{device:?}");
+    }
+    for device in [Device::Cpu, Device::Cuda(Some(0)), Device::Xnnpack] {
+        assert!(!runs_one_by_one(device), "{device:?}");
+    }
+}
+
+#[test]
 fn a_compiled_model_is_kept_whole_and_made_anew_when_it_does_not_load() {
     let folder = std::env::temp_dir().join(format!("kataglyphis-kept-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();

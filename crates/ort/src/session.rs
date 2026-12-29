@@ -229,7 +229,7 @@ pub struct ModelSession {
     label: &'static str,
     intra_threads: usize,
     profiling: bool,
-    /// Held during a run on DirectML, the one provider whose runs must not share a session.
+    /// Held during a run on a device of [`runs_one_by_one`].
     alone: Mutex<()>,
 }
 
@@ -315,7 +315,7 @@ impl ModelSession {
                 .map_err(|why| RunError::Input(why.to_string()))?;
             tensors.push((input.name, tensor));
         }
-        let _alone = matches!(self.device, Device::Directml(_))
+        let _alone = runs_one_by_one(self.device)
             .then(|| self.alone.lock().unwrap_or_else(PoisonError::into_inner));
         let started = Instant::now();
         let values =
@@ -357,6 +357,12 @@ impl ModelSession {
     pub fn end_profiling(&mut self) -> Option<ort::Result<String>> {
         std::mem::take(&mut self.profiling).then(|| self.session.end_profiling())
     }
+}
+
+/// Whether two runs of a session must not overlap: DirectML forbids it, and MIGraphX compiles a model with dynamic sides
+/// in its first run, where a second one crashes the process.
+fn runs_one_by_one(device: Device) -> bool {
+    matches!(device, Device::Directml(_) | Device::Migraphx(_))
 }
 
 fn names(outlets: &[ort::value::Outlet]) -> Vec<String> {

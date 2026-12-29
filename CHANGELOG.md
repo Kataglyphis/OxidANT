@@ -22,6 +22,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `kataglyphis_core::ort_dylib::host_links` names the ONNX Runtime a host program links itself. It goes before the search,
   for `ort` and GenAI alike, so a process never holds two. Its path is then a debug line in
   the log, not an info line on every start.
+- A session on MIGraphX takes one run at a time, as on DirectML. Two threads crashed it in the first run of a model
+  with dynamic sides, found on an RX 9070 XT.
 - `Device::Migraphx` takes a card's number, for a host that has one. The device names still take none for `migraphx`.
 
 ### Changed (2026-12-29, one ONNX Runtime session for the detector and AccelerANTgine)

@@ -1159,6 +1159,15 @@
   "why": "An input whose values do not fit its shape is the caller's mistake, which the engine reports as InvalidInputShape."
  },
  {
+  "id": "consumer.oxidant-ort-session-migraphx-runs-overlap",
+  "target": "crates/ort/src/session.rs",
+  "find": "    matches!(device, Device::Directml(_) | Device::Migraphx(_))\n",
+  "replace": "    matches!(device, Device::Directml(_))\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-ort-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_ort",
+  "timeout": 900,
+  "why": "Two first runs at once compile the model twice, and MIGraphX then crashes the process."
+ },
+ {
   "id": "consumer.oxidant-ort-session-whole-numbers-as-floats",
   "target": "crates/ort/src/session.rs",
   "find": "            return Err(RunError::OutputType);\n",
