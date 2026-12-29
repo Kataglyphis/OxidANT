@@ -25,7 +25,35 @@ fn options(layout: ffi::Layout) -> ffi::Options {
         score_threshold: 0.5,
         iou_threshold: 0.45,
         class_count: 2,
+        one_per_object: false,
     }
+}
+
+#[test]
+fn an_extra_box_goes_only_where_the_engine_asks() {
+    let rows = [
+        [0.0, 0.0, 10.0, 10.0, 0.9, 1.0],
+        [0.0, 0.0, 10.0, 9.0, 0.8, 1.0],
+    ]
+    .concat();
+    let mapping = ffi::Mapping {
+        scale_x: 1.0,
+        scale_y: 1.0,
+        frame_width: 20,
+        frame_height: 20,
+        ..Default::default()
+    };
+    let every_row = options(ffi::Layout::XyxyScoreClass);
+    let one_each = ffi::Options {
+        one_per_object: true,
+        ..every_row
+    };
+    let boxes = |options| {
+        decode(&[1, 2, 6], &rows, options, &mapping)
+            .detections
+            .len()
+    };
+    assert_eq!((boxes(&every_row), boxes(&one_each)), (2, 1));
 }
 
 #[test]

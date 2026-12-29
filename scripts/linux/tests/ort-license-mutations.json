@@ -403,6 +403,15 @@
   "why": "A box is held inside the frame it was found in; a corner past the edge breaks the privacy filter and the drawing."
  },
  {
+  "id": "consumer.oxidant-inference-overlap-of-the-smaller-box",
+  "target": "crates/vision_core/src/overlap.rs",
+  "find": "    let union = area(a) + area(b) - shared;\n",
+  "replace": "    let union = area(a).min(area(b));\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "Measured against the smaller box, a sure box round two animals removes each animal's own."
+ },
+ {
   "id": "consumer.oxidant-inference-one-scale-for-both-axes",
   "target": "crates/vision_core/src/preprocess.rs",
   "find": "    let y = (y - mapping.pad_y) / mapping.scale_y.max(1e-6);\n",
@@ -449,26 +458,26 @@
  },
  {
   "id": "consumer.oxidant-vision-raw-overlaps-kept",
-  "target": "crates/vision_core/src/decode.rs",
-  "find": "        if !covered {\n",
-  "replace": "        if !covered || covered {\n",
+  "target": "crates/vision_core/src/overlap.rs",
+  "find": "        if !extra {\n",
+  "replace": "        if !extra || extra {\n",
   "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
   "timeout": 900,
   "why": "A raw head answers one object many times: without the suppression a cat has ten boxes."
  },
  {
   "id": "consumer.oxidant-vision-raw-suppressed-across-classes",
-  "target": "crates/vision_core/src/decode.rs",
-  "find": "            .any(|k| k.class_id == next.class_id && iou(k, &next) > iou_threshold);\n",
-  "replace": "            .any(|k| iou(k, &next) > iou_threshold);\n",
+  "target": "crates/vision_core/src/overlap.rs",
+  "find": "            better.class_id == d.class_id && iou(&corners(better), &corners(&d)) > limit\n",
+  "replace": "            iou(&corners(better), &corners(&d)) > limit\n",
   "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
   "timeout": 900,
   "why": "A person on a bicycle is two objects: only boxes of one class suppress each other."
  },
  {
   "id": "consumer.oxidant-vision-raw-order-unsorted",
-  "target": "crates/vision_core/src/decode.rs",
-  "find": "    candidates.sort_by(|a, b| b.score.total_cmp(&a.score));\n",
+  "target": "crates/vision_core/src/overlap.rs",
+  "find": "    ranked.sort_by(|(_, a), (_, b)| b.score.total_cmp(&a.score));\n",
   "replace": "",
   "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
   "timeout": 900,
@@ -491,6 +500,42 @@
   "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
   "timeout": 900,
   "why": "YOLOv5's score is the objectness times the class: background rows have strong classes too."
+ },
+ {
+  "id": "consumer.oxidant-vision-objects-boxed-twice",
+  "target": "crates/vision_core/src/decode.rs",
+  "find": "        OutputLayout::XyxyScoreClass => without_extra_boxes(found),\n",
+  "replace": "        OutputLayout::XyxyScoreClass => found,\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "AccelerANTgine and the browser demo would draw and count a second box on one cat."
+ },
+ {
+  "id": "consumer.oxidant-vision-raw-limit-overruled",
+  "target": "crates/vision_core/src/decode.rs",
+  "find": "OutputLayout::CxcywhObjectnessScores | OutputLayout::CxcywhScoresByAnchor => found,\n",
+  "replace": "OutputLayout::CxcywhObjectnessScores | OutputLayout::CxcywhScoresByAnchor => without_extra_boxes(found),\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "A raw head's overlap limit is the caller's; a second, fixed one would drop boxes it wants."
+ },
+ {
+  "id": "consumer.oxidant-accel-bridge-extra-box-kept",
+  "target": "crates/accel_bridge/src/vision.rs",
+  "find": "            let read = if options.one_per_object {\n",
+  "replace": "            let read = if options.one_per_object && options.class_count == 0 {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-accel-bridge-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_accel_bridge",
+  "timeout": 900,
+  "why": "The engine asks for one box per object and must get it."
+ },
+ {
+  "id": "consumer.oxidant-vision-web-layout-extra-box-drawn",
+  "target": "crates/vision_core_web/src/lib.rs",
+  "find": "    decode_objects(&shape, data, &options, (*mapping).into())\n",
+  "replace": "    kataglyphis_vision_core::decode(&shape, data, &options, (*mapping).into())\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-web-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core_web",
+  "timeout": 900,
+  "why": "AccelerANTgine's demo page would show other boxes than its engine."
  },
  {
   "id": "consumer.oxidant-vision-raw-class-count-unchecked",
@@ -1052,6 +1097,15 @@
   "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-web-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core_web",
   "timeout": 900,
   "why": "A page tells refusals apart by the Error's name; a name with the variant's fields in it matches none."
+ },
+ {
+  "id": "consumer.oxidant-vision-web-extra-box-drawn",
+  "target": "crates/vision_core_web/src/lib.rs",
+  "find": "        .map(|found| six_numbers_each(&without_extra_boxes(found)))\n",
+  "replace": "        .map(|found| six_numbers_each(&found))\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-web-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core_web",
+  "timeout": 900,
+  "why": "A page would draw and count a second box on one cat, where the native detector shows one."
  },
  {
   "id": "consumer.oxidant-vision-web-class-lost",

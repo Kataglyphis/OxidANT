@@ -1,7 +1,7 @@
 //! `kataglyphis_vision_core` for the browser: the preprocess, the decode and the COCO names as wasm-bindgen exports.
 //!
-//! JS sees `Preprocessor`, `Mapping`, `decode`, `decodeLayout` and `classNames`. A refusal throws an `Error` whose `name` is its kind
-//! (`BufferTooShort`, `UnknownPixelFormat`, ...) and whose `message` is the Rust error's text. The module keeps no
+//! JS sees `Preprocessor`, `Mapping`, `decode`, `decodeRows`, `decodeLayout` and `classNames`. A refusal throws an `Error`
+//! whose `name` is its kind (`BufferTooShort`, `UnknownPixelFormat`, ...) and whose `message` is the Rust error's text. The module keeps no
 //! state but a preprocessor's tensor buffer, and needs neither threads nor cross-origin isolation.
 
 // The owner's hard gate on function size; clippy.toml holds the limit.
@@ -22,8 +22,8 @@
 use std::fmt;
 
 use kataglyphis_vision_core::{
-    parse_yolo_like_detections, preprocess_frame_into, DecodeOptions, Detection, Frame,
-    ImageMapping, OutputLayout, PixelFormat, ResizeMode,
+    decode_objects, parse_yolo_like_detections, preprocess_frame_into, without_extra_boxes,
+    DecodeOptions, Detection, Frame, ImageMapping, OutputLayout, PixelFormat, ResizeMode,
 };
 use wasm_bindgen::prelude::*;
 
@@ -224,8 +224,9 @@ impl Preprocessor {
     }
 }
 
-/// The model's `[n, s]` or `[1, n, s]` rows to detections in frame pixels, in row order: six numbers each,
-/// x1, y1, x2, y2, score and class. A row under the threshold, or with a class at or past `class_count`, is none.
+/// The model's `[n, s]` or `[1, n, s]` rows to detections in frame pixels, in row order and one box per object, as the
+/// native detector gives them: six numbers each, x1, y1, x2, y2, score and class. A row under the threshold, or with a
+/// class at or past `class_count`, is none.
 #[cfg_attr(not(doc), wasm_bindgen)]
 pub fn decode(
     shape: &[u32],
@@ -235,22 +236,46 @@ pub fn decode(
     swap_xy: bool,
     class_count: u32,
 ) -> Result<Vec<f64>, Refusal> {
+    detections(shape, data, score_threshold, mapping, swap_xy, class_count)
+        .map(|found| six_numbers_each(&without_extra_boxes(found)))
+}
+
+/// `decode` before the extra boxes go: every row ModelANT's decode rules keep, for the replay of its contract.
+#[cfg_attr(not(doc), wasm_bindgen(js_name = decodeRows))]
+pub fn decode_rows(
+    shape: &[u32],
+    data: &[f32],
+    score_threshold: f32,
+    mapping: &Mapping,
+    swap_xy: bool,
+    class_count: u32,
+) -> Result<Vec<f64>, Refusal> {
+    detections(shape, data, score_threshold, mapping, swap_xy, class_count)
+        .map(|found| six_numbers_each(&found))
+}
+
+fn detections(
+    shape: &[u32],
+    data: &[f32],
+    score_threshold: f32,
+    mapping: &Mapping,
+    swap_xy: bool,
+    class_count: u32,
+) -> Result<Vec<Detection>, Refusal> {
     let shape: Vec<usize> = shape.iter().map(|&n| n as usize).collect();
-    let mapping = ImageMapping::from(*mapping);
-    let found = parse_yolo_like_detections(
+    parse_yolo_like_detections(
         &shape,
         data,
         score_threshold,
-        mapping,
+        ImageMapping::from(*mapping),
         swap_xy,
         class_count as usize,
     )
-    .map_err(|error| Refusal::of(&error))?;
-    Ok(numbers(&found))
+    .map_err(|error| Refusal::of(&error))
 }
 
-/// The same six numbers from a model of any layout its `kataglyphis.output` metadata names: end-to-end rows in row
-/// order, a raw head's by descending score with the overlaps above `iou_threshold` suppressed.
+/// What `decode` gives, from a model of any layout its `kataglyphis.output` metadata names: end-to-end rows in row order,
+/// a raw head's by descending score with the overlaps above `iou_threshold` suppressed.
 #[cfg_attr(not(doc), wasm_bindgen(js_name = decodeLayout))]
 pub fn decode_layout(
     shape: &[u32],
@@ -270,12 +295,12 @@ pub fn decode_layout(
         iou_threshold,
         class_count: class_count as usize,
     };
-    kataglyphis_vision_core::decode(&shape, data, &options, (*mapping).into())
-        .map(|found| numbers(&found))
+    decode_objects(&shape, data, &options, (*mapping).into())
+        .map(|found| six_numbers_each(&found))
         .map_err(|error| Refusal::of(&error))
 }
 
-fn numbers(found: &[Detection]) -> Vec<f64> {
+fn six_numbers_each(found: &[Detection]) -> Vec<f64> {
     found
         .iter()
         .flat_map(|d| {
@@ -384,6 +409,40 @@ mod tests {
         assert_eq!(
             found,
             [20.0, 20.0, 120.0, 70.0, high, 15.0, 0.0, 0.0, 200.0, 100.0, low, 0.0]
+        );
+    }
+
+    #[test]
+    fn decode_gives_one_box_per_object_and_decode_rows_every_row() {
+        let mapping = Mapping::new(900, 967, 1.0, 1.0, 0.0, 0.0);
+        let rows = [
+            0.0, 495.0, 822.0, 959.0, 0.93, 15.0, 376.0, 502.0, 819.0, 958.0, 0.33, 15.0, 64.0,
+            75.0, 547.0, 761.0, 0.52, 15.0,
+        ];
+        let left_edges = |found: Result<Vec<f64>, Refusal>| {
+            let found = found.unwrap();
+            found.chunks(6).map(|d| d[0]).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            left_edges(decode(&[1, 3, 6], &rows, 0.25, &mapping, false, 80)),
+            [0.0, 64.0]
+        );
+        let layout = "xyxy_score_class";
+        assert_eq!(
+            left_edges(decode_layout(
+                &[1, 3, 6],
+                &rows,
+                layout,
+                0.25,
+                0.45,
+                &mapping,
+                80
+            )),
+            [0.0, 64.0]
+        );
+        assert_eq!(
+            left_edges(decode_rows(&[1, 3, 6], &rows, 0.25, &mapping, false, 80)),
+            [0.0, 376.0, 64.0]
         );
     }
 

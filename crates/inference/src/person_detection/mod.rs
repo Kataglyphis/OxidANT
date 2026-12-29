@@ -5,7 +5,7 @@ mod model_lock;
 mod model_says;
 mod model_utils;
 // Moved to the crate without ORT, tract or environment reads; these paths stay for every caller of the old ones.
-pub use kataglyphis_vision_core::{postprocess, preprocess};
+pub use kataglyphis_vision_core::{overlap, postprocess, preprocess};
 
 mod stopper;
 mod tract_backend;
@@ -380,9 +380,23 @@ impl PersonDetector {
         self.infer_rgba(rgba, width, height, score_threshold, Some(&[0]))
     }
 
-    /// Run detection and keep only the given COCO class ids; a run that was ended is the error [`RunStopped`].
+    /// Run detection, one box per object, and keep only the given COCO class ids; a run that was ended is the error [`RunStopped`].
     /// `None` keeps every class the model emits (e.g. 15 = cat, 16 = dog).
     pub fn infer_rgba(
+        &mut self,
+        rgba: &[u8],
+        width: u32,
+        height: u32,
+        score_threshold: f32,
+        class_filter: Option<&[i64]>,
+    ) -> Result<Vec<Detection>> {
+        self.infer_every_box(rgba, width, height, score_threshold, class_filter)
+            .map(overlap::without_extra_boxes)
+    }
+
+    /// [`Self::infer_rgba`] with the extra boxes left in. A caller that drops boxes by a rule of its own takes these and
+    /// calls [`overlap::without_extra_boxes`] last: else a box it drops has already removed the ones under it.
+    pub fn infer_every_box(
         &mut self,
         rgba: &[u8],
         width: u32,

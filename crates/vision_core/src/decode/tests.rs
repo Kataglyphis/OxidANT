@@ -249,3 +249,45 @@ fn an_output_without_rows_or_anchors_has_no_detections() {
         );
     }
 }
+
+/// Two cats, and a second box on the first.
+#[test]
+fn one_box_per_object_is_a_step_after_the_decode() {
+    let rows = [
+        [0.0, 495.0, 822.0, 959.0, 0.93, 15.0],
+        [376.0, 502.0, 819.0, 958.0, 0.63, 15.0],
+        [64.0, 75.0, 547.0, 761.0, 0.52, 15.0],
+    ]
+    .concat();
+    let options = options(OutputLayout::XyxyScoreClass, 80);
+    let scores = |found: Result<Vec<Detection>, DecodeError>| {
+        let found = found.unwrap();
+        found.iter().map(|d| d.score).collect::<Vec<_>>()
+    };
+    let mapping = frame(900, 967);
+    let shape = [1, 3, 6];
+    assert_eq!(
+        scores(decode(&shape, &rows, &options, mapping)),
+        [0.93, 0.63, 0.52]
+    );
+    assert_eq!(
+        scores(decode_objects(&shape, &rows, &options, mapping)),
+        [0.93, 0.52]
+    );
+}
+
+/// The boxes share 0.6: more than the end-to-end limit, less than the one this caller chose.
+#[test]
+fn a_raw_head_keeps_the_callers_own_limit() {
+    let rows = [
+        [50.0, 50.0, 40.0, 40.0, 1.0, 0.9],
+        [60.0, 50.0, 40.0, 40.0, 1.0, 0.8],
+    ]
+    .concat();
+    let options = DecodeOptions {
+        iou_threshold: 0.7,
+        ..options(OutputLayout::CxcywhObjectnessScores, 1)
+    };
+    let found = decode_objects(&[1, 2, 6], &rows, &options, frame(100, 100)).unwrap();
+    assert_eq!(found.len(), 2);
+}

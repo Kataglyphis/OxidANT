@@ -2,6 +2,7 @@
 //! the family. The rules are the `decode` and `raw_decode` sections of ModelANT's `contracts/inference-v1.json`.
 
 use crate::detection::Detection;
+use crate::overlap::{best_first, without_extra_boxes};
 use crate::postprocess::{parse_yolo_like_detections, to_frame, DecodeError};
 use crate::preprocess::ImageMapping;
 
@@ -97,6 +98,21 @@ pub fn decode(
     Ok(kept)
 }
 
+/// [`decode`], then one box per object: what a caller draws or counts. A raw head's extra boxes have gone already, by the
+/// caller's own `iou_threshold`, so only end-to-end rows lose theirs here.
+pub fn decode_objects(
+    shape: &[usize],
+    data: &[f32],
+    options: &DecodeOptions,
+    mapping: ImageMapping,
+) -> Result<Vec<Detection>, DecodeError> {
+    let found = decode(shape, data, options, mapping)?;
+    Ok(match options.layout {
+        OutputLayout::XyxyScoreClass => without_extra_boxes(found),
+        OutputLayout::CxcywhObjectnessScores | OutputLayout::CxcywhScoresByAnchor => found,
+    })
+}
+
 /// Rows and values per row of an output whose data fills its shape exactly.
 fn matrix(shape: &[usize], got: usize) -> Result<(usize, usize), DecodeError> {
     let named = || shape.to_vec();
@@ -188,35 +204,10 @@ fn anchor_columns(data: &[f32], anchors: usize, options: &DecodeOptions) -> Vec<
         .collect()
 }
 
-fn area(d: &Candidate) -> f32 {
-    (d.x2 - d.x1) * (d.y2 - d.y1)
-}
-
-/// The shared area over the joint one, 0 for boxes that only touch.
-fn iou(a: &Candidate, b: &Candidate) -> f32 {
-    let width = a.x2.min(b.x2) - a.x1.max(b.x1);
-    let height = a.y2.min(b.y2) - a.y1.max(b.y1);
-    if width <= 0.0 || height <= 0.0 {
-        return 0.0;
-    }
-    let shared = width * height;
-    shared / (area(a) + area(b) - shared)
-}
-
-/// The strongest first, ties to the lower candidate; each drops every later one of its class it overlaps too much.
-fn suppress(mut candidates: Vec<Candidate>, iou_threshold: f32) -> Vec<Candidate> {
-    // sort_by is stable, which keeps ties in the model's order.
-    candidates.sort_by(|a, b| b.score.total_cmp(&a.score));
-    let mut kept: Vec<Candidate> = Vec::with_capacity(candidates.len().min(64));
-    for next in candidates {
-        let covered = kept
-            .iter()
-            .any(|k| k.class_id == next.class_id && iou(k, &next) > iou_threshold);
-        if !covered {
-            kept.push(next);
-        }
-    }
-    kept
+/// The strongest first, ties to the lower candidate, without the extra boxes.
+fn suppress(candidates: Vec<Candidate>, iou_threshold: f32) -> Vec<Candidate> {
+    let kept = best_first(candidates, iou_threshold);
+    kept.into_iter().map(|(_, candidate)| candidate).collect()
 }
 
 #[cfg(test)]

@@ -346,8 +346,9 @@ wasm32 (release, `wasm-bindgen --target web` pinned to `Cargo.lock`) and runs
 `scripts/linux/vision-core-web-contract.mjs` on the module in node. The script:
 
 1. Replays ModelANT's `inference-v1.json` through the module's exports: the tensor cases within 1e-6, the
-   full-size frames by their samples and SHA-256 (the RGB ones also as BGR), the decode and the raw-head cases
-   within the contract's tolerances.
+   full-size frames by their samples and SHA-256 (the RGB ones also as BGR). The decode cases run through `decodeRows`,
+   the raw-head cases through `decodeLayout`, both within the contract's tolerances. A page draws what `decode` gives, so
+   that must drop the second box on one of two cats. `decodeLayout` must too.
 2. Provokes a refusal of each kind and checks that each throws an `Error` named by its kind.
 3. Compares every result with the native report of `crates/vision_core_web/examples/contract_report.rs`, which
    runs the same cases through the same exports on the host. Tensors, mappings and detections compare by their
@@ -486,8 +487,8 @@ the snapshot JPEG, the motion thumbnail, the grid's `load_flat`, QEM, the tile g
 `kataglyphis_observant` only wires its modules into the service.
 
 The detector meets its real model in every lane. `crates/inference/tests/real_model.rs` runs DEIM-D-FINE-N
-on `crates/inference/tests/fixtures/two_cats.jpg` and checks that both cats are found, where they are, and taken for no dog or
-person. Without the model it skips. The `test` and `coverage` steps of `scripts/linux/ci-container-steps.sh`
+on `crates/inference/tests/fixtures/two_cats.jpg` and checks that both cats are found once each, where they are, and taken for no
+dog or person. Without the model it skips. The `test` and `coverage` steps of `scripts/linux/ci-container-steps.sh`
 fetch it first (`scripts/linux/fetch-models.sh`) and set `KATAGLYPHIS_REQUIRE_MODEL=1`, so there a missing
 model fails. On Windows `Invoke-DebugTests.ps1`, `Test-RustAll.ps1` and the *Unit Tests* of
 `Build-Windows.ps1` fetch it (`Get-Models.ps1`) and require it, and `Stage-CrossTests.ps1` stages it for the
@@ -497,7 +498,7 @@ arm64 device.
 Commons (CC0, public domain or CC BY). 29 show 47 cats: in the dark, against the light, far away, half hidden,
 in groups. 21 show none: dogs, foxes, hedgehogs, other garden animals, empty gardens and rooms. A cat is found when a cat box
 of score 0.25 or more overlaps its label by half (IoU 0.5). Every other cat box is false, a second one on the same cat
-too. DEIM-D-FINE-N finds 30 cats with 16 false boxes on ORT and on tract, so the budget is 29 found or more and 17
+too. DEIM-D-FINE-N finds 30 cats with 12 false boxes on ORT and on tract, so the budget is 29 found or more and 13
 false or fewer. It misses the eight small cats of one photo, and takes foxes, a squirrel and a raccoon for
 cats. For a cat behind a pillar the label spans the pillar, as in COCO, and the model boxes only the visible part.
 

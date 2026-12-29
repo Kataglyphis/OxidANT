@@ -4,7 +4,7 @@
 //! `cargo run -p kataglyphis_vision_core_web --example contract_report -- <inference-v1.json>`
 
 use kataglyphis_vision_core_web::{
-    class_names, decode, decode_layout, Mapping, Preprocessor, Refusal,
+    class_names, decode, decode_layout, decode_rows, Mapping, Preprocessor, Refusal,
 };
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -20,6 +20,7 @@ fn main() {
     digest_cases(&contract, &mut report);
     decode_cases(&contract, &mut report);
     raw_decode_cases(&contract, &mut report);
+    extra_box(&mut report);
     refusals(&mut report);
     let names = class_names().join("\n");
     report.insert("classNames".into(), json!(hex(Sha256::digest(names))));
@@ -200,14 +201,28 @@ fn decode_cases(contract: &Value, report: &mut Map<String, Value>) {
         let mapping = case_mapping(case);
         let threshold = case["score_threshold"].as_f64().expect("a threshold") as f32;
         let shape = [1, rows.len() as u32, 6];
-        let found =
-            decode(&shape, &data, threshold, &mapping, false, class_count).expect("detections");
+        let found = decode_rows(&shape, &data, threshold, &mapping, false, class_count)
+            .expect("detections");
         let name = case["name"].as_str().expect("a name");
         report.insert(
             format!("decode/{name}"),
             json!({"rows": sha256(&found, f64::to_le_bytes), "count": found.len() / 6}),
         );
     }
+}
+
+/// `decode` on two cats and a second box on one of them, which the contract's rule 4 keeps in the rows.
+fn extra_box(report: &mut Map<String, Value>) {
+    let rows = [
+        0.0, 495.0, 822.0, 959.0, 0.93, 15.0, 376.0, 502.0, 819.0, 958.0, 0.33, 15.0, 64.0, 75.0,
+        547.0, 761.0, 0.52, 15.0,
+    ];
+    let mapping = Mapping::new(900, 967, 1.0, 1.0, 0.0, 0.0);
+    let found = decode(&[1, 3, 6], &rows, 0.25, &mapping, false, 80).expect("detections");
+    report.insert(
+        "extra-box".into(),
+        json!({"rows": sha256(&found, f64::to_le_bytes), "count": found.len() / 6}),
+    );
 }
 
 fn refused(result: Result<impl Sized, Refusal>) -> Value {

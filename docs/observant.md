@@ -311,6 +311,7 @@ board runs it as one service unit. How to run and configure it:
   `t` in seconds, the boxes (`x1`..`y2` in pixels, `score`, `class`) and the blocks that moved
   lately as runs (`moving`, `null` with the motion gate off). While it records, the model is asked
   down to 0.1 and the service applies `score` itself, so a replay can try a lower threshold.
+  The boxes are all the model gave, often several on one cat; the replay leaves one, as the service does.
   `crates/observant/tests/scenarios.rs` replays every `tests/scenarios/*.jsonl` through the default `score` and
   `max_box_area`, the ignored spots, `counted` and `Presence` (`capture::replay`) and asserts the
   visits and stays its `EXPECTED` lists, within 1 s. The five there are synthesised from the

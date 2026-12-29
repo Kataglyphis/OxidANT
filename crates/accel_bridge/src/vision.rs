@@ -88,6 +88,8 @@ pub mod ffi {
         score_threshold: f32,
         iou_threshold: f32,
         class_count: usize,
+        /// Leaves one box per object of an end-to-end model; without it every row stays, as ModelANT's contract asks.
+        one_per_object: bool,
     }
 
     /// One detection, its corners in frame pixels.
@@ -176,13 +178,18 @@ pub fn decode(
             let Some(layout) = vision_layout(options.layout) else {
                 return undecoded(ffi::Status::InvalidOutput);
             };
+            let read = if options.one_per_object {
+                vision::decode_objects
+            } else {
+                vision::decode
+            };
             let options = vision::DecodeOptions {
                 layout,
                 score_threshold: options.score_threshold,
                 iou_threshold: options.iou_threshold,
                 class_count: options.class_count,
             };
-            match vision::decode(shape, output, &options, vision_mapping(mapping)) {
+            match read(shape, output, &options, vision_mapping(mapping)) {
                 Ok(found) => ffi::Decoded {
                     status: ffi::Status::Ok,
                     detections: found.iter().map(engine_detection).collect(),

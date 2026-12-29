@@ -194,6 +194,29 @@ GPU inference notes:
 The overlay shows FPS, inference latency, CPU/RSS and a CPU history, and inference
 can be toggled from it.
 
+### One box per object
+
+The model often boxes one animal twice. A box goes when it overlaps a better box of its class by more than half (IoU above
+0.5, `kataglyphis_vision_core::overlap`). The app, the browser's `decode`
+and `decodeLayout`, ObservANT, the CLI, the GUI, the Python bridge and AccelerANTgine all do it. A raw head's boxes are
+suppressed in its decode instead, by the caller's own limit. The decode before it keeps every row, as ModelANT's contract asks.
+
+A program with box rules of its own applies them first. ObservANT takes every box (`infer_every_box`). It drops those over
+`max_box_area` and on spots marked "not a cat", then the extra ones. In the other order, a false box over the whole picture
+removes the cat's own box. The limit then drops the false box too, and nothing is left.
+
+Measured at score 0.25 on the 50 labelled photos of the next section, N / M:
+
+| A box goes when | Cats found | False boxes | Labelled cats with a box of any animal class |
+| --- | --- | --- | --- |
+| never | 30 / 38 | 16 / 12 | 42 / 44 |
+| it shares over 0.5 of the area the two cover together | 30 / 38 | 12 / 8 | 42 / 44 |
+| over 0.9 of the smaller box is shared | 30 / 37 | 12 / 6 | 39 / 43 |
+
+Measured against the smaller box, one box round two animals removes each animal's own. The limit 0.5 lies between two real
+cats, one behind the other (0.47, ModelANT's `two_cats.png`), and the weakest second box (0.53, the app's example picture).
+A sure box round two animals can still remove one of theirs, if that one fills more than half of it.
+
 ### The larger detector
 
 The packages carry DEIM-D-FINE-N, and it stays the default. DEIM-D-FINE-M finds more cats and takes fewer other
@@ -212,9 +235,9 @@ Measured on the 50 labelled photos ([testing.md](testing.md)), 29 with 47 cats a
 
 | Model | Score | Cats found | False boxes | Cat photos noticed | Photos without a cat, but an alarm |
 | --- | --- | --- | --- | --- | --- |
-| N | 0.25 | 30 | 16 | 25 | 6 |
-| N | 0.5 | 25 | 9 | 22 | 4 |
-| M | 0.25 | 38 | 12 | 29 | 1 |
+| N | 0.25 | 30 | 12 | 25 | 6 |
+| N | 0.5 | 25 | 7 | 22 | 4 |
+| M | 0.25 | 38 | 8 | 29 | 1 |
 | M | 0.5 | 35 | 5 | 29 | 1 |
 
 On one thread of a Qualcomm Oryon CPU a picture takes N 144 ms and M 847 ms on ONNX Runtime, and 861 ms and 2819 ms on tract.

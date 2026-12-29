@@ -13,7 +13,7 @@ if (!nativePath) {
 
 const wasm = await import(pathToFileURL(resolve(pkgDir, 'kataglyphis_vision_core_web.js')).href);
 wasm.initSync({ module: readFileSync(resolve(pkgDir, 'kataglyphis_vision_core_web_bg.wasm')) });
-const { Preprocessor, Mapping, decode, decodeLayout, classNames } = wasm;
+const { Preprocessor, Mapping, decode, decodeRows, decodeLayout, classNames } = wasm;
 
 const contract = JSON.parse(readFileSync(contractPath, 'utf8'));
 const report = {};
@@ -127,7 +127,7 @@ function checkDecoded(name, item, section, rows, run) {
 }
 
 for (const item of contract.decode.cases) {
-  checkDecoded(`decode/${item.name}`, item, contract.decode, item.rows, (data, mapping) => decode(
+  checkDecoded(`decode/${item.name}`, item, contract.decode, item.rows, (data, mapping) => decodeRows(
     [1, item.rows.length, 6], data, item.score_threshold, mapping, false, classCount));
 }
 // The raw heads: the class count is what each layout's shape leaves for scores.
@@ -136,6 +136,17 @@ for (const item of contract.raw_decode.cases) {
   const classes = item.layout === 'cxcywh_scores_by_anchor' ? shape[1] - 4 : shape[2] - 5;
   checkDecoded(`raw-decode/${item.name}`, item, contract.raw_decode, item.output, (data, mapping) => decodeLayout(
     shape, data, item.layout, item.score_threshold, contract.raw_decode.iou_threshold, mapping, classes));
+}
+// Two cats and a second box on one of them, as examples/contract_report.rs gives them: decode, which a page draws, shows two.
+{
+  const rows = Float32Array.of(0, 495, 822, 959, 0.93, 15, 376, 502, 819, 958, 0.33, 15, 64, 75, 547, 761, 0.52, 15);
+  const mapping = new Mapping(900, 967, 1, 1, 0, 0);
+  const found = decode([1, 3, 6], rows, 0.25, mapping, false, 80);
+  const byLayout = decodeLayout([1, 3, 6], rows, 'xyxy_score_class', 0.25, 0.45, mapping, 80);
+  mapping.free();
+  report['extra-box'] = { rows: sha256(found), count: found.length / 6 };
+  if (sha256(byLayout) !== sha256(found)) fail(`extra-box: decodeLayout gave ${Array.from(byLayout)}`);
+  if (found.length !== 12 || found[6] !== 64) fail(`extra-box: decode gave ${Array.from(found)}, not the two cats`);
 }
 
 // What a refusal throws: an Error named by its kind.
@@ -198,4 +209,4 @@ if (failures.length) {
 }
 const count = (prefix) => Object.keys(report).filter((key) => key.startsWith(prefix)).length;
 console.log(`vision_core_web on wasm32: ModelANT's contract holds, and ${Object.keys(report).length} results equal native bit for bit `
-  + `(${count('tensor/')} tensor, ${count('digest/')} digest, ${count('decode/')} decode, ${count('raw-decode/')} raw decode, ${count('refusal/')} refusal, the class names)`);
+  + `(${count('tensor/')} tensor, ${count('digest/')} digest, ${count('decode/')} decode, ${count('raw-decode/')} raw decode, ${count('refusal/')} refusal, the extra box, the class names)`);

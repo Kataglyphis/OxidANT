@@ -19,7 +19,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   a raw head's overlaps. `crates/vision_core/tests/contract.rs` replays the contract's `raw_decode` cases.
 - `preprocess_frame_to_slice` and `tensor_len` preprocess into a buffer the caller owns.
 - `kataglyphis_accel_bridge` has a `vision` area, so AccelerANTgine drops its own C++ preprocessing, decoding and COCO list.
-- `kataglyphis_vision_core_web` exports `decodeLayout`; `decode` is unchanged.
+- `kataglyphis_vision_core_web` exports `decodeLayout`, `decode` for a model of any layout.
+- `kataglyphis_vision_core::decode_objects` is `decode` with one box per object; the bridge offers both.
 
 ### Changed (2026-12-29)
 
@@ -27,6 +28,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
   gives. The endpoint backend still refuses it, since a server needs the id.
 - A box that a mapping without a scale turns into no number becomes the frame's near edge, never NaN.
 - `DecodeError::TooFewColumns` says how many columns its layout needs. New: `ClassCount`, `LongerThanShape`, `NoFrame`.
+
+### Fixed (2026-12-29, one box per animal)
+
+- **The detector drew several boxes round one animal.** A box now goes when it overlaps a better box of its class by more
+  than half ([how it was chosen](docs/running.md#one-box-per-object)). OmniAccelerANT's example picture gets 2 boxes for its
+  two cats, not 5. On the 50 labelled photos DEIM-D-FINE-N still finds 30 cats, with 12 false boxes instead of 16.
+- `infer_rgba` does it for the app, the CLI, the GUI and the Python bridge, `decode` for the browser. The decode itself keeps
+  every row, as ModelANT's contract asks. The browser module has it as `decodeRows`, which the contract check replays.
+- ObservANT does it after its own box rules, on the rows of the new `infer_every_box`. A false box over nearly the whole
+  picture or on a spot marked "not a cat" is dropped first, so it takes no cat's box with it.
 
 ### Added (2026-12-29, the assistant for OrchestrANT)
 
