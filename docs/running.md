@@ -197,15 +197,19 @@ can be toggled from it.
 ### One box per object
 
 The model often boxes one animal twice. A box goes when it overlaps a better box of its class by more than half (IoU above
-0.5, `kataglyphis_vision_core::overlap`). Every detector call does it, in the app, the browser's `decode`, ObservANT, the
-CLI and the Python bridge. The decode before it keeps every row, as ModelANT's contract asks.
+0.5, `kataglyphis_vision_core::overlap`). The app, the browser's `decode`, ObservANT, the CLI, the GUI and the Python bridge
+all do it. The decode before it keeps every row, as ModelANT's contract asks.
+
+A program with box rules of its own applies them first. ObservANT takes every box (`infer_every_box`). It drops those over
+`max_box_area` and on spots marked "not a cat", then the extra ones. In the other order, a false box over the whole picture
+removes the cat's own box. The limit then drops the false box too, and nothing is left.
 
 Measured at score 0.25 on the 50 labelled photos of the next section, N / M:
 
 | A box goes when | Cats found | False boxes | Labelled cats with a box of any animal class |
 | --- | --- | --- | --- |
 | never | 30 / 38 | 16 / 12 | 42 / 44 |
-| it shares over 0.5 of the area both cover | 30 / 38 | 12 / 8 | 42 / 44 |
+| it shares over 0.5 of the area the two cover together | 30 / 38 | 12 / 8 | 42 / 44 |
 | over 0.9 of the smaller box is shared | 30 / 37 | 12 / 6 | 39 / 43 |
 
 Measured against the smaller box, one box round two animals removes each animal's own. The limit 0.5 lies between two real

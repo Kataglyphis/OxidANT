@@ -18,8 +18,10 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - **The detector drew several boxes round one animal.** A box now goes when it overlaps a better box of its class by more
   than half ([how it was chosen](docs/running.md#one-box-per-object)). OmniAccelerANT's example picture gets 2 boxes for its
   two cats, not 5. On the 50 labelled photos DEIM-D-FINE-N still finds 30 cats, with 12 false boxes instead of 16.
-- `infer_rgba` does it for the app, ObservANT, the CLI, the GUI and the Python bridge, `decode` for the browser. The decode
-  itself keeps every row, as ModelANT's contract asks. The browser module has it as `decodeRows`, which the contract check replays.
+- `infer_rgba` does it for the app, the CLI, the GUI and the Python bridge, `decode` for the browser. The decode itself keeps
+  every row, as ModelANT's contract asks. The browser module has it as `decodeRows`, which the contract check replays.
+- ObservANT does it after its own box rules, on the rows of the new `infer_every_box`. A false box over nearly the whole
+  picture or on a spot marked "not a cat" is dropped first, so it takes no cat's box with it.
 
 ### Added (2026-12-29, the assistant for OrchestrANT)
 
