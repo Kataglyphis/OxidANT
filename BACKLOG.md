@@ -77,6 +77,20 @@ its open work is here.
 
 ## P2 — medium
 
+- [ ] **A playground of inference backends** (L, ★★★; owner, 2026-12-29: after the private file search is done). The images
+  carry runtimes that no app uses. A person picks a network, a backend and a device, and sees on their own machine how fast
+  it is, how much memory it takes and whether its answer is right.
+  - Backends beside ONNX Runtime: IREE first, then LiteRT and TVM. Networks: the detector first, since ModelANT's contract
+    pictures show a wrong backend at once, then speech to text, then a small language model.
+  - One trait here, with the backend as data (runtime, device, precision, model file), for OmniAccelerANT and ObservANT.
+    AccelerANTgine gets the same choice in C++ under the same contract.
+  - ModelANT builds each network once per backend and target, such as an IREE module for CPU, Vulkan or CUDA, with its
+    checksum. A backend that cannot take a network says so in the table; it never falls back unseen.
+  - The app stays small: a backend and its models are loaded on demand, checked by checksum. That is a choice of the user at
+    run time, not a cargo feature.
+  - Done when the app compares ONNX Runtime with IREE on the detector on Windows and Linux, on the CPU and one graphics card,
+    with the time per picture, the start time, the memory and the contract's verdict side by side.
+
 - [ ] **Your own files: what is not read yet** (L, ★★). Scanned pages (`page_todo` lists them), photos, sound and film; files over
       256 MB; archives, `pst` among them. A file a cloud drive keeps only as a placeholder is downloaded when it is read: ask first.
       Each kind is done when a test file of it answers a question.
