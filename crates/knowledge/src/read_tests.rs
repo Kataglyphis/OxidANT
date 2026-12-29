@@ -478,11 +478,13 @@ fn a_pause_finishes_what_is_open_and_owes_nothing_if_the_program_ends_in_it() {
             std::thread::sleep(Duration::from_millis(5));
         }
         std::thread::sleep(Duration::from_millis(300));
-        let states = [(State::Waiting, 2), (State::Read, 1)];
-        assert_eq!(lab.states(), BTreeMap::from(states));
-        assert_eq!(lab.in_progress(), "");
+        let (states, in_progress) = (lab.states(), lab.in_progress());
+        // Before the assertions, for the scope waits for the reading.
         control.pause(false);
         let report = reading.join().unwrap();
+        let paused = [(State::Waiting, 2), (State::Read, 1)];
+        assert_eq!(states, BTreeMap::from(paused));
+        assert_eq!(in_progress, "");
         assert_eq!((report.ended, report.files), (Ended::Done, 3));
     });
 }

@@ -269,7 +269,8 @@ fn supervise(
         let worker = Builder::new().name("knowledge-work".into());
         worker.spawn(move || {
             let end = work(&job);
-            tidy_and_finish(&knowledge, &slot, &job, end);
+            let tidy = || knowledge.settle(&job.control).map(drop);
+            tidy_and_finish(&slot, &job, end, tidy);
             let _ = ended.send(());
         })
     };
@@ -309,17 +310,17 @@ fn tell_until(end: &Receiver<()>, slot: &Mutex<Slot>, job: &Arc<Running>) {
 /// Erases what was taken out, and what is taken out meanwhile, then frees the slot in the same step. What it cannot do
 /// it leaves to the next job: nothing finds such a text any more.
 fn tidy_and_finish(
-    knowledge: &Knowledge,
     slot: &Mutex<Slot>,
     job: &Running,
     mut end: Result<KnowledgeJobState, KnowledgeError>,
+    tidy: impl Fn() -> Result<(), KnowledgeError>,
 ) {
     loop {
         let asked = lock(slot).to_tidy;
         let tidied = if asked == 0 || job.control.is_stopped() {
             Ok(())
         } else {
-            knowledge.settle(&job.control).map(drop)
+            tidy()
         };
         let mut held = lock(slot);
         match tidied {
@@ -334,5 +335,53 @@ fn tidy_and_finish(
             end = Ok(job.ended());
         }
         return held.finish(job.at_its_end(end));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use super::*;
+
+    /// What is left to tidy, and the end of a `kind` whose tidying does what `tidy` says.
+    fn end_of(
+        kind: KnowledgeJobKind,
+        tidy: impl Fn(&Mutex<Slot>) -> Result<(), KnowledgeError>,
+    ) -> (u32, KnowledgeJobState) {
+        let slot = Mutex::new(Slot {
+            to_tidy: 1,
+            ..Slot::default()
+        });
+        let job = Running {
+            kind,
+            source: None,
+            control: Arc::default(),
+            progress: Mutex::default(),
+        };
+        let done = Ok(KnowledgeJobState::Done);
+        tidy_and_finish(&slot, &job, done, || tidy(&slot));
+        let slot = lock(&slot);
+        (slot.to_tidy, slot.last.as_ref().unwrap().state)
+    }
+
+    #[test]
+    fn what_is_taken_out_while_a_job_tidies_is_erased_too() {
+        let rounds = Cell::new(0);
+        let end = end_of(KnowledgeJobKind::Tidy, |slot| {
+            rounds.set(rounds.get() + 1);
+            if rounds.get() == 1 {
+                lock(slot).to_tidy += 1;
+            }
+            Ok(())
+        });
+        assert_eq!((rounds.get(), end), (2, (0, KnowledgeJobState::Done)));
+    }
+
+    #[test]
+    fn another_program_in_between_spoils_no_job_and_leaves_the_rest_to_the_next() {
+        let end = |kind| end_of(kind, |_| Err(KnowledgeError::IndexBusy));
+        assert_eq!(end(KnowledgeJobKind::Read), (1, KnowledgeJobState::Done));
+        assert_eq!(end(KnowledgeJobKind::Tidy), (1, KnowledgeJobState::Failed));
     }
 }

@@ -6,8 +6,9 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use kataglyphis_knowledge::files::{Disk, Entry, Files};
@@ -566,11 +567,9 @@ fn a_job_that_falls_over_makes_room_for_the_next() {
     assert_eq!(lab.end().state, KnowledgeJobState::Done);
 }
 
-#[test]
-fn sources_come_at_once_however_slow_the_model_is_and_a_stop_ends_the_wait() {
-    let lab = with_letter();
+/// A chat that runs and so holds the turn of the model in this process, until the sender says a word or is gone.
+fn chat() -> (Sender<()>, JoinHandle<()>) {
     let (turn, take_turn) = (channel(), channel());
-    // A chat that runs holds the turn of the model in this process.
     let chat = std::thread::spawn(move || {
         with_text_backend(&server("http://127.0.0.1:9"), |_| {
             turn.0.send(()).unwrap();
@@ -579,11 +578,47 @@ fn sources_come_at_once_however_slow_the_model_is_and_a_stop_ends_the_wait() {
         .unwrap();
     });
     turn.1.recv_timeout(BOUND).unwrap();
-    let in_process = TextSource {
+    (take_turn.0, chat)
+}
+
+fn in_process() -> TextSource {
+    TextSource {
         model_dir: Some("/no/such/model".into()),
         ..server("")
-    };
-    for model in [server(&silent()), server(&slow_model()), in_process] {
+    }
+}
+
+#[test]
+fn a_reading_stands_aside_while_a_question_waits_for_its_model() {
+    let lab = with_letter();
+    for name in ["b/1.txt", "b/2.txt", "b/3.txt"] {
+        lab.write(name, name);
+    }
+    lab.add("b");
+    let asked = || lab.gate.asked.load(Ordering::SeqCst);
+    let before = asked();
+    lab.gate.passes.store(0, Ordering::SeqCst);
+    lab.host.read().unwrap();
+    wait_until(|| asked() == before + 1);
+    let (turn, chat) = chat();
+    let events = lab.ask(WHEN, in_process());
+    assert_eq!(next(&events).kind, KnowledgeEventKind::Sources);
+    lab.gate.passes.store(usize::MAX, Ordering::SeqCst);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(asked(), before + 1, "it began another file");
+    lock(&lab.host.question).cancel();
+    assert_eq!(kinds(&events), [KnowledgeEventKind::Done]);
+    assert_eq!(lab.end().state, KnowledgeJobState::Done);
+    assert_eq!(lab.counts(), (4, 0));
+    drop(turn);
+    chat.join().unwrap();
+}
+
+#[test]
+fn sources_come_at_once_however_slow_the_model_is_and_a_stop_ends_the_wait() {
+    let lab = with_letter();
+    let (turn, chat) = chat();
+    for model in [server(&silent()), server(&slow_model()), in_process()] {
         let start = Instant::now();
         let events = lab.ask(WHEN, model);
         assert_eq!(next(&events).kind, KnowledgeEventKind::Sources);
@@ -596,7 +631,7 @@ fn sources_come_at_once_however_slow_the_model_is_and_a_stop_ends_the_wait() {
         assert_eq!(last.kind, KnowledgeEventKind::Done);
         assert_eq!(last.finish_reason, Some(TextFinishReason::Cancelled));
     }
-    take_turn.0.send(()).unwrap();
+    drop(turn);
     chat.join().unwrap();
 }
 
