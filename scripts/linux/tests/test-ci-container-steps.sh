@@ -57,7 +57,7 @@ import os
 import xml.etree.ElementTree as ET
 
 root = ET.Element("coverage")
-for area in ("observant", "webgpu_renderer", "inference", "text", "cli", "core", "telemetry",
+for area in ("observant", "webgpu_renderer", "ort", "inference", "text", "cli", "core", "telemetry",
              "esp32", "esp32-protocol", "esp32-protocol-web", "burn_demos", "cxx_bridge", "bridge_support", "accel_bridge", "py_bridge", "speech", "probes", "assets",
              "render_core", "etc2_decode", "vision_core", "vision_core_web", "text_web", "media", "gui", "knowledge", "knowledge_cli", "src"):
     filename = "src/lib.rs" if area == "src" else f"crates/{area}/src/lib.rs"
