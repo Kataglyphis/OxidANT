@@ -31,9 +31,10 @@ if (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue | Where-
 }
 $script = ConvertTo-TaskScript -Program (Resolve-Path -LiteralPath $Program).ProviderPath -Command $Command -Log $Log
 $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
-# conhost --headless: no window on the desk of the person who is signed in.
-$action = New-ScheduledTaskAction -Execute 'conhost.exe' -Argument "--headless powershell.exe -NoProfile -NonInteractive -EncodedCommand $encoded"
-$principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+# conhost --headless: no window on the desk of the person who is signed in. A task without a folder starts in System32.
+$action = New-ScheduledTaskAction -Execute 'conhost.exe' -WorkingDirectory (Get-Location -PSProvider FileSystem).ProviderPath `
+  -Argument "--headless powershell.exe -NoProfile -NonInteractive -EncodedCommand $encoded"
+$principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
 # The defaults end a task after three days and on battery; reading a large folder takes longer.
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
 $null = Register-ScheduledTask -TaskName $taskName -Action $action -Principal $principal -Settings $settings -Force

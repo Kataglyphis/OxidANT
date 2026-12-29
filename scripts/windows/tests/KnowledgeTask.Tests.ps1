@@ -37,6 +37,26 @@ Describe 'Start-KnowledgeTask.ps1' {
         Should -Invoke Start-ScheduledTask -Times 1 -Exactly -ParameterFilter { $TaskName -eq 'KataglyphisKnowledge' }
     }
 
+    It 'knows the person in an SSH session too, whose variables name another domain' {
+        $domain = $env:USERDOMAIN
+        try {
+            $env:USERDOMAIN = 'WORKGROUP'
+            $null = Invoke-Starter -Words 'read'
+        }
+        finally { $env:USERDOMAIN = $domain }
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+            $Principal.UserId -eq [Security.Principal.WindowsIdentity]::GetCurrent().Name
+        }
+    }
+
+    It 'works in the folder it was started in, so a relative path means what was typed' {
+        Push-Location $TestDrive
+        try { $null = Invoke-Starter -Words 'add', '.' } finally { Pop-Location }
+        Should -Invoke Register-ScheduledTask -Times 1 -Exactly -ParameterFilter {
+            $Action.WorkingDirectory -eq (Get-Item $TestDrive).FullName
+        }
+    }
+
     It 'leaves a running command alone' {
         { Invoke-Starter -State 'Running' -Words 'look' } | Should -Throw '*still runs*'
         Should -Invoke Register-ScheduledTask -Times 0 -Exactly
