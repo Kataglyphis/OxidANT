@@ -23,7 +23,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
 ### 2026-12-29 — A release is built once
 
 - `release.yml` with `candidate=true` builds a release on `develop` and keeps its files. `main` then publishes them for
-  exactly that commit and builds nothing again ([how](docs/ci.md)).
+  exactly that commit and builds nothing again ([how](docs/ci.md)). The candidate publishes the docs site too.
 
 ### Changed (2026-12-28, the shaders are ready for slangc 2026.24.2)
 

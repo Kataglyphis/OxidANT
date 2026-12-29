@@ -5,10 +5,8 @@ name: Docs · build + publish
 permissions:
   contents: read
 
-# A PR checks the guides' site without rustdoc; nightly.yml builds and publishes develop's full site, a push to main main's (docs/ci.md#tiers).
+# A PR checks the guides' site without rustdoc; nightly.yml, release.yml and a run by hand build and publish the full site (docs/ci.md#tiers).
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
@@ -29,8 +27,9 @@ jobs:
       # The rustdoc build is the site's heavy half; a PR's link gate grades the guides alone, so it reads no API freeze.
       api: ${{ github.event_name != 'pull_request' && 'rustdoc' || '' }}
       link-allow: ${{ github.event_name != 'pull_request' && 'docs/site-links.allow' || '' }}
-      # Without develop pushes, the nightly run is what publishes develop's site.
+      # No push to develop builds the site; the nightly run and a release candidate publish it.
       publish-on-schedule: true
+      publish-on-dispatch: true
     secrets:
       FTP_SERVER: ${{ secrets.SERVER }}
       FTP_USERNAME: ${{ secrets.USERNAME }}
