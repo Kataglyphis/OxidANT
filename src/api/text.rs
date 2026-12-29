@@ -235,6 +235,31 @@ pub(crate) fn with_text_backend<R>(
     enabled::with_backend(source, run)
 }
 
+/// Runs `run` on the model `source` names, if that runs on this computer. A server takes no turn, so a chat that waits for
+/// its answer holds nobody up; a wait for the turn of the model in this process ends with `cancel`, then with `None`.
+#[cfg(any(target_os = "linux", windows))]
+pub(crate) fn with_local_model<R>(
+    source: &TextSource,
+    cancel: &kataglyphis_text::CancelToken,
+    run: impl FnOnce(&mut kataglyphis_knowledge::LocalModel<'_>) -> R,
+) -> Result<Option<R>, kataglyphis_knowledge::KnowledgeError> {
+    enabled::with_local_model(source, cancel, run)
+}
+
+/// The server `source` names.
+#[cfg(any(target_os = "linux", windows))]
+pub(crate) fn text_endpoint(
+    source: &TextSource,
+) -> Result<kataglyphis_text::endpoint::Endpoint, kataglyphis_text::TextError> {
+    enabled::endpoint(source)
+}
+
+/// The kind and the HTTP status of `err`, for a surface that words them itself.
+#[cfg(any(target_os = "linux", windows))]
+pub(crate) fn text_failure(err: &kataglyphis_text::TextError) -> TextFailure {
+    enabled::failure(err)
+}
+
 /// Maps the bridge's messages and options onto the text crate's.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn text_request(
@@ -477,6 +502,38 @@ mod enabled {
         };
         local::touch(&mut cached);
         out
+    }
+
+    /// How soon a question that waits for its turn sees that it was stopped.
+    #[cfg(any(target_os = "linux", windows))]
+    const LOOK_AGAIN: std::time::Duration = std::time::Duration::from_millis(50);
+
+    #[cfg(any(target_os = "linux", windows))]
+    pub(super) fn with_local_model<R>(
+        source: &TextSource,
+        cancel: &CancelToken,
+        run: impl FnOnce(&mut kataglyphis_knowledge::LocalModel<'_>) -> R,
+    ) -> Result<Option<R>, kataglyphis_knowledge::KnowledgeError> {
+        use std::sync::TryLockError;
+
+        use kataglyphis_knowledge::LocalModel;
+
+        let Some(dir) = &source.model_dir else {
+            let mut model = LocalModel::server(endpoint(source)?)?;
+            return Ok(Some(run(&mut model)));
+        };
+        let mut cached = loop {
+            match TURN.try_lock() {
+                Ok(turn) => break turn,
+                Err(TryLockError::Poisoned(poisoned)) => break poisoned.into_inner(),
+                Err(TryLockError::WouldBlock) if cancel.is_cancelled() => return Ok(None),
+                Err(TryLockError::WouldBlock) => std::thread::sleep(LOOK_AGAIN),
+            }
+        };
+        let out = local::backend(&mut cached, dir, &source.provider)
+            .map(|model| run(&mut LocalModel::in_process(model)));
+        local::touch(&mut cached);
+        Ok(Some(out?))
     }
 
     pub(super) fn generate(

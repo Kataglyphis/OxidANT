@@ -7602,6 +7602,7 @@ dependencies = [
  "kataglyphis_core",
  "kataglyphis_esp32",
  "kataglyphis_inference",
+ "kataglyphis_knowledge",
  "kataglyphis_media",
  "kataglyphis_probes",
  "kataglyphis_speech",

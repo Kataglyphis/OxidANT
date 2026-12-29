@@ -1,0 +1,179 @@
+//! One question: its sources at once, then the words of a model on this computer.
+
+use std::path::Path;
+use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::time::Duration;
+
+use kataglyphis_knowledge::{Answered, Ask, Found, KnowledgeError, Language, LocalModel, Turn};
+use kataglyphis_text::{CancelToken, FinishReason, TextError};
+
+use crate::api::knowledge::{
+    KnowledgeEvent, KnowledgeEventKind, KnowledgeFailure, KnowledgeFailureKind, KnowledgeLanguage,
+    KnowledgeModel, KnowledgeQuestion,
+};
+use crate::api::text::{text_endpoint, with_local_model, TextSource};
+
+use super::flat::{self, count, failure, refused};
+use super::{lock, Answer, Host};
+
+/// A user sees sources within three seconds, so the search by words gets two of them when the one by meaning is late.
+const MEANING_WAIT: Duration = Duration::from_secs(1);
+/// How soon a search sees that nobody waits for it any more.
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
+
+fn ask_of(question: &KnowledgeQuestion) -> Ask {
+    let defaults = Ask::default();
+    Ask {
+        question: question.question.clone(),
+        before: question.before.as_ref().map(|turn| Turn {
+            question: turn.question.clone(),
+            answer: turn.answer.clone(),
+        }),
+        language: match question.language {
+            KnowledgeLanguage::Auto => Language::Auto,
+            KnowledgeLanguage::German => Language::German,
+            KnowledgeLanguage::English => Language::English,
+        },
+        context_tokens: question.context_tokens.unwrap_or(defaults.context_tokens),
+        max_new_tokens: question.max_new_tokens.unwrap_or(defaults.max_new_tokens),
+    }
+}
+
+/// The model `source` names. A server is asked whether it hands questions on, and gets no word of one.
+pub(super) fn model(source: &TextSource) -> Result<KnowledgeModel, KnowledgeError> {
+    if let Some(dir) = &source.model_dir {
+        let dir = Path::new(dir);
+        if !dir.is_dir() {
+            let why = "its folder is not there";
+            return Err(TextError::ModelLoadFailed(why.into()).into());
+        }
+        let name = dir.file_name().map(|name| name.to_string_lossy().into());
+        return Ok(KnowledgeModel {
+            name: name.unwrap_or_default(),
+            in_process: true,
+        });
+    }
+    let endpoint = text_endpoint(source)?;
+    let name = endpoint.model.clone().unwrap_or_default();
+    LocalModel::server(endpoint)?.check()?;
+    Ok(KnowledgeModel {
+        name,
+        in_process: false,
+    })
+}
+
+impl Host {
+    /// Ends the question before this one; its caller still gets a `Done`.
+    fn begin_question(&self) -> CancelToken {
+        let mine = CancelToken::default();
+        std::mem::replace(&mut *lock(&self.question), mine.clone()).cancel();
+        mine
+    }
+
+    pub(super) fn ask(
+        &self,
+        question: &KnowledgeQuestion,
+        model: &TextSource,
+        emit: &mut dyn FnMut(KnowledgeEvent),
+    ) {
+        let cancel = self.begin_question();
+        let answered = self.answer(&ask_of(question), model, &cancel, emit);
+        emit(match answered {
+            Ok(answered) => KnowledgeEvent {
+                cited: answered.cited,
+                shown: count(answered.shown as u64),
+                finish_reason: Some(flat::finish(answered.finish)),
+                prompt_tokens: Some(count(answered.prompt_tokens as u64)),
+                completion_tokens: Some(count(answered.completion_tokens as u64)),
+                ..flat::event(KnowledgeEventKind::Done)
+            },
+            Err(failure) => flat::failed(failure),
+        });
+    }
+
+    fn answer(
+        &self,
+        ask: &Ask,
+        source: &TextSource,
+        cancel: &CancelToken,
+        emit: &mut dyn FnMut(KnowledgeEvent),
+    ) -> Result<Answered, KnowledgeFailure> {
+        // From the first step on: a search beside a reading takes twice as long, and so does the loading of a model.
+        let _reading_waits = self.knowledge.stand_aside();
+        let nobody_waits = || Ok(Answered::without_model(FinishReason::Cancelled));
+        let Some(found) = self.search(ask, cancel, emit)? else {
+            return nobody_waits();
+        };
+        if found.places.is_empty() {
+            // No model is loaded, or even looked at, to say nothing.
+            return Ok(Answered::without_model(FinishReason::Stop));
+        }
+        let mut on_piece = |piece: &str| {
+            emit(KnowledgeEvent {
+                text: Some(piece.into()),
+                ..flat::event(KnowledgeEventKind::Piece)
+            });
+        };
+        let answered = with_local_model(source, cancel, |model| {
+            self.knowledge
+                .answer(model, ask, &found, cancel, &mut on_piece)
+        });
+        match answered {
+            Ok(Some(Ok(answered))) => Ok(answered),
+            Ok(None) => nobody_waits(),
+            Ok(Some(Err(e))) | Err(e) => Err(failure(&e)),
+        }
+    }
+
+    /// Emits the sources of a question, twice when the model for meaning lets it wait; `None` when nobody waits any more.
+    fn search(
+        &self,
+        ask: &Ask,
+        cancel: &CancelToken,
+        emit: &mut dyn FnMut(KnowledgeEvent),
+    ) -> Answer<Option<Found>> {
+        let before = ask.before.as_ref().map(|turn| turn.question.clone());
+        let mut show = |found: &Found, preliminary| {
+            emit(KnowledgeEvent {
+                found: Some(flat::found(found.clone(), preliminary)),
+                ..flat::event(KnowledgeEventKind::Sources)
+            });
+        };
+        let by_words = || {
+            let found = self
+                .knowledge
+                .find_by_words(&ask.question, before.as_deref());
+            found.map_err(|e| failure(&e))
+        };
+        if self.asked.meaning.is_none() {
+            let found = by_words()?;
+            show(&found, false);
+            return Ok(Some(found));
+        }
+        let (out, whole) = channel();
+        let (knowledge, question, earlier) =
+            (self.knowledge.clone(), ask.question.clone(), before.clone());
+        let search = std::thread::Builder::new().name("knowledge-find".into());
+        // Without a thread the channel is closed, which is the same as a search that fell over.
+        let _ = search.spawn(move || {
+            let _ = out.send(knowledge.find(&question, earlier.as_deref()));
+        });
+        let mut wait = MEANING_WAIT;
+        let found = loop {
+            match whole.recv_timeout(wait) {
+                Ok(found) => break found.map_err(|e| failure(&e))?,
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(refused(KnowledgeFailureKind::Internal));
+                }
+                Err(RecvTimeoutError::Timeout) if cancel.is_cancelled() => return Ok(None),
+                Err(RecvTimeoutError::Timeout) if wait == MEANING_WAIT => {
+                    show(&by_words()?, true);
+                    wait = LOOK_AGAIN;
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+        };
+        show(&found, false);
+        Ok(Some(found))
+    }
+}
