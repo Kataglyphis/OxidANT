@@ -3,7 +3,9 @@
 //!
 //! `cargo run -p kataglyphis_vision_core_web --example contract_report -- <inference-v1.json>`
 
-use kataglyphis_vision_core_web::{class_names, decode, Mapping, Preprocessor, Refusal};
+use kataglyphis_vision_core_web::{
+    class_names, decode, decode_layout, Mapping, Preprocessor, Refusal,
+};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -17,6 +19,7 @@ fn main() {
     tensor_cases(&contract, &mut report);
     digest_cases(&contract, &mut report);
     decode_cases(&contract, &mut report);
+    raw_decode_cases(&contract, &mut report);
     refusals(&mut report);
     let names = class_names().join("\n");
     report.insert("classNames".into(), json!(hex(Sha256::digest(names))));
@@ -141,6 +144,46 @@ fn number(value: &Value) -> f32 {
     }
 }
 
+fn case_mapping(case: &Value) -> Mapping {
+    let map = |key: &str| case["mapping"][key].as_f64().expect("a mapping value") as f32;
+    Mapping::new(
+        size(case, "width") as u32,
+        size(case, "height") as u32,
+        map("scale_x"),
+        map("scale_y"),
+        map("pad_x"),
+        map("pad_y"),
+    )
+}
+
+/// The raw heads: the class count is what each layout's shape leaves for scores.
+fn raw_decode_cases(contract: &Value, report: &mut Map<String, Value>) {
+    let raw = &contract["raw_decode"];
+    let iou = raw["iou_threshold"].as_f64().expect("a threshold") as f32;
+    for case in raw["cases"].as_array().expect("raw decode cases") {
+        let rows = case["output"].as_array().expect("an output");
+        let data: Vec<f32> = rows
+            .iter()
+            .flat_map(|row| row.as_array().expect("a row").iter().map(number))
+            .collect();
+        let shape = [1, rows.len() as u32, (data.len() / rows.len()) as u32];
+        let layout = case["layout"].as_str().expect("a layout");
+        let classes = match layout {
+            "cxcywh_scores_by_anchor" => shape[1] - 4,
+            _ => shape[2] - 5,
+        };
+        let threshold = case["score_threshold"].as_f64().expect("a threshold") as f32;
+        let mapping = case_mapping(case);
+        let found = decode_layout(&shape, &data, layout, threshold, iou, &mapping, classes)
+            .expect("detections");
+        let name = case["name"].as_str().expect("a name");
+        report.insert(
+            format!("raw-decode/{name}"),
+            json!({"rows": sha256(&found, f64::to_le_bytes), "count": found.len() / 6}),
+        );
+    }
+}
+
 fn decode_cases(contract: &Value, report: &mut Map<String, Value>) {
     let range = &contract["output"]["class_range"];
     let class = |i: usize| range[i].as_u64().expect("a class");
@@ -154,16 +197,7 @@ fn decode_cases(contract: &Value, report: &mut Map<String, Value>) {
             .iter()
             .flat_map(|row| row.as_array().expect("a row").iter().map(number))
             .collect();
-        let map = |key: &str| case["mapping"][key].as_f64().expect("a mapping value") as f32;
-        let (width, height) = (size(case, "width") as u32, size(case, "height") as u32);
-        let mapping = Mapping::new(
-            width,
-            height,
-            map("scale_x"),
-            map("scale_y"),
-            map("pad_x"),
-            map("pad_y"),
-        );
+        let mapping = case_mapping(case);
         let threshold = case["score_threshold"].as_f64().expect("a threshold") as f32;
         let shape = [1, rows.len() as u32, 6];
         let found =
@@ -189,6 +223,9 @@ fn refusals(report: &mut Map<String, Value>) {
     let mut pre = Preprocessor::new(4, 4, "stretch").expect("a preprocessor");
     let mut zero_input = Preprocessor::new(0, 4, "stretch").expect("a preprocessor");
     let mapping = Mapping::new(100, 100, 1.0, 1.0, 0.0, 0.0);
+    let raw = |layout: &str, shape: &[u32], values: usize| {
+        decode_layout(shape, &vec![0.0; values], layout, 0.5, 0.45, &mapping, 2)
+    };
     let cases = [
         (
             "buffer-too-short",
@@ -226,6 +263,15 @@ fn refusals(report: &mut Map<String, Value>) {
         (
             "shorter-than-shape",
             refused(decode(&[2, 6], &[0.0; 6], 0.5, &mapping, false, 80)),
+        ),
+        ("unknown-output-layout", refused(raw("auto", &[1, 6], 6))),
+        (
+            "class-count",
+            refused(raw("cxcywh_scores_by_anchor", &[7, 1], 7)),
+        ),
+        (
+            "longer-than-shape",
+            refused(raw("xyxy_score_class", &[1, 6], 7)),
         ),
     ];
     for (name, value) in cases {

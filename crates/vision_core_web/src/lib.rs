@@ -1,6 +1,6 @@
 //! `kataglyphis_vision_core` for the browser: the preprocess, the decode and the COCO names as wasm-bindgen exports.
 //!
-//! JS sees `Preprocessor`, `Mapping`, `decode` and `classNames`. A refusal throws an `Error` whose `name` is its kind
+//! JS sees `Preprocessor`, `Mapping`, `decode`, `decodeLayout` and `classNames`. A refusal throws an `Error` whose `name` is its kind
 //! (`BufferTooShort`, `UnknownPixelFormat`, ...) and whose `message` is the Rust error's text. The module keeps no
 //! state but a preprocessor's tensor buffer, and needs neither threads nor cross-origin isolation.
 
@@ -22,7 +22,8 @@
 use std::fmt;
 
 use kataglyphis_vision_core::{
-    parse_yolo_like_detections, preprocess_frame_into, Frame, ImageMapping, PixelFormat, ResizeMode,
+    parse_yolo_like_detections, preprocess_frame_into, DecodeOptions, Detection, Frame,
+    ImageMapping, OutputLayout, PixelFormat, ResizeMode,
 };
 use wasm_bindgen::prelude::*;
 
@@ -60,10 +61,13 @@ impl From<Refusal> for JsValue {
 }
 
 /// A name no `vision_core` type has.
+// A page reads each variant's name as the kind of its refusal, so the shared prefix stays.
+#[allow(clippy::enum_variant_names)]
 #[derive(Debug)]
 enum ArgumentError {
     UnknownPixelFormat(String),
     UnknownResizeMode(String),
+    UnknownOutputLayout(String),
 }
 
 impl fmt::Display for ArgumentError {
@@ -74,6 +78,10 @@ impl fmt::Display for ArgumentError {
             }
             Self::UnknownResizeMode(name) => {
                 write!(f, "no resize mode {name:?}: stretch or letterbox")
+            }
+            Self::UnknownOutputLayout(name) => {
+                let known = OutputLayout::ALL.map(OutputLayout::as_str).join(", ");
+                write!(f, "no output layout {name:?}: one of {known}")
             }
         }
     }
@@ -238,13 +246,43 @@ pub fn decode(
         class_count as usize,
     )
     .map_err(|error| Refusal::of(&error))?;
-    Ok(found
+    Ok(numbers(&found))
+}
+
+/// The same six numbers from a model of any layout its `kataglyphis.output` metadata names: end-to-end rows in row
+/// order, a raw head's by descending score with the overlaps above `iou_threshold` suppressed.
+#[cfg_attr(not(doc), wasm_bindgen(js_name = decodeLayout))]
+pub fn decode_layout(
+    shape: &[u32],
+    data: &[f32],
+    layout: &str,
+    score_threshold: f32,
+    iou_threshold: f32,
+    mapping: &Mapping,
+    class_count: u32,
+) -> Result<Vec<f64>, Refusal> {
+    let shape: Vec<usize> = shape.iter().map(|&n| n as usize).collect();
+    let layout = OutputLayout::from_metadata(layout)
+        .ok_or_else(|| Refusal::of(&ArgumentError::UnknownOutputLayout(layout.to_owned())))?;
+    let options = DecodeOptions {
+        layout,
+        score_threshold,
+        iou_threshold,
+        class_count: class_count as usize,
+    };
+    kataglyphis_vision_core::decode(&shape, data, &options, (*mapping).into())
+        .map(|found| numbers(&found))
+        .map_err(|error| Refusal::of(&error))
+}
+
+fn numbers(found: &[Detection]) -> Vec<f64> {
+    found
         .iter()
         .flat_map(|d| {
             let box_and_score = [d.x1, d.y1, d.x2, d.y2, d.score].map(f64::from);
             box_and_score.into_iter().chain([d.class_id as f64])
         })
-        .collect())
+        .collect()
 }
 
 /// The 80 COCO class names by class id, so a page labels boxes without the Rust core.
@@ -358,6 +396,37 @@ mod tests {
             .is_empty());
         let swapped = decode(&[1, 6], &rows, 0.5, &mapping, true, 2).unwrap();
         assert_eq!(swapped, [20.0, 10.0, 40.0, 30.0, f64::from(0.9_f32), 1.0]);
+    }
+
+    #[test]
+    fn decode_layout_reads_a_raw_head_and_names_an_unknown_one() {
+        let mapping = Mapping::new(64, 64, 1.0, 1.0, 0.0, 0.0);
+        let ask = |layout: &str, shape: &[u32], data: &[f32]| {
+            decode_layout(shape, data, layout, 0.5, 0.45, &mapping, 2)
+        };
+        // Two candidates of class 1 on one object, by anchor: the stronger second one is left.
+        let heads = [
+            10.0, 10.0, 10.0, 10.0, 4.0, 4.0, 4.0, 4.0, 0.0, 0.0, 0.75, 0.875,
+        ];
+        assert_eq!(
+            ask("cxcywh_scores_by_anchor", &[1, 6, 2], &heads).unwrap(),
+            [8.0, 8.0, 12.0, 12.0, 0.875, 1.0]
+        );
+        let rows = [10.0, 20.0, 30.0, 40.0, 0.75, 1.0];
+        assert_eq!(
+            ask("xyxy_score_class", &[1, 1, 6], &rows).unwrap(),
+            decode(&[1, 1, 6], &rows, 0.5, &mapping, false, 2).unwrap()
+        );
+        let unknown = ask("auto", &[1, 1, 6], &rows).unwrap_err();
+        assert_eq!(unknown.kind, "UnknownOutputLayout");
+        assert!(unknown.message.contains("cxcywh_objectness_scores"));
+        let kind = |shape: &[u32], data: &[f32]| {
+            ask("cxcywh_scores_by_anchor", shape, data)
+                .unwrap_err()
+                .kind
+        };
+        assert_eq!(kind(&[1, 7, 1], &[0.0; 7]), "ClassCount");
+        assert_eq!(kind(&[1, 6, 1], &[0.0; 7]), "LongerThanShape");
     }
 
     #[test]

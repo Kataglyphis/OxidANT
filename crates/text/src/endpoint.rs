@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 
 use crate::answer::Answer;
-use crate::tools::ToolCallDeltas;
+use crate::tools::{check_named_results, ToolCallDeltas};
 use crate::{
     check_request, decode_rate, messages_json, unit_length, CancelToken, ChatMessage, FinishReason,
     GenerationOptions, GenerationResult, TextBackend, TextError, STREAM_LINE_LIMIT,
@@ -235,6 +235,7 @@ impl Endpoint {
         options: &GenerationOptions,
     ) -> Result<Value, TextError> {
         check_request(messages, options)?;
+        check_named_results(messages)?;
         let mut body = self.request_extra.clone();
         body.insert("model".into(), json!(self.model()?));
         body.insert("messages".into(), messages_json(messages));

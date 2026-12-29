@@ -3,7 +3,7 @@ name = "kataglyphis_accel_bridge"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The cxx bridge for AccelerANTgine's C++ engine, to link through Corrosion: kataglyphis_text's GenAI generation pulled piece by piece, OxidANT's version and each call's log records."
+description = "The cxx bridge for AccelerANTgine's C++ engine, to link through Corrosion: kataglyphis_text's GenAI generation pulled piece by piece, kataglyphis_vision_core's detector maths, OxidANT's version and each call's log records."
 
 [lib]
 crate-type = ["staticlib", "rlib"]
@@ -14,7 +14,10 @@ cxx = "1.0"
 kataglyphis_bridge_support = { path = "../bridge_support" }
 # The GenAI generator; its unsafe FFI stays in that crate, never in this one (owner D3).
 kataglyphis_text = { path = "../text" }
-# The levels of the records `diagnostics` hands the engine.
+# The detector's preprocessing and decoding, and the COCO names.
+kataglyphis_vision_core = { path = "../vision_core" }
+kataglyphis_core = { path = "../core" }
+# The records `diagnostics` hands the engine, and their levels.
 log = { workspace = true }
 
 [dev-dependencies]
