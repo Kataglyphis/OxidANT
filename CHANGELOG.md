@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-29, a path tracer test on a slow run)
+
+- The test that a mode switch keeps the path tracer's mean waits for the sky visibility's bake first. The bake restarts the
+  mean once when it arrives, and in the nightly coverage run it arrived in the middle of the test.
+
 ### 2026-12-29 — A release is built once
 
 - `release.yml` with `candidate=true` builds a release on `develop` and keeps its files. `main` then publishes them for
