@@ -311,6 +311,53 @@ fn a_miss_may_be_judged_and_no_file_goes_into_a_source() {
 }
 
 #[test]
+fn a_judge_that_fails_costs_its_verdicts_and_not_the_measurement() {
+    let dir = with_a_long_letter();
+    let question = r#"{"question": "Stromvertrag?", "files": ["Zimtlaterne.txt"]}"#;
+    fs::write(dir.path().join("fragen.jsonl"), question).unwrap();
+    let server = speaker(&[]);
+    let mut program = knowledge(dir.path());
+    program.current_dir(dir.path()).args([
+        "measure",
+        "fragen.jsonl",
+        "--judge",
+        "--save",
+        "a.json",
+        "--details",
+        "einzeln.txt",
+        "--model",
+        "m",
+        "--base-url",
+        &server.base_url,
+    ]);
+    let told = program
+        .assert()
+        .failure()
+        .stdout(contains("fact: 1 questions"));
+    told.stderr(contains(&server.base_url[..]));
+    for kept in ["a.json", "einzeln.txt"] {
+        assert!(dir.path().join(kept).exists(), "{kept}");
+    }
+}
+
+#[test]
+fn a_folder_that_is_missing_is_named_before_the_first_question() {
+    let dir = with_a_long_letter();
+    let question = r#"{"question": "Quarzvogel?", "files": ["Zimtlaterne.txt"]}"#;
+    fs::write(dir.path().join("fragen.jsonl"), question).unwrap();
+    for option in ["--save", "--details"] {
+        let mut program = knowledge(dir.path());
+        program.current_dir(dir.path());
+        program.args(["measure", "fragen.jsonl", option, "fehlt/a.json"]);
+        program
+            .assert()
+            .failure()
+            .stdout("")
+            .stderr(contains("fehlt"));
+    }
+}
+
+#[test]
 fn folders_marked_as_apart_add_up() {
     let dir = looked_at();
     for folder in ["Bücher", "Protokolle", "Bücher"] {

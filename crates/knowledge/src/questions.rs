@@ -118,6 +118,8 @@ impl Question {
             Err("name the right files, or for a question that none answers the kind \"no answer\"")
         } else if self.before.is_some() != (self.kind == QuestionKind::FollowUp) {
             Err("a \"follow-up\" names the question before it as \"before\", and no other kind does")
+        } else if self.answer.is_some() && self.kind == QuestionKind::NoAnswer {
+            Err("a question of the kind \"no answer\" has none")
         } else if self
             .answer
             .as_deref()

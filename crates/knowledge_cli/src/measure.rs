@@ -274,6 +274,11 @@ pub fn measure(knowledge: &Knowledge, args: MeasureArgs) -> Result<()> {
         if path.exists() {
             bail!("{} exists already: name a new file", path.display());
         }
+        // Said now: the file is written after the last question, and they may take an hour.
+        let folder = path.parent().filter(|folder| *folder != Path::new(""));
+        if let Some(folder) = folder.filter(|folder| !folder.is_dir()) {
+            bail!("there is no folder {}: make it first", folder.display());
+        }
     }
     let earlier = match &args.against {
         Some(path) => Some(Measured::read(&read(path)?)?),
@@ -300,21 +305,18 @@ pub fn measure(knowledge: &Knowledge, args: MeasureArgs) -> Result<()> {
         &args.ranking,
         &mut |question, outcome, found| {
             details += &detail(question, outcome, found, earlier.as_ref());
-            let (Some(judge), Some(false)) = (&mut judge, outcome.found()) else {
+            let (Some(model), Some(false)) = (&mut judge, outcome.found()) else {
                 return;
             };
             missed += 1;
-            match knowledge.is_answered(judge, &question.question, found, &CancelToken::default()) {
+            match knowledge.is_answered(model, &question.question, found, &CancelToken::default()) {
                 Ok(is_answered) => answered += usize::from(is_answered),
-                Err(e) => failed = Some(e),
+                Err(e) => (judge, failed) = (None, Some(e)),
             }
         },
     )?;
-    if let Some(e) = failed {
-        return Err(e.into());
-    }
     print!("{}", summary(&measured));
-    if args.judge {
+    if judge.is_some() {
         println!(
             "missed, but another passage answers, as the model judges it: {answered} of {missed}"
         );
@@ -328,5 +330,8 @@ pub fn measure(knowledge: &Knowledge, args: MeasureArgs) -> Result<()> {
     if let Some(path) = &args.details {
         write_new(path, &(details + &left_out(&questions, &measured)))?;
     }
-    Ok(())
+    match failed {
+        Some(e) => Err(e).context("measured, but the model that judges the misses failed"),
+        None => Ok(()),
+    }
 }

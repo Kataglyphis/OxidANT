@@ -385,6 +385,10 @@ fn a_question_file_with_a_mistake_names_the_line() {
             r#"{"question": "Wann?", "files": ["a.txt"], "answer": " - "}"#,
             "no word",
         ),
+        (
+            r#"{"question": "Wann?", "kind": "no answer", "answer": "nie"}"#,
+            "has none",
+        ),
         (r#"{"question": "?", "files": ["a.txt"]}"#, "is empty"),
         (
             r#"{"question": "Wann?", "files": ["a.txt"], "kind": "facts"}"#,
