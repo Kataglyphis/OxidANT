@@ -13,10 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
-### Fixed (2026-12-29, a path tracer test on a slow run)
+### Fixed (2026-12-29, two path tracer tests on a slow run)
 
 - The test that a mode switch keeps the path tracer's mean waits for the sky visibility's bake first. The bake restarts the
   mean once when it arrives, and in the nightly coverage run it arrived in the middle of the test.
+- The test that the shadow maps stay until the traced scene is ready uploads one piece a frame. Its small scene could be
+  built within the frame that asked for it.
 
 ### 2026-12-29 — A release is built once
 
