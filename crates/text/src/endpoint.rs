@@ -159,7 +159,20 @@ impl Endpoint {
         body: &Value,
     ) -> Result<ureq::http::Response<ureq::Body>, TextError> {
         let url = format!("{}{path}", self.base_url);
-        let mut config = ureq::post(&url)
+        let request = self
+            .prepared(ureq::post(&url))
+            .header("Content-Type", "application/json");
+        self.checked(&url, request.send(body.to_string()))
+    }
+
+    fn get(&self, path: &str) -> Result<ureq::http::Response<ureq::Body>, TextError> {
+        let url = format!("{}{path}", self.base_url);
+        self.checked(&url, self.prepared(ureq::get(&url)).call())
+    }
+
+    /// A request with this endpoint's limits, headers and key.
+    fn prepared<B>(&self, request: ureq::RequestBuilder<B>) -> ureq::RequestBuilder<B> {
+        let mut config = request
             .config()
             .timeout_global(Some(self.timeout))
             .timeout_connect(Some(self.connect_timeout))
@@ -171,14 +184,23 @@ impl Endpoint {
                 .max_redirects(0)
                 .max_redirects_will_error(false);
         }
-        let mut request = config.build().header("Content-Type", "application/json");
+        let mut request = config.build();
         for (name, value) in &self.headers {
             request = request.header(name, value);
         }
         if let Some(key) = &self.api_key {
             request = request.header("Authorization", format!("Bearer {key}"));
         }
-        let mut response = request.send(body.to_string()).map_err(|e| match e {
+        request
+    }
+
+    /// The response, or the error that its status or the way to it means.
+    fn checked(
+        &self,
+        url: &str,
+        response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    ) -> Result<ureq::http::Response<ureq::Body>, TextError> {
+        let mut response = response.map_err(|e| match e {
             ureq::Error::Timeout(_) => TextError::EndpointTimedOut(format!("{url}: {e}")),
             e => TextError::EndpointUnreachable(format!("{url}: {e}")),
         })?;
@@ -219,6 +241,32 @@ impl Endpoint {
         let named = |key: &str| shown[key].as_str().filter(|v| !v.is_empty());
         Ok(named("remote_host")
             .or(named("remote_model"))
+            .map(str::to_string))
+    }
+
+    /// The digest an Ollama server lists for this model, another one after every update of it. `None` from every other server.
+    pub fn digest(&self) -> Result<Option<String>, TextError> {
+        let model = self.model()?;
+        let mut response = match self.get("/api/tags") {
+            Ok(response) => response,
+            Err(TextError::EndpointStatus(..=499, _)) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let text = response
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| broke("the list of models", &e.into_io()))?;
+        let listed: Value = serde_json::from_str(&text).unwrap_or_default();
+        // The list spells out the tag that a name may leave out.
+        let latest = format!("{model}:latest");
+        let models = listed["models"].as_array().into_iter().flatten();
+        let mut same = models.filter(|listed| {
+            let name = listed["name"].as_str();
+            name == Some(model) || name == Some(&latest)
+        });
+        Ok(same
+            .next()
+            .and_then(|model| model["digest"].as_str())
             .map(str::to_string))
     }
 

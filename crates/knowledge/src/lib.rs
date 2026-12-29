@@ -12,6 +12,9 @@ pub mod extract;
 pub mod files;
 pub mod kinds;
 mod local;
+mod meaning;
+#[cfg(test)]
+mod meaning_tests;
 mod measure;
 #[cfg(test)]
 mod measure_tests;
@@ -21,10 +24,14 @@ mod query;
 mod read;
 #[cfg(test)]
 mod read_tests;
+#[cfg(test)]
+mod scale_tests;
+mod shelf;
 mod sources;
 mod store;
 #[cfg(test)]
 mod tests;
+mod understand;
 mod walk;
 mod words;
 
@@ -38,7 +45,8 @@ use rusqlite::Connection;
 pub use answer::{Answered, Ask, AskEvent, Turn};
 pub use error::KnowledgeError;
 pub use kinds::{Kind, State};
-pub use local::LocalModel;
+pub use local::{LocalEmbedder, LocalModel};
+pub use meaning::Meaning;
 pub use measure::{Measure, Measured, Probe};
 pub use place::default_dir;
 pub use prompt::Language;
@@ -46,6 +54,7 @@ pub use query::{Found, Place};
 pub use read::{Ended, Pace, ReadReport};
 pub use sources::{FileRef, NewSource, Source, SourceStatus, StateCount};
 pub use store::{Page, Reading, SettleReport};
+pub use understand::Understood;
 pub use walk::{Held, LookReport, Missing};
 
 /// The numbers a walk and a reading keep to; an app uses the defaults.
@@ -133,6 +142,7 @@ pub struct Knowledge {
     /// [`extract::extract`]; the tests put parsers that hang and panic here.
     parse: Arc<Parse>,
     answers: Answers,
+    embedder: Option<LocalEmbedder>,
 }
 
 impl Knowledge {
@@ -167,6 +177,7 @@ impl Knowledge {
             pace,
             parse: Arc::new(extract::extract),
             answers: Answers::default(),
+            embedder: None,
         })
     }
 

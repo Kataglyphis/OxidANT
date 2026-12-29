@@ -25,6 +25,33 @@ target/knowledge/knowledge measure --base-url http://127.0.0.1:11434 --model qwe
 - `look` and `read` again take in what changed.
 - The Windows lane for arm64 leaves the program in its artifact, in `knowledge\` (`Build-Windows.ps1 -KnowledgeProgram`).
 
+## Search by meaning
+
+The search for words does not find "Vertragsende" when the question says "Wann endet der Vertrag?". A second model on this
+computer closes that gap. It gives each stretch of a passage a point, and stretches that say the same lie near each other.
+
+```bash
+ollama pull bge-m3
+target/knowledge/knowledge --meaning bge-m3 understand    # after `read`; days for a large index, goes on where it was
+target/knowledge/knowledge --meaning bge-m3 ask "When does the lease end?" --find
+```
+
+- Without `--meaning`, and when that model is off, the search knows words only. It then says so and still answers.
+- `understand` takes papers before the library and stands aside while an answer is written.
+- A stretch has at most 1,200 letters and ends with a sentence where one ends nearby. A page that holds no word of the
+  question is shown from its nearest stretch on.
+- When the server fails, `understand` asks again four times in 75 seconds. Then it stops and says why. The next
+  `understand` goes on there.
+- A passage that the model refuses while it still answers for other texts is skipped. `status` counts such passages by their
+  reason, and `understand --again` tries them once more. After 50 in a row `understand` stops: that model does not fit.
+- The index keeps what its points depend on: the model's name and its digest in Ollama, the words before a question and
+  before a passage, the nearness that counts as a hit and the length of a stretch. After a change of one of them, `ollama
+  pull` of a newer version included, a search knows words only and says so. `understand --again` then makes all points new.
+- `bge-m3` takes a text as it is. `embeddinggemma`, `mxbai-embed-large`, `nomic-embed-text`, `qwen3-embedding` and
+  `snowflake-arctic-embed2` get the words their documentation asks for (`PREFIXES` in `crates/knowledge/src/local.rs`).
+- `--meaning-url` names the server, `http://127.0.0.1:11434` when absent. Like the model that answers, it must be on this computer.
+- A point goes when its text goes.
+
 ## A folder or a network drive on a Windows PC
 
 1. Put `knowledge.exe` into a folder on the PC's own disk. The index goes to `%LOCALAPPDATA%`, also for files on a network drive.
@@ -107,12 +134,27 @@ A run before it with a 4B model and vaguer questions had 12 of 20. Three of its 
 
 - Two lists, *papers* (at most 40 pages, outside mass folders) and *library*, take turns over five places. In one list a
   contract drowns in manuals that say "contract" on every page.
+- With `--meaning`, each list also ranks its passages by their nearness to the question. A passage high in both rankings comes first.
+  Each list picks its own nearest passages, and only among files a search may show.
 - Names of files and folders are a third list, merged into both.
 - A word is searched with its endings, with `ss` and `ß`, with and without umlauts; an amount and a date in every common
   spelling (`crates/knowledge/src/words.rs`).
 - In the library a word on more than a twentieth of the pages is left out, but never the two rarest.
 
-A search over 800,000 file names and 1.2 million passages takes one to two seconds on a desktop PC.
+A search by meaning compares one bit per number first, for all passages, and then the 300 nearest points of each list with one
+byte per number.
+
+`a_search_among_three_million_passages` measures the speed. On 2026-12-29, with 3 million passages, 9 million points and
+800,000 file names in 21 GB, on a desktop PC (16 cores, NVMe drive, in WSL), words and meaning together took:
+
+| The index | A new question | The same one again |
+| --- | --- | --- |
+| Partly in memory | 0.5 to 1.6 s, once 4.6 s | 0.1 to 0.3 s |
+| Not in memory, as after a start of the computer | 9 and 23 s | 0.1 to 0.2 s |
+
+- The drive was busy with other work, so the second row is an upper bound.
+- The texts and points were made by chance, and a scripted model gave the question's point at once. A real one adds its time.
+- No smaller computer was measured yet.
 
 The constants stand at the top of `crates/knowledge/src/query.rs` and `crates/knowledge/src/store.rs`.
 

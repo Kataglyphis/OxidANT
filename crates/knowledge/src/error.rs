@@ -28,6 +28,14 @@ pub enum KnowledgeError {
     Storage(String),
     /// Questions about files go only to a model on this computer; this address is none, or it passes them on.
     NotThisComputer(String),
+    /// No model for meaning was named.
+    NoMeaning,
+    /// The index holds the points of this other model; [`crate::Knowledge::forget_meaning`] makes room for new ones.
+    OtherMeaning(String),
+    /// This model or the way it is asked is not the one of the index any more; the same call makes room.
+    MeaningChanged(String),
+    /// The model for meaning failed again and again, at last with this reason.
+    MeaningFails(String),
     /// Not one source fits beside the question into the model's context.
     NothingFits,
     Model(TextError),
@@ -49,6 +57,20 @@ impl fmt::Display for KnowledgeError {
             Self::DiskFull => write!(f, "the disk is full"),
             Self::Storage(m) => write!(f, "the index failed: {m}"),
             Self::NotThisComputer(m) => write!(f, "the model does not run on this computer: {m}"),
+            Self::NoMeaning => write!(f, "no model for meaning is set"),
+            Self::OtherMeaning(m) => write!(
+                f,
+                "the index was understood by another model, {m}: name that one, or start over with `understand --again`"
+            ),
+            Self::MeaningChanged(m) => write!(
+                f,
+                "{m}, or the way it is asked, has changed since it understood the index: start over with `understand --again`"
+            ),
+            Self::MeaningFails(m) => write!(
+                f,
+                "the model for meaning keeps failing, and what it understood is kept: see to its server and start \
+                 `understand` again ({m})"
+            ),
             Self::NothingFits => write!(f, "the question leaves no room for a source"),
             Self::Model(e) => write!(f, "{e}"),
         }

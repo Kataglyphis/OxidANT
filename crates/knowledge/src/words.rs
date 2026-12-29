@@ -127,10 +127,15 @@ impl Term {
     }
 }
 
+/// Whether a question names too little to stand alone, as "Und wann endet er?" does.
+pub fn goes_on(question: &str) -> bool {
+    content_terms(question).len() <= 1
+}
+
 /// What a question asks for. Without a content word of its own, as in "Und wann endet er?", it goes on about `before`.
 pub fn terms(question: &str, before: Option<&str>) -> Vec<Term> {
     let mut terms = content_terms(question);
-    if let (0..=1, Some(before)) = (terms.len(), before) {
+    if let (true, Some(before)) = (goes_on(question), before) {
         for term in content_terms(before) {
             if !terms.contains(&term) {
                 terms.push(term);

@@ -4,8 +4,8 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::Args;
-use kataglyphis_knowledge::LocalModel;
-use kataglyphis_text::endpoint::EndpointChoice;
+use kataglyphis_knowledge::{LocalEmbedder, LocalModel};
+use kataglyphis_text::endpoint::{Endpoint, EndpointChoice};
 use kataglyphis_text::genai::{GenaiGenerator, Provider};
 
 #[derive(Args)]
@@ -21,6 +21,33 @@ pub struct ModelArgs {
     /// A GenAI model directory, run in this process.
     #[arg(long)]
     model_dir: Option<PathBuf>,
+}
+
+/// The model for search by meaning. It stays the one the index was understood with.
+#[derive(Args)]
+pub struct MeaningArgs {
+    /// A model for embeddings on this computer's server; without it a search knows words only.
+    #[arg(long, global = true, value_name = "MODEL")]
+    meaning: Option<String>,
+    /// The server of `--meaning`.
+    #[arg(
+        long,
+        global = true,
+        default_value = "http://127.0.0.1:11434",
+        value_name = "URL"
+    )]
+    meaning_url: String,
+}
+
+impl MeaningArgs {
+    pub fn embedder(self) -> Result<Option<LocalEmbedder>> {
+        let Some(model) = self.meaning else {
+            return Ok(None);
+        };
+        let mut endpoint = Endpoint::new(self.meaning_url);
+        endpoint.model = Some(model);
+        Ok(Some(LocalEmbedder::server(endpoint)?))
+    }
 }
 
 impl ModelArgs {

@@ -1,10 +1,13 @@
 //! From a question to the five passages that may hold its answer, and to files whose name fits.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::panic::resume_unwind;
 
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 
+use crate::meaning::Near;
 use crate::prompt::reads_like_orders;
+use crate::shelf::Shelf;
 use crate::sources::{file_from, FileRef, FILE_COLUMNS, FINDABLE};
 use crate::words::{fold, terms, tokens, Term};
 use crate::{Knowledge, KnowledgeError};
@@ -31,30 +34,10 @@ const COMMON_SHARE: i64 = 20;
 const WORDS_KEPT: usize = 2;
 /// A smaller library is searched for every word: there it costs nothing.
 const SMALL_LIBRARY: i64 = 20_000;
+/// A place in a list counts 1 / (this + place), so a passage high in both lists comes before the best of one.
+const RANK_DAMPING: f64 = 10.0;
 /// The letters of a page the model and the user see.
 pub const EXCERPT_CHARS: usize = 1_200;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Shelf {
-    Paper,
-    Library,
-}
-
-impl Shelf {
-    fn table(self) -> &'static str {
-        match self {
-            Self::Paper => "paper_text",
-            Self::Library => "library_text",
-        }
-    }
-
-    fn other(self) -> Self {
-        match self {
-            Self::Paper => Self::Library,
-            Self::Library => Self::Paper,
-        }
-    }
-}
 
 /// One passage an answer may cite.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,12 +45,14 @@ pub struct Place {
     pub file: FileRef,
     /// Empty where the format has no pages.
     pub page: Option<u32>,
-    /// The part of the page around the question's words.
+    /// The part of the page around the question's words, else the stretch that says something like it.
     pub excerpt: String,
     /// Other files with the same content.
     pub also: u32,
     /// The whole piece the excerpt was cut from.
     pub(crate) text: String,
+    /// The byte its stretch nearest to the question begins at; 0 when only words found it.
+    pub(crate) near: usize,
 }
 
 /// What a question found, the best first.
@@ -78,20 +63,25 @@ pub struct Found {
     pub by_name: Vec<FileRef>,
     /// Files with a fitting passage that gives orders to the model; it does not get to see them.
     pub withheld: Vec<FileRef>,
+    /// Why this search knew words only, although a model for meaning is set. Empty when all went well.
+    pub words_only: Option<String>,
     pub(crate) terms: Vec<Term>,
 }
 
 /// One passage that matched, before its file is known.
 struct Hit {
+    passage: i64,
     content: i64,
     page: Option<u32>,
     text: String,
+    near: usize,
     /// The file whose name fits; else the newest one with this content is shown.
     file: Option<FileRef>,
 }
 
-/// The part of `text` with most of the question's words, about `chars` letters long and cut between words.
-pub fn excerpt(text: &str, terms: &[Term], chars: usize) -> String {
+/// The part of `text` with most of the question's words, about `chars` letters long and cut between words. Without one
+/// of the words it is the part from byte `near` on.
+pub fn excerpt(text: &str, terms: &[Term], near: usize, chars: usize) -> String {
     let words = tokens(text);
     let hits: Vec<(usize, usize)> = (0..words.len())
         .flat_map(|at| {
@@ -103,6 +93,9 @@ pub fn excerpt(text: &str, terms: &[Term], chars: usize) -> String {
             found.map(|(term, _)| (words[0].0.start, term))
         })
         .collect();
+    if hits.is_empty() {
+        return cut(text, near, chars);
+    }
     // Bytes stand in for letters here; German text has few letters of two bytes.
     let (mut best, mut most) = ((0, 0), (0, 0));
     for (i, (start, _)) in hits.iter().enumerate() {
@@ -136,7 +129,7 @@ fn cut(text: &str, from: usize, chars: usize) -> String {
     if start >= last_start {
         start = last_start;
     }
-    if start > 0 {
+    if start > 0 && !text[..start].ends_with(char::is_whitespace) {
         start += text[start..].find(char::is_whitespace).unwrap_or(0);
     }
     let rest = &text[start..];
@@ -185,7 +178,7 @@ fn rare_terms(db: &Connection, terms: &[Term]) -> Result<Vec<Term>, KnowledgeErr
     Ok(kept.map(|(_, (_, at))| terms[*at].clone()).collect())
 }
 
-const HIT_SQL: &str = "SELECT p.content_id, p.page, t.text
+const HIT_SQL: &str = "SELECT p.id, p.content_id, p.page, t.text
     FROM {table} t CROSS JOIN passage p ON p.id = t.rowid
     WHERE t.{table} MATCH ?1 AND EXISTS (
         SELECT 1 FROM file f CROSS JOIN source s ON s.id = f.source_id
@@ -204,15 +197,61 @@ fn text_hits(db: &Connection, shelf: Shelf, terms: &[Term]) -> Result<Vec<Hit>, 
         return Ok(Vec::new());
     }
     let mut rows = db.prepare_cached(&sql(HIT_SQL, shelf))?;
-    let found = rows.query_map(params![any_of(terms), HITS_PER_SHELF], |row| {
-        Ok(Hit {
-            content: row.get(0)?,
-            page: row.get(1)?,
-            text: row.get(2)?,
-            file: None,
-        })
-    })?;
+    let found = rows.query_map(params![any_of(terms), HITS_PER_SHELF], hit_from)?;
     Ok(found.collect::<Result<_, _>>()?)
+}
+
+fn hit_from(row: &Row<'_>) -> rusqlite::Result<Hit> {
+    Ok(Hit {
+        passage: row.get(0)?,
+        content: row.get(1)?,
+        page: row.get(2)?,
+        text: row.get(3)?,
+        near: 0,
+        file: None,
+    })
+}
+
+fn near_hits(db: &Connection, shelf: Shelf, near: &[Near]) -> Result<Vec<Hit>, KnowledgeError> {
+    let mut row = db.prepare_cached(&format!(
+        "SELECT p.id, p.content_id, p.page, t.text FROM passage p CROSS JOIN {} t ON t.rowid = p.id WHERE p.id = ?1",
+        shelf.table()
+    ))?;
+    let nearest = near.iter().take(HITS_PER_SHELF);
+    let hits = nearest.map(|near| {
+        // The points come from younger views of the index than `db`, so a passage may be missing here.
+        let hit = row.query_row([near.passage], hit_from).optional()?;
+        Ok(hit.map(|hit| Hit {
+            near: near.start,
+            ..hit
+        }))
+    });
+    hits.filter_map(Result::transpose).collect()
+}
+
+/// Two rankings of one shelf as one.
+fn fuse(words: Vec<Hit>, meaning: Vec<Hit>) -> Vec<Hit> {
+    let mut fused: Vec<(f64, Hit)> = Vec::with_capacity(words.len() + meaning.len());
+    let mut known: HashMap<i64, usize> = HashMap::new();
+    for list in [words, meaning] {
+        for (rank, hit) in list.into_iter().enumerate() {
+            let worth = 1.0 / (RANK_DAMPING + rank as f64);
+            match known.get(&hit.passage) {
+                Some(at) => {
+                    let (sum, known) = &mut fused[*at];
+                    *sum += worth;
+                    known.near = known.near.max(hit.near);
+                }
+                None => {
+                    known.insert(hit.passage, fused.len());
+                    fused.push((worth, hit));
+                }
+            }
+        }
+    }
+    // Stable: at equal worth the hit with the question's words stays first.
+    fused.sort_by(|(a, _), (b, _)| b.total_cmp(a));
+    fused.into_iter().map(|(_, hit)| hit).collect()
 }
 
 /// A file whose name or folder fits, with the shelf of its text if it has one.
@@ -238,10 +277,7 @@ fn name_hits(db: &Connection, terms: &[Term]) -> Result<Vec<Named>, KnowledgeErr
         let named = Named {
             file: file_from(row)?,
             content: row.get(8)?,
-            shelf: shelf.map(|shelf| match shelf.as_str() {
-                "paper" => Shelf::Paper,
-                _ => Shelf::Library,
-            }),
+            shelf: shelf.map(|shelf| Shelf::named(&shelf)),
         };
         Ok((row.get::<_, f64>(10)?, named))
     })?;
@@ -257,24 +293,24 @@ fn best_page(
     shelf: Shelf,
     content: i64,
     terms: &[Term],
-) -> Result<Option<(Option<u32>, String)>, KnowledgeError> {
+) -> Result<Option<Hit>, KnowledgeError> {
     let mut rows = db.prepare_cached(&format!(
-        "SELECT p.page, t.text FROM passage p CROSS JOIN {} t ON t.rowid = p.id
+        "SELECT p.id, p.content_id, p.page, t.text FROM passage p CROSS JOIN {} t ON t.rowid = p.id
          WHERE p.content_id = ?1 ORDER BY p.page, p.part LIMIT ?2",
         shelf.table()
     ))?;
     let mut rows = rows.query(params![content, PASSAGES_LOOKED_THROUGH])?;
-    let mut best: Option<(usize, Option<u32>, String)> = None;
+    let mut best: Option<(usize, Hit)> = None;
     while let Some(row) = rows.next()? {
-        let text: String = row.get(1)?;
-        let words = tokens(&text);
+        let hit = hit_from(row)?;
+        let words = tokens(&hit.text);
         let is_in = |term: &&Term| (0..words.len()).any(|at| term.matches(&words[at..]));
         let held = terms.iter().filter(is_in).count();
-        if best.as_ref().is_none_or(|(most, ..)| held > *most) {
-            best = Some((held, row.get(0)?, text));
+        if best.as_ref().is_none_or(|(most, _)| held > *most) {
+            best = Some((held, hit));
         }
     }
-    Ok(best.map(|(_, page, text)| (page, text)))
+    Ok(best.map(|(_, hit)| hit))
 }
 
 /// The text's own ranking and the names' take turns, the text first: six contracts of one name must not push out the
@@ -317,7 +353,7 @@ impl Search<'_> {
             else {
                 continue;
             };
-            let excerpt = excerpt(&hit.text, &self.found.terms, EXCERPT_CHARS);
+            let excerpt = excerpt(&hit.text, &self.found.terms, hit.near, EXCERPT_CHARS);
             if reads_like_orders(&excerpt) || reads_like_orders(&file.path) {
                 if !self.found.withheld.contains(&file) {
                     self.found.withheld.push(file);
@@ -336,6 +372,7 @@ impl Search<'_> {
                 excerpt,
                 also,
                 text: hit.text,
+                near: hit.near,
             });
             return Ok(true);
         }
@@ -352,43 +389,68 @@ impl Search<'_> {
     }
 }
 
+/// What the words of a question find on one shelf: passages, and the best page of each file with a fitting name.
+fn by_words(
+    db: &Connection,
+    shelf: Shelf,
+    terms: &[Term],
+    names: &[Named],
+) -> Result<(Vec<Hit>, Vec<Hit>), KnowledgeError> {
+    let words = match shelf {
+        Shelf::Paper => terms.to_vec(),
+        Shelf::Library => rare_terms(db, terms)?,
+    };
+    let mut named = Vec::new();
+    let mut seen = HashSet::new();
+    for name in names.iter().filter(|name| name.shelf == Some(shelf)) {
+        let Some(content) = name.content.filter(|content| seen.insert(*content)) else {
+            continue;
+        };
+        if seen.len() > NAMED_DOCUMENTS {
+            break;
+        }
+        let page = best_page(db, shelf, content, terms)?;
+        named.extend(page.map(|page| Hit {
+            file: Some(name.file.clone()),
+            ..page
+        }));
+    }
+    Ok((text_hits(db, shelf, &words)?, named))
+}
+
 impl Knowledge {
     /// The passages and files that fit a question. `before` is the last question, for one that only goes on.
     pub fn find(&self, question: &str, before: Option<&str>) -> Result<Found, KnowledgeError> {
+        // Before the transaction: a model may take a second, and a long view keeps the side file from being emptied.
+        let (point, words_only) = match self.point_of(question, before) {
+            Ok(point) => (point, None),
+            // Words still find most files, so a model that is off costs hits, not the answer.
+            Err(e) => (None, Some(e.to_string())),
+        };
         let mut db = self.reader()?;
         // One view of the index, however much a reading writes meanwhile.
         let db = db.transaction()?;
         let terms = terms(question, before);
         let names = name_hits(&db, &terms)?;
+        // Side by side: both wait for the disk, and a search has two seconds.
+        let (near, by_words) = std::thread::scope(|scope| {
+            let near = point.map(|point| scope.spawn(move || self.nearest(&point)));
+            let by_words = Shelf::BOTH.map(|shelf| by_words(&db, shelf, &terms, &names));
+            let near = near.map(|near| near.join().unwrap_or_else(|e| resume_unwind(e)));
+            (near.transpose(), by_words)
+        });
+        let near = near?.unwrap_or_default();
         let mut shelves = HashMap::new();
-        for shelf in [Shelf::Paper, Shelf::Library] {
-            let words = match shelf {
-                Shelf::Paper => terms.clone(),
-                Shelf::Library => rare_terms(&db, &terms)?,
-            };
-            let mut named = Vec::new();
-            let mut seen = HashSet::new();
-            for name in names.iter().filter(|name| name.shelf == Some(shelf)) {
-                let Some(content) = name.content.filter(|content| seen.insert(*content)) else {
-                    continue;
-                };
-                if seen.len() > NAMED_DOCUMENTS {
-                    break;
-                }
-                let page = best_page(&db, shelf, content, &terms)?;
-                named.extend(page.map(|(page, text)| Hit {
-                    content,
-                    page,
-                    text,
-                    file: Some(name.file.clone()),
-                }));
-            }
-            shelves.insert(shelf, take_turns(text_hits(&db, shelf, &words)?, named));
+        for (shelf, by_words) in Shelf::BOTH.into_iter().zip(by_words) {
+            let (text, named) = by_words?;
+            let text = fuse(text, near_hits(&db, shelf, &near[shelf as usize])?);
+            shelves.insert(shelf, take_turns(text, named));
         }
         let mut search = Search {
             db: &db,
             found: Found {
                 terms,
+                words_only,
                 ..Found::default()
             },
             pages: HashMap::new(),
@@ -421,7 +483,7 @@ mod tests {
     fn an_excerpt_shows_the_words_that_were_asked_for() {
         let filler = "Lorem ipsum dolor sit amet. ".repeat(60);
         let text = format!("Vertrag ganz vorn. {filler}Der Vertrag endet am 31.12.2027. {filler}");
-        let part = excerpt(&text, &terms("Wann endet der Vertrag?", None), 300);
+        let part = excerpt(&text, &terms("Wann endet der Vertrag?", None), 0, 300);
         assert!(part.contains("Vertrag endet am 31.12.2027"), "{part}");
         assert!(part.starts_with('…') && part.ends_with('…'), "{part}");
         assert!(part.chars().count() <= 304, "{}", part.chars().count());
@@ -431,7 +493,7 @@ mod tests {
     fn an_excerpt_at_an_end_is_as_long_as_one_in_the_middle() {
         let filler = "wort ".repeat(400);
         for text in [format!("Vertrag {filler}"), format!("{filler} Vertrag")] {
-            let part = excerpt(&text, &terms("Vertrag", None), 500);
+            let part = excerpt(&text, &terms("Vertrag", None), 0, 500);
             assert!(part.contains("Vertrag"), "{part}");
             assert!(
                 (480..=504).contains(&part.chars().count()),
@@ -439,7 +501,7 @@ mod tests {
                 part.chars().count()
             );
         }
-        assert_eq!(excerpt("Kurz.", &terms("Vertrag", None), 500), "Kurz.");
+        assert_eq!(excerpt("Kurz.", &terms("Vertrag", None), 0, 500), "Kurz.");
     }
 
     #[test]
@@ -447,12 +509,66 @@ mod tests {
         let text = "ä€𝄞".repeat(900);
         for chars in [1, 7, 100, 999] {
             assert!(
-                excerpt(&text, &terms("nichts", None), chars)
+                excerpt(&text, &terms("nichts", None), 0, chars)
                     .chars()
                     .count()
                     <= chars + 4
             );
         }
+    }
+
+    #[test]
+    fn a_page_without_the_words_is_shown_from_its_near_stretch_on() {
+        let filler = "Lorem ipsum dolor sit amet. ".repeat(40);
+        let text = format!("{filler}Der Vertrag endet am 31.12.2027. {filler}");
+        let part = excerpt(&text, &terms("Kündigung", None), filler.len(), 300);
+        assert!(
+            part.starts_with("… Der Vertrag endet am 31.12.2027."),
+            "{part}"
+        );
+        // A cut at the end of the page shows as much as any other.
+        let part = excerpt(&text, &terms("Kündigung", None), text.len() - 9, 300);
+        assert!(part.chars().count() > 280, "{part}");
+        let part = excerpt(&text, &terms("Vertrag", None), 0, 300);
+        assert!(part.contains("31.12.2027"), "the words come first: {part}");
+    }
+
+    #[test]
+    fn a_place_in_both_lists_counts_twice_and_a_low_one_counts_less() {
+        let hit = |passage: i64, near: usize| Hit {
+            passage,
+            content: passage,
+            page: None,
+            text: String::new(),
+            near,
+            file: None,
+        };
+        let words = [1, 2, 3, 4, 5].map(|passage| hit(passage, 0)).into();
+        let meaning = [6, 7, 5].map(|passage| hit(passage, 70)).into();
+        let fused = fuse(words, meaning);
+        let order: Vec<_> = fused.iter().map(|hit| (hit.passage, hit.near)).collect();
+        assert_eq!(
+            order,
+            [(5, 70), (1, 0), (6, 70), (2, 0), (7, 70), (3, 0), (4, 0)]
+        );
+    }
+
+    #[test]
+    fn of_pages_that_fit_equally_well_the_first_is_shown() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::store::open(&dir.path().join("x")).unwrap();
+        db.execute_batch(
+            "INSERT INTO content(id, sha256, reader, state, detail, pages, shelf) VALUES (1, x'00', 1, 'read', '', 3, 'paper');
+             INSERT INTO passage(id, content_id, page, part, origin) VALUES (1, 1, 1, 0, 'text'), (2, 1, 2, 0, 'text'), (3, 1, 3, 0, 'text');
+             INSERT INTO paper_text(rowid, text) VALUES (1, 'Deckblatt'), (2, 'Kaution und Miete'), (3, 'Miete und Kaution');",
+        )
+        .unwrap();
+        let page = |question: &str| {
+            let best = best_page(&db, Shelf::Paper, 1, &terms(question, None));
+            best.unwrap().unwrap().page
+        };
+        assert_eq!(page("Miete Kaution"), Some(2));
+        assert_eq!(page("Garage"), Some(1));
     }
 
     #[test]

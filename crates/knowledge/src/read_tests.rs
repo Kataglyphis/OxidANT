@@ -92,6 +92,7 @@ fn patient() -> Pace {
         network_limit: Duration::from_secs(60),
         stuck_limit: 3,
         settle_time: Duration::ZERO,
+        ..Pace::default()
     }
 }
 

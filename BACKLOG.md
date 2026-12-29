@@ -56,10 +56,12 @@ its open work is here.
       Snapdragon, and 15 of 20 questions a model wrote found their file
       ([docs/knowledge.md](docs/knowledge.md#measuring-the-search)); no large share was read yet. Next: search by meaning (below),
       then `knowledge measure` again. Done when 16 of the first 18 have the right file among the five places; the constants in `crates/knowledge/src/query.rs` and `crates/knowledge/src/store.rs` move until then.
-- [ ] **Your own files: search by meaning** (L, ★★★). The search knows words only: "der Vertrag endet" does not find "Vertragsende",
-      and some questions share hardly a word with their page. Next: an embedding of each passage from a model on this computer,
-      stored in the index, as a third list beside *papers* and *library*. Done when `knowledge measure` finds more files than
-      without it, with one seed and model, and a search stays under two seconds.
+- [ ] **Your own files: measure the search by meaning** (S, ★★★). It is built and fast enough at three million passages
+      ([docs/knowledge.md](docs/knowledge.md#search-by-meaning)), but it was tried with a scripted model only. Next: `understand`
+      with `bge-m3` on real folders, then `knowledge measure` with and without `--meaning`. Move `NEAR_ENOUGH` in
+      `crates/knowledge/src/local.rs` by what it shows, together with the row of `meaning_model` in the indexes made before. Done
+      when it finds more files than words alone, with one seed and model, and a search on the computer that will serve takes
+      under two seconds, the first one after a start too.
 - [ ] **Your own files in the app** (L, ★★★). After the row above: `src/api/knowledge.rs`, a folder picker in ANThology and a
       page in OmniAccelerANT that adds a folder, shows the progress and answers with sources. Done when the installed app reads
       a folder and answers on Windows arm64, Windows x64 and Linux.

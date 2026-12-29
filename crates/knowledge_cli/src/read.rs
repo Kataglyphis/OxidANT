@@ -13,14 +13,14 @@ use kataglyphis_knowledge::{Control, Ended, Knowledge, State};
 pub const FAILED: u8 = 9;
 const STUCK: u8 = 10;
 const UNREACHABLE: u8 = 11;
-const STOPPED: u8 = 12;
+pub const STOPPED: u8 = 12;
 /// Starts without a file less to read. A file that kills the reader needs three to be given up.
 const VAIN_STARTS: u32 = 5;
 const SHARE_PAUSE: Duration = Duration::from_secs(60);
 const PROGRESS_EVERY: Duration = Duration::from_secs(10);
 
 /// Runs `on_stop` at the first Ctrl+C, instead of ending the program.
-fn on_ctrl_c(on_stop: impl FnOnce() + Send + 'static) -> Result<()> {
+pub fn on_ctrl_c(on_stop: impl FnOnce() + Send + 'static) -> Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -96,7 +96,7 @@ fn be_modest(_: &mut Command) {}
 
 /// No sleep while this thread lives; the screen may still go dark.
 #[cfg(windows)]
-fn stay_awake() {
+pub fn stay_awake() {
     use windows_sys::Win32::System::Power::{
         SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED,
     };
@@ -105,10 +105,10 @@ fn stay_awake() {
 }
 
 #[cfg(not(windows))]
-fn stay_awake() {}
+pub fn stay_awake() {}
 
 /// The numbers only: a file's name is nobody's business in a log.
-fn show_progress(control: &Arc<Control>, left: u64) {
+pub fn show_progress(control: &Arc<Control>, left: u64, what: &'static str) {
     let control = Arc::downgrade(control);
     let start = Instant::now();
     std::thread::spawn(move || {
@@ -117,7 +117,7 @@ fn show_progress(control: &Arc<Control>, left: u64) {
             drop(control);
             if seen > 0 {
                 let speed = seen as f64 / start.elapsed().as_secs_f64();
-                eprintln!("{seen} of {left} files, {speed:.1} per second");
+                eprintln!("{seen} of {left} {what}, {speed:.1} per second");
             }
             std::thread::sleep(PROGRESS_EVERY);
         }
@@ -129,7 +129,7 @@ pub fn in_process(knowledge: &Knowledge) -> Result<ExitCode> {
     let control = Arc::new(Control::default());
     let stop = control.clone();
     on_ctrl_c(move || stop.stop())?;
-    show_progress(&control, waiting(knowledge)?);
+    show_progress(&control, waiting(knowledge)?, "files");
     let start = Instant::now();
     let report = knowledge.read(&control)?;
     println!(

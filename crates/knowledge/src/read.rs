@@ -51,6 +51,8 @@ pub struct Pace {
     pub stuck_limit: usize,
     /// A file changed this recently may still be uploading.
     pub settle_time: Duration,
+    /// The wait before a model for meaning that failed is asked again; each further one is twice as long.
+    pub model_wait: Duration,
 }
 
 impl Default for Pace {
@@ -61,6 +63,7 @@ impl Default for Pace {
             network_limit: Duration::from_secs(60),
             stuck_limit: 3,
             settle_time: Duration::from_secs(120),
+            model_wait: Duration::from_secs(5),
         }
     }
 }

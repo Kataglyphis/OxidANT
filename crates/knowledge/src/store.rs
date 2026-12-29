@@ -4,16 +4,18 @@ use std::fs::{File, OpenOptions, TryLockError};
 use std::path::Path;
 use std::time::Duration;
 
-use rusqlite::{params, Connection, OpenFlags, OptionalExtension, Transaction};
+use rusqlite::{
+    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
+};
 
 use crate::kinds::State;
-use crate::{Control, Knowledge, KnowledgeError};
+use crate::{meaning, Control, Knowledge, KnowledgeError};
 
 pub const INDEX_FILE: &str = "index.sqlite";
 const JOB_FILE: &str = "job.lock";
 /// "KNOW": tells our file from any other SQLite database.
 const APPLICATION_ID: i32 = 0x4b4e_4f57;
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 /// Raised when a reader gets better, so the files it read before are read again.
 const READER_VERSION: i64 = 1;
 /// Another connection's short write is waited for, never reported.
@@ -89,6 +91,10 @@ INSERT INTO library_text(library_text, rank) VALUES('secure-delete', 1);
 INSERT INTO file_name(file_name, rank) VALUES('secure-delete', 1);
 ";
 
+/// Layout 2: whether a search may show a text is asked for all of them at once, and this index alone answers it.
+const FILES_OF_A_TEXT: &str = "DROP INDEX file_content;
+    CREATE INDEX file_content ON file(content_id, source_id, state);";
+
 /// The shelf of content `?1`: a paper is short and lies in at least one folder that is not set apart.
 const SHELF_OF: &str = "SELECT CASE WHEN c.pages <= ?2 AND EXISTS (
         SELECT 1 FROM file f WHERE f.content_id = c.id AND f.apart = 0 AND f.kind <> 'data'
@@ -139,7 +145,7 @@ pub fn open(path: &Path) -> Result<Connection, KnowledgeError> {
             "another program's database".into(),
         ));
     }
-    if !is_new && version != SCHEMA_VERSION {
+    if !is_new && !(1..=SCHEMA_VERSION).contains(&version) {
         return Err(KnowledgeError::IndexUnusable(format!(
             "its layout is {version}, this version knows {SCHEMA_VERSION}"
         )));
@@ -153,7 +159,18 @@ pub fn open(path: &Path) -> Result<Connection, KnowledgeError> {
         let tx = db.transaction()?;
         tx.execute_batch(SCHEMA)?;
         tx.pragma_update(None, "application_id", APPLICATION_ID)?;
-        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        tx.commit()?;
+    }
+    if version != SCHEMA_VERSION {
+        // Layout 2 changes no table there was: what was read stays read.
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Another program may have done it since the version was read.
+        let now: i32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if now != SCHEMA_VERSION {
+            tx.execute_batch(FILES_OF_A_TEXT)?;
+            tx.execute_batch(meaning::SCHEMA)?;
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        }
         tx.commit()?;
     }
     Ok(db)
@@ -294,6 +311,7 @@ fn erase(tx: &Transaction<'_>, content: i64) -> Result<(), KnowledgeError> {
         .prepare_cached("SELECT shelf FROM content WHERE id = ?1")?
         .query_row([content], |row| row.get(0))?;
     erase_text(tx, content, &shelf)?;
+    meaning::erase(tx, content)?;
     for sql in [
         "DELETE FROM passage WHERE content_id = ?1",
         "DELETE FROM page_todo WHERE content_id = ?1",

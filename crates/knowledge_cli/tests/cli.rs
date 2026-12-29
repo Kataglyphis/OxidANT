@@ -341,3 +341,102 @@ fn no_word_of_a_file_reaches_a_log() {
         assert!(!logs.contains(word), "{word} in {logs}");
     }
 }
+
+type Reply = (u16, String, String);
+
+fn json(status: u16, body: &str) -> Reply {
+    (status, "application/json".into(), body.into())
+}
+
+/// What an Ollama server says about its model `m`: its details, then its digest.
+fn about_the_model() -> [Reply; 2] {
+    let tags = r#"{"models":[{"name":"m:latest","digest":"aa"}]}"#;
+    [json(200, r#"{"details":{}}"#), json(200, tags)]
+}
+
+fn one_point() -> Reply {
+    json(200, r#"{"data":[{"index":0,"embedding":[1.0,0.5]}]}"#)
+}
+
+/// [`looked_at`], with its letter read.
+fn read_folder() -> TempDir {
+    let dir = looked_at();
+    for command in [&["approve", "1"][..], &["read"]] {
+        knowledge(dir.path()).args(command).assert().success();
+    }
+    dir
+}
+
+/// Runs a command with the model for meaning that `server` plays.
+fn with_meaning(dir: &Path, server: &FakeServer, command: &[&str]) -> assert_cmd::assert::Assert {
+    let mut program = knowledge(dir);
+    program.args(["--meaning", "m", "--meaning-url", &server.base_url]);
+    program.args(command).assert().success()
+}
+
+#[test]
+fn understood_files_are_found_by_meaning_and_status_says_so() {
+    let dir = read_folder();
+    let mut script = Vec::from(about_the_model());
+    script.push(one_point());
+    script.extend(about_the_model());
+    script.extend(about_the_model());
+    script.push(one_point());
+    let server = FakeServer::script(script);
+    let with_meaning = |command: &[&str]| with_meaning(dir.path(), &server, command);
+    with_meaning(&["understand"]).stdout(contains("1 passages in"));
+    // No word of the question is in the file.
+    let question = ["ask", "--find", "Bis wann beliefert uns der Versorger?"];
+    with_meaning(&question).stdout(contains("[1] Haus: Strom.txt"));
+    // The server has said everything it had to say.
+    with_meaning(&question).stdout(contains("searched by words only").and(contains("[1]").not()));
+    knowledge(dir.path())
+        .arg("status")
+        .assert()
+        .success()
+        .stdout(contains("m understood 1 of 1 passages"));
+}
+
+#[test]
+fn status_tells_why_a_passage_has_no_point_and_again_tries_it() {
+    let dir = read_folder();
+    let refused = || json(500, r#"{"error":"unsupported value: NaN"}"#);
+    let mut script = Vec::from(about_the_model());
+    // Refused twice, while the server still answers for another text.
+    script.extend([refused(), one_point(), refused(), one_point()]);
+    // --again asks for a point first, before it forgets anything.
+    script.extend(about_the_model());
+    script.push(one_point());
+    script.extend(about_the_model());
+    script.push(one_point());
+    script.extend(about_the_model());
+    let server = FakeServer::script(script);
+    with_meaning(dir.path(), &server, &["understand"])
+        .stdout(contains("1 the model gave no point for"));
+    let status = || knowledge(dir.path()).arg("status").assert().success();
+    status().stdout(contains("no point for 1 passages").and(contains("NaN")));
+    with_meaning(dir.path(), &server, &["understand", "--again"])
+        .stdout(contains("1 passages in").and(contains("0 the model gave no point for")));
+    status().stdout(contains("m understood 1 of 1 passages").and(contains("no point").not()));
+}
+
+#[test]
+fn understanding_needs_a_model_and_a_model_here() {
+    let dir = looked_at();
+    knowledge(dir.path())
+        .arg("understand")
+        .assert()
+        .failure()
+        .stderr(contains("no model for meaning is set"));
+    knowledge(dir.path())
+        .args([
+            "--meaning",
+            "m",
+            "--meaning-url",
+            "http://192.168.1.5:11434",
+        ])
+        .arg("understand")
+        .assert()
+        .failure()
+        .stderr(contains("does not run on this computer"));
+}

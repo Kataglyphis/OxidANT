@@ -8,7 +8,34 @@ use kataglyphis_text::{
     CancelToken, ChatMessage, GenerationOptions, GenerationResult, TextBackend, TextError,
 };
 
+use crate::meaning::MeaningModel;
 use crate::KnowledgeError;
+
+/// The models whose documentation asks for words before a question and before a passage; `bge-m3` wants none.
+const PREFIXES: [(&str, &str, &str); 5] = [
+    (
+        "embeddinggemma",
+        "task: search result | query: ",
+        "title: none | text: ",
+    ),
+    (
+        "mxbai-embed-large",
+        "Represent this sentence for searching relevant passages: ",
+        "",
+    ),
+    ("nomic-embed-text", "search_query: ", "search_document: "),
+    (
+        "qwen3-embedding",
+        "Instruct: Given a web search query, retrieve relevant passages that answer the query\nQuery:",
+        "",
+    ),
+    ("snowflake-arctic-embed2", "query: ", ""),
+];
+/// A stretch less near than this to the question is about something else.
+const NEAR_ENOUGH: f32 = 0.5;
+/// A stretch fits into an excerpt, so the one that is near is shown whole.
+const STRETCH_CHARS: usize = 1_200;
+const _: () = assert!(STRETCH_CHARS <= crate::query::EXCERPT_CHARS);
 
 /// A model that was checked when it was named: there is no way to ask about files without one.
 pub struct LocalModel<'a>(Model<'a>);
@@ -20,12 +47,8 @@ enum Model<'a> {
 
 impl<'a> LocalModel<'a> {
     /// A server on this computer. A private network is not enough: a rented machine in the VPN has such an address too.
-    pub fn server(mut endpoint: Endpoint) -> Result<Self, KnowledgeError> {
-        if !is_this_computer(&endpoint.base_url) {
-            return Err(KnowledgeError::NotThisComputer(endpoint.base_url));
-        }
-        endpoint.local_only = true;
-        Ok(Self(Model::Server(Box::new(endpoint))))
+    pub fn server(endpoint: Endpoint) -> Result<Self, KnowledgeError> {
+        Ok(Self(Model::Server(Box::new(on_this_computer(endpoint)?))))
     }
 
     /// The model this program runs itself.
@@ -35,12 +58,9 @@ impl<'a> LocalModel<'a> {
 
     /// Refuses a server that would hand the question on; only the model's name is sent to find out.
     pub(crate) fn check(&self) -> Result<(), KnowledgeError> {
-        let Model::Server(endpoint) = &self.0 else {
-            return Ok(());
-        };
-        match endpoint.passes_on_to()? {
-            Some(host) => Err(KnowledgeError::NotThisComputer(host)),
-            None => Ok(()),
+        match &self.0 {
+            Model::Server(endpoint) => stays_here(endpoint),
+            Model::InProcess(_) => Ok(()),
         }
     }
 
@@ -68,6 +88,53 @@ impl<'a> LocalModel<'a> {
                 endpoint.generate(messages, &options, cancel, on_text)
             }
         }
+    }
+}
+
+/// A model that turns text into points, on this computer like the one that answers: it reads every file.
+pub struct LocalEmbedder(Endpoint);
+
+impl LocalEmbedder {
+    pub fn server(endpoint: Endpoint) -> Result<Self, KnowledgeError> {
+        Ok(Self(on_this_computer(endpoint)?))
+    }
+
+    /// The model as it is now. Refuses one that hands texts on, so ask for it before the first text.
+    pub(crate) fn model(&self) -> Result<MeaningModel, KnowledgeError> {
+        stays_here(&self.0)?;
+        let name = self.0.model.as_deref().unwrap_or_default();
+        // Ollama reads a name without a tag this way.
+        let name = name.strip_suffix(":latest").unwrap_or(name);
+        let family = name.split(':').next().unwrap_or_default();
+        let prefixes = PREFIXES.iter().find(|(known, ..)| *known == family);
+        let (_, question_prefix, passage_prefix) = prefixes.copied().unwrap_or_default();
+        Ok(MeaningModel {
+            name: name.into(),
+            digest: self.0.digest()?.unwrap_or_default(),
+            question_prefix: question_prefix.into(),
+            passage_prefix: passage_prefix.into(),
+            near_enough: NEAR_ENOUGH,
+            stretch: STRETCH_CHARS,
+        })
+    }
+
+    pub(crate) fn embed(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, TextError> {
+        self.0.embed(texts)
+    }
+}
+
+fn on_this_computer(mut endpoint: Endpoint) -> Result<Endpoint, KnowledgeError> {
+    if !is_this_computer(&endpoint.base_url) {
+        return Err(KnowledgeError::NotThisComputer(endpoint.base_url));
+    }
+    endpoint.local_only = true;
+    Ok(endpoint)
+}
+
+fn stays_here(endpoint: &Endpoint) -> Result<(), KnowledgeError> {
+    match endpoint.passes_on_to()? {
+        Some(host) => Err(KnowledgeError::NotThisComputer(host)),
+        None => Ok(()),
     }
 }
 

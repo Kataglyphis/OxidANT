@@ -659,6 +659,34 @@ fn a_prompt_past_the_context_is_told_apart_from_other_refusals() {
 }
 
 #[test]
+fn an_ollama_server_names_the_digest_of_a_model() {
+    let asked = |model: &str, status: u16, body: &str| {
+        let server = FakeServer::answer(status, "application/json", body);
+        let mut endpoint = endpoint(&server);
+        endpoint.model = Some(model.into());
+        let answer = endpoint.digest();
+        assert!(server.request().starts_with("GET /api/tags "));
+        answer
+    };
+    let tags =
+        r#"{"models":[{"name":"tiny:1b","digest":"aa"},{"name":"tiny:latest","digest":"bb"}]}"#;
+    for (model, digest) in [
+        ("tiny", Some("bb")),
+        ("tiny:latest", Some("bb")),
+        ("tiny:1b", Some("aa")),
+        ("tin", None),
+    ] {
+        assert_eq!(asked(model, 200, tags), Ok(digest.map(String::from)));
+    }
+    assert_eq!(asked("tiny", 404, "no such page"), Ok(None));
+    assert_eq!(asked("tiny", 200, "no JSON"), Ok(None));
+    assert_eq!(
+        asked("tiny", 500, "x"),
+        Err(TextError::EndpointStatus(500, "x".into()))
+    );
+}
+
+#[test]
 fn an_ollama_server_says_where_it_passes_a_model_on_to() {
     let asked = |status: u16, body: &str| {
         let server = FakeServer::answer(status, "application/json", body);

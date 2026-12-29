@@ -43,6 +43,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The test that the shadow maps stay until the traced scene is ready uploads one piece a frame. Its small scene could be
   built within the frame that asked for it.
 
+### 2026-12-29 — Your own files: search by meaning
+
+- `knowledge --meaning bge-m3 understand` gives each passage a point from a model on this computer. With `--meaning`, `ask`
+  and `measure` then also find passages that say the same in other words ([how](docs/knowledge.md#search-by-meaning)).
+  An index from before keeps all it has read.
+- A passage has a point for every 1,200 letters, so an answer in the second half of a page is found and shown.
+- Papers, library and hidden files do not take each other's places among the nearest passages.
+- `understand` waits for a server that starts again, stops at one that only fails, and skips a passage the model breaks on.
+  `status` names the reasons, and `understand --again` tries those passages once more.
+- The index refuses a model that was updated or is asked in another way than the one that understood it.
+- `Endpoint::digest` in `crates/text` names the digest an Ollama server lists for a model.
+
 ### 2026-12-29 — A release is built once
 
 - `release.yml` with `candidate=true` builds a release on `develop` and keeps its files. `main` then publishes them for

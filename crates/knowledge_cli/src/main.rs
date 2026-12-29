@@ -7,6 +7,7 @@ mod ask;
 mod measure;
 mod model;
 mod read;
+mod understand;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -27,6 +28,8 @@ struct Cli {
     /// The folder of the index; the app's own when absent. It must lie on this computer's disk.
     #[arg(long, global = true)]
     index: Option<PathBuf>,
+    #[command(flatten)]
+    meaning: model::MeaningArgs,
     #[command(subcommand)]
     command: Command,
 }
@@ -57,6 +60,12 @@ enum Command {
     Read {
         #[arg(long, hide = true)]
         in_process: bool,
+    },
+    /// Prepares the search by meaning with the model of `--meaning`; needs hours for a large index and goes on where it was.
+    Understand {
+        /// Tries again what failed; after a change of the model, forgets the old points and makes all of them new.
+        #[arg(long)]
+        again: bool,
     },
     /// Counts the files by kind and state.
     Status,
@@ -111,7 +120,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
     if let Command::Read { in_process: false } = cli.command {
         return read::supervise(&dir);
     }
-    let knowledge = Knowledge::open(&dir)?;
+    let mut knowledge = Knowledge::open(&dir)?;
+    if let Some(embedder) = cli.meaning.embedder()? {
+        knowledge = knowledge.with_meaning(embedder);
+    }
     match cli.command {
         Command::Add(args) => {
             let source = NewSource {
@@ -138,6 +150,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
             apart_proposed,
         } => approve(&knowledge, source, apart, apart_proposed)?,
         Command::Read { .. } => return read::in_process(&knowledge),
+        Command::Understand { again } => {
+            if again {
+                knowledge.forget_meaning()?;
+            }
+            return understand::understand(&knowledge);
+        }
         Command::Status => status(&knowledge)?,
         Command::Ask(args) => ask::ask(&knowledge, args)?,
         Command::Measure(args) => measure::measure(&knowledge, args)?,
@@ -218,6 +236,16 @@ fn approve(knowledge: &Knowledge, id: u32, more: Vec<String>, proposed: bool) ->
 }
 
 fn status(knowledge: &Knowledge) -> Result<()> {
+    let meaning = knowledge.meaning()?;
+    if let Some(model) = &meaning.model {
+        println!(
+            "{model} understood {} of {} passages",
+            meaning.understood, meaning.passages
+        );
+    }
+    for (why, passages) in &meaning.failed {
+        println!("  no point for {passages} passages: {why}");
+    }
     for status in knowledge.status()? {
         let source = &status.source;
         let approved = if source.approved {

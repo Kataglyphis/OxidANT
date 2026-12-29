@@ -204,7 +204,7 @@ fn messages(
         .iter()
         .enumerate()
         .map(|(i, place)| {
-            let text = excerpt(&place.text, &found.terms, chars);
+            let text = excerpt(&place.text, &found.terms, place.near, chars);
             source_block(i + 1, place, &text, german)
         })
         .collect();
@@ -297,6 +297,7 @@ mod tests {
             excerpt: text.into(),
             also: 0,
             text: text.into(),
+            near: 0,
         }
     }
 

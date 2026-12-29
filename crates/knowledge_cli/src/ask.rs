@@ -61,6 +61,9 @@ fn show(out: &mut impl Write, found: &Found, excerpts: bool) -> std::io::Result<
             line(file)
         )?;
     }
+    if let Some(why) = &found.words_only {
+        writeln!(out, "searched by words only: {why}")?;
+    }
     writeln!(out)
 }
 

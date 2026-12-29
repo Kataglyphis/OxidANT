@@ -13,8 +13,8 @@ use tempfile::TempDir;
 use crate::files::{Disk, Entry, EntryKind, Files};
 use crate::store;
 use crate::{
-    Control, Ended, Held, Kind, Knowledge, KnowledgeError, Limits, LookReport, Missing, NewSource,
-    Pace, State,
+    Control, Ended, Held, Kind, Knowledge, KnowledgeError, Limits, LocalEmbedder, LookReport,
+    Missing, NewSource, Pace, State,
 };
 
 type Hook = Box<dyn Fn(&Path) + Send + Sync>;
@@ -72,6 +72,7 @@ impl Lab {
         // The files of a test were written a moment ago.
         let pace = Pace {
             settle_time: Duration::ZERO,
+            model_wait: Duration::ZERO,
             ..Pace::default()
         };
         let index = dir.path().join("index");
@@ -80,6 +81,34 @@ impl Lab {
             knowledge: Arc::new(knowledge),
             watched,
             dir,
+        }
+    }
+
+    /// The same index opened again, as by the next start of the program.
+    pub(crate) fn reopened(self) -> Self {
+        let Self {
+            knowledge,
+            watched,
+            dir,
+        } = self;
+        let (limits, pace) = (knowledge.limits.clone(), knowledge.pace.clone());
+        drop(knowledge);
+        let files = Arc::new(Shared(watched.clone()));
+        let index = dir.path().join("index");
+        let knowledge = Knowledge::open_with(&index, files, limits, pace).unwrap();
+        Self {
+            knowledge: Arc::new(knowledge),
+            watched,
+            dir,
+        }
+    }
+
+    pub(crate) fn with_meaning(self, embedder: LocalEmbedder) -> Self {
+        let lab = self.reopened();
+        let knowledge = Arc::into_inner(lab.knowledge).unwrap();
+        Self {
+            knowledge: Arc::new(knowledge.with_meaning(embedder)),
+            ..lab
         }
     }
 
@@ -122,7 +151,7 @@ impl Lab {
         report.files - report.known
     }
 
-    fn count(&self, sql: &str) -> i64 {
+    pub(crate) fn count(&self, sql: &str) -> i64 {
         self.knowledge
             .writer()
             .query_row(sql, [], |row| row.get(0))
@@ -794,6 +823,8 @@ fn no_everyday_step_scans_a_whole_table() {
         "SELECT id FROM file WHERE source_id = 1 AND state = 'gone'",
         "SELECT id FROM file WHERE source_id = 1 AND path = 'a'",
         "SELECT id FROM content WHERE due = 1 LIMIT 200",
+        "SELECT id FROM meaning WHERE passage_id = 1",
+        "SELECT source_id, state FROM file WHERE content_id IS NOT NULL",
         "SELECT count(*), sum(size) FROM file WHERE source_id = 1 GROUP BY state, kind",
     ] {
         let plan: Vec<String> = db
