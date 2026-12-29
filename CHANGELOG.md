@@ -18,6 +18,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `crates/py_bridge` offers what OmniAccelerANT's assistant is made of: a server as the source of an answer, the agent
   loop with the caller's own tools, and the model list with its checked download. OrchestrANT's window uses all three.
 - A failed model download carries its kind, so an app words it without reading the text.
+- GenAI is also found as the chain's wheel in the Python environment that loads OxidANT, after every other place. A wheel
+  from PyPI is refused there as anywhere.
 
 ### Changed (2026-12-29, two modules on their way to the bridge)
 

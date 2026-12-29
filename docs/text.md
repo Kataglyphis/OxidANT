@@ -13,7 +13,8 @@ The CLI and the flutter_rust_bridge surface use it; OmniAccelerANT's AI Playgrou
   ONNX Runtime GenAI, on Linux and Windows. It loads `libonnxruntime-genai.so` or
   `onnxruntime-genai.dll` at run time, so nothing links it. The library is looked for beside the
   executable, then beside the library this code runs from, then under `ONNX_GENAI_ROOT` (`bin`,
-  then `lib`), then at the Linux image's `/usr/local/lib/onnxruntime-genai/lib`. The second place
+  then `lib`), then at the Linux image's `/usr/local/lib/onnxruntime-genai/lib`, and last in the chain's
+  `onnxruntime_genai` wheel of the same Python environment. The second place
   serves a host such as Python: the interpreter's directory has no GenAI, but the package that
   loads OxidANT's code ships one beside its library (`genai::module_dir`, through the hub's
   `loaded_module.rs`). There is no bare-name fallback, which would take whatever copy the loader

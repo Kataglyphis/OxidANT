@@ -220,8 +220,8 @@ pub fn take_genai_failure() -> Option<String> {
     GENAI_FAILURE.with_borrow_mut(Option::take)
 }
 
-/// Where the library is looked for: beside the executable, beside the library that holds this code, then the chain
-/// install; no bare name, which finds any copy.
+/// Where the library is looked for: beside the executable, beside the library that holds this code, the chain install,
+/// then the chain's Python wheel; no bare name, which finds any copy.
 pub fn library_candidates(
     exe_dir: Option<&Path>,
     module_dir: Option<&Path>,
@@ -243,6 +243,10 @@ pub fn library_candidates(
     }
     #[cfg(not(windows))]
     candidates.push(Path::new(IMAGE_CHAIN_DIR).join(LIBRARY));
+    // Python has the chain's wheel as a package beside this code's; last, since a pip copy there would end the search.
+    if let Some(site) = module_dir.and_then(Path::parent) {
+        candidates.push(site.join("onnxruntime_genai").join(LIBRARY));
+    }
     candidates
 }
 
@@ -1380,6 +1384,8 @@ mod tests {
         let candidates = library_candidates(Some(exe), Some(module), Some(Path::new("/genai")));
         assert_eq!(candidates[..2], [exe.join(LIBRARY), module.join(LIBRARY)]);
         assert_eq!(candidates[2], Path::new("/genai").join("bin").join(LIBRARY));
+        let wheel = Path::new("/site/onnxruntime_genai").join(LIBRARY);
+        assert_eq!(candidates.last(), Some(&wheel));
         let same = library_candidates(Some(exe), Some(exe), None);
         assert_eq!(same.iter().filter(|c| **c == exe.join(LIBRARY)).count(), 1);
     }
