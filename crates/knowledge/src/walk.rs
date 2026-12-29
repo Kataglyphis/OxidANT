@@ -136,6 +136,17 @@ impl Queue {
     }
 }
 
+/// A lister that falls over ends the walk: the others would wait for ever for the folders it may find.
+struct EndsWalk<'a>(&'a Queue);
+
+impl Drop for EndsWalk<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            self.0.stop();
+        }
+    }
+}
+
 fn join(folder: &str, name: &str) -> String {
     if folder.is_empty() {
         name.to_string()
@@ -182,6 +193,7 @@ fn list(files: &dyn Files, source: &Source, folder: &str) -> io::Result<(Folder,
 }
 
 fn list_all(files: &dyn Files, source: &Source, queue: &Queue, out: &SyncSender<Listing>) {
+    let _fallen = EndsWalk(queue);
     while let Some(folder) = queue.next() {
         let (result, below) = match list(files, source, &folder) {
             Ok((found, below)) => (Ok(found), below),

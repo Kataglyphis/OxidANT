@@ -5,6 +5,7 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -709,6 +710,23 @@ fn a_walk_stops_when_its_source_changes() {
     let stopped = lab.knowledge.look(id, Missing::Ask, &Control::default());
     assert_eq!(stopped, Err(KnowledgeError::SourceChanged));
     assert_eq!(lab.look(id).files, 1);
+}
+
+#[test]
+fn a_walk_whose_lister_falls_over_ends() {
+    let lab = Lab::new();
+    lab.write("a/a.txt", "Strom");
+    let id = lab.add();
+    let hook: Hook = Box::new(|folder| assert!(!folder.ends_with("a"), "on purpose"));
+    assert!(lab.watched.on_list.set(hook).is_ok());
+    let (knowledge, (ended, end)) = (lab.knowledge.clone(), channel());
+    let walk = std::thread::spawn(move || {
+        let _ended = ended;
+        knowledge.look(id, Missing::Ask, &Control::default())
+    });
+    let end: Result<(), _> = end.recv_timeout(Duration::from_secs(60));
+    assert_eq!(end, Err(RecvTimeoutError::Disconnected));
+    assert!(walk.join().is_err());
 }
 
 #[test]
