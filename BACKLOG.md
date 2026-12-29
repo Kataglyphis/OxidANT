@@ -43,11 +43,13 @@ its open work is here.
 
 ## P1 — high value
 
-- [ ] **DirectX sees 22 of the 73 renderer test programs on Windows x64** (M, ★★). The others left WARP for lavapipe on 2026-12-29
+- [ ] **DirectX sees 21 of the 73 renderer test programs on Windows x64** (M, ★★). The others left WARP for lavapipe on 2026-12-29
       (`docs/ci.md`): with several devices at once WARP crashed, and it finished no test of `glass_shadows` in seven minutes. `deferred`
       and `headless` are too slow there too, at half a minute a test. The GPU candidates check DirectX on real cards, but only before
-      a release. Next: find what makes a renderer's start slow on WARP, likely FXC compiling every pipeline for each test. Done when
-      `deferred` and `headless` run on WARP within five minutes each.
+      a release. wgpu compiles with Microsoft's old FXC where it finds no `dxcompiler.dll`, the newer DXC. On one PC, on WARP, the
+      clouds' reload test took 43 s with DXC and was not done after 400 s with FXC. Next: run the WARP half with the Windows SDK's DXC, and decide whether the
+      Windows packages carry it, as a computer without Vulkan starts through FXC. Done when `deferred` and `headless` run on WARP
+      within five minutes each.
 - [ ] **The larger detector is not timed where it would run** (S, ★★). DEIM-D-FINE-M is measured on one thread of an
       arm64 CPU (`docs/running.md`), not with 2, 4 or 6 threads, nor on a Raspberry Pi 5 or a graphics card, and 50 photos are few. Next: time it on the Pi and
       on the RX 9070 XT, and look at a day of its visits beside N's. Done when `docs/running.md` says where M keeps

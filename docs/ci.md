@@ -130,7 +130,9 @@ reproduce a lane, run it by hand in a local container of the image; no local dri
   The renderer's programs run on two software drivers. `Invoke-HostTests.ps1` lists those for DirectX, on
   Microsoft's WARP. Every other one, and so each new one, runs on Mesa's lavapipe through Vulkan. A listed program
   draws, traces no rays and ends on WARP within minutes. `glass_shadows` is not one: no test of it ended there in seven
-  minutes. On lavapipe all five took four.
+  minutes. On lavapipe all five took four. Each test with `reload` in its name leaves WARP too. A shader reload compiles
+  every pipeline again, through Microsoft's old compiler FXC, as wgpu found no `dxcompiler.dll`. With its two reload
+  tests `clouds` took 53 minutes there. Without them it took under four on a faster PC with four cores.
   WARP faults when several devices work at once, so its tests run one at a time. The open reports are for
   [`d3d10warp.dll`](https://github.com/gfx-rs/wgpu/issues/11159) and
   [`dxilconv.dll`](https://github.com/microsoft/DirectXShaderCompiler/issues/8819). If a program still crashes there,

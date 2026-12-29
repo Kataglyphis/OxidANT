@@ -29,7 +29,7 @@ if ($ContainerRoot -and ($ContainerRoot.TrimEnd('\') -ne $repoRoot.TrimEnd('\'))
 # DirectX through WARP: the programs that draw, trace no rays and end there within minutes (docs/ci.md). Every other one runs on lavapipe.
 $onWarp = @(
   'clouds', 'depth_ties', 'forward_ambient', 'fxaa', 'gpu_timing', 'ibl', 'indirect_draws', 'lod_pipeline', 'mirrored', 'obj_glb', 'occlusion'
-  'post_reload', 'punctual_shadows', 'render_scale', 'samplers', 'scene_controls', 'shadow_controls', 'skinned_bounds', 'specular_aa'
+  'punctual_shadows', 'render_scale', 'samplers', 'scene_controls', 'shadow_controls', 'skinned_bounds', 'specular_aa'
   'texture_limits', 'texture_streaming', 'tonemappers'
 )
 $entries = @(Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json)
@@ -39,8 +39,14 @@ $warp = @($entries | Where-Object { (& $programOf $_) -in $onWarp })
 $lavapipe = @($entries | Where-Object { (& $programOf $_) -notin $onWarp })
 $missing = @($onWarp | Where-Object { $_ -notin @($warp | ForEach-Object { & $programOf $_ }) })
 if ($missing) { throw "Listed for WARP, but not built: $($missing -join ', '). Take them off the list in Invoke-HostTests.ps1." }
-# One at a time: WARP and its shader converter fault when several devices work at once.
-foreach ($entry in $warp) { $entry.args = @($entry.args) + '--test-threads=1' }
+# A shader reload compiles every pipeline again, minutes at a time through FXC, so lavapipe takes each test named after one.
+foreach ($entry in $warp) {
+  $reload = $entry.PSObject.Copy()
+  $reload.args = @($entry.args) + 'reload'
+  $lavapipe += $reload
+  # One at a time: WARP and its shader converter fault when several devices work at once.
+  $entry.args = @($entry.args) + '--test-threads=1', '--skip', 'reload'
+}
 
 # The arm64 lane's runner too, so both Windows lanes count passes, failures and self-skips the same way.
 $hubScripts = Join-Path $repoRoot 'third_party\ANTfrastructure\windows\scripts'

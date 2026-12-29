@@ -47,8 +47,8 @@ jobs:
       upgrade-released-msi: true
       artifact-name: kataglyphis_cli-windows-x64
       artifact-dir: dist/windows-x64
-      # Green runs take three to three and a half hours; five still stops a hung step before the six-hour default.
-      timeout-minutes: 300
+      # Just under GitHub's six hours: on a slow runner the container half alone took two and a half (2026-12-29).
+      timeout-minutes: 345
     secrets:
       GHCR_PAT: ${{ secrets.GHCR_PAT }}
 

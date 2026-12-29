@@ -16,8 +16,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 ### Fixed (2026-12-29, the renderer tests crashed on Windows x64)
 
 - The nightly lane lost a renderer test program on Microsoft's software renderer WARP in four of eight nights. The lane now
-  runs 22 programs there, one test at a time, for DirectX. The others, all that trace rays among them, run on Mesa's
-  lavapipe, as on arm64 ([why](docs/ci.md)).
+  runs 21 programs there, one test at a time, for DirectX. The others, all that trace rays among them, and every test
+  that reloads a shader run on Mesa's lavapipe, as on arm64 ([why](docs/ci.md)).
 
 ### Fixed (2026-12-29, two path tracer tests on a slow run)
 

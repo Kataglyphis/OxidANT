@@ -36,15 +36,19 @@ Describe 'The renderer tests of the Windows x64 host' {
   BeforeEach { $env:FAIL_ON = ''; $env:WGPU_BACKEND = 'untouched'; $script:pathBefore = $env:PATH }
   AfterEach { Remove-Item -LiteralPath env:FAIL_ON, env:WGPU_BACKEND -ErrorAction SilentlyContinue }
 
-  It 'runs the listed programs on WARP one test at a time and every other one on lavapipe' {
+  It 'runs the listed programs on WARP one test at a time, without the reload tests, and every other one on lavapipe' {
     $root = New-HostTestFixture -Program ($script:onWarp + 'glass_shadows', 'a_program_nobody_listed')
     Invoke-Fixture $root
     $warp = Get-Call $root 'dx12'
     @($warp.entries).Count | Should -Be $script:onWarp.Count
-    foreach ($entry in $warp.entries) { $entry.args -join ' ' | Should -Be '--nocapture --test-threads=1' }
+    foreach ($entry in $warp.entries) { $entry.args -join ' ' | Should -Be '--nocapture --test-threads=1 --skip reload' }
     $lavapipe = Get-Call $root 'vulkan'
-    @($lavapipe.entries.exe) -join ' ' | Should -Be '..\debug\glass_shadows-0123456789abcdef.exe ..\debug\a_program_nobody_listed-0123456789abcdef.exe'
-    foreach ($entry in $lavapipe.entries) { $entry.args -join ' ' | Should -Be '--nocapture' }
+    $whole, $reload = $lavapipe.entries.Where({ $_.args -notcontains 'reload' }, 'Split')
+    @($whole.exe) -join ' ' | Should -Be '..\debug\glass_shadows-0123456789abcdef.exe ..\debug\a_program_nobody_listed-0123456789abcdef.exe'
+    foreach ($entry in $whole) { $entry.args -join ' ' | Should -Be '--nocapture' }
+    # What WARP skips runs here, so no reload test is lost between the two.
+    @($reload.exe) -join ' ' | Should -Be (@($warp.entries.exe) -join ' ')
+    foreach ($entry in $reload) { $entry.args -join ' ' | Should -Be '--nocapture reload' }
     $lavapipe.path | Should -BeLike 'lavapipe-loader*'
     ($warp.verdict -and $lavapipe.verdict) | Should -Be $true
   }
