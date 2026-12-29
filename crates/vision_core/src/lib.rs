@@ -1,4 +1,5 @@
-//! The detector's shared CPU half without ORT, tract or environment reads: frames to the NCHW tensor, rows to detections.
+//! The detector's shared CPU half without ORT, tract or environment reads: frames to the NCHW tensor, rows to detections,
+//! one box per object.
 
 // The owner's hard gate on function size; clippy.toml holds the limit.
 #![warn(clippy::too_many_lines)]
@@ -16,10 +17,12 @@
 )]
 
 pub mod detection;
+pub mod overlap;
 pub mod postprocess;
 pub mod preprocess;
 
 pub use detection::Detection;
+pub use overlap::without_extra_boxes;
 pub use postprocess::{parse_yolo_like_detections, DecodeError};
 pub use preprocess::{
     preprocess_frame_into, Frame, ImageMapping, PixelFormat, PreprocessError, ResizeMode,
