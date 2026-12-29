@@ -36,5 +36,9 @@ pub mod picture;
 #[cfg(any(target_os = "linux", target_os = "android", target_os = "windows"))]
 pub mod text;
 
+#[cfg(test)]
+#[path = "../../inference/tests/common/mod.rs"]
+mod two_cats;
+
 /// OxidANT's version, which OrchestrANT's self-test reports beside its own.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

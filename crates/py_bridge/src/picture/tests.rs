@@ -1,7 +1,5 @@
 use super::*;
-
-#[path = "../../../inference/tests/common/mod.rs"]
-mod common;
+use crate::two_cats as common;
 
 const CATS: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),

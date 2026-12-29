@@ -1,7 +1,5 @@
 use super::*;
-
-#[path = "../../../inference/tests/common/mod.rs"]
-mod common;
+use crate::two_cats as common;
 
 #[test]
 fn auto_comes_first_and_tract_last_on_every_target() {
