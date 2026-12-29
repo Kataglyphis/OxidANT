@@ -1,8 +1,6 @@
 #requires -Version 5.1
-# Runs one `knowledge` command in the session of the person who is signed in, which alone sees their network drives; an SSH session may start it and leave.
-# It lies beside knowledge.exe on a PC without this repository, so it imports nothing. Rules and examples: docs/knowledge.md.
-# Without PositionalBinding off, the first word would become -Program.
-[CmdletBinding(PositionalBinding = $false)]
+# Only the session of the person who is signed in sees their network drives. Imports nothing: it lies beside knowledge.exe on a PC without this repository.
+[CmdletBinding(PositionalBinding = $false)] # Else the first word becomes -Program.
 param(
   # What stands after `knowledge`, as in: Start-KnowledgeTask.ps1 add '\\SERVER\Share'. An option comes in quotes: '--name'.
   [Parameter(Mandatory, ValueFromRemainingArguments)][string[]]$Command,
