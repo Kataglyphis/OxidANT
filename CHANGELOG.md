@@ -28,6 +28,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
   above 0, and every lobe with a share gets at least one sample in ten. `lobe_chance` takes a share up to 1e-6 as none.
 - Both tests failed on a Radeon RX 9070 XT and pass there now. A new reference case holds the second one on every GPU.
 
+### 2026-12-28 — The nightly coverage run gets the time it needs
+
+- tarpaulin's limit counts for a whole test program, not for one test. `sky_visibility` renders on the CPU with the path
+  tracer and passed its 300 s, so the limit is 900 s.
+
 ### 2026-12-28 — Capability-driven quality reports
 
 - The ANTfrastructure pin moves to `7e87d09b3` and the report caller selects `quality-report-mode: auto` for declared
