@@ -139,14 +139,6 @@ fn a_failed_load_closes_the_session_and_names_its_step() {
         ),
         (
             Settings {
-                provider: Provider::Qnn,
-                device_id: 1,
-                ..good
-            },
-            Status::ProviderUnavailable,
-        ),
-        (
-            Settings {
                 provider: Provider { repr: 99 },
                 ..good
             },
@@ -184,6 +176,23 @@ fn a_failed_load_closes_the_session_and_names_its_step() {
         assert_eq!(session.intra_threads(), 0);
     }
     std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_second_npu_is_refused_by_its_number() {
+    let folder = folder("npu");
+    let model = model(&folder, false);
+    let mut session = new_session();
+    for provider in [Provider::Qnn, Provider::Spacemit] {
+        let failure = session.open(&Settings {
+            provider,
+            device_id: 3,
+            ..on_the_cpu(&model)
+        });
+        assert_eq!(failure.status, Status::ProviderUnavailable, "{failure:?}");
+        // A machine without an NPU fails with the same status, so only the reason shows which rule refused it.
+        assert!(failure.reason.contains("number 3"), "{failure:?}");
+    }
 }
 
 #[test]
