@@ -42,7 +42,7 @@ if ($executables.Count -ne $expected) {
   throw "Expected $expected WebGPU renderer test executables (the lib, one per tests\*.rs, one per test example); cargo reported $($executables.Count)."
 }
 
-# The hub's Invoke-StagedTests.ps1 reads this manifest on the host, as it reads the arm64 lane's on windows-11-arm.
+# Invoke-HostTests.ps1 splits this manifest by driver on the host, and the hub's Invoke-StagedTests.ps1 runs both halves.
 $hostTestsDir = Join-Path $repoRoot 'target\host-tests'
 if (Test-Path -LiteralPath $hostTestsDir) { Remove-Item -LiteralPath $hostTestsDir -Recurse -Force }
 $null = New-Item -ItemType Directory -Force -Path $hostTestsDir
