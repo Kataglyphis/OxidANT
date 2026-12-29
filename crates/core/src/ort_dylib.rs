@@ -175,6 +175,11 @@ pub fn host_links(path: &Path) -> bool {
     LINKED.get_or_init(|| path.to_path_buf()) == path
 }
 
+/// Whether a host named the ONNX Runtime it links, so nothing was searched.
+pub fn is_host_linked() -> bool {
+    LINKED.get().is_some()
+}
+
 fn linked_or_found(linked: Option<&Path>, search: &DylibSearch) -> Result<PathBuf, String> {
     match linked {
         Some(path) => Ok(path.to_path_buf()),

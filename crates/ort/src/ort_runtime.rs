@@ -27,7 +27,13 @@ fn loaded() -> Result<&'static (PathBuf, ort::environment::Environment)> {
                 .map_err(|e| format!("failed to load {}: {e}", path.display()))?
                 .build()
                 .map_err(|e| format!("no ORT environment over {}: {e}", path.display()))?;
-            log::info!("ONNX Runtime loaded from {}", path.display());
+            // News only after a search; a host that links the library knows, and its users read the line on every start.
+            let level = if kataglyphis_core::ort_dylib::is_host_linked() {
+                log::Level::Debug
+            } else {
+                log::Level::Info
+            };
+            log::log!(level, "ONNX Runtime loaded from {}", path.display());
             Ok((path, environment))
         })
         .as_ref()
