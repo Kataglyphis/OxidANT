@@ -1,7 +1,7 @@
 //! `kataglyphis_vision_core` for the browser: the preprocess, the decode and the COCO names as wasm-bindgen exports.
 //!
-//! JS sees `Preprocessor`, `Mapping`, `decode` and `classNames`. A refusal throws an `Error` whose `name` is its kind
-//! (`BufferTooShort`, `UnknownPixelFormat`, ...) and whose `message` is the Rust error's text. The module keeps no
+//! JS sees `Preprocessor`, `Mapping`, `decode`, `decodeRows` and `classNames`. A refusal throws an `Error` whose `name` is
+//! its kind (`BufferTooShort`, `UnknownPixelFormat`, ...) and whose `message` is the Rust error's text. The module keeps no
 //! state but a preprocessor's tensor buffer, and needs neither threads nor cross-origin isolation.
 
 // The owner's hard gate on function size; clippy.toml holds the limit.
@@ -22,7 +22,8 @@
 use std::fmt;
 
 use kataglyphis_vision_core::{
-    parse_yolo_like_detections, preprocess_frame_into, Frame, ImageMapping, PixelFormat, ResizeMode,
+    parse_yolo_like_detections, preprocess_frame_into, without_extra_boxes, Detection, Frame,
+    ImageMapping, PixelFormat, ResizeMode,
 };
 use wasm_bindgen::prelude::*;
 
@@ -216,8 +217,9 @@ impl Preprocessor {
     }
 }
 
-/// The model's `[n, s]` or `[1, n, s]` rows to detections in frame pixels, in row order: six numbers each,
-/// x1, y1, x2, y2, score and class. A row under the threshold, or with a class at or past `class_count`, is none.
+/// The model's `[n, s]` or `[1, n, s]` rows to detections in frame pixels, in row order and one box per object, as the
+/// native detector gives them: six numbers each, x1, y1, x2, y2, score and class. A row under the threshold, or with a
+/// class at or past `class_count`, is none.
 #[cfg_attr(not(doc), wasm_bindgen)]
 pub fn decode(
     shape: &[u32],
@@ -227,24 +229,52 @@ pub fn decode(
     swap_xy: bool,
     class_count: u32,
 ) -> Result<Vec<f64>, Refusal> {
+    detections(shape, data, score_threshold, mapping, swap_xy, class_count)
+        .map(|found| six_numbers_each(&without_extra_boxes(found)))
+}
+
+/// `decode` before the extra boxes go: every row ModelANT's decode rules keep, for the replay of its contract.
+#[cfg_attr(not(doc), wasm_bindgen(js_name = decodeRows))]
+pub fn decode_rows(
+    shape: &[u32],
+    data: &[f32],
+    score_threshold: f32,
+    mapping: &Mapping,
+    swap_xy: bool,
+    class_count: u32,
+) -> Result<Vec<f64>, Refusal> {
+    detections(shape, data, score_threshold, mapping, swap_xy, class_count)
+        .map(|found| six_numbers_each(&found))
+}
+
+fn detections(
+    shape: &[u32],
+    data: &[f32],
+    score_threshold: f32,
+    mapping: &Mapping,
+    swap_xy: bool,
+    class_count: u32,
+) -> Result<Vec<Detection>, Refusal> {
     let shape: Vec<usize> = shape.iter().map(|&n| n as usize).collect();
-    let mapping = ImageMapping::from(*mapping);
-    let found = parse_yolo_like_detections(
+    parse_yolo_like_detections(
         &shape,
         data,
         score_threshold,
-        mapping,
+        ImageMapping::from(*mapping),
         swap_xy,
         class_count as usize,
     )
-    .map_err(|error| Refusal::of(&error))?;
-    Ok(found
+    .map_err(|error| Refusal::of(&error))
+}
+
+fn six_numbers_each(found: &[Detection]) -> Vec<f64> {
+    found
         .iter()
         .flat_map(|d| {
             let box_and_score = [d.x1, d.y1, d.x2, d.y2, d.score].map(f64::from);
             box_and_score.into_iter().chain([d.class_id as f64])
         })
-        .collect())
+        .collect()
 }
 
 /// The 80 COCO class names by class id, so a page labels boxes without the Rust core.
@@ -346,6 +376,27 @@ mod tests {
         assert_eq!(
             found,
             [20.0, 20.0, 120.0, 70.0, high, 15.0, 0.0, 0.0, 200.0, 100.0, low, 0.0]
+        );
+    }
+
+    #[test]
+    fn decode_gives_one_box_per_object_and_decode_rows_every_row() {
+        let mapping = Mapping::new(900, 967, 1.0, 1.0, 0.0, 0.0);
+        let rows = [
+            0.0, 495.0, 822.0, 959.0, 0.93, 15.0, 376.0, 502.0, 819.0, 958.0, 0.33, 15.0, 64.0,
+            75.0, 547.0, 761.0, 0.52, 15.0,
+        ];
+        let left_edges = |found: Result<Vec<f64>, Refusal>| {
+            let found = found.unwrap();
+            found.chunks(6).map(|d| d[0]).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            left_edges(decode(&[1, 3, 6], &rows, 0.25, &mapping, false, 80)),
+            [0.0, 64.0]
+        );
+        assert_eq!(
+            left_edges(decode_rows(&[1, 3, 6], &rows, 0.25, &mapping, false, 80)),
+            [0.0, 376.0, 64.0]
         );
     }
 

@@ -10,13 +10,13 @@ use kataglyphis_inference::person_detection::PersonDetector;
 
 /// COCO's usual overlap for "the same object".
 const OVERLAP: f32 = 0.5;
-/// DEIM-D-FINE-N found 30 of 47 cats with 16 false boxes on both backends (2026-12-26); the slack is CPU rounding.
+/// DEIM-D-FINE-N found 30 of 47 cats with 12 false boxes on both backends (2026-12-29); the slack is CPU rounding.
 const DEFAULT: Budget = Budget {
     score: 0.25,
     least_found: 29,
-    most_false: 17,
+    most_false: 13,
 };
-/// DEIM-D-FINE-M at its recommended score found 35 with 5 false boxes (2026-12-26), with the same slack.
+/// DEIM-D-FINE-M at its recommended score found 35 with 5 false boxes (2026-12-29), with the same slack.
 const LARGER: Budget = Budget {
     score: 0.5,
     least_found: 34,

@@ -13,11 +13,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
-### Fixed (2026-12-29, the renderer tests crashed on Windows x64)
+### Fixed (2026-12-29, one box per animal)
 
-- The nightly lane lost a renderer test program on Microsoft's software renderer WARP in four of eight nights. The lane now
-  runs 21 programs there, one test at a time, for DirectX. The others, all that trace rays among them, and every test
-  that reloads a shader run on Mesa's lavapipe, as on arm64 ([why](docs/ci.md)).
+- **The detector drew several boxes round one animal.** A box now goes when it overlaps a better box of its class by more
+  than half ([how it was chosen](docs/running.md#one-box-per-object)). OmniAccelerANT's example picture gets 2 boxes for its
+  two cats, not 5. On the 50 labelled photos DEIM-D-FINE-N still finds 30 cats, with 12 false boxes instead of 16.
+- `infer_rgba` does it for the app, the CLI, the GUI and the Python bridge, `decode` for the browser. The decode itself keeps
+  every row, as ModelANT's contract asks. The browser module has it as `decodeRows`, which the contract check replays.
+- ObservANT does it after its own box rules, on the rows of the new `infer_every_box`. A false box over nearly the whole
+  picture or on a spot marked "not a cat" is dropped first, so it takes no cat's box with it.
 
 ### Added (2026-12-29, the assistant for OrchestrANT)
 
@@ -31,6 +35,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - The detection history moved from the app crate to `kataglyphis_core::detection_history`, and the agent's tool
   definitions to `kataglyphis_text::app_tools`. The app crate uses both from there; what it does is the same.
+
+### Fixed (2026-12-29, the renderer tests crashed on Windows x64)
+
+- The nightly lane lost a renderer test program on Microsoft's software renderer WARP in four of eight nights. The lane now
+  runs 21 programs there, one test at a time, for DirectX. The others, all that trace rays among them, and every test
+  that reloads a shader run on Mesa's lavapipe, as on arm64 ([why](docs/ci.md)).
 
 ### Fixed (2026-12-29, two path tracer tests on a slow run)
 
