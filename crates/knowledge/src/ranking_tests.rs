@@ -1,5 +1,8 @@
 //! What each setting of a ranking does to the places of a search over real folders.
 
+use std::fs::File;
+use std::time::{Duration, UNIX_EPOCH};
+
 use crate::meaning_tests::Model;
 use crate::tests::Lab;
 use crate::{Control, NewSource};
@@ -17,7 +20,13 @@ fn places(lab: &Lab, ranking: &str, question: &str) -> Vec<String> {
 
 fn read(files: &[(&str, &str)], apart: &[&str]) -> Lab {
     let lab = Lab::new();
-    files.iter().for_each(|(path, text)| lab.write(path, text));
+    // Of two names that fit equally well the newer file comes first, and files written at once may share their time.
+    for (second, (path, text)) in (0..).zip(files) {
+        lab.write(path, text);
+        let file = File::options().write(true).open(lab.tree().join(path));
+        let date = UNIX_EPOCH + Duration::from_secs(second);
+        file.unwrap().set_modified(date).unwrap();
+    }
     let source = NewSource {
         apart: apart.iter().map(ToString::to_string).collect(),
         ..lab.source()
