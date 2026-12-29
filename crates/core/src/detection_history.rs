@@ -1,10 +1,11 @@
-//! What the webcam saw: per-class counts in one-second buckets for an hour, and the latest boxes with their time.
+//! What the camera saw: per-class counts in one-second buckets for an hour, and the latest boxes with their time. The
+//! app's webcam and OrchestrANT's monitor (`crates/py_bridge`) keep one each for their agent.
 
 use std::collections::VecDeque;
 use std::sync::{Mutex, MutexGuard};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use crate::Detection;
+use crate::detection::Detection;
 
 /// The counts' resolution: a window takes every bucket it overlaps.
 const BUCKET: Duration = Duration::from_secs(1);
@@ -15,7 +16,7 @@ const MAX_BUCKETS: usize = 3600;
 const MAX_RECENT: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ClassCount {
+pub struct ClassCount {
     pub class_id: i64,
     /// Detections of the class summed over every frame in the window.
     pub detections: u64,
@@ -25,13 +26,13 @@ pub(crate) struct ClassCount {
 
 /// The engine that inferred a frame: `ort` or `tract`, and its execution provider.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct RanOn {
+pub struct RanOn {
     pub backend: &'static str,
     pub execution_provider: &'static str,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct TimedDetection {
+pub struct TimedDetection {
     pub detection: Detection,
     pub unix_ms: u64,
     pub frame_sequence: u64,
@@ -39,7 +40,7 @@ pub(crate) struct TimedDetection {
 }
 
 #[derive(Debug, Default, PartialEq)]
-pub(crate) struct Summary {
+pub struct Summary {
     pub window: Duration,
     /// Inferred frames in the window, those without a detection too.
     pub frames: u64,
@@ -66,8 +67,17 @@ struct Log {
 
 /// One writer, the inference worker, and any number of readers; the frame path to the texture never touches it.
 #[derive(Default)]
-pub(crate) struct DetectionLog {
+pub struct DetectionLog {
     log: Mutex<Log>,
+}
+
+/// Milliseconds since the Unix epoch.
+pub fn unix_ms_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
 }
 
 /// Each class once with its count in this frame, by class id.
@@ -114,17 +124,17 @@ impl DetectionLog {
     }
 
     /// Records one inferred frame now.
-    pub(crate) fn record(&self, frame_sequence: u64, ran_on: RanOn, detections: &[Detection]) {
+    pub fn record(&self, frame_sequence: u64, ran_on: RanOn, detections: &[Detection]) {
         self.record_at(
             Instant::now(),
-            crate::utils::unix_ms_now(),
+            unix_ms_now(),
             frame_sequence,
             ran_on,
             detections,
         );
     }
 
-    pub(crate) fn record_at(
+    pub fn record_at(
         &self,
         at: Instant,
         unix_ms: u64,
@@ -172,18 +182,18 @@ impl DetectionLog {
     }
 
     /// Forgets every frame and box; the agent's `clear_detection_history`, once the user approved it.
-    pub(crate) fn clear(&self) {
+    pub fn clear(&self) {
         let mut log = self.locked();
         log.buckets.clear();
         log.recent.clear();
     }
 
     /// The window ending now, with at most `max_recent` of its latest boxes.
-    pub(crate) fn summary(&self, window: Duration, max_recent: usize) -> Summary {
+    pub fn summary(&self, window: Duration, max_recent: usize) -> Summary {
         self.summary_at(Instant::now(), window, max_recent)
     }
 
-    pub(crate) fn summary_at(&self, now: Instant, window: Duration, max_recent: usize) -> Summary {
+    pub fn summary_at(&self, now: Instant, window: Duration, max_recent: usize) -> Summary {
         let window = window.min(MAX_WINDOW);
         let log = self.locked();
         // `None` early after boot: the window then reaches back past every kept entry.

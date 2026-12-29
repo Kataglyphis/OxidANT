@@ -13,6 +13,19 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-29, the assistant for OrchestrANT)
+
+- `crates/py_bridge` offers what OmniAccelerANT's assistant is made of: a server as the source of an answer, the agent
+  loop with the caller's own tools, and the model list with its checked download. OrchestrANT's window uses all three.
+- A failed model download carries its kind, so an app words it without reading the text.
+- GenAI is also found as the chain's wheel in the Python environment that loads OxidANT, after every other place. A wheel
+  from PyPI is refused there as anywhere.
+
+### Changed (2026-12-29, two modules on their way to the bridge)
+
+- The detection history moved from the app crate to `kataglyphis_core::detection_history`, and the agent's tool
+  definitions to `kataglyphis_text::app_tools`. The app crate uses both from there; what it does is the same.
+
 ### Fixed (2026-12-29, two path tracer tests on a slow run)
 
 - The test that a mode switch keeps the path tracer's mean waits for the sky visibility's bake first. The bake restarts the

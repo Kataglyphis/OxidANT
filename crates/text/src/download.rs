@@ -70,6 +70,22 @@ pub enum DownloadError {
     Cancelled,
 }
 
+impl DownloadError {
+    /// The kind's name, snake case as `TextError::kind`; a host words each.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Lock(_) => "lock",
+            Self::Unreachable(_) => "unreachable",
+            Self::HttpStatus(..) => "http_status",
+            Self::Truncated(_) => "truncated",
+            Self::HashMismatch { .. } => "hash_mismatch",
+            Self::Archive(_) => "archive",
+            Self::Storage(_) => "storage",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
 impl fmt::Display for DownloadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

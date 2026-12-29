@@ -6,6 +6,7 @@
 pub mod coco;
 pub mod config;
 pub mod detection;
+pub mod detection_history;
 pub mod logging;
 pub mod ort_dylib;
 pub mod provenance;

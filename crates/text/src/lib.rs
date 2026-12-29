@@ -18,6 +18,7 @@ pub mod genai;
 pub mod reply;
 // The hub's exact copy (`loaded-module-rust`), which finds the library this code runs from.
 pub mod agent;
+pub mod app_tools;
 #[cfg(any(target_os = "linux", target_os = "android", target_os = "windows"))]
 mod loaded_module;
 pub mod tools;
