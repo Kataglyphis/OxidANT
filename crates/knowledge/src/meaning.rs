@@ -368,18 +368,15 @@ impl Knowledge {
         }
     }
 
-    /// The question's own point; none without a model, or before the first passage has one.
+    /// The question's own point.
     pub(crate) fn point_of(
         &self,
+        embedder: &LocalEmbedder,
         question: &str,
         before: Option<&str>,
-    ) -> Result<Option<Asked>, KnowledgeError> {
-        let Some(embedder) = &self.embedder else {
-            return Ok(None);
-        };
-        let Some((model, numbers)) = stored(&self.reader()?)? else {
-            return Ok(None);
-        };
+    ) -> Result<Asked, KnowledgeError> {
+        let stored = stored(&self.reader()?)?;
+        let (model, numbers) = stored.ok_or(KnowledgeError::NothingUnderstood)?;
         model.must_be(&embedder.model()?)?;
         let short = |text: &str| text.chars().take(QUESTION_CHARS).collect::<String>();
         let mut asked = model.question_prefix.clone();
@@ -392,10 +389,10 @@ impl Knowledge {
         let Some(point) = point.filter(|point| point.len() == numbers) else {
             return Err(KnowledgeError::MeaningChanged(model.name));
         };
-        Ok(Some(Asked {
+        Ok(Asked {
             point,
             near_enough: model.near_enough,
-        }))
+        })
     }
 
     /// Does `work` for each part at the same time, each with a view of the index of its own.

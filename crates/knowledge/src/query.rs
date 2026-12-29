@@ -47,14 +47,14 @@ pub struct Place {
     pub file: FileRef,
     /// Empty where the format has no pages.
     pub page: Option<u32>,
-    /// The part of the page around the question's words, else the stretch that says something like it.
+    /// The part of the page around the question's words; of a page that only its meaning found the nearest stretch.
     pub excerpt: String,
     /// Other files with the same content.
     pub also: u32,
     /// The whole piece the excerpt was cut from.
     pub(crate) text: String,
-    /// The byte its stretch nearest to the question begins at; 0 when only words found it.
-    pub(crate) near: usize,
+    /// As in [`Hit`].
+    pub(crate) near: Option<usize>,
 }
 
 /// What a question found, the best first.
@@ -76,14 +76,18 @@ pub(crate) struct Hit {
     pub(crate) content: i64,
     pub(crate) page: Option<u32>,
     pub(crate) text: String,
-    pub(crate) near: usize,
+    /// The byte its stretch nearest to the question begins at, when only its meaning found it.
+    pub(crate) near: Option<usize>,
     /// The file whose name fits; else the newest one with this content is shown.
     pub(crate) file: Option<FileRef>,
 }
 
-/// The part of `text` with most of the question's words, about `chars` letters long and cut between words. Without one
-/// of the words it is the part from byte `near` on.
-pub fn excerpt(text: &str, terms: &[Term], near: usize, chars: usize) -> String {
+/// The part of `text` from byte `near` on, else the one with most of the question's words, about `chars` letters long and
+/// cut between words. In a large index most pages hold one of the words somewhere, far from what is near.
+pub fn excerpt(text: &str, terms: &[Term], near: Option<usize>, chars: usize) -> String {
+    if let Some(near) = near {
+        return cut(text, near, chars);
+    }
     let words = tokens(text);
     let hits: Vec<(usize, usize)> = (0..words.len())
         .flat_map(|at| {
@@ -96,7 +100,7 @@ pub fn excerpt(text: &str, terms: &[Term], near: usize, chars: usize) -> String 
         })
         .collect();
     if hits.is_empty() {
-        return cut(text, near, chars);
+        return cut(text, 0, chars);
     }
     // Bytes stand in for letters here; German text has few letters of two bytes.
     let (mut best, mut most) = ((0, 0), (0, 0));
@@ -229,7 +233,7 @@ fn hit_from(row: &Row<'_>) -> rusqlite::Result<Hit> {
         content: row.get(1)?,
         page: row.get(2)?,
         text: row.get(3)?,
-        near: 0,
+        near: None,
         file: None,
     })
 }
@@ -244,7 +248,7 @@ fn near_hits(db: &Connection, shelf: Shelf, near: &[Near]) -> Result<Vec<Hit>, K
         // The points come from younger views of the index than `db`, so a passage may be missing here.
         let hit = row.query_row([near.passage], hit_from).optional()?;
         Ok(hit.map(|hit| Hit {
-            near: near.start,
+            near: Some(near.start),
             ..hit
         }))
     });
@@ -429,7 +433,8 @@ impl Search<'_> {
                 continue;
             };
             let excerpt = excerpt(&hit.text, &self.found.terms, hit.near, EXCERPT_CHARS);
-            if reads_like_orders(&excerpt) || reads_like_orders(&file.path) {
+            // The whole text: a shorter excerpt for a small model may come from another part of it.
+            if reads_like_orders(&hit.text) || reads_like_orders(&file.path) {
                 if !self.found.withheld.contains(&file) {
                     self.found.withheld.push(file);
                 }
@@ -497,7 +502,11 @@ impl Knowledge {
     /// The passages and files that fit a question. `before` is the last question, for one that only goes on.
     pub fn find(&self, question: &str, before: Option<&str>) -> Result<Found, KnowledgeError> {
         // Before the transaction: a model may take a second, and a long view keeps the side file from being emptied.
-        let (point, words_only) = match self.point_of(question, before) {
+        let point = self.embedder.as_ref().map(|embedder| {
+            let embedder = embedder.within(self.pace.question_wait);
+            self.point_of(&embedder, question, before)
+        });
+        let (point, words_only) = match point.transpose() {
             Ok(point) => (point, None),
             // Words still find most files, so a model that is off costs hits, not the answer.
             Err(e) => (None, Some(e.to_string())),
@@ -574,7 +583,7 @@ mod tests {
     fn an_excerpt_shows_the_words_that_were_asked_for() {
         let filler = "Lorem ipsum dolor sit amet. ".repeat(60);
         let text = format!("Vertrag ganz vorn. {filler}Der Vertrag endet am 31.12.2027. {filler}");
-        let part = excerpt(&text, &terms("Wann endet der Vertrag?", None), 0, 300);
+        let part = excerpt(&text, &terms("Wann endet der Vertrag?", None), None, 300);
         assert!(part.contains("Vertrag endet am 31.12.2027"), "{part}");
         assert!(part.starts_with('…') && part.ends_with('…'), "{part}");
         assert!(part.chars().count() <= 304, "{}", part.chars().count());
@@ -584,7 +593,7 @@ mod tests {
     fn an_excerpt_at_an_end_is_as_long_as_one_in_the_middle() {
         let filler = "wort ".repeat(400);
         for text in [format!("Vertrag {filler}"), format!("{filler} Vertrag")] {
-            let part = excerpt(&text, &terms("Vertrag", None), 0, 500);
+            let part = excerpt(&text, &terms("Vertrag", None), None, 500);
             assert!(part.contains("Vertrag"), "{part}");
             assert!(
                 (480..=504).contains(&part.chars().count()),
@@ -592,7 +601,10 @@ mod tests {
                 part.chars().count()
             );
         }
-        assert_eq!(excerpt("Kurz.", &terms("Vertrag", None), 0, 500), "Kurz.");
+        assert_eq!(
+            excerpt("Kurz.", &terms("Vertrag", None), None, 500),
+            "Kurz."
+        );
     }
 
     #[test]
@@ -600,7 +612,7 @@ mod tests {
         let text = "ä€𝄞".repeat(900);
         for chars in [1, 7, 100, 999] {
             assert!(
-                excerpt(&text, &terms("nichts", None), 0, chars)
+                excerpt(&text, &terms("nichts", None), None, chars)
                     .chars()
                     .count()
                     <= chars + 4
@@ -609,19 +621,17 @@ mod tests {
     }
 
     #[test]
-    fn a_page_without_the_words_is_shown_from_its_near_stretch_on() {
+    fn a_near_page_is_shown_from_its_near_stretch_on() {
         let filler = "Lorem ipsum dolor sit amet. ".repeat(40);
         let text = format!("{filler}Der Vertrag endet am 31.12.2027. {filler}");
-        let part = excerpt(&text, &terms("Kündigung", None), filler.len(), 300);
+        let part = excerpt(&text, &terms("Lorem", None), Some(filler.len()), 300);
         assert!(
             part.starts_with("… Der Vertrag endet am 31.12.2027."),
             "{part}"
         );
         // A cut at the end of the page shows as much as any other.
-        let part = excerpt(&text, &terms("Kündigung", None), text.len() - 9, 300);
+        let part = excerpt(&text, &terms("Lorem", None), Some(text.len() - 9), 300);
         assert!(part.chars().count() > 280, "{part}");
-        let part = excerpt(&text, &terms("Vertrag", None), 0, 300);
-        assert!(part.contains("31.12.2027"), "the words come first: {part}");
     }
 
     #[test]

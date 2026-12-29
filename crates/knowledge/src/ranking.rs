@@ -130,7 +130,8 @@ impl Ranking {
         weight / (self.damping + rank as f64)
     }
 
-    /// Several rankings of one shelf's passages as one, each with its weight.
+    /// Several rankings of one shelf's passages as one, each with its weight. A passage in two of them is shown as the
+    /// first one has it, so what the words found is shown around them.
     pub(crate) fn fuse<const LISTS: usize>(&self, lists: [(f64, Vec<Hit>); LISTS]) -> Vec<Hit> {
         let mut fused: Vec<(f64, Hit)> = Vec::new();
         let mut known: HashMap<i64, usize> = HashMap::new();
@@ -141,7 +142,6 @@ impl Ranking {
                     Some(at) => {
                         let (sum, known) = &mut fused[*at];
                         *sum += worth;
-                        known.near = known.near.max(hit.near);
                         known.file = known.file.take().or(hit.file);
                     }
                     None => {
@@ -188,7 +188,7 @@ impl Ranking {
 mod tests {
     use super::*;
 
-    fn hit(passage: i64, content: i64, near: usize) -> Hit {
+    fn hit(passage: i64, content: i64, near: Option<usize>) -> Hit {
         Hit {
             passage,
             content,
@@ -244,19 +244,18 @@ mod tests {
 
     #[test]
     fn a_place_in_both_lists_counts_twice_and_a_low_one_counts_less() {
-        let words = || [1, 2, 3, 4, 5].map(|passage| hit(passage, passage, 0));
-        let meaning = || [6, 7, 5].map(|passage| hit(passage, passage, 70));
+        let words = || [1, 2, 3, 4, 5].map(|passage| hit(passage, passage, None));
+        let meaning = || [6, 7, 5].map(|passage| hit(passage, passage, Some(70)));
         let fuse = |ranking: &str, weights: [f64; 2]| {
             let ranking: Ranking = ranking.parse().unwrap();
             let lists = [(weights[0], words().into()), (weights[1], meaning().into())];
             ranking.fuse(lists)
         };
-        let fused = fuse("default", [1.0, 1.0]);
-        let order: Vec<_> = fused.iter().map(|hit| (hit.passage, hit.near)).collect();
-        assert_eq!(
-            order,
-            [(5, 70), (1, 0), (6, 70), (2, 0), (7, 70), (3, 0), (4, 0)]
-        );
+        let mut fused = fuse("default", [1.0, 1.0]);
+        assert_eq!(passages(&fused), [5, 1, 6, 2, 7, 3, 4]);
+        // Only what the words did not find is shown from its near stretch on.
+        fused.retain(|hit| hit.near == Some(70));
+        assert_eq!(passages(&fused), [6, 7]);
         // Undamped, the first place of one list is worth more than two low ones.
         assert_eq!(passages(&fuse("damping=0.1", [1.0, 1.0]))[..2], [1, 6]);
         assert_eq!(passages(&fuse("default", [0.1, 1.0]))[..3], [6, 7, 5]);
@@ -266,7 +265,7 @@ mod tests {
     fn a_document_shows_one_page_before_any_shows_a_second() {
         // Document 10 holds the three best pages; 30 stands second in two lists, 20 is only named.
         let pages = [(5, 20), (1, 10), (2, 10), (3, 10), (4, 30)];
-        let pages = pages.map(|(passage, content)| hit(passage, content, 0));
+        let pages = pages.map(|(passage, content)| hit(passage, content, None));
         let ranking: Ranking = "merge=documents".parse().unwrap();
         let lists = [
             (1.0, vec![10, 10, 10, 30]),
@@ -277,7 +276,7 @@ mod tests {
         assert_eq!(order, [1, 4, 5, 2, 3]);
         // Behind three pages of another document, 30 is still the second document.
         let undamped: Ranking = "merge=documents,damping=0.01".parse().unwrap();
-        let pages = [(4, 30), (5, 20)].map(|(passage, content)| hit(passage, content, 0));
+        let pages = [(4, 30), (5, 20)].map(|(passage, content)| hit(passage, content, None));
         let lists = [
             (1.0, vec![10, 10, 10, 30]),
             (1.0, Vec::new()),

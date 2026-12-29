@@ -297,7 +297,7 @@ mod tests {
             excerpt: text.into(),
             also: 0,
             text: text.into(),
-            near: 0,
+            near: None,
         }
     }
 

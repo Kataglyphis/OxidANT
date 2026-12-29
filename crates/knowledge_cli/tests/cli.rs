@@ -593,8 +593,12 @@ fn status_tells_why_a_passage_has_no_point_and_again_tries_it() {
     let dir = read_folder();
     let refused = || json(500, r#"{"error":"unsupported value: NaN"}"#);
     let mut script = Vec::from(about_the_model());
-    // Refused twice, while the server still answers for another text.
-    script.extend([refused(), one_point(), refused(), one_point()]);
+    // Refused twice, while the same model still answers for another text.
+    for _ in 0..2 {
+        script.push(refused());
+        script.extend(about_the_model());
+        script.push(one_point());
+    }
     // --again asks for a point first, before it forgets anything.
     script.extend(about_the_model());
     script.push(one_point());

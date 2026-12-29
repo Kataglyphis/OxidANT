@@ -308,6 +308,24 @@ fn an_answer_in_the_second_half_of_a_page_is_shown() {
 }
 
 #[test]
+fn a_page_only_its_meaning_found_is_shown_there_whatever_word_stands_elsewhere() {
+    let model = Model::start();
+    let filler = "Hier steht wenig von Belang. ".repeat(50);
+    let answer = "Die Kfz-Haftpflicht kostet 412 Euro im Jahr.";
+    let page = format!("Versicherung. {filler}{answer} Und noch ein Satz am Ende.");
+    // So many pages say the word more often that it does not lead to this one.
+    let others = (0..70).map(|i| (format!("{i}.txt"), format!("Versicherung Nummer {i}")));
+    let others: Vec<(String, String)> = others.collect();
+    let mut files = vec![("Brief.txt", &*page)];
+    files.extend(others.iter().map(|(path, text)| (&**path, &**text)));
+    let lab = understood(&model, &files);
+    let found = lab.knowledge.find(CAR, None).unwrap();
+    let mut places = found.places.iter();
+    let place = places.find(|place| place.file.path == "Brief.txt");
+    assert!(place.unwrap().excerpt.contains(answer), "{place:?}");
+}
+
+#[test]
 fn points_are_found_in_every_block() {
     let model = Model::start();
     let lab = understood(&model, &FILES[..1]);
@@ -463,6 +481,28 @@ fn a_stop_ends_the_wait_for_a_broken_server_and_blames_no_passage() {
 }
 
 #[test]
+fn a_server_that_comes_back_as_another_gets_no_text() {
+    let model = Model::start();
+    let lab = letters(3).with_meaning(model.embedder("m"));
+    let mut knowledge = Arc::into_inner(lab.knowledge).unwrap();
+    knowledge.pace.model_wait = Duration::from_millis(50);
+    model.manner().breaks_on = Some("");
+    std::thread::scope(|scope| {
+        let run = scope.spawn(|| knowledge.understand(&Control::default()));
+        while model.manner().requests < 2 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        {
+            let mut manner = model.manner();
+            (manner.breaks_on, manner.remote_host) = (None, "https://cloud.example");
+        }
+        let refused = KnowledgeError::NotThisComputer("https://cloud.example".into());
+        assert_eq!(run.join().unwrap(), Err(refused));
+    });
+    assert_eq!(model.manner().texts, [""; 0]);
+}
+
+#[test]
 fn points_of_two_models_never_meet() {
     let model = Model::start();
     let lab = understood(&model, &FILES).with_meaning(model.embedder("nomic-embed-text"));
@@ -581,6 +621,30 @@ fn a_model_that_is_off_leaves_the_words() {
     endpoint.model = Some("m".into());
     let lab = lab.with_meaning(LocalEmbedder::server(endpoint).unwrap());
     assert!(words_only(&lab).is_some());
+}
+
+#[test]
+fn a_model_that_never_answers_costs_a_question_a_moment() {
+    let model = Model::start();
+    let lab = understood(&model, &FILES);
+    // It takes the connection and says nothing.
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut endpoint = Endpoint::new(format!("http://{}", silent.local_addr().unwrap()));
+    endpoint.model = Some("m".into());
+    let mut lab = lab.with_meaning(LocalEmbedder::server(endpoint).unwrap());
+    let knowledge = Arc::get_mut(&mut lab.knowledge).unwrap();
+    knowledge.pace.question_wait = Duration::from_millis(100);
+    let start = Instant::now();
+    assert!(words_only(&lab).unwrap().contains("timeout"));
+    assert!(start.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn a_search_before_the_first_point_says_so() {
+    let model = Model::start();
+    let lab = read(&FILES).with_meaning(model.embedder("m"));
+    let nothing = KnowledgeError::NothingUnderstood.to_string();
+    assert_eq!(words_only(&lab), Some(nothing));
 }
 
 #[test]

@@ -6,7 +6,8 @@ use crate::{Control, NewSource};
 
 /// The first five places of a question, by the names of their files without the ending.
 fn places(lab: &Lab, ranking: &str, question: &str) -> Vec<String> {
-    let point = lab.knowledge.point_of(question, None).unwrap();
+    let embedder = lab.knowledge.embedder.as_ref();
+    let point = embedder.map(|embedder| lab.knowledge.point_of(embedder, question, None).unwrap());
     let ranking = ranking.parse().unwrap();
     let found = lab.knowledge.search(question, None, point, &ranking, 5);
     let places = found.unwrap().places.into_iter();

@@ -36,10 +36,12 @@ target/knowledge/knowledge --meaning bge-m3 understand    # after `read`; days f
 target/knowledge/knowledge --meaning bge-m3 ask "When does the lease end?" --find
 ```
 
-- Without `--meaning`, and when that model is off, the search knows words only. It then says so and still answers.
-- `understand` takes papers before the library and stands aside while an answer is written.
-- A stretch has at most 1,200 letters and ends with a sentence where one ends nearby. A page that holds no word of the
-  question is shown from its nearest stretch on.
+- Without `--meaning` the search knows words only. With it, the search says when it had to do without: the model is off,
+  takes longer than ten seconds, or has understood nothing yet.
+- `understand` takes papers before the library. While it runs, `look` and `read` are refused, and a question may wait for the
+  model it works with.
+- A stretch has at most 1,200 letters and ends with a sentence where one ends nearby. A page that only its meaning found is
+  shown from its nearest stretch on, every other page around the question's words.
 - When the server fails, `understand` asks again four times in 75 seconds. Then it stops and says why. The next
   `understand` goes on there.
 - A passage that the model refuses while it still answers for other texts is skipped. `status` counts such passages by their
@@ -47,6 +49,7 @@ target/knowledge/knowledge --meaning bge-m3 ask "When does the lease end?" --fin
 - The index keeps what its points depend on: the model's name and its digest in Ollama, the words before a question and
   before a passage, the nearness that counts as a hit and the length of a stretch. After a change of one of them, `ollama
   pull` of a newer version included, a search knows words only and says so. `understand --again` then makes all points new.
+  It erases the old ones in one step, which needs as much free space for a while as they take.
 - `bge-m3` takes a text as it is. `embeddinggemma`, `mxbai-embed-large`, `nomic-embed-text`, `qwen3-embedding` and
   `snowflake-arctic-embed2` get the words their documentation asks for (`PREFIXES` in `crates/knowledge/src/local.rs`).
 - `--meaning-url` names the server, `http://127.0.0.1:11434` when absent. Like the model that answers, it must be on this computer.
@@ -93,7 +96,8 @@ One a line as JSON. A person writes them by hand, or `--write` has a model write
 {"question": "Which car did we buy in 1950?", "kind": "no answer"}
 ```
 
-- `files` stand there as `ask --find` shows them. Each of them is right, and so is every file with the same content.
+- `files` are names as `ask --find` shows them, without the page. Each of them is right, and so is every file with the same
+  content.
 - `answer` is optional: words that stand in the right passage one after the other.
 - `kind` is `fact` when absent, else `by name`, `by date`, `follow-up` or `no answer`. `by` is `person` or `model`.
 - The file quotes yours, so it stays on this computer. In the folder of a source the search would find the questions
@@ -119,9 +123,9 @@ The model gets files that were read, one of each folder before the second of any
   decides. A line that was changed is another question.
 - `--details FILE` writes each question with its place, now and in the earlier result, and the files it found into a local
   file. At its end stand the questions that were left out because the index holds none of their files.
-- `--judge` asks the model after each miss whether another passage answers the question.
+- `--judge` asks the model after each miss whether another passage answers the question. When that model fails, the
+  measurement is kept without its verdicts.
 - When the model for meaning fails, a measurement ends: a search by words alone would mix two things.
-- A `read` beside it waits until it ends.
 
 ### Other rankings
 

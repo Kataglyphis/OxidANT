@@ -41,20 +41,18 @@ struct Passage {
 /// between sentences where one ends nearby, else between words.
 fn stretches(text: &str, longest: usize) -> Vec<(usize, &str)> {
     let slack = longest / 8;
-    let mut left = match text.chars().count() {
-        letters if letters <= longest => 1,
-        letters => letters.div_ceil(longest - slack),
-    };
     let (mut stretches, mut start) = (Vec::new(), 0);
-    while left > 1 {
+    loop {
         let rest = &text[start..];
-        let end = cut_near(rest, rest.chars().count() / left, slack);
+        let letters = rest.chars().count();
+        if letters <= longest {
+            stretches.push((start, rest));
+            return stretches;
+        }
+        let end = cut_near(rest, letters / letters.div_ceil(longest - slack), slack);
         stretches.push((start, rest[..end].trim_end()));
         start = text.len() - rest[end..].trim_start().len();
-        left -= 1;
     }
-    stretches.push((start, &text[start..]));
-    stretches
 }
 
 /// The byte of the best cut at most `slack` letters away from letter `ideal`.
@@ -167,7 +165,11 @@ impl Work<'_> {
     /// Returns once the model gives a point for a harmless text, or says why it does not.
     fn wait_for_model(&self) -> Result<(), KnowledgeError> {
         let model_fails = |e: &KnowledgeError| matches!(e, KnowledgeError::Model(_));
-        let answers = self.patiently(model_fails, || Ok(self.embedder.embed(&[PROBE.into()])?));
+        let answers = self.patiently(model_fails, || {
+            // First: what answers after a pause may be a model that hands its texts on.
+            self.model.must_be(&self.embedder.model()?)?;
+            Ok(self.embedder.embed(&[PROBE.into()])?)
+        });
         match answers {
             Ok(_) => Ok(()),
             Err(KnowledgeError::Model(why)) => Err(KnowledgeError::MeaningFails(why.to_string())),
@@ -338,6 +340,14 @@ mod tests {
             cuts(text)[1],
             "vom 31. Mai und z. B. auch bzgl. der Miete alles"
         );
+    }
+
+    #[test]
+    fn a_wall_of_blanks_makes_no_stretch_of_its_own() {
+        let text = format!("{}{}Ende", "Wort ".repeat(120), " ".repeat(1_700));
+        let cut = stretches(&text, 1_200);
+        let parts: Vec<&str> = cut.into_iter().map(|(_, part)| part).collect();
+        assert_eq!(parts, ["Wort ".repeat(120).trim_end(), "Ende"]);
     }
 
     #[test]

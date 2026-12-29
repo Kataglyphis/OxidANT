@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 use crate::query::PLACES;
 use crate::questions::right_files;
 use crate::words::holds;
-use crate::{Author, Found, Knowledge, KnowledgeError, Place, Question, QuestionKind, Ranking};
+use crate::{
+    Author, Found, Knowledge, KnowledgeError, LocalEmbedder, Place, Question, QuestionKind, Ranking,
+};
 
 /// So deep a right file is looked for, to tell a near miss from a file that is not found at all.
 const DEEPEST: usize = 50;
@@ -138,15 +140,15 @@ impl Knowledge {
         on_outcome: &mut dyn FnMut(&Question, &Outcome, &Found),
     ) -> Result<Measured, KnowledgeError> {
         let _reading_waits = self.answers.begin();
-        let with_meaning = self.with_meaning_for(ranking)?;
+        let embedder = self.embedder_for(ranking)?;
         let meaning = self.meaning()?;
-        if with_meaning && meaning.understood == 0 {
+        if embedder.is_some() && meaning.understood == 0 {
             return Err(KnowledgeError::NothingUnderstood);
         }
         let mut measured = Measured {
             version: env!("CARGO_PKG_VERSION").into(),
             ranking: ranking.to_string(),
-            meaning: meaning.model.filter(|_| with_meaning),
+            meaning: meaning.model.filter(|_| embedder.is_some()),
             passages: meaning.passages,
             understood: meaning.understood,
             ..Measured::default()
@@ -159,11 +161,9 @@ impl Knowledge {
             }
             let before = question.before.as_deref();
             let start = Instant::now();
-            let point = match with_meaning {
-                true => self.point_of(&question.question, before)?,
-                false => None,
-            };
-            let mut found = self.search(&question.question, before, point, ranking, DEEPEST)?;
+            let asked = &question.question;
+            let point = embedder.map(|embedder| self.point_of(embedder, asked, before));
+            let mut found = self.search(asked, before, point.transpose()?, ranking, DEEPEST)?;
             let millis = start.elapsed().as_millis() as u64;
             let is_right = |place: &Place| right.contains(&place.file.id);
             let place = found.places.iter().position(is_right);
@@ -188,13 +188,12 @@ impl Knowledge {
         Ok(measured)
     }
 
-    /// Whether this ranking asks the model for meaning; an error when it has nothing else.
-    fn with_meaning_for(&self, ranking: &Ranking) -> Result<bool, KnowledgeError> {
+    /// The model for meaning if this ranking asks one; an error when it has nothing else.
+    fn embedder_for(&self, ranking: &Ranking) -> Result<Option<&LocalEmbedder>, KnowledgeError> {
         let is_wanted = ranking.meaning > 0.0;
         match &self.embedder {
-            Some(_) => Ok(is_wanted),
             None if is_wanted && ranking.words == 0.0 => Err(KnowledgeError::NoMeaning),
-            None => Ok(false),
+            embedder => Ok(embedder.as_ref().filter(|_| is_wanted)),
         }
     }
 }

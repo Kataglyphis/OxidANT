@@ -53,6 +53,8 @@ pub struct Pace {
     pub settle_time: Duration,
     /// The wait before a model for meaning that failed is asked again; each further one is twice as long.
     pub model_wait: Duration,
+    /// The longest a question waits for the model for meaning; then its words alone must do.
+    pub question_wait: Duration,
 }
 
 impl Default for Pace {
@@ -64,6 +66,8 @@ impl Default for Pace {
             stuck_limit: 3,
             settle_time: Duration::from_secs(120),
             model_wait: Duration::from_secs(5),
+            // Enough to load a small model that was put aside.
+            question_wait: Duration::from_secs(10),
         }
     }
 }

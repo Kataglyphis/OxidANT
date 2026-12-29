@@ -1,6 +1,7 @@
 //! The only kind of model a question about files goes to: one on this computer.
 
 use std::net::IpAddr;
+use std::time::Duration;
 
 use kataglyphis_text::endpoint::Endpoint;
 use kataglyphis_text::genai::GenaiGenerator;
@@ -97,6 +98,13 @@ pub struct LocalEmbedder(Endpoint);
 impl LocalEmbedder {
     pub fn server(endpoint: Endpoint) -> Result<Self, KnowledgeError> {
         Ok(Self(on_this_computer(endpoint)?))
+    }
+
+    /// The same model, given up when one request takes longer than `limit`.
+    pub(crate) fn within(&self, limit: Duration) -> Self {
+        let mut endpoint = self.0.clone();
+        endpoint.timeout = limit.min(endpoint.timeout);
+        Self(endpoint)
     }
 
     /// The model as it is now. Refuses one that hands texts on, so ask for it before the first text.
