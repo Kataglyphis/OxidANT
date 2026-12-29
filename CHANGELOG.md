@@ -35,6 +35,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - A refused graphics card, and now a missing plugin module too, ends with "The cpu device runs on the CPU". It named
   `KATAGLYPHIS_ORT_DEVICE=cpu` before, which a program that links the crate does not read.
 
+### Added (2026-12-29, the Python bridge on Android)
+
+- `kataglyphis_py_bridge` has its detector on ONNX Runtime, its language models and its agent on Android too, as OrchestrANT's
+  app there needs them. It took tract alone before, although `devices()` named `cpu` and `xnnpack`.
+- `picture::read` gives a photo's pixels, turned the way the phone was held. Python has no OpenCV on Android that could do it.
+
 ### Added (2026-12-29, one detector for AccelerANTgine and the browser)
 
 - `kataglyphis_vision_core::decode` reads all three output layouts ModelANT names, not only end-to-end rows, and suppresses
