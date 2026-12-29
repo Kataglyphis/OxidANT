@@ -15,7 +15,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 use kataglyphis_knowledge::{
-    default_dir, Control, Held, Knowledge, Missing, NewSource, Source, State,
+    default_dir, Control, Held, Knowledge, Missing, NewSource, Source, State, LOG_TALKERS,
 };
 
 #[derive(Parser)]
@@ -94,8 +94,8 @@ struct AddArgs {
 fn main() -> ExitCode {
     let env = env_logger::Env::default().default_filter_or("warn");
     let mut log = env_logger::Builder::from_env(env);
-    // These write parts of documents into their log, ureq the prompt's bytes, so RUST_LOG alone does not wake them.
-    for talker in ["pdf_oxide", "mail_parser", "ureq", "ureq_proto"] {
+    // RUST_LOG alone does not wake them.
+    for talker in LOG_TALKERS {
         log.filter_module(talker, log::LevelFilter::Off);
     }
     log.init();

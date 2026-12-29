@@ -51,6 +51,9 @@ pub struct Place {
     pub excerpt: String,
     /// Other files with the same content.
     pub also: u32,
+    /// With `passage` for [`Knowledge::page_text`], which shows more than the excerpt.
+    pub content: i64,
+    pub passage: i64,
     /// The whole piece the excerpt was cut from.
     pub(crate) text: String,
     /// As in [`Hit`].
@@ -66,7 +69,7 @@ pub struct Found {
     /// Files with a fitting passage that gives orders to the model; it does not get to see them.
     pub withheld: Vec<FileRef>,
     /// Why this search knew words only, although a model for meaning is set. Empty when all went well.
-    pub words_only: Option<String>,
+    pub words_only: Option<KnowledgeError>,
     pub(crate) terms: Vec<Term>,
 }
 
@@ -451,6 +454,8 @@ impl Search<'_> {
                 page: hit.page,
                 excerpt,
                 also,
+                content: hit.content,
+                passage: hit.passage,
                 text: hit.text,
                 near: hit.near,
             });
@@ -509,7 +514,7 @@ impl Knowledge {
         let (point, words_only) = match point.transpose() {
             Ok(point) => (point, None),
             // Words still find most files, so a model that is off costs hits, not the answer.
-            Err(e) => (None, Some(e.to_string())),
+            Err(e) => (None, Some(e)),
         };
         let ranking = Ranking::default();
         let found = self.search(question, before, point, &ranking, PLACES.len())?;
@@ -517,6 +522,15 @@ impl Knowledge {
             words_only,
             ..found
         })
+    }
+
+    /// [`Self::find`] by the words alone, which asks no model: for a page that shows something meanwhile.
+    pub fn find_by_words(
+        &self,
+        question: &str,
+        before: Option<&str>,
+    ) -> Result<Found, KnowledgeError> {
+        self.search(question, before, None, &Ranking::default(), PLACES.len())
     }
 
     /// The first `most` passages in the order of `ranking`; those after the fifth are only for a measurement.

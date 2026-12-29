@@ -118,9 +118,10 @@ struct Work<'a> {
 }
 
 impl Work<'_> {
-    /// Stands aside while an answer is written; `false` once the user stops the job.
+    /// Stands aside in a pause and while an answer is written; `false` once the user stops the job.
     fn may_go_on(&self) -> bool {
-        while self.knowledge.answers.any() && !self.control.is_stopped() {
+        let waits = || self.knowledge.answers.any() || self.control.is_paused();
+        while waits() && !self.control.is_stopped() {
             std::thread::sleep(LOOK_AGAIN);
         }
         !self.control.is_stopped()

@@ -459,6 +459,51 @@ fn stopping_keeps_what_was_read_and_marks_nothing() {
 }
 
 #[test]
+fn a_pause_finishes_what_is_open_and_owes_nothing_if_the_program_ends_in_it() {
+    let control = Arc::new(Control::default());
+    let pause = control.clone();
+    let lab = Lab::new(patient()).parsed_by(move |name, bytes, done| {
+        if name == "a.txt" {
+            pause.pause(true);
+        }
+        extract(name, bytes, done)
+    });
+    lab.write_all(&["a/a.txt", "a/b.txt", "a/c.txt"]);
+    lab.add("a");
+    std::thread::scope(|scope| {
+        let reading = scope.spawn(|| lab.knowledge.read(&control).unwrap());
+        let start = Instant::now();
+        // Long before the next batch is due.
+        while control.seen() == 0 && start.elapsed() < Duration::from_secs(4) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        let states = [(State::Waiting, 2), (State::Read, 1)];
+        assert_eq!(lab.states(), BTreeMap::from(states));
+        assert_eq!(lab.in_progress(), "");
+        control.pause(false);
+        let report = reading.join().unwrap();
+        assert_eq!((report.ended, report.files), (Ended::Done, 3));
+    });
+}
+
+#[test]
+fn a_paused_reading_can_be_stopped() {
+    let control = Arc::new(Control::default());
+    control.pause(true);
+    let lab = Lab::new(patient());
+    lab.write_all(&["a/a.txt"]);
+    lab.add("a");
+    std::thread::scope(|scope| {
+        let reading = scope.spawn(|| lab.knowledge.read(&control).unwrap());
+        std::thread::sleep(Duration::from_millis(100));
+        control.stop();
+        assert_eq!(reading.join().unwrap().ended, Ended::Stopped);
+    });
+    assert_eq!(lab.states(), BTreeMap::from([(State::Waiting, 1)]));
+}
+
+#[test]
 fn a_share_that_vanishes_leaves_the_rest_waiting_and_the_other_source_goes_on() {
     let lab = Lab::new(patient());
     let names: Vec<String> = (0..12).map(|i| format!("a/{i}.txt")).collect();

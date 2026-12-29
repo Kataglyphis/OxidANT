@@ -299,6 +299,25 @@ fn a_skipped_folder_and_a_removed_source_answer_nothing() {
 }
 
 #[test]
+fn a_stop_before_the_model_begins_is_kept() {
+    let lab = read(&[("Strom.txt", "Der Stromvertrag endet am 31.12.2027.")]);
+    let server = server(&[(200, chat_stream(&["Er endet"], "stop", 1))]);
+    let ask = question("Wann endet der Stromvertrag?");
+    let found = lab.knowledge.find(&ask.question, None).unwrap();
+    // As while a model loads for a minute.
+    let cancel = CancelToken::default();
+    cancel.cancel();
+    let mut model = model(&server.base_url).unwrap();
+    let answered = lab
+        .knowledge
+        .answer(&mut model, &ask, &found, &cancel, &mut |piece| {
+            panic!("{piece}")
+        });
+    let nothing = Answered::without_model(FinishReason::Cancelled);
+    assert_eq!(answered, Ok(nothing));
+}
+
+#[test]
 fn an_answer_names_its_source_and_the_model_saw_its_sentence() {
     let lab = read(&[("Strom.txt", "Der Stromvertrag endet am 31.12.2027.")]);
     let reply = chat_stream(

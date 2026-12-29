@@ -1,6 +1,7 @@
 //! The only kind of model a question about files goes to: one on this computer.
 
 use std::net::IpAddr;
+use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::time::Duration;
 
 use kataglyphis_text::endpoint::Endpoint;
@@ -38,6 +39,9 @@ const NEAR_ENOUGH: f32 = 0.5;
 const STRETCH_CHARS: usize = 1_200;
 const _: () = assert!(STRETCH_CHARS <= crate::query::EXCERPT_CHARS);
 
+/// How soon a check sees that nobody waits for it any more.
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
+
 /// A model that was checked when it was named: there is no way to ask about files without one.
 pub struct LocalModel<'a>(Model<'a>);
 
@@ -58,10 +62,35 @@ impl<'a> LocalModel<'a> {
     }
 
     /// Refuses a server that would hand the question on; only the model's name is sent to find out.
-    pub(crate) fn check(&self) -> Result<(), KnowledgeError> {
+    pub fn check(&self) -> Result<(), KnowledgeError> {
         match &self.0 {
             Model::Server(endpoint) => stays_here(endpoint),
             Model::InProcess(_) => Ok(()),
+        }
+    }
+
+    /// [`Self::check`], but `false` as soon as `cancel` says that nobody waits: a server that is busy with somebody else
+    /// may keep a request for minutes, and a request cannot be interrupted.
+    pub(crate) fn check_until(&self, cancel: &CancelToken) -> Result<bool, KnowledgeError> {
+        let Model::Server(endpoint) = &self.0 else {
+            return Ok(!cancel.is_cancelled());
+        };
+        let (out, checked) = channel();
+        let endpoint = endpoint.clone();
+        std::thread::Builder::new()
+            .name("knowledge-check".into())
+            .spawn(move || out.send(stays_here(&endpoint)))
+            .map_err(|e| KnowledgeError::Storage(format!("no thread: {e}")))?;
+        loop {
+            match checked.recv_timeout(LOOK_AGAIN) {
+                Ok(checked) => return checked.map(|()| !cancel.is_cancelled()),
+                Err(_) if cancel.is_cancelled() => return Ok(false),
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => {
+                    let why = "the check of the model fell over";
+                    return Err(KnowledgeError::Storage(why.into()));
+                }
+            }
         }
     }
 
@@ -107,12 +136,17 @@ impl LocalEmbedder {
         Self(endpoint)
     }
 
+    /// Its name as the index keeps it.
+    pub(crate) fn name(&self) -> &str {
+        let name = self.0.model.as_deref().unwrap_or_default();
+        // Ollama reads a name without a tag this way.
+        name.strip_suffix(":latest").unwrap_or(name)
+    }
+
     /// The model as it is now. Refuses one that hands texts on, so ask for it before the first text.
     pub(crate) fn model(&self) -> Result<MeaningModel, KnowledgeError> {
         stays_here(&self.0)?;
-        let name = self.0.model.as_deref().unwrap_or_default();
-        // Ollama reads a name without a tag this way.
-        let name = name.strip_suffix(":latest").unwrap_or(name);
+        let name = self.name();
         let family = name.split(':').next().unwrap_or_default();
         let prefixes = PREFIXES.iter().find(|(known, ..)| *known == family);
         let (_, question_prefix, passage_prefix) = prefixes.copied().unwrap_or_default();

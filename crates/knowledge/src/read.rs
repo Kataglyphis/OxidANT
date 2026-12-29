@@ -407,6 +407,11 @@ struct Shift<'a> {
 }
 
 impl Shift<'_> {
+    /// Not while an answer is written, nor while the user wants the computer for something else.
+    fn may_begin(&self) -> bool {
+        !self.crew.desk.answers.any() && !self.crew.desk.control.is_paused()
+    }
+
     /// Reads `tasks` with up to `workers` threads until they are through or something ends it.
     fn work(&mut self, mut tasks: VecDeque<Task>, workers: usize) -> Result<Ended, KnowledgeError> {
         let control = self.crew.desk.control.clone();
@@ -414,7 +419,7 @@ impl Shift<'_> {
             if control.is_stopped() {
                 return Ok(Ended::Stopped);
             }
-            while self.crew.working.len() < workers && !self.crew.desk.answers.any() {
+            while self.crew.working.len() < workers && self.may_begin() {
                 let Some(task) = tasks.pop_front() else { break };
                 self.begin(task)?;
             }
@@ -436,7 +441,10 @@ impl Shift<'_> {
             if self.crew.stuck(false) >= self.knowledge.pace.stuck_limit {
                 return Ok(Ended::Stuck);
             }
-            if self.batch.len() >= FILES_PER_COMMIT
+            // A paused reading may end with the program at any time, and shall owe nothing then.
+            let rests = control.is_paused() && self.crew.working.is_empty();
+            if rests
+                || self.batch.len() >= FILES_PER_COMMIT
                 || self.batch.text >= TEXT_PER_COMMIT
                 || self.committed.elapsed() >= COMMIT_EVERY
             {

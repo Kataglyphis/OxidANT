@@ -7,6 +7,10 @@
 mod answer;
 #[cfg(test)]
 mod ask_tests;
+mod awake;
+mod browse;
+#[cfg(test)]
+mod browse_tests;
 mod error;
 pub mod extract;
 pub mod files;
@@ -41,15 +45,17 @@ mod walk;
 mod words;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use kataglyphis_text::CancelToken;
 use rusqlite::Connection;
 
 pub use answer::{Answered, Ask, AskEvent, Turn};
+pub use awake::stay_awake;
+pub use browse::{Folder, PageText, UnreadCount};
 pub use error::KnowledgeError;
-pub use kinds::{Kind, State};
+pub use kinds::{Kind, State, Unread};
 pub use local::{LocalEmbedder, LocalModel};
 pub use meaning::Meaning;
 pub use measure::{Comparison, Measured, Outcome};
@@ -63,6 +69,9 @@ pub use sources::{FileRef, NewSource, Source, SourceStatus, StateCount};
 pub use store::{Page, Reading, SettleReport};
 pub use understand::Understood;
 pub use walk::{Held, LookReport, Missing};
+
+/// These write parts of documents into their log, ureq the prompt's bytes: a program with a logger keeps them off.
+pub const LOG_TALKERS: [&str; 4] = ["pdf_oxide", "mail_parser", "ureq", "ureq_proto"];
 
 /// The numbers a walk and a reading keep to; an app uses the defaults.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,6 +99,7 @@ impl Default for Limits {
 pub struct Control {
     cancel: CancelToken,
     seen: AtomicU64,
+    paused: AtomicBool,
 }
 
 impl Control {
@@ -99,6 +109,15 @@ impl Control {
 
     pub fn is_stopped(&self) -> bool {
         self.cancel.is_cancelled()
+    }
+
+    /// A paused reading finishes the files it has open and begins no other; a paused walk goes on, it is short.
+    pub fn pause(&self, paused: bool) {
+        self.paused.store(paused, Ordering::SeqCst);
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused.load(Ordering::SeqCst)
     }
 
     /// The files this job has handled so far.
@@ -119,7 +138,8 @@ type Parse = dyn Fn(&str, Vec<u8>, &dyn Fn()) -> Reading + Send + Sync;
 pub(crate) struct Answers(Arc<AtomicUsize>);
 
 /// One answer in the making, until it is dropped.
-pub(crate) struct Answering(Answers);
+#[must_use = "a reading goes on as soon as this is dropped"]
+pub struct Answering(Answers);
 
 impl Answers {
     pub(crate) fn begin(&self) -> Answering {
@@ -186,6 +206,12 @@ impl Knowledge {
             answers: Answers::default(),
             embedder: None,
         })
+    }
+
+    /// Lets a reading in this program stand aside from now on. [`Knowledge::ask`] does so itself; this is for the
+    /// search and the loading of a model before it.
+    pub fn stand_aside(&self) -> Answering {
+        self.answers.begin()
     }
 
     /// Where the index lies.

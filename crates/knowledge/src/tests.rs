@@ -189,7 +189,7 @@ impl Lab {
         states
     }
 
-    fn number_of(&self, path: &str) -> i64 {
+    pub(crate) fn number_of(&self, path: &str) -> i64 {
         self.count(&format!("SELECT id FROM file WHERE path = '{path}'"))
     }
 }
@@ -230,6 +230,30 @@ fn a_look_counts_and_opens_nothing() {
 }
 
 #[test]
+fn a_page_that_asks_never_waits_for_a_job_that_writes() {
+    let lab = Lab::new();
+    lab.write("a.txt", "Strom");
+    let id = lab.add();
+    lab.look(id);
+    lab.read();
+    let file = u32::try_from(lab.number_of("a.txt")).unwrap();
+    let (answered, answer) = channel();
+    let batch = lab.knowledge.writer();
+    batch.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let knowledge = lab.knowledge.clone();
+    std::thread::spawn(move || {
+        let sources = knowledge.sources().unwrap().len();
+        let counts = knowledge.status().unwrap()[0].counts.len();
+        let path = knowledge.file(file).unwrap().path;
+        let unread = knowledge.unread(id).unwrap().len();
+        answered.send((sources, counts, path, unread)).unwrap();
+    });
+    let answer = answer.recv_timeout(Duration::from_secs(20));
+    assert_eq!(answer, Ok((1, 1, "a.txt".into(), 0)));
+    batch.execute_batch("ROLLBACK").unwrap();
+}
+
+#[test]
 fn an_unchanged_file_is_not_read_again_and_a_changed_one_is() {
     let lab = Lab::new();
     lab.write("a.txt", "Zaunkoenig");
@@ -259,7 +283,8 @@ fn an_empty_tree_cannot_empty_the_index() {
     let report = lab.look(id);
     assert_eq!((report.missing, report.held), (1, Some(Held::NothingFound)));
     assert_eq!(lab.find("Strom").len(), 1);
-    assert_eq!(lab.knowledge.sources().unwrap()[0].note, "nothing_found");
+    let held = &lab.knowledge.sources().unwrap()[0].held;
+    assert_eq!(*held, Some(Held::NothingFound));
     let forget = lab.knowledge.look(id, Missing::Forget, &Control::default());
     assert_eq!(forget.unwrap().held, None);
     assert!(lab.find("Strom").is_empty());
@@ -349,11 +374,15 @@ fn a_walk_that_misses_a_fifth_asks_first() {
         missing: 6,
         known: 16,
     };
-    assert_eq!(lab.look(id).held, Some(held));
+    assert_eq!(lab.look(id).held, Some(held.clone()));
+    // The next start of the app still knows what to ask.
+    let doubt = || lab.knowledge.sources().unwrap()[0].held.clone();
+    assert_eq!(doubt(), Some(held));
     assert_eq!(lab.find("Brief").len(), 16);
     lab.knowledge
         .look(id, Missing::Forget, &Control::default())
         .unwrap();
+    assert_eq!(doubt(), None);
     assert_eq!(lab.find("Brief").len(), 10);
 }
 

@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
-use kataglyphis_knowledge::{Control, Ended, Knowledge, State};
+use kataglyphis_knowledge::{stay_awake, Control, Ended, Knowledge};
 
 /// How the reader tells its parent why it ended. Never 1: Windows says 1 for a program somebody killed.
 pub const FAILED: u8 = 9;
@@ -32,17 +32,6 @@ pub fn on_ctrl_c(on_stop: impl FnOnce() + Send + 'static) -> Result<()> {
     Ok(())
 }
 
-/// Files that still wait in sources the user approved.
-fn waiting(knowledge: &Knowledge) -> Result<u64> {
-    let status = knowledge.status()?;
-    let approved = status.iter().filter(|status| status.source.approved);
-    let counts = approved.flat_map(|status| &status.counts);
-    Ok(counts
-        .filter(|count| count.state == State::Waiting)
-        .map(|count| count.files)
-        .sum())
-}
-
 pub fn supervise(dir: &Path) -> Result<ExitCode> {
     let stopped = Arc::new(AtomicBool::new(false));
     // The reader gets the same Ctrl+C and ends cleanly; this program only has to wait for it.
@@ -58,7 +47,7 @@ pub fn supervise(dir: &Path) -> Result<ExitCode> {
             .args(["read", "--in-process"]);
         be_modest(&mut reader);
         let code = reader.status().context("the reader does not start")?.code();
-        let now = waiting(&Knowledge::open(dir)?)?;
+        let now = Knowledge::open(dir)?.waiting()?;
         vain = if now < left { 0 } else { vain + 1 };
         left = now;
         match code.and_then(|code| u8::try_from(code).ok()) {
@@ -94,19 +83,6 @@ fn be_modest(reader: &mut Command) {
 #[cfg(not(windows))]
 fn be_modest(_: &mut Command) {}
 
-/// No sleep while this thread lives; the screen may still go dark.
-#[cfg(windows)]
-pub fn stay_awake() {
-    use windows_sys::Win32::System::Power::{
-        SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED,
-    };
-    // SAFETY: takes flags only and touches no memory of ours.
-    unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) };
-}
-
-#[cfg(not(windows))]
-pub fn stay_awake() {}
-
 /// The numbers only: a file's name is nobody's business in a log.
 pub fn show_progress(control: &Arc<Control>, left: u64, what: &'static str) {
     let control = Arc::downgrade(control);
@@ -125,11 +101,11 @@ pub fn show_progress(control: &Arc<Control>, left: u64, what: &'static str) {
 }
 
 pub fn in_process(knowledge: &Knowledge) -> Result<ExitCode> {
-    stay_awake();
+    stay_awake(true);
     let control = Arc::new(Control::default());
     let stop = control.clone();
     on_ctrl_c(move || stop.stop())?;
-    show_progress(&control, waiting(knowledge)?, "files");
+    show_progress(&control, knowledge.waiting()?, "files");
     let start = Instant::now();
     let report = knowledge.read(&control)?;
     println!(

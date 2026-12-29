@@ -529,6 +529,22 @@ fn note_of(held: &Held) -> String {
     }
 }
 
+/// The doubt [`note_of`] wrote; an empty note is none.
+pub(crate) fn held_from(note: &str) -> Option<Held> {
+    let mut words = note.split(' ');
+    let what = words.next();
+    let mut numbers = words.map_while(|word| word.parse().ok());
+    match what {
+        Some("nothing_found") => Some(Held::NothingFound),
+        Some("many_missing") => Some(Held::ManyMissing {
+            missing: numbers.next()?,
+            known: numbers.next()?,
+        }),
+        Some("stopped") => Some(Held::Stopped),
+        _ => None,
+    }
+}
+
 fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 
 use crate::kinds::{may_open, Kind, State};
+use crate::walk::{held_from, Held};
 use crate::{place, Knowledge, KnowledgeError};
 
 /// A folder to take in, or with an `id` the new settings of one.
@@ -34,8 +35,8 @@ pub struct Source {
     pub looked_at: Option<i64>,
     /// Folders the last walk proposes to set apart, each with more documents than an answer could tell apart.
     pub crowded: Vec<String>,
-    /// Why the last walk kept files it did not see, empty when it had no doubt.
-    pub note: String,
+    /// Why the last walk kept files it did not see.
+    pub held: Option<Held>,
     pub(crate) revision: i64,
 }
 
@@ -123,7 +124,7 @@ fn source_from(row: &Row<'_>) -> rusqlite::Result<Source> {
         approved: row.get(5)?,
         looked_at: row.get(6)?,
         crowded: list_of(&row.get::<_, String>(7)?),
-        note: row.get(8)?,
+        held: held_from(&row.get::<_, String>(8)?),
         revision: row.get(9)?,
     })
 }
@@ -198,8 +199,9 @@ pub(crate) fn file_from(row: &Row<'_>) -> rusqlite::Result<FileRef> {
 }
 
 impl Knowledge {
+    /// Like every question about the index this waits for no job: only a change does, for one batch of it.
     pub fn sources(&self) -> Result<Vec<Source>, KnowledgeError> {
-        all(&self.writer())
+        all(&self.reader()?)
     }
 
     /// Adds a folder or changes one; returns its number. After a change of `skip` or `apart` call [`Self::settle`].
@@ -308,7 +310,9 @@ impl Knowledge {
 
     /// Every source with its files by kind and state.
     pub fn status(&self) -> Result<Vec<SourceStatus>, KnowledgeError> {
-        let db = self.writer();
+        let mut db = self.reader()?;
+        // One view: a source that is taken out meanwhile keeps its numbers in this answer.
+        let db = db.transaction()?;
         let mut rows = db.prepare_cached(
             "SELECT kind, state, count(*), sum(size) FROM file
              WHERE source_id = ?1 AND state NOT IN ('missing', 'gone') GROUP BY state, kind",
@@ -330,13 +334,20 @@ impl Knowledge {
             .collect()
     }
 
+    /// Files that wait to be read in the sources the user approved.
+    pub fn waiting(&self) -> Result<u64, KnowledgeError> {
+        let sql = "SELECT count(*) FROM source s JOIN file f ON f.source_id = s.id AND f.state = 'waiting'
+            WHERE s.approved = 1 AND s.removed = 0";
+        Ok(self.reader()?.query_row(sql, [], |row| row.get(0))?)
+    }
+
     /// The file an answer named, as long as it may still be found.
     pub fn file(&self, id: u32) -> Result<FileRef, KnowledgeError> {
         let sql = format!(
             "SELECT {FILE_COLUMNS} FROM file f JOIN source s ON s.id = f.source_id
              WHERE f.id = ?1 AND {FINDABLE}"
         );
-        self.writer()
+        self.reader()?
             .query_row(&sql, [id], file_from)
             .optional()?
             .ok_or(KnowledgeError::NoSuchFile(id))
