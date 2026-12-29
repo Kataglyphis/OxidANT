@@ -36,6 +36,12 @@ pub enum KnowledgeError {
     MeaningChanged(String),
     /// The model for meaning failed again and again, at last with this reason.
     MeaningFails(String),
+    /// A search by meaning was wanted before the first passage has a point.
+    NothingUnderstood,
+    /// A file of questions or results cannot be used, for this reason.
+    BadQuestions(String),
+    /// A file would lie in the folder of this source, which is only ever read.
+    InsideSource(String),
     /// Not one source fits beside the question into the model's context.
     NothingFits,
     Model(TextError),
@@ -70,6 +76,14 @@ impl fmt::Display for KnowledgeError {
                 f,
                 "the model for meaning keeps failing, and what it understood is kept: see to its server and start \
                  `understand` again ({m})"
+            ),
+            Self::NothingUnderstood => {
+                write!(f, "no passage was understood yet: start `understand` first")
+            }
+            Self::BadQuestions(m) => write!(f, "the questions cannot be used: {m}"),
+            Self::InsideSource(name) => write!(
+                f,
+                "the file would lie in the source {name:?}, where it would be found itself"
             ),
             Self::NothingFits => write!(f, "the question leaves no room for a source"),
             Self::Model(e) => write!(f, "{e}"),

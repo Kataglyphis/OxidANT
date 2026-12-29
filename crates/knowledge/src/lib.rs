@@ -21,11 +21,16 @@ mod measure_tests;
 mod place;
 mod prompt;
 mod query;
+mod questions;
+mod ranking;
+#[cfg(test)]
+mod ranking_tests;
 mod read;
 #[cfg(test)]
 mod read_tests;
 #[cfg(test)]
 mod scale_tests;
+mod score;
 mod shelf;
 mod sources;
 mod store;
@@ -47,10 +52,12 @@ pub use error::KnowledgeError;
 pub use kinds::{Kind, State};
 pub use local::{LocalEmbedder, LocalModel};
 pub use meaning::Meaning;
-pub use measure::{Measure, Measured, Probe};
+pub use measure::{Comparison, Measured, Outcome};
 pub use place::default_dir;
 pub use prompt::Language;
 pub use query::{Found, Place};
+pub use questions::{Author, Draw, Question, QuestionKind, Written};
+pub use ranking::Ranking;
 pub use read::{Ended, Pace, ReadReport};
 pub use sources::{FileRef, NewSource, Source, SourceStatus, StateCount};
 pub use store::{Page, Reading, SettleReport};

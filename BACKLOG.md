@@ -58,10 +58,14 @@ its open work is here.
       then `knowledge measure` again. Done when 16 of the first 18 have the right file among the five places; the constants in `crates/knowledge/src/query.rs` and `crates/knowledge/src/store.rs` move until then.
 - [ ] **Your own files: measure the search by meaning** (S, ★★★). It is built and fast enough at three million passages
       ([docs/knowledge.md](docs/knowledge.md#search-by-meaning)), but it was tried with a scripted model only. Next: `understand`
-      with `bge-m3` on real folders, then `knowledge measure` with and without `--meaning`. Move `NEAR_ENOUGH` in
+      with `bge-m3` on real folders, then `knowledge measure` on one file of questions with and without `--meaning`. Move `NEAR_ENOUGH` in
       `crates/knowledge/src/local.rs` by what it shows, together with the row of `meaning_model` in the indexes made before. Done
-      when it finds more files than words alone, with one seed and model, and a search on the computer that will serve takes
-      under two seconds, the first one after a start too.
+      when `--against` says that it finds more files than words alone, with p below 0.05, and a search on the computer that will
+      serve takes under two seconds, the first one after a start too.
+- [ ] **Your own files: choose the ranking by measurement** (S, ★★★). `knowledge measure --ranking` knows candidates
+      ([docs/knowledge.md](docs/knowledge.md#other-rankings)), and none was measured on real files. Next: measure them on one file of
+      at least 100 questions, `score=word` for its time on a large index too. Done when the best one is the default in
+      `crates/knowledge/src/ranking.rs` and those that lost are deleted.
 - [ ] **Your own files in the app** (L, ★★★). After the row above: `src/api/knowledge.rs`, a folder picker in ANThology and a
       page in OmniAccelerANT that adds a folder, shows the progress and answers with sources. Done when the installed app reads
       a folder and answers on Windows arm64, Windows x64 and Linux.

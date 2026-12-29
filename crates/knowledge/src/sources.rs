@@ -280,6 +280,18 @@ impl Knowledge {
         })
     }
 
+    /// Refuses a file that would lie in a source: the program writes to none, and a search would find the file itself.
+    pub fn check_outside(&self, file: &Path) -> Result<(), KnowledgeError> {
+        let file = std::path::absolute(file).unwrap_or_else(|_| file.to_path_buf());
+        let folder = place::real(file.parent().unwrap_or(&file));
+        let mut sources = self.sources()?.into_iter();
+        let source =
+            sources.find(|source| folder.starts_with(place::real(Path::new(&source.root))));
+        source.map_or(Ok(()), |source| {
+            Err(KnowledgeError::InsideSource(source.name))
+        })
+    }
+
     /// Takes a source out: nothing of it is found from now on. [`Self::settle`] then erases it.
     pub fn remove_source(&self, id: u32) -> Result<(), KnowledgeError> {
         let mut db = self.writer();

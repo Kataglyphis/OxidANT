@@ -118,52 +118,196 @@ fn a_question_is_answered_from_the_folder() {
         .stderr(contains("cited [1]"));
 }
 
-#[test]
-fn a_measurement_prints_numbers_and_shows_the_files_only_when_asked() {
+/// Writes a file of an hour ago: one of this moment would wait, as one that is still being uploaded.
+fn write_old(path: &Path, text: &str) {
+    fs::write(path, text).unwrap();
+    let file = fs::File::options().write(true).open(path).unwrap();
+    let date = std::time::SystemTime::now() - Duration::from_secs(3_600);
+    file.set_modified(date).unwrap();
+}
+
+/// [`looked_at`] with a letter long enough to ask about, all of it read.
+fn with_a_long_letter() -> TempDir {
     let dir = looked_at();
     let path = dir.path().join("Haus/Zimtlaterne.txt");
     let thanks = "Wir danken und grüßen aus der Ferne. ".repeat(10);
-    fs::write(
+    write_old(
         &path,
-        format!("Der Quarzvogel wohnt in Musterstadt. {thanks}"),
-    )
-    .unwrap();
-    let file = fs::File::options().write(true).open(&path).unwrap();
-    file.set_modified(std::time::SystemTime::now() - Duration::from_secs(3_600))
-        .unwrap();
+        &format!("Der Quarzvogel wohnt in Musterstadt. {thanks}"),
+    );
     for args in [&["look"][..], &["approve", "1"], &["read"]] {
         knowledge(dir.path()).args(args).assert().success();
     }
-    let measure = |more: &[&str]| {
-        let mut script = vec![(404, "text/plain".into(), String::new())];
-        script.extend(["Wo wohnt der Quarzvogel?", "JA"].map(|reply| {
-            let body = chat_stream(&[reply], "stop", 9);
-            (200, "text/event-stream".into(), body)
-        }));
-        let server = FakeServer::script(script);
-        let output = knowledge(dir.path())
-            .env("RUST_LOG", "trace")
-            .args(["measure", "--model", "m", "--base-url", &server.base_url])
-            .args(more)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        let said = String::from_utf8(output.stdout).unwrap();
-        (said, String::from_utf8_lossy(&output.stderr).into_owned())
-    };
-    let (said, logged) = measure(&[]);
+    dir
+}
+
+/// A server that is no Ollama and then says `replies`, one a request.
+fn speaker(replies: &[&str]) -> FakeServer {
+    let mut script = vec![(404, "text/plain".into(), String::new())];
+    script.extend(replies.iter().map(|reply| {
+        let body = chat_stream(&[reply], "stop", 9);
+        (200, "text/event-stream".into(), body)
+    }));
+    FakeServer::script(script)
+}
+
+/// Runs `measure` in `dir`; returns what it said and what it logged.
+fn measure(dir: &Path, args: &[&str]) -> (String, String) {
+    let mut program = knowledge(dir);
+    program.current_dir(dir).env("RUST_LOG", "trace");
+    let output = program.arg("measure").args(args).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let text = |bytes| String::from_utf8(bytes).unwrap();
+    (text(output.stdout), text(output.stderr))
+}
+
+/// The lines without the last one of the summary, which tells how long a search took.
+fn without_times(said: &str) -> Vec<&str> {
+    let lines = said.lines();
+    lines
+        .filter(|line| !line.starts_with("a search: "))
+        .collect()
+}
+
+#[test]
+fn a_model_writes_the_questions_and_the_program_prints_numbers_only() {
+    let dir = with_a_long_letter();
+    let server = speaker(&["Wo wohnt der Quarzvogel?", "JA", "in Musterstadt"]);
+    let model = ["--model", "m", "--base-url", &server.base_url];
+    let write = [&["fragen.jsonl", "--write", "1"][..], &model].concat();
+    let (said, logged) = measure(dir.path(), &write);
     assert_eq!(
-        said,
-        "1: place 1\n\
-         1 questions: right file among the places 1, in the first place 1\n\
-         0 missed: another passage answers 0, listed by name 0\n\
-         not asked: 0 passages the model declined, 1 files without a passage\n"
+        without_times(&said),
+        [
+            "1 questions written, 0 of them by name; 0 files declined, 0 without a passage",
+            "words only, ranking default",
+            "fact: 1 questions, right file first 1, among the five 1, among fifty 1, answer in its excerpt 1 of 1",
+            "missed, but listed by name: 0",
+        ]
     );
     for word in ["Zimtlaterne", "Quarzvogel", "Musterstadt"] {
-        assert!(!logged.contains(word), "{word} in {logged}");
+        assert!(!logged.contains(word) && !said.contains(word), "{word}");
     }
-    let (said, _) = measure(&["--show"]);
-    assert!(said.contains("Wo wohnt der Quarzvogel?") && said.contains("Zimtlaterne.txt"));
+    let written = fs::read_to_string(dir.path().join("fragen.jsonl")).unwrap();
+    assert_eq!(
+        written,
+        "{\"question\":\"Wo wohnt der Quarzvogel?\",\"files\":[\"Haus: Zimtlaterne.txt\"],\
+         \"answer\":\"in Musterstadt\",\"kind\":\"fact\",\"by\":\"model\"}\n"
+    );
+    // The same questions again need no model.
+    let (again, _) = measure(dir.path(), &["fragen.jsonl"]);
+    assert_eq!(without_times(&again), without_times(&said)[1..]);
+    // Questions are never written over.
+    let mut program = knowledge(dir.path());
+    program.current_dir(dir.path()).arg("measure").args(write);
+    program
+        .assert()
+        .failure()
+        .stderr(contains("exists already"));
+}
+
+#[test]
+fn two_rankings_are_compared_question_by_question() {
+    let dir = with_a_long_letter();
+    let questions = [
+        r#"{"question": "Wo ist die Zimtlaterne?", "files": ["Haus: Zimtlaterne.txt"], "kind": "by name"}"#,
+        r#"{"question": "Wo wohnt der Quarzvogel?", "files": ["Zimtlaterne.txt"], "by": "model"}"#,
+        r#"{"question": "Wer gewann die Weltmeisterschaft?", "kind": "no answer"}"#,
+        r#"{"question": "Was steht im Mietvertrag?", "files": ["Haus: Mietvertrag.pdf"]}"#,
+    ];
+    fs::write(dir.path().join("fragen.jsonl"), questions.join("\n")).unwrap();
+    let (said, _) = measure(dir.path(), &["fragen.jsonl", "--save", "a.json"]);
+    assert_eq!(
+        without_times(&said),
+        [
+            "words only, ranking default",
+            "fact: 1 questions, right file first 1, among the five 1, among fifty 1, answer in its excerpt 0 of 0",
+            "by name: 1 questions, right file first 1, among the five 1, among fifty 1, answer in its excerpt 0 of 0",
+            "no answer: 1 questions, nothing shown for 1",
+            "all with a file: 2 questions, right file first 2, among the five 2, among fifty 2, answer in its excerpt 0 of 0",
+            "by a person: 1 questions, right file first 1, among the five 1, among fifty 1, answer in its excerpt 0 of 0",
+            "by a model: 1 questions, right file first 1, among the five 1, among fifty 1, answer in its excerpt 0 of 0",
+            "missed, but listed by name: 0",
+            "left out, for the index holds none of their files: 1",
+        ]
+    );
+    let names_off = [
+        "fragen.jsonl",
+        "--ranking",
+        "names=off",
+        "--against",
+        "a.json",
+    ];
+    let (said, _) = measure(
+        dir.path(),
+        &[&names_off[..], &["--details", "einzeln.txt"]].concat(),
+    );
+    let lines = without_times(&said);
+    assert_eq!(lines[0], "words only, ranking names=0");
+    assert_eq!(
+        lines[7..],
+        [
+            "missed, but listed by name: 1",
+            "left out, for the index holds none of their files: 1",
+            "against words only, ranking default",
+            "among the five: won 0, lost 1, unchanged 1, p = 1.000",
+            "earlier place: won 0, lost 1, unchanged 1, p = 1.000",
+            "nothing shown: won 0, lost 0, unchanged 1, p = 1.000",
+        ]
+    );
+    assert!(!said.contains("Zimtlaterne") && !said.contains("Quarzvogel"));
+    let details = fs::read_to_string(dir.path().join("einzeln.txt")).unwrap();
+    assert!(
+        details.starts_with(
+            "lost: not found (before: place 1)  Wo ist die Zimtlaterne?\n    right  Haus: Zimtlaterne.txt\n    \
+             name   Haus: Zimtlaterne.txt\nplace 1 (before: place 1)  Wo wohnt der Quarzvogel?\n"
+        ),
+        "{details}"
+    );
+    assert!(details.contains("    [1]    Haus: Zimtlaterne.txt\n"));
+    assert!(details.contains("nothing shown (before: nothing shown)  Wer gewann"));
+    let left_out = "left out, not in the index: Haus: Mietvertrag.pdf  Was steht im Mietvertrag?\n";
+    assert!(details.ends_with(left_out), "{details}");
+    // A question the earlier file did not have, and an index that grew.
+    let more = r#"{"question": "Wann endet der Stromvertrag?", "files": ["Strom.txt"]}"#;
+    let changed = format!("{}\n{more}", questions[1]);
+    fs::write(dir.path().join("fragen.jsonl"), changed).unwrap();
+    write_old(&dir.path().join("Haus/neu.txt"), "Ein neuer Brief.");
+    for args in [&["look"][..], &["read"]] {
+        knowledge(dir.path()).args(args).assert().success();
+    }
+    let (said, _) = measure(dir.path(), &["fragen.jsonl", "--against", "a.json"]);
+    assert!(
+        said.contains("asked them: 3\nthe index changed, from 2 passages to 3"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_miss_may_be_judged_and_no_file_goes_into_a_source() {
+    let dir = with_a_long_letter();
+    let question = r#"{"question": "Stromvertrag?", "files": ["Zimtlaterne.txt"]}"#;
+    fs::write(dir.path().join("fragen.jsonl"), question).unwrap();
+    let server = speaker(&["Ja."]);
+    let model = ["--model", "m", "--base-url", &server.base_url];
+    let judge = [&["fragen.jsonl", "--judge"][..], &model].concat();
+    let (said, _) = measure(dir.path(), &judge);
+    assert!(said.contains("as the model judges it: 1 of 1\n"), "{said}");
+    fs::write(dir.path().join("Haus/fragen.jsonl"), question).unwrap();
+    for args in [
+        &["Haus/fragen.jsonl"][..],
+        &["fragen.jsonl", "--save", "Haus/a.json"],
+        &["fragen.jsonl", "--details", "Haus/a.txt"],
+    ] {
+        let mut program = knowledge(dir.path());
+        program.current_dir(dir.path()).arg("measure").args(args);
+        let refused = "would lie in the source \"Haus\"";
+        program.assert().failure().stderr(contains(refused));
+    }
+    assert!(!dir.path().join("Haus/a.json").exists());
+    let mut program = knowledge(dir.path());
+    program.args(["measure", "x", "--ranking", "names=turns,merge=documents"]);
+    program.assert().failure().stderr(contains("names=0.5"));
 }
 
 #[test]

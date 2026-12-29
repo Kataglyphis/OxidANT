@@ -14,7 +14,7 @@ target/knowledge/knowledge approve 1
 target/knowledge/knowledge read                                # hours for a large folder; Ctrl+C stops it cleanly
 target/knowledge/knowledge ask "When does the lease end?" --base-url http://127.0.0.1:11434 --model qwen3:4b
 target/knowledge/knowledge ask "When does the lease end?" --find   # the passages only, no model
-target/knowledge/knowledge measure --base-url http://127.0.0.1:11434 --model qwen3:4b   # how often a question finds its file
+target/knowledge/knowledge measure questions.jsonl             # how often a question finds its file
 ```
 
 - `--profile knowledge` is `release` with `panic = "unwind"`. `read` refuses a build that aborts on a panic.
@@ -74,22 +74,74 @@ Get-Content .\knowledge-task.log -Tail 3             # the output of the last co
 
 ## Measuring the search
 
-`knowledge measure` tells how often a question finds its file:
+`knowledge measure` asks the questions of a file and tells how often the search finds the right file. The same questions
+asked twice compare two versions, two settings, or words with meaning.
 
-1. It draws files that were read, one of each folder before the second of any.
-2. A model on this computer writes one question from a passage of each. The model then judges whether the question names what
-   it is about. This comes before the search, so a result cannot choose the questions.
-3. The search runs. A copy of the file counts as the file.
-4. After a miss the model judges whether another passage answers the question.
+```bash
+target/knowledge/knowledge measure questions.jsonl --write 100 --base-url http://127.0.0.1:11434 --model qwen3:4b
+target/knowledge/knowledge measure questions.jsonl --save words.json
+target/knowledge/knowledge --meaning bge-m3 measure questions.jsonl --against words.json
+```
 
-- It prints numbers only. `--show` adds the questions and the files' paths, which quote your files.
-- `--questions 20` and `--seed 1` are the defaults. On an unchanged index a seed draws the same files, so two versions can be
-  compared. Use the same model for both.
-- A small model writes vague questions. Compare numbers of one model only, and look at some questions with `--show`.
-- It writes nothing, and a `read` beside it waits until it ends.
+### The questions
+
+One a line as JSON. A person writes them by hand, or `--write` has a model write them:
+
+```json
+{"question": "When does the lease end?", "files": ["Papers: Flat/lease.pdf"], "answer": "30 June 2027"}
+{"question": "And who signed it?", "before": "When does the lease end?", "files": ["Papers: Flat/lease.pdf"], "kind": "follow-up"}
+{"question": "Which car did we buy in 1950?", "kind": "no answer"}
+```
+
+- `files` stand there as `ask --find` shows them. Each of them is right, and so is every file with the same content.
+- `answer` is optional: words that stand in the right passage one after the other.
+- `kind` is `fact` when absent, else `by name`, `by date`, `follow-up` or `no answer`. `by` is `person` or `model`.
+- The file quotes yours, so it stays on this computer. In the folder of a source the search would find the questions
+  themselves; the program refuses it there.
+
+The model gets files that were read, one of each folder before the second of any:
+
+1. It writes a question from a passage, judges whether the question names what it is about, and copies the words that answer.
+   Words that are not in the passage are left out.
+2. Every fourth question is `by name`: there it sees only the file's name. Dates, follow-ups and questions without an answer
+   need a person.
+
+- `--seed` draws other files. All questions are written before the first search, so no result can choose them.
+- A small model writes vague questions. Read the file, and delete the lines nobody would ask.
+
+### The result
+
+- For each kind it prints how often the right file came first, among the five places a user sees and among fifty, and how
+  often its excerpt holds the answer. For `no answer` it counts the questions that showed nothing.
+- It prints numbers only. `--save` keeps them for each question, and of the question itself only an id.
+- `--against` counts the questions won, lost and unchanged. `p` is the exact two-sided sign test: how often chance alone would
+  part won and lost this far. Below 0.05 the difference counts, which takes at least six won and none lost. "Among the five"
+  decides. A line that was changed is another question.
+- `--details FILE` writes each question with its place, now and in the earlier result, and the files it found into a local
+  file. At its end stand the questions that were left out because the index holds none of their files.
+- `--judge` asks the model after each miss whether another passage answers the question.
+- When the model for meaning fails, a measurement ends: a search by words alone would mix two things.
+- A `read` beside it waits until it ends.
+
+### Other rankings
+
+`--ranking names=off,damping=60` measures another order of the passages. No other command knows it.
+
+| Setting | Values, the default first |
+| --- | --- |
+| `words`, `meaning` | `1`, the weight of the list; `off` leaves it out |
+| `names` | `turns` with the passages; `free`, the places no passage takes; a weight, as a third list; `off` |
+| `damping` | `10`, any number above 0: the place n of a list, counted from 0, is worth 1 / (10 + n) |
+| `merge` | `passages`; `documents`: words, meaning and names each rank documents, and every document shows one page before any shows a second |
+| `score` | `spelling`: a word counts once for each of its spellings; `word`: once in all, among the 300 best pages of a list |
+
+With `merge=documents` the names have a weight, 1 when none is given. `meaning=off` is the search by words alone,
+`words=off,names=off` the search by meaning alone.
+
+### First figures
 
 Measured on 2026-12-28 with a 9B model on a Snapdragon X, on an index of about 1,000 texts, by the script this command
-replaces:
+replaces. Its questions were not kept, so nothing can be compared with them:
 
 | Questions | Right file among five | First place | Misses another passage answers | Declined | Time |
 | --- | --- | --- | --- | --- | --- |
@@ -170,4 +222,5 @@ The constants stand at the top of `crates/knowledge/src/query.rs` and `crates/kn
 `cargo test -p kataglyphis_knowledge -p kataglyphis_knowledge_cli`. The names say what breaks:
 `the_contract_stands_among_five_thousand_manual_pages`, `a_file_that_kills_the_program_is_given_up_and_its_neighbours_are_not`,
 `a_forgotten_word_is_in_no_byte_of_the_files`,
-`a_measurement_prints_numbers_and_shows_the_files_only_when_asked`.
+`a_model_writes_the_questions_and_the_program_prints_numbers_only`,
+`the_sign_test_is_exact_and_two_sided`.

@@ -36,7 +36,7 @@ pub(crate) fn point(text: &str, numbers: usize) -> Vec<f32> {
 pub(crate) struct Manner {
     /// The numbers of a point.
     pub(crate) numbers: usize,
-    digest: &'static str,
+    pub(crate) digest: &'static str,
     /// Where it hands its texts on to.
     remote_host: &'static str,
     /// Refuses a request that holds this, as Ollama does when a point is no number; an empty word is in every request.

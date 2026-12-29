@@ -71,7 +71,7 @@ enum Command {
     Status,
     /// Answers a question from the files, or only lists the passages that fit.
     Ask(ask::AskArgs),
-    /// Measures the search: a model on this computer writes questions from read files. Prints numbers only.
+    /// Measures the search with a file of questions, which a model on this computer can write. Prints numbers only.
     Measure(measure::MeasureArgs),
     /// Forgets a source and erases its text from the index. The files themselves are never touched.
     Remove { source: u32 },

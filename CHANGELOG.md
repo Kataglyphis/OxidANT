@@ -43,6 +43,16 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The test that the shadow maps stay until the traced scene is ready uploads one piece a frame. Its small scene could be
   built within the frame that asked for it.
 
+### 2026-12-29 — Your own files: two searches compared fairly
+
+- `knowledge measure` reads its questions from a file, one a line as JSON. A person writes it by hand, or `--write 100` has a
+  model on this computer write it, every fourth question by a file's name
+  ([how](docs/knowledge.md#measuring-the-search)).
+- It tells where the right file stands down to the fiftieth place and whether the excerpt holds the answer.
+- `--save` and `--against` compare two measurements question by question, with an exact sign test. `--details` replaces
+  `--show` and writes to a file.
+- `--ranking` measures another order of the passages, among them a merge per document and one score per word.
+
 ### 2026-12-29 — Your own files: search by meaning
 
 - `knowledge --meaning bge-m3 understand` gives each passage a point from a model on this computer. With `--meaning`, `ask`

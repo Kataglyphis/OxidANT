@@ -375,6 +375,13 @@ fn grouped(whole: &str) -> String {
     groups.join(" ")
 }
 
+/// Whether `words` stand one after the other in `text`, whatever their case, accents and the signs between them.
+pub fn holds(text: &str, words: &str) -> bool {
+    let (text, words) = (tokens(text), tokens(words));
+    let mut runs = text.windows(words.len().max(1));
+    !words.is_empty() && runs.any(|run| run.iter().zip(&words).all(|((_, a), (_, b))| a == b))
+}
+
 /// How many words of `text` only German uses, and how many only English does.
 pub fn languages(text: &str) -> (usize, usize) {
     let count = |filler: &str, other: &str, words: &[(Range<usize>, String)]| {
@@ -509,6 +516,22 @@ mod tests {
         }
         // No day, but still a year to look for.
         assert_eq!(own("am 99.99.2024"), ["99", "2024"]);
+    }
+
+    #[test]
+    fn words_are_held_in_their_order_whatever_stands_between_them() {
+        let text = "Der Vertrag\nendet am 31.12.2027 – ohne Kündigung.";
+        for words in [
+            "endet am 31. 12. 2027",
+            "VERTRAG endet",
+            "Kündigung",
+            "kundigung",
+        ] {
+            assert!(holds(text, words), "{words}");
+        }
+        for words in ["am endet", "Vertrag am", "31.12.20", "", "–"] {
+            assert!(!holds(text, words), "{words}");
+        }
     }
 
     #[test]

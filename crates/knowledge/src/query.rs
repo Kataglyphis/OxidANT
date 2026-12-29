@@ -5,15 +5,17 @@ use std::panic::resume_unwind;
 
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 
-use crate::meaning::Near;
+use crate::meaning::{Asked, Near};
 use crate::prompt::reads_like_orders;
+use crate::ranking::{Names, Ranking};
+use crate::score::Score;
 use crate::shelf::Shelf;
 use crate::sources::{file_from, FileRef, FILE_COLUMNS, FINDABLE};
 use crate::words::{fold, terms, tokens, Term};
 use crate::{Knowledge, KnowledgeError};
 
 /// Papers and library take turns: of five places three go to papers. A shelf without a hit leaves its places.
-const PLACES: [Shelf; 5] = [
+pub(crate) const PLACES: [Shelf; 5] = [
     Shelf::Paper,
     Shelf::Paper,
     Shelf::Library,
@@ -23,6 +25,8 @@ const PLACES: [Shelf; 5] = [
 const PAGES_PER_DOCUMENT: usize = 2;
 /// What a search looks at beyond the places, for copies and pages that fall out.
 const HITS_PER_SHELF: usize = 60;
+/// FTS5's best hits, which [`Score`] puts in an order of its own.
+const HITS_TO_SCORE: usize = 300;
 const NAME_HITS: usize = 100;
 /// Files listed because of their name alone, photos and films among them.
 const NAMES_SHOWN: usize = 10;
@@ -34,8 +38,6 @@ const COMMON_SHARE: i64 = 20;
 const WORDS_KEPT: usize = 2;
 /// A smaller library is searched for every word: there it costs nothing.
 const SMALL_LIBRARY: i64 = 20_000;
-/// A place in a list counts 1 / (this + place), so a passage high in both lists comes before the best of one.
-const RANK_DAMPING: f64 = 10.0;
 /// The letters of a page the model and the user see.
 pub const EXCERPT_CHARS: usize = 1_200;
 
@@ -69,14 +71,14 @@ pub struct Found {
 }
 
 /// One passage that matched, before its file is known.
-struct Hit {
-    passage: i64,
-    content: i64,
-    page: Option<u32>,
-    text: String,
-    near: usize,
+pub(crate) struct Hit {
+    pub(crate) passage: i64,
+    pub(crate) content: i64,
+    pub(crate) page: Option<u32>,
+    pub(crate) text: String,
+    pub(crate) near: usize,
     /// The file whose name fits; else the newest one with this content is shown.
-    file: Option<FileRef>,
+    pub(crate) file: Option<FileRef>,
 }
 
 /// The part of `text` with most of the question's words, about `chars` letters long and cut between words. Without one
@@ -192,13 +194,33 @@ fn sql(template: &str, shelf: Shelf) -> String {
         .replace("{columns}", FILE_COLUMNS)
 }
 
-fn text_hits(db: &Connection, shelf: Shelf, terms: &[Term]) -> Result<Vec<Hit>, KnowledgeError> {
+fn text_hits(
+    db: &Connection,
+    shelf: Shelf,
+    terms: &[Term],
+    one_score_per_word: bool,
+) -> Result<Vec<Hit>, KnowledgeError> {
     if terms.is_empty() {
         return Ok(Vec::new());
     }
+    let most = match one_score_per_word {
+        true => HITS_TO_SCORE,
+        false => HITS_PER_SHELF,
+    };
     let mut rows = db.prepare_cached(&sql(HIT_SQL, shelf))?;
-    let found = rows.query_map(params![any_of(terms), HITS_PER_SHELF], hit_from)?;
-    Ok(found.collect::<Result<_, _>>()?)
+    let found = rows.query_map(params![any_of(terms), most], hit_from)?;
+    let found = found.collect::<Result<Vec<_>, _>>()?;
+    if !one_score_per_word {
+        return Ok(found);
+    }
+    let score = Score::new(db, shelf.table(), terms)?;
+    let scored = found
+        .into_iter()
+        .map(|hit| (score.of(&[(1.0, &hit.text)]), hit));
+    let mut scored: Vec<(f64, Hit)> = scored.collect();
+    scored.sort_by(|(a, _), (b, _)| b.total_cmp(a));
+    scored.truncate(HITS_PER_SHELF);
+    Ok(scored.into_iter().map(|(_, hit)| hit).collect())
 }
 
 fn hit_from(row: &Row<'_>) -> rusqlite::Result<Hit> {
@@ -229,31 +251,6 @@ fn near_hits(db: &Connection, shelf: Shelf, near: &[Near]) -> Result<Vec<Hit>, K
     hits.filter_map(Result::transpose).collect()
 }
 
-/// Two rankings of one shelf as one.
-fn fuse(words: Vec<Hit>, meaning: Vec<Hit>) -> Vec<Hit> {
-    let mut fused: Vec<(f64, Hit)> = Vec::with_capacity(words.len() + meaning.len());
-    let mut known: HashMap<i64, usize> = HashMap::new();
-    for list in [words, meaning] {
-        for (rank, hit) in list.into_iter().enumerate() {
-            let worth = 1.0 / (RANK_DAMPING + rank as f64);
-            match known.get(&hit.passage) {
-                Some(at) => {
-                    let (sum, known) = &mut fused[*at];
-                    *sum += worth;
-                    known.near = known.near.max(hit.near);
-                }
-                None => {
-                    known.insert(hit.passage, fused.len());
-                    fused.push((worth, hit));
-                }
-            }
-        }
-    }
-    // Stable: at equal worth the hit with the question's words stays first.
-    fused.sort_by(|(a, _), (b, _)| b.total_cmp(a));
-    fused.into_iter().map(|(_, hit)| hit).collect()
-}
-
 /// A file whose name or folder fits, with the shelf of its text if it has one.
 struct Named {
     file: FileRef,
@@ -267,7 +264,11 @@ const NAME_SQL: &str = "SELECT {columns}, f.content_id, c.shelf, n.rank
     WHERE n.file_name MATCH ?1 AND n.rank MATCH 'bm25(4.0, 1.0)' AND {findable}
     ORDER BY n.rank LIMIT ?2";
 
-fn name_hits(db: &Connection, terms: &[Term]) -> Result<Vec<Named>, KnowledgeError> {
+fn name_hits(
+    db: &Connection,
+    terms: &[Term],
+    one_score_per_word: bool,
+) -> Result<Vec<Named>, KnowledgeError> {
     if terms.is_empty() {
         return Ok(Vec::new());
     }
@@ -282,6 +283,15 @@ fn name_hits(db: &Connection, terms: &[Term]) -> Result<Vec<Named>, KnowledgeErr
         Ok((row.get::<_, f64>(10)?, named))
     })?;
     let mut found: Vec<(f64, Named)> = found.collect::<Result<_, _>>()?;
+    if one_score_per_word {
+        let score = Score::new(db, "file_name", terms)?;
+        let mut name = db.prepare_cached("SELECT name, folder FROM file_name WHERE rowid = ?1")?;
+        for (rank, named) in &mut found {
+            let (name, folder): (String, String) =
+                name.query_row([named.file.id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            *rank = -score.of(&[(4.0, &name), (1.0, &folder)]);
+        }
+    }
     // Contracts of one name differ by their year: among names that fit equally well the newest file comes first.
     found.sort_by_key(|(rank, named)| ((rank * 2.0).round() as i64, -named.file.mtime_ns));
     Ok(found.into_iter().map(|(_, named)| named).collect())
@@ -327,6 +337,54 @@ fn take_turns(text: Vec<Hit>, named: Vec<Hit>) -> VecDeque<Hit> {
     }
 }
 
+/// The documents of a shelf whose name fits, each once.
+fn named_documents(names: &[Named], shelf: Shelf) -> Vec<(i64, &FileRef)> {
+    let mut seen = HashSet::new();
+    let names = names.iter().filter(|name| name.shelf == Some(shelf));
+    let contents = names.filter_map(|name| Some((name.content?, &name.file)));
+    contents
+        .filter(|(content, _)| seen.insert(*content))
+        .collect()
+}
+
+/// The hits of one shelf in the order they are shown, and those that only get a place nothing else takes.
+type Queues = (VecDeque<Hit>, VecDeque<Hit>);
+
+/// Makes one order of what the words, the meaning and the names of one shelf found.
+fn merge(
+    ranking: &Ranking,
+    words: Vec<Hit>,
+    meaning: Vec<Hit>,
+    named: Vec<Hit>,
+    names: &[(i64, &FileRef)],
+) -> Queues {
+    let documents = |hits: &[Hit]| hits.iter().map(|hit| hit.content).collect::<Vec<_>>();
+    let (by_words, by_meaning) = (ranking.words, ranking.meaning);
+    match ranking.names {
+        Names::Turns => {
+            let text = ranking.fuse([(by_words, words), (by_meaning, meaning)]);
+            (take_turns(text, named), VecDeque::new())
+        }
+        Names::Free => {
+            let text = ranking.fuse([(by_words, words), (by_meaning, meaning)]);
+            (text.into(), named.into())
+        }
+        Names::Weight(by_name) => {
+            let lists = [
+                (by_words, documents(&words)),
+                (by_meaning, documents(&meaning)),
+                (by_name, names.iter().map(|(content, _)| *content).collect()),
+            ];
+            let hits = [(by_words, words), (by_meaning, meaning), (by_name, named)];
+            let mut hits = ranking.fuse(hits);
+            if ranking.documents {
+                hits = ranking.by_document(hits, lists);
+            }
+            (hits.into(), VecDeque::new())
+        }
+    }
+}
+
 struct Search<'a> {
     db: &'a Transaction<'a>,
     found: Found,
@@ -336,6 +394,23 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
+    /// Gives out places until there are `most` of them or no hit is left.
+    fn fill(
+        &mut self,
+        shelves: &mut [VecDeque<Hit>; 2],
+        most: usize,
+    ) -> Result<(), KnowledgeError> {
+        while self.found.places.len() < most {
+            let shelf = PLACES[self.found.places.len() % PLACES.len()];
+            if !self.choose(&mut shelves[shelf as usize])?
+                && !self.choose(&mut shelves[shelf.other() as usize])?
+            {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     /// Takes the next hit that is neither the third page of a document nor a page already chosen.
     fn choose(&mut self, hits: &mut VecDeque<Hit>) -> Result<bool, KnowledgeError> {
         while let Some(hit) = hits.pop_front() {
@@ -394,28 +469,28 @@ fn by_words(
     db: &Connection,
     shelf: Shelf,
     terms: &[Term],
-    names: &[Named],
+    names: &[(i64, &FileRef)],
+    ranking: &Ranking,
 ) -> Result<(Vec<Hit>, Vec<Hit>), KnowledgeError> {
     let words = match shelf {
+        _ if ranking.words == 0.0 => Vec::new(),
         Shelf::Paper => terms.to_vec(),
         Shelf::Library => rare_terms(db, terms)?,
     };
+    let looked_through = match ranking.names {
+        Names::Weight(0.0) => 0,
+        _ => NAMED_DOCUMENTS,
+    };
     let mut named = Vec::new();
-    let mut seen = HashSet::new();
-    for name in names.iter().filter(|name| name.shelf == Some(shelf)) {
-        let Some(content) = name.content.filter(|content| seen.insert(*content)) else {
-            continue;
-        };
-        if seen.len() > NAMED_DOCUMENTS {
-            break;
-        }
-        let page = best_page(db, shelf, content, terms)?;
+    for (content, file) in names.iter().take(looked_through) {
+        let page = best_page(db, shelf, *content, terms)?;
         named.extend(page.map(|page| Hit {
-            file: Some(name.file.clone()),
+            file: Some((*file).clone()),
             ..page
         }));
     }
-    Ok((text_hits(db, shelf, &words)?, named))
+    let hits = text_hits(db, shelf, &words, ranking.one_score_per_word)?;
+    Ok((hits, named))
 }
 
 impl Knowledge {
@@ -427,45 +502,61 @@ impl Knowledge {
             // Words still find most files, so a model that is off costs hits, not the answer.
             Err(e) => (None, Some(e.to_string())),
         };
+        let ranking = Ranking::default();
+        let found = self.search(question, before, point, &ranking, PLACES.len())?;
+        Ok(Found {
+            words_only,
+            ..found
+        })
+    }
+
+    /// The first `most` passages in the order of `ranking`; those after the fifth are only for a measurement.
+    pub(crate) fn search(
+        &self,
+        question: &str,
+        before: Option<&str>,
+        point: Option<Asked>,
+        ranking: &Ranking,
+        most: usize,
+    ) -> Result<Found, KnowledgeError> {
         let mut db = self.reader()?;
         // One view of the index, however much a reading writes meanwhile.
         let db = db.transaction()?;
         let terms = terms(question, before);
-        let names = name_hits(&db, &terms)?;
+        let names = name_hits(&db, &terms, ranking.one_score_per_word)?;
+        let named = Shelf::BOTH.map(|shelf| named_documents(&names, shelf));
         // Side by side: both wait for the disk, and a search has two seconds.
         let (near, by_words) = std::thread::scope(|scope| {
-            let near = point.map(|point| scope.spawn(move || self.nearest(&point)));
-            let by_words = Shelf::BOTH.map(|shelf| by_words(&db, shelf, &terms, &names));
+            let near = point.filter(|_| ranking.meaning > 0.0);
+            let near = near.map(|point| scope.spawn(move || self.nearest(&point)));
+            let by_words = Shelf::BOTH
+                .map(|shelf| by_words(&db, shelf, &terms, &named[shelf as usize], ranking));
             let near = near.map(|near| near.join().unwrap_or_else(|e| resume_unwind(e)));
             (near.transpose(), by_words)
         });
         let near = near?.unwrap_or_default();
-        let mut shelves = HashMap::new();
+        let mut shelves: [VecDeque<Hit>; 2] = Default::default();
+        let mut spare: [VecDeque<Hit>; 2] = Default::default();
         for (shelf, by_words) in Shelf::BOTH.into_iter().zip(by_words) {
-            let (text, named) = by_words?;
-            let text = fuse(text, near_hits(&db, shelf, &near[shelf as usize])?);
-            shelves.insert(shelf, take_turns(text, named));
+            let at = shelf as usize;
+            let (words, by_name) = by_words?;
+            let meaning = near_hits(&db, shelf, &near[at])?;
+            (shelves[at], spare[at]) = merge(ranking, words, meaning, by_name, &named[at]);
         }
         let mut search = Search {
             db: &db,
             found: Found {
                 terms,
-                words_only,
                 ..Found::default()
             },
             pages: HashMap::new(),
             texts: HashSet::new(),
         };
-        for shelf in PLACES {
-            for shelf in [shelf, shelf.other()] {
-                let hits = shelves.entry(shelf).or_default();
-                if search.choose(hits)? {
-                    break;
-                }
-            }
-        }
+        search.fill(&mut shelves, most)?;
+        search.fill(&mut spare, most)?;
         let mut found = search.found;
-        let shown: HashSet<u32> = found.places.iter().map(|place| place.file.id).collect();
+        let shown = found.places.iter().take(PLACES.len());
+        let shown: HashSet<u32> = shown.map(|place| place.file.id).collect();
         let others = names.into_iter().map(|name| name.file);
         found.by_name = others
             .filter(|file| !shown.contains(&file.id))
@@ -531,26 +622,6 @@ mod tests {
         assert!(part.chars().count() > 280, "{part}");
         let part = excerpt(&text, &terms("Vertrag", None), 0, 300);
         assert!(part.contains("31.12.2027"), "the words come first: {part}");
-    }
-
-    #[test]
-    fn a_place_in_both_lists_counts_twice_and_a_low_one_counts_less() {
-        let hit = |passage: i64, near: usize| Hit {
-            passage,
-            content: passage,
-            page: None,
-            text: String::new(),
-            near,
-            file: None,
-        };
-        let words = [1, 2, 3, 4, 5].map(|passage| hit(passage, 0)).into();
-        let meaning = [6, 7, 5].map(|passage| hit(passage, 70)).into();
-        let fused = fuse(words, meaning);
-        let order: Vec<_> = fused.iter().map(|hit| (hit.passage, hit.near)).collect();
-        assert_eq!(
-            order,
-            [(5, 70), (1, 0), (6, 70), (2, 0), (7, 70), (3, 0), (4, 0)]
-        );
     }
 
     #[test]

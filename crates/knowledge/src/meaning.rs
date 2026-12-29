@@ -93,7 +93,7 @@ pub(crate) struct Pointed {
 }
 
 /// A question as the model for meaning sees it.
-pub(crate) struct Question {
+pub(crate) struct Asked {
     pub(crate) point: Vec<f32>,
     pub(crate) near_enough: f32,
 }
@@ -224,7 +224,7 @@ fn scan(
 /// How near these points really are to the question. One that was erased meanwhile is left out.
 fn measured(
     db: &Connection,
-    question: &Question,
+    question: &Asked,
     points: &[(i64, Shelf)],
 ) -> Result<Vec<(Shelf, Near)>, KnowledgeError> {
     let mut numbers =
@@ -373,7 +373,7 @@ impl Knowledge {
         &self,
         question: &str,
         before: Option<&str>,
-    ) -> Result<Option<Question>, KnowledgeError> {
+    ) -> Result<Option<Asked>, KnowledgeError> {
         let Some(embedder) = &self.embedder else {
             return Ok(None);
         };
@@ -392,7 +392,7 @@ impl Knowledge {
         let Some(point) = point.filter(|point| point.len() == numbers) else {
             return Err(KnowledgeError::MeaningChanged(model.name));
         };
-        Ok(Some(Question {
+        Ok(Some(Asked {
             point,
             near_enough: model.near_enough,
         }))
@@ -417,7 +417,7 @@ impl Knowledge {
 
     /// For each shelf the passages near enough to the question, the nearest first. Only texts a search may
     /// show take part, so no other takes a place from them.
-    pub(crate) fn nearest(&self, question: &Question) -> Result<[Vec<Near>; 2], KnowledgeError> {
+    pub(crate) fn nearest(&self, question: &Asked) -> Result<[Vec<Near>; 2], KnowledgeError> {
         let texts = &Texts::findable(&self.reader()?)?;
         let wanted = signs(&question.point);
         let mut nearest = Shelf::BOTH.map(|_| Nearest::new(CANDIDATES));
