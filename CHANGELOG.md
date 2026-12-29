@@ -54,6 +54,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   `status` names the reasons, and `understand --again` tries those passages once more.
 - The index refuses a model that was updated or is asked in another way than the one that understood it.
 - `Endpoint::digest` in `crates/text` names the digest an Ollama server lists for a model.
+- `Start-KnowledgeTask.ps1` lies beside `knowledge.exe` in the arm64 artifact. It runs a command in the session of the person
+  who is signed in, which alone sees their network drives.
 
 ### 2026-12-29 — A release is built once
 

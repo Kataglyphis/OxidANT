@@ -183,6 +183,8 @@ function Invoke-KnowledgeProgramStep {
     Initialize-BuildDirectory -Path $programDir -Empty
     $exePath = Join-Path $programDir 'knowledge.exe'
     Copy-Item -LiteralPath (Join-Path $layout.ArchTargetDir 'knowledge\knowledge.exe') -Destination $exePath
+    # The PC it runs on has no checkout, and there an SSH session needs this script to reach network drives.
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Start-KnowledgeTask.ps1') -Destination $programDir
     $null = Copy-PeImportClosure -Path @($exePath) -SearchDirectory @(Get-ProductDllSearchPath -Arch $layout.Arch) -Destination $programDir -Arch $layout.Arch
     Copy-PackageLicense -Path $projectLicense -Destination $programDir | Out-Null
     Copy-CargoLicenseText -RootPackage 'kataglyphis_knowledge_cli' -Destination (Join-Path $programDir 'licenses\cargo')

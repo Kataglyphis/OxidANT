@@ -62,8 +62,15 @@ target/knowledge/knowledge --meaning bge-m3 ask "When does the lease end?" --fin
    and the next `read` goes on.
 5. `.\knowledge.exe status` shows what was read, what waits and why files failed.
 
-An SSH session does not see the network drives of the person who is signed in. Start the program in that person's session,
-for example with a scheduled task that runs only while they are signed in. Its default ends a task after three days.
+An SSH session does not see the network drives of the person who is signed in. `Start-KnowledgeTask.ps1`, beside the
+program in the artifact, runs a command in that person's session, without a window and without a time limit:
+
+```powershell
+.\Start-KnowledgeTask.ps1 look
+.\Start-KnowledgeTask.ps1 read                       # Stop-ScheduledTask KataglyphisKnowledge ends it; the next start goes on
+.\Start-KnowledgeTask.ps1 '--meaning' bge-m3 understand
+Get-Content .\knowledge-task.log -Tail 3             # the output of the last command; it may name files
+```
 
 ## Measuring the search
 
