@@ -32,7 +32,7 @@ pub use kataglyphis_inference::person_detection;
 pub use kataglyphis_text as text;
 
 #[cfg(desktop)]
-mod detection_history;
+use kataglyphis_core::detection_history;
 #[cfg(all(test, any(target_os = "linux", windows)))]
 #[path = "../crates/inference/tests/common/endless.rs"]
 #[allow(dead_code)]

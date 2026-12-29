@@ -17,13 +17,7 @@ pub async fn read_file(path: impl AsRef<Path>) -> Result<String> {
 
 /// Milliseconds since the Unix epoch; wasm32-unknown-unknown has no clock to ask.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn unix_ms_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| {
-            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-        })
-}
+pub(crate) use kataglyphis_core::detection_history::unix_ms_now;
 
 fn count_lines_and_words(path: &Path) -> Result<(usize, usize)> {
     use std::io::{BufRead, BufReader};

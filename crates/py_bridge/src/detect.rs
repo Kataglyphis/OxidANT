@@ -2,7 +2,7 @@
 //! it, the one name that may fall back.
 
 use anyhow::{bail, Result};
-use kataglyphis_core::detection::Detection;
+pub use kataglyphis_core::detection::Detection;
 use kataglyphis_inference::person_detection::{self, PersonDetector};
 
 /// The lowest score a detection may have, as the app's `detect_rgba` floor.
