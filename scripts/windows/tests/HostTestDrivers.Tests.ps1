@@ -1,0 +1,77 @@
+#requires -Version 7.0
+
+# Invoke-HostTests.ps1 with a stand-in for the hub's runner and lavapipe installer: which program runs on which driver, and how.
+BeforeAll {
+  $script:source = Join-Path $PSScriptRoot '..\Invoke-HostTests.ps1'
+  $ast = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script:source).Path, [ref]$null, [ref]$null)
+  $assignment = $ast.Find({ param($node) $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and "$($node.Left)" -eq '$onWarp' }, $true)
+  $script:onWarp = @($assignment.Right.FindAll({ param($node) $node -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true).Value)
+
+  function New-HostTestFixture([string[]]$Program) {
+    $root = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+    $hub = Join-Path $root 'third_party\ANTfrastructure\windows\scripts'
+    $null = New-Item -ItemType Directory -Force -Path (Join-Path $root 'scripts\windows'), (Join-Path $root 'target\host-tests'), (Join-Path $hub 'build'), (Join-Path $hub 'host')
+    Copy-Item -LiteralPath $script:source -Destination (Join-Path $root 'scripts\windows')
+    $entries = @($Program | ForEach-Object { [ordered]@{ exe = "..\debug\$_-0123456789abcdef.exe"; kind = 'cargo'; args = @('--nocapture') } })
+    ConvertTo-Json -InputObject $entries -Depth 4 | Set-Content -LiteralPath (Join-Path $root 'target\host-tests\tests.json')
+    # Records what it was given; FAIL_ON names the backend whose tests fail.
+    Set-Content -LiteralPath (Join-Path $hub 'build\Invoke-StagedTests.ps1') -Value @'
+param([string]$Manifest, [switch]$AssertVerdict)
+$call = [ordered]@{ backend = $env:WGPU_BACKEND; path = $env:PATH; verdict = [bool]$AssertVerdict; entries = @(Get-Content -Raw -LiteralPath $Manifest | ConvertFrom-Json) }
+ConvertTo-Json -InputObject $call -Depth 6 | Set-Content -LiteralPath (Join-Path (Split-Path -Parent $Manifest) "call-$($env:WGPU_BACKEND).json")
+Write-Output 'TESTS: passed=1 failed=0 skipped=0'
+if ($env:FAIL_ON -eq $env:WGPU_BACKEND) { throw '1 staged test(s) failed' }
+'@
+    Set-Content -LiteralPath (Join-Path $hub 'host\Install-LavapipeHost.ps1') -Value "return @{ Icd = 'icd'; LoaderDir = 'lavapipe-loader'; VulkanInfo = '' }"
+    return $root
+  }
+  function Invoke-Fixture([string]$Root) { & (Join-Path $Root 'scripts\windows\Invoke-HostTests.ps1') -ContainerRoot '' 6> $null }
+  function Get-Call([string]$Root, [string]$Backend) {
+    $file = Join-Path $Root "target\host-tests\call-$Backend.json"
+    if (Test-Path -LiteralPath $file) { Get-Content -Raw -LiteralPath $file | ConvertFrom-Json }
+  }
+}
+
+Describe 'The renderer tests of the Windows x64 host' {
+  BeforeEach { $env:FAIL_ON = ''; $env:WGPU_BACKEND = 'untouched'; $script:pathBefore = $env:PATH }
+  AfterEach { Remove-Item -LiteralPath env:FAIL_ON, env:WGPU_BACKEND -ErrorAction SilentlyContinue }
+
+  It 'runs the listed programs on WARP one test at a time and every other one on lavapipe' {
+    $root = New-HostTestFixture -Program ($script:onWarp + 'glass_shadows', 'a_program_nobody_listed')
+    Invoke-Fixture $root
+    $warp = Get-Call $root 'dx12'
+    @($warp.entries).Count | Should -Be $script:onWarp.Count
+    foreach ($entry in $warp.entries) { $entry.args -join ' ' | Should -Be '--nocapture --test-threads=1' }
+    $lavapipe = Get-Call $root 'vulkan'
+    @($lavapipe.entries.exe) -join ' ' | Should -Be '..\debug\glass_shadows-0123456789abcdef.exe ..\debug\a_program_nobody_listed-0123456789abcdef.exe'
+    foreach ($entry in $lavapipe.entries) { $entry.args -join ' ' | Should -Be '--nocapture' }
+    $lavapipe.path | Should -BeLike 'lavapipe-loader*'
+    ($warp.verdict -and $lavapipe.verdict) | Should -Be $true
+  }
+
+  It 'leaves PATH and the backend as they were' {
+    Invoke-Fixture (New-HostTestFixture -Program ($script:onWarp + 'glass_shadows'))
+    $env:PATH | Should -Be $script:pathBefore
+    $env:WGPU_BACKEND | Should -Be 'untouched'
+  }
+
+  It 'fails for a failure on <Backend>, after both drivers ran' -TestCases @(@{ Backend = 'dx12'; Driver = 'warp' }, @{ Backend = 'vulkan'; Driver = 'lavapipe' }) {
+    param($Backend, $Driver)
+    $root = New-HostTestFixture -Program ($script:onWarp + 'glass_shadows')
+    $env:FAIL_ON = $Backend
+    { Invoke-Fixture $root } | Should -Throw "${Driver}: 1 staged test(s) failed"
+    foreach ($ran in 'dx12', 'vulkan') { Get-Call $root $ran | Should -Not -BeNullOrEmpty }
+  }
+
+  It 'stops for a listed program that was not built, before any test runs' {
+    $root = New-HostTestFixture -Program (@($script:onWarp | Select-Object -Skip 1) + 'glass_shadows')
+    { Invoke-Fixture $root } | Should -Throw "*not built: $($script:onWarp[0]).*"
+    Get-Call $root 'dx12' | Should -BeNullOrEmpty
+  }
+
+  It 'lists only programs that this repository has' {
+    foreach ($name in $script:onWarp) {
+      Test-Path -LiteralPath (Join-Path $PSScriptRoot "..\..\..\crates\webgpu_renderer\tests\$name.rs") -PathType Leaf | Should -Be $true
+    }
+  }
+}

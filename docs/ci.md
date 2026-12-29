@@ -127,8 +127,15 @@ reproduce a lane, run it by hand in a local container of the image; no local dri
   and `media-check` (`dist/windows-x64/bundle/kataglyphis_cli.exe`). `Invoke-DebugTests.ps1`
   fetches the model first and sets `KATAGLYPHIS_REQUIRE_MODEL=1`, so the real-model tests cannot pass by skipping. They find the chain ORT through
   `$env:ONNX_ROOT\bin`, before any staging.
-  Microsoft's software renderer WARP can crash in `d3d10warp.dll` or `dxilconv.dll`. The runner then starts that
-  binary once more, with a warning. A second crash fails the lane, and is this repo's to explain.
+  The renderer's programs run on two software drivers. `Invoke-HostTests.ps1` lists those for DirectX, on
+  Microsoft's WARP. Every other one, and so each new one, runs on Mesa's lavapipe through Vulkan. A listed program
+  draws, traces no rays and ends on WARP within minutes. `glass_shadows` is not one: no test of it ended there in seven
+  minutes. On lavapipe all five took four.
+  WARP faults when several devices work at once, so its tests run one at a time. The open reports are for
+  [`d3d10warp.dll`](https://github.com/gfx-rs/wgpu/issues/11159) and
+  [`dxilconv.dll`](https://github.com/microsoft/DirectXShaderCompiler/issues/8819). If a program still crashes there,
+  the runner starts it once more, with a warning. A second crash fails the lane, and
+  is this repo's to explain.
 - **arm64** (`windows-arm64-cross.yml`): `Build-Windows.ps1`, in the family image's arm64
   bundle, then `Stage-CrossTests.ps1`, which builds the whole workspace's tests for arm64,
   renderer included, and stages them with their DLL closure, the chain ORT beside the

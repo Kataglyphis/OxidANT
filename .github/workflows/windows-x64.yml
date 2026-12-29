@@ -47,8 +47,8 @@ jobs:
       upgrade-released-msi: true
       artifact-name: kataglyphis_cli-windows-x64
       artifact-dir: dist/windows-x64
-      # Green runs take two to three hours; four still stops a hung step long before the six-hour default.
-      timeout-minutes: 240
+      # Green runs take three to three and a half hours; five still stops a hung step before the six-hour default.
+      timeout-minutes: 300
     secrets:
       GHCR_PAT: ${{ secrets.GHCR_PAT }}
 

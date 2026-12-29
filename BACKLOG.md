@@ -43,11 +43,11 @@ its open work is here.
 
 ## P1 — high value
 
-- [ ] **The renderer tests damaged their memory on Windows** (M, ★★★). In nightly run 52426441554 (2026-12-29, d00b1856) the Windows x64
-      job lost `a_blend_card_casts_the_opaque_shadow_in_every_mode`: the ray-traced shadow had 0 pixels, not 1550. Then
-      `traced_modes.exe` ended with a heap corruption on WARP, the software renderer. The two tests that failed on Linux that night raced
-      a thread and are fixed. A release candidate runs this job too. Done when the cause is known and the suite passes 20
-      runs in a row on WARP.
+- [ ] **DirectX sees 22 of the 73 renderer test programs on Windows x64** (M, ★★). The others left WARP for lavapipe on 2026-12-29
+      (`docs/ci.md`): with several devices at once WARP crashed, and it finished no test of `glass_shadows` in seven minutes. `deferred`
+      and `headless` are too slow there too, at half a minute a test. The GPU candidates check DirectX on real cards, but only before
+      a release. Next: find what makes a renderer's start slow on WARP, likely FXC compiling every pipeline for each test. Done when
+      `deferred` and `headless` run on WARP within five minutes each.
 - [ ] **The larger detector is not timed where it would run** (S, ★★). DEIM-D-FINE-M is measured on one thread of an
       arm64 CPU (`docs/running.md`), not with 2, 4 or 6 threads, nor on a Raspberry Pi 5 or a graphics card, and 50 photos are few. Next: time it on the Pi and
       on the RX 9070 XT, and look at a day of its visits beside N's. Done when `docs/running.md` says where M keeps
