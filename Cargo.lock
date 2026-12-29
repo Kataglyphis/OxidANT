@@ -5736,6 +5736,7 @@ dependencies = [
  "cxx",
  "kataglyphis_bridge_support",
  "kataglyphis_core",
+ "kataglyphis_ort",
  "kataglyphis_text",
  "kataglyphis_vision_core",
  "log",
@@ -5896,9 +5897,9 @@ dependencies = [
  "criterion 0.8.2",
  "image 0.25.10",
  "kataglyphis_core",
+ "kataglyphis_ort",
  "kataglyphis_probes",
  "kataglyphis_vision_core",
- "libc",
  "libloading 0.9.1",
  "log",
  "ort",
@@ -5996,6 +5997,18 @@ dependencies = [
  "toml",
  "ureq",
  "zopfli",
+]
+
+[[package]]
+name = "kataglyphis_ort"
+version = "3.0.0"
+dependencies = [
+ "anyhow",
+ "kataglyphis_core",
+ "libc",
+ "libloading 0.9.1",
+ "log",
+ "ort",
 ]
 
 [[package]]

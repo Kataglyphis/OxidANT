@@ -1,0 +1,50 @@
+use super::*;
+
+#[test]
+fn a_compiled_model_is_kept_whole_and_made_anew_when_it_does_not_load() {
+    let folder = std::env::temp_dir().join(format!("kataglyphis-kept-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let kept = folder.join("model.onnx");
+    let files = || std::fs::read_dir(&folder).unwrap().count();
+    // Reads what it finds, and says "compiled" when it had to write it.
+    let load = |source: Source| match source {
+        Source::Compiled(file) => match std::fs::read_to_string(file)?.as_str() {
+            "good" => Ok("kept"),
+            other => anyhow::bail!("{other} does not load"),
+        },
+        Source::ModelInto(file) => {
+            assert_ne!(file, kept, "half a file must not have the name");
+            std::fs::write(file, "good")?;
+            Ok("compiled")
+        }
+        Source::Model => unreachable!(),
+    };
+    assert_eq!(kept_or_compiled(&kept, load).unwrap(), "compiled");
+    assert_eq!(kept_or_compiled(&kept, load).unwrap(), "kept");
+    std::fs::write(&kept, "damaged").unwrap();
+    assert_eq!(kept_or_compiled(&kept, load).unwrap(), "compiled");
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "good");
+    std::fs::remove_file(&kept).unwrap();
+    let failed: anyhow::Result<()> = kept_or_compiled(&kept, |source| {
+        if let Source::ModelInto(file) = source {
+            std::fs::write(file, "half")?;
+        }
+        anyhow::bail!("no NPU")
+    });
+    assert_eq!(failed.unwrap_err().to_string(), "no NPU");
+    assert_eq!(files(), 0, "a failed load leaves nothing behind");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn spacemits_workers_replace_ort_s_own_pool() {
+    assert_eq!(
+        intra_op_pool(Some("SpacemiTExecutionProvider"), true, 7),
+        (false, 1)
+    );
+    assert_eq!(
+        intra_op_pool(Some("CUDAExecutionProvider"), true, 7),
+        (true, 7)
+    );
+    assert_eq!(intra_op_pool(None, false, 3), (false, 3));
+}

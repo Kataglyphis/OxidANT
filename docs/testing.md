@@ -90,10 +90,19 @@ ORT's reason and falls back to tract; `model_errors.rs` checks each backend's er
 a model neither loads names both reasons.
 
 `stopped_run.rs` ends runs in flight with `RunStopper`. The next run on the same detector must work.
-Its model is written out by hand in `crates/inference/tests/common/endless.rs`.
+Its model is written out by hand in `crates/inference/tests/common/endless.rs`. The helpers are in
+`crates/ort/tests/common/onnx.rs`, for the session tests of `crates/ort` and `crates/accel_bridge` too.
 It loops for centuries on a bright frame and answers a dark one at once.
 So no test has to catch a real run in the middle.
 ObservANT and the webcam engine use the same model to test a device change and a stop.
+
+One session test needs a graphics card. No CI runner has one, so `a_graphics_card_computes_the_model_for_every_thread`
+is ignored by default. It uses DirectML on Windows and MIGraphX on Linux. Eight threads share the session, and the
+profile must name the provider. `ORT_DYLIB_PATH` names a chain ONNX Runtime with that provider, such as a GPU package's:
+
+```bash
+cargo test -p kataglyphis_ort --test model_session a_graphics_card -- --ignored
+```
 
 **After the tests, the test step compares the backends on ModelANT's photo.**
 `scripts/linux/check-backend-parity.sh LAUNCHER FIXTURE` runs `kataglyphis_cli onnx-detect`
@@ -145,7 +154,7 @@ runs them. It then runs `scripts/linux/pre-push-checks.sh`, the script suites of
 [The hub's rules](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/test-tiers.md#a-consumers-script-suites)
 say what a suite is. On Git Bash they run in the CI image.
 
-**Function size is a hard gate in every crate.** `crates/observant`, `crates/inference`,
+**Function size is a hard gate in every crate.** `crates/observant`, `crates/ort`, `crates/inference`,
 `crates/media`, the root crate `src`, `crates/text`, `crates/core`, `crates/esp32`, `crates/esp32-protocol`,
 `crates/cli`, `crates/telemetry`, `crates/gui`, `crates/burn_demos`, `crates/cxx_bridge`, `crates/bridge_support`, `crates/accel_bridge`, `crates/py_bridge`, `crates/assets`, `crates/render_core`, `crates/vision_core`, `crates/vision_core_web`, `crates/knowledge`, `crates/knowledge_cli` and `crates/webgpu_renderer` set `#![warn(clippy::too_many_lines)]`, and `clippy.toml`
 holds the limit, 80 lines in clippy's count (code lines only), so `-D warnings` fails a new long

@@ -86,7 +86,7 @@ title = "QNN detector device"
 C1 = { test = "crates/media/tests/capture_test.rs::videotestsrc_delivers_rgba_frames" }
 C2 = { test = ["crates/vision_core/tests/contract.rs::the_tensor_cases_replay_on_their_raw_bytes", "crates/vision_core/tests/contract.rs::the_decode_cases_replay_with_the_contracts_class_count"] }
 C4 = { test = ["crates/vision_core/tests/contract.rs::the_decode_cases_replay_with_the_contracts_class_count", "crates/inference/tests/real_model.rs::a_class_filter_keeps_only_its_classes"] }
-C6 = { test = ["crates/inference/src/person_detection/ort_backend.rs::sessions_name_their_provider_and_plain_sessions_are_cpu", "src/webcam_engine.rs::events_name_the_backend_and_the_cpu_provider_and_keep_only_the_classes", "crates/inference/tests/cpu_accelerators.rs::xnnpack_runs_on_every_chain_architecture", "crates/inference/tests/cpu_accelerators.rs::dnnl_runs_on_x86_64_and_is_unavailable_elsewhere"] }
+C6 = { test = ["crates/ort/src/device.rs::sessions_name_their_provider_and_plain_sessions_are_cpu", "src/webcam_engine.rs::events_name_the_backend_and_the_cpu_provider_and_keep_only_the_classes", "crates/inference/tests/cpu_accelerators.rs::xnnpack_runs_on_every_chain_architecture", "crates/inference/tests/cpu_accelerators.rs::dnnl_runs_on_x86_64_and_is_unavailable_elsewhere"] }
 C10 = { test = ["crates/observant/tests/scenarios.rs::every_scenario_gives_its_visits_and_stays", "crates/observant/src/notify.rs::the_payload_names_the_event_and_its_numbers", "crates/observant/src/notify.rs::a_finished_clip_is_an_event_of_its_own_with_the_arrival_it_shows"] }
 D1 = { test = ["crates/inference/tests/real_model.rs::the_real_model_finds_both_cats_in_the_photo", "crates/inference/tests/real_model.rs::tract_finds_both_cats_in_the_photo_too"] }
 E1 = { test = ["crates/esp32-protocol/tests/framing.rs::any_frame_survives_any_split_into_reads", "crates/esp32-protocol/tests/framing.rs::a_single_bit_error_outside_the_length_is_never_delivered"] }
@@ -102,7 +102,7 @@ Q1 = { na = "QNN is scoped to Snapdragon X arm64", approved = "owner 2026-11-30,
 C1 = { test = "crates/media/tests/capture_test.rs::videotestsrc_delivers_rgba_frames" }
 C2 = { test = ["crates/vision_core/tests/contract.rs::the_tensor_cases_replay_on_their_raw_bytes", "crates/vision_core/tests/contract.rs::the_decode_cases_replay_with_the_contracts_class_count"] }
 C4 = { test = ["crates/vision_core/tests/contract.rs::the_decode_cases_replay_with_the_contracts_class_count", "crates/inference/tests/real_model.rs::a_class_filter_keeps_only_its_classes"] }
-C6 = { test = ["crates/inference/src/person_detection/ort_backend.rs::sessions_name_their_provider_and_plain_sessions_are_cpu", "src/webcam_engine.rs::events_name_the_backend_and_the_cpu_provider_and_keep_only_the_classes", "crates/inference/tests/cpu_accelerators.rs::xnnpack_runs_on_every_chain_architecture"] }
+C6 = { test = ["crates/ort/src/device.rs::sessions_name_their_provider_and_plain_sessions_are_cpu", "src/webcam_engine.rs::events_name_the_backend_and_the_cpu_provider_and_keep_only_the_classes", "crates/inference/tests/cpu_accelerators.rs::xnnpack_runs_on_every_chain_architecture"] }
 C10 = { test = ["crates/observant/tests/scenarios.rs::every_scenario_gives_its_visits_and_stays", "crates/observant/src/notify.rs::the_payload_names_the_event_and_its_numbers", "crates/observant/src/notify.rs::a_finished_clip_is_an_event_of_its_own_with_the_arrival_it_shows"] }
 D1 = { test = ["crates/inference/tests/real_model.rs::the_real_model_finds_both_cats_in_the_photo", "crates/inference/tests/real_model.rs::tract_finds_both_cats_in_the_photo_too"] }
 E1 = { test = ["crates/esp32-protocol/tests/framing.rs::any_frame_survives_any_split_into_reads", "crates/esp32-protocol/tests/framing.rs::a_single_bit_error_outside_the_length_is_never_delivered"] }
@@ -112,13 +112,13 @@ A4 = { test = ["crates/text/tests/agent.rs::a_fixed_call_sequence_reads_freely_a
 A7 = { test = ["crates/text/src/download_tests.rs::a_checked_download_unpacks_stamps_and_is_reused", "crates/text/src/download_tests.rs::a_changed_byte_fails_the_check_and_leaves_nothing"] }
 R1 = { test = ["crates/webgpu_renderer/tests/feature_matrix.rs::clouds_change_the_sky_and_stay_behind_a_wall_on_both_paths_and_in_both_traced_modes", "crates/webgpu_renderer/tests/feature_matrix.rs::raster_frames_are_bit_identical_after_a_trip_through_both_traced_modes"] }
 X1 = { na = "hub TensorRT is amd64; Snapdragon X uses QNN", approved = "owner 2026-11-30, extra-accelerator decision" }
-Q1 = { test = ["crates/inference/src/ort_plugin.rs::qualcomms_plugin_offers_its_npu_only", "crates/inference/src/ort_plugin.rs::a_model_for_the_npu_belongs_to_its_content_and_its_compiler"], gap = "TP-W11.1" }
+Q1 = { test = ["crates/ort/src/ort_plugin.rs::qualcomms_plugin_offers_its_npu_only", "crates/ort/src/ort_plugin.rs::a_model_for_the_npu_belongs_to_its_content_and_its_compiler"], gap = "TP-W11.1" }
 
 [cells.windows-x64]
 C1 = { test = "crates/media/tests/capture_test.rs::videotestsrc_delivers_rgba_frames" }
 C2 = { test = ["crates/vision_core/tests/contract.rs::the_tensor_cases_replay_on_their_raw_bytes", "crates/vision_core/tests/contract.rs::the_decode_cases_replay_with_the_contracts_class_count"] }
 C4 = { test = ["crates/vision_core/tests/contract.rs::the_decode_cases_replay_with_the_contracts_class_count", "crates/inference/tests/real_model.rs::a_class_filter_keeps_only_its_classes"] }
-C6 = { test = ["crates/inference/src/person_detection/ort_backend.rs::sessions_name_their_provider_and_plain_sessions_are_cpu", "src/webcam_engine.rs::events_name_the_backend_and_the_cpu_provider_and_keep_only_the_classes", "crates/inference/tests/cpu_accelerators.rs::xnnpack_runs_on_every_chain_architecture", "crates/inference/tests/cpu_accelerators.rs::dnnl_runs_on_x86_64_and_is_unavailable_elsewhere"] }
+C6 = { test = ["crates/ort/src/device.rs::sessions_name_their_provider_and_plain_sessions_are_cpu", "src/webcam_engine.rs::events_name_the_backend_and_the_cpu_provider_and_keep_only_the_classes", "crates/inference/tests/cpu_accelerators.rs::xnnpack_runs_on_every_chain_architecture", "crates/inference/tests/cpu_accelerators.rs::dnnl_runs_on_x86_64_and_is_unavailable_elsewhere"] }
 C10 = { test = ["crates/observant/tests/scenarios.rs::every_scenario_gives_its_visits_and_stays", "crates/observant/src/notify.rs::the_payload_names_the_event_and_its_numbers", "crates/observant/src/notify.rs::a_finished_clip_is_an_event_of_its_own_with_the_arrival_it_shows"] }
 D1 = { test = ["crates/inference/tests/real_model.rs::the_real_model_finds_both_cats_in_the_photo", "crates/inference/tests/real_model.rs::tract_finds_both_cats_in_the_photo_too"] }
 E1 = { test = ["crates/esp32-protocol/tests/framing.rs::any_frame_survives_any_split_into_reads", "crates/esp32-protocol/tests/framing.rs::a_single_bit_error_outside_the_length_is_never_delivered"] }
@@ -134,7 +134,7 @@ Q1 = { na = "QNN is scoped to Snapdragon X arm64", approved = "owner 2026-11-30,
 C1 = { test = "crates/media/tests/capture_test.rs::videotestsrc_delivers_rgba_frames" }
 C2 = { test = ["crates/vision_core/tests/contract.rs::the_tensor_cases_replay_on_their_raw_bytes", "crates/vision_core/tests/contract.rs::the_decode_cases_replay_with_the_contracts_class_count"] }
 C4 = { test = ["crates/vision_core/tests/contract.rs::the_decode_cases_replay_with_the_contracts_class_count", "crates/inference/tests/real_model.rs::a_class_filter_keeps_only_its_classes"] }
-C6 = { test = ["crates/inference/src/person_detection/ort_backend.rs::sessions_name_their_provider_and_plain_sessions_are_cpu", "src/webcam_engine.rs::events_name_the_backend_and_the_cpu_provider_and_keep_only_the_classes"] }
+C6 = { test = ["crates/ort/src/device.rs::sessions_name_their_provider_and_plain_sessions_are_cpu", "src/webcam_engine.rs::events_name_the_backend_and_the_cpu_provider_and_keep_only_the_classes"] }
 C10 = { test = ["crates/observant/tests/scenarios.rs::every_scenario_gives_its_visits_and_stays", "crates/observant/src/notify.rs::the_payload_names_the_event_and_its_numbers", "crates/observant/src/notify.rs::a_finished_clip_is_an_event_of_its_own_with_the_arrival_it_shows"] }
 D1 = { test = ["crates/inference/tests/real_model.rs::the_real_model_finds_both_cats_in_the_photo", "crates/inference/tests/real_model.rs::tract_finds_both_cats_in_the_photo_too"] }
 E1 = { test = ["crates/esp32-protocol/tests/framing.rs::any_frame_survives_any_split_into_reads", "crates/esp32-protocol/tests/framing.rs::a_single_bit_error_outside_the_length_is_never_delivered"] }
@@ -144,7 +144,7 @@ A4 = { test = ["crates/text/tests/agent.rs::a_fixed_call_sequence_reads_freely_a
 A7 = { test = ["crates/text/src/download_tests.rs::a_checked_download_unpacks_stamps_and_is_reused", "crates/text/src/download_tests.rs::a_changed_byte_fails_the_check_and_leaves_nothing"] }
 R1 = { test = ["crates/webgpu_renderer/tests/feature_matrix.rs::clouds_change_the_sky_and_stay_behind_a_wall_on_both_paths_and_in_both_traced_modes", "crates/webgpu_renderer/tests/feature_matrix.rs::raster_frames_are_bit_identical_after_a_trip_through_both_traced_modes"] }
 X1 = { na = "Snapdragon X uses DirectML and QNN, not TensorRT", approved = "owner 2026-11-30, extra-accelerator decision" }
-Q1 = { test = ["crates/inference/src/ort_plugin.rs::qualcomms_plugin_offers_its_npu_only", "crates/inference/src/ort_plugin.rs::a_model_for_the_npu_belongs_to_its_content_and_its_compiler"], gap = "TP-W11.1" }
+Q1 = { test = ["crates/ort/src/ort_plugin.rs::qualcomms_plugin_offers_its_npu_only", "crates/ort/src/ort_plugin.rs::a_model_for_the_npu_belongs_to_its_content_and_its_compiler"], gap = "TP-W11.1" }
 
 [cells.web-wasm]
 C1 = { na = "getUserMedia capture belongs to the app, not OxidANT's wasm crates", approved = "owner 2026-11-24, browser port step 7" }

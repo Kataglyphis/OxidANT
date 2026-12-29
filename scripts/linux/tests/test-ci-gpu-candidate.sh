@@ -63,6 +63,7 @@ expected() {
 root check-gpu-image-runtime.sh $4
 root chown 1001:1001 TMP/cargo
 root runuser -u kataglyphis -- bash scripts/linux/ci-gpu-candidate.sh
+kataglyphis cargo test --locked -p kataglyphis_ort
 kataglyphis cargo test --locked -p kataglyphis_inference --lib device_tests
 kataglyphis cargo test --locked -p kataglyphis_inference --test gpu_request
 kataglyphis cargo build --locked --release -p kataglyphis_cli
