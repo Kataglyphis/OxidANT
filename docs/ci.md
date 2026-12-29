@@ -14,7 +14,7 @@ tokens are the hub's [branch-and-release-strategy.md](../third_party/ANTfrastruc
 | `windows-x64.yml`, `windows-arm64-cross.yml` | Thin callers of the hub's `container-ci-windows.yml` |
 | `on-request.yml` | Reads the commit message's `[ci ...]` tokens and starts those lanes |
 | `web-browser.yml` | Every night when `develop` moved, and on `[ci web]` or `[ci browser]`: the wasm demo in headless Chrome ([testing.md](testing.md#the-web-demo-in-a-browser)) |
-| `release.yml` | Every push to `main`: every lane, then `v<version>` |
+| `release.yml` | By hand on `develop`: a release candidate. Every push to `main`: `v<version>` from it, or every lane first |
 | `retry-disk-refusal.yml` | Re-runs one job refused for runner disk; never `On request`, `release.yml` or a GPU candidate lane |
 | `docs.yml` | The docs site: the README, the guides and rustdoc |
 | `lint-gates.yml` | The hub's lint gates, PowerShell lint, script suites and generated-artifact checks |
@@ -46,7 +46,7 @@ Runner slots are what is scarce, so a PR gets the cheap signal and the heavy wor
   the license mutations, Windows x64, the docs site and its publish, and then `code-quality-report.yml`.
   Coverage is a job of its own. The full lane runs every test and adds the rustdoc log, the release build, the packages, the clean-host check,
   the benchmarks and the Linux Pester run. `Nightly verdict` grades the round.
-- Tier 3, a push to `main`. `release.yml` runs every lane, then tags. `codeql.yml` runs then too,
+- Tier 3, a push to `main`. `release.yml` publishes the candidate, or runs every lane, then tags. `codeql.yml` runs then too,
   and on Sundays.
 
 `rust-mutants.yml`, `settings-sweep.yml` and the arm64 and riscv64 lanes keep their weekly schedules.
@@ -90,8 +90,9 @@ headless Chrome ([testing.md](testing.md#the-web-demo-in-a-browser)). `[build-ar
 are dead tokens. A requested lane's README badge shows its last run started by hand; the run is listed
 under *On request*.
 
-**Every push to `main` is a release** (`release.yml`): every lane once more, the web demo included, then
-`v<version>`. It has the Linux packages for both arches (each flatpak named for its arch), the Windows MSI, MSIX
+**Every push to `main` is a release** (`release.yml`): `v<version>` with the files of a candidate that
+`gh workflow run release.yml --ref develop -f candidate=true` built for the same commit
+([how](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/release-build-once.md)). Without one, every lane runs first, the web demo included. It has the Linux packages for both arches (each flatpak named for its arch), the Windows MSI, MSIX
 and portable zip for x64 and arm64, and the promoted GPU packages. A `SHA256SUMS` and the version's
 `## [<version>]` CHANGELOG section go with them. The version check and the release job are the hub's
 [`release-publish.yml`](../third_party/ANTfrastructure/docs/branch-and-release-strategy.md#the-reusable-release-workflow),

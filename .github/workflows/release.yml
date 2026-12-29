@@ -1,14 +1,18 @@
-# Every push to main is a release: every lane once more on that commit, then v<version> only when all are green (third_party/ANTfrastructure/docs/branch-and-release-strategy.md).
+# Every push to main is a release: every lane on that commit, unless develop finished a candidate of it, then v<version> only when all are green (third_party/ANTfrastructure/docs/branch-and-release-strategy.md).
 name: Release · every lane, then v<version>
 
 on:
   push:
     branches: ["main"]
-  # On main: the release again, when the pushed run can no longer be rerun. Elsewhere: a dry run.
+  # On main: the release again, when the pushed run can no longer be rerun. Elsewhere: a dry run, or on develop a candidate.
   workflow_dispatch:
     inputs:
       dry-run:
         description: Run every lane and collect the release files on this branch, but tag and publish nothing
+        type: boolean
+        default: false
+      candidate:
+        description: On develop, finish the release and keep its files; main then publishes them without building again
         type: boolean
         default: false
 
@@ -20,9 +24,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # A minute, so a merge without a new version stops before hours of lanes; elsewhere only a dry run runs.
+  # A minute, so a merge without a new version stops before hours of lanes; elsewhere only a dry run or a candidate runs.
   version:
-    if: github.ref == 'refs/heads/main' || inputs.dry-run
+    if: github.ref == 'refs/heads/main' || inputs.dry-run || inputs.candidate
     # The grant covers the called file's publish job too; the check itself reads only.
     permissions:
       contents: write
@@ -32,10 +36,25 @@ jobs:
       name: OxidANT
       version-file: Cargo.toml
       dry-run: ${{ inputs.dry-run == true }}
+      candidate: ${{ inputs.candidate == true }}
+
+  # On main, publishes a finished candidate of this commit; run then names it, and nothing below builds.
+  finished:
+    needs: version
+    permissions:
+      contents: write
+      actions: read
+    uses: Kataglyphis/ANTfrastructure/.github/workflows/release-finished.yml@develop
+    with:
+      name: OxidANT
+      version-file: Cargo.toml
+      # Else a dry run on main would publish the candidate.
+      dry-run: ${{ inputs.dry-run == true }}
 
   # The lanes on-request.yml calls, plus linux-x64; each grants what its lane's jobs ask for.
   linux-x64:
-    needs: version
+    needs: finished
+    if: needs.finished.outputs.run == ''
     permissions:
       contents: read
       actions: write
@@ -43,7 +62,8 @@ jobs:
     secrets: inherit
 
   linux-arm64:
-    needs: version
+    needs: finished
+    if: needs.finished.outputs.run == ''
     permissions:
       contents: read
       actions: write
@@ -51,7 +71,8 @@ jobs:
     secrets: inherit
 
   linux-riscv64:
-    needs: version
+    needs: finished
+    if: needs.finished.outputs.run == ''
     permissions:
       contents: read
       actions: write
@@ -59,7 +80,8 @@ jobs:
     secrets: inherit
 
   windows-x64:
-    needs: version
+    needs: finished
+    if: needs.finished.outputs.run == ''
     permissions:
       contents: read
       actions: write
@@ -67,14 +89,16 @@ jobs:
     secrets: inherit
 
   windows-arm64-cross:
-    needs: version
+    needs: finished
+    if: needs.finished.outputs.run == ''
     permissions:
       contents: read
     uses: ./.github/workflows/windows-arm64-cross.yml
     secrets: inherit
 
   gpu-lin:
-    needs: version
+    needs: finished
+    if: needs.finished.outputs.run == ''
     permissions:
       contents: read
       packages: read
@@ -86,7 +110,8 @@ jobs:
     secrets: inherit
 
   gpu-win:
-    needs: version
+    needs: finished
+    if: needs.finished.outputs.run == ''
     permissions:
       contents: read
       packages: read
@@ -95,7 +120,8 @@ jobs:
     secrets: inherit
 
   web-browser:
-    needs: version
+    needs: finished
+    if: needs.finished.outputs.run == ''
     permissions:
       contents: read
       actions: write
@@ -128,6 +154,7 @@ jobs:
       name: OxidANT
       version-file: Cargo.toml
       dry-run: ${{ inputs.dry-run == true }}
+      candidate: ${{ inputs.candidate == true }}
       # Every package by extension, the test-signed setups by name, each flatpak named for its arch, the portable Windows folder zipped.
       collect: |
         --rename oxidant-gpu-*-windows-x64/*.zip=oxidant-{version}-{stem}.zip

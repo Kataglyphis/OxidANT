@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### 2026-12-29 — A release is built once
+
+- `release.yml` with `candidate=true` builds a release on `develop` and keeps its files. `main` then publishes them for
+  exactly that commit and builds nothing again ([how](docs/ci.md)).
+
 ### Changed (2026-12-28, the shaders are ready for slangc 2026.24.2)
 
 - `sky_grid` and `cloud_unpack` copy a uniform before a function takes it. slangc 2026.24.2 passed a pointer into the
