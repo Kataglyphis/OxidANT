@@ -710,3 +710,11 @@ fn an_ollama_server_says_where_it_passes_a_model_on_to() {
     by_name.model = Some("big:480b-cloud".into());
     assert!(by_name.passes_on_to().unwrap().is_some());
 }
+
+#[test]
+fn an_answer_that_breaks_off_does_not_pass_a_model_as_local() {
+    let head = "HTTP/1.1 200 X\r\nContent-Length: 900\r\n\r\n{\"remote_host\":";
+    let (endpoint, end) = silent_after(head);
+    drop(end);
+    assert!(endpoint.passes_on_to().is_err());
+}

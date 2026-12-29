@@ -232,7 +232,11 @@ impl Endpoint {
             return Ok(Some("Ollama's cloud".into()));
         }
         let text = match self.post("/api/show", &json!({ "model": model })) {
-            Ok(mut response) => response.body_mut().read_to_string().unwrap_or_default(),
+            // An answer that breaks off may have named the host in the part that is missing.
+            Ok(mut response) => response
+                .body_mut()
+                .read_to_string()
+                .map_err(|e| broke("the model's description", &e.into_io()))?,
             // Another server does not know the address.
             Err(TextError::EndpointStatus(..=499, _)) => return Ok(None),
             Err(e) => return Err(e),

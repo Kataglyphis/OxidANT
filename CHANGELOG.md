@@ -43,6 +43,10 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The test that the shadow maps stay until the traced scene is ready uploads one piece a frame. Its small scene could be
   built within the frame that asked for it.
 
+### Fixed (2026-12-29, your own files)
+
+- An answer of Ollama that breaks off no longer makes a model count as one of this computer.
+
 ### 2026-12-29 — Your own files: two searches compared fairly
 
 - `knowledge measure` reads its questions from a file, one a line as JSON. A person writes it by hand, or `--write 100` has a
