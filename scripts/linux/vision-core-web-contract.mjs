@@ -13,7 +13,7 @@ if (!nativePath) {
 
 const wasm = await import(pathToFileURL(resolve(pkgDir, 'kataglyphis_vision_core_web.js')).href);
 wasm.initSync({ module: readFileSync(resolve(pkgDir, 'kataglyphis_vision_core_web_bg.wasm')) });
-const { Preprocessor, Mapping, decode, classNames } = wasm;
+const { Preprocessor, Mapping, decode, decodeRows, classNames } = wasm;
 
 const contract = JSON.parse(readFileSync(contractPath, 'utf8'));
 const report = {};
@@ -112,7 +112,7 @@ for (const item of contract.decode.cases) {
   const data = Float32Array.from(item.rows.flat().map(number));
   const m = item.mapping;
   const mapping = new Mapping(item.width, item.height, m.scale_x, m.scale_y, m.pad_x, m.pad_y);
-  const found = decode([1, item.rows.length, 6], data, item.score_threshold, mapping, false, classCount);
+  const found = decodeRows([1, item.rows.length, 6], data, item.score_threshold, mapping, false, classCount);
   mapping.free();
   report[name] = { rows: sha256(found), count: found.length / 6 };
   if (found.length / 6 !== item.expected.length) fail(`${name}: ${found.length / 6} detections, contract ${item.expected.length}`);
@@ -124,6 +124,16 @@ for (const item of contract.decode.cases) {
       if (Math.abs(row[k] - corner) > contract.decode.coordinate_tolerance) fail(`${name}: detection ${i} corner ${k} ${row[k]}, contract ${corner}`);
     });
   });
+}
+
+// Two cats and a second box on one of them, as examples/contract_report.rs gives them: decode, which a page draws, shows two.
+{
+  const rows = Float32Array.of(0, 495, 822, 959, 0.93, 15, 376, 502, 819, 958, 0.33, 15, 64, 75, 547, 761, 0.52, 15);
+  const mapping = new Mapping(900, 967, 1, 1, 0, 0);
+  const found = decode([1, 3, 6], rows, 0.25, mapping, false, 80);
+  mapping.free();
+  report['extra-box'] = { rows: sha256(found), count: found.length / 6 };
+  if (found.length !== 12 || found[6] !== 64) fail(`extra-box: decode gave ${Array.from(found)}, not the two cats`);
 }
 
 // What a refusal throws: an Error named by its kind.
@@ -183,4 +193,4 @@ if (failures.length) {
 }
 const count = (prefix) => Object.keys(report).filter((key) => key.startsWith(prefix)).length;
 console.log(`vision_core_web on wasm32: ModelANT's contract holds, and ${Object.keys(report).length} results equal native bit for bit `
-  + `(${count('tensor/')} tensor, ${count('digest/')} digest, ${count('decode/')} decode, ${count('refusal/')} refusal, the class names)`);
+  + `(${count('tensor/')} tensor, ${count('digest/')} digest, ${count('decode/')} decode, ${count('refusal/')} refusal, the extra box, the class names)`);

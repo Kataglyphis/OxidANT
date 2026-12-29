@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-29, one box per animal)
+
+- **The detector drew several boxes round one animal.** A box now goes when it overlaps a better box of its class by more
+  than half ([how it was chosen](docs/running.md#one-box-per-object)). OmniAccelerANT's example picture gets 2 boxes for its
+  two cats, not 5. On the 50 labelled photos DEIM-D-FINE-N still finds 30 cats, with 12 false boxes instead of 16.
+- `infer_rgba` does it for the app, ObservANT, the CLI, the GUI and the Python bridge, `decode` for the browser. The decode
+  itself keeps every row, as ModelANT's contract asks. The browser module has it as `decodeRows`, which the contract check replays.
+
 ### Added (2026-12-29, the assistant for OrchestrANT)
 
 - `crates/py_bridge` offers what OmniAccelerANT's assistant is made of: a server as the source of an answer, the agent

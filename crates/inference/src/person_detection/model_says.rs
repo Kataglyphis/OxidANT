@@ -3,7 +3,7 @@
 use anyhow::{bail, Result};
 use kataglyphis_core::config::PreprocessMode;
 
-/// The one layout this detector decodes; its rows get no overlap suppression.
+/// The one layout this detector decodes; a raw head's rows are no boxes yet.
 const DECODED_LAYOUT: &str = "xyxy_score_class";
 
 /// The two keys ModelANT's contract lists, as the file carries them; `None` for a key it does not carry.

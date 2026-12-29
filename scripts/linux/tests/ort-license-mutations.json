@@ -403,6 +403,15 @@
   "why": "A box is held inside the frame it was found in; a corner past the edge breaks the privacy filter and the drawing."
  },
  {
+  "id": "consumer.oxidant-inference-overlap-of-the-smaller-box",
+  "target": "crates/vision_core/src/overlap.rs",
+  "find": "    let union = area(a) + area(b) - shared;\n",
+  "replace": "    let union = area(a).min(area(b));\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core",
+  "timeout": 900,
+  "why": "Measured against the smaller box, a sure box round two animals removes each animal's own."
+ },
+ {
   "id": "consumer.oxidant-inference-one-scale-for-both-axes",
   "target": "crates/vision_core/src/preprocess.rs",
   "find": "    let y = (y - mapping.pad_y) / mapping.scale_y.max(1e-6);\n",
@@ -944,6 +953,15 @@
   "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-web-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core_web",
   "timeout": 900,
   "why": "A page tells refusals apart by the Error's name; a name with the variant's fields in it matches none."
+ },
+ {
+  "id": "consumer.oxidant-vision-web-extra-box-drawn",
+  "target": "crates/vision_core_web/src/lib.rs",
+  "find": "        .map(|found| six_numbers_each(&without_extra_boxes(found)))\n",
+  "replace": "        .map(|found| six_numbers_each(&found))\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-vision-web-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_vision_core_web",
+  "timeout": 900,
+  "why": "A page would draw and count a second box on one cat, where the native detector shows one."
  },
  {
   "id": "consumer.oxidant-vision-web-class-lost",
