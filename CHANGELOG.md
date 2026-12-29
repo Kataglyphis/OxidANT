@@ -13,6 +13,25 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-29, your own files for the app)
+
+- `src/api/knowledge.rs` gives OmniAccelerANT the questions about the user's own files: folders to add and to choose parts of,
+  a job with progress, pause and stop, what is not read and why, and an answer that shows its sources first
+  ([docs/knowledge.md](docs/knowledge.md#for-a-host)). Linux and Windows; elsewhere each call says `Unsupported`.
+- `Knowledge` can answer from passages found before (`answer`), search by words alone, list folders and unread files, show the
+  page behind a source, and stand aside for a question. `Control` can pause a reading.
+- `rust-function-size.allow` has a row for the dispatcher in `src/frb_generated.rs`, which is generated.
+
+### Changed (2026-12-29, your own files)
+
+- `Source::held` and `Found::words_only` are types instead of texts.
+- `Knowledge::sources`, `status` and `file` no longer wait for a job that writes.
+
+### Fixed (2026-12-29, your own files)
+
+- A stop that came before the model began was forgotten, and the whole answer was written.
+- A look hung for ever when one of its threads fell over.
+
 ### Added (2026-12-29, one detector for AccelerANTgine and the browser)
 
 - `kataglyphis_vision_core::decode` reads all three output layouts ModelANT names, not only end-to-end rows, and suppresses

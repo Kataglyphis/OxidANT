@@ -13,7 +13,7 @@ the workspace and the root package `oxidant`, a `cdylib`/`staticlib`/`rlib` libr
 
 | Path | What lives there |
 | --- | --- |
-| `src/` | The root package `oxidant`: `src/api` (the flutter_rust_bridge surface) and `src/platform` |
+| `src/` | The root package `oxidant`: `src/api` (the flutter_rust_bridge surface), `src/knowledge_host` (the index behind it) and `src/platform` |
 | `crates/` | The workspace crates; what each one is: [docs/crates.md](docs/crates.md) |
 | `tests/` | The CLI's integration tests |
 | `shaders/` | The Slang sources and their checked-in WGSL ([docs/shaders.md](docs/shaders.md)) |

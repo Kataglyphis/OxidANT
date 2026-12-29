@@ -186,6 +186,47 @@ A run before it with a 4B model and vaguer questions had 12 of 20. Three of its 
 - **Nothing that can carry code is opened in its program.** `may_open` says no to web pages and to every format that takes
   macros under its usual name, such as `doc`, `xls`, `odt` and `rtf`. Their text is shown all the same.
 
+## For a host
+
+OmniAccelerANT reaches the index through `src/api/knowledge.rs`; `src/knowledge_host/` does the work. A program in Rust
+takes the crate itself, as `crates/knowledge_cli` does. In the order a page needs them:
+
+1. `knowledge_open(dir, meaning)`. `knowledge_default_dir()` is the folder of the program `knowledge`, so both share one index.
+2. `knowledge_add_source`, then `knowledge_look`. Afterwards `knowledge_sources` holds the counts by kind and state, and
+   `knowledge_folders` the parts a user may leave out.
+3. `knowledge_approve(id, skip, apart)`, then `knowledge_read`. After a restart of the app `knowledge_read` alone goes on.
+4. `knowledge_ask`: the sources, then the answer in pieces. `knowledge_page` shows the text behind a source, and refuses once
+   the file was read anew.
+
+`knowledge_look`, `knowledge_read` and `knowledge_understand` start a job and return. `knowledge_watch` streams it from its
+present state to its end, also for a page that is opened later. The functions that are synchronous in Dart return at once;
+all others run on a worker thread.
+
+| What happens | What the page gets |
+| --- | --- |
+| A question during a reading | The answer; the reading stands aside meanwhile |
+| A second question | The first one ends as `Cancelled` |
+| A second job | `JobRunning`; only a `Tidy`, which erases what was taken out, makes room by itself |
+| Another program has a job in this index | The job ends as `Failed` with `IndexBusy`; questions and settings work |
+| A folder goes away | `FolderMissing` with the source's number, once every other source is read. It is tried again every minute |
+| A source is renamed or a part left out during a reading | The reading goes on with the new settings |
+| The app ends | What was read is kept, except the last seconds. The files that were open have one of their three attempts less |
+| Three files hang at once | `Stuck`. Nothing ends such a thread, so it costs a processor until the app starts again |
+
+- Before the app exits, call `knowledge_stop` and wait for the end of `knowledge_watch`. Then no file loses an attempt.
+- A file that crashes the process ends the app: it has no parent that starts it again, as `knowledge read` has.
+- Sources come within three seconds. When the model for meaning needs more than one, a first list by words alone comes with
+  `preliminary` set, and the final list replaces it: the numbers in the answer mean the last list. Only a large index that
+  is not in memory yet can take longer ([figures](#how-the-right-page-is-found)).
+- The model is a `TextSource`: `model_dir` in this process, or a server on this computer. `knowledge_model` tells before the
+  first question whether it would be refused.
+- A failure is a kind, the number of a source and the model's own kind. It holds no name and no text, so it may be logged.
+- An excerpt and a page are text of a stranger: show them as plain text. Open a file only when `knowledge_file` says `may_open`,
+  else show its folder.
+- On Windows the computer stays awake while a job works, not while it rests.
+- A host with a logger keeps `kataglyphis_knowledge::LOG_TALKERS` off. They write parts of documents into it.
+- The web, Android and macOS have no index: each call fails as `Unsupported`.
+
 ## How a file that breaks its reader is contained
 
 - Each file has a thread. A panic or ten seconds without a finished page costs that file; a slow one gets a second try alone.
@@ -223,8 +264,9 @@ The constants stand at the top of `crates/knowledge/src/query.rs` and `crates/kn
 
 ## Tests
 
-`cargo test -p kataglyphis_knowledge -p kataglyphis_knowledge_cli`. The names say what breaks:
+`cargo test -p kataglyphis_knowledge -p kataglyphis_knowledge_cli`, and `cargo test -p oxidant --lib knowledge_host` for the
+bridge. The names say what breaks:
 `the_contract_stands_among_five_thousand_manual_pages`, `a_file_that_kills_the_program_is_given_up_and_its_neighbours_are_not`,
-`a_forgotten_word_is_in_no_byte_of_the_files`,
+`a_forgotten_word_is_in_no_byte_of_the_files`, `an_app_that_ends_in_the_middle_goes_on_where_it_was`,
 `a_model_writes_the_questions_and_the_program_prints_numbers_only`,
 `the_sign_test_is_exact_and_two_sided`.

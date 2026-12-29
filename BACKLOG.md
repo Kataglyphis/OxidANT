@@ -66,9 +66,13 @@ its open work is here.
       ([docs/knowledge.md](docs/knowledge.md#other-rankings)), and none was measured on real files. Next: measure them on one file of
       at least 100 questions, `score=word` for its time on a large index too. Done when the best one is the default in
       `crates/knowledge/src/ranking.rs` and those that lost are deleted.
-- [ ] **Your own files in the app** (L, ★★★). After the row above: `src/api/knowledge.rs`, a folder picker in ANThology and a
-      page in OmniAccelerANT that adds a folder, shows the progress and answers with sources. Done when the installed app reads
+- [ ] **Your own files in the app** (L, ★★★). The bridge is there: `src/api/knowledge.rs`
+      ([docs/knowledge.md](docs/knowledge.md#for-a-host)). Next: a folder picker in ANThology, and in OmniAccelerANT the gitlink,
+      the bindings and a page that adds a folder, shows the progress and answers with sources. Done when the installed app reads
       a folder and answers on Windows arm64, Windows x64 and Linux.
+- [ ] **Your own files: a file that crashes its reader ends the app** (M, ★★). `knowledge read` starts its reader again; the app
+      reads in its own process ([docs/knowledge.md](docs/knowledge.md#for-a-host)). Next: ship the program beside the app and let
+      `src/knowledge_host` read through it. Done when a file that aborts the reader costs that file and no window.
 - [ ] **Your own files for the family** (L, ★★★). A server over the same index with one login, for the home network and the VPN
       ([docs/knowledge.md](docs/knowledge.md)). Done when a browser on another computer gets an answer after a login, and none without.
 - [ ] **The visit scenarios are synthesised** (S, ★★). `crates/observant/tests/scenarios` replays five,
