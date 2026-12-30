@@ -168,3 +168,29 @@ fn a_layout_comes_from_its_metadata_name_and_a_class_from_the_shared_list() {
         assert_eq!(coco_class_name(outside), "", "{outside}");
     }
 }
+
+#[test]
+fn a_stretched_frame_keeps_its_colours_and_drops_the_fourth_byte() {
+    let red = [255, 0, 0, 9].repeat(4);
+    let rgba = ffi::Frame {
+        format: ffi::PixelFormat::Rgba,
+        ..frame(&red)
+    };
+    let stretched = ffi::Input {
+        letterbox: false,
+        ..INPUT
+    };
+    let mut tensor = vec![0.5; tensor_len(&rgba, &stretched).values];
+    assert_eq!(tensor.len(), 3 * 4 * 2);
+    let done = preprocess(&rgba, &stretched, &mut tensor);
+    assert_eq!(done.status, ffi::Status::Ok);
+    assert_eq!((done.mapping.scale_x, done.mapping.scale_y), (2.0, 1.0));
+    // No bar is left at the side, which a letterbox fills with grey.
+    assert_eq!(tensor[..8], [1.0; 8]);
+    assert_eq!(tensor[8..], [0.0; 16]);
+}
+
+#[test]
+fn a_panic_has_a_status_of_its_own() {
+    assert_eq!(failed("index out of bounds"), ffi::Status::Failed);
+}

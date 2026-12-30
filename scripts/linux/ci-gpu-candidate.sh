@@ -21,6 +21,7 @@ if [ "$(id -u)" -eq 0 ]; then
     exec runuser -u kataglyphis -- bash scripts/linux/ci-gpu-candidate.sh
 fi
 
+cargo test --locked -p kataglyphis_ort
 cargo test --locked -p kataglyphis_inference --lib device_tests
 cargo test --locked -p kataglyphis_inference --test gpu_request
 cargo build --locked --release -p kataglyphis_cli

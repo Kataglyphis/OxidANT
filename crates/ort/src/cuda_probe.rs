@@ -2,7 +2,6 @@
 
 use std::ffi::{c_char, c_int, c_uint, CStr};
 
-use super::adapters::Adapter;
 use crate::ort_ext::Provider;
 use crate::ort_plugin_eps::lacks_cuda_kernel;
 use anyhow::Result;
@@ -10,7 +9,7 @@ use ort::logging::LogLevel;
 use ort::session::builder::SessionBuilder;
 use ort::value::Tensor;
 
-use crate::provider::ProviderUnavailable;
+use crate::provider::{ProviderUnavailable, CPU_WAY_OUT};
 
 /// A single float `Relu`: ONNX Runtime's own CUDA code, not a vendor library with its own kernels.
 const ONE_KERNEL: &[u8] = &[
@@ -25,7 +24,7 @@ const CUDA_DRIVER: &str = "nvcuda.dll";
 const CUDA_DRIVER: &str = "libcuda.so.1";
 
 /// Fails only when the card has no kernel. CUDA reports every other failure when the real session starts.
-pub(super) fn require_kernel(provider: &dyn Provider, card: i32) -> Result<()> {
+pub(crate) fn require_kernel(provider: &dyn Provider, card: i32) -> Result<()> {
     verdict(
         provider.name(),
         run_one_kernel(|mut builder| {
@@ -55,13 +54,13 @@ fn no_kernel(provider: &'static str, card: Option<Card>) -> ProviderUnavailable 
     ProviderUnavailable {
         provider,
         reason: format!(
-            "cannot run on {card}: this ONNX Runtime has no CUDA kernel for it. KATAGLYPHIS_ORT_DEVICE=cpu runs on the CPU"
+            "cannot run on {card}: this ONNX Runtime has no CUDA kernel for it. {CPU_WAY_OUT}"
         ),
     }
 }
 
 /// `Relu(-1)` on a session `prepare` gave its provider; `Ok(0.0)` when the kernel ran.
-pub(super) fn run_one_kernel(
+pub fn run_one_kernel(
     prepare: impl FnOnce(SessionBuilder) -> Result<SessionBuilder, String>,
 ) -> Result<f32, String> {
     let text = |error: ort::Error| error.to_string();
@@ -87,12 +86,10 @@ struct Card {
     capability: String,
 }
 
-/// The cards CUDA counts here, `CUDA_VISIBLE_DEVICES` applied; none without the driver.
-pub(super) fn cards() -> Vec<Adapter> {
-    cards_on(CUDA_DRIVER)
-        .into_iter()
-        .map(|Card { id, name, .. }| Adapter { id, name })
-        .collect()
+/// The cards CUDA counts here by number and name, `CUDA_VISIBLE_DEVICES` applied; none without the driver.
+pub fn cards() -> Vec<(i32, String)> {
+    let cards = cards_on(CUDA_DRIVER).into_iter();
+    cards.map(|card| (card.id, card.name)).collect()
 }
 
 /// Each card's name and compute capability, as the driver reports them.
@@ -190,7 +187,7 @@ mod tests {
         let message = error.to_string();
         assert!(message.contains("NVIDIA GeForce RTX 2080"), "{message}");
         assert!(message.contains("compute capability 7.5"), "{message}");
-        assert!(message.contains("KATAGLYPHIS_ORT_DEVICE=cpu"), "{message}");
+        assert!(message.contains(CPU_WAY_OUT), "{message}");
     }
 
     #[test]
@@ -282,7 +279,7 @@ mod tests {
         }
         if let Err(error) = require_kernel(&PluginEp::first(&CUDA), 0) {
             let message = error.to_string();
-            assert!(message.contains("KATAGLYPHIS_ORT_DEVICE=cpu"), "{message}");
+            assert!(message.contains(CPU_WAY_OUT), "{message}");
         }
     }
 

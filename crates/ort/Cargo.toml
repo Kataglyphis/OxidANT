@@ -1,0 +1,28 @@
+[package]
+name = "kataglyphis_ort"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The chain-built ONNX Runtime for the detector and for a host's engine: loading it, its devices and plugin modules, and a session over any model of float tensors."
+
+[dependencies]
+anyhow = { workspace = true }
+log = { workspace = true }
+kataglyphis_core = { path = "../core" }
+
+# The chain ORT exists for Linux, Windows and Android (arm64-v8a, XNNPACK); load-dynamic comes from the workspace.
+[target.'cfg(any(target_os = "linux", target_os = "android", target_os = "windows"))'.dependencies]
+ort = { workspace = true, features = ["std", "xnnpack", "onednn"] }
+# The GPU probes name the card through the driver, and reach the HIP runtime.
+libloading = { workspace = true }
+
+# Before the MIGraphX plugin is registered, a child process checks that the AMD GPU answers.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+# DirectML is a Windows-only execution provider; the loaded chain dylib must carry it.
+[target.'cfg(windows)'.dependencies]
+ort = { workspace = true, features = ["directml"] }
+
+[lints]
+workspace = true

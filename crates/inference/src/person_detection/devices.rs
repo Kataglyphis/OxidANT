@@ -2,28 +2,10 @@
 
 use anyhow::Result;
 use kataglyphis_core::config;
+pub use kataglyphis_ort::provider::DeviceKind;
 
 /// The device name that lets the host decide; [`engine_device`] says how.
 pub const AUTO: &str = "auto";
-
-/// What a device is, for a list a person picks from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeviceKind {
-    Cpu,
-    Gpu,
-    /// The AI cores of a SpacemiT K3 (`spacemit`) or the NPU of a Snapdragon (`qnn`).
-    Npu,
-}
-
-impl DeviceKind {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Cpu => "cpu",
-            Self::Gpu => "gpu",
-            Self::Npu => "npu",
-        }
-    }
-}
 
 /// A device [`probe_devices`] tried; `error` is `None` when it loaded.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,7 +22,7 @@ pub struct DeviceProbe {
 pub fn ort_devices() -> &'static [&'static str] {
     #[cfg(any(target_os = "linux", target_os = "android", windows))]
     {
-        super::ort_backend::NAMED
+        kataglyphis_ort::device::NAMED
     }
     #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
     {
@@ -53,7 +35,7 @@ pub fn ort_devices() -> &'static [&'static str] {
 pub fn known_device(name: &str) -> Result<String> {
     let name = name.trim().to_ascii_lowercase();
     #[cfg(any(target_os = "linux", target_os = "android", windows))]
-    let known = super::ort_backend::Device::parse(&name).is_ok();
+    let known = kataglyphis_ort::device::Device::parse(&name).is_ok();
     #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
     let known = name == AUTO;
     if !known {
@@ -72,7 +54,10 @@ pub fn known_device(name: &str) -> Result<String> {
 /// Why this package refuses the `KATAGLYPHIS_ORT_DEVICE` it was started with, if it does; it loads no library.
 pub fn check_requested_device() -> Result<()> {
     #[cfg(any(target_os = "linux", target_os = "android", windows))]
-    super::ort_backend::Device::check_at_start(config::ort_device(), config::package_ort_device())?;
+    kataglyphis_ort::device::Device::check_at_start(
+        config::ort_device(),
+        config::package_ort_device(),
+    )?;
     Ok(())
 }
 

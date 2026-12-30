@@ -6,7 +6,7 @@
 # (3) cargo metadata: EVERY ort declaration in the graph carries load-dynamic
 # (every ort-sys one disable-linking), so none leans on another to keep it.
 # Does NOT cover which dylib a binary loads at run time
-# (crates/inference/src/ort_runtime.rs) or which file packaging ships.
+# (crates/ort/src/ort_runtime.rs) or which file packaging ships.
 # Usage: scripts/linux/check-ort-chain-only.sh [--root DIR] [--lock-only]
 set -euo pipefail
 
