@@ -177,6 +177,8 @@ A run before it with a 4B model and vaguer questions had 12 of 20. Three of its 
 - **Only a model on this computer is asked.** `LocalModel` is the only model type `ask` takes. It accepts a loopback address
   or the model in this process. `Endpoint::local_only` then ignores proxies and redirects, and a model Ollama runs in
   its cloud is refused. A local server is trusted beyond that, not proven.
+- **The model answers without thinking first.** Ollama gets `reasoning_effort: none`, llama-server its template's switch.
+  `Endpoint::request_extra` wins over both.
 - **An unplugged share deletes nothing.** A walk that misses more than a fifth of the files, or all of them, keeps them and says so.
 - **Text from a file is data.** It is fenced in the prompt, its bracketed numbers are rewritten and a passage that gives
   orders to the model is withheld and named.

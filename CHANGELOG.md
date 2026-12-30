@@ -48,6 +48,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - A box that a mapping without a scale turns into no number becomes the frame's near edge, never NaN.
 - `DecodeError::TooFewColumns` says how many columns its layout needs. New: `ClassCount`, `LongerThanShape`, `NoFrame`.
 
+### Fixed (2026-12-30, a thinking model for your own files)
+
+- **`knowledge` got no answer from a thinking model in Ollama.** The request did not switch thinking off, and the model
+  spent its whole budget on it: seven hours of `measure --write` ended without one question. `LocalModel` now sends
+  both switches, and the writing ends after five files without a word.
+
 ### Fixed (2026-12-29, one box per animal)
 
 - **The detector drew several boxes round one animal.** A box now goes when it overlaps a better box of its class by more

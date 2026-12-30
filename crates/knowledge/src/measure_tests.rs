@@ -283,6 +283,23 @@ fn a_model_that_says_nothing_is_an_error_and_one_that_declines_is_not() {
         ),
         "{report:?}"
     );
+    // It gives up after a few files, not after a night of them.
+    let texts: Vec<_> = (0..9)
+        .map(|n| {
+            (
+                format!("{n}/a.txt"),
+                letter(&format!("Vorgang{n} ist fertig.")),
+            )
+        })
+        .collect();
+    let many = texts
+        .iter()
+        .map(|(path, text)| (path.as_str(), text.as_str()));
+    let many: Vec<_> = many.collect();
+    let (mut model, prompts) = server(|_| String::new());
+    let (report, _) = write(&self::lab(&many), &mut model, 20, 1);
+    assert!(report.is_err(), "{report:?}");
+    assert_eq!(prompts.lock().unwrap().len(), 5);
     // Silent about one file only, it wrote the others.
     let two = self::lab(&[
         ("a/a.txt", &letter("Vorgang1 ist fertig.")),
