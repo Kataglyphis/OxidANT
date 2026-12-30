@@ -40,6 +40,7 @@ list() {
         export PATH="${work}/bin:${PATH}"
         # shellcheck disable=SC2034  # read by list_native_libraries
         REPO_ROOT="${1:?}"
+        export KATAGLYPHIS_IMAGE_VERSIONS="${work}/${image_versions:-no-image.env}"
         hub() { antfrastructure_path "linux/scripts/06-packaging/$1"; }
         eval "$(t_fn_src "${package_script}" list_native_libraries)"
         list_native_libraries "${bundle}" "${work}/compiler" "${distro}"
@@ -70,6 +71,23 @@ for key, item in named.items():
     version = re.sub(r"^[nv]", "", item["version"])
     assert item["source"].startswith("https://") and version in item["source"], item
 PY
+
+version_of() { "${python}" -c 'import json, sys; print(next(c["version"] for c in json.load(open(sys.argv[1]))["components"] if c["id"] == sys.argv[2]))' "${bundle}/licenses/third-party-inventory.json" "$1"; }
+t_case 'without an image the pinned recipe gives the versions'
+t_assert_eq "$(sed -n 's/^ONNXRUNTIME_VERSION=//p' "$(antfrastructure_path linux/scripts/01-core/versions.env)")" "$(version_of onnxruntime)"
+
+t_case 'an image older than the pinned recipe gives its own versions, also for a library linked into another'
+printf 'ONNXRUNTIME_VERSION=v1.31.1\nLIBVPL_VERSION=2.0.7\n' > "${work}/image.env"
+image_versions=image.env t_assert_rc 0 list "${repo}"
+t_assert_eq v1.31.1 "$(version_of onnxruntime)"
+t_assert_contains "$(cat "${bundle}/licenses/THIRD-PARTY-NOTICES.txt")" 'Source: https://github.com/microsoft/onnxruntime/tree/v1.31.1, '
+t_assert_eq 2.0.7 "$(version_of libvpl)"
+
+t_case 'a version that no address was given for stops the package'
+printf 'ONNXRUNTIME_VERSION=v1.0.7\n' > "${work}/unknown.env"
+image_versions=unknown.env suite_run list "${repo}"
+t_assert_eq 1 "$(cat "${work}/rc")"
+t_assert_contains "$(cat "${work}/out")" 'the package has v1.0.7'
 
 # inventory_without FIND: a checkout whose inventory has lost the lines with FIND.
 inventory_without() {

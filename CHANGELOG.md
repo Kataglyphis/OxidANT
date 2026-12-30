@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-30, the licence list's versions)
+
+- `THIRD-PARTY-NOTICES.txt` names the ONNX Runtime and libvpl that the package holds. It took both versions from the pinned
+  recipe, which is ahead of today's images: 1.32.0 for a shipped 1.31.1.
+
 ### Added (2026-12-29, the Python bridge on Android)
 
 - `kataglyphis_py_bridge` has its detector on ONNX Runtime, its language models and its agent on Android too, as OrchestrANT's
