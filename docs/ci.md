@@ -40,7 +40,7 @@ Runner slots are what is scarce, so a PR gets the cheap signal and the heavy wor
 - Tier 1, every PR and every push to `develop`. The gates, and one Linux x64 build: the ORT check,
   the debug build, cargo audit and deny, fmt and clippy, the [quick tests](../third_party/ANTfrastructure/docs/quick-and-full-tests.md) and the three wasm parity checks.
   `scripts/nightly-tests.txt` names the slow tests that wait for the night.
-  It builds with line tables only and no incremental caches, since full debug info filled the runner's disk.
+  It and the riscv64 lane build with line tables only and no incremental caches: full debug info filled the runner's disk.
   The `docs.yml` PR run builds the guides without rustdoc. `reusable-linux.yml` takes `full: false` for this.
 - Tier 2, `nightly.yml`. It runs only when `develop` moved. It calls the full Linux x64 lane,
   the license mutations, Windows x64, the docs site and its publish, and then `code-quality-report.yml`.
@@ -271,9 +271,8 @@ half, `bash scripts/linux/ci-container-steps.sh riscv64-test`, runs `cargo test 
 - What skips: the renderer's GPU rendering. The step disables every Vulkan driver
   (`VK_LOADER_DRIVERS_DISABLE='*'`) and leaves `KATAGLYPHIS_REQUIRE_GPU` unset, so
   `headless_or_skip()` returns `None` and the CPU-side assertions still run. lavapipe does
-  work under QEMU: `RISCV64_GPU_TESTS=1` sets `KATAGLYPHIS_REQUIRE_GPU=1`, but the run is too long for a
-  4-vCPU runner on every push.
-- **The GPU suites run weekly instead**: a `schedule` run every Sunday, and any manual run with
+  work under QEMU: `RISCV64_GPU_TESTS=1` sets `KATAGLYPHIS_REQUIRE_GPU=1`, but that is too long for every push.
+- **The GPU suites run weekly**: a `schedule` run every Sunday, and any manual run with
   the `gpu-tests` input, set `RISCV64_GPU_TESTS=1` and a 180-min timeout.
 - Locally: build the sysroot once with the hub's
   `third_party/ANTfrastructure/linux/scripts/02-toolchain/riscv64-sysroot.sh`, mount it at `/opt/riscv64-sysroot`, and
