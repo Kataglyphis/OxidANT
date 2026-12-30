@@ -335,10 +335,36 @@ fn an_answer_names_its_source_and_the_model_saw_its_sentence() {
         "Der Stromvertrag endet am 31.12.2027.",
         "Datei: Strom.txt",
         r#""top_k":1"#,
+        r#""reasoning_effort":"none""#,
+        r#""enable_thinking":false"#,
         "[1]",
     ] {
         assert!(request.contains(part), "{part} in {request}");
     }
+}
+
+#[test]
+fn a_server_whose_owner_lets_it_think_keeps_that() {
+    let lab = read(&[("Strom.txt", "Der Stromvertrag endet am 31.12.2027.")]);
+    let server = server(&[(200, chat_stream(&["2027 [1]."], "stop", 1))]);
+    let mut endpoint = Endpoint::new(&server.base_url);
+    endpoint.model = Some("klein".into());
+    let low = serde_json::json!("low");
+    endpoint
+        .request_extra
+        .insert("reasoning_effort".into(), low);
+    let mut model = LocalModel::server(endpoint).unwrap();
+    let asked = question("Wann endet der Stromvertrag?");
+    let cancel = CancelToken::default();
+    lab.knowledge
+        .ask(&mut model, &asked, &cancel, &mut |_| {})
+        .unwrap();
+    server.request();
+    let request = server.request();
+    assert!(
+        request.contains(r#""reasoning_effort":"low""#) && !request.contains(r#""none""#),
+        "{request}"
+    );
 }
 
 #[test]

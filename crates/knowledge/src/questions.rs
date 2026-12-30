@@ -27,6 +27,8 @@ const SHORTEST_QUESTION: usize = 15;
 const QUESTION_TOKENS: u32 = 80;
 const ANSWER_TOKENS: u32 = 60;
 const VERDICT_TOKENS: u32 = 8;
+/// A model that has said no word after so many files never will: a night of them ended in nothing.
+const SILENT_FILES: usize = 5;
 /// A model that declines everything ends the draw here.
 const DRAWS_PER_QUESTION: usize = 10;
 
@@ -258,6 +260,8 @@ struct Writer<'a, 'm> {
     model: &'a mut LocalModel<'m>,
     cancel: &'a CancelToken,
     silent: Option<String>,
+    /// Whether any reply held words.
+    spoke: bool,
 }
 
 impl Writer<'_, '_> {
@@ -266,7 +270,9 @@ impl Writer<'_, '_> {
         let result = self
             .model
             .generate(&messages, tokens, self.cancel, &mut |_| {})?;
-        self.silent = result.no_words("token budget").or(self.silent.take());
+        let why = result.no_words("token budget");
+        self.spoke |= why.is_none();
+        self.silent = why.or(self.silent.take());
         Ok(result.text)
     }
 
@@ -438,6 +444,7 @@ impl Knowledge {
             model,
             cancel,
             silent: None,
+            spoke: false,
         };
         let most = draws.questions.saturating_mul(DRAWS_PER_QUESTION);
         for file in draw(&db, draws.seed)?.into_iter().take(most) {
@@ -461,6 +468,9 @@ impl Knowledge {
             }
             let Some(question) = question else {
                 written.declined += 1;
+                if !writer.spoke && written.declined == SILENT_FILES {
+                    break;
+                }
                 continue;
             };
             written.questions += 1;
@@ -493,6 +503,7 @@ impl Knowledge {
             model,
             cancel,
             silent: None,
+            spoke: false,
         };
         for place in &found.places {
             let prompt = answers_prompt(question, &place.excerpt, german > english);
