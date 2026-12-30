@@ -110,7 +110,7 @@ fn a_better_answer_is_a_question_won() {
 }
 
 #[test]
-fn a_follow_up_goes_on_from_the_answer_before() {
+fn a_follow_up_goes_on_from_the_question_before() {
     let follow_up = |before_answer: Option<&str>| Question {
         kind: QuestionKind::FollowUp,
         before: Some("Was kostete der Strom 2022?".into()),
@@ -118,8 +118,8 @@ fn a_follow_up_goes_on_from_the_answer_before() {
         ..expecting("Und 2023?", &["Strom/2023.txt"], "1342,18")
     };
     let reply = |prompt: &str| {
-        let is_next = prompt.contains("Und 2023?");
-        let knows = prompt.contains("Es waren 1.187,64 €") || prompt.contains("laut Akte");
+        let is_next = prompt.contains("2023");
+        let knows = prompt.contains("Frage: Was kostete der Strom 2023?");
         match (is_next, knows) {
             (true, true) => "1.342,18 €",
             (true, false) => "Das weiß ich nicht.",

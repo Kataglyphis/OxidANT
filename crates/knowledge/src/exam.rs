@@ -107,10 +107,12 @@ impl Knowledge {
             (Some(before), Some(answer)) => Some(Turn {
                 question: before.clone(),
                 answer: answer.clone(),
+                earlier: Vec::new(),
             }),
             (Some(before), None) => Some(Turn {
                 question: before.clone(),
                 answer: self.timed(model, ask, before, None)?.answered.text,
+                earlier: Vec::new(),
             }),
         };
         self.timed(model, ask, &question.question, before)

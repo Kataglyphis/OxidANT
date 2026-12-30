@@ -422,6 +422,26 @@ fn a_folder_that_is_missing_is_named_before_the_first_question() {
 }
 
 #[test]
+fn files_are_counted_without_a_model() {
+    let dir = looked_at();
+    for year in [2022, 2023] {
+        let name = format!("Haus/Rechnung {year}.txt");
+        write_old(&dir.path().join(name), "Betrag: 30 EUR");
+    }
+    for command in [&["look"][..], &["approve", "1"], &["read"]] {
+        knowledge(dir.path()).args(command).assert().success();
+    }
+    // No server listens there.
+    let nobody = ["--model", "m", "--base-url", "http://127.0.0.1:9"];
+    knowledge(dir.path())
+        .args(["ask", "Wie viele Rechnungen haben wir?"])
+        .args(nobody)
+        .assert()
+        .success()
+        .stdout(contains("counted: 2 files, Rechnungen\n").and(contains("2 Dateien passen")));
+}
+
+#[test]
 fn folders_marked_as_apart_add_up() {
     let dir = looked_at();
     for folder in ["Bücher", "Protokolle", "Bücher"] {

@@ -347,7 +347,7 @@ impl Writer<'_, '_> {
         let messages = [ChatMessage::user(prompt)];
         let result = self
             .model
-            .generate(&messages, tokens, self.cancel, &mut |_| {})?;
+            .generate(&messages, tokens, None, self.cancel, &mut |_| {})?;
         let why = result.no_words("token budget");
         self.spoke |= why.is_none();
         self.silent = why.or(self.silent.take());

@@ -11,6 +11,8 @@ mod awake;
 mod browse;
 #[cfg(test)]
 mod browse_tests;
+mod cues;
+mod days;
 mod error;
 mod exam;
 #[cfg(test)]
@@ -30,8 +32,10 @@ mod meaning_tests;
 mod measure;
 #[cfg(test)]
 mod measure_tests;
+mod names;
 mod patience;
 mod place;
+mod plan;
 mod prompt;
 mod query;
 mod questions;
@@ -45,7 +49,11 @@ mod read_tests;
 mod scale_tests;
 mod shelf;
 mod sources;
+mod steps;
+#[cfg(test)]
+mod steps_tests;
 mod store;
+mod tell;
 #[cfg(test)]
 mod tests;
 mod understand;
@@ -59,7 +67,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use kataglyphis_text::CancelToken;
 use rusqlite::Connection;
 
-pub use answer::{Answered, Ask, AskEvent, Turn};
+pub use answer::{Answered, Ask, AskEvent, Turn, ANSWER_TIME};
 pub use awake::stay_awake;
 pub use browse::{Folder, PageText, UnreadCount};
 pub use error::KnowledgeError;
@@ -75,6 +83,7 @@ pub use questions::{Author, Draw, Question, QuestionKind, Written};
 pub use ranking::Ranking;
 pub use read::{Ended, Pace, ReadReport};
 pub use sources::{FileRef, NewSource, Source, SourceStatus, StateCount};
+pub use steps::{Step, StepKind};
 pub use store::{Page, Reading, SettleReport};
 pub use understand::Understood;
 pub use walk::{Held, LookReport, Missing};

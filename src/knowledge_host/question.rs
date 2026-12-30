@@ -1,12 +1,14 @@
-//! One question: its sources at once, then the words of a model on this computer.
+//! One question: its sources at once, the steps after them, then the words of a model on this computer.
 
 use std::path::Path;
 use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::Arc;
 use std::thread::Builder;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use kataglyphis_knowledge::{Answered, Ask, Found, KnowledgeError, Language, LocalModel, Turn};
+use kataglyphis_knowledge::{
+    Answered, Ask, Found, KnowledgeError, Language, LocalModel, Turn, ANSWER_TIME,
+};
 use kataglyphis_text::{CancelToken, FinishReason, TextError};
 
 use crate::api::knowledge::{
@@ -33,6 +35,7 @@ fn ask_of(question: &KnowledgeQuestion) -> Ask {
         before: question.before.as_ref().map(|turn| Turn {
             question: turn.question.clone(),
             answer: turn.answer.clone(),
+            earlier: turn.earlier.clone(),
         }),
         language: match question.language {
             KnowledgeLanguage::Auto => Language::Auto,
@@ -41,6 +44,8 @@ fn ask_of(question: &KnowledgeQuestion) -> Ask {
         },
         context_tokens: question.context_tokens.unwrap_or(defaults.context_tokens),
         max_new_tokens: question.max_new_tokens.unwrap_or(defaults.max_new_tokens),
+        // From here on, so that the loading of a model is in it.
+        until: Instant::now().checked_add(ANSWER_TIME),
     }
 }
 
@@ -66,6 +71,13 @@ pub(super) fn model(source: &TextSource, wait: Duration) -> Result<KnowledgeMode
         name,
         in_process: false,
     })
+}
+
+fn sources(found: &Found, preliminary: bool) -> KnowledgeEvent {
+    KnowledgeEvent {
+        found: Some(flat::found(found.clone(), preliminary)),
+        ..flat::event(KnowledgeEventKind::Sources)
+    }
 }
 
 impl Host {
@@ -136,9 +148,12 @@ impl Host {
         let Some(found) = self.search(ask, cancel, emit)? else {
             return nobody_waits();
         };
-        if found.places.is_empty() {
-            // No model is loaded, or even looked at, to say nothing.
-            return Ok(Answered::without_model(FinishReason::Stop));
+        let steps = self.knowledge.go_on(ask, &found, cancel, &mut |found| {
+            emit(sources(found, false));
+        });
+        let found = steps.map_err(|e| failure(&e))?;
+        if cancel.is_cancelled() {
+            return nobody_waits();
         }
         let mut on_piece = |piece: &str| {
             emit(KnowledgeEvent {
@@ -146,6 +161,10 @@ impl Host {
                 ..flat::event(KnowledgeEventKind::Piece)
             });
         };
+        // No model is loaded, or even looked at, to say nothing or what the index knows.
+        if let Some(answered) = found.answer_without_model(ask, &mut on_piece) {
+            return Ok(answered);
+        }
         let answered = with_local_model(source, cancel, |model| {
             self.knowledge
                 .answer(model, ask, &found, cancel, &mut on_piece)
@@ -165,12 +184,7 @@ impl Host {
         emit: &mut dyn FnMut(KnowledgeEvent),
     ) -> Answer<Option<Found>> {
         let before = ask.before.as_ref().map(|turn| turn.question.clone());
-        let mut show = |found: &Found, preliminary| {
-            emit(KnowledgeEvent {
-                found: Some(flat::found(found.clone(), preliminary)),
-                ..flat::event(KnowledgeEventKind::Sources)
-            });
-        };
+        let mut show = |found: &Found, preliminary| emit(sources(found, preliminary));
         let by_words = || {
             let found = self
                 .knowledge

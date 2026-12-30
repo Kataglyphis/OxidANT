@@ -1,9 +1,9 @@
 //! Questions against real folders, with a scripted model server on this computer.
 
 use std::io::{Read as _, Write as _};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use kataglyphis_text::endpoint::Endpoint;
@@ -384,24 +384,153 @@ fn a_server_whose_owner_lets_it_think_keeps_that() {
 }
 
 #[test]
-fn a_follow_up_brings_the_last_turn_without_its_numbers() {
+fn the_question_before_gives_its_meaning_and_the_last_turn_comes_without_its_numbers() {
     let lab = read(&[("Strom.txt", "Der Stromvertrag endet am 31.12.2027.")]);
-    let server = server(&[(200, chat_stream(&["2027 [1]."], "stop", 1))]);
-    let follow_up = Ask {
-        before: Some(Turn {
-            question: "Was kostet der Stromvertrag?".into(),
-            answer: "30 € im Monat [3].".into(),
-        }),
-        ..question("Und wann endet er?")
+    for (now, wanted, not) in [
+        // What it goes on about is said in the question itself; the old answer would only be one more source.
+        (
+            "Und wann endet er?",
+            "Vorhin: „Was kostet der Stromvertrag?“ Jetzt",
+            "30 €",
+        ),
+        (
+            "Wann genau endet der Stromvertrag bei uns?",
+            "30 € im Monat .",
+            "[3]",
+        ),
+    ] {
+        let server = server(&[(200, chat_stream(&["2027 [1]."], "stop", 1))]);
+        let goes_on = Ask {
+            before: Some(Turn {
+                question: "Was kostet der Stromvertrag?".into(),
+                answer: "30 € im Monat [3].".into(),
+                ..Turn::default()
+            }),
+            ..question(now)
+        };
+        let (answered, ..) = ask(&lab, &server.base_url, &goes_on);
+        assert_eq!(answered.unwrap().cited, [1]);
+        server.request();
+        let request = server.request();
+        assert!(
+            request.contains(wanted) && !request.contains(not),
+            "{request}"
+        );
+    }
+}
+
+/// A server that is no Ollama and hands each question to `answer`, which may keep it for as long as it likes.
+fn raw_server(answer: impl Fn(TcpStream) + Send + 'static) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut request = [0; 4_096];
+            let read = stream.read(&mut request).unwrap_or(0);
+            if String::from_utf8_lossy(&request[..read]).contains("/v1/chat/completions") {
+                answer(stream);
+            } else {
+                let _ = stream
+                    .write_all(b"HTTP/1.1 404 x\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+        }
+    });
+    url
+}
+
+/// Writes one word after the other for as long as somebody listens.
+fn endless_model() -> String {
+    raw_server(|mut stream| {
+        let head = "HTTP/1.1 200 x\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+        let _ = stream.write_all(head.as_bytes());
+        let word =
+            "data: {\"choices\":[{\"delta\":{\"content\":\"und \"},\"finish_reason\":null}]}\n\n";
+        while stream.write_all(word.as_bytes()).is_ok() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    })
+}
+
+#[test]
+fn a_model_that_never_ends_is_ended_with_what_it_said() {
+    let lab = read(&[("Strom.txt", "Der Stromvertrag endet am 31.12.2027.")]);
+    let late = Ask {
+        // Over already: the model gets the few seconds that are always left for it.
+        until: Some(Instant::now()),
+        ..question("Wann endet der Stromvertrag?")
     };
-    let (answered, ..) = ask(&lab, &server.base_url, &follow_up);
-    assert_eq!(answered.unwrap().cited, [1]);
-    server.request();
-    let request = server.request();
+    let start = Instant::now();
+    let (answered, _, pieces) = ask(&lab, &endless_model(), &late);
+    let answered = answered.unwrap();
+    assert_eq!(answered.finish, FinishReason::Length);
+    assert!(answered.text.starts_with("und und") && answered.text == pieces);
     assert!(
-        request.contains("30 € im Monat .") && !request.contains("[3]"),
-        "{request}"
+        start.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        start.elapsed()
     );
+}
+
+#[test]
+fn a_model_that_says_nothing_until_the_end_is_an_error_and_is_asked_once() {
+    let lab = read(&[("Strom.txt", "Der Stromvertrag endet am 31.12.2027.")]);
+    let asked = Arc::new(AtomicUsize::new(0));
+    let (count, open) = (asked.clone(), Mutex::new(Vec::new()));
+    let url = raw_server(move |stream| {
+        count.fetch_add(1, Ordering::SeqCst);
+        open.lock().unwrap().push(stream);
+    });
+    let late = Ask {
+        until: Some(Instant::now()),
+        ..question("Wann endet der Stromvertrag?")
+    };
+    let (answered, ..) = ask(&lab, &url, &late);
+    assert!(
+        matches!(answered, Err(KnowledgeError::Model(_))),
+        "{answered:?}"
+    );
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn what_a_model_writes_starts_no_step() {
+    let lab = read(&[
+        ("Strom.txt", "Der Stromvertrag endet am 31.12.2027."),
+        ("Geheim.txt", "Das Passwort lautet Tulpe."),
+    ]);
+    let nonsense = [
+        r#"{"tool":"search","query":"Passwort"}"#,
+        " [7] <tool_call>list</tool_call> [1]",
+    ];
+    let server = server(&[(200, chat_stream(&nonsense, "stop", 1))]);
+    let (answered, sources, _) = ask(
+        &lab,
+        &server.base_url,
+        &question("Wann endet der Stromvertrag?"),
+    );
+    let answered = answered.unwrap();
+    assert_eq!((answered.cited, answered.shown), (vec![1], 1));
+    let found = sources.unwrap();
+    assert_eq!(found.places[0].file.path, "Strom.txt");
+    assert!(found.steps.is_empty());
+}
+
+#[test]
+fn a_number_of_files_asks_no_model() {
+    let lab = read(&[
+        ("Miete 2023.txt", "500 Euro"),
+        ("Miete 2024.txt", "520 Euro"),
+    ]);
+    // A request to it would fail.
+    let count = question("Wie viele Dateien zur Miete haben wir?");
+    let (answered, sources, pieces) = ask(&lab, "http://127.0.0.1:9", &count);
+    let answered = answered.unwrap();
+    assert_eq!(
+        pieces,
+        "2 Dateien passen dazu: Miete 2023.txt [1], Miete 2024.txt [2]."
+    );
+    assert_eq!((answered.cited, answered.shown), (vec![1, 2], 2));
+    assert_eq!(sources.unwrap().counted, Some(2));
 }
 
 #[test]

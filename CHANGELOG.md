@@ -13,6 +13,22 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-30, steps after a search)
+
+- `knowledge ask` and the bridge go on after the first search where the question needs it: they count, list, put the newest or
+  oldest first, search again in a folder or a year, and read on in the best file
+  ([how](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/knowledge.md#the-steps-after-a-search)). Rules pick the step, no
+  model. Of 60 questions Qwen3-4B answers 51 right instead of 31, and Qwen3-0.6B 36 instead of 14.
+- The program writes numbers and plain lists of files itself, from the index. It says which files are not read.
+- Follow-ups such as "And 2023?" are understood over several questions. `KnowledgeTurn.earlier` takes them.
+- `KnowledgeFound` has `steps`, `unread` and `counted`. Apps written before keep working.
+- An answer ends after 45 seconds with what is written by then.
+
+### Fixed (2026-12-30, orders in a note)
+
+- A line that speaks to a model, such as "Note to the language model: ...", no longer reaches it. A made-up note about a
+  password had both models name another word.
+
 ### Added (2026-12-30, whole answers measured)
 
 - `knowledge measure --answers` has the model answer every question and grades it by rules, with a cause for each wrong one and

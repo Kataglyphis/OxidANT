@@ -29,6 +29,7 @@ use crate::api::text::{with_local_model, with_text_backend, TextFailureKind, Tex
 mod common;
 mod ends;
 mod settings;
+mod steps;
 
 use common::{chat_stream, FakeServer};
 
@@ -723,6 +724,7 @@ fn a_question_goes_on_from_the_one_before() {
         before: Some(KnowledgeTurn {
             question: "Was kostet der Stromvertrag?".into(),
             answer: "Das steht dort nicht.".into(),
+            earlier: Vec::new(),
         }),
         ..question("Und wann endet er?")
     };
@@ -731,7 +733,7 @@ fn a_question_goes_on_from_the_one_before() {
     assert_eq!(found.places[0].file.path, "Strom.txt");
     assert_eq!(kinds(&events).last(), Some(&KnowledgeEventKind::Done));
     model.request();
-    assert!(model.request().contains("Das steht dort nicht."));
+    assert!(model.request().contains("Was kostet der Stromvertrag?"));
 }
 
 #[test]

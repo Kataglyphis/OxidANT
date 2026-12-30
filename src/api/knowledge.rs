@@ -1,6 +1,8 @@
 //! flutter_rust_bridge surface for questions about the user's own files (`kataglyphis_knowledge`), see
 //! docs/knowledge.md § For a host. Linux and Windows have it; elsewhere every call says `Unsupported`.
 
+use flutter_rust_bridge::frb;
+
 use super::text::{TextFailureKind, TextFinishReason, TextSource};
 use crate::frb_generated::StreamSink;
 
@@ -215,6 +217,36 @@ pub struct KnowledgePlace {
     pub also: u32,
 }
 
+/// What a step after the first search did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KnowledgeStepKind {
+    /// Searched again, with other words or only in a folder or a time.
+    Search,
+    /// Counted the files that fit; the program writes the answer.
+    Count,
+    /// Listed the files that fit, the oldest first.
+    List,
+    /// Put the newest file first.
+    Newest,
+    /// Put the oldest file first.
+    Oldest,
+    /// Gives the model more of a file than its excerpt.
+    ReadOn,
+}
+
+/// One step after the first search, for a line that says what happens. The app words it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KnowledgeStep {
+    pub kind: KnowledgeStepKind,
+    /// What it looked for: a folder, words and years out of the question.
+    pub about: String,
+    /// The files it went through; 0 where that says nothing.
+    pub files: u32,
+    /// `ReadOn`: the number of the place it read on in.
+    pub place: Option<u32>,
+}
+
+#[frb]
 #[derive(Clone, Debug, PartialEq)]
 pub struct KnowledgeFound {
     pub places: Vec<KnowledgePlace>,
@@ -226,6 +258,14 @@ pub struct KnowledgeFound {
     pub words_only: Option<KnowledgeFailure>,
     /// The search by meaning still runs; its `Sources` event will replace this one.
     pub preliminary: bool,
+    /// The steps that led to these places, at most two, the last one last; empty after the first search.
+    #[frb(default = "const []")]
+    pub steps: Vec<KnowledgeStep>,
+    /// Files whose name fits and whose text is not known, the best first; the answer names them too.
+    #[frb(default = "const []")]
+    pub unread: Vec<KnowledgeFile>,
+    /// So many files fit a question for a number or a list; the places may hold only the first of them.
+    pub counted: Option<u32>,
 }
 
 /// The text of the page a place stands on.
@@ -323,10 +363,14 @@ pub enum KnowledgeLanguage {
 }
 
 /// The question before and its answer.
+#[frb]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KnowledgeTurn {
     pub question: String,
     pub answer: String,
+    /// The questions before it, the oldest first, for a chain of them: "And before that?". Three are plenty.
+    #[frb(default = "const []")]
+    pub earlier: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -341,7 +385,8 @@ pub struct KnowledgeQuestion {
     pub max_new_tokens: Option<u32>,
 }
 
-/// `Sources` comes first, a second one replaces it, then the answer comes in `Piece`s; `Done` or `Failed` is the last.
+/// `Sources` comes first, and each later one replaces it: `[1]` is the first place of the last. Then the answer comes in
+/// `Piece`s; `Done` or `Failed` is the last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KnowledgeEventKind {
     Sources,
@@ -358,7 +403,7 @@ pub struct KnowledgeEvent {
     pub text: Option<String>,
     /// The numbers the answer names, in its order; 1 is the first of the places.
     pub cited: Vec<u32>,
-    /// So many of the places the model saw; 0 when nothing was found, and then no model was asked.
+    /// So many of the places the answer is made from; 0 when nothing was found, and then no model was asked.
     pub shown: u32,
     pub finish_reason: Option<TextFinishReason>,
     pub prompt_tokens: Option<u32>,

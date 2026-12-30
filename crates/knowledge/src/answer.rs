@@ -1,17 +1,28 @@
 //! A question answered from the user's files: find, ask the model, and clean its words before anyone sees them.
 
-use kataglyphis_text::{CancelToken, FinishReason, TextError};
+use std::time::{Duration, Instant};
+
+use kataglyphis_text::{CancelToken, FinishReason, GenerationResult, TextError};
 
 use crate::local::LocalModel;
 use crate::prompt::{fit, Language, Prompt, WORD_JOINER};
 use crate::query::Found;
+use crate::tell::Voice;
 use crate::{Knowledge, KnowledgeError};
+
+/// The whole answer takes no longer, from the question on: a small computer writes the longest one in half of it, and a
+/// quarter of a minute is left for what nobody can interrupt.
+pub const ANSWER_TIME: Duration = Duration::from_secs(45);
+/// What a model gets however late it was loaded.
+const LEAST_TIME: Duration = Duration::from_secs(5);
 
 /// The last question and its answer.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Turn {
     pub question: String,
     pub answer: String,
+    /// The questions before it, the oldest first: "And before that?" may point further back than one.
+    pub earlier: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +34,8 @@ pub struct Ask {
     /// What the model can hold, the answer included.
     pub context_tokens: u32,
     pub max_new_tokens: u32,
+    /// When the answer has to be there, finished or not; empty for [`ANSWER_TIME`] from the call on.
+    pub until: Option<Instant>,
 }
 
 impl Default for Ask {
@@ -34,6 +47,7 @@ impl Default for Ask {
             // The fixed size of the models for a Snapdragon's NPU.
             context_tokens: 4_096,
             max_new_tokens: 300,
+            until: None,
         }
     }
 }
@@ -41,7 +55,8 @@ impl Default for Ask {
 /// What an answer reports on its way.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AskEvent<'a> {
-    /// First of all, before the model has read a word. Place 1 is number `[1]` of the answer.
+    /// First of all, and again after each step in [`Found::steps`]: the last ones count, and all come before the first
+    /// word. Place 1 is number `[1]` of the answer.
     Sources(&'a Found),
     /// The next words, cleaned.
     Piece(&'a str),
@@ -53,7 +68,7 @@ pub struct Answered {
     /// The numbers the answer names, in its order. Each was shown to the model; that it supports the sentence is not
     /// checked.
     pub cited: Vec<u32>,
-    /// How many of the places the model saw; 0 when nothing was found, and then it was not asked.
+    /// How many of the places the answer is made from; 0 when nothing was found, and then no model was asked.
     pub shown: usize,
     pub finish: FinishReason,
     pub prompt_tokens: usize,
@@ -81,7 +96,7 @@ impl Answered {
 }
 
 /// Cleans a model's words as they come: numbers it was not given go, and nothing stays that a page would load or link.
-struct AnswerFilter {
+pub(crate) struct AnswerFilter {
     shown: usize,
     cited: Vec<u32>,
     /// An open bracket, held back until it is a citation or not.
@@ -93,7 +108,7 @@ struct AnswerFilter {
 }
 
 impl AnswerFilter {
-    fn new(shown: usize) -> Self {
+    pub(crate) fn new(shown: usize) -> Self {
         Self {
             shown,
             cited: Vec::new(),
@@ -104,12 +119,16 @@ impl AnswerFilter {
         }
     }
 
-    fn push(&mut self, text: &str) -> String {
+    pub(crate) fn cited(self) -> Vec<u32> {
+        self.cited
+    }
+
+    pub(crate) fn push(&mut self, text: &str) -> String {
         text.chars().for_each(|c| self.take(c));
         std::mem::take(&mut self.out)
     }
 
-    fn end(&mut self) -> String {
+    pub(crate) fn end(&mut self) -> String {
         self.give_up_bracket();
         std::mem::take(&mut self.out)
     }
@@ -200,9 +219,50 @@ impl AnswerFilter {
     }
 }
 
+/// What a model says, cleaned and passed on.
+struct Speech<'a> {
+    filter: AnswerFilter,
+    text: String,
+    on_piece: &'a mut dyn FnMut(&str),
+}
+
+impl Speech<'_> {
+    fn say(&mut self, piece: &str) {
+        let piece = self.filter.push(piece);
+        self.pass_on(&piece);
+    }
+
+    fn end(&mut self) {
+        let rest = self.filter.end();
+        self.pass_on(&rest);
+    }
+
+    fn pass_on(&mut self, piece: &str) {
+        if !piece.is_empty() {
+            (self.on_piece)(piece);
+            self.text.push_str(piece);
+        }
+    }
+
+    /// Whether the model found the prompt longer than its context.
+    fn was_too_long(&self, result: &Result<GenerationResult, TextError>) -> bool {
+        match result {
+            Err(TextError::ContextLengthExceeded(_)) => true,
+            // Older GenieX says nothing at all to a prompt past its context.
+            Ok(result) => {
+                self.text.trim().is_empty()
+                    && result.finish_reason != FinishReason::Cancelled
+                    && result.thinking_chars == 0
+            }
+            Err(_) => false,
+        }
+    }
+}
+
 impl Knowledge {
     /// Answers from the user's files with a model on this computer. A reading in this program waits meanwhile.
-    /// Without a fitting passage no model is asked, so none can make something up.
+    /// Without a fitting passage no model is asked, so none can make something up; nor for a number or a list that the
+    /// index knows.
     pub fn ask(
         &self,
         model: &mut LocalModel<'_>,
@@ -211,15 +271,23 @@ impl Knowledge {
         on_event: &mut dyn FnMut(AskEvent<'_>),
     ) -> Result<Answered, KnowledgeError> {
         let _reading_waits = self.stand_aside();
+        let ask = &Ask {
+            until: ask.until.or(Instant::now().checked_add(ANSWER_TIME)),
+            ..ask.clone()
+        };
         let before = ask.before.as_ref().map(|turn| turn.question.as_str());
         let found = self.find(&ask.question, before)?;
         on_event(AskEvent::Sources(&found));
+        let found = self.go_on(ask, &found, cancel, &mut |found| {
+            on_event(AskEvent::Sources(found));
+        })?;
         self.answer(model, ask, &found, cancel, &mut |piece| {
             on_event(AskEvent::Piece(piece));
         })
     }
 
-    /// The second half of [`Self::ask`], for a program that shows what was found before it has a model.
+    /// The last part of [`Self::ask`], for a program that shows what was found before it has a model. `found` comes from
+    /// [`Self::find`], or from [`Self::go_on`] after it.
     pub fn answer(
         &self,
         model: &mut LocalModel<'_>,
@@ -229,11 +297,16 @@ impl Knowledge {
         on_piece: &mut dyn FnMut(&str),
     ) -> Result<Answered, KnowledgeError> {
         let _reading_waits = self.stand_aside();
-        if found.places.is_empty() {
-            return Ok(Answered::without_model(FinishReason::Stop));
+        if cancel.is_cancelled() {
+            return Ok(Answered::without_model(FinishReason::Cancelled));
         }
+        if let Some(answered) = found.answer_without_model(ask, on_piece) {
+            return Ok(answered);
+        }
+        let now = Instant::now();
+        let until = ask.until.unwrap_or(now + ANSWER_TIME).max(now + LEAST_TIME);
         // A model clears a stop when it begins, unless the token is `CancelToken::for_one_answer`.
-        if !model.check_until(cancel)? {
+        if !model.check_until(cancel, until)? {
             return Ok(Answered::without_model(FinishReason::Cancelled));
         }
         let mut allowed = None;
@@ -244,39 +317,37 @@ impl Knowledge {
                 source_tokens,
                 sources,
             } = fit(ask, found, allowed)?;
-            let mut filter = AnswerFilter::new(shown);
-            let mut text = String::new();
-            let mut show = |piece: String| {
-                if !piece.is_empty() {
-                    on_piece(&piece);
-                    text.push_str(&piece);
-                }
+            let mut speech = Speech {
+                filter: AnswerFilter::new(shown),
+                text: String::new(),
+                on_piece,
             };
-            let result = model.generate(&messages, ask.max_new_tokens, cancel, &mut |piece| {
-                show(filter.push(piece));
-            });
-            show(filter.end());
-            let too_long = match &result {
-                Err(TextError::ContextLengthExceeded(_)) => true,
-                // Older GenieX says nothing at all to a prompt past its context.
-                Ok(result) => {
-                    text.trim().is_empty()
-                        && result.finish_reason != FinishReason::Cancelled
-                        && result.thinking_chars == 0
-                }
-                Err(_) => false,
-            };
-            if too_long && allowed.is_none() {
+            let mut say = |piece: &str| speech.say(piece);
+            let tokens = ask.max_new_tokens;
+            let result = model.generate(&messages, tokens, Some(until), cancel, &mut say);
+            speech.end();
+            let is_late = Instant::now() >= until;
+            if speech.was_too_long(&result) && allowed.is_none() && !is_late {
                 allowed = Some(source_tokens / 2);
                 continue;
             }
             let result = result?;
             if let Some(why) = result.no_words("max_new_tokens") {
-                return Err(TextError::GenerationFailed(why).into());
+                let failed = match is_late {
+                    true => TextError::EndpointTimedOut(why),
+                    false => TextError::GenerationFailed(why),
+                };
+                return Err(failed.into());
+            }
+            if result.finish_reason != FinishReason::Cancelled {
+                if let Some(note) = found.unread_note(Voice::of(ask, found)) {
+                    speech.say(&format!("\n{note}"));
+                    speech.end();
+                }
             }
             return Ok(Answered {
-                text,
-                cited: filter.cited,
+                text: speech.text,
+                cited: speech.filter.cited(),
                 shown,
                 finish: result.finish_reason,
                 prompt_tokens: result.prompt_tokens,

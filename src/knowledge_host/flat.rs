@@ -2,7 +2,7 @@
 
 use kataglyphis_knowledge::{
     FileRef, Folder, Found, Held, Kind, KnowledgeError, Meaning, Place, SourceStatus, State,
-    StateCount, Unread, UnreadCount,
+    StateCount, Step, StepKind, Unread, UnreadCount,
 };
 use kataglyphis_text::FinishReason;
 
@@ -10,7 +10,7 @@ use crate::api::knowledge::{
     KnowledgeCount, KnowledgeDoubt, KnowledgeDoubtKind, KnowledgeEvent, KnowledgeEventKind,
     KnowledgeFailure, KnowledgeFailureKind, KnowledgeFile, KnowledgeFileKind, KnowledgeFileState,
     KnowledgeFolder, KnowledgeFound, KnowledgeMeaning, KnowledgeMeaningState, KnowledgePlace,
-    KnowledgeSource, KnowledgeUnread, KnowledgeUnreadReason,
+    KnowledgeSource, KnowledgeStep, KnowledgeStepKind, KnowledgeUnread, KnowledgeUnreadReason,
 };
 use crate::api::text::{text_failure, TextFinishReason};
 
@@ -198,6 +198,22 @@ fn place(place: Place) -> KnowledgePlace {
     }
 }
 
+fn step(step: Step) -> KnowledgeStep {
+    KnowledgeStep {
+        kind: match step.kind {
+            StepKind::Search => KnowledgeStepKind::Search,
+            StepKind::Count => KnowledgeStepKind::Count,
+            StepKind::List => KnowledgeStepKind::List,
+            StepKind::Newest => KnowledgeStepKind::Newest,
+            StepKind::Oldest => KnowledgeStepKind::Oldest,
+            StepKind::ReadOn => KnowledgeStepKind::ReadOn,
+        },
+        about: step.about,
+        files: step.files,
+        place: step.place,
+    }
+}
+
 pub(super) fn found(found: Found, preliminary: bool) -> KnowledgeFound {
     KnowledgeFound {
         places: found.places.into_iter().map(place).collect(),
@@ -205,6 +221,9 @@ pub(super) fn found(found: Found, preliminary: bool) -> KnowledgeFound {
         withheld: found.withheld.into_iter().map(file).collect(),
         words_only: found.words_only.as_ref().map(failure),
         preliminary,
+        steps: found.steps.into_iter().map(step).collect(),
+        unread: found.unread.into_iter().map(file).collect(),
+        counted: found.counted,
     }
 }
 

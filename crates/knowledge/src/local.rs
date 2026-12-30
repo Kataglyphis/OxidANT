@@ -1,7 +1,7 @@
 //! The only kind of model a question about files goes to: one on this computer.
 
 use std::net::IpAddr;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kataglyphis_text::endpoint::Endpoint;
 use kataglyphis_text::genai::GenaiGenerator;
@@ -89,27 +89,40 @@ impl<'a> LocalModel<'a> {
         }
     }
 
-    /// [`Self::check`], but `false` as soon as `cancel` says that nobody waits: a server that is busy with somebody else
-    /// may keep a request for minutes, and a request cannot be interrupted.
-    pub(crate) fn check_until(&self, cancel: &CancelToken) -> Result<bool, KnowledgeError> {
+    /// [`Self::check`], but `false` as soon as `cancel` says that nobody waits, and an error at `until`: a server that is
+    /// busy with somebody else may keep a request for minutes, and a request cannot be interrupted.
+    pub(crate) fn check_until(
+        &self,
+        cancel: &CancelToken,
+        until: Instant,
+    ) -> Result<bool, KnowledgeError> {
         let Model::Server(endpoint) = &self.0 else {
             return Ok(!cancel.is_cancelled());
         };
         let endpoint = endpoint.clone();
-        let checked = unless(|| cancel.is_cancelled(), move || stays_here(&endpoint))?;
-        checked.transpose()?;
-        Ok(!cancel.is_cancelled())
+        let is_over = || cancel.is_cancelled() || Instant::now() >= until;
+        let checked = unless(is_over, move || stays_here(&endpoint))?;
+        match checked.transpose()? {
+            None if !cancel.is_cancelled() => {
+                let why = "the server does not say whether it runs the model itself".into();
+                Err(TextError::EndpointTimedOut(why).into())
+            }
+            _ => Ok(!cancel.is_cancelled()),
+        }
     }
 
     pub(crate) fn generate(
         &mut self,
         messages: &[ChatMessage],
         max_new_tokens: u32,
+        until: Option<Instant>,
         cancel: &CancelToken,
         on_text: &mut dyn FnMut(&str),
     ) -> Result<GenerationResult, TextError> {
+        let left = until.map(|until| until.saturating_duration_since(Instant::now()));
         let options = GenerationOptions {
             max_new_tokens,
+            max_millis: left.and_then(|left| u64::try_from(left.as_millis()).ok()),
             enable_thinking: Some(false),
             ..GenerationOptions::default()
         };
