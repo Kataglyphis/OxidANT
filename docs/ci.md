@@ -156,10 +156,10 @@ reproduce a lane, run it by hand in a local container of the image; no local dri
   `d3d10warp.dll`, serially with a pointer-authentication fail-fast in its pixel JIT. The fault is
   Microsoft's, not this repo's. The `debugger-stack` input runs the first traced test under the
   image's arm64 `cdb.exe` and prints the faulting stack. So the renderer's entries (those with a
-  `skip_pattern`) leave the WARP run: the `lavapipe-renderer` job checks out the hub alone, provisions its pinned lavapipe
-  and loader with `Install-LavapipeHost.ps1`, and runs them with `WGPU_BACKEND=vulkan` through the
-  staged runner with `-AssertVerdict`, in a job of its own, as the hub's run job stops at 30 minutes. No arm64 Windows
-  container image exists, so that job is the only place an arm64 binary of this repo executes.
+  `skip_pattern`) leave the WARP run. The hub's run job stops at 30 minutes, so four `lavapipe-renderer` jobs share
+  them. Each checks out the hub alone, provisions its pinned lavapipe and loader with `Install-LavapipeHost.ps1`, and
+  runs its programs with `WGPU_BACKEND=vulkan` through the staged runner with `-AssertVerdict`. No arm64 Windows
+  container image exists, so an arm64 binary of this repo executes in these jobs and the hub's run job only.
 
 **Every Windows build compiles C and C++ with the image's clang-cl, never MSVC's `cl`**
 (owner rule): `Invoke-WindowsLane.ps1` sets `CC` and `CXX` for both lanes, and so do
