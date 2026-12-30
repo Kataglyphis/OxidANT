@@ -54,6 +54,8 @@ jobs:
       upgrade-released-msi: true
       # The x64 lane's tests, the renderer's included, built for arm64 (Stage-CrossTests.ps1) and run natively (hub CON43).
       test-artifact-dir: dist/windows-arm64-tests
+      # It took 157 minutes on a slow runner (2026-12-30), and the hub's default is 180.
+      timeout-minutes: 240
       # The binaries embed C:\ws (CARGO_MANIFEST_DIR, CARGO_BIN_EXE), junctioned to the staged mirror; GPU and model tests may not self-skip.
       test-command: |
         if (Test-Path -LiteralPath 'C:\ws') { throw 'C:\ws exists on the runner; the tests would read another tree' }
@@ -84,13 +86,18 @@ jobs:
 
   # Owner decision 2026-11-22: the renderer tests on Mesa's lavapipe through Vulkan, as BeschleunigerBallett's arm64 suites run.
   lavapipe-renderer:
-    name: renderer tests on lavapipe (windows-11-arm)
+    name: renderer tests on lavapipe (windows-11-arm, part ${{ matrix.part }})
     needs: cross
     runs-on: windows-11-arm
-    # A job of its own: the hub's run job stops at 30 minutes, and lavapipe draws on the CPU.
+    # Jobs of their own: the hub's run job stops at 30 minutes, and lavapipe draws on the CPU, two hours for all tests.
     timeout-minutes: 120
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # The programs divide by the number of jobs, so another part here is all a further split needs.
+        part: [1, 2, 3, 4]
     defaults:
       run:
         shell: pwsh
@@ -123,5 +130,8 @@ jobs:
           $null = New-Item -ItemType Junction -Path 'C:\ws' -Target $PWD
           $renderer = @(Get-Content -Raw -LiteralPath tests.json | ConvertFrom-Json | Where-Object { $_.PSObject.Properties['skip_pattern'] })
           if ($renderer.Count -eq 0) { throw 'tests.json lists no renderer entry (none carries skip_pattern)' }
-          ConvertTo-Json -InputObject $renderer -Depth 4 | Set-Content -LiteralPath tests-lavapipe.json -Encoding utf8
+          # Every n-th program from this job's own number on, so each one runs in exactly one job.
+          $mine = @(for ($at = ${{ strategy.job-index }}; $at -lt $renderer.Count; $at += ${{ strategy.job-total }}) { $renderer[$at] })
+          Write-Host "==> $($mine.Count) of $($renderer.Count) renderer test programs"
+          ConvertTo-Json -InputObject $mine -Depth 4 | Set-Content -LiteralPath tests-lavapipe.json -Encoding utf8
           & ./Invoke-StagedTests.ps1 -Manifest tests-lavapipe.json -AssertVerdict

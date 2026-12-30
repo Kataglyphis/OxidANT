@@ -48,8 +48,8 @@ jobs:
   build:
     name: Build, test, package (${{ inputs.arch }})
     runs-on: ${{ inputs.runner }}
-    # Room for a cold-cache run (90 min on x64, 2026-10-20) plus a cold image pull.
-    timeout-minutes: 150
+    # Room for a slow runner, on which the full build took 148 minutes (2026-12-30).
+    timeout-minutes: 240
     permissions:
       contents: read
       # compiler-cache-save deletes this key's older cache entries.
