@@ -233,18 +233,26 @@ fn what_is_about_something_else_is_no_hit() {
 #[test]
 fn a_page_both_lists_know_comes_first() {
     let model = Model::start();
-    let lab = understood(
-        &model,
-        &[
-            ("a.txt", "Auto Auto Auto, eine Liste von Farben."),
-            ("b.txt", "Die Kfz-Haftpflicht der Allianz."),
-            (
-                "c.txt",
-                "Die Haftpflicht der Allianz fürs Auto kostet 412 Euro.",
-            ),
-        ],
-    );
-    assert_eq!(paths(&lab, "Was kostet die Allianz fürs Auto?")[0], "c.txt");
+    // Equally near files stand in the order they were read in, which the clock decides. So neither list has "both" first
+    // for certain, and only their sum does.
+    let files = [
+        ("words.txt", "Allianz, Allianz und Allianz."),
+        ("meaning.txt", "Unser Auto."),
+        ("both.txt", "Das Auto ist bei der Allianz."),
+    ];
+    let lab = understood(&model, &files);
+    let first = |ranking: &str| {
+        let question = "Was zahlt die Allianz für die Kfz-Haftpflicht?";
+        let embedder = lab.knowledge.embedder.as_ref().unwrap();
+        let point = lab.knowledge.point_of(embedder, question, None).unwrap();
+        let ranking = ranking.parse().unwrap();
+        let found = lab
+            .knowledge
+            .search(question, None, Some(point), &ranking, 5);
+        found.unwrap().places[0].file.path.clone()
+    };
+    assert_eq!(first("meaning=off,names=off"), "words.txt");
+    assert_eq!(first("names=off"), "both.txt");
 }
 
 /// Less near to [`CAR`] than a text about cars alone, and near enough.
