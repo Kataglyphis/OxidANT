@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1275150937;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 228107323;
 
 // Section: executor
 
@@ -1103,6 +1103,801 @@ fn wire__crate__api__simple__init_app_impl(
         },
     )
 }
+fn wire__crate__api__knowledge__knowledge_add_source_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_add_source",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_root = <String>::sse_decode(&mut deserializer);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::knowledge::KnowledgeFailure>((move || {
+                    let output_ok =
+                        crate::api::knowledge::knowledge_add_source(api_root, api_name)?;
+                    std::result::Result::Ok(output_ok)
+                })(
+                ))
+            }
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_approve_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_approve",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <u32>::sse_decode(&mut deserializer);
+            let api_skip = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_apart = <Vec<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::knowledge::KnowledgeFailure>((move || {
+                    let output_ok =
+                        crate::api::knowledge::knowledge_approve(api_id, api_skip, api_apart)?;
+                    std::result::Result::Ok(output_ok)
+                })(
+                ))
+            }
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_ask_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_ask",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_question =
+                <crate::api::knowledge::KnowledgeQuestion>::sse_decode(&mut deserializer);
+            let api_model = <crate::api::text::TextSource>::sse_decode(&mut deserializer);
+            let api_sink = <StreamSink<
+                crate::api::knowledge::KnowledgeEvent,
+                flutter_rust_bridge::for_generated::SseCodec,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>({
+                    crate::api::knowledge::knowledge_ask(api_question, api_model, api_sink);
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_ask_stop_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_ask_stop",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>({
+                    crate::api::knowledge::knowledge_ask_stop();
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_default_dir_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_default_dir",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::knowledge::knowledge_default_dir())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_file_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_file",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::knowledge::KnowledgeFailure>((move || {
+                    let output_ok = crate::api::knowledge::knowledge_file(api_id)?;
+                    std::result::Result::Ok(output_ok)
+                })(
+                ))
+            }
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_find_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_find",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_question = <String>::sse_decode(&mut deserializer);
+            let api_before = <Option<String>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::knowledge::KnowledgeFailure>((move || {
+                    let output_ok =
+                        crate::api::knowledge::knowledge_find(api_question, api_before)?;
+                    std::result::Result::Ok(output_ok)
+                })(
+                ))
+            }
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_folders_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_folders",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <u32>::sse_decode(&mut deserializer);
+            let api_below = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::knowledge::KnowledgeFailure>((move || {
+                    let output_ok = crate::api::knowledge::knowledge_folders(api_id, api_below)?;
+                    std::result::Result::Ok(output_ok)
+                })(
+                ))
+            }
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_look_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_look",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <u32>::sse_decode(&mut deserializer);
+            let api_accept_missing = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::knowledge::KnowledgeFailure>((move || {
+                    let output_ok =
+                        crate::api::knowledge::knowledge_look(api_id, api_accept_missing)?;
+                    std::result::Result::Ok(output_ok)
+                })(
+                ))
+            }
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_meaning_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_meaning",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::knowledge::KnowledgeFailure>((move || {
+                    let output_ok = crate::api::knowledge::knowledge_meaning()?;
+                    std::result::Result::Ok(output_ok)
+                })(
+                ))
+            }
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_model_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_model",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_model = <crate::api::text::TextSource>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::knowledge::KnowledgeFailure>((move || {
+                    let output_ok = crate::api::knowledge::knowledge_model(api_model)?;
+                    std::result::Result::Ok(output_ok)
+                })(
+                ))
+            }
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_open_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_open",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_dir = <String>::sse_decode(&mut deserializer);
+            let api_meaning = <Option<crate::api::knowledge::KnowledgeMeaningModel>>::sse_decode(
+                &mut deserializer,
+            );
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::knowledge::KnowledgeFailure>((move || {
+                    let output_ok = crate::api::knowledge::knowledge_open(api_dir, api_meaning)?;
+                    std::result::Result::Ok(output_ok)
+                })(
+                ))
+            }
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_page_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_page",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_file = <u32>::sse_decode(&mut deserializer);
+            let api_content = <u32>::sse_decode(&mut deserializer);
+            let api_passage = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::knowledge::KnowledgeFailure>((move || {
+                    let output_ok =
+                        crate::api::knowledge::knowledge_page(api_file, api_content, api_passage)?;
+                    std::result::Result::Ok(output_ok)
+                })(
+                ))
+            }
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_pause_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_pause",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_paused = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>({
+                    crate::api::knowledge::knowledge_pause(api_paused);
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_read_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_read",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::knowledge::KnowledgeFailure>((move || {
+                    let output_ok = crate::api::knowledge::knowledge_read()?;
+                    std::result::Result::Ok(output_ok)
+                })(
+                ))
+            }
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_remove_source_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_remove_source",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::knowledge::KnowledgeFailure>((move || {
+                    let output_ok = crate::api::knowledge::knowledge_remove_source(api_id)?;
+                    std::result::Result::Ok(output_ok)
+                })(
+                ))
+            }
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_rename_source_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_rename_source",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <u32>::sse_decode(&mut deserializer);
+            let api_name = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::knowledge::KnowledgeFailure>((move || {
+                    let output_ok =
+                        crate::api::knowledge::knowledge_rename_source(api_id, api_name)?;
+                    std::result::Result::Ok(output_ok)
+                })(
+                ))
+            }
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_sources_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_sources",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::knowledge::KnowledgeFailure>((move || {
+                    let output_ok = crate::api::knowledge::knowledge_sources()?;
+                    std::result::Result::Ok(output_ok)
+                })(
+                ))
+            }
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_stop_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_stop",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>({
+                    crate::api::knowledge::knowledge_stop();
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_understand_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_understand",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_again = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::knowledge::KnowledgeFailure>((move || {
+                    let output_ok = crate::api::knowledge::knowledge_understand(api_again)?;
+                    std::result::Result::Ok(output_ok)
+                })(
+                ))
+            }
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_unread_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_unread",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::knowledge::KnowledgeFailure>((move || {
+                    let output_ok = crate::api::knowledge::knowledge_unread(api_id)?;
+                    std::result::Result::Ok(output_ok)
+                })(
+                ))
+            }
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_unread_files_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_unread_files",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_id = <u32>::sse_decode(&mut deserializer);
+            let api_reason =
+                <crate::api::knowledge::KnowledgeUnreadReason>::sse_decode(&mut deserializer);
+            let api_most = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::knowledge::KnowledgeFailure>((move || {
+                    let output_ok = crate::api::knowledge::knowledge_unread_files(
+                        api_id, api_reason, api_most,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })(
+                ))
+            }
+        },
+    )
+}
+fn wire__crate__api__knowledge__knowledge_watch_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "knowledge_watch",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_sink = <StreamSink<
+                crate::api::knowledge::KnowledgeJob,
+                flutter_rust_bridge::for_generated::SseCodec,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, String>((move || {
+                    let output_ok = crate::api::knowledge::knowledge_watch(api_sink)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__webcam__list_cameras_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2045,6 +2840,32 @@ impl SseDecode
 }
 
 impl SseDecode
+    for StreamSink<
+        crate::api::knowledge::KnowledgeEvent,
+        flutter_rust_bridge::for_generated::SseCodec,
+    >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return StreamSink::deserialize(inner);
+    }
+}
+
+impl SseDecode
+    for StreamSink<
+        crate::api::knowledge::KnowledgeJob,
+        flutter_rust_bridge::for_generated::SseCodec,
+    >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <String>::sse_decode(deserializer);
+        return StreamSink::deserialize(inner);
+    }
+}
+
+impl SseDecode
     for StreamSink<crate::api::text::TextEvent, flutter_rust_bridge::for_generated::SseCodec>
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -2363,6 +3184,503 @@ impl SseDecode for crate::api::onnx::InferenceDevice {
     }
 }
 
+impl SseDecode for crate::api::knowledge::KnowledgeCount {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <crate::api::knowledge::KnowledgeFileKind>::sse_decode(deserializer);
+        let mut var_state = <crate::api::knowledge::KnowledgeFileState>::sse_decode(deserializer);
+        let mut var_files = <u32>::sse_decode(deserializer);
+        let mut var_bytes = <u64>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgeCount {
+            kind: var_kind,
+            state: var_state,
+            files: var_files,
+            bytes: var_bytes,
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeDoubt {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <crate::api::knowledge::KnowledgeDoubtKind>::sse_decode(deserializer);
+        let mut var_missing = <u32>::sse_decode(deserializer);
+        let mut var_known = <u32>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgeDoubt {
+            kind: var_kind,
+            missing: var_missing,
+            known: var_known,
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeDoubtKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::knowledge::KnowledgeDoubtKind::NothingFound,
+            1 => crate::api::knowledge::KnowledgeDoubtKind::ManyMissing,
+            2 => crate::api::knowledge::KnowledgeDoubtKind::Stopped,
+            _ => unreachable!("Invalid variant for KnowledgeDoubtKind: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeEvent {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <crate::api::knowledge::KnowledgeEventKind>::sse_decode(deserializer);
+        let mut var_found =
+            <Option<crate::api::knowledge::KnowledgeFound>>::sse_decode(deserializer);
+        let mut var_text = <Option<String>>::sse_decode(deserializer);
+        let mut var_cited = <Vec<u32>>::sse_decode(deserializer);
+        let mut var_shown = <u32>::sse_decode(deserializer);
+        let mut var_finishReason =
+            <Option<crate::api::text::TextFinishReason>>::sse_decode(deserializer);
+        let mut var_promptTokens = <Option<u32>>::sse_decode(deserializer);
+        let mut var_completionTokens = <Option<u32>>::sse_decode(deserializer);
+        let mut var_failure =
+            <Option<crate::api::knowledge::KnowledgeFailure>>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgeEvent {
+            kind: var_kind,
+            found: var_found,
+            text: var_text,
+            cited: var_cited,
+            shown: var_shown,
+            finish_reason: var_finishReason,
+            prompt_tokens: var_promptTokens,
+            completion_tokens: var_completionTokens,
+            failure: var_failure,
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeEventKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::knowledge::KnowledgeEventKind::Sources,
+            1 => crate::api::knowledge::KnowledgeEventKind::Piece,
+            2 => crate::api::knowledge::KnowledgeEventKind::Done,
+            3 => crate::api::knowledge::KnowledgeEventKind::Failed,
+            _ => unreachable!("Invalid variant for KnowledgeEventKind: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeFailure {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <crate::api::knowledge::KnowledgeFailureKind>::sse_decode(deserializer);
+        let mut var_source = <Option<u32>>::sse_decode(deserializer);
+        let mut var_text = <Option<crate::api::text::TextFailureKind>>::sse_decode(deserializer);
+        let mut var_httpStatus = <Option<u16>>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgeFailure {
+            kind: var_kind,
+            source: var_source,
+            text: var_text,
+            http_status: var_httpStatus,
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeFailureKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::knowledge::KnowledgeFailureKind::Unsupported,
+            1 => crate::api::knowledge::KnowledgeFailureKind::NotOpen,
+            2 => crate::api::knowledge::KnowledgeFailureKind::JobRunning,
+            3 => crate::api::knowledge::KnowledgeFailureKind::IndexBusy,
+            4 => crate::api::knowledge::KnowledgeFailureKind::IndexUnusable,
+            5 => crate::api::knowledge::KnowledgeFailureKind::IndexInsideSource,
+            6 => crate::api::knowledge::KnowledgeFailureKind::IndexOnNetwork,
+            7 => crate::api::knowledge::KnowledgeFailureKind::FolderMissing,
+            8 => crate::api::knowledge::KnowledgeFailureKind::SourceOverlaps,
+            9 => crate::api::knowledge::KnowledgeFailureKind::NameTaken,
+            10 => crate::api::knowledge::KnowledgeFailureKind::NoSuchSource,
+            11 => crate::api::knowledge::KnowledgeFailureKind::NoSuchFile,
+            12 => crate::api::knowledge::KnowledgeFailureKind::SourceChanged,
+            13 => crate::api::knowledge::KnowledgeFailureKind::DiskFull,
+            14 => crate::api::knowledge::KnowledgeFailureKind::Storage,
+            15 => crate::api::knowledge::KnowledgeFailureKind::NotThisComputer,
+            16 => crate::api::knowledge::KnowledgeFailureKind::NoMeaning,
+            17 => crate::api::knowledge::KnowledgeFailureKind::MeaningChanged,
+            18 => crate::api::knowledge::KnowledgeFailureKind::MeaningFails,
+            19 => crate::api::knowledge::KnowledgeFailureKind::NothingUnderstood,
+            20 => crate::api::knowledge::KnowledgeFailureKind::NothingFits,
+            21 => crate::api::knowledge::KnowledgeFailureKind::Model,
+            22 => crate::api::knowledge::KnowledgeFailureKind::Internal,
+            _ => unreachable!("Invalid variant for KnowledgeFailureKind: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeFile {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <u32>::sse_decode(deserializer);
+        let mut var_source = <String>::sse_decode(deserializer);
+        let mut var_path = <String>::sse_decode(deserializer);
+        let mut var_fullPath = <String>::sse_decode(deserializer);
+        let mut var_kind = <crate::api::knowledge::KnowledgeFileKind>::sse_decode(deserializer);
+        let mut var_state = <crate::api::knowledge::KnowledgeFileState>::sse_decode(deserializer);
+        let mut var_bytes = <u64>::sse_decode(deserializer);
+        let mut var_modifiedMs = <f64>::sse_decode(deserializer);
+        let mut var_mayOpen = <bool>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgeFile {
+            id: var_id,
+            source: var_source,
+            path: var_path,
+            full_path: var_fullPath,
+            kind: var_kind,
+            state: var_state,
+            bytes: var_bytes,
+            modified_ms: var_modifiedMs,
+            may_open: var_mayOpen,
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeFileKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::knowledge::KnowledgeFileKind::Pdf,
+            1 => crate::api::knowledge::KnowledgeFileKind::Office,
+            2 => crate::api::knowledge::KnowledgeFileKind::Text,
+            3 => crate::api::knowledge::KnowledgeFileKind::Mail,
+            4 => crate::api::knowledge::KnowledgeFileKind::Book,
+            5 => crate::api::knowledge::KnowledgeFileKind::Data,
+            6 => crate::api::knowledge::KnowledgeFileKind::Photo,
+            7 => crate::api::knowledge::KnowledgeFileKind::Sound,
+            8 => crate::api::knowledge::KnowledgeFileKind::Film,
+            9 => crate::api::knowledge::KnowledgeFileKind::Other,
+            _ => unreachable!("Invalid variant for KnowledgeFileKind: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeFileState {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::knowledge::KnowledgeFileState::Waiting,
+            1 => crate::api::knowledge::KnowledgeFileState::Read,
+            2 => crate::api::knowledge::KnowledgeFileState::Empty,
+            3 => crate::api::knowledge::KnowledgeFileState::Scan,
+            4 => crate::api::knowledge::KnowledgeFileState::Later,
+            5 => crate::api::knowledge::KnowledgeFileState::Unsupported,
+            6 => crate::api::knowledge::KnowledgeFileState::TooLarge,
+            7 => crate::api::knowledge::KnowledgeFileState::Locked,
+            8 => crate::api::knowledge::KnowledgeFileState::Error,
+            _ => unreachable!("Invalid variant for KnowledgeFileState: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeFolder {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_path = <String>::sse_decode(deserializer);
+        let mut var_files = <u32>::sse_decode(deserializer);
+        let mut var_documents = <u32>::sse_decode(deserializer);
+        let mut var_bytes = <u64>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgeFolder {
+            path: var_path,
+            files: var_files,
+            documents: var_documents,
+            bytes: var_bytes,
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeFound {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_places = <Vec<crate::api::knowledge::KnowledgePlace>>::sse_decode(deserializer);
+        let mut var_byName = <Vec<crate::api::knowledge::KnowledgeFile>>::sse_decode(deserializer);
+        let mut var_withheld =
+            <Vec<crate::api::knowledge::KnowledgeFile>>::sse_decode(deserializer);
+        let mut var_wordsOnly =
+            <Option<crate::api::knowledge::KnowledgeFailure>>::sse_decode(deserializer);
+        let mut var_preliminary = <bool>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgeFound {
+            places: var_places,
+            by_name: var_byName,
+            withheld: var_withheld,
+            words_only: var_wordsOnly,
+            preliminary: var_preliminary,
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeJob {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_job = <crate::api::knowledge::KnowledgeJobKind>::sse_decode(deserializer);
+        let mut var_source = <Option<u32>>::sse_decode(deserializer);
+        let mut var_state = <crate::api::knowledge::KnowledgeJobState>::sse_decode(deserializer);
+        let mut var_handled = <u32>::sse_decode(deserializer);
+        let mut var_total = <Option<u32>>::sse_decode(deserializer);
+        let mut var_secondsLeft = <Option<u32>>::sse_decode(deserializer);
+        let mut var_missing = <Vec<u32>>::sse_decode(deserializer);
+        let mut var_leftWaiting = <u32>::sse_decode(deserializer);
+        let mut var_unreadableFolders = <u32>::sse_decode(deserializer);
+        let mut var_failure =
+            <Option<crate::api::knowledge::KnowledgeFailure>>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgeJob {
+            job: var_job,
+            source: var_source,
+            state: var_state,
+            handled: var_handled,
+            total: var_total,
+            seconds_left: var_secondsLeft,
+            missing: var_missing,
+            left_waiting: var_leftWaiting,
+            unreadable_folders: var_unreadableFolders,
+            failure: var_failure,
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeJobKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::knowledge::KnowledgeJobKind::Look,
+            1 => crate::api::knowledge::KnowledgeJobKind::Read,
+            2 => crate::api::knowledge::KnowledgeJobKind::Understand,
+            3 => crate::api::knowledge::KnowledgeJobKind::Tidy,
+            _ => unreachable!("Invalid variant for KnowledgeJobKind: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeJobState {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::knowledge::KnowledgeJobState::Running,
+            1 => crate::api::knowledge::KnowledgeJobState::Paused,
+            2 => crate::api::knowledge::KnowledgeJobState::FolderMissing,
+            3 => crate::api::knowledge::KnowledgeJobState::Done,
+            4 => crate::api::knowledge::KnowledgeJobState::Stopped,
+            5 => crate::api::knowledge::KnowledgeJobState::Stuck,
+            6 => crate::api::knowledge::KnowledgeJobState::Failed,
+            _ => unreachable!("Invalid variant for KnowledgeJobState: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeLanguage {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::knowledge::KnowledgeLanguage::Auto,
+            1 => crate::api::knowledge::KnowledgeLanguage::German,
+            2 => crate::api::knowledge::KnowledgeLanguage::English,
+            _ => unreachable!("Invalid variant for KnowledgeLanguage: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeMeaning {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_state =
+            <crate::api::knowledge::KnowledgeMeaningState>::sse_decode(deserializer);
+        let mut var_model = <Option<String>>::sse_decode(deserializer);
+        let mut var_passages = <u32>::sse_decode(deserializer);
+        let mut var_understood = <u32>::sse_decode(deserializer);
+        let mut var_failed = <u32>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgeMeaning {
+            state: var_state,
+            model: var_model,
+            passages: var_passages,
+            understood: var_understood,
+            failed: var_failed,
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeMeaningModel {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_baseUrl = <String>::sse_decode(deserializer);
+        let mut var_model = <String>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgeMeaningModel {
+            base_url: var_baseUrl,
+            model: var_model,
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeMeaningState {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::knowledge::KnowledgeMeaningState::Off,
+            1 => crate::api::knowledge::KnowledgeMeaningState::Making,
+            2 => crate::api::knowledge::KnowledgeMeaningState::Ready,
+            3 => crate::api::knowledge::KnowledgeMeaningState::OtherModel,
+            _ => unreachable!("Invalid variant for KnowledgeMeaningState: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeModel {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_inProcess = <bool>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgeModel {
+            name: var_name,
+            in_process: var_inProcess,
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgePage {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_page = <Option<u32>>::sse_decode(deserializer);
+        let mut var_text = <String>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgePage {
+            page: var_page,
+            text: var_text,
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgePlace {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_file = <crate::api::knowledge::KnowledgeFile>::sse_decode(deserializer);
+        let mut var_page = <Option<u32>>::sse_decode(deserializer);
+        let mut var_content = <u32>::sse_decode(deserializer);
+        let mut var_passage = <u32>::sse_decode(deserializer);
+        let mut var_excerpt = <String>::sse_decode(deserializer);
+        let mut var_also = <u32>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgePlace {
+            file: var_file,
+            page: var_page,
+            content: var_content,
+            passage: var_passage,
+            excerpt: var_excerpt,
+            also: var_also,
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeQuestion {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_question = <String>::sse_decode(deserializer);
+        let mut var_before =
+            <Option<crate::api::knowledge::KnowledgeTurn>>::sse_decode(deserializer);
+        let mut var_language = <crate::api::knowledge::KnowledgeLanguage>::sse_decode(deserializer);
+        let mut var_contextTokens = <Option<u32>>::sse_decode(deserializer);
+        let mut var_maxNewTokens = <Option<u32>>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgeQuestion {
+            question: var_question,
+            before: var_before,
+            language: var_language,
+            context_tokens: var_contextTokens,
+            max_new_tokens: var_maxNewTokens,
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeSource {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <u32>::sse_decode(deserializer);
+        let mut var_name = <String>::sse_decode(deserializer);
+        let mut var_root = <String>::sse_decode(deserializer);
+        let mut var_skip = <Vec<String>>::sse_decode(deserializer);
+        let mut var_apart = <Vec<String>>::sse_decode(deserializer);
+        let mut var_approved = <bool>::sse_decode(deserializer);
+        let mut var_lookedAtMs = <Option<f64>>::sse_decode(deserializer);
+        let mut var_crowded = <Vec<String>>::sse_decode(deserializer);
+        let mut var_doubt =
+            <Option<crate::api::knowledge::KnowledgeDoubt>>::sse_decode(deserializer);
+        let mut var_counts = <Vec<crate::api::knowledge::KnowledgeCount>>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgeSource {
+            id: var_id,
+            name: var_name,
+            root: var_root,
+            skip: var_skip,
+            apart: var_apart,
+            approved: var_approved,
+            looked_at_ms: var_lookedAtMs,
+            crowded: var_crowded,
+            doubt: var_doubt,
+            counts: var_counts,
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeTurn {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_question = <String>::sse_decode(deserializer);
+        let mut var_answer = <String>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgeTurn {
+            question: var_question,
+            answer: var_answer,
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeUnread {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_reason =
+            <crate::api::knowledge::KnowledgeUnreadReason>::sse_decode(deserializer);
+        let mut var_kind = <crate::api::knowledge::KnowledgeFileKind>::sse_decode(deserializer);
+        let mut var_files = <u32>::sse_decode(deserializer);
+        let mut var_bytes = <u64>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgeUnread {
+            reason: var_reason,
+            kind: var_kind,
+            files: var_files,
+            bytes: var_bytes,
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeUnreadReason {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::knowledge::KnowledgeUnreadReason::Waiting,
+            1 => crate::api::knowledge::KnowledgeUnreadReason::Empty,
+            2 => crate::api::knowledge::KnowledgeUnreadReason::Scan,
+            3 => crate::api::knowledge::KnowledgeUnreadReason::SomePages,
+            4 => crate::api::knowledge::KnowledgeUnreadReason::Later,
+            5 => crate::api::knowledge::KnowledgeUnreadReason::Unsupported,
+            6 => crate::api::knowledge::KnowledgeUnreadReason::TooLarge,
+            7 => crate::api::knowledge::KnowledgeUnreadReason::Locked,
+            8 => crate::api::knowledge::KnowledgeUnreadReason::TooSlow,
+            9 => crate::api::knowledge::KnowledgeUnreadReason::Denied,
+            10 => crate::api::knowledge::KnowledgeUnreadReason::Crashed,
+            11 => crate::api::knowledge::KnowledgeUnreadReason::Broken,
+            _ => unreachable!("Invalid variant for KnowledgeUnreadReason: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for Vec<Detection> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2449,6 +3767,90 @@ impl SseDecode for Vec<crate::api::onnx::InferenceDevice> {
     }
 }
 
+impl SseDecode for Vec<crate::api::knowledge::KnowledgeCount> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::knowledge::KnowledgeCount>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::knowledge::KnowledgeFile> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::knowledge::KnowledgeFile>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::knowledge::KnowledgeFolder> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::knowledge::KnowledgeFolder>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::knowledge::KnowledgePlace> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::knowledge::KnowledgePlace>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::knowledge::KnowledgeSource> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::knowledge::KnowledgeSource>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::knowledge::KnowledgeUnread> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::knowledge::KnowledgeUnread>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<Vec<f32>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2520,6 +3922,18 @@ impl SseDecode for Vec<i64> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<i64>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<u32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<u32>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -2753,11 +4167,89 @@ impl SseDecode for Option<i32> {
     }
 }
 
+impl SseDecode for Option<crate::api::knowledge::KnowledgeDoubt> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::knowledge::KnowledgeDoubt>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::knowledge::KnowledgeFailure> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::knowledge::KnowledgeFailure>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::knowledge::KnowledgeFound> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::knowledge::KnowledgeFound>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::knowledge::KnowledgeMeaningModel> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::knowledge::KnowledgeMeaningModel>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::knowledge::KnowledgeTurn> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::knowledge::KnowledgeTurn>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::text::TextFailure> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::text::TextFailure>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::text::TextFailureKind> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::text::TextFailureKind>::sse_decode(
+                deserializer,
+            ));
         } else {
             return None;
         }
@@ -3287,26 +4779,77 @@ fn pde_ffi_dispatcher_primary_impl(
         24 => wire__crate__api__esp32__esp32_list_devices_impl(port, ptr, rust_vec_len, data_len),
         31 => wire__crate__api__onnx__inference_devices_impl(port, ptr, rust_vec_len, data_len),
         32 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__webcam__list_cameras_impl(port, ptr, rust_vec_len, data_len),
-        40 => {
-            wire__crate__api__profiling__profiling_operators_impl(port, ptr, rust_vec_len, data_len)
-        }
-        43 => {
-            wire__crate__api__webcam__start_webcam_inference_impl(port, ptr, rust_vec_len, data_len)
-        }
-        47 => wire__crate__api__text__text_embed_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__text__text_generate_impl(port, ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__text_models__text_model_download_impl(
+        33 => wire__crate__api__knowledge__knowledge_add_source_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        54 => {
+        34 => {
+            wire__crate__api__knowledge__knowledge_approve_impl(port, ptr, rust_vec_len, data_len)
+        }
+        38 => wire__crate__api__knowledge__knowledge_file_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__knowledge__knowledge_find_impl(port, ptr, rust_vec_len, data_len),
+        40 => {
+            wire__crate__api__knowledge__knowledge_folders_impl(port, ptr, rust_vec_len, data_len)
+        }
+        41 => wire__crate__api__knowledge__knowledge_look_impl(port, ptr, rust_vec_len, data_len),
+        42 => {
+            wire__crate__api__knowledge__knowledge_meaning_impl(port, ptr, rust_vec_len, data_len)
+        }
+        43 => wire__crate__api__knowledge__knowledge_model_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__knowledge__knowledge_open_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__knowledge__knowledge_page_impl(port, ptr, rust_vec_len, data_len),
+        47 => wire__crate__api__knowledge__knowledge_read_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__knowledge__knowledge_remove_source_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        49 => wire__crate__api__knowledge__knowledge_rename_source_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        50 => {
+            wire__crate__api__knowledge__knowledge_sources_impl(port, ptr, rust_vec_len, data_len)
+        }
+        52 => wire__crate__api__knowledge__knowledge_understand_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        53 => wire__crate__api__knowledge__knowledge_unread_impl(port, ptr, rust_vec_len, data_len),
+        54 => wire__crate__api__knowledge__knowledge_unread_files_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        55 => wire__crate__api__knowledge__knowledge_watch_impl(port, ptr, rust_vec_len, data_len),
+        56 => wire__crate__api__webcam__list_cameras_impl(port, ptr, rust_vec_len, data_len),
+        63 => {
+            wire__crate__api__profiling__profiling_operators_impl(port, ptr, rust_vec_len, data_len)
+        }
+        66 => {
+            wire__crate__api__webcam__start_webcam_inference_impl(port, ptr, rust_vec_len, data_len)
+        }
+        70 => wire__crate__api__text__text_embed_impl(port, ptr, rust_vec_len, data_len),
+        71 => wire__crate__api__text__text_generate_impl(port, ptr, rust_vec_len, data_len),
+        75 => wire__crate__api__text_models__text_model_download_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        77 => {
             wire__crate__api__text_models__text_model_size_impl(port, ptr, rust_vec_len, data_len)
         }
-        55 => wire__crate__api__text__text_providers_impl(port, ptr, rust_vec_len, data_len),
-        56 => wire__crate__api__speech__transcribe_wav_impl(port, ptr, rust_vec_len, data_len),
+        78 => wire__crate__api__text__text_providers_impl(port, ptr, rust_vec_len, data_len),
+        79 => wire__crate__api__speech__transcribe_wav_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3346,28 +4889,33 @@ fn pde_ffi_dispatcher_sync_impl(
         28 => wire__crate__api__esp32__esp32_set_telemetry_period_impl(ptr, rust_vec_len, data_len),
         29 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
         30 => wire__crate__api__simple__heavy_computation_impl(ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__onnx__profile_detector_image_impl(ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__onnx__profile_person_detection_impl(ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__profiling__profiling_clock_us_impl(ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__profiling__profiling_drain_impl(ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__profiling__profiling_drain_load_impl(ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__profiling__profiling_marker_impl(ptr, rust_vec_len, data_len),
-        41 => {
+        35 => wire__crate__api__knowledge__knowledge_ask_impl(ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__knowledge__knowledge_ask_stop_impl(ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__knowledge__knowledge_default_dir_impl(ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__knowledge__knowledge_pause_impl(ptr, rust_vec_len, data_len),
+        51 => wire__crate__api__knowledge__knowledge_stop_impl(ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__onnx__profile_detector_image_impl(ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__onnx__profile_person_detection_impl(ptr, rust_vec_len, data_len),
+        59 => wire__crate__api__profiling__profiling_clock_us_impl(ptr, rust_vec_len, data_len),
+        60 => wire__crate__api__profiling__profiling_drain_impl(ptr, rust_vec_len, data_len),
+        61 => wire__crate__api__profiling__profiling_drain_load_impl(ptr, rust_vec_len, data_len),
+        62 => wire__crate__api__profiling__profiling_marker_impl(ptr, rust_vec_len, data_len),
+        64 => {
             wire__crate__api__profiling__profiling_set_recording_impl(ptr, rust_vec_len, data_len)
         }
-        42 => wire__crate__api__profiling__profiling_threads_impl(ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__webcam__stop_webcam_inference_impl(ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__text__text_cancel_impl(ptr, rust_vec_len, data_len),
-        46 => wire__crate__api__text__text_default_options_impl(ptr, rust_vec_len, data_len),
-        49 => wire__crate__api__text__text_local_available_impl(ptr, rust_vec_len, data_len),
-        50 => wire__crate__api__text_models__text_model_cancel_impl(ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__text_models__text_model_catalog_impl(ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__text_models__text_model_installed_impl(ptr, rust_vec_len, data_len),
-        57 => wire__crate__api__onnx__use_app_model_impl(ptr, rust_vec_len, data_len),
-        58 => {
+        65 => wire__crate__api__profiling__profiling_threads_impl(ptr, rust_vec_len, data_len),
+        67 => wire__crate__api__webcam__stop_webcam_inference_impl(ptr, rust_vec_len, data_len),
+        68 => wire__crate__api__text__text_cancel_impl(ptr, rust_vec_len, data_len),
+        69 => wire__crate__api__text__text_default_options_impl(ptr, rust_vec_len, data_len),
+        72 => wire__crate__api__text__text_local_available_impl(ptr, rust_vec_len, data_len),
+        73 => wire__crate__api__text_models__text_model_cancel_impl(ptr, rust_vec_len, data_len),
+        74 => wire__crate__api__text_models__text_model_catalog_impl(ptr, rust_vec_len, data_len),
+        76 => wire__crate__api__text_models__text_model_installed_impl(ptr, rust_vec_len, data_len),
+        80 => wire__crate__api__onnx__use_app_model_impl(ptr, rust_vec_len, data_len),
+        81 => {
             wire__crate__api__webcam__webcam_inference_available_impl(ptr, rust_vec_len, data_len)
         }
-        59 => wire__crate__api__webcam__webcam_status_impl(ptr, rust_vec_len, data_len),
+        82 => wire__crate__api__webcam__webcam_status_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3692,6 +5240,684 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::onnx::InferenceDevice>
     for crate::api::onnx::InferenceDevice
 {
     fn into_into_dart(self) -> crate::api::onnx::InferenceDevice {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeCount {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.state.into_into_dart().into_dart(),
+            self.files.into_into_dart().into_dart(),
+            self.bytes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeCount
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeCount>
+    for crate::api::knowledge::KnowledgeCount
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeCount {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeDoubt {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.missing.into_into_dart().into_dart(),
+            self.known.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeDoubt
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeDoubt>
+    for crate::api::knowledge::KnowledgeDoubt
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeDoubt {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeDoubtKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::NothingFound => 0.into_dart(),
+            Self::ManyMissing => 1.into_dart(),
+            Self::Stopped => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeDoubtKind
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeDoubtKind>
+    for crate::api::knowledge::KnowledgeDoubtKind
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeDoubtKind {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeEvent {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.found.into_into_dart().into_dart(),
+            self.text.into_into_dart().into_dart(),
+            self.cited.into_into_dart().into_dart(),
+            self.shown.into_into_dart().into_dart(),
+            self.finish_reason.into_into_dart().into_dart(),
+            self.prompt_tokens.into_into_dart().into_dart(),
+            self.completion_tokens.into_into_dart().into_dart(),
+            self.failure.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeEvent
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeEvent>
+    for crate::api::knowledge::KnowledgeEvent
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeEvent {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeEventKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Sources => 0.into_dart(),
+            Self::Piece => 1.into_dart(),
+            Self::Done => 2.into_dart(),
+            Self::Failed => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeEventKind
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeEventKind>
+    for crate::api::knowledge::KnowledgeEventKind
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeEventKind {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeFailure {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.source.into_into_dart().into_dart(),
+            self.text.into_into_dart().into_dart(),
+            self.http_status.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeFailure
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeFailure>
+    for crate::api::knowledge::KnowledgeFailure
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeFailure {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeFailureKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Unsupported => 0.into_dart(),
+            Self::NotOpen => 1.into_dart(),
+            Self::JobRunning => 2.into_dart(),
+            Self::IndexBusy => 3.into_dart(),
+            Self::IndexUnusable => 4.into_dart(),
+            Self::IndexInsideSource => 5.into_dart(),
+            Self::IndexOnNetwork => 6.into_dart(),
+            Self::FolderMissing => 7.into_dart(),
+            Self::SourceOverlaps => 8.into_dart(),
+            Self::NameTaken => 9.into_dart(),
+            Self::NoSuchSource => 10.into_dart(),
+            Self::NoSuchFile => 11.into_dart(),
+            Self::SourceChanged => 12.into_dart(),
+            Self::DiskFull => 13.into_dart(),
+            Self::Storage => 14.into_dart(),
+            Self::NotThisComputer => 15.into_dart(),
+            Self::NoMeaning => 16.into_dart(),
+            Self::MeaningChanged => 17.into_dart(),
+            Self::MeaningFails => 18.into_dart(),
+            Self::NothingUnderstood => 19.into_dart(),
+            Self::NothingFits => 20.into_dart(),
+            Self::Model => 21.into_dart(),
+            Self::Internal => 22.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeFailureKind
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeFailureKind>
+    for crate::api::knowledge::KnowledgeFailureKind
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeFailureKind {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeFile {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.source.into_into_dart().into_dart(),
+            self.path.into_into_dart().into_dart(),
+            self.full_path.into_into_dart().into_dart(),
+            self.kind.into_into_dart().into_dart(),
+            self.state.into_into_dart().into_dart(),
+            self.bytes.into_into_dart().into_dart(),
+            self.modified_ms.into_into_dart().into_dart(),
+            self.may_open.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeFile
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeFile>
+    for crate::api::knowledge::KnowledgeFile
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeFile {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeFileKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Pdf => 0.into_dart(),
+            Self::Office => 1.into_dart(),
+            Self::Text => 2.into_dart(),
+            Self::Mail => 3.into_dart(),
+            Self::Book => 4.into_dart(),
+            Self::Data => 5.into_dart(),
+            Self::Photo => 6.into_dart(),
+            Self::Sound => 7.into_dart(),
+            Self::Film => 8.into_dart(),
+            Self::Other => 9.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeFileKind
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeFileKind>
+    for crate::api::knowledge::KnowledgeFileKind
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeFileKind {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeFileState {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Waiting => 0.into_dart(),
+            Self::Read => 1.into_dart(),
+            Self::Empty => 2.into_dart(),
+            Self::Scan => 3.into_dart(),
+            Self::Later => 4.into_dart(),
+            Self::Unsupported => 5.into_dart(),
+            Self::TooLarge => 6.into_dart(),
+            Self::Locked => 7.into_dart(),
+            Self::Error => 8.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeFileState
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeFileState>
+    for crate::api::knowledge::KnowledgeFileState
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeFileState {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeFolder {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.path.into_into_dart().into_dart(),
+            self.files.into_into_dart().into_dart(),
+            self.documents.into_into_dart().into_dart(),
+            self.bytes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeFolder
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeFolder>
+    for crate::api::knowledge::KnowledgeFolder
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeFolder {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeFound {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.places.into_into_dart().into_dart(),
+            self.by_name.into_into_dart().into_dart(),
+            self.withheld.into_into_dart().into_dart(),
+            self.words_only.into_into_dart().into_dart(),
+            self.preliminary.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeFound
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeFound>
+    for crate::api::knowledge::KnowledgeFound
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeFound {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeJob {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.job.into_into_dart().into_dart(),
+            self.source.into_into_dart().into_dart(),
+            self.state.into_into_dart().into_dart(),
+            self.handled.into_into_dart().into_dart(),
+            self.total.into_into_dart().into_dart(),
+            self.seconds_left.into_into_dart().into_dart(),
+            self.missing.into_into_dart().into_dart(),
+            self.left_waiting.into_into_dart().into_dart(),
+            self.unreadable_folders.into_into_dart().into_dart(),
+            self.failure.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeJob
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeJob>
+    for crate::api::knowledge::KnowledgeJob
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeJob {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeJobKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Look => 0.into_dart(),
+            Self::Read => 1.into_dart(),
+            Self::Understand => 2.into_dart(),
+            Self::Tidy => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeJobKind
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeJobKind>
+    for crate::api::knowledge::KnowledgeJobKind
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeJobKind {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeJobState {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Running => 0.into_dart(),
+            Self::Paused => 1.into_dart(),
+            Self::FolderMissing => 2.into_dart(),
+            Self::Done => 3.into_dart(),
+            Self::Stopped => 4.into_dart(),
+            Self::Stuck => 5.into_dart(),
+            Self::Failed => 6.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeJobState
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeJobState>
+    for crate::api::knowledge::KnowledgeJobState
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeJobState {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeLanguage {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Auto => 0.into_dart(),
+            Self::German => 1.into_dart(),
+            Self::English => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeLanguage
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeLanguage>
+    for crate::api::knowledge::KnowledgeLanguage
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeLanguage {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeMeaning {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.state.into_into_dart().into_dart(),
+            self.model.into_into_dart().into_dart(),
+            self.passages.into_into_dart().into_dart(),
+            self.understood.into_into_dart().into_dart(),
+            self.failed.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeMeaning
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeMeaning>
+    for crate::api::knowledge::KnowledgeMeaning
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeMeaning {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeMeaningModel {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.base_url.into_into_dart().into_dart(),
+            self.model.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeMeaningModel
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeMeaningModel>
+    for crate::api::knowledge::KnowledgeMeaningModel
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeMeaningModel {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeMeaningState {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Off => 0.into_dart(),
+            Self::Making => 1.into_dart(),
+            Self::Ready => 2.into_dart(),
+            Self::OtherModel => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeMeaningState
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeMeaningState>
+    for crate::api::knowledge::KnowledgeMeaningState
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeMeaningState {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeModel {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.name.into_into_dart().into_dart(),
+            self.in_process.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeModel
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeModel>
+    for crate::api::knowledge::KnowledgeModel
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeModel {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgePage {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.page.into_into_dart().into_dart(),
+            self.text.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgePage
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgePage>
+    for crate::api::knowledge::KnowledgePage
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgePage {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgePlace {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.file.into_into_dart().into_dart(),
+            self.page.into_into_dart().into_dart(),
+            self.content.into_into_dart().into_dart(),
+            self.passage.into_into_dart().into_dart(),
+            self.excerpt.into_into_dart().into_dart(),
+            self.also.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgePlace
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgePlace>
+    for crate::api::knowledge::KnowledgePlace
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgePlace {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeQuestion {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.question.into_into_dart().into_dart(),
+            self.before.into_into_dart().into_dart(),
+            self.language.into_into_dart().into_dart(),
+            self.context_tokens.into_into_dart().into_dart(),
+            self.max_new_tokens.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeQuestion
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeQuestion>
+    for crate::api::knowledge::KnowledgeQuestion
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeQuestion {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeSource {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.name.into_into_dart().into_dart(),
+            self.root.into_into_dart().into_dart(),
+            self.skip.into_into_dart().into_dart(),
+            self.apart.into_into_dart().into_dart(),
+            self.approved.into_into_dart().into_dart(),
+            self.looked_at_ms.into_into_dart().into_dart(),
+            self.crowded.into_into_dart().into_dart(),
+            self.doubt.into_into_dart().into_dart(),
+            self.counts.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeSource
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeSource>
+    for crate::api::knowledge::KnowledgeSource
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeSource {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeTurn {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.question.into_into_dart().into_dart(),
+            self.answer.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeTurn
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeTurn>
+    for crate::api::knowledge::KnowledgeTurn
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeTurn {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeUnread {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.reason.into_into_dart().into_dart(),
+            self.kind.into_into_dart().into_dart(),
+            self.files.into_into_dart().into_dart(),
+            self.bytes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeUnread
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeUnread>
+    for crate::api::knowledge::KnowledgeUnread
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeUnread {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeUnreadReason {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Waiting => 0.into_dart(),
+            Self::Empty => 1.into_dart(),
+            Self::Scan => 2.into_dart(),
+            Self::SomePages => 3.into_dart(),
+            Self::Later => 4.into_dart(),
+            Self::Unsupported => 5.into_dart(),
+            Self::TooLarge => 6.into_dart(),
+            Self::Locked => 7.into_dart(),
+            Self::TooSlow => 8.into_dart(),
+            Self::Denied => 9.into_dart(),
+            Self::Crashed => 10.into_dart(),
+            Self::Broken => 11.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeUnreadReason
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeUnreadReason>
+    for crate::api::knowledge::KnowledgeUnreadReason
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeUnreadReason {
         self
     }
 }
@@ -4371,6 +6597,30 @@ impl SseEncode
 }
 
 impl SseEncode
+    for StreamSink<
+        crate::api::knowledge::KnowledgeEvent,
+        flutter_rust_bridge::for_generated::SseCodec,
+    >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        unimplemented!("")
+    }
+}
+
+impl SseEncode
+    for StreamSink<
+        crate::api::knowledge::KnowledgeJob,
+        flutter_rust_bridge::for_generated::SseCodec,
+    >
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        unimplemented!("")
+    }
+}
+
+impl SseEncode
     for StreamSink<crate::api::text::TextEvent, flutter_rust_bridge::for_generated::SseCodec>
 {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -4594,6 +6844,413 @@ impl SseEncode for crate::api::onnx::InferenceDevice {
     }
 }
 
+impl SseEncode for crate::api::knowledge::KnowledgeCount {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::knowledge::KnowledgeFileKind>::sse_encode(self.kind, serializer);
+        <crate::api::knowledge::KnowledgeFileState>::sse_encode(self.state, serializer);
+        <u32>::sse_encode(self.files, serializer);
+        <u64>::sse_encode(self.bytes, serializer);
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeDoubt {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::knowledge::KnowledgeDoubtKind>::sse_encode(self.kind, serializer);
+        <u32>::sse_encode(self.missing, serializer);
+        <u32>::sse_encode(self.known, serializer);
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeDoubtKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::knowledge::KnowledgeDoubtKind::NothingFound => 0,
+                crate::api::knowledge::KnowledgeDoubtKind::ManyMissing => 1,
+                crate::api::knowledge::KnowledgeDoubtKind::Stopped => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeEvent {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::knowledge::KnowledgeEventKind>::sse_encode(self.kind, serializer);
+        <Option<crate::api::knowledge::KnowledgeFound>>::sse_encode(self.found, serializer);
+        <Option<String>>::sse_encode(self.text, serializer);
+        <Vec<u32>>::sse_encode(self.cited, serializer);
+        <u32>::sse_encode(self.shown, serializer);
+        <Option<crate::api::text::TextFinishReason>>::sse_encode(self.finish_reason, serializer);
+        <Option<u32>>::sse_encode(self.prompt_tokens, serializer);
+        <Option<u32>>::sse_encode(self.completion_tokens, serializer);
+        <Option<crate::api::knowledge::KnowledgeFailure>>::sse_encode(self.failure, serializer);
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeEventKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::knowledge::KnowledgeEventKind::Sources => 0,
+                crate::api::knowledge::KnowledgeEventKind::Piece => 1,
+                crate::api::knowledge::KnowledgeEventKind::Done => 2,
+                crate::api::knowledge::KnowledgeEventKind::Failed => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeFailure {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::knowledge::KnowledgeFailureKind>::sse_encode(self.kind, serializer);
+        <Option<u32>>::sse_encode(self.source, serializer);
+        <Option<crate::api::text::TextFailureKind>>::sse_encode(self.text, serializer);
+        <Option<u16>>::sse_encode(self.http_status, serializer);
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeFailureKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::knowledge::KnowledgeFailureKind::Unsupported => 0,
+                crate::api::knowledge::KnowledgeFailureKind::NotOpen => 1,
+                crate::api::knowledge::KnowledgeFailureKind::JobRunning => 2,
+                crate::api::knowledge::KnowledgeFailureKind::IndexBusy => 3,
+                crate::api::knowledge::KnowledgeFailureKind::IndexUnusable => 4,
+                crate::api::knowledge::KnowledgeFailureKind::IndexInsideSource => 5,
+                crate::api::knowledge::KnowledgeFailureKind::IndexOnNetwork => 6,
+                crate::api::knowledge::KnowledgeFailureKind::FolderMissing => 7,
+                crate::api::knowledge::KnowledgeFailureKind::SourceOverlaps => 8,
+                crate::api::knowledge::KnowledgeFailureKind::NameTaken => 9,
+                crate::api::knowledge::KnowledgeFailureKind::NoSuchSource => 10,
+                crate::api::knowledge::KnowledgeFailureKind::NoSuchFile => 11,
+                crate::api::knowledge::KnowledgeFailureKind::SourceChanged => 12,
+                crate::api::knowledge::KnowledgeFailureKind::DiskFull => 13,
+                crate::api::knowledge::KnowledgeFailureKind::Storage => 14,
+                crate::api::knowledge::KnowledgeFailureKind::NotThisComputer => 15,
+                crate::api::knowledge::KnowledgeFailureKind::NoMeaning => 16,
+                crate::api::knowledge::KnowledgeFailureKind::MeaningChanged => 17,
+                crate::api::knowledge::KnowledgeFailureKind::MeaningFails => 18,
+                crate::api::knowledge::KnowledgeFailureKind::NothingUnderstood => 19,
+                crate::api::knowledge::KnowledgeFailureKind::NothingFits => 20,
+                crate::api::knowledge::KnowledgeFailureKind::Model => 21,
+                crate::api::knowledge::KnowledgeFailureKind::Internal => 22,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeFile {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.id, serializer);
+        <String>::sse_encode(self.source, serializer);
+        <String>::sse_encode(self.path, serializer);
+        <String>::sse_encode(self.full_path, serializer);
+        <crate::api::knowledge::KnowledgeFileKind>::sse_encode(self.kind, serializer);
+        <crate::api::knowledge::KnowledgeFileState>::sse_encode(self.state, serializer);
+        <u64>::sse_encode(self.bytes, serializer);
+        <f64>::sse_encode(self.modified_ms, serializer);
+        <bool>::sse_encode(self.may_open, serializer);
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeFileKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::knowledge::KnowledgeFileKind::Pdf => 0,
+                crate::api::knowledge::KnowledgeFileKind::Office => 1,
+                crate::api::knowledge::KnowledgeFileKind::Text => 2,
+                crate::api::knowledge::KnowledgeFileKind::Mail => 3,
+                crate::api::knowledge::KnowledgeFileKind::Book => 4,
+                crate::api::knowledge::KnowledgeFileKind::Data => 5,
+                crate::api::knowledge::KnowledgeFileKind::Photo => 6,
+                crate::api::knowledge::KnowledgeFileKind::Sound => 7,
+                crate::api::knowledge::KnowledgeFileKind::Film => 8,
+                crate::api::knowledge::KnowledgeFileKind::Other => 9,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeFileState {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::knowledge::KnowledgeFileState::Waiting => 0,
+                crate::api::knowledge::KnowledgeFileState::Read => 1,
+                crate::api::knowledge::KnowledgeFileState::Empty => 2,
+                crate::api::knowledge::KnowledgeFileState::Scan => 3,
+                crate::api::knowledge::KnowledgeFileState::Later => 4,
+                crate::api::knowledge::KnowledgeFileState::Unsupported => 5,
+                crate::api::knowledge::KnowledgeFileState::TooLarge => 6,
+                crate::api::knowledge::KnowledgeFileState::Locked => 7,
+                crate::api::knowledge::KnowledgeFileState::Error => 8,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeFolder {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.path, serializer);
+        <u32>::sse_encode(self.files, serializer);
+        <u32>::sse_encode(self.documents, serializer);
+        <u64>::sse_encode(self.bytes, serializer);
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeFound {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::knowledge::KnowledgePlace>>::sse_encode(self.places, serializer);
+        <Vec<crate::api::knowledge::KnowledgeFile>>::sse_encode(self.by_name, serializer);
+        <Vec<crate::api::knowledge::KnowledgeFile>>::sse_encode(self.withheld, serializer);
+        <Option<crate::api::knowledge::KnowledgeFailure>>::sse_encode(self.words_only, serializer);
+        <bool>::sse_encode(self.preliminary, serializer);
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeJob {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::knowledge::KnowledgeJobKind>::sse_encode(self.job, serializer);
+        <Option<u32>>::sse_encode(self.source, serializer);
+        <crate::api::knowledge::KnowledgeJobState>::sse_encode(self.state, serializer);
+        <u32>::sse_encode(self.handled, serializer);
+        <Option<u32>>::sse_encode(self.total, serializer);
+        <Option<u32>>::sse_encode(self.seconds_left, serializer);
+        <Vec<u32>>::sse_encode(self.missing, serializer);
+        <u32>::sse_encode(self.left_waiting, serializer);
+        <u32>::sse_encode(self.unreadable_folders, serializer);
+        <Option<crate::api::knowledge::KnowledgeFailure>>::sse_encode(self.failure, serializer);
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeJobKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::knowledge::KnowledgeJobKind::Look => 0,
+                crate::api::knowledge::KnowledgeJobKind::Read => 1,
+                crate::api::knowledge::KnowledgeJobKind::Understand => 2,
+                crate::api::knowledge::KnowledgeJobKind::Tidy => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeJobState {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::knowledge::KnowledgeJobState::Running => 0,
+                crate::api::knowledge::KnowledgeJobState::Paused => 1,
+                crate::api::knowledge::KnowledgeJobState::FolderMissing => 2,
+                crate::api::knowledge::KnowledgeJobState::Done => 3,
+                crate::api::knowledge::KnowledgeJobState::Stopped => 4,
+                crate::api::knowledge::KnowledgeJobState::Stuck => 5,
+                crate::api::knowledge::KnowledgeJobState::Failed => 6,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeLanguage {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::knowledge::KnowledgeLanguage::Auto => 0,
+                crate::api::knowledge::KnowledgeLanguage::German => 1,
+                crate::api::knowledge::KnowledgeLanguage::English => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeMeaning {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::knowledge::KnowledgeMeaningState>::sse_encode(self.state, serializer);
+        <Option<String>>::sse_encode(self.model, serializer);
+        <u32>::sse_encode(self.passages, serializer);
+        <u32>::sse_encode(self.understood, serializer);
+        <u32>::sse_encode(self.failed, serializer);
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeMeaningModel {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.base_url, serializer);
+        <String>::sse_encode(self.model, serializer);
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeMeaningState {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::knowledge::KnowledgeMeaningState::Off => 0,
+                crate::api::knowledge::KnowledgeMeaningState::Making => 1,
+                crate::api::knowledge::KnowledgeMeaningState::Ready => 2,
+                crate::api::knowledge::KnowledgeMeaningState::OtherModel => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeModel {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.name, serializer);
+        <bool>::sse_encode(self.in_process, serializer);
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgePage {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Option<u32>>::sse_encode(self.page, serializer);
+        <String>::sse_encode(self.text, serializer);
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgePlace {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::knowledge::KnowledgeFile>::sse_encode(self.file, serializer);
+        <Option<u32>>::sse_encode(self.page, serializer);
+        <u32>::sse_encode(self.content, serializer);
+        <u32>::sse_encode(self.passage, serializer);
+        <String>::sse_encode(self.excerpt, serializer);
+        <u32>::sse_encode(self.also, serializer);
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeQuestion {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.question, serializer);
+        <Option<crate::api::knowledge::KnowledgeTurn>>::sse_encode(self.before, serializer);
+        <crate::api::knowledge::KnowledgeLanguage>::sse_encode(self.language, serializer);
+        <Option<u32>>::sse_encode(self.context_tokens, serializer);
+        <Option<u32>>::sse_encode(self.max_new_tokens, serializer);
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeSource {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.id, serializer);
+        <String>::sse_encode(self.name, serializer);
+        <String>::sse_encode(self.root, serializer);
+        <Vec<String>>::sse_encode(self.skip, serializer);
+        <Vec<String>>::sse_encode(self.apart, serializer);
+        <bool>::sse_encode(self.approved, serializer);
+        <Option<f64>>::sse_encode(self.looked_at_ms, serializer);
+        <Vec<String>>::sse_encode(self.crowded, serializer);
+        <Option<crate::api::knowledge::KnowledgeDoubt>>::sse_encode(self.doubt, serializer);
+        <Vec<crate::api::knowledge::KnowledgeCount>>::sse_encode(self.counts, serializer);
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeTurn {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.question, serializer);
+        <String>::sse_encode(self.answer, serializer);
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeUnread {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::knowledge::KnowledgeUnreadReason>::sse_encode(self.reason, serializer);
+        <crate::api::knowledge::KnowledgeFileKind>::sse_encode(self.kind, serializer);
+        <u32>::sse_encode(self.files, serializer);
+        <u64>::sse_encode(self.bytes, serializer);
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeUnreadReason {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::knowledge::KnowledgeUnreadReason::Waiting => 0,
+                crate::api::knowledge::KnowledgeUnreadReason::Empty => 1,
+                crate::api::knowledge::KnowledgeUnreadReason::Scan => 2,
+                crate::api::knowledge::KnowledgeUnreadReason::SomePages => 3,
+                crate::api::knowledge::KnowledgeUnreadReason::Later => 4,
+                crate::api::knowledge::KnowledgeUnreadReason::Unsupported => 5,
+                crate::api::knowledge::KnowledgeUnreadReason::TooLarge => 6,
+                crate::api::knowledge::KnowledgeUnreadReason::Locked => 7,
+                crate::api::knowledge::KnowledgeUnreadReason::TooSlow => 8,
+                crate::api::knowledge::KnowledgeUnreadReason::Denied => 9,
+                crate::api::knowledge::KnowledgeUnreadReason::Crashed => 10,
+                crate::api::knowledge::KnowledgeUnreadReason::Broken => 11,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for Vec<Detection> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4664,6 +7321,66 @@ impl SseEncode for Vec<crate::api::onnx::InferenceDevice> {
     }
 }
 
+impl SseEncode for Vec<crate::api::knowledge::KnowledgeCount> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::knowledge::KnowledgeCount>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::knowledge::KnowledgeFile> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::knowledge::KnowledgeFile>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::knowledge::KnowledgeFolder> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::knowledge::KnowledgeFolder>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::knowledge::KnowledgePlace> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::knowledge::KnowledgePlace>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::knowledge::KnowledgeSource> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::knowledge::KnowledgeSource>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::knowledge::KnowledgeUnread> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::knowledge::KnowledgeUnread>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<Vec<f32>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4720,6 +7437,16 @@ impl SseEncode for Vec<i64> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <i64>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<u32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <u32>::sse_encode(item, serializer);
         }
     }
 }
@@ -4897,12 +7624,72 @@ impl SseEncode for Option<i32> {
     }
 }
 
+impl SseEncode for Option<crate::api::knowledge::KnowledgeDoubt> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::knowledge::KnowledgeDoubt>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::knowledge::KnowledgeFailure> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::knowledge::KnowledgeFailure>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::knowledge::KnowledgeFound> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::knowledge::KnowledgeFound>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::knowledge::KnowledgeMeaningModel> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::knowledge::KnowledgeMeaningModel>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::knowledge::KnowledgeTurn> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::knowledge::KnowledgeTurn>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::text::TextFailure> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::text::TextFailure>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::text::TextFailureKind> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::text::TextFailureKind>::sse_encode(value, serializer);
         }
     }
 }

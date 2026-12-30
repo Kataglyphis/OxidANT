@@ -5,6 +5,7 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -188,7 +189,7 @@ impl Lab {
         states
     }
 
-    fn number_of(&self, path: &str) -> i64 {
+    pub(crate) fn number_of(&self, path: &str) -> i64 {
         self.count(&format!("SELECT id FROM file WHERE path = '{path}'"))
     }
 }
@@ -229,6 +230,30 @@ fn a_look_counts_and_opens_nothing() {
 }
 
 #[test]
+fn a_page_that_asks_never_waits_for_a_job_that_writes() {
+    let lab = Lab::new();
+    lab.write("a.txt", "Strom");
+    let id = lab.add();
+    lab.look(id);
+    lab.read();
+    let file = u32::try_from(lab.number_of("a.txt")).unwrap();
+    let (answered, answer) = channel();
+    let batch = lab.knowledge.writer();
+    batch.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let knowledge = lab.knowledge.clone();
+    std::thread::spawn(move || {
+        let sources = knowledge.sources().unwrap().len();
+        let counts = knowledge.status().unwrap()[0].counts.len();
+        let path = knowledge.file(file).unwrap().path;
+        let unread = knowledge.unread(id).unwrap().len();
+        answered.send((sources, counts, path, unread)).unwrap();
+    });
+    let answer = answer.recv_timeout(Duration::from_secs(20));
+    assert_eq!(answer, Ok((1, 1, "a.txt".into(), 0)));
+    batch.execute_batch("ROLLBACK").unwrap();
+}
+
+#[test]
 fn an_unchanged_file_is_not_read_again_and_a_changed_one_is() {
     let lab = Lab::new();
     lab.write("a.txt", "Zaunkoenig");
@@ -258,7 +283,8 @@ fn an_empty_tree_cannot_empty_the_index() {
     let report = lab.look(id);
     assert_eq!((report.missing, report.held), (1, Some(Held::NothingFound)));
     assert_eq!(lab.find("Strom").len(), 1);
-    assert_eq!(lab.knowledge.sources().unwrap()[0].note, "nothing_found");
+    let held = &lab.knowledge.sources().unwrap()[0].held;
+    assert_eq!(*held, Some(Held::NothingFound));
     let forget = lab.knowledge.look(id, Missing::Forget, &Control::default());
     assert_eq!(forget.unwrap().held, None);
     assert!(lab.find("Strom").is_empty());
@@ -348,11 +374,15 @@ fn a_walk_that_misses_a_fifth_asks_first() {
         missing: 6,
         known: 16,
     };
-    assert_eq!(lab.look(id).held, Some(held));
+    assert_eq!(lab.look(id).held, Some(held.clone()));
+    // The next start of the app still knows what to ask.
+    let doubt = || lab.knowledge.sources().unwrap()[0].held.clone();
+    assert_eq!(doubt(), Some(held));
     assert_eq!(lab.find("Brief").len(), 16);
     lab.knowledge
         .look(id, Missing::Forget, &Control::default())
         .unwrap();
+    assert_eq!(doubt(), None);
     assert_eq!(lab.find("Brief").len(), 10);
 }
 
@@ -689,6 +719,34 @@ fn a_second_program_is_refused_by_name_but_may_add_a_folder() {
 }
 
 #[test]
+fn a_job_and_a_change_wait_while_another_program_writes() {
+    let lab = Lab::new();
+    lab.write("a/a.txt", "Strom");
+    let id = lab.add();
+    let index = lab.knowledge.dir().join(store::INDEX_FILE);
+    let another_writes = move || {
+        let other = store::open(&index).unwrap();
+        let writes = "BEGIN IMMEDIATE; UPDATE source SET note = note";
+        other.execute_batch(writes).unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            other.execute_batch("COMMIT").unwrap();
+        });
+    };
+    let writes = another_writes.clone();
+    let hook: Hook = Box::new(move |folder| {
+        if folder.ends_with("a") {
+            writes();
+        }
+    });
+    assert!(lab.watched.on_list.set(hook).is_ok());
+    let looked = lab.knowledge.look(id, Missing::Ask, &Control::default());
+    assert_eq!(looked.map(|report| report.files), Ok(1));
+    another_writes();
+    assert_eq!(lab.knowledge.remove_source(id), Ok(()));
+}
+
+#[test]
 fn a_walk_stops_when_its_source_changes() {
     let lab = Lab::new();
     lab.write("privat/a.txt", "Geheimnis");
@@ -709,6 +767,23 @@ fn a_walk_stops_when_its_source_changes() {
     let stopped = lab.knowledge.look(id, Missing::Ask, &Control::default());
     assert_eq!(stopped, Err(KnowledgeError::SourceChanged));
     assert_eq!(lab.look(id).files, 1);
+}
+
+#[test]
+fn a_walk_whose_lister_falls_over_ends() {
+    let lab = Lab::new();
+    lab.write("a/a.txt", "Strom");
+    let id = lab.add();
+    let hook: Hook = Box::new(|folder| assert!(!folder.ends_with("a"), "on purpose"));
+    assert!(lab.watched.on_list.set(hook).is_ok());
+    let (knowledge, (ended, end)) = (lab.knowledge.clone(), channel());
+    let walk = std::thread::spawn(move || {
+        let _ended = ended;
+        knowledge.look(id, Missing::Ask, &Control::default())
+    });
+    let end: Result<(), _> = end.recv_timeout(Duration::from_secs(60));
+    assert_eq!(end, Err(RecvTimeoutError::Disconnected));
+    assert!(walk.join().is_err());
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! A question answered from the user's files: find, ask the model, and clean its words before anyone sees them.
 
-use kataglyphis_text::{CancelToken, FinishReason, GenerationResult, TextError};
+use kataglyphis_text::{CancelToken, FinishReason, TextError};
 
 use crate::local::LocalModel;
 use crate::prompt::{fit, Language, Prompt, WORD_JOINER};
@@ -62,6 +62,20 @@ pub struct Answered {
 
 /// The longest thing in brackets that may still be a citation.
 const LONGEST_CITATION: usize = 40;
+
+impl Answered {
+    /// The answer when nothing was found, or nobody waits for it any more: no words, and no model was asked.
+    pub fn without_model(finish: FinishReason) -> Self {
+        Self {
+            text: String::new(),
+            cited: Vec::new(),
+            shown: 0,
+            finish,
+            prompt_tokens: 0,
+            completion_tokens: 0,
+        }
+    }
+}
 
 /// Cleans a model's words as they come: numbers it was not given go, and nothing stays that a page would load or link.
 struct AnswerFilter {
@@ -193,31 +207,44 @@ impl Knowledge {
         cancel: &CancelToken,
         on_event: &mut dyn FnMut(AskEvent<'_>),
     ) -> Result<Answered, KnowledgeError> {
-        let _reading_waits = self.answers.begin();
+        let _reading_waits = self.stand_aside();
         let before = ask.before.as_ref().map(|turn| turn.question.as_str());
         let found = self.find(&ask.question, before)?;
         on_event(AskEvent::Sources(&found));
+        self.answer(model, ask, &found, cancel, &mut |piece| {
+            on_event(AskEvent::Piece(piece));
+        })
+    }
+
+    /// The second half of [`Self::ask`], for a program that shows what was found before it has a model.
+    pub fn answer(
+        &self,
+        model: &mut LocalModel<'_>,
+        ask: &Ask,
+        found: &Found,
+        cancel: &CancelToken,
+        on_piece: &mut dyn FnMut(&str),
+    ) -> Result<Answered, KnowledgeError> {
+        let _reading_waits = self.stand_aside();
         if found.places.is_empty() {
-            return Ok(answered(
-                &GenerationResult::cancelled(),
-                String::new(),
-                Vec::new(),
-                0,
-            ));
+            return Ok(Answered::without_model(FinishReason::Stop));
         }
-        model.check()?;
+        // A model clears a stop when it begins, unless the token is `CancelToken::for_one_answer`.
+        if !model.check_until(cancel)? {
+            return Ok(Answered::without_model(FinishReason::Cancelled));
+        }
         let mut allowed = None;
         loop {
             let Prompt {
                 messages,
                 shown,
                 source_tokens,
-            } = fit(ask, &found, allowed)?;
+            } = fit(ask, found, allowed)?;
             let mut filter = AnswerFilter::new(shown);
             let mut text = String::new();
             let mut show = |piece: String| {
                 if !piece.is_empty() {
-                    on_event(AskEvent::Piece(&piece));
+                    on_piece(&piece);
                     text.push_str(&piece);
                 }
             };
@@ -243,23 +270,15 @@ impl Knowledge {
             if let Some(why) = result.no_words("max_new_tokens") {
                 return Err(TextError::GenerationFailed(why).into());
             }
-            return Ok(answered(&result, text, filter.cited, shown));
+            return Ok(Answered {
+                text,
+                cited: filter.cited,
+                shown,
+                finish: result.finish_reason,
+                prompt_tokens: result.prompt_tokens,
+                completion_tokens: result.completion_tokens,
+            });
         }
-    }
-}
-
-fn answered(result: &GenerationResult, text: String, cited: Vec<u32>, shown: usize) -> Answered {
-    Answered {
-        text,
-        cited,
-        shown,
-        finish: if shown == 0 {
-            FinishReason::Stop
-        } else {
-            result.finish_reason
-        },
-        prompt_tokens: result.prompt_tokens,
-        completion_tokens: result.completion_tokens,
     }
 }
 

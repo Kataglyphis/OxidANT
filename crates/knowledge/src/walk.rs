@@ -3,14 +3,15 @@
 use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
-use std::sync::mpsc::{sync_channel, SyncSender};
-use std::sync::{Condvar, Mutex, PoisonError};
+use std::sync::mpsc::{sync_channel, RecvTimeoutError, SyncSender};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, OptionalExtension, Transaction};
 
 use crate::files::{EntryKind, Files};
 use crate::kinds::{self, Kind, State};
+use crate::patience::{join as wait_for, spawn, unless, LOOK_AGAIN};
 use crate::sources::{self, Source};
 use crate::{Control, Knowledge, KnowledgeError};
 
@@ -136,6 +137,16 @@ impl Queue {
     }
 }
 
+/// Ends the walk with the thread that holds it: the listers would go on for nobody, or wait for ever for the folders
+/// that one of them, which fell over, may find.
+struct EndsWalk<'a>(&'a Queue);
+
+impl Drop for EndsWalk<'_> {
+    fn drop(&mut self) {
+        self.0.stop();
+    }
+}
+
 fn join(folder: &str, name: &str) -> String {
     if folder.is_empty() {
         name.to_string()
@@ -182,6 +193,7 @@ fn list(files: &dyn Files, source: &Source, folder: &str) -> io::Result<(Folder,
 }
 
 fn list_all(files: &dyn Files, source: &Source, queue: &Queue, out: &SyncSender<Listing>) {
+    let _fallen = EndsWalk(queue);
     while let Some(folder) = queue.next() {
         let (result, below) = match list(files, source, &folder) {
             Ok((found, below)) => (Ok(found), below),
@@ -267,7 +279,7 @@ impl Recorder<'_> {
             for seen in &folder.files {
                 self.record(&tx, seen)?;
             }
-            control.add_seen(folder.files.len());
+            control.add_seen(folder.files.len() as u64);
         }
         tx.commit()?;
         Ok(())
@@ -517,6 +529,22 @@ fn note_of(held: &Held) -> String {
     }
 }
 
+/// The doubt [`note_of`] wrote; an empty note is none.
+pub(crate) fn held_from(note: &str) -> Option<Held> {
+    let mut words = note.split(' ');
+    let what = words.next();
+    let mut numbers = words.map_while(|word| word.parse().ok());
+    match what {
+        Some("nothing_found") => Some(Held::NothingFound),
+        Some("many_missing") => Some(Held::ManyMissing {
+            missing: numbers.next()?,
+            known: numbers.next()?,
+        }),
+        Some("stopped") => Some(Held::Stopped),
+        _ => None,
+    }
+}
+
 fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -535,43 +563,58 @@ impl Knowledge {
     ) -> Result<LookReport, KnowledgeError> {
         let _job = self.job()?;
         let mut recorder = self.start_round(id)?;
-        let source = recorder.source.clone();
+        let (files, root) = (self.files.clone(), PathBuf::from(&recorder.source.root));
+        let is_there = unless(|| control.is_stopped(), move || files.list(&root).map(drop))?;
         // An unreachable root is no empty source: nothing is compared and nothing is noted.
-        self.files
-            .list(&PathBuf::from(&source.root))
-            .map_err(|e| KnowledgeError::SourceMissing(format!("{} ({e})", source.root)))?;
-        let queue = Queue::default();
-        queue.lock().folders.push(String::new());
-        let (out, listings) = sync_channel::<Listing>(LISTERS * 4);
-        std::thread::scope(|scope| {
-            for _ in 0..LISTERS {
-                let (out, queue, source) = (out.clone(), &queue, &source);
-                scope.spawn(move || list_all(&*self.files, source, queue, &out));
-            }
-            drop(out);
-            let (mut batch, mut files) = (Vec::new(), 0);
-            let mut result = Ok(());
-            for listing in listings {
-                files += listing
-                    .result
-                    .as_ref()
-                    .map_or(0, |folder| folder.files.len());
-                batch.push(listing);
-                if files >= FILES_PER_COMMIT || batch.len() >= FILES_PER_COMMIT {
-                    result = recorder.batch(control, &batch);
-                    (batch, files) = (Vec::new(), 0);
-                }
-                if result.is_err() || control.is_stopped() {
-                    break;
-                }
-            }
-            queue.stop();
-            result.and_then(|()| recorder.batch(control, &batch))
-        })?;
+        if let Some(is_there) = is_there {
+            let root = &recorder.source.root;
+            is_there.map_err(|e| KnowledgeError::SourceMissing(format!("{root} ({e})")))?;
+            self.walk(&mut recorder, control)?;
+        }
         recorder.finish(control.is_stopped(), missing)?;
         let report = recorder.report;
         self.settle_in_job(control)?;
         Ok(report)
+    }
+
+    /// Lists every folder and records what stands in it. After a stop no lister is waited for: on a share that sleeps one
+    /// may hang for minutes.
+    fn walk(&self, recorder: &mut Recorder<'_>, control: &Control) -> Result<(), KnowledgeError> {
+        let source = Arc::new(recorder.source.clone());
+        let queue = Arc::new(Queue::default());
+        queue.lock().folders.push(String::new());
+        let _end = EndsWalk(&queue);
+        let (out, listings) = sync_channel::<Listing>(LISTERS * 4);
+        let listers = (0..LISTERS).map(|_| {
+            let (files, source) = (self.files.clone(), source.clone());
+            let (queue, out) = (queue.clone(), out.clone());
+            spawn("knowledge-list", move || {
+                list_all(&*files, &source, &queue, &out);
+            })
+        });
+        let listers: Vec<_> = listers.collect::<Result<_, _>>()?;
+        drop(out);
+        let (mut batch, mut files) = (Vec::new(), 0);
+        while !control.is_stopped() {
+            let listing = match listings.recv_timeout(LOOK_AGAIN) {
+                Ok(listing) => listing,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => {
+                    listers.into_iter().for_each(wait_for);
+                    break;
+                }
+            };
+            files += listing
+                .result
+                .as_ref()
+                .map_or(0, |folder| folder.files.len());
+            batch.push(listing);
+            if files >= FILES_PER_COMMIT || batch.len() >= FILES_PER_COMMIT {
+                recorder.batch(control, &batch)?;
+                (batch, files) = (Vec::new(), 0);
+            }
+        }
+        recorder.batch(control, &batch)
     }
 
     fn start_round(&self, id: u32) -> Result<Recorder<'_>, KnowledgeError> {

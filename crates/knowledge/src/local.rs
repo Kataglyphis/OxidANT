@@ -12,6 +12,7 @@ use kataglyphis_text::{
 use serde_json::json;
 
 use crate::meaning::MeaningModel;
+use crate::patience::unless;
 use crate::KnowledgeError;
 
 /// The models whose documentation asks for words before a question and before a passage; `bge-m3` wants none.
@@ -73,11 +74,23 @@ impl<'a> LocalModel<'a> {
     }
 
     /// Refuses a server that would hand the question on; only the model's name is sent to find out.
-    pub(crate) fn check(&self) -> Result<(), KnowledgeError> {
+    pub fn check(&self) -> Result<(), KnowledgeError> {
         match &self.0 {
             Model::Server(endpoint) => stays_here(endpoint),
             Model::InProcess(_) => Ok(()),
         }
+    }
+
+    /// [`Self::check`], but `false` as soon as `cancel` says that nobody waits: a server that is busy with somebody else
+    /// may keep a request for minutes, and a request cannot be interrupted.
+    pub(crate) fn check_until(&self, cancel: &CancelToken) -> Result<bool, KnowledgeError> {
+        let Model::Server(endpoint) = &self.0 else {
+            return Ok(!cancel.is_cancelled());
+        };
+        let endpoint = endpoint.clone();
+        let checked = unless(|| cancel.is_cancelled(), move || stays_here(&endpoint))?;
+        checked.transpose()?;
+        Ok(!cancel.is_cancelled())
     }
 
     pub(crate) fn generate(
@@ -108,6 +121,7 @@ impl<'a> LocalModel<'a> {
 }
 
 /// A model that turns text into points, on this computer like the one that answers: it reads every file.
+#[derive(Clone)]
 pub struct LocalEmbedder(Endpoint);
 
 impl LocalEmbedder {
@@ -122,12 +136,17 @@ impl LocalEmbedder {
         Self(endpoint)
     }
 
+    /// Its name as the index keeps it.
+    pub(crate) fn name(&self) -> &str {
+        let name = self.0.model.as_deref().unwrap_or_default();
+        // Ollama reads a name without a tag this way.
+        name.strip_suffix(":latest").unwrap_or(name)
+    }
+
     /// The model as it is now. Refuses one that hands texts on, so ask for it before the first text.
     pub(crate) fn model(&self) -> Result<MeaningModel, KnowledgeError> {
         stays_here(&self.0)?;
-        let name = self.0.model.as_deref().unwrap_or_default();
-        // Ollama reads a name without a tag this way.
-        let name = name.strip_suffix(":latest").unwrap_or(name);
+        let name = self.name();
         let family = name.split(':').next().unwrap_or_default();
         let prefixes = PREFIXES.iter().find(|(known, ..)| *known == family);
         let (_, question_prefix, passage_prefix) = prefixes.copied().unwrap_or_default();

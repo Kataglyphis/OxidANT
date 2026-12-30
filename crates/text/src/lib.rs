@@ -332,20 +332,33 @@ impl std::error::Error for TextError {}
 
 /// Shared between the generating thread and any other; cloning keeps one flag.
 #[derive(Debug, Clone, Default)]
-pub struct CancelToken(Arc<AtomicBool>);
+pub struct CancelToken {
+    cancelled: Arc<AtomicBool>,
+    lasts: bool,
+}
 
 impl CancelToken {
+    /// A token for one answer: no `reset` clears it, so a cancel holds even when it comes just before the run.
+    pub fn for_one_answer() -> Self {
+        Self {
+            lasts: true,
+            ..Self::default()
+        }
+    }
+
     pub fn cancel(&self) {
-        self.0.store(true, Ordering::SeqCst);
+        self.cancelled.store(true, Ordering::SeqCst);
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
+        self.cancelled.load(Ordering::SeqCst)
     }
 
     /// A backend clears it as a run starts, so a cancel applies to the running generation only.
     pub fn reset(&self) {
-        self.0.store(false, Ordering::SeqCst);
+        if !self.lasts {
+            self.cancelled.store(false, Ordering::SeqCst);
+        }
     }
 }
 
@@ -593,6 +606,11 @@ mod tests {
         assert!(token.is_cancelled());
         token.reset();
         assert!(!other.is_cancelled());
+        let token = CancelToken::for_one_answer();
+        let other = token.clone();
+        other.cancel();
+        token.reset();
+        assert!(token.is_cancelled());
     }
 
     #[test]

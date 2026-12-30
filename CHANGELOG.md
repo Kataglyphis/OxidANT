@@ -25,6 +25,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
   of the models ([how](https://github.com/Kataglyphis/OxidANT/blob/v3.0.0/docs/text.md)). Chat and download run on Android too.
 - **Questions about your own files.** `knowledge` reads the folders you name, finds passages by word or by meaning, and a
   model on your computer answers from them ([how](https://github.com/Kataglyphis/OxidANT/blob/v3.0.0/docs/knowledge.md)).
+  An app does the same through the Dart bridge, on Linux and Windows.
 - **A renderer with an editor.** New are ray and path tracing with a denoiser, deferred shading, volumetric clouds, a computed
   sky, temporal anti-aliasing and upscaling, HDR output, animation, and glass, clearcoat, sheen and iridescence. The web demo
   runs on a phone and offline.

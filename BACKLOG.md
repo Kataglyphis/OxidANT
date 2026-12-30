@@ -68,9 +68,14 @@ its open work is here.
       ([docs/knowledge.md](docs/knowledge.md#other-rankings)), and none was measured on real files. Next: measure them on one file of
       at least 100 questions, `score=word` for its time on a large index too. Done when the best one is the default in
       `crates/knowledge/src/ranking.rs` and those that lost are deleted.
-- [ ] **Your own files in the app** (L, ★★★). After the row above: `src/api/knowledge.rs`, a folder picker in ANThology and a
-      page in OmniAccelerANT that adds a folder, shows the progress and answers with sources. Done when the installed app reads
+- [ ] **Your own files in the app** (L, ★★★). The bridge is there: `src/api/knowledge.rs`
+      ([docs/knowledge.md](docs/knowledge.md#for-a-host)). Next: a folder picker in ANThology, and in OmniAccelerANT the gitlink,
+      the bindings and a page that adds a folder, shows the progress and answers with sources, and that stops the answer when it
+      closes. Done when the installed app reads
       a folder and answers on Windows arm64, Windows x64 and Linux.
+- [ ] **Your own files: a file that crashes its reader ends the app** (M, ★★). `knowledge read` starts its reader again; the app
+      reads in its own process ([docs/knowledge.md](docs/knowledge.md#for-a-host)). Next: ship the program beside the app and let
+      `src/knowledge_host` read through it. Done when a file that aborts the reader costs that file and no window.
 - [ ] **Your own files for the family** (L, ★★★). A server over the same index with one login, for the home network and the VPN
       ([docs/knowledge.md](docs/knowledge.md)). Done when a browser on another computer gets an answer after a login, and none without.
 - [ ] **The visit scenarios are synthesised** (S, ★★). `crates/observant/tests/scenarios` replays five,
@@ -78,6 +83,20 @@ its open work is here.
       `--record-scenario` run from the Pi.
 
 ## P2 — medium
+
+- [ ] **A playground of inference backends** (L, ★★★; owner, 2026-12-29: after the private file search is done). The images
+  carry runtimes that no app uses. A person picks a network, a backend and a device, and sees on their own machine how fast
+  it is, how much memory it takes and whether its answer is right.
+  - Backends beside ONNX Runtime: IREE first, then LiteRT and TVM. Networks: the detector first, since ModelANT's contract
+    pictures show a wrong backend at once, then speech to text, then a small language model.
+  - One trait here, with the backend as data (runtime, device, precision, model file), for OmniAccelerANT and ObservANT.
+    AccelerANTgine gets the same choice in C++ under the same contract.
+  - ModelANT builds each network once per backend and target, such as an IREE module for CPU, Vulkan or CUDA, with its
+    checksum. A backend that cannot take a network says so in the table; it never falls back unseen.
+  - The app stays small: a backend and its models are loaded on demand, checked by checksum. That is a choice of the user at
+    run time, not a cargo feature.
+  - Done when the app compares ONNX Runtime with IREE on the detector on Windows and Linux, on the CPU and one graphics card,
+    with the time per picture, the start time, the memory and the contract's verdict side by side.
 
 - [ ] **Your own files: what is not read yet** (L, ★★). Scanned pages (`page_todo` lists them), photos, sound and film; files over
       256 MB; archives, `pst` among them. A file a cloud drive keeps only as a placeholder is downloaded when it is read: ask first.

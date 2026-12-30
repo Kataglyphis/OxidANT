@@ -204,7 +204,7 @@ fn paths(lab: &Lab, question: &str) -> Vec<String> {
 }
 
 /// Why the search knew words only.
-fn words_only(lab: &Lab) -> Option<String> {
+fn words_only(lab: &Lab) -> Option<KnowledgeError> {
     let found = lab.knowledge.find("Wann war die Impfung?", None).unwrap();
     assert_eq!(
         found.places[0].file.path, "Ordner/c.txt",
@@ -395,11 +395,39 @@ fn a_stopped_run_goes_on_and_asks_for_no_point_twice() {
     assert_eq!(model.manner().texts.len(), 40);
     let whole = Meaning {
         model: Some("m".into()),
+        asked: Some("m".into()),
         passages: 40,
         understood: 40,
         failed: BTreeMap::new(),
     };
     assert_eq!(meaning(&lab), whole);
+}
+
+#[test]
+fn a_paused_run_asks_for_nothing_until_it_goes_on() {
+    let model = Model::start();
+    let lab = letters(3).with_meaning(model.embedder("m"));
+    let control = Control::default();
+    control.pause(true);
+    std::thread::scope(|scope| {
+        let run = scope.spawn(|| lab.knowledge.understand(&control));
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(model.manner().texts, [""; 0]);
+        control.pause(false);
+        assert_eq!(run.join().unwrap(), done(3, 0));
+    });
+}
+
+#[test]
+fn a_search_by_words_asks_no_model() {
+    let model = Model::start();
+    let lab = understood(&model, &FILES);
+    model.manner().texts.clear();
+    let found = lab.knowledge.find_by_words("Wann war die Impfung?", None);
+    let found = found.unwrap();
+    assert_eq!(found.places[0].file.path, "Ordner/c.txt");
+    assert_eq!(found.words_only, None);
+    assert_eq!(model.manner().texts, [""; 0]);
 }
 
 #[test]
@@ -416,7 +444,7 @@ fn a_passage_the_model_breaks_on_costs_only_itself_until_it_is_tried_again() {
     assert_eq!((failed.len(), *passages), (1, 1));
     model.manner().breaks_on = None;
     assert_eq!(understand(&lab), done(0, 0), "its reason is kept");
-    lab.knowledge.forget_meaning().unwrap();
+    lab.knowledge.forget_meaning(&Control::default()).unwrap();
     assert_eq!(
         meaning(&lab).understood,
         4,
@@ -511,9 +539,9 @@ fn points_of_two_models_never_meet() {
     lab.look(1);
     lab.read();
     assert_eq!(understand(&lab), Err(other.clone()));
-    assert_eq!(words_only(&lab), Some(other.to_string()));
+    assert_eq!(words_only(&lab), Some(other.clone()));
     assert!(other.to_string().contains("understand --again"));
-    lab.knowledge.forget_meaning().unwrap();
+    lab.knowledge.forget_meaning(&Control::default()).unwrap();
     assert_eq!(understand(&lab), done(5, 0));
     assert_eq!(lab.count("SELECT count(*) FROM meaning"), 5);
 }
@@ -526,10 +554,10 @@ fn a_model_that_changed_under_its_name_is_refused() {
     assert_eq!(words_only(&lab), None, "the same name, written in full");
     model.manner().digest = "bb";
     let changed = KnowledgeError::MeaningChanged("m".into());
-    assert_eq!(words_only(&lab), Some(changed.to_string()));
+    assert_eq!(words_only(&lab), Some(changed.clone()));
     assert!(changed.to_string().contains("understand --again"));
     assert_eq!(understand(&lab), Err(changed));
-    lab.knowledge.forget_meaning().unwrap();
+    lab.knowledge.forget_meaning(&Control::default()).unwrap();
     assert_eq!(understand(&lab), done(4, 0));
     assert_eq!(words_only(&lab), None);
 }
@@ -557,14 +585,14 @@ fn points_made_in_another_way_are_refused() {
         .unwrap();
         set(other).unwrap();
         assert_eq!(understand(&lab), Err(changed.clone()), "{column}");
-        assert_eq!(words_only(&lab), Some(changed.to_string()), "{column}");
+        assert_eq!(words_only(&lab), Some(changed.clone()), "{column}");
         let db = lab.knowledge.writer();
         db.execute(&format!("UPDATE meaning_model SET {column} = ?1"), [own])
             .unwrap();
     }
     assert_eq!(words_only(&lab), None);
     model.manner().numbers = 128;
-    assert_eq!(words_only(&lab), Some(changed.to_string()));
+    assert_eq!(words_only(&lab), Some(changed.clone()));
 }
 
 #[test]
@@ -591,8 +619,11 @@ fn no_text_goes_to_a_model_that_is_passed_on() {
     model.manner().remote_host = "https://cloud.example";
     let refused = KnowledgeError::NotThisComputer("https://cloud.example".into());
     assert_eq!(understand(&lab), Err(refused.clone()));
-    assert_eq!(lab.knowledge.forget_meaning(), Err(refused.clone()));
-    assert_eq!(words_only(&lab), Some(refused.to_string()));
+    assert_eq!(
+        lab.knowledge.forget_meaning(&Control::default()),
+        Err(refused.clone())
+    );
+    assert_eq!(words_only(&lab), Some(refused.clone()));
     assert_eq!(model.manner().texts, [""; 0]);
 }
 
@@ -603,7 +634,7 @@ fn points_are_not_given_away_for_a_model_that_gives_none() {
     model.manner().digest = "bb";
     model.manner().breaks_on = Some("");
     assert!(matches!(
-        lab.knowledge.forget_meaning(),
+        lab.knowledge.forget_meaning(&Control::default()),
         Err(KnowledgeError::Model(_))
     ));
     assert_eq!(meaning(&lab).understood, 4);
@@ -635,7 +666,10 @@ fn a_model_that_never_answers_costs_a_question_a_moment() {
     let knowledge = Arc::get_mut(&mut lab.knowledge).unwrap();
     knowledge.pace.question_wait = Duration::from_millis(100);
     let start = Instant::now();
-    assert!(words_only(&lab).unwrap().contains("timeout"));
+    let KnowledgeError::Model(why) = words_only(&lab).unwrap() else {
+        panic!("not the model's failure");
+    };
+    assert!(why.to_string().contains("timeout"), "{why}");
     assert!(start.elapsed() < Duration::from_secs(5));
 }
 
@@ -643,8 +677,7 @@ fn a_model_that_never_answers_costs_a_question_a_moment() {
 fn a_search_before_the_first_point_says_so() {
     let model = Model::start();
     let lab = read(&FILES).with_meaning(model.embedder("m"));
-    let nothing = KnowledgeError::NothingUnderstood.to_string();
-    assert_eq!(words_only(&lab), Some(nothing));
+    assert_eq!(words_only(&lab), Some(KnowledgeError::NothingUnderstood));
 }
 
 #[test]

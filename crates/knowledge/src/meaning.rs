@@ -79,6 +79,8 @@ impl MeaningModel {
 pub struct Meaning {
     /// Empty before the first [`Knowledge::understand`].
     pub model: Option<String>,
+    /// The model that is set, by the same way of writing its name; another one finds nothing by meaning.
+    pub asked: Option<String>,
     pub passages: u64,
     pub understood: u64,
     /// Passages the model gives no point for, counted by its reason.
@@ -454,6 +456,7 @@ impl Knowledge {
         let failed = failed.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
         Ok(Meaning {
             model: stored(&db)?.map(|(model, _)| model.name),
+            asked: self.embedder.as_ref().map(|asked| asked.name().into()),
             passages: count("SELECT count(*) FROM passage")?,
             understood: count("SELECT count(DISTINCT passage_id) FROM meaning")?,
             failed: failed.collect::<Result<_, _>>()?,

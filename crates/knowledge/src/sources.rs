@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 
 use crate::kinds::{may_open, Kind, State};
-use crate::{place, Knowledge, KnowledgeError};
+use crate::read::DENIED;
+use crate::walk::{held_from, Held};
+use crate::{place, Control, Knowledge, KnowledgeError};
 
 /// A folder to take in, or with an `id` the new settings of one.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -22,6 +24,19 @@ pub struct NewSource {
     pub approved: bool,
 }
 
+impl From<Source> for NewSource {
+    fn from(source: Source) -> Self {
+        Self {
+            id: Some(source.id),
+            name: source.name,
+            root: source.root,
+            skip: source.skip,
+            apart: source.apart,
+            approved: source.approved,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Source {
     pub id: u32,
@@ -34,8 +49,8 @@ pub struct Source {
     pub looked_at: Option<i64>,
     /// Folders the last walk proposes to set apart, each with more documents than an answer could tell apart.
     pub crowded: Vec<String>,
-    /// Why the last walk kept files it did not see, empty when it had no doubt.
-    pub note: String,
+    /// Why the last walk kept files it did not see.
+    pub held: Option<Held>,
     pub(crate) revision: i64,
 }
 
@@ -123,7 +138,7 @@ fn source_from(row: &Row<'_>) -> rusqlite::Result<Source> {
         approved: row.get(5)?,
         looked_at: row.get(6)?,
         crowded: list_of(&row.get::<_, String>(7)?),
-        note: row.get(8)?,
+        held: held_from(&row.get::<_, String>(8)?),
         revision: row.get(9)?,
     })
 }
@@ -143,6 +158,28 @@ pub(crate) fn one(db: &Connection, id: u32) -> Result<Source, KnowledgeError> {
     .query_row([id], source_from)
     .optional()?
     .ok_or(KnowledgeError::NoSuchSource(id))
+}
+
+/// Writes `new` over its old settings, or as a new source.
+fn store(tx: &Transaction<'_>, new: &NewSource, known: &[Source]) -> Result<u32, KnowledgeError> {
+    let (skip, apart) = (json_of(&new.skip), json_of(&new.apart));
+    let Some(old) = known.iter().find(|source| Some(source.id) == new.id) else {
+        tx.execute(
+            "INSERT INTO source(name, kind, root, skip, apart, approved) VALUES (?1, 'folder', ?2, ?3, ?4, ?5)",
+            params![new.name, new.root, skip, apart, new.approved],
+        )?;
+        return u32::try_from(tx.last_insert_rowid())
+            .map_err(|_| KnowledgeError::Storage("no source number is left".into()));
+    };
+    tx.execute(
+        "UPDATE source SET name = ?2, root = ?3, skip = ?4, apart = ?5, approved = ?6,
+            revision = revision + 1 WHERE id = ?1",
+        params![old.id, new.name, new.root, skip, apart, new.approved],
+    )?;
+    if (&old.skip, &old.apart) != (&new.skip, &new.apart) {
+        apply_lists(tx, &one(tx, old.id)?)?;
+    }
+    Ok(old.id)
 }
 
 /// Applies changed `skip` and `apart` lists to the files already known; no walk, so it counts while the share is off.
@@ -198,21 +235,61 @@ pub(crate) fn file_from(row: &Row<'_>) -> rusqlite::Result<FileRef> {
 }
 
 impl Knowledge {
+    /// Like every question about the index this waits for no job: only a change does, for one batch of it.
     pub fn sources(&self) -> Result<Vec<Source>, KnowledgeError> {
-        all(&self.writer())
+        all(&self.reader()?)
     }
 
     /// Adds a folder or changes one; returns its number. After a change of `skip` or `apart` call [`Self::settle`].
     pub fn put_source(&self, new: &NewSource) -> Result<u32, KnowledgeError> {
+        self.put(|_| Ok(new.clone()))
+    }
+
+    /// Lets `change` alter the settings of source `id`. Of two changes at the same time both count: the later one gets the
+    /// settings the first one left, so `change` may be called again.
+    pub fn change_source(
+        &self,
+        id: u32,
+        change: impl Fn(&mut NewSource),
+    ) -> Result<(), KnowledgeError> {
+        let changed = |known: &[Source]| {
+            let source = known.iter().find(|source| source.id == id).cloned();
+            let mut source = NewSource::from(source.ok_or(KnowledgeError::NoSuchSource(id))?);
+            change(&mut source);
+            Ok(source)
+        };
+        self.put(changed).map(drop)
+    }
+
+    /// Stores what `new` makes of the known sources.
+    fn put(
+        &self,
+        new: impl Fn(&[Source]) -> Result<NewSource, KnowledgeError>,
+    ) -> Result<u32, KnowledgeError> {
+        loop {
+            let known = self.sources()?;
+            // It may wait for a share, so it holds nobody up. Whoever came first meanwhile makes it worthless.
+            let new = self.checked(new(&known)?, &known)?;
+            let mut db = self.writer();
+            let tx = db.transaction()?;
+            if all(&tx)? == known {
+                let id = store(&tx, &new, &known)?;
+                tx.commit()?;
+                return Ok(id);
+            }
+        }
+    }
+
+    /// `new` as the index keeps it, if it may stand beside the `known` sources.
+    fn checked(&self, new: NewSource, known: &[Source]) -> Result<NewSource, KnowledgeError> {
         let root = std::path::absolute(&new.root)
             .map_err(|_| KnowledgeError::SourceMissing(new.root.clone()))?;
-        let known = self.sources()?;
-        let old = match new.id {
-            Some(id) => Some(one(&self.writer(), id)?),
-            None => None,
-        };
-        if old.as_ref().is_none_or(|old| Path::new(&old.root) != root) {
-            self.check_root(&root, new.id, &known)?;
+        let old = known.iter().find(|source| Some(source.id) == new.id);
+        if let (None, Some(id)) = (old, new.id) {
+            return Err(KnowledgeError::NoSuchSource(id));
+        }
+        if old.is_none_or(|old| Path::new(&old.root) != root) {
+            self.check_root(&root, new.id, known)?;
         }
         let name = match new.name.trim() {
             "" => root.file_name().map_or_else(
@@ -224,40 +301,17 @@ impl Knowledge {
         if known.iter().any(|s| s.name == name && Some(s.id) != new.id) {
             return Err(KnowledgeError::NameTaken(name));
         }
-        let (skip, apart) = (tidy(&new.skip), tidy(&new.apart));
         // A path that is no Unicode cannot be stored, and would name another folder after the way through the app.
         let root = root
             .to_str()
             .ok_or_else(|| KnowledgeError::SourceMissing(root.display().to_string()))?;
-        let mut db = self.writer();
-        let tx = db.transaction()?;
-        let id = if let Some(old) = old {
-            tx.execute(
-                "UPDATE source SET name = ?2, root = ?3, skip = ?4, apart = ?5, approved = ?6,
-                    revision = revision + 1 WHERE id = ?1",
-                params![
-                    old.id,
-                    name,
-                    root,
-                    json_of(&skip),
-                    json_of(&apart),
-                    new.approved
-                ],
-            )?;
-            if (&old.skip, &old.apart) != (&skip, &apart) {
-                apply_lists(&tx, &one(&tx, old.id)?)?;
-            }
-            old.id
-        } else {
-            tx.execute(
-                "INSERT INTO source(name, kind, root, skip, apart, approved) VALUES (?1, 'folder', ?2, ?3, ?4, ?5)",
-                params![name, root, json_of(&skip), json_of(&apart), new.approved],
-            )?;
-            u32::try_from(tx.last_insert_rowid())
-                .map_err(|_| KnowledgeError::Storage("no source number is left".into()))?
-        };
-        tx.commit()?;
-        Ok(id)
+        Ok(NewSource {
+            name,
+            root: root.into(),
+            skip: tidy(&new.skip),
+            apart: tidy(&new.apart),
+            ..new
+        })
     }
 
     fn check_root(
@@ -308,7 +362,9 @@ impl Knowledge {
 
     /// Every source with its files by kind and state.
     pub fn status(&self) -> Result<Vec<SourceStatus>, KnowledgeError> {
-        let db = self.writer();
+        let mut db = self.reader()?;
+        // One view: a source that is taken out meanwhile keeps its numbers in this answer.
+        let db = db.transaction()?;
         let mut rows = db.prepare_cached(
             "SELECT kind, state, count(*), sum(size) FROM file
              WHERE source_id = ?1 AND state NOT IN ('missing', 'gone') GROUP BY state, kind",
@@ -330,13 +386,22 @@ impl Knowledge {
             .collect()
     }
 
+    /// The files a [`Self::read`] with this `control` tries: in the approved sources those that wait, and at the beginning
+    /// of a job those the system refused.
+    pub fn waiting(&self, control: &Control) -> Result<u64, KnowledgeError> {
+        let sql = "SELECT count(*) FROM source s JOIN file f ON f.source_id = s.id AND f.state IN ('waiting', 'error')
+            WHERE s.approved = 1 AND s.removed = 0 AND (f.state = 'waiting' OR (?1 AND f.detail = ?2))";
+        let refused = params![control.tries_denied(), DENIED];
+        Ok(self.reader()?.query_row(sql, refused, |row| row.get(0))?)
+    }
+
     /// The file an answer named, as long as it may still be found.
     pub fn file(&self, id: u32) -> Result<FileRef, KnowledgeError> {
         let sql = format!(
             "SELECT {FILE_COLUMNS} FROM file f JOIN source s ON s.id = f.source_id
              WHERE f.id = ?1 AND {FINDABLE}"
         );
-        self.writer()
+        self.reader()?
             .query_row(&sql, [id], file_from)
             .optional()?
             .ok_or(KnowledgeError::NoSuchFile(id))

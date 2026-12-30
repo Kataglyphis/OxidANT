@@ -71,6 +71,29 @@ named! {
     }
 }
 
+named! {
+    /// Why nothing, or not everything, of a file can be found by its text.
+    Unread {
+        Waiting = "waiting",
+        Empty = "empty",
+        Scan = "scan",
+        /// Read, but some of its pages are only pictures.
+        SomePages = "some_pages",
+        Later = "later",
+        Unsupported = "unsupported",
+        TooLarge = "too_large",
+        Locked = "locked",
+        /// The reader found no end in it.
+        TooSlow = "too_slow",
+        /// The operating system refuses it; the next reading tries again.
+        Denied = "denied",
+        /// The program ended over it three times.
+        Crashed = "crashed",
+        /// Damaged, or a kind of its format no reader knows.
+        Broken = "error",
+    }
+}
+
 impl Kind {
     /// Counts as a document: it has, or could have, text.
     pub fn is_document(self) -> bool {

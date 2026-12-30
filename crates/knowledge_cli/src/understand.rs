@@ -5,12 +5,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Result;
-use kataglyphis_knowledge::{Control, Knowledge};
+use kataglyphis_knowledge::{stay_awake, Control, Knowledge};
 
-use crate::read::{on_ctrl_c, show_progress, stay_awake, STOPPED};
+use crate::read::{on_ctrl_c, show_progress, STOPPED};
 
 pub fn understand(knowledge: &Knowledge) -> Result<ExitCode> {
-    stay_awake();
+    stay_awake(true);
     let control = Arc::new(Control::default());
     let stop = control.clone();
     on_ctrl_c(move || stop.stop())?;

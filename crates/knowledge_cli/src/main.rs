@@ -15,7 +15,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 use kataglyphis_knowledge::{
-    default_dir, Control, Held, Knowledge, Missing, NewSource, Source, State,
+    default_dir, Control, Held, Knowledge, Missing, NewSource, State, LOG_TALKERS,
 };
 
 #[derive(Parser)]
@@ -94,8 +94,8 @@ struct AddArgs {
 fn main() -> ExitCode {
     let env = env_logger::Env::default().default_filter_or("warn");
     let mut log = env_logger::Builder::from_env(env);
-    // These write parts of documents into their log, ureq the prompt's bytes, so RUST_LOG alone does not wake them.
-    for talker in ["pdf_oxide", "mail_parser", "ureq", "ureq_proto"] {
+    // RUST_LOG alone does not wake them.
+    for talker in LOG_TALKERS {
         log.filter_module(talker, log::LevelFilter::Off);
     }
     log.init();
@@ -152,7 +152,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Read { .. } => return read::in_process(&knowledge),
         Command::Understand { again } => {
             if again {
-                knowledge.forget_meaning()?;
+                knowledge.forget_meaning(&Control::default())?;
             }
             return understand::understand(&knowledge);
         }
@@ -205,32 +205,18 @@ fn look(knowledge: &Knowledge, only: &[u32], accept_missing: bool) -> Result<()>
     Ok(())
 }
 
-fn approve(knowledge: &Knowledge, id: u32, more: Vec<String>, proposed: bool) -> Result<()> {
-    let known = knowledge.sources()?;
-    let Source {
-        name,
-        root,
-        skip,
-        mut apart,
-        crowded,
-        ..
-    } = known
-        .into_iter()
-        .find(|source| source.id == id)
-        .with_context(|| format!("there is no source {id}"))?;
-    apart.extend(more);
+fn approve(knowledge: &Knowledge, id: u32, mut more: Vec<String>, proposed: bool) -> Result<()> {
     if proposed {
-        apart.extend(crowded);
+        let known = knowledge.sources()?.into_iter();
+        more.extend(
+            known
+                .filter(|source| source.id == id)
+                .flat_map(|source| source.crowded),
+        );
     }
-    apart.sort();
-    apart.dedup();
-    knowledge.put_source(&NewSource {
-        id: Some(id),
-        name,
-        root,
-        skip,
-        apart,
-        approved: true,
+    knowledge.change_source(id, |source| {
+        source.apart.extend_from_slice(&more);
+        source.approved = true;
     })?;
     Ok(())
 }

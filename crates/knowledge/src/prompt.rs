@@ -296,6 +296,8 @@ mod tests {
             page: Some(2),
             excerpt: text.into(),
             also: 0,
+            content: 1,
+            passage: 1,
             text: text.into(),
             near: None,
         }

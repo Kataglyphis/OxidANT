@@ -1,5 +1,6 @@
 pub mod agent;
 pub mod esp32;
+pub mod knowledge;
 pub mod onnx;
 pub mod profiling;
 pub mod simple;

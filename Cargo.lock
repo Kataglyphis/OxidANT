@@ -5929,6 +5929,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "unicode-normalization",
+ "windows-sys 0.61.2",
  "zip",
 ]
 
@@ -5948,7 +5949,6 @@ dependencies = [
  "sysinfo 0.40.5",
  "tempfile",
  "tokio",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7616,6 +7616,7 @@ dependencies = [
  "kataglyphis_core",
  "kataglyphis_esp32",
  "kataglyphis_inference",
+ "kataglyphis_knowledge",
  "kataglyphis_media",
  "kataglyphis_probes",
  "kataglyphis_speech",

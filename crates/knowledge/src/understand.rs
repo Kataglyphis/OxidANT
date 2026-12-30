@@ -3,9 +3,11 @@
 
 use std::time::{Duration, Instant};
 
-use rusqlite::{params, Connection, Transaction, TransactionBehavior};
+use kataglyphis_text::TextError;
+use rusqlite::{params, Connection, Transaction};
 
 use crate::meaning::{keep, stored, MeaningModel, Pointed};
+use crate::patience::unless;
 use crate::shelf::Shelf;
 use crate::{Control, Knowledge, KnowledgeError, LocalEmbedder};
 
@@ -108,6 +110,28 @@ fn waiting(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// What the model says. A stop does not wait for it: then this is a failure of the model, which nobody is told of.
+fn asked<T: Send + 'static>(
+    embedder: &LocalEmbedder,
+    control: &Control,
+    ask: impl FnOnce(&LocalEmbedder) -> Result<T, KnowledgeError> + Send + 'static,
+) -> Result<T, KnowledgeError> {
+    let embedder = embedder.clone();
+    let said = unless(|| control.is_stopped(), move || ask(&embedder))?;
+    said.unwrap_or_else(|| Err(TextError::GenerationFailed("stopped".into()).into()))
+}
+
+/// `None` for a job that ended early because the user stopped it.
+fn unless_stopped<T>(
+    control: &Control,
+    done: Result<T, KnowledgeError>,
+) -> Result<Option<T>, KnowledgeError> {
+    match done {
+        Err(KnowledgeError::Model(_)) if control.is_stopped() => Ok(None),
+        done => done.map(Some),
+    }
+}
+
 struct Work<'a> {
     knowledge: &'a Knowledge,
     embedder: &'a LocalEmbedder,
@@ -118,9 +142,10 @@ struct Work<'a> {
 }
 
 impl Work<'_> {
-    /// Stands aside while an answer is written; `false` once the user stops the job.
+    /// Stands aside in a pause and while an answer is written; `false` once the user stops the job.
     fn may_go_on(&self) -> bool {
-        while self.knowledge.answers.any() && !self.control.is_stopped() {
+        let waits = || self.knowledge.answers.any() || self.control.is_paused();
+        while waits() && !self.control.is_stopped() {
             std::thread::sleep(LOOK_AGAIN);
         }
         !self.control.is_stopped()
@@ -148,6 +173,13 @@ impl Work<'_> {
         work()
     }
 
+    fn asked<T: Send + 'static>(
+        &self,
+        ask: impl FnOnce(&LocalEmbedder) -> Result<T, KnowledgeError> + Send + 'static,
+    ) -> Result<T, KnowledgeError> {
+        asked(self.embedder, self.control, ask)
+    }
+
     fn write(
         &self,
         work: impl Fn(&Transaction<'_>) -> Result<(), KnowledgeError>,
@@ -156,7 +188,7 @@ impl Work<'_> {
         let is_busy = |e: &KnowledgeError| *e == KnowledgeError::IndexBusy;
         self.patiently(is_busy, || {
             let mut db = self.knowledge.writer();
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = db.transaction()?;
             work(&tx)?;
             Ok(tx.commit()?)
         })
@@ -167,8 +199,8 @@ impl Work<'_> {
         let model_fails = |e: &KnowledgeError| matches!(e, KnowledgeError::Model(_));
         let answers = self.patiently(model_fails, || {
             // First: what answers after a pause may be a model that hands its texts on.
-            self.model.must_be(&self.embedder.model()?)?;
-            Ok(self.embedder.embed(&[PROBE.into()])?)
+            self.model.must_be(&self.asked(LocalEmbedder::model)?)?;
+            self.asked(|embedder| Ok(embedder.embed(&[PROBE.into()])?))
         });
         match answers {
             Ok(_) => Ok(()),
@@ -184,9 +216,10 @@ impl Work<'_> {
             .collect();
         let texts = cut.iter().flatten();
         let texts = texts.map(|(_, text)| format!("{}{text}", self.model.passage_prefix));
-        let points = self.embedder.embed(&texts.collect::<Vec<_>>())?;
+        let texts: Vec<_> = texts.collect();
+        let points = self.asked(move |embedder| Ok(embedder.embed(&texts)?))?;
         // Asked afterwards: these points may come from a model that was replaced a moment ago.
-        self.model.must_be(&self.embedder.model()?)?;
+        self.model.must_be(&self.asked(LocalEmbedder::model)?)?;
         let mut points = points.into_iter();
         let pointed = passages.iter().zip(&cut).map(|(passage, cut)| Pointed {
             passage: passage.id,
@@ -228,7 +261,7 @@ impl Work<'_> {
                 Err(e) => return Err(e),
             }
             after = last;
-            self.control.add_seen(batch.len());
+            self.control.add_seen(batch.len() as u64);
         }
         Ok(())
     }
@@ -255,7 +288,12 @@ impl Knowledge {
     /// Gives every passage its points, papers before the library. It may be stopped, and goes on where it was.
     pub fn understand(&self, control: &Control) -> Result<Understood, KnowledgeError> {
         let _job = self.job()?;
-        let mut work = self.work(control)?;
+        let Some(mut work) = unless_stopped(control, self.work(control))? else {
+            return Ok(Understood {
+                stopped: true,
+                ..Understood::default()
+            });
+        };
         if let Some((known, _)) = stored(&self.reader()?)? {
             known.must_be(&work.model)?;
         }
@@ -267,12 +305,17 @@ impl Knowledge {
     }
 
     /// Lets the next [`Self::understand`] try again what failed. After a change of the model it forgets every point.
-    pub fn forget_meaning(&self) -> Result<(), KnowledgeError> {
+    /// A stop leaves everything as it was.
+    pub fn forget_meaning(&self, control: &Control) -> Result<(), KnowledgeError> {
         let _job = self.job()?;
-        let control = Control::default();
-        let work = self.work(&control)?;
+        let Some(work) = unless_stopped(control, self.work(control))? else {
+            return Ok(());
+        };
         // Points of many days are not given away for a model that gives none.
-        work.embedder.embed(&[PROBE.into()])?;
+        let answers = work.asked(|embedder| Ok(embedder.embed(&[PROBE.into()])?));
+        if unless_stopped(control, answers)?.is_none() {
+            return Ok(());
+        }
         work.write(|tx| {
             tx.execute("DELETE FROM meaning_failed", [])?;
             if stored(tx)?.is_some_and(|(known, _)| known != work.model) {
@@ -289,7 +332,7 @@ impl Knowledge {
         Ok(Work {
             knowledge: self,
             embedder,
-            model: embedder.model()?,
+            model: asked(embedder, control, LocalEmbedder::model)?,
             control,
             report: Understood::default(),
             refused_in_a_row: 0,
