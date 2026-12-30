@@ -26,7 +26,7 @@ its open work is here.
       waits for these receipts and the two AMD ones.
 
 - [ ] **AMD's MIGraphX plugin has not run on a card** (S, ★★★). Hub CON231 step 2.
-      Since 2026-11-12 `migraphx` registers `libmigraphx-ep.so` by path (`crates/inference/src/ort_plugin.rs`) and the
+      Since 2026-11-12 `migraphx` registers `libmigraphx-ep.so` by path (`crates/ort/src/ort_plugin.rs`) and the
       AMD package carries the module and its texts. Proved on arm64 only: the search for the module, the option keys,
       the registration guard, and that a missing or unloadable module and a module without a device fail a named request
       and leave `auto` the CPU. Seen in `:latest-rocm` on a runner without a card (run 43345664993, 2026-11-13): the
@@ -240,7 +240,7 @@ device never falls back to the CPU.
       `cfg(any(target_os = "linux", windows))` (`src/api/text.rs`); widen them to Android once the image builds
       GenAI for Android (hub LAI-H6). Done when the APK on the emulator decodes the tiny model locally.
 - [ ] **TP-W3.7: a `tensorrt` device** (M, ★★). A `tensorrt` row beside `cuda` in the device parse
-      (`crates/inference/src/person_detection/ort_backend.rs`) and `crates/inference/src/ort_plugin.rs`, on the hub's
+      (`crates/ort/src/device.rs`) and `crates/ort/src/ort_plugin.rs`, on the hub's
       TensorRT plugin EP, as `cuda` is since 2026-12-25. Done when a request by name registers it or fails by name, and a
       receipt on the owner's RTX 2080 shows the detector's operators on `TensorrtExecutionProvider`.
 - [b] **TP-W7.2: a Hailo backend through libhailort** (L, ★). libhailort directly, not GStreamer `hailonet`, which

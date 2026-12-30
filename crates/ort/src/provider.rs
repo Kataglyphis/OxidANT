@@ -1,5 +1,27 @@
 //! The error an explicitly requested ONNX Runtime execution provider returns when it cannot run.
 
+/// What a device is, for a list a person picks from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceKind {
+    Cpu,
+    Gpu,
+    /// The AI cores of a SpacemiT K3 (`spacemit`) or the NPU of a Snapdragon (`qnn`).
+    Npu,
+}
+
+impl DeviceKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Cpu => "cpu",
+            Self::Gpu => "gpu",
+            Self::Npu => "npu",
+        }
+    }
+}
+
+/// The way out a refusal names: `cpu` is a device in every host of this crate.
+pub const CPU_WAY_OUT: &str = "The cpu device runs on the CPU";
+
 /// The requested execution provider is missing from this ONNX Runtime or this architecture.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProviderUnavailable {

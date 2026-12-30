@@ -282,7 +282,7 @@ mod tests {
     }
 
     #[test]
-    fn every_fxaa_mode_crosses_to_render_cores() {
+    fn every_fxaa_mode_crosses_to_render_cores_and_back() {
         let mut knobs = row(ffi::QualityPreset::High).knobs;
         for (mode, core_mode) in [
             (ffi::FxaaMode::Off, CoreFxaaMode::Off),
@@ -290,7 +290,8 @@ mod tests {
             (ffi::FxaaMode::Always, CoreFxaaMode::Always),
         ] {
             knobs.fxaa = mode;
-            assert_eq!(core(knobs).map(|knobs| knobs.fxaa), Some(core_mode));
+            let crossed = core(knobs).unwrap();
+            assert_eq!((crossed.fxaa, bridged(&crossed).fxaa), (core_mode, mode));
         }
     }
 

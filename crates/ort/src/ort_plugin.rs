@@ -13,7 +13,7 @@ use ort::environment::Environment;
 use ort::session::builder::SessionBuilder;
 use ort::AsPointer;
 
-use crate::provider::ProviderUnavailable;
+use crate::provider::{ProviderUnavailable, CPU_WAY_OUT};
 
 /// Every plugin a session may ask for by its registration name.
 const PLUGINS: &[&PluginLibrary] = &[&CUDA, &MIGRAPHX, &SPACEMIT, &QNN];
@@ -26,7 +26,7 @@ pub fn named(name: &str) -> Option<&'static PluginLibrary> {
 /// Registers the plugin `name` names, its GPU probed first, for a library such as GenAI that appends it by that name.
 pub fn register(name: &str) -> Result<(), String> {
     let plugin = named(name).ok_or_else(|| format!("{name} is not a plugin provider"))?;
-    crate::person_detection::register_plugin(plugin).map_err(|err| format!("{err:#}"))
+    crate::device::register_plugin(plugin).map_err(|err| format!("{err:#}"))
 }
 
 /// The module this process would register: the image's root when it names one, else beside the loaded ONNX Runtime.
@@ -61,7 +61,7 @@ fn missing_module(plugin: &PluginLibrary, bundled: &Path) -> String {
         name => format!("${name} is empty or unset and "),
     };
     format!(
-        "has no module {}: {variable}{} does not exist",
+        "has no module {}: {variable}{} does not exist. {CPU_WAY_OUT}",
         plugin.filename,
         bundled.join(plugin.filename).display()
     )

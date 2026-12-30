@@ -27,11 +27,15 @@ pub(super) fn entries(provider: &str, adapters: &[Adapter], default: Option<i32>
     std::iter::once(plain).chain(others).collect()
 }
 
-/// The entries of one of `ort_backend::NAMED`; a provider whose numbering nobody checked, as MIGraphX's, has one.
+/// The entries of one of `device::NAMED`; a provider whose numbering nobody checked, as MIGraphX's, has one.
 pub(super) fn entries_of(provider: &str) -> Vec<Entry> {
     match provider {
         // CUDA's runtime, which ORT gives the number to, and its driver count the cards alike; ORT's default is card 0.
-        "cuda" => entries(provider, &super::cuda_probe::cards(), Some(0)),
+        "cuda" => {
+            let cards = kataglyphis_ort::cuda_cards().into_iter();
+            let cards: Vec<_> = cards.map(|(id, name)| Adapter { id, name }).collect();
+            entries(provider, &cards, Some(0))
+        }
         #[cfg(windows)]
         "directml" => entries(provider, &directml::cards(), directml::default_id()),
         _ => entries(provider, &[], None),
@@ -92,7 +96,7 @@ mod directml {
 
     /// The card plain `directml` runs on: the variable's, else the one ORT picks by itself.
     pub(super) fn default_id() -> Option<i32> {
-        if let Ok(Some(id)) = super::super::ort_backend::directml_device_id() {
+        if let Ok(Some(id)) = kataglyphis_ort::device::directml_device_id() {
             return Some(id);
         }
         let picked = preferred()?;
