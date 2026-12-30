@@ -19,18 +19,21 @@ use kataglyphis_text::endpoint::Endpoint;
 use kataglyphis_text::CancelToken;
 
 use crate::api::knowledge::{
-    KnowledgeEvent, KnowledgeFailure, KnowledgeFailureKind, KnowledgeFile, KnowledgeFolder,
-    KnowledgeFound, KnowledgeJobKind, KnowledgeJobState, KnowledgeMeaning, KnowledgeMeaningModel,
-    KnowledgeModel, KnowledgePage, KnowledgeQuestion, KnowledgeSource, KnowledgeUnread,
-    KnowledgeUnreadReason,
+    KnowledgeFailure, KnowledgeFailureKind, KnowledgeFile, KnowledgeFolder, KnowledgeFound,
+    KnowledgeJobKind, KnowledgeJobState, KnowledgeMeaning, KnowledgeMeaningModel, KnowledgeModel,
+    KnowledgePage, KnowledgeQuestion, KnowledgeSource, KnowledgeUnread, KnowledgeUnreadReason,
 };
 use crate::api::text::TextSource;
 
 use flat::{failure, refused};
 use jobs::{Jobs, Running, Watcher};
+use question::Listener;
 
 /// How long a reading waits before it asks again for a folder that went away.
 const SHARE_PAUSE: Duration = Duration::from_secs(60);
+
+/// A server that is busy with somebody else may keep a request for minutes, and a page waits to know which model answers.
+const MODEL_WAIT: Duration = Duration::from_secs(10);
 
 type Answer<T> = Result<T, KnowledgeFailure>;
 
@@ -68,9 +71,14 @@ impl Host {
 
     fn over(asked: Asked, knowledge: Knowledge) -> Self {
         let knowledge = Arc::new(knowledge);
+        let jobs = Jobs::new(knowledge.clone());
+        // The app may have ended before it erased what the user had taken out.
+        if knowledge.is_unsettled().unwrap_or(false) {
+            jobs.tidy();
+        }
         Self {
             asked,
-            jobs: Jobs::new(knowledge.clone()),
+            jobs,
             knowledge,
             question: Mutex::default(),
             share_pause: SHARE_PAUSE,
@@ -161,7 +169,7 @@ impl Host {
         self.jobs
             .start(KnowledgeJobKind::Understand, None, move |job| {
                 if again {
-                    knowledge.forget_meaning()?;
+                    knowledge.forget_meaning(&job.control)?;
                 }
                 let before = knowledge.meaning()?;
                 let done = before.understood + before.failed.values().sum::<u64>();
@@ -179,10 +187,21 @@ fn read_all(
     job: &Running,
     pause: Duration,
 ) -> Result<KnowledgeJobState, KnowledgeError> {
+    let mut is_first = true;
     loop {
-        let total = job.control.seen() + knowledge.waiting()?;
+        let total = job.control.seen() + knowledge.waiting(&job.control)?;
         job.progress().total = Some(total);
-        let report = knowledge.read(&job.control)?;
+        let report = match knowledge.read(&job.control) {
+            // Another program took its turn between two rounds; the next one comes.
+            Err(KnowledgeError::IndexBusy) if !is_first => {
+                if !job.rest(pause) {
+                    return Ok(KnowledgeJobState::Stopped);
+                }
+                continue;
+            }
+            report => report?,
+        };
+        is_first = false;
         job.progress().left_waiting = report.left_waiting;
         let all_there = report.unreachable.is_empty();
         job.miss(report.unreachable);
@@ -358,17 +377,11 @@ pub(crate) fn unread_files(
     Ok(files.into_iter().map(flat::file).collect())
 }
 
-pub(crate) fn ask(
-    question: &KnowledgeQuestion,
-    model: &TextSource,
-    emit: &mut dyn FnMut(KnowledgeEvent),
-) {
-    let asked = with_host(|host| {
-        host.ask(question, model, emit);
-        Ok(())
-    });
-    if let Err(failure) = asked {
-        emit(flat::failed(failure));
+pub(crate) fn ask(question: KnowledgeQuestion, model: TextSource, listener: Listener) {
+    if let Some(host) = current() {
+        host.ask(question, model, listener);
+    } else {
+        listener(flat::failed(refused(KnowledgeFailureKind::NotOpen)));
     }
 }
 
@@ -401,5 +414,5 @@ pub(crate) fn meaning() -> Answer<KnowledgeMeaning> {
 
 /// Needs no open index: the app may ask as soon as the user chooses a model.
 pub(crate) fn model(source: &TextSource) -> Answer<KnowledgeModel> {
-    guarded(|| question::model(source).map_err(|e| failure(&e)))
+    guarded(|| question::model(source, MODEL_WAIT).map_err(|e| failure(&e)))
 }

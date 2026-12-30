@@ -47,7 +47,7 @@ pub fn supervise(dir: &Path) -> Result<ExitCode> {
             .args(["read", "--in-process"]);
         be_modest(&mut reader);
         let code = reader.status().context("the reader does not start")?.code();
-        let now = Knowledge::open(dir)?.waiting()?;
+        let now = Knowledge::open(dir)?.waiting(&Control::default())?;
         vain = if now < left { 0 } else { vain + 1 };
         left = now;
         match code.and_then(|code| u8::try_from(code).ok()) {
@@ -105,7 +105,7 @@ pub fn in_process(knowledge: &Knowledge) -> Result<ExitCode> {
     let control = Arc::new(Control::default());
     let stop = control.clone();
     on_ctrl_c(move || stop.stop())?;
-    show_progress(&control, knowledge.waiting()?, "files");
+    show_progress(&control, knowledge.waiting(&control)?, "files");
     let start = Instant::now();
     let report = knowledge.read(&control)?;
     println!(

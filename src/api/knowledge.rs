@@ -405,7 +405,8 @@ pub fn knowledge_folders(id: u32, below: String) -> Result<Vec<KnowledgeFolder>,
     enabled::folders(id, &below)
 }
 
-/// The user saw the count and wants the source read, without the folders in `skip`. Both lists replace the old ones.
+/// The user saw the count and wants the source read, without the folders in `skip`. Both lists replace the old ones: a
+/// folder that is not in `skip` any more comes back with the next `knowledge_look`.
 pub fn knowledge_approve(
     id: u32,
     skip: Vec<String>,
@@ -463,18 +464,19 @@ pub fn knowledge_unread_files(
     enabled::unread_files(id, reason, most)
 }
 
-/// Streams the sources, then the answer of the model `model` names, and returns after `Done` or `Failed`. The model
-/// must run on this computer. A new question ends the one before it.
+/// Streams the sources, then the answer of the model `model` names; `Done` or `Failed` is the last. The model must run on
+/// this computer. A new question ends the one before it. It returns at once, so a stop right after it finds the question.
+#[flutter_rust_bridge::frb(sync)]
 pub fn knowledge_ask(
     question: KnowledgeQuestion,
     model: TextSource,
     sink: StreamSink<KnowledgeEvent>,
-) -> Result<(), String> {
-    // Every outcome travels as an event: Dart holds only the stream.
-    enabled::ask(&question, &model, &mut |event| {
-        let _ = sink.add(event);
-    });
-    Ok(())
+) {
+    enabled::ask(
+        question,
+        model,
+        Box::new(move |event| sink.add(event).is_ok()),
+    );
 }
 
 /// Ends the running answer; its `Done` says `Cancelled`.
@@ -593,8 +595,12 @@ mod enabled {
         Err(UNSUPPORTED)
     }
 
-    pub(super) fn ask(_: &KnowledgeQuestion, _: &TextSource, emit: &mut dyn FnMut(KnowledgeEvent)) {
-        emit(KnowledgeEvent {
+    pub(super) fn ask(
+        _: KnowledgeQuestion,
+        _: TextSource,
+        listener: Box<dyn Fn(KnowledgeEvent) -> bool + Send + Sync>,
+    ) {
+        listener(KnowledgeEvent {
             kind: KnowledgeEventKind::Failed,
             found: None,
             text: None,

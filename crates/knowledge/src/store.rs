@@ -367,6 +367,18 @@ impl Knowledge {
         self.settle_in_job(control)
     }
 
+    /// Whether an earlier program ended before it had settled. One that works right now is no earlier one.
+    pub fn is_unsettled(&self) -> Result<bool, KnowledgeError> {
+        let _job = match self.job() {
+            Err(KnowledgeError::IndexBusy) => return Ok(false),
+            job => job?,
+        };
+        let sql = "SELECT EXISTS (SELECT 1 FROM source WHERE removed = 1)
+            OR EXISTS (SELECT 1 FROM source s JOIN file f ON f.source_id = s.id AND f.state = 'gone')
+            OR EXISTS (SELECT 1 FROM content WHERE due = 1)";
+        Ok(self.reader()?.query_row(sql, [], |row| row.get(0))?)
+    }
+
     pub(crate) fn settle_in_job(&self, control: &Control) -> Result<SettleReport, KnowledgeError> {
         let mut report = SettleReport::default();
         let sources: Vec<i64> = {

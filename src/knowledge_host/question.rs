@@ -2,6 +2,8 @@
 
 use std::path::Path;
 use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::sync::Arc;
+use std::thread::Builder;
 use std::time::Duration;
 
 use kataglyphis_knowledge::{Answered, Ask, Found, KnowledgeError, Language, LocalModel, Turn};
@@ -14,12 +16,15 @@ use crate::api::knowledge::{
 use crate::api::text::{text_endpoint, with_local_model, TextSource};
 
 use super::flat::{self, count, failure, refused};
-use super::{lock, Answer, Host};
+use super::{guarded, lock, Answer, Host};
 
 /// A user sees sources within three seconds, so the search by words gets two of them when the one by meaning is late.
 const MEANING_WAIT: Duration = Duration::from_secs(1);
 /// How soon a search sees that nobody waits for it any more.
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
+
+/// Gets the events of an answer; `false` when nobody listens any more.
+pub(crate) type Listener = Box<dyn Fn(KnowledgeEvent) -> bool + Send + Sync>;
 
 fn ask_of(question: &KnowledgeQuestion) -> Ask {
     let defaults = Ask::default();
@@ -40,7 +45,7 @@ fn ask_of(question: &KnowledgeQuestion) -> Ask {
 }
 
 /// The model `source` names. A server is asked whether it hands questions on, and gets no word of one.
-pub(super) fn model(source: &TextSource) -> Result<KnowledgeModel, KnowledgeError> {
+pub(super) fn model(source: &TextSource, wait: Duration) -> Result<KnowledgeModel, KnowledgeError> {
     if let Some(dir) = &source.model_dir {
         let dir = Path::new(dir);
         if !dir.is_dir() {
@@ -53,7 +58,8 @@ pub(super) fn model(source: &TextSource) -> Result<KnowledgeModel, KnowledgeErro
             in_process: true,
         });
     }
-    let endpoint = text_endpoint(source)?;
+    let mut endpoint = text_endpoint(source)?;
+    endpoint.timeout = wait;
     let name = endpoint.model.clone().unwrap_or_default();
     LocalModel::server(endpoint)?.check()?;
     Ok(KnowledgeModel {
@@ -63,22 +69,48 @@ pub(super) fn model(source: &TextSource) -> Result<KnowledgeModel, KnowledgeErro
 }
 
 impl Host {
-    /// Ends the question before this one; its caller still gets a `Done`.
-    fn begin_question(&self) -> CancelToken {
-        let mine = CancelToken::default();
+    /// Ends the question before this one; whoever asked it still gets a `Done`.
+    pub(super) fn begin_question(&self) -> CancelToken {
+        let mine = CancelToken::for_one_answer();
         std::mem::replace(&mut *lock(&self.question), mine.clone()).cancel();
         mine
     }
 
+    /// Answers on a thread of its own and returns at once.
     pub(super) fn ask(
-        &self,
-        question: &KnowledgeQuestion,
-        model: &TextSource,
-        emit: &mut dyn FnMut(KnowledgeEvent),
+        self: Arc<Self>,
+        question: KnowledgeQuestion,
+        model: TextSource,
+        listener: Listener,
     ) {
+        // Before there is a thread: a stop right after this call has to find the question.
         let cancel = self.begin_question();
-        let answered = self.answer(&ask_of(question), model, &cancel, emit);
-        emit(match answered {
+        let listener = Arc::new(listener);
+        let asker = listener.clone();
+        let thread = Builder::new().name("knowledge-ask".into()).spawn(move || {
+            let mut emit = |event| {
+                // Nobody stops a question whose page is gone, and a reading would stand aside for it.
+                if !asker(event) {
+                    cancel.cancel();
+                }
+            };
+            let ask = ask_of(&question);
+            let last = guarded(|| Ok(self.last_word(&ask, &model, &cancel, &mut emit)));
+            emit(last.unwrap_or_else(flat::failed));
+        });
+        if thread.is_err() {
+            listener(flat::failed(refused(KnowledgeFailureKind::Internal)));
+        }
+    }
+
+    fn last_word(
+        &self,
+        ask: &Ask,
+        model: &TextSource,
+        cancel: &CancelToken,
+        emit: &mut dyn FnMut(KnowledgeEvent),
+    ) -> KnowledgeEvent {
+        match self.answer(ask, model, cancel, emit) {
             Ok(answered) => KnowledgeEvent {
                 cited: answered.cited,
                 shown: count(answered.shown as u64),
@@ -88,7 +120,7 @@ impl Host {
                 ..flat::event(KnowledgeEventKind::Done)
             },
             Err(failure) => flat::failed(failure),
-        });
+        }
     }
 
     fn answer(

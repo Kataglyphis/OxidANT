@@ -229,7 +229,7 @@ impl Knowledge {
         if found.places.is_empty() {
             return Ok(Answered::without_model(FinishReason::Stop));
         }
-        // A model forgets an earlier stop when it begins, so this is the last moment for one.
+        // A model clears a stop when it begins, unless the token is `CancelToken::for_one_answer`.
         if !model.check_until(cancel)? {
             return Ok(Answered::without_model(FinishReason::Cancelled));
         }

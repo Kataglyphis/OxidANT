@@ -19,14 +19,15 @@ use tempfile::TempDir;
 
 use super::*;
 use crate::api::knowledge::{
-    KnowledgeEventKind, KnowledgeFileState, KnowledgeJob, KnowledgeLanguage, KnowledgeMeaningState,
-    KnowledgeTurn,
+    KnowledgeEvent, KnowledgeEventKind, KnowledgeFileState, KnowledgeJob, KnowledgeLanguage,
+    KnowledgeMeaningState, KnowledgeTurn,
 };
 use crate::api::text::{with_text_backend, TextFailureKind, TextFinishReason};
 
 // The text crate's scripted server; its other helpers stay unused here.
 #[path = "../../crates/text/tests/common/mod.rs"]
 mod common;
+mod ends;
 
 use common::{chat_stream, FakeServer};
 
@@ -42,20 +43,51 @@ const SECRET: &str = "Geheimnis aus einer Datei";
 struct Gate {
     passes: AtomicUsize,
     asked: AtomicUsize,
+    /// So many folders are still listed; then the share sleeps.
+    lists: AtomicUsize,
+    asleep: AtomicUsize,
+    /// The system refuses every file.
+    refuses: AtomicBool,
+}
+
+impl Gate {
+    fn new(passes: usize) -> Arc<Self> {
+        Arc::new(Self {
+            passes: AtomicUsize::new(passes),
+            asked: AtomicUsize::default(),
+            lists: AtomicUsize::new(usize::MAX),
+            asleep: AtomicUsize::default(),
+            refuses: AtomicBool::default(),
+        })
+    }
+}
+
+/// Takes one of `passes`; `false` when there is none.
+fn take(passes: &AtomicUsize) -> bool {
+    let (may, all) = (|passes: usize| passes.checked_sub(1), Ordering::SeqCst);
+    passes.try_update(all, all, may).is_ok()
 }
 
 impl Files for Gate {
     fn list(&self, folder: &Path) -> io::Result<Vec<Entry>> {
         assert!(!folder.ends_with("faellt um"), "{SECRET}");
+        if !take(&self.lists) {
+            self.asleep.fetch_add(1, Ordering::SeqCst);
+            while !take(&self.lists) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
         Disk.list(folder)
     }
 
     fn open(&self, file: &Path) -> io::Result<Box<dyn Read + Send>> {
         self.asked.fetch_add(1, Ordering::SeqCst);
-        let may = |passes: usize| passes.checked_sub(1);
-        let (passes, all) = (&self.passes, Ordering::SeqCst);
-        wait_until(|| passes.try_update(all, all, may).is_ok());
-        Disk.open(file)
+        wait_until(|| take(&self.passes));
+        let file = Disk.open(file)?;
+        if self.refuses.load(Ordering::SeqCst) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        Ok(file)
     }
 }
 
@@ -80,10 +112,7 @@ impl Lab {
 
     /// An app over the index in `dir`.
     fn at(dir: Arc<TempDir>, meaning: Option<String>) -> Self {
-        let gate = Arc::new(Gate {
-            passes: AtomicUsize::new(usize::MAX),
-            asked: AtomicUsize::default(),
-        });
+        let gate = Gate::new(usize::MAX);
         let host = host_over(dir.path(), gate.clone(), meaning);
         let host = Arc::new(host);
         Self { host, gate, dir }
@@ -151,15 +180,14 @@ impl Lab {
         places.map(|place| place.file.path).collect()
     }
 
-    /// Asks on a thread of its own, as the bridge does.
     fn ask(&self, text: &str, model: TextSource) -> Receiver<KnowledgeEvent> {
-        let (host, question) = (self.host.clone(), question(text));
+        self.ask_all(question(text), model)
+    }
+
+    fn ask_all(&self, question: KnowledgeQuestion, model: TextSource) -> Receiver<KnowledgeEvent> {
         let (out, events) = channel();
-        std::thread::spawn(move || {
-            host.ask(&question, &model, &mut |event| {
-                let _ = out.send(event);
-            });
-        });
+        let listener = Box::new(move |event| out.send(event).is_ok());
+        self.host.clone().ask(question, model, listener);
         events
     }
 }
@@ -697,13 +725,10 @@ fn a_question_goes_on_from_the_one_before() {
         }),
         ..question("Und wann endet er?")
     };
-    let mut events = Vec::new();
-    lab.host
-        .ask(&goes_on, &server(&model.base_url), &mut |event| {
-            events.push(event);
-        });
-    let found = events[0].found.as_ref().unwrap();
+    let events = lab.ask_all(goes_on, server(&model.base_url));
+    let found = next(&events).found.unwrap();
     assert_eq!(found.places[0].file.path, "Strom.txt");
+    assert_eq!(kinds(&events).last(), Some(&KnowledgeEventKind::Done));
     model.request();
     assert!(model.request().contains("Das steht dort nicht."));
 }
@@ -795,10 +820,7 @@ fn app_that_reads_until_it_is_killed() {
     let Some(dir) = std::env::var_os(APP_DIR) else {
         return;
     };
-    let gate = Arc::new(Gate {
-        passes: AtomicUsize::new(3),
-        asked: AtomicUsize::default(),
-    });
+    let gate = Gate::new(3);
     let host = host_over(&PathBuf::from(dir), gate.clone(), None);
     host.read().unwrap();
     wait_until(|| gate.asked.load(Ordering::SeqCst) == 4);
@@ -918,10 +940,10 @@ fn the_app_has_one_open_index_and_changes_it_only_between_jobs() {
     let not_open = refused(KnowledgeFailureKind::NotOpen);
     assert_eq!(super::sources(), Err(not_open.clone()));
     assert_eq!(super::read(), Err(not_open.clone()));
-    let mut events = Vec::new();
-    super::ask(&question(WHEN), &server(""), &mut |event| {
-        events.push(event)
-    });
+    let (out, events) = channel();
+    let listener = Box::new(move |event| out.send(event).is_ok());
+    super::ask(question(WHEN), server(""), listener);
+    let events: Vec<KnowledgeEvent> = events.iter().collect();
     assert_eq!(events, [flat::failed(not_open)]);
     let dir = tempfile::tempdir().unwrap();
     let index = |name: &str| dir.path().join(name).to_str().unwrap().to_string();

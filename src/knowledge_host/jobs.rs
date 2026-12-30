@@ -82,9 +82,10 @@ impl Running {
             self.kind,
             KnowledgeJobKind::Read | KnowledgeJobKind::Understand
         );
+        // The user's own wish first: a pause shows at once, and `missing` tells the rest.
         let state = match &missing {
+            _ if can_pause && self.control.is_paused() => KnowledgeJobState::Paused,
             Some(_) => KnowledgeJobState::FolderMissing,
-            None if can_pause && self.control.is_paused() => KnowledgeJobState::Paused,
             None => KnowledgeJobState::Running,
         };
         let (files, time) = GUESS_AFTER;

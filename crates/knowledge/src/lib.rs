@@ -22,6 +22,7 @@ mod meaning_tests;
 mod measure;
 #[cfg(test)]
 mod measure_tests;
+mod patience;
 mod place;
 mod prompt;
 mod query;
@@ -125,8 +126,13 @@ impl Control {
         self.seen.load(Ordering::Relaxed)
     }
 
-    fn add_seen(&self, files: usize) {
-        self.seen.fetch_add(files as u64, Ordering::Relaxed);
+    fn add_seen(&self, files: u64) {
+        self.seen.fetch_add(files, Ordering::Relaxed);
+    }
+
+    /// Whether files the system refused get their next try: once a job, for one that waits for a folder reads every minute.
+    fn tries_denied(&self) -> bool {
+        self.seen() == 0
     }
 }
 

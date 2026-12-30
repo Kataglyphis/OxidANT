@@ -1,7 +1,6 @@
 //! The only kind of model a question about files goes to: one on this computer.
 
 use std::net::IpAddr;
-use std::sync::mpsc::{channel, RecvTimeoutError};
 use std::time::Duration;
 
 use kataglyphis_text::endpoint::Endpoint;
@@ -13,6 +12,7 @@ use kataglyphis_text::{
 use serde_json::json;
 
 use crate::meaning::MeaningModel;
+use crate::patience::unless;
 use crate::KnowledgeError;
 
 /// The models whose documentation asks for words before a question and before a passage; `bge-m3` wants none.
@@ -53,9 +53,6 @@ fn answers_at_once(endpoint: &mut Endpoint) {
     }
 }
 
-/// How soon a check sees that nobody waits for it any more.
-const LOOK_AGAIN: Duration = Duration::from_millis(50);
-
 /// A model that was checked when it was named: there is no way to ask about files without one.
 pub struct LocalModel<'a>(Model<'a>);
 
@@ -90,23 +87,10 @@ impl<'a> LocalModel<'a> {
         let Model::Server(endpoint) = &self.0 else {
             return Ok(!cancel.is_cancelled());
         };
-        let (out, checked) = channel();
         let endpoint = endpoint.clone();
-        std::thread::Builder::new()
-            .name("knowledge-check".into())
-            .spawn(move || out.send(stays_here(&endpoint)))
-            .map_err(|e| KnowledgeError::Storage(format!("no thread: {e}")))?;
-        loop {
-            match checked.recv_timeout(LOOK_AGAIN) {
-                Ok(checked) => return checked.map(|()| !cancel.is_cancelled()),
-                Err(_) if cancel.is_cancelled() => return Ok(false),
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => {
-                    let why = "the check of the model fell over";
-                    return Err(KnowledgeError::Storage(why.into()));
-                }
-            }
-        }
+        let checked = unless(|| cancel.is_cancelled(), move || stays_here(&endpoint))?;
+        checked.transpose()?;
+        Ok(!cancel.is_cancelled())
     }
 
     pub(crate) fn generate(
@@ -137,6 +121,7 @@ impl<'a> LocalModel<'a> {
 }
 
 /// A model that turns text into points, on this computer like the one that answers: it reads every file.
+#[derive(Clone)]
 pub struct LocalEmbedder(Endpoint);
 
 impl LocalEmbedder {

@@ -1177,16 +1177,15 @@ fn wire__crate__api__knowledge__knowledge_approve_impl(
     )
 }
 fn wire__crate__api__knowledge__knowledge_ask_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
     data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
             debug_name: "knowledge_ask",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
         },
         move || {
             let message = unsafe {
@@ -1206,13 +1205,12 @@ fn wire__crate__api__knowledge__knowledge_ask_impl(
                 flutter_rust_bridge::for_generated::SseCodec,
             >>::sse_decode(&mut deserializer);
             deserializer.end();
-            move |context| {
-                transform_result_sse::<_, String>((move || {
-                    let output_ok =
-                        crate::api::knowledge::knowledge_ask(api_question, api_model, api_sink)?;
-                    std::result::Result::Ok(output_ok)
-                })())
-            }
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>({
+                    crate::api::knowledge::knowledge_ask(api_question, api_model, api_sink);
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
         },
     )
 }
@@ -4790,7 +4788,6 @@ fn pde_ffi_dispatcher_primary_impl(
         34 => {
             wire__crate__api__knowledge__knowledge_approve_impl(port, ptr, rust_vec_len, data_len)
         }
-        35 => wire__crate__api__knowledge__knowledge_ask_impl(port, ptr, rust_vec_len, data_len),
         38 => wire__crate__api__knowledge__knowledge_file_impl(port, ptr, rust_vec_len, data_len),
         39 => wire__crate__api__knowledge__knowledge_find_impl(port, ptr, rust_vec_len, data_len),
         40 => {
@@ -4892,6 +4889,7 @@ fn pde_ffi_dispatcher_sync_impl(
         28 => wire__crate__api__esp32__esp32_set_telemetry_period_impl(ptr, rust_vec_len, data_len),
         29 => wire__crate__api__simple__greet_impl(ptr, rust_vec_len, data_len),
         30 => wire__crate__api__simple__heavy_computation_impl(ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__knowledge__knowledge_ask_impl(ptr, rust_vec_len, data_len),
         36 => wire__crate__api__knowledge__knowledge_ask_stop_impl(ptr, rust_vec_len, data_len),
         37 => wire__crate__api__knowledge__knowledge_default_dir_impl(ptr, rust_vec_len, data_len),
         46 => wire__crate__api__knowledge__knowledge_pause_impl(ptr, rust_vec_len, data_len),

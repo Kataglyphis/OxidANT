@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 
 use crate::kinds::{may_open, Kind, State};
+use crate::read::DENIED;
 use crate::walk::{held_from, Held};
-use crate::{place, Knowledge, KnowledgeError};
+use crate::{place, Control, Knowledge, KnowledgeError};
 
 /// A folder to take in, or with an `id` the new settings of one.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -334,11 +335,13 @@ impl Knowledge {
             .collect()
     }
 
-    /// Files that wait to be read in the sources the user approved.
-    pub fn waiting(&self) -> Result<u64, KnowledgeError> {
-        let sql = "SELECT count(*) FROM source s JOIN file f ON f.source_id = s.id AND f.state = 'waiting'
-            WHERE s.approved = 1 AND s.removed = 0";
-        Ok(self.reader()?.query_row(sql, [], |row| row.get(0))?)
+    /// The files a [`Self::read`] with this `control` tries: in the approved sources those that wait, and at the beginning
+    /// of a job those the system refused.
+    pub fn waiting(&self, control: &Control) -> Result<u64, KnowledgeError> {
+        let sql = "SELECT count(*) FROM source s JOIN file f ON f.source_id = s.id AND f.state IN ('waiting', 'error')
+            WHERE s.approved = 1 AND s.removed = 0 AND (f.state = 'waiting' OR (?1 AND f.detail = ?2))";
+        let refused = params![control.tries_denied(), DENIED];
+        Ok(self.reader()?.query_row(sql, refused, |row| row.get(0))?)
     }
 
     /// The file an answer named, as long as it may still be found.

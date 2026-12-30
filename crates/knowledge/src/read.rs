@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use crate::extract::without_text;
 use crate::files::{nanoseconds, Files};
 use crate::kinds::State;
+use crate::patience::unless;
 use crate::sources;
 use crate::store::{self, Reading, Taken};
 use crate::{Answers, Control, Knowledge, KnowledgeError, Parse};
@@ -34,7 +35,7 @@ const FAILURES_IN_A_ROW: u32 = 3;
 /// Threads that wait for a dead share cost only memory, but not without end.
 const MAX_NETWORK_THREADS: usize = 8;
 const TOO_SLOW: &str = "too_slow";
-const DENIED: &str = "denied";
+pub(crate) const DENIED: &str = "denied";
 /// PDF objects nest; the default of 2 MB is little for a file made to nest deeply.
 const STACK_BYTES: usize = 16 << 20;
 
@@ -424,6 +425,7 @@ impl Shift<'_> {
                 self.begin(task)?;
             }
             if self.crew.working.is_empty() && tasks.is_empty() {
+                self.look_for_folders()?;
                 // The next list starts when this one is safe, so a crash there blames nobody here.
                 self.commit()?;
                 return Ok(Ended::Done);
@@ -500,13 +502,34 @@ impl Shift<'_> {
             return Ok(());
         };
         origin.failures += 1;
-        if origin.closed || (origin.failures < FAILURES_IN_A_ROW && !too_many) {
+        if origin.failures < FAILURES_IN_A_ROW && !too_many {
             return Ok(());
         }
+        self.look_for_folder(task.source, too_many)
+    }
+
+    /// At the end of a list even one file that would not open raises the question.
+    fn look_for_folders(&mut self) -> Result<(), KnowledgeError> {
+        let origins = self.origins.iter();
+        let doubted = origins.filter_map(|(id, origin)| (origin.failures > 0).then_some(*id));
+        let mut doubted: Vec<u32> = doubted.collect();
+        doubted.sort_unstable();
+        let mut doubted = doubted.into_iter();
+        doubted.try_for_each(|id| self.look_for_folder(id, false))
+    }
+
+    /// Takes nothing more from a source whose folder went away. A stop does not wait for a share that sleeps.
+    fn look_for_folder(&mut self, id: u32, is_away: bool) -> Result<(), KnowledgeError> {
+        let origin = self.origins.get_mut(&id);
+        let Some(origin) = origin.filter(|origin| !origin.closed) else {
+            return Ok(());
+        };
         origin.failures = 0;
-        if too_many || self.knowledge.files.list(&origin.root).is_err() {
+        let (files, root) = (self.knowledge.files.clone(), origin.root.clone());
+        let is_stopped = || self.crew.desk.control.is_stopped();
+        if is_away || unless(is_stopped, move || files.list(&root).is_err())? == Some(true) {
             origin.closed = true;
-            self.report.unreachable.push(task.source);
+            self.report.unreachable.push(id);
         }
         Ok(())
     }
@@ -518,6 +541,7 @@ impl Shift<'_> {
             return Ok(());
         }
         let mut done = Vec::with_capacity(batch.len());
+        let before = self.report.files;
         {
             let mut db = self.knowledge.writer();
             let tx = db.transaction()?;
@@ -536,7 +560,9 @@ impl Shift<'_> {
             }
             tx.commit()?;
         }
-        self.crew.desk.control.add_seen(done.len());
+        // A file that still waits, for its second try too, counts when it is through.
+        let control = &self.crew.desk.control;
+        control.add_seen(self.report.files - before);
         // Only now: a crash before the commit must find these files named.
         self.marks.remove(&done)
     }
@@ -673,10 +699,12 @@ impl Knowledge {
 
     fn read_lists(&self, shift: &mut Shift<'_>) -> Result<Ended, KnowledgeError> {
         // Rights may have been given since the last time.
-        self.writer().execute(
-            "UPDATE file SET state = 'waiting', detail = '' WHERE state = 'error' AND detail = ?1",
-            [DENIED],
-        )?;
+        if shift.crew.desk.control.tries_denied() {
+            self.writer().execute(
+                "UPDATE file SET state = 'waiting', detail = '' WHERE state = 'error' AND detail = ?1",
+                [DENIED],
+            )?;
+        }
         let tasks = waiting(&self.writer(), false)?;
         let now = nanoseconds(SystemTime::now());
         let settle = i64::try_from(self.pace.settle_time.as_nanos()).unwrap_or(i64::MAX);

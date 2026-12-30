@@ -444,7 +444,7 @@ fn a_passage_the_model_breaks_on_costs_only_itself_until_it_is_tried_again() {
     assert_eq!((failed.len(), *passages), (1, 1));
     model.manner().breaks_on = None;
     assert_eq!(understand(&lab), done(0, 0), "its reason is kept");
-    lab.knowledge.forget_meaning().unwrap();
+    lab.knowledge.forget_meaning(&Control::default()).unwrap();
     assert_eq!(
         meaning(&lab).understood,
         4,
@@ -541,7 +541,7 @@ fn points_of_two_models_never_meet() {
     assert_eq!(understand(&lab), Err(other.clone()));
     assert_eq!(words_only(&lab), Some(other.clone()));
     assert!(other.to_string().contains("understand --again"));
-    lab.knowledge.forget_meaning().unwrap();
+    lab.knowledge.forget_meaning(&Control::default()).unwrap();
     assert_eq!(understand(&lab), done(5, 0));
     assert_eq!(lab.count("SELECT count(*) FROM meaning"), 5);
 }
@@ -557,7 +557,7 @@ fn a_model_that_changed_under_its_name_is_refused() {
     assert_eq!(words_only(&lab), Some(changed.clone()));
     assert!(changed.to_string().contains("understand --again"));
     assert_eq!(understand(&lab), Err(changed));
-    lab.knowledge.forget_meaning().unwrap();
+    lab.knowledge.forget_meaning(&Control::default()).unwrap();
     assert_eq!(understand(&lab), done(4, 0));
     assert_eq!(words_only(&lab), None);
 }
@@ -619,7 +619,10 @@ fn no_text_goes_to_a_model_that_is_passed_on() {
     model.manner().remote_host = "https://cloud.example";
     let refused = KnowledgeError::NotThisComputer("https://cloud.example".into());
     assert_eq!(understand(&lab), Err(refused.clone()));
-    assert_eq!(lab.knowledge.forget_meaning(), Err(refused.clone()));
+    assert_eq!(
+        lab.knowledge.forget_meaning(&Control::default()),
+        Err(refused.clone())
+    );
     assert_eq!(words_only(&lab), Some(refused.clone()));
     assert_eq!(model.manner().texts, [""; 0]);
 }
@@ -631,7 +634,7 @@ fn points_are_not_given_away_for_a_model_that_gives_none() {
     model.manner().digest = "bb";
     model.manner().breaks_on = Some("");
     assert!(matches!(
-        lab.knowledge.forget_meaning(),
+        lab.knowledge.forget_meaning(&Control::default()),
         Err(KnowledgeError::Model(_))
     ));
     assert_eq!(meaning(&lab).understood, 4);

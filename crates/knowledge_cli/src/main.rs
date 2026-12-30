@@ -152,7 +152,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Read { .. } => return read::in_process(&knowledge),
         Command::Understand { again } => {
             if again {
-                knowledge.forget_meaning()?;
+                knowledge.forget_meaning(&Control::default())?;
             }
             return understand::understand(&knowledge);
         }
