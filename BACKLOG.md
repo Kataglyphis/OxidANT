@@ -70,7 +70,8 @@ its open work is here.
       `crates/knowledge/src/ranking.rs` and those that lost are deleted.
 - [ ] **Your own files in the app** (L, ★★★). The bridge is there: `src/api/knowledge.rs`
       ([docs/knowledge.md](docs/knowledge.md#for-a-host)). Next: a folder picker in ANThology, and in OmniAccelerANT the gitlink,
-      the bindings and a page that adds a folder, shows the progress and answers with sources. Done when the installed app reads
+      the bindings and a page that adds a folder, shows the progress and answers with sources, and that stops the answer when it
+      closes. Done when the installed app reads
       a folder and answers on Windows arm64, Windows x64 and Linux.
 - [ ] **Your own files: a file that crashes its reader ends the app** (M, ★★). `knowledge read` starts its reader again; the app
       reads in its own process ([docs/knowledge.md](docs/knowledge.md#for-a-host)). Next: ship the program beside the app and let

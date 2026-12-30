@@ -466,6 +466,7 @@ pub fn knowledge_unread_files(
 
 /// Streams the sources, then the answer of the model `model` names; `Done` or `Failed` is the last. The model must run on
 /// this computer. A new question ends the one before it. It returns at once, so a stop right after it finds the question.
+/// A page that goes away calls `knowledge_ask_stop`: a closed stream alone ends the answer only at its next word.
 #[flutter_rust_bridge::frb(sync)]
 pub fn knowledge_ask(
     question: KnowledgeQuestion,

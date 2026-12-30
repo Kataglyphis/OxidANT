@@ -13,6 +13,23 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-30, your own files for the app)
+
+- `knowledge_ask` is synchronous in Dart and answers on a thread of its own, so a stop right after a question counts.
+- `knowledge_model` gives a silent server ten seconds instead of five minutes.
+- `CancelToken::for_one_answer` keeps a cancel that came before the answer began.
+- `Knowledge::change_source` alters the settings of a source, and two changes at the same time both count.
+
+### Fixed (2026-12-30, your own files for the app)
+
+- **A folder just left out could be read after all.** A rename at the same moment wrote the old settings back.
+- Two folders added at the same time could overlap.
+- A stop waited for a network drive that slept or for a silent model, and a stopped question still loaded its model.
+- A short write of another program ended a job with `IndexBusy`.
+- An answer nobody listened to ran on to its end.
+- A file the system refused was counted once per try, and a folder that went away was not named when only one or two files waited.
+- What was taken out just before the app ended stayed in the index file. The next start erases it.
+
 ### Added (2026-12-29, your own files for the app)
 
 - `src/api/knowledge.rs` gives OmniAccelerANT the questions about the user's own files: folders to add and to choose parts of,

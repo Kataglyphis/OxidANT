@@ -201,27 +201,35 @@ takes the crate itself, as `crates/knowledge_cli` does. In the order a page need
    the file was read anew.
 
 `knowledge_look`, `knowledge_read` and `knowledge_understand` start a job and return. `knowledge_watch` streams it from its
-present state to its end, also for a page that is opened later. The functions that are synchronous in Dart return at once;
-all others run on a worker thread.
+present state to its end, also for a page that is opened later. The functions that are synchronous in Dart return at once,
+`knowledge_ask` too; all others run on a worker thread.
 
 | What happens | What the page gets |
 | --- | --- |
 | A question during a reading | The answer; the reading stands aside meanwhile |
 | A second question | The first one ends as `Cancelled` |
+| A stop right after a question | It ends as `Cancelled`, and no model is loaded |
+| A page goes away during an answer | Call `knowledge_ask_stop`. Without it the answer ends at its next word, and a reading waits until then |
 | A second job | `JobRunning`; only a `Tidy`, which erases what was taken out, makes room by itself |
 | Another program has a job in this index | The job ends as `Failed` with `IndexBusy`; questions and settings work |
-| A folder goes away | `FolderMissing` with the source's number, once every other source is read. It is tried again every minute |
+| A folder goes away | `FolderMissing` with the source's number, once every other source is read. It is tried again every minute. A pause shows as `Paused`, with the source still in `missing` |
 | A source is renamed or a part left out during a reading | The reading goes on with the new settings |
+| The same during a look | The look ends as `Failed` with `SourceChanged`: start it again |
+| Two changes of one source at once | Both count |
 | The app ends | What was read is kept, except the last seconds. The files that were open have one of their three attempts less |
 | Three files hang at once | `Stuck`. Nothing ends such a thread, so it costs a processor until the app starts again |
 
+- A folder added during a long reading: `knowledge_stop`, wait for the end of `knowledge_watch`, look, then read again.
+- `left_waiting` counts the files that could not be read this time, such as one still being written. A later look and reading
+  take them.
+- What was taken out but not erased before the app ended is erased by a `Tidy` right after the next `knowledge_open`.
 - Before the app exits, call `knowledge_stop` and wait for the end of `knowledge_watch`. Then no file loses an attempt.
 - A file that crashes the process ends the app: it has no parent that starts it again, as `knowledge read` has.
 - Sources come within three seconds. When the model for meaning needs more than one, a first list by words alone comes with
   `preliminary` set, and the final list replaces it: the numbers in the answer mean the last list. Only a large index that
   is not in memory yet can take longer ([figures](#how-the-right-page-is-found)).
 - The model is a `TextSource`: `model_dir` in this process, or a server on this computer. `knowledge_model` tells before the
-  first question whether it would be refused.
+  first question whether it would be refused, and gives a silent server ten seconds.
 - A failure is a kind, the number of a source and the model's own kind. It holds no name and no text, so it may be logged.
 - An excerpt and a page are text of a stranger: show them as plain text. Open a file only when `knowledge_file` says `may_open`,
   else show its folder.
