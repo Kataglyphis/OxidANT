@@ -89,8 +89,8 @@ jobs:
     name: renderer tests on lavapipe (windows-11-arm, part ${{ matrix.part }})
     needs: cross
     runs-on: windows-11-arm
-    # Jobs of their own: the hub's run job stops at 30 minutes, and lavapipe draws on the CPU, two hours for all tests.
-    timeout-minutes: 120
+    # Jobs of their own: the hub's run job stops at 30 minutes. On the CPU 31 of the 73 programs took two hours together.
+    timeout-minutes: 180
     permissions:
       contents: read
     strategy:
