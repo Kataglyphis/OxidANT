@@ -11,6 +11,11 @@ on:
     branches: [main, develop]
   workflow_dispatch:
   workflow_call:
+    inputs:
+      check-only:
+        description: Build the full site and check its links, but publish nothing.
+        type: boolean
+        default: false
 
 # A group that never cancels: cancelling a run would cancel a publish half-way. build-docs.yml groups its jobs itself.
 concurrency:
@@ -28,8 +33,8 @@ jobs:
       api: ${{ github.event_name != 'pull_request' && 'rustdoc' || '' }}
       link-allow: ${{ github.event_name != 'pull_request' && 'docs/site-links.allow' || '' }}
       # No push to develop builds the site; the nightly run and a release candidate publish it.
-      publish-on-schedule: true
-      publish-on-dispatch: true
+      publish-on-schedule: ${{ !inputs.check-only }}
+      publish-on-dispatch: ${{ !inputs.check-only }}
     secrets:
       FTP_SERVER: ${{ secrets.SERVER }}
       FTP_USERNAME: ${{ secrets.USERNAME }}

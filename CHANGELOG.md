@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed
+
+- Three checks run sooner, so a fault no longer waits for a release candidate. Every pull request runs the PowerShell suites
+  on Linux too. The nightly run checks the links of the whole site even after a red lane, and then publishes nothing. Windows
+  on arm64 is built and tested every Sunday.
+
 ## [3.0.0] - 2026-12-30
 
 ### What is new

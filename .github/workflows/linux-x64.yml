@@ -51,8 +51,8 @@ jobs:
   # On the bare runner: the suites need pwsh, Pester and Python, not the family image; the Windows-only cases skip off Windows.
   pester-linux:
     name: Pester suites on Linux (scripts/windows/tests)
-    # A PR runs the same suites on windows-2025 in lint-gates.yml, so this run waits for nightly.
-    if: github.event_name != 'pull_request' && !(github.event_name == 'push' && github.ref == 'refs/heads/develop')
+    # Two minutes, and a suite that reads a Windows file fails only here; a push to develop holds what its PR tested.
+    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/develop') }}
     uses: Kataglyphis/ANTfrastructure/.github/workflows/cmake-product-pester.yml@develop
     with:
       runs-on: ubuntu-26.04
