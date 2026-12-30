@@ -13,6 +13,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Changed (2026-12-30, your own files: a fitting name counts as much as the words)
+
+- The files whose name fits are a third list beside words and meaning; before, they took turns with the passages. More
+  questions find the right file among the five ([figures](docs/knowledge.md#why-the-names-are-a-third-list)).
+- `knowledge measure --ranking` keeps the weights and the damping. The orders that lost are gone.
+
 ### Changed (2026-12-30, your own files for the app)
 
 - `knowledge_ask` is synchronous in Dart and answers on a thread of its own, so a stop right after a question counts.
@@ -155,7 +161,7 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - It tells where the right file stands down to the fiftieth place and whether the excerpt holds the answer.
 - `--save` and `--against` compare two measurements question by question, with an exact sign test. `--details` replaces
   `--show` and writes to a file.
-- `--ranking` measures another order of the passages, among them a merge per document and one score per word.
+- `--ranking` measures another order of the passages.
 
 ### 2026-12-29 — Your own files: search by meaning
 

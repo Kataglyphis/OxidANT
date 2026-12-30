@@ -129,18 +129,15 @@ The model gets files that were read, one of each folder before the second of any
 
 ### Other rankings
 
-`--ranking names=off,damping=60` measures another order of the passages. No other command knows it.
+`--ranking names=off,damping=60` measures other weights of the three lists a search merges. No other command knows it.
 
 | Setting | Values, the default first |
 | --- | --- |
-| `words`, `meaning` | `1`, the weight of the list; `off` leaves it out |
-| `names` | `turns` with the passages; `free`, the places no passage takes; a weight, as a third list; `off` |
-| `damping` | `10`, any number above 0: the place n of a list, counted from 0, is worth 1 / (10 + n) |
-| `merge` | `passages`; `documents`: words, meaning and names each rank documents, and every document shows one page before any shows a second |
-| `score` | `spelling`: a word counts once for each of its spellings; `word`: once in all, among the 300 best pages of a list |
+| `words`, `meaning`, `names` | `1`, the weight of the list; `off` leaves it out |
+| `damping` | `10`, any number above 0: the place n of a list, counted from 0, is worth its weight / (10 + n) |
 
-With `merge=documents` the names have a weight, 1 when none is given. `meaning=off` is the search by words alone,
-`words=off,names=off` the search by meaning alone.
+`meaning=off` is the search by words and names, `words=off,names=off` the search by meaning alone. A result saved before
+2026-12-30 says `default` for the older order, in which names and passages took turns.
 
 ### First figures
 
@@ -152,6 +149,25 @@ replaces. Its questions were not kept, so nothing can be compared with them:
 | 20 | 15 | 13 | 4 of 5, as the model judges it | 34 | 40 min |
 
 A run before it with a 4B model and vaguer questions had 12 of 20. Three of its misses shared hardly a word with their page.
+
+### Why the names are a third list
+
+Measured with `--against` on 7,167 passages of a private folder. A model on that computer wrote the questions, those of set 2
+after the candidates were fixed. Right file first / among the five / answer in its excerpt:
+
+| Questions | Names and passages take turns | Names as a third list |
+| --- | --- | --- |
+| Set 1, 100 | 65 / 85 / 50 | 68 / 89 / 54 |
+| Set 1 in other words, 75 | 51 / 56 / 43 | 50 / 58 / 46 |
+| Set 2, 100 | 58 / 80 / 46 | 60 / 82 / 50 |
+| Set 2 in other words, 75 | 36 / 45 / 32 | 36 / 50 / 36 |
+
+- In the last row the right file stood higher 11 times and never lower (p = 0.001). It came among the five 5 times more and
+  never less (p = 0.06).
+- `names=0.5` found as many facts, but in set 2 only 14 of 25 files asked for by name, against 18. Names in the free places
+  alone, a merge per document and one score per word were better nowhere.
+- The search by meaning, measured while the names took turns, pays when a question uses other words than its file: 56
+  against 51 among the five in set 1, 45 against 37 in set 2. There the place was better 24 times and worse 8 times (p = 0.007).
 
 ## What is read
 
@@ -248,9 +264,12 @@ present state to its end, also for a page that is opened later. The functions th
 
 - Two lists, *papers* (at most 40 pages, outside mass folders) and *library*, take turns over five places. In one list a
   contract drowns in manuals that say "contract" on every page.
-- With `--meaning`, each list also ranks its passages by their nearness to the question. A passage high in both rankings comes first.
-  Each list picks its own nearest passages, and only among files a search may show.
-- Names of files and folders are a third list, merged into both.
+- With `--meaning`, each list also ranks its passages by their nearness to the question. Each list picks its own nearest
+  passages, and only among files a search may show.
+- Each list also ranks the files whose name or folder fits, and takes the best page of the first two.
+- Words, meaning and names count the same ([why](#why-the-names-are-a-third-list)). A page high in two of them comes first.
+- A paper that would come first without the names stays among the five, however many files share a fitting name. A page in
+  the library, or a paper that ranks lower, can lose its place to them.
 - A word is searched with its endings, with `ss` and `ß`, with and without umlauts; an amount and a date in every common
   spelling (`crates/knowledge/src/words.rs`).
 - In the library a word on more than a twentieth of the pages is left out, but never the two rarest.

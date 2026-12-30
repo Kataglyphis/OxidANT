@@ -306,8 +306,9 @@ fn a_miss_may_be_judged_and_no_file_goes_into_a_source() {
     }
     assert!(!dir.path().join("Haus/a.json").exists());
     let mut program = knowledge(dir.path());
-    program.args(["measure", "x", "--ranking", "names=turns,merge=documents"]);
-    program.assert().failure().stderr(contains("names=0.5"));
+    program.args(["measure", "x", "--ranking", "names=off,merge=documents"]);
+    let refused = "\"merge=documents\" is no setting of a ranking";
+    program.assert().failure().stderr(contains(refused));
 }
 
 #[test]

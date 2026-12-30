@@ -52,12 +52,10 @@ fn files_found_by_name_get_the_places_their_ranking_gives_them() {
         &["Bücher"],
     );
     let places = |ranking: &str| places(&lab, ranking, "Kaufvertrag");
-    let turns = ["a", "Kaufvertrag", "Bücher/c", "b", "Bücher/d"];
-    assert_eq!(places("default"), turns);
-    // Behind every passage, those of the other shelf too.
-    let free = ["a", "b", "Bücher/c", "Bücher/d", "Kaufvertrag"];
-    assert_eq!(places("names=free"), free);
-    assert_eq!(places("names=off"), free[..4]);
+    let beside = ["a", "Kaufvertrag", "Bücher/c", "b", "Bücher/d"];
+    assert_eq!(places("default"), beside);
+    let without = ["a", "b", "Bücher/c", "Bücher/d"];
+    assert_eq!(places("names=off"), without);
     let first = ["Kaufvertrag", "a", "Bücher/c", "b", "Bücher/d"];
     assert_eq!(places("names=1.5"), first);
     let last = ["a", "b", "Bücher/c", "Kaufvertrag", "Bücher/d"];
@@ -81,69 +79,51 @@ fn words_and_meaning_each_stand_alone() {
 }
 
 #[test]
-fn a_merge_per_document_gives_each_a_place_before_a_second_page() {
-    let page = "Die Hausratversicherung deckt alles im Haushalt. ".repeat(48);
-    let book = format!("{page}{page}{page}");
-    let short = "Hausratversicherung, und dann viele Worte über ganz andere Dinge im Leben.";
-    let lab = read(&[("Handbuch.txt", &book), ("Brief.txt", short)], &[]);
-    assert!(lab.count("SELECT count(*) FROM passage") >= 4);
-    let places = |ranking: &str| places(&lab, ranking, "Hausratversicherung Haushalt");
-    assert_eq!(places("names=off"), ["Handbuch", "Handbuch", "Brief"]);
-    let once = ["Handbuch", "Brief", "Handbuch"];
-    assert_eq!(places("merge=documents"), once);
-}
-
-#[test]
-fn a_name_lifts_a_document_that_the_words_found_too() {
+fn a_name_lifts_a_page_that_the_words_found_too() {
     let files = [
         ("Reise 1.txt", "Tickets für die Bahn, Tickets und Tickets."),
         ("Reise 2.txt", "Tickets für die Bahn und Tickets."),
-        ("Tickets 3.txt", "Eine Anlage."),
-        ("Tickets 4.txt", "Eine zweite Anlage."),
         (
-            "Tickets und noch viel mehr.txt",
+            "Tickets.txt",
             "Hier stehen neben den Tickets auch viele andere Dinge.",
         ),
     ];
     let lab = read(&files, &[]);
     let places = |ranking: &str| places(&lab, ranking, "Tickets");
-    // The third of the names is looked through for no page, but the words found one.
-    let lifted = "Tickets und noch viel mehr";
-    assert_eq!(places("merge=documents,names=off")[2], lifted);
-    assert_eq!(places("merge=documents")[0], lifted);
+    assert_eq!(places("names=off"), ["Reise 1", "Reise 2", "Tickets"]);
+    assert_eq!(places("default"), ["Tickets", "Reise 1", "Reise 2"]);
 }
 
 #[test]
-fn one_score_per_word_does_not_prefer_the_word_with_more_spellings() {
-    let mut files = vec![
-        (
-            "x/Rechnungen alt.txt",
-            "Rechnungen liegen im blauen Ordner.",
-        ),
-        ("x/Stromab.txt", "Stromab liegen Ordner."),
-    ];
-    let others: Vec<(String, String)> = (0..20)
-        .map(|i| (format!("y/{i}.txt"), format!("Blatt {i} ohne Belang.")))
-        .collect();
-    files.extend(others.iter().map(|(a, b)| (a.as_str(), b.as_str())));
-    let lab = read(&files, &[]);
-    let question = "Rechnungen Stromab";
-    let [spelling, word] = ["names=off", "names=off,score=word"];
-    assert_eq!(
-        places(&lab, spelling, question),
-        ["x/Rechnungen alt", "x/Stromab"]
-    );
-    assert_eq!(
-        places(&lab, word, question),
-        ["x/Stromab", "x/Rechnungen alt"]
-    );
-    // The names too.
-    assert_eq!(places(&lab, "words=0", question)[0], "x/Rechnungen alt");
-    assert_eq!(places(&lab, "words=0,score=word", question)[0], "x/Stromab");
+fn files_of_one_fitting_name_leave_the_answer_among_the_five() {
+    let letter =
+        "Wir bestätigen die Kündigung: Ihr Stromvertrag endet, die Kündigung wirkt zum 31.03.2026.";
+    // Of the files with a fitting name two are lifted, however many there are.
+    for (count, place) in [(1, 2), (3, 4), (6, 4), (40, 4)] {
+        let contract = |i| {
+            let text = format!("Stromvertrag Nummer {i}. Lieferstelle Hausnummer {i}.");
+            (format!("Stromvertrag {}.txt", 1980 + i), text)
+        };
+        let manual = |i| {
+            let text = format!("Blatt {i}: der Stromvertrag regelt den Strom.");
+            (format!("Bücher/Blatt {i}.txt"), text)
+        };
+        let files = (0..count).map(contract).chain((0..6).map(manual));
+        let files: Vec<(String, String)> = files.collect();
+        let mut files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (&**a, &**b)).collect();
+        files.push(("Brief 17.txt", letter));
+        let lab = read(&files, &["Bücher"]);
+        let found = places(
+            &lab,
+            "default",
+            "Wann wirkt die Kündigung vom Stromvertrag?",
+        );
+        assert_eq!(found[place - 1], "Brief 17", "{count}: {found:?}");
+    }
 }
 
 #[test]
-fn a_name_with_more_of_the_words_comes_first_by_either_score() {
+fn a_name_with_more_of_the_words_comes_first() {
     let mut files = vec![
         ("Mietvertrag Garage.txt", "Eine Anlage."),
         ("Mietvertrag.txt", "Eine zweite Anlage."),
@@ -155,15 +135,26 @@ fn a_name_with_more_of_the_words_comes_first_by_either_score() {
         .collect();
     files.extend(others.iter().map(|(a, b)| (a.as_str(), b.as_str())));
     let lab = read(&files, &[]);
-    for ranking in ["default", "score=word"] {
-        let first = &places(&lab, ranking, "Mietvertrag Garage")[0];
-        assert_eq!(first, "Mietvertrag Garage", "{ranking}");
-    }
+    let first = &places(&lab, "default", "Mietvertrag Garage")[0];
+    assert_eq!(first, "Mietvertrag Garage");
+}
+
+#[test]
+fn copies_of_one_file_count_as_one_name() {
+    let files = [
+        ("Vertrag alt.txt", "Eine Anlage."),
+        ("Vertrag.txt", "Eine zweite Anlage."),
+        ("Kopie/Vertrag.txt", "Eine zweite Anlage."),
+    ];
+    let places = places(&read(&files, &[]), "default", "Vertrag");
+    assert_eq!(places, ["Kopie/Vertrag", "Vertrag alt"]);
 }
 
 #[test]
 fn a_file_found_by_its_name_is_shown_and_not_a_copy_of_it() {
-    let text = format!("{}Am Ende steht der Zählerstand.", "Wort ".repeat(400));
+    let text = "Wort ".repeat(400);
+    // The words of the first question find the page too, and there the newer copy.
+    let text = format!("Ablesung vom Mai. {text}Am Ende steht der Zählerstand.");
     let files = [("Ablesung.txt", &*text), ("Kopie.txt", &*text)];
     let lab = read(&files, &[]);
     for (question, name) in [("Ablesung", "Ablesung"), ("Kopie", "Kopie")] {
@@ -187,13 +178,7 @@ fn a_longer_list_begins_with_the_places_a_user_sees() {
         .collect();
     let files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (&**a, &**b)).collect();
     let lab = read(&files, &["Bücher"]);
-    for ranking in [
-        "default",
-        "names=free",
-        "names=2",
-        "merge=documents",
-        "score=word",
-    ] {
+    for ranking in ["default", "names=2", "names=off"] {
         let ranking = ranking.parse().unwrap();
         let find = |most| {
             let found = lab.knowledge.search("Vertrag", None, None, &ranking, most);
