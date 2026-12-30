@@ -192,29 +192,26 @@ fn turn_messages(turn: &Turn) -> [ChatMessage; 2] {
     ]
 }
 
-/// The messages for the first `count` places, each cut to `chars` letters around the question's words.
-fn messages(
-    ask: &Ask,
-    found: &Found,
-    count: usize,
-    chars: usize,
-    german: bool,
-) -> Vec<ChatMessage> {
-    let sources: Vec<String> = found.places[..count]
+/// The first `count` places, each cut to `chars` letters around the question's words.
+fn sources(found: &Found, count: usize, chars: usize, german: bool) -> String {
+    let sources = found.places[..count]
         .iter()
-        .enumerate()
-        .map(|(i, place)| {
+        .zip(1..)
+        .map(|(place, number)| {
             let text = excerpt(&place.text, &found.terms, place.near, chars);
-            source_block(i + 1, place, &text, german)
-        })
-        .collect();
+            source_block(number, place, &text, german)
+        });
+    sources.collect::<Vec<_>>().join("\n\n")
+}
+
+fn messages(ask: &Ask, sources: &str, german: bool) -> Vec<ChatMessage> {
     let word = if german { "Frage" } else { "Question" };
     let question = neutralize(ask.question.trim());
     let mut messages = vec![ChatMessage::new("system", rules(german, &day(today())))];
     messages.extend(ask.before.iter().flat_map(turn_messages));
     messages.push(ChatMessage::user(format!(
         "{}\n\n{word}: {question}",
-        fence(&sources.join("\n\n"))
+        fence(sources)
     )));
     messages
 }
@@ -227,6 +224,8 @@ pub struct Prompt {
     pub shown: usize,
     /// What the places take, by [`estimate_tokens`].
     pub source_tokens: usize,
+    /// The text of those places, for whoever grades the answer.
+    pub sources: String,
 }
 
 /// The prompt with as many places as fit. `source_tokens` bounds the places further, after the model called a prompt
@@ -255,18 +254,20 @@ pub fn fit(
         ..ask.clone()
     };
     for ask in [ask, &alone] {
-        let fixed = used(&messages(ask, found, 0, 0, german));
+        let fixed = used(&messages(ask, "", german));
         let limit = room
             .saturating_sub(fixed)
             .min(source_tokens.unwrap_or(usize::MAX));
         for (shown, chars) in &sizes {
-            let messages = messages(ask, found, *shown, *chars, german);
+            let sources = sources(found, *shown, *chars, german);
+            let messages = messages(ask, &sources, german);
             let source_tokens = used(&messages).saturating_sub(fixed);
             if source_tokens <= limit {
                 return Ok(Prompt {
                     messages,
                     shown: *shown,
                     source_tokens,
+                    sources,
                 });
             }
         }
@@ -422,6 +423,7 @@ mod tests {
                     messages,
                     shown,
                     source_tokens,
+                    ..
                 } = fit(&ask, &found, None).unwrap();
                 let used: usize = messages.iter().map(|m| estimate_tokens(&m.content)).sum();
                 assert!(used + 300 <= context as usize, "{used} of {context}");

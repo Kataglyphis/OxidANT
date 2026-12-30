@@ -58,6 +58,8 @@ pub struct Answered {
     pub finish: FinishReason,
     pub prompt_tokens: usize,
     pub completion_tokens: usize,
+    /// The text of the places as the model saw it.
+    pub(crate) sources: String,
 }
 
 /// The longest thing in brackets that may still be a citation.
@@ -73,6 +75,7 @@ impl Answered {
             finish,
             prompt_tokens: 0,
             completion_tokens: 0,
+            sources: String::new(),
         }
     }
 }
@@ -239,6 +242,7 @@ impl Knowledge {
                 messages,
                 shown,
                 source_tokens,
+                sources,
             } = fit(ask, found, allowed)?;
             let mut filter = AnswerFilter::new(shown);
             let mut text = String::new();
@@ -277,6 +281,7 @@ impl Knowledge {
                 finish: result.finish_reason,
                 prompt_tokens: result.prompt_tokens,
                 completion_tokens: result.completion_tokens,
+                sources,
             });
         }
     }

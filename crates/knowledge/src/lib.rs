@@ -12,8 +12,16 @@ mod browse;
 #[cfg(test)]
 mod browse_tests;
 mod error;
+mod exam;
+#[cfg(test)]
+mod exam_tests;
 pub mod extract;
 pub mod files;
+mod grade;
+#[cfg(test)]
+mod grade_tests;
+#[cfg(test)]
+mod household_tests;
 pub mod kinds;
 mod local;
 mod meaning;
@@ -55,6 +63,7 @@ pub use answer::{Answered, Ask, AskEvent, Turn};
 pub use awake::stay_awake;
 pub use browse::{Folder, PageText, UnreadCount};
 pub use error::KnowledgeError;
+pub use grade::{Expected, Graded, Miss};
 pub use kinds::{Kind, State, Unread};
 pub use local::{LocalEmbedder, LocalModel};
 pub use meaning::Meaning;

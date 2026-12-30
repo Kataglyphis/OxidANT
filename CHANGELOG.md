@@ -13,6 +13,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-30, whole answers measured)
+
+- `knowledge measure --answers` has the model answer every question and grades it by rules, with a cause for each wrong one and
+  the times ([how](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/knowledge.md#whole-answers)). `Knowledge::measure_answers` does the same for a host.
+- Question files know six more kinds and the fields `expect`, `instead`, `never`, `before_answer`, `and_files` and `unread`. Old
+  question files and saved results stay valid.
+- `crates/knowledge_cli/examples/household` writes a made-up household of 170 files, with 60 questions about it.
+
 ### Added (2026-12-30, the speech model for the app)
 
 - `src/api/speech.rs` downloads Whisper base on request: `speech_model_installed`, `speech_model_bytes`,

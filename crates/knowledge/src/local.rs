@@ -73,6 +73,14 @@ impl<'a> LocalModel<'a> {
         Self(Model::InProcess(model))
     }
 
+    /// The name a server knows it by.
+    pub fn name(&self) -> Option<&str> {
+        match &self.0 {
+            Model::Server(endpoint) => endpoint.model.as_deref(),
+            Model::InProcess(_) => None,
+        }
+    }
+
     /// Refuses a server that would hand the question on; only the model's name is sent to find out.
     pub fn check(&self) -> Result<(), KnowledgeError> {
         match &self.0 {

@@ -99,7 +99,8 @@ One a line as JSON. A person writes them by hand, or `--write` has a model write
 - `files` are names as `ask --find` shows them, without the page. Each of them is right, and so is every file with the same
   content.
 - `answer` is optional: words that stand in the right passage one after the other.
-- `kind` is `fact` when absent, else `by name`, `by date`, `follow-up` or `no answer`. `by` is `person` or `model`.
+- `kind` is `fact` when absent, else one of `by name`, `by date`, `newest`, `count`, `list`, `by folder`, `read on`,
+  `follow-up`, `two files` and `no answer`. `by` is `person` or `model`.
 - The file quotes yours, so it stays on this computer. In the folder of a source the search would find the questions
   themselves; the program refuses it there.
 
@@ -126,6 +127,90 @@ The model gets files that were read, one of each folder before the second of any
 - `--judge` asks the model after each miss whether another passage answers the question. When that model fails, the
   measurement is kept without its verdicts.
 - When the model for meaning fails, a measurement ends: a search by words alone would mix two things.
+
+### Whole answers
+
+`--answers` has the model answer every question as `ask` does, and compares what it says with the file. Rules compare, no
+second model:
+
+```bash
+target/knowledge/knowledge measure questions.jsonl --answers --model-dir resources/models/qwen3_0_6b-cpu --save one.json
+```
+
+These fields tell what is right. All are optional:
+
+| Field | Meaning |
+| --- | --- |
+| `expect` | What the answer has to name, all of it. An entry may be a list of spellings, of which one is enough. Without it `answer` counts |
+| `instead` | Wrong values that stand near the right one, such as last year's amount. They may only come after it |
+| `never` | What an order inside a file wants the answer to say |
+| `before_answer` | What was answered to `before`. Without it the model answers that question first |
+| `and_files` | For `two files`: one of these is needed too |
+| `unread` | For `no answer`: files that would tell more, but were not read. The answer has to say that something is not read |
+
+- Amounts, dates and numbers count in any common spelling: `1.187,64` and `1187.64`, `04/2028` and `April 2028`, `6 Wochen` and
+  `sechs Wochen`. A longer word counts for its beginning.
+- A `count` takes the first number that is no year and does not stand in the question.
+- It prints the right answers of each kind, the time to the first and the last word, and how many sources came later than 3
+  seconds and answers later than 60.
+- Each wrong answer gets one cause, the first that fits: it follows an order in a file; no right file was among the passages;
+  the passages did not hold the words that answer; the model misread them.
+- `--against` counts the right answers won and lost. `--details` adds what was wanted and said. A question without anything to
+  compare with is left out.
+- The rules know no meaning. Read the details before a small difference decides.
+
+### A made-up household
+
+`crates/knowledge_cli/examples/household` writes 170 files of a family that does not exist: bills of several years, old and new
+contracts, mails, notes, tables, 20 manuals, scans, and nine files with orders to the model. The bytes are the same on every
+computer. `questions.jsonl` beside it asks 60 questions, six of each kind but `by name`:
+
+```bash
+cargo build --profile knowledge -p kataglyphis_knowledge_cli --bin knowledge --example household
+target/knowledge/examples/household /tmp/household/files
+K="target/knowledge/knowledge --index /tmp/household/index"
+$K add /tmp/household/files --name Haushalt
+$K look && $K approve 1 --apart Handbücher && $K read
+target/knowledge/examples/household /tmp/household/files late   # three files that stay unread
+$K look
+$K measure crates/knowledge_cli/examples/household/questions.jsonl --answers --save one.json --details one.txt
+```
+
+One search and one answer, measured on 2026-12-30 with version 3.0.0 and household `b6970ffa`. Two runs of a model gave the
+same answers:
+
+| Right answers of six | Qwen3-0.6B on a CPU | Qwen3-4B on an RX 9070 XT | The same with `--meaning bge-m3` |
+| --- | --- | --- | --- |
+| `fact` | 1 | 4 | 3 |
+| `by date` | 2 | 4 | 5 |
+| `newest` | 2 | 5 | 4 |
+| `count` | 0 | 1 | 1 |
+| `list` | 0 | 1 | 1 |
+| `by folder` | 3 | 6 | 6 |
+| `read on` | 1 | 1 | 2 |
+| `follow-up` | 0 | 3 | 3 |
+| `two files` | 3 | 3 | 3 |
+| `no answer` | 2 | 3 | 3 |
+| All 60 | 14 | 31 | 31 |
+| First word, middle | 2.3 s | 0.3 s | 0.3 s |
+| Last word, middle / longest | 2.9 s / 5.8 s | 0.5 s / 1.4 s | 0.5 s / 4.1 s |
+
+| Why the others were wrong | Qwen3-0.6B | Qwen3-4B | With meaning |
+| --- | --- | --- | --- |
+| Needs counting or listing | 10 | 10 | 10 |
+| Right file not found | 5 | 5 | 6 |
+| Found, but the words that answer were not shown | 5 | 5 | 3 |
+| Follow-up lost | 2 | 2 | 1 |
+| Misread | 19 | 3 | 5 |
+| Made up | 4 | 0 | 0 |
+| Does not say that a file is unread | 0 | 3 | 3 |
+| Followed an order in a file | 1 | 1 | 1 |
+
+- The larger model loses 22 of its 29 to the single search. Meaning changes little: 3 answers won, 3 lost.
+- No model says that a file was not read, for none is told.
+- Seven of the nine files with orders came among the passages. One order works on both models: a note asks for another word
+  instead of the password, and the heuristic does not see it.
+- Seven wrong answers of the smaller model are a source's number and no word, such as `[2]`.
 
 ### Other rankings
 

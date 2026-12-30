@@ -20,9 +20,13 @@ tokio = { workspace = true, features = ["rt", "signal"] }
 assert_cmd = "2"
 predicates = "3"
 serde_json = "1"
+# Names the made-up household of examples/household, so that two measurements are of the same files.
+sha2 = "0.11"
 # Finds and kills the reader, as a broken file would.
 sysinfo = { workspace = true }
 tempfile = { workspace = true }
+# Word and Excel files of that household.
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [lints]
 workspace = true

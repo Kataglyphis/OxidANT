@@ -272,16 +272,18 @@ const MONTHS: [[&str; 2]; 12] = [
     ["dezember", "december"],
 ];
 
+/// The number of a month by its German or English name.
+pub fn month(word: &str) -> Option<u32> {
+    let word = fold(word);
+    let mut months = MONTHS.iter().zip(1..);
+    let found = months.find(|(names, _)| names.contains(&word.as_str()));
+    found.map(|(_, number)| number)
+}
+
 /// "3. Mai 2024" and "May 3, 2024".
 fn written_date(chunks: &[&str]) -> Option<Term> {
     let [first, second, year, ..] = chunks else {
         return None;
-    };
-    let month = |word: &str| {
-        let word = fold(word);
-        MONTHS
-            .iter()
-            .position(|names| names.contains(&word.as_str()))
     };
     let (day, month) = match (month(second), month(first)) {
         (Some(month), _) => (first, month),
@@ -289,7 +291,7 @@ fn written_date(chunks: &[&str]) -> Option<Term> {
         (None, None) => return None,
     };
     let year: u32 = year.parse().ok()?;
-    date(day.parse().ok()?, month as u32 + 1, year)
+    date(day.parse().ok()?, month, year)
 }
 
 /// "3.5.2024", "03/05/24" and "2024-05-03".

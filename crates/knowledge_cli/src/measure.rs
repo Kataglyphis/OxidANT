@@ -10,11 +10,12 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use clap::Args;
 use kataglyphis_knowledge::{
-    Author, Draw, FileRef, Found, Knowledge, LocalModel, Measured, Outcome, Question, QuestionKind,
-    Ranking,
+    Ask, Author, Draw, FileRef, Found, Knowledge, KnowledgeError, LocalModel, Measured, Outcome,
+    Question, QuestionKind, Ranking,
 };
 use kataglyphis_text::CancelToken;
 
+use crate::answers;
 use crate::model::ModelArgs;
 
 #[derive(Args)]
@@ -42,6 +43,9 @@ pub struct MeasureArgs {
     /// Asks the model after each miss whether another passage answers the question.
     #[arg(long)]
     judge: bool,
+    /// Has the model answer every question and compares what it says with the file, without a second model.
+    #[arg(long, conflicts_with_all = ["judge", "ranking"])]
+    answers: bool,
     #[command(flatten)]
     model: ModelArgs,
 }
@@ -86,13 +90,17 @@ fn write_questions(
 /// What was measured, for the first line and for the earlier result.
 fn setting(measured: &Measured) -> String {
     let ranking = &measured.ranking;
-    match &measured.meaning {
+    let mut text = match &measured.meaning {
         None => format!("words only, ranking {ranking}"),
         Some(model) => format!(
             "words and {model} with {} of {} passages understood, ranking {ranking}",
             measured.understood, measured.passages
         ),
+    };
+    if let Some(model) = &measured.answered_by {
+        let _ = write!(text, ", answers by {model}");
     }
+    text
 }
 
 /// One line of numbers about questions of one kind, or about all that have a right file.
@@ -142,6 +150,7 @@ fn summary(measured: &Measured) -> String {
         .iter()
         .filter(|o| o.found() == Some(false) && o.by_name);
     let _ = writeln!(text, "missed, but listed by name: {}", by_name.count());
+    text += &answers::summary(measured);
     if measured.without_file > 0 {
         let _ = writeln!(
             text,
@@ -170,6 +179,7 @@ fn comparison(now: &Measured, earlier: &Measured) -> String {
             now.against(earlier, |outcome| outcome.answer_shown),
         ),
         ("nothing shown", now.against(earlier, Outcome::silent)),
+        ("right answer", now.against(earlier, Outcome::right)),
     ] {
         if compared.won + compared.lost + compared.unchanged > 0 {
             let _ = writeln!(
@@ -219,21 +229,30 @@ fn detail(
     });
     let mut text = String::new();
     if let Some(earlier) = earlier {
-        text += match outcome.found().cmp(&earlier.found()) {
+        let order = match (outcome.right(), earlier.right()) {
+            (Some(now), Some(before)) => now.cmp(&before),
+            _ => outcome.found().cmp(&earlier.found()),
+        };
+        text += match order {
             Ordering::Greater => "won: ",
             Ordering::Less => "lost: ",
             Ordering::Equal => "",
         };
+    }
+    if let Some(reply) = &outcome.reply {
+        let _ = write!(text, "{}; ", answers::verdict(reply));
     }
     text += &place(outcome);
     if outcome.answer_shown == Some(false) {
         text += ", the answer not in the excerpt";
     }
     if let Some(earlier) = earlier {
-        let _ = write!(text, " (before: {})", place(earlier));
+        let reply = earlier.reply.as_ref().map(answers::verdict);
+        let reply = reply.map_or(String::new(), |reply| reply + "; ");
+        let _ = write!(text, " (before: {reply}{})", place(earlier));
     }
     let _ = writeln!(text, "  {}", question.question);
-    for right in &question.files {
+    for right in question.files.iter().chain(&question.and_files) {
         let _ = writeln!(text, "    right  {right}");
     }
     let name = |file: &FileRef| format!("{}: {}", file.source, file.path);
@@ -263,8 +282,8 @@ fn left_out(questions: &[Question], measured: &Measured) -> String {
     text
 }
 
-pub fn measure(knowledge: &Knowledge, args: MeasureArgs) -> Result<()> {
-    knowledge.check_outside(&args.questions)?;
+/// Refuses a file that exists already, that would lie in a source, or whose folder is missing.
+fn check_new_files(knowledge: &Knowledge, args: &MeasureArgs) -> Result<()> {
     let new = args.write.map(|_| &args.questions);
     for path in [new, args.save.as_ref(), args.details.as_ref()]
         .into_iter()
@@ -280,12 +299,77 @@ pub fn measure(knowledge: &Knowledge, args: MeasureArgs) -> Result<()> {
             bail!("there is no folder {}: make it first", folder.display());
         }
     }
+    Ok(())
+}
+
+/// What a model that judges the misses says about them.
+#[derive(Default)]
+struct Judged {
+    missed: usize,
+    answered: usize,
+    failed: Option<KnowledgeError>,
+}
+
+/// Asks the search alone, and `judge` about each miss.
+fn measure_search(
+    knowledge: &Knowledge,
+    questions: &[Question],
+    ranking: &Ranking,
+    mut judge: Option<LocalModel<'_>>,
+    on_outcome: &mut dyn FnMut(&Question, &Outcome, &Found),
+) -> Result<(Measured, Option<Judged>), KnowledgeError> {
+    let mut judged = judge.is_some().then(Judged::default);
+    let measured = knowledge.measure(questions, ranking, &mut |question, outcome, found| {
+        on_outcome(question, outcome, found);
+        let (Some(model), Some(judged), Some(false)) = (&mut judge, &mut judged, outcome.found())
+        else {
+            return;
+        };
+        judged.missed += 1;
+        match knowledge.is_answered(model, &question.question, found, &CancelToken::default()) {
+            Ok(is_answered) => judged.answered += usize::from(is_answered),
+            Err(e) => (judge, judged.failed) = (None, Some(e)),
+        }
+    })?;
+    Ok((measured, judged))
+}
+
+/// Has `model` answer; its answers go into the details only.
+fn measure_answers(
+    knowledge: &Knowledge,
+    questions: &[Question],
+    mut model: LocalModel<'_>,
+    name: Option<String>,
+    on_outcome: &mut dyn FnMut(&Question, &Outcome, &Found, &str),
+) -> Result<Measured, KnowledgeError> {
+    let name = name.or_else(|| model.name().map(Into::into));
+    let mut count = 0;
+    let measured = knowledge.measure_answers(
+        questions,
+        &mut model,
+        &Ask::default(),
+        &mut |question, outcome, found, answer| {
+            on_outcome(question, outcome, found, answer);
+            count += 1;
+            eprintln!("{count} of {} questions answered", questions.len());
+        },
+    )?;
+    Ok(Measured {
+        answered_by: name,
+        ..measured
+    })
+}
+
+pub fn measure(knowledge: &Knowledge, args: MeasureArgs) -> Result<()> {
+    knowledge.check_outside(&args.questions)?;
+    check_new_files(knowledge, &args)?;
     let earlier = match &args.against {
         Some(path) => Some(Measured::read(&read(path)?)?),
         None => None,
     };
+    let model_name = args.model.dir_name();
     let mut in_process = args.model.load()?;
-    let mut model = match args.write.is_some() || args.judge {
+    let mut model = match args.write.is_some() || args.judge || args.answers {
         true => Some(args.model.local(&mut in_process)?),
         false => None,
     };
@@ -297,28 +381,39 @@ pub fn measure(knowledge: &Knowledge, args: MeasureArgs) -> Result<()> {
         write_questions(knowledge, model, draw, &args.questions)?;
     }
     let questions = Question::read_all(&read(&args.questions)?)?;
-    let mut judge = model.filter(|_| args.judge);
-    let (mut missed, mut answered, mut failed) = (0, 0, None);
     let mut details = String::new();
-    let measured = knowledge.measure(
-        &questions,
-        &args.ranking,
-        &mut |question, outcome, found| {
-            details += &detail(question, outcome, found, earlier.as_ref());
-            let (Some(model), Some(false)) = (&mut judge, outcome.found()) else {
-                return;
-            };
-            missed += 1;
-            match knowledge.is_answered(model, &question.question, found, &CancelToken::default()) {
-                Ok(is_answered) => answered += usize::from(is_answered),
-                Err(e) => (judge, failed) = (None, Some(e)),
-            }
-        },
-    )?;
+    let (measured, judged) = match model {
+        Some(model) if args.answers => {
+            let measured = measure_answers(
+                knowledge,
+                &questions,
+                model,
+                model_name,
+                &mut |question, outcome, found, answer| {
+                    details += &detail(question, outcome, found, earlier.as_ref());
+                    if let Some(reply) = &outcome.reply {
+                        details += &answers::detail(question, reply, answer);
+                    }
+                },
+            )?;
+            (measured, None)
+        }
+        model => measure_search(
+            knowledge,
+            &questions,
+            &args.ranking,
+            model.filter(|_| args.judge),
+            &mut |question, outcome, found| {
+                details += &detail(question, outcome, found, earlier.as_ref());
+            },
+        )?,
+    };
     print!("{}", summary(&measured));
-    if judge.is_some() {
+    let judged = judged.unwrap_or_default();
+    if args.judge && judged.failed.is_none() {
         println!(
-            "missed, but another passage answers, as the model judges it: {answered} of {missed}"
+            "missed, but another passage answers, as the model judges it: {} of {}",
+            judged.answered, judged.missed
         );
     }
     if let Some(earlier) = &earlier {
@@ -330,7 +425,7 @@ pub fn measure(knowledge: &Knowledge, args: MeasureArgs) -> Result<()> {
     if let Some(path) = &args.details {
         write_new(path, &(details + &left_out(&questions, &measured)))?;
     }
-    match failed {
+    match judged.failed {
         Some(e) => Err(e).context("measured, but the model that judges the misses failed"),
         None => Ok(()),
     }

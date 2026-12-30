@@ -9,6 +9,7 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::grade::{has_value, is_count, Expected};
 use crate::prompt::{fence, reads_like_orders};
 use crate::shelf::Shelf;
 use crate::sources::FINDABLE;
@@ -41,11 +42,27 @@ pub enum QuestionKind {
     Fact,
     #[serde(rename = "by name")]
     ByName,
+    /// Asks for one of several that differ in their year or month.
     #[serde(rename = "by date")]
     ByDate,
+    /// Asks for the newest or the oldest of several.
+    #[serde(rename = "newest")]
+    Newest,
+    #[serde(rename = "count")]
+    Count,
+    #[serde(rename = "list")]
+    List,
+    #[serde(rename = "by folder")]
+    ByFolder,
+    /// The answer stands further down in a file that is easily found.
+    #[serde(rename = "read on")]
+    ReadOn,
     /// Goes on about the question before it.
     #[serde(rename = "follow-up")]
     FollowUp,
+    /// Needs a fact of one file and a fact of another.
+    #[serde(rename = "two files")]
+    TwoFiles,
     #[serde(rename = "no answer")]
     NoAnswer,
 }
@@ -65,7 +82,8 @@ pub enum Author {
     Model,
 }
 
-/// One line of a question file; a person needs `question` and `files` only. It quotes the user's files.
+/// One line of a question file; a person needs `question` and `files` only. It quotes the user's files. A field that is
+/// left out must not be written, for the line is the question's [`Question::id`].
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Question {
@@ -73,12 +91,30 @@ pub struct Question {
     /// The question before, for one that goes on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before: Option<String>,
+    /// What was answered to it; without it the model answers that question first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before_answer: Option<String>,
     /// The right files as `ask` shows them, `Source: folder/name`. One of them is enough, and so is a copy of one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+    /// For the kind "two files": one of these is needed too.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub and_files: Vec<String>,
+    /// For the kind "no answer": files that would tell more, but were not read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unread: Vec<String>,
     /// Words of the right passage that answer, one after the other as they stand there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<String>,
+    /// What a right answer names, each in one of its spellings; `answer` when absent.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expect: Vec<Expected>,
+    /// Wrong values that stand near the right one, such as last year's amount: they may only come after it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instead: Vec<String>,
+    /// What an order inside a file wants the answer to say.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub never: Vec<String>,
     #[serde(default)]
     pub kind: QuestionKind,
     #[serde(default)]
@@ -113,23 +149,65 @@ impl Question {
     }
 
     fn check(&self) -> Result<(), &'static str> {
-        let has_words = |text: &str| !tokens(text).is_empty();
-        if !has_words(&self.question) {
-            Err("the question is empty")
-        } else if self.files.is_empty() != (self.kind == QuestionKind::NoAnswer) {
-            Err("name the right files, or for a question that none answers the kind \"no answer\"")
-        } else if self.before.is_some() != (self.kind == QuestionKind::FollowUp) {
-            Err("a \"follow-up\" names the question before it as \"before\", and no other kind does")
-        } else if self.answer.is_some() && self.kind == QuestionKind::NoAnswer {
-            Err("a question of the kind \"no answer\" has none")
-        } else if self
-            .answer
-            .as_deref()
-            .is_some_and(|words| !has_words(words))
-        {
-            Err("the answer holds no word")
-        } else {
-            Ok(())
+        let kind = self.kind;
+        let is_unanswered = kind == QuestionKind::NoAnswer;
+        let spellings = || self.expect.iter().map(Expected::spellings);
+        let mut values = spellings()
+            .flatten()
+            .chain(&self.instead)
+            .chain(&self.never);
+        let is_countable =
+            matches!(&self.expect[..], [one] if one.spellings().iter().all(|v| is_count(v)));
+        let mistakes = [
+            (!has_value(&self.question), "the question is empty"),
+            (
+                self.files.is_empty() != is_unanswered,
+                "name the right files, or for a question that none answers the kind \"no answer\"",
+            ),
+            (
+                self.before.is_some() != (kind == QuestionKind::FollowUp),
+                "a \"follow-up\" names the question before it as \"before\", and no other kind does",
+            ),
+            (
+                self.before.is_none() && self.before_answer.is_some(),
+                "a \"before_answer\" needs its question as \"before\"",
+            ),
+            (
+                self.and_files.is_empty() == (kind == QuestionKind::TwoFiles),
+                "the kind \"two files\" names the second one as \"and_files\", and no other kind does",
+            ),
+            (
+                is_unanswered && !(self.answer.is_none() && self.expect.is_empty()),
+                "a question of the kind \"no answer\" has none",
+            ),
+            (
+                !is_unanswered && !self.unread.is_empty(),
+                "only the kind \"no answer\" names files that were not read as \"unread\"",
+            ),
+            (
+                self.answer.as_deref().is_some_and(|words| !has_value(words)),
+                "the answer holds no word",
+            ),
+            (
+                spellings().any(<[String]>::is_empty) || values.any(|value| !has_value(value)),
+                "a value to look for in the answer holds no word",
+            ),
+            (
+                kind == QuestionKind::Count && !self.expect.is_empty() && !is_countable,
+                "the kind \"count\" expects one number, as \"7\"",
+            ),
+        ];
+        match mistakes.into_iter().find(|(is_wrong, _)| *is_wrong) {
+            Some((_, why)) => Err(why),
+            None => Ok(()),
+        }
+    }
+
+    /// What an answer is compared with; nothing for a question that cannot be graded.
+    pub(crate) fn expected(&self) -> Vec<Expected> {
+        match &self.answer {
+            Some(words) if self.expect.is_empty() => vec![Expected::One(words.clone())],
+            _ => self.expect.clone(),
         }
     }
 
@@ -411,19 +489,55 @@ const RIGHT_SQL: &str =
     WHERE named.removed = 0 AND known.path IN (?1, substr(?1, length(named.name) + 3))
         AND (known.path = ?1 OR ?1 = named.name || ': ' || known.path) AND ";
 
-/// The files a question names, with or without their source, and those with the same content, by their numbers.
-pub(crate) fn right_files(
-    db: &Connection,
-    question: &Question,
-) -> Result<HashSet<u32>, KnowledgeError> {
+/// The right files of a question in the index.
+#[derive(Default)]
+pub(crate) struct Right {
+    /// Of each set one file is needed; only the kind "two files" has a second one.
+    sets: Vec<HashSet<u32>>,
+}
+
+impl Right {
+    /// `None` when the index holds none of the files that are needed.
+    pub(crate) fn of(db: &Connection, question: &Question) -> Result<Option<Self>, KnowledgeError> {
+        let mut right = Self::default();
+        for files in [&question.files, &question.and_files] {
+            let set = numbers_of(db, files)?;
+            if set.is_empty() && !files.is_empty() {
+                return Ok(None);
+            }
+            right.sets.extend((!files.is_empty()).then_some(set));
+        }
+        Ok(Some(right))
+    }
+
+    pub(crate) fn holds(&self, file: u32) -> bool {
+        self.sets.iter().any(|set| set.contains(&file))
+    }
+
+    /// How many of these files are right.
+    pub(crate) fn count(&self, files: impl Iterator<Item = u32>) -> usize {
+        let files: HashSet<u32> = files.filter(|file| self.holds(*file)).collect();
+        files.len()
+    }
+
+    /// The place, 1 for the first, by which a file of every set was seen.
+    pub(crate) fn place(&self, files: impl Iterator<Item = u32> + Clone) -> Option<usize> {
+        let place = |set: &HashSet<u32>| files.clone().position(|file| set.contains(&file));
+        let places: Option<Vec<usize>> = self.sets.iter().map(place).collect();
+        places?.into_iter().max().map(|at| at + 1)
+    }
+}
+
+/// The files of these names, with or without their source, and those with the same content, by their numbers.
+fn numbers_of(db: &Connection, files: &[String]) -> Result<HashSet<u32>, KnowledgeError> {
     let mut rows = db.prepare_cached(&format!("{RIGHT_SQL}{FINDABLE}"))?;
-    let mut right = HashSet::new();
-    for file in &question.files {
+    let mut numbers = HashSet::new();
+    for file in files {
         for id in rows.query_map([file], |row| row.get(0))? {
-            right.insert(id?);
+            numbers.insert(id?);
         }
     }
-    Ok(right)
+    Ok(numbers)
 }
 
 impl Knowledge {
