@@ -25,7 +25,7 @@ if ($env:FAIL_ON -eq $env:WGPU_BACKEND) { throw '1 staged test(s) failed' }
     Set-Content -LiteralPath (Join-Path $hub 'host\Install-LavapipeHost.ps1') -Value "return @{ Icd = 'icd'; LoaderDir = 'lavapipe-loader'; VulkanInfo = '' }"
     return $root
   }
-  function Invoke-Fixture([string]$Root) { & (Join-Path $Root 'scripts\windows\Invoke-HostTests.ps1') -ContainerRoot '' 6> $null }
+  function Invoke-Fixture([string]$Root, [hashtable]$With = @{}) { & (Join-Path $Root 'scripts\windows\Invoke-HostTests.ps1') -ContainerRoot '' @With 6> $null }
   function Get-Call([string]$Root, [string]$Backend) {
     $file = Join-Path $Root "target\host-tests\call-$Backend.json"
     if (Test-Path -LiteralPath $file) { Get-Content -Raw -LiteralPath $file | ConvertFrom-Json }
@@ -70,6 +70,26 @@ Describe 'The renderer tests of the Windows x64 host' {
   It 'stops for a listed program that was not built, before any test runs' {
     $root = New-HostTestFixture -Program (@($script:onWarp | Select-Object -Skip 1) + 'glass_shadows')
     { Invoke-Fixture $root } | Should -Throw "*not built: $($script:onWarp[0]).*"
+    Get-Call $root 'dx12' | Should -BeNullOrEmpty
+  }
+
+  It 'gives every program to exactly one of <Parts> parts, on the same driver and with the same arguments' -TestCases @(@{ Parts = 2 }, @{ Parts = 3 }, @{ Parts = 5 }) {
+    param($Parts)
+    $root = New-HostTestFixture -Program ($script:onWarp + 'glass_shadows', 'traced_modes', 'temporal', 'deferred')
+    $run = { param($Backend) @((Get-Call $root $Backend).entries | ForEach-Object { "$($_.exe) $($_.args -join ' ')" }) }
+    Invoke-Fixture $root
+    $whole = @{ dx12 = & $run 'dx12'; vulkan = & $run 'vulkan' }
+    $split = @{ dx12 = @(); vulkan = @() }
+    foreach ($part in 0..($Parts - 1)) {
+      Invoke-Fixture $root @{ Part = $part; Parts = $Parts }
+      foreach ($backend in 'dx12', 'vulkan') { $split[$backend] += & $run $backend }
+    }
+    foreach ($backend in 'dx12', 'vulkan') { ($split[$backend] | Sort-Object) -join "`n" | Should -Be (($whole[$backend] | Sort-Object) -join "`n") }
+  }
+
+  It 'refuses a part that does not exist, before any test runs' {
+    $root = New-HostTestFixture -Program ($script:onWarp + 'glass_shadows')
+    { Invoke-Fixture $root @{ Part = 3; Parts = 3 } } | Should -Throw 'Part 3 of 3 does not exist*'
     Get-Call $root 'dx12' | Should -BeNullOrEmpty
   }
 
