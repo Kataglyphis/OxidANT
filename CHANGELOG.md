@@ -35,7 +35,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   needs about six times the computing time ([how](https://github.com/Kataglyphis/OxidANT/blob/v3.0.0/docs/running.md#the-larger-detector)).
 - **Speech to text** with Whisper base on the CPU, for apps that use the bridge.
 - **Packages.** Windows has a setup program beside the MSI and the MSIX. Every package lists the libraries inside it with
-  their licences. A package for a graphics card is published only after it ran on a real one.
+  their licences. The packages for AMD cards ran on a real card before this release. Those for NVIDIA did not: they passed
+  the check on a clean computer without a card.
 
 ### What breaks
 
