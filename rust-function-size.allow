@@ -1,4 +1,4 @@
 # Rust functions over 80 lines in the gated crates, frozen at today's size (the hub's count, comments included).
 # path | function | lines | why it is not split yet
 crates/burn_demos/src/main.rs | main | 83 | the demo subcommand dispatch, one arm per demo forwarding its flags, nothing else left to move out; a row only: clippy counts it under 80 without its blank lines
-src/frb_generated.rs | pde_ffi_dispatcher_primary_impl | 93 | flutter_rust_bridge writes it, one line for every function of src/api that is not synchronous; nobody can split it
+src/frb_generated.rs | pde_ffi_dispatcher_primary_impl | 92 | flutter_rust_bridge writes it, one line for every function of src/api that is not synchronous; nobody can split it
