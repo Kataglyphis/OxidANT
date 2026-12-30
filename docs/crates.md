@@ -182,6 +182,8 @@ model goes into ModelANT first, and only the lock changes here: the Rust crate c
 `scripts/windows/Get-ModelLockFile.ps1` and `scripts/windows/check_gpu_detector_parity.py` go through
 [the hub's readers](../third_party/ANTfrastructure/docs/data-repositories.md#names-from-the-lock).
 The larger detector has its own `crates/inference/models/detector-m.lock`, because every row of `models.lock` is packaged.
+Whisper base has `resources/models/speech.lock`, from OpenAI's own repository: an app fetches it on request
+([README](../crates/speech/README.md#model-files)).
 `test-models-lock.sh` fails a second tracked file that names the model outside tests and docs.
 
 **Scenes are data too.** `resources/scenes/scenes.lock` pins AssetANT's two Colosseum archives,

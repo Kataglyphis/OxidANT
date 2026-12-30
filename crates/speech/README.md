@@ -2,7 +2,7 @@
 
 CPU speech to text: Whisper base on [candle](https://github.com/huggingface/candle), in pure Rust.
 It reads a 16-bit PCM mono WAV file (any sample rate, resampled to 16 kHz), transcribes it on the CPU
-and prints the text. Nothing is downloaded at run time, and no GPU is used.
+and prints the text. The crate downloads nothing, and no GPU is used.
 
 ## Model files
 
@@ -22,7 +22,10 @@ blob IDs, which `git hash-object` computes. The `sha256sum` line prints the SHA-
 Licence: Whisper's code is MIT (`openai/whisper` on GitHub). The `openai/whisper-base` model card
 declares Apache-2.0, so the weights are used under that declaration. The weights are never committed.
 
-Download and check:
+OmniAccelerANT downloads the three files when a person asks for it: `speech_model_download` in
+[`src/api/speech.rs`](../../src/api/speech.rs) reads
+[`resources/models/speech.lock`](../../resources/models/speech.lock), checks each SHA-256 and puts the files where this
+crate looks. By hand:
 
 ```bash
 dir="${XDG_CACHE_HOME:-$HOME/.cache}/kataglyphis/whisper/base"

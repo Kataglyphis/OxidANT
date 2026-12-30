@@ -34,7 +34,7 @@ docs/ci.md | bold-per-k | 7.5
 docs/crates.md | avg-sentence | 15.8
 docs/crates.md | long-share | 4.2
 docs/crates.md | ids-per-k | 0.0
-docs/crates.md | bold-per-k | 5.4
+docs/crates.md | bold-per-k | 5.3
 docs/getting-started.md | avg-sentence | 13.0
 docs/getting-started.md | long-share | 0.0
 docs/getting-started.md | ids-per-k | 0.0
@@ -63,8 +63,8 @@ docs/testing.md | avg-sentence | 21.0
 docs/testing.md | long-share | 16.7
 docs/testing.md | ids-per-k | 0.3
 docs/testing.md | bold-per-k | 2.2
-docs/text.md | avg-sentence | 17.1
-docs/text.md | long-share | 10.5
+docs/text.md | avg-sentence | 17.0
+docs/text.md | long-share | 10.4
 docs/text.md | ids-per-k | 0.3
 docs/text.md | bold-per-k | 1.8
 docs/updates.md | avg-sentence | 14.3

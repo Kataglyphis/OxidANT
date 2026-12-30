@@ -197,19 +197,58 @@ pub fn ensure(
     }
     fs::create_dir_all(root).map_err(storage(root))?;
     let part = root.join(format!(".{}.part", model.file));
-    let result = fetch(&model.url, &part, cancel, progress).and_then(|actual| {
-        if actual == model.sha256 {
-            unpack(&part, model, name, root)
-        } else {
-            Err(DownloadError::HashMismatch {
-                url: model.url.clone(),
-                expected: model.sha256.clone(),
-                actual,
-            })
-        }
-    });
+    let result = fetch(&model.url, &part, cancel, progress)
+        .and_then(|actual| checked(model, actual))
+        .and_then(|()| unpack(&part, model, name, root));
     let _ = fs::remove_file(&part);
     result
+}
+
+/// Whether each of `files` stands in `dir`, where [`ensure_files`] gives a file its name only after the check.
+pub fn files_here(files: &[LockedModel], dir: &Path) -> bool {
+    files.iter().all(|model| dir.join(&model.file).is_file())
+}
+
+/// Plain files, as a lock names them, in `dir`: what is missing is fetched and checked; `progress` counts over all of them.
+pub fn ensure_files(
+    files: &[LockedModel],
+    dir: &Path,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(u64),
+) -> Result<(), DownloadError> {
+    fs::create_dir_all(dir).map_err(storage(dir))?;
+    let mut before = 0;
+    for model in files {
+        let target = dir.join(&model.file);
+        if target.is_file() {
+            continue;
+        }
+        let part = dir.join(format!(".{}.part", model.file));
+        let mut done = 0;
+        let result = fetch(&model.url, &part, cancel, &mut |bytes, _| {
+            done = bytes;
+            progress(before + bytes);
+        })
+        .and_then(|actual| checked(model, actual))
+        .and_then(|()| fs::rename(&part, &target).map_err(storage(&target)));
+        if result.is_err() {
+            let _ = fs::remove_file(&part);
+        }
+        result?;
+        before += done;
+    }
+    Ok(())
+}
+
+fn checked(model: &LockedModel, actual: String) -> Result<(), DownloadError> {
+    if actual == model.sha256 {
+        return Ok(());
+    }
+    Err(DownloadError::HashMismatch {
+        url: model.url.clone(),
+        expected: model.sha256.clone(),
+        actual,
+    })
 }
 
 fn storage(path: &Path) -> impl Fn(io::Error) -> DownloadError + '_ {

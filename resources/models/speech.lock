@@ -1,0 +1,6 @@
+# Whisper base for speech to text (crates/speech), never bundled: OmniAccelerANT fetches it when a person asks for it.
+# From OpenAI's own repository at one fixed revision; Apache-2.0 by its model card.
+# sha256                                                          file               url
+a153c53883a6799b6f056b4a8d1a515c9926d03994682ba88a7616618d7da0c1  config.json        https://huggingface.co/openai/whisper-base/resolve/e37978b90ca9030d5170a5c07aadb050351a65bb/config.json
+27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566  tokenizer.json     https://huggingface.co/openai/whisper-base/resolve/e37978b90ca9030d5170a5c07aadb050351a65bb/tokenizer.json
+07cadb9f25677c8d50df603e66a98fbd842cce45047139baeb16e6219a1e807b  model.safetensors  https://huggingface.co/openai/whisper-base/resolve/e37978b90ca9030d5170a5c07aadb050351a65bb/model.safetensors

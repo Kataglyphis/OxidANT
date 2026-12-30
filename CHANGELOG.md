@@ -13,6 +13,13 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-30, the speech model for the app)
+
+- `src/api/speech.rs` downloads Whisper base on request: `speech_model_installed`, `speech_model_bytes`,
+  `speech_model_download` and `speech_model_cancel`. A person had to fetch the three files by hand.
+- `resources/models/speech.lock` names them at one revision of `openai/whisper-base`. `download::ensure_files` fetches and
+  checks plain files as `ensure` does an archive.
+
 ### Changed
 
 - Three checks run sooner, so a fault no longer waits for a release candidate. Every pull request runs the PowerShell suites

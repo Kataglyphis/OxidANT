@@ -18,7 +18,7 @@ the workspace and the root package `oxidant`, a `cdylib`/`staticlib`/`rlib` libr
 | `tests/` | The CLI's integration tests |
 | `shaders/` | The Slang sources and their checked-in WGSL ([docs/shaders.md](docs/shaders.md)) |
 | `abi/` | `texture.json`, which generates `include/kataglyphis_texture_abi.h` and `src/texture_abi.rs` |
-| `resources/models/` | `models.lock` and `llm.lock`: the models by URL and SHA-256, never the files |
+| `resources/models/` | `models.lock`, `llm.lock` and `speech.lock`: the models by URL and SHA-256, never the files |
 | `crates/inference/models/` | `detector-m.lock`: the larger detector, fetched on request and never packaged |
 | `crates/inference/tests/frames/` | `frames.lock`: the labelled photos the detector is measured on, never the files |
 | `scripts/linux/`, `scripts/windows/` | Thin wrappers over hub drivers, plus this repo's checks |
