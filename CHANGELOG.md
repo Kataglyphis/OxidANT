@@ -17,7 +17,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - The files whose name fits are a third list beside words and meaning; before, they took turns with the passages. More
   questions find the right file among the five ([figures](docs/knowledge.md#why-the-names-are-a-third-list)).
-- `knowledge measure --ranking` keeps the weights and the damping. The orders that lost are gone.
+- `knowledge measure --ranking` keeps the weights and the damping, and a saved result names them all. The orders that lost are
+  gone.
 
 ### Changed (2026-12-30, your own files for the app)
 

@@ -11,7 +11,7 @@ use crate::meaning_tests::Model;
 use crate::tests::Lab;
 use crate::{
     Author, Comparison, Control, Draw, KnowledgeError, LocalModel, Measured, NewSource, Outcome,
-    Question, QuestionKind, Ranking, Written,
+    Question, QuestionKind, Written,
 };
 
 /// The prompts a server saw, in their order.
@@ -727,7 +727,7 @@ fn a_saved_measurement_quotes_nothing_and_can_be_read_again() {
     for word in ["Zimtlaterne", "Quarzvogel", "Musterstadt", "Haus"] {
         assert!(!text.contains(word), "{word} in {text}");
     }
-    assert!(text.contains("names=0,damping=60"));
+    assert!(text.contains("words=1,meaning=1,names=0,damping=60"));
     assert_eq!(measured.version, env!("CARGO_PKG_VERSION"));
     assert_eq!(Measured::read(&text), Ok(measured));
     assert!(Measured::read("[]").is_err());
@@ -741,7 +741,6 @@ fn a_saved_measurement_quotes_nothing_and_can_be_read_again() {
         changed.id(),
         "a changed line is another question"
     );
-    assert_eq!(Ranking::default().to_string(), "default");
 }
 
 #[test]

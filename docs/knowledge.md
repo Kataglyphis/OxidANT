@@ -136,8 +136,8 @@ The model gets files that were read, one of each folder before the second of any
 | `words`, `meaning`, `names` | `1`, the weight of the list; `off` leaves it out |
 | `damping` | `10`, any number above 0: the place n of a list, counted from 0, is worth its weight / (10 + n) |
 
-`meaning=off` is the search by words and names, `words=off,names=off` the search by meaning alone. A result saved before
-2026-12-30 says `default` for the older order, in which names and passages took turns.
+`meaning=off` is the search by words and names, `words=off,names=off` the search by meaning alone. A saved result names every
+setting. One that says `default` is older: there names and passages took turns.
 
 ### First figures
 

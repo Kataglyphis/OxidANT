@@ -180,7 +180,7 @@ fn a_model_writes_the_questions_and_the_program_prints_numbers_only() {
         without_times(&said),
         [
             "1 questions written, 0 of them by name; 0 files declined, 0 without a passage",
-            "words only, ranking default",
+            "words only, ranking words=1,meaning=1,names=1,damping=10",
             "fact: 1 questions, right file first 1, among the five 1, among fifty 1, answer in its excerpt 1 of 1",
             "missed, but listed by name: 0",
         ]
@@ -220,7 +220,7 @@ fn two_rankings_are_compared_question_by_question() {
     assert_eq!(
         without_times(&said),
         [
-            "words only, ranking default",
+            "words only, ranking words=1,meaning=1,names=1,damping=10",
             "fact: 1 questions, right file first 1, among the five 1, among fifty 1, answer in its excerpt 0 of 0",
             "by name: 1 questions, right file first 1, among the five 1, among fifty 1, answer in its excerpt 0 of 0",
             "no answer: 1 questions, nothing shown for 1",
@@ -243,13 +243,16 @@ fn two_rankings_are_compared_question_by_question() {
         &[&names_off[..], &["--details", "einzeln.txt"]].concat(),
     );
     let lines = without_times(&said);
-    assert_eq!(lines[0], "words only, ranking names=0");
+    assert_eq!(
+        lines[0],
+        "words only, ranking words=1,meaning=1,names=0,damping=10"
+    );
     assert_eq!(
         lines[7..],
         [
             "missed, but listed by name: 1",
             "left out, for the index holds none of their files: 1",
-            "against words only, ranking default",
+            "against words only, ranking words=1,meaning=1,names=1,damping=10",
             "among the five: won 0, lost 1, unchanged 1, p = 1.000",
             "earlier place: won 0, lost 1, unchanged 1, p = 1.000",
             "nothing shown: won 0, lost 0, unchanged 1, p = 1.000",

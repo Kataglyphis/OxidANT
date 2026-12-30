@@ -7,7 +7,7 @@ use std::str::FromStr;
 
 use crate::query::Hit;
 
-/// The settings of a ranking. As text it names what differs from the default, as in `names=off,damping=60`.
+/// The settings of a ranking. As text it names every one: a saved measurement must still say what it was when the default moves.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ranking {
     /// The weight of the passages with the question's words; 0 leaves them out.
@@ -63,19 +63,16 @@ impl FromStr for Ranking {
 
 impl fmt::Display for Ranking {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let default = Self::default();
-        let settings = [
-            ("words", self.words, default.words),
-            ("meaning", self.meaning, default.meaning),
-            ("names", self.names, default.names),
-            ("damping", self.damping, default.damping),
-        ];
-        let others = settings.iter().filter(|(_, own, usual)| own != usual);
-        let others: Vec<String> = others.map(|(key, own, _)| format!("{key}={own}")).collect();
-        match others.is_empty() {
-            true => f.write_str("default"),
-            false => f.write_str(&others.join(",")),
-        }
+        let Self {
+            words,
+            meaning,
+            names,
+            damping,
+        } = self;
+        write!(
+            f,
+            "words={words},meaning={meaning},names={names},damping={damping}"
+        )
     }
 }
 
@@ -134,20 +131,21 @@ mod tests {
 
     #[test]
     fn a_ranking_reads_its_own_text() {
-        for text in [
-            "default",
-            "names=0",
-            "names=0.5",
-            "words=0",
-            "meaning=0,damping=60",
-            "words=2,meaning=0.5,names=0.25,damping=3",
+        for (text, whole) in [
+            ("default", "words=1,meaning=1,names=1,damping=10"),
+            (
+                "names=off,damping=60",
+                "words=1,meaning=1,names=0,damping=60",
+            ),
+            (
+                "damping=3,words=2,names=0.25,meaning=0.5",
+                "words=2,meaning=0.5,names=0.25,damping=3",
+            ),
         ] {
             let ranking: Ranking = text.parse().unwrap();
-            assert_eq!(ranking.to_string(), text);
+            assert_eq!(ranking.to_string(), whole);
+            assert_eq!(whole.parse(), Ok(ranking));
         }
-        let same = |a: &str, b: &str| assert_eq!(a.parse::<Ranking>(), b.parse());
-        same("names=off", "names=0");
-        same("words=1,meaning=1,names=1,damping=10", "default");
         for wrong in [
             "",
             "names",
