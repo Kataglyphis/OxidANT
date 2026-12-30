@@ -82,8 +82,9 @@ hub() { antfrastructure_path "linux/scripts/06-packaging/$1"; }
 
 # list_native_libraries BUNDLE LIB_DIR...: the hub's reader writes licenses/THIRD-PARTY-NOTICES.txt; it fails on a library without a row, a Debian package or a source address.
 list_native_libraries() {
-    local bundle="$1" dir own="${KATAGLYPHIS_IMAGE_VERSIONS:-/opt/scripts/core/versions.env}"
-    local -a search=() versions=(--versions-env "$(antfrastructure_path linux/scripts/01-core/versions.env)")
+    local bundle="$1" dir recipe own="${KATAGLYPHIS_IMAGE_VERSIONS:-/opt/scripts/core/versions.env}"
+    recipe="$(antfrastructure_path linux/scripts/01-core/versions.env)" || return 1
+    local -a search=() versions=(--versions-env "${recipe}")
     shift
     for dir in "$@"; do search+=(--search "${dir}"); done
     # The libraries come from the image, and the pinned recipe may already be ahead of it, so the image's own versions win.

@@ -74,8 +74,8 @@
  {
   "id": "consumer.oxidant-native-list-dpkg",
   "target": "scripts/linux/package-linux.sh",
-  "find": "        --dpkg dpkg \"${search[@]}\"\n",
-  "replace": "        \"${search[@]}\"\n",
+  "find": " --dpkg dpkg \"${search[@]}\"\n",
+  "replace": " \"${search[@]}\"\n",
   "test": "bash scripts/linux/tests/test-native-notices.sh",
   "why": "Ubuntu's libraries take their license and source from their Debian package."
  },
