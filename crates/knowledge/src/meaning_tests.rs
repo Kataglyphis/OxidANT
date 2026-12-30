@@ -233,8 +233,7 @@ fn what_is_about_something_else_is_no_hit() {
 #[test]
 fn a_page_both_lists_know_comes_first() {
     let model = Model::start();
-    // Equally near files stand in the order they were read in, which the clock decides. So neither list has "both" first
-    // for certain, and only their sum does.
+    // Equally near pages stand in the order of reading, which the clock decides: only the sum may put "both" first.
     let files = [
         ("words.txt", "Allianz, Allianz und Allianz."),
         ("meaning.txt", "Unser Auto."),
