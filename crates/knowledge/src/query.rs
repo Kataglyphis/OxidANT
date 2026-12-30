@@ -27,8 +27,6 @@ const HITS_PER_SHELF: usize = 60;
 const NAME_HITS: usize = 100;
 /// Files listed because of their name alone, photos and films among them.
 const NAMES_SHOWN: usize = 10;
-/// Documents per shelf that get in by their name, each with its best page. A third paper would push out the letter that answers.
-const NAMED_DOCUMENTS: usize = 2;
 const PASSAGES_LOOKED_THROUGH: usize = 2_000;
 /// In the library a word on more than one of twenty pages costs seconds and tells no page from another.
 const COMMON_SHARE: i64 = 20;
@@ -391,7 +389,7 @@ fn by_words(
     };
     let looked_through = match ranking.names == 0.0 {
         true => 0,
-        false => NAMED_DOCUMENTS,
+        false => ranking.named,
     };
     let mut seen = HashSet::new();
     let documents = names.iter().filter(|name| name.shelf == Some(shelf));

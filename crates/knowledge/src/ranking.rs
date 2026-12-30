@@ -16,6 +16,8 @@ pub struct Ranking {
     pub(crate) meaning: f64,
     /// The weight of the best page of each file whose name fits.
     pub(crate) names: f64,
+    /// Documents per shelf that get in by their name. A third paper would push out the letter that answers.
+    pub(crate) named: usize,
     /// A place in a list counts 1 / (this + place), so a passage high in two lists comes before the best of one.
     pub(crate) damping: f64,
 }
@@ -26,6 +28,7 @@ impl Default for Ranking {
             words: 1.0,
             meaning: 1.0,
             names: 1.0,
+            named: 2,
             damping: 10.0,
         }
     }
@@ -48,6 +51,10 @@ impl FromStr for Ranking {
         for setting in text.split(',').filter(|setting| *setting != "default") {
             let wrong = || format!("{setting:?} is no setting of a ranking");
             let (key, value) = setting.split_once('=').ok_or_else(wrong)?;
+            if key == "named" {
+                ranking.named = value.parse().map_err(|_| wrong())?;
+                continue;
+            }
             let value = weight(value).ok_or_else(wrong)?;
             match key {
                 "words" => ranking.words = value,
@@ -67,11 +74,12 @@ impl fmt::Display for Ranking {
             words,
             meaning,
             names,
+            named,
             damping,
         } = self;
         write!(
             f,
-            "words={words},meaning={meaning},names={names},damping={damping}"
+            "words={words},meaning={meaning},names={names},named={named},damping={damping}"
         )
     }
 }
@@ -132,14 +140,14 @@ mod tests {
     #[test]
     fn a_ranking_reads_its_own_text() {
         for (text, whole) in [
-            ("default", "words=1,meaning=1,names=1,damping=10"),
+            ("default", "words=1,meaning=1,names=1,named=2,damping=10"),
             (
                 "names=off,damping=60",
-                "words=1,meaning=1,names=0,damping=60",
+                "words=1,meaning=1,names=0,named=2,damping=60",
             ),
             (
-                "damping=3,words=2,names=0.25,meaning=0.5",
-                "words=2,meaning=0.5,names=0.25,damping=3",
+                "damping=3,words=2,names=0.25,named=1,meaning=0.5",
+                "words=2,meaning=0.5,names=0.25,named=1,damping=3",
             ),
         ] {
             let ranking: Ranking = text.parse().unwrap();
@@ -152,6 +160,8 @@ mod tests {
             "names=-1",
             "names=NaN",
             "names=turns",
+            "named=1.5",
+            "named=off",
             "words=inf",
             "damping=0",
             "damping=off",

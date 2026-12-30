@@ -118,12 +118,11 @@ fn files_of_one_fitting_name_leave_the_answer_among_the_five() {
         let mut files: Vec<(&str, &str)> = files.iter().map(|(a, b)| (&**a, &**b)).collect();
         files.push(("Brief 17.txt", letter));
         let lab = read(&files, &["Bücher"]);
-        let found = places(
-            &lab,
-            "default",
-            "Wann wirkt die Kündigung vom Stromvertrag?",
-        );
+        let question = "Wann wirkt die Kündigung vom Stromvertrag?";
+        let found = places(&lab, "default", question);
         assert_eq!(found[place - 1], "Brief 17", "{path}{count}: {found:?}");
+        // With one file by name the letter is second behind any number of them.
+        assert_eq!(places(&lab, "named=1", question)[1], "Brief 17");
     }
 }
 

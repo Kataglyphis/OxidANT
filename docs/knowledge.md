@@ -134,6 +134,7 @@ The model gets files that were read, one of each folder before the second of any
 | Setting | Values, the default first |
 | --- | --- |
 | `words`, `meaning`, `names` | `1`, the weight of the list; `off` leaves it out |
+| `named` | `2`, how many files of each list, papers and library, get in by their name |
 | `damping` | `10`, any number above 0: the place n of a list, counted from 0, is worth its weight / (10 + n) |
 
 `meaning=off` is the search by words and names, `words=off,names=off` the search by meaning alone. A saved result names every
@@ -164,8 +165,9 @@ after the candidates were fixed. Right file first / among the five / answer in i
 
 - In the last row the right file stood higher 11 times and never lower (p = 0.001). It came among the five 5 times more and
   never less (p = 0.06).
-- `names=0.5` found as many facts, but in set 2 only 14 of 25 files asked for by name, against 18. Names in the free places
-  alone, a merge per document and one score per word were better nowhere.
+- `names=0.5` found as many facts, but in set 2 only 14 of 25 files asked for by name, against 18. `names=2` put only 40
+  right files among the five in the last row, against 50. Names in the free places alone, a merge per document and one score per
+  word were better nowhere.
 - The search by meaning, measured while the names took turns, pays when a question uses other words than its file: 56
   against 51 among the five in set 1, 45 against 37 in set 2. There the place was better 24 times and worse 8 times (p = 0.007).
 

@@ -73,7 +73,9 @@ its open work is here.
       a paper second by the words (4 before, 6 now); from three on a paper that only its meaning finds (4 before, 6 now).
       With `--meaning` a page that words and meaning both find counts twice, a name once. The only file called "Impfung Hund", whose
       text does not say "Impfung", had place 2 before. Now it has place 6 behind three letters that do, and 18 behind forty.
-      Next: `NAMED_DOCUMENTS` in `crates/knowledge/src/query.rs` from 2 to 1 together with `names=2`. In a trial that brought the
+      `names=2` alone cures the second, and on 7,167 real passages it lost more than it won
+      ([figures](docs/knowledge.md#why-the-names-are-a-third-list)). Next: `measure --ranking named=1` on that index, and
+      `names=2,named=1`. On the small folders the pair brought the
       three pages back to places 5, 4 and 4, and the file to place 2 behind three and behind forty letters. The second file of a name then
       gets in by its words or meaning alone. Done when `--against` shows no fewer right files among the five, also for the questions
       `by name`, and these pages stay.
