@@ -5,6 +5,12 @@
     {
       "id": "onnxruntime",
       "version_var": "ONNXRUNTIME_VERSION",
+      "shipped_sources": {
+        "v1.31.1": {
+          "linux": "https://github.com/microsoft/onnxruntime/tree/v1.31.1, which holds Eigen's changed thread pool, with Eigen from https://github.com/eigen-mirror/eigen/tree/1d8b82b0740839c0de7f1242a3585e3390ff5f33, with the patches in https://github.com/Kataglyphis/ANTfrastructure/commits/develop/linux/scripts/patches/onnxruntime",
+          "windows": "https://github.com/microsoft/onnxruntime/tree/v1.31.1, which holds Eigen's changed thread pool, with Eigen from https://github.com/eigen-mirror/eigen/tree/1d8b82b0740839c0de7f1242a3585e3390ff5f33, with the patches in https://github.com/Kataglyphis/ANTfrastructure/tree/b89caee3447dbd0cf0d752efcd5bad67d3559cf5/windows/scripts/patches/onnxruntime"
+        }
+      },
       "binaries": ["onnxruntime.dll", "onnxruntime_providers_*.dll", "libonnxruntime.so*", "libonnxruntime_providers_*.so*"],
       "notice": "Built by ANTfrastructure's ONNX Runtime chain.",
       "texts": [
@@ -62,6 +68,7 @@
     },
     { "id": "orc", "binaries": ["liborc-0.4.so*"] },
     { "id": "ffmpeg", "version_var": "FFMPEG_VERSION", "binaries": ["libavcodec.so*", "libavfilter.so*", "libavformat.so*", "libavutil.so*", "libswresample.so*", "libswscale.so*"] },
+    { "id": "libvpl", "version_var": "LIBVPL_VERSION" },
     {
       "id": "msvc-runtime",
       "version": "the Visual Studio toolset that built this package",

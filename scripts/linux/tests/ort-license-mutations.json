@@ -74,8 +74,8 @@
  {
   "id": "consumer.oxidant-native-list-dpkg",
   "target": "scripts/linux/package-linux.sh",
-  "find": "        --dpkg dpkg \"${search[@]}\"\n",
-  "replace": "        \"${search[@]}\"\n",
+  "find": " --dpkg dpkg \"${search[@]}\"\n",
+  "replace": " \"${search[@]}\"\n",
   "test": "bash scripts/linux/tests/test-native-notices.sh",
   "why": "Ubuntu's libraries take their license and source from their Debian package."
  },
@@ -1229,5 +1229,13 @@
   "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-bridge-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_accel_bridge --lib",
   "timeout": 900,
   "why": "A card number no NPU has must fail, not take the first NPU."
- }
+ },
+{
+  "id": "consumer.oxidant-image-versions",
+  "target": "scripts/linux/package-linux.sh",
+  "find": "    if [ -f \"${own}\" ]; then versions+=(--versions-env \"${own}\"); fi\n",
+  "replace": "",
+  "test": "bash scripts/linux/tests/test-native-notices.sh",
+  "why": "The list would name the recipe's versions, not those of the libraries from the image."
+}
 ]

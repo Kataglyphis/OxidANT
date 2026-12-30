@@ -8,7 +8,7 @@ BeforeAll {
     Import-Module (Join-Path $hub 'tests\WindowsPackageArchive.Fixture.psm1') -ErrorAction Stop
     foreach ($name in 'WindowsScripts.Shared', 'WindowsMsiLicense.Common') { Import-Module (Join-Path $hub "modules\$name.psm1") -ErrorAction Stop }
     $buildScript = ConvertTo-TestScriptAst -Text (Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Build-Windows.ps1') -Raw)
-    foreach ($name in 'Add-ThirdPartyLicenses', 'Assert-PayloadTexts') {
+    foreach ($name in 'Get-OrtDllVersion', 'Add-ThirdPartyLicenses', 'Assert-PayloadTexts') {
       $definition = @(Get-TestAstFunction -Ast $buildScript -Name $name)
       if ($definition.Count -ne 1) { throw "Build-Windows.ps1 must define $name once" }
       . ([scriptblock]::Create($definition[0].Extent.Text))
@@ -27,8 +27,22 @@ BeforeAll {
     }
 }
 
+Describe 'The version of the ORT DLL' {
+  It 'is the one that the DLL states' {
+    Get-OrtDllVersion -Path (Join-Path $env:SystemRoot 'System32\kernel32.dll') | Should -Match '^v\d+(\.\d+)+$'
+  }
+
+  It 'is asked for, not guessed, where the DLL states none' {
+    $silent = Join-Path $TestDrive 'silent.dll'
+    [IO.File]::WriteAllText($silent, 'MZ')
+    { Get-OrtDllVersion -Path $silent } | Should -Throw '*names no version*'
+  }
+}
+
 Describe 'Third-party licenses in Windows payloads' {
   BeforeAll {
+      # The fake DLLs state no version; 1.31.1 is older than the pinned recipe.
+      Mock Get-OrtDllVersion { 'v1.31.1' }
       # The settings of Build-Windows.ps1 that the two functions read.
       $workspacePath = $script:repoRoot
       $context = $null
@@ -74,6 +88,8 @@ Describe 'Third-party licenses in Windows payloads' {
     $licenses = Add-ThirdPartyLicenses -Directory $payload -CargoLicenses $script:cargo
     $licenses | Should -Be (Join-Path $payload 'licenses')
     $script:ortCall | Should -Be "$(Join-Path $payload 'onnxruntime.dll')|C:\no-wheels"
+    $listed = (Get-Content -LiteralPath (Join-Path $licenses 'third-party-inventory.json') -Raw | ConvertFrom-Json).components
+    ($listed | Where-Object id -EQ 'onnxruntime').version | Should -Be 'v1.31.1'
     # The wheel's own notices leave out what the hub's catalogue adds.
     Join-Path $licenses 'third-party\onnxruntime\pthreadpool\LICENSE' | Should -Exist
   }

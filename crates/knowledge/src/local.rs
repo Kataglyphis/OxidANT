@@ -9,6 +9,8 @@ use kataglyphis_text::{
     CancelToken, ChatMessage, GenerationOptions, GenerationResult, TextBackend, TextError,
 };
 
+use serde_json::json;
+
 use crate::meaning::MeaningModel;
 use crate::KnowledgeError;
 
@@ -38,6 +40,18 @@ const NEAR_ENOUGH: f32 = 0.5;
 const STRETCH_CHARS: usize = 1_200;
 const _: () = assert!(STRETCH_CHARS <= crate::query::EXCERPT_CHARS);
 
+/// Asks a server for an answer without thinking first: Ollama and vLLM read the first key, llama-server the second.
+fn answers_at_once(endpoint: &mut Endpoint) {
+    let extra = &mut endpoint.request_extra;
+    let keys = [
+        ("reasoning_effort", json!("none")),
+        ("chat_template_kwargs", json!({ "enable_thinking": false })),
+    ];
+    for (key, value) in keys {
+        extra.entry(key).or_insert(value);
+    }
+}
+
 /// A model that was checked when it was named: there is no way to ask about files without one.
 pub struct LocalModel<'a>(Model<'a>);
 
@@ -48,7 +62,8 @@ enum Model<'a> {
 
 impl<'a> LocalModel<'a> {
     /// A server on this computer. A private network is not enough: a rented machine in the VPN has such an address too.
-    pub fn server(endpoint: Endpoint) -> Result<Self, KnowledgeError> {
+    pub fn server(mut endpoint: Endpoint) -> Result<Self, KnowledgeError> {
+        answers_at_once(&mut endpoint);
         Ok(Self(Model::Server(Box::new(on_this_computer(endpoint)?))))
     }
 

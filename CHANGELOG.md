@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-30, the licence list's versions)
+
+- `THIRD-PARTY-NOTICES.txt` names the ONNX Runtime and libvpl that the package holds. It took both versions from the pinned
+  recipe, which is ahead of today's images: 1.32.0 for a shipped 1.31.1.
+
 ### Added (2026-12-29, one ONNX Runtime session for the detector and AccelerANTgine)
 
 - `crates/ort` (`kataglyphis_ort`) holds everything about ONNX Runtime that the detector had: loading it, the devices, the
@@ -56,6 +61,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
   gives. The endpoint backend still refuses it, since a server needs the id.
 - A box that a mapping without a scale turns into no number becomes the frame's near edge, never NaN.
 - `DecodeError::TooFewColumns` says how many columns its layout needs. New: `ClassCount`, `LongerThanShape`, `NoFrame`.
+
+### Fixed (2026-12-30, a thinking model for your own files)
+
+- **`knowledge` got no answer from a thinking model in Ollama.** The request did not switch thinking off, and the model
+  spent its whole budget on it: seven hours of `measure --write` ended without one question. `LocalModel` now sends
+  both switches, and the writing ends after five files without a word.
 
 ### Fixed (2026-12-29, one box per animal)
 
