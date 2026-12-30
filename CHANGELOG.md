@@ -13,11 +13,6 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
-### Changed (2026-12-30, your own files: one file by its name)
-
-- A search takes in one file by its name for papers and one for the library, before it was two. Files that share a name push the
-  answer out less often ([figures](docs/knowledge.md#why-the-names-are-a-third-list)).
-
 ## [3.0.0] - 2026-12-30
 
 ### What is new
