@@ -245,7 +245,7 @@ fn two_rankings_are_compared_question_by_question() {
     let lines = without_times(&said);
     assert_eq!(
         lines[0],
-        "words only, ranking words=1,meaning=1,names=0,damping=10"
+        "words only, ranking words=1,meaning=1,names=0,named=2,damping=10"
     );
     assert_eq!(
         lines[7..],
