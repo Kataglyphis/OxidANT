@@ -91,10 +91,10 @@ impl Host {
         source.ok_or(refused(KnowledgeFailureKind::NoSuchSource))
     }
 
-    fn put_source(&self, source: &NewSource) -> Answer<u32> {
-        self.knowledge.put_source(source).map_err(|e| {
+    /// The app knows its sources by number, so no name has to travel with a failure.
+    fn by_number<T>(&self, put: Result<T, KnowledgeError>) -> Answer<T> {
+        put.map_err(|e| {
             let known = self.knowledge.sources().unwrap_or_default();
-            // The app knows its sources by number, so no name has to travel with a failure.
             let meant = match &e {
                 KnowledgeError::NameTaken(name) | KnowledgeError::SourceOverlaps(name) => {
                     known.iter().find(|source| source.name == *name)
@@ -108,25 +108,18 @@ impl Host {
         })
     }
 
-    /// Source `id` with what `change` does to its settings.
-    fn change_source(&self, id: u32, change: impl FnOnce(&mut NewSource)) -> Answer<()> {
-        let old = self.source(id)?;
-        let mut source = NewSource {
-            id: Some(id),
-            name: old.name,
-            root: old.root,
-            skip: old.skip,
-            apart: old.apart,
-            approved: old.approved,
-        };
-        change(&mut source);
-        self.put_source(&source).map(drop)
+    fn put_source(&self, source: &NewSource) -> Answer<u32> {
+        self.by_number(self.knowledge.put_source(source))
     }
 
-    fn approve(&self, id: u32, skip: Vec<String>, apart: Vec<String>) -> Answer<()> {
+    fn change_source(&self, id: u32, change: impl Fn(&mut NewSource)) -> Answer<()> {
+        self.by_number(self.knowledge.change_source(id, change))
+    }
+
+    fn approve(&self, id: u32, skip: &[String], apart: &[String]) -> Answer<()> {
         self.change_source(id, |source| {
-            source.skip = skip;
-            source.apart = apart;
+            source.skip = skip.to_vec();
+            source.apart = apart.to_vec();
             source.approved = true;
         })?;
         // The reading that follows erases at its end; a job of its own would only stand in the way.
@@ -312,7 +305,7 @@ pub(crate) fn add_source(root: String, name: String) -> Answer<u32> {
 }
 
 pub(crate) fn rename_source(id: u32, name: String) -> Answer<()> {
-    with_host(|host| host.change_source(id, |source| source.name = name))
+    with_host(|host| host.change_source(id, |source| source.name.clone_from(&name)))
 }
 
 pub(crate) fn remove_source(id: u32) -> Answer<()> {
@@ -325,7 +318,7 @@ pub(crate) fn folders(id: u32, below: &str) -> Answer<Vec<KnowledgeFolder>> {
 }
 
 pub(crate) fn approve(id: u32, skip: Vec<String>, apart: Vec<String>) -> Answer<()> {
-    with_host(|host| host.approve(id, skip, apart))
+    with_host(|host| host.approve(id, &skip, &apart))
 }
 
 pub(crate) fn look(id: u32, accept_missing: bool) -> Answer<()> {

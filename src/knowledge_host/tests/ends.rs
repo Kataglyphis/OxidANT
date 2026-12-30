@@ -53,6 +53,7 @@ fn a_stop_does_not_wait_for_a_share_that_sleeps() {
         start().unwrap();
         wait_until(|| lab.gate.asleep.load(NOW) > before);
         lab.stops();
+        assert_eq!(lab.gate.asleep.load(NOW), before + 1, "another one waits");
         lab.gate.lists.store(usize::MAX, NOW);
     };
     // The source itself, a folder of it, and the question whether a folder went away.
@@ -183,6 +184,15 @@ fn a_stop_right_after_the_question_ends_it() {
     stopped.cancel();
     stopped.reset();
     assert!(stopped.is_cancelled());
+}
+
+#[test]
+fn a_question_that_was_stopped_loads_no_model() {
+    let stopped = CancelToken::for_one_answer();
+    stopped.cancel();
+    // The folder is not there, so to load it would fail.
+    let answered = with_local_model(&in_process(), &stopped, |_| ());
+    assert_eq!(answered, Ok(None));
 }
 
 #[test]

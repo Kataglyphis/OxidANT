@@ -523,10 +523,13 @@ mod enabled {
             return Ok(Some(run(&mut model)));
         };
         let mut cached = loop {
+            // Even when it is free: the loading of a model cannot be interrupted.
+            if cancel.is_cancelled() {
+                return Ok(None);
+            }
             match TURN.try_lock() {
                 Ok(turn) => break turn,
                 Err(TryLockError::Poisoned(poisoned)) => break poisoned.into_inner(),
-                Err(TryLockError::WouldBlock) if cancel.is_cancelled() => return Ok(None),
                 Err(TryLockError::WouldBlock) => std::thread::sleep(LOOK_AGAIN),
             }
         };

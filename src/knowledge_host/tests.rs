@@ -22,12 +22,13 @@ use crate::api::knowledge::{
     KnowledgeEvent, KnowledgeEventKind, KnowledgeFileState, KnowledgeJob, KnowledgeLanguage,
     KnowledgeMeaningState, KnowledgeTurn,
 };
-use crate::api::text::{with_text_backend, TextFailureKind, TextFinishReason};
+use crate::api::text::{with_local_model, with_text_backend, TextFailureKind, TextFinishReason};
 
 // The text crate's scripted server; its other helpers stay unused here.
 #[path = "../../crates/text/tests/common/mod.rs"]
 mod common;
 mod ends;
+mod settings;
 
 use common::{chat_stream, FakeServer};
 
@@ -133,7 +134,7 @@ impl Lab {
         let id = self.host.put_source(&source).unwrap();
         self.host.look(id, Missing::Ask).unwrap();
         assert_eq!(self.end().state, KnowledgeJobState::Done);
-        self.host.approve(id, Vec::new(), Vec::new()).unwrap();
+        self.host.approve(id, &[], &[]).unwrap();
         id
     }
 
@@ -536,7 +537,7 @@ fn a_part_that_is_left_out_during_a_reading_stays_out_and_the_rest_is_read() {
     lab.gate.passes.store(0, Ordering::SeqCst);
     lab.host.read().unwrap();
     wait_until(|| lab.gate.asked.load(Ordering::SeqCst) == 1);
-    lab.host.approve(id, vec!["privat".into()], vec![]).unwrap();
+    lab.host.approve(id, &["privat".into()], &[]).unwrap();
     lab.host
         .change_source(id, |source| source.name = "Neu".into())
         .unwrap();

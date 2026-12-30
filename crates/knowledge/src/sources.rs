@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 
 use crate::kinds::{may_open, Kind, State};
 use crate::read::DENIED;
@@ -22,6 +22,19 @@ pub struct NewSource {
     pub apart: Vec<String>,
     /// The user saw the count and wants it read.
     pub approved: bool,
+}
+
+impl From<Source> for NewSource {
+    fn from(source: Source) -> Self {
+        Self {
+            id: Some(source.id),
+            name: source.name,
+            root: source.root,
+            skip: source.skip,
+            apart: source.apart,
+            approved: source.approved,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,6 +160,28 @@ pub(crate) fn one(db: &Connection, id: u32) -> Result<Source, KnowledgeError> {
     .ok_or(KnowledgeError::NoSuchSource(id))
 }
 
+/// Writes `new` over its old settings, or as a new source.
+fn store(tx: &Transaction<'_>, new: &NewSource, known: &[Source]) -> Result<u32, KnowledgeError> {
+    let (skip, apart) = (json_of(&new.skip), json_of(&new.apart));
+    let Some(old) = known.iter().find(|source| Some(source.id) == new.id) else {
+        tx.execute(
+            "INSERT INTO source(name, kind, root, skip, apart, approved) VALUES (?1, 'folder', ?2, ?3, ?4, ?5)",
+            params![new.name, new.root, skip, apart, new.approved],
+        )?;
+        return u32::try_from(tx.last_insert_rowid())
+            .map_err(|_| KnowledgeError::Storage("no source number is left".into()));
+    };
+    tx.execute(
+        "UPDATE source SET name = ?2, root = ?3, skip = ?4, apart = ?5, approved = ?6,
+            revision = revision + 1 WHERE id = ?1",
+        params![old.id, new.name, new.root, skip, apart, new.approved],
+    )?;
+    if (&old.skip, &old.apart) != (&new.skip, &new.apart) {
+        apply_lists(tx, &one(tx, old.id)?)?;
+    }
+    Ok(old.id)
+}
+
 /// Applies changed `skip` and `apart` lists to the files already known; no walk, so it counts while the share is off.
 fn apply_lists(tx: &Transaction<'_>, source: &Source) -> Result<(), KnowledgeError> {
     let files: Vec<(i64, String, bool)> = {
@@ -207,15 +242,54 @@ impl Knowledge {
 
     /// Adds a folder or changes one; returns its number. After a change of `skip` or `apart` call [`Self::settle`].
     pub fn put_source(&self, new: &NewSource) -> Result<u32, KnowledgeError> {
+        self.put(|_| Ok(new.clone()))
+    }
+
+    /// Lets `change` alter the settings of source `id`. Of two changes at the same time both count: the later one gets the
+    /// settings the first one left, so `change` may be called again.
+    pub fn change_source(
+        &self,
+        id: u32,
+        change: impl Fn(&mut NewSource),
+    ) -> Result<(), KnowledgeError> {
+        let changed = |known: &[Source]| {
+            let source = known.iter().find(|source| source.id == id).cloned();
+            let mut source = NewSource::from(source.ok_or(KnowledgeError::NoSuchSource(id))?);
+            change(&mut source);
+            Ok(source)
+        };
+        self.put(changed).map(drop)
+    }
+
+    /// Stores what `new` makes of the known sources.
+    fn put(
+        &self,
+        new: impl Fn(&[Source]) -> Result<NewSource, KnowledgeError>,
+    ) -> Result<u32, KnowledgeError> {
+        loop {
+            let known = self.sources()?;
+            // It may wait for a share, so it holds nobody up. Whoever came first meanwhile makes it worthless.
+            let new = self.checked(new(&known)?, &known)?;
+            let mut db = self.writer();
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            if all(&tx)? == known {
+                let id = store(&tx, &new, &known)?;
+                tx.commit()?;
+                return Ok(id);
+            }
+        }
+    }
+
+    /// `new` as the index keeps it, if it may stand beside the `known` sources.
+    fn checked(&self, new: NewSource, known: &[Source]) -> Result<NewSource, KnowledgeError> {
         let root = std::path::absolute(&new.root)
             .map_err(|_| KnowledgeError::SourceMissing(new.root.clone()))?;
-        let known = self.sources()?;
-        let old = match new.id {
-            Some(id) => Some(one(&self.writer(), id)?),
-            None => None,
-        };
-        if old.as_ref().is_none_or(|old| Path::new(&old.root) != root) {
-            self.check_root(&root, new.id, &known)?;
+        let old = known.iter().find(|source| Some(source.id) == new.id);
+        if let (None, Some(id)) = (old, new.id) {
+            return Err(KnowledgeError::NoSuchSource(id));
+        }
+        if old.is_none_or(|old| Path::new(&old.root) != root) {
+            self.check_root(&root, new.id, known)?;
         }
         let name = match new.name.trim() {
             "" => root.file_name().map_or_else(
@@ -227,40 +301,17 @@ impl Knowledge {
         if known.iter().any(|s| s.name == name && Some(s.id) != new.id) {
             return Err(KnowledgeError::NameTaken(name));
         }
-        let (skip, apart) = (tidy(&new.skip), tidy(&new.apart));
         // A path that is no Unicode cannot be stored, and would name another folder after the way through the app.
         let root = root
             .to_str()
             .ok_or_else(|| KnowledgeError::SourceMissing(root.display().to_string()))?;
-        let mut db = self.writer();
-        let tx = db.transaction()?;
-        let id = if let Some(old) = old {
-            tx.execute(
-                "UPDATE source SET name = ?2, root = ?3, skip = ?4, apart = ?5, approved = ?6,
-                    revision = revision + 1 WHERE id = ?1",
-                params![
-                    old.id,
-                    name,
-                    root,
-                    json_of(&skip),
-                    json_of(&apart),
-                    new.approved
-                ],
-            )?;
-            if (&old.skip, &old.apart) != (&skip, &apart) {
-                apply_lists(&tx, &one(&tx, old.id)?)?;
-            }
-            old.id
-        } else {
-            tx.execute(
-                "INSERT INTO source(name, kind, root, skip, apart, approved) VALUES (?1, 'folder', ?2, ?3, ?4, ?5)",
-                params![name, root, json_of(&skip), json_of(&apart), new.approved],
-            )?;
-            u32::try_from(tx.last_insert_rowid())
-                .map_err(|_| KnowledgeError::Storage("no source number is left".into()))?
-        };
-        tx.commit()?;
-        Ok(id)
+        Ok(NewSource {
+            name,
+            root: root.into(),
+            skip: tidy(&new.skip),
+            apart: tidy(&new.apart),
+            ..new
+        })
     }
 
     fn check_root(

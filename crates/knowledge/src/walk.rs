@@ -566,11 +566,11 @@ impl Knowledge {
         let (files, root) = (self.files.clone(), PathBuf::from(&recorder.source.root));
         let is_there = unless(|| control.is_stopped(), move || files.list(&root).map(drop))?;
         // An unreachable root is no empty source: nothing is compared and nothing is noted.
-        if let Some(Err(e)) = is_there {
+        if let Some(is_there) = is_there {
             let root = &recorder.source.root;
-            return Err(KnowledgeError::SourceMissing(format!("{root} ({e})")));
+            is_there.map_err(|e| KnowledgeError::SourceMissing(format!("{root} ({e})")))?;
+            self.walk(&mut recorder, control)?;
         }
-        self.walk(&mut recorder, control)?;
         recorder.finish(control.is_stopped(), missing)?;
         let report = recorder.report;
         self.settle_in_job(control)?;
