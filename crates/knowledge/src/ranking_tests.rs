@@ -98,11 +98,16 @@ fn a_name_lifts_a_page_that_the_words_found_too() {
 fn files_of_one_fitting_name_leave_the_answer_among_the_five() {
     let letter =
         "Wir bestätigen die Kündigung: Ihr Stromvertrag endet, die Kündigung wirkt zum 31.03.2026.";
-    // Of the files with a fitting name two are lifted, however many there are.
-    for (count, place) in [(1, 2), (3, 4), (6, 4), (40, 4)] {
+    // Of the files with a fitting name or folder two are lifted, however many there are.
+    let counts = [(1, 2), (3, 4), (6, 4), (40, 4)];
+    let paths = ["Stromvertrag ", "Stromvertrag/Scan "];
+    for (path, (count, place)) in paths
+        .iter()
+        .flat_map(|path| counts.map(|count| (path, count)))
+    {
         let contract = |i| {
             let text = format!("Stromvertrag Nummer {i}. Lieferstelle Hausnummer {i}.");
-            (format!("Stromvertrag {}.txt", 1980 + i), text)
+            (format!("{path}{}.txt", 1980 + i), text)
         };
         let manual = |i| {
             let text = format!("Blatt {i}: der Stromvertrag regelt den Strom.");
@@ -118,8 +123,43 @@ fn files_of_one_fitting_name_leave_the_answer_among_the_five() {
             "default",
             "Wann wirkt die Kündigung vom Stromvertrag?",
         );
-        assert_eq!(found[place - 1], "Brief 17", "{count}: {found:?}");
+        assert_eq!(found[place - 1], "Brief 17", "{path}{count}: {found:?}");
     }
+}
+
+#[test]
+fn books_of_a_fitting_name_take_no_place_of_a_paper() {
+    let files = [
+        ("Vertrag.txt", "Eine Anlage."),
+        ("Bücher/Vertrag 1.txt", "Ein Blatt."),
+        ("Bücher/Vertrag 2.txt", "Ein zweites Blatt."),
+    ];
+    let places = places(&read(&files, &["Bücher"]), "default", "Vertrag");
+    assert_eq!(places, ["Vertrag", "Bücher/Vertrag 2", "Bücher/Vertrag 1"]);
+}
+
+#[test]
+fn a_file_with_a_fitting_name_is_shown_or_listed() {
+    let model = Model::start();
+    // Words and meaning both find each letter, so it counts more than a name alone.
+    let letters: Vec<(String, String)> = (0..5)
+        .map(|i| {
+            let text = format!("Brief {i}: die Impfung zahlt die Kasse.");
+            (format!("Brief {i}.txt"), text)
+        })
+        .collect();
+    let mut files: Vec<(&str, &str)> = letters.iter().map(|(a, b)| (&**a, &**b)).collect();
+    files.push(("Impfung Hund.txt", "Tetanus am 03.05.2021, Charge 4711."));
+    let lab = read(&files, &[]).with_meaning(model.embedder("m"));
+    lab.knowledge.understand(&Control::default()).unwrap();
+    let found = lab.knowledge.find("Wo ist die Impfung vom Hund?", None);
+    let found = found.unwrap();
+    let shown = found.places.iter().map(|place| &place.file);
+    let mut files = shown.chain(&found.by_name);
+    assert!(
+        files.any(|file| file.path == "Impfung Hund.txt"),
+        "{found:?}"
+    );
 }
 
 #[test]

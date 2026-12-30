@@ -268,8 +268,10 @@ present state to its end, also for a page that is opened later. The functions th
   passages, and only among files a search may show.
 - Each list also ranks the files whose name or folder fits, and takes the best page of the first two.
 - Words, meaning and names count the same ([why](#why-the-names-are-a-third-list)). A page high in two of them comes first.
-- A paper that would come first without the names stays among the five, however many files share a fitting name. A page in
-  the library, or a paper that ranks lower, can lose its place to them.
+- A paper that would come first without the names stays among the five, however many files share a fitting name or folder. A
+  page in the library, or a paper that ranks lower, can lose its place to them.
+- With `--meaning` a page that words and meaning both find counts twice. Three such papers push out a file that only its name
+  finds. It is then listed below the five, and the model does not see its text.
 - A word is searched with its endings, with `ss` and `ß`, with and without umlauts; an amount and a date in every common
   spelling (`crates/knowledge/src/words.rs`).
 - In the library a word on more than a twentieth of the pages is left out, but never the two rarest.

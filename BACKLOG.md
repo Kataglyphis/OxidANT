@@ -65,14 +65,18 @@ its open work is here.
       `crates/knowledge/src/local.rs` by what it shows, together with the row of `meaning_model` in the indexes made before. Done
       when `--against` says that it finds more files than words alone, with p below 0.05, and a search on the computer that will
       serve takes under two seconds, the first one after a start too.
-- [ ] **Your own files: files of one fitting name can push out the answer** (S, ★★). Papers and library each take in two files
-      by name, which now stand before the best page of the words. Tried on small folders with 1, 3, 6 and 40 contracts called
-      "Stromvertrag", the other list full. A letter that fits the words best keeps place 2 to 4 as a paper. With 3 or more
-      contracts these fall out of the five, which they did not when names and passages took turns: the same letter in the
-      library (place 3 before, 8 now), a paper second by the words (4 before, 6 now) and one that only its meaning finds
-      (4 before, 6 now). With one contract all stay. Next: `NAMED_DOCUMENTS` in `crates/knowledge/src/query.rs` from 2 to 1. In a trial that
-      brought them back to places 5, 4 and 4. The second file of a name then gets in by its words alone, so measure questions by
-      name too. Done when `--against` shows no fewer right files among the five and the three pages stay.
+- [ ] **Your own files: a fitting name can push out the answer, or be pushed out** (S, ★★). Both happen since the names are a third
+      list ([docs/knowledge.md](docs/knowledge.md#how-the-right-page-is-found)). Tried on small folders, the other list full.
+      Papers and library each take in two files by name, and these now stand before the best page of the words. Tried with 1, 2, 3, 6
+      and 40 contracts whose name and text say "Stromvertrag"; a folder of that name does the same. A letter that fits the words
+      best keeps place 2 to 4 as a paper. From two contracts on the same letter in the library is lost (place 3 before, 8 now), and
+      a paper second by the words (4 before, 6 now); from three on a paper that only its meaning finds (4 before, 6 now).
+      With `--meaning` a page that words and meaning both find counts twice, a name once. The only file called "Impfung Hund", whose
+      text does not say "Impfung", had place 2 before. Now it has place 6 behind three letters that do, and 18 behind forty.
+      Next: `NAMED_DOCUMENTS` in `crates/knowledge/src/query.rs` from 2 to 1 together with `names=2`. In a trial that brought the
+      three pages back to places 5, 4 and 4, and the file to place 2 behind three and behind forty letters. The second file of a name then
+      gets in by its words or meaning alone. Done when `--against` shows no fewer right files among the five, also for the questions
+      `by name`, and these pages stay.
 - [ ] **Your own files in the app** (L, ★★★). The bridge is there: `src/api/knowledge.rs`
       ([docs/knowledge.md](docs/knowledge.md#for-a-host)). Next: a folder picker in ANThology, and in OmniAccelerANT the gitlink,
       the bindings and a page that adds a folder, shows the progress and answers with sources, and that stops the answer when it
