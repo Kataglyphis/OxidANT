@@ -50,8 +50,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ### Every change
 
-- [December 2026](https://github.com/Kataglyphis/OxidANT/blob/v3.0.0/docs/changelog/3.0.0-december.md)
-- [October and November 2026](https://github.com/Kataglyphis/OxidANT/blob/v3.0.0/docs/changelog/3.0.0-earlier.md)
+- [December 2026](https://github.com/Kataglyphis/OxidANT/blob/v3.0.0/changelog/3.0.0-december.md)
+- [October and November 2026](https://github.com/Kataglyphis/OxidANT/blob/v3.0.0/changelog/3.0.0-earlier.md)
 
 ## [2.3.4] - 2026-10-16
 
