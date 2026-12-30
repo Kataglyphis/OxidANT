@@ -35,7 +35,6 @@ mod read;
 mod read_tests;
 #[cfg(test)]
 mod scale_tests;
-mod score;
 mod shelf;
 mod sources;
 mod store;
