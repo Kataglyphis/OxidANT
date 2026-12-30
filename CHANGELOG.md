@@ -13,6 +13,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-30, your own files: a folder that comes back)
+
+- A reading ended as `Done` although files were still waiting, when their folder came back in the middle of a round. It now
+  goes round again as long as a round reads something and leaves something.
+
 ### Changed (2026-12-30, your own files: a fitting name counts as much as the words)
 
 - The files whose name fits are a third list beside words and meaning; before, they took turns with the passages. More

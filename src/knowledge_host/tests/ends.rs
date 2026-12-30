@@ -114,6 +114,42 @@ fn a_folder_is_missed_even_for_one_file() {
 }
 
 #[test]
+fn a_folder_back_in_the_middle_of_a_round_leaves_no_file_behind() {
+    let (lab, _) = three_files();
+    let before = lab.gate.asked.load(NOW);
+    let asks_for = |files| wait_until(|| lab.gate.asked.load(NOW) == before + files);
+    lab.gate.passes.store(0, NOW);
+    lab.host.read().unwrap();
+    asks_for(1);
+    lab.folder_is_there(false);
+    lab.gate.passes.store(1, NOW);
+    // The first file did not open, and the next two will.
+    asks_for(2);
+    lab.folder_is_there(true);
+    lab.gate.passes.store(usize::MAX, NOW);
+    let end = lab.end();
+    let numbers = (end.state, end.handled, end.left_waiting);
+    assert_eq!(numbers, (KnowledgeJobState::Done, 3, 0));
+}
+
+#[test]
+fn a_folder_back_before_it_is_asked_for_leaves_no_file_behind() {
+    let (lab, _) = three_files();
+    lab.folder_is_there(false);
+    lab.host.read().unwrap();
+    lab.sees(|job| job.state == KnowledgeJobState::FolderMissing);
+    // No file of this round opened, and then the folder is there.
+    let before = lab.gate.asleep.load(NOW);
+    lab.gate.lists.store(0, NOW);
+    wait_until(|| lab.gate.asleep.load(NOW) > before);
+    lab.folder_is_there(true);
+    lab.gate.lists.store(usize::MAX, NOW);
+    let end = lab.end();
+    let numbers = (end.state, end.handled, end.left_waiting);
+    assert_eq!(numbers, (KnowledgeJobState::Done, 3, 0));
+}
+
+#[test]
 fn files_the_system_refused_count_once_in_a_reading() {
     let (lab, _) = three_files();
     let numbers = |job: KnowledgeJob| (job.state, job.handled, job.total);

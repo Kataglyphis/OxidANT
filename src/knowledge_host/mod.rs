@@ -180,7 +180,7 @@ fn read_all(
     job: &Running,
     pause: Duration,
 ) -> Result<KnowledgeJobState, KnowledgeError> {
-    let mut is_first = true;
+    let (mut is_first, mut was_away) = (true, false);
     loop {
         let total = job.control.seen() + knowledge.waiting(&job.control)?;
         job.progress().total = Some(total);
@@ -197,11 +197,14 @@ fn read_all(
         is_first = false;
         job.progress().left_waiting = report.left_waiting;
         let all_there = report.unreachable.is_empty();
+        // A folder that came back during the round left files behind; once a round reads none, they wait for another reason.
+        let goes_on = report.left_waiting > 0 && (report.files > 0 || was_away);
+        was_away = !all_there;
         job.miss(report.unreachable);
         match report.ended {
             Ended::Stopped => return Ok(KnowledgeJobState::Stopped),
             Ended::Stuck => return Ok(KnowledgeJobState::Stuck),
-            Ended::Done if !report.changed.is_empty() => {}
+            Ended::Done if !report.changed.is_empty() || (all_there && goes_on) => {}
             Ended::Done if all_there => return Ok(KnowledgeJobState::Done),
             Ended::Done => {
                 if !job.rest(pause) {
