@@ -4,7 +4,7 @@
 use std::time::{Duration, Instant};
 
 use kataglyphis_text::TextError;
-use rusqlite::{params, Connection, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, Transaction};
 
 use crate::meaning::{keep, stored, MeaningModel, Pointed};
 use crate::patience::unless;
@@ -188,7 +188,7 @@ impl Work<'_> {
         let is_busy = |e: &KnowledgeError| *e == KnowledgeError::IndexBusy;
         self.patiently(is_busy, || {
             let mut db = self.knowledge.writer();
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = db.transaction()?;
             work(&tx)?;
             Ok(tx.commit()?)
         })

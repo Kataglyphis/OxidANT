@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use rusqlite::{params, Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 
 use crate::kinds::{may_open, Kind, State};
 use crate::read::DENIED;
@@ -271,7 +271,7 @@ impl Knowledge {
             // It may wait for a share, so it holds nobody up. Whoever came first meanwhile makes it worthless.
             let new = self.checked(new(&known)?, &known)?;
             let mut db = self.writer();
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let tx = db.transaction()?;
             if all(&tx)? == known {
                 let id = store(&tx, &new, &known)?;
                 tx.commit()?;

@@ -136,6 +136,8 @@ pub struct SettleReport {
 pub fn open(path: &Path) -> Result<Connection, KnowledgeError> {
     let mut db = Connection::open(path)?;
     db.busy_timeout(BUSY_WAIT)?;
+    // A transaction that reads first and then wants to write gets no wait: it fails while another program writes.
+    db.set_transaction_behavior(TransactionBehavior::Immediate);
     // One statement sees one state, whatever another program does meanwhile.
     let (id, version, tables): (i32, i32, i64) = db.query_row(
         "SELECT (SELECT application_id FROM pragma_application_id), (SELECT user_version FROM pragma_user_version),
@@ -161,7 +163,7 @@ pub fn open(path: &Path) -> Result<Connection, KnowledgeError> {
     db.pragma_update(None, "temp_store", "MEMORY")?;
     if version != SCHEMA_VERSION {
         // Layout 2 changes no table there was: what was read stays read.
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let tx = db.transaction()?;
         // Another program may have done it since the version was read.
         let now: i32 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if now == 0 {

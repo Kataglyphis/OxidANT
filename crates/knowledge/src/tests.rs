@@ -719,6 +719,34 @@ fn a_second_program_is_refused_by_name_but_may_add_a_folder() {
 }
 
 #[test]
+fn a_job_and_a_change_wait_while_another_program_writes() {
+    let lab = Lab::new();
+    lab.write("a/a.txt", "Strom");
+    let id = lab.add();
+    let index = lab.knowledge.dir().join(store::INDEX_FILE);
+    let another_writes = move || {
+        let other = store::open(&index).unwrap();
+        let writes = "BEGIN IMMEDIATE; UPDATE source SET note = note";
+        other.execute_batch(writes).unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            other.execute_batch("COMMIT").unwrap();
+        });
+    };
+    let writes = another_writes.clone();
+    let hook: Hook = Box::new(move |folder| {
+        if folder.ends_with("a") {
+            writes();
+        }
+    });
+    assert!(lab.watched.on_list.set(hook).is_ok());
+    let looked = lab.knowledge.look(id, Missing::Ask, &Control::default());
+    assert_eq!(looked.map(|report| report.files), Ok(1));
+    another_writes();
+    assert_eq!(lab.knowledge.remove_source(id), Ok(()));
+}
+
+#[test]
 fn a_walk_stops_when_its_source_changes() {
     let lab = Lab::new();
     lab.write("privat/a.txt", "Geheimnis");
