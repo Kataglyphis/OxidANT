@@ -98,12 +98,10 @@ fn a_name_lifts_a_page_that_the_words_found_too() {
 fn files_of_one_fitting_name_leave_the_answer_among_the_five() {
     let letter =
         "Wir bestätigen die Kündigung: Ihr Stromvertrag endet, die Kündigung wirkt zum 31.03.2026.";
-    // Of the files with a fitting name or folder two are lifted, however many there are.
-    let counts = [(1, 2), (3, 4), (6, 4), (40, 4)];
     let paths = ["Stromvertrag ", "Stromvertrag/Scan "];
-    for (path, (count, place)) in paths
+    for (path, count) in paths
         .iter()
-        .flat_map(|path| counts.map(|count| (path, count)))
+        .flat_map(|path| [1, 3, 6, 40].map(|count| (path, count)))
     {
         let contract = |i| {
             let text = format!("Stromvertrag Nummer {i}. Lieferstelle Hausnummer {i}.");
@@ -119,11 +117,60 @@ fn files_of_one_fitting_name_leave_the_answer_among_the_five() {
         files.push(("Brief 17.txt", letter));
         let lab = read(&files, &["Bücher"]);
         let question = "Wann wirkt die Kündigung vom Stromvertrag?";
+        // Of the files with a fitting name or folder one is lifted, however many there are.
         let found = places(&lab, "default", question);
-        assert_eq!(found[place - 1], "Brief 17", "{path}{count}: {found:?}");
-        // With one file by name the letter is second behind any number of them.
-        assert_eq!(places(&lab, "named=1", question)[1], "Brief 17");
+        assert_eq!(found[1], "Brief 17", "{path}{count}: {found:?}");
     }
+}
+
+#[test]
+fn a_fitting_name_moves_every_other_page_down_by_one() {
+    let contract = |i| {
+        let text = format!("Stromvertrag Nummer {i}. Lieferstelle Hausnummer {i}.");
+        (format!("Stromvertrag {i}.txt"), text)
+    };
+    let sheet = |i| {
+        let text = format!("Blatt {i}: der Stromvertrag regelt den Strom.");
+        (format!("Bücher/Blatt {i}.txt"), text)
+    };
+    let others = (0..6).flat_map(|i| [contract(i), sheet(i)]);
+    let others: Vec<(String, String)> = others.collect();
+    let letters = [
+        (
+            "Erster.txt",
+            "Kündigung Stromvertrag, Kündigung Stromvertrag.",
+        ),
+        (
+            "Zweiter.txt",
+            "Die Kündigung vom Stromvertrag kam mit der Post am Montag an.",
+        ),
+        (
+            "Bücher/Ratgeber.txt",
+            "Kündigung Stromvertrag: so geht die Kündigung.",
+        ),
+        (
+            "Bücher/Stromvertrag A.txt",
+            "Ein Muster für den Stromvertrag.",
+        ),
+        (
+            "Bücher/Stromvertrag B.txt",
+            "Noch ein Muster für den Stromvertrag.",
+        ),
+    ];
+    let files = others.iter().map(|(a, b)| (&**a, &**b)).chain(letters);
+    let lab = read(&files.collect::<Vec<_>>(), &["Bücher"]);
+    let question = "Kündigung Stromvertrag";
+    let place = |ranking: &str, file: &str| {
+        let found = places(&lab, ranking, question);
+        found.iter().position(|name| name == file)
+    };
+    for file in ["Erster", "Zweiter", "Bücher/Ratgeber"] {
+        assert!(place("names=off", file) < place("default", file), "{file}");
+        assert!(place("default", file).is_some(), "{file}");
+    }
+    // Two files by name push the second letter and the guide out.
+    assert_eq!(place("named=2", "Zweiter"), None);
+    assert_eq!(place("named=2", "Bücher/Ratgeber"), None);
 }
 
 #[test]
@@ -133,8 +180,11 @@ fn books_of_a_fitting_name_take_no_place_of_a_paper() {
         ("Bücher/Vertrag 1.txt", "Ein Blatt."),
         ("Bücher/Vertrag 2.txt", "Ein zweites Blatt."),
     ];
-    let places = places(&read(&files, &["Bücher"]), "default", "Vertrag");
-    assert_eq!(places, ["Vertrag", "Bücher/Vertrag 2", "Bücher/Vertrag 1"]);
+    let lab = read(&files, &["Bücher"]);
+    let places = |ranking: &str| places(&lab, ranking, "Vertrag");
+    assert_eq!(places("default"), ["Vertrag", "Bücher/Vertrag 2"]);
+    let both = ["Vertrag", "Bücher/Vertrag 2", "Bücher/Vertrag 1"];
+    assert_eq!(places("named=2"), both);
 }
 
 #[test]
@@ -185,7 +235,7 @@ fn copies_of_one_file_count_as_one_name() {
         ("Vertrag.txt", "Eine zweite Anlage."),
         ("Kopie/Vertrag.txt", "Eine zweite Anlage."),
     ];
-    let places = places(&read(&files, &[]), "default", "Vertrag");
+    let places = places(&read(&files, &[]), "named=2", "Vertrag");
     assert_eq!(places, ["Kopie/Vertrag", "Vertrag alt"]);
 }
 

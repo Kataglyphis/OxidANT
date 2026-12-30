@@ -134,7 +134,7 @@ The model gets files that were read, one of each folder before the second of any
 | Setting | Values, the default first |
 | --- | --- |
 | `words`, `meaning`, `names` | `1`, the weight of the list; `off` leaves it out |
-| `named` | `2`, how many files of each list, papers and library, get in by their name |
+| `named` | `1`, how many files of each list, papers and library, get in by their name |
 | `damping` | `10`, any number above 0: the place n of a list, counted from 0, is worth its weight / (10 + n) |
 
 `meaning=off` is the search by words and names, `words=off,names=off` the search by meaning alone. A saved result names every
@@ -156,18 +156,19 @@ A run before it with a 4B model and vaguer questions had 12 of 20. Three of its 
 Measured with `--against` on 7,167 passages of a private folder. A model on that computer wrote the questions, those of set 2
 after the candidates were fixed. Right file first / among the five / answer in its excerpt:
 
-| Questions | Names and passages take turns | Names as a third list |
-| --- | --- | --- |
-| Set 1, 100 | 65 / 85 / 50 | 68 / 89 / 54 |
-| Set 1 in other words, 75 | 51 / 56 / 43 | 50 / 58 / 46 |
-| Set 2, 100 | 58 / 80 / 46 | 60 / 82 / 50 |
-| Set 2 in other words, 75 | 36 / 45 / 32 | 36 / 50 / 36 |
+| Questions | Names and passages take turns | A third list of two files | Of one file, the default |
+| --- | --- | --- | --- |
+| Set 1, 100 | 65 / 85 / 50 | 68 / 89 / 54 | 69 / 89 / 55 |
+| Set 1 in other words, 75 | 51 / 56 / 43 | 50 / 58 / 46 | 50 / 59 / 47 |
+| Set 2, 100 | 58 / 80 / 46 | 60 / 82 / 50 | 63 / 82 / 51 |
+| Set 2 in other words, 75 | 36 / 45 / 32 | 36 / 50 / 36 | 36 / 50 / 36 |
 
-- In the last row the right file stood higher 11 times and never lower (p = 0.001). It came among the five 5 times more and
-  never less (p = 0.06).
-- `names=0.5` found as many facts, but in set 2 only 14 of 25 files asked for by name, against 18. `names=2` put only 40
-  right files among the five in the last row, against 50. Names in the free places alone, a merge per document and one score per
-  word were better nowhere.
+- A list of two files against turns, in the last row: the right file stood higher 11 times and never lower (p = 0.001).
+- One file against two, all rows: the right file stood higher 21 times and lower 5 times, and it came among the five 4 times
+  more and 3 times less. Of the 50 files asked for by name 29 came first, against 26, and 37 among the five, against 39.
+- `names=2` with one file put 86, 56, 80 and 45 right files among the five. With two files, `names=0.5` found in set 2 only 14 of
+  25 files asked for by name, against 18. Names in the free places alone, a merge per document and one score per word were
+  better nowhere.
 - The search by meaning, measured while the names took turns, pays when a question uses other words than its file: 56
   against 51 among the five in set 1, 45 against 37 in set 2. There the place was better 24 times and worse 8 times (p = 0.007).
 
@@ -268,10 +269,10 @@ present state to its end, also for a page that is opened later. The functions th
   contract drowns in manuals that say "contract" on every page.
 - With `--meaning`, each list also ranks its passages by their nearness to the question. Each list picks its own nearest
   passages, and only among files a search may show.
-- Each list also ranks the files whose name or folder fits, and takes the best page of the first two.
+- Each list also takes the best page of the one file whose name or folder fits best.
 - Words, meaning and names count the same ([why](#why-the-names-are-a-third-list)). A page high in two of them comes first.
-- A paper that would come first without the names stays among the five, however many files share a fitting name or folder. A
-  page in the library, or a paper that ranks lower, can lose its place to them.
+- That page moves every other page of its list down by one place at most, however many files share a fitting name. The first two
+  papers and the first page of the library, as they would be without the names, stay among the five.
 - With `--meaning` a page that words and meaning both find counts twice. Three such papers push out a file that only its name
   finds. It is then listed below the five, and the model does not see its text.
 - A word is searched with its endings, with `ss` and `ß`, with and without umlauts; an amount and a date in every common

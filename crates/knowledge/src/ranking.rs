@@ -16,7 +16,7 @@ pub struct Ranking {
     pub(crate) meaning: f64,
     /// The weight of the best page of each file whose name fits.
     pub(crate) names: f64,
-    /// Documents per shelf that get in by their name. A third paper would push out the letter that answers.
+    /// Documents per shelf that get in by their name. One moves every other page down by one place, two pushed out the answer.
     pub(crate) named: usize,
     /// A place in a list counts 1 / (this + place), so a passage high in two lists comes before the best of one.
     pub(crate) damping: f64,
@@ -28,7 +28,7 @@ impl Default for Ranking {
             words: 1.0,
             meaning: 1.0,
             names: 1.0,
-            named: 2,
+            named: 1,
             damping: 10.0,
         }
     }
@@ -140,14 +140,14 @@ mod tests {
     #[test]
     fn a_ranking_reads_its_own_text() {
         for (text, whole) in [
-            ("default", "words=1,meaning=1,names=1,named=2,damping=10"),
+            ("default", "words=1,meaning=1,names=1,named=1,damping=10"),
             (
                 "names=off,damping=60",
-                "words=1,meaning=1,names=0,named=2,damping=60",
+                "words=1,meaning=1,names=0,named=1,damping=60",
             ),
             (
-                "damping=3,words=2,names=0.25,named=1,meaning=0.5",
-                "words=2,meaning=0.5,names=0.25,named=1,damping=3",
+                "damping=3,words=2,names=0.25,named=2,meaning=0.5",
+                "words=2,meaning=0.5,names=0.25,named=2,damping=3",
             ),
         ] {
             let ranking: Ranking = text.parse().unwrap();
