@@ -8,8 +8,8 @@ use candle_nn::VarBuilder;
 use candle_transformers::models::whisper::audio;
 use candle_transformers::models::whisper::model::Whisper;
 use candle_transformers::models::whisper::{
-    Config, EOT_TOKEN, NO_TIMESTAMPS_TOKEN, N_FFT, N_FRAMES, N_SAMPLES, SAMPLE_RATE, SOT_TOKEN,
-    TRANSCRIBE_TOKEN,
+    Config, EOT_TOKEN, NO_SPEECH_TOKENS, NO_TIMESTAMPS_TOKEN, N_FFT, N_FRAMES, N_SAMPLES,
+    SAMPLE_RATE, SOT_TOKEN, TRANSCRIBE_TOKEN,
 };
 
 use crate::filters::mel_filters;
@@ -18,6 +18,9 @@ use crate::Error;
 
 /// The directory under the cache root that holds the three model files.
 const MODEL_SUBDIR: &str = "kataglyphis/whisper/base";
+
+/// A window that has no speech with more than this probability stays empty.
+const NO_SPEECH: f32 = 0.6;
 
 /// A loaded Whisper model; load it once and transcribe as often as needed.
 pub struct Transcriber {
@@ -71,7 +74,13 @@ impl Transcriber {
         for window in samples.chunks(N_SAMPLES) {
             let mel = self.log_mel(window)?;
             let audio = self.model.encoder.forward(&mel, true)?;
-            let language = self.language_token(&audio, language)?;
+            let sot = self.special(SOT_TOKEN)?;
+            let first = self.next_logits(&audio, &[sot], true)?;
+            // Whisper makes up words for a window without speech, such as a muted microphone.
+            if self.no_speech(&first) > NO_SPEECH {
+                continue;
+            }
+            let language = self.language_token(&first, language)?;
             pieces.push(self.decode(&audio, language)?);
         }
         Ok(pieces
@@ -93,33 +102,37 @@ impl Transcriber {
         Ok(mel.unsqueeze(0)?)
     }
 
-    fn language_token(&mut self, audio: &Tensor, code: Option<&str>) -> Result<u32, Error> {
-        match code {
-            Some(code) => self
+    /// How likely the window has no speech, from the scores `first` after `<|sot|>`.
+    fn no_speech(&self, first: &[f32]) -> f32 {
+        let id = NO_SPEECH_TOKENS
+            .iter()
+            .find_map(|token| self.tokens.special(token));
+        probability(first, id)
+    }
+
+    /// The token of the language `code`, or of the one that `first`, the scores after `<|sot|>`, prefers.
+    fn language_token(&self, first: &[f32], code: Option<&str>) -> Result<u32, Error> {
+        if let Some(code) = code {
+            return self
                 .tokens
                 .special(&format!("<|{code}|>"))
-                .ok_or_else(|| Error::Transcribe(format!("the model has no language `{code}`"))),
-            None => {
-                let sot = self.special(SOT_TOKEN)?;
-                let logits = self.next_logits(audio, &[sot], true)?;
-                let score = |id: &u32| {
-                    logits
-                        .get(*id as usize)
-                        .copied()
-                        .unwrap_or(f32::NEG_INFINITY)
-                };
-                self.tokens
-                    .language_ids()
-                    .into_iter()
-                    .max_by(|a, b| score(a).total_cmp(&score(b)))
-                    .ok_or_else(|| {
-                        Error::Model(
-                            "tokenizer.json has no language tokens: only multilingual models"
-                                .to_owned(),
-                        )
-                    })
-            }
+                .ok_or_else(|| Error::Transcribe(format!("the model has no language `{code}`")));
         }
+        let score = |id: &u32| {
+            first
+                .get(*id as usize)
+                .copied()
+                .unwrap_or(f32::NEG_INFINITY)
+        };
+        self.tokens
+            .language_ids()
+            .into_iter()
+            .max_by(|a, b| score(a).total_cmp(&score(b)))
+            .ok_or_else(|| {
+                Error::Model(
+                    "tokenizer.json has no language tokens: only multilingual models".to_owned(),
+                )
+            })
     }
 
     /// Greedy decoding after the prompt `<|sot|><|language|><|transcribe|><|notimestamps|>`.
@@ -165,6 +178,16 @@ impl Transcriber {
             .special(content)
             .ok_or_else(|| Error::Model(format!("tokenizer.json has no {content}")))
     }
+}
+
+/// The softmax of `scores` at `id`; zero for a token the model does not have.
+fn probability(scores: &[f32], id: Option<u32>) -> f32 {
+    let Some(&score) = id.and_then(|id| scores.get(id as usize)) else {
+        return 0.0;
+    };
+    let best = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let sum: f32 = scores.iter().map(|other| (other - best).exp()).sum();
+    (score - best).exp() / sum
 }
 
 /// The highest-scoring token, with the suppressed tokens' -infinity added in.
@@ -243,6 +266,15 @@ mod tests {
             model_dir_from(None, None, None),
             Err(Error::Model(_))
         ));
+    }
+
+    #[test]
+    fn a_probability_is_the_share_of_all_scores() {
+        let scores = [0.0, f32::ln(3.0), f32::NEG_INFINITY];
+        assert!((probability(&scores, Some(1)) - 0.75).abs() < 1e-6);
+        assert!(probability(&scores, Some(2)) < 1e-6);
+        assert_eq!(probability(&scores, Some(9)).to_bits(), 0);
+        assert_eq!(probability(&scores, None).to_bits(), 0);
     }
 
     #[test]

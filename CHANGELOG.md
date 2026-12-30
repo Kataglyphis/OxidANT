@@ -20,6 +20,10 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `resources/models/speech.lock` names them at one revision of `openai/whisper-base`. `download::ensure_files` fetches and
   checks plain files as `ensure` does an archive.
 
+### Fixed (2026-12-30, silence in dictation)
+
+- `kataglyphis_speech` writes nothing for a clip without speech. Whisper made up "you" or "1.5%" for a muted microphone.
+
 ### Changed
 
 - Three checks run sooner, so a fault no longer waits for a release candidate. Every pull request runs the PowerShell suites

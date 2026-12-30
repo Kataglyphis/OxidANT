@@ -70,11 +70,12 @@ cargo test -p kataglyphis_speech --test transcribe_recording -- --nocapture
 
 The test compares words: case, punctuation and spacing do not count. `STT_LANGUAGE` sets its
 language. Without `STT_TEST_WAV` the test prints a `SKIP` line and passes, since no recording is
-committed. `cargo test -p kataglyphis_speech` runs the WAV reader, resampler, filter bank and
-tokenizer tests on generated data.
+committed. The test for a clip without speech needs only the model. `cargo test -p
+kataglyphis_speech` runs the WAV reader, resampler, filter bank and tokenizer tests on generated data.
 
 ## Scope
 
 Whisper base only, with greedy decoding and no timestamps. Recordings longer than 30 seconds are
-transcribed in 30-second windows and joined. Other WAV layouts (stereo, 8-bit, float) are refused.
+transcribed in 30-second windows and joined. A window that Whisper itself takes for silence or noise
+adds no words. Other WAV layouts (stereo, 8-bit, float) are refused.
 The browser build is not done yet; candle itself is pure Rust.
