@@ -64,13 +64,15 @@ jobs:
     uses: ./.github/workflows/web-browser.yml
     secrets: inherit
 
-  # The lanes gate the publish through needs:, so a red lane never reaches the live site.
+  # A red lane keeps the site from the live server, but a dead link still shows that night.
   docs:
     needs: [changed, linux-x64]
-    if: needs.changed.outputs.run == 'true'
+    if: ${{ !cancelled() && needs.changed.outputs.run == 'true' }}
     permissions:
       contents: read
     uses: ./.github/workflows/docs.yml
+    with:
+      check-only: ${{ needs.linux-x64.result != 'success' }}
     secrets: inherit
 
   # Reads this run's same-SHA lane artifacts (quality-report.toml), so it measures a red lane too.

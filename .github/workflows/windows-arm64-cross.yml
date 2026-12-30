@@ -1,8 +1,10 @@
 # Cross-builds arm64 on an amd64 runner, then windows-11-arm runs it; what that skips: AGENTS.md § Continuous integration.
 name: Windows arm64 · cross build + test
 
-# On request only (third_party/ANTfrastructure/docs/branch-and-release-strategy.md): on-request.yml or by hand.
+# Weekly like the other emulated and arm64 lanes, on request (on-request.yml) or by hand (docs/ci.md#tiers).
 on:
+  schedule:
+    - cron: '13 5 * * 0'
   workflow_dispatch:
     inputs:
       debugger-stack:

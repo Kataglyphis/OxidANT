@@ -45,11 +45,12 @@ Runner slots are what is scarce, so a PR gets the cheap signal and the heavy wor
 - Tier 2, `nightly.yml`. It runs only when `develop` moved. It calls the full Linux x64 lane,
   the license mutations, Windows x64, the docs site and its publish, and then `code-quality-report.yml`.
   Coverage is a job of its own. The full lane runs every test and adds the rustdoc log, the release build, the packages, the clean-host check,
-  the benchmarks and the Linux Pester run. `Nightly verdict` grades the round.
+  and the benchmarks. After a red Linux lane the site is built and its links are checked, but nothing is published.
+  `Nightly verdict` grades the round.
 - Tier 3, a push to `main`. `release.yml` publishes the candidate, or runs every lane, then tags. `codeql.yml` runs then too,
   and on Sundays.
 
-`rust-mutants.yml`, `settings-sweep.yml` and the arm64 and riscv64 lanes keep their weekly schedules.
+`rust-mutants.yml`, `settings-sweep.yml`, both arm64 lanes and the riscv64 lane run every Sunday.
 
 ## Lanes
 
@@ -73,7 +74,7 @@ workflows; the fourth runs its suite for tracked artifacts and this repo's own P
 | Linux arm64 · build + test | `linux-arm64.yml` → `reusable-linux.yml` | on request: `[ci arm64]` or `[ci linux]` in a commit message (`on-request.yml`), or `workflow_dispatch` | same image (a multi-arch index); native `ubuntu-26.04-arm`, no QEMU |
 | Linux riscv64 · cross build + test | `linux-riscv64.yml` → the hub's reusable `container-ci-riscv64.yml` | on request (`[ci riscv64]`, `[ci linux]`), and the weekly GPU run | family Linux CI image (amd64) on `ubuntu-26.04`, plus a sysroot exported from the image's riscv64 child; the tests run under QEMU |
 | Windows x64 · build + test | `windows-x64.yml` → the hub's reusable `container-ci-windows.yml` | nightly, and on request (`[ci windows]`, `[ci x64]`) | family Windows CI image, inherited; `windows-2025`, whose host runs the packaged exe and, in jobs of their own, the renderer tests |
-| Windows arm64 · cross build + test | `windows-arm64-cross.yml` → the hub's reusable `container-ci-windows.yml` | on request (`[ci windows]`, `[ci arm64]`) | the family image's arm64 bundle, inherited from the action's `image-arm64` default; `windows-2025` builds, `windows-11-arm` runs the product |
+| Windows arm64 · cross build + test | `windows-arm64-cross.yml` → the hub's reusable `container-ci-windows.yml` | Sundays, and on request (`[ci windows]`, `[ci arm64]`) | the family image's arm64 bundle, inherited from the action's `image-arm64` default; `windows-2025` builds, `windows-11-arm` runs the product |
 | Linux x64 / arm64 · clean host | `reusable-linux.yml` (job `clean-host`), in both Linux lanes | after the lane's build job, in a full run only | none — the hub's `clean-host-package-check` on the bare `ubuntu-26.04` / `ubuntu-26.04-arm`: the `.deb` through apt, the tarball and the AppImage, each running `--help`, `onnx-runtime` and `media-check` |
 | Docs · build + publish | `docs.yml` (job `docs`) | a PR to `main`/`develop` builds the guides without rustdoc; nightly, `release.yml` and `workflow_dispatch` build and publish the full site | the hub's reusable `build-docs.yml` with `builder: markdown`, `api: rustdoc` and `link-allow: docs/site-links.allow` (both off on a PR); family Linux CI image on `ubuntu-26.04` |
 | CI · retry a runner disk refusal | `retry-disk-refusal.yml` → the hub's `retry-disk-refusal` action | a named lane's failed run (`workflow_run`), never `On request`, `release.yml` or a GPU candidate lane | none — re-runs one job carrying the `runner-disk-refusal` annotation; any other failure stays failed |
@@ -303,7 +304,7 @@ half, `bash scripts/linux/ci-container-steps.sh riscv64-test`, runs `cargo test 
 - **Every container step of the Linux lanes is one named step of `scripts/linux/ci-container-steps.sh`**; `reusable-linux.yml` runs exactly `bash scripts/linux/ci-container-steps.sh <step>`, so reproduce one the same way inside the image. Packaging is the exception: `scripts/linux/package-linux.sh`, run `--privileged` for flatpak-builder.
 - The x64 lane runs the Windows type check on every push, as one step after fmt-clippy. It installs nothing,
   and the arm64 lane skips it.
-- The docs site is `docs.yml`'s, not a lane's. A red lane does not hold it back; a dead link does. How the
+- The docs site is `docs.yml`'s, not a lane's. The nightly run checks it after a red lane too, and then does not publish it. How the
   site is built and checked: the hub's [docs sites](../third_party/ANTfrastructure/docs/docs-sites.md). Two rules
   are this repository's:
   - A module or type re-exported from another workspace crate carries `#[doc(no_inline)]`. Rustdoc then links the
