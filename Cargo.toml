@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/core",
     "crates/telemetry",
+    "crates/ort",
     "crates/inference",
     "crates/text",
     "crates/knowledge",

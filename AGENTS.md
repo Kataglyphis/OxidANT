@@ -27,7 +27,7 @@ the workspace and the root package `oxidant`, a `cdylib`/`staticlib`/`rlib` libr
 Crates from A to E: `crates/accel_bridge`, `crates/assets`, `crates/bridge_support`, `crates/burn_demos`,
 `crates/cli`, `crates/core`, `crates/cxx_bridge`, `crates/esp32`, `crates/esp32-protocol`,
 `crates/esp32-protocol-web`, `crates/etc2_decode`. From G to K: `crates/gui`, `crates/inference`,
-`crates/knowledge`, `crates/knowledge_cli`. From M to P: `crates/media`, `crates/observant`, `crates/probes`,
+`crates/knowledge`, `crates/knowledge_cli`. From M to P: `crates/media`, `crates/observant`, `crates/ort`, `crates/probes`,
 `crates/py_bridge`. From R to W: `crates/render_core`, `crates/speech`, `crates/telemetry`, `crates/text`,
 `crates/text_web`, `crates/vision_core`, `crates/vision_core_web`, `crates/webgpu_renderer`.
 
@@ -66,7 +66,7 @@ A rename, a `[lib] name` change or a bridge file change goes into every consumer
 - BeschleunigerBallett: `crates/cxx_bridge` through Corrosion (a new bridge file joins its `FILES`), and
   `crates/webgpu_renderer` through cargo. Its non-Debug builds select `[profile.bridge]`; without it
   `guarded()` catches no panic.
-- AccelerANTgine, from its text pilot on: `crates/accel_bridge` through Corrosion. The same rules hold.
+- AccelerANTgine: `crates/accel_bridge` through Corrosion. The same rules hold. Its engine runs on `crates/ort`.
 - OrchestrANT: `crates/py_bridge` through a path dependency. Its patch entry names `third_party/tract-linalg`.
 
 The C++ bridges link only wgpu-free crates. A renderer module moves to `crates/render_core`, re-exported
@@ -80,7 +80,7 @@ under its old path, in the change that bridges it.
   ([crates.md § System dependencies](docs/crates.md#system-dependencies)).
 - Add no CPU fallback for a named `KATAGLYPHIS_ORT_DEVICE`: it runs or fails with `ProviderUnavailable`
   ([running.md](docs/running.md)).
-- Never edit `crates/inference/src/ort_plugin_eps.rs`; it is the hub's copy ([running.md](docs/running.md)).
+- Never edit `crates/ort/src/ort_plugin_eps.rs`; it is the hub's copy ([running.md](docs/running.md)).
 - Keep `detect_persons_rgba` and `start_webcam_inference`, and rename nothing named `person_*`:
   OmniAccelerANT binds them. Class names live once, in `kataglyphis_core::coco`.
 - Never rename the root lib back: `[lib] name` sets the file names consumers link

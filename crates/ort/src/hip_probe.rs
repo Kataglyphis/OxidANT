@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
-use crate::provider::ProviderUnavailable;
+use crate::provider::{ProviderUnavailable, CPU_WAY_OUT};
 
 const HIP_RUNTIME: &str = "libamdhip64.so.7";
 const ANSWER_LIMIT: Duration = Duration::from_secs(30);
@@ -16,8 +16,8 @@ const HIP_SUCCESS: c_int = 0;
 const HIP_MEMCPY_HOST_TO_DEVICE: c_int = 1;
 
 /// Fails when the GPU does not answer. No HIP runtime or no device passes: the registration reports those.
-pub(super) fn require_answer(provider: &'static str) -> Result<()> {
-    if answers_within(ANSWER_LIMIT, || copy_to_device(HIP_RUNTIME)) {
+pub(crate) fn require_answer(provider: &'static str, card: i32) -> Result<()> {
+    if answers_within(ANSWER_LIMIT, || copy_to_device(HIP_RUNTIME, card)) {
         return Ok(());
     }
     Err(no_answer(provider).into())
@@ -27,7 +27,7 @@ fn no_answer(provider: &'static str) -> ProviderUnavailable {
     ProviderUnavailable {
         provider,
         reason: format!(
-            "cannot run: a copy to the AMD GPU took over {} seconds. KATAGLYPHIS_ORT_DEVICE=cpu runs on the CPU",
+            "cannot run: a copy to the AMD GPU took over {} seconds. {CPU_WAY_OUT}",
             ANSWER_LIMIT.as_secs()
         ),
     }
@@ -61,8 +61,9 @@ fn answers_within(limit: Duration, work: impl FnOnce()) -> bool {
     false
 }
 
-fn copy_to_device(runtime: &str) {
+fn copy_to_device(runtime: &str, card: i32) {
     type Init = unsafe extern "C" fn(c_uint) -> c_int;
+    type SetDevice = unsafe extern "C" fn(c_int) -> c_int;
     type Malloc = unsafe extern "C" fn(*mut *mut c_void, usize) -> c_int;
     type Memcpy = unsafe extern "C" fn(*mut c_void, *const c_void, usize, c_int) -> c_int;
 
@@ -72,15 +73,19 @@ fn copy_to_device(runtime: &str) {
         let Ok(hip) = libloading::Library::new(runtime) else {
             return;
         };
-        let (Ok(init), Ok(malloc), Ok(memcpy)) = (
+        let (Ok(init), Ok(set_device), Ok(malloc), Ok(memcpy)) = (
             hip.get::<Init>(b"hipInit\0"),
+            hip.get::<SetDevice>(b"hipSetDevice\0"),
             hip.get::<Malloc>(b"hipMalloc\0"),
             hip.get::<Memcpy>(b"hipMemcpy\0"),
         ) else {
             return;
         };
         let mut device = std::ptr::null_mut();
-        if init(0) == HIP_SUCCESS && malloc(&mut device, 4) == HIP_SUCCESS {
+        if init(0) == HIP_SUCCESS
+            && set_device(card) == HIP_SUCCESS
+            && malloc(&mut device, 4) == HIP_SUCCESS
+        {
             let value = 0u32;
             let source = (&raw const value).cast::<c_void>();
             let _ = memcpy(device, source, 4, HIP_MEMCPY_HOST_TO_DEVICE);
@@ -100,17 +105,17 @@ mod tests {
             "{message}"
         );
         assert!(message.contains("30 seconds"), "{message}");
-        assert!(message.contains("KATAGLYPHIS_ORT_DEVICE=cpu"), "{message}");
+        assert!(message.contains(CPU_WAY_OUT), "{message}");
     }
 
     #[test]
     fn a_missing_runtime_copies_nothing() {
-        copy_to_device("libnot-a-hip-runtime.so");
+        copy_to_device("libnot-a-hip-runtime.so", 0);
     }
 
     #[test]
     fn a_library_without_the_hip_symbols_copies_nothing() {
-        copy_to_device("libc.so.6");
+        copy_to_device("libc.so.6", 0);
     }
 
     #[test]

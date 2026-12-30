@@ -74,8 +74,8 @@
  {
   "id": "consumer.oxidant-native-list-dpkg",
   "target": "scripts/linux/package-linux.sh",
-  "find": "        --dpkg dpkg \"${search[@]}\"\n",
-  "replace": "        \"${search[@]}\"\n",
+  "find": " --dpkg dpkg \"${search[@]}\"\n",
+  "replace": " \"${search[@]}\"\n",
   "test": "bash scripts/linux/tests/test-native-notices.sh",
   "why": "Ubuntu's libraries take their license and source from their Debian package."
  },
@@ -1148,5 +1148,94 @@
   "replace": "    feather = real(1.0 if dot(d, mask_dir).v > SUN_MASK_COS_RADIUS else 0.0)",
   "test": "bash scripts/linux/tests/test-shader-vectors.sh",
   "why": "The vectors both renderers check fade the sun mask's cap out from 10 to 12 degrees, or a mirror shows a circle."
- }
+ },
+ {
+  "id": "consumer.oxidant-ort-session-short-input-run",
+  "target": "crates/ort/src/session.rs",
+  "find": "            if elements != Some(input.values.len()) {\n",
+  "replace": "            if elements.is_none() {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-ort-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_ort",
+  "timeout": 900,
+  "why": "An input whose values do not fit its shape is the caller's mistake, which the engine reports as InvalidInputShape."
+ },
+ {
+  "id": "consumer.oxidant-ort-session-migraphx-runs-overlap",
+  "target": "crates/ort/src/session.rs",
+  "find": "    matches!(device, Device::Directml(_) | Device::Migraphx(_))\n",
+  "replace": "    matches!(device, Device::Directml(_))\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-ort-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_ort",
+  "timeout": 900,
+  "why": "Two first runs at once compile the model twice, and MIGraphX then crashes the process."
+ },
+ {
+  "id": "consumer.oxidant-ort-session-whole-numbers-as-floats",
+  "target": "crates/ort/src/session.rs",
+  "find": "            return Err(RunError::OutputType);\n",
+  "replace": "            log::warn!(\"an output is no float tensor\");\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-ort-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_ort",
+  "timeout": 900,
+  "why": "A host that reads floats must learn that an output is none, not find it empty."
+ },
+ {
+  "id": "consumer.oxidant-ort-session-auto-guessed",
+  "target": "crates/ort/src/session.rs",
+  "find": "        if device == Device::Auto {\n",
+  "replace": "        if false {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-ort-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_ort",
+  "timeout": 900,
+  "why": "auto times the detector's input; a model of unknown inputs would run on whichever device comes first."
+ },
+ {
+  "id": "consumer.oxidant-ort-session-profile-ends-twice",
+  "target": "crates/ort/src/session.rs",
+  "find": "        std::mem::take(&mut self.profiling).then(",
+  "replace": "        self.profiling.then(",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-ort-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_ort",
+  "timeout": 900,
+  "why": "ONNX Runtime writes a profile once; a second end must say that none is running."
+ },
+ {
+  "id": "consumer.oxidant-ort-device-of-another-system",
+  "target": "crates/ort/src/device.rs",
+  "find": "        Device::Directml(_) if !cfg!(windows) => {\n",
+  "replace": "        Device::Directml(_) if false => {\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-ort-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_ort",
+  "timeout": 900,
+  "why": "DirectML asked for off Windows fails by name, never as a session on the CPU."
+ },
+ {
+  "id": "consumer.oxidant-ort-host-library-ignored",
+  "target": "crates/core/src/ort_dylib.rs",
+  "find": "        Some(path) => Ok(path.to_path_buf()),\n",
+  "replace": "        Some(_) => search.resolve(Path::is_file),\n",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-core-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_core --lib ort_dylib::",
+  "timeout": 900,
+  "why": "A process that links ONNX Runtime would load a second one, with an environment of its own."
+ },
+ {
+  "id": "consumer.oxidant-accel-session-kept-after-a-failure",
+  "target": "crates/accel_bridge/src/session.rs",
+  "find": "                self.open = None;\n",
+  "replace": "",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-bridge-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_accel_bridge --lib",
+  "timeout": 900,
+  "why": "After a failed load the engine must not run on with the model before."
+ },
+ {
+  "id": "consumer.oxidant-accel-session-second-npu",
+  "target": "crates/accel_bridge/src/session.rs",
+  "find": "        0 => Ok(device),\n        _ => Err(",
+  "replace": "        0.. => Ok(device),\n        _ => Err(",
+  "test": "CARGO_TARGET_DIR=\"${RUNNER_TEMP:-/tmp}/oxidant-bridge-mutations-$(basename \"$PWD\")\" cargo test --locked -p kataglyphis_accel_bridge --lib",
+  "timeout": 900,
+  "why": "A card number no NPU has must fail, not take the first NPU."
+ },
+{
+  "id": "consumer.oxidant-image-versions",
+  "target": "scripts/linux/package-linux.sh",
+  "find": "    if [ -f \"${own}\" ]; then versions+=(--versions-env \"${own}\"); fi\n",
+  "replace": "",
+  "test": "bash scripts/linux/tests/test-native-notices.sh",
+  "why": "The list would name the recipe's versions, not those of the libraries from the image."
+}
 ]

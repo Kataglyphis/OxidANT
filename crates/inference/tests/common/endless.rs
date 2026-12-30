@@ -1,7 +1,12 @@
 //! A model whose run on a bright frame lasts for ages and on a dark one no time, written out by hand: a test of ending a
 //! run must not hope to catch a real model in the middle of one.
 
+#[path = "../../../ort/tests/common/onnx.rs"]
+mod onnx;
+
 use std::path::{Path, PathBuf};
+
+use onnx::{bytes, constant, file, int, node, number, value, BOOL, FLOAT, INT64};
 
 /// The side of the model's square input.
 pub const SIDE: u32 = 32;
@@ -12,76 +17,11 @@ pub const CLASS: i64 = 15;
 /// Trips of a loop that takes well under a microsecond each: centuries.
 const FOR_AGES: i64 = 1 << 60;
 
-const FLOAT: u64 = 1;
-const INT64: u64 = 7;
-const BOOL: u64 = 9;
-
 /// The model as a file in `dir`.
 pub fn endless_model(dir: &Path) -> PathBuf {
     let path = dir.join("endless.onnx");
     std::fs::write(&path, model()).unwrap();
     path
-}
-
-fn varint(mut value: u64) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    while value >= 0x80 {
-        bytes.push(value as u8 | 0x80);
-        value >>= 7;
-    }
-    bytes.push(value as u8);
-    bytes
-}
-
-/// Protobuf's field `id` with a number.
-fn number(id: u64, value: u64) -> Vec<u8> {
-    [varint(id << 3), varint(value)].concat()
-}
-
-/// Protobuf's field `id` with bytes: a string, a packed list or a message.
-fn bytes(id: u64, value: &[u8]) -> Vec<u8> {
-    [
-        varint(id << 3 | 2),
-        varint(value.len() as u64),
-        value.to_vec(),
-    ]
-    .concat()
-}
-
-/// ONNX's `NodeProto`; `attributes` are whole fields.
-fn node(op: &str, inputs: &[&str], outputs: &[&str], attributes: &[Vec<u8>]) -> Vec<u8> {
-    let inputs = inputs.iter().flat_map(|name| bytes(1, name.as_bytes()));
-    let outputs = outputs.iter().flat_map(|name| bytes(2, name.as_bytes()));
-    inputs
-        .chain(outputs)
-        .chain(bytes(4, op.as_bytes()))
-        .chain(attributes.concat())
-        .collect()
-}
-
-/// An integer attribute of a node.
-fn int(name: &str, value: u64) -> Vec<u8> {
-    let attribute = [bytes(1, name.as_bytes()), number(3, value), number(20, 2)];
-    bytes(5, &attribute.concat())
-}
-
-/// ONNX's `ValueInfoProto`: a tensor's name, element type and shape.
-fn value(name: &str, element: u64, shape: &[u64]) -> Vec<u8> {
-    let dims: Vec<u8> = shape
-        .iter()
-        .flat_map(|&d| bytes(1, &number(1, d)))
-        .collect();
-    let tensor = [number(1, element), bytes(2, &dims)].concat();
-    [bytes(1, name.as_bytes()), bytes(2, &bytes(1, &tensor))].concat()
-}
-
-/// ONNX's `TensorProto`, its numbers as raw little-endian bytes.
-fn constant(name: &str, element: u64, shape: &[u64], raw: &[u8]) -> Vec<u8> {
-    let dims = shape.iter().flat_map(|&d| number(1, d));
-    dims.chain(number(2, element))
-        .chain(bytes(8, name.as_bytes()))
-        .chain(bytes(9, raw))
-        .collect()
 }
 
 /// The loop's body: it turns the box's sign and asks for the next trip.
@@ -139,6 +79,5 @@ fn model() -> Vec<u8> {
         bytes(12, &value("output0", FLOAT, &[1, 1, 6])),
     ]
     .concat();
-    // IR version 8 and operator set 13, which every ONNX Runtime the project loads knows.
-    [number(1, 8), bytes(7, &graph), bytes(8, &number(2, 13))].concat()
+    file(&graph, &[])
 }

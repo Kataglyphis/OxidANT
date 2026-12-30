@@ -49,6 +49,33 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - A stop that came before the model began was forgotten, and the whole answer was written.
 - A look hung for ever when one of its threads fell over.
 
+### Fixed (2026-12-30, the licence list's versions)
+
+- `THIRD-PARTY-NOTICES.txt` names the ONNX Runtime and libvpl that the package holds. It took both versions from the pinned
+  recipe, which is ahead of today's images: 1.32.0 for a shipped 1.31.1.
+
+### Added (2026-12-29, one ONNX Runtime session for the detector and AccelerANTgine)
+
+- `crates/ort` (`kataglyphis_ort`) holds everything about ONNX Runtime that the detector had: loading it, the devices, the
+  plugin modules, the CUDA and HIP checks. `ModelSession` there runs any model of float inputs by name, from several
+  threads at once. `kataglyphis_inference` re-exports the old paths.
+- `kataglyphis_accel_bridge` has a `session` area, so AccelerANTgine drops its own C++ session, plugin and probe code.
+- `kataglyphis_core::ort_dylib::host_links` names the ONNX Runtime a host program links itself. It goes before the search,
+  for `ort` and GenAI alike, so a process never holds two. Its path is then a debug line in
+  the log, not an info line on every start.
+- A session on MIGraphX takes one run at a time, as on DirectML. Two threads crashed it in the first run of a model
+  with dynamic sides, found on an RX 9070 XT.
+- `Device::Migraphx` takes a card's number, for a host that has one. The device names still take none for `migraphx`.
+
+### Changed (2026-12-29, one ONNX Runtime session for the detector and AccelerANTgine)
+
+- The `dnnl` device computes with `KATAGLYPHIS_ORT_THREADS` threads, as every other device does. oneDNN has a pool of its
+  own and took one thread per physical core before.
+- A device this system never has (`directml` off Windows, `dnnl` off x86_64) is `ProviderUnavailable` on every path, as a
+  missing provider is.
+- A refused graphics card, and now a missing plugin module too, ends with "The cpu device runs on the CPU". It named
+  `KATAGLYPHIS_ORT_DEVICE=cpu` before, which a program that links the crate does not read.
+
 ### Added (2026-12-29, the Python bridge on Android)
 
 - `kataglyphis_py_bridge` has its detector on ONNX Runtime, its language models and its agent on Android too, as OrchestrANT's

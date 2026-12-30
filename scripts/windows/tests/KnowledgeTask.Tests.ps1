@@ -1,6 +1,6 @@
 #requires -Version 7.0
 
-Describe 'Start-KnowledgeTask.ps1' {
+Describe 'Start-KnowledgeTask.ps1' -Skip:(-not $IsWindows) {
     BeforeAll {
         $script:starter = Join-Path $PSScriptRoot '..\Start-KnowledgeTask.ps1'
         $script:program = Join-Path $TestDrive "Pro gramm\it's.cmd"

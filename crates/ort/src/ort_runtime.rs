@@ -27,7 +27,13 @@ fn loaded() -> Result<&'static (PathBuf, ort::environment::Environment)> {
                 .map_err(|e| format!("failed to load {}: {e}", path.display()))?
                 .build()
                 .map_err(|e| format!("no ORT environment over {}: {e}", path.display()))?;
-            log::info!("ONNX Runtime loaded from {}", path.display());
+            // News only after a search; a host that links the library knows, and its users read the line on every start.
+            let level = if kataglyphis_core::ort_dylib::is_host_linked() {
+                log::Level::Debug
+            } else {
+                log::Level::Info
+            };
+            log::log!(level, "ONNX Runtime loaded from {}", path.display());
             Ok((path, environment))
         })
         .as_ref()
@@ -61,7 +67,7 @@ mod tests {
     fn every_session_starts_from_the_builder_that_stays_on_the_cpu() {
         let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         // The arm64 run job gets the test program without the sources; the lane that built it reads them.
-        if !crates.join("inference/src/ort_runtime.rs").is_file() {
+        if !crates.join("ort/src/ort_runtime.rs").is_file() {
             eprintln!("no sources at {}: nothing to read", crates.display());
             return;
         }
@@ -80,7 +86,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(own, [Path::new("inference/src/ort_runtime.rs")]);
+        assert_eq!(own, [Path::new("ort/src/ort_runtime.rs")]);
     }
 
     fn scratch_file(name: &str, bytes: &[u8]) -> PathBuf {
