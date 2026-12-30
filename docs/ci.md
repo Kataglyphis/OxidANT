@@ -72,7 +72,7 @@ workflows; the fourth runs its suite for tracked artifacts and this repo's own P
 | Linux x64 · build + test | `linux-x64.yml` → `reusable-linux.yml` | tier 1 on every push to `develop` and PR; the full lane nightly, by `workflow_dispatch` and on `main` through `release.yml` | family Linux CI image, inherited; `ubuntu-26.04` |
 | Linux arm64 · build + test | `linux-arm64.yml` → `reusable-linux.yml` | on request: `[ci arm64]` or `[ci linux]` in a commit message (`on-request.yml`), or `workflow_dispatch` | same image (a multi-arch index); native `ubuntu-26.04-arm`, no QEMU |
 | Linux riscv64 · cross build + test | `linux-riscv64.yml` → the hub's reusable `container-ci-riscv64.yml` | on request (`[ci riscv64]`, `[ci linux]`), and the weekly GPU run | family Linux CI image (amd64) on `ubuntu-26.04`, plus a sysroot exported from the image's riscv64 child; the tests run under QEMU |
-| Windows x64 · build + test | `windows-x64.yml` → the hub's reusable `container-ci-windows.yml` | nightly, and on request (`[ci windows]`, `[ci x64]`) | family Windows CI image, inherited; `windows-2025`, whose host runs the renderer tests and the packaged exe |
+| Windows x64 · build + test | `windows-x64.yml` → the hub's reusable `container-ci-windows.yml` | nightly, and on request (`[ci windows]`, `[ci x64]`) | family Windows CI image, inherited; `windows-2025`, whose host runs the packaged exe and, in jobs of their own, the renderer tests |
 | Windows arm64 · cross build + test | `windows-arm64-cross.yml` → the hub's reusable `container-ci-windows.yml` | on request (`[ci windows]`, `[ci arm64]`) | the family image's arm64 bundle, inherited from the action's `image-arm64` default; `windows-2025` builds, `windows-11-arm` runs the product |
 | Linux x64 / arm64 · clean host | `reusable-linux.yml` (job `clean-host`), in both Linux lanes | after the lane's build job, in a full run only | none — the hub's `clean-host-package-check` on the bare `ubuntu-26.04` / `ubuntu-26.04-arm`: the `.deb` through apt, the tarball and the AppImage, each running `--help`, `onnx-runtime` and `media-check` |
 | Docs · build + publish | `docs.yml` (job `docs`) | a PR to `main`/`develop` builds the guides without rustdoc; nightly, `release.yml` and `workflow_dispatch` build and publish the full site | the hub's reusable `build-docs.yml` with `builder: markdown`, `api: rustdoc` and `link-allow: docs/site-links.allow` (both off on a PR); family Linux CI image on `ubuntu-26.04` |
@@ -119,12 +119,13 @@ reproduce a lane, run it by hand in a local container of the image; no local dri
   `Build-Windows.ps1 -SkipTests`. `Invoke-DebugTests.ps1`
   runs the workspace tests, all but the WebGPU renderer's, and builds the
   renderer's lib, one binary per `tests\*.rs` and one per `test = true` example into
-  `target\host-tests\tests.json`. The
-  lane's `host-command` then runs, on the runner host, those binaries
-  (`Invoke-HostTests.ps1`, through the hub's `Invoke-StagedTests.ps1 -AssertVerdict`, with
-  `KATAGLYPHIS_REQUIRE_GPU=1`; it fails if the list, a binary or a passing test is
-  missing, so it never reports green over nothing) and the packaged exe's `onnx-runtime`
-  and `media-check` (`dist/windows-x64/bundle/kataglyphis_cli.exe`). `Invoke-DebugTests.ps1`
+  `target\host-tests`, with their list `tests.json`. The
+  lane's `host-command` then runs the packaged exe's `onnx-runtime` and `media-check` on the runner host
+  (`dist/windows-x64/bundle/kataglyphis_cli.exe`). Three `renderer-tests` jobs follow, and each runs a third of the
+  renderer's binaries. They call `Invoke-HostTests.ps1` with `-Part` and `-Parts`, which starts the hub's
+  `Invoke-StagedTests.ps1 -AssertVerdict`. `KATAGLYPHIS_REQUIRE_GPU=1` is set. A job fails if the list, a binary or a
+  passing test is missing, so it never reports green over nothing. At the end of the build these tests took up to three
+  hours, too long for its time limit. `Invoke-DebugTests.ps1`
   fetches the model first and sets `KATAGLYPHIS_REQUIRE_MODEL=1`, so the real-model tests cannot pass by skipping. They find the chain ORT through
   `$env:ONNX_ROOT\bin`, before any staging.
   The renderer's programs run on two software drivers. `Invoke-HostTests.ps1` lists those for DirectX, on

@@ -3,11 +3,15 @@
 [CmdletBinding()]
 param(
   # The container's workspace path, which test binaries embed via CARGO_MANIFEST_DIR for fixtures.
-  [string]$ContainerRoot = 'C:\ws'
+  [string]$ContainerRoot = 'C:\ws',
+  # Every -Parts-th program of each driver, from the -Part-th on, counted from 0 as a job matrix counts; by default all.
+  [ValidateRange(0, 99)][int]$Part = 0,
+  [ValidateRange(1, 100)][int]$Parts = 1
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+if ($Part -ge $Parts) { throw "Part $Part of $Parts does not exist: the parts count from 0." }
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $manifest = Join-Path $repoRoot 'target\host-tests\tests.json'
@@ -47,6 +51,10 @@ foreach ($entry in $warp) {
   # One at a time: WARP and its shader converter fault when several devices work at once.
   $entry.args = @($entry.args) + '--test-threads=1', '--skip', 'reload'
 }
+
+function Select-Part([object[]]$All) { for ($at = $Part; $at -lt $All.Count; $at += $Parts) { $All[$at] } }
+$warp = @(Select-Part $warp)
+$lavapipe = @(Select-Part $lavapipe)
 
 # The arm64 lane's runner too, so both Windows lanes count passes, failures and self-skips the same way.
 $hubScripts = Join-Path $repoRoot 'third_party\ANTfrastructure\windows\scripts'

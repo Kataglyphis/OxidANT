@@ -47,8 +47,10 @@ $hostTestsDir = Join-Path $repoRoot 'target\host-tests'
 if (Test-Path -LiteralPath $hostTestsDir) { Remove-Item -LiteralPath $hostTestsDir -Recurse -Force }
 $null = New-Item -ItemType Directory -Force -Path $hostTestsDir
 $entries = foreach ($exe in $executables) {
+  # Beside the manifest, so this folder alone takes the tests to other runners (windows-x64.yml).
+  Copy-Item -LiteralPath $exe -Destination $hostTestsDir
   [pscustomobject][ordered]@{
-    exe = [System.IO.Path]::GetRelativePath($hostTestsDir, $exe)
+    exe = Split-Path -Leaf $exe
     kind = 'cargo'
     args = @('--nocapture')
     skip_pattern = '^SKIP: no GPU adapter'
