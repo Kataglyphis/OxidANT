@@ -28,7 +28,7 @@ BeforeAll {
 }
 
 Describe 'The version of the ORT DLL' {
-  It 'is the one that the DLL states' {
+  It 'is the one that the DLL states' -Skip:(-not $IsWindows) {
     Get-OrtDllVersion -Path (Join-Path $env:SystemRoot 'System32\kernel32.dll') | Should -Match '^v\d+(\.\d+)+$'
   }
 
