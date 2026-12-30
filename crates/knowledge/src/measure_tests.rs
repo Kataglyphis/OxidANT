@@ -727,7 +727,7 @@ fn a_saved_measurement_quotes_nothing_and_can_be_read_again() {
     for word in ["Zimtlaterne", "Quarzvogel", "Musterstadt", "Haus"] {
         assert!(!text.contains(word), "{word} in {text}");
     }
-    assert!(text.contains("words=1,meaning=1,names=0,damping=60"));
+    assert!(text.contains("words=1,meaning=1,names=0,named=2,damping=60"));
     assert_eq!(measured.version, env!("CARGO_PKG_VERSION"));
     assert_eq!(Measured::read(&text), Ok(measured));
     assert!(Measured::read("[]").is_err());
