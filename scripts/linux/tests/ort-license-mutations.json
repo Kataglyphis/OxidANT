@@ -74,8 +74,8 @@
  {
   "id": "consumer.oxidant-native-list-dpkg",
   "target": "scripts/linux/package-linux.sh",
-  "find": "        --dpkg dpkg \"${search[@]}\"\n",
-  "replace": "        \"${search[@]}\"\n",
+  "find": " --dpkg dpkg \"${search[@]}\"\n",
+  "replace": " \"${search[@]}\"\n",
   "test": "bash scripts/linux/tests/test-native-notices.sh",
   "why": "Ubuntu's libraries take their license and source from their Debian package."
  },
@@ -1148,5 +1148,13 @@
   "replace": "    feather = real(1.0 if dot(d, mask_dir).v > SUN_MASK_COS_RADIUS else 0.0)",
   "test": "bash scripts/linux/tests/test-shader-vectors.sh",
   "why": "The vectors both renderers check fade the sun mask's cap out from 10 to 12 degrees, or a mirror shows a circle."
- }
+ },
+{
+  "id": "consumer.oxidant-image-versions",
+  "target": "scripts/linux/package-linux.sh",
+  "find": "    if [ -f \"${own}\" ]; then versions+=(--versions-env \"${own}\"); fi\n",
+  "replace": "",
+  "test": "bash scripts/linux/tests/test-native-notices.sh",
+  "why": "The list would name the recipe's versions, not those of the libraries from the image."
+}
 ]

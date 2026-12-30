@@ -140,6 +140,8 @@ texts beside it. `packaging/third-party/components.json` names each library by i
 [license catalogue](../third_party/ANTfrastructure/docs/native-license-catalogue.md), which has the licenses.
 On Linux the libraries of Ubuntu, GTK, GLib and glibc among them, are listed by their Debian package instead.
 For a library under a GNU or Mozilla license the list names the source of exactly the shipped version.
+The versions are those of the image (`/opt/scripts/core/versions.env`) and of the Windows DLL, because the pinned recipe
+may already be ahead. An older version than the recipe's needs its address in the row's `shipped_sources`.
 A library without a row, a package or that address fails the build: add its file name to the row of its library, or a new row.
 
 The MSIX uses only `images/logo.png`. The shared MSIX stager rejects a missing,

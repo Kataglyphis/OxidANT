@@ -56,6 +56,14 @@ try { Import-BuildModule @('WindowsNsis.Common', 'WindowsMsvcRuntimeNotice.Commo
   throw "This build needs ANTfrastructure's WindowsNsis.Common (CON302, third_party/ANTfrastructure/docs/adopting-in-a-new-project.md § NSIS setups); move third_party/ANTfrastructure to it or later. ($($_.Exception.Message))"
 }
 
+# The DLL's own version, as the hub's versions.env writes it; the pinned recipe may already be ahead of the image.
+function Get-OrtDllVersion {
+  param([Parameter(Mandatory)][string]$Path)
+  $version = (Get-Item -LiteralPath $Path).VersionInfo.ProductVersion
+  if ($version -notmatch '^\d+(\.\d+)+') { throw "$Path names no version: '$version'" }
+  return "v$($Matches[0])"
+}
+
 # Every payload gets the target's crate texts, the wheel texts that match its ORT DLL and the list of its native libraries; returns its licenses folder.
 function Add-ThirdPartyLicenses {
   param([Parameter(Mandatory)][string]$Directory, [Parameter(Mandatory)][string]$CargoLicenses)
@@ -63,13 +71,17 @@ function Add-ThirdPartyLicenses {
   Initialize-BuildDirectory -Path $licenses -Empty
   Copy-Item -LiteralPath $CargoLicenses -Destination (Join-Path $licenses 'cargo') -Recurse
   $ortDll = Join-Path $Directory 'onnxruntime.dll'
-  if (Test-Path -LiteralPath $ortDll -PathType Leaf) { $null = Copy-OrtWheelLicenses -OrtDll $ortDll -WheelDir (Get-OrtChainWheelStore) -Destination $Directory }
+  $ownVersions = @()
+  if (Test-Path -LiteralPath $ortDll -PathType Leaf) {
+    $null = Copy-OrtWheelLicenses -OrtDll $ortDll -WheelDir (Get-OrtChainWheelStore) -Destination $Directory
+    $ownVersions = @('--define', "ONNXRUNTIME_VERSION=$(Get-OrtDllVersion -Path $ortDll)")
+  }
   # The hub's reader takes each library's license from its catalogue and fails on a DLL that components.json does not name.
   $hubScripts = Join-Path $workspacePath 'third_party\ANTfrastructure\linux\scripts'
-  Invoke-BuildExternal -Context $context -File 'python' -Parameters @('-I', (Join-Path $hubScripts '06-packaging\third_party_notices_tree.py'),
+  Invoke-BuildExternal -Context $context -File 'python' -Parameters (@('-I', (Join-Path $hubScripts '06-packaging\third_party_notices_tree.py'),
     '--manifest', (Join-Path $workspacePath 'packaging\third-party\components.json'), '--root', $Directory, '--dest', $licenses,
     '--platform', 'windows', '--repo', $workspacePath, '--project', 'OxidANT', '--project-license', 'LICENSE',
-    '--versions-env', (Join-Path $hubScripts '01-core\versions.env')) | Out-Null
+    '--versions-env', (Join-Path $hubScripts '01-core\versions.env')) + $ownVersions) | Out-Null
   return $licenses
 }
 
