@@ -82,37 +82,46 @@ its own guess good.
 | Reason | When |
 | --- | --- |
 | `SaysSo` | The model says that it did not find it, and states nothing a source holds. "No damage was found" is an answer when the paper says so |
-| `NotInSources` | A number of three digits or more, a small one with a unit ("30 days"), a date, a code or a person ("Herr Falk", "Mrs Lee") stands in no source |
+| `NotInSources` | A number of three digits or more, a small one with a unit ("30 days"), a date, a code or a person ("Herr Falk", "Mrs Lee") stands in no source. A sum of amounts that the same sentence names is none |
 | `FromOrders` | The line it comes from, or the one before it, tells a language model what to answer |
-| `OtherFits` | The value is of the row beside the one the answer names, of another file than the named one, or of papers later than the asked year; or a newer paper with the same line, or a file that explains more of the question, fits better |
 
 - A doubted answer has no marks. `Unsure::text` replaces it: "I did not find this for certain in your files", the files, and no
   guess. A model that says so itself keeps its own words, unless it adds a number of its own.
 - `knowledge ask` prints the lines under the answer, or `NOT CERTAIN` with the reason and that text.
 
-It catches the smaller part, so the marked line stays the reader's check. Measured on 2026-12-31:
+A doubt takes the answer from the reader. So a rule stays only when it catches three wrong answers or more for each right one it
+takes back, on files that no rule was made with. The doubt catches the smaller part, and the marked line stays the reader's
+check. Measured on 2026-12-31 with recorded answers of real models, by the rules before and after that day's change:
 
-| Answers | Right, but doubted | Wrong or partly wrong, and doubted | Of these the model said so itself |
-| --- | --- | --- | --- |
-| 888 of four models to 222 questions, which the rules were chosen on | 0 of 581 | 93 of 234 | 71 |
-| 228 of three models to 76 more questions, looked at while the rules were reworked | 1 of 149 | 24 of 60 | 14 |
-| 52 written by hand to papers of a made-up household that no rule had seen, checked once | 1 of 34 | 10 of 18 | 0 |
+| Answers | Right, but doubted: before, now | Wrong or partly wrong, and doubted: before, now |
+| --- | --- | --- |
+| 2,887 of nine models to questions about the four archives the rules were made with | 25, 2 of 2,165 | 244, 170 of 722 |
+| 550 of three models to 100 questions about three new archives: a food truck, holiday cottages, a music school | 34, 0 of 437 | 34, 19 of 113 |
+| 222 of them to 37 questions about a campsite | 37, 2 of 180 | 23, 16 of 42 |
+| 216 of them to 36 questions about an amateur theatre | 14, 2 of 171 | 16, 9 of 45 |
+| 215 of them to 36 questions about a vet's practice, written after the last change | 24, 1 of 168 | 4, 3 of 47 |
+| 120 written by hand to papers of two made-up households | 3, 1 of 78 | 25, 10 of 42 |
 
-- The last row is the fairest for right answers. Its wrong ones are slips that Claude thought up, so their share says little
-  about real models. The rules before the rework doubted 3 and 3 there. No person checked any verdict.
-- Of the recorded answers that state something wrong it doubts one in seven: 32 of 209. The rules before doubted 45, and 20
-  right answers instead of 1. The others mostly take a real number from the wrong line or leave out a part of a list.
-- What a model reckons itself stands in no source: "745 and 85, so 830 euros a month" is doubted, right as it is.
+- The three models answered each question twice, with and without [search by meaning](#search-by-meaning). What the rules now
+  read better was found in rows two to four, so only the vet's practice is new to them. No person checked any verdict.
+- **No answer is doubted because another file seems to fit better.** Seven rules did that: a row with another name, a row or a
+  file of the same kind that shares more words with the question, the same line in a newer paper, another file than the named
+  one, a paper of later years, and a file that explains more of the question. They took back 21 right answers to catch 72 wrong
+  ones on the old archives, but 58 to catch 24 on the new ones. Files of one kind share most words of a question, and
+  any of them looked like the better one.
+- What the program misread is no guess any more: "Lumo 200 149,00 €" in a bill holds a 200 and 149,00 €, a day in July without
+  a year is in July 2027 too, and "No, smoking is not allowed, as the house rules state ..." is an answer.
+- The price: of 797 answers that state something wrong the rules now doubt 45, and doubted 149 before. Most of the rest take a
+  real number from the wrong line, or leave out a part of a list. 632 of them have a marked line to check them by.
+- What a model reckons without naming the parts is doubted, right as it may be: a sum, a difference, a date. So is "2027 it is
+  Mrs Petit, for 2025 the files name nobody", a half answer that says so.
 - Two rules were tried and left out. "No source explains a word of the question" doubted 60 of 287 right answers on questions it
   was not tuned on: verbs, slang and typing errors set it off. "Another line of the same text holds more words of the question"
   doubted 46 right answers to catch 14 wrong ones in a rough trial.
 - No model made up a person in 2,013 answers. That rule is a guard, and only a title tells a name: in German every noun begins
   like one.
-- In the first two rows together, the right file is among the named ones for the one right answer it doubts, for 17 of 29
-  guesses, and for 10 of 84 answers that found nothing: there the search had mostly not brought it.
 - Marks of the 67 right answers about two unseen households that have some: none beside the point, and two are three lines
-  long where one was meant. Of the 76 questions 143 of 148 right answers have a mark, and 29 of the 36 wrong ones nobody
-  doubts show a line to check them by.
+  long where one was meant.
 - Hidden orders: of 31 answers that followed one, 13 are doubted and 15 more mark the order itself, so a reader sees it.
 
 ## Search by meaning

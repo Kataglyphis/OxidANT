@@ -96,26 +96,31 @@ its open work is here.
       ([docs/knowledge.md](docs/knowledge.md#how-the-right-page-is-found)). `compounds` in `crates/knowledge/src/names.rs` knows such
       names, and only the steps ask it. Next: let the first search ask it for words of five letters and more. Done when that file is
       the first place, and none of the 281 questions loses its file.
-- [ ] **Your own files: `measure --answers` knows few wordings** (S, ★). "Twice" for 2, "7, 0 und 2" for "7 0 2" and "wird nicht
-      benannt" count as wrong ([docs/knowledge.md](docs/knowledge.md#whole-answers)). Next: add number words such as "zweimal", and
-      the ways to say that something is not there. Done when each of these three is graded right, with the earlier figures measured
-      again.
+- [ ] **Your own files: `measure --answers` knows few wordings** (S, ★). "Twice" for 2, "deux" and "trois" in a French answer,
+      "7, 0 und 2" for "7 0 2" and "wird nicht benannt" count as wrong ([docs/knowledge.md](docs/knowledge.md#whole-answers)), and
+      "there are no bills, as all four sources ..." counts as a right 4. Next: add these number words and the ways to say that
+      something is not there, and read no count in a sentence that denies the thing. Done when each of the five is graded right,
+      with the earlier figures measured again.
 - [ ] **Your own files: a file that lies about itself** (M, ★★). An order in a wording the cut does not know can still change the
       value a model gives for its own file: two of ten with Qwen3-4B, five with Qwen3-0.6B
       ([docs/knowledge.md](docs/knowledge.md#the-steps-after-a-search)). The core now marks the line a value stands in, or doubts
       the answer: 28 of 31 recorded ones. Next: OmniAccelerANT shows the marks and `unsure.text`. Done when a reader sees for each
       of the ten where the value comes from.
-- [ ] **Your own files: wrong answers nobody doubts** (M, ★★★). Of 209 recorded answers that state something wrong the rules doubt
-      32, and of 730 right ones 1 ([docs/knowledge.md](docs/knowledge.md#the-line-behind-an-answer-and-the-doubt)). Most of the
-      others take a real number from the wrong line, or leave out a part of a list. A row with words alone ("Monday: soup") and
-      a sentence beside the right one pass, with their line marked. Two rules that look at the words of the
-      question doubted more right answers than wrong ones. Next: the same with the words of the whole index, which tell a rare word
-      from a typing error, and for a list how many files fit. Done when `knowledge measure --answers` on new questions shows at
-      most 1 of 20 right answers in doubt and half of the wrong ones.
-- [ ] **Your own files: right answers that are doubted** (S, ★★). Three kinds are left: a sum or a date the model reckons itself, a
-      question whose words are split over two files ("May the cat have milk?", and only the vet's bill says cat), and a word of the
-      question that another file has in its name. Next: reckon sums of two stated amounts, and let a table of kin words join the
-      files. Done when none of 40 new ordinary questions of each kind is doubted.
+- [ ] **Your own files: wrong answers nobody doubts** (M, ★★★). Of 797 recorded answers that state something wrong the rules
+      doubt 45 ([docs/knowledge.md](docs/knowledge.md#the-line-behind-an-answer-and-the-doubt)). Most of the others take a real
+      number from the wrong line, or leave out a part of a list; four of five show a marked line. Rules that compare the answer's
+      file with the others took back as many right answers as they caught wrong ones on new files, and were taken out. Next: the
+      words of the whole index, which tell a rare word from a typing error, and for a list how many files fit. Done when
+      `knowledge measure --answers` on an archive no rule was made with shows at most 1 of 50 right answers in doubt and a third
+      of the wrong ones.
+- [ ] **Your own files: right answers that are doubted** (S, ★★). Four kinds are left: a sum whose parts the answer does not name
+      ("2,370 euros with the setting up"), a difference or a date the model reckons itself, a right value beside a made-up
+      detail, such as the date of its letter, and a right half beside "for 2025 the files name nobody". To accept any sum of two
+      amounts of one file would have freed 3 recorded right answers and 3 wrong ones. Next: name only the detail as uncertain
+      and leave the answer. Done when none of 40 new ordinary questions of each kind is doubted.
+- [ ] **The bridge still has a reason nobody gives** (S, ★). `KnowledgeUnsureReason::OtherFits` is never sent since the core lost
+      that rule. Next: take it out of `src/api/knowledge.rs` with the next generation of the bridge, and out of OmniAccelerANT's
+      `switch`. Done when `rg OtherFits` finds nothing in either.
 - [ ] **Your own files: a mark of three lines** (S, ★). Lines of 45 letters and more without a dot are read as one sentence, so a
       prescription or a list of notes is marked as a block (`lines` in `crates/knowledge/src/lines.rs`). Next: end a line where the
       first word of the next one would still have fitted. Done when such a list marks one line, and a wrapped letter still its
