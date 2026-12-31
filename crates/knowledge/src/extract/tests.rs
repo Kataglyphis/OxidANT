@@ -261,7 +261,7 @@ fn every_piece_of_a_long_table_carries_its_first_row() {
             "{}",
             page.text
         );
-        assert!(page.text.len() < crate::store::PART_CHARS + 100);
+        assert!(page.text.len() < crate::intake::PART_CHARS + 100);
     }
     assert!(reading.pages.last().unwrap().text.ends_with("Firma\t600"));
 }

@@ -392,14 +392,23 @@ Nobody finds a source from the moment it is taken out. Its words go afterwards, 
 hundred texts of 60 passages, with hardly a word twice, took 29 to 43 seconds on a PC (2026-12-31).
 
 - `settle` works in turns of a fifth of a second. Whoever changes a source, asks or stops goes first, and waits for about
-  half a second at most. On a slow disk one step can take longer. Then it is broken off, undone and done again later.
+  half a second at most. A slow step is broken off, undone and done again later. A disk that is busy with something else can
+  take longer for the commit alone, with or without an erasing.
+- A look and a reading stand aside in the same way. A text of more than 40 pieces goes in piece by piece. If that is cut, no
+  file holds the text, the next `settle` erases its beginning, and the file is read again.
+- A change of another program goes first too: each has a share of the file `change.lock`, which every job asks for. An older
+  version does not know that file and waits for the end of a turn.
+- No commit brings SQLite's side file home. The jobs do so between two turns, every 4 MB: on Windows a commit that makes this
+  file longer takes 200 ms, one that uses it again from its start 4 ms (2026-12-31, with a second connection open).
 - SQLite puts its word lists together bit by bit and keeps the old lists until all is done. Its `secure-delete` passes those
   over, so `settle` finishes what was begun. Otherwise words stay in the file.
 - A long text goes four passages at a time. No file can take it up again meanwhile: one that comes back is read anew.
 - `look` tells its count first and erases nothing. A program in Rust calls `settle` afterwards.
 - A removed source stands in the index without its name until SQLite's side file is emptied too. By that `is_unsettled` knows
   after a stop or a crash that there is more to do.
-- Another program that uses the same index cannot be seen, so it waits for the end of a turn.
+- The file gets shorter at the end. The list of all words keeps pages that it emptied until it puts itself together the next
+  time: of 5 MB 1.7 stayed after everything was erased. An index made before this version stays as long as it is, and
+  uses its free pages again.
 
 ## How a file that breaks its reader is contained
 

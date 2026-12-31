@@ -1,36 +1,25 @@
-//! The SQLite file: its tables, who writes to it, and how a text goes in once however many files hold it.
+//! The SQLite file: its tables, who opens it, and which of them holds a text.
 
 use std::fs::{File, OpenOptions, TryLockError};
-use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
-use std::sync::{MutexGuard, PoisonError};
 use std::time::Duration;
 
-use rusqlite::hooks::Wal;
-use rusqlite::{
-    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
-};
+use rusqlite::{params, Connection, OpenFlags, Transaction, TransactionBehavior};
 
 use crate::kinds::State;
-use crate::{meaning, AtWork, Busy, Knowledge, KnowledgeError};
+use crate::{meaning, Knowledge, KnowledgeError};
 
 pub const INDEX_FILE: &str = "index.sqlite";
 const JOB_FILE: &str = "job.lock";
 /// "KNOW": tells our file from any other SQLite database.
 const APPLICATION_ID: i32 = 0x4b4e_4f57;
 const SCHEMA_VERSION: i32 = 2;
-/// Raised when a reader gets better, so the files it read before are read again.
-const READER_VERSION: i64 = 1;
 /// Another connection's short write is waited for, never reported.
 const BUSY_WAIT: Duration = Duration::from_secs(5);
 /// SQLite itself asks only every 100 ms after a while, and would miss the short time between two turns of an erasing.
 const ASK_AGAIN: Duration = Duration::from_millis(5);
-/// So many pages in the side file are moved to their place, as SQLite does by itself.
-const SIDE_FILE_PAGES: i32 = 1_000;
-/// The longest piece of text in one row; an answer cuts its excerpts out of these.
-pub(crate) const PART_CHARS: usize = 2_400;
 /// A longer document belongs to the library, where it cannot push a letter out of an answer.
-const PAPER_PAGES: usize = 40;
+pub(crate) const PAPER_PAGES: usize = 40;
 
 const SCHEMA: &str = "
 CREATE TABLE source(
@@ -151,6 +140,10 @@ pub fn open(path: &Path) -> Result<Connection, KnowledgeError> {
             "its layout is {version}, this version knows {SCHEMA_VERSION}"
         )));
     }
+    if is_new {
+        // Only an empty file takes it. Free pages can then go back to the disk without writing the whole index anew.
+        db.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
+    }
     db.pragma_update(None, "journal_mode", "WAL")?;
     db.pragma_update(None, "synchronous", "NORMAL")?;
     db.pragma_update(None, "foreign_keys", true)?;
@@ -182,95 +175,7 @@ pub fn open_reader(path: &Path) -> Result<Connection, KnowledgeError> {
     Ok(db)
 }
 
-/// What [`take_in`] did with a file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Taken {
-    New,
-    /// The index had this text; the file is only linked to it.
-    Known,
-    /// The caller relied on a text that was erased meanwhile: the file has to be read after all.
-    TextNeeded,
-}
-
-/// Gives file `file` the text with this hash; `reading` may be missing when the index knew the hash.
-pub fn take_in(
-    tx: &Transaction<'_>,
-    file: i64,
-    sha256: &[u8; 32],
-    reading: Option<Reading>,
-) -> Result<Taken, KnowledgeError> {
-    let known: Option<i64> = tx
-        .prepare_cached("SELECT id FROM content WHERE sha256 = ?1")?
-        .query_row([sha256], |row| row.get(0))
-        .optional()?;
-    if let Some(content) = known {
-        link(tx, file, content)?;
-        settle_shelf(tx, content)?;
-        return Ok(Taken::Known);
-    }
-    let Some(reading) = reading else {
-        return Ok(Taken::TextNeeded);
-    };
-    let pieces = pieces_of(&reading.pages);
-    tx.prepare_cached(
-        "INSERT INTO content(sha256, reader, state, detail, pages, shelf) VALUES (?1, ?2, ?3, ?4, ?5, 'library')",
-    )?
-    .execute(params![
-        sha256,
-        READER_VERSION,
-        reading.state,
-        reading.detail,
-        reading.page_count.max(pieces.len())
-    ])?;
-    let content = tx.last_insert_rowid();
-    link(tx, file, content)?;
-    let shelf = shelf_of(tx, content)?;
-    tx.prepare_cached("UPDATE content SET shelf = ?2 WHERE id = ?1")?
-        .execute(params![content, shelf])?;
-    for (page, part, text) in pieces {
-        tx.prepare_cached(
-            "INSERT INTO passage(content_id, page, part, origin) VALUES (?1, ?2, ?3, 'text')",
-        )?
-        .execute(params![content, page, part])?;
-        tx.prepare_cached(&format!(
-            "INSERT INTO {shelf}_text(rowid, text) VALUES (?1, ?2)"
-        ))?
-        .execute(params![tx.last_insert_rowid(), text])?;
-    }
-    for (page, why) in &reading.todo {
-        tx.prepare_cached("INSERT OR IGNORE INTO page_todo VALUES (?1, ?2, ?3)")?
-            .execute(params![content, page, why])?;
-    }
-    Ok(Taken::New)
-}
-
-/// Every page's text in pieces; pages without a number count on, so each piece of a document has its own place.
-fn pieces_of(pages: &[Page]) -> Vec<(Option<u32>, usize, &str)> {
-    let (mut pieces, mut unnumbered) = (Vec::new(), 0);
-    for page in pages {
-        for (part, text) in split(&page.text).into_iter().enumerate() {
-            let part = if page.number.is_some() {
-                part
-            } else {
-                unnumbered
-            };
-            unnumbered += usize::from(page.number.is_none());
-            pieces.push((page.number, part, text));
-        }
-    }
-    pieces
-}
-
-fn link(tx: &Transaction<'_>, file: i64, content: i64) -> Result<(), KnowledgeError> {
-    tx.prepare_cached(
-        "UPDATE file SET content_id = c.id, state = c.state, detail = c.detail, attempts = 0
-         FROM content c WHERE file.id = ?1 AND c.id = ?2",
-    )?
-    .execute([file, content])?;
-    Ok(())
-}
-
-fn shelf_of(tx: &Transaction<'_>, content: i64) -> Result<String, KnowledgeError> {
+pub(crate) fn shelf_of(tx: &Transaction<'_>, content: i64) -> Result<String, KnowledgeError> {
     Ok(tx
         .prepare_cached(SHELF_OF)?
         .query_row(params![content, PAPER_PAGES], |row| row.get(0))?)
@@ -340,90 +245,13 @@ pub(crate) fn erase_part(
     Ok(true)
 }
 
-/// `text` in pieces of at most [`PART_CHARS`] letters, cut at a space where one is near.
-fn split(text: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let mut rest = text.trim();
-    while !rest.is_empty() {
-        let end = match rest.char_indices().nth(PART_CHARS) {
-            None => rest.len(),
-            Some((limit, _)) => rest[..limit]
-                .rfind(char::is_whitespace)
-                .filter(|space| *space > limit / 2)
-                .unwrap_or(limit),
-        };
-        let (part, tail) = rest.split_at(end);
-        parts.push(part.trim_end());
-        rest = tail.trim_start();
-    }
-    parts
-}
-
-/// A job that writes much through the connection for changes.
-#[derive(Debug)]
-pub(crate) struct Job {
-    _turn: File,
-    _works: AtWork,
-}
-
-/// The connection for changes, and the sign for an erasing that somebody wants the index.
-pub(crate) struct Writing<'a> {
-    db: MutexGuard<'a, Connection>,
-    _change: AtWork,
-}
-
-impl Deref for Writing<'_> {
-    type Target = Connection;
-
-    fn deref(&self) -> &Connection {
-        &self.db
-    }
-}
-
-impl DerefMut for Writing<'_> {
-    fn deref_mut(&mut self) -> &mut Connection {
-        &mut self.db
-    }
-}
-
-/// Opens the index for changes. Only the commits of `jobs` empty the side file, as SQLite would have every commit do: a page
-/// that adds a folder would wait for all that an erasing wrote, of this program or another.
-pub(crate) fn open_writer(path: &Path, jobs: Busy) -> Result<Connection, KnowledgeError> {
-    let mut db = open(path)?;
-    db.wal_hook(Some(move |side_file: &mut Wal, pages| {
-        if pages >= SIDE_FILE_PAGES && jobs.any() {
-            // Somebody else may do it right now; the next commit asks again.
-            let _ = side_file.checkpoint();
-        }
-        Ok(())
-    }))?;
-    Ok(db)
-}
-
 impl Knowledge {
     pub(crate) fn index_file(&self) -> PathBuf {
         self.dir.join(INDEX_FILE)
     }
 
-    // A panic in one job leaves a transaction that rolled back, not a broken connection.
-    pub(crate) fn writer(&self) -> Writing<'_> {
-        let change = self.changes.begin();
-        Writing {
-            db: self.writer.lock().unwrap_or_else(PoisonError::into_inner),
-            _change: change,
-        }
-    }
-
-    /// The right to look, read or understand, until it is dropped.
-    pub(crate) fn job(&self) -> Result<Job, KnowledgeError> {
-        Ok(Job {
-            _turn: self.job_file()?,
-            _works: self.jobs.begin(),
-        })
-    }
-
     /// The right to work in the index, held until the file is dropped; the operating system frees it after a crash.
-    pub(crate) fn job_file(&self) -> Result<File, KnowledgeError> {
+    pub(crate) fn job(&self) -> Result<File, KnowledgeError> {
         let failed = |e: std::io::Error| KnowledgeError::Storage(format!("{JOB_FILE}: {e}"));
         let file = OpenOptions::new()
             .create(true)
@@ -444,15 +272,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_long_text_is_cut_at_spaces_and_loses_nothing() {
-        let text = "Stromvertrag über 1.234,50 € ".repeat(500);
-        let parts = split(&text);
-        assert!(parts.len() > 5);
-        assert!(parts.iter().all(|part| part.chars().count() <= PART_CHARS));
-        assert_eq!(parts.join(" "), text.trim());
-    }
-
-    #[test]
     fn programs_that_make_the_index_at_the_same_time_see_no_half_of_it() {
         for _ in 0..40 {
             let dir = tempfile::tempdir().unwrap();
@@ -471,14 +290,5 @@ mod tests {
             });
             assert_eq!(open(&path).map(drop), Ok(()));
         }
-    }
-
-    #[test]
-    fn a_text_without_a_space_still_ends() {
-        let text = "ä".repeat(PART_CHARS * 2 + 1);
-        let parts = split(&text);
-        assert_eq!(parts.len(), 3);
-        assert_eq!(parts.concat(), text);
-        assert!(split(" \n ").is_empty());
     }
 }

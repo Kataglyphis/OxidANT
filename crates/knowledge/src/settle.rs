@@ -1,24 +1,25 @@
 //! *Settle*: erases what was taken out and moves texts whose folders changed. It may take an hour and nobody waits for it,
 //! so it works in short turns on a connection of its own, and whoever else wants the index goes first.
 
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kataglyphis_text::CancelToken;
-use rusqlite::hooks::Wal;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 
-use crate::patience::{unless, LOOK_AGAIN};
+use crate::patience::LOOK_AGAIN;
 use crate::shelf::Shelf;
+use crate::side_file::SideFile;
 use crate::store;
+use crate::turns::Changes;
 use crate::{Busy, Control, Knowledge, KnowledgeError};
 
 /// A turn ends with the first step after this time.
 const TURN: Duration = Duration::from_millis(200);
 /// Who waits longer than this breaks a turn off, for on a slow disk a single step may take seconds.
 const PATIENCE: Duration = Duration::from_millis(100);
-/// The index is free for so long between two turns, so another program that asks again and again gets in.
+/// The index is free for so long between two turns, so an older version of the program that asks again and again gets in.
 const GAP: Duration = Duration::from_millis(40);
 /// Between so many instructions of SQLite a turn looks whether somebody waits.
 const LOOK_EVERY: i32 = 100;
@@ -27,14 +28,12 @@ const PASSAGES_PER_STEP: usize = 4;
 const FILES_PER_STEP: usize = 50;
 /// Pages of a word list that one step puts together.
 const PAGES_PER_STEP: i64 = 64;
-/// 128 MB. The first commit after the side file was emptied waits for the disk and holds the index, so it is rare.
-const SIDE_FILE_PAGES: i32 = 32_768;
 /// So long the end waits for connections that still read.
 const SIDE_FILE_WAIT: Duration = Duration::from_secs(5);
 /// A missing file's text goes after this many walks at the latest, even while other files still wait.
 const MISSING_ROUNDS: i64 = 3;
 
-/// The files of source `s` that nobody may find any more.
+/// The files of a source `s` that is still there, but which nobody may find any more.
 const TO_ERASE: &str = "(f.state = 'gone' OR (f.state = 'missing' AND (f.round <= s.round - ?1
     OR NOT EXISTS (SELECT 1 FROM file w WHERE w.source_id = s.id AND w.state = 'waiting'))))";
 
@@ -52,7 +51,7 @@ pub struct SettleReport {
 /// Everybody an erasing stands aside for.
 #[derive(Clone)]
 struct Others {
-    changes: Busy,
+    changes: Arc<Changes>,
     answers: Busy,
     stop: CancelToken,
 }
@@ -69,8 +68,7 @@ struct Eraser<'a> {
     others: Others,
     /// Whether somebody ended the last turn in the middle of a step.
     broken_off: Arc<AtomicBool>,
-    /// How long the side file was after the last turn.
-    pages: Arc<AtomicI32>,
+    side_file: SideFile,
     report: SettleReport,
 }
 
@@ -82,7 +80,7 @@ impl<'a> Eraser<'a> {
             answers: knowledge.answers.clone(),
             stop: control.cancel.clone(),
         };
-        let (broken_off, pages) = (Arc::<AtomicBool>::default(), Arc::<AtomicI32>::default());
+        let broken_off = Arc::<AtomicBool>::default();
         let (waiting, broken, mut since) = (others.clone(), broken_off.clone(), None);
         #[cfg(test)]
         let slow_disk = knowledge.slow_disk.clone();
@@ -98,18 +96,14 @@ impl<'a> Eraser<'a> {
             is_over
         };
         db.progress_handler(LOOK_EVERY, Some(is_over))?;
-        let length = pages.clone();
-        // Without this hook a commit would itself move the pages to their place, and hold the index meanwhile.
-        db.wal_hook(Some(move |_: &mut Wal, pages| {
-            length.store(pages, Ordering::SeqCst);
-            Ok(())
-        }))?;
+        let side_file = SideFile::default();
+        side_file.follow(&mut db)?;
         Ok(Self {
             knowledge,
             db,
             others,
             broken_off,
-            pages,
+            side_file,
             report: SettleReport::default(),
         })
     }
@@ -128,6 +122,7 @@ impl<'a> Eraser<'a> {
         for table in ["paper_text", "library_text", "file_name"] {
             while self.turn(|tx, _| finish_merge(tx, table))? {}
         }
+        while self.turn(give_space_back)? {}
         self.report.side_file_emptied = self.empty_side_file()?;
         while self.report.side_file_emptied && self.turn(unmark)? {}
         Ok(())
@@ -169,26 +164,25 @@ impl<'a> Eraser<'a> {
 
     /// Between two turns; `false` after a stop.
     fn lets_others_go_first(&self) -> Result<bool, KnowledgeError> {
-        if self.pages.load(Ordering::SeqCst) >= SIDE_FILE_PAGES {
-            self.pages.store(0, Ordering::SeqCst);
-            self.moves_side_file(&["PASSIVE"])?;
-        }
-        loop {
+        // After a stop many turns follow that never begin, and each of them would sleep.
+        while !self.others.stop.is_cancelled() {
             std::thread::sleep(GAP);
-            if self.others.stop.is_cancelled() {
-                return Ok(false);
+            if self.others.wait() {
+                continue;
             }
-            if !self.others.wait() {
+            if !self.side_file.is_long() {
                 return Ok(true);
             }
+            self.move_side_file(&["PASSIVE"])?;
         }
+        Ok(false)
     }
 
     /// Erased words also stand in SQLite's side file until that is emptied.
     fn empty_side_file(&self) -> Result<bool, KnowledgeError> {
         let start = Instant::now();
         // The first moves the pages while others go on; only the second needs the index for itself, for a moment.
-        while !self.moves_side_file(&["PASSIVE", "TRUNCATE"])? {
+        while !self.move_side_file(&["PASSIVE", "TRUNCATE"])? {
             if start.elapsed() > SIDE_FILE_WAIT || self.others.stop.is_cancelled() {
                 return Ok(false);
             }
@@ -197,23 +191,9 @@ impl<'a> Eraser<'a> {
         Ok(true)
     }
 
-    /// Moves the pages of the side file to their place, each `way` in turn; returns whether nobody was in the way of the last.
-    fn moves_side_file(&self, ways: &'static [&str]) -> Result<bool, KnowledgeError> {
-        let index = self.knowledge.index_file();
-        let work = move || -> rusqlite::Result<bool> {
-            let db = Connection::open(index)?;
-            // It would keep the others waiting while it waits for a reader itself.
-            db.busy_timeout(Duration::ZERO)?;
-            let mut is_done = false;
-            for way in ways {
-                let sql = format!("PRAGMA wal_checkpoint({way})");
-                is_done = db.query_row(&sql, [], |row| row.get::<_, i64>(0))? == 0;
-            }
-            Ok(is_done)
-        };
-        // A slow disk may need seconds for it, and a stop waits for none of them.
-        let done = unless(|| self.others.stop.is_cancelled(), work)?;
-        Ok(done.transpose()?.unwrap_or(false))
+    fn move_side_file(&self, ways: &'static [&str]) -> Result<bool, KnowledgeError> {
+        self.knowledge
+            .move_side_file(ways, || self.others.stop.is_cancelled())
     }
 }
 
@@ -258,8 +238,11 @@ fn erase_files(
 ) -> Result<bool, KnowledgeError> {
     let files: Vec<(i64, Option<i64>)> = {
         let mut rows = tx.prepare_cached(&format!(
-            "SELECT f.id, f.content_id FROM source s JOIN file f ON f.source_id = s.id
-                AND f.state IN ('gone', 'missing') WHERE s.id = ?2 AND {TO_ERASE} LIMIT ?3"
+            "SELECT f.id, f.content_id FROM source s CROSS JOIN file f ON f.source_id = s.id
+                WHERE s.id = ?2 AND s.removed = 1
+             UNION ALL
+             SELECT f.id, f.content_id FROM source s CROSS JOIN file f ON f.source_id = s.id
+                AND f.state IN ('gone', 'missing') WHERE s.id = ?2 AND s.removed = 0 AND {TO_ERASE} LIMIT ?3"
         ))?;
         let found = rows.query_map(params![MISSING_ROUNDS, source, FILES_PER_STEP], |row| {
             Ok((row.get(0)?, row.get(1)?))
@@ -308,6 +291,16 @@ fn flush(tx: &Transaction<'_>, table: &str) -> Result<(), KnowledgeError> {
     Ok(())
 }
 
+/// Makes the file shorter by a few of its free pages; returns whether there may be more. An index of an older version keeps
+/// them for what comes next.
+fn give_space_back(tx: &Transaction<'_>, _: &mut SettleReport) -> Result<bool, KnowledgeError> {
+    let number = |name| tx.pragma_query_value(None, name, |row| row.get::<_, i64>(0));
+    let before = number("freelist_count")?;
+    tx.execute_batch(&format!("PRAGMA incremental_vacuum({PAGES_PER_STEP})"))?;
+    let left = number("freelist_count")?;
+    Ok(left > 0 && left < before)
+}
+
 /// SQLite puts its word lists together bit by bit and keeps the old ones until all is done. Erasing passes those over, so
 /// their words would stay in the file. Returns whether there may be more to put together.
 fn finish_merge(tx: &Transaction<'_>, table: &str) -> Result<bool, KnowledgeError> {
@@ -322,7 +315,7 @@ impl Knowledge {
     /// Erases what was taken out and moves texts whose folders changed; may run long after a large removal. Nothing found it
     /// any more before this ran. Changes and answers go first, and a stop leaves the rest to the next call.
     pub fn settle(&self, control: &Control) -> Result<SettleReport, KnowledgeError> {
-        let _job = self.job_file()?;
+        let _job = self.job()?;
         let mut eraser = Eraser::new(self, control)?;
         eraser.all()?;
         Ok(eraser.report)

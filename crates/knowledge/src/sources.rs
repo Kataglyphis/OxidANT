@@ -352,7 +352,7 @@ impl Knowledge {
         let mut db = self.writer();
         let tx = db.transaction()?;
         one(&tx, id)?;
-        tx.execute("UPDATE file SET state = 'gone' WHERE source_id = ?1", [id])?;
+        // Only the source: to go through 200,000 files here would take seconds.
         tx.execute(
             "UPDATE source SET removed = 1, revision = revision + 1 WHERE id = ?1",
             [id],

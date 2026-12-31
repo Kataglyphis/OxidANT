@@ -15,10 +15,14 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ### Fixed (2026-12-31, erasing keeps nobody waiting)
 
-- While the text of a removed folder is erased, adding, counting, approving, removing, asking and stopping wait for half a second
-  at most. After a folder with 700 long PDFs a new one got no count for seven minutes. An erasing that was cut goes on by itself,
+- While the text of a removed folder is erased, adding, counting, approving, removing, asking and stopping wait for about half
+  a second at most. After a folder with 700 long PDFs a new one got no count for seven minutes. An erasing that was cut goes on by itself,
   also at the next start ([how](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/knowledge.md#how-a-text-is-erased)).
 - After a large folder was removed, single words of it could stay in the index file. Now none does.
+- A new folder, another name or a stop no longer wait for a reading or a count. While a text of 50 MB was read they waited for
+  up to 21 seconds. A very long text goes in piece by piece, and is read again if it was cut.
+- A second program with the same index, such as `knowledge` beside the app, waits no longer than the first one.
+- A removed folder gives its space on the disk back, in an index that this version made.
 - A count and a reading say that they are done before the erasing begins. `Knowledge::look` erases nothing any more: a program
   in Rust calls `settle` after it.
 

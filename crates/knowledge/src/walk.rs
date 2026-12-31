@@ -17,7 +17,7 @@ use crate::{Control, Knowledge, KnowledgeError};
 
 /// Folders are listed side by side: over a network each one waits for the answer, not for the disk.
 const LISTERS: usize = 8;
-const FILES_PER_COMMIT: usize = 5_000;
+const FILES_PER_COMMIT: usize = 1_000;
 /// More than one file in five missing looks like half a share, not like tidying up.
 const MISSING_SHARE: u64 = 5;
 const SHOWN_FOLDERS: usize = 20;
@@ -255,9 +255,7 @@ struct Known {
 
 impl Recorder<'_> {
     fn batch(&mut self, control: &Control, listings: &[Listing]) -> Result<(), KnowledgeError> {
-        let mut db = self.knowledge.writer();
-        let tx = db.transaction()?;
-        self.check_unchanged(&tx)?;
+        let mut found = Vec::new();
         for listing in listings {
             let folder = match &listing.result {
                 Ok(folder) => folder,
@@ -276,12 +274,25 @@ impl Recorder<'_> {
             self.report.files += folder.files.len() as u64;
             self.report.not_followed += folder.not_followed;
             self.report.bad_names += folder.bad_names;
-            for seen in &folder.files {
+            found.extend(&folder.files);
+        }
+        // One folder may hold very many.
+        for files in found.chunks(FILES_PER_COMMIT) {
+            let mut db = self.knowledge.batch_writer();
+            let tx = db.transaction()?;
+            self.check_unchanged(&tx)?;
+            for seen in files {
                 self.record(&tx, seen)?;
             }
-            control.add_seen(folder.files.len() as u64);
+            tx.commit()?;
+            drop(db);
+            control.add_seen(files.len() as u64);
+            let is_stopped = || control.is_stopped();
+            self.knowledge.move_side_file_after_a_batch(is_stopped)?;
+            if is_stopped() {
+                break;
+            }
         }
-        tx.commit()?;
         Ok(())
     }
 
@@ -380,14 +391,23 @@ impl Recorder<'_> {
     /// Files this walk did not see become *missing*, unless there is a doubt or they only moved.
     fn finish(&mut self, stopped: bool, missing: Missing) -> Result<(), KnowledgeError> {
         let knowledge = self.knowledge;
-        let mut db = knowledge.writer();
-        let tx = db.transaction()?;
-        self.check_unchanged(&tx)?;
         if stopped {
             self.report.held = Some(Held::Stopped);
         } else {
-            self.find_moved(&tx)?;
-            self.judge_missing(&tx, missing)?;
+            {
+                let mut db = knowledge.batch_writer();
+                let tx = db.transaction()?;
+                self.check_unchanged(&tx)?;
+                self.find_moved(&tx)?;
+                self.judge_missing(&tx, missing)?;
+                tx.commit()?;
+            }
+            while self.report.held.is_none() && self.mark_missing()? {}
+        }
+        let mut db = knowledge.batch_writer();
+        let tx = db.transaction()?;
+        self.check_unchanged(&tx)?;
+        if !stopped {
             self.report.crowded = self.crowded(&tx)?;
             tx.execute(
                 "UPDATE source SET looked_at = ?2, crowded = ?3 WHERE id = ?1",
@@ -491,15 +511,28 @@ impl Recorder<'_> {
             None
         };
         self.report.missing = missing;
-        if self.report.held.is_none() {
-            // Without a text there is nothing that could move, so the row can go at once.
-            tx.execute(
-                "UPDATE file SET state = CASE WHEN content_id IS NULL THEN 'gone' ELSE 'missing' END
-                 WHERE id IN (SELECT id FROM vanished)",
-                [],
-            )?;
-        }
         Ok(())
+    }
+
+    /// Marks the next of the files that vanished; returns whether there were any.
+    fn mark_missing(&self) -> Result<bool, KnowledgeError> {
+        let mut db = self.knowledge.batch_writer();
+        let tx = db.transaction()?;
+        self.check_unchanged(&tx)?;
+        let last: Option<i64> = tx.query_row(
+            "SELECT max(id) FROM (SELECT id FROM vanished ORDER BY id LIMIT ?1)",
+            [FILES_PER_COMMIT],
+            |row| row.get(0),
+        )?;
+        // Without a text there is nothing that could move, so the row can go at once.
+        tx.execute(
+            "UPDATE file SET state = CASE WHEN content_id IS NULL THEN 'gone' ELSE 'missing' END
+             WHERE id IN (SELECT id FROM vanished WHERE id <= ?1)",
+            [last],
+        )?;
+        tx.execute("DELETE FROM vanished WHERE id <= ?1", [last])?;
+        tx.commit()?;
+        Ok(last.is_some())
     }
 
     fn crowded(&self, tx: &Transaction<'_>) -> Result<Vec<String>, KnowledgeError> {
@@ -617,7 +650,7 @@ impl Knowledge {
     }
 
     fn start_round(&self, id: u32) -> Result<Recorder<'_>, KnowledgeError> {
-        let db = self.writer();
+        let db = self.batch_writer();
         let source = sources::one(&db, id)?;
         db.execute_batch(
             "DROP TABLE IF EXISTS temp.fresh; DROP TABLE IF EXISTS temp.vanished;

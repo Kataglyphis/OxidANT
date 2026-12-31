@@ -6,7 +6,8 @@ use calamine::{Cell, DataRef, DataType, ExcelDateTime, Reader, Xlsb, Xlsx};
 
 use super::ole::u32_at;
 use super::{office, plain, Found, Refusal, MAX_TEXT_BYTES};
-use crate::store::{Page, PART_CHARS};
+use crate::intake::PART_CHARS;
+use crate::store::Page;
 
 /// The pieces of one sheet, cut between rows.
 struct Pieces<'a> {

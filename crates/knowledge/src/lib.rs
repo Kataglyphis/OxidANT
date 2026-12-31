@@ -26,6 +26,7 @@ mod grade;
 mod grade_tests;
 #[cfg(test)]
 mod household_tests;
+mod intake;
 mod kin;
 pub mod kinds;
 mod local;
@@ -54,6 +55,7 @@ mod settle;
 #[cfg(test)]
 mod settle_tests;
 mod shelf;
+mod side_file;
 mod sources;
 mod steps;
 #[cfg(test)]
@@ -62,7 +64,10 @@ mod store;
 mod tell;
 #[cfg(test)]
 mod tests;
+mod turns;
 mod understand;
+#[cfg(test)]
+mod waiting_tests;
 mod walk;
 mod words;
 
@@ -72,6 +77,9 @@ use std::sync::{Arc, Mutex};
 
 use kataglyphis_text::CancelToken;
 use rusqlite::Connection;
+
+use side_file::SideFile;
+use turns::Changes;
 
 pub use answer::{Answered, Ask, AskEvent, Turn, ANSWER_TIME};
 pub use awake::stay_awake;
@@ -194,10 +202,9 @@ pub struct Knowledge {
     dir: PathBuf,
     /// The connection for changes; a job holds it per batch. Only an erasing has its own ([`settle`]).
     writer: Mutex<Connection>,
-    /// Who has the writer or waits for it.
-    changes: Busy,
-    /// The jobs that write through it.
-    jobs: Busy,
+    side_file: SideFile,
+    /// Every job stands aside for them.
+    changes: Arc<Changes>,
     files: Arc<dyn files::Files>,
     limits: Limits,
     pace: Pace,
@@ -235,12 +242,13 @@ impl Knowledge {
         if place::is_on_network(dir) {
             return Err(KnowledgeError::IndexOnNetwork);
         }
-        let jobs = Busy::default();
-        let writer = store::open_writer(&dir.join(store::INDEX_FILE), jobs.clone())?;
+        let mut writer = store::open(&dir.join(store::INDEX_FILE))?;
+        let side_file = SideFile::default();
+        side_file.follow(&mut writer)?;
         Ok(Self {
             writer: Mutex::new(writer),
-            changes: Busy::default(),
-            jobs,
+            side_file,
+            changes: Arc::new(Changes::new(dir)),
             dir: dir.to_path_buf(),
             files,
             limits,

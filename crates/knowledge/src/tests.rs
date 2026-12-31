@@ -12,6 +12,7 @@ use std::time::Duration;
 use tempfile::TempDir;
 
 use crate::files::{Disk, Entry, EntryKind, Files};
+use crate::sources::FINDABLE;
 use crate::store;
 use crate::{
     Control, Ended, Held, Kind, Knowledge, KnowledgeError, Limits, LocalEmbedder, LookReport,
@@ -172,8 +173,8 @@ impl Lab {
             .flat_map(|shelf| {
                 db.prepare(&format!(
                     "SELECT f.path FROM {shelf}_text t JOIN passage p ON p.id = t.rowid
-                     JOIN file f ON f.content_id = p.content_id
-                     WHERE {shelf}_text MATCH ?1 AND f.state NOT IN ('missing', 'gone') ORDER BY f.path"
+                     JOIN file f ON f.content_id = p.content_id JOIN source s ON s.id = f.source_id
+                     WHERE {shelf}_text MATCH ?1 AND {FINDABLE} ORDER BY f.path"
                 ))
                 .unwrap()
                 .query_map([word], |row| row.get(0))
