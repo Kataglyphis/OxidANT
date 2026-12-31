@@ -52,6 +52,8 @@ pub(crate) struct Plan {
     pub(crate) wish: Wish,
     /// The word that says what is counted or listed; empty for "how often".
     pub(crate) asked: Option<String>,
+    /// The words that may say what the newest or the oldest is wanted of.
+    ordered: Vec<String>,
     pub(crate) years: Vec<u32>,
     pub(crate) month: Option<u32>,
     /// The question's own words for its time.
@@ -165,6 +167,7 @@ impl Plan {
             },
             wish,
             asked: said.asked().map(Into::into),
+            ordered: said.ordered(),
             is_happening: !cues::HOW_MANY.is_match(&said.line)
                 || cues::HOW_OFTEN.is_match(&said.line),
             has_capitals: question
@@ -245,6 +248,14 @@ impl Plan {
     /// Whether `word` says what is counted or listed.
     pub(crate) fn is_asked(&self, word: &Word) -> bool {
         self.asked.as_deref().is_some_and(|asked| word.is(asked))
+    }
+
+    /// Whether `word` says what the files are to be: "the last bill", "all contracts".
+    pub(crate) fn is_wanted(&self, word: &Word) -> bool {
+        match self.need.is_order() {
+            true => self.ordered.iter().any(|wanted| word.is(wanted)),
+            false => self.is_asked(word),
+        }
     }
 
     /// Whether `word` stands in the question itself and not only in one before it.
@@ -347,6 +358,7 @@ impl Plan {
             self.need = before.need;
             self.wish = before.wish;
             self.asked = before.asked.clone();
+            self.ordered = before.ordered.clone();
         }
         if self.need == Need::Count && self.asked.is_none() && before.needs_files() {
             (self.asked, self.is_happening) = (before.asked.clone(), before.is_happening);

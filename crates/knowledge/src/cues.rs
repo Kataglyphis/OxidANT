@@ -36,6 +36,12 @@ cue! {
         r"newest|most recent|current|currently|now|dernier(?:e|s|es)?|plus recente?s?|actuel\w*|maintenant)\b";
     OLDEST = r"\b(?:alteste[nrsm]?|erste[nrsm]?|fruheste[nrsm]?|oldest|first|earliest|premier(?:e|s|es)?|"
         r"plus anciens?|plus anciennes?)\b";
+    /// Stands beside the thing whose newest or oldest is meant, which "zuletzt" and "now" do not.
+    ORDERED = r"\b(?:letzte[nrsm]?|(?:neu|jung)e?ste[nrsm]?|aktuelle[nrsm]?|alteste[nrsm]?|erste[nrsm]?|fruheste[nrsm]?|last|"
+        r"latest|newest|most recent|current|oldest|first|earliest|dernier(?:e|s|es)?|premier(?:e|s|es)?|plus recente?s?|"
+        r"actuel(?:le)?s?|plus ancien(?:ne)?s?)\b";
+    /// The empty "it" of "how much is it to rent the hall".
+    EMPTY_IT = r"\bit(?: (?:take|cost|possible|allowed|necessary|okay|ok|worth))?(?: (?:me|us))? to\b";
     /// What a list is wished of stands behind these: "which boats", "all our contracts".
     LIST_OF = r"\b(?:welche[nr]?|which|what|quel(?:le)?s|was fur|alle[nr]?|(?:saemt|samt)liche[nr]?|all|every|list|liste|"
         r"tous|toutes)\b";
@@ -201,6 +207,23 @@ impl Said {
         })
     }
 
+    /// The words that may say what the newest or the oldest is wanted of: those behind "the last", else the one before "la plus
+    /// récente".
+    pub(crate) fn ordered(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        for cue in ORDERED.find_iter(&self.line) {
+            let is_own = |word: &&str| !self.is_filler(word);
+            let behind = self.line[cue.end()..].split_ascii_whitespace();
+            let behind: Vec<String> = behind.take_while(is_own).map(Into::into).collect();
+            let mut before = self.line[..cue.start()].split_ascii_whitespace().rev();
+            match behind.is_empty() {
+                true => found.extend(before.find(is_own).map(Into::into)),
+                false => found.extend(behind),
+            }
+        }
+        found
+    }
+
     /// The words that name a thing and do not only say something of it: behind an article, or with a capital letter.
     pub(crate) fn things(&self, question: &str) -> Vec<String> {
         let words = tokens(question);
@@ -229,12 +252,38 @@ impl Said {
     }
 
     /// Whether it speaks of someone or something by a pronoun, and so of what was said before. "Es gibt", "il y a" and the
-    /// polite "Sie" say nothing of that.
+    /// polite "Sie" say nothing of that, nor does "her" behind the name it stands for: "When did Nora get her passport?"
     pub(crate) fn has_pronoun(&self, question: &str) -> bool {
-        const PRONOUNS: &str = "er ihn ihm sie dafur davon damit dabei dazu daran darin darauf daruber dort deren dessen he him \
-            his she her they them their it its elle elles ils lui leur";
-        let mut words = tokens(question).into_iter();
-        words.any(|(range, word)| is_in(PRONOUNS, &word) && &question[range] != "Sie")
+        const PRONOUNS: &str = "er ihn ihm sie dafur davon damit dabei dazu daran darin darauf daruber dort deren dessen him \
+            them lui leur";
+        const OF_A_NAME: &str = "he she they his her their";
+        const OF_A_THING: &str = "its elle elles ils il";
+        const THE: &str =
+            "the le la l les un une mon ma mes son sa ses notre nos votre vos ce cette ces";
+        let (german, english) = languages(question);
+        // There every thing has a capital letter.
+        let is_german = !self.is_french && german > english;
+        let (mut has_name, mut has_thing) = (false, false);
+        let mut before = "";
+        for (at, (range, word)) in tokens(question).iter().enumerate() {
+            let own = &question[range.clone()];
+            let is_back = match word.as_str() {
+                "it" => !EMPTY_IT.is_match(&self.line),
+                word if is_in(OF_A_NAME, word) => !has_name,
+                // "Il y a" and "quel temps fait-il" speak of nothing.
+                "il" => false,
+                word if is_in(OF_A_THING, word) => !has_name && !has_thing,
+                word => is_in(PRONOUNS, word) && own != "Sie",
+            };
+            if is_back {
+                return true;
+            }
+            let is_own = !self.is_filler(word);
+            has_name |= at > 0 && is_own && !is_german && own.starts_with(char::is_uppercase);
+            has_thing |= is_own && is_in(THE, before);
+            before = word;
+        }
+        false
     }
 
     /// How many years on, or back, a question goes: one for "the year after", three for "three years later".
@@ -439,6 +488,8 @@ mod tests {
             &WHICH,
             &WHAT,
             &LIST_OF,
+            &ORDERED,
+            &EMPTY_IT,
             &NOT,
             &YEARS_ON,
             &NEWEST,
@@ -542,12 +593,41 @@ mod tests {
             ("Wie viel Kaution hat er bezahlt?", true),
             ("What did they pay for the roof?", true),
             ("Combien a-t-elle payé ?", true),
+            ("What did Nora pay for it?", true),
+            ("What did Nora give him?", true),
+            ("When does it end?", true),
+            ("Quand expire-t-elle ?", true),
+            // The question itself says who or what is meant.
+            ("When did Nora get her passport?", false),
+            ("When does the car need its next inspection?", false),
+            ("Quand l'assurance expire-t-elle ?", false),
+            ("Quand Nora a-t-elle payé ?", false),
+            ("How much is it to rent the hall?", false),
+            ("How long does it take to dry?", false),
             ("Können Sie mir den Vertrag zeigen?", false),
             ("Gibt es einen Vertrag für die Garage?", false),
             ("Is there a contract?", false),
         ] {
             let said = Said::of(question);
             assert_eq!(said.has_pronoun(question), wanted, "{question}");
+        }
+    }
+
+    #[test]
+    fn the_thing_of_an_order_stands_beside_it() {
+        let ordered = |question: &str| Said::of(question).ordered().join(" ");
+        for (question, wanted) in [
+            (
+                "Was hat die letzte Stromrechnung gekostet?",
+                "stromrechnung gekostet",
+            ),
+            ("What was the last electricity bill?", "electricity bill"),
+            ("Quelle est la facture la plus récente ?", "facture"),
+            ("Welche Rechnung ist die neueste?", "rechnung"),
+            ("Wie viel bekam Nora zuletzt?", ""),
+            ("Wie viel bekam Nora im letzten Monat?", "nora"),
+        ] {
+            assert_eq!(ordered(question), wanted, "{question}");
         }
     }
 

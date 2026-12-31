@@ -59,6 +59,8 @@ fn files_found_by_name_get_the_places_their_ranking_gives_them() {
     assert_eq!(places("names=off"), without);
     let beside = ["a", "Kaufvertrag", "Bücher/c", "b", "Bücher/d"];
     assert_eq!(places("names=0.5"), beside);
+    // However many files get in by their name, each shows a page.
+    assert_eq!(places("named=5000"), first);
     let last = ["a", "b", "Bücher/c", "Kaufvertrag", "Bücher/d"];
     assert_eq!(places("names=0.25"), last);
 }

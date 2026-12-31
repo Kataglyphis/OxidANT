@@ -478,7 +478,7 @@ fn by_words(
     // First: a page found both ways is shown as the file whose name fits.
     let mut hits = Vec::new();
     for (content, file) in documents.take(looked_through) {
-        let most = PASSAGES_LOOKED_THROUGH / looked_through;
+        let most = (PASSAGES_LOOKED_THROUGH / looked_through).max(1);
         hits.extend(best_page(db, shelf, (content, file), terms, most)?);
     }
     let (all, limit) = sizes(db)?;

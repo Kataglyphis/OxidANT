@@ -8,6 +8,7 @@ use kataglyphis_text::FinishReason;
 use crate::answer::{AnswerFilter, Answered, Ask};
 use crate::cues;
 use crate::kinds::{Kind, State};
+use crate::names::MANY;
 use crate::plan::Need;
 use crate::prompt::{answers_in_german, rewrite_citations, Language};
 use crate::{FileRef, Found};
@@ -287,7 +288,7 @@ impl Found {
         let text = match self.aim.beyond {
             0 => return None,
             // Beside what a model counted a second number would read as its correction.
-            _ if !self.aim.is_told => {
+            beyond if beyond == MANY || !self.aim.is_told => {
                 let text = voice.pick([
                     "Weitere Dateien sprechen davon, heißen aber nicht so.",
                     "More files speak of it but are not called so.",

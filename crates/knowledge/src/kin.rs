@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
-use crate::words::ENDINGS;
+use crate::words::{singular, ENDINGS};
 
 /// One thing a line, its names folded as the index has them; "_" joins the words of one name.
 const SAME: &str = "
@@ -147,7 +147,9 @@ struct Table {
 }
 
 static PAPERS: LazyLock<Table> = LazyLock::new(|| Table::of(SAME));
-/// Everyday things, for a word the files do not know. Its names are looser, so no count goes by them.
+/// Everyday things, for a word the files do not know. Its names are looser, so no count goes by them. A "*" stands
+/// behind a German one that may begin a longer word, as in "Strandkorb". One behind a "~" is only understood and never looked
+/// for: in another language it is a common word for something else.
 static EVERYDAY: LazyLock<Table> = LazyLock::new(|| Table::of(include_str!("everyday.txt")));
 
 impl Table {
@@ -156,7 +158,8 @@ impl Table {
         let mut names: HashMap<String, Vec<usize>> = HashMap::new();
         for (at, line) in lines.iter().enumerate() {
             for name in line.split(' ') {
-                names.entry(name.replace('_', " ")).or_default().push(at);
+                let name = name.trim_matches(['~', '*']).replace('_', " ");
+                names.entry(name).or_default().push(at);
             }
         }
         Self { lines, names }
@@ -175,6 +178,9 @@ impl Table {
         let ends = ENDINGS
             .iter()
             .filter_map(|end| Some((end, words.strip_suffix(end)?)));
+        if let Some(lines) = singular(words).and_then(|one| self.names.get(&one)) {
+            return Some(lines.clone());
+        }
         // The longest one: "renten" are more of a "rente" and no form of "rent".
         ends.filter(|(end, name)| name.len() >= INFLECTED_CHARS || **end == "s")
             .filter_map(|(_, name)| Some((name.len(), self.names.get(name)?)))
@@ -182,17 +188,26 @@ impl Table {
             .map(|(_, lines)| lines.clone())
     }
 
-    /// The other names of what is called `own`.
-    fn others(&self, own: &str) -> Option<Vec<Name>> {
+    /// The other names of what is called `own`, and which of them may begin a longer word.
+    fn others(&self, own: &str) -> Option<Vec<(Name, bool)>> {
         let found = self.lines_of(own)?;
         let mut seen = HashSet::from([own.to_string()]);
         let all = self.lines.iter().enumerate();
         let all = all.filter(|(at, _)| found.contains(at));
         let names = all
             .flat_map(|(_, line)| line.split(' '))
-            .map(|name| name.replace('_', " "));
-        let others = names.filter(|name| seen.insert(name.clone()));
-        let others = others.map(|name| name.split(' ').map(str::to_string).collect());
+            .filter(|name| !name.starts_with('~'))
+            .map(|name| {
+                (
+                    name.trim_end_matches('*').replace('_', " "),
+                    name.ends_with('*'),
+                )
+            });
+        let others = names.filter(|(name, _)| seen.insert(name.clone()));
+        let others = others.map(|(name, goes_on)| {
+            let words = name.split(' ').map(str::to_string).collect();
+            (words, goes_on)
+        });
         Some(others.collect())
     }
 }
@@ -201,11 +216,15 @@ impl Table {
 /// "class trip" is no trip.
 pub(crate) fn of(words: &[&str]) -> Option<(usize, Vec<Name>)> {
     let mut counts = (1..=MOST_WORDS.min(words.len())).rev();
-    counts.find_map(|count| Some((count, PAPERS.others(&words[..count].join(" "))?)))
+    counts.find_map(|count| {
+        let others = PAPERS.others(&words[..count].join(" "))?;
+        Some((count, others.into_iter().map(|(name, _)| name).collect()))
+    })
 }
 
-/// The names an everyday thing has beside `own`, for a search that knows no file with it.
-pub(crate) fn everyday(own: &str) -> Option<Vec<Name>> {
+/// The names an everyday thing has beside `own`, for a search that knows no file with it, and which of them may begin a longer
+/// word.
+pub(crate) fn everyday(own: &str) -> Option<Vec<(Name, bool)>> {
     EVERYDAY.others(own)
 }
 
@@ -231,6 +250,8 @@ mod tests {
             ("autos", "car"),
             ("renten", "pension"),
             ("rent", "miete"),
+            ("warranties", "garantie"),
+            ("zeugnisse", "report card"),
         ] {
             assert!(others(words).unwrap().1.contains(&wanted.into()), "{words}");
         }
@@ -240,6 +261,24 @@ mod tests {
         assert!(!others("rente").unwrap().1.contains(&"miete".into()));
         assert_eq!(others("care"), None);
         assert_eq!(others("tulpe"), None);
+    }
+
+    #[test]
+    fn a_loose_name_is_no_common_word_of_another_language() {
+        let names = |own: &str| -> Vec<(String, bool)> {
+            let names = everyday(own).unwrap().into_iter();
+            names
+                .map(|(name, goes_on)| (name.join(" "), goes_on))
+                .collect()
+        };
+        let child = names("child");
+        assert!(
+            child.contains(&("kinder".into(), true)) && child.contains(&("enfant".into(), false))
+        );
+        // "Kind regards" stand below every letter.
+        assert!(child.iter().all(|(name, _)| name != "kind"));
+        assert!(names("kind").contains(&("child".into(), false)));
+        assert!(names("autumn").contains(&("herbst".into(), true)));
     }
 
     #[test]

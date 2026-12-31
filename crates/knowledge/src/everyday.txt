@@ -1,731 +1,731 @@
-zimmer raum room chambre piece
-schlafzimmer bedroom chambre_a_coucher
-wohnzimmer living_room lounge sitting_room sejour
-esszimmer dining_room salle_a_manger
-kinderzimmer nursery children_s_room kids_room chambre_d_enfant
-badezimmer bad bathroom salle_de_bain
-toilette klo wc toilet lavatory restroom toilettes
+zimmer* raum room chambre piece
+schlafzimmer* bedroom chambre_a_coucher
+wohnzimmer* living_room lounge sitting_room sejour
+esszimmer* dining_room salle_a_manger
+kinderzimmer* nursery children_s_room kids_room chambre_d_enfant
+badezimmer* bad bathroom bath salle_de_bain
+toilette* klo wc toilet lavatory restroom toilettes
 kuche kitchen cuisine
-flur diele hallway corridor couloir entree
-dachboden speicher attic loft grenier
-arbeitszimmer study home_office
-abstellraum storeroom storage_room debarras
-stockwerk etage storey floor
-erdgeschoss ground_floor rez_de_chaussee
-balkon balcony balcon
-terrasse patio terrace
-eingang entrance entry entree
-ausgang exit sortie
-treppe treppenhaus stairs staircase stairwell escalier cage_d_escalier
+flur diele* hallway corridor couloir entree
+dachboden* speicher* attic loft grenier
+arbeitszimmer* study home_office
+abstellraum* storeroom storage_room debarras
+stockwerk* etage* storey floor
+erdgeschoss* ground_floor rez_de_chaussee
+balkon* balcony balcon
+terrasse* patio terrace
+eingang* entrance entry entree
+ausgang* exit sortie
+treppe* treppenhaus* stairs staircase stairwell escalier cage_d_escalier
 dach roof toit toiture
-dachrinne regenrinne gutter gouttiere
-schornstein kamin chimney fireplace cheminee
-schornsteinfeger kaminkehrer chimney_sweep ramoneur
-fassade facade front ravalement
-wand mauer wall mur
+dachrinne* regenrinne* gutter gouttiere
+schornstein* kamin* chimney fireplace cheminee
+schornsteinfeger* kaminkehrer* chimney_sweep ramoneur
+fassade* facade ~front ravalement
+wand mauer* wall mur
 decke ceiling plafond
-boden fußboden floor flooring plancher
-parkett dielen parquet wooden_floor
-fliese kachel tile carrelage carreau
-tapete wallpaper papier_peint
-farbe anstrich paint colour color peinture couleur
+boden* fußboden* floor flooring plancher
+parkett* dielen* parquet wooden_floor
+fliese* kachel* tile carrelage carreau
+tapete* wallpaper papier_peint
+farbe* anstrich* paint colour color peinture couleur
 lack lacquer varnish vernis laque
-fenster window fenetre
-fensterscheibe glasscheibe pane window_pane vitre
-fensterbank windowsill rebord_de_fenetre
+fenster* window fenetre
+fensterscheibe* glasscheibe* pane window_pane vitre
+fensterbank* windowsill rebord_de_fenetre
 tur door porte
-turschloss schloss lock door_lock serrure
-schließanlage locking_system
-klingel turklingel doorbell bell sonnette
-gegensprechanlage intercom interphone
-rollladen rollo jalousie blind blinds shutter shutters volet
-vorhang gardine curtain curtains rideau
+turschloss* schloss* lock door_lock serrure
+schließanlage* locking_system
+klingel* turklingel* doorbell bell sonnette
+gegensprechanlage* intercom interphone
+rollladen* rollo* jalousie blind blinds shutter shutters volet
+vorhang* gardine* curtain curtains rideau
 zaun fence cloture
-gartentor gate portail
-hecke hedge haie
-rasen lawn grass pelouse gazon
-rasenmaher lawn_mower mower tondeuse
+gartentor* gate portail
+hecke* hedge haie
+rasen* lawn grass pelouse gazon
+rasenmaher* lawn_mower mower tondeuse
 baum tree arbre
-busch strauch bush shrub arbuste
-blume flower fleur
-pflanze plant plante
-samen saatgut seed seeds graine graines semence
+busch* strauch* bush shrub arbuste
+blume* flower fleur
+pflanze* plant plante
+samen* saatgut* seed seeds graine graines semence
 erde soil terre
-kompost compost
-dunger fertiliser fertilizer engrais
-unkraut weed weeds mauvaise_herbe
-ernte harvest crop recolte
-beet hochbeet flower_bed raised_bed plate_bande potager
-gewachshaus greenhouse serre
-schuppen gartenhaus shed cabanon abri_de_jardin
-teich pond etang
-schwimmbad pool swimming_pool piscine
-brunnen well fountain puits fontaine
-regentonne water_butt rain_barrel
-gießkanne watering_can arrosoir
-schlauch hose tuyau
-schaufel spaten shovel spade pelle beche
-schubkarre wheelbarrow brouette
-grill barbecue bbq
-sonnenschirm parasol sunshade
-liegestuhl deck_chair sun_lounger transat chaise_longue
-biene bienen bee bees abeille abeilles
-honig honey miel
-wachs wax cire
+kompost* compost
+dunger* fertiliser fertilizer engrais
+unkraut* weed weeds mauvaise_herbe
+ernte* harvest crop recolte
+beet hochbeet* flower_bed raised_bed plate_bande potager
+gewachshaus* greenhouse serre
+schuppen* gartenhaus* shed cabanon abri_de_jardin
+teich* pond etang
+schwimmbad* pool swimming_pool piscine
+brunnen* ~well fountain puits fontaine
+regentonne* water_butt rain_barrel
+gießkanne* watering_can arrosoir
+schlauch* hose tuyau
+schaufel* spaten* shovel spade pelle beche
+schubkarre* wheelbarrow brouette
+grill* barbecue bbq
+sonnenschirm* parasol sunshade
+liegestuhl* deck_chair sun_lounger transat chaise_longue
+biene* bienen* bee bees abeille abeilles
+honig* honey miel
+wachs* wax cire
 huhn hahn chicken hen poule
-pferd horse cheval
+pferd* horse cheval
 kuh cow vache
-schaf sheep mouton
+schaf* sheep mouton
 ziege goat chevre
-schwein pig cochon porc
-kaninchen hase rabbit lapin
-vogel bird oiseau
-fisch fish poisson
-aquarium fish_tank
-haustier pet animal_de_compagnie
-futter tierfutter pet_food animal_feed nourriture
-leine lead leash laisse
-insekt insect insecte
-milbe mite acarien
-schadling ungeziefer pest vermin nuisible
-kammerjager schadlingsbekampfung pest_control exterminator deratisation
+schwein* pig cochon porc
+kaninchen* hase rabbit lapin
+vogel* bird oiseau
+fisch* fish poisson
+aquarium* fish_tank
+haustier* pet animal_de_compagnie
+futter* tierfutter* pet_food animal_feed nourriture
+leine ~lead leash laisse
+insekt* insect insecte
+milbe* mite acarien
+schadling* ungeziefer* pest vermin nuisible
+kammerjager* schadlingsbekampfung* pest_control exterminator deratisation
 tisch table
-schreibtisch desk
-stuhl chair chaise
-sessel armchair easy_chair fauteuil
-hocker stool tabouret
-bank sitzbank bench banc
+schreibtisch* desk
+stuhl* chair chaise
+sessel* armchair easy_chair fauteuil
+hocker* stool tabouret
+~bank sitzbank* bench banc
 sofa couch settee canape
 bett bed
-matratze mattress matelas
-bettwasche bettlaken bed_linen bedding sheet drap linge_de_lit
-bettdecke blanket duvet quilt couette couverture
-kissen polster cushion pillow coussin oreiller
-schrank kleiderschrank cupboard wardrobe closet cabinet armoire placard
-regal shelf shelves bookcase rack etagere rayon
-schublade drawer tiroir
-kommode chest_of_drawers dresser
-teppich carpet rug tapis
-lampe leuchte lamp light luminaire
-gluhbirne light_bulb bulb ampoule
-spiegel mirror miroir
-bild gemalde painting picture tableau
+matratze* mattress matelas
+bettwasche* bettlaken* bed_linen bedding sheet drap linge_de_lit
+bettdecke* blanket duvet quilt couette couverture
+kissen* polster* cushion pillow coussin oreiller
+schrank* kleiderschrank* cupboard wardrobe closet cabinet armoire placard
+regal* shelf shelves bookcase rack etagere rayon
+schublade* drawer tiroir
+kommode* chest_of_drawers dresser
+teppich* carpet rug tapis
+lampe* leuchte* lamp light luminaire
+gluhbirne* light_bulb bulb ampoule
+spiegel* mirror miroir
+bild gemalde* painting picture tableau
 rahmen frame cadre
 uhr clock watch horloge montre
-wecker alarm_clock reveil
-koffer suitcase valise
-kiste karton schachtel box crate carton boite caisse
+wecker* alarm_clock reveil
+koffer* suitcase valise
+kiste* karton* schachtel* box crate carton boite caisse
 korb basket panier
-eimer bucket seau
-sack beutel tute bag sac
-flasche bottle bouteille
+eimer* bucket seau
+sack beutel* tute bag sac
+flasche* bottle bouteille
 dose tin canette
 glas glass verre
-becher tasse cup mug
-teller assiette
-schussel bowl bol saladier
-besteck cutlery silverware couverts
-messer knife couteau
-gabel fork fourchette
-loffel spoon cuillere
-schere scissors ciseaux
-pfanne frying_pan poele
-kochtopf saucepan casserole
-herd kochfeld stove cooker hob cuisiniere plaque_de_cuisson
-mikrowelle microwave micro_ondes
-gefrierschrank tiefkuhler freezer congelateur
-wasserkocher kettle bouilloire
-toaster grille_pain
-mixer blender food_processor mixeur robot_de_cuisine
-bugeleisen iron fer_a_repasser
-nahmaschine sewing_machine machine_a_coudre
-klimaanlage air_conditioning air_conditioner climatisation climatiseur
-ventilator ventilateur
-luftung ventilation
-warmepumpe heat_pump pompe_a_chaleur
-heizkessel kessel boiler chaudiere
-heizkorper radiator radiateur
-heizol heating_oil fioul mazout
-brennholz firewood bois_de_chauffage
+becher* tasse* cup mug
+teller* assiette
+schussel* bowl bol saladier
+besteck* cutlery silverware couverts
+messer* knife couteau
+gabel* fork fourchette
+loffel* spoon cuillere
+schere* scissors ciseaux
+pfanne* frying_pan poele
+kochtopf* saucepan casserole
+herd kochfeld* stove cooker hob cuisiniere plaque_de_cuisson
+mikrowelle* microwave micro_ondes
+gefrierschrank* tiefkuhler* freezer congelateur
+wasserkocher* kettle bouilloire
+toaster* grille_pain
+mixer* blender food_processor mixeur robot_de_cuisine
+bugeleisen* iron fer_a_repasser
+nahmaschine* sewing_machine machine_a_coudre
+klimaanlage* air_conditioning air_conditioner climatisation climatiseur
+ventilator* ventilateur
+luftung* ventilation
+warmepumpe* heat_pump pompe_a_chaleur
+heizkessel* kessel* boiler chaudiere
+heizkorper* radiator radiateur
+heizol* heating_oil fioul mazout
+brennholz* firewood bois_de_chauffage
 gas gaz
-solaranlage photovoltaik solar_panels solar_system panneaux_solaires photovoltaique
-batterie akku battery pile
-steckdose socket outlet prise
-stecker plug fiche
-kabel cable cord
-schalter lichtschalter switch interrupteur
-sicherung fuse circuit_breaker fusible disjoncteur
-zahler zahlerstand meter meter_reading compteur releve
-wasserhahn armatur tap faucet robinet
-dusche shower douche
-badewanne bathtub bath baignoire
-waschbecken spule sink washbasin lavabo evier
-abfluss rohr drain pipe tuyau canalisation
-wasserschaden water_damage degat_des_eaux
+solaranlage* photovoltaik* solar_panels solar_system panneaux_solaires photovoltaique
+batterie* akku battery pile
+steckdose* socket outlet prise
+stecker* plug fiche
+kabel* cable cord
+schalter* lichtschalter* switch interrupteur
+sicherung* fuse circuit_breaker fusible disjoncteur
+zahler* zahlerstand* meter meter_reading compteur releve
+wasserhahn* armatur* tap faucet robinet
+dusche* shower douche
+badewanne* bathtub bath baignoire
+waschbecken* spule* sink washbasin lavabo evier
+abfluss* rohr drain pipe tuyau canalisation
+wasserschaden* water_damage degat_des_eaux
 leck leak fuite
-schimmel mould mold moisissure
-feuchtigkeit moisture damp humidity humidite
-staub dust poussiere
-schmutz dirt salete
-fleck stain spot tache
-putzen reinigung reinigen cleaning clean nettoyage nettoyer
-putzmittel reinigungsmittel cleaning_agent detergent produit_d_entretien
-waschmittel washing_powder laundry_detergent lessive
-wasche laundry washing linge
-besen broom balai
-feuerloscher fire_extinguisher extincteur
-alarmanlage alarm burglar_alarm alarm_system systeme_d_alarme
-werkzeug tool tools outil outils outillage
-hammer marteau
-schraube screw vis
-schraubenzieher schraubendreher screwdriver tournevis
-schraubenschlussel wrench spanner cle_a_molette
-mutter nut ecrou
-nagel nail clou
-dubel wall_plug dowel cheville
-bohrmaschine akkuschrauber drill cordless_drill perceuse visseuse
-bohrer drill_bit meche foret
-kettensage saw chainsaw scie tronconneuse
-zange pliers pince
-feile lime
-schleifpapier sandpaper papier_de_verre
-leiter ladder echelle
-pinsel paintbrush brush pinceau
-klebstoff kleber leim glue adhesive colle
-klebeband tape ruban_adhesif
-maschine machine
-gerat device appliance equipment appareil
-ersatzteil spare_part piece_de_rechange piece_detachee
-wartung maintenance servicing service entretien
-inspektion inspection check_up revision
-reparatur repariert reparieren repair repaired fix fixed reparation reparer
-austausch ausgetauscht gewechselt ersetzt replacement replaced replace changed remplacement remplace
-einbau eingebaut montage installation installed fitted
-schmieren fetten olen grease lubricate oil graisser lubrifier
+schimmel* mould mold moisissure
+feuchtigkeit* moisture damp humidity humidite
+staub* dust poussiere
+schmutz* dirt salete
+fleck* stain spot tache
+putzen* reinigung* reinigen* cleaning clean nettoyage nettoyer
+putzmittel* reinigungsmittel* cleaning_agent detergent produit_d_entretien
+waschmittel* washing_powder laundry_detergent lessive
+wasche* laundry washing linge
+besen* broom balai
+feuerloscher* fire_extinguisher extincteur
+alarmanlage* alarm burglar_alarm alarm_system systeme_d_alarme
+werkzeug* tool tools outil outils outillage
+hammer* marteau
+schraube* screw vis
+schraubenzieher* schraubendreher* screwdriver tournevis
+schraubenschlussel* wrench spanner cle_a_molette
+~mutter nut ecrou
+nagel* nail clou
+dubel* wall_plug dowel cheville
+bohrmaschine* akkuschrauber* drill cordless_drill perceuse visseuse
+bohrer* drill_bit meche foret
+kettensage* ~saw chainsaw scie tronconneuse
+zange* pliers pince
+feile* lime
+schleifpapier* sandpaper papier_de_verre
+leiter* ladder echelle
+pinsel* paintbrush brush pinceau
+klebstoff* kleber* leim glue adhesive colle
+klebeband* tape ruban_adhesif
+maschine* machine
+gerat* device appliance equipment appareil
+ersatzteil* spare_part piece_de_rechange piece_detachee
+wartung* maintenance servicing service entretien
+inspektion* inspection check_up revision
+reparatur* repariert* reparieren* repair repaired fix fixed reparation reparer
+austausch* ausgetauscht* gewechselt* ersetzt* replacement replaced replace changed remplacement remplace
+einbau* eingebaut* montage installation installed fitted
+schmieren* fetten olen grease lubricate oil graisser lubrifier
 druck pressure pression
-temperatur temperature
-geschwindigkeit speed vitesse
-gewicht weight poids
+temperatur* temperature
+geschwindigkeit* speed vitesse
+gewicht* weight poids
 große size taille dimension
 lange length longueur
-breite width largeur
+breite* width largeur
 hohe height hauteur
-tiefe depth profondeur
-flache wohnflache area floor_area surface superficie
-maße abmessungen measurements dimensions mesures
-menge quantity amount quantite
-hochst maximal maximum
-mindest minimal minimum
-durchschnitt average moyenne
+tiefe* depth profondeur
+flache wohnflache* area floor_area surface superficie
+maße* abmessungen* measurements dimensions mesures
+menge* quantity amount quantite
+hochst* maximal maximum
+mindest* minimal minimum
+durchschnitt* average moyenne
 holz wood timber bois
-metall metal
-stahl steel acier
-eisen iron fer
-kupfer copper cuivre
-kunststoff plastik plastic plastique
-gummi rubber caoutchouc
-leder leather cuir
-stoff fabric cloth textile tissu etoffe
-baumwolle cotton coton
-wolle wool laine
-seide silk soie
+metall* metal
+stahl* steel acier
+eisen* iron fer
+kupfer* copper cuivre
+kunststoff* plastik* plastic plastique
+gummi* rubber caoutchouc
+leder* leather cuir
+stoff* fabric cloth textile tissu etoffe
+baumwolle* cotton coton
+wolle* wool laine
+seide* silk soie
 leinen linen lin
-faden garn thread yarn fil
-nadel needle aiguille
-knopf button bouton
-reißverschluss zip zipper fermeture_eclair
-stricken knitting knit tricot tricoter
-nahen sewing sew couture coudre
-beton concrete
-stein stone rock pierre
-ziegel brick roof_tile brique tuile
+faden* garn thread yarn fil
+nadel* needle aiguille
+knopf* button bouton
+reißverschluss* zip zipper fermeture_eclair
+stricken* knitting knit tricot tricoter
+nahen* sewing sew couture coudre
+beton* concrete
+stein* stone rock pierre
+ziegel* brick roof_tile brique tuile
 sand sable
 kies gravel gravier
-dammung isolierung insulation isolation
-gerust scaffolding echafaudage
-baustelle construction_site building_site chantier
-renovierung sanierung umbau renovation refurbishment conversion travaux
-neubau new_building construction
-maler painter painter_and_decorator peintre
-klempner installateur sanitar plumber plomber plumbing plombier
-elektriker electrician electricien
-schreiner tischler zimmermann carpenter joiner menuisier charpentier
-maurer bricklayer mason macon
-dachdecker roofer couvreur
-gartner gardener landscaper jardinier paysagiste
-mechaniker mechanic mecanicien
-handwerker tradesman craftsman artisan
-hausmeister caretaker janitor concierge gardien
-putzfrau reinigungskraft cleaner cleaning_lady femme_de_menage
-nachbar neighbour neighbor voisin
-eigentumer besitzer owner proprietaire
-kaufer buyer purchaser acheteur
-verkaufer seller vendor salesperson vendeur
+dammung* isolierung* insulation isolation
+gerust* scaffolding echafaudage
+baustelle* construction_site building_site chantier
+renovierung* sanierung* umbau* renoviert* renovieren* renovation renovated renovate refurbishment conversion travaux
+neubau* new_building construction
+maler* painter painter_and_decorator peintre
+klempner* installateur sanitar* plumber plomber plumbing plombier
+elektriker* electrician electricien
+schreiner* tischler* zimmermann* carpenter joiner menuisier charpentier
+maurer* bricklayer mason macon
+dachdecker* roofer couvreur
+gartner* gardener landscaper jardinier paysagiste
+mechaniker* mechanic mecanicien
+handwerker* tradesman craftsman artisan
+hausmeister* caretaker janitor concierge gardien
+putzfrau* reinigungskraft* cleaner cleaning_lady femme_de_menage
+nachbar* neighbour neighbor voisin
+eigentumer* besitzer* owner proprietaire
+kaufer* buyer purchaser acheteur
+verkaufer* seller vendor salesperson vendeur
 kunde customer client
-lieferant supplier fournisseur
-hersteller manufacturer maker fabricant
-handler dealer retailer revendeur concessionnaire
-firma unternehmen betrieb company business firm entreprise societe
-geschaft laden shop magasin boutique
-lager warehouse storage stock entrepot
+lieferant* supplier fournisseur
+hersteller* manufacturer maker fabricant
+handler* dealer retailer revendeur concessionnaire
+firma* unternehmen* betrieb company business firm entreprise societe
+geschaft* laden* shop magasin boutique
+lager* warehouse storage ~stock entrepot
 buro office
-filiale branch succursale agence
-behorde amt authority public_office administration
-gemeinde stadtverwaltung rathaus town_hall city_council municipality mairie commune
-finanzamt tax_office tax_authority centre_des_impots
-gericht court tribunal
-anwalt rechtsanwalt lawyer solicitor attorney avocat
-notar notary notaire
-polizei police
-feuerwehr fire_brigade fire_department pompiers
-anzeige complaint police_report plainte
-bußgeld strafzettel knollchen fine parking_ticket speeding_ticket amende contravention
-unfall accident
-schaden damage dommage degats sinistre
-schadensmeldung schadensanzeige claim damage_report declaration_de_sinistre
-diebstahl gestohlen theft stolen vol vole
-einbruch burglary break_in cambriolage
-brand feuer fire incendie feu
-beschwerde reklamation complaint reclamation plainte
-widerspruch objection appeal opposition recours
-klage lawsuit proces
-genehmigung erlaubnis permit permission approval autorisation permis
-baugenehmigung building_permit planning_permission permis_de_construire
-unterschrift unterschrieben signature signed signe
-stempel stamp cachet tampon
-frist deadline time_limit delai
-fallig due echeance
-termin appointment rendez_vous
-beginn start anfang beginning debut
+filiale* branch succursale agence
+behorde* amt authority public_office administration
+gemeinde* stadtverwaltung* rathaus* town_hall city_council municipality mairie commune
+finanzamt* tax_office tax_authority centre_des_impots
+gericht* court tribunal
+anwalt* rechtsanwalt* lawyer solicitor attorney avocat
+notar* notary notaire
+polizei* police
+feuerwehr* fire_brigade fire_department pompiers
+anzeige* complaint police_report plainte
+bußgeld* strafzettel* knollchen* ~fine parking_ticket speeding_ticket amende contravention
+unfall* accident
+schaden* damage dommage degats sinistre
+schadensmeldung* schadensanzeige* claim damage_report declaration_de_sinistre
+diebstahl* gestohlen* theft stolen vol vole
+einbruch* burglary break_in cambriolage
+brand* feuer* fire incendie feu
+beschwerde* reklamation* complaint reclamation plainte
+widerspruch* objection appeal opposition recours
+klage* lawsuit proces
+genehmigung* erlaubnis* permit permission approval autorisation permis
+baugenehmigung* building_permit planning_permission permis_de_construire
+unterschrift* unterschrieben* signature signed signe
+stempel* stamp cachet tampon
+frist* deadline time_limit delai
+fallig* due echeance
+termin* appointment rendez_vous
+beginn* start anfang* beginning debut
 ende end
 dauer duration duree
-stunde hour heure
-stundensatz stundenlohn hourly_rate hourly_wage taux_horaire
-woche week semaine
-montag monday lundi
-dienstag tuesday mardi
-mittwoch wednesday mercredi
-donnerstag thursday jeudi
-freitag friday vendredi
-samstag sonnabend saturday samedi
-sonntag sunday dimanche
-morgen vormittag morning matin
-abend evening soir
+stunde* hour heure
+stundensatz* stundenlohn* hourly_rate hourly_wage taux_horaire
+woche* week semaine
+montag* monday lundi
+dienstag* tuesday mardi
+mittwoch* wednesday mercredi
+donnerstag* thursday jeudi
+freitag* friday vendredi
+samstag* sonnabend* saturday samedi
+sonntag* sunday dimanche
+~morgen vormittag* morning matin
+abend* evening soir
 nacht night nuit
-fruhling fruhjahr spring printemps
-sommer summer ete
-herbst autumn fall automne
-winter hiver
-feiertag public_holiday bank_holiday jour_ferie
-weihnachten christmas noel
-ostern easter paques
-silvester new_year_s_eve saint_sylvestre
-wetter weather meteo
-regen rain pluie
-schnee snow neige
-preis price prix
+fruhling* fruhjahr* spring printemps
+sommer* summer ~ete
+herbst* autumn ~fall automne
+winter* hiver
+feiertag* public_holiday bank_holiday jour_ferie
+weihnachten* christmas noel
+ostern* easter paques
+silvester* new_year_s_eve saint_sylvestre
+wetter* weather meteo
+regen* rain pluie
+schnee* snow neige
+preis* price prix
 kosten cost costs cout frais
-gebuhr fee charge frais redevance
-rabatt nachlass discount remise reduction
-skonto cash_discount escompte
-anzahlung deposit down_payment acompte arrhes
+gebuhr* fee charge frais redevance
+rabatt* nachlass* discount remise reduction
+skonto* cash_discount escompte
+anzahlung* deposit down_payment acompte arrhes
 instalment installment mensualite versement
-zahlung bezahlt payment paid paiement paye
-uberweisung bank_transfer transfer virement
-lastschrift direct_debit prelevement
-bargeld cash especes
-wahrung currency devise
-schulden debt debts dette dettes
-zinsen zinssatz interest interest_rate interets taux_d_interet
-hypothek mortgage hypotheque
-sparen ersparnisse sparbuch savings savings_account epargne livret
-aktie aktien wertpapier share shares stock securities action actions titres
-gewinn uberschuss profit benefice
-verlust loss perte
-umsatz turnover sales chiffre_d_affaires
-umsatzsteuer mehrwertsteuer vat sales_tax value_added_tax tva
-grundsteuer property_tax taxe_fonciere
-haushaltsplan budget
-inventar inventory stocktaking inventaire
-lieferung geliefert delivery delivered livraison livre
-paket package parcel colis
-versand shipping shipment expedition envoi
-rucksendung retoure return retour
-briefmarke postage_stamp timbre
-adresse anschrift address
-telefonnummer rufnummer phone_number telephone_number numero_de_telephone
-kennzeichen nummernschild number_plate license_plate registration_number plaque_d_immatriculation
-seriennummer serial_number numero_de_serie
-kundennummer customer_number numero_de_client
-passwort kennwort password mot_de_passe
-gekauft kaufen kauf einkauf bought buy purchase purchased achete acheter achat
-verkauft verkaufen verkauf sold sell sale vendu vendre vente
-gemietet mieten rented hire hired loue louer location
-geliehen verliehen ausgeliehen leihen lent lend borrowed borrow loaned prete preter emprunte
-geschenkt gift gave offert donne
-verloren lost perdu
-gefunden found trouve
-bestellt ordered commande
-storniert abgesagt cancelled canceled annule
-angemeldet anmeldung registration registered sign_up enrolment inscription inscrit
-abgemeldet abmeldung deregistration unsubscribe desinscription
-umzug umgezogen move moving moved demenagement demenage
-einzug eingezogen move_in moved_in emmenagement
-auszug ausgezogen move_out moved_out
-ubergabe handover remise etat_des_lieux
-gestrichen streichen painted painting peint peindre
-gebaut bauen built build construit construire
-gemessen messen measured measure mesure mesurer
-gewaschen waschen washed wash lave laver
-gekocht kochen cooked cook boiled cuit cuire cuisiner
-gebacken backen baked bake cuit_au_four
-erhitzen erwarmen heat warm_up chauffer rechauffer
-gefahren fahren driven drive conduit conduire
-geboren geburt born birth naissance
-gestorben verstorben tod died death dead mort deces decede
-verheiratet married marie
-geschieden scheidung divorced divorce
-beerdigung bestattung funeral burial enterrement obseques
-friedhof grab cemetery grave cimetiere tombe
-erbe erbschaft nachlass inheritance estate heritage succession
-eltern parents
-mutter mother mum mom mere
-vater father dad pere
+zahlung* bezahlt* payment paid paiement paye
+uberweisung* bank_transfer transfer virement
+lastschrift* direct_debit prelevement
+bargeld* cash especes
+wahrung* currency devise
+schulden* debt debts dette dettes
+zinsen* zinssatz* interest interest_rate interets taux_d_interet
+hypothek* mortgage hypotheque
+sparen* ersparnisse* sparbuch* savings savings_account epargne livret
+aktie* aktien* wertpapier* share shares ~stock securities action actions titres
+gewinn* uberschuss* profit benefice
+verlust* loss perte
+umsatz* turnover sales chiffre_d_affaires
+umsatzsteuer* mehrwertsteuer* vat sales_tax value_added_tax tva
+grundsteuer* property_tax taxe_fonciere
+haushaltsplan* budget
+inventar* inventory stocktaking inventaire
+lieferung* geliefert* delivery delivered livraison livre
+paket* package parcel colis
+versand* shipping shipment expedition envoi
+rucksendung* retoure* return retour
+briefmarke* postage_stamp timbre
+adresse* anschrift* address
+telefonnummer* rufnummer* phone_number telephone_number numero_de_telephone
+kennzeichen* nummernschild* number_plate license_plate registration_number plaque_d_immatriculation
+seriennummer* serial_number numero_de_serie
+kundennummer* customer_number numero_de_client
+passwort* kennwort* password mot_de_passe
+gekauft* kaufen* kauf einkauf* bought buy purchase purchased achete acheter achat
+verkauft* verkaufen* verkauf* sold sell sale vendu vendre vente
+gemietet* mieten* rented hire hired loue louer location
+geliehen* verliehen* ausgeliehen* leihen* lent lend borrowed borrow loaned prete preter emprunte
+geschenkt* gift gave offert ~donne
+verloren* lost perdu
+gefunden* found trouve
+bestellt* ordered commande
+storniert* abgesagt* cancelled canceled annule
+angemeldet* anmeldung* registration registered sign_up enrolment inscription inscrit
+abgemeldet* abmeldung* deregistration unsubscribe desinscription
+umzug* umgezogen* move moving moved demenagement demenage
+einzug* eingezogen* move_in moved_in emmenagement
+auszug* ausgezogen* move_out moved_out
+ubergabe* handover remise etat_des_lieux
+gestrichen* streichen* painted painting peint peindre
+gebaut* bauen* built build construit construire
+gemessen* messen measured measure mesure mesurer
+gewaschen* waschen* washed wash lave laver
+gekocht* kochen* cooked cook boiled cuit cuire cuisiner
+gebacken* backen* baked bake cuit_au_four
+erhitzen* erwarmen* heat warm_up chauffer rechauffer
+gefahren* fahren* driven drive conduit conduire
+geboren* geburt* born birth naissance
+gestorben* verstorben* tod died death dead mort deces decede
+verheiratet* married marie
+geschieden* scheidung* divorced divorce
+beerdigung* bestattung* funeral burial enterrement obseques
+friedhof* grab cemetery grave cimetiere tombe
+erbe erbschaft* nachlass* inheritance estate heritage succession
+eltern* parents
+mutter* mother mum mom mere
+vater* father dad pere
 sohn fils
-tochter daughter fille
-kind kinder child children enfant enfants
+tochter* daughter fille
+~kind kinder* child children enfant enfants
 baby bebe
-bruder brother frere
-schwester sister soeur
-großmutter oma grandmother grandma grand_mere
-großvater opa grandfather grandpa grand_pere
-onkel uncle oncle
-tante aunt
-cousin cousine
-enkel grandchild grandson petit_fils
-ehemann husband mari
-ehefrau wife epouse
-schwiegermutter mother_in_law belle_mere
+bruder* brother frere
+schwester* sister soeur
+großmutter* oma grandmother grandma grand_mere
+großvater* opa grandfather grandpa grand_pere
+onkel* uncle oncle
+tante* aunt
+cousin* cousine
+enkel* grandchild grandson petit_fils
+ehemann* husband mari
+ehefrau* wife epouse
+schwiegermutter* mother_in_law belle_mere
 freund friend ami
-familie family famille
-gast gaste guest guests visitor invite invites
+familie* family famille
+gast gaste* guest guests visitor invite invites
 pate patin godfather godmother parrain marraine
-taufe christening baptism bapteme
-kommunion communion
-konfirmation confirmation
-einladung invitation
+taufe* christening baptism bapteme
+kommunion* communion
+konfirmation* confirmation
+einladung* invitation
 feier party fete
-jubilaum anniversary jubilee anniversaire
-kindergarten kita krippe nursery daycare creche maternelle
-kindergeld child_benefit allocations_familiales
-elterngeld elternzeit parental_leave parental_allowance conge_parental
+jubilaum* anniversary jubilee anniversaire
+kindergarten* kita krippe* nursery daycare creche maternelle
+kindergeld* child_benefit allocations_familiales
+elterngeld* elternzeit* parental_leave parental_allowance conge_parental
 hort after_school_care garderie
-grundschule primary_school elementary_school ecole_primaire
-gymnasium secondary_school high_school college lycee
-universitat hochschule studium university college universite etudes
-stipendium scholarship grant bourse
-prufung klausur exam examination test examen epreuve
-noten grade grades mark marks
-hausaufgabe hausaufgaben homework devoirs
-unterricht lessons class lesson cours
-nachhilfe tutoring private_lessons soutien_scolaire
-kurs lehrgang course cours
-ausbildung lehre lehrling apprenticeship training apprentice apprentissage apprenti
-praktikum praktikant internship intern stagiaire
+grundschule* primary_school elementary_school ecole_primaire
+gymnasium* secondary_school high_school college lycee
+universitat* hochschule* studium* university college universite etudes
+stipendium* scholarship grant bourse
+prufung* klausur* exam examination test examen epreuve
+noten* grade grades ~mark marks
+hausaufgabe* hausaufgaben* homework devoirs
+unterricht* lessons class lesson cours
+nachhilfe* tutoring private_lessons soutien_scolaire
+kurs lehrgang* course cours
+ausbildung* lehre lehrling* apprenticeship training apprentice apprentissage apprenti
+praktikum* praktikant* internship intern stagiaire
 buch book livre
-bucherei bibliothek library bibliotheque
+bucherei* bibliothek* library bibliotheque
 heft notebook cahier
-stift kugelschreiber pen stylo
-bleistift pencil crayon
-papier paper
-ordner folder binder classeur
-arbeitgeber employer employeur
-arbeitnehmer angestellter mitarbeiter employee staff employe salarie personnel
-chef vorgesetzter boss manager patron superieur
-kollege colleague collegue
-arbeitszeit working_hours working_time horaires temps_de_travail
-uberstunden overtime heures_supplementaires
-probezeit probation probationary_period periode_d_essai
-krankmeldung krankschreibung sick_note sick_leave arret_de_travail arret_maladie
-gehaltserhohung lohnerhohung pay_rise raise salary_increase augmentation_de_salaire
-abfindung severance_pay severance indemnite_de_licenciement
-arbeitslos arbeitslosengeld unemployed unemployment_benefit chomage
-gewerkschaft union trade_union syndicat
-schicht dienstplan shift roster rota planning
-besprechung meeting reunion
-projekt project projet
-auftrag job commande mission
-messe ausstellung trade_fair fair exhibition foire exposition
+stift kugelschreiber* pen stylo
+bleistift* pencil crayon
+papier* paper
+ordner* folder binder classeur
+arbeitgeber* employer employeur
+arbeitnehmer* angestellter* mitarbeiter* employee staff employe salarie personnel
+chef vorgesetzter* boss manager patron superieur
+kollege* colleague collegue
+arbeitszeit* working_hours working_time horaires temps_de_travail
+uberstunden* overtime heures_supplementaires
+probezeit* probation probationary_period periode_d_essai
+krankmeldung* krankschreibung* sick_note sick_leave arret_de_travail arret_maladie
+gehaltserhohung* lohnerhohung* pay_rise raise salary_increase augmentation_de_salaire
+abfindung* severance_pay severance indemnite_de_licenciement
+arbeitslos* arbeitslosengeld* unemployed unemployment_benefit chomage
+gewerkschaft* union trade_union syndicat
+schicht* dienstplan* shift roster rota planning
+besprechung* meeting reunion
+projekt* project projet
+auftrag* job commande mission
+messe ausstellung* trade_fair ~fair exhibition foire exposition
 werbung advertising advertisement publicite
-visitenkarte business_card carte_de_visite
-gesundheit health sante
-krankheit krank illness disease sick ill maladie malade
-schmerz schmerzen pain ache douleur douleurs
-fieber fever fievre
-husten cough toux
-erkaltung grippe cold flu influenza rhume
-allergie allergisch allergy allergic allergique
-blutdruck blood_pressure tension_arterielle
-blutwerte blutbild blood_test blood_count prise_de_sang analyse_de_sang
-blutgruppe blood_type blood_group groupe_sanguin
-rontgen x_ray radiographie
-operation surgery chirurgie
-narkose anaesthetic anesthesia anesthesie
-verletzung wunde injury wound blessure plaie
-bruch gebrochen fracture broken casse
-zahn zahne tooth teeth dent dents
-zahnspange braces appareil_dentaire
-auge augen eye eyes oeil yeux
-augenarzt optician eye_doctor ophthalmologist ophtalmologue opticien
-kontaktlinsen contact_lenses lentilles_de_contact
-ohr ohren ear ears oreille oreilles
-horgerat hearing_aid appareil_auditif
+visitenkarte* business_card carte_de_visite
+gesundheit* health sante
+krankheit* krank* illness disease sick ill maladie malade
+schmerz* schmerzen* pain ache douleur douleurs
+fieber* fever fievre
+husten* cough toux
+erkaltung* grippe cold flu influenza rhume
+allergie* allergisch* allergy allergic allergique
+blutdruck* blood_pressure tension_arterielle
+blutwerte* blutbild* blood_test blood_count prise_de_sang analyse_de_sang
+blutgruppe* blood_type blood_group groupe_sanguin
+rontgen* x_ray radiographie
+operation* surgery chirurgie
+narkose* anaesthetic anesthesia anesthesie
+verletzung* wunde injury wound blessure plaie
+bruch* gebrochen* fracture broken casse
+zahn zahne* tooth teeth dent dents
+zahnspange* braces appareil_dentaire
+auge augen* eye eyes oeil yeux
+augenarzt* optician eye_doctor ophthalmologist ophtalmologue opticien
+kontaktlinsen* contact_lenses lentilles_de_contact
+ohr ohren* ear ears oreille oreilles
+horgerat* hearing_aid appareil_auditif
 fuß foot feet pied pieds
-rucken back
+rucken* ~back
 knie knee genou
 herz heart coeur
 haut skin peau
-haare hair cheveux
-friseur hairdresser barber coiffeur
-hausarzt family_doctor general_practitioner gp medecin_traitant
-kinderarzt paediatrician pediatrician pediatre
-physiotherapie krankengymnastik physiotherapy physical_therapy kinesitherapie
-apotheke pharmacy chemist drugstore pharmacie
-uberweisungsschein referral
-befund arztbrief medical_report findings compte_rendu_medical
-schwangerschaft schwanger pregnancy pregnant grossesse enceinte
-hebamme midwife sage_femme
-pflege pflegegrad pflegeheim nursing_care care_level nursing_home soins maison_de_retraite
-rollstuhl wheelchair fauteuil_roulant
-schwerbehindertenausweis behinderung disability disabled handicap
-notfall emergency urgence
-notruf emergency_call appel_d_urgence
-kleidung kleider clothes clothing vetements
-schuhe schuh shoes shoe chaussures chaussure
-stiefel boots boot bottes
+haare* hair cheveux
+friseur* hairdresser barber coiffeur
+hausarzt* family_doctor general_practitioner gp medecin_traitant
+kinderarzt* paediatrician pediatrician pediatre
+physiotherapie* krankengymnastik* physiotherapy physical_therapy kinesitherapie
+apotheke* pharmacy chemist drugstore pharmacie
+uberweisungsschein* referral
+befund* arztbrief* medical_report findings compte_rendu_medical
+schwangerschaft* schwanger* pregnancy pregnant grossesse enceinte
+hebamme* midwife sage_femme
+pflege* pflegegrad* pflegeheim* nursing_care care_level nursing_home soins maison_de_retraite
+rollstuhl* wheelchair fauteuil_roulant
+schwerbehindertenausweis* behinderung* disability disabled handicap
+notfall* emergency urgence
+notruf* emergency_call appel_d_urgence
+kleidung* kleider* clothes clothing vetements
+schuhe* schuh* shoes shoe chaussures chaussure
+stiefel* boots ~boot bottes
 hose trousers pants pantalon
 hemd shirt chemise
-kleid dress robe
+kleid* dress robe
 rock skirt jupe
-jacke mantel jacket coat veste manteau
-pullover jumper sweater pull
-socken socks chaussettes
-handschuhe handschuh gloves glove gants gant
-mutze hut bonnet chapeau
+jacke* mantel* jacket coat veste manteau
+pullover* jumper sweater pull
+socken* socks chaussettes
+handschuhe* handschuh* gloves glove gants gant
+mutze* hut bonnet chapeau
 schal scarf echarpe
-gurtel belt ceinture
-ringgroße bague anneau
-kette necklace chain collier chaine
-schmuck jewellery jewelry bijoux
-regenschirm umbrella parapluie
-rucksack backpack sac_a_dos
+gurtel* belt ceinture
+ringgroße* bague anneau
+kette* necklace chain collier chaine
+schmuck* jewellery jewelry bijoux
+regenschirm* umbrella parapluie
+rucksack* backpack sac_a_dos
 brot bread pain
-brotchen roll petit_pain
+brotchen* roll petit_pain
 mehl flour farine
-zucker sugar sucre
+zucker* sugar sucre
 salz salt sel
-butter beurre
-milch milk lait
+butter* beurre
+milch* milk lait
 kase cheese fromage
 ei eier egg eggs oeuf oeufs
-fleisch meat viande
-wurst sausage saucisse
-schinken ham jambon
-gemuse vegetable vegetables legume legumes
-kartoffel kartoffeln potato potatoes pomme_de_terre
-tomate tomato
-zwiebel onion oignon
-knoblauch garlic ail
-salat salad lettuce salade
-obst fruchte fruit fruits
-apfel apple pomme
-birne pear poire
-kirsche cherry cerise
-erdbeere strawberry fraise
-traube grape raisin
+fleisch* meat viande
+wurst* sausage saucisse
+schinken* ham jambon
+gemuse* vegetable vegetables legume legumes
+kartoffel* kartoffeln* potato potatoes pomme_de_terre
+tomate* tomato
+zwiebel* onion oignon
+knoblauch* garlic ail
+salat* salad lettuce salade
+obst fruchte* fruit fruits
+apfel* apple pomme
+birne* pear poire
+kirsche* cherry cerise
+erdbeere* strawberry fraise
+traube* grape raisin
 nuss nut noix
 reis rice riz
-nudeln pasta noodles pates
-suppe soup soupe
-soße sauce
+nudeln* pasta noodles pates
+suppe* soup soupe
+soße* sauce
 teig dough batter pate
-keks platzchen biscuit cookie
-marmelade jam marmalade confiture
-schokolade chocolate chocolat
+keks platzchen* biscuit cookie
+marmelade* jam marmalade confiture
+schokolade* chocolate chocolat
 eis ice_cream ice glace
-kaffee coffee cafe
+kaffee* coffee cafe
 tee tea
 wein wine vin
 bier beer biere
 saft juice jus
 hefe yeast levure
-gewurz spice spices epice epices
-zutat zutaten ingredient ingredients
-fruhstuck breakfast petit_dejeuner
-mittagessen lunch dejeuner
-abendessen dinner supper diner
-restaurant gaststatte
-speisekarte menu carte
-backerei bakery boulangerie
-lebensmittel groceries food courses alimentation
-transporter lieferwagen kleinbus van minibus camionnette fourgon
-lastwagen lkw truck lorry camion
-anhanger trailer remorque
-wohnwagen caravan camper caravane
-wohnmobil motorhome camper_van camping_car
-motorrad roller motorcycle motorbike scooter moto
-traktor tractor tracteur
-kilometerstand kilometer mileage kilometrage
-tankstelle tanken petrol_station gas_station refuel station_service
-benzin petrol gasoline essence
-diesel gazole
-olwechsel oil_change vidange
-bremse bremsen brake brakes frein freins
-kupplung clutch embrayage
-motor engine moteur
-getriebe gearbox transmission boite_de_vitesses
-scheibenwischer windscreen_wiper wiper essuie_glace
-windschutzscheibe windscreen windshield pare_brise
-winterreifen winter_tyres winter_tires snow_tires pneus_d_hiver
-felge rim jante
-parkplatz stellplatz parking_space car_park parking_lot place_de_parking
-tiefgarage underground_car_park parking_souterrain
-fahrzeugschein fahrzeugbrief zulassung vehicle_registration carte_grise
-fahrtenbuch logbook journal_de_bord carnet_de_route
-leasing leasingvertrag lease credit_bail
-fahrschule driving_school driving_lessons auto_ecole
+gewurz* spice spices epice epices
+zutat* zutaten* ingredient ingredients
+fruhstuck* breakfast petit_dejeuner
+mittagessen* lunch dejeuner
+abendessen* dinner supper diner
+restaurant gaststatte*
+speisekarte* menu carte
+backerei* bakery boulangerie
+lebensmittel* groceries food courses alimentation
+transporter* lieferwagen* kleinbus* van minibus camionnette fourgon
+lastwagen* lkw truck lorry camion
+anhanger* trailer remorque
+wohnwagen* caravan camper caravane
+wohnmobil* motorhome camper_van camping_car
+motorrad* roller motorcycle motorbike scooter moto
+traktor* tractor tracteur
+kilometerstand* kilometer mileage kilometrage
+tankstelle* tanken* petrol_station gas_station refuel station_service
+benzin* petrol gasoline essence
+diesel* gazole
+olwechsel* oil_change vidange
+bremse* bremsen* brake brakes frein freins
+kupplung* clutch embrayage
+motor* engine moteur
+getriebe* gearbox transmission boite_de_vitesses
+scheibenwischer* windscreen_wiper wiper essuie_glace
+windschutzscheibe* windscreen windshield pare_brise
+winterreifen* winter_tyres winter_tires snow_tires pneus_d_hiver
+felge* rim jante
+parkplatz* stellplatz* parking_space car_park parking_lot place_de_parking
+tiefgarage* underground_car_park parking_souterrain
+fahrzeugschein* fahrzeugbrief* zulassung* vehicle_registration carte_grise
+fahrtenbuch* logbook journal_de_bord carnet_de_route
+leasing* leasingvertrag* lease credit_bail
+fahrschule* driving_school driving_lessons auto_ecole
 bahn zug train railway
-bahnhof station train_station gare
-bahnsteig gleis platform quai voie
+bahnhof* station train_station gare
+bahnsteig* gleis* platform quai voie
 bus autobus
-straßenbahn tram streetcar tramway
-flughafen airport aeroport
-flugzeug aeroplane airplane plane avion
-schiff ship navire
-hafen harbour harbor
-bordkarte boarding_pass carte_d_embarquement
-sitzplatz sitz seat siege
-abfahrt abreise departure depart
-ankunft anreise arrival arrivee
-hotel pension
-unterkunft accommodation lodging hebergement logement
-buchung reservierung gebucht booking reservation booked reserve
+straßenbahn* tram streetcar tramway
+flughafen* airport aeroport
+flugzeug* aeroplane airplane plane avion
+schiff* ship navire
+hafen* harbour harbor
+bordkarte* boarding_pass carte_d_embarquement
+sitzplatz* sitz seat siege
+abfahrt* abreise* departure depart
+ankunft* anreise* arrival arrivee
+hotel ~pension
+unterkunft* accommodation lodging hebergement logement
+buchung* reservierung* gebucht* booking reservation booked reserve
 zelt tent tente
-schlafsack sleeping_bag sac_de_couchage
-campingplatz campsite campground camping
-strand beach plage
-meer see sea lake mer lac
+schlafsack* sleeping_bag sac_de_couchage
+campingplatz* campsite campground camping
+strand* beach plage
+meer ~see sea lake mer lac
 berg mountain montagne
 wald forest woods foret
-insel island ile
+insel* island ile
 stadt city town ville
 dorf village
-land country pays
-straße street road rue route
-karte landkarte map carte plan
-ausflug excursion day_trip
-wanderung wandern hike hiking randonnee
-fuhrung guided_tour visite_guidee
-eintritt eintrittskarte admission entrance_fee entree
-visum visa
+land country ~pays
+straße* street road rue route
+karte* landkarte* map carte plan
+ausflug* excursion day_trip
+wanderung* wandern* hike hiking randonnee
+fuhrung* guided_tour visite_guidee
+eintritt* eintrittskarte* admission entrance_fee entree
+visum* visa
 zoll customs douane
-impfstoff vaccine vaccin
-reiseapotheke first_aid_kit trousse_de_secours
-ausleihe verleih rental loan pret
-spiel spiele game games jeu jeux
-spielzeug toy toys jouet jouets
-puppe doll poupee
+impfstoff* vaccine vaccin
+reiseapotheke* first_aid_kit trousse_de_secours
+ausleihe* verleih* rental loan pret
+spiel* spiele* game games jeu jeux
+spielzeug* toy toys jouet jouets
+puppe* doll poupee
 ball ballon
-fußball football soccer
-tischtennis table_tennis ping_pong
-schwimmen swimming natation
+fußball* football soccer
+tischtennis* table_tennis ping_pong
+schwimmen* swimming natation
 laufen running course_a_pied
-turnen gymnastics gymnastique
-reiten horse_riding riding equitation
-segeln sailing voile
-rudern rowing aviron
-klettern climbing escalade
-ski skifahren skiing
-fitnessstudio gym salle_de_sport
-wettkampf turnier competition tournament tournoi
-regatta regate
-mannschaft team equipe
-trainer coach entraineur
-schiedsrichter referee umpire arbitre
-sieger gewinner winner gagnant vainqueur
-pokal medaille trophy medal coupe trophee
-trikot jersey maillot
-verletzt injured blesse
-musik music musique
+turnen* gymnastics gymnastique
+reiten* horse_riding riding equitation
+segeln* sailing voile
+rudern* rowing aviron
+klettern* climbing escalade
+ski skifahren* skiing
+fitnessstudio* gym salle_de_sport
+wettkampf* turnier* competition tournament tournoi
+regatta* regate
+mannschaft* team equipe
+trainer* coach entraineur
+schiedsrichter* referee umpire arbitre
+sieger* gewinner* winner gagnant vainqueur
+pokal* medaille trophy medal coupe trophee
+trikot* jersey maillot
+verletzt* injured blesse
+musik* music musique
 lied song chanson
 chor choir chorus choeur chorale
-orchester kapelle orchestra orchestre
-sanger singer chanteur
-noten sheet_music score partition
-klavier piano
-geige violin violon
-gitarre guitar guitare
-flote flute
-schlagzeug drums batterie
+orchester* kapelle* orchestra orchestre
+sanger* singer chanteur
+noten* sheet_music score partition
+klavier* piano
+geige* violin violon
+gitarre* guitar guitare
+flote* flute
+schlagzeug* drums batterie
 probe rehearsal repetition
-auffuhrung auftritt performance spectacle representation
-theater theatre
+auffuhrung* auftritt* performance spectacle representation
+theater* theatre
 kino cinema movies
-buhne scene
-kostum costume
-zuschauer publikum audience spectators public
-museum musee
-malen zeichnen drawing painting dessin peinture
-basteln crafts bricolage
-sammlung collection
-vorstand vorsitzender committee chairman chairperson president comite
-kassenwart schatzmeister treasurer tresorier
-kassenbericht treasurer_s_report financial_report rapport_financier
-schriftfuhrer secretary secretaire
-satzung statutes bylaws statuts
-wahl gewahlt election elected elu
-abstimmung beschluss vote resolution decision
-teilnehmer participant participants
-anwesend attending present attendance presence
-freiwillige helfer ehrenamt volunteer volunteers benevole benevoles
-spendenquittung donation_receipt recu_fiscal
-fest sommerfest festival fete
-flohmarkt flea_market jumble_sale marche_aux_puces brocante
-basar bazaar
-kirche church eglise
-pfarrer priest vicar pastor pretre
-computer rechner laptop notebook ordinateur
-tastatur keyboard clavier
+buhne* scene
+kostum* costume
+zuschauer* publikum* audience spectators public
+museum* musee
+malen* zeichnen* drawing painting dessin peinture
+basteln* crafts bricolage
+sammlung* collection
+vorstand* vorsitzender* committee chairman chairperson president comite
+kassenwart* schatzmeister* treasurer tresorier
+kassenbericht* treasurer_s_report financial_report rapport_financier
+schriftfuhrer* secretary secretaire
+satzung* statutes bylaws statuts
+wahl gewahlt* election elected elu
+abstimmung* beschluss* vote resolution decision
+teilnehmer* participant participants
+anwesend* attending ~present attendance presence
+freiwillige* helfer* ehrenamt* volunteer volunteers benevole benevoles
+spendenquittung* donation_receipt recu_fiscal
+fest sommerfest* festival fete
+flohmarkt* flea_market jumble_sale marche_aux_puces brocante
+basar* bazaar
+kirche* church eglise
+pfarrer* priest vicar pastor pretre
+computer* rechner* laptop notebook ordinateur
+tastatur* keyboard clavier
 maus mouse souris
-bildschirm monitor screen display ecran moniteur
-festplatte hard_drive disk disque_dur
-speicherkarte memory_card carte_memoire
-ladegerat ladekabel charger charging_cable chargeur
-kopfhorer headphones earphones casque ecouteurs
-lautsprecher speaker loudspeaker haut_parleur enceinte
-kamera camera appareil_photo
-objektiv lens objectif
-router modem
-netzwerk network reseau
+bildschirm* monitor screen display ecran moniteur
+festplatte* hard_drive disk disque_dur
+speicherkarte* memory_card carte_memoire
+ladegerat* ladekabel* charger charging_cable chargeur
+kopfhorer* headphones earphones casque ecouteurs
+lautsprecher* speaker loudspeaker haut_parleur enceinte
+kamera* camera appareil_photo
+objektiv* lens objectif
+router* modem
+netzwerk* network reseau
 wlan wifi wi_fi
-software programm program logiciel programme
-lizenz licence license
-konto benutzerkonto user_account compte_utilisateur
-sicherung datensicherung backup sauvegarde
-webseite homepage website site_web
-rundfunkbeitrag tv_licence redevance_tele
-mobilfunk handyvertrag mobile_contract phone_contract forfait_mobile
-zeitung newspaper journal
-zeitschrift magazine
-abonnement abo subscription
+software* programm* program logiciel programme
+lizenz* licence license
+konto benutzerkonto* user_account compte_utilisateur
+sicherung* datensicherung* backup sauvegarde
+webseite* homepage website site_web
+rundfunkbeitrag* tv_licence redevance_tele
+mobilfunk* handyvertrag* mobile_contract phone_contract forfait_mobile
+zeitung* newspaper journal
+zeitschrift* magazine
+abonnement* abo subscription
 rot red rouge
 blau blue bleu
 grun green vert
 gelb yellow jaune
-schwarz black noir
+schwarz* black noir
 weiß white blanc
 grau grey gray gris
-braun brown marron brun
+braun* brown marron brun
 rosa pink rose
-lila violett purple violet
-selbstbeteiligung selbstbehalt eigenanteil excess deductible franchise
+lila violett* purple violet
+selbstbeteiligung* selbstbehalt* eigenanteil* excess deductible franchise

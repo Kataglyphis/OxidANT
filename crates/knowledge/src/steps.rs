@@ -420,16 +420,17 @@ impl Walk<'_> {
         Ok(files)
     }
 
-    /// What each half of "when does the lease end and who painted the flat" finds by itself, in turns.
+    /// What each half of "when does the lease end and who painted the flat" finds by itself, in turns with what the whole found:
+    /// "Eva and Paul" may be one thing.
     fn each_half(&self) -> Result<Vec<Hit>, KnowledgeError> {
-        let mut turns = Vec::new();
+        let mut turns: Vec<(usize, Hit)> = self.found_before().into_iter().enumerate().collect();
         for half in self.plan.halves() {
             let mut terms = terms(half, None);
             widen(self.db, &mut terms.iter_mut().collect::<Vec<_>>())?;
             let hits = by_words_alone(self.db, terms, Among::All)?;
             turns.extend(hits.into_iter().enumerate());
         }
-        // Stable: the best of the first half, then that of the second.
+        // Stable: the best of the whole, that of the first half, then that of the second.
         turns.sort_by_key(|(at, _)| *at);
         Ok(turns.into_iter().map(|(_, hit)| hit).collect())
     }

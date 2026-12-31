@@ -717,6 +717,22 @@ fn write_many(file: &std::path::Path, files: i64) {
     tx.commit().unwrap();
 }
 
+#[test]
+fn more_files_than_are_counted_are_still_told_of() {
+    let dir = tempfile::tempdir().unwrap();
+    write_many(&dir.path().join(store::INDEX_FILE), 51_000);
+    let knowledge = Knowledge::open(dir.path()).unwrap();
+    let question = "Wie viele Aufnahmen vom Sommer haben wir?";
+    let (found, _) = go_on(&knowledge, &ask(&[question]));
+    let text = told(&found, question).unwrap();
+    // The bills hold these words too, and no number is made up for them.
+    let note = "\nWeitere Dateien sprechen davon, heißen aber nicht so.";
+    assert!(
+        text.starts_with("50796 Dateien") && text.ends_with(note),
+        "{text}"
+    );
+}
+
 /// `cargo test --profile knowledge many_files -- --nocapture` prints the times `docs/knowledge.md` names.
 #[test]
 fn steps_among_many_files_take_a_moment() {

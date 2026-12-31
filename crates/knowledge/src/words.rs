@@ -1,5 +1,6 @@
 //! From a question to search words: what to leave out, how else a word, an amount or a date may be spelled.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use rusqlite::Connection;
@@ -81,8 +82,9 @@ pub struct Term {
     pub prefix: bool,
     /// Names of the same thing in other words or languages.
     pub kin: Vec<Vec<String>>,
-    /// Some of `kin` are only everyday names, which may mean something else.
-    pub(crate) is_wide: bool,
+    /// Its everyday names, which may mean something else, and whether they may begin a longer word: "Train" for a "Zug" is not to
+    /// find the "Training".
+    pub(crate) wide: Vec<(Vec<String>, bool)>,
 }
 
 impl Term {
@@ -98,19 +100,15 @@ impl Term {
             spellings: unique,
             prefix,
             kin: Vec::new(),
-            is_wide: false,
+            wide: Vec::new(),
         }
-    }
-
-    /// Every way to say it, its own words first.
-    pub(crate) fn names(&self) -> impl Iterator<Item = &Vec<String>> {
-        self.spellings.iter().chain(&self.kin)
     }
 
     /// Every run of words that counts, and whether its last word may go on.
     fn runs(&self) -> impl Iterator<Item = (&Vec<String>, bool)> {
         let own = self.spellings.iter().map(|words| (words, self.prefix));
-        own.chain(self.kin.iter().map(|words| (words, is_long(words))))
+        let own = own.chain(self.kin.iter().map(|words| (words, is_long(words))));
+        own.chain(self.wide.iter().map(|(words, goes_on)| (words, *goes_on)))
     }
 
     /// The term in FTS5's language. Only letters and digits get here, so a question cannot speak that language itself.
@@ -118,6 +116,18 @@ impl Term {
         let star = |goes_on: bool| if goes_on { "*" } else { "" };
         let runs = self.runs();
         let runs = runs.map(|(words, goes_on)| format!("\"{}\"{}", words.join(" "), star(goes_on)));
+        runs.collect::<Vec<_>>().join(" OR ")
+    }
+
+    /// [`Self::query`] for whole words with the ending of a plural: a "Trainingsplan" knows no "train".
+    fn whole(&self) -> String {
+        let own = self.spellings.iter().map(|words| (words.clone(), false));
+        let runs = own
+            .flat_map(with_plurals)
+            .chain(self.kin.iter().map(|words| (words.clone(), is_long(words))));
+        let runs = runs.map(|(words, goes_on)| {
+            format!("\"{}\"{}", words.join(" "), if goes_on { "*" } else { "" })
+        });
         runs.collect::<Vec<_>>().join(" OR ")
     }
 
@@ -157,22 +167,29 @@ pub(crate) fn widen(db: &Connection, terms: &mut [&mut Term]) -> rusqlite::Resul
                 continue;
             };
             let query = match first == last {
-                true => terms[last].query(),
+                true => terms[last].whole(),
                 false => format!("\"{run}\""),
             };
             if !is_held(db, &query)? {
                 let term = &mut *terms[last];
-                let new: Vec<_> = names
-                    .into_iter()
-                    .filter(|n| !term.kin.contains(n))
-                    .collect();
-                term.is_wide = !new.is_empty();
-                term.kin.extend(new);
+                let new = names.into_iter();
+                let new = new.filter(|(name, _)| !term.kin.contains(name));
+                term.wide = new.flat_map(with_plurals).collect();
             }
             break;
         }
     }
     Ok(())
+}
+
+/// A name as one and as several are called in the three languages. One that may go on has its plurals already.
+fn with_plurals((name, goes_on): (Vec<String>, bool)) -> impl Iterator<Item = (Vec<String>, bool)> {
+    let ends = ["", "s", "e", "n", "en"].into_iter();
+    ends.take(if goes_on { 1 } else { 5 }).map(move |end| {
+        let mut name = name.clone();
+        name.last_mut().into_iter().for_each(|last| *last += end);
+        (name, goes_on)
+    })
 }
 
 /// Whether anything in the index holds what `query` asks for.
@@ -215,10 +232,10 @@ pub fn terms(question: &str, before: Option<&str>) -> Vec<Term> {
         }
     }
     if terms.is_empty() {
-        let words = tokens(question)
-            .into_iter()
-            .map(|(_, word)| word_term(&word));
-        terms = words.collect();
+        let mut seen = HashSet::new();
+        let words = tokens(question).into_iter().map(|(_, word)| word);
+        let words = words.filter(|word| seen.insert(word.clone()));
+        terms = words.map(|word| word_term(&word)).collect();
     }
     terms
 }
@@ -252,6 +269,9 @@ pub(crate) fn content_words(
         }
     };
     let (german, english) = languages(question);
+    let is_english = english > german;
+    // The word right before, for "lawn mower" is a "lawnmower" too.
+    let mut before: Option<(usize, String)> = None;
     let mut at = 0;
     while at < chunks.len() {
         if let Some(date) = written_date(&chunks[at..]) {
@@ -278,7 +298,7 @@ pub(crate) fn content_words(
             // The umlaut is gone from the folded word, and some documents write it out.
             let written = &chunk[range];
             let written_out = written_out(written);
-            let mut term = match english > german {
+            let mut term = match is_english {
                 true => english_term(&word),
                 false => word_term(&word),
             };
@@ -286,7 +306,16 @@ pub(crate) fn content_words(
                 term.spellings.push(vec![other]);
             }
             term.kin = kin::of(&[&word]).map_or_else(Vec::new, |(_, kin)| kin);
-            term.kin.extend(of_somebody(&word).map(|name| vec![name]));
+            // Too short to be a stem, so it counts as a whole word only.
+            let short: Vec<String> = match is_english {
+                true => one_of(&word),
+                false => of_somebody(&word).into_iter().collect(),
+            };
+            term.kin.extend(short.into_iter().map(|one| vec![one]));
+            if let Some((_, first)) = before.filter(|(place, _)| place + 1 == at && !is_number) {
+                term.kin.push(vec![format!("{first}{word}")]);
+            }
+            before = (!is_number && word.chars().count() >= 3).then_some((at, word));
             add(term, written.into());
         }
     }
@@ -323,6 +352,7 @@ pub(crate) fn word_term(word: &str) -> Term {
     }
     let mut spellings = vec![word.to_string()];
     spellings.extend(stem(word).map(str::to_string));
+    spellings.extend(singular(word));
     spellings.extend(participle(word));
     // "Hauptstr." and both long forms begin alike.
     if let Some(street) = word.strip_suffix("strasse").or(word.strip_suffix("straße")) {
@@ -343,17 +373,60 @@ pub(crate) fn word_term(word: &str) -> Term {
 /// Short English words begin longer ones of other things, as "rent" does "Rental car": there only their forms count.
 fn english_term(word: &str) -> Term {
     let term = word_term(word);
-    if !term.prefix || word.chars().count() > PREFIX_CHARS {
+    let is_short = (3..=PREFIX_CHARS).contains(&word.chars().count());
+    let Some((at, last)) = word.char_indices().next_back().filter(|_| is_short) else {
+        return term;
+    };
+    if word.chars().any(|c| c.is_ascii_digit()) {
         return term;
     }
-    let forms = ["", "s", "es", "ed", "ing"];
-    Term::new(false, forms.map(|end| format!("{word}{end}")))
+    let (start, ends) = match last {
+        // "Moved" and "moving", "copies" and "copied", "planned" and "planning".
+        'e' => (&word[..at], ["ed".to_string(), "ing".into()]),
+        'y' => (&word[..at], ["ies".to_string(), "ied".into()]),
+        _ => (word, [format!("{last}ed"), format!("{last}ing")]),
+    };
+    let forms = ["", "s", "es", "ed", "ing"].map(|end| format!("{word}{end}"));
+    let changed = ends.map(|end| format!("{start}{end}"));
+    Term::new(false, forms.into_iter().chain(changed))
+}
+
+/// "Tents" as "tent" and "boxes" as "box"; the "bus", the "glass" and the "news" are no plurals.
+fn one_of(word: &str) -> Vec<String> {
+    let one = word
+        .strip_suffix('s')
+        .filter(|one| one.chars().count() >= 3 && !one.ends_with(['s', 'u', 'i']) && *one != "new");
+    let bare = one.and_then(|one| one.strip_suffix('e'));
+    let bare = bare.filter(|bare| bare.len() >= 3 && bare.ends_with(['x', 's', 'h', 'z']));
+    one.into_iter().chain(bare).map(Into::into).collect()
+}
+
+/// One of a plural that changes the end of the word: "Zeugnisse", "Ärztinnen", "policies".
+pub(crate) fn singular(word: &str) -> Option<String> {
+    let ends = [
+        ("nissen", "nis"),
+        ("nisse", "nis"),
+        ("innen", "in"),
+        ("ies", "y"),
+    ];
+    let mut found = ends.iter().filter_map(|(many, one)| {
+        let start = word.strip_suffix(many)?;
+        Some(format!("{start}{one}"))
+    });
+    found
+        .next()
+        .filter(|one| one.chars().count() >= PREFIX_CHARS)
 }
 
 /// "ausgezahlt" as "auszahl", with which an "Auszahlung" begins too.
 fn participle(word: &str) -> Option<String> {
     const BEFORE: &str =
         "ab an auf aus bei ein fest her hin los mit nach um vor weg zu zuruck zusammen";
+    /// Things that only look like one: a "Geschäft" is no "Schaf".
+    const THINGS: [&str; 3] = ["geschaft", "geschlecht", "gespenst"];
+    if THINGS.contains(&word) {
+        return None;
+    }
     let own = word.strip_suffix("et").or(word.strip_suffix('t'))?;
     let verb = |before: &str| own.strip_prefix(before)?.strip_prefix("ge");
     let split = BEFORE
@@ -364,12 +437,11 @@ fn participle(word: &str) -> Option<String> {
     (stem.chars().count() >= STEM_CHARS).then_some(stem)
 }
 
-/// "Evas" as "eva", which is too short to be a stem and so counts as a whole word only.
+/// "Evas" as "eva", which is too short to be a stem and so counts as a whole word only. "Mais" is nobody's May.
 fn of_somebody(word: &str) -> Option<String> {
     let name = word.strip_suffix('s')?;
-    (3..STEM_CHARS)
-        .contains(&name.chars().count())
-        .then(|| name.into())
+    let is_short = (3..STEM_CHARS).contains(&name.chars().count());
+    (is_short && month(name).is_none()).then(|| name.into())
 }
 
 /// The word without a common ending, so that "Rechnungen" finds "Rechnung".
@@ -381,7 +453,7 @@ fn stem(word: &str) -> Option<&str> {
 }
 
 /// "vertraege" as the index writes "Verträge". After a vowel or a q the pair is no umlaut: "neue", "Quelle".
-fn with_umlauts(word: &str) -> Option<String> {
+pub(crate) fn with_umlauts(word: &str) -> Option<String> {
     let mut out = String::with_capacity(word.len());
     let mut previous = ' ';
     for c in word.chars() {
@@ -589,6 +661,7 @@ mod tests {
     #[test]
     fn a_question_of_filler_words_only_still_asks_for_something() {
         assert_eq!(own("Wer ist das?"), ["wer", "ist", "das"]);
+        assert_eq!(own("und und und"), ["und"]);
         assert!(own("?!").is_empty());
     }
 
@@ -623,6 +696,16 @@ mod tests {
             ("Was wurde zurückgesendet?", "Zurücksendung vom Mai"),
             ("Where is the tent for the garden?", "Two tents, one torn"),
             ("Evas Zeugnis", "Zeugnis für Eva"),
+            ("Wie viele Zeugnisse?", "Zeugnis der Klasse 4"),
+            ("Welche Ärztinnen?", "Ihre Ärztin"),
+            ("Where are the policies?", "One policy a year"),
+            ("When did we move?", "We moved on 3 June"),
+            ("When do we plan the trip?", "Planning starts on Monday"),
+            ("Which city is it?", "Two cities in a day"),
+            ("Where are the goats?", "Our goat Berta"),
+            ("Where are the boxes?", "A box of screws"),
+            ("Where is the lawn mower?", "Lawnmower, 40 cm"),
+            ("Wo ist die Auto Versicherung?", "Autoversicherung 2024"),
         ] {
             assert!(finds(question, text), "{question} in {text}");
         }
@@ -630,6 +713,9 @@ mod tests {
         assert!(!finds("Where is the tent?", "A tentative date"));
         assert!(!finds("Kosten", "die Kostüme"));
         assert!(!finds("neue Quelle", "nue Qulle"));
+        assert!(!finds("Wo ist das Geschäft?", "Das Schaf schläft"));
+        assert!(!finds("Wann wird der Mais reif?", "am 3. Mai"));
+        assert!(!finds("What is on the news?", "a new car"));
     }
 
     #[test]
