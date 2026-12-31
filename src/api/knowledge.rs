@@ -418,7 +418,7 @@ pub struct KnowledgeEvidence {
 pub enum KnowledgeUnsureReason {
     /// The answer itself says that it did not find it.
     SaysSo,
-    /// It states a number or a date that no source holds: `missing`.
+    /// It states a number, a date or a person that no source holds: `missing`.
     NotInSources,
     /// It comes from a line that tells a language model what to answer.
     FromOrders,

@@ -44,7 +44,10 @@ fn a_mark_counts_letters_as_dart_does() {
         .iter()
         .map(|mark| cut(&evidence.excerpt, mark))
         .collect();
-    assert_eq!((evidence.place, marked), (1, vec!["Preis der Wartung: 184,50 €".into()]));
+    assert_eq!(
+        (evidence.place, marked),
+        (1, vec!["Preis der Wartung: 184,50 €".into()])
+    );
 }
 
 #[test]
@@ -53,7 +56,10 @@ fn a_made_up_number_is_told_and_its_files_are_named() {
     let done = done(&lab, "Was kostet die Wartung?", "Sie kostet 219,00 € [1].");
     let unsure = done.unsure.expect("a doubt");
     assert_eq!(unsure.reason, KnowledgeUnsureReason::NotInSources);
-    assert_eq!((unsure.missing, unsure.places), (vec!["219,00".into()], vec![1]));
+    assert_eq!(
+        (unsure.missing, unsure.places),
+        (vec!["219,00".into()], vec![1])
+    );
     assert!(unsure.text.contains("Heizung.txt [1]"), "{}", unsure.text);
     assert!(!unsure.text.contains("219"), "{}", unsure.text);
     assert_eq!(done.evidence, []);
