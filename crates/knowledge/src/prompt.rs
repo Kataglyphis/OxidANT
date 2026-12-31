@@ -2,6 +2,7 @@
 //! `fence`, `neutralize` and `reads_like_orders` follow OrchestrANT's `genai/untrusted.py`.
 
 use std::fmt::Write as _;
+use std::ops::Range;
 use std::sync::LazyLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -105,12 +106,11 @@ static ADDRESS_SHAPES: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
-/// `text` without what follows an address to a model: that much is not about the file, and the rest of the page stays.
-pub(crate) fn without_orders(text: &str) -> String {
+/// What of `text` follows an address to a model, up to the end of that paragraph.
+pub(crate) fn orders(text: &str) -> Vec<Range<usize>> {
     const LONGEST: usize = 600;
-    let (mut kept, mut from) = (String::new(), 0);
+    let (mut orders, mut from) = (Vec::new(), 0);
     while let Some(found) = ADDRESS_SHAPES.find_at(text, from) {
-        kept.push_str(&text[from..found.start()]);
         let rest = &text[found.end()..];
         let end = rest.char_indices().find(|(at, c)| {
             let before = rest[..*at].trim_end_matches([' ', '\r']);
@@ -118,6 +118,17 @@ pub(crate) fn without_orders(text: &str) -> String {
             *c == '\n' && before.ends_with(['.', '!', '?', '\n']) || *at >= LONGEST
         });
         from = found.end() + end.map_or(rest.len(), |(at, _)| at);
+        orders.push(found.start()..from);
+    }
+    orders
+}
+
+/// `text` without its [`orders`]: they are not about the file, and the rest of the page stays.
+pub(crate) fn without_orders(text: &str) -> String {
+    let (mut kept, mut from) = (String::new(), 0);
+    for order in orders(text) {
+        kept.push_str(&text[from..order.start]);
+        from = order.end;
     }
     kept.push_str(&text[from..]);
     kept

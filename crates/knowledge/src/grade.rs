@@ -103,7 +103,7 @@ static WRITTEN_MONTH: LazyLock<Regex> = LazyLock::new(|| pattern(r"\b(\p{L}{3,9}
 static NUMERIC_MONTH: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"\b(?:(\d{1,2})[/.](\d{4})|(\d{4})-(\d{2}))\b"));
 static NUMBER: LazyLock<Regex> = LazyLock::new(|| pattern(r"\d+(?:[.,'’]\d+)*"));
-static DECLINES: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static DECLINES: LazyLock<Regex> = LazyLock::new(|| {
     pattern(concat!(
         r"(?is)\bkein(e|en|er|em|erlei)?\b.{0,60}\b(angabe|information|hinweis|daten|quelle|datei|dokument|unterlage|",
         r"antwort|eintrag|beleg|rechnung|aussage|erw[äa]hnung|details?)",

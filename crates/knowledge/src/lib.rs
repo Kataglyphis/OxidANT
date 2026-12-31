@@ -13,13 +13,24 @@ mod awake;
 mod browse;
 #[cfg(test)]
 mod browse_tests;
+mod carry;
+mod check;
+#[cfg(test)]
+mod check_tests;
 mod cues;
 mod days;
+mod doubt;
+#[cfg(test)]
+mod doubt_tests;
 mod error;
+mod evidence;
+#[cfg(test)]
+mod evidence_tests;
 mod exam;
 #[cfg(test)]
 mod exam_tests;
 pub mod extract;
+mod facts;
 pub mod files;
 mod grade;
 #[cfg(test)]
@@ -28,6 +39,7 @@ mod grade_tests;
 mod household_tests;
 mod kin;
 pub mod kinds;
+mod lines;
 mod local;
 mod meaning;
 #[cfg(test)]
@@ -76,7 +88,10 @@ use rusqlite::Connection;
 pub use answer::{Answered, Ask, AskEvent, Turn, ANSWER_TIME};
 pub use awake::stay_awake;
 pub use browse::{Folder, PageText, UnreadCount};
+pub use check::Unsure;
+pub use doubt::Why;
 pub use error::KnowledgeError;
+pub use evidence::Evidence;
 pub use grade::{Expected, Graded, Miss};
 pub use kinds::{Kind, State, Unread};
 pub use local::{LocalEmbedder, LocalModel};

@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 use kataglyphis_text::FinishReason;
 
 use crate::answer::{AnswerFilter, Answered, Ask};
+use crate::check;
 use crate::cues;
 use crate::kinds::{Kind, State};
 use crate::plan::Need;
@@ -151,6 +152,7 @@ impl Found {
             text,
             cited: filter.cited(),
             shown: self.places.len(),
+            evidence: check::told(self),
             sources: self
                 .places
                 .iter()
@@ -270,6 +272,36 @@ impl Found {
             ));
         }
         limits.join(", ")
+    }
+
+    /// That an answer is not certain, in the words of the model when it said so itself, and the files that fit best.
+    pub(crate) fn not_certain(&self, voice: Voice, own: &str, best: &[usize]) -> String {
+        let head = match own {
+            "" => voice.pick([
+                "Das habe ich in deinen Dateien nicht sicher gefunden.",
+                "I did not find this for certain in your files.",
+                "Je ne l'ai pas trouvé avec certitude dans tes fichiers.",
+            ]),
+            own => own,
+        };
+        let names = best.iter().map(|at| {
+            let file = &self.places[*at].file;
+            format!("{} [{}]", name_of(file), at + 1)
+        });
+        let names: Vec<String> = names.collect();
+        let mut text = head.to_string();
+        if !names.is_empty() {
+            let fit = voice.pick([
+                "Am besten passen",
+                "These fit best",
+                "Ces fichiers correspondent le mieux",
+            ]);
+            let _ = write!(text, "\n{fit}: {}.", names.join(", "));
+        }
+        match self.unread_note(voice) {
+            Some(note) => format!("{text}\n{note}"),
+            None => text,
+        }
     }
 
     /// The line about files whose name fits and whose text nobody knows. A list says it beside each name.
