@@ -23,8 +23,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   docs:
-    uses: Kataglyphis/ANTfrastructure/.github/workflows/build-docs.yml@develop
+    uses: Kataglyphis/ANTfrastructure/.github/workflows/build-docs.yml@feat/docs-check-without-image
     with:
+      hub-path: third_party/ANTfrastructure
       # The first upload of a moved API reference is thousands of files, and a cut-off upload starts over.
       publish-timeout-minutes: 180
       # README and docs/ as the site, rustdoc under api/ (https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/docs-site-structure.md).
