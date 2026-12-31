@@ -830,6 +830,41 @@ fn a_file_over_the_limit_waits_once_the_limit_allows_it() {
     };
     let lab = Lab::with(small);
     lab.write("a.txt", "Strom");
+#[test]
+fn the_same_folder_a_second_time_names_the_one_that_is_there() {
+    let lab = Lab::new();
+    lab.write("sub/a.txt", "Strom");
+    let id = lab.add();
+    let put = |root: PathBuf, name: &str| {
+        let source = NewSource {
+            name: name.into(),
+            root: root.to_str().unwrap().into(),
+            ..NewSource::default()
+        };
+        lab.knowledge.put_source(&source)
+    };
+    let known = lab.knowledge.sources().unwrap();
+    let mut spellings = vec![lab.tree(), lab.tree().join(""), lab.tree().join("sub/..")];
+    if cfg!(windows) {
+        spellings.push(lab.tree().to_str().unwrap().to_uppercase().into());
+    }
+    for root in spellings {
+        // The name says nothing about the folder, not even when it is the same one.
+        for name in ["", "x", "Haus"] {
+            let there = Err(KnowledgeError::SourceOverlaps("Haus".into()));
+            assert_eq!(put(root.clone(), name), there, "{root:?} as {name:?}");
+        }
+    }
+    assert_eq!(lab.knowledge.sources().unwrap(), known);
+    // Once it was taken out it may come back at once, before anything is erased.
+    lab.knowledge.remove_source(id).unwrap();
+    let again = put(lab.tree(), "").unwrap();
+    assert!(again > id);
+    lab.knowledge.settle(&Control::default()).unwrap();
+    let left = lab.knowledge.sources().unwrap();
+    assert_eq!((left.len(), left[0].id), (1, again));
+}
+
     let id = lab.add();
     lab.look(id);
     assert_eq!(lab.states(), BTreeMap::from([(State::TooLarge, 1)]));
