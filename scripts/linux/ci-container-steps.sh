@@ -54,6 +54,14 @@ if [ "$(uname -m)" = aarch64 ]; then export LP_NATIVE_VECTOR_WIDTH=128; fi
 step="${1-}"
 [ "$#" -ge 1 ] || { usage; exit 2; }
 shift
+# Each step is a container of its own, so its cache counts print here or are lost; they never change its verdict.
+if [ -n "${RUSTC_WRAPPER:-}" ] && [ -z "${CI_STEP_CHILD:-}" ]; then
+    rc=0
+    CI_STEP_CHILD=1 bash "${BASH_SOURCE[0]}" "${step}" "$@" || rc=$?
+    echo "compiler cache after ${step}:" >&2
+    (antfrastructure_source linux/scripts/01-core/compiler-cache.sh && dump_compiler_cache_stats) || true
+    exit "${rc}"
+fi
 # A full disk stops whichever build comes next, so the log shows what each step used.
 echo "free disk before ${step}: $(df -BG --output=avail . | tail -n 1)" >&2
 

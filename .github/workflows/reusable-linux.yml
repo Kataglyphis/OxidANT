@@ -108,21 +108,6 @@ jobs:
           extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh security'
 
-      # Gating, never continue-on-error.
-      - name: Check formatting and clippy
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
-        with:
-          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
-          script: bash -lc 'bash scripts/linux/ci-container-steps.sh fmt-clippy'
-
-      # Gating, never continue-on-error: the Windows target's clippy (CON239). The arm64 lane skips it.
-      - name: Type-check the Windows target
-        if: inputs.arch == 'x64'
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
-        with:
-          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
-          script: bash -lc 'bash scripts/linux/ci-container-steps.sh clippy-windows'
-
       # Before the browser's checks: a red one of those skips every step after it.
       - name: Run unit, integration, and doc tests
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
@@ -233,6 +218,52 @@ jobs:
         uses: ./.github/actions/cargo-cache
         with:
           key: ${{ inputs.arch }}-cargo
+          save: ${{ steps.cc.outputs.path }}
+
+  # Its own runner: in the build job clippy held the tests up for 17 minutes, and they read nothing it makes.
+  lint:
+    name: Format and clippy (${{ inputs.arch }})
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      # compiler-cache-save deletes this key's older cache entries.
+      actions: write
+    env:
+      PLATFORM: ${{ inputs.platform }}
+    steps:
+      - name: Prepare the CI host
+        uses: Kataglyphis/ANTfrastructure/.github/actions/prepare-linux-ci-host@develop
+        with:
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GHCR_PAT }}
+
+      - name: Restore the cargo and compiler cache
+        id: cc
+        uses: ./.github/actions/cargo-cache
+        with:
+          key: ${{ inputs.arch }}-lint
+
+      # Gating, never continue-on-error.
+      - name: Check formatting and clippy
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
+          script: bash -lc 'bash scripts/linux/ci-container-steps.sh fmt-clippy'
+
+      # Gating, never continue-on-error: the Windows target's clippy (CON239). The arm64 lane skips it.
+      - name: Type-check the Windows target
+        if: inputs.arch == 'x64'
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
+          script: bash -lc 'bash scripts/linux/ci-container-steps.sh clippy-windows'
+
+      - name: Save the cargo and compiler cache
+        if: always() && steps.cc.outputs.path != ''
+        uses: ./.github/actions/cargo-cache
+        with:
+          key: ${{ inputs.arch }}-lint
           save: ${{ steps.cc.outputs.path }}
 
   # Its own runner: tarpaulin builds and runs every test a second time, and behind the build job the two passed its limit (run 52037739714).
