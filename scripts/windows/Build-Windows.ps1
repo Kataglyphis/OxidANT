@@ -15,6 +15,8 @@ param(
   [switch]$SkipBuild,
   [switch]$SkipTests,
   [switch]$Clean,
+  # Also builds `knowledge` into dist\windows-<arch>\knowledge, to try on a device; no package or release takes it.
+  [switch]$KnowledgeProgram,
   # amd64 (alias x64) or arm64; empty means the image's WINDOWS_TARGET_ARCH, else amd64.
   [string]$TargetArch = ''
 )
@@ -54,6 +56,14 @@ try { Import-BuildModule @('WindowsNsis.Common', 'WindowsMsvcRuntimeNotice.Commo
   throw "This build needs ANTfrastructure's WindowsNsis.Common (CON302, third_party/ANTfrastructure/docs/adopting-in-a-new-project.md § NSIS setups); move third_party/ANTfrastructure to it or later. ($($_.Exception.Message))"
 }
 
+# The DLL's own version, as the hub's versions.env writes it; the pinned recipe may already be ahead of the image.
+function Get-OrtDllVersion {
+  param([Parameter(Mandatory)][string]$Path)
+  $version = (Get-Item -LiteralPath $Path).VersionInfo.ProductVersion
+  if ($version -notmatch '^\d+(\.\d+)+') { throw "$Path names no version: '$version'" }
+  return "v$($Matches[0])"
+}
+
 # Every payload gets the target's crate texts, the wheel texts that match its ORT DLL and the list of its native libraries; returns its licenses folder.
 function Add-ThirdPartyLicenses {
   param([Parameter(Mandatory)][string]$Directory, [Parameter(Mandatory)][string]$CargoLicenses)
@@ -61,13 +71,17 @@ function Add-ThirdPartyLicenses {
   Initialize-BuildDirectory -Path $licenses -Empty
   Copy-Item -LiteralPath $CargoLicenses -Destination (Join-Path $licenses 'cargo') -Recurse
   $ortDll = Join-Path $Directory 'onnxruntime.dll'
-  if (Test-Path -LiteralPath $ortDll -PathType Leaf) { $null = Copy-OrtWheelLicenses -OrtDll $ortDll -WheelDir (Get-OrtChainWheelStore) -Destination $Directory }
+  $ownVersions = @()
+  if (Test-Path -LiteralPath $ortDll -PathType Leaf) {
+    $null = Copy-OrtWheelLicenses -OrtDll $ortDll -WheelDir (Get-OrtChainWheelStore) -Destination $Directory
+    $ownVersions = @('--define', "ONNXRUNTIME_VERSION=$(Get-OrtDllVersion -Path $ortDll)")
+  }
   # The hub's reader takes each library's license from its catalogue and fails on a DLL that components.json does not name.
   $hubScripts = Join-Path $workspacePath 'third_party\ANTfrastructure\linux\scripts'
-  Invoke-BuildExternal -Context $context -File 'python' -Parameters @('-I', (Join-Path $hubScripts '06-packaging\third_party_notices_tree.py'),
+  Invoke-BuildExternal -Context $context -File 'python' -Parameters (@('-I', (Join-Path $hubScripts '06-packaging\third_party_notices_tree.py'),
     '--manifest', (Join-Path $workspacePath 'packaging\third-party\components.json'), '--root', $Directory, '--dest', $licenses,
     '--platform', 'windows', '--repo', $workspacePath, '--project', 'OxidANT', '--project-license', 'LICENSE',
-    '--versions-env', (Join-Path $hubScripts '01-core\versions.env')) | Out-Null
+    '--versions-env', (Join-Path $hubScripts '01-core\versions.env')) + $ownVersions) | Out-Null
   return $licenses
 }
 
@@ -161,6 +175,32 @@ function Invoke-CargoBuildStep {
   Invoke-BuildStep -Context $context -StepName 'Release Build' -Critical -Script {
     $buildParams = @('build', '--release', '--package', 'kataglyphis_cli', '--bin', $binary) + $layout.CargoArgs
     Invoke-BuildExternal -Context $context -File 'cargo' -Parameters $buildParams | Out-Null
+  } | Out-Null
+}
+
+function Copy-CargoLicenseText {
+  # Original crate texts for one program's graph on this target; the hub stager fails on a missing or unreviewed source.
+  param([Parameter(Mandatory)][string]$RootPackage, [Parameter(Mandatory)][string]$Destination)
+  $triple = Get-RustTargetTriple -Arch $layout.Arch
+  Invoke-BuildExternal -Context $context -File 'cargo' -Parameters @('fetch', '--locked', '--target', $triple) | Out-Null
+  Invoke-BuildExternal -Context $context -File 'python' -Parameters @($cargoLicenseStager, '--workspace', $workspacePath,
+    '--root-package', $RootPackage, '--target', $triple, '--policy', $cargoLicensePolicy, '--output-dir', $Destination) | Out-Null
+}
+
+function Invoke-KnowledgeProgramStep {
+  Invoke-BuildStep -Context $context -StepName 'Knowledge Program' -Critical -Script {
+    $buildParams = @('build', '--locked', '--profile', 'knowledge', '--package', 'kataglyphis_knowledge_cli') + $layout.CargoArgs
+    Invoke-BuildExternal -Context $context -File 'cargo' -Parameters $buildParams | Out-Null
+    $programDir = Join-Path $layout.DistDir 'knowledge'
+    Initialize-BuildDirectory -Path $programDir -Empty
+    $exePath = Join-Path $programDir 'knowledge.exe'
+    Copy-Item -LiteralPath (Join-Path $layout.ArchTargetDir 'knowledge\knowledge.exe') -Destination $exePath
+    # The PC it runs on has no checkout, and there an SSH session needs this script to reach network drives.
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Start-KnowledgeTask.ps1') -Destination $programDir
+    $null = Copy-PeImportClosure -Path @($exePath) -SearchDirectory @(Get-ProductDllSearchPath -Arch $layout.Arch) -Destination $programDir -Arch $layout.Arch
+    Copy-PackageLicense -Path $projectLicense -Destination $programDir | Out-Null
+    Copy-CargoLicenseText -RootPackage 'kataglyphis_knowledge_cli' -Destination (Join-Path $programDir 'licenses\cargo')
+    $null = Copy-MsvcRuntimeNotice -Root $programDir
   } | Out-Null
 }
 
@@ -504,18 +544,15 @@ try {
     Invoke-RuntimeStagingStep
   }
 
-  # Original crate texts for the CLI's graph on this target; the hub stager fails on a missing or unreviewed source.
   $cargoLicenseRoot = Join-Path $layout.ArchTargetDir 'cargo-licenses'
   $cargoLicenses = Join-Path $cargoLicenseRoot 'cargo'
   Invoke-BuildStep -Context $context -StepName 'Stage Cargo Licenses' -Critical -Script {
     Initialize-BuildDirectory -Path $cargoLicenseRoot -Empty
-    $triple = Get-RustTargetTriple -Arch $layout.Arch
-    Invoke-BuildExternal -Context $context -File 'cargo' -Parameters @('fetch', '--locked', '--target', $triple) | Out-Null
-    Invoke-BuildExternal -Context $context -File 'python' -Parameters @($cargoLicenseStager, '--workspace', $workspacePath,
-      '--root-package', 'kataglyphis_cli', '--target', $triple, '--policy', $cargoLicensePolicy, '--output-dir', $cargoLicenses) | Out-Null
+    Copy-CargoLicenseText -RootPackage 'kataglyphis_cli' -Destination $cargoLicenses
   } | Out-Null
 
   Invoke-PortableBundleStep
+  if ($KnowledgeProgram) { Invoke-KnowledgeProgramStep }
 
   # Invoke-BuildStep, not Invoke-BuildOptional, which hides failures from the summary.
   if (-not $SkipMsix) {

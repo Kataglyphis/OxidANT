@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Map, Value};
 
 use crate::answer::Answer;
-use crate::tools::ToolCallDeltas;
+use crate::tools::{check_named_results, ToolCallDeltas};
 use crate::{
     check_request, decode_rate, messages_json, unit_length, CancelToken, ChatMessage, FinishReason,
     GenerationOptions, GenerationResult, TextBackend, TextError, STREAM_LINE_LIMIT,
@@ -41,6 +41,8 @@ pub struct Endpoint {
     pub connect_timeout: Duration,
     /// How long one read may wait, the response head included: a server silent this long is gone.
     pub read_timeout: Duration,
+    /// For private text: takes no proxy from the environment and follows no redirect, so nothing leaves for elsewhere.
+    pub local_only: bool,
 }
 
 impl fmt::Debug for Endpoint {
@@ -55,6 +57,7 @@ impl fmt::Debug for Endpoint {
             timeout,
             connect_timeout,
             read_timeout,
+            local_only,
         } = self;
         f.debug_struct("Endpoint")
             .field("base_url", base_url)
@@ -65,6 +68,7 @@ impl fmt::Debug for Endpoint {
             .field("timeout", timeout)
             .field("connect_timeout", connect_timeout)
             .field("read_timeout", read_timeout)
+            .field("local_only", local_only)
             .finish()
     }
 }
@@ -81,6 +85,7 @@ impl Endpoint {
             connect_timeout: Duration::from_secs(5),
             // Generous: a small server can think long over a big prompt before its first byte.
             read_timeout: Duration::from_secs(120),
+            local_only: false,
         }
     }
 
@@ -154,26 +159,53 @@ impl Endpoint {
         body: &Value,
     ) -> Result<ureq::http::Response<ureq::Body>, TextError> {
         let url = format!("{}{path}", self.base_url);
-        let mut request = ureq::post(&url)
+        let request = self
+            .prepared(ureq::post(&url))
+            .header("Content-Type", "application/json");
+        self.checked(&url, request.send(body.to_string()))
+    }
+
+    fn get(&self, path: &str) -> Result<ureq::http::Response<ureq::Body>, TextError> {
+        let url = format!("{}{path}", self.base_url);
+        self.checked(&url, self.prepared(ureq::get(&url)).call())
+    }
+
+    /// A request with this endpoint's limits, headers and key.
+    fn prepared<B>(&self, request: ureq::RequestBuilder<B>) -> ureq::RequestBuilder<B> {
+        let mut config = request
             .config()
-            .http_status_as_error(false)
             .timeout_global(Some(self.timeout))
             .timeout_connect(Some(self.connect_timeout))
             .timeout_per_read(Some(self.read_timeout))
-            .build()
-            .header("Content-Type", "application/json");
+            .http_status_as_error(false);
+        if self.local_only {
+            config = config
+                .proxy(None)
+                .max_redirects(0)
+                .max_redirects_will_error(false);
+        }
+        let mut request = config.build();
         for (name, value) in &self.headers {
             request = request.header(name, value);
         }
         if let Some(key) = &self.api_key {
             request = request.header("Authorization", format!("Bearer {key}"));
         }
-        let mut response = request.send(body.to_string()).map_err(|e| match e {
+        request
+    }
+
+    /// The response, or the error that its status or the way to it means.
+    fn checked(
+        &self,
+        url: &str,
+        response: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    ) -> Result<ureq::http::Response<ureq::Body>, TextError> {
+        let mut response = response.map_err(|e| match e {
             ureq::Error::Timeout(_) => TextError::EndpointTimedOut(format!("{url}: {e}")),
             e => TextError::EndpointUnreachable(format!("{url}: {e}")),
         })?;
         let status = response.status().as_u16();
-        if status >= 400 {
+        if status >= 400 || (self.local_only && status >= 300) {
             // Bytes first: read_to_string keeps nothing of a body cut inside a character or sent in another charset.
             let mut bytes = Vec::new();
             let _ = response
@@ -182,9 +214,64 @@ impl Endpoint {
                 .take(ERROR_BODY_LIMIT as u64)
                 .read_to_end(&mut bytes);
             let text = String::from_utf8_lossy(&bytes).into_owned();
-            return Err(TextError::EndpointStatus(status, text));
+            return Err(if says_too_long(status, &text) {
+                TextError::ContextLengthExceeded(text)
+            } else {
+                TextError::EndpointStatus(status, text)
+            });
         }
         Ok(response)
+    }
+
+    /// Where an Ollama server passes this model's requests on, which its address on this computer does not show.
+    /// `None` for a model it runs itself and for every other server.
+    pub fn passes_on_to(&self) -> Result<Option<String>, TextError> {
+        let model = self.model()?;
+        // Ollama runs such a name in its cloud even before it was ever pulled.
+        if model.ends_with(":cloud") || model.ends_with("-cloud") {
+            return Ok(Some("Ollama's cloud".into()));
+        }
+        let text = match self.post("/api/show", &json!({ "model": model })) {
+            // An answer that breaks off may have named the host in the part that is missing.
+            Ok(mut response) => response
+                .body_mut()
+                .read_to_string()
+                .map_err(|e| broke("the model's description", &e.into_io()))?,
+            // Another server does not know the address.
+            Err(TextError::EndpointStatus(..=499, _)) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let shown: Value = serde_json::from_str(&text).unwrap_or_default();
+        let named = |key: &str| shown[key].as_str().filter(|v| !v.is_empty());
+        Ok(named("remote_host")
+            .or(named("remote_model"))
+            .map(str::to_string))
+    }
+
+    /// The digest an Ollama server lists for this model, another one after every update of it. `None` from every other server.
+    pub fn digest(&self) -> Result<Option<String>, TextError> {
+        let model = self.model()?;
+        let mut response = match self.get("/api/tags") {
+            Ok(response) => response,
+            Err(TextError::EndpointStatus(..=499, _)) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let text = response
+            .body_mut()
+            .read_to_string()
+            .map_err(|e| broke("the list of models", &e.into_io()))?;
+        let listed: Value = serde_json::from_str(&text).unwrap_or_default();
+        // The list spells out the tag that a name may leave out.
+        let latest = format!("{model}:latest");
+        let models = listed["models"].as_array().into_iter().flatten();
+        let mut same = models.filter(|listed| {
+            let name = listed["name"].as_str();
+            name == Some(model) || name == Some(&latest)
+        });
+        Ok(same
+            .next()
+            .and_then(|model| model["digest"].as_str())
+            .map(str::to_string))
     }
 
     fn model(&self) -> Result<&str, TextError> {
@@ -200,6 +287,7 @@ impl Endpoint {
         options: &GenerationOptions,
     ) -> Result<Value, TextError> {
         check_request(messages, options)?;
+        check_named_results(messages)?;
         let mut body = self.request_extra.clone();
         body.insert("model".into(), json!(self.model()?));
         body.insert("messages".into(), messages_json(messages));
@@ -252,6 +340,12 @@ impl Endpoint {
             .map_err(|e| TextError::GenerationFailed(format!("the embeddings answer: {e}")))?;
         parse_embeddings(&answer, texts.len())
     }
+}
+
+/// The refusals of a prompt past the context: OpenAI's and GenieX's word, then llama-server's.
+fn says_too_long(status: u16, body: &str) -> bool {
+    status == 400
+        && (body.contains("context_length_exceeded") || body.contains("exceed_context_size_error"))
 }
 
 /// OpenAI's structured output: the answer must match `schema`.

@@ -701,6 +701,10 @@ pub(in crate::app) mod tests {
             .tracer_mut()
             .finish_build(&app.gpu, std::time::Duration::from_secs(120));
         assert!(built, "{:?}", app.trace_status());
+        // Its grid restarts the mean once when it arrives, on a slow run in the middle of the frames below.
+        assert!(app
+            .renderer
+            .finish_sky_visibility(&app.gpu, std::time::Duration::from_secs(120)));
         let mut traced = raster;
         // Past the timing window, so the raster passes' rows have left the profiler.
         for frame in 1..=40u64 {

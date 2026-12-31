@@ -281,7 +281,10 @@ impl FlatPicker {
     /// Where that instance of `range` stands in the model; the identity for a range that is drawn once.
     pub fn place(&self, range: usize, instance: usize) -> Mat4 {
         let places = self.instances.get(range);
-        places.and_then(|places| places.get(instance)).copied().unwrap_or(Mat4::IDENTITY)
+        places
+            .and_then(|places| places.get(instance))
+            .copied()
+            .unwrap_or(Mat4::IDENTITY)
     }
 
     fn pose(&self, range: usize, root: Mat4, animator: &RigAnimator) -> PickPose {

@@ -12,6 +12,11 @@ workflow-conventions = ["sha-pin"]
 build_list = "README.md"
 source = "docs"
 
+# Target x feature parity: the hub's agents-drift gate checks the manifest and the page rendered from it.
+[parity]
+manifest = "docs/parity.toml"
+matrix = "docs/support-matrix.md"
+
 [[output]]
 kind = "benchmark"
 path = "bench-history-criterion-x64.json"
@@ -22,7 +27,7 @@ name = "linux-x64"
 kind = "coverage"
 format = "cobertura"
 path = "cobertura.xml"
-artifact = "lane-reports-ubuntu-26.04-x64"
+artifact = "coverage-ubuntu-26.04-x64"
 workflow = "nightly.yml"
 
 [[artifact]]

@@ -1,7 +1,5 @@
 use super::*;
-
-#[path = "../../../inference/tests/common/mod.rs"]
-mod common;
+use crate::two_cats as common;
 
 #[test]
 fn auto_comes_first_and_tract_last_on_every_target() {
@@ -18,7 +16,9 @@ fn auto_comes_first_and_tract_last_on_every_target() {
         names.contains(&"directml") && !names.contains(&"migraphx"),
         "{names:?}"
     );
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(target_os = "android")]
+    assert_eq!(names, ["auto", "cpu", "xnnpack", "tract"]);
+    #[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
     assert_eq!(names, ["auto", "tract"]);
 }
 
@@ -65,7 +65,7 @@ fn auto_loads_ort_or_names_why_tract_runs() {
     let detector = Detector::load(&path, "auto").unwrap();
     match detector.backend() {
         "ort" => assert_eq!(detector.fallback_reason(), None),
-        _ if cfg!(any(target_os = "linux", windows)) => {
+        _ if cfg!(any(target_os = "linux", target_os = "android", windows)) => {
             assert!(detector.fallback_reason().is_some_and(|r| !r.is_empty()));
         }
         _ => assert_eq!(detector.fallback_reason(), None),

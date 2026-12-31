@@ -3,7 +3,7 @@ name = "kataglyphis_py_bridge"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "What OrchestrANT's PyO3 module orchestrant._oxidant calls: OxidANT's detector on every ORT device and tract, the chain GenAI pulled piece by piece, and the ESP32-S3-EYE, as plain Rust."
+description = "What OrchestrANT's PyO3 module orchestrant._oxidant calls: OxidANT's detector on every ORT device and tract, the chain GenAI pulled piece by piece, its models and agent loop, and the ESP32-S3-EYE, as plain Rust."
 
 [dependencies]
 anyhow = { workspace = true }
@@ -11,13 +11,19 @@ log = { workspace = true }
 kataglyphis_core = { path = "../core" }
 kataglyphis_inference = { path = "../inference" }
 
-# The chain GenAI exists for Linux and Windows only, as in accel_bridge.
-[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+# The chain GenAI exists for these three; the APK brings it for arm64-v8a.
+[target.'cfg(any(target_os = "linux", target_os = "android", target_os = "windows"))'.dependencies]
 kataglyphis_text = { path = "../text" }
+# An agent's event as the JSON text ANThology reads.
+serde_json = "1"
 
 # The serial companion is desktop only, as in the root crate.
 [target.'cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))'.dependencies]
 kataglyphis_esp32 = { path = "../esp32" }
+
+# A photo's pixels, which OpenCV reads for Python everywhere else.
+[target.'cfg(target_os = "android")'.dependencies]
+image = { version = "0.25", default-features = false, features = ["bmp", "jpeg", "png", "webp"] }
 
 [dev-dependencies]
 # png: inference's shared golden helpers read ModelANT's lossless two_cats.png.

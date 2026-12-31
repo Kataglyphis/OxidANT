@@ -4,9 +4,9 @@
 //! [`render_scale`], [`quality`], [`camera`], [`animation`], [`cascades`], [`cloud_ambient`], [`color_lut`],
 //! [`skybox`], [`atmosphere`], [`frame_math`], [`temporal`], [`denoise`], [`light_tiles`], [`debug_view`],
 //! [`debug_lines`], [`lod`], [`occlusion`], [`reference`], [`views`], [`scene_tools`], [`adapters`], [`trace_scene`],
-//! [`emitters`], [`edits`] and [`diagnostics`]. Every bridged function runs inside `guarded`, since the engine builds without exceptions: the
-//! loader's calls return their errors as values, the others, which have none, their type's zero value on a panic
-//! (`nothing`); a path arrives as UTF-8 bytes. `contract.rs` holds every bridge file to that.
+//! [`emitters`], [`edits`] and [`diagnostics`]. Every bridged function runs inside `guarded`, since the engine builds
+//! without exceptions: the loader's calls return their errors as values, the others, which have none, their type's zero
+//! value on a panic (`nothing`); a path arrives as UTF-8 bytes. `contract.rs` holds every bridge file to that.
 
 // The owner's hard gate on function size; clippy.toml holds the limit.
 #![warn(clippy::too_many_lines)]

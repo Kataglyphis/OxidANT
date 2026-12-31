@@ -82,14 +82,16 @@ hub() { antfrastructure_path "linux/scripts/06-packaging/$1"; }
 
 # list_native_libraries BUNDLE LIB_DIR...: the hub's reader writes licenses/THIRD-PARTY-NOTICES.txt; it fails on a library without a row, a Debian package or a source address.
 list_native_libraries() {
-    local bundle="$1" dir
-    local -a search=()
+    local bundle="$1" dir recipe own="${KATAGLYPHIS_IMAGE_VERSIONS:-/opt/scripts/core/versions.env}"
+    recipe="$(antfrastructure_path linux/scripts/01-core/versions.env)" || return 1
+    local -a search=() versions=(--versions-env "${recipe}")
     shift
     for dir in "$@"; do search+=(--search "${dir}"); done
+    # The libraries come from the image, and the pinned recipe may already be ahead of it, so the image's own versions win.
+    if [ -f "${own}" ]; then versions+=(--versions-env "${own}"); fi
     python3 -I "$(hub third_party_notices_tree.py)" --manifest "${REPO_ROOT}/packaging/third-party/components.json" \
         --root "${bundle}" --dest "${bundle}/licenses" --platform linux --repo "${REPO_ROOT}" --project OxidANT \
-        --project-license LICENSE --versions-env "$(antfrastructure_path linux/scripts/01-core/versions.env)" \
-        --dpkg dpkg "${search[@]}"
+        --project-license LICENSE "${versions[@]}" --dpkg dpkg "${search[@]}"
 }
 
 # Container-native: the bind mount refuses the chmod and utime the packers need.

@@ -20,7 +20,7 @@ struct SpriteFogVolume : IFogVolume
 
 struct SpriteVsOut
 {
-    float4 svPosition : SV_Position;
+    [vk::invariant] float4 svPosition : SV_Position;
     float2 at : TEXCOORD0;
     // Premultiplied; an additive sprite covers nothing.
     nointerpolation float4 color : TEXCOORD1;

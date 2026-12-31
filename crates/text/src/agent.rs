@@ -12,7 +12,7 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use crate::{
     CancelToken, ChatMessage, FinishReason, GenerationOptions, GenerationResult, TextBackend,
-    TextError, ToolCall, ToolSpec,
+    TextError, ToolCall, ToolChoice, ToolSpec,
 };
 
 /// What the loop reports, in order; every surface renders exactly these (the target-parity plan's event shape).
@@ -517,7 +517,7 @@ impl Agent {
         Progress::Finished
     }
 
-    /// One model turn with the registry's tools; its calls queue, its words stream as pieces.
+    /// One model turn with the registry's tools, the run's last one without; its calls queue, its words stream as pieces.
     fn turn(&mut self, tools: &[ToolSpec], left: BudgetLeft) -> Next {
         let mut options = self.options.generation.clone();
         let capped = left.tokens < options.max_new_tokens;
@@ -527,13 +527,18 @@ impl Agent {
                 .max_millis
                 .map_or(left.millis, |m| m.min(left.millis)),
         );
-        options.tools = tools.to_vec();
+        // The last turn after a tool's answer offers none, so a model that keeps calling must put it into words.
+        let must_answer =
+            left.steps == 1 && self.steps > 1 && options.tool_choice == ToolChoice::Auto;
+        let specs = if must_answer {
+            Vec::new()
+        } else {
+            tools.to_vec()
+        };
+        options.tools.clone_from(&specs);
         // Thinking spent a turn's budget before the call or the answer came (owner 2026-12-02); a host may still ask.
         options.enable_thinking.get_or_insert(false);
-        self.running = Some(Running::Generation {
-            specs: tools.to_vec(),
-            capped,
-        });
+        self.running = Some(Running::Generation { specs, capped });
         Next::Generate {
             messages: self.messages.clone(),
             options,

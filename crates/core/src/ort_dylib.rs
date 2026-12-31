@@ -3,6 +3,7 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 #[cfg(windows)]
 pub const DYLIB_NAMES: &[&str] = &["onnxruntime.dll"];
@@ -165,9 +166,31 @@ fn module_dir() -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
+/// The ONNX Runtime the program links itself, which the system's loader has opened already.
+static LINKED: OnceLock<PathBuf> = OnceLock::new();
+
+/// Names the ONNX Runtime a host links, before anything loads one: it goes before every place of the search, since two of
+/// them in one process would share no environment. The first name stays; whether this one is it comes back.
+pub fn host_links(path: &Path) -> bool {
+    LINKED.get_or_init(|| path.to_path_buf()) == path
+}
+
+/// Whether a host named the ONNX Runtime it links, so nothing was searched.
+pub fn is_host_linked() -> bool {
+    LINKED.get().is_some()
+}
+
+fn linked_or_found(linked: Option<&Path>, search: &DylibSearch) -> Result<PathBuf, String> {
+    match linked {
+        Some(path) => Ok(path.to_path_buf()),
+        None => search.resolve(Path::is_file),
+    }
+}
+
 /// The verified chain ORT this process may load, from the same search `ort` uses.
 pub fn chain_ort_path() -> Result<PathBuf, String> {
-    let path = DylibSearch::from_process().resolve(Path::is_file)?;
+    let linked = LINKED.get().map(PathBuf::as_path);
+    let path = linked_or_found(linked, &DylibSearch::from_process())?;
     verify_chain_build(&path)?;
     Ok(path)
 }
@@ -246,6 +269,14 @@ mod tests {
         let found = s.resolve(|p| p.starts_with("/chain")).unwrap();
         let chain = std::path::absolute("/chain").unwrap();
         assert!(found.starts_with(&chain), "{found:?}");
+    }
+
+    #[test]
+    fn a_host_s_own_library_goes_before_the_search() {
+        let search = search(Some("/nowhere/onnxruntime"), Some("/app"), &["/chain"]);
+        let linked = Path::new("/wheel/libonnxruntime.so.1");
+        assert_eq!(linked_or_found(Some(linked), &search).unwrap(), linked);
+        assert!(linked_or_found(None, &search).is_err());
     }
 
     #[test]

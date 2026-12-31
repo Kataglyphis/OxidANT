@@ -6,9 +6,15 @@ use egui::Shape;
 use glam::Vec3;
 use kataglyphis_render_core::model_transform::ModelTransform;
 
-/// A part whose handles sit at `pivot`, under the default camera's eye.
+/// The unit cube around `pivot` under the default camera's eye.
 fn part(pivot: Vec3) -> PickedPart {
-    PickedPart { index: 3, pivot }
+    let side = |corner: usize, bit: usize| (corner >> bit & 1) as f32 - 0.5;
+    let corner = |i| pivot + Vec3::new(side(i, 0), side(i, 1), side(i, 2));
+    PickedPart {
+        index: 3,
+        corners: std::array::from_fn(corner),
+        pivot,
+    }
 }
 
 /// A docked editor whose camera looks at the middle of the free rect, and that middle.

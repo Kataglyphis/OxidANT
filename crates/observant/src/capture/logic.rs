@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::bail;
 use kataglyphis_core::Detection;
+use kataglyphis_inference::person_detection::overlap::without_extra_boxes;
 
 use crate::camera::{Found, Plan};
 use crate::clip::{Arrival, Clip};
@@ -159,6 +160,8 @@ impl Visits {
             width,
             height,
         );
+        // Last, or a false box dropped above would already have removed the cat's own box under it.
+        let detections = without_extra_boxes(detections);
         let counted = counted(&detections, self.presence.in_view(), moving);
         let change = self.presence.update(now, &counted);
         match &change {
@@ -799,6 +802,44 @@ pub(super) mod tests {
         assert_eq!(health(&status)["detection"]["visits"], 0);
         assert!(status.arrival_jpeg(None).is_none());
         assert!(v.boxes.lock().unwrap().is_empty());
+    }
+
+    /// The test Pi's false box over nearly the whole picture, surer than the cat close to the lens it lies on.
+    #[test]
+    fn a_false_box_that_is_dropped_leaves_the_cat_under_it_and_a_second_box_counts_once() {
+        let row = |x2: f32, y2: f32, score| Detection {
+            x1: 0.0,
+            y1: 0.0,
+            x2,
+            y2,
+            score,
+            class_id: 15,
+        };
+        let (whole, cat, second) = (
+            row(64.0, 46.0, 0.5),
+            row(60.0, 40.0, 0.4),
+            row(60.0, 34.0, 0.3),
+        );
+        let status = Arc::new(Status::new("Cam", true, 64, 48));
+        let mut v = visits(&status);
+        let frame = vec![128u8; frame::size(64, 48)];
+        let t = Instant::now();
+        v.record(t, &frame, vec![whole, cat, second], None);
+        let arrived = v.record(
+            t + Duration::from_millis(500),
+            &frame,
+            vec![whole, cat, second],
+            None,
+        );
+        assert_eq!(
+            arrived,
+            Some(Change::Arrived {
+                count: 1,
+                best: 0.4,
+                class: 15
+            })
+        );
+        assert_eq!(*v.boxes.lock().unwrap(), [cat]);
     }
 
     #[test]

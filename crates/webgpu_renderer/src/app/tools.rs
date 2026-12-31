@@ -67,10 +67,12 @@ impl SceneTools {
         })
     }
 
-    fn part(&self) -> Option<PickedPart> {
+    /// The picked part where the last frame drew it.
+    pub(super) fn part(&self, renderer: &ForwardRenderer) -> Option<PickedPart> {
         let (picked, pivot) = self.picked?;
         Some(PickedPart {
             index: picked.part,
+            corners: self.corners(picked, renderer)?,
             pivot,
         })
     }
@@ -79,7 +81,7 @@ impl SceneTools {
 impl StudioApp {
     /// The part of the model the last click picked.
     pub fn picked_part(&self) -> Option<PickedPart> {
-        self.tools.part()
+        self.tools.part(&self.renderer)
     }
 
     pub(super) fn pick(&mut self, ray: &Ray) {
@@ -124,19 +126,14 @@ mod tests {
         let ray = ray(&app, Vec2::ZERO);
         app.act(vec![EditorAction::Pick(ray)]);
         let part = app.picked_part().expect("the scene fills the middle");
-        let corners = |app: &StudioApp| {
-            let (picked, _) = app.tools.picked?;
-            app.tools.corners(picked, &app.renderer)
-        };
-        let [low, .., high] = corners(&app).expect("it has a box");
+        let (low, high) = (part.corners[0], part.corners[7]);
         assert!((0.5 * (low + high) - part.pivot).length() < 1e-4);
         let away = Vec3::new(0.0, 2.0, 0.0);
         app.renderer.model_transform.position = away;
         app.render_offscreen(&frame(0.1, Vec::new()))
             .expect("renders");
         let moved = app.picked_part().expect("it is still picked");
-        let [there, ..] = corners(&app).expect("it has a box");
-        assert!((there - low - away).length() < 1e-4);
+        assert!((moved.corners[0] - low - away).length() < 1e-4);
         assert_eq!(moved.pivot, part.pivot, "in the model's own space");
         let nothing = Ray {
             origin: ray.origin,

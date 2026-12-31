@@ -67,6 +67,19 @@ impl GpuMaterial {
         self.flags & flags::ALPHA_MODE_MASK
     }
 
+    /// Whether a ray may go on behind the surface, as it does through a blended or a transmissive one.
+    pub fn shows_behind(&self) -> bool {
+        self.alpha_mode() == flags::ALPHA_BLEND || self.glass[0] > 0.0
+    }
+
+    /// Whether the material has a texture, or a layer over its base.
+    pub fn is_dressed(&self) -> bool {
+        let [r, g, b, _] = self.sheen;
+        let layers = [self.lobes[0], self.lobes[2], self.glass[0], self.film[0]];
+        (0..SLOT_COUNT).any(|slot| self.layer(slot) != NO_LAYER)
+            || layers.iter().chain(&[r, g, b]).any(|&part| part > 0.0)
+    }
+
     /// The layer of `slot`, or [`NO_LAYER`].
     pub fn layer(&self, slot: usize) -> u32 {
         let word = self.layers[slot / 2];

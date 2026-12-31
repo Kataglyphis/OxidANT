@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use glam::{Mat4, Vec3};
 use kataglyphis_render_core::debug_view::DebugView;
 
 use super::*;

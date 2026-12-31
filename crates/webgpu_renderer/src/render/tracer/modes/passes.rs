@@ -9,7 +9,7 @@ use crate::render::clouds::CloudParams;
 use crate::render::forward::{SkyVisibilityGrid, DEPTH_FORMAT, HDR_FORMAT};
 use crate::render::gpu_timing::PassScope;
 use crate::render::pipeline_desc;
-use crate::render::tracer::gpu::{TraceGpuScene, TRACE_SCENE_GROUP};
+use crate::render::tracer::gpu::{KernelNeeds, TraceGpuScene, TRACE_SCENE_GROUP};
 use crate::render::{bind_layout, buffer_desc};
 use kataglyphis_render_core::fog::FogParams;
 use kataglyphis_render_core::lens::FAR_DEPTH;
@@ -82,6 +82,13 @@ impl From<&TraceDispatch> for TraceTileUniforms {
 pub enum Kernel {
     Ray,
     Path,
+}
+
+impl Kernel {
+    /// Whether the scene has something that the kernel's small form leaves out.
+    fn needs_full(self, needs: KernelNeeds) -> bool {
+        needs.glass || (self == Self::Path && needs.dressed)
+    }
 }
 
 /// A traced frame's timed scope: the kernel's compute pass, then the resolve's render pass.
@@ -175,9 +182,15 @@ struct TileSlots {
 struct Kernels {
     module: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
-    ray: Option<wgpu::ComputePipeline>,
-    path: Option<wgpu::ComputePipeline>,
+    /// As [`ENTRY_POINTS`].
+    pipelines: [[Option<wgpu::ComputePipeline>; 2]; 2],
 }
+
+/// Per [`Kernel`], the one for the scenes it can leave something out for and the full one, which SwiftShader compiles for minutes or never.
+const ENTRY_POINTS: [[&str; 2]; 2] = [
+    ["cs_ray_trace_solid", "cs_ray_trace"],
+    ["cs_path_trace_plain", "cs_path_trace"],
+];
 
 impl Kernels {
     /// The scene's group comes second, as `bvh_traverse.slang` declares it, and the lights' third.
@@ -203,17 +216,13 @@ impl Kernels {
                 ],
                 immediate_size: 0,
             }),
-            ray: None,
-            path: None,
+            pipelines: Default::default(),
         }
     }
 
-    fn compile(&mut self, device: &wgpu::Device, kernel: Kernel) {
-        let (slot, entry_point) = match kernel {
-            Kernel::Ray => (&mut self.ray, "cs_ray_trace"),
-            Kernel::Path => (&mut self.path, "cs_path_trace"),
-        };
-        slot.get_or_insert_with(|| {
+    fn compile(&mut self, device: &wgpu::Device, kernel: Kernel, full: bool) {
+        let entry_point = ENTRY_POINTS[kernel as usize][usize::from(full)];
+        self.pipelines[kernel as usize][usize::from(full)].get_or_insert_with(|| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry_point),
                 layout: Some(&self.layout),
@@ -225,12 +234,10 @@ impl Kernels {
         });
     }
 
-    fn compiled(&self, kernel: Kernel) -> &wgpu::ComputePipeline {
-        match kernel {
-            Kernel::Ray => self.ray.as_ref(),
-            Kernel::Path => self.path.as_ref(),
-        }
-        .expect("compiled before its first dispatch")
+    fn compiled(&self, kernel: Kernel, full: bool) -> &wgpu::ComputePipeline {
+        self.pipelines[kernel as usize][usize::from(full)]
+            .as_ref()
+            .expect("compiled before its first dispatch")
     }
 }
 
@@ -258,20 +265,20 @@ impl TracedPasses {
         Self::with_sources(device, TracedSources::shipped())
     }
 
-    /// Both kernels compiled now rather than on first use, so a shader reload's error scope sees every entry point.
+    /// Every kernel compiled now rather than on first use, so a shader reload's error scope sees every entry point.
     pub fn compiled(device: &wgpu::Device, sources: TracedSources<'_>) -> Self {
         let mut passes = Self::with_sources(device, sources);
-        passes.kernels.compile(device, Kernel::Ray);
-        passes.kernels.compile(device, Kernel::Path);
+        for kernel in [Kernel::Ray, Kernel::Path] {
+            for full in [false, true] {
+                passes.kernels.compile(device, kernel, full);
+            }
+        }
         passes
     }
 
-    /// Whether `kernel`'s pipeline has been built.
-    pub fn is_compiled(&self, kernel: Kernel) -> bool {
-        match kernel {
-            Kernel::Ray => self.kernels.ray.is_some(),
-            Kernel::Path => self.kernels.path.is_some(),
-        }
+    /// Whether `kernel` has been built in its small (`[0]`) and its full form (`[1]`).
+    pub fn is_compiled(&self, kernel: Kernel) -> [bool; 2] {
+        (self.kernels.pipelines[kernel as usize].each_ref()).map(Option::is_some)
     }
 
     fn with_sources(device: &wgpu::Device, sources: TracedSources<'_>) -> Self {
@@ -335,7 +342,8 @@ impl TracedPasses {
     ) -> Result<(), String> {
         let size = (frame.uniforms.size[0], frame.uniforms.size[1]);
         self.prepare(gpu, size, frame.dispatches.len(), frame.denoise.is_some())?;
-        self.kernels.compile(&gpu.device, frame.kernel);
+        let full = frame.kernel.needs_full(frame.scene.needs());
+        self.kernels.compile(&gpu.device, frame.kernel, full);
         gpu.queue
             .write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame.uniforms));
         self.tiles.write(gpu, frame.dispatches);
@@ -373,7 +381,8 @@ impl TracedPasses {
             label: Some("traced_kernel"),
             timestamp_writes: scope.compute_writes(0, SCOPE_PASSES),
         });
-        pass.set_pipeline(self.kernels.compiled(frame.kernel));
+        let full = frame.kernel.needs_full(frame.scene.needs());
+        pass.set_pipeline(self.kernels.compiled(frame.kernel, full));
         pass.set_bind_group(TRACE_SCENE_GROUP, frame.scene.bind_group(), &[]);
         pass.set_bind_group(TRACE_LIGHTS_GROUP, self.lights_group.as_ref(), &[]);
         for (slot, dispatch) in frame.dispatches.iter().enumerate() {

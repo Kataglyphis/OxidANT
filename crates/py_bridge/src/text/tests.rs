@@ -103,3 +103,36 @@ fn a_missing_model_directory_is_a_load_failure_or_no_library() {
     let _ = take_genai_failure();
     assert_eq!(take_genai_failure(), None);
 }
+
+#[test]
+fn an_endpoint_answers_a_whole_turn_and_a_dead_one_names_its_kind() {
+    let mut server = endpoint("http://127.0.0.1:9/", Some("tiny".into()), None);
+    assert_eq!(server.base_url, "http://127.0.0.1:9");
+    let error = generate(
+        &mut server,
+        &[("user".to_owned(), "hello".to_owned())],
+        &greedy(4),
+        &CancelToken::default(),
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert_eq!(error_kind(&error), "endpoint_unreachable", "{error}");
+}
+
+#[test]
+fn an_agents_backend_gives_the_tiny_models_oracle() {
+    let Some(mut generator) = generator() else {
+        return;
+    };
+    let (prompt, continuation, ids) = common::tiny_fixture();
+    let mut text = String::new();
+    let result = generate(
+        generator.backend(),
+        &[("user".to_owned(), prompt)],
+        &greedy(ids.len() as u32),
+        &CancelToken::default(),
+        &mut |piece| text.push_str(piece),
+    )
+    .unwrap();
+    assert_eq!((result.tokens, text), (ids, continuation));
+}

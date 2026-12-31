@@ -196,6 +196,7 @@ def evaluate_layered_bounce(i: Values) -> dict[str, list[float]]:
     layers, energy = la.layers_toward(layers_of(i), s.n, s.v, s.roughness)
     chances = la.layered_chances(s, energy, layers)
     given = {
+        "lobe_chance": flat(la.lobe_chance(sm.Real(i["share"][0]))),
         "layered_chances": flat(chances),
         "layered_pdf": flat(la.layered_pdf(s, s.l, layers, chances)),
         "mirrored_direction": flat(la.mirrored_direction(s.n, s.v, s.roughness * s.roughness, u)),
@@ -222,13 +223,15 @@ def evaluate_layered_bounce(i: Values) -> dict[str, list[float]]:
 
 
 def layered_bounce_cases() -> list[tuple[str, Values]]:
-    base: Values = {**BASE, "face_normal": [0.0, 1.0, 0.0], "u": [0.3, 0.7], "rng": [12345, 3, 0], "lobes": [1.0, 0.4, 0.0, 0.0]}
+    base: Values = {**BASE, "face_normal": [0.0, 1.0, 0.0], "u": [0.3, 0.7], "rng": [12345, 3, 0], "lobes": [1.0, 0.4, 0.0, 0.0],
+                    "share": [0.3]}
     rows: list[tuple[str, Values]] = [
         ("a coat over red plastic", {}),
         *drawn_by("the same", {}, range(4, 9)),
-        ("no layers: sample_bounce, number for number", {"lobes": [0.0, 0.4, 0.0, 0.0]}),
-        ("a coat over gold: no cosine lobe", {**GOLD, "roughness": [0.4]}),
+        ("no layers: sample_bounce, number for number", {"lobes": [0.0, 0.4, 0.0, 0.0], "share": [0.0]}),
+        ("a coat over gold: no cosine lobe", {**GOLD, "roughness": [0.4], "share": [0.02]}),
         ("a coat over black: its lobe and the base's mirror", {"albedo": [0.0, 0.0, 0.0]}),
+        ("a share that is one rounding step above none", {"share": [2.0**-24]}),
         ("a coat over a surface that reflects nothing head on or aside", {"dielectric": [0.0, 0.0, 0.0, 0.0]}),
         ("a grazing view draws the coat most of the time", {"v": unit(1.0, 0.1, 0.2), "rng": [77, 2, 4]}),
         ("a bent base under a level coat", {"n": unit(0.4, 0.8, -0.1), "rng": [99, 1, 0]}),
@@ -277,8 +280,8 @@ MODULES = [
         "coated", "no coat", "sheen", "a stretched base", "no direction to stretch along",
         "the shading normal carries the coat", "only the coat faces the light", "light below the horizon",
         "a transmissive base", "light from behind", "through a body", "seen from inside", "total reflection"}),
-    Module("layered_bounce", ports(f"n:3 face_normal:3 v:3 l:3 {SURFACE} {LAYERS} u:2 rng:3/u32"), [
-        out("layered_chances", 4, CHAINED), out("layered_pdf", 1, CHAINED), out("mirrored_direction", 3, CHAINED),
+    Module("layered_bounce", ports(f"n:3 face_normal:3 v:3 l:3 {SURFACE} {LAYERS} u:2 rng:3/u32 share"), [
+        out("lobe_chance", 1, SMOOTH), out("layered_chances", 4, CHAINED), out("layered_pdf", 1, CHAINED), out("mirrored_direction", 3, CHAINED),
         out("scattered_direction", 3, CHAINED), out("even_direction", 3, CHAINED),
         out("base_direction", 3, CHAINED), out("base_pdf", 1, CHAINED), out("through_chance", 1, CHAINED),
         out("through_direction", 3, CHAINED), out("layered_bounce.direction", 3, CHAINED),
@@ -287,7 +290,7 @@ MODULES = [
         out("layered_towards.pdf", 1, CHAINED),
     ], evaluate_layered_bounce, layered_bounce_cases(), {
         "no layers", "coat lobe", "base lobe", "cosine lobe", "sheen lobe", "a weak lobe's floor", "a lobe that is not there",
-        "the path ends below a surface", "view along the normal", "a pair skips a dimension",
+        "what rounding leaves of none", "the path ends below a surface", "view along the normal", "a pair skips a dimension",
         "a half vector behind the base's normal", "a half vector behind the coat's normal", "transmitted lobe",
         "straight through clear glass", "total reflection"}),
 ]

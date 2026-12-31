@@ -199,9 +199,9 @@ impl ForwardRenderer {
         self.traced.accumulation.reset();
     }
 
-    /// Whether the traced kernel for `mode` has been built, for the reload tests.
+    /// Whether the traced kernel for `mode` has been built in its small and its full form, for the tests.
     #[doc(hidden)]
-    pub fn traced_kernel_compiled(&self, mode: RenderMode) -> bool {
+    pub fn traced_kernel_compiled(&self, mode: RenderMode) -> [bool; 2] {
         let kernel = match mode {
             RenderMode::PathTraced => Kernel::Path,
             _ => Kernel::Ray,
@@ -209,7 +209,7 @@ impl ForwardRenderer {
         self.traced
             .passes
             .as_ref()
-            .is_some_and(|passes| passes.is_compiled(kernel))
+            .map_or([false; 2], |passes| passes.is_compiled(kernel))
     }
 
     /// On a switch of mode or raster path, the profiler drops the passes the new frames do not record, at once.

@@ -32,10 +32,9 @@ jobs:
       # Invoke-WindowsLane.ps1 moves CARGO_HOME and sccache in and out of the container-local dirs.
       compiler-cache-key: x64-windows
       version-file: Cargo.toml
-      # Server Core lacks the opengl32.dll wgpu's gles backend imports, so the host runs the renderer tests (never self-skipped) and the exe.
+      # The renderer's test programs and their list, for the jobs below.
+      test-artifact-dir: target/host-tests
       host-command: |
-        $env:KATAGLYPHIS_REQUIRE_GPU = '1'
-        ./scripts/windows/Invoke-HostTests.ps1 -ContainerRoot 'C:\ws'
         ./dist/windows-x64/bundle/kataglyphis_cli.exe onnx-runtime
         ./dist/windows-x64/bundle/kataglyphis_cli.exe media-check
         # The setup alone: its upgrade, signature, shortcut and uninstall key, on this elevated, throwaway host (CON302).
@@ -47,10 +46,46 @@ jobs:
       upgrade-released-msi: true
       artifact-name: kataglyphis_cli-windows-x64
       artifact-dir: dist/windows-x64
-      # Green runs take two to three hours; four still stops a hung step long before the six-hour default.
-      timeout-minutes: 240
+      # Just under GitHub's six hours: on a slow runner the container half alone took two and a half (2026-12-29).
+      timeout-minutes: 345
     secrets:
       GHCR_PAT: ${{ secrets.GHCR_PAT }}
+
+  # Apart from the build: with these tests at its end it reached its time limit (2026-12-30).
+  renderer-tests:
+    name: Renderer tests (part ${{ matrix.part }})
+    needs: build
+    # The host itself: Server Core lacks the opengl32.dll wgpu's gles backend imports.
+    runs-on: windows-2025
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # The programs divide by the number of jobs, so another part here is all a further split needs.
+        part: [1, 2, 3]
+    steps:
+      - name: Check out this repository, whose sources and fixtures the tests read
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch the hub's test runner, lavapipe installer and pins
+        run: git submodule update --init --depth 1 third_party/ANTfrastructure
+
+      - name: Download the tests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kataglyphis_cli-windows-x64-tests
+          path: target/host-tests
+
+      # Without a GPU adapter a test fails here instead of skipping itself.
+      - name: Run this part's tests on WARP and lavapipe
+        shell: pwsh
+        env:
+          KATAGLYPHIS_REQUIRE_GPU: '1'
+        run: ./scripts/windows/Invoke-HostTests.ps1 -ContainerRoot 'C:\ws' -Part ${{ strategy.job-index }} -Parts ${{ strategy.job-total }}
 
   # The reusable lane can save the cache but not delete (contents: read), so this keeps the key to one entry.
   prune-compiler-cache:

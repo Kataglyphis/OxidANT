@@ -1027,15 +1027,19 @@ fn framing(
     match frame_for_cpp(&scene, active, box_, &cpp_pose(fixed)) {
         Some((pose, source)) => ffi::SceneFraming {
             framed: true,
-            source: match source {
-                FramingSource::ActiveCamera(_) => 1,
-                FramingSource::FirstCamera => 2,
-                FramingSource::Bounds => 3,
-                FramingSource::Unchanged => 0,
-            },
+            source: source_number(source),
             pose: ffi_pose(&pose),
         },
         None => unframed(fixed),
+    }
+}
+
+fn source_number(source: FramingSource) -> u8 {
+    match source {
+        FramingSource::Unchanged => 0,
+        FramingSource::ActiveCamera(_) => 1,
+        FramingSource::FirstCamera => 2,
+        FramingSource::Bounds => 3,
     }
 }
 
@@ -1296,6 +1300,18 @@ mod tests {
 
     use super::*;
     use crate::diagnostics::{ffi::LogLevel, take_log_records};
+
+    #[test]
+    fn each_source_of_a_start_view_has_its_number() {
+        let named = FramingSource::ActiveCamera("Camera".to_owned());
+        let sources = [
+            FramingSource::Unchanged,
+            named,
+            FramingSource::FirstCamera,
+            FramingSource::Bounds,
+        ];
+        assert_eq!(sources.map(source_number), [0, 1, 2, 3]);
+    }
 
     #[test]
     fn a_bake_that_could_not_start_is_done_and_has_no_grid() {

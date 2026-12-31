@@ -26,7 +26,7 @@ its open work is here.
       waits for these receipts and the two AMD ones.
 
 - [ ] **AMD's MIGraphX plugin has not run on a card** (S, ★★★). Hub CON231 step 2.
-      Since 2026-11-12 `migraphx` registers `libmigraphx-ep.so` by path (`crates/inference/src/ort_plugin.rs`) and the
+      Since 2026-11-12 `migraphx` registers `libmigraphx-ep.so` by path (`crates/ort/src/ort_plugin.rs`) and the
       AMD package carries the module and its texts. Proved on arm64 only: the search for the module, the option keys,
       the registration guard, and that a missing or unloadable module and a module without a device fail a named request
       and leave `auto` the CPU. Seen in `:latest-rocm` on a runner without a card (run 43345664993, 2026-11-13): the
@@ -43,12 +43,68 @@ its open work is here.
 
 ## P1 — high value
 
+- [ ] **DirectX sees 21 of the 73 renderer test programs on Windows x64** (M, ★★). The others left WARP for lavapipe on 2026-12-29
+      (`docs/ci.md`): with several devices at once WARP crashed, and it finished no test of `glass_shadows` in seven minutes. `deferred`
+      and `headless` are too slow there too, at half a minute a test. The GPU candidates check DirectX on real cards, but only before
+      a release. wgpu compiles with Microsoft's old FXC where it finds no `dxcompiler.dll`, the newer DXC. On one PC, on WARP, the
+      clouds' reload test took 43 s with DXC and was not done after 400 s with FXC. Next: run the WARP half with the Windows SDK's DXC. No
+      Windows package holds this renderer today; one that will should carry DXC too. Done when `deferred` and `headless` run on
+      WARP within five minutes each.
+- [ ] **The larger detector is not timed where it would run** (S, ★★). DEIM-D-FINE-M is measured on one thread of an
+      arm64 CPU (`docs/running.md`), not with 2, 4 or 6 threads, nor on a Raspberry Pi 5 or a graphics card, and 50 photos are few. Next: time it on the Pi and
+      on the RX 9070 XT, and look at a day of its visits beside N's. Done when `docs/running.md` says where M keeps
+      ObservANT's 500 ms a picture.
+- [ ] **Your own files: read a real NAS and answer 20 real questions** (M, ★★★). Small real shares were read on a
+      Snapdragon, and 15 of 20 questions a model wrote found their file
+      ([docs/knowledge.md](docs/knowledge.md#measuring-the-search)); no large share was read yet. Next: search by meaning (below),
+      then `knowledge measure` again. Done when 16 of the first 18 have the right file among the five places; the constants in `crates/knowledge/src/query.rs` and `crates/knowledge/src/store.rs` move until then.
+- [ ] **Your own files: measure the search by meaning** (S, ★★★). It is built and fast enough at three million passages
+      ([docs/knowledge.md](docs/knowledge.md#search-by-meaning)). On 7,167 real passages it put the right file higher for
+      questions in other words than the file ([figures](docs/knowledge.md#why-the-names-are-a-third-list)). Next: the same on
+      a larger index. Move `NEAR_ENOUGH` in
+      `crates/knowledge/src/local.rs` by what it shows, together with the row of `meaning_model` in the indexes made before. Done
+      when `--against` says that it finds more files than words alone, with p below 0.05, and a search on the computer that will
+      serve takes under two seconds, the first one after a start too.
+- [ ] **Your own files: a file found only by its name can be pushed out** (S, ★★). With `--meaning` a page that words and meaning
+      both find counts twice, a name once ([docs/knowledge.md](docs/knowledge.md#how-the-right-page-is-found)). The only file
+      called "Impfung Hund", whose text does not say "Impfung", has place 6 behind three letters that do, and 18 behind forty.
+      `names=2` cures that on small folders, but on 7,167 real passages it lost more than it won
+      ([figures](docs/knowledge.md#why-the-names-are-a-third-list)). Next: count a name twice only when it holds every rare word of
+      the question. Done when that file is among the five behind forty letters, and `--against` shows no fewer right files among the
+      five, also for the questions `by name`.
+- [ ] **Your own files in the app** (L, ★★★). The bridge is there: `src/api/knowledge.rs`
+      ([docs/knowledge.md](docs/knowledge.md#for-a-host)). Next: a folder picker in ANThology, and in OmniAccelerANT the gitlink,
+      the bindings and a page that adds a folder, shows the progress and answers with sources, and that stops the answer when it
+      closes. Done when the installed app reads
+      a folder and answers on Windows arm64, Windows x64 and Linux.
+- [ ] **Your own files: a file that crashes its reader ends the app** (M, ★★). `knowledge read` starts its reader again; the app
+      reads in its own process ([docs/knowledge.md](docs/knowledge.md#for-a-host)). Next: ship the program beside the app and let
+      `src/knowledge_host` read through it. Done when a file that aborts the reader costs that file and no window.
+- [ ] **Your own files for the family** (L, ★★★). A server over the same index with one login, for the home network and the VPN
+      ([docs/knowledge.md](docs/knowledge.md)). Done when a browser on another computer gets an answer after a login, and none without.
 - [ ] **The visit scenarios are synthesised** (S, ★★). `crates/observant/tests/scenarios` replays five,
       written from the hand observations in `docs/observant.md`. The owner replaces each with a
       `--record-scenario` run from the Pi.
 
 ## P2 — medium
 
+- [ ] **A playground of inference backends** (L, ★★★; owner, 2026-12-29: after the private file search is done). The images
+  carry runtimes that no app uses. A person picks a network, a backend and a device, and sees on their own machine how fast
+  it is, how much memory it takes and whether its answer is right.
+  - Backends beside ONNX Runtime: IREE first, then LiteRT and TVM. Networks: the detector first, since ModelANT's contract
+    pictures show a wrong backend at once, then speech to text, then a small language model.
+  - One trait here, with the backend as data (runtime, device, precision, model file), for OmniAccelerANT and ObservANT.
+    AccelerANTgine gets the same choice in C++ under the same contract.
+  - ModelANT builds each network once per backend and target, such as an IREE module for CPU, Vulkan or CUDA, with its
+    checksum. A backend that cannot take a network says so in the table; it never falls back unseen.
+  - The app stays small: a backend and its models are loaded on demand, checked by checksum. That is a choice of the user at
+    run time, not a cargo feature.
+  - Done when the app compares ONNX Runtime with IREE on the detector on Windows and Linux, on the CPU and one graphics card,
+    with the time per picture, the start time, the memory and the contract's verdict side by side.
+
+- [ ] **Your own files: what is not read yet** (L, ★★). Scanned pages (`page_todo` lists them), photos, sound and film; files over
+      256 MB; archives, `pst` among them. A file a cloud drive keeps only as a placeholder is downloaded when it is read: ask first.
+      Each kind is done when a test file of it answers a question.
 - [ ] **Watch the weekly riscv64 GPU run's 180 minutes** (M, ★★). Four of the last five runs were cut off at the
       old 120. Run 50570110338 (2026-12-20) had only come to `feature_matrix`, the renderer's twelfth test file.
       Done when a scheduled run is green; if one hits the limit again, shards split the suites, as
@@ -207,7 +263,7 @@ device never falls back to the CPU.
       `cfg(any(target_os = "linux", windows))` (`src/api/text.rs`); widen them to Android once the image builds
       GenAI for Android (hub LAI-H6). Done when the APK on the emulator decodes the tiny model locally.
 - [ ] **TP-W3.7: a `tensorrt` device** (M, ★★). A `tensorrt` row beside `cuda` in the device parse
-      (`crates/inference/src/person_detection/ort_backend.rs`) and `crates/inference/src/ort_plugin.rs`, on the hub's
+      (`crates/ort/src/device.rs`) and `crates/ort/src/ort_plugin.rs`, on the hub's
       TensorRT plugin EP, as `cuda` is since 2026-12-25. Done when a request by name registers it or fails by name, and a
       receipt on the owner's RTX 2080 shows the detector's operators on `TensorrtExecutionProvider`.
 - [b] **TP-W7.2: a Hailo backend through libhailort** (L, ★). libhailort directly, not GStreamer `hailonet`, which
@@ -215,9 +271,8 @@ device never falls back to the CPU.
       is opt-in, labelled "Hailo (experimental, unverified)" on x64, offered only when a device is found, never chosen
       by `auto`, and a failing device errors instead of falling back. Blocked on the HEF (hub CON315). Done when the
       Pi 5 AI HAT+ 2 (Hailo-10H) matches the CPU's cats on `two_cats.jpg`.
-- [ ] **TP-W11.1: a `qnn` device** (M, ★). Snapdragon X on Windows arm64; the hub's Linux arm64 `:latest` ships the
-      QNN plugin EP too, so one row serves both. Needs a QDQ model (ModelANT). Done when a Snapdragon receipt shows
-      the detector on QNN.
+- [ ] **TP-W11.1: a `qnn` device** (S, ★). In source since 2026-12-27 and measured on a Snapdragon X under Windows. Left:
+      OxidANT's own arm64 packages carry no plugin yet (`Copy-ChainQnnBeside`), and Linux never ran on a Snapdragon.
 - [ ] **TP-W11.3: a `migraphx` device on Windows** (M, ★). `migraphx` parses on Linux only today; register the
       `:winamd64-rocm` plugin module (hub CON314) on Windows for win-x64-amd parity. Done when a receipt on the
       RX 9070 XT under Windows shows the detector on MIGraphX.
