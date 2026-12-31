@@ -34,10 +34,10 @@ writes: a small one picks badly, and a text could talk any of them into a step.
 
 | The question | The step |
 | --- | --- |
-| "How many bills from 2024?" | Counts the files whose name, folder, kind and date fit. The program writes the number and the first 12 names, and asks no model. `Rechnungen.xlsx` may hold several bills, and a `Rechnungsbuch` is none: there the model reads |
+| "How many bills from 2024?" | Counts the files whose name, folder, kind and date fit. The program writes the number and the first 12 names, and asks no model. `Rechnungen.xlsx` may hold several bills, and a `Rechnungsbuch` is none: there the model reads. A reminder, a payslip or a table that lies among the bills is not counted |
 | "How many bills from Miller?" | No name holds "Miller", so the texts of the bills are searched. The answer says so: 2 of 5 files, "Miller" in the text |
 | "List all bills", "Which boats do we own?" | Lists up to 30 files, the oldest first. When every file is called one of the things and names and texts explain the rest, the program writes the list. Else the model gets the beginning of each file |
-| "The last bill", "the oldest one", "the rent now" | Puts the three newest or oldest first, of the files that speak of all that is asked |
+| "The last bill", "the oldest one", "the rent now" | Puts the three newest or oldest first. Files called what is asked stay among themselves, for many mails speak of "the last bill". Else those count that speak of all that is asked |
 | A folder, a year, a month, "last year", "two years ago" | Searches again among those files. A folder that is only named in passing, as in "on holiday", hides nothing else |
 | "The sofa and the washing machine" | Takes the newest paper of each, then searches with each half of the question by itself |
 | "And 2023?", "And the crown?", "What did he pay?" | Takes from the questions before what this one leaves out. A thing only other files know is a new subject |
@@ -48,10 +48,13 @@ writes: a small one picks badly, and a text could talk any of them into a step.
 - A bill is also a `Rechnung`, a `Stromrechnung` and a `facture`: `crates/knowledge/src/kin.rs` holds about 120 things of a
   household with their names in the three languages.
 - `everyday.txt` beside it names 730 more things, from the wheelbarrow to the deductible. Those names are looser. They count only
-  for a word that stands in no file, and no number is told by them. A word that is missing in both tables finds only itself.
+  for a word that stands in no file, and no number is told by them. They are met as whole words: a `*` behind a German one lets it
+  begin a longer word, as in `Strandkorb`, and one behind a `~` is only understood, for it means something else in another
+  language. "Kind regards" is no child. A word that is missing in both tables finds only itself.
 - A number needs files that are called what is counted, and names or texts that explain every other word. "How many eggs" and
   "which bills are not paid" go to the model.
-- When more files speak of a thing than are called so, the number or the list says it.
+- When more files speak of a thing than are called so, the number or the list says it, and how many while they can be counted.
+- A number goes by names, so a file with a wrong name makes it wrong.
 - Numbers and lists say which files were not read, and why. Under a model's answer the program names unread files whose name fits.
 - Text that speaks to a model is cut from what the model gets. A file with such a text is not counted on the word of its text, and
   the answer names it.
@@ -59,7 +62,8 @@ writes: a small one picks badly, and a text could talk any of them into a step.
   receipt, Qwen3-4B followed two and Qwen3-0.6B five. So a file can still change what is said about itself.
 - The steps end after 3 seconds, the whole answer after 45. What is written by then stays. A model that was loaded late still
   gets 5 seconds. A stop ends a step at once.
-- Among 100,000 files the steps took 15 to 910 ms on a desktop PC (`steps_among_many_files_take_a_moment`, 2026-12-31).
+- Among 100,000 files the steps took 15 to 910 ms on a desktop PC (`steps_among_many_files_take_a_moment`, 2026-12-31). In an
+  index of 260,170 names and 210,868 passages 25 questions took 0.7 s on average and 3.1 s at most, the search included.
 - What no name says stays hard, such as everything that was bought in a year. So does a word that means two things, such as
   "rent" beside a `Rental car.pdf`.
 
@@ -273,6 +277,10 @@ upholsterer's workshop are made up too, and are not in this repository. Right an
   more than new questions will give.
 - Before, the program itself wrote 3 wrong numbers in these 255 questions, and 6 in 26 more that lie close to those that had
   failed. Now it wrote none. Of the 26 the model has 17 right instead of 8.
+- Another author then asked 230 questions of seven made-up archives to break it, 177 of them for a file. Before the change the right
+  file was shown for 122 of these, with it for 133, and for 146 once the faults found were mended. 44 of the 230 came after most
+  of the mends: 19 of their 37 files were shown before the change, 29 with it, and the mends moved none. Of the 281 answers the
+  mends won two and lost none.
 - The rules of `--answers` count some right answers as wrong, such as "twice" for 2. All columns have that fault.
 - No source came later than 0.1 s. The longest answer took 1.3 s, with a second model on the card 5.6 s.
 

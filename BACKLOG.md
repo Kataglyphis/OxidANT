@@ -91,6 +91,11 @@ its open work is here.
       named who paid for it instead of saying that no file tells
       ([docs/knowledge.md](docs/knowledge.md#words-names-and-meaning)). Next: tell the model when no place holds the rarest word of
       the question. Done when none of the questions of the kind `no answer` gets a made-up one, and no other answer is lost.
+- [ ] **Your own files: a scan is found by the end of its name only when counted** (S, ★★). "Where is the Zeugnis" shows no
+      `Berufsschulzeugnis.pdf` without a text, for a search looks for the beginning of a word
+      ([docs/knowledge.md](docs/knowledge.md#how-the-right-page-is-found)). `compounds` in `crates/knowledge/src/names.rs` knows such
+      names, and only the steps ask it. Next: let the first search ask it for words of five letters and more. Done when that file is
+      the first place, and none of the 281 questions loses its file.
 - [ ] **Your own files: `measure --answers` knows few wordings** (S, ★). "Twice" for 2, "7, 0 und 2" for "7 0 2" and "wird nicht
       benannt" count as wrong ([docs/knowledge.md](docs/knowledge.md#whole-answers)). Next: add number words such as "zweimal", and
       the ways to say that something is not there. Done when each of these three is graded right, with the earlier figures measured

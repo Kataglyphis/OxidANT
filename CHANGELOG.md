@@ -24,8 +24,10 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - Of bills that differ only by their date, the newest comes first when the question names no year.
 - Each half of a double question is searched by itself, and "What did he pay?" goes on from the question before.
 - About 730 everyday things have their names in German, English and French (`crates/knowledge/src/everyday.txt`). They count for a
-  word that stands in no file.
-- `ausgezahlt` finds `Auszahlung`, `Evas` finds `Eva`, and "rent" no longer finds a rental car.
+  word that stands in no file, and are met as whole words: "child" finds no "Kind regards", and "Zug" no "Training".
+- `ausgezahlt` finds `Auszahlung`, `Zeugnisse` a `Zeugnis`, `Evas` finds `Eva`, "move" finds "moving", and "rent" no longer finds a
+  rental car.
+- Reminders, payslips and tables among the bills are no bills, and "the last bill" is a bill and no mail that speaks of it.
 - `--ranking`: `named` is 8 instead of 1, and `names` is how much a name counts beside the text. The names are no list of their own.
 - `--meaning embeddinggemma-2` gets the words its documentation asks for. How near a hit has to be is set for each model, and a
   change of it needs no new points.
