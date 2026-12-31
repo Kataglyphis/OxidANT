@@ -697,6 +697,10 @@ impl FileSet {
         else {
             return Some(Called::One);
         };
+        if word.term.is_wide {
+            // A loose name is enough to look a file up and not to count by.
+            return Some(Called::Several);
+        }
         let least = self
             .files
             .iter()

@@ -20,7 +20,7 @@ use crate::query::{
     PLACES, SCOPE,
 };
 use crate::shelf::Shelf;
-use crate::words::{goes_on, terms, tokens, word_term, Term};
+use crate::words::{goes_on, terms, tokens, widen, word_term, Term};
 use crate::{tell, Found, Knowledge, KnowledgeError, Place};
 
 /// All steps of a question together. They take milliseconds; an index of a whole archive on a cold disk needs more.
@@ -161,12 +161,14 @@ impl Knowledge {
         let mut plan = Plan::of(questions, today, &mut |term| {
             Ok(!names.named(term)?.is_empty())
         })?;
+        plan.widen(&db)?;
         let mut set = names.set(&mut plan)?;
         if names.is_new_subject(&plan, &set)? {
             plan = match plan.is_short {
                 true => plan.of_another(),
                 false => Plan::of([ask.question.as_str()], today, &mut |_| Ok(false))?,
             };
+            plan.widen(&db)?;
             set = names.set(&mut plan)?;
         }
         let mut walk = Walk {
@@ -422,7 +424,9 @@ impl Walk<'_> {
     fn each_half(&self) -> Result<Vec<Hit>, KnowledgeError> {
         let mut turns = Vec::new();
         for half in self.plan.halves() {
-            let hits = by_words_alone(self.db, terms(half, None), Among::All)?;
+            let mut terms = terms(half, None);
+            widen(self.db, &mut terms.iter_mut().collect::<Vec<_>>())?;
+            let hits = by_words_alone(self.db, terms, Among::All)?;
             turns.extend(hits.into_iter().enumerate());
         }
         // Stable: the best of the first half, then that of the second.

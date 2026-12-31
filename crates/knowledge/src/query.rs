@@ -12,7 +12,7 @@ use crate::shelf::Shelf;
 use crate::sources::{file_from, FileRef, FILE_COLUMNS, FINDABLE};
 use crate::steps::{Aim, Step};
 use crate::weighing::{held_by, in_order, worth};
-use crate::words::{fold, terms, tokens, Term};
+use crate::words::{fold, terms, tokens, widen, Term};
 use crate::{Knowledge, KnowledgeError};
 
 /// Papers and library take turns: of five places three go to papers. A shelf without a hit leaves its places.
@@ -562,7 +562,8 @@ impl Knowledge {
         let mut db = self.reader()?;
         // One view of the index, however much a reading writes meanwhile.
         let db = db.transaction()?;
-        let terms = terms(question, before);
+        let mut terms = terms(question, before);
+        widen(&db, &mut terms.iter_mut().collect::<Vec<_>>())?;
         let names = name_hits(&db, &terms, Among::All)?;
         // Side by side: both wait for the disk, and a search has two seconds.
         let (near, by_words) = std::thread::scope(|scope| {

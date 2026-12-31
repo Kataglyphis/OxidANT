@@ -2,7 +2,10 @@
 
 use std::ops::Range;
 
+use rusqlite::Connection;
+
 use crate::kin;
+use crate::shelf::Shelf;
 use unicode_normalization::char::{decompose_canonical, is_combining_mark};
 
 /// Shorter words match only themselves: "Rad" is not to find "Radio".
@@ -78,6 +81,8 @@ pub struct Term {
     pub prefix: bool,
     /// Names of the same thing in other words or languages.
     pub kin: Vec<Vec<String>>,
+    /// Some of `kin` are only everyday names, which may mean something else.
+    pub(crate) is_wide: bool,
 }
 
 impl Term {
@@ -93,6 +98,7 @@ impl Term {
             spellings: unique,
             prefix,
             kin: Vec::new(),
+            is_wide: false,
         }
     }
 
@@ -136,6 +142,55 @@ impl Term {
             .map(|word| word.chars().count())
             .sum()
     }
+}
+
+/// Gives a word that no name and no text holds its everyday names, so that "van" finds a "Transporter". What the files do
+/// hold says itself what is meant.
+pub(crate) fn widen(db: &Connection, terms: &mut [&mut Term]) -> rusqlite::Result<()> {
+    for last in 0..terms.len() {
+        let own = |term: &&mut Term| term.spellings[0].join(" ");
+        // The longest name counts; its last word is the thing: a "parking space" is a space.
+        for first in (last + 1).saturating_sub(kin::MOST_WORDS)..=last {
+            let run: Vec<String> = terms[first..=last].iter().map(own).collect();
+            let run = run.join(" ");
+            let Some(names) = kin::everyday(&run) else {
+                continue;
+            };
+            let query = match first == last {
+                true => terms[last].query(),
+                false => format!("\"{run}\""),
+            };
+            if !is_held(db, &query)? {
+                let term = &mut *terms[last];
+                let new: Vec<_> = names
+                    .into_iter()
+                    .filter(|n| !term.kin.contains(n))
+                    .collect();
+                term.is_wide = !new.is_empty();
+                term.kin.extend(new);
+            }
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Whether anything in the index holds what `query` asks for.
+fn is_held(db: &Connection, query: &str) -> rusqlite::Result<bool> {
+    let tables = Shelf::BOTH
+        .map(Shelf::table)
+        .into_iter()
+        .chain(["file_name"]);
+    for table in tables {
+        let sql = format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE {table} MATCH ?1)");
+        if db
+            .prepare_cached(&sql)?
+            .query_row([query], |row| row.get(0))?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// A short word of another language begins too many of this one: "bill" and "billig".

@@ -38,6 +38,25 @@ fn all_files_of_a_thing_no_name_tells_go_to_the_model() {
 }
 
 #[test]
+fn a_word_no_file_holds_is_met_by_its_everyday_names() {
+    let files = [
+        ("Hof/Schubkarre.txt", "Das Rad quietscht."),
+        ("Hof/Leiter.txt", "Vier Sprossen fehlen."),
+    ];
+    let lab = read(&files);
+    let question = "What is wrong with the wheelbarrow?";
+    assert_eq!(paths(&steps(&lab, &[question]))[0], "Hof/Schubkarre.txt");
+    // A loose name finds a file and proves no number.
+    let count = "How many ladders do we have?";
+    let found = steps(&lab, &[count]);
+    assert_eq!(told(&found, count), None);
+    // What a file does hold says itself what is meant.
+    let files = [files[0], ("Hof/Notiz.txt", "The wheelbarrow squeaks.")];
+    let found = steps(&read(&files), &[question]);
+    assert_eq!(paths(&found), ["Hof/Notiz.txt"]);
+}
+
+#[test]
 fn a_list_says_how_many_files_only_speak_of_it() {
     let lab = read(&[
         ("Reisen/Fahrschein Kiel.txt", "Hin und zurück."),

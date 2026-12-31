@@ -1,10 +1,12 @@
 //! What a question needs beyond a search, read off the question and those before it. The text of a file and the last
 //! answer never get here, so nothing a stranger wrote decides over a step.
 
+use rusqlite::Connection;
+
 use crate::cues::{self, Said};
 use crate::days::Day;
 use crate::kinds::Kind;
-use crate::words::{content_words, tokens, Term};
+use crate::words::{content_words, tokens, widen, Term};
 use crate::KnowledgeError;
 
 /// The kind of step a question asks for.
@@ -206,6 +208,12 @@ impl Plan {
             }
         }
         Ok(true)
+    }
+
+    /// As [`widen`] does for the words of a search.
+    pub(crate) fn widen(&mut self, db: &Connection) -> rusqlite::Result<()> {
+        let mut terms: Vec<&mut Term> = self.words.iter_mut().map(|word| &mut word.term).collect();
+        widen(db, &mut terms)
     }
 
     /// The two questions a double one asks, split where the second asks anew, else at its last "and".

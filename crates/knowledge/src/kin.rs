@@ -147,6 +147,8 @@ struct Table {
 }
 
 static PAPERS: LazyLock<Table> = LazyLock::new(|| Table::of(SAME));
+/// Everyday things, for a word the files do not know. Its names are looser, so no count goes by them.
+static EVERYDAY: LazyLock<Table> = LazyLock::new(|| Table::of(include_str!("everyday.txt")));
 
 impl Table {
     fn of(text: &'static str) -> Self {
@@ -202,6 +204,11 @@ pub(crate) fn of(words: &[&str]) -> Option<(usize, Vec<Name>)> {
     counts.find_map(|count| Some((count, PAPERS.others(&words[..count].join(" "))?)))
 }
 
+/// The names an everyday thing has beside `own`, for a search that knows no file with it.
+pub(crate) fn everyday(own: &str) -> Option<Vec<Name>> {
+    EVERYDAY.others(own)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -244,7 +251,7 @@ mod tests {
 
     #[test]
     fn every_name_is_written_as_the_index_has_it() {
-        for line in &PAPERS.lines {
+        for line in PAPERS.lines.iter().chain(&EVERYDAY.lines) {
             assert_eq!(*line, fold(line));
             assert!(
                 line.split(' ').count() >= 2 && !line.contains("  "),
