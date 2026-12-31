@@ -38,14 +38,18 @@ pub(crate) enum Wish {
 pub(crate) struct Word {
     pub(crate) term: Term,
     pub(crate) written: String,
+    /// It names a thing and does not only say something of one.
+    pub(crate) is_thing: bool,
+    /// It says who a paper comes from.
+    is_origin: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct Plan {
     pub(crate) need: Need,
     pub(crate) wish: Wish,
-    /// The word behind "how many"; empty for "how often".
-    pub(crate) counted: Option<String>,
+    /// The word that says what is counted or listed; empty for "how often".
+    pub(crate) asked: Option<String>,
     pub(crate) years: Vec<u32>,
     pub(crate) month: Option<u32>,
     /// The question's own words for its time.
@@ -57,8 +61,16 @@ pub(crate) struct Plan {
     pub(crate) words: Vec<Word>,
     /// So many of `words` are its own.
     pub(crate) own: usize,
+    /// "How often", which counts what happened.
+    is_happening: bool,
+    /// It names things by their capital letters, as German does and as names are written.
+    has_capitals: bool,
+    /// It says what is not so, which no text that holds its words can tell.
+    is_negated: bool,
     /// It goes on about the question before.
     pub(crate) follows: bool,
+    /// Its years or its month are only those of the question before.
+    pub(crate) has_time_of_before: bool,
     /// It only names what is different now: "And 2023?".
     pub(crate) is_short: bool,
     /// "A and B": each may stand in a file of its own.
@@ -101,6 +113,11 @@ impl Plan {
                     next.follow(before, &said, names)?;
                 }
             }
+            // "How many were there" counts no files, unless the question before did.
+            let is_count = next.need == Need::Count && !next.is_happening;
+            if is_count && next.asked.is_none() {
+                next.need = Need::Plain;
+            }
             plan = Some(next);
         }
         Ok(plan.unwrap_or_default())
@@ -111,10 +128,24 @@ impl Plan {
         let is_left_out =
             |word: &str| said.is_filler(word) || times.words.iter().any(|w| w == word);
         let words = content_words(question, &is_left_out).into_iter();
+        let things = said.things(question);
+        let origins = said.origins();
+        let is_among = |all: &[String], written: &str| {
+            let own = tokens(written);
+            own.iter().any(|(_, word)| all.contains(word))
+        };
         let words: Vec<Word> = words
-            .map(|(term, written)| Word { term, written })
-            // "2022" gets past the filler words as an amount.
-            .filter(|word| !times.words.contains(&word.term.spellings[0].join(" ")))
+            .map(|(term, written)| Word {
+                is_thing: is_among(&things, &written),
+                is_origin: is_among(&origins, &written),
+                term,
+                written,
+            })
+            // "2022" and "08.2022" get past the filler words as amounts.
+            .filter(|word| {
+                let own = tokens(&word.written);
+                !own.iter().all(|(_, part)| times.words.contains(part))
+            })
             .collect();
         let (need, wish) = need(question, said);
         let line = said.line.get(4..).unwrap_or_default();
@@ -127,7 +158,14 @@ impl Plan {
                 need
             },
             wish,
-            counted: said.counted().map(Into::into),
+            asked: said.asked().map(Into::into),
+            is_happening: !cues::HOW_MANY.is_match(&said.line)
+                || cues::HOW_OFTEN.is_match(&said.line),
+            has_capitals: question
+                .split_whitespace()
+                .skip(1)
+                .any(|word| word.starts_with(char::is_uppercase)),
+            is_negated: cues::NOT.is_match(&said.line),
             folders: said.folders(),
             kind: said.words.iter().find_map(|word| cues::kind(word)),
             own: words.len(),
@@ -158,6 +196,36 @@ impl Plan {
             }
         }
         Ok(true)
+    }
+
+    fn has_time(&self) -> bool {
+        !self.years.is_empty() || self.month.is_some()
+    }
+
+    /// Whether the plan is a number or a list of files.
+    pub(crate) fn needs_files(&self) -> bool {
+        matches!(self.need, Need::Count | Need::List)
+    }
+
+    /// Whether `word` says what is counted or listed.
+    pub(crate) fn is_asked(&self, word: &Word) -> bool {
+        self.asked.as_deref().is_some_and(|asked| word.is(asked))
+    }
+
+    /// Whether `word` stands in the question itself and not only in one before it.
+    pub(crate) fn is_own(&self, word: &Word) -> bool {
+        self.words[..self.own].contains(word)
+    }
+
+    /// Whether a text that holds `word` may bear out what the question says with it.
+    pub(crate) fn is_in_text(&self, word: &Word) -> bool {
+        let is_number = word.written.starts_with(|c: char| c.is_ascii_digit());
+        // "Which bills, and with what price": the price is asked for and chooses no bill.
+        let may_choose = match self.need {
+            Need::List => word.is_origin,
+            _ => word.is_thing || !self.has_capitals,
+        };
+        !self.is_negated && !is_number && may_choose
     }
 
     /// How this question hangs on the ones before it; `None` when it stands alone.
@@ -226,7 +294,10 @@ impl Plan {
         if is_silent && (self.is_short || before.need.is_order()) {
             self.need = before.need;
             self.wish = before.wish;
-            self.counted = before.counted.clone();
+            self.asked = before.asked.clone();
+        }
+        if self.need == Need::Count && self.asked.is_none() && before.needs_files() {
+            (self.asked, self.is_happening) = (before.asked.clone(), before.is_happening);
         }
         self.follows = true;
         self.is_double = false;
@@ -235,8 +306,15 @@ impl Plan {
         let is_later = !is_earlier && cues::AFTER.is_match(&said.line);
         if self.years.is_empty() {
             self.month = self.month.or(before.month);
-            let shift = |year: u32| year + u32::from(is_later) - u32::from(is_earlier);
-            self.years = before.years.iter().map(|year| shift(*year)).collect();
+            let years = said.years_on();
+            let shift = |year: &u32| match (is_earlier, is_later) {
+                (true, _) => year.saturating_sub(years),
+                (_, true) => year + years,
+                _ => *year,
+            };
+            self.years = before.years.iter().map(shift).collect();
+            self.has_time_of_before =
+                self.said_times.is_empty() && !is_earlier && !is_later && self.has_time();
         }
         if self.years.is_empty() && (is_earlier || is_later) {
             let has_order = before.need.is_order();
@@ -309,8 +387,9 @@ fn need(question: &str, said: &Said) -> (Need, Wish) {
 }
 
 impl Word {
+    /// Whether `word` is it, or one of the words of its name.
     pub(crate) fn is(&self, word: &str) -> bool {
-        self.term.spellings[0].len() == 1 && self.term.spellings[0][0] == word
+        self.term.spellings[0].iter().any(|own| own == word)
     }
 }
 
@@ -383,7 +462,7 @@ mod tests {
         let plan = plan(&["Wie viele Rechnungen aus dem August 2025 liegen im Ordner Haus?"]);
         assert_eq!(written(&plan), ["Rechnungen", "Haus"]);
         assert_eq!((&plan.years[..], plan.month), (&[2025][..], Some(8)));
-        assert_eq!(plan.counted.as_deref(), Some("rechnungen"));
+        assert_eq!(plan.asked.as_deref(), Some("rechnungen"));
     }
 
     #[test]
@@ -400,6 +479,9 @@ mod tests {
         );
         assert_eq!(plan("Und davor?").years, [2021]);
         assert_eq!(plan("Und danach?").years, [2023]);
+        assert_eq!(plan("Und ein Jahr später?").years, [2023]);
+        assert_eq!(plan("Und im Jahr darauf?").years, [2023]);
+        assert_eq!(plan("And three years later?").years, [2025]);
         assert_eq!(plan("What about 2024?").years, [2024]);
         let other = plan("Und die Haftpflicht?");
         assert!(other.follows && other.is_short && other.own == 1);

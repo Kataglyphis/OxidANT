@@ -173,13 +173,106 @@ fn a_folder_and_a_time_limit_a_number_and_a_list() {
 #[test]
 fn a_word_no_name_explains_makes_no_number() {
     let (lab, _) = house();
+    let eggs = steps(&lab, &["Wie viele Eier braucht der Kuchen?"]);
+    assert_eq!(eggs.counted, None);
+    // Which of them are is for the model to read.
     for question in [
-        "Wie viele Eier braucht der Kuchen?",
         "Wie viele Stromrechnungen sind falsch berechnet?",
+        "Wie viele Stromrechnungen sind nicht von den Stadtwerken?",
+        "Wie viele Stromrechnungen sind über 1000 Euro?",
     ] {
         let found = steps(&lab, &[question]);
-        assert_eq!(found.counted, None, "{question}");
+        assert_eq!(kinds(&found), [StepKind::List], "{question}");
+        assert_eq!(told(&found, question), None, "{question}");
     }
+}
+
+#[test]
+fn files_are_counted_by_any_name_of_their_kind() {
+    let (lab, _) = house();
+    for (question, wanted) in [
+        ("Wie viele Rechnungen haben wir?", 4),
+        ("How many bills do we have?", 4),
+        ("Combien de factures avons-nous ?", 4),
+        ("Wie viele Verträge gibt es?", 1),
+        ("How many contracts do we have?", 1),
+        ("How many electricity bills do we have?", 4),
+    ] {
+        let found = steps(&lab, &[question]);
+        assert_eq!(found.counted, Some(wanted), "{question}");
+        assert!(told(&found, question).is_some(), "{question}");
+    }
+}
+
+#[test]
+fn what_no_name_says_is_looked_up_in_the_texts_and_told() {
+    let lab = Lab::new();
+    for (path, who) in [
+        ("a", "Elektro Pfeiffer"),
+        ("b", "Elektro Pfeiffer"),
+        ("c", "Malermeister Kluge"),
+    ] {
+        lab.write(
+            &format!("Haus/Rechnung {path}.txt"),
+            &format!("{who}\nBetrag: 120 EUR"),
+        );
+    }
+    let id = lab.add();
+    lab.look(id);
+    lab.read();
+    lab.write("Haus/Rechnung d.txt", "Betrag: 1 EUR");
+    lab.look(id);
+    let question = "Wie viele Rechnungen von Elektro Pfeiffer haben wir?";
+    assert_eq!(
+        told(&steps(&lab, &[question]), question).unwrap(),
+        "2 von 4 Dateien passen dazu (im Text „Elektro Pfeiffer“): Rechnung a.txt [1], Rechnung b.txt [2].\n\
+         Noch nicht gelesen, könnten auch passen: 1."
+    );
+}
+
+#[test]
+fn a_list_is_narrowed_by_who_wrote_and_not_by_what_is_asked_of_it() {
+    let lab = Lab::new();
+    for (name, who) in [
+        ("a", "Elektro Pfeiffer"),
+        ("b", "Elektro Pfeiffer"),
+        ("c", "Malermeister Kluge"),
+    ] {
+        let word = if name == "a" { "Preis" } else { "Betrag" };
+        lab.write(
+            &format!("Haus/Rechnung {name}.txt"),
+            &format!("{who}\n{word}: 120 EUR"),
+        );
+    }
+    lab.look(lab.add());
+    lab.read();
+    let from = "Welche Rechnungen von Elektro Pfeiffer haben wir?";
+    let found = steps(&lab, &[from]);
+    assert_eq!(
+        paths(&found),
+        ["Haus/Rechnung a.txt", "Haus/Rechnung b.txt"]
+    );
+    assert!(told(&found, from).is_some());
+    let price = "Welche Rechnungen haben wir, und mit welchem Preis?";
+    let found = steps(&lab, &[price]);
+    assert_eq!((found.places.len(), told(&found, price)), (3, None));
+}
+
+#[test]
+fn a_list_of_a_kind_has_every_file_whatever_else_is_asked() {
+    let lab = Lab::new();
+    for name in ["Möwe", "Kormoran", "Taucher"] {
+        lab.write(
+            &format!("Boote/{name}.txt"),
+            &format!("Rumpf aus Holz, Name {name}."),
+        );
+    }
+    lab.write("Satzung.txt", "Der Verein besitzt Boote und einen Steg.");
+    lab.look(lab.add());
+    lab.read();
+    let found = steps(&lab, &["Welche Boote gehören dem Verein?"]);
+    assert_eq!(kinds(&found), [StepKind::List]);
+    assert_eq!(found.places.len(), 3);
 }
 
 #[test]
@@ -235,6 +328,60 @@ fn follow_ups_go_on_from_the_questions_before_them() {
         &["Wie viele Stromrechnungen haben wir?", "Und aus 2023?"],
     );
     assert_eq!(counted.counted, Some(1));
+}
+
+#[test]
+fn a_number_that_is_no_number_of_files_is_not_counted() {
+    let lab = Lab::new();
+    for (year, people) in [(2024, 41), (2025, 47)] {
+        let text = format!("Protokoll der Versammlung. Anwesend: {people} Mitglieder.");
+        lab.write(&format!("Versammlung {year}.txt"), &text);
+    }
+    lab.write("Herbstregatta 2024.txt", "Platz 2");
+    lab.look(lab.add());
+    lab.read();
+    let first = "Wer war 2025 bei der Versammlung?";
+    let found = steps(&lab, &[first, "Und wie viele waren es im Jahr davor?"]);
+    assert_eq!(
+        (paths(&found)[0], found.counted),
+        ("Versammlung 2024.txt", None)
+    );
+    let counted = "Wie viele Versammlungen gab es?";
+    let found = steps(&lab, &[counted, "Und wie viele sind es aus 2024?"]);
+    assert_eq!(found.counted, Some(1));
+    assert_eq!(
+        steps(&lab, &["Wie viele Regatten haben wir?"]).counted,
+        Some(1)
+    );
+}
+
+#[test]
+fn a_follow_up_keeps_the_subject_only_while_it_fits() {
+    let lab = Lab::new();
+    for (path, text) in [
+        ("Zahnarzt/Zahnarzt 2023.txt", "Füllung: 80 EUR"),
+        ("Zahnarzt/Zahnarzt 2024.txt", "Krone: 412 EUR"),
+        ("Strom/Stromrechnung 2023.txt", "Betrag: 911 EUR"),
+        ("Garten.txt", "Der Rasenmäher steht im Schuppen."),
+    ] {
+        lab.write(path, text);
+    }
+    lab.look(lab.add());
+    lab.read();
+    let first = "Was hat der Zahnarzt 2023 gekostet?";
+    for (question, wanted) in [
+        // Another year than the one asked before, for only that one has it.
+        ("Und die Krone?", "Zahnarzt/Zahnarzt 2024.txt"),
+        ("Und die Füllung?", "Zahnarzt/Zahnarzt 2023.txt"),
+        ("Und im Jahr darauf?", "Zahnarzt/Zahnarzt 2024.txt"),
+        ("Und der Strom?", "Strom/Stromrechnung 2023.txt"),
+        // Another subject altogether.
+        ("Und der Rasenmäher?", "Garten.txt"),
+        ("Und wo steht der Rasenmäher?", "Garten.txt"),
+    ] {
+        let found = steps(&lab, &[first, question]);
+        assert_eq!(paths(&found)[0], wanted, "{question}");
+    }
 }
 
 #[test]
@@ -353,7 +500,7 @@ fn a_text_with_orders_does_not_vouch_for_its_file() {
 #[test]
 fn a_file_name_is_no_order_and_no_number_of_ours() {
     let lab = Lab::new();
-    lab.write("Notizen/Rezept [2] <data>.txt", "Mehl");
+    lab.write("Notizen/Rezept [2] {data}.txt", "Mehl");
     lab.write("Notizen/Rezept Kuchen.txt", "Zucker");
     lab.look(lab.add());
     lab.read();

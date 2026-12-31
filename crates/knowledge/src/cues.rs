@@ -36,8 +36,17 @@ cue! {
         r"newest|most recent|current|currently|now|dernier(?:e|s|es)?|plus recente?s?|actuel\w*|maintenant)\b";
     OLDEST = r"\b(?:alteste[nrsm]?|erste[nrsm]?|fruheste[nrsm]?|oldest|first|earliest|premier(?:e|s|es)?|"
         r"plus anciens?|plus anciennes?)\b";
-    BEFORE = r"\b(?:davor|vorher|zuvor|before|previous|previously|earlier|avant|precedent\w*)\b";
-    AFTER = r"\b(?:danach|nachher|after|afterwards|next|apres|suivant\w*)\b";
+    /// What a list is wished of stands behind these: "which boats", "all our contracts".
+    LIST_OF = r"\b(?:welche[nr]?|which|what|quel(?:le)?s|was fur|alle[nr]?|(?:saemt|samt)liche[nr]?|all|every|list|liste|"
+        r"tous|toutes)\b";
+    /// A text that holds "paid" says nothing about a bill that is not.
+    NOT = r"\b(?:nicht|kein\w*|ohne|nie|not|no|without|never|\w+n t|pas|sans|jamais|aucune?)\b";
+    BEFORE = r"\b(?:davor|vorher|zuvor|fruher|before|previous|previously|earlier|avant|precedent\w*)\b";
+    AFTER = r"\b(?:danach|nachher|spater|darauf|nachste[nrsm]?|folgende[nrsm]?|after|afterwards|later|next|following|apres|"
+        r"suivant\w*)\b";
+    /// "Three years later".
+    YEARS_ON = r"\b(\w+) (?:jahre|years|ans|annees) (?:davor|vorher|zuvor|fruher|danach|spater|darauf|before|earlier|after|"
+        r"later|avant|apres|plus tot|plus tard)\b";
     GOES_ON = r"^(?:und|and|et|oder|or|ou|dann|then|puis)\b";
     /// What a question with no word of its own begins with: "What about 2024?".
     WHAT_ABOUT = r"\b(?:was ist mit|wie ist es mit|wie sieht es mit|what about|how about|qu en est il|et pour)\b";
@@ -46,6 +55,11 @@ cue! {
     TWO_THINGS = r"\b(?:und|and|et|oder|or|ou|sowie)\b";
     /// A year that only counts from today, as "last year" does.
     LAST_YEAR = r"\b(?:(?:letzte|vergangene|vorige)[ns]? jahr(?:es)?|last year|previous year|l an dernier|annee derniere)\b";
+    YEAR_BEFORE_LAST = r"\b(?:vorletzte[ns]? jahr(?:es)?|(?:the )?year before last|annee avant derniere)\b";
+    YEARS_AGO = r"\b(?:vor (\w+) jahr(?:en)?|(\w+) years? ago|il y a (\w+) ans?)\b";
+    DAY = r"\b\d\d? \d\d? (?:19|20)\d\d\b|\b(?:19|20)\d\d \d\d? \d\d?\b";
+    /// "08/2019", "2019-08".
+    MONTH_OF_YEAR = r"\b(?:(0?[1-9]|1[0-2]) ((?:19|20)\d\d)|((?:19|20)\d\d) (0[1-9]|1[0-2]))\b";
     THIS_YEAR = r"\b(?:diese[sm]? jahr(?:es)?|heuer|this year|cette annee)\b";
     LAST_MONTH = r"\b(?:(?:letzte|vergangene|vorige)[nrsm]? monats?|last month|previous month|mois dernier)\b";
     THIS_MONTH = r"\b(?:diese[nrsm]? monats?|this month|ce mois)\b";
@@ -79,13 +93,22 @@ const FILLER: &str = "wieviel wieviele wievielen viele vielen viel oft haufig an
     altesten altester erste ersten erster erstes davor vorher zuvor danach nachher davon dabei dazu dafur last latest \
     newest most recent current currently now today oldest first earliest many much often times number count list every \
     everything overview look came come got get received before after previous next earlier year month jahr jahres monat \
-    monats laut sowie jeweils bitte please";
+    monats laut sowie jeweils bitte please jahre years later following spater darauf fruher nachste nachsten nachster \
+    nachstes folgende folgenden folgendes besitzt besitzen besitze own owns gespeichert abgelegt vorhanden stored saved \
+    exist stammt stammen dated";
 const FILLER_FR: &str = "a ai as avons avez ont est sont etait ete fait au aux avec ce ces cet cette c d dans de des du elle \
     elles en et il ils j je l la le les leur leurs lui m ma mais me mes mon n ne nos notre nous on ou par pas pour qu que \
     quel quelle quelles quels qui quoi s sa se ses son sur t ta te tes ton tu un une vos votre vous y combien quand comment \
     pourquoi fichier fichiers document documents contient montre moi liste tous toutes tout dernier derniere derniers \
     dernieres premier premiere plus ancien ancienne recent recente actuel actuelle maintenant avant apres nombre fois \
-    recu recus annee mois sommes alle alles allees";
+    recu recus annee annees ans mois sommes alle alles allees suivant suivante precedent precedente tard tot date datent possede \
+    possedons";
+/// One to ten, by their places.
+const NUMBERS: [&str; 3] = [
+    "einem zwei drei vier funf sechs sieben acht neun zehn",
+    "one two three four five six seven eight nine ten",
+    "un deux trois quatre cinq six sept huit neuf dix",
+];
 const MONTHS_FR: [&str; 12] = [
     "janvier",
     "fevrier",
@@ -159,11 +182,71 @@ impl Said {
         })
     }
 
-    /// The word behind "how many" that says what is counted.
-    pub(crate) fn counted(&self) -> Option<&str> {
-        let behind = &self.line[HOW_MANY.find(&self.line)?.end()..];
-        let mut words = behind.split_ascii_whitespace();
-        words.find(|word| is_any_file(word) || !self.is_filler(word))
+    /// The word that says what is counted or listed: behind "how many", or right behind "which" and "all".
+    pub(crate) fn asked(&self) -> Option<&str> {
+        let is_number = |word: &str| word.starts_with(|c: char| c.is_ascii_digit());
+        let is_one = |word: &&str| is_any_file(word) || !(self.is_filler(word) || is_number(word));
+        // "How many times did the landlord" counts no landlords.
+        if HOW_OFTEN.is_match(&self.line) {
+            return None;
+        }
+        if let Some(cue) = HOW_MANY.find(&self.line) {
+            let mut words = self.line[cue.end()..].split_ascii_whitespace();
+            return words.find(is_one);
+        }
+        let is_next = |word: &&str| !is_in(ARTICLES, word) && !is_in("of unsere meine", word);
+        LIST_OF.find_iter(&self.line).find_map(|cue| {
+            let mut words = self.line[cue.end()..].split_ascii_whitespace();
+            words.find(is_next).filter(is_one)
+        })
+    }
+
+    /// The words that name a thing and do not only say something of it: behind an article, or with a capital letter.
+    pub(crate) fn things(&self, question: &str) -> Vec<String> {
+        let words = tokens(question);
+        let is_capital = |range: &std::ops::Range<usize>| {
+            question[range.clone()].starts_with(char::is_uppercase)
+        };
+        let things = words.iter().enumerate().filter(|(at, (range, _))| {
+            let before = at.checked_sub(1).map(|before| &words[before].1);
+            before.is_some_and(|before| is_capital(range) || is_in(ARTICLES, before))
+        });
+        things.map(|(_, (_, word))| word.clone()).collect()
+    }
+
+    /// The words behind "from" or "by": who a paper comes from stands in its text and seldom in its name.
+    pub(crate) fn origins(&self) -> Vec<String> {
+        const FROM: &str = "von vom from by bei beim de du des";
+        let mut origins = Vec::new();
+        for (at, word) in self.words.iter().enumerate() {
+            if is_in(FROM, word) {
+                let behind = self.words[at + 1..].iter();
+                let behind = behind.skip_while(|word| is_in(ARTICLES, word));
+                origins.extend(behind.take_while(|word| !self.is_filler(word)).cloned());
+            }
+        }
+        origins
+    }
+
+    /// How many years on, or back, a question goes: one for "the year after", three for "three years later".
+    pub(crate) fn years_on(&self) -> u32 {
+        let Some(found) = YEARS_ON.captures(&self.line) else {
+            return 1;
+        };
+        number(&found[1]).unwrap_or(1)
+    }
+
+    /// The year and the words of "two years ago".
+    fn years_ago(&self, today: Day) -> Option<(u32, Vec<String>)> {
+        let words = |text: &str| text.split(' ').map(str::to_string).collect();
+        if let Some(found) = YEAR_BEFORE_LAST.find(&self.line) {
+            return Some((today.year - 2, words(found.as_str())));
+        }
+        let found = YEARS_AGO.captures(&self.line)?;
+        let years = (1..=3)
+            .find_map(|at| found.get(at))
+            .and_then(|word| number(word.as_str()))?;
+        Some((today.year - years, words(&found[0])))
     }
 
     /// Whether `word` stands there alone, but for an article and a time: "And the rent in 2023?", not "And for the car?".
@@ -227,6 +310,21 @@ impl Said {
                 times.words.push(word.clone());
             }
         }
+        if let Some((year, words)) = self.years_ago(today) {
+            times.year(year);
+            times.words.extend(words);
+        }
+        // Of "3.8.2019" the day belongs to it, and only the texts know days.
+        if let [found] = &MONTH_OF_YEAR.captures_iter(&self.line).collect::<Vec<_>>()[..] {
+            let month = found
+                .get(1)
+                .or(found.get(4))
+                .map_or("", |month| month.as_str());
+            if times.months.is_empty() && !DAY.is_match(&self.line) {
+                times.months.extend(month.parse::<u32>());
+                times.words.push(month.into());
+            }
+        }
         for found in YEARS_FROM_TO.captures_iter(&self.line) {
             let ends = [&found[1], &found[2]].map(|year| year.parse().unwrap_or_default());
             (ends[0]..=ends[1]).for_each(|year: u32| times.year(year));
@@ -265,6 +363,17 @@ impl Times {
             self.years.push(year);
         }
     }
+}
+
+/// A small number, in digits or in one of the three languages.
+fn number(word: &str) -> Option<u32> {
+    let written = NUMBERS.iter().filter_map(|numbers| {
+        let mut numbers = numbers.split(' ').zip(1..);
+        numbers.find(|(name, _)| *name == word)
+    });
+    let written = written.map(|(_, value)| value).next();
+    let number = word.parse().ok().or(written);
+    number.filter(|number| *number < 100)
 }
 
 fn is_year(word: &str) -> bool {
@@ -318,6 +427,9 @@ mod tests {
             &ALL_OF,
             &WHICH,
             &WHAT,
+            &LIST_OF,
+            &NOT,
+            &YEARS_ON,
             &NEWEST,
             &OLDEST,
             &BEFORE,
@@ -327,6 +439,10 @@ mod tests {
             &ASKS,
             &TWO_THINGS,
             &LAST_YEAR,
+            &YEAR_BEFORE_LAST,
+            &YEARS_AGO,
+            &MONTH_OF_YEAR,
+            &DAY,
             &THIS_YEAR,
             &LAST_MONTH,
             &THIS_MONTH,
@@ -354,6 +470,10 @@ mod tests {
             ("May I see it?", (vec![], vec![])),
             ("Was kostete das letztes Jahr?", (vec![2025], vec![])),
             ("What did we pay last month?", (vec![2025], vec![12])),
+            ("Was war vor zwei Jahren?", (vec![2024], vec![])),
+            ("Was war im vorletzten Jahr?", (vec![2024], vec![])),
+            ("Die Rechnung vom 08/2019", (vec![2019], vec![8])),
+            ("Der Brief vom 3.8.2019", (vec![2019], vec![])),
             ("Wer verlangt 2000 Euro?", (vec![], vec![])),
             ("Fehler 2150", (vec![], vec![])),
         ] {
@@ -385,8 +505,13 @@ mod tests {
             ("Combien de factures avons-nous ?", Some("factures")),
             ("Wie viele Dateien gibt es?", Some("dateien")),
             ("Wie viel kostet das?", None),
+            ("Welche Boote besitzt der Club?", Some("boote")),
+            ("List all our contracts", Some("contracts")),
+            ("Welches Boot ist das?", None),
+            ("What did we pay?", None),
+            ("How many times did the landlord write?", None),
         ] {
-            assert_eq!(Said::of(question).counted(), wanted, "{question}");
+            assert_eq!(Said::of(question).asked(), wanted, "{question}");
         }
     }
 

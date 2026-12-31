@@ -16,7 +16,7 @@ use crate::{Ask, Control, KnowledgeError, LocalEmbedder, Meaning, NewSource, Und
 
 /// Words of one row mean the same to the model.
 const TOPICS: [&[&str]; 4] = [
-    &["kfz", "haftpflicht", "auto", "versicherung fürs"],
+    &["kfz", "haftpflicht", "auto", "blechschaden"],
     &["miete", "wohnung", "vermieter"],
     &["impfung", "arzt", "spritze"],
     &["urlaub", "strand", "ferien"],
@@ -154,7 +154,7 @@ const FILES: [(&str, &str); 4] = [
     ("Ordner/d.txt", "Wir fahren an den Strand nach Dänemark."),
 ];
 /// Asks for the first of them in none of its words.
-const CAR: &str = "Was zahlen wir für die Versicherung fürs Auto?";
+const CAR: &str = "Was zahlen wir für die Versicherung bei Blechschaden?";
 
 fn read(files: &[(&str, &str)]) -> Lab {
     let lab = Lab::new();
@@ -241,7 +241,7 @@ fn a_page_both_lists_know_comes_first() {
     ];
     let lab = understood(&model, &files);
     let first = |ranking: &str| {
-        let question = "Was zahlt die Allianz für die Kfz-Haftpflicht?";
+        let question = "Was zahlt die Allianz bei Blechschaden?";
         let embedder = lab.knowledge.embedder.as_ref().unwrap();
         let point = lab.knowledge.point_of(embedder, question, None).unwrap();
         let ranking = ranking.parse().unwrap();

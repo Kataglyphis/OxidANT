@@ -13,16 +13,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
-### Added (2026-12-30, steps after a search)
+### Added (2026-12-31, steps after a search)
 
 - `knowledge ask` and the bridge go on after the first search where the question needs it: they count, list, put the newest or
   oldest first, search again in a folder or a year, and read on in the best file
   ([how](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/knowledge.md#the-steps-after-a-search)). Rules pick the step, no
-  model. Of 60 questions Qwen3-4B answers 51 right instead of 31, and Qwen3-0.6B 36 instead of 14.
+  model. Of 125 questions Qwen3-4B answers 109 right instead of 64, and Qwen3-0.6B 79 instead of 28.
+- A question finds files under other names of the same thing, in German, English and French: "bills" finds a `Rechnung`. The
+  table in `crates/knowledge/src/kin.rs` knows about 120 things. What no name says is looked for in the texts.
 - The program writes numbers and plain lists of files itself, from the index. It says which files are not read.
 - Follow-ups such as "And 2023?" are understood over several questions. `KnowledgeTurn.earlier` takes them.
 - `KnowledgeFound` has `steps`, `unread` and `counted`. Apps written before keep working.
-- An answer ends after 45 seconds with what is written by then.
+- An answer ends after 45 seconds with what is written by then. An answer of source numbers alone is asked for once more, in words.
 
 ### Fixed (2026-12-30, orders in a note)
 
@@ -35,7 +37,8 @@ on 2026-09-15, verbatim. Nothing was deleted.
   the times ([how](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/knowledge.md#whole-answers)). `Knowledge::measure_answers` does the same for a host.
 - Question files know six more kinds and the fields `expect`, `instead`, `never`, `before_answer`, `and_files` and `unread`. Old
   question files and saved results stay valid.
-- `crates/knowledge_cli/examples/household` writes a made-up household of 170 files, with 60 questions about it.
+- `crates/knowledge_cli/examples/household` writes a made-up household of 170 files, with 60 questions about it and 65
+  more in `more-questions.jsonl`.
 
 ### Added (2026-12-30, the speech model for the app)
 

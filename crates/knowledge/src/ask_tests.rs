@@ -419,15 +419,32 @@ fn the_question_before_gives_its_meaning_and_the_last_turn_comes_without_its_num
     }
 }
 
+/// The first line of a request, which is read to its end: Windows resets a connection that is closed before.
+fn request_line(stream: &mut TcpStream) -> String {
+    let mut request = Vec::new();
+    let mut part = [0; 4_096];
+    loop {
+        let read = stream.read(&mut part).unwrap_or(0);
+        request.extend_from_slice(&part[..read]);
+        let text = String::from_utf8_lossy(&request).to_lowercase();
+        let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+        let length = head
+            .lines()
+            .find_map(|line| line.strip_prefix("content-length:"));
+        let length = length.map_or(0, |length| length.trim().parse().unwrap());
+        if read == 0 || (head.len() < text.len() && body.len() >= length) {
+            return head.lines().next().unwrap_or_default().into();
+        }
+    }
+}
+
 /// A server that is no Ollama and hands each question to `answer`, which may keep it for as long as it likes.
 fn raw_server(answer: impl Fn(TcpStream) + Send + 'static) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
-            let mut request = [0; 4_096];
-            let read = stream.read(&mut request).unwrap_or(0);
-            if String::from_utf8_lossy(&request[..read]).contains("/v1/chat/completions") {
+            if request_line(&mut stream).contains("/v1/chat/completions") {
                 answer(stream);
             } else {
                 let _ = stream
@@ -513,6 +530,23 @@ fn what_a_model_writes_starts_no_step() {
     let found = sources.unwrap();
     assert_eq!(found.places[0].file.path, "Strom.txt");
     assert!(found.steps.is_empty());
+}
+
+#[test]
+fn an_answer_that_is_only_a_number_of_a_source_is_asked_for_in_words_once() {
+    let lab = read(&[("Strom.txt", "Der Stromvertrag endet am 31.12.2027.")]);
+    let ask_it = question("Wann endet der Stromvertrag?");
+    let said = |reply: &str| (200, chat_stream(&[reply], "stop", 1));
+    let first = server(&[said("[1]"), said("Er endet 2027 [1].")]);
+    let (answered, _, pieces) = ask(&lab, &first.base_url, &ask_it);
+    assert_eq!(answered.unwrap().text, "Er endet 2027 [1].");
+    assert_eq!(pieces, "Er endet 2027 [1].");
+    let never = server(&[said("[1]"), said("[1]")]);
+    let (answered, _, pieces) = ask(&lab, &never.base_url, &ask_it);
+    assert_eq!(
+        (answered.unwrap().text, pieces),
+        ("[1]".into(), "[1]".into())
+    );
 }
 
 #[test]

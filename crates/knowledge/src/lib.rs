@@ -7,6 +7,8 @@
 mod answer;
 #[cfg(test)]
 mod ask_tests;
+#[cfg(test)]
+mod attack_tests;
 mod awake;
 mod browse;
 #[cfg(test)]
@@ -24,6 +26,7 @@ mod grade;
 mod grade_tests;
 #[cfg(test)]
 mod household_tests;
+mod kin;
 pub mod kinds;
 mod local;
 mod meaning;

@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use kataglyphis_text::{CancelToken, FinishReason, GenerationResult, TextError};
 
 use crate::local::LocalModel;
-use crate::prompt::{fit, Language, Prompt, WORD_JOINER};
+use crate::prompt::{ask_for_words, fit, has_words, Language, Prompt, WORD_JOINER};
 use crate::query::Found;
 use crate::tell::Voice;
 use crate::{Knowledge, KnowledgeError};
@@ -15,6 +15,8 @@ use crate::{Knowledge, KnowledgeError};
 pub const ANSWER_TIME: Duration = Duration::from_secs(45);
 /// What a model gets however late it was loaded.
 const LEAST_TIME: Duration = Duration::from_secs(5);
+/// A model that ran out of time may end this much before it.
+const EARLY: Duration = Duration::from_millis(100);
 
 /// The last question and its answer.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -223,24 +225,30 @@ impl AnswerFilter {
 struct Speech<'a> {
     filter: AnswerFilter,
     text: String,
+    /// So much of `text` was passed on; a number of a source waits for the first word.
+    passed: usize,
     on_piece: &'a mut dyn FnMut(&str),
 }
 
 impl Speech<'_> {
     fn say(&mut self, piece: &str) {
-        let piece = self.filter.push(piece);
-        self.pass_on(&piece);
+        self.text += &self.filter.push(piece);
+        if self.passed > 0 || has_words(&self.text) {
+            self.pass_on();
+        }
     }
 
     fn end(&mut self) {
-        let rest = self.filter.end();
-        self.pass_on(&rest);
+        self.text += &self.filter.end();
+        if has_words(&self.text) {
+            self.pass_on();
+        }
     }
 
-    fn pass_on(&mut self, piece: &str) {
-        if !piece.is_empty() {
-            (self.on_piece)(piece);
-            self.text.push_str(piece);
+    fn pass_on(&mut self) {
+        if self.passed < self.text.len() {
+            (self.on_piece)(&self.text[self.passed..]);
+            self.passed = self.text.len();
         }
     }
 
@@ -309,24 +317,28 @@ impl Knowledge {
         if !model.check_until(cancel, until)? {
             return Ok(Answered::without_model(FinishReason::Cancelled));
         }
-        let mut allowed = None;
+        let (mut allowed, mut without_words) = (None, None::<String>);
         loop {
             let Prompt {
-                messages,
+                mut messages,
                 shown,
                 source_tokens,
                 sources,
             } = fit(ask, found, allowed)?;
+            if let Some(said) = &without_words {
+                messages.extend(ask_for_words(said, ask, found));
+            }
             let mut speech = Speech {
                 filter: AnswerFilter::new(shown),
                 text: String::new(),
+                passed: 0,
                 on_piece,
             };
             let mut say = |piece: &str| speech.say(piece);
             let tokens = ask.max_new_tokens;
             let result = model.generate(&messages, tokens, Some(until), cancel, &mut say);
             speech.end();
-            let is_late = Instant::now() >= until;
+            let is_late = Instant::now() + EARLY >= until;
             if speech.was_too_long(&result) && allowed.is_none() && !is_late {
                 allowed = Some(source_tokens / 2);
                 continue;
@@ -339,6 +351,12 @@ impl Knowledge {
                 };
                 return Err(failed.into());
             }
+            let is_done = result.finish_reason == FinishReason::Stop && !is_late;
+            if is_done && without_words.is_none() && !has_words(&speech.text) {
+                without_words = Some(speech.text);
+                continue;
+            }
+            speech.pass_on();
             if result.finish_reason != FinishReason::Cancelled {
                 if let Some(note) = found.unread_note(Voice::of(ask, found)) {
                     speech.say(&format!("\n{note}"));

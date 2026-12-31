@@ -2,20 +2,21 @@
 
 use std::ops::Range;
 
+use crate::kin;
 use unicode_normalization::char::{decompose_canonical, is_combining_mark};
 
 /// Shorter words match only themselves: "Rad" is not to find "Radio".
 const PREFIX_CHARS: usize = 4;
 /// What an ending may leave over, so that "Kosten" does not turn into "Kost".
 const STEM_CHARS: usize = 5;
-const ENDINGS: [&str; 8] = ["ern", "en", "er", "es", "em", "e", "n", "s"];
+pub(crate) const ENDINGS: [&str; 8] = ["ern", "en", "er", "es", "em", "e", "n", "s"];
 
 /// Words that say nothing about a document, without umlauts as [`fold`] writes them.
 const FILLER_DE: &str = "aber alle allem allen aller alles als also am an auch auf aus bei beim bin bis bist bitte da \
     damit dann das dass dein deine dem den denn der des dich die dies diese diesem diesen dieser dieses dir doch dort \
     du durch ein eine einem einen einer eines er es etwas euch euer fur gab gebe geben gib gibt habe haben hat hatte \
     hatten hier ich ihm ihn ihnen ihr ihre ihrem ihren ihrer im in ins ist ja jede jedem jeden jeder jedes kann kannst \
-    kein keine konnen konnte konntest mal man mein meine meinem meinen meiner meines mich mir mit muss mussen nach \
+    kein keine konnen konnte konntest laut mal man mein meine meinem meinen meiner meines mich mir mit muss mussen nach \
     nicht noch nun nur ob oder ohne sag sage sagen schon sehr sein seine seinem seinen seiner sich sie sind so soll \
     sollen sollte steht stehen such suche suchen finde finden findest um und uns unser unsere unserem unseren unserer \
     unter vom von vor war waren warum was welche welchem welchen welcher welches wem wen wenn wer werde werden wessen \
@@ -75,6 +76,8 @@ pub struct Term {
     pub spellings: Vec<Vec<String>>,
     /// Longer words count too: "Vertrag" finds "Vertragsende".
     pub prefix: bool,
+    /// Names of the same thing in other words or languages.
+    pub kin: Vec<Vec<String>>,
 }
 
 impl Term {
@@ -89,23 +92,32 @@ impl Term {
         Self {
             spellings: unique,
             prefix,
+            kin: Vec::new(),
         }
+    }
+
+    /// Every way to say it, its own words first.
+    pub(crate) fn names(&self) -> impl Iterator<Item = &Vec<String>> {
+        self.spellings.iter().chain(&self.kin)
+    }
+
+    /// Every run of words that counts, and whether its last word may go on.
+    fn runs(&self) -> impl Iterator<Item = (&Vec<String>, bool)> {
+        let own = self.spellings.iter().map(|words| (words, self.prefix));
+        own.chain(self.kin.iter().map(|words| (words, is_long(words))))
     }
 
     /// The term in FTS5's language. Only letters and digits get here, so a question cannot speak that language itself.
     pub fn query(&self) -> String {
-        let star = if self.prefix { "*" } else { "" };
-        let spellings: Vec<String> = self
-            .spellings
-            .iter()
-            .map(|words| format!("\"{}\"{star}", words.join(" ")))
-            .collect();
-        spellings.join(" OR ")
+        let star = |goes_on: bool| if goes_on { "*" } else { "" };
+        let runs = self.runs();
+        let runs = runs.map(|(words, goes_on)| format!("\"{}\"{}", words.join(" "), star(goes_on)));
+        runs.collect::<Vec<_>>().join(" OR ")
     }
 
     /// Whether the term stands at the start of `words`.
     pub fn matches(&self, words: &[(Range<usize>, String)]) -> bool {
-        self.spellings.iter().any(|spelling| {
+        self.runs().any(|(spelling, goes_on)| {
             let last = spelling.len() - 1;
             words.len() > last
                 && spelling
@@ -113,8 +125,7 @@ impl Term {
                     .zip(words)
                     .enumerate()
                     .all(|(i, (term, (_, word)))| {
-                        word == term
-                            || (self.prefix && i == last && word.starts_with(term.as_str()))
+                        word == term || (goes_on && i == last && word.starts_with(term.as_str()))
                     })
         })
     }
@@ -125,6 +136,12 @@ impl Term {
             .map(|word| word.chars().count())
             .sum()
     }
+}
+
+/// A short word of another language begins too many of this one: "bill" and "billig".
+fn is_long(words: &[String]) -> bool {
+    const KIN_CHARS: usize = 5;
+    words.last().is_some_and(|last| last.len() >= KIN_CHARS)
 }
 
 /// Whether a question names too little to stand alone, as "Und wann endet er?" does.
@@ -186,6 +203,11 @@ pub(crate) fn content_words(
             at += 3;
             continue;
         }
+        if let Some((term, count)) = named_in_words(&chunks[at..]) {
+            add(term, chunks[at..at + count].join(" "));
+            at += count;
+            continue;
+        }
         let chunk = chunks[at];
         at += 1;
         if let Some(number) = numeric_date(chunk).or_else(|| amount(chunk)) {
@@ -204,10 +226,25 @@ pub(crate) fn content_words(
             if let Some(other) = written_out.filter(|other| *other != word) {
                 term.spellings.push(vec![other]);
             }
+            term.kin = kin::of(&[&word]).map_or_else(Vec::new, |(_, kin)| kin);
             add(term, written.into());
         }
     }
     terms
+}
+
+/// "Class trip" as one term, with the number of its words.
+fn named_in_words(chunks: &[&str]) -> Option<(Term, usize)> {
+    let words: Vec<String> = chunks
+        .iter()
+        .take(kin::MOST_WORDS)
+        .map(|chunk| fold(chunk))
+        .collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let (count, kin) = kin::of(&words).filter(|(count, _)| *count > 1)?;
+    let mut term = Term::new(false, [words[..count].join(" ")]);
+    term.kin = kin;
+    Some((term, count))
 }
 
 /// "Verträge" as "vertraege", for documents from machines without umlauts.

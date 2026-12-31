@@ -85,6 +85,8 @@ pub(crate) struct Aim {
     pub(crate) kind: Option<Kind>,
     /// The words that were looked for in the texts.
     pub(crate) by_text: Vec<String>,
+    /// The files the counted ones are of when only the names count; 0 where no text was asked.
+    pub(crate) among: usize,
     /// Files that may belong to them and were not read.
     pub(crate) unknown: usize,
 }
@@ -150,10 +152,15 @@ impl Knowledge {
             turn.earlier[skipped..].iter().chain([&turn.question])
         });
         let questions = before.chain([&ask.question]).map(String::as_str);
-        let plan = Plan::of(questions, Day::of_time(today()), &mut |term| {
+        let today = Day::of_time(today());
+        let mut plan = Plan::of(questions, today, &mut |term| {
             Ok(!names.named(term)?.is_empty())
         })?;
-        let set = names.set(&plan)?;
+        let mut set = names.set(&mut plan)?;
+        if names.is_new_subject(&plan, &set)? {
+            plan = Plan::of([ask.question.as_str()], today, &mut |_| Ok(false))?;
+            set = names.set(&mut plan)?;
+        }
         let mut walk = Walk {
             db: &db,
             names,
@@ -330,7 +337,7 @@ impl Walk<'_> {
         if hits.is_empty() {
             return Ok(false);
         }
-        if self.set.folder.is_none() && !is_enough {
+        if !self.set.is_folder_called && !is_enough {
             hits.extend(self.found_before());
         }
         self.show(hits, PLACES.len(), StepKind::Search, 0)
@@ -462,6 +469,7 @@ impl Walk<'_> {
             month: self.plan.month,
             kind: self.plan.kind,
             by_text: self.set.by_text.clone(),
+            among: self.set.among,
             unknown: self.set.unread,
             ..std::mem::take(&mut self.found.aim)
         };

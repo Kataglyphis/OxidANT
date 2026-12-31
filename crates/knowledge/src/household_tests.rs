@@ -14,6 +14,9 @@ use crate::{Ended, NewSource, Question, QuestionKind, State};
 mod files;
 
 const QUESTIONS: &str = include_str!("../../knowledge_cli/examples/household/questions.jsonl");
+/// Written by somebody who had not seen the rules that pick the steps.
+const MORE_QUESTIONS: &str =
+    include_str!("../../knowledge_cli/examples/household/more-questions.jsonl");
 
 /// Name and text of every file, those that come late included; the model sees the name too.
 fn texts() -> BTreeMap<String, String> {
@@ -149,5 +152,9 @@ fn the_right_files_are_read_and_the_unread_ones_are_not() {
         for file in &question.unread {
             assert_eq!(state(file), (true, false), "{file}");
         }
+    }
+    for question in Question::read_all(MORE_QUESTIONS).unwrap() {
+        let mut files = question.files.iter().chain(&question.and_files);
+        assert!(files.all(|file| state(file).0), "{}", question.question);
     }
 }

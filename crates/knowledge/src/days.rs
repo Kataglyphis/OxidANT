@@ -2,7 +2,7 @@
 
 use crate::cues;
 use crate::prompt;
-use crate::words::{numeric_day, written_day};
+use crate::words::{fold, numeric_day, written_day};
 
 /// A letter names its day in its head; further down stand the days it writes about.
 const HEAD_CHARS: usize = 900;
@@ -98,7 +98,7 @@ pub(crate) fn in_name(name: &str) -> Option<Day> {
     None
 }
 
-/// The first whole date in the head of a text.
+/// The first whole date in the head of a text that is not somebody's birthday: a doctor names that before anything else.
 pub(crate) fn in_text(text: &str) -> Option<Day> {
     let end = text.char_indices().nth(HEAD_CHARS);
     let head = &text[..end.map_or(text.len(), |(at, _)| at)];
@@ -107,11 +107,22 @@ pub(crate) fn in_text(text: &str) -> Option<Day> {
         .map(|chunk| chunk.trim_matches(|c: char| !c.is_alphanumeric()))
         .filter(|chunk| !chunk.is_empty())
         .collect();
-    let day = (0..chunks.len()).find_map(|at| {
-        // A mail writes the hour behind its day: "2026-02-17T09:30:00Z".
-        let chunk = chunks[at].split('T').next().unwrap_or_default();
-        numeric_day(chunk).or_else(|| written_day(&chunks[at..], cues::month_in_a_date))
-    });
+    let is_birthday = |at: usize| {
+        const BORN: &str = "geboren geb geburtsdatum geburtstag born birth dob ne nee naissance";
+        let before = chunks[at.saturating_sub(2)..at]
+            .iter()
+            .map(|chunk| fold(chunk));
+        before
+            .into_iter()
+            .any(|word| BORN.split(' ').any(|born| born == word))
+    };
+    let day = (0..chunks.len())
+        .filter(|at| !is_birthday(*at))
+        .find_map(|at| {
+            // A mail writes the hour behind its day: "2026-02-17T09:30:00Z".
+            let chunk = chunks[at].split('T').next().unwrap_or_default();
+            numeric_day(chunk).or_else(|| written_day(&chunks[at..], cues::month_in_a_date))
+        });
     day.map(Day::whole)
 }
 
@@ -150,6 +161,12 @@ mod tests {
             ("Subject: x\nDate: 2026-02-17T09:30:00Z\n", [2026, 2, 17]),
             ("Paris, le 3 août 2024", [2024, 8, 3]),
             ("Issued 5 Mar 2025", [2025, 3, 5]),
+            ("Lotte, geb. am 9.5.2015\nBefund vom 3.8.2024", [2024, 8, 3]),
+            (
+                "Emil, geboren: 9. Mai 2015\nBefund vom 3.8.2024",
+                [2024, 8, 3],
+            ),
+            ("Date of birth: 1988-05-09\nVisit: 2024-08-03", [2024, 8, 3]),
         ] {
             assert_eq!(in_text(text).map(Day::last), Some(wanted), "{text}");
         }

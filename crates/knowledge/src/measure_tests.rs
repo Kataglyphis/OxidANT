@@ -602,7 +602,7 @@ fn a_follow_up_is_asked_with_the_question_before_it() {
 fn a_measurement_by_meaning_never_falls_back_to_the_words() {
     let model = Model::start();
     let files = [("Auto.txt", "Die Kfz-Haftpflicht kostet 412 Euro im Jahr.")];
-    let questions = [question("Versicherung fürs Auto?", &["Auto.txt"])];
+    let questions = [question("Versicherung bei Blechschaden?", &["Auto.txt"])];
     let lab = lab(&files);
     let words = measure(&lab, &questions, "names=off").unwrap();
     assert_eq!((words.meaning, words.outcomes[0].place), (None, None));

@@ -50,6 +50,26 @@ impl Voice {
         }
     }
 
+    /// "2 of 5 files fit": the texts chose, and a reader sees out of how many.
+    fn files_of(self, count: usize, among: usize) -> String {
+        let one = count == 1;
+        match self {
+            Self::German => format!(
+                "{count} von {among} Dateien {}",
+                if one { "passt dazu" } else { "passen dazu" }
+            ),
+            Self::English => format!(
+                "{count} of {among} files {}",
+                if one { "fits" } else { "fit" }
+            ),
+            Self::French => format!(
+                "{count} {} sur {among} {}",
+                if one { "fichier" } else { "fichiers" },
+                if one { "correspond" } else { "correspondent" }
+            ),
+        }
+    }
+
     fn why(self, state: State) -> &'static str {
         self.pick(match state {
             State::Scan => [
@@ -143,7 +163,10 @@ impl Found {
     /// The number of files, or their names, as the index has them.
     fn told(&self, voice: Voice) -> String {
         let total = self.counted.unwrap_or_default() as usize;
-        let mut text = format!("{total} {}", voice.files(total));
+        let mut text = match self.aim.among {
+            among if among > total => voice.files_of(total, among),
+            _ => format!("{total} {}", voice.files(total)),
+        };
         let limits = self.limits(voice);
         if !limits.is_empty() {
             let _ = write!(text, " ({limits})");

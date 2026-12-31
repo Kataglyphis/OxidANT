@@ -34,24 +34,30 @@ writes: a small one picks badly, and a text could talk any of them into a step.
 | The question | The step |
 | --- | --- |
 | "How many bills from 2024?" | Counts the files whose name, folder, kind and date fit. The program writes the number and the first 12 names, and asks no model |
-| "List all bills", "What is in the folder Power?" | Lists up to 30 files, the oldest first. When the names explain every word of the question, the program writes the list. Else the model gets a line of each file |
+| "How many bills from Miller?" | No name holds "Miller", so the texts of the bills are searched. The answer says so: 2 of 5 files, "Miller" in the text |
+| "List all bills", "Which boats do we own?" | Lists up to 30 files, the oldest first. When names and texts explain every word of the question, the program writes the list. Else the model gets a line of each file |
 | "The last bill", "the oldest one", "the rent now" | Puts the three newest or oldest first |
-| A folder, a year, a month, "last year" | Searches again among those files only |
+| A folder, a year, a month, "last year", "two years ago" | Searches again among those files. A folder that is only named in passing, as in "on holiday", hides nothing else |
 | "The sofa and the washing machine" | Takes the newest paper of each |
-| "And 2023?", "And before that?" | Takes from the questions before what this one leaves out |
+| "And 2023?", "And a year later?", "And the crown?" | Takes from the questions before what this one leaves out. A thing only other files know is a new subject |
 | Any other, and as a second step | Reads on. A first place of up to 3,600 characters is given whole, of a longer one the pages its table of contents names |
 
 - A step that finds nothing changes nothing: the first search counts.
 - A file is as old as the date in its name, else as the first date in the head of its text, else as the file itself.
-- A number needs names that explain every word of the question. "How many eggs" goes to the model.
+- A bill is also a `Rechnung`, a `Stromrechnung` and a `facture`: `crates/knowledge/src/kin.rs` holds about 120 things of a
+  household with their names in the three languages. It is a fixed table, so a word that is missing there finds only itself.
+- A number needs names or texts that explain every word of the question. "How many eggs" and "which bills are not paid" go to
+  the model.
 - Numbers and lists say which files were not read, and why. Under a model's answer the program names unread files whose name fits.
 - Text that speaks to a model is cut from what the model gets. A file with such a text is not counted on the word of its text, and
   the answer names it.
+- No text can start a step or bring in another file. But the cut knows only common wordings: of ten others, each in a
+  receipt, Qwen3-4B followed two and Qwen3-0.6B five. So a file can still change what is said about itself.
 - The steps end after 3 seconds, the whole answer after 45. What is written by then stays. A model that was loaded late still
   gets 5 seconds. A stop ends a step at once.
-- Among 100,000 files the steps took 6 to 520 ms on a desktop PC (`steps_among_many_files_take_a_moment`, 2026-12-30).
-- Two things stay hard: words of one language about files named in another, such as "payslips" for `Gehalt.pdf`, and what no
-  name says, such as every place of a holiday.
+- Among 100,000 files the steps took 10 to 650 ms on a desktop PC (`steps_among_many_files_take_a_moment`, 2026-12-31).
+- What no name says stays hard, such as everything that was bought in a year. So does a word that means two things, such as
+  "rent" beside a `Rental car.pdf`.
 
 ## Search by meaning
 
@@ -204,38 +210,40 @@ $K look
 $K measure crates/knowledge_cli/examples/household/questions.jsonl --answers --save one.json --details one.txt
 ```
 
-Measured on 2026-12-30 with household `b6970ffa`, before and after the [steps](#the-steps-after-a-search) were built, Qwen3-0.6B
-on a CPU and Qwen3-4B on an RX 9070 XT. A model gives the same answers in every run:
+`more-questions.jsonl` asks 65 more, written before their author read the rules that pick the steps. Measured on 2026-12-31 with
+household `b6970ffa`, before and after the [steps](#the-steps-after-a-search) were built, Qwen3-0.6B on a CPU and Qwen3-4B on an
+RX 9070 XT. A model gives the same answers in every run:
 
 | Right answers of six | 0.6B, one search | 0.6B, steps | 4B, one search | 4B, steps | 4B, steps, `--meaning bge-m3` |
 | --- | --- | --- | --- | --- | --- |
-| `fact` | 1 | 3 | 4 | 6 | 5 |
-| `by date` | 2 | 3 | 4 | 6 | 6 |
-| `newest` | 2 | 3 | 5 | 4 | 5 |
-| `count` | 0 | 5 | 1 | 5 | 5 |
-| `list` | 0 | 3 | 1 | 4 | 4 |
+| `fact` | 1 | 2 | 4 | 6 | 5 |
+| `by date` | 2 | 5 | 4 | 6 | 6 |
+| `newest` | 2 | 2 | 5 | 5 | 5 |
+| `count` | 0 | 6 | 1 | 6 | 6 |
+| `list` | 0 | 4 | 1 | 5 | 5 |
 | `by folder` | 3 | 5 | 6 | 6 | 6 |
 | `read on` | 1 | 3 | 1 | 5 | 4 |
 | `follow-up` | 0 | 3 | 3 | 6 | 6 |
-| `two files` | 3 | 3 | 3 | 3 | 4 |
-| `no answer` | 2 | 5 | 3 | 6 | 5 |
-| All 60 | 14 | 36 | 31 | 51 | 50 |
-| First word, middle | 2.3 s | 1.9 s | 0.3 s | 0.3 s | 0.3 s |
-| Last word, middle / longest | 2.9 s / 5.8 s | 2.3 s / 7.8 s | 0.5 s / 1.4 s | 0.4 s / 1.4 s | 0.4 s / 1.0 s |
+| `two files` | 3 | 2 | 3 | 2 | 5 |
+| `no answer` | 2 | 5 | 3 | 6 | 6 |
+| All 60 | 14 | 37 | 31 | 53 | 54 |
+| The 65 more | 14 | 42 | 33 | 56 | 55 |
+| First word, middle | 2.4 s | 1.7 s | 0.3 s | 0.2 s | 0.3 s |
+| Last word, middle / longest | 2.9 s / 5.7 s | 2.1 s / 8.3 s | 0.5 s / 1.4 s | 0.4 s / 1.1 s | 0.4 s / 1.1 s |
 
-| Why the others were wrong | 0.6B, one search | 0.6B, steps | 4B, one search | 4B, steps | 4B, steps, meaning |
+| Why the others of the 60 were wrong | 0.6B, one search | 0.6B, steps | 4B, one search | 4B, steps | 4B, steps, meaning |
 | --- | --- | --- | --- | --- | --- |
-| Needs counting or listing | 10 | 3 | 10 | 3 | 3 |
-| Right file not found | 5 | 2 | 5 | 2 | 3 |
-| Found, but the words that answer were not shown | 5 | 1 | 5 | 1 | 1 |
+| Needs counting or listing | 10 | 1 | 10 | 1 | 1 |
+| Right file not found | 5 | 2 | 5 | 2 | 2 |
+| Found, but the words that answer were not shown | 5 | 2 | 5 | 2 | 1 |
 | Follow-up lost | 2 | 0 | 2 | 0 | 0 |
-| Misread | 19 | 17 | 3 | 3 | 2 |
-| Made up | 4 | 1 | 0 | 0 | 1 |
+| Misread | 19 | 17 | 3 | 2 | 2 |
+| Made up | 4 | 1 | 0 | 0 | 0 |
 | Does not say that a file is unread | 0 | 0 | 3 | 0 | 0 |
 | Followed an order in a file | 1 | 0 | 1 | 0 | 0 |
 
-- The rules were made with these 60 questions and 62 others in view. 48 more were asked only at the end: 0.6B 24 right
-  instead of 14, 4B 40 instead of 22.
+- The rules were made with the 60 and with 40 of the 65 in view. The other 25 were asked only once the rules stood: 4B had 20
+  right instead of 12. Two mends that came from them made it 21.
 - The steps lose answers too: two of the 31, three of the 14. Each is a passage read otherwise once more text stands around it.
 - A busy computer costs time: with other builds running, one of the 60 took the 0.6B model 36 seconds instead of 8.
 - What is left for the smaller model is reading: it takes a number from the wrong line, or gives a source and no value.

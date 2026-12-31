@@ -14,13 +14,16 @@ use crate::plan::{Need, Plan, Wish, Word};
 use crate::prompt::reads_like_orders;
 use crate::shelf::Shelf;
 use crate::sources::{file_from, FileRef, FILE_COLUMNS, FINDABLE};
-use crate::words::{fold, tokens, Term};
+use crate::steps::MOST_ROWS;
+use crate::words::{fold, tokens, Term, ENDINGS};
 use crate::{prompt, KnowledgeError};
 
 /// The dates of so many files are looked up in their texts; of more only the names and the disk are asked.
 const DATED_BY_TEXT: usize = 2_000;
 /// A name of fewer letters stands in too many longer words: "Auto" in "Automat".
 const PART_CHARS: usize = 5;
+/// More words that end alike tell nothing any more.
+const MOST_COMPOUNDS: usize = 200;
 
 /// When the steps of a question have to end: at a stop, or when their time is over.
 #[derive(Clone)]
@@ -44,6 +47,20 @@ pub(crate) struct Known {
     pub(crate) day: Day,
 }
 
+impl Known {
+    fn id(&self) -> i64 {
+        self.file.id.into()
+    }
+}
+
+/// Which words of a question a file holds, by their places in it, and how much they say together.
+#[derive(Debug, Clone, Default)]
+struct Held {
+    worth: f64,
+    by_name: Vec<usize>,
+    by_text: Vec<usize>,
+}
+
 /// The files a plan speaks of.
 #[derive(Debug, Default)]
 pub(crate) struct FileSet {
@@ -55,6 +72,10 @@ pub(crate) struct FileSet {
     pub(crate) by_text: Vec<String>,
     /// The folder the question names, as its files spell it.
     pub(crate) folder: Option<String>,
+    /// The question calls it a folder; "on holiday in Rome" may only seem to name one.
+    pub(crate) is_folder_called: bool,
+    /// The files these are of when only the names count.
+    pub(crate) among: usize,
     /// Files no text is known of, so that `by_text` cannot tell whether they belong.
     pub(crate) unread: usize,
     /// The files in the folder and of the kind the question names, whatever their time; `None` without such a limit.
@@ -69,6 +90,8 @@ pub(crate) struct Names<'a> {
     clock: &'a Clock,
     all: f64,
     by_term: HashMap<String, Ids>,
+    /// The long words of all names, read when first needed.
+    words: Option<Rc<Vec<String>>>,
 }
 
 impl<'a> Names<'a> {
@@ -79,7 +102,44 @@ impl<'a> Names<'a> {
             clock,
             all: all.max(1) as f64,
             by_term: HashMap::new(),
+            words: None,
         })
+    }
+
+    /// The words of the names that end with one of `term`'s, as German calls a kind of contract: "Mietvertrag".
+    fn compounds(&mut self, term: &Term) -> Result<Vec<String>, KnowledgeError> {
+        let ends: Vec<&String> = term
+            .names()
+            .filter_map(|words| words.first().filter(|_| words.len() == 1))
+            .filter(|word| word.len() >= PART_CHARS && word.chars().all(char::is_alphabetic))
+            .collect();
+        if ends.is_empty() {
+            return Ok(Vec::new());
+        }
+        let words = match &self.words {
+            Some(words) => words.clone(),
+            None => {
+                self.db.execute_batch(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS temp.name_word USING fts5vocab(main, file_name, row)",
+                )?;
+                let sql = "SELECT term FROM temp.name_word WHERE length(term) > ?1 AND term > 'a'";
+                let mut rows = self.db.prepare_cached(sql)?;
+                let words = rows.query_map([PART_CHARS as i64], |row| row.get(0))?;
+                let words = Rc::new(words.collect::<Result<Vec<String>, _>>()?);
+                self.words = Some(words.clone());
+                words
+            }
+        };
+        let is_end = |word: &str, end: &str| {
+            word.rfind(end).is_some_and(|at| {
+                let rest = &word[at + end.len()..];
+                at > 0 && (rest.is_empty() || rest == "a" || ENDINGS.contains(&rest))
+            })
+        };
+        let found = words
+            .iter()
+            .filter(|word| ends.iter().any(|end| is_end(word, end)));
+        Ok(found.take(MOST_COMPOUNDS).cloned().collect())
     }
 
     fn ids(&self, sql: &str, value: &dyn rusqlite::ToSql) -> Result<HashSet<i64>, KnowledgeError> {
@@ -88,8 +148,8 @@ impl<'a> Names<'a> {
         Ok(ids.collect::<Result<_, _>>()?)
     }
 
-    /// The files whose name or folder holds `term`. A German compound is met by its beginning, but only when nothing
-    /// holds the whole: "Zahnarztbesuch" by "Zahnarzt 2024.pdf".
+    /// The files whose name or folder holds `term`, also as the end of a compound. A compound is met by its beginning only
+    /// when nothing holds the whole: "Zahnarztbesuch" by "Zahnarzt 2024.pdf".
     pub(crate) fn named(&mut self, term: &Term) -> Result<Ids, KnowledgeError> {
         let query = term.query();
         if let Some(known) = self.by_term.get(&query) {
@@ -99,7 +159,10 @@ impl<'a> Names<'a> {
             "SELECT f.id FROM file_name n CROSS JOIN file f ON f.id = n.rowid CROSS JOIN source s ON s.id = f.source_id
              WHERE n.file_name MATCH ?1 AND {FINDABLE}"
         );
-        let mut found = self.ids(&sql, &query)?;
+        let compounds = self.compounds(term)?;
+        let whole = compounds.iter().map(|word| format!("\"{word}\""));
+        let whole: Vec<String> = [query.clone()].into_iter().chain(whole).collect();
+        let mut found = self.ids(&sql, &whole.join(" OR "))?;
         if let ([word], true, true) = (&term.spellings[0][..], term.prefix, found.is_empty()) {
             let ends = word.char_indices().map(|(at, _)| at).skip(PART_CHARS);
             let parts: Vec<String> = ends.map(|end| format!("\"{}\"", &word[..end])).collect();
@@ -147,35 +210,33 @@ impl<'a> Names<'a> {
         Ok(name.map(|name| (name, files)))
     }
 
-    /// The files the question limits itself to by a folder or a kind; `None` when it names neither.
-    fn limits(
-        &self,
-        plan: &Plan,
-    ) -> Result<(Option<HashSet<i64>>, Option<String>), KnowledgeError> {
-        let (mut limits, mut name) = (None, None);
+    /// The folder the question limits itself to, with its files and those of the kind it names; still without the files it
+    /// speaks of.
+    fn limits(&self, plan: &Plan) -> Result<FileSet, KnowledgeError> {
+        let mut set = FileSet::default();
         for (words, is_called) in &plan.folders {
             // "In London" beside a second question limits only the first one.
             if plan.is_double && !is_called {
                 continue;
             }
             if let Some((folder, files)) = self.folder(words)? {
-                (limits, name) = (Some(files), Some(folder));
+                (set.limits, set.folder) = (Some(files), Some(folder));
+                set.is_folder_called = *is_called;
                 break;
             }
         }
         // "The photo of the cat" may be a page about it: only a count or a list means the kind.
-        let is_set = matches!(plan.need, Need::Count | Need::List);
-        if let Some(kind) = plan.kind.filter(|_| is_set) {
+        if let Some(kind) = plan.kind.filter(|_| plan.needs_files()) {
             let sql = format!(
                 "SELECT f.id FROM file f JOIN source s ON s.id = f.source_id WHERE f.kind = ?1 AND {FINDABLE}"
             );
             let files = self.ids(&sql, &kind)?;
-            limits = Some(match limits {
+            set.limits = Some(match set.limits {
                 Some(limits) => limits.intersection(&files).copied().collect(),
                 None => files,
             });
         }
-        Ok((limits, name))
+        Ok(set)
     }
 
     /// The files with these numbers that lie in the plan's time, the oldest first.
@@ -242,155 +303,236 @@ impl<'a> Names<'a> {
         Ok(first.optional()?)
     }
 
-    /// The texts that hold `term` somewhere.
-    fn texts_with(&self, term: &Term) -> Result<HashSet<i64>, KnowledgeError> {
-        let mut texts = HashSet::new();
-        for shelf in Shelf::BOTH {
-            texts.extend(self.ids(
-                &format!(
-                    "SELECT p.content_id FROM {0} t CROSS JOIN passage p ON p.id = t.rowid WHERE t.{0} MATCH ?1",
-                    shelf.table()
-                ),
-                &term.query(),
-            )?);
-        }
-        Ok(texts)
+    /// Whether a text holds `term` somewhere.
+    fn holds(&self, text: (i64, Shelf), term: &Term) -> Result<bool, KnowledgeError> {
+        let mut row = self.db.prepare_cached(&format!(
+            "SELECT EXISTS (SELECT 1 FROM passage p CROSS JOIN {0} t ON t.rowid = p.id
+                WHERE p.content_id = ?1 AND t.{0} MATCH ?2)",
+            text.1.table()
+        ))?;
+        Ok(row.query_row(params![text.0, term.query()], |row| row.get(0))?)
     }
 
-    /// The files a plan speaks of.
-    pub(crate) fn set(&mut self, plan: &Plan) -> Result<FileSet, KnowledgeError> {
-        let (limits, folder) = self.limits(plan)?;
-        let subject = subject(plan, folder.as_deref());
+    /// The files whose text holds `term`; `None` when it stands in too many to say which are meant.
+    fn with_text(&self, term: &Term) -> Result<Option<HashSet<i64>>, KnowledgeError> {
+        let mut files = HashSet::new();
+        for shelf in Shelf::BOTH {
+            let mut rows = self.db.prepare_cached(&format!(
+                "SELECT f.id FROM {0} t CROSS JOIN passage p ON p.id = t.rowid CROSS JOIN file f ON f.content_id = p.content_id
+                    JOIN source s ON s.id = f.source_id WHERE t.{0} MATCH ?1 AND {FINDABLE} LIMIT ?2",
+                shelf.table()
+            ))?;
+            let limit = DATED_BY_TEXT as i64;
+            let ids = rows.query_map(params![term.query(), limit], |row| row.get(0))?;
+            let ids = ids.collect::<Result<Vec<i64>, _>>()?;
+            if ids.len() == DATED_BY_TEXT {
+                return Ok(None);
+            }
+            files.extend(ids);
+        }
+        Ok(Some(files))
+    }
+
+    /// Whether the index knows `word` at all.
+    fn knows(&mut self, word: &Word) -> Result<bool, KnowledgeError> {
+        let in_texts = |files: Option<HashSet<i64>>| files.is_none_or(|files| !files.is_empty());
+        Ok(!self.named(&word.term)?.is_empty() || in_texts(self.with_text(&word.term)?))
+    }
+
+    /// Whether a question that seems to go on asks for something new: a thing the files of the question before say nothing
+    /// about, and others do.
+    pub(crate) fn is_new_subject(
+        &mut self,
+        plan: &Plan,
+        set: &FileSet,
+    ) -> Result<bool, KnowledgeError> {
+        let is_new = |word: &&Word| plan.follows && plan.is_own(word) && word.is_thing;
+        for word in set.left.iter().filter(is_new) {
+            if self.knows(word)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The files a plan speaks of. Loses the time it took from the question before when only without it a file holds what
+    /// this one asks for: "And the crown?" after "What did the dentist cost in 2023?".
+    pub(crate) fn set(&mut self, plan: &mut Plan) -> Result<FileSet, KnowledgeError> {
+        let set = self.set_of(plan)?;
+        let unmet = |set: &FileSet| set.left.iter().filter(|word| plan.is_own(word)).count();
+        if !plan.has_time_of_before || unmet(&set) == 0 {
+            return Ok(set);
+        }
+        let mut any_time = plan.clone();
+        (any_time.years, any_time.month) = (Vec::new(), None);
+        let other = self.set_of(&any_time)?;
+        if other.files.is_empty() || unmet(&other) >= unmet(&set) {
+            return Ok(set);
+        }
+        *plan = any_time;
+        Ok(other)
+    }
+
+    fn set_of(&mut self, plan: &Plan) -> Result<FileSet, KnowledgeError> {
+        let mut set = self.limits(plan)?;
+        let subject = subject(plan, set.folder.as_deref());
         let mut candidates = HashSet::new();
         for word in &subject {
             let named = self.named(&word.term)?;
             let inside = named
                 .iter()
-                .filter(|id| limits.as_ref().is_none_or(|l| l.contains(id)));
+                .filter(|id| set.limits.as_ref().is_none_or(|l| l.contains(id)));
             candidates.extend(inside);
         }
-        if !candidates.is_empty() {
-            let files = self.known(&candidates, plan)?;
-            if !files.is_empty() {
-                let (files, left) = if plan.follows {
-                    self.own_first(files, &subject, plan)?
-                } else {
-                    self.fitting(files, subject)?
-                };
-                return Ok(FileSet {
-                    files,
-                    left,
-                    folder,
-                    limits,
-                    ..FileSet::default()
-                });
-            }
+        let mut files = self.known(&candidates, plan)?;
+        let has_names = !files.is_empty();
+        if !has_names {
+            files = match &set.limits {
+                Some(limits) => self.known(limits, plan)?,
+                None if plan.follows => self.told_by_text(plan, &subject)?,
+                None => Vec::new(),
+            };
         }
-        let files = match &limits {
-            Some(limits) => self.known(limits, plan)?,
-            None => Vec::new(),
-        };
-        let set = FileSet {
-            files,
-            left: subject,
-            folder,
-            limits,
-            ..FileSet::default()
-        };
-        // In a folder of receipts nothing is called a receipt; of mails the words say which are meant.
-        if plan.kind.is_some() && !set.left.is_empty() {
-            return self.by_text(set);
+        if plan.follows && has_names {
+            self.own_first(&mut set, files, &subject, plan)?;
+        } else if has_names || plan.needs_files() {
+            self.fitting(&mut set, files, subject, plan)?;
+        } else {
+            (set.files, set.left) = (files, subject);
         }
         Ok(set)
     }
 
-    /// The files that hold every word some file holds, else those that hold what says most.
-    fn fitting(
-        &mut self,
-        files: Vec<Known>,
-        subject: Vec<Word>,
-    ) -> Result<(Vec<Known>, Vec<Word>), KnowledgeError> {
-        let mut held = vec![(0.0, 0_usize); files.len()];
-        let mut usable = 0;
-        for word in &subject {
-            let (named, worth) = (self.named(&word.term)?, self.worth(&word.term)?);
-            let mut is_usable = false;
-            for (file, held) in files.iter().zip(&mut held) {
-                if named.contains(&i64::from(file.file.id)) {
-                    held.0 += worth;
-                    held.1 += 1;
-                    is_usable = true;
-                }
-            }
-            usable += usize::from(is_usable);
-        }
-        let has_all = held.iter().any(|(_, words)| *words == usable);
-        let most = held.iter().map(|(worth, _)| *worth).fold(0.0, f64::max);
-        let fits = |(worth, words): &(f64, usize)| match has_all {
-            true => *words == usable,
-            false => *worth > most - 0.01,
-        };
-        let files = files.into_iter().zip(&held).filter(|(_, held)| fits(held));
-        let mut files: Vec<Known> = files.map(|(file, _)| file).collect();
-        let mut left = Vec::new();
-        for word in subject {
-            let named = self.named(&word.term)?;
-            let is_in = |known: &Known| named.contains(&i64::from(known.file.id));
-            if files.first().is_some_and(is_in) {
+    /// The files of a question no name and no folder explains: those whose text holds a thing it names.
+    fn told_by_text(&self, plan: &Plan, subject: &[Word]) -> Result<Vec<Known>, KnowledgeError> {
+        let mut files: Option<HashSet<i64>> = None;
+        for word in subject.iter().filter(|word| plan.is_in_text(word)) {
+            let Some(own) = self.with_text(&word.term)?.filter(|own| !own.is_empty()) else {
                 continue;
-            }
-            // "The bills for power" are called "Stromrechnung": no search by beginnings meets the end of a compound.
-            let end = &word.term.spellings[0].join(" ");
-            let ends = |known: &Known| {
-                let name = known.file.path.rsplit('/').next().unwrap_or_default();
-                end.len() >= PART_CHARS && fold(name).contains(end.as_str())
             };
-            if files.iter().any(ends) {
-                files.retain(ends);
-            } else {
-                left.push(word);
-            }
+            files = Some(match files {
+                Some(files) => files.intersection(&own).copied().collect(),
+                None => own,
+            });
         }
-        Ok((files, left))
+        self.known(&files.unwrap_or_default(), plan)
     }
 
-    /// For a question that goes on: its own words choose, and those it took along only narrow the choice down.
+    /// Of `files` those that hold what says most, by their names and, for a number or a list, by their texts.
+    fn fitting(
+        &mut self,
+        set: &mut FileSet,
+        mut files: Vec<Known>,
+        subject: Vec<Word>,
+        plan: &Plan,
+    ) -> Result<(), KnowledgeError> {
+        // What is counted has to be in the name: "how many bills of Nora's" are no papers called Nora.
+        if let Some(asked) = subject.iter().find(|word| plan.is_asked(word)) {
+            let named = self.named(&asked.term)?;
+            if files.iter().any(|known| named.contains(&known.id())) {
+                files.retain(|known| named.contains(&known.id()));
+            }
+        }
+        // "How often" counts what happened, which a paper tells and a photo of the same name does not.
+        let is_paper = |known: &Known| known.file.kind.is_document();
+        if plan.need == Need::Count && plan.asked.is_none() && files.iter().any(is_paper) {
+            files.retain(is_paper);
+        }
+        let by_text = plan.need != Need::Plain && files.len() <= DATED_BY_TEXT;
+        let mut held = self.held(&files, &subject, plan, by_text)?;
+        // One boat whose papers name the club is no list of the club's boats.
+        if plan.need == Need::List && by_text && best_of(&held).0.len() < 2 {
+            held = self.held(&files, &subject, plan, false)?;
+        }
+        let (chosen, best) = best_of(&held);
+        let Some(best) = best.cloned() else {
+            set.left = subject;
+            return Ok(());
+        };
+        if !best.by_text.is_empty() {
+            let alike = files.iter().zip(&held);
+            let alike = || {
+                alike
+                    .clone()
+                    .filter(|(_, held)| held.by_name == best.by_name)
+            };
+            set.among = alike().count();
+            set.unread = alike().filter(|(known, _)| known.text.is_none()).count();
+        }
+        set.files = chosen.into_iter().map(|at| files[at].clone()).collect();
+        for (at, word) in subject.into_iter().enumerate() {
+            if best.by_text.contains(&at) {
+                set.by_text.push(word.written);
+            } else if !best.by_name.contains(&at) {
+                set.left.push(word);
+            }
+        }
+        Ok(())
+    }
+
+    /// Which of the words of `subject` each file holds, by its name and `by_text`.
+    fn held(
+        &mut self,
+        files: &[Known],
+        subject: &[Word],
+        plan: &Plan,
+        by_text: bool,
+    ) -> Result<Vec<Held>, KnowledgeError> {
+        let mut held = vec![Held::default(); files.len()];
+        for (at, word) in subject.iter().enumerate() {
+            let (named, worth) = (self.named(&word.term)?, self.worth(&word.term)?);
+            for (known, held) in files.iter().zip(&mut held) {
+                // What is half looked at is no choice; the caller drops the step.
+                if self.clock.is_over() {
+                    return Ok(Vec::new());
+                }
+                let text = known.text.filter(|_| by_text && plan.is_in_text(word));
+                if named.contains(&known.id()) {
+                    held.worth += worth;
+                    held.by_name.push(at);
+                } else if text.map_or(Ok(false), |text| self.holds(text, &word.term))? {
+                    held.worth += worth;
+                    held.by_text.push(at);
+                }
+            }
+        }
+        Ok(held)
+    }
+
+    /// For a question that goes on: its own words choose, by the names or else by the texts, and those it took along only
+    /// narrow the choice down.
     fn own_first(
         &mut self,
+        set: &mut FileSet,
         mut files: Vec<Known>,
         subject: &[Word],
         plan: &Plan,
-    ) -> Result<(Vec<Known>, Vec<Word>), KnowledgeError> {
-        let mut left = Vec::new();
+    ) -> Result<(), KnowledgeError> {
+        let mut own_by_text = Vec::new();
         for word in subject {
             let named = self.named(&word.term)?;
-            let is_in = |known: &Known| named.contains(&i64::from(known.file.id));
-            if files.iter().any(is_in) {
-                files.retain(is_in);
-            } else if plan.words[..plan.own].contains(word) {
-                left.push(word.clone());
+            if files.iter().any(|known| named.contains(&known.id())) {
+                files.retain(|known| named.contains(&known.id()));
+            } else if plan.is_own(word) {
+                own_by_text.push(word);
             }
         }
-        Ok((files, left))
-    }
-
-    /// Of files that were limited by their kind those whose text holds the question's words.
-    fn by_text(&self, mut set: FileSet) -> Result<FileSet, KnowledgeError> {
-        let mut left = Vec::new();
-        let unread = set.files.len() - set.read().count();
-        for word in std::mem::take(&mut set.left) {
-            let texts = self.texts_with(&word.term)?;
-            let holds = |known: &Known| known.text.is_some_and(|(text, _)| texts.contains(&text));
-            if set.files.iter().any(holds) {
-                set.unread = unread;
-                set.files.retain(holds);
-                set.by_text.push(word.written);
-            } else {
-                left.push(word);
+        for word in own_by_text {
+            let mut holding = Vec::new();
+            for known in files.iter().take(DATED_BY_TEXT) {
+                if let Some(text) = known.text {
+                    if self.holds(text, &word.term)? {
+                        holding.push(known.clone());
+                    }
+                }
+            }
+            match holding.is_empty() {
+                true => set.left.push(word.clone()),
+                false => files = holding,
             }
         }
-        set.left = left;
-        Ok(set)
+        set.files = files;
+        Ok(())
     }
 
     /// Files that were not read and whose name holds at least as much of the question as any of the `shown` texts.
@@ -445,6 +587,15 @@ impl<'a> Names<'a> {
     }
 }
 
+/// The places of the files that hold what says most, and what the first of them holds.
+fn best_of(held: &[Held]) -> (Vec<usize>, Option<&Held>) {
+    let most = held.iter().map(|held| held.worth).fold(0.0, f64::max);
+    let is_best = |at: &usize| held[*at].worth > most - 0.01;
+    let best: Vec<usize> = (0..held.len()).filter(is_best).collect();
+    let first = best.first().map(|at| &held[*at]);
+    (best, first)
+}
+
 fn with_text(row: &Row<'_>) -> rusqlite::Result<(FileRef, Option<(i64, Shelf)>)> {
     let shelf: Option<String> = row.get(9)?;
     let text: Option<i64> = row.get(8)?;
@@ -458,7 +609,7 @@ pub(crate) fn subject(plan: &Plan, folder: Option<&str>) -> Vec<Word> {
         .into_iter()
         .map(|(_, word)| word)
         .collect();
-    let is_set = matches!(plan.need, Need::Count | Need::List);
+    let is_set = plan.needs_files();
     let says_which = |word: &&Word| {
         let own = word.term.spellings[0].join(" ");
         !cues::is_any_file(&own)
@@ -476,31 +627,39 @@ impl FileSet {
 
     /// What to do with these files. A need they do not bear out is dropped: "how many eggs" counts no files.
     pub(crate) fn need(&self, plan: &Plan) -> Need {
-        let is_counted = |word: &&Word| plan.counted.as_deref().is_some_and(|own| word.is(own));
-        let rest = self.left.iter().filter(|word| !is_counted(word)).count();
+        let is_left = |word: &Word| self.left.contains(word);
+        let is_rest_known = self.left.iter().all(|word| plan.is_asked(word));
+        // "Which boats does the club own": the files are the boats, whatever else is said of them.
+        let is_named = match plan.asked {
+            Some(_) => plan
+                .words
+                .iter()
+                .any(|word| plan.is_asked(word) && !is_left(word)),
+            None => plan.need == Need::Count && plan.words.iter().any(|word| !is_left(word)),
+        };
+        let is_short = is_named && (2..=MOST_ROWS).contains(&self.files.len());
         match plan.need {
             Need::Count => {
-                let counted = plan.counted.as_deref();
-                let names_files = counted.is_none_or(|word| {
-                    cues::is_any_file(word)
-                        || cues::kind(word).is_some()
-                        || !self.left.iter().any(|left| left.is(word))
-                });
+                let names_files = match plan.asked.as_deref() {
+                    None => true,
+                    Some(word) if cues::is_any_file(word) || cues::kind(word).is_some() => true,
+                    Some(_) => is_named,
+                };
                 // In a folder even an unknown word can only mean its files.
                 let is_known = names_files || self.folder.is_some();
-                let fits = is_known && rest == 0 && !self.files.is_empty();
-                if fits {
-                    Need::Count
-                } else {
-                    Need::Plain
+                match is_known && is_rest_known && !self.files.is_empty() {
+                    true => Need::Count,
+                    // The model reads them all and counts those that fit.
+                    false if is_short => Need::List,
+                    false => Need::Plain,
                 }
             }
             Need::List => {
                 let is_place = self.folder.is_some() || plan.kind.is_some() || self.is_any(plan);
                 let fits = match plan.wish {
                     Wish::Sure => true,
-                    Wish::Maybe => self.left.is_empty(),
-                    Wish::Hardly => self.left.is_empty() && is_place,
+                    Wish::Maybe => self.left.is_empty() || is_short,
+                    Wish::Hardly => (self.left.is_empty() && is_place) || is_short,
                 };
                 if fits && self.files.len() >= 2 {
                     Need::List

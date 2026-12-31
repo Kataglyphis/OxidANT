@@ -80,12 +80,16 @@ its open work is here.
 - [ ] **Your own files: a file that crashes its reader ends the app** (M, ★★). `knowledge read` starts its reader again; the app
       reads in its own process ([docs/knowledge.md](docs/knowledge.md#for-a-host)). Next: ship the program beside the app and let
       `src/knowledge_host` read through it. Done when a file that aborts the reader costs that file and no window.
-- [ ] **Your own files: a step for words no file name holds** (M, ★★). The steps after a search know files by their names
-      ([docs/knowledge.md](docs/knowledge.md#the-steps-after-a-search)). "How many payslips" finds no `Gehalt.pdf`, "where were we
-      on holiday" no `Ferienhaus.eml`, and a French question searches with its filler words. For OmniAccelerANT's TP-W6.13 this
-      work learned: rules that pick the step gave Qwen3-0.6B 36 of 60 right answers, choosing by itself 12, one search 14.
-      Next: let the model for meaning say which names are near a word. Done when the household's three such questions are
-      right, no other answer is lost, and no step takes over a second.
+- [ ] **Your own files: a step for words the table does not know** (M, ★★). The steps after a search know files by their names
+      and by a fixed table of about 120 things ([docs/knowledge.md](docs/knowledge.md#the-steps-after-a-search)). "What did we buy
+      in 2025" finds no receipt, and a French question searches with its filler words. For OmniAccelerANT's TP-W6.13 this work
+      learned: rules that pick the step gave Qwen3-0.6B 37 of 60 right answers, choosing by itself 12, one search 14. Asked for
+      other search words, Qwen3-4B named wrong ones. Next: let the model for meaning say which names are near a word. Done when
+      questions about things outside the table count and list right, no other answer is lost, and no step takes over a second.
+- [ ] **Your own files: a file that lies about itself** (M, ★★). An order in a wording the cut does not know can still change the
+      value a model gives for its own file: two of ten with Qwen3-4B, five with Qwen3-0.6B
+      ([docs/knowledge.md](docs/knowledge.md#the-steps-after-a-search)). More wordings cure only themselves. Next: show under the
+      answer the line its value stands in. Done when a reader sees for each of the ten where the value comes from.
 - [ ] **Your own files: time the steps on the family's computer** (S, ★★). The limit of 45 seconds is reckoned from 20 tokens a
       second on a Snapdragon's NPU, and measured on a desktop only. Next: `knowledge measure --answers` there. Done when none of
       the 60 answers takes over 60 seconds.
