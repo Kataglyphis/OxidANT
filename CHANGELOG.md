@@ -24,6 +24,11 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 - `kataglyphis_speech` writes nothing for a clip without speech. Whisper made up "you" or "1.5%" for a muted microphone.
 
+### Fixed (2026-12-30, the ORT mutation recipes)
+
+- `ort-license-mutations.yml` runs in the image. Thirteen recipes load ONNX Runtime, which a bare runner has not, so the run
+  after 3.0.0 was red. The sun mask's recipe gets 15 minutes instead of 5.
+
 ### Changed
 
 - Three checks run sooner, so a fault no longer waits for a release candidate. Every pull request runs the PowerShell suites
