@@ -129,6 +129,8 @@ impl Host {
                 finish_reason: Some(flat::finish(answered.finish)),
                 prompt_tokens: Some(count(answered.prompt_tokens as u64)),
                 completion_tokens: Some(count(answered.completion_tokens as u64)),
+                evidence: answered.evidence.into_iter().map(flat::evidence).collect(),
+                unsure: answered.unsure.map(flat::unsure),
                 ..flat::event(KnowledgeEventKind::Done)
             },
             Err(failure) => flat::failed(failure),

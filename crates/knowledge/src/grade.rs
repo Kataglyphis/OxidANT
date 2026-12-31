@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use crate::doubt::Why;
 use crate::words::{fold, month, tokens};
 use crate::{Question, QuestionKind};
 
@@ -54,6 +55,9 @@ impl fmt::Display for Miss {
 pub struct Graded {
     /// Empty for a right answer.
     pub miss: Option<Miss>,
+    /// Why the program doubts it, whether it is right or not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doubt: Option<Why>,
     /// Until the sources stood on the page, the first word, and the last one; the first is empty when no word came.
     pub sources_millis: u64,
     pub words_millis: Option<u64>,
@@ -103,7 +107,7 @@ static WRITTEN_MONTH: LazyLock<Regex> = LazyLock::new(|| pattern(r"\b(\p{L}{3,9}
 static NUMERIC_MONTH: LazyLock<Regex> =
     LazyLock::new(|| pattern(r"\b(?:(\d{1,2})[/.](\d{4})|(\d{4})-(\d{2}))\b"));
 static NUMBER: LazyLock<Regex> = LazyLock::new(|| pattern(r"\d+(?:[.,'’]\d+)*"));
-static DECLINES: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static DECLINES: LazyLock<Regex> = LazyLock::new(|| {
     pattern(concat!(
         r"(?is)\bkein(e|en|er|em|erlei)?\b.{0,60}\b(angabe|information|hinweis|daten|quelle|datei|dokument|unterlage|",
         r"antwort|eintrag|beleg|rechnung|aussage|erw[äa]hnung|details?)",

@@ -114,7 +114,7 @@ fn a_question_is_answered_from_the_folder() {
         ])
         .assert()
         .success()
-        .stdout("[1] Haus: Strom.txt\n\nAm 31.12.2027 [1].\n")
+        .stdout("[1] Haus: Strom.txt\n\nAm 31.12.2027 [1].\n    [1] Der Stromvertrag endet am 31.12.2027.\n")
         .stderr(contains("cited [1]"));
 }
 
@@ -380,6 +380,7 @@ fn whole_answers_are_graded_and_only_the_details_quote_them() {
         "answers, no answer: right 1 of 1",
         "answers, all: right 2 of 3, first word after ",
         "wrong, misread: 1",
+        "in doubt: 0 of 1 right answers, 1 of 1 wrong ones",
         "sources later than 3.0 s: 0, the last ",
         "answers later than 60.0 s: 0, the last ",
     ] {
@@ -419,6 +420,20 @@ fn a_folder_that_is_missing_is_named_before_the_first_question() {
             .stdout("")
             .stderr(contains("fehlt"));
     }
+}
+
+#[test]
+fn an_answer_that_no_file_carries_is_told_as_not_certain() {
+    let dir = with_a_long_letter();
+    let server = speaker(&["Am 30.12.2027 [1]."]);
+    let told = "\nNOT CERTAIN, it states what no source holds: 30.12.2027\n\
+                Das habe ich in deinen Dateien nicht sicher gefunden.\nAm besten passen: Strom.txt [1]";
+    knowledge(dir.path())
+        .args(["ask", "Wann endet der Stromvertrag?", "--model", "klein"])
+        .args(["--base-url", &server.base_url])
+        .assert()
+        .success()
+        .stdout(contains(told));
 }
 
 #[test]

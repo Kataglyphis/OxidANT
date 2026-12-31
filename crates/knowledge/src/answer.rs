@@ -4,6 +4,8 @@ use std::time::{Duration, Instant};
 
 use kataglyphis_text::{CancelToken, FinishReason, GenerationResult, TextError};
 
+use crate::check::{check, Unsure};
+use crate::evidence::Evidence;
 use crate::local::LocalModel;
 use crate::prompt::{ask_for_words, fit, has_words, is_unseen, Language, Prompt, WORD_JOINER};
 use crate::query::Found;
@@ -67,14 +69,17 @@ pub enum AskEvent<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answered {
     pub text: String,
-    /// The numbers the answer names, in its order. Each was shown to the model; that it supports the sentence is not
-    /// checked.
+    /// The numbers the answer names, in its order. Each was shown to the model; `evidence` tells what stands there.
     pub cited: Vec<u32>,
     /// How many of the places the answer is made from; 0 when nothing was found, and then no model was asked.
     pub shown: usize,
     pub finish: FinishReason,
     pub prompt_tokens: usize,
     pub completion_tokens: usize,
+    /// The lines the answer comes from, also in places it does not name; nothing where that is not sure.
+    pub evidence: Vec<Evidence>,
+    /// That the answer is not certain. `text` is still what the model said: a page shows the one in here instead.
+    pub unsure: Option<Unsure>,
     /// The text of the places as the model saw it.
     pub(crate) sources: String,
 }
@@ -92,6 +97,8 @@ impl Answered {
             finish,
             prompt_tokens: 0,
             completion_tokens: 0,
+            evidence: Vec::new(),
+            unsure: None,
             sources: String::new(),
         }
     }
@@ -269,6 +276,16 @@ impl Speech<'_> {
         }
     }
 
+    /// Checks the words of the model, and only then adds the note of the program to them.
+    fn close(&mut self, ask: &Ask, found: &Found, shown: usize) -> (Vec<Evidence>, Option<Unsure>) {
+        let checked = check(ask, found, shown, &self.text);
+        if let Some(note) = found.unread_note(Voice::of(ask, found)) {
+            self.say(&format!("\n{note}"));
+            self.end();
+        }
+        checked
+    }
+
     /// Whether the model found the prompt longer than its context.
     fn was_too_long(&self, result: &Result<GenerationResult, TextError>) -> bool {
         match result {
@@ -374,12 +391,10 @@ impl Knowledge {
                 continue;
             }
             speech.pass_on();
-            if result.finish_reason != FinishReason::Cancelled {
-                if let Some(note) = found.unread_note(Voice::of(ask, found)) {
-                    speech.say(&format!("\n{note}"));
-                    speech.end();
-                }
-            }
+            let (evidence, unsure) = match result.finish_reason {
+                FinishReason::Cancelled => (Vec::new(), None),
+                _ => speech.close(ask, found, shown),
+            };
             return Ok(Answered {
                 text: speech.text,
                 cited: speech.filter.cited(),
@@ -387,6 +402,8 @@ impl Knowledge {
                 finish: result.finish_reason,
                 prompt_tokens: result.prompt_tokens,
                 completion_tokens: result.completion_tokens,
+                evidence,
+                unsure,
                 sources,
             });
         }

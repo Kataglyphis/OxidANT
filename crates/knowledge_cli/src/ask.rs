@@ -4,9 +4,12 @@ use std::io::Write;
 
 use anyhow::Result;
 use clap::{Args, ValueEnum};
-use kataglyphis_knowledge::{Ask, AskEvent, FileRef, Found, Knowledge, Language, Step, StepKind};
+use kataglyphis_knowledge::{
+    Answered, Ask, AskEvent, FileRef, Found, Knowledge, Language, Step, StepKind,
+};
 use kataglyphis_text::CancelToken;
 
+use crate::answers::not_certain;
 use crate::model::ModelArgs;
 
 #[derive(Args)]
@@ -83,6 +86,20 @@ fn show(out: &mut impl Write, found: &Found, excerpts: bool) -> std::io::Result<
     writeln!(out)
 }
 
+/// Under an answer: the lines it comes from, or that it is not certain.
+fn show_check(out: &mut impl Write, answered: &Answered) -> std::io::Result<()> {
+    if let Some(unsure) = &answered.unsure {
+        return writeln!(out, "\n{}", not_certain(unsure));
+    }
+    for evidence in &answered.evidence {
+        for line in &evidence.lines {
+            let line = evidence.excerpt[line.clone()].replace('\n', " ");
+            writeln!(out, "    [{}] {line}", evidence.place)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn ask(knowledge: &Knowledge, args: AskArgs) -> Result<()> {
     let mut stdout = std::io::stdout().lock();
     if args.find {
@@ -124,6 +141,7 @@ pub fn ask(knowledge: &Knowledge, args: AskArgs) -> Result<()> {
         writeln!(stdout, "\nNothing in your files fits this question.")?;
     }
     writeln!(stdout)?;
+    show_check(&mut stdout, &answered)?;
     eprintln!(
         "{} of the passages shown, cited {:?}, {} prompt tokens, {} new, finish {}",
         answered.shown,

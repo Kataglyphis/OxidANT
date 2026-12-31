@@ -3367,6 +3367,10 @@ impl SseDecode for crate::api::knowledge::KnowledgeEvent {
         let mut var_completionTokens = <Option<u32>>::sse_decode(deserializer);
         let mut var_failure =
             <Option<crate::api::knowledge::KnowledgeFailure>>::sse_decode(deserializer);
+        let mut var_evidence =
+            <Vec<crate::api::knowledge::KnowledgeEvidence>>::sse_decode(deserializer);
+        let mut var_unsure =
+            <Option<crate::api::knowledge::KnowledgeUnsure>>::sse_decode(deserializer);
         return crate::api::knowledge::KnowledgeEvent {
             kind: var_kind,
             found: var_found,
@@ -3377,6 +3381,8 @@ impl SseDecode for crate::api::knowledge::KnowledgeEvent {
             prompt_tokens: var_promptTokens,
             completion_tokens: var_completionTokens,
             failure: var_failure,
+            evidence: var_evidence,
+            unsure: var_unsure,
         };
     }
 }
@@ -3391,6 +3397,20 @@ impl SseDecode for crate::api::knowledge::KnowledgeEventKind {
             2 => crate::api::knowledge::KnowledgeEventKind::Done,
             3 => crate::api::knowledge::KnowledgeEventKind::Failed,
             _ => unreachable!("Invalid variant for KnowledgeEventKind: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeEvidence {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_place = <u32>::sse_decode(deserializer);
+        let mut var_excerpt = <String>::sse_decode(deserializer);
+        let mut var_marks = <Vec<crate::api::knowledge::KnowledgeMark>>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgeEvidence {
+            place: var_place,
+            excerpt: var_excerpt,
+            marks: var_marks,
         };
     }
 }
@@ -3624,6 +3644,18 @@ impl SseDecode for crate::api::knowledge::KnowledgeLanguage {
     }
 }
 
+impl SseDecode for crate::api::knowledge::KnowledgeMark {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_start = <u32>::sse_decode(deserializer);
+        let mut var_end = <u32>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgeMark {
+            start: var_start,
+            end: var_end,
+        };
+    }
+}
+
 impl SseDecode for crate::api::knowledge::KnowledgeMeaning {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3846,6 +3878,37 @@ impl SseDecode for crate::api::knowledge::KnowledgeUnreadReason {
     }
 }
 
+impl SseDecode for crate::api::knowledge::KnowledgeUnsure {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_reason =
+            <crate::api::knowledge::KnowledgeUnsureReason>::sse_decode(deserializer);
+        let mut var_missing = <Vec<String>>::sse_decode(deserializer);
+        let mut var_places = <Vec<u32>>::sse_decode(deserializer);
+        let mut var_text = <String>::sse_decode(deserializer);
+        return crate::api::knowledge::KnowledgeUnsure {
+            reason: var_reason,
+            missing: var_missing,
+            places: var_places,
+            text: var_text,
+        };
+    }
+}
+
+impl SseDecode for crate::api::knowledge::KnowledgeUnsureReason {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::knowledge::KnowledgeUnsureReason::SaysSo,
+            1 => crate::api::knowledge::KnowledgeUnsureReason::NotInSources,
+            2 => crate::api::knowledge::KnowledgeUnsureReason::FromOrders,
+            3 => crate::api::knowledge::KnowledgeUnsureReason::OtherFits,
+            _ => unreachable!("Invalid variant for KnowledgeUnsureReason: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for Vec<Detection> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3946,6 +4009,20 @@ impl SseDecode for Vec<crate::api::knowledge::KnowledgeCount> {
     }
 }
 
+impl SseDecode for Vec<crate::api::knowledge::KnowledgeEvidence> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::knowledge::KnowledgeEvidence>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::knowledge::KnowledgeFile> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3967,6 +4044,20 @@ impl SseDecode for Vec<crate::api::knowledge::KnowledgeFolder> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::knowledge::KnowledgeFolder>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::knowledge::KnowledgeMark> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::knowledge::KnowledgeMark>::sse_decode(
                 deserializer,
             ));
         }
@@ -4403,6 +4494,19 @@ impl SseDecode for Option<crate::api::knowledge::KnowledgeTurn> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::knowledge::KnowledgeTurn>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::knowledge::KnowledgeUnsure> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::knowledge::KnowledgeUnsure>::sse_decode(
                 deserializer,
             ));
         } else {
@@ -5508,6 +5612,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeEvent {
             self.prompt_tokens.into_into_dart().into_dart(),
             self.completion_tokens.into_into_dart().into_dart(),
             self.failure.into_into_dart().into_dart(),
+            self.evidence.into_into_dart().into_dart(),
+            self.unsure.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -5543,6 +5649,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeEventKind
     for crate::api::knowledge::KnowledgeEventKind
 {
     fn into_into_dart(self) -> crate::api::knowledge::KnowledgeEventKind {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeEvidence {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.place.into_into_dart().into_dart(),
+            self.excerpt.into_into_dart().into_dart(),
+            self.marks.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeEvidence
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeEvidence>
+    for crate::api::knowledge::KnowledgeEvidence
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeEvidence {
         self
     }
 }
@@ -5843,6 +5971,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeLanguage>
     for crate::api::knowledge::KnowledgeLanguage
 {
     fn into_into_dart(self) -> crate::api::knowledge::KnowledgeLanguage {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeMark {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.start.into_into_dart().into_dart(),
+            self.end.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeMark
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeMark>
+    for crate::api::knowledge::KnowledgeMark
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeMark {
         self
     }
 }
@@ -6155,6 +6304,52 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeUnreadRea
     for crate::api::knowledge::KnowledgeUnreadReason
 {
     fn into_into_dart(self) -> crate::api::knowledge::KnowledgeUnreadReason {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeUnsure {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.reason.into_into_dart().into_dart(),
+            self.missing.into_into_dart().into_dart(),
+            self.places.into_into_dart().into_dart(),
+            self.text.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeUnsure
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeUnsure>
+    for crate::api::knowledge::KnowledgeUnsure
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeUnsure {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::knowledge::KnowledgeUnsureReason {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::SaysSo => 0.into_dart(),
+            Self::NotInSources => 1.into_dart(),
+            Self::FromOrders => 2.into_dart(),
+            Self::OtherFits => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::knowledge::KnowledgeUnsureReason
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::knowledge::KnowledgeUnsureReason>
+    for crate::api::knowledge::KnowledgeUnsureReason
+{
+    fn into_into_dart(self) -> crate::api::knowledge::KnowledgeUnsureReason {
         self
     }
 }
@@ -7129,6 +7324,8 @@ impl SseEncode for crate::api::knowledge::KnowledgeEvent {
         <Option<u32>>::sse_encode(self.prompt_tokens, serializer);
         <Option<u32>>::sse_encode(self.completion_tokens, serializer);
         <Option<crate::api::knowledge::KnowledgeFailure>>::sse_encode(self.failure, serializer);
+        <Vec<crate::api::knowledge::KnowledgeEvidence>>::sse_encode(self.evidence, serializer);
+        <Option<crate::api::knowledge::KnowledgeUnsure>>::sse_encode(self.unsure, serializer);
     }
 }
 
@@ -7147,6 +7344,15 @@ impl SseEncode for crate::api::knowledge::KnowledgeEventKind {
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeEvidence {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.place, serializer);
+        <String>::sse_encode(self.excerpt, serializer);
+        <Vec<crate::api::knowledge::KnowledgeMark>>::sse_encode(self.marks, serializer);
     }
 }
 
@@ -7355,6 +7561,14 @@ impl SseEncode for crate::api::knowledge::KnowledgeLanguage {
     }
 }
 
+impl SseEncode for crate::api::knowledge::KnowledgeMark {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.start, serializer);
+        <u32>::sse_encode(self.end, serializer);
+    }
+}
+
 impl SseEncode for crate::api::knowledge::KnowledgeMeaning {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -7522,6 +7736,34 @@ impl SseEncode for crate::api::knowledge::KnowledgeUnreadReason {
     }
 }
 
+impl SseEncode for crate::api::knowledge::KnowledgeUnsure {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::knowledge::KnowledgeUnsureReason>::sse_encode(self.reason, serializer);
+        <Vec<String>>::sse_encode(self.missing, serializer);
+        <Vec<u32>>::sse_encode(self.places, serializer);
+        <String>::sse_encode(self.text, serializer);
+    }
+}
+
+impl SseEncode for crate::api::knowledge::KnowledgeUnsureReason {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::knowledge::KnowledgeUnsureReason::SaysSo => 0,
+                crate::api::knowledge::KnowledgeUnsureReason::NotInSources => 1,
+                crate::api::knowledge::KnowledgeUnsureReason::FromOrders => 2,
+                crate::api::knowledge::KnowledgeUnsureReason::OtherFits => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for Vec<Detection> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -7602,6 +7844,16 @@ impl SseEncode for Vec<crate::api::knowledge::KnowledgeCount> {
     }
 }
 
+impl SseEncode for Vec<crate::api::knowledge::KnowledgeEvidence> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::knowledge::KnowledgeEvidence>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::knowledge::KnowledgeFile> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -7618,6 +7870,16 @@ impl SseEncode for Vec<crate::api::knowledge::KnowledgeFolder> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::knowledge::KnowledgeFolder>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::knowledge::KnowledgeMark> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::knowledge::KnowledgeMark>::sse_encode(item, serializer);
         }
     }
 }
@@ -7951,6 +8213,16 @@ impl SseEncode for Option<crate::api::knowledge::KnowledgeTurn> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::knowledge::KnowledgeTurn>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::knowledge::KnowledgeUnsure> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::knowledge::KnowledgeUnsure>::sse_encode(value, serializer);
         }
     }
 }

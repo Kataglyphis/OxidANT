@@ -38,6 +38,18 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - Without the plugin the request fails with `ProviderUnavailable`, naming the missing file, and never runs on the CPU.
   `auto` does not pick it, and the NVIDIA packages do not carry it. It has not run on a card yet.
 
+### Added (2026-12-31, the line behind an answer)
+
+- `Answered::evidence`, and `KnowledgeEvent.evidence` for the app: the lines of each source an answer comes from, by rules and
+  without a model ([how](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/knowledge.md#the-line-behind-an-answer-and-the-doubt)).
+- `Answered::unsure` and `KnowledgeEvent.unsure`: that an answer is not certain, why, and the files that fit best, with a text
+  that replaces the guess. A number, a date or a person ("Herr Falk") that no source names is one reason. On 76 new questions
+  2 of 149 right answers are doubted and 24 of 60 wrong or partly wrong ones; in 14 of these the model itself had said that it
+  found nothing.
+- `knowledge ask` prints those lines under the answer, or `NOT CERTAIN` with the reason. `knowledge measure --answers` counts how
+  many right and how many wrong answers are in doubt.
+- The older fields keep their meaning, and an app that reads only those shows what it showed before.
+
 ### Fixed (2026-12-31, erasing keeps nobody waiting)
 
 - While the text of a removed folder is erased, adding, counting, approving, removing, asking and stopping wait for about half

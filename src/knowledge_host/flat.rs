@@ -1,16 +1,19 @@
 //! The crate's types as the flat ones Dart sees. No failure takes a name or a text along.
 
+use std::ops::Range;
+
 use kataglyphis_knowledge::{
-    FileRef, Folder, Found, Held, Kind, KnowledgeError, Meaning, Place, SourceStatus, State,
-    StateCount, Step, StepKind, Unread, UnreadCount,
+    Evidence, FileRef, Folder, Found, Held, Kind, KnowledgeError, Meaning, Place, SourceStatus,
+    State, StateCount, Step, StepKind, Unread, UnreadCount, Unsure, Why,
 };
 use kataglyphis_text::FinishReason;
 
 use crate::api::knowledge::{
     KnowledgeCount, KnowledgeDoubt, KnowledgeDoubtKind, KnowledgeEvent, KnowledgeEventKind,
-    KnowledgeFailure, KnowledgeFailureKind, KnowledgeFile, KnowledgeFileKind, KnowledgeFileState,
-    KnowledgeFolder, KnowledgeFound, KnowledgeMeaning, KnowledgeMeaningState, KnowledgePlace,
-    KnowledgeSource, KnowledgeStep, KnowledgeStepKind, KnowledgeUnread, KnowledgeUnreadReason,
+    KnowledgeEvidence, KnowledgeFailure, KnowledgeFailureKind, KnowledgeFile, KnowledgeFileKind,
+    KnowledgeFileState, KnowledgeFolder, KnowledgeFound, KnowledgeMark, KnowledgeMeaning,
+    KnowledgeMeaningState, KnowledgePlace, KnowledgeSource, KnowledgeStep, KnowledgeStepKind,
+    KnowledgeUnread, KnowledgeUnreadReason, KnowledgeUnsure, KnowledgeUnsureReason,
 };
 use crate::api::text::{text_failure, TextFinishReason};
 
@@ -255,6 +258,39 @@ pub(super) fn finish(finish: FinishReason) -> TextFinishReason {
     }
 }
 
+/// Dart counts the letters of a text in UTF-16 units, Rust in bytes.
+fn mark(text: &str, line: &Range<usize>) -> KnowledgeMark {
+    let units = |text: &str| count(text.encode_utf16().count() as u64);
+    let start = units(&text[..line.start]);
+    KnowledgeMark {
+        start,
+        end: start + units(&text[line.clone()]),
+    }
+}
+
+pub(super) fn evidence(evidence: Evidence) -> KnowledgeEvidence {
+    let marks = evidence.lines.iter();
+    KnowledgeEvidence {
+        place: evidence.place,
+        marks: marks.map(|line| mark(&evidence.excerpt, line)).collect(),
+        excerpt: evidence.excerpt,
+    }
+}
+
+pub(super) fn unsure(unsure: Unsure) -> KnowledgeUnsure {
+    KnowledgeUnsure {
+        reason: match unsure.why {
+            Why::SaysSo => KnowledgeUnsureReason::SaysSo,
+            Why::NotInSources => KnowledgeUnsureReason::NotInSources,
+            Why::FromOrders => KnowledgeUnsureReason::FromOrders,
+            Why::OtherFits => KnowledgeUnsureReason::OtherFits,
+        },
+        missing: unsure.missing,
+        places: unsure.places,
+        text: unsure.text,
+    }
+}
+
 pub(super) fn event(kind: KnowledgeEventKind) -> KnowledgeEvent {
     KnowledgeEvent {
         kind,
@@ -266,6 +302,8 @@ pub(super) fn event(kind: KnowledgeEventKind) -> KnowledgeEvent {
         prompt_tokens: None,
         completion_tokens: None,
         failure: None,
+        evidence: Vec::new(),
+        unsure: None,
     }
 }
 

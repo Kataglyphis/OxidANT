@@ -40,6 +40,7 @@ impl Reply {
         };
         Graded {
             miss: miss(question, &self.answered.text, &seen),
+            doubt: self.answered.unsure.as_ref().map(|unsure| unsure.why),
             sources_millis: self.sources_millis,
             words_millis: self.words_millis,
             millis: self.millis,
@@ -168,6 +169,7 @@ fn failure(start: Instant) -> Graded {
     let millis = start.elapsed().as_millis() as u64;
     Graded {
         miss: Some(Miss::NoWords),
+        doubt: None,
         sources_millis: millis,
         words_millis: None,
         millis,
