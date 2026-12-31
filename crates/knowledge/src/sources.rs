@@ -85,6 +85,24 @@ pub struct FileRef {
     pub may_open: bool,
 }
 
+#[cfg(test)]
+impl FileRef {
+    /// A read file of which only the path matters.
+    pub(crate) fn named(path: &str) -> Self {
+        Self {
+            id: 1,
+            source: "NAS".into(),
+            path: path.into(),
+            full_path: path.into(),
+            kind: Kind::Text,
+            state: State::Read,
+            size: 1,
+            mtime_ns: 0,
+            may_open: true,
+        }
+    }
+}
+
 /// Whether `path` lies in `folder` or is it; the empty folder is the whole source.
 pub(crate) fn lies_in(path: &str, folder: &str) -> bool {
     let (path, folder) = (same_case(path), same_case(folder));

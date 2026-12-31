@@ -16,7 +16,8 @@ use crate::names::{is_doubtful, subject, Clock, FileSet, Known, Names};
 use crate::plan::{Linked, Need, Plan};
 use crate::prompt::{reads_like_orders, today, without_orders};
 use crate::query::{
-    best_page, by_words_alone, cut, Among, Hit, Search, EXCERPT_CHARS, PLACES, SCOPE,
+    best_page, by_words_alone, cut, Among, Hit, Search, EXCERPT_CHARS, PASSAGES_LOOKED_THROUGH,
+    PLACES, SCOPE,
 };
 use crate::shelf::Shelf;
 use crate::words::{tokens, word_term, Term};
@@ -283,11 +284,14 @@ impl Walk<'_> {
             let Some((content, shelf)) = known.text else {
                 continue;
             };
-            let page = best_page(self.db, shelf, content, &terms)?;
-            pages.extend(page.map(|page| Hit {
-                file: Some(known.file.clone()),
-                ..page
-            }));
+            let text = (content, &known.file);
+            pages.extend(best_page(
+                self.db,
+                shelf,
+                text,
+                &terms,
+                PASSAGES_LOOKED_THROUGH,
+            )?);
         }
         Ok(pages)
     }

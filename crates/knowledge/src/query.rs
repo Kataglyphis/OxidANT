@@ -11,6 +11,7 @@ use crate::ranking::Ranking;
 use crate::shelf::Shelf;
 use crate::sources::{file_from, FileRef, FILE_COLUMNS, FINDABLE};
 use crate::steps::{Aim, Step};
+use crate::weighing::{held_by, in_order, worth};
 use crate::words::{fold, terms, tokens, Term};
 use crate::{Knowledge, KnowledgeError};
 
@@ -28,7 +29,7 @@ const HITS_PER_SHELF: usize = 60;
 const NAME_HITS: usize = 100;
 /// Files listed because of their name alone, photos and films among them.
 const NAMES_SHOWN: usize = 10;
-const PASSAGES_LOOKED_THROUGH: usize = 2_000;
+pub(crate) const PASSAGES_LOOKED_THROUGH: usize = 2_000;
 /// In the library a word on more than one of twenty pages costs seconds and tells no page from another.
 const COMMON_SHARE: i64 = 20;
 const WORDS_KEPT: usize = 2;
@@ -182,30 +183,27 @@ fn any_of(terms: &[Term]) -> String {
     queries.join(" OR ")
 }
 
-/// The words worth searching the library for. Two stay in any case, else a contract named only by common words is lost.
-fn rare_terms(db: &Connection, terms: &[Term]) -> Result<Vec<Term>, KnowledgeError> {
-    let passages: i64 = db.query_row("SELECT ifnull(max(id), 0) FROM passage", [], |row| {
+/// The passages of an index, and how many of them are counted for one word.
+fn sizes(db: &Connection) -> Result<(i64, i64), KnowledgeError> {
+    let all: i64 = db.query_row("SELECT ifnull(max(id), 0) FROM passage", [], |row| {
         row.get(0)
     })?;
-    let limit = passages / COMMON_SHARE;
-    if passages < SMALL_LIBRARY || terms.len() <= WORDS_KEPT {
-        return Ok(terms.to_vec());
-    }
-    let mut count = db.prepare_cached(
-        "SELECT count(*) FROM (SELECT 1 FROM library_text WHERE library_text MATCH ?1 LIMIT ?2)",
-    )?;
-    let mut counted: Vec<(i64, usize)> = Vec::new();
-    for (at, term) in terms.iter().enumerate() {
-        counted.push((
-            count.query_row(params![term.query(), limit], |row| row.get(0))?,
-            at,
-        ));
-    }
+    let limit = match all < SMALL_LIBRARY {
+        true => SMALL_LIBRARY,
+        false => all / COMMON_SHARE,
+    };
+    Ok((all, limit))
+}
+
+/// The words worth searching the library for: those fewer than `limit` pages hold. Two stay in any case, else a contract named
+/// only by common words is lost.
+fn rare_terms(terms: &[Term], pages: &[i64], limit: i64) -> Vec<Term> {
+    let mut counted: Vec<(i64, &Term)> = pages.iter().copied().zip(terms).collect();
     // Counting stops at the limit; among common words the longer one says more.
-    counted.sort_by_key(|(pages, at)| (*pages, std::cmp::Reverse(terms[*at].length())));
-    let kept = counted.iter().enumerate();
+    counted.sort_by_key(|(pages, term)| (*pages, std::cmp::Reverse(term.length())));
+    let kept = counted.into_iter().enumerate();
     let kept = kept.filter(|(rank, (pages, _))| *rank < WORDS_KEPT || *pages < limit);
-    Ok(kept.map(|(_, (_, at))| terms[*at].clone()).collect())
+    kept.map(|(_, (_, term))| term.clone()).collect()
 }
 
 const HIT_SQL: &str = "SELECT p.id, p.content_id, p.page, t.text
@@ -318,19 +316,21 @@ fn name_hits(db: &Connection, terms: &[Term], among: Among) -> Result<Vec<Named>
     Ok(found.into_iter().map(|(_, named)| named).collect())
 }
 
-/// The page of a document that holds most of the question's words, else its first.
+/// The page of a file's document that holds most of the question's words, else its first; it looks through the first
+/// `most`.
 pub(crate) fn best_page(
     db: &Connection,
     shelf: Shelf,
-    content: i64,
+    (content, file): (i64, &FileRef),
     terms: &[Term],
+    most: usize,
 ) -> Result<Option<Hit>, KnowledgeError> {
     let mut rows = db.prepare_cached(&format!(
         "SELECT p.id, p.content_id, p.page, t.text FROM passage p CROSS JOIN {} t ON t.rowid = p.id
          WHERE p.content_id = ?1 ORDER BY p.page, p.part LIMIT ?2",
         shelf.table()
     ))?;
-    let mut rows = rows.query(params![content, PASSAGES_LOOKED_THROUGH])?;
+    let mut rows = rows.query(params![content, most])?;
     let mut best: Option<(usize, Hit)> = None;
     while let Some(row) = rows.next()? {
         let hit = hit_from(row)?;
@@ -341,7 +341,10 @@ pub(crate) fn best_page(
             best = Some((held, hit));
         }
     }
-    Ok(best.map(|(_, hit)| hit))
+    Ok(best.map(|(_, hit)| Hit {
+        file: Some(file.clone()),
+        ..hit
+    }))
 }
 
 /// Turns hits into places, whichever way they were found.
@@ -403,9 +406,10 @@ impl<'a> Search<'a> {
             {
                 continue;
             }
-            let Some(file) = hit
-                .file
-                .map_or_else(|| self.newest(hit.content), |file| Ok(Some(file)))?
+            let Some(file) = hit.file.map_or_else(
+                || newest(self.db, hit.content, self.among),
+                |file| Ok(Some(file)),
+            )?
             else {
                 continue;
             };
@@ -438,19 +442,20 @@ impl<'a> Search<'a> {
         }
         Ok(false)
     }
-
-    /// Of several files with one content the one outside the mass folders, then the newest.
-    fn newest(&self, content: i64) -> Result<Option<FileRef>, KnowledgeError> {
-        let mut row = self.db.prepare_cached(&format!(
-            "SELECT {FILE_COLUMNS} FROM file f JOIN source s ON s.id = f.source_id
-             WHERE f.content_id = ?1 AND {} ORDER BY f.apart, f.mtime_ns DESC, f.id LIMIT 1",
-            self.among.findable()
-        ))?;
-        Ok(row.query_row([content], file_from).optional()?)
-    }
 }
 
-/// What the words of a question find on one shelf: passages, and the best page of each file with a fitting name.
+/// Of several files with one content the one outside the mass folders, then the newest.
+fn newest(db: &Connection, content: i64, among: Among) -> Result<Option<FileRef>, KnowledgeError> {
+    let mut row = db.prepare_cached(&format!(
+        "SELECT {FILE_COLUMNS} FROM file f JOIN source s ON s.id = f.source_id
+         WHERE f.content_id = ?1 AND {} ORDER BY f.apart, f.mtime_ns DESC, f.id LIMIT 1",
+        among.findable()
+    ))?;
+    Ok(row.query_row([content], file_from).optional()?)
+}
+
+/// What the words of a question find on one shelf, in one order: the pages that hold them, and the best page of each file
+/// with a fitting name.
 fn by_words(
     db: &Connection,
     shelf: Shelf,
@@ -458,12 +463,10 @@ fn by_words(
     names: &[Named],
     ranking: &Ranking,
     among: Among,
-) -> Result<(Vec<Hit>, Vec<Hit>), KnowledgeError> {
-    let words = match shelf {
-        _ if ranking.words == 0.0 => Vec::new(),
-        Shelf::Paper => terms.to_vec(),
-        Shelf::Library => rare_terms(db, terms)?,
-    };
+) -> Result<Vec<Hit>, KnowledgeError> {
+    if terms.is_empty() {
+        return Ok(Vec::new());
+    }
     let looked_through = match ranking.names == 0.0 {
         true => 0,
         false => ranking.named,
@@ -472,15 +475,32 @@ fn by_words(
     let documents = names.iter().filter(|name| name.shelf == Some(shelf));
     let documents = documents.filter_map(|name| Some((name.content?, &name.file)));
     let documents = documents.filter(|(content, _)| seen.insert(*content));
-    let mut named = Vec::new();
+    // First: a page found both ways is shown as the file whose name fits.
+    let mut hits = Vec::new();
     for (content, file) in documents.take(looked_through) {
-        let page = best_page(db, shelf, content, terms)?;
-        named.extend(page.map(|page| Hit {
-            file: Some(file.clone()),
-            ..page
-        }));
+        let most = PASSAGES_LOOKED_THROUGH / looked_through;
+        hits.extend(best_page(db, shelf, (content, file), terms, most)?);
     }
-    Ok((text_hits(db, shelf, &words, among)?, named))
+    let (all, limit) = sizes(db)?;
+    let pages = held_by(db, shelf.table(), terms, limit)?;
+    if ranking.words > 0.0 {
+        let words = match shelf {
+            Shelf::Paper => terms.to_vec(),
+            Shelf::Library => rare_terms(terms, &pages, limit),
+        };
+        for hit in text_hits(db, shelf, &words, among)? {
+            let file = newest(db, hit.content, among)?;
+            hits.push(Hit { file, ..hit });
+        }
+    }
+    // A word in every name tells as little as one on every page.
+    let names = held_by(db, "file_name", terms, limit)?;
+    let few = pages
+        .iter()
+        .zip(names)
+        .map(|(pages, names)| names.max(*pages));
+    let worths: Vec<f64> = few.map(|few| worth(all, few)).collect();
+    Ok(in_order(terms, &worths, ranking.names, hits))
 }
 
 /// The places the words find by themselves, for a further search inside one that is under way.
@@ -493,8 +513,7 @@ pub(crate) fn by_words_alone(
     let names = name_hits(db, &terms, among)?;
     let mut shelves: [VecDeque<Hit>; 2] = Default::default();
     for shelf in Shelf::BOTH {
-        let (words, by_name) = by_words(db, shelf, &terms, &names, &ranking, among)?;
-        shelves[shelf as usize] = ranking.fuse(words, Vec::new(), by_name).into();
+        shelves[shelf as usize] = by_words(db, shelf, &terms, &names, &ranking, among)?.into();
     }
     let mut search = Search::new(db, terms, among);
     search.fill(&mut shelves, PLACES.len())?;
@@ -557,9 +576,8 @@ impl Knowledge {
         let near = near?.unwrap_or_default();
         let mut shelves: [VecDeque<Hit>; 2] = Default::default();
         for (shelf, by_words) in Shelf::BOTH.into_iter().zip(by_words) {
-            let (words, by_name) = by_words?;
             let meaning = near_hits(&db, shelf, &near[shelf as usize])?;
-            shelves[shelf as usize] = ranking.fuse(words, meaning, by_name).into();
+            shelves[shelf as usize] = ranking.fuse(by_words?, meaning).into();
         }
         let mut search = Search::new(&db, terms, Among::All);
         search.fill(&mut shelves, most)?;
@@ -644,8 +662,9 @@ mod tests {
              INSERT INTO paper_text(rowid, text) VALUES (1, 'Deckblatt'), (2, 'Kaution und Miete'), (3, 'Miete und Kaution');",
         )
         .unwrap();
+        let file = FileRef::named("a.pdf");
         let page = |question: &str| {
-            let best = best_page(&db, Shelf::Paper, 1, &terms(question, None));
+            let best = best_page(&db, Shelf::Paper, (1, &file), &terms(question, None), 100);
             best.unwrap().unwrap().page
         };
         assert_eq!(page("Miete Kaution"), Some(2));
@@ -669,7 +688,10 @@ mod tests {
         )
         .unwrap();
         let kept = |question: &str| {
-            let rare = rare_terms(&db, &terms(question, None)).unwrap();
+            let terms = terms(question, None);
+            let (_, limit) = sizes(&db).unwrap();
+            let pages = held_by(&db, Shelf::Library.table(), &terms, limit).unwrap();
+            let rare = rare_terms(&terms, &pages, limit);
             let own = rare.iter().map(|term| term.spellings[0].join(" "));
             own.collect::<Vec<_>>()
         };

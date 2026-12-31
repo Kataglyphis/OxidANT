@@ -14,9 +14,9 @@ pub struct Ranking {
     pub(crate) words: f64,
     /// The weight of the passages that say something like it.
     pub(crate) meaning: f64,
-    /// The weight of the best page of each file whose name fits.
+    /// How much the names of a page's file and folder count beside its text; 0 leaves them out.
     pub(crate) names: f64,
-    /// Documents per shelf that get in by their name. One moves every other page down by one place, two pushed out the answer.
+    /// So many documents per shelf join the pages with the question's words because of their name, each with its best page.
     pub(crate) named: usize,
     /// A place in a list counts 1 / (this + place), so a passage high in two lists comes before the best of one.
     pub(crate) damping: f64,
@@ -28,7 +28,7 @@ impl Default for Ranking {
             words: 1.0,
             meaning: 1.0,
             names: 1.0,
-            named: 1,
+            named: 8,
             damping: 10.0,
         }
     }
@@ -85,14 +85,16 @@ impl fmt::Display for Ranking {
 }
 
 impl Ranking {
-    /// What the words, the meaning and the names found on one shelf in one order, each list with its weight. A passage in
-    /// two of them is shown as the first one has it, so what the words found is shown around them.
-    pub(crate) fn fuse(&self, words: Vec<Hit>, meaning: Vec<Hit>, names: Vec<Hit>) -> Vec<Hit> {
-        let lists = [
-            (self.words, words),
-            (self.meaning, meaning),
-            (self.names, names),
-        ];
+    /// What the words, names among them, and the meaning found on one shelf in one order, each list with its weight. A
+    /// passage in both is shown as the first one has it, so what the words found is shown around them.
+    pub(crate) fn fuse(&self, words: Vec<Hit>, meaning: Vec<Hit>) -> Vec<Hit> {
+        // Without the words the first list holds names alone.
+        let own = if self.words > 0.0 {
+            self.words
+        } else {
+            self.names
+        };
+        let lists = [(own, words), (self.meaning, meaning)];
         let mut fused: Vec<(f64, Hit)> = Vec::new();
         let mut known: HashMap<i64, usize> = HashMap::new();
         for (weight, list) in lists {
@@ -141,10 +143,10 @@ mod tests {
     #[test]
     fn a_ranking_reads_its_own_text() {
         for (text, whole) in [
-            ("default", "words=1,meaning=1,names=1,named=1,damping=10"),
+            ("default", "words=1,meaning=1,names=1,named=8,damping=10"),
             (
                 "names=off,damping=60",
-                "words=1,meaning=1,names=0,named=1,damping=60",
+                "words=1,meaning=1,names=0,named=8,damping=60",
             ),
             (
                 "damping=3,words=2,names=0.25,named=2,meaning=0.5",
@@ -177,7 +179,7 @@ mod tests {
         let fuse = |ranking: &str| {
             let ranking: Ranking = ranking.parse().unwrap();
             let (words, meaning) = (hits(&[1, 2, 3, 4, 5], None), hits(&[6, 7, 5], Some(70)));
-            ranking.fuse(words, meaning, Vec::new())
+            ranking.fuse(words, meaning)
         };
         let mut fused = fuse("default");
         assert_eq!(passages(&fused), [5, 1, 6, 2, 7, 3, 4]);
@@ -190,12 +192,13 @@ mod tests {
     }
 
     #[test]
-    fn a_name_counts_as_much_as_a_word_and_a_near_meaning() {
-        let order = |words: &[i64], meaning: &[i64], names: &[i64]| {
-            let [words, meaning, names] = [words, meaning, names].map(|list| hits(list, None));
-            passages(&Ranking::default().fuse(words, meaning, names))
+    fn the_first_list_has_the_weight_of_the_words_or_without_them_of_the_names() {
+        let order = |ranking: &str| {
+            let ranking: Ranking = ranking.parse().unwrap();
+            passages(&ranking.fuse(hits(&[1, 2], None), hits(&[3, 2], None)))
         };
-        assert_eq!(order(&[1], &[2], &[3]), [1, 2, 3]);
-        assert_eq!(order(&[1, 2], &[3, 4], &[4, 2]), [4, 2, 1, 3]);
+        assert_eq!(order("default"), [2, 1, 3]);
+        assert_eq!(order("names=0.1"), [2, 1, 3]);
+        assert_eq!(order("words=off,names=0.1"), [2, 3, 1]);
     }
 }

@@ -64,6 +64,7 @@ mod tell;
 mod tests;
 mod understand;
 mod walk;
+mod weighing;
 mod words;
 
 use std::path::{Path, PathBuf};
