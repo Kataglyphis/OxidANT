@@ -8,6 +8,7 @@ use std::time::Instant;
 use kataglyphis_text::CancelToken;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
+use crate::called::{are_papers, called, Called};
 use crate::cues;
 use crate::days::{in_name, in_text, Day};
 use crate::plan::{Need, Plan, Wish, Word};
@@ -80,6 +81,8 @@ pub(crate) struct FileSet {
     pub(crate) unread: usize,
     /// The files in the folder and of the kind the question names, whatever their time; `None` without such a limit.
     limits: Option<HashSet<i64>>,
+    /// The least any of the files is called of what the question counts; `None` when one is not called so at all.
+    called: Option<Called>,
 }
 
 type Ids = Rc<HashSet<i64>>;
@@ -394,13 +397,58 @@ impl<'a> Names<'a> {
             };
         }
         if plan.follows && has_names {
-            self.own_first(&mut set, files, &subject, plan)?;
+            self.most_of(&mut set, files, &subject, plan)?;
         } else if has_names || plan.needs_files() {
-            self.fitting(&mut set, files, subject, plan)?;
+            self.fitting(&mut set, files, subject.clone(), plan)?;
         } else {
-            (set.files, set.left) = (files, subject);
+            (set.files, set.left) = (files, subject.clone());
         }
+        let is_all = plan.need == Need::List && plan.wish == Wish::Sure;
+        if (plan.need.is_order() || is_all) && !set.left.is_empty() && set.limits.is_none() {
+            let telling = self.telling(&subject)?;
+            let telling = self.known(&telling, plan)?;
+            if telling.len() >= 2 {
+                // Only the model can say whether each of a list belongs to it.
+                set.left.retain(|_| is_all);
+                set.files = telling;
+            }
+        }
+        set.called = set.least_called(plan);
         Ok(set)
+    }
+
+    /// The files whose names and texts together hold every word of `subject`: "what was she paid last" means the newest paper
+    /// that speaks of pay, not the newest one that is called like her.
+    fn telling(&mut self, subject: &[Word]) -> Result<HashSet<i64>, KnowledgeError> {
+        let mut ids: Option<HashSet<i64>> = None;
+        for word in subject {
+            // What stands in most texts chooses none.
+            let Some(mut own) = self.with_text(&word.term)? else {
+                continue;
+            };
+            own.extend(self.named(&word.term)?.iter());
+            // Nor does what stands nowhere.
+            if own.is_empty() {
+                continue;
+            }
+            ids = Some(match ids {
+                Some(ids) => ids.intersection(&own).copied().collect(),
+                None => own,
+            });
+        }
+        Ok(ids.unwrap_or_default())
+    }
+
+    /// How many files only speak of what the files of `set` are called by.
+    pub(crate) fn beyond(&mut self, plan: &Plan, set: &FileSet) -> Result<usize, KnowledgeError> {
+        let mut subject = subject(plan, set.folder.as_deref());
+        subject.retain(|word| !set.left.contains(word));
+        let mut telling = self.telling(&subject)?;
+        for known in &set.files {
+            telling.remove(&known.id());
+        }
+        telling.retain(|id| set.limits.as_ref().is_none_or(|limits| limits.contains(id)));
+        Ok(self.known(&telling, plan)?.len())
     }
 
     /// The files of a question no name and no folder explains: those whose text holds a thing it names.
@@ -431,6 +479,12 @@ impl<'a> Names<'a> {
             let named = self.named(&asked.term)?;
             if files.iter().any(|known| named.contains(&known.id())) {
                 files.retain(|known| named.contains(&known.id()));
+            }
+            // Beside bills a "Rechnungsbuch" is none.
+            let is_other =
+                |known: &Known| called(&known.file.path, &asked.term) == Some(Called::Begun);
+            if !files.iter().all(is_other) {
+                files.retain(|known| !is_other(known));
             }
         }
         // "How often" counts what happened, which a paper tells and a photo of the same name does not.
@@ -499,39 +553,41 @@ impl<'a> Names<'a> {
         Ok(held)
     }
 
-    /// For a question that goes on: its own words choose, by the names or else by the texts, and those it took along only
-    /// narrow the choice down.
-    fn own_first(
+    /// For a question that goes on: the files that hold most of its own words, by name or text, and of those the ones with
+    /// most of what it took along. No single word decides, for "he" may be one of two who paid.
+    fn most_of(
         &mut self,
         set: &mut FileSet,
-        mut files: Vec<Known>,
+        files: Vec<Known>,
         subject: &[Word],
         plan: &Plan,
     ) -> Result<(), KnowledgeError> {
-        let mut own_by_text = Vec::new();
+        let mut held = vec![(0.0, 0.0); files.len()];
+        let mut words = vec![Vec::new(); files.len()];
         for word in subject {
             let named = self.named(&word.term)?;
-            if files.iter().any(|known| named.contains(&known.id())) {
-                files.retain(|known| named.contains(&known.id()));
-            } else if plan.is_own(word) {
-                own_by_text.push(word);
-            }
-        }
-        for word in own_by_text {
-            let mut holding = Vec::new();
-            for known in files.iter().take(DATED_BY_TEXT) {
-                if let Some(text) = known.text {
-                    if self.holds(text, &word.term)? {
-                        holding.push(known.clone());
-                    }
+            let texts = self.with_text(&word.term)?.unwrap_or_default();
+            let holding = named.len().max(texts.len()).max(1);
+            // Even a word in every file is one more that fits.
+            let worth = (self.all / holding as f64).ln().max(0.01);
+            for ((known, (own, taken)), words) in files.iter().zip(&mut held).zip(&mut words) {
+                if named.contains(&known.id()) || texts.contains(&known.id()) {
+                    *(if plan.is_own(word) { own } else { taken }) += worth;
+                    words.push(word);
                 }
             }
-            match holding.is_empty() {
-                true => set.left.push(word.clone()),
-                false => files = holding,
-            }
         }
-        set.files = files;
+        // In hundredths: sums of the same words in another order are equal.
+        let hundredths = |worth: f64| (worth * 100.0).round() as i64;
+        let rank = |at: usize| (hundredths(held[at].0), hundredths(held[at].1));
+        let Some(first) = (0..files.len()).max_by_key(|at| rank(*at)) else {
+            return Ok(());
+        };
+        let is_left = |word: &&Word| plan.is_own(word) && !words[first].contains(word);
+        set.left = subject.iter().filter(is_left).cloned().collect();
+        let best = files.into_iter().enumerate();
+        let best = best.filter(|(at, _)| rank(*at) == rank(first));
+        set.files = best.map(|(_, known)| known).collect();
         Ok(())
     }
 
@@ -625,6 +681,52 @@ impl FileSet {
         self.limits.as_ref()
     }
 
+    /// How surely each file is one of the things the question counts, so that their number is the answer.
+    fn least_called(&self, plan: &Plan) -> Option<Called> {
+        let Some(asked) = plan.asked.as_deref() else {
+            // One paper about the dentist may tell of many visits.
+            return Some(if self.files.len() == 1 {
+                Called::Several
+            } else {
+                Called::One
+            });
+        };
+        let word = plan.words.iter().find(|word| word.is(asked));
+        // A word nothing holds is weighed by `need`.
+        let Some(word) = word.filter(|word| !is_any_kind(asked) && !self.left.contains(word))
+        else {
+            return Some(Called::One);
+        };
+        let least = self
+            .files
+            .iter()
+            .map(|known| called(&known.file.path, &word.term))
+            .min()?;
+        match least {
+            Some(Called::InFolder) if are_papers(&word.term) => Some(Called::One),
+            least => least,
+        }
+    }
+
+    fn is_by_text(&self, word: &Word) -> bool {
+        self.by_text.contains(&word.written)
+    }
+
+    /// The one file the number a question asks for may stand in: a list of members, or what tells of every visit.
+    pub(crate) fn may_hold_number(&self, plan: &Plan) -> bool {
+        let is_about = plan.words.iter().any(|word| !self.left.contains(word));
+        plan.need == Need::Count
+            && is_about
+            && self.files.len() == 1
+            && matches!(self.called, Some(Called::Several | Called::InFolder))
+    }
+
+    /// Whether the names of the files are the whole list a question asks for. Files that only begin like it, or hold several of
+    /// it, have to be read, as those of a number nobody can count by names.
+    pub(crate) fn is_list(&self, plan: &Plan) -> bool {
+        plan.need == Need::List && self.left.is_empty() && self.called == Some(Called::One)
+    }
+
     /// What to do with these files. A need they do not bear out is dropped: "how many eggs" counts no files.
     pub(crate) fn need(&self, plan: &Plan) -> Need {
         let is_left = |word: &Word| self.left.contains(word);
@@ -634,24 +736,24 @@ impl FileSet {
             Some(_) => plan
                 .words
                 .iter()
-                .any(|word| plan.is_asked(word) && !is_left(word)),
+                .any(|word| plan.is_asked(word) && !is_left(word) && !self.is_by_text(word)),
             None => plan.need == Need::Count && plan.words.iter().any(|word| !is_left(word)),
         };
         let is_short = is_named && (2..=MOST_ROWS).contains(&self.files.len());
         match plan.need {
             Need::Count => {
-                let names_files = match plan.asked.as_deref() {
-                    None => true,
-                    Some(word) if cues::is_any_file(word) || cues::kind(word).is_some() => true,
-                    Some(_) => is_named,
-                };
-                // In a folder even an unknown word can only mean its files.
-                let is_known = names_files || self.folder.is_some();
-                match is_known && is_rest_known && !self.files.is_empty() {
-                    true => Need::Count,
+                let names_files = is_named || plan.asked.as_deref().is_none_or(is_any_kind);
+                // In what the question calls a folder even an unknown word can only mean its files.
+                let is_known = names_files || self.is_folder_called;
+                match self.called {
+                    // Only a name makes a file one of them: a text that speaks of hives is no hive.
+                    Some(Called::One) if is_known && is_rest_known && !self.files.is_empty() => {
+                        Need::Count
+                    }
+                    Some(Called::Begun) => Need::Plain,
                     // The model reads them all and counts those that fit.
-                    false if is_short => Need::List,
-                    false => Need::Plain,
+                    _ if is_short => Need::List,
+                    _ => Need::Plain,
                 }
             }
             Need::List => {
@@ -681,6 +783,11 @@ impl FileSet {
     pub(crate) fn read(&self) -> impl DoubleEndedIterator<Item = &Known> {
         self.files.iter().filter(|known| known.text.is_some())
     }
+}
+
+/// Whether a word means files, or files of one kind, and not what they are about.
+fn is_any_kind(word: &str) -> bool {
+    cues::is_any_file(word) || cues::kind(word).is_some()
 }
 
 /// Whether a text cannot vouch for what its file is about, since it speaks to a model.

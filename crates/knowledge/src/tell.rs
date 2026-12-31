@@ -204,6 +204,9 @@ impl Found {
         } else {
             let _ = write!(text, ": {}{more}.", rows.join(", "));
         }
+        if let Some(note) = self.beyond_note(voice) {
+            let _ = write!(text, "\n{note}");
+        }
         if self.aim.unknown > 0 {
             let head = voice.pick([
                 "Noch nicht gelesen, könnten auch passen",
@@ -272,8 +275,42 @@ impl Found {
         limits.join(", ")
     }
 
+    /// What the program adds to the words of a model.
+    pub(crate) fn notes(&self, voice: Voice) -> Option<String> {
+        let notes = [self.beyond_note(voice), self.unread_note(voice)];
+        let notes: Vec<String> = notes.into_iter().flatten().collect();
+        (!notes.is_empty()).then(|| notes.join("\n"))
+    }
+
+    /// The line about files that may belong to a number or a list and are not called so.
+    fn beyond_note(&self, voice: Voice) -> Option<String> {
+        let text = match self.aim.beyond {
+            0 => return None,
+            // Beside what a model counted a second number would read as its correction.
+            _ if !self.aim.is_told => {
+                let text = voice.pick([
+                    "Weitere Dateien sprechen davon, heißen aber nicht so.",
+                    "More files speak of it but are not called so.",
+                    "D'autres fichiers en parlent sans porter ce nom.",
+                ]);
+                return Some(text.into());
+            }
+            1 => voice.pick([
+                "weitere Datei spricht davon, heißt aber nicht so.",
+                "more file speaks of it but is not called so.",
+                "autre fichier en parle sans porter ce nom.",
+            ]),
+            _ => voice.pick([
+                "weitere Dateien sprechen davon, heißen aber nicht so.",
+                "more files speak of it but are not called so.",
+                "autres fichiers en parlent sans porter ce nom.",
+            ]),
+        };
+        Some(format!("{} {text}", self.aim.beyond))
+    }
+
     /// The line about files whose name fits and whose text nobody knows. A list says it beside each name.
-    pub(crate) fn unread_note(&self, voice: Voice) -> Option<String> {
+    fn unread_note(&self, voice: Voice) -> Option<String> {
         if self.unread.is_empty() || self.aim.is_told {
             return None;
         }

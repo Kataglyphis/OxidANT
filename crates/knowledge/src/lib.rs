@@ -13,6 +13,7 @@ mod awake;
 mod browse;
 #[cfg(test)]
 mod browse_tests;
+mod called;
 mod cues;
 mod days;
 mod error;
@@ -45,6 +46,8 @@ mod questions;
 mod ranking;
 #[cfg(test)]
 mod ranking_tests;
+#[cfg(test)]
+mod reach_tests;
 mod read;
 #[cfg(test)]
 mod read_tests;

@@ -20,7 +20,7 @@ use crate::query::{
     PLACES, SCOPE,
 };
 use crate::shelf::Shelf;
-use crate::words::{tokens, word_term, Term};
+use crate::words::{goes_on, terms, tokens, word_term, Term};
 use crate::{tell, Found, Knowledge, KnowledgeError, Place};
 
 /// All steps of a question together. They take milliseconds; an index of a whole archive on a cold disk needs more.
@@ -39,6 +39,8 @@ const FIRST_FILES: usize = 3;
 const NAMES_MANY: usize = 2_000;
 /// A text up to this length goes to the model whole: it takes the room of three excerpts.
 const WHOLE_CHARS: usize = 3_600;
+/// The letters of a file in a long list.
+const SHORT_ROW: usize = 110;
 /// So many hits per shelf are asked for their date before a search inside a year.
 const DATED_HITS: i64 = 400;
 
@@ -90,6 +92,8 @@ pub(crate) struct Aim {
     pub(crate) among: usize,
     /// Files that may belong to them and were not read.
     pub(crate) unknown: usize,
+    /// Files whose texts speak of what is counted or listed, where the ones in it were chosen by their names.
+    pub(crate) beyond: usize,
 }
 
 // The pattern is fixed; the tests below compile it.
@@ -159,7 +163,10 @@ impl Knowledge {
         })?;
         let mut set = names.set(&mut plan)?;
         if names.is_new_subject(&plan, &set)? {
-            plan = Plan::of([ask.question.as_str()], today, &mut |_| Ok(false))?;
+            plan = match plan.is_short {
+                true => plan.of_another(),
+                false => Plan::of([ask.question.as_str()], today, &mut |_| Ok(false))?,
+            };
             set = names.set(&mut plan)?;
         }
         let mut walk = Walk {
@@ -168,6 +175,7 @@ impl Knowledge {
             plan: &plan,
             set,
             found: found.clone(),
+            is_mixed: ask.before.is_some() && !plan.follows && goes_on(&ask.question),
         };
         walk.found.aim.linked = plan.linked();
         walk.found.aim.is_double = plan.is_double;
@@ -198,6 +206,8 @@ struct Walk<'a> {
     plan: &'a Plan,
     set: FileSet,
     found: Found,
+    /// The first search also took words of the question before, which this one does not go on about.
+    is_mixed: bool,
 }
 
 impl Walk<'_> {
@@ -211,6 +221,13 @@ impl Walk<'_> {
             _ => {
                 // The model must not hear of an order there is none of.
                 self.found.aim.need = Need::Plain;
+                if self.set.may_hold_number(self.plan) {
+                    let mut hits = self.best_pages(self.set.read())?;
+                    if !hits.is_empty() {
+                        hits.extend(self.found_before());
+                        return self.show(hits, PLACES.len(), StepKind::Search, 0);
+                    }
+                }
                 self.search_again()
             }
         }
@@ -332,11 +349,13 @@ impl Walk<'_> {
             hits.extend(self.inside()?);
         }
         // What the question before gave a place or a time is enough; else the first search keeps its say.
-        let is_enough = plan.follows && !hits.is_empty();
-        if hits.is_empty() && plan.follows {
+        let is_own = plan.follows || self.is_mixed;
+        let is_enough = is_own && !hits.is_empty();
+        if hits.is_empty() && is_own {
             hits = by_words_alone(self.db, self.terms(), Among::All)?;
         } else if hits.is_empty() && plan.is_double {
             hits = self.one_of_each()?;
+            hits.extend(self.each_half()?);
         }
         if hits.is_empty() {
             return Ok(false);
@@ -399,7 +418,19 @@ impl Walk<'_> {
         Ok(files)
     }
 
-    /// "What did the sofa and the washing machine cost": the newest paper of each, for one search favours one of them.
+    /// What each half of "when does the lease end and who painted the flat" finds by itself, in turns.
+    fn each_half(&self) -> Result<Vec<Hit>, KnowledgeError> {
+        let mut turns = Vec::new();
+        for half in self.plan.halves() {
+            let hits = by_words_alone(self.db, terms(half, None), Among::All)?;
+            turns.extend(hits.into_iter().enumerate());
+        }
+        // Stable: the best of the first half, then that of the second.
+        turns.sort_by_key(|(at, _)| *at);
+        Ok(turns.into_iter().map(|(_, hit)| hit).collect())
+    }
+
+    /// "What did the sofa and the washing machine cost": a paper of each, for one search favours one of them.
     fn one_of_each(&mut self) -> Result<Vec<Hit>, KnowledgeError> {
         let mut hits = Vec::new();
         let plan = self.plan;
@@ -419,6 +450,7 @@ impl Walk<'_> {
 
     /// Counts the files, or lists them, the oldest first.
     fn rows(&mut self, need: Need) -> Result<(), KnowledgeError> {
+        self.found.aim.beyond = self.names.beyond(self.plan, &self.set)?;
         let files = std::mem::take(&mut self.set.files);
         let (mut fitting, mut first) = (Vec::new(), Vec::new());
         for known in files {
@@ -443,8 +475,13 @@ impl Walk<'_> {
             }
             fitting.push(known);
         }
-        let is_told = need == Need::Count || self.set.left.is_empty();
-        let chars = if fitting.len() <= 12 { 220 } else { 110 };
+        let is_told = need == Need::Count || self.set.is_list(self.plan);
+        let chars = match fitting.len() {
+            0..=12 if is_told => 220,
+            _ if is_told => SHORT_ROW,
+            // The rows a model reads share the room of one text shown whole.
+            rows => (WHOLE_CHARS / rows.max(1)).max(SHORT_ROW),
+        };
         let counted = u32::try_from(fitting.len()).unwrap_or(u32::MAX);
         let step = Step {
             kind: match need {

@@ -228,6 +228,15 @@ impl Said {
         origins
     }
 
+    /// Whether it speaks of someone or something by a pronoun, and so of what was said before. "Es gibt", "il y a" and the
+    /// polite "Sie" say nothing of that.
+    pub(crate) fn has_pronoun(&self, question: &str) -> bool {
+        const PRONOUNS: &str = "er ihn ihm sie dafur davon damit dabei dazu daran darin darauf daruber dort deren dessen he him \
+            his she her they them their it its elle elles ils lui leur";
+        let mut words = tokens(question).into_iter();
+        words.any(|(range, word)| is_in(PRONOUNS, &word) && &question[range] != "Sie")
+    }
+
     /// How many years on, or back, a question goes: one for "the year after", three for "three years later".
     pub(crate) fn years_on(&self) -> u32 {
         let Some(found) = YEARS_ON.captures(&self.line) else {
@@ -284,8 +293,10 @@ impl Said {
                 let behind = &self.words[at + 1..];
                 let article = usize::from(behind.first().is_some_and(|word| is_in(ARTICLES, word)));
                 let behind = &behind[article..];
-                (1..=LONGEST.min(behind.len()))
-                    .rev()
+                // "In 2026" is a time, also where a folder is called so.
+                let is_time = |n: &usize| behind[..*n].iter().all(|word| is_year(word));
+                let runs = (1..=LONGEST.min(behind.len())).rev();
+                runs.filter(|n| !is_time(n))
                     .for_each(|n| add(&behind[..n], false));
             }
         }
@@ -495,6 +506,8 @@ mod tests {
         assert!(first("Was steht in den Notizen zum Umzug?").contains(&("notizen".into(), false)));
         assert!(first("Que contient le dossier Eau ?").contains(&("eau".into(), true)));
         assert!(first("Wann endet der Vertrag?").is_empty());
+        assert!(first("How many hives do we have in 2026?").is_empty());
+        assert!(first("Was liegt im Ordner 2026?").contains(&("2026".into(), true)));
     }
 
     #[test]
@@ -521,6 +534,21 @@ mod tests {
         assert!(counts("Wie oft waren wir beim Zahnarzt?"));
         assert!(counts("How often did we see the dentist?"));
         assert!(!counts("Wie oft muss der Filter gereinigt werden?"));
+    }
+
+    #[test]
+    fn a_pronoun_speaks_of_what_was_said_before() {
+        for (question, wanted) in [
+            ("Wie viel Kaution hat er bezahlt?", true),
+            ("What did they pay for the roof?", true),
+            ("Combien a-t-elle payé ?", true),
+            ("Können Sie mir den Vertrag zeigen?", false),
+            ("Gibt es einen Vertrag für die Garage?", false),
+            ("Is there a contract?", false),
+        ] {
+            let said = Said::of(question);
+            assert_eq!(said.has_pronoun(question), wanted, "{question}");
+        }
     }
 
     #[test]

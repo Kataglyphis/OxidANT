@@ -377,7 +377,7 @@ impl Knowledge {
             }
             speech.pass_on();
             if result.finish_reason != FinishReason::Cancelled {
-                if let Some(note) = found.unread_note(Voice::of(ask, found)) {
+                if let Some(note) = found.notes(Voice::of(ask, found)) {
                     speech.say(&format!("\n{note}"));
                     speech.end();
                 }
