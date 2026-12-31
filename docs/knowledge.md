@@ -23,6 +23,7 @@ target/knowledge/knowledge measure questions.jsonl             # how often a que
 - `add --skip F` hides a folder below the source, `--apart F` marks one with masses of files. `look` proposes such
   folders from 10,000 documents on, and `approve 1 --apart-proposed` accepts them.
 - `look` and `read` again take in what changed.
+- `remove 1` takes a folder out at once and then [erases its text](#how-a-text-is-erased), which may take minutes.
 - The Windows lane for arm64 leaves the program in its artifact, in `knowledge\` (`Build-Windows.ps1 -KnowledgeProgram`).
 
 ## The steps after a search
@@ -352,7 +353,8 @@ present state to its end, also for a page that is opened later. The functions th
 | A stop right after a question | It ends as `Cancelled`, and no model is loaded |
 | 45 seconds are over and the model still writes | The answer ends with what is written; without a word it fails as timed out |
 | A page goes away during an answer | Call `knowledge_ask_stop`. Without it the answer ends at its next word, and a reading waits until then |
-| A second job | `JobRunning`; only a `Tidy`, which erases what was taken out, makes room by itself |
+| A second job | `JobRunning`; only a `Tidy`, which [erases what was taken out](#how-a-text-is-erased), makes room by itself |
+| A source is taken out during a job | The job ends as if nothing had happened, and a `Tidy` follows |
 | Another program has a job in this index | The job ends as `Failed` with `IndexBusy`; questions and settings work |
 | A folder goes away | `FolderMissing` with the source's number, once every other source is read. It is tried again every minute. A pause shows as `Paused`, with the source still in `missing` |
 | A source is renamed or a part left out during a reading | The reading goes on with the new settings |
@@ -364,7 +366,8 @@ present state to its end, also for a page that is opened later. The functions th
 - A folder added during a long reading: `knowledge_stop`, wait for the end of `knowledge_watch`, look, then read again.
 - `left_waiting` counts the files that could not be read this time, such as one still being written. A later look and reading
   take them.
-- What was taken out but not erased before the app ended is erased by a `Tidy` right after the next `knowledge_open`.
+- A `Tidy` that was cut goes on by itself: after the next job, a minute after a stop, or right after the next `knowledge_open`.
+  `knowledge_watch` shows one that follows a job only when it fails, and until then how that job ended.
 - Before the app exits, call `knowledge_stop` and wait for the end of `knowledge_watch`. Then no file loses an attempt.
 - A file that crashes the process ends the app: it has no parent that starts it again, as `knowledge read` has.
 - Sources come within three seconds. When the model for meaning needs more than one, a first list by words alone comes with
@@ -382,6 +385,21 @@ present state to its end, also for a page that is opened later. The functions th
 - On Windows the computer stays awake while a job works, not while it rests.
 - A host with a logger keeps `kataglyphis_knowledge::LOG_TALKERS` off. They write parts of documents into it.
 - The web, Android and macOS have no index: each call fails as `Unsupported`.
+
+## How a text is erased
+
+Nobody finds a source from the moment it is taken out. Its words go afterwards, one by one out of the list of all words: a
+hundred texts of 60 passages, with hardly a word twice, took 29 to 43 seconds on a PC (2026-12-31).
+
+- `settle` works in turns of a fifth of a second. Whoever changes a source, asks or stops goes first, and waits for about
+  half a second at most. On a slow disk one step can take longer. Then it is broken off, undone and done again later.
+- SQLite puts its word lists together bit by bit and keeps the old lists until all is done. Its `secure-delete` passes those
+  over, so `settle` finishes what was begun. Otherwise words stay in the file.
+- A long text goes four passages at a time. No file can take it up again meanwhile: one that comes back is read anew.
+- `look` tells its count first and erases nothing. A program in Rust calls `settle` afterwards.
+- A removed source stands in the index without its name until SQLite's side file is emptied too. By that `is_unsettled` knows
+  after a stop or a crash that there is more to do.
+- Another program that uses the same index cannot be seen, so it waits for the end of a turn.
 
 ## How a file that breaks its reader is contained
 

@@ -13,6 +13,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Fixed (2026-12-31, erasing keeps nobody waiting)
+
+- While the text of a removed folder is erased, adding, counting, approving, removing, asking and stopping wait for half a second
+  at most. After a folder with 700 long PDFs a new one got no count for seven minutes. An erasing that was cut goes on by itself,
+  also at the next start ([how](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/knowledge.md#how-a-text-is-erased)).
+- After a large folder was removed, single words of it could stay in the index file. Now none does.
+- A count and a reading say that they are done before the erasing begins. `Knowledge::look` erases nothing any more: a program
+  in Rust calls `settle` after it.
+
 ### Fixed (2026-12-31, source numbers in round brackets)
 
 - `(Quelle 1)` and `(Source 1)` in an answer become the source number `[1]`. Such a note in a document counts for nothing.

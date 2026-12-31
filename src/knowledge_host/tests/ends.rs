@@ -91,7 +91,7 @@ fn another_program_between_two_tries_does_not_end_a_reading() {
     let lock = lab.dir.path().join("index/job.lock");
     let other = fs::File::options().write(true).open(lock).unwrap();
     other.lock().unwrap();
-    std::thread::sleep(5 * lab.host.share_pause);
+    std::thread::sleep(5 * lab.host.pause);
     assert!(!lab.is_idle(), "{:?}", lab.end().failure);
     drop(other);
     lab.folder_is_there(true);
@@ -203,6 +203,160 @@ fn what_an_app_could_not_erase_any_more_is_erased_at_the_next_start() {
     // Nothing is left, so the next start has no job.
     let third = Lab::at(lab.dir.clone(), None);
     assert!(third.watch().recv().is_err());
+}
+
+/// A lab that has read the folder `viel` with so much text that nobody erases it in a moment, and that folder's number.
+fn with_much_text(passages: usize) -> (Lab, u32) {
+    let lab = with_letter();
+    let words = (0..passages * 240).map(|i| format!("zebra{:04x}", i * 7_919 % 65_536));
+    let text = words.collect::<Vec<_>>().join(" ");
+    lab.write("viel/buch.txt", &text);
+    let id = lab.add("viel");
+    assert_eq!(lab.read_state(), KnowledgeJobState::Done);
+    assert!(traces(&lab, "zebra") > 0);
+    (lab, id)
+}
+
+fn time<T>(waits: &mut Vec<Duration>, work: impl FnOnce() -> T) -> T {
+    let start = Instant::now();
+    let done = work();
+    waits.push(start.elapsed());
+    done
+}
+
+#[test]
+fn an_erasing_keeps_nobody_waiting_who_adds_counts_approves_removes_or_stops() {
+    let (lab, much) = with_much_text(1_200);
+    lab.write("b/1.txt", "eins");
+    let root = lab.dir.path().join("b").to_str().unwrap().to_string();
+    let source = NewSource {
+        root,
+        ..NewSource::default()
+    };
+    let host = &lab.host;
+    let mut waits = Vec::new();
+    time(&mut waits, || host.remove_source(much)).unwrap();
+    for _ in 0..4 {
+        std::thread::sleep(Duration::from_millis(300));
+        let id = time(&mut waits, || host.put_source(&source)).unwrap();
+        let look = time(&mut waits, || {
+            host.look(id, Missing::Ask).unwrap();
+            lab.end()
+        });
+        assert_eq!(
+            (look.job, look.state, look.handled),
+            (KnowledgeJobKind::Look, KnowledgeJobState::Done, 1)
+        );
+        std::thread::sleep(Duration::from_millis(300));
+        time(&mut waits, || host.approve(id, &[], &[])).unwrap();
+        time(&mut waits, || host.remove_source(id)).unwrap();
+    }
+    time(&mut waits, || {
+        host.jobs.stop();
+        wait_until(|| lab.is_idle());
+    });
+    assert!(traces(&lab, "zebra") > 0, "there was nothing to wait for");
+    waits.sort();
+    println!("{waits:?}");
+    // A person is promised half a second; two of them may meet another program of this machine.
+    let most = waits[waits.len() - 3];
+    assert!(most < Duration::from_millis(500), "{waits:?}");
+}
+
+#[test]
+fn an_erasing_that_was_cut_goes_on_by_itself() {
+    let (lab, much) = with_much_text(60);
+    lab.host.remove_source(much).unwrap();
+    lab.host.jobs.stop();
+    let end = lab.end();
+    assert_eq!(
+        (end.job, end.state),
+        (KnowledgeJobKind::Tidy, KnowledgeJobState::Stopped)
+    );
+    assert!(traces(&lab, "zebra") > 0);
+    wait_until(|| traces(&lab, "zebra") == 0);
+    // Nobody asked for that one, so nobody hears of it.
+    assert_eq!(lab.end(), end);
+}
+
+#[test]
+fn another_program_in_between_spoils_no_erasing_and_leaves_it_for_later() {
+    let (lab, much) = with_much_text(4);
+    let lock = lab.dir.path().join("index/job.lock");
+    let other = fs::File::options().write(true).open(lock).unwrap();
+    other.lock().unwrap();
+    lab.host.remove_source(much).unwrap();
+    let end = lab.end();
+    assert_eq!(
+        (end.job, end.state, end.failure),
+        (KnowledgeJobKind::Tidy, KnowledgeJobState::Stopped, None)
+    );
+    std::thread::sleep(3 * lab.host.pause);
+    assert!(traces(&lab, "zebra") > 0);
+    drop(other);
+    wait_until(|| traces(&lab, "zebra") == 0);
+}
+
+#[test]
+fn what_is_taken_out_during_a_reading_is_erased_after_it() {
+    let (lab, much) = with_much_text(4);
+    lab.write("b/1.txt", "eins");
+    lab.add("b");
+    let asked = lab.gate.asked.load(NOW);
+    lab.gate.passes.store(0, NOW);
+    lab.host.read().unwrap();
+    wait_until(|| lab.gate.asked.load(NOW) > asked);
+    lab.host.remove_source(much).unwrap();
+    lab.gate.passes.store(usize::MAX, NOW);
+    let end = lab.end();
+    assert_eq!(
+        (end.job, end.state),
+        (KnowledgeJobKind::Read, KnowledgeJobState::Done)
+    );
+    wait_until(|| traces(&lab, "zebra") == 0);
+    assert_eq!(lab.end(), end);
+}
+
+#[test]
+fn what_is_left_out_is_erased_after_the_next_reading() {
+    let lab = with_letter();
+    lab.write("b/privat/1.txt", "zebra");
+    let id = lab.add("b");
+    assert_eq!(lab.read_state(), KnowledgeJobState::Done);
+    assert!(traces(&lab, "zebra") > 0);
+    lab.host.approve(id, &["privat".into()], &[]).unwrap();
+    assert_eq!(lab.read_state(), KnowledgeJobState::Done);
+    wait_until(|| traces(&lab, "zebra") == 0);
+}
+
+/// Only [`an_app_that_is_killed_while_it_erases_goes_on_at_the_next_start`] gives it something to do.
+#[test]
+fn app_that_erases_until_it_is_killed() {
+    let Some(dir) = std::env::var_os(APP_DIR) else {
+        return;
+    };
+    let host = host_over(&PathBuf::from(dir), Gate::new(0), None);
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(host.knowledge.is_unsettled().unwrap());
+    println!("in the middle");
+    std::thread::sleep(BOUND);
+}
+
+#[test]
+fn an_app_that_is_killed_while_it_erases_goes_on_at_the_next_start() {
+    let (lab, much) = with_much_text(600);
+    lab.host.knowledge.remove_source(much).unwrap();
+    let mut app = another_app("ends::app_that_erases_until_it_is_killed", lab.dir.path())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(app.stdout.take().unwrap()).lines();
+    assert!(lines.any(|line| line.unwrap().contains("in the middle")));
+    app.kill().unwrap();
+    app.wait().unwrap();
+    assert!(traces(&lab, "zebra") > 0);
+    let next = Lab::at(lab.dir.clone(), None);
+    assert_eq!(next.end().state, KnowledgeJobState::Done);
+    assert_eq!(traces(&next, "zebra"), 0);
 }
 
 #[test]

@@ -235,7 +235,8 @@ pub(crate) fn file_from(row: &Row<'_>) -> rusqlite::Result<FileRef> {
 }
 
 impl Knowledge {
-    /// Like every question about the index this waits for no job: only a change does, for one batch of it.
+    /// Like every question about the index this waits for no job: only a change does, for one batch of it, and for an erasing
+    /// no longer than a moment.
     pub fn sources(&self) -> Result<Vec<Source>, KnowledgeError> {
         all(&self.reader()?)
     }

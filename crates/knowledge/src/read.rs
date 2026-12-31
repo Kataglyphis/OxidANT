@@ -18,7 +18,7 @@ use crate::kinds::State;
 use crate::patience::unless;
 use crate::sources;
 use crate::store::{self, Reading, Taken};
-use crate::{Answers, Control, Knowledge, KnowledgeError, Parse};
+use crate::{Busy, Control, Knowledge, KnowledgeError, Parse};
 
 /// Beside the index: the files being read right now. What stands there after a start killed the program.
 const IN_PROGRESS_FILE: &str = "in_progress";
@@ -224,7 +224,7 @@ struct Desk {
     files: Arc<dyn Files>,
     known: Arc<Knows>,
     control: Arc<Control>,
-    answers: Answers,
+    answers: Busy,
     parse: Arc<Parse>,
     max_file_bytes: u64,
 }

@@ -217,10 +217,7 @@ fn host_over(dir: &Path, files: Arc<dyn Files>, meaning: Option<String>) -> Host
         dir: index,
         meaning,
     };
-    Host {
-        share_pause: Duration::from_millis(100),
-        ..Host::over(asked, knowledge)
-    }
+    Host::over(asked, knowledge, Duration::from_millis(100))
 }
 
 fn question(text: &str) -> KnowledgeQuestion {
@@ -575,11 +572,11 @@ fn a_source_that_is_taken_out_leaves_no_word_in_the_index() {
     let gone = Err(refused(KnowledgeFailureKind::NoSuchSource));
     assert_eq!(lab.host.look(id, Missing::Ask), gone);
     assert!(lab.dir.path().join(LETTER.0).exists());
-    // A next job never has to wait for the tidying: it does the rest of it.
+    // A next job never waits for the erasing, which goes on after it by itself.
     lab.host.remove_source(b).unwrap();
     lab.host.read().unwrap();
     assert_eq!(lab.end().job, KnowledgeJobKind::Read);
-    assert_eq!(traces(&lab, "eins"), 0);
+    wait_until(|| traces(&lab, "eins") == 0);
 }
 
 #[test]

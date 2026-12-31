@@ -554,7 +554,8 @@ fn now() -> i64 {
 }
 
 impl Knowledge {
-    /// Walks one source and brings the list of its files up to date. Opens no file.
+    /// Walks one source and brings the list of its files up to date. Opens no file, and leaves what it found to be gone to
+    /// [`Self::settle`].
     pub fn look(
         &self,
         id: u32,
@@ -572,9 +573,7 @@ impl Knowledge {
             self.walk(&mut recorder, control)?;
         }
         recorder.finish(control.is_stopped(), missing)?;
-        let report = recorder.report;
-        self.settle_in_job(control)?;
-        Ok(report)
+        Ok(recorder.report)
     }
 
     /// Lists every folder and records what stands in it. After a stop no lister is waited for: on a share that sleeps one

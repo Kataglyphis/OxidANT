@@ -1,15 +1,18 @@
-//! The SQLite file: its tables, how a text goes in once however many files hold it, and how it is erased.
+//! The SQLite file: its tables, who writes to it, and how a text goes in once however many files hold it.
 
 use std::fs::{File, OpenOptions, TryLockError};
-use std::path::Path;
+use std::ops::{Deref, DerefMut};
+use std::path::{Path, PathBuf};
+use std::sync::{MutexGuard, PoisonError};
 use std::time::Duration;
 
+use rusqlite::hooks::Wal;
 use rusqlite::{
     params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
 };
 
 use crate::kinds::State;
-use crate::{meaning, Control, Knowledge, KnowledgeError};
+use crate::{meaning, AtWork, Busy, Knowledge, KnowledgeError};
 
 pub const INDEX_FILE: &str = "index.sqlite";
 const JOB_FILE: &str = "job.lock";
@@ -20,14 +23,14 @@ const SCHEMA_VERSION: i32 = 2;
 const READER_VERSION: i64 = 1;
 /// Another connection's short write is waited for, never reported.
 const BUSY_WAIT: Duration = Duration::from_secs(5);
+/// SQLite itself asks only every 100 ms after a while, and would miss the short time between two turns of an erasing.
+const ASK_AGAIN: Duration = Duration::from_millis(5);
+/// So many pages in the side file are moved to their place, as SQLite does by itself.
+const SIDE_FILE_PAGES: i32 = 1_000;
 /// The longest piece of text in one row; an answer cuts its excerpts out of these.
 pub(crate) const PART_CHARS: usize = 2_400;
 /// A longer document belongs to the library, where it cannot push a letter out of an answer.
 const PAPER_PAGES: usize = 40;
-/// A missing file's text goes after this many walks at the latest, even while other files still wait.
-const MISSING_ROUNDS: i64 = 3;
-const FILES_PER_BATCH: usize = 1_000;
-const TEXTS_PER_BATCH: usize = 200;
 
 const SCHEMA: &str = "
 CREATE TABLE source(
@@ -121,21 +124,13 @@ pub struct Reading {
     pub todo: Vec<(u32, String)>,
 }
 
-/// What one `settle` did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct SettleReport {
-    pub files_erased: u64,
-    pub texts_erased: u64,
-    /// Texts that went from the papers to the library or back.
-    pub texts_moved: u64,
-    /// False while another connection still reads: erased words may stand in SQLite's side file until the next time.
-    pub side_file_emptied: bool,
-}
-
 /// Opens the index at `path`, or creates it in an empty or missing file.
 pub fn open(path: &Path) -> Result<Connection, KnowledgeError> {
     let mut db = Connection::open(path)?;
-    db.busy_timeout(BUSY_WAIT)?;
+    db.busy_handler(Some(|asked: i32| {
+        std::thread::sleep(ASK_AGAIN);
+        ASK_AGAIN * asked.unsigned_abs() < BUSY_WAIT
+    }))?;
     // A transaction that reads first and then wants to write gets no wait: it fails while another program writes.
     db.set_transaction_behavior(TransactionBehavior::Immediate);
     // One statement sees one state, whatever another program does meanwhile.
@@ -282,7 +277,7 @@ fn shelf_of(tx: &Transaction<'_>, content: i64) -> Result<String, KnowledgeError
 }
 
 /// Puts a text into the table its files now ask for, without opening one of them; returns whether it moved.
-fn settle_shelf(tx: &Transaction<'_>, content: i64) -> Result<bool, KnowledgeError> {
+pub(crate) fn settle_shelf(tx: &Transaction<'_>, content: i64) -> Result<bool, KnowledgeError> {
     let now: String = tx
         .prepare_cached("SELECT shelf FROM content WHERE id = ?1")?
         .query_row([content], |row| row.get(0))?;
@@ -297,33 +292,52 @@ fn settle_shelf(tx: &Transaction<'_>, content: i64) -> Result<bool, KnowledgeErr
          WHERE rowid IN (SELECT id FROM passage WHERE content_id = ?1)"
     ))?
     .execute([content])?;
-    erase_text(tx, content, &now)?;
+    tx.prepare_cached(&format!(
+        "DELETE FROM {now}_text WHERE rowid IN (SELECT id FROM passage WHERE content_id = ?1)"
+    ))?
+    .execute([content])?;
     Ok(true)
 }
 
-fn erase_text(tx: &Transaction<'_>, content: i64, shelf: &str) -> Result<(), KnowledgeError> {
-    tx.prepare_cached(&format!(
-        "DELETE FROM {shelf}_text WHERE rowid IN (SELECT id FROM passage WHERE content_id = ?1)"
-    ))?
+/// Erases at most `most` passages of a text no file holds any more; returns whether nothing of it is left.
+pub(crate) fn erase_part(
+    tx: &Transaction<'_>,
+    content: i64,
+    most: usize,
+) -> Result<bool, KnowledgeError> {
+    // The same file may come back in between. It has to be read anew then, for half of its text is gone.
+    tx.prepare_cached(
+        "UPDATE content SET sha256 = CAST('gone ' || id AS BLOB) WHERE id = ?1 AND length(sha256) = 32",
+    )?
     .execute([content])?;
-    Ok(())
-}
-
-/// Erases a text no file holds any more.
-fn erase(tx: &Transaction<'_>, content: i64) -> Result<(), KnowledgeError> {
     let shelf: String = tx
         .prepare_cached("SELECT shelf FROM content WHERE id = ?1")?
         .query_row([content], |row| row.get(0))?;
-    erase_text(tx, content, &shelf)?;
-    meaning::erase(tx, content)?;
+    let mut passages: Vec<i64> = {
+        let mut rows =
+            tx.prepare_cached("SELECT id FROM passage WHERE content_id = ?1 LIMIT ?2")?;
+        let found = rows.query_map(params![content, most], |row| row.get(0))?;
+        found.collect::<Result<_, _>>()?
+    };
+    // The word list collects only rising numbers.
+    passages.sort_unstable();
+    meaning::erase(tx, &passages)?;
+    for passage in &passages {
+        tx.prepare_cached(&format!("DELETE FROM {shelf}_text WHERE rowid = ?1"))?
+            .execute([passage])?;
+        tx.prepare_cached("DELETE FROM passage WHERE id = ?1")?
+            .execute([passage])?;
+    }
+    if passages.len() == most {
+        return Ok(false);
+    }
     for sql in [
-        "DELETE FROM passage WHERE content_id = ?1",
         "DELETE FROM page_todo WHERE content_id = ?1",
         "DELETE FROM content WHERE id = ?1",
     ] {
         tx.prepare_cached(sql)?.execute([content])?;
     }
-    Ok(())
+    Ok(true)
 }
 
 /// `text` in pieces of at most [`PART_CHARS`] letters, cut at a space where one is near.
@@ -345,9 +359,71 @@ fn split(text: &str) -> Vec<&str> {
     parts
 }
 
+/// A job that writes much through the connection for changes.
+#[derive(Debug)]
+pub(crate) struct Job {
+    _turn: File,
+    _works: AtWork,
+}
+
+/// The connection for changes, and the sign for an erasing that somebody wants the index.
+pub(crate) struct Writing<'a> {
+    db: MutexGuard<'a, Connection>,
+    _change: AtWork,
+}
+
+impl Deref for Writing<'_> {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        &self.db
+    }
+}
+
+impl DerefMut for Writing<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        &mut self.db
+    }
+}
+
+/// Opens the index for changes. Only the commits of `jobs` empty the side file, as SQLite would have every commit do: a page
+/// that adds a folder would wait for all that an erasing wrote, of this program or another.
+pub(crate) fn open_writer(path: &Path, jobs: Busy) -> Result<Connection, KnowledgeError> {
+    let mut db = open(path)?;
+    db.wal_hook(Some(move |side_file: &mut Wal, pages| {
+        if pages >= SIDE_FILE_PAGES && jobs.any() {
+            // Somebody else may do it right now; the next commit asks again.
+            let _ = side_file.checkpoint();
+        }
+        Ok(())
+    }))?;
+    Ok(db)
+}
+
 impl Knowledge {
-    /// The right to look, read or erase, held until the file is dropped; the operating system frees it after a crash.
-    pub(crate) fn job(&self) -> Result<File, KnowledgeError> {
+    pub(crate) fn index_file(&self) -> PathBuf {
+        self.dir.join(INDEX_FILE)
+    }
+
+    // A panic in one job leaves a transaction that rolled back, not a broken connection.
+    pub(crate) fn writer(&self) -> Writing<'_> {
+        let change = self.changes.begin();
+        Writing {
+            db: self.writer.lock().unwrap_or_else(PoisonError::into_inner),
+            _change: change,
+        }
+    }
+
+    /// The right to look, read or understand, until it is dropped.
+    pub(crate) fn job(&self) -> Result<Job, KnowledgeError> {
+        Ok(Job {
+            _turn: self.job_file()?,
+            _works: self.jobs.begin(),
+        })
+    }
+
+    /// The right to work in the index, held until the file is dropped; the operating system frees it after a crash.
+    pub(crate) fn job_file(&self) -> Result<File, KnowledgeError> {
         let failed = |e: std::io::Error| KnowledgeError::Storage(format!("{JOB_FILE}: {e}"));
         let file = OpenOptions::new()
             .create(true)
@@ -360,109 +436,6 @@ impl Knowledge {
             Err(TryLockError::WouldBlock) => Err(KnowledgeError::IndexBusy),
             Err(TryLockError::Error(e)) => Err(failed(e)),
         }
-    }
-
-    /// Erases what was taken out and moves texts whose folders changed; may run long after a large removal.
-    /// Nothing found it any more before this ran.
-    pub fn settle(&self, control: &Control) -> Result<SettleReport, KnowledgeError> {
-        let _job = self.job()?;
-        self.settle_in_job(control)
-    }
-
-    /// Whether an earlier program ended before it had settled. One that works right now is no earlier one.
-    pub fn is_unsettled(&self) -> Result<bool, KnowledgeError> {
-        let _job = match self.job() {
-            Err(KnowledgeError::IndexBusy) => return Ok(false),
-            job => job?,
-        };
-        let sql = "SELECT EXISTS (SELECT 1 FROM source WHERE removed = 1)
-            OR EXISTS (SELECT 1 FROM source s JOIN file f ON f.source_id = s.id AND f.state = 'gone')
-            OR EXISTS (SELECT 1 FROM content WHERE due = 1)";
-        Ok(self.reader()?.query_row(sql, [], |row| row.get(0))?)
-    }
-
-    pub(crate) fn settle_in_job(&self, control: &Control) -> Result<SettleReport, KnowledgeError> {
-        let mut report = SettleReport::default();
-        let sources: Vec<i64> = {
-            let db = self.writer();
-            let mut rows = db.prepare("SELECT id FROM source")?;
-            let ids = rows.query_map([], |row| row.get(0))?;
-            ids.collect::<Result<_, _>>()?
-        };
-        for source in sources {
-            while !control.is_stopped() {
-                let erased = self.erase_files(source)?;
-                report.files_erased += erased as u64;
-                if erased < FILES_PER_BATCH {
-                    break;
-                }
-            }
-        }
-        while !control.is_stopped() && self.settle_texts(&mut report)? {}
-        let db = self.writer();
-        db.execute(
-            "DELETE FROM source WHERE removed = 1 AND NOT EXISTS (SELECT 1 FROM file WHERE source_id = source.id)",
-            [],
-        )?;
-        // Erased text also stands in the write-ahead file until that is emptied.
-        let busy: i64 = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
-        report.side_file_emptied = busy == 0;
-        Ok(report)
-    }
-
-    /// One batch of files nobody may find any more; returns how many went.
-    fn erase_files(&self, source: i64) -> Result<usize, KnowledgeError> {
-        let mut db = self.writer();
-        let tx = db.transaction()?;
-        let files: Vec<(i64, Option<i64>)> = {
-            let mut rows = tx.prepare_cached(
-                "SELECT id, content_id FROM file WHERE source_id = ?1 AND state = 'gone'
-                 UNION ALL
-                 SELECT id, content_id FROM file WHERE source_id = ?1 AND state = 'missing' AND (
-                    round <= (SELECT round FROM source WHERE id = ?1) - ?2
-                    OR NOT EXISTS (SELECT 1 FROM file WHERE source_id = ?1 AND state = 'waiting'))
-                 LIMIT ?3",
-            )?;
-            let found = rows
-                .query_map(params![source, MISSING_ROUNDS, FILES_PER_BATCH], |row| {
-                    Ok((row.get(0)?, row.get(1)?))
-                })?;
-            found.collect::<Result<_, _>>()?
-        };
-        for (file, content) in &files {
-            tx.prepare_cached("DELETE FROM file_name WHERE rowid = ?1")?
-                .execute([file])?;
-            tx.prepare_cached("DELETE FROM file WHERE id = ?1")?
-                .execute([file])?;
-            tx.prepare_cached("UPDATE content SET due = 1 WHERE id = ?1")?
-                .execute([content])?;
-        }
-        tx.commit()?;
-        Ok(files.len())
-    }
-
-    /// One batch of texts whose files changed; returns whether there may be more.
-    fn settle_texts(&self, report: &mut SettleReport) -> Result<bool, KnowledgeError> {
-        let mut db = self.writer();
-        let tx = db.transaction()?;
-        let due: Vec<(i64, bool)> = {
-            let mut rows = tx.prepare_cached(
-                "SELECT id, EXISTS (SELECT 1 FROM file WHERE content_id = content.id) FROM content
-                 WHERE due = 1 LIMIT ?1",
-            )?;
-            let found = rows.query_map([TEXTS_PER_BATCH], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            found.collect::<Result<_, _>>()?
-        };
-        for (content, held) in &due {
-            if !held {
-                erase(&tx, *content)?;
-                report.texts_erased += 1;
-            } else if settle_shelf(&tx, *content)? {
-                report.texts_moved += 1;
-            }
-        }
-        tx.commit()?;
-        Ok(due.len() == TEXTS_PER_BATCH)
     }
 }
 

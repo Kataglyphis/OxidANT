@@ -50,6 +50,9 @@ mod read;
 mod read_tests;
 #[cfg(test)]
 mod scale_tests;
+mod settle;
+#[cfg(test)]
+mod settle_tests;
 mod shelf;
 mod sources;
 mod steps;
@@ -65,7 +68,7 @@ mod words;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use kataglyphis_text::CancelToken;
 use rusqlite::Connection;
@@ -85,9 +88,10 @@ pub use query::{Found, Place};
 pub use questions::{Author, Draw, Question, QuestionKind, Written};
 pub use ranking::Ranking;
 pub use read::{Ended, Pace, ReadReport};
+pub use settle::SettleReport;
 pub use sources::{FileRef, NewSource, Source, SourceStatus, StateCount};
 pub use steps::{Step, StepKind};
-pub use store::{Page, Reading, SettleReport};
+pub use store::{Page, Reading};
 pub use understand::Understood;
 pub use walk::{Held, LookReport, Missing};
 
@@ -159,18 +163,19 @@ impl Control {
 /// Turns one file's name and bytes into text; it calls the last argument after every page.
 type Parse = dyn Fn(&str, Vec<u8>, &dyn Fn()) -> Reading + Send + Sync;
 
-/// How many answers are in the making. A reading stands aside meanwhile: beside it the model runs at half its speed.
-#[derive(Clone, Default)]
-pub(crate) struct Answers(Arc<AtomicUsize>);
+/// How many of something are at work just now, for a job that stands aside meanwhile.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Busy(Arc<AtomicUsize>);
 
-/// One answer in the making, until it is dropped.
-#[must_use = "a reading goes on as soon as this is dropped"]
-pub struct Answering(Answers);
+/// One of them, until it is dropped.
+#[must_use = "a job goes on as soon as this is dropped"]
+#[derive(Debug)]
+pub struct AtWork(Busy);
 
-impl Answers {
-    pub(crate) fn begin(&self) -> Answering {
+impl Busy {
+    pub(crate) fn begin(&self) -> AtWork {
         self.0.fetch_add(1, Ordering::SeqCst);
-        Answering(self.clone())
+        AtWork(self.clone())
     }
 
     pub(crate) fn any(&self) -> bool {
@@ -178,7 +183,7 @@ impl Answers {
     }
 }
 
-impl Drop for Answering {
+impl Drop for AtWork {
     fn drop(&mut self) {
         self.0 .0.fetch_sub(1, Ordering::SeqCst);
     }
@@ -187,15 +192,23 @@ impl Drop for Answering {
 /// The index and the folders it knows.
 pub struct Knowledge {
     dir: PathBuf,
-    /// The one connection that writes; a job holds it per batch, so the app's own changes get in between.
+    /// The connection for changes; a job holds it per batch. Only an erasing has its own ([`settle`]).
     writer: Mutex<Connection>,
+    /// Who has the writer or waits for it.
+    changes: Busy,
+    /// The jobs that write through it.
+    jobs: Busy,
     files: Arc<dyn files::Files>,
     limits: Limits,
     pace: Pace,
     /// [`extract::extract`]; the tests put parsers that hang and panic here.
     parse: Arc<Parse>,
-    answers: Answers,
+    /// A reading stands aside for them: beside it the model runs at half its speed.
+    answers: Busy,
     embedder: Option<LocalEmbedder>,
+    /// So many microseconds an erasing waits whenever it looks at the clock.
+    #[cfg(test)]
+    slow_disk: Arc<AtomicU64>,
 }
 
 impl Knowledge {
@@ -222,21 +235,27 @@ impl Knowledge {
         if place::is_on_network(dir) {
             return Err(KnowledgeError::IndexOnNetwork);
         }
+        let jobs = Busy::default();
+        let writer = store::open_writer(&dir.join(store::INDEX_FILE), jobs.clone())?;
         Ok(Self {
-            writer: Mutex::new(store::open(&dir.join(store::INDEX_FILE))?),
+            writer: Mutex::new(writer),
+            changes: Busy::default(),
+            jobs,
             dir: dir.to_path_buf(),
             files,
             limits,
             pace,
             parse: Arc::new(extract::extract),
-            answers: Answers::default(),
+            answers: Busy::default(),
             embedder: None,
+            #[cfg(test)]
+            slow_disk: Arc::default(),
         })
     }
 
     /// Lets a reading in this program stand aside from now on. [`Knowledge::ask`] does so itself; this is for the
     /// search and the loading of a model before it.
-    pub fn stand_aside(&self) -> Answering {
+    pub fn stand_aside(&self) -> AtWork {
         self.answers.begin()
     }
 
@@ -247,11 +266,6 @@ impl Knowledge {
 
     /// A connection for reading beside the writer.
     fn reader(&self) -> Result<Connection, KnowledgeError> {
-        store::open_reader(&self.dir.join(store::INDEX_FILE))
-    }
-
-    // A panic in one job leaves a transaction that rolled back, not a broken connection.
-    fn writer(&self) -> MutexGuard<'_, Connection> {
-        self.writer.lock().unwrap_or_else(PoisonError::into_inner)
+        store::open_reader(&self.index_file())
     }
 }

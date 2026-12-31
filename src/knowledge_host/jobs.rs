@@ -41,9 +41,25 @@ pub(super) struct Running {
     source: Option<u32>,
     pub(super) control: Arc<Control>,
     progress: Mutex<Progress>,
+    /// Nobody asked for it: it goes on with an erasing after another job.
+    by_itself: bool,
 }
 
 impl Running {
+    fn new(kind: KnowledgeJobKind, source: Option<u32>) -> Self {
+        Self {
+            kind,
+            source,
+            control: Arc::default(),
+            progress: Mutex::default(),
+            by_itself: false,
+        }
+    }
+
+    fn erases(&self) -> bool {
+        self.kind == KnowledgeJobKind::Tidy
+    }
+
     pub(super) fn progress(&self) -> MutexGuard<'_, Progress> {
         lock(&self.progress)
     }
@@ -130,37 +146,150 @@ pub(super) struct Slot {
     /// How the last job ended, for a page that is opened later.
     last: Option<KnowledgeJob>,
     watchers: Vec<Watcher>,
-    /// So often something was taken out whose text is still in the index.
-    to_tidy: u32,
+    /// Whether something was taken out whose text is still in the index.
+    to_erase: bool,
+    /// Whether a thread waits to go on with an erasing.
+    waits: bool,
 }
 
 impl Slot {
     fn tell(&mut self, job: &KnowledgeJob) {
         self.watchers.retain(|watcher| watcher(job));
     }
-
-    fn finish(&mut self, job: KnowledgeJob) {
-        self.tell(&job);
-        self.watchers.clear();
-        self.running = None;
-        self.last = Some(job);
-    }
 }
 
-pub(super) struct Jobs {
+/// The one job at a time, and all it works with.
+struct Desk {
     knowledge: Arc<Knowledge>,
-    slot: Arc<Mutex<Slot>>,
+    slot: Mutex<Slot>,
+    /// The wait before an erasing that was cut goes on by itself.
+    pause: Duration,
 }
 
-impl Jobs {
-    pub(super) fn new(knowledge: Arc<Knowledge>) -> Self {
-        Self {
-            knowledge,
-            slot: Arc::default(),
+impl Desk {
+    fn begin(
+        self: &Arc<Self>,
+        slot: &mut Slot,
+        job: Running,
+        work: impl FnOnce(&Running) -> Result<KnowledgeJobState, KnowledgeError> + Send + 'static,
+    ) -> Answer<()> {
+        let job = Arc::new(job);
+        let supervised = (self.clone(), job.clone());
+        // Its first step needs the slot, which the caller holds until the job stands in it.
+        let supervisor = Builder::new().name("knowledge-job".into()).spawn(move || {
+            let (desk, job) = supervised;
+            desk.supervise(&job, work);
+        });
+        supervisor.map_err(|_| refused(KnowledgeFailureKind::Internal))?;
+        slot.running = Some(job);
+        Ok(())
+    }
+
+    /// Runs a job on a thread beside this one, tells its progress, and frees the slot whatever happens to it.
+    fn supervise(
+        self: &Arc<Self>,
+        job: &Arc<Running>,
+        work: impl FnOnce(&Running) -> Result<KnowledgeJobState, KnowledgeError> + Send + 'static,
+    ) {
+        drop(lock(&self.slot));
+        let (ended, end) = channel();
+        let worker = {
+            let (desk, job) = (self.clone(), job.clone());
+            let worker = Builder::new().name("knowledge-work".into());
+            worker.spawn(move || {
+                let end = work(&job);
+                // A walk may have found files that are gone. The erasing finds out what nobody can tell.
+                let left = !job.erases() && desk.knowledge.is_unsettled().unwrap_or(true);
+                desk.finish(&job, job.at_its_end(end), left);
+                let _ = ended.send(());
+            })
+        };
+        if worker.is_ok() {
+            tell_until(&end, &self.slot, job);
+        }
+        if !matches!(worker.map(JoinHandle::join), Ok(Ok(()))) {
+            let end = KnowledgeJob {
+                state: KnowledgeJobState::Failed,
+                failure: Some(refused(KnowledgeFailureKind::Internal)),
+                ..job.now()
+            };
+            self.finish(job, end, false);
         }
     }
 
-    /// Starts `work` and returns. At its end the same job erases what was taken out meanwhile.
+    /// Tells the end of `job` and frees the slot. In the same step the erasing begins if something is `left` for it.
+    fn finish(self: &Arc<Self>, job: &Running, end: KnowledgeJob, left: bool) {
+        let mut slot = lock(&self.slot);
+        slot.tell(&end);
+        slot.watchers.clear();
+        slot.running = None;
+        let state = end.state;
+        slot.to_erase |= left || (job.erases() && state != KnowledgeJobState::Done);
+        // Whoever asked for the job before it still wants to know how that one ended.
+        if !job.by_itself || state == KnowledgeJobState::Failed {
+            slot.last = Some(end);
+        }
+        match state {
+            _ if !slot.to_erase => {}
+            KnowledgeJobState::Stopped => self.erase_later(&mut slot),
+            // It would fail again; the end of the next job is the next try.
+            KnowledgeJobState::Failed if job.erases() => {}
+            _ => self.erase(&mut slot, true),
+        }
+    }
+
+    /// Starts to erase what was taken out.
+    fn erase(self: &Arc<Self>, slot: &mut Slot, by_itself: bool) {
+        let job = Running {
+            by_itself,
+            ..Running::new(KnowledgeJobKind::Tidy, None)
+        };
+        let knowledge = self.knowledge.clone();
+        let erasing = move |job: &Running| match knowledge.settle(&job.control) {
+            Ok(report) if report.side_file_emptied => Ok(job.ended()),
+            // Another program works in the index, or reads in it: what is left is for later.
+            Ok(_) | Err(KnowledgeError::IndexBusy) => Ok(KnowledgeJobState::Stopped),
+            Err(e) => Err(e),
+        };
+        // Without a thread for it the next job does it; nothing finds the text until then.
+        slot.to_erase = self.begin(slot, job, erasing).is_err();
+    }
+
+    /// Goes on with an erasing after a while, unless a job came first: that one does so at its end.
+    fn erase_later(self: &Arc<Self>, slot: &mut Slot) {
+        if slot.waits {
+            return;
+        }
+        let (desk, pause) = (Arc::downgrade(self), self.pause);
+        let waiting = Builder::new().name("knowledge-later".into());
+        let waiting = waiting.spawn(move || {
+            std::thread::sleep(pause);
+            let Some(desk) = desk.upgrade() else {
+                return;
+            };
+            let mut slot = lock(&desk.slot);
+            slot.waits = false;
+            if slot.to_erase && slot.running.is_none() {
+                desk.erase(&mut slot, true);
+            }
+        });
+        slot.waits = waiting.is_ok();
+    }
+}
+
+pub(super) struct Jobs(Arc<Desk>);
+
+impl Jobs {
+    /// An erasing that was cut goes on after `pause`.
+    pub(super) fn new(knowledge: Arc<Knowledge>, pause: Duration) -> Self {
+        Self(Arc::new(Desk {
+            knowledge,
+            slot: Mutex::default(),
+            pause,
+        }))
+    }
+
+    /// Starts `work` and returns.
     pub(super) fn start(
         &self,
         kind: KnowledgeJobKind,
@@ -168,16 +297,16 @@ impl Jobs {
         work: impl FnOnce(&Running) -> Result<KnowledgeJobState, KnowledgeError> + Send + 'static,
     ) -> Answer<()> {
         let mut slot = self.make_room()?;
-        self.begin(&mut slot, kind, source, work)
+        self.0.begin(&mut slot, Running::new(kind, source), work)
     }
 
-    /// The slot without a job. A `Tidy` makes room, for the next job goes on with its work; any other is in the way.
+    /// The slot without a job. A `Tidy` makes room and goes on afterwards; any other job is in the way.
     pub(super) fn make_room(&self) -> Answer<MutexGuard<'_, Slot>> {
         loop {
-            let slot = lock(&self.slot);
+            let slot = lock(&self.0.slot);
             match &slot.running {
                 None => return Ok(slot),
-                Some(job) if job.kind == KnowledgeJobKind::Tidy => job.control.stop(),
+                Some(job) if job.erases() => job.control.stop(),
                 Some(_) => return Err(refused(KnowledgeFailureKind::JobRunning)),
             }
             drop(slot);
@@ -185,50 +314,20 @@ impl Jobs {
         }
     }
 
-    fn begin(
-        &self,
-        slot: &mut Slot,
-        kind: KnowledgeJobKind,
-        source: Option<u32>,
-        work: impl FnOnce(&Running) -> Result<KnowledgeJobState, KnowledgeError> + Send + 'static,
-    ) -> Answer<()> {
-        let job = Arc::new(Running {
-            kind,
-            source,
-            control: Arc::default(),
-            progress: Mutex::default(),
-        });
-        let supervised = (self.knowledge.clone(), self.slot.clone(), job.clone());
-        // Its first step needs the slot, which the caller holds until the job stands in it.
-        let supervisor = Builder::new().name("knowledge-job".into()).spawn(move || {
-            let (knowledge, slot, job) = supervised;
-            supervise(&knowledge, &slot, &job, work);
-        });
-        supervisor.map_err(|_| refused(KnowledgeFailureKind::Internal))?;
-        slot.running = Some(job);
-        Ok(())
-    }
-
-    /// Lets the next job, or the one that runs, erase what was taken out.
-    pub(super) fn tidy_later(&self) {
-        lock(&self.slot).to_tidy += 1;
-    }
-
-    /// Erases what was taken out, now or at the end of the job that runs.
-    pub(super) fn tidy(&self) {
-        let mut slot = lock(&self.slot);
-        slot.to_tidy += 1;
+    /// Erases what was taken out, now or after the job that runs.
+    pub(super) fn erase(&self) {
+        let mut slot = lock(&self.0.slot);
+        slot.to_erase = true;
         if slot.running.is_none() {
-            // Without a thread for it the next job does it; nothing finds the text until then.
-            let _ = self.begin(&mut slot, KnowledgeJobKind::Tidy, None, |job| {
-                Ok(job.ended())
-            });
+            self.0.erase(&mut slot, false);
         }
     }
 
     pub(super) fn watch(&self, watcher: Watcher) {
-        let mut slot = lock(&self.slot);
+        let mut slot = lock(&self.0.slot);
         let (now, goes_on) = match (&slot.running, &slot.last) {
+            // A quick job may be over before its page watches it, and an erasing have begun.
+            (Some(job), Some(last)) if job.by_itself => (last.clone(), false),
             (Some(job), _) => (job.now(), true),
             (None, Some(last)) => (last.clone(), false),
             (None, None) => return,
@@ -239,7 +338,7 @@ impl Jobs {
     }
 
     fn control(&self) -> Option<Arc<Control>> {
-        let slot = lock(&self.slot);
+        let slot = lock(&self.0.slot);
         slot.running.as_ref().map(|job| job.control.clone())
     }
 
@@ -253,37 +352,6 @@ impl Jobs {
         if let Some(control) = self.control() {
             control.stop();
         }
-    }
-}
-
-/// Runs a job on a thread beside this one, tells its progress, and frees the slot whatever happens to it.
-fn supervise(
-    knowledge: &Arc<Knowledge>,
-    slot: &Arc<Mutex<Slot>>,
-    job: &Arc<Running>,
-    work: impl FnOnce(&Running) -> Result<KnowledgeJobState, KnowledgeError> + Send + 'static,
-) {
-    drop(lock(slot));
-    let (ended, end) = channel();
-    let worker = {
-        let (knowledge, slot, job) = (knowledge.clone(), slot.clone(), job.clone());
-        let worker = Builder::new().name("knowledge-work".into());
-        worker.spawn(move || {
-            let end = work(&job);
-            let tidy = || knowledge.settle(&job.control).map(drop);
-            tidy_and_finish(&slot, &job, end, tidy);
-            let _ = ended.send(());
-        })
-    };
-    if worker.is_ok() {
-        tell_until(&end, slot, job);
-    }
-    if !matches!(worker.map(JoinHandle::join), Ok(Ok(()))) {
-        lock(slot).finish(KnowledgeJob {
-            state: KnowledgeJobState::Failed,
-            failure: Some(refused(KnowledgeFailureKind::Internal)),
-            ..job.now()
-        });
     }
 }
 
@@ -305,84 +373,5 @@ fn tell_until(end: &Receiver<()>, slot: &Mutex<Slot>, job: &Arc<Running>) {
         if running.is_some_and(|running| Arc::ptr_eq(running, job)) {
             slot.tell(&now);
         }
-    }
-}
-
-/// Erases what was taken out, and what is taken out meanwhile, then frees the slot in the same step. What it cannot do
-/// it leaves to the next job: nothing finds such a text any more.
-fn tidy_and_finish(
-    slot: &Mutex<Slot>,
-    job: &Running,
-    mut end: Result<KnowledgeJobState, KnowledgeError>,
-    tidy: impl Fn() -> Result<(), KnowledgeError>,
-) {
-    loop {
-        let asked = lock(slot).to_tidy;
-        let tidied = if asked == 0 || job.control.is_stopped() {
-            Ok(())
-        } else {
-            tidy()
-        };
-        let mut held = lock(slot);
-        match tidied {
-            Ok(()) if job.control.is_stopped() => {}
-            Ok(()) if held.to_tidy != asked => continue,
-            Ok(()) => held.to_tidy = 0,
-            // Another program took its turn in between; that says nothing about the work before.
-            Err(KnowledgeError::IndexBusy) if job.kind != KnowledgeJobKind::Tidy => {}
-            Err(e) => end = end.and(Err(e)),
-        }
-        if end == Ok(KnowledgeJobState::Done) {
-            end = Ok(job.ended());
-        }
-        return held.finish(job.at_its_end(end));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::cell::Cell;
-
-    use super::*;
-
-    /// What is left to tidy, and the end of a `kind` whose tidying does what `tidy` says.
-    fn end_of(
-        kind: KnowledgeJobKind,
-        tidy: impl Fn(&Mutex<Slot>) -> Result<(), KnowledgeError>,
-    ) -> (u32, KnowledgeJobState) {
-        let slot = Mutex::new(Slot {
-            to_tidy: 1,
-            ..Slot::default()
-        });
-        let job = Running {
-            kind,
-            source: None,
-            control: Arc::default(),
-            progress: Mutex::default(),
-        };
-        let done = Ok(KnowledgeJobState::Done);
-        tidy_and_finish(&slot, &job, done, || tidy(&slot));
-        let slot = lock(&slot);
-        (slot.to_tidy, slot.last.as_ref().unwrap().state)
-    }
-
-    #[test]
-    fn what_is_taken_out_while_a_job_tidies_is_erased_too() {
-        let rounds = Cell::new(0);
-        let end = end_of(KnowledgeJobKind::Tidy, |slot| {
-            rounds.set(rounds.get() + 1);
-            if rounds.get() == 1 {
-                lock(slot).to_tidy += 1;
-            }
-            Ok(())
-        });
-        assert_eq!((rounds.get(), end), (2, (0, KnowledgeJobState::Done)));
-    }
-
-    #[test]
-    fn another_program_in_between_spoils_no_job_and_leaves_the_rest_to_the_next() {
-        let end = |kind| end_of(kind, |_| Err(KnowledgeError::IndexBusy));
-        assert_eq!(end(KnowledgeJobKind::Read), (1, KnowledgeJobState::Done));
-        assert_eq!(end(KnowledgeJobKind::Tidy), (1, KnowledgeJobState::Failed));
     }
 }
