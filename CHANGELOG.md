@@ -29,6 +29,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `ort-license-mutations.yml` runs in the image. Thirteen recipes load ONNX Runtime, which a bare runner has not, so the run
   after 3.0.0 was red. The sun mask's recipe gets 15 minutes instead of 5.
 
+### Changed (2026-12-31, clippy beside the tests)
+
+- The Linux lanes run fmt and clippy, the Windows target's too, in a job of their own. A pull request no longer waits
+  about 17 minutes for them before its tests start.
+- Every container step prints how much the compiler cache served, and warns when a full cache served too little.
+
 ### Changed
 
 - Three checks run sooner, so a fault no longer waits for a release candidate. Every pull request runs the PowerShell suites

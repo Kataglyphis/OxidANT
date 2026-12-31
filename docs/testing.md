@@ -363,7 +363,7 @@ wasm32 (release, `wasm-bindgen --target web` pinned to `Cargo.lock`) and runs
    runs the same cases through the same exports on the host. Tensors, mappings and detections compare by their
    bits, refusals by kind and text, the class names by their hash. One difference fails the step.
 
-Both Linux lanes run it right after `fmt-clippy`. It needs `node`, which the image has, and installs the
+Both Linux lanes run it after the tests. It needs `node`, which the image has, and installs the
 pinned `wasm-bindgen-cli` into `CARGO_HOME` when it is missing. `cargo test -p kataglyphis_vision_core_web`
 checks the exports against `vision_core` on the host, and the class names against `kataglyphis_core::coco::NAMES`.
 

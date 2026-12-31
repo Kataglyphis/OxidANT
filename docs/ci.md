@@ -38,7 +38,8 @@ CI runs in the family's three tiers
 Runner slots are what is scarce, so a PR gets the cheap signal and the heavy work runs once a night.
 
 - Tier 1, every PR and every push to `develop`. The gates, and one Linux x64 build: the ORT check,
-  the debug build, cargo audit and deny, fmt and clippy, the [quick tests](../third_party/ANTfrastructure/docs/quick-and-full-tests.md) and the three wasm parity checks.
+  the debug build, cargo audit and deny, the [quick tests](../third_party/ANTfrastructure/docs/quick-and-full-tests.md) and the three wasm parity checks.
+  Fmt and clippy, the Windows target's included, run beside it in the job `lint`.
   `scripts/nightly-tests.txt` names the slow tests that wait for the night.
   It and the riscv64 lane build with line tables only and no incremental caches: full debug info filled the runner's disk.
   The `docs.yml` PR run builds the guides without rustdoc. `reusable-linux.yml` takes `full: false` for this.
@@ -302,8 +303,11 @@ half, `bash scripts/linux/ci-container-steps.sh riscv64-test`, runs `cargo test 
 - **The arm64 lane runs natively on `ubuntu-26.04-arm`**, on request; `:latest` is a multi-arch index.
 - **Linux artifacts are named by `VERSION`, not by `github.ref_name`.** On a pull request the ref name is `<number>/merge`, `upload-artifact` refuses a `/` in a name, so a `/` in the name fails *Upload all artifacts* with the build, tests and package green.
 - **Every container step of the Linux lanes is one named step of `scripts/linux/ci-container-steps.sh`**; `reusable-linux.yml` runs exactly `bash scripts/linux/ci-container-steps.sh <step>`, so reproduce one the same way inside the image. Packaging is the exception: `scripts/linux/package-linux.sh`, run `--privileged` for flatpak-builder.
-- The x64 lane runs the Windows type check on every push, as one step after fmt-clippy. It installs nothing,
+- The x64 lane runs the Windows type check on every push, after fmt-clippy in the job `lint`. It installs nothing,
   and the arm64 lane skips it.
+- `lint` keeps its own compiler cache, `<arch>-lint`: clippy's objects are of no use to the build job, and the two
+  together outgrow one cache. Every container step ends with its cache counts, and a line that says
+  `cache full` means the cap in `.github/actions/cargo-cache` is too small for that job.
 - The docs site is `docs.yml`'s, not a lane's. The nightly run checks it after a red lane too, and then does not publish it. How the
   site is built and checked: the hub's [docs sites](../third_party/ANTfrastructure/docs/docs-sites.md). Two rules
   are this repository's:
