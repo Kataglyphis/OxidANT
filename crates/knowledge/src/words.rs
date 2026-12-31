@@ -2,20 +2,21 @@
 
 use std::ops::Range;
 
+use crate::kin;
 use unicode_normalization::char::{decompose_canonical, is_combining_mark};
 
 /// Shorter words match only themselves: "Rad" is not to find "Radio".
 const PREFIX_CHARS: usize = 4;
 /// What an ending may leave over, so that "Kosten" does not turn into "Kost".
 const STEM_CHARS: usize = 5;
-const ENDINGS: [&str; 8] = ["ern", "en", "er", "es", "em", "e", "n", "s"];
+pub(crate) const ENDINGS: [&str; 8] = ["ern", "en", "er", "es", "em", "e", "n", "s"];
 
 /// Words that say nothing about a document, without umlauts as [`fold`] writes them.
 const FILLER_DE: &str = "aber alle allem allen aller alles als also am an auch auf aus bei beim bin bis bist bitte da \
     damit dann das dass dein deine dem den denn der des dich die dies diese diesem diesen dieser dieses dir doch dort \
     du durch ein eine einem einen einer eines er es etwas euch euer fur gab gebe geben gib gibt habe haben hat hatte \
     hatten hier ich ihm ihn ihnen ihr ihre ihrem ihren ihrer im in ins ist ja jede jedem jeden jeder jedes kann kannst \
-    kein keine konnen konnte konntest mal man mein meine meinem meinen meiner meines mich mir mit muss mussen nach \
+    kein keine konnen konnte konntest laut mal man mein meine meinem meinen meiner meines mich mir mit muss mussen nach \
     nicht noch nun nur ob oder ohne sag sage sagen schon sehr sein seine seinem seinen seiner sich sie sind so soll \
     sollen sollte steht stehen such suche suchen finde finden findest um und uns unser unsere unserem unseren unserer \
     unter vom von vor war waren warum was welche welchem welchen welcher welches wem wen wenn wer werde werden wessen \
@@ -75,6 +76,8 @@ pub struct Term {
     pub spellings: Vec<Vec<String>>,
     /// Longer words count too: "Vertrag" finds "Vertragsende".
     pub prefix: bool,
+    /// Names of the same thing in other words or languages.
+    pub kin: Vec<Vec<String>>,
 }
 
 impl Term {
@@ -89,23 +92,32 @@ impl Term {
         Self {
             spellings: unique,
             prefix,
+            kin: Vec::new(),
         }
+    }
+
+    /// Every way to say it, its own words first.
+    pub(crate) fn names(&self) -> impl Iterator<Item = &Vec<String>> {
+        self.spellings.iter().chain(&self.kin)
+    }
+
+    /// Every run of words that counts, and whether its last word may go on.
+    fn runs(&self) -> impl Iterator<Item = (&Vec<String>, bool)> {
+        let own = self.spellings.iter().map(|words| (words, self.prefix));
+        own.chain(self.kin.iter().map(|words| (words, is_long(words))))
     }
 
     /// The term in FTS5's language. Only letters and digits get here, so a question cannot speak that language itself.
     pub fn query(&self) -> String {
-        let star = if self.prefix { "*" } else { "" };
-        let spellings: Vec<String> = self
-            .spellings
-            .iter()
-            .map(|words| format!("\"{}\"{star}", words.join(" ")))
-            .collect();
-        spellings.join(" OR ")
+        let star = |goes_on: bool| if goes_on { "*" } else { "" };
+        let runs = self.runs();
+        let runs = runs.map(|(words, goes_on)| format!("\"{}\"{}", words.join(" "), star(goes_on)));
+        runs.collect::<Vec<_>>().join(" OR ")
     }
 
     /// Whether the term stands at the start of `words`.
     pub fn matches(&self, words: &[(Range<usize>, String)]) -> bool {
-        self.spellings.iter().any(|spelling| {
+        self.runs().any(|(spelling, goes_on)| {
             let last = spelling.len() - 1;
             words.len() > last
                 && spelling
@@ -113,8 +125,7 @@ impl Term {
                     .zip(words)
                     .enumerate()
                     .all(|(i, (term, (_, word)))| {
-                        word == term
-                            || (self.prefix && i == last && word.starts_with(term.as_str()))
+                        word == term || (goes_on && i == last && word.starts_with(term.as_str()))
                     })
         })
     }
@@ -125,6 +136,12 @@ impl Term {
             .map(|word| word.chars().count())
             .sum()
     }
+}
+
+/// A short word of another language begins too many of this one: "bill" and "billig".
+fn is_long(words: &[String]) -> bool {
+    const KIN_CHARS: usize = 5;
+    words.last().is_some_and(|last| last.len() >= KIN_CHARS)
 }
 
 /// Whether a question names too little to stand alone, as "Und wann endet er?" does.
@@ -151,7 +168,7 @@ pub fn terms(question: &str, before: Option<&str>) -> Vec<Term> {
     terms
 }
 
-fn is_filler(word: &str) -> bool {
+pub(crate) fn is_filler(word: &str) -> bool {
     FILLER_DE
         .split(' ')
         .chain(FILLER_EN.split(' '))
@@ -159,45 +176,75 @@ fn is_filler(word: &str) -> bool {
 }
 
 fn content_terms(question: &str) -> Vec<Term> {
+    let words = content_words(question, &is_filler);
+    words.into_iter().map(|(term, _)| term).collect()
+}
+
+/// The terms of a question without the words `is_left_out` names, each as the question writes it.
+pub(crate) fn content_words(
+    question: &str,
+    is_left_out: &dyn Fn(&str) -> bool,
+) -> Vec<(Term, String)> {
     let chunks: Vec<&str> = question
         .split_whitespace()
         .map(|chunk| chunk.trim_matches(|c: char| !c.is_alphanumeric()))
         .filter(|chunk| !chunk.is_empty())
         .collect();
-    let mut terms: Vec<Term> = Vec::new();
-    let mut add = |term: Term| {
-        if !terms.contains(&term) {
-            terms.push(term);
+    let mut terms: Vec<(Term, String)> = Vec::new();
+    let mut add = |term: Term, written: String| {
+        if terms.iter().all(|(known, _)| *known != term) {
+            terms.push((term, written));
         }
     };
     let mut at = 0;
     while at < chunks.len() {
         if let Some(date) = written_date(&chunks[at..]) {
-            add(date);
+            add(date, chunks[at..at + 3].join(" "));
             at += 3;
+            continue;
+        }
+        if let Some((term, count)) = named_in_words(&chunks[at..]) {
+            add(term, chunks[at..at + count].join(" "));
+            at += count;
             continue;
         }
         let chunk = chunks[at];
         at += 1;
         if let Some(number) = numeric_date(chunk).or_else(|| amount(chunk)) {
-            add(number);
+            add(number, chunk.into());
             continue;
         }
         for (range, word) in tokens(chunk) {
             let is_number = word.chars().all(|c| c.is_ascii_digit());
-            if is_filler(&word) || (word.chars().count() < 2 && !is_number) {
+            if is_left_out(&word) || (word.chars().count() < 2 && !is_number) {
                 continue;
             }
             // The umlaut is gone from the folded word, and some documents write it out.
-            let written_out = written_out(&chunk[range]);
+            let written = &chunk[range];
+            let written_out = written_out(written);
             let mut term = word_term(&word);
             if let Some(other) = written_out.filter(|other| *other != word) {
                 term.spellings.push(vec![other]);
             }
-            add(term);
+            term.kin = kin::of(&[&word]).map_or_else(Vec::new, |(_, kin)| kin);
+            add(term, written.into());
         }
     }
     terms
+}
+
+/// "Class trip" as one term, with the number of its words.
+fn named_in_words(chunks: &[&str]) -> Option<(Term, usize)> {
+    let words: Vec<String> = chunks
+        .iter()
+        .take(kin::MOST_WORDS)
+        .map(|chunk| fold(chunk))
+        .collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let (count, kin) = kin::of(&words).filter(|(count, _)| *count > 1)?;
+    let mut term = Term::new(false, [words[..count].join(" ")]);
+    term.kin = kin;
+    Some((term, count))
 }
 
 /// "Verträge" as "vertraege", for documents from machines without umlauts.
@@ -210,7 +257,7 @@ fn written_out(word: &str) -> Option<String> {
     (out != small).then(|| fold(&out))
 }
 
-fn word_term(word: &str) -> Term {
+pub(crate) fn word_term(word: &str) -> Term {
     if word.chars().any(|c| c.is_ascii_digit()) || word.chars().count() < PREFIX_CHARS {
         return Term::new(false, [word.to_string()]);
     }
@@ -257,7 +304,7 @@ fn with_umlauts(word: &str) -> Option<String> {
     (out != word).then_some(out)
 }
 
-const MONTHS: [[&str; 2]; 12] = [
+pub(crate) const MONTHS: [[&str; 2]; 12] = [
     ["januar", "january"],
     ["februar", "february"],
     ["marz", "march"],
@@ -272,16 +319,25 @@ const MONTHS: [[&str; 2]; 12] = [
     ["dezember", "december"],
 ];
 
-/// "3. Mai 2024" and "May 3, 2024".
+/// The number of a month by its German or English name.
+pub fn month(word: &str) -> Option<u32> {
+    let word = fold(word);
+    let mut months = MONTHS.iter().zip(1..);
+    let found = months.find(|(names, _)| names.contains(&word.as_str()));
+    found.map(|(_, number)| number)
+}
+
 fn written_date(chunks: &[&str]) -> Option<Term> {
+    written_day(chunks, month).map(date)
+}
+
+/// "3. Mai 2024" and "May 3, 2024" as year, month and day.
+pub(crate) fn written_day(
+    chunks: &[&str],
+    month: impl Fn(&str) -> Option<u32>,
+) -> Option<[u32; 3]> {
     let [first, second, year, ..] = chunks else {
         return None;
-    };
-    let month = |word: &str| {
-        let word = fold(word);
-        MONTHS
-            .iter()
-            .position(|names| names.contains(&word.as_str()))
     };
     let (day, month) = match (month(second), month(first)) {
         (Some(month), _) => (first, month),
@@ -289,30 +345,36 @@ fn written_date(chunks: &[&str]) -> Option<Term> {
         (None, None) => return None,
     };
     let year: u32 = year.parse().ok()?;
-    date(day.parse().ok()?, month as u32 + 1, year)
+    a_day(year, month, day.parse().ok()?)
 }
 
-/// "3.5.2024", "03/05/24" and "2024-05-03".
 fn numeric_date(chunk: &str) -> Option<Term> {
+    numeric_day(chunk).map(date)
+}
+
+/// "3.5.2024", "03/05/24" and "2024-05-03" as year, month and day.
+pub(crate) fn numeric_day(chunk: &str) -> Option<[u32; 3]> {
     let parts: Vec<&str> = chunk.split(['.', '-', '/']).collect();
     let [a, b, c] = parts[..] else { return None };
     let number = |part: &str| part.parse::<u32>().ok().filter(|_| part.len() <= 4);
     let (first, month, last) = (number(a)?, number(b)?, number(c)?);
     if a.len() == 4 {
-        date(last, month, first)
+        a_day(first, month, last)
     } else {
-        date(first, month, if c.len() == 2 { 2000 + last } else { last })
+        a_day(if c.len() == 2 { 2000 + last } else { last }, month, first)
     }
 }
 
+fn a_day(year: u32, month: u32, day: u32) -> Option<[u32; 3]> {
+    let is_day = (1..=31).contains(&day) && (1..=12).contains(&month);
+    (is_day && (1900..=2100).contains(&year)).then_some([year, month, day])
+}
+
 /// A day in the ways letters, tables and file names write it.
-fn date(day: u32, month: u32, year: u32) -> Option<Term> {
-    if !(1..=31).contains(&day) || !(1..=12).contains(&month) || !(1900..=2100).contains(&year) {
-        return None;
-    }
+fn date([year, month, day]: [u32; 3]) -> Term {
     let [german, english] = MONTHS[month as usize - 1];
     let short = year % 100;
-    Some(Term::new(
+    Term::new(
         false,
         [
             format!("{day:02} {month:02} {year}"),
@@ -326,7 +388,7 @@ fn date(day: u32, month: u32, year: u32) -> Option<Term> {
             format!("{day:02} {month:02} {short:02}"),
             format!("{day} {month} {short:02}"),
         ],
-    ))
+    )
 }
 
 /// "1.234,50", "1234,5" and "1,234.50" are one amount, which a letter groups and a table does not.

@@ -235,7 +235,8 @@ pub(crate) fn file_from(row: &Row<'_>) -> rusqlite::Result<FileRef> {
 }
 
 impl Knowledge {
-    /// Like every question about the index this waits for no job: only a change does, for one batch of it.
+    /// Like every question about the index this waits for no job: only a change does, for one batch of it, and for an erasing
+    /// no longer than a moment.
     pub fn sources(&self) -> Result<Vec<Source>, KnowledgeError> {
         all(&self.reader()?)
     }
@@ -351,7 +352,7 @@ impl Knowledge {
         let mut db = self.writer();
         let tx = db.transaction()?;
         one(&tx, id)?;
-        tx.execute("UPDATE file SET state = 'gone' WHERE source_id = ?1", [id])?;
+        // Only the source: to go through 200,000 files here would take seconds.
         tx.execute(
             "UPDATE source SET removed = 1, revision = revision + 1 WHERE id = ?1",
             [id],

@@ -1,33 +1,25 @@
-//! The SQLite file: its tables, how a text goes in once however many files hold it, and how it is erased.
+//! The SQLite file: its tables, who opens it, and which of them holds a text.
 
 use std::fs::{File, OpenOptions, TryLockError};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rusqlite::{
-    params, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
-};
+use rusqlite::{params, Connection, OpenFlags, Transaction, TransactionBehavior};
 
 use crate::kinds::State;
-use crate::{meaning, Control, Knowledge, KnowledgeError};
+use crate::{meaning, Knowledge, KnowledgeError};
 
 pub const INDEX_FILE: &str = "index.sqlite";
 const JOB_FILE: &str = "job.lock";
 /// "KNOW": tells our file from any other SQLite database.
 const APPLICATION_ID: i32 = 0x4b4e_4f57;
 const SCHEMA_VERSION: i32 = 2;
-/// Raised when a reader gets better, so the files it read before are read again.
-const READER_VERSION: i64 = 1;
 /// Another connection's short write is waited for, never reported.
 const BUSY_WAIT: Duration = Duration::from_secs(5);
-/// The longest piece of text in one row; an answer cuts its excerpts out of these.
-pub(crate) const PART_CHARS: usize = 2_400;
+/// SQLite itself asks only every 100 ms after a while, and would miss the short time between two turns of an erasing.
+const ASK_AGAIN: Duration = Duration::from_millis(5);
 /// A longer document belongs to the library, where it cannot push a letter out of an answer.
-const PAPER_PAGES: usize = 40;
-/// A missing file's text goes after this many walks at the latest, even while other files still wait.
-const MISSING_ROUNDS: i64 = 3;
-const FILES_PER_BATCH: usize = 1_000;
-const TEXTS_PER_BATCH: usize = 200;
+pub(crate) const PAPER_PAGES: usize = 40;
 
 const SCHEMA: &str = "
 CREATE TABLE source(
@@ -121,21 +113,13 @@ pub struct Reading {
     pub todo: Vec<(u32, String)>,
 }
 
-/// What one `settle` did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct SettleReport {
-    pub files_erased: u64,
-    pub texts_erased: u64,
-    /// Texts that went from the papers to the library or back.
-    pub texts_moved: u64,
-    /// False while another connection still reads: erased words may stand in SQLite's side file until the next time.
-    pub side_file_emptied: bool,
-}
-
 /// Opens the index at `path`, or creates it in an empty or missing file.
 pub fn open(path: &Path) -> Result<Connection, KnowledgeError> {
     let mut db = Connection::open(path)?;
-    db.busy_timeout(BUSY_WAIT)?;
+    db.busy_handler(Some(|asked: i32| {
+        std::thread::sleep(ASK_AGAIN);
+        ASK_AGAIN * asked.unsigned_abs() < BUSY_WAIT
+    }))?;
     // A transaction that reads first and then wants to write gets no wait: it fails while another program writes.
     db.set_transaction_behavior(TransactionBehavior::Immediate);
     // One statement sees one state, whatever another program does meanwhile.
@@ -155,6 +139,10 @@ pub fn open(path: &Path) -> Result<Connection, KnowledgeError> {
         return Err(KnowledgeError::IndexUnusable(format!(
             "its layout is {version}, this version knows {SCHEMA_VERSION}"
         )));
+    }
+    if is_new {
+        // Only an empty file takes it. Free pages can then go back to the disk without writing the whole index anew.
+        db.pragma_update(None, "auto_vacuum", "INCREMENTAL")?;
     }
     db.pragma_update(None, "journal_mode", "WAL")?;
     db.pragma_update(None, "synchronous", "NORMAL")?;
@@ -187,102 +175,14 @@ pub fn open_reader(path: &Path) -> Result<Connection, KnowledgeError> {
     Ok(db)
 }
 
-/// What [`take_in`] did with a file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Taken {
-    New,
-    /// The index had this text; the file is only linked to it.
-    Known,
-    /// The caller relied on a text that was erased meanwhile: the file has to be read after all.
-    TextNeeded,
-}
-
-/// Gives file `file` the text with this hash; `reading` may be missing when the index knew the hash.
-pub fn take_in(
-    tx: &Transaction<'_>,
-    file: i64,
-    sha256: &[u8; 32],
-    reading: Option<Reading>,
-) -> Result<Taken, KnowledgeError> {
-    let known: Option<i64> = tx
-        .prepare_cached("SELECT id FROM content WHERE sha256 = ?1")?
-        .query_row([sha256], |row| row.get(0))
-        .optional()?;
-    if let Some(content) = known {
-        link(tx, file, content)?;
-        settle_shelf(tx, content)?;
-        return Ok(Taken::Known);
-    }
-    let Some(reading) = reading else {
-        return Ok(Taken::TextNeeded);
-    };
-    let pieces = pieces_of(&reading.pages);
-    tx.prepare_cached(
-        "INSERT INTO content(sha256, reader, state, detail, pages, shelf) VALUES (?1, ?2, ?3, ?4, ?5, 'library')",
-    )?
-    .execute(params![
-        sha256,
-        READER_VERSION,
-        reading.state,
-        reading.detail,
-        reading.page_count.max(pieces.len())
-    ])?;
-    let content = tx.last_insert_rowid();
-    link(tx, file, content)?;
-    let shelf = shelf_of(tx, content)?;
-    tx.prepare_cached("UPDATE content SET shelf = ?2 WHERE id = ?1")?
-        .execute(params![content, shelf])?;
-    for (page, part, text) in pieces {
-        tx.prepare_cached(
-            "INSERT INTO passage(content_id, page, part, origin) VALUES (?1, ?2, ?3, 'text')",
-        )?
-        .execute(params![content, page, part])?;
-        tx.prepare_cached(&format!(
-            "INSERT INTO {shelf}_text(rowid, text) VALUES (?1, ?2)"
-        ))?
-        .execute(params![tx.last_insert_rowid(), text])?;
-    }
-    for (page, why) in &reading.todo {
-        tx.prepare_cached("INSERT OR IGNORE INTO page_todo VALUES (?1, ?2, ?3)")?
-            .execute(params![content, page, why])?;
-    }
-    Ok(Taken::New)
-}
-
-/// Every page's text in pieces; pages without a number count on, so each piece of a document has its own place.
-fn pieces_of(pages: &[Page]) -> Vec<(Option<u32>, usize, &str)> {
-    let (mut pieces, mut unnumbered) = (Vec::new(), 0);
-    for page in pages {
-        for (part, text) in split(&page.text).into_iter().enumerate() {
-            let part = if page.number.is_some() {
-                part
-            } else {
-                unnumbered
-            };
-            unnumbered += usize::from(page.number.is_none());
-            pieces.push((page.number, part, text));
-        }
-    }
-    pieces
-}
-
-fn link(tx: &Transaction<'_>, file: i64, content: i64) -> Result<(), KnowledgeError> {
-    tx.prepare_cached(
-        "UPDATE file SET content_id = c.id, state = c.state, detail = c.detail, attempts = 0
-         FROM content c WHERE file.id = ?1 AND c.id = ?2",
-    )?
-    .execute([file, content])?;
-    Ok(())
-}
-
-fn shelf_of(tx: &Transaction<'_>, content: i64) -> Result<String, KnowledgeError> {
+pub(crate) fn shelf_of(tx: &Transaction<'_>, content: i64) -> Result<String, KnowledgeError> {
     Ok(tx
         .prepare_cached(SHELF_OF)?
         .query_row(params![content, PAPER_PAGES], |row| row.get(0))?)
 }
 
 /// Puts a text into the table its files now ask for, without opening one of them; returns whether it moved.
-fn settle_shelf(tx: &Transaction<'_>, content: i64) -> Result<bool, KnowledgeError> {
+pub(crate) fn settle_shelf(tx: &Transaction<'_>, content: i64) -> Result<bool, KnowledgeError> {
     let now: String = tx
         .prepare_cached("SELECT shelf FROM content WHERE id = ?1")?
         .query_row([content], |row| row.get(0))?;
@@ -297,56 +197,60 @@ fn settle_shelf(tx: &Transaction<'_>, content: i64) -> Result<bool, KnowledgeErr
          WHERE rowid IN (SELECT id FROM passage WHERE content_id = ?1)"
     ))?
     .execute([content])?;
-    erase_text(tx, content, &now)?;
+    tx.prepare_cached(&format!(
+        "DELETE FROM {now}_text WHERE rowid IN (SELECT id FROM passage WHERE content_id = ?1)"
+    ))?
+    .execute([content])?;
     Ok(true)
 }
 
-fn erase_text(tx: &Transaction<'_>, content: i64, shelf: &str) -> Result<(), KnowledgeError> {
-    tx.prepare_cached(&format!(
-        "DELETE FROM {shelf}_text WHERE rowid IN (SELECT id FROM passage WHERE content_id = ?1)"
-    ))?
+/// Erases at most `most` passages of a text no file holds any more; returns whether nothing of it is left.
+pub(crate) fn erase_part(
+    tx: &Transaction<'_>,
+    content: i64,
+    most: usize,
+) -> Result<bool, KnowledgeError> {
+    // The same file may come back in between. It has to be read anew then, for half of its text is gone.
+    tx.prepare_cached(
+        "UPDATE content SET sha256 = CAST('gone ' || id AS BLOB) WHERE id = ?1 AND length(sha256) = 32",
+    )?
     .execute([content])?;
-    Ok(())
-}
-
-/// Erases a text no file holds any more.
-fn erase(tx: &Transaction<'_>, content: i64) -> Result<(), KnowledgeError> {
     let shelf: String = tx
         .prepare_cached("SELECT shelf FROM content WHERE id = ?1")?
         .query_row([content], |row| row.get(0))?;
-    erase_text(tx, content, &shelf)?;
-    meaning::erase(tx, content)?;
+    let mut passages: Vec<i64> = {
+        let mut rows =
+            tx.prepare_cached("SELECT id FROM passage WHERE content_id = ?1 LIMIT ?2")?;
+        let found = rows.query_map(params![content, most], |row| row.get(0))?;
+        found.collect::<Result<_, _>>()?
+    };
+    // The word list collects only rising numbers.
+    passages.sort_unstable();
+    meaning::erase(tx, &passages)?;
+    for passage in &passages {
+        tx.prepare_cached(&format!("DELETE FROM {shelf}_text WHERE rowid = ?1"))?
+            .execute([passage])?;
+        tx.prepare_cached("DELETE FROM passage WHERE id = ?1")?
+            .execute([passage])?;
+    }
+    if passages.len() == most {
+        return Ok(false);
+    }
     for sql in [
-        "DELETE FROM passage WHERE content_id = ?1",
         "DELETE FROM page_todo WHERE content_id = ?1",
         "DELETE FROM content WHERE id = ?1",
     ] {
         tx.prepare_cached(sql)?.execute([content])?;
     }
-    Ok(())
-}
-
-/// `text` in pieces of at most [`PART_CHARS`] letters, cut at a space where one is near.
-fn split(text: &str) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let mut rest = text.trim();
-    while !rest.is_empty() {
-        let end = match rest.char_indices().nth(PART_CHARS) {
-            None => rest.len(),
-            Some((limit, _)) => rest[..limit]
-                .rfind(char::is_whitespace)
-                .filter(|space| *space > limit / 2)
-                .unwrap_or(limit),
-        };
-        let (part, tail) = rest.split_at(end);
-        parts.push(part.trim_end());
-        rest = tail.trim_start();
-    }
-    parts
+    Ok(true)
 }
 
 impl Knowledge {
-    /// The right to look, read or erase, held until the file is dropped; the operating system frees it after a crash.
+    pub(crate) fn index_file(&self) -> PathBuf {
+        self.dir.join(INDEX_FILE)
+    }
+
+    /// The right to work in the index, held until the file is dropped; the operating system frees it after a crash.
     pub(crate) fn job(&self) -> Result<File, KnowledgeError> {
         let failed = |e: std::io::Error| KnowledgeError::Storage(format!("{JOB_FILE}: {e}"));
         let file = OpenOptions::new()
@@ -361,123 +265,11 @@ impl Knowledge {
             Err(TryLockError::Error(e)) => Err(failed(e)),
         }
     }
-
-    /// Erases what was taken out and moves texts whose folders changed; may run long after a large removal.
-    /// Nothing found it any more before this ran.
-    pub fn settle(&self, control: &Control) -> Result<SettleReport, KnowledgeError> {
-        let _job = self.job()?;
-        self.settle_in_job(control)
-    }
-
-    /// Whether an earlier program ended before it had settled. One that works right now is no earlier one.
-    pub fn is_unsettled(&self) -> Result<bool, KnowledgeError> {
-        let _job = match self.job() {
-            Err(KnowledgeError::IndexBusy) => return Ok(false),
-            job => job?,
-        };
-        let sql = "SELECT EXISTS (SELECT 1 FROM source WHERE removed = 1)
-            OR EXISTS (SELECT 1 FROM source s JOIN file f ON f.source_id = s.id AND f.state = 'gone')
-            OR EXISTS (SELECT 1 FROM content WHERE due = 1)";
-        Ok(self.reader()?.query_row(sql, [], |row| row.get(0))?)
-    }
-
-    pub(crate) fn settle_in_job(&self, control: &Control) -> Result<SettleReport, KnowledgeError> {
-        let mut report = SettleReport::default();
-        let sources: Vec<i64> = {
-            let db = self.writer();
-            let mut rows = db.prepare("SELECT id FROM source")?;
-            let ids = rows.query_map([], |row| row.get(0))?;
-            ids.collect::<Result<_, _>>()?
-        };
-        for source in sources {
-            while !control.is_stopped() {
-                let erased = self.erase_files(source)?;
-                report.files_erased += erased as u64;
-                if erased < FILES_PER_BATCH {
-                    break;
-                }
-            }
-        }
-        while !control.is_stopped() && self.settle_texts(&mut report)? {}
-        let db = self.writer();
-        db.execute(
-            "DELETE FROM source WHERE removed = 1 AND NOT EXISTS (SELECT 1 FROM file WHERE source_id = source.id)",
-            [],
-        )?;
-        // Erased text also stands in the write-ahead file until that is emptied.
-        let busy: i64 = db.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
-        report.side_file_emptied = busy == 0;
-        Ok(report)
-    }
-
-    /// One batch of files nobody may find any more; returns how many went.
-    fn erase_files(&self, source: i64) -> Result<usize, KnowledgeError> {
-        let mut db = self.writer();
-        let tx = db.transaction()?;
-        let files: Vec<(i64, Option<i64>)> = {
-            let mut rows = tx.prepare_cached(
-                "SELECT id, content_id FROM file WHERE source_id = ?1 AND state = 'gone'
-                 UNION ALL
-                 SELECT id, content_id FROM file WHERE source_id = ?1 AND state = 'missing' AND (
-                    round <= (SELECT round FROM source WHERE id = ?1) - ?2
-                    OR NOT EXISTS (SELECT 1 FROM file WHERE source_id = ?1 AND state = 'waiting'))
-                 LIMIT ?3",
-            )?;
-            let found = rows
-                .query_map(params![source, MISSING_ROUNDS, FILES_PER_BATCH], |row| {
-                    Ok((row.get(0)?, row.get(1)?))
-                })?;
-            found.collect::<Result<_, _>>()?
-        };
-        for (file, content) in &files {
-            tx.prepare_cached("DELETE FROM file_name WHERE rowid = ?1")?
-                .execute([file])?;
-            tx.prepare_cached("DELETE FROM file WHERE id = ?1")?
-                .execute([file])?;
-            tx.prepare_cached("UPDATE content SET due = 1 WHERE id = ?1")?
-                .execute([content])?;
-        }
-        tx.commit()?;
-        Ok(files.len())
-    }
-
-    /// One batch of texts whose files changed; returns whether there may be more.
-    fn settle_texts(&self, report: &mut SettleReport) -> Result<bool, KnowledgeError> {
-        let mut db = self.writer();
-        let tx = db.transaction()?;
-        let due: Vec<(i64, bool)> = {
-            let mut rows = tx.prepare_cached(
-                "SELECT id, EXISTS (SELECT 1 FROM file WHERE content_id = content.id) FROM content
-                 WHERE due = 1 LIMIT ?1",
-            )?;
-            let found = rows.query_map([TEXTS_PER_BATCH], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            found.collect::<Result<_, _>>()?
-        };
-        for (content, held) in &due {
-            if !held {
-                erase(&tx, *content)?;
-                report.texts_erased += 1;
-            } else if settle_shelf(&tx, *content)? {
-                report.texts_moved += 1;
-            }
-        }
-        tx.commit()?;
-        Ok(due.len() == TEXTS_PER_BATCH)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_long_text_is_cut_at_spaces_and_loses_nothing() {
-        let text = "Stromvertrag über 1.234,50 € ".repeat(500);
-        let parts = split(&text);
-        assert!(parts.len() > 5);
-        assert!(parts.iter().all(|part| part.chars().count() <= PART_CHARS));
-        assert_eq!(parts.join(" "), text.trim());
-    }
 
     #[test]
     fn programs_that_make_the_index_at_the_same_time_see_no_half_of_it() {
@@ -498,14 +290,5 @@ mod tests {
             });
             assert_eq!(open(&path).map(drop), Ok(()));
         }
-    }
-
-    #[test]
-    fn a_text_without_a_space_still_ends() {
-        let text = "ä".repeat(PART_CHARS * 2 + 1);
-        let parts = split(&text);
-        assert_eq!(parts.len(), 3);
-        assert_eq!(parts.concat(), text);
-        assert!(split(" \n ").is_empty());
     }
 }

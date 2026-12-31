@@ -29,8 +29,8 @@ use flat::{failure, refused};
 use jobs::{Jobs, Running, Watcher};
 use question::Listener;
 
-/// How long a reading waits before it asks again for a folder that went away.
-const SHARE_PAUSE: Duration = Duration::from_secs(60);
+/// The wait before the next try: for a folder that went away, and for an erasing that was cut.
+const PAUSE: Duration = Duration::from_secs(60);
 
 /// A server that is busy with somebody else may keep a request for minutes, and a page waits to know which model answers.
 const MODEL_WAIT: Duration = Duration::from_secs(10);
@@ -55,7 +55,7 @@ struct Host {
     jobs: Jobs,
     /// Ends the question that is being answered.
     question: Mutex<CancelToken>,
-    share_pause: Duration,
+    pause: Duration,
 }
 
 impl Host {
@@ -66,22 +66,22 @@ impl Host {
             endpoint.model = Some(meaning.model.clone());
             knowledge = knowledge.with_meaning(LocalEmbedder::server(endpoint)?);
         }
-        Ok(Self::over(asked, knowledge))
+        Ok(Self::over(asked, knowledge, PAUSE))
     }
 
-    fn over(asked: Asked, knowledge: Knowledge) -> Self {
+    fn over(asked: Asked, knowledge: Knowledge, pause: Duration) -> Self {
         let knowledge = Arc::new(knowledge);
-        let jobs = Jobs::new(knowledge.clone());
+        let jobs = Jobs::new(knowledge.clone(), pause);
         // The app may have ended before it erased what the user had taken out.
         if knowledge.is_unsettled().unwrap_or(false) {
-            jobs.tidy();
+            jobs.erase();
         }
         Self {
             asked,
             jobs,
             knowledge,
             question: Mutex::default(),
-            share_pause: SHARE_PAUSE,
+            pause,
         }
     }
 
@@ -117,20 +117,18 @@ impl Host {
     }
 
     fn approve(&self, id: u32, skip: &[String], apart: &[String]) -> Answer<()> {
+        // What is left out now is erased after the next job, for a reading follows.
         self.change_source(id, |source| {
             source.skip = skip.to_vec();
             source.apart = apart.to_vec();
             source.approved = true;
-        })?;
-        // The reading that follows erases at its end; a job of its own would only stand in the way.
-        self.jobs.tidy_later();
-        Ok(())
+        })
     }
 
     fn remove_source(&self, id: u32) -> Answer<()> {
         let removed = self.knowledge.remove_source(id);
         removed.map_err(|e| failure(&e))?;
-        self.jobs.tidy();
+        self.jobs.erase();
         Ok(())
     }
 
@@ -146,9 +144,7 @@ impl Host {
     }
 
     fn read(&self) -> Answer<()> {
-        // Files that went missing are erased for good once nothing waits any more.
-        self.jobs.tidy_later();
-        let (knowledge, pause) = (self.knowledge.clone(), self.share_pause);
+        let (knowledge, pause) = (self.knowledge.clone(), self.pause);
         self.jobs.start(KnowledgeJobKind::Read, None, move |job| {
             read_all(&knowledge, job, pause)
         })
@@ -286,11 +282,19 @@ pub(crate) fn open(dir: String, meaning: Option<KnowledgeMeaningModel>) -> Answe
     // Closing an index may take a moment, in which Dart's thread shall not wait for the lock.
     drop(open);
     if let Some(before) = before {
-        // Nobody can reach them there any more: a question, or a job that began this very moment.
-        lock(&before.question).cancel();
-        before.jobs.stop();
+        close(before);
     }
     Ok(())
+}
+
+/// Ends what nobody can reach any more: a question, or a job that began this very moment. The page of the new index does
+/// not wait for it, for SQLite brings its side file home when an index closes.
+fn close(host: Arc<Host>) {
+    lock(&host.question).cancel();
+    host.jobs.stop();
+    let closing = std::thread::Builder::new().name("knowledge-close".into());
+    // Without a thread for it, it closes here.
+    let _ = closing.spawn(move || drop(host));
 }
 
 pub(crate) fn sources() -> Answer<Vec<KnowledgeSource>> {

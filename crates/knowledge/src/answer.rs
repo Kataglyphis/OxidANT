@@ -1,17 +1,30 @@
 //! A question answered from the user's files: find, ask the model, and clean its words before anyone sees them.
 
-use kataglyphis_text::{CancelToken, FinishReason, TextError};
+use std::time::{Duration, Instant};
+
+use kataglyphis_text::{CancelToken, FinishReason, GenerationResult, TextError};
 
 use crate::local::LocalModel;
-use crate::prompt::{fit, Language, Prompt, WORD_JOINER};
+use crate::prompt::{ask_for_words, fit, has_words, is_unseen, Language, Prompt, WORD_JOINER};
 use crate::query::Found;
+use crate::tell::Voice;
 use crate::{Knowledge, KnowledgeError};
+
+/// The whole answer takes no longer, from the question on: a small computer writes the longest one in half of it, and a
+/// quarter of a minute is left for what nobody can interrupt.
+pub const ANSWER_TIME: Duration = Duration::from_secs(45);
+/// What a model gets however late it was loaded.
+const LEAST_TIME: Duration = Duration::from_secs(5);
+/// A model that ran out of time may end this much before it.
+const EARLY: Duration = Duration::from_millis(100);
 
 /// The last question and its answer.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Turn {
     pub question: String,
     pub answer: String,
+    /// The questions before it, the oldest first: "And before that?" may point further back than one.
+    pub earlier: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +36,8 @@ pub struct Ask {
     /// What the model can hold, the answer included.
     pub context_tokens: u32,
     pub max_new_tokens: u32,
+    /// When the answer has to be there, finished or not; empty for [`ANSWER_TIME`] from the call on.
+    pub until: Option<Instant>,
 }
 
 impl Default for Ask {
@@ -34,6 +49,7 @@ impl Default for Ask {
             // The fixed size of the models for a Snapdragon's NPU.
             context_tokens: 4_096,
             max_new_tokens: 300,
+            until: None,
         }
     }
 }
@@ -41,7 +57,8 @@ impl Default for Ask {
 /// What an answer reports on its way.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AskEvent<'a> {
-    /// First of all, before the model has read a word. Place 1 is number `[1]` of the answer.
+    /// First of all, and again after each step in [`Found::steps`]: the last ones count, and all come before the first
+    /// word. Place 1 is number `[1]` of the answer.
     Sources(&'a Found),
     /// The next words, cleaned.
     Piece(&'a str),
@@ -53,11 +70,13 @@ pub struct Answered {
     /// The numbers the answer names, in its order. Each was shown to the model; that it supports the sentence is not
     /// checked.
     pub cited: Vec<u32>,
-    /// How many of the places the model saw; 0 when nothing was found, and then it was not asked.
+    /// How many of the places the answer is made from; 0 when nothing was found, and then no model was asked.
     pub shown: usize,
     pub finish: FinishReason,
     pub prompt_tokens: usize,
     pub completion_tokens: usize,
+    /// The text of the places as the model saw it.
+    pub(crate) sources: String,
 }
 
 /// The longest thing in brackets that may still be a citation.
@@ -73,12 +92,13 @@ impl Answered {
             finish,
             prompt_tokens: 0,
             completion_tokens: 0,
+            sources: String::new(),
         }
     }
 }
 
 /// Cleans a model's words as they come: numbers it was not given go, and nothing stays that a page would load or link.
-struct AnswerFilter {
+pub(crate) struct AnswerFilter {
     shown: usize,
     cited: Vec<u32>,
     /// An open bracket, held back until it is a citation or not.
@@ -90,7 +110,7 @@ struct AnswerFilter {
 }
 
 impl AnswerFilter {
-    fn new(shown: usize) -> Self {
+    pub(crate) fn new(shown: usize) -> Self {
         Self {
             shown,
             cited: Vec::new(),
@@ -101,12 +121,16 @@ impl AnswerFilter {
         }
     }
 
-    fn push(&mut self, text: &str) -> String {
+    pub(crate) fn cited(self) -> Vec<u32> {
+        self.cited
+    }
+
+    pub(crate) fn push(&mut self, text: &str) -> String {
         text.chars().for_each(|c| self.take(c));
         std::mem::take(&mut self.out)
     }
 
-    fn end(&mut self) -> String {
+    pub(crate) fn end(&mut self) -> String {
         self.give_up_bracket();
         std::mem::take(&mut self.out)
     }
@@ -118,25 +142,37 @@ impl AnswerFilter {
                 self.bracket.push(c);
                 return;
             }
-            if matches!(c, ']' | '】') && self.cite() {
+            let closes = match self.is_round() {
+                true => c == ')',
+                false => matches!(c, ']' | '】'),
+            };
+            if closes && self.cite() {
                 return;
             }
             self.give_up_bracket();
         }
         match c {
+            '(' => self.bracket.push('('),
             '[' | '【' => self.bracket.push('['),
-            ' ' if !self.space => self.space = true,
-            _ => self.write(c),
+            _ => self.write_or_hold(c),
         }
+    }
+
+    fn is_round(&self) -> bool {
+        self.bracket.starts_with('(')
     }
 
     /// Writes the numbers in the held bracket that were offered; `false` when it holds no numbers.
     fn cite(&mut self) -> bool {
         let inside = self.bracket[1..].trim().to_lowercase();
-        let inside = ["quellen", "quelle", "sources", "source"]
+        let named = ["quellen", "quelle", "sources", "source"]
             .iter()
-            .find_map(|word| inside.strip_prefix(word))
-            .unwrap_or(&inside);
+            .find_map(|word| inside.strip_prefix(word));
+        // A bare "(2)" is a paragraph, an amount or the footnote of a document.
+        if self.is_round() && named.is_none() {
+            return false;
+        }
+        let inside = named.unwrap_or(&inside);
         let mut numbers: Vec<u32> = Vec::new();
         for part in inside.split([',', ';']) {
             let mut ends = part.split(['-', '–']).map(|n| n.trim().parse::<u32>());
@@ -163,7 +199,14 @@ impl AnswerFilter {
 
     fn give_up_bracket(&mut self) {
         for c in std::mem::take(&mut self.bracket).chars() {
-            self.write(c);
+            self.write_or_hold(c);
+        }
+    }
+
+    fn write_or_hold(&mut self, c: char) {
+        match c {
+            ' ' if !self.space => self.space = true,
+            _ => self.write(c),
         }
     }
 
@@ -171,9 +214,7 @@ impl AnswerFilter {
         if std::mem::take(&mut self.space) {
             self.put(' ');
         }
-        // Control signs, and signs that turn the direction of writing to show another address than the real one.
-        let hidden = matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
-        if hidden || (c.is_control() && !matches!(c, '\n' | '\t')) {
+        if is_unseen(c) || (c.is_control() && !matches!(c, '\n' | '\t')) {
             return;
         }
         let www = self.last.iter().all(|last| last.eq_ignore_ascii_case(&'w'));
@@ -197,9 +238,56 @@ impl AnswerFilter {
     }
 }
 
+/// What a model says, cleaned and passed on.
+struct Speech<'a> {
+    filter: AnswerFilter,
+    text: String,
+    /// So much of `text` was passed on; a number of a source waits for the first word.
+    passed: usize,
+    on_piece: &'a mut dyn FnMut(&str),
+}
+
+impl Speech<'_> {
+    fn say(&mut self, piece: &str) {
+        self.text += &self.filter.push(piece);
+        if self.passed > 0 || has_words(&self.text) {
+            self.pass_on();
+        }
+    }
+
+    fn end(&mut self) {
+        self.text += &self.filter.end();
+        if has_words(&self.text) {
+            self.pass_on();
+        }
+    }
+
+    fn pass_on(&mut self) {
+        if self.passed < self.text.len() {
+            (self.on_piece)(&self.text[self.passed..]);
+            self.passed = self.text.len();
+        }
+    }
+
+    /// Whether the model found the prompt longer than its context.
+    fn was_too_long(&self, result: &Result<GenerationResult, TextError>) -> bool {
+        match result {
+            Err(TextError::ContextLengthExceeded(_)) => true,
+            // Older GenieX says nothing at all to a prompt past its context.
+            Ok(result) => {
+                self.text.trim().is_empty()
+                    && result.finish_reason != FinishReason::Cancelled
+                    && result.thinking_chars == 0
+            }
+            Err(_) => false,
+        }
+    }
+}
+
 impl Knowledge {
     /// Answers from the user's files with a model on this computer. A reading in this program waits meanwhile.
-    /// Without a fitting passage no model is asked, so none can make something up.
+    /// Without a fitting passage no model is asked, so none can make something up; nor for a number or a list that the
+    /// index knows.
     pub fn ask(
         &self,
         model: &mut LocalModel<'_>,
@@ -208,15 +296,23 @@ impl Knowledge {
         on_event: &mut dyn FnMut(AskEvent<'_>),
     ) -> Result<Answered, KnowledgeError> {
         let _reading_waits = self.stand_aside();
+        let ask = &Ask {
+            until: ask.until.or(Instant::now().checked_add(ANSWER_TIME)),
+            ..ask.clone()
+        };
         let before = ask.before.as_ref().map(|turn| turn.question.as_str());
         let found = self.find(&ask.question, before)?;
         on_event(AskEvent::Sources(&found));
+        let found = self.go_on(ask, &found, cancel, &mut |found| {
+            on_event(AskEvent::Sources(found));
+        })?;
         self.answer(model, ask, &found, cancel, &mut |piece| {
             on_event(AskEvent::Piece(piece));
         })
     }
 
-    /// The second half of [`Self::ask`], for a program that shows what was found before it has a model.
+    /// The last part of [`Self::ask`], for a program that shows what was found before it has a model. `found` comes from
+    /// [`Self::find`], or from [`Self::go_on`] after it.
     pub fn answer(
         &self,
         model: &mut LocalModel<'_>,
@@ -226,57 +322,72 @@ impl Knowledge {
         on_piece: &mut dyn FnMut(&str),
     ) -> Result<Answered, KnowledgeError> {
         let _reading_waits = self.stand_aside();
-        if found.places.is_empty() {
-            return Ok(Answered::without_model(FinishReason::Stop));
-        }
-        // A model clears a stop when it begins, unless the token is `CancelToken::for_one_answer`.
-        if !model.check_until(cancel)? {
+        if cancel.is_cancelled() {
             return Ok(Answered::without_model(FinishReason::Cancelled));
         }
-        let mut allowed = None;
+        if let Some(answered) = found.answer_without_model(ask, on_piece) {
+            return Ok(answered);
+        }
+        let now = Instant::now();
+        let until = ask.until.unwrap_or(now + ANSWER_TIME).max(now + LEAST_TIME);
+        // A model clears a stop when it begins, unless the token is `CancelToken::for_one_answer`.
+        if !model.check_until(cancel, until)? {
+            return Ok(Answered::without_model(FinishReason::Cancelled));
+        }
+        let (mut allowed, mut without_words) = (None, None::<String>);
         loop {
             let Prompt {
-                messages,
+                mut messages,
                 shown,
                 source_tokens,
+                sources,
             } = fit(ask, found, allowed)?;
-            let mut filter = AnswerFilter::new(shown);
-            let mut text = String::new();
-            let mut show = |piece: String| {
-                if !piece.is_empty() {
-                    on_piece(&piece);
-                    text.push_str(&piece);
-                }
+            if let Some(said) = &without_words {
+                messages.extend(ask_for_words(said, ask, found));
+            }
+            let mut speech = Speech {
+                filter: AnswerFilter::new(shown),
+                text: String::new(),
+                passed: 0,
+                on_piece,
             };
-            let result = model.generate(&messages, ask.max_new_tokens, cancel, &mut |piece| {
-                show(filter.push(piece));
-            });
-            show(filter.end());
-            let too_long = match &result {
-                Err(TextError::ContextLengthExceeded(_)) => true,
-                // Older GenieX says nothing at all to a prompt past its context.
-                Ok(result) => {
-                    text.trim().is_empty()
-                        && result.finish_reason != FinishReason::Cancelled
-                        && result.thinking_chars == 0
-                }
-                Err(_) => false,
-            };
-            if too_long && allowed.is_none() {
+            let mut say = |piece: &str| speech.say(piece);
+            let tokens = ask.max_new_tokens;
+            let result = model.generate(&messages, tokens, Some(until), cancel, &mut say);
+            speech.end();
+            let is_late = Instant::now() + EARLY >= until;
+            if speech.was_too_long(&result) && allowed.is_none() && !is_late {
                 allowed = Some(source_tokens / 2);
                 continue;
             }
             let result = result?;
             if let Some(why) = result.no_words("max_new_tokens") {
-                return Err(TextError::GenerationFailed(why).into());
+                let failed = match is_late {
+                    true => TextError::EndpointTimedOut(why),
+                    false => TextError::GenerationFailed(why),
+                };
+                return Err(failed.into());
+            }
+            let is_done = result.finish_reason == FinishReason::Stop && !is_late;
+            if is_done && without_words.is_none() && !has_words(&speech.text) {
+                without_words = Some(speech.text);
+                continue;
+            }
+            speech.pass_on();
+            if result.finish_reason != FinishReason::Cancelled {
+                if let Some(note) = found.unread_note(Voice::of(ask, found)) {
+                    speech.say(&format!("\n{note}"));
+                    speech.end();
+                }
             }
             return Ok(Answered {
-                text,
-                cited: filter.cited,
+                text: speech.text,
+                cited: speech.filter.cited(),
                 shown,
                 finish: result.finish_reason,
                 prompt_tokens: result.prompt_tokens,
                 completion_tokens: result.completion_tokens,
+                sources,
             });
         }
     }
@@ -317,6 +428,10 @@ mod tests {
             "[Source 2]",
             "【2】",
             "[2, 7]",
+            "(Quelle 2)",
+            "(Source 2)",
+            "( sources 2 )",
+            "(Quellen 2, 7)",
         ] {
             assert_eq!(
                 clean(&format!("So {written}."), 3),
@@ -329,6 +444,10 @@ mod tests {
             ("So [1][2][3].".into(), vec![1, 2, 3])
         );
         assert_eq!(clean("So [0] [-1] [1-4000000000].", 2).1, [1, 2]);
+        assert_eq!(
+            clean("So (Quellen 1, 2) und (Quelle 7) (vgl. [7]).", 3),
+            ("So [1][2] und (vgl.).".into(), vec![1, 2])
+        );
     }
 
     #[test]
@@ -339,6 +458,11 @@ mod tests {
             "[",
             "[x] fertig",
             "Zeile\n\nZeile  zwei ",
+            "nach Absatz (1), (2) und (1, 2) (am 1. Mai) (30 Euro)",
+            "[+2] (Quelle +2) [Quelle 1, +2]",
+            "(Quelle) (Quelle: Rathaus) (Quellensteuer 2) (siehe Quelle 2) (Quelle 2]",
+            "(a (b",
+            "(Quelle 2",
         ] {
             assert_eq!(
                 clean(text, 3),
@@ -351,7 +475,7 @@ mod tests {
     fn a_link_a_picture_and_a_bare_address_are_dead() {
         let (text, _) = clean(
             "![x](https://a.example/?q=geheim) [hier](http://b.example) <img src=x> </b> <https://c.example> \
-             www.d.example [1](http://e.example)\n[1]: http://f.example",
+             www.d.example [1](http://e.example)\n[1]: http://f.example (Quelle 1)(http://g.example)",
             1,
         );
         for live in ["](", "]:", "://", "<i", "</", "<h", "www."] {

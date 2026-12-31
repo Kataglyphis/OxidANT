@@ -15,10 +15,12 @@ use crate::{
 };
 
 /// The prompts a server saw, in their order.
-type Prompts = Arc<Mutex<Vec<String>>>;
+pub(crate) type Prompts = Arc<Mutex<Vec<String>>>;
 
 /// A model on this computer: `reply` turns each prompt into its words. It is no Ollama.
-fn server(reply: impl Fn(&str) -> String + Send + 'static) -> (LocalModel<'static>, Prompts) {
+pub(crate) fn server(
+    reply: impl Fn(&str) -> String + Send + 'static,
+) -> (LocalModel<'static>, Prompts) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let mut endpoint = Endpoint::new(format!("http://{}", listener.local_addr().unwrap()));
     endpoint.model = Some("klein".into());
@@ -39,9 +41,11 @@ fn server(reply: impl Fn(&str) -> String + Send + 'static) -> (LocalModel<'stati
             stream.read_exact(&mut body).unwrap();
             let (status, body) = if head.contains("/chat/completions") {
                 let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                let prompt = body["messages"][0]["content"].as_str().unwrap();
-                seen.lock().unwrap().push(prompt.to_owned());
-                let words = serde_json::json!({"choices": [{"delta": {"content": reply(prompt)}, "finish_reason": "stop"}]});
+                let messages = body["messages"].as_array().unwrap();
+                let texts = messages.iter().map(|m| m["content"].as_str().unwrap());
+                let prompt = texts.collect::<Vec<_>>().join("\n\n");
+                seen.lock().unwrap().push(prompt.clone());
+                let words = serde_json::json!({"choices": [{"delta": {"content": reply(&prompt)}, "finish_reason": "stop"}]});
                 (200, format!("data: {words}\n\ndata: [DONE]\n\n"))
             } else {
                 (404, String::new())
@@ -64,7 +68,7 @@ fn letter(start: &str) -> String {
     )
 }
 
-fn lab(files: &[(&str, &str)]) -> Lab {
+pub(crate) fn lab(files: &[(&str, &str)]) -> Lab {
     let lab = Lab::new();
     for (path, text) in files {
         lab.write(path, text);
@@ -372,6 +376,12 @@ fn a_person_writes_a_question_in_few_words() {
         (QuestionKind::Fact, "fact"),
         (QuestionKind::ByName, "by name"),
         (QuestionKind::ByDate, "by date"),
+        (QuestionKind::Newest, "newest"),
+        (QuestionKind::Count, "count"),
+        (QuestionKind::List, "list"),
+        (QuestionKind::ByFolder, "by folder"),
+        (QuestionKind::ReadOn, "read on"),
+        (QuestionKind::TwoFiles, "two files"),
         (QuestionKind::FollowUp, "follow-up"),
         (QuestionKind::NoAnswer, "no answer"),
     ];
@@ -408,6 +418,30 @@ fn a_question_file_with_a_mistake_names_the_line() {
         ),
         (r#"{"question": "?", "files": ["a.txt"]}"#, "is empty"),
         (
+            r#"{"question": "Wann?", "files": ["a.txt"], "before_answer": "Bald."}"#,
+            "needs its question",
+        ),
+        (
+            r#"{"question": "Wann?", "files": ["a.txt"], "kind": "two files"}"#,
+            "\"and_files\"",
+        ),
+        (
+            r#"{"question": "Wann?", "files": ["a.txt"], "and_files": ["b.txt"]}"#,
+            "\"and_files\"",
+        ),
+        (
+            r#"{"question": "Wann?", "files": ["a.txt"], "unread": ["b.txt"]}"#,
+            "\"unread\"",
+        ),
+        (
+            r#"{"question": "Wann?", "files": ["a.txt"], "expect": [["morgen", "?"]]}"#,
+            "a value to look for",
+        ),
+        (
+            r#"{"question": "Wie viele?", "files": ["a.txt"], "kind": "count", "expect": ["7", "8"]}"#,
+            "expects one number",
+        ),
+        (
             r#"{"question": "Wann?", "files": ["a.txt"], "kind": "facts"}"#,
             "`facts`",
         ),
@@ -425,7 +459,7 @@ fn a_question_file_with_a_mistake_names_the_line() {
     assert!(Question::read_all("\n").is_err());
 }
 
-fn question(question: &str, files: &[&str]) -> Question {
+pub(crate) fn question(question: &str, files: &[&str]) -> Question {
     Question {
         question: question.into(),
         files: files.iter().map(ToString::to_string).collect(),
@@ -568,7 +602,7 @@ fn a_follow_up_is_asked_with_the_question_before_it() {
 fn a_measurement_by_meaning_never_falls_back_to_the_words() {
     let model = Model::start();
     let files = [("Auto.txt", "Die Kfz-Haftpflicht kostet 412 Euro im Jahr.")];
-    let questions = [question("Versicherung fürs Auto?", &["Auto.txt"])];
+    let questions = [question("Versicherung bei Blechschaden?", &["Auto.txt"])];
     let lab = lab(&files);
     let words = measure(&lab, &questions, "names=off").unwrap();
     assert_eq!((words.meaning, words.outcomes[0].place), (None, None));
@@ -640,6 +674,7 @@ fn with_places(places: &[(&str, Option<usize>)]) -> Measured {
         answer_shown: None,
         anything_shown: true,
         millis: 1,
+        reply: None,
     });
     Measured {
         outcomes: outcomes.collect(),
@@ -741,6 +776,20 @@ fn a_saved_measurement_quotes_nothing_and_can_be_read_again() {
         changed.id(),
         "a changed line is another question"
     );
+}
+
+#[test]
+fn files_of_an_older_version_stay_comparable() {
+    let line = r#"{"question":"Und wo?","before":"Wer?","files":["a.txt"],"answer":"Köln","kind":"follow-up","by":"model"}"#;
+    // Its id is made of the line, so a new field may not show in an old question.
+    assert_eq!(Question::read_all(line).unwrap()[0].line(), line);
+    let saved = r#"{"version": "2.5.0", "ranking": "words=1", "meaning": null, "passages": 7, "understood": 0,
+        "without_file": 0, "outcomes": [{"id": "a", "kind": "by date", "by": "person", "place": 1, "by_name": false,
+        "answer_shown": null, "anything_shown": true, "millis": 3}]}"#;
+    let measured = Measured::read(saved).unwrap();
+    assert_eq!(measured.outcomes[0].right(), None);
+    let again = measured.text();
+    assert!(!again.contains("reply") && !again.contains("answered_by"));
 }
 
 #[test]

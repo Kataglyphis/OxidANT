@@ -129,6 +129,7 @@ mod tests {
             text: String::new(),
             near,
             file: None,
+            whole: false,
         };
         passages.iter().map(hit).collect()
     }

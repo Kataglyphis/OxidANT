@@ -18,8 +18,8 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 # The stop token, so an app stops a walk, a reading and an answer the same way.
 kataglyphis_text = { path = "../text" }
 regex = "1"
-# SQLite is compiled in: a system library may lack FTS5 or its secure-delete. blob: writes one point into a large block.
-rusqlite = { version = "0.44", features = ["blob", "bundled", "fallible_uint"] }
+# bundled: a system library may lack FTS5 or its secure-delete. blob: writes one point into a large block. hooks: a stop ends a statement.
+rusqlite = { version = "0.44", features = ["blob", "bundled", "fallible_uint", "hooks"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"

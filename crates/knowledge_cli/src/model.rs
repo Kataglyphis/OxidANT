@@ -59,6 +59,12 @@ impl ModelArgs {
         Ok(Some(GenaiGenerator::load(dir, Provider::Cpu)?))
     }
 
+    /// The folder's name of `--model-dir`.
+    pub fn dir_name(&self) -> Option<String> {
+        let name = self.model_dir.as_ref()?.file_name()?;
+        Some(name.to_string_lossy().into_owned())
+    }
+
     pub fn local(self, in_process: &mut Option<GenaiGenerator>) -> Result<LocalModel<'_>> {
         if let Some(model) = in_process {
             return Ok(LocalModel::in_process(model));

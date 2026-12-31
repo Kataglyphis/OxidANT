@@ -4,7 +4,7 @@ use std::io::Write;
 
 use anyhow::Result;
 use clap::{Args, ValueEnum};
-use kataglyphis_knowledge::{Ask, AskEvent, FileRef, Found, Knowledge, Language};
+use kataglyphis_knowledge::{Ask, AskEvent, FileRef, Found, Knowledge, Language, Step, StepKind};
 use kataglyphis_text::CancelToken;
 
 use crate::model::ModelArgs;
@@ -37,7 +37,23 @@ fn line(file: &FileRef) -> String {
     format!("{}: {}", file.source, file.path)
 }
 
+/// What a step did, in one line.
+fn step_line(step: &Step) -> String {
+    let Step { about, files, .. } = step;
+    match step.kind {
+        StepKind::Search => format!("searched again: {about}"),
+        StepKind::Count => format!("counted: {files} files, {about}"),
+        StepKind::List => format!("listed: {files} files, {about}"),
+        StepKind::Newest => format!("the newest of {files} files first: {about}"),
+        StepKind::Oldest => format!("the oldest of {files} files first: {about}"),
+        StepKind::ReadOn => format!("read on in [{}]", step.place.unwrap_or(1)),
+    }
+}
+
 fn show(out: &mut impl Write, found: &Found, excerpts: bool) -> std::io::Result<()> {
+    if let Some(step) = found.steps.last() {
+        writeln!(out, "{}", step_line(step))?;
+    }
     for (i, place) in found.places.iter().enumerate() {
         write!(out, "[{}] {}", i + 1, line(&place.file))?;
         if let Some(page) = place.page {
@@ -85,6 +101,7 @@ pub fn ask(knowledge: &Knowledge, args: AskArgs) -> Result<()> {
         },
         context_tokens: args.context_tokens,
         max_new_tokens: args.max_new_tokens,
+        ..Ask::default()
     };
     let cancel = CancelToken::default();
     let mut failed = None;
@@ -103,8 +120,8 @@ pub fn ask(knowledge: &Knowledge, args: AskArgs) -> Result<()> {
     if let Some(e) = failed {
         return Err(e.into());
     }
-    if answered.shown == 0 {
-        writeln!(stdout, "Nothing in your files fits this question.")?;
+    if answered.text.is_empty() && answered.shown == 0 {
+        writeln!(stdout, "\nNothing in your files fits this question.")?;
     }
     writeln!(stdout)?;
     eprintln!(

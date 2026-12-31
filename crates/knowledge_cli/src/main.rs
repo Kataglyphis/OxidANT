@@ -3,6 +3,7 @@
 // The owner's hard gate on function size; clippy.toml holds the limit.
 #![warn(clippy::too_many_lines)]
 
+mod answers;
 mod ask;
 mod measure;
 mod model;
@@ -202,6 +203,7 @@ fn look(knowledge: &Knowledge, only: &[u32], accept_missing: bool) -> Result<()>
             println!("  a mass folder, better approved with --apart-proposed: {folder}");
         }
     }
+    knowledge.settle(&Control::default())?;
     Ok(())
 }
 

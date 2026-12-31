@@ -187,11 +187,13 @@ impl Work<'_> {
         // Another program may write for minutes, as when it takes out a large folder.
         let is_busy = |e: &KnowledgeError| *e == KnowledgeError::IndexBusy;
         self.patiently(is_busy, || {
-            let mut db = self.knowledge.writer();
+            let mut db = self.knowledge.batch_writer();
             let tx = db.transaction()?;
             work(&tx)?;
             Ok(tx.commit()?)
-        })
+        })?;
+        let is_stopped = || self.control.is_stopped();
+        self.knowledge.move_side_file_after_a_batch(is_stopped)
     }
 
     /// Returns once the model gives a point for a harmless text, or says why it does not.
@@ -343,7 +345,7 @@ impl Knowledge {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::PART_CHARS;
+    use crate::intake::PART_CHARS;
 
     #[test]
     fn stretches_are_short_enough_and_lose_nothing() {

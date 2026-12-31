@@ -5953,9 +5953,11 @@ dependencies = [
  "log",
  "predicates",
  "serde_json",
+ "sha2",
  "sysinfo 0.40.5",
  "tempfile",
  "tokio",
+ "zip",
 ]
 
 [[package]]

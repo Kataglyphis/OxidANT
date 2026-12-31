@@ -6,8 +6,9 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
+use crate::grade::Graded;
 use crate::query::PLACES;
-use crate::questions::right_files;
+use crate::questions::Right;
 use crate::words::holds;
 use crate::{
     Author, Found, Knowledge, KnowledgeError, LocalEmbedder, Place, Question, QuestionKind, Ranking,
@@ -32,6 +33,9 @@ pub struct Outcome {
     /// Whether a user sees any passage or file.
     pub anything_shown: bool,
     pub millis: u64,
+    /// What became of the model's answer, when it was asked for one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply: Option<Graded>,
 }
 
 impl Outcome {
@@ -47,6 +51,11 @@ impl Outcome {
             .place
             .map_or(0, |place| (DEEPEST + 1).saturating_sub(place));
         (self.kind != QuestionKind::NoAnswer).then_some(height)
+    }
+
+    /// Whether the model's answer is right; empty when it was not asked.
+    pub fn right(&self) -> Option<bool> {
+        self.reply.as_ref().map(|reply| reply.miss.is_none())
     }
 
     /// Whether a question that nothing answers shows nothing; empty for every other one.
@@ -67,6 +76,9 @@ pub struct Measured {
     pub understood: u64,
     /// Questions that were left out: the index holds none of their files.
     pub without_file: usize,
+    /// The model whose answers were graded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_by: Option<String>,
     pub outcomes: Vec<Outcome>,
 }
 
@@ -140,52 +152,68 @@ impl Knowledge {
         on_outcome: &mut dyn FnMut(&Question, &Outcome, &Found),
     ) -> Result<Measured, KnowledgeError> {
         let _reading_waits = self.answers.begin();
+        let mut measured = self.measured(ranking)?;
+        for question in questions {
+            let Some(right) = Right::of(&self.reader()?, question)? else {
+                measured.without_file += 1;
+                continue;
+            };
+            let (outcome, found) = self.look_up(question, &right, ranking)?;
+            on_outcome(question, &outcome, &found);
+            measured.outcomes.push(outcome);
+        }
+        Ok(measured)
+    }
+
+    /// The head of a measurement with this ranking, before the first question.
+    pub(crate) fn measured(&self, ranking: &Ranking) -> Result<Measured, KnowledgeError> {
         let embedder = self.embedder_for(ranking)?;
         let meaning = self.meaning()?;
         if embedder.is_some() && meaning.understood == 0 {
             return Err(KnowledgeError::NothingUnderstood);
         }
-        let mut measured = Measured {
+        Ok(Measured {
             version: env!("CARGO_PKG_VERSION").into(),
             ranking: ranking.to_string(),
             meaning: meaning.model.filter(|_| embedder.is_some()),
             passages: meaning.passages,
             understood: meaning.understood,
             ..Measured::default()
+        })
+    }
+
+    /// Where the right files of one question stand, and what a user would see of the search.
+    pub(crate) fn look_up(
+        &self,
+        question: &Question,
+        right: &Right,
+        ranking: &Ranking,
+    ) -> Result<(Outcome, Found), KnowledgeError> {
+        let before = question.before.as_deref();
+        let start = Instant::now();
+        let asked = &question.question;
+        let embedder = self.embedder_for(ranking)?;
+        let point = embedder.map(|embedder| self.point_of(embedder, asked, before));
+        let mut found = self.search(asked, before, point.transpose()?, ranking, DEEPEST)?;
+        let millis = start.elapsed().as_millis() as u64;
+        let place = right.place(found.places.iter().map(|place| place.file.id));
+        found.places.truncate(PLACES.len());
+        let answer_shown = question.answer.as_ref().map(|answer| {
+            let shows = |place: &Place| right.holds(place.file.id) && holds(&place.excerpt, answer);
+            found.places.iter().any(shows)
+        });
+        let outcome = Outcome {
+            id: question.id(),
+            kind: question.kind,
+            by: question.by,
+            place,
+            by_name: found.by_name.iter().any(|file| right.holds(file.id)),
+            answer_shown,
+            anything_shown: !(found.places.is_empty() && found.by_name.is_empty()),
+            millis,
+            reply: None,
         };
-        for question in questions {
-            let right = right_files(&self.reader()?, question)?;
-            if right.is_empty() && question.kind != QuestionKind::NoAnswer {
-                measured.without_file += 1;
-                continue;
-            }
-            let before = question.before.as_deref();
-            let start = Instant::now();
-            let asked = &question.question;
-            let point = embedder.map(|embedder| self.point_of(embedder, asked, before));
-            let mut found = self.search(asked, before, point.transpose()?, ranking, DEEPEST)?;
-            let millis = start.elapsed().as_millis() as u64;
-            let is_right = |place: &Place| right.contains(&place.file.id);
-            let place = found.places.iter().position(is_right);
-            found.places.truncate(PLACES.len());
-            let answer_shown = question.answer.as_ref().map(|answer| {
-                let shows = |place: &Place| is_right(place) && holds(&place.excerpt, answer);
-                found.places.iter().any(shows)
-            });
-            let outcome = Outcome {
-                id: question.id(),
-                kind: question.kind,
-                by: question.by,
-                place: place.map(|at| at + 1),
-                by_name: found.by_name.iter().any(|file| right.contains(&file.id)),
-                answer_shown,
-                anything_shown: !(found.places.is_empty() && found.by_name.is_empty()),
-                millis,
-            };
-            on_outcome(question, &outcome, &found);
-            measured.outcomes.push(outcome);
-        }
-        Ok(measured)
+        Ok((outcome, found))
     }
 
     /// The model for meaning if this ranking asks one; an error when it has nothing else.

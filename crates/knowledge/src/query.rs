@@ -10,6 +10,7 @@ use crate::prompt::reads_like_orders;
 use crate::ranking::Ranking;
 use crate::shelf::Shelf;
 use crate::sources::{file_from, FileRef, FILE_COLUMNS, FINDABLE};
+use crate::steps::{Aim, Step};
 use crate::words::{fold, terms, tokens, Term};
 use crate::{Knowledge, KnowledgeError};
 
@@ -53,6 +54,8 @@ pub struct Place {
     pub(crate) text: String,
     /// As in [`Hit`].
     pub(crate) near: Option<usize>,
+    /// As in [`Hit`].
+    pub(crate) whole: bool,
 }
 
 /// What a question found, the best first.
@@ -65,7 +68,14 @@ pub struct Found {
     pub withheld: Vec<FileRef>,
     /// Why this search knew words only, although a model for meaning is set. Empty when all went well.
     pub words_only: Option<KnowledgeError>,
+    /// The steps after the first search that led to these places, in their order; see [`Knowledge::go_on`].
+    pub steps: Vec<Step>,
+    /// Files whose name fits and whose text no search can know, the best first.
+    pub unread: Vec<FileRef>,
+    /// So many files fit a question for a number or a list. The places may hold only the first of them.
+    pub counted: Option<u32>,
     pub(crate) terms: Vec<Term>,
+    pub(crate) aim: Aim,
 }
 
 /// One passage that matched, before its file is known.
@@ -78,6 +88,22 @@ pub(crate) struct Hit {
     pub(crate) near: Option<usize>,
     /// The file whose name fits; else the newest one with this content is shown.
     pub(crate) file: Option<FileRef>,
+    /// The model gets all of the text and no excerpt.
+    pub(crate) whole: bool,
+}
+
+impl From<Place> for Hit {
+    fn from(place: Place) -> Self {
+        Self {
+            passage: place.passage,
+            content: place.content,
+            page: place.page,
+            text: place.text,
+            near: place.near,
+            file: Some(place.file),
+            whole: place.whole,
+        }
+    }
 }
 
 /// The part of `text` from byte `near` on, else the one with most of the question's words, about `chars` letters long and
@@ -119,7 +145,7 @@ pub fn excerpt(text: &str, terms: &[Term], near: Option<usize>, chars: usize) ->
 }
 
 /// `chars` letters of `text` from the word at or after byte `from`; what is missing is shown by "…".
-fn cut(text: &str, from: usize, chars: usize) -> String {
+pub(crate) fn cut(text: &str, from: usize, chars: usize) -> String {
     let count = text.chars().count();
     if count <= chars {
         return text.to_string();
@@ -189,18 +215,43 @@ const HIT_SQL: &str = "SELECT p.id, p.content_id, p.page, t.text
         WHERE f.content_id = p.content_id AND {findable})
     ORDER BY t.rank LIMIT ?2";
 
-fn sql(template: &str, shelf: Shelf) -> String {
+/// The files a search may find: all that are findable, or of those the ones in [`SCOPE`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Among {
+    All,
+    Scope,
+}
+
+/// A table of this connection alone, so that a folder of any size limits a search inside SQLite.
+pub(crate) const SCOPE: &str = "CREATE TEMP TABLE IF NOT EXISTS scope(id INTEGER PRIMARY KEY)";
+
+impl Among {
+    /// The condition on file `f` of source `s`.
+    fn findable(self) -> String {
+        match self {
+            Self::All => FINDABLE.into(),
+            Self::Scope => format!("{FINDABLE} AND f.id IN (SELECT id FROM temp.scope)"),
+        }
+    }
+}
+
+fn sql(template: &str, shelf: Shelf, among: Among) -> String {
     template
         .replace("{table}", shelf.table())
-        .replace("{findable}", FINDABLE)
+        .replace("{findable}", &among.findable())
         .replace("{columns}", FILE_COLUMNS)
 }
 
-fn text_hits(db: &Connection, shelf: Shelf, terms: &[Term]) -> Result<Vec<Hit>, KnowledgeError> {
+fn text_hits(
+    db: &Connection,
+    shelf: Shelf,
+    terms: &[Term],
+    among: Among,
+) -> Result<Vec<Hit>, KnowledgeError> {
     if terms.is_empty() {
         return Ok(Vec::new());
     }
-    let mut rows = db.prepare_cached(&sql(HIT_SQL, shelf))?;
+    let mut rows = db.prepare_cached(&sql(HIT_SQL, shelf, among))?;
     let found = rows.query_map(params![any_of(terms), HITS_PER_SHELF], hit_from)?;
     Ok(found.collect::<Result<_, _>>()?)
 }
@@ -213,6 +264,7 @@ fn hit_from(row: &Row<'_>) -> rusqlite::Result<Hit> {
         text: row.get(3)?,
         near: None,
         file: None,
+        whole: false,
     })
 }
 
@@ -246,11 +298,11 @@ const NAME_SQL: &str = "SELECT {columns}, f.content_id, c.shelf, n.rank
     WHERE n.file_name MATCH ?1 AND n.rank MATCH 'bm25(4.0, 1.0)' AND {findable}
     ORDER BY n.rank LIMIT ?2";
 
-fn name_hits(db: &Connection, terms: &[Term]) -> Result<Vec<Named>, KnowledgeError> {
+fn name_hits(db: &Connection, terms: &[Term], among: Among) -> Result<Vec<Named>, KnowledgeError> {
     if terms.is_empty() {
         return Ok(Vec::new());
     }
-    let mut rows = db.prepare_cached(&sql(NAME_SQL, Shelf::Paper))?;
+    let mut rows = db.prepare_cached(&sql(NAME_SQL, Shelf::Paper, among))?;
     let found = rows.query_map(params![any_of(terms), NAME_HITS], |row| {
         let shelf: Option<String> = row.get(9)?;
         let named = Named {
@@ -267,7 +319,7 @@ fn name_hits(db: &Connection, terms: &[Term]) -> Result<Vec<Named>, KnowledgeErr
 }
 
 /// The page of a document that holds most of the question's words, else its first.
-fn best_page(
+pub(crate) fn best_page(
     db: &Connection,
     shelf: Shelf,
     content: i64,
@@ -292,15 +344,37 @@ fn best_page(
     Ok(best.map(|(_, hit)| hit))
 }
 
-struct Search<'a> {
+/// Turns hits into places, whichever way they were found.
+pub(crate) struct Search<'a> {
     db: &'a Transaction<'a>,
-    found: Found,
+    among: Among,
+    pub(crate) found: Found,
     /// Pages chosen so far, by document.
     pages: HashMap<i64, usize>,
     texts: HashSet<String>,
 }
 
-impl Search<'_> {
+impl<'a> Search<'a> {
+    pub(crate) fn new(db: &'a Transaction<'a>, terms: Vec<Term>, among: Among) -> Self {
+        Self {
+            db,
+            among,
+            found: Found {
+                terms,
+                ..Found::default()
+            },
+            pages: HashMap::new(),
+            texts: HashSet::new(),
+        }
+    }
+
+    /// Takes hits in their order until there are `most` places.
+    pub(crate) fn take(&mut self, hits: Vec<Hit>, most: usize) -> Result<(), KnowledgeError> {
+        let mut hits = hits.into();
+        while self.found.places.len() < most && self.choose(&mut hits)? {}
+        Ok(())
+    }
+
     /// Gives out places until there are `most` of them or no hit is left.
     fn fill(
         &mut self,
@@ -358,6 +432,7 @@ impl Search<'_> {
                 passage: hit.passage,
                 text: hit.text,
                 near: hit.near,
+                whole: hit.whole,
             });
             return Ok(true);
         }
@@ -368,7 +443,8 @@ impl Search<'_> {
     fn newest(&self, content: i64) -> Result<Option<FileRef>, KnowledgeError> {
         let mut row = self.db.prepare_cached(&format!(
             "SELECT {FILE_COLUMNS} FROM file f JOIN source s ON s.id = f.source_id
-             WHERE f.content_id = ?1 AND {FINDABLE} ORDER BY f.apart, f.mtime_ns DESC, f.id LIMIT 1"
+             WHERE f.content_id = ?1 AND {} ORDER BY f.apart, f.mtime_ns DESC, f.id LIMIT 1",
+            self.among.findable()
         ))?;
         Ok(row.query_row([content], file_from).optional()?)
     }
@@ -381,6 +457,7 @@ fn by_words(
     terms: &[Term],
     names: &[Named],
     ranking: &Ranking,
+    among: Among,
 ) -> Result<(Vec<Hit>, Vec<Hit>), KnowledgeError> {
     let words = match shelf {
         _ if ranking.words == 0.0 => Vec::new(),
@@ -403,7 +480,25 @@ fn by_words(
             ..page
         }));
     }
-    Ok((text_hits(db, shelf, &words)?, named))
+    Ok((text_hits(db, shelf, &words, among)?, named))
+}
+
+/// The places the words find by themselves, for a further search inside one that is under way.
+pub(crate) fn by_words_alone(
+    db: &Transaction<'_>,
+    terms: Vec<Term>,
+    among: Among,
+) -> Result<Vec<Hit>, KnowledgeError> {
+    let ranking = Ranking::default();
+    let names = name_hits(db, &terms, among)?;
+    let mut shelves: [VecDeque<Hit>; 2] = Default::default();
+    for shelf in Shelf::BOTH {
+        let (words, by_name) = by_words(db, shelf, &terms, &names, &ranking, among)?;
+        shelves[shelf as usize] = ranking.fuse(words, Vec::new(), by_name).into();
+    }
+    let mut search = Search::new(db, terms, among);
+    search.fill(&mut shelves, PLACES.len())?;
+    Ok(search.found.places.into_iter().map(Hit::from).collect())
 }
 
 impl Knowledge {
@@ -449,12 +544,13 @@ impl Knowledge {
         // One view of the index, however much a reading writes meanwhile.
         let db = db.transaction()?;
         let terms = terms(question, before);
-        let names = name_hits(&db, &terms)?;
+        let names = name_hits(&db, &terms, Among::All)?;
         // Side by side: both wait for the disk, and a search has two seconds.
         let (near, by_words) = std::thread::scope(|scope| {
             let near = point.filter(|_| ranking.meaning > 0.0);
             let near = near.map(|point| scope.spawn(move || self.nearest(&point)));
-            let by_words = Shelf::BOTH.map(|shelf| by_words(&db, shelf, &terms, &names, ranking));
+            let by_words =
+                Shelf::BOTH.map(|shelf| by_words(&db, shelf, &terms, &names, ranking, Among::All));
             let near = near.map(|near| near.join().unwrap_or_else(|e| resume_unwind(e)));
             (near.transpose(), by_words)
         });
@@ -465,15 +561,7 @@ impl Knowledge {
             let meaning = near_hits(&db, shelf, &near[shelf as usize])?;
             shelves[shelf as usize] = ranking.fuse(words, meaning, by_name).into();
         }
-        let mut search = Search {
-            db: &db,
-            found: Found {
-                terms,
-                ..Found::default()
-            },
-            pages: HashMap::new(),
-            texts: HashSet::new(),
-        };
+        let mut search = Search::new(&db, terms, Among::All);
         search.fill(&mut shelves, most)?;
         let mut found = search.found;
         let shown = found.places.iter().take(PLACES.len());
@@ -604,12 +692,16 @@ mod tests {
     fn no_search_goes_through_a_whole_table() {
         let dir = tempfile::tempdir().unwrap();
         let db = crate::store::open(&dir.path().join("x")).unwrap();
-        for (template, shelf) in [
-            (HIT_SQL, Shelf::Paper),
-            (HIT_SQL, Shelf::Library),
-            (NAME_SQL, Shelf::Paper),
+        db.execute_batch(SCOPE).unwrap();
+        for (template, shelf, among) in [
+            (HIT_SQL, Shelf::Paper, Among::All),
+            (HIT_SQL, Shelf::Library, Among::All),
+            (NAME_SQL, Shelf::Paper, Among::All),
+            (HIT_SQL, Shelf::Paper, Among::Scope),
+            (HIT_SQL, Shelf::Library, Among::Scope),
+            (NAME_SQL, Shelf::Paper, Among::Scope),
         ] {
-            let plan = format!("EXPLAIN QUERY PLAN {}", sql(template, shelf));
+            let plan = format!("EXPLAIN QUERY PLAN {}", sql(template, shelf, among));
             let mut rows = db.prepare(&plan).unwrap();
             let steps = rows
                 .query_map(params!["\"x\"", 5], |row| row.get::<_, String>(3))

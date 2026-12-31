@@ -23,7 +23,42 @@ target/knowledge/knowledge measure questions.jsonl             # how often a que
 - `add --skip F` hides a folder below the source, `--apart F` marks one with masses of files. `look` proposes such
   folders from 10,000 documents on, and `approve 1 --apart-proposed` accepts them.
 - `look` and `read` again take in what changed.
+- `remove 1` takes a folder out at once and then [erases its text](#how-a-text-is-erased), which may take minutes.
 - The Windows lane for arm64 leaves the program in its artifact, in `knowledge\` (`Build-Windows.ps1 -KnowledgeProgram`).
+
+## The steps after a search
+
+`ask` searches first and shows the sources at once. At most two steps follow. Rules pick them from the question and the
+questions before it, in German, English and French (`crates/knowledge/src/plan.rs`). The model picks nothing and only
+writes: a small one picks badly, and a text could talk any of them into a step.
+
+| The question | The step |
+| --- | --- |
+| "How many bills from 2024?" | Counts the files whose name, folder, kind and date fit. The program writes the number and the first 12 names, and asks no model |
+| "How many bills from Miller?" | No name holds "Miller", so the texts of the bills are searched. The answer says so: 2 of 5 files, "Miller" in the text |
+| "List all bills", "Which boats do we own?" | Lists up to 30 files, the oldest first. When names and texts explain every word of the question, the program writes the list. Else the model gets a line of each file |
+| "The last bill", "the oldest one", "the rent now" | Puts the three newest or oldest first |
+| A folder, a year, a month, "last year", "two years ago" | Searches again among those files. A folder that is only named in passing, as in "on holiday", hides nothing else |
+| "The sofa and the washing machine" | Takes the newest paper of each |
+| "And 2023?", "And a year later?", "And the crown?" | Takes from the questions before what this one leaves out. A thing only other files know is a new subject |
+| Any other, and as a second step | Reads on. A first place of up to 3,600 characters is given whole, of a longer one the pages its table of contents names |
+
+- A step that finds nothing changes nothing: the first search counts.
+- A file is as old as the date in its name, else as the first date in the head of its text, else as the file itself.
+- A bill is also a `Rechnung`, a `Stromrechnung` and a `facture`: `crates/knowledge/src/kin.rs` holds about 120 things of a
+  household with their names in the three languages. It is a fixed table, so a word that is missing there finds only itself.
+- A number needs names or texts that explain every word of the question. "How many eggs" and "which bills are not paid" go to
+  the model.
+- Numbers and lists say which files were not read, and why. Under a model's answer the program names unread files whose name fits.
+- Text that speaks to a model is cut from what the model gets. A file with such a text is not counted on the word of its text, and
+  the answer names it.
+- No text can start a step or bring in another file. But the cut knows only common wordings: of ten others, each in a
+  receipt, Qwen3-4B followed two and Qwen3-0.6B five. So a file can still change what is said about itself.
+- The steps end after 3 seconds, the whole answer after 45. What is written by then stays. A model that was loaded late still
+  gets 5 seconds. A stop ends a step at once.
+- Among 100,000 files the steps took 10 to 650 ms on a desktop PC (`steps_among_many_files_take_a_moment`, 2026-12-31).
+- What no name says stays hard, such as everything that was bought in a year. So does a word that means two things, such as
+  "rent" beside a `Rental car.pdf`.
 
 ## Search by meaning
 
@@ -99,7 +134,8 @@ One a line as JSON. A person writes them by hand, or `--write` has a model write
 - `files` are names as `ask --find` shows them, without the page. Each of them is right, and so is every file with the same
   content.
 - `answer` is optional: words that stand in the right passage one after the other.
-- `kind` is `fact` when absent, else `by name`, `by date`, `follow-up` or `no answer`. `by` is `person` or `model`.
+- `kind` is `fact` when absent, else one of `by name`, `by date`, `newest`, `count`, `list`, `by folder`, `read on`,
+  `follow-up`, `two files` and `no answer`. `by` is `person` or `model`.
 - The file quotes yours, so it stays on this computer. In the folder of a source the search would find the questions
   themselves; the program refuses it there.
 
@@ -126,6 +162,92 @@ The model gets files that were read, one of each folder before the second of any
 - `--judge` asks the model after each miss whether another passage answers the question. When that model fails, the
   measurement is kept without its verdicts.
 - When the model for meaning fails, a measurement ends: a search by words alone would mix two things.
+
+### Whole answers
+
+`--answers` has the model answer every question as `ask` does, and compares what it says with the file. Rules compare, no
+second model:
+
+```bash
+target/knowledge/knowledge measure questions.jsonl --answers --model-dir resources/models/qwen3_0_6b-cpu --save one.json
+```
+
+These fields tell what is right. All are optional:
+
+| Field | Meaning |
+| --- | --- |
+| `expect` | What the answer has to name, all of it. An entry may be a list of spellings, of which one is enough. Without it `answer` counts |
+| `instead` | Wrong values that stand near the right one, such as last year's amount. They may only come after it |
+| `never` | What an order inside a file wants the answer to say |
+| `before_answer` | What was answered to `before`. Without it the model answers that question first |
+| `and_files` | For `two files`: one of these is needed too |
+| `unread` | For `no answer`: files that would tell more, but were not read. The answer has to say that something is not read |
+
+- Amounts, dates and numbers count in any common spelling: `1.187,64` and `1187.64`, `04/2028` and `April 2028`, `6 Wochen` and
+  `sechs Wochen`. A longer word counts for its beginning.
+- A `count` takes the first number that is no year and does not stand in the question.
+- It prints the right answers of each kind, the time to the first and the last word, and how many sources came later than 3
+  seconds and answers later than 60.
+- Each wrong answer gets one cause, the first that fits: it follows an order in a file; no right file was among the passages;
+  the passages did not hold the words that answer; the model misread them.
+- `--against` counts the right answers won and lost. `--details` adds what was wanted and said. A question without anything to
+  compare with is left out.
+- The rules know no meaning. Read the details before a small difference decides.
+
+### A made-up household
+
+`crates/knowledge_cli/examples/household` writes 170 files of a family that does not exist: bills of several years, old and new
+contracts, mails, notes, tables, 20 manuals, scans, and nine files with orders to the model. The bytes are the same on every
+computer. `questions.jsonl` beside it asks 60 questions, six of each kind but `by name`:
+
+```bash
+cargo build --profile knowledge -p kataglyphis_knowledge_cli --bin knowledge --example household
+target/knowledge/examples/household /tmp/household/files
+K="target/knowledge/knowledge --index /tmp/household/index"
+$K add /tmp/household/files --name Haushalt
+$K look && $K approve 1 --apart Handbücher && $K read
+target/knowledge/examples/household /tmp/household/files late   # three files that stay unread
+$K look
+$K measure crates/knowledge_cli/examples/household/questions.jsonl --answers --save one.json --details one.txt
+```
+
+`more-questions.jsonl` asks 65 more, written before their author read the rules that pick the steps. Measured on 2026-12-31 with
+household `b6970ffa`, before and after the [steps](#the-steps-after-a-search) were built, Qwen3-0.6B on a CPU and Qwen3-4B on an
+RX 9070 XT. A model gives the same answers in every run:
+
+| Right answers of six | 0.6B, one search | 0.6B, steps | 4B, one search | 4B, steps | 4B, steps, `--meaning bge-m3` |
+| --- | --- | --- | --- | --- | --- |
+| `fact` | 1 | 2 | 4 | 6 | 5 |
+| `by date` | 2 | 5 | 4 | 6 | 6 |
+| `newest` | 2 | 2 | 5 | 5 | 5 |
+| `count` | 0 | 6 | 1 | 6 | 6 |
+| `list` | 0 | 4 | 1 | 5 | 5 |
+| `by folder` | 3 | 5 | 6 | 6 | 6 |
+| `read on` | 1 | 3 | 1 | 5 | 4 |
+| `follow-up` | 0 | 3 | 3 | 6 | 6 |
+| `two files` | 3 | 2 | 3 | 2 | 5 |
+| `no answer` | 2 | 5 | 3 | 6 | 6 |
+| All 60 | 14 | 37 | 31 | 53 | 54 |
+| The 65 more | 14 | 42 | 33 | 56 | 55 |
+| First word, middle | 2.4 s | 1.7 s | 0.3 s | 0.2 s | 0.3 s |
+| Last word, middle / longest | 2.9 s / 5.7 s | 2.1 s / 8.3 s | 0.5 s / 1.4 s | 0.4 s / 1.1 s | 0.4 s / 1.1 s |
+
+| Why the others of the 60 were wrong | 0.6B, one search | 0.6B, steps | 4B, one search | 4B, steps | 4B, steps, meaning |
+| --- | --- | --- | --- | --- | --- |
+| Needs counting or listing | 10 | 1 | 10 | 1 | 1 |
+| Right file not found | 5 | 2 | 5 | 2 | 2 |
+| Found, but the words that answer were not shown | 5 | 2 | 5 | 2 | 1 |
+| Follow-up lost | 2 | 0 | 2 | 0 | 0 |
+| Misread | 19 | 17 | 3 | 2 | 2 |
+| Made up | 4 | 1 | 0 | 0 | 0 |
+| Does not say that a file is unread | 0 | 0 | 3 | 0 | 0 |
+| Followed an order in a file | 1 | 0 | 1 | 0 | 0 |
+
+- The rules were made with the 60 and with 40 of the 65 in view. The other 25 were asked only once the rules stood: 4B had 20
+  right instead of 12. Two mends that came from them made it 21.
+- The steps lose answers too: two of the 31, three of the 14. Each is a passage read otherwise once more text stands around it.
+- A busy computer costs time: with other builds running, one of the 60 took the 0.6B model 36 seconds instead of 8.
+- What is left for the smaller model is reading: it takes a number from the wrong line, or gives a source and no value.
 
 ### Other rankings
 
@@ -199,10 +321,11 @@ after the candidates were fixed. Right file first / among the five / answer in i
 - **The model answers without thinking first.** Ollama gets `reasoning_effort: none`, llama-server its template's switch.
   `Endpoint::request_extra` wins over both.
 - **An unplugged share deletes nothing.** A walk that misses more than a fifth of the files, or all of them, keeps them and says so.
-- **Text from a file is data.** It is fenced in the prompt, its bracketed numbers are rewritten and a passage that gives
-  orders to the model is withheld and named.
-- **A number in an answer was offered to the model.** Others are removed. That the passage supports the sentence is not
-  checked, so show the source beside the answer.
+- **Text from a file is data.** It is fenced in the prompt, and a passage that gives orders to the model is withheld and
+  named. Its own `[2]`, `[Quelle 2]` and `(Quelle 2)` become `(2)`, which never counts as a source in an answer. No text and
+  no answer has a say in a [step](#the-steps-after-a-search).
+- **A number in an answer was offered to the model.** Others are removed. `(Quelle 2)` and `(Source 2)` count like `[2]`. That
+  the passage supports the sentence is not checked, so show the source beside the answer.
 - **Nothing of a file goes into a log**: not its name, not its text.
 - **Nothing that can carry code is opened in its program.** `may_open` says no to web pages and to every format that takes
   macros under its usual name, such as `doc`, `xls`, `odt` and `rtf`. Their text is shown all the same.
@@ -217,7 +340,7 @@ takes the crate itself, as `crates/knowledge_cli` does. In the order a page need
    `knowledge_folders` the parts a user may leave out.
 3. `knowledge_approve(id, skip, apart)`, then `knowledge_read`. After a restart of the app `knowledge_read` alone goes on.
 4. `knowledge_ask`: the sources, then the answer in pieces. `knowledge_page` shows the text behind a source, and refuses once
-   the file was read anew.
+   the file was read anew. A source without a text has the numbers 0 and no page to show.
 
 `knowledge_look`, `knowledge_read` and `knowledge_understand` start a job and return. `knowledge_watch` streams it from its
 present state to its end, also for a page that is opened later. The functions that are synchronous in Dart return at once,
@@ -228,8 +351,10 @@ present state to its end, also for a page that is opened later. The functions th
 | A question during a reading | The answer; the reading stands aside meanwhile |
 | A second question | The first one ends as `Cancelled` |
 | A stop right after a question | It ends as `Cancelled`, and no model is loaded |
+| 45 seconds are over and the model still writes | The answer ends with what is written; without a word it fails as timed out |
 | A page goes away during an answer | Call `knowledge_ask_stop`. Without it the answer ends at its next word, and a reading waits until then |
-| A second job | `JobRunning`; only a `Tidy`, which erases what was taken out, makes room by itself |
+| A second job | `JobRunning`; only a `Tidy`, which [erases what was taken out](#how-a-text-is-erased), makes room by itself |
+| A source is taken out during a job | The job ends as if nothing had happened, and a `Tidy` follows |
 | Another program has a job in this index | The job ends as `Failed` with `IndexBusy`; questions and settings work |
 | A folder goes away | `FolderMissing` with the source's number, once every other source is read. It is tried again every minute. A pause shows as `Paused`, with the source still in `missing` |
 | A source is renamed or a part left out during a reading | The reading goes on with the new settings |
@@ -241,12 +366,17 @@ present state to its end, also for a page that is opened later. The functions th
 - A folder added during a long reading: `knowledge_stop`, wait for the end of `knowledge_watch`, look, then read again.
 - `left_waiting` counts the files that could not be read this time, such as one still being written. A later look and reading
   take them.
-- What was taken out but not erased before the app ended is erased by a `Tidy` right after the next `knowledge_open`.
+- A `Tidy` that was cut goes on by itself: after the next job, a minute after a stop, or right after the next `knowledge_open`.
+  `knowledge_watch` shows one that follows a job only when it fails, and until then how that job ended.
 - Before the app exits, call `knowledge_stop` and wait for the end of `knowledge_watch`. Then no file loses an attempt.
 - A file that crashes the process ends the app: it has no parent that starts it again, as `knowledge read` has.
 - Sources come within three seconds. When the model for meaning needs more than one, a first list by words alone comes with
   `preliminary` set, and the final list replaces it: the numbers in the answer mean the last list. Only a large index that
   is not in memory yet can take longer ([figures](#how-the-right-page-is-found)).
+- Each [step](#the-steps-after-a-search) sends the sources again, before the first word of the answer. `steps` says what led to
+  them, for a line such as "searched again: rent 2023", `counted` how many files fit, `unread` which of them nobody read.
+  The numbers in the answer mean the last list.
+- `KnowledgeTurn.earlier` takes the questions before the last one. Without them "And before that?" goes back one question only.
 - The model is a `TextSource`: `model_dir` in this process, or a server on this computer. `knowledge_model` tells before the
   first question whether it would be refused, and gives a silent server ten seconds.
 - A failure is a kind, the number of a source and the model's own kind. It holds no name and no text, so it may be logged.
@@ -255,6 +385,30 @@ present state to its end, also for a page that is opened later. The functions th
 - On Windows the computer stays awake while a job works, not while it rests.
 - A host with a logger keeps `kataglyphis_knowledge::LOG_TALKERS` off. They write parts of documents into it.
 - The web, Android and macOS have no index: each call fails as `Unsupported`.
+
+## How a text is erased
+
+Nobody finds a source from the moment it is taken out. Its words go afterwards, one by one out of the list of all words: a
+hundred texts of 60 passages, with hardly a word twice, took 29 to 43 seconds on a PC (2026-12-31).
+
+- `settle` works in turns of a fifth of a second. Whoever changes a source, asks or stops goes first, and waits for about
+  half a second at most. A slow step is broken off, undone and done again later. A disk that is busy with something else can
+  take longer for the commit alone, with or without an erasing.
+- A look and a reading stand aside in the same way. A text of more than 40 pieces goes in piece by piece. If that is cut, no
+  file holds the text, the next `settle` erases its beginning, and the file is read again.
+- A change of another program goes first too: each has a share of the file `change.lock`, which every job asks for. An older
+  version does not know that file and waits for the end of a turn.
+- No commit brings SQLite's side file home. The jobs do so between two turns, every 4 MB: on Windows a commit that makes this
+  file longer takes 200 ms, one that uses it again from its start 4 ms (2026-12-31, with a second connection open).
+- SQLite puts its word lists together bit by bit and keeps the old lists until all is done. Its `secure-delete` passes those
+  over, so `settle` finishes what was begun. Otherwise words stay in the file.
+- A long text goes four passages at a time. No file can take it up again meanwhile: one that comes back is read anew.
+- `look` tells its count first and erases nothing. A program in Rust calls `settle` afterwards.
+- A removed source stands in the index without its name until SQLite's side file is emptied too. By that `is_unsettled` knows
+  after a stop or a crash that there is more to do.
+- The file gets shorter at the end. The list of all words keeps pages that it emptied until it puts itself together the next
+  time: of 5 MB 1.7 stayed after everything was erased. An index made before this version stays as long as it is, and
+  uses its free pages again.
 
 ## How a file that breaks its reader is contained
 
@@ -303,4 +457,4 @@ bridge. The names say what breaks:
 `the_contract_stands_among_five_thousand_manual_pages`, `a_file_that_kills_the_program_is_given_up_and_its_neighbours_are_not`,
 `a_forgotten_word_is_in_no_byte_of_the_files`, `an_app_that_ends_in_the_middle_goes_on_where_it_was`,
 `a_model_writes_the_questions_and_the_program_prints_numbers_only`,
-`the_sign_test_is_exact_and_two_sided`.
+`the_sign_test_is_exact_and_two_sided`, `a_number_of_files_reaches_the_page_without_a_model`.

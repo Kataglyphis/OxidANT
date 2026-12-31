@@ -14,11 +14,12 @@ use sha2::{Digest, Sha256};
 
 use crate::extract::without_text;
 use crate::files::{nanoseconds, Files};
+use crate::intake::{self, LongText, Taken};
 use crate::kinds::State;
 use crate::patience::unless;
 use crate::sources;
-use crate::store::{self, Reading, Taken};
-use crate::{Answers, Control, Knowledge, KnowledgeError, Parse};
+use crate::store::Reading;
+use crate::{Busy, Control, Knowledge, KnowledgeError, Parse};
 
 /// Beside the index: the files being read right now. What stands there after a start killed the program.
 const IN_PROGRESS_FILE: &str = "in_progress";
@@ -29,6 +30,10 @@ const SMALL_FILE_BYTES: u64 = 5 << 20;
 const FILES_PER_COMMIT: usize = 200;
 const TEXT_PER_COMMIT: usize = 32 << 20;
 const COMMIT_EVERY: Duration = Duration::from_secs(5);
+/// So long one transaction may hold the index. Who comes in the middle waits for the end of a step and for the commit.
+const TURN: Duration = Duration::from_millis(200);
+/// So long a stopped reading still writes what it has.
+const LAST_WORDS: Duration = Duration::from_millis(200);
 const TICK: Duration = Duration::from_millis(50);
 /// This many files in a row that will not open raise the question whether the folder is still there.
 const FAILURES_IN_A_ROW: u32 = 3;
@@ -224,7 +229,7 @@ struct Desk {
     files: Arc<dyn Files>,
     known: Arc<Knows>,
     control: Arc<Control>,
-    answers: Answers,
+    answers: Busy,
     parse: Arc<Parse>,
     max_file_bytes: u64,
 }
@@ -370,17 +375,31 @@ impl Crew {
     }
 }
 
+/// A file whose bytes were read.
+struct Bytes {
+    task: Task,
+    hash: [u8; 32],
+    pages: u64,
+    failed: bool,
+}
+
 /// Results that wait for their transaction.
 #[derive(Default)]
 struct Batch {
-    results: Vec<(Task, [u8; 32], Option<Reading>)>,
-    failed: Vec<(Task, &'static str)>,
+    results: VecDeque<(Bytes, Option<Reading>)>,
+    failed: VecDeque<(Task, &'static str)>,
+    /// A long text whose first pieces are written.
+    begun: Option<(Bytes, LongText)>,
     text: usize,
 }
 
 impl Batch {
     fn len(&self) -> usize {
-        self.results.len() + self.failed.len()
+        self.results.len() + self.failed.len() + usize::from(self.begun.is_some())
+    }
+
+    fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 }
 
@@ -428,7 +447,10 @@ impl Shift<'_> {
                 self.look_for_folders()?;
                 // The next list starts when this one is safe, so a crash there blames nobody here.
                 self.commit()?;
-                return Ok(Ended::Done);
+                return Ok(match control.is_stopped() {
+                    true => Ended::Stopped,
+                    false => Ended::Done,
+                });
             }
             if let Ok(finished) = self.crew.results.recv_timeout(TICK) {
                 self.take(finished)?;
@@ -437,7 +459,7 @@ impl Shift<'_> {
                 if network {
                     self.leave_waiting(&task)?;
                 } else {
-                    self.batch.failed.push((task, TOO_SLOW));
+                    self.batch.failed.push_back((task, TOO_SLOW));
                 }
             }
             if self.crew.stuck(false) >= self.knowledge.pace.stuck_limit {
@@ -466,7 +488,7 @@ impl Shift<'_> {
         };
         if self.crew.stuck.iter().any(|stuck| stuck.file == task.id) {
             // Its first try still hangs; a second one would only hang beside it.
-            self.batch.failed.push((task, TOO_SLOW));
+            self.batch.failed.push_back((task, TOO_SLOW));
             return Ok(());
         }
         self.marks.add(task.id)?;
@@ -480,11 +502,17 @@ impl Shift<'_> {
         };
         match finished.outcome {
             Outcome::Unreachable => return self.leave_waiting(&task),
-            Outcome::Denied => self.batch.failed.push((task.clone(), DENIED)),
+            Outcome::Denied => self.batch.failed.push_back((task.clone(), DENIED)),
             Outcome::Read(hash, reading) => {
                 let pages = reading.iter().flat_map(|reading| &reading.pages);
-                self.batch.text += pages.map(|page| page.text.len()).sum::<usize>();
-                self.batch.results.push((task.clone(), hash, reading));
+                self.batch.text += pages.clone().map(|page| page.text.len()).sum::<usize>();
+                let read = Bytes {
+                    task: task.clone(),
+                    hash,
+                    pages: pages.count() as u64,
+                    failed: reading.as_ref().is_some_and(|r| r.state == State::Error),
+                };
+                self.batch.results.push_back((read, reading));
             }
         }
         if let Some(origin) = self.origins.get_mut(&task.source) {
@@ -534,37 +562,98 @@ impl Shift<'_> {
         Ok(())
     }
 
+    /// Writes what was read. Who wants to change something goes first, and a stop waits only a moment: what is not written
+    /// then is read again another time.
     fn commit(&mut self) -> Result<(), KnowledgeError> {
         self.committed = Instant::now();
-        let batch = std::mem::take(&mut self.batch);
-        if batch.len() == 0 {
-            return Ok(());
+        let mut batch = std::mem::take(&mut self.batch);
+        while !batch.is_empty() {
+            if self.is_stopped() && self.committed.elapsed() > LAST_WORDS {
+                break;
+            }
+            self.write_some(&mut batch)?;
         }
-        let mut done = Vec::with_capacity(batch.len());
-        let before = self.report.files;
+        Ok(())
+    }
+
+    fn is_stopped(&self) -> bool {
+        self.crew.desk.control.is_stopped()
+    }
+
+    /// Writes of `batch` as much as goes in during one turn, or before somebody waits.
+    fn write_some(&mut self, batch: &mut Batch) -> Result<(), KnowledgeError> {
+        let (knowledge, before) = (self.knowledge, self.report.files);
+        let mut done = Vec::new();
         {
-            let mut db = self.knowledge.writer();
+            let mut db = knowledge.batch_writer();
             let tx = db.transaction()?;
             self.close_changed(&tx)?;
-            for (task, why) in batch.failed {
-                done.push(task.id);
-                if self.is_open(&task) {
-                    self.fail(&tx, &task, why)?;
-                }
-            }
-            for (task, hash, reading) in batch.results {
-                done.push(task.id);
-                if self.is_open(&task) {
-                    self.keep(&tx, &task, &hash, reading)?;
+            let start = Instant::now();
+            let is_over = || start.elapsed() > TURN || knowledge.changes.any();
+            loop {
+                done.extend(self.write_one(&tx, batch)?);
+                if batch.is_empty() || is_over() || self.is_stopped() {
+                    break;
                 }
             }
             tx.commit()?;
         }
         // A file that still waits, for its second try too, counts when it is through.
-        let control = &self.crew.desk.control;
+        let control = self.crew.desk.control.clone();
         control.add_seen(self.report.files - before);
         // Only now: a crash before the commit must find these files named.
-        self.marks.remove(&done)
+        self.marks.remove(&done)?;
+        knowledge.move_side_file_after_a_batch(|| control.is_stopped())
+    }
+
+    /// Writes the next file of `batch`, or a piece of a long one; returns the file once it is through.
+    fn write_one(
+        &mut self,
+        tx: &Transaction<'_>,
+        batch: &mut Batch,
+    ) -> Result<Option<i64>, KnowledgeError> {
+        if let Some((task, why)) = batch.failed.pop_front() {
+            if self.is_open(&task) {
+                self.fail(tx, &task, why)?;
+            }
+            return Ok(Some(task.id));
+        }
+        if let Some((read, mut text)) = batch.begun.take() {
+            // Of a source that changed meanwhile it stays half and due, so the next erasing takes it out again.
+            if self.is_open(&read.task) {
+                if !text.go_on(tx, read.task.id, &read.hash)? {
+                    batch.begun = Some((read, text));
+                    return Ok(None);
+                }
+                self.count(&read);
+            }
+            return Ok(Some(read.task.id));
+        }
+        let Some((read, reading)) = batch.results.pop_front() else {
+            return Ok(None);
+        };
+        let file = read.task.id;
+        if self.is_open(&read.task) {
+            match intake::take_in(tx, file, &read.hash, reading)? {
+                Taken::New => self.count(&read),
+                Taken::Known => {
+                    self.report.known += 1;
+                    self.report.files += 1;
+                }
+                Taken::TextNeeded => self.report.left_waiting += 1,
+                Taken::Begun(text) => {
+                    batch.begun = Some((read, text));
+                    return Ok(None);
+                }
+            }
+        }
+        Ok(Some(file))
+    }
+
+    fn count(&mut self, read: &Bytes) {
+        self.report.files += 1;
+        self.report.pages += read.pages;
+        self.report.errors += u64::from(read.failed);
     }
 
     /// A text of a folder that was skipped a moment ago must not come in.
@@ -601,31 +690,6 @@ impl Shift<'_> {
             .execute(params![task.id, why])?;
         self.report.files += 1;
         self.report.errors += 1;
-        Ok(())
-    }
-
-    fn keep(
-        &mut self,
-        tx: &Transaction<'_>,
-        task: &Task,
-        hash: &[u8; 32],
-        reading: Option<Reading>,
-    ) -> Result<(), KnowledgeError> {
-        let (pages, failed) = reading.as_ref().map_or((0, false), |reading| {
-            (reading.pages.len() as u64, reading.state == State::Error)
-        });
-        match store::take_in(tx, task.id, hash, reading)? {
-            Taken::New => {
-                self.report.pages += pages;
-                self.report.errors += u64::from(failed);
-            }
-            Taken::Known => self.report.known += 1,
-            Taken::TextNeeded => {
-                self.report.left_waiting += 1;
-                return Ok(());
-            }
-        }
-        self.report.files += 1;
         Ok(())
     }
 }
@@ -700,12 +764,12 @@ impl Knowledge {
     fn read_lists(&self, shift: &mut Shift<'_>) -> Result<Ended, KnowledgeError> {
         // Rights may have been given since the last time.
         if shift.crew.desk.control.tries_denied() {
-            self.writer().execute(
+            self.batch_writer().execute(
                 "UPDATE file SET state = 'waiting', detail = '' WHERE state = 'error' AND detail = ?1",
                 [DENIED],
             )?;
         }
-        let tasks = waiting(&self.writer(), false)?;
+        let tasks = waiting(&self.reader()?, false)?;
         let now = nanoseconds(SystemTime::now());
         let settle = i64::try_from(self.pace.settle_time.as_nanos()).unwrap_or(i64::MAX);
         // A camera with a wrong clock writes dates that lie ahead; such a file would never grow old enough.
@@ -722,7 +786,7 @@ impl Knowledge {
             return Ok(ended);
         }
         shift.alone = true;
-        let again = waiting(&self.writer(), true)?;
+        let again = waiting(&self.reader()?, true)?;
         shift.work(again, 1)
     }
 
@@ -730,7 +794,7 @@ impl Knowledge {
     pub(crate) fn count_crashes(&self) -> Result<Marks, KnowledgeError> {
         let (mut marks, left) =
             Marks::open(&self.dir.join(IN_PROGRESS_FILE)).map_err(marks_failed)?;
-        let mut db = self.writer();
+        let mut db = self.batch_writer();
         let tx = db.transaction()?;
         for id in left {
             tx.execute(

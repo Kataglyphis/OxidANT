@@ -342,21 +342,24 @@ pub(crate) fn keep(
     Ok(())
 }
 
-/// Erases the points of a text, for the text goes too: from a point its words can be guessed.
-pub(crate) fn erase(db: &Connection, content: i64) -> Result<(), KnowledgeError> {
-    const HERE: &str = "WHERE passage_id IN (SELECT id FROM passage WHERE content_id = ?1)";
+/// Erases the points of `passages`, for their text goes too: from a point its words can be guessed.
+pub(crate) fn erase(db: &Connection, passages: &[i64]) -> Result<(), KnowledgeError> {
     if let Some((_, numbers)) = stored(db)? {
-        let mut points = db.prepare_cached(&format!("SELECT id FROM meaning {HERE}"))?;
-        let points = points.query_map([content], |row| row.get(0))?;
+        let mut points = db.prepare_cached("SELECT id FROM meaning WHERE passage_id = ?1")?;
         let mut blocks = Blocks::new(db, numbers);
         let nothing = vec![0; blocks.width];
-        for point in points.collect::<Result<Vec<i64>, _>>()? {
-            blocks.write(point, &nothing)?;
+        for passage in passages {
+            let points = points.query_map([passage], |row| row.get(0))?;
+            for point in points.collect::<Result<Vec<i64>, _>>()? {
+                blocks.write(point, &nothing)?;
+            }
         }
     }
-    for table in ["meaning", "meaning_failed"] {
-        db.prepare_cached(&format!("DELETE FROM {table} {HERE}"))?
-            .execute([content])?;
+    for passage in passages {
+        for table in ["meaning", "meaning_failed"] {
+            db.prepare_cached(&format!("DELETE FROM {table} WHERE passage_id = ?1"))?
+                .execute([passage])?;
+        }
     }
     Ok(())
 }

@@ -345,6 +345,66 @@ fn a_judge_that_fails_costs_its_verdicts_and_not_the_measurement() {
 }
 
 #[test]
+fn whole_answers_are_graded_and_only_the_details_quote_them() {
+    let dir = with_a_long_letter();
+    let questions = [
+        r#"{"question": "Wo wohnt der Quarzvogel?", "files": ["Zimtlaterne.txt"], "expect": ["Musterstadt"]}"#,
+        r#"{"question": "Wann endet der Stromvertrag?", "files": ["Strom.txt"], "expect": ["31. Dezember 2027"], "kind": "newest"}"#,
+        r#"{"question": "Wer gewann die Weltmeisterschaft?", "kind": "no answer"}"#,
+    ];
+    fs::write(dir.path().join("fragen.jsonl"), questions.join("\n")).unwrap();
+    let run = |replies: &[&str], more: &[&str]| {
+        // The program asks the server who it is before every answer.
+        let script = replies.iter().flat_map(|reply| {
+            let body = chat_stream(&[reply], "stop", 9);
+            let who = (404, "text/plain".into(), String::new());
+            [who, (200, "text/event-stream".into(), body)]
+        });
+        let server = FakeServer::script(script.collect());
+        let model = ["--model", "klein", "--base-url", &server.base_url];
+        measure(
+            dir.path(),
+            &[&["fragen.jsonl", "--answers"][..], &model, more].concat(),
+        )
+    };
+    let (said, logged) = run(
+        &["In Musterstadt [1].", "Am 30.12.2027 [1]."],
+        &["--save", "a.json"],
+    );
+    let lines = without_times(&said);
+    assert!(lines[0].ends_with(", answers by klein"), "{said}");
+    let is_there = |start: &str| lines.iter().any(|line| line.starts_with(start));
+    for line in [
+        "answers, fact: right 1 of 1, first word after ",
+        "answers, newest: right 0 of 1, first word after ",
+        "answers, no answer: right 1 of 1",
+        "answers, all: right 2 of 3, first word after ",
+        "wrong, misread: 1",
+        "sources later than 3.0 s: 0, the last ",
+        "answers later than 60.0 s: 0, the last ",
+    ] {
+        assert!(is_there(line), "{line}: {said}");
+    }
+    let saved = fs::read_to_string(dir.path().join("a.json")).unwrap();
+    for word in ["Quarzvogel", "Musterstadt", "Zimtlaterne", "30.12"] {
+        let quotes = [&said, &logged, &saved].map(|text| text.contains(word));
+        assert_eq!(quotes, [false; 3], "{word}");
+    }
+    let (said, _) = run(
+        &["In Musterstadt [1].", "Am 31.12.2027 [1]."],
+        &["--against", "a.json", "--details", "einzeln.txt"],
+    );
+    let won = "right answer: won 1, lost 0, unchanged 2, p = 1.000\n";
+    assert!(said.contains(won), "{said}");
+    let details = fs::read_to_string(dir.path().join("einzeln.txt")).unwrap();
+    let start =
+        "won: right; place 1 (before: wrong, misread; place 1)  Wann endet der Stromvertrag?\n";
+    assert!(details.contains(start), "{details}");
+    let told = "    wanted 31. Dezember 2027\n    said   Am 31.12.2027 [1].\n    took   ";
+    assert!(details.contains(told), "{details}");
+}
+
+#[test]
 fn a_folder_that_is_missing_is_named_before_the_first_question() {
     let dir = with_a_long_letter();
     let question = r#"{"question": "Quarzvogel?", "files": ["Zimtlaterne.txt"]}"#;
@@ -359,6 +419,26 @@ fn a_folder_that_is_missing_is_named_before_the_first_question() {
             .stdout("")
             .stderr(contains("fehlt"));
     }
+}
+
+#[test]
+fn files_are_counted_without_a_model() {
+    let dir = looked_at();
+    for year in [2022, 2023] {
+        let name = format!("Haus/Rechnung {year}.txt");
+        write_old(&dir.path().join(name), "Betrag: 30 EUR");
+    }
+    for command in [&["look"][..], &["approve", "1"], &["read"]] {
+        knowledge(dir.path()).args(command).assert().success();
+    }
+    // No server listens there.
+    let nobody = ["--model", "m", "--base-url", "http://127.0.0.1:9"];
+    knowledge(dir.path())
+        .args(["ask", "Wie viele Rechnungen haben wir?"])
+        .args(nobody)
+        .assert()
+        .success()
+        .stdout(contains("counted: 2 files, Rechnungen\n").and(contains("2 Dateien passen")));
 }
 
 #[test]

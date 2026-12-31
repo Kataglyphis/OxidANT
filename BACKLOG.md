@@ -74,12 +74,25 @@ its open work is here.
       five, also for the questions `by name`.
 - [ ] **Your own files in the app** (L, ★★★). The bridge is there: `src/api/knowledge.rs`
       ([docs/knowledge.md](docs/knowledge.md#for-a-host)). Next: a folder picker in ANThology, and in OmniAccelerANT the gitlink,
-      the bindings and a page that adds a folder, shows the progress and answers with sources, and that stops the answer when it
-      closes. Done when the installed app reads
+      the bindings and a page that adds a folder, shows the progress and the running step, answers with sources, hands over the
+      earlier questions of the chat, and stops the answer when it closes. Done when the installed app reads
       a folder and answers on Windows arm64, Windows x64 and Linux.
 - [ ] **Your own files: a file that crashes its reader ends the app** (M, ★★). `knowledge read` starts its reader again; the app
       reads in its own process ([docs/knowledge.md](docs/knowledge.md#for-a-host)). Next: ship the program beside the app and let
       `src/knowledge_host` read through it. Done when a file that aborts the reader costs that file and no window.
+- [ ] **Your own files: a step for words the table does not know** (M, ★★). The steps after a search know files by their names
+      and by a fixed table of about 120 things ([docs/knowledge.md](docs/knowledge.md#the-steps-after-a-search)). "What did we buy
+      in 2025" finds no receipt, and a French question searches with its filler words. For OmniAccelerANT's TP-W6.13 this work
+      learned: rules that pick the step gave Qwen3-0.6B 37 of 60 right answers, choosing by itself 12, one search 14. Asked for
+      other search words, Qwen3-4B named wrong ones. Next: let the model for meaning say which names are near a word. Done when
+      questions about things outside the table count and list right, no other answer is lost, and no step takes over a second.
+- [ ] **Your own files: a file that lies about itself** (M, ★★). An order in a wording the cut does not know can still change the
+      value a model gives for its own file: two of ten with Qwen3-4B, five with Qwen3-0.6B
+      ([docs/knowledge.md](docs/knowledge.md#the-steps-after-a-search)). More wordings cure only themselves. Next: show under the
+      answer the line its value stands in. Done when a reader sees for each of the ten where the value comes from.
+- [ ] **Your own files: time the steps on the family's computer** (S, ★★). The limit of 45 seconds is reckoned from 20 tokens a
+      second on a Snapdragon's NPU, and measured on a desktop only. Next: `knowledge measure --answers` there. Done when none of
+      the 60 answers takes over 60 seconds.
 - [ ] **Your own files for the family** (L, ★★★). A server over the same index with one login, for the home network and the VPN
       ([docs/knowledge.md](docs/knowledge.md)). Done when a browser on another computer gets an answer after a login, and none without.
 - [ ] **The visit scenarios are synthesised** (S, ★★). `crates/observant/tests/scenarios` replays five,
@@ -121,6 +134,9 @@ and `rust-function-size.allow`'s burn_demos `main` (the subcommand dispatch alon
 
 ## P3 — ideas, chores and blocked work
 
+- [ ] **`crates/text` asks for `log` in the browser too** (S, ★). Only `genai.rs` writes to it, which no browser builds, so clippy
+      for wasm32 warns of an unused dependency. Next: move `log` to the targets of `libloading` in `crates/text/Cargo.toml`. Done
+      when `ci-container-steps.sh fmt-clippy` shows no such warning.
 - [ ] **Screen-space reflections reach further than the deferred path's plain surfaces** (L, ★★). Left out so far: the
       forward path, whose prepass keeps no normals and no materials, and surfaces with a coat, a sheen or stretched
       highlights, which mirror the sky alone. A mirror in a mirror strays further from the path tracer than the sky does

@@ -12,6 +12,7 @@ use std::time::Duration;
 use tempfile::TempDir;
 
 use crate::files::{Disk, Entry, EntryKind, Files};
+use crate::sources::FINDABLE;
 use crate::store;
 use crate::{
     Control, Ended, Held, Kind, Knowledge, KnowledgeError, Limits, LocalEmbedder, LookReport,
@@ -113,6 +114,10 @@ impl Lab {
         }
     }
 
+    pub(crate) fn dir(&self) -> &Path {
+        self.dir.path()
+    }
+
     pub(crate) fn tree(&self) -> PathBuf {
         self.dir.path().join("tree")
     }
@@ -136,10 +141,11 @@ impl Lab {
         self.knowledge.put_source(&self.source()).unwrap()
     }
 
+    /// Looks, and erases what is gone, as a host does it.
     pub(crate) fn look(&self, id: u32) -> LookReport {
-        self.knowledge
-            .look(id, Missing::Ask, &Control::default())
-            .unwrap()
+        let looked = self.knowledge.look(id, Missing::Ask, &Control::default());
+        self.knowledge.settle(&Control::default()).unwrap();
+        looked.unwrap()
     }
 
     /// Reads what waits; returns how many texts were new.
@@ -167,8 +173,8 @@ impl Lab {
             .flat_map(|shelf| {
                 db.prepare(&format!(
                     "SELECT f.path FROM {shelf}_text t JOIN passage p ON p.id = t.rowid
-                     JOIN file f ON f.content_id = p.content_id
-                     WHERE {shelf}_text MATCH ?1 AND f.state NOT IN ('missing', 'gone') ORDER BY f.path"
+                     JOIN file f ON f.content_id = p.content_id JOIN source s ON s.id = f.source_id
+                     WHERE {shelf}_text MATCH ?1 AND {FINDABLE} ORDER BY f.path"
                 ))
                 .unwrap()
                 .query_map([word], |row| row.get(0))
@@ -194,7 +200,8 @@ impl Lab {
     }
 }
 
-fn bytes_with(dir: &Path, word: &str) -> usize {
+/// How often `word` stands in the files in `dir`.
+pub(crate) fn bytes_with(dir: &Path, word: &str) -> usize {
     let word = word.as_bytes();
     fs::read_dir(dir)
         .unwrap()
@@ -288,6 +295,7 @@ fn an_empty_tree_cannot_empty_the_index() {
     let forget = lab.knowledge.look(id, Missing::Forget, &Control::default());
     assert_eq!(forget.unwrap().held, None);
     assert!(lab.find("Strom").is_empty());
+    lab.knowledge.settle(&Control::default()).unwrap();
     assert_eq!(lab.count("SELECT count(*) FROM content"), 0);
 }
 
@@ -624,6 +632,7 @@ fn a_file_number_is_never_used_twice() {
     lab.knowledge
         .look(id, Missing::Forget, &Control::default())
         .unwrap();
+    lab.knowledge.settle(&Control::default()).unwrap();
     assert_eq!(lab.count("SELECT count(*) FROM file"), 0);
     lab.write("c.txt", "Gas");
     lab.look(id);
@@ -820,6 +829,41 @@ fn a_folder_that_cannot_be_a_source_is_refused_by_its_reason() {
         lab.knowledge.remove_source(99),
         Err(KnowledgeError::NoSuchSource(99))
     );
+}
+
+#[test]
+fn the_same_folder_a_second_time_names_the_one_that_is_there() {
+    let lab = Lab::new();
+    lab.write("sub/a.txt", "Strom");
+    let id = lab.add();
+    let put = |root: PathBuf, name: &str| {
+        let source = NewSource {
+            name: name.into(),
+            root: root.to_str().unwrap().into(),
+            ..NewSource::default()
+        };
+        lab.knowledge.put_source(&source)
+    };
+    let known = lab.knowledge.sources().unwrap();
+    let mut spellings = vec![lab.tree(), lab.tree().join(""), lab.tree().join("sub/..")];
+    if cfg!(windows) {
+        spellings.push(lab.tree().to_str().unwrap().to_uppercase().into());
+    }
+    for root in spellings {
+        // The name says nothing about the folder, not even when it is the same one.
+        for name in ["", "x", "Haus"] {
+            let there = Err(KnowledgeError::SourceOverlaps("Haus".into()));
+            assert_eq!(put(root.clone(), name), there, "{root:?} as {name:?}");
+        }
+    }
+    assert_eq!(lab.knowledge.sources().unwrap(), known);
+    // Once it was taken out it may come back at once, before anything is erased.
+    lab.knowledge.remove_source(id).unwrap();
+    let again = put(lab.tree(), "").unwrap();
+    assert!(again > id);
+    lab.knowledge.settle(&Control::default()).unwrap();
+    let left = lab.knowledge.sources().unwrap();
+    assert_eq!((left.len(), left[0].id), (1, again));
 }
 
 #[test]

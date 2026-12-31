@@ -29,6 +29,7 @@ use crate::api::text::{with_local_model, with_text_backend, TextFailureKind, Tex
 mod common;
 mod ends;
 mod settings;
+mod steps;
 
 use common::{chat_stream, FakeServer};
 
@@ -216,10 +217,7 @@ fn host_over(dir: &Path, files: Arc<dyn Files>, meaning: Option<String>) -> Host
         dir: index,
         meaning,
     };
-    Host {
-        share_pause: Duration::from_millis(100),
-        ..Host::over(asked, knowledge)
-    }
+    Host::over(asked, knowledge, Duration::from_millis(100))
 }
 
 fn question(text: &str) -> KnowledgeQuestion {
@@ -574,11 +572,11 @@ fn a_source_that_is_taken_out_leaves_no_word_in_the_index() {
     let gone = Err(refused(KnowledgeFailureKind::NoSuchSource));
     assert_eq!(lab.host.look(id, Missing::Ask), gone);
     assert!(lab.dir.path().join(LETTER.0).exists());
-    // A next job never has to wait for the tidying: it does the rest of it.
+    // A next job never waits for the erasing, which goes on after it by itself.
     lab.host.remove_source(b).unwrap();
     lab.host.read().unwrap();
     assert_eq!(lab.end().job, KnowledgeJobKind::Read);
-    assert_eq!(traces(&lab, "eins"), 0);
+    wait_until(|| traces(&lab, "eins") == 0);
 }
 
 #[test]
@@ -723,6 +721,7 @@ fn a_question_goes_on_from_the_one_before() {
         before: Some(KnowledgeTurn {
             question: "Was kostet der Stromvertrag?".into(),
             answer: "Das steht dort nicht.".into(),
+            earlier: Vec::new(),
         }),
         ..question("Und wann endet er?")
     };
@@ -731,7 +730,7 @@ fn a_question_goes_on_from_the_one_before() {
     assert_eq!(found.places[0].file.path, "Strom.txt");
     assert_eq!(kinds(&events).last(), Some(&KnowledgeEventKind::Done));
     model.request();
-    assert!(model.request().contains("Das steht dort nicht."));
+    assert!(model.request().contains("Was kostet der Stromvertrag?"));
 }
 
 #[test]
