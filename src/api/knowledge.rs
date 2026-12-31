@@ -395,7 +395,51 @@ pub enum KnowledgeEventKind {
     Failed,
 }
 
+/// A stretch of a text as Dart counts it, in UTF-16 units: `excerpt.substring(start, end)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KnowledgeMark {
+    pub start: u32,
+    pub end: u32,
+}
+
+/// Where in a place an answer stands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KnowledgeEvidence {
+    /// The number of the place, as an answer names it: 1 is the first.
+    pub place: u32,
+    /// What to show in place of the excerpt of the place: the same text, unless the lines stand outside it.
+    pub excerpt: String,
+    /// Whole rows, lines or sentences of `excerpt`, in its order: one to three.
+    pub marks: Vec<KnowledgeMark>,
+}
+
+/// Why it is not certain that an answer is right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KnowledgeUnsureReason {
+    /// The answer itself says that it did not find it.
+    SaysSo,
+    /// It states a number or a date that no source holds: `missing`.
+    NotInSources,
+    /// It comes from a line that tells a language model what to answer.
+    FromOrders,
+    /// Another line or file fits the question better than the one it comes from.
+    OtherFits,
+}
+
+/// The answer was not found for certain.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KnowledgeUnsure {
+    pub reason: KnowledgeUnsureReason,
+    pub missing: Vec<String>,
+    /// The numbers of the places that fit best, the best first, each of another file; at most three.
+    pub places: Vec<u32>,
+    /// Shown in place of the pieces, and given to the next question as the answer: it says so in the language of the
+    /// question, names those places, and holds no guess.
+    pub text: String,
+}
+
 /// A flattened stream event: `Sources` sets `found`, `Piece` sets `text`, `Done` the numbers, `Failed` the failure.
+#[frb]
 #[derive(Clone, Debug, PartialEq)]
 pub struct KnowledgeEvent {
     pub kind: KnowledgeEventKind,
@@ -409,6 +453,12 @@ pub struct KnowledgeEvent {
     pub prompt_tokens: Option<u32>,
     pub completion_tokens: Option<u32>,
     pub failure: Option<KnowledgeFailure>,
+    /// Of `Done`: the lines the answer comes from, also in places it does not name. A place that is not in it has none
+    /// that is sure, and nothing is marked there.
+    #[frb(default = "const []")]
+    pub evidence: Vec<KnowledgeEvidence>,
+    /// Of `Done`: set when the answer is not certain; `evidence` is empty then.
+    pub unsure: Option<KnowledgeUnsure>,
 }
 
 /// Where the index lies unless the app wants it elsewhere: the folder the program `knowledge` uses too.
@@ -656,6 +706,8 @@ mod enabled {
             prompt_tokens: None,
             completion_tokens: None,
             failure: Some(UNSUPPORTED),
+            evidence: Vec::new(),
+            unsure: None,
         });
     }
 

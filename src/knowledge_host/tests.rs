@@ -28,6 +28,7 @@ use crate::api::text::{with_local_model, with_text_backend, TextFailureKind, Tex
 #[path = "../../crates/text/tests/common/mod.rs"]
 mod common;
 mod ends;
+mod evidence;
 mod settings;
 mod steps;
 
