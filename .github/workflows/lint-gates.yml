@@ -24,17 +24,12 @@ jobs:
     with:
       submodules: 'true'
       script-suites: true
-
-  # PowerShell lint: parse + AST traps, then PSScriptAnalyzer, over this repo's scripts tree.
-  powershell-lint:
-    uses: Kataglyphis/ANTfrastructure/.github/workflows/python-ci-windows.yml@develop
-    # No `secrets:`: GHCR_PAT is optional upstream and this call pulls no image.
-    with:
-      # This repo has no Python package; false runs the lint job alone.
-      build-python-package: false
-      lint-powershell: true
-      # Upstream's default too; explicit so a change to that default cannot re-point this gate.
-      lint-path: scripts
+      # Each took a runner of its own for a check of seconds (hub one-lint-job.md).
+      python-static: strict
+      security-audit: true
+      renovate-entrypoint: true
+      powershell-path: scripts
+      submodule-pins: true
 
   # .gitignore does nothing once a path is tracked, so only this gate sees generated output reaching the index.
   generated-artifacts:
