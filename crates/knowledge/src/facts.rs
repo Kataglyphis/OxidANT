@@ -6,7 +6,10 @@ use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 
+use crate::clock::{is_one_hour, take_times, Half};
 use crate::cues::month_in_a_date;
+use crate::digits::{is_one_number, long_number, take_long_numbers};
+use crate::stretch::take_neighbours;
 use crate::words::tokens;
 
 /// One thing a text states.
@@ -22,10 +25,11 @@ pub(crate) enum Value {
         year: u32,
         month: u32,
     },
-    /// Of twelve hours: "7 pm" and "19:00" are the same, and so is "7:00".
+    /// Of 24 hours, as far as its writer tells which half of the day it is.
     Time {
         hour: u32,
         minute: u32,
+        half: Half,
     },
     /// The whole part without leading zeros, and the fraction as it is written.
     Number {
@@ -34,6 +38,8 @@ pub(crate) enum Value {
     },
     /// "E07", "C4": letters and digits in one word.
     Code(String),
+    /// The digits of a telephone or an account, without the zeros before them.
+    Long(String),
 }
 
 /// A value and where it stands.
@@ -58,17 +64,20 @@ macro_rules! patterns {
 
 patterns! {
     // A mail writes the hour right behind its day: "2026-02-17T09:30".
-    ISO_DAY = r"\b(\d{4})-(\d{1,2})-(\d{1,2})(?:T|\b)";
+    ISO_DAY = r"\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:T|\b)";
     NUMERIC_DAY = r"\b(\d{1,2})([./-])\s?(\d{1,2})[./-]\s?(\d{4}|\d{2})\b";
     // The first day of "18. bis 22. Mai 2026", of "21 to 24 August" and of "18.-22.05.2026".
-    FROM_DAY = r"\b(\d{1,2})\.?\s*(?:-|–|bis|to|until|au|jusqu'au|et|und|and)\s*(?:zum\s+)?\d{1,2}(?:\.\s?(\d{1,2})\.\s?(\d{4})|\.?\s+(\p{L}{3,9})(?:\s+(\d{4}))?)\b";
+    FROM_DAY = r"\b(\d{1,2})\.?\s*(?:-|–|bis|to|until|au|jusqu'au|et|und|and)\s*(?:zum\s+)?(\d{1,2})(?:\.\s?(\d{1,2})\.\s?(\d{4})|\.?\s+(\p{L}{3,9})(?:\s+(\d{4}))?)\b";
     SHORT_DAY = r"\b(\d{1,2})\.\s?(\d{1,2})\.";
     WRITTEN_DAY = r"\b(\d{1,2})(?:\.|st|nd|rd|th|er)?\s+(?:of\s+|de\s+)?(\p{L}{3,9})\b\.?(?:,?\s+(?:de\s+)?(\d{4})\b)?";
-    AMERICAN_DAY = r"\b(\p{L}{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4})\b)?";
+    // "im Februar 4 Stunden" names no day.
+    AMERICAN_DAY = r"(?:\b([Ii]m|[Ii]n|[Ee]n|[Ss]eit)\s+)?\b(\p{L}{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4})\b)?";
+    // The last day of "August 21-24, 2026".
+    AMERICAN_LAST = r"\b(\p{L}{3,9})\.?\s+\d{1,2}(?:st|nd|rd|th)?\s*(?:-|–|to|through|until)\s*((\d{1,2})(?:st|nd|rd|th)?\b(?:,?\s+(\d{4})\b)?)";
     WRITTEN_MONTH = r"\b(\p{L}{3,9})\.?\s+(\d{4})\b";
     NUMERIC_MONTH = r"\b(?:(\d{1,2})[/.](\d{4})|(\d{4})[-/](\d{2}))\b";
-    CLOCK = r"(?i)\b(\d{1,2})(?:[:h]|\.)(\d{2})\b(?:\s?(uhr|h|am|pm|a\.m|p\.m)\b)?";
-    HOUR = r"(?i)\b(\d{1,2})\s?(uhr|h|heures?|am|pm|a\.m|p\.m|o'clock)\b";
+    // "05/27" on a card or a plate.
+    SHORT_MONTH = r"\b(\d{2})/(\d{2})\b";
     NUMBER = r"\d{1,3}(?:[ \u{a0}\u{202f}]\d{3})+(?:[.,]\d+)?|\d+(?:[.,'’]\d+)*";
     AMOUNT = r"^(?:\d{1,3}(?:[.,'’ \u{a0}\u{202f}]\d{3})+|\d+)(?:[.,]\d+)?$";
 }
@@ -89,15 +98,6 @@ fn month(year: u32, month: u32) -> Option<Value> {
     is_month.then_some(Value::Month { year, month })
 }
 
-fn time(hour: &str, minute: &str) -> Option<Value> {
-    let (hour, minute) = (read(hour)?, read(minute)?);
-    let is_time = hour <= 24 && minute < 60;
-    is_time.then_some(Value::Time {
-        hour: hour % 12,
-        minute,
-    })
-}
-
 /// "1.015", "1,015.00" and "1 015" as one number. Three digits after the last sign are thousands.
 pub(crate) fn number(text: &str) -> Value {
     let mut parts: Vec<&str> = text.split(|c: char| !c.is_ascii_digit()).collect();
@@ -114,7 +114,7 @@ pub(crate) fn number(text: &str) -> Value {
 }
 
 /// Takes every match that `read` understands out of `left` and leaves blanks in its place.
-fn take(
+pub(crate) fn take(
     left: &mut String,
     facts: &mut Vec<Fact>,
     regex: &Regex,
@@ -136,28 +136,58 @@ fn one(value: Option<Value>) -> Vec<Value> {
     value.into_iter().collect()
 }
 
+/// Takes the values out of `left`, but nothing else that was needed to read them.
+fn put(left: &mut String, facts: &mut Vec<Fact>, found: Vec<(Range<usize>, Value)>) {
+    for (range, value) in found {
+        left.replace_range(range.clone(), &" ".repeat(range.len()));
+        let values = vec![value];
+        facts.push(Fact { range, values });
+    }
+}
+
 fn take_days(left: &mut String, facts: &mut Vec<Fact>) {
     take(left, facts, &ISO_DAY, |found| {
         one(read(&found[1]).and_then(|year| day(Some(year), read(&found[2])?, read(&found[3])?)))
     });
     let first_days = FROM_DAY.captures_iter(left).filter_map(|found| {
         let part = |at: usize| found.get(at).map(|part| part.as_str());
-        let month = part(2)
+        let month = part(3)
             .and_then(read)
-            .or_else(|| month_in_a_date(part(4)?))?;
-        let year = part(3).or(part(5)).and_then(read);
-        let value = day(year, month, read(&found[1])?)?;
+            .or_else(|| month_in_a_date(part(5)?))?;
+        let year = part(4).or(part(6)).and_then(read);
+        // "Zimmer 12 und 3. Mai" is no stretch.
+        let first = read(&found[1]).filter(|first| Some(*first) < read(&found[2]))?;
+        let value = day(year, month, first)?;
         Some((found.get(1)?.range(), value))
     });
     // Only its number goes: the second day still needs the month behind both.
-    for (range, value) in first_days.collect::<Vec<_>>() {
-        left.replace_range(range.clone(), &" ".repeat(range.len()));
-        let values = vec![value];
-        facts.push(Fact { range, values });
-    }
+    let first_days = first_days.collect();
+    put(left, facts, first_days);
     take(left, facts, &NUMERIC_DAY, |found| {
-        one(read(&found[4]).and_then(|year| day(Some(year), read(&found[3])?, read(&found[1])?)))
+        let of = |month: usize, number: usize| {
+            let year = Some(read(&found[4])?);
+            day(year, read(&found[month])?, read(&found[number])?)
+        };
+        let mut values = one(of(3, 1));
+        // "06/23/2027" begins with its month, and "03/04/2027" may.
+        if &found[2] == "/" && found[1] != found[3] {
+            values.extend(of(1, 3));
+        }
+        values
     });
+    take_written_days(left, facts);
+    take_months(left, facts);
+    take(left, facts, &SHORT_DAY, |found| {
+        let mut values = one(read(&found[2]).and_then(|month| day(None, month, read(&found[1])?)));
+        // "It costs 12.5." at the end of a sentence.
+        if !values.is_empty() {
+            values.push(number(found[0].trim_end_matches('.')));
+        }
+        values
+    });
+}
+
+fn take_written_days(left: &mut String, facts: &mut Vec<Fact>) {
     let written = |month: &str, number: &str, year: Option<&str>| {
         month_in_a_date(month).and_then(|month| day(year.and_then(read), month, read(number)?))
     };
@@ -168,15 +198,28 @@ fn take_days(left: &mut String, facts: &mut Vec<Fact>) {
             found.get(3).map(|y| y.as_str()),
         ))
     });
+    let last_days = AMERICAN_LAST.captures_iter(left).filter_map(|found| {
+        let year = found.get(4).map(|year| year.as_str());
+        let value = written(&found[1], &found[3], year)?;
+        Some((found.get(2)?.range(), value))
+    });
+    let last_days = last_days.collect();
+    put(left, facts, last_days);
     take(left, facts, &AMERICAN_DAY, |found| {
-        let year = found.get(3).map(|year| year.as_str());
-        let mut values = one(written(&found[1], &found[2], year));
+        let year = found.get(4).map(|year| year.as_str());
+        if year.is_none() && found.get(1).is_some() {
+            return Vec::new();
+        }
+        let mut values = one(written(&found[2], &found[3], year));
         // "April 26" may be a month of 2026.
-        if let (None, false, Some(of)) = (year, values.is_empty(), read(&found[2])) {
-            values.extend(month_in_a_date(&found[1]).and_then(|at| month(2000 + of, at)));
+        if let (None, false, Some(of)) = (year, values.is_empty(), read(&found[3])) {
+            values.extend(month_in_a_date(&found[2]).and_then(|at| month(2000 + of, at)));
         }
         values
     });
+}
+
+fn take_months(left: &mut String, facts: &mut Vec<Fact>) {
     take(left, facts, &WRITTEN_MONTH, |found| {
         one(month_in_a_date(&found[1]).and_then(|at| month(read(&found[2])?, at)))
     });
@@ -187,13 +230,16 @@ fn take_days(left: &mut String, facts: &mut Vec<Fact>) {
         };
         one(read(year.as_str()).and_then(|year| month(year, read(at.as_str())?)))
     });
-    take(left, facts, &SHORT_DAY, |found| {
-        let mut values = one(read(&found[2]).and_then(|month| day(None, month, read(&found[1])?)));
-        // "It costs 12.5." at the end of a sentence.
-        if !values.is_empty() {
-            values.push(number(found[0].trim_end_matches('.')));
-        }
-        values
+    take(left, facts, &SHORT_MONTH, |found| {
+        let (Some(first), Some(last)) = (read(&found[1]), read(&found[2])) else {
+            return Vec::new();
+        };
+        let month = month(2000 + last, first).filter(|_| (10..50).contains(&last));
+        let days = [day(None, last, first), day(None, first, last)];
+        month
+            .into_iter()
+            .chain(days.into_iter().flatten())
+            .collect()
     });
 }
 
@@ -221,14 +267,9 @@ pub(crate) fn facts(text: &str) -> Vec<Fact> {
     // What was read as a date is no number any more; blanks keep the places of the rest.
     let (mut left, mut facts) = (text.to_owned(), Vec::new());
     take_days(&mut left, &mut facts);
-    take(&mut left, &mut facts, &CLOCK, |found| {
-        // "7.30" alone is an amount.
-        let is_time = found.get(3).is_some() || !found[0].contains('.');
-        one(time(&found[1], &found[2]).filter(|_| is_time))
-    });
-    take(&mut left, &mut facts, &HOUR, |found| {
-        one(time(&found[1], "0"))
-    });
+    take_long_numbers(&mut left, &mut facts);
+    take_times(&mut left, &mut facts);
+    take_neighbours(&mut left, &mut facts);
     take_codes(&mut left, &mut facts);
     for found in NUMBER.find_iter(&left) {
         let mut values = vec![number(found.as_str())];
@@ -237,6 +278,7 @@ pub(crate) fn facts(text: &str) -> Vec<Fact> {
             let cells = found.as_str().split(|c: char| !c.is_ascii_digit());
             values.extend(cells.map(number));
         }
+        values.extend(long_number(found.as_str()));
         facts.push(Fact {
             range: found.range(),
             values,
@@ -250,9 +292,9 @@ pub(crate) fn facts(text: &str) -> Vec<Fact> {
     facts
 }
 
-/// "zwei", "two" and "deux" up to twelve; "ein", "one" and "un" are no number, for they stand before any word.
+/// "zwei", "two" and "deux" up to twenty, and the tens; "ein", "one" and "un" are no number, for they stand before any word.
 fn small_number(word: &str) -> Option<&'static str> {
-    const WORDS: [(&str, &str); 11] = [
+    const WORDS: [(&str, &str); 24] = [
         ("zwei two deux", "2"),
         ("drei three trois", "3"),
         ("vier four quatre", "4"),
@@ -264,6 +306,19 @@ fn small_number(word: &str) -> Option<&'static str> {
         ("zehn ten dix", "10"),
         ("elf eleven onze", "11"),
         ("zwolf twelve douze", "12"),
+        ("dreizehn thirteen treize", "13"),
+        ("vierzehn fourteen quatorze", "14"),
+        ("funfzehn fifteen quinze", "15"),
+        ("sechzehn sixteen seize", "16"),
+        ("siebzehn seventeen", "17"),
+        ("achtzehn eighteen", "18"),
+        ("neunzehn nineteen", "19"),
+        ("zwanzig twenty vingt", "20"),
+        ("dreißig dreissig thirty trente", "30"),
+        ("vierzig forty quarante", "40"),
+        ("funfzig fifty cinquante", "50"),
+        ("sechzig sixty soixante", "60"),
+        ("neunzig ninety", "90"),
     ];
     let word = word.strip_suffix("mal").unwrap_or(word);
     let found = WORDS
@@ -273,6 +328,18 @@ fn small_number(word: &str) -> Option<&'static str> {
 }
 
 impl Value {
+    /// The year it names.
+    pub(crate) fn year(&self) -> Option<u32> {
+        match self {
+            Self::Day { year, .. } => *year,
+            Self::Month { year, .. } => Some(*year),
+            Self::Number { whole, fraction } if whole.len() == 4 && fraction.is_empty() => {
+                read(whole).filter(|year| (1900..=2100).contains(year))
+            }
+            _ => None,
+        }
+    }
+
     /// Whether `self`, said in an answer, is what `other` says in a source.
     pub(crate) fn is(&self, other: &Self) -> bool {
         match (self, other) {
@@ -306,6 +373,15 @@ impl Value {
                 whole == other_whole
                     && fraction[..cut(fraction)] == other_fraction[..cut(other_fraction)]
             }
+            (
+                Self::Time { hour, minute, half },
+                Self::Time {
+                    hour: other_hour,
+                    minute: other_minute,
+                    half: other_half,
+                },
+            ) => minute == other_minute && is_one_hour((*hour, *half), (*other_hour, *other_half)),
+            (Self::Long(one), Self::Long(other)) => is_one_number(one, other),
             _ => self == other,
         }
     }
@@ -369,8 +445,27 @@ mod tests {
         }
         assert_eq!(first("zwei Monate"), number("2"));
         assert_eq!(first("Code E07"), Value::Code("e07".into()));
-        assert_eq!(first("um 19:30"), first("7.30 pm"));
         let cells = facts("Leinen,3,14,2026,beige").remove(0);
         assert!(cells.values.contains(&number("14")));
+    }
+
+    #[test]
+    fn a_date_with_slashes_and_a_short_month_are_read_in_every_way() {
+        for (text, value) in [
+            ("06/23/2027", day(Some(2027), 6, 23)),
+            ("03/04/2027", day(Some(2027), 3, 4)),
+            ("03/04/2027", day(Some(2027), 4, 3)),
+            ("HU 05/27", month(2027, 5)),
+            ("gültig bis 02/27", month(2027, 2)),
+        ] {
+            let values = &facts(text)[0].values;
+            assert!(values.contains(&value.unwrap()), "{text}: {values:?}");
+        }
+    }
+
+    #[test]
+    fn a_number_behind_a_month_is_no_day_when_something_was_in_that_month() {
+        assert_eq!(facts("im Februar 4 Überstunden")[0].values, [number("4")]);
+        assert_eq!(first("on June 23"), day(None, 6, 23).unwrap());
     }
 }

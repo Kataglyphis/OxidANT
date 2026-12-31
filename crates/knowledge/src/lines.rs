@@ -17,8 +17,12 @@ fn pattern(pattern: &str) -> Regex {
 }
 
 /// "2. ", "- ", "§ 9", "Total:": what begins a thing of its own.
-static BEGINS: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"^\s*(?:\d{1,2}[.)]\s|[-•*–]\s|§|(?:\p{L}[\p{L} ./-]{0,30}):\s|#)"));
+static BEGINS: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(r"^\s*(?:\d{1,2}[.)]\s|[-•*–]\s|§|(?:\p{L}[\p{L}\d ./-]{0,30}):\s|#)")
+});
+/// "31,80 EUR" at the end of a line, as in a table that came out of a PDF without its columns.
+static ENDS_IN_AMOUNT: LazyLock<Regex> =
+    LazyLock::new(|| pattern(r"(?i)\d\s?(?:€|eur|euros?|£|\$|chf|%)$|\d[.,]\d{2}$"));
 static SENTENCE_END: LazyLock<Regex> = LazyLock::new(|| pattern(r"[.!?][»”“\x22)]?\s+"));
 
 /// Whether the dot behind `before` ends a sentence, and no "Nr.", "z. B." or "23. Juni".
@@ -69,6 +73,14 @@ pub(crate) fn lines(text: &str) -> Vec<Range<usize>> {
     let mut found = Vec::new();
     for block in physical.split(|line| line.is_empty()) {
         let longest = block.iter().map(length).max().unwrap_or_default();
+        let ends_in_amount = |at: usize| {
+            let line = block.get(at);
+            line.is_some_and(|line| ENDS_IN_AMOUNT.is_match(&text[line.clone()]))
+        };
+        // Two such lines one after the other are no sentence.
+        let is_row = |at: usize| {
+            ends_in_amount(at) && (ends_in_amount(at + 1) || at > 0 && ends_in_amount(at - 1))
+        };
         let goes_on = |at: usize| {
             let line = &text[block[at].clone()];
             let next = &text[block[at + 1].clone()];
@@ -78,6 +90,7 @@ pub(crate) fn lines(text: &str) -> Vec<Range<usize>> {
                 && !line.contains(['\t', ';'])
                 && !line.ends_with(['.', '!', '?', ':'])
                 && !BEGINS.is_match(next)
+                && !(is_row(at) || is_row(at + 1))
         };
         let mut from = 0;
         for at in 0..block.len() {
@@ -129,6 +142,13 @@ mod tests {
     }
 
     #[test]
+    fn a_label_with_a_date_begins_a_line_of_its_own() {
+        let card = "Patient: Kater Mikesch, geboren im April 2020, wiegt 5,4 kg\n\
+                    Behandlung am 03.12.2025: Impfung gegen Schnupfen, Entwurmung";
+        assert_eq!(of(card).len(), 2);
+    }
+
+    #[test]
     fn a_sentence_goes_over_the_end_of_a_line() {
         let page = "Lichtschalter und Türgriffe trägt der Mieter, soweit sie im Einzelfall\n\
                     110 Euro nicht übersteigen. Im Jahr zahlt er dafür höchstens 330 Euro. Ist eine\n\
@@ -144,6 +164,10 @@ mod tests {
             of("Samt\tB2\t15\nLeinen\tA3\t18"),
             ["Samt\tB2\t15", "Leinen\tA3\t18"]
         );
+        let table = "Preisliste Stoffe und Zubehör, gültig ab Januar\n\
+                     Samt dunkelblau, 140 cm breit, schwer    31,80 EUR\n\
+                     Leinen natur, 140 cm breit, gewaschen    24,50 EUR";
+        assert_eq!(of(table).len(), 3);
         assert_eq!(
             of("Bank / Nr. 5 / Summe: 3 EUR"),
             ["Bank", "Nr. 5", "Summe: 3 EUR"]

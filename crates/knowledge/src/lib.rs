@@ -17,8 +17,10 @@ mod carry;
 mod check;
 #[cfg(test)]
 mod check_tests;
+mod clock;
 mod cues;
 mod days;
+mod digits;
 mod doubt;
 #[cfg(test)]
 mod doubt_tests;
@@ -72,6 +74,7 @@ mod steps;
 #[cfg(test)]
 mod steps_tests;
 mod store;
+mod stretch;
 mod tell;
 #[cfg(test)]
 mod tests;
