@@ -1382,6 +1382,49 @@ fn the_traced_scene_follows_a_skin() {
 }
 
 /// `source` with `old` replaced, which must occur: the generated WGSL's names move when the Slang does.
+/// A plain scene has kernels of its own, which leave out what it lacks: they must draw what the full ones do.
+#[test]
+fn the_small_kernels_draw_a_plain_scene_as_the_full_ones() {
+    let Some(mut rig) = Rig::new(&asset("cube_on_plane.gltf"), 64, above_the_plane()) else {
+        return;
+    };
+    rig.renderer.light_dir_ambient = LOW_SUN;
+    let shipped = ShaderSources::shipped();
+    let kernels = [
+        ("fn cs_ray_trace(", "fn cs_ray_trace_solid("),
+        ("fn cs_path_trace(", "fn cs_path_trace_plain("),
+    ];
+    let swapped = kernels
+        .iter()
+        .fold(shipped.traced.to_owned(), |wgsl, (full, small)| {
+            let parked = edited(&wgsl, small, "fn parked(");
+            edited(&edited(&parked, full, small), "fn parked(", full)
+        });
+    let pictures = |rig: &mut Rig| {
+        [RenderMode::RayTraced, RenderMode::PathTraced].map(|mode| {
+            rig.renderer.reset_accumulation();
+            rig.frames(mode, 2);
+            rig.hdr()
+        })
+    };
+    let small = pictures(&mut rig);
+    let sources = ShaderSources {
+        traced: &swapped,
+        ..shipped
+    };
+    rig.renderer
+        .reload_shaders(&rig.gpu, &sources)
+        .expect("only names moved");
+    let full = pictures(&mut rig);
+    for (mode, (small, full)) in ["ray", "path"].iter().zip(small.iter().zip(&full)) {
+        let (worst, mean) = hdr_difference(small, full);
+        println!(
+            "{mode} traced, the small against the full kernel: mean {mean:.6}, worst {worst:.6}"
+        );
+        assert!(mean < 1e-4, "{mode} traced: the pictures are {mean} apart");
+    }
+}
+
 fn edited(source: &str, old: &str, new: &str) -> String {
     let edited = source.replace(old, new);
     assert_ne!(
@@ -1401,8 +1444,9 @@ fn a_shader_reload_rebuilds_the_traced_kernels_or_keeps_them() {
     };
     let shipped = ShaderSources::shipped();
     let before = rig.frames(RenderMode::RayTraced, 1);
-    assert!(
-        !rig.renderer.traced_kernel_compiled(RenderMode::PathTraced),
+    assert_eq!(
+        rig.renderer.traced_kernel_compiled(RenderMode::PathTraced),
+        [false; 2],
         "the path kernel compiles on its first frame"
     );
     let no_path = edited(
@@ -1443,7 +1487,10 @@ fn a_shader_reload_rebuilds_the_traced_kernels_or_keeps_them() {
     rig.renderer
         .reload_shaders(&rig.gpu, &reload)
         .expect("a valid kernel must reload");
-    assert!(rig.renderer.traced_kernel_compiled(RenderMode::PathTraced));
+    assert_eq!(
+        rig.renderer.traced_kernel_compiled(RenderMode::PathTraced),
+        [true; 2]
+    );
     rig.frames(RenderMode::RayTraced, 1);
     let centre = rig.hdr()[(16 * 32 + 16) as usize];
     assert_eq!(&centre[..3], &[0.25; 3], "the edited kernel did not draw");

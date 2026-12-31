@@ -13,21 +13,23 @@ the workspace and the root package `oxidant`, a `cdylib`/`staticlib`/`rlib` libr
 
 | Path | What lives there |
 | --- | --- |
-| `src/` | The root package `oxidant`: `src/api` (the flutter_rust_bridge surface) and `src/platform` |
+| `src/` | The root package `oxidant`: `src/api` (the flutter_rust_bridge surface), `src/knowledge_host` (the index behind it) and `src/platform` |
 | `crates/` | The workspace crates; what each one is: [docs/crates.md](docs/crates.md) |
 | `tests/` | The CLI's integration tests |
 | `shaders/` | The Slang sources and their checked-in WGSL ([docs/shaders.md](docs/shaders.md)) |
 | `abi/` | `texture.json`, which generates `include/kataglyphis_texture_abi.h` and `src/texture_abi.rs` |
-| `resources/models/` | `models.lock` and `llm.lock`: the models by URL and SHA-256, never the files |
+| `resources/models/` | `models.lock`, `llm.lock` and `speech.lock`: the models by URL and SHA-256, never the files |
+| `crates/inference/models/` | `detector-m.lock`: the larger detector, fetched on request and never packaged |
+| `crates/inference/tests/frames/` | `frames.lock`: the labelled photos the detector is measured on, never the files |
 | `scripts/linux/`, `scripts/windows/` | Thin wrappers over hub drivers, plus this repo's checks |
 | `third_party/` | The submodules `ANTfrastructure` and `ModelANT`, and the vendored crates, each with a `PATCHED.md` |
 
 Crates from A to E: `crates/accel_bridge`, `crates/assets`, `crates/bridge_support`, `crates/burn_demos`,
 `crates/cli`, `crates/core`, `crates/cxx_bridge`, `crates/esp32`, `crates/esp32-protocol`,
-`crates/esp32-protocol-web`, `crates/etc2_decode`. From G to P: `crates/gui`, `crates/inference`, `crates/media`,
-`crates/observant`, `crates/probes`, `crates/py_bridge`. From R to W: `crates/render_core`, `crates/speech`,
-`crates/telemetry`, `crates/text`, `crates/text_web`, `crates/vision_core`, `crates/vision_core_web`,
-`crates/webgpu_renderer`.
+`crates/esp32-protocol-web`, `crates/etc2_decode`. From G to K: `crates/gui`, `crates/inference`,
+`crates/knowledge`, `crates/knowledge_cli`. From M to P: `crates/media`, `crates/observant`, `crates/ort`, `crates/probes`,
+`crates/py_bridge`. From R to W: `crates/render_core`, `crates/speech`, `crates/telemetry`, `crates/text`,
+`crates/text_web`, `crates/vision_core`, `crates/vision_core_web`, `crates/webgpu_renderer`.
 
 ## 2. What ANTfrastructure owns — links only
 
@@ -64,7 +66,7 @@ A rename, a `[lib] name` change or a bridge file change goes into every consumer
 - BeschleunigerBallett: `crates/cxx_bridge` through Corrosion (a new bridge file joins its `FILES`), and
   `crates/webgpu_renderer` through cargo. Its non-Debug builds select `[profile.bridge]`; without it
   `guarded()` catches no panic.
-- AccelerANTgine, from its text pilot on: `crates/accel_bridge` through Corrosion. The same rules hold.
+- AccelerANTgine: `crates/accel_bridge` through Corrosion. The same rules hold. Its engine runs on `crates/ort`.
 - OrchestrANT: `crates/py_bridge` through a path dependency. Its patch entry names `third_party/tract-linalg`.
 
 The C++ bridges link only wgpu-free crates. A renderer module moves to `crates/render_core`, re-exported
@@ -78,7 +80,7 @@ under its old path, in the change that bridges it.
   ([crates.md § System dependencies](docs/crates.md#system-dependencies)).
 - Add no CPU fallback for a named `KATAGLYPHIS_ORT_DEVICE`: it runs or fails with `ProviderUnavailable`
   ([running.md](docs/running.md)).
-- Never edit `crates/inference/src/ort_plugin_eps.rs`; it is the hub's copy ([running.md](docs/running.md)).
+- Never edit `crates/ort/src/ort_plugin_eps.rs`; it is the hub's copy ([running.md](docs/running.md)).
 - Keep `detect_persons_rgba` and `start_webcam_inference`, and rename nothing named `person_*`:
   OmniAccelerANT binds them. Class names live once, in `kataglyphis_core::coco`.
 - Never rename the root lib back: `[lib] name` sets the file names consumers link
@@ -102,6 +104,8 @@ under its old path, in the change that bridges it.
   `scripts/linux/lib/renovate-git-mode.sh` from the hub; never edit them. `sync-shared-config.sh --check` guards them.
 - Keep `*.sh` LF; a CRLF checkout fails at `set: pipefail\r`
   ([getting-started.md](docs/getting-started.md#on-a-windows-checkout)).
+- Never let `crates/knowledge` write to a user's folder. Hand it a model only as `LocalModel`
+  ([knowledge.md](docs/knowledge.md#rules)).
 - Track no build output and no model file; models are rows in `resources/models/models.lock`
   ([crates.md](docs/crates.md#large-tracked-files)).
 
@@ -116,6 +120,7 @@ For a CI-image row, prefix the command with `bash scripts/linux/run-in-container
 | --- | --- | --- |
 | Build | `cargo build --workspace --locked` | CI image or host |
 | Build the camera service | `cargo build --locked --profile observant -p kataglyphis_observant` | CI image or host |
+| Build the program for your own files | `cargo build --locked --profile knowledge -p kataglyphis_knowledge_cli` | CI image or host |
 | Build a C++ bridge | `cargo build --locked --profile bridge -p kataglyphis_cxx_bridge` (or `-p kataglyphis_accel_bridge`) | CI image or host |
 | Test | `cargo test --workspace --locked` | CI image |
 | Test one crate | `cargo test -p kataglyphis_observant --locked` | CI image or host |
@@ -132,15 +137,15 @@ For a CI-image row, prefix the command with `bash scripts/linux/run-in-container
   `git config core.hooksPath "$(git rev-parse --show-toplevel)/third_party/ANTfrastructure/shared/linux/templates/git-hooks"`. A push runs
   `run-lint-gates.sh` and `scripts/linux/pre-push-checks.sh`. Stage files by name, never `git add -A`.
 - Fix a regressed quality verdict on `develop`, or record it in `BACKLOG.md`, before new feature work.
-- Binaries: `kataglyphis_cli`, `kataglyphis_observant`, `burn_demos`
-  ([running.md](docs/running.md), [observant.md](docs/observant.md)).
+- Binaries: `kataglyphis_cli`, `kataglyphis_observant`, `burn_demos`, `knowledge`
+  ([running.md](docs/running.md), [observant.md](docs/observant.md), [knowledge.md](docs/knowledge.md)).
 - Workflows, each described in [docs/ci.md](docs/ci.md#workflows): `linux-x64.yml`, `linux-arm64.yml`,
   `linux-riscv64.yml`, `reusable-linux.yml`, `windows-x64.yml`, `windows-arm64-cross.yml`, `on-request.yml`,
   `web-browser.yml`, `release.yml`, `retry-disk-refusal.yml`, `docs.yml`, `lint-gates.yml`,
   `powershell-quality.yml`, `python-static.yml`, `python-refactor.yml`, `code-quality-report.yml`,
   `security-audit.yml`, `ort-license-mutations.yml`, `rust-mutants.yml`, `settings-sweep.yml`,
-  `renovate-entrypoint.yml`, `submodule-pins.yml`, `linux-x64-amd-gpu.yml`, `linux-nvidia-gpu.yml`,
-  `linux-nvidia-gpu-build.yml`, `windows-gpu-candidates.yml`. Also `nightly.yml` and `codeql.yml`.
+  `renovate-entrypoint.yml`, `submodule-pins.yml`, `linux-gpu-candidates.yml`, `windows-gpu-candidates.yml`,
+  `gpu-receipt.yml`. Also `nightly.yml` and `codeql.yml`.
 
 ## 6. Docs owned by this repo
 
@@ -152,9 +157,11 @@ in the same change as the behaviour it describes.
 | [getting-started.md](docs/getting-started.md) | Prerequisites, build, API docs, local containers |
 | [crates.md](docs/crates.md) | Every crate, what each target builds, the consumers, large files |
 | [testing.md](docs/testing.md) | The suites, lints, GPU tests, coverage and mutants |
+| [support-matrix.md](docs/support-matrix.md) | Build-target and capability evidence, rendered from [parity.toml](docs/parity.toml) |
 | [running.md](docs/running.md) | The CLI, the GUIs, the demos and their variables |
 | [observant.md](docs/observant.md) | The ObservANT cat cam service |
 | [text.md](docs/text.md) | Language models and the text contract |
+| [knowledge.md](docs/knowledge.md) | Questions about your own files: the index, the program, the rules |
 | [shaders.md](docs/shaders.md) | Shader ownership and regeneration |
 | [windows.md](docs/windows.md) | The Stevedore Windows container build |
 | [packaging.md](docs/packaging.md) | Packages and GPU candidates |
@@ -163,6 +170,8 @@ in the same change as the behaviour it describes.
 
 - A new guide gets a row in the README's *Documentation* table. The row is its card and its place
   in the docs site's sidebar.
+- Regenerate the support matrix with `python3 third_party/ANTfrastructure/linux/scripts/parity_manifest.py --root . --write`;
+  never hand-edit its block. Every cell names a test, an open backlog row or an approved n/a.
 - The README is also the `oxidant` crate's rustdoc front page (`src/lib.rs`): link with absolute GitHub
   URLs and give every code block a language. The guides keep relative links.
 - `agents-drift` holds this file to the tree: § 1 names every crate and `src` module,

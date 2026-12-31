@@ -206,18 +206,32 @@ pub(crate) fn check_tools(
         _ => {}
     }
     let mut asked = std::collections::HashSet::new();
-    for message in messages {
+    for message in messages.iter() {
         asked.extend(message.tool_calls.iter().map(|c| c.id.as_str()));
-        if message.role == "tool"
-            && !message
-                .tool_call_id
-                .as_deref()
-                .is_some_and(|id| asked.contains(id))
-        {
+        let answers = match message.tool_call_id.as_deref() {
+            Some(id) => asked.contains(id),
+            // A chat of plain roles and texts, as AccelerANTgine's C ABI gives one, names no calls at all.
+            None => asked.is_empty(),
+        };
+        if message.role == "tool" && !answers {
             return invalid("a tool message answers no call before it".into());
         }
     }
     Ok(())
+}
+
+/// Refuses a `tool` turn without its call's id, which an OpenAI-compatible server needs and a chat template does not.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn check_named_results(messages: &[ChatMessage]) -> Result<(), TextError> {
+    match messages
+        .iter()
+        .any(|m| m.role == "tool" && m.tool_call_id.is_none())
+    {
+        true => Err(TextError::InvalidOptions(
+            "a tool message names no call, which an endpoint needs".into(),
+        )),
+        false => Ok(()),
+    }
 }
 
 /// The JSON Schema of the one call a forced choice allows: `{"name": …, "arguments": …}` of one offered tool.
@@ -511,6 +525,32 @@ mod tests {
         assert!(check_tools(&[], &[tool("a")], &ToolChoice::Required, true).is_err());
         assert_eq!(
             check_tools(&[], &[tool("a")], &ToolChoice::Required, false),
+            Ok(())
+        );
+    }
+
+    /// A chat of plain roles and texts names no calls, so its tool turn stands; one that names calls must match them.
+    #[test]
+    fn a_tool_turn_without_an_id_stands_only_where_no_call_is_named() {
+        let check = |messages: &[ChatMessage]| check_tools(messages, &[], &ToolChoice::Auto, false);
+        let plain = [ChatMessage::user("abc"), ChatMessage::new("tool", "d")];
+        assert_eq!(check(&plain), Ok(()));
+        let call = ToolCall {
+            id: "c1".into(),
+            name: "pick".into(),
+            arguments: "{}".into(),
+        };
+        let asked = ChatMessage::assistant_calls("", vec![call]);
+        assert_eq!(
+            check(&[asked.clone(), ChatMessage::tool_result("c1", "d")]),
+            Ok(())
+        );
+        assert!(check(&[asked, ChatMessage::new("tool", "d")]).is_err());
+        assert!(check(&[ChatMessage::tool_result("c1", "d")]).is_err());
+        // A server refuses the plain one, so the endpoint does before it asks.
+        assert!(check_named_results(&plain).is_err());
+        assert_eq!(
+            check_named_results(&[ChatMessage::tool_result("c1", "d")]),
             Ok(())
         );
     }

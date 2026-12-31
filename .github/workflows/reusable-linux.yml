@@ -25,7 +25,7 @@ on:
       full:
         description: >-
           Also the rustdoc log, coverage, the release build, the packages, the benchmarks and the
-          clean-host check. false is the pull request and develop-push check: build, lint and tests.
+          clean-host check. false is the pull request and develop-push check: build, lint and the quick tests (scripts/nightly-tests.txt).
         type: boolean
         default: true
     # Optional for fork PRs: the image is public. The docs site is docs.yml's.
@@ -48,8 +48,8 @@ jobs:
   build:
     name: Build, test, package (${{ inputs.arch }})
     runs-on: ${{ inputs.runner }}
-    # Room for a cold-cache run (90 min on x64, 2026-10-20) plus a cold image pull.
-    timeout-minutes: 150
+    # Room for a slow runner, on which the full build took 148 minutes (2026-12-30).
+    timeout-minutes: 240
     permissions:
       contents: read
       # compiler-cache-save deletes this key's older cache entries.
@@ -127,7 +127,7 @@ jobs:
       - name: Run unit, integration, and doc tests
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
         with:
-          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }} -e TEST_TIER=${{ inputs.full && 'full' || 'quick' }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh test'
 
       # Gating: vision_core as the browser's wasm module, ModelANT's contract in node equal to native bit for bit.
@@ -158,14 +158,7 @@ jobs:
           extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
           script: bash -lc 'bash scripts/linux/ci-container-steps.sh rustdoc-log'
 
-      - name: Run coverage
-        if: inputs.full
-        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
-        with:
-          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
-          script: bash -lc 'bash scripts/linux/ci-container-steps.sh coverage'
-
-      # Tests, coverage and docs fill the 145 GB runner; the release build reads none of them, and ostree wants 3 % free (run 46140341300).
+      # Tests and docs fill the 145 GB runner; the release build reads none of them, and ostree wants 3 % free (run 46140341300).
       - name: Free the build trees the release does not read
         if: inputs.full
         uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
@@ -221,12 +214,10 @@ jobs:
           # This also runs after a failed build, which must not look delivered.
           if-no-files-found: error
           path: |
-            tarpaulin-report.html
-            cobertura.xml
             target/release/${{ env.BINARY_FILE }}
             dist/**
 
-      # quality-report.toml reads coverage, rustdoc warnings and the test record from this small same-SHA artifact.
+      # quality-report.toml reads rustdoc warnings and the test record from this small same-SHA artifact.
       - name: Upload the quality reports
         if: always() && inputs.full
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -234,7 +225,6 @@ jobs:
           name: lane-reports-${{ inputs.artifact-suffix }}
           if-no-files-found: error
           path: |
-            cobertura.xml
             logs/code-quality/rustdoc.txt
             logs/test-results/cargo-test.xml
 
@@ -244,6 +234,47 @@ jobs:
         with:
           key: ${{ inputs.arch }}-cargo
           save: ${{ steps.cc.outputs.path }}
+
+  # Its own runner: tarpaulin builds and runs every test a second time, and behind the build job the two passed its limit (run 52037739714).
+  coverage:
+    name: Coverage (${{ inputs.arch }})
+    if: inputs.full
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    env:
+      PLATFORM: ${{ inputs.platform }}
+    steps:
+      - name: Prepare the CI host
+        uses: Kataglyphis/ANTfrastructure/.github/actions/prepare-linux-ci-host@develop
+        with:
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GHCR_PAT }}
+          free-disk-space: 'true'
+
+      # Reads the build job's cache and never writes it.
+      - name: Restore the cargo and compiler cache
+        id: cc
+        uses: ./.github/actions/cargo-cache
+        with:
+          key: ${{ inputs.arch }}-cargo
+
+      - name: Run coverage
+        uses: Kataglyphis/ANTfrastructure/.github/actions/run-in-linux-container@develop
+        with:
+          extra-args: --platform ${{ env.PLATFORM }} ${{ env.CONTAINER_ENV }} ${{ steps.cc.outputs.docker-args }}
+          script: bash -lc 'bash scripts/linux/ci-container-steps.sh coverage'
+
+      - name: Upload the coverage reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ inputs.artifact-suffix }}
+          if-no-files-found: error
+          path: |
+            tarpaulin-report.html
+            cobertura.xml
 
   # Its own runner and sccache: the bench profile builds dependencies with panic=unwind, which the build job's 1.5 GB cache always evicted.
   bench:

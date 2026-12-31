@@ -13,7 +13,7 @@ require_container_run
 
 RUST_DRIVERS='linux/scripts/02-toolchain/rust'
 # Each crate's own floor, just under its latest figure, so one well-tested crate cannot carry a weak one; raise them as tests come.
-COVERAGE_FLOORS='--floor crates/observant=86 --floor crates/webgpu_renderer=91 --floor crates/inference=85 --floor crates/text=94 --floor crates/cli=91 --floor crates/core=90 --floor crates/telemetry=89 --floor crates/esp32=91 --floor crates/esp32-protocol=97 --floor crates/esp32-protocol-web=62 --floor crates/burn_demos=95 --floor crates/cxx_bridge=100 --floor crates/bridge_support=99 --floor crates/accel_bridge=97 --floor crates/py_bridge=87 --floor crates/speech=65 --floor crates/probes=97 --floor crates/assets=94 --floor crates/etc2_decode=100 --floor crates/render_core=100 --floor crates/vision_core=90 --floor crates/vision_core_web=83 --floor crates/text_web=91 --floor crates/media=82 --floor crates/gui=39 --floor src=76 --max-slack 3'
+COVERAGE_FLOORS='--floor crates/observant=86 --floor crates/webgpu_renderer=91 --floor crates/ort=85 --floor crates/inference=85 --floor crates/text=94 --floor crates/cli=91 --floor crates/core=90 --floor crates/telemetry=89 --floor crates/esp32=91 --floor crates/esp32-protocol=97 --floor crates/esp32-protocol-web=62 --floor crates/burn_demos=95 --floor crates/cxx_bridge=100 --floor crates/bridge_support=99 --floor crates/accel_bridge=97 --floor crates/py_bridge=87 --floor crates/speech=65 --floor crates/probes=97 --floor crates/assets=94 --floor crates/etc2_decode=100 --floor crates/render_core=100 --floor crates/vision_core=90 --floor crates/vision_core_web=83 --floor crates/text_web=91 --floor crates/media=82 --floor crates/gui=39 --floor crates/knowledge=94 --floor crates/knowledge_cli=82 --floor src=76 --max-slack 3'
 # The vendored crates under third_party/ are upstream's code: tract-linalg's took the workspace figure from 71 % to 56 %.
 COVERAGE_EXCLUDE='third_party/*'
 # flutter_rust_bridge's output, 1157 of src's 1795 lines and never run by a Rust test: src read 24 % with it, 67.6 % without.
@@ -71,6 +71,7 @@ case "$step" in
         python3 "${SCRIPT_DIR}/check-genai-signatures.py" \
             --header "${KATAGLYPHIS_GENAI_HEADER:-/usr/local/lib/onnxruntime-genai/include/ort_genai_c.h}"
         bash "${SCRIPT_DIR}/fetch-models.sh"
+        bash "${SCRIPT_DIR}/fetch-models.sh" --frames
         bash "${SCRIPT_DIR}/fetch-models.sh" --llm
         # Xvfb omits its readiness signal when xvfb-run is PID 1, so retain this parent shell.
         rc=0
@@ -80,8 +81,8 @@ case "$step" in
         cargo test --locked --release -p kataglyphis_probes
         # The tests' own build of the CLI; alone it has other features, so over a hundred crates would compile again.
         cargo test --locked --workspace --test integration --no-run
-        # A package's device is a build value. After the CLI's build, so that one keeps the plain crates.
-        KATAGLYPHIS_PACKAGE_ORT_DEVICE=cuda cargo test --locked --workspace --test package_device -- --ignored
+        # A package's device is a build value; after the CLI's build, which keeps the plain crates. Four minutes, and a quick run packages nothing.
+        [ "${TEST_TIER:-full}" = quick ] || KATAGLYPHIS_PACKAGE_ORT_DEVICE=cuda cargo test --locked --workspace --test package_device -- --ignored
         target_dir="$(cargo_target_dir)"
         exec bash "${SCRIPT_DIR}/check-backend-parity.sh" "${target_dir}/debug/kataglyphis_cli" \
             "${KATAGLYPHIS_REPO_ROOT}/third_party/ModelANT/contracts/fixtures/two_cats.jpg"
@@ -94,10 +95,11 @@ case "$step" in
         export KATAGLYPHIS_REQUIRE_GST="${KATAGLYPHIS_REQUIRE_GST-1}"
         export KATAGLYPHIS_REQUIRE_GTK=1
         bash "${SCRIPT_DIR}/fetch-models.sh"
+        bash "${SCRIPT_DIR}/fetch-models.sh" --frames
         bash "${SCRIPT_DIR}/fetch-models.sh" --llm
-        # Not antfrastructure_exec, which replaces this shell: the per-crate floors run after it. 300 s: an arm64 runner needed more than 60.
+        # Not antfrastructure_exec, which replaces this shell: the per-crate floors run after it. 900 s bound a whole test program: sky_visibility's path tracing passed 300.
         WORKSPACE_ROOT="${WORKSPACE_ROOT:-$KATAGLYPHIS_REPO_ROOT}" xvfb-run -a bash "$(antfrastructure_path "${RUST_DRIVERS}/cargo_coverage.sh")" \
-            --workspace --exclude-files "${COVERAGE_EXCLUDE}" "${COVERAGE_GENERATED}" --timeout 300 --fail-under 70 "$@"
+            --workspace --exclude-files "${COVERAGE_EXCLUDE}" "${COVERAGE_GENERATED}" --timeout 900 --fail-under 70 "$@"
         # shellcheck disable=SC2086 # COVERAGE_FLOORS is a list of --floor arguments.
         python3 "${SCRIPT_DIR}/check-crate-coverage.py" cobertura.xml ${COVERAGE_FLOORS}
         ;;

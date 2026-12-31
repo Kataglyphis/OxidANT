@@ -21,23 +21,23 @@ Describe 'Project license in Windows package payloads' {
     BeforeAll {
         $script:source = (Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Build-Windows.ps1') -Raw) -replace "`r`n", "`n"
         $script:destinations = @('$bundleDir', '$payload.Directory', '$msiPayload.Directory')
-        function Assert-OnePerDestination([object[]]$Actual) {
-            $Actual.Count | Should -Be 3
-            foreach ($destination in $script:destinations) { @($Actual | Where-Object { $_ -eq $destination }).Count | Should -Be 1 }
+        function Assert-OnePerDestination([object[]]$Actual, [string[]]$Expected = $script:destinations) {
+            $Actual.Count | Should -Be $Expected.Count
+            foreach ($destination in $Expected) { @($Actual | Where-Object { $_ -eq $destination }).Count | Should -Be 1 }
         }
         function Assert-SourceHas([string]$Text) { $source.Contains($Text) | Should -Be $true }
     }
 
-    It 'stages a project license for the bundle, MSIX and MSI' {
-        Assert-OnePerDestination @(Get-PackageLicenseDestinations $script:source)
+    It 'stages a project license for the bundle, MSIX, MSI and the program knowledge' {
+        Assert-OnePerDestination @(Get-PackageLicenseDestinations $script:source) ($script:destinations + '$programDir')
     }
 
     It 'detects removing any package license call' {
-        foreach ($destination in $script:destinations) {
+        foreach ($destination in $script:destinations + '$programDir') {
             $call = 'Copy-PackageLicense -Path $projectLicense -Destination ' + $destination
             $mutant = $script:source.Replace($call, "Write-Output 'removed'")
             $mutant | Should -Not -Be $script:source
-            @(Get-PackageLicenseDestinations $mutant).Count | Should -Be 2
+            @(Get-PackageLicenseDestinations $mutant).Count | Should -Be 3
         }
     }
 
@@ -53,6 +53,8 @@ Describe 'Project license in Windows package payloads' {
         Assert-OnePerDestination @(Get-ThirdPartyLicenseCalls $script:source 'Add-ThirdPartyLicenses' | ForEach-Object { (Get-TestCommandArguments -Command $_).Directory })
         Assert-SourceHas "`$extraFiles += `$msixLicenses`n"
         Assert-SourceHas '@(@($msiPayload.Included) + $msiLicenses |'
-        Assert-SourceHas "'--policy', `$cargoLicensePolicy, '--output-dir', `$cargoLicenses"
+        Assert-SourceHas "'--policy', `$cargoLicensePolicy, '--output-dir', `$Destination"
+        Assert-SourceHas "Copy-CargoLicenseText -RootPackage 'kataglyphis_cli' -Destination `$cargoLicenses`n"
+        Assert-SourceHas "Copy-CargoLicenseText -RootPackage 'kataglyphis_knowledge_cli' -Destination (Join-Path `$programDir 'licenses\cargo')"
     }
 }

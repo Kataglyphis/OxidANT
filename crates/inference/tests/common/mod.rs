@@ -47,10 +47,10 @@ pub fn photo() -> (Vec<u8>, u32, u32) {
     (photo.into_raw(), w, h)
 }
 
-/// Both cats found in the photo's own pixels, and neither taken for a dog or a person.
+/// Both cats found once each, in the photo's own pixels, and neither taken for a dog or a person.
 pub fn assert_both_cats(found: &[Detection], h: u32, w: u32) {
     let cats: Vec<_> = found.iter().filter(|d| d.class_id == CAT).collect();
-    assert!(cats.len() >= 2, "both cats: {found:?}");
+    assert_eq!(cats.len(), 2, "one box per cat: {found:?}");
     // The one lying in front fills the lower half, and the model is sure of it.
     assert!(
         cats.iter()

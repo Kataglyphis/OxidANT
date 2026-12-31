@@ -10,7 +10,9 @@ use kataglyphis_webgpu_renderer::asset::skybox::CubemapFaces;
 use kataglyphis_webgpu_renderer::render::forward::RasterPath;
 use kataglyphis_webgpu_renderer::render::ibl::half_to_f32;
 use kataglyphis_webgpu_renderer::render::tracer::{RenderMode, TraceSettings};
-use kataglyphis_webgpu_renderer::scene::{AlphaMode, CpuMaterial, CpuPrimitive, CpuScene, Vertex};
+use kataglyphis_webgpu_renderer::scene::{
+    AlphaMode, CpuMaterial, CpuPrimitive, CpuScene, MaterialLayers, Vertex,
+};
 use kataglyphis_webgpu_renderer::{ForwardRenderer, GpuContext, OrbitCamera};
 
 const SIZE: u32 = 64;
@@ -154,6 +156,46 @@ fn quarters(picture: &[Vec3]) -> [Vec3; 4] {
 /// `pane` over what lies behind it.
 fn over(pane: Vec4, behind: Vec3) -> Vec3 {
     behind.lerp(pane.truncate(), pane.w)
+}
+
+/// A scene pays only for the kernels its materials need: the path tracer's small one knows no layer either.
+#[test]
+fn a_scenes_materials_pick_its_kernels() {
+    let wall = |material| vec![pane(Vec3::ZERO, [2.0; 2], material, false)];
+    let blended = unlit(NEAR_PANE);
+    let glass = CpuMaterial {
+        layers: MaterialLayers {
+            transmission: 1.0,
+            ..MaterialLayers::NONE
+        },
+        ..CpuMaterial::default()
+    };
+    let coated = CpuMaterial {
+        layers: MaterialLayers {
+            clearcoat: 1.0,
+            ..MaterialLayers::NONE
+        },
+        ..CpuMaterial::default()
+    };
+    let (small, full) = ([true, false], [false, true]);
+    for (material, ray, path) in [
+        (CpuMaterial::default(), small, small),
+        (coated, small, full),
+        (blended, full, full),
+        (glass, full, full),
+    ] {
+        let Some(mut stage) = Stage::new(wall(material)) else {
+            return;
+        };
+        for (mode, picked) in [(RAY_TRACED, ray), (PATH_TRACED, path)] {
+            stage.frames(mode, 1);
+            assert_eq!(
+                stage.renderer.traced_kernel_compiled(mode.1),
+                picked,
+                "{mode:?}"
+            );
+        }
+    }
 }
 
 /// Each quarter of the wall shows through no pane, one or both, as alpha blending has it.

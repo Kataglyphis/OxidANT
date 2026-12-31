@@ -3,6 +3,7 @@
 mod common;
 
 use common::{assert_both_cats, model, photo, CAT, PERSON};
+use kataglyphis_core::DEFAULT_SCORE_THRESHOLD;
 use kataglyphis_inference::person_detection::PersonDetector;
 
 #[test]
@@ -39,7 +40,10 @@ fn the_real_model_finds_both_cats_in_the_photo() {
             detector.backend_name()
         );
     }
-    let found = detector.infer_rgba(&rgba, w, h, 0.4, None).unwrap();
+    // The default score, where the model boxes the cat behind a second time.
+    let found = detector
+        .infer_rgba(&rgba, w, h, DEFAULT_SCORE_THRESHOLD, None)
+        .unwrap();
     assert_both_cats(&found, h, w);
 }
 
@@ -49,7 +53,9 @@ fn tract_finds_both_cats_in_the_photo_too() {
     let (rgba, w, h) = photo();
     let mut detector = PersonDetector::with_backend(&path, Some("tract")).unwrap();
     assert_eq!(detector.backend_name(), "tract");
-    let found = detector.infer_rgba(&rgba, w, h, 0.4, None).unwrap();
+    let found = detector
+        .infer_rgba(&rgba, w, h, DEFAULT_SCORE_THRESHOLD, None)
+        .unwrap();
     assert_both_cats(&found, h, w);
     #[cfg(any(target_os = "linux", windows))]
     {

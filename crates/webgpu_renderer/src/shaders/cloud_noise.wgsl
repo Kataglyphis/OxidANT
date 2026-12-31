@@ -3,7 +3,7 @@
 fn wrap_cell_0( cell_0 : vec3<f32>,  period_0 : f32) -> vec3<f32>
 {
     var _S1 : vec3<f32> = vec3<f32>(period_0);
-    return cell_0 - _S1 * floor(cell_0 / _S1);
+    return cell_0 - _S1 * floor((cell_0 + vec3<f32>(0.5f)) / _S1);
 }
 
 fn hash33_0( p3_0 : vec3<f32>) -> vec3<f32>

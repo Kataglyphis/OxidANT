@@ -14,7 +14,7 @@ tokens are the hub's [branch-and-release-strategy.md](../third_party/ANTfrastruc
 | `windows-x64.yml`, `windows-arm64-cross.yml` | Thin callers of the hub's `container-ci-windows.yml` |
 | `on-request.yml` | Reads the commit message's `[ci ...]` tokens and starts those lanes |
 | `web-browser.yml` | Every night when `develop` moved, and on `[ci web]` or `[ci browser]`: the wasm demo in headless Chrome ([testing.md](testing.md#the-web-demo-in-a-browser)) |
-| `release.yml` | Every push to `main`: every lane, then `v<version>` |
+| `release.yml` | By hand on `develop`: a release candidate. Every push to `main`: `v<version>` from it, or every lane first |
 | `retry-disk-refusal.yml` | Re-runs one job refused for runner disk; never `On request`, `release.yml` or a GPU candidate lane |
 | `docs.yml` | The docs site: the README, the guides and rustdoc |
 | `lint-gates.yml` | The hub's lint gates, PowerShell lint, script suites and generated-artifact checks |
@@ -23,14 +23,13 @@ tokens are the hub's [branch-and-release-strategy.md](../third_party/ANTfrastruc
 | `python-refactor.yml` | On-demand refactor preview; uploads a patch and publishes nothing |
 | `code-quality-report.yml` | `quality-report.sh`, nightly, on a push to `main` and by hand |
 | `security-audit.yml` | The hub's lockfile audit over `Cargo.lock` |
-| `ort-license-mutations.yml` | The package-license and ORT mutation recipes, nightly, on a push to `main` and by hand |
+| `ort-license-mutations.yml` | The package-license and ORT mutation recipes in the image, nightly, on a push to `main` and by hand |
 | `rust-mutants.yml` | Sundays and by hand: the `cargo mutants` groups of [testing.md](testing.md#coverage-and-mutation-testing), nothing gated |
 | `settings-sweep.yml` | Sundays and by hand: the renderer's all-maximum settings sweep on lavapipe |
 | `renovate-entrypoint.yml` | Checks the Renovate wrapper and config; runs no upgrade |
 | `submodule-pins.yml` | The hub's pin suite when a gitlink moves |
-| `linux-x64-amd-gpu.yml` | Dispatch only: an unverified AMD GPU package candidate |
-| `linux-nvidia-gpu.yml`, `linux-nvidia-gpu-build.yml` | Dispatch only: unverified NVIDIA candidates and their reusable build |
-| `windows-gpu-candidates.yml` | Dispatch only: unverified Windows GPU candidates |
+| `linux-gpu-candidates.yml`, `windows-gpu-candidates.yml` | By hand, on `[ci gpu]` and for a release: the GPU packages, unverified ([packaging.md](packaging.md#gpu-package-candidates)) |
+| `gpu-receipt.yml` | Files the receipt of a check on the owner's GPU ([packaging.md](packaging.md#from-a-candidate-to-a-release)) |
 
 ## Tiers
 
@@ -39,17 +38,19 @@ CI runs in the family's three tiers
 Runner slots are what is scarce, so a PR gets the cheap signal and the heavy work runs once a night.
 
 - Tier 1, every PR and every push to `develop`. The gates, and one Linux x64 build: the ORT check,
-  the debug build, cargo audit and deny, fmt and clippy, the tests and the three wasm parity checks.
-  It builds with line tables only and no incremental caches, since full debug info filled the runner's disk.
+  the debug build, cargo audit and deny, fmt and clippy, the [quick tests](../third_party/ANTfrastructure/docs/quick-and-full-tests.md) and the three wasm parity checks.
+  `scripts/nightly-tests.txt` names the slow tests that wait for the night.
+  It and the riscv64 lane build with line tables only and no incremental caches: full debug info filled the runner's disk.
   The `docs.yml` PR run builds the guides without rustdoc. `reusable-linux.yml` takes `full: false` for this.
 - Tier 2, `nightly.yml`. It runs only when `develop` moved. It calls the full Linux x64 lane,
   the license mutations, Windows x64, the docs site and its publish, and then `code-quality-report.yml`.
-  The full lane adds the rustdoc log, coverage, the release build, the packages, the clean-host check,
-  the benchmarks and the Linux Pester run. `Nightly verdict` grades the round.
-- Tier 3, a push to `main`. `release.yml` runs every lane, then tags. `codeql.yml` runs then too,
+  Coverage is a job of its own. The full lane runs every test and adds the rustdoc log, the release build, the packages, the clean-host check,
+  and the benchmarks. After a red Linux lane the site is built and its links are checked, but nothing is published.
+  `Nightly verdict` grades the round.
+- Tier 3, a push to `main`. `release.yml` publishes the candidate, or runs every lane, then tags. `codeql.yml` runs then too,
   and on Sundays.
 
-`rust-mutants.yml`, `settings-sweep.yml` and the arm64 and riscv64 lanes keep their weekly schedules.
+`rust-mutants.yml`, `settings-sweep.yml`, both arm64 lanes and the riscv64 lane run every Sunday.
 
 ## Lanes
 
@@ -57,15 +58,11 @@ Runner slots are what is scarce, so a PR gets the cheap signal and the heavy wor
 
 **Python static analysis is strict.** `.github/workflows/python-static.yml` calls the hub's reusable `python-static.yml` with `strict: true` on push, PR and dispatch: one Ruff finding or ty diagnostic in a tracked `.py` file fails the lane. Locally: `bash third_party/ANTfrastructure/linux/scripts/python-static.sh --root "$PWD" --strict`. Fix a finding in the code; never add a suppression, and give a script with a shebang the executable mode.
 
-The GPU candidate workflows accept dispatch and reusable calls; keep GPU profiling default-off and their uploads unverified until separately promoted.
-The opt-in Linux AMD checked artifact requires current-attempt immutable bytes and both clean-host and GPU receipts; it does not publish a release.
-Linux GPU candidate verification checks the DEB's embedded package identity, target architecture and GPU vendor version before upload.
-Linux GPU candidate uploads are immutable and scoped to the run attempt; clean-host and GPU checks must select the current attempt, not a previous one.
-Windows GPU candidate uploads are immutable and attempt-scoped; the hardware profile must select the current attempt's ZIP.
+A GPU package stays unverified until a release promotes it. Its upload belongs to one attempt of one run and is never overwritten. The promotion wants two receipts for exactly these bytes, from a clean host and from the owner's GPU ([packaging.md](packaging.md#from-a-candidate-to-a-release)).
 
 The five build lanes, one file per platform + arch, run inside ANTfrastructure images rather than on
-the runner. The gate lanes pull no image. **Three of the four gate jobs are ANTfrastructure's reusable
-workflows**; the fourth runs its suite for tracked artifacts and this repo's own Pester suites.
+the runner. The gate lanes pull no image. Three of the four gate jobs are ANTfrastructure's reusable
+workflows; the fourth runs its suite for tracked artifacts and this repo's own Pester suites.
 
 | Lane (display name) | Workflow | Runs when | Image and runner |
 | --- | --- | --- | --- |
@@ -76,10 +73,10 @@ workflows**; the fourth runs its suite for tracked artifacts and this repo's own
 | Linux x64 · build + test | `linux-x64.yml` → `reusable-linux.yml` | tier 1 on every push to `develop` and PR; the full lane nightly, by `workflow_dispatch` and on `main` through `release.yml` | family Linux CI image, inherited; `ubuntu-26.04` |
 | Linux arm64 · build + test | `linux-arm64.yml` → `reusable-linux.yml` | on request: `[ci arm64]` or `[ci linux]` in a commit message (`on-request.yml`), or `workflow_dispatch` | same image (a multi-arch index); native `ubuntu-26.04-arm`, no QEMU |
 | Linux riscv64 · cross build + test | `linux-riscv64.yml` → the hub's reusable `container-ci-riscv64.yml` | on request (`[ci riscv64]`, `[ci linux]`), and the weekly GPU run | family Linux CI image (amd64) on `ubuntu-26.04`, plus a sysroot exported from the image's riscv64 child; the tests run under QEMU |
-| Windows x64 · build + test | `windows-x64.yml` → the hub's reusable `container-ci-windows.yml` | nightly, and on request (`[ci windows]`, `[ci x64]`) | family Windows CI image, inherited; `windows-2025`, whose host runs the renderer tests and the packaged exe |
-| Windows arm64 · cross build + test | `windows-arm64-cross.yml` → the hub's reusable `container-ci-windows.yml` | on request (`[ci windows]`, `[ci arm64]`) | the family image's arm64 bundle, inherited from the action's `image-arm64` default; `windows-2025` builds, `windows-11-arm` runs the product |
+| Windows x64 · build + test | `windows-x64.yml` → the hub's reusable `container-ci-windows.yml` | nightly, and on request (`[ci windows]`, `[ci x64]`) | family Windows CI image, inherited; `windows-2025`, whose host runs the packaged exe and, in jobs of their own, the renderer tests |
+| Windows arm64 · cross build + test | `windows-arm64-cross.yml` → the hub's reusable `container-ci-windows.yml` | Sundays, and on request (`[ci windows]`, `[ci arm64]`) | the family image's arm64 bundle, inherited from the action's `image-arm64` default; `windows-2025` builds, `windows-11-arm` runs the product |
 | Linux x64 / arm64 · clean host | `reusable-linux.yml` (job `clean-host`), in both Linux lanes | after the lane's build job, in a full run only | none — the hub's `clean-host-package-check` on the bare `ubuntu-26.04` / `ubuntu-26.04-arm`: the `.deb` through apt, the tarball and the AppImage, each running `--help`, `onnx-runtime` and `media-check` |
-| Docs · build + publish | `docs.yml` (job `docs`) | a PR to `main`/`develop` builds the guides without rustdoc; nightly and a push to `main` build and publish the full site; `workflow_dispatch` builds it | the hub's reusable `build-docs.yml` with `builder: markdown`, `api: rustdoc` and `link-allow: docs/site-links.allow` (both off on a PR); family Linux CI image on `ubuntu-26.04` |
+| Docs · build + publish | `docs.yml` (job `docs`) | a PR to `main`/`develop` builds the guides without rustdoc; nightly, `release.yml` and `workflow_dispatch` build and publish the full site | the hub's reusable `build-docs.yml` with `builder: markdown`, `api: rustdoc` and `link-allow: docs/site-links.allow` (both off on a PR); family Linux CI image on `ubuntu-26.04` |
 | CI · retry a runner disk refusal | `retry-disk-refusal.yml` → the hub's `retry-disk-refusal` action | a named lane's failed run (`workflow_run`), never `On request`, `release.yml` or a GPU candidate lane | none — re-runs one job carrying the `runner-disk-refusal` annotation; any other failure stays failed |
 
 **A push to `develop` runs tier 1 of Linux x64 and the gates; the nightly run grades the rest, and
@@ -94,10 +91,11 @@ headless Chrome ([testing.md](testing.md#the-web-demo-in-a-browser)). `[build-ar
 are dead tokens. A requested lane's README badge shows its last run started by hand; the run is listed
 under *On request*.
 
-**Every push to `main` is a release** (`release.yml`): every lane once more, the web demo included, then
-`v<version>` with the Linux packages for both arches (each flatpak named for its arch), the
-Windows MSI, MSIX and portable zip for x64 and arm64, a `SHA256SUMS` and the version's
-`## [<version>]` CHANGELOG section. The version check and the release job are the hub's
+**Every push to `main` is a release** (`release.yml`): `v<version>` with the files of a candidate that
+`gh workflow run release.yml --ref develop -f candidate=true` built for the same commit
+([how](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/release-build-once.md)). Without one, every lane runs first, the web demo included. It has the Linux packages for both arches (each flatpak named for its arch), the Windows MSI, MSIX
+and portable zip for x64 and arm64, and the promoted GPU packages. A `SHA256SUMS` and the version's
+`## [<version>]` CHANGELOG section go with them. The version check and the release job are the hub's
 [`release-publish.yml`](../third_party/ANTfrastructure/docs/branch-and-release-strategy.md#the-reusable-release-workflow),
 whose collector picks the files by the `collect:` options in `release.yml`. The version lives in `Cargo.toml`'s `[workspace.package]` alone. `gh workflow run release.yml --ref develop -f
 dry-run=true` is the full round a merge needs, and publishes nothing.
@@ -122,16 +120,26 @@ reproduce a lane, run it by hand in a local container of the image; no local dri
   `Build-Windows.ps1 -SkipTests`. `Invoke-DebugTests.ps1`
   runs the workspace tests, all but the WebGPU renderer's, and builds the
   renderer's lib, one binary per `tests\*.rs` and one per `test = true` example into
-  `target\host-tests\tests.json`. The
-  lane's `host-command` then runs, on the runner host, those binaries
-  (`Invoke-HostTests.ps1`, through the hub's `Invoke-StagedTests.ps1 -AssertVerdict`, with
-  `KATAGLYPHIS_REQUIRE_GPU=1`; it fails if the list, a binary or a passing test is
-  missing, so it never reports green over nothing) and the packaged exe's `onnx-runtime`
-  and `media-check` (`dist/windows-x64/bundle/kataglyphis_cli.exe`). `Invoke-DebugTests.ps1`
+  `target\host-tests`, with their list `tests.json`. The
+  lane's `host-command` then runs the packaged exe's `onnx-runtime` and `media-check` on the runner host
+  (`dist/windows-x64/bundle/kataglyphis_cli.exe`). Three `renderer-tests` jobs follow, and each runs a third of the
+  renderer's binaries. They call `Invoke-HostTests.ps1` with `-Part` and `-Parts`, which starts the hub's
+  `Invoke-StagedTests.ps1 -AssertVerdict`. `KATAGLYPHIS_REQUIRE_GPU=1` is set. A job fails if the list, a binary or a
+  passing test is missing, so it never reports green over nothing. At the end of the build these tests took up to three
+  hours, too long for its time limit. `Invoke-DebugTests.ps1`
   fetches the model first and sets `KATAGLYPHIS_REQUIRE_MODEL=1`, so the real-model tests cannot pass by skipping. They find the chain ORT through
   `$env:ONNX_ROOT\bin`, before any staging.
-  WARP can fault in `dxilconv.dll` with `0xC0000005 STATUS_ACCESS_VIOLATION`. Rerun such a fault once; a
-  second on the same commit is this repo's to explain.
+  The renderer's programs run on two software drivers. `Invoke-HostTests.ps1` lists those for DirectX, on
+  Microsoft's WARP. Every other one, and so each new one, runs on Mesa's lavapipe through Vulkan. A listed program
+  draws, traces no rays and ends on WARP within minutes. `glass_shadows` is not one: no test of it ended there in seven
+  minutes. On lavapipe all five took four. Each test with `reload` in its name leaves WARP too. A shader reload compiles
+  every pipeline again, through Microsoft's old compiler FXC, as wgpu found no `dxcompiler.dll`. With its two reload
+  tests `clouds` took 53 minutes there. Without them it took under four on a faster PC with four cores.
+  WARP faults when several devices work at once, so its tests run one at a time. The open reports are for
+  [`d3d10warp.dll`](https://github.com/gfx-rs/wgpu/issues/11159) and
+  [`dxilconv.dll`](https://github.com/microsoft/DirectXShaderCompiler/issues/8819). If a program still crashes there,
+  the runner starts it once more, with a warning. A second crash fails the lane, and
+  is this repo's to explain.
 - **arm64** (`windows-arm64-cross.yml`): `Build-Windows.ps1`, in the family image's arm64
   bundle, then `Stage-CrossTests.ps1`, which builds the whole workspace's tests for arm64,
   renderer included, and stages them with their DLL closure, the chain ORT beside the
@@ -149,10 +157,10 @@ reproduce a lane, run it by hand in a local container of the image; no local dri
   `d3d10warp.dll`, serially with a pointer-authentication fail-fast in its pixel JIT. The fault is
   Microsoft's, not this repo's. The `debugger-stack` input runs the first traced test under the
   image's arm64 `cdb.exe` and prints the faulting stack. So the renderer's entries (those with a
-  `skip_pattern`) leave the WARP run: the `lavapipe-renderer` job checks out the hub alone, provisions its pinned lavapipe
-  and loader with `Install-LavapipeHost.ps1`, and runs them with `WGPU_BACKEND=vulkan` through the
-  staged runner with `-AssertVerdict`, in a job of its own, as the hub's run job stops at 30 minutes. No arm64 Windows
-  container image exists, so that job is the only place an arm64 binary of this repo executes.
+  `skip_pattern`) leave the WARP run. The hub's run job stops at 30 minutes, so four `lavapipe-renderer` jobs share
+  them. Each checks out the hub alone, provisions its pinned lavapipe and loader with `Install-LavapipeHost.ps1`, and
+  runs its programs with `WGPU_BACKEND=vulkan` through the staged runner with `-AssertVerdict`. No arm64 Windows
+  container image exists, so an arm64 binary of this repo executes in these jobs and the hub's run job only.
 
 **Every Windows build compiles C and C++ with the image's clang-cl, never MSVC's `cl`**
 (owner rule): `Invoke-WindowsLane.ps1` sets `CC` and `CXX` for both lanes, and so do
@@ -186,7 +194,9 @@ it came from; both lanes run it.
 in no import table and the closure cannot find them. `Build-Windows.ps1`'s *Stage
 GStreamer Plugins* step copies `Build.GStreamerPlugins` (`Build-Windows.config.psd1`) from
 the image's `C:\runtime\lib\gstreamer-1.0` into `lib\gstreamer-1.0` beside any exe that
-imports `gstreamer-1.0-0.dll`; a plugin the image lacks fails the step. The plugins seed the
+imports `gstreamer-1.0-0.dll`, with the hub's
+[`Copy-GStreamerPlugin`](../third_party/ANTfrastructure/docs/windows-package-runtime.md#plugins-and-scanner). A plugin
+that the image lacks, or that is built for another machine, fails the step. The plugins seed the
 closure, so what they import lands beside the exe, where Windows looks for a plugin's
 imports. At run time GStreamer finds that directory by itself while its own DLL sits beside
 the exe, and `kataglyphis_media::ensure_gst_initialized`, which the GUI calls instead of a
@@ -263,9 +273,8 @@ half, `bash scripts/linux/ci-container-steps.sh riscv64-test`, runs `cargo test 
 - What skips: the renderer's GPU rendering. The step disables every Vulkan driver
   (`VK_LOADER_DRIVERS_DISABLE='*'`) and leaves `KATAGLYPHIS_REQUIRE_GPU` unset, so
   `headless_or_skip()` returns `None` and the CPU-side assertions still run. lavapipe does
-  work under QEMU: `RISCV64_GPU_TESTS=1` sets `KATAGLYPHIS_REQUIRE_GPU=1`, but the run is too long for a
-  4-vCPU runner on every push.
-- **The GPU suites run weekly instead**: a `schedule` run every Sunday, and any manual run with
+  work under QEMU: `RISCV64_GPU_TESTS=1` sets `KATAGLYPHIS_REQUIRE_GPU=1`, but that is too long for every push.
+- **The GPU suites run weekly**: a `schedule` run every Sunday, and any manual run with
   the `gpu-tests` input, set `RISCV64_GPU_TESTS=1` and a 180-min timeout.
 - Locally: build the sysroot once with the hub's
   `third_party/ANTfrastructure/linux/scripts/02-toolchain/riscv64-sysroot.sh`, mount it at `/opt/riscv64-sysroot`, and
@@ -295,7 +304,7 @@ half, `bash scripts/linux/ci-container-steps.sh riscv64-test`, runs `cargo test 
 - **Every container step of the Linux lanes is one named step of `scripts/linux/ci-container-steps.sh`**; `reusable-linux.yml` runs exactly `bash scripts/linux/ci-container-steps.sh <step>`, so reproduce one the same way inside the image. Packaging is the exception: `scripts/linux/package-linux.sh`, run `--privileged` for flatpak-builder.
 - The x64 lane runs the Windows type check on every push, as one step after fmt-clippy. It installs nothing,
   and the arm64 lane skips it.
-- The docs site is `docs.yml`'s, not a lane's. A red lane does not hold it back; a dead link does. How the
+- The docs site is `docs.yml`'s, not a lane's. The nightly run checks it after a red lane too, and then does not publish it. How the
   site is built and checked: the hub's [docs sites](../third_party/ANTfrastructure/docs/docs-sites.md). Two rules
   are this repository's:
   - A module or type re-exported from another workspace crate carries `#[doc(no_inline)]`. Rustdoc then links the
@@ -312,7 +321,9 @@ Keep Burn's exact root version, the vendored dispatch version and Renovate's rev
 the local Renovate wrapper rechecks the graph after `--apply`.
 
 `code-quality-report.yml` runs `bash scripts/linux/quality-report.sh` in the nightly run, after its lanes. It uploads
-`code-quality-measurements`. `quality-report.toml` declares the lane outputs and metrics it reads: coverage,
+`code-quality-measurements` with `quality-report-mode: auto`, grading declared remote artifact rows. The caller follows
+the hub workflow at `@develop`. Hosted use needs a hub `develop` with the mode and capability probe. The
+`quality-report.toml` declares the lane outputs and metrics it reads: coverage,
 rustdoc warnings, and the tests passed and skipped from the `cargo-test` JUnit, all from the x64 lane's
 `lane-reports-ubuntu-26.04-x64` artifact. Those rows name `nightly.yml`, since a called lane's artifacts belong to the
 caller's run. `--compare <file>` or `--compare previous-develop` grades a run:

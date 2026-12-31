@@ -21,7 +21,8 @@ $null = New-Item -ItemType Directory -Path $output
 $bundle = Join-Path $output 'bundle'
 & (Join-Path $PSScriptRoot 'New-GpuCandidate.ps1') -SourceBundle $source -Destination $bundle -Provider $provider
 
-$zip = Join-Path $output "oxidant-$provider-$Vendor-windows-x64-unverified.zip"
+# A release names it oxidant-<version>-<this name>.
+$zip = Join-Path $output "windows-x64-gpu-$Vendor.zip"
 Compress-Archive -Path (Join-Path $bundle '*') -DestinationPath $zip -CompressionLevel Optimal
 & (Join-Path $PSScriptRoot 'Test-GpuCandidateArchive.ps1') -Bundle $bundle -Archive $zip -Provider $provider
 Write-Host "Unverified $provider candidate: $zip"

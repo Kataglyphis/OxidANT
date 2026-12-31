@@ -114,16 +114,24 @@ float ndc_depth(TraceRay ray, TraceHit hit)
     return saturate(clip.z / clip.w);
 }
 
-// The hit's material, read like the forward pass over the cone's footprint; the kernels trace unit-length rays.
-TracedSurface shade_hit(TraceRay ray, TraceHit hit, RayCone cone)
+// A slot's texel under the hit, or without DRESSED what a slot without a texture reads.
+float4 hit_texel<let DRESSED : bool>(TraceSurface s, TraceMaterial m, uint slot)
+{
+    if (!DRESSED)
+        return slot_fallback(slot);
+    return sample_material_slot(s.material, m, slot, s.uvs, s.footprint);
+}
+
+// The hit's material as the forward pass reads it, over the cone's footprint; without DRESSED no material has a texture or a layer.
+TracedSurface shade_hit<let DRESSED : bool>(TraceRay ray, TraceHit hit, RayCone cone)
 {
     TraceSurface s = trace_surface(ray, hit, cone);
     TraceMaterial m = load_material(s.material);
-    float4 base = sample_material_slot(s.material, m, SLOT_BASE_COLOR, s.uvs, s.footprint);
-    float4 mr = sample_material_slot(s.material, m, SLOT_METALLIC_ROUGHNESS, s.uvs, s.footprint);
-    float4 normal = sample_material_slot(s.material, m, SLOT_NORMAL, s.uvs, s.footprint);
-    float4 emission = sample_material_slot(s.material, m, SLOT_EMISSIVE, s.uvs, s.footprint);
-    float4 occlusion = sample_material_slot(s.material, m, SLOT_OCCLUSION, s.uvs, s.footprint);
+    float4 base = hit_texel<DRESSED>(s, m, SLOT_BASE_COLOR);
+    float4 mr = hit_texel<DRESSED>(s, m, SLOT_METALLIC_ROUGHNESS);
+    float4 normal = hit_texel<DRESSED>(s, m, SLOT_NORMAL);
+    float4 emission = hit_texel<DRESSED>(s, m, SLOT_EMISSIVE);
+    float4 occlusion = hit_texel<DRESSED>(s, m, SLOT_OCCLUSION);
     TracedSurface o;
     o.position = s.position;
     o.face_normal = s.front_face ? s.geometric_normal : -s.geometric_normal;
@@ -136,9 +144,13 @@ TracedSurface shade_hit(TraceRay ray, TraceHit hit, RayCone cone)
     o.occlusion = material_occlusion(m.occlusion_strength, occlusion.r);
     o.coverage = int(m.flags & ALPHA_MODE_MASK) == ALPHA_BLEND ? saturate(m.base_color.a * base.a * s.color.a) : 1.0;
     o.unlit = (m.flags & MATERIAL_UNLIT) != 0u;
-    o.layers = material_layers(m.lobes, m.sheen, s.normal, s.tangent, s.front_face);
-    lay_glass(o.layers, m.glass, m.absorption, o.roughness, s.front_face);
-    lay_film(o.layers, m.film);
+    o.layers = no_layers();
+    if (DRESSED)
+    {
+        o.layers = material_layers(m.lobes, m.sheen, s.normal, s.tangent, s.front_face);
+        lay_glass(o.layers, m.glass, m.absorption, o.roughness, s.front_face);
+        lay_film(o.layers, m.film);
+    }
     o.emitter_density = 0.0;
     return o;
 }
@@ -207,7 +219,7 @@ float3 traced_ambient(TracedSurface s, float3 v, float2 energy)
     TracerAmbientMaps maps;
     TracerSkyVisibility volume;
     float3 ambient = layered_ambient(maps, traceFrame.lights.y != 0u, traceFrame.sky_turn.x, traceFrame.sky_ground.rgb, volume,
-        traceFrame.seen, s.position, s.normal, v, s.albedo, s.metallic, s.roughness, hit_reflectance(s), energy, s.layers);
+        sky_grid(traceFrame.seen), s.position, s.normal, v, s.albedo, s.metallic, s.roughness, hit_reflectance(s), energy, s.layers);
     float clouds = 1.0;
     if (traceFrame.cloud_shadow_gate.x >= 0.5)
     {
@@ -231,8 +243,8 @@ TraceRay trace_ray(TracedSegment segment)
     return ray;
 }
 
-// The tracer's scene for path_integrator.slang: bvh_traverse's rays, the raster's sky, lights and IBL.
-struct TracerScene : ITracedScene
+// The tracer's scene for path_integrator.slang: bvh_traverse's rays, the raster's sky, lights and IBL; without GLASS no material lets a ray on.
+struct TracerScene<let GLASS : bool, let DRESSED : bool> : ITracedScene
 {
     [ForceInline]
     bool closest(TracedSegment segment, out TracedSurface s)
@@ -240,7 +252,7 @@ struct TracerScene : ITracedScene
         TraceRay ray = trace_ray(segment);
         TraceHit hit = trace_closest(ray);
         bool found = hit.instance != TRACE_NO_HIT;
-        s = found ? shade_hit(ray, hit, segment.cone) : no_surface();
+        s = found ? shade_hit<DRESSED>(ray, hit, segment.cone) : no_surface();
         if (any(s.emissive > 0.0))
             s.emitter_density = emitter_density(this, hit.instance, hit.triangle);
         return found;
@@ -253,12 +265,14 @@ struct TracerScene : ITracedScene
         s = no_surface();
         if (hit.instance == TRACE_NO_HIT)
             return BLOCKED_BY_NOTHING;
+        if (!GLASS)
+            return BLOCKED_BY_SOLID;
         TraceMaterial m = load_material(tracerTriangles[hit.triangle].w & TRIANGLE_MATERIAL);
         // A blended surface keeps its whole shadow, whatever else it is, and an unlit one shows its colour alone.
         if (m.glass.x <= 0.0 || int(m.flags & ALPHA_MODE_MASK) == ALPHA_BLEND || (m.flags & MATERIAL_UNLIT) != 0u)
             return BLOCKED_BY_SOLID;
         if (!any_hit)
-            s = shade_hit(ray, hit, segment.cone);
+            s = shade_hit<DRESSED>(ray, hit, segment.cone);
         return BLOCKED_BY_GLASS;
     }
     TracedSurface emitter_surface(TracedSegment segment, EmitterPoint drawn)
@@ -268,7 +282,7 @@ struct TracerScene : ITracedScene
         hit.instance = drawn.instance;
         hit.triangle = drawn.triangle;
         hit.barycentrics = drawn.barycentrics;
-        TracedSurface s = shade_hit(trace_ray(segment), hit, segment.cone);
+        TracedSurface s = shade_hit<DRESSED>(trace_ray(segment), hit, segment.cone);
         // A mirrored instance turns the world's winding, not its mesh's.
         bool mirrored = (load_instance(drawn.instance).flags & INSTANCE_MIRRORED) != 0u;
         BvhCandidate at = { drawn.instance, drawn.triangle, drawn.barycentrics, (dot(drawn.normal, segment.direction) < 0.0) != mirrored };

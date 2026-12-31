@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use kataglyphis_core::Detection;
+use kataglyphis_core::{area, iou, Detection};
 
 /// Hits in a row before a cat counts as arrived.
 pub const CONFIRM: u32 = 2;
@@ -144,21 +144,6 @@ pub fn zone_of(detection: &Detection, width: u32, height: u32) -> Zone {
         detection.x2 / w,
         detection.y2 / h,
     ]
-}
-
-fn area(z: &Zone) -> f32 {
-    (z[2] - z[0]).max(0.0) * (z[3] - z[1]).max(0.0)
-}
-
-fn iou(a: &Zone, b: &Zone) -> f32 {
-    let overlap =
-        (a[2].min(b[2]) - a[0].max(b[0])).max(0.0) * (a[3].min(b[3]) - a[1].max(b[1])).max(0.0);
-    let union = area(a) + area(b) - overlap;
-    if union > 0.0 {
-        overlap / union
-    } else {
-        0.0
-    }
 }
 
 /// The highest score; the model's output order is not a ranking.

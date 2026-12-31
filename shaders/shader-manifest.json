@@ -1237,7 +1237,23 @@
     },
     {
       "file": "tracer/traced.slang",
+      "entry": "cs_ray_trace_solid",
+      "stage": "compute",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tracer/traced.slang",
       "entry": "cs_path_trace",
+      "stage": "compute",
+      "targets": [
+        "wgsl"
+      ]
+    },
+    {
+      "file": "tracer/traced.slang",
+      "entry": "cs_path_trace_plain",
       "stage": "compute",
       "targets": [
         "wgsl"

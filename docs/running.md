@@ -67,11 +67,11 @@ KATAGLYPHIS_ORT_DEVICE=cuda cargo run -p kataglyphis_cli -- gui --backend vulkan
 ```
 
 CUDA first runs one kernel on the card. On a card the images' ONNX Runtime has no kernel for
-(an RTX 20xx today), `cuda` fails and names the card and its compute capability. `auto` moves on,
+(older than an RTX 20xx, or an A100), `cuda` fails and names the card and its compute capability. `auto` moves on,
 to the CPU in the end. An NVIDIA package defaults to `cuda`, so such a card sets `cpu` or `auto`.
 `auto` times DirectML on Windows, or CUDA and MIGraphX on Linux, against the CPU on an empty picture and takes the
 fastest. It keeps the answer in `kataglyphis/auto-device` in the user's cache directory and times again when the cards,
-the model, ONNX Runtime or the version changes. Delete the file to time again.
+the model, ONNX Runtime or the version changes. Delete the file to time again. On Android `auto` stays XNNPACK, untimed.
 
 On an AMD card under Linux the first start compiles the model, which can take ten minutes. The result stays in
 `kataglyphis/migraphx` beside that file, and later starts load it.
@@ -128,7 +128,7 @@ Optional environment variables:
   downloads what `resources/models/models.lock` names and checks its SHA-256
 - `KATAGLYPHIS_ONNX_BACKEND` – `tract` or `ort` (default: automatic)
 - `KATAGLYPHIS_ORT_DEVICE` – `cpu` | `auto` | `cuda` | `migraphx` (Linux) | `directml` (Windows) |
-  `xnnpack` | `dnnl` | `spacemit` (riscv64 Linux), or a further card as `cuda:1`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
+  `xnnpack` | `dnnl` | `spacemit` (riscv64 Linux) | `qnn` (arm64 Windows and Linux), or a further card as `cuda:1`; default: `cpu`. Every value but `cpu` and `auto` names one provider: when it
   is missing or cannot load, the load fails with `ProviderUnavailable`, never a CPU session.
   The chain ONNX Runtime builds XNNPACK on every arch and DNNL on x86_64 only, so `dnnl` is
   `ProviderUnavailable` on arm64. A host without oneDNN's library (`libdnnl.so.3`, on Windows `dnnl.dll`
@@ -170,11 +170,17 @@ GPU inference notes:
   registration and a module that lists no device are each `ProviderUnavailable: MIGraphX` with
   the paths tried or ONNX Runtime's reason. Before the registration four bytes are copied to the
   GPU in a child process; the load fails with `ProviderUnavailable` if that takes over
-  30 seconds, as it does under WSL on an RX 9070 XT. Not run on a card yet: [BACKLOG.md](../BACKLOG.md).
+  30 seconds, as it does under WSL on an RX 9070 XT beside processor graphics with ROCm 10.2's own `librocdxg`.
+  ANTfrastructure's [linux-amd-wsl.md](../third_party/ANTfrastructure/docs/linux-amd-wsl.md)
+  has the fix. Not run on a card yet: [BACKLOG.md](../BACKLOG.md).
 - `spacemit` runs a model on the AI cores of a SpacemiT K3, through SpacemiT's plugin. The module comes from
   `$ORT_SPACEMIT_EP_ROOT/lib`, which the hub's riscv64 image has, or lies beside ONNX Runtime. Its folder also needs
   `libspacemit_core.so.2` and `libspert.so.1`. `auto` never picks it. The plugin brings its own workers. So
   ONNX Runtime's pool has one thread, and `KATAGLYPHIS_ORT_THREADS` has no effect.
+- `qnn` runs a model on the NPU of a Snapdragon, through Qualcomm's plugin. The plugin comes from `$ORT_QNN_EP_ROOT` or lies
+  beside ONNX Runtime. A float32 model needs no change. The first load compiles it. That takes 9 s for the detector on a
+  Snapdragon X. The result stays in the user's cache folder, in `kataglyphis/qnn`. Later loads take 0.25 s. `auto` times the NPU
+  on Windows. On Linux nobody ran it yet.
 - These options select an execution provider; they do not install its libraries.
   The current CPU packages do not include the GPU runtime closure.
 - `auto` takes the fastest device and leaves out one whose registration, session creation
@@ -187,6 +193,56 @@ GPU inference notes:
 
 The overlay shows FPS, inference latency, CPU/RSS and a CPU history, and inference
 can be toggled from it.
+
+### One box per object
+
+The model often boxes one animal twice. A box goes when it overlaps a better box of its class by more than half (IoU above
+0.5, `kataglyphis_vision_core::overlap`). The app, the browser's `decode`
+and `decodeLayout`, ObservANT, the CLI, the GUI, the Python bridge and AccelerANTgine all do it. A raw head's boxes are
+suppressed in its decode instead, by the caller's own limit. The decode before it keeps every row, as ModelANT's contract asks.
+
+A program with box rules of its own applies them first. ObservANT takes every box (`infer_every_box`). It drops those over
+`max_box_area` and on spots marked "not a cat", then the extra ones. In the other order, a false box over the whole picture
+removes the cat's own box. The limit then drops the false box too, and nothing is left.
+
+Measured at score 0.25 on the 50 labelled photos of the next section, N / M:
+
+| A box goes when | Cats found | False boxes | Labelled cats with a box of any animal class |
+| --- | --- | --- | --- |
+| never | 30 / 38 | 16 / 12 | 42 / 44 |
+| it shares over 0.5 of the area the two cover together | 30 / 38 | 12 / 8 | 42 / 44 |
+| over 0.9 of the smaller box is shared | 30 / 37 | 12 / 6 | 39 / 43 |
+
+Measured against the smaller box, one box round two animals removes each animal's own. The limit 0.5 lies between two real
+cats, one behind the other (0.47, ModelANT's `two_cats.png`), and the weakest second box (0.53, the app's example picture).
+A sure box round two animals can still remove one of theirs, if that one fills more than half of it.
+
+### The larger detector
+
+The packages carry DEIM-D-FINE-N, and it stays the default. DEIM-D-FINE-M finds more cats and takes fewer other
+animals for one, but needs about six times the computing time. Fetch it and name it:
+
+```bash
+scripts/linux/fetch-models.sh --detector-m   # Windows: scripts\windows\Get-Models.ps1 -DetectorM
+export KATAGLYPHIS_ONNX_MODEL="$PWD/crates/inference/models/deim_dfine_m_coco.onnx" KATAGLYPHIS_SCORE_THRESHOLD=0.5
+```
+
+The CLI and the camera GUI read `KATAGLYPHIS_ONNX_MODEL`. ObservANT also takes `model` and `score` in its settings, or
+`--model` and `--score`. Without a checkout, download `deim_dfine_m_coco.onnx` from
+[ModelANT's releases](https://github.com/Kataglyphis/ModelANT/releases). Use score 0.5 with M.
+
+Measured on the 50 labelled photos ([testing.md](testing.md)), 29 with 47 cats and 21 without:
+
+| Model | Score | Cats found | False boxes | Cat photos noticed | Photos without a cat, but an alarm |
+| --- | --- | --- | --- | --- | --- |
+| N | 0.25 | 30 | 12 | 25 | 6 |
+| N | 0.5 | 25 | 7 | 22 | 4 |
+| M | 0.25 | 38 | 8 | 29 | 1 |
+| M | 0.5 | 35 | 5 | 29 | 1 |
+
+On one thread of a Qualcomm Oryon CPU a picture takes N 144 ms and M 847 ms on ONNX Runtime, and 861 ms and 2819 ms on tract.
+ObservANT allows a picture 500 ms (`inference_fps` 2), so give M more `inference_threads` or a lower `inference_fps`.
+Fifty photos are few, and neither a Raspberry Pi nor a graphics card is measured.
 
 ### Which card a number names
 

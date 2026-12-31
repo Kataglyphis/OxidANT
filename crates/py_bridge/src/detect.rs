@@ -2,7 +2,7 @@
 //! it, the one name that may fall back.
 
 use anyhow::{bail, Result};
-use kataglyphis_core::detection::Detection;
+pub use kataglyphis_core::detection::Detection;
 use kataglyphis_inference::person_detection::{self, PersonDetector};
 
 /// The lowest score a detection may have, as the app's `detect_rgba` floor.
@@ -99,18 +99,18 @@ impl Detector {
     }
 }
 
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_os = "android", windows))]
 fn load_ort(model_path: &str, device: &str) -> Result<PersonDetector> {
     PersonDetector::with_ort_device(model_path, device)
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
 fn load_ort(_model_path: &str, device: &str) -> Result<PersonDetector> {
     bail!("this build has no ONNX Runtime for device '{device}'")
 }
 
 /// ORT's own `auto` (the GPU it probes, else the CPU), then tract with ORT's reason.
-#[cfg(any(target_os = "linux", windows))]
+#[cfg(any(target_os = "linux", target_os = "android", windows))]
 fn load_auto(model_path: &str) -> Result<(PersonDetector, Option<String>)> {
     match PersonDetector::with_ort_device(model_path, "auto") {
         Ok(detector) => Ok((detector, None)),
@@ -123,7 +123,7 @@ fn load_auto(model_path: &str) -> Result<(PersonDetector, Option<String>)> {
     }
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
 fn load_auto(model_path: &str) -> Result<(PersonDetector, Option<String>)> {
     Ok((
         PersonDetector::with_backend(model_path, Some("tract"))?,

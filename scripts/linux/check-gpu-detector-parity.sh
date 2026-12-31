@@ -3,14 +3,17 @@
 set -euo pipefail
 # shellcheck source=lib/gpu-check-common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lib/gpu-check-common.sh"
-gpu_check_argc "$#" 3 3 'usage: check-gpu-detector-parity.sh LAUNCHER cuda|migraphx FIXTURE.jpg'
+gpu_check_argc "$#" 3 4 'usage: check-gpu-detector-parity.sh LAUNCHER cuda|migraphx FIXTURE.jpg [RESULT_DIR]'
 launcher=$(gpu_check_launcher "$1") device=$2 fixture=$(gpu_check_fixture "$3")
 gpu_check_require_device "$device"
 comparator=$(gpu_check_comparator 'Pinned ANTfrastructure lacks detector parity comparison')
 intervals=$(gpu_check_profile_tool 'Pinned ANTfrastructure lacks per-run provider profiling')
 gpu_check_load_package_helpers
-work=$(gpu_check_workspace detector-parity)
-trap 'rm -rf -- "$work"' EXIT
+work=${4:-}
+if [[ -z "$work" ]]; then
+  work=$(gpu_check_workspace detector-parity)
+  trap 'rm -rf -- "$work"' EXIT
+fi
 
 for selected in cpu "$device"; do
   settings=(KATAGLYPHIS_ORT_DEVICE="$selected")

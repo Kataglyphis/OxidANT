@@ -12,6 +12,8 @@ ort-devices = ["cuda", "migraphx", "directml"]
 anyhow = { workspace = true }
 log = { workspace = true }
 kataglyphis_core = { path = "../core" }
+# ONNX Runtime, its devices and its sessions, shared with AccelerANTgine's engine.
+kataglyphis_ort = { path = "../ort" }
 kataglyphis_probes = { path = "../probes" }
 kataglyphis_vision_core = { path = "../vision_core" }
 # The ORT fallback, and Android's when its APK has no chain ORT; exact, as the patched third_party/tract-linalg drops out at any other version.
@@ -19,17 +21,11 @@ tract-onnx = "=0.23.11"
 
 # The chain ORT exists for Linux, Windows and Android (arm64-v8a, XNNPACK); load-dynamic comes from the workspace.
 [target.'cfg(any(target_os = "linux", target_os = "android", target_os = "windows"))'.dependencies]
-ort = { workspace = true, features = ["std", "ndarray", "xnnpack", "onednn"] }
-# The GPU probes name the card through the driver, and reach the HIP runtime.
-libloading = { workspace = true }
+ort = { workspace = true, features = ["std", "ndarray"] }
 
-# Before the MIGraphX plugin is registered, a child process checks that the AMD GPU answers.
-[target.'cfg(target_os = "linux")'.dependencies]
-libc = "0.2"
-
-# DirectML is a Windows-only execution provider; the loaded chain dylib must carry it.
 [target.'cfg(windows)'.dependencies]
-ort = { workspace = true, features = ["directml"] }
+# dxgi.dll and dxcore.dll, which list the graphics cards.
+libloading = { workspace = true }
 # The graphics cards by name and in DirectML's order; the version wmi already brings.
 windows = { version = "0.101", default-features = false, features = ["std", "Win32_Graphics_DXCore", "Win32_Graphics_Dxgi"] }
 
@@ -39,6 +35,8 @@ workspace = true
 [dev-dependencies]
 libloading = { workspace = true }
 criterion = { workspace = true }
+# The labelled frame set's manifest.
+serde_json = "1"
 # png: the golden tests read ModelANT's lossless two_cats.png, so every detector gets the same pixels.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 

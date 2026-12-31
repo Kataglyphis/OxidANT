@@ -5,8 +5,7 @@
 
     CargoTargetDir = 'target'
 
-    # The GUI pipeline's by-name elements plus autovideosrc's fallbacks; GSTREAMER_PLUGIN_DIR overrides the dir.
-    GStreamerPluginDir = 'C:\runtime\lib\gstreamer-1.0'
+    # The GUI pipeline's by-name elements plus autovideosrc's fallbacks, from the plugin folder beside the image's GSTREAMER_BIN.
     GStreamerPlugins = @('gstcoreelements', 'gstapp', 'gstvideoconvertscale', 'gstmediafoundation', 'gstautodetect', 'gstwinks', 'gstvideotestsrc')
     # Staged beside the tests only: ObservANT's capture always has a videoflip, and its image source a multifilesrc and jpegdec.
     TestGStreamerPlugins = @('gstvideofilter', 'gstmultifile', 'gstjpeg')

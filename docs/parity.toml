@@ -1,0 +1,163 @@
+# OxidANT build-target x capability evidence; the hub renders docs/support-matrix.md and agents-drift checks both.
+schema_version = 1
+
+[[target]]
+id = "linux-x64"
+name = "Linux x64 workspace"
+accelerator = "CPU, XNNPACK, DNNL"
+
+[[target]]
+id = "linux-arm64"
+name = "Linux arm64 workspace"
+accelerator = "CPU, XNNPACK"
+
+[[target]]
+id = "windows-x64"
+name = "Windows x64 workspace"
+accelerator = "CPU, XNNPACK, DNNL"
+
+[[target]]
+id = "windows-arm64"
+name = "Windows arm64 workspace"
+accelerator = "CPU, QNN"
+
+[[target]]
+id = "web-wasm"
+name = "wasm32 and browser"
+accelerator = "WASM, WebGPU, ORT Web"
+
+[[feature]]
+id = "C1"
+title = "GStreamer camera capture"
+
+[[feature]]
+id = "C2"
+title = "Detector preprocess and decode contract"
+
+[[feature]]
+id = "C4"
+title = "Class and score decode controls"
+
+[[feature]]
+id = "C6"
+title = "Provider labels and CPU sessions"
+
+[[feature]]
+id = "C10"
+title = "ObservANT visits and event payloads"
+
+[[feature]]
+id = "D1"
+title = "Real-model ORT and tract parity"
+
+[[feature]]
+id = "E1"
+title = "ESP32 frame protocol"
+
+[[feature]]
+id = "A1"
+title = "Endpoint chat streaming"
+
+[[feature]]
+id = "A3"
+title = "Tool-call contract"
+
+[[feature]]
+id = "A4"
+title = "Agent consent and budgets"
+
+[[feature]]
+id = "A7"
+title = "Native locked-model download"
+
+[[feature]]
+id = "R1"
+title = "WebGPU rendered modes"
+
+[[feature]]
+id = "X1"
+title = "TensorRT detector device"
+
+[[feature]]
+id = "Q1"
+title = "QNN detector device"
+
+[cells.linux-x64]
+C1 = { test = "crates/media/tests/capture_test.rs::videotestsrc_delivers_rgba_frames" }
+C2 = { test = ["crates/vision_core/tests/contract.rs::the_tensor_cases_replay_on_their_raw_bytes", "crates/vision_core/tests/contract.rs::the_decode_cases_replay_with_the_contracts_class_count"] }
+C4 = { test = ["crates/vision_core/tests/contract.rs::the_decode_cases_replay_with_the_contracts_class_count", "crates/inference/tests/real_model.rs::a_class_filter_keeps_only_its_classes"] }
+C6 = { test = ["crates/ort/src/device.rs::sessions_name_their_provider_and_plain_sessions_are_cpu", "src/webcam_engine.rs::events_name_the_backend_and_the_cpu_provider_and_keep_only_the_classes", "crates/inference/tests/cpu_accelerators.rs::xnnpack_runs_on_every_chain_architecture", "crates/inference/tests/cpu_accelerators.rs::dnnl_runs_on_x86_64_and_is_unavailable_elsewhere"] }
+C10 = { test = ["crates/observant/tests/scenarios.rs::every_scenario_gives_its_visits_and_stays", "crates/observant/src/notify.rs::the_payload_names_the_event_and_its_numbers", "crates/observant/src/notify.rs::a_finished_clip_is_an_event_of_its_own_with_the_arrival_it_shows"] }
+D1 = { test = ["crates/inference/tests/real_model.rs::the_real_model_finds_both_cats_in_the_photo", "crates/inference/tests/real_model.rs::tract_finds_both_cats_in_the_photo_too"] }
+E1 = { test = ["crates/esp32-protocol/tests/framing.rs::any_frame_survives_any_split_into_reads", "crates/esp32-protocol/tests/framing.rs::a_single_bit_error_outside_the_length_is_never_delivered"] }
+A1 = { test = "crates/text/tests/endpoint.rs::a_streamed_reply_arrives_piece_by_piece_with_the_servers_counts" }
+A3 = { test = ["crates/text/tests/tool_calls.rs::every_request_case_sends_the_body_the_hub_file_says", "crates/text/tests/tool_calls.rs::every_stream_case_reads_its_calls_as_the_hub_file_says", "crates/text/tests/tool_calls.rs::every_template_case_reads_as_the_hub_file_says"] }
+A4 = { test = ["crates/text/tests/agent.rs::a_fixed_call_sequence_reads_freely_asks_before_acting_and_ends_in_words", "crates/text/tests/agent.rs::a_denied_action_never_runs_and_the_model_reads_why", "crates/text/tests/agent.rs::the_time_budget_ends_the_run_between_moves"] }
+A7 = { test = ["crates/text/src/download_tests.rs::a_checked_download_unpacks_stamps_and_is_reused", "crates/text/src/download_tests.rs::a_changed_byte_fails_the_check_and_leaves_nothing"] }
+R1 = { test = ["crates/webgpu_renderer/tests/feature_matrix.rs::clouds_change_the_sky_and_stay_behind_a_wall_on_both_paths_and_in_both_traced_modes", "crates/webgpu_renderer/tests/feature_matrix.rs::raster_frames_are_bit_identical_after_a_trip_through_both_traced_modes"] }
+X1 = { gap = "TP-W3.7" }
+Q1 = { na = "QNN is scoped to Snapdragon X arm64", approved = "owner 2026-11-30, extra-accelerator decision" }
+
+[cells.linux-arm64]
+C1 = { test = "crates/media/tests/capture_test.rs::videotestsrc_delivers_rgba_frames" }
+C2 = { test = ["crates/vision_core/tests/contract.rs::the_tensor_cases_replay_on_their_raw_bytes", "crates/vision_core/tests/contract.rs::the_decode_cases_replay_with_the_contracts_class_count"] }
+C4 = { test = ["crates/vision_core/tests/contract.rs::the_decode_cases_replay_with_the_contracts_class_count", "crates/inference/tests/real_model.rs::a_class_filter_keeps_only_its_classes"] }
+C6 = { test = ["crates/ort/src/device.rs::sessions_name_their_provider_and_plain_sessions_are_cpu", "src/webcam_engine.rs::events_name_the_backend_and_the_cpu_provider_and_keep_only_the_classes", "crates/inference/tests/cpu_accelerators.rs::xnnpack_runs_on_every_chain_architecture"] }
+C10 = { test = ["crates/observant/tests/scenarios.rs::every_scenario_gives_its_visits_and_stays", "crates/observant/src/notify.rs::the_payload_names_the_event_and_its_numbers", "crates/observant/src/notify.rs::a_finished_clip_is_an_event_of_its_own_with_the_arrival_it_shows"] }
+D1 = { test = ["crates/inference/tests/real_model.rs::the_real_model_finds_both_cats_in_the_photo", "crates/inference/tests/real_model.rs::tract_finds_both_cats_in_the_photo_too"] }
+E1 = { test = ["crates/esp32-protocol/tests/framing.rs::any_frame_survives_any_split_into_reads", "crates/esp32-protocol/tests/framing.rs::a_single_bit_error_outside_the_length_is_never_delivered"] }
+A1 = { test = "crates/text/tests/endpoint.rs::a_streamed_reply_arrives_piece_by_piece_with_the_servers_counts" }
+A3 = { test = ["crates/text/tests/tool_calls.rs::every_request_case_sends_the_body_the_hub_file_says", "crates/text/tests/tool_calls.rs::every_stream_case_reads_its_calls_as_the_hub_file_says", "crates/text/tests/tool_calls.rs::every_template_case_reads_as_the_hub_file_says"] }
+A4 = { test = ["crates/text/tests/agent.rs::a_fixed_call_sequence_reads_freely_asks_before_acting_and_ends_in_words", "crates/text/tests/agent.rs::a_denied_action_never_runs_and_the_model_reads_why", "crates/text/tests/agent.rs::the_time_budget_ends_the_run_between_moves"] }
+A7 = { test = ["crates/text/src/download_tests.rs::a_checked_download_unpacks_stamps_and_is_reused", "crates/text/src/download_tests.rs::a_changed_byte_fails_the_check_and_leaves_nothing"] }
+R1 = { test = ["crates/webgpu_renderer/tests/feature_matrix.rs::clouds_change_the_sky_and_stay_behind_a_wall_on_both_paths_and_in_both_traced_modes", "crates/webgpu_renderer/tests/feature_matrix.rs::raster_frames_are_bit_identical_after_a_trip_through_both_traced_modes"] }
+X1 = { na = "hub TensorRT is amd64; Snapdragon X uses QNN", approved = "owner 2026-11-30, extra-accelerator decision" }
+Q1 = { test = ["crates/ort/src/ort_plugin.rs::qualcomms_plugin_offers_its_npu_only", "crates/ort/src/ort_plugin.rs::a_model_for_the_npu_belongs_to_its_content_and_its_compiler"], gap = "TP-W11.1" }
+
+[cells.windows-x64]
+C1 = { test = "crates/media/tests/capture_test.rs::videotestsrc_delivers_rgba_frames" }
+C2 = { test = ["crates/vision_core/tests/contract.rs::the_tensor_cases_replay_on_their_raw_bytes", "crates/vision_core/tests/contract.rs::the_decode_cases_replay_with_the_contracts_class_count"] }
+C4 = { test = ["crates/vision_core/tests/contract.rs::the_decode_cases_replay_with_the_contracts_class_count", "crates/inference/tests/real_model.rs::a_class_filter_keeps_only_its_classes"] }
+C6 = { test = ["crates/ort/src/device.rs::sessions_name_their_provider_and_plain_sessions_are_cpu", "src/webcam_engine.rs::events_name_the_backend_and_the_cpu_provider_and_keep_only_the_classes", "crates/inference/tests/cpu_accelerators.rs::xnnpack_runs_on_every_chain_architecture", "crates/inference/tests/cpu_accelerators.rs::dnnl_runs_on_x86_64_and_is_unavailable_elsewhere"] }
+C10 = { test = ["crates/observant/tests/scenarios.rs::every_scenario_gives_its_visits_and_stays", "crates/observant/src/notify.rs::the_payload_names_the_event_and_its_numbers", "crates/observant/src/notify.rs::a_finished_clip_is_an_event_of_its_own_with_the_arrival_it_shows"] }
+D1 = { test = ["crates/inference/tests/real_model.rs::the_real_model_finds_both_cats_in_the_photo", "crates/inference/tests/real_model.rs::tract_finds_both_cats_in_the_photo_too"] }
+E1 = { test = ["crates/esp32-protocol/tests/framing.rs::any_frame_survives_any_split_into_reads", "crates/esp32-protocol/tests/framing.rs::a_single_bit_error_outside_the_length_is_never_delivered"] }
+A1 = { test = "crates/text/tests/endpoint.rs::a_streamed_reply_arrives_piece_by_piece_with_the_servers_counts" }
+A3 = { test = ["crates/text/tests/tool_calls.rs::every_request_case_sends_the_body_the_hub_file_says", "crates/text/tests/tool_calls.rs::every_stream_case_reads_its_calls_as_the_hub_file_says", "crates/text/tests/tool_calls.rs::every_template_case_reads_as_the_hub_file_says"] }
+A4 = { test = ["crates/text/tests/agent.rs::a_fixed_call_sequence_reads_freely_asks_before_acting_and_ends_in_words", "crates/text/tests/agent.rs::a_denied_action_never_runs_and_the_model_reads_why", "crates/text/tests/agent.rs::the_time_budget_ends_the_run_between_moves"] }
+A7 = { test = ["crates/text/src/download_tests.rs::a_checked_download_unpacks_stamps_and_is_reused", "crates/text/src/download_tests.rs::a_changed_byte_fails_the_check_and_leaves_nothing"] }
+R1 = { test = ["crates/webgpu_renderer/tests/feature_matrix.rs::clouds_change_the_sky_and_stay_behind_a_wall_on_both_paths_and_in_both_traced_modes", "crates/webgpu_renderer/tests/feature_matrix.rs::raster_frames_are_bit_identical_after_a_trip_through_both_traced_modes"] }
+X1 = { gap = "TP-W3.7" }
+Q1 = { na = "QNN is scoped to Snapdragon X arm64", approved = "owner 2026-11-30, extra-accelerator decision" }
+
+[cells.windows-arm64]
+C1 = { test = "crates/media/tests/capture_test.rs::videotestsrc_delivers_rgba_frames" }
+C2 = { test = ["crates/vision_core/tests/contract.rs::the_tensor_cases_replay_on_their_raw_bytes", "crates/vision_core/tests/contract.rs::the_decode_cases_replay_with_the_contracts_class_count"] }
+C4 = { test = ["crates/vision_core/tests/contract.rs::the_decode_cases_replay_with_the_contracts_class_count", "crates/inference/tests/real_model.rs::a_class_filter_keeps_only_its_classes"] }
+C6 = { test = ["crates/ort/src/device.rs::sessions_name_their_provider_and_plain_sessions_are_cpu", "src/webcam_engine.rs::events_name_the_backend_and_the_cpu_provider_and_keep_only_the_classes"] }
+C10 = { test = ["crates/observant/tests/scenarios.rs::every_scenario_gives_its_visits_and_stays", "crates/observant/src/notify.rs::the_payload_names_the_event_and_its_numbers", "crates/observant/src/notify.rs::a_finished_clip_is_an_event_of_its_own_with_the_arrival_it_shows"] }
+D1 = { test = ["crates/inference/tests/real_model.rs::the_real_model_finds_both_cats_in_the_photo", "crates/inference/tests/real_model.rs::tract_finds_both_cats_in_the_photo_too"] }
+E1 = { test = ["crates/esp32-protocol/tests/framing.rs::any_frame_survives_any_split_into_reads", "crates/esp32-protocol/tests/framing.rs::a_single_bit_error_outside_the_length_is_never_delivered"] }
+A1 = { test = "crates/text/tests/endpoint.rs::a_streamed_reply_arrives_piece_by_piece_with_the_servers_counts" }
+A3 = { test = ["crates/text/tests/tool_calls.rs::every_request_case_sends_the_body_the_hub_file_says", "crates/text/tests/tool_calls.rs::every_stream_case_reads_its_calls_as_the_hub_file_says", "crates/text/tests/tool_calls.rs::every_template_case_reads_as_the_hub_file_says"] }
+A4 = { test = ["crates/text/tests/agent.rs::a_fixed_call_sequence_reads_freely_asks_before_acting_and_ends_in_words", "crates/text/tests/agent.rs::a_denied_action_never_runs_and_the_model_reads_why", "crates/text/tests/agent.rs::the_time_budget_ends_the_run_between_moves"] }
+A7 = { test = ["crates/text/src/download_tests.rs::a_checked_download_unpacks_stamps_and_is_reused", "crates/text/src/download_tests.rs::a_changed_byte_fails_the_check_and_leaves_nothing"] }
+R1 = { test = ["crates/webgpu_renderer/tests/feature_matrix.rs::clouds_change_the_sky_and_stay_behind_a_wall_on_both_paths_and_in_both_traced_modes", "crates/webgpu_renderer/tests/feature_matrix.rs::raster_frames_are_bit_identical_after_a_trip_through_both_traced_modes"] }
+X1 = { na = "Snapdragon X uses DirectML and QNN, not TensorRT", approved = "owner 2026-11-30, extra-accelerator decision" }
+Q1 = { test = ["crates/ort/src/ort_plugin.rs::qualcomms_plugin_offers_its_npu_only", "crates/ort/src/ort_plugin.rs::a_model_for_the_npu_belongs_to_its_content_and_its_compiler"], gap = "TP-W11.1" }
+
+[cells.web-wasm]
+C1 = { na = "getUserMedia capture belongs to the app, not OxidANT's wasm crates", approved = "owner 2026-11-24, browser port step 7" }
+C2 = { test = ["scripts/linux/vision-core-web-contract.mjs::contract.cases", "scripts/linux/vision-core-web-contract.mjs::contract.decode.cases", "scripts/linux/vision-core-web.sh::vision-core-web-contract.mjs"] }
+C4 = { test = ["scripts/linux/vision-core-web-contract.mjs::contract.decode.cases", "scripts/linux/vision-core-web.sh::vision-core-web-contract.mjs"] }
+C6 = { na = "ORT Web loader and provenance belong to the hub and app", approved = "owner 2026-11-24, browser port step 4" }
+C10 = { na = "events stay ObservANT-only", approved = "owner 2026-11-30, decision 3" }
+D1 = { na = "hub owns ORT Web parity; the browser has no tract", approved = "owner 2026-11-24, browser port step 2 and defaults" }
+E1 = { test = ["scripts/linux/esp32-protocol-web.mjs::native.encode", "scripts/linux/esp32-protocol-web.mjs::native.decode", "scripts/linux/esp32-protocol-web.sh::esp32-protocol-web.mjs"] }
+A1 = { test = ["scripts/linux/text-web-agent.mjs::async chat()", "scripts/linux/text-web.sh::text-web-agent.mjs"] }
+A3 = { test = ["scripts/linux/text-web-agent.mjs::async turns()", "scripts/linux/text-web-chrome.sh::Every fixture case and every tool case", "scripts/linux/text-web.sh::text-web-chrome.sh"] }
+A4 = { test = ["crates/text/tests/agent.rs::a_denied_action_never_runs_and_the_model_reads_why", "scripts/linux/text-web.sh::wasm_test kataglyphis_text agent", "scripts/linux/text-web-agent.mjs::async approve()", "scripts/linux/text-web-agent.mjs::async timeout()"] }
+A7 = { na = "locked-model mirrors and the browser cache belong to the hub and app", approved = "owner 2026-11-24, browser port steps 6 and 11" }
+R1 = { test = ["scripts/linux/webgpu-demo-browser.js::const STEPS", ".github/workflows/web-browser.yml::ci-container-steps.sh web-browser"] }
+X1 = { na = "TensorRT is native; the browser uses ORT Web builds", approved = "owner 2026-11-24, browser port ORT Web defaults" }
+Q1 = { na = "QNN is a native arm64 plugin, not an ORT Web build", approved = "owner 2026-11-24, browser port ORT Web defaults" }

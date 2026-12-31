@@ -91,6 +91,19 @@ const cases = {
     const thought = await chatGenerate({ ...loop, gen: aloud, messages: user, options: { max_new_tokens: 32 } });
     assert.deepEqual([thought.text, thought.thinking, thought.thinking_chars], ['ok', 'hm', 17], 'the reasoning comes beside the answer');
   },
+  async opened() {
+    // A template that opens the block in the prompt: neither a turn nor the agent shows the thinking on the way.
+    const disk = (name) => readFileSync(resolve(tiny, name));
+    const template = "{% for m in messages %}{{ m['content'] }}{% endfor %}{% if add_generation_prompt %}<think>\n{% endif %}";
+    const opening = new wasm.WebChat(disk('tokenizer.json'), template, disk('genai_config.json').toString('utf8'));
+    const closes = { generate: async ({ onToken }) => { Buffer.from('hm</think>\n\nok').forEach((id) => onToken(id)); return { finish_reason: 'stop' }; } };
+    const shown = [];
+    const turn = await chatGenerate({ ...loop, gen: closes, chat: opening, messages: user, onText: (t) => shown.push(t) });
+    assert.deepEqual([shown.join(''), turn.text, turn.thinking, turn.thinking_chars], ['ok', 'ok', 'hm', 10]);
+    const events = [];
+    const reply = await agentRun({ ...loop, gen: closes, chat: opening, wasm, messages: user, onEvent: (e) => events.push(e) }).done;
+    assert.deepEqual([events.filter((e) => e.kind === 'piece').map((e) => e.text).join(''), reply.text], ['ok', 'ok']);
+  },
   async read() {
     const r = run([pick], forced(1), { readTool: (call) => (call.name === 'pick' ? Promise.resolve('{"n":7}') : undefined) });
     await r.handle.done;
@@ -181,7 +194,7 @@ const cases = {
     const asks = (deltas) => served([{ deltas, finish: 'tool_calls', usage: { prompt_tokens: 9, completion_tokens: 5 } }], { options: { max_steps: 1 } });
     const called = (await asks([{ reasoning_content: 'hm' }, call])).events.at(-1);
     assert.deepEqual([called.failure_kind, called.message], ['no_answer', 'the model gave no answer (finish_reason tool_calls): '
-      + 'it only thought (2 characters of thinking, 5 tokens); switch thinking off at the endpoint']);
+      + 'it only thought (2 characters of thinking, 5 tokens); switch thinking off']);
     const both = await asks([{ content: 'Seven.' }, call]);
     assert.deepEqual([both.shown, both.events.at(-1).kind], ['Seven.', 'done']);
   },
@@ -205,9 +218,9 @@ const cases = {
       return r.events.at(-1).message;
     };
     assert.equal(await ends('stop', [{ content: '<think>hm' }, { content: '</think>\n' }]), 'the model gave no answer (finish_reason stop): '
-      + 'it only thought (17 characters of thinking, 5 tokens); switch thinking off at the endpoint');
+      + 'it only thought (17 characters of thinking, 5 tokens); switch thinking off');
     assert.equal(await ends('length', [{ reasoning_content: 'hm' }]), 'the model gave no answer (finish_reason length): '
-      + 'it spent its budget thinking (2 characters of thinking, 5 tokens); set a larger max_new_tokens or switch thinking off at the endpoint');
+      + 'it spent its budget thinking (2 characters of thinking, 5 tokens); set a larger max_new_tokens or switch thinking off');
     assert.equal(await ends('stop', []), 'the model gave no answer (finish_reason stop)');
   },
   async failed() {

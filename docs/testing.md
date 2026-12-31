@@ -7,6 +7,7 @@ Linux lanes run them (`bash scripts/linux/ci-container-steps.sh test`):
 
 ```bash
 scripts/linux/fetch-models.sh
+scripts/linux/fetch-models.sh --frames
 scripts/linux/fetch-models.sh --llm
 KATAGLYPHIS_REQUIRE_GPU=1 KATAGLYPHIS_REQUIRE_MODEL=1 KATAGLYPHIS_REQUIRE_GST=1 \
   KATAGLYPHIS_REQUIRE_GTK=1 KATAGLYPHIS_REQUIRE_GENAI=1 xvfb-run -a cargo test --workspace --locked
@@ -31,7 +32,7 @@ The Linux test and coverage steps require GTK under Xvfb. The GTK lifecycle test
 message and checks that the retained bus watch stops the pipeline, then verifies
 session shutdown. `gui-gtk --help` is covered by the CLI integration suite.
 A missing display fails coverage rather than silently leaving the GTK lifecycle out of the
-measurement; the floors: [§ Coverage and mutation testing](#coverage-and-mutation-testing). The lane uploads `cobertura.xml`, the `rustdoc-log` step's
+measurement; the floors: [§ Coverage and mutation testing](#coverage-and-mutation-testing). The coverage job uploads `cobertura.xml`. The build job uploads the `rustdoc-log` step's
 `logs/code-quality/rustdoc.txt`, written without colours so its `warning:` lines count, and the
 `test` step's `logs/test-results/cargo-test.xml` as `lane-reports-<suffix>`, which quality-report reads.
 The hub's `cargo_test.sh` (its `cargo-test-junit.py`) writes that JUnit from the step's log, also after a failed run:
@@ -42,7 +43,7 @@ Before it fetches anything, the `test` step runs `scripts/linux/check-genai-sign
 types GenAI's C functions by hand, so the declarations of every symbol it binds are taken from the image's
 `ort_genai_c.h` and compared with `crates/text/genai-signatures.txt`; a GenAI bump that changes one fails the step and
 prints the changed lines. After checking `genai.rs` against the header, `--write` in the image renews the snapshot.
-At its end the step builds `crates/inference/tests/package_device.rs` with `KATAGLYPHIS_PACKAGE_ORT_DEVICE=cuda`. A
+At its end a full run builds `crates/inference/tests/package_device.rs` with `KATAGLYPHIS_PACKAGE_ORT_DEVICE=cuda`. A
 package's device is a build value, so no other test sees it.
 
 The CLI suite's `gui_finishes_its_first_frame` starts `kataglyphis_cli gui` under the same display with no
@@ -66,7 +67,8 @@ pinned `third_party/ModelANT/contracts/inference-v1.json`, a submodule: each ten
 offset included, go through `preprocess_frame_into` as the camera hands them over; the four full-size frames match
 their SHA-256 bit for bit, and so do their RGB frames read as BGR with red and blue swapped; the decode cases go in
 as raw rows with the contract's class count and come out as detections in row order, under the five rules for
-end-to-end rows. The C++ and Python implementations use those same cases. `crates/vision_core/tests/preprocess_proptest.rs` is
+end-to-end rows. The raw-head cases go through `decode` and come out by score.
+AccelerANTgine runs this crate too. The Python implementation uses the same cases. `crates/vision_core/tests/preprocess_proptest.rs` is
 AccelerANTgine's [`preprocess_fuzz.cpp`](https://github.com/Kataglyphis/AccelerANTgine/blob/develop/Test/fuzz/preprocess_fuzz.cpp) as a proptest: 2048 frames of any claimed geometry, none read
 outside its buffer, and what the entry point accepts equals the slow nearest-floor sampler bit for bit. The text
 contract is compiled in from the same pin ([text.md](text.md#tests)).
@@ -88,10 +90,19 @@ ORT's reason and falls back to tract; `model_errors.rs` checks each backend's er
 a model neither loads names both reasons.
 
 `stopped_run.rs` ends runs in flight with `RunStopper`. The next run on the same detector must work.
-Its model is written out by hand in `crates/inference/tests/common/endless.rs`.
+Its model is written out by hand in `crates/inference/tests/common/endless.rs`. The helpers are in
+`crates/ort/tests/common/onnx.rs`, for the session tests of `crates/ort` and `crates/accel_bridge` too.
 It loops for centuries on a bright frame and answers a dark one at once.
 So no test has to catch a real run in the middle.
 ObservANT and the webcam engine use the same model to test a device change and a stop.
+
+One session test needs a graphics card. No CI runner has one, so `a_graphics_card_computes_the_model_for_every_thread`
+is ignored by default. It uses DirectML on Windows and MIGraphX on Linux. Eight threads share the session, and the
+profile must name the provider. `ORT_DYLIB_PATH` names a chain ONNX Runtime with that provider, such as a GPU package's:
+
+```bash
+cargo test -p kataglyphis_ort --test model_session a_graphics_card -- --ignored
+```
 
 **After the tests, the test step compares the backends on ModelANT's photo.**
 `scripts/linux/check-backend-parity.sh LAUNCHER FIXTURE` runs `kataglyphis_cli onnx-detect`
@@ -143,9 +154,9 @@ runs them. It then runs `scripts/linux/pre-push-checks.sh`, the script suites of
 [The hub's rules](https://github.com/Kataglyphis/ANTfrastructure/blob/develop/docs/test-tiers.md#a-consumers-script-suites)
 say what a suite is. On Git Bash they run in the CI image.
 
-**Function size is a hard gate in every crate.** `crates/observant`, `crates/inference`,
+**Function size is a hard gate in every crate.** `crates/observant`, `crates/ort`, `crates/inference`,
 `crates/media`, the root crate `src`, `crates/text`, `crates/core`, `crates/esp32`, `crates/esp32-protocol`,
-`crates/cli`, `crates/telemetry`, `crates/gui`, `crates/burn_demos`, `crates/cxx_bridge`, `crates/bridge_support`, `crates/accel_bridge`, `crates/py_bridge`, `crates/assets`, `crates/render_core`, `crates/vision_core`, `crates/vision_core_web` and `crates/webgpu_renderer` set `#![warn(clippy::too_many_lines)]`, and `clippy.toml`
+`crates/cli`, `crates/telemetry`, `crates/gui`, `crates/burn_demos`, `crates/cxx_bridge`, `crates/bridge_support`, `crates/accel_bridge`, `crates/py_bridge`, `crates/assets`, `crates/render_core`, `crates/vision_core`, `crates/vision_core_web`, `crates/knowledge`, `crates/knowledge_cli` and `crates/webgpu_renderer` set `#![warn(clippy::too_many_lines)]`, and `clippy.toml`
 holds the limit, 80 lines in clippy's count (code lines only), so `-D warnings` fails a new long
 function there. Those over it carry `#[expect(clippy::too_many_lines)]` where clippy's count passes 80. An
 `#[expect]` does not stop a function from growing, so `scripts/linux/check-rust-function-sizes.sh`,
@@ -344,8 +355,9 @@ wasm32 (release, `wasm-bindgen --target web` pinned to `Cargo.lock`) and runs
 `scripts/linux/vision-core-web-contract.mjs` on the module in node. The script:
 
 1. Replays ModelANT's `inference-v1.json` through the module's exports: the tensor cases within 1e-6, the
-   full-size frames by their samples and SHA-256 (the RGB ones also as BGR), the decode cases within the
-   contract's tolerances.
+   full-size frames by their samples and SHA-256 (the RGB ones also as BGR). The decode cases run through `decodeRows`,
+   the raw-head cases through `decodeLayout`, both within the contract's tolerances. A page draws what `decode` gives, so
+   that must drop the second box on one of two cats. `decodeLayout` must too.
 2. Provokes a refusal of each kind and checks that each throws an `Error` named by its kind.
 3. Compares every result with the native report of `crates/vision_core_web/examples/contract_report.rs`, which
    runs the same cases through the same exports on the host. Tensors, mappings and detections compare by their
@@ -391,8 +403,8 @@ Then the step runs the browser's turn and agent loop ([text.md](text.md#the-brow
 
 1. `cargo test --lib` on wasm32 runs llguidance's mask suite in node: a one-value enum, compact JSON, a refused `$ref`.
 2. `scripts/linux/text-web-agent.mjs` drives the wasm module over the hub's loop and a fake decoder of the tiny model:
-   the schema case, the tool cases, the refusals and a stop string, then the agent with a read tool, an approved and a
-   denied act, a cancel, a host past its timeout, plain words and a failed turn.
+   the schema case, the tool cases, the refusals, a stop string and a template that opens the thinking, then the agent
+   with a read tool, an approved and a denied act, a cancel, a host past its timeout, plain words and a failed turn.
 3. `scripts/linux/text-web-chrome.sh` stages the image's ORT Web and replays the tiny model's fixture and tool cases
    in Chrome, through the hub's `ort-web-loader-check.js --chat scripts/linux/text-web-chat.mjs`. Every case must
    answer as the fixture says (`ort-web-fixture-verdict.js`).
@@ -484,12 +496,30 @@ the snapshot JPEG, the motion thumbnail, the grid's `load_flat`, QEM, the tile g
 `kataglyphis_observant` only wires its modules into the service.
 
 The detector meets its real model in every lane. `crates/inference/tests/real_model.rs` runs DEIM-D-FINE-N
-on `crates/inference/tests/fixtures/two_cats.jpg` and checks that both cats are found, where they are, and taken for no dog or
-person. Without the model it skips. The `test` and `coverage` steps of `scripts/linux/ci-container-steps.sh`
+on `crates/inference/tests/fixtures/two_cats.jpg` and checks that both cats are found once each, where they are, and taken for no
+dog or person. Without the model it skips. The `test` and `coverage` steps of `scripts/linux/ci-container-steps.sh`
 fetch it first (`scripts/linux/fetch-models.sh`) and set `KATAGLYPHIS_REQUIRE_MODEL=1`, so there a missing
 model fails. On Windows `Invoke-DebugTests.ps1`, `Test-RustAll.ps1` and the *Unit Tests* of
 `Build-Windows.ps1` fetch it (`Get-Models.ps1`) and require it, and `Stage-CrossTests.ps1` stages it for the
 arm64 device.
+
+`crates/inference/tests/detection_frames.rs` measures how good the detector is, on 50 photos from Wikimedia
+Commons (CC0, public domain or CC BY). 29 show 47 cats: in the dark, against the light, far away, half hidden,
+in groups. 21 show none: dogs, foxes, hedgehogs, other garden animals, empty gardens and rooms. A cat is found when a cat box
+of score 0.25 or more overlaps its label by half (IoU 0.5). Every other cat box is false, a second one on the same cat
+too. DEIM-D-FINE-N finds 30 cats with 12 false boxes on ORT and on tract, so the budget is 29 found or more and 13
+false or fewer. It misses the eight small cats of one photo, and takes foxes, a squirrel and a raccoon for
+cats. For a cat behind a pillar the label spans the pillar, as in COCO, and the model boxes only the visible part.
+
+DEIM-D-FINE-M has a budget of its own at score 0.5: 34 found or more, 6 false or fewer (measured: 35 and 5). Its two tests run
+only after `fetch-models.sh --detector-m`, never in CI ([running.md](running.md#the-larger-detector)).
+
+`manifest.json` in the set holds each photo's source, author, licence, SHA-256 and boxes. `crates/inference/tests/frames/frames.lock`
+pins AssetANT's archive `detection-frames-v1`, and `fetch-models.sh --frames` (Windows: `Get-Models.ps1 -Frames`) unpacks it
+beside the lock. The photos stay outside `resources/`, which the Windows bundle, MSIX and MSI copy whole. Without them the
+test skips, or fails under `KATAGLYPHIS_REQUIRE_MODEL=1`. The riscv64 lane always skips it: it does not fetch the photos.
+`cargo test -p kataglyphis_inference --test detection_frames -- --nocapture` prints one line per photo. A better model
+tightens the budget in the same change.
 
 Coverage floors and mutation testing:
 [§ Coverage and mutation testing](#coverage-and-mutation-testing); the riscv64
@@ -519,7 +549,7 @@ The lane's build and run sequence is in [ci.md](ci.md#lanes).
 
 ## Coverage and mutation testing
 
-- **Coverage measures the workspace.** The `coverage` step runs the hub's `cargo_coverage.sh` with `--workspace` (without it tarpaulin measures only the root package), `KATAGLYPHIS_REQUIRE_GPU=1` like the `test` step, and tarpaulin `--timeout 300` (its 60 s default is too short on the Pi for an instrumented ObservANT). It fails below 70 % of the workspace's lines (`--fail-under`), with the vendored crates under `third_party/` and flutter_rust_bridge's `src/frb_generated.rs` left out (`--exclude-files`). `scripts/linux/check-crate-coverage.py` then holds each crate and `src/` to its own floor in `COVERAGE_FLOORS`, read from `cobertura.xml`: a crate with no floor fails the step, and `--max-slack 3` prints a `warning: floor slack` line, without failing, for a crate more than 3 points above its floor; raise that floor. Raise the floors as tests are added. Measured figures: [CHANGELOG.md](../CHANGELOG.md).
+- **Coverage measures the workspace.** The `coverage` step runs the hub's `cargo_coverage.sh` with `--workspace` (without it tarpaulin measures only the root package), `KATAGLYPHIS_REQUIRE_GPU=1` like the `test` step, and tarpaulin `--timeout 900` (its 60 s default is too short on the Pi for an instrumented ObservANT). It fails below 70 % of the workspace's lines (`--fail-under`), with the vendored crates under `third_party/` and flutter_rust_bridge's `src/frb_generated.rs` left out (`--exclude-files`). `scripts/linux/check-crate-coverage.py` then holds each crate and `src/` to its own floor in `COVERAGE_FLOORS`, read from `cobertura.xml`: a crate with no floor fails the step, and `--max-slack 3` prints a `warning: floor slack` line, without failing, for a crate more than 3 points above its floor; raise that floor. Raise the floors as tests are added. Measured figures: [CHANGELOG.md](../CHANGELOG.md).
 - **Every module counts.** Tarpaulin leaves out every module behind `#[cfg(feature = …)]`; with no features, every crate is in the report with a floor of its own.
 - **A test binary must not see the distro's `libstdc++` first.** Tarpaulin puts every `rustc-link-search` path a build script prints on `LD_LIBRARY_PATH`; font-kit's fontconfig and freetype printed `/usr/lib/x86_64-linux-gnu`, its `libstdc++` (GCC 15) won over GCC 16.2's, and the chain ORT failed to `dlopen` there alone, which `real_model.rs`'s backend check caught. The burn demos' plots use plotters' `ab_glyph` instead; a new system library linked through pkg-config brings the same trap back.
 - **Mutation testing measures whether the tests notice a change.** `cargo mutants -p kataglyphis_observant --file crates/observant/src/web.rs --file crates/observant/src/static_files.rs --jobs 1 -- --lib` (cargo-mutants 27.1.0, installed with `cargo install --locked cargo-mutants`) plants small bugs in ObservANT's code, one at a time; that command covers its network-facing code. Run it after changing the files below. Caught, of the mutants that compile:
