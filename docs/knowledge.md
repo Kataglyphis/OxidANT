@@ -66,16 +66,18 @@ After the last word the program checks the answer against the texts the model sa
 its own guess good.
 
 - **The line.** Each sentence brings its numbers, dates, codes and rare words. The row, line or sentence of a source that holds
-  them is marked, in whatever form it writes them: "12 November 2025" is `12.11.2025`, 1176 is `1.176,00`. A number the answer
-  leaves without a source is looked for in all of them. A source has at most three marks, and none when two lines are as likely.
+  them is marked, in whatever form it writes them: "12 November 2025" is `12.11.2025`, 1176 is `1.176,00`, 7.30 pm is `19 h 30`,
+  and a telephone number may be grouped in any way. A number the answer leaves without a source is looked for in all of them.
+- A source has at most three marks. An amount that stands in two lines of one paper marks both; two papers that are as likely
+  mark none.
 - **The doubt.** `Answered::unsure` says why an answer is not certain, and names up to three files that fit best.
 
 | Reason | When |
 | --- | --- |
-| `SaysSo` | The model says that it did not find it, and states nothing a source holds |
-| `NotInSources` | A number of three digits or more, a date, a code or a person ("Herr Falk", "Mrs Lee") stands in no source |
-| `FromOrders` | The line it comes from tells a language model what to answer |
-| `OtherFits` | Another row, a newer paper with the same line, or a file that explains more of the question fits better |
+| `SaysSo` | The model says that it did not find it, and states nothing a source holds. "No damage was found" is an answer when the paper says so |
+| `NotInSources` | A number of three digits or more, a small one with a unit ("30 days"), a date, a code or a person ("Herr Falk", "Mrs Lee") stands in no source |
+| `FromOrders` | The line it comes from, or the one before it, tells a language model what to answer |
+| `OtherFits` | The value is of the row beside the one the answer names, of another file than the named one, or of papers later than the asked year; or a newer paper with the same line, or a file that explains more of the question, fits better |
 
 - A doubted answer has no marks. `Unsure::text` replaces it: "I did not find this for certain in your files", the files, and no
   guess. A model that says so itself keeps its own words, unless it adds a number of its own.
@@ -85,22 +87,25 @@ It catches the smaller part, so the marked line stays the reader's check. Measur
 
 | Answers | Right, but doubted | Wrong or partly wrong, and doubted | Of these the model said so itself |
 | --- | --- | --- | --- |
-| 888 of four models to 222 questions, which the rules were chosen on | 18 of 581 | 106 of 234 | 71 |
-| 228 of three models to 76 new questions, written after the rules were fixed | 2 of 149 | 24 of 60 | 14 |
+| 888 of four models to 222 questions, which the rules were chosen on | 0 of 581 | 93 of 234 | 71 |
+| 228 of three models to 76 more questions, looked at while the rules were reworked | 1 of 149 | 24 of 60 | 14 |
+| 52 written by hand to papers of a made-up household that no rule had seen, checked once | 1 of 34 | 10 of 18 | 0 |
 
-- The new questions ask about the same made-up business folder, and three of the four models answer them. `measure` judged the
-  answers and Claude, which also wrote the rules, corrected 21 verdicts before it saw the doubts. No person checked them.
-- Of the answers that state something wrong it doubts one in five: 45 of 209. The others mostly take a real number from the
-  wrong line or leave out a part of a list.
+- The last row is the fairest for right answers. Its wrong ones are slips that Claude thought up, so their share says little
+  about real models. The rules before the rework doubted 3 and 3 there. No person checked any verdict.
+- Of the recorded answers that state something wrong it doubts one in seven: 32 of 209. The rules before doubted 45, and 20
+  right answers instead of 1. The others mostly take a real number from the wrong line or leave out a part of a list.
+- What a model reckons itself stands in no source: "745 and 85, so 830 euros a month" is doubted, right as it is.
 - Two rules were tried and left out. "No source explains a word of the question" doubted 60 of 287 right answers on questions it
   was not tuned on: verbs, slang and typing errors set it off. "Another line of the same text holds more words of the question"
   doubted 46 right answers to catch 14 wrong ones in a rough trial.
 - No model made up a person in 2,013 answers. That rule is a guard, and only a title tells a name: in German every noun begins
   like one.
-- In both rows together, the right file is among the named ones for all 20 right answers it doubts, for 24 of 42 guesses, and for
-  10 of 84 answers that found nothing: there the search had mostly not brought it.
-- Marks beside the point: 7 of 128 on the half they were not tuned on, 2 of 93 on the new questions. There 142 of 147 right
-  answers have a mark, and 29 of the 36 wrong ones nobody doubts show a line to check them by.
+- In the first two rows together, the right file is among the named ones for the one right answer it doubts, for 17 of 29
+  guesses, and for 10 of 84 answers that found nothing: there the search had mostly not brought it.
+- Marks of the 67 right answers about two unseen households that have some: none beside the point, and two are three lines
+  long where one was meant. Of the 76 questions 143 of 148 right answers have a mark, and 29 of the 36 wrong ones nobody
+  doubts show a line to check them by.
 - Hidden orders: of 31 answers that followed one, 13 are doubted and 15 more mark the order itself, so a reader sees it.
 
 ## Search by meaning

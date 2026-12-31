@@ -280,7 +280,7 @@ impl Found {
             "" => voice.pick([
                 "Das habe ich in deinen Dateien nicht sicher gefunden.",
                 "I did not find this for certain in your files.",
-                "Je ne l'ai pas trouvé avec certitude dans tes fichiers.",
+                "Je ne l'ai pas trouvé avec certitude dans vos fichiers.",
             ]),
             own => own,
         };
@@ -292,11 +292,11 @@ impl Found {
         let mut text = head.to_string();
         if !names.is_empty() {
             let fit = voice.pick([
-                "Am besten passen",
-                "These fit best",
-                "Ces fichiers correspondent le mieux",
+                "Am besten passen:",
+                "These fit best:",
+                "Ces fichiers correspondent le mieux :",
             ]);
-            let _ = write!(text, "\n{fit}: {}.", names.join(", "));
+            let _ = write!(text, "\n{fit} {}.", names.join(", "));
         }
         match self.unread_note(voice) {
             Some(note) => format!("{text}\n{note}"),

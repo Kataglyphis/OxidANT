@@ -3,7 +3,9 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
-use crate::carry::{carriers, holds, is_same, is_telling, Carrier, News, Source, Spot, Statement};
+use crate::carry::{
+    carriers, holds, is_same, is_telling, says, Carrier, News, Source, Spot, Statement, Words,
+};
 use crate::facts::{facts, Fact};
 use crate::query::{cut, EXCERPT_CHARS};
 use crate::words::{tokens, word_term, Term};
@@ -47,25 +49,30 @@ pub(crate) fn lines_of(statement: &Statement, question: &str, sources: &[Source]
     while !news.values.is_empty() && found.len() < OF_A_STATEMENT {
         let mut carriers = carriers(sources, &news, &statement.cited);
         carriers.retain(|one| one.values() > 0);
-        let Some(spot) = surest(&carriers, &found, &news, sources) else {
+        let spots = surest(&carriers, &found, &news, sources);
+        if spots.is_empty() {
             break;
-        };
-        if named(&spot, &news) {
-            only_named.push(spot);
         }
+        let spots: Vec<Spot> = spots.into_iter().map(|one| one.spot).collect();
+        only_named.extend(spots.iter().filter(|spot| named(spot, &news)));
+        let line = |spot: &Spot| &sources[spot.source].lines[spot.line];
         news.values
-            .retain(|fact| !sources[spot.source].lines[spot.line].states(fact));
-        found.push(spot);
+            .retain(|fact| !spots.iter().any(|spot| line(spot).states(fact)));
+        found.extend(spots);
     }
     let said = facts(&format!("{question} {}", statement.text));
     news.values.clear();
     let by_words = carriers(sources, &news, &statement.cited);
-    let line = surest(&by_words, &found, &news, sources).filter(|spot| {
-        let line = &sources[spot.source].lines[spot.line];
-        // Beside a value only a line that says most of the rest, and nothing of another day or amount.
-        let is_said = |fact: &Fact| !is_telling(fact) || said.iter().any(|own| is_same(own, fact));
-        found.is_empty() || says_most(&by_words[0], &news) && line.facts.iter().all(is_said)
-    });
+    let line = surest(&by_words, &found, &news, sources)
+        .into_iter()
+        .filter(|one| {
+            let line = &sources[one.spot.source].lines[one.spot.line];
+            // Beside a value only a line that says most of the rest, and nothing of another day or amount.
+            let is_said =
+                |fact: &Fact| !is_telling(fact) || said.iter().any(|own| is_same(own, fact));
+            found.is_empty() || says_most(one, &news) && line.facts.iter().all(is_said)
+        });
+    let line: Vec<Spot> = line.map(|one| one.spot).collect();
     found.extend(line);
     if only_named.len() < found.len() {
         found.retain(|spot| !only_named.contains(spot));
@@ -73,20 +80,34 @@ pub(crate) fn lines_of(statement: &Statement, question: &str, sources: &[Source]
     found
 }
 
-/// The best of `carriers` that is not `found` yet, unless another one is as good or too little speaks for it.
-fn surest(carriers: &[Carrier], found: &[Spot], news: &News, sources: &[Source]) -> Option<Spot> {
+/// The best of `carriers` that is not `found` yet; none when another one is as good or too little speaks for it.
+fn surest<'a>(
+    carriers: &'a [Carrier],
+    found: &[Spot],
+    news: &News,
+    sources: &[Source],
+) -> Vec<&'a Carrier> {
     let mut fresh = carriers.iter().filter(|one| !found.contains(&one.spot));
-    let first = fresh.next()?;
-    let rest: Vec<&Carrier> = fresh.filter(|other| first.competes(other)).collect();
-    let is_tie = |other: &&Carrier| {
-        // Twice the same amount in one paper: each of the two lines shows it.
-        let is_shown = first.telling > 0 && first.spot.source == other.spot.source;
-        first.score() - other.score() < CLOSE
-            && !is_shown
-            && !says_the_same(sources, first.spot, other.spot)
+    let Some(first) = fresh.next() else {
+        return Vec::new();
     };
-    let is_sure = !rest.iter().any(is_tie) && is_sure(first, rest.is_empty(), sources, news);
-    is_sure.then_some(first.spot)
+    let rest: Vec<&Carrier> = fresh.filter(|other| first.competes(other)).collect();
+    if !is_sure(first, rest.is_empty(), sources, news) {
+        return Vec::new();
+    }
+    let is_tie = |other: &&Carrier| {
+        first.score() - other.score() < CLOSE && !says_the_same(sources, first.spot, other.spot)
+    };
+    let ties = rest.into_iter().filter(is_tie);
+    let all: Vec<&Carrier> = std::iter::once(first).chain(ties).collect();
+    // The same amount in two lines of one paper: no rule knows which one is meant, so a person gets to see both.
+    let is_one_paper = |other: &&Carrier| other.spot.source == first.spot.source;
+    let is_shown = first.telling > 0 && all.len() <= LINES && all.iter().all(is_one_paper);
+    if all.len() == 1 || is_shown {
+        all
+    } else {
+        Vec::new()
+    }
 }
 
 fn says_the_same(sources: &[Source], one: Spot, other: Spot) -> bool {
@@ -132,8 +153,12 @@ pub(crate) fn lines_with(words: &[String], sources: &[Source]) -> Vec<Spot> {
         return Vec::new();
     }
     let first = |(at, source): (usize, &Source)| {
-        let mut lines = source.lines.iter();
-        let line = lines.position(|line| terms.iter().all(|term| holds(&line.words, term)))?;
+        let position = |has: &dyn Fn(&Words, &Term) -> bool| {
+            let mut lines = source.lines.iter();
+            lines.position(|line| terms.iter().all(|term| has(&line.words, term)))
+        };
+        // The line with "Garten" itself, and only without one that with "Kindergarten".
+        let line = position(&says).or_else(|| position(&holds))?;
         Some(Spot { source: at, line })
     };
     sources.iter().enumerate().filter_map(first).collect()

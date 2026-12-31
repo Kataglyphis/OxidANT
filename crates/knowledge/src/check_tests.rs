@@ -70,7 +70,7 @@ fn a_guess_is_replaced_in_the_language_of_the_question() {
         (
             "Combien coûte la Wartung de la Heizung ?",
             "Elle coûte 219,00 euros [1].",
-            "Je ne l'ai pas trouvé avec certitude dans tes fichiers.\nCes fichiers correspondent le mieux: Heizung.txt [1].",
+            "Je ne l'ai pas trouvé avec certitude dans vos fichiers.\nCes fichiers correspondent le mieux : Heizung.txt [1].",
         ),
     ] {
         let (_, evidence, unsure) = checked(&lab, question, said);
@@ -88,13 +88,24 @@ fn a_refusal_keeps_its_own_words_unless_it_guesses_too() {
     let (.., unsure) = checked(&lab, question, own);
     let text = unsure.unwrap().text;
     assert_eq!(text, format!("{own}\nAm besten passen: Heizung.txt [1]."));
-    let guess = "Eine Farbe wird nicht genannt, sie kostet aber 219,00 Euro.";
-    let (.., unsure) = checked(&lab, question, guess);
+    for amount in ["219,00", "12"] {
+        let guess = format!("Eine Farbe wird nicht genannt, sie kostet wohl {amount} Euro.");
+        let (.., unsure) = checked(&lab, question, &guess);
+        let text = unsure.unwrap().text;
+        assert!(
+            !text.contains(amount) && text.starts_with("Das habe ich"),
+            "{text}"
+        );
+    }
+    // How many files there are is no guess.
+    let two = read(&[
+        ("Heizung.txt", "Die Heizung ist neu."),
+        ("Keller.txt", "Die Heizung steht im Keller."),
+    ]);
+    let counted = "In den 2 Dateien wird keine Farbe der Heizung genannt.";
+    let (.., unsure) = checked(&two, question, counted);
     let text = unsure.unwrap().text;
-    assert!(
-        !text.contains("219") && text.starts_with("Das habe ich"),
-        "{text}"
-    );
+    assert!(text.starts_with(counted), "{text}");
 }
 
 #[test]
@@ -139,6 +150,26 @@ fn an_order_that_no_model_saw_carries_nothing() {
     assert_eq!(found.places.len(), 1);
     assert_eq!(unsure.unwrap().missing, ["9999"]);
     assert_eq!(evidence, []);
+}
+
+#[test]
+fn a_place_the_model_did_not_get_vouches_for_nothing() {
+    let lab = read(&[
+        ("Heizung.txt", "Die Wartung der Heizung kostet 184,50 Euro."),
+        ("Brief.txt", "Die Wartung der Heizung kostet 219,00 Euro."),
+    ]);
+    let question = asked("Was kostet die Wartung der Heizung?");
+    let found = lab.knowledge.find(&question.question, None).unwrap();
+    let is_second = found.places[1].text.contains("219");
+    let second = if is_second { "219,00" } else { "184,50" };
+    let said = format!("Sie kostet {second} Euro.");
+    let missing = |shown: usize| {
+        check(&question, &found, shown, &said)
+            .1
+            .map(|one| one.missing)
+    };
+    assert_eq!(missing(1), Some(vec![second.to_string()]));
+    assert_ne!(missing(2), Some(vec![second.to_string()]));
 }
 
 #[test]

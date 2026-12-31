@@ -17,11 +17,15 @@ mod carry;
 mod check;
 #[cfg(test)]
 mod check_tests;
+mod clock;
 mod cues;
 mod days;
+mod denies;
+mod digits;
 mod doubt;
 #[cfg(test)]
 mod doubt_tests;
+mod elsewhere;
 mod error;
 mod evidence;
 #[cfg(test)]
@@ -62,6 +66,7 @@ mod ranking_tests;
 mod read;
 #[cfg(test)]
 mod read_tests;
+mod rows;
 #[cfg(test)]
 mod scale_tests;
 mod settle;
@@ -74,11 +79,13 @@ mod steps;
 #[cfg(test)]
 mod steps_tests;
 mod store;
+mod stretch;
 mod tell;
 #[cfg(test)]
 mod tests;
 mod turns;
 mod understand;
+mod units;
 #[cfg(test)]
 mod waiting_tests;
 mod walk;

@@ -43,9 +43,15 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `Answered::evidence`, and `KnowledgeEvent.evidence` for the app: the lines of each source an answer comes from, by rules and
   without a model ([how](https://github.com/Kataglyphis/OxidANT/blob/develop/docs/knowledge.md#the-line-behind-an-answer-and-the-doubt)).
 - `Answered::unsure` and `KnowledgeEvent.unsure`: that an answer is not certain, why, and the files that fit best, with a text
-  that replaces the guess. A number, a date or a person ("Herr Falk") that no source names is one reason. On 76 new questions
-  2 of 149 right answers are doubted and 24 of 60 wrong or partly wrong ones; in 14 of these the model itself had said that it
+  that replaces the guess. A number, a date or a person ("Herr Falk") that no source names is one reason. On 76 questions
+  1 of 149 right answers is doubted and 24 of 60 wrong or partly wrong ones; in 14 of these the model itself had said that it
   found nothing.
+- The value of the row beside the named one is doubted ("Die Teilkasko kostet 312,40 EUR" from the row "Haftpflicht"), and so
+  are a value from another file than the named one, a paper of later years than the asked one, a small number with a unit that
+  stands nowhere, and "Yes, 900 euros" when only the question says so.
+- Times keep their half of the day, and "14 h 07", "19 Uhr 30", "3., 10. und 17. Mai", "August 21-24, 2026" and telephone
+  numbers in any grouping are read. Before, a line with 7 o'clock could be marked for 19:00.
+- A right "no", a name beside "no number is given", and a thank-you in a letter no longer count as a doubt.
 - `knowledge ask` prints those lines under the answer, or `NOT CERTAIN` with the reason. `knowledge measure --answers` counts how
   many right and how many wrong answers are in doubt.
 - The older fields keep their meaning, and an app that reads only those shows what it showed before.

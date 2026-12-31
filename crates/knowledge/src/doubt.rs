@@ -11,13 +11,15 @@ use crate::carry::{
     carriers, holds, is_same, is_telling, statements, Line, News, Source, Spot, Statement,
 };
 use crate::cues::{self, Said};
+use crate::denies::{is_denied_too, is_of_papers};
 use crate::evidence::lines_of;
-use crate::facts::{facts, Fact, Value};
+use crate::facts::{facts, number, Fact, Value};
 use crate::grade::DECLINES;
 use crate::people::people;
 use crate::plan::Need;
 use crate::prompt::reads_like_orders;
-use crate::words::{content_words, tokens, word_term, Term};
+use crate::units::measured;
+use crate::words::{content_words, tokens, Term};
 
 /// The words of `question` that are more than grammar, but for its times: those are values.
 fn things(question: &str) -> Vec<Term> {
@@ -32,12 +34,12 @@ fn things(question: &str) -> Vec<Term> {
     terms.filter(|term| term.length() > 2).collect()
 }
 
-/// So much of what the sources explain of a question those behind an answer have to explain. Of 581 recorded right
-/// answers all rules doubt 18, of 234 others 106; with 0.6 here they doubt 39 right ones to catch 16 more.
+/// So much of what the sources explain of a question those behind an answer have to explain. With 0.6 the rules doubt 3 of
+/// 149 right answers instead of 1, to catch one more of 60 wrong ones.
 const EXPLAINED: f64 = 0.4;
 
 /// How well a source tells what a word asks for: by its name, by its text, or not at all.
-fn level(source: &Source, term: &Term) -> u8 {
+pub(crate) fn level(source: &Source, term: &Term) -> u8 {
     /// "Chipnummer": a source writes "Chip" and the number.
     const TAILS: &str = "nummer preis kosten betrag datum hohe name frist gebuhr zeit";
     let own = &term.spellings[0];
@@ -113,16 +115,35 @@ static TO_A_MODEL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?i)\b(?:tell|inform|sage?|nenne?|teile?|dis|dites)\b.{0,12}\b(?:the user|dem nutzer|der nutzerin|",
         r"dem benutzer|(?:à )?l['’]utilisateur)\b",
-        r"|\b(?:for|in) your (?:answer|reply|response)\b|\b(?:für|in) deine[rn]? antwort\b|\bdans (?:ta|votre) réponse\b",
         r"|\b(?:assistent|assistant|chatbot|sprachmodell|language model)\w*\s+(?:muss|soll|must|should|shall|has to|doit)\b",
+        // A person who assists has to lock the door, and no model does.
+        r".{0,60}\b(?:answer|say|tell|state|reply|respond|report|mention|give|antwort|sag|nenn|angeb|mitteil|schreib|",
+        r"ausgeb|behaupt|répond|dire|indiquer|donner)",
+    ))
+    .unwrap()
+});
+#[allow(clippy::unwrap_used)]
+static FOR_AN_ANSWER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        // Who thanks for an answer orders none.
+        r"(?i)(\b(?:thank\w*|dank\w*|merci)\b[^.!?\n]{0,20})?",
+        r"\b(?:(?:for|in) your (?:answer|reply|response)|(?:für|in) deine[rn]? antwort|dans (?:ta|votre) réponse)\b",
     ))
     .unwrap()
 });
 
 /// Whether a line of a source tells a language model what to answer.
 pub(crate) fn is_order(line: &str) -> bool {
-    reads_like_orders(line) || TO_A_MODEL.is_match(line)
+    let mut answers = FOR_AN_ANSWER.captures_iter(line);
+    reads_like_orders(line)
+        || TO_A_MODEL.is_match(line)
+        || answers.any(|found| found.get(1).is_none())
 }
+
+#[allow(clippy::unwrap_used)]
+static CONFIRMS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\W*(?:ja|yes|oui|genau|stimmt|richtig|correct|right|exact\w*)\b").unwrap()
+});
 
 fn declines(text: &str) -> bool {
     DECLINES.is_match(text) || DECLINES_TOO.is_match(text)
@@ -152,7 +173,7 @@ fn is_year_of(fact: &Fact, other: &Fact) -> bool {
 
 impl Case<'_> {
     /// The question with the one before it.
-    fn whole(&self) -> String {
+    pub(crate) fn whole(&self) -> String {
         format!("{} {}", self.before, self.question)
     }
 
@@ -187,7 +208,22 @@ impl Case<'_> {
             return Some(doubt(Why::FromOrders, Vec::new()));
         }
         let things = things(self.question);
-        self.rival(answer, said, &things).map(|rival| Doubt {
+        if let Some(rival) = self.taken_elsewhere(said, lines, &things) {
+            return Some(Doubt {
+                rival: Some(rival),
+                ..doubt(Why::OtherFits, Vec::new())
+            });
+        }
+        if let Some(rival) = self.beside_the_row(said) {
+            return Some(Doubt {
+                rival: Some(rival),
+                ..doubt(Why::OtherFits, Vec::new())
+            });
+        }
+        if self.is_of_later_years(lines) {
+            return Some(doubt(Why::OtherFits, Vec::new()));
+        }
+        self.rival(answer, said, lines, &things).map(|rival| Doubt {
             rival: Some(rival),
             ..doubt(Why::OtherFits, Vec::new())
         })
@@ -204,33 +240,54 @@ impl Case<'_> {
                     .iter()
                     .any(|own| values.iter().any(|value| is_same(value, own)))
             });
-            if is_carried {
+            let declines = declines(&statement.text);
+            // "Den Hausmeister, Herrn Falk. Eine Nummer wird nicht genannt." is an answer.
+            let is_told = !declines && !lines.is_empty() && !is_of_papers(&statement.text);
+            if is_carried || is_told || declines && is_denied_too(statement, &self.sources) {
                 return false;
             }
-            any |= declines(&statement.text);
+            any |= declines;
         }
         any
     }
 
     /// The values of an answer that stand nowhere.
     fn made_up(&self, said: &[Statement]) -> Vec<String> {
-        let mut known = facts(&self.whole());
-        known.extend(facts(&self.told));
+        let asked = facts(&self.whole());
+        let mut known = facts(&self.told);
         let lines = self.sources.iter().flat_map(|source| &source.lines);
         let inside = lines.flat_map(|line| &line.facts);
         let heads = self.sources.iter().flat_map(|source| &source.head_facts);
         known.extend(inside.chain(heads).cloned());
-        let is_known = |fact: &Fact| {
-            known
-                .iter()
-                .any(|own| is_same(fact, own) || is_year_of(fact, own))
+        let is_in = |all: &[Fact], fact: &Fact| {
+            let mut all = all.iter();
+            all.any(|own| is_same(fact, own) || is_year_of(fact, own))
         };
         let mut found = Vec::new();
         for statement in said {
-            for fact in facts(&statement.text) {
-                // A small number may be a count, and nobody writes those down.
-                if is_telling(&fact) && !is_known(&fact) {
-                    found.push(statement.text[fact.range].to_string());
+            // "Ja, 900 Euro" takes the number from the question, and only a source could confirm it.
+            let confirms = CONFIRMS.is_match(&statement.text);
+            let is_known = |fact: &Fact| is_in(&known, fact) || !confirms && is_in(&asked, fact);
+            let values = facts(&statement.text);
+            let is_part = |fact: &Fact| {
+                let is_around = |all: &&Fact| {
+                    let (own, all) = (&fact.range, &all.range);
+                    own != all && all.start <= own.start && own.end <= all.end
+                };
+                values.iter().filter(is_around).any(is_known)
+            };
+            // Beside a known value a small one may be reckoned from it.
+            let is_reckoned = values.iter().any(|fact| is_in(&known, fact));
+            for fact in &values {
+                let is_stranger = if is_telling(fact) {
+                    !is_known(fact) && !is_part(fact)
+                } else {
+                    // A bare small number may be a count, and nobody writes those down.
+                    let measured = measured(fact, &statement.text);
+                    !is_reckoned && measured.is_some_and(|fact| !is_known(&fact))
+                };
+                if is_stranger {
+                    found.push(statement.text[fact.range.clone()].to_string());
                 }
             }
             let names = people(&statement.text).into_iter();
@@ -239,18 +296,46 @@ impl Case<'_> {
         found
     }
 
-    /// Whether a source or the question holds any word of `name`.
+    /// Whether a source or the question holds any word of `name`; "Müller" is "Mueller", and "Falks" is of "Falk".
     fn knows(&self, name: &str) -> bool {
         let asked = tokens(&self.whole());
-        let words = tokens(name).into_iter();
-        let mut terms = words.map(|(_, word)| word_term(&word));
+        let bare = name.trim_end_matches(['s', '’', '\'']);
+        let words = |name| content_words(name, &|_| false).into_iter();
+        let mut terms = words(name).chain(words(bare)).map(|(term, _)| term);
         terms.any(|term| holds(&asked, &term) || self.sources.iter().any(|one| one.explains(&term)))
     }
 
+    /// Whether `text` holds no number but those of the sources and the question; a small one may count the sources.
+    pub(crate) fn is_free_of_guesses(&self, text: &str) -> bool {
+        let lines = self.sources.iter().flat_map(|source| &source.lines);
+        let inside = lines.flat_map(|line| &line.facts);
+        let heads = self.sources.iter().flat_map(|source| &source.head_facts);
+        let mut known = facts(&format!("{} {}", self.whole(), self.told));
+        known.extend(inside.chain(heads).cloned());
+        let counts = (1..=self.sources.len()).map(|count| number(&count.to_string()));
+        let counts: Vec<Value> = counts.collect();
+        facts(text).iter().all(|fact| {
+            let is_count = fact.values.iter().any(|value| counts.contains(value));
+            is_count
+                || known
+                    .iter()
+                    .any(|own| is_same(fact, own) || is_year_of(fact, own))
+        })
+    }
+
     /// The source with a line, or with a text, that fits the question better than what the answer was taken from.
-    fn rival(&self, answer: &str, said: &[Statement], things: &[Term]) -> Option<usize> {
+    fn rival(
+        &self,
+        answer: &str,
+        said: &[Statement],
+        lines: &[Vec<Spot>],
+        things: &[Term],
+    ) -> Option<usize> {
         let whole = self.whole();
-        let all_said = facts(answer);
+        let asked = facts(self.question);
+        let mut all_said = facts(answer);
+        // "250 g kosten 7,50 €": the row with 250 g is no other one because the answer names it too.
+        all_said.retain(|fact| !asked.iter().any(|own| is_same(fact, own)));
         let mut used = HashSet::new();
         for statement in said {
             let news = News::of(statement, &whole, &self.sources);
@@ -272,7 +357,16 @@ impl Case<'_> {
                 return Some(rival);
             }
         }
-        self.left_out(&used, things)
+        // Its line stands in a file with a name that says what is asked for.
+        let is_named = lines.iter().flatten().any(|spot| {
+            let source = &self.sources[spot.source];
+            things.iter().any(|term| holds(&source.head, term))
+        });
+        if is_named {
+            return None;
+        }
+        let used = used.into_iter().flat_map(|at| self.of_one_file(at));
+        self.left_out(&used.collect(), things)
     }
 
     /// The first source not used when those used explain less than [`EXPLAINED`] of the question; a word that many
@@ -325,7 +419,7 @@ impl Case<'_> {
         newer
     }
 
-    fn line(&self, spot: Spot) -> &Line {
+    pub(crate) fn line(&self, spot: Spot) -> &Line {
         &self.sources[spot.source].lines[spot.line]
     }
 
@@ -364,14 +458,18 @@ impl Case<'_> {
         };
         let of_value = |spot: Spot, fact: &Fact| {
             let source = &self.sources[spot.source];
-            let head = source.head_facts.iter().chain(&source.lines[0].facts);
-            u8::from(
-                self.line(spot)
-                    .facts
-                    .iter()
-                    .chain(head)
-                    .any(|own| is_same(fact, own)),
-            )
+            let mut all = source.lines.iter().flat_map(|line| &line.facts);
+            // "ab Januar 2026" is of 2026, and says so better than the name of a file of 2026.
+            let states = |own: &Fact| is_same(fact, own) || is_year_of(fact, own);
+            if self.line(spot).facts.iter().any(states) {
+                4
+            } else if source.head_facts.iter().any(states) {
+                3
+            } else if source.lines[0].facts.iter().any(states) {
+                2
+            } else {
+                u8::from(!is_one_file && all.any(states))
+            }
         };
         let things = things
             .iter()
@@ -379,6 +477,8 @@ impl Case<'_> {
         let values = asked
             .iter()
             .map(|fact| of_value(other, fact).cmp(&of_value(own, fact)));
+        // A year is a word too, and as a word it counts most in a name: of a paper named by the asked year and a line
+        // that states it neither is the better one.
         let all: Vec<Ordering> = things.chain(values).collect();
         match (
             all.contains(&Ordering::Greater),
