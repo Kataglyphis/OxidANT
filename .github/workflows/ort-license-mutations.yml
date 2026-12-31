@@ -1,0 +1,7 @@
+name: stub
+on: workflow_dispatch
+jobs:
+  none:
+    runs-on: ubuntu-26.04
+    steps:
+      - run: "true"
