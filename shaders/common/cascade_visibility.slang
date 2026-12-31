@@ -118,7 +118,9 @@ float cascade_visibility<T : IShadowTaps>(T taps, float4x4 lightSpace, CascadeHi
     float2 slope = cascade_depth_slope(lightSpace, n);
     if (sunTan <= 0.0)
         return pcf_visibility(taps, hit.uv, texel, reference, slope, radius);
-    LightRowTaps<T> rows = { taps };
+    // Not `= { taps }`: slangc 2026.23.1 and 2026.24.2 emit different WGSL for that.
+    LightRowTaps<T> rows;
+    rows.taps = taps;
     return soft_visibility(rows, light_rows(hit.uv), texel.x, reference, light_rows(slope),
         sunTan * cascade_cone_reach(lightSpace), pcf_disk_radius(radius) * texel.x);
 }
