@@ -60,7 +60,7 @@ every code block a language ([AGENTS.md § 6](../AGENTS.md#6-docs-owned-by-this-
   [§ Verifying locally on a Windows box](#verifying-locally-on-a-windows-box-no-msvc-required).
 - The Windows container build is [windows.md](windows.md).
 
-## Linux containers locally (Rancher Desktop)
+## Linux containers locally
 
 Every local build, test and CI step runs in the family Linux image. Run it from the checkout's root,
 in Git Bash, WSL or Linux ([ci.md](ci.md)):
