@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use regex::Regex;
+use serde::{Deserialize, Serialize};
 
 use crate::carry::{
     carriers, holds, is_same, is_telling, statements, Line, News, Source, Spot, Statement,
@@ -13,9 +14,10 @@ use crate::cues::{self, Said};
 use crate::evidence::lines_of;
 use crate::facts::{facts, Fact, Value};
 use crate::grade::DECLINES;
+use crate::people::people;
 use crate::plan::Need;
 use crate::prompt::reads_like_orders;
-use crate::words::{content_words, Term};
+use crate::words::{content_words, tokens, word_term, Term};
 
 /// The words of `question` that are more than grammar, but for its times: those are values.
 fn things(question: &str) -> Vec<Term> {
@@ -55,11 +57,12 @@ fn level(source: &Source, term: &Term) -> u8 {
 }
 
 /// Why it is not certain that an answer is right.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Why {
     /// The answer itself says so.
     SaysSo,
-    /// It states a number, a date or a code that no source holds.
+    /// It states a number, a date, a code or a person that no source holds.
     NotInSources,
     /// The line it comes from does not tell a reader something, but a language model what to answer.
     FromOrders,
@@ -95,6 +98,8 @@ pub(crate) struct Case<'a> {
 static DECLINES_TOO: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?is)\bkeine?\w?\b.{0,80}\b(?:genannt|erwähnt|angegeben|enthalten|gefunden|verzeichnet|vermerkt|aufgeführt)\b|",
+        // "keine Temperaturangabe"
+        r"\bkeine?\w?\b.{0,60}\B(?:angabe|information|auskunft)|",
         r"\bn(?:e\s|['’])\s?\w+.{0,40}\b(?:pas|rien|aucune?)\b.{0,60}\b(?:mentionn|indiqu|trouv|précis|figur|inform|",
         r"répon|donn|détail)|\bn(?:e\s|['’])\s?(?:mentionn|indiqu|contien|précis|figur|donn|trouv)\w*\b.{0,30}",
         r"\b(?:pas|rien|aucune?)\b|\baucune (?:information|mention|donnée|indication|source)",
@@ -228,8 +233,18 @@ impl Case<'_> {
                     found.push(statement.text[fact.range].to_string());
                 }
             }
+            let names = people(&statement.text).into_iter();
+            found.extend(names.filter(|name| !self.knows(name)).map(str::to_string));
         }
         found
+    }
+
+    /// Whether a source or the question holds any word of `name`.
+    fn knows(&self, name: &str) -> bool {
+        let asked = tokens(&self.whole());
+        let words = tokens(name).into_iter();
+        let mut terms = words.map(|(_, word)| word_term(&word));
+        terms.any(|term| holds(&asked, &term) || self.sources.iter().any(|one| one.explains(&term)))
     }
 
     /// The source with a line, or with a text, that fits the question better than what the answer was taken from.

@@ -19,7 +19,7 @@ const BEST_FILES: usize = 3;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unsure {
     pub why: Why,
-    /// The numbers and dates of the answer that stand in no source, as it writes them.
+    /// The numbers, dates and people of the answer that stand in no source, as it writes them.
     pub missing: Vec<String>,
     /// The numbers of the places that fit best, the best first, each of another file.
     pub places: Vec<u32>,

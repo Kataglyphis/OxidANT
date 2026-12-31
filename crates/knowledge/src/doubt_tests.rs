@@ -59,6 +59,28 @@ fn a_value_that_stands_nowhere_is_named() {
 }
 
 #[test]
+fn a_person_whom_no_source_names_is_named() {
+    let letter = [(
+        "Brief von Frau Falk.txt",
+        "Die Wartung übernimmt unser Hausmeister Emil Zielinski.",
+        DAY,
+    )];
+    let letter = asked("Wen ruft Herr Thiele wegen der Wartung an?", &letter);
+    let doubt = letter.doubt("Er ruft Herrn Brandes an [1].").unwrap();
+    assert_eq!(
+        (doubt.why, doubt.missing),
+        (Why::NotInSources, vec!["Brandes".to_string()])
+    );
+    for said in [
+        "Er ruft Herrn Zielinski an [1].",
+        "Laut Frau Falk den Hausmeister Emil Zielinski [1].",
+        "Herr Thiele ruft den Hausmeister Emil Zielinski an [1].",
+    ] {
+        assert_eq!(letter.why(said), None, "{said}");
+    }
+}
+
+#[test]
 fn what_the_model_was_told_or_can_count_is_not_made_up() {
     let bill = asked("Was kostet die Wartung der Heizung?", BILL);
     for said in [
@@ -77,6 +99,7 @@ fn an_answer_that_says_it_did_not_find_it_is_believed_in_three_languages() {
     for said in [
         "Das steht nicht in den Dateien.",
         "Eine Farbe der Heizung wird nicht genannt [1].",
+        "Die Quellen geben keine Farbangabe für die Heizung an.",
         "The files do not say what colour it has.",
         "Les fichiers n'indiquent pas la couleur.",
         "Aucune information sur la couleur [1].",
@@ -195,6 +218,12 @@ fn a_word_that_no_source_explains_speaks_for_no_other_one() {
         ("Reifen.txt", "Winterreifen gewechselt: 48,00 EUR", DAY),
         ("Garten.txt", "Hecke geschnitten: 60,00 EUR", DAY),
     ];
-    let two = asked("Was blechten wir fürs Umstecken der Winterreifen?", &two);
-    assert_eq!(two.why("Es kostete 48,00 EUR [1]."), None);
+    for question in [
+        "Was blechten wir fürs Umstecken der Winterreifen?",
+        // The other file explains a word too, but only one of the two that anybody explains.
+        "Was blechten wir fürs Umstecken der Winterreifen hinter der Hecke?",
+    ] {
+        let two = asked(question, &two);
+        assert_eq!(two.why("Es kostete 48,00 EUR [1]."), None, "{question}");
+    }
 }

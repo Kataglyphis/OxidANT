@@ -49,6 +49,7 @@ mod measure;
 mod measure_tests;
 mod names;
 mod patience;
+mod people;
 mod place;
 mod plan;
 mod prompt;
