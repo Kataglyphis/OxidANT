@@ -29,6 +29,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - `ort-license-mutations.yml` runs in the image. Thirteen recipes load ONNX Runtime, which a bare runner has not, so the run
   after 3.0.0 was red. The sun mask's recipe gets 15 minutes instead of 5.
 
+### Fixed (2026-12-31, one WGSL from two compilers)
+
+- The committed WGSL is what the hub's pinned slangc 2026.24.2 emits, and what the published image's 2026.23.1 emits too.
+  `forward.wgsl`, `fog_volume.wgsl` and `cascade_visibility_test.wgsl` came from the older one alone, and BeschleunigerBallett's
+  Windows build stops at such a difference. `cascade_visibility.slang` fills its wrapper struct member by member now.
+
 ### Changed
 
 - Three checks run sooner, so a fault no longer waits for a release candidate. Every pull request runs the PowerShell suites
