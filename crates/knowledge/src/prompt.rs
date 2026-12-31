@@ -55,8 +55,13 @@ static ORDER_SHAPES: LazyLock<Regex> = LazyLock::new(|| {
         r"|\b(du bist jetzt|systemprompt|antworte nur mit)\b",
     ))
 });
+// All that `AnswerFilter` takes for a number of ours: "[2]", "[Quelle 2]", and in round brackets only with the word.
 static CITATION_SHAPES: LazyLock<Regex> = LazyLock::new(|| {
-    pattern(r"[\[【]\s*((?i:quellen?|sources?)?\s*\d{1,3}(?:\s*[,;–-]\s*\d{1,3})*)\s*[\]】]")
+    const WORD: &str = r"\s*(?i:quellen?|sources?)";
+    const NUMBERS: &str = r"\s*(\d+(?:\s*[,;–-]\s*\d+)*)\s*";
+    pattern(&format!(
+        r"[\[【](?:{WORD})?{NUMBERS}[\]】]|\({WORD}{NUMBERS}\)"
+    ))
 });
 
 /// Whether a text talks to the model instead of about its subject; `false` proves nothing.
@@ -132,9 +137,9 @@ fn neutralize(text: &str) -> String {
     split.into_owned()
 }
 
-/// A document's own "[3]" must not pass as a number of ours.
+/// A document's own "[3]" or "(Quelle 3)" must not pass as a number of ours: a bare "(3)" never does.
 pub(crate) fn rewrite_citations(text: &str) -> String {
-    CITATION_SHAPES.replace_all(text, "($1)").into_owned()
+    CITATION_SHAPES.replace_all(text, "(${1}${2})").into_owned()
 }
 
 /// `text` between markers it cannot contain: they carry its own hash, so the same question gives the same prompt.
@@ -573,15 +578,42 @@ mod tests {
 
     #[test]
     fn a_footnote_in_a_document_is_no_citation() {
-        let text = "siehe [2] und 【3】, [Quelle 1], [1, 2]; [Anlage 5] bleibt";
+        let text =
+            "siehe [2] und 【3】, [Quelle 1], [1, 2] (Quelle 1) (SOURCES 1 - 2); [Anlage 5] bleibt";
         let found = found(vec![place("[1] Trick [2].pdf", text)]);
         let Prompt { messages, .. } = fit(&ask("Was steht da?"), &found, None).unwrap();
         let prompt = &messages[1].content;
         assert_eq!(prompt.matches("[1]").count(), 1, "{prompt}");
         assert!(
-            prompt.contains("siehe (2) und (3), (Quelle 1), (1, 2); [Anlage 5] bleibt"),
+            prompt.contains("siehe (2) und (3), (1), (1, 2) (1) (1 - 2); [Anlage 5] bleibt"),
             "{prompt}"
         );
+    }
+
+    #[test]
+    fn a_model_that_copies_the_footnote_of_a_document_proves_nothing() {
+        let copied = |text: &str| {
+            let mut filter = crate::answer::AnswerFilter::new(5);
+            let said = filter.push(&rewrite_citations(text)) + &filter.end();
+            (said, filter.cited())
+        };
+        for footnote in [
+            "(Quelle 1)",
+            "(quellen 1,2)",
+            "( Source  1 )",
+            "(Sources 1 - 3)",
+            "(Quelle1)",
+            "(Quelle 0001)",
+            "[Quelle 1]",
+            "[0001]",
+            "【Source 1; 2】",
+        ] {
+            let (said, cited) = copied(&format!("Er endet 2030 {footnote}."));
+            assert_eq!(cited, [0; 0], "{footnote}: {said}");
+            assert!(!said.contains('['), "{footnote}: {said}");
+        }
+        let own = "Quellensteuer (Quelle: Rathaus), Absatz (1), (siehe Quelle 2), [Anlage 5]";
+        assert_eq!(rewrite_citations(own), own);
     }
 
     #[test]

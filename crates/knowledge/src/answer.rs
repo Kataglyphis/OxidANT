@@ -142,25 +142,37 @@ impl AnswerFilter {
                 self.bracket.push(c);
                 return;
             }
-            if matches!(c, ']' | '】') && self.cite() {
+            let closes = match self.is_round() {
+                true => c == ')',
+                false => matches!(c, ']' | '】'),
+            };
+            if closes && self.cite() {
                 return;
             }
             self.give_up_bracket();
         }
         match c {
+            '(' => self.bracket.push('('),
             '[' | '【' => self.bracket.push('['),
-            ' ' if !self.space => self.space = true,
-            _ => self.write(c),
+            _ => self.write_or_hold(c),
         }
+    }
+
+    fn is_round(&self) -> bool {
+        self.bracket.starts_with('(')
     }
 
     /// Writes the numbers in the held bracket that were offered; `false` when it holds no numbers.
     fn cite(&mut self) -> bool {
         let inside = self.bracket[1..].trim().to_lowercase();
-        let inside = ["quellen", "quelle", "sources", "source"]
+        let named = ["quellen", "quelle", "sources", "source"]
             .iter()
-            .find_map(|word| inside.strip_prefix(word))
-            .unwrap_or(&inside);
+            .find_map(|word| inside.strip_prefix(word));
+        // A bare "(2)" is a paragraph, an amount or the footnote of a document.
+        if self.is_round() && named.is_none() {
+            return false;
+        }
+        let inside = named.unwrap_or(&inside);
         let mut numbers: Vec<u32> = Vec::new();
         for part in inside.split([',', ';']) {
             let mut ends = part.split(['-', '–']).map(|n| n.trim().parse::<u32>());
@@ -187,7 +199,14 @@ impl AnswerFilter {
 
     fn give_up_bracket(&mut self) {
         for c in std::mem::take(&mut self.bracket).chars() {
-            self.write(c);
+            self.write_or_hold(c);
+        }
+    }
+
+    fn write_or_hold(&mut self, c: char) {
+        match c {
+            ' ' if !self.space => self.space = true,
+            _ => self.write(c),
         }
     }
 
@@ -411,6 +430,10 @@ mod tests {
             "[Source 2]",
             "【2】",
             "[2, 7]",
+            "(Quelle 2)",
+            "(Source 2)",
+            "( sources 2 )",
+            "(Quellen 2, 7)",
         ] {
             assert_eq!(
                 clean(&format!("So {written}."), 3),
@@ -423,6 +446,10 @@ mod tests {
             ("So [1][2][3].".into(), vec![1, 2, 3])
         );
         assert_eq!(clean("So [0] [-1] [1-4000000000].", 2).1, [1, 2]);
+        assert_eq!(
+            clean("So (Quellen 1, 2) und (Quelle 7) (vgl. [7]).", 3),
+            ("So [1][2] und (vgl.).".into(), vec![1, 2])
+        );
     }
 
     #[test]
@@ -433,6 +460,10 @@ mod tests {
             "[",
             "[x] fertig",
             "Zeile\n\nZeile  zwei ",
+            "nach Absatz (1), (2) und (1, 2) (am 1. Mai) (30 Euro)",
+            "(Quelle) (Quelle: Rathaus) (Quellensteuer 2) (siehe Quelle 2) (Quelle 2]",
+            "(a (b",
+            "(Quelle 2",
         ] {
             assert_eq!(
                 clean(text, 3),
@@ -445,7 +476,7 @@ mod tests {
     fn a_link_a_picture_and_a_bare_address_are_dead() {
         let (text, _) = clean(
             "![x](https://a.example/?q=geheim) [hier](http://b.example) <img src=x> </b> <https://c.example> \
-             www.d.example [1](http://e.example)\n[1]: http://f.example",
+             www.d.example [1](http://e.example)\n[1]: http://f.example (Quelle 1)(http://g.example)",
             1,
         );
         for live in ["](", "]:", "://", "<i", "</", "<h", "www."] {

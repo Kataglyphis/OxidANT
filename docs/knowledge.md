@@ -320,10 +320,11 @@ after the candidates were fixed. Right file first / among the five / answer in i
 - **The model answers without thinking first.** Ollama gets `reasoning_effort: none`, llama-server its template's switch.
   `Endpoint::request_extra` wins over both.
 - **An unplugged share deletes nothing.** A walk that misses more than a fifth of the files, or all of them, keeps them and says so.
-- **Text from a file is data.** It is fenced in the prompt, its bracketed numbers are rewritten and a passage that gives
-  orders to the model is withheld and named. No text and no answer has a say in a [step](#the-steps-after-a-search).
-- **A number in an answer was offered to the model.** Others are removed. That the passage supports the sentence is not
-  checked, so show the source beside the answer.
+- **Text from a file is data.** It is fenced in the prompt, and a passage that gives orders to the model is withheld and
+  named. Its own `[2]`, `[Quelle 2]` and `(Quelle 2)` become `(2)`, which never counts as a source in an answer. No text and
+  no answer has a say in a [step](#the-steps-after-a-search).
+- **A number in an answer was offered to the model.** Others are removed. `(Quelle 2)` and `(Source 2)` count like `[2]`. That
+  the passage supports the sentence is not checked, so show the source beside the answer.
 - **Nothing of a file goes into a log**: not its name, not its text.
 - **Nothing that can carry code is opened in its program.** `may_open` says no to web pages and to every format that takes
   macros under its usual name, such as `doc`, `xls`, `odt` and `rtf`. Their text is shown all the same.

@@ -234,8 +234,9 @@ impl Found {
         let mut limits = Vec::new();
         if let Some(folder) = &aim.folder {
             limits.push(format!(
-                "{} {folder}",
-                voice.pick(["Ordner", "folder", "dossier"])
+                "{} {}",
+                voice.pick(["Ordner", "folder", "dossier"]),
+                rewrite_citations(folder)
             ));
         }
         limits.extend(aim.kind.and_then(|kind| {
@@ -391,6 +392,22 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("Anweisungen gibt: Gewinn.eml."), "{text}");
+    }
+
+    #[test]
+    fn a_name_with_a_number_of_its_own_points_at_no_source() {
+        let mut found = counted(3, Need::Count);
+        found.places[0].file = file("a/Bericht (Quelle 2) [3].pdf", State::Read);
+        found.aim.folder = Some("Haus (Source 2) [3]".into());
+        let ask = Ask::default();
+        let answered = found.answer_without_model(&ask, &mut |_| {}).unwrap();
+        assert!(
+            answered.text.contains("Haus (2) (3)")
+                && answered.text.contains("Bericht (2) (3).pdf [1]"),
+            "{}",
+            answered.text
+        );
+        assert_eq!(answered.text.matches("[2]").count(), 1, "{}", answered.text);
     }
 
     #[test]
