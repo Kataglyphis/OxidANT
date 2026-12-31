@@ -30,8 +30,8 @@ pub(super) fn entries(provider: &str, adapters: &[Adapter], default: Option<i32>
 /// The entries of one of `device::NAMED`; a provider whose numbering nobody checked, as MIGraphX's, has one.
 pub(super) fn entries_of(provider: &str) -> Vec<Entry> {
     match provider {
-        // CUDA's runtime, which ORT gives the number to, and its driver count the cards alike; ORT's default is card 0.
-        "cuda" => {
+        // CUDA's runtime, which both plugins give the number to, and its driver count the cards alike; ORT's default is card 0.
+        "cuda" | "tensorrt" => {
             let cards = kataglyphis_ort::cuda_cards().into_iter();
             let cards: Vec<_> = cards.map(|(id, name)| Adapter { id, name }).collect();
             entries(provider, &cards, Some(0))

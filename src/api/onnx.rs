@@ -162,8 +162,8 @@ pub fn detect_frame(
 /// An ORT device as [`inference_devices`] found it in this package on this host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InferenceDevice {
-    /// What `WebcamStreamConfig.device` takes: `cpu`, `cuda`, `migraphx`, `directml`, `xnnpack` or `dnnl`, the plain
-    /// name for the default card, and `cuda:1` or `directml:1` for each further one.
+    /// What `WebcamStreamConfig.device` takes: `cpu`, `cuda`, `tensorrt`, `migraphx`, `directml`, `xnnpack` or `dnnl`, the
+    /// plain name for the default card, and `cuda:1`, `tensorrt:1` or `directml:1` for each further one.
     pub name: String,
     /// `cpu` or `gpu`; `npu` is reserved, since nothing here runs on one yet.
     pub kind: String,
