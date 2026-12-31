@@ -60,17 +60,17 @@ its open work is here.
       then `knowledge measure` again. Done when 16 of the first 18 have the right file among the five places; the constants in `crates/knowledge/src/query.rs` and `crates/knowledge/src/store.rs` move until then.
 - [ ] **Your own files: measure the search by meaning** (S, ★★★). It is built and fast enough at three million passages
       ([docs/knowledge.md](docs/knowledge.md#search-by-meaning)). On 7,167 real passages it put the right file higher for
-      questions in other words than the file ([figures](docs/knowledge.md#why-the-names-are-a-third-list)). Next: the same on
-      a larger index. Move `NEAR_ENOUGH` in
-      `crates/knowledge/src/local.rs` by what it shows, together with the row of `meaning_model` in the indexes made before. Done
+      questions in other words than the file ([figures](docs/knowledge.md#names-as-a-list-of-their-own)). On 255 made-up
+      questions it put 211 right files among the five instead of 197, and gave as many right answers
+      ([figures](docs/knowledge.md#words-names-and-meaning)). Next: the same on a larger index. Move `near_enough` of the model in
+      `KNOWN` in `crates/knowledge/src/local.rs` by what it shows; the points stay. Done
       when `--against` says that it finds more files than words alone, with p below 0.05, and a search on the computer that will
       serve takes under two seconds, the first one after a start too.
 - [ ] **Your own files: a file found only by its name can be pushed out** (S, ★★). With `--meaning` a page that words and meaning
       both find counts twice, a name once ([docs/knowledge.md](docs/knowledge.md#how-the-right-page-is-found)). The only file
-      called "Impfung Hund", whose text does not say "Impfung", has place 6 behind three letters that do, and 18 behind forty.
-      `names=2` cures that on small folders, but on 7,167 real passages it lost more than it won
-      ([figures](docs/knowledge.md#why-the-names-are-a-third-list)). Next: count a name twice only when it holds every rare word of
-      the question. Done when that file is among the five behind forty letters, and `--against` shows no fewer right files among the
+      called "Impfung Hund", whose text does not say "Impfung", had place 6 behind three letters that do, and 18 behind forty.
+      Without `--meaning` names and text now count in one order. Next: measure that file again, and the new order on a real
+      folder, where the names had been [a list of their own](docs/knowledge.md#names-as-a-list-of-their-own). Done when that file is among the five behind forty letters, and `--against` shows no fewer right files among the
       five, also for the questions `by name`.
 - [ ] **Your own files in the app** (L, ★★★). The bridge is there: `src/api/knowledge.rs`
       ([docs/knowledge.md](docs/knowledge.md#for-a-host)). Next: a folder picker in ANThology, and in OmniAccelerANT the gitlink,
@@ -81,11 +81,20 @@ its open work is here.
       reads in its own process ([docs/knowledge.md](docs/knowledge.md#for-a-host)). Next: ship the program beside the app and let
       `src/knowledge_host` read through it. Done when a file that aborts the reader costs that file and no window.
 - [ ] **Your own files: a step for words the table does not know** (M, ★★). The steps after a search know files by their names
-      and by a fixed table of about 120 things ([docs/knowledge.md](docs/knowledge.md#the-steps-after-a-search)). "What did we buy
-      in 2025" finds no receipt, and a French question searches with its filler words. For OmniAccelerANT's TP-W6.13 this work
+      and by two fixed tables of about 850 things ([docs/knowledge.md](docs/knowledge.md#the-steps-after-a-search)). "Which
+      insurances do we have" finds none that is called liability only, and a list of all repairs misses the paper that calls one a
+      service. Naming the kinds of 13 things won no question of 281. For OmniAccelerANT's TP-W6.13 this work
       learned: rules that pick the step gave Qwen3-0.6B 37 of 60 right answers, choosing by itself 12, one search 14. Asked for
       other search words, Qwen3-4B named wrong ones. Next: let the model for meaning say which names are near a word. Done when
       questions about things outside the table count and list right, no other answer is lost, and no step takes over a second.
+- [ ] **Your own files: a question the files do not answer** (S, ★★). Asked what the heating in the workshop cost, Qwen3.5-4B
+      named who paid for it instead of saying that no file tells
+      ([docs/knowledge.md](docs/knowledge.md#words-names-and-meaning)). Next: tell the model when no place holds the rarest word of
+      the question. Done when none of the questions of the kind `no answer` gets a made-up one, and no other answer is lost.
+- [ ] **Your own files: `measure --answers` knows few wordings** (S, ★). "Twice" for 2, "7, 0 und 2" for "7 0 2" and "wird nicht
+      benannt" count as wrong ([docs/knowledge.md](docs/knowledge.md#whole-answers)). Next: add number words such as "zweimal", and
+      the ways to say that something is not there. Done when each of these three is graded right, with the earlier figures measured
+      again.
 - [ ] **Your own files: a file that lies about itself** (M, ★★). An order in a wording the cut does not know can still change the
       value a model gives for its own file: two of ten with Qwen3-4B, five with Qwen3-0.6B
       ([docs/knowledge.md](docs/knowledge.md#the-steps-after-a-search)). More wordings cure only themselves. Next: show under the
