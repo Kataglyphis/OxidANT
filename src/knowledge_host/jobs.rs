@@ -1,7 +1,7 @@
 //! One long job at a time, on a thread of its own, and what those who watch it see of it.
 
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{Builder, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -162,6 +162,8 @@ impl Slot {
 struct Desk {
     knowledge: Arc<Knowledge>,
     slot: Mutex<Slot>,
+    /// Told whenever a job left the slot.
+    freed: Condvar,
     /// The wait before an erasing that was cut goes on by itself.
     pause: Duration,
 }
@@ -223,6 +225,7 @@ impl Desk {
         slot.tell(&end);
         slot.watchers.clear();
         slot.running = None;
+        self.freed.notify_all();
         let state = end.state;
         slot.to_erase |= left || (job.erases() && state != KnowledgeJobState::Done);
         // Whoever asked for the job before it still wants to know how that one ended.
@@ -285,6 +288,7 @@ impl Jobs {
         Self(Arc::new(Desk {
             knowledge,
             slot: Mutex::default(),
+            freed: Condvar::new(),
             pause,
         }))
     }
@@ -302,15 +306,18 @@ impl Jobs {
 
     /// The slot without a job. A `Tidy` makes room and goes on afterwards; any other job is in the way.
     pub(super) fn make_room(&self) -> Answer<MutexGuard<'_, Slot>> {
+        let mut slot = lock(&self.0.slot);
         loop {
-            let slot = lock(&self.0.slot);
             match &slot.running {
                 None => return Ok(slot),
                 Some(job) if job.erases() => job.control.stop(),
                 Some(_) => return Err(refused(KnowledgeFailureKind::JobRunning)),
             }
-            drop(slot);
-            std::thread::sleep(LOOK_AGAIN);
+            slot = self
+                .0
+                .freed
+                .wait(slot)
+                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 

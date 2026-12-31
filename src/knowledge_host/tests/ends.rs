@@ -359,6 +359,35 @@ fn an_app_that_is_killed_while_it_erases_goes_on_at_the_next_start() {
     assert_eq!(traces(&next, "zebra"), 0);
 }
 
+/// Tells on which thread the index that used it was closed.
+struct ToldWhereItCloses(Sender<Option<String>>);
+
+impl Files for ToldWhereItCloses {
+    fn list(&self, folder: &Path) -> io::Result<Vec<Entry>> {
+        Disk.list(folder)
+    }
+
+    fn open(&self, file: &Path) -> io::Result<Box<dyn Read + Send>> {
+        Disk.open(file)
+    }
+}
+
+impl Drop for ToldWhereItCloses {
+    fn drop(&mut self) {
+        let _ = self.0.send(std::thread::current().name().map(Into::into));
+    }
+}
+
+#[test]
+fn nobody_waits_until_the_index_before_has_closed() {
+    let dir = tempfile::tempdir().unwrap();
+    let (out, closed) = channel();
+    let host = host_over(dir.path(), Arc::new(ToldWhereItCloses(out)), None);
+    close(Arc::new(host));
+    let thread = closed.recv_timeout(BOUND).unwrap();
+    assert_eq!(thread.as_deref(), Some("knowledge-close"));
+}
+
 #[test]
 fn a_stop_right_after_the_question_ends_it() {
     let lab = with_letter();

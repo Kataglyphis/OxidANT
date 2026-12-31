@@ -282,11 +282,19 @@ pub(crate) fn open(dir: String, meaning: Option<KnowledgeMeaningModel>) -> Answe
     // Closing an index may take a moment, in which Dart's thread shall not wait for the lock.
     drop(open);
     if let Some(before) = before {
-        // Nobody can reach them there any more: a question, or a job that began this very moment.
-        lock(&before.question).cancel();
-        before.jobs.stop();
+        close(before);
     }
     Ok(())
+}
+
+/// Ends what nobody can reach any more: a question, or a job that began this very moment. The page of the new index does
+/// not wait for it, for SQLite brings its side file home when an index closes.
+fn close(host: Arc<Host>) {
+    lock(&host.question).cancel();
+    host.jobs.stop();
+    let closing = std::thread::Builder::new().name("knowledge-close".into());
+    // Without a thread for it, it closes here.
+    let _ = closing.spawn(move || drop(host));
 }
 
 pub(crate) fn sources() -> Answer<Vec<KnowledgeSource>> {
