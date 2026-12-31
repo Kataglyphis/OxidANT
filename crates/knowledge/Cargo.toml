@@ -27,7 +27,7 @@ unicode-normalization = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 # Keeps the computer awake while it reads.
-windows-sys = { version = "0.61", features = ["Win32_System_Power"] }
+windows-sys = { version = "0.101", features = ["Win32_System_Power"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }
