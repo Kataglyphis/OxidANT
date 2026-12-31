@@ -92,11 +92,20 @@ its open work is here.
       the answer: 28 of 31 recorded ones. Next: OmniAccelerANT shows the marks and `unsure.text`. Done when a reader sees for each
       of the ten where the value comes from.
 - [ ] **Your own files: wrong answers nobody doubts** (M, ★★★). Of 209 recorded answers that state something wrong the rules doubt
-      45, and of 730 right ones 20 ([docs/knowledge.md](docs/knowledge.md#the-line-behind-an-answer-and-the-doubt)). Most of the
-      others take a real number from the wrong line, or leave out a part of a list. Two rules that look at the words of the
+      32, and of 730 right ones 1 ([docs/knowledge.md](docs/knowledge.md#the-line-behind-an-answer-and-the-doubt)). Most of the
+      others take a real number from the wrong line, or leave out a part of a list. A row with words alone ("Monday: soup") and
+      a sentence beside the right one pass, with their line marked. Two rules that look at the words of the
       question doubted more right answers than wrong ones. Next: the same with the words of the whole index, which tell a rare word
       from a typing error, and for a list how many files fit. Done when `knowledge measure --answers` on new questions shows at
       most 1 of 20 right answers in doubt and half of the wrong ones.
+- [ ] **Your own files: right answers that are doubted** (S, ★★). Three kinds are left: a sum or a date the model reckons itself, a
+      question whose words are split over two files ("May the cat have milk?", and only the vet's bill says cat), and a word of the
+      question that another file has in its name. Next: reckon sums of two stated amounts, and let a table of kin words join the
+      files. Done when none of 40 new ordinary questions of each kind is doubted.
+- [ ] **Your own files: a mark of three lines** (S, ★). Lines of 45 letters and more without a dot are read as one sentence, so a
+      prescription or a list of notes is marked as a block (`lines` in `crates/knowledge/src/lines.rs`). Next: end a line where the
+      first word of the next one would still have fitted. Done when such a list marks one line, and a wrapped letter still its
+      sentence.
 - [ ] **Your own files: tests of the erasing fail on a busy computer** (S, ★★). They hold real waits against 500 ms. In 6 runs of
       the whole crate on Windows (2026-12-31) 3 failed, each time in `settle_tests` and once also in `meaning_tests`; beside a
       container build 3 tests failed at once, and one wait took 5.4 s. `another_program_gets_in_between_two_turns` alone failed
