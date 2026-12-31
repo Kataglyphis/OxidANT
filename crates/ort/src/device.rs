@@ -15,6 +15,8 @@ pub enum Device {
     Auto,
     /// CUDA's number for the card; `None` is ORT's default, card 0.
     Cuda(Option<i32>),
+    /// CUDA's number for the card, as [`Self::Cuda`]'s.
+    Tensorrt(Option<i32>),
     /// HIP's number for the card; `None` is card 0.
     Migraphx(Option<i32>),
     /// The card's place in DXGI's list; `None` is `KATAGLYPHIS_DIRECTML_DEVICE_ID`'s, else ORT's own choice.
@@ -33,26 +35,34 @@ const HAS_QNN: bool = cfg!(all(
     any(target_os = "linux", windows)
 ));
 
+/// NVIDIA builds no TensorRT for riscv64, for Windows on arm64 or for Android.
+const HAS_TENSORRT: bool = cfg!(any(
+    all(target_os = "linux", not(target_arch = "riscv64")),
+    all(windows, not(target_arch = "aarch64"))
+));
+
 /// Every name [`Device::parse`] takes on this target but `auto`, `cpu` first.
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-pub const NAMED: &[&str] = &["cpu", "qnn", "cuda", "migraphx", "xnnpack", "dnnl"];
+pub const NAMED: &[&str] = &[
+    "cpu", "qnn", "cuda", "tensorrt", "migraphx", "xnnpack", "dnnl",
+];
 #[cfg(all(
     target_os = "linux",
     not(any(target_arch = "riscv64", target_arch = "aarch64"))
 ))]
-pub const NAMED: &[&str] = &["cpu", "cuda", "migraphx", "xnnpack", "dnnl"];
+pub const NAMED: &[&str] = &["cpu", "cuda", "tensorrt", "migraphx", "xnnpack", "dnnl"];
 #[cfg(all(target_os = "linux", target_arch = "riscv64"))]
 pub const NAMED: &[&str] = &["cpu", "spacemit", "cuda", "migraphx", "xnnpack", "dnnl"];
 #[cfg(all(windows, target_arch = "aarch64"))]
 pub const NAMED: &[&str] = &["cpu", "qnn", "directml", "cuda", "xnnpack", "dnnl"];
 #[cfg(all(windows, not(target_arch = "aarch64")))]
-pub const NAMED: &[&str] = &["cpu", "cuda", "directml", "xnnpack", "dnnl"];
+pub const NAMED: &[&str] = &["cpu", "cuda", "tensorrt", "directml", "xnnpack", "dnnl"];
 /// The image's Android ORT carries XNNPACK alone beside the CPU (hub `build-android.sh`).
 #[cfg(target_os = "android")]
 pub const NAMED: &[&str] = &["cpu", "xnnpack"];
 
 /// What `auto` times against the CPU: XNNPACK on Android, untimed (TP-W5.3), DirectML on Windows (owner, M2) with a Snapdragon's
-/// NPU before it, else CUDA then MIGraphX.
+/// NPU before it, else CUDA then MIGraphX. Never TensorRT, which builds an engine for the model at every load.
 pub fn auto_devices(windows: bool) -> &'static [Device] {
     if cfg!(target_os = "android") {
         &[Device::Xnnpack]
@@ -66,7 +76,7 @@ pub fn auto_devices(windows: bool) -> &'static [Device] {
 }
 
 impl Device {
-    /// A device's name, with `:N` after it for a card of CUDA's or DirectML's own.
+    /// A device's name, with `:N` after it for a card of CUDA's, TensorRT's or DirectML's own.
     pub fn parse(value: &str) -> Result<Self> {
         let unsupported =
             || anyhow!("Unsupported KATAGLYPHIS_ORT_DEVICE='{value}' on this platform");
@@ -79,6 +89,7 @@ impl Device {
             ("cpu", None) => Ok(Self::Cpu),
             ("auto", None) => Ok(Self::Auto),
             ("cuda", card) if !cfg!(target_os = "android") => Ok(Self::Cuda(card)),
+            ("tensorrt", card) if HAS_TENSORRT => Ok(Self::Tensorrt(card)),
             ("migraphx", None) if cfg!(target_os = "linux") => Ok(Self::Migraphx(None)),
             ("directml", card) if cfg!(windows) => Ok(Self::Directml(card)),
             ("xnnpack", None) => Ok(Self::Xnnpack),
@@ -131,15 +142,20 @@ impl Device {
     pub fn kind(self) -> DeviceKind {
         match self {
             Self::Cpu | Self::Auto | Self::Xnnpack | Self::Dnnl => DeviceKind::Cpu,
-            Self::Cuda(_) | Self::Migraphx(_) | Self::Directml(_) => DeviceKind::Gpu,
+            Self::Cuda(_) | Self::Tensorrt(_) | Self::Migraphx(_) | Self::Directml(_) => {
+                DeviceKind::Gpu
+            }
             Self::Spacemit | Self::Qnn => DeviceKind::Npu,
         }
     }
 
-    /// The card it names, for the checks that run before its provider registers; plain `cuda` and `auto` name none.
+    /// The card it names, for the checks that run before its provider registers; a plain name and `auto` name none.
     pub fn card(self) -> Option<i32> {
         match self {
-            Self::Cuda(card) | Self::Migraphx(card) | Self::Directml(card) => card,
+            Self::Cuda(card)
+            | Self::Tensorrt(card)
+            | Self::Migraphx(card)
+            | Self::Directml(card) => card,
             _ => None,
         }
     }
@@ -161,6 +177,7 @@ pub fn provider_label(provider: Option<&str>) -> &'static str {
     match provider {
         None => "cpu",
         Some("CUDAExecutionProvider") => "cuda",
+        Some("TensorRTPluginExecutionProvider") => "tensorrt",
         Some("MIGraphX") => "migraphx",
         Some("DmlExecutionProvider") => "directml",
         Some("XnnpackExecutionProvider") => "xnnpack",
@@ -267,6 +284,10 @@ fn never_here(device: Device) -> Option<(&'static str, &'static str)> {
         Device::Directml(_) if !cfg!(windows) => {
             Some(("DmlExecutionProvider", "is available only on Windows"))
         }
+        Device::Tensorrt(_) if !HAS_TENSORRT => Some((
+            "TensorRTPluginExecutionProvider",
+            "is available only on x64 and on arm64 Linux",
+        )),
         Device::Migraphx(_) if !cfg!(target_os = "linux") => {
             Some(("MIGraphX", "is available only on Linux"))
         }
@@ -281,6 +302,18 @@ fn never_here(device: Device) -> Option<(&'static str, &'static str)> {
         )),
         _ => None,
     }
+}
+
+/// CUDA's or TensorRT's plugin on the card the device names, else on card 0.
+#[cfg(any(target_os = "linux", windows))]
+fn nvidia_plugin(device: Device) -> Result<Option<crate::ort_plugin::PluginEp>> {
+    let (plugin, card) = match device {
+        Device::Cuda(card) => (&crate::ort_plugin::CUDA, card),
+        Device::Tensorrt(card) => (&crate::ort_plugin::TENSORRT, card),
+        _ => return Ok(None),
+    };
+    let card = usize::try_from(card.unwrap_or(0))?;
+    Ok(Some(crate::ort_plugin::PluginEp::on(plugin, card)))
 }
 
 /// XNNPACK with a pool of its own, as ONNX Runtime recommends: without the option it computes on one thread.
@@ -311,12 +344,8 @@ pub fn providers_for_device(device: Device, threads: usize) -> Result<Vec<Box<dy
         return Ok(providers);
     }
     #[cfg(any(target_os = "linux", windows))]
-    if let Device::Cuda(card) = device {
-        let card = usize::try_from(card.unwrap_or(0))?;
-        providers.push(Box::new(crate::ort_plugin::PluginEp::on(
-            &crate::ort_plugin::CUDA,
-            card,
-        )));
+    if let Some(plugin) = nvidia_plugin(device)? {
+        providers.push(Box::new(plugin));
     }
     #[cfg(target_os = "linux")]
     if let Device::Migraphx(card) = device {
@@ -423,7 +452,7 @@ mod device_tests {
     }
 
     #[test]
-    fn a_number_names_a_card_of_cuda_and_directml_only() {
+    fn a_number_names_a_card_of_cuda_tensorrt_and_directml_only() {
         assert_eq!(Device::parse("cuda").unwrap(), Device::Cuda(None));
         assert_eq!(Device::parse(" CUDA:1 ").unwrap(), Device::Cuda(Some(1)));
         assert_eq!(Device::parse("directml:1").is_ok(), cfg!(windows));
@@ -431,6 +460,7 @@ mod device_tests {
         let named = providers_for_device(Device::Cuda(Some(1)), 0).unwrap();
         assert_eq!(named[0].name(), "CUDAExecutionProvider");
         for bad in [
+            "tensorrt:01",
             "cuda:",
             "cuda:x",
             "cuda:-1",
@@ -482,6 +512,8 @@ mod device_tests {
         for (foreign, package, takes) in [
             ("xnnpack", "cuda", "cuda, cpu and auto"),
             ("dnnl", "cuda", "cuda, cpu and auto"),
+            // An NVIDIA package carries CUDA's plugin alone.
+            ("tensorrt", "cuda", "cuda, cpu and auto"),
             ("cuda:1", "cpu", "cpu and auto"),
             // No device at all, a card's wrong form and an empty value get the same help.
             ("gpu", "cuda", "cuda, cpu and auto"),
@@ -564,6 +596,47 @@ mod device_tests {
         assert!(Device::parse("unknown").is_err());
         assert_eq!(Device::parse("migraphx").is_ok(), cfg!(target_os = "linux"));
         assert_eq!(Device::parse("directml").is_ok(), cfg!(windows));
+    }
+
+    #[test]
+    fn tensorrt_is_a_gpu_with_cuda_s_numbers_that_a_person_must_name() {
+        assert_eq!(Device::parse("tensorrt").is_ok(), HAS_TENSORRT);
+        assert_eq!(NAMED.contains(&"tensorrt"), HAS_TENSORRT);
+        assert_eq!(Device::parse(" TensorRT:1 ").is_ok(), HAS_TENSORRT);
+        assert_eq!(Device::Tensorrt(Some(1)).card(), Some(1));
+        assert_eq!(Device::Tensorrt(None).card(), None);
+        assert_eq!(Device::Tensorrt(None).kind(), DeviceKind::Gpu);
+        assert!(Device::Tensorrt(None).is_explicit());
+        for windows in [false, true] {
+            assert!(!auto_devices(windows).contains(&Device::Tensorrt(None)));
+        }
+        let provider =
+            providers_for_device(Device::Tensorrt(None), 0).map(|providers| providers[0].name());
+        assert_eq!(provider.is_ok(), HAS_TENSORRT);
+        assert_eq!(
+            provider.unwrap_or("TensorRTPluginExecutionProvider"),
+            "TensorRTPluginExecutionProvider"
+        );
+    }
+
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn nvidia_s_plugins_take_the_card_the_device_names() {
+        for (device, plugin, card) in [
+            (
+                Device::Tensorrt(Some(1)),
+                "TensorRTPluginExecutionProvider",
+                1,
+            ),
+            (Device::Tensorrt(None), "TensorRTPluginExecutionProvider", 0),
+            (Device::Cuda(Some(1)), "CUDAExecutionProvider", 1),
+        ] {
+            assert_eq!(
+                format!("{:?}", nvidia_plugin(device).unwrap().unwrap()),
+                format!("PluginEp {{ plugin: {plugin:?}, device: {card} }}")
+            );
+        }
+        assert!(nvidia_plugin(Device::Cpu).unwrap().is_none());
     }
 
     #[test]
@@ -676,6 +749,11 @@ mod device_tests {
             provider_label(Some("SpacemiTExecutionProvider")),
             "spacemit"
         );
+        assert_eq!(
+            provider_label(Some("TensorRTPluginExecutionProvider")),
+            "tensorrt"
+        );
+        // The in-tree provider, which no family build carries any more.
         assert_eq!(provider_label(Some("TensorrtExecutionProvider")), "other");
     }
 
@@ -715,9 +793,10 @@ mod device_tests {
                     .expect("GPU device marker must contain quoted strings")
             })
             .collect();
-        assert_eq!(devices, ["cuda", "migraphx", "directml"]);
+        assert_eq!(devices, ["cuda", "tensorrt", "migraphx", "directml"]);
         for (name, supported, provider) in [
             ("cuda", true, "CUDAExecutionProvider"),
+            ("tensorrt", HAS_TENSORRT, "TensorRTPluginExecutionProvider"),
             ("migraphx", cfg!(target_os = "linux"), "MIGraphX"),
             ("directml", cfg!(windows), "DmlExecutionProvider"),
         ] {
@@ -732,8 +811,12 @@ mod device_tests {
 
     #[test]
     fn a_named_gpu_is_tried_once_and_never_becomes_the_cpu() {
-        for device in [Device::Cuda(None), Device::Migraphx(None)] {
-            if device == Device::Migraphx(None) && !cfg!(target_os = "linux") {
+        for (device, here) in [
+            (Device::Cuda(None), true),
+            (Device::Tensorrt(None), HAS_TENSORRT),
+            (Device::Migraphx(None), cfg!(target_os = "linux")),
+        ] {
+            if !here {
                 continue;
             }
             let mut attempts = 0;

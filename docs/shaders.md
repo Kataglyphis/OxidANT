@@ -18,6 +18,8 @@ replaces them.
 
 Hand a function a copy of a uniform struct, as `sky_grid` and `cloud_unpack` do.
 slangc 2026.24.2 otherwise passes a pointer into the uniform, which naga refuses.
+Fill a wrapper struct such as `LightRowTaps` member by member. 2026.23.1 and 2026.24.2 emit different WGSL for `{ taps }`,
+and an image may carry either.
 
 Run in the family build image from the repository root:
 

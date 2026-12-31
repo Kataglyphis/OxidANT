@@ -13,12 +13,24 @@ on 2026-09-15, verbatim. Nothing was deleted.
 
 ## [Unreleased]
 
+### Added (2026-12-31, the `tensorrt` device)
+
+- **`KATAGLYPHIS_ORT_DEVICE=tensorrt` runs the detector on NVIDIA's TensorRT**, through the plugin in the hub's NVIDIA
+  images. `tensorrt:1` names a further card by CUDA's number. The app's device list and ObservANT's settings have it too.
+- Without the plugin the request fails with `ProviderUnavailable`, naming the missing file, and never runs on the CPU.
+  `auto` does not pick it, and the NVIDIA packages do not carry it. It has not run on a card yet.
+
 ### Added (2026-12-30, the speech model for the app)
 
 - `src/api/speech.rs` downloads Whisper base on request: `speech_model_installed`, `speech_model_bytes`,
   `speech_model_download` and `speech_model_cancel`. A person had to fetch the three files by hand.
 - `resources/models/speech.lock` names them at one revision of `openai/whisper-base`. `download::ensure_files` fetches and
   checks plain files as `ensure` does an archive.
+
+### Added (2026-12-31, the particles for the C++ engine)
+
+- The bridge file `particles.rs` hands the C++ engine the particle emitters, their clock, a step's uniforms and the sort.
+  It can then draw the same sparks and smoke as this renderer.
 
 ### Fixed (2026-12-30, silence in dictation)
 
@@ -34,6 +46,12 @@ on 2026-09-15, verbatim. Nothing was deleted.
 - The Linux lanes run fmt and clippy, the Windows target's too, in a job of their own. A pull request no longer waits
   about 17 minutes for them before its tests start.
 - Every container step prints how much the compiler cache served, and warns when a full cache served too little.
+
+### Fixed (2026-12-31, one WGSL from two compilers)
+
+- The committed WGSL is what the hub's pinned slangc 2026.24.2 emits, and what the published image's 2026.23.1 emits too.
+  `forward.wgsl`, `fog_volume.wgsl` and `cascade_visibility_test.wgsl` came from the older one alone, and BeschleunigerBallett's
+  Windows build stops at such a difference. `cascade_visibility.slang` fills its wrapper struct member by member now.
 
 ### Changed
 
